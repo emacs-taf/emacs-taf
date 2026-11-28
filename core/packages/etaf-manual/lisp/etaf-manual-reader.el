@@ -132,6 +132,8 @@ A buffer without a mounted reader returns nil."
       (setq-local etaf-manual-reader--session session)
       (add-hook 'kill-buffer-hook #'etaf-manual-reader--remember-on-kill nil t)
       (setq-local truncate-lines t)
+      (setq-local auto-hscroll-mode nil)
+      (setq-local hscroll-margin 0)
       ;; The reader is a document surface: Ebox repaints the canvas in place
       ;; while scrolling, so a buffer caret would look like it jumps between
       ;; contents.  Hide it; editing fields raise their own bar cursor.

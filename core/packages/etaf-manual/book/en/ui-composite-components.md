@@ -407,7 +407,7 @@ Load every `.el` extension file in DIRECTORY in sorted filename order, using LAB
 
 Return a single-face interactive leaf control with LABEL and ON-PRESS styled from PALETTE. OPTS accepts `:color`, `:background`, `:hover-bg`, `:help`, `:active`, `:ref` and `:padding`.
 
-#### Function: etaf-doc-widget-pill (palette label active-p on-press &optional help hover-p)
+#### Function: etaf-doc-widget-pill (palette label active-p on-press &optional help (hover-p t))
 
 Return a compact toggle pill with LABEL styled from PALETTE, reflecting ACTIVE-P and invoking ON-PRESS with optional HELP tooltip and HOVER-P hover styling.
 

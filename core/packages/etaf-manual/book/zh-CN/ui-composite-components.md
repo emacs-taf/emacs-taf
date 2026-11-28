@@ -407,7 +407,7 @@ Markdown 文档操作被拒绝时的条件。
 
 按 PALETTE 返回带 LABEL 与 ON-PRESS 的单 face 可交互叶子控件。OPTS 接受 `:color`、`:background`、`:hover-bg`、`:help`、`:active`、`:ref` 与 `:padding`。
 
-#### Function: etaf-doc-widget-pill (palette label active-p on-press &optional help hover-p)
+#### Function: etaf-doc-widget-pill (palette label active-p on-press &optional help (hover-p t))
 
 按 PALETTE 返回带 LABEL 的紧凑切换胶囊，反映 ACTIVE-P 并在激活时调用 ON-PRESS，支持可选 HELP 提示与 HOVER-P 悬停样式。
 

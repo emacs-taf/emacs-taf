@@ -40,6 +40,11 @@
       "purpose": "Mounting into a narrowed populated buffer still owns its whole text and starts point and every displaying window at the top."
     },
     {
+      "name": "ebox-mount-disables-auto-hscroll-and-restores-on-unmount",
+      "file": "tests/ebox-mount-tests.el",
+      "purpose": "Mounted Ebox buffers disable native auto-hscroll-mode, zero hscroll-margin, reset accidental window hscroll on flush, guard horizontal wheel/DEL keys, and restore prior display locals on unmount."
+    },
+    {
       "name": "ebox-next-publication-repairs-foreign-text-and-properties",
       "file": "tests/ebox-update-tests.el",
       "purpose": "After initial and incremental publication, foreign text and property edits in a subsequently changed row are repaired from the retained tree."

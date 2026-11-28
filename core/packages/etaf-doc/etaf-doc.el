@@ -314,7 +314,7 @@
 ;; Function: etaf-doc-widget-leaf-button (palette label on-press &rest opts)
 ;; Return a single-face interactive leaf control styled from PALETTE.
 ;;
-;; Function: etaf-doc-widget-pill (palette label active-p on-press &optional help hover-p)
+;; Function: etaf-doc-widget-pill (palette label active-p on-press &optional help (hover-p t))
 ;; Return a compact toggle pill with LABEL styled from PALETTE.
 ;;
 ;; Function: etaf-doc-widget-status-badge (palette text variant)

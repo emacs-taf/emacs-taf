@@ -63,6 +63,19 @@
           (with-temp-file svg
             (insert "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 160\"></svg>"))
           (should (equal (etaf-doc-typeset-image-pixels svg) '(320 . 160)))
+          ;; 2x Retina SVGs from QuickJS declare width=2W height=2H alongside 1x viewBox;
+          ;; explicit numeric width/height must take precedence so callers dividing by scale=2
+          ;; preserve full 1x logical size instead of shrinking to 1/4 area.
+          (with-temp-file svg
+            (insert "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 674 378\" width=\"1348\" height=\"756\"><rect width=\"100\" height=\"50\"/></svg>"))
+          (should (equal (etaf-doc-typeset-image-pixels svg) '(1348 . 756)))
+          ;; Percentage width falls back to viewBox; single numeric axis scales via viewBox ratio.
+          (with-temp-file svg
+            (insert "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" viewBox=\"0 0 320 160\"></svg>"))
+          (should (equal (etaf-doc-typeset-image-pixels svg) '(320 . 160)))
+          (with-temp-file svg
+            (insert "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"640px\" viewBox=\"0 0 320 160\"></svg>"))
+          (should (equal (etaf-doc-typeset-image-pixels svg) '(640 . 320.0)))
           (let ((grid (etaf-doc-typeset-grid-for-pixels '(320 . 160) 60 20 '(8 . 16))))
             (should (equal grid '(40 . 10)))))
       (delete-directory dir t))))
@@ -99,6 +112,9 @@
   (should (eq (etaf-doc-protocol-convert 'accent "Primary") 'primary))
   (should (etaf-doc-protocol-validate-value :color '(:type color) "#ff0000" 'document))
   (should-not (etaf-doc-protocol-validate-value :color '(:type color) "primary" 'document))
+  (should (etaf-doc-protocol-validate-value :accent '(:type accent) "bogus" 'document 'en))
+  (should-not (etaf-doc-protocol-validate-value :accent '(:type accent) "primary" 'document 'en))
+  (should (etaf-doc-protocol-validate-value :surface '(:type surface) "invalid" 'document 'zh))
   (should (etaf-doc-protocol-validate-value :n '(:type number :min 1 :max 5 :integer t) 6 'document))
   (let ((reg (make-hash-table :test #'eq))
         (styles '(((card) (:accent primary)))))
@@ -135,7 +151,9 @@
                      etaf-doc-test--palette "Idle" (lambda () (cl-incf pressed))
                      :ref 'idle-leaf))
               (expr (etaf-doc-widget-pill
-                     etaf-doc-test--palette "Tab 1" nil (lambda () (cl-incf pressed)) "hint" t))
+                     etaf-doc-test--palette "Tab 1" nil (lambda () (cl-incf pressed)) "hint"))
+              (expr (etaf-doc-widget-pill
+                     etaf-doc-test--palette "Quiet" nil (lambda () (cl-incf pressed)) "quiet" nil))
               (expr (etaf-doc-widget-status-badge etaf-doc-test--palette "READY" 'success))
               (expr (etaf-doc-widget-notice etaf-doc-test--palette "Something failed" 'danger))
               (expr (etaf-doc-widget-progress-bars
@@ -152,7 +170,15 @@
             (should (string-match-p "Trend" text))
             (should (string-match-p "demo.el" text))
             (should-not (plist-get (etaf-runtime-host-props-for rt 'active-leaf) :hover-style))
-            (should (plist-get (etaf-runtime-host-props-for rt 'idle-leaf) :hover-style))))
+            (should (plist-get (etaf-runtime-host-props-for rt 'idle-leaf) :hover-style))
+            ;; Default hover-p in `etaf-doc-widget-pill' is t when omitted and nil when explicitly nil.
+            (let* ((entries (etaf-runtime-host-props-entries rt))
+                   (default-pill (cl-find-if (lambda (e) (equal (plist-get (cdr e) :help-echo) "hint")) entries))
+                   (quiet-pill (cl-find-if (lambda (e) (equal (plist-get (cdr e) :help-echo) "quiet")) entries)))
+              (should default-pill)
+              (should quiet-pill)
+              (should (plist-get (cdr default-pill) :hover-style))
+              (should-not (plist-get (cdr quiet-pill) :hover-style)))))
       (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
       (when (buffer-live-p buf) (kill-buffer buf)))))
 

@@ -172,7 +172,24 @@
       (etaf-set-value open-ov nil)
       (etaf-set-value open-hl nil)
       (should-not (etaf-runtime-overlay-active-p runtime))
-      (should-not header-line-format))))
+      (should-not header-line-format))
+    ;; 3. In-buffer modal backdrop / modal focus-scope overlays also report active.
+    (let ((modal-open (etaf-ref nil)))
+      (etaf-test-with-mount
+          (runtime
+           (etaf-view
+            (column :width '(ch 40) :height '(lh 6)
+              (box :height '(lh 1) (text "video-base"))
+              (when (etaf-value modal-open)
+                (box :ref 'test-scrim :position 'absolute :layer 'root
+                     :left '(px 0) :top '(lh 0) :width '(% 100) :height '(% 100)
+                     :backdrop-filter '(brightness 0.55)
+                     :focus-scope 'modal)))))
+        (should-not (etaf-runtime-overlay-active-p runtime))
+        (etaf-set-value modal-open t)
+        (should (etaf-runtime-overlay-active-p runtime))
+        (etaf-set-value modal-open nil)
+        (should-not (etaf-runtime-overlay-active-p runtime))))))
 
 (ert-deftest etaf-suspense-aggregates-resources-delay-and-errors ()
   "Suspense waits for multiple Resources, honors anti-flicker delay and error fallback."

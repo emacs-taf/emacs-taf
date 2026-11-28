@@ -116,7 +116,7 @@ English or Chinese diagnostic wording."
           (format "%s: %S is not a %s" name value type))
       (let* ((converted (etaf-doc-protocol-convert type value))
              (domain (or (plist-get decl :one-of)
-                         (when zh (etaf-doc-protocol--domain type)))))
+                         (etaf-doc-protocol--domain type))))
         (cond
          ((and (eq type 'string) (plist-get decl :pattern)
                (not (string-match-p (plist-get decl :pattern) converted)))

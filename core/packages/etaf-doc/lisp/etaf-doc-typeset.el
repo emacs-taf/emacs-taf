@@ -378,21 +378,42 @@ PALETTE is a plist of `#rrggbb' role colors (`:page', `:ink', `:muted',
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-doc-typeset--svg-pixels (path)
-  "Read `(WIDTH . HEIGHT)' from SVG file header at PATH, or nil."
+  "Read `(WIDTH . HEIGHT)' from SVG `<svg>' header at PATH, or nil.
+Prioritizes explicit numeric `width'/`height' attributes (including 2x Retina
+diagrams emitted with `viewBox=\"0 0 W H\" width=\"2W\" height=\"2H\"'), ignoring
+percentage values, and falls back to `viewBox' when attributes are omitted."
   (when (and (stringp path) (file-readable-p path))
     (with-temp-buffer
-      (insert-file-contents path nil 0 4096)
-      (let ((head (buffer-string)))
-        (cond
-         ((string-match "viewBox=[\"'][ \t]*[-0-9.]+[ \t,]+[-0-9.]+[ \t,]+\\([0-9.]+\\)[ \t,]+\\([0-9.]+\\)" head)
-          (let ((w (string-to-number (match-string 1 head)))
-                (h (string-to-number (match-string 2 head))))
-            (when (and (> w 0) (> h 0)) (cons w h))))
-         ((and (string-match "\\bwidth=[\"']\\([0-9.]+\\)" head)
-               (let ((w (string-to-number (match-string 1 head))))
-                 (when (string-match "\\bheight=[\"']\\([0-9.]+\\)" head)
-                   (let ((h (string-to-number (match-string 1 head))))
-                     (when (and (> w 0) (> h 0)) (cons w h))))))))))))
+      (set-buffer-multibyte nil)
+      (when (ignore-errors (insert-file-contents-literally path nil 0 4096))
+        (goto-char (point-min))
+        (let ((case-fold-search t))
+          (when (re-search-forward "<svg\\b[^>]*>" nil t)
+            (let* ((tag (match-string-no-properties 0))
+                   (width (and (string-match
+                                "\\bwidth=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
+                                tag)
+                               (string-to-number (match-string 1 tag))))
+                   (height (and (string-match
+                                 "\\bheight=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
+                                 tag)
+                                (string-to-number (match-string 1 tag))))
+                   (vb (when (string-match
+                              "\\bviewbox=[\"'][ \t]*[-+0-9.eE]+[ \t,]+[-+0-9.eE]+[ \t,]+\\([0-9.eE]+\\)[ \t,]+\\([0-9.eE]+\\)[ \t]*[\"']"
+                              tag)
+                         (cons (string-to-number (match-string 1 tag))
+                               (string-to-number (match-string 2 tag)))))
+                   (vb-w (and vb (> (car vb) 0) (car vb)))
+                   (vb-h (and vb (> (cdr vb) 0) (cdr vb))))
+              (cond
+               ((and width height (> width 0) (> height 0))
+                (cons width height))
+               ((and width (> width 0) vb-w vb-h)
+                (cons width (* vb-h (/ (float width) vb-w))))
+               ((and height (> height 0) vb-w vb-h)
+                (cons (* vb-w (/ (float height) vb-h)) height))
+               ((and vb-w vb-h)
+                (cons vb-w vb-h))))))))))
 
 (defun etaf-doc-typeset--raster-pixels (path)
   "Read `(WIDTH . HEIGHT)' from PNG, GIF, WebP or JPEG headers at PATH, or nil."

@@ -293,11 +293,22 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
       0)))
 
 (defun etaf-ui--modal-host-fn ()
-  "Return the active modal child-frame host function, or nil."
+  "Return the active modal child-frame host function, or nil.
+When `etaf-ui-modal-use-child-frame' is non-nil and no host has been registered
+yet, lazily load `etaf-posframe' if available on `load-path'."
   (or (and (functionp etaf-ui-modal-host-function)
            etaf-ui-modal-host-function)
       (and (fboundp 'etaf-portal-host)
-           (etaf-portal-host 'child-frame))))
+           (etaf-portal-host 'child-frame))
+      (when (and etaf-ui-modal-use-child-frame
+                 (not noninteractive)
+                 (display-graphic-p)
+                 (locate-library "etaf-posframe"))
+        (ignore-errors (load "etaf-posframe" t t))
+        (or (and (functionp etaf-ui-modal-host-function)
+                 etaf-ui-modal-host-function)
+            (and (fboundp 'etaf-portal-host)
+                 (etaf-portal-host 'child-frame))))))
 
 (defun etaf-ui--portal-eligible-p (modal center anchor side)
   "Return non-nil when a surface may project into a modal child frame."

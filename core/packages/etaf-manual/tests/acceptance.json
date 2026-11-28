@@ -118,6 +118,11 @@
    "purpose": "The framework key help lists the reader's own keys with their labels."
   },
   {
+   "name": "etaf-manual-reader-disables-auto-hscroll",
+   "file": "tests/etaf-manual-reader-tests.el",
+   "purpose": "Opening the manual reader disables auto-hscroll-mode and zeros hscroll-margin so columns stay aligned while scrolling."
+  },
+  {
    "name": "etaf-manual-reader-page-keys-drive-navigation",
    "file": "tests/etaf-manual-reader-tests.el",
    "purpose": "The page Host's :keys dispatch the reader keys in the mounted runtime."

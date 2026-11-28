@@ -677,5 +677,16 @@ the panel's title bar both write."
                                       :ui-bg))))
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
+(ert-deftest etaf-manual-reader-disables-auto-hscroll ()
+  "The manual reader disables native horizontal auto-scrolling to keep columns aligned."
+  (let ((buffer (etaf-manual-open 'introduction)))
+    (unwind-protect
+        (with-current-buffer buffer
+          (should-not auto-hscroll-mode)
+          (should (eql hscroll-margin 0))
+          (should truncate-lines))
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer (etaf-manual-close))))))
+
 (provide 'etaf-manual-reader-tests)
 ;;; etaf-manual-reader-tests.el ends here

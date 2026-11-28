@@ -98,7 +98,7 @@ suppress `:hover-style' so interactive states never stack."
                   (list :hover-style (list :background-color hover))))
                (list label))))
 
-(defun etaf-doc-widget-pill (palette label active-p on-press &optional help hover-p)
+(cl-defun etaf-doc-widget-pill (palette label active-p on-press &optional help (hover-p t))
   "Return a compact toggle pill with LABEL styled from PALETTE.
 When ACTIVE-P is non-nil, renders in selected fill with no hover; otherwise
 renders as a muted clickable leaf with soft hover when HOVER-P (default t)."
@@ -106,8 +106,7 @@ renders as a muted clickable leaf with soft hover when HOVER-P (default t)."
          (accent-soft (etaf-doc-widget--color palette :accent-soft
                                               (etaf-doc-widget--color palette :panel)))
          (muted (etaf-doc-widget--color palette :muted "#9198a1"))
-         (allow-hover (if (null hover-p) nil t))
-         (hover (and (not active-p) allow-hover
+         (hover (and (not active-p) hover-p
                      (etaf-doc-widget--color palette :panel2
                                              (etaf-doc-widget--color palette :panel)))))
     (etaf-node 'text

@@ -51,6 +51,8 @@
 (defconst ebox--display-locals
   '((bidi-paragraph-direction . left-to-right)
     (truncate-lines . t)
+    (auto-hscroll-mode . nil)
+    (hscroll-margin . 0)
     (long-line-threshold . nil)
     (line-spacing . nil)
     (display-line-numbers . nil)
@@ -60,7 +62,10 @@
 Ebox lays rows out left to right, so a paragraph detected as right-to-left
 would mirror whole rows.  Native continuation must not wrap the assembled
 rows again or reserve a continuation column at their right edge.
-Row length is bounded by the layout width, so
+Native horizontal auto-scrolling would shift the whole composited canvas off
+column 0 whenever point enters a right-hand column or TOC, scrambling fixed
+column boundaries, so the canvas disables `auto-hscroll-mode' and zeros
+`hscroll-margin'.  Row length is bounded by the layout width, so
 the long-line scan Emacs repeats over the whole buffer after text changes
 cannot find anything.  Line spacing, line numbers and line and wrap
 prefixes would make the display disagree with the measured rows, so the
@@ -226,7 +231,14 @@ bright or un-dimmed edge strips around applications and modal backdrops."
     (when default-changed
       ;; Record Ebox's paint-only remap at its mutation boundary, not on the
       ;; next unrelated measurement or input event.
-      (ebox--compute-metric-key))))
+      (ebox--compute-metric-key))
+    ;; An Ebox canvas owns column 0 across every displaying window; clear any
+    ;; accidental Emacs horizontal scroll so columns never drift off alignment.
+    (when-let* ((buf (ebox-mount-buffer mount))
+                ((buffer-live-p buf)))
+      (dolist (win (get-buffer-window-list buf nil t))
+        (when (> (window-hscroll win) 0)
+          (set-window-hscroll win 0))))))
 
 (defun ebox--release-canvas (mount)
   "Remove the background remappings and last-line extension of MOUNT's buffer."

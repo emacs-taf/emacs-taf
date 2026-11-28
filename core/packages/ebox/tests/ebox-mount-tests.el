@@ -140,4 +140,27 @@
                 (should (= (window-point window) (point-min)))))))
       (kill-buffer buffer))))
 
+(ert-deftest ebox-mount-disables-auto-hscroll-and-restores-on-unmount ()
+  "Mounted Ebox buffers lock horizontal auto-scrolling and reset hscroll on flush."
+  (let ((buffer (generate-new-buffer " *ebox-hscroll-guard*")))
+    (unwind-protect
+        (with-current-buffer buffer
+          (setq-local auto-hscroll-mode t)
+          (setq-local hscroll-margin 5)
+          (let ((root (ebox-mount buffer '(column (text "Line one")) :width 300 :height 40)))
+            (should-not auto-hscroll-mode)
+            (should (eql hscroll-margin 0))
+            (should (eq (lookup-key ebox-buffer-mode-map (kbd "DEL")) #'ebox-scroll-page-up))
+            (should (eq (lookup-key ebox-buffer-mode-map [right-fringe wheel-left]) #'ebox-wheel-swipe))
+            (should (eq (lookup-key ebox-buffer-mode-map [S-wheel-down]) #'ebox-wheel-swipe))
+            (save-window-excursion
+              (set-window-buffer (selected-window) buffer)
+              (set-window-hscroll (selected-window) 24)
+              (ebox-node-set-text (car (ebox-node-children root)) "Line updated")
+              (should (eql (window-hscroll (selected-window)) 0)))
+            (ebox-unmount-buffer buffer)
+            (should (eq auto-hscroll-mode t))
+            (should (eql hscroll-margin 5))))
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
+
 (provide 'ebox-mount-tests)

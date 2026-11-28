@@ -595,11 +595,22 @@ Returns nil when HOST-REF is absent or has no committed layout spans."
     (ebox-node-row-spans node)))
 
 (defun etaf-runtime-overlay-active-p (&optional runtime)
-  "Return non-nil when RUNTIME has an active root surface or named root overlay.
+  "Return non-nil when RUNTIME has an active overlay, surface or modal backdrop.
 RUNTIME defaults to the current mounted Runtime."
   (let ((rt (etaf-runtime-require-mounted runtime)))
     (and (or (etaf-runtime-surface rt)
-             (etaf-runtime-overlay-entries rt))
+             (etaf-runtime-overlay-entries rt)
+             (catch 'modal-overlay
+               (etaf--walk-hosts
+                rt
+                (lambda (seg)
+                  (let* ((host (etaf--seg-data seg))
+                         (props (etaf--host-props host))
+                         (eprops (etaf--host-eprops host)))
+                    (when (or (plist-get eprops :backdrop-filter)
+                              (eq (plist-get props :focus-scope) 'modal))
+                      (throw 'modal-overlay t)))))
+               nil))
          t)))
 
 (defun etaf-runtime-node-host-ref (runtime node)

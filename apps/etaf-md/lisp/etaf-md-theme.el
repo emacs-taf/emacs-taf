@@ -20,8 +20,10 @@
   "Convert host-theme palette P and HEADING into an `etaf-md' palette alist."
   (let ((bg (plist-get p :surface-0)) (ink (plist-get p :ink-1)) (bdr (plist-get p :border)))
     (append (list (cons :heading heading) (cons :heading-rule bdr)
-                  (cons :quote-bar (etaf-ui-color-mix bg ink 0.22)) (cons :quote-bg (etaf-ui-color-mix bg ink 0.045))
-                  (cons :table-header (etaf-ui-color-mix bg ink 0.08)) (cons :table-stripe (etaf-ui-color-mix bg ink 0.022)))
+                  (cons :quote-bar (etaf-ui-color-mix bg ink 0.22))
+                  (cons :quote-bg (etaf-ui-color-mix bg ink 0.028))
+                  (cons :table-header (etaf-ui-color-mix bg ink 0.08))
+                  (cons :table-stripe (etaf-ui-color-mix bg ink 0.022)))
             (cl-loop for (k v) on p by #'cddr collect (cons k v)))))
 
 (defconst etaf-md-themes
