@@ -556,7 +556,7 @@
   {
    "name": "etaf-ui-media-viewer-closes-on-backdrop-and-close-control",
    "file": "tests/etaf-ui-surface-tests.el",
-   "purpose": "A click on the media viewer's backdrop or its close control requests closing; a key on the backdrop does not."
+   "purpose": "Clicking the media viewer preview, canvas, or an outer host never closes it; only explicit dismissal (Close button, Escape, q) requests closing."
   },
   {
    "name": "etaf-ui-media-viewer-shows-audio-with-a-transport",
@@ -1127,6 +1127,16 @@
    "name": "etaf-ui-media-viewer-audio-card-wraps-full-title-with-padding",
    "file": "tests/etaf-ui-surface-tests.el",
    "purpose": "etaf-media-viewer renders audio in a centered, horizontally padded Now Playing card that wraps long multilingual titles cleanly without truncation."
+  },
+  {
+   "name": "etaf-ui-media-viewer-switches-audio-process-on-track-change",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "Switching tracks or media kinds inside etaf-media-open / etaf-media-viewer stops the previous ffplay process, resets position, starts the new audio track, leaves playback intact on theme toggles, and stops audio when moving to an image."
+  },
+  {
+   "name": "etaf-ui-media-viewer-opens-video-player-with-single-source-arg",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "Clicking the header button `在视频播放器打开' closes the media viewer and calls etaf-video-player-open with a single valid source argument."
   }
  ]
 }

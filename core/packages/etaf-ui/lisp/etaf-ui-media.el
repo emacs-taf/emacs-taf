@@ -22,7 +22,7 @@
 ;; Source dimensions are probed only when native images are available.
 (declare-function image-size "image.c" (spec &optional pixels frame))
 (declare-function dired-get-filename "dired" (&optional localp no-error-if-not-filep))
-(declare-function etaf-video-player-open "etaf-video-player" (source &rest options))
+(declare-function etaf-video-player-open "etaf-video-player" (&optional source))
 
 (defvar etaf-ui-media-use-posframe t
   "When non-nil, present `etaf-media-viewer' in a centered `etaf-posframe' window.
@@ -707,6 +707,8 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
    (kind-input (etaf-prop 'kind))
    (src-input (etaf-prop 'src))
    (duration-input (etaf-prop 'duration))
+   (autoplay-input (etaf-prop 'autoplay))
+   (start-position-input (etaf-prop 'start-position))
    (close-input (etaf-prop 'on-close))
    (previous-input (etaf-prop 'on-previous))
    (next-input (etaf-prop 'on-next))
@@ -771,9 +773,10 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
    (saved-win-start (when (window-live-p saved-win)
                       (window-start saved-win)))
    (timer nil)
+   (mounted-p nil)
+   (active-media-key nil)
    (cursor-restore nil)
    (cleanup nil)
-   (registration nil)
    (audio-process nil)
    (audio-stop-box (list nil))
    (audio-base (float (or start-position 0)))
@@ -789,9 +792,10 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
    (audio-position
     (lambda ()
       (if (and audio-process (etaf-value playing))
-          (let ((total (funcall duration-value)))
+          (let ((total (funcall duration-value))
+                (rate (max 0.1 (float (or (etaf-value speed) 1)))))
             (min (if (> total 0) total most-positive-fixnum)
-                 (+ audio-base (- (float-time) audio-stamp))))
+                 (+ audio-base (* (- (float-time) audio-stamp) rate))))
         audio-base)))
    (audio-stop
     (lambda ()
@@ -809,7 +813,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                       (etaf-value src-input) at (etaf-value speed)
                       (if (etaf-value audio-ref) (etaf-value volume-ref) 0)
                       (lambda (ended)
-                        (when (eq ended audio-process)
+                        (when (and mounted-p (eq ended audio-process))
                           (setq audio-process nil)
                           (when (eq etaf-ui--media-active-audio-stop (car audio-stop-box))
                             (setq etaf-ui--media-active-audio-stop nil))
@@ -859,6 +863,35 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                      (let ((cb (etaf-value ended-input)))
                        (when (functionp cb) (funcall cb))))
                  (setq ended-seen nil)))))))
+   (sync-media-source
+    (lambda (initial-p)
+      (let* ((cur-kind (etaf-value kind-input))
+             (cur-src (etaf-value src-input))
+             (next-key (cons cur-kind cur-src)))
+        (when (or initial-p (not (equal next-key active-media-key)))
+          (let ((was-playing (and (not initial-p)
+                                  (eq (car-safe active-media-key) 'audio)
+                                  (or audio-process (etaf-value playing))))
+                (start-at (float (or (etaf-value start-position-input) 0)))
+                (should-auto (etaf-value autoplay-input)))
+            (setq active-media-key next-key
+                  ended-src cur-src
+                  ended-seen nil)
+            (funcall audio-stop)
+            (setq audio-base start-at
+                  audio-stamp (float-time))
+            (etaf-set-value position start-at)
+            (etaf-set-value playing nil)
+            (unless (eq cur-kind 'video)
+              (etaf-set-value total-time 0))
+            (unless initial-p
+              (etaf-set-value zoom-ref 'fit))
+            (when (memq cur-kind '(audio video))
+              (etaf-ui--media-stop-active-audio (car audio-stop-box)))
+            (when (and (eq cur-kind 'audio)
+                       (or should-auto was-playing))
+              (funcall audio-start start-at))
+            (funcall poll))))))
    (toggle (lambda ()
              (cond
               ((funcall audio-p)
@@ -953,13 +986,9 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
             (funcall audio-stop)
             (let ((callback (etaf-value close-input)))
               (when (functionp callback) (funcall callback)))))
-   (outside (lambda ()
-              (cond
-               ((not (etaf-event-pointer-p)) (funcall toggle))
-               ((not (or (etaf-event-target-within-p header)
-                         (etaf-event-target-within-p stage)
-                         (etaf-event-target-within-p footer)))
-                (funcall close)))))
+   (panel-press (lambda ()
+                  (unless (etaf-event-pointer-p)
+                    (funcall toggle))))
    (swipe (lambda (direction)
             (funcall navigate (if (eq direction 'left) 'next 'previous))))
    (toggle-theme
@@ -1009,28 +1038,29 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
     (setcar audio-stop-box audio-stop)
     (etaf-on-mounted
      (lambda ()
+       (setq mounted-p t)
        (setq cleanup (etaf-ui--surface-return buffer return-focus))
        (when-let* ((runtime (or (etaf-current-runtime)
                                 (etaf-runtime-for-buffer buffer))))
-         (setq registration (cons runtime panel))
-         (push registration etaf-ui--open-surfaces)
          (ignore-errors (etaf-focus runtime panel)))
        (when (buffer-live-p buffer)
          (with-current-buffer buffer
            (setq cursor-restore (list (local-variable-p 'cursor-type) cursor-type))
            (setq-local cursor-type nil)))
-       (when (or (funcall audio-p) (funcall video-p))
-         (etaf-ui--media-stop-active-audio (car audio-stop-box)))
-       (when (and (funcall audio-p) autoplay)
-         (funcall audio-start audio-base))
-       (funcall poll)
+       (funcall sync-media-source t)
        (setq timer (run-at-time 0.25 0.25
                                 (lambda ()
                                   (if (buffer-live-p buffer)
                                       (funcall poll)
                                     (cancel-timer timer)))))))
+    (etaf-on-updated
+     (lambda ()
+       (when mounted-p
+         (funcall sync-media-source nil))))
     (etaf-on-unmounted
      (lambda ()
+       (setq mounted-p nil
+             active-media-key nil)
        (funcall audio-stop)
        (when timer (cancel-timer timer) (setq timer nil))
        (when cleanup (funcall cleanup))
@@ -1040,9 +1070,6 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                (setq-local cursor-type (cadr cursor-restore))
              (kill-local-variable 'cursor-type)))
          (setq cursor-restore nil))
-       (when registration
-         (setq etaf-ui--open-surfaces (delq registration etaf-ui--open-surfaces)
-               registration nil))
        (when-let* ((runtime (etaf-runtime-for-buffer buffer))
                    ((etaf-runtime-mounted-p runtime)))
          (dolist (target return-focus)
@@ -1120,7 +1147,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                      :keys keys :on-direction direction
                      :width '(% 100) :height (list 'lh lines)
                      :background-color scrim-bg :color fg
-                     :pointer 'arrow :on-press outside :on-swipe swipe)
+                     :pointer 'arrow :on-press panel-press :on-swipe swipe)
                (if in-portal
                    (list :key-scope 'local)
                  (list :focus-scope 'modal
@@ -1184,7 +1211,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                             (list
                              (etaf-node 'etaf-ui--media-control
                                         (list :icon 'external-link :width 4
-                                              :help "在专业视频播放器中打开"
+                                              :help "在视频播放器打开"
                                               :palette palette
                                               :on-press open-full-player)
                                         nil)))
@@ -1373,10 +1400,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                         :left '(px 0) :top '(lh 0) :width '(% 100) :height '(% 100)
                         :background-color scrim-bg
                         :role 'presentation :keymap nil :tab-index -1
-                        :pointer 'arrow
-                        :on-press (lambda ()
-                                    (when (etaf-event-pointer-p)
-                                      (funcall close))))
+                        :pointer 'arrow)
                   nil)))
             (etaf-node 'fragment nil (list scrim viewer-panel))))))))
 
@@ -1710,9 +1734,16 @@ otherwise renders as a full-viewport in-buffer overlay."
 (defun etaf-ui--media-open-full-player (src &optional pos)
   "Hand off video SRC at optional POS to `etaf-video-player' when installed."
   (when (locate-library "etaf-video-player")
+    (let ((frame (selected-frame)))
+      (while (and (frame-live-p frame) (frame-parent frame))
+        (setq frame (frame-parent frame)))
+      (when (and (frame-live-p frame) (not (eq frame (selected-frame))))
+        (if (display-graphic-p)
+            (select-frame-set-input-focus frame)
+          (select-frame frame))))
     (require 'etaf-video-player nil t)
     (when (fboundp 'etaf-video-player-open)
-      (etaf-video-player-open src :start (or pos 0)))))
+      (etaf-video-player-open (etaf-ui--media-with-start src pos)))))
 
 (etaf-define-component etaf-ui--media-browser-app (&key items-ref index-ref on-close)
   "Standalone gallery shell wrapping `etaf-ui--media-viewer-open'."

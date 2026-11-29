@@ -534,15 +534,18 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
           (etaf-unmount runtime))))))
 
 (ert-deftest etaf-ui-media-viewer-closes-on-backdrop-and-close-control ()
-  "A click on the backdrop or the close control requests closing; a key does not."
+  "Clicking the preview, canvas, or outside never closes; Close button and Escape do."
   (with-temp-buffer
-    (let ((open (etaf-ref t)) (closed 0))
+    (let ((open (etaf-ref t)) (closed 0) (dismissed nil))
       (unwind-protect
           (progn
             (etaf-mount
              (current-buffer)
              (etaf-view
-              (column :width '(ch 80) :height '(lh 24)
+              (column :ref 'root :width '(ch 80) :height '(lh 24)
+                      :on-press-capture
+                      (lambda () (push (etaf-ui-dismiss-outside-press) dismissed))
+                (etaf-button :ref 'bg-btn :label "Outer" :on-press #'ignore)
                 (etaf-media-viewer
                  :open open :src "missing.png" :source-size '(400 . 300)
                  :title "Album"
@@ -551,18 +554,27 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
                              (setf (etaf-value open) nil))))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer)))
                   (click (list 'mouse-1 (list (selected-window) 1 '(0 . 0) 0))))
+              ;; Keyboard press on panel does not close.
               (let ((last-input-event ?\s))
                 (etaf-dispatch-event runtime (etaf-ui-surface-test--control runtime "Album")
                                      'press))
               (should (= closed 0))
+              ;; Pointer click on preview/panel canvas does NOT close.
               (let ((last-input-event click))
                 (etaf-dispatch-event runtime (etaf-ui-surface-test--control runtime "Album")
                                      'press))
-              (should (= closed 1))
-              (setf (etaf-value open) t)
+              (should (= closed 0))
+              (should (etaf-value open))
+              ;; Outside press capture calling `etaf-ui-dismiss-outside-press' does NOT close.
+              (let ((last-input-event click))
+                (etaf-dispatch-event runtime 'bg-btn 'press))
+              (should (equal dismissed '(0 0 0)))
+              (should (= closed 0))
+              (should (etaf-value open))
+              ;; Top-right close button DOES close.
               (etaf-dispatch-event runtime (etaf-ui-surface-test--control runtime "Close (Esc)")
                                    'press)
-              (should (= closed 2))
+              (should (= closed 1))
               (should-not (string-match-p "Album" (buffer-string)))))
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
           (etaf-unmount runtime))))))
@@ -1240,6 +1252,123 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
                       (should (>= (string-match "하얀" stage-title-line) 8)))))
               (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
                 (etaf-unmount rt)))))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-ui-media-viewer-switches-audio-process-on-track-change ()
+  "Switching tracks in `etaf-media-open' stops the previous ffplay and starts the new track."
+  (let* ((dir (make-temp-file "etaf-audio-switch-" t))
+         (a1 (expand-file-name "01-first.mp3" dir))
+         (a2 (expand-file-name "02-second.mp3" dir))
+         (img (expand-file-name "03-cover.png" dir))
+         (etaf-ui-media-use-posframe nil)
+         (opened-buf nil)
+         (launched nil)
+         (live-procs nil)
+         (killed nil)
+         (counter 0))
+    (unwind-protect
+        (progn
+          (write-region "fake-1" nil a1 nil 'silent)
+          (write-region "fake-2" nil a2 nil 'silent)
+          (write-region "fake-img" nil img nil 'silent)
+          (cl-letf (((symbol-function 'executable-find)
+                     (lambda (cmd &rest _)
+                       (when (equal cmd "ffplay") "/usr/bin/ffplay")))
+                    ((symbol-function 'make-process)
+                     (lambda (&rest plist)
+                       (when-let* ((b (plist-get plist :buffer)))
+                         (when (buffer-live-p b) (kill-buffer b)))
+                       (let* ((cmd (plist-get plist :command))
+                              (src (car (last cmd)))
+                              (ss (cadr (member "-ss" cmd)))
+                              (proc (make-symbol (format "fake-ffplay-%d" (cl-incf counter)))))
+                         (push (list proc src ss) launched)
+                         (push proc live-procs)
+                         proc)))
+                    ((symbol-function 'process-live-p)
+                     (lambda (p) (and (memq p live-procs) t)))
+                    ((symbol-function 'delete-process)
+                     (lambda (p)
+                       (when (memq p live-procs)
+                         (setq live-procs (delq p live-procs))
+                         (push p killed)))))
+            (setq opened-buf (etaf-media-open a1))
+            (should (buffer-live-p opened-buf))
+            ;; 1. Track 1 starts immediately.
+            (should (= (length launched) 1))
+            (should (equal (nth 1 (car launched)) a1))
+            (should (= (length live-procs) 1))
+            (let ((p1 (car (car launched))))
+              (with-current-buffer opened-buf
+                ;; 2. Switch to Track 2: kills Track 1 and starts Track 2 from 0.000.
+                (etaf-ui-surface-test--key "<right>")
+                (should (memq p1 killed))
+                (should (= (length launched) 2))
+                (should (equal (nth 1 (car launched)) a2))
+                (should (equal (nth 2 (car launched)) "0.000"))
+                (should (= (length live-procs) 1))
+                (should (string-match-p "02-second"
+                                        (buffer-substring-no-properties (point-min) (point-max))))
+                (let ((p2 (car (car launched))))
+                  ;; 3. Toggling theme on same track does NOT interrupt playback.
+                  (etaf-ui-surface-test--key "t")
+                  (should (= (length launched) 2))
+                  (should (memq p2 live-procs))
+                  ;; 4. Switch from audio to image: kills Track 2 and starts nothing.
+                  (etaf-ui-surface-test--key "<right>")
+                  (should (memq p2 killed))
+                  (should (null live-procs))
+                  (should (= (length launched) 2))
+                  ;; 5. Switch back from image to Track 2: resumes autoplay of Track 2.
+                  (etaf-ui-surface-test--key "<left>")
+                  (should (= (length launched) 3))
+                  (should (equal (nth 1 (car launched)) a2))
+                  (should (= (length live-procs) 1))
+                  ;; 6. Closing kills the active audio process cleanly.
+                  (etaf-ui-surface-test--key "q")))
+              (should (null live-procs)))))
+      (when (and opened-buf (buffer-live-p opened-buf))
+        (when-let* ((rt (etaf-runtime-for-buffer opened-buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer opened-buf))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-ui-media-viewer-opens-video-player-with-single-source-arg ()
+  "Header `在视频播放器打开' button closes viewer and passes a single source arg."
+  (let* ((dir (make-temp-file "etaf-video-handoff-" t))
+         (vid (expand-file-name "clip.mp4" dir))
+         (etaf-ui-media-use-posframe nil)
+         (opened-buf nil)
+         (player-calls nil))
+    (unwind-protect
+        (progn
+          (write-region "fake-mp4" nil vid nil 'silent)
+          (cl-letf (((symbol-function 'locate-library)
+                     (lambda (lib &rest _)
+                       (when (equal lib "etaf-video-player") "/fake/etaf-video-player.el")))
+                    ((symbol-function 'require)
+                     (let ((orig (symbol-function 'require)))
+                       (lambda (feature &optional filename noerror)
+                         (if (eq feature 'etaf-video-player)
+                             'etaf-video-player
+                           (funcall orig feature filename noerror)))))
+                    ((symbol-function 'etaf-video-player-open)
+                     (lambda (&optional source)
+                       (push source player-calls))))
+            (setq opened-buf (etaf-media-open vid))
+            (should (buffer-live-p opened-buf))
+            (with-current-buffer opened-buf
+              (let* ((rt (etaf-runtime-for-buffer opened-buf))
+                     (btn (etaf-ui-surface-test--control rt "在视频播放器打开")))
+                (should btn)
+                (etaf-dispatch-event rt btn 'press)))
+            (should-not (buffer-live-p opened-buf))
+            (should (= (length player-calls) 1))
+            (should (equal (car player-calls) vid))))
+      (when (and opened-buf (buffer-live-p opened-buf))
+        (when-let* ((rt (etaf-runtime-for-buffer opened-buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer opened-buf))
       (delete-directory dir t))))
 
 (provide 'etaf-ui-surface-tests)
