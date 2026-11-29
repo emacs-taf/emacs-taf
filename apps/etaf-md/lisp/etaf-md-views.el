@@ -409,7 +409,7 @@ DECLARED-WIDTH/HEIGHT pass declared pixel bounds; MEDIA-OPTS forwards `:poster',
 (declare-function etaf-md--card-env "etaf-md-model" (session env scope))
 (declare-function etaf-md--read "etaf-md-model" (session key))
 (declare-function etaf-md--write "etaf-md-model" (session key value))
-(declare-function etaf-video-player-open "etaf-video-player" (source &rest options))
+(declare-function etaf-video-player-open "etaf-video-player" (&optional source))
 (declare-function etaf-md-outline "etaf-md-model" (session))
 (declare-function etaf-md-locate "etaf-md-model" (session index))
 (declare-function etaf-md--open-url "etaf-md-model" (session url))
@@ -940,9 +940,24 @@ inside the page gutters when the window narrows, without clipping."
             (list :on-open-player
                   (lambda (media-src pos)
                     (etaf-md--write session :lightbox nil)
+                    (let ((frame (selected-frame)))
+                      (while (and (frame-live-p frame) (frame-parent frame))
+                        (setq frame (frame-parent frame)))
+                      (when (and (frame-live-p frame) (not (eq frame (selected-frame))))
+                        (if (display-graphic-p)
+                            (select-frame-set-input-focus frame)
+                          (select-frame frame))))
                     (require 'etaf-video-player nil t)
                     (when (fboundp 'etaf-video-player-open)
-                      (etaf-video-player-open media-src :start (or pos 0))))))
+                      (let ((target
+                             (if (and (numberp pos) (> pos 0.25) (stringp media-src))
+                                 (list (if (string-match-p "\\`https?://" (downcase media-src))
+                                           :url
+                                         :file)
+                                       media-src
+                                       :start (float pos))
+                               media-src)))
+                        (etaf-video-player-open target))))))
           (when (or loop-p (eq kind 'animation)) (list :loop t)))
          nil)))))
 
