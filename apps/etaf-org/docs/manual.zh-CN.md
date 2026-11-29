@@ -59,7 +59,7 @@
 | `etaf-org-toc-side` | `left` | 独立 `*ETAF Org Outline*` 目录侧窗停靠边（`left` 或 `right`）。 |
 | `etaf-org-toc-width` | `28` | 独立目录侧窗列宽（范围 `18..52`）。 |
 | `etaf-org-image-max-height` | `24` | 图片卡片最大高度（文本行数）。 |
-| `etaf-org-media-lightbox` | `auto` | 本地图片激活后是否开启页内灯箱（`auto` 图形端启用、`t` 总是启用、`nil` 交给系统打开）。 |
+| `etaf-org-media-lightbox` | `auto` | 本地媒体（图片、动图、视频、音频）放大时是否使用 `etaf-media-viewer` 悬浮查看器（`auto` 图形端启用、`t` 总是启用、`nil` 交给系统打开）。 |
 | `etaf-org-typeset` | `t` | 通过预编译 QuickJS 原生模块（`M-x etaf-install-native`）把公式与 `mermaid` 块渲染为 SVG。 |
 | `etaf-org-node-directory` | `~/.emacs.d/etaf-org/nodes` | 存放用户自定义节点 `.el` 定义文件的目录。 |
 | `etaf-org-allow-local-read` | `t` | 是否允许只读 L1 工作区特性（`#+INCLUDE:`、`code-ref`、`org-query`、`git-log` 等）在项目根内读盘。 |

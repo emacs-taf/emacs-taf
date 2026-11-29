@@ -59,7 +59,7 @@ Eighteen options cover keybindings, themes, layout, dialects, native typesetting
 | `etaf-org-toc-side` | `left` | Side of the frame where `*ETAF Org Outline*` opens (`left` or `right`). |
 | `etaf-org-toc-width` | `28` | Width of the independent TOC side window in character cells (clamped `18..52`). |
 | `etaf-org-image-max-height` | `24` | Maximum image card height in text lines. |
-| `etaf-org-media-lightbox` | `auto` | Open local images inside the in-buffer media lightbox (`auto` on graphical frames, `t` always, `nil` external opener). |
+| `etaf-org-media-lightbox` | `auto` | Open local media (images, animations, videos, audio) in the floating `etaf-media-viewer` (`auto` on graphical frames, `t` always, `nil` external opener). |
 | `etaf-org-typeset` | `t` | Render display math and `mermaid` blocks as SVGs via the prebuilt QuickJS native module (`M-x etaf-install-native`). |
 | `etaf-org-node-directory` | `~/.emacs.d/etaf-org/nodes` | Directory holding custom `.el` node definitions loaded after built-in nodes. |
 | `etaf-org-allow-local-read` | `t` | Permit read-only L1 workspace features (`#+INCLUDE:`, `code-ref`, `org-query`, `git-log`, etc.) inside the project root. |

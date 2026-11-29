@@ -20,6 +20,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-org-cache)
 (require 'etaf-org-theme)
@@ -219,7 +220,7 @@ Clamped between 18 and 52 columns."
            (car inlines)))))
 
 (defun etaf-org--resolve-image-link (link session)
-  "Return a `:media' image descriptor for Org LINK in SESSION, or nil."
+  "Return a `:media' image/animation descriptor for Org LINK in SESSION, or nil."
   (let ((kind (plist-get link :kind))
         (target (plist-get link :target))
         (desc (plist-get link :desc)))
@@ -228,14 +229,15 @@ Clamped between 18 and 52 columns."
       (let* ((path (etaf-org--link-file target (plist-get session :dir)))
              (ext (and path (downcase (or (file-name-extension path) ""))))
              (image (member ext etaf-org--image-extensions))
-             (exists (and image path (file-exists-p path)))
-             (size (and exists (etaf-org-typeset--image-pixels path))))
+             (probe (and image path (etaf-media-probe path)))
+             (exists (and probe (plist-get probe :exists))))
         (when image
           (list :path path
-                :kind 'image
+                :kind (or (and probe (plist-get probe :kind)) 'image)
                 :exists exists
-                :width (car size)
-                :height (cdr size)
+                :width (and probe (plist-get probe :width))
+                :height (and probe (plist-get probe :height))
+                :playable (and probe (plist-get probe :playable))
                 :alt (when desc (etaf-org-inline-plain-text desc))))))
      ((and (eq kind 'url)
            target
@@ -244,14 +246,15 @@ Clamped between 18 and 52 columns."
                                  ""))
                    etaf-org--image-extensions))
       (let* ((cached (etaf-org-cache-image-path target))
-             (exists (and cached (file-exists-p cached)))
-             (size (and exists (etaf-org-typeset--image-pixels cached))))
+             (probe (and cached (etaf-media-probe cached)))
+             (exists (and probe (plist-get probe :exists))))
         (list :path (or cached target)
               :remote-url target
-              :kind 'image
+              :kind (or (and probe (plist-get probe :kind)) 'image)
               :exists exists
-              :width (car size)
-              :height (cdr size)
+              :width (and probe (plist-get probe :width))
+              :height (and probe (plist-get probe :height))
+              :playable (and probe (plist-get probe :playable))
               :alt (when desc (etaf-org-inline-plain-text desc))))))))
 
 (defun etaf-org--resolve-table-media (block session)
@@ -317,20 +320,41 @@ Clamped between 18 and 52 columns."
                (path (etaf-org--link-file target (plist-get session :dir)))
                (ext (and path (downcase (or (file-name-extension path) ""))))
                (image (member ext etaf-org--image-extensions))
-               (video (member ext etaf-org--video-extensions))
-               (size (and image path (file-exists-p path)
-                          (etaf-org-typeset--image-pixels path))))
+               (video (member ext etaf-org--video-extensions)))
           (if (or image video)
-              (plist-put (copy-sequence block) :media
-                         (list :path path
-                               :kind (if image 'image 'video)
-                               :exists (and path (file-exists-p path))
-                               :width (car size)
-                               :height (cdr size)
-                               :attrs (plist-get block :attrs)
-                               :alt (plist-get (plist-get block :attrs) :alt)))
+              (let ((probe (etaf-media-probe path :kind (when video 'video))))
+                (plist-put (copy-sequence block) :media
+                           (list :path path
+                                 :kind (or (plist-get probe :kind)
+                                           (if video 'video 'image))
+                                 :exists (and (plist-get probe :exists) t)
+                                 :width (plist-get probe :width)
+                                 :height (plist-get probe :height)
+                                 :duration (plist-get probe :duration)
+                                 :playable (and (plist-get probe :playable) t)
+                                 :attrs (plist-get block :attrs)
+                                 :alt (plist-get (plist-get block :attrs) :alt))))
             block)))
-       ;; Remote image URL cached on disk (fetched asynchronously only when mounted).
+       ;; Remote HTTP(S) video URL streams directly without image cache.
+       ((and link (eq (plist-get link :kind) 'url)
+             (etaf-doc-cache-video-url-p (plist-get link :target)))
+        (let* ((url (plist-get link :target))
+               (probe (etaf-media-probe url :kind 'video)))
+          (plist-put (copy-sequence block) :media
+                     (list :path url
+                           :remote-url url
+                           :kind 'video
+                           :exists nil
+                           :width nil
+                           :height nil
+                           :duration nil
+                           :playable (and (plist-get probe :playable) t)
+                           :attrs (plist-get block :attrs)
+                           :alt (or (plist-get (plist-get block :attrs) :alt)
+                                    (when (plist-get link :desc)
+                                      (etaf-org-inline-plain-text
+                                       (plist-get link :desc))))))))
+       ;; Remote image/animation URL cached on disk (fetched asynchronously only when mounted).
        ((and link (eq (plist-get link :kind) 'url)
              (let ((u (plist-get link :target)))
                (and u (member (downcase (or (file-name-extension
@@ -339,14 +363,15 @@ Clamped between 18 and 52 columns."
                               etaf-org--image-extensions))))
         (let* ((url (plist-get link :target))
                (cached (etaf-org-cache-image-path url))
-               (size (and cached (etaf-org-typeset--image-pixels cached))))
+               (probe (and cached (etaf-media-probe cached))))
           (plist-put (copy-sequence block) :media
                      (list :path (or cached url)
                            :remote-url url
-                           :kind 'image
-                           :exists (and cached (file-exists-p cached))
-                           :width (car size)
-                           :height (cdr size)
+                           :kind (or (and probe (plist-get probe :kind)) 'image)
+                           :exists (and probe (plist-get probe :exists))
+                           :width (and probe (plist-get probe :width))
+                           :height (and probe (plist-get probe :height))
+                           :playable (and probe (plist-get probe :playable))
                            :attrs (plist-get block :attrs)
                            :alt (plist-get (plist-get block :attrs) :alt)))))
        (t block)))))
@@ -816,6 +841,8 @@ LINK-HOVER and HEADING-UNDERLINE default to t."
                         :filter (etaf-ref nil :name 'org-filter)
                         :peek (etaf-ref nil :name 'org-peek)
                         :lightbox (etaf-ref nil :name 'org-lightbox)
+                        :video-active (etaf-ref nil :name 'org-video-active)
+                        :video-handles (make-hash-table :test #'equal)
                         :error (etaf-ref nil :name 'org-error-text)
                         :sections (make-hash-table :test #'equal)
                         :published (make-hash-table :test #'equal)
@@ -1228,79 +1255,136 @@ Runs only when the outline side window is open unless FORCE is non-nil."
   (member (downcase (or (file-name-extension path) ""))
           (append etaf-org--video-extensions etaf-org--image-extensions '("pdf"))))
 
-(defun etaf-org--collect-gallery-images (session)
-  "Return list of `(:src PATH :caption TEXT)' for all images in SESSION."
-  (let ((items nil)
+(defun etaf-org--gallery-video-playable-p ()
+  "Return non-nil when `etaf-media-viewer' can decode videos."
+  (or (and (fboundp 'etaf-video-available-p) (etaf-video-available-p))
+      (and (executable-find "ffmpeg") t)))
+
+(defun etaf-org--video-handle (session key)
+  "Return a stable video player handle symbol for KEY in SESSION."
+  (let ((table (plist-get session :video-handles)))
+    (or (and (hash-table-p table) (gethash key table))
+        (let ((sym (make-symbol "etaf-org-video")))
+          (when (hash-table-p table) (puthash key sym table))
+          sym))))
+
+(defun etaf-org--collect-gallery-media (session)
+  "Return gallery items `(:kind :src :caption :source-size :loop)' in SESSION."
+  (let ((video-ok (etaf-org--gallery-video-playable-p))
+        (items nil)
         (seen (make-hash-table :test #'equal)))
-    (etaf-org--walk-published-blocks
-     (etaf-org--read session :document)
-     (lambda (block)
-       (when-let* ((media (plist-get block :media))
-                   ((eq (plist-get media :kind) 'image))
-                   ((plist-get media :exists))
-                   (path (plist-get media :path)))
-         (unless (gethash path seen)
-           (puthash path t seen)
-           (push (list :src path
-                       :caption (or (plist-get block :caption)
-                                    (plist-get media :alt)
-                                    (file-name-nondirectory path)))
-                 items)))
-       (when (eq (plist-get block :type) 'table)
-         (dolist (row (plist-get block :rows))
-           (dolist (cell (plist-get row :cells))
-             (dolist (node (plist-get cell :inlines))
-               (when-let* ((media (plist-get node :media))
-                           ((eq (plist-get media :kind) 'image))
-                           ((plist-get media :exists))
-                           (path (plist-get media :path)))
-                 (unless (gethash path seen)
-                   (puthash path t seen)
-                   (push (list :src path
-                               :caption (or (plist-get media :alt)
-                                            (file-name-nondirectory path)))
-                         items)))))))
-       (when-let* ((pic (plist-get block :picture))
-                   ((file-exists-p pic)))
-         (unless (gethash pic seen)
-           (puthash pic t seen)
-           (push (list :src pic
-                       :caption (or (plist-get block :caption)
-                                    (file-name-nondirectory pic)))
-                 items)))))
+    (cl-labels
+        ((add (media &optional caption)
+           (when-let* ((path (plist-get media :path))
+                       (kind (or (plist-get media :kind) 'image))
+                       (ready (pcase kind
+                                ('video (and video-ok
+                                             (or (plist-get media :exists)
+                                                 (etaf-doc-cache-http-url-p path))))
+                                (_ (plist-get media :exists)))))
+             (unless (gethash path seen)
+               (puthash path t seen)
+               (let ((size (when (and (plist-get media :width)
+                                      (plist-get media :height))
+                             (cons (plist-get media :width)
+                                   (plist-get media :height)))))
+                 (push (append
+                        (list :kind kind
+                              :src path
+                              :caption (or (and (stringp caption)
+                                                (not (string-empty-p caption))
+                                                caption)
+                                           (plist-get media :alt)
+                                           (if (etaf-doc-cache-http-url-p path)
+                                               path
+                                             (file-name-nondirectory path))))
+                        (when size (list :source-size size))
+                        (when (eq kind 'animation) (list :loop t)))
+                       items))))))
+      (etaf-org--walk-published-blocks
+       (etaf-org--read session :document)
+       (lambda (block)
+         (when-let* ((media (plist-get block :media)))
+           (add media (plist-get block :caption)))
+         (when (eq (plist-get block :type) 'table)
+           (dolist (row (plist-get block :rows))
+             (dolist (cell (plist-get row :cells))
+               (dolist (node (plist-get cell :inlines))
+                 (when-let* ((media (plist-get node :media)))
+                   (add media (plist-get media :alt)))))))
+         (when-let* ((pic (plist-get block :picture))
+                     ((file-exists-p pic)))
+           (unless (gethash pic seen)
+             (puthash pic t seen)
+             (push (list :kind 'image
+                         :src pic
+                         :caption (or (plist-get block :caption)
+                                      (file-name-nondirectory pic)))
+                   items))))))
     (nreverse items)))
 
-(defun etaf-org--open-lightbox (session path &optional caption)
-  "Open SESSION's in-buffer `etaf-media-viewer' lightbox at image PATH."
+(defun etaf-org--open-lightbox (session path &optional caption kind loop-p start-position)
+  "Open SESSION's floating `etaf-media-viewer' at media PATH.
+Supports `image', `animation', `audio' and playable local or remote `video'.
+Optional START-POSITION seconds resumes video/audio playback seamlessly.
+Clears any active inline video before launching the floating viewer."
   (let* ((buf (plist-get session :buffer))
          (win (and (buffer-live-p buf) (get-buffer-window buf t)))
          (frame (and (window-live-p win) (window-frame win)))
          (use-lb (pcase etaf-org-media-lightbox
                    ('t t)
                    ('auto (display-graphic-p frame))
-                   (_ nil))))
-    (when (and use-lb (buffer-live-p buf) (stringp path) (file-readable-p path))
-      (let* ((items (etaf-org--collect-gallery-images session))
+                   (_ nil)))
+         (probe (and (stringp path) (etaf-media-probe path :kind kind)))
+         (eff-kind (or kind (and probe (plist-get probe :kind)) 'image))
+         (can-open (and use-lb (buffer-live-p buf) (stringp path)
+                        (pcase eff-kind
+                          ('video (and (etaf-org--gallery-video-playable-p)
+                                       (or (file-readable-p path)
+                                           (etaf-doc-cache-http-url-p path))))
+                          ('audio (or (file-readable-p path)
+                                      (etaf-doc-cache-http-url-p path)))
+                          (_ (file-readable-p path))))))
+    (when can-open
+      (when-let* ((vref (etaf-org--ref session :video-active)))
+        (when (etaf-value vref) (etaf-set-value vref nil)))
+      (let* ((items (etaf-org--collect-gallery-media session))
+             (size (when (and probe (plist-get probe :width) (plist-get probe :height))
+                     (cons (plist-get probe :width) (plist-get probe :height))))
+             (dur (and probe (plist-get probe :duration)))
              (idx (or (cl-position path items
                                    :key (lambda (it) (plist-get it :src))
                                    :test #'equal)
                       (progn
-                        (setq items (append items
-                                            (list (list :src path
-                                                        :caption (or caption
-                                                                     (file-name-nondirectory path))))))
+                        (setq items
+                              (append items
+                                      (list (append
+                                             (list :kind eff-kind
+                                                   :src path
+                                                   :caption (or caption
+                                                                (if (etaf-doc-cache-http-url-p path)
+                                                                    path
+                                                                  (file-name-nondirectory path))))
+                                             (when size (list :source-size size))
+                                             (when dur (list :duration dur))
+                                             (when (or loop-p (eq eff-kind 'animation))
+                                               (list :loop t))))))
                         (1- (length items))))))
-        (etaf-org--write session :lightbox (list :items items :index idx))
+        (etaf-org--write session :lightbox
+                         (append (list :items items :index idx)
+                                 (when (and (numberp start-position) (> start-position 0))
+                                   (list :start-position (float start-position)))))
         t))))
 
-(defun etaf-org--activate-media (session kind path &optional caption)
-  "Handle media activation for KIND (`image' or `video') at PATH in SESSION."
+(defun etaf-org--activate-media (session kind path &optional caption loop-p start-position)
+  "Handle media activation for KIND (`image'/`animation'/`video'/`audio') at PATH."
   (let ((cb (plist-get session :on-media)))
     (unless (and (functionp cb) (funcall cb kind path))
-      (if (and (eq kind 'image)
-               (etaf-org--open-lightbox session path caption))
+      (if (etaf-org--open-lightbox session path caption kind loop-p start-position)
           t
-        (etaf-org--open-file path)))))
+        (if (etaf-doc-cache-http-url-p path)
+            (etaf-org--open-url path)
+          (etaf-org--open-file path))))))
 
 (defun etaf-org--section-by-title (session title)
   "Return SESSION's section id whose plain title matches TITLE."
@@ -1585,8 +1669,6 @@ Runs only when the outline side window is open unless FORCE is non-nil."
         :toc-visible (etaf-org--read session :toc-visible)
         :spoilers-revealed (etaf-org--read session :spoilers-revealed)
         :filter (etaf-org--read session :filter)
-        :peek (etaf-org--read session :peek)
-        :lightbox (etaf-org--read session :lightbox)
         :title (etaf-org--read session :title)
         :todo-keywords (plist-get session :todo-keywords)
         :show-tags (plist-get session :show-tags)
@@ -1617,8 +1699,8 @@ Runs only when the outline side window is open unless FORCE is non-nil."
         :toc-depth (etaf-org--toc-depth session)
         :spoilers-revealed (etaf-org--read session :spoilers-revealed)
         :filter (etaf-org--read session :filter)
-        :peek (etaf-org--read session :peek)
-        :lightbox (etaf-org--read session :lightbox)
+        :video-active-ref (etaf-org--ref session :video-active)
+        :video-handle (lambda (key) (etaf-org--video-handle session key))
         :hidden (etaf-org--read session :hidden)
         :hidden-ref (etaf-org--ref session :hidden)
         :fold-ref (lambda (id) (etaf-org--fold-cell session id))

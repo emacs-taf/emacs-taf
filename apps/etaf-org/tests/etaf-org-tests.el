@@ -1901,5 +1901,55 @@ lightbox gallery."
         (with-current-buffer preview (ignore-errors (etaf-org-close))))
       (delete-directory dir t))))
 
+(ert-deftest etaf-org-tests-unified-media-gif-video-and-lightbox ()
+  "Org documents render image, animated GIF, local/remote video via `etaf-media-card' and unified lightbox."
+  (skip-unless (executable-find "ffmpeg"))
+  (let* ((dir (expand-file-name "fixtures" etaf-org-tests--directory))
+         (img (expand-file-name "wifi-latency.png" dir))
+         (gif (expand-file-name "anim.gif" dir))
+         (vid (expand-file-name "clip.mp4" dir))
+         (remote-vid "https://example.invalid/org-demo.mp4")
+         (doc (format
+               (concat "#+TITLE: Unified Org Media\n\n"
+                       "* 媒体演示\n"
+                       "#+CAPTION: 静态图表\n[[file:%s]]\n\n"
+                       "#+CAPTION: 循环动图\n[[file:%s]]\n\n"
+                       "#+CAPTION: 本地视频\n[[file:%s]]\n\n"
+                       "[[%s][远程流]]\n")
+               img gif vid remote-vid))
+         (etaf-org-media-lightbox t)
+         (session (etaf-org-create :text doc :theme 'dark))
+         (buf (etaf-org-open session)))
+    (unwind-protect
+        (with-current-buffer buf
+          (let ((text (etaf-org-tests--text)))
+            (should (string-match-p "静态图表" text))
+            (should (string-match-p "GIF" text))
+            (should (string-match-p "循环动图" text))
+            (should (string-match-p "本地视频" text))
+            (should (string-match-p "远程流" text))
+            (should-not (string-match-p "灯箱" text)))
+          ;; Unified gallery spans image, animation, local video and remote video.
+          (let* ((items (etaf-org--collect-gallery-media session))
+                 (kinds (mapcar (lambda (it) (plist-get it :kind)) items)))
+            (should (equal kinds '(image animation video video))))
+          ;; Opening floating viewer on animation clears any active inline video and shows frame controls.
+          (etaf-org--write session :video-active vid)
+          (should (etaf-org--open-lightbox session gif "循环动图" 'animation t))
+          (should-not (etaf-org--read session :video-active))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (etaf-runtime-flush rt)
+            (let ((text (etaf-org-tests--text)))
+              (should (string-match-p "2 / 4" text))
+              (should (string-match-p "1x" text)))
+            (execute-kbd-macro (kbd "<right>"))
+            (etaf-runtime-flush rt)
+            (should (= (plist-get (etaf-org--read session :lightbox) :index) 2))
+            (execute-kbd-macro (kbd "q"))
+            (etaf-runtime-flush rt)
+            (should-not (etaf-org--read session :lightbox))))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf (ignore-errors (etaf-org-close)))))))
+
 (provide 'etaf-org-tests)
 ;;; etaf-org-tests.el ends here

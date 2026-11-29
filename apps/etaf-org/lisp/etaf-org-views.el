@@ -23,6 +23,7 @@
 (require 'etaf)
 (require 'etaf-media)
 (require 'etaf-ui)
+(declare-function etaf-video-player-open "etaf-video-player" (source &rest options))
 (require 'etaf-doc)
 (require 'etaf-org-theme)
 (require 'etaf-org-node)
@@ -36,7 +37,7 @@
 (declare-function etaf-org--env "etaf-org-model" (session))
 (declare-function etaf-org--read "etaf-org-model" (session key))
 (declare-function etaf-org--write "etaf-org-model" (session key value))
-(declare-function etaf-org--activate-media "etaf-org-model" (session kind path &optional caption))
+(declare-function etaf-org--activate-media "etaf-org-model" (session kind path &optional caption loop-p start-position))
 (declare-function etaf-org--peek-citation "etaf-org-model" (session key))
 (declare-function etaf-org--peek-symbol "etaf-org-model" (session name))
 (declare-function etaf-org--return-from-footnote "etaf-org-model" (session label))
@@ -556,19 +557,12 @@
   "Return `(COLUMNS . ROWS)' for PIXELS in ENV's reading measure."
   (let* ((max-columns (max 8 (- (or (plist-get env :width) 92) 4)))
          (max-rows (or (plist-get env :image-max-rows) 24))
-         (cell (etaf-org--cell-metrics))
-         (cw (float (max 1 (car cell))))
-         (ch (float (max 1 (cdr cell)))))
-    (if pixels
-        (let* ((width (max 1 (car pixels)))
-               (height (max 1 (cdr pixels)))
-               (columns (max 4 (round (/ (* 1.0 width) cw))))
-               (rows (max 1 (round (/ (* 1.0 height) ch))))
-               (scale (min 1.0 (/ (float max-columns) columns)
-                           (/ (float max-rows) rows))))
-          (cons (max 4 (round (* columns scale)))
-                (max 1 (round (* rows scale)))))
-      (cons (min 48 max-columns) 12))))
+         (cell (etaf-org--cell-metrics)))
+    (etaf-media-fit-grid pixels max-columns max-rows
+                         :cell-width (car cell)
+                         :cell-height (cdr cell)
+                         :default-columns (min 48 max-columns)
+                         :default-rows 12)))
 
 (defun etaf-org--media-grid (media env)
   "Return `(COLUMNS . ROWS)' of MEDIA in ENV preserving aspect ratio."
@@ -596,23 +590,16 @@
 (defun etaf-org--table-image-view (media env)
   "Return the fitted image View for table cell MEDIA in ENV."
   (let* ((path (plist-get media :path))
+         (kind (or (plist-get media :kind) 'image))
          (alt (plist-get media :alt))
          (cell-w (max 4 (or (plist-get env :table-cell-width) 20)))
          (pixels (and (plist-get media :width) (plist-get media :height)
                       (cons (plist-get media :width) (plist-get media :height))))
+         (cell (etaf-org--cell-metrics))
          (grid (if pixels
-                   (let* ((cell (etaf-org--cell-metrics))
-                          (cw (float (max 1 (car cell))))
-                          (ch (float (max 1 (cdr cell))))
-                          (nw (float (max 1 (car pixels))))
-                          (nh (float (max 1 (cdr pixels))))
-                          (scale (min 1.0
-                                      (/ (* cell-w cw) nw)
-                                      (/ (* etaf-org--table-image-max-rows ch) nh)))
-                          (cols (max 1 (min cell-w (round (/ (* nw scale) cw)))))
-                          (rows (max 1 (min etaf-org--table-image-max-rows
-                                            (round (/ (* nh (/ (* cols cw) nw)) ch))))))
-                     (cons cols rows))
+                   (etaf-media-fit-grid pixels cell-w etaf-org--table-image-max-rows
+                                        :cell-width (car cell)
+                                        :cell-height (cdr cell))
                  (cons (min cell-w 20) 8)))
          (cross (pcase (plist-get env :table-cell-align)
                   ('center 'center)
@@ -632,104 +619,86 @@
                                  :role 'button :tab-index 0 :pointer 'hand
                                  :on-press (lambda ()
                                              (if (and session (fboundp 'etaf-org--activate-media))
-                                                 (etaf-org--activate-media session 'image path alt)
+                                                 (etaf-org--activate-media
+                                                  session kind path alt (eq kind 'animation))
                                                (etaf-org--act env :open-file path)))
-                                 :help-echo (format "%s（RET 灯箱预览/打开）"
+                                 :help-echo (format "%s（点击或按 RET 放大查看）"
                                                     (or alt (file-name-nondirectory path))))
                            nil)))))
 
-(defun etaf-org--image-card (media env)
-  "Return the image card for MEDIA in ENV, or a placeholder card."
+(defun etaf-org--media-card (media env)
+  "Return an `etaf-media-card' View for Org MEDIA in ENV."
   (let* ((path (plist-get media :path))
-         (grid (etaf-org--media-grid media env))
+         (remote-url (plist-get media :remote-url))
+         (kind (or (plist-get media :kind) 'image))
+         (exists (and (plist-get media :exists) t))
+         (playable (if (plist-member media :playable)
+                       (and (plist-get media :playable) t)
+                     :auto))
          (caption (plist-get media :caption))
          (alt (plist-get media :alt))
-         (session (plist-get env :session)))
-    (etaf-node 'column
-               (list :width 'stretch :cross-align 'center :item-gap '(lh 0))
-               (append
-                (list
-                 (if (and path (plist-get media :exists))
-                     (etaf-node 'image
-                                (list :src path
-                                      :columns (car grid) :rows (cdr grid)
-                                      :adapter 'auto
-                                      :role 'button :tab-index 0 :pointer 'hand
-                                      :on-press (lambda ()
-                                                  (if (and session (fboundp 'etaf-org--activate-media))
-                                                      (etaf-org--activate-media
-                                                       session 'image path
-                                                       (or caption alt))
-                                                    (etaf-org--act env :open-file path)))
-                                      :help-echo (format "%s（RET 灯箱预览/打开）"
-                                                         (or alt (file-name-nondirectory path))))
-                                nil)
-                   (etaf-node 'box
-                              (list :border (etaf-org--hairline env)
-                                    :background-color (etaf-org--color env :panel)
-                                    :padding '((lh 1) (ch 2)))
-                              (list (etaf-org--leaf-button
-                                     env
-                                     (format "图片不可用：%s" (or path "未知路径"))
-                                     (lambda () (etaf-org--act env :open (or path "")))
-                                     :color (etaf-org--color env :muted))))))
-                (when (and caption (not (string-empty-p caption)))
-                  (list (etaf-node 'text
-                                   (list :color (etaf-org--color env :muted))
-                                   (list caption))))))))
-
-(defun etaf-org--video-card (media env)
-  "Return inline video playback card or fallback file card for MEDIA in ENV."
-  (let* ((path (plist-get media :path))
-         (caption (or (plist-get media :caption)
-                      (and path (file-name-nondirectory path))
-                      "视频"))
-         (node-env (etaf-org--make-node-env nil nil env))
-         (playing (etaf-org-block-state node-env :video-playing nil))
-         (cols (min 64 (max 24 (- (or (plist-get env :width) 88) 4))))
-         (rows (max 8 (round (* cols 0.35))))
-         (session (plist-get env :session)))
-    (if (and playing path (file-exists-p path) (executable-find "ffmpeg"))
-        (etaf-node 'column
-                   (list :width 'stretch :cross-align 'center :item-gap '(lh 0))
-                   (list
-                    (etaf-node 'box
-                               (list :border (etaf-org--hairline env))
-                               (list (etaf-node 'etaf-video
-                                                (list :src path
-                                                      :columns cols :rows rows
-                                                      :mode 'image :autoplay t)
-                                                nil)))
-                    (etaf-node 'flex
-                               (list :gap '((lh 0) (ch 2)) :align-items 'center)
-                               (list
-                                (etaf-node 'text (list :color (etaf-org--color env :muted))
-                                           (list (format "▶ %s" caption)))
-                                (etaf-org--leaf-button
-                                 env "[停止]"
-                                 (lambda () (etaf-org-set-block-state node-env :video-playing nil)))))))
-      (etaf-node 'box
-                 (list :width 'stretch :border (etaf-org--hairline env)
-                       :background-color (etaf-org--color env :panel)
-                       :padding '((lh 0) (ch 2)))
-                 (list
-                  (etaf-node 'flex
-                             (list :width 'stretch :justify-content 'space-between
-                                   :align-items 'center :gap '((lh 0) (ch 2)))
-                             (list
-                              (etaf-node 'text (list :color (etaf-org--color env :ink))
-                                         (list (format "▶ 视频：%s" caption)))
-                              (etaf-org--leaf-button
-                               env
-                               (if (and path (file-exists-p path) (executable-find "ffmpeg"))
-                                   "[内嵌播放]"
-                                 "[外部打开]")
-                               (lambda ()
-                                 (if (and path (file-exists-p path) (executable-find "ffmpeg"))
-                                     (etaf-org-set-block-state node-env :video-playing t)
-                                   (if (and session (fboundp 'etaf-org--activate-media))
-                                       (etaf-org--activate-media session 'video path caption)
-                                     (etaf-org--act env :open-file path))))))))))))
+         (attrs (plist-get media :attrs))
+         (base-cols (max 8 (- (or (plist-get env :width) 92) 4)))
+         (base-rows (or (plist-get env :image-max-rows) 24))
+         (col-cap (etaf-org--attr-columns (plist-get attrs :width) env))
+         (row-cap (etaf-org--attr-rows (plist-get attrs :height)))
+         (max-cols (if col-cap (min base-cols col-cap) base-cols))
+         (max-rows (if row-cap (min base-rows row-cap) base-rows))
+         (size (when (and (plist-get media :width) (plist-get media :height))
+                 (cons (plist-get media :width) (plist-get media :height))))
+         (duration (plist-get media :duration))
+         (session (plist-get env :session))
+         (vref (plist-get env :video-active-ref))
+         (vh-fn (plist-get env :video-handle))
+         (card-key (when (eq kind 'video) (or path remote-url)))
+         (handle (when (and card-key (functionp vh-fn))
+                   (funcall vh-fn card-key)))
+         (playing (if (and (eq kind 'video) (etaf-ref-p vref))
+                      (and (equal card-key (etaf-value vref)) t)
+                    :uncontrolled))
+         (missing-label (when (and (eq kind 'image) (not exists) (not remote-url))
+                          (format "图片不可用：%s" (or path "未知路径"))))
+         (open-viewer-at
+          (lambda (&optional start-pos)
+            (cond
+             ((and (not exists) (not (memq kind '(video audio))))
+              (etaf-org--act env :open (or remote-url path "")))
+             ((and session (fboundp 'etaf-org--activate-media))
+              (etaf-org--activate-media
+               session kind (or path remote-url)
+               (or caption alt) (eq kind 'animation) start-pos))
+             (t
+              (etaf-org--act env :open-file (or path remote-url))))))
+         (open-viewer (lambda () (funcall open-viewer-at nil)))
+         (open-external
+          (lambda ()
+            (if (etaf-doc-cache-http-url-p (or remote-url path))
+                (etaf-org--act env :open (or remote-url path))
+              (etaf-org--act env :open-file (or path remote-url)))))
+         (on-toggle-play
+          (when (and (eq kind 'video) (etaf-ref-p vref))
+            (lambda ()
+              (etaf-set-value vref (if (equal card-key (etaf-value vref)) nil card-key))))))
+    (etaf-node
+     'etaf-media-card
+     (append
+      (list :src (or path remote-url "")
+            :kind kind
+            :alt (or missing-label alt)
+            :caption (or missing-label caption)
+            :max-columns max-cols
+            :max-rows max-rows
+            :exists exists
+            :playable playable
+            :playing playing
+            :on-open-viewer open-viewer
+            :on-open-viewer-at open-viewer-at
+            :on-open-external open-external)
+      (when size (list :source-size size))
+      (when duration (list :duration duration))
+      (when handle (list :handle handle))
+      (when on-toggle-play (list :on-toggle-play on-toggle-play)))
+     nil)))
 
 (defun etaf-org--file-card (block env)
   "Return a card for a file BLOCK in ENV."
@@ -1886,11 +1855,8 @@ ink, soft quote tint, and zero bloated top/bottom empty rows."
     (pcase type
       ('paragraph
        (if-let* ((media (plist-get block :media)))
-           (if (eq (plist-get media :kind) 'video)
-               (etaf-org--video-card
-                (plist-put (copy-sequence media) :caption (plist-get block :caption)) env)
-             (etaf-org--image-card
-              (plist-put (copy-sequence media) :caption (plist-get block :caption)) env))
+           (etaf-org--media-card
+            (plist-put (copy-sequence media) :caption (plist-get block :caption)) env)
          (etaf-org--runs-box (plist-get block :inlines) env)))
       ('list (etaf-org--list-view block env))
       ('table
@@ -2565,9 +2531,9 @@ interacting with one block repaints only that block."
                    :bold t
                    :help "清除筛选条件"))))))
 
-(defun etaf-org--peek-card-view (env)
+(defun etaf-org--peek-card-view (env &optional peek-override)
   "Return the floating `etaf-dialog' peek view (`K') when `:peek' is active."
-  (when-let* ((peek (plist-get env :peek)))
+  (when-let* ((peek (or peek-override (plist-get env :peek))))
     (let* ((title (or (plist-get peek :title) "速览"))
            (kind (plist-get peek :kind))
            (body (or (plist-get peek :body) ""))
@@ -2602,38 +2568,75 @@ interacting with one block repaints only that block."
                                                (etaf-org--act env :open target)))
                                        nil))))))))))
 
-(defun etaf-org--lightbox-view (env)
+(defun etaf-org--lightbox-view (env &optional lightbox-override)
   "Return `etaf-media-viewer' overlay View when `:lightbox' is active in ENV."
-  (when-let* ((lightbox (plist-get env :lightbox))
+  (when-let* ((lightbox (or lightbox-override (plist-get env :lightbox)))
               (session (plist-get env :session)))
     (let* ((items (plist-get lightbox :items))
            (count (length items))
            (idx (min (max 0 (or (plist-get lightbox :index) 0)) (max 0 (1- count))))
            (current (nth idx items)))
       (when current
-        (let ((src (plist-get current :src))
-              (caption (plist-get current :caption)))
+        (let* ((src (plist-get current :src))
+               (kind (or (plist-get current :kind) (etaf-media-kind src) 'image))
+               (caption (plist-get current :caption))
+               (size (or (plist-get current :source-size)
+                         (and (file-readable-p src)
+                              (etaf-org-typeset--image-pixels src))))
+               (loop-p (plist-get current :loop)))
           (etaf-node
            'etaf-media-viewer
-           (list :open t
-                 :kind 'image
-                 :src src
-                 :source-size (etaf-org-typeset--image-pixels src)
-                 :title (or caption (file-name-nondirectory src))
-                 :subtitle (when (> count 1) (format "%d / %d" (1+ idx) count))
-                 :caption caption
-                 :on-close (lambda () (etaf-org--write session :lightbox nil))
-                 :on-previous (when (> count 1)
-                                (lambda ()
-                                  (etaf-org--write
-                                   session :lightbox
-                                   (list :items items :index (mod (1- idx) count)))))
-                 :on-next (when (> count 1)
-                            (lambda ()
-                              (etaf-org--write
-                               session :lightbox
-                               (list :items items :index (mod (1+ idx) count))))))
+           (append
+            (list :open t
+                  :kind kind
+                  :src src
+                  :title (or caption
+                             (if (etaf-doc-cache-http-url-p src)
+                                 src
+                               (file-name-nondirectory src)))
+                  :subtitle (when (> count 1) (format "%d / %d" (1+ idx) count))
+                  :caption caption
+                  :on-close (lambda () (etaf-org--write session :lightbox nil))
+                  :on-previous (when (> count 1)
+                                 (lambda ()
+                                   (etaf-org--write
+                                    session :lightbox
+                                    (list :items items :index (mod (1- idx) count)))))
+                  :on-next (when (> count 1)
+                             (lambda ()
+                               (etaf-org--write
+                                session :lightbox
+                                (list :items items :index (mod (1+ idx) count))))))
+            (when size (list :source-size size))
+            (when-let* ((dur (plist-get current :duration)))
+              (list :duration dur))
+            (when-let* ((sp (plist-get lightbox :start-position)))
+              (list :start-position sp))
+            (when (and (eq kind 'video) (display-graphic-p) (not noninteractive))
+              (list :audio (not (plist-get current :muted))))
+            (when (and (eq kind 'video) (locate-library "etaf-video-player"))
+              (list :on-open-player
+                    (lambda (media-src pos)
+                      (etaf-org--write session :lightbox nil)
+                      (require 'etaf-video-player nil t)
+                      (when (fboundp 'etaf-video-player-open)
+                        (etaf-video-player-open media-src :start (or pos 0))))))
+            (when (or loop-p (eq kind 'animation)) (list :loop t)))
            nil))))))
+
+(etaf-define-component etaf-org--overlay-layer (&key session env)
+  "Isolated overlay host subscribing to `:peek' and `:lightbox'.
+Prevents opening, closing and gallery browsing in `etaf-media-viewer' from
+re-rendering the enclosing Org document."
+  :render
+  (when session
+    (let* ((peek (etaf-org--read session :peek))
+           (lightbox (etaf-org--read session :lightbox))
+           (children (delq nil
+                           (list (when peek (etaf-org--peek-card-view env peek))
+                                 (when lightbox (etaf-org--lightbox-view env lightbox))))))
+      (when children
+        (etaf-node 'fragment nil children)))))
 
 (defun etaf-org--footnotes-view (document env)
   "Return the footnote section of DOCUMENT in ENV.
@@ -2715,8 +2718,12 @@ Supports multi-paragraph footnote bodies and clickable `↩' return links."
                                                        preamble))))
                             (mapcar (lambda (entry) (plist-get entry :view)) sections)
                             (list (etaf-org--footnotes-view document env))))))
-         (overlays (delq nil (list (etaf-org--peek-card-view env)
-                                   (etaf-org--lightbox-view env))))
+         (overlay-layer
+          (etaf-node 'etaf-org--overlay-layer
+                     (list :key 'etaf-org-overlays
+                           :session (plist-get env :session)
+                           :env env)
+                     nil))
          (help-text "上下方向键按行滚动；TAB 切换控件，RET 激活；T 开关目录侧窗，/ 筛选，z/Z 折叠，H 隐含内容，K 速览，? 快捷键；改键请定制 etaf-org-keys。"))
     (etaf-node 'column
                (append (list :width '(vw 100) :cross-align 'center
@@ -2735,7 +2742,7 @@ Supports multi-paragraph footnote bodies and clickable `↩' return links."
                                   'handled)
                                  (_ 'release))))
                        (when background (list :background-color background)))
-               (cons main-column overlays))))
+               (list main-column overlay-layer))))
 
 (provide 'etaf-org-views)
 ;;; etaf-org-views.el ends here

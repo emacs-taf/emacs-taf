@@ -451,6 +451,11 @@
       "name": "etaf-org-tests-table-renders-images-and-opens-lightbox",
       "file": "tests/etaf-org-tests.el",
       "purpose": "Org tables render bare and sole-link local images inside cells with intact rules, preserve inline prose links, degrade missing files cleanly and open the multi-image lightbox gallery on activation."
+    },
+    {
+      "name": "etaf-org-tests-unified-media-gif-video-and-lightbox",
+      "file": "tests/etaf-org-tests.el",
+      "purpose": "Org documents render static images, animated GIFs, local videos and remote HTTP(S) videos through `etaf-media-card' and browse all media kinds in one unified `etaf-media-viewer' lightbox gallery."
     }
   ]
 }
