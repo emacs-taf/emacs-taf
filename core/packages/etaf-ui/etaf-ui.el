@@ -1130,46 +1130,99 @@
 ;; or extra mount.  Compose directly as (etaf-key-help :data snapshot
 ;; :on-close close) when owning a separate controlled dialog lifecycle.
 ;;
-;; Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended autoplay audio volume)
+;; Variable: etaf-ui-media-use-posframe
+;; When non-nil (default t), present `etaf-media-viewer' and `etaf-media-open'
+;; inside a centered `etaf-posframe' child frame on graphical displays when
+;; `etaf-posframe' is installed.  Text terminals and headless sessions always
+;; fall back to an in-buffer overlay or dedicated buffer.
+;;
+;; Variable: etaf-ui-media-viewer-theme
+;; Color mode for `etaf-media-viewer' and `etaf-media-open' (default auto).
+;; `auto' follows the host application's active ETAF Theme (or Emacs default
+;; face when opened standalone); `dark' always uses the dark theater palette;
+;; `light' always uses the light gallery palette.  Pressing `t' inside an open
+;; viewer toggles light/darkroom contrast for the current session.
+;;
+;; Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended on-open-player autoplay loop audio volume start-position)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller controls lifetime.
-;; :kind — image/video/audio; default image.
-;; :src — Source required for visible media: image Host file/descriptor, etaf-video source, or audio file path. Default nil supplies no media.
-;; :source-size — Optional pair (width . height) of positive integer pixels; nil reads/probes image/video dimensions once.
+;; :kind — image/animation/video/audio; default image.
+;; :src — Source required for visible media: image Host file/descriptor, animated GIF/WebP path, etaf-video source, or audio file path. Default nil supplies no media.
+;; :source-size — Optional pair (width . height) of positive integer pixels; nil reads/probes image/animation/video dimensions once (skipping remote network probes).
 ;; :title, :subtitle, :caption — Optional strings; default nil. Header name, secondary name and media description.
 ;; :duration — Optional nonnegative number of seconds; default nil. Audio total duration.
 ;; :on-close — Required function (), even while closed. Caller closes the viewer.
 ;; :on-previous, :on-next — Optional functions (); default nil (no corresponding browse action). Caller switches media.
-;; :on-ended — Optional function (); default nil. Invoked once when video or audio finishes naturally.
-;; :autoplay — Optional flag; default t. Start audio/video playback on open; does not affect images.
+;; :on-ended — Optional function (); default nil. Invoked once when video, animation or audio finishes naturally.
+;; :on-open-player — Optional function (src pos); default nil. Adds an external-player icon button in the header for videos.
+;; :autoplay — Optional flag; default t. Start video/animation/audio playback on open; does not affect static images.
+;; :loop — Optional flag or :default (t for animation, nil for video); default :default. Repeat playback at end.
 ;; :audio — Optional flag or :default (follows etaf-video-audio); default :default. Initial sound state.
 ;; :volume — Optional number in 0..100 or nil (follows etaf-video-audio-volume); default nil. Initial sound volume.
+;; :start-position — Optional nonnegative seconds; default nil. Resumes video/audio playback at that offset when opened.
 ;;
-;; Show one image, video or audio file in a controlled modal viewer over the
-;; application, inside the same buffer.  KIND is `image' (default), `video'
-;; or `audio'.  SRC is an `image' Host source (a file or image descriptor) or
-;; an `etaf-video' source; for `audio' it is the audio file SRC played through
-;; ffplay.  SOURCE-SIZE is the media's pixel (WIDTH . HEIGHT); without it the
-;; viewer reads the image or probes the video once.  The media keeps its aspect
-;; ratio and fits the live viewport, following window resizes; images are
-;; not enlarged beyond their natural size, video fills the stage.  DURATION,
-;; seconds, gives an audio file its total time.  The header
-;; shows TITLE and SUBTITLE, default slot children (for example download or
-;; share buttons) and a close control; an image's footer shows CAPTION, and
-;; an audio stage shows it under the speaker placeholder.
-;; Video and audio start when AUTOPLAY (default t) and get a transport bar:
-;; play and pause, back and forward ten seconds, elapsed and total time, a seek
-;; bar, the playback speed and sound.  Clicking the media toggles playback.
-;; ON-PREVIOUS and ON-NEXT, when functions, add side arrows, the p/n keys and
-;; two-finger swipes for browsing a gallery; with images the arrow keys
-;; browse too, with video they seek five seconds.  Escape, q, the close
-;; control and a press on the backdrop outside the header, media and footer
-;; request ON-CLOSE.  Space or k toggles playback, j/l seek ten seconds, m
-;; toggles sound and . cycles the speed.  While open the viewer's keys
-;; outrank application keys, other printing keys do nothing, and focus
-;; returns to the prior control on close.  The viewer covers the root
-;; canvas's first viewport on a fixed dark scrim, so mount it in an
-;; application whose root is one window tall, such as a (vh 100) shell.
+;; Show one image, animated image, video or audio file in a controlled floating
+;; viewer over the application.  When `etaf-ui-media-use-posframe' is non-nil
+;; on a graphical display and `etaf-posframe' is installed, the viewer projects
+;; into a centered theme-aware child frame (`etaf-ui-media-viewer-theme',
+;; default `auto'; press `t' to toggle darkroom contrast) so parent reading
+;; state stays intact; otherwise it falls back to a full-viewport in-buffer
+;; overlay.  Images support zoom (`+', `-', `0' fit, `1' 100%) and gallery
+;; browsing (`←'/'→' or `p'/'n'); animations provide play/pause (`SPC'), frame
+;; stepping (`,' / `.') and speed (`s'); videos and audio provide a full
+;; scrubbable transport bar, volume and seamless `:start-position' handoff.
+;; Escape, `q', the close icon or clicking outside the viewer requests ON-CLOSE.
+;;
+;; Function: etaf-media-open (path &optional gallery)
+;;;###autoload (autoload 'etaf-media-open "etaf-ui" nil t)
+;; Open local media PATH (a file or directory) in the universal floating media
+;; browser.  For a single file, sibling media files in its directory form a
+;; browsable gallery (`←' / `→'); for a directory, all supported images, GIFs,
+;; videos and audio inside it open in sorted order.  Optional GALLERY overrides
+;; sibling discovery with an explicit list of paths or media plists.  Uses a
+;; centered `etaf-posframe' window on graphical displays when installed, or a
+;; dedicated `*ETAF Media*' buffer otherwise.
+;;
+;; Variable: etaf-ui-media-card-frame-padding
+;; Default symmetrical pixel gap (default 2) between a 1px media frame border
+;; and visual media inside `etaf-media-card'.  Gaps up to `font-descent - 1'
+;; use zero-raise image `:inset' with zero extra vertical rows; larger values
+;; use Ebox native `(px N)' four-side padding.  Per-instance `:frame-padding'
+;; overrides this default.
+;;
+;; Variable: etaf-ui-media-card-audio-padding
+;; Default Ebox `:padding' spec (default `'((px 8) (ch 2))') for inline audio
+;; cards rendered by `etaf-media-card'.  Inner column width derives from its
+;; horizontal padding automatically.
+;;
+;; Component: etaf-media-card (&key src kind alt caption poster max-columns max-rows width height source-size duration exists playable autoplay loop muted playing handle compact bordered frame-padding on-press on-toggle-play on-open-viewer on-open-viewer-at on-open-external)
+;; Parameters:
+;; :src — Local path, file:// URI, HTTP(S) URL or image descriptor.
+;; :kind — auto (default), image, animation, video or audio.
+;; :alt, :caption — Optional strings; default nil. Accessible label and footer caption.
+;; :poster — Optional local poster image path for video cards; default nil.
+;; :max-columns, :max-rows — Positive integer cell bounds; defaults 88 and 34.
+;; :width, :height — Optional positive pixel bounds; default nil.
+;; :source-size — Optional pixel pair (width . height); nil probes once when local.
+;; :duration — Optional non-negative seconds for video/audio footer; default nil.
+;; :exists, :playable — Optional booleans or :auto (default). Override local/decoder probing.
+;; :autoplay, :loop — Optional booleans or :default. Controls animation/video playback.
+;; :muted — Optional boolean; default nil. Mutes inline video audio when non-nil.
+;; :playing — :uncontrolled (default) or boolean/ref/computed for controlled inline playback.
+;; :handle — Optional symbol passed to etaf-video or etaf-animated-image; default nil.
+;; :compact — Optional flag; default nil. Left-aligns small inline images.
+;; :bordered — Optional flag; default t. Draws 1px hairline border on graphical frames.
+;; :frame-padding — Optional non-negative integer pixel gap between 1px border and visual media; default nil (follows etaf-ui-media-card-frame-padding).
+;; :on-press, :on-toggle-play, :on-open-viewer, :on-open-viewer-at, :on-open-external — Optional callbacks.
+;;
+;; Render a modern inline media player or frame for static images, animated
+;; GIF/WebP, local or remote HTTP(S) videos, inline audio and missing
+;; placeholders.  Hovering or focusing the card reveals icon controls inside a
+;; constant 1-row dock without layout shift or occluding GPU video overlays.
+;; Static images and animations open the floating viewer on click/RET (`SPC'
+;; toggles animations); videos play/pause inline on click/SPC with a live
+;; transport bar and pop out to the floating viewer on expand/RET/f via
+;; ON-OPEN-VIEWER-AT (carrying the live playback timestamp) or ON-OPEN-VIEWER.
 ;;
 ;; Component: etaf-reactions (&key items on-toggle choices add-label)
 ;; Parameters:
@@ -1885,6 +1938,7 @@ nothing about where the package directory is.")
 (require 'etaf-ui-key-help)
 (require 'etaf-ui-reactions)
 (require 'etaf-ui-media)
+(require 'etaf-ui-media-card)
 (require 'etaf-ui-table)
 (require 'etaf-ui-data)
 (require 'etaf-ui-tile-grid)

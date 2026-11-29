@@ -215,20 +215,51 @@ LINE is the canvas row height the glyph must fit."
                                     :underline nil :overline nil :box nil)
                 (puthash key (list face font) etaf-ui--icon-cache))))))))
 
+(defun etaf-ui--icon-theme-plist ()
+  "Return the currently injected Theme plist, or nil when none is provided."
+  (let ((raw (etaf-ui--reactive-value (etaf-inject 'theme))))
+    (when (and (proper-list-p raw) (zerop (% (length raw) 2)))
+      raw)))
+
+(defun etaf-ui--icon-resolve-token (palette value)
+  "Resolve deferred Theme token VALUE against PALETTE, or return VALUE."
+  (if (etaf-theme-token-p value)
+      (let* ((key (nth 1 value))
+             (default (nth 2 value))
+             (transform (nth 3 value))
+             (raw (if (plist-member palette key) (plist-get palette key) default))
+             (resolved (etaf-ui--icon-resolve-token palette raw)))
+        (if transform (funcall transform resolved) resolved))
+    value))
+
 (defun etaf-ui--icon-paint (face color)
   "Extract only foreground/background from FACE, with COLOR taking priority.
-Typography and decorations cannot override an icon's line-height contract."
+Typography and decorations cannot override an icon's line-height contract.
+Deferred ETAF Theme tokens in COLOR or plist FACE are resolved against the
+injected Theme so raw token lists never enter buffer `face' properties."
   (let ((attributes
          (if (and (symbolp face) (facep face))
              (list :foreground (face-attribute face :foreground nil t)
                    :background (face-attribute face :background nil t))
            face))
+        (palette nil)
+        (palette-loaded nil)
         result)
-    (dolist (key '(:foreground :background))
-      (let ((value (plist-get attributes key)))
-        (when (and value (not (eq value 'unspecified)))
-          (setq result (plist-put result key value)))))
-    (when color (setq result (plist-put result :foreground color)))
+    (cl-labels ((resolve (value)
+                  (if (etaf-theme-token-p value)
+                      (progn
+                        (unless palette-loaded
+                          (setq palette (etaf-ui--icon-theme-plist)
+                                palette-loaded t))
+                        (etaf-ui--icon-resolve-token palette value))
+                    value)))
+      (dolist (key '(:foreground :background))
+        (let ((value (resolve (plist-get attributes key))))
+          (when (and value (not (eq value 'unspecified)))
+            (setq result (plist-put result key value)))))
+      (let ((resolved-color (resolve color)))
+        (when (and resolved-color (not (eq resolved-color 'unspecified)))
+          (setq result (plist-put result :foreground resolved-color)))))
     result))
 
 (defun etaf-ui--icon-text (name spec)
@@ -509,7 +540,11 @@ change stays a retained Host update rather than a Component rerender."
                    (sidebar . "|]") (eye . "o")
                    (checkbox . "[ ]") (checkbox-checked . "[x]")
                    (checkbox-crossed . "[x]") (checkbox-dashed . "[-]")
-                   (tile-filled . "#") (tile-outline . "o")))
+                   (tile-filled . "#") (tile-outline . "o")
+                   (expand . "[+]") (compress . "[-]")
+                   (zoom-in . "+") (zoom-out . "-")
+                   (step-back . "|<") (step-forward . ">|")
+                   (external-link . "^")))
        (fonts
         `((nerd ("DroidSansMono Nerd Font" "DejaVuSansMono Nerd Font") 1.0 ,fa)
           (fa ("FontAwesome") 0.86 ,fa)
@@ -577,7 +612,11 @@ change stays a retained Host update rather than a Component rerender."
            (at . "@") (dot . "•") (smile . "☺") (image . "▣") (video . "▶")
            (file . "▥") (paperclip . "&") (info . "i") (menu . "≡")
            (more-vertical . "⋮") (eye . "◉")
-           (tile-filled . "▪") (tile-outline . "▫"))
+           (tile-filled . "▪") (tile-outline . "▫")
+           (expand . "⤢") (compress . "⤡")
+           (zoom-in . "⊕") (zoom-out . "⊖")
+           (step-back . "⏮") (step-forward . "⏭")
+           (external-link . "↗"))
          :fallback fallback))
   (etaf-ui-icon-set-register
    'svg
@@ -644,7 +683,14 @@ change stays a retained Host update rather than a Component rerender."
            (checkbox-crossed . "<rect x='1.2' y='1.2' width='11.6' height='11.6'/><path d='M4.6 4.6L9.4 9.4M9.4 4.6L4.6 9.4'/>")
            (checkbox-dashed . "<rect x='1.2' y='1.2' width='11.6' height='11.6'/><path d='M4.2 7H9.8'/>")
            (tile-filled . "<rect x='1.4' y='1.4' width='11.2' height='11.2' rx='2.2' fill='currentColor' stroke='none'/>")
-           (tile-outline . "<rect x='1.8' y='1.8' width='10.4' height='10.4' rx='2.2'/>")))))
+           (tile-outline . "<rect x='1.8' y='1.8' width='10.4' height='10.4' rx='2.2'/>")
+           (expand . "<path d='M8.5 2H12V5.5M12 2L7.8 6.2M5.5 12H2V8.5M2 12L6.2 7.8'/>")
+           (compress . "<path d='M12 2L7.8 6.2M7.8 3V6.2H11M2 12L6.2 7.8M6.2 11V7.8H3'/>")
+           (zoom-in . "<circle cx='6' cy='6' r='4'/><path d='M9 9L13 13M4.2 6H7.8M6 4.2V7.8'/>")
+           (zoom-out . "<circle cx='6' cy='6' r='4'/><path d='M9 9L13 13M4.2 6H7.8'/>")
+           (step-back . "<path d='M3 2.5V11.5M11 2.5L5.5 7L11 11.5Z'/>")
+           (step-forward . "<path d='M11 2.5V11.5M3 2.5L8.5 7L3 11.5Z'/>")
+           (external-link . "<path d='M8 2H12V6M12 2L6.5 7.5M10 8.5V12H2V4H5.5'/>")))))
 
 (provide 'etaf-ui-icon)
 ;;; etaf-ui-icon.el ends here

@@ -783,5 +783,464 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
       (when (buffer-live-p parent-buf) (kill-buffer parent-buf))
       (when (buffer-live-p saved-buf) (set-buffer saved-buf)))))
 
+(ert-deftest etaf-ui-media-viewer-supports-animation-kind-and-frame-controls ()
+  "`etaf-media-viewer' supports `:kind 'animation' with SPC, ,/., s and gallery keys."
+  (with-temp-buffer
+    (let* ((open (etaf-ref t))
+           (idx (etaf-ref 0))
+           (frame-val 0)
+           (playing-val t)
+           (toggled 0)
+           (stepped 0)
+           (stepped-back 0)
+           (etaf-video-driver
+            (list :animation-toggle (lambda (_h)
+                                      (cl-incf toggled)
+                                      (setq playing-val (not playing-val)))
+                  :animation-step (lambda (_h)
+                                    (cl-incf stepped)
+                                    (setq playing-val nil
+                                          frame-val (mod (1+ frame-val) 3)))
+                  :animation-step-back (lambda (_h)
+                                         (cl-incf stepped-back)
+                                         (setq playing-val nil
+                                               frame-val (mod (1- frame-val) 3)))
+                  :animation-state (lambda (_h)
+                                     (list :playing playing-val
+                                           :frame frame-val
+                                           :frame-count 3
+                                           :ended nil)))))
+      (unwind-protect
+          (progn
+            (etaf-mount
+             (current-buffer)
+             (etaf-view
+              (column :width '(ch 90) :height '(lh 24)
+                (etaf-media-viewer
+                 :open open :kind 'animation :src "missing.gif"
+                 :source-size '(160 . 120)
+                 :title "demo.gif" :caption "Looping demo"
+                 :on-close (lambda () (setf (etaf-value open) nil))
+                 :on-previous (lambda () (etaf-update-value idx #'1-))
+                 :on-next (lambda () (etaf-update-value idx #'1+))))))
+            (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p "demo\\.gif" text))
+              (should (string-match-p "1 / 3" text))
+              (should (string-match-p "Looping demo" text))
+              (should-not (string-match-p "灯箱" text)))
+            ;; SPC toggles, . steps forward, , steps back, s cycles speed.
+            (etaf-ui-surface-test--key "SPC")
+            (should (= toggled 1))
+            (etaf-ui-surface-test--key ".")
+            (should (= stepped 1))
+            (should (string-match-p "2 / 3" (buffer-substring-no-properties (point-min) (point-max))))
+            (etaf-ui-surface-test--key ",")
+            (should (= stepped-back 1))
+            (should (string-match-p "1 / 3" (buffer-substring-no-properties (point-min) (point-max))))
+            (etaf-ui-surface-test--key "s")
+            (should (string-match-p "1\\.25x" (buffer-substring-no-properties (point-min) (point-max))))
+            ;; Arrow keys browse gallery on animations just like images.
+            (etaf-ui-surface-test--key "<right>")
+            (should (= (etaf-value idx) 1))
+            (etaf-ui-surface-test--key "<left>")
+            (should (= (etaf-value idx) 0)))
+        (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+          (etaf-unmount runtime))))))
+
+(etaf-define-component etaf-ui-surface-test--mock-video
+    (&key src columns rows mode autoplay loop audio speed handle)
+  "Mock video component for `etaf-media-card' unit tests."
+  :render
+  (progn
+    (ignore columns rows mode autoplay loop audio speed handle)
+    (etaf-node 'text nil (list (format "[MOCK-VIDEO %s]" (or src ""))))))
+
+(ert-deftest etaf-ui-media-card-renders-all-kinds-and-symmetric-keys ()
+  "`etaf-media-card' renders modern hover player controls and 1A keys without `灯箱'."
+  (with-temp-buffer
+    (let* ((playing (etaf-ref nil))
+           (viewer-opens nil)
+           (toggles 0)
+           (tmp-img (make-temp-file "etaf-card-" nil ".png"))
+           (tmp-gif (make-temp-file "etaf-card-" nil ".gif"))
+           (tmp-aud (make-temp-file "etaf-card-" nil ".mp3"))
+           (etaf-video-driver
+            (list :component 'etaf-ui-surface-test--mock-video
+                  :ffmpeg-available-p (lambda () t)
+                  :probe (lambda (src &key kind)
+                           (list :kind (or kind
+                                           (cond ((string-suffix-p ".gif" src) 'animation)
+                                                 ((string-suffix-p ".mp3" src) 'audio)
+                                                 (t 'image)))
+                                 :source src
+                                 :remote (string-prefix-p "https://" src)
+                                 :exists (file-exists-p src)
+                                 :width 320 :height 180
+                                 :animated (string-suffix-p ".gif" src)
+                                 :duration 24
+                                 :playable t)))))
+      (unwind-protect
+          (progn
+            (etaf-mount
+             (current-buffer)
+             (etaf-view
+              (column :width '(ch 84) :item-gap '(lh 1)
+                (etaf-media-card
+                 :src tmp-img :kind 'image :alt "Diagram"
+                 :source-size '(320 . 180) :exists t
+                 :on-open-viewer (lambda () (push 'image viewer-opens)))
+                (etaf-media-card
+                 :src tmp-gif :kind 'animation :alt "Demo GIF"
+                 :source-size '(320 . 180) :exists t
+                 :on-open-viewer (lambda () (push 'animation viewer-opens)))
+                (etaf-media-card
+                 :src "https://example.invalid/demo.mp4" :kind 'video :alt "Remote Clip"
+                 :duration 24 :playable t
+                 :playing playing
+                 :on-toggle-play (lambda ()
+                                   (cl-incf toggles)
+                                   (etaf-update-value playing #'not))
+                 :on-open-viewer-at (lambda (pos) (push (cons 'video pos) viewer-opens)))
+                (etaf-media-card
+                 :src tmp-aud :kind 'audio :alt "Voice Clip" :duration 4
+                 :exists t :playable t)
+                (etaf-media-card
+                 :src "/nonexistent/missing.png" :kind 'image :alt "Missing"
+                 :exists nil))))
+            (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p "Diagram" text))
+              (should (string-match-p "GIF" text))
+              (should (string-match-p "Demo GIF" text))
+              (should (string-match-p "Remote Clip" text))
+              (should (string-match-p "0:24" text))
+              (should (string-match-p "Voice Clip" text))
+              (should (string-match-p "Missing" text))
+              ;; Never expose obsolete `灯箱' wording.
+              (should-not (string-match-p "灯箱" text)))
+            ;; Move point onto the remote video card: SPC toggles inline play, RET opens viewer.
+            (goto-char (point-min))
+            (should (search-forward "Remote Clip" nil t))
+            (backward-char 2)
+            (etaf-ui-surface-test--key "SPC")
+            (should (= toggles 1))
+            (should (etaf-value playing))
+            ;; Hovering reveals player transport dock with expand button.
+            (let ((help (get-text-property (point) 'help-echo)))
+              (when (functionp help)
+                (funcall help (selected-window) (current-buffer) (point))))
+            ;; RET / f on video opens floating viewer carrying live position.
+            (etaf-ui-surface-test--key "RET")
+            (should (eq 'video (caar viewer-opens)))
+            ;; Audio card starts and truly kills process on pause (never leaves ffplay alive).
+            (let ((deleted nil)
+                  (started 0)
+                  (live t)
+                  (fake-proc (make-symbol "fake-ffplay")))
+              (cl-letf (((symbol-function 'executable-find)
+                         (lambda (cmd &rest _)
+                           (if (equal cmd "ffplay") "/usr/bin/ffplay" nil)))
+                        ((symbol-function 'make-process)
+                         (lambda (&rest plist)
+                           (when-let* ((b (plist-get plist :buffer)))
+                             (when (buffer-live-p b) (kill-buffer b)))
+                           (cl-incf started)
+                           (setq live t)
+                           fake-proc))
+                        ((symbol-function 'process-live-p)
+                         (lambda (p) (and (eq p fake-proc) live)))
+                        ((symbol-function 'delete-process)
+                         (lambda (p)
+                           (when (eq p fake-proc)
+                             (setq live nil deleted (1+ (or deleted 0)))))))
+                (goto-char (point-min))
+                (should (search-forward "Voice Clip" nil t))
+                (backward-char 2)
+                (etaf-ui-surface-test--key "SPC")
+                (should (= started 1))
+                (should live)
+                (etaf-ui-surface-test--key "SPC")
+                (should-not live)
+                (should (eql deleted 1))))
+            ;; Configurable frame/audio padding variables mount cleanly with valid values.
+            (should (= etaf-ui-media-card-frame-padding 2))
+            (should (equal etaf-ui-media-card-audio-padding '((px 8) (ch 2))))
+            (let ((etaf-ui-media-card-frame-padding 4)
+                  (etaf-ui-media-card-audio-padding '((px 8) (ch 3))))
+              (dolist (pad '(0 2 6))
+                (let ((pad-buf (generate-new-buffer " *pad-card*")))
+                  (unwind-protect
+                      (progn
+                        (etaf-mount
+                         pad-buf
+                         (etaf-view
+                          (column :width '(ch 60)
+                            (etaf-media-card :src tmp-img :kind 'image :alt "Padded"
+                                             :source-size '(320 . 180) :exists t
+                                             :frame-padding pad)
+                            (etaf-media-card :src tmp-aud :kind 'audio :alt "Audio Pad"
+                                             :duration 4 :exists t :playable t))))
+                        (with-current-buffer pad-buf
+                          (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
+                            (should (string-match-p "Padded" txt))
+                            (should (string-match-p "Audio Pad" txt)))))
+                    (when-let* ((rt (etaf-runtime-for-buffer pad-buf)))
+                      (etaf-unmount rt))
+                    (when (buffer-live-p pad-buf) (kill-buffer pad-buf))))))
+            ;; Invalid kind or negative `:frame-padding' signals component call error.
+            (should-error
+             (etaf-mount
+              (generate-new-buffer " *invalid-card*")
+              (etaf-view (etaf-media-card :src "x" :kind 'bogus)))
+             :type 'etaf-component-call-error)
+            (should-error
+             (etaf-mount
+              (generate-new-buffer " *invalid-card*")
+              (etaf-view (etaf-media-card :src tmp-img :kind 'image :frame-padding -1)))
+             :type 'etaf-component-call-error))
+        (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+          (etaf-unmount runtime))
+        (when-let* ((b (get-buffer " *invalid-card*")))
+          (kill-buffer b))
+        (dolist (f (list tmp-img tmp-gif tmp-aud))
+          (when (file-exists-p f) (delete-file f)))))))
+
+(ert-deftest etaf-ui-media-viewer-zoom-and-media-open-folder ()
+  "`etaf-media-viewer' supports image zoom keys and `etaf-media-open' browses a folder."
+  (let* ((dir (make-temp-file "etaf-media-open-" t))
+         (img1 (expand-file-name "01-alpha.png" dir))
+         (img2 (expand-file-name "02-beta.png" dir))
+         (etaf-ui-media-use-posframe nil)
+         (opened-buf nil))
+    (unwind-protect
+        (progn
+          (write-region "fake" nil img1 nil 'silent)
+          (write-region "fake" nil img2 nil 'silent)
+          (setq opened-buf (etaf-media-open img1))
+          (should (buffer-live-p opened-buf))
+          (with-current-buffer opened-buf
+            (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p "01-alpha\\.png" text))
+              (should (string-match-p "1 / 2" text))
+              (should (string-match-p "适配" text)))
+            ;; Zoom to 100% (`1'), step zoom in (`+'), reset to fit (`0').
+            (etaf-ui-surface-test--key "1")
+            (should (string-match-p "100%" (buffer-substring-no-properties (point-min) (point-max))))
+            (etaf-ui-surface-test--key "+")
+            (should (string-match-p "125%" (buffer-substring-no-properties (point-min) (point-max))))
+            (etaf-ui-surface-test--key "0")
+            (should (string-match-p "适配" (buffer-substring-no-properties (point-min) (point-max))))
+            ;; Navigate to sibling media file via right arrow.
+            (etaf-ui-surface-test--key "<right>")
+            (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p "02-beta\\.png" text))
+              (should (string-match-p "2 / 2" text)))
+            ;; Close with `q'.
+            (etaf-ui-surface-test--key "q"))
+          (should-not (buffer-live-p opened-buf)))
+      (when (and opened-buf (buffer-live-p opened-buf))
+        (when-let* ((rt (etaf-runtime-for-buffer opened-buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer opened-buf))
+      (delete-directory dir t))))
+
+(etaf-define-component etaf-ui-surface-test--themed-icon-modal (&key open)
+  "A themed icon rendered alongside a modal dialog with backdrop filter."
+  :setup (etaf-theme-provide '(:ui-accent "#123456" :ui-panel-bg "#223344"))
+  :render
+  (etaf-view
+   (column :width '(ch 60) :height '(lh 20)
+     (etaf-ui-icon
+      :name 'play :set 'svg
+      :color (etaf-theme-token :ui-accent "#2F6FE4")
+      :face (list :background
+                  (etaf-theme-token :ui-missing
+                                    (etaf-theme-token :ui-panel-bg "#FFFFFF")
+                                    #'downcase)))
+     (etaf-dialog :open open :title "Icon Backdrop Check" :animated nil
+                  :on-close (lambda () (setf (etaf-value open) nil))
+       (etaf-label :text "Dimmed cleanly")))))
+
+(defun etaf-ui-surface-test--face-attr (face key)
+  "Return the winning attribute KEY from Emacs FACE property value."
+  (cond
+   ((null face) nil)
+   ((and (consp face) (keywordp (car face))) (plist-get face key))
+   ((listp face)
+    (cl-some (lambda (item) (etaf-ui-surface-test--face-attr item key)) face))
+   (t nil)))
+
+(defun etaf-ui-surface-test--face-has-token-p (face)
+  "Return non-nil if FACE contains any unresolved `etaf-theme-token'."
+  (cond
+   ((etaf-theme-token-p face) t)
+   ((consp face)
+    (or (etaf-ui-surface-test--face-has-token-p (car face))
+        (etaf-ui-surface-test--face-has-token-p (cdr face))))
+   (t nil)))
+
+(ert-deftest etaf-ui-icon-resolves-theme-token-under-modal-backdrop ()
+  "Deferred Theme tokens on `etaf-ui-icon' resolve before painting and survive modal dimming."
+  (with-temp-buffer
+    (let ((open (etaf-ref nil)))
+      (unwind-protect
+          (progn
+            (etaf-mount (current-buffer)
+                        (etaf-view (etaf-ui-surface-test--themed-icon-modal :open open)))
+            (let* ((pos (save-excursion
+                          (goto-char (point-min))
+                          (and (search-forward "▶" nil t) (match-beginning 0))))
+                   (before-face (and pos (get-text-property pos 'face)))
+                   (before-fg (etaf-ui-surface-test--face-attr before-face :foreground))
+                   (before-bg (etaf-ui-surface-test--face-attr before-face :background)))
+              (should pos)
+              (should-not (etaf-ui-surface-test--face-has-token-p before-face))
+              (should (stringp before-fg))
+              (should (equal before-fg "#123456"))
+              (should (equal before-bg "#223344"))
+              ;; Opening a modal with :backdrop-filter dims the icon without signaling.
+              (setf (etaf-value open) t)
+              (let* ((text (buffer-substring-no-properties (point-min) (point-max)))
+                     (dim-pos (save-excursion
+                                (goto-char (point-min))
+                                (and (search-forward "▶" nil t) (match-beginning 0))))
+                     (dim-face (and dim-pos (get-text-property dim-pos 'face)))
+                     (dim-fg (etaf-ui-surface-test--face-attr dim-face :foreground)))
+                (should (string-match-p "Icon Backdrop Check" text))
+                (should dim-pos)
+                (should-not (etaf-ui-surface-test--face-has-token-p dim-face))
+                (should (stringp dim-fg))
+                (should-not (equal dim-fg before-fg)))
+              ;; Closing restores the original resolved foreground.
+              (setf (etaf-value open) nil)
+              (let* ((after-pos (save-excursion
+                                  (goto-char (point-min))
+                                  (and (search-forward "▶" nil t) (match-beginning 0))))
+                     (after-face (and after-pos (get-text-property after-pos 'face)))
+                     (after-fg (etaf-ui-surface-test--face-attr after-face :foreground)))
+                (should (equal after-fg "#123456")))))
+        (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+          (etaf-unmount runtime))))))
+
+(etaf-define-component etaf-ui-surface-test--themed-media-viewer (&key open theme)
+  "Mount `etaf-media-viewer' under an explicit THEME."
+  :setup (etaf-theme-provide theme)
+  :render
+  (etaf-view
+   (column :width '(ch 80) :height '(lh 24)
+     (etaf-media-viewer
+      :open open :kind 'image
+      :src '(image :type svg :data "<svg/>")
+      :title "Light Check"
+      :on-close (lambda () (setf (etaf-value open) nil))))))
+
+(defun etaf-ui-surface-test--viewer-title-bg ()
+  "Return the rendered `:background' hex string at `Light Check' in current buffer."
+  (save-excursion
+    (goto-char (point-min))
+    (when (search-forward "Light Check" nil t)
+      (etaf-ui-surface-test--face-attr
+       (get-text-property (match-beginning 0) 'face)
+       :background))))
+
+(ert-deftest etaf-ui-media-viewer-follows-active-theme-and-toggles ()
+  "`etaf-media-viewer' follows active light/dark themes by default and toggles via `t'."
+  (should (eq etaf-ui-media-viewer-theme 'auto))
+  (let* ((light-theme (etaf-ui-theme-tokens '(:bg "#FFFFFF" :fg "#1C2128" :accent "#2F6FE4")))
+         (dark-theme (etaf-ui-theme-tokens '(:bg "#283237" :fg "#E8ECF1" :accent "#5AA7D6")))
+         (etaf-ui-media-use-posframe nil))
+    (cl-flet ((mount-check (theme mode expected-btn light-surface-p)
+                (with-temp-buffer
+                  (let ((etaf-ui-media-viewer-theme mode)
+                        (open (etaf-ref t)))
+                    (unwind-protect
+                        (progn
+                          (etaf-mount
+                           (current-buffer)
+                           (etaf-view
+                            (etaf-ui-surface-test--themed-media-viewer
+                             :open open :theme theme)))
+                          (let ((txt (buffer-substring-no-properties (point-min) (point-max)))
+                                (bg (etaf-ui-surface-test--viewer-title-bg)))
+                            (should (string-match-p "Light Check" txt))
+                            (should (string-match-p expected-btn txt))
+                            (should (stringp bg))
+                            (if light-surface-p
+                                (should (> (etaf-ui-color-contrast bg "#000000") 10.0))
+                              (should (> (etaf-ui-color-contrast bg "#FFFFFF") 10.0)))))
+                      (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+                        (etaf-unmount rt)))))))
+      (mount-check light-theme 'auto "暗底" t)
+      (mount-check dark-theme 'auto "浅底" nil)
+      (mount-check light-theme 'dark "浅底" nil)
+      (mount-check dark-theme 'light "暗底" t))
+    ;; Mounted viewer under a light theme renders light surface and flips live on `t'.
+    (with-temp-buffer
+      (let ((etaf-ui-media-viewer-theme 'auto)
+            (open (etaf-ref t)))
+        (unwind-protect
+            (progn
+              (etaf-mount
+               (current-buffer)
+               (etaf-view
+                (etaf-ui-surface-test--themed-media-viewer
+                 :open open :theme light-theme)))
+              (let ((bg1 (etaf-ui-surface-test--viewer-title-bg)))
+                (should (string-match-p "暗底" (buffer-substring-no-properties (point-min) (point-max))))
+                (should (> (etaf-ui-color-contrast bg1 "#000000") 10.0))
+                (etaf-ui-surface-test--key "t")
+                (let ((bg2 (etaf-ui-surface-test--viewer-title-bg)))
+                  (should (string-match-p "浅底" (buffer-substring-no-properties (point-min) (point-max))))
+                  (should (> (etaf-ui-color-contrast bg2 "#FFFFFF") 10.0))
+                  (should-not (equal bg1 bg2)))
+                (etaf-ui-surface-test--key "t")
+                (should (string-match-p "暗底" (buffer-substring-no-properties (point-min) (point-max))))
+                (should (equal (etaf-ui-surface-test--viewer-title-bg) bg1))))
+          (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+            (etaf-unmount rt)))))))
+
+(ert-deftest etaf-ui-media-viewer-audio-card-wraps-full-title-with-padding ()
+  "`etaf-media-viewer' audio stage renders a padded card without truncating long titles."
+  (let* ((dir (make-temp-file "etaf-audio-stage-" t))
+         (mp3 (expand-file-name "White Cherry Blossom (Full Acoustic Edition).mp3" dir))
+         (etaf-ui-media-use-posframe nil)
+         (long-title "하얀 벚꽃잎이 불어오는 날 (White Cherry Blossom Full Edition)")
+         (open (etaf-ref t)))
+    (unwind-protect
+        (progn
+          (write-region "fake-mp3" nil mp3 nil 'silent)
+          (with-temp-buffer
+            (unwind-protect
+                (progn
+                  (etaf-mount
+                   (current-buffer)
+                   (etaf-view
+                    (column :width '(ch 96) :height '(lh 26)
+                      (etaf-media-viewer
+                       :open open :kind 'audio :src mp3
+                       :title long-title
+                       :caption "5.5 MB  ·  its okay to be sad"
+                       :duration 355 :autoplay nil
+                       :on-close (lambda () (setf (etaf-value open) nil))))))
+                  (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
+                    ;; Every word of the long multilingual title appears intact (no mid-word clip).
+                    (should (string-match-p "하얀" txt))
+                    (should (string-match-p "벚꽃잎이" txt))
+                    (should (string-match-p "White" txt))
+                    (should (string-match-p "Cherry" txt))
+                    (should (string-match-p "Blossom" txt))
+                    (should (string-match-p "Edition" txt))
+                    (should (string-match-p "已暂停" txt))
+                    (should (string-match-p "5\\.5 MB" txt))
+                    (should (string-match-p "0:00 / 5:55" txt))
+                    ;; Title sits inside the centered padded card (well right of left edge).
+                    (let ((stage-title-line
+                           (cl-find-if (lambda (l) (string-match-p "하얀" l))
+                                       (nthcdr 3 (split-string txt "\n")))))
+                      (should stage-title-line)
+                      (should (>= (string-match "하얀" stage-title-line) 8)))))
+              (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+                (etaf-unmount rt)))))
+      (delete-directory dir t))))
+
 (provide 'etaf-ui-surface-tests)
 ;;; etaf-ui-surface-tests.el ends here

@@ -1097,6 +1097,36 @@
    "name": "etaf-ui-virtual-list-5000-rows-constant-order-benchmark",
    "file": "tests/etaf-ui-virtual-list-tests.el",
    "purpose": "Verify 5,000-row virtual list matches 500-row O(viewport) initial render count and completes repeated scroll jumps in constant-order time."
+  },
+  {
+   "name": "etaf-ui-media-viewer-supports-animation-kind-and-frame-controls",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "etaf-media-viewer renders animation media with SPC toggle, comma/dot frame stepping, s speed cycling and gallery arrow navigation."
+  },
+  {
+   "name": "etaf-ui-media-card-renders-all-kinds-and-symmetric-keys",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "etaf-media-card renders image, animation, video, audio and placeholders with hover-revealed modern player controls and 1A interaction."
+  },
+  {
+   "name": "etaf-ui-media-viewer-zoom-and-media-open-folder",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "etaf-media-viewer supports image zoom keys (1, +, -, 0) and etaf-media-open discovers sibling media files for folder gallery browsing."
+  },
+  {
+   "name": "etaf-ui-icon-resolves-theme-token-under-modal-backdrop",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "Deferred Theme tokens passed to etaf-ui-icon resolve to concrete color strings before painting so modal backdrop dimming works without signaling."
+  },
+  {
+   "name": "etaf-ui-media-viewer-follows-active-theme-and-toggles",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "etaf-media-viewer follows the host active light/dark theme by default via etaf-ui-media-viewer-theme, derives matching posframe borders, and toggles light/darkroom contrast on `t'."
+  },
+  {
+   "name": "etaf-ui-media-viewer-audio-card-wraps-full-title-with-padding",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "etaf-media-viewer renders audio in a centered, horizontally padded Now Playing card that wraps long multilingual titles cleanly without truncation."
   }
  ]
 }
