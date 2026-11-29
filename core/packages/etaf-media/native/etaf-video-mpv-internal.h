@@ -181,6 +181,16 @@ bool etaf_mpv_gpu_configure (etaf_mpv_gpu *gpu,
                              bool is_child,
                              double x, double y, double w, double h,
                              bool visible);
+bool etaf_mpv_gpu_configure_clipped (etaf_mpv_gpu *gpu,
+                                     uint64_t window_id,
+                                     const char *title_hint,
+                                     double outer_left, double outer_top,
+                                     double content_w, double content_h,
+                                     bool is_child,
+                                     double x, double y, double w, double h,
+                                     double clip_x, double clip_y,
+                                     double clip_w, double clip_h,
+                                     bool visible);
 void etaf_mpv_gpu_request_redraw (etaf_mpv_gpu *gpu);
 uint64_t etaf_mpv_gpu_frame_count (etaf_mpv_gpu *gpu);
 bool etaf_mpv_gpu_grab_rgba (etaf_mpv_gpu *gpu, int width, int height,

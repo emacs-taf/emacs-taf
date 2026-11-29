@@ -88,6 +88,21 @@ bool etaf_mpv_gpu_configure (etaf_mpv_gpu *gpu, uint64_t window_id,
 	(void) x; (void) y; (void) w; (void) h; (void) visible;
 	return false;
 }
+bool etaf_mpv_gpu_configure_clipped (etaf_mpv_gpu *gpu, uint64_t window_id,
+                                     const char *title_hint,
+                                     double outer_left, double outer_top,
+                                     double content_w, double content_h, bool is_child,
+                                     double x, double y, double w, double h,
+                                     double clip_x, double clip_y,
+                                     double clip_w, double clip_h, bool visible)
+{
+	(void) gpu; (void) window_id; (void) title_hint;
+	(void) outer_left; (void) outer_top;
+	(void) content_w; (void) content_h; (void) is_child;
+	(void) x; (void) y; (void) w; (void) h;
+	(void) clip_x; (void) clip_y; (void) clip_w; (void) clip_h; (void) visible;
+	return false;
+}
 void etaf_mpv_gpu_request_redraw (etaf_mpv_gpu *gpu) { (void) gpu; }
 uint64_t etaf_mpv_gpu_frame_count (etaf_mpv_gpu *gpu) { (void) gpu; return 0; }
 bool etaf_mpv_gpu_grab_rgba (etaf_mpv_gpu *gpu, int width, int height, uint8_t *dst_rgba)
@@ -1570,6 +1585,36 @@ f_gpu_configure (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 }
 
 static emacs_value
+f_gpu_configure_clipped (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
+{
+	(void) nargs; (void) data;
+	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	if (!ctx || !ctx->gpu)
+		return etaf_intern(env, "nil");
+	char *title = env->is_not_nil(env, args[1]) ? etaf_copy_lisp_string(env, args[1]) : NULL;
+	double outer_left = etaf_extract_num(env, args[2]);
+	double outer_top  = etaf_extract_num(env, args[3]);
+	double content_w  = etaf_extract_num(env, args[4]);
+	double content_h  = etaf_extract_num(env, args[5]);
+	bool is_child     = env->is_not_nil(env, args[6]);
+	double x          = etaf_extract_num(env, args[7]);
+	double y          = etaf_extract_num(env, args[8]);
+	double w          = etaf_extract_num(env, args[9]);
+	double h          = etaf_extract_num(env, args[10]);
+	bool visible      = env->is_not_nil(env, args[11]);
+	uint64_t wid      = etaf_extract_window_id(env, args[12]);
+	double clip_x     = etaf_extract_num(env, args[13]);
+	double clip_y     = etaf_extract_num(env, args[14]);
+	double clip_w     = etaf_extract_num(env, args[15]);
+	double clip_h     = etaf_extract_num(env, args[16]);
+	bool ok = etaf_mpv_gpu_configure_clipped(
+		ctx->gpu, wid, title, outer_left, outer_top, content_w, content_h,
+		is_child, x, y, w, h, clip_x, clip_y, clip_w, clip_h, visible);
+	free(title);
+	return etaf_intern(env, ok ? "t" : "nil");
+}
+
+static emacs_value
 f_gpu_redraw (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
@@ -1635,6 +1680,7 @@ emacs_module_init (struct emacs_runtime *runtime)
 		{ "etaf-video-mpv--native-gpu-available-p", 0, 0, f_gpu_available_p },
 		{ "etaf-video-mpv--native-create-gpu", 0, 1, f_create_gpu },
 		{ "etaf-video-mpv--native-gpu-configure", 12, 13, f_gpu_configure },
+		{ "etaf-video-mpv--native-gpu-configure-clipped", 17, 17, f_gpu_configure_clipped },
 		{ "etaf-video-mpv--native-gpu-redraw", 1, 1, f_gpu_redraw },
 		{ "etaf-video-mpv--native-gpu-frame-count", 1, 1, f_gpu_frame_count },
 		{ "etaf-video-mpv--native-gpu-snapshot-tiff-file", 4, 4, f_gpu_snapshot_tiff_file },

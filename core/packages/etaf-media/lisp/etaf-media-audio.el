@@ -15,6 +15,14 @@
 (require 'cl-lib)
 (require 'etaf-media-source)
 
+(declare-function etaf-video-mpv-available-p "etaf-media-mpv" ())
+(declare-function etaf-video-mpv--native-create "etaf-media-mpv" (&optional options))
+(declare-function etaf-video-mpv--native-destroy "etaf-media-mpv" (handle))
+(declare-function etaf-video-mpv--native-command "etaf-media-mpv" (handle args))
+(declare-function etaf-video-mpv--native-set-property "etaf-media-mpv" (handle name value))
+(declare-function etaf-video-mpv--native-get-property "etaf-media-mpv" (handle name &optional type))
+(declare-function etaf-video-mpv--native-poll-events "etaf-media-mpv" (handle))
+
 (defvar etaf-video-ffplay-program "ffplay"
   "Name or absolute path of the ffplay executable used for audio.
 Part of the ffmpeg installation.")
@@ -121,6 +129,197 @@ Sources without a reported audio stream and the built-in demo stay silent."
   (when (process-live-p process) (delete-process process))
   (when-let* ((buffer (process-buffer process)))
     (when (buffer-live-p buffer) (kill-buffer buffer))))
+
+;;;; Pure-audio libmpv controller (zero-respawn seek, mute, volume, speed & switch)
+
+(cl-defstruct (etaf-media-audio--player
+               (:constructor etaf-media-audio--player--make))
+  "Standalone pure-audio playback controller backed by `libmpv'."
+  ctx src playing position duration volume muted speed loop ended file-loaded on-ended)
+
+(defun etaf-media-audio--mpv-available-p ()
+  "Return non-nil when interactive pure-audio `libmpv' playback is available."
+  (and (not noninteractive)
+       (fboundp 'etaf-video-mpv-available-p)
+       (etaf-video-mpv-available-p)
+       t))
+
+(cl-defun etaf-media-audio--create
+    (src &key (start 0.0) (speed 1) (volume 100) muted loop (playing t) on-ended)
+  "Create a pure-audio `libmpv' controller for local path or URL SRC.
+Disables video and cover-art decoding (`vid=no', `audio-display=no') while
+keeping instant in-place seek, mute, volume, speed and track switching."
+  (when (and (stringp src) (not (string-empty-p src))
+             (etaf-media-audio--mpv-available-p))
+    (let* ((start-f (max 0.0 (float (or start 0.0))))
+           (spd (max 0.1 (float (or speed 1))))
+           (vol (max 0 (min 150 (round (or volume 100)))))
+           (opts (append
+                  (list (cons "vid" "no")
+                        (cons "audio-display" "no")
+                        (cons "pause" (if playing "no" "yes"))
+                        (cons "mute" (if muted "yes" "no"))
+                        (cons "volume" (format "%d" vol))
+                        (cons "speed" (format "%g" spd))
+                        (cons "loop-file" (if loop "inf" "no")))
+                  (when (> start-f 0.05)
+                    (list (cons "start" (format "%.3f" start-f))))
+                  (when (etaf-video--url-p src)
+                    (list (cons "cache" "yes")
+                          (cons "network-timeout" "15")))))
+           (ctx (ignore-errors (etaf-video-mpv--native-create opts))))
+      (when ctx
+        (let ((player (etaf-media-audio--player--make
+                       :ctx ctx
+                       :src src
+                       :playing (and playing t)
+                       :position start-f
+                       :duration 0.0
+                       :volume vol
+                       :muted (and muted t)
+                       :speed spd
+                       :loop (and loop t)
+                       :ended nil
+                       :file-loaded nil
+                       :on-ended on-ended)))
+          (ignore-errors
+            (etaf-video-mpv--native-command ctx (list "loadfile" src "replace")))
+          player)))))
+
+(defun etaf-media-audio--destroy (player)
+  "Destroy pure-audio `libmpv' PLAYER and release its native resources."
+  (when (etaf-media-audio--player-p player)
+    (when-let* ((ctx (etaf-media-audio--player-ctx player)))
+      (setf (etaf-media-audio--player-ctx player) nil
+            (etaf-media-audio--player-playing player) nil)
+      (ignore-errors (etaf-video-mpv--native-destroy ctx)))))
+
+(cl-defun etaf-media-audio--load (player src &key (start 0.0) (playing t) on-ended)
+  "Switch pure-audio PLAYER to SRC in place without respawning a process."
+  (when (and (etaf-media-audio--player-p player)
+             (etaf-media-audio--player-ctx player)
+             (stringp src) (not (string-empty-p src)))
+    (let ((ctx (etaf-media-audio--player-ctx player))
+          (start-f (max 0.0 (float (or start 0.0)))))
+      (setf (etaf-media-audio--player-src player) src
+            (etaf-media-audio--player-playing player) (and playing t)
+            (etaf-media-audio--player-position player) start-f
+            (etaf-media-audio--player-duration player) 0.0
+            (etaf-media-audio--player-ended player) nil
+            (etaf-media-audio--player-file-loaded player) nil)
+      (when on-ended
+        (setf (etaf-media-audio--player-on-ended player) on-ended))
+      (ignore-errors
+        (etaf-video-mpv--native-set-property
+         ctx "start" (if (> start-f 0.05) (format "%.3f" start-f) "none"))
+        (etaf-video-mpv--native-command ctx (list "loadfile" src "replace"))
+        (etaf-video-mpv--native-set-property ctx "pause" (not playing)))
+      t)))
+
+(defun etaf-media-audio--set-playing (player playing)
+  "Pause or resume pure-audio PLAYER in place."
+  (when-let* ((ctx (and (etaf-media-audio--player-p player)
+                        (etaf-media-audio--player-ctx player))))
+    (when (and playing (etaf-media-audio--player-ended player))
+      (setf (etaf-media-audio--player-ended player) nil
+            (etaf-media-audio--player-position player) 0.0)
+      (ignore-errors
+        (etaf-video-mpv--native-command ctx '("seek" "0" "absolute"))))
+    (setf (etaf-media-audio--player-playing player) (and playing t))
+    (ignore-errors (etaf-video-mpv--native-set-property ctx "pause" (not playing)))
+    t))
+
+(defun etaf-media-audio--seek (player seconds)
+  "Seek pure-audio PLAYER to SECONDS in place with zero audio respawn."
+  (when-let* ((ctx (and (etaf-media-audio--player-p player)
+                        (etaf-media-audio--player-ctx player))))
+    (let ((target (max 0.0 (float seconds))))
+      (setf (etaf-media-audio--player-position player) target
+            (etaf-media-audio--player-ended player) nil)
+      (ignore-errors
+        (etaf-video-mpv--native-command
+         ctx (list "seek" (format "%.3f" target) "absolute")))
+      t)))
+
+(defun etaf-media-audio--set-volume (player volume)
+  "Set pure-audio PLAYER volume (0..150) in place."
+  (when-let* ((ctx (and (etaf-media-audio--player-p player)
+                        (etaf-media-audio--player-ctx player))))
+    (let ((v (max 0 (min 150 (round volume)))))
+      (setf (etaf-media-audio--player-volume player) v)
+      (ignore-errors (etaf-video-mpv--native-set-property ctx "volume" (float v)))
+      t)))
+
+(defun etaf-media-audio--set-mute (player muted)
+  "Mute or unmute pure-audio PLAYER in place."
+  (when-let* ((ctx (and (etaf-media-audio--player-p player)
+                        (etaf-media-audio--player-ctx player))))
+    (setf (etaf-media-audio--player-muted player) (and muted t))
+    (ignore-errors (etaf-video-mpv--native-set-property ctx "mute" (and muted t)))
+    t))
+
+(defun etaf-media-audio--set-speed (player speed)
+  "Set pure-audio PLAYER playback rate in place."
+  (when-let* ((ctx (and (etaf-media-audio--player-p player)
+                        (etaf-media-audio--player-ctx player))))
+    (let ((s (max 0.1 (float speed))))
+      (setf (etaf-media-audio--player-speed player) s)
+      (ignore-errors (etaf-video-mpv--native-set-property ctx "speed" s))
+      t)))
+
+(defun etaf-media-audio--set-loop (player loop)
+  "Enable or disable looping on pure-audio PLAYER in place."
+  (when-let* ((ctx (and (etaf-media-audio--player-p player)
+                        (etaf-media-audio--player-ctx player))))
+    (setf (etaf-media-audio--player-loop player) (and loop t))
+    (ignore-errors
+      (etaf-video-mpv--native-set-property ctx "loop-file" (if loop "inf" "no")))
+    t))
+
+(defun etaf-media-audio--poll (player)
+  "Drain events and read live playback state plist from pure-audio PLAYER."
+  (when-let* ((ctx (and (etaf-media-audio--player-p player)
+                        (etaf-media-audio--player-ctx player))))
+    (let ((fired-eof nil))
+      (dolist (ev (ignore-errors (etaf-video-mpv--native-poll-events ctx)))
+        (pcase (plist-get ev :event)
+          ('file-loaded
+           (setf (etaf-media-audio--player-file-loaded player) t
+                 (etaf-media-audio--player-ended player) nil)
+           (when-let* ((dur (ignore-errors
+                              (etaf-video-mpv--native-get-property ctx "duration" 'float))))
+             (when (and (numberp dur) (> dur 0))
+               (setf (etaf-media-audio--player-duration player) dur))))
+          ('end-file
+           (when (and (eq (plist-get ev :reason) 'eof)
+                      (not (etaf-media-audio--player-loop player)))
+             (setf (etaf-media-audio--player-playing player) nil
+                   (etaf-media-audio--player-ended player) t)
+             (setq fired-eof t)))))
+      (when (etaf-media-audio--player-file-loaded player)
+        (when-let* ((pos (ignore-errors
+                           (etaf-video-mpv--native-get-property ctx "time-pos" 'float))))
+          (when (and (numberp pos) (>= pos 0))
+            (setf (etaf-media-audio--player-position player) pos)))
+        (when (<= (or (etaf-media-audio--player-duration player) 0.0) 0.0)
+          (when-let* ((dur (ignore-errors
+                             (etaf-video-mpv--native-get-property ctx "duration" 'float))))
+            (when (and (numberp dur) (> dur 0))
+              (setf (etaf-media-audio--player-duration player) dur))))
+        (when (and (not fired-eof)
+                   (not (etaf-media-audio--player-ended player))
+                   (not (etaf-media-audio--player-loop player))
+                   (ignore-errors
+                     (etaf-video-mpv--native-get-property ctx "eof-reached" 'bool)))
+          (setf (etaf-media-audio--player-playing player) nil
+                (etaf-media-audio--player-ended player) t)
+          (setq fired-eof t)))
+      (when (and fired-eof (functionp (etaf-media-audio--player-on-ended player)))
+        (ignore-errors (funcall (etaf-media-audio--player-on-ended player) player)))
+      (list :playing (and (etaf-media-audio--player-playing player) t)
+            :position (or (etaf-media-audio--player-position player) 0.0)
+            :duration (or (etaf-media-audio--player-duration player) 0.0)
+            :ended (and (etaf-media-audio--player-ended player) t)))))
 
 (provide 'etaf-media-audio)
 ;;; etaf-media-audio.el ends here

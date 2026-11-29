@@ -24,6 +24,8 @@
 (declare-function etaf-video-mpv--native-create-gpu "etaf-video-mpv" (&optional options))
 (declare-function etaf-video-mpv--native-gpu-configure "etaf-video-mpv"
                   (handle title outer-x outer-y content-w content-h is-child x y w h visible &optional window-id))
+(declare-function etaf-video-mpv--native-gpu-configure-clipped "etaf-video-mpv"
+                  (handle title outer-x outer-y content-w content-h is-child x y w h visible window-id clip-x clip-y clip-w clip-h))
 (declare-function etaf-video-mpv--native-gpu-redraw "etaf-video-mpv" (handle))
 (declare-function etaf-video-mpv--native-gpu-frame-count "etaf-video-mpv" (handle))
 (declare-function etaf-video-mpv--native-gpu-snapshot-tiff-file "etaf-video-mpv"
@@ -156,6 +158,12 @@ When nil, the native module searches standard system library paths.")
        (fboundp 'etaf-video-mpv--native-gpu-available-p)
        (fboundp 'etaf-video-mpv--native-create-gpu)
        (etaf-video-mpv--native-gpu-available-p)
+       t))
+
+(defun etaf-video-mpv--gpu-clipping-available-p ()
+  "Return non-nil when the loaded native GPU module supports viewport clipping."
+  (and (etaf-video-mpv--gpu-available-p)
+       (fboundp 'etaf-video-mpv--native-gpu-configure-clipped)
        t))
 
 (defconst etaf-video-mpv--ring-slots 12
@@ -383,22 +391,142 @@ repeated cross-thread libmpv lock acquisitions."
                          (etaf-video-mpv--native-gpu-redraw c))))
                    session))))
 
+(defun etaf-video-mpv--gpu-frame-geometry (frame)
+  "Return geometry list for FRAME's native GPU host window lookup.
+Format is `(TITLE OUTER-X OUTER-Y CONTENT-W CONTENT-H IS-CHILD WINDOW-ID)'."
+  (let* ((is-child (and (frame-parent frame) t))
+         (outer
+          (let ((raw (or (ignore-errors (frame-edges frame 'outer-edges))
+                         (let ((p (frame-position frame)))
+                           (list (car p) (cdr p) 0 0)))))
+            (if-let* ((par (and is-child (frame-parent frame)))
+                      (pe (ignore-errors (frame-edges par 'inner-edges))))
+                (list (+ (nth 0 pe) (nth 0 raw))
+                      (+ (nth 1 pe) (nth 1 raw))
+                      (+ (nth 0 pe) (nth 2 raw))
+                      (+ (nth 1 pe) (nth 3 raw)))
+              raw)))
+         (title (or (frame-parameter frame 'title)
+                    (frame-parameter frame 'name)
+                    ""))
+         (window-id (or (frame-parameter frame 'window-id)
+                        (frame-parameter frame 'outer-window-id))))
+    (list title
+          (nth 0 outer) (nth 1 outer)
+          (frame-pixel-width frame) (frame-pixel-height frame)
+          is-child window-id)))
+
+(defun etaf-video-mpv--gpu-window-rect
+    (window buffer spans disp-w disp-h cell-h &optional top-inset bottom-inset)
+  "Compute clipped GPU overlay rect for SPANS in WINDOW displaying BUFFER.
+Returns `(FX FY FW FH CLIP-X CLIP-Y CLIP-W CLIP-H FIRST-VIS-BEG)' or nil
+when no part of the canvas intersects WINDOW's inside pixel edges.
+Supports partial top and bottom scrolling by anchoring on the first visible
+span row and projecting row 0's true origin above the window edge."
+  (when (and window spans (> disp-w 0) (> disp-h 0))
+    (let* ((first-beg (cadr (car spans)))
+           (last-end (cddr (car (last spans))))
+           (same-buf (eq (window-buffer window) buffer))
+           (wstart (and same-buf (window-start window)))
+           (wend (and same-buf (window-end window)))
+           (in-range (or (not same-buf)
+                         (and (integerp first-beg) (integerp last-end)
+                              (< first-beg wend)
+                              (> last-end wstart))))
+           (anchor nil)
+           (anchor-row 0)
+           (anchor-beg nil))
+      (when in-range
+        (if (not same-buf)
+            (let* ((posn (and first-beg (posn-at-point first-beg window)))
+                   (xy (and posn (posn-x-y posn))))
+              (when xy
+                (setq anchor xy anchor-row 0 anchor-beg first-beg)))
+          (let ((idx 0)
+                (rest spans))
+            (while (and rest (null anchor))
+              (let* ((entry (car rest))
+                     (beg (cadr entry))
+                     (end (cddr entry)))
+                (when (and (integerp beg) (integerp end)
+                           (< beg wend) (> end wstart))
+                  (let* ((posn (posn-at-point (max beg wstart) window))
+                         (xy (and posn (posn-x-y posn))))
+                    (when xy
+                      (setq anchor xy anchor-row idx anchor-beg beg)))))
+              (setq idx (1+ idx)
+                    rest (cdr rest))))))
+      (when anchor
+        (let* ((edges (window-inside-pixel-edges window))
+               (wl (nth 0 edges))
+               (wt (nth 1 edges))
+               (wr (nth 2 edges))
+               (wb (nth 3 edges))
+               (ti (max 0 (or top-inset 0)))
+               (bi (max 0 (or bottom-inset 0)))
+               (row0-y (- (cdr anchor) (* anchor-row cell-h)))
+               (fx (+ wl (car anchor)))
+               (fy (+ wt row0-y ti))
+               (fw disp-w)
+               (fh (max 1 (- disp-h ti bi)))
+               (clip-x wl)
+               (clip-y wt)
+               (clip-w (max 0 (- wr wl)))
+               (clip-h (max 0 (- wb wt)))
+               (vx1 (max fx clip-x))
+               (vy1 (max fy clip-y))
+               (vx2 (min (+ fx fw) (+ clip-x clip-w)))
+               (vy2 (min (+ fy fh) (+ clip-y clip-h))))
+          (when (and (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1))
+            (list fx fy fw fh clip-x clip-y clip-w clip-h anchor-beg)))))))
+
+(defun etaf-video-mpv--gpu-configure-ctx
+    (ctx title outer-x outer-y content-w content-h is-child x y w h visible
+         &optional window-id clip-rect)
+  "Configure native GPU surface CTX with optional CLIP-RECT `(CX CY CW CH)'."
+  (when ctx
+    (cond
+     ((and visible clip-rect (user-ptrp ctx)
+           (fboundp 'etaf-video-mpv--native-gpu-configure-clipped))
+      (etaf-video-mpv--native-gpu-configure-clipped
+       ctx title (float outer-x) (float outer-y)
+       (float content-w) (float content-h) (and is-child t)
+       (float x) (float y) (float w) (float h) t window-id
+       (float (nth 0 clip-rect)) (float (nth 1 clip-rect))
+       (float (nth 2 clip-rect)) (float (nth 3 clip-rect))))
+     (t
+      (let* ((vx x) (vy y) (vw w) (vh h) (vis (and visible t)))
+        (when (and vis clip-rect)
+          (let* ((cx (nth 0 clip-rect))
+                 (cy (nth 1 clip-rect))
+                 (cw (nth 2 clip-rect))
+                 (ch (nth 3 clip-rect))
+                 (x1 (max x cx))
+                 (y1 (max y cy))
+                 (x2 (min (+ x w) (+ cx cw)))
+                 (y2 (min (+ y h) (+ cy ch))))
+            (setq vx x1 vy y1 vw (max 0 (- x2 x1)) vh (max 0 (- y2 y1))
+                  vis (and (>= vw 1) (>= vh 1)))))
+        (if window-id
+            (etaf-video-mpv--native-gpu-configure
+             ctx title (float outer-x) (float outer-y)
+             (float content-w) (float content-h) (and is-child t)
+             (float vx) (float vy) (float vw) (float vh) vis window-id)
+          (etaf-video-mpv--native-gpu-configure
+           ctx title (float outer-x) (float outer-y)
+           (float content-w) (float content-h) (and is-child t)
+           (float vx) (float vy) (float vw) (float vh) vis)))))))
+
 (defun etaf-video-mpv--session-gpu-configure
     (session title outer-x outer-y content-w content-h is-child x y w h visible
-             &optional window-id)
+             &optional window-id clip-rect)
   "Update SESSION's native GPU overlay geometry and visibility."
   (when (and (etaf-video-mpv--session-gpu-p session)
              (etaf-video-mpv--session-ctx session))
-    (if window-id
-        (etaf-video-mpv--native-gpu-configure
-         (etaf-video-mpv--session-ctx session)
-         title (float outer-x) (float outer-y) (float content-w) (float content-h)
-         (and is-child t) (float x) (float y) (float w) (float h) (and visible t)
-         window-id)
-      (etaf-video-mpv--native-gpu-configure
-       (etaf-video-mpv--session-ctx session)
-       title (float outer-x) (float outer-y) (float content-w) (float content-h)
-       (and is-child t) (float x) (float y) (float w) (float h) (and visible t)))))
+    (etaf-video-mpv--gpu-configure-ctx
+     (etaf-video-mpv--session-ctx session)
+     title outer-x outer-y content-w content-h is-child
+     x y w h visible window-id clip-rect)))
 
 (defun etaf-video-mpv--session-gpu-snapshot (session width height)
   "Capture one crisp RGB24 TIFF snapshot from GPU SESSION as `(PATH . SEQ)'."

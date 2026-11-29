@@ -690,6 +690,58 @@ etaf_mpv_gpu_configure (etaf_mpv_gpu *gpu,
 	return true;
 }
 
+bool
+etaf_mpv_gpu_configure_clipped (etaf_mpv_gpu *gpu,
+                                uint64_t window_id,
+                                const char *title_hint,
+                                double outer_left, double outer_top,
+                                double content_w, double content_h,
+                                bool is_child,
+                                double x, double y, double w, double h,
+                                double clip_x, double clip_y,
+                                double clip_w, double clip_h,
+                                bool visible)
+{
+	if (!gpu || !gpu->hwnd || atomic_load_explicit(&gpu->destroyed, memory_order_acquire))
+		return false;
+	double cx = (clip_w > 0.0 && clip_h > 0.0) ? clip_x : x;
+	double cy = (clip_w > 0.0 && clip_h > 0.0) ? clip_y : y;
+	double cw = (clip_w > 0.0 && clip_h > 0.0) ? clip_w : w;
+	double ch_clip = (clip_w > 0.0 && clip_h > 0.0) ? clip_h : h;
+
+	double vx1 = fmax(x, cx);
+	double vy1 = fmax(y, cy);
+	double vx2 = fmin(x + w, cx + cw);
+	double vy2 = fmin(y + h, cy + ch_clip);
+	if (!visible || (vx2 - vx1) < 1.0 || (vy2 - vy1) < 1.0)
+		return etaf_mpv_gpu_configure(
+			gpu, window_id, title_hint, outer_left, outer_top,
+			content_w, content_h, is_child, x, y, w, h, false);
+
+	bool ok = etaf_mpv_gpu_configure(
+		gpu, window_id, title_hint, outer_left, outer_top,
+		content_w, content_h, is_child, x, y, w, h, true);
+	if (!ok)
+		return false;
+
+	bool clipped = (vx1 > x + 0.25) || (vy1 > y + 0.25)
+		|| (vx2 < x + w - 0.25) || (vy2 < y + h - 0.25);
+	if (!clipped) {
+		SetWindowRgn(gpu->hwnd, NULL, TRUE);
+	} else {
+		double sx = (w > 0.0 && gpu->last_w > 0) ? ((double) gpu->last_w / w) : 1.0;
+		double sy = (h > 0.0 && gpu->last_h > 0) ? ((double) gpu->last_h / h) : 1.0;
+		int rx1 = (int) llround((vx1 - x) * sx);
+		int ry1 = (int) llround((vy1 - y) * sy);
+		int rx2 = (int) llround((vx2 - x) * sx);
+		int ry2 = (int) llround((vy2 - y) * sy);
+		HRGN rgn = CreateRectRgn(rx1, ry1, rx2, ry2);
+		if (rgn)
+			SetWindowRgn(gpu->hwnd, rgn, TRUE);
+	}
+	return true;
+}
+
 void
 etaf_mpv_gpu_request_redraw (etaf_mpv_gpu *gpu)
 {

@@ -116,7 +116,7 @@ Larger GIFs still scan until the second frame to classify as `animation'.")
                 (cons (round vb-w) (round vb-h)))))))))))
 
 (defun etaf-media--scan-gif-buffer (size stop-after-two)
-  "Parse GIF dimensions, frame count and delays in the current unibyte buffer.
+  "Parse GIF dimensions, frame count, delays and alpha in current unibyte buffer.
 SIZE is the buffer size in bytes.  When STOP-AFTER-TWO is non-nil, stop
 scanning as soon as two image frames are observed."
   (when (and (>= size 13)
@@ -128,6 +128,9 @@ scanning as soon as two image frames are observed."
            (frames 0)
            (delays nil)
            (pending-delay nil)
+           (pending-gce nil)
+           (prev-disposal 0)
+           (has-alpha nil)
            (done nil))
       ;; Skip Global Color Table when present.
       (when (not (zerop (logand packed #x80)))
@@ -143,7 +146,11 @@ scanning as soon as two image frames are observed."
             (if (> (+ pos 10) size)
                 (setq done t)
               (let* ((ipacked (char-after (+ pos 9)))
-                     (next (+ pos 10)))
+                     (next (+ pos 10))
+                     (trans (and pending-gce (not (zerop (logand pending-gce 1)))))
+                     (disp (if pending-gce (logand (ash pending-gce -2) 7) 0)))
+                (when (and trans (or (zerop frames) (= prev-disposal 2)))
+                  (setq has-alpha t))
                 (when (not (zerop (logand ipacked #x80)))
                   (setq next (+ next (* 3 (ash 1 (1+ (logand ipacked #x07)))))))
                 ;; Skip LZW minimum code size byte and image data sub-blocks.
@@ -157,7 +164,9 @@ scanning as soon as two image frames are observed."
                                  pending-delay
                                etaf-media-probe--gif-default-delay)))
                   (push delay delays))
-                (setq pending-delay nil)
+                (setq prev-disposal disp
+                      pending-delay nil
+                      pending-gce nil)
                 (when (and stop-after-two (>= frames 2))
                   (setq done t)))))
            ;; Extension Introducer
@@ -166,10 +175,13 @@ scanning as soon as two image frames are observed."
                 (setq done t)
               (let ((label (char-after (1+ pos)))
                     (next (+ pos 2)))
-                ;; Graphic Control Extension (0xF9): block size 4, delay LE16 at +2..+3.
+                ;; Graphic Control Extension (0xF9): block size 4,
+                ;; packed byte at +1 (bit 0 = transparent, bits 2..4 = disposal),
+                ;; delay LE16 at +2..+3.
                 (when (and (= label #xf9)
                            (<= (+ next 4) size)
                            (= (char-after next) 4))
+                  (setq pending-gce (char-after (1+ next)))
                   (let ((cs (+ (char-after (+ next 2))
                                (ash (char-after (+ next 3)) 8))))
                     (setq pending-delay (/ (float cs) 100.0))))
@@ -188,9 +200,19 @@ scanning as soon as two image frames are observed."
         (list :width (and (> w 0) w)
               :height (and (> h 0) h)
               :animated animated
+              :has-alpha (and has-alpha t)
               :frame-count (unless stop-after-two (max 1 frames))
               :delays delay-vec
               :duration duration)))))
+
+(defun etaf-media--scan-gif-file (path)
+  "Scan local GIF file PATH completely for exact frame count, delays and alpha."
+  (when (and (stringp path) (file-readable-p path) (not (file-directory-p path)))
+    (ignore-errors
+      (with-temp-buffer
+        (set-buffer-multibyte nil)
+        (insert-file-contents-literally path)
+        (etaf-media--scan-gif-buffer (buffer-size) nil)))))
 
 (defun etaf-media--scan-png-buffer (size)
   "Parse PNG width, height and optional APNG `acTL' chunk in current buffer.
@@ -244,7 +266,8 @@ SIZE is the unibyte buffer size in bytes."
                         (ash (char-after 30) 16)))))
           (list :width (and (> w 0) w)
                 :height (and (> h 0) h)
-                :animated (not (zerop (logand flags #x02))))))
+                :animated (not (zerop (logand flags #x02)))
+                :has-alpha (not (zerop (logand flags #x10))))))
        ((and (equal chunk "VP8L") (= (char-after 21) #x2f))
         (let* ((bits (+ (char-after 22) (ash (char-after 23) 8)
                         (ash (char-after 24) 16) (ash (char-after 25) 24)))
@@ -340,9 +363,12 @@ SIZE is the unibyte buffer size in bytes."
 
 (defun etaf-media--audio-playable-p ()
   "Return non-nil when audio playback is available on this host."
-  (and (executable-find (or (and (boundp 'etaf-video-ffplay-program)
-                                 etaf-video-ffplay-program)
-                            "ffplay"))
+  (and (or (and (not noninteractive)
+                (fboundp 'etaf-video-mpv-available-p)
+                (etaf-video-mpv-available-p))
+           (executable-find (or (and (boundp 'etaf-video-ffplay-program)
+                                     etaf-video-ffplay-program)
+                                "ffplay")))
        t))
 
 (defun etaf-media--probe-uncached (source kind-hint)
@@ -437,12 +463,147 @@ SIZE is the unibyte buffer size in bytes."
               :width (plist-get hdr :width)
               :height (plist-get hdr :height)
               :animated animated
+              :has-alpha (and (plist-get hdr :has-alpha) t)
               :frame-count (plist-get hdr :frame-count)
               :delays (plist-get hdr :delays)
               :duration (plist-get hdr :duration)
               :fps nil
               :audio nil
               :playable animated))))))
+
+(defvar etaf-media-probe--pending (make-hash-table :test #'equal)
+  "In-flight async ffprobe callback lists keyed by probe cache key.")
+
+(defun etaf-media--probe-cache-key (local kind)
+  "Return stat-validated cache key for LOCAL file and KIND, or nil."
+  (when-let* ((attrs (file-attributes local)))
+    (list (or (ignore-errors (file-truename local)) local)
+          (file-attribute-size attrs)
+          (file-attribute-modification-time attrs)
+          kind
+          (etaf-media--video-playable-p))))
+
+(defun etaf-media--probe-store (key value)
+  "Store probe VALUE under KEY in `etaf-media-probe--cache'."
+  (when (>= (hash-table-count etaf-media-probe--cache)
+            etaf-media-probe--cache-limit)
+    (clrhash etaf-media-probe--cache))
+  (puthash key value etaf-media-probe--cache))
+
+(defun etaf-media--probe-async (source &optional kind on-ready)
+  "Non-blocking probe for SOURCE with optional KIND and ON-READY callback.
+Images, animations, remote URLs, missing files and cached local probes
+return synchronously with zero subprocess overhead.  On a cold local video
+or audio file during interactive sessions, returns an instant provisional
+plist (with `:pending t') and launches one deduplicated async `ffprobe'
+process that populates `etaf-media-probe--cache' and invokes ON-READY."
+  (if (or noninteractive
+          (not (and (stringp source) (not (string-empty-p source)))))
+      (etaf-media-probe source :kind kind)
+    (let* ((local (etaf-media--local-path source))
+           (ext (and local (etaf-media--source-extension local)))
+           (base-kind (cond
+                       ((memq kind '(video audio animation image)) kind)
+                       ((and ext (member ext etaf-media-video-extensions)) 'video)
+                       ((and ext (member ext etaf-media-audio-extensions)) 'audio)
+                       (t 'image))))
+      (if (not (and local (memq base-kind '(video audio))
+                    (file-readable-p local) (not (file-directory-p local))))
+          (etaf-media-probe source :kind kind)
+        (let* ((key (etaf-media--probe-cache-key local kind))
+               (missing (make-symbol "etaf-media-probe-miss"))
+               (hit (and key (gethash key etaf-media-probe--cache missing))))
+          (if (and key (not (eq hit missing)))
+              (copy-sequence hit)
+            (let* ((playable (if (eq base-kind 'video)
+                                 (etaf-media--video-playable-p)
+                               (etaf-media--audio-playable-p)))
+                   (provisional
+                    (list :kind base-kind
+                          :source local
+                          :remote nil
+                          :exists t
+                          :width nil
+                          :height nil
+                          :animated nil
+                          :frame-count nil
+                          :delays nil
+                          :duration nil
+                          :fps nil
+                          :audio (eq base-kind 'audio)
+                          :playable (and playable t)
+                          :pending t))
+                   (program (executable-find etaf-video-ffprobe-program)))
+              (when (and key program (or (eq base-kind 'audio) playable))
+                (let ((existing (gethash key etaf-media-probe--pending)))
+                  (if existing
+                      (when (functionp on-ready)
+                        (puthash key (cons on-ready existing)
+                                 etaf-media-probe--pending))
+                    (puthash key (if (functionp on-ready) (list on-ready) (list #'ignore))
+                             etaf-media-probe--pending)
+                    (let ((buf (generate-new-buffer " *etaf-media-probe*")))
+                      (condition-case nil
+                          (make-process
+                           :name "etaf-media-probe"
+                           :command (list program "-v" "error"
+                                          "-show_entries"
+                                          "stream=codec_type,width,height,r_frame_rate:format=duration"
+                                          "-of" "default=nw=1"
+                                          local)
+                           :buffer buf
+                           :connection-type 'pipe
+                           :noquery t
+                           :sentinel
+                           (lambda (proc _ev)
+                             (when (memq (process-status proc) '(exit signal))
+                               (let ((cbs (gethash key etaf-media-probe--pending))
+                                     (info nil))
+                                 (remhash key etaf-media-probe--pending)
+                                 (when (buffer-live-p buf)
+                                   (when (and (eq (process-status proc) 'exit)
+                                              (zerop (process-exit-status proc)))
+                                     (with-current-buffer buf
+                                       (setq info
+                                             (etaf-video--parse-probe-lines
+                                              (split-string (buffer-string) "\n" t)))))
+                                   (kill-buffer buf))
+                                 (let ((full
+                                        (if (eq base-kind 'video)
+                                            (list :kind 'video
+                                                  :source local
+                                                  :remote nil
+                                                  :exists t
+                                                  :width (plist-get info :width)
+                                                  :height (plist-get info :height)
+                                                  :animated nil
+                                                  :frame-count nil
+                                                  :delays nil
+                                                  :duration (plist-get info :duration)
+                                                  :fps (plist-get info :fps)
+                                                  :audio (and (plist-get info :audio) t)
+                                                  :playable (and playable t))
+                                          (list :kind 'audio
+                                                :source local
+                                                :remote nil
+                                                :exists t
+                                                :width nil
+                                                :height nil
+                                                :animated nil
+                                                :frame-count nil
+                                                :delays nil
+                                                :duration (plist-get info :duration)
+                                                :fps nil
+                                                :audio t
+                                                :playable (etaf-media--audio-playable-p)))))
+                                   (etaf-media--probe-store key full)
+                                   (dolist (cb cbs)
+                                     (when (functionp cb)
+                                       (ignore-errors (funcall cb (copy-sequence full))))))))))
+                        (error
+                         (remhash key etaf-media-probe--pending)
+                         (when (buffer-live-p buf) (kill-buffer buf))))))))
+              provisional)))))))
 
 ;;;###autoload
 (cl-defun etaf-media-probe (source &key kind)
@@ -463,24 +624,15 @@ Remote URLs never perform network I/O."
     (let ((local (etaf-media--local-path source)))
       (if (null local)
           (etaf-media--probe-uncached source kind)
-        (let* ((attrs (file-attributes local))
-               (key (and attrs
-                         (list (or (ignore-errors (file-truename local)) local)
-                               (file-attribute-size attrs)
-                               (file-attribute-modification-time attrs)
-                               kind
-                               (etaf-media--video-playable-p))))
+        (let* ((key (etaf-media--probe-cache-key local kind))
                (missing (make-symbol "etaf-media-probe-miss")))
           (if (null key)
               (etaf-media--probe-uncached source kind)
             (let ((hit (gethash key etaf-media-probe--cache missing)))
               (if (not (eq hit missing))
                   (copy-sequence hit)
-                (when (>= (hash-table-count etaf-media-probe--cache)
-                          etaf-media-probe--cache-limit)
-                  (clrhash etaf-media-probe--cache))
                 (let ((fresh (etaf-media--probe-uncached source kind)))
-                  (puthash key fresh etaf-media-probe--cache)
+                  (etaf-media--probe-store key fresh)
                   (copy-sequence fresh))))))))))
 
 ;;;###autoload

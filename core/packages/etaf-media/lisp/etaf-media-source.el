@@ -119,6 +119,53 @@ which ffmpeg also uses for HTTPS when no HTTPS-specific proxy is set."
      (when (and (stringp proxy) (> (length proxy) 0))
        (list "-http_proxy" proxy)))))
 
+(defun etaf-video--parse-probe-lines (lines)
+  "Parse `ffprobe -of default=nw=1' output LINES into a metadata plist."
+  (let ((section nil)
+        (width nil)
+        (height nil)
+        (rate nil)
+        (duration nil)
+        (audio nil))
+    (dolist (line lines)
+      (when (string-match "\\`\\([^=]+\\)=\\(.+\\)\\'" line)
+        (let ((k (match-string 1 line))
+              (v (match-string 2 line)))
+          (cond
+           ((equal k "codec_type")
+            (setq section v)
+            (when (equal v "audio")
+              (setq audio t)))
+           ((equal k "index")
+            (setq audio t))
+           ((equal k "duration")
+            (when (and (null duration)
+                       (string-match-p "\\`[0-9.]+\\'" v))
+              (let ((n (string-to-number v)))
+                (when (> n 0) (setq duration n)))))
+           ((and (or (null section) (equal section "video"))
+                 (equal k "width") (null width))
+            (when (string-match-p "\\`[0-9.]+\\'" v)
+              (let ((n (string-to-number v)))
+                (when (> n 0) (setq width n)))))
+           ((and (or (null section) (equal section "video"))
+                 (equal k "height") (null height))
+            (when (string-match-p "\\`[0-9.]+\\'" v)
+              (let ((n (string-to-number v)))
+                (when (> n 0) (setq height n)))))
+           ((and (or (null section) (equal section "video"))
+                 (equal k "r_frame_rate") (null rate))
+            (when (string-match "\\`\\([0-9.]+\\)/\\([0-9.]+\\)\\'" v)
+              (let ((frames (string-to-number (match-string 1 v)))
+                    (seconds (string-to-number (match-string 2 v))))
+                (when (and (> frames 0) (> seconds 0))
+                  (setq rate (/ frames seconds))))))))))
+    (list :width width
+          :height height
+          :duration duration
+          :fps rate
+          :audio (and audio t))))
+
 (defun etaf-video--probe (target &optional headers proxy)
   "Return TARGET's metadata plist from a single ffprobe invocation, or nil.
 TARGET is a local file name or an HTTP(S) URL.  HEADERS and PROXY are the
@@ -136,51 +183,8 @@ is a URL.  The result holds `:width', `:height', `:fps', `:duration' and
                            "-show_entries"
                            "stream=codec_type,width,height,r_frame_rate:format=duration"
                            "-of" "default=nw=1"
-                           input)))
-           (section nil)
-           (width nil)
-           (height nil)
-           (rate nil)
-           (duration nil)
-           (audio nil))
-      (dolist (line lines)
-        (when (string-match "\\`\\([^=]+\\)=\\(.+\\)\\'" line)
-          (let ((k (match-string 1 line))
-                (v (match-string 2 line)))
-            (cond
-             ((equal k "codec_type")
-              (setq section v)
-              (when (equal v "audio")
-                (setq audio t)))
-             ((equal k "index")
-              (setq audio t))
-             ((equal k "duration")
-              (when (and (null duration)
-                         (string-match-p "\\`[0-9.]+\\'" v))
-                (let ((n (string-to-number v)))
-                  (when (> n 0) (setq duration n)))))
-             ((and (or (null section) (equal section "video"))
-                   (equal k "width") (null width))
-              (when (string-match-p "\\`[0-9.]+\\'" v)
-                (let ((n (string-to-number v)))
-                  (when (> n 0) (setq width n)))))
-             ((and (or (null section) (equal section "video"))
-                   (equal k "height") (null height))
-              (when (string-match-p "\\`[0-9.]+\\'" v)
-                (let ((n (string-to-number v)))
-                  (when (> n 0) (setq height n)))))
-             ((and (or (null section) (equal section "video"))
-                   (equal k "r_frame_rate") (null rate))
-              (when (string-match "\\`\\([0-9.]+\\)/\\([0-9.]+\\)\\'" v)
-                (let ((frames (string-to-number (match-string 1 v)))
-                      (seconds (string-to-number (match-string 2 v))))
-                  (when (and (> frames 0) (> seconds 0))
-                    (setq rate (/ frames seconds))))))))))
-      (list :width width
-            :height height
-            :duration duration
-            :fps rate
-            :audio (and audio t)))))
+                           input))))
+      (etaf-video--parse-probe-lines lines))))
 
 (defun etaf-video--url-p (source)
   "Return non-nil when SOURCE is an HTTP or HTTPS URL string."

@@ -46,6 +46,7 @@ struct etaf_mpv_gpu {
 	mpv_render_context *mpv_gl;
 	CGLPixelFormatObj cgl_pf;
 	CGLContextObj cgl_ctx;
+	CFTypeRef clip_view_ref;   /* retained EtafMpvClipView */
 	CFTypeRef host_view_ref;   /* retained EtafMpvGLHostView */
 	CFTypeRef gl_layer_ref;    /* retained EtafMpvGLLayer */
 	CFTypeRef attached_win;    /* weak/unretained pointer comparison only */
@@ -56,6 +57,7 @@ struct etaf_mpv_gpu {
 	atomic_int force_redraw;
 	atomic_uint_fast64_t frames;
 	double last_x, last_y, last_w, last_h, last_scale;
+	double last_cx, last_cy, last_cw, last_ch;
 	bool has_rect;
 };
 
@@ -71,6 +73,28 @@ etaf_mpv_gpu_release (etaf_mpv_gpu *gpu)
 	if (atomic_fetch_sub_explicit(&gpu->refcount, 1, memory_order_acq_rel) == 1)
 		free(gpu);
 }
+
+/* Transparent input pass-through clipping container for partial scrolling.  */
+@interface EtafMpvClipView : NSView
+@end
+
+@implementation EtafMpvClipView
+- (NSView *)hitTest:(NSPoint)point
+{
+	(void) point;
+	return nil;
+}
+
+- (BOOL)acceptsFirstResponder
+{
+	return NO;
+}
+
+- (BOOL)mouseDownCanMoveWindow
+{
+	return NO;
+}
+@end
 
 /* Transparent input pass-through NSView backed by EtafMpvGLLayer.  */
 @interface EtafMpvGLHostView : NSView
@@ -387,10 +411,18 @@ etaf_mpv_gpu_create (mpv_handle *mpv, const etaf_mpv_api *api)
 			return NULL;
 		}
 
+		EtafMpvClipView *clip_view = [[EtafMpvClipView alloc] initWithFrame:NSZeroRect];
+		clip_view.autoresizingMask = NSViewNotSizable;
+		clip_view.wantsLayer = YES;
+		clip_view.clipsToBounds = YES;
+		if (clip_view.layer)
+			clip_view.layer.masksToBounds = YES;
+		clip_view.hidden = YES;
+
 		EtafMpvGLHostView *view = [[EtafMpvGLHostView alloc] initWithFrame:NSZeroRect];
 		view.gpu = gpu;
 		view.autoresizingMask = NSViewNotSizable;
-		view.hidden = YES;
+		view.hidden = NO;
 		/* Standard layer-backed view: AppKit calls makeBackingLayer and owns
 		   layer.frame automatically across all view moves and resizes.  */
 		view.wantsLayer = YES;
@@ -401,13 +433,143 @@ etaf_mpv_gpu_create (mpv_handle *mpv, const etaf_mpv_api *api)
 			free(gpu);
 			return NULL;
 		}
+		[clip_view addSubview:view];
 
+		gpu->clip_view_ref = CFBridgingRetain(clip_view);
 		gpu->host_view_ref = CFBridgingRetain(view);
 		gpu->gl_layer_ref = CFBridgingRetain(layer);
 
 		api->render_context_set_update_callback(
 			gpu->mpv_gl, etaf_mpv_gpu_on_update, gpu);
 		return gpu;
+	}
+}
+
+bool
+etaf_mpv_gpu_configure_clipped (etaf_mpv_gpu *gpu,
+                                uint64_t window_id,
+                                const char *title_hint,
+                                double outer_left, double outer_top,
+                                double content_w, double content_h,
+                                bool is_child,
+                                double x, double y, double w, double h,
+                                double clip_x, double clip_y,
+                                double clip_w, double clip_h,
+                                bool visible)
+{
+	(void) window_id;
+	if (!gpu || atomic_load_explicit(&gpu->destroyed, memory_order_acquire))
+		return false;
+	@autoreleasepool {
+		EtafMpvClipView *clip_view = (__bridge EtafMpvClipView *) gpu->clip_view_ref;
+		EtafMpvGLHostView *view = (__bridge EtafMpvGLHostView *) gpu->host_view_ref;
+		EtafMpvGLLayer *layer = (__bridge EtafMpvGLLayer *) gpu->gl_layer_ref;
+		if (!clip_view || !view || !layer)
+			return false;
+
+		double cx = (clip_w > 0.0 && clip_h > 0.0) ? clip_x : x;
+		double cy = (clip_w > 0.0 && clip_h > 0.0) ? clip_y : y;
+		double cw = (clip_w > 0.0 && clip_h > 0.0) ? clip_w : w;
+		double ch_clip = (clip_w > 0.0 && clip_h > 0.0) ? clip_h : h;
+
+		double vx1 = fmax(x, cx);
+		double vy1 = fmax(y, cy);
+		double vx2 = fmin(x + w, cx + cw);
+		double vy2 = fmin(y + h, cy + ch_clip);
+		double vw = vx2 - vx1;
+		double vh = vy2 - vy1;
+
+		bool want_vis = visible && w >= 1.0 && h >= 1.0 && vw >= 1.0 && vh >= 1.0;
+		bool prev_vis = atomic_load_explicit(&gpu->visible, memory_order_acquire) != 0;
+
+		if (!want_vis) {
+			atomic_store_explicit(&gpu->visible, 0, memory_order_release);
+			if (!clip_view.isHidden) {
+				[CATransaction begin];
+				[CATransaction setDisableActions:YES];
+				clip_view.hidden = YES;
+				[CATransaction commit];
+				[CATransaction flush];
+			}
+			return true;
+		}
+
+		NSWindow *win = etaf_mpv_gpu_find_window(
+			title_hint, outer_left, outer_top, content_w, content_h, is_child);
+		if (!win || !win.contentView) {
+			atomic_store_explicit(&gpu->visible, 0, memory_order_release);
+			if (!clip_view.isHidden) {
+				[CATransaction begin];
+				[CATransaction setDisableActions:YES];
+				clip_view.hidden = YES;
+				[CATransaction commit];
+			}
+			return false;
+		}
+
+		NSView *cv = win.contentView;
+		CGFloat cv_h = cv.bounds.size.height;
+		CGFloat clip_ay = [cv isFlipped] ? (CGFloat) vy1 : (cv_h - (CGFloat) vy1 - (CGFloat) vh);
+		double rel_x = x - vx1;
+		double rel_y = vh - (y - vy1) - h;
+		CGFloat scale = win.backingScaleFactor > 0.0 ? win.backingScaleFactor : 1.0;
+		bool win_changed = (gpu->attached_win != (__bridge CFTypeRef) win)
+			|| (clip_view.superview != cv);
+		bool pos_changed = !gpu->has_rect
+			|| fabs(gpu->last_x - rel_x) > 0.25
+			|| fabs(gpu->last_y - rel_y) > 0.25
+			|| fabs(gpu->last_cx - vx1) > 0.25
+			|| fabs(gpu->last_cy - clip_ay) > 0.25
+			|| fabs(gpu->last_cw - vw) > 0.25
+			|| fabs(gpu->last_ch - vh) > 0.25;
+		bool size_changed = !gpu->has_rect
+			|| fabs(gpu->last_w - w) > 0.25
+			|| fabs(gpu->last_h - h) > 0.25
+			|| fabs(gpu->last_scale - scale) > 0.01;
+		bool needs_redraw = win_changed || size_changed || !prev_vis || clip_view.isHidden;
+
+		atomic_store_explicit(&gpu->visible, 1, memory_order_release);
+
+		if (needs_redraw || pos_changed) {
+			[CATransaction begin];
+			[CATransaction setDisableActions:YES];
+			if (win_changed) {
+				if (clip_view.superview)
+					[clip_view removeFromSuperview];
+				[cv addSubview:clip_view positioned:NSWindowAbove relativeTo:nil];
+				gpu->attached_win = (__bridge CFTypeRef) win;
+			}
+			clip_view.frame = NSMakeRect((CGFloat) vx1, clip_ay, (CGFloat) vw, (CGFloat) vh);
+			if (clip_view.layer)
+				clip_view.layer.masksToBounds = YES;
+			view.frame = NSMakeRect((CGFloat) rel_x, (CGFloat) rel_y, (CGFloat) w, (CGFloat) h);
+			if (win_changed || size_changed) {
+				layer.contentsScale = scale;
+				if (win.colorSpace && win.colorSpace.CGColorSpace)
+					layer.colorspace = win.colorSpace.CGColorSpace;
+			}
+			if (clip_view.isHidden)
+				clip_view.hidden = NO;
+			[CATransaction commit];
+
+			gpu->last_x = rel_x;
+			gpu->last_y = rel_y;
+			gpu->last_w = w;
+			gpu->last_h = h;
+			gpu->last_scale = scale;
+			gpu->last_cx = vx1;
+			gpu->last_cy = clip_ay;
+			gpu->last_cw = vw;
+			gpu->last_ch = vh;
+			gpu->has_rect = true;
+
+			if (needs_redraw) {
+				atomic_store_explicit(&gpu->force_redraw, 1, memory_order_release);
+				[layer setNeedsDisplay];
+				[CATransaction flush];
+			}
+		}
+		return true;
 	}
 }
 
@@ -421,87 +583,10 @@ etaf_mpv_gpu_configure (etaf_mpv_gpu *gpu,
                         double x, double y, double w, double h,
                         bool visible)
 {
-	(void) window_id;
-	if (!gpu || atomic_load_explicit(&gpu->destroyed, memory_order_acquire))
-		return false;
-	@autoreleasepool {
-		EtafMpvGLHostView *view = (__bridge EtafMpvGLHostView *) gpu->host_view_ref;
-		EtafMpvGLLayer *layer = (__bridge EtafMpvGLLayer *) gpu->gl_layer_ref;
-		if (!view || !layer)
-			return false;
-
-		bool want_vis = visible && w >= 1.0 && h >= 1.0;
-		bool prev_vis = atomic_load_explicit(&gpu->visible, memory_order_acquire) != 0;
-
-		if (!want_vis) {
-			atomic_store_explicit(&gpu->visible, 0, memory_order_release);
-			if (!view.isHidden) {
-				[CATransaction begin];
-				[CATransaction setDisableActions:YES];
-				view.hidden = YES;
-				[CATransaction commit];
-				[CATransaction flush];
-			}
-			return true;
-		}
-
-		NSWindow *win = etaf_mpv_gpu_find_window(
-			title_hint, outer_left, outer_top, content_w, content_h, is_child);
-		if (!win || !win.contentView) {
-			atomic_store_explicit(&gpu->visible, 0, memory_order_release);
-			if (!view.isHidden) {
-				[CATransaction begin];
-				[CATransaction setDisableActions:YES];
-				view.hidden = YES;
-				[CATransaction commit];
-			}
-			return false;
-		}
-
-		NSView *cv = win.contentView;
-		CGFloat ch = cv.bounds.size.height;
-		CGFloat ay = [cv isFlipped] ? (CGFloat) y : (ch - (CGFloat) y - (CGFloat) h);
-		CGFloat scale = win.backingScaleFactor > 0.0 ? win.backingScaleFactor : 1.0;
-		bool win_changed = (gpu->attached_win != (__bridge CFTypeRef) win)
-			|| (view.superview != cv);
-		bool geom_changed = !gpu->has_rect
-			|| fabs(gpu->last_x - x) > 0.25
-			|| fabs(gpu->last_y - ay) > 0.25
-			|| fabs(gpu->last_w - w) > 0.25
-			|| fabs(gpu->last_h - h) > 0.25
-			|| fabs(gpu->last_scale - scale) > 0.01;
-
-		atomic_store_explicit(&gpu->visible, 1, memory_order_release);
-
-		if (win_changed || geom_changed || !prev_vis || view.isHidden) {
-			[CATransaction begin];
-			[CATransaction setDisableActions:YES];
-			if (win_changed) {
-				if (view.superview)
-					[view removeFromSuperview];
-				[cv addSubview:view positioned:NSWindowAbove relativeTo:nil];
-				gpu->attached_win = (__bridge CFTypeRef) win;
-			}
-			view.frame = NSMakeRect((CGFloat) x, ay, (CGFloat) w, (CGFloat) h);
-			layer.contentsScale = scale;
-			if (win.colorSpace && win.colorSpace.CGColorSpace)
-				layer.colorspace = win.colorSpace.CGColorSpace;
-			view.hidden = NO;
-			[CATransaction commit];
-
-			gpu->last_x = x;
-			gpu->last_y = ay;
-			gpu->last_w = w;
-			gpu->last_h = h;
-			gpu->last_scale = scale;
-			gpu->has_rect = true;
-
-			atomic_store_explicit(&gpu->force_redraw, 1, memory_order_release);
-			[layer setNeedsDisplay];
-			[CATransaction flush];
-		}
-		return true;
-	}
+	return etaf_mpv_gpu_configure_clipped(
+		gpu, window_id, title_hint, outer_left, outer_top,
+		content_w, content_h, is_child, x, y, w, h,
+		x, y, w, h, visible);
 }
 
 void
@@ -616,12 +701,19 @@ etaf_mpv_gpu_destroy (etaf_mpv_gpu *gpu)
 		if (layer)
 			layer.gpu = NULL;
 
+		EtafMpvClipView *clip_view = (__bridge EtafMpvClipView *) gpu->clip_view_ref;
 		EtafMpvGLHostView *view = (__bridge EtafMpvGLHostView *) gpu->host_view_ref;
-		if (view) {
+		if (clip_view || view) {
 			[CATransaction begin];
 			[CATransaction setDisableActions:YES];
-			view.hidden = YES;
-			[view removeFromSuperview];
+			if (clip_view) {
+				clip_view.hidden = YES;
+				[clip_view removeFromSuperview];
+			}
+			if (view) {
+				view.hidden = YES;
+				[view removeFromSuperview];
+			}
 			[CATransaction commit];
 			[CATransaction flush];
 		}
@@ -633,6 +725,10 @@ etaf_mpv_gpu_destroy (etaf_mpv_gpu *gpu)
 		if (gpu->host_view_ref) {
 			CFRelease(gpu->host_view_ref);
 			gpu->host_view_ref = NULL;
+		}
+		if (gpu->clip_view_ref) {
+			CFRelease(gpu->clip_view_ref);
+			gpu->clip_view_ref = NULL;
 		}
 		gpu->attached_win = NULL;
 

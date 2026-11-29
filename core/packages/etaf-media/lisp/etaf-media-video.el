@@ -191,6 +191,7 @@ Keeps raw RGB24 frame transfers fast and smooth at 30 FPS in terminals.")
   handle ref cell sources runtime session applied autoplay image-scale
   image-max-width image-max-height image-last image-retired
   canvas-spec canvas-key gpu-occluded gpu-snapshot-image
+  gpu-span-rev gpu-spans gpu-occluded-cached gpu-last-visible
   kitty-stream kitty-width kitty-height)
 
 (defvar etaf-video--gpu-instances nil
@@ -913,6 +914,14 @@ spans) rather than falsely treated as occluded."
   (when-let* ((session (etaf-video--instance-session instance)))
     (etaf-video-mpv--gpu-schedule-redraw session 0.03)))
 
+(defun etaf-video--instance-gpu-hide (instance session)
+  "Hide INSTANCE's native GPU layer if it is not already recorded hidden."
+  (when (or (etaf-video--instance-gpu-last-visible instance)
+            (null (etaf-video--instance-gpu-last-visible instance)))
+    (setf (etaf-video--instance-gpu-last-visible instance) 'hidden)
+    (etaf-video-mpv--session-gpu-configure
+     session nil 0 0 0 0 nil 0 0 0 0 nil)))
+
 (defun etaf-video--instance-sync-gpu (instance)
   "Synchronize INSTANCE's native GPU overlay rectangle and occlusion state."
   (let* ((session (etaf-video--instance-session instance))
@@ -928,74 +937,67 @@ spans) rather than falsely treated as occluded."
                                  (display-graphic-p frame)
                                  (eq (frame-visible-p frame) t))))
         (if (not visible-frame)
-            (etaf-video-mpv--session-gpu-configure
-             session nil 0 0 0 0 nil 0 0 0 0 nil)
+            (unless (eq (etaf-video--instance-gpu-last-visible instance) 'hidden)
+              (etaf-video--instance-gpu-hide instance session))
           (let* ((applied (etaf-video--instance-applied instance))
                  (rows (max 1 (or (plist-get applied :rows) 1)))
-                 (spans (ignore-errors
-                          (etaf-host-ref-row-spans
-                           runtime (etaf-video--instance-ref instance))))
-                 (occluded (etaf-video--instance-gpu-occluded-p
-                            instance runtime buffer spans rows)))
+                 (cache-key (cons (ignore-errors (etaf-runtime-revision runtime))
+                                  (buffer-chars-modified-tick buffer)))
+                 (cache-hit (equal cache-key
+                                   (etaf-video--instance-gpu-span-rev instance)))
+                 (spans (if cache-hit
+                            (etaf-video--instance-gpu-spans instance)
+                          (ignore-errors
+                            (etaf-host-ref-row-spans
+                             runtime (etaf-video--instance-ref instance)))))
+                 (occluded (if cache-hit
+                               (etaf-video--instance-gpu-occluded-cached instance)
+                             (etaf-video--instance-gpu-occluded-p
+                              instance runtime buffer spans rows))))
+            (unless cache-hit
+              (setf (etaf-video--instance-gpu-span-rev instance) cache-key
+                    (etaf-video--instance-gpu-spans instance) spans
+                    (etaf-video--instance-gpu-occluded-cached instance) occluded))
             (cond
              (occluded
               (unless (etaf-video--instance-gpu-occluded instance)
                 (setf (etaf-video--instance-gpu-occluded instance) t)
                 (etaf-video--instance-gpu-enter-occluded instance frame))
-              (etaf-video-mpv--session-gpu-configure
-               session nil 0 0 0 0 nil 0 0 0 0 nil))
+              (unless (eq (etaf-video--instance-gpu-last-visible instance) 'hidden)
+                (etaf-video--instance-gpu-hide instance session)))
              (t
               (when (etaf-video--instance-gpu-occluded instance)
-                (setf (etaf-video--instance-gpu-occluded instance) nil)
+                (setf (etaf-video--instance-gpu-occluded instance) nil
+                      (etaf-video--instance-gpu-span-rev instance) nil)
                 (etaf-video--instance-gpu-leave-occluded instance)
-                (setq spans (ignore-errors (etaf-host-ref-row-spans runtime (etaf-video--instance-ref instance)))))
-              (let* ((first-beg (and spans (cadr (car spans))))
-                     (posn (and first-beg (posn-at-point first-beg window)))
-                     (xy (and posn (posn-x-y posn))))
-                (if (not xy)
+                (setq spans (ignore-errors (etaf-host-ref-row-spans runtime (etaf-video--instance-ref instance))))
+                (setf (etaf-video--instance-gpu-span-rev instance)
+                      (cons (ignore-errors (etaf-runtime-revision runtime))
+                            (buffer-chars-modified-tick buffer))
+                      (etaf-video--instance-gpu-spans instance) spans
+                      (etaf-video--instance-gpu-occluded-cached instance) nil))
+              (let* ((disp (etaf-video--instance-display-size instance))
+                     (cell-h (max 1 (or (cdr (etaf-video--canvas-cell runtime frame))
+                                        (frame-char-height frame))))
+                     (rect (and disp
+                                (etaf-video-mpv--gpu-window-rect
+                                 window buffer spans
+                                 (car disp) (cdr disp) cell-h))))
+                (if (not rect)
+                    (unless (eq (etaf-video--instance-gpu-last-visible instance) 'hidden)
+                      (etaf-video--instance-gpu-hide instance session))
+                  (let* ((fx (nth 0 rect))
+                         (fy (nth 1 rect))
+                         (fw (nth 2 rect))
+                         (fh (nth 3 rect))
+                         (clip (list (nth 4 rect) (nth 5 rect)
+                                     (nth 6 rect) (nth 7 rect)))
+                         (fg (etaf-video-mpv--gpu-frame-geometry frame)))
+                    (setf (etaf-video--instance-gpu-last-visible instance) 'visible)
                     (etaf-video-mpv--session-gpu-configure
-                     session nil 0 0 0 0 nil 0 0 0 0 nil)
-                  (let* ((edges (window-inside-pixel-edges window))
-                         (wl (nth 0 edges))
-                         (wt (nth 1 edges))
-                         (wr (nth 2 edges))
-                         (wb (nth 3 edges))
-                         (disp (etaf-video--instance-display-size instance))
-                         (cell-h (max 1 (or (cdr (etaf-video--canvas-cell runtime frame))
-                                            (frame-char-height frame))))
-                         (last-beg (cadr (car (last spans))))
-                         (last-posn (and last-beg (posn-at-point last-beg window)))
-                         (last-xy (and last-posn (posn-x-y last-posn)))
-                         (spans-h (if last-xy
-                                      (max cell-h (+ (- (cdr last-xy) (cdr xy)) cell-h))
-                                    (* (length spans) cell-h)))
-                         (fx (+ wl (car xy)))
-                         (fy (+ wt (cdr xy)))
-                         (fw (max 0 (min (car disp) (- wr fx))))
-                         (fh (max 0 (min (cdr disp) spans-h (- wb fy))))
-                         (is-child (and (frame-parent frame) t))
-                         (outer
-                          (let ((raw (or (ignore-errors (frame-edges frame 'outer-edges))
-                                         (let ((p (frame-position frame)))
-                                           (list (car p) (cdr p) 0 0)))))
-                            (if-let* ((par (and is-child (frame-parent frame)))
-                                      (pe (ignore-errors (frame-edges par 'inner-edges))))
-                                (list (+ (nth 0 pe) (nth 0 raw))
-                                      (+ (nth 1 pe) (nth 1 raw))
-                                      (+ (nth 0 pe) (nth 2 raw))
-                                      (+ (nth 1 pe) (nth 3 raw)))
-                              raw)))
-                         (title (or (frame-parameter frame 'title)
-                                    (frame-parameter frame 'name)
-                                    ""))
-                         (window-id (or (frame-parameter frame 'window-id)
-                                        (frame-parameter frame 'outer-window-id))))
-                    (etaf-video-mpv--session-gpu-configure
-                     session title
-                     (nth 0 outer) (nth 1 outer)
-                     (frame-pixel-width frame) (frame-pixel-height frame)
-                     is-child fx fy fw fh (and (> fw 0) (> fh 0))
-                     window-id))))))))))))
+                     session (nth 0 fg)
+                     (nth 1 fg) (nth 2 fg) (nth 3 fg) (nth 4 fg)
+                     (nth 5 fg) fx fy fw fh t (nth 6 fg) clip))))))))))))
 
 (defun etaf-video--sync-all-gpu-instances ()
   "Synchronize every mounted native GPU `etaf-video' instance."
@@ -1008,9 +1010,25 @@ spans) rather than falsely treated as occluded."
   "One-argument hook adapter for `etaf-video--sync-all-gpu-instances'."
   (etaf-video--sync-all-gpu-instances))
 
-(defun etaf-video--sync-all-gpu-instances-scroll (_win _start)
-  "Two-argument scroll hook adapter for `etaf-video--sync-all-gpu-instances'."
-  (etaf-video--sync-all-gpu-instances))
+(defun etaf-video--sync-all-gpu-instances-flush (runtime)
+  "Synchronize native GPU instances owned by flushed RUNTIME."
+  (unless etaf-video--gpu-in-sync
+    (let ((etaf-video--gpu-in-sync t))
+      (dolist (inst (copy-sequence etaf-video--gpu-instances))
+        (when (or (null runtime)
+                  (eq (etaf-video--instance-runtime inst) runtime))
+          (ignore-errors (etaf-video--instance-sync-gpu inst)))))))
+
+(defun etaf-video--sync-all-gpu-instances-scroll (win _start)
+  "Synchronize native GPU instances whose buffer is displayed in scrolled WIN."
+  (unless etaf-video--gpu-in-sync
+    (let ((etaf-video--gpu-in-sync t)
+          (wbuf (and (window-live-p win) (window-buffer win))))
+      (dolist (inst (copy-sequence etaf-video--gpu-instances))
+        (let* ((rt (etaf-video--instance-runtime inst))
+               (ibuf (and rt (ignore-errors (etaf-runtime-buffer rt)))))
+          (when (or (null wbuf) (eq ibuf wbuf))
+            (ignore-errors (etaf-video--instance-sync-gpu inst))))))))
 
 (defun etaf-video--gpu-register (instance)
   "Register INSTANCE for reactive native GPU geometry and occlusion sync."
@@ -1022,7 +1040,7 @@ spans) rather than falsely treated as occluded."
         (add-hook 'window-size-change-functions #'etaf-video--sync-all-gpu-instances-arg)
         (add-hook 'buffer-list-update-hook #'etaf-video--sync-all-gpu-instances)
         (add-hook 'window-scroll-functions #'etaf-video--sync-all-gpu-instances-scroll)
-        (add-hook 'etaf-runtime-after-flush-functions #'etaf-video--sync-all-gpu-instances-arg)))))
+        (add-hook 'etaf-runtime-after-flush-functions #'etaf-video--sync-all-gpu-instances-flush)))))
 
 (defun etaf-video--gpu-unregister (instance)
   "Unregister INSTANCE from native GPU geometry hooks when unmounted."
@@ -1032,7 +1050,7 @@ spans) rather than falsely treated as occluded."
     (remove-hook 'window-size-change-functions #'etaf-video--sync-all-gpu-instances-arg)
     (remove-hook 'buffer-list-update-hook #'etaf-video--sync-all-gpu-instances)
     (remove-hook 'window-scroll-functions #'etaf-video--sync-all-gpu-instances-scroll)
-    (remove-hook 'etaf-runtime-after-flush-functions #'etaf-video--sync-all-gpu-instances-arg)))
+    (remove-hook 'etaf-runtime-after-flush-functions #'etaf-video--sync-all-gpu-instances-flush)))
 
 (defun etaf-video--instance-register (instance)
   "Register INSTANCE's handle, refusing a handle owned by another video."
@@ -1112,7 +1130,11 @@ session starts playing; a paused session presents one frame instead."
           (etaf-video--instance-image-scale instance) (nth 3 size)
           (etaf-video--instance-image-max-width instance) (nth 4 size)
           (etaf-video--instance-image-max-height instance) (nth 5 size)
-          (etaf-video--instance-gpu-occluded instance) nil)
+          (etaf-video--instance-gpu-occluded instance) nil
+          (etaf-video--instance-gpu-span-rev instance) nil
+          (etaf-video--instance-gpu-spans instance) nil
+          (etaf-video--instance-gpu-occluded-cached instance) nil
+          (etaf-video--instance-gpu-last-visible instance) nil)
     (when (eq (etaf-video--instance-effective-backend instance) 'kitty)
       (etaf-video--instance-destroy-kitty instance)
       (when-let* ((stream (ebox-image-kitty-stream-create
@@ -1561,8 +1583,20 @@ Keys include `:handle', `:engine', `:render-backend', `:mode', `:source',
             :ffplay-program (lambda () etaf-video-ffplay-program)
             :ffmpeg-available-p #'etaf-media--video-playable-p
             :probe #'etaf-media-probe
+            :probe-async #'etaf-media--probe-async
             :kind #'etaf-media-kind
             :fit-grid #'etaf-media-fit-grid
+            :audio-mpv-available-p #'etaf-media-audio--mpv-available-p
+            :audio-create #'etaf-media-audio--create
+            :audio-destroy #'etaf-media-audio--destroy
+            :audio-load #'etaf-media-audio--load
+            :audio-set-playing #'etaf-media-audio--set-playing
+            :audio-seek #'etaf-media-audio--seek
+            :audio-set-volume #'etaf-media-audio--set-volume
+            :audio-set-mute #'etaf-media-audio--set-mute
+            :audio-set-speed #'etaf-media-audio--set-speed
+            :audio-set-loop #'etaf-media-audio--set-loop
+            :audio-poll #'etaf-media-audio--poll
             :animation-component 'etaf-animated-image
             :animation-play #'etaf-animated-image-play
             :animation-pause #'etaf-animated-image-pause

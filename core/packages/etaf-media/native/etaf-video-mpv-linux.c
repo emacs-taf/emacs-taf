@@ -1756,6 +1756,34 @@ etaf_mpv_gpu_configure (etaf_mpv_gpu *gpu,
 	return true;
 }
 
+bool
+etaf_mpv_gpu_configure_clipped (etaf_mpv_gpu *gpu,
+                                uint64_t window_id,
+                                const char *title_hint,
+                                double outer_left, double outer_top,
+                                double content_w, double content_h,
+                                bool is_child,
+                                double x, double y, double w, double h,
+                                double clip_x, double clip_y,
+                                double clip_w, double clip_h,
+                                bool visible)
+{
+	double cx = (clip_w > 0.0 && clip_h > 0.0) ? clip_x : x;
+	double cy = (clip_w > 0.0 && clip_h > 0.0) ? clip_y : y;
+	double cw = (clip_w > 0.0 && clip_h > 0.0) ? clip_w : w;
+	double ch_clip = (clip_w > 0.0 && clip_h > 0.0) ? clip_h : h;
+	double vx1 = fmax(x, cx);
+	double vy1 = fmax(y, cy);
+	double vx2 = fmin(x + w, cx + cw);
+	double vy2 = fmin(y + h, cy + ch_clip);
+	double vw = vx2 - vx1;
+	double vh = vy2 - vy1;
+	bool vis = visible && vw >= 1.0 && vh >= 1.0;
+	return etaf_mpv_gpu_configure(
+		gpu, window_id, title_hint, outer_left, outer_top,
+		content_w, content_h, is_child, vx1, vy1, vw, vh, vis);
+}
+
 void
 etaf_mpv_gpu_request_redraw (etaf_mpv_gpu *gpu)
 {
