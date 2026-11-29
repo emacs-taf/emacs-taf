@@ -20,7 +20,7 @@
 
 **参数。** OPEN 是值、ref 或 computed。KIND 是 `image`（默认）、`animation`、`video` 或 `audio`。SRC 对 `image` 是 image Host 来源（文件或图像描述符，含图标辅助构建的 SVG 描述符）；对 `animation` 是本地 GIF/WebP 文件；对 `video` 是 `etaf-video` 来源（本地文件或 HTTP(S) URL）；对 `audio` 是经 ffplay 播放的音频文件。SOURCE-SIZE 是媒体的像素 `(WIDTH . HEIGHT)`；缺省时自动读取图片或探测本地视频一次（不对远程 HTTP(S) 视频做同步探测）。TITLE、SUBTITLE 与 CAPTION 是可选字符串：顶栏显示前两者，底部显示说明。DURATION（秒）提供音频总时长；START-POSITION（可选非负秒数）在打开时从对应时间点无缝续播视频或音频。AUTOPLAY 默认 t；LOOP 控制 `animation`（默认 t）与 `video`（默认 nil）的循环播放；AUDIO 默认 `:default`，VOLUME 默认 nil（0..100）。ON-CLOSE 必需；ON-PREVIOUS、ON-NEXT、ON-ENDED 与 ON-OPEN-PLAYER `(src pos)` 为可选回调。
 
-**语义。** 图形界面下开启 `etaf-ui-media-use-posframe` 且存在 `etaf-posframe` 时，查看器以居中子 frame 浮于应用之上，配色遵循 `etaf-ui-media-viewer-theme`（默认 `auto` 随宿主主题并派生清晰 1px 边框），不打断原文档滚动位置；否则退回同配色的 buffer 内全视口覆盖层。按 `t` 或顶栏按钮可在本次会话内随时切换浅底与暗房背景。图片支持缩放（`+`/`=` 放大、`-` 缩小、`0` 适配、`1` 100% 原尺寸）与顶栏缩放按钮；动图提供播放/暂停（`SPC`）、逐帧步进（`,` / `.`）、倍速（`s`）、单行帧进度条与帧序号；视频与音频在 AUTOPLAY 时自动播并附可拖拽进度条、前后十秒（`j`/`l`）、倍速（`.`）、音量（`[`/`]`）、静音（`m`）与可选的专业播放器转交按钮（`ON-OPEN-PLAYER`）。提供 ON-PREVIOUS 或 ON-NEXT 时显示左右切换箭头，支持 `p`/`n` 与双指滑动浏览画廊。按 Escape、`q`、关闭图标或点击窗外均触发 ON-CLOSE。
+**语义。** 图形界面下开启 `etaf-ui-media-use-posframe` 且存在 `etaf-posframe` 时，查看器以居中子 frame 浮于应用之上，配色遵循 `etaf-ui-media-viewer-theme`（默认 `auto` 随宿主主题并派生清晰 1px 边框），不打断原文档滚动位置；否则退回同配色的 buffer 内全视口覆盖层。按 `t` 或顶栏按钮可在本次会话内随时切换浅底与暗房背景。图片支持缩放（`+`/`=` 放大、`-` 缩小、`0` 适配、`1` 100% 原尺寸）与顶栏缩放按钮；动图提供播放/暂停（`SPC`）、逐帧步进（`,` / `.`）、倍速（`s`）、单行帧进度条与帧序号；视频与音频在 AUTOPLAY 时自动播并附可拖拽进度条、前后十秒（`j`/`l`）、倍速（`.`）、音量（`[`/`]`）、静音（`m`）与可选的专业播放器转交按钮（`ON-OPEN-PLAYER`）。提供 ON-PREVIOUS 或 ON-NEXT 时显示左右切换箭头，支持 `p`/`n` 与双指滑动浏览画廊。只有按 Escape、`q` 或点击右上角关闭按钮才会请求 ON-CLOSE，点击预览画面、面板区域或子 frame 外部都不会将其关闭。
 
 **返回。** 一个 View。
 
@@ -104,7 +104,7 @@
 ## 错误与恢复
 
 - `error→ etaf-component-call-error` 经 `etaf-check-prop` 报告每一条被拒绝的 prop，消息点名组件、属性、收到的值与期望，其中包括非法的媒体 kind、负数 duration 与形式非法的反应或选项列表。
-- 查看器不拥有媒体状态：它从不决定何时关闭，每条关闭路径——Escape、`q`、关闭控件、外部按压——都请求 ON-CLOSE。缺失解码器或音频程序时降级为 image host 的占位或静音，而不是让挂载失败。
+- 查看器不拥有媒体状态：它从不决定何时关闭，只有显式关闭操作（Escape、`q` 与右上角关闭按钮）才请求 ON-CLOSE，误点预览画面或外部不会关闭。缺失解码器或音频程序时降级为 image host 的占位或静音，而不是让挂载失败。
 - 互动条是调用方 item 的纯呈现：按压只报告一个键，只有调用方的 ITEMS 变化时整行才重渲染，因此被忽略的切换让 chip 保持原样。
 - 被拒绝的发布不会让两个组件保留焦点或播放状态：此前已提交的媒体帧或 chip 行保持可见。
 
