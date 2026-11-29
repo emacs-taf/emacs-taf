@@ -23,6 +23,7 @@
 ;; The native predicate is absent from Emacs builds without image support.
 (declare-function imagep "image.c" (spec))
 (declare-function etaf--dispatch-activation "etaf-events" (runtime host-ref))
+(declare-function etaf--keys-event "etaf-keys" (key))
 (declare-function etaf--keys-validate "etaf-keys" (keys))
 (declare-function etaf--region-validate "etaf-regions" (region))
 (declare-function etaf--keys-register "etaf-keys" (runtime keys))
@@ -329,9 +330,27 @@ with only a reference or accessibility label remains part of its parent."
              do (push (cons (etaf--event-kind key) value) handlers))
     (nreverse handlers)))
 
-(defun etaf--activation-keymap (runtime host ref press drag lock edge)
-  "Return HOST's activation keymap dispatching REF in RUNTIME."
-  (let ((key (list ref press drag lock edge))
+(defconst etaf--shadowable-activation-events '([32])
+  "Secondary activation events (SPC) that a Host's own `:keys' may shadow.
+RET (`[13]' / `[return]') stays bound in Ebox's activation keymap because
+`ebox-activate' reads `[13]' directly and `etaf-keys' already resolves
+RET precedence across the Host ancestry chain.")
+
+(defun etaf--shadowed-activation-events (keys)
+  "Return secondary activation events explicitly bound by Host KEYS."
+  (let (out)
+    (dolist (entry keys)
+      (when (and (consp entry) (or (stringp (car entry)) (vectorp (car entry))))
+        (let ((ev (etaf--keys-event (car entry))))
+          (when (member ev etaf--shadowable-activation-events)
+            (push ev out)))))
+    (delete-dups (nreverse out))))
+
+(defun etaf--activation-keymap (runtime host ref press drag lock edge &optional shadowed)
+  "Return HOST's activation keymap dispatching REF in RUNTIME.
+SHADOWED lists activation keyboard events that HOST's own `:keys' claims,
+so they pass through to ETAF's scoped keymap instead of Ebox activation."
+  (let ((key (list ref press drag lock edge shadowed))
         (cached (etaf--host-keymap host)))
     (if (and cached (equal (car cached) key))
         (cdr cached)
@@ -349,14 +368,15 @@ with only a reference or accessibility label remains part of its parent."
                           (etaf-dispatch-event runtime ref 'drag gesture t)))))
                   :drag-lock-modifier lock
                   :drag-edge edge)))
+        (dolist (ev shadowed)
+          (define-key map ev nil))
         (setf (etaf--host-keymap host) (cons key map))
         map))))
 
 (defun etaf--relay-dispatcher (runtime host ref kind)
   "Return HOST's stable Ebox function dispatching KIND events of REF in RUNTIME.
-KIND is `swipe' or `scroll'.  The function identity stays constant across
-renders, so a re-rendered `:on-swipe' or `:on-scroll' callback does not
-invalidate layout."
+KIND is `swipe', `scroll' or `hover'.  The function identity stays constant
+across renders so a re-rendered callback does not invalidate layout."
   (let ((cached (assq kind (etaf--host-relays host))))
     (if (and cached (eq (cadr cached) ref))
         (cddr cached)
@@ -531,7 +551,9 @@ HOST and REF are non-nil for a mounted Host, which receives a keymap."
              (map (and runtime (or press drag) (not disabled)
                        (etaf--activation-keymap runtime host ref press drag
                                           (plist-get props :drag-lock-modifier)
-                                          (plist-get props :drag-edge)))))
+                                          (plist-get props :drag-edge)
+                                          (etaf--shadowed-activation-events
+                                           (plist-get props :keys))))))
         (when map (push :keymap result) (push map result))
         (when (plist-get props :tab-index)
           (push :tab-index result) (push (plist-get props :tab-index) result))
@@ -546,6 +568,10 @@ HOST and REF are non-nil for a mounted Host, which receives a keymap."
                (not (plist-get props :disabled)))
       (push :scroll result)
       (push (etaf--relay-dispatcher runtime host ref 'scroll) result))
+    (when (and runtime (functionp (plist-get props :on-hover))
+               (not (plist-get props :disabled)))
+      (push :hover result)
+      (push (etaf--relay-dispatcher runtime host ref 'hover) result))
     (dolist (key etaf--affordance-props)
       (when (plist-member props key)
         (let ((value (plist-get props key)))

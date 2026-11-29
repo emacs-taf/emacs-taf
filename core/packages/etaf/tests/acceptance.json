@@ -559,6 +559,11 @@
       "purpose": "The public keymap scanner reports framework-reserved events and accepts clean keymaps."
     },
     {
+      "name": "etaf-keys-host-keys-shadow-own-activation-key",
+      "file": "tests/etaf-keys-tests.el",
+      "purpose": "A Host's own :keys binding for SPC shadows Ebox :on-press activation while keeping RET activation and leaving plain buttons unchanged."
+    },
+    {
       "name": "etaf-image-test-placeholder-grid-has-exact-cell-size",
       "file": "tests/etaf-image-tests.el",
       "purpose": "A placeholder image occupies exactly its columns by rows character cells."
@@ -1342,6 +1347,11 @@
       "name": "etaf-suspense-aggregates-resources-delay-and-errors",
       "file": "tests/etaf-m6-primitives-tests.el",
       "purpose": "Verify etaf-suspense aggregates multiple Resources, honors anti-flicker delay, renders error-fallback on failure and projects slot children once settled."
+    },
+    {
+      "name": "etaf-keys-host-on-hover-updates-reactive-state",
+      "file": "tests/etaf-keys-tests.el",
+      "purpose": "Host `:on-hover' relays pointer entry and leave into reactive ETAF state without layout invalidation."
     }
   ]
 }

@@ -519,4 +519,56 @@ distance."
                           (symbol-name (car seen)))
                      "etaf-key-tab")))))
 
+(ert-deftest etaf-keys-host-keys-shadow-own-activation-key ()
+  "A Host's own `:keys' for SPC shadows Ebox `:on-press' while RET keeps activation."
+  (let ((pressed 0) (toggled 0))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+          (column
+            (box :ref 'card :tab-index 0
+                 :on-press (lambda () (cl-incf pressed))
+                 :keys (list (list "SPC" (lambda () (cl-incf toggled)) "Toggle"))
+                 "Card")
+            (box :ref 'btn :tab-index 0
+                 :on-press (lambda () (cl-incf pressed))
+                 "Button"))))
+      (goto-char (etaf-host-ref-position runtime 'card))
+      (etaf-focus runtime 'card)
+      (etaf-keys-test-press "SPC")
+      (should (= toggled 1))
+      (should (= pressed 0))
+      (etaf-keys-test-press "RET")
+      (should (= pressed 1))
+      ;; A plain button without SPC in `:keys' keeps native SPC activation.
+      (goto-char (etaf-host-ref-position runtime 'btn))
+      (etaf-focus runtime 'btn)
+      (etaf-keys-test-press "SPC")
+      (should (= pressed 2)))))
+
+(ert-deftest etaf-keys-host-on-hover-updates-reactive-state ()
+  "Host `:on-hover' relays pointer entry and leave into reactive ETAF state."
+  (let ((hovered (etaf-ref nil)))
+    (etaf-test-with-mount
+        (runtime
+         (lambda ()
+           (etaf-view
+            (box :ref 'card
+                 :on-hover (lambda (h) (etaf-set-value hovered (and h t)))
+              (text (expr (if (etaf-value hovered) "CONTROLS" "REST")))))))
+      (save-window-excursion
+        (switch-to-buffer (etaf-runtime-buffer runtime))
+        (should (string-match-p "REST" (buffer-substring-no-properties (point-min) (point-max))))
+        (let* ((pos (etaf-host-ref-position runtime 'card))
+               (help (get-text-property pos 'help-echo)))
+          (should (functionp help))
+          (funcall help (selected-window) (current-buffer) pos)
+          (should (etaf-value hovered))
+          (should (string-match-p "CONTROLS" (buffer-substring-no-properties (point-min) (point-max))))
+          (funcall (key-binding [mouse-movement])
+                   (list 'mouse-movement
+                         (list (selected-window) (point-max) '(0 . 0) 0)))
+          (should-not (etaf-value hovered))
+          (should (string-match-p "REST" (buffer-substring-no-properties (point-min) (point-max)))))))))
+
 ;;; etaf-keys-tests.el ends here

@@ -36,10 +36,16 @@ functions here so viewport hosts stay decoupled from media packages.")
     (ignore-errors (funcall fn))))
 
 (defvar etaf-video-driver nil
-  "Optional video playback driver plist registered by `etaf-media'.
-Keys: `:component', `:source-info', `:state', `:toggle', `:seek',
-`:audio-default', `:volume-default' and `:ffplay-program'.  Consumers such as
-`etaf-ui' read this driver so non-media packages do not depend on `etaf-media'.")
+  "Optional media playback driver plist registered by `etaf-media'.
+Video keys: `:component', `:source-info', `:state', `:play', `:pause',
+`:toggle', `:seek', `:set-loop', `:audio-default', `:volume-default',
+`:ffplay-program' and `:ffmpeg-available-p'.
+Animation and probing keys: `:probe', `:fit-grid', `:kind',
+`:animation-component', `:animation-play', `:animation-pause',
+`:animation-toggle', `:animation-step', `:animation-step-back',
+`:animation-state' and `:animation-autoplay-default'.
+Consumers such as `etaf-ui' read this driver so non-media packages do not
+depend on `etaf-media'.")
 
 (defvar etaf--viewport-region-cells (make-hash-table :test #'eq :weakness 'key)
   "Reactive viewport cell of each region, keyed by its Component instance.")
