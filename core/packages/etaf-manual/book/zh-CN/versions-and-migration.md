@@ -11,14 +11,14 @@
 | --- | --- | --- |
 | `ecss` | 0.1.4 | Emacs 28.1 |
 | `ekp` | 1.0.9 | Emacs 29.1 |
-| `ebox` | 3.1.15 | Emacs 29.1、`ecss 0.1.4` |
-| `etaf` | 0.3.20 | Emacs 29.1、`ebox 3.1.15`、`ecss 0.1.4` |
-| `etaf-media` | 0.1.0 | Emacs 29.1、`etaf 0.3.20`、`ebox 3.1.15` |
-| `etaf-ui` | 0.3.15 | Emacs 29.1、`etaf 0.3.20` |
-| `etaf-doc` | 0.1.0 | Emacs 29.1、`etaf 0.3.20`、`etaf-ui 0.3.15` |
-| `etaf-db` | 0.1.5 | Emacs 29.1、`etaf 0.3.20` |
-| `etaf-posframe` | 0.3.6 | Emacs 29.1、`etaf 0.3.20`、`etaf-ui 0.3.15`、Posframe 0.9.0 |
-| `etaf-manual` | 0.1.28 | Emacs 29.1、`etaf 0.3.20`、`etaf-ui 0.3.15`、`etaf-doc 0.1.0` |
+| `ebox` | 3.1.16 | Emacs 29.1、`ecss 0.1.4` |
+| `etaf` | 0.3.21 | Emacs 29.1、`ebox 3.1.16`、`ecss 0.1.4` |
+| `etaf-media` | 0.1.1 | Emacs 29.1、`etaf 0.3.21`、`ebox 3.1.16` |
+| `etaf-ui` | 0.3.16 | Emacs 29.1、`etaf 0.3.21` |
+| `etaf-doc` | 0.1.1 | Emacs 29.1、`etaf 0.3.21`、`etaf-ui 0.3.16` |
+| `etaf-db` | 0.1.5 | Emacs 29.1、`etaf 0.3.21` |
+| `etaf-posframe` | 0.3.6 | Emacs 29.1、`etaf 0.3.21`、`etaf-ui 0.3.16`、Posframe 0.9.0 |
+| `etaf-manual` | 0.1.29 | Emacs 29.1、`etaf 0.3.21`、`etaf-ui 0.3.16`、`etaf-doc 0.1.1` |
 <!-- END:GENERATED:manual-version-table-zh -->
 
 第三列是本版记录的版本组合。每个包在 `Package-Requires` 头里声明它能安装的最低版本，可能更低。
