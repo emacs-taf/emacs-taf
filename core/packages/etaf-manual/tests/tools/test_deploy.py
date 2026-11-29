@@ -516,6 +516,51 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual((self.base / "current/native/og.png").read_bytes(), b"\x89PNG\r\n\x1a\nnative-og")
         self.assertEqual((self.base / "current/media/og.png").read_bytes(), b"\x89PNG\r\n\x1a\nmedia-og")
 
+    def test_publish_cloudflare_purge_hook(self):
+        import importlib.util
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location("etaf_publish", ROOT / "site/scripts/publish.py")
+        pub = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pub)
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CLOUDFLARE_API_TOKEN", None)
+            os.environ.pop("CLOUDFLARE_ZONE_ID", None)
+            self.assertFalse(pub.purge_cloudflare_cache("site"))
+
+        calls = []
+
+        class FakeResp:
+            def __init__(self, body):
+                self._body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return self._body
+
+        def fake_urlopen(req, timeout=30):
+            calls.append((req.full_url, req.get_method(), req.get_header("Authorization"), json.loads(req.data)))
+            return FakeResp(b'{"success": true, "errors": []}')
+
+        with mock.patch.dict(os.environ, {"CLOUDFLARE_API_TOKEN": "tok-123", "CLOUDFLARE_ZONE_ID": "zone-abc"}):
+            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                self.assertTrue(pub.purge_cloudflare_cache("site"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "https://api.cloudflare.com/client/v4/zones/zone-abc/purge_cache")
+        self.assertEqual(calls[0][1], "POST")
+        self.assertEqual(calls[0][2], "Bearer tok-123")
+        self.assertEqual(calls[0][3], {"purge_everything": True})
+
+        with mock.patch.dict(os.environ, {"CLOUDFLARE_API_TOKEN": "tok-123", "CLOUDFLARE_ZONE_ID": "zone-abc"}):
+            with mock.patch("urllib.request.urlopen", side_effect=OSError("network down")):
+                self.assertFalse(pub.purge_cloudflare_cache("site"))
+
 
 if __name__ == "__main__":
     unittest.main()

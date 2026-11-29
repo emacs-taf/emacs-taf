@@ -68,6 +68,21 @@ class DownloadCountTests(unittest.TestCase):
         self.fetch("/packages/etaf/")
         self.assertEqual({"exc": 1}, self.count())
 
+    def test_baseline_adds_historical_counts_and_keeps_earliest_since(self):
+        self.fetch("/packages/ebox-3.1.1.tar", stamp=1_766_016_300.0)
+        self.fetch("/packages/ebox-3.1.1.tar.sig", stamp=1_766_016_302.0)
+        (self.logs / "etaf.top.access.log").write_text("\n".join(self.lines) + "\n")
+        baseline = self.logs / "baseline.json"
+        baseline.write_text(json.dumps({
+            "since": "2025-10-01T00:00:00Z",
+            "packages": {"ebox": 4, "etaf": 9, "zero": 0},
+        }), encoding="utf-8")
+        counts, first = STATS.count(self.logs)
+        base_counts, base_first = STATS.load_baseline(baseline)
+        merged, merged_first = STATS.merge_baseline(counts, first, base_counts, base_first)
+        self.assertEqual({"ebox": 5, "etaf": 9}, merged)
+        self.assertEqual("2025-10-01T00:00:00Z", STATS.moment(merged_first))
+
 
 if __name__ == "__main__":
     unittest.main()

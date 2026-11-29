@@ -174,6 +174,43 @@ def load_native_release():
     return module
 
 
+def purge_cloudflare_cache(mode, timeout=30):
+    """Purge Cloudflare edge cache after switching current when credentials are configured.
+
+    Reads CLOUDFLARE_API_TOKEN and CLOUDFLARE_ZONE_ID from the environment.
+    Never fails an already-switched deployment: logs a warning instead so
+    operators know edge PoPs may serve cached pages until TTL expiry.
+    """
+    token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    zone_id = os.environ.get("CLOUDFLARE_ZONE_ID", "").strip()
+    if not token or not zone_id:
+        print("Cloudflare cache purge skipped (set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ZONE_ID to purge on publish)")
+        return False
+    from urllib.request import Request, urlopen
+    url = f"https://api.cloudflare.com/client/v4/zones/{zone_id}/purge_cache"
+    req = Request(
+        url,
+        data=json.dumps({"purge_everything": True}).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "etaf-site-publish/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8", "replace"))
+        if payload.get("success"):
+            print(f"Purged Cloudflare edge cache for zone {zone_id} ({mode})")
+            return True
+        print(f"Warning: Cloudflare cache purge returned errors: {payload.get('errors')}", file=sys.stderr)
+        return False
+    except Exception as error:
+        print(f"Warning: Cloudflare cache purge failed ({error}); edge PoPs will refresh on TTL expiry", file=sys.stderr)
+        return False
+
+
 def publish(args):
     package_input = args.packages_only or args.packages
     pages_input = args.pages_only
@@ -360,6 +397,7 @@ def publish(args):
             current = remote("readlink /srv/etaf.top/current", capture_output=True, text=True).stdout.strip()
             if current != "/srv/etaf.top/releases/" + stamp:
                 raise ValueError(f"A different release is current after deployment: {current}")
+            purge_cloudflare_cache(mode)
             if archive_input:
                 # The deployer proves served bytes; this proves the pages say
                 # what the manifest means, so a grouping mistake cannot ship.

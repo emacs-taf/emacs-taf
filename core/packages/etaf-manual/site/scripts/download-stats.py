@@ -96,6 +96,34 @@ def count(log_dir):
     return installs, first
 
 
+def load_baseline(path):
+    """Return historical per-package counts and optional earliest timestamp."""
+    if path is None or not path.is_file():
+        return {}, None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    packages = {
+        name: value
+        for name, value in (data.get("packages") or {}).items()
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0
+    }
+    since_text = data.get("since")
+    since_stamp = None
+    if isinstance(since_text, str) and since_text:
+        since_stamp = datetime.fromisoformat(
+            since_text.replace("Z", "+00:00")).timestamp()
+    return packages, since_stamp
+
+
+def merge_baseline(counts, first, baseline_counts, baseline_first):
+    """Add historical baseline counts onto log-derived counts."""
+    merged = dict(counts)
+    for name, value in baseline_counts.items():
+        merged[name] = merged.get(name, 0) + value
+    if baseline_first is not None:
+        first = baseline_first if first is None else min(first, baseline_first)
+    return merged, first
+
+
 def moment(value):
     return datetime.fromtimestamp(value, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -105,8 +133,17 @@ def main():
     parser.add_argument("--log-dir", type=Path, default=Path("/var/log/caddy"))
     parser.add_argument("--output", type=Path,
                         default=Path("/srv/etaf.top/stats/packages/downloads.json"))
+    parser.add_argument("--baseline", type=Path, default=None,
+                        help="Optional JSON file of historical counts to add "
+                             "(defaults to baseline.json next to --output)")
     args = parser.parse_args()
     counts, first = count(args.log_dir)
+    baseline_path = (
+        args.baseline if args.baseline is not None
+        else args.output.with_name("baseline.json")
+    )
+    baseline_counts, baseline_first = load_baseline(baseline_path)
+    counts, first = merge_baseline(counts, first, baseline_counts, baseline_first)
     payload = {
         "schema": 1,
         "as_of": moment(datetime.now(timezone.utc).timestamp()),

@@ -46,7 +46,8 @@ test("classifyPath separates immutable, media, fresh manifests and docs", () => 
   const mediaVideo = classifyPath("/media/etaf-md/demo.mp4");
   assert.equal(mediaVideo.kind, "media");
   assert.equal(mediaVideo.cnRedirect, true);
-  assert.equal(mediaVideo.edgeTtl, 3600);
+  assert.equal(mediaVideo.edgeTtl, 86400);
+  assert.equal(mediaVideo.browserCacheControl, "public, max-age=86400");
 
   for (const ogPath of [
     "/og/landing.png",
@@ -60,9 +61,15 @@ test("classifyPath separates immutable, media, fresh manifests and docs", () => 
     const og = classifyPath(ogPath);
     assert.equal(og.kind, "og", `expected og route for ${ogPath}`);
     assert.equal(og.cnRedirect, false, `OG card must not 302-redirect in CN: ${ogPath}`);
-    assert.equal(og.edgeTtl, 3600);
-    assert.equal(og.browserCacheControl, "public, max-age=3600");
+    assert.equal(og.edgeTtl, 86400);
+    assert.equal(og.browserCacheControl, "public, max-age=86400");
   }
+
+  const acme = classifyPath("/.well-known/acme-challenge/token123");
+  assert.equal(acme.kind, "fresh");
+  assert.equal(acme.cnRedirect, false);
+  assert.equal(acme.edgeTtl, 0);
+  assert.equal(acme.browserCacheControl, "no-store");
 
   const mediaManifest = classifyPath("/media/manifest.json");
   assert.equal(mediaManifest.kind, "fresh");
@@ -79,7 +86,7 @@ test("classifyPath separates immutable, media, fresh manifests and docs", () => 
   const docs = classifyPath("/zh-cn/introduction/");
   assert.equal(docs.kind, "docs");
   assert.equal(docs.cnRedirect, false);
-  assert.equal(docs.edgeTtl, 300);
+  assert.equal(docs.edgeTtl, 3600);
 });
 
 test("CN requests for large assets return 302 to cn.etaf.top and still record tar events", async () => {
@@ -237,4 +244,63 @@ test("StatsStore pairs tar + sig within 60s, deduplicates daily, and merges base
   assert.equal(summary.since, "2026-10-27T13:56:28Z");
   assert.equal(summary.total, 12);
   assert.deepEqual(summary.packages, { ebox: 3, etaf: 8, "etaf-md": 1 });
+
+  // syncBaseline refreshes split-horizon origin counts without losing DO live_counts.
+  store.syncBaseline({
+    schema: 1,
+    since: "2026-10-27T13:56:28Z",
+    total: 15,
+    packages: { etaf: 10, ebox: 4, ecss: 1 },
+  });
+  const merged = store.getSummary(1_700_000_700_000);
+  assert.equal(merged.total, 17);
+  assert.deepEqual(merged.packages, { ebox: 4, ecss: 1, etaf: 11, "etaf-md": 1 });
+});
+
+test("downloads.json uses edge cache across GET and HEAD to avoid repeated DO round-trips", async () => {
+  const entries = new Map();
+  const fakeCache = {
+    async match(req) {
+      const stored = entries.get(req.url);
+      return stored ? stored.clone() : undefined;
+    },
+    async put(req, resp) {
+      entries.set(req.url, resp.clone());
+    },
+  };
+  let doCalls = 0;
+  const pending = [];
+  const env = { ORIGIN_HOST: "cn.etaf.top" };
+  const statsStub = {
+    async getSummary() {
+      doCalls += 1;
+      return { schema: 1, total: 42, packages: { etaf: 42 }, since: "2026-10-27T13:56:28Z", as_of: "2026-11-29T00:00:00Z" };
+    },
+  };
+
+  // First HEAD populates GET cache with full JSON body while returning empty HEAD body.
+  const first = await handleRequest(
+    new Request("https://etaf.top/packages/downloads.json", { method: "HEAD" }),
+    env,
+    { waitUntil: (p) => pending.push(p) },
+    { cache: fakeCache, statsStub },
+  );
+  await Promise.all(pending);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("x-etaf-edge"), "stats");
+  assert.equal(first.headers.get("cache-control"), "public, max-age=60, s-maxage=60");
+  assert.equal(await first.text(), "");
+  assert.equal(doCalls, 1);
+
+  // Subsequent GET hits edge cache without calling DO again.
+  const second = await handleRequest(
+    new Request("https://etaf.top/packages/downloads.json", { method: "GET" }),
+    env,
+    { waitUntil: () => {} },
+    { cache: fakeCache, statsStub },
+  );
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("x-etaf-edge"), "stats-cache");
+  assert.equal((await second.json()).total, 42);
+  assert.equal(doCalls, 1);
 });

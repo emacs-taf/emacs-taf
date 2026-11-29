@@ -29,7 +29,7 @@
 
 站点保持书籍式的排版风格，修改时调整这些设定，不要另加局部样式：
 
-- 字体：拉丁文正文与标题用 Source Serif 4，中文正文用霞鹜文楷，中文标题用 Noto Serif SC，代码与小号标签用 IBM Plex Mono 加霞鹜文楷等宽。字体来自 fontsource 包，按 unicode-range 切片自托管；霞鹜文楷从其 webfont CDN 加载。
+- 字体：拉丁文正文与标题用 Source Serif 4，中文正文用霞鹜文楷，中文标题用 Noto Serif SC，代码与小号标签用 IBM Plex Mono 加霞鹜文楷等宽。全部字体（含霞鹜文楷）按 unicode-range 切片自托管在 `/_astro/` 下，不请求第三方字体 CDN。
 - 阅读：正文 18px、行高 1.75（中文 1.85），栏宽 44rem；导航与页内目录保持 15px 和 14px。
 - 配色：暖色纸墨，ETAF 标志的紫色只用于链接和小处点缀。深色主题是带细颗粒的哑光炭灰，让表面像纸面而不是黑玻璃。不用渐变、光晕、毛玻璃和仿窗口外框。
 - 布局：任何宽度下都没有元素横向滚动，代码块与表格改为折行；改动后检查 390 与 360 CSS 像素。
@@ -52,11 +52,11 @@ make site-publish PUBLISH_ARGS='--packages /path/to/release'
 
 每次包发布还会生成可浏览的归档。`packages/index.html` 按框架、应用、游戏分组列出每个包；`packages/<名>/index.html` 是该包的详情页——用途、安装片段、GitHub 仓库、构建所用的源码提交、校验和与源码包。包名链接指向详情页，而不是直接下载；手册链接写在正文里，不在页头放菜单。`package.el` 仍只读 `archive-contents`，浏览器打开裸目录看到的是归档说明而不是 404。两个页面每次发布都从清单重新生成，不属于清单内容。
 
-归档页还会显示每个包的下载次数。服务端的 `site/scripts/download-stats.py` 由 systemd 定时器（`etaf-download-stats`，每十分钟）运行，统计的是「安装」而不是「取文件」：版本化 tar 包只有同一客户端在一分钟内也请求它的 `.tar.sig` 才计数——package.el 会这么做，爬虫或手工 `curl` 不会；同一客户端每个包每个 UTC 日只算一次，所以反复跑测试不会把数字抬高；部署校验带 `?deployment=` 的请求直接跳过。它把 `packages/downloads.json` 写在不可变版本目录之外。页面在浏览器里读取该文件，文件缺失时保留破折号，所以没有 JavaScript 或定时器时归档仍可阅读。访问日志、定时器与 `/srv/etaf.top/stats` 服务路径属于主机配置，发布过程不改动它们。
+归档页还会显示每个包的下载次数。服务端的 `site/scripts/download-stats.py` 由 systemd 定时器（`etaf-download-stats`，每十分钟）运行，统计的是「安装」而不是「取文件」：版本化 tar 包只有同一客户端在一分钟内也请求它的 `.tar.sig` 才计数——package.el 会这么做，爬虫或手工 `curl` 不会；同一客户端每个包每个 UTC 日只算一次，所以反复跑测试不会把数字抬高；部署校验带 `?deployment=` 的请求直接跳过。`downloads.json` 同目录下存在 `baseline.json`（或显式传入 `--baseline`）时，会把历史基线里的各包计数与最早 `since` 时间合并进统计，保证边缘计数方案切换后下载总数连续。它把 `packages/downloads.json` 写在不可变版本目录之外。页面在浏览器里读取该文件，文件缺失时保留破折号，所以没有 JavaScript 或定时器时归档仍可阅读。访问日志、定时器、可选基线文件与 `/srv/etaf.top/stats` 服务路径属于主机配置，发布过程不改动它们。
 
 链接预览按大栏目在构建或发布阶段由 `site/scripts/og_cards.py`（经 `rsvg-convert`）生成 7 张 1200×630 PNG 卡片，生成的图片不进版本库。每个页面输出自己的 canonical、标题、描述与带 8 位内容摘要参数（`?v=<hash>`）的 `og:image`：中英文首页指向 `/og/landing.png` 与 `/og/zh-cn.png`，中英文参考手册分别指向 `/og/manual.png` 与 `/og/manual-zh.png`（同时每章导出各自导语作为 `description`），包归档首页与各包详情页指向 `/packages/og.png`（带实时包数），`/native/` 与 `/media/` 各自输出 `/native/og.png` 与 `/media/og.png`。Telegram 按 URL 缓存预览：更新页面后把链接发给 `@WebpageBot`，或用带版本参数的 URL 分享一次，即可强制重新抓取。
 
-切换后，部署器经 HTTPS 从 `ETAF_TOP_VERIFY_URL`（默认 `https://cn.etaf.top`）直连源站回读页面入口和包文件字节，避免 Cloudflare 给 HTML 自动注入 Web Analytics 脚本造成字节摘要误报，同时后续 `check-archive.py` 的页面检查仍面向公网 `https://etaf.top`。检查失败则恢复上一条 `current`，再检查恢复后的服务；恢复检查遇到网络错误会明确标记为未验证，不声称回滚验证成功。客户端也回读 `current`。传输中断后应先查看该软链，再决定是否重试；SSH 响应丢失不等于发布没有发生。
+公网接入采用阿里云云解析 DNS（`dns15.hichina.com` / `dns16.hichina.com`）分地区解析：`@` 默认线路将中国内地流量直连香港源站（`47.243.111.1`），`@` 境外线路 CNAME 至阿里云 ESA（免费版，非内地全球边缘，开启智能多级缓存，有效期至 2027-11-30），`cn.etaf.top` 始终直连 `47.243.111.1`。源站 `aliyun-hk` 的 TLS 证书继续由 Caddy 内置 HTTP-01 自动续签（ESA 对 `/.well-known/acme-challenge/*` 不缓存直通回源），ESA 边缘证书通过 `_acme-challenge` 托管 DCV 自动续签。切换 `current` 后，部署器经 HTTPS 从 `ETAF_TOP_VERIFY_URL`（默认 `https://cn.etaf.top`）直连源站回读页面入口和包文件字节，避开边缘缓存或代理脚本注入带来的字节摘要误报，同时后续 `check-archive.py` 的页面检查仍面向公网 `https://etaf.top`。ESA 边缘上 HTML 缓存 1 小时（`docs-1h`）、`downloads.json` 缓存 60 秒（`stats-60s`），归档清单保持 `no-cache`；环境中配置了 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ZONE_ID` 时，`publish.py` 也会在确认 `current` 软链后、跑 `check-archive.py` 前清理 Cloudflare 边缘缓存。检查失败则恢复上一条 `current`，再检查恢复后的服务；恢复检查遇到网络错误会明确标记为未验证，不声称回滚验证成功。客户端也回读 `current`。传输中断后应先查看该软链，再决定是否重试；SSH 响应丢失不等于发布没有发生。
 
 ## 全书描述
 

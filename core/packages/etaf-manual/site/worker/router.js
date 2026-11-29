@@ -33,6 +33,16 @@ export function classifyPath(pathname) {
     };
   }
 
+  if (pathname.startsWith("/.well-known/acme-challenge/")) {
+    return {
+      kind: "fresh",
+      cnRedirect: false,
+      edgeTtl: 0,
+      browserCacheControl: "no-store",
+      packageEvent: null,
+    };
+  }
+
   if (pathname === "/packages/downloads.json") {
     return {
       kind: "stats",
@@ -89,8 +99,8 @@ export function classifyPath(pathname) {
     return {
       kind: "og",
       cnRedirect: false,
-      edgeTtl: 3600,
-      browserCacheControl: "public, max-age=3600",
+      edgeTtl: 86400,
+      browserCacheControl: "public, max-age=86400",
       packageEvent: null,
     };
   }
@@ -99,8 +109,8 @@ export function classifyPath(pathname) {
     return {
       kind: "media",
       cnRedirect: true,
-      edgeTtl: 3600,
-      browserCacheControl: "public, max-age=3600",
+      edgeTtl: 86400,
+      browserCacheControl: "public, max-age=86400",
       packageEvent: null,
     };
   }
@@ -125,12 +135,12 @@ export function classifyPath(pathname) {
     };
   }
 
-  // Bilingual landing page and reference manual HTML/assets: cached 5 minutes
-  // at Cloudflare global PoPs while browsers revalidate on demand.
+  // Bilingual landing page and reference manual HTML/assets: cached 1 hour at
+  // Cloudflare global PoPs (purged on deploy) while browsers revalidate on demand.
   return {
     kind: "docs",
     cnRedirect: false,
-    edgeTtl: 300,
+    edgeTtl: 3600,
     browserCacheControl: "no-cache",
     packageEvent: null,
   };
@@ -204,9 +214,21 @@ export class StatsStore {
 
   applyBaseline(payload) {
     if (this.isSeeded()) return false;
+    return this.syncBaseline(payload);
+  }
+
+  /**
+   * Idempotently replace the origin baseline snapshot while keeping DO
+   * live_counts intact.  Because origin download-stats.py counts only
+   * `Host: etaf.top` direct installs (ignoring Cloudflare's `cn.etaf.top`
+   * origin fetches), refreshing baseline merges split-horizon direct installs
+   * with edge-counted overseas installs without double counting.
+   */
+  syncBaseline(payload) {
     const pkgs = payload && typeof payload.packages === "object" && payload.packages !== null
       ? payload.packages
       : {};
+    this.sql.exec("DELETE FROM baseline");
     for (const [pkg, rawCount] of Object.entries(pkgs)) {
       const count = Number(rawCount);
       if (Number.isInteger(count) && count > 0) {
@@ -218,10 +240,13 @@ export class StatsStore {
       }
     }
     if (typeof payload?.since === "string" && payload.since.length > 0) {
-      this.sql.exec(
-        "INSERT OR IGNORE INTO meta (key, value) VALUES ('since', ?)",
-        payload.since,
-      );
+      const existing = this.sql.exec("SELECT value FROM meta WHERE key = 'since'").toArray();
+      if (existing.length === 0 || payload.since < existing[0].value) {
+        this.sql.exec(
+          "INSERT OR REPLACE INTO meta (key, value) VALUES ('since', ?)",
+          payload.since,
+        );
+      }
     }
     this.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('seeded', '1')");
     return true;
@@ -405,21 +430,59 @@ export async function handleRequest(request, env, ctx, deps = {}) {
   };
 
   if (route.kind === "stats") {
+    const edgeCache =
+      deps.cache !== undefined
+        ? deps.cache
+        : typeof caches !== "undefined" && caches.default
+          ? caches.default
+          : null;
+    const cacheKey = new Request(`${url.origin}${url.pathname}`, { method: "GET" });
+
+    if (edgeCache) {
+      try {
+        const cached = await edgeCache.match(cacheKey);
+        if (cached) {
+          const headers = new Headers(cached.headers);
+          headers.set("x-etaf-edge", "stats-cache");
+          return new Response(method === "HEAD" ? null : cached.body, {
+            status: cached.status,
+            statusText: cached.statusText,
+            headers,
+          });
+        }
+      } catch {
+        // Proceed to DO on cache lookup errors.
+      }
+    }
+
     const stub = getStatsStub();
     if (stub) {
       try {
         const summary = await stub.getSummary();
-        return new Response(
-          method === "HEAD" ? null : JSON.stringify(summary, null, 2) + "\n",
-          {
-            status: 200,
-            headers: {
-              "content-type": "application/json; charset=utf-8",
-              "cache-control": route.browserCacheControl,
-              "x-etaf-edge": "stats",
-            },
-          },
-        );
+        const bodyText = JSON.stringify(summary, null, 2) + "\n";
+        const statsCacheControl =
+          route.edgeTtl > 0
+            ? `${route.browserCacheControl}, s-maxage=${route.edgeTtl}`
+            : route.browserCacheControl;
+        const headers = new Headers({
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": statsCacheControl,
+          "x-etaf-edge": "stats",
+        });
+        if (edgeCache && route.edgeTtl > 0) {
+          const putWork = edgeCache
+            .put(cacheKey, new Response(bodyText, { status: 200, headers: new Headers(headers) }))
+            .catch(() => {});
+          if (ctx && typeof ctx.waitUntil === "function") {
+            ctx.waitUntil(putWork);
+          } else {
+            await putWork;
+          }
+        }
+        return new Response(method === "HEAD" ? null : bodyText, {
+          status: 200,
+          headers,
+        });
       } catch {
         // Fall through to origin downloads.json if DO is temporarily unavailable.
       }

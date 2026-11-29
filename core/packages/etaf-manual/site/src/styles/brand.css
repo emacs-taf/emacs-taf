@@ -2,10 +2,10 @@
 
    Latin text is set in Source Serif 4 (variable weight and optical size, so
    headings take its display cut and body text its text cut).  Chinese body
-   text uses LXGW WenKai, loaded as a subset webfont from the page head;
-   Chinese headings use Noto Serif SC.  Code and small labels use IBM Plex
-   Mono, with WenKai Mono for Chinese inside code.  Every face is split by
-   unicode-range, so a page downloads only the glyphs it shows.
+   text uses LXGW WenKai, self-hosted as unicode-range slices alongside the
+   other fonts; Chinese headings use Noto Serif SC.  Code and small labels use
+   IBM Plex Mono, with WenKai Mono for Chinese inside code.  Every face is
+   split by unicode-range, so a page downloads only the glyphs it shows.
 
    The light palette is warm paper and ink; the dark palette is a matte
    charcoal with a fine grain, so a glossy screen reflects less and the surface
