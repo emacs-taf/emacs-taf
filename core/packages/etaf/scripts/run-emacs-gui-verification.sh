@@ -254,8 +254,14 @@ run_adapter() {
     export ETAF_GUI_INITIALIZE_FUNCTION="$GUI_INITIALIZE_FUNCTION"
     export SCREENCAPTURE="$GUI_CAPTURE"
     GUI_DAEMON="emacs-gui-verify-$$"
-    "$GUI_EMACS_BIN" -Q --daemon="$GUI_DAEMON" \
-        --eval '(setq native-comp-jit-compilation nil load-prefer-newer t)'
+    if [ -n "$GUI_LOAD_PATHS" ]; then
+        EMACSLOADPATH="${GUI_LOAD_PATHS}${EMACSLOADPATH:+:$EMACSLOADPATH}:" \
+            "$GUI_EMACS_BIN" --daemon="$GUI_DAEMON" \
+            --eval '(setq native-comp-jit-compilation nil load-prefer-newer t)'
+    else
+        "$GUI_EMACS_BIN" --daemon="$GUI_DAEMON" \
+            --eval '(setq native-comp-jit-compilation nil load-prefer-newer t)'
+    fi
     GUI_DAEMON_STARTED=true
     GUI_DAEMON_PID=$(
         "$GUI_EMACSCLIENT" -n -s "$GUI_DAEMON" -e '(emacs-pid)'
