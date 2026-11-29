@@ -27,6 +27,7 @@
 (declare-function etaf-md--env "etaf-md-model" (session))
 (declare-function etaf-md--read "etaf-md-model" (session key))
 (declare-function etaf-md--open-url "etaf-md-model" (session url))
+(declare-function etaf-md--video-card "etaf-md-model" (session url occurrence))
 (declare-function etaf-md--page-widths "etaf-md-views" (session width))
 (declare-function etaf-md--block-needs-width-p "etaf-md-views" (block))
 (declare-function etaf-md--wrap-heading "etaf-md-views" (block view))
@@ -100,6 +101,21 @@ when ENV carries an explicit narrowed width or BLOCK actually requires width."
      ((or explicit-w (and need-w adjust))
       (setq base (plist-put base :width (etaf-md-available-width env)))))
     (when session
+      (let* ((slot (etaf-md-env-slot env))
+             (root-begin (etaf-md-env-root-begin env))
+             (b-begin (and block (plist-get block :begin)))
+             (rel (cond
+                   ((and (integerp b-begin) (integerp root-begin))
+                    (- b-begin root-begin))
+                   (b-begin b-begin)
+                   (t (etaf-md--block-identity env))))
+             (scope (list 'container (or slot (etaf-md--block-identity env)) rel))
+             (occurrences (make-hash-table :test #'equal)))
+        (setq base (plist-put base :video-card
+                              (lambda (url)
+                                (etaf-md--video-card
+                                 session url
+                                 (list scope (cl-incf (gethash url occurrences 0))))))))
       (setq base (plist-put base :block-state
                             (lambda (key &optional default)
                               (etaf-md-block-state env key default))))

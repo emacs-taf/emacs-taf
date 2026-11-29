@@ -31,7 +31,9 @@
 (declare-function etaf-md--tabs-view "etaf-md-nodes" (env &optional page-view label-fn flush-body))
 (declare-function etaf-md--code-tab-page "etaf-md-nodes" (env page))
 (declare-function etaf-md--child-view "etaf-md-nodes" (env child))
-(declare-function etaf-md--media-card "etaf-md-views" (url alt env &optional declared-kind declared-width declared-height))
+(declare-function etaf-md--chrome-inset "etaf-md-nodes" (pad-h &optional border-cols))
+(declare-function etaf-md--narrow-by "etaf-md-nodes" (env inset &optional declared-width))
+(declare-function etaf-md--media-card "etaf-md-views" (url alt env &optional declared-kind declared-width declared-height media-opts))
 (declare-function etaf-md--media-picture "etaf-md-views" (url env width height &optional alt))
 (declare-function etaf-md--media-picture-size "etaf-md-views" (url env width height))
 (declare-function etaf-md-qrcode-view "etaf-md-qrcode" (env))
@@ -57,6 +59,8 @@ card follow the target, and EXTRA is a list of views painted under it."
 
 (declare-function etaf-md--open-file "etaf-md-model" (path))
 (declare-function etaf-md--open-media "etaf-md-model" (session kind path))
+(declare-function etaf-md--open-lightbox "etaf-md-model" (session path &optional caption kind loop-p start-position))
+(declare-function etaf-md--media-kind "etaf-md-views" (path &optional declared-kind))
 
 (defun etaf-md--component-view-env (env)
   "Return the plist the shared view helpers read, built from ENV's definition.
@@ -73,6 +77,10 @@ here once instead of in every card."
           :open-media (when session
                         (lambda (kind path)
                           (etaf-md--open-media session kind path)))
+          :open-lightbox (when session
+                           (lambda (path &optional caption kind loop-p start-position)
+                             (etaf-md--open-lightbox
+                              session path caption kind loop-p start-position)))
           :open-file #'etaf-md--open-file)))
 
 (defun etaf-md--component-image (src alt env)
@@ -99,17 +107,27 @@ in both palettes."
 ;;; The hero
 ;;; ---------------------------------------------------------------------------
 
+(defconst etaf-md--home-box-pad-h 3
+  "Horizontal inner padding in cells for `:::home-box' hero containers.")
+
+(defconst etaf-md--image-card-pad-h 2
+  "Horizontal inner padding in cells for `:::image-card' containers.")
+
+(defconst etaf-md--swiper-pad-h 2
+  "Horizontal inner padding in cells for `:::swiper' stage containers.")
+
 (defun etaf-md--home-box-view (env)
   "Paint a hero block: an accent title, its summary, and the content."
   (let ((title (etaf-md-attr env :title))
         (description (etaf-md-attr env :description))
         (href (etaf-md-attr env :href))
-        (surface (etaf-md-surface env (etaf-md-attr env :background))))
+        (surface (etaf-md-surface env (etaf-md-attr env :background)))
+        (inner-inset (etaf-md--chrome-inset etaf-md--home-box-pad-h)))
     (etaf-view
       (box :width 'stretch
            :background-color surface
            :border (etaf-md--hairline env)
-           :padding '((lh 1) (ch 3))
+           :padding (list '(lh 1) (list 'ch etaf-md--home-box-pad-h))
         (column :width 'stretch :item-gap '(lh 0)
           (expr
            (append
@@ -131,7 +149,7 @@ in both palettes."
             (when (or title description href)
               (list (etaf-node 'text (list :color (etaf-md--component-ink env :faint))
                                (list " "))))
-            (list (etaf-md-content env)))))))))
+            (list (etaf-md-content (etaf-md--narrow-by env inner-inset))))))))))
 
 (etaf-md--define-shipped 'home-box
   :name "home-box"
@@ -161,20 +179,22 @@ in both palettes."
            (title (etaf-md-attr env :title))
            (description (etaf-md-attr env :description))
            (href (etaf-md-attr env :href))
-           (view-env (etaf-md--component-view-env env))
+           (view-env (let ((ve (etaf-md--component-view-env env)))
+                       (if href (plist-put (copy-sequence ve) :no-lightbox t) ve)))
+           (pad-cols (* 2 etaf-md--image-card-pad-h))
            (max-columns (min (or (etaf-md-attr env :width) 46)
-                             (max 20 (- (etaf-md-available-width env) 4))))
+                             (max 20 (- (etaf-md-available-width env) pad-cols))))
            (grid (etaf-md--media-picture-size src view-env max-columns 14))
            (columns (if grid (car grid) max-columns))
            (body (list 'ch columns))
            (muted (etaf-md--component-ink env :muted)))
       (etaf-view
-        (column :width (list 'ch (+ columns 4))
+        (column :width (list 'ch (+ columns pad-cols))
                 :cross-align 'start
                 :item-gap '(lh 0)
                 :background-color (etaf-md-surface env 'raised)
                 :border (etaf-md--hairline env)
-                :padding '((lh 1) (ch 2))
+                :padding (list '(lh 1) (list 'ch etaf-md--image-card-pad-h))
                 :pointer (when href 'hand)
                 :on-press (when href
                             (lambda () (etaf-md-follow-link env href)))
@@ -292,7 +312,9 @@ in both palettes."
                         (max 0 (1- count))))
            (slide (nth active slides))
            (picture (etaf-md--swiper-slide-picture env slide))
-           (view-env (etaf-md--component-view-env env)))
+           (inner-env (etaf-md--narrow-by
+                       env (etaf-md--chrome-inset etaf-md--swiper-pad-h)))
+           (view-env (etaf-md--component-view-env inner-env)))
       (etaf-view
         (column :width 'stretch :item-gap '(lh 0)
                 :border (etaf-md--hairline env)
@@ -306,24 +328,26 @@ in both palettes."
            :active active
            :framed nil
            :on-change (lambda (key) (etaf-md-set-block-state env :active key)))
-          (box :width 'stretch
+          (box :key (format "swiper-slide-%d" active)
+               :width 'stretch
                :background-color (etaf-md-surface env 'sunken)
                :border-top (etaf-md--hairline env)
-               :padding '((lh 1) (ch 2))
+               :padding (list '(lh 1) (list 'ch etaf-md--swiper-pad-h))
             (expr
              (if picture
                  (list (etaf-node 'column
                                   (list :width 'stretch :cross-align 'center)
                                   (list (etaf-md--media-picture
                                          picture view-env
-                                         (max 8 (- (etaf-md-available-width env) 8))
-                                         12))))
-               (list (etaf-md--child-view env slide))))))))))
+                                         (max 8 (- (etaf-md-available-width inner-env) 2))
+                                         14))))
+               (list (etaf-md--child-view inner-env slide))))))))))
 
 (defun etaf-md--swiper-slide-picture (env slide)
-  "Return SLIDE's single image URL when the slide holds only that picture.
+  "Return SLIDE's single image URL when the slide holds only that static picture.
 A slide written as one image line is a picture, not a figure: the stage draws
-it without a second frame or caption inside itself."
+it without a second frame or caption inside itself.  Video and audio sources
+return nil so they render as full interactive `etaf-media-card' players."
   (let ((children (etaf-md-children env slide)))
     (when (= 1 (length children))
       (let* ((block (etaf-md-node-block (car children))))
@@ -332,7 +356,10 @@ it without a second frame or caption inside itself."
                                       (eq (plist-get node :type) 'image))
                                     (plist-get block :children))))
             (when (= 1 (length images))
-              (plist-get (car images) :url))))))))
+              (let ((url (plist-get (car images) :url)))
+                (when (and (stringp url)
+                           (memq (etaf-md--media-kind url) '(image animation)))
+                  url)))))))))
 
 (defun etaf-md--code-tree-files (env)
   "Return (PATH . NODE) for each file ENV's tree lists."

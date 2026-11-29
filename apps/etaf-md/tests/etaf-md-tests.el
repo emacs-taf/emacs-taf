@@ -183,9 +183,9 @@ Flavored Markdown says so itself; a session's `:flavor' argument still wins."
                            '(1 2 3 4 5 6))))))
 
 (ert-deftest etaf-md-tests-video-caption-activates-player ()
-  "RET on a video caption starts playback inside the preview.
-With a decoder the press must not leave the card for an external player, and
-the repaint swaps the poster for the native canvas."
+  "SPC on a video card starts inline playback inside the preview.
+With a decoder the inline toggle must not leave the card for an external
+player, and the repaint swaps the poster for the native video canvas."
   (skip-unless (executable-find "ffmpeg"))
   (let* ((video (expand-file-name "../tests/fixtures/clip.mp4"
                                   etaf-md-tests--directory))
@@ -193,21 +193,21 @@ the repaint swaps the poster for the native canvas."
          (real (symbol-function 'call-process))
          opened)
     (etaf-md-tests--with-mount session
-      (should (etaf-md-tests--keymap-at "按 RET 播放"))
+      (goto-char (point-min))
+      (should (search-forward "Movie" nil t))
       (goto-char (match-beginning 0))
       (cl-letf (((symbol-function 'call-process)
                  (lambda (program &rest args)
                    (if (member program '("open" "xdg-open"))
                        (progn (push (car (last args)) opened) 0)
                      (apply real program args)))))
-        (call-interactively (key-binding (kbd "RET"))))
+        (call-interactively (key-binding (kbd "SPC"))))
       (sit-for 0.2)
-      (goto-char (point-min))
-      (should (search-forward "按 RET 播放/暂停" nil t)))
+      (should (etaf-md--read session :video-active)))
     (should-not opened)))
 
 (ert-deftest etaf-md-tests-video-ret-toggles-playback-in-place ()
-  "RET on the live player toggles playback without restarting it.
+  "SPC on the live video card toggles playback without restarting it.
 The canvas advances while playing, holds its last frame once paused, and
 moves on from that frame when playback resumes."
   (skip-unless (executable-find "ffmpeg"))
@@ -216,21 +216,24 @@ moves on from that frame when playback resumes."
                                 (etaf-md-tests--fixture "clip.mp4")))))
     (etaf-md-tests--with-mount session
       (goto-char (point-min))
-      (search-forward "按 RET 播放" nil t)
+      (should (search-forward "clip" nil t))
       (goto-char (match-beginning 0))
-      (call-interactively (key-binding (kbd "RET")))
+      (call-interactively (key-binding (kbd "SPC")))
       (let ((playing (buffer-string)))
         (sit-for 0.5)
         (should-not (equal playing (buffer-string))))
       (goto-char (point-min))
-      (search-forward "按 RET 播放/暂停" nil t)
-      (goto-char (match-beginning 0))
-      (call-interactively (key-binding (kbd "RET")))
+      (forward-line 2)
+      (forward-char 4)
+      (call-interactively (key-binding (kbd "SPC")))
       (sit-for 0.4)
       (let ((paused (buffer-string)))
         (sit-for 0.5)
         (should (equal paused (buffer-string)))
-        (call-interactively (key-binding (kbd "RET")))
+        (goto-char (point-min))
+        (forward-line 2)
+        (forward-char 4)
+        (call-interactively (key-binding (kbd "SPC")))
         (sit-for 0.6)
         (should-not (equal paused (buffer-string)))))))
 
@@ -250,9 +253,11 @@ instead of the cached playback metadata."
     (cl-letf (((symbol-function 'executable-find)
                (lambda (program &optional remote)
                  (unless (equal program "ffmpeg")
-                   (funcall real-find program remote)))))
+                   (funcall real-find program remote))))
+              ((symbol-function 'etaf-video-mpv-available-p)
+               (lambda () nil)))
       (etaf-md-tests--with-mount session
-        (should (etaf-md-tests--keymap-at "按 RET 播放"))
+        (should (etaf-md-tests--keymap-at "打开"))
         (goto-char (match-beginning 0))
         (cl-letf (((symbol-function 'call-process)
                    (lambda (program &rest args)
@@ -506,16 +511,16 @@ match the source proportions instead of falling back to a fixed card shape."
         (should (< (abs (- visual-aspect 4.0)) 0.8))))))
 
 (ert-deftest etaf-md-tests-video-card-plays-with-a-native-decoder ()
-  "A local video card offers inline playback when ffmpeg can decode it.
-The card starts as a poster and names the action that mounts the player."
+  "A local video card renders a modern player dock without `灯箱' text."
   (skip-unless (executable-find "ffmpeg"))
   (let ((session (etaf-md-create
                   :text (format "![clip](%s)\n"
                                 (etaf-md-tests--fixture "clip.mp4")))))
     (etaf-md-tests--with-mount session
       (let ((text (substring-no-properties (buffer-string))))
-        (should (string-match-p "▶ clip" text))
-        (should (string-match-p "按 RET 播放" text))))))
+        (should (string-match-p "▶" text))
+        (should (string-match-p "clip" text))
+        (should-not (string-match-p "灯箱" text))))))
 
 (ert-deftest etaf-md-tests-local-media-opens-with-the-desktop ()
   "RET on a local media card asks the desktop to open the file.
@@ -2374,17 +2379,19 @@ larger than the paragraphs below it, so a page is not a wall of equal text."
     (should (equal browsed '("https://other.example/page")))))
 
 (ert-deftest etaf-md-tests-on-media-intercepts-or-falls-back ()
-  "`:on-media' receives `(KIND PATH)' on press; non-nil handles, nil falls back."
+  "`:on-media' receives `(KIND PATH)' (`image', `animation', `video') on press."
   (skip-unless (memq system-type '(darwin gnu/linux)))
   (let* ((image (etaf-md-tests--fixture "wide-400x100.png"))
+         (anim (etaf-md-tests--fixture "anim.gif"))
          (video (etaf-md-tests--fixture "clip.mp4"))
          (handled-events nil)
          (fallback-events nil)
          (opened-desktop nil)
          (real-process (symbol-function 'call-process)))
-    ;; 1. Intercept both image and video (returning non-nil).
+    ;; 1. Intercept image, animated GIF and video (returning non-nil).
     (let ((session (etaf-md-create
-                    :text (format "![wide](%s)\n\n![clip](%s)\n" image video)
+                    :text (format "![wide](%s)\n\n![anim](%s)\n\n![clip](%s)\n"
+                                  image anim video)
                     :theme 'dark
                     :on-media (lambda (kind path)
                                 (push (list kind path) handled-events)
@@ -2400,14 +2407,21 @@ larger than the paragraphs below it, so a page is not a wall of equal text."
           (goto-char (match-beginning 0))
           (call-interactively (key-binding (kbd "RET")))
           (goto-char (point-min))
-          (should (search-forward "按 RET 播放" nil t))
+          (should (search-forward "GIF" nil t))
+          (forward-line -1)
+          (should (search-forward "▀" (line-end-position) t))
+          (goto-char (match-beginning 0))
+          (call-interactively (key-binding (kbd "RET")))
+          (goto-char (point-min))
+          (should (search-forward "clip" nil t))
           (goto-char (match-beginning 0))
           (call-interactively (key-binding (kbd "RET")))
           ;; Returning non-nil must not mount the inline player either.
-          (goto-char (point-min))
-          (should-not (search-forward "按 RET 播放/暂停" nil t)))))
+          (should-not (etaf-md--read session :video-active)))))
     (should (equal (nreverse handled-events)
-                   (list (list 'image image) (list 'video video))))
+                   (list (list 'image image)
+                         (list 'animation anim)
+                         (list 'video video))))
     (should-not opened-desktop)
     ;; 2. Returning nil falls back to the desktop opener for a local image.
     (let ((session (etaf-md-create
@@ -2553,7 +2567,12 @@ proportionally below the unsized width."
                   (when (and img-line (string-match "^\\( *\\)\\(▀+\\)" img-line))
                     (setq indent (length (match-string 1 img-line))
                           width (length (match-string 2 img-line))))
-                  (setq has-caption (and (string-match-p "▲" text) t))))
+                  (setq has-caption
+                        (and (string-match-p
+                              (concat "Thumb\\|"
+                                      (regexp-quote (file-name-nondirectory fixture)))
+                              text)
+                             t))))
               (list width indent has-caption))))
          (unsized (funcall measure (format "![](%s)\n" fixture)))
          (compact (funcall measure
@@ -2658,9 +2677,10 @@ proportionally below the unsized width."
               ;; Wide 490x225 SVG with width=350 must stay compact landscape, not ~20-row square.
               (should (<= wide-rows 14))
               (should (> wide-cols (* 2 wide-rows)))
-              ;; Tall 490x820 portrait SVG caps rows at <= 20 and narrows columns proportionally.
+              ;; Tall 490x820 portrait SVG caps rows at <= `etaf-md-media-max-rows'
+              ;; and narrows columns proportionally.
               (should (> tall-rows wide-rows))
-              (should (<= tall-rows 20))
+              (should (<= tall-rows etaf-md-media-max-rows))
               (should (< tall-cols wide-cols)))))
       (delete-directory dir t))))
 
@@ -3899,7 +3919,9 @@ centered layouts."
                   (should cmd)
                   (call-interactively cmd))
                 (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
-                  (should (string-match-p "mermaid[ \t]+✕" txt)))))
+                  (should (string-match-p "mermaid" txt))
+                  (should (string-match-p "适配" txt))
+                  (should (string-match-p "✕" txt)))))
           (when (buffer-live-p buffer)
             (with-current-buffer buffer (ignore-errors (etaf-md-close)))))))))
 
@@ -4517,3 +4539,101 @@ middle, end and `C-s' cursor positions."
         (with-current-buffer preview (ignore-errors (etaf-md-close))))
       (when (buffer-live-p source) (kill-buffer source))
       (delete-file file))))
+
+(ert-deftest etaf-md-tests-unified-media-gif-remote-video-and-gallery ()
+  "GIF, `<video><source>', remote video cache exclusion, single-active-video and mixed lightbox work together."
+  (skip-unless (executable-find "ffmpeg"))
+  (let* ((img (etaf-md-tests--fixture "wide-400x100.png"))
+         (gif (etaf-md-tests--fixture "anim.gif"))
+         (vid (etaf-md-tests--fixture "clip.mp4"))
+         (remote-vid "https://example.invalid/stream.mp4")
+         (remote-poster "https://example.invalid/poster.png")
+         (doc (format
+               (concat "# Unified Media\n\n"
+                       "![Static Diagram](%s)\n\n"
+                       "![Looping GIF](%s)\n\n"
+                       "<video controls loop muted poster=\"%s\" width=\"320\" title=\"Local HTML Video\">\n"
+                       "  <source src=\"%s\" type=\"video/mp4\">\n"
+                       "</video>\n\n"
+                       "![Remote Stream](%s)\n\n"
+                       "<video poster=\"%s\" src=\"%s\"></video>\n\n"
+                       ":::accordion\n"
+                       ":::collapse {title=\"Accordion Clip\" open=true}\n"
+                       "<video controls loop muted poster=\"%s\">\n"
+                       "  <source src=\"%s\" type=\"video/mp4\" />\n"
+                       "  Accordion Nested Video\n"
+                       "</video>\n"
+                       ":::\n"
+                       ":::\n\n"
+                       ":::swiper\n"
+                       "@slide {title=\"Video Slide\" selected=true}\n"
+                       "![Swiper Video Slide](%s)\n"
+                       ":::\n")
+               img gif img vid remote-vid remote-poster remote-vid img vid vid))
+         (etaf-md-media-lightbox t)
+         (session (etaf-md-create :text doc :theme 'dark))
+         (buf (etaf-md-open session)))
+    (unwind-protect
+        (with-current-buffer buf
+          ;; 1. Remote video URL is skipped by image cache extractor, while remote poster IS extracted.
+          (let ((extracted
+                 (cl-mapcan (lambda (entry)
+                              (etaf-md-cache--extract-block-urls (plist-get entry :block)))
+                            (plist-get (etaf-md--read session :document) :children))))
+            (should (member remote-poster extracted))
+            (should-not (member remote-vid extracted)))
+          ;; 2. Rendered buffer shows static image, GIF badge, HTML video and remote video dock.
+          (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+            (should (string-match-p "Static Diagram" text))
+            (should (string-match-p "GIF" text))
+            (should (string-match-p "Looping GIF" text))
+            (should (string-match-p "Local HTML Video" text))
+            (should (string-match-p "Remote Stream" text))
+            (should (string-match-p "Accordion Nested Video" text))
+            (should (string-match-p "Swiper Video Slide" text))
+            (should-not (string-match-p "🔗" text))
+            (should-not (string-match-p "灯箱" text)))
+          ;; 2b. Videos nested inside containers (accordion / swiper) receive real
+          ;; :video-card keys and toggle :video-active on press.
+          (goto-char (point-min))
+          (should (search-forward "Accordion Nested Video" nil t))
+          (backward-char 2)
+          (let ((press-key (key-binding (kbd "SPC"))))
+            (should press-key)
+            (call-interactively press-key)
+            (should (etaf-md--read session :video-active)))
+          (etaf-md--write session :video-active nil)
+          (goto-char (point-min))
+          (should (search-forward "Swiper Video Slide" nil t))
+          (backward-char 2)
+          (call-interactively (key-binding (kbd "SPC")))
+          (should (etaf-md--read session :video-active))
+          (etaf-md--write session :video-active nil)
+          ;; 3. Single-active-video mutual exclusion via :activate-video / :toggle-video.
+          (let ((env (etaf-md--base-env session)))
+            (funcall (plist-get env :activate-video) '(v1 1))
+            (should (funcall (plist-get env :video-active-p) '(v1 1)))
+            (funcall (plist-get env :activate-video) '(v2 1))
+            (should (funcall (plist-get env :video-active-p) '(v2 1)))
+            (should-not (funcall (plist-get env :video-active-p) '(v1 1))))
+          ;; 4. Unified gallery collects image, animation, local video and remote video.
+          (let* ((items (etaf-md--collect-gallery-media session))
+                 (kinds (mapcar (lambda (it) (plist-get it :kind)) items)))
+            (should (equal kinds '(image animation video video))))
+          ;; 5. Opening floating viewer on GIF clears active inline video and mounts animation viewer.
+          (should (etaf-md--open-lightbox session gif "Looping GIF" 'animation t))
+          (should-not (etaf-md--read session :video-active))
+          (let ((lb (etaf-md--read session :lightbox)))
+            (should lb)
+            (should (= (plist-get lb :index) 1)))
+          (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+            (should (string-match-p "2 / 4" text))
+            (should (string-match-p "1 / 1\\|1 / 3" text))
+            (should (string-match-p "1x" text)))
+          ;; Navigate next into local video inside same unified lightbox.
+          (call-interactively (key-binding (kbd "<right>")))
+          (should (= (plist-get (etaf-md--read session :lightbox) :index) 2))
+          (call-interactively (key-binding (kbd "<escape>")))
+          (should-not (etaf-md--read session :lightbox)))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf (ignore-errors (etaf-md-close)))))))

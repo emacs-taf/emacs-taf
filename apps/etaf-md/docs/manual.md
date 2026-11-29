@@ -14,7 +14,8 @@ Run `M-x etaf-md-open` from any Markdown buffer to read it full-width in the cur
 | `e` / `o` | `etaf-md-goto-source` | Jump from preview point back to the matching line in the source buffer |
 | `v` | `etaf-md-toggle-split` | Toggle side-by-side source + live preview split from the preview |
 | `f` | `etaf-md-follow-scroll` | Toggle proportional scroll-follow with the source window |
-| `RET`, mouse-1 | *(in-buffer host action)* | Activate the link or image under point; play or pause a video |
+| `RET`, mouse-1 | *(in-buffer host action)* | Activate link; open image/animation in the floating viewer; click video to toggle inline playback or press `RET`/`f` to expand in the floating viewer |
+| `SPC` *(on media card)* | *(card-scoped action)* | Toggle inline playback on an animated GIF/WebP, video or audio card (`SPC` elsewhere keeps scrolling) |
 | `g` / `r` | `etaf-md-reload` | Re-read the file and repaint |
 | `t` | `etaf-md-cycle-theme` | Cycle the palette (dark, light, sepia, auto) |
 | `[` / `]` | `etaf-md-narrower` / `etaf-md-wider` | Narrow / widen the maximum reading measure by four columns |
@@ -60,7 +61,12 @@ Beside markdown, a document may write containers: `:::name {attrs}` around a blo
 
 `etaf-md-create` selects the dialect with its `:flavor` argument: `etaf` (the default) enables GFM plus ETAF extensions and front matter, `gfm` enables GitHub extensions and front matter, `commonmark` parses the core specification only, and a feature plist such as `(:tables t :task-lists nil)` toggles individual extensions.
 
-Image syntax and HTML `<img>` / `<video>` tags render as media cards. Relative paths resolve against the document's directory (`file://` URIs also resolve as local files). A local image renders through ETAF's image Host; a local video starts as a still poster (its first frame through the image Host) and RET (or a click) mounts the native video Component to play it in place. Further presses on the playing card toggle play/pause without leaving Emacs. Without ffmpeg on `exec-path` the card keeps the poster and RET opens the video in the operating system's default player. When `etaf-md-remote-images` is non-nil (default), remote HTTP(S) images are fetched asynchronously into the bounded disk cache (`etaf-md-cache-max-bytes`) once a preview is mounted and painted in place upon arrival; until then (or when disabled) they render a labeled placeholder whose activation opens the URL. A missing or unreadable file renders a placeholder card, never an error.
+Image syntax (`![](...)`) and HTML `<img>` / `<video>` / `<audio>` tags (including nested `<source src="...">` plus `poster`, `width`, `height`, `loop`, `muted`, `controls`) render through `etaf-media-card` with hover-revealed SVG icon controls inside a constant 1-row dock. Relative paths resolve against the document's directory (`file://` URIs also resolve as local files):
+
+- **Images and GIF / animated WebP**: clicking the surface or pressing `RET` opens the centered dark-theater `etaf-posframe` floating viewer (`etaf-media-viewer`, with `+`/`-`/`0`/`1` image zoom and mixed-media `←`/`→` gallery navigation; falls back to an in-buffer overlay on TTY or the OS opener when `etaf-md-media-lightbox` is disabled). Animations autoplay inline on graphical frames when visible (pausing when scrolled away or covered; configurable via `etaf-media-autoplay-animations`), toggle inline playback via `SPC` or the hover pause icon, and offer `,` / `.` frame stepping and `s` speed cycling in the viewer.
+- **Local and remote HTTP(S) videos**: idle posters display a centered frosted Play badge and duration pill (automatically extracting a cached first-frame JPEG for local videos when `:poster` is omitted). Clicking the video surface or pressing `SPC` toggles inline playback with a live scrubbable transport bar (collapsing to a hairline progress track while unhovered); clicking the expand icon or pressing `RET`/`f` opens the floating `etaf-posframe` viewer carrying the current playback timestamp seamlessly. Only one inline video decodes at a time.
+- **Audio (`<audio>` or `.mp3`/`.wav`/`.ogg`/`.flac`/`.m4a`)**: renders a compact inline pill player with live `ffplay` playback, scrubbable timeline, live clock and mute toggle, and expands in the floating viewer via `RET` or the expand icon.
+- **Remote media**: HTTP(S) images and animations (and `<video poster="https://...">`) fetch asynchronously into the bounded disk cache (`etaf-md-remote-images`, `etaf-md-cache-max-bytes`; 5 MiB cap for static images, 16 MiB cap for GIF/WebP). Remote HTTP(S) videos stream directly via `etaf-media` without filling the image cache. Without ffmpeg on `exec-path`, video cards keep their poster/link fallback and `RET` opens them externally. A missing or unreadable file renders a placeholder card, never an error.
 
 ## Theming and layout
 
@@ -78,7 +84,7 @@ An opened preview follows its source buffer (matching canonical paths and symlin
 
 ## Customization
 
-Fifteen options cover keybindings, personalization, side-window TOC placement, workspace trust gates and caching; every other appearance decision follows the document and the frame.
+Seventeen options cover keybindings, personalization, media heights, side-window TOC placement, workspace trust gates and caching; every other appearance decision follows the document and the frame.
 
 | Option | Default | Effect |
 | --- | --- | --- |
@@ -94,7 +100,9 @@ Fifteen options cover keybindings, personalization, side-window TOC placement, w
 | `etaf-md-allow-local-read` | `t` | Allow read-only workspace living-doc widgets (`include`, `code-ref`, `project-tree`, `git-log`, `git-diff`) to read inside the workspace root. |
 | `etaf-md-allow-actions` | `ask` | Control executable `run` Runbook blocks: `ask` prompts before running, `t` runs directly, `nil` disables execution. |
 | `etaf-md-interactive-checkbox` | `t` | Clicking or pressing `RET` on a GFM task checkbox writes `[ ]` / `[x]` back to the source file. |
-| `etaf-md-media-lightbox` | `auto` | Open local images inside the in-buffer media lightbox (`auto` on graphical frames, `t` always, `nil` external opener). |
+| `etaf-md-media-lightbox` | `auto` | Open images, animations, videos and audio in the floating `etaf-media-viewer` (`auto` on graphical frames, `t` always, `nil` external opener). |
+| `etaf-md-media-max-rows` | `34` | Maximum character-row height for standalone media cards. |
+| `etaf-md-table-image-max-rows` | `16` | Maximum character-row height for images inside Markdown table cells. |
 | `etaf-md-remote-images` | `t` | When non-nil, download and cache remote HTTP(S) images asynchronously in mounted previews; never runs during headless creation. |
 | `etaf-md-cache-max-bytes` | 100 MiB | Soft disk size ceiling for cached diagrams, QR codes and remote images (evicted lazily in LRU order). |
 
@@ -115,7 +123,7 @@ Fifteen options cover keybindings, personalization, side-window TOC placement, w
 
 ### Intercepting links and media
 
-Applications embedding a markdown view can supply `:on-link` and `:on-media` to `etaf-md-create` to take over link or media activation. Both callbacks follow the same convention: returning a non-nil value marks the activation handled, while returning `nil` falls back to the built-in behavior (in-document anchor jump, browser/file opening, or inline video playback). `:on-link` receives `(URL)`; `:on-media` receives `(KIND PATH)`, where `KIND` is the symbol `image` or `video` and `PATH` is the resolved local file path or remote URL:
+Applications embedding a markdown view can supply `:on-link` and `:on-media` to `etaf-md-create` to take over link or media activation. Both callbacks follow the same convention: returning a non-nil value marks the activation handled, while returning `nil` falls back to the built-in behavior (in-document anchor jump, floating viewer, inline playback, or external opening). `:on-link` receives `(URL)`; `:on-media` receives `(KIND PATH)`, where `KIND` is the symbol `image`, `animation`, `video` or `audio` and `PATH` is the resolved local file path or remote URL:
 
 ```elisp
 (let* ((session
@@ -140,6 +148,6 @@ Applications embedding a markdown view can supply `:on-link` and `:on-media` to 
 - **A heading jump lands on the wrong occurrence.** Heading navigation finds the rendered heading text at the start of a buffer line, in outline order. Two headings with identical text are matched in order; an unusual document whose paragraph starts with the same text at line start may be matched first.
 - **An image shows dots or a colored block grid.** The frame has no usable graphics support for that file, so Ebox fell back to its terminal converters; install ffmpeg for better terminal rendering, or view the file in a graphical frame.
 - **A video opens in the system player instead of playing inline.** ffmpeg is not available on `exec-path`, so the card keeps its poster fallback.
-- **RET on a finished video restarts it from the beginning.** A completed video has no paused state left to resume, so the next press replays it. The last frame stays on the canvas until then, and a short clip may have ended before the next press.
+- **`SPC` on a finished video restarts it from the beginning.** A completed video has no paused state left to resume, so the next `SPC` replays it; pass `loop` on `<video>` to loop continuously.
 - **Theme changes do not repaint shared components.** The preview publishes its palette for its own subtree only; a surrounding application keeps its own theme context.
 - **Mermaid diagrams or display formulas stay as source text.** Run `M-x etaf-install-doctor` (or evaluate `(etaf-md-doctor)`) to check whether `typeset-native` is available. Run `M-x etaf-install-native` (select `etaf-md`, or press `n` in `M-x etaf-install-manage`) to download the checksum-verified prebuilt QuickJS renderer into `~/.cache/emacs-taf/native/` with no local compiler, browser, or Node.js required (inspired by [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)). From a source checkout, `make native-build` builds it locally.

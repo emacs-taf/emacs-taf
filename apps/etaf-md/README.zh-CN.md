@@ -27,7 +27,7 @@ ETAF Markdown Preview 把本地 Markdown 文档渲染为 Emacs 原生的现代�
 - **零浏览器原生 Mermaid 与 MathJax 渲染**：通过 `M-x etaf-install-native` 一键下载校验预编译 QuickJS 原生动态模块（架构借鉴 [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)，全程无需本机编译器）后，`mermaid` 代码块经由内嵌 [Obsidian Pele](https://github.com/obsidianmd/pele) + CoreText / Pango 原生文本测量直接渲染为清晰矢量 SVG，`$$` 块级公式经由内嵌 [MathJax](https://github.com/mathjax/MathJax-src) TeX-to-SVG 在独立后台线程中渲染——无需 Chromium、无需 Node.js、零子进程开销，结果落盘缓存；实时编辑期间保留上一帧有效图片不闪烁。
 - **可扩展 `:::` 文档容器与活文档工作台**：内置 35+ 种文档构件（`card`、`columns`、`box`、`steps`、`timeline`、`stats`、`field`、`file-tree`、`chat`、`tabs`、`code-tabs`、`accordion`、`details`、`table`、`window`、`panel`、`tab-panel`、`form`、`chart`、`progress`、`keymap`、`breadcrumb`、`diff`、`pros-cons`、`demo`、`qrcode`、`code-tree`、`npm-to`、`image-card`、`link-card`），以及受工作区沙箱保护的 Emacs 活文档组件（`include`、`code-ref`、`symbol`、`project-tree`、`git-log`、`git-diff`）和受信任门禁控制的 `run` 运行块。支持用 `etaf-md-define-node` 自定义节点类型，详见[扩展语法](docs/extensions.zh-CN.md)。
 - **增量实时编辑与极简全局命令面**：全局 `M-x` 仅暴露两个入口命令——`M-x etaf-md-open`（单窗全宽阅读，按 `q` 原地切回源码）与 `M-x etaf-md-preview`（源码右侧非破坏性实时对照分屏，自带滚动跟随）。编辑改动按 16 ms 帧节拍合并，仅对受影响的块切片增量解析与重绘，其余块的组件实例与交互状态完好保留。
-- **媒体播放、页内灯箱与大纲导航**：本地图片与异步缓存的远程 HTTP(S) 图片（`etaf-md-remote-images`）、按 `RET` 开启页内灯箱看图（同时支持图片与 Mermaid 图表）、内嵌视频组件就地播放（`ffmpeg`）、独立目录侧窗（`T`，`*ETAF Outline*`，默认位于左侧，可通过 `etaf-md-toc-side` 与 `etaf-md-toc-width` 配置，独立行高滚动零抖动）、标题跳转（`n`/`p`、`j`）、跳回源码（`e`/`o`）、居中浮层链接与符号速览（`K`）、全局遮罩显隐（`S`）、配色轮换（`t`）、版心宽度调节（`[`/`]`）与页内可搜索帮助面板（`?`）；每个预览操作同时是限定在预览缓冲区生效的 `M-x` 交互命令，自定义改键见[使用方式](#使用方式)。
+- **现代媒体播放器、悬浮大窗与大纲导航**：本地图片与异步缓存的远程 HTTP(S) 图片（`etaf-md-remote-images`）、悬停显隐 SVG 图标控制条、点击或按 `RET` 在居中深色 `etaf-posframe` 悬浮查看器放大看图与播视频（支持图片缩放 `+`/`-`/`0`/`1`、GIF/WebP 动图与本地/远程视频页内就地播放及进度接力、`<audio>` 音频条）、独立目录侧窗（`T`，`*ETAF Outline*`，默认位于左侧，可通过 `etaf-md-toc-side` 与 `etaf-md-toc-width` 配置，独立行高滚动零抖动）、标题跳转（`n`/`p`、`j`）、跳回源码（`e`/`o`）、居中浮层链接与符号速览（`K`）、全局遮罩显隐（`S`）、配色轮换（`t`）、版心宽度调节（`[`/`]`）与页内可搜索帮助面板（`?`）；每个预览操作同时是限定在预览缓冲区生效的 `M-x` 交互命令，自定义改键见[使用方式](#使用方式)。
 
 ## 运行环境
 
@@ -96,7 +96,7 @@ M-x etaf-md-preview      # 在源码右侧开关双栏实时对照预览
 | `e` / `o` | `etaf-md-goto-source` | 从预览当前位置反向跳回源文档对应行 |
 | `v` | `etaf-md-toggle-split` | 在单窗全宽阅读与「左源码 + 右预览」双栏对照间切换 |
 | `f` | `etaf-md-follow-scroll` | 开关与源窗口按比例同步的滚动跟随 |
-| `RET` 或鼠标左键 | *（页内控件激活）* | 打开链接、切换任务复选框、在页内灯箱查看大图/图表，或就地播放/暂停视频 |
+| `RET` 或鼠标左键 | *（页内控件激活）* | 打开链接、切换任务复选框、静图/动图悬浮大窗查看；视频点击页内播停、`RET`/`f` 弹窗放大播放 |
 | `g` / `r` | `etaf-md-reload` | 重新读取文件并重绘 |
 | `t` | `etaf-md-cycle-theme` | 轮换配色（`dark` / `light` / `sepia` / `auto`） |
 | `[` / `]` | `etaf-md-narrower` / `etaf-md-wider` | 收窄 / 加宽最大阅读宽度 |

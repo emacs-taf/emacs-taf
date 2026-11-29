@@ -119,6 +119,50 @@ Vertical space is a whole number of lines, so a width unit draws none."
     ('% (max 0 (floor (* available (/ (float (cadr length)) 100.0)))))
     (_ 0)))
 
+(defconst etaf-md--container-border-cols 2
+  "Horizontal character cells consumed by left and right 1px container borders.")
+
+(defconst etaf-md--callout-pad-h 2
+  "Horizontal inner padding in cells for callout containers.")
+
+(defconst etaf-md--panel-pad-h 2
+  "Horizontal inner padding in cells for framed content panes.")
+
+(defconst etaf-md--field-pad-h 1
+  "Horizontal inline padding in cells for `:::field' containers.")
+
+(defconst etaf-md--accordion-chrome-cols 6
+  "Horizontal chrome cells (border + padding) owned by `etaf-accordion' body.")
+
+(defconst etaf-md--steps-chrome-cols 10
+  "Horizontal chrome cells (marker gutter + gap) owned by `etaf-steps'.")
+
+(defconst etaf-md--timeline-chrome-cols 7
+  "Horizontal chrome cells (rail gutter + gap) owned by `etaf-timeline'.")
+
+(defconst etaf-md--timeline-plain-chrome-cols 5
+  "Horizontal chrome cells for `etaf-timeline' when `:list-style' is `none'.")
+
+(defconst etaf-md--edge-panel-chrome-cols 4
+  "Horizontal chrome cells owned by `etaf-edge-panel' and `etaf-edge-tabs'.")
+
+(defun etaf-md--chrome-inset (pad-h &optional border-cols)
+  "Return horizontal cells consumed by 2 * PAD-H plus BORDER-COLS (default 2)."
+  (+ (* 2 (max 0 pad-h)) (or border-cols etaf-md--container-border-cols)))
+
+(defun etaf-md--narrow-by (env inset &optional declared-width)
+  "Return ENV lazily narrowed by INSET horizontal cells.
+When DECLARED-WIDTH is a length spec, clamps the outer width first."
+  (etaf-md--env-narrow-lazy
+   env
+   (lambda (available)
+     (let ((outer (if (consp declared-width)
+                      (min available
+                           (max 1 (etaf-md--length-columns
+                                   declared-width available)))
+                    available)))
+       (max 8 (- outer inset))))))
+
 (defun etaf-md--column-widths (available tracks gap divider padding)
   "Return per-column integer cell widths for TRACKS inside AVAILABLE cells.
 Subtracts horizontal PADDING, inter-column GAP and optional DIVIDER rules,
@@ -424,12 +468,13 @@ COMMAND runs when the line is activated; hover applies strictly to the leaf."
                  (etaf-md-surface env (etaf-md-attr env :background))
                (or (etaf-md--callout-soft-bg env accent)
                    (etaf-md-surface env 'quote))))
-         (bar-w (or (etaf-md-attr env :border-left-width) '(px 3))))
+         (bar-w (or (etaf-md-attr env :border-left-width) '(px 3)))
+         (callout-inset (etaf-md--chrome-inset etaf-md--callout-pad-h 1)))
     (etaf-node
      'column
      (list :width 'stretch
            :item-gap '(lh 0)
-           :padding '((lh 0) (ch 2))
+           :padding (list '(lh 0) (list 'ch etaf-md--callout-pad-h))
            :background-color bg
            :border-left (list bar-w 'solid (etaf-md-accent env accent)))
      (delq nil
@@ -444,7 +489,7 @@ COMMAND runs when the line is activated; hover applies strictly to the leaf."
               (etaf-node 'text (list :color (etaf-md-accent env accent)
                                      :font-weight 'bold)
                          (list title)))
-            (when open (etaf-md-content env)))))))
+            (when open (etaf-md-content (etaf-md--narrow-by env callout-inset))))))))
 
 (dolist (type '(note info tip important warning caution danger))
   (etaf-md--define-shipped type
@@ -469,14 +514,15 @@ COMMAND runs when the line is activated; hover applies strictly to the leaf."
     (let* ((block (etaf-md--block-identity env))
            (title (or (etaf-md-attr env :title) "详情"))
            (open (etaf-md-block-state env :open (etaf-md-attr env :open)))
-           (has-body (etaf-md--non-blank-children-p (etaf-md-children env))))
+           (has-body (etaf-md--non-blank-children-p (etaf-md-children env)))
+           (inner-env (etaf-md--narrow-by env etaf-md--accordion-chrome-cols)))
       (etaf-view
         (etaf-accordion
          :items (list (list :key 0
                             :ref (intern (format "etaf-md-details-%s" block))
                             :label title
                             :content (if has-body
-                                         (lambda () (etaf-md-content env))
+                                         (lambda () (etaf-md-content inner-env))
                                        "")))
          :open (when open '(0))
          :multiple t
@@ -509,12 +555,13 @@ Plume writes the steps as an ordered list; a document may also write
            (list :key index
                  :label (or (etaf-md-attr env :text item) "")))
          (etaf-md-children env (car children)))
-      (seq-map-indexed
-       (lambda (step index)
-         (list :key index
-               :label (or (etaf-md-attr env :title step) "")
-               :content (lambda () (etaf-md--child-view env step))))
-       children))))
+      (let ((inner-env (etaf-md--narrow-by env etaf-md--steps-chrome-cols)))
+        (seq-map-indexed
+         (lambda (step index)
+           (list :key index
+                 :label (or (etaf-md-attr env :title step) "")
+                 :content (lambda () (etaf-md--child-view inner-env step))))
+         children)))))
 
 (etaf-md--define-shipped 'steps
   :name "steps"
@@ -535,13 +582,17 @@ Plume writes the steps as an ordered list; a document may also write
 
 (defun etaf-md--timeline-event-body (env event card-p)
   "Return rendered content view for timeline EVENT in ENV, framed when CARD-P."
-  (let ((inner (etaf-md--child-view env event)))
+  (let* ((inner-env (if card-p
+                        (etaf-md--narrow-by
+                         env (etaf-md--chrome-inset etaf-md--panel-pad-h))
+                      env))
+         (inner (etaf-md--child-view inner-env event)))
     (if card-p
         (etaf-node 'box
                    (list :width 'stretch
                          :background-color (etaf-md-surface env 'raised)
                          :border (etaf-md--hairline env)
-                         :padding '((lh 0) (ch 2)))
+                         :padding (list '(lh 0) (list 'ch etaf-md--panel-pad-h)))
                    (list inner))
       inner)))
 
@@ -596,7 +647,11 @@ Plume writes the steps as an ordered list; a document may also write
                 for accent-color = (etaf-md--timeline-status-color env status)
                 for title = (or (etaf-md-attr env :title event) "")
                 for time = (etaf-md-attr env :time event)
-                for inner-env = (etaf-md--env-with-width env (max 8 (- col-w (if card-p 4 2))))
+                for inner-env = (etaf-md--env-with-width
+                                 env (max 8 (- col-w
+                                               (if card-p
+                                                   (etaf-md--chrome-inset etaf-md--panel-pad-h)
+                                                 etaf-md--container-border-cols))))
                 collect
                 (etaf-node
                  'column
@@ -606,7 +661,7 @@ Plume writes the steps as an ordered list; a document may also write
                   (if card-p
                       (list :background-color surface
                             :border (etaf-md--hairline env)
-                            :padding '((lh 1) (ch 2)))
+                            :padding (list '(lh 1) (list 'ch etaf-md--panel-pad-h)))
                     (list :padding '((lh 0) (ch 0)))))
                  (delq nil
                        (list
@@ -643,25 +698,30 @@ Plume writes the steps as an ordered list; a document may also write
                              (>= (/ (etaf-md-available-width env) count) 28))))
             (if horiz
                 (etaf-md--timeline-horizontal-view env events card-p)
-              (etaf-view
-               (etaf-timeline
-                :list-style (etaf-md-attr env :list-style)
-                :start (etaf-md-attr env :start)
-                :items (seq-map-indexed
-                        (lambda (event index)
-                          (list :key index
-                                :title (or (etaf-md-attr env :title event) "")
-                                :time (etaf-md-attr env :time event)
-                                :status (when-let* ((status (etaf-md-attr env :status event)))
-                                          (list :text (pcase status
-                                                        ('success "成功")
-                                                        ('warning "警告")
-                                                        ('danger "错误")
-                                                        (_ "说明"))
-                                                :variant status))
-                                :content (lambda ()
-                                           (etaf-md--timeline-event-body env event card-p))))
-                        events)))))))
+              (let* ((list-style (etaf-md-attr env :list-style))
+                     (inner-env (etaf-md--narrow-by
+                                 env (if (eq list-style 'none)
+                                         etaf-md--timeline-plain-chrome-cols
+                                       etaf-md--timeline-chrome-cols))))
+                (etaf-view
+                 (etaf-timeline
+                  :list-style list-style
+                  :start (etaf-md-attr env :start)
+                  :items (seq-map-indexed
+                          (lambda (event index)
+                            (list :key index
+                                  :title (or (etaf-md-attr env :title event) "")
+                                  :time (etaf-md-attr env :time event)
+                                  :status (when-let* ((status (etaf-md-attr env :status event)))
+                                            (list :text (pcase status
+                                                          ('success "成功")
+                                                          ('warning "警告")
+                                                          ('danger "错误")
+                                                          (_ "说明"))
+                                                  :variant status))
+                                  :content (lambda ()
+                                             (etaf-md--timeline-event-body inner-env event card-p))))
+                          events))))))))
 
 (defun etaf-md--sparkline-bars (text)
   "Convert comma/space-separated numbers in TEXT to an eighth-block sparkline."
@@ -879,13 +939,14 @@ repeats; the list form below still describes a whole set of facts."
           (when extras
             (etaf-node 'text (list :color muted)
                        (list (string-join extras "    ")))))
+         (field-inset (etaf-md--chrome-inset etaf-md--field-pad-h 1))
          (body (when (etaf-md-children env)
-                 (etaf-md-content env)))
+                 (etaf-md-content (etaf-md--narrow-by env field-inset))))
          (blank (etaf-node 'text nil (list " "))))
     (etaf-node
      'column
      (list :width 'stretch :item-gap '(lh 0)
-           :padding-inline '(ch 1)
+           :padding-inline (list 'ch etaf-md--field-pad-h)
            :border-left (etaf-md--hairline env))
      ;; One blank row separates the metadata from the description and the
      ;; description from the notes, the way a heading breathes above its body.
@@ -1250,7 +1311,9 @@ sits flush under the tab bar without double boxes."
                       0))
          (active (min (or (etaf-md-block-state env :active initial) 0)
                       (max 0 (1- count))))
-         (selected (nth active tabs)))
+         (selected (nth active tabs))
+         (pad-h (if flush-body 0 etaf-md--panel-pad-h))
+         (inner-env (etaf-md--narrow-by env (etaf-md--chrome-inset pad-h))))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
              :border (etaf-md--hairline env)
@@ -1266,13 +1329,14 @@ sits flush under the tab bar without double boxes."
         :active active
         :framed nil
         :on-change (lambda (key) (etaf-md-set-block-state env :active key)))
-       (box :width 'stretch
-            :padding (if flush-body '((lh 0) (ch 0)) '((lh 1) (ch 2)))
+       (box :key (format "tab-page-%d" active)
+            :width 'stretch
+            :padding (list (list 'lh (if flush-body 0 1)) (list 'ch pad-h))
             :border-top (etaf-md--hairline env)
          (expr (when selected
                  (if page-view
-                     (funcall page-view env selected)
-                   (etaf-md--child-view env selected)))))))))
+                     (funcall page-view inner-env selected)
+                   (etaf-md--child-view inner-env selected)))))))))
 
 (defun etaf-md--code-tabs-view (env)
   "Paint a code tab strip and the selected page with a single clean frame."
@@ -1350,7 +1414,8 @@ sits flush under the tab bar without double boxes."
                                              (if (listp stored) stored nil)))
                      (open (if (and (not multiple) (cdr valid-open))
                                (list (car valid-open))
-                             valid-open)))
+                             valid-open))
+                     (inner-env (etaf-md--narrow-by env etaf-md--accordion-chrome-cols)))
                 (etaf-view
                  (etaf-accordion
                   :items (seq-map-indexed
@@ -1362,7 +1427,7 @@ sits flush under the tab bar without double boxes."
                                                          block index))
                                     :label (or (etaf-md-attr env :title collapse) "")
                                     :content (if has-body
-                                                 (lambda () (etaf-md--child-view env collapse))
+                                                 (lambda () (etaf-md--child-view inner-env collapse))
                                                ""))))
                           collapses)
                   :open open
@@ -1380,17 +1445,19 @@ sits flush under the tab bar without double boxes."
 
 (defun etaf-md--panel-view (env)
   "Paint ENV's panel: its title and status sit on the top rule."
-  (etaf-view
-   (etaf-edge-panel :title (etaf-md-attr env :title)
-                    :status (etaf-md-attr env :status)
-                    :variant (etaf-md-attr env :variant)
-                    :focus (etaf-md-attr env :focus)
-                    :accent (etaf-md--edge-accent env)
-                    :background (etaf-md-surface env 'raised)
-                    :width (or (etaf-md-attr env :width) 'stretch)
-                    :margin-top (etaf-md--vertical-length
-                                 (etaf-md-attr env :margin-top))
-     (expr (etaf-md-content env)))))
+  (let* ((declared-width (etaf-md-attr env :width))
+         (inner-env (etaf-md--narrow-by env etaf-md--edge-panel-chrome-cols declared-width)))
+    (etaf-view
+     (etaf-edge-panel :title (etaf-md-attr env :title)
+                      :status (etaf-md-attr env :status)
+                      :variant (etaf-md-attr env :variant)
+                      :focus (etaf-md-attr env :focus)
+                      :accent (etaf-md--edge-accent env)
+                      :background (etaf-md-surface env 'raised)
+                      :width (or declared-width 'stretch)
+                      :margin-top (etaf-md--vertical-length
+                                   (etaf-md-attr env :margin-top))
+       (expr (etaf-md-content inner-env))))))
 
 (defun etaf-md--tab-panel (env)
   "Return ENV's tabs, the active index and the table of tab nodes."
@@ -1406,7 +1473,9 @@ sits flush under the tab bar without double boxes."
 
 (defun etaf-md--tab-panel-view (env)
   "Paint ENV's tab panel: the tabs share the pane's top rule."
-  (pcase-let* ((`(,tabs ,active ,selected) (etaf-md--tab-panel env)))
+  (pcase-let* ((`(,tabs ,active ,selected) (etaf-md--tab-panel env))
+               (declared-width (etaf-md-attr env :width))
+               (inner-env (etaf-md--narrow-by env etaf-md--edge-panel-chrome-cols declared-width)))
     (etaf-view
      (etaf-edge-tabs
       :items (seq-map-indexed
@@ -1415,10 +1484,12 @@ sits flush under the tab bar without double boxes."
               tabs)
       :active active
       :accent (etaf-md--edge-accent env)
-      :width (or (etaf-md-attr env :width) 'stretch)
+      :width (or declared-width 'stretch)
       :margin-top (etaf-md--vertical-length (etaf-md-attr env :margin-top))
       :on-change (lambda (key) (etaf-md-set-block-state env :active key))
-      (expr (when selected (etaf-md--child-view env selected)))))))
+      (expr (when selected
+              (etaf-node 'box (list :key (format "tab-panel-page-%d" active) :width 'stretch)
+                         (list (etaf-md--child-view inner-env selected)))))))))
 
 (defun etaf-md--form-rows (env)
   "Return ENV's list items as (LABEL . VALUE) pairs.
@@ -2037,8 +2108,10 @@ table-cell media sizing when supplied."
            (gap        :type length  :doc "标题栏与内容之间的空行")
            (no-padding :type boolean :default nil :doc "内容区不留内边距"))
   :view (lambda (env)
-          (let ((padded (not (etaf-md-attr env :no-padding)))
-                (gap (etaf-md--vertical-length (etaf-md-attr env :gap))))
+          (let* ((padded (not (etaf-md-attr env :no-padding)))
+                 (pad-h (if padded etaf-md--panel-pad-h 0))
+                 (gap (etaf-md--vertical-length (etaf-md-attr env :gap)))
+                 (inner-env (etaf-md--narrow-by env (etaf-md--chrome-inset pad-h))))
             (etaf-view
              (column :width 'stretch :item-gap '(lh 0)
                      :border (etaf-md--hairline env)
@@ -2054,10 +2127,10 @@ table-cell media sizing when supplied."
                ;; bar and the content, not inside the content's padding.
                (box :width 'stretch
                     :margin-top gap
-                    :padding (when padded '((lh 1) (ch 2)))
+                    :padding (when padded (list '(lh 1) (list 'ch pad-h)))
                     :height (etaf-md-attr env :height)
                     :overflow (and (etaf-md-attr env :height) 'hidden)
-                 (expr (etaf-md-content env))))))))
+                 (expr (etaf-md-content inner-env))))))))
 
 
 ;;; Text blocks

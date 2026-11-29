@@ -70,12 +70,12 @@
     {
       "name": "etaf-md-tests-video-caption-activates-player",
       "file": "tests/etaf-md-tests.el",
-      "purpose": "RET on a video caption starts inline playback when ffmpeg can decode it and never leaves the card to an external player."
+      "purpose": "SPC on a video card starts inline playback when ffmpeg can decode it and never leaves the card to an external player."
     },
     {
       "name": "etaf-md-tests-video-ret-toggles-playback-in-place",
       "file": "tests/etaf-md-tests.el",
-      "purpose": "RET on the live player pauses the canvas in place and resumes from the paused frame instead of restarting it."
+      "purpose": "SPC on the live video card pauses the canvas in place and resumes from the paused frame instead of restarting it."
     },
     {
       "name": "etaf-md-tests-video-without-decoder-opens-externally",
@@ -495,7 +495,7 @@
     {
       "name": "etaf-md-tests-on-media-intercepts-or-falls-back",
       "file": "tests/etaf-md-tests.el",
-      "purpose": "`:on-media' receives `(KIND PATH)' (`image' or `video') on media press, intercepting activation on non-nil and falling back to default opening on nil."
+      "purpose": "`:on-media' receives `(KIND PATH)' (`image', `animation' or `video') on media press, intercepting activation on non-nil and falling back to default opening on nil."
     },
     {
       "name": "etaf-md-tests-table-container-preserves-inline-runs",
@@ -721,6 +721,11 @@
       "name": "etaf-md-tests-goto-source-disambiguates-duplicate-text",
       "file": "tests/etaf-md-tests.el",
       "purpose": "`etaf-md-goto-source' resolves every duplicate occurrence to its exact source line and column across pipe-table and `:::table' columns, multi-row cells, inline bold/code/link spans (ignoring URL text), soft line breaks, long self-overlapping repeated lines and code blocks."
+    },
+    {
+      "name": "etaf-md-tests-unified-media-gif-remote-video-and-gallery",
+      "file": "tests/etaf-md-tests.el",
+      "purpose": "Unified media cards render static images, animated GIFs, `<video><source>' blocks with attributes and remote HTTP(S) videos (excluded from image cache while remote posters stay cached), enforce single-active-video mutual exclusion, and browse all media kinds in one `etaf-media-viewer' lightbox gallery."
     }
   ]
 }

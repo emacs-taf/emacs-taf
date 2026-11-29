@@ -19,9 +19,9 @@
 ;; centered measure with a typographic heading scale, fenced code blocks with
 ;; language tags, blockquotes, nested lists, task list markers, pipe tables,
 ;; thematic breaks, footnotes, clickable links and inline images, plus local
-;; image and video cards whose poster frame is prepared through ETAF's image
-;; Host; activating a video card plays it inline through ETAF's video
-;; Component.  Front matter is stripped into document metadata.  The whole
+;; image, animated GIF/WebP and video cards rendered via `etaf-media-card';
+;; RET opens the unified `etaf-media-viewer' lightbox while SPC (or clicking
+;; the footer play control) toggles inline playback through `etaf-media'.  Front matter is stripped into document metadata.  The whole
 ;; document publishes into one buffer with native Emacs scrolling, isearch
 ;; and window splitting, so no pane owns a private scrolling model.
 ;;
@@ -193,10 +193,10 @@
 ;; marks the activation handled, and returning nil falls back to the default
 ;; behavior (in-document `#anchor' jump, `browse-url' for remote URLs, or
 ;; opening local files).  ON-MEDIA is an optional function (KIND PATH) called
-;; when media is activated, where KIND is the symbol `image' or `video' and
-;; PATH is the resolved local path or remote URL; returning non-nil marks the
-;; activation handled, and returning nil falls back to inline video playback
-;; or opening the media.  LINK-HOVER controls whether rendered links carry a
+;; when media is activated, where KIND is the symbol `image', `animation' or
+;; `video' and PATH is the resolved local path or remote URL; returning non-nil
+;; marks the activation handled, and returning nil falls back to the lightbox,
+;; inline playback or opening the media.  LINK-HOVER controls whether rendered links carry a
 ;; hover background highlight (default t; nil suppresses hover highlights while
 ;; keeping links clickable).  HEADING-UNDERLINE controls whether headings draw
 ;; a bottom rule on levels 1–2 and underline inline links inside headings
@@ -390,8 +390,15 @@
 ;; Whether activating a task list checkbox toggles `[ ]' and `[x]' in source.
 ;;
 ;; Variable: etaf-md-media-lightbox (default `auto')
-;; Whether activating a local image opens the in-buffer media lightbox (`auto'
-;; uses it on graphical frames, `t' always uses it, `nil' opens externally).
+;; Whether activating media (image, animation or video) opens the in-buffer
+;; `etaf-media-viewer' lightbox (`auto' uses it on graphical frames, `t'
+;; always uses it, `nil' opens externally).
+;;
+;; Variable: etaf-md-media-max-rows (default 34)
+;; Maximum character-row height for a standalone media card in Markdown views.
+;;
+;; Variable: etaf-md-table-image-max-rows (default 16)
+;; Maximum character-row height for an image rendered inside a Markdown table cell.
 ;;
 ;; Variable: etaf-md-remote-images (default t)
 ;; Whether displayed previews asynchronously download remote HTTP(S) images

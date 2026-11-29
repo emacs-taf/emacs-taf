@@ -18,9 +18,6 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 'image)
-(declare-function image-size "image.c" (spec &optional pixels frame))
-(declare-function clear-image-cache "image.c" (&optional filter))
 (require 'etaf)
 (require 'etaf-media)
 (require 'etaf-ui)
@@ -35,10 +32,6 @@
   '((note . "笔记") (tip . "提示") (important . "重要")
     (warning . "警告") (caution . "小心"))
   "Chinese labels of the GitHub alert kinds, for ENV's `:alert-labels'.")
-
-(defconst etaf-md--video-extensions
-  '("mp4" "mov" "m4v" "webm" "avi" "mkv" "ogv" "mpg" "mpeg" "wmv" "flv" "3gp")
-  "File extensions rendered as a video card.")
 
 (defun etaf-md--env-color (env key)
   "Return ENV's color for semantic KEY.
@@ -154,9 +147,10 @@ activation handled, while nil calls FALLBACK with no arguments."
                                    env kind target
                                    (lambda ()
                                      (let ((lb (plist-get env :open-lightbox)))
-                                       (unless (and (not remote) (eq kind 'image)
+                                       (unless (and (not remote)
+                                                    (memq kind '(image animation))
                                                     (functionp lb)
-                                                    (funcall lb target alt))
+                                                    (funcall lb target alt kind))
                                          (funcall (plist-get env :open-url) url)))))))
                 (when hover (list :hover-style (list :background-color hover))))
                (list (format " 🖼 %s " alt)))))
@@ -165,12 +159,9 @@ activation handled, while nil calls FALLBACK with no arguments."
 ;;; Media blocks
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-md--media-kind (path)
-  "Return `video' or `image' for PATH by extension."
-  (if (member (downcase (or (file-name-extension path) ""))
-              etaf-md--video-extensions)
-      'video
-      'image))
+(defun etaf-md--media-kind (path &optional declared-kind)
+  "Return `image', `animation', `video' or `audio' for PATH via `etaf-media'."
+  (etaf-media-kind path declared-kind))
 
 (defun etaf-md--remote-url-p (url)
   "Return non-nil when URL names a remote resource (not local or `file://').
@@ -187,278 +178,30 @@ A scheme longer than one letter other than `file:' is remote (`http:',
                 path)))
     (expand-file-name path (or (plist-get env :dir) default-directory))))
 
-(defconst etaf-md--media-pixels-cache-limit 256
-  "Maximum file pixel probes retained per process.")
-
-(defvar etaf-md--media-pixels-cache (make-hash-table :test #'equal)
-  "Media probes keyed by file identity (path, size, modification time and prober).
-Repeated previews of an unchanged file reuse the probe result; a changed
-size or timestamp re-probes the bytes on disk.  One file can be measured by
-several probes (an image's pixel size, a video's pixel size and a video's
-playback metadata), so the prober is part of the key and a result never
-answers a different probe.")
-
-(defun etaf-md--media-pixels-cached (path prober)
-  "Return PATH's result from PROBER, reusing unchanged file probes.
-PATH without readable attributes is probed directly."
-  (let* ((attributes (file-attributes path))
-         (key (and attributes
-                   (list (expand-file-name path)
-                         (file-attribute-size attributes)
-                         (file-attribute-modification-time attributes)
-                         prober)))
-         (missing (make-symbol "missing-media-pixels")))
-    (if (null key)
-        (funcall prober path)
-      (let ((cached (gethash key etaf-md--media-pixels-cache missing)))
-        (if (not (eq cached missing))
-            cached
-          (when (> (hash-table-count etaf-md--media-pixels-cache)
-                   etaf-md--media-pixels-cache-limit)
-            (clrhash etaf-md--media-pixels-cache))
-          (puthash key (funcall prober path)
-                   etaf-md--media-pixels-cache))))))
-
-(defun etaf-md--svg-declared-size (path)
-  "Return the size PATH declares in its own header, or nil.
-A vector states the size it should occupy via explicit numeric `width'/`height'
-attributes (ignoring percentage values) or its `viewBox' width and height.
-Reading that header costs a few hundred bytes without rasterising the drawing,
-and falling back to `viewBox' keeps responsive SVGs at their true aspect ratio."
-  (with-temp-buffer
-    (set-buffer-multibyte nil)
-    (when (ignore-errors (insert-file-contents-literally path nil 0 4096))
-      (goto-char (point-min))
-      (let ((case-fold-search t))
-        (when (re-search-forward "<svg\\b[^>]*>" nil t)
-          (let* ((tag (match-string-no-properties 0))
-                 (width (and (string-match
-                              "\\bwidth=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
-                              tag)
-                             (string-to-number (match-string 1 tag))))
-                 (height (and (string-match
-                               "\\bheight=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
-                               tag)
-                              (string-to-number (match-string 1 tag))))
-                 (vb (when (string-match
-                            "\\bviewbox=[\"'][ \t]*[-+0-9.eE]+[ \t,]+[-+0-9.eE]+[ \t,]+\\([0-9.eE]+\\)[ \t,]+\\([0-9.eE]+\\)[ \t]*[\"']"
-                            tag)
-                       (cons (string-to-number (match-string 1 tag))
-                             (string-to-number (match-string 2 tag)))))
-                 (vb-w (and vb (> (car vb) 0) (car vb)))
-                 (vb-h (and vb (> (cdr vb) 0) (cdr vb))))
-            (cond
-             ((and width height (> width 0) (> height 0))
-              (cons width height))
-             ((and width (> width 0) vb-w vb-h)
-              (cons width (* vb-h (/ (float width) vb-w))))
-             ((and height (> height 0) vb-w vb-h)
-              (cons (* vb-w (/ (float height) vb-h)) height))
-             ((and vb-w vb-h)
-              (cons vb-w vb-h)))))))))
-
-(defun etaf-md--raster-header-pixels (path)
-  "Return raster image pixel size `(WIDTH . HEIGHT)' from PATH's file header.
-Supports PNG, GIF, JPEG and WebP without requiring a graphical frame or full
-image decode; returns nil for unrecognized or unreadable files."
-  (when (and (stringp path) (file-readable-p path))
-    (ignore-errors
-      (with-temp-buffer
-        (set-buffer-multibyte nil)
-        (insert-file-contents-literally path nil 0 65536)
-        (let ((size (buffer-size)))
-          (cond
-           ;; PNG: 8-byte signature + IHDR chunk (width at 17..20, height at 21..24)
-           ((and (>= size 24)
-                 (equal (buffer-substring-no-properties 1 9)
-                        "\x89PNG\r\n\x1a\n"))
-            (let ((w (+ (ash (char-after 17) 24) (ash (char-after 18) 16)
-                        (ash (char-after 19) 8) (char-after 20)))
-                  (h (+ (ash (char-after 21) 24) (ash (char-after 22) 16)
-                        (ash (char-after 23) 8) (char-after 24))))
-              (when (and (> w 0) (> h 0)) (cons w h))))
-           ;; GIF87a / GIF89a: 16-bit LE width at 7..8, height at 9..10
-           ((and (>= size 10)
-                 (member (buffer-substring-no-properties 1 7) '("GIF87a" "GIF89a")))
-            (let ((w (+ (char-after 7) (ash (char-after 8) 8)))
-                  (h (+ (char-after 9) (ash (char-after 10) 8))))
-              (when (and (> w 0) (> h 0)) (cons w h))))
-           ;; WebP: RIFF....WEBP + VP8X / VP8L / VP8 chunk
-           ((and (>= size 30)
-                 (equal (buffer-substring-no-properties 1 5) "RIFF")
-                 (equal (buffer-substring-no-properties 9 13) "WEBP"))
-            (let ((chunk (buffer-substring-no-properties 13 17)))
-              (cond
-               ((equal chunk "VP8X")
-                (let ((w (1+ (+ (char-after 25) (ash (char-after 26) 8)
-                                (ash (char-after 27) 16))))
-                      (h (1+ (+ (char-after 28) (ash (char-after 29) 8)
-                                (ash (char-after 30) 16)))))
-                  (when (and (> w 0) (> h 0)) (cons w h))))
-               ((and (equal chunk "VP8L") (= (char-after 21) #x2f))
-                (let* ((bits (+ (char-after 22) (ash (char-after 23) 8)
-                                (ash (char-after 24) 16) (ash (char-after 25) 24)))
-                       (w (1+ (logand bits #x3fff)))
-                       (h (1+ (logand (ash bits -14) #x3fff))))
-                  (when (and (> w 0) (> h 0)) (cons w h))))
-               ((equal chunk "VP8 ")
-                (let ((w (logand (+ (char-after 27) (ash (char-after 28) 8)) #x3fff))
-                      (h (logand (+ (char-after 29) (ash (char-after 30) 8)) #x3fff)))
-                  (when (and (> w 0) (> h 0)) (cons w h)))))))
-           ;; JPEG: SOI (FF D8) followed by marker segments until SOF0..SOF15
-           ((and (>= size 4)
-                 (= (char-after 1) #xff)
-                 (= (char-after 2) #xd8))
-            (let ((pos 3)
-                  (found nil))
-              (while (and (not found) (< (1+ pos) size))
-                (while (and (< pos size) (/= (char-after pos) #xff))
-                  (setq pos (1+ pos)))
-                (while (and (< pos size) (= (char-after pos) #xff))
-                  (setq pos (1+ pos)))
-                (when (< pos size)
-                  (let ((marker (char-after pos)))
-                    (setq pos (1+ pos))
-                    (cond
-                     ;; Standalone markers without length
-                     ((or (= marker #x01)
-                          (and (>= marker #xd0) (<= marker #xd9)))
-                      nil)
-                     ;; Start of Frame markers carrying height/width
-                     ((and (memq marker '(#xc0 #xc1 #xc2 #xc3 #xc5 #xc6 #xc7
-                                               #xc9 #xca #xcb #xcd #xce #xcf))
-                           (<= (+ pos 6) size))
-                      (let ((h (+ (ash (char-after (+ pos 3)) 8)
-                                  (char-after (+ pos 4))))
-                            (w (+ (ash (char-after (+ pos 5)) 8)
-                                  (char-after (+ pos 6)))))
-                        (when (and (> w 0) (> h 0))
-                          (setq found (cons w h)))))
-                     ((<= (1+ pos) size)
-                      (let ((len (+ (ash (char-after pos) 8)
-                                    (char-after (1+ pos)))))
-                        (if (< len 2)
-                            (setq pos size)
-                          (setq pos (+ pos len)))))
-                     (t (setq pos size))))))
-              found))))))))
-
-(defun etaf-md--probe-image-pixels (path)
-  "Return PATH's image pixel size as (WIDTH . HEIGHT), or nil.
-Drop PATH's entry first so an updated file is measured from its bytes rather
-than the previous render.  On non-graphical frames, inspects PNG/GIF/JPEG/WebP
-headers directly so terminal and batch renders preserve aspect ratio."
-  (cond
-   ((string-suffix-p ".svg" (downcase path))
-    (etaf-md--svg-declared-size path))
-   ((display-graphic-p)
-    (or (ignore-errors
-          (clear-image-cache path)
-          (when-let* ((image (create-image path nil nil)))
-            (let ((size (image-size image t)))
-              (cons (car size) (cdr size)))))
-        (etaf-md--raster-header-pixels path)))
-   (t
-    (etaf-md--raster-header-pixels path))))
-
 (defun etaf-md--image-pixels (path)
-  "Return PATH's pixel size as (WIDTH . HEIGHT), or nil.
-Unchanged files reuse their cached probe."
+  "Return PATH's pixel size as (WIDTH . HEIGHT) via `etaf-media-probe', or nil."
   (when (and (stringp path) (file-readable-p path))
-    (etaf-md--media-pixels-cached
-     path #'etaf-md--probe-image-pixels)))
+    (let ((info (etaf-media-probe path)))
+      (when (and (plist-get info :width) (plist-get info :height))
+        (cons (plist-get info :width) (plist-get info :height))))))
 
-(defun etaf-md--probe-video-pixels (path)
-  "Return PATH's video pixel size as (WIDTH . HEIGHT), or nil."
-  (when-let* ((ffprobe (executable-find "ffprobe")))
-    (ignore-errors
-      (with-temp-buffer
-        (when (zerop (call-process ffprobe nil t nil
-                                   "-v" "error" "-select_streams" "v:0"
-                                   "-show_entries" "stream=width,height"
-                                   "-of" "csv=p=0:s=x" path))
-          (let ((line (string-trim (buffer-string))))
-            (when (string-match "\\`\\([0-9]+\\)x\\([0-9]+\\)" line)
-              (cons (string-to-number (match-string 1 line))
-                    (string-to-number (match-string 2 line))))))))))
-
-(defun etaf-md--video-pixels (path)
-  "Return PATH's video pixel size as (WIDTH . HEIGHT), or nil.
-Unchanged files reuse their cached probe."
-  (etaf-md--media-pixels-cached
-   path #'etaf-md--probe-video-pixels))
-
-(defun etaf-md--probe-video-source (path)
-  "Return PATH's native playback metadata, or nil when unsupported."
-  (ignore-errors (etaf-video-source-info path)))
-
-(defun etaf-md--native-video-source (path)
-  "Return PATH's playback metadata when the native player can run it.
-Needs ffmpeg on `exec-path' and an ffprobe-readable source; unchanged files
-reuse their cached probe."
-  (when (executable-find "ffmpeg")
-    (etaf-md--media-pixels-cached
-     path #'etaf-md--probe-video-source)))
+(defcustom etaf-md-media-max-rows 34
+  "Maximum character-row height for a standalone media card.
+Large enough for high-resolution 16:9, 3:2 and 4:3 images and videos to fill
+the full reading column width, while tall portrait frames still stay bounded."
+  :type 'natnum
+  :group 'etaf-md)
 
 (defun etaf-md--media-grid-for-pixels (pixels max-columns &optional max-rows)
   "Return the (COLUMNS . ROWS) grid for PIXELS capped by MAX-COLUMNS.
-MAX-ROWS defaults to `etaf-md--media-max-rows' for standalone photos and
-screenshots; pass a larger ceiling for typeset diagrams that should scale by
-reading measure width without crushing vertical labels.  A picture whose size
-could not be read keeps a card of a fixed shape rather than failing the page."
-  (if (or (not (consp pixels))
-          (not (numberp (car pixels)))
-          (not (numberp (cdr pixels))))
-      ;; A picture whose size could not be read keeps a card of a fixed shape
-      ;; rather than failing the whole page.
-      (cons (min max-columns 48) 14)
-    (etaf-md--media-grid-cells pixels max-columns max-rows)))
-
-(defconst etaf-md--media-max-rows 20
-  "Maximum character-row height for a standalone media card.
-Prevents tall portrait photos or screenshots from dominating the viewport;
-when the ceiling applies, width scales down proportionally to preserve the
-source aspect ratio.")
-
-(defun etaf-md--media-grid-cells (pixels max-columns &optional max-rows)
-  "Return the (COLUMNS . ROWS) grid for measured PIXELS inside MAX-COLUMNS.
-A picture is drawn at its own size and scaled down proportionally when it
-exceeds MAX-COLUMNS or MAX-ROWS (defaulting to `etaf-md--media-max-rows'),
-keeping the drawing inside the column and preserving the source aspect ratio
-in both dimensions."
-  (let* ((row-cap (or max-rows etaf-md--media-max-rows))
-         (cell (etaf-md--cell-metrics))
-         (cell-width (float (car cell)))
-         (cell-height (float (cdr cell)))
-         (natural-width (float (car pixels)))
-         (natural-height (float (cdr pixels)))
-         (max-w (* max-columns cell-width))
-         (max-h (* row-cap cell-height))
-         (scale (min 1.0 (/ max-w natural-width) (/ max-h natural-height)))
-         (columns (max 1 (min max-columns
-                              (round (/ (* natural-width scale) cell-width)))))
-         (fitted-height (* natural-height (/ (* columns cell-width) natural-width)))
-         (rows (max 1 (min row-cap
-                           (round (/ fitted-height cell-height))))))
-    (cons columns rows)))
-
-(defun etaf-md--media-grid (path kind max-columns)
-  "Return the (COLUMNS . ROWS) grid for media PATH of KIND.
-MAX-COLUMNS caps the width; the height follows the source aspect ratio and is
-capped to a third of the display so one figure cannot own the whole window.
-When the height cap applies, the width shrinks with it so the figure keeps the
-source aspect ratio instead of being squashed into a shorter box."
-  (etaf-md--media-grid-for-pixels
-   (pcase kind
-     ('video (etaf-md--video-pixels path))
-     (_ (etaf-md--image-pixels path)))
-   max-columns))
+MAX-ROWS defaults to `etaf-md-media-max-rows'."
+  (let ((cell (etaf-md--cell-metrics)))
+    (etaf-media-fit-grid pixels max-columns (or max-rows etaf-md-media-max-rows)
+                         :cell-width (car cell)
+                         :cell-height (cdr cell))))
 
 (defun etaf-md--media-grid-fit (path max-columns max-rows)
-  "Return the (COLUMNS . ROWS) grid for PATH fitted inside the two bounds.
-The picture keeps its aspect ratio: the width and the height are each capped
-and the smaller scale wins, so a tall screenshot cannot own the column and a
-wide banner cannot grow past its card."
+  "Return the (COLUMNS . ROWS) grid for PATH fitted inside MAX-COLUMNS/MAX-ROWS."
   (let* ((pixels (etaf-md--image-pixels path))
          (cell (etaf-md--cell-metrics))
          (cell-width (float (car cell)))
@@ -472,23 +215,19 @@ wide banner cannot grow past its card."
              (scale (min (/ (* max-columns cell-width) width)
                          (/ (* max-rows cell-height) height)
                          1.0))
-             ;; Whole cells only, and never more than the picture needs: a
-             ;; rounded-up column would leave a strip of the box empty at the
-             ;; side the picture is not drawn in.
              (columns (max 1 (min max-columns (floor (/ (* width scale) cell-width)))))
              (rows (max 1 (min max-rows (floor (/ (* height scale) cell-height))))))
         (cons columns rows)))))
 
 (defun etaf-md--media-picture-size (url env max-columns max-rows)
   "Return the grid URL would need as a plain picture, or nil.
-Only a local image (or an already-cached remote image) has a size; an uncached
-remote source and a missing file answer nil."
+Only a local image/animation (or already-cached remote image) has a size."
   (let* ((remote (etaf-md--remote-url-p url))
          (path (if remote
                    (etaf-md-cache-image-path url)
                  (etaf-md--absolute-media url env))))
     (when (and path (file-exists-p path)
-               (eq (etaf-md--media-kind path) 'image))
+               (memq (etaf-md--media-kind path) '(image animation)))
       (etaf-md--media-grid-fit path max-columns max-rows))))
 
 (defun etaf-md--media-picture (url env max-columns max-rows)
@@ -500,15 +239,28 @@ remote source becomes a placeholder that opens in the browser."
          (path (if remote
                    (etaf-md-cache-image-path url)
                  (etaf-md--absolute-media url env)))
-         (exists (and path (file-exists-p path))))
+         (exists (and path (file-exists-p path)))
+         (kind (and path (etaf-md--media-kind path))))
     (cond
-     ((and path exists (eq (etaf-md--media-kind path) 'image))
-      (let ((grid (etaf-md--media-grid-fit path max-columns max-rows)))
+     ((and path exists (memq kind '(image animation)))
+      (let ((grid (etaf-md--media-grid-fit path max-columns max-rows))
+            (lb (and (not (plist-get env :no-lightbox))
+                     (plist-get env :open-lightbox))))
         (etaf-node 'image
-                   (list :src path
-                         :columns (car grid)
-                         :rows (cdr grid)
-                         :adapter 'auto)
+                   (append
+                    (list :src path
+                          :columns (car grid)
+                          :rows (cdr grid)
+                          :adapter 'auto)
+                    (when (functionp lb)
+                      (list :role 'button :tab-index 0 :pointer 'hand
+                            :help-echo (format "%s（点击或按 RET 放大查看）"
+                                               (file-name-nondirectory path))
+                            :on-press (lambda ()
+                                        (etaf-md--activate-media
+                                         env kind path
+                                         (lambda ()
+                                           (funcall lb path nil kind)))))))
                    nil)))
      ((and (not remote) path (not exists))
       (etaf-node 'text
@@ -526,224 +278,119 @@ remote source becomes a placeholder that opens in the browser."
                                       (funcall (plist-get env :open-url) url)))))
                  (list (format "🔗 %s" url)))))))
 
-(defun etaf-md--media-target-pixels (natural declared-width declared-height)
-  "Return effective (WIDTH . HEIGHT) pixels combining NATURAL with declared size.
-DECLARED-WIDTH and DECLARED-HEIGHT are positive CSS pixel bounds from HTML
-`<img>' attributes.  When a dimension is declared, the image renders at that
-size instead of its larger intrinsic file size, preserving NATURAL aspect ratio
-when only one axis is specified."
-  (let ((nat-w (and (consp natural) (numberp (car natural)) (> (car natural) 0)
-                    (float (car natural))))
-        (nat-h (and (consp natural) (numberp (cdr natural)) (> (cdr natural) 0)
-                    (float (cdr natural))))
-        (dw (and (numberp declared-width) (> declared-width 0)
-                 (float declared-width)))
-        (dh (and (numberp declared-height) (> declared-height 0)
-                 (float declared-height))))
-    (cond
-     ((and dw dh) (cons dw dh))
-     ((and dw nat-w nat-h) (cons dw (* nat-h (/ dw nat-w))))
-     ((and dh nat-w nat-h) (cons (* nat-w (/ dh nat-h)) dh))
-     (dw (cons dw dw))
-     (dh (cons dh dh))
-     (t natural))))
-
-(defun etaf-md--media-frame-border (env)
-  "Return the hairline border plist for a media frame in ENV.
-Graphical frames draw a 1px four-sided outline tightly around image pixels.
-Text terminals cannot paint overline and draw side borders as full-cell `│'
-bars, so zero-padding borders would leave open-top vertical lines beside the
-image; omit the border there so images sit cleanly above their captions."
-  (when (display-graphic-p)
-    (list :border (list '(px 1) 'solid (etaf-md--env-color env :border)))))
-
-(defun etaf-md--media-card (url alt env &optional declared-kind declared-width declared-height)
-  "Return a media card View for URL with ALT in ENV.
-Local images and videos render through the ETAF image Host, which owns the
-graphics/terminal adapters and the video poster frame; remote sources render
-as a bordered placeholder that opens in the browser.  DECLARED-KIND, when
-`video', preserves video classification for sources without a video extension.
-DECLARED-WIDTH and DECLARED-HEIGHT, when given as positive CSS pixel counts,
-bound the rendered grid to the document's declared display size."
+(defun etaf-md--media-card (url alt env &optional declared-kind declared-width declared-height media-opts)
+  "Return an `etaf-media-card' View for URL with ALT in ENV.
+Probes URL through `etaf-media-probe' to distinguish static images, animated
+GIF/WebP, local videos and remote HTTP(S) streams.  DECLARED-KIND (`video'
+from `<video>') preserves video classification without a video extension;
+DECLARED-WIDTH/HEIGHT pass declared pixel bounds; MEDIA-OPTS forwards `:poster',
+`:autoplay', `:loop' and `:muted'."
   (let* ((remote (etaf-md--remote-url-p url))
-         (cached-remote (and remote (etaf-md-cache-image-path url)))
+         (hint-kind (if (memq declared-kind '(video audio))
+                        declared-kind
+                      (etaf-media-kind url)))
+         (cached-remote (and remote (not (memq hint-kind '(video audio)))
+                             (etaf-md-cache-image-path url)))
          (path (cond (cached-remote cached-remote)
                      ((not remote) (etaf-md--absolute-media url env))))
-         (kind (and path (if (eq declared-kind 'video)
-                             'video
-                           (etaf-md--media-kind path))))
-         (media-kind (or kind
-                         (if (eq declared-kind 'video)
-                             'video
-                           (etaf-md--media-kind url))))
+         (source (or path url))
+         (probe (etaf-media-probe source
+                                  :kind (when (memq declared-kind '(video audio))
+                                          declared-kind)))
+         (media-kind (or (plist-get probe :kind) hint-kind 'image))
+         (exists (and (plist-get probe :exists) t))
+         (playable (and (plist-get probe :playable) t))
+         (size (when (and (plist-get probe :width) (plist-get probe :height))
+                 (cons (plist-get probe :width) (plist-get probe :height))))
+         (duration (plist-get probe :duration))
          (target (if remote url (or path url)))
-         (exists (and path (file-exists-p path)))
-         (open (if (and (not remote) path exists)
-                   ;; Local images prefer the in-buffer media lightbox when enabled;
-                   ;; videos and external fallback open with the system application.
-                   (lambda ()
-                     (etaf-md--activate-media
-                      env media-kind path
-                      (lambda ()
-                        (let ((lb (plist-get env :open-lightbox)))
-                          (unless (and (eq media-kind 'image)
-                                       (functionp lb)
-                                       (funcall lb path alt))
-                            (funcall (plist-get env :open-file) path))))))
-                 (lambda ()
-                   (etaf-md--activate-media
-                    env media-kind target
-                    (lambda ()
-                      (let ((lb (plist-get env :open-lightbox)))
-                        (unless (and cached-remote (eq media-kind 'image)
-                                     (functionp lb)
-                                     (funcall lb cached-remote alt))
-                          (funcall (plist-get env :open-url) url))))))))
-         (columns (or (plist-get env :width)
-                      (when-let* ((session (plist-get env :session)))
-                        (car (etaf-md--page-widths
-                              session (etaf-md--read session :width))))
-                      92))
-         (caption (or alt (and (not remote) path (file-name-nondirectory path)) url))
-         (help-label (if (and (stringp caption) (not (string-empty-p caption)))
-                         caption
-                       (or (and (not remote) path (file-name-nondirectory path)) url))))
-    (cond
-     ((and exists (eq kind 'image))
-      (let* ((natural (etaf-md--image-pixels path))
-             (pixels (etaf-md--media-target-pixels
-                      natural declared-width declared-height))
-             (grid (etaf-md--media-grid-for-pixels pixels (- columns 2)))
-             (compact (and (or declared-width declared-height)
-                           (<= (car grid) 16)))
-             (figure
-              (etaf-node 'image
-                         (list :src path
-                               :columns (car grid)
-                               :rows (cdr grid)
-                               :adapter 'auto
-                               :help-echo (format "%s（按 RET 打开）" help-label))
-                         nil)))
-        (etaf-node 'column
-                   (list :width 'stretch
-                         :cross-align (if compact 'start 'center)
-                         :item-gap '(lh 0))
-                   (append
-                    (list
-                     (etaf-node 'box
-                                (append
-                                 (etaf-md--media-frame-border env)
-                                 (list :on-press open :role 'button :tab-index 0
-                                       :pointer 'hand
-                                       :help-echo (format "%s（按 RET 打开）" help-label)))
-                                (list figure)))
-                    (unless (and compact (string-empty-p caption))
-                      (list (etaf-md--caption-view
-                             (format "%s%s" (if (string-empty-p caption) "" "▲ ") caption)
-                             env)))))))
-     ((and exists (eq kind 'video))
-      (let* ((native (etaf-md--native-video-source path))
-             (grid (if native
-                       (etaf-md--media-grid-for-pixels
-                        (and (numberp (plist-get native :width))
-                             (numberp (plist-get native :height))
-                             (cons (plist-get native :width)
-                                   (plist-get native :height)))
-                        (- columns 2))
-                     (etaf-md--media-grid path kind (- columns 2))))
-             (card (funcall (plist-get env :video-card) path))
-             (poster
-              (etaf-node 'image
-                         (list :src path
-                               :columns (car grid)
-                               :rows (cdr grid)
-                               :adapter 'auto)
-                         nil)))
-        (cond
-         ((null native)
-          ;; No decoder: the poster card opens the system player as before.
-          (let ((no-ffmpeg (not (executable-find "ffmpeg"))))
-            (etaf-node 'column
-                       (list :width 'stretch :cross-align 'center :item-gap '(lh 0)
-                             :on-press open :role 'button :tab-index 0
-                             :pointer 'hand
-                             :help-echo (if no-ffmpeg
-                                            (format "%s（按 RET 调用系统播放器；安装 ffmpeg 可内嵌播放）" caption)
-                                          (format "%s（按 RET 播放）" caption)))
-                       (list
-                        (etaf-node 'box
-                                   (etaf-md--media-frame-border env)
-                                   (list poster))
-                        (etaf-md--caption-view
-                         (if no-ffmpeg
-                             (format "▶ %s　·　按 RET 播放（安装 ffmpeg 可内嵌播放）" caption)
-                           (format "▶ %s　·　按 RET 播放" caption))
-                         env)))))
-         ((funcall (plist-get env :video-active-p) (car card))
-          ;; Playing inline: RET toggles this card's playback.
-          (let ((handle (cdr card)))
-            (etaf-node 'column
-                       (list :width 'stretch :cross-align 'center :item-gap '(lh 0)
-                             :on-press (lambda ()
-                                         (etaf-video-toggle-playback handle))
-                             :role 'button :tab-index 0 :pointer 'hand
-                             :help-echo (format "%s（按 RET 播放/暂停）" caption))
-                       (list
-                        (etaf-node 'box
-                                   (etaf-md--media-frame-border env)
-                                   (list
-                                    (etaf-node 'etaf-video
-                                               (list :src path
-                                                     :columns (car grid)
-                                                     :rows (cdr grid)
-                                                     :mode 'image
-                                                     :autoplay t
-                                                     :handle handle)
-                                               nil)))
-                        (etaf-md--caption-view
-                         (format "▶ %s　·　按 RET 播放/暂停" caption)
-                         env)))))
-         (t
-          ;; A decoder is available, but decoding starts only when the
-          ;; reader asks for it: the card shows the poster until RET mounts
-          ;; the native player in place.
-          (let ((key (car card)))
-            (etaf-node 'column
-                       (list :width 'stretch :cross-align 'center :item-gap '(lh 0)
-                             :on-press (lambda ()
-                                         (etaf-md--activate-media
-                                          env 'video path
-                                          (lambda ()
-                                            (funcall (plist-get env :activate-video) key))))
-                             :role 'button :tab-index 0 :pointer 'hand
-                             :help-echo (format "%s（按 RET 内嵌播放）" caption))
-                       (list
-                        (etaf-node 'box
-                                   (etaf-md--media-frame-border env)
-                                   (list poster))
-                        (etaf-md--caption-view
-                         (format "▶ %s　·　按 RET 播放" caption)
-                         env))))))))
-     (t
-      (etaf-node 'column
-                 (list :width 'stretch :cross-align 'center :item-gap '(lh 0))
-                 (list
-                  (etaf-node 'box
-                             (list :border (list '(px 1) 'solid
-                                                 (etaf-md--env-color env :border))
-                                   :background-color (etaf-md--env-color env :panel)
-                                   :padding '((lh 1) (ch 2))
-                                   :on-press open :role 'button :tab-index 0
-                                   :pointer 'hand
-                                   :help-echo (format "%s（按 RET 打开）" url))
-                             (list
-                              (etaf-node 'text
-                                         (list :color (etaf-md--env-color env :muted))
-                                         (list (format "🖼 %s" caption)))
-                              (etaf-node 'text
-                                         (list :color (etaf-md--env-color env :faint))
-                                         (list (format "  %s" url)))))
-                  (etaf-md--caption-view caption env)))))))
+         (poster-raw (plist-get media-opts :poster))
+         (poster (when (and (stringp poster-raw) (not (string-empty-p poster-raw)))
+                   (if (etaf-md--remote-url-p poster-raw)
+                       (etaf-md-cache-image-path poster-raw)
+                     (etaf-md--absolute-media poster-raw env))))
+         (loop-opt (if (plist-member media-opts :loop)
+                       (and (plist-get media-opts :loop) t)
+                     :default))
+         (muted-opt (and (plist-get media-opts :muted) t))
+         (columns (max 12
+                       (or (plist-get env :width)
+                           (when-let* ((session (plist-get env :session)))
+                             (car (etaf-md--page-widths
+                                   session (etaf-md--read session :width))))
+                           92)))
+         (video-card (when (eq media-kind 'video)
+                       (when-let* ((fn (plist-get env :video-card)))
+                         (funcall fn source))))
+         (video-key (car video-card))
+         (video-handle (cdr video-card))
+         (video-playing (if (and (eq media-kind 'video)
+                                 video-key
+                                 (functionp (plist-get env :video-active-p)))
+                            (and playable
+                                 (funcall (plist-get env :video-active-p) video-key)
+                                 t)
+                          :uncontrolled))
+         (open-viewer-at
+          (lambda (&optional start-pos)
+            (etaf-md--activate-media
+             env media-kind target
+             (lambda ()
+               (let ((lb (plist-get env :open-lightbox))
+                     (lb-src (cond (cached-remote cached-remote)
+                                   ((not remote) path)
+                                   ((memq media-kind '(video audio)) url))))
+                 (unless (and lb-src (functionp lb)
+                              (funcall lb lb-src alt media-kind
+                                       (if (eq loop-opt :default)
+                                           (eq media-kind 'animation)
+                                         loop-opt)
+                                       start-pos))
+                   (if (and (not remote) path exists)
+                       (funcall (plist-get env :open-file) path)
+                     (funcall (plist-get env :open-url) url))))))))
+         (open-viewer (lambda () (funcall open-viewer-at nil)))
+         (open-external
+          (lambda ()
+            (etaf-md--activate-media
+             env media-kind target
+             (lambda ()
+               (if (and (not remote) path exists)
+                   (funcall (plist-get env :open-file) path)
+                 (funcall (plist-get env :open-url) url))))))
+         (on-toggle-play
+          (when (and (eq media-kind 'video) video-key)
+            (lambda ()
+              (etaf-md--activate-media
+               env 'video target
+               (lambda ()
+                 (let ((fn (or (plist-get env :toggle-video)
+                               (plist-get env :activate-video))))
+                   (when (functionp fn) (funcall fn video-key)))))))))
+    (etaf-node
+     'etaf-media-card
+     (append
+      (list :src source
+            :kind media-kind
+            :alt alt
+            :max-columns columns
+            :max-rows etaf-md-media-max-rows
+            :exists exists
+            :playable playable
+            :loop loop-opt
+            :muted muted-opt
+            :playing video-playing
+            :on-open-viewer open-viewer
+            :on-open-viewer-at open-viewer-at
+            :on-open-external open-external)
+      (when size (list :source-size size))
+      (when duration (list :duration duration))
+      (when poster (list :poster poster))
+      (when declared-width (list :width declared-width))
+      (when declared-height (list :height declared-height))
+      (when video-handle (list :handle video-handle))
+      (when on-toggle-play (list :on-toggle-play on-toggle-play)))
+     nil)))
 
 (defun etaf-md--caption-view (text env)
   "Return a caption View for TEXT in ENV."
@@ -762,6 +409,7 @@ bound the rendered grid to the document's declared display size."
 (declare-function etaf-md--card-env "etaf-md-model" (session env scope))
 (declare-function etaf-md--read "etaf-md-model" (session key))
 (declare-function etaf-md--write "etaf-md-model" (session key value))
+(declare-function etaf-video-player-open "etaf-video-player" (source &rest options))
 (declare-function etaf-md-outline "etaf-md-model" (session))
 (declare-function etaf-md-locate "etaf-md-model" (session index))
 (declare-function etaf-md--open-url "etaf-md-model" (session url))
@@ -880,12 +528,23 @@ renderer when nothing overrides it."
 (defun etaf-md--block-needs-width-p (block)
   "Return non-nil when BLOCK's own VDOM depends on available column width.
 Plain prose blocks (`paragraph', `heading', `list', `blockquote', `code-block')
-without nested tables or figures let Ebox reflow them from the outer reading
-measure without rebuilding their VDOM on resize."
+without nested tables, figures or standalone media let Ebox reflow them from
+the outer reading measure without rebuilding their VDOM on resize."
   (when (listp block)
     (let ((type (plist-get block :type)))
       (cond
        ((eq type 'table) t)
+       ((eq type 'html-block) t)
+       ((eq type 'paragraph)
+        (cl-some (lambda (child)
+                   (let ((ctype (plist-get child :type)))
+                     (or (eq ctype 'image)
+                         (eq ctype 'html)
+                         (and (eq ctype 'link)
+                              (cl-some (lambda (sub)
+                                         (memq (plist-get sub :type) '(image html)))
+                                       (plist-get child :children))))))
+                 (plist-get block :children)))
        ((etaf-md--figure-block-p block) t)
        ((eq type 'blockquote)
         (cl-some #'etaf-md--block-needs-width-p (plist-get block :children)))
@@ -1054,9 +713,11 @@ ETAF match unchanged siblings in place when blocks are inserted or removed."
 ;;; Media rendering
 ;;; ---------------------------------------------------------------------------
 
-(defconst etaf-md--table-image-max-rows 16
+(defcustom etaf-md-table-image-max-rows 16
   "Maximum character-row height for an image rendered inside a table cell.
-Keeps tall portrait images legible while preserving multi-row table density.")
+Keeps tall portrait images legible while preserving multi-row table density."
+  :type 'natnum
+  :group 'etaf-md)
 
 (defun etaf-md--table-image-view (node env)
   "Return the View of image NODE fitted inside its table cell in ENV.
@@ -1071,21 +732,23 @@ fall back to the clickable inline image chip until available."
          (path (cond (cached-remote cached-remote)
                      ((and (stringp url) (not remote))
                       (etaf-md--absolute-media url env))))
+         (kind (and path (etaf-md--media-kind path)))
          (exists (and path (file-exists-p path)
-                      (eq (etaf-md--media-kind path) 'image))))
+                      (memq kind '(image animation)))))
     (if (not exists)
         (etaf-md--inline-image-view node env)
       (let* ((cell-width (max 4 (or (plist-get env :table-cell-width)
                                     (plist-get env :width)
                                     24)))
              (natural (etaf-md--image-pixels path))
-             (pixels (etaf-md--media-target-pixels
-                      natural (plist-get node :width) (plist-get node :height)))
-             (grid (if (and (consp pixels)
-                            (numberp (car pixels))
-                            (numberp (cdr pixels)))
-                       (etaf-md--media-grid-cells
-                        pixels cell-width etaf-md--table-image-max-rows)
+             (cell (etaf-md--cell-metrics))
+             (grid (if (or natural (plist-get node :width) (plist-get node :height))
+                       (etaf-media-fit-grid
+                        natural cell-width etaf-md-table-image-max-rows
+                        :cell-width (car cell)
+                        :cell-height (cdr cell)
+                        :declared-width (plist-get node :width)
+                        :declared-height (plist-get node :height))
                      (cons (min cell-width 20) 8)))
              (cross (pcase (plist-get env :table-cell-align)
                       ('center 'center)
@@ -1099,11 +762,11 @@ fall back to the clickable inline image chip until available."
                   (lambda () (funcall (plist-get env :open-url) href))
                 (lambda ()
                   (etaf-md--activate-media
-                   env 'image path
+                   env kind path
                    (lambda ()
                      (let ((lb (plist-get env :open-lightbox)))
                        (unless (and (functionp lb)
-                                    (funcall lb path alt))
+                                    (funcall lb path alt kind))
                          (if (and (not remote) path)
                              (funcall (plist-get env :open-file) path)
                            (funcall (plist-get env :open-url) url))))))))))
@@ -1130,8 +793,8 @@ fall back to the clickable inline image chip until available."
 (defun etaf-md--render-media (kind node env)
   "Return the media View for NODE of KIND in ENV.
 Inline images render as a compact chip; table images render fitted inside
-their table cell without redundant borders; block images, videos and HTML
-media elements render as the full poster card with caption and activation."
+their table cell without redundant borders; block images, animations, videos
+and HTML media elements render through `etaf-media-card'."
   (pcase kind
     ('inline-image (etaf-md--inline-image-view node env))
     ('table-image (etaf-md--table-image-view node env))
@@ -1139,7 +802,8 @@ media elements render as the full poster card with caption and activation."
                             (plist-get node :alt)
                             env kind
                             (plist-get node :width)
-                            (plist-get node :height)))))
+                            (plist-get node :height)
+                            node))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Document
@@ -1236,29 +900,66 @@ inside the page gutters when the window narrows, without clipping."
          (idx (min (max 0 (or (plist-get lightbox :index) 0)) (max 0 (1- count))))
          (current (nth idx items)))
     (when current
-      (let ((src (plist-get current :src))
-            (caption (plist-get current :caption)))
+      (let* ((src (plist-get current :src))
+             (kind (or (plist-get current :kind) (etaf-media-kind src) 'image))
+             (caption (plist-get current :caption))
+             (size (or (plist-get current :source-size)
+                       (and (file-readable-p src) (etaf-md--image-pixels src))))
+             (loop-p (plist-get current :loop)))
         (etaf-node
          'etaf-media-viewer
-         (list :open t
-               :kind 'image
-               :src src
-               :source-size (etaf-md--image-pixels src)
-               :title (or caption (file-name-nondirectory src))
-               :subtitle (when (> count 1) (format "%d / %d" (1+ idx) count))
-               :caption caption
-               :on-close (lambda () (etaf-md--write session :lightbox nil))
-               :on-previous (when (> count 1)
-                              (lambda ()
-                                (etaf-md--write
-                                 session :lightbox
-                                 (list :items items :index (mod (1- idx) count)))))
-               :on-next (when (> count 1)
-                          (lambda ()
-                            (etaf-md--write
-                             session :lightbox
-                             (list :items items :index (mod (1+ idx) count))))))
+         (append
+          (list :open t
+                :kind kind
+                :src src
+                :title (or caption
+                           (if (etaf-doc-cache-http-url-p src)
+                               src
+                             (file-name-nondirectory src)))
+                :subtitle (when (> count 1) (format "%d / %d" (1+ idx) count))
+                :caption caption
+                :on-close (lambda () (etaf-md--write session :lightbox nil))
+                :on-previous (when (> count 1)
+                               (lambda ()
+                                 (etaf-md--write
+                                  session :lightbox
+                                  (list :items items :index (mod (1- idx) count)))))
+                :on-next (when (> count 1)
+                           (lambda ()
+                             (etaf-md--write
+                              session :lightbox
+                              (list :items items :index (mod (1+ idx) count))))))
+           (when size (list :source-size size))
+           (when-let* ((dur (plist-get current :duration)))
+             (list :duration dur))
+           (when-let* ((sp (plist-get lightbox :start-position)))
+             (list :start-position sp))
+          (when (and (eq kind 'video) (display-graphic-p) (not noninteractive))
+            (list :audio (not (plist-get current :muted))))
+          (when (and (eq kind 'video) (locate-library "etaf-video-player"))
+            (list :on-open-player
+                  (lambda (media-src pos)
+                    (etaf-md--write session :lightbox nil)
+                    (require 'etaf-video-player nil t)
+                    (when (fboundp 'etaf-video-player-open)
+                      (etaf-video-player-open media-src :start (or pos 0))))))
+          (when (or loop-p (eq kind 'animation)) (list :loop t)))
          nil)))))
+
+(etaf-define-component etaf-md--overlay-layer (&key session env)
+  "Isolated overlay host subscribing to `:link-preview' and `:lightbox'.
+Keeps opening, closing and gallery navigation in `etaf-media-viewer' from
+re-rendering the enclosing Markdown document."
+  :render
+  (let* ((preview (etaf-md--read session :link-preview))
+         (lightbox (etaf-md--read session :lightbox))
+         (children (delq nil
+                         (list (when preview
+                                 (etaf-md--link-preview-card session preview env))
+                               (when lightbox
+                                 (etaf-md--lightbox-view session lightbox))))))
+    (when children
+      (etaf-node 'fragment nil children))))
 
 (defun etaf-md--measured-column (width cell-width views &optional key)
   "Return a centered column of VIEWS capped at WIDTH cells.
@@ -1317,8 +1018,6 @@ unrelated block edits never create spurious damage outside the edited block."
          (items (plist-get structure :items))
          (block-views (plist-get structure :views))
          (footnotes (plist-get structure :footnotes))
-         (preview (etaf-md--read session :link-preview))
-         (lightbox (etaf-md--read session :lightbox))
          (cell-width (or (plist-get (ignore-errors (etaf-display-metrics)) :char-width)
                          (frame-char-width)))
          (hero-box (etaf-md--memoized-hero session meta env))
@@ -1353,11 +1052,12 @@ unrelated block edits never create spurious damage outside the edited block."
              (list (etaf-md--measured-view width cell-width
                                            fn-view
                                            'etaf-md-footnotes)))))
-         (overlays (delq nil
-                         (list (when preview
-                                 (etaf-md--link-preview-card session preview env))
-                               (when lightbox
-                                 (etaf-md--lightbox-view session lightbox)))))
+         (overlay-layer
+          (etaf-node 'etaf-md--overlay-layer
+                     (list :key 'etaf-md-overlays
+                           :session session
+                           :env env)
+                     nil))
          (reading-column
           (etaf-node 'column
                      (list :width 'stretch
@@ -1387,7 +1087,7 @@ unrelated block edits never create spurious damage outside the edited block."
                                    (_ 'release)))))
                        (when background
                          (list :background-color background)))
-               (cons reading-column overlays))))
+               (list reading-column overlay-layer))))
 
 (provide 'etaf-md-views)
 ;;; etaf-md-views.el ends here

@@ -14,7 +14,8 @@
 | `e` / `o` | `etaf-md-goto-source` | 从预览当前位置反向跳回源文档对应行 |
 | `v` | `etaf-md-toggle-split` | 在单窗全宽阅读与「左源码 + 右预览」双栏对照间切换 |
 | `f` | `etaf-md-follow-scroll` | 开关按比例同步的源窗口滚动跟随 |
-| `RET`、鼠标左键 | *（页内控件激活）* | 激活光标下的链接或图片；播放、暂停视频 |
+| `RET`、鼠标左键 | *（页内控件激活）* | 激活链接；静图/动图打开悬浮大窗；视频点击页内播停、`RET`/`f` 弹窗放大播放 |
+| `SPC` *（媒体卡片内）* | *（卡片局部热键）* | 切换 GIF / WebP 动图、视频或音频的页内播停（卡片外保持普通翻页） |
 | `g` / `r` | `etaf-md-reload` | 重新读取文件并重画 |
 | `t` | `etaf-md-cycle-theme` | 轮换配色（暗色、亮色、sepia、随主题 `auto`） |
 | `[` / `]` | `etaf-md-narrower` / `etaf-md-wider` | 把最大阅读宽度收窄 / 加宽四列 |
@@ -59,7 +60,12 @@
 
 `etaf-md-create` 用 `:flavor` 选方言：`etaf`（默认）打开 GFM 加上 ETAF 扩展与 front matter，`gfm` 打开 GitHub 扩展与 front matter，`commonmark` 只按核心规范解析，也可以传一个特性 plist，例如 `(:tables t :task-lists nil)`，逐个开关扩展。
 
-图片语法和 HTML 的 `<img>`、`<video>` 标签渲染成媒体卡。相对路径相对文档所在目录解析（`file://` URI 同样按本地文件解析）。本地图片走 ETAF 的图片 Host；本地视频先显示一张海报（首帧，同样走图片 Host），按 `RET` 或点一下就把原生视频组件挂上去，就地播放。播放中再按一次切换播放与暂停，不用离开 Emacs。`exec-path` 里没有 ffmpeg 时，卡片保留海报，按 `RET` 用系统默认播放器打开。当 `etaf-md-remote-images` 为非 nil（默认）时，远程 HTTP(S) 图片会在预览挂载后异步拉取到有上限的本地磁盘缓存（`etaf-md-cache-max-bytes`）并就地刷成实图；拉取前或关闭该选项时显示带标注的占位卡，激活它打开链接。文件丢失或读不出来时显示占位卡，不会报错。
+图片语法（`![](...)`）和 HTML 的 `<img>`、`<video>`、`<audio>` 标签（支持 nested `<source src="...">` 及 `poster`、`width`、`height`、`loop`、`muted`、`controls`）统一渲染为现代化的 `etaf-media-card`。相对路径按文档所在目录解析（`file://` URI 同样按本地文件解析）。鼠标移入或焦点进入卡片时，在固定 1 行控制坞中按需呈现简洁 SVG 图标按钮：
+
+- **静图与 GIF / WebP 动图**：点击画面或按 `RET` 打开居中深色 `etaf-posframe` 悬浮媒体查看器（支持缩放 `+`/`-`/`0`/`1` 与混排画廊 `←`/`→` 翻页；动图在图形端默认可见时原地自动循环播放，按 `SPC` 或点击 hover 暂停图标切换页内播停，大窗内支持 `,` / `.` 逐帧步进与 `s` 变速）。
+- **本地与远程 HTTP(S) 视频**：静置封面带居中半透明播放徽标与时长胶囊（本地视频未指定 `poster` 时自动缓存提取首帧 JPEG）；点击画面或按 `SPC` 就地页内播停并呈现完整播放条（进度拖拽、静音、倍速、实时时钟，移出鼠标后收敛为底部细进度线）；点击放大图标或按 `RET`/`f` 弹出 `etaf-posframe` 大窗并自动从当前秒数无缝续播。文档内同时只解码一路页内视频；启动另一张视频卡或打开大窗时，前一路自动停止。
+- **音频（`<audio>` 或 `.mp3`/`.wav`/`.ogg`/`.flac`/`.m4a`）**：渲染为简洁的行内胶囊播放器（实时 `ffplay` 播停、可拖拽进度条与静音切换），支持按 `RET` 或放大图标在大窗展开。
+- **远程媒体**：远程 HTTP(S) 图片、动图及 `<video poster="https://...">` 封面在挂载后异步缓存到本地目录（`etaf-md-remote-images`、`etaf-md-cache-max-bytes`；静图上限 5 MiB，动图上限 16 MiB）并就地重绘；远程 HTTP(S) 视频直接流式播放，不写入图片缓存。`exec-path` 里没有 ffmpeg 时，视频卡保留海报/链接回退，按 `RET` 外部打开。文件缺失或不可读时显示占位卡，不会报错。
 
 ## 配色与版面
 
@@ -77,7 +83,7 @@
 
 ## 定制
 
-十五项设置覆盖按键、外观、独立目录侧窗位置与宽度、工作区安全门禁与磁盘缓存；其余版面细节都由文档和 frame 决定。
+十七项设置覆盖按键、外观、媒体高度上限、独立目录侧窗位置与宽度、工作区安全门禁与磁盘缓存；其余版面细节都由文档和 frame 决定。
 
 | 设置 | 默认值 | 作用 |
 | --- | --- | --- |
@@ -93,7 +99,9 @@
 | `etaf-md-allow-local-read` | `t` | 是否允许只读活文档组件（`include`、`code-ref`、`project-tree`、`git-log`、`git-diff`）在工作区根内读盘。 |
 | `etaf-md-allow-actions` | `ask` | 控制可执行 `run` 块策略：`ask` 执行前确认、`t` 直接运行、`nil` 彻底禁用。 |
 | `etaf-md-interactive-checkbox` | `t` | 点击或在 GFM 任务复选框上按 `RET` 时，将 `[ ]` / `[x]` 写回源文件。 |
-| `etaf-md-media-lightbox` | `auto` | 本地图片激活后是否使用页内灯箱查看（`auto` 图形端启用、`t` 总是启用、`nil` 交给系统打开）。 |
+| `etaf-md-media-lightbox` | `auto` | 媒体（图片、动图、视频、音频）放大时是否启用 `etaf-media-viewer` 悬浮查看器（`auto` 图形端启用、`t` 总是启用、`nil` 交给系统打开）。 |
+| `etaf-md-media-max-rows` | `34` | 独立媒体卡片的最大字符行数上限。 |
+| `etaf-md-table-image-max-rows` | `16` | Markdown 表格单元格内图片的最大字符行数上限。 |
 | `etaf-md-remote-images` | `t` | 非 nil 时在挂载的预览中异步下载并缓存远程 HTTP(S) 图片；无界面 `etaf-md-create` 永不发起网络请求。 |
 | `etaf-md-cache-max-bytes` | 100 MiB | 图表、二维码与远程图片磁盘缓存的软上限，超限时在空闲时按 LRU 淘汰最久未用的文件。 |
 
@@ -117,7 +125,7 @@
 把 `etaf-md` 嵌进阅读器、网页视图或知识库应用时，往往不想把每次点击都直接丢给系统浏览器或默认播放器。给 `etaf-md-create` 传入 `:on-link` 和 `:on-media` 就能拦截这两类激活事件：
 
 - `:on-link` 接收 `(url)`，适合做站内路由、自定义协议分流或记录浏览历史；
-- `:on-media` 接收 `(kind path)`，其中 `kind` 为符号 `image` 或 `video`，`path` 是解析后的本地绝对路径或远程 URL，适合接入自定义灯箱看图或外部播放队列。
+- `:on-media` 接收 `(kind path)`，其中 `kind` 为符号 `image`、`animation`、`video` 或 `audio`，`path` 是解析后的本地绝对路径或远程 URL，适合接入自定义媒体查看器或外部播放队列。
 
 两个回调都按返回值决定后续动作：返回非 nil 表示应用已经处理完，不再触发默认行为；返回 nil 则原样回退到 `etaf-md` 内置的锚点跳转、打开文件/浏览器或内嵌视频播放。下面这段代码可以直接求值试跑：
 
@@ -144,6 +152,6 @@
 - **跳标题跳到了同一个词的别处。** 标题跳转是在行首找到渲染后的标题文字，按目录顺序找。文字相同的两个标题按顺序匹配；如果某个段落恰好也以同样的字在行首开头，可能先匹配到它。
 - **图片显示成点阵或者彩色方块网格。** 当前 frame 对这个文件没有可用的图形支持，Ebox 退回了终端转换器；装上 ffmpeg 能让终端渲染好一些，或者换到图形 frame 里看。
 - **视频用系统播放器打开，没在原地播。** `exec-path` 上没有 ffmpeg，卡片保留了海报回退。
-- **播放完的视频按 `RET` 会从头再来。** 播完的视频没有暂停状态可恢复，下一次按下就是重播；在那之前画布上留着最后一帧，短片可能在下次按键之前就播完了。
+- **播放完的视频按 `SPC` 会从头再来。** 播完的视频没有暂停状态可恢复，下一次按 `SPC` 即重播；在 `<video>` 标签上加 `loop` 可持续循环播放。
 - **换主题后共享组件没重画。** 预览只给自己的子树发布配色，外层的应用保持它自己的主题上下文。
 - **Mermaid 图表或 `$$` 公式仍显示源码。** 运行 `M-x etaf-install-doctor`（或求值 `(etaf-md-doctor)`）查看 `typeset-native` 是否就绪。执行 `M-x etaf-install-native`（选择 `etaf-md`，或在 `M-x etaf-install-manage` 中按 `n`）即可一键下载校验预编译 QuickJS + Pele + MathJax 原生渲染模块到 `~/.cache/emacs-taf/native/` 并即时生效（无需浏览器、Node.js 或本地编译器，架构借鉴 [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)）；源码检出开发者仍可用 `make native-build` 本地编译。

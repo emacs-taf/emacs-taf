@@ -66,25 +66,34 @@ Never touches the network or filesystem, so it is safe during render."
   (etaf-doc-cache-image-path url))
 
 (defun etaf-md-cache--extract-block-urls (block)
-  "Return unique HTTP(S) image URLs referenced inside parsed BLOCK."
+  "Return unique HTTP(S) image and poster URLs referenced inside parsed BLOCK.
+Remote video URLs are excluded so videos stream directly instead of filling
+the image cache."
   (let ((urls nil))
     (cl-labels
         ((maybe (url)
-           (when (etaf-doc-cache-http-url-p url)
+           (when (and (etaf-doc-cache-http-url-p url)
+                      (not (etaf-doc-cache-video-url-p url)))
              (push (string-trim url) urls)))
+         (extract-html (text)
+           (let ((pos 0)
+                 (case-fold-search t))
+             (while (string-match "<img\\b[^>]*\\bsrc=[\"']\\(https?://[^\"']+\\)[\"']"
+                                  text pos)
+               (maybe (match-string 1 text))
+               (setq pos (match-end 0)))
+             (setq pos 0)
+             (while (string-match "<video\\b[^>]*\\bposter=[\"']\\(https?://[^\"']+\\)[\"']"
+                                  text pos)
+               (maybe (match-string 1 text))
+               (setq pos (match-end 0)))))
          (walk-inline (node)
            (when (and (listp node) (keywordp (car node)))
              (pcase (plist-get node :type)
                ('image
                 (maybe (plist-get node :url)))
                ('html
-                (let ((text (or (plist-get node :text) ""))
-                      (pos 0)
-                      (case-fold-search t))
-                  (while (string-match "<img\\b[^>]*\\bsrc=[\"']\\(https?://[^\"']+\\)[\"']"
-                                       text pos)
-                    (maybe (match-string 1 text))
-                    (setq pos (match-end 0))))))
+                (extract-html (or (plist-get node :text) ""))))
              (dolist (child (plist-get node :children))
                (walk-inline child))))
          (walk-block (b)
@@ -93,13 +102,7 @@ Never touches the network or filesystem, so it is safe during render."
                ((or 'paragraph 'heading)
                 (dolist (ch (plist-get b :children)) (walk-inline ch)))
                ('html-block
-                (let ((text (or (plist-get b :text) ""))
-                      (pos 0)
-                      (case-fold-search t))
-                  (while (string-match "<img\\b[^>]*\\bsrc=[\"']\\(https?://[^\"']+\\)[\"']"
-                                       text pos)
-                    (maybe (match-string 1 text))
-                    (setq pos (match-end 0)))))
+                (extract-html (or (plist-get b :text) "")))
                ((or 'blockquote 'container 'list-item)
                 (dolist (ch (plist-get b :children)) (walk-block ch)))
                ('list

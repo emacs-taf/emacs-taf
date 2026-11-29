@@ -79,7 +79,8 @@ without prompting, and `nil' disables execution altogether."
   :group 'etaf-md)
 
 (defcustom etaf-md-media-lightbox 'auto
-  "Whether activating a local image opens the in-buffer media lightbox."
+  "Whether activating media opens the in-buffer `etaf-media-viewer' lightbox.
+Applies uniformly to images, animated GIF/WebP and playable videos."
   :type '(choice (const :tag "On graphical frames" auto)
                  (const :tag "Always use lightbox" t)
                  (const :tag "Open externally" nil))

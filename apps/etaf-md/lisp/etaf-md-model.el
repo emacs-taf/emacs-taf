@@ -17,6 +17,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-doc)
 (require 'etaf-md-cache)
@@ -2173,8 +2174,8 @@ that heading in the opened preview."
 
 (defun etaf-md--open-media (session kind path)
   "Ask SESSION's `:on-media' callback to handle media PATH of KIND.
-KIND is `image' or `video'.  Return non-nil when the callback handled the
-activation, or nil to run the default media action."
+KIND is `image', `animation' or `video'.  Return non-nil when the callback
+handled the activation, or nil to run the default media action."
   (when-let* ((handler (plist-get session :on-media)))
     (funcall handler kind path)))
 
@@ -2301,44 +2302,107 @@ frame, so FRAME nil reads that frame."
     (cons (face-attribute 'default :foreground)
           (face-attribute 'default :background))))
 
-(defun etaf-md--collect-gallery-images (session)
-  "Collect local/cached image items in SESSION for the media lightbox."
+(defun etaf-md--gallery-html-attr (tag name)
+  "Return HTML attribute NAME value from TAG, or nil."
+  (let ((case-fold-search t))
+    (cond
+     ((string-match (format "\\b%s[ \t]*=[ \t]*[\"']\\([^\"']*\\)[\"']" name) tag)
+      (match-string 1 tag))
+     ((string-match (format "\\b%s[ \t]*=[ \t]*\\([^ \t\n\r\"'=<>`/]+\\)" name) tag)
+      (match-string 1 tag)))))
+
+(defun etaf-md--gallery-video-playable-p ()
+  "Return non-nil when `etaf-media-viewer' can decode videos in this session."
+  (or (and (fboundp 'etaf-video-available-p) (etaf-video-available-p))
+      (and (executable-find "ffmpeg") t)))
+
+(defun etaf-md--collect-gallery-media (session)
+  "Collect viewable image, animation and video items in SESSION for lightbox."
   (let ((dir (or (plist-get session :dir) default-directory))
+        (video-ok (etaf-md--gallery-video-playable-p))
         (items nil)
         (seen (make-hash-table :test #'equal)))
     (cl-labels
-        ((add (url caption)
-           (when (stringp url)
-             (let* ((remote (etaf-md--remote-url-p url))
-                    (path (if remote
-                              (etaf-md-cache-image-path url)
-                            (expand-file-name
-                             (if (string-prefix-p "file://" url) (substring url 7) url)
-                             dir))))
-               (when (and path (file-readable-p path)
-                          (eq (etaf-md--media-kind path) 'image)
-                          (not (gethash path seen)))
-                 (puthash path t seen)
-                 (push (list :src path
-                             :caption (or (and (stringp caption) (not (string-empty-p caption)) caption)
-                                          (file-name-nondirectory path)))
-                       items)))))
-         (add-html-imgs (text)
+        ((add (url caption &optional declared-kind loop-p)
+           (when (and (stringp url) (not (string-empty-p (string-trim url))))
+             (let* ((clean (string-trim url))
+                    (remote (etaf-md--remote-url-p clean))
+                    (hint-kind (if (eq declared-kind 'video)
+                                   'video
+                                 (etaf-media-kind clean)))
+                    (cached (and remote (not (eq hint-kind 'video))
+                                 (etaf-md-cache-image-path clean)))
+                    (target (cond
+                             (cached cached)
+                             ((not remote)
+                              (expand-file-name
+                               (if (string-prefix-p "file://" clean)
+                                   (substring clean 7)
+                                 clean)
+                               dir))
+                             ((and (eq hint-kind 'video)
+                                   (etaf-doc-cache-http-url-p clean)
+                                   video-ok)
+                              clean)))
+                    (probe (and target (etaf-media-probe target :kind declared-kind)))
+                    (kind (and probe (plist-get probe :kind)))
+                    (ready (and probe
+                                (cond
+                                 ((memq kind '(image animation))
+                                  (plist-get probe :exists))
+                                 ((eq kind 'audio)
+                                  (or (plist-get probe :exists)
+                                      (plist-get probe :remote)))
+                                 ((eq kind 'video)
+                                  (and video-ok
+                                       (or (plist-get probe :exists)
+                                           (plist-get probe :remote))))))))
+               (when (and ready target (not (gethash target seen)))
+                 (puthash target t seen)
+                 (let ((size (when (and (plist-get probe :width)
+                                        (plist-get probe :height))
+                               (cons (plist-get probe :width)
+                                     (plist-get probe :height))))
+                       (dur (plist-get probe :duration)))
+                   (push (append
+                          (list :kind kind
+                                :src target
+                                :caption (or (and (stringp caption)
+                                                  (not (string-empty-p caption))
+                                                  caption)
+                                             (if (plist-get probe :remote)
+                                                 target
+                                               (file-name-nondirectory target))))
+                          (when size (list :source-size size))
+                          (when dur (list :duration dur))
+                          (when loop-p (list :loop t)))
+                         items))))))
+         (add-html-media (text)
            (when (stringp text)
              (let ((pos 0) (case-fold-search t))
-               (while (string-match "<img\\b[^>]*>" text pos)
-                 (let ((tag (match-string 0 text)))
-                   (setq pos (match-end 0))
-                   (when (string-match "\\bsrc[ \t]*=[ \t]*\\(?:[\"']\\([^\"']*\\)[\"']\\|\\([^ \t\n\r\"'=<>`/]+\\)\\)" tag)
-                     (let ((src (or (match-string 1 tag) (match-string 2 tag)))
-                           (alt (when (string-match "\\balt[ \t]*=[ \t]*[\"']\\([^\"']*\\)[\"']" tag)
-                                  (match-string 1 tag))))
-                       (add src alt))))))))
+               (while (string-match "<\\(img\\|video\\|audio\\)\\b[^>]*>" text pos)
+                 (let* ((tag (match-string 0 text))
+                        (is-video (string-match-p "\\`<video\\b" tag))
+                        (is-audio (string-match-p "\\`<audio\\b" tag))
+                        (tag-end (match-end 0))
+                        (src (or (etaf-md--gallery-html-attr tag "src")
+                                 (when (and (or is-video is-audio)
+                                            (string-match "<source\\b[^>]*>" text tag-end))
+                                   (etaf-md--gallery-html-attr (match-string 0 text) "src"))))
+                        (alt (or (etaf-md--gallery-html-attr tag "alt")
+                                 (etaf-md--gallery-html-attr tag "title")))
+                        (loop-p (and (or is-video is-audio)
+                                     (string-match-p
+                                      "\\bloop\\b"
+                                      (replace-regexp-in-string "\"[^\"]*\"\\|'[^']*'" "" tag)))))
+                   (setq pos tag-end)
+                   (when src
+                     (add src alt (cond (is-video 'video) (is-audio 'audio)) loop-p)))))))
          (walk-inline (node)
            (when (and (listp node) (keywordp (car node)))
              (pcase (plist-get node :type)
                ('image (add (plist-get node :url) (plist-get node :alt)))
-               ('html (add-html-imgs (plist-get node :text))))
+               ('html (add-html-media (plist-get node :text))))
              (dolist (ch (plist-get node :children)) (walk-inline ch))))
          (walk-block (b)
            (when (and (listp b) (keywordp (car b)))
@@ -2348,7 +2412,7 @@ frame, so FRAME nil reads that frame."
                ((or 'paragraph 'heading)
                 (dolist (ch (plist-get b :children)) (walk-inline ch)))
                ('html-block
-                (add-html-imgs (plist-get b :text)))
+                (add-html-media (plist-get b :text)))
                ('table
                 (dolist (cell (plist-get b :header))
                   (dolist (ch cell) (walk-inline ch)))
@@ -2369,28 +2433,63 @@ frame, so FRAME nil reads that frame."
         (walk-block (plist-get entry :block))))
     (nreverse items)))
 
-(defun etaf-md--open-lightbox (session path &optional caption)
-  "Open SESSION's in-buffer `etaf-media-viewer' lightbox at image PATH."
+(defun etaf-md--open-lightbox (session path &optional caption kind loop-p start-position)
+  "Open SESSION's floating `etaf-media-viewer' at media PATH.
+Supports `image', `animation', `audio' and playable local or remote `video'.
+Optional START-POSITION seconds resumes video/audio playback seamlessly.
+Entering the viewer clears any active inline video so audio and decoding do
+not clash."
   (let* ((buf (and session (plist-get session :buffer)))
          (win (and (buffer-live-p buf) (get-buffer-window buf t)))
          (frame (and (window-live-p win) (window-frame win)))
          (use-lb (pcase etaf-md-media-lightbox
                    ('t t)
                    ('auto (display-graphic-p frame))
-                   (_ nil))))
-    (when (and use-lb
-               (buffer-live-p buf)
-               (stringp path) (file-readable-p path))
-      (let* ((items (etaf-md--collect-gallery-images session))
+                   (_ nil)))
+         (probe (and (stringp path) (etaf-media-probe path :kind kind)))
+         (eff-kind (or kind (and probe (plist-get probe :kind)) 'image))
+         (can-open (and use-lb
+                        (buffer-live-p buf)
+                        (stringp path)
+                        (pcase eff-kind
+                          ('video (and (etaf-md--gallery-video-playable-p)
+                                       (or (file-readable-p path)
+                                           (etaf-doc-cache-http-url-p path))))
+                          ('audio (or (file-readable-p path)
+                                      (etaf-doc-cache-http-url-p path)))
+                          (_ (file-readable-p path))))))
+    (when can-open
+      ;; Pause/unmount any active inline video before launching floating viewer.
+      (when-let* ((vref (etaf-md--ref session :video-active)))
+        (when (etaf-value vref)
+          (etaf-set-value vref nil)))
+      (let* ((items (etaf-md--collect-gallery-media session))
+             (size (when (and probe (plist-get probe :width) (plist-get probe :height))
+                     (cons (plist-get probe :width) (plist-get probe :height))))
+             (dur (and probe (plist-get probe :duration)))
              (idx (or (cl-position path items
                                    :key (lambda (it) (plist-get it :src))
                                    :test #'equal)
                       (progn
-                        (setq items (append items
-                                            (list (list :src path
-                                                        :caption (or caption (file-name-nondirectory path))))))
+                        (setq items
+                              (append items
+                                      (list (append
+                                             (list :kind eff-kind
+                                                   :src path
+                                                   :caption (or (and (stringp caption)
+                                                                     (not (string-empty-p caption))
+                                                                     caption)
+                                                                (if (etaf-doc-cache-http-url-p path)
+                                                                    path
+                                                                  (file-name-nondirectory path))))
+                                             (when size (list :source-size size))
+                                             (when dur (list :duration dur))
+                                             (when loop-p (list :loop t))))))
                         (1- (length items))))))
-        (etaf-md--write session :lightbox (list :items items :index idx))
+        (etaf-md--write session :lightbox
+                        (append (list :items items :index idx)
+                                (when (and (numberp start-position) (> start-position 0))
+                                  (list :start-position (float start-position)))))
         t))))
 
 (defun etaf-md--base-env-inputs (session)
@@ -2448,8 +2547,9 @@ when mounted) without double-subscribing to `:viewport-width'."
         :on-toggle-task (when etaf-md-interactive-checkbox
                           (lambda (block item idx)
                             (etaf-md-assets-toggle-task session block item idx)))
-        :open-lightbox (lambda (path &optional caption)
-                         (etaf-md--open-lightbox session path caption))
+        :open-lightbox (lambda (path &optional caption kind loop-p start-position)
+                         (etaf-md--open-lightbox
+                          session path caption kind loop-p start-position))
         :link-hover (plist-get session :link-hover)
         :heading-underline (plist-get session :heading-underline)
         :open-media (lambda (kind path) (etaf-md--open-media session kind path))
@@ -2458,12 +2558,14 @@ when mounted) without double-subscribing to `:viewport-width'."
         :alert-labels etaf-md--alert-labels
         :video-active-p
         (lambda (key)
-          (member key (etaf-md--read session :video-active)))
+          (equal key (etaf-md--read session :video-active)))
         :activate-video
         (lambda (key)
-          (etaf-set-value
-           (etaf-md--ref session :video-active)
-           (cons key (etaf-md--read session :video-active))))
+          (etaf-set-value (etaf-md--ref session :video-active) key))
+        :toggle-video
+        (lambda (key)
+          (let ((ref (etaf-md--ref session :video-active)))
+            (etaf-set-value ref (if (equal key (etaf-value ref)) nil key))))
         :footnote-jump (lambda (label) (etaf-md--jump-footnote session label))
         :footnote-ref #'etaf-md--footnote-ref
         :footnote-back (lambda (label) (etaf-md--jump-footnote-back session label))
