@@ -78,6 +78,10 @@
 | [`etaf-video-ffmpeg-program`](native-video.md#variable-etaf-video-ffmpeg-program) | 用于解码视频的 ffmpeg 可执行文件的名字或绝对路径。 |
 | [`etaf-video-ffplay-program`](native-video.md#variable-etaf-video-ffplay-program) | 用于音频的 ffplay 可执行文件的名字或绝对路径。 |
 | [`etaf-video-ffprobe-program`](native-video.md#variable-etaf-video-ffprobe-program) | 用于元数据的 ffprobe 可执行文件的名字或绝对路径。 |
+| [`etaf-media-image-extensions`](native-video.md#variable-etaf-media-image-extensions) | `etaf-media` 识别的标准小写图片扩展名列表。 |
+| [`etaf-media-video-extensions`](native-video.md#variable-etaf-media-video-extensions) | `etaf-media` 识别的标准小写视频扩展名列表。 |
+| [`etaf-media-audio-extensions`](native-video.md#variable-etaf-media-audio-extensions) | `etaf-media` 识别的标准小写音频扩展名列表。 |
+| [`etaf-media-autoplay-animations`](native-video.md#variable-etaf-media-autoplay-animations) | `etaf-animated-image` 挂载且可见时是否默认自动播放。 |
 | [`etaf-video-driver`](applications.md#variable-etaf-video-driver) | 由 `etaf-media` 注册的可选视频播放驱动 plist，供 `etaf-ui` 等解耦消费者读取。 |
 
 ## 浮层
@@ -87,6 +91,10 @@
 | [`etaf-pip-frame-backend`](applications.md#variable-etaf-pip-frame-backend) | 供 `etaf-pip-open` 使用的可选子 frame 宿主后端 plist；加载 `etaf-posframe` 时自动安装统一池。 |
 | [`etaf-ui-modal-host-function`](ui-overlays.md#variable-etaf-ui-modal-host-function) | 可选的居中模态子 frame 宿主回调；加载 `etaf-posframe` 时自动安装。 |
 | [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | 图形显示下居中的 `etaf-dialog` 是否投射到真实浮动子 frame；默认 nil（buffer 内渲染）。 |
+| [`etaf-ui-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-ui-media-use-posframe) | 图形显示下 `etaf-media-viewer` 与 `etaf-media-open` 是否在居中 `etaf-posframe` 子 frame 中展示；默认 t。 |
+| [`etaf-ui-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-ui-media-viewer-theme) | `etaf-media-viewer` 与 `etaf-media-open` 的配色模式（`auto` 随当前主题，或 `dark` / `light`）；默认 `auto`。 |
+| [`etaf-ui-media-card-frame-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-frame-padding) | `etaf-media-card` 中 1px 细框与视觉媒体画面之间的默认四边对称像素间隙；默认 2。 |
+| [`etaf-ui-media-card-audio-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-audio-padding) | `etaf-media-card` 渲染行内音频卡片的默认 Ebox `:padding` 规格；默认 `'((px 8) (ch 2))`。 |
 
 ## 图标
 

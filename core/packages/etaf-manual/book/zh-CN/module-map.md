@@ -98,10 +98,12 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
 | `etaf-media/lisp/etaf-media-source.el` | 视频源归一化、探测与帧过滤 | — |
+| `etaf-media/lisp/etaf-media-probe.el` | 统一媒体探测（`image`/`animation`/`video`/`audio`）、文件头尺寸读取与等比网格适配 | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-audio.el` | 播放会话的音频侧车 | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-mpv.el` | 可选的跨平台 `libmpv` 播放后端与原生模块加载器 | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-session.el` | 播放会话：帧生产者、侧车与定时器 | `etaf-media-source.el`、`etaf-media-audio.el`、`etaf-media-mpv.el` |
-| `etaf-media/lisp/etaf-media-video.el` | `etaf-video` 组件、句柄表与 ETAF 钩子注册 | `etaf-media-source.el`、`etaf-media-session.el`、`etaf-media-audio.el`、`etaf-media-mpv.el`、ETAF、Ebox |
+| `etaf-media/lisp/etaf-media-animation.el` | `etaf-animated-image` 动图组件（GIF/WebP 播放、视口/遮挡门控与句柄控制） | `etaf-media-probe.el`、ETAF、Ebox |
+| `etaf-media/lisp/etaf-media-video.el` | `etaf-video` 组件、句柄表与 ETAF 驱动/钩子注册 | `etaf-media-source.el`、`etaf-media-probe.el`、`etaf-media-session.el`、`etaf-media-animation.el`、`etaf-media-audio.el`、`etaf-media-mpv.el`、ETAF、Ebox |
 | `etaf-posframe/lisp/etaf-posframe-pool.el` | 共享图形子 frame 复用池（同时服务面板与 `etaf-pip-open`）、主题派生与选项 | ETAF、ETAF UI、Posframe |
 | `etaf-posframe/lisp/etaf-posframe-panel.el` | 面板渲染、边框、悬停/焦点追踪与生命周期 | `etaf-posframe-pool.el` |
 | `etaf-posframe/lisp/etaf-posframe-layout.el` | 实时缩放、锚点与偏移落位、堆叠与拖拽 | `etaf-posframe-pool.el`、`etaf-posframe-panel.el` |
@@ -143,7 +145,8 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 | `lisp/etaf-ui-table.el` | table 与 list | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-data.el` | data grid 与 pagination | `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-advanced.el` | date picker、tree、calendar 与 command palette | `lisp/etaf-ui-input.el`、`lisp/etaf-ui-navigation.el`、`lisp/etaf-ui-surface.el`、`lisp/etaf-ui-table.el` |
-| `lisp/etaf-ui-media.el` | media viewer | `lisp/etaf-ui-icon.el`、`lisp/etaf-ui-selection.el`、`lisp/etaf-ui-surface.el` |
+| `lisp/etaf-ui-media.el` | 媒体查看器（`image`、`animation`、`video`、`audio`） | `lisp/etaf-ui-icon.el`、`lisp/etaf-ui-selection.el`、`lisp/etaf-ui-surface.el` |
+| `lisp/etaf-ui-media-card.el` | 统一行内媒体卡片（`etaf-media-card`） | `lisp/etaf-ui-style.el`、`lisp/etaf-ui-media.el` |
 | `lisp/etaf-ui-reactions.el` | reactions | `lisp/etaf-ui-icon.el`、`lisp/etaf-ui-surface.el` |
 | `lisp/etaf-ui-window.el` | window chrome、window controls、resizable panel 与 pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | tile grid | `lisp/etaf-ui-basic.el` |

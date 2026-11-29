@@ -78,6 +78,10 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-video-ffmpeg-program`](native-video.md#variable-etaf-video-ffmpeg-program) | Name or absolute path of the ffmpeg executable used to decode video. |
 | [`etaf-video-ffplay-program`](native-video.md#variable-etaf-video-ffplay-program) | Name or absolute path of the ffplay executable used for audio. |
 | [`etaf-video-ffprobe-program`](native-video.md#variable-etaf-video-ffprobe-program) | Name or absolute path of the ffprobe executable used for metadata. |
+| [`etaf-media-image-extensions`](native-video.md#variable-etaf-media-image-extensions) | Canonical lowercase image file extensions recognized by `etaf-media`. |
+| [`etaf-media-video-extensions`](native-video.md#variable-etaf-media-video-extensions) | Canonical lowercase video file extensions recognized by `etaf-media`. |
+| [`etaf-media-audio-extensions`](native-video.md#variable-etaf-media-audio-extensions) | Canonical lowercase audio file extensions recognized by `etaf-media`. |
+| [`etaf-media-autoplay-animations`](native-video.md#variable-etaf-media-autoplay-animations) | Whether `etaf-animated-image` instances start playing automatically when visible. |
 | [`etaf-video-driver`](applications.md#variable-etaf-video-driver) | Optional video playback driver plist registered by `etaf-media` for decoupled UI consumers. |
 
 ## Overlays
@@ -87,6 +91,10 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-pip-frame-backend`](applications.md#variable-etaf-pip-frame-backend) | Optional graphical child-frame host backend plist used by `etaf-pip-open`; `etaf-posframe` installs its unified pool automatically. |
 | [`etaf-ui-modal-host-function`](ui-overlays.md#variable-etaf-ui-modal-host-function) | Optional child-frame modal host callback for centered `etaf-dialog` modals; `etaf-posframe` installs it automatically. |
 | [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | Whether centered `etaf-dialog` modals project into a floating child frame on graphical displays; default nil (in-buffer rendering). |
+| [`etaf-ui-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-ui-media-use-posframe) | Whether `etaf-media-viewer` and `etaf-media-open` present media in a centered `etaf-posframe` child frame on graphical displays; default t. |
+| [`etaf-ui-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-ui-media-viewer-theme) | Color mode for `etaf-media-viewer` and `etaf-media-open` (`auto` follows the active theme, `dark` or `light`); default `auto`. |
+| [`etaf-ui-media-card-frame-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-frame-padding) | Default symmetrical pixel gap between a 1px media frame border and visual media in `etaf-media-card`; default 2. |
+| [`etaf-ui-media-card-audio-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-audio-padding) | Default Ebox `:padding` spec for inline audio cards rendered by `etaf-media-card`; default `'((px 8) (ch 2))`. |
 
 ## Icons
 

@@ -10,11 +10,11 @@ The `etaf-video` Component renders one video source into a fixed `COLUMNS` by `R
 
 `mode` chooses how one frame becomes canvas text. `image` shows one scaled JPEG per frame as an image cell and needs the buffer to be displayed in a graphical frame; anywhere else it falls back to `ascii`, so a layout written for one environment still renders in the other. `ascii` maps each pixel to one density-ramp character, and `color` shows two full-color pixels per `▀` half-block cell. The canvas text is the same number of lines in every mode, which is what lets application chrome sit below the video.
 
-#### Component: etaf-video (&key src (columns 100) (rows 30) (mode 'image) (ramp etaf-video-density-ramp) (audio etaf-video-audio) (volume etaf-video-audio-volume) (speed 1) (autoplay t) handle device-pixel-ratio display-fps position left top z-index)
+#### Component: etaf-video (&key src (columns 100) (rows 30) (mode 'image) (ramp etaf-video-density-ramp) (audio etaf-video-audio) (volume etaf-video-audio-volume) (speed 1) (loop nil) (autoplay t) handle device-pixel-ratio display-fps position left top z-index)
 
 Render a live video source in a fixed COLUMNS by ROWS canvas.
 
-**Arguments.** SRC is nil for the built-in demo, a local file name, an HTTP(S) URL, or a source plist (see `etaf-video-source-info`). COLUMNS and ROWS are the canvas size in character cells and default to 100 and 30. MODE is `image`, `ascii` or `color`. RAMP is the density ramp for `ascii` and defaults to `etaf-video-density-ramp`. AUDIO, VOLUME and SPEED configure playback and default to `etaf-video-audio`, `etaf-video-audio-volume` and 1. AUTOPLAY starts playback when the Component mounts; with nil the first frame is shown paused. DISPLAY-FPS is nil or a positive integer and defaults to `etaf-video-display-fps`. DEVICE-PIXEL-RATIO is nil or a positive number and defaults to the display's scale factor. HANDLE is a symbol that registers the mounted video for the `etaf-video-play` family. POSITION, LEFT, TOP and Z-INDEX place the canvas.
+**Arguments.** SRC is nil for the built-in demo, a local file name, an HTTP(S) URL, or a source plist (see `etaf-video-source-info`). COLUMNS and ROWS are the canvas size in character cells and default to 100 and 30. MODE is `image`, `ascii` or `color`. RAMP is the density ramp for `ascii` and defaults to `etaf-video-density-ramp`. AUDIO, VOLUME and SPEED configure playback and default to `etaf-video-audio`, `etaf-video-audio-volume` and 1. LOOP repeats playback continuously when non-nil (default nil) and may be a ref or computed value. AUTOPLAY starts playback when the Component mounts; with nil the first frame is shown paused. DISPLAY-FPS is nil or a positive integer and defaults to `etaf-video-display-fps`. DEVICE-PIXEL-RATIO is nil or a positive number and defaults to the display's scale factor. HANDLE is a symbol that registers the mounted video for the `etaf-video-play` family. POSITION, LEFT, TOP and Z-INDEX place the canvas.
 
 **Semantics.** Mounting creates the playback session, registers HANDLE, and either plays or presents the first frame. A change to SRC, COLUMNS, ROWS, MODE, RAMP, DEVICE-PIXEL-RATIO or DISPLAY-FPS rebuilds the session: at the current position, or from the beginning for a new SRC, and a paused session stays paused. A source that had ended and is shown paused is rebuilt one frame before its end so a size change redraws the last picture at the new size. AUDIO, VOLUME and SPEED may each be a ref or computed value; changing them updates the running session in place without rebuilding the canvas, and their identity can stay fixed while a shared control updates the value. Each presented frame updates the canvas Host's content directly; the old frame image is released after the new one is committed. Unmounting stops the producer and the audio sidecar, releases the frame cache and unregisters HANDLE.
 
@@ -173,6 +173,20 @@ Set the playback rate of the mounted video identified by HANDLE.
 **Errors.** `error→ user-error` with `"Playback speed must be a positive number: %S"` for a non-positive or non-numeric SPEED, plus the handle errors of `etaf-video-play`.
 
 **See also.** `etaf-video-state`, `etaf-video`.
+
+#### Function: etaf-video-set-loop (handle loop)
+
+Enable or disable seamless EOF looping on the mounted video identified by HANDLE.
+
+**Arguments.** HANDLE is the registered symbol; LOOP non-nil loops continuously and nil stops at end-of-file.
+
+**Semantics.** On the `mpv` engine this toggles the native `loop-file` property in place without restarting decoding. On the `ffmpeg` engine, reaching end-of-file after presenting at least one frame with no decoder error immediately restarts playback from zero.
+
+**Returns.** `t`.
+
+**Errors.** The handle errors of `etaf-video-play`.
+
+**See also.** `etaf-video`, `etaf-video-state`.
 
 #### Function: etaf-video-state (handle)
 
@@ -401,6 +415,176 @@ Name or absolute path of the ffprobe executable used for metadata.
 **Semantics.** The variable defaults to `"ffprobe"`. Without a usable program, `etaf-video-source-info` keeps the documented defaults instead of failing, so a video still mounts with its own size chosen from the canvas.
 
 **See also.** `etaf-video-source-info`, `etaf-video-ffmpeg-program`.
+
+## Media probing and grid fitting
+
+<!-- index: etaf-media-probe; etaf-media-kind; etaf-media-fit-grid; etaf-media-image-extensions; etaf-media-video-extensions; etaf-media-audio-extensions -->
+
+Unified probing classifies any local file, `file://` URI or HTTP(S) URL into `image`, `animation`, `video` or `audio`, reading raster and SVG headers in pure Elisp so document viewers share one cached source of truth without rasterizing files or issuing network requests during render.
+
+#### Variable: etaf-media-image-extensions
+
+Canonical list of lowercase image file extensions recognized by `etaf-media` (including `png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `svg`, `ico`, `avif`, `tiff` and `tif`).
+
+**See also.** `etaf-media-video-extensions`, `etaf-media-probe`.
+
+#### Variable: etaf-media-video-extensions
+
+Canonical list of lowercase video file extensions recognized by `etaf-media` (`mp4`, `mov`, `m4v`, `webm`, `avi`, `mkv`, `ogv`, `mpg`, `mpeg`, `wmv`, `flv`, `3gp`).
+
+**See also.** `etaf-media-image-extensions`, `etaf-media-probe`.
+
+#### Variable: etaf-media-audio-extensions
+
+Canonical list of lowercase audio file extensions recognized by `etaf-media` (`mp3`, `wav`, `ogg`, `opus`, `flac`, `m4a`, `aac`).
+
+**See also.** `etaf-media-video-extensions`, `etaf-media-probe`.
+
+#### Function: etaf-media-probe (source &key kind)
+
+Return a unified media metadata plist for local file, `file://` URI or HTTP(S) URL SOURCE.
+
+**Arguments.** SOURCE is a local path, `file://` URI or HTTP(S) URL string. Optional KIND (`image`, `animation`, `video` or `audio`) overrides extension-based classification (for example when an HTML `<video>` tag omits a video extension).
+
+**Semantics.** Parses PNG (including APNG `acTL`), GIF87a/89a (dimensions, frame count and per-frame GCE delays), WebP (`VP8`, `VP8L`, `VP8X` `ANIM`), JPEG SOF and SVG `width`/`height`/`viewBox` headers in pure Elisp without spawning subprocesses, and delegates local video dimensions and duration to `etaf-video-source-info`. Multi-frame GIF, animated WebP and APNG files report `:kind animation` and `:animated t`. Remote HTTP(S) URLs never perform network I/O and report `:remote t` and `:exists nil`. Local results are cached in a bounded 256-entry table keyed by canonical path, file size, modification time, KIND and decoder availability.
+
+**Returns.** A plist with `:kind`, `:source`, `:remote`, `:exists`, `:width`, `:height`, `:animated`, `:frame-count`, `:delays`, `:duration`, `:fps`, `:audio` and `:playable`.
+
+**See also.** `etaf-media-kind`, `etaf-media-fit-grid`, `etaf-video-source-info`.
+
+#### Function: etaf-media-kind (source &optional declared-kind)
+
+Return the resolved media kind symbol (`image`, `animation`, `video` or `audio`) for SOURCE.
+
+**Arguments.** SOURCE is a path or URL string; optional DECLARED-KIND overrides extension-based classification.
+
+**Semantics.** Delegates to `etaf-media-probe` and returns its `:kind` entry, reusing the bounded probe cache for local files.
+
+**Returns.** One of `image`, `animation`, `video` or `audio`.
+
+**See also.** `etaf-media-probe`, `etaf-media-fit-grid`.
+
+#### Function: etaf-media-fit-grid (pixels max-columns max-rows &key declared-width declared-height cell-width cell-height upscale (default-columns 48) (default-rows 14))
+
+Return `(COLUMNS . ROWS)` fitting PIXELS inside MAX-COLUMNS by MAX-ROWS while preserving aspect ratio.
+
+**Arguments.** PIXELS is `(WIDTH . HEIGHT)` in positive pixels or nil. MAX-COLUMNS and MAX-ROWS cap the grid in character cells. Optional DECLARED-WIDTH and DECLARED-HEIGHT override intrinsic pixel bounds (scaling the omitted axis proportionally when only one is supplied). CELL-WIDTH and CELL-HEIGHT supply explicit cell metrics in pixels, defaulting to `etaf-display-metrics` on graphical frames and `8` by `16` on text terminals. UPSCALE non-nil permits scaling above natural size; nil caps scale at 1.0. DEFAULT-COLUMNS and DEFAULT-ROWS supply fallback cells when no pixel size is known.
+
+**Returns.** A `(COLUMNS . ROWS)` cons of positive integers.
+
+**See also.** `etaf-media-probe`, `etaf-media-card`.
+
+## Animated images
+
+<!-- index: etaf-animated-image; etaf-media-autoplay-animations; etaf-animated-image-play; etaf-animated-image-pause; etaf-animated-image-toggle; etaf-animated-image-step; etaf-animated-image-step-back; etaf-animated-image-state -->
+
+The `etaf-animated-image` Component plays multi-frame GIF and animated WebP images on ETAF's shared animation clock, advancing frames in place through retained Host content updates so animated media never triggers full layout renders.
+
+#### Variable: etaf-media-autoplay-animations
+
+Whether `etaf-animated-image` instances start playing automatically on mount when visible (default `t`).
+
+**See also.** `etaf-animated-image`, `etaf-media-card`.
+
+#### Component: etaf-animated-image (&key src (columns 48) (rows 14) (autoplay :default) (loop t) (speed 1) handle background inset on-ended)
+
+Render an animated GIF or WebP image into a fixed COLUMNS by ROWS canvas with retained per-frame updates.
+
+**Arguments.** SRC is a readable local file path. COLUMNS and ROWS are the canvas size in character cells (default 48 and 14). AUTOPLAY controls initial playback (`:default` follows `etaf-media-autoplay-animations`, `t` plays, `nil` pauses on frame 0). LOOP repeats continuously when non-nil (default `t`). SPEED is a positive playback multiplier (default `1`) and may be a ref or computed value. HANDLE is an optional symbol registering the mounted instance for the `etaf-animated-image-*` control functions. BACKGROUND is an optional background color string; INSET is nil (default) or a `(TOP . BOTTOM)` cons of non-negative pixel insets left open on the first and last rows (matching the Ebox `image` Host) so surrounding native box borders stay crisp; ON-ENDED is an optional zero-argument callback invoked when a non-looping animation reaches its last frame.
+
+**Semantics.** On graphical frames with multi-frame image support, frames advance on the shared `etaf-animation-tick` clock honoring per-frame delays clamped to at least 20 ms and swapping images through `etaf-runtime-update-host-content`. Animations pause automatically when scrolled out of every live window or occluded by a modal overlay, and resume when visible again. Animations with at most 60 frames keep a local frame cache; longer animations flush superseded frames with `image-flush`. On non-graphical frames or single-frame files, renders cleanly as a static `image` Host.
+
+**Returns.** A View.
+
+**Errors.** `error→ etaf-component-call-error` when COLUMNS, ROWS, SPEED, HANDLE, INSET or ON-ENDED violates its contract.
+
+**See also.** `etaf-media-autoplay-animations`, `etaf-animated-image-toggle`, `etaf-media-card`.
+
+#### Function: etaf-animated-image-play (handle)
+
+Start or resume playback of the mounted `etaf-animated-image` registered under HANDLE.
+
+**Arguments.** HANDLE is the registered symbol.
+
+**Semantics.** Resumes frame advancement from the current frame, or restarts from frame 0 when the animation had ended.
+
+**Returns.** `t`.
+
+**Errors.** `error→ user-error` when HANDLE is not a symbol or names no mounted `etaf-animated-image`.
+
+**See also.** `etaf-animated-image-pause`, `etaf-animated-image-toggle`, `etaf-animated-image-state`.
+
+#### Function: etaf-animated-image-pause (handle)
+
+Pause the mounted `etaf-animated-image` registered under HANDLE, holding the current frame visible.
+
+**Arguments.** HANDLE is the registered symbol.
+
+**Returns.** `t`.
+
+**Errors.** The handle errors of `etaf-animated-image-play`.
+
+**See also.** `etaf-animated-image-play`, `etaf-animated-image-step`.
+
+#### Function: etaf-animated-image-toggle (handle)
+
+Toggle the mounted `etaf-animated-image` registered under HANDLE between playing and paused.
+
+**Arguments.** HANDLE is the registered symbol.
+
+**Returns.** `t`.
+
+**Errors.** The handle errors of `etaf-animated-image-play`.
+
+**See also.** `etaf-animated-image-play`, `etaf-animated-image-pause`.
+
+#### Function: etaf-animated-image-step (handle)
+
+Pause the mounted `etaf-animated-image` registered under HANDLE and advance by one frame.
+
+**Arguments.** HANDLE is the registered symbol.
+
+**Returns.** The new zero-based frame index.
+
+**Errors.** The handle errors of `etaf-animated-image-play`.
+
+**See also.** `etaf-animated-image-step-back`, `etaf-animated-image-state`.
+
+#### Function: etaf-animated-image-step-back (handle)
+
+Pause the mounted `etaf-animated-image` registered under HANDLE and move back by one frame.
+
+**Arguments.** HANDLE is the registered symbol.
+
+**Returns.** The new zero-based frame index.
+
+**Errors.** The handle errors of `etaf-animated-image-play`.
+
+**See also.** `etaf-animated-image-step`, `etaf-animated-image-state`.
+
+#### Function: etaf-animated-image-state (handle)
+
+Return a detached state plist for the mounted `etaf-animated-image` registered under HANDLE.
+
+**Arguments.** HANDLE is the registered symbol.
+
+**Semantics.** Reports `:handle`, `:src`, `:playing`, `:frame` (zero-based index), `:frame-count`, `:loop`, `:speed` and `:ended`.
+
+**Returns.** The detached state plist.
+
+**Errors.** The handle errors of `etaf-animated-image-play`.
+
+**See also.** `etaf-animated-image`, `etaf-animated-image-toggle`.
+
+#### Property: :on-ended
+
+Completion callback for a non-looping animated image or media viewer item.
+
+**Arguments.** A zero-argument function; optional.
+
+**Semantics.** Invoked once when a non-looping `etaf-animated-image` reaches its last frame, or when `etaf-media-viewer` finishes playing a video, animation or audio item naturally.
+
+**See also.** `etaf-animated-image`, `etaf-media-viewer`.
 
 ## Errors and recovery
 

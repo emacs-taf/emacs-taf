@@ -289,6 +289,10 @@ Markdown 文档操作被拒绝时的条件。
 
 当远程 URL 指向受支持的图片扩展名时返回非 nil。
 
+#### Function: etaf-doc-cache-video-url-p (url)
+
+当远程 URL 指向受支持的视频扩展名时返回非 nil，使文档缓存直接流式播放远程视频而不将其写入图片缓存。
+
 #### Function: etaf-doc-cache-image-path (url)
 
 从内存表返回远程 URL 对应的本地缓存图片路径，未命中返回 nil。完全不触碰磁盘或网络，可在 `:render` 中安全调用。

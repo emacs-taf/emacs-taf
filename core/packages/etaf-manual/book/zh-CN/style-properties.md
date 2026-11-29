@@ -193,9 +193,9 @@
 
 padding 在边框盒内侧加空间，margin 在外侧加空间。每条物理边有一个 longhand，每条逻辑边也有一个：`:padding-top` 是 block-start 边，`:padding-right` 是 inline-end 边，`:padding-bottom` 是 block-end 边，`:padding-left` 是 inline-start 边，margin 用同一套对应关系。节点同时声明物理边和对应逻辑边时，非初值的逻辑值获胜。
 
-两族属性都取所在边的轴单位：上下边用块轴单位，左右边用行内轴单位。行内边的百分比相对包含块宽度解析；块轴上的百分比虽然被语法接受，但没有百分比基准、不占空间，所以块轴间距用 `lh`。padding 与 margin 都不接受负值。
+行内边使用行内轴单位（`px`、`ch`、`vw`、`%`）；块轴 margin 使用块轴单位（`lh`、`vh`、`%`）；块轴 padding 额外支持 `px`（`px`、`lh`、`vh`、`%`），可以直接写 `(px 4)`、`((px 8) (ch 2))` 或小数 `(lh 0.5)`。行内边的百分比相对包含块宽度解析；块轴上的百分比虽然被语法接受，但没有百分比基准、不占空间，因此块轴间距使用 `px`（padding）或 `lh`。padding 与 margin 都不接受负值。
 
-块轴 padding 可以取小数。`:padding-block (lh 0.5)` 占一整行的空间，但背景只画半行，药丸和气泡因此能获得均匀的纵向留白而不破坏行网格。
+块轴 padding 统一按当前行高解析为精确像素值。`:padding (px 4)` 或 `:padding-block (lh 0.5)` 这类亚行值在行网格中占一整行槽位，但只在请求的像素高度内绘制盒子背景与 1px 边框（直角或圆角、实底或透明底均支持），让卡片、药丸与媒体框获得均匀的纵向留白而不破坏行网格。
 
 #### Style: :padding
 

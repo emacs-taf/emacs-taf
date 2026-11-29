@@ -154,6 +154,22 @@ Host 为每种事件种类声明一个回调，属性名为 `:on-KIND`，其中 
 
 **参见。** `:on-focus-enter`、`etaf-focus` 与[组件生命周期](components.md)。
 
+#### Property: :on-hover
+
+鼠标指针进入或离开 Host 绘制区域时运行的回调。
+
+**参数。** 接收单个布尔参数 `(hovered)` 的函数，或 nil。
+
+**语义。** 指针进入 Host 或其任意后代时 Ebox 以 `t` 调用该回调，指针离开整棵子树时以 `nil` 调用；机制复用 Emacs 原生 `help-echo` 探测与轻量离开守卫，不开启 `track-mouse`。指针在同一 Host 的后代之间移动不会重复触发。禁用的 Host 会被跳过。组件需要在纯着色 `:hover-style` 之外切换悬停显隐控件（例如行内视频播放器的控制条）时使用 `:on-hover`。
+
+**返回。** 忽略返回值。
+
+**错误。** 值既非 nil 又非函数时报 `error→ etaf-renderer-error`。
+
+**示例。** `(column :on-hover (lambda (h) (etaf-set-value hovered h)) ...)`
+
+**参见。** `:hover-style`、`:hover-content`、`:on-focus-enter`。
+
 ### 多个来源如何组合
 
 同一个 Host 最多可以从三个地方拿到同一个事件回调：Host 自己的声明、传给 Component 调用的透传属性、以及经 `:use` 附加的 Behavior。它们组合成一个回调：先跑内层声明，再跑外层，并保留第一个回调的返回值——Host 自己的回调，然后是调用者属性由内到外，最后是 Behavior 按声明序。任何回调报错都会停掉它之后的回调。调用者因此可以用自己的观察包裹控件的业务回调而不替换它，库 Behavior 也可以在它旁边添加行为。这条规则所属的合并表见 [Host](hosts.md#值与冲突)。

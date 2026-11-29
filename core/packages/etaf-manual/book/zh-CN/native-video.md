@@ -10,11 +10,11 @@
 
 `mode` 决定一帧如何变成画布文本。`image` 每帧显示一张缩放后的 JPEG 图片，要求缓冲区显示在图形帧里；其他环境退回 `ascii`，所以为一种环境写好的布局在另一种环境仍能渲染。`ascii` 把每个像素映射成一个密度阶梯字符，`color` 每个 `▀` 半块字符显示两个全彩像素。各模式下画布文本的行数相同，应用界面才能放在视频下方。
 
-#### Component: etaf-video (&key src (columns 100) (rows 30) (mode 'image) (ramp etaf-video-density-ramp) (audio etaf-video-audio) (volume etaf-video-audio-volume) (speed 1) (autoplay t) handle device-pixel-ratio display-fps position left top z-index)
+#### Component: etaf-video (&key src (columns 100) (rows 30) (mode 'image) (ramp etaf-video-density-ramp) (audio etaf-video-audio) (volume etaf-video-audio-volume) (speed 1) (loop nil) (autoplay t) handle device-pixel-ratio display-fps position left top z-index)
 
 在固定 COLUMNS × ROWS 画布里渲染一个实时视频源。
 
-**参数。** SRC 为 nil 时用内置 demo，也可以是本地文件名、HTTP 或 HTTPS URL 或源 plist（见 `etaf-video-source-info`）。COLUMNS 与 ROWS 是画布的字符格尺寸，默认 100 与 30。MODE 是 `image`、`ascii` 或 `color`。RAMP 是 `ascii` 的密度阶梯，默认取 `etaf-video-density-ramp`。AUDIO、VOLUME 与 SPEED 配置播放，默认分别取 `etaf-video-audio`、`etaf-video-audio-volume` 与 1。AUTOPLAY 在 Component 挂载时开始播放；为 nil 时先显示第一帧并暂停。DISPLAY-FPS 是 nil 或正整数，默认取 `etaf-video-display-fps`。DEVICE-PIXEL-RATIO 是 nil 或正数，默认取显示器的缩放因子。HANDLE 是一个符号，把已挂载的视频注册给 `etaf-video-play` 一族函数。POSITION、LEFT、TOP 与 Z-INDEX 放置画布。
+**参数。** SRC 为 nil 时用内置 demo，也可以是本地文件名、HTTP 或 HTTPS URL 或源 plist（见 `etaf-video-source-info`）。COLUMNS 与 ROWS 是画布的字符格尺寸，默认 100 与 30。MODE 是 `image`、`ascii` 或 `color`。RAMP 是 `ascii` 的密度阶梯，默认取 `etaf-video-density-ramp`。AUDIO、VOLUME 与 SPEED 配置播放，默认分别取 `etaf-video-audio`、`etaf-video-audio-volume` 与 1。LOOP 非 nil 时到尾自动循环播放（默认 nil），支持传入 ref 或计算值。AUTOPLAY 在 Component 挂载时开始播放；为 nil 时先显示第一帧并暂停。DISPLAY-FPS 是 nil 或正整数，默认取 `etaf-video-display-fps`。DEVICE-PIXEL-RATIO 是 nil 或正数，默认取显示器的缩放因子。HANDLE 是一个符号，把已挂载的视频注册给 `etaf-video-play` 一族函数。POSITION、LEFT、TOP 与 Z-INDEX 放置画布。
 
 **语义。** 挂载创建播放会话、注册 HANDLE，并开始播放或呈现第一帧。SRC、COLUMNS、ROWS、MODE、RAMP、DEVICE-PIXEL-RATIO 或 DISPLAY-FPS 变化会重建会话：新 SRC 从头开始，其余在当前位置重建，暂停的会话保持暂停。已经结束且处于暂停显示的视频会从结束前一帧重建，所以改变尺寸能按新尺寸重画最后一幅画面。AUDIO、VOLUME 与 SPEED 都可以是 ref 或计算值；改它们会在运行中的会话里就地调整而不重建画布，身份可以保持不变，同时由共享控件更新值。每个呈现的帧直接更新画布 Host 的内容；新帧提交后旧帧图片被释放。卸载会停止生产者与音频旁路、释放帧缓存并注销 HANDLE。
 
@@ -173,6 +173,20 @@
 **错误。** SPEED 非正数或非数字时 `error→ user-error`，消息 `"Playback speed must be a positive number: %S"`；另有与 `etaf-video-play` 相同的 handle 错误。
 
 **参见。** `etaf-video-state`、`etaf-video`。
+
+#### Function: etaf-video-set-loop (handle loop)
+
+开启或关闭 HANDLE 标识的已挂载视频的无缝循环播放。
+
+**参数。** HANDLE 是注册的符号；LOOP 非 nil 时持续循环，nil 在播到末尾时停止。
+
+**语义。** 在 `mpv` 引擎上就地更新原生 `loop-file` 属性而不重启解码；在 `ffmpeg` 引擎上，正常呈现至少一帧且无解码错误地到达 EOF 时自动从 0 秒重播。
+
+**返回。** `t`。
+
+**错误。** 与 `etaf-video-play` 相同的 handle 错误。
+
+**参见。** `etaf-video`、`etaf-video-state`。
 
 #### Function: etaf-video-state (handle)
 
@@ -401,6 +415,176 @@
 **语义。** 变量默认 `"ffprobe"`。没有可用程序时 `etaf-video-source-info` 保留文档默认值而不是失败，所以视频仍会挂载，并以画布自身的尺寸为准。
 
 **参见。** `etaf-video-source-info`、`etaf-video-ffmpeg-program`。
+
+## 媒体探测与网格适配
+
+<!-- index: etaf-media-probe; etaf-media-kind; etaf-media-fit-grid; etaf-media-image-extensions; etaf-media-video-extensions; etaf-media-audio-extensions -->
+
+统一探测层把本地文件、`file://` URI 或 HTTP(S) URL 识别为 `image`、`animation`、`video` 或 `audio`，用纯 Elisp 解析光栅图与 SVG 文件头，让所有文档查看器共享一份带缓存的元数据真源，渲染期不栅格化图片也不发网络请求。
+
+#### Variable: etaf-media-image-extensions
+
+`etaf-media` 识别的标准小写图片扩展名列表（包含 `png`、`jpg`、`jpeg`、`gif`、`webp`、`bmp`、`svg`、`ico`、`avif`、`tiff` 与 `tif`）。
+
+**参见。** `etaf-media-video-extensions`、`etaf-media-probe`。
+
+#### Variable: etaf-media-video-extensions
+
+`etaf-media` 识别的标准小写视频扩展名列表（`mp4`、`mov`、`m4v`、`webm`、`avi`、`mkv`、`ogv`、`mpg`、`mpeg`、`wmv`、`flv`、`3gp`）。
+
+**参见。** `etaf-media-image-extensions`、`etaf-media-probe`。
+
+#### Variable: etaf-media-audio-extensions
+
+`etaf-media` 识别的标准小写音频扩展名列表（`mp3`、`wav`、`ogg`、`opus`、`flac`、`m4a`、`aac`）。
+
+**参见。** `etaf-media-video-extensions`、`etaf-media-probe`。
+
+#### Function: etaf-media-probe (source &key kind)
+
+返回本地文件、`file://` URI 或 HTTP(S) URL SOURCE 的统一媒体元数据 plist。
+
+**参数。** SOURCE 是本地路径、`file://` URI 或 HTTP(S) URL 字符串。可选 KIND（`image`、`animation`、`video` 或 `audio`）覆盖扩展名判断（例如 HTML `<video>` 标签未带视频后缀时）。
+
+**语义。** 纯 Elisp 解析 PNG（含 APNG `acTL`）、GIF87a/89a（尺寸、帧数与逐帧 GCE 延迟）、WebP（`VP8`、`VP8L`、`VP8X` `ANIM`）、JPEG SOF 与 SVG `width`/`height`/`viewBox`，不启外部子进程；本地视频的宽高与时长委托给 `etaf-video-source-info`。多帧 GIF、动图 WebP 与 APNG 报告 `:kind animation` 与 `:animated t`。远程 HTTP(S) URL 不做网络 I/O，报告 `:remote t` 与 `:exists nil`。本地结果按规范路径、大小、修改时间、KIND 与解码器状态缓存在 256 条上限的哈希表中。
+
+**返回。** 含 `:kind`、`:source`、`:remote`、`:exists`、`:width`、`:height`、`:animated`、`:frame-count`、`:delays`、`:duration`、`:fps`、`:audio` 与 `:playable` 的 plist。
+
+**参见。** `etaf-media-kind`、`etaf-media-fit-grid`、`etaf-video-source-info`。
+
+#### Function: etaf-media-kind (source &optional declared-kind)
+
+返回 SOURCE 归一化后的媒体类型符号（`image`、`animation`、`video` 或 `audio`）。
+
+**参数。** SOURCE 是路径或 URL 字符串；可选 DECLARED-KIND 覆盖扩展名分类。
+
+**语义。** 委托给 `etaf-media-probe` 并返回 `:kind`，本地文件自动复用探测缓存。
+
+**返回。** `image`、`animation`、`video` 或 `audio` 之一。
+
+**参见。** `etaf-media-probe`、`etaf-media-fit-grid`。
+
+#### Function: etaf-media-fit-grid (pixels max-columns max-rows &key declared-width declared-height cell-width cell-height upscale (default-columns 48) (default-rows 14))
+
+在保持纵横比的前提下，计算把像素尺寸 PIXELS 放入 MAX-COLUMNS × MAX-ROWS 字符格的 `(COLUMNS . ROWS)`。
+
+**参数。** PIXELS 为正像素对 `(WIDTH . HEIGHT)` 或 nil。MAX-COLUMNS 与 MAX-ROWS 限定字符格上限。可选 DECLARED-WIDTH 与 DECLARED-HEIGHT 覆盖原始像素尺寸（只给单轴时按原比例缩放另一轴）。CELL-WIDTH 与 CELL-HEIGHT 显式指定单元像素度量，缺省在图形帧走 `etaf-display-metrics`，在文本终端采用 `8` × `16`。UPSCALE 非 nil 允许放大超过原始尺寸，nil 封顶 1.0。DEFAULT-COLUMNS 与 DEFAULT-ROWS 用于缺少像素尺寸时的默认格数。
+
+**返回。** 正整数对 `(COLUMNS . ROWS)`。
+
+**参见。** `etaf-media-probe`、`etaf-media-card`。
+
+## 动图播放
+
+<!-- index: etaf-animated-image; etaf-media-autoplay-animations; etaf-animated-image-play; etaf-animated-image-pause; etaf-animated-image-toggle; etaf-animated-image-step; etaf-animated-image-step-back; etaf-animated-image-state -->
+
+`etaf-animated-image` 组件在 ETAF 共享动画时钟上播放多帧 GIF 与动图 WebP，逐帧通过 retained Host 内容路由就地刷新画面，从不触发整页布局重排。
+
+#### Variable: etaf-media-autoplay-animations
+
+`etaf-animated-image` 挂载且可见时是否默认自动播放（默认 `t`）。
+
+**参见。** `etaf-animated-image`、`etaf-media-card`。
+
+#### Component: etaf-animated-image (&key src (columns 48) (rows 14) (autoplay :default) (loop t) (speed 1) handle background inset on-ended)
+
+在固定 COLUMNS × ROWS 画布中以 retained 逐帧刷新渲染多帧 GIF 或动图 WebP。
+
+**参数。** SRC 为可读本地文件路径。COLUMNS 与 ROWS 为画布字符格尺寸（默认 48 与 14）。AUTOPLAY 控制初始播放状态（`:default` 跟随 `etaf-media-autoplay-animations`，`t` 自动播放，`nil` 停在首帧）。LOOP 非 nil 时持续循环（默认 `t`）。SPEED 为正数倍速（默认 `1`），支持 ref 或计算值。HANDLE 为可选符号，用于注册给 `etaf-animated-image-*` 控制函数。BACKGROUND 为可选背景色字符串；INSET 为 nil（默认）或非负像素对 `(TOP . BOTTOM)`，用于首末行留空（与 Ebox `image` Host 对齐）以保持外框清晰；ON-ENDED 为可选无参回调，在非循环动图到达末帧时触发。
+
+**语义。** 在支持多帧图像的图形帧上，帧按共享 `etaf-animation-tick` 时钟推进，尊重逐帧延迟（下限 20 ms）并经 `etaf-runtime-update-host-content` 交换图像。滚出所有活动窗口或被模态浮层遮挡时自动暂停推进，恢复可见后继续。不超过 60 帧的动图复用本地帧缓存，超长动图用 `image-flush` 滚动回收旧帧。在非图形帧或单帧文件上自动降级为静态 `image` Host。
+
+**返回。** 一个 View。
+
+**错误。** COLUMNS、ROWS、SPEED、HANDLE、INSET 或 ON-ENDED 违反约定时报 `error→ etaf-component-call-error`。
+
+**参见。** `etaf-media-autoplay-animations`、`etaf-animated-image-toggle`、`etaf-media-card`。
+
+#### Function: etaf-animated-image-play (handle)
+
+开始或恢复 HANDLE 注册的已挂载 `etaf-animated-image` 播放。
+
+**参数。** HANDLE 是注册的符号。
+
+**语义。** 从当前帧恢复推进；若已播至末尾则从第 0 帧重新开始。
+
+**返回。** `t`。
+
+**错误。** HANDLE 不是符号或未挂载对应 `etaf-animated-image` 时报 `error→ user-error`。
+
+**参见。** `etaf-animated-image-pause`、`etaf-animated-image-toggle`、`etaf-animated-image-state`。
+
+#### Function: etaf-animated-image-pause (handle)
+
+暂停 HANDLE 注册的已挂载 `etaf-animated-image`，保留当前画面。
+
+**参数。** HANDLE 是注册的符号。
+
+**返回。** `t`。
+
+**错误。** 与 `etaf-animated-image-play` 相同的 handle 错误。
+
+**参见。** `etaf-animated-image-play`、`etaf-animated-image-step`。
+
+#### Function: etaf-animated-image-toggle (handle)
+
+切换 HANDLE 注册的已挂载 `etaf-animated-image` 的播放与暂停状态。
+
+**参数。** HANDLE 是注册的符号。
+
+**返回。** `t`。
+
+**错误。** 与 `etaf-animated-image-play` 相同的 handle 错误。
+
+**参见。** `etaf-animated-image-play`、`etaf-animated-image-pause`。
+
+#### Function: etaf-animated-image-step (handle)
+
+暂停 HANDLE 注册的已挂载 `etaf-animated-image` 并单帧前进一帧。
+
+**参数。** HANDLE 是注册的符号。
+
+**返回。** 新的从 0 起算帧索引。
+
+**错误。** 与 `etaf-animated-image-play` 相同的 handle 错误。
+
+**参见。** `etaf-animated-image-step-back`、`etaf-animated-image-state`。
+
+#### Function: etaf-animated-image-step-back (handle)
+
+暂停 HANDLE 注册的已挂载 `etaf-animated-image` 并单帧后退一帧。
+
+**参数。** HANDLE 是注册的符号。
+
+**返回。** 新的从 0 起算帧索引。
+
+**错误。** 与 `etaf-animated-image-play` 相同的 handle 错误。
+
+**参见。** `etaf-animated-image-step`、`etaf-animated-image-state`。
+
+#### Function: etaf-animated-image-state (handle)
+
+返回 HANDLE 注册的已挂载 `etaf-animated-image` 的 detached 状态 plist。
+
+**参数。** HANDLE 是注册的符号。
+
+**语义。** 报告 `:handle`、`:src`、`:playing`、`:frame`（从 0 起算帧序号）、`:frame-count`、`:loop`、`:speed` 与 `:ended`。
+
+**返回。** detached 状态 plist。
+
+**错误。** 与 `etaf-animated-image-play` 相同的 handle 错误。
+
+**参见。** `etaf-animated-image`、`etaf-animated-image-toggle`。
+
+#### Property: :on-ended
+
+非循环动图或媒体查看器播完时的完成回调。
+
+**参数。** 无参函数；可选。
+
+**语义。** 非循环 `etaf-animated-image` 到达末帧时，或 `etaf-media-viewer` 自然播完视频、动图、音频条目时触发一次。
+
+**参见。** `etaf-animated-image`、`etaf-media-viewer`。
 
 ## 错误与恢复
 

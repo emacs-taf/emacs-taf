@@ -154,6 +154,22 @@ The callback that runs when accepted keyboard focus leaves the Host's subtree.
 
 **See also.** `:on-focus-enter`, `etaf-focus`, [Component lifecycle](components.md).
 
+#### Property: :on-hover
+
+The callback that runs when the mouse pointer enters or leaves the Host's painted region.
+
+**Arguments.** A function of one boolean argument `(hovered)`, or nil.
+
+**Semantics.** Ebox invokes the callback with `t` when the pointer enters the Host (or any descendant inside its subtree) and with `nil` when the pointer leaves the subtree, using native Emacs `help-echo` motion probes and a lightweight hover guard without enabling `track-mouse`. Moving the pointer between descendants inside the same Host does not re-trigger the callback. Disabled Hosts are skipped. Use `:on-hover` when a component needs to toggle hover-revealed controls (such as an inline media player's transport bar) alongside or instead of pure paint `:hover-style`.
+
+**Returns.** The return value is ignored.
+
+**Errors.** `error→ etaf-renderer-error` when the value is neither nil nor a function.
+
+**Example.** `(column :on-hover (lambda (h) (etaf-set-value hovered h)) ...)`
+
+**See also.** `:hover-style`, `:hover-content`, `:on-focus-enter`.
+
 ### How several sources compose
 
 One Host can receive the same event callback from up to three places: the Host's own declaration, fallthrough attributes passed to a Component call, and Behaviors attached with `:use`. They compose into one callback that runs the inner declaration first and the outer ones after it, preserving the first callback's return value: the Host's own callback, then caller attributes from innermost to outermost, then Behaviors in declaration order. An error in any callback stops the callbacks after it. A caller can therefore wrap a control's business callback with its own observation without replacing it, and a library Behavior can add behavior beside it. [Hosts](hosts.md#values-and-conflicts) defines the merge table this rule belongs to.

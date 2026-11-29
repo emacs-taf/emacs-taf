@@ -1,22 +1,30 @@
 # 媒体与互动
 
-两个组件覆盖媒体与轻量互动：一个是查看单张图片、单个视频或音频文件的模态查看器，一个是带可选 emoji 选择器的反应 chip 行。两者都受控——打开标志、媒体来源或反应条目归调用方所有——也都组合前面章节已定义的表面。[原生视频](native-video.md)定义查看器所驱动的视频来源与播放会话，[浮层](ui-overlays.md)定义模态表面与关闭规则，[UI 组件库总论](ui-overview.md)定义共同契约。
+三个组件覆盖媒体与轻量互动：文档与信息流共用的行内媒体卡片、查看图片/动图/视频/音频的模态查看器，以及带可选 emoji 选择器的反应 chip 行。三者均受控——打开标志、媒体来源或反应条目归调用方所有——也都组合前面章节已定义的表面。[原生视频](native-video.md)定义媒体探测、动图与视频播放会话，[浮层](ui-overlays.md)定义模态表面与关闭规则，[UI 组件库总论](ui-overview.md)定义共同契约。
 
 ## 媒体查看器
 
-<!-- index: etaf-media-viewer; modal viewer; transport bar; keyboard playback -->
+<!-- index: etaf-ui-media-use-posframe; etaf-ui-media-viewer-theme; etaf-media-viewer; posframe 查看器; 图片缩放; transport bar; keyboard playback -->
 
-#### Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended autoplay audio volume)
+#### Variable: etaf-ui-media-use-posframe
 
-在应用之上的受控模态查看器里显示一个图片、视频或音频文件，且不离开同一个 buffer。
+非 nil（默认 `t`）且处于图形界面并已安装 `etaf-posframe` 时，`etaf-media-viewer` 与 `etaf-media-open` 会以居中的独立 `etaf-posframe` 子 frame 展示放大媒体。终端与无界面会话自动退回 buffer 内覆盖层或独立 buffer。
 
-**参数。** OPEN 是值、ref 或 computed。KIND 是 `image`（默认）、`video` 或 `audio`。SRC 对 image 是 image Host 来源——文件或图像描述符，包括图标辅助构建的 SVG 描述符；对 video 是 `etaf-video` 来源；对 audio 是经 ffplay 播放的音频文件。SOURCE-SIZE 是媒体的像素 `(WIDTH . HEIGHT)`；没有它时查看器读取图片或探测一次视频。TITLE、SUBTITLE 与 CAPTION 是可选字符串：header 显示前两者，图片的 footer 与音频舞台显示 caption。DURATION（秒）给音频文件总时长。AUTOPLAY 默认 t。AUDIO 默认 `:default`（跟随 `etaf-video-audio`），VOLUME 默认 nil（跟随 `etaf-video-audio-volume`，0 到 100）。ON-CLOSE 必需；ON-PREVIOUS、ON-NEXT 与 ON-ENDED 是可选回调。
+#### Variable: etaf-ui-media-viewer-theme
 
-**语义。** 查看器坐在覆盖当前视口的固定暗色 scrim 上，使用独立于应用主题的自己的调色板，因此请把它挂进根为一行高窗口的应用，例如 `(vh 100)` 的 shell。媒体保持宽高比并适配实时视口、跟随窗口缩放：图片不放大超过自然尺寸，视频填满舞台。图片 footer 显示 CAPTION；视频与音频在 AUTOPLAY 时开始播放，并得到传输条：播放与暂停、前后十秒（`j`/`l`）、已播与总时长、seek 条、播放倍速（`.`）、音量（`[`/`]`）与声音（`m`）——点击媒体切换播放。提供 ON-PREVIOUS 或 ON-NEXT 时查看器增加侧箭头、`p` 与 `n` 键以及双指滑动来浏览画廊；图片时方向键也浏览，视频时方向键 seek 十秒。ON-ENDED 在播放自然结束时触发一次。打开期间查看器的键优先于应用键，其它可打印键不做任何事，关闭后焦点回到此前的控件。
+`etaf-media-viewer` 与 `etaf-media-open` 的配色模式（默认 `auto`）。`auto` 跟随当前激活的 ETAF Theme（独立打开时跟随 Emacs 默认 face），自动派生浅色或深色画布、边框与控件色；`dark` 始终使用深色暗房色板；`light` 始终使用浅色画廊色板。在查看器内按 `t` 或点击顶栏切换按钮可临时切换浅底 / 暗底。
+
+#### Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended on-open-player autoplay loop audio volume start-position)
+
+在应用之上的受控悬浮查看器里显示图片、动图、视频或音频文件。
+
+**参数。** OPEN 是值、ref 或 computed。KIND 是 `image`（默认）、`animation`、`video` 或 `audio`。SRC 对 `image` 是 image Host 来源（文件或图像描述符，含图标辅助构建的 SVG 描述符）；对 `animation` 是本地 GIF/WebP 文件；对 `video` 是 `etaf-video` 来源（本地文件或 HTTP(S) URL）；对 `audio` 是经 ffplay 播放的音频文件。SOURCE-SIZE 是媒体的像素 `(WIDTH . HEIGHT)`；缺省时自动读取图片或探测本地视频一次（不对远程 HTTP(S) 视频做同步探测）。TITLE、SUBTITLE 与 CAPTION 是可选字符串：顶栏显示前两者，底部显示说明。DURATION（秒）提供音频总时长；START-POSITION（可选非负秒数）在打开时从对应时间点无缝续播视频或音频。AUTOPLAY 默认 t；LOOP 控制 `animation`（默认 t）与 `video`（默认 nil）的循环播放；AUDIO 默认 `:default`，VOLUME 默认 nil（0..100）。ON-CLOSE 必需；ON-PREVIOUS、ON-NEXT、ON-ENDED 与 ON-OPEN-PLAYER `(src pos)` 为可选回调。
+
+**语义。** 图形界面下开启 `etaf-ui-media-use-posframe` 且存在 `etaf-posframe` 时，查看器以居中子 frame 浮于应用之上，配色遵循 `etaf-ui-media-viewer-theme`（默认 `auto` 随宿主主题并派生清晰 1px 边框），不打断原文档滚动位置；否则退回同配色的 buffer 内全视口覆盖层。按 `t` 或顶栏按钮可在本次会话内随时切换浅底与暗房背景。图片支持缩放（`+`/`=` 放大、`-` 缩小、`0` 适配、`1` 100% 原尺寸）与顶栏缩放按钮；动图提供播放/暂停（`SPC`）、逐帧步进（`,` / `.`）、倍速（`s`）、单行帧进度条与帧序号；视频与音频在 AUTOPLAY 时自动播并附可拖拽进度条、前后十秒（`j`/`l`）、倍速（`.`）、音量（`[`/`]`）、静音（`m`）与可选的专业播放器转交按钮（`ON-OPEN-PLAYER`）。提供 ON-PREVIOUS 或 ON-NEXT 时显示左右切换箭头，支持 `p`/`n` 与双指滑动浏览画廊。按 Escape、`q`、关闭图标或点击窗外均触发 ON-CLOSE。
 
 **返回。** 一个 View。
 
-**错误。** KIND 不是三者之一、DURATION 既不是 nil 也不是非负数、VOLUME 既不是 nil 也不在 0..100 之间、ON-CLOSE 不是函数、ON-PREVIOUS/ON-NEXT/ON-ENDED 既不是函数也不是 nil、SOURCE-SIZE 既不是 nil 也不是正的像素对、或 TITLE/SUBTITLE/CAPTION 既不是字符串也不是 nil 时报 `error→ etaf-component-call-error`。
+**错误。** KIND 非法、DURATION 或 START-POSITION 非法、VOLUME 不在 0..100、ON-CLOSE 非函数、ON-PREVIOUS/ON-NEXT/ON-ENDED/ON-OPEN-PLAYER 非函数且非 nil、SOURCE-SIZE 非正像素对或标题/说明非字符串时，报 `error→ etaf-component-call-error`。
 
 **示例。**
 
@@ -26,7 +34,45 @@
                    :on-close (lambda () (setf viewer nil)))
 ```
 
-**参见。** `etaf-video`、`etaf-popover`。
+**参见。** `etaf-media-open`、`etaf-media-card`、`etaf-video`、`etaf-animated-image`、`etaf-popover`。
+
+#### Function: etaf-media-open (path &optional gallery)
+
+在 Emacs 任意位置或 Dired 中直接以通用悬浮媒体浏览器打开本地文件或目录 PATH。
+
+**参数。** PATH 是本地媒体文件或目录路径；可选 GALLERY 为显式路径或媒体描述符列表，用于覆盖同目录自动发现。
+
+**语义。** 打开单个文件时自动收录同目录下所有支持的图片、GIF、视频与音频组成画廊（`←` / `→` 切换）；打开目录时按文件名顺序从第一项开始浏览。图形界面且安装 `etaf-posframe` 时以居中悬浮窗弹出，否则打开独立 `*ETAF Media*` buffer；若已安装独立的 ETAF 视频播放器应用，视频顶栏自动带一键转交图标按钮。
+
+**返回。** `etaf-posframe` 面板句柄，或 `*ETAF Media*` buffer。
+
+**参见。** `etaf-media-viewer`、`etaf-ui-media-use-posframe`。
+
+## 行内媒体卡片
+
+<!-- index: etaf-ui-media-card-frame-padding; etaf-ui-media-card-audio-padding; etaf-media-card; 行内媒体; 悬停播放器; GIF 卡片; 视频卡片 -->
+
+#### Variable: etaf-ui-media-card-frame-padding
+
+`etaf-media-card` 中 1px 原生细框与视觉媒体画面之间的默认四边对称像素间隙（默认 `2`）。间隙不超过 `font-descent - 1`（16px 行高下为 0..2px）时采用零 `raise` 图像 `:inset`，不占额外上下行以保持标准单空行节奏；更大的像素值自动走 Ebox 原生 `(px N)` 四边 padding。实例级 `:frame-padding` 可按卡片覆盖该默认值。
+
+#### Variable: etaf-ui-media-card-audio-padding
+
+`etaf-media-card` 渲染行内音频卡片的默认 Ebox `:padding` 规格（默认 `'((px 8) (ch 2))`）。音频卡内部有效列宽会自动按其水平 padding 派生。
+
+#### Component: etaf-media-card (&key src kind alt caption poster max-columns max-rows width height source-size duration exists playable autoplay loop muted playing handle compact bordered frame-padding on-press on-toggle-play on-open-viewer on-open-viewer-at on-open-external)
+
+以现代播放器与 hover 显隐控制条的形式，渲染静图、GIF/WebP 动图、本地或远程视频、页内音频条或缺失占位卡。
+
+**参数。** SRC 是本地路径、`file://` URI、HTTP(S) URL 或图像描述符。KIND 是 `auto`（默认，经 `etaf-media-probe` 懒分类）、`image`、`animation`、`video` 或 `audio`。ALT 与 CAPTION 提供说明文字；POSTER 提供视频封面路径（图形界面下省略时自动经 `ffmpeg` 提取缓存首帧 JPEG）。MAX-COLUMNS（默认 88）与 MAX-ROWS（默认 34）限定画布上限；WIDTH 与 HEIGHT 传入声明像素边界；SOURCE-SIZE 与 DURATION 传入已探测元数据。EXISTS 与 PLAYABLE 覆盖探测结果（默认 `:auto`）。AUTOPLAY、LOOP 与 MUTED 配置播放；PLAYING 可选受控播放状态，HANDLE 绑定播放句柄。COMPACT 省略小图冗余说明；BORDERED（默认 `t`）在图形帧绘 1px 细边；FRAME-PADDING 为 nil 或非负整数像素值，用于覆盖 `etaf-ui-media-card-frame-padding`。ON-OPEN-VIEWER 与 ON-OPEN-VIEWER-AT `(seconds)` 打开悬浮大窗并透传当前播放进度；ON-TOGGLE-PLAY 切换受控页内播放；ON-OPEN-EXTERNAL 用于无解码器时的外部打开。
+
+**语义。** 鼠标移入或键盘聚焦卡片时，在固定 1 行控制坞中浮现简洁 SVG 图标按钮，高度恒定零抖动且不遮挡硬件 GPU 视频层。静图与动图点击画面或按 `RET` 弹出悬浮大窗浏览（动图按 `SPC` 或点暂停图标切换页内播停）；视频封面叠加居中半透明播放徽标与时长胶囊，点击画面或按 `SPC` 就地页内播停并呈现完整播放控制条（移出鼠标后收敛为底部细进度线），点放大图标或按 `RET`/`f` 弹出 `posframe` 大窗并接力当前时间点续播；音频以现代胶囊条提供实时 `ffplay` 播停、进度拖拽与静音。经 `etaf-video-driver` 懒发现 `etaf-media`，保持 `etaf-ui` 对 `etaf-media` 零硬依赖。
+
+**返回。** 一个 View。
+
+**错误。** KIND 不合法、MAX-COLUMNS/MAX-ROWS 非正整数、WIDTH/HEIGHT/DURATION/FRAME-PADDING 非法、SOURCE-SIZE 不是 nil 或正像素对、HANDLE 不是 nil 或符号、或任意回调既非 nil 又非函数时报 `error→ etaf-component-call-error`。
+
+**参见。** `etaf-media-viewer`、`etaf-media-open`、`etaf-media-probe`、`etaf-animated-image`、`etaf-video`。
 
 ## 互动条
 

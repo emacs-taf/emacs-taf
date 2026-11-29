@@ -193,9 +193,9 @@ Clamps the block size from above.
 
 Padding adds space inside the border box, margin adds space outside it. Each physical side has a longhand and each logical side has one too: `:padding-top` is the block-start side, `:padding-right` the inline-end side, `:padding-bottom` the block-end side and `:padding-left` the inline-start side, and the same mapping applies to margin. When a node declares a physical side and its logical counterpart, the non-initial logical value wins.
 
-Both families take the axis units of their side: block units for the top and bottom sides, inline units for the left and right sides. A percentage on an inline side resolves against the containing block's width; on a block side it is accepted by the grammar but has no percentage base and adds no space, so block-axis spacing uses `lh`. Neither padding nor margin accepts a negative value.
+Inline sides take inline units (`px`, `ch`, `vw`, `%`); block margins take block units (`lh`, `vh`, `%`); block padding accepts `px`, `lh`, `vh` and `%` so callers can write `(px 4)` or `((px 8) (ch 2))` directly alongside fractional `(lh 0.5)`. A percentage on an inline side resolves against the containing block's width; on a block side it is accepted by the grammar but has no percentage base and adds no space, so block-axis spacing uses `px` (for padding) or `lh`. Neither padding nor margin accepts a negative value.
 
-Block padding may be fractional. `:padding-block (lh 0.5)` takes a whole line's space but paints the background over only half of it, which gives pills and bubbles even vertical air without breaking the line grid.
+Block padding resolves to exact pixels against the active line height. Sub-line values such as `:padding (px 4)` or `:padding-block (lh 0.5)` take one whole line in the buffer grid while painting the box's background and any 1px border (square or rounded, opaque or transparent) over only the requested pixel height, giving cards, pills and media frames symmetrical vertical air without breaking the line grid.
 
 #### Style: :padding
 

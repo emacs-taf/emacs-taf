@@ -98,10 +98,12 @@ Native video playback lives in `etaf-media`, keeping multimedia subprocesses and
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
 | `etaf-media/lisp/etaf-media-source.el` | Video source normalization, probing and frame filtering | — |
+| `etaf-media/lisp/etaf-media-probe.el` | Unified media probing (`image`/`animation`/`video`/`audio`), header dimension inspection and aspect-preserving grid fitting | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-audio.el` | The audio sidecar of a playback session | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-mpv.el` | Optional cross-platform `libmpv` playback backend and native module loader | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-session.el` | The playback session: frame producer, sidecar and timer | `etaf-media-source.el`, `etaf-media-audio.el`, `etaf-media-mpv.el` |
-| `etaf-media/lisp/etaf-media-video.el` | The `etaf-video` Component, handle registry and ETAF hook registration | `etaf-media-source.el`, `etaf-media-session.el`, `etaf-media-audio.el`, `etaf-media-mpv.el`, ETAF, Ebox |
+| `etaf-media/lisp/etaf-media-animation.el` | The `etaf-animated-image` Component for GIF/WebP playback with viewport/occlusion gating and handle controls | `etaf-media-probe.el`, ETAF, Ebox |
+| `etaf-media/lisp/etaf-media-video.el` | The `etaf-video` Component, handle registry and ETAF driver/hook registration | `etaf-media-source.el`, `etaf-media-probe.el`, `etaf-media-session.el`, `etaf-media-animation.el`, `etaf-media-audio.el`, `etaf-media-mpv.el`, ETAF, Ebox |
 | `etaf-posframe/lisp/etaf-posframe-pool.el` | Shared graphical child-frame reuse pool (serving both panels and `etaf-pip-open`), Theme derivation and options | ETAF, ETAF UI, Posframe |
 | `etaf-posframe/lisp/etaf-posframe-panel.el` | Panel rendering, borders, hover/focus tracking and lifecycle | `etaf-posframe-pool.el` |
 | `etaf-posframe/lisp/etaf-posframe-layout.el` | Live resize, anchor/offset placement, stacking and dragging | `etaf-posframe-pool.el`, `etaf-posframe-panel.el` |
@@ -143,7 +145,8 @@ The component catalog is divided by component family. Most families load the bas
 | `lisp/etaf-ui-table.el` | Table and list | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-data.el` | Data grid and pagination | `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-advanced.el` | Date picker, tree, calendar and command palette | `lisp/etaf-ui-input.el`, `lisp/etaf-ui-navigation.el`, `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-table.el` |
-| `lisp/etaf-ui-media.el` | Media viewer | `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-selection.el`, `lisp/etaf-ui-surface.el` |
+| `lisp/etaf-ui-media.el` | Media viewer (`image`, `animation`, `video`, `audio`) | `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-selection.el`, `lisp/etaf-ui-surface.el` |
+| `lisp/etaf-ui-media-card.el` | Unified inline media card (`etaf-media-card`) | `lisp/etaf-ui-style.el`, `lisp/etaf-ui-media.el` |
 | `lisp/etaf-ui-reactions.el` | Reactions | `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-surface.el` |
 | `lisp/etaf-ui-window.el` | Window chrome, window controls, resizable panel and pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | Tile grid | `lisp/etaf-ui-basic.el` |

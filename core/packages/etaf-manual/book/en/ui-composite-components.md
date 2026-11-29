@@ -289,6 +289,10 @@ Return non-nil when URL is a string beginning with `http://` or `https://`.
 
 Return non-nil when remote URL points to a supported image file extension.
 
+#### Function: etaf-doc-cache-video-url-p (url)
+
+Return non-nil when remote URL points to a supported video file extension so document caches stream remote videos directly instead of downloading them into the image cache.
+
 #### Function: etaf-doc-cache-image-path (url)
 
 Return the local cached image file path for remote URL from the in-memory table, or nil. Performs zero disk or network I/O so it is safe to call inside `:render`.
