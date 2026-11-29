@@ -23,7 +23,7 @@
 (require 'etaf)
 (require 'etaf-media)
 (require 'etaf-ui)
-(declare-function etaf-video-player-open "etaf-video-player" (source &rest options))
+(declare-function etaf-video-player-open "etaf-video-player" (&optional source))
 (require 'etaf-doc)
 (require 'etaf-org-theme)
 (require 'etaf-org-node)
@@ -2618,9 +2618,24 @@ interacting with one block repaints only that block."
               (list :on-open-player
                     (lambda (media-src pos)
                       (etaf-org--write session :lightbox nil)
+                      (let ((frame (selected-frame)))
+                        (while (and (frame-live-p frame) (frame-parent frame))
+                          (setq frame (frame-parent frame)))
+                        (when (and (frame-live-p frame) (not (eq frame (selected-frame))))
+                          (if (display-graphic-p)
+                              (select-frame-set-input-focus frame)
+                            (select-frame frame))))
                       (require 'etaf-video-player nil t)
                       (when (fboundp 'etaf-video-player-open)
-                        (etaf-video-player-open media-src :start (or pos 0))))))
+                        (let ((target
+                               (if (and (numberp pos) (> pos 0.25) (stringp media-src))
+                                   (list (if (string-match-p "\\`https?://" (downcase media-src))
+                                             :url
+                                           :file)
+                                         media-src
+                                         :start (float pos))
+                                 media-src)))
+                          (etaf-video-player-open target))))))
             (when (or loop-p (eq kind 'animation)) (list :loop t)))
            nil))))))
 
