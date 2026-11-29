@@ -23,6 +23,13 @@ own repository.
   public contracts. Select documents by the task and the responsible packages;
   distinguish required targets from implemented behavior.
 
+## Critical non-negotiable rules
+
+- **Real user Emacs config for ALL GUI testing (never `-Q` / `-q`)**: Every graphical test, layout/render probe, screenshot, and interactive verification MUST run under the user's real full Emacs configuration—never launch a bare `emacs -Q` or `-q -l init.el` GUI window. Prefer an existing Emacs server (`pi-skill eac`), or launch a dedicated background full-init instance via `pi-skill eac instance open --name <name>` (and close it with `instance close` on success or failure; never steal focus with `raise-frame`, `select-frame-set-input-focus`, or `open -a`). For an isolated `jj workspace add` checkout, use the full-init `site-start.el` + `EMACSLOADPATH` recipe in [the tool manual](docs/manual.md#validate-an-isolated-checkout-in-a-real-gui). Reserve `-Q` strictly for headless `--batch` checks (`make check`, `scripts/elisp.py run`) and clean `etaf-install` installation gates (`make release-check`, `scripts/etaf-emacs.sh`).
+- **Lexical binding cookie on every loaded `.el` file**: Every Lisp file Emacs loads—including temporary debug, probe, and GUI scripts under `/tmp`—must start with `;;; -*- lexical-binding: t; -*-` (Emacs 31 pops a `*Warnings*` window otherwise); prefer piping probes to `pi-skill eac eval -`.
+- **Four-stage `jj` delivery lifecycle**: Edit directly in `default@` aligned with `main`; do not commit, push remotes, or publish archives unless explicitly requested.
+- **Full-file awareness**: This file exceeds 24 KB; if your client truncates long rule files, read the remaining lines (220–599) when working on testing, performance gates, `jj` delivery, or UI acceptance.
+
 ## Structure
 
 - Each package has one root entry named after its provided package feature.
@@ -310,11 +317,17 @@ to every repository changed from this workspace.
   and inspect the affected examples through their maintained GUI workflow too.
   Use three independent sample sets for the final performance claim.
 - The user authorizes launching Emacs from the command line for GUI validation
-  without repeated approval. The user's init starts the server automatically.
-  Prefer a usable existing server; when a fresh process is needed, start it
-  yourself and verify its PID, graphical frame and loaded code. Do not ask the
-  user to launch Emacs or start its server. Preserve unrelated Emacs instances
-  and application focus; this authorization does not permit closing their work.
+  without repeated approval, **strictly using the user's real full Emacs
+  configuration (never `-Q` or `-q`)**. The user's init starts the server
+  automatically. Prefer a usable existing server (`pi-skill eac`); when a fresh
+  dedicated GUI process is needed (multi-step frame checks, screenshots, key
+  injection, or post-edit verification), launch it in the background with full
+  init via `pi-skill eac instance open --name <name>` (or the full-init
+  `site-start.el` + `EMACSLOADPATH` recipe in `docs/manual.md` for an isolated
+  checkout), verify its PID, graphical frame and loaded code, and close it by
+  instance name / PID when done. Do not ask the user to launch Emacs or start
+  its server. Preserve unrelated Emacs instances and application focus; this
+  authorization does not permit closing their work or raising windows over it.
 - Use `scripts/performance.py` for repeatable interaction latency and diagnosis;
   select maintained scenarios with `perf-list` and add new adapters to the owning
   package's `benchmarks/performance-scenarios.el`. Reuse its separate latency,
@@ -488,7 +501,9 @@ batch where `display-graphic-p` is nil.
 ### UI acceptance
 
 Every interaction a person can perform is verified in a real graphical session
-before a change is complete. Provider unit scenarios, batch rendering and README
+loaded with the user's real full Emacs configuration (`pi-skill eac` or
+`pi-skill eac instance open --name <name>`, never `emacs -Q` / `-q`) before a
+change is complete. Provider unit scenarios, batch rendering and README
 screenshots are not application acceptance.
 
 - Drive the controls, not the model API: send documented keys through the
