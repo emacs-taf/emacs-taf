@@ -138,6 +138,26 @@
       "name": "etaf-video-kitty-backend-falls-back-cleanly-in-batch",
       "file": "tests/etaf-video-tests.el",
       "purpose": "Requesting the `kitty' video render backend falls back cleanly to `image'/`ascii' in batch sessions without a Kitty terminal."
+    },
+    {
+      "name": "etaf-media-tests-probe-and-fit-grid",
+      "file": "tests/etaf-video-tests.el",
+      "purpose": "Unified media probing classifies static images, multi-frame GIF/WebP animations, SVGs and remote URLs without network I/O and computes aspect-preserving cell grids."
+    },
+    {
+      "name": "etaf-media-tests-animated-image-lifecycle-and-controls",
+      "file": "tests/etaf-video-tests.el",
+      "purpose": "The lightweight etaf-animated-image Component advances frames on ETAF's shared clock, honors non-looping on-ended and manual step/toggle controls, and releases its handle on unmount."
+    },
+    {
+      "name": "etaf-video-tests-loop-restarts-at-eof",
+      "file": "tests/etaf-video-tests.el",
+      "purpose": "An etaf-video Component with :loop t restarts seamlessly at EOF until etaf-video-set-loop disables looping."
+    },
+    {
+      "name": "etaf-video-tests-gpu-overlay-occlusion-and-root-modal-exemption",
+      "file": "tests/etaf-video-tests.el",
+      "purpose": "Normal-flow GPU video hides when a modal overlay activates, whereas a video rendered inside a root-layer modal overlay is not self-occluded while still hiding if a higher overlay overwrites its canvas cells."
     }
   ]
 }

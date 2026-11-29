@@ -23,7 +23,7 @@
 ;; This Commentary is the authoritative export list; implementations and precise
 ;; docstrings remain beside their definitions.  The ETAF Reference Manual contains workflows.
 ;;
-;; Component: etaf-video (&key src (columns 100) (rows 30) (mode 'image) (ramp etaf-video-density-ramp) (audio etaf-video-audio) (volume etaf-video-audio-volume) (speed 1) (autoplay t) handle device-pixel-ratio display-fps position left top z-index)
+;; Component: etaf-video (&key src (columns 100) (rows 30) (mode 'image) (ramp etaf-video-density-ramp) (audio etaf-video-audio) (volume etaf-video-audio-volume) (speed 1) (loop nil) (autoplay t) handle device-pixel-ratio display-fps position left top z-index)
 ;; Render a live video source in a fixed COLUMNS by ROWS canvas.
 ;;
 ;; SRC is nil for the built-in demo, a local file name, an HTTP(S) URL, or a
@@ -54,9 +54,10 @@
 ;; LEFT, TOP and Z-INDEX place the canvas; they are declared on the canvas node
 ;; itself so the retained content route can prove an inline placement winner
 ;; even when the canvas sits deep in an application layout.
-;; AUDIO, VOLUME and SPEED also accept refs/computed sources; the Component
+;; AUDIO, VOLUME, SPEED and LOOP also accept refs/computed sources; the Component
 ;; reads them in its playback effect, not its View. Live volume must stay
-;; within 0..100 and speed must remain positive. Their identity can stay fixed
+;; within 0..100 and speed must remain positive. LOOP non-nil repeats playback
+;; from the beginning on natural end-of-file. Their identity can stay fixed
 ;; while a shared UI control updates the value without rebuilding the shell.
 ;;
 ;; HANDLE is a symbol registered while mounted for the `etaf-video-play'
@@ -99,6 +100,10 @@
 ;; Function: etaf-video-set-audio (handle audio)
 ;;;###autoload (autoload 'etaf-video-set-audio "etaf-media" nil nil)
 ;; Turn the audio sidecar of the mounted video identified by HANDLE on or off.
+;;
+;; Function: etaf-video-set-loop (handle loop)
+;;;###autoload (autoload 'etaf-video-set-loop "etaf-media" nil nil)
+;; Enable or disable looping playback on the mounted video identified by HANDLE.
 ;;
 ;; Function: etaf-video-set-property (handle name value)
 ;;;###autoload (autoload 'etaf-video-set-property "etaf-media" nil nil)
@@ -200,6 +205,75 @@
 ;; Variable: etaf-video-ffprobe-program
 ;; Name or absolute path of the ffprobe executable used for metadata.
 ;;
+;; Variable: etaf-media-image-extensions
+;; File extensions recognized as static or animated images.
+;;
+;; Variable: etaf-media-video-extensions
+;; File extensions recognized as video media.
+;;
+;; Variable: etaf-media-audio-extensions
+;; File extensions recognized as audio media.
+;;
+;; Variable: etaf-media-autoplay-animations
+;; Whether `etaf-animated-image' starts playing automatically when mounted
+;; with `:autoplay :default'.
+;;
+;; Function: etaf-media-probe (source &key kind)
+;;;###autoload (autoload 'etaf-media-probe "etaf-media" nil nil)
+;; Probe media SOURCE (local path, `file://' URI or HTTP(S) URL) and return
+;; a detached metadata plist with `:kind', `:source', `:remote', `:exists',
+;; `:width', `:height', `:animated', `:frame-count', `:delays', `:duration',
+;; `:fps', `:audio' and `:playable'.  Optional KIND overrides extension
+;; classification.  Local probes are cached by file identity; remote URLs
+;; perform no network I/O.
+;;
+;; Function: etaf-media-kind (source &optional declared-kind)
+;;;###autoload (autoload 'etaf-media-kind "etaf-media" nil nil)
+;; Return the resolved media kind symbol for SOURCE: `image', `animation',
+;; `video' or `audio'.  DECLARED-KIND overrides extension classification.
+;;
+;; Function: etaf-media-fit-grid (pixels max-columns max-rows &key declared-width declared-height cell-width cell-height upscale (default-columns 48) (default-rows 14))
+;;;###autoload (autoload 'etaf-media-fit-grid "etaf-media" nil nil)
+;; Return `(COLUMNS . ROWS)' fitting PIXELS into MAX-COLUMNS by MAX-ROWS
+;; while preserving source aspect ratio.  Optional DECLARED-WIDTH and
+;; DECLARED-HEIGHT override intrinsic pixels; UPSCALE allows enlarging past
+;; natural size; DEFAULT-COLUMNS and DEFAULT-ROWS supply fallback bounds.
+;;
+;; Component: etaf-animated-image (&key src (columns 48) (rows 14) (autoplay :default) (loop t) (speed 1) handle background inset on-ended)
+;; Render a lightweight multi-frame GIF or animated WebP in a COLUMNS by ROWS
+;; canvas driven by ETAF's shared animation clock and retained Host updates.
+;; Optional INSET is nil (default) or `(TOP . BOTTOM)' non-negative pixels left
+;; open on the first and last rows (matching the Ebox `image' Host) so native
+;; box borders stay crisp.  Pauses automatically when scrolled off screen or
+;; covered by an overlay, and falls back to static frame 0 on non-graphical
+;; frames.
+;;
+;; Function: etaf-animated-image-play (handle)
+;;;###autoload (autoload 'etaf-animated-image-play "etaf-media" nil nil)
+;; Start or resume the mounted `etaf-animated-image' identified by HANDLE.
+;;
+;; Function: etaf-animated-image-pause (handle)
+;;;###autoload (autoload 'etaf-animated-image-pause "etaf-media" nil nil)
+;; Pause the mounted `etaf-animated-image' identified by HANDLE.
+;;
+;; Function: etaf-animated-image-toggle (handle)
+;;;###autoload (autoload 'etaf-animated-image-toggle "etaf-media" nil nil)
+;; Toggle playback of the mounted `etaf-animated-image' identified by HANDLE.
+;;
+;; Function: etaf-animated-image-step (handle)
+;;;###autoload (autoload 'etaf-animated-image-step "etaf-media" nil nil)
+;; Pause the mounted `etaf-animated-image' HANDLE and advance one frame.
+;;
+;; Function: etaf-animated-image-step-back (handle)
+;;;###autoload (autoload 'etaf-animated-image-step-back "etaf-media" nil nil)
+;; Pause the mounted `etaf-animated-image' HANDLE and step back one frame.
+;;
+;; Function: etaf-animated-image-state (handle)
+;;;###autoload (autoload 'etaf-animated-image-state "etaf-media" nil nil)
+;; Return the mounted `etaf-animated-image' HANDLE state as a detached plist
+;; with `:handle', `:playing', `:frame', `:frame-count', `:loop', `:speed',
+;; `:width', `:height' and `:ended'.
+;;
 ;;; Code:
 
 (eval-and-compile
@@ -224,9 +298,11 @@
 (require 'etaf)
 (require 'ebox)
 (require 'etaf-media-source)
+(require 'etaf-media-probe)
 (require 'etaf-media-audio)
 (require 'etaf-media-mpv)
 (require 'etaf-media-session)
+(require 'etaf-media-animation)
 (require 'etaf-media-video)
 
 (provide 'etaf-media)

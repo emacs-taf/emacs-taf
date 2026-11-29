@@ -37,7 +37,7 @@ emit no stats never stall tests beyond this window.")
   "A headless playback session."
   spec format width height display-fps speed timer source base
   playing stepping ended finished on-frame on-state
-  audio volume audio-process presented
+  audio volume loop audio-process presented
   play-start last-frame-time buffering error audio-pending canvas
   audio-start-wall audio-stats-seen audio-clock-first audio-clock-val
   audio-clock-wall first-frame-shown last-presented-pts canvas-frame-index)
@@ -185,23 +185,42 @@ The clock freezes here: a later producer starts again from the saved base."
     source))
 
 (defun etaf-video--session-finish (session)
-  "Stop SESSION after its producer ended, keeping the last state."
+  "Stop SESSION after its producer ended, or loop from 0 when `:loop' is set."
   (unless (etaf-video--session-finished session)
     (let* ((source (etaf-video--session-source session))
            (err (and source (etaf-video--source-error-text source))))
-      (setf (etaf-video--session-ended session) t
-            (etaf-video--session-finished session) t
-            (etaf-video--session-playing session) nil
-            (etaf-video--session-stepping session) nil
-            (etaf-video--session-buffering session) nil)
-      (when err
-        (setf (etaf-video--session-error session) err)))
-    (when-let* ((timer (etaf-video--session-timer session)))
-      (cancel-timer timer)
-      (setf (etaf-video--session-timer session) nil))
-    (etaf-video--session-stop-source session)
-    (etaf-video--session-stop-audio session)
-    (etaf-video--session-notify session)))
+      (if (and (etaf-video--session-loop session)
+               (etaf-video--session-playing session)
+               (null err)
+               (> (or (etaf-video--session-presented session) 0) 0))
+          ;; Seamless loop restart from 0 keeping audio/video synchronized.
+          (progn
+            (etaf-video--session-stop-source session)
+            (etaf-video--session-stop-audio session)
+            (setf (etaf-video--session-base session) 0
+                  (etaf-video--session-play-start session) nil
+                  (etaf-video--session-last-frame-time session) nil
+                  (etaf-video--session-buffering session) nil
+                  (etaf-video--session-ended session) nil
+                  (etaf-video--session-finished session) nil)
+            (etaf-video--session-spawn session 0)
+            (when (etaf-video--session-audio session)
+              (etaf-video--session-start-audio session 0))
+            (etaf-video--session-start-timer session)
+            (etaf-video--session-notify session))
+        (setf (etaf-video--session-ended session) t
+              (etaf-video--session-finished session) t
+              (etaf-video--session-playing session) nil
+              (etaf-video--session-stepping session) nil
+              (etaf-video--session-buffering session) nil)
+        (when err
+          (setf (etaf-video--session-error session) err))
+        (when-let* ((timer (etaf-video--session-timer session)))
+          (cancel-timer timer)
+          (setf (etaf-video--session-timer session) nil))
+        (etaf-video--session-stop-source session)
+        (etaf-video--session-stop-audio session)
+        (etaf-video--session-notify session)))))
 
 (defun etaf-video--session-tick (session)
   "One display tick: present the frame locked to the master clock."
@@ -479,11 +498,17 @@ Unmuting restarts audio at the last presented frame and re-locks the clock."
     (etaf-video--session-notify session))
   t)
 
+(defun etaf-video-session-set-loop (session loop)
+  "Enable or disable looping on SESSION."
+  (setf (etaf-video--session-loop session) (and loop t))
+  (etaf-video--session-notify session)
+  t)
+
 (defun etaf-video-session-state (session)
   "Return SESSION's state as a detached plist.
 Keys are `:source', `:playing', `:position', `:duration', `:speed',
 `:format', `:width', `:height', `:display-fps', `:source-fps', `:received',
-`:presented', `:dropped', `:audio' and `:ended'."
+`:presented', `:dropped', `:audio', `:loop' and `:ended'."
   (let* ((spec (etaf-video--session-spec session))
          (source (etaf-video--session-source session)))
     (list :source (pcase (plist-get spec :kind)
@@ -503,6 +528,7 @@ Keys are `:source', `:playing', `:position', `:duration', `:speed',
           :presented (etaf-video--session-presented session)
           :dropped (if source (etaf-video--source-dropped source) 0)
           :audio (and (etaf-video--session-audio session) t)
+          :loop (and (etaf-video--session-loop session) t)
           :buffering (and (etaf-video--session-buffering session) t)
           :error (etaf-video--session-error session)
           :ended (and (etaf-video--session-ended session) t))))
@@ -520,7 +546,7 @@ Keys are `:source', `:playing', `:position', `:duration', `:speed',
 
 (cl-defun etaf-video-session-create (source &key format width height fps
                                             speed start (audio :default) volume
-                                            canvas on-frame on-state)
+                                            loop canvas on-frame on-state)
   "Create a headless playback SESSION for SOURCE and return it.
 SOURCE is nil for the built-in demo, a local file name, an HTTP(S) URL, or a
 plist accepted by the source normalizer (`:file', `:url', `:demo').
@@ -533,8 +559,8 @@ defaults to `etaf-video-display-fps'; SPEED defaults to 1 and START to 0.
 
 AUDIO enables the ffplay sidecar; `:default' follows `etaf-video-audio' and
 an explicit nil stays silent.  VOLUME sets its level (default
-`etaf-video-audio-volume').  Sources that report no audio stream and the
-built-in demo stay silent.
+`etaf-video-audio-volume').  LOOP non-nil restarts from 0 on natural EOF.
+Sources that report no audio stream and the built-in demo stay silent.
 
 ON-FRAME receives each presented frame and the session as `(FRAME SESSION)';
 ON-STATE runs after every state change.  The session starts paused: call
@@ -559,6 +585,7 @@ ON-STATE runs after every state change.  The session starts paused: call
      :on-frame on-frame :on-state on-state
      :audio (if (eq audio :default) (and etaf-video-audio t) (and audio t))
      :volume (or volume etaf-video-audio-volume)
+     :loop (and loop t)
      :presented 0)))
 
 (provide 'etaf-media-session)

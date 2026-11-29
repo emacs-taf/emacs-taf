@@ -166,7 +166,7 @@ When nil, the native module searches standard system library paths.")
 
 (cl-defstruct (etaf-video-mpv--session (:constructor etaf-video-mpv--session--make))
   "A live libmpv playback session."
-  ctx spec format width height display-fps speed audio volume
+  ctx spec format width height display-fps speed audio volume loop
   timer playing ended buffering error received presented dropped
   on-frame on-state canvas-spec-fn visible-p last-pos last-dur file-loaded
   async-p sync-ring-prefix sync-ring-slot sync-ring-seq last-prop-check
@@ -187,7 +187,7 @@ reconnect through lavf instead of invoking `yt-dlp'."
                       "\\|\\.\\(?:mp4\\|m4s\\|m4a\\|webm\\|mkv\\|mov\\|m3u8\\|mpd\\|ts\\|flv\\)\\(?:[?#]\\|\\'\\)\\)")
               (downcase url))))))
 
-(defun etaf-video-mpv--session-options (spec speed audio volume start playing &optional gpu-p)
+(defun etaf-video-mpv--session-options (spec speed audio volume start playing &optional gpu-p loop)
   "Build pre-initialization libmpv scalar option alist for SPEC.
 When GPU-P is non-nil, omit software-scaler options so the native GPU shader
 pipeline runs with zero CPU scaling overhead."
@@ -196,6 +196,7 @@ pipeline runs with zero CPU scaling overhead."
                      (cons "mute" (if audio "no" "yes"))
                      (cons "volume" (format "%g" (max 0 (min 150 (or volume 100)))))
                      (cons "speed" (format "%g" (or speed 1)))
+                     (cons "loop-file" (if loop "inf" "no"))
                      (cons "sub-ass" "yes"))
                (unless gpu-p
                  (list (cons "sws-allow-zimg" "yes")
@@ -490,7 +491,7 @@ repeated cross-thread libmpv lock acquisitions."
 
 (cl-defun etaf-video-mpv--session-create
     (spec &key (format 'ppm) width height (speed 1) fps (start 0)
-          (audio nil) (volume 100) (playing t) on-frame on-state
+          (audio nil) (volume 100) (loop nil) (playing t) on-frame on-state
           canvas-spec-fn visible-p gpu-sync-fn)
   "Create and start a libmpv playback session for normalized SPEC."
   (unless (etaf-video-mpv-available-p)
@@ -503,7 +504,7 @@ repeated cross-thread libmpv lock acquisitions."
          (ctx (when want-gpu
                 (etaf-video-mpv--native-create-gpu
                  (etaf-video-mpv--session-options
-                  spec speed audio volume start playing t))))
+                  spec speed audio volume start playing t loop))))
          (eff-format format))
     (if ctx
         (setq gpu-p t
@@ -512,7 +513,7 @@ repeated cross-thread libmpv lock acquisitions."
         (setq eff-format (if (image-type-available-p 'tiff) 'tiff-file 'ppm)))
       (setq ctx (etaf-video-mpv--native-create
                  (etaf-video-mpv--session-options
-                  spec speed audio volume start playing nil))))
+                  spec speed audio volume start playing nil loop))))
     (unless target
       (when ctx (etaf-video-mpv--native-destroy ctx))
       (user-error "libmpv backend requires a local file or HTTP(S) URL source"))
@@ -547,6 +548,7 @@ repeated cross-thread libmpv lock acquisitions."
                       :width w :height h
                       :display-fps rate
                       :speed speed :audio (and audio t) :volume volume
+                      :loop (and loop t)
                       :playing (and playing t)
                       :buffering (and playing t)
                       :received 0 :presented 0 :dropped 0
@@ -748,6 +750,15 @@ repeated cross-thread libmpv lock acquisitions."
           (etaf-video-mpv--render-frame session))))
       res)))
 
+(defun etaf-video-mpv--session-set-loop (session loop)
+  "Enable or disable file looping on libmpv SESSION."
+  (let ((flag (and loop t)))
+    (setf (etaf-video-mpv--session-loop session) flag)
+    (when-let* ((ctx (etaf-video-mpv--session-ctx session)))
+      (etaf-video-mpv--native-set-property ctx "loop-file" (if flag "inf" "no")))
+    (etaf-video-mpv--notify session))
+  t)
+
 (defun etaf-video-mpv--session-state (session)
   "Return libmpv SESSION's detached state plist."
   (etaf-video-mpv--drain-events session t)
@@ -793,6 +804,7 @@ repeated cross-thread libmpv lock acquisitions."
             :presented (etaf-video-mpv--session-presented session)
             :dropped (etaf-video-mpv--session-dropped session)
             :audio (etaf-video-mpv--session-audio session)
+            :loop (and (etaf-video-mpv--session-loop session) t)
             :buffering (and (etaf-video-mpv--session-buffering session) t)
             :error (etaf-video-mpv--session-error session)
             :ended ended))))

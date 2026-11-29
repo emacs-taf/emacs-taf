@@ -33,6 +33,8 @@
 (require 'etaf)
 (require 'etaf-media-audio)
 (require 'etaf-media-mpv)
+(require 'etaf-media-probe)
+(require 'etaf-media-animation)
 (require 'etaf-media-session)
 (require 'etaf-media-source)
 
@@ -262,6 +264,7 @@ restores the picture."
           :audio (etaf-video--control-value (etaf-value (plist-get sources :audio)))
           :volume (etaf-video--control-value (etaf-value (plist-get sources :volume)))
           :speed (etaf-video--control-value (etaf-value (plist-get sources :speed)))
+          :loop (and (etaf-video--control-value (etaf-value (plist-get sources :loop))) t)
           :device-pixel-ratio (etaf-value (plist-get sources :device-pixel-ratio))
           :display-fps (etaf-value (plist-get sources :display-fps)))))
 
@@ -818,12 +821,28 @@ frame does not pay for an ordinary ETAF publication."
                  (setf (etaf-video--instance-session instance) nil)))
              (message "etaf-video: %s" (error-message-string problem)))))))))
 
+(defun etaf-video--node-in-root-overlay-p (buffer spans)
+  "Return non-nil when the video canvas in BUFFER lives inside a root overlay."
+  (when-let* ((first-beg (cadr (car spans)))
+              (node (with-current-buffer buffer
+                      (get-text-property first-beg 'ebox-node))))
+    (let ((cur node) (found nil))
+      (while (and cur (not found))
+        (let ((props (ignore-errors (ebox-node-props cur))))
+          (when (and (eq (plist-get props :layer) 'root)
+                     (numberp (plist-get props :z-index))
+                     (>= (plist-get props :z-index) 1000))
+            (setq found t)))
+        (setq cur (ignore-errors (ebox-node-parent cur))))
+      found)))
+
 (defun etaf-video--instance-gpu-occluded-p (instance runtime buffer spans _rows)
   "Return non-nil when an in-buffer overlay/modal covers INSTANCE's canvas.
 A canvas whose bottom rows are clipped by a shorter container still has
 contiguous rendered row spans and remains visible (clamped to its rendered
 spans) rather than falsely treated as occluded."
-  (or (etaf-runtime-overlay-active-p runtime)
+  (or (and (etaf-runtime-overlay-active-p runtime)
+           (not (etaf-video--node-in-root-overlay-p buffer spans)))
       (null spans)
       (let ((prev nil)
             (gap nil))
@@ -1043,10 +1062,12 @@ session starts playing; a paused session presents one frame instead."
   (let* ((applied (etaf-video--instance-applied instance))
          (size (etaf-video--instance-frame-size instance))
          (engine (etaf-video--instance-effective-engine instance))
+         (raw-src (plist-get applied :src))
+         (live-spec (etaf-video--normalize-source raw-src t))
          (session
           (if (eq engine 'mpv)
               (etaf-video-mpv--session-create
-               (etaf-video-source-info (plist-get applied :src))
+               live-spec
                :format (nth 0 size)
                :width (nth 1 size)
                :height (nth 2 size)
@@ -1055,6 +1076,7 @@ session starts playing; a paused session presents one frame instead."
                :start (or start 0)
                :audio (plist-get applied :audio)
                :volume (plist-get applied :volume)
+               :loop (plist-get applied :loop)
                :playing playing
                :canvas-spec-fn (lambda ()
                                  (or (etaf-video--instance-canvas-display instance)
@@ -1072,7 +1094,7 @@ session starts playing; a paused session presents one frame instead."
                :on-frame (lambda (frame _session)
                            (etaf-video--instance-present instance frame)))
             (etaf-video-session-create
-             (plist-get applied :src)
+             live-spec
              :format (nth 0 size)
              :width (nth 1 size)
              :height (nth 2 size)
@@ -1083,6 +1105,7 @@ session starts playing; a paused session presents one frame instead."
                          'canvas)
              :audio (plist-get applied :audio)
              :volume (plist-get applied :volume)
+             :loop (plist-get applied :loop)
              :on-frame (lambda (frame _session)
                          (etaf-video--instance-present instance frame))))))
     (setf (etaf-video--instance-session instance) session
@@ -1246,13 +1269,17 @@ at the current position.  Speed, volume and audio update in place."
           (unless (equal (plist-get old :audio) (plist-get inputs :audio))
             (if mpv-p
                 (etaf-video-mpv--session-set-audio session (plist-get inputs :audio))
-              (etaf-video-session-set-audio session (plist-get inputs :audio))))))))))
+              (etaf-video-session-set-audio session (plist-get inputs :audio))))
+          (unless (equal (plist-get old :loop) (plist-get inputs :loop))
+            (if mpv-p
+                (etaf-video-mpv--session-set-loop session (plist-get inputs :loop))
+              (etaf-video-session-set-loop session (plist-get inputs :loop))))))))))
 
 (etaf-define-component etaf-video
     (&key src (columns 100) (rows 30) (mode 'image)
           (ramp etaf-video-density-ramp)
           (audio etaf-video-audio) (volume etaf-video-audio-volume) (speed 1)
-          (autoplay t) handle device-pixel-ratio display-fps
+          (loop nil) (autoplay t) handle device-pixel-ratio display-fps
           position left top z-index)
   "Render a live video source in a fixed COLUMNS by ROWS canvas.
 
@@ -1325,6 +1352,7 @@ video still plays itself but cannot be controlled."
    (audio-input (etaf-prop 'audio))
    (volume-input (etaf-prop 'volume))
    (speed-input (etaf-prop 'speed))
+   (loop-input (etaf-prop 'loop))
    (ratio-input (etaf-prop 'device-pixel-ratio))
    (fps-input (etaf-prop 'display-fps))
    (content-ref (etaf-local-ref 'content))
@@ -1344,6 +1372,7 @@ video still plays itself but cannot be controlled."
                              :rows rows-input :mode mode-input
                              :ramp ramp-input :audio audio-input
                              :volume volume-input :speed speed-input
+                             :loop loop-input
                              :device-pixel-ratio ratio-input
                              :display-fps fps-input
                              :canvas canvas-input))))
@@ -1464,6 +1493,14 @@ Requires the libmpv engine; on the ffmpeg backend this seeks back 1 second."
       (etaf-video-session-set-audio session audio)))
   t)
 
+(defun etaf-video-set-loop (handle loop)
+  "Enable or disable looping on the mounted video identified by HANDLE."
+  (let ((session (etaf-video--session-for handle)))
+    (if (etaf-video-mpv--session-p session)
+        (etaf-video-mpv--session-set-loop session loop)
+      (etaf-video-session-set-loop session loop)))
+  t)
+
 (defun etaf-video-set-property (handle name value)
   "Set playback engine property NAME to VALUE on mounted video HANDLE.
 Supported on the libmpv engine (returns t on success, nil when unsupported)."
@@ -1511,11 +1548,29 @@ Keys include `:handle', `:engine', `:render-backend', `:mode', `:source',
       (list :component 'etaf-video
             :source-info #'etaf-video-source-info
             :state #'etaf-video-state
+            :play #'etaf-video-play
+            :pause #'etaf-video-pause
             :toggle #'etaf-video-toggle-playback
             :seek #'etaf-video-seek
+            :set-loop #'etaf-video-set-loop
+            :set-audio #'etaf-video-set-audio
+            :set-speed #'etaf-video-set-speed
+            :set-volume #'etaf-video-set-volume
             :audio-default (lambda () etaf-video-audio)
             :volume-default (lambda () etaf-video-audio-volume)
-            :ffplay-program (lambda () etaf-video-ffplay-program)))
+            :ffplay-program (lambda () etaf-video-ffplay-program)
+            :ffmpeg-available-p #'etaf-media--video-playable-p
+            :probe #'etaf-media-probe
+            :kind #'etaf-media-kind
+            :fit-grid #'etaf-media-fit-grid
+            :animation-component 'etaf-animated-image
+            :animation-play #'etaf-animated-image-play
+            :animation-pause #'etaf-animated-image-pause
+            :animation-toggle #'etaf-animated-image-toggle
+            :animation-step #'etaf-animated-image-step
+            :animation-step-back #'etaf-animated-image-step-back
+            :animation-state #'etaf-animated-image-state
+            :animation-autoplay-default (lambda () etaf-media-autoplay-animations)))
 
 (provide 'etaf-media-video)
 ;;; etaf-media-video.el ends here

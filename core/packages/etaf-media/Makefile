@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 LOAD_PATH = -L . -L lisp -L tests -L ../etaf -L ../ebox -L ../ecss
-SOURCES = lisp/etaf-media-source.el lisp/etaf-media-audio.el lisp/etaf-media-mpv.el lisp/etaf-media-session.el lisp/etaf-media-video.el etaf-media.el
+SOURCES = lisp/etaf-media-source.el lisp/etaf-media-probe.el lisp/etaf-media-audio.el lisp/etaf-media-mpv.el lisp/etaf-media-session.el lisp/etaf-media-animation.el lisp/etaf-media-video.el etaf-media.el
 
 .PHONY: all compile load check clean structure-check setup-hooks acceptance api-check test
 

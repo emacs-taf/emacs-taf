@@ -479,7 +479,7 @@ reports no audio stream."
             (should (= 12.5 (plist-get info :duration)))
             (should-not (etaf-video-tests--runs log))
             (let ((runs (etaf-video-tests--runs probe-log)))
-              (should (= 3 (length runs)))
+              (should (= 1 (length runs)))
               (dolist (arguments runs)
                 (should (member "https://media.test/video.m4s" arguments))
                 (should-not (member "https://media.test/audio.m4s" arguments))
@@ -679,7 +679,7 @@ a stale session."
             (should (equal absolute (plist-get info :file)))
             (should (equal absolute (plist-get info :target))))
           (let ((runs (etaf-video-tests--runs probe-log)))
-            (should (>= (length runs) 6))
+            (should (= 2 (length runs)))
             (dolist (arguments runs)
               (should (member absolute arguments)))))
       (ignore-errors (delete-file log))
@@ -1124,6 +1124,328 @@ clock's media position instead of drifting ahead during ffplay cold start."
             (should (eq 'image (plist-get state :render-backend)))
             (should (eq 'ascii (plist-get state :mode)))))
       (etaf-video-tests--cleanup name))))
+
+(ert-deftest etaf-media-tests-probe-and-fit-grid ()
+  "`etaf-media-probe', `etaf-media-kind' and `etaf-media-fit-grid' cover all media."
+  (let* ((gif (expand-file-name "anim.gif" etaf-video-tests--fixtures))
+         (svg (make-temp-file "etaf-media-probe-" nil ".svg"))
+         (webp (make-temp-file "etaf-media-probe-" nil ".webp"))
+         (static-gif (make-temp-file "etaf-media-probe-" nil ".gif")))
+    (unwind-protect
+        (progn
+          (with-temp-file svg
+            (insert "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 160\"></svg>"))
+          ;; Minimal WebP VP8X with ANIM flag (bit 1 = 0x02) and 100x50 canvas (stored as N-1).
+          (let ((coding-system-for-write 'no-conversion))
+            (with-temp-file webp
+              (set-buffer-multibyte nil)
+              (insert "RIFF" "\x16\x00\x00\x00" "WEBP"
+                      "VP8X" "\x0a\x00\x00\x00"
+                      "\x02\x00\x00\x00"
+                      "\x63\x00\x00" "\x31\x00\x00"))
+            ;; Minimal 1-frame 8x6 GIF89a.
+            (with-temp-file static-gif
+              (set-buffer-multibyte nil)
+              (insert "GIF89a" "\x08\x00\x06\x00" "\x00\x00\x00"
+                      "\x2c\x00\x00\x00\x00\x08\x00\x06\x00\x00\x02\x01\x00\x00\x3b")))
+          ;; Multi-frame GIF fixture.
+          (let ((p (etaf-media-probe gif)))
+            (should (eq 'animation (plist-get p :kind)))
+            (should (eq t (plist-get p :animated)))
+            (should (eq t (plist-get p :exists)))
+            (should (eql 16 (plist-get p :width)))
+            (should (eql 12 (plist-get p :height)))
+            (should (eql 3 (plist-get p :frame-count)))
+            (should (= 3 (length (plist-get p :delays))))
+            (should (< (abs (- (aref (plist-get p :delays) 0) 0.06)) 0.001))
+            (should (< (abs (- (aref (plist-get p :delays) 1) 0.08)) 0.001))
+            (should (< (abs (- (aref (plist-get p :delays) 2) 0.10)) 0.001)))
+          ;; Explicit video override wins over .gif extension.
+          (should (eq 'video (etaf-media-kind gif 'video)))
+          ;; Single-frame GIF stays `image'.
+          (let ((sp (etaf-media-probe static-gif)))
+            (should (eq 'image (plist-get sp :kind)))
+            (should-not (plist-get sp :animated))
+            (should (eql 8 (plist-get sp :width)))
+            (should (eql 6 (plist-get sp :height))))
+          ;; Animated WebP VP8X ANIM bit.
+          (let ((wp (etaf-media-probe webp)))
+            (should (eq 'animation (plist-get wp :kind)))
+            (should (eql 100 (plist-get wp :width)))
+            (should (eql 50 (plist-get wp :height))))
+          ;; SVG viewBox fallback.
+          (let ((vp (etaf-media-probe svg)))
+            (should (eq 'image (plist-get vp :kind)))
+            (should (eql 320 (plist-get vp :width)))
+            (should (eql 160 (plist-get vp :height))))
+          ;; Remote URLs perform no network I/O.
+          (let ((rv (etaf-media-probe "https://example.invalid/demo.mp4?t=1"))
+                (ri (etaf-media-probe "https://example.invalid/photo.png")))
+            (should (eq 'video (plist-get rv :kind)))
+            (should (plist-get rv :remote))
+            (should (eq 'image (plist-get ri :kind)))
+            (should (plist-get ri :remote)))
+          ;; Grid fitting preserves aspect ratio and honors declared bounds.
+          (let ((g1 (etaf-media-fit-grid '(800 . 400) 50 20 :cell-width 8 :cell-height 16))
+                (g2 (etaf-media-fit-grid '(800 . 400) 80 20
+                                         :declared-width 160 :cell-width 8 :cell-height 16)))
+            (should (equal g1 '(50 . 12)))
+            (should (equal g2 '(20 . 5)))))
+      (dolist (f (list svg webp static-gif))
+        (when (file-exists-p f) (ignore-errors (delete-file f)))))))
+
+(ert-deftest etaf-media-tests-animated-image-lifecycle-and-controls ()
+  "`etaf-animated-image' advances frames on the shared clock, steps, ends and unmounts cleanly."
+  (let* ((gif (expand-file-name "anim.gif" etaf-video-tests--fixtures))
+         (name " *etaf-anim-test*")
+         (handle (make-symbol "etaf-anim-handle"))
+         (ended-count 0)
+         (etaf-animation-enabled t)
+         (etaf-animation-paused nil)
+         (etaf-animation-speed 1))
+    (unwind-protect
+        (progn
+          ;; Non-looping run advances across all 3 frames and fires :on-ended once.
+          (etaf-mount
+           name
+           (lambda ()
+             (etaf-node 'etaf-animated-image
+                        (list :src gif :columns 16 :rows 6
+                              :autoplay t :loop nil :speed 3
+                              :handle handle
+                              :on-ended (lambda () (cl-incf ended-count)))
+                        nil)))
+          (let ((st0 (etaf-animated-image-state handle)))
+            (should (eq t (plist-get st0 :playing)))
+            (should (eql 3 (plist-get st0 :frame-count)))
+            (should (eql 16 (plist-get st0 :width)))
+            (should (eql 12 (plist-get st0 :height))))
+          (let ((deadline (+ (float-time) 3.0)))
+            (while (and (< (float-time) deadline)
+                        (not (plist-get (etaf-animated-image-state handle) :ended)))
+              (sleep-for 0.03)))
+          (let ((st-end (etaf-animated-image-state handle)))
+            (should (eq t (plist-get st-end :ended)))
+            (should-not (plist-get st-end :playing))
+            (should (eql 2 (plist-get st-end :frame)))
+            (should (eql 1 ended-count)))
+          ;; Manual step-back and step wrap cleanly while staying paused.
+          (etaf-animated-image-step-back handle)
+          (should (eql 1 (plist-get (etaf-animated-image-state handle) :frame)))
+          (etaf-animated-image-step handle)
+          (should (eql 2 (plist-get (etaf-animated-image-state handle) :frame)))
+          (etaf-animated-image-step handle)
+          (should (eql 0 (plist-get (etaf-animated-image-state handle) :frame)))
+          ;; Toggle starts playing, toggle again pauses.
+          (etaf-animated-image-toggle handle)
+          (should (eq t (plist-get (etaf-animated-image-state handle) :playing)))
+          (etaf-animated-image-toggle handle)
+          (should-not (plist-get (etaf-animated-image-state handle) :playing))
+          ;; Unmount releases handle.
+          (etaf-video-tests--cleanup name)
+          (should-error (etaf-animated-image-state handle) :type 'user-error)
+          ;; `:inset' accepts nil or (TOP . BOTTOM) non-negative pixels and
+          ;; rejects malformed values cleanly.
+          (let ((inset-handle (make-symbol "etaf-anim-inset-handle")))
+            (etaf-mount
+             name
+             (lambda ()
+               (etaf-node 'etaf-animated-image
+                          (list :src gif :columns 16 :rows 6
+                                :autoplay nil :inset '(5 . 5)
+                                :handle inset-handle)
+                          nil)))
+            (should (eql 3 (plist-get (etaf-animated-image-state inset-handle) :frame-count)))
+            (etaf-video-tests--cleanup name))
+          (should-error
+           (etaf-mount
+            name
+            (lambda ()
+              (etaf-node 'etaf-animated-image
+                         (list :src gif :columns 16 :rows 6
+                               :autoplay nil :inset '(-1 . 4))
+                         nil)))
+           :type 'etaf-component-call-error)
+          (should-error
+           (etaf-mount
+            name
+            (lambda ()
+              (etaf-node 'etaf-animated-image
+                         (list :src gif :columns 16 :rows 6
+                               :autoplay nil :inset 5)
+                         nil)))
+           :type 'etaf-component-call-error))
+      (etaf-video-tests--cleanup name))))
+
+(ert-deftest etaf-video-tests-loop-restarts-at-eof ()
+  "`etaf-video' with `:loop t' restarts seamlessly at EOF until loop is disabled."
+  (let* ((log (etaf-video-tests--log))
+         (name " *etaf-video-loop*")
+         (handle nil))
+    (unwind-protect
+        (etaf-video-tests--with-fixture log
+            '("FAKE_FFMPEG_FRAMES=3" "FAKE_FFPROBE_FPS=30/1" "FAKE_FFPROBE_DURATION=0.2")
+          (setq handle (etaf-video-tests--mount
+                        name (list :src etaf-video-tests--input :mode 'ascii
+                                   :columns 8 :rows 4 :audio nil
+                                   :autoplay t :loop t)))
+          ;; Presented frames must exceed one 3-frame pass while remaining playing.
+          (should (etaf-video-tests--wait
+                   (lambda () (>= (plist-get (etaf-video-state handle) :presented) 5))
+                   5))
+          (let ((st (etaf-video-state handle)))
+            (should (eq t (plist-get st :loop)))
+            (should (eq t (plist-get st :playing)))
+            (should-not (plist-get st :ended)))
+          ;; Turning loop off lets the current pass finish naturally.
+          (etaf-video-set-loop handle nil)
+          (should (etaf-video-tests--wait
+                   (lambda () (plist-get (etaf-video-state handle) :ended))
+                   5))
+          (should-not (plist-get (etaf-video-state handle) :loop)))
+      (etaf-video-tests--cleanup name)
+      (when (file-exists-p log) (delete-file log)))))
+
+(ert-deftest etaf-video-tests-gpu-overlay-occlusion-and-root-modal-exemption ()
+  "Normal-flow GPU video hides on modal overlay; root-overlay video avoids self-occlusion.
+A video in normal flow hides its GPU layer when a `:focus-scope modal' overlay
+activates in the same runtime.  A video mounted inside a root-layer modal
+overlay (`:position absolute :layer root :z-index >= 1000 :focus-scope modal')
+stays visible instead of self-occluding, and still hides when an even higher
+overlay overwrites cells of its canvas."
+  ;; Initialize any real native module before shadowing native primitives.
+  (ignore-errors (etaf-video-mpv-available-p))
+  (let* ((src (list :kind 'file
+                    :file etaf-video-tests--input
+                    :target etaf-video-tests--input
+                    :width 320 :height 180 :fps 30 :duration 5.0))
+         (etaf-video-engine 'mpv)
+         (etaf-video-render-backend 'gpu)
+         (buf-a (generate-new-buffer " *etaf-video-gpu-normal*"))
+         (buf-b (generate-new-buffer " *etaf-video-gpu-overlay*"))
+         (active-buf nil)
+         (gpu-calls nil))
+    (unwind-protect
+        (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _f) t))
+                  ((symbol-function 'frame-visible-p) (lambda (&optional _f) t))
+                  ((symbol-function 'get-buffer-window)
+                   (lambda (buf &optional _all)
+                     (when (eq buf active-buf) (selected-window))))
+                  ((symbol-function 'window-inside-pixel-edges)
+                   (lambda (&optional _w) '(0 0 800 600)))
+                  ((symbol-function 'window-body-width)
+                   (lambda (&optional _w pixelwise) (if pixelwise 800 80)))
+                  ((symbol-function 'window-body-height)
+                   (lambda (&optional _w pixelwise) (if pixelwise 600 30)))
+                  ((symbol-function 'frame-char-width) (lambda (&optional _f) 10))
+                  ((symbol-function 'frame-char-height) (lambda (&optional _f) 20))
+                  ((symbol-function 'frame-pixel-width) (lambda (&optional _f) 800))
+                  ((symbol-function 'frame-pixel-height) (lambda (&optional _f) 600))
+                  ((symbol-function 'frame-edges)
+                   (lambda (&optional _f _type) '(0 0 800 600)))
+                  ((symbol-function 'posn-at-point)
+                   (lambda (pos &optional w)
+                     (list (or w (selected-window)) pos '(10 . 20) 0)))
+                  ((symbol-function 'etaf-video-mpv--native-available-p)
+                   (lambda (&optional _lib) t))
+                  ((symbol-function 'etaf-video-mpv--native-gpu-available-p)
+                   (lambda () t))
+                  ((symbol-function 'etaf-video-mpv--native-create-gpu)
+                   (lambda (&optional _opts) (make-symbol "mock-gpu-ctx")))
+                  ((symbol-function 'etaf-video-mpv--native-destroy)
+                   (lambda (_ctx) nil))
+                  ((symbol-function 'etaf-video-mpv--native-command)
+                   (lambda (_ctx _args) 0))
+                  ((symbol-function 'etaf-video-mpv--native-poll-events)
+                   (lambda (_ctx) nil))
+                  ((symbol-function 'etaf-video-mpv--native-gpu-frame-count)
+                   (lambda (_ctx) 0))
+                  ((symbol-function 'etaf-video-mpv--native-gpu-redraw)
+                   (lambda (_ctx) t))
+                  ((symbol-function 'etaf-video-mpv--native-get-property)
+                   (lambda (_ctx _name &optional _type) nil))
+                  ((symbol-function 'etaf-video-mpv--native-set-property)
+                   (lambda (_ctx _name _val) t))
+                  ((symbol-function 'etaf-video-mpv--native-gpu-configure)
+                   (lambda (_ctx _title _ox _oy _cw _ch _child _x _y w h visible &optional _wid)
+                     (push (list visible w h) gpu-calls))))
+          (let ((noninteractive nil))
+            ;; Case A: normal-flow video is occluded by a modal overlay in the same runtime.
+            (setq active-buf buf-a
+                  gpu-calls nil)
+            (let ((modal-open (etaf-ref nil)))
+              (etaf-mount
+               buf-a
+               (etaf-view
+                (column :width '(ch 60) :height '(lh 20)
+                  (etaf-video :src src :mode 'image :columns 12 :rows 4
+                              :autoplay nil :handle 'gpu-normal-vid)
+                  (box :if (etaf-value modal-open)
+                       :position 'absolute :layer 'root
+                       :left '(ch 20) :top '(lh 10) :width '(ch 20) :height '(lh 4)
+                       :z-index 1002 :focus-scope 'modal :background-color "#111111"
+                    (text "Modal"))))
+               (list :viewport-width 800 :viewport-height 30))
+              (let ((rt (etaf-runtime-for-buffer buf-a))
+                    (backend (plist-get (etaf-video-state 'gpu-normal-vid) :render-backend)))
+                (should (eq 'gpu backend))
+                (should-not (etaf-runtime-overlay-active-p rt))
+                (should gpu-calls)
+                (should (eq t (caar gpu-calls)))
+                ;; Activating a non-overlapping modal overlay hides the normal-flow GPU layer.
+                (setq gpu-calls nil)
+                (etaf-set-value modal-open t)
+                (should (etaf-runtime-overlay-active-p rt))
+                (should gpu-calls)
+                (should (null (caar gpu-calls)))
+                ;; Dismissing the modal overlay restores GPU visibility.
+                (setq gpu-calls nil)
+                (etaf-set-value modal-open nil)
+                (should-not (etaf-runtime-overlay-active-p rt))
+                (should gpu-calls)
+                (should (eq t (caar gpu-calls)))))
+            (etaf-video-tests--cleanup buf-a)
+
+            ;; Case B: video inside a root-layer modal overlay is not self-occluded,
+            ;; but still hides if an even higher overlay overwrites canvas cells.
+            (setq active-buf buf-b
+                  gpu-calls nil)
+            (let ((higher-open (etaf-ref nil)))
+              (etaf-mount
+               buf-b
+               (etaf-view
+                (column :width '(ch 60) :height '(lh 20)
+                  (box :position 'absolute :layer 'root
+                       :left '(px 0) :top '(lh 0) :width '(ch 40) :height '(lh 12)
+                       :z-index 1002 :focus-scope 'modal :background-color "#111111"
+                    (etaf-video :src src :mode 'image :columns 12 :rows 4
+                                :autoplay nil :handle 'gpu-overlay-vid))
+                  (box :if (etaf-value higher-open)
+                       :position 'absolute :layer 'root
+                       :left '(ch 4) :top '(lh 1) :width '(ch 4) :height '(lh 2)
+                       :z-index 1010 :background-color "#222222"
+                    (text "Top"))))
+               (list :viewport-width 800 :viewport-height 30))
+              (let ((rt (etaf-runtime-for-buffer buf-b))
+                    (backend (plist-get (etaf-video-state 'gpu-overlay-vid) :render-backend)))
+                (should (eq 'gpu backend))
+                ;; Modal focus scope is active, yet the video inside it stays visible.
+                (should (etaf-runtime-overlay-active-p rt))
+                (should gpu-calls)
+                (should (eq t (caar gpu-calls)))
+                ;; An even higher overlay overwriting part of the canvas cells occludes it.
+                (setq gpu-calls nil)
+                (etaf-set-value higher-open t)
+                (should gpu-calls)
+                (should (null (caar gpu-calls)))
+                ;; Removing the higher overlay restores GPU visibility.
+                (setq gpu-calls nil)
+                (etaf-set-value higher-open nil)
+                (should gpu-calls)
+                (should (eq t (caar gpu-calls)))))
+            (etaf-video-tests--cleanup buf-b)))
+      (etaf-video-tests--cleanup buf-a)
+      (etaf-video-tests--cleanup buf-b))))
 
 (provide 'etaf-video-tests)
 ;;; etaf-video-tests.el ends here

@@ -1,0 +1,565 @@
+;;; etaf-media-probe.el --- Unified media classification, probing and sizing -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+;;
+;; Single source of truth for media classification (`image', `animation',
+;; `video', `audio'), pure-Elisp binary header inspection (PNG/APNG,
+;; GIF87a/GIF89a frame count and per-frame delays, WebP VP8/VP8L/VP8X ANIM,
+;; JPEG SOF, SVG width/height/viewBox), bounded stat-validated probe caching,
+;; and pixel-to-character-cell grid fitting.
+;;
+;; All image and animation probing runs without starting subprocesses or
+;; requiring a graphical display, so headless tests, terminals and graphical
+;; frames classify and size media identically.  Remote HTTP(S) URLs never
+;; perform network I/O during probing.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'subr-x)
+(require 'etaf)
+(require 'etaf-media-source)
+
+(declare-function image-size "image.c" (spec &optional pixels frame))
+(declare-function clear-image-cache "image.c" (&optional filter))
+(declare-function etaf-video-mpv-available-p "etaf-media-mpv" ())
+(defvar etaf-video-ffmpeg-program)
+(defvar etaf-video-ffplay-program)
+
+(defconst etaf-media-image-extensions
+  '("png" "jpg" "jpeg" "gif" "webp" "bmp" "svg" "tif" "tiff")
+  "File extensions recognized as static or animated images.")
+
+(defconst etaf-media-video-extensions
+  '("mp4" "mov" "m4v" "webm" "avi" "mkv" "ogv" "mpg" "mpeg" "wmv" "flv" "3gp")
+  "File extensions recognized as video media.")
+
+(defconst etaf-media-audio-extensions
+  '("mp3" "wav" "ogg" "opus" "flac" "m4a" "aac")
+  "File extensions recognized as audio media.")
+
+(defconst etaf-media-probe--cache-limit 256
+  "Maximum cached local media probe entries retained per Emacs process.")
+
+(defconst etaf-media-probe--gif-full-scan-bytes (* 4 1024 1024)
+  "Maximum GIF size scanned completely for per-frame delays during probing.
+Larger GIFs still scan until the second frame to classify as `animation'.")
+
+(defconst etaf-media-probe--gif-min-delay 0.02
+  "Minimum GIF frame delay in seconds before clamping to browser default.")
+
+(defconst etaf-media-probe--gif-default-delay 0.1
+  "Default GIF frame delay in seconds when delay is omitted or below minimum.")
+
+(defvar etaf-media-probe--cache (make-hash-table :test #'equal)
+  "Media probe cache keyed by `(TRUENAME SIZE MTIME KIND-HINT)'.")
+
+(defun etaf-media--remote-url-p (source)
+  "Return non-nil when SOURCE is a remote URL (not local path or `file://')."
+  (and (stringp source)
+       (not (string-match-p "\\`file://" (downcase source)))
+       (string-match-p "\\`[a-zA-Z][a-zA-Z0-9+.-]+:" source)))
+
+(defun etaf-media--local-path (source)
+  "Return local filesystem path for SOURCE, or nil when SOURCE is remote."
+  (when (and (stringp source)
+             (not (string-empty-p source))
+             (not (etaf-media--remote-url-p source)))
+    (expand-file-name
+     (if (string-match-p "\\`file://" (downcase source))
+         (substring source 7)
+       source))))
+
+(defun etaf-media--source-extension (source)
+  "Return lowercase extension of path or URL SOURCE, stripping query/fragment."
+  (when (stringp source)
+    (let* ((clean (car (split-string (string-trim source) "[?#]")))
+           (ext (file-name-extension clean)))
+      (if ext (downcase ext) ""))))
+
+(defun etaf-media--svg-header (path)
+  "Return SVG pixel size `(WIDTH . HEIGHT)' from PATH's header, or nil."
+  (when (and (stringp path) (file-readable-p path))
+    (ignore-errors
+      (with-temp-buffer
+        (set-buffer-multibyte nil)
+        (insert-file-contents-literally path nil 0 4096)
+        (goto-char (point-min))
+        (let ((case-fold-search t))
+          (when (re-search-forward "<svg\\b[^>]*>" nil t)
+            (let* ((tag (match-string-no-properties 0))
+                   (width (and (string-match
+                                "\\bwidth=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
+                                tag)
+                               (string-to-number (match-string 1 tag))))
+                   (height (and (string-match
+                                 "\\bheight=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
+                                 tag)
+                                (string-to-number (match-string 1 tag))))
+                   (vb (when (string-match
+                              "\\bviewbox=[\"'][ \t]*[-+0-9.eE]+[ \t,]+[-+0-9.eE]+[ \t,]+\\([0-9.eE]+\\)[ \t,]+\\([0-9.eE]+\\)[ \t]*[\"']"
+                              tag)
+                         (cons (string-to-number (match-string 1 tag))
+                               (string-to-number (match-string 2 tag)))))
+                   (vb-w (and vb (> (car vb) 0) (car vb)))
+                   (vb-h (and vb (> (cdr vb) 0) (cdr vb))))
+              (cond
+               ((and width height (> width 0) (> height 0))
+                (cons (round width) (round height)))
+               ((and width (> width 0) vb-w vb-h)
+                (cons (round width) (round (* vb-h (/ (float width) vb-w)))))
+               ((and height (> height 0) vb-w vb-h)
+                (cons (round (* vb-w (/ (float height) vb-h))) (round height)))
+               ((and vb-w vb-h)
+                (cons (round vb-w) (round vb-h)))))))))))
+
+(defun etaf-media--scan-gif-buffer (size stop-after-two)
+  "Parse GIF dimensions, frame count and delays in the current unibyte buffer.
+SIZE is the buffer size in bytes.  When STOP-AFTER-TWO is non-nil, stop
+scanning as soon as two image frames are observed."
+  (when (and (>= size 13)
+             (member (buffer-substring-no-properties 1 7) '("GIF87a" "GIF89a")))
+    (let* ((w (+ (char-after 7) (ash (char-after 8) 8)))
+           (h (+ (char-after 9) (ash (char-after 10) 8)))
+           (packed (char-after 11))
+           (pos 14)
+           (frames 0)
+           (delays nil)
+           (pending-delay nil)
+           (done nil))
+      ;; Skip Global Color Table when present.
+      (when (not (zerop (logand packed #x80)))
+        (setq pos (+ pos (* 3 (ash 1 (1+ (logand packed #x07)))))))
+      (while (and (not done) (<= pos size))
+        (let ((marker (char-after pos)))
+          (cond
+           ;; Trailer
+           ((= marker #x3b)
+            (setq done t))
+           ;; Image Descriptor
+           ((= marker #x2c)
+            (if (> (+ pos 10) size)
+                (setq done t)
+              (let* ((ipacked (char-after (+ pos 9)))
+                     (next (+ pos 10)))
+                (when (not (zerop (logand ipacked #x80)))
+                  (setq next (+ next (* 3 (ash 1 (1+ (logand ipacked #x07)))))))
+                ;; Skip LZW minimum code size byte and image data sub-blocks.
+                (setq next (1+ next))
+                (while (and (<= next size) (> (char-after next) 0))
+                  (setq next (+ next 1 (char-after next))))
+                (setq pos (1+ next))
+                (cl-incf frames)
+                (let ((delay (if (and (numberp pending-delay)
+                                      (>= pending-delay etaf-media-probe--gif-min-delay))
+                                 pending-delay
+                               etaf-media-probe--gif-default-delay)))
+                  (push delay delays))
+                (setq pending-delay nil)
+                (when (and stop-after-two (>= frames 2))
+                  (setq done t)))))
+           ;; Extension Introducer
+           ((= marker #x21)
+            (if (> (+ pos 2) size)
+                (setq done t)
+              (let ((label (char-after (1+ pos)))
+                    (next (+ pos 2)))
+                ;; Graphic Control Extension (0xF9): block size 4, delay LE16 at +2..+3.
+                (when (and (= label #xf9)
+                           (<= (+ next 4) size)
+                           (= (char-after next) 4))
+                  (let ((cs (+ (char-after (+ next 2))
+                               (ash (char-after (+ next 3)) 8))))
+                    (setq pending-delay (/ (float cs) 100.0))))
+                ;; Skip extension sub-blocks.
+                (while (and (<= next size) (> (char-after next) 0))
+                  (setq next (+ next 1 (char-after next))))
+                (setq pos (1+ next)))))
+           ;; Unknown or padding byte: advance safely.
+           (t
+            (setq pos (1+ pos))))))
+      (let* ((animated (> frames 1))
+             (delay-vec (and animated (not stop-after-two)
+                             (vconcat (nreverse delays))))
+             (duration (when delay-vec
+                         (cl-loop for d across delay-vec sum d))))
+        (list :width (and (> w 0) w)
+              :height (and (> h 0) h)
+              :animated animated
+              :frame-count (unless stop-after-two (max 1 frames))
+              :delays delay-vec
+              :duration duration)))))
+
+(defun etaf-media--scan-png-buffer (size)
+  "Parse PNG width, height and optional APNG `acTL' chunk in current buffer.
+SIZE is the unibyte buffer size in bytes."
+  (when (and (>= size 24)
+             (equal (buffer-substring-no-properties 1 9) "\x89PNG\r\n\x1a\n"))
+    (let ((w (+ (ash (char-after 17) 24) (ash (char-after 18) 16)
+                (ash (char-after 19) 8) (char-after 20)))
+          (h (+ (ash (char-after 21) 24) (ash (char-after 22) 16)
+                (ash (char-after 23) 8) (char-after 24)))
+          (animated nil)
+          (frame-count nil)
+          (pos 34))
+      ;; Walk chunks before IDAT looking for APNG acTL.
+      (while (and (not animated) (<= (+ pos 12) size))
+        (let* ((len (+ (ash (char-after pos) 24)
+                       (ash (char-after (+ pos 1)) 16)
+                       (ash (char-after (+ pos 2)) 8)
+                       (char-after (+ pos 3))))
+               (ctype (buffer-substring-no-properties (+ pos 4) (+ pos 8))))
+          (cond
+           ((equal ctype "IDAT")
+            (setq pos (1+ size)))
+           ((and (equal ctype "acTL") (>= len 8) (<= (+ pos 16) size))
+            (let ((n (+ (ash (char-after (+ pos 8)) 24)
+                        (ash (char-after (+ pos 9)) 16)
+                        (ash (char-after (+ pos 10)) 8)
+                        (char-after (+ pos 11)))))
+              (when (> n 1)
+                (setq animated t frame-count n)))
+            (setq pos (1+ size)))
+           (t
+            (setq pos (+ pos 12 (max 0 len)))))))
+      (list :width (and (> w 0) w)
+            :height (and (> h 0) h)
+            :animated animated
+            :frame-count frame-count))))
+
+(defun etaf-media--scan-webp-buffer (size)
+  "Parse WebP width, height and VP8X ANIM flag in current unibyte buffer."
+  (when (and (>= size 30)
+             (equal (buffer-substring-no-properties 1 5) "RIFF")
+             (equal (buffer-substring-no-properties 9 13) "WEBP"))
+    (let ((chunk (buffer-substring-no-properties 13 17)))
+      (cond
+       ((equal chunk "VP8X")
+        (let ((flags (char-after 21))
+              (w (1+ (+ (char-after 25) (ash (char-after 26) 8)
+                        (ash (char-after 27) 16))))
+              (h (1+ (+ (char-after 28) (ash (char-after 29) 8)
+                        (ash (char-after 30) 16)))))
+          (list :width (and (> w 0) w)
+                :height (and (> h 0) h)
+                :animated (not (zerop (logand flags #x02))))))
+       ((and (equal chunk "VP8L") (= (char-after 21) #x2f))
+        (let* ((bits (+ (char-after 22) (ash (char-after 23) 8)
+                        (ash (char-after 24) 16) (ash (char-after 25) 24)))
+               (w (1+ (logand bits #x3fff)))
+               (h (1+ (logand (ash bits -14) #x3fff))))
+          (list :width (and (> w 0) w)
+                :height (and (> h 0) h)
+                :animated nil)))
+       ((equal chunk "VP8 ")
+        (let ((w (logand (+ (char-after 27) (ash (char-after 28) 8)) #x3fff))
+              (h (logand (+ (char-after 29) (ash (char-after 30) 8)) #x3fff)))
+          (list :width (and (> w 0) w)
+                :height (and (> h 0) h)
+                :animated nil)))))))
+
+(defun etaf-media--scan-jpeg-buffer (size)
+  "Parse JPEG width and height from SOF0..SOF15 in current unibyte buffer."
+  (when (and (>= size 4)
+             (= (char-after 1) #xff)
+             (= (char-after 2) #xd8))
+    (let ((pos 3)
+          (found nil))
+      (while (and (not found) (< (1+ pos) size))
+        (while (and (< pos size) (/= (char-after pos) #xff))
+          (setq pos (1+ pos)))
+        (while (and (< pos size) (= (char-after pos) #xff))
+          (setq pos (1+ pos)))
+        (when (< pos size)
+          (let ((marker (char-after pos)))
+            (setq pos (1+ pos))
+            (cond
+             ((or (= marker #x01) (and (>= marker #xd0) (<= marker #xd9)))
+              nil)
+             ((and (memq marker '(#xc0 #xc1 #xc2 #xc3 #xc5 #xc6 #xc7
+                                       #xc9 #xca #xcb #xcd #xce #xcf))
+                   (<= (+ pos 6) size))
+              (let ((h (+ (ash (char-after (+ pos 3)) 8) (char-after (+ pos 4))))
+                    (w (+ (ash (char-after (+ pos 5)) 8) (char-after (+ pos 6)))))
+                (when (and (> w 0) (> h 0))
+                  (setq found (list :width w :height h :animated nil)))))
+             ((<= (1+ pos) size)
+              (let ((len (+ (ash (char-after pos) 8) (char-after (1+ pos)))))
+                (if (< len 2)
+                    (setq pos size)
+                  (setq pos (+ pos len)))))
+             (t (setq pos size))))))
+      found)))
+
+(defun etaf-media--probe-image-file (path)
+  "Inspect local image PATH and return header metadata plist, or nil."
+  (when (and (stringp path) (file-readable-p path))
+    (let ((ext (etaf-media--source-extension path)))
+      (cond
+       ((equal ext "svg")
+        (when-let* ((sz (etaf-media--svg-header path)))
+          (list :width (car sz) :height (cdr sz) :animated nil)))
+       (t
+        (let* ((attrs (file-attributes path))
+               (fsize (or (and attrs (file-attribute-size attrs)) 0))
+               (is-gif (equal ext "gif"))
+               (read-limit
+                (cond
+                 ((and is-gif (<= fsize etaf-media-probe--gif-full-scan-bytes)) nil)
+                 (is-gif (* 512 1024))
+                 (t 65536)))
+               (parsed
+                (ignore-errors
+                  (with-temp-buffer
+                    (set-buffer-multibyte nil)
+                    (insert-file-contents-literally path nil 0 read-limit)
+                    (let ((size (buffer-size)))
+                      (or (etaf-media--scan-gif-buffer
+                           size (and is-gif (> fsize etaf-media-probe--gif-full-scan-bytes)))
+                          (etaf-media--scan-png-buffer size)
+                          (etaf-media--scan-webp-buffer size)
+                          (etaf-media--scan-jpeg-buffer size)))))))
+          (or parsed
+              (when (display-graphic-p)
+                (ignore-errors
+                  (clear-image-cache path)
+                  (when-let* ((img (create-image path nil nil))
+                              (sz (image-size img t)))
+                    (list :width (car sz) :height (cdr sz) :animated nil)))))))))))
+
+(defun etaf-media--video-playable-p ()
+  "Return non-nil when `etaf-video' can decode video on this host."
+  (and (or (and (fboundp 'etaf-video-mpv-available-p)
+                (etaf-video-mpv-available-p))
+           (executable-find (or (and (boundp 'etaf-video-ffmpeg-program)
+                                     etaf-video-ffmpeg-program)
+                                "ffmpeg")))
+       t))
+
+(defun etaf-media--audio-playable-p ()
+  "Return non-nil when audio playback is available on this host."
+  (and (executable-find (or (and (boundp 'etaf-video-ffplay-program)
+                                 etaf-video-ffplay-program)
+                            "ffplay"))
+       t))
+
+(defun etaf-media--probe-uncached (source kind-hint)
+  "Compute fresh media probe plist for SOURCE with optional KIND-HINT."
+  (let* ((remote (etaf-media--remote-url-p source))
+         (local (unless remote (etaf-media--local-path source)))
+         (exists (and local (file-readable-p local) (not (file-directory-p local))))
+         (ext (etaf-media--source-extension (or local source)))
+         (base-kind
+          (cond
+           ((memq kind-hint '(video audio animation)) kind-hint)
+           ((member ext etaf-media-video-extensions) 'video)
+           ((member ext etaf-media-audio-extensions) 'audio)
+           (t 'image))))
+    (cond
+     ;; Remote URLs never perform network I/O during probe.
+     (remote
+      (list :kind base-kind
+            :source source
+            :remote t
+            :exists nil
+            :width nil
+            :height nil
+            :animated (eq base-kind 'animation)
+            :frame-count nil
+            :delays nil
+            :duration nil
+            :fps nil
+            :audio (memq base-kind '(video audio))
+            :playable (pcase base-kind
+                        ('video (etaf-media--video-playable-p))
+                        ('audio (etaf-media--audio-playable-p))
+                        (_ nil))))
+     ;; Missing local file.
+     ((not exists)
+      (list :kind base-kind
+            :source (or local source)
+            :remote nil
+            :exists nil
+            :width nil
+            :height nil
+            :animated (eq base-kind 'animation)
+            :frame-count nil
+            :delays nil
+            :duration nil
+            :fps nil
+            :audio nil
+            :playable nil))
+     ;; Local video.
+     ((eq base-kind 'video)
+      (let* ((playable (etaf-media--video-playable-p))
+             (info (when playable (ignore-errors (etaf-video-source-info local)))))
+        (list :kind 'video
+              :source local
+              :remote nil
+              :exists t
+              :width (plist-get info :width)
+              :height (plist-get info :height)
+              :animated nil
+              :frame-count nil
+              :delays nil
+              :duration (plist-get info :duration)
+              :fps (plist-get info :fps)
+              :audio (and (plist-get info :audio) t)
+              :playable (and playable t))))
+     ;; Local audio.
+     ((eq base-kind 'audio)
+      (let ((info (ignore-errors (etaf-video--probe local))))
+        (list :kind 'audio
+              :source local
+              :remote nil
+              :exists t
+              :width nil
+              :height nil
+              :animated nil
+              :frame-count nil
+              :delays nil
+              :duration (plist-get info :duration)
+              :fps nil
+              :audio t
+              :playable (etaf-media--audio-playable-p))))
+     ;; Local image or animation.
+     (t
+      (let* ((hdr (etaf-media--probe-image-file local))
+             (animated (or (eq kind-hint 'animation)
+                           (and (plist-get hdr :animated) t)))
+             (final-kind (if animated 'animation 'image)))
+        (list :kind final-kind
+              :source local
+              :remote nil
+              :exists t
+              :width (plist-get hdr :width)
+              :height (plist-get hdr :height)
+              :animated animated
+              :frame-count (plist-get hdr :frame-count)
+              :delays (plist-get hdr :delays)
+              :duration (plist-get hdr :duration)
+              :fps nil
+              :audio nil
+              :playable animated))))))
+
+;;;###autoload
+(cl-defun etaf-media-probe (source &key kind)
+  "Probe media SOURCE and return a detached metadata plist.
+SOURCE is a local file name, a `file://' URI, or an HTTP(S) URL.
+Optional KIND (`image', `animation', `video' or `audio') overrides
+extension-based classification (for example an HTML `<video>' element).
+
+Returned plist keys: `:kind', `:source', `:remote', `:exists', `:width',
+`:height', `:animated', `:frame-count', `:delays', `:duration', `:fps',
+`:audio' and `:playable'.  Local probes are cached by file identity
+`(truename, size, mtime, kind)' and automatically invalidate on edits.
+Remote URLs never perform network I/O."
+  (if (not (and (stringp source) (not (string-empty-p source))))
+      (list :kind (or kind 'image) :source source :remote nil :exists nil
+            :width nil :height nil :animated nil :frame-count nil :delays nil
+            :duration nil :fps nil :audio nil :playable nil)
+    (let ((local (etaf-media--local-path source)))
+      (if (null local)
+          (etaf-media--probe-uncached source kind)
+        (let* ((attrs (file-attributes local))
+               (key (and attrs
+                         (list (or (ignore-errors (file-truename local)) local)
+                               (file-attribute-size attrs)
+                               (file-attribute-modification-time attrs)
+                               kind
+                               (etaf-media--video-playable-p))))
+               (missing (make-symbol "etaf-media-probe-miss")))
+          (if (null key)
+              (etaf-media--probe-uncached source kind)
+            (let ((hit (gethash key etaf-media-probe--cache missing)))
+              (if (not (eq hit missing))
+                  (copy-sequence hit)
+                (when (>= (hash-table-count etaf-media-probe--cache)
+                          etaf-media-probe--cache-limit)
+                  (clrhash etaf-media-probe--cache))
+                (let ((fresh (etaf-media--probe-uncached source kind)))
+                  (puthash key fresh etaf-media-probe--cache)
+                  (copy-sequence fresh))))))))))
+
+;;;###autoload
+(defun etaf-media-kind (source &optional declared-kind)
+  "Return the resolved media kind symbol for SOURCE.
+Returns one of `image', `animation', `video' or `audio'.  DECLARED-KIND,
+when non-nil, overrides extension-based classification (for instance
+`video' for an HTML `<video>' tag)."
+  (plist-get (etaf-media-probe source :kind declared-kind) :kind))
+
+(defun etaf-media--target-pixels (natural declared-width declared-height)
+  "Combine NATURAL `(W . H)' with optional DECLARED-WIDTH/DECLARED-HEIGHT."
+  (let ((nat-w (and (consp natural) (numberp (car natural)) (> (car natural) 0)
+                    (float (car natural))))
+        (nat-h (and (consp natural) (numberp (cdr natural)) (> (cdr natural) 0)
+                    (float (cdr natural))))
+        (dw (and (numberp declared-width) (> declared-width 0)
+                 (float declared-width)))
+        (dh (and (numberp declared-height) (> declared-height 0)
+                 (float declared-height))))
+    (cond
+     ((and dw dh) (cons dw dh))
+     ((and dw nat-w nat-h) (cons dw (* nat-h (/ dw nat-w))))
+     ((and dh nat-w nat-h) (cons (* nat-w (/ dh nat-h)) dh))
+     (dw (cons dw (* dw 0.5625)))
+     (dh (cons (* dh 1.7778) dh))
+     ((and nat-w nat-h) (cons nat-w nat-h))
+     (t nil))))
+
+(defun etaf-media--cell-metrics (cell-width cell-height)
+  "Return `(CELL-WIDTH . CELL-HEIGHT)' pixels from arguments or frame metrics."
+  (if (and (numberp cell-width) (> cell-width 0)
+           (numberp cell-height) (> cell-height 0))
+      (cons (float cell-width) (float cell-height))
+    (let* ((graphic (display-graphic-p))
+           (m (and graphic (ignore-errors (etaf-display-metrics))))
+           (mw (and m (plist-get m :char-width)))
+           (mh (and m (plist-get m :line-height)))
+           (fw (and graphic (ignore-errors (frame-char-width))))
+           (fh (and graphic (ignore-errors (frame-char-height))))
+           (cw (or (and (numberp cell-width) (> cell-width 0) cell-width)
+                   (and (numberp mw) (> mw 1) mw)
+                   (and (numberp fw) (> fw 1) fw)
+                   8))
+           (ch (or (and (numberp cell-height) (> cell-height 0) cell-height)
+                   (and (numberp mh) (> mh 1) mh)
+                   (and (numberp fh) (> fh 1) fh)
+                   16)))
+      (cons (float cw) (float ch)))))
+
+;;;###autoload
+(cl-defun etaf-media-fit-grid (pixels max-columns max-rows
+                                      &key declared-width declared-height
+                                      cell-width cell-height upscale
+                                      (default-columns 48) (default-rows 14))
+  "Return `(COLUMNS . ROWS)' fitting PIXELS into MAX-COLUMNS by MAX-ROWS.
+PIXELS is `(WIDTH . HEIGHT)' in positive pixels, or nil to fall back to
+DEFAULT-COLUMNS by DEFAULT-ROWS clamped to bounds.  Optional DECLARED-WIDTH
+and DECLARED-HEIGHT override the intrinsic pixel dimensions while preserving
+aspect ratio when only one axis is supplied.  UPSCALE non-nil allows growing
+beyond natural size to fill the box; nil (default) caps scale at 1.0."
+  (let* ((max-c (max 1 (round (or max-columns 48))))
+         (max-r (max 1 (round (or max-rows 20))))
+         (effective (etaf-media--target-pixels pixels declared-width declared-height)))
+    (if (null effective)
+        (cons (max 1 (min max-c (or default-columns 48)))
+              (max 1 (min max-r (or default-rows 14))))
+      (let* ((cell (etaf-media--cell-metrics cell-width cell-height))
+             (cw (car cell))
+             (ch (cdr cell))
+             (nw (car effective))
+             (nh (cdr effective))
+             (raw-scale (min (/ (* max-c cw) nw)
+                             (/ (* max-r ch) nh)))
+             (scale (if upscale raw-scale (min 1.0 raw-scale)))
+             (cols (max 1 (min max-c (round (/ (* nw scale) cw)))))
+             (fitted-h (* nh (/ (* cols cw) nw)))
+             (rows (max 1 (min max-r (round (/ fitted-h ch))))))
+        (cons cols rows)))))
+
+(provide 'etaf-media-probe)
+;;; etaf-media-probe.el ends here

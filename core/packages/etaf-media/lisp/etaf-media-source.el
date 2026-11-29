@@ -120,7 +120,7 @@ which ffmpeg also uses for HTTPS when no HTTPS-specific proxy is set."
        (list "-http_proxy" proxy)))))
 
 (defun etaf-video--probe (target &optional headers proxy)
-  "Return TARGET's metadata plist from ffprobe, or nil.
+  "Return TARGET's metadata plist from a single ffprobe invocation, or nil.
 TARGET is a local file name or an HTTP(S) URL.  HEADERS and PROXY are the
 network options `etaf-video--http-arguments' builds; they apply when TARGET
 is a URL.  The result holds `:width', `:height', `:fps', `:duration' and
@@ -130,38 +130,64 @@ is a URL.  The result holds `:width', `:height', `:fps', `:duration' and
                               (etaf-video--http-arguments headers proxy)
                             nil)
                           (list target)))
-           (video (apply #'etaf-video--probe-values
-                         program "-v" "error" "-select_streams" "v:0"
-                         "-show_entries" "stream=width,height,r_frame_rate"
-                         "-of" "default=nw=1"
-                         input))
-           (meta (apply #'etaf-video--probe-values
-                        program "-v" "error"
-                        "-show_entries" "format=duration"
-                        "-of" "default=nw=1"
-                        input))
-           (audio (apply #'etaf-video--probe-values
-                         program "-v" "error" "-select_streams" "a:0"
-                         "-show_entries" "stream=index"
-                         "-of" "default=nw=1"
-                         input))
-           (rate (gethash "r_frame_rate" video)))
-      (list :width (etaf-video--probe-number video "width")
-            :height (etaf-video--probe-number video "height")
-            :duration (etaf-video--probe-number meta "duration")
-            :fps (when (and (stringp rate)
-                            (string-match "\\`\\([0-9.]+\\)/\\([0-9.]+\\)\\'" rate))
-                   (let ((frames (string-to-number (match-string 1 rate)))
-                         (seconds (string-to-number (match-string 2 rate))))
-                     (when (> seconds 0) (/ frames seconds))))
-            :audio (and (gethash "index" audio) t)))))
+           (lines (ignore-errors
+                    (apply #'process-lines
+                           program "-v" "error"
+                           "-show_entries"
+                           "stream=codec_type,width,height,r_frame_rate:format=duration"
+                           "-of" "default=nw=1"
+                           input)))
+           (section nil)
+           (width nil)
+           (height nil)
+           (rate nil)
+           (duration nil)
+           (audio nil))
+      (dolist (line lines)
+        (when (string-match "\\`\\([^=]+\\)=\\(.+\\)\\'" line)
+          (let ((k (match-string 1 line))
+                (v (match-string 2 line)))
+            (cond
+             ((equal k "codec_type")
+              (setq section v)
+              (when (equal v "audio")
+                (setq audio t)))
+             ((equal k "index")
+              (setq audio t))
+             ((equal k "duration")
+              (when (and (null duration)
+                         (string-match-p "\\`[0-9.]+\\'" v))
+                (let ((n (string-to-number v)))
+                  (when (> n 0) (setq duration n)))))
+             ((and (or (null section) (equal section "video"))
+                   (equal k "width") (null width))
+              (when (string-match-p "\\`[0-9.]+\\'" v)
+                (let ((n (string-to-number v)))
+                  (when (> n 0) (setq width n)))))
+             ((and (or (null section) (equal section "video"))
+                   (equal k "height") (null height))
+              (when (string-match-p "\\`[0-9.]+\\'" v)
+                (let ((n (string-to-number v)))
+                  (when (> n 0) (setq height n)))))
+             ((and (or (null section) (equal section "video"))
+                   (equal k "r_frame_rate") (null rate))
+              (when (string-match "\\`\\([0-9.]+\\)/\\([0-9.]+\\)\\'" v)
+                (let ((frames (string-to-number (match-string 1 v)))
+                      (seconds (string-to-number (match-string 2 v))))
+                  (when (and (> frames 0) (> seconds 0))
+                    (setq rate (/ frames seconds))))))))))
+      (list :width width
+            :height height
+            :duration duration
+            :fps rate
+            :audio (and audio t)))))
 
 (defun etaf-video--url-p (source)
   "Return non-nil when SOURCE is an HTTP or HTTPS URL string."
   (and (stringp source)
        (string-match-p "\\`https?://[^[:space:]]+\\'" source)))
 
-(cl-defun etaf-video--normalize-source (source)
+(cl-defun etaf-video--normalize-source (source &optional skip-remote-probe)
   "Return SOURCE as a normalized plist, or signal `user-error'.
 SOURCE is nil for the built-in demo, a file name or HTTP(S) URL string, or a
 plist:
@@ -249,26 +275,30 @@ the source reports an audio stream; a present `:audio-url' implies one)."
          (when (and (numberp (plist-get source :start))
                     (>= (plist-get source :start) 0))
            (list :start (plist-get source :start))))
-      (let* ((probe (and (memq kind '(file url))
+      (let* ((probe (and (or (eq kind 'file)
+                             (and (eq kind 'url) (not skip-remote-probe)))
                          (etaf-video--probe (or file url)
                                             (and (eq kind 'url) headers)
                                             (and (eq kind 'url) proxy))))
              (width (or (and (memq kind '(file url)) (plist-get probe :width))
-                        (plist-get source :width) 640))
+                        (plist-get source :width)
+                        (if (and (eq kind 'url) skip-remote-probe) 1280 640)))
              (height (or (and (memq kind '(file url)) (plist-get probe :height))
-                         (plist-get source :height) 360))
+                         (plist-get source :height)
+                         (if (and (eq kind 'url) skip-remote-probe) 720 360)))
              (duration (or (and (memq kind '(file url)) (plist-get probe :duration))
                            (plist-get source :duration)
                            (and (eq kind 'demo) 30)))
              (fps (or (and (memq kind '(file url)) (plist-get probe :fps))
                       (plist-get source :fps)
                       (and (eq kind 'demo) 30)
-                      25))
+                      (if (and (eq kind 'url) skip-remote-probe) 30 25)))
              (audio (if (eq kind 'demo)
                         nil
                       (or audio-url
                           (and probe (plist-get probe :audio))
-                          (plist-get source :audio)))))
+                          (plist-get source :audio)
+                          (and (eq kind 'url) skip-remote-probe)))))
         (append
          (list :kind kind
                :file file
