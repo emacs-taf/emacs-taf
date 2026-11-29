@@ -906,4 +906,29 @@ so the resting paint stays intact."
     (should (equal (plist-get (plist-get mf :underline) :color) "#aabbcc"))
     (should (equal left-mf left-face))))
 
+(ert-deftest ebox-hover-callback-follows-pointer-entry-and-leave ()
+  "`:hover' callbacks fire with t on pointer entry and nil on leave."
+  (let (outer-log inner-log)
+    (ebox-test-with-mounted
+        (buffer root `(box :id "outer"
+                           :hover ,(lambda (h) (push h outer-log))
+                           (box :id "inner"
+                                :hover ,(lambda (h) (push h inner-log))
+                                "Target")
+                           "Tail"))
+      (save-window-excursion
+        (switch-to-buffer buffer)
+        (let* ((inner-pos (ebox-node-position (car (ebox-selector-query root "#inner"))))
+               (help (get-text-property inner-pos 'help-echo)))
+          (should (functionp help))
+          (funcall help (selected-window) (current-buffer) inner-pos)
+          (should (equal outer-log '(t)))
+          (should (equal inner-log '(t)))
+          ;; Leave via mouse-movement outside the text area.
+          (funcall (key-binding [mouse-movement])
+                   (list 'mouse-movement
+                         (list (selected-window) (point-max) '(0 . 0) 0)))
+          (should (equal outer-log '(nil t)))
+          (should (equal inner-log '(nil t))))))))
+
 ;;; ebox-interaction-tests.el ends here

@@ -206,20 +206,47 @@ Use the buffer's effective default face on graphical FRAME, or return nil."
        line))
    (number-sequence 0 (1- rows)) "\n"))
 
+(defun ebox-image--slice-with-ascent (descriptor ascent-pct)
+  "Return DESCRIPTOR adjusted to ASCENT-PCT while sharing its source payload."
+  (let* ((props (copy-sequence (cdr descriptor)))
+         (cur (plist-get props :ascent)))
+    (if (equal cur ascent-pct)
+        descriptor
+      (cons 'image (plist-put props :ascent ascent-pct)))))
+
 (defun ebox-image--slice (descriptor width y height ascent lh inset)
   "Return a WIDTH-pixel display slice of DESCRIPTOR from Y, HEIGHT tall.
 A slice shorter than line height LH sits at the line's bottom, or with
-INSET bottom at its top, so the line keeps its height.  ASCENT is the
-descriptor's ascent percentage."
+INSET `bottom' at its top, so the line keeps its height.  ASCENT is the
+descriptor's ascent percentage.
+
+When the aligned ascent fits within Emacs's 0..100 `:ascent' range, adjust
+the slice descriptor's `:ascent' instead of adding a `raise' display spec
+so the slice keeps the row's baseline and box `:overline'/`:underline'
+borders never shift off the row edges."
   (let ((slice (list 'slice 0 y width height)))
     (if (= height lh)
         (list slice descriptor)
-      ;; Redisplay gives a slice HEIGHT * ASCENT / 100 pixels of ascent; raise
-      ;; moves it to the font's ascent at the top or descent at the bottom.
       (let* ((font-ascent (floor (* lh ascent) 100))
-             (own (floor (* height ascent) 100))
-             (want (if (eq inset 'bottom) font-ascent (- height (- lh font-ascent)))))
-        (list (list 'raise (/ (float (- want own)) lh)) slice descriptor)))))
+             (want (if (eq inset 'bottom)
+                       font-ascent
+                     (- height (- lh font-ascent))))
+             (pct (and (> height 0)
+                       (>= want 0)
+                       (<= want height)
+                       (let ((r (round (/ (* 100.0 want) height))))
+                         (if (= (floor (* height r) 100) want)
+                             r
+                           (ceiling (* 100 want) height))))))
+        (if (and pct
+                 (<= 0 pct 100)
+                 (= (floor (* height pct) 100) want)
+                 (not (eq (plist-get (cdr descriptor) :type) 'canvas)))
+            (list slice (ebox-image--slice-with-ascent descriptor pct))
+          ;; Fallback for bottom insets deeper than font descent or live
+          ;; canvas descriptors whose identity must stay untouched.
+          (let ((own (floor (* height ascent) 100)))
+            (list (list 'raise (/ (float (- want own)) lh)) slice descriptor)))))))
 
 (defun ebox-image--graphics (source identity columns rows metrics frame &optional inset)
   "Prepare SOURCE as COLUMNS by ROWS display slices using METRICS on FRAME.

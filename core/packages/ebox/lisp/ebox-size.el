@@ -14,12 +14,15 @@
 (defconst ebox-size-axis-units
   '((inline px ch vw %)
     (block lh vh %)
+    (block-padding px lh vh %)
     (stroke px ch lh vw vh)
     (length px ch vw lh vh %))
   "Allowed units for each Ebox size domain.
-Inline and block lengths follow the renderer's horizontal and line axes.
-Stroke thickness is a paint measurement independent of edge orientation.
-Length is only for declarations whose parent-dependent axis is not known yet.")
+Inline lengths follow horizontal pixels; block lengths follow layout lines;
+block-padding lengths resolve to pixels with sub-line inset painting on
+graphical frames.  Stroke thickness is a paint measurement independent of
+edge orientation.  Length is only for declarations whose parent-dependent
+axis is not known yet.")
 
 (defun ebox-size--finite-number-p (value)
   "Return non-nil if VALUE is a finite real number."
@@ -167,7 +170,8 @@ in the expression, for properties such as border widths."
 
 (defun ebox-size-validate-for-axis (value property axis)
   "Return length VALUE after validating PROPERTY's size AXIS.
-AXIS is inline, block, stroke, or length as in `ebox-size-axis-units'.
+AXIS is inline, block, block-padding, stroke, or length as in
+`ebox-size-axis-units'.
 Every unit inside calc, min, max, and clamp must be allowed on that axis,
 including operands whose value would later cancel out.  Invalid syntax,
 negative literals, and forbidden units signal `ebox-size-error' with the

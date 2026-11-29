@@ -95,6 +95,11 @@
       "purpose": "Horizontal border paint stays on the outer top and bottom edges rather than leaking into shared blank cells."
     },
     {
+      "name": "ebox-block-padding-accepts-pixels-and-preserves-block-axis",
+      "file": "tests/ebox-rounded-border-tests.el",
+      "purpose": "Block padding accepts `(px N)' alongside `lh'/`vh'/`%' and renders bordered pixel-padded boxes while `:height'/`:top'/`:margin-top' preserve block units."
+    },
+    {
       "name": "ebox-rounded-frame-preserves-content-geometry-and-activation",
       "file": "tests/ebox-rounded-border-tests.el",
       "purpose": "Changing frame radius preserves labels, geometry and keyboard activation; unmount detaches subsequent updates."
@@ -1143,6 +1148,16 @@
       "name": "ebox-image-kitty-api-validates-inputs-and-degrades-in-batch",
       "file": "tests/ebox-image-file-tests.el",
       "purpose": "Kitty graphics capability queries, `:adapter kitty' preparation and stream lifecycle helpers validate inputs and degrade cleanly when Kitty graphics are unavailable."
+    },
+    {
+      "name": "ebox-hover-callback-follows-pointer-entry-and-leave",
+      "file": "tests/ebox-interaction-tests.el",
+      "purpose": "Ebox `:hover' callbacks fire with t on pointer entry and nil on leave across nested ancestor chains."
+    },
+    {
+      "name": "ebox-wide-graphic-cursor-hides-and-restores-cleanly",
+      "file": "tests/ebox-rounded-border-tests.el",
+      "purpose": "Mounted buffers suppress `cursor-type' while point sits on a wide graphical display slice and immediately restore the user's normal cursor on text or narrow icons without overriding explicit nil cursors."
     }
   ]
 }

@@ -210,7 +210,8 @@ paints nothing, so it carries no interaction feedback either."
          (props (and (not hidden) (ebox--inter-text-properties node)))
          (copy (if fresh line (copy-sequence line)))
          (hover-style (and (not hidden) (plist-get inter :hover-style)))
-         (hover-content (and (not hidden) (plist-get inter :hover-content))))
+         (hover-content (and (not hidden) (plist-get inter :hover-content)))
+         (hover-cb (and (not hidden) (functionp (plist-get inter :hover)))))
     (while props
       (cond
        ((eq (car props) 'help-echo)
@@ -220,13 +221,13 @@ paints nothing, so it carries no interaction feedback either."
        (t
         (ebox--fill-property copy (car props) (cadr props))))
       (setq props (cddr props)))
-    (when (and ebox--current-mount (or hover-style hover-content))
+    (when (and ebox--current-mount (or hover-style hover-content hover-cb))
       ;; Pointer feedback needs the pointer's node.  A painted help-echo
       ;; probe reports entry and a short guard follows it, so no buffer
       ;; enables `track-mouse' and motion over another window never becomes
       ;; a command here.
       (setf (ebox-mount-hover-p ebox--current-mount) t)
-      (ebox--fill-hover-help copy (not hover-content)))
+      (ebox--fill-hover-help copy (not (or hover-content hover-cb))))
     copy))
 
 (defun ebox--hover-help (window object position)
@@ -1072,6 +1073,7 @@ runs `ebox-focus-change-functions'."
             (goto-char position)
             (dolist (window (get-buffer-window-list (current-buffer) nil t))
               (set-window-point window position)))))
+      (ebox--sync-graphic-cursor)
       (unless (eq previous node)
         (run-hook-with-args 'ebox-focus-change-functions previous node)))
     node))
@@ -2266,6 +2268,37 @@ so leaving the buffer never turns motion over other windows into input here."
             (run-at-time ebox-hover-guard-interval nil
                          #'ebox--hover-guard (current-buffer))))))
 
+(defun ebox--hover-cb-chain (position)
+  "Return enabled nodes at POSITION carrying a `:hover' callback, innermost first."
+  (let ((node (and (integer-or-marker-p position)
+                   (< position (point-max))
+                   (get-text-property position 'ebox-node)))
+        result)
+    (while node
+      (let ((inter (ebox-node-inter node)))
+        (when (and (functionp (plist-get inter :hover))
+                   (not (plist-get inter :disabled)))
+          (push node result)))
+      (setq node (ebox-node-parent node)))
+    (nreverse result)))
+
+(defun ebox--hover-cb-sync (mount new-nodes)
+  "Update MOUNT's hovered `:hover' callback chain to NEW-NODES.
+Invoke leaving nodes with nil and entering nodes with t."
+  (let ((old-nodes (ebox-mount-hover-cb mount)))
+    (unless (equal old-nodes new-nodes)
+      (setf (ebox-mount-hover-cb mount) new-nodes)
+      (dolist (node old-nodes)
+        (unless (memq node new-nodes)
+          (when-let* ((fn (plist-get (ebox-node-inter node) :hover))
+                      ((functionp fn)))
+            (ignore-errors (funcall fn nil)))))
+      (dolist (node new-nodes)
+        (unless (memq node old-nodes)
+          (when-let* ((fn (plist-get (ebox-node-inter node) :hover))
+                      ((functionp fn)))
+            (ignore-errors (funcall fn t))))))))
+
 (defun ebox--hover-guard (buffer)
   "Follow the pointer while BUFFER paints pointer feedback.
 Refresh the pointed node while the pointer is over BUFFER, and release the
@@ -2275,7 +2308,8 @@ paint once it is not.  Stop when nothing is painted."
       (if (not (and (bound-and-true-p ebox-buffer-mode)
                     (ebox-buffer-mount)
                     (or ebox--pointer-hover-node
-                        (ebox-mount-hover ebox--buffer-mount))))
+                        (ebox-mount-hover ebox--buffer-mount)
+                        (ebox-mount-hover-cb ebox--buffer-mount))))
           (setq ebox--hover-guard-timer nil)
         (let* ((mouse (mouse-position))
                (frame (car mouse))
@@ -2314,7 +2348,11 @@ clears."
           (when (ebox-mount-hover ebox--buffer-mount)
             (ebox--hover-restore ebox--buffer-mount))
           (when group
-            (ebox--hover-activate ebox--buffer-mount group)))))))
+            (ebox--hover-activate ebox--buffer-mount group))))
+      (ebox--hover-cb-sync
+       ebox--buffer-mount
+       (and inside (integer-or-marker-p position)
+            (ebox--hover-cb-chain position))))))
 
 (defun ebox--pointer-leave ()
   "Release pointer feedback in the current buffer and stop tracking.
@@ -2323,7 +2361,9 @@ Keyboard focus keeps showing its own `:hover-content'."
   (when-let* ((mount ebox--buffer-mount))
     (when (ebox-mount-hover mount)
       (ebox--hover-restore mount)
-      (ebox--focus-hover mount (ebox-mount-focus mount))))
+      (ebox--focus-hover mount (ebox-mount-focus mount)))
+    (when (ebox-mount-hover-cb mount)
+      (ebox--hover-cb-sync mount nil)))
   (setq-local ebox--pointer-help nil)
   (when (timerp ebox--hover-guard-timer)
     (cancel-timer ebox--hover-guard-timer))
@@ -2678,6 +2718,85 @@ native Emacs mark and region selection."
 (defvar-local ebox--saved-show-paren nil
   "Original local flag and value of `show-paren-mode' while the mode is on.")
 
+(defconst ebox--graphic-cursor-min-cells 3
+  "Minimum cell width for a display image to suppress the blinking box cursor.")
+
+(defvar-local ebox--graphic-cursor-hidden nil
+  "Non-nil while `ebox-buffer-mode' hides `cursor-type' on a wide graphic.")
+
+(defvar-local ebox--graphic-cursor-saved nil
+  "Original (LOCAL-P . VALUE) of `cursor-type' saved before hiding on graphic.")
+
+(defun ebox--display-graphic-wide-p (disp)
+  "Return non-nil when display spec DISP renders a wide graphical image.
+Matches images and sliced image/SVG rows wider than
+`ebox--graphic-cursor-min-cells' cells so Emacs does not draw a full-width
+blinking hollow cursor rectangle across media or SVG border rows, while
+keeping normal text and narrow inline icons untouched."
+  (when (consp disp)
+    (let* ((metrics (ebox-display-metrics (current-buffer)))
+           (cw (max 1 (or (plist-get metrics :char-width) 1)))
+           (threshold (* ebox--graphic-cursor-min-cells cw))
+           (img nil)
+           (sl nil))
+      (if (eq (car disp) 'image)
+          (setq img disp)
+        (dolist (item disp)
+          (cond
+           ((eq (car-safe item) 'image) (setq img item))
+           ((eq (car-safe item) 'slice) (setq sl item)))))
+      (when img
+        (let ((sw (and sl (nth 3 sl))))
+          (cond
+           ((and (numberp sw) (> sw 1.0))
+            (> sw threshold))
+           (t
+            (let ((w (or (plist-get (cdr img) :width)
+                         (and (display-graphic-p)
+                              (fboundp 'image-size)
+                              (car (ignore-errors (image-size img t)))))))
+              (and (numberp w)
+                   (> (if (and (numberp sw) (> sw 0.0) (<= sw 1.0))
+                          (* sw w)
+                        w)
+                      threshold))))))))))
+
+(defun ebox--restore-graphic-cursor ()
+  "Restore `cursor-type' saved by `ebox--sync-graphic-cursor'."
+  (when ebox--graphic-cursor-hidden
+    (when (null cursor-type)
+      (if (car ebox--graphic-cursor-saved)
+          (setq-local cursor-type (cdr ebox--graphic-cursor-saved))
+        (kill-local-variable 'cursor-type)))
+    (setq ebox--graphic-cursor-hidden nil
+          ebox--graphic-cursor-saved nil)))
+
+(defun ebox--sync-graphic-cursor (&optional buffer)
+  "Hide `cursor-type' while point sits on a wide graphical display slice.
+Immediately restores the user's original `cursor-type' whenever point is on
+ordinary text or narrow icons, and never alters a buffer whose application
+already set `cursor-type' to nil."
+  (let ((buf (or buffer (current-buffer))))
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (when ebox-buffer-mode
+          (let ((on-wide (and (< (point) (point-max))
+                              (ebox--display-graphic-wide-p
+                               (get-text-property (point) 'display)))))
+            (if on-wide
+                (cond
+                 (ebox--graphic-cursor-hidden
+                  (when cursor-type
+                    (setq ebox--graphic-cursor-saved
+                          (cons (local-variable-p 'cursor-type) cursor-type))
+                    (setq-local cursor-type nil)))
+                 (cursor-type
+                  (setq ebox--graphic-cursor-saved
+                        (cons (local-variable-p 'cursor-type) cursor-type)
+                        ebox--graphic-cursor-hidden t)
+                  (setq-local cursor-type nil)))
+              (ebox--restore-graphic-cursor))))))))
+
 (define-minor-mode ebox-buffer-mode
   "Minor mode for mounted Ebox buffers."
   :lighter " Ebox"
@@ -2698,6 +2817,9 @@ native Emacs mark and region selection."
         (add-hook 'activate-mark-hook #'ebox--refuse-mark nil t)
         (add-hook 'mouse-leave-buffer-hook #'ebox--pointer-leave nil t)
         (add-hook 'kill-buffer-hook #'ebox--clear-pointer-hover nil t)
+        (add-hook 'post-command-hook #'ebox--sync-graphic-cursor nil t)
+        (add-hook 'ebox-after-flush-functions #'ebox--sync-graphic-cursor nil t)
+        (ebox--sync-graphic-cursor)
         (setq-local minor-mode-overriding-map-alist
                     (append (mapcar (lambda (mode) (cons mode ebox-buffer-mode-map))
                                     ebox--scroll-overridden-modes)
@@ -2711,6 +2833,9 @@ native Emacs mark and region selection."
     (remove-hook 'activate-mark-hook #'ebox--refuse-mark t)
     (remove-hook 'mouse-leave-buffer-hook #'ebox--pointer-leave t)
     (remove-hook 'kill-buffer-hook #'ebox--clear-pointer-hover t)
+    (remove-hook 'post-command-hook #'ebox--sync-graphic-cursor t)
+    (remove-hook 'ebox-after-flush-functions #'ebox--sync-graphic-cursor t)
+    (ebox--restore-graphic-cursor)
     (ebox--clear-pointer-hover)
     (when (timerp ebox--hover-guard-timer)
       (cancel-timer ebox--hover-guard-timer))

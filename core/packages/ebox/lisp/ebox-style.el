@@ -110,7 +110,7 @@
     (:name :padding-top :id ebox/padding-top :initial (lh 0)
      :contexts (box row column flex grid)
      :group geometry :dirty-kind geometry :signature layout
-     :size-axis block :validator nonnegative-size)
+     :size-axis block-padding :validator nonnegative-size)
     (:name :padding-right :id ebox/padding-right :initial (px 0)
      :contexts (box row column flex grid)
      :group geometry :dirty-kind geometry :signature layout
@@ -118,7 +118,7 @@
     (:name :padding-bottom :id ebox/padding-bottom :initial (lh 0)
      :contexts (box row column flex grid)
      :group geometry :dirty-kind geometry :signature layout
-     :size-axis block :validator nonnegative-size)
+     :size-axis block-padding :validator nonnegative-size)
     (:name :padding-left :id ebox/padding-left :initial (px 0)
      :contexts (box row column flex grid)
      :group geometry :dirty-kind geometry :signature layout
@@ -126,7 +126,7 @@
     (:name :padding-block-start :id ebox/padding-block-start :initial (lh 0)
      :contexts (box row column flex grid) :group geometry
      :dirty-kind geometry :signature layout
-     :size-axis block :validator nonnegative-size)
+     :size-axis block-padding :validator nonnegative-size)
     (:name :padding-inline-end :id ebox/padding-inline-end :initial (px 0)
      :contexts (box row column flex grid) :group geometry
      :dirty-kind geometry :signature layout
@@ -134,7 +134,7 @@
     (:name :padding-block-end :id ebox/padding-block-end :initial (lh 0)
      :contexts (box row column flex grid) :group geometry
      :dirty-kind geometry :signature layout
-     :size-axis block :validator nonnegative-size)
+     :size-axis block-padding :validator nonnegative-size)
     (:name :padding-inline-start :id ebox/padding-inline-start :initial (px 0)
      :contexts (box row column flex grid) :group geometry
      :dirty-kind geometry :signature layout

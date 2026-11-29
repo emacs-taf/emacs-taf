@@ -27,7 +27,7 @@
   "Tags that own child nodes.")
 
 (defconst ebox-interaction-properties
-  '(:help-echo :pointer :hover-style :hover-content :keymap :tab-index :disabled
+  '(:help-echo :pointer :hover-style :hover-content :hover :keymap :tab-index :disabled
     :drag-lock-modifier :hover-group :swipe :scroll :focus-group :focus-scope)
   "Node capabilities accepted outside the Ebox style schema.")
 
@@ -407,7 +407,7 @@ composed without caching, or nil when none are composed."
     (unless (memq (plist-get inter :focus-scope) '(nil modal))
       (signal 'ebox-error (list "Ebox :focus-scope requires modal or nil"
                                 (plist-get inter :focus-scope))))
-    (dolist (key '(:swipe :scroll))
+    (dolist (key '(:swipe :scroll :hover))
       (unless (or (null (plist-get inter key)) (functionp (plist-get inter key)))
         (signal 'ebox-error (list (format "Ebox %s requires a one-argument function" key)
                                   (plist-get inter key)))))))
@@ -1128,7 +1128,9 @@ the normal font-weight cascade.  Graphical frames return VALS unchanged."
             (ebox-cs-brc cs) (border "right" (ebox-cs-br cs))
             (ebox-cs-btop cs) (and (ebox-cs-btc cs) t)
             (ebox-cs-bbot cs) (and (ebox-cs-bbc cs) t))
-      (when (ebox-cs-padface cs)
+      (when (or (ebox-cs-padface cs)
+                (ebox-cs-btop cs) (ebox-cs-bbot cs)
+                (ebox-cs-blc cs) (ebox-cs-brc cs))
         (let ((rad (plist-get vals 'ebox/border-radius))
               (pt (ebox-cs-pt cs))
               (pb (ebox-cs-pb cs)))
@@ -1191,28 +1193,53 @@ Return nil for keywords and unresolvable percentages."
                               :viewport-width ebox--vw :lh 1 :ch 1))))
       (and lines (floor (+ lines 1e-9)))))))
 
+(defconst ebox--tty-line-px 16
+  "Nominal pixel height of one text cell for `(px N)' block padding on TTY.")
+
+(defun ebox--pad-line-px ()
+  "Return the effective pixel height of one line for block-padding resolution.
+On graphical frames this is `ebox--line-px'; on non-graphical/TTY frames where
+cell height is 1, returns `ebox--tty-line-px' so `(px 8)' maps to one line
+rather than eight."
+  (let ((lh (ebox--line-px)))
+    (if (and (integerp lh) (> lh 1)) lh ebox--tty-line-px)))
+
+(defun ebox--pad-px (value)
+  "Resolve block padding VALUE to exact pixels against the active line height.
+`(px N)' is the underlying pixel primitive; `(lh F)', `(vh N)', `(% N)' and
+size expressions all resolve into pixels through the same path."
+  (let ((lh (ebox--pad-line-px)))
+    (cond
+     ((null value) nil)
+     ((symbolp value) nil)
+     ((numberp value) (* value lh))
+     ((and (eq (car value) 'px) (null (cddr value)) (numberp (cadr value)))
+      (cadr value))
+     ((and (eq (car value) 'lh) (null (cddr value)) (numberp (cadr value)))
+      (* (cadr value) lh))
+     (t
+      (ebox-size-resolve
+       value (list :viewport-height (and ebox--vh (* ebox--vh lh))
+                   :viewport-width ebox--vw
+                   :lh lh :ch 1))))))
+
 (defun ebox--pad-lines (value)
   "Return the whole lines block padding VALUE takes, rounding fractions up."
-  (let ((lines (cond ((null value) nil)
-                     ((symbolp value) nil)
-                     ((numberp value) value)
-                     ((and (eq (car value) 'lh) (numberp (cadr value))) (cadr value))
-                     (t (ebox-size-resolve
-                         value (list :viewport-height ebox--vh
-                                     :viewport-width ebox--vw :lh 1 :ch 1))))))
-    (and lines (max 0 (ceiling (- lines 1e-9))))))
+  (let ((px (ebox--pad-px value))
+        (lh (ebox--pad-line-px)))
+    (when (numberp px)
+      (if (<= px 1e-9)
+          0
+        (max 0 (ceiling (/ (- (float px) 1e-9) lh)))))))
 
 (defun ebox--pad-inset (value lines)
-  "Return the pixels of LINES padding lines that fractional VALUE leaves unpainted."
-  (let ((exact (cond ((numberp value) value)
-                     ((eq (car-safe value) 'lh) (cadr value))
-                     ((consp value)
-                      (ebox-size-resolve
-                       value (list :viewport-height ebox--vh
-                                   :viewport-width ebox--vw :lh 1 :ch 1))))))
-    (if (and (numberp exact) (< exact lines))
-        (let ((lh (ebox--line-px)))
-          (- (* lines lh) (round (* exact lh))))
+  "Return the pixels of LINES padding lines that VALUE leaves unpainted."
+  (let ((px (ebox--pad-px value))
+        (lh (ebox--line-px)))
+    (if (and (numberp px) (> lines 0) (integerp lh) (> lh 1))
+        (let ((want (max 0 (round px)))
+              (total (* lines lh)))
+          (if (< want total) (- total want) 0))
       0)))
 
 (provide 'ebox-node)

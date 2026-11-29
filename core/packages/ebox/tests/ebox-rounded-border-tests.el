@@ -91,4 +91,83 @@
       (should (equal last "└"))
       (should (string-match-p "60\\.183" (nth 1 lines))))))
 
+(ert-deftest ebox-block-padding-accepts-pixels-and-preserves-block-axis ()
+  "Block padding accepts `(px N)' alongside `lh'/`vh'/`%', while `:height'/`:top' keep block units."
+  ;; Four-side `:padding (px 4)' and two-value `:padding ((px 8) (ch 2))' compile cleanly.
+  (let ((c1 (ebox-style-compile-declarations '(:padding (px 4))))
+        (c2 (ebox-style-compile-declarations '(:padding ((px 8) (ch 2))))))
+    (should (equal (plist-get c1 'ebox/padding-block-start) '(px 4)))
+    (should (equal (plist-get c1 'ebox/padding-block-end) '(px 4)))
+    (should (equal (plist-get c1 'ebox/padding-inline-start) '(px 4)))
+    (should (equal (plist-get c2 'ebox/padding-block-start) '(px 8)))
+    (should (equal (plist-get c2 'ebox/padding-inline-start) '(ch 2))))
+  ;; Non-padding block properties still reject `px'.
+  (should-error (ebox-style-compile-declarations '(:height (px 16)))
+                :type 'ebox-size-error)
+  (should-error (ebox-style-compile-declarations '(:top (px 4)))
+                :type 'ebox-size-error)
+  (should-error (ebox-style-compile-declarations '(:margin-top (px 4)))
+                :type 'ebox-size-error)
+  ;; Mounted bordered boxes with `(px N)' block padding keep expected line heights.
+  (ebox-test-with-mounted
+      (buffer root
+              '(column :width (ch 30)
+                       (box :id "pad4" :width (ch 24)
+                            :padding (px 4)
+                            :border ((px 1) solid "#8798ae")
+                            "Hello")
+                       (box :id "pad8" :width (ch 24)
+                            :padding ((px 8) (ch 2))
+                            :background-color "#f8fafc"
+                            :border ((px 1) solid "#8798ae")
+                            "Audio")))
+    (let* ((p4 (car (ebox-selector-query root "#pad4")))
+           (p8 (car (ebox-selector-query root "#pad8")))
+           (g4 (ebox-node-geometry p4))
+           (g8 (ebox-node-geometry p8)))
+      (should (= 3 (plist-get g4 :height)))
+      (should (= 3 (plist-get g8 :height)))
+      (should (string-match-p "Hello" (ebox-test-buffer-text buffer)))
+      (should (string-match-p "Audio" (ebox-test-buffer-text buffer))))))
+
+(ert-deftest ebox-wide-graphic-cursor-hides-and-restores-cleanly ()
+  "Mounted buffers hide `cursor-type' over wide image slices and restore it on text."
+  (ebox-test-with-mounted
+      (buffer _root '(column :width (ch 30) (text "Normal line") (text "Second line")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t)
+            (wide-disp '((slice 0 0 240 16) (image :type svg :data "<svg/>")))
+            (narrow-disp '((slice 0 0 2 16) (image :type svg :data "<svg/>"))))
+        ;; Start with an explicit box cursor on normal text.
+        (setq-local cursor-type 'box)
+        (goto-char (point-min))
+        (run-hooks 'post-command-hook)
+        (should (eq cursor-type 'box))
+        ;; Tag char 1 with a wide image slice and char 2 with a narrow icon slice.
+        (put-text-property (point-min) (1+ (point-min)) 'display wide-disp)
+        (put-text-property (1+ (point-min)) (+ 2 (point-min)) 'display narrow-disp)
+        ;; Point on wide image hides cursor-type without losing the saved setting.
+        (goto-char (point-min))
+        (run-hooks 'post-command-hook)
+        (should (null cursor-type))
+        ;; Point on narrow inline icon restores the user's original box cursor.
+        (goto-char (1+ (point-min)))
+        (run-hooks 'post-command-hook)
+        (should (eq cursor-type 'box))
+        ;; Moving back onto wide image hides again, then plain text restores again.
+        (goto-char (point-min))
+        (run-hooks 'post-command-hook)
+        (should (null cursor-type))
+        (goto-char (+ 3 (point-min)))
+        (run-hooks 'post-command-hook)
+        (should (eq cursor-type 'box))
+        ;; An application that explicitly sets cursor-type nil stays nil everywhere.
+        (setq-local cursor-type nil)
+        (goto-char (point-min))
+        (run-hooks 'post-command-hook)
+        (should (null cursor-type))
+        (goto-char (+ 3 (point-min)))
+        (run-hooks 'post-command-hook)
+        (should (null cursor-type))))))
+
 ;;; ebox-rounded-border-tests.el ends here

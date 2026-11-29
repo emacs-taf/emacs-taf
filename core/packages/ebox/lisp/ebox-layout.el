@@ -2098,7 +2098,13 @@ A descriptor prepared for this background is shown as is; any other
 background gets one shared variant.  For Kitty placeholder rows, paint
 NODE's background onto each cell while preserving the `:foreground' color
 that encodes the Kitty image ID."
-  (let* ((bg (and (not noninteractive) (ebox-cs-bg (ebox-node-cs node))))
+  (let* ((bg (and (not noninteractive)
+                  (or (ebox-cs-bg (ebox-node-cs node))
+                      (let ((p (ebox-node-parent node)) (pbg nil))
+                        (while (and p (not pbg))
+                          (setq pbg (ebox-cs-bg (ebox-node-cs p))
+                                p (ebox-node-parent p)))
+                        pbg))))
          (bg (and (stringp bg) bg))
          (kitty (and (> (length line) 0) (get-text-property 0 'ebox-kitty-image line)))
          (display (and (> (length line) 0) (get-text-property 0 'display line)))
@@ -2122,25 +2128,31 @@ that encodes the Kitty image ID."
                copy))))))
      (t
       (when (and image bg) (setq ebox-image--background bg))
-      (if (or (not image) (equal bg (plist-get (cdr image) :background)))
-          line
-        (ebox--background-variant
-         line bg
-         (lambda ()
-           (let ((copy (copy-sequence line))
-                 (variant (ebox--background-variant
-                           image bg
-                           (lambda ()
-                             (cons 'image
-                                   (if bg
-                                       (plist-put (copy-sequence (cdr image))
-                                                  :background bg)
-                                     (cl-loop for (key value) on (cdr image) by #'cddr
-                                              unless (eq key :background)
-                                              append (list key value))))))))
-             (put-text-property 0 1 'display (append (butlast display) (list variant))
-                                copy)
-             copy))))))))
+      (let* ((face (and (> (length line) 0) (get-text-property 0 'face line)))
+             (face-bg (and (consp face) (plist-get face :background))))
+        (if (or (not image)
+                (and (equal bg (plist-get (cdr image) :background))
+                     (equal bg face-bg)))
+            line
+          (ebox--background-variant
+           line bg
+           (lambda ()
+             (let ((copy (copy-sequence line))
+                   (variant (ebox--background-variant
+                             image bg
+                             (lambda ()
+                               (cons 'image
+                                     (if bg
+                                         (plist-put (copy-sequence (cdr image))
+                                                    :background bg)
+                                       (cl-loop for (key value) on (cdr image) by #'cddr
+                                                unless (eq key :background)
+                                                append (list key value))))))))
+               (put-text-property 0 1 'display (append (butlast display) (list variant))
+                                  copy)
+               (when bg
+                 (add-face-text-property 0 1 (list :background bg) t copy))
+               copy)))))))))
 
 (defun ebox--content-parts (node geo ci tail)
   "Return the strings of content line CI of NODE followed by TAIL.
@@ -2275,10 +2287,8 @@ line's top when the shape does not simply fill the line."
                    (or (> top (- radius)) (< bottom (+ lh radius)))
                    (ebox-image--metrics nil)
                    (image-type-available-p 'svg))
-          (let* ((parent (ebox-node-parent node))
-                 (inside (ebox-cs-bg cs))
-                 (outside (or (and parent (ebox-cs-bg (ebox-node-cs parent)))
-                              (face-background 'default nil t))))
+          (let* ((inside (ebox-cs-bg cs))
+                 (outside (ebox--ancestor-bg node)))
             (unless (equal inside outside)
               (list top bottom (if (> radius 1) radius 0) inside outside))))))))
 
@@ -2379,6 +2389,103 @@ make room for decoration.  Ordinary middle rows keep the existing fast path."
                   (ebox--outline-slice r (- width r) width height (* bi lh) r
                                        right-bg outside stroke))))))))
 
+(defun ebox--ancestor-bg (node)
+  "Return nearest painted ancestor background color for NODE, or frame default."
+  (let ((p (ebox-node-parent node))
+        (bg nil))
+    (while (and p (null bg))
+      (setq bg (ebox-cs-bg (ebox-node-cs p))
+            p (ebox-node-parent p)))
+    (or bg (face-background 'default nil t))))
+
+(defun ebox--subline-border-row (node geo bi top bottom it ib)
+  "Return a single cached SVG slice for a bordered sub-line padding row, or nil.
+Draws exact pixel-aligned top/bottom borders, side borders, optional rounded
+corners and interior fill (supporting both colored and transparent boxes)
+without pushing strokes out to the full row edge."
+  (let* ((cs (ebox-node-cs node))
+         (metrics (and (not noninteractive) (display-graphic-p)
+                       (image-type-available-p 'svg)
+                       (ebox-image--metrics nil))))
+    (when (and metrics (or (and top (> it 0)) (and bottom (> ib 0))))
+      (let* ((width (ebox-geo-bw geo))
+             (lh (nth 1 metrics))
+             (ascent (nth 2 metrics))
+             (outside (or (ebox--ancestor-bg node) "#000000"))
+             (inside (or (ebox-cs-bg cs) outside))
+             (btop (and top (ebox-cs-btop cs)))
+             (bbot (and bottom (ebox-cs-bbot cs)))
+             (bl (ebox-geo-bl geo))
+             (br (ebox-geo-br geo))
+             (fg (or (face-foreground 'default nil t) "#ffffff"))
+             (btc (let ((c (ebox-cs-btc cs))) (if (eq c 'default) fg c)))
+             (bbc (let ((c (ebox-cs-bbc cs))) (if (eq c 'default) fg c)))
+             (blc (let ((c (ebox-cs-blc cs))) (if (eq c 'default) fg c)))
+             (brc (let ((c (ebox-cs-brc cs))) (if (eq c 'default) fg c)))
+             ;; Reserve 1px outward for the 1px horizontal border stroke so the
+             ;; inner breathing space between border and content equals pad-px.
+             (y0 (if top (max 0 (- it (if btop 1 0))) 0))
+             (y1 (if bottom (min lh (+ (- lh ib) (if bbot 1 0))) lh))
+             (radius (min (or (ebox--px (ebox--cv cs 'ebox/border-radius) cs nil) 0)
+                          lh))
+             (uniform-round
+              (and (> radius 1) blc (= bl 1) (= br 1)
+                   (or (not btop) (equal btc blc))
+                   (or (not bbot) (equal bbc blc))
+                   (equal brc blc)))
+             (key (list 'subline-border width lh ascent outside inside
+                        y0 y1 btop bbot bl br btc bbc blc brc
+                        (and uniform-round radius) bi (ebox-geo-bh geo))))
+        (when (and (> width 0) (> y1 y0))
+          (or (gethash key ebox--shape-cache)
+              (puthash
+               key
+               (let* ((svg
+                       (if uniform-round
+                           (let* ((top-in (if (> (ebox-geo-pt geo) 0)
+                                              (ebox--pad-inset (ebox-cs-pt cs) (ebox-geo-pt geo))
+                                            0))
+                                  (bot-in (if (> (ebox-geo-pb geo) 0)
+                                              (ebox--pad-inset (ebox-cs-pb cs) (ebox-geo-pb geo))
+                                            0))
+                                  (total-h (max 2 (- (* (ebox-geo-bh geo) lh)
+                                                     (if (> top-in 0) (max 0 (- top-in (if (ebox-cs-btop cs) 1 0))) 0)
+                                                     (if (> bot-in 0) (max 0 (- bot-in (if (ebox-cs-bbot cs) 1 0))) 0))))
+                                  (box-y (if top y0 (- lh (- total-h (- lh y1)))))
+                                  (r (max 0 (min radius (- y1 y0) (/ (1- total-h) 2.0) (/ (1- width) 2.0)))))
+                             (format
+                              (concat "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'>"
+                                      "<rect width='%d' height='%d' fill='%s'/>"
+                                      "<rect x='0.5' y='%.3f' width='%.3f' height='%.3f' rx='%.3f'"
+                                      " fill='%s' stroke='%s' stroke-width='1'/></svg>")
+                              width lh width lh outside
+                              (+ box-y 0.5) (float (max 0 (1- width))) (float (max 0 (1- total-h)))
+                              (max 0.0 (- r 0.5)) inside blc))
+                         (concat
+                          (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'>" width lh)
+                          (format "<rect width='%d' height='%d' fill='%s'/>" width lh outside)
+                          (unless (equal inside outside)
+                            (format "<rect x='0' y='%d' width='%d' height='%d' fill='%s'/>"
+                                    y0 width (- y1 y0) inside))
+                          (when (and (> bl 0) blc)
+                            (format "<rect x='0' y='%d' width='%d' height='%d' fill='%s'/>"
+                                    y0 bl (- y1 y0) blc))
+                          (when (and (> br 0) brc)
+                            (format "<rect x='%d' y='%d' width='%d' height='%d' fill='%s'/>"
+                                    (- width br) y0 br (- y1 y0) brc))
+                          (when (and btop btc)
+                            (format "<rect x='0' y='%d' width='%d' height='1' fill='%s'/>"
+                                    y0 width btc))
+                          (when (and bbot bbc)
+                            (format "<rect x='0' y='%d' width='%d' height='1' fill='%s'/>"
+                                    (1- y1) width bbc))
+                          "</svg>")))
+                      (img (create-image svg 'svg t :ascent ascent :scale 1 :margin 0))
+                      (str (propertize " " 'display (list (list 'slice 0 0 width lh) img))))
+                 (puthash str width ebox--part-widths)
+                 str)
+               ebox--shape-cache)))))))
+
 (defun ebox--border-parts (node geo bi tail)
   "Return the strings of border-box line BI of NODE followed by TAIL.
 Overlays and top or bottom borders decorate the whole border-box line, which
@@ -2386,90 +2493,112 @@ is then joined into one string."
   (let* ((cs (ebox-node-cs node))
          (padface (ebox-cs-padface cs))
          (pt (ebox-geo-pt geo))
+         (pb (ebox-geo-pb geo))
+         (vh (ebox-geo-vh geo))
+         (bh (ebox-geo-bh geo))
          (top (and (ebox-cs-btop cs) (= bi 0)))
-         (bottom (and (ebox-cs-bbot cs) (= bi (1- (ebox-geo-bh geo)))))
-         (whole (or top bottom (ebox-node-overlays node)))
-         (parts (if whole nil tail)))
-    (when (ebox-cs-brc cs)
-      (push (ebox--border-side (ebox-geo-br geo) (ebox-cs-brc cs) 'right
-                               (or padface (ebox--parent-padface node)))
-            parts))
-    (let* ((shape (and (ebox-cs-shaped cs) (ebox--shape node geo bi)))
-           (lshape (and (not (ebox-cs-blc cs)) shape))
-           (rshape (and (not (ebox-cs-brc cs)) shape))
-           (inner (- (ebox-geo-bw geo) (ebox-geo-bl geo) (ebox-geo-br geo)))
-           (lh (and shape (ebox--line-px))))
-      (setq parts
-            (cond
-             ((and shape (or (>= (car shape) lh) (<= (cadr shape) 0)))
-              (cons (ebox--space inner (ebox--parent-padface node)) parts))
-             ((and shape (or (> (car shape) 0) (< (cadr shape) lh)))
-              (pcase-let ((`(,top ,bottom ,radius ,inside ,outside) shape))
-                (cons (ebox--shape-image inner 0 inner (max top -1000) (min bottom 1000)
-                                         radius inside outside)
+         (bottom (and (ebox-cs-bbot cs) (= bi (1- bh))))
+         (has-border (or (ebox-cs-btop cs) (ebox-cs-bbot cs)
+                         (ebox-cs-blc cs) (ebox-cs-brc cs)))
+         (sub-top-row (and (= bi 0) (< bi pt)))
+         (sub-bot-row (and (= bi (1- bh)) (>= bi (+ pt vh))))
+         (sub-it (if (and sub-top-row has-border)
+                     (ebox--pad-inset (ebox-cs-pt cs) pt)
+                   0))
+         (sub-ib (if (and sub-bot-row has-border)
+                     (ebox--pad-inset (ebox-cs-pb cs) pb)
+                   0))
+         (sub-row (and has-border
+                       (or (> sub-it 0) (> sub-ib 0))
+                       (ebox--subline-border-row
+                        node geo bi sub-top-row sub-bot-row sub-it sub-ib))))
+    (if sub-row
+        (let ((line (if (ebox-node-overlays node)
+                        (ebox--apply-overlays node geo bi (copy-sequence sub-row))
+                      sub-row)))
+          (cons line tail))
+      (let* ((whole (or top bottom (ebox-node-overlays node)))
+             (parts (if whole nil tail)))
+        (when (ebox-cs-brc cs)
+          (push (ebox--border-side (ebox-geo-br geo) (ebox-cs-brc cs) 'right
+                                   (or padface (ebox--parent-padface node)))
+                parts))
+        (let* ((shape (and (ebox-cs-shaped cs) (ebox--shape node geo bi)))
+               (lshape (and (not (ebox-cs-blc cs)) shape))
+               (rshape (and (not (ebox-cs-brc cs)) shape))
+               (inner (- (ebox-geo-bw geo) (ebox-geo-bl geo) (ebox-geo-br geo)))
+               (lh (and shape (ebox--line-px))))
+          (setq parts
+                (cond
+                 ((and shape (or (>= (car shape) lh) (<= (cadr shape) 0)))
+                  (cons (ebox--space inner (ebox--parent-padface node)) parts))
+                 ((and shape (or (> (car shape) 0) (< (cadr shape) lh)))
+                  (pcase-let ((`(,top ,bottom ,radius ,inside ,outside) shape))
+                    (cons (ebox--shape-image inner 0 inner (max top -1000) (min bottom 1000)
+                                             radius inside outside)
+                          parts)))
+                 ((or (< bi pt) (>= bi (+ pt vh)))
+                  (if (or lshape rshape)
+                      (let ((half (/ inner 2)))
+                        (append (if lshape (ebox--shape-end lshape t half padface)
+                                  (list (ebox--space half padface)))
+                                (if rshape (ebox--shape-end rshape nil (- inner half) padface)
+                                  (list (ebox--space (- inner half) padface)))
+                                parts))
+                    (if (> inner 0)
+                        (cons (ebox--space inner padface) parts)
                       parts)))
-             ((or (< bi pt) (>= bi (+ pt (ebox-geo-vh geo))))
-              (if (or lshape rshape)
-                  (let ((half (/ inner 2)))
-                    (append (if lshape (ebox--shape-end lshape t half padface)
-                              (list (ebox--space half padface)))
-                            (if rshape (ebox--shape-end rshape nil (- inner half) padface)
-                              (list (ebox--space (- inner half) padface)))
-                            parts))
-                (if (> inner 0)
-                    (cons (ebox--space inner padface) parts)
-                  parts)))
-             (t
-              (let* ((pl (ebox-geo-pl geo))
-                     (pr (ebox-geo-pr geo))
-                     (rtail (cond (rshape (append (ebox--shape-end rshape nil pr padface) parts))
-                                  ((> pr 0) (cons (ebox--space pr padface) parts))
-                                  (t parts)))
-                     (mid (ebox--content-parts
-                           node geo (+ (- bi pt) (ebox-geo-scroll geo)) rtail)))
-                (cond (lshape (append (ebox--shape-end lshape t pl padface) mid))
-                      ((> pl 0) (cons (ebox--space pl padface) mid))
-                      (t mid)))))))
-    (when (ebox-cs-blc cs)
-      (push (ebox--border-side (ebox-geo-bl geo) (ebox-cs-blc cs) 'left
-                               (or padface (ebox--parent-padface node)))
-            parts))
-    (if (not whole)
-        parts
-      (let ((line (if (ebox-node-overlays node)
-                      (ebox--apply-overlays node geo bi (ebox--join-parts parts))
-                    parts)))
-        (let ((rounded (and (or top bottom) (not noninteractive)
-                            (display-graphic-p)
-                            (ebox--rounded-outline-parts node geo bi line))))
-          (cond
-           (rounded (cons rounded tail))
-           ((not (or top bottom))
-            ;; Overlays only splice strings: the line stays a list.
-            (cons line tail))
-           (t
-            (setq line (ebox--join-fresh line))
-            (puthash line (ebox-geo-bw geo) ebox--part-widths)
-            (let ((framed (and (or top bottom)
-                               (or (and top (< bi pt))
-                                   (and bottom (>= bi (+ pt (ebox-geo-vh geo)))))
-                               (ebox--text-border-rules-p)
-                               (ebox--text-frame-ink-p line)
-                               (ebox--text-frame-row node geo top))))
-              (if framed
-                  (cons framed tail)
-                (when top
-                  ;; A terminal has no overline face attribute, so this only
-                  ;; decorates displays that can draw it.
-                  (let ((c (ebox-cs-btc cs)))
-                    (ebox--add-border-face line :overline (if (eq c 'default) t c))))
-                (when bottom
-                  (ebox--add-border-face
-                   line :underline
-                   (list :position t
-                         :color (let ((c (ebox-cs-bbc cs)))
-                                  (if (eq c 'default) 'foreground-color c)))))
-                (cons line tail))))))))))
+                 (t
+                  (let* ((pl (ebox-geo-pl geo))
+                         (pr (ebox-geo-pr geo))
+                         (rtail (cond (rshape (append (ebox--shape-end rshape nil pr padface) parts))
+                                      ((> pr 0) (cons (ebox--space pr padface) parts))
+                                      (t parts)))
+                         (mid (ebox--content-parts
+                               node geo (+ (- bi pt) (ebox-geo-scroll geo)) rtail)))
+                    (cond (lshape (append (ebox--shape-end lshape t pl padface) mid))
+                          ((> pl 0) (cons (ebox--space pl padface) mid))
+                          (t mid)))))))
+        (when (ebox-cs-blc cs)
+          (push (ebox--border-side (ebox-geo-bl geo) (ebox-cs-blc cs) 'left
+                                   (or padface (ebox--parent-padface node)))
+                parts))
+        (if (not whole)
+            parts
+          (let ((line (if (ebox-node-overlays node)
+                          (ebox--apply-overlays node geo bi (ebox--join-parts parts))
+                        parts)))
+            (let ((rounded (and (or top bottom) (not noninteractive)
+                                (display-graphic-p)
+                                (ebox--rounded-outline-parts node geo bi line))))
+              (cond
+               (rounded (cons rounded tail))
+               ((not (or top bottom))
+                ;; Overlays only splice strings: the line stays a list.
+                (cons line tail))
+               (t
+                (setq line (ebox--join-fresh line))
+                (puthash line (ebox-geo-bw geo) ebox--part-widths)
+                (let ((framed (and (or top bottom)
+                                   (or (and top (< bi pt))
+                                       (and bottom (>= bi (+ pt vh))))
+                                   (ebox--text-border-rules-p)
+                                   (ebox--text-frame-ink-p line)
+                                   (ebox--text-frame-row node geo top))))
+                  (if framed
+                      (cons framed tail)
+                    (when top
+                      ;; A terminal has no overline face attribute, so this only
+                      ;; decorates displays that can draw it.
+                      (let ((c (ebox-cs-btc cs)))
+                        (ebox--add-border-face line :overline (if (eq c 'default) t c))))
+                    (when bottom
+                      (ebox--add-border-face
+                       line :underline
+                       (list :position t
+                             :color (let ((c (ebox-cs-bbc cs)))
+                                      (if (eq c 'default) 'foreground-color c)))))
+                    (cons line tail))))))))))))
 
 (defvar ebox--part-widths (make-hash-table :test 'eq :weakness 'key)
   "Pixel widths of composed part strings, which are shared and immutable.")
