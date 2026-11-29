@@ -692,29 +692,129 @@ BASE is a run-attribute plist (`:bold', `:italic', `:strike', `:code',
                 (when hover (list :hover-style (list :background-color hover))))
                (list (format "[%s]" number)))))
 
+(defun etaf-doc-markdown--inline-blank-p (node)
+  "Return non-nil when inline NODE is a comment or whitespace-only text."
+  (let ((type (plist-get node :type)))
+    (or (eq type 'comment)
+        (and (eq type 'text)
+             (string-blank-p (or (plist-get node :text) ""))))))
+
+(defun etaf-doc-markdown--flow-media-inline (node)
+  "Return (KIND . PAYLOAD) if inline NODE can stand as a flow media figure.
+Recognizes `image', an inline HTML `<img>' tag, or a `link' wrapping a single
+such media node."
+  (pcase (plist-get node :type)
+    ('image (cons 'image node))
+    ('html
+     (when-let* ((media (etaf-doc-markdown--inline-html-image node)))
+       (cons (or (plist-get media :kind) 'image) media)))
+    ('link
+     (let ((items (cl-remove-if #'etaf-doc-markdown--inline-blank-p
+                                (plist-get node :children))))
+       (when (= 1 (length items))
+         (when-let* ((inner (etaf-doc-markdown--flow-media-inline (car items))))
+           (let ((href (plist-get node :url)))
+             (cons (car inner)
+                   (if href
+                       (plist-put (copy-sequence (cdr inner)) :link href)
+                     (cdr inner))))))))))
+
+(defun etaf-doc-markdown--paragraph-segments (children)
+  "Partition paragraph CHILDREN into ordered text and media flow segments.
+Splits CHILDREN on `break' boundaries into source lines.  A source line whose
+only non-blank inline is a media node becomes a block-flow `(:media KIND NODE)'
+segment; adjacent prose lines rejoin with their original `break' nodes so
+CommonMark soft-break folding and hard line breaks behave unchanged."
+  (let ((lines nil)
+        (cur nil)
+        (breaks nil))
+    (dolist (child children)
+      (if (eq (plist-get child :type) 'break)
+          (progn
+            (push (nreverse cur) lines)
+            (push child breaks)
+            (setq cur nil))
+        (push child cur)))
+    (push (nreverse cur) lines)
+    (setq lines (nreverse lines)
+          breaks (nreverse breaks))
+    (let ((segments nil)
+          (prose-acc nil)
+          (pending-break nil)
+          (i 0)
+          (n (length lines)))
+      (while (< i n)
+        (let* ((line (nth i lines))
+               (brk (and (< i (1- n)) (nth i breaks)))
+               (non-blank (cl-remove-if #'etaf-doc-markdown--inline-blank-p line))
+               (media (and (= 1 (length non-blank))
+                           (etaf-doc-markdown--flow-media-inline (car non-blank)))))
+          (cond
+           (media
+            (when prose-acc
+              (push (list :text (nreverse prose-acc)) segments)
+              (setq prose-acc nil))
+            (setq pending-break nil)
+            (push (list :media (car media) (cdr media)) segments))
+           (non-blank
+            (when (and prose-acc pending-break)
+              (push pending-break prose-acc))
+            (dolist (node line) (push node prose-acc))
+            (setq pending-break brk))
+           (t
+            (when (and prose-acc brk)
+              (setq pending-break brk)))))
+        (setq i (1+ i)))
+      (when prose-acc
+        (push (list :text (nreverse prose-acc)) segments))
+      (nreverse segments))))
+
 (defun etaf-doc-markdown--paragraph-node (block env)
   "Return the paragraph View of BLOCK in ENV.
-A paragraph that contains only one image delegates to ENV's `:render-media'.
-When inline annotations or abbreviations inside BLOCK are expanded, renders
-their detail cards immediately below the paragraph."
-  (let ((children (plist-get block :children)))
+Partitions BLOCK's inline stream into prose runs and line-isolated media
+figures (`image', inline HTML `<img>' or linked image).  Inline images sharing
+a source line with prose stay inline; standalone or newline-separated media
+delegate to ENV's `:render-media' as flow figures.  Expanded inline annotations
+or abbreviations render their detail cards immediately below the paragraph."
+  (let* ((children (plist-get block :children))
+         (in-table (plist-get env :table-cell)))
     (cond
-     ((and (= 1 (length children))
-           (eq (plist-get (car children) :type) 'image))
-      (etaf-doc-markdown--render-media
-       (if (plist-get env :table-cell) 'table-image 'image)
-       (car children) env))
      ((cl-every (lambda (child) (eq (plist-get child :type) 'comment)) children)
       nil)
+     (in-table
+      (if (and (= 1 (length children))
+               (eq (plist-get (car children) :type) 'image))
+          (etaf-doc-markdown--render-media 'table-image (car children) env)
+        (etaf-node 'box
+                   (list :width 'stretch :wrap-mode 'word)
+                   (etaf-doc-markdown--runs-view children env nil))))
      (t
-      (let ((para (etaf-node 'box
-                             (list :width 'stretch :wrap-mode 'word)
-                             (etaf-doc-markdown--runs-view children env nil)))
-            (popups (etaf-doc-markdown--collect-inline-popups children env)))
-        (if popups
-            (etaf-node 'column (list :width 'stretch :item-gap '(lh 0))
-                       (cons para popups))
-          para))))))
+      (let* ((segments (etaf-doc-markdown--paragraph-segments children))
+             (views
+              (if segments
+                  (delq nil
+                        (mapcar
+                         (lambda (seg)
+                           (pcase (car seg)
+                             (:media
+                              (etaf-doc-markdown--render-media
+                               (nth 1 seg) (nth 2 seg) env))
+                             (:text
+                              (etaf-node 'box
+                                         (list :width 'stretch :wrap-mode 'word)
+                                         (etaf-doc-markdown--runs-view
+                                          (nth 1 seg) env nil)))))
+                         segments))
+                (list (etaf-node 'box
+                                 (list :width 'stretch :wrap-mode 'word)
+                                 (etaf-doc-markdown--runs-view children env nil)))))
+             (popups (etaf-doc-markdown--collect-inline-popups children env))
+             (all (append views popups)))
+        (cond
+         ((null all) nil)
+         ((= 1 (length all)) (car all))
+         (t (etaf-node 'column (list :width 'stretch :item-gap '(lh 0))
+                       all))))))))
 
 (defun etaf-doc-markdown--heading-node (block env)
   "Return the heading View of BLOCK in ENV.
@@ -1263,6 +1363,19 @@ the label frames the block instead of floating over its first line."
                          (list body)
                          (when fold-footer (list fold-footer)))))))
 
+(defconst etaf-doc-markdown--blockquote-pad-h 2
+  "Horizontal inner padding in character cells for blockquotes and alerts.")
+
+(defconst etaf-doc-markdown--blockquote-bar-cols 1
+  "Horizontal character cell consumed by a blockquote left accent bar.")
+
+(defun etaf-doc-markdown--narrow-env (env inset)
+  "Return ENV with numeric `:width' reduced by INSET character cells."
+  (let ((w (plist-get env :width)))
+    (if (and (integerp w) (> w 0))
+        (plist-put (copy-sequence env) :width (max 8 (- w inset)))
+      env)))
+
 (defun etaf-doc-markdown--blockquote-node (block env)
   "Return the blockquote View of BLOCK in ENV.
 A GitHub or Obsidian alert (`> [!NOTE]', `> [!TIP]- Title', `> [!WARNING]+')
@@ -1306,37 +1419,45 @@ quote keeps the muted surface and the accent bar."
                   (etaf-node 'text
                              (list :color color :font-weight 'bold)
                              (list (format "%s %s" (nth 3 spec) label))))))
-          (etaf-node 'box
-                     (list :width 'stretch
-                           :background-color soft
-                           :border-left (list '(px 3) 'solid color)
-                           :padding-top '(lh 0)
-                           :padding-bottom '(lh 0)
-                           :padding-left '(ch 2)
-                           :padding-right '(ch 2))
-                     (append
-                      (list header)
-                      (when open
-                        (etaf-doc-markdown-view-blocks
-                         (etaf-doc-markdown--alert-blocks children) env t)))))
-      (etaf-node 'box
-                 (list :width 'stretch
-                       :background-color (etaf-doc-markdown--env-color env :quote-bg)
-                       :border-left (list '(px 3) 'solid
-                                          (etaf-doc-markdown--env-color env :quote-bar))
-                       ;; A quote recedes behind its own surface: its plain
-                       ;; text takes the muted color, while a link and a code
-                       ;; span keep the colors they set for themselves.
-                       :color (etaf-doc-markdown--env-color env :muted)
-                       :padding-top '(lh 0)
-                       :padding-bottom '(lh 0)
-                       :padding-left '(ch 2)
-                       :padding-right '(ch 2))
-                 ;; A quote holds paragraphs, lists and nested quotes: one
-                 ;; blank row between them separates what the source wrote as
-                 ;; separate blocks, exactly as the top level separates its
-                 ;; own, without adding one before the first or after the last.
-                 (etaf-doc-markdown-view-blocks children env)))))
+          (let ((pad-ch (list 'ch etaf-doc-markdown--blockquote-pad-h))
+                (inset (+ (* 2 etaf-doc-markdown--blockquote-pad-h)
+                          etaf-doc-markdown--blockquote-bar-cols)))
+            (etaf-node 'box
+                       (list :width 'stretch
+                             :background-color soft
+                             :border-left (list '(px 3) 'solid color)
+                             :padding-top '(lh 0)
+                             :padding-bottom '(lh 0)
+                             :padding-left pad-ch
+                             :padding-right pad-ch)
+                       (append
+                        (list header)
+                        (when open
+                          (etaf-doc-markdown-view-blocks
+                           (etaf-doc-markdown--alert-blocks children)
+                           (etaf-doc-markdown--narrow-env env inset) t))))))
+      (let ((pad-ch (list 'ch etaf-doc-markdown--blockquote-pad-h))
+            (inset (+ (* 2 etaf-doc-markdown--blockquote-pad-h)
+                      etaf-doc-markdown--blockquote-bar-cols)))
+        (etaf-node 'box
+                   (list :width 'stretch
+                         :background-color (etaf-doc-markdown--env-color env :quote-bg)
+                         :border-left (list '(px 3) 'solid
+                                            (etaf-doc-markdown--env-color env :quote-bar))
+                         ;; A quote recedes behind its own surface: its plain
+                         ;; text takes the muted color, while a link and a code
+                         ;; span keep the colors they set for themselves.
+                         :color (etaf-doc-markdown--env-color env :muted)
+                         :padding-top '(lh 0)
+                         :padding-bottom '(lh 0)
+                         :padding-left pad-ch
+                         :padding-right pad-ch)
+                   ;; A quote holds paragraphs, lists and nested quotes: one
+                   ;; blank row between them separates what the source wrote as
+                   ;; separate blocks, exactly as the top level separates its
+                   ;; own, without adding one before the first or after the last.
+                   (etaf-doc-markdown-view-blocks
+                    children (etaf-doc-markdown--narrow-env env inset)))))))
 
 (defun etaf-doc-markdown--alert-kind (blocks env)
   "Return (KIND COLLAPSIBLE DEFAULT-OPEN CUSTOM-TITLE) for alert BLOCKS, or nil."
@@ -1888,7 +2009,7 @@ folding into stacked record cards when too many columns face a narrow split."
   (etaf-doc-markdown--divider))
 
 (defconst etaf-doc-markdown--html-media-regexp
-  "<\\(video\\|img\\)\\b[^>]*>"
+  "<\\(video\\|audio\\|img\\)\\b[^>]*>"
   "Opening tags whose source is rendered as a media card.")
 
 (defun etaf-doc-markdown--html-attribute (tag name)
@@ -1908,32 +2029,107 @@ folding into stacked record cards when too many columns face a narrow split."
     (let ((num (string-to-number (match-string 1 value))))
       (when (> num 0) num))))
 
+(defun etaf-doc-markdown--html-flag (tag name)
+  "Return non-nil when HTML boolean attribute NAME is enabled on TAG."
+  (let ((val (etaf-doc-markdown--html-attribute tag name)))
+    (if val
+        (not (member (downcase (string-trim val)) '("false" "0" "no")))
+      (let* ((rest (replace-regexp-in-string "\\`<[a-zA-Z0-9:-]+" "" tag))
+             (unquoted (replace-regexp-in-string
+                        "\"[^\"]*\"\\|'[^']*'" "" rest))
+             (case-fold-search t))
+        (and (string-match-p
+              (format "\\(?:^\\|[ \t\n\r]\\)%s\\(?:[ \t\n\r/>]\\|\\'\\)"
+                      (regexp-quote name))
+              unquoted)
+             t)))))
+
+(defun etaf-doc-markdown--html-source-src (text start)
+  "Return the first non-empty `src' from `<source>' tags in TEXT from START."
+  (let ((pos start)
+        (found nil)
+        (case-fold-search t))
+    (while (and (not found)
+                (string-match "<source\\b[^>]*>" text pos))
+      (let ((src (etaf-doc-markdown--html-attribute (match-string 0 text) "src")))
+        (setq pos (match-end 0))
+        (when (and (stringp src) (not (string-empty-p (string-trim src))))
+          (setq found (string-trim src)))))
+    found))
+
 (defun etaf-doc-markdown--html-comment-p (text)
   "Return non-nil when TEXT is an HTML comment block.
 Comments carry no rendered content, so the renderer drops them instead of
 printing markup the document never intended to show."
   (string-prefix-p "<!--" (string-trim text)))
 
+(defun etaf-doc-markdown--html-inner-caption (text start close-tag)
+  "Return plain fallback caption inside HTML tag from START before CLOSE-TAG."
+  (let ((case-fold-search t))
+    (when (string-match (format "</%s[ \t\n\r]*>" close-tag) text start)
+      (let* ((body (substring text start (match-beginning 0)))
+             (plain (string-trim
+                     (replace-regexp-in-string
+                      "[ \t\n\r]+" " "
+                      (replace-regexp-in-string "<[^>]*>" "" body)))))
+        (unless (string-empty-p plain) plain)))))
+
 (defun etaf-doc-markdown--html-media (text)
   "Return a media descriptor for raw HTML TEXT, or nil.
-A `<video>' or `<img>' opening tag with a source becomes a descriptor with
-`:url', `:kind' (`video' or `image'), `:alt', and optional `:width'/`:height'
-pixel bounds when declared on the tag."
-  (when (string-match etaf-doc-markdown--html-media-regexp text)
-    (let* ((tag (match-string 0 text))
-           (src (etaf-doc-markdown--html-attribute tag "src"))
-           (width (etaf-doc-markdown--html-px
-                   (etaf-doc-markdown--html-attribute tag "width")))
-           (height (etaf-doc-markdown--html-px
-                    (etaf-doc-markdown--html-attribute tag "height"))))
-      (when src
-        (append (list :type 'html-media
-                      :url src
-                      :kind (if (string-match-p "\\`<video" tag) 'video 'image)
-                      :alt (or (etaf-doc-markdown--html-attribute tag "alt")
-                               (etaf-doc-markdown--html-attribute tag "title")))
-                (when width (list :width width))
-                (when height (list :height height)))))))
+A `<video>', `<audio>' or `<img>' opening tag (or `<video>'/`<audio>' containing
+`<source src=...>') becomes a descriptor with `:url', `:kind' (`video', `audio'
+or `image'), `:alt', optional `:width'/`:height' pixel bounds, and playback
+attributes `:poster', `:autoplay', `:loop', `:muted' and `:controls'."
+  (let ((case-fold-search t))
+    (when (string-match etaf-doc-markdown--html-media-regexp text)
+      (let* ((tag (match-string 0 text))
+             (tag-end (match-end 0))
+             (video-p (string-match-p "\\`<video\\b" tag))
+             (audio-p (string-match-p "\\`<audio\\b" tag))
+             (playable-p (or video-p audio-p))
+             (direct-src (etaf-doc-markdown--html-attribute tag "src"))
+             (src (or (and (stringp direct-src)
+                           (not (string-empty-p (string-trim direct-src)))
+                           (string-trim direct-src))
+                      (and playable-p
+                           (etaf-doc-markdown--html-source-src text tag-end))))
+             (width (etaf-doc-markdown--html-px
+                     (etaf-doc-markdown--html-attribute tag "width")))
+             (height (etaf-doc-markdown--html-px
+                      (etaf-doc-markdown--html-attribute tag "height")))
+             (poster (and video-p
+                          (etaf-doc-markdown--html-attribute tag "poster")))
+             (autoplay (and playable-p
+                            (etaf-doc-markdown--html-flag tag "autoplay")))
+             (loop-p (and playable-p
+                          (etaf-doc-markdown--html-flag tag "loop")))
+             (muted (and playable-p
+                         (etaf-doc-markdown--html-flag tag "muted")))
+             (controls (and playable-p
+                            (etaf-doc-markdown--html-flag tag "controls")))
+             (alt (or (etaf-doc-markdown--html-attribute tag "alt")
+                      (etaf-doc-markdown--html-attribute tag "title")
+                      (and video-p
+                           (etaf-doc-markdown--html-inner-caption
+                            text tag-end "video"))
+                      (and audio-p
+                           (etaf-doc-markdown--html-inner-caption
+                            text tag-end "audio")))))
+        (when src
+          (append (list :type 'html-media
+                        :url src
+                        :kind (cond (video-p 'video)
+                                    (audio-p 'audio)
+                                    (t 'image))
+                        :alt alt)
+                  (when width (list :width width))
+                  (when height (list :height height))
+                  (when (and poster (not (string-empty-p (string-trim poster))))
+                    (list :poster (string-trim poster)))
+                  (when autoplay (list :autoplay t))
+                  (when loop-p (list :loop t))
+                  (when muted (list :muted t))
+                  (when controls (list :controls t))))))))
 
 (defun etaf-doc-markdown--html-block-node (block env)
   "Return the View of raw HTML BLOCK in ENV, or nil.
@@ -2017,12 +2213,16 @@ silently drops content it cannot render."
                (t (etaf-node 'text
                              (list :color (etaf-doc-markdown--env-color env :muted))
                              (list "•")))))
-             (content (etaf-doc-markdown-view-blocks (plist-get item :children) env tight)))
+             (marker-cols (1+ marks))
+             (content (etaf-doc-markdown-view-blocks
+                       (plist-get item :children)
+                       (etaf-doc-markdown--narrow-env env (1+ marker-cols))
+                       tight)))
         (push (etaf-node 'flex
                          (list :width 'stretch)
                          (list
                           (etaf-node 'box
-                                     (list :width (list 'ch (1+ marks)) :flex-shrink 0)
+                                     (list :width (list 'ch marker-cols) :flex-shrink 0)
                                      (list marker))
                           (etaf-node 'column
                                      (list :width 'stretch :min-width '(ch 0))

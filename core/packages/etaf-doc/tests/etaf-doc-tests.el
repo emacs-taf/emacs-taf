@@ -46,6 +46,65 @@
             (should (equal qr (etaf-doc-qrcode-file "https://etaf.top" dir)))))
       (delete-directory dir t))))
 
+(ert-deftest etaf-doc-cache-video-url-skip-and-animation-budget ()
+  "Video URLs are skipped by image cache and animated GIF/WebP get the 16 MiB budget."
+  (should (etaf-doc-cache-video-url-p "https://example.com/demo.mp4?t=1"))
+  (should (etaf-doc-cache-video-url-p "http://example.com/clip.WEBM"))
+  (should-not (etaf-doc-cache-video-url-p "https://example.com/anim.gif"))
+  (should-not (etaf-doc-cache-video-url-p "/tmp/local.mp4"))
+  ;; Verify public `etaf-doc-cache-request-urls' skips video URLs, applies the
+  ;; 16 MiB vs 5 MiB size limit, and rejects video Content-Type responses.
+  (let* ((dir (make-temp-file "etaf-doc-vid-cache-" t))
+         (tag (file-name-nondirectory dir))
+         (vid-url (format "https://example.invalid/%s/clip.mp4" tag))
+         (stream-url (format "https://example.invalid/%s/stream" tag))
+         (gif-url (format "https://example.invalid/%s/ok.gif" tag))
+         (png-url (format "https://example.invalid/%s/ok.png" tag))
+         (calls nil)
+         (pending nil)
+         (ready 0))
+    (unwind-protect
+        (cl-letf (((symbol-function 'executable-find)
+                   (lambda (cmd &rest _)
+                     (when (equal cmd "curl") "/usr/bin/curl")))
+                  ((symbol-function 'etaf-process-run)
+                   (lambda (args &rest opts)
+                     (let ((url (car (last args)))
+                           (cb (plist-get opts :callback)))
+                       (push (cons url args) calls)
+                       (push (cons url cb) pending)
+                       (make-symbol "fake-job")))))
+          (etaf-doc-cache-request-urls
+           (list vid-url stream-url gif-url png-url)
+           (lambda () (cl-incf ready))
+           (list :directory dir))
+          ;; Video extension URL must never be queued for image download.
+          (should-not (assoc vid-url calls))
+          ;; GIF requests allow 16 MiB; static PNG stays capped at 5 MiB.
+          (let ((gif-args (cdr (assoc gif-url calls)))
+                (png-args (cdr (assoc png-url calls))))
+            (should (equal (cadr (member "--max-filesize" gif-args))
+                           (number-to-string (* 16 1024 1024))))
+            (should (equal (cadr (member "--max-filesize" png-args))
+                           (number-to-string (* 5 1024 1024)))))
+          ;; Deliver mocked HTTP responses: video/mp4 rejected, image/gif & image/png saved.
+          (dolist (item (nreverse pending))
+            (let* ((url (car item))
+                   (cb (cdr item))
+                   (resp (cond
+                          ((equal url stream-url)
+                           "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\n\r\nFAKEVIDEO")
+                          ((equal url gif-url)
+                           "HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\n\r\nGIF89a")
+                          (t
+                           "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\nPNGDATA"))))
+              (funcall cb (list :status 'exit :exit 0 :output resp))))
+          (should-not (etaf-doc-cache-image-path stream-url))
+          (should (file-exists-p (etaf-doc-cache-image-path gif-url)))
+          (should (file-exists-p (etaf-doc-cache-image-path png-url)))
+          (should (>= ready 2)))
+      (delete-directory dir t))))
+
 (ert-deftest etaf-doc-typeset-options-and-header-dimensions ()
   "Typeset JSON options and SVG/PNG header inspection run without rasterization."
   (let* ((palette '(:page "#ffffff" :ink "#1f2328" :muted "#59636e"

@@ -38,7 +38,14 @@
   "Default file count upper bound for one pruned disk cache directory.")
 
 (defconst etaf-doc-cache--max-image-bytes (* 5 1024 1024)
-  "Hard upper bound in bytes for one downloaded remote image (5 MB).")
+  "Hard upper bound in bytes for one downloaded static remote image (5 MB).")
+
+(defconst etaf-doc-cache--max-animation-bytes (* 16 1024 1024)
+  "Hard upper bound in bytes for one downloaded remote animation (16 MB).")
+
+(defconst etaf-doc-cache--video-extensions
+  '("mp4" "mov" "m4v" "webm" "avi" "mkv" "ogv" "mpg" "mpeg" "wmv" "flv" "3gp")
+  "Remote video extensions streamed directly rather than cached as images.")
 
 (defconst etaf-doc-cache--max-concurrent 4
   "Maximum concurrent remote image downloads.")
@@ -132,6 +139,26 @@ Coalesces repeated calls per DIRECTORY so cache writes never stall rendering."
        (let* ((clean (car (split-string (string-trim url) "[?#]")))
               (ext (downcase (or (file-name-extension clean) ""))))
          (member ext '("png" "jpg" "jpeg" "gif" "webp" "bmp" "svg")))))
+
+(defun etaf-doc-cache-video-url-p (url)
+  "Return non-nil when remote URL points to a supported video extension."
+  (and (etaf-doc-cache-http-url-p url)
+       (let* ((clean (car (split-string (string-trim url) "[?#]")))
+              (ext (downcase (or (file-name-extension clean) ""))))
+         (member ext etaf-doc-cache--video-extensions))))
+
+(defun etaf-doc-cache--url-max-bytes (url &optional content-type)
+  "Return byte budget for URL and optional HTTP CONTENT-TYPE.
+Animated formats (GIF and WebP) allow `etaf-doc-cache--max-animation-bytes';
+other images use `etaf-doc-cache--max-image-bytes'."
+  (let* ((mime (and (stringp content-type)
+                    (downcase (string-trim (car (split-string content-type ";"))))))
+         (clean (car (split-string (string-trim (or url "")) "[?#]")))
+         (ext (downcase (or (file-name-extension clean) ""))))
+    (if (or (member mime '("image/gif" "image/webp"))
+            (member ext '("gif" "webp")))
+        etaf-doc-cache--max-animation-bytes
+      etaf-doc-cache--max-image-bytes)))
 
 (defun etaf-doc-cache-image-path (url)
   "Return local cached image path for remote URL from memory, or nil.
@@ -233,12 +260,16 @@ Performs no network I/O.  Return non-nil when at least one URL was newly warmed.
   "Validate parsed HTTP RESP and write image for URL atomically into DIRECTORY."
   (let* ((dir (or directory etaf-doc-cache--default-image-directory))
          (ct (plist-get resp :content-type))
-         (bytes (plist-get resp :body)))
+         (mime (and (stringp ct) (downcase (string-trim ct))))
+         (bytes (plist-get resp :body))
+         (limit (etaf-doc-cache--url-max-bytes url ct)))
     (when (and (stringp bytes)
                (> (length bytes) 0)
-               (<= (length bytes) etaf-doc-cache--max-image-bytes)
-               (not (and (stringp ct)
-                         (string-prefix-p "text/html" (downcase ct)))))
+               (<= (length bytes) limit)
+               (not (and mime
+                         (or (string-prefix-p "text/html" mime)
+                             (string-prefix-p "video/" mime)
+                             (string-prefix-p "audio/" mime)))))
       (make-directory dir t)
       (let* ((ext (etaf-doc-cache--image-extension url ct))
              (dest (expand-file-name
@@ -265,7 +296,8 @@ Performs no network I/O.  Return non-nil when at least one URL was newly warmed.
                     (list "curl" "-sS" "-L" "-i"
                           "--max-time" (number-to-string etaf-doc-cache--fetch-timeout)
                           "--connect-timeout" "10"
-                          "--max-filesize" (number-to-string etaf-doc-cache--max-image-bytes)
+                          "--max-filesize"
+                          (number-to-string (etaf-doc-cache--url-max-bytes url))
                           "-A" etaf-doc-cache--user-agent)
                     (when (null url-proxy-services)
                       (list "--noproxy" "*"))
@@ -376,7 +408,8 @@ downloading.  OPTIONS is an optional plist supporting `:directory',
     (when (or (null live-p) (funcall live-p))
       (dolist (url (delete-dups (copy-sequence urls)))
         (when (and (< count max-per-page)
-                   (etaf-doc-cache-http-url-p url))
+                   (etaf-doc-cache-http-url-p url)
+                   (not (etaf-doc-cache-video-url-p url)))
           (cond
            ((etaf-doc-cache-image-path url) nil)
            ((etaf-doc-cache--existing-on-disk url dir)

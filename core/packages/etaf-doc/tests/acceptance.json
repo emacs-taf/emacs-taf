@@ -266,6 +266,11 @@
       "purpose": "Raw HTML `<img>' blocks parse positive pixel `width' and `height' attributes (quoted, unquoted or `px'-suffixed, ignoring percentages) and forward `:width' and `:height' to `:render-media'."
     },
     {
+      "name": "etaf-doc-markdown-html-video-source-and-attributes",
+      "file": "tests/etaf-doc-markdown-tests.el",
+      "purpose": "Raw HTML `<video>' elements extract nested `<source src>' and forward `:poster', `:autoplay', `:loop', `:muted' and `:controls' without matching words inside quoted values."
+    },
+    {
       "name": "etaf-doc-markdown-heading-underline-can-be-disabled",
       "file": "tests/etaf-doc-markdown-tests.el",
       "purpose": "Setting `:heading-underline nil' in ENV suppresses H1/H2 bottom border rules and underlines on links inside headings while keeping heading links clickable and body links underlined."
@@ -336,6 +341,11 @@
       "purpose": "Shared doc cache classifies URLs, warms cached files from disk without network I/O, and computes deterministic QR cache paths."
     },
     {
+      "name": "etaf-doc-cache-video-url-skip-and-animation-budget",
+      "file": "tests/etaf-doc-tests.el",
+      "purpose": "Shared doc cache classifies video URLs so they bypass the image cache, rejects video Content-Type responses, and grants GIF/WebP a 16 MiB budget."
+    },
+    {
       "name": "etaf-doc-typeset-options-and-header-dimensions",
       "file": "tests/etaf-doc-tests.el",
       "purpose": "Shared doc typeset builds Pele Mermaid and MathJax JSON options, parses SVG dimensions from headers without rasterization, and fits grids."
@@ -354,6 +364,11 @@
       "name": "etaf-doc-widgets-mount-and-obey-hover-discipline",
       "file": "tests/etaf-doc-tests.el",
       "purpose": "Shared editorial widgets mount cleanly and suppress hover highlights on selected leaf buttons."
+    },
+    {
+      "name": "etaf-doc-markdown-paragraph-splits-line-media-and-keeps-inline-chips",
+      "file": "tests/etaf-doc-markdown-tests.el",
+      "purpose": "Paragraphs promote line-isolated images and linked images (even without a blank line before them) to flow media figures while keeping mid-sentence images as inline chips."
     }
   ]
 }

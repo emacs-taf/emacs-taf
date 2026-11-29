@@ -224,6 +224,9 @@
 ;; Function: etaf-doc-cache-image-url-p (url)
 ;; Return non-nil when remote URL points to a supported image extension.
 ;;
+;; Function: etaf-doc-cache-video-url-p (url)
+;; Return non-nil when remote URL points to a supported video extension.
+;;
 ;; Function: etaf-doc-cache-image-path (url)
 ;; Return the local cached image path for remote URL from memory, or nil.
 ;; Never touches the disk or network, so it is safe to call inside :render.

@@ -995,6 +995,38 @@ its columns need."
                          (image "logo.svg" "" 40 40)
                          (image "banner.png" nil 240 nil))))))))
 
+(ert-deftest etaf-doc-markdown-html-video-source-and-attributes ()
+  "Raw HTML `<video>' parses `<source src>' and poster/loop/muted/autoplay/controls flags."
+  (let ((calls nil))
+    (etaf-doc-markdown-test--with-mount
+        (concat
+         "<video controls loop muted poster=\"thumb.png\" width=\"640\" title=\"Intro\">\n"
+         "  <source src=\"demo.mp4\" type=\"video/mp4\">\n"
+         "</video>\n\n"
+         "<video src=\"clip.webm\" autoplay alt=\"a loop caption\"></video>\n\n"
+         "<audio controls loop>\n"
+         "  <source src=\"voice.mp3\" type=\"audio/mpeg\">\n"
+         "  语音播客\n"
+         "</audio>\n")
+        (etaf-doc-markdown-test--env
+         :render-media
+         (lambda (kind node _env)
+           (push (list kind
+                       (plist-get node :url)
+                       (plist-get node :alt)
+                       (plist-get node :width)
+                       (plist-get node :poster)
+                       (plist-get node :autoplay)
+                       (plist-get node :loop)
+                       (plist-get node :muted)
+                       (plist-get node :controls))
+                 calls)
+           (etaf-node 'text nil (list "media"))))
+      (should (equal (nreverse calls)
+                     '((video "demo.mp4" "Intro" 640 "thumb.png" nil t t t)
+                       (video "clip.webm" "a loop caption" nil nil t nil nil nil)
+                       (audio "voice.mp3" "语音播客" nil nil nil t nil t)))))))
+
 (ert-deftest etaf-doc-markdown-heading-underline-can-be-disabled ()
   "Setting `:heading-underline nil' suppresses H1/H2 rules and heading link underlines."
   (let ((clicked nil))
@@ -1558,6 +1590,45 @@ card layouts at narrow widths continue dispatching `table-image'."
             (should (>= (plist-get (car calls) :cell-width) 16)))
         (when-let* ((rt (etaf-runtime-for-buffer card-buf))) (etaf-unmount rt))
         (when (get-buffer card-buf) (kill-buffer card-buf))))))
+
+(ert-deftest etaf-doc-markdown-paragraph-splits-line-media-and-keeps-inline-chips ()
+  "Paragraphs promote line-isolated media to block figures while keeping inline chips."
+  (let* ((calls nil)
+         (spy (lambda (kind node _env)
+                (push (list :kind kind
+                            :url (plist-get node :url)
+                            :alt (plist-get node :alt)
+                            :link (plist-get node :link))
+                      calls)
+                (etaf-node 'text nil
+                           (list (format "[%s:%s]" kind (or (plist-get node :url) ""))))))
+         (md (concat
+              "Intro line:\n"
+              "![Clip](./clip.mp4)\n\n"
+              "![First](./a.png)\n"
+              "[![Second](./b.png)](https://example.com)\n\n"
+              "Status ![CI](./ci.svg) green.\n"))
+         (doc (etaf-doc-markdown-parse md))
+         (env (etaf-doc-markdown-test--env :width 60
+                                           :features (plist-get doc :features)
+                                           :render-media spy))
+         (views (etaf-doc-markdown-view-blocks (plist-get doc :children) env))
+         (buf (format " *etaf-doc-markdown-%s*" (cl-gensym))))
+    (unwind-protect
+        (progn
+          (etaf-mount buf (etaf-node 'column (list :width '(ch 60)) views))
+          (setq calls (nreverse calls))
+          (should (= 4 (length calls)))
+          (should (equal (nth 0 calls) '(:kind image :url "./clip.mp4" :alt "Clip" :link nil)))
+          (should (equal (nth 1 calls) '(:kind image :url "./a.png" :alt "First" :link nil)))
+          (should (equal (nth 2 calls) '(:kind image :url "./b.png" :alt "Second" :link "https://example.com")))
+          (should (equal (nth 3 calls) '(:kind inline-image :url "./ci.svg" :alt "CI" :link nil)))
+          (let ((text (etaf-doc-markdown-test--text buf)))
+            (should (string-match-p "Intro line:[ \t]*\n\\[image:\\./clip\\.mp4\\]" text))
+            (should (string-match-p "\\[image:\\./a\\.png\\][ \t]*\n\\[image:\\./b\\.png\\]" text))
+            (should (string-match-p "Status \\[inline-image:\\./ci\\.svg\\] green\\." text))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+      (when (get-buffer buf) (kill-buffer buf)))))
 
 (provide 'etaf-doc-markdown-tests)
 ;;; etaf-doc-markdown-tests.el ends here
