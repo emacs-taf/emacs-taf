@@ -726,6 +726,11 @@
       "name": "etaf-md-tests-unified-media-gif-remote-video-and-gallery",
       "file": "tests/etaf-md-tests.el",
       "purpose": "Unified media cards render static images, animated GIFs, `<video><source>' blocks with attributes and remote HTTP(S) videos (excluded from image cache while remote posters stay cached), enforce single-active-video mutual exclusion, and browse all media kinds in one `etaf-media-viewer' lightbox gallery."
+    },
+    {
+      "name": "etaf-md-tests-follow-ignores-stale-stopped-watch-events",
+      "file": "tests/etaf-md-tests.el",
+      "purpose": "Closing and reopening an `etaf-md' preview ignores delayed `stopped' file-notify events from superseded watch descriptors instead of looping endlessly on macOS kqueue."
     }
   ]
 }

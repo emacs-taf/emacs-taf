@@ -2561,15 +2561,18 @@ re-arms it."
     watch))
 
 (defun etaf-md--follow-event (file event)
-  "Repaint FILE's preview for EVENT, and re-arm the watch only when it died."
-  (let ((action (nth 1 event)))
-    (when (memq action '(changed created renamed))
-      (when-let* ((session (gethash file etaf-md--follow-sessions)))
-        (plist-put session :live-tick nil)
-        (plist-put session :dirty-span nil))
-      (etaf-md--follow-schedule file))
-    (when (memq action '(stopped deleted))
-      (etaf-md--follow-rearm file etaf-md--follow-attempts))))
+  "Repaint FILE's preview for EVENT, and re-arm the watch only when it died.
+Ignore stale events emitted by a superseded or removed watch descriptor
+so kqueue `stopped' callbacks never trigger a re-arm storm."
+  (when (equal (car event) (gethash file etaf-md--follow-watches))
+    (let ((action (nth 1 event)))
+      (when (memq action '(changed created renamed))
+        (when-let* ((session (gethash file etaf-md--follow-sessions)))
+          (plist-put session :live-tick nil)
+          (plist-put session :dirty-span nil))
+        (etaf-md--follow-schedule file))
+      (when (memq action '(stopped deleted))
+        (etaf-md--follow-rearm file etaf-md--follow-attempts)))))
 
 (defun etaf-md--follow-rearm (file attempts)
   "Watch FILE again, retrying ATTEMPTS times while it is missing."
