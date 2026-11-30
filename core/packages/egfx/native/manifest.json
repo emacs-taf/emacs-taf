@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "package": "egfx",
+  "modules": [
+    {
+      "name": "egfx-core",
+      "version": "2",
+      "description": "Layered GPU compositor microkernel + built-in 2D SDF vector, rounded image quad, and Retina CoreText engine for pure-Elisp egfx",
+      "platforms": {
+        "darwin-arm64": {
+          "file": "egfx-core-v2-darwin-arm64.dylib",
+          "urls": [
+            "https://etaf.top/native/egfx/2/egfx-core-v2-darwin-arm64.dylib",
+            "https://github.com/emacs-taf/etaf/releases/download/native-v2/egfx-core-v2-darwin-arm64.dylib"
+          ],
+          "sha256": "b95ba949953d38f32df9c044cb8793493dfb44cdbda1668ae42c735497cc93c6",
+          "size": 135008
+        }
+      }
+    }
+  ]
+}

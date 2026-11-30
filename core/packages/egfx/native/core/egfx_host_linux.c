@@ -1,0 +1,1211 @@
+/* egfx_host_linux.c --- Native Linux GPU host (X11 & Wayland) for egfx  -*- c-file-style: "linux" -*-
+
+   Zero -dev header dependencies: dynamically resolves libX11, libXext,
+   libEGL/libGLX, libwayland-client, libwayland-egl, and in-process GTK3/GDK3
+   symbols at runtime.
+
+   Supports:
+   - X11 (classic X11 Emacs and PGTK Emacs on X11): outer clip Window + inner
+     GL Window for undistorted partial scrolling, XShape input pass-through and
+     bounding hole-punching, EGL (with GLX fallback) on a dedicated render thread.
+   - Wayland (native PGTK Emacs): desynchronized wl_subsurface + wl_egl_window +
+     EGL on a dedicated render thread with empty input wl_region for pass-through.
+
+   Copyright (C) 2026  ETAF contributors
+
+   This file is free software: you can redistribute it and/or modify it
+   under the terms of the GNU General Public License as published by the
+   Free Software Foundation, either version 3 of the License, or (at your
+   option) any later version.  */
+
+#define _GNU_SOURCE
+#include "egfx_internal.h"
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+typedef unsigned long XID;
+typedef XID Window;
+typedef XID Colormap;
+typedef XID Pixmap;
+typedef int XBool;
+typedef struct _XDisplay Display;
+
+typedef struct {
+	void *ext_data;
+	unsigned long visualid;
+	int c_class;
+	unsigned long red_mask, green_mask, blue_mask;
+	int bits_per_rgb;
+	int map_entries;
+} XVisual;
+
+typedef struct {
+	XVisual *visual;
+	unsigned long visualid;
+	int screen;
+	int depth;
+	int c_class;
+	unsigned long red_mask, green_mask, blue_mask;
+	int colormap_size;
+	int bits_per_rgb;
+} XVisualInfo;
+
+typedef struct {
+	Pixmap background_pixmap;
+	unsigned long background_pixel;
+	Pixmap border_pixmap;
+	unsigned long border_pixel;
+	int bit_gravity;
+	int win_gravity;
+	int backing_store;
+	unsigned long backing_planes;
+	unsigned long backing_pixel;
+	XBool save_under;
+	long event_mask;
+	long do_not_propagate_mask;
+	XBool override_redirect;
+	Colormap colormap;
+	XID cursor;
+} XSetWindowAttributes;
+
+typedef struct {
+	short x, y;
+	unsigned short width, height;
+} XRectangle;
+
+typedef struct {
+	int type;
+	unsigned long serial;
+	XBool send_event;
+	Display *display;
+	Window window;
+	Window root;
+	Window subwindow;
+	unsigned long time;
+	int x, y;
+	int x_root, y_root;
+	unsigned int state;
+	unsigned int detail; /* keycode or button */
+	XBool same_screen;
+} lx_xinput_ev_t;
+
+typedef union {
+	int type;
+	lx_xinput_ev_t in;
+	long pad[24];
+} lx_xevent_t;
+
+#define LX_KEY_PRESS       2
+#define LX_KEY_RELEASE     3
+#define LX_BUTTON_PRESS    4
+#define LX_BUTTON_RELEASE  5
+#define LX_MOTION_NOTIFY   6
+#define LX_MASK_KEY_PRESS  (1L << 0)
+#define LX_MASK_KEY_REL    (1L << 1)
+#define LX_MASK_BTN_PRESS  (1L << 2)
+#define LX_MASK_BTN_REL    (1L << 3)
+#define LX_MASK_MOTION     (1L << 6)
+#define LX_REVERT_PARENT   2
+
+#define LX_NONE            0L
+#define LX_INPUT_OUTPUT    1
+#define LX_ALLOC_NONE      0
+#define LX_CW_BACK_PIXMAP  (1UL << 0)
+#define LX_CW_BORDER_PIX   (1UL << 3)
+#define LX_CW_COLORMAP     (1UL << 13)
+#define LX_VISUAL_ID_MASK  0x1L
+#define LX_SHAPE_SET       0
+#define LX_SHAPE_SUBTRACT  3
+#define LX_SHAPE_BOUNDING  0
+#define LX_SHAPE_INPUT     2
+
+typedef void *EGLDisplay;
+typedef void *EGLConfig;
+typedef void *EGLSurface;
+typedef void *EGLContext;
+typedef unsigned int EGLBoolean;
+typedef unsigned int EGLenum;
+typedef int32_t EGLint;
+typedef intptr_t EGLAttrib;
+
+#define LX_EGL_NO_DISPLAY                   ((EGLDisplay) 0)
+#define LX_EGL_NO_CONTEXT                   ((EGLContext) 0)
+#define LX_EGL_NO_SURFACE                   ((EGLSurface) 0)
+#define LX_EGL_SURFACE_TYPE                 0x3033
+#define LX_EGL_WINDOW_BIT                   0x0004
+#define LX_EGL_RENDERABLE_TYPE              0x3040
+#define LX_EGL_OPENGL_BIT                   0x0008
+#define LX_EGL_OPENGL_API                   0x30A2
+#define LX_EGL_RED_SIZE                     0x3024
+#define LX_EGL_GREEN_SIZE                   0x3023
+#define LX_EGL_BLUE_SIZE                    0x3022
+#define LX_EGL_ALPHA_SIZE                   0x3021
+#define LX_EGL_NATIVE_VISUAL_ID             0x302E
+#define LX_EGL_NONE                         0x3038
+#define LX_EGL_CONTEXT_MAJOR_VERSION        0x3098
+#define LX_EGL_CONTEXT_MINOR_VERSION        0x30FB
+#define LX_EGL_CONTEXT_OPENGL_PROFILE_MASK  0x30FD
+#define LX_EGL_CONTEXT_OPENGL_CORE_BIT      0x00000001
+#define LX_EGL_PLATFORM_X11_KHR             0x31D5
+#define LX_EGL_PLATFORM_WAYLAND_KHR         0x31D8
+
+typedef struct GList {
+	void *data;
+	struct GList *next;
+	struct GList *prev;
+} GList;
+
+struct wl_display;
+struct wl_proxy;
+struct wl_egl_window;
+
+struct wl_interface {
+	const char *name;
+	int version;
+	int method_count;
+	const void *methods;
+	int event_count;
+	const void *events;
+};
+
+struct wl_registry_listener {
+	void (*global)(void *data, struct wl_proxy *reg, uint32_t name,
+	               const char *interface, uint32_t version);
+	void (*global_remove)(void *data, struct wl_proxy *reg, uint32_t name);
+};
+
+typedef struct {
+	int loaded;
+	void *x11, *xext, *egl, *gl, *wl_client, *wl_egl;
+	void *gtk, *gdk, *glib, *gobject;
+
+	Display *(*XOpenDisplay)(const char *);
+	int (*XCloseDisplay)(Display *);
+	int (*XDefaultScreen)(Display *);
+	Window (*XRootWindow)(Display *, int);
+	XVisualInfo *(*XGetVisualInfo)(Display *, long, XVisualInfo *, int *);
+	Colormap (*XCreateColormap)(Display *, Window, XVisual *, int);
+	int (*XFreeColormap)(Display *, Colormap);
+	Window (*XCreateWindow)(Display *, Window, int, int, unsigned int, unsigned int,
+	                        unsigned int, int, unsigned int, XVisual *,
+	                        unsigned long, XSetWindowAttributes *);
+	int (*XDestroyWindow)(Display *, Window);
+	int (*XMoveResizeWindow)(Display *, Window, int, int, unsigned int, unsigned int);
+	int (*XMapWindow)(Display *, Window);
+	int (*XUnmapWindow)(Display *, Window);
+	int (*XRaiseWindow)(Display *, Window);
+	int (*XFlush)(Display *);
+	int (*XFree)(void *);
+	int (*XReparentWindow)(Display *, Window, Window, int, int);
+	int (*XSelectInput)(Display *, Window, long);
+	int (*XPending)(Display *);
+	int (*XNextEvent)(Display *, lx_xevent_t *);
+	int (*XSetInputFocus)(Display *, Window, int, unsigned long);
+
+	void (*XShapeCombineRectangles)(Display *, Window, int, int, int,
+	                                XRectangle *, int, int, int);
+
+	EGLDisplay (*eglGetDisplay)(void *);
+	EGLDisplay (*eglGetPlatformDisplay)(EGLenum, void *, const EGLAttrib *);
+	EGLBoolean (*eglInitialize)(EGLDisplay, EGLint *, EGLint *);
+	EGLBoolean (*eglTerminate)(EGLDisplay);
+	EGLBoolean (*eglBindAPI)(EGLenum);
+	EGLBoolean (*eglChooseConfig)(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);
+	EGLBoolean (*eglGetConfigAttrib)(EGLDisplay, EGLConfig, EGLint, EGLint *);
+	EGLSurface (*eglCreateWindowSurface)(EGLDisplay, EGLConfig, uintptr_t, const EGLint *);
+	EGLBoolean (*eglDestroySurface)(EGLDisplay, EGLSurface);
+	EGLContext (*eglCreateContext)(EGLDisplay, EGLConfig, EGLContext, const EGLint *);
+	EGLBoolean (*eglDestroyContext)(EGLDisplay, EGLContext);
+	EGLBoolean (*eglMakeCurrent)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
+	EGLBoolean (*eglSwapBuffers)(EGLDisplay, EGLSurface);
+	EGLBoolean (*eglSwapInterval)(EGLDisplay, EGLint);
+	void *(*eglGetProcAddress)(const char *);
+
+	GList *(*gtk_window_list_toplevels)(void);
+	const char *(*gtk_window_get_title)(void *);
+	int (*gtk_widget_get_visible)(void *);
+	int (*gtk_widget_get_allocated_width)(void *);
+	int (*gtk_widget_get_allocated_height)(void *);
+	void *(*gtk_widget_get_window)(void *);
+	int (*gtk_window_is_active)(void *);
+	void *(*gdk_window_get_display)(void *);
+	int (*gdk_window_get_scale_factor)(void *);
+	void (*g_list_free)(GList *);
+	const char *(*g_type_name)(uintptr_t);
+	unsigned long (*gdk_x11_window_get_xid)(void *);
+	struct wl_display *(*gdk_wayland_display_get_wl_display)(void *);
+	struct wl_proxy *(*gdk_wayland_window_get_wl_surface)(void *);
+
+	int (*wl_display_roundtrip)(struct wl_display *);
+	int (*wl_display_flush)(struct wl_display *);
+	int (*wl_proxy_add_listener)(struct wl_proxy *, void (**)(void), void *);
+	void (*wl_proxy_destroy)(struct wl_proxy *);
+	void (*wl_proxy_marshal)(struct wl_proxy *, uint32_t, ...);
+	struct wl_proxy *(*wl_proxy_marshal_constructor)(
+		struct wl_proxy *, uint32_t, const struct wl_interface *, ...);
+	struct wl_proxy *(*wl_proxy_marshal_constructor_versioned)(
+		struct wl_proxy *, uint32_t, const struct wl_interface *, uint32_t, ...);
+	const struct wl_interface *wl_registry_iface;
+	const struct wl_interface *wl_compositor_iface;
+	const struct wl_interface *wl_subcompositor_iface;
+	const struct wl_interface *wl_surface_iface;
+	const struct wl_interface *wl_subsurface_iface;
+	const struct wl_interface *wl_region_iface;
+
+	struct wl_egl_window *(*wl_egl_window_create)(struct wl_proxy *, int, int);
+	void (*wl_egl_window_resize)(struct wl_egl_window *, int, int, int, int);
+	void (*wl_egl_window_destroy)(struct wl_egl_window *);
+} egfx_lx_libs_t;
+
+static egfx_lx_libs_t g_lx;
+
+static void *
+lx_dlopen_any (const char *const *names, int flags)
+{
+	for (int i = 0; names[i]; i++) {
+		void *h = dlopen(names[i], flags);
+		if (h)
+			return h;
+	}
+	return NULL;
+}
+
+static void
+lx_ensure_libs (void)
+{
+	if (g_lx.loaded)
+		return;
+	g_lx.loaded = 1;
+
+	static const char *const x11_n[]  = { "libX11.so.6", "libX11.so", NULL };
+	static const char *const xext_n[] = { "libXext.so.6", "libXext.so", NULL };
+	static const char *const egl_n[]  = { "libEGL.so.1", "libEGL.so", NULL };
+	static const char *const gl_n[]   = { "libGL.so.1", "libOpenGL.so.0", "libGL.so", NULL };
+	static const char *const wl_n[]   = { "libwayland-client.so.0", "libwayland-client.so", NULL };
+	static const char *const wleg_n[] = { "libwayland-egl.so.1", "libwayland-egl.so", NULL };
+	static const char *const gtk_n[]  = { "libgtk-3.so.0", "libgtk-3.so", NULL };
+	static const char *const gdk_n[]  = { "libgdk-3.so.0", "libgdk-3.so", NULL };
+	static const char *const glb_n[]  = { "libglib-2.0.so.0", "libglib-2.0.so", NULL };
+	static const char *const gob_n[]  = { "libgobject-2.0.so.0", "libgobject-2.0.so", NULL };
+
+	g_lx.x11       = lx_dlopen_any(x11_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.xext      = lx_dlopen_any(xext_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.egl       = lx_dlopen_any(egl_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.gl        = lx_dlopen_any(gl_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.wl_client = lx_dlopen_any(wl_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.wl_egl    = lx_dlopen_any(wleg_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.gtk       = lx_dlopen_any(gtk_n, RTLD_LAZY | RTLD_NOLOAD);
+	g_lx.gdk       = lx_dlopen_any(gdk_n, RTLD_LAZY | RTLD_NOLOAD);
+	g_lx.glib      = lx_dlopen_any(glb_n, RTLD_LAZY | RTLD_NOLOAD);
+	g_lx.gobject   = lx_dlopen_any(gob_n, RTLD_LAZY | RTLD_NOLOAD);
+
+#define SYM(lib, f, n) do { if (lib) *(void **) (&g_lx.f) = dlsym((lib), (n)); } while (0)
+#define PSYM(lib, f, n) do { \
+	void *_p = (lib) ? dlsym((lib), (n)) : NULL; \
+	if (!_p) _p = dlsym(RTLD_DEFAULT, (n)); \
+	*(void **) (&g_lx.f) = _p; \
+} while (0)
+	SYM(g_lx.x11, XOpenDisplay, "XOpenDisplay");
+	SYM(g_lx.x11, XCloseDisplay, "XCloseDisplay");
+	SYM(g_lx.x11, XDefaultScreen, "XDefaultScreen");
+	SYM(g_lx.x11, XRootWindow, "XRootWindow");
+	SYM(g_lx.x11, XGetVisualInfo, "XGetVisualInfo");
+	SYM(g_lx.x11, XCreateColormap, "XCreateColormap");
+	SYM(g_lx.x11, XFreeColormap, "XFreeColormap");
+	SYM(g_lx.x11, XCreateWindow, "XCreateWindow");
+	SYM(g_lx.x11, XDestroyWindow, "XDestroyWindow");
+	SYM(g_lx.x11, XMoveResizeWindow, "XMoveResizeWindow");
+	SYM(g_lx.x11, XMapWindow, "XMapWindow");
+	SYM(g_lx.x11, XUnmapWindow, "XUnmapWindow");
+	SYM(g_lx.x11, XRaiseWindow, "XRaiseWindow");
+	SYM(g_lx.x11, XFlush, "XFlush");
+	SYM(g_lx.x11, XFree, "XFree");
+	SYM(g_lx.x11, XReparentWindow, "XReparentWindow");
+	SYM(g_lx.x11, XSelectInput, "XSelectInput");
+	SYM(g_lx.x11, XPending, "XPending");
+	SYM(g_lx.x11, XNextEvent, "XNextEvent");
+	SYM(g_lx.x11, XSetInputFocus, "XSetInputFocus");
+	SYM(g_lx.xext, XShapeCombineRectangles, "XShapeCombineRectangles");
+
+	SYM(g_lx.egl, eglGetDisplay, "eglGetDisplay");
+	SYM(g_lx.egl, eglGetPlatformDisplay, "eglGetPlatformDisplay");
+	SYM(g_lx.egl, eglInitialize, "eglInitialize");
+	SYM(g_lx.egl, eglTerminate, "eglTerminate");
+	SYM(g_lx.egl, eglBindAPI, "eglBindAPI");
+	SYM(g_lx.egl, eglChooseConfig, "eglChooseConfig");
+	SYM(g_lx.egl, eglGetConfigAttrib, "eglGetConfigAttrib");
+	SYM(g_lx.egl, eglCreateWindowSurface, "eglCreateWindowSurface");
+	SYM(g_lx.egl, eglDestroySurface, "eglDestroySurface");
+	SYM(g_lx.egl, eglCreateContext, "eglCreateContext");
+	SYM(g_lx.egl, eglDestroyContext, "eglDestroyContext");
+	SYM(g_lx.egl, eglMakeCurrent, "eglMakeCurrent");
+	SYM(g_lx.egl, eglSwapBuffers, "eglSwapBuffers");
+	SYM(g_lx.egl, eglSwapInterval, "eglSwapInterval");
+	SYM(g_lx.egl, eglGetProcAddress, "eglGetProcAddress");
+
+	PSYM(g_lx.gtk, gtk_window_list_toplevels, "gtk_window_list_toplevels");
+	PSYM(g_lx.gtk, gtk_window_get_title, "gtk_window_get_title");
+	PSYM(g_lx.gtk, gtk_widget_get_visible, "gtk_widget_get_visible");
+	PSYM(g_lx.gtk, gtk_widget_get_allocated_width, "gtk_widget_get_allocated_width");
+	PSYM(g_lx.gtk, gtk_widget_get_allocated_height, "gtk_widget_get_allocated_height");
+	PSYM(g_lx.gtk, gtk_widget_get_window, "gtk_widget_get_window");
+	PSYM(g_lx.gtk, gtk_window_is_active, "gtk_window_is_active");
+	PSYM(g_lx.gdk, gdk_window_get_display, "gdk_window_get_display");
+	PSYM(g_lx.gdk, gdk_window_get_scale_factor, "gdk_window_get_scale_factor");
+	PSYM(g_lx.glib, g_list_free, "g_list_free");
+	PSYM(g_lx.gobject, g_type_name, "g_type_name");
+	PSYM(g_lx.gdk, gdk_x11_window_get_xid, "gdk_x11_window_get_xid");
+	PSYM(g_lx.gdk, gdk_wayland_display_get_wl_display, "gdk_wayland_display_get_wl_display");
+	PSYM(g_lx.gdk, gdk_wayland_window_get_wl_surface, "gdk_wayland_window_get_wl_surface");
+
+	SYM(g_lx.wl_client, wl_display_roundtrip, "wl_display_roundtrip");
+	SYM(g_lx.wl_client, wl_display_flush, "wl_display_flush");
+	SYM(g_lx.wl_client, wl_proxy_add_listener, "wl_proxy_add_listener");
+	SYM(g_lx.wl_client, wl_proxy_destroy, "wl_proxy_destroy");
+	SYM(g_lx.wl_client, wl_proxy_marshal, "wl_proxy_marshal");
+	SYM(g_lx.wl_client, wl_proxy_marshal_constructor, "wl_proxy_marshal_constructor");
+	SYM(g_lx.wl_client, wl_proxy_marshal_constructor_versioned, "wl_proxy_marshal_constructor_versioned");
+	SYM(g_lx.wl_client, wl_registry_iface, "wl_registry_interface");
+	SYM(g_lx.wl_client, wl_compositor_iface, "wl_compositor_interface");
+	SYM(g_lx.wl_client, wl_subcompositor_iface, "wl_subcompositor_interface");
+	SYM(g_lx.wl_client, wl_surface_iface, "wl_surface_interface");
+	SYM(g_lx.wl_client, wl_subsurface_iface, "wl_subsurface_interface");
+	SYM(g_lx.wl_client, wl_region_iface, "wl_region_interface");
+	SYM(g_lx.wl_egl, wl_egl_window_create, "wl_egl_window_create");
+	SYM(g_lx.wl_egl, wl_egl_window_resize, "wl_egl_window_resize");
+	SYM(g_lx.wl_egl, wl_egl_window_destroy, "wl_egl_window_destroy");
+#undef PSYM
+#undef SYM
+}
+
+static void *
+lx_gl_proc (void *ctx, const char *name)
+{
+	(void) ctx;
+	void *p = g_lx.eglGetProcAddress ? g_lx.eglGetProcAddress(name) : NULL;
+	if (!p && g_lx.gl)
+		p = dlsym(g_lx.gl, name);
+	return p ? p : dlsym(RTLD_DEFAULT, name);
+}
+
+static bool
+lx_has_x11_egl (void)
+{
+	return g_lx.XOpenDisplay && g_lx.XCloseDisplay && g_lx.XCreateWindow
+		&& g_lx.XDestroyWindow && g_lx.XMoveResizeWindow && g_lx.XMapWindow
+		&& g_lx.XUnmapWindow && g_lx.XFlush
+		&& g_lx.eglGetDisplay && g_lx.eglInitialize && g_lx.eglChooseConfig
+		&& g_lx.eglCreateWindowSurface && g_lx.eglCreateContext
+		&& g_lx.eglMakeCurrent && g_lx.eglSwapBuffers && g_lx.eglGetProcAddress;
+}
+
+static const char *
+lx_gtype_name (void *inst)
+{
+	if (!inst || !g_lx.g_type_name)
+		return NULL;
+	uintptr_t *klass = *(uintptr_t **) inst;
+	return klass ? g_lx.g_type_name(klass[0]) : NULL;
+}
+
+static void *
+lx_find_gtk_win (const char *title_hint, double cw, double ch)
+{
+	if (!g_lx.gtk_window_list_toplevels || !g_lx.g_list_free)
+		return NULL;
+	GList *list = g_lx.gtk_window_list_toplevels();
+	void *best = NULL;
+	double best_score = 1e18;
+	for (GList *it = list; it; it = it->next) {
+		void *w = it->data;
+		if (!w) continue;
+		if (g_lx.gtk_widget_get_visible && !g_lx.gtk_widget_get_visible(w)) continue;
+		if (!g_lx.gtk_widget_get_window || !g_lx.gtk_widget_get_window(w)) continue;
+		int aw = g_lx.gtk_widget_get_allocated_width ? g_lx.gtk_widget_get_allocated_width(w) : 0;
+		int ah = g_lx.gtk_widget_get_allocated_height ? g_lx.gtk_widget_get_allocated_height(w) : 0;
+		double score = (cw > 0 && ch > 0) ? (fabs((double) aw - cw) + fabs((double) ah - ch)) : 0.0;
+		if (title_hint && title_hint[0] && g_lx.gtk_window_get_title) {
+			const char *t = g_lx.gtk_window_get_title(w);
+			if (t && strcmp(t, title_hint) == 0) score -= 1000.0;
+		}
+		if (g_lx.gtk_window_is_active && g_lx.gtk_window_is_active(w))
+			score -= 5.0;
+		if (score < best_score) { best_score = score; best = w; }
+	}
+	if (list) g_lx.g_list_free(list);
+	return best;
+}
+
+static bool
+lx_is_wayland (void)
+{
+	if (!g_lx.gdk_wayland_display_get_wl_display || !g_lx.wl_egl_window_create)
+		return false;
+	void *gw = lx_find_gtk_win(NULL, 0, 0);
+	void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
+	const char *tn = lx_gtype_name(gdkw);
+	return tn && strstr(tn, "Wayland") != NULL;
+}
+
+struct egfx_host {
+	egfx_surface_t *surf;
+	bool wayland;
+
+	/* X11 dual-window clipping container */
+	Display *xdpy;
+	Window x_parent;
+	Window x_clip;
+	Window x_win;
+	Colormap x_cmap;
+	bool x_mapped;
+
+	/* Wayland subsurface */
+	struct wl_display *wl_dpy;
+	struct wl_proxy *wl_comp;
+	struct wl_proxy *wl_subcomp;
+	struct wl_proxy *wl_parent;
+	struct wl_proxy *wl_surf;
+	struct wl_proxy *wl_subsurf;
+	struct wl_egl_window *wl_egl_win;
+	int wl_scale;
+
+	/* EGL */
+	EGLDisplay egl_dpy;
+	EGLConfig egl_cfg;
+	EGLContext egl_ctx;
+	EGLSurface egl_surf;
+
+	pthread_t thread;
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	pthread_cond_t done_cv;
+	bool thread_started, init_done, init_ok;
+	atomic_int destroyed;
+	atomic_int visible;
+	atomic_int dirty;
+
+	bool geom_dirty, want_vis;
+	Window want_x_parent;
+	int want_cx, want_cy, want_cw, want_ch;
+	int want_rx, want_ry, want_w, want_h;
+	int want_scale;
+	egfx_pointer_mode_t want_pointer_mode;
+	egfx_keyboard_mode_t want_keyboard_mode;
+	egfx_pacing_t want_pacing;
+	double want_fps;
+	double want_corner_radius;
+	int want_hole_count;
+	egfx_rect_t want_holes[EGFX_MAX_HOLES];
+
+	bool gl_op_pending, gl_op_done, gl_op_ok;
+	bool (*gl_op_fn)(void *);
+	void *gl_op_ctx;
+	bool grab_pending, grab_done, grab_ok;
+	int grab_w, grab_h;
+	uint8_t *grab_dst;
+};
+
+static void
+lx_wl_reg_global (void *data, struct wl_proxy *reg, uint32_t name,
+                  const char *iface, uint32_t ver)
+{
+	egfx_host_t *h = (egfx_host_t *) data;
+	if (strcmp(iface, "wl_compositor") == 0 && !h->wl_comp) {
+		uint32_t v = ver >= 4 ? 4 : ver;
+		h->wl_comp = g_lx.wl_proxy_marshal_constructor_versioned(
+			reg, 0, g_lx.wl_compositor_iface, v, name, iface, v, NULL);
+	} else if (strcmp(iface, "wl_subcompositor") == 0 && !h->wl_subcomp) {
+		h->wl_subcomp = g_lx.wl_proxy_marshal_constructor_versioned(
+			reg, 0, g_lx.wl_subcompositor_iface, 1, name, iface, 1, NULL);
+	}
+}
+
+static void
+lx_wl_reg_remove (void *data, struct wl_proxy *reg, uint32_t name)
+{ (void) data; (void) reg; (void) name; }
+
+static uint32_t
+lx_x11_mods (unsigned int st)
+{
+	uint32_t m = 0;
+	if (st & (1u << 0)) m |= EGFX_MOD_SHIFT;
+	if (st & (1u << 2)) m |= EGFX_MOD_CTRL;
+	if (st & (1u << 3)) m |= EGFX_MOD_ALT;
+	if (st & (1u << 6)) m |= EGFX_MOD_SUPER;
+	return m;
+}
+
+static void
+lx_drain_x11_events (egfx_host_t *h, egfx_pointer_mode_t pmode,
+                     egfx_keyboard_mode_t kmode, int scale)
+{
+	if (!h || h->wayland || !h->xdpy || !g_lx.XPending || !g_lx.XNextEvent)
+		return;
+	double sc = scale > 0 ? (double) scale : 1.0;
+	while (g_lx.XPending(h->xdpy) > 0) {
+		lx_xevent_t xev;
+		memset(&xev, 0, sizeof xev);
+		g_lx.XNextEvent(h->xdpy, &xev);
+		if (pmode == EGFX_POINTER_PASS_THROUGH || !h->surf)
+			continue;
+		egfx_input_event_t ev;
+		memset(&ev, 0, sizeof ev);
+		ev.x = (double) xev.in.x / sc;
+		ev.y = (double) xev.in.y / sc;
+		ev.modifiers = lx_x11_mods(xev.in.state);
+		if (xev.type == LX_MOTION_NOTIFY) {
+			ev.type = EGFX_EV_POINTER_MOVE;
+			egfx_mutex_lock(&h->surf->mu);
+			h->surf->mouse_x = ev.x;
+			h->surf->mouse_y = ev.y;
+			egfx_mutex_unlock(&h->surf->mu);
+			egfx_surface_push_event(h->surf, &ev);
+		} else if (xev.type == LX_BUTTON_PRESS || xev.type == LX_BUTTON_RELEASE) {
+			unsigned int b = xev.in.detail;
+			if (xev.type == LX_BUTTON_PRESS && b >= 4 && b <= 7) {
+				ev.type = EGFX_EV_WHEEL;
+				if (b == 4) ev.dy = 1.0;
+				else if (b == 5) ev.dy = -1.0;
+				else if (b == 6) ev.dx = -1.0;
+				else if (b == 7) ev.dx = 1.0;
+				egfx_surface_push_event(h->surf, &ev);
+			} else if (b >= 1 && b <= 3) {
+				ev.type = (xev.type == LX_BUTTON_PRESS) ? EGFX_EV_POINTER_DOWN : EGFX_EV_POINTER_UP;
+				ev.code = b;
+				ev.clicks = (xev.type == LX_BUTTON_PRESS) ? 1u : 0u;
+				if (xev.type == LX_BUTTON_PRESS && kmode == EGFX_KEYBOARD_RAW && g_lx.XSetInputFocus)
+					g_lx.XSetInputFocus(h->xdpy, h->x_win, LX_REVERT_PARENT, 0UL);
+				egfx_mutex_lock(&h->surf->mu);
+				h->surf->mouse_x = ev.x;
+				h->surf->mouse_y = ev.y;
+				if (xev.type == LX_BUTTON_PRESS) h->surf->mouse_down = true;
+				if (xev.type == LX_BUTTON_RELEASE) h->surf->mouse_down = false;
+				egfx_mutex_unlock(&h->surf->mu);
+				egfx_surface_push_event(h->surf, &ev);
+			}
+		} else if ((xev.type == LX_KEY_PRESS || xev.type == LX_KEY_RELEASE)
+		           && kmode == EGFX_KEYBOARD_RAW) {
+			ev.type = (xev.type == LX_KEY_PRESS) ? EGFX_EV_KEY_DOWN : EGFX_EV_KEY_UP;
+			ev.code = xev.in.detail;
+			egfx_surface_push_event(h->surf, &ev);
+			/* X11 Escape keycode is 9; yield keyboard focus back to parent frame. */
+			if (xev.type == LX_KEY_PRESS && xev.in.detail == 9 && ev.modifiers == 0
+			    && h->x_parent && g_lx.XSetInputFocus)
+				g_lx.XSetInputFocus(h->xdpy, h->x_parent, LX_REVERT_PARENT, 0UL);
+		}
+	}
+}
+
+static void
+lx_apply_x11_shapes (egfx_host_t *h, int cw, int ch, int sc,
+                     double corner_r, egfx_pointer_mode_t pmode,
+                     const egfx_rect_t *holes, int nholes)
+{
+	if (!g_lx.XShapeCombineRectangles || cw <= 0 || ch <= 0)
+		return;
+	XRectangle full = { 0, 0, (unsigned short) cw, (unsigned short) ch };
+	int rad = (int) llround(corner_r * sc);
+	if (rad > cw / 2) rad = cw / 2;
+	if (rad > ch / 2) rad = ch / 2;
+	if (rad > 1) {
+		int max_rects = rad * 2 + 1;
+		XRectangle *rects = malloc((size_t) max_rects * sizeof(XRectangle));
+		if (rects) {
+			int nr = 0;
+			for (int y = 0; y < rad; y++) {
+				double dy = (double) (rad - y) - 0.5;
+				int inset = rad - (int) floor(sqrt(fmax(0.0, (double) rad * rad - dy * dy)));
+				if (inset < 0) inset = 0;
+				int rw = cw - inset * 2;
+				if (rw > 0) {
+					rects[nr++] = (XRectangle) { (short) inset, (short) y, (unsigned short) rw, 1 };
+					rects[nr++] = (XRectangle) { (short) inset, (short) (ch - 1 - y), (unsigned short) rw, 1 };
+				}
+			}
+			if (ch > rad * 2)
+				rects[nr++] = (XRectangle) { 0, (short) rad, (unsigned short) cw, (unsigned short) (ch - rad * 2) };
+			g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_BOUNDING,
+			                             0, 0, rects, nr, LX_SHAPE_SET, 0);
+			free(rects);
+		}
+	} else {
+		g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_BOUNDING,
+		                             0, 0, &full, 1, LX_SHAPE_SET, 0);
+	}
+	for (int i = 0; i < nholes; i++) {
+		XRectangle hr = {
+			(short) llround(holes[i].x * sc),
+			(short) llround(holes[i].y * sc),
+			(unsigned short) llround(holes[i].w * sc),
+			(unsigned short) llround(holes[i].h * sc)
+		};
+		g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_BOUNDING,
+		                             0, 0, &hr, 1, LX_SHAPE_SUBTRACT, 0);
+	}
+	if (pmode == EGFX_POINTER_PASS_THROUGH) {
+		g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_INPUT, 0, 0, NULL, 0, LX_SHAPE_SET, 0);
+		g_lx.XShapeCombineRectangles(h->xdpy, h->x_win,  LX_SHAPE_INPUT, 0, 0, NULL, 0, LX_SHAPE_SET, 0);
+	} else {
+		g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_INPUT, 0, 0, &full, 1, LX_SHAPE_SET, 0);
+		for (int i = 0; i < nholes; i++) {
+			XRectangle hr = {
+				(short) llround(holes[i].x * sc),
+				(short) llround(holes[i].y * sc),
+				(unsigned short) llround(holes[i].w * sc),
+				(unsigned short) llround(holes[i].h * sc)
+			};
+			g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_INPUT,
+			                             0, 0, &hr, 1, LX_SHAPE_SUBTRACT, 0);
+		}
+		XRectangle full_w = { 0, 0, 32767, 32767 };
+		g_lx.XShapeCombineRectangles(h->xdpy, h->x_win, LX_SHAPE_INPUT, 0, 0, &full_w, 1, LX_SHAPE_SET, 0);
+	}
+}
+
+static void *
+lx_render_thread (void *arg)
+{
+	egfx_host_t *h = (egfx_host_t *) arg;
+	bool ok = false;
+
+	if (!h->wayland) {
+		h->xdpy = g_lx.XOpenDisplay(NULL);
+		if (!h->xdpy) goto init_fail;
+		h->egl_dpy = g_lx.eglGetPlatformDisplay
+			? g_lx.eglGetPlatformDisplay(LX_EGL_PLATFORM_X11_KHR, h->xdpy, NULL)
+			: g_lx.eglGetDisplay(h->xdpy);
+	} else {
+		h->egl_dpy = g_lx.eglGetPlatformDisplay
+			? g_lx.eglGetPlatformDisplay(LX_EGL_PLATFORM_WAYLAND_KHR, h->wl_dpy, NULL)
+			: g_lx.eglGetDisplay(h->wl_dpy);
+	}
+	if (h->egl_dpy == LX_EGL_NO_DISPLAY || !g_lx.eglInitialize(h->egl_dpy, NULL, NULL))
+		goto init_fail;
+	if (g_lx.eglBindAPI)
+		g_lx.eglBindAPI(LX_EGL_OPENGL_API);
+
+	EGLint cfg_attrs[] = {
+		LX_EGL_SURFACE_TYPE, LX_EGL_WINDOW_BIT,
+		LX_EGL_RENDERABLE_TYPE, LX_EGL_OPENGL_BIT,
+		LX_EGL_RED_SIZE, 8, LX_EGL_GREEN_SIZE, 8,
+		LX_EGL_BLUE_SIZE, 8, LX_EGL_ALPHA_SIZE, 8,
+		LX_EGL_NONE
+	};
+	EGLint ncfg = 0;
+	if (!g_lx.eglChooseConfig(h->egl_dpy, cfg_attrs, &h->egl_cfg, 1, &ncfg) || ncfg < 1)
+		goto init_fail;
+
+	if (!h->wayland) {
+		int scr = g_lx.XDefaultScreen(h->xdpy);
+		Window root = g_lx.XRootWindow(h->xdpy, scr);
+		EGLint vid = 0;
+		g_lx.eglGetConfigAttrib(h->egl_dpy, h->egl_cfg, LX_EGL_NATIVE_VISUAL_ID, &vid);
+		XVisualInfo tmpl;
+		memset(&tmpl, 0, sizeof tmpl);
+		tmpl.visualid = (unsigned long) vid;
+		int nvis = 0;
+		XVisualInfo *vi = g_lx.XGetVisualInfo(h->xdpy, LX_VISUAL_ID_MASK, &tmpl, &nvis);
+		if (!vi || nvis < 1) { if (vi) g_lx.XFree(vi); goto init_fail; }
+
+		h->x_cmap = g_lx.XCreateColormap(h->xdpy, root, vi->visual, LX_ALLOC_NONE);
+		XSetWindowAttributes swa;
+		memset(&swa, 0, sizeof swa);
+		swa.background_pixmap = LX_NONE;
+		swa.border_pixel = 0;
+		swa.colormap = h->x_cmap;
+		unsigned long mask = LX_CW_BACK_PIXMAP | LX_CW_BORDER_PIX | LX_CW_COLORMAP;
+
+		/* Outer clipping container + inner full-size GL child window. */
+		h->x_clip = g_lx.XCreateWindow(h->xdpy, root, 0, 0, 1, 1, 0,
+		                               vi->depth, LX_INPUT_OUTPUT, vi->visual, mask, &swa);
+		h->x_win = g_lx.XCreateWindow(h->xdpy, h->x_clip, 0, 0, 1, 1, 0,
+		                              vi->depth, LX_INPUT_OUTPUT, vi->visual, mask, &swa);
+		g_lx.XFree(vi);
+		if (!h->x_clip || !h->x_win) goto init_fail;
+		if (g_lx.XShapeCombineRectangles) {
+			g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_INPUT, 0, 0, NULL, 0, LX_SHAPE_SET, 0);
+			g_lx.XShapeCombineRectangles(h->xdpy, h->x_win, LX_SHAPE_INPUT, 0, 0, NULL, 0, LX_SHAPE_SET, 0);
+		}
+		g_lx.XMapWindow(h->xdpy, h->x_win);
+		g_lx.XFlush(h->xdpy);
+		h->egl_surf = g_lx.eglCreateWindowSurface(h->egl_dpy, h->egl_cfg, (uintptr_t) h->x_win, NULL);
+	} else {
+		h->egl_surf = g_lx.eglCreateWindowSurface(h->egl_dpy, h->egl_cfg, (uintptr_t) h->wl_egl_win, NULL);
+	}
+	if (h->egl_surf == LX_EGL_NO_SURFACE)
+		goto init_fail;
+
+	EGLint ctx_attrs[] = {
+		LX_EGL_CONTEXT_MAJOR_VERSION, 3,
+		LX_EGL_CONTEXT_MINOR_VERSION, 2,
+		LX_EGL_CONTEXT_OPENGL_PROFILE_MASK, LX_EGL_CONTEXT_OPENGL_CORE_BIT,
+		LX_EGL_NONE
+	};
+	h->egl_ctx = g_lx.eglCreateContext(h->egl_dpy, h->egl_cfg, LX_EGL_NO_CONTEXT, ctx_attrs);
+	if (h->egl_ctx == LX_EGL_NO_CONTEXT) goto init_fail;
+	if (!g_lx.eglMakeCurrent(h->egl_dpy, h->egl_surf, h->egl_surf, h->egl_ctx))
+		goto init_fail;
+	if (g_lx.eglSwapInterval)
+		g_lx.eglSwapInterval(h->egl_dpy, 0);
+
+	egfx_gpu_desc_t desc;
+	memset(&desc, 0, sizeof desc);
+	desc.api = EGFX_GPU_OPENGL;
+	desc.gl_get_proc_address = lx_gl_proc;
+	h->surf->gpu_desc = desc;
+	h->surf->quad = egfx_quad_create(&desc);
+	h->surf->gpu_ready = egfx_quad_is_ready(h->surf->quad);
+	if (h->surf->gpu_ready && h->surf->vtable && h->surf->vtable->create) {
+		h->surf->provider_user = h->surf->vtable->create(
+			h->surf, egfx_get_host_api(), &desc, h->surf->init_args);
+	}
+	ok = h->surf->gpu_ready
+		&& (!h->surf->vtable || !h->surf->vtable->create || h->surf->provider_user != NULL);
+
+init_fail:
+	pthread_mutex_lock(&h->mu);
+	h->init_ok = ok;
+	h->init_done = true;
+	pthread_cond_broadcast(&h->done_cv);
+	pthread_mutex_unlock(&h->mu);
+	if (!ok) goto cleanup;
+
+	int cur_w = 1, cur_h = 1, cur_scale = 1;
+	for (;;) {
+		pthread_mutex_lock(&h->mu);
+		bool vis = atomic_load_explicit(&h->visible, memory_order_acquire) != 0;
+		bool vsync = vis && h->want_pacing == EGFX_PACING_VSYNC;
+		if (!atomic_load_explicit(&h->destroyed, memory_order_acquire)
+		    && !h->geom_dirty && !h->grab_pending && !h->gl_op_pending
+		    && !atomic_load_explicit(&h->dirty, memory_order_acquire)) {
+			struct timespec ts;
+			clock_gettime(CLOCK_REALTIME, &ts);
+			long wait_ns = vsync
+				? (long) llround(1e9 / (h->want_fps > 0.0 ? h->want_fps : 60.0))
+				: ((vis && !h->wayland && h->want_pointer_mode != EGFX_POINTER_PASS_THROUGH)
+				   ? 16000000L
+				   : 100000000L);
+			ts.tv_nsec += wait_ns;
+			while (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+			pthread_cond_timedwait(&h->cv, &h->mu, &ts);
+		}
+		if (atomic_load_explicit(&h->destroyed, memory_order_acquire)) {
+			pthread_mutex_unlock(&h->mu);
+			break;
+		}
+		bool do_geom = h->geom_dirty; h->geom_dirty = false;
+		bool wvis = h->want_vis;
+		Window wxp = h->want_x_parent;
+		int cx = h->want_cx, cy = h->want_cy, cw = h->want_cw, ch = h->want_ch;
+		int rx = h->want_rx, ry = h->want_ry, rw = h->want_w, rh = h->want_h;
+		int sc = h->want_scale > 0 ? h->want_scale : 1;
+		egfx_pointer_mode_t pmode = h->want_pointer_mode;
+		egfx_keyboard_mode_t kmode = h->want_keyboard_mode;
+		double cradius = h->want_corner_radius;
+		int nholes = h->want_hole_count;
+		egfx_rect_t holes[EGFX_MAX_HOLES];
+		if (nholes > 0) memcpy(holes, h->want_holes, (size_t) nholes * sizeof(egfx_rect_t));
+		bool do_gl_op = h->gl_op_pending; h->gl_op_pending = false;
+		bool (*op_fn)(void *) = h->gl_op_fn;
+		void *op_ctx = h->gl_op_ctx;
+		bool do_grab = h->grab_pending; h->grab_pending = false;
+		int gw = h->grab_w, gh = h->grab_h;
+		uint8_t *gdst = h->grab_dst;
+		pthread_mutex_unlock(&h->mu);
+
+		if (do_geom) {
+			if (!h->wayland) {
+				if (!wvis) {
+					if (h->x_mapped) {
+						g_lx.XUnmapWindow(h->xdpy, h->x_clip);
+						g_lx.XFlush(h->xdpy);
+						h->x_mapped = false;
+					}
+				} else {
+					if (wxp && wxp != h->x_parent) {
+						g_lx.XReparentWindow(h->xdpy, h->x_clip, wxp, cx, cy);
+						h->x_parent = wxp;
+					}
+					g_lx.XMoveResizeWindow(h->xdpy, h->x_clip, cx, cy, (unsigned int) cw, (unsigned int) ch);
+					g_lx.XMoveResizeWindow(h->xdpy, h->x_win, rx, ry, (unsigned int) rw, (unsigned int) rh);
+					lx_apply_x11_shapes(h, cw, ch, sc, cradius, pmode, holes, nholes);
+					if (g_lx.XSelectInput) {
+						long evmask = 0;
+						if (pmode != EGFX_POINTER_PASS_THROUGH)
+							evmask |= LX_MASK_MOTION | LX_MASK_BTN_PRESS | LX_MASK_BTN_REL;
+						if (kmode == EGFX_KEYBOARD_RAW)
+							evmask |= LX_MASK_KEY_PRESS | LX_MASK_KEY_REL;
+						g_lx.XSelectInput(h->xdpy, h->x_win, evmask);
+					}
+					if (!h->x_mapped) {
+						g_lx.XMapWindow(h->xdpy, h->x_clip);
+						h->x_mapped = true;
+					}
+					g_lx.XRaiseWindow(h->xdpy, h->x_clip);
+					g_lx.XFlush(h->xdpy);
+				}
+			} else if (wvis && h->wl_egl_win) {
+				g_lx.wl_egl_window_resize(h->wl_egl_win, cw * sc, ch * sc, 0, 0);
+			}
+			int next_w = h->wayland ? (cw * sc) : rw;
+			int next_h = h->wayland ? (ch * sc) : rh;
+			if ((next_w != cur_w || next_h != cur_h || sc != cur_scale)
+			    && h->surf && h->surf->vtable && h->surf->vtable->resize
+			    && h->surf->provider_user && next_w > 0 && next_h > 0) {
+				h->surf->vtable->resize(h->surf->provider_user, next_w, next_h, (double) sc);
+			}
+			cur_w = next_w;
+			cur_h = next_h;
+			cur_scale = sc;
+		}
+
+		lx_drain_x11_events(h, pmode, kmode, cur_scale);
+
+		if (do_gl_op && op_fn) {
+			bool cok = op_fn(op_ctx);
+			pthread_mutex_lock(&h->mu);
+			h->gl_op_ok = cok;
+			h->gl_op_done = true;
+			pthread_cond_broadcast(&h->done_cv);
+			pthread_mutex_unlock(&h->mu);
+		}
+
+		if (do_grab) {
+			bool gok = egfx_core_grab_rgba(h->surf, gw, gh, gdst);
+			pthread_mutex_lock(&h->mu);
+			h->grab_ok = gok;
+			h->grab_done = true;
+			pthread_cond_broadcast(&h->done_cv);
+			pthread_mutex_unlock(&h->mu);
+		}
+
+		bool was_dirty = atomic_exchange_explicit(&h->dirty, 0, memory_order_acq_rel) != 0;
+		bool active_vis = atomic_load_explicit(&h->visible, memory_order_acquire) != 0;
+		if (active_vis && cur_w > 0 && cur_h > 0
+		    && (was_dirty || do_geom || (vsync && egfx_core_needs_redraw(h->surf)))) {
+			egfx_mutex_lock(&h->surf->mu);
+			h->surf->phys_w = cur_w;
+			h->surf->phys_h = cur_h;
+			h->surf->scale = (double) cur_scale;
+			egfx_mutex_unlock(&h->surf->mu);
+			if (egfx_core_render_surface(h->surf, 0, cur_w, cur_h)) {
+				g_lx.eglSwapBuffers(h->egl_dpy, h->egl_surf);
+				atomic_fetch_add_explicit(&h->surf->frames, 1, memory_order_relaxed);
+			}
+		} else if (!active_vis && was_dirty && h->surf->vtable
+		           && h->surf->vtable->render && h->surf->provider_user) {
+			h->surf->vtable->render(h->surf->provider_user, 0, 0, 0, false);
+		}
+	}
+
+cleanup:
+	if (h->surf) {
+		if (h->surf->vtable && h->surf->vtable->destroy && h->surf->provider_user) {
+			h->surf->vtable->destroy(h->surf->provider_user);
+			h->surf->provider_user = NULL;
+		}
+		if (h->surf->quad) { egfx_quad_destroy(h->surf->quad); h->surf->quad = NULL; }
+	}
+	if (h->egl_dpy != LX_EGL_NO_DISPLAY) {
+		g_lx.eglMakeCurrent(h->egl_dpy, LX_EGL_NO_SURFACE, LX_EGL_NO_SURFACE, LX_EGL_NO_CONTEXT);
+		if (h->egl_surf != LX_EGL_NO_SURFACE) g_lx.eglDestroySurface(h->egl_dpy, h->egl_surf);
+		if (h->egl_ctx != LX_EGL_NO_CONTEXT)  g_lx.eglDestroyContext(h->egl_dpy, h->egl_ctx);
+		g_lx.eglTerminate(h->egl_dpy);
+	}
+	if (h->xdpy) {
+		if (h->x_win)  g_lx.XDestroyWindow(h->xdpy, h->x_win);
+		if (h->x_clip) g_lx.XDestroyWindow(h->xdpy, h->x_clip);
+		if (h->x_cmap) g_lx.XFreeColormap(h->xdpy, h->x_cmap);
+		g_lx.XCloseDisplay(h->xdpy);
+	}
+	return NULL;
+}
+
+void
+egfx_host_get_caps (egfx_platform_caps_t *out)
+{
+	if (!out) return;
+	lx_ensure_libs();
+	bool wl = lx_is_wayland();
+	out->platform = wl ? EGFX_PLATFORM_WAYLAND : EGFX_PLATFORM_X11;
+	out->platform_name = "linux";
+	out->display_name = wl ? "wayland" : "x11";
+	out->gpu_api_name = "egl-opengl";
+	out->supports_transparent = true;
+	out->supports_region_mask = !wl && (g_lx.XShapeCombineRectangles != NULL);
+	out->supports_gestures = false;
+	out->supports_capture_keys = !wl && (g_lx.XSelectInput != NULL);
+}
+
+bool
+egfx_host_platform_available (void)
+{
+	lx_ensure_libs();
+	if (lx_is_wayland()) return true;
+	const char *d = getenv("DISPLAY");
+	if (d && d[0] && lx_has_x11_egl()) {
+		Display *t = g_lx.XOpenDisplay(NULL);
+		if (t) { g_lx.XCloseDisplay(t); return true; }
+	}
+	return false;
+}
+
+egfx_host_t *
+egfx_host_create (egfx_surface_t *surf)
+{
+	lx_ensure_libs();
+	bool wl = lx_is_wayland();
+	if (!wl && !egfx_host_platform_available())
+		return NULL;
+	egfx_host_t *h = calloc(1, sizeof *h);
+	if (!h) return NULL;
+	h->surf = surf;
+	h->wayland = wl;
+	h->wl_scale = 1;
+	h->want_scale = 1;
+	atomic_init(&h->destroyed, 0);
+	atomic_init(&h->visible, 0);
+	atomic_init(&h->dirty, 0);
+	pthread_mutex_init(&h->mu, NULL);
+	pthread_cond_init(&h->cv, NULL);
+	pthread_cond_init(&h->done_cv, NULL);
+
+	if (wl) {
+		void *gw = lx_find_gtk_win(NULL, 0, 0);
+		void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
+		void *gdkd = gdkw ? g_lx.gdk_window_get_display(gdkw) : NULL;
+		h->wl_dpy = gdkd ? g_lx.gdk_wayland_display_get_wl_display(gdkd) : NULL;
+		h->wl_parent = gdkw ? g_lx.gdk_wayland_window_get_wl_surface(gdkw) : NULL;
+		if (!h->wl_dpy || !h->wl_parent) goto fail;
+
+		struct wl_proxy *reg = g_lx.wl_proxy_marshal_constructor(
+			(struct wl_proxy *) h->wl_dpy, 1, g_lx.wl_registry_iface, NULL);
+		static const struct wl_registry_listener lst = { lx_wl_reg_global, lx_wl_reg_remove };
+		g_lx.wl_proxy_add_listener(reg, (void (**)(void)) &lst, h);
+		g_lx.wl_display_roundtrip(h->wl_dpy);
+		g_lx.wl_proxy_destroy(reg);
+		if (!h->wl_comp || !h->wl_subcomp) goto fail;
+
+		h->wl_surf = g_lx.wl_proxy_marshal_constructor(h->wl_comp, 0, g_lx.wl_surface_iface, NULL);
+		struct wl_proxy *rgn = g_lx.wl_proxy_marshal_constructor(h->wl_comp, 1, g_lx.wl_region_iface, NULL);
+		if (rgn) {
+			g_lx.wl_proxy_marshal(h->wl_surf, 5, rgn);
+			g_lx.wl_proxy_marshal(rgn, 0);
+			g_lx.wl_proxy_destroy(rgn);
+		}
+		h->wl_subsurf = g_lx.wl_proxy_marshal_constructor(
+			h->wl_subcomp, 1, g_lx.wl_subsurface_iface, NULL, h->wl_surf, h->wl_parent);
+		if (!h->wl_subsurf) goto fail;
+		g_lx.wl_proxy_marshal(h->wl_subsurf, 5); /* set_desync */
+		g_lx.wl_proxy_marshal(h->wl_surf, 6);    /* commit */
+		g_lx.wl_display_flush(h->wl_dpy);
+		h->wl_egl_win = g_lx.wl_egl_window_create(h->wl_surf, 1, 1);
+		if (!h->wl_egl_win) goto fail;
+	}
+
+	if (pthread_create(&h->thread, NULL, lx_render_thread, h) != 0)
+		goto fail;
+	h->thread_started = true;
+
+	pthread_mutex_lock(&h->mu);
+	while (!h->init_done)
+		pthread_cond_wait(&h->done_cv, &h->mu);
+	bool ok = h->init_ok;
+	pthread_mutex_unlock(&h->mu);
+	if (!ok) goto fail;
+	return h;
+
+fail:
+	egfx_host_destroy(h);
+	return NULL;
+}
+
+bool
+egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
+                     double outer_left, double outer_top,
+                     double content_w, double content_h, bool is_child,
+                     const egfx_surface_config_t *cfg)
+{
+	(void) outer_left; (void) outer_top; (void) is_child;
+	if (!h || !cfg || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return false;
+
+	double x = cfg->x, y = cfg->y, w = cfg->w, hh = cfg->h;
+	double cx = (cfg->clip_w > 0 && cfg->clip_h > 0) ? cfg->clip_x : x;
+	double cy = (cfg->clip_w > 0 && cfg->clip_h > 0) ? cfg->clip_y : y;
+	double cw = (cfg->clip_w > 0 && cfg->clip_h > 0) ? cfg->clip_w : w;
+	double ch = (cfg->clip_w > 0 && cfg->clip_h > 0) ? cfg->clip_h : hh;
+	double vx1 = fmax(x, cx), vy1 = fmax(y, cy);
+	double vx2 = fmin(x + w, cx + cw), vy2 = fmin(y + hh, cy + ch);
+	double vw = vx2 - vx1, vh = vy2 - vy1;
+	bool vis = cfg->visible && vw >= 1.0 && vh >= 1.0;
+
+	Window target_xid = (!h->wayland && window_id > 0 && window_id <= 0xFFFFFFFFULL)
+		? (Window) window_id : 0;
+	int sc = 1;
+	if (!h->wayland && !target_xid && g_lx.gdk_x11_window_get_xid) {
+		void *gw = lx_find_gtk_win(title_hint, content_w, content_h);
+		void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
+		if (gdkw) {
+			target_xid = (Window) g_lx.gdk_x11_window_get_xid(gdkw);
+			if (g_lx.gdk_window_get_scale_factor)
+				sc = g_lx.gdk_window_get_scale_factor(gdkw);
+		}
+	} else if (h->wayland && vis) {
+		void *gw = lx_find_gtk_win(title_hint, content_w, content_h);
+		void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
+		if (gdkw && g_lx.gdk_window_get_scale_factor)
+			sc = g_lx.gdk_window_get_scale_factor(gdkw);
+		g_lx.wl_proxy_marshal(h->wl_subsurf, 1, (int) llround(vx1), (int) llround(vy1));
+		g_lx.wl_proxy_marshal(h->wl_surf, 6);
+		g_lx.wl_display_flush(h->wl_dpy);
+	}
+	if (sc < 1) sc = 1;
+
+	atomic_store_explicit(&h->visible, vis ? 1 : 0, memory_order_release);
+	pthread_mutex_lock(&h->mu);
+	h->want_vis = vis;
+	h->want_x_parent = target_xid;
+	h->want_cx = (int) llround(vx1 * sc);
+	h->want_cy = (int) llround(vy1 * sc);
+	h->want_cw = (int) llround(vw * sc);
+	h->want_ch = (int) llround(vh * sc);
+	h->want_rx = (int) llround((x - vx1) * sc);
+	h->want_ry = (int) llround((y - vy1) * sc);
+	h->want_w  = (int) llround(w * sc);
+	h->want_h  = (int) llround(hh * sc);
+	h->want_scale = sc;
+	h->want_pointer_mode = cfg->pointer_mode;
+	h->want_keyboard_mode = cfg->keyboard_mode;
+	h->want_pacing = cfg->pacing;
+	h->want_fps = cfg->max_fps;
+	h->want_corner_radius = cfg->corner_radius;
+	h->want_hole_count = cfg->hole_count;
+	if (cfg->hole_count > 0)
+		memcpy(h->want_holes, cfg->holes, (size_t) cfg->hole_count * sizeof(egfx_rect_t));
+	h->geom_dirty = true;
+	atomic_store_explicit(&h->dirty, 1, memory_order_release);
+	pthread_cond_signal(&h->cv);
+	pthread_mutex_unlock(&h->mu);
+	return true;
+}
+
+void
+egfx_host_request_redraw (egfx_host_t *h)
+{
+	if (!h || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return;
+	atomic_store_explicit(&h->dirty, 1, memory_order_release);
+	pthread_mutex_lock(&h->mu);
+	pthread_cond_signal(&h->cv);
+	pthread_mutex_unlock(&h->mu);
+}
+
+bool
+egfx_host_run_on_gl (egfx_host_t *h, bool (*fn)(void *ctx), void *ctx)
+{
+	if (!h || !fn || !h->thread_started
+	    || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return false;
+	pthread_mutex_lock(&h->mu);
+	h->gl_op_fn = fn;
+	h->gl_op_ctx = ctx;
+	h->gl_op_done = false;
+	h->gl_op_ok = false;
+	h->gl_op_pending = true;
+	pthread_cond_signal(&h->cv);
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_sec += 2;
+	while (!h->gl_op_done && !atomic_load_explicit(&h->destroyed, memory_order_acquire)) {
+		if (pthread_cond_timedwait(&h->done_cv, &h->mu, &until) == ETIMEDOUT)
+			break;
+	}
+	bool ok = h->gl_op_done && h->gl_op_ok;
+	pthread_mutex_unlock(&h->mu);
+	return ok;
+}
+
+bool
+egfx_host_grab_rgba (egfx_host_t *h, int w, int h_px, uint8_t *dst_rgba)
+{
+	if (!h || !h->thread_started || !dst_rgba || w <= 0 || h_px <= 0
+	    || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return false;
+	pthread_mutex_lock(&h->mu);
+	h->grab_w = w; h->grab_h = h_px; h->grab_dst = dst_rgba;
+	h->grab_done = false; h->grab_ok = false; h->grab_pending = true;
+	pthread_cond_signal(&h->cv);
+	struct timespec until;
+	clock_gettime(CLOCK_REALTIME, &until);
+	until.tv_sec += 2;
+	while (!h->grab_done && !atomic_load_explicit(&h->destroyed, memory_order_acquire)) {
+		if (pthread_cond_timedwait(&h->done_cv, &h->mu, &until) == ETIMEDOUT)
+			break;
+	}
+	bool ok = h->grab_done && h->grab_ok;
+	h->grab_dst = NULL;
+	pthread_mutex_unlock(&h->mu);
+	return ok;
+}
+
+bool
+egfx_host_get_raw_handle (egfx_host_t *h, egfx_raw_window_handle_t *out)
+{
+	if (!h || !out || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return false;
+	memset(out, 0, sizeof *out);
+	if (h->wayland) {
+		out->platform = EGFX_PLATFORM_WAYLAND;
+		out->handle.wayland.wl_display = h->wl_dpy;
+		out->handle.wayland.wl_surface = h->wl_surf;
+	} else {
+		out->platform = EGFX_PLATFORM_X11;
+		out->handle.x11.display = h->xdpy;
+		out->handle.x11.window = h->x_win;
+	}
+	return true;
+}
+
+void
+egfx_host_destroy (egfx_host_t *h)
+{
+	if (!h) return;
+	if (atomic_exchange_explicit(&h->destroyed, 1, memory_order_acq_rel) != 0)
+		return;
+	atomic_store_explicit(&h->visible, 0, memory_order_release);
+	pthread_mutex_lock(&h->mu);
+	pthread_cond_broadcast(&h->cv);
+	pthread_cond_broadcast(&h->done_cv);
+	pthread_mutex_unlock(&h->mu);
+	if (h->thread_started) {
+		pthread_join(h->thread, NULL);
+		h->thread_started = false;
+	}
+	if (h->wl_egl_win) g_lx.wl_egl_window_destroy(h->wl_egl_win);
+	if (h->wl_subsurf) { g_lx.wl_proxy_marshal(h->wl_subsurf, 0); g_lx.wl_proxy_destroy(h->wl_subsurf); }
+	if (h->wl_surf)    { g_lx.wl_proxy_marshal(h->wl_surf, 0);    g_lx.wl_proxy_destroy(h->wl_surf); }
+	if (h->wl_subcomp) { g_lx.wl_proxy_marshal(h->wl_subcomp, 0); g_lx.wl_proxy_destroy(h->wl_subcomp); }
+	if (h->wl_comp)    { g_lx.wl_proxy_destroy(h->wl_comp); }
+	if (h->wl_dpy)     g_lx.wl_display_flush(h->wl_dpy);
+	pthread_cond_destroy(&h->done_cv);
+	pthread_cond_destroy(&h->cv);
+	pthread_mutex_destroy(&h->mu);
+	free(h);
+}
+
+void
+egfx_host_set_cursor (egfx_host_t *h, int cursor_kind)
+{
+	(void) h; (void) cursor_kind;
+}

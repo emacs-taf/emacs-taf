@@ -70,6 +70,29 @@ PLATFORM_SUFFIX = {
 }
 
 NATIVE_PACKAGES = {
+    "egfx": {
+        "module": "egfx-core",
+        "version": "2",
+        "description": "Layered GPU compositor microkernel + built-in 2D SDF vector, rounded image quad, and Retina CoreText engine for pure-Elisp egfx.",
+        "min_package_version": "0.1.0",
+        "used_by": ("egfx", "etaf-media", "etaf-ui", "etaf-gamekit"),
+        "version_summary": "ABI v2 layered microkernel with <1ms open_channel pipe wakeup, decoupled pointer/keyboard routing, GPU rounded image quads, and Retina CoreText 2D labels.",
+        "released": "2026-11-30T00:00:00Z",
+        "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
+        "versions": {},
+        "libraries": {},
+        "smoke": (
+            '(progn '
+            '(unless (and (fboundp (quote egfx--native-version)) (= (egfx--native-version) 2)) '
+            '  (error "egfx--native-version expected 2")) '
+            '(unless (fboundp (quote egfx--native-abi-handle)) '
+            '  (error "egfx--native-abi-handle missing")) '
+            '(unless (user-ptrp (egfx--native-abi-handle)) '
+            '  (error "egfx--native-abi-handle did not return user-ptr")) '
+            '(unless (memq (quote egfx-2d) (egfx--native-providers)) '
+            '  (error "egfx-2d provider missing: %S" (egfx--native-providers))))'
+        ),
+    },
     "etaf-doc": {
         "module": "etaf-md-typeset-native",
         "version": "1",
@@ -117,8 +140,10 @@ NATIVE_PACKAGES = {
             '(progn '
             '(unless (fboundp (quote etaf-video-mpv--native-available-p)) '
             '  (error "etaf-video-mpv--native-available-p missing")) '
-            '(unless (fboundp (quote etaf-video-mpv--native-gpu-available-p)) '
-            '  (error "etaf-video-mpv--native-gpu-available-p missing")))'
+            '(unless (fboundp (quote etaf-video-mpv--native-register-egfx)) '
+            '  (error "etaf-video-mpv--native-register-egfx missing")) '
+            '(unless (fboundp (quote etaf-video-mpv--native-create-egfx)) '
+            '  (error "etaf-video-mpv--native-create-egfx missing")))'
         ),
     },
     "ekp": {
@@ -486,7 +511,14 @@ def build_package(package: str, output: Path, emacs: str,
         shutil.copytree(native_src, work, ignore=shutil.ignore_patterns("build", "*.o", "*.so", "*.dylib", "*.dll"))
         env = dict(os.environ)
         env["EMACS"] = emacs
-        if package == "etaf-doc":
+        if package == "egfx":
+            cmd = ["make", "-C", str(work), "PROFILE=portable", f"EMACS={emacs}"]
+            if portable:
+                cmd.append("PORTABLE=1")
+            if arch and sys.platform == "darwin":
+                cmd.append(f"ARCH={arch}")
+            built = work / f"{module_name}{suffix}"
+        elif package == "etaf-doc":
             cmd = ["make", "-C", str(work), f"EMACS={emacs}", f"MODULE_SUFFIX={suffix}"]
             if portable:
                 cmd.append("PORTABLE=1")
@@ -497,6 +529,7 @@ def build_package(package: str, output: Path, emacs: str,
             built = work / f"{module_name}{suffix}"
         elif package == "etaf-media":
             script = work / "build-video-mpv-module.sh"
+            env["EGFX_INCLUDE"] = str(workspace_layout.package_path(ROOT, "egfx") / "native" / "include")
             if arch and sys.platform == "darwin":
                 env["ARCH"] = arch
             if portable:

@@ -1,0 +1,349 @@
+/* egfx_provider_pixels.c --- Built-in L1 "pixels" provider (pure ABI v2)  -*- c-file-style: "linux" -*-
+   Copyright (C) 2026  ETAF contributors
+   SPDX-License-Identifier: GPL-3.0-or-later */
+
+#include "egfx_providers_internal.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef unsigned int GLenum;
+typedef unsigned int GLuint;
+typedef int GLint;
+typedef int GLsizei;
+typedef float GLfloat;
+typedef char GLchar;
+
+#define P_TEXTURE_2D 0x0DE1
+#define P_TEXTURE0 0x84C0
+#define P_TEXTURE_MIN_FILTER 0x2801
+#define P_TEXTURE_MAG_FILTER 0x2800
+#define P_TEXTURE_WRAP_S 0x2802
+#define P_TEXTURE_WRAP_T 0x2803
+#define P_LINEAR 0x2601
+#define P_CLAMP_TO_EDGE 0x812F
+#define P_RGBA 0x1908
+#define P_RGBA8 0x8058
+#define P_UNSIGNED_BYTE 0x1401
+#define P_UNPACK_ALIGNMENT 0x0CF5
+#define P_COLOR_BUFFER_BIT 0x00004000
+#define P_BLEND 0x0BE2
+#define P_SRC_ALPHA 0x0302
+#define P_ONE_MINUS_SRC_ALPHA 0x0303
+#define P_TRIANGLE_STRIP 0x0005
+#define P_VERTEX_SHADER 0x8B31
+#define P_FRAGMENT_SHADER 0x8B30
+#define P_COMPILE_STATUS 0x8B81
+#define P_LINK_STATUS 0x8B82
+#define P_FRAMEBUFFER 0x8D40
+
+typedef struct {
+	void (*glViewport)(GLint, GLint, GLsizei, GLsizei);
+	void (*glClearColor)(GLfloat, GLfloat, GLfloat, GLfloat);
+	void (*glClear)(unsigned int);
+	void (*glEnable)(GLenum);
+	void (*glDisable)(GLenum);
+	void (*glBlendFunc)(GLenum, GLenum);
+	void (*glGenVertexArrays)(GLsizei, GLuint *);
+	void (*glBindVertexArray)(GLuint);
+	void (*glDeleteVertexArrays)(GLsizei, const GLuint *);
+	void (*glDrawArrays)(GLenum, GLint, GLsizei);
+	void (*glGenTextures)(GLsizei, GLuint *);
+	void (*glDeleteTextures)(GLsizei, const GLuint *);
+	void (*glActiveTexture)(GLenum);
+	void (*glBindTexture)(GLenum, GLuint);
+	void (*glTexParameteri)(GLenum, GLenum, GLint);
+	void (*glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
+	void (*glPixelStorei)(GLenum, GLint);
+	GLuint (*glCreateShader)(GLenum);
+	void (*glShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
+	void (*glCompileShader)(GLuint);
+	void (*glGetShaderiv)(GLuint, GLenum, GLint *);
+	void (*glDeleteShader)(GLuint);
+	GLuint (*glCreateProgram)(void);
+	void (*glAttachShader)(GLuint, GLuint);
+	void (*glLinkProgram)(GLuint);
+	void (*glGetProgramiv)(GLuint, GLenum, GLint *);
+	void (*glDeleteProgram)(GLuint);
+	void (*glUseProgram)(GLuint);
+	GLint (*glGetUniformLocation)(GLuint, const GLchar *);
+	void (*glUniform1i)(GLint, GLint);
+	void (*glBindFramebuffer)(GLenum, GLuint);
+} px_gl_t;
+
+typedef struct {
+	egfx_surface_t *surf;
+	const egfx_host_api_t *host;
+	px_gl_t fn;
+	egfx_pmutex_t mu;
+	GLuint vao;
+	GLuint prog;
+	GLuint tex;
+	uint8_t *rgba;
+	int w;
+	int h;
+	uint64_t gen;
+	uint64_t uploaded_gen;
+} px_state_t;
+
+static const char *k_px_vs =
+	"#version 330 core\n"
+	"out vec2 v_uv;\n"
+	"void main() {\n"
+	"  vec2 p = vec2((gl_VertexID & 1) != 0 ? 1.0 : -1.0,\n"
+	"                (gl_VertexID & 2) != 0 ? 1.0 : -1.0);\n"
+	"  v_uv = p * 0.5 + 0.5;\n"
+	"  gl_Position = vec4(p, 0.0, 1.0);\n"
+	"}\n";
+
+static const char *k_px_fs =
+	"#version 330 core\n"
+	"in vec2 v_uv;\n"
+	"out vec4 o_color;\n"
+	"uniform sampler2D u_tex;\n"
+	"void main() {\n"
+	"  o_color = texture(u_tex, vec2(v_uv.x, 1.0 - v_uv.y));\n"
+	"}\n";
+
+static GLuint
+px_build_prog (const px_gl_t *fn)
+{
+	GLuint vs = fn->glCreateShader(P_VERTEX_SHADER);
+	GLuint fs = fn->glCreateShader(P_FRAGMENT_SHADER);
+	if (!vs || !fs) {
+		if (vs) fn->glDeleteShader(vs);
+		if (fs) fn->glDeleteShader(fs);
+		return 0;
+	}
+	fn->glShaderSource(vs, 1, &k_px_vs, NULL);
+	fn->glCompileShader(vs);
+	GLint ok = 0;
+	fn->glGetShaderiv(vs, P_COMPILE_STATUS, &ok);
+	if (!ok) { fn->glDeleteShader(vs); fn->glDeleteShader(fs); return 0; }
+	fn->glShaderSource(fs, 1, &k_px_fs, NULL);
+	fn->glCompileShader(fs);
+	fn->glGetShaderiv(fs, P_COMPILE_STATUS, &ok);
+	if (!ok) { fn->glDeleteShader(vs); fn->glDeleteShader(fs); return 0; }
+	GLuint prog = fn->glCreateProgram();
+	fn->glAttachShader(prog, vs);
+	fn->glAttachShader(prog, fs);
+	fn->glLinkProgram(prog);
+	fn->glDeleteShader(vs);
+	fn->glDeleteShader(fs);
+	fn->glGetProgramiv(prog, P_LINK_STATUS, &ok);
+	if (!ok) { fn->glDeleteProgram(prog); return 0; }
+	return prog;
+}
+
+static void *
+px_create (egfx_surface_t *surf, const egfx_host_api_t *host,
+           const egfx_gpu_desc_t *gpu, const char *init_args)
+{
+	(void) init_args;
+	if (!gpu || !gpu->gl_get_proc_address)
+		return NULL;
+	px_state_t *st = calloc(1, sizeof *st);
+	if (!st)
+		return NULL;
+	st->surf = surf;
+	st->host = host;
+	egfx_pmutex_init(&st->mu);
+#define LD(name) \
+	do { \
+		*(void **) (&st->fn.name) = gpu->gl_get_proc_address(gpu->gl_proc_ctx, #name); \
+		if (!st->fn.name) { egfx_pmutex_destroy(&st->mu); free(st); return NULL; } \
+	} while (0)
+	LD(glViewport); LD(glClearColor); LD(glClear); LD(glEnable); LD(glDisable);
+	LD(glBlendFunc); LD(glGenVertexArrays); LD(glBindVertexArray);
+	LD(glDeleteVertexArrays); LD(glDrawArrays); LD(glGenTextures);
+	LD(glDeleteTextures); LD(glActiveTexture); LD(glBindTexture);
+	LD(glTexParameteri); LD(glTexImage2D); LD(glPixelStorei);
+	LD(glCreateShader); LD(glShaderSource); LD(glCompileShader);
+	LD(glGetShaderiv); LD(glDeleteShader); LD(glCreateProgram);
+	LD(glAttachShader); LD(glLinkProgram); LD(glGetProgramiv);
+	LD(glDeleteProgram); LD(glUseProgram); LD(glGetUniformLocation);
+	LD(glUniform1i); LD(glBindFramebuffer);
+#undef LD
+	st->fn.glGenVertexArrays(1, &st->vao);
+	st->prog = px_build_prog(&st->fn);
+	if (!st->vao || !st->prog) {
+		if (st->prog) st->fn.glDeleteProgram(st->prog);
+		if (st->vao) st->fn.glDeleteVertexArrays(1, &st->vao);
+		egfx_pmutex_destroy(&st->mu);
+		free(st);
+		return NULL;
+	}
+	return st;
+}
+
+static bool
+px_needs_redraw (void *user)
+{
+	px_state_t *st = (px_state_t *) user;
+	if (!st) return false;
+	egfx_pmutex_lock(&st->mu);
+	bool dirty = (st->gen != st->uploaded_gen);
+	egfx_pmutex_unlock(&st->mu);
+	return dirty;
+}
+
+static bool
+px_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
+{
+	px_state_t *st = (px_state_t *) user;
+	if (!st || !visible || phys_w <= 0 || phys_h <= 0)
+		return false;
+	uint8_t *copy = NULL;
+	int pw = 0, ph = 0;
+	uint64_t g = 0;
+	egfx_pmutex_lock(&st->mu);
+	if (st->rgba && st->w > 0 && st->h > 0 && st->gen != st->uploaded_gen) {
+		size_t nb = (size_t) st->w * (size_t) st->h * 4u;
+		copy = malloc(nb);
+		if (copy) {
+			memcpy(copy, st->rgba, nb);
+			pw = st->w; ph = st->h; g = st->gen;
+		}
+	}
+	egfx_pmutex_unlock(&st->mu);
+
+	if (copy) {
+		if (!st->tex) st->fn.glGenTextures(1, &st->tex);
+		st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MIN_FILTER, P_LINEAR);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MAG_FILTER, P_LINEAR);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_S, P_CLAMP_TO_EDGE);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_T, P_CLAMP_TO_EDGE);
+		st->fn.glPixelStorei(P_UNPACK_ALIGNMENT, 1);
+		st->fn.glTexImage2D(P_TEXTURE_2D, 0, P_RGBA8, pw, ph, 0, P_RGBA, P_UNSIGNED_BYTE, copy);
+		egfx_pmutex_lock(&st->mu);
+		st->uploaded_gen = g;
+		egfx_pmutex_unlock(&st->mu);
+		free(copy);
+	}
+
+	egfx_surface_state_t ss;
+	st->host->get_surface_state(st->surf, &ss);
+	st->fn.glBindFramebuffer(P_FRAMEBUFFER, (GLuint) fbo);
+	st->fn.glViewport(0, 0, phys_w, phys_h);
+	st->fn.glClearColor(ss.bg_rgba[0], ss.bg_rgba[1], ss.bg_rgba[2],
+	                    ss.transparent ? 0.0f : ss.bg_rgba[3]);
+	st->fn.glClear(P_COLOR_BUFFER_BIT);
+
+	if (st->tex) {
+		st->fn.glUseProgram(st->prog);
+		st->fn.glActiveTexture(P_TEXTURE0);
+		st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
+		GLint loc = st->fn.glGetUniformLocation(st->prog, "u_tex");
+		if (loc >= 0) st->fn.glUniform1i(loc, 0);
+		st->fn.glEnable(P_BLEND);
+		st->fn.glBlendFunc(P_SRC_ALPHA, P_ONE_MINUS_SRC_ALPHA);
+		st->fn.glBindVertexArray(st->vao);
+		st->fn.glDrawArrays(P_TRIANGLE_STRIP, 0, 4);
+		st->fn.glDisable(P_BLEND);
+	}
+	return true;
+}
+
+static bool
+px_call (void *user, const char *method,
+         const egfx_val_t *args, size_t nargs,
+         egfx_val_t *out_result, char *err_buf, size_t err_cap)
+{
+	px_state_t *st = (px_state_t *) user;
+	if (!st || !method)
+		return false;
+	if (strcmp(method, "present") == 0) {
+		if (nargs < 4) {
+			snprintf(err_buf, err_cap, "pixels present requires (bytes width height format [stride])");
+			return false;
+		}
+		const uint8_t *bytes = NULL;
+		size_t blen = 0;
+		if (args[0].kind == EGFX_VAL_BYTES) {
+			bytes = args[0].as.bytes.ptr; blen = args[0].as.bytes.len;
+		} else if (args[0].kind == EGFX_VAL_STRING) {
+			bytes = (const uint8_t *) args[0].as.str.ptr; blen = args[0].as.str.len;
+		}
+		int w = (int) (args[1].kind == EGFX_VAL_INT ? args[1].as.i : (int64_t) args[1].as.d);
+		int h = (int) (args[2].kind == EGFX_VAL_INT ? args[2].as.i : (int64_t) args[2].as.d);
+		egfx_pixel_format_t fmt = (egfx_pixel_format_t) (args[3].kind == EGFX_VAL_INT ? args[3].as.i : EGFX_PIXEL_RGBA8);
+		int stride = (nargs >= 5 && args[4].kind == EGFX_VAL_INT) ? (int) args[4].as.i : 0;
+		int bpp = (fmt == EGFX_PIXEL_RGB24) ? 3 : (fmt == EGFX_PIXEL_GRAY8) ? 1 : 4;
+		int row_stride = stride > 0 ? stride : (w * bpp);
+		if (!bytes || w <= 0 || h <= 0 || w > 8192 || h > 8192
+		    || row_stride < w * bpp || blen < (size_t) row_stride * (size_t) h) {
+			snprintf(err_buf, err_cap, "Invalid pixel buffer dimensions or byte length");
+			return false;
+		}
+		uint8_t *copy = malloc((size_t) w * (size_t) h * 4u);
+		if (!copy) {
+			snprintf(err_buf, err_cap, "Out of memory");
+			return false;
+		}
+		for (int y = 0; y < h; y++) {
+			const uint8_t *src = bytes + (size_t) y * (size_t) row_stride;
+			uint8_t *dst = copy + (size_t) y * (size_t) w * 4u;
+			if (fmt == EGFX_PIXEL_RGBA8) {
+				memcpy(dst, src, (size_t) w * 4u);
+			} else if (fmt == EGFX_PIXEL_BGRA8) {
+				for (int x = 0; x < w; x++) {
+					dst[x * 4 + 0] = src[x * 4 + 2];
+					dst[x * 4 + 1] = src[x * 4 + 1];
+					dst[x * 4 + 2] = src[x * 4 + 0];
+					dst[x * 4 + 3] = src[x * 4 + 3];
+				}
+			} else if (fmt == EGFX_PIXEL_RGB24) {
+				for (int x = 0; x < w; x++) {
+					dst[x * 4 + 0] = src[x * 3 + 0];
+					dst[x * 4 + 1] = src[x * 3 + 1];
+					dst[x * 4 + 2] = src[x * 3 + 2];
+					dst[x * 4 + 3] = 255;
+				}
+			} else {
+				for (int x = 0; x < w; x++) {
+					uint8_t g = src[x];
+					dst[x * 4 + 0] = g; dst[x * 4 + 1] = g;
+					dst[x * 4 + 2] = g; dst[x * 4 + 3] = 255;
+				}
+			}
+		}
+		egfx_pmutex_lock(&st->mu);
+		free(st->rgba);
+		st->rgba = copy;
+		st->w = w; st->h = h;
+		st->gen++;
+		egfx_pmutex_unlock(&st->mu);
+		if (st->host && st->host->request_redraw)
+			st->host->request_redraw(st->surf);
+		out_result->kind = EGFX_VAL_BOOL;
+		out_result->as.b = true;
+		return true;
+	}
+	snprintf(err_buf, err_cap, "Unknown pixels method: %s", method);
+	return false;
+}
+
+static void
+px_destroy (void *user)
+{
+	px_state_t *st = (px_state_t *) user;
+	if (!st) return;
+	if (st->tex) st->fn.glDeleteTextures(1, &st->tex);
+	if (st->prog) st->fn.glDeleteProgram(st->prog);
+	if (st->vao) st->fn.glDeleteVertexArrays(1, &st->vao);
+	free(st->rgba);
+	egfx_pmutex_destroy(&st->mu);
+	free(st);
+}
+
+const egfx_provider_vtable_t egfx_provider_pixels_vtable = {
+	.abi_version  = EGFX_ABI_VERSION,
+	.name         = "pixels",
+	.create       = px_create,
+	.render       = px_render,
+	.needs_redraw = px_needs_redraw,
+	.call         = px_call,
+	.destroy      = px_destroy,
+};
