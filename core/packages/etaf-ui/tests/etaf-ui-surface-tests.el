@@ -1371,5 +1371,55 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
         (kill-buffer opened-buf))
       (delete-directory dir t))))
 
+(ert-deftest etaf-ui-media-viewer-static-image-skips-poll-timer ()
+  "`etaf-media-viewer' runs zero poll timers while viewing a static image or paused audio."
+  (let* ((dir (make-temp-file "etaf-viewer-idle-timer-" t))
+         (img (expand-file-name "01-photo.png" dir))
+         (aud (expand-file-name "02-track.mp3" dir))
+         (etaf-ui-media-use-posframe nil)
+         (opened-buf nil)
+         (live-procs nil)
+         (counter 0))
+    (unwind-protect
+        (progn
+          (write-region "fake-png" nil img nil 'silent)
+          (write-region "fake-mp3" nil aud nil 'silent)
+          (cl-letf (((symbol-function 'executable-find)
+                     (lambda (cmd &rest _)
+                       (when (equal cmd "ffplay") "/usr/bin/ffplay")))
+                    ((symbol-function 'make-process)
+                     (lambda (&rest plist)
+                       (when-let* ((b (plist-get plist :buffer)))
+                         (when (buffer-live-p b) (kill-buffer b)))
+                       (let ((proc (make-symbol (format "fake-idle-ffplay-%d" (cl-incf counter)))))
+                         (push proc live-procs)
+                         proc)))
+                    ((symbol-function 'process-live-p)
+                     (lambda (p) (and (memq p live-procs) t)))
+                    ((symbol-function 'delete-process)
+                     (lambda (p) (setq live-procs (delq p live-procs)))))
+            (let ((before (copy-sequence timer-list)))
+              (setq opened-buf (etaf-media-open img))
+              (should (buffer-live-p opened-buf))
+              ;; Static image viewer adds zero background poll timers.
+              (should (= (length (cl-set-difference timer-list before :test #'eq)) 0))
+              (with-current-buffer opened-buf
+                ;; Switching to playing audio activates one poll timer.
+                (etaf-ui-surface-test--key "<right>")
+                (should (= (length (cl-set-difference timer-list before :test #'eq)) 1))
+                ;; Pausing audio cancels the poll timer immediately.
+                (etaf-ui-surface-test--key "SPC")
+                (should (= (length (cl-set-difference timer-list before :test #'eq)) 0))
+                ;; Switching back to static image keeps zero timers.
+                (etaf-ui-surface-test--key "<left>")
+                (should (= (length (cl-set-difference timer-list before :test #'eq)) 0))
+                (etaf-ui-surface-test--key "q"))
+              (should (= (length (cl-set-difference timer-list before :test #'eq)) 0)))))
+      (when (and opened-buf (buffer-live-p opened-buf))
+        (when-let* ((rt (etaf-runtime-for-buffer opened-buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer opened-buf))
+      (delete-directory dir t))))
+
 (provide 'etaf-ui-surface-tests)
 ;;; etaf-ui-surface-tests.el ends here

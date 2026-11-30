@@ -1137,6 +1137,11 @@
    "name": "etaf-ui-media-viewer-opens-video-player-with-single-source-arg",
    "file": "tests/etaf-ui-surface-tests.el",
    "purpose": "Clicking the header button `在视频播放器打开' closes the media viewer and calls etaf-video-player-open with a single valid source argument."
+  },
+  {
+   "name": "etaf-ui-media-viewer-static-image-skips-poll-timer",
+   "file": "tests/etaf-ui-surface-tests.el",
+   "purpose": "etaf-media-viewer runs zero background poll timers while viewing a static image or paused audio, starting a timer only during active playback and canceling it on pause or close."
   }
  ]
 }
