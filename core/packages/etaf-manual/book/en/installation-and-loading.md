@@ -98,6 +98,8 @@ For declarative init files, register `("etaf" . "https://etaf.top/packages/")` i
 (require 'package)
 (add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/") t)
 (package-initialize)
+(unless (package-installed-p 'etaf-install)
+  (package-refresh-contents))
 
 (use-package etaf-install
   :ensure t

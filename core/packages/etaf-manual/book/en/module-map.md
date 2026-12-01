@@ -151,6 +151,7 @@ The component catalog is divided by component family. Most families load the bas
 | `lisp/etaf-ui-window.el` | Window chrome, window controls, resizable panel and pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | Tile grid | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-text-grid.el` | Text grid | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-egfx.el` | GPU canvas bridge (`etaf-canvas`) and vector chart (`etaf-chart`) with soft `egfx` loading | `lisp/etaf-ui-style.el` |
 | `etaf-doc/lisp/etaf-doc-markdown-parse.el` | Pure-Elisp Markdown parser, dialects and block/inline extensions | — |
 | `etaf-doc/lisp/etaf-doc-highlight.el` | Cached Emacs major-mode font-lock code highlighting | — |
 | `etaf-doc/lisp/etaf-doc-markdown.el` | Markdown block/inline View rendering and TeX math text fallback | `etaf-doc-markdown-parse.el`, `etaf-doc-highlight.el`, ETAF, ETAF UI |

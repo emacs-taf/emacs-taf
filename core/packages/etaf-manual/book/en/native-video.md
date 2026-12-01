@@ -346,7 +346,7 @@ Return non-nil when the native hardware GPU video layer is available.
 
 **Returns.** `t` when ready, nil otherwise.
 
-**See also.** `etaf-video-mpv-available-p`, `etaf-video-render-backend`, `etaf-video-state`.
+**See also.** `etaf-video-mpv-available-p`, `etaf-video-render-backend`, `etaf-video-state`, [GPU Surfaces and Charts](gpu-surfaces.md).
 
 #### Function: etaf-video-set-property (handle name value)
 

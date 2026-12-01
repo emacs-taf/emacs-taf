@@ -1076,3 +1076,41 @@ padding 在边框盒内侧加空间，margin 在外侧加空间。每条物理�
 选择盒子参与行内排版还是作为块。
 
 **语义。** `:outer inline` 的盒子在所有子节点都是行内或绝对定位时参与行内排版，因此能和邻项并排。初值 `block`，或存在块级子节点时，盒子在堆叠流中独占自己的行。
+
+## GPU 视觉效果属性
+
+<!-- index: opacity; box-shadow; transform; background-gradient; GPU 特效 -->
+
+以下纯绘制属性在任意视图中均合法，在独占 GPU 渲染器（`:renderer 'gpu`）下由硬件原生绘制，在文本缓冲区渲染器中安全降级且不改变布局几何。
+
+#### Style: :opacity
+
+| 值 | 初值 | 适用 | 继承 | 影响 |
+| --- | --- | --- | --- | --- |
+| `0.0`..`1.0` 浮点数 | `1.0` | 所有非 `text` 节点 | 否 | 绘制 |
+
+在 GPU 渲染器下设置盒子及其子树的整体不透明度乘子。
+
+#### Style: :box-shadow
+
+| 值 | 初值 | 适用 | 继承 | 影响 |
+| --- | --- | --- | --- | --- |
+| `none`、nil 或阴影 plist（`:x :y :blur :spread :color`） | `none` | 所有非 `text` 节点 | 否 | 绘制 |
+
+在 GPU 渲染器下为盒子边框后方绘制柔和的 SDF 投影。
+
+#### Style: :transform
+
+| 值 | 初值 | 适用 | 继承 | 影响 |
+| --- | --- | --- | --- | --- |
+| `none`、nil 或变换 plist（`:translate` / `:tx` / `:ty` / `:scale`） | `none` | 所有非 `text` 节点 | 否 | 绘制 |
+
+在 GPU 合成器分组上应用平移与缩放变换，不触发布局重算。
+
+#### Style: :background-gradient
+
+| 值 | 初值 | 适用 | 继承 | 影响 |
+| --- | --- | --- | --- | --- |
+| `none`、nil 或渐变 plist（`:type`、`:angle`、`:from`、`:to`、`:radius`） | `none` | 所有非 `text` 节点 | 否 | 绘制 |
+
+在 GPU 渲染器下以硬件线性或径向渐变填充盒子背景，文本模式下回退到 `:background-color`。

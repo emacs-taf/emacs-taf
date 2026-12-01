@@ -1076,3 +1076,41 @@ The remaining property changes how a box takes part in a container's flow rather
 Chooses whether a box participates in inline formatting or as a block.
 
 **Semantics.** A box with `:outer inline` participates in inline formatting when all of its children are inline or absolutely positioned, so it sits beside its neighbours. With the initial `block`, or when a child is a block, the box takes its own line in the stacked flow.
+
+## GPU visual effect properties
+
+<!-- index: opacity; box-shadow; transform; background-gradient; GPU effects -->
+
+These paint-only properties are accepted in every view and rendered natively by the exclusive GPU paint-target (`:renderer 'gpu`), degrading cleanly to no-ops in the text buffer renderer without changing layout geometry.
+
+#### Style: :opacity
+
+| Value | Initial | Applies to | Inherited | Impact |
+| --- | --- | --- | --- | --- |
+| Number in `0.0`..`1.0` | `1.0` | Every non-`text` node | No | Paint |
+
+Sets the group alpha multiplier of a box and its descendants on GPU renderers.
+
+#### Style: :box-shadow
+
+| Value | Initial | Applies to | Inherited | Impact |
+| --- | --- | --- | --- | --- |
+| `none`, nil, or shadow plist (`:x :y :blur :spread :color`) | `none` | Every non-`text` node | No | Paint |
+
+Draws a soft SDF drop shadow behind a box's border box on GPU renderers.
+
+#### Style: :transform
+
+| Value | Initial | Applies to | Inherited | Impact |
+| --- | --- | --- | --- | --- |
+| `none`, nil, or transform plist (`:translate` / `:tx` / `:ty` / `:scale`) | `none` | Every non-`text` node | No | Paint |
+
+Applies a GPU compositor group transform (translation and scale) without re-running layout.
+
+#### Style: :background-gradient
+
+| Value | Initial | Applies to | Inherited | Impact |
+| --- | --- | --- | --- | --- |
+| `none`, nil, or gradient plist (`:type`, `:angle`, `:from`, `:to`, `:radius`) | `none` | Every non-`text` node | No | Paint |
+
+Fills a box with a hardware linear or radial gradient on GPU renderers, falling back to `:background-color` in text mode.

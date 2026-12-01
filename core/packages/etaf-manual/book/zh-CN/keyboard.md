@@ -89,11 +89,147 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 键层的方向方案：`arrows`（默认）或 `vim`。
 
-**语义。** `arrows` 下物理方向键运行 `etaf-direction`，`h`、`j`、`k`、`l` 仍是普通应用键。`vim` 下这四个字母在导航状态额外分发为方向键，适合不想离开主键位行导航的读者。方案是进程级的，在按键时读取而不是创建绑定时读取。请通过 `etaf-set-direction-scheme` 设置它，这样冲突的 Runtime 会被报告而不是被静默遮蔽。
+**语义。** `arrows` 下物理方向键运行 `etaf-direction`，`h`、`j`、`k`、`l` 仍是普通应用键。`vim` 下这四个字母在导航状态按 `etaf-key-vim-conflict-policy` 与 `etaf-key-direction-scheme-overrides` 分发为方向键。修改该选项会立即重编译所有已挂载 Runtime 的键表。
 
 **返回。** 不适用；变量保存当前方案符号。
 
-**参见。** `etaf-set-direction-scheme`、`etaf-direction`。
+**参见。** `etaf-set-direction-scheme`、`etaf-key-vim-conflict-policy`、`etaf-key-direction-scheme-overrides`、`etaf-direction`。
+
+#### Variable: etaf-key-region-select
+
+进入 ETAF 区域选择的按键序列，nil 表示关闭（默认 `"M-g"`）。
+
+**语义。** 修改该选项会同步调整框架保留的区域选择入口键，并立即重编译活动 Runtime 键表；设为 nil 可保留 Emacs 原生 `M-g` 前缀。
+
+**参见。** `etaf-region-select`、`etaf-key-help-open`。
+
+#### Variable: etaf-key-help-open
+
+打开只读 buffer 内 `etaf-help` 的按键序列，nil 表示关闭（默认 `"?"`）。
+
+**语义。** 修改该选项会同步调整框架保留的帮助入口键，并立即重编译活动 Runtime 键表。
+
+**参见。** `etaf-help`、`etaf-key-region-select`。
+
+#### Variable: etaf-key-direction-scheme-overrides
+
+按应用覆盖 `etaf-direction-scheme` 的 `(APP-ID . SCHEME)` 关联表。
+
+**语义。** APP-ID 对应 Runtime `:meta` 中声明的 `:app` 符号，SCHEME 为 `arrows` 或 `vim`，允许全局开启 `vim` 时为特定应用保留方向键（或反向覆盖）。
+
+**参见。** `etaf-direction-scheme`、`etaf-key-vim-conflict-policy`。
+
+#### Variable: etaf-key-vim-conflict-policy
+
+`vim` 方向字母与应用 `:keys` 或区域提示键冲突时的处理策略。
+
+**语义。** 支持 `app-wins`（默认：冲突字母留给应用并在帮助中注明，不冲突字母仍作 Vim 方向）、`fallback-arrows`（冲突的 Runtime 自动退回方向键）、`vim-wins`（Vim 方向优先于冲突应用键）或 `strict`（存在冲突时 `etaf-set-direction-scheme` 拒绝切换）。挂载应用绝不会因为开启 `vim` 而崩溃。
+
+**参见。** `etaf-direction-scheme`、`etaf-set-direction-scheme`。
+
+#### Variable: etaf-key-control-directions
+
+应用未绑定 `C-n`、`C-p`、`C-b`、`C-f` 时是否统一走 `etaf-direction`（默认 `t`）。
+
+**语义。** 让 Emacs 原生移动键在 `:focus-scope local` / `modal` 内外保持一致语义，同时仍允许 Host `:keys` 覆盖。
+
+**参见。** `etaf-direction`、`:on-direction`。
+
+#### Variable: etaf-key-boundary-policy
+
+方向焦点移动触及区域边缘时的策略：`release`（默认）或 `hold`。
+
+**语义。** `release` 自动跨入邻接区域；`hold` 停留在当前区域内，需用 `etaf-region-select`（`M-g`）主动跨区。
+
+**参见。** `etaf-direction`、`etaf-region-select`。
+
+#### Variable: etaf-key-edit-submit
+
+提交当前 `etaf-text-input` 编辑会话的按键序列（默认 `"C-c C-c"`）。
+
+**语义。** 打开输入框编辑会话时动态读取，与 `Ctrl+Return`（及单行下的 `RET`）并用。
+
+**参见。** `etaf-key-edit-cancel`、`etaf-text-input`。
+
+#### Variable: etaf-key-edit-cancel
+
+取消当前 `etaf-text-input` 编辑会话并恢复激活前值的按键序列（默认 `"C-c C-k"`）。
+
+**语义。** Escape 离开输入并保留草稿；该选项用于放弃修改并恢复原值。
+
+**参见。** `etaf-key-edit-submit`、`etaf-text-input`。
+
+#### Variable: etaf-palette-providers
+
+向 `etaf-palette` 提供额外命令候选的提供者函数列表。
+
+**语义。** 每个函数接收一个参数 RUNTIME，返回 `(LABEL ANNOTATION FUNCTION)` 三元组列表。在非 `:focus-scope local` / `modal` 边界内生效，供扩展包把命令汇入统一的 `etaf-palette`。
+
+**参见。** `etaf-palette`。
+
+#### Function: etaf-keys-effective-bindings (&optional runtime)
+
+返回已挂载 RUNTIME 的编译后有效按键表。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 读取同时驱动实时分发与 `etaf-help-data` 的单一真源表。每项为拷贝后的 plist，含 `:key`、`:label`、`:source`、`:kind`（`application`、`region`、`extension` 或 `framework`）及可选 `:events`、`:shadowed-by`、`:conflict-note`。
+
+**返回。** 绑定 plist 列表。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-keys-effective-bindings runtime)`
+
+**参见。** `etaf-keys-check-conflict`、`etaf-help-data`。
+
+#### Function: etaf-keys-check-conflict (key &optional runtime)
+
+检查 KEY 是否与框架保留键或 RUNTIME 当前有效绑定冲突。
+
+**参数。** KEY 为 `kbd` 字符串或按键向量。RUNTIME 为可选的已挂载 Runtime。
+
+**语义。** 先检框架保留首事件，再检与 RUNTIME 当前编译表中的完全匹配或前缀重叠，作为扩展与工具统一的冲突判定真源。
+
+**返回。** 无冲突返回 nil，否则返回 `(:kind :key :owner :reason)`。
+
+**错误。** KEY 不是合法按键描述或向量时抛错。
+
+**示例。** `(etaf-keys-check-conflict "M-f" runtime)`
+
+**参见。** `etaf-keys-effective-bindings`、`etaf-keymap-reserved-events`。
+
+#### Function: etaf-transient-begin (bindings &key keep-pred on-exit on-cancel prompt)
+
+安装遵守 ETAF 键盘不变量的临时键表。
+
+**参数。** BINDINGS 为稀疏 keymap 或 `(KEY COMMAND)` 列表；KEEP-PRED 透传给 `set-transient-map`；ON-EXIT 在临时态结束时至多运行一次；BINDINGS 未绑定 `[escape]` 时按 Escape 会调用 ON-CANCEL；PROMPT 为字符串时以 `message` 提示。
+
+**语义。** 拒绝任何绑定原生 `C-g` 的声明，保证 Escape 干净取消，并返回零参退出函数供显式关闭。
+
+**返回。** 零参退出函数。
+
+**错误。** BINDINGS 非法或试图绑定 `C-g` 时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-transient-begin '(("a" . my-action)) :prompt "请选择：")`
+
+**参见。** `etaf-runtime-set-dismiss-handler`。
+
+#### Function: etaf-runtime-set-dismiss-handler (runtime handler)
+
+在已挂载 RUNTIME 上设置或清除兜底 Escape 关闭回调 HANDLER。
+
+**参数。** RUNTIME 为已挂载 Runtime；HANDLER 为零参函数或 nil。
+
+**语义。** 当活动作用域链上没有 Host 声明 `:on-dismiss`（且不在内层局部/模态边界内）时由 Escape 触发。供 `etaf-posframe` 等浮层宿主把 Escape 收口进 ETAF 单槽位键表，避免叠装额外 emulation map。
+
+**返回。** HANDLER。
+
+**错误。** RUNTIME 未挂载或 HANDLER 既不是函数也不是 nil 时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-runtime-set-dismiss-handler runtime #'close-panel)`
+
+**参见。** `:on-dismiss`、`etaf-transient-begin`。
 
 #### Function: etaf-set-direction-scheme (scheme &optional runtime)
 

@@ -206,6 +206,150 @@ Return the node SESSION edits.
 
 **See also.** `ebox-input-begin`, `ebox-node-set-text`.
 
+#### Function: ebox-input-move-direction (direction &optional buffer-or-name)
+
+Move the active input session caret in DIRECTION in BUFFER-OR-NAME.
+
+**Arguments.** DIRECTION is `left`, `right`, `up` or `down`. BUFFER-OR-NAME defaults to the current buffer.
+
+**Semantics.** Moves one character horizontally in the shadow editing buffer or one painted visual row vertically while preserving the horizontal goal column. At the start or end of text, or the first or last painted row, returns `boundary` cleanly without signaling an error so callers can hand off to focus or region navigation.
+
+**Returns.** `moved`, `boundary`, or nil when no input session is active.
+
+**Errors.** `error→ ebox-input-error` when DIRECTION is not `left`, `right`, `up` or `down`.
+
+**Example.** `(ebox-input-move-direction 'up buffer)`
+
+**See also.** `etaf-input-move-direction`, `ebox-input-begin`.
+
+#### Function: etaf-input-move-direction (direction &optional runtime)
+
+Move the active input session caret in DIRECTION in mounted RUNTIME.
+
+**Arguments.** DIRECTION is `left`, `right`, `up` or `down`. RUNTIME defaults to the active or current-buffer Runtime.
+
+**Semantics.** Runtime-level wrapper over `ebox-input-move-direction` used by text inputs to traverse painted wrapped lines and detect exact visual or text boundaries before leaving the field toward `etaf-direction`.
+
+**Returns.** `moved`, `boundary`, or nil when no input session is active.
+
+**Errors.** `error→ ebox-input-error` when DIRECTION is unknown.
+
+**Example.** `(etaf-input-move-direction 'left runtime)`
+
+**See also.** `ebox-input-move-direction`, `etaf-direction`.
+
+#### Function: etaf-passthrough-begin (runtime host-ref &rest options)
+
+Start a raw key passthrough session on mounted HOST-REF in RUNTIME.
+
+**Arguments.** RUNTIME is a mounted Runtime. HOST-REF identifies a live, visible, enabled Host. OPTIONS is a plist: `:keymap` (required) is installed at the head of buffer-local `emulation-mode-map-alists`, `:on-leave` runs when a subsequent pointer event lands outside HOST-REF's painted box, and `:on-end` receives the teardown reason (`manual`, `target-unavailable` or `unmount`).
+
+**Semantics.** While active, ETAF scoped keys and framework-reserved keys (`Escape`, `Tab`, arrows, `?`, `M-g`) yield to `:keymap` so embedded terminals or raw-key surfaces receive unprocessed Emacs events. Shares the single-session slot with `etaf-input-begin`.
+
+**Returns.** A passthrough session handle.
+
+**Errors.** `error→ etaf-event-error` when HOST-REF is not committed; `error→ ebox-input-error` on invalid options, unavailable node or a conflicting session.
+
+**Example.** `(etaf-passthrough-begin runtime 'term-screen :keymap term-map)`
+
+**See also.** `etaf-passthrough-end`, `etaf-passthrough-active-p`, `ebox-passthrough-begin`.
+
+#### Function: etaf-passthrough-end (session)
+
+End passthrough SESSION and restore normal ETAF key dispatch.
+
+**Arguments.** SESSION is a passthrough session returned by `etaf-passthrough-begin`.
+
+**Semantics.** Detaches the session's emulation keymap and hooks, invokes `:on-end` with `manual`, and is a no-op returning nil once already ended.
+
+**Returns.** `t` when SESSION ended now, or nil when already ended.
+
+**Errors.** `error→ ebox-input-error` when SESSION is not a passthrough session.
+
+**Example.** `(etaf-passthrough-end session)`
+
+**See also.** `etaf-passthrough-begin`, `ebox-passthrough-end`.
+
+#### Function: etaf-passthrough-active-p (&optional runtime)
+
+Return a mounted Runtime's active passthrough session, or nil.
+
+**Arguments.** RUNTIME defaults to the Runtime in the current buffer.
+
+**Semantics.** Checks the Runtime's mounted buffer directly without consulting or mutating state. Returns nil when unmounted or when a text-edit session is active instead.
+
+**Returns.** The active passthrough session, or nil.
+
+**Errors.** None.
+
+**Example.** `(etaf-passthrough-active-p runtime)`
+
+**See also.** `etaf-passthrough-begin`, `ebox-passthrough-active-p`.
+
+#### Function: ebox-passthrough-begin (buffer-or-name node &rest options)
+
+Begin a raw key passthrough session anchored to mounted NODE in BUFFER-OR-NAME.
+
+**Arguments.** BUFFER-OR-NAME is a mounted Ebox buffer. NODE is any live, visible, enabled node in that mount. OPTIONS is a plist: `:keymap` (required) is placed at the head of buffer-local `emulation-mode-map-alists`, `:on-leave` is a zero-argument callback fired when a subsequent pointer event lands outside NODE's painted subtree, and `:on-end` is a one-argument callback receiving `manual`, `target-unavailable` or `unmount`.
+
+**Semantics.** Unlike `ebox-input-begin`, passthrough does not create a shadow buffer or edit text; it yields framework navigation directly to `:keymap` while preserving single-session exclusivity and automatic teardown when NODE disappears, hides, disables or the buffer unmounts.
+
+**Returns.** A passthrough session handle.
+
+**Errors.** `error→ ebox-input-error` on an unmounted buffer, invalid or unavailable node, missing `:keymap` or existing session.
+
+**Example.** `(ebox-passthrough-begin buffer node :keymap raw-map)`
+
+**See also.** `ebox-passthrough-end`, `ebox-passthrough-active-p`, `ebox-passthrough-session-node`.
+
+#### Function: ebox-passthrough-end (session)
+
+End passthrough SESSION and detach its keymap and hooks.
+
+**Arguments.** SESSION is a passthrough session returned by `ebox-passthrough-begin`.
+
+**Semantics.** Releases the buffer's single-session slot, removes the session keymap and hooks, and invokes `:on-end` with `manual`. Ending an already ended session returns nil.
+
+**Returns.** `t` if ended by this call, or nil when already ended.
+
+**Errors.** `error→ ebox-input-error` when SESSION is not a passthrough session.
+
+**Example.** `(ebox-passthrough-end session)`
+
+**See also.** `ebox-passthrough-begin`, `ebox-passthrough-session-node`.
+
+#### Function: ebox-passthrough-active-p (&optional buffer-or-name)
+
+Return the active passthrough session of BUFFER-OR-NAME, or nil.
+
+**Arguments.** BUFFER-OR-NAME defaults to the current buffer.
+
+**Semantics.** Direct lookup on the buffer's mount. Returns nil when unmounted, sessionless, or running a text-editing `ebox-input-begin` session.
+
+**Returns.** The passthrough session, or nil.
+
+**Errors.** None.
+
+**Example.** `(ebox-passthrough-active-p buffer)`
+
+**See also.** `ebox-passthrough-begin`, `etaf-passthrough-active-p`.
+
+#### Function: ebox-passthrough-session-node (session)
+
+Return the node anchored by passthrough SESSION.
+
+**Arguments.** SESSION is a passthrough session.
+
+**Semantics.** Returns the mounted Ebox node passed to `ebox-passthrough-begin` so callers can correlate focus, hit tests or geometry with the active passthrough target.
+
+**Returns.** The anchored Ebox node.
+
+**Errors.** `error→ ebox-input-error` when SESSION is not a passthrough session.
+
+**Example.** `(ebox-node-bounds (ebox-passthrough-session-node session))`
+
+**See also.** `ebox-passthrough-begin`, `ebox-input-session-node`.
+
 #### Variable: etaf-cursor-follows-input-modality
 
 Whether a mounted canvas hides its cursor after a pointer click.

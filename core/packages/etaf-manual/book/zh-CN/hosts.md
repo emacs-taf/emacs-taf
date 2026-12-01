@@ -353,35 +353,19 @@ Host 在 Tab 顺序里的位置。
 
 **参见。** [焦点](focus.md)章。
 
-#### Property: :key-scope
-
-嵌套应用或窗格的非模态键盘边界。
-
-**参数。** `local` 启用边界；nil 使 Host 不截断键盘作用域解析。
-
-**语义。** 焦点位于 Host 内，或没有焦点而以 point 为回退起点时，最近的 local 或 modal 边界包含按键、关闭、方向与首尾导航、区域、帮助准备和命令面板控件。未绑定的可打印键与未处理的 Escape 不调用外层 Host 或缓冲区动作；原生编辑仍拥有自己的按键。子树仍持有焦点时，仅将 point 移到外面不会改变归属，真实焦点变化才会改变归属。指针操作和显式焦点、区域跳转可以离开 local 边界。关闭回调可以显式聚焦宿主应用而不销毁嵌套应用；同一 Host 上的区域会记住其合格入口控件。
-
-**返回。** 此属性配置解析，没有独立返回值或第二份焦点状态。
-
-**错误。** 不支持的值报告 `error→ etaf-renderer-error`。
-
-**示例。** `(column :key-scope 'local :on-dismiss (lambda () (etaf-focus nil 'toolbar)) ...)`
-
-**参见。** `:focus-scope`、`:region`、`:on-dismiss` 与[键盘交互](keyboard.md)。
-
 #### Property: :focus-scope
 
-把键盘操作限制在一棵子树内。
+把键盘操作限制在一棵子树内，支持非模态局部边界或模态焦点陷阱。
 
-**参数。** nil 或 `modal`。默认是 nil。
+**参数。** nil、`local` 或 `modal`。默认是 nil。
 
-**语义。** `modal` Host 可见期间，Tab、方向键和 `:keys` 优先在它里面解析；最内层的可见 modal 作用域获胜。外层 `:keys` 不可达，作用域内没有绑定任何东西的打印键会被忽略，而不是落到缓冲区自己的 keymap。对话框打开期间保持焦点就是用这个机制。
+**语义。** `local` 为嵌套应用或窗格建立非模态键盘边界：焦点（或无焦点时的 point 回退）落入其中时，最近的 `local` 或 `modal` 边界包含 `:keys`、`:on-dismiss`、`:on-direction`、`:on-help-open`、Tab、方向与首尾导航、区域、帮助与命令面板控件；未绑定的打印键与未处理的 Escape 会被忽略，不会落到外层 Host 或 buffer。子树持有焦点时，仅移动 point 不会转移归属；指针操作与显式焦点、区域跳转可以离开 `local` 边界。`modal` 在此基础上构成完整焦点陷阱：`modal` Host 可见期间，最内层可见模态作用域优先接管 Tab、方向键和 `:keys`，外层键不可达。
 
-**示例。** `(box :focus-scope 'modal :role "dialog" ...)`
+**示例。** `(column :focus-scope 'local :on-dismiss (lambda () (etaf-focus nil 'toolbar)) ...)` 或 `(box :focus-scope 'modal :role "dialog" ...)`
 
-**错误。** 值不是 nil 或 `modal` 时 `error→ etaf-renderer-error`。
+**错误。** 值不是 nil、`local` 或 `modal` 时 `error→ etaf-renderer-error`。
 
-**参见。** [焦点](focus.md)与[键盘](keyboard.md)章。
+**参见。** `:region`、`:on-dismiss`、[焦点](focus.md)与[键盘](keyboard.md)章。
 
 #### Property: :region
 
@@ -704,6 +688,18 @@ Host 的身份与无障碍元数据就是 Ebox 选择器查询匹配的事实：
 **示例。** `(goto-char (etaf-host-ref-position runtime 'message-log))` 把 point 移到日志第一行。
 
 **参见。** `etaf-host-ref-at`，它把位置映射回引用。
+
+#### Function: etaf-host-ref-geometry (runtime host-ref)
+
+返回已挂载 RUNTIME 中 HOST-REF 已提交的布局几何 plist。
+
+**参数。** RUNTIME 是已挂载的 Runtime。HOST-REF 是在其中注册的显式引用。
+
+**语义。** 直接从保留式 Ebox 布局树读取 `(:x PX :y ROW :width PX :height ROWS)`，不依赖缓冲区文本，因此在文本模式与零字节独占 GPU 模式下行为一致。当 HOST-REF 指向没有独立盒几何的 `text` 叶子节点时，自动回退到外层父盒几何。
+
+**返回。** 几何 plist，或当引用不存在或未布局时返回 nil。
+
+**参见。** `etaf-host-ref-bounds`、`etaf-host-ref-size`、`etaf-gpu-info`。
 
 ### 读取几何
 

@@ -10,23 +10,23 @@
 
 值仍归调用方所有。`:value` 加 `:on-change` 构成受控对，或经 `:bind` 传可写 ref 替代两者；应用决定提交的文本意味着什么。离开会话有三种不同含义：提交把会话文本保留为值并汇报给 `:on-submit`；离开（blur）把文本保留为值但不调用任何提交回调；取消经变更回调恢复激活时捕获的值，并把被放弃的文本汇报给 `:on-cancel`。进程范围内同时只有一个字段在编辑；开始另一个字段前会先离开前一个并保留其文本。
 
-编辑时有几个键会离开字段，使键盘在完整应用里仍然可用：TAB 与 backtab 离开并移动应用焦点，Escape 离开并保留文本与 Host 焦点，方向键移动光标，在文本边界处按该方向离开。字段是单行且 `:submit-on-return` 未另行指定时，Return 提交；多行则插入换行。Shift+Return 与 C-j 总是插入换行，C-c C-c 与 Ctrl+Return 提交，C-c C-k 取消。`:keymap` prop 增加在应用 buffer 里运行的字段局部绑定；试图重绑框架保留键的 keymap 会被拒绝，而不是被悄悄忽略。
+编辑时有几个键会离开字段，使键盘在完整应用里仍然可用：TAB 与 backtab 离开并移动应用焦点，Escape 离开并保留文本与 Host 焦点，方向键沿绘制行移动光标，在视觉行或文本边界处按该方向离开。字段是单行且 `:submit-on-return` 未另行指定时，Return 提交；多行则插入换行。Shift+Return 与 C-j 总是插入换行，`etaf-key-edit-submit`（默认 C-c C-c）与 Ctrl+Return 提交，`etaf-key-edit-cancel`（默认 C-c C-k）取消。`:keys` prop 以 `(KEY COMMAND [LABEL])` 声明在应用 buffer 里运行的字段局部绑定；试图占用框架保留键的声明会被拒绝，而不是被悄悄忽略。
 
 ## 文本字段
 
 <!-- index: etaf-text-input; outlined field; text area; placeholder -->
 
-#### Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keymap hide-label ref)
+#### Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keys hide-label ref)
 
 在应用布局内直接编辑文本。
 
-**参数。** VALUE 是受控字符串，或 BIND 一个替代 VALUE 与 ON-CHANGE 的可写 ref。LABEL 是说明与可访问名，默认 `"Text"`；HIDE-LABEL 为网格表单省略说明。PLACEHOLDER（默认 `""`）在值为空时显示，永不成为内容。ROWS（默认 1）设置最少可见行数，因此一个组件同时覆盖单行输入与文本区；字段随更长的值增长。WIDTH 是 Ebox 长度，默认 `stretch`。VARIANT 是 `outlined`（默认）或 `plain`。DISABLED 与 READ-ONLY 移除编辑；READ-ONLY 仍可聚焦。SUBMIT-ON-RETURN 覆盖单行的默认值。ON-SUBMIT 与 ON-CANCEL 接收会话文本；ON-FOCUS 在会话开始时运行一次。COMPLETION-FUNCTIONS 为会话配置 CAPF，KEYMAP 增加字段局部绑定。REF 命名字段 Host。
+**参数。** VALUE 是受控字符串，或 BIND 一个替代 VALUE 与 ON-CHANGE 的可写 ref。LABEL 是说明与可访问名，默认 `"Text"`；HIDE-LABEL 为网格表单省略说明。PLACEHOLDER（默认 `""`）在值为空时显示，永不成为内容。ROWS（默认 1）设置最少可见行数，因此一个组件同时覆盖单行输入与文本区；字段随更长的值增长。WIDTH 是 Ebox 长度，默认 `stretch`。VARIANT 是 `outlined`（默认）或 `plain`。DISABLED 与 READ-ONLY 移除编辑；READ-ONLY 仍可聚焦。SUBMIT-ON-RETURN 覆盖单行的默认值。ON-SUBMIT 与 ON-CANCEL 接收会话文本；ON-FOCUS 在会话开始时运行一次。COMPLETION-FUNCTIONS 为会话配置 CAPF，KEYS 增加 `(KEY COMMAND [LABEL])` 字段局部绑定。REF 命名字段 Host。
 
 **语义。** `outlined` 画出带细边框的面板，编辑时边框转为强调色，且不移动任何格子；`plain` 只画文本，用于已经在有样式表面里的输入框。值为空时占位绘制在光标之后，所以键入会替换它。激活经 `etaf-text-input-begin` 开始会话；在字段上按压或点击会开始，在外部按压会离开并保留文本。原生编辑只作用于值本身：不打开 minibuffer，编辑期间其他发布照常进行。单行字段按 Return 提交，多行字段则插入换行。
 
 **返回。** 一个 View。
 
-**错误。** ROWS 不是正整数、LABEL 或 PLACEHOLDER 不是字符串、VARIANT 既不是 `outlined` 也不是 `plain`、WIDTH 不是 Ebox 长度、某个回调既不是函数也不是 nil、COMPLETION-FUNCTIONS 不是函数列表、解析出的值既不是字符串也不是 nil、或 KEYMAP 不是 keymap 或绑定了框架保留键（消息点名该键）时报 `error→ etaf-component-call-error`。
+**错误。** ROWS 不是正整数、LABEL 或 PLACEHOLDER 不是字符串、VARIANT 既不是 `outlined` 也不是 `plain`、WIDTH 不是 Ebox 长度、某个回调既不是函数也不是 nil、COMPLETION-FUNCTIONS 不是函数列表、解析出的值既不是字符串也不是 nil、或 KEYS 格式非法或绑定了框架保留键（消息点名该键）时报 `error→ etaf-component-call-error`。
 
 **示例。**
 
@@ -77,11 +77,11 @@
 
 <!-- index: etaf-search-field; search pill; clear button; live query -->
 
-#### Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keymap ref)
+#### Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
 
 渲染圆角药丸搜索框，经 `etaf-text-input` 编辑受控查询，因此 ON-CHANGE 能看到每一次击键。
 
-**参数。** VALUE/ON-CHANGE 或可写 BIND 提供查询。PLACEHOLDER 默认 `"Search"`。WIDTH 默认 `stretch`。ICON 非 nil 时在文本前加放大镜。使用清除控件时调用 ON-CLEAR。ON-FOCUS、ON-SUBMIT、ON-CANCEL 与 KEYMAP 与 `etaf-text-input` 相同。REF 命名输入，供 `etaf-text-input-begin` 使用。
+**参数。** VALUE/ON-CHANGE 或可写 BIND 提供查询。PLACEHOLDER 默认 `"Search"`。WIDTH 默认 `stretch`。ICON 非 nil 时在文本前加放大镜。使用清除控件时调用 ON-CLEAR。ON-FOCUS、ON-SUBMIT、ON-CANCEL 与 KEYS 与 `etaf-text-input` 相同。REF 命名输入，供 `etaf-text-input-begin` 使用。
 
 **语义。** 药丸高 3 行，绘制表面在文字上下各留半行。查询非空时尾部有清除控件：它离开会话、清空查询、调用 ON-CLEAR 并重新开始编辑。在药丸上任意位置按压都会开始编辑。药丸用 `:ui-search-bg` 与 `:ui-search-fg` token 绘制，放大镜用 muted 色。
 

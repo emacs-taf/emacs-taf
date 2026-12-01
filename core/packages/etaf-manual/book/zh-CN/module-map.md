@@ -151,6 +151,7 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 | `lisp/etaf-ui-window.el` | window chrome、window controls、resizable panel 与 pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | tile grid | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-text-grid.el` | text grid | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-egfx.el` | GPU 画布桥接（`etaf-canvas`）与矢量图表（`etaf-chart`），运行时软探测 `egfx` | `lisp/etaf-ui-style.el` |
 | `etaf-doc/lisp/etaf-doc-markdown-parse.el` | 纯 Elisp Markdown 解析器、方言与块/行内扩展 | — |
 | `etaf-doc/lisp/etaf-doc-highlight.el` | 带缓存的 Emacs major-mode font-lock 代码着色 | — |
 | `etaf-doc/lisp/etaf-doc-markdown.el` | Markdown 块与行内 View 渲染及 TeX 公式纯文本回退 | `etaf-doc-markdown-parse.el`、`etaf-doc-highlight.el`、ETAF、ETAF UI |

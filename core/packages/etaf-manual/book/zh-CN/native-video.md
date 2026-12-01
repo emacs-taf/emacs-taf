@@ -346,7 +346,7 @@
 
 **返回。** 就绪时为 `t`，否则为 nil。
 
-**参见。** `etaf-video-mpv-available-p`、`etaf-video-render-backend`、`etaf-video-state`。
+**参见。** `etaf-video-mpv-available-p`、`etaf-video-render-backend`、`etaf-video-state`、[GPU 表面与图表](gpu-surfaces.md)。
 
 #### Function: etaf-video-set-property (handle name value)
 

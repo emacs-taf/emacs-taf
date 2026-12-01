@@ -39,6 +39,15 @@
 | 变量 | 用途 |
 | --- | --- |
 | [`etaf-direction-scheme`](keyboard.md#variable-etaf-direction-scheme) | 键层的方向方案：`arrows`（默认）或 `vim`。 |
+| [`etaf-key-region-select`](keyboard.md#variable-etaf-key-region-select) | 进入 ETAF 区域选择的按键序列（默认 `"M-g"`，nil 关闭）。 |
+| [`etaf-key-help-open`](keyboard.md#variable-etaf-key-help-open) | 打开只读 buffer 内 `etaf-help` 的按键序列（默认 `"?"`，nil 关闭）。 |
+| [`etaf-key-direction-scheme-overrides`](keyboard.md#variable-etaf-key-direction-scheme-overrides) | 按应用覆盖 `etaf-direction-scheme` 的 `(APP-ID . SCHEME)` 关联表。 |
+| [`etaf-key-vim-conflict-policy`](keyboard.md#variable-etaf-key-vim-conflict-policy) | `vim` 方向字母与应用 `:keys` 冲突时的策略（`app-wins`、`fallback-arrows`、`vim-wins` 或 `strict`）。 |
+| [`etaf-key-control-directions`](keyboard.md#variable-etaf-key-control-directions) | 应用未绑定 `C-n`/`C-p`/`C-b`/`C-f` 时是否走 `etaf-direction`（默认 `t`）。 |
+| [`etaf-key-boundary-policy`](keyboard.md#variable-etaf-key-boundary-policy) | 方向焦点到达区域边缘时的行为（`release` 或 `hold`）。 |
+| [`etaf-key-edit-submit`](keyboard.md#variable-etaf-key-edit-submit) | 提交当前 `etaf-text-input` 会话的按键序列（默认 `"C-c C-c"`）。 |
+| [`etaf-key-edit-cancel`](keyboard.md#variable-etaf-key-edit-cancel) | 取消当前 `etaf-text-input` 会话并恢复原值的按键序列（默认 `"C-c C-k"`）。 |
+| [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | 向 `etaf-palette` 提供额外命令候选的函数列表。 |
 | [`etaf-help-view-function`](keyboard.md#variable-etaf-help-view-function) | 可选的 buffer 内模态帮助呈现器；nil 使用核心呈现。 |
 | [`ebox-buffer-mode-map`](keyboard.md#variable-ebox-buffer-mode-map) | 已挂载 Ebox buffer 的键表：滚动、焦点导航与激活。 |
 

@@ -141,7 +141,8 @@
       },
       "chapters": [
         "animation",
-        "native-video"
+        "native-video",
+        "gpu-surfaces"
       ]
     },
     {

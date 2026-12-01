@@ -89,11 +89,147 @@ Move DIRECTION in mounted RUNTIME and return the focused Host reference.
 
 Direction scheme of the key layer: `arrows` (default) or `vim`.
 
-**Semantics.** Under `arrows` the physical arrow keys run `etaf-direction` and `h`, `j`, `k` and `l` remain ordinary application keys. Under `vim` those four letters additionally dispatch as direction keys in navigation state, which suits readers who navigate without leaving the home row. The scheme is process-wide, and it is read when a key is pressed rather than when a binding is created. Set it through `etaf-set-direction-scheme` so that a conflicting Runtime is reported instead of silently shadowed.
+**Semantics.** Under `arrows` the physical arrow keys run `etaf-direction` and `h`, `j`, `k` and `l` remain ordinary application keys. Under `vim` those four letters additionally dispatch as direction keys in navigation state according to `etaf-key-vim-conflict-policy` and `etaf-key-direction-scheme-overrides`. Customizing the option immediately recompiles keymaps across mounted Runtimes.
 
 **Returns.** Not applicable; the variable holds the current scheme symbol.
 
-**See also.** `etaf-set-direction-scheme`, `etaf-direction`.
+**See also.** `etaf-set-direction-scheme`, `etaf-key-vim-conflict-policy`, `etaf-key-direction-scheme-overrides`, `etaf-direction`.
+
+#### Variable: etaf-key-region-select
+
+Key sequence entering ETAF region selection, or nil to disable (default `"M-g"`).
+
+**Semantics.** Reconfiguring this user option moves the framework-reserved region-selector entry key and immediately recompiles active Runtime keymaps. Set to nil when you prefer to leave Emacs's stock `M-g` prefix untouched.
+
+**See also.** `etaf-region-select`, `etaf-key-help-open`.
+
+#### Variable: etaf-key-help-open
+
+Key sequence opening read-only in-buffer `etaf-help`, or nil to disable (default `"?"`).
+
+**Semantics.** Reconfiguring this user option moves the framework-reserved help entry key and immediately recompiles active Runtime keymaps.
+
+**See also.** `etaf-help`, `etaf-key-region-select`.
+
+#### Variable: etaf-key-direction-scheme-overrides
+
+Alist of `(APP-ID . SCHEME)` overriding `etaf-direction-scheme` per application.
+
+**Semantics.** APP-ID matches the `:app` symbol declared in Runtime `:meta`, and SCHEME is `arrows` or `vim`. Lets users enable `vim` globally while keeping specific applications on `arrows` (or vice versa).
+
+**See also.** `etaf-direction-scheme`, `etaf-key-vim-conflict-policy`.
+
+#### Variable: etaf-key-vim-conflict-policy
+
+Conflict resolution policy when `vim` direction letters collide with application `:keys` or region hints.
+
+**Semantics.** Accepts `app-wins` (default: conflicting letters stay with the application and are annotated in help, while non-conflicting letters act as Vim directions), `fallback-arrows` (automatically degrades the conflicting Runtime to `arrows`), `vim-wins` (Vim directions outrank conflicting application letters), or `strict` (`etaf-set-direction-scheme` refuses to switch while conflicts exist). Mounting an application never crashes under `vim`.
+
+**See also.** `etaf-direction-scheme`, `etaf-set-direction-scheme`.
+
+#### Variable: etaf-key-control-directions
+
+Whether `C-n`, `C-p`, `C-b` and `C-f` route through `etaf-direction` when unbound by the application (default `t`).
+
+**Semantics.** Keeps Emacs-native cursor-motion chords consistent both inside and outside `:focus-scope local` and `modal` boundaries while still yielding to explicit Host `:keys`.
+
+**See also.** `etaf-direction`, `:on-direction`.
+
+#### Variable: etaf-key-boundary-policy
+
+Behavior when directional focus movement reaches the edge of a region: `release` (default) or `hold`.
+
+**Semantics.** Under `release`, reaching a region edge crosses into the declared neighbor region. Under `hold`, directional movement stays inside the current region and cross-region jumps require `etaf-region-select` (`M-g`).
+
+**See also.** `etaf-direction`, `etaf-region-select`.
+
+#### Variable: etaf-key-edit-submit
+
+Key sequence submitting an active `etaf-text-input` editing session (default `"C-c C-c"`).
+
+**Semantics.** Read dynamically when opening a field session alongside `Ctrl+Return` (and `RET` on single-row fields).
+
+**See also.** `etaf-key-edit-cancel`, `etaf-text-input`.
+
+#### Variable: etaf-key-edit-cancel
+
+Key sequence cancelling an active `etaf-text-input` editing session and restoring its activation snapshot (default `"C-c C-k"`).
+
+**Semantics.** Escape leaves a field keeping its draft; this option cancels and restores the pre-edit value.
+
+**See also.** `etaf-key-edit-submit`, `etaf-text-input`.
+
+#### Variable: etaf-palette-providers
+
+List of provider functions supplying extra command candidates to `etaf-palette`.
+
+**Semantics.** Each function takes one argument, RUNTIME, and returns a list of `(LABEL ANNOTATION FUNCTION)` triples. Providers are consulted outside `:focus-scope local` and `modal` boundaries so extension packages surface their commands inside the single unified `etaf-palette`.
+
+**See also.** `etaf-palette`.
+
+#### Function: etaf-keys-effective-bindings (&optional runtime)
+
+Return the compiled effective binding table for mounted RUNTIME.
+
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
+
+**Semantics.** Reads the single compiled key table that drives both live dispatch and `etaf-help-data`. Each element is a fresh plist containing `:key`, `:label`, `:source`, `:kind` (`application`, `region`, `extension` or `framework`), and optional `:events`, `:shadowed-by` and `:conflict-note`.
+
+**Returns.** A list of binding plists.
+
+**Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
+
+**Example.** `(etaf-keys-effective-bindings runtime)`
+
+**See also.** `etaf-keys-check-conflict`, `etaf-help-data`.
+
+#### Function: etaf-keys-check-conflict (key &optional runtime)
+
+Check whether KEY conflicts with framework-reserved keys or RUNTIME's active bindings.
+
+**Arguments.** KEY is a `kbd` string or key vector. RUNTIME is an optional mounted Runtime.
+
+**Semantics.** Checks framework-reserved leading events first, then exact and prefix overlaps against RUNTIME's compiled active application bindings. Used by extensions and user tooling as the single conflict oracle.
+
+**Returns.** Nil when conflict-free, or a plist `(:kind :key :owner :reason)`.
+
+**Errors.** Signals when KEY is not a valid key description or vector.
+
+**Example.** `(etaf-keys-check-conflict "M-f" runtime)`
+
+**See also.** `etaf-keys-effective-bindings`, `etaf-keymap-reserved-events`.
+
+#### Function: etaf-transient-begin (bindings &key keep-pred on-exit on-cancel prompt)
+
+Install a transient keymap obeying ETAF keyboard invariants.
+
+**Arguments.** BINDINGS is a sparse keymap or list of `(KEY COMMAND)` pairs. KEEP-PRED is an optional predicate passed to `set-transient-map`; ON-EXIT runs at most once when the transient state finishes; ON-CANCEL runs on Escape when BINDINGS does not bind `[escape]` itself; PROMPT displays a message when non-nil.
+
+**Semantics.** Rejects any attempt to bind native `C-g`, guarantees Escape cancels cleanly, and returns a zero-argument exit function for explicit teardown.
+
+**Returns.** A zero-argument exit function.
+
+**Errors.** `error→ etaf-runtime-error` when BINDINGS is malformed or attempts to bind `C-g`.
+
+**Example.** `(etaf-transient-begin '(("a" . my-action)) :prompt "Choose:")`
+
+**See also.** `etaf-runtime-set-dismiss-handler`.
+
+#### Function: etaf-runtime-set-dismiss-handler (runtime handler)
+
+Set or clear a fallback Escape dismiss HANDLER on mounted RUNTIME.
+
+**Arguments.** RUNTIME is a mounted Runtime. HANDLER is a zero-argument function or nil.
+
+**Semantics.** Runs on Escape when no Host in the active scope chain supplies `:on-dismiss` (and outside an inner modal/local boundary). Used by floating panel hosts such as `etaf-posframe` so Escape stays inside ETAF's single keyboard slot instead of adding extra emulation maps.
+
+**Returns.** HANDLER.
+
+**Errors.** `error→ etaf-runtime-error` when RUNTIME is unmounted or HANDLER is neither a function nor nil.
+
+**Example.** `(etaf-runtime-set-dismiss-handler runtime #'close-panel)`
+
+**See also.** `:on-dismiss`, `etaf-transient-begin`.
 
 #### Function: etaf-set-direction-scheme (scheme &optional runtime)
 

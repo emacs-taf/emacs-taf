@@ -10,23 +10,23 @@ Before activation a field is static text, placeholder and frame; the value is pa
 
 The value remains caller-owned. `:value` plus `:on-change` forms the controlled pair, or a writable ref passed as `:bind` replaces both; the application decides what a submitted text means. Leaving the session has three distinct meanings: submitting keeps the session text as the value and reports it to `:on-submit`; leaving (`blur`) keeps the text as the value without calling either submission callback; cancelling restores the value captured at activation through the change callback and reports the abandoned text to `:on-cancel`. Only one field edits at a time across the process; beginning another field first leaves the previous one keeping its text.
 
-A few keys leave the field while editing, so the keyboard remains usable in a full application: TAB and backtab leave and move application focus, Escape leaves keeping the text and the Host focus, and the arrows move the caret and, at the text boundary, leave toward that direction. Return submits when the field is single-row and inserts a newline when it is multi-row, unless `:submit-on-return` says otherwise; Shift+Return and C-j always insert a newline, C-c C-c and Ctrl+Return submit, and C-c C-k cancels. The `:keymap` prop adds field-local bindings that run in the application buffer, and a keymap that tries to rebind the framework-reserved keys is rejected rather than silently ignored.
+A few keys leave the field while editing, so the keyboard remains usable in a full application: TAB and backtab leave and move application focus, Escape leaves keeping the text and the Host focus, and the arrows move the caret across painted rows and, at the visual or text boundary, leave toward that direction. Return submits when the field is single-row and inserts a newline when it is multi-row, unless `:submit-on-return` says otherwise; Shift+Return and C-j always insert a newline, `etaf-key-edit-submit` (default C-c C-c) and Ctrl+Return submit, and `etaf-key-edit-cancel` (default C-c C-k) cancels. The `:keys` prop adds field-local `(KEY COMMAND [LABEL])` bindings that run in the application buffer, and bindings that try to claim framework-reserved keys are rejected rather than silently ignored.
 
 ## The text input
 
 <!-- index: etaf-text-input; outlined field; text area; placeholder -->
 
-#### Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keymap hide-label ref)
+#### Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keys hide-label ref)
 
 Edit text directly in the application's layout.
 
-**Arguments.** VALUE is the controlled string, or BIND a writable ref replacing VALUE and ON-CHANGE. LABEL is the caption and accessible name and defaults to `"Text"`; HIDE-LABEL omits the caption for grid forms. PLACEHOLDER (default `""`) shows while the value is empty and never becomes its content. ROWS (default 1) sets the minimum visible lines, so one Component covers single-line inputs and text areas; the field grows with longer values. WIDTH is an Ebox length and defaults to `stretch`. VARIANT is `outlined` (default) or `plain`. DISABLED and READ-ONLY remove editing; READ-ONLY stays focusable. SUBMIT-ON-RETURN overrides the one-row default. ON-SUBMIT and ON-CANCEL receive the session text; ON-FOCUS runs once when a session begins. COMPLETION-FUNCTIONS configures CAPF for the session and KEYMAP adds field-local bindings. REF names the field Host.
+**Arguments.** VALUE is the controlled string, or BIND a writable ref replacing VALUE and ON-CHANGE. LABEL is the caption and accessible name and defaults to `"Text"`; HIDE-LABEL omits the caption for grid forms. PLACEHOLDER (default `""`) shows while the value is empty and never becomes its content. ROWS (default 1) sets the minimum visible lines, so one Component covers single-line inputs and text areas; the field grows with longer values. WIDTH is an Ebox length and defaults to `stretch`. VARIANT is `outlined` (default) or `plain`. DISABLED and READ-ONLY remove editing; READ-ONLY stays focusable. SUBMIT-ON-RETURN overrides the one-row default. ON-SUBMIT and ON-CANCEL receive the session text; ON-FOCUS runs once when a session begins. COMPLETION-FUNCTIONS configures CAPF for the session and KEYS adds field-local `(KEY COMMAND [LABEL])` bindings. REF names the field Host.
 
 **Semantics.** `outlined` draws a panel with a hairline border that turns to the accent color while editing, without moving any cell; `plain` draws only the text, for a composer inside an already styled surface. While the value is empty, the placeholder is painted after the caret, so typing replaces it. Activation begins a session through `etaf-text-input-begin`; a press or click on the field starts it, and a press outside leaves it keeping its text. Native editing acts on the value alone: no minibuffer is opened and other publications continue while editing. Return submits for a single-row field, and a multi-row field inserts a newline instead.
 
 **Returns.** A View.
 
-**Errors.** `error→ etaf-component-call-error` when ROWS is not a positive integer, LABEL or PLACEHOLDER is not a string, VARIANT is neither `outlined` nor `plain`, WIDTH is not an Ebox length, a callback is neither a function nor nil, COMPLETION-FUNCTIONS is not a list of functions, the resolved value is neither a string nor nil, or KEYMAP is not a keymap or binds a framework-reserved key (the message names the key).
+**Errors.** `error→ etaf-component-call-error` when ROWS is not a positive integer, LABEL or PLACEHOLDER is not a string, VARIANT is neither `outlined` nor `plain`, WIDTH is not an Ebox length, a callback is neither a function nor nil, COMPLETION-FUNCTIONS is not a list of functions, the resolved value is neither a string nor nil, or KEYS is malformed or binds a framework-reserved key (the message names the key).
 
 **Example.**
 
@@ -77,11 +77,11 @@ Return the text input currently editing in RUNTIME, or nil. RUNTIME defaults to 
 
 <!-- index: etaf-search-field; search pill; clear button; live query -->
 
-#### Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keymap ref)
+#### Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
 
 Render a rounded pill search field editing a controlled query through `etaf-text-input`, so ON-CHANGE sees every keystroke.
 
-**Arguments.** VALUE/ON-CHANGE or a writable BIND supplies the query. PLACEHOLDER defaults to `"Search"`. WIDTH defaults to `stretch`. ICON non-nil adds a magnifier before the text. ON-CLEAR is called when the clear control is used. ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYMAP follow `etaf-text-input`. REF names the input for `etaf-text-input-begin`.
+**Arguments.** VALUE/ON-CHANGE or a writable BIND supplies the query. PLACEHOLDER defaults to `"Search"`. WIDTH defaults to `stretch`. ICON non-nil adds a magnifier before the text. ON-CLEAR is called when the clear control is used. ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYS follow `etaf-text-input`. REF names the input for `etaf-text-input-begin`.
 
 **Semantics.** The pill is three rows tall and its painted surface leaves half a row above and below the text. A clear control follows a nonempty query: it leaves the session, empties the query, calls ON-CLEAR and resumes editing. A press anywhere on the pill begins editing. The pill paints with the `:ui-search-bg` and `:ui-search-fg` tokens and the magnifier is muted.
 

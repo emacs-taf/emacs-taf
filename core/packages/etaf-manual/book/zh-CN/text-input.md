@@ -206,6 +206,150 @@ Ebox 入口是没有 Runtime 层的同一批会话：它们直接寻址已挂载
 
 **参见。** `ebox-input-begin`、`ebox-node-set-text`。
 
+#### Function: ebox-input-move-direction (direction &optional buffer-or-name)
+
+在 BUFFER-OR-NAME 的活动输入会话中按 DIRECTION 移动光标。
+
+**参数。** DIRECTION 是 `left`、`right`、`up` 或 `down`。BUFFER-OR-NAME 默认为当前 buffer。
+
+**语义。** 水平方向在隐藏编辑 buffer 内移动一个字符，垂直方向按实际绘制的视觉行上下移动并保持目标列宽。已位于文本起止点或首末绘制行时返回 `boundary` 而不抛错，方便上层移交给焦点或区域导航。
+
+**返回。** 移动成功返回 `moved`，到达边界返回 `boundary`，无活动会话返回 nil。
+
+**错误。** DIRECTION 未知时报 `error→ ebox-input-error`。
+
+**示例。** `(ebox-input-move-direction 'up buffer)`
+
+**参见。** `etaf-input-move-direction`、`ebox-input-begin`。
+
+#### Function: etaf-input-move-direction (direction &optional runtime)
+
+在已挂载 RUNTIME 的活动输入会话中按 DIRECTION 移动光标。
+
+**参数。** DIRECTION 是 `left`、`right`、`up` 或 `down`。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 封装 `ebox-input-move-direction`，供文本输入控件跨软换行视觉行移动并在触及边界时平滑交给 `etaf-direction`。
+
+**返回。** `moved`、`boundary`，无活动会话时返回 nil。
+
+**错误。** DIRECTION 未知时报 `error→ ebox-input-error`。
+
+**示例。** `(etaf-input-move-direction 'left runtime)`
+
+**参见。** `ebox-input-move-direction`、`etaf-direction`。
+
+#### Function: etaf-passthrough-begin (runtime host-ref &rest options)
+
+在已挂载 RUNTIME 的 HOST-REF 上开启原始按键透传会话。
+
+**参数。** RUNTIME 是已挂载的 Runtime。HOST-REF 标识一个存活、可见且未禁用的 Host。OPTIONS 为 plist：`:keymap`（必需）会被置于 buffer 局部 `emulation-mode-map-alists` 最前端，`:on-leave` 在后续指针事件落到 HOST-REF 绘制盒外时运行，`:on-end` 接收退出原因（`manual`、`target-unavailable` 或 `unmount`）。
+
+**语义。** 激活期间，ETAF 作用域按键与框架保留键（`Escape`、`Tab`、方向键、`?`、`M-g`）统一向 `:keymap` 让位，使嵌入式终端或原始按键画布收到未拦截的 Emacs 事件。与 `etaf-input-begin` 共享单会话槽位。
+
+**返回。** 透传会话句柄。
+
+**错误。** HOST-REF 未提交时报 `error→ etaf-event-error`；参数不合法、节点不可用或已有冲突会话时报 `error→ ebox-input-error`。
+
+**示例。** `(etaf-passthrough-begin runtime 'term-screen :keymap term-map)`
+
+**参见。** `etaf-passthrough-end`、`etaf-passthrough-active-p`、`ebox-passthrough-begin`。
+
+#### Function: etaf-passthrough-end (session)
+
+结束透传 SESSION 并恢复普通 ETAF 按键分发。
+
+**参数。** SESSION 是 `etaf-passthrough-begin` 返回的透传会话。
+
+**语义。** 卸载会话的仿真 keymap 与钩子，以 `manual` 调用 `:on-end`；对已结束会话调用为空操作并返回 nil。
+
+**返回。** 本次调用结束了会话返回 `t`，早已结束则返回 nil。
+
+**错误。** SESSION 不是透传会话时报 `error→ ebox-input-error`。
+
+**示例。** `(etaf-passthrough-end session)`
+
+**参见。** `etaf-passthrough-begin`、`ebox-passthrough-end`。
+
+#### Function: etaf-passthrough-active-p (&optional runtime)
+
+返回已挂载 Runtime 当前活动的透传会话，或 nil。
+
+**参数。** RUNTIME 默认为当前 buffer 的 Runtime。
+
+**语义。** 直接查询挂载状态，不改变状态；未挂载或当前处于文本编辑会话时返回 nil。
+
+**返回。** 活动透传会话，或 nil。
+
+**错误。** 无。
+
+**示例。** `(etaf-passthrough-active-p runtime)`
+
+**参见。** `etaf-passthrough-begin`、`ebox-passthrough-active-p`。
+
+#### Function: ebox-passthrough-begin (buffer-or-name node &rest options)
+
+在 BUFFER-OR-NAME 中为已挂载 NODE 开启原始按键透传会话。
+
+**参数。** BUFFER-OR-NAME 是已挂载的 Ebox buffer。NODE 是该挂载中的任意存活、可见且未禁用的节点。OPTIONS 为 plist：`:keymap`（必需）置于 buffer 局部 `emulation-mode-map-alists` 最前端，`:on-leave` 是后续指针事件落到 NODE 绘制子树之外时调用的无参回调，`:on-end` 是接收 `manual`、`target-unavailable` 或 `unmount` 的一参回调。
+
+**语义。** 与 `ebox-input-begin` 不同，透传不建立隐藏编辑 buffer 也不修改文本，只把按键分发直接交给 `:keymap`，同时保留单会话互斥语义，并在 NODE 消失、隐藏、禁用或 buffer 卸载时自动收尾。
+
+**返回。** 透传会话句柄。
+
+**错误。** buffer 未挂载、节点不可用、缺少 `:keymap` 或已有活动会话时报 `error→ ebox-input-error`。
+
+**示例。** `(ebox-passthrough-begin buffer node :keymap raw-map)`
+
+**参见。** `ebox-passthrough-end`、`ebox-passthrough-active-p`、`ebox-passthrough-session-node`。
+
+#### Function: ebox-passthrough-end (session)
+
+结束透传 SESSION 并移除其 keymap 与钩子。
+
+**参数。** SESSION 是 `ebox-passthrough-begin` 返回的透传会话。
+
+**语义。** 释放 buffer 的单会话槽位，移除会话 keymap 与钩子，并以 `manual` 调用 `:on-end`。重复结束返回 nil。
+
+**返回。** 本次调用结束了会话返回 `t`，早已结束则返回 nil。
+
+**错误。** SESSION 不是透传会话时报 `error→ ebox-input-error`。
+
+**示例。** `(ebox-passthrough-end session)`
+
+**参见。** `ebox-passthrough-begin`、`ebox-passthrough-session-node`。
+
+#### Function: ebox-passthrough-active-p (&optional buffer-or-name)
+
+返回 BUFFER-OR-NAME 的活动透传会话，或 nil。
+
+**参数。** BUFFER-OR-NAME 默认为当前 buffer。
+
+**语义。** 直接查询 buffer 挂载槽位；未挂载、无会话或运行 `ebox-input-begin` 文本编辑会话时返回 nil。
+
+**返回。** 透传会话，或 nil。
+
+**错误。** 无。
+
+**示例。** `(ebox-passthrough-active-p buffer)`
+
+**参见。** `ebox-passthrough-begin`、`etaf-passthrough-active-p`。
+
+#### Function: ebox-passthrough-session-node (session)
+
+返回透传 SESSION 锚定的节点。
+
+**参数。** SESSION 是透传会话。
+
+**语义。** 返回传给 `ebox-passthrough-begin` 的 Ebox 节点，便于调用方把焦点、命中测试或几何边界与当前透传目标对齐。
+
+**返回。** 锚定的 Ebox 节点。
+
+**错误。** SESSION 不是透传会话时报 `error→ ebox-input-error`。
+
+**示例。** `(ebox-node-bounds (ebox-passthrough-session-node session))`
+
+**参见。** `ebox-passthrough-begin`、`ebox-input-session-node`。
+
 #### Variable: etaf-cursor-follows-input-modality
 
 已挂载画布在指针点击之后是否隐藏光标。

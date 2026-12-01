@@ -39,6 +39,15 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | Variable | Purpose |
 | --- | --- |
 | [`etaf-direction-scheme`](keyboard.md#variable-etaf-direction-scheme) | Direction scheme of the key layer: `arrows` (default) or `vim`. |
+| [`etaf-key-region-select`](keyboard.md#variable-etaf-key-region-select) | Key sequence entering ETAF region selection (`"M-g"` by default, or nil). |
+| [`etaf-key-help-open`](keyboard.md#variable-etaf-key-help-open) | Key sequence opening read-only in-buffer `etaf-help` (`"?"` by default, or nil). |
+| [`etaf-key-direction-scheme-overrides`](keyboard.md#variable-etaf-key-direction-scheme-overrides) | Per-app `(APP-ID . SCHEME)` overrides for `etaf-direction-scheme`. |
+| [`etaf-key-vim-conflict-policy`](keyboard.md#variable-etaf-key-vim-conflict-policy) | Policy when `vim` direction letters collide with app `:keys` (`app-wins`, `fallback-arrows`, `vim-wins` or `strict`). |
+| [`etaf-key-control-directions`](keyboard.md#variable-etaf-key-control-directions) | Whether `C-n`/`C-p`/`C-b`/`C-f` route through `etaf-direction` when unbound (default `t`). |
+| [`etaf-key-boundary-policy`](keyboard.md#variable-etaf-key-boundary-policy) | Behavior at region edges during directional movement (`release` or `hold`). |
+| [`etaf-key-edit-submit`](keyboard.md#variable-etaf-key-edit-submit) | Key sequence submitting an active `etaf-text-input` session (default `"C-c C-c"`). |
+| [`etaf-key-edit-cancel`](keyboard.md#variable-etaf-key-edit-cancel) | Key sequence cancelling an active `etaf-text-input` session (default `"C-c C-k"`). |
+| [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | Provider functions supplying extra command candidates to `etaf-palette`. |
 | [`etaf-help-view-function`](keyboard.md#variable-etaf-help-view-function) | Optional in-buffer modal help renderer; nil uses the core presentation. |
 | [`ebox-buffer-mode-map`](keyboard.md#variable-ebox-buffer-mode-map) | Keymap of mounted Ebox buffers: scrolling, focus navigation and activation. |
 

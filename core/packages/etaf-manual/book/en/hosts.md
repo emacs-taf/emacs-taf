@@ -353,35 +353,19 @@ Make a container's focus stops one stop of the enclosing navigation.
 
 **See also.** the [Focus](focus.md) chapter.
 
-#### Property: :key-scope
-
-A non-modal keyboard boundary for a nested application or pane.
-
-**Arguments.** `local` enables the boundary; nil leaves the Host transparent to keyboard scope resolution.
-
-**Semantics.** While focus, or the point fallback when no focus exists, is inside the Host, the nearest local or modal boundary contains keys, dismissal, direction and edge navigation, regions, help preparation and palette controls. Unbound printing keys and unhandled Escape do not invoke enclosing Host or buffer actions. Native editing retains its keys. Moving point outside a still-focused local subtree does not change ownership; a real focus change does. Pointer actions and explicit focus or region jumps can leave a local boundary. A dismissal callback can explicitly focus the enclosing application without disposing the nested application; a region on the same Host remembers its eligible entry control.
-
-**Returns.** This property configures resolution; it has no separate result or focus state.
-
-**Errors.** Unsupported values signal `error→ etaf-renderer-error`.
-
-**Example.** `(column :key-scope 'local :on-dismiss (lambda () (etaf-focus nil 'toolbar)) ...)`
-
-**See also.** `:focus-scope`, `:region`, `:on-dismiss`, [Keyboard interaction](keyboard.md).
-
 #### Property: :focus-scope
 
-Confine keyboard operation to a subtree.
+Confine keyboard operation to a subtree, either as a non-modal local boundary or a modal focus trap.
 
-**Arguments.** nil or `modal`. The default is nil.
+**Arguments.** nil, `local` or `modal`. The default is nil.
 
-**Semantics.** While a `modal` Host is visible, Tab, arrows and `:keys` resolve inside it first; the innermost visible modal scope wins. Outer `:keys` are unreachable, and printing keys that nothing inside the scope binds are ignored instead of reaching the buffer's keymaps. This is how a dialog keeps focus while it is open.
+**Semantics.** `local` establishes a non-modal keyboard boundary for a nested application or pane: while focus (or the point fallback when no focus exists) is inside the Host, the nearest `local` or `modal` boundary contains `:keys`, `:on-dismiss`, `:on-direction`, `:on-help-open`, Tab, direction and edge navigation, regions, help and palette controls; unbound printing keys and unhandled Escape are ignored rather than invoking enclosing Host or buffer actions. Moving point outside a still-focused `local` subtree does not transfer ownership, while pointer actions and explicit focus or region jumps may leave it. `modal` adds a full focus trap: while a `modal` Host is visible, Tab, arrows and `:keys` resolve inside the innermost visible modal scope first and outer keys remain unreachable.
 
-**Example.** `(box :focus-scope 'modal :role "dialog" ...)`
+**Example.** `(column :focus-scope 'local :on-dismiss (lambda () (etaf-focus nil 'toolbar)) ...)` or `(box :focus-scope 'modal :role "dialog" ...)`
 
-**Errors.** `error→ etaf-renderer-error` when the value is not nil or `modal`.
+**Errors.** `error→ etaf-renderer-error` when the value is not nil, `local` or `modal`.
 
-**See also.** the [Focus](focus.md) and [Keyboard](keyboard.md) chapters.
+**See also.** `:region`, `:on-dismiss`, the [Focus](focus.md) and [Keyboard](keyboard.md) chapters.
 
 #### Property: :region
 
@@ -704,6 +688,18 @@ Return the first live buffer position of a Host.
 **Example.** `(goto-char (etaf-host-ref-position runtime 'message-log))` moves point to a log's first line.
 
 **See also.** `etaf-host-ref-at`, which maps a position back to a reference.
+
+#### Function: etaf-host-ref-geometry (runtime host-ref)
+
+Return the committed layout geometry plist of HOST-REF in mounted RUNTIME.
+
+**Arguments.** RUNTIME is a mounted Runtime. HOST-REF is an explicit reference registered in it.
+
+**Semantics.** Returns `(:x PX :y ROW :width PX :height ROWS)` directly from the retained Ebox layout tree without reading buffer text, so it works identically in both text mode and zero-byte exclusive GPU mode. When HOST-REF names a `text` leaf without its own box geometry, it falls back to the enclosing parent box.
+
+**Returns.** A geometry plist, or nil when HOST-REF is absent or not laid out.
+
+**See also.** `etaf-host-ref-bounds`, `etaf-host-ref-size`, `etaf-gpu-info`.
 
 ### Reading geometry
 

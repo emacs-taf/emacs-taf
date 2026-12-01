@@ -98,6 +98,8 @@ package.el 安装一个包时，会把这些标记收集进这个包的 autoload
 (require 'package)
 (add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/") t)
 (package-initialize)
+(unless (package-installed-p 'etaf-install)
+  (package-refresh-contents))
 
 (use-package etaf-install
   :ensure t
