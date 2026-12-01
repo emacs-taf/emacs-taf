@@ -253,6 +253,9 @@ typedef struct {
 	egfx_surface_t *surf;
 	const egfx_host_api_t *host;
 	d2_gl_t fn;
+#ifdef __APPLE__
+	egfx_mtl_2d_t *mtl;
+#endif
 	egfx_pmutex_t mu;
 
 	GLuint vao;
@@ -968,6 +971,20 @@ d2_rasterize_ascii_fallback (const char *utf8, float phys_size,
    ------------------------------------------------------------------------- */
 
 static void
+d2_atlas_clear_gl_tex (d2_state_t *st)
+{
+	if (!st->atlas_tex)
+		return;
+	size_t bytes = (size_t) D2_ATLAS_SIZE * (size_t) D2_ATLAS_SIZE * 4u;
+	uint8_t *zeros = calloc(1, bytes);
+	st->fn.glBindTexture(D_TEXTURE_2D, st->atlas_tex);
+	st->fn.glPixelStorei(D_UNPACK_ALIGNMENT, 1);
+	st->fn.glTexImage2D(D_TEXTURE_2D, 0, D_RGBA8, D2_ATLAS_SIZE, D2_ATLAS_SIZE, 0,
+	                    D_RGBA, D_UNSIGNED_BYTE, zeros);
+	free(zeros);
+}
+
+static void
 d2_atlas_reset (d2_state_t *st)
 {
 	for (int i = 0; i < D2_ATLAS_HASH_CAP; i++) {
@@ -982,11 +999,22 @@ d2_atlas_reset (d2_state_t *st)
 	st->atlas_shelf_h = 0;
 	st->atlas_count = 0;
 	st->atlas_epoch++;
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_2d_atlas_reset(st->mtl);
+		return;
+	}
+#endif
+	d2_atlas_clear_gl_tex(st);
 }
 
 static void
 d2_atlas_ensure_tex (d2_state_t *st)
 {
+#ifdef __APPLE__
+	if (st->mtl)
+		return;
+#endif
 	if (st->atlas_tex)
 		return;
 	st->fn.glGenTextures(1, &st->atlas_tex);
@@ -995,9 +1023,7 @@ d2_atlas_ensure_tex (d2_state_t *st)
 	st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_MAG_FILTER, D_LINEAR);
 	st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_WRAP_S, D_CLAMP_TO_EDGE);
 	st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_WRAP_T, D_CLAMP_TO_EDGE);
-	st->fn.glPixelStorei(D_UNPACK_ALIGNMENT, 1);
-	st->fn.glTexImage2D(D_TEXTURE_2D, 0, D_RGBA8, D2_ATLAS_SIZE, D2_ATLAS_SIZE, 0,
-	                    D_RGBA, D_UNSIGNED_BYTE, NULL);
+	d2_atlas_clear_gl_tex(st);
 	st->atlas_cx = 1;
 	st->atlas_cy = 1;
 	st->atlas_shelf_h = 0;
@@ -1042,25 +1068,32 @@ d2_atlas_get (d2_state_t *st, const char *text, const char *family,
 	/* Reset atlas if load > 70% or shelf overflows. */
 	if (st->atlas_count >= (D2_ATLAS_HASH_CAP * 7) / 10)
 		d2_atlas_reset(st);
-	if (st->atlas_cx + rw + 1 >= D2_ATLAS_SIZE) {
+	if (st->atlas_cx + rw + 2 >= D2_ATLAS_SIZE) {
 		st->atlas_cx = 1;
-		st->atlas_cy += st->atlas_shelf_h + 1;
+		st->atlas_cy += st->atlas_shelf_h + 2;
 		st->atlas_shelf_h = 0;
 	}
-	if (st->atlas_cy + rh + 1 >= D2_ATLAS_SIZE) {
+	if (st->atlas_cy + rh + 2 >= D2_ATLAS_SIZE) {
 		d2_atlas_reset(st);
 	}
 
 	int ax = st->atlas_cx;
 	int ay = st->atlas_cy;
-	st->atlas_cx += rw + 1;
+	st->atlas_cx += rw + 2;
 	if (rh > st->atlas_shelf_h)
 		st->atlas_shelf_h = rh;
 
-	st->fn.glBindTexture(D_TEXTURE_2D, st->atlas_tex);
-	st->fn.glPixelStorei(D_UNPACK_ALIGNMENT, 1);
-	st->fn.glTexSubImage2D(D_TEXTURE_2D, 0, ax, ay, rw, rh,
-	                       D_RGBA, D_UNSIGNED_BYTE, rgba);
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_2d_atlas_upload(st->mtl, ax, ay, rw, rh, rgba);
+	} else
+#endif
+	{
+		st->fn.glBindTexture(D_TEXTURE_2D, st->atlas_tex);
+		st->fn.glPixelStorei(D_UNPACK_ALIGNMENT, 1);
+		st->fn.glTexSubImage2D(D_TEXTURE_2D, 0, ax, ay, rw, rh,
+		                       D_RGBA, D_UNSIGNED_BYTE, rgba);
+	}
 	free(rgba);
 
 	d2_atlas_entry_t *slot = NULL;
@@ -1144,20 +1177,37 @@ d2_get_image_tex (d2_state_t *st, const d2_image_t *img)
 
 	d2_img_cache_t *slot = &st->img_cache[victim];
 	if (slot->used) {
-		if (slot->tex) st->fn.glDeleteTextures(1, &slot->tex);
+#ifdef __APPLE__
+		if (st->mtl) {
+			if (slot->tex) egfx_mtl_2d_img_destroy(st->mtl, slot->tex);
+		} else
+#endif
+		{
+			if (slot->tex) st->fn.glDeleteTextures(1, &slot->tex);
+		}
 		free(slot->path);
 		memset(slot, 0, sizeof *slot);
 	}
-	st->fn.glGenTextures(1, &slot->tex);
-	st->fn.glBindTexture(D_TEXTURE_2D, slot->tex);
-	st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_MIN_FILTER, D_LINEAR);
-	st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_MAG_FILTER, D_LINEAR);
-	st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_WRAP_S, D_CLAMP_TO_EDGE);
-	st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_WRAP_T, D_CLAMP_TO_EDGE);
-	st->fn.glPixelStorei(D_UNPACK_ALIGNMENT, 1);
-	st->fn.glTexImage2D(D_TEXTURE_2D, 0, D_RGBA8, iw, ih, 0,
-	                    D_RGBA, D_UNSIGNED_BYTE, pixels);
-	free(decoded);
+#ifdef __APPLE__
+	if (st->mtl) {
+		slot->tex = egfx_mtl_2d_img_create(st->mtl, iw, ih, pixels);
+		free(decoded);
+		if (!slot->tex)
+			return NULL;
+	} else
+#endif
+	{
+		st->fn.glGenTextures(1, &slot->tex);
+		st->fn.glBindTexture(D_TEXTURE_2D, slot->tex);
+		st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_MIN_FILTER, D_LINEAR);
+		st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_MAG_FILTER, D_LINEAR);
+		st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_WRAP_S, D_CLAMP_TO_EDGE);
+		st->fn.glTexParameteri(D_TEXTURE_2D, D_TEXTURE_WRAP_T, D_CLAMP_TO_EDGE);
+		st->fn.glPixelStorei(D_UNPACK_ALIGNMENT, 1);
+		st->fn.glTexImage2D(D_TEXTURE_2D, 0, D_RGBA8, iw, ih, 0,
+		                    D_RGBA, D_UNSIGNED_BYTE, pixels);
+		free(decoded);
+	}
 
 	slot->is_rgba = img->is_rgba;
 	slot->hash = img->hash;
@@ -1924,13 +1974,30 @@ d2_create (egfx_surface_t *surf, const egfx_host_api_t *host,
            const egfx_gpu_desc_t *gpu, const char *init_args)
 {
 	(void) init_args;
-	if (!gpu || !gpu->gl_get_proc_address)
+	if (!gpu)
 		return NULL;
 	d2_state_t *st = calloc(1, sizeof *st);
 	if (!st) return NULL;
 	st->surf = surf;
 	st->host = host;
 	egfx_pmutex_init(&st->mu);
+
+#ifdef __APPLE__
+	if (gpu->api == EGFX_GPU_METAL && gpu->metal_device && gpu->metal_layer) {
+		st->mtl = egfx_mtl_2d_create(gpu->metal_device, gpu->metal_layer, k_font8x8);
+		if (!st->mtl) {
+			egfx_pmutex_destroy(&st->mu);
+			free(st);
+			return NULL;
+		}
+		return st;
+	}
+#endif
+	if (!gpu->gl_get_proc_address) {
+		egfx_pmutex_destroy(&st->mu);
+		free(st);
+		return NULL;
+	}
 
 #define LD(name) \
 	do { \
@@ -2004,6 +2071,12 @@ d2_upload_shape_tex (d2_state_t *st, const float *packed, int count)
 {
 	const d2_gl_t *fn = &st->fn;
 	st->draw_instance_count = count;
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_2d_upload_shapes(st->mtl, packed, count);
+		return;
+	}
+#endif
 	if (count <= 0 || !packed)
 		return;
 	if (!st->draw_tex) {
@@ -2054,6 +2127,14 @@ d2_upload_group_tex (d2_state_t *st, const d2_world_xform_t *groups, int count)
 			dst[4] = 0.0f; dst[5] = 0.0f; dst[6] = 0.0f; dst[7] = 0.0f;
 		}
 	}
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_2d_upload_groups(st->mtl, buf, count);
+		if (buf != stack_buf)
+			free(buf);
+		return;
+	}
+#endif
 	if (!st->group_tex) {
 		fn->glGenTextures(1, &st->group_tex);
 		fn->glBindTexture(D_TEXTURE_2D, st->group_tex);
@@ -2081,6 +2162,10 @@ d2_upload_group_tex (d2_state_t *st, const d2_world_xform_t *groups, int count)
 static void
 d2_ensure_identity_group_tex (d2_state_t *st)
 {
+#ifdef __APPLE__
+	if (st->mtl)
+		return;
+#endif
 	if (st->group_tex)
 		return;
 	d2_world_xform_t id = { 0.0f, 0.0f, 1.0f, 1.0f, false, {0,0,0,0}, 0, true };
@@ -2091,7 +2176,14 @@ static void
 d2_draw_shapes_slice (d2_state_t *st, int phys_w, int phys_h, float scale,
                       int base_idx, int count)
 {
-	if (count <= 0 || !st->draw_tex) return;
+	if (count <= 0) return;
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_2d_draw_shapes(st->mtl, phys_w, phys_h, scale, base_idx, count);
+		return;
+	}
+#endif
+	if (!st->draw_tex) return;
 	d2_ensure_identity_group_tex(st);
 	const d2_gl_t *fn = &st->fn;
 	fn->glUseProgram(st->draw_prog);
@@ -2167,6 +2259,19 @@ d2_draw_images_slice (d2_state_t *st, int phys_w, int phys_h, float scale,
 		d2_img_cache_t *entry = d2_get_image_tex(st, im);
 		if (!entry || !entry->tex)
 			continue;
+#ifdef __APPLE__
+		if (st->mtl) {
+			float rect[4] = { wx, wy, ww, wh };
+			float clip[4] = {
+				hc ? c[0] : 0.0f, hc ? c[1] : 0.0f,
+				hc ? c[2] : 0.0f, hc ? c[3] : 0.0f
+			};
+			egfx_mtl_2d_draw_image(st->mtl, entry->tex, phys_w, phys_h, scale,
+			                       rect, im->radius > 0.0f ? im->radius * sc : 0.0f,
+			                       wop, clip);
+			continue;
+		}
+#endif
 		if (!prog_bound) {
 			fn->glUseProgram(st->image_prog);
 			fn->glUniform2f(st->loc_img_res, (float) phys_w, (float) phys_h);
@@ -2261,7 +2366,11 @@ d2_draw_labels_slice (d2_state_t *st, int phys_w, int phys_h, float scale,
 				restarted = true;
 				break;
 			}
-			if (!entry || !st->atlas_tex)
+			bool has_atlas = (st->atlas_tex != 0);
+#ifdef __APPLE__
+			if (st->mtl) has_atlas = true;
+#endif
+			if (!entry || !has_atlas)
 				continue;
 			float lw = (float) entry->phys_w / scale;
 			float lh = (float) entry->phys_h / scale;
@@ -2306,7 +2415,16 @@ d2_draw_labels_slice (d2_state_t *st, int phys_w, int phys_h, float scale,
 			break;
 	}
 
-	if (inst_n <= 0 || !st->atlas_tex)
+	if (inst_n <= 0)
+		return;
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_2d_draw_labels(st->mtl, phys_w, phys_h, scale,
+		                        st->label_inst_buf, inst_n);
+		return;
+	}
+#endif
+	if (!st->atlas_tex)
 		return;
 
 	if (!st->label_tex) {
@@ -2438,6 +2556,12 @@ d2_apply_gl_patches (d2_state_t *st)
 			if (!work[i].valid) continue;
 			int32_t gidx = work[i].gl_idx;
 			if (work[i].kind == D2_SITEM_SHAPE) {
+#ifdef __APPLE__
+				if (st->mtl) {
+					if (gidx >= 0 && gidx < st->draw_instance_count)
+						egfx_mtl_2d_patch_shape_row(st->mtl, gidx, work[i].shape_row);
+				} else
+#endif
 				if (st->draw_tex && gidx >= 0 && gidx < st->draw_instance_count) {
 					if (!bound_draw) {
 						st->fn.glBindTexture(D_TEXTURE_2D, st->draw_tex);
@@ -2703,11 +2827,10 @@ d2_rebuild_scene_gl_cache (d2_state_t *st)
 }
 
 static bool
-d2_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
+d2_render_impl (d2_state_t *st, int fbo, int phys_w, int phys_h,
+                uint8_t *grab_dst_rgba)
 {
-	d2_state_t *st = (d2_state_t *) user;
-	if (!st || !visible || phys_w <= 0 || phys_h <= 0)
-		return false;
+	(void) grab_dst_rgba;
 	const d2_gl_t *fn = &st->fn;
 
 	egfx_surface_state_t ss;
@@ -2736,16 +2859,36 @@ d2_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 				d2_refresh_scene_groups(st);
 		}
 
+		float clear_rgba[4];
+		if (st->draw_has_clear) {
+			clear_rgba[0] = st->draw_clear_rgba[0];
+			clear_rgba[1] = st->draw_clear_rgba[1];
+			clear_rgba[2] = st->draw_clear_rgba[2];
+			clear_rgba[3] = ss.transparent ? st->draw_clear_rgba[3] : 1.0f;
+		} else {
+			clear_rgba[0] = ss.bg_rgba[0];
+			clear_rgba[1] = ss.bg_rgba[1];
+			clear_rgba[2] = ss.bg_rgba[2];
+			clear_rgba[3] = ss.transparent ? 0.0f : ss.bg_rgba[3];
+		}
+
+#ifdef __APPLE__
+		if (st->mtl) {
+			if (!egfx_mtl_2d_begin_frame(st->mtl, phys_w, phys_h, clear_rgba,
+			                             grab_dst_rgba != NULL))
+				return false;
+			for (int bi = 0; bi < st->gl_batch_count; bi++) {
+				const d2_z_batch_t *b = &st->gl_batches[bi];
+				d2_draw_shapes_slice(st, phys_w, phys_h, scale, b->shape_start, b->shape_count);
+				d2_draw_images_slice(st, phys_w, phys_h, scale, st->gl_images, b->image_start, b->image_count, true);
+				d2_draw_labels_slice(st, phys_w, phys_h, scale, st->gl_labels, b->label_start, b->label_count, true);
+			}
+			return egfx_mtl_2d_end_frame(st->mtl, grab_dst_rgba, phys_w, phys_h);
+		}
+#endif
 		fn->glBindFramebuffer(D_FRAMEBUFFER, (GLuint) fbo);
 		fn->glViewport(0, 0, phys_w, phys_h);
-		if (st->draw_has_clear) {
-			fn->glClearColor(st->draw_clear_rgba[0], st->draw_clear_rgba[1],
-			                 st->draw_clear_rgba[2],
-			                 ss.transparent ? st->draw_clear_rgba[3] : 1.0f);
-		} else {
-			fn->glClearColor(ss.bg_rgba[0], ss.bg_rgba[1], ss.bg_rgba[2],
-			                 ss.transparent ? 0.0f : ss.bg_rgba[3]);
-		}
+		fn->glClearColor(clear_rgba[0], clear_rgba[1], clear_rgba[2], clear_rgba[3]);
 		fn->glClear(D_COLOR_BUFFER_BIT);
 		fn->glEnable(D_BLEND);
 		fn->glBlendFuncSeparate(D_SRC_ALPHA, D_ONE_MINUS_SRC_ALPHA,
@@ -2762,7 +2905,7 @@ d2_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 		return true;
 	}
 
-	/* Immediate draw-list mode (with GL-side cached images & labels) */
+	/* Immediate draw-list mode (with GPU-side cached images & labels) */
 	float *shape_copy = NULL;
 	int shape_n = 0;
 	d2_label_t *new_labels = NULL;
@@ -2829,10 +2972,15 @@ d2_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 				free(packed);
 			}
 		} else {
-			st->draw_instance_count = 0;
+			d2_upload_shape_tex(st, NULL, 0);
 		}
 		free(shape_copy);
-		if (!st->group_tex || st->uploaded_scene_mode) {
+		bool need_id_grp = (!st->group_tex || st->uploaded_scene_mode);
+#ifdef __APPLE__
+		if (st->mtl)
+			need_id_grp = st->uploaded_scene_mode;
+#endif
+		if (need_id_grp) {
 			d2_world_xform_t id = { 0.0f, 0.0f, 1.0f, 1.0f, false, {0,0,0,0}, 0, true };
 			d2_upload_group_tex(st, &id, 1);
 		}
@@ -2842,16 +2990,33 @@ d2_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 		egfx_pmutex_unlock(&st->mu);
 	}
 
+	float clear_rgba[4];
+	if (st->draw_has_clear) {
+		clear_rgba[0] = st->draw_clear_rgba[0];
+		clear_rgba[1] = st->draw_clear_rgba[1];
+		clear_rgba[2] = st->draw_clear_rgba[2];
+		clear_rgba[3] = ss.transparent ? st->draw_clear_rgba[3] : 1.0f;
+	} else {
+		clear_rgba[0] = ss.bg_rgba[0];
+		clear_rgba[1] = ss.bg_rgba[1];
+		clear_rgba[2] = ss.bg_rgba[2];
+		clear_rgba[3] = ss.transparent ? 0.0f : ss.bg_rgba[3];
+	}
+
+#ifdef __APPLE__
+	if (st->mtl) {
+		if (!egfx_mtl_2d_begin_frame(st->mtl, phys_w, phys_h, clear_rgba,
+		                             grab_dst_rgba != NULL))
+			return false;
+		d2_draw_shapes_slice(st, phys_w, phys_h, scale, 0, st->draw_instance_count);
+		d2_draw_images_slice(st, phys_w, phys_h, scale, st->gl_imm_images, 0, st->gl_imm_image_count, false);
+		d2_draw_labels_slice(st, phys_w, phys_h, scale, st->gl_imm_labels, 0, st->gl_imm_label_count, false);
+		return egfx_mtl_2d_end_frame(st->mtl, grab_dst_rgba, phys_w, phys_h);
+	}
+#endif
 	fn->glBindFramebuffer(D_FRAMEBUFFER, (GLuint) fbo);
 	fn->glViewport(0, 0, phys_w, phys_h);
-	if (st->draw_has_clear) {
-		fn->glClearColor(st->draw_clear_rgba[0], st->draw_clear_rgba[1],
-		                 st->draw_clear_rgba[2],
-		                 ss.transparent ? st->draw_clear_rgba[3] : 1.0f);
-	} else {
-		fn->glClearColor(ss.bg_rgba[0], ss.bg_rgba[1], ss.bg_rgba[2],
-		                 ss.transparent ? 0.0f : ss.bg_rgba[3]);
-	}
+	fn->glClearColor(clear_rgba[0], clear_rgba[1], clear_rgba[2], clear_rgba[3]);
 	fn->glClear(D_COLOR_BUFFER_BIT);
 	fn->glEnable(D_BLEND);
 	fn->glBlendFuncSeparate(D_SRC_ALPHA, D_ONE_MINUS_SRC_ALPHA,
@@ -2864,6 +3029,28 @@ d2_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 
 	fn->glBindVertexArray(0);
 	return true;
+}
+
+static bool
+d2_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
+{
+	d2_state_t *st = (d2_state_t *) user;
+	if (!st || !visible || phys_w <= 0 || phys_h <= 0)
+		return false;
+	return d2_render_impl(st, fbo, phys_w, phys_h, NULL);
+}
+
+static bool
+d2_grab_rgba (void *user, int w, int h, uint8_t *dst_rgba)
+{
+	d2_state_t *st = (d2_state_t *) user;
+	if (!st || !dst_rgba || w <= 0 || h <= 0)
+		return false;
+#ifdef __APPLE__
+	if (st->mtl)
+		return d2_render_impl(st, 0, w, h, dst_rgba);
+#endif
+	return false;
 }
 
 /* -------------------------------------------------------------------------
@@ -3447,22 +3634,34 @@ d2_destroy (void *user)
 	d2_state_t *st = (d2_state_t *) user;
 	if (!st) return;
 	d2_atlas_reset(st);
-	if (st->atlas_tex) st->fn.glDeleteTextures(1, &st->atlas_tex);
-	for (int i = 0; i < D2_IMG_CACHE_CAP; i++) {
-		if (st->img_cache[i].used) {
-			if (st->img_cache[i].tex) st->fn.glDeleteTextures(1, &st->img_cache[i].tex);
-			free(st->img_cache[i].path);
+#ifdef __APPLE__
+	if (st->mtl) {
+		for (int i = 0; i < D2_IMG_CACHE_CAP; i++) {
+			if (st->img_cache[i].used)
+				free(st->img_cache[i].path);
 		}
+		egfx_mtl_2d_destroy(st->mtl);
+		st->mtl = NULL;
+	} else
+#endif
+	{
+		if (st->atlas_tex) st->fn.glDeleteTextures(1, &st->atlas_tex);
+		for (int i = 0; i < D2_IMG_CACHE_CAP; i++) {
+			if (st->img_cache[i].used) {
+				if (st->img_cache[i].tex) st->fn.glDeleteTextures(1, &st->img_cache[i].tex);
+				free(st->img_cache[i].path);
+			}
+		}
+		if (st->draw_tex) st->fn.glDeleteTextures(1, &st->draw_tex);
+		if (st->group_tex) st->fn.glDeleteTextures(1, &st->group_tex);
+		if (st->label_tex) st->fn.glDeleteTextures(1, &st->label_tex);
+		if (st->font_tex) st->fn.glDeleteTextures(1, &st->font_tex);
+		if (st->draw_prog) st->fn.glDeleteProgram(st->draw_prog);
+		if (st->label_prog) st->fn.glDeleteProgram(st->label_prog);
+		if (st->image_prog) st->fn.glDeleteProgram(st->image_prog);
+		if (st->vao) st->fn.glDeleteVertexArrays(1, &st->vao);
 	}
-	if (st->draw_tex) st->fn.glDeleteTextures(1, &st->draw_tex);
-	if (st->group_tex) st->fn.glDeleteTextures(1, &st->group_tex);
-	if (st->label_tex) st->fn.glDeleteTextures(1, &st->label_tex);
 	free(st->label_inst_buf);
-	if (st->font_tex) st->fn.glDeleteTextures(1, &st->font_tex);
-	if (st->draw_prog) st->fn.glDeleteProgram(st->draw_prog);
-	if (st->label_prog) st->fn.glDeleteProgram(st->label_prog);
-	if (st->image_prog) st->fn.glDeleteProgram(st->image_prog);
-	if (st->vao) st->fn.glDeleteVertexArrays(1, &st->vao);
 
 	d2_scene_clear_locked(st);
 	free(st->items);
@@ -3492,5 +3691,6 @@ const egfx_provider_vtable_t egfx_provider_2d_vtable = {
 	.render       = d2_render,
 	.needs_redraw = d2_needs_redraw,
 	.call         = d2_call,
+	.grab_rgba    = d2_grab_rgba,
 	.destroy      = d2_destroy,
 };

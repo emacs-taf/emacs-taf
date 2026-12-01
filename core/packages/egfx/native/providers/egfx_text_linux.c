@@ -68,6 +68,7 @@ typedef struct {
 	void  (*pango_cairo_context_set_font_options)(void *, const void *);
 	void  (*pango_context_set_round_glyph_positions)(void *, int);
 	void *(*pango_layout_new)(void *);
+	void *(*pango_layout_get_context)(void *);
 	void *(*pango_cairo_create_layout)(void *);
 	void  (*pango_cairo_update_layout)(void *, void *);
 	void  (*pango_cairo_show_layout)(void *, void *);
@@ -100,6 +101,7 @@ typedef struct {
 	void  (*cairo_move_to)(void *, double, double);
 	void  (*cairo_rectangle)(void *, double, double, double, double);
 	void  (*cairo_fill)(void *);
+	void  (*cairo_set_font_options)(void *, const void *);
 	void *(*cairo_font_options_create)(void);
 	void  (*cairo_font_options_set_antialias)(void *, int);
 	void  (*cairo_font_options_set_hint_style)(void *, int);
@@ -174,6 +176,7 @@ lx_media_init_locked (void)
 	LSYM(g_lxm.lib_pango, pango_font_map_create_context, "pango_font_map_create_context");
 	LSYM(g_lxm.lib_pango, pango_context_set_round_glyph_positions, "pango_context_set_round_glyph_positions");
 	LSYM(g_lxm.lib_pango, pango_layout_new, "pango_layout_new");
+	LSYM(g_lxm.lib_pango, pango_layout_get_context, "pango_layout_get_context");
 	LSYM(g_lxm.lib_pango, pango_font_description_new, "pango_font_description_new");
 	LSYM(g_lxm.lib_pango, pango_font_description_set_family, "pango_font_description_set_family");
 	LSYM(g_lxm.lib_pango, pango_font_description_set_absolute_size, "pango_font_description_set_absolute_size");
@@ -203,6 +206,7 @@ lx_media_init_locked (void)
 	LSYM(g_lxm.lib_cairo, cairo_move_to, "cairo_move_to");
 	LSYM(g_lxm.lib_cairo, cairo_rectangle, "cairo_rectangle");
 	LSYM(g_lxm.lib_cairo, cairo_fill, "cairo_fill");
+	LSYM(g_lxm.lib_cairo, cairo_set_font_options, "cairo_set_font_options");
 	LSYM(g_lxm.lib_cairo, cairo_font_options_create, "cairo_font_options_create");
 	LSYM(g_lxm.lib_cairo, cairo_font_options_set_antialias, "cairo_font_options_set_antialias");
 	LSYM(g_lxm.lib_cairo, cairo_font_options_set_hint_style, "cairo_font_options_set_hint_style");
@@ -419,7 +423,9 @@ egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family,
 	g_lxm.pango_layout_get_extents(mlayout, &ink, &log);
 	double typo_w = (double) log.width / (double) LX_PANGO_SCALE;
 	double typo_h = (double) log.height / (double) LX_PANGO_SCALE;
+	double ink_left = (double) ink.x / (double) LX_PANGO_SCALE;
 	double ink_right = (double) (ink.x + ink.width) / (double) LX_PANGO_SCALE;
+	double left_extra = ink_left < 0.0 ? -ink_left : 0.0;
 	double asc = g_lxm.pango_layout_get_baseline
 		? ((double) g_lxm.pango_layout_get_baseline(mlayout) / (double) LX_PANGO_SCALE)
 		: (typo_h * 0.80);
@@ -428,7 +434,7 @@ egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family,
 
 	const double pad = 2.0;
 	double max_w = typo_w > ink_right ? typo_w : ink_right;
-	int w = (int) ceil(max_w + pad * 2.0);
+	int w = (int) ceil(left_extra + max_w + pad * 2.0);
 	int h = (int) ceil(typo_h + pad * 2.0);
 	if (w < 1) w = 1;
 	if (h < 1) h = 1;
@@ -437,6 +443,8 @@ egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family,
 
 	void *surf = g_lxm.cairo_image_surface_create(LX_CAIRO_FORMAT_ARGB32, w, h);
 	void *cr = surf ? g_lxm.cairo_create(surf) : NULL;
+	if (cr && g_lxm.font_opts && g_lxm.cairo_set_font_options)
+		g_lxm.cairo_set_font_options(cr, g_lxm.font_opts);
 	void *layout = cr ? g_lxm.pango_cairo_create_layout(cr) : NULL;
 	if (!surf || !cr || !layout) {
 		if (layout) g_lxm.g_object_unref(layout);
@@ -447,25 +455,38 @@ egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family,
 		return false;
 	}
 
+	/* Keep rasterization PangoContext identical to measure_ctx so hinted/rounded
+	   glyph advances never exceed the measured surface width on long lines. */
+	if (g_lxm.pango_layout_get_context) {
+		void *lctx = g_lxm.pango_layout_get_context(layout);
+		if (lctx) {
+			if (g_lxm.pango_cairo_context_set_resolution)
+				g_lxm.pango_cairo_context_set_resolution(lctx, 96.0);
+			if (g_lxm.pango_context_set_round_glyph_positions)
+				g_lxm.pango_context_set_round_glyph_positions(lctx, 0);
+			if (g_lxm.font_opts && g_lxm.pango_cairo_context_set_font_options)
+				g_lxm.pango_cairo_context_set_font_options(lctx, g_lxm.font_opts);
+		}
+	}
 	g_lxm.pango_layout_set_font_description(layout, desc);
 	g_lxm.pango_layout_set_text(layout, utf8, -1);
 	if (g_lxm.pango_cairo_update_layout)
 		g_lxm.pango_cairo_update_layout(cr, layout);
 
 	g_lxm.cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);
-	g_lxm.cairo_move_to(cr, pad, pad);
+	g_lxm.cairo_move_to(cr, pad + left_extra, pad);
 	g_lxm.pango_cairo_show_layout(cr, layout);
 
 	double thick = size_px >= 24.0f ? 2.0 : 1.0;
 	if (flags & EGFX_TEXT_UNDERLINE) {
 		double uy = pad + asc + fmax(1.5, dsc * 0.45);
 		if (uy + thick > (double) h) uy = fmax(0.0, (double) h - thick);
-		g_lxm.cairo_rectangle(cr, pad, uy, typo_w, thick);
+		g_lxm.cairo_rectangle(cr, pad + left_extra, uy, typo_w, thick);
 		g_lxm.cairo_fill(cr);
 	}
 	if (flags & EGFX_TEXT_STRIKE) {
 		double sy = pad + asc - asc * 0.34;
-		g_lxm.cairo_rectangle(cr, pad, sy, typo_w, thick);
+		g_lxm.cairo_rectangle(cr, pad + left_extra, sy, typo_w, thick);
 		g_lxm.cairo_fill(cr);
 	}
 

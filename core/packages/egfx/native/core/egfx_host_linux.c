@@ -1,15 +1,17 @@
 /* egfx_host_linux.c --- Native Linux GPU host (X11 & Wayland) for egfx  -*- c-file-style: "linux" -*-
 
    Zero -dev header dependencies: dynamically resolves libX11, libXext,
-   libEGL/libGLX, libwayland-client, libwayland-egl, and in-process GTK3/GDK3
-   symbols at runtime.
+   libEGL/libOpenGL (GLVND), libwayland-client, libwayland-egl, and in-process
+   GTK4/GTK3 (GDK4/GDK3) symbols at runtime.
 
    Supports:
    - X11 (classic X11 Emacs and PGTK Emacs on X11): outer clip Window + inner
      GL Window for undistorted partial scrolling, XShape input pass-through and
-     bounding hole-punching, EGL (with GLX fallback) on a dedicated render thread.
-   - Wayland (native PGTK Emacs): desynchronized wl_subsurface + wl_egl_window +
-     EGL on a dedicated render thread with empty input wl_region for pass-through.
+     bounding hole-punching, EGL on a dedicated render thread.
+   - Wayland (native PGTK Emacs, GTK3 or GTK4): desynchronized wl_subsurface +
+     wl_egl_window + EGL on a dedicated render thread with empty input wl_region
+     for pass-through, using modern `wl_proxy_marshal_flags' with automatic
+     fallback to legacy `wl_proxy_marshal*' on older libwayland-client.
 
    Copyright (C) 2026  ETAF contributors
 
@@ -186,8 +188,9 @@ struct wl_registry_listener {
 
 typedef struct {
 	int loaded;
+	bool is_gtk4;
 	void *x11, *xext, *egl, *gl, *wl_client, *wl_egl;
-	void *gtk, *gdk, *glib, *gobject;
+	void *gtk4, *gtk, *gdk, *glib, *gobject, *gio;
 
 	Display *(*XOpenDisplay)(const char *);
 	int (*XCloseDisplay)(Display *);
@@ -235,25 +238,45 @@ typedef struct {
 	EGLBoolean (*eglSwapInterval)(EGLDisplay, EGLint);
 	void *(*eglGetProcAddress)(const char *);
 
-	GList *(*gtk_window_list_toplevels)(void);
+	/* Shared GTK3/GTK4 symbols */
 	const char *(*gtk_window_get_title)(void *);
 	int (*gtk_widget_get_visible)(void *);
+	int (*gtk_window_is_active)(void *);
+	const char *(*g_type_name)(uintptr_t);
+	void (*g_object_unref)(void *);
+	struct wl_display *(*gdk_wayland_display_get_wl_display)(void *);
+
+	/* GTK3 / GDK3 symbols */
+	GList *(*gtk_window_list_toplevels)(void);
 	int (*gtk_widget_get_allocated_width)(void *);
 	int (*gtk_widget_get_allocated_height)(void *);
 	void *(*gtk_widget_get_window)(void *);
-	int (*gtk_window_is_active)(void *);
 	void *(*gdk_window_get_display)(void *);
 	int (*gdk_window_get_scale_factor)(void *);
 	void (*g_list_free)(GList *);
-	const char *(*g_type_name)(uintptr_t);
 	unsigned long (*gdk_x11_window_get_xid)(void *);
-	struct wl_display *(*gdk_wayland_display_get_wl_display)(void *);
 	struct wl_proxy *(*gdk_wayland_window_get_wl_surface)(void *);
+
+	/* GTK4 / GDK4 / GListModel symbols */
+	void *(*gtk_window_get_toplevels)(void);
+	unsigned int (*g_list_model_get_n_items)(void *);
+	void *(*g_list_model_get_item)(void *, unsigned int);
+	int (*gtk_widget_get_width)(void *);
+	int (*gtk_widget_get_height)(void *);
+	void *(*gtk_native_get_surface)(void *);
+	void *(*gdk_surface_get_display)(void *);
+	int (*gdk_surface_get_scale_factor)(void *);
+	unsigned long (*gdk_x11_surface_get_xid)(void *);
+	struct wl_proxy *(*gdk_wayland_surface_get_wl_surface)(void *);
 
 	int (*wl_display_roundtrip)(struct wl_display *);
 	int (*wl_display_flush)(struct wl_display *);
 	int (*wl_proxy_add_listener)(struct wl_proxy *, void (**)(void), void *);
 	void (*wl_proxy_destroy)(struct wl_proxy *);
+	uint32_t (*wl_proxy_get_version)(struct wl_proxy *);
+	struct wl_proxy *(*wl_proxy_marshal_flags)(
+		struct wl_proxy *, uint32_t, const struct wl_interface *,
+		uint32_t, uint32_t, ...);
 	void (*wl_proxy_marshal)(struct wl_proxy *, uint32_t, ...);
 	struct wl_proxy *(*wl_proxy_marshal_constructor)(
 		struct wl_proxy *, uint32_t, const struct wl_interface *, ...);
@@ -270,6 +293,8 @@ typedef struct {
 	void (*wl_egl_window_resize)(struct wl_egl_window *, int, int, int, int);
 	void (*wl_egl_window_destroy)(struct wl_egl_window *);
 } egfx_lx_libs_t;
+
+#define LX_WL_MARSHAL_FLAG_DESTROY (1u << 0)
 
 static egfx_lx_libs_t g_lx;
 
@@ -294,13 +319,15 @@ lx_ensure_libs (void)
 	static const char *const x11_n[]  = { "libX11.so.6", "libX11.so", NULL };
 	static const char *const xext_n[] = { "libXext.so.6", "libXext.so", NULL };
 	static const char *const egl_n[]  = { "libEGL.so.1", "libEGL.so", NULL };
-	static const char *const gl_n[]   = { "libGL.so.1", "libOpenGL.so.0", "libGL.so", NULL };
+	static const char *const gl_n[]   = { "libOpenGL.so.0", "libGL.so.1", "libGL.so", NULL };
 	static const char *const wl_n[]   = { "libwayland-client.so.0", "libwayland-client.so", NULL };
 	static const char *const wleg_n[] = { "libwayland-egl.so.1", "libwayland-egl.so", NULL };
+	static const char *const gtk4_n[] = { "libgtk-4.so.1", "libgtk-4.so", NULL };
 	static const char *const gtk_n[]  = { "libgtk-3.so.0", "libgtk-3.so", NULL };
 	static const char *const gdk_n[]  = { "libgdk-3.so.0", "libgdk-3.so", NULL };
 	static const char *const glb_n[]  = { "libglib-2.0.so.0", "libglib-2.0.so", NULL };
 	static const char *const gob_n[]  = { "libgobject-2.0.so.0", "libgobject-2.0.so", NULL };
+	static const char *const gio_n[]  = { "libgio-2.0.so.0", "libgio-2.0.so", NULL };
 
 	g_lx.x11       = lx_dlopen_any(x11_n, RTLD_LAZY | RTLD_LOCAL);
 	g_lx.xext      = lx_dlopen_any(xext_n, RTLD_LAZY | RTLD_LOCAL);
@@ -308,10 +335,13 @@ lx_ensure_libs (void)
 	g_lx.gl        = lx_dlopen_any(gl_n, RTLD_LAZY | RTLD_LOCAL);
 	g_lx.wl_client = lx_dlopen_any(wl_n, RTLD_LAZY | RTLD_LOCAL);
 	g_lx.wl_egl    = lx_dlopen_any(wleg_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.gtk4      = lx_dlopen_any(gtk4_n, RTLD_LAZY | RTLD_NOLOAD);
 	g_lx.gtk       = lx_dlopen_any(gtk_n, RTLD_LAZY | RTLD_NOLOAD);
 	g_lx.gdk       = lx_dlopen_any(gdk_n, RTLD_LAZY | RTLD_NOLOAD);
 	g_lx.glib      = lx_dlopen_any(glb_n, RTLD_LAZY | RTLD_NOLOAD);
 	g_lx.gobject   = lx_dlopen_any(gob_n, RTLD_LAZY | RTLD_NOLOAD);
+	g_lx.gio       = lx_dlopen_any(gio_n, RTLD_LAZY | RTLD_NOLOAD);
+	g_lx.is_gtk4   = (g_lx.gtk4 != NULL);
 
 #define SYM(lib, f, n) do { if (lib) *(void **) (&g_lx.f) = dlsym((lib), (n)); } while (0)
 #define PSYM(lib, f, n) do { \
@@ -361,25 +391,44 @@ lx_ensure_libs (void)
 	SYM(g_lx.egl, eglSwapInterval, "eglSwapInterval");
 	SYM(g_lx.egl, eglGetProcAddress, "eglGetProcAddress");
 
-	PSYM(g_lx.gtk, gtk_window_list_toplevels, "gtk_window_list_toplevels");
-	PSYM(g_lx.gtk, gtk_window_get_title, "gtk_window_get_title");
-	PSYM(g_lx.gtk, gtk_widget_get_visible, "gtk_widget_get_visible");
-	PSYM(g_lx.gtk, gtk_widget_get_allocated_width, "gtk_widget_get_allocated_width");
-	PSYM(g_lx.gtk, gtk_widget_get_allocated_height, "gtk_widget_get_allocated_height");
-	PSYM(g_lx.gtk, gtk_widget_get_window, "gtk_widget_get_window");
-	PSYM(g_lx.gtk, gtk_window_is_active, "gtk_window_is_active");
-	PSYM(g_lx.gdk, gdk_window_get_display, "gdk_window_get_display");
-	PSYM(g_lx.gdk, gdk_window_get_scale_factor, "gdk_window_get_scale_factor");
-	PSYM(g_lx.glib, g_list_free, "g_list_free");
+	void *gtk_active = g_lx.is_gtk4 ? g_lx.gtk4 : g_lx.gtk;
+	void *gdk_active = g_lx.is_gtk4 ? g_lx.gtk4 : g_lx.gdk;
+	PSYM(gtk_active, gtk_window_get_title, "gtk_window_get_title");
+	PSYM(gtk_active, gtk_widget_get_visible, "gtk_widget_get_visible");
+	PSYM(gtk_active, gtk_window_is_active, "gtk_window_is_active");
 	PSYM(g_lx.gobject, g_type_name, "g_type_name");
-	PSYM(g_lx.gdk, gdk_x11_window_get_xid, "gdk_x11_window_get_xid");
-	PSYM(g_lx.gdk, gdk_wayland_display_get_wl_display, "gdk_wayland_display_get_wl_display");
-	PSYM(g_lx.gdk, gdk_wayland_window_get_wl_surface, "gdk_wayland_window_get_wl_surface");
+	PSYM(g_lx.gobject, g_object_unref, "g_object_unref");
+	PSYM(gdk_active, gdk_wayland_display_get_wl_display, "gdk_wayland_display_get_wl_display");
+
+	if (g_lx.is_gtk4) {
+		PSYM(g_lx.gtk4, gtk_window_get_toplevels, "gtk_window_get_toplevels");
+		PSYM(g_lx.gio, g_list_model_get_n_items, "g_list_model_get_n_items");
+		PSYM(g_lx.gio, g_list_model_get_item, "g_list_model_get_item");
+		PSYM(g_lx.gtk4, gtk_widget_get_width, "gtk_widget_get_width");
+		PSYM(g_lx.gtk4, gtk_widget_get_height, "gtk_widget_get_height");
+		PSYM(g_lx.gtk4, gtk_native_get_surface, "gtk_native_get_surface");
+		PSYM(g_lx.gtk4, gdk_surface_get_display, "gdk_surface_get_display");
+		PSYM(g_lx.gtk4, gdk_surface_get_scale_factor, "gdk_surface_get_scale_factor");
+		PSYM(g_lx.gtk4, gdk_x11_surface_get_xid, "gdk_x11_surface_get_xid");
+		PSYM(g_lx.gtk4, gdk_wayland_surface_get_wl_surface, "gdk_wayland_surface_get_wl_surface");
+	} else {
+		PSYM(g_lx.gtk, gtk_window_list_toplevels, "gtk_window_list_toplevels");
+		PSYM(g_lx.gtk, gtk_widget_get_allocated_width, "gtk_widget_get_allocated_width");
+		PSYM(g_lx.gtk, gtk_widget_get_allocated_height, "gtk_widget_get_allocated_height");
+		PSYM(g_lx.gtk, gtk_widget_get_window, "gtk_widget_get_window");
+		PSYM(g_lx.gdk, gdk_window_get_display, "gdk_window_get_display");
+		PSYM(g_lx.gdk, gdk_window_get_scale_factor, "gdk_window_get_scale_factor");
+		PSYM(g_lx.glib, g_list_free, "g_list_free");
+		PSYM(g_lx.gdk, gdk_x11_window_get_xid, "gdk_x11_window_get_xid");
+		PSYM(g_lx.gdk, gdk_wayland_window_get_wl_surface, "gdk_wayland_window_get_wl_surface");
+	}
 
 	SYM(g_lx.wl_client, wl_display_roundtrip, "wl_display_roundtrip");
 	SYM(g_lx.wl_client, wl_display_flush, "wl_display_flush");
 	SYM(g_lx.wl_client, wl_proxy_add_listener, "wl_proxy_add_listener");
 	SYM(g_lx.wl_client, wl_proxy_destroy, "wl_proxy_destroy");
+	SYM(g_lx.wl_client, wl_proxy_get_version, "wl_proxy_get_version");
+	SYM(g_lx.wl_client, wl_proxy_marshal_flags, "wl_proxy_marshal_flags");
 	SYM(g_lx.wl_client, wl_proxy_marshal, "wl_proxy_marshal");
 	SYM(g_lx.wl_client, wl_proxy_marshal_constructor, "wl_proxy_marshal_constructor");
 	SYM(g_lx.wl_client, wl_proxy_marshal_constructor_versioned, "wl_proxy_marshal_constructor_versioned");
@@ -394,6 +443,114 @@ lx_ensure_libs (void)
 	SYM(g_lx.wl_egl, wl_egl_window_destroy, "wl_egl_window_destroy");
 #undef PSYM
 #undef SYM
+}
+
+static uint32_t
+lx_wl_ver (struct wl_proxy *p)
+{
+	return (p && g_lx.wl_proxy_get_version) ? g_lx.wl_proxy_get_version(p) : 1u;
+}
+
+static struct wl_proxy *
+lx_wl_bind (struct wl_proxy *reg, const struct wl_interface *iface,
+            uint32_t ver, uint32_t name, const char *iface_name)
+{
+	if (g_lx.wl_proxy_marshal_flags) {
+		return g_lx.wl_proxy_marshal_flags(
+			reg, 0, iface, ver, 0, name, iface_name, ver, NULL);
+	}
+	if (g_lx.wl_proxy_marshal_constructor_versioned) {
+		return g_lx.wl_proxy_marshal_constructor_versioned(
+			reg, 0, iface, ver, name, iface_name, ver, NULL);
+	}
+	return NULL;
+}
+
+static struct wl_proxy *
+lx_wl_new_proxy0 (struct wl_proxy *p, uint32_t opcode, const struct wl_interface *iface)
+{
+	if (g_lx.wl_proxy_marshal_flags)
+		return g_lx.wl_proxy_marshal_flags(p, opcode, iface, lx_wl_ver(p), 0, NULL);
+	if (g_lx.wl_proxy_marshal_constructor)
+		return g_lx.wl_proxy_marshal_constructor(p, opcode, iface, NULL);
+	return NULL;
+}
+
+static struct wl_proxy *
+lx_wl_get_subsurface (struct wl_proxy *subcomp, struct wl_proxy *surf,
+                      struct wl_proxy *parent)
+{
+	if (g_lx.wl_proxy_marshal_flags) {
+		return g_lx.wl_proxy_marshal_flags(
+			subcomp, 1, g_lx.wl_subsurface_iface,
+			lx_wl_ver(subcomp), 0, NULL, surf, parent);
+	}
+	if (g_lx.wl_proxy_marshal_constructor) {
+		return g_lx.wl_proxy_marshal_constructor(
+			subcomp, 1, g_lx.wl_subsurface_iface, NULL, surf, parent);
+	}
+	return NULL;
+}
+
+static void
+lx_wl_void0 (struct wl_proxy *p, uint32_t opcode)
+{
+	if (g_lx.wl_proxy_marshal_flags)
+		g_lx.wl_proxy_marshal_flags(p, opcode, NULL, lx_wl_ver(p), 0);
+	else if (g_lx.wl_proxy_marshal)
+		g_lx.wl_proxy_marshal(p, opcode);
+}
+
+static void
+lx_wl_destroy_req (struct wl_proxy *p, uint32_t opcode)
+{
+	if (!p)
+		return;
+	if (g_lx.wl_proxy_marshal_flags) {
+		g_lx.wl_proxy_marshal_flags(
+			p, opcode, NULL, lx_wl_ver(p), LX_WL_MARSHAL_FLAG_DESTROY);
+		return;
+	}
+	if (g_lx.wl_proxy_marshal)
+		g_lx.wl_proxy_marshal(p, opcode);
+	if (g_lx.wl_proxy_destroy)
+		g_lx.wl_proxy_destroy(p);
+}
+
+static void
+lx_wl_set_input_region (struct wl_proxy *surf, struct wl_proxy *rgn)
+{
+	if (g_lx.wl_proxy_marshal_flags)
+		g_lx.wl_proxy_marshal_flags(surf, 5, NULL, lx_wl_ver(surf), 0, rgn);
+	else if (g_lx.wl_proxy_marshal)
+		g_lx.wl_proxy_marshal(surf, 5, rgn);
+}
+
+static void
+lx_wl_attach (struct wl_proxy *surf, void *buf, int32_t x, int32_t y)
+{
+	if (g_lx.wl_proxy_marshal_flags)
+		g_lx.wl_proxy_marshal_flags(surf, 1, NULL, lx_wl_ver(surf), 0, buf, x, y);
+	else if (g_lx.wl_proxy_marshal)
+		g_lx.wl_proxy_marshal(surf, 1, buf, x, y);
+}
+
+static void
+lx_wl_set_buffer_scale (struct wl_proxy *surf, int32_t scale)
+{
+	if (g_lx.wl_proxy_marshal_flags)
+		g_lx.wl_proxy_marshal_flags(surf, 8, NULL, lx_wl_ver(surf), 0, scale);
+	else if (g_lx.wl_proxy_marshal)
+		g_lx.wl_proxy_marshal(surf, 8, scale);
+}
+
+static void
+lx_wl_set_position (struct wl_proxy *subsurf, int32_t x, int32_t y)
+{
+	if (g_lx.wl_proxy_marshal_flags)
+		g_lx.wl_proxy_marshal_flags(subsurf, 1, NULL, lx_wl_ver(subsurf), 0, x, y);
+	else if (g_lx.wl_proxy_marshal)
+		g_lx.wl_proxy_marshal(subsurf, 1, x, y);
 }
 
 static void *
@@ -427,8 +584,107 @@ lx_gtype_name (void *inst)
 }
 
 static void *
+lx_gtk_get_surface (void *gw)
+{
+	if (!gw)
+		return NULL;
+	if (g_lx.is_gtk4)
+		return g_lx.gtk_native_get_surface ? g_lx.gtk_native_get_surface(gw) : NULL;
+	return g_lx.gtk_widget_get_window ? g_lx.gtk_widget_get_window(gw) : NULL;
+}
+
+static void *
+lx_gtk_surface_get_display (void *gs)
+{
+	if (!gs)
+		return NULL;
+	if (g_lx.is_gtk4)
+		return g_lx.gdk_surface_get_display ? g_lx.gdk_surface_get_display(gs) : NULL;
+	return g_lx.gdk_window_get_display ? g_lx.gdk_window_get_display(gs) : NULL;
+}
+
+static int
+lx_gtk_surface_get_scale (void *gs)
+{
+	if (!gs)
+		return 1;
+	if (g_lx.is_gtk4)
+		return g_lx.gdk_surface_get_scale_factor ? g_lx.gdk_surface_get_scale_factor(gs) : 1;
+	return g_lx.gdk_window_get_scale_factor ? g_lx.gdk_window_get_scale_factor(gs) : 1;
+}
+
+static Window
+lx_gtk_surface_get_xid (void *gs)
+{
+	if (!gs)
+		return 0;
+	if (g_lx.is_gtk4)
+		return g_lx.gdk_x11_surface_get_xid ? (Window) g_lx.gdk_x11_surface_get_xid(gs) : 0;
+	return g_lx.gdk_x11_window_get_xid ? (Window) g_lx.gdk_x11_window_get_xid(gs) : 0;
+}
+
+static struct wl_proxy *
+lx_gtk_surface_get_wl_surface (void *gs)
+{
+	if (!gs)
+		return NULL;
+	if (g_lx.is_gtk4)
+		return g_lx.gdk_wayland_surface_get_wl_surface ? g_lx.gdk_wayland_surface_get_wl_surface(gs) : NULL;
+	return g_lx.gdk_wayland_window_get_wl_surface ? g_lx.gdk_wayland_window_get_wl_surface(gs) : NULL;
+}
+
+static double
+lx_score_gtk_win (void *w, const char *title_hint, double cw, double ch)
+{
+	int aw = 0, ah = 0;
+	if (g_lx.is_gtk4) {
+		aw = g_lx.gtk_widget_get_width ? g_lx.gtk_widget_get_width(w) : 0;
+		ah = g_lx.gtk_widget_get_height ? g_lx.gtk_widget_get_height(w) : 0;
+	} else {
+		aw = g_lx.gtk_widget_get_allocated_width ? g_lx.gtk_widget_get_allocated_width(w) : 0;
+		ah = g_lx.gtk_widget_get_allocated_height ? g_lx.gtk_widget_get_allocated_height(w) : 0;
+	}
+	double score = (cw > 0 && ch > 0) ? (fabs((double) aw - cw) + fabs((double) ah - ch)) : 0.0;
+	if (title_hint && title_hint[0] && g_lx.gtk_window_get_title) {
+		const char *t = g_lx.gtk_window_get_title(w);
+		if (t && strcmp(t, title_hint) == 0) score -= 1000.0;
+	}
+	if (g_lx.gtk_window_is_active && g_lx.gtk_window_is_active(w))
+		score -= 5.0;
+	return score;
+}
+
+static void *
 lx_find_gtk_win (const char *title_hint, double cw, double ch)
 {
+	if (g_lx.is_gtk4) {
+		if (!g_lx.gtk_window_get_toplevels || !g_lx.g_list_model_get_n_items
+		    || !g_lx.g_list_model_get_item)
+			return NULL;
+		void *model = g_lx.gtk_window_get_toplevels();
+		if (!model)
+			return NULL;
+		unsigned int n = g_lx.g_list_model_get_n_items(model);
+		void *best = NULL;
+		double best_score = 1e18;
+		for (unsigned int i = 0; i < n; i++) {
+			void *w = g_lx.g_list_model_get_item(model, i);
+			if (!w)
+				continue;
+			bool usable = (!g_lx.gtk_widget_get_visible || g_lx.gtk_widget_get_visible(w))
+				&& lx_gtk_get_surface(w) != NULL;
+			if (usable) {
+				double score = lx_score_gtk_win(w, title_hint, cw, ch);
+				if (score < best_score) {
+					best_score = score;
+					best = w;
+				}
+			}
+			if (g_lx.g_object_unref)
+				g_lx.g_object_unref(w);
+		}
+		return best;
+	}
 	if (!g_lx.gtk_window_list_toplevels || !g_lx.g_list_free)
 		return NULL;
 	GList *list = g_lx.gtk_window_list_toplevels();
@@ -438,16 +694,8 @@ lx_find_gtk_win (const char *title_hint, double cw, double ch)
 		void *w = it->data;
 		if (!w) continue;
 		if (g_lx.gtk_widget_get_visible && !g_lx.gtk_widget_get_visible(w)) continue;
-		if (!g_lx.gtk_widget_get_window || !g_lx.gtk_widget_get_window(w)) continue;
-		int aw = g_lx.gtk_widget_get_allocated_width ? g_lx.gtk_widget_get_allocated_width(w) : 0;
-		int ah = g_lx.gtk_widget_get_allocated_height ? g_lx.gtk_widget_get_allocated_height(w) : 0;
-		double score = (cw > 0 && ch > 0) ? (fabs((double) aw - cw) + fabs((double) ah - ch)) : 0.0;
-		if (title_hint && title_hint[0] && g_lx.gtk_window_get_title) {
-			const char *t = g_lx.gtk_window_get_title(w);
-			if (t && strcmp(t, title_hint) == 0) score -= 1000.0;
-		}
-		if (g_lx.gtk_window_is_active && g_lx.gtk_window_is_active(w))
-			score -= 5.0;
+		if (!lx_gtk_get_surface(w)) continue;
+		double score = lx_score_gtk_win(w, title_hint, cw, ch);
 		if (score < best_score) { best_score = score; best = w; }
 	}
 	if (list) g_lx.g_list_free(list);
@@ -460,8 +708,8 @@ lx_is_wayland (void)
 	if (!g_lx.gdk_wayland_display_get_wl_display || !g_lx.wl_egl_window_create)
 		return false;
 	void *gw = lx_find_gtk_win(NULL, 0, 0);
-	void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
-	const char *tn = lx_gtype_name(gdkw);
+	void *gs = lx_gtk_get_surface(gw);
+	const char *tn = lx_gtype_name(gs);
 	return tn && strstr(tn, "Wayland") != NULL;
 }
 
@@ -535,11 +783,9 @@ lx_wl_reg_global (void *data, struct wl_proxy *reg, uint32_t name,
 	if (strcmp(iface, "wl_compositor") == 0 && !h->wl_comp) {
 		uint32_t v = ver >= 4 ? 4 : ver;
 		h->wl_compositor_version = v;
-		h->wl_comp = g_lx.wl_proxy_marshal_constructor_versioned(
-			reg, 0, g_lx.wl_compositor_iface, v, name, iface, v, NULL);
+		h->wl_comp = lx_wl_bind(reg, g_lx.wl_compositor_iface, v, name, iface);
 	} else if (strcmp(iface, "wl_subcompositor") == 0 && !h->wl_subcomp) {
-		h->wl_subcomp = g_lx.wl_proxy_marshal_constructor_versioned(
-			reg, 0, g_lx.wl_subcompositor_iface, 1, name, iface, 1, NULL);
+		h->wl_subcomp = lx_wl_bind(reg, g_lx.wl_subcompositor_iface, 1, name, iface);
 	}
 }
 
@@ -758,13 +1004,21 @@ lx_render_thread (void *arg)
 	if (h->egl_surf == LX_EGL_NO_SURFACE)
 		goto init_fail;
 
-	EGLint ctx_attrs[] = {
+	EGLint ctx_attrs_33[] = {
+		LX_EGL_CONTEXT_MAJOR_VERSION, 3,
+		LX_EGL_CONTEXT_MINOR_VERSION, 3,
+		LX_EGL_CONTEXT_OPENGL_PROFILE_MASK, LX_EGL_CONTEXT_OPENGL_CORE_BIT,
+		LX_EGL_NONE
+	};
+	EGLint ctx_attrs_32[] = {
 		LX_EGL_CONTEXT_MAJOR_VERSION, 3,
 		LX_EGL_CONTEXT_MINOR_VERSION, 2,
 		LX_EGL_CONTEXT_OPENGL_PROFILE_MASK, LX_EGL_CONTEXT_OPENGL_CORE_BIT,
 		LX_EGL_NONE
 	};
-	h->egl_ctx = g_lx.eglCreateContext(h->egl_dpy, h->egl_cfg, LX_EGL_NO_CONTEXT, ctx_attrs);
+	h->egl_ctx = g_lx.eglCreateContext(h->egl_dpy, h->egl_cfg, LX_EGL_NO_CONTEXT, ctx_attrs_33);
+	if (h->egl_ctx == LX_EGL_NO_CONTEXT)
+		h->egl_ctx = g_lx.eglCreateContext(h->egl_dpy, h->egl_cfg, LX_EGL_NO_CONTEXT, ctx_attrs_32);
 	if (h->egl_ctx == LX_EGL_NO_CONTEXT) goto init_fail;
 	if (!g_lx.eglMakeCurrent(h->egl_dpy, h->egl_surf, h->egl_surf, h->egl_ctx))
 		goto init_fail;
@@ -841,8 +1095,8 @@ init_fail:
 
 		if (do_geom) {
 			if (h->wayland && !wvis && wl_mapped) {
-				g_lx.wl_proxy_marshal(h->wl_surf, 1, NULL, 0, 0); /* attach */
-				g_lx.wl_proxy_marshal(h->wl_surf, 6); /* commit */
+				lx_wl_attach(h->wl_surf, NULL, 0, 0); /* detach buffer */
+				lx_wl_void0(h->wl_surf, 6);           /* commit */
 				g_lx.wl_display_flush(h->wl_dpy);
 				wl_mapped = false;
 			}
@@ -946,7 +1200,7 @@ init_fail:
 			h->surf->scale = (double) cur_scale;
 			egfx_mutex_unlock(&h->surf->mu);
 			if (h->wayland && h->wl_scale != cur_scale) {
-				g_lx.wl_proxy_marshal(h->wl_surf, 8, cur_scale); /* set_buffer_scale */
+				lx_wl_set_buffer_scale(h->wl_surf, cur_scale);
 				h->wl_scale = cur_scale;
 			}
 			if (egfx_core_render_surface(h->surf, 0, cur_w, cur_h)) {
@@ -1041,32 +1295,32 @@ egfx_host_create (egfx_surface_t *surf)
 
 	if (wl) {
 		void *gw = lx_find_gtk_win(NULL, 0, 0);
-		void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
-		void *gdkd = gdkw ? g_lx.gdk_window_get_display(gdkw) : NULL;
-		h->wl_dpy = gdkd ? g_lx.gdk_wayland_display_get_wl_display(gdkd) : NULL;
-		h->wl_parent = gdkw ? g_lx.gdk_wayland_window_get_wl_surface(gdkw) : NULL;
+		void *gs = lx_gtk_get_surface(gw);
+		void *gd = lx_gtk_surface_get_display(gs);
+		h->wl_dpy = gd ? g_lx.gdk_wayland_display_get_wl_display(gd) : NULL;
+		h->wl_parent = lx_gtk_surface_get_wl_surface(gs);
 		if (!h->wl_dpy || !h->wl_parent) goto fail;
 
-		struct wl_proxy *reg = g_lx.wl_proxy_marshal_constructor(
-			(struct wl_proxy *) h->wl_dpy, 1, g_lx.wl_registry_iface, NULL);
+		struct wl_proxy *reg = lx_wl_new_proxy0(
+			(struct wl_proxy *) h->wl_dpy, 1, g_lx.wl_registry_iface);
+		if (!reg) goto fail;
 		static const struct wl_registry_listener lst = { lx_wl_reg_global, lx_wl_reg_remove };
 		g_lx.wl_proxy_add_listener(reg, (void (**)(void)) &lst, h);
 		g_lx.wl_display_roundtrip(h->wl_dpy);
 		g_lx.wl_proxy_destroy(reg);
 		if (!h->wl_comp || !h->wl_subcomp) goto fail;
 
-		h->wl_surf = g_lx.wl_proxy_marshal_constructor(h->wl_comp, 0, g_lx.wl_surface_iface, NULL);
-		struct wl_proxy *rgn = g_lx.wl_proxy_marshal_constructor(h->wl_comp, 1, g_lx.wl_region_iface, NULL);
+		h->wl_surf = lx_wl_new_proxy0(h->wl_comp, 0, g_lx.wl_surface_iface);
+		if (!h->wl_surf) goto fail;
+		struct wl_proxy *rgn = lx_wl_new_proxy0(h->wl_comp, 1, g_lx.wl_region_iface);
 		if (rgn) {
-			g_lx.wl_proxy_marshal(h->wl_surf, 5, rgn);
-			g_lx.wl_proxy_marshal(rgn, 0);
-			g_lx.wl_proxy_destroy(rgn);
+			lx_wl_set_input_region(h->wl_surf, rgn);
+			lx_wl_destroy_req(rgn, 0);
 		}
-		h->wl_subsurf = g_lx.wl_proxy_marshal_constructor(
-			h->wl_subcomp, 1, g_lx.wl_subsurface_iface, NULL, h->wl_surf, h->wl_parent);
+		h->wl_subsurf = lx_wl_get_subsurface(h->wl_subcomp, h->wl_surf, h->wl_parent);
 		if (!h->wl_subsurf) goto fail;
-		g_lx.wl_proxy_marshal(h->wl_subsurf, 5); /* set_desync */
-		g_lx.wl_proxy_marshal(h->wl_surf, 6);    /* commit */
+		lx_wl_void0(h->wl_subsurf, 5); /* set_desync */
+		lx_wl_void0(h->wl_surf, 6);    /* commit */
 		g_lx.wl_display_flush(h->wl_dpy);
 		h->wl_egl_win = g_lx.wl_egl_window_create(h->wl_surf, 1, 1);
 		if (!h->wl_egl_win) goto fail;
@@ -1112,23 +1366,21 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 	Window target_xid = (!h->wayland && window_id > 0 && window_id <= 0xFFFFFFFFULL)
 		? (Window) window_id : 0;
 	int sc = 1;
-	if (!h->wayland && !target_xid && g_lx.gdk_x11_window_get_xid) {
+	if (!h->wayland && !target_xid) {
 		void *gw = lx_find_gtk_win(title_hint, content_w, content_h);
-		void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
-		if (gdkw) {
-			target_xid = (Window) g_lx.gdk_x11_window_get_xid(gdkw);
-			if (g_lx.gdk_window_get_scale_factor)
-				sc = g_lx.gdk_window_get_scale_factor(gdkw);
+		void *gs = lx_gtk_get_surface(gw);
+		if (gs) {
+			target_xid = lx_gtk_surface_get_xid(gs);
+			sc = lx_gtk_surface_get_scale(gs);
 		}
 	} else if (h->wayland && vis) {
 		void *gw = lx_find_gtk_win(title_hint, content_w, content_h);
-		void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
-		if (gdkw && g_lx.gdk_window_get_scale_factor
-		    && h->wl_compositor_version >= 3)
-			sc = g_lx.gdk_window_get_scale_factor(gdkw);
+		void *gs = lx_gtk_get_surface(gw);
+		if (gs && h->wl_compositor_version >= 3)
+			sc = lx_gtk_surface_get_scale(gs);
 		/* The position is applied by the next parent commit. Only the
 		   render thread commits the child, with its buffer and scale. */
-		g_lx.wl_proxy_marshal(h->wl_subsurf, 1, (int) llround(vx1), (int) llround(vy1));
+		lx_wl_set_position(h->wl_subsurf, (int32_t) llround(vx1), (int32_t) llround(vy1));
 		g_lx.wl_display_flush(h->wl_dpy);
 	}
 	if (sc < 1) sc = 1;
@@ -1258,10 +1510,10 @@ egfx_host_destroy (egfx_host_t *h)
 		h->thread_started = false;
 	}
 	if (h->wl_egl_win) g_lx.wl_egl_window_destroy(h->wl_egl_win);
-	if (h->wl_subsurf) { g_lx.wl_proxy_marshal(h->wl_subsurf, 0); g_lx.wl_proxy_destroy(h->wl_subsurf); }
-	if (h->wl_surf)    { g_lx.wl_proxy_marshal(h->wl_surf, 0);    g_lx.wl_proxy_destroy(h->wl_surf); }
-	if (h->wl_subcomp) { g_lx.wl_proxy_marshal(h->wl_subcomp, 0); g_lx.wl_proxy_destroy(h->wl_subcomp); }
-	if (h->wl_comp)    { g_lx.wl_proxy_destroy(h->wl_comp); }
+	if (h->wl_subsurf) lx_wl_destroy_req(h->wl_subsurf, 0);
+	if (h->wl_surf)    lx_wl_destroy_req(h->wl_surf, 0);
+	if (h->wl_subcomp) lx_wl_destroy_req(h->wl_subcomp, 0);
+	if (h->wl_comp)    g_lx.wl_proxy_destroy(h->wl_comp);
 	if (h->wl_dpy)     g_lx.wl_display_flush(h->wl_dpy);
 	pthread_cond_destroy(&h->done_cv);
 	pthread_cond_destroy(&h->cv);

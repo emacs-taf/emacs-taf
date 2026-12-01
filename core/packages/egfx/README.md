@@ -2,7 +2,7 @@
 
 Pure-Elisp hardware-accelerated canvas and graphics engine for GNU Emacs 29.1+.
 
-`egfx` lets Emacs packages and users build interactive 2D vector diagrams, code canvases, charts, audio visualizers, image cards, and 60 FPS animations entirely in Emacs Lisp. All native GPU rendering, OS compositor hosting (macOS Cocoa/CAOpenGLLayer, Linux X11/Wayland EGL, Windows Win32/WGL), platform-native UTF-8/CJK text rasterization and image decoding (CoreText/ImageIO, Pango/Cairo/GdkPixbuf, DirectWrite/Direct2D/WIC), floating-panel occlusion hole-punching, and zero-polling `<1ms` event delivery stay encapsulated inside `egfx`.
+`egfx` lets Emacs packages and users build interactive 2D vector diagrams, code canvases, charts, audio visualizers, image cards, and 60 FPS animations entirely in Emacs Lisp. All native GPU rendering, OS compositor hosting (macOS Cocoa/Metal `CAMetalLayer`, Linux X11/Wayland EGL with GTK4/GTK3 support, Windows Win32/WGL), platform-native UTF-8/CJK text rasterization and image decoding (CoreText/ImageIO, Pango/Cairo/GdkPixbuf, DirectWrite/Direct2D/WIC), floating-panel occlusion hole-punching, and zero-polling `<1ms` event delivery stay encapsulated inside `egfx`.
 
 ## Capabilities
 

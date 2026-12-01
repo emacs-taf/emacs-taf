@@ -86,4 +86,42 @@ bool egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family
 bool egfx_image_load_file (const char *path,
                            uint8_t **out_rgba, int *out_w, int *out_h);
 
+#ifdef __APPLE__
+/* Native macOS Metal backends for built-in L1 providers (`egfx_metal_macos.m'). */
+typedef struct egfx_mtl_px egfx_mtl_px_t;
+typedef struct egfx_mtl_2d egfx_mtl_2d_t;
+
+egfx_mtl_px_t *egfx_mtl_px_create (void *mtl_device, void *mtl_layer);
+void egfx_mtl_px_upload (egfx_mtl_px_t *m, const uint8_t *rgba, int w, int h);
+bool egfx_mtl_px_render (egfx_mtl_px_t *m, int phys_w, int phys_h,
+                         const float clear_rgba[4]);
+bool egfx_mtl_px_grab (egfx_mtl_px_t *m, int w, int h,
+                       const float clear_rgba[4], uint8_t *dst_rgba);
+void egfx_mtl_px_destroy (egfx_mtl_px_t *m);
+
+egfx_mtl_2d_t *egfx_mtl_2d_create (void *mtl_device, void *mtl_layer,
+                                   const uint8_t font8x8[95][8]);
+void egfx_mtl_2d_upload_shapes (egfx_mtl_2d_t *m, const float *packed, int count);
+void egfx_mtl_2d_patch_shape_row (egfx_mtl_2d_t *m, int gl_idx, const float row36[36]);
+void egfx_mtl_2d_upload_groups (egfx_mtl_2d_t *m, const float *buf8, int count);
+void egfx_mtl_2d_atlas_reset (egfx_mtl_2d_t *m);
+void egfx_mtl_2d_atlas_upload (egfx_mtl_2d_t *m, int x, int y, int w, int h,
+                               const uint8_t *rgba);
+uint32_t egfx_mtl_2d_img_create (egfx_mtl_2d_t *m, int w, int h, const uint8_t *rgba);
+void egfx_mtl_2d_img_destroy (egfx_mtl_2d_t *m, uint32_t handle);
+bool egfx_mtl_2d_begin_frame (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+                              const float clear_rgba[4], bool offscreen);
+void egfx_mtl_2d_draw_shapes (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+                              float scale, int base_idx, int count);
+void egfx_mtl_2d_draw_image (egfx_mtl_2d_t *m, uint32_t img_handle,
+                             int phys_w, int phys_h, float scale,
+                             const float rect[4], float radius,
+                             float opacity, const float clip[4]);
+void egfx_mtl_2d_draw_labels (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+                              float scale, const float *inst16, int count);
+bool egfx_mtl_2d_end_frame (egfx_mtl_2d_t *m, uint8_t *grab_dst_rgba,
+                            int grab_w, int grab_h);
+void egfx_mtl_2d_destroy (egfx_mtl_2d_t *m);
+#endif /* __APPLE__ */
+
 #endif /* EGFX_PROVIDERS_INTERNAL_H */

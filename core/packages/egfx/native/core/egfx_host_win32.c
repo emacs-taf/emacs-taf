@@ -1,7 +1,8 @@
 /* egfx_host_win32.c --- Native Windows GPU compositor host for egfx  -*- c-file-style: "linux" -*-
 
-   Embeds a child HWND backed by an OpenGL 3.2 Core WGL context on a dedicated
-   render thread directly inside any Emacs frame window:
+   Embeds a child HWND backed by an OpenGL 3.3 Core (3.2 Core fallback) WGL
+   context chosen via `wglChoosePixelFormatARB' on a dedicated render thread
+   directly inside any Emacs frame window:
    - SetWindowRgn + CombineRgn for partial scrolling, rounded corners, and
      occlusion hole-punching
    - Three-mode input routing (WM_NCHITTEST HTTRANSPARENT vs HTCLIENT)
@@ -26,18 +27,33 @@
 #include <string.h>
 
 #define EGFX_WIN32_CLASS L"EgfxNativeSurface"
-#define EGFX_WGL_MAJOR_ARB        0x2091
-#define EGFX_WGL_MINOR_ARB        0x2092
-#define EGFX_WGL_PROFILE_MASK_ARB 0x9126
-#define EGFX_WGL_CORE_BIT_ARB     0x00000001
+#define EGFX_WGL_MAJOR_ARB               0x2091
+#define EGFX_WGL_MINOR_ARB               0x2092
+#define EGFX_WGL_PROFILE_MASK_ARB        0x9126
+#define EGFX_WGL_CORE_BIT_ARB            0x00000001
+#define EGFX_WGL_DRAW_TO_WINDOW_ARB      0x2001
+#define EGFX_WGL_ACCELERATION_ARB        0x2003
+#define EGFX_WGL_SUPPORT_OPENGL_ARB      0x2010
+#define EGFX_WGL_DOUBLE_BUFFER_ARB       0x2011
+#define EGFX_WGL_PIXEL_TYPE_ARB          0x2013
+#define EGFX_WGL_COLOR_BITS_ARB          0x2014
+#define EGFX_WGL_ALPHA_BITS_ARB          0x201B
+#define EGFX_WGL_FULL_ACCELERATION_ARB   0x2027
+#define EGFX_WGL_TYPE_RGBA_ARB           0x202B
 
+typedef BOOL  (WINAPI *pfn_wglChoosePixelFormatARB)(HDC, const int *, const FLOAT *, UINT, int *, UINT *);
 typedef HGLRC (WINAPI *pfn_wglCreateContextAttribsARB)(HDC, HGLRC, const int *);
 typedef BOOL  (WINAPI *pfn_wglSwapIntervalEXT)(int);
+typedef UINT  (WINAPI *pfn_GetDpiForWindow)(HWND);
 typedef struct { int cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight; } egfx_dwm_margins_t;
 typedef HRESULT (WINAPI *pfn_DwmExtendFrameIntoClientArea)(HWND, const egfx_dwm_margins_t *);
 static HMODULE g_dwmapi;
 static pfn_DwmExtendFrameIntoClientArea g_dwm_extend;
 static bool g_dwm_probed;
+static pfn_wglChoosePixelFormatARB g_wgl_choose_pf_arb;
+static pfn_wglCreateContextAttribsARB g_wgl_create_ctx_arb;
+static pfn_wglSwapIntervalEXT g_wgl_swap_interval;
+static pfn_GetDpiForWindow g_get_dpi_for_window;
 
 static void
 egfx_win32_probe_dwm (void)
@@ -214,18 +230,66 @@ egfx_win32_wndproc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+static void
+egfx_win32_probe_wgl_arb (HINSTANCE hinst)
+{
+	HWND dummy = CreateWindowExW(
+		0, EGFX_WIN32_CLASS, L"", WS_POPUP,
+		0, 0, 1, 1, NULL, NULL, hinst, NULL);
+	if (!dummy)
+		return;
+	HDC dc = GetDC(dummy);
+	if (dc) {
+		PIXELFORMATDESCRIPTOR pfd;
+		memset(&pfd, 0, sizeof pfd);
+		pfd.nSize = sizeof pfd;
+		pfd.nVersion = 1;
+		pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+		pfd.iPixelType = PFD_TYPE_RGBA;
+		pfd.cColorBits = 24;
+		pfd.cAlphaBits = 8;
+		int pf = ChoosePixelFormat(dc, &pfd);
+		if (pf && SetPixelFormat(dc, pf, &pfd)) {
+			HGLRC prev_rc = wglGetCurrentContext();
+			HDC prev_dc = wglGetCurrentDC();
+			HGLRC rc = wglCreateContext(dc);
+			if (rc && wglMakeCurrent(dc, rc)) {
+				g_wgl_choose_pf_arb = (pfn_wglChoosePixelFormatARB) (void *)
+					wglGetProcAddress("wglChoosePixelFormatARB");
+				g_wgl_create_ctx_arb = (pfn_wglCreateContextAttribsARB) (void *)
+					wglGetProcAddress("wglCreateContextAttribsARB");
+				g_wgl_swap_interval = (pfn_wglSwapIntervalEXT) (void *)
+					wglGetProcAddress("wglSwapIntervalEXT");
+				wglMakeCurrent(prev_dc, prev_rc);
+			}
+			if (rc)
+				wglDeleteContext(rc);
+		}
+		ReleaseDC(dummy, dc);
+	}
+	DestroyWindow(dummy);
+}
+
 static BOOL CALLBACK
 egfx_win32_reg_cb (PINIT_ONCE once, PVOID p, PVOID *ctx)
 {
 	(void) once; (void) p; (void) ctx;
+	HINSTANCE hinst = GetModuleHandleW(NULL);
 	WNDCLASSEXW wc;
 	memset(&wc, 0, sizeof wc);
 	wc.cbSize = sizeof wc;
 	wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
 	wc.lpfnWndProc = egfx_win32_wndproc;
-	wc.hInstance = GetModuleHandleW(NULL);
+	wc.hInstance = hinst;
 	wc.lpszClassName = EGFX_WIN32_CLASS;
 	RegisterClassExW(&wc);
+
+	HMODULE u32 = GetModuleHandleA("user32.dll");
+	if (u32)
+		g_get_dpi_for_window = (pfn_GetDpiForWindow) (void *)
+			GetProcAddress(u32, "GetDpiForWindow");
+
+	egfx_win32_probe_wgl_arb(hinst);
 	return TRUE;
 }
 
@@ -284,26 +348,49 @@ w32_find_win (uint64_t wid, const char *title, double cw, double ch)
 	return ec.best;
 }
 
+static HGLRC
+w32_create_core_ctx (HDC hdc, pfn_wglCreateContextAttribsARB create_arb)
+{
+	if (!create_arb)
+		return NULL;
+	static const int attrs_33[] = {
+		EGFX_WGL_MAJOR_ARB, 3, EGFX_WGL_MINOR_ARB, 3,
+		EGFX_WGL_PROFILE_MASK_ARB, EGFX_WGL_CORE_BIT_ARB, 0
+	};
+	static const int attrs_32[] = {
+		EGFX_WGL_MAJOR_ARB, 3, EGFX_WGL_MINOR_ARB, 2,
+		EGFX_WGL_PROFILE_MASK_ARB, EGFX_WGL_CORE_BIT_ARB, 0
+	};
+	HGLRC core = create_arb(hdc, NULL, attrs_33);
+	if (!core)
+		core = create_arb(hdc, NULL, attrs_32);
+	return core;
+}
+
 static DWORD WINAPI
 w32_render_thread (LPVOID arg)
 {
 	egfx_host_t *h = (egfx_host_t *) arg;
-	HGLRC tmp = wglCreateContext(h->hdc);
-	if (!tmp || !wglMakeCurrent(h->hdc, tmp)) {
-		if (tmp) wglDeleteContext(tmp);
-		h->init_ok = false;
-		SetEvent(h->init_done);
-		return 1;
+	HGLRC rc = NULL;
+	if (g_wgl_create_ctx_arb) {
+		rc = w32_create_core_ctx(h->hdc, g_wgl_create_ctx_arb);
+		if (rc && !wglMakeCurrent(h->hdc, rc)) {
+			wglDeleteContext(rc);
+			rc = NULL;
+		}
 	}
-	HGLRC rc = tmp;
-	pfn_wglCreateContextAttribsARB create_arb =
-		(pfn_wglCreateContextAttribsARB) (void *) wglGetProcAddress("wglCreateContextAttribsARB");
-	if (create_arb) {
-		static const int attrs[] = {
-			EGFX_WGL_MAJOR_ARB, 3, EGFX_WGL_MINOR_ARB, 2,
-			EGFX_WGL_PROFILE_MASK_ARB, EGFX_WGL_CORE_BIT_ARB, 0
-		};
-		HGLRC core = create_arb(h->hdc, NULL, attrs);
+	if (!rc) {
+		HGLRC tmp = wglCreateContext(h->hdc);
+		if (!tmp || !wglMakeCurrent(h->hdc, tmp)) {
+			if (tmp) wglDeleteContext(tmp);
+			h->init_ok = false;
+			SetEvent(h->init_done);
+			return 1;
+		}
+		rc = tmp;
+		pfn_wglCreateContextAttribsARB create_arb =
+			(pfn_wglCreateContextAttribsARB) (void *) wglGetProcAddress("wglCreateContextAttribsARB");
+		HGLRC core = w32_create_core_ctx(h->hdc, create_arb);
 		if (core && wglMakeCurrent(h->hdc, core)) {
 			wglDeleteContext(tmp);
 			rc = core;
@@ -312,7 +399,9 @@ w32_render_thread (LPVOID arg)
 		}
 	}
 	h->hglrc = rc;
-	pfn_wglSwapIntervalEXT si = (pfn_wglSwapIntervalEXT) (void *) wglGetProcAddress("wglSwapIntervalEXT");
+	pfn_wglSwapIntervalEXT si = g_wgl_swap_interval
+		? g_wgl_swap_interval
+		: (pfn_wglSwapIntervalEXT) (void *) wglGetProcAddress("wglSwapIntervalEXT");
 	if (si) si(0);
 
 	egfx_gpu_desc_t desc;
@@ -450,10 +539,30 @@ egfx_host_create (egfx_surface_t *surf)
 
 	PIXELFORMATDESCRIPTOR pfd;
 	memset(&pfd, 0, sizeof pfd);
-	pfd.nSize = sizeof pfd; pfd.nVersion = 1;
-	pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-	pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 24; pfd.cAlphaBits = 8;
-	int pf = ChoosePixelFormat(h->hdc, &pfd);
+	int pf = 0;
+	if (g_wgl_choose_pf_arb) {
+		static const int iattrs[] = {
+			EGFX_WGL_DRAW_TO_WINDOW_ARB, 1,
+			EGFX_WGL_SUPPORT_OPENGL_ARB, 1,
+			EGFX_WGL_DOUBLE_BUFFER_ARB, 1,
+			EGFX_WGL_ACCELERATION_ARB, EGFX_WGL_FULL_ACCELERATION_ARB,
+			EGFX_WGL_PIXEL_TYPE_ARB, EGFX_WGL_TYPE_RGBA_ARB,
+			EGFX_WGL_COLOR_BITS_ARB, 32,
+			EGFX_WGL_ALPHA_BITS_ARB, 8,
+			0
+		};
+		UINT nfmt = 0;
+		if (g_wgl_choose_pf_arb(h->hdc, iattrs, NULL, 1, &pf, &nfmt) && nfmt > 0 && pf > 0)
+			DescribePixelFormat(h->hdc, pf, sizeof pfd, &pfd);
+		else
+			pf = 0;
+	}
+	if (!pf) {
+		pfd.nSize = sizeof pfd; pfd.nVersion = 1;
+		pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+		pfd.iPixelType = PFD_TYPE_RGBA; pfd.cColorBits = 24; pfd.cAlphaBits = 8;
+		pf = ChoosePixelFormat(h->hdc, &pfd);
+	}
 	if (!pf || !SetPixelFormat(h->hdc, pf, &pfd)) goto fail;
 
 	h->thread = CreateThread(NULL, 0, w32_render_thread, h, 0, NULL);
@@ -506,11 +615,22 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 	if (parent != h->parent_hwnd) { SetParent(h->hwnd, parent); h->parent_hwnd = parent; }
 
 	RECT cr; double sx = 1.0, sy = 1.0;
+	double dpi_scale = 0.0;
+	if (g_get_dpi_for_window) {
+		UINT dpi = g_get_dpi_for_window(parent);
+		if (dpi >= 96u)
+			dpi_scale = (double) dpi / 96.0;
+	}
 	if (GetClientRect(parent, &cr) && content_w > 16.0 && content_h > 16.0) {
 		double rx = (double) (cr.right - cr.left) / content_w;
 		double ry = (double) (cr.bottom - cr.top) / content_h;
 		if (fabs(rx - 1.0) >= 0.08 && rx >= 0.5 && rx <= 4.0) sx = rx;
 		if (fabs(ry - 1.0) >= 0.08 && ry >= 0.5 && ry <= 4.0) sy = ry;
+		/* Snap minor integer-rounding drift to the exact Per-Monitor DPI scale. */
+		if (dpi_scale > 1.05) {
+			if (fabs(sx - dpi_scale) < 0.05) sx = dpi_scale;
+			if (fabs(sy - dpi_scale) < 0.05) sy = dpi_scale;
+		}
 	}
 	int px = (int) llround(x * sx), py = (int) llround(y * sy);
 	int pw = (int) llround(w * sx), ph = (int) llround(hh * sy);

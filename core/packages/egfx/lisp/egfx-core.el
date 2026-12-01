@@ -428,13 +428,15 @@ or a list of `(X Y W H)' frame-relative logical pixel rectangles.")
 (defun egfx-available-p (&optional backend frame)
   "Return non-nil when BACKEND is available on FRAME.
 When BACKEND is nil or `auto', return non-nil if any graphical or fallback
-backend is usable.  Recognized values: `gpu' (or `native-gpu'),
-`emacs-canvas', `image', `kitty', `halfblock', `ascii', and `mock'."
+backend is usable.  Recognized values: `gpu' (or `native-gpu'), `metal',
+`opengl', `emacs-canvas', `image', `kitty', `halfblock', `ascii', and `mock'."
   (let ((f (or frame (selected-frame))))
     (pcase backend
       ((or 'nil 'auto) t)
       ((or 'gpu 'native-gpu 'opengl) (egfx--native-gpu-ready-p f))
-      ('metal nil)
+      ('metal (and (egfx--native-gpu-ready-p f)
+                   (fboundp 'egfx--native-platform-info)
+                   (eq (plist-get (egfx--native-platform-info) :gpu-api) 'metal)))
       ('emacs-canvas (egfx--emacs-canvas-ready-p f))
       ('image (egfx--image-ready-p f))
       ('kitty (egfx--kitty-ready-p f))

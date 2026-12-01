@@ -77,6 +77,9 @@ typedef struct {
 	egfx_surface_t *surf;
 	const egfx_host_api_t *host;
 	px_gl_t fn;
+#ifdef __APPLE__
+	egfx_mtl_px_t *mtl;
+#endif
 	egfx_pmutex_t mu;
 	GLuint vao;
 	GLuint prog;
@@ -148,7 +151,7 @@ px_create (egfx_surface_t *surf, const egfx_host_api_t *host,
            const egfx_gpu_desc_t *gpu, const char *init_args)
 {
 	(void) init_args;
-	if (!gpu || !gpu->gl_get_proc_address)
+	if (!gpu)
 		return NULL;
 	px_state_t *st = calloc(1, sizeof *st);
 	if (!st)
@@ -156,6 +159,22 @@ px_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 	st->surf = surf;
 	st->host = host;
 	egfx_pmutex_init(&st->mu);
+#ifdef __APPLE__
+	if (gpu->api == EGFX_GPU_METAL && gpu->metal_device && gpu->metal_layer) {
+		st->mtl = egfx_mtl_px_create(gpu->metal_device, gpu->metal_layer);
+		if (!st->mtl) {
+			egfx_pmutex_destroy(&st->mu);
+			free(st);
+			return NULL;
+		}
+		return st;
+	}
+#endif
+	if (!gpu->gl_get_proc_address) {
+		egfx_pmutex_destroy(&st->mu);
+		free(st);
+		return NULL;
+	}
 #define LD(name) \
 	do { \
 		*(void **) (&st->fn.name) = gpu->gl_get_proc_address(gpu->gl_proc_ctx, #name); \
@@ -196,18 +215,15 @@ px_needs_redraw (void *user)
 	return dirty;
 }
 
-static bool
-px_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
+static void
+px_sync_upload (px_state_t *st)
 {
-	px_state_t *st = (px_state_t *) user;
-	if (!st || !visible || phys_w <= 0 || phys_h <= 0)
-		return false;
 	bool need_upload = false;
 	int pw = 0, ph = 0;
 	uint64_t g = 0;
 	egfx_pmutex_lock(&st->mu);
 	if (st->rgba && st->w > 0 && st->h > 0 && st->gen != st->uploaded_gen) {
-		/* Swap staging pointers under lock so the GL thread uploads with zero
+		/* Swap staging pointers under lock so the GPU thread uploads with zero
 		   malloc/free and zero extra full-frame memcpy. */
 		uint8_t *tmp_ptr = st->gl_buf;
 		size_t tmp_cap = st->gl_buf_cap;
@@ -220,38 +236,63 @@ px_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 	}
 	egfx_pmutex_unlock(&st->mu);
 
-	if (need_upload && st->gl_buf) {
-		if (!st->tex) {
-			st->fn.glGenTextures(1, &st->tex);
-			st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
-			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MIN_FILTER, P_LINEAR);
-			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MAG_FILTER, P_LINEAR);
-			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_S, P_CLAMP_TO_EDGE);
-			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_T, P_CLAMP_TO_EDGE);
-		} else {
-			st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
-		}
-		st->fn.glPixelStorei(P_UNPACK_ALIGNMENT, 1);
-		if (st->tex_w == pw && st->tex_h == ph) {
-			st->fn.glTexSubImage2D(P_TEXTURE_2D, 0, 0, 0, pw, ph,
-			                       P_RGBA, P_UNSIGNED_BYTE, st->gl_buf);
-		} else {
-			st->fn.glTexImage2D(P_TEXTURE_2D, 0, P_RGBA8, pw, ph, 0,
-			                    P_RGBA, P_UNSIGNED_BYTE, st->gl_buf);
-			st->tex_w = pw;
-			st->tex_h = ph;
-		}
+	if (!need_upload || !st->gl_buf)
+		return;
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_px_upload(st->mtl, st->gl_buf, pw, ph);
 		egfx_pmutex_lock(&st->mu);
 		st->uploaded_gen = g;
 		egfx_pmutex_unlock(&st->mu);
+		return;
 	}
+#endif
+	if (!st->tex) {
+		st->fn.glGenTextures(1, &st->tex);
+		st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MIN_FILTER, P_LINEAR);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MAG_FILTER, P_LINEAR);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_S, P_CLAMP_TO_EDGE);
+		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_T, P_CLAMP_TO_EDGE);
+	} else {
+		st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
+	}
+	st->fn.glPixelStorei(P_UNPACK_ALIGNMENT, 1);
+	if (st->tex_w == pw && st->tex_h == ph) {
+		st->fn.glTexSubImage2D(P_TEXTURE_2D, 0, 0, 0, pw, ph,
+		                       P_RGBA, P_UNSIGNED_BYTE, st->gl_buf);
+	} else {
+		st->fn.glTexImage2D(P_TEXTURE_2D, 0, P_RGBA8, pw, ph, 0,
+		                    P_RGBA, P_UNSIGNED_BYTE, st->gl_buf);
+		st->tex_w = pw;
+		st->tex_h = ph;
+	}
+	egfx_pmutex_lock(&st->mu);
+	st->uploaded_gen = g;
+	egfx_pmutex_unlock(&st->mu);
+}
+
+static bool
+px_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
+{
+	px_state_t *st = (px_state_t *) user;
+	if (!st || !visible || phys_w <= 0 || phys_h <= 0)
+		return false;
+	px_sync_upload(st);
 
 	egfx_surface_state_t ss;
 	st->host->get_surface_state(st->surf, &ss);
+	float clear_rgba[4] = {
+		ss.bg_rgba[0], ss.bg_rgba[1], ss.bg_rgba[2],
+		ss.transparent ? 0.0f : ss.bg_rgba[3]
+	};
+#ifdef __APPLE__
+	if (st->mtl)
+		return egfx_mtl_px_render(st->mtl, phys_w, phys_h, clear_rgba);
+#endif
 	st->fn.glBindFramebuffer(P_FRAMEBUFFER, (GLuint) fbo);
 	st->fn.glViewport(0, 0, phys_w, phys_h);
-	st->fn.glClearColor(ss.bg_rgba[0], ss.bg_rgba[1], ss.bg_rgba[2],
-	                    ss.transparent ? 0.0f : ss.bg_rgba[3]);
+	st->fn.glClearColor(clear_rgba[0], clear_rgba[1], clear_rgba[2], clear_rgba[3]);
 	st->fn.glClear(P_COLOR_BUFFER_BIT);
 
 	if (st->tex) {
@@ -266,6 +307,27 @@ px_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 		st->fn.glDisable(P_BLEND);
 	}
 	return true;
+}
+
+static bool
+px_grab_rgba (void *user, int w, int h, uint8_t *dst_rgba)
+{
+	px_state_t *st = (px_state_t *) user;
+	if (!st || !dst_rgba || w <= 0 || h <= 0)
+		return false;
+#ifdef __APPLE__
+	if (st->mtl) {
+		px_sync_upload(st);
+		egfx_surface_state_t ss;
+		st->host->get_surface_state(st->surf, &ss);
+		float clear_rgba[4] = {
+			ss.bg_rgba[0], ss.bg_rgba[1], ss.bg_rgba[2],
+			ss.transparent ? 0.0f : ss.bg_rgba[3]
+		};
+		return egfx_mtl_px_grab(st->mtl, w, h, clear_rgba, dst_rgba);
+	}
+#endif
+	return false;
 }
 
 static bool
@@ -361,9 +423,17 @@ px_destroy (void *user)
 {
 	px_state_t *st = (px_state_t *) user;
 	if (!st) return;
-	if (st->tex) st->fn.glDeleteTextures(1, &st->tex);
-	if (st->prog) st->fn.glDeleteProgram(st->prog);
-	if (st->vao) st->fn.glDeleteVertexArrays(1, &st->vao);
+#ifdef __APPLE__
+	if (st->mtl) {
+		egfx_mtl_px_destroy(st->mtl);
+		st->mtl = NULL;
+	} else
+#endif
+	{
+		if (st->tex) st->fn.glDeleteTextures(1, &st->tex);
+		if (st->prog) st->fn.glDeleteProgram(st->prog);
+		if (st->vao) st->fn.glDeleteVertexArrays(1, &st->vao);
+	}
 	free(st->rgba);
 	free(st->gl_buf);
 	egfx_pmutex_destroy(&st->mu);
@@ -377,5 +447,6 @@ const egfx_provider_vtable_t egfx_provider_pixels_vtable = {
 	.render       = px_render,
 	.needs_redraw = px_needs_redraw,
 	.call         = px_call,
+	.grab_rgba    = px_grab_rgba,
 	.destroy      = px_destroy,
 };

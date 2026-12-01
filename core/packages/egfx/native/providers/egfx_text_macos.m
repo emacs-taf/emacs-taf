@@ -312,7 +312,9 @@ egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family,
 		return false;
 	}
 
-	CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+	CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	if (!cs)
+		cs = CGColorSpaceCreateDeviceRGB();
 	CGContextRef cg = CGBitmapContextCreate(
 		buf, (size_t) w, (size_t) h, 8, (size_t) w * 4u, cs,
 		kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
@@ -432,7 +434,9 @@ egfx_image_load_file (const char *path,
 		CGImageRelease(img);
 		return false;
 	}
-	CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+	CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+	if (!cs)
+		cs = CGColorSpaceCreateDeviceRGB();
 	CGContextRef cg = CGBitmapContextCreate(
 		buf, w, h, 8, w * 4u, cs,
 		kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);

@@ -54,12 +54,13 @@ ifeq ($(UNAME),Darwin)
     MODULE_EXT := dylib
     HOST_OBJ := $(OBJ_DIR)/core_host_macos.o
     HOST_SRC := core/egfx_host_macos.m
-    HOST_CFLAGS := -fobjc-arc -Wno-deprecated-declarations
+    HOST_CFLAGS := -fobjc-arc
     TEXT_OBJ := $(OBJ_DIR)/prov_text_macos.o
     TEXT_SRC := providers/egfx_text_macos.m
     TEXT_CFLAGS := $(CFLAGS) -fobjc-arc
+    EXTRA_PROV_OBJS := $(OBJ_DIR)/prov_metal_macos.o
     LDFLAGS := -shared -Wl,-install_name,egfx-core.dylib \
-               -framework Cocoa -framework QuartzCore -framework OpenGL \
+               -framework Cocoa -framework QuartzCore -framework Metal \
                -framework CoreText -framework CoreGraphics -framework ImageIO -lm
     ifeq ($(PORTABLE),1)
         CFLAGS += -mmacosx-version-min=12.0
@@ -127,7 +128,7 @@ endif
 PROV_INC := -Iinclude -Iproviders
 
 CORE_OBJS := $(patsubst core/%.c,$(OBJ_DIR)/core_%.o,$(CORE_C_SRCS)) $(HOST_OBJ)
-PROV_OBJS := $(patsubst providers/%.c,$(OBJ_DIR)/prov_%.o,$(PROV_C_SRCS)) $(TEXT_OBJ)
+PROV_OBJS := $(patsubst providers/%.c,$(OBJ_DIR)/prov_%.o,$(PROV_C_SRCS)) $(TEXT_OBJ) $(EXTRA_PROV_OBJS)
 ALL_OBJS  := $(CORE_OBJS) $(PROV_OBJS)
 
 MODULE := egfx-core.$(MODULE_EXT)
@@ -150,6 +151,9 @@ $(OBJ_DIR)/prov_%.o: providers/%.c providers/egfx_providers_internal.h include/e
 
 $(TEXT_OBJ): $(TEXT_SRC) providers/egfx_providers_internal.h include/egfx_abi.h | $(OBJ_DIR)
 	$(TEXT_CC) $(TEXT_CFLAGS) $(PROV_INC) -c $< -o $@
+
+$(OBJ_DIR)/prov_metal_macos.o: providers/egfx_metal_macos.m providers/egfx_providers_internal.h include/egfx_abi.h | $(OBJ_DIR)
+	$(CC) $(TEXT_CFLAGS) $(PROV_INC) -c $< -o $@
 
 $(MODULE): $(ALL_OBJS)
 	$(CC) $(ALL_OBJS) $(LDFLAGS) -o $@

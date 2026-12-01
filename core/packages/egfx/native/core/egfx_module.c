@@ -37,8 +37,77 @@
 #ifdef _WIN32
 #  include <io.h>
 #  include <windows.h>
-#  define egfx_write_fd(fd, buf, n) _write((fd), (buf), (unsigned int) (n))
-#  define egfx_close_fd(fd) _close(fd)
+
+/* `env->open_channel' returns a CRT file descriptor allocated by emacs.exe's
+   own C runtime (msvcrt.dll on official GNU Emacs builds, ucrtbase.dll on
+   MSYS2 UCRT64 builds).  Calling `_write'/`_close' from a different CRT DLL
+   triggers ucrtbase's invalid-parameter fast-fail (0xc0000409).  Resolve
+   `_write' and `_close' from whichever CRT emacs.exe itself imports. */
+typedef int (__cdecl *egfx_win_write_fn)(int, const void *, unsigned int);
+typedef int (__cdecl *egfx_win_close_fn)(int);
+static egfx_win_write_fn g_win_write_fn;
+static egfx_win_close_fn g_win_close_fn;
+static INIT_ONCE g_win_crt_once = INIT_ONCE_STATIC_INIT;
+
+static bool
+egfx_win_host_imports_ucrt (void)
+{
+	const uint8_t *base = (const uint8_t *) GetModuleHandleW(NULL);
+	if (!base)
+		return false;
+	const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *) base;
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return false;
+	const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *) (base + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE)
+		return false;
+	const IMAGE_DATA_DIRECTORY *dir =
+		&nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (!dir->VirtualAddress || !dir->Size)
+		return false;
+	const IMAGE_IMPORT_DESCRIPTOR *imp =
+		(const IMAGE_IMPORT_DESCRIPTOR *) (base + dir->VirtualAddress);
+	for (; imp->Name; imp++) {
+		const char *name = (const char *) (base + imp->Name);
+		if (_stricmp(name, "ucrtbase.dll") == 0
+		    || _strnicmp(name, "api-ms-win-crt-", 15) == 0)
+			return true;
+	}
+	return false;
+}
+
+static BOOL CALLBACK
+egfx_win_resolve_crt_cb (PINIT_ONCE once, PVOID p, PVOID *ctx)
+{
+	(void) once; (void) p; (void) ctx;
+	bool use_ucrt = egfx_win_host_imports_ucrt();
+	HMODULE crt = GetModuleHandleA(use_ucrt ? "ucrtbase.dll" : "msvcrt.dll");
+	if (!crt)
+		crt = GetModuleHandleA(use_ucrt ? "msvcrt.dll" : "ucrtbase.dll");
+	if (crt) {
+		g_win_write_fn = (egfx_win_write_fn) (void *) GetProcAddress(crt, "_write");
+		g_win_close_fn = (egfx_win_close_fn) (void *) GetProcAddress(crt, "_close");
+	}
+	if (!g_win_write_fn)
+		g_win_write_fn = _write;
+	if (!g_win_close_fn)
+		g_win_close_fn = _close;
+	return TRUE;
+}
+
+static int
+egfx_write_fd (int fd, const void *buf, size_t n)
+{
+	InitOnceExecuteOnce(&g_win_crt_once, egfx_win_resolve_crt_cb, NULL, NULL);
+	return g_win_write_fn(fd, buf, (unsigned int) n);
+}
+
+static int
+egfx_close_fd (int fd)
+{
+	InitOnceExecuteOnce(&g_win_crt_once, egfx_win_resolve_crt_cb, NULL, NULL);
+	return g_win_close_fn(fd);
+}
 #else
 #  include <errno.h>
 #  include <fcntl.h>
