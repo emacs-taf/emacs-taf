@@ -50,6 +50,10 @@
 ;; same MODEL works again.  ? opens searchable, read-only help in this buffer;
 ;; dismissing it restores focus without changing playback or the queue.
 ;;
+;; Function: etaf-ncm-open-gpu (&optional model)
+;;;###autoload (autoload 'etaf-ncm-open-gpu "etaf-ncm" nil t)
+;; Mount the player in `etaf-ncm-buffer-name' using `:renderer gpu'.
+;;
 ;; Function: etaf-ncm-close ()
 ;;;###autoload (autoload 'etaf-ncm-close "etaf-ncm" nil t)
 ;; Unmount the player and kill its buffer; the backend player keeps playing.
@@ -398,6 +402,14 @@
 ;; Variable: etaf-ncm-request-timeout
 ;; Seconds a backend request may take before it fails with a timeout error.
 ;;
+;; Variable: etaf-ncm-visualizer-backend
+;; Spectrum visualizer backend for the now-playing page (`auto', `gpu' or `text').
+;; `auto' uses pure-Elisp `egfx' GPU vector bars on graphical frames when
+;; available, degrading cleanly to Unicode eighth-block bars otherwise.
+;;
+;; Variable: etaf-ncm-renderer
+;; ETAF rendering backend for `etaf-ncm' (`text', `auto' or `gpu').
+;;
 ;; Error: etaf-ncm-error
 ;; Invalid player operation, for example an unknown library, an empty search
 ;; keyword or a row without a playable target.  Backend failures are reported in
@@ -432,6 +444,7 @@
 
 (require 'etaf-ncm-theme)
 (require 'etaf-ncm-layout)
+(require 'etaf-ncm-egfx)
 (require 'etaf-ncm-service)
 (require 'etaf-ncm-model)
 (require 'etaf-ncm-views)

@@ -25,6 +25,7 @@
 (require 'ebox)
 (require 'etaf-ncm-theme)
 (require 'etaf-ncm-model)
+(require 'etaf-ncm-egfx)
 
 (etaf-ui-icon-set-register
  'ncm-nav
@@ -312,6 +313,8 @@ application."
     (etaf-view
   (flex :position 'absolute :left '(px 0) :top '(lh 0)
         :flex-direction 'column :focus-group 'vertical
+        :region '(:id ncm-sidebar :label "音乐库" :key ?s
+                  :neighbors (:right ncm-tracks :down ncm-player))
         :width (if compact etaf-ncm--rail-width etaf-ncm--sidebar-width)
         :height height
         :padding '((lh 1) (ch 1)) :gap '((lh 0) (ch 0))
@@ -688,6 +691,9 @@ of rebuilding the view."
     (etaf-view
      (box :position 'absolute :left (list 'ch left) :top '(lh 0)
           :width (list 'ch width) :height (if height (list 'lh height) '(% 100)) :z-index 0
+          :region (when (etaf-value visible)
+                    '(:id ncm-tracks :label "歌曲列表" :key ?m
+                      :neighbors (:left ncm-sidebar :down ncm-player)))
           :visibility (if (etaf-value visible) 'visible 'hidden)
        (flex :position 'absolute :z-index 0 :left '(ch 0) :top '(lh 0)
              :flex-direction 'column
@@ -942,6 +948,11 @@ already stop the content above it."
     (etaf-view
      (box :position 'absolute :left (list 'ch left) :top '(lh 0)
           :width (list 'ch width) :height (if height (list 'lh height) '(% 100)) :z-index 0
+          :region (when (etaf-value visible)
+                    (list :id (intern (format "ncm-aside-%s" kind))
+                          :label (if (eq kind 'lyrics) "歌词" "播放队列")
+                          :key (if (eq kind 'lyrics) ?y ?u)
+                          :neighbors '(:left ncm-tracks :down ncm-player)))
           :visibility (if (etaf-value visible) 'visible 'hidden)
           :ref (intern (format "ncm-aside-%s" kind))
           :padding '((lh 1) (ch 2))
@@ -1205,6 +1216,7 @@ separator where one is drawn."
   :view
   (box :position 'absolute :left '(px 0) :top '(lh 0)
        :width '(% 100) :height '(% 100) :z-index 1
+       :region '(:id ncm-player :label "播放栏" :key ?p :neighbors (:up ncm-tracks))
        :padding '((lh 1) (ch 2) (lh 1) (ch 2))
        :background-color (etaf-ncm-color :panel)
     (grid :if (not compact) :width 'stretch :height '(lh 3)
@@ -1727,6 +1739,7 @@ it paints no rail.  GEOMETRY comes from `etaf-ncm-now-geometry' and SECTIONS
 from `etaf-ncm-now-sections'."
   :render
   (let* ((panel-color panel)
+         (surface-color (etaf-ncm--now-surface accent panel-color))
          (stacked (plist-get geometry :stacked))
          (hero-columns (plist-get geometry :hero-columns))
          (hero-rows (plist-get geometry :hero-rows))
@@ -1792,7 +1805,15 @@ from `etaf-ncm-now-sections'."
                                           :columns content))
              (flex :if bars :height (list 'lh bars) :width 'stretch :flex-shrink 0
                    :color accent :overflow 'hidden
-               (text :ref 'ncm-now-bars
+               (etaf-canvas
+                :if (etaf-ncm--visualizer-gpu-p)
+                :columns content :rows bars
+                :corner-radius 0 :background surface-color
+                :fps 60
+                :on-frame (etaf-ncm--visualizer-make-on-frame
+                           spectrum playing accent surface-color))
+               (text :if (not (etaf-ncm--visualizer-gpu-p))
+                     :ref 'ncm-now-bars
                      (expr (etaf-ncm--now-bars-text
                             (etaf-ncm--reactive-text spectrum) bars content))))
              (flex :if bars :height '(lh 1))

@@ -250,7 +250,9 @@ mpv reports (`status`'s `path`) with a second, rate-paced ffmpeg, and
 `etaf-ncm-meter-levels` turns the newest block into one Goertzel band per
 column, with a fast rise and a slow fall.  A paused player, a missing ffmpeg or
 an ended track leaves the bars at silence, and a seek restarts the decoder from
-the new position.
+the new position.  Set `etaf-ncm-visualizer-backend` to `auto` (default, using
+`egfx` GPU vector rendering when available and falling back to text bars), `gpu`
+(explicitly requesting `egfx`), or `text` (classic character bars).
 
 ## Libraries and search
 

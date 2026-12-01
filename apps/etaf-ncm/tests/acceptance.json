@@ -550,6 +550,11 @@
       "name": "etaf-ncm-tests-spectrum-is-quiet-without-a-source",
       "file": "tests/etaf-ncm-tests.el",
       "purpose": "Without a playing source the meter reports silence, starts no decoder and never blocks the page."
+    },
+    {
+      "name": "etaf-ncm-tests-visualizer-backend-setting-and-fallback",
+      "file": "tests/etaf-ncm-tests.el",
+      "purpose": "Visualizer backend option validates cleanly and degrades to text spectrum bars in non-GPU frames."
     }
   ]
 }

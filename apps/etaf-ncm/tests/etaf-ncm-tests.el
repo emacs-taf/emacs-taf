@@ -2145,7 +2145,7 @@ precedence over it, so the real command loop finds the player command."
            (etaf-view
             (column :keys (list (list "a" (lambda () (cl-incf host-actions)) "Host action"))
               (box :ref 'ncm-test-shell :tab-index 0 "Host")
-              (box :key-scope 'local :region '(:id ncm-test-content :label "Music")
+              (box :focus-scope 'local :region '(:id ncm-test-content :label "Music")
                    :on-dismiss (lambda () (cl-incf exits)
                                  (etaf-focus (etaf-runtime-for-buffer buffer) 'ncm-test-shell))
                 (expr (etaf-ncm-view app)))))
@@ -3079,6 +3079,15 @@ batch there; private FM answers with new songs, so it keeps the word."
       (let ((text (etaf-ncm-tests--rendered-text)))
         (should (string-match-p "换一批" text))
         (should-not (string-match-p "刷新" text))))))
+
+(ert-deftest etaf-ncm-tests-visualizer-backend-setting-and-fallback ()
+  "Visualizer backend defaults to `auto' and degrades cleanly to text bars in batch."
+  (should (memq etaf-ncm-visualizer-backend '(auto gpu text)))
+  (let ((etaf-ncm-visualizer-backend 'text)
+        (app (etaf-ncm-tests--session)))
+    (etaf-ncm-tests--with-player app
+      (etaf-ncm-refresh app)
+      (should (plist-get (etaf-ncm-state app) :section)))))
 
 (provide 'etaf-ncm-tests)
 

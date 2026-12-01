@@ -81,7 +81,6 @@ buffer-free commands; other commands use the opened player's state.")
   (etaf-computed (lambda () (plist-get (etaf-ncm--read model :status) key))
                  :test #'equal :name (intern (format "ncm-status-%s" key))))
 
-;;;###autoload
 (defun etaf-ncm--lyric-panel (model &optional budget)
   "Return MODEL's lyric window as props for the lyrics View.
 BUDGET is how many rows to show; it defaults to the aside panel's lyric rows,
@@ -1275,6 +1274,15 @@ until it eats a row of cells."
         (with-current-buffer buffer
           (face-remap-set-base 'fringe :background (etaf-ncm-color :bg)))))))
 
+(defcustom etaf-ncm-renderer 'text
+  "ETAF rendering backend for `etaf-ncm' (`text', `auto' or `gpu').
+`gpu' mounts the entire player on the exclusive EGFX Metal/OpenGL paint
+target with zero buffer text writes; `auto' uses GPU when available."
+  :type '(choice (const :tag "Emacs text buffer" text)
+                 (const :tag "Auto (GPU when available)" auto)
+                 (const :tag "EGFX GPU renderer" gpu))
+  :group 'etaf-ncm)
+
 (defun etaf-ncm-open (&optional model)
   "Open the NetEase Cloud Music player and return its buffer.
 MODEL defaults to a session from `etaf-ncm-create', so the player opens on the
@@ -1298,6 +1306,7 @@ the backend.  A caller-provided MODEL keeps its library, queue and selection."
          (buffer (etaf-app-open
                   etaf-ncm-buffer-name (etaf-ncm-view model)
                   :state model
+                  :renderer etaf-ncm-renderer
                   ;; The mode line stays: it is where a reader looks for the
                   ;; buffer's name, and hiding it made the player feel like a
                   ;; separate application rather than a buffer in this session.
@@ -1306,10 +1315,18 @@ the backend.  A caller-provided MODEL keeps its library, queue and selection."
                   ;; Mount-time focus and highlight work reads the buffer.
                   :on-fit (lambda (window)
                             (plist-put model :buffer (current-buffer))
-                            (etaf-ncm--fit-fringe window)))))
+                            (unless (and (fboundp 'etaf-gpu-info)
+                                         (plist-get (etaf-gpu-info (current-buffer)) :active))
+                              (etaf-ncm--fit-fringe window))))))
     (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
     (etaf-ncm--apply-list-highlights model (etaf-ncm--list-highlights model))
     buffer))
+
+(defun etaf-ncm-open-gpu (&optional model)
+  "Open `etaf-ncm' with the exclusive EGFX GPU renderer (`:renderer gpu')."
+  (interactive)
+  (let ((etaf-ncm-renderer 'gpu))
+    (etaf-ncm-open model)))
 
 (defun etaf-ncm-close ()
   "Unmount the player and kill its buffer."
