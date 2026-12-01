@@ -2,9 +2,12 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("native_release", ROOT / "scripts/native-release.py")
@@ -202,6 +205,102 @@ class NativeReleaseTests(unittest.TestCase):
         bad_mod = json.loads(json.dumps(enriched))
         bad_mod["modules"]["etaf-video-mpv"]["versions"]["2"]["status"] = "beta"
         self.assertTrue(any("status" in e for e in NATIVE.validate_index_manifest(bad_mod)))
+
+    def test_resolve_emacs_include_honors_env_probe_and_binary_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            inc = base / "emacs" / "include"
+            bin_dir = base / "emacs" / "bin"
+            inc.mkdir(parents=True)
+            bin_dir.mkdir(parents=True)
+            (inc / "emacs-module.h").write_text("/* header */\n", encoding="utf-8")
+            fake_emacs = bin_dir / "emacs"
+            fake_emacs.write_text("#!/bin/sh\n", encoding="utf-8")
+
+            with mock.patch.dict(os.environ, {"EMACS_INCLUDE": str(inc)}, clear=False):
+                self.assertEqual(inc.resolve().as_posix(), NATIVE.resolve_emacs_include("emacs"))
+
+            env_root = {k: v for k, v in os.environ.items() if k not in ("EMACS_INCLUDE", "EMACS_MODULE_INCLUDE")}
+            env_root["EMACS_ROOT"] = str(base / "emacs")
+            with mock.patch.dict(os.environ, env_root, clear=True):
+                self.assertEqual(inc.resolve().as_posix(), NATIVE.resolve_emacs_include("emacs"))
+
+            clean_env = {
+                k: v for k, v in os.environ.items()
+                if k not in ("EMACS_INCLUDE", "EMACS_MODULE_INCLUDE", "EMACS_ROOT")
+            }
+            fake_proc = subprocess.CompletedProcess(["emacs"], 0, stdout=str(inc) + "\n", stderr="")
+            with mock.patch.dict(os.environ, clean_env, clear=True), \
+                 mock.patch.object(NATIVE.subprocess, "run", return_value=fake_proc):
+                self.assertEqual(inc.resolve().as_posix(), NATIVE.resolve_emacs_include("emacs"))
+
+            # When Emacs probe fails, fall back to resolving `<bin>/../include`.
+            failed_proc = subprocess.CompletedProcess(["emacs"], 1, stdout="", stderr="err")
+            with mock.patch.dict(os.environ, clean_env, clear=True), \
+                 mock.patch.object(NATIVE.subprocess, "run", return_value=failed_proc), \
+                 mock.patch.object(NATIVE.shutil, "which", return_value=str(fake_emacs)):
+                self.assertEqual(inc.resolve().as_posix(), NATIVE.resolve_emacs_include("emacs"))
+
+            # When nothing exists, fail fast with an actionable error.
+            with mock.patch.dict(os.environ, clean_env, clear=True), \
+                 mock.patch.object(NATIVE.subprocess, "run", return_value=failed_proc), \
+                 mock.patch.object(NATIVE.shutil, "which", return_value=None):
+                with self.assertRaisesRegex(ValueError, "emacs-module\\.h"):
+                    NATIVE.resolve_emacs_include("missing-emacs")
+
+    def test_build_package_passes_emacs_include_for_windows_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            inc = base / "emacs" / "include"
+            inc.mkdir(parents=True)
+            (inc / "emacs-module.h").write_text("/* header */\n", encoding="utf-8")
+            out = base / "out"
+            calls = []
+
+            def fake_run(cmd, env=None, capture_output=True, text=True, timeout=300):
+                calls.append((list(cmd), dict(env or {})))
+                if cmd[0] == "make":
+                    work = Path(cmd[2])
+                    mod = "egfx-core.dll" if "egfx" in str(work) else "ekp.dll"
+                    (work / mod).write_bytes(b"dll-bytes")
+                else:
+                    work = Path(cmd[1]).parent
+                    (work / "etaf-video-mpv.dll").write_bytes(b"dll-bytes")
+                return subprocess.CompletedProcess(cmd, 0, stdout="ok\n", stderr="")
+
+            with mock.patch.object(NATIVE, "resolve_emacs_include", return_value=inc.as_posix()), \
+                 mock.patch.object(NATIVE, "host_platform", return_value="windows-x86_64"), \
+                 mock.patch.object(NATIVE.sys, "platform", "win32"), \
+                 mock.patch.object(NATIVE.subprocess, "run", side_effect=fake_run):
+                for pkg in ("egfx", "etaf-media", "ekp"):
+                    NATIVE.build_package(pkg, out, "emacs", skip_smoke=True)
+
+            self.assertEqual(3, len(calls))
+            for cmd, env in calls:
+                self.assertEqual(inc.as_posix(), env.get("EMACS_INCLUDE"))
+                self.assertEqual(inc.as_posix(), env.get("EMACS_MODULE_INCLUDE"))
+                self.assertEqual(inc.parent.as_posix(), env.get("EMACS_ROOT"))
+                if cmd[0] == "make":
+                    self.assertIn(f"EMACS_INCLUDE={inc.as_posix()}", cmd)
+
+    def test_native_makefiles_do_not_emit_empty_emacs_root_or_nil_include(self):
+        for rel in ("core/packages/egfx/native/Makefile", "core/packages/ekp/native/Makefile"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn('(file-name-directory (or (locate-file', text, rel)
+            native_dir = (ROOT / rel).parent
+            unset = subprocess.run(
+                ["make", "-n", "-C", str(native_dir), "OS=Windows_NT", "EMACS_ROOT=", "EMACS=false"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertNotIn("-I/include", unset.stdout, rel)
+            self.assertNotIn("-Inil", unset.stdout, rel)
+            explicit = subprocess.run(
+                ["make", "-n", "-C", str(native_dir), "OS=Windows_NT",
+                 "EMACS_INCLUDE=C:/emacs/include", "EMACS=false"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn("-IC:/emacs/include", explicit.stdout, rel)
+            self.assertNotIn("EMACS_INCLUDE / EMACS_ROOT is not set", explicit.stderr, rel)
 
 
 if __name__ == "__main__":

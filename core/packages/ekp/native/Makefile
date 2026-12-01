@@ -17,15 +17,18 @@ endif
 # Default to gcc on Windows if cc is not found
 ifeq ($(UNAME), Windows)
     CC = gcc
-    # Point EMACS_ROOT at your Emacs installation (the directory that
-    # contains include/emacs-module.h), e.g.:
+    # Point EMACS_INCLUDE or EMACS_ROOT at your Emacs installation (the
+    # directory that contains include/emacs-module.h), e.g.:
     #   make EMACS_ROOT=C:/path/to/emacs-30.2
-    EMACS_ROOT ?=
-    ifeq ($(EMACS_ROOT),)
-        $(warning EMACS_ROOT is not set; emacs-module.h may not be found. \
-Set it to your Emacs installation directory.)
-    endif
     EMACS ?= emacs.exe
+    ifneq ($(strip $(EMACS_ROOT)),)
+        EMACS_INCLUDE ?= $(EMACS_ROOT)/include
+    endif
+    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) (expand-file-name "../include" data-directory) (expand-file-name "../../../../include" data-directory))))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
+    ifeq ($(strip $(EMACS_INCLUDE)),)
+        $(warning EMACS_INCLUDE / EMACS_ROOT is not set; emacs-module.h may not be found. \
+Set EMACS_INCLUDE or EMACS_ROOT to your Emacs installation directory.)
+    endif
 else
     CC ?= cc
     EMACS ?= emacs
@@ -66,7 +69,7 @@ ifeq ($(UNAME), Darwin)
         LDFLAGS += -arch $(ARCH)
     endif
     # Find Emacs headers (check Emacs, Emacs.app, homebrew, /usr/local)
-    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")) "")))' 2>/dev/null)
+    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../Resources/include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
     ifeq ($(strip $(EMACS_INCLUDE)),)
         EMACS_INCLUDE := $(shell find /Applications/Emacs.app/Contents/Resources/include /opt/homebrew /usr/local -name emacs-module.h -exec dirname {} \; 2>/dev/null | head -1)
     endif
@@ -77,7 +80,7 @@ else ifeq ($(UNAME), Linux)
     # Linux
     MODULE_EXT := so
     LDFLAGS := -shared -lpthread -lm
-    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/usr/include" "/usr/local/include")) "")))' 2>/dev/null)
+    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/usr/include" "/usr/local/include")))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
     ifneq ($(strip $(EMACS_INCLUDE)),)
         CFLAGS += -I$(EMACS_INCLUDE)
     endif
@@ -91,8 +94,6 @@ else ifeq ($(UNAME), Windows)
     endif
     ifneq ($(strip $(EMACS_INCLUDE)),)
         CFLAGS += -I$(EMACS_INCLUDE)
-    else
-        CFLAGS += -I$(EMACS_ROOT)/include
     endif
 else
     # Fallback / Unknown
