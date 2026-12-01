@@ -94,5 +94,76 @@
             (ignore-errors (etaf-unmount rt)))
           (kill-buffer buf))))))
 
+(ert-deftest etaf-ui-gpu-help-modal-reuses-surface-incrementally ()
+  "Opening and closing key help in GPU mode preserves the surface and reconciles deltas."
+  (skip-unless (or (featurep 'egfx) (require 'egfx nil t)))
+  (let ((buf (generate-new-buffer " *etaf-ui-gpu-help*")))
+    (unwind-protect
+        (let* ((_ (etaf-mount
+                   buf
+                   (etaf-view
+                    (column :width 'stretch :height 'stretch
+                            :bgcolor "#1e2024" :color "#e2e8f0"
+                            :aria-label "Player"
+                            :keys (list (list "r" #'ignore "Refresh")
+                                        (list "s" #'ignore "Search"))
+                      (box :padding '(px 8) :bgcolor "#272a30" (text "Header Title"))
+                      (column :padding '(px 8)
+                        (box (text "Track 01"))
+                        (box (text "Track 02"))
+                        (box (text "Track 03"))
+                        (box (text "Track 04"))
+                        (box (text "Track 05"))
+                        (box (text "Track 06"))
+                        (box (text "Track 07"))
+                        (box (text "Track 08")))))
+                   (list :renderer 'gpu-mock
+                         :viewport-width 600
+                         :viewport-height 24)))
+               (rt (etaf-runtime-for-buffer buf))
+               (info0 (etaf-gpu-info buf))
+               (items0 (plist-get (plist-get info0 :stats) :items))
+               (added-modal 0))
+          (should (plist-get info0 :active))
+          (should (eq (plist-get info0 :last-mode) 'full))
+          (should (= (plist-get info0 :surface-reuses) 0))
+          (should (> items0 8))
+          ;; Opening key help swaps the root to the overlay wrapper without
+          ;; destroying the live GPU surface or clearing the base scene.
+          (etaf-help rt)
+          (let* ((info1 (etaf-gpu-info buf))
+                 (stats1 (plist-get info1 :stats))
+                 (items1 (plist-get stats1 :items))
+                 (groups1 (plist-get stats1 :groups))
+                 (added-items (- items1 items0))
+                 (added-groups (- groups1 (plist-get (plist-get info0 :stats) :groups))))
+            (setq added-modal (+ added-items added-groups))
+            (should (plist-get info1 :active))
+            (should (memq (plist-get info1 :last-mode) '(reconcile incremental)))
+            (should (= (plist-get info1 :surface-reuses) 1))
+            (should (> added-items 0))
+            (should (> added-groups 0))
+            ;; Generation advanced smoothly on the SAME live surface without reset.
+            (should (>= (plist-get stats1 :gen) 2)))
+          ;; Closing key help restores the original root on the same surface
+          ;; and emits ONLY 1 reparent group + exact removals of modal delta.
+          (etaf-help-close rt)
+          (let* ((info2 (etaf-gpu-info buf))
+                 (stats2 (plist-get info2 :stats))
+                 (items2 (plist-get stats2 :items)))
+            (should (plist-get info2 :active))
+            (should (eq (plist-get info2 :last-mode) 'reconcile))
+            (should (= (plist-get info2 :surface-reuses) 2))
+            (should (= items2 items0))
+            ;; Exact minimal delta: 1 root reparent + exact removed modal items/groups!
+            (should (= (plist-get info2 :last-ops) (1+ added-modal))))
+          ;; Unmounting genuinely tears down the preserved GPU surface.
+          (etaf-unmount rt)
+          (should-not (etaf-gpu-info buf)))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
+
 (provide 'etaf-ui-egfx-tests)
 ;;; etaf-ui-egfx-tests.el ends here

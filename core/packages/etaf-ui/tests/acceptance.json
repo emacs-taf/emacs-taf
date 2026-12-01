@@ -1153,6 +1153,11 @@
    "name": "etaf-ui-chart-renders-line-area-bar-and-candlestick",
    "file": "tests/etaf-ui-egfx-tests.el",
    "purpose": "etaf-chart renders line, area, bar and candlestick charts with theme-derived styling and readable non-GPU fallback."
+  },
+  {
+   "name": "etaf-ui-gpu-help-modal-reuses-surface-incrementally",
+   "file": "tests/etaf-ui-egfx-tests.el",
+   "purpose": "Opening and closing key help in GPU mode preserves the live egfx surface across root swaps and reconciles only modal delta ops without clearing unchanged scene items."
   }
  ]
 }
