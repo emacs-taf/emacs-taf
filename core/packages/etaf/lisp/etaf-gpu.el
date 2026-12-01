@@ -1175,12 +1175,14 @@ changes their Emacs Latin/CJK font or rescale settings."
   "Resolve stable canvas background color for root RINFO in STATE."
   (or (etaf--gpu-color (and rinfo (plist-get rinfo :bg)) nil)
       (etaf--gpu-color (and rinfo (plist-get rinfo :inherited-bg)) nil)
-      (when-let* ((first-child (car-safe (and rinfo (plist-get rinfo :items))))
-                  (_ (not (and (consp first-child)
-                               (eq (plist-get first-child :kind) 'para))))
-                  (cinfo (ebox-paint-node-info first-child
-                                               (etaf--gpu-state-buffer state))))
-        (etaf--gpu-color (plist-get cinfo :bg) nil))
+      (let ((first-child (car-safe (and rinfo (plist-get rinfo :items)))))
+        (when (and first-child
+                   (not (and (consp first-child)
+                             (eq (plist-get first-child :kind) 'para))))
+          (when-let* ((cinfo (ebox-paint-node-info
+                              first-child
+                              (etaf--gpu-state-buffer state))))
+            (etaf--gpu-color (plist-get cinfo :bg) nil))))
       (etaf--gpu-state-base-bg state)))
 
 (defun etaf--gpu-minimal-dirty-roots (dirty-nodes)
