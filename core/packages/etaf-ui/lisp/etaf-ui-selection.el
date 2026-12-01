@@ -197,16 +197,23 @@ nil."
          (host (or track (plist-get gesture :host-ref)))
          (xy (plist-get gesture :position))
          (runtime (and buffer (etaf-runtime-for-buffer buffer)))
-         (bounds (and runtime host (etaf-host-ref-bounds runtime host))))
-    (when (and bounds (consp xy) (numberp (car xy)))
-      (with-current-buffer buffer
-        (let* ((start (car bounds))
-               (end (cdr bounds))
-               (origin (save-excursion (goto-char start) (line-beginning-position)))
-               (left (etaf-string-pixel-width (buffer-substring origin start)))
-               (width (etaf-string-pixel-width (buffer-substring start end))))
-          (when (> width 0)
-            (max 0.0 (min 1.0 (/ (- (float (car xy)) left) width)))))))))
+         (geo (and runtime host (etaf-host-ref-geometry runtime host))))
+    (when (and (consp xy) (numberp (car xy)))
+      (cond
+       ((and geo (> (plist-get geo :width) 0))
+        (max 0.0 (min 1.0 (/ (- (float (car xy)) (float (plist-get geo :x)))
+                             (float (plist-get geo :width))))))
+       (t
+        (let ((bounds (and runtime host (etaf-host-ref-bounds runtime host))))
+          (when bounds
+            (with-current-buffer buffer
+              (let* ((start (car bounds))
+                     (end (cdr bounds))
+                     (origin (save-excursion (goto-char start) (line-beginning-position)))
+                     (left (etaf-string-pixel-width (buffer-substring origin start)))
+                     (width (etaf-string-pixel-width (buffer-substring start end))))
+                (when (> width 0)
+                  (max 0.0 (min 1.0 (/ (- (float (car xy)) left) width)))))))))))))
 
 (defun etaf-ui--range-bound-p (value)
   "Return non-nil when VALUE is a static number or a reactive range bound."

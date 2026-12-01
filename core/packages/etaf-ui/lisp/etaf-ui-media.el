@@ -1372,13 +1372,13 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
       (let* ((panel-attrs
               (append
                (list :ref panel :role 'dialog :aria-label (or title "媒体预览")
-                     :tab-index -1 :keymap nil :on-dismiss on-close
+                     :tab-index -1 :on-dismiss on-close
                      :keys keys :on-direction direction
                      :width '(% 100) :height (list 'lh lines)
                      :background-color scrim-bg :color fg
                      :pointer 'arrow :on-press panel-press :on-swipe swipe)
                (if in-portal
-                   (list :key-scope 'local)
+                   (list :focus-scope 'local)
                  (list :focus-scope 'modal
                        :position 'absolute :layer 'root :z-index 1002
                        :left '(px 0) :top (list 'lh visible-top)))))
@@ -1633,7 +1633,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                   (list :position 'absolute :layer 'root :z-index 1001
                         :left '(px 0) :top '(lh 0) :width '(% 100) :height '(% 100)
                         :background-color scrim-bg
-                        :role 'presentation :keymap nil :tab-index -1
+                        :role 'presentation :tab-index -1
                         :pointer 'arrow)
                   nil)))
             (etaf-node 'fragment nil (list scrim viewer-panel))))))))

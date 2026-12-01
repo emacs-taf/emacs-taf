@@ -31,7 +31,7 @@ Components are declared with `etaf-define-component` and registered under their 
 | Composites | data grid, sheet, calendar, tree, tabs, steps | state presentation over primitives |
 | Surfaces | popover, dropdown menu, dialog, drawer, window | modal scope, placement request, dismissal |
 | Desktop chrome | taskbar, launcher, switcher, window shell | presentation of a desktop model owned by the application |
-| Content | media, markdown, icons, SVG | rendering of content that is not a control |
+| Content | media, markdown, icons, SVG, GPU canvases & charts (`etaf-ui-egfx.el`) | rendering of content that is not a control (soft-requiring `egfx` for `etaf-canvas` and `etaf-chart`) |
 
 State is controlled by the caller through refs and props, or kept in component local refs when it is presentation state.  A composite does not copy a row, selection or controller into a second authoritative store; it reads the ETAF Data Controller, refs or props it was given.
 

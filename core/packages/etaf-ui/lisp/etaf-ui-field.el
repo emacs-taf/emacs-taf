@@ -19,8 +19,11 @@
 (require 'etaf-ui-icon)
 
 (declare-function etaf-direction "etaf" (direction &optional runtime))
+(declare-function etaf-input-move-direction "etaf" (direction &optional runtime))
 (declare-function etaf-keymap-reserved-events "etaf" (keymap))
 (declare-function etaf-runtime-mounted-p "etaf-runtime" (runtime))
+(defvar etaf-key-edit-submit)
+(defvar etaf-key-edit-cancel)
 
 (cl-defstruct (etaf-ui--text-input (:constructor etaf-ui--text-input-create))
   runtime ref text-ref props-fn session snapshot active focused)
@@ -114,64 +117,87 @@ WINDOW defaults to the selected window."
         (etaf-focus runtime ref)
         (etaf-direction direction runtime)))))
 
-(defun etaf-ui-field--left ()
-  "Move the caret left; at the value start leave toward the left region."
-  (unless (condition-case nil (progn (left-char 1) t) (error nil))
-    (etaf-ui-field--leave 'left)))
-
-(defun etaf-ui-field--right ()
-  "Move the caret right; at the value end leave toward the right region."
-  (unless (condition-case nil (progn (right-char 1) t) (error nil))
-    (etaf-ui-field--leave 'right)))
-
-(defun etaf-ui-field--up ()
-  "Move the caret up one visual line; at the first line leave upward."
-  (unless (condition-case nil (progn (line-move -1) t) (error nil))
-    (etaf-ui-field--leave 'up)))
-
-(defun etaf-ui-field--down ()
-  "Move the caret down one visual line; at the last line leave downward."
-  (unless (condition-case nil (progn (line-move 1) t) (error nil))
-    (etaf-ui-field--leave 'down)))
+(defun etaf-ui-field--move (direction)
+  "Move the active field caret in DIRECTION, leaving at a visual boundary."
+  (when-let* ((field etaf-ui--active-text-input))
+    (let ((runtime (etaf-ui--text-input-runtime field)))
+      (when (eq (etaf-input-move-direction direction runtime) 'boundary)
+        (etaf-ui-field--leave direction)))))
 
 (defun etaf-ui-field--make-command (name fn)
   "Return an uninterned interactive command symbol named NAME calling FN.
-Uninterned symbols keep `this-command' / `etaf-input-edit-command-add'
-identity without polluting `M-x'."
+Uninterned symbols keep `this-command' identity without polluting `M-x'."
   (let ((sym (make-symbol name)))
     (fset sym (lambda () (interactive) (funcall fn)))
     sym))
 
 (defconst etaf-ui-field--left-cmd
-  (etaf-ui-field--make-command "etaf-ui-field--left" #'etaf-ui-field--left))
+  (etaf-ui-field--make-command "etaf-ui-field--left"
+                               (lambda () (etaf-ui-field--move 'left))))
 (defconst etaf-ui-field--right-cmd
-  (etaf-ui-field--make-command "etaf-ui-field--right" #'etaf-ui-field--right))
+  (etaf-ui-field--make-command "etaf-ui-field--right"
+                               (lambda () (etaf-ui-field--move 'right))))
 (defconst etaf-ui-field--up-cmd
-  (etaf-ui-field--make-command "etaf-ui-field--up" #'etaf-ui-field--up))
+  (etaf-ui-field--make-command "etaf-ui-field--up"
+                               (lambda () (etaf-ui-field--move 'up))))
 (defconst etaf-ui-field--down-cmd
-  (etaf-ui-field--make-command "etaf-ui-field--down" #'etaf-ui-field--down))
+  (etaf-ui-field--make-command "etaf-ui-field--down"
+                               (lambda () (etaf-ui-field--move 'down))))
 
-(dolist (command (list etaf-ui-field--left-cmd etaf-ui-field--right-cmd
-                       etaf-ui-field--up-cmd etaf-ui-field--down-cmd))
-  (etaf-input-edit-command-add command))
+(defun etaf-ui--text-input-keys-valid-p (keys)
+  "Return non-nil when KEYS is a valid `:keys' list of `(KEY FN [LABEL])'."
+  (and (proper-list-p keys)
+       (cl-every (lambda (entry)
+                   (and (proper-list-p entry)
+                        (<= 2 (length entry) 3)
+                        (or (and (stringp (car entry))
+                                 (not (string-empty-p (car entry))))
+                            (and (vectorp (car entry))
+                                 (> (length (car entry)) 0)))
+                        (functionp (nth 1 entry))
+                        (or (null (nth 2 entry)) (stringp (nth 2 entry)))))
+                 keys)))
+
+(defun etaf-ui--text-input-keys-map (keys)
+  "Compile a validated `:keys' list KEYS into a sparse Emacs keymap, or nil."
+  (when keys
+    (let ((map (make-sparse-keymap)))
+      (dolist (entry keys map)
+        (let* ((raw (car entry))
+               (fn (nth 1 entry))
+               (ev (if (stringp raw) (kbd raw) raw))
+               (cmd (if (commandp fn) fn
+                      (lambda () (interactive) (funcall fn)))))
+          (define-key map ev cmd))))))
 
 (defun etaf-ui--text-input-keymap (props)
   "Return the session keymap of a field with PROPS.
 `newline' bindings edit the value; commands registered with
 `etaf-input-edit-command-add' run in the session buffer and the other commands
-run in the application buffer.  Arrow keys move the caret and leave the
-field at its text boundary.  PROPS' :keymap is consulted first."
+run in the application buffer.  Arrow keys move the caret across painted rows
+and leave the field at its visual or text boundary.  PROPS' `:keys' entries
+are consulted first."
   (let ((map (make-sparse-keymap))
-        (submit (lambda () (interactive) (etaf-ui-field--submit))))
+        (submit (lambda () (interactive) (etaf-ui-field--submit)))
+        (cancel (lambda () (interactive) (etaf-ui-field--cancel)))
+        (submit-key (if (and (boundp 'etaf-key-edit-submit)
+                             (stringp etaf-key-edit-submit)
+                             (not (string-empty-p etaf-key-edit-submit)))
+                        etaf-key-edit-submit
+                      "C-c C-c"))
+        (cancel-key (if (and (boundp 'etaf-key-edit-cancel)
+                             (stringp etaf-key-edit-cancel)
+                             (not (string-empty-p etaf-key-edit-cancel)))
+                        etaf-key-edit-cancel
+                      "C-c C-k")))
     (when (etaf-ui--text-input-submit-on-return-p props)
       (define-key map (kbd "RET") submit)
       (define-key map (kbd "<return>") submit))
     (define-key map (kbd "<S-return>") #'newline)
     (define-key map (kbd "C-j") #'newline)
     (define-key map (kbd "C-<return>") submit)
-    (define-key map (kbd "C-c C-c") submit)
-    (define-key map (kbd "C-c C-k")
-      (lambda () (interactive) (etaf-ui-field--cancel)))
+    (define-key map (kbd submit-key) submit)
+    (define-key map (kbd cancel-key) cancel)
     (define-key map (kbd "<escape>")
       (lambda () (interactive) (etaf-ui-field--blur)))
     (define-key map (kbd "TAB")
@@ -183,7 +209,7 @@ field at its text boundary.  PROPS' :keymap is consulted first."
                            (cons "<up>" etaf-ui-field--up-cmd)
                            (cons "<down>" etaf-ui-field--down-cmd)))
       (define-key map (kbd (car binding)) (cdr binding)))
-    (if-let* ((own (plist-get props :keymap)))
+    (if-let* ((own (etaf-ui--text-input-keys-map (plist-get props :keys))))
         (make-composed-keymap (list own) map)
       map)))
 
@@ -299,7 +325,7 @@ any buffer."
     (&key (value etaf-ui--unsupplied) bind (on-change etaf-ui--unsupplied)
           (label "Text") (placeholder "") (rows 1) (width 'stretch)
           (variant 'outlined) disabled read-only (submit-on-return etaf-ui--unsupplied)
-          on-submit on-cancel on-focus completion-functions keymap hide-label ref)
+          on-submit on-cancel on-focus completion-functions keys hide-label ref)
   "Edit text directly inside the application's layout.
 VALUE/ON-CHANGE or a writable BIND supplies the controlled string; ROWS sets
 the minimum visible lines (1 is a single-line input, more is a text area) and
@@ -309,10 +335,10 @@ undo and the kill ring behave as in an ordinary buffer while the frame,
 padding and wrapping stay in place; a click inside the field moves the caret
 and a click elsewhere leaves it, keeping the text.  Return submits when
 `:submit-on-return' is non-nil (default for one row) and otherwise inserts a
-newline; Shift+Return and C-j insert a newline; C-c C-c and Ctrl+Return
-submit; C-c C-k cancels and restores the activation value; Escape leaves
-the session keeping its text and its Host focus; TAB
-and backtab leave and move application focus.
+newline; Shift+Return and C-j insert a newline; `etaf-key-edit-submit' (default
+C-c C-c) and Ctrl+Return submit; `etaf-key-edit-cancel' (default C-c C-k)
+cancels and restores the activation value; Escape leaves the session keeping
+its text and its Host focus; TAB and backtab leave and move application focus.
 
 ON-SUBMIT and ON-CANCEL receive the session text; ON-FOCUS runs without
 arguments once editing begins.  PLACEHOLDER shows while the
@@ -322,8 +348,8 @@ field edits; `plain' draws only the text, for a composer whose container
 already provides the surface.  Neither changes geometry when focus changes.
 READ-ONLY allows focus and copy but no session; DISABLED also removes
 activation.  COMPLETION-FUNCTIONS configures CAPF for the session's
-completion commands and KEYMAP adds bindings that run in the application
-buffer."
+completion commands and KEYS adds `(KEY COMMAND [LABEL])' bindings that run
+in the application buffer."
   :bindings ((runtime (etaf-current-runtime))
              (field-ref (etaf-local-ref 'field))
              (text-ref (etaf-local-ref 'field-text))
@@ -348,20 +374,21 @@ buffer."
                      (and (proper-list-p completion-functions)
                           (cl-every #'functionp completion-functions))
                      "a list of completion functions" 'etaf-text-input)
-    (let ((reserved (and keymap (keymapp keymap)
-                        (etaf-keymap-reserved-events keymap))))
-      (etaf-check-prop :keymap keymap
-                       (and (or (null keymap) (keymapp keymap)) (null reserved))
+    (let* ((valid (etaf-ui--text-input-keys-valid-p keys))
+           (compiled (and valid (etaf-ui--text-input-keys-map keys)))
+           (reserved (and compiled (etaf-keymap-reserved-events compiled))))
+      (etaf-check-prop :keys keys
+                       (and valid (null reserved))
                        (if reserved
-                           (format "a keymap or nil without framework-reserved keys (found %s)"
+                           (format "a :keys list without framework-reserved keys (found %s)"
                                    (mapconcat #'key-description reserved ", "))
-                         "a keymap or nil")
+                         "a list of (KEY COMMAND [LABEL]) or nil")
                        'etaf-text-input)))
   :setup
   (let ((sources (mapcar (lambda (name) (cons name (etaf-prop name)))
                          '(:value :bind :on-change :placeholder :rows :disabled
                            :read-only :submit-on-return :on-submit :on-cancel
-                           :on-focus :completion-functions :keymap))))
+                           :on-focus :completion-functions :keys))))
     (setf (etaf-ui--text-input-props-fn field)
           (lambda ()
             (let (props)
@@ -445,7 +472,7 @@ buffer."
 (etaf-define-component etaf-search-field
     (&key (value etaf-ui--unsupplied) bind (on-change etaf-ui--unsupplied)
           (placeholder "Search") (width 'stretch) icon on-focus on-submit
-          on-cancel on-clear keymap ref)
+          on-cancel on-clear keys ref)
   "Render a rounded search field editing a controlled query.
 VALUE/ON-CHANGE or a writable BIND supplies the query, edited live through
 `etaf-text-input' so ON-CHANGE sees every keystroke.  The field is a pill
@@ -454,7 +481,7 @@ text.  PLACEHOLDER shows while the query is empty; ICON non-nil adds a
 magnifier before it.  A clear button follows a nonempty query: it empties
 the query, calls ON-CLEAR and keeps editing.  A press anywhere on the pill
 begins editing.
-ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYMAP follow `etaf-text-input'; REF
+ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYS follow `etaf-text-input'; REF
 names the input for `etaf-text-input-begin'."
   :bindings ((runtime (etaf-current-runtime))
              (field-ref (etaf-local-ref 'search)))
@@ -497,7 +524,7 @@ names the input for `etaf-text-input-begin'."
                (list :value text :on-change change :label placeholder
                      :hide-label t :placeholder placeholder :variant 'plain
                      :width 'stretch :on-focus on-focus :on-submit on-submit
-                     :on-cancel on-cancel :keymap keymap :ref target)
+                     :on-cancel on-cancel :keys keys :ref target)
                nil)))
        (and (not (string-empty-p text))
             (etaf-node 'box (list :flex-shrink 0 :color muted :pointer 'hand)

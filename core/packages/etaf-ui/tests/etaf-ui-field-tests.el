@@ -182,17 +182,17 @@ The buffer is selected so keyboard macros reach it."
     (should-not (etaf-text-input-active-p runtime))))
 
 (ert-deftest etaf-ui-text-input-installs-completion-and-keymap ()
-  "Completion functions complete the value; field bindings run in the app."
+  "Completion functions complete the value; `:keys' bindings run in the app."
   (let* ((pressed nil)
          (capf (lambda ()
                  (save-excursion
                    (let ((end (point)))
                      (skip-chars-backward "a-z")
                      (list (point) end '("hello"))))))
-         (map (define-keymap "C-c x" (lambda () (interactive)
-                                       (setq pressed (current-buffer))))))
+         (keys (list (list "C-c x" (lambda () (setq pressed (current-buffer)))
+                           "Custom field action"))))
     (etaf-ui-field-test--with (buffer runtime value
-                                      :completion-functions (list capf) :keymap map)
+                                      :completion-functions (list capf) :keys keys)
       (setf (etaf-value value) "")
       (etaf-dispatch-event runtime 'field 'press)
       (etaf-ui-field-test--type "h e C-M-i")
@@ -259,14 +259,12 @@ The buffer is selected so keyboard macros reach it."
 
 (ert-deftest etaf-ui-text-input-validates-props-and-ends-once ()
   "Invalid props are reported in context; ending twice releases once."
-  (let ((reserved (let ((map (make-sparse-keymap)))
-                    (define-key map (kbd "TAB") #'ignore)
-                    (define-key map (kbd "<left>") #'ignore)
-                    map)))
+  (let ((reserved (list (list "TAB" #'ignore)
+                        (list "<left>" #'ignore))))
     (dolist (props (list (list :rows 0) (list :rows "3") (list :label 7)
                          (list :placeholder 7)
                          (list :completion-functions '(not-a-function))
-                         (list :keymap "map") (list :keymap reserved)))
+                         (list :keys "map") (list :keys reserved)))
       (with-temp-buffer
         (should-error (etaf-mount (current-buffer)
                                   (etaf-node 'etaf-text-input props nil))
@@ -274,7 +272,7 @@ The buffer is selected so keyboard macros reach it."
     (with-temp-buffer
       (let ((error (should-error
                     (etaf-mount (current-buffer)
-                                (etaf-node 'etaf-text-input (list :keymap reserved) nil))
+                                (etaf-node 'etaf-text-input (list :keys reserved) nil))
                     :type 'etaf-component-call-error)))
         (should (string-match-p "TAB" (error-message-string error)))
         (should (string-match-p "<left>" (error-message-string error))))))

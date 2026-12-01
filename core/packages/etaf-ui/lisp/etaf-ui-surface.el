@@ -182,7 +182,7 @@ around the frame."
      'column
      (list :ref panel :class "etaf-floating-panel etaf-modal-portal-panel"
            :role 'dialog :tab-index -1
-           :aria-label title :keymap nil :on-dismiss on-close
+           :aria-label title :on-dismiss on-close
            :keys keys :on-direction on-direction :focus-scope 'modal
            :width 'stretch
            :height (when height-rows (list 'lh height-rows))
@@ -213,7 +213,7 @@ around the frame."
                      :z-index 1001
                      :class "etaf-modal-backdrop"
                      :backdrop-filter (list 'brightness brightness)
-                     :role 'presentation :keymap nil :tab-index -1
+                     :role 'presentation :tab-index -1
                      :focus-scope (when use-portal 'modal)
                      :on-dismiss (when use-portal on-close)
                      :on-press (lambda ()
@@ -591,7 +591,7 @@ yet, lazily load `etaf-posframe' if available on `load-path'."
                'column
                (list :ref panel :class "etaf-floating-panel"
                      :role (if modal 'dialog 'group) :tab-index -1
-                     :aria-label title :keymap nil :on-dismiss on-close
+                     :aria-label title :on-dismiss on-close
                      :keys keys :on-direction on-direction :focus-scope 'modal
                      :position 'absolute :layer 'root
                      :z-index 1001

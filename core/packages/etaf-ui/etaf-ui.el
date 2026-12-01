@@ -539,7 +539,7 @@
 ;; Return the text input currently editing in RUNTIME, or nil. RUNTIME defaults
 ;; to the active field's Runtime, so the query works from any buffer.
 ;;
-;; Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keymap hide-label ref)
+;; Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keys hide-label ref)
 ;; Parameters:
 ;; :value — String/nil or ref/computed; default nil (empty), unless :bind supplies it.
 ;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
@@ -553,7 +553,7 @@
 ;; :on-submit, :on-cancel — Optional functions (text); default nil. Submitted or abandoned session text; cancel restores the activation value.
 ;; :on-focus — Optional function (); default nil. Runs once when editing starts.
 ;; :completion-functions — Optional list of CAPF functions (); default nil. Used by native completion.
-;; :keymap — Optional Emacs keymap; default nil. Field-local keys must not bind framework-reserved events.
+;; :keys — Optional list of (KEY COMMAND [LABEL]); default nil. Field-local keys must not bind framework-reserved events.
 ;; :ref — Optional Host reference; nil uses an instance-local field reference.
 ;;
 ;; Edit text directly in the application's layout. VALUE/ON-CHANGE or a
@@ -578,24 +578,25 @@
 ;; minibuffer, frame or extra window. Printing keys reach the field even when
 ;; the application binds them. Return submits when :submit-on-return is
 ;; non-nil (default for one row) and otherwise inserts a newline;
-;; Shift+Return and C-j insert an unindented newline; C-c C-c and
-;; Ctrl+Return submit; C-c C-k cancels and restores the activation value;
+;; Shift+Return and C-j insert an unindented newline; `etaf-key-edit-submit'
+;; (default C-c C-c) and Ctrl+Return submit; `etaf-key-edit-cancel' (default
+;; C-c C-k) cancels and restores the activation value;
 ;; Escape leaves the session keeping its text and Host focus; TAB/backtab leave and move application focus; M-TAB
 ;; completes. A press or click outside the field leaves it, keeping the text.
 ;; ON-SUBMIT and ON-CANCEL receive the session text; ON-FOCUS runs without
 ;; arguments once a session begins, by pointer, keyboard or
 ;; `etaf-text-input-begin'. READ-ONLY stays focusable
 ;; without a session; DISABLED also removes activation. COMPLETION-FUNCTIONS
-;; configures CAPF during the session and KEYMAP adds field-local bindings,
-;; which run in the application buffer; KEYMAP may not bind framework-reserved
-;; keys (Escape, Tab, `?', the arrows, `M-g', `C-g') and such a value signals
-;; `etaf-component-call-error' during validation, with direction behavior left
-;; to `:on-direction'. Other application changes publish
-;; while editing. Invalid props signal contextual `etaf-view-error'.
+;; configures CAPF during the session and KEYS adds field-local bindings as
+;; `(KEY COMMAND [LABEL])', running in the application buffer; KEYS may not
+;; bind framework-reserved keys (Escape, Tab, `?', the arrows, `M-g', `C-g')
+;; and such a value signals `etaf-component-call-error' during validation,
+;; with direction behavior left to `:on-direction'. Other application changes
+;; publish while editing. Invalid props signal contextual `etaf-view-error'.
 ;; Use inside (etaf-view (etaf-text-input ...)); companion functions above drive
 ;; it programmatically.
 ;;
-;; Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keymap ref)
+;; Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
 ;; Parameters:
 ;; :value — String/nil or ref/computed; default nil (empty), unless :bind supplies it.
 ;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
@@ -605,7 +606,7 @@
 ;; :icon — Optional flag; default nil. Show a magnifier.
 ;; :on-focus, :on-clear — Optional functions (); default nil. Editing began or the query was cleared.
 ;; :on-submit, :on-cancel — Optional functions (text); default nil. Follow TextInput session semantics.
-;; :keymap — Optional field-local keymap; default nil. Framework-reserved events are rejected.
+;; :keys — Optional field-local `(KEY COMMAND [LABEL])' list; default nil. Framework-reserved events are rejected.
 ;; :ref — Optional Host reference; nil uses an instance-local input reference.
 ;;
 ;; Render a rounded pill search field editing a controlled query through
@@ -615,7 +616,7 @@
 ;; "Search") shows while the query is empty; ICON non-nil adds a magnifier;
 ;; WIDTH defaults to stretch. A clear button follows a nonempty query: it
 ;; empties the query, calls ON-CLEAR and keeps editing. A press anywhere on the
-;; pill begins editing. ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYMAP follow
+;; pill begins editing. ON-FOCUS, ON-SUBMIT, ON-CANCEL and KEYS follow
 ;; etaf-text-input; REF names the input for `etaf-text-input-begin'. Colors come
 ;; from the :ui-search-* theme tokens.
 ;; Use (etaf-view (etaf-search-field :bind query :icon t)).
@@ -1877,6 +1878,47 @@
 ;; Error: etaf-ui-svg-error
 ;; Invalid input to the etaf-ui-svg scene helpers
 ;; Catch this condition with condition-case; invalid scenes produce no markup.
+;; Component: etaf-canvas (&key columns rows background corner-radius opacity transparent z-index pan zoom key-mode draw on-frame fps on-ready on-click on-hover on-drag on-wheel on-key fallback-text backend id ref class)
+;; Parameters:
+;; :columns, :rows — Optional positive integers; nil uses 60 x 18 character cells.
+;; :background — Optional color string or reactive source; nil uses Theme `:ui-panel-bg'.
+;; :corner-radius — Optional logical pixel corner radius; nil uses 0.
+;; :opacity — Optional float in 0.0..1.0; nil uses 1.0.
+;; :transparent — Optional flag enabling per-pixel alpha compositing; default nil.
+;; :z-index — Optional integer stacking order; nil uses 0.
+;; :pan, :zoom — Optional flags enabling built-in drag-to-pan and wheel/pinch zoom; default nil.
+;; :key-mode — Optional keyboard routing (`emacs' default, or `raw' for games).
+;; :draw — Optional `egfx-draw' item list, reactive source, or `(w h)' builder function; default nil.
+;; :on-frame — Optional 60 FPS frame callback `(canvas elapsed dt)' or reactive source; default nil.
+;; :fps — Optional positive frame-rate cap for `:on-frame'; nil uses 60.
+;; :on-ready — Optional callback `(canvas)' invoked once the `egfx-canvas' mounts; default nil.
+;; :on-click, :on-hover, :on-drag, :on-wheel, :on-key — Optional 1-arg `(event)' callbacks; default nil.
+;; :fallback-text — Optional string or reactive source displayed when GPU presentation is unavailable; default nil.
+;; :backend — Optional `egfx' backend symbol (`auto', `gpu', `mock', etc.); nil uses `auto'.
+;; :id, :ref, :class — Optional Host identity, reference and extra classes; default nil.
+;;
+;; Embed a pure-Elisp hardware-accelerated `egfx-canvas' inside an ETAF layout
+;; with partial-scroll clipping, modal occlusion snapshots, floating-panel
+;; hole-punching, and graceful text fallback.
+;;
+;; Component: etaf-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
+;; Parameters:
+;; :type — Optional chart kind (`line', `area', `bar', or `candlestick'); nil uses `line'.
+;; :series — Data list, reactive source, series plist list, or OHLC tuples for `candlestick'; default nil.
+;; :labels — Optional X-axis category label list or reactive source; default nil.
+;; :columns, :rows — Optional positive integers; nil uses 60 x 16 character cells.
+;; :title — Optional chart heading string or reactive source; default nil.
+;; :show-grid — Optional flag (`none' hides horizontal gridlines); default enabled.
+;; :show-axes — Optional flag (`none' hides axis tick labels); default enabled.
+;; :interactive — Optional flag (`none' disables hover crosshair and tooltip); default enabled.
+;; :on-select — Optional click callback `(plist)' receiving `(:index :label :datum)'; default nil.
+;; :background — Optional color string or reactive source; nil uses Theme `:ui-panel-bg'.
+;; :palette — Optional list of series color strings; nil derives colors from the active Theme.
+;; :corner-radius — Optional logical pixel corner radius; nil uses 6.
+;; :id, :ref, :class — Optional Host identity, reference and extra classes; default nil.
+;;
+;; Render a theme-adaptive GPU-accelerated vector chart (`line', `area',
+;; `bar', or `candlestick') with optional hover crosshair and sparkline fallback.
 ;;
 ;;; Code:
 
@@ -1948,6 +1990,7 @@ nothing about where the package directory is.")
 (require 'etaf-ui-sheet)
 (require 'etaf-ui-advanced)
 (require 'etaf-ui-window)
+(require 'etaf-ui-egfx)
 
 ;; Absolute files: an installed archive must not depend on the package root
 ;; being on `load-path', which some hosts do not add.

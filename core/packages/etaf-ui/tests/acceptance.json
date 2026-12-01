@@ -6,6 +6,7 @@
   "../ebox",
   "../ebox-playground",
   "../ecss",
+  "../egfx",
   "../ekp",
   "../etaf",
   "../etaf-db",
@@ -1142,6 +1143,16 @@
    "name": "etaf-ui-media-viewer-static-image-skips-poll-timer",
    "file": "tests/etaf-ui-surface-tests.el",
    "purpose": "etaf-media-viewer runs zero background poll timers while viewing a static image or paused audio, starting a timer only during active playback and canceling it on pause or close."
+  },
+  {
+   "name": "etaf-ui-canvas-mounts-fallback-and-mock-lifecycle",
+   "file": "tests/etaf-ui-egfx-tests.el",
+   "purpose": "etaf-canvas mounts cleanly, drives mock egfx canvases reactively, and closes them on unmount."
+  },
+  {
+   "name": "etaf-ui-chart-renders-line-area-bar-and-candlestick",
+   "file": "tests/etaf-ui-egfx-tests.el",
+   "purpose": "etaf-chart renders line, area, bar and candlestick charts with theme-derived styling and readable non-GPU fallback."
   }
  ]
 }
