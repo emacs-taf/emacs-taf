@@ -683,11 +683,13 @@ class PolicyTests(unittest.TestCase):
             '  handle)\n'
         )
         errs = POLICY._elisp_portability_errors('lisp/demo.el', bad_src)
-        self.assertEqual(2, len(errs))
         self.assertTrue(any('stream-paused-for-vis' in e and '83-char' in e for e in errs))
         self.assertTrue(any('stream-exact-size-p' in e and '81-char' in e for e in errs))
+        self.assertTrue(any('etaf-animated-image--instance-stream-paused-for-vis' in e and '82-char' in e for e in errs))
 
-        good_src = (
+        # Shortening only the struct name while keeping a >49-char :conc-name+slot
+        # still breaks Emacs 29 via `cl-defsubst' compiler-macro docstrings.
+        bad_conc_src = (
             ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
             '(cl-defstruct (etaf-anim--inst\n'
             '               (:conc-name etaf-animated-image--instance-)\n'
@@ -698,6 +700,48 @@ class PolicyTests(unittest.TestCase):
             '  stream-paused-for-vis\n'
             '  (stream-exact-size-p nil)\n'
             '  handle)\n'
+        )
+        conc_errs = POLICY._elisp_portability_errors('lisp/demo.el', bad_conc_src)
+        self.assertEqual(1, len(conc_errs))
+        self.assertIn('etaf-animated-image--instance-stream-paused-for-vis', conc_errs[0])
+        self.assertIn('82-char', conc_errs[0])
+
+        good_src = (
+            ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
+            '(cl-defstruct (etaf-anim--inst\n'
+            '               (:conc-name etaf-animated-image--instance-)\n'
+            '               (:constructor etaf-animated-image--instance--make)\n'
+            '               (:predicate etaf-animated-image--instance-p)\n'
+            '               (:copier nil))\n'
+            '  "Mounted state."\n'
+            '  stream-vis-paused\n'
+            '  (stream-exact-size-p nil)\n'
+            '  handle)\n'
+        )
+        self.assertEqual([], POLICY._elisp_portability_errors('lisp/demo.el', good_src))
+
+    def test_elisp_portability_rejects_cond_let_underscore_bindings(self):
+        bad_src = (
+            ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
+            '(defun demo-fn (x)\n'
+            '  (when-let* ((a (car x))\n'
+            '              (_ (not (eq a \'para)))\n'
+            '              (b (cdr x)))\n'
+            '    b)\n'
+            '  (and-let* ((_unused (listp x))) x))\n'
+        )
+        errs = POLICY._elisp_portability_errors('lisp/demo.el', bad_src)
+        self.assertEqual(2, len(errs))
+        self.assertTrue(any('`when-let*`' in e and '`_`' in e for e in errs))
+        self.assertTrue(any('`and-let*`' in e and '`_unused`' in e for e in errs))
+
+        good_src = (
+            ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
+            '(defun demo-fn (x)\n'
+            '  ;; "(when-let* ((_ nil)) t)" in comment\n'
+            '  (when-let* ((a (pcase x (`(,k . _) k) (_ nil)))\n'
+            '              (b (cdr x)))\n'
+            '    (cons a b)))\n'
         )
         self.assertEqual([], POLICY._elisp_portability_errors('lisp/demo.el', good_src))
 

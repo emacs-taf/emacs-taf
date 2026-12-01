@@ -715,12 +715,16 @@ ELISP_COMMENT_OR_STRING = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*')
 ELISP_NON_CODE = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*|\?\\?.')
 RUNTIME_DEV_REF = re.compile(r'"((?:scripts|tests|benchmarks|media|design)/[^"\s\\]+)"')
 
-# Emacs 29 `cl-defstruct' generates slot-accessor docstrings of the exact form:
-#   Access slot "<slot>" of `<struct>' struct CL-X.
-# whose width is 33 + len(struct) + len(slot).  Emacs 30+ shortened `CL-X' to
-# `X', hiding >80-column warnings on local Emacs 30/31 until Emacs 29 CI fails.
+# Emacs 29 `cl-defstruct' generates two docstrings per slot that can trip the
+# 80-column byte-compile check (Emacs 30+ shortened the first and replaced
+# `cl-defsubst' with `define-inline' for the second, hiding both locally):
+#   1. Accessor:       Access slot "<slot>" of `<struct>' struct CL-X.   (33 + len(struct) + len(slot))
+#   2. Compiler macro: Internal compiler-macro for `<conc-name><slot>'.  (31 + len(conc-name) + len(slot))
 EMACS29_CL_STRUCT_ACCESSOR_OVERHEAD = 33
+EMACS29_CL_DEFSUBST_CMACRO_OVERHEAD = 31
 EMACS29_DOCSTRING_MAX_COLUMN = 80
+COND_LET_FORMS = frozenset({'when-let*', 'if-let*', 'and-let*', 'when-let', 'if-let'})
+COND_LET_RE = re.compile(r'\((?:when-let\*?|if-let\*?|and-let\*)(?=[\s(])')
 
 # C primitives compiled only under `#ifdef HAVE_WINDOW_SYSTEM' (absent in
 # headless `--without-x' / `--without-ns' CI builds).  Calling them without
@@ -830,7 +834,7 @@ def _read_elisp_datum(text, pos):
 
 
 def _iter_cl_defstruct_slots(text):
-    """Yield (lineno, struct_name, slot_name) for every `(cl-defstruct ...)' in TEXT."""
+    """Yield (lineno, struct_name, conc_name, slot_name) for every `(cl-defstruct ...)' in TEXT."""
     pos = 0
     n = len(text)
     while pos < n:
@@ -845,13 +849,30 @@ def _iter_cl_defstruct_slots(text):
             _, head_op, p = _read_elisp_datum(inner, p)
             if head_op == 'cl-defstruct':
                 hkind, hval, p = _read_elisp_datum(inner, p)
+                sname = None
+                conc_name = None
                 if hkind == 'atom' and hval:
                     sname = hval
+                    conc_name = f'{sname}-'
                 elif hkind == 'list' and hval.startswith('('):
-                    skind, sval, _ = _read_elisp_datum(hval[1:-1], 0)
-                    sname = sval if skind == 'atom' else None
-                else:
-                    sname = None
+                    hinner = hval[1:-1]
+                    skind, sval, hp = _read_elisp_datum(hinner, 0)
+                    if skind == 'atom' and sval:
+                        sname = sval
+                        conc_name = f'{sname}-'
+                        while hp < len(hinner):
+                            ok, ov, hp = _read_elisp_datum(hinner, hp)
+                            if ok is None or ok == ')':
+                                break
+                            if ok == 'list' and ov.startswith('('):
+                                oinner = ov[1:-1] if ov.endswith(')') else ov[1:]
+                                k1, v1, op2 = _read_elisp_datum(oinner, 0)
+                                if k1 == 'atom' and v1 == ':conc-name':
+                                    k2, v2, _ = _read_elisp_datum(oinner, op2)
+                                    if k2 is None or k2 == ')' or (k2 == 'atom' and v2 == 'nil'):
+                                        conc_name = ''
+                                    elif k2 in ('atom', 'string'):
+                                        conc_name = v2
                 if sname:
                     first = True
                     while p < len(inner):
@@ -863,25 +884,85 @@ def _iter_cl_defstruct_slots(text):
                             continue
                         first = False
                         if skind == 'atom' and sval and not sval.startswith(':'):
-                            yield lineno, sname, sval
+                            yield lineno, sname, conc_name, sval
                         elif skind == 'list' and sval.startswith('('):
                             akind, aval, _ = _read_elisp_datum(sval[1:-1], 0)
                             if akind == 'atom' and aval and not aval.startswith(':'):
-                                yield lineno, sname, aval
+                                yield lineno, sname, conc_name, aval
         pos = nxt
+
+
+def _iter_cond_let_underscore_bindings(text):
+    """Yield (lineno, form, var) for `_'-prefixed bindings in conditional let forms.
+
+    Emacs 29 expands `(when-let* ((_ expr) ...) ...)' by reading `_' in the
+    generated `and'/`when' test, failing byte-compilation with
+    `Warning: variable '_' not left unused'.
+    """
+    if not COND_LET_RE.search(text):
+        return
+
+    def walk(src, base_offset):
+        pos = 0
+        n = len(src)
+        while pos < n:
+            kind, val, nxt = _read_elisp_datum(src, pos)
+            if kind is None or kind == ')':
+                break
+            if kind == 'list' and val.startswith('('):
+                lstart = src.find('(', pos)
+                inner = val[1:-1] if val.endswith(')') else val[1:]
+                k0, op, p = _read_elisp_datum(inner, 0)
+                if k0 == 'atom' and op in COND_LET_FORMS:
+                    bk, bv, _ = _read_elisp_datum(inner, p)
+                    if bk == 'list' and bv.startswith('('):
+                        binner = bv[1:-1] if bv.endswith(')') else bv[1:]
+                        fk, fv, fp = _read_elisp_datum(binner, 0)
+                        if op in ('when-let', 'if-let') and fk == 'atom':
+                            nk, _, _ = _read_elisp_datum(binner, fp)
+                            if fv and fv.startswith('_') and nk is not None and nk != ')':
+                                yield text.count('\n', 0, base_offset + lstart) + 1, op, fv
+                        else:
+                            bp = 0
+                            while bp < len(binner):
+                                ek, ev, bp = _read_elisp_datum(binner, bp)
+                                if ek is None or ek == ')':
+                                    break
+                                if ek == 'list' and ev.startswith('('):
+                                    einner = ev[1:-1] if ev.endswith(')') else ev[1:]
+                                    vk, vv, vp = _read_elisp_datum(einner, 0)
+                                    if vk == 'atom' and vv and vv.startswith('_'):
+                                        nk, _, _ = _read_elisp_datum(einner, vp)
+                                        if nk is not None and nk != ')':
+                                            yield text.count('\n', 0, base_offset + lstart) + 1, op, vv
+                yield from walk(inner, base_offset + lstart + 1)
+            pos = nxt
+
+    yield from walk(text, 0)
 
 
 def _elisp_portability_errors(rel_path, text):
     """Return CI-parity Emacs 29 and headless byte-compile portability errors."""
     errors = []
-    # 1. Emacs 29 `cl-defstruct' slot-accessor docstring width <= 80.
-    for lineno, sname, slot in _iter_cl_defstruct_slots(text):
-        width = EMACS29_CL_STRUCT_ACCESSOR_OVERHEAD + len(sname) + len(slot)
-        if width > EMACS29_DOCSTRING_MAX_COLUMN:
+    # 1. Emacs 29 `cl-defstruct' slot-accessor and `cl-defsubst' compiler-macro
+    # docstring widths <= 80.
+    max_accessor = EMACS29_DOCSTRING_MAX_COLUMN - EMACS29_CL_DEFSUBST_CMACRO_OVERHEAD
+    for lineno, sname, conc_name, slot in _iter_cl_defstruct_slots(text):
+        acc_width = EMACS29_CL_STRUCT_ACCESSOR_OVERHEAD + len(sname) + len(slot)
+        if acc_width > EMACS29_DOCSTRING_MAX_COLUMN:
             errors.append(
                 f'{rel_path}:{lineno}: cl-defstruct `{sname}` slot `{slot}` produces a '
-                f'{width}-char Emacs 29 accessor docstring (> {EMACS29_DOCSTRING_MAX_COLUMN}); '
-                f'shorten struct name (keeping :conc-name) or slot name'
+                f'{acc_width}-char Emacs 29 accessor docstring (> {EMACS29_DOCSTRING_MAX_COLUMN}); '
+                f'shorten struct name or slot name'
+            )
+        cmacro_width = EMACS29_CL_DEFSUBST_CMACRO_OVERHEAD + len(conc_name) + len(slot)
+        if cmacro_width > EMACS29_DOCSTRING_MAX_COLUMN:
+            accessor = f'{conc_name}{slot}'
+            errors.append(
+                f'{rel_path}:{lineno}: cl-defstruct `{sname}` accessor `{accessor}` produces a '
+                f'{cmacro_width}-char Emacs 29 cl-defsubst compiler-macro docstring '
+                f'(> {EMACS29_DOCSTRING_MAX_COLUMN}); shorten :conc-name or slot name '
+                f'so accessor length is <= {max_accessor}'
             )
 
     # 2. GUI-only C primitives must be declared or guarded with `fboundp' so
@@ -900,6 +981,14 @@ def _elisp_portability_errors(rel_path, text):
         errors.append(
             f'{rel_path}:{lineno}: GUI-only C primitive `{fn}` breaks headless Emacs builds; '
             f'add `(declare-function {fn} "{cfile}" {arglist})\' and guard with `fboundp\''
+        )
+
+    # 3. Emacs 29 `when-let*'/`if-let*'/`and-let*' expand `_'-prefixed bindings
+    # into referenced variables, triggering `variable '_' not left unused'.
+    for lineno, form, var in _iter_cond_let_underscore_bindings(text):
+        errors.append(
+            f'{rel_path}:{lineno}: `{form}` binding `{var}` triggers Emacs 29 '
+            f"warning `variable '{var}' not left unused'; guard with `when'/`and' instead"
         )
     return errors
 
