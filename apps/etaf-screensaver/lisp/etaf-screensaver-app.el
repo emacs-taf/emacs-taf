@@ -21,8 +21,11 @@ immediately."
   :type 'number
   :group 'etaf-screensaver)
 
-(cl-defstruct (etaf-screensaver--presentation
-               (:constructor etaf-screensaver--presentation-new))
+(cl-defstruct (etaf-screensaver--pres
+               (:conc-name etaf-screensaver--presentation-)
+               (:constructor etaf-screensaver--presentation-new)
+               (:predicate etaf-screensaver--presentation-p)
+               (:copier nil))
   session frame window configuration origin-buffer timer exit-map
   track-mouse frame-parameters
   (canvas (etaf-ref nil))

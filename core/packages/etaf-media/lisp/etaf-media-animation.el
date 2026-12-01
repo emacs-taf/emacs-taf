@@ -137,8 +137,11 @@ uncompressed `libmpv' TIFF ring when available.")
 (defvar etaf-animated-image--stream-counter 0
   "Monotonic counter for unique streaming TIFF ring prefixes.")
 
-(cl-defstruct (etaf-animated-image--instance
-               (:constructor etaf-animated-image--instance--make))
+(cl-defstruct (etaf-anim--inst
+               (:conc-name etaf-animated-image--instance-)
+               (:constructor etaf-animated-image--instance--make)
+               (:predicate etaf-animated-image--instance-p)
+               (:copier nil))
   "Mounted state owned by one `etaf-animated-image' Component instance."
   handle ref content-id cell sources runtime applied
   path data img-type frame-count delays width height has-alpha
