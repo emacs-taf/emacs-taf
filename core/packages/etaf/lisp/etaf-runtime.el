@@ -104,10 +104,12 @@
           (let* ((viewport (etaf-runtime-fixed-viewport runtime))
                  (backend (etaf--gpu-resolve-backend (etaf-runtime-renderer runtime)
                                                      buffer))
-                 (pt (and backend (etaf--gpu-make-paint-target buffer backend))))
-            ;; Root replacement preserves this Runtime's observation lifetime,
-            ;; including the new engine mount's first flush.  ETAF owns all
-            ;; keyboard dispatch for its buffers; Ebox keeps pointer/wheel maps.
+                 (pt (and backend (etaf--gpu-acquire-paint-target buffer backend)))
+                 (etaf--gpu-preserving-surface (and pt buffer)))
+            ;; Root replacement preserves this Runtime's observation lifetime
+            ;; and live GPU surface (avoiding NSView/GL context recreation when
+            ;; opening or closing modals/overlays).  ETAF owns all keyboard
+            ;; dispatch for its buffers; Ebox keeps pointer/wheel maps.
             (ebox-mount buffer desired :width (car viewport) :height (cdr viewport)
                         :keyboard-owner 'host
                         :paint-target pt
