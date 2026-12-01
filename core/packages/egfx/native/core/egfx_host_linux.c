@@ -478,6 +478,7 @@ struct egfx_host {
 	struct wl_proxy *wl_subsurf;
 	struct wl_egl_window *wl_egl_win;
 	int wl_scale;
+	uint32_t wl_compositor_version;
 
 	/* EGL */
 	EGLDisplay egl_dpy;
@@ -522,6 +523,7 @@ lx_wl_reg_global (void *data, struct wl_proxy *reg, uint32_t name,
 	egfx_host_t *h = (egfx_host_t *) data;
 	if (strcmp(iface, "wl_compositor") == 0 && !h->wl_comp) {
 		uint32_t v = ver >= 4 ? 4 : ver;
+		h->wl_compositor_version = v;
 		h->wl_comp = g_lx.wl_proxy_marshal_constructor_versioned(
 			reg, 0, g_lx.wl_compositor_iface, v, name, iface, v, NULL);
 	} else if (strcmp(iface, "wl_subcompositor") == 0 && !h->wl_subcomp) {
@@ -855,10 +857,10 @@ init_fail:
 					g_lx.XFlush(h->xdpy);
 				}
 			} else if (wvis && h->wl_egl_win) {
-				g_lx.wl_egl_window_resize(h->wl_egl_win, cw * sc, ch * sc, 0, 0);
+				g_lx.wl_egl_window_resize(h->wl_egl_win, cw, ch, 0, 0);
 			}
-			int next_w = h->wayland ? (cw * sc) : rw;
-			int next_h = h->wayland ? (ch * sc) : rh;
+			int next_w = h->wayland ? cw : rw;
+			int next_h = h->wayland ? ch : rh;
 			if ((next_w != cur_w || next_h != cur_h || sc != cur_scale)
 			    && h->surf && h->surf->vtable && h->surf->vtable->resize
 			    && h->surf->provider_user && next_w > 0 && next_h > 0) {
@@ -898,6 +900,10 @@ init_fail:
 			h->surf->phys_h = cur_h;
 			h->surf->scale = (double) cur_scale;
 			egfx_mutex_unlock(&h->surf->mu);
+			if (h->wayland && h->wl_scale != cur_scale) {
+				g_lx.wl_proxy_marshal(h->wl_surf, 8, cur_scale); /* set_buffer_scale */
+				h->wl_scale = cur_scale;
+			}
 			if (egfx_core_render_surface(h->surf, 0, cur_w, cur_h)) {
 				g_lx.eglSwapBuffers(h->egl_dpy, h->egl_surf);
 				atomic_fetch_add_explicit(&h->surf->frames, 1, memory_order_relaxed);
@@ -1064,10 +1070,12 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 	} else if (h->wayland && vis) {
 		void *gw = lx_find_gtk_win(title_hint, content_w, content_h);
 		void *gdkw = gw ? g_lx.gtk_widget_get_window(gw) : NULL;
-		if (gdkw && g_lx.gdk_window_get_scale_factor)
+		if (gdkw && g_lx.gdk_window_get_scale_factor
+		    && h->wl_compositor_version >= 3)
 			sc = g_lx.gdk_window_get_scale_factor(gdkw);
+		/* The position is applied by the next parent commit. Only the
+		   render thread commits the child, with its buffer and scale. */
 		g_lx.wl_proxy_marshal(h->wl_subsurf, 1, (int) llround(vx1), (int) llround(vy1));
-		g_lx.wl_proxy_marshal(h->wl_surf, 6);
 		g_lx.wl_display_flush(h->wl_dpy);
 	}
 	if (sc < 1) sc = 1;
@@ -1078,8 +1086,12 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 	h->want_x_parent = target_xid;
 	h->want_cx = (int) llround(vx1 * sc);
 	h->want_cy = (int) llround(vy1 * sc);
-	h->want_cw = (int) llround(vw * sc);
-	h->want_ch = (int) llround(vh * sc);
+	/* A Wayland buffer must be an exact multiple of its scale.
+	   Use the same logical rounding for bounds as for the position. */
+	h->want_cw = h->wayland ? (int) (llround(vx2) - llround(vx1)) * sc
+	                        : (int) llround(vw * sc);
+	h->want_ch = h->wayland ? (int) (llround(vy2) - llround(vy1)) * sc
+	                        : (int) llround(vh * sc);
 	h->want_rx = (int) llround((x - vx1) * sc);
 	h->want_ry = (int) llround((y - vy1) * sc);
 	h->want_w  = (int) llround(w * sc);
