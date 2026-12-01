@@ -781,6 +781,7 @@ init_fail:
 	if (!ok) goto cleanup;
 
 	int cur_w = 1, cur_h = 1, cur_scale = 1;
+	bool wl_mapped = false;
 	for (;;) {
 		pthread_mutex_lock(&h->mu);
 		bool vis = atomic_load_explicit(&h->visible, memory_order_acquire) != 0;
@@ -824,6 +825,12 @@ init_fail:
 		pthread_mutex_unlock(&h->mu);
 
 		if (do_geom) {
+			if (h->wayland && !wvis && wl_mapped) {
+				g_lx.wl_proxy_marshal(h->wl_surf, 1, NULL, 0, 0); /* attach */
+				g_lx.wl_proxy_marshal(h->wl_surf, 6); /* commit */
+				g_lx.wl_display_flush(h->wl_dpy);
+				wl_mapped = false;
+			}
 			if (!h->wayland) {
 				if (!wvis) {
 					if (h->x_mapped) {
@@ -899,8 +906,10 @@ init_fail:
 			h->surf->scale = (double) cur_scale;
 			egfx_mutex_unlock(&h->surf->mu);
 			if (egfx_core_render_surface(h->surf, 0, cur_w, cur_h)) {
-				g_lx.eglSwapBuffers(h->egl_dpy, h->egl_surf);
-				atomic_fetch_add_explicit(&h->surf->frames, 1, memory_order_relaxed);
+				if (g_lx.eglSwapBuffers(h->egl_dpy, h->egl_surf)) {
+					wl_mapped = h->wayland;
+					atomic_fetch_add_explicit(&h->surf->frames, 1, memory_order_relaxed);
+				}
 			}
 		} else if (!active_vis && was_dirty && h->surf->vtable
 		           && h->surf->vtable->render && h->surf->provider_user) {
@@ -920,7 +929,9 @@ cleanup:
 		g_lx.eglMakeCurrent(h->egl_dpy, LX_EGL_NO_SURFACE, LX_EGL_NO_SURFACE, LX_EGL_NO_CONTEXT);
 		if (h->egl_surf != LX_EGL_NO_SURFACE) g_lx.eglDestroySurface(h->egl_dpy, h->egl_surf);
 		if (h->egl_ctx != LX_EGL_NO_CONTEXT)  g_lx.eglDestroyContext(h->egl_dpy, h->egl_ctx);
-		g_lx.eglTerminate(h->egl_dpy);
+		/* Wayland canvases borrow GTK's connection and share its EGLDisplay. */
+		if (!h->wayland)
+			g_lx.eglTerminate(h->egl_dpy);
 	}
 	if (h->xdpy) {
 		if (h->x_win)  g_lx.XDestroyWindow(h->xdpy, h->x_win);
