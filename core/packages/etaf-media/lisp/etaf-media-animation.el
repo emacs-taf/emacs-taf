@@ -42,9 +42,6 @@
 (declare-function image-metadata "image.c" (image &optional frame))
 (declare-function font-info "font.c" (name &optional frame))
 (declare-function etaf-video-mpv--native-create "etaf-video-mpv" (&optional options))
-(declare-function etaf-video-mpv--native-create-gpu "etaf-video-mpv" (&optional options))
-(declare-function etaf-video-mpv--native-gpu-redraw "etaf-video-mpv" (handle))
-(declare-function etaf-video-mpv--native-gpu-snapshot-tiff-file "etaf-video-mpv" (handle path width height))
 (declare-function etaf-video-mpv--native-destroy "etaf-video-mpv" (handle))
 (declare-function etaf-video-mpv--native-command "etaf-video-mpv" (handle args))
 (declare-function etaf-video-mpv--native-set-property "etaf-video-mpv" (handle name value))
@@ -152,8 +149,8 @@ uncompressed `libmpv' TIFF ring when available.")
   extract-token
   stream-ctx stream-prefix stream-timer stream-paused-for-vis stream-last-seq
   stream-frame-scale stream-padded-p stream-exact-size-p
-  gpu-ctx gpu-visible gpu-paused-for-vis gpu-occluded gpu-timer
-  gpu-snap-path gpu-snap-seq gpu-snap-image
+  gpu-handle gpu-ctx gpu-visible gpu-paused-for-vis gpu-occluded gpu-timer
+  gpu-snap-seq gpu-snap-image
   span-rev span-list span-beg span-end
   frame-cache retired-images last-image on-ended)
 
@@ -703,27 +700,23 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
 
 (defun etaf-animated-image--gpu-hide (instance)
   "Hide INSTANCE's native GPU layer if it is not already recorded hidden."
-  (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
+  (when-let* ((gpu (etaf-animated-image--instance-gpu-handle instance)))
     (unless (eq (etaf-animated-image--instance-gpu-visible instance) 'hidden)
       (setf (etaf-animated-image--instance-gpu-visible instance) 'hidden)
-      (ignore-errors
-        (etaf-video-mpv--gpu-configure-ctx
-         ctx nil 0 0 0 0 nil 0 0 0 0 nil)))))
+      (ignore-errors (etaf-video-mpv--gpu-hide gpu)))))
 
 (defun etaf-animated-image--gpu-destroy (instance)
-  "Destroy INSTANCE's native GPU surface, timer and temporary snapshot."
+  "Destroy INSTANCE's `egfx' GPU surface, timer and temporary snapshot."
   (etaf-animated-image--gpu-stop-timer instance)
   (etaf-animated-image--gpu-clear-snapshot instance)
-  (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
-    (setf (etaf-animated-image--instance-gpu-ctx instance) nil)
-    (ignore-errors
-      (etaf-video-mpv--gpu-configure-ctx
-       ctx nil 0 0 0 0 nil 0 0 0 0 nil))
-    (ignore-errors (etaf-video-mpv--native-destroy ctx)))
-  (when-let* ((snap (etaf-animated-image--instance-gpu-snap-path instance)))
-    (setf (etaf-animated-image--instance-gpu-snap-path instance) nil)
-    (when (file-exists-p snap)
-      (ignore-errors (delete-file snap))))
+  (if-let* ((gpu (etaf-animated-image--instance-gpu-handle instance)))
+      (progn
+        (setf (etaf-animated-image--instance-gpu-handle instance) nil
+              (etaf-animated-image--instance-gpu-ctx instance) nil)
+        (ignore-errors (etaf-video-mpv--gpu-destroy gpu)))
+    (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
+      (setf (etaf-animated-image--instance-gpu-ctx instance) nil)
+      (ignore-errors (etaf-video-mpv--native-destroy ctx))))
   (setf (etaf-animated-image--instance-gpu-visible instance) nil
         (etaf-animated-image--instance-gpu-paused-for-vis instance) nil
         (etaf-animated-image--instance-gpu-occluded instance) nil
@@ -741,9 +734,9 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
            rt (etaf-animated-image--instance-ref instance) placeholder))))))
 
 (defun etaf-animated-image--gpu-enter-occluded (instance frame)
-  "Hide GPU layer and paint a static frame underneath in-buffer overlays."
+  "Hide GPU layer and paint a zero-disk FBO snapshot underneath overlays."
   (etaf-animated-image--gpu-hide instance)
-  (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance))
+  (when-let* ((gpu (etaf-animated-image--instance-gpu-handle instance))
               (rt (etaf-animated-image--instance-runtime instance))
               ((etaf-runtime-mounted-p rt)))
     (let* ((geom (etaf-animated-image--geometry instance))
@@ -757,20 +750,12 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
            (dpr (etaf-animated-image--frame-dpr frame))
            (snap-w (max 1 (round (* w dpr))))
            (snap-h (max 1 (round (* h dpr))))
-           (path (or (etaf-animated-image--instance-gpu-snap-path instance)
-                     (let ((p (expand-file-name
-                               (format "etaf-anim-snap-%d-%d.tif"
-                                       (emacs-pid)
-                                       (cl-incf etaf-animated-image--stream-counter))
-                               (file-truename temporary-file-directory))))
-                       (setf (etaf-animated-image--instance-gpu-snap-path instance) p)
-                       p)))
-           (seq (1+ (or (etaf-animated-image--instance-gpu-snap-seq instance) 0))))
-      (if (and (image-type-available-p 'tiff)
-               (fboundp 'etaf-video-mpv--native-gpu-snapshot-tiff-file)
-               (ignore-errors
-                 (etaf-video-mpv--native-gpu-snapshot-tiff-file ctx path snap-w snap-h)))
-          (let* ((img (create-image path 'tiff nil
+           (seq (1+ (or (etaf-animated-image--instance-gpu-snap-seq instance) 0)))
+           (tiff (and (image-type-available-p 'tiff)
+                      (ignore-errors
+                        (etaf-video-mpv--gpu-snapshot-tiff gpu snap-w snap-h)))))
+      (if tiff
+          (let* ((img (create-image tiff 'tiff t
                                     :id seq :width w :height h
                                     :ascent ascent :scale 1.0 :margin 0))
                  (sliced (etaf-animated-image--slice-text
@@ -791,8 +776,8 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
   "Clear temporary occlusion snapshot before unhiding INSTANCE's GPU layer."
   (etaf-animated-image--gpu-clear-snapshot instance)
   (etaf-animated-image--gpu-set-placeholder instance)
-  (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
-    (ignore-errors (etaf-video-mpv--native-gpu-redraw ctx))))
+  (when-let* ((gpu (etaf-animated-image--instance-gpu-handle instance)))
+    (ignore-errors (etaf-video-mpv--gpu-redraw gpu))))
 
 (defun etaf-animated-image--gpu-read-frame (instance)
   "Read live 0-based frame index from INSTANCE's GPU `libmpv' handle."
@@ -911,17 +896,15 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
                                (plist-get geom :ch)
                                (plist-get geom :top) (plist-get geom :bottom)))))
             (when rect
-              (let* ((fg (etaf-video-mpv--gpu-frame-geometry frame))
+              (let* ((gpu (etaf-animated-image--instance-gpu-handle instance))
                      (clip (list (nth 4 rect) (nth 5 rect)
                                  (nth 6 rect) (nth 7 rect))))
                 (setf (etaf-animated-image--instance-gpu-visible instance) 'visible)
                 (ignore-errors
-                  (etaf-video-mpv--gpu-configure-ctx
-                   ctx (nth 0 fg)
-                   (nth 1 fg) (nth 2 fg) (nth 3 fg) (nth 4 fg)
-                   (nth 5 fg)
+                  (etaf-video-mpv--gpu-configure
+                   gpu frame
                    (nth 0 rect) (nth 1 rect) (nth 2 rect) (nth 3 rect)
-                   t (nth 6 fg) clip))
+                   t clip))
                 (when (etaf-animated-image--instance-gpu-paused-for-vis instance)
                   (setf (etaf-animated-image--instance-gpu-paused-for-vis instance) nil)
                   (when (etaf-animated-image--instance-playing instance)
@@ -941,7 +924,7 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
                etaf-animated-image--instances))))
 
 (defun etaf-animated-image--gpu-start (instance)
-  "Start hardware-accelerated GPU playback for INSTANCE."
+  "Start hardware-accelerated `egfx' GPU playback for INSTANCE."
   (etaf-animated-image--gpu-destroy instance)
   (let* ((path (etaf-animated-image--instance-path instance))
          (geom (etaf-animated-image--geometry instance))
@@ -960,9 +943,11 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
                      (cons "speed" (format "%g" speed))
                      (cons "keepaspect" "yes")
                      (cons "background-color" bg-hex)))
-         (ctx (ignore-errors (etaf-video-mpv--native-create-gpu opts))))
-    (when ctx
-      (setf (etaf-animated-image--instance-gpu-ctx instance) ctx
+         (gpu (ignore-errors (etaf-video-mpv--gpu-create opts bg-hex)))
+         (ctx (and gpu (etaf-video-mpv--gpu-ctx gpu))))
+    (when (and gpu ctx)
+      (setf (etaf-animated-image--instance-gpu-handle instance) gpu
+            (etaf-animated-image--instance-gpu-ctx instance) ctx
             (etaf-animated-image--instance-gpu-visible instance) nil
             (etaf-animated-image--instance-gpu-paused-for-vis instance) nil
             (etaf-animated-image--instance-gpu-occluded instance) nil
@@ -975,11 +960,11 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
       ;; when mounted paused so the first frame paints immediately).
       (dolist (delay '(0.04 0.16))
         (run-at-time delay nil
-                     (lambda (inst c)
-                       (when (eq (etaf-animated-image--instance-gpu-ctx inst) c)
+                     (lambda (inst g)
+                       (when (eq (etaf-animated-image--instance-gpu-handle inst) g)
                          (ignore-errors (etaf-animated-image--gpu-sync inst))
-                         (ignore-errors (etaf-video-mpv--native-gpu-redraw c))))
-                     instance ctx))
+                         (ignore-errors (etaf-video-mpv--gpu-redraw g))))
+                     instance gpu))
       t)))
 
 ;;;; Ultra-long animation streaming backend (Tier 2: 12-slot libmpv TIFF ring)
@@ -1839,7 +1824,8 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
                     (etaf-runtime-update-host-content
                      rt (etaf-animated-image--instance-ref instance) placeholder)))))))
          (geom-changed
-          (if-let* ((gpu-ctx (etaf-animated-image--instance-gpu-ctx instance)))
+          (if-let* ((gpu-ctx (etaf-animated-image--instance-gpu-ctx instance))
+                    (gpu (etaf-animated-image--instance-gpu-handle instance)))
               (progn
                 (when bg-changed
                   (when-let* ((hex (etaf-animated-image--normalize-hex
@@ -1849,7 +1835,8 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
                                                            (etaf-animated-image--frame instance) t))))))
                     (ignore-errors
                       (etaf-video-mpv--native-set-property gpu-ctx "background-color" hex))
-                    (ignore-errors (etaf-video-mpv--native-gpu-redraw gpu-ctx))))
+                    (etaf-video-mpv--gpu-set-background gpu hex)
+                    (ignore-errors (etaf-video-mpv--gpu-redraw gpu))))
                 (when rows-changed
                   (etaf-animated-image--gpu-set-placeholder instance)
                   (setf (etaf-animated-image--instance-span-rev instance) nil))
@@ -2039,9 +2026,10 @@ non-graphical frames it renders static frame 0 through the image Host."
             (etaf-animated-image--instance-frame-index instance) next)
       (cond
        ((etaf-animated-image--instance-gpu-ctx instance)
-        (let ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
+        (let ((ctx (etaf-animated-image--instance-gpu-ctx instance))
+              (gpu (etaf-animated-image--instance-gpu-handle instance)))
           (ignore-errors (etaf-video-mpv--native-command ctx '("frame-step")))
-          (ignore-errors (etaf-video-mpv--native-gpu-redraw ctx))))
+          (ignore-errors (etaf-video-mpv--gpu-redraw gpu))))
        ((etaf-animated-image--instance-stream-ctx instance)
         (let ((ctx (etaf-animated-image--instance-stream-ctx instance)))
           (ignore-errors (etaf-video-mpv--native-command ctx '("frame-step")))
@@ -2068,9 +2056,10 @@ non-graphical frames it renders static frame 0 through the image Host."
             (etaf-animated-image--instance-frame-index instance) prev)
       (cond
        ((etaf-animated-image--instance-gpu-ctx instance)
-        (let ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
+        (let ((ctx (etaf-animated-image--instance-gpu-ctx instance))
+              (gpu (etaf-animated-image--instance-gpu-handle instance)))
           (ignore-errors (etaf-video-mpv--native-command ctx '("frame-back-step")))
-          (ignore-errors (etaf-video-mpv--native-gpu-redraw ctx))))
+          (ignore-errors (etaf-video-mpv--gpu-redraw gpu))))
        ((etaf-animated-image--instance-stream-ctx instance)
         (let ((ctx (etaf-animated-image--instance-stream-ctx instance)))
           (ignore-errors (etaf-video-mpv--native-command ctx '("frame-back-step")))

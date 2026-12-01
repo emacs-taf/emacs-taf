@@ -27,7 +27,6 @@
 
 typedef struct mpv_handle mpv_handle;
 typedef struct mpv_render_context mpv_render_context;
-typedef struct etaf_mpv_gpu etaf_mpv_gpu;
 
 typedef enum {
 	ETAF_MPV_FORMAT_NONE       = 0,
@@ -167,34 +166,5 @@ typedef struct {
 	void (*render_context_report_swap)(mpv_render_context *ctx);
 	void (*render_context_free)(mpv_render_context *ctx);
 } etaf_mpv_api;
-
-/* Platform native GPU surface hooks (implemented on macOS in
-   etaf-video-mpv-macos.m, Windows in etaf-video-mpv-win32.c, Linux X11/Wayland
-   in etaf-video-mpv-linux.c, and stubbed on other platforms).  */
-bool etaf_mpv_gpu_platform_available (void);
-etaf_mpv_gpu *etaf_mpv_gpu_create (mpv_handle *mpv, const etaf_mpv_api *api);
-bool etaf_mpv_gpu_configure (etaf_mpv_gpu *gpu,
-                             uint64_t window_id,
-                             const char *title_hint,
-                             double outer_left, double outer_top,
-                             double content_w, double content_h,
-                             bool is_child,
-                             double x, double y, double w, double h,
-                             bool visible);
-bool etaf_mpv_gpu_configure_clipped (etaf_mpv_gpu *gpu,
-                                     uint64_t window_id,
-                                     const char *title_hint,
-                                     double outer_left, double outer_top,
-                                     double content_w, double content_h,
-                                     bool is_child,
-                                     double x, double y, double w, double h,
-                                     double clip_x, double clip_y,
-                                     double clip_w, double clip_h,
-                                     bool visible);
-void etaf_mpv_gpu_request_redraw (etaf_mpv_gpu *gpu);
-uint64_t etaf_mpv_gpu_frame_count (etaf_mpv_gpu *gpu);
-bool etaf_mpv_gpu_grab_rgba (etaf_mpv_gpu *gpu, int width, int height,
-                             uint8_t *dst_rgba);
-void etaf_mpv_gpu_destroy (etaf_mpv_gpu *gpu);
 
 #endif /* ETAF_VIDEO_MPV_INTERNAL_H */

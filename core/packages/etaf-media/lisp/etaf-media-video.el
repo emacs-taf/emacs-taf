@@ -874,7 +874,7 @@ spans) rather than falsely treated as occluded."
     (setf (etaf-video--instance-gpu-snapshot-image instance) nil)))
 
 (defun etaf-video--instance-gpu-enter-occluded (instance frame)
-  "Hide GPU layer and paint one crisp FBO snapshot underneath in-buffer overlays."
+  "Hide GPU layer and paint one zero-disk FBO snapshot underneath overlays."
   (let* ((session (etaf-video--instance-session instance))
          (runtime (etaf-video--instance-runtime instance))
          (disp (etaf-video--instance-display-size instance))
@@ -882,8 +882,7 @@ spans) rather than falsely treated as occluded."
          (dh (max 1 (or (cdr-safe disp) 360))))
     (when (and session (etaf-video-mpv--session-p session)
                (etaf-video-mpv--session-gpu-p session))
-      (etaf-video-mpv--session-gpu-configure
-       session nil 0 0 0 0 nil 0 0 0 0 nil)
+      (etaf-video-mpv--session-gpu-configure session nil 0 0 0 0 nil)
       (when (and (> (or (etaf-video-mpv--session-presented session) 0) 0)
                  runtime (etaf-runtime-mounted-p runtime)
                  (image-type-available-p 'tiff))
@@ -892,7 +891,7 @@ spans) rather than falsely treated as occluded."
                           frame
                           (cdr (etaf-video--canvas-cell runtime frame))
                           runtime))
-                 (img (create-image (car snap) 'tiff nil
+                 (img (create-image (car snap) 'tiff t
                                     :id (cdr snap)
                                     :ascent ascent
                                     :scale 1.0
@@ -919,8 +918,7 @@ spans) rather than falsely treated as occluded."
   (when (or (etaf-video--instance-gpu-last-visible instance)
             (null (etaf-video--instance-gpu-last-visible instance)))
     (setf (etaf-video--instance-gpu-last-visible instance) 'hidden)
-    (etaf-video-mpv--session-gpu-configure
-     session nil 0 0 0 0 nil 0 0 0 0 nil)))
+    (etaf-video-mpv--session-gpu-configure session nil 0 0 0 0 nil)))
 
 (defun etaf-video--instance-sync-gpu (instance)
   "Synchronize INSTANCE's native GPU overlay rectangle and occlusion state."
@@ -991,13 +989,10 @@ spans) rather than falsely treated as occluded."
                          (fw (nth 2 rect))
                          (fh (nth 3 rect))
                          (clip (list (nth 4 rect) (nth 5 rect)
-                                     (nth 6 rect) (nth 7 rect)))
-                         (fg (etaf-video-mpv--gpu-frame-geometry frame)))
+                                     (nth 6 rect) (nth 7 rect))))
                     (setf (etaf-video--instance-gpu-last-visible instance) 'visible)
                     (etaf-video-mpv--session-gpu-configure
-                     session (nth 0 fg)
-                     (nth 1 fg) (nth 2 fg) (nth 3 fg) (nth 4 fg)
-                     (nth 5 fg) fx fy fw fh t (nth 6 fg) clip))))))))))))
+                     session frame fx fy fw fh t clip))))))))))))
 
 (defun etaf-video--sync-all-gpu-instances ()
   "Synchronize every mounted native GPU `etaf-video' instance."

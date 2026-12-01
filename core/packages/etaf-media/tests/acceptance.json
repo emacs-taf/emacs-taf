@@ -3,6 +3,7 @@
   "load_path": [
     ".",
     "tests",
+    "../egfx",
     "../etaf",
     "../ebox",
     "../ecss"
@@ -158,6 +159,11 @@
       "name": "etaf-video-tests-gpu-overlay-occlusion-and-root-modal-exemption",
       "file": "tests/etaf-video-tests.el",
       "purpose": "Normal-flow GPU video hides when a modal overlay activates, whereas a video rendered inside a root-layer modal overlay is not self-occluded while still hiding if a higher overlay overwrites its canvas cells."
+    },
+    {
+      "name": "etaf-video-tests-egfx-provider-registration",
+      "file": "tests/etaf-video-tests.el",
+      "purpose": "When both egfx and etaf-video-mpv native modules load, etaf-media registers the etaf-mpv C Provider into egfx via the zero-link ABI handle."
     }
   ]
 }

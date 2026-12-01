@@ -16,20 +16,23 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf-media-source)
+(require 'egfx nil t)
+
+(declare-function egfx-available-p "egfx" (&optional backend frame))
+(declare-function egfx-register-native-module "egfx" (init-fn))
+(declare-function egfx-canvas "egfx" (&rest args))
+(declare-function egfx-live-p "egfx" (canvas))
+(declare-function egfx-canvas-info "egfx" (canvas))
+(declare-function egfx-configure "egfx" (canvas &rest options))
+(declare-function egfx-refresh "egfx" (&optional target))
+(declare-function egfx-snapshot "egfx" (canvas &rest args))
+(declare-function egfx-close "egfx" (canvas))
 
 (declare-function etaf-video-mpv--native-available-p "etaf-video-mpv" (&optional library))
 (declare-function etaf-video-mpv--native-version "etaf-video-mpv" ())
 (declare-function etaf-video-mpv--native-create "etaf-video-mpv" (&optional options))
-(declare-function etaf-video-mpv--native-gpu-available-p "etaf-video-mpv" ())
-(declare-function etaf-video-mpv--native-create-gpu "etaf-video-mpv" (&optional options))
-(declare-function etaf-video-mpv--native-gpu-configure "etaf-video-mpv"
-                  (handle title outer-x outer-y content-w content-h is-child x y w h visible &optional window-id))
-(declare-function etaf-video-mpv--native-gpu-configure-clipped "etaf-video-mpv"
-                  (handle title outer-x outer-y content-w content-h is-child x y w h visible window-id clip-x clip-y clip-w clip-h))
-(declare-function etaf-video-mpv--native-gpu-redraw "etaf-video-mpv" (handle))
-(declare-function etaf-video-mpv--native-gpu-frame-count "etaf-video-mpv" (handle))
-(declare-function etaf-video-mpv--native-gpu-snapshot-tiff-file "etaf-video-mpv"
-                  (handle path width height))
+(declare-function etaf-video-mpv--native-register-egfx "etaf-video-mpv" (abi-handle))
+(declare-function etaf-video-mpv--native-create-egfx "etaf-video-mpv" (&optional options))
 (declare-function etaf-video-mpv--native-destroy "etaf-video-mpv" (handle))
 (declare-function etaf-video-mpv--native-command "etaf-video-mpv" (handle args))
 (declare-function etaf-video-mpv--native-set-property "etaf-video-mpv" (handle name value))
@@ -151,20 +154,38 @@ When nil, the native module searches standard system library paths.")
        (etaf-video-mpv--native-available-p etaf-video-mpv-library)
        t))
 
+(defvar etaf-video-mpv--egfx-registered nil
+  "Non-nil once the `etaf-mpv' native C Provider has registered with `egfx'.")
+
+(defun etaf-video-mpv--ensure-egfx-provider ()
+  "Register the `etaf-mpv' native video renderer with `egfx' once."
+  (or etaf-video-mpv--egfx-registered
+      (and (or (featurep 'egfx) (require 'egfx nil t))
+           (fboundp 'egfx-register-native-module)
+           (fboundp 'etaf-video-mpv--native-register-egfx)
+           (let ((real-handle nil))
+             (when (egfx-register-native-module
+                    (lambda (abi)
+                      (setq real-handle (user-ptrp abi))
+                      (etaf-video-mpv--native-register-egfx abi)))
+               (if real-handle
+                   (setq etaf-video-mpv--egfx-registered t)
+                 t))))))
+
 (defun etaf-video-mpv--gpu-available-p ()
-  "Return non-nil when the native GPU video overlay layer is ready."
+  "Return non-nil when the `egfx'-backed native GPU video layer is ready."
   (and (not noninteractive)
        (etaf-video-mpv-available-p)
-       (fboundp 'etaf-video-mpv--native-gpu-available-p)
-       (fboundp 'etaf-video-mpv--native-create-gpu)
-       (etaf-video-mpv--native-gpu-available-p)
+       (or (featurep 'egfx) (require 'egfx nil t))
+       (fboundp 'egfx-available-p)
+       (fboundp 'etaf-video-mpv--native-create-egfx)
+       (egfx-available-p 'native-gpu)
+       (etaf-video-mpv--ensure-egfx-provider)
        t))
 
 (defun etaf-video-mpv--gpu-clipping-available-p ()
-  "Return non-nil when the loaded native GPU module supports viewport clipping."
-  (and (etaf-video-mpv--gpu-available-p)
-       (fboundp 'etaf-video-mpv--native-gpu-configure-clipped)
-       t))
+  "Return non-nil when the native GPU layer supports viewport clipping."
+  (etaf-video-mpv--gpu-available-p))
 
 (defconst etaf-video-mpv--ring-slots 12
   "Number of rotating file-backed frame slots used by `tiff-file' mode.")
@@ -172,13 +193,17 @@ When nil, the native module searches standard system library paths.")
 (defvar etaf-video-mpv--ring-counter 0
   "Monotonic session counter for unique temporary frame-ring prefixes.")
 
+(cl-defstruct (etaf-video-mpv--gpu (:constructor etaf-video-mpv--gpu--make))
+  "An `egfx' native GPU surface paired with a `libmpv' playback handle."
+  ctx surface rect-cell)
+
 (cl-defstruct (etaf-video-mpv--session (:constructor etaf-video-mpv--session--make))
   "A live libmpv playback session."
-  ctx spec format width height display-fps speed audio volume loop
+  ctx gpu spec format width height display-fps speed audio volume loop
   timer playing ended buffering error received presented dropped
   on-frame on-state canvas-spec-fn visible-p last-pos last-dur file-loaded
   async-p sync-ring-prefix sync-ring-slot sync-ring-seq last-prop-check
-  next-tick gpu-p gpu-sync-fn gpu-snapshot-path gpu-snapshot-seq)
+  next-tick gpu-p gpu-sync-fn gpu-snapshot-seq)
 
 (defun etaf-video-mpv--direct-media-url-p (spec)
   "Return non-nil when SPEC points to an already-resolved direct media stream.
@@ -378,43 +403,109 @@ repeated cross-thread libmpv lock acquisitions."
     (setf (etaf-video-mpv--session-timer session)
           (run-at-time (max 0.004 delay) nil #'etaf-video-mpv--tick session))))
 
+(defun etaf-video-mpv--gpu-create (options &optional background)
+  "Create an `egfx'-hosted GPU handle bound to a new `libmpv' context.
+OPTIONS is the pre-init `(KEY . VALUE)' alist passed to `libmpv'.
+BACKGROUND is an optional hex color string (default \"#050607\")."
+  (when (etaf-video-mpv--gpu-available-p)
+    (when-let* ((pair (etaf-video-mpv--native-create-egfx options))
+                (ctx (car pair))
+                (token (cdr pair)))
+      (let* ((cell (list nil))
+             (canvas (ignore-errors
+                       (egfx-canvas
+                        :in (list :rect-fn (lambda () (car cell)))
+                        :backend 'native-gpu
+                        :native-renderer 'etaf-mpv
+                        :native-args token
+                        :background (or background "#050607")
+                        :occlusion 'hide
+                        :fallback '(native-gpu)))))
+        (if (and canvas (egfx-live-p canvas)
+                 (eq (plist-get (egfx-canvas-info canvas) :backend) 'native-gpu))
+            (etaf-video-mpv--gpu--make :ctx ctx :surface canvas :rect-cell cell)
+          (when canvas (ignore-errors (egfx-close canvas)))
+          (ignore-errors (etaf-video-mpv--native-destroy ctx))
+          nil)))))
+
+(defun etaf-video-mpv--gpu-configure (gpu frame x y w h visible &optional clip-rect)
+  "Update `egfx'-hosted GPU handle geometry, clip box and visibility."
+  (when (and gpu (etaf-video-mpv--gpu-p gpu))
+    (let ((surf (etaf-video-mpv--gpu-surface gpu))
+          (cell (etaf-video-mpv--gpu-rect-cell gpu)))
+      (when (and surf (egfx-live-p surf))
+        (setcar cell
+                (when (and visible frame)
+                  (list :frame frame
+                        :x (float x) :y (float y)
+                        :w (float w) :h (float h)
+                        :clip (if clip-rect
+                                  (list (float (nth 0 clip-rect))
+                                        (float (nth 1 clip-rect))
+                                        (float (nth 2 clip-rect))
+                                        (float (nth 3 clip-rect)))
+                                (list (float x) (float y)
+                                      (float w) (float h)))
+                        :visible t)))
+        (egfx-refresh surf)))))
+
+(defun etaf-video-mpv--gpu-hide (gpu)
+  "Hide `egfx'-hosted GPU handle without destroying it."
+  (etaf-video-mpv--gpu-configure gpu nil 0 0 0 0 nil))
+
+(defun etaf-video-mpv--gpu-redraw (gpu)
+  "Request an immediate GPU repaint on `egfx'-hosted GPU handle."
+  (when-let* ((surf (and (etaf-video-mpv--gpu-p gpu)
+                         (etaf-video-mpv--gpu-surface gpu)))
+              ((egfx-live-p surf)))
+    (egfx-refresh surf)))
+
+(defun etaf-video-mpv--gpu-set-background (gpu hex)
+  "Update the backdrop color of `egfx'-hosted GPU handle to HEX."
+  (when-let* ((surf (and (etaf-video-mpv--gpu-p gpu)
+                         (etaf-video-mpv--gpu-surface gpu)))
+              ((egfx-live-p surf)))
+    (ignore-errors (egfx-configure surf :background hex))))
+
+(defun etaf-video-mpv--gpu-frame-count (gpu)
+  "Return total presented frames reported by `egfx'-hosted GPU handle."
+  (or (when-let* ((surf (and (etaf-video-mpv--gpu-p gpu)
+                             (etaf-video-mpv--gpu-surface gpu)))
+                  ((egfx-live-p surf)))
+        (plist-get (egfx-canvas-info surf) :frames))
+      0))
+
+(defun etaf-video-mpv--gpu-snapshot-tiff (gpu width height)
+  "Capture an in-memory uncompressed RGB24 TIFF snapshot from GPU without disk I/O."
+  (when-let* ((surf (and (etaf-video-mpv--gpu-p gpu)
+                         (etaf-video-mpv--gpu-surface gpu)))
+              ((egfx-live-p surf)))
+    (egfx-snapshot surf :width (max 1 width) :height (max 1 height) :format 'tiff)))
+
+(defun etaf-video-mpv--gpu-destroy (gpu)
+  "Close GPU's `egfx' canvas before releasing its `libmpv' context."
+  (when (and gpu (etaf-video-mpv--gpu-p gpu))
+    (when-let* ((cell (etaf-video-mpv--gpu-rect-cell gpu)))
+      (setcar cell nil))
+    (when-let* ((surf (etaf-video-mpv--gpu-surface gpu)))
+      (setf (etaf-video-mpv--gpu-surface gpu) nil)
+      (ignore-errors (egfx-close surf)))
+    (when-let* ((ctx (etaf-video-mpv--gpu-ctx gpu)))
+      (setf (etaf-video-mpv--gpu-ctx gpu) nil)
+      (ignore-errors (etaf-video-mpv--native-destroy ctx)))))
+
 (defun etaf-video-mpv--gpu-schedule-redraw (session &optional delay)
   "Request an immediate (and optional delayed) GPU repaint on SESSION."
   (when (and (etaf-video-mpv--session-gpu-p session)
-             (etaf-video-mpv--session-ctx session))
-    (etaf-video-mpv--native-gpu-redraw (etaf-video-mpv--session-ctx session))
+             (etaf-video-mpv--session-gpu session))
+    (etaf-video-mpv--gpu-redraw (etaf-video-mpv--session-gpu session))
     (when (and (numberp delay) (> delay 0))
       (run-at-time delay nil
                    (lambda (sess)
-                     (when-let* ((c (etaf-video-mpv--session-ctx sess)))
+                     (when-let* ((g (etaf-video-mpv--session-gpu sess)))
                        (when (etaf-video-mpv--session-gpu-p sess)
-                         (etaf-video-mpv--native-gpu-redraw c))))
+                         (etaf-video-mpv--gpu-redraw g))))
                    session))))
-
-(defun etaf-video-mpv--gpu-frame-geometry (frame)
-  "Return geometry list for FRAME's native GPU host window lookup.
-Format is `(TITLE OUTER-X OUTER-Y CONTENT-W CONTENT-H IS-CHILD WINDOW-ID)'."
-  (let* ((is-child (and (frame-parent frame) t))
-         (outer
-          (let ((raw (or (ignore-errors (frame-edges frame 'outer-edges))
-                         (let ((p (frame-position frame)))
-                           (list (car p) (cdr p) 0 0)))))
-            (if-let* ((par (and is-child (frame-parent frame)))
-                      (pe (ignore-errors (frame-edges par 'inner-edges))))
-                (list (+ (nth 0 pe) (nth 0 raw))
-                      (+ (nth 1 pe) (nth 1 raw))
-                      (+ (nth 0 pe) (nth 2 raw))
-                      (+ (nth 1 pe) (nth 3 raw)))
-              raw)))
-         (title (or (frame-parameter frame 'title)
-                    (frame-parameter frame 'name)
-                    ""))
-         (window-id (or (frame-parameter frame 'window-id)
-                        (frame-parameter frame 'outer-window-id))))
-    (list title
-          (nth 0 outer) (nth 1 outer)
-          (frame-pixel-width frame) (frame-pixel-height frame)
-          is-child window-id)))
 
 (defun etaf-video-mpv--gpu-window-rect
     (window buffer spans disp-w disp-h cell-h &optional top-inset bottom-inset)
@@ -480,73 +571,23 @@ span row and projecting row 0's true origin above the window edge."
           (when (and (>= (- vx2 vx1) 1) (>= (- vy2 vy1) 1))
             (list fx fy fw fh clip-x clip-y clip-w clip-h anchor-beg)))))))
 
-(defun etaf-video-mpv--gpu-configure-ctx
-    (ctx title outer-x outer-y content-w content-h is-child x y w h visible
-         &optional window-id clip-rect)
-  "Configure native GPU surface CTX with optional CLIP-RECT `(CX CY CW CH)'."
-  (when ctx
-    (cond
-     ((and visible clip-rect (user-ptrp ctx)
-           (fboundp 'etaf-video-mpv--native-gpu-configure-clipped))
-      (etaf-video-mpv--native-gpu-configure-clipped
-       ctx title (float outer-x) (float outer-y)
-       (float content-w) (float content-h) (and is-child t)
-       (float x) (float y) (float w) (float h) t window-id
-       (float (nth 0 clip-rect)) (float (nth 1 clip-rect))
-       (float (nth 2 clip-rect)) (float (nth 3 clip-rect))))
-     (t
-      (let* ((vx x) (vy y) (vw w) (vh h) (vis (and visible t)))
-        (when (and vis clip-rect)
-          (let* ((cx (nth 0 clip-rect))
-                 (cy (nth 1 clip-rect))
-                 (cw (nth 2 clip-rect))
-                 (ch (nth 3 clip-rect))
-                 (x1 (max x cx))
-                 (y1 (max y cy))
-                 (x2 (min (+ x w) (+ cx cw)))
-                 (y2 (min (+ y h) (+ cy ch))))
-            (setq vx x1 vy y1 vw (max 0 (- x2 x1)) vh (max 0 (- y2 y1))
-                  vis (and (>= vw 1) (>= vh 1)))))
-        (if window-id
-            (etaf-video-mpv--native-gpu-configure
-             ctx title (float outer-x) (float outer-y)
-             (float content-w) (float content-h) (and is-child t)
-             (float vx) (float vy) (float vw) (float vh) vis window-id)
-          (etaf-video-mpv--native-gpu-configure
-           ctx title (float outer-x) (float outer-y)
-           (float content-w) (float content-h) (and is-child t)
-           (float vx) (float vy) (float vw) (float vh) vis)))))))
-
 (defun etaf-video-mpv--session-gpu-configure
-    (session title outer-x outer-y content-w content-h is-child x y w h visible
-             &optional window-id clip-rect)
-  "Update SESSION's native GPU overlay geometry and visibility."
+    (session frame x y w h visible &optional clip-rect)
+  "Update SESSION's `egfx'-hosted GPU overlay geometry and visibility."
   (when (and (etaf-video-mpv--session-gpu-p session)
-             (etaf-video-mpv--session-ctx session))
-    (etaf-video-mpv--gpu-configure-ctx
-     (etaf-video-mpv--session-ctx session)
-     title outer-x outer-y content-w content-h is-child
-     x y w h visible window-id clip-rect)))
+             (etaf-video-mpv--session-gpu session))
+    (etaf-video-mpv--gpu-configure
+     (etaf-video-mpv--session-gpu session) frame x y w h visible clip-rect)))
 
 (defun etaf-video-mpv--session-gpu-snapshot (session width height)
-  "Capture one crisp RGB24 TIFF snapshot from GPU SESSION as `(PATH . SEQ)'."
+  "Capture one in-memory RGB24 TIFF snapshot from GPU SESSION as `(BYTES . SEQ)'."
   (when (and (etaf-video-mpv--session-gpu-p session)
-             (etaf-video-mpv--session-ctx session)
-             (fboundp 'etaf-video-mpv--native-gpu-snapshot-tiff-file))
-    (let* ((seq (1+ (or (etaf-video-mpv--session-gpu-snapshot-seq session) 0)))
-           (path (or (etaf-video-mpv--session-gpu-snapshot-path session)
-                     (let ((p (expand-file-name
-                               (format "etaf-mpv-snap-%d-%d.tif"
-                                       (emacs-pid)
-                                       (cl-incf etaf-video-mpv--ring-counter))
-                               temporary-file-directory)))
-                       (setf (etaf-video-mpv--session-gpu-snapshot-path session) p)
-                       p))))
-      (when (etaf-video-mpv--native-gpu-snapshot-tiff-file
-             (etaf-video-mpv--session-ctx session)
-             path (max 1 width) (max 1 height))
+             (etaf-video-mpv--session-gpu session))
+    (when-let* ((tiff (etaf-video-mpv--gpu-snapshot-tiff
+                       (etaf-video-mpv--session-gpu session) width height)))
+      (let ((seq (1+ (or (etaf-video-mpv--session-gpu-snapshot-seq session) 0))))
         (setf (etaf-video-mpv--session-gpu-snapshot-seq session) seq)
-        (cons path seq)))))
+        (cons tiff seq)))))
 
 (defun etaf-video-mpv--tick (session)
   "Adaptive one-shot display timer tick for libmpv SESSION."
@@ -556,9 +597,9 @@ span row and projecting row 0's true origin above the window edge."
         (let* ((vis-fn (etaf-video-mpv--session-visible-p session))
                (visible (or (null vis-fn) (funcall vis-fn))))
           (etaf-video-mpv--drain-events session)
-          (when-let* ((live-ctx (etaf-video-mpv--session-ctx session)))
+          (when-let* ((live-gpu (etaf-video-mpv--session-gpu session)))
             (when (etaf-video-mpv--session-file-loaded session)
-              (let ((frames (etaf-video-mpv--native-gpu-frame-count live-ctx)))
+              (let ((frames (etaf-video-mpv--gpu-frame-count live-gpu)))
                 (when (> frames (etaf-video-mpv--session-presented session))
                   (let ((was-buf (etaf-video-mpv--session-buffering session)))
                     (setf (etaf-video-mpv--session-received session) frames
@@ -629,21 +670,25 @@ span row and projecting row 0's true origin above the window edge."
                      (plist-get spec :url)))
          (want-gpu (and (eq format 'gpu) (etaf-video-mpv--gpu-available-p)))
          (gpu-p nil)
-         (ctx (when want-gpu
-                (etaf-video-mpv--native-create-gpu
+         (gpu (when want-gpu
+                (etaf-video-mpv--gpu-create
                  (etaf-video-mpv--session-options
                   spec speed audio volume start playing t loop))))
+         (ctx (and gpu (etaf-video-mpv--gpu-ctx gpu)))
          (eff-format format))
-    (if ctx
+    (if (and gpu ctx)
         (setq gpu-p t
               eff-format 'gpu)
+      (when gpu (etaf-video-mpv--gpu-destroy gpu) (setq gpu nil))
       (when want-gpu
         (setq eff-format (if (image-type-available-p 'tiff) 'tiff-file 'ppm)))
       (setq ctx (etaf-video-mpv--native-create
                  (etaf-video-mpv--session-options
                   spec speed audio volume start playing nil loop))))
     (unless target
-      (when ctx (etaf-video-mpv--native-destroy ctx))
+      (if gpu
+          (etaf-video-mpv--gpu-destroy gpu)
+        (when ctx (etaf-video-mpv--native-destroy ctx)))
       (user-error "libmpv backend requires a local file or HTTP(S) URL source"))
     (unless ctx
       (user-error "Failed to initialize libmpv playback context"))
@@ -672,7 +717,7 @@ span row and projecting row 0's true origin above the window edge."
            (t
             (setq eff-format 'tiff)))))
       (let ((session (etaf-video-mpv--session--make
-                      :ctx ctx :spec spec :format eff-format
+                      :ctx ctx :gpu gpu :spec spec :format eff-format
                       :width w :height h
                       :display-fps rate
                       :speed speed :audio (and audio t) :volume volume
@@ -697,16 +742,18 @@ span row and projecting row 0's true origin above the window edge."
         session))))
 
 (defun etaf-video-mpv--session-destroy (session)
-  "Stop SESSION's timer and destroy its native libmpv context."
+  "Stop SESSION's timer and destroy its `egfx' GPU surface and `libmpv' context."
   (when-let* ((timer (etaf-video-mpv--session-timer session)))
     (cancel-timer timer)
     (setf (etaf-video-mpv--session-timer session) nil))
-  (when-let* ((ctx (etaf-video-mpv--session-ctx session)))
-    (etaf-video-mpv--native-destroy ctx)
-    (setf (etaf-video-mpv--session-ctx session) nil))
-  (when-let* ((snap (etaf-video-mpv--session-gpu-snapshot-path session)))
-    (ignore-errors (delete-file snap))
-    (setf (etaf-video-mpv--session-gpu-snapshot-path session) nil))
+  (if-let* ((gpu (etaf-video-mpv--session-gpu session)))
+      (progn
+        (setf (etaf-video-mpv--session-gpu session) nil
+              (etaf-video-mpv--session-ctx session) nil)
+        (etaf-video-mpv--gpu-destroy gpu))
+    (when-let* ((ctx (etaf-video-mpv--session-ctx session)))
+      (setf (etaf-video-mpv--session-ctx session) nil)
+      (etaf-video-mpv--native-destroy ctx)))
   (when-let* ((prefix (etaf-video-mpv--session-sync-ring-prefix session)))
     (dotimes (i etaf-video-mpv--ring-slots)
       (ignore-errors (delete-file (format "%s-%d.tif" prefix i))))
@@ -892,9 +939,11 @@ span row and projecting row 0's true origin above the window edge."
   (etaf-video-mpv--drain-events session t)
   (let* ((ctx (etaf-video-mpv--session-ctx session))
          (spec (etaf-video-mpv--session-spec session)))
-    (when (and ctx (etaf-video-mpv--session-gpu-p session)
+    (when (and (etaf-video-mpv--session-gpu-p session)
+               (etaf-video-mpv--session-gpu session)
                (etaf-video-mpv--session-file-loaded session))
-      (let ((frames (etaf-video-mpv--native-gpu-frame-count ctx)))
+      (let ((frames (etaf-video-mpv--gpu-frame-count
+                     (etaf-video-mpv--session-gpu session))))
         (when (> frames (etaf-video-mpv--session-presented session))
           (setf (etaf-video-mpv--session-received session) frames
                 (etaf-video-mpv--session-presented session) frames

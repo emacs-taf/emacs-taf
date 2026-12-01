@@ -1,10 +1,12 @@
-/* etaf-video-mpv.c --- Cross-platform libmpv bridge for ETAF native video  -*- c-file-style: "linux" -*-
+/* etaf-video-mpv.c --- Cross-platform libmpv bridge for ETAF native media  -*- c-file-style: "linux" -*-
 
-   Loads libmpv dynamically at runtime (macOS dylib, Linux so, Windows dll) so
-   compilation requires only `emacs-module.h' and machines without libmpv fall
-   back cleanly to the ffmpeg backend.  Uses `MPV_RENDER_API_TYPE_SW' with a
-   64-byte aligned 4-byte pixel surface (`rgb0' / `bgr0') for fast SIMD scaling
-   across macOS, Linux and Windows without platform-specific GPU contexts.
+   Pure portable C11 dynamic module: loads libmpv dynamically at runtime
+   (macOS dylib, Linux so, Windows dll) so compilation requires only
+   `emacs-module.h' (and optional `egfx_abi.h' for GPU hosting).  Hardware GPU
+   surfaces delegate OS windowing, clipping, Z-order and offscreen snapshots to
+   `egfx' via its zero-link C Provider ABI (`"etaf-mpv"'); software fallback
+   renders via `MPV_RENDER_API_TYPE_SW' with a 64-byte aligned 4-byte pixel
+   surface (`rgb0' / `bgr0').
 
    Copyright (C) 2026  ETAF contributors
 
@@ -70,45 +72,11 @@ etaf_dl_open (const char *path)
 #  define etaf_unlink(path) unlink(path)
 #endif
 
-int plugin_is_GPL_compatible;
-
-#if !defined(__APPLE__) && !defined(_WIN32) && !defined(__linux__)
-bool etaf_mpv_gpu_platform_available (void) { return false; }
-etaf_mpv_gpu *etaf_mpv_gpu_create (mpv_handle *mpv, const etaf_mpv_api *api)
-{ (void) mpv; (void) api; return NULL; }
-bool etaf_mpv_gpu_configure (etaf_mpv_gpu *gpu, uint64_t window_id,
-                             const char *title_hint,
-                             double outer_left, double outer_top,
-                             double content_w, double content_h, bool is_child,
-                             double x, double y, double w, double h, bool visible)
-{
-	(void) gpu; (void) window_id; (void) title_hint;
-	(void) outer_left; (void) outer_top;
-	(void) content_w; (void) content_h; (void) is_child;
-	(void) x; (void) y; (void) w; (void) h; (void) visible;
-	return false;
-}
-bool etaf_mpv_gpu_configure_clipped (etaf_mpv_gpu *gpu, uint64_t window_id,
-                                     const char *title_hint,
-                                     double outer_left, double outer_top,
-                                     double content_w, double content_h, bool is_child,
-                                     double x, double y, double w, double h,
-                                     double clip_x, double clip_y,
-                                     double clip_w, double clip_h, bool visible)
-{
-	(void) gpu; (void) window_id; (void) title_hint;
-	(void) outer_left; (void) outer_top;
-	(void) content_w; (void) content_h; (void) is_child;
-	(void) x; (void) y; (void) w; (void) h;
-	(void) clip_x; (void) clip_y; (void) clip_w; (void) clip_h; (void) visible;
-	return false;
-}
-void etaf_mpv_gpu_request_redraw (etaf_mpv_gpu *gpu) { (void) gpu; }
-uint64_t etaf_mpv_gpu_frame_count (etaf_mpv_gpu *gpu) { (void) gpu; return 0; }
-bool etaf_mpv_gpu_grab_rgba (etaf_mpv_gpu *gpu, int width, int height, uint8_t *dst_rgba)
-{ (void) gpu; (void) width; (void) height; (void) dst_rgba; return false; }
-void etaf_mpv_gpu_destroy (etaf_mpv_gpu *gpu) { (void) gpu; }
+#ifdef ETAF_HAS_EGFX_ABI
+#  include "egfx_abi.h"
 #endif
+
+int plugin_is_GPL_compatible;
 
 static etaf_mpv_api g_mpv;
 
@@ -290,9 +258,11 @@ etaf_mpv_ensure_loaded (const char *explicit_path)
 typedef struct {
 	mpv_handle *mpv;
 	mpv_render_context *render;
-	etaf_mpv_gpu *gpu;
 	atomic_int needs_render;
-	int destroyed;
+	atomic_int destroyed;
+	atomic_int mpv_refs;
+	atomic_int struct_refs;
+	uint64_t pending_token;
 	uint8_t *sw_buf;
 	size_t sw_cap;
 	uint8_t *out_buf;
@@ -404,11 +374,294 @@ etaf_mpv_on_render_update (void *cb_ctx)
 }
 
 static void
+etaf_mpv_drop_mpv_ref (etaf_mpv_ctx *ctx)
+{
+	if (!ctx)
+		return;
+	if (atomic_fetch_sub_explicit(&ctx->mpv_refs, 1, memory_order_acq_rel) == 1) {
+		if (ctx->render) {
+			g_mpv.render_context_free(ctx->render);
+			ctx->render = NULL;
+		}
+		if (ctx->mpv) {
+			g_mpv.terminate_destroy(ctx->mpv);
+			ctx->mpv = NULL;
+		}
+		etaf_aligned_free64(ctx->sw_buf);
+		ctx->sw_buf = NULL;
+		ctx->sw_cap = 0;
+		free(ctx->out_buf);
+		ctx->out_buf = NULL;
+		ctx->out_cap = 0;
+	}
+}
+
+static void
+etaf_mpv_drop_struct_ref (etaf_mpv_ctx *ctx)
+{
+	if (!ctx)
+		return;
+	if (atomic_fetch_sub_explicit(&ctx->struct_refs, 1, memory_order_acq_rel) == 1)
+		free(ctx);
+}
+
+#ifdef ETAF_HAS_EGFX_ABI
+/* -------------------------------------------------------------------------
+   egfx C Provider ("etaf-mpv"): zero-link OpenGL render provider
+   ------------------------------------------------------------------------- */
+
+#define ETAF_MPV_PENDING_CAP 64
+
+typedef struct {
+	uint64_t token;
+	etaf_mpv_ctx *ctx;
+} etaf_mpv_pending_slot;
+
+#ifdef _WIN32
+static SRWLOCK g_pending_mu = SRWLOCK_INIT;
+static inline void etaf_pending_lock (void) { AcquireSRWLockExclusive(&g_pending_mu); }
+static inline void etaf_pending_unlock (void) { ReleaseSRWLockExclusive(&g_pending_mu); }
+#else
+static pthread_mutex_t g_pending_mu = PTHREAD_MUTEX_INITIALIZER;
+static inline void etaf_pending_lock (void) { pthread_mutex_lock(&g_pending_mu); }
+static inline void etaf_pending_unlock (void) { pthread_mutex_unlock(&g_pending_mu); }
+#endif
+
+static etaf_mpv_pending_slot g_pending_binds[ETAF_MPV_PENDING_CAP];
+static uint64_t g_next_bind_token = 1;
+
+static uint64_t
+etaf_mpv_pending_insert (etaf_mpv_ctx *ctx)
+{
+	etaf_pending_lock();
+	for (int i = 0; i < ETAF_MPV_PENDING_CAP; i++) {
+		if (g_pending_binds[i].token == 0) {
+			uint64_t tok = g_next_bind_token++;
+			if (tok == 0)
+				tok = g_next_bind_token++;
+			atomic_fetch_add_explicit(&ctx->mpv_refs, 1, memory_order_relaxed);
+			atomic_fetch_add_explicit(&ctx->struct_refs, 1, memory_order_relaxed);
+			ctx->pending_token = tok;
+			g_pending_binds[i].token = tok;
+			g_pending_binds[i].ctx = ctx;
+			etaf_pending_unlock();
+			return tok;
+		}
+	}
+	etaf_pending_unlock();
+	return 0;
+}
+
+static etaf_mpv_ctx *
+etaf_mpv_pending_claim (uint64_t token)
+{
+	if (token == 0)
+		return NULL;
+	etaf_mpv_ctx *claimed = NULL;
+	bool dead = false;
+	etaf_pending_lock();
+	for (int i = 0; i < ETAF_MPV_PENDING_CAP; i++) {
+		if (g_pending_binds[i].token == token) {
+			claimed = g_pending_binds[i].ctx;
+			g_pending_binds[i].token = 0;
+			g_pending_binds[i].ctx = NULL;
+			if (claimed) {
+				claimed->pending_token = 0;
+				dead = atomic_load_explicit(&claimed->destroyed,
+				                            memory_order_acquire) != 0;
+			}
+			break;
+		}
+	}
+	etaf_pending_unlock();
+	if (claimed && dead) {
+		etaf_mpv_drop_mpv_ref(claimed);
+		etaf_mpv_drop_struct_ref(claimed);
+		return NULL;
+	}
+	return claimed;
+}
+
+static bool
+etaf_mpv_pending_cancel (etaf_mpv_ctx *ctx)
+{
+	if (!ctx)
+		return false;
+	bool found = false;
+	etaf_pending_lock();
+	uint64_t tok = ctx->pending_token;
+	if (tok != 0) {
+		for (int i = 0; i < ETAF_MPV_PENDING_CAP; i++) {
+			if (g_pending_binds[i].token == tok && g_pending_binds[i].ctx == ctx) {
+				g_pending_binds[i].token = 0;
+				g_pending_binds[i].ctx = NULL;
+				ctx->pending_token = 0;
+				found = true;
+				break;
+			}
+		}
+	}
+	etaf_pending_unlock();
+	return found;
+}
+
+typedef struct {
+	etaf_mpv_ctx *ctx;
+	mpv_render_context *mpv_gl;
+	egfx_surface_t *surf;
+	const egfx_host_api_t *host;
+	atomic_int alive;
+} etaf_mpv_provider_state;
+
+static void
+etaf_mpv_provider_on_update (void *cb_ctx)
+{
+	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) cb_ctx;
+	if (!st || !atomic_load_explicit(&st->alive, memory_order_acquire))
+		return;
+	if (st->host && st->host->request_redraw && st->surf)
+		st->host->request_redraw(st->surf);
+}
+
+static void *
+etaf_mpv_provider_create (egfx_surface_t *surf, const egfx_host_api_t *host,
+                          const egfx_gpu_desc_t *gpu, const char *init_args)
+{
+	if (!surf || !host || !gpu || gpu->api != EGFX_GPU_OPENGL
+	    || !gpu->gl_get_proc_address || !init_args || !init_args[0]
+	    || !g_mpv.loaded)
+		return NULL;
+
+	uint64_t token = (uint64_t) strtoull(init_args, NULL, 10);
+	etaf_mpv_ctx *ctx = etaf_mpv_pending_claim(token);
+	if (!ctx || !ctx->mpv) {
+		if (ctx) {
+			etaf_mpv_drop_mpv_ref(ctx);
+			etaf_mpv_drop_struct_ref(ctx);
+		}
+		return NULL;
+	}
+
+	etaf_mpv_provider_state *st = calloc(1, sizeof *st);
+	if (!st) {
+		etaf_mpv_drop_mpv_ref(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
+		return NULL;
+	}
+
+	etaf_mpv_opengl_init_params gl_init = {
+		.get_proc_address = gpu->gl_get_proc_address,
+		.get_proc_address_ctx = gpu->gl_proc_ctx,
+	};
+	etaf_mpv_render_param params[] = {
+		{ ETAF_MPV_RP_API_TYPE, (void *) "opengl" },
+		{ ETAF_MPV_RP_OPENGL_INIT_PARAMS, &gl_init },
+		{ ETAF_MPV_RP_INVALID, NULL }
+	};
+	if (g_mpv.render_context_create(&st->mpv_gl, ctx->mpv, params) < 0 || !st->mpv_gl) {
+		free(st);
+		etaf_mpv_drop_mpv_ref(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
+		return NULL;
+	}
+
+	st->ctx = ctx;
+	st->surf = surf;
+	st->host = host;
+	atomic_init(&st->alive, 1);
+	g_mpv.render_context_set_update_callback(
+		st->mpv_gl, etaf_mpv_provider_on_update, st);
+	return st;
+}
+
+static bool
+etaf_mpv_provider_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
+{
+	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) user;
+	if (!st || !st->mpv_gl || !atomic_load_explicit(&st->alive, memory_order_acquire))
+		return false;
+
+	uint64_t flags = g_mpv.render_context_update(st->mpv_gl);
+	if (!visible || phys_w <= 0 || phys_h <= 0) {
+		/* Hidden/occluded: drain pending video frames with zero GPU work so
+		   audio clocks, decoder queues, and opening-frame counters advance. */
+		if (flags & ETAF_MPV_RENDER_UPDATE_FRAME) {
+			int skip = 1;
+			int block = 0;
+			etaf_mpv_render_param rp[] = {
+				{ ETAF_MPV_RP_SKIP_RENDERING, &skip },
+				{ ETAF_MPV_RP_BLOCK_FOR_TARGET_TIME, &block },
+				{ ETAF_MPV_RP_INVALID, NULL }
+			};
+			if (g_mpv.render_context_render(st->mpv_gl, rp) >= 0) {
+				g_mpv.render_context_report_swap(st->mpv_gl);
+				if (st->host && st->host->report_presented && st->surf)
+					st->host->report_presented(st->surf);
+			}
+		}
+		return false;
+	}
+
+	etaf_mpv_opengl_fbo mfb = {
+		.fbo = fbo,
+		.w = phys_w,
+		.h = phys_h,
+		.internal_format = 0,
+	};
+	int flip_y = 1;
+	int block = 0;
+	etaf_mpv_render_param rp[] = {
+		{ ETAF_MPV_RP_OPENGL_FBO, &mfb },
+		{ ETAF_MPV_RP_FLIP_Y, &flip_y },
+		{ ETAF_MPV_RP_BLOCK_FOR_TARGET_TIME, &block },
+		{ ETAF_MPV_RP_INVALID, NULL }
+	};
+	if (g_mpv.render_context_render(st->mpv_gl, rp) < 0)
+		return false;
+	g_mpv.render_context_report_swap(st->mpv_gl);
+	return true;
+}
+
+static void
+etaf_mpv_provider_destroy (void *user)
+{
+	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) user;
+	if (!st)
+		return;
+	atomic_store_explicit(&st->alive, 0, memory_order_release);
+	if (st->mpv_gl) {
+		g_mpv.render_context_set_update_callback(st->mpv_gl, NULL, NULL);
+		g_mpv.render_context_free(st->mpv_gl);
+		st->mpv_gl = NULL;
+	}
+	etaf_mpv_ctx *ctx = st->ctx;
+	st->ctx = NULL;
+	free(st);
+	if (ctx) {
+		etaf_mpv_drop_mpv_ref(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
+	}
+}
+
+static const egfx_provider_vtable_t g_etaf_mpv_vtable = {
+	.abi_version = EGFX_ABI_VERSION,
+	.name        = "etaf-mpv",
+	.create      = etaf_mpv_provider_create,
+	.resize      = NULL,
+	.render      = etaf_mpv_provider_render,
+	.grab_rgba   = NULL,
+	.on_input    = NULL,
+	.destroy     = etaf_mpv_provider_destroy,
+};
+#endif /* ETAF_HAS_EGFX_ABI */
+
+static void
 etaf_mpv_teardown (etaf_mpv_ctx *ctx)
 {
-	if (!ctx || ctx->destroyed)
+	if (!ctx)
 		return;
-	ctx->destroyed = 1;
+	if (atomic_exchange_explicit(&ctx->destroyed, 1, memory_order_acq_rel) != 0)
+		return;
 	if (ctx->render)
 		g_mpv.render_context_set_update_callback(ctx->render, NULL, NULL);
 	if (atomic_exchange_explicit(&ctx->async_active, 0, memory_order_acq_rel)) {
@@ -434,24 +687,13 @@ etaf_mpv_teardown (etaf_mpv_ctx *ctx)
 			etaf_unlink(path);
 		}
 	}
-	if (ctx->gpu) {
-		etaf_mpv_gpu_destroy(ctx->gpu);
-		ctx->gpu = NULL;
+#ifdef ETAF_HAS_EGFX_ABI
+	if (etaf_mpv_pending_cancel(ctx)) {
+		etaf_mpv_drop_mpv_ref(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
 	}
-	if (ctx->render) {
-		g_mpv.render_context_free(ctx->render);
-		ctx->render = NULL;
-	}
-	if (ctx->mpv) {
-		g_mpv.terminate_destroy(ctx->mpv);
-		ctx->mpv = NULL;
-	}
-	etaf_aligned_free64(ctx->sw_buf);
-	ctx->sw_buf = NULL;
-	ctx->sw_cap = 0;
-	free(ctx->out_buf);
-	ctx->out_buf = NULL;
-	ctx->out_cap = 0;
+#endif
+	etaf_mpv_drop_mpv_ref(ctx);
 }
 
 static void
@@ -460,7 +702,7 @@ etaf_mpv_finalize (void *ptr)
 	etaf_mpv_ctx *ctx = (etaf_mpv_ctx *) ptr;
 	if (ctx) {
 		etaf_mpv_teardown(ctx);
-		free(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
 	}
 }
 
@@ -509,7 +751,7 @@ static etaf_mpv_ctx *
 etaf_extract_ctx (emacs_env *env, emacs_value arg)
 {
 	etaf_mpv_ctx *ctx = (etaf_mpv_ctx *) env->get_user_ptr(env, arg);
-	if (!ctx || ctx->destroyed || !ctx->mpv)
+	if (!ctx || atomic_load_explicit(&ctx->destroyed, memory_order_acquire) || !ctx->mpv)
 		return NULL;
 	return ctx;
 }
@@ -665,6 +907,9 @@ f_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	}
 	ctx->mpv = mpv;
 	atomic_init(&ctx->needs_render, 0);
+	atomic_init(&ctx->destroyed, 0);
+	atomic_init(&ctx->mpv_refs, 1);
+	atomic_init(&ctx->struct_refs, 1);
 	atomic_init(&ctx->async_active, 0);
 
 	etaf_mpv_render_param params[] = {
@@ -673,7 +918,7 @@ f_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	};
 	if (g_mpv.render_context_create(&ctx->render, mpv, params) < 0) {
 		etaf_mpv_teardown(ctx);
-		free(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
 		return Qnil;
 	}
 	g_mpv.render_context_set_update_callback(
@@ -683,19 +928,35 @@ f_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 }
 
 static emacs_value
-f_gpu_available_p (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
+f_register_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
-	(void) nargs; (void) args; (void) data;
-	bool ok = etaf_mpv_ensure_loaded(NULL) && etaf_mpv_gpu_platform_available();
+	(void) nargs; (void) data;
+#ifdef ETAF_HAS_EGFX_ABI
+	if (!etaf_mpv_ensure_loaded(NULL))
+		return etaf_intern(env, "nil");
+	if (!env->is_not_nil(env, args[0]))
+		return etaf_intern(env, "nil");
+	const egfx_host_api_t *api =
+		(const egfx_host_api_t *) env->get_user_ptr(env, args[0]);
+	if (!api || api->abi_version != EGFX_ABI_VERSION
+	    || api->struct_size < sizeof(egfx_host_api_t)
+	    || !api->register_provider)
+		return etaf_intern(env, "nil");
+	bool ok = api->register_provider(&g_etaf_mpv_vtable);
 	return etaf_intern(env, ok ? "t" : "nil");
+#else
+	(void) args;
+	return etaf_intern(env, "nil");
+#endif
 }
 
 static emacs_value
-f_create_gpu (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
+f_create_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
-	if (!etaf_mpv_ensure_loaded(NULL) || !etaf_mpv_gpu_platform_available())
+#ifdef ETAF_HAS_EGFX_ABI
+	if (!etaf_mpv_ensure_loaded(NULL))
 		return Qnil;
 
 	mpv_handle *mpv = etaf_mpv_init_handle(
@@ -716,15 +977,25 @@ f_create_gpu (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	}
 	ctx->mpv = mpv;
 	atomic_init(&ctx->needs_render, 0);
+	atomic_init(&ctx->destroyed, 0);
+	atomic_init(&ctx->mpv_refs, 1);
+	atomic_init(&ctx->struct_refs, 1);
 	atomic_init(&ctx->async_active, 0);
 
-	ctx->gpu = etaf_mpv_gpu_create(mpv, &g_mpv);
-	if (!ctx->gpu) {
+	uint64_t token = etaf_mpv_pending_insert(ctx);
+	if (token == 0) {
 		etaf_mpv_teardown(ctx);
-		free(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
 		return Qnil;
 	}
-	return env->make_user_ptr(env, etaf_mpv_finalize, ctx);
+	char tok_buf[32];
+	snprintf(tok_buf, sizeof tok_buf, "%llu", (unsigned long long) token);
+	emacs_value ptr = env->make_user_ptr(env, etaf_mpv_finalize, ctx);
+	return etaf_cons(env, ptr, etaf_make_str(env, tok_buf));
+#else
+	(void) nargs; (void) args;
+	return Qnil;
+#endif
 }
 
 static emacs_value
@@ -1529,141 +1800,6 @@ f_render_raw (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	                                (ptrdiff_t) total);
 }
 
-static double
-etaf_extract_num (emacs_env *env, emacs_value val)
-{
-	emacs_value type = env->type_of(env, val);
-	if (env->eq(env, type, etaf_intern(env, "float")))
-		return env->extract_float(env, val);
-	if (env->eq(env, type, etaf_intern(env, "integer")))
-		return (double) env->extract_integer(env, val);
-	return 0.0;
-}
-
-static uint64_t
-etaf_extract_window_id (emacs_env *env, emacs_value val)
-{
-	if (!env->is_not_nil(env, val))
-		return 0;
-	emacs_value type = env->type_of(env, val);
-	if (env->eq(env, type, etaf_intern(env, "integer"))) {
-		intmax_t n = env->extract_integer(env, val);
-		return n > 0 ? (uint64_t) n : 0;
-	}
-	char *s = etaf_copy_lisp_string(env, val);
-	if (!s)
-		return 0;
-	uint64_t wid = (uint64_t) strtoull(s, NULL, 0);
-	free(s);
-	return wid;
-}
-
-static emacs_value
-f_gpu_configure (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
-{
-	(void) data;
-	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
-	if (!ctx || !ctx->gpu)
-		return etaf_intern(env, "nil");
-	char *title = env->is_not_nil(env, args[1]) ? etaf_copy_lisp_string(env, args[1]) : NULL;
-	double outer_left = etaf_extract_num(env, args[2]);
-	double outer_top  = etaf_extract_num(env, args[3]);
-	double content_w  = etaf_extract_num(env, args[4]);
-	double content_h  = etaf_extract_num(env, args[5]);
-	bool is_child     = env->is_not_nil(env, args[6]);
-	double x          = etaf_extract_num(env, args[7]);
-	double y          = etaf_extract_num(env, args[8]);
-	double w          = etaf_extract_num(env, args[9]);
-	double h          = etaf_extract_num(env, args[10]);
-	bool visible      = env->is_not_nil(env, args[11]);
-	uint64_t wid      = (nargs >= 13) ? etaf_extract_window_id(env, args[12]) : 0;
-	bool ok = etaf_mpv_gpu_configure(
-		ctx->gpu, wid, title, outer_left, outer_top, content_w, content_h,
-		is_child, x, y, w, h, visible);
-	free(title);
-	return etaf_intern(env, ok ? "t" : "nil");
-}
-
-static emacs_value
-f_gpu_configure_clipped (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
-{
-	(void) nargs; (void) data;
-	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
-	if (!ctx || !ctx->gpu)
-		return etaf_intern(env, "nil");
-	char *title = env->is_not_nil(env, args[1]) ? etaf_copy_lisp_string(env, args[1]) : NULL;
-	double outer_left = etaf_extract_num(env, args[2]);
-	double outer_top  = etaf_extract_num(env, args[3]);
-	double content_w  = etaf_extract_num(env, args[4]);
-	double content_h  = etaf_extract_num(env, args[5]);
-	bool is_child     = env->is_not_nil(env, args[6]);
-	double x          = etaf_extract_num(env, args[7]);
-	double y          = etaf_extract_num(env, args[8]);
-	double w          = etaf_extract_num(env, args[9]);
-	double h          = etaf_extract_num(env, args[10]);
-	bool visible      = env->is_not_nil(env, args[11]);
-	uint64_t wid      = etaf_extract_window_id(env, args[12]);
-	double clip_x     = etaf_extract_num(env, args[13]);
-	double clip_y     = etaf_extract_num(env, args[14]);
-	double clip_w     = etaf_extract_num(env, args[15]);
-	double clip_h     = etaf_extract_num(env, args[16]);
-	bool ok = etaf_mpv_gpu_configure_clipped(
-		ctx->gpu, wid, title, outer_left, outer_top, content_w, content_h,
-		is_child, x, y, w, h, clip_x, clip_y, clip_w, clip_h, visible);
-	free(title);
-	return etaf_intern(env, ok ? "t" : "nil");
-}
-
-static emacs_value
-f_gpu_redraw (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
-{
-	(void) nargs; (void) data;
-	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
-	if (!ctx || !ctx->gpu)
-		return etaf_intern(env, "nil");
-	etaf_mpv_gpu_request_redraw(ctx->gpu);
-	return etaf_intern(env, "t");
-}
-
-static emacs_value
-f_gpu_frame_count (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
-{
-	(void) nargs; (void) data;
-	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
-	if (!ctx || !ctx->gpu)
-		return env->make_integer(env, 0);
-	return env->make_integer(env, (intmax_t) etaf_mpv_gpu_frame_count(ctx->gpu));
-}
-
-static emacs_value
-f_gpu_snapshot_tiff_file (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
-{
-	(void) nargs; (void) data;
-	emacs_value Qnil = etaf_intern(env, "nil");
-	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
-	if (!ctx || !ctx->gpu)
-		return Qnil;
-	char *path = etaf_copy_lisp_string(env, args[1]);
-	int width = (int) env->extract_integer(env, args[2]);
-	int height = (int) env->extract_integer(env, args[3]);
-	if (!path || width <= 0 || height <= 0 || width > 4096 || height > 4096) {
-		free(path);
-		return Qnil;
-	}
-	size_t stride = (size_t) width * 4u;
-	size_t need = stride * (size_t) height;
-	if (!etaf_mpv_ensure_sw_buf(ctx, need)) {
-		free(path);
-		return Qnil;
-	}
-	size_t total = 0;
-	bool ok = etaf_mpv_gpu_grab_rgba(ctx->gpu, width, height, ctx->sw_buf)
-		&& etaf_mpv_pack_rgb24_tiff(ctx, ctx->sw_buf, stride, width, height, &total)
-		&& etaf_mpv_write_all_file(path, ctx->out_buf, total);
-	free(path);
-	return ok ? etaf_intern(env, "t") : Qnil;
-}
-
 int
 emacs_module_init (struct emacs_runtime *runtime)
 {
@@ -1677,13 +1813,8 @@ emacs_module_init (struct emacs_runtime *runtime)
 		{ "etaf-video-mpv--native-available-p", 0, 1, f_available_p },
 		{ "etaf-video-mpv--native-version", 0, 0, f_version },
 		{ "etaf-video-mpv--native-create", 0, 1, f_create },
-		{ "etaf-video-mpv--native-gpu-available-p", 0, 0, f_gpu_available_p },
-		{ "etaf-video-mpv--native-create-gpu", 0, 1, f_create_gpu },
-		{ "etaf-video-mpv--native-gpu-configure", 12, 13, f_gpu_configure },
-		{ "etaf-video-mpv--native-gpu-configure-clipped", 17, 17, f_gpu_configure_clipped },
-		{ "etaf-video-mpv--native-gpu-redraw", 1, 1, f_gpu_redraw },
-		{ "etaf-video-mpv--native-gpu-frame-count", 1, 1, f_gpu_frame_count },
-		{ "etaf-video-mpv--native-gpu-snapshot-tiff-file", 4, 4, f_gpu_snapshot_tiff_file },
+		{ "etaf-video-mpv--native-register-egfx", 1, 1, f_register_egfx },
+		{ "etaf-video-mpv--native-create-egfx", 0, 1, f_create_egfx },
 		{ "etaf-video-mpv--native-destroy", 1, 1, f_destroy },
 		{ "etaf-video-mpv--native-command", 2, 2, f_command },
 		{ "etaf-video-mpv--native-set-property", 3, 3, f_set_property },
