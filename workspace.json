@@ -16,6 +16,13 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
+    "egfx": {
+      "path": "core/packages/egfx",
+      "role": "framework",
+      "status": "incubating",
+      "branch": "main",
+      "url": "https://github.com/emacs-taf/emacs-taf.git"
+    },
     "ecss": {
       "path": "core/packages/ecss",
       "role": "framework",

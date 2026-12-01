@@ -3,7 +3,7 @@
 [中文说明](README.zh-CN.md) · [Documentation](https://etaf.top) · [Monorepo](https://github.com/emacs-taf/emacs-taf) · [Package Archive](https://etaf.top/packages/)
 
 <!-- BEGIN:GENERATED:core-overview-en -->
-> **Read-only core projection.** This repository aggregates all 17 published ETAF core framework packages, universal extensions, the official installer and the bilingual reference manual (plus 1 incubating package(s) in `packages/`) from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
+> **Read-only core projection.** This repository aggregates all 17 published ETAF core framework packages, universal extensions, the official installer and the bilingual reference manual (plus 2 incubating package(s) in `packages/`) from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
 >
 > Please submit all pull requests to **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**.
 <!-- END:GENERATED:core-overview-en -->
@@ -69,6 +69,7 @@ Or add the subdirectories under `packages/` of this checkout directly to `load-p
 
 | Package | Description |
 | --- | --- |
+| [`egfx`](packages/egfx) | Standalone cross-platform native graphics surface engine (GPU layers, shaders, 2D SDF vectors, SHM rings, Emacs 32 canvas; incubating) |
 | [`etaf-devtools`](packages/etaf-devtools) | Live inspector, box overlay and target picker for ETAF buffers (incubating) |
 <!-- END:GENERATED:core-packages-en -->
 

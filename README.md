@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 38 packages in the ecosystem. Packages are organized into three layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 1 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `apps/` (16 applications plus 1 incubating) and `games/` (2 games plus 1 incubating), where published products project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 39 packages in the ecosystem. Packages are organized into three layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 2 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `apps/` (16 applications plus 1 incubating) and `games/` (2 games plus 1 incubating), where published products project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -57,6 +57,7 @@ Every package below lives under `core/packages/`, `apps/` or `games/` and is reg
 | [ecss](core/packages/ecss) | Selector and cascade semantics | None |
 | [ekp](core/packages/ekp) | Knuth–Plass paragraph layout | None |
 | [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss; optional ekp |
+| [egfx](core/packages/egfx) | Cross-platform native graphics surface engine: GPU compositor layers, GLSL shaders, 2D SDF vectors, SHM frame rings and Emacs 32 canvas bridge (incubating) | None |
 | [etaf](core/packages/etaf) | Components, state and application runtime | ebox, ecss |
 | [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, ebox |
 | [etaf-ui](core/packages/etaf-ui) | Reusable UI components and theme tokens | etaf |
@@ -114,7 +115,7 @@ Games build on [etaf-gamekit](core/packages/etaf-gamekit) or pure ETAF UI and ke
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | Chu He: xiangqi (Chinese chess) against the computer or hot-seat | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | Balatro-inspired text deck-building and scoring roguelike (incubating) | Pure Elisp |
 
-> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `etaf-balatro`, `etaf-devtools`, `etaf-island`.
+> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `egfx`, `etaf-balatro`, `etaf-devtools`, `etaf-island`.
 <!-- END:GENERATED:root-packages-en -->
 
 For gamekit development tests, install the required engine backend or run `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11` before `make -C core/packages/etaf-gamekit check`.
@@ -139,7 +140,7 @@ These companion repositories build on the ETAF framework through published packa
 <!-- BEGIN:GENERATED:root-layout-en -->
 ```text
 emacs-taf/
-├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<18 core/ext/manual pkgs>
+├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<19 core/ext/manual pkgs>
 ├── apps/                     # 17 end-user applications (published apps project individually → emacs-taf/<app>)
 ├── games/                    # 3 games (published games project individually → emacs-taf/<game>)
 ├── scripts/                  # Shared build, structure/API/doc checks, refscope, release and media publishing tools

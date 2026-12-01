@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 38 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为三层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 1 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`apps/`（16 个应用及 1 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 39 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为三层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 2 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`apps/`（16 个应用及 1 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -57,6 +57,7 @@
 | [ecss](core/packages/ecss) | 选择器与样式层叠引擎 | 无 |
 | [ekp](core/packages/ekp) | Knuth–Plass 段落排版 | 无 |
 | [ebox](core/packages/ebox) | Box 布局、渲染与增量发布 | ecss；可选 ekp |
+| [egfx](core/packages/egfx) | 跨平台原生图形表面引擎：GPU 合成层、GLSL 着色器、2D SDF 矢量、共享内存帧环与 Emacs 32 canvas 桥接（孵化中） | 无 |
 | [etaf](core/packages/etaf) | 组件、响应式状态与应用运行时 | ebox、ecss |
 | [etaf-media](core/packages/etaf-media) | 原生视频播放引擎（libmpv / GPU 硬件层、ffmpeg、Kitty / 图像 / ASCII）与 `etaf-video` 组件 | etaf、ebox |
 | [etaf-ui](core/packages/etaf-ui) | 通用 UI 组件库与主题 token | etaf |
@@ -114,7 +115,7 @@
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | 楚河：中国象棋人机对战或同机双人对弈 | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | 受 Balatro 启发的纯文本牌组构筑计分 Roguelike（孵化中） | Pure Elisp |
 
-> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`etaf-balatro`、`etaf-devtools`、`etaf-island`。
+> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`egfx`、`etaf-balatro`、`etaf-devtools`、`etaf-island`。
 <!-- END:GENERATED:root-packages-zh -->
 
 开发时运行完整 `make -C core/packages/etaf-gamekit check` 前，先安装所选引擎后端或执行 `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11`。
@@ -139,7 +140,7 @@
 <!-- BEGIN:GENERATED:root-layout-zh -->
 ```text
 emacs-taf/
-├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<18 个框架/扩展/手册包>
+├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<19 个框架/扩展/手册包>
 ├── apps/                     # 17 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
 ├── games/                    # 3 款游戏（已发布游戏各自投影 → emacs-taf/<game>）
 ├── scripts/                  # 共用构建、结构/API/文档门禁、影响面分析（refscope）、发布与媒体托管脚本

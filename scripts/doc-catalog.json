@@ -21,6 +21,12 @@
       "deps_en": "ecss; optional ekp",
       "deps_zh": "ecss；可选 ekp"
     },
+    "egfx": {
+      "en": "Cross-platform native graphics surface engine: GPU compositor layers, GLSL shaders, 2D SDF vectors, SHM frame rings and Emacs 32 canvas bridge (incubating)",
+      "zh": "跨平台原生图形表面引擎：GPU 合成层、GLSL 着色器、2D SDF 矢量、共享内存帧环与 Emacs 32 canvas 桥接（孵化中）",
+      "core_en": "Standalone cross-platform native graphics surface engine (GPU layers, shaders, 2D SDF vectors, SHM rings, Emacs 32 canvas; incubating)",
+      "core_zh": "独立跨平台原生图形表面引擎（GPU 合成层、着色器、2D 矢量、共享内存帧环与 Emacs 32 canvas；孵化中）"
+    },
     "etaf": {
       "en": "Components, state and application runtime",
       "zh": "组件、响应式状态与应用运行时",
@@ -201,6 +207,7 @@
     "ecss",
     "ekp",
     "ebox",
+    "egfx",
     "etaf",
     "etaf-media",
     "etaf-ui",

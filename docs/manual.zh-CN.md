@@ -535,3 +535,9 @@ GUI 计时终点是显式完成条件满足且强制 redisplay 返回，不包�
 A/B 对比期间保持场景输入、版本与断言稳定。新应用只需在所属包注册并验证一次场景，
 后续重复运行统一命令。工作区 `make check` 中的 `tests/tools/test_performance.py`
 验证通用工具的命令、异步、超时、失败和比较契约。
+
+## 运行期缺陷与保留 Host 更新
+
+- 带原生挂载钩子的组件（如 `etaf-ui-media.el`、`etaf-ui-egfx.el`）在另一 buffer 中调用 `etaf-mount` 时，`etaf-on-mounted` 里的 `(current-buffer)` 不一定是目标挂载 buffer；必须通过 `(or (etaf-current-runtime) (etaf-runtime-for-buffer (current-buffer)))` 获取 Runtime。同时，`:setup` 与 `etaf-on-mounted` 位于 `:view` 渲染上下文之外，此时 `(etaf-inject 'theme)` 不在生效作用域内；应在 `:view` 中解析 Theme 颜色（缓存或转发已解析的 hex 字符串给原生表面），不要只在 `etaf-on-mounted` 里查询 `(etaf-inject 'theme)`，且始终调用公开 ETAF API（`etaf-inject` 与 `etaf-theme-token`），不要调用私有的 `etaf-theme-token-resolve`。
+- **Ebox 默认 `:overflow 'scroll` 与 `:measure-fn` 字符宽对齐**：消费 `ebox-paint-node-info` 的自定义绘制目标不能仅因 `:overflow` 为 `scroll` 或 `auto` 就发出硬裁剪矩形，仅在内容纵向溢出（`(> ch vh)`）、滚动偏移非零（`(> scroll 0)`）或显式声明 `:overflow 'hidden` 时施加裁剪。自定义 `:measure-fn` 应使用 `round`（而非 `ceiling`）让等宽单字符测量对齐 Emacs 整数 `frame-char-width`，避免宽布局下每列累加 `+1 px` 漂移；键盘焦点视觉交由 ECSS `&:focus` 与组件边框负责，不额外绘制硬编码焦点框。
+- **Emacs 动态模块中 `encode-coding-string` 的 `NOCOPY = t` 混拼 unibyte / multibyte**：`(encode-coding-string STRING CODING t)` 对纯 ASCII 输入会原样返回原 **multibyte** 字符串，对非 ASCII 输入则返回 **unibyte** 字符串。两者拼接会产生夹带裸 8 位字节的畸形 multibyte 字符串，在动态模块调用 `env->copy_string_contents` 时触发 `Wrong type argument: unicode-string-p`。为动态模块（如 `egfx-scene-apply`）打包 UTF-8 字符串表时，须让所有文本片段保持合法 multibyte 字符串（`string-to-multibyte`）并用 `string-bytes` 计算 UTF-8 字节长度，纯二进制操作码流则严格保持 unibyte（`unibyte-string`）。
