@@ -65,7 +65,7 @@ egfx_notify_event_channel (void)
 		return;
 	if (atomic_exchange_explicit(&g_event_notified, 1, memory_order_acq_rel) == 0) {
 		char b = '\n';
-		ssize_t r = egfx_write_fd(fd, &b, 1);
+		ptrdiff_t r = (ptrdiff_t) egfx_write_fd(fd, &b, 1);
 		(void) r;
 	}
 }

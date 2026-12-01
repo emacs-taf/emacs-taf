@@ -18,8 +18,12 @@ PORTABLE ?= 0
 ARCH ?=
 EMACS ?= emacs
 CC ?= cc
+CXX ?= c++
 
-BASE_CFLAGS := -std=c11 -Wall -Wextra -fPIC
+BASE_CFLAGS := -std=c11 -Wall -Wextra
+ifneq ($(UNAME),Windows)
+    BASE_CFLAGS += -fPIC
+endif
 
 ifeq ($(PROFILE),portable)
     OPT_CFLAGS := -O2
@@ -34,13 +38,17 @@ else
 endif
 
 CFLAGS := $(BASE_CFLAGS) $(OPT_CFLAGS)
+CXXFLAGS := -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra $(OPT_CFLAGS)
 OBJ_DIR := build
 
 CORE_C_SRCS := core/egfx_module.c core/egfx_gl_quad.c
 PROV_C_SRCS := \
     providers/egfx_providers_init.c \
+    providers/egfx_platform_common.c \
     providers/egfx_provider_pixels.c \
     providers/egfx_provider_2d.c
+
+TEXT_CC := $(CC)
 
 ifeq ($(UNAME),Darwin)
     MODULE_EXT := dylib
@@ -49,43 +57,50 @@ ifeq ($(UNAME),Darwin)
     HOST_CFLAGS := -fobjc-arc -Wno-deprecated-declarations
     TEXT_OBJ := $(OBJ_DIR)/prov_text_macos.o
     TEXT_SRC := providers/egfx_text_macos.m
-    TEXT_CFLAGS := -fobjc-arc
+    TEXT_CFLAGS := $(CFLAGS) -fobjc-arc
     LDFLAGS := -shared -Wl,-install_name,egfx-core.dylib \
                -framework Cocoa -framework QuartzCore -framework OpenGL \
                -framework CoreText -framework CoreGraphics -framework ImageIO -lm
     ifeq ($(PORTABLE),1)
         CFLAGS += -mmacosx-version-min=12.0
+        TEXT_CFLAGS += -mmacosx-version-min=12.0
         LDFLAGS += -mmacosx-version-min=12.0
     endif
     ifneq ($(strip $(ARCH)),)
         CFLAGS += -arch $(ARCH)
+        TEXT_CFLAGS += -arch $(ARCH)
         LDFLAGS += -arch $(ARCH)
     endif
-    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")) "")))' 2>/dev/null)
+    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../Resources/include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
 else ifeq ($(UNAME),Linux)
     MODULE_EXT := so
     HOST_OBJ := $(OBJ_DIR)/core_host_linux.o
     HOST_SRC := core/egfx_host_linux.c
     HOST_CFLAGS :=
-    TEXT_OBJ := $(OBJ_DIR)/prov_text_stub.o
-    TEXT_SRC := providers/egfx_text_stub.c
-    TEXT_CFLAGS :=
+    TEXT_OBJ := $(OBJ_DIR)/prov_text_linux.o
+    TEXT_SRC := providers/egfx_text_linux.c
+    TEXT_CFLAGS := $(CFLAGS)
     LDFLAGS := -shared -ldl -lpthread -lrt -lm
-    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/usr/include" "/usr/local/include")) "")))' 2>/dev/null)
+    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/usr/include" "/usr/local/include")))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
 else ifeq ($(UNAME),Windows)
     CC := gcc
+    CXX := g++
     MODULE_EXT := dll
     HOST_OBJ := $(OBJ_DIR)/core_host_win32.o
     HOST_SRC := core/egfx_host_win32.c
     HOST_CFLAGS :=
-    TEXT_OBJ := $(OBJ_DIR)/prov_text_stub.o
-    TEXT_SRC := providers/egfx_text_stub.c
-    TEXT_CFLAGS :=
-    LDFLAGS := -shared -lgdi32 -luser32 -lopengl32
+    TEXT_CC := $(CXX)
+    TEXT_OBJ := $(OBJ_DIR)/prov_text_win32.o
+    TEXT_SRC := providers/egfx_text_win32.cpp
+    TEXT_CFLAGS := $(CXXFLAGS)
+    LDFLAGS := -shared -lgdi32 -luser32 -lopengl32 -lole32
     ifeq ($(PORTABLE),1)
         LDFLAGS := -static-libgcc $(LDFLAGS)
     endif
-    EMACS_INCLUDE ?= $(EMACS_ROOT)/include
+    ifneq ($(strip $(EMACS_ROOT)),)
+        EMACS_INCLUDE ?= $(EMACS_ROOT)/include
+    endif
+    EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) (expand-file-name "../include" data-directory) (expand-file-name "../../../../include" data-directory))))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
 else
     MODULE_EXT := so
     HOST_OBJ := $(OBJ_DIR)/core_host_stub.o
@@ -93,7 +108,7 @@ else
     HOST_CFLAGS :=
     TEXT_OBJ := $(OBJ_DIR)/prov_text_stub.o
     TEXT_SRC := providers/egfx_text_stub.c
-    TEXT_CFLAGS :=
+    TEXT_CFLAGS := $(CFLAGS)
     LDFLAGS := -shared -lpthread -lm
 endif
 
@@ -134,7 +149,7 @@ $(OBJ_DIR)/prov_%.o: providers/%.c providers/egfx_providers_internal.h include/e
 	$(CC) $(CFLAGS) $(PROV_INC) -c $< -o $@
 
 $(TEXT_OBJ): $(TEXT_SRC) providers/egfx_providers_internal.h include/egfx_abi.h | $(OBJ_DIR)
-	$(CC) $(CFLAGS) $(PROV_INC) $(TEXT_CFLAGS) -c $< -o $@
+	$(TEXT_CC) $(TEXT_CFLAGS) $(PROV_INC) -c $< -o $@
 
 $(MODULE): $(ALL_OBJS)
 	$(CC) $(ALL_OBJS) $(LDFLAGS) -o $@

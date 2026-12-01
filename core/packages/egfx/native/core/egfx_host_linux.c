@@ -211,6 +211,10 @@ typedef struct {
 	int (*XPending)(Display *);
 	int (*XNextEvent)(Display *, lx_xevent_t *);
 	int (*XSetInputFocus)(Display *, Window, int, unsigned long);
+	XID (*XCreateFontCursor)(Display *, unsigned int);
+	int (*XDefineCursor)(Display *, Window, XID);
+	int (*XUndefineCursor)(Display *, Window);
+	int (*XFreeCursor)(Display *, XID);
 
 	void (*XShapeCombineRectangles)(Display *, Window, int, int, int,
 	                                XRectangle *, int, int, int);
@@ -335,6 +339,10 @@ lx_ensure_libs (void)
 	SYM(g_lx.x11, XPending, "XPending");
 	SYM(g_lx.x11, XNextEvent, "XNextEvent");
 	SYM(g_lx.x11, XSetInputFocus, "XSetInputFocus");
+	SYM(g_lx.x11, XCreateFontCursor, "XCreateFontCursor");
+	SYM(g_lx.x11, XDefineCursor, "XDefineCursor");
+	SYM(g_lx.x11, XUndefineCursor, "XUndefineCursor");
+	SYM(g_lx.x11, XFreeCursor, "XFreeCursor");
 	SYM(g_lx.xext, XShapeCombineRectangles, "XShapeCombineRectangles");
 
 	SYM(g_lx.egl, eglGetDisplay, "eglGetDisplay");
@@ -467,6 +475,9 @@ struct egfx_host {
 	Window x_clip;
 	Window x_win;
 	Colormap x_cmap;
+	XID x_cursor;
+	int want_cursor_kind;
+	int cur_cursor_kind;
 	bool x_mapped;
 
 	/* Wayland subsurface */
@@ -790,6 +801,7 @@ init_fail:
 		bool vsync = vis && h->want_pacing == EGFX_PACING_VSYNC;
 		if (!atomic_load_explicit(&h->destroyed, memory_order_acquire)
 		    && !h->geom_dirty && !h->grab_pending && !h->gl_op_pending
+		    && h->want_cursor_kind == h->cur_cursor_kind
 		    && !atomic_load_explicit(&h->dirty, memory_order_acquire)) {
 			struct timespec ts;
 			clock_gettime(CLOCK_REALTIME, &ts);
@@ -816,6 +828,7 @@ init_fail:
 		egfx_keyboard_mode_t kmode = h->want_keyboard_mode;
 		double cradius = h->want_corner_radius;
 		int nholes = h->want_hole_count;
+		int wcursor = h->want_cursor_kind;
 		egfx_rect_t holes[EGFX_MAX_HOLES];
 		if (nholes > 0) memcpy(holes, h->want_holes, (size_t) nholes * sizeof(egfx_rect_t));
 		bool do_gl_op = h->gl_op_pending; h->gl_op_pending = false;
@@ -880,6 +893,31 @@ init_fail:
 
 		lx_drain_x11_events(h, pmode, kmode, cur_scale);
 
+		if (!h->wayland && h->xdpy && h->x_win && wcursor != h->cur_cursor_kind) {
+			h->cur_cursor_kind = wcursor;
+			if (h->x_cursor && g_lx.XFreeCursor) {
+				g_lx.XFreeCursor(h->xdpy, h->x_cursor);
+				h->x_cursor = 0;
+			}
+			unsigned int shape = 0;
+			switch (wcursor) {
+			case 1: shape = 60u;  break; /* XC_hand2 */
+			case 2: shape = 152u; break; /* XC_xterm */
+			case 3: shape = 108u; break; /* XC_sb_h_double_arrow */
+			case 4: shape = 116u; break; /* XC_sb_v_double_arrow */
+			case 5: shape = 52u;  break; /* XC_fleur */
+			default: shape = 0u;  break;
+			}
+			if (shape > 0 && g_lx.XCreateFontCursor && g_lx.XDefineCursor) {
+				h->x_cursor = g_lx.XCreateFontCursor(h->xdpy, shape);
+				if (h->x_cursor)
+					g_lx.XDefineCursor(h->xdpy, h->x_win, h->x_cursor);
+			} else if (g_lx.XUndefineCursor) {
+				g_lx.XUndefineCursor(h->xdpy, h->x_win);
+			}
+			g_lx.XFlush(h->xdpy);
+		}
+
 		if (do_gl_op && op_fn) {
 			bool cok = op_fn(op_ctx);
 			pthread_mutex_lock(&h->mu);
@@ -940,6 +978,10 @@ cleanup:
 			g_lx.eglTerminate(h->egl_dpy);
 	}
 	if (h->xdpy) {
+		if (h->x_cursor && g_lx.XFreeCursor) {
+			g_lx.XFreeCursor(h->xdpy, h->x_cursor);
+			h->x_cursor = 0;
+		}
 		if (h->x_win)  g_lx.XDestroyWindow(h->xdpy, h->x_win);
 		if (h->x_clip) g_lx.XDestroyWindow(h->xdpy, h->x_clip);
 		if (h->x_cmap) g_lx.XFreeColormap(h->xdpy, h->x_cmap);
@@ -1230,5 +1272,12 @@ egfx_host_destroy (egfx_host_t *h)
 void
 egfx_host_set_cursor (egfx_host_t *h, int cursor_kind)
 {
-	(void) h; (void) cursor_kind;
+	if (!h || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return;
+	pthread_mutex_lock(&h->mu);
+	if (h->want_cursor_kind != cursor_kind) {
+		h->want_cursor_kind = cursor_kind;
+		pthread_cond_signal(&h->cv);
+	}
+	pthread_mutex_unlock(&h->mu);
 }

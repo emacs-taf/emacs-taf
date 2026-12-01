@@ -66,6 +66,7 @@ struct egfx_host {
 	atomic_int destroyed;
 	atomic_int visible;
 	atomic_int dirty;
+	atomic_int cursor_kind;
 
 	int draw_w, draw_h;
 	double scale;
@@ -123,6 +124,21 @@ egfx_win32_wndproc (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		if (!h || h->keyboard_mode != EGFX_KEYBOARD_RAW)
 			return MA_NOACTIVATE;
 		return MA_ACTIVATE;
+	case WM_SETCURSOR:
+		if (h && LOWORD(lp) == HTCLIENT) {
+			LPCSTR idc = IDC_ARROW;
+			switch (atomic_load_explicit(&h->cursor_kind, memory_order_acquire)) {
+			case 1: idc = IDC_HAND;    break;
+			case 2: idc = IDC_IBEAM;   break;
+			case 3: idc = IDC_SIZEWE;  break;
+			case 4: idc = IDC_SIZENS;  break;
+			case 5: idc = IDC_SIZEALL; break;
+			default: idc = IDC_ARROW;  break;
+			}
+			SetCursor(LoadCursorA(NULL, idc));
+			return TRUE;
+		}
+		break;
 	case WM_ERASEBKGND:
 		return 1;
 	case WM_PAINT: {
@@ -418,6 +434,7 @@ egfx_host_create (egfx_surface_t *surf)
 	atomic_init(&h->destroyed, 0);
 	atomic_init(&h->visible, 0);
 	atomic_init(&h->dirty, 0);
+	atomic_init(&h->cursor_kind, 0);
 	h->init_done = CreateEventW(NULL, TRUE, FALSE, NULL);
 	h->wake_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
 	h->op_done = CreateEventW(NULL, FALSE, FALSE, NULL);
@@ -615,5 +632,13 @@ egfx_host_destroy (egfx_host_t *h)
 void
 egfx_host_set_cursor (egfx_host_t *h, int cursor_kind)
 {
-	(void) h; (void) cursor_kind;
+	if (!h || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return;
+	int prev = atomic_exchange_explicit(&h->cursor_kind, cursor_kind, memory_order_acq_rel);
+	if (prev != cursor_kind && h->hwnd && IsWindowVisible(h->hwnd)) {
+		POINT pt;
+		if (GetCursorPos(&pt) && WindowFromPoint(pt) == h->hwnd)
+			PostMessageW(h->hwnd, WM_SETCURSOR, (WPARAM) h->hwnd,
+			             MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+	}
 }

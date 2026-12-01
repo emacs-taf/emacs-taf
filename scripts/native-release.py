@@ -73,10 +73,10 @@ NATIVE_PACKAGES = {
     "egfx": {
         "module": "egfx-core",
         "version": "2",
-        "description": "Layered GPU compositor microkernel + built-in 2D SDF vector, rounded image quad, and Retina CoreText engine for pure-Elisp egfx.",
+        "description": "Cross-platform GPU compositor microkernel + 2D SDF vector, image decoding, and native text shaping (CoreText/ImageIO, dlopen Pango/GdkPixbuf, DirectWrite/WIC).",
         "min_package_version": "0.1.0",
         "used_by": ("egfx", "etaf-media", "etaf-ui", "etaf-gamekit"),
-        "version_summary": "ABI v2 layered microkernel with <1ms open_channel pipe wakeup, decoupled pointer/keyboard routing, GPU rounded image quads, and Retina CoreText 2D labels.",
+        "version_summary": "ABI v2 layered microkernel with cross-platform text/image providers (macOS CoreText/ImageIO, Linux dlopen Pango/GdkPixbuf, Windows DirectWrite/WIC) and cursor routing.",
         "released": "2026-11-30T00:00:00Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
         "versions": {},
@@ -479,6 +479,59 @@ def smoke_verify(module_path: Path, package: str, emacs: str) -> None:
             f"{result.stdout}\n{result.stderr}".strip())
 
 
+def resolve_emacs_include(emacs: str) -> str:
+    """Locate the directory containing `emacs-module.h' for EMACS.
+
+    Resolves headers once in Python (avoiding Windows Make/shell quoting issues
+    and unset `EMACS_ROOT' -> `-I/include' failures) and returns a POSIX path
+    that GCC, Make and POSIX shells accept across macOS, Linux and Windows.
+    """
+    for var in ("EMACS_INCLUDE", "EMACS_MODULE_INCLUDE"):
+        explicit = os.environ.get(var, "").strip()
+        if explicit and (Path(explicit) / "emacs-module.h").is_file():
+            return Path(explicit).resolve().as_posix()
+    explicit_root = os.environ.get("EMACS_ROOT", "").strip()
+    if explicit_root and (Path(explicit_root) / "include" / "emacs-module.h").is_file():
+        return (Path(explicit_root) / "include").resolve().as_posix()
+
+    expr = (
+        '(let ((f (locate-file "emacs-module.h" '
+        '(list (expand-file-name "../include" invocation-directory) '
+        '(expand-file-name "../Resources/include" invocation-directory) '
+        '(expand-file-name "../../../include" invocation-directory) '
+        '(expand-file-name "../include" data-directory) '
+        '(expand-file-name "../../../../include" data-directory) '
+        '"/Applications/Emacs.app/Contents/Resources/include" '
+        '"/opt/homebrew/include" "/usr/local/include" "/usr/include")))) '
+        '(when f (princ (directory-file-name (file-name-directory f)))))'
+    )
+    env = dict(os.environ)
+    env.pop("EMACSLOADPATH", None)
+    try:
+        probe = subprocess.run(
+            [emacs, "-Q", "--batch", "--eval", expr],
+            capture_output=True, text=True, env=env, timeout=30,
+        )
+        candidate = probe.stdout.strip()
+        if probe.returncode == 0 and candidate and (Path(candidate) / "emacs-module.h").is_file():
+            return Path(candidate).resolve().as_posix()
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    resolved_bin = shutil.which(emacs)
+    if resolved_bin:
+        bin_path = Path(resolved_bin).resolve()
+        for base in (bin_path.parent.parent, bin_path.parent.parent / "Resources", bin_path.parent.parent.parent):
+            inc = base / "include"
+            if (inc / "emacs-module.h").is_file():
+                return inc.as_posix()
+
+    raise ValueError(
+        f"Could not locate emacs-module.h for Emacs {emacs!r}; "
+        "set EMACS_INCLUDE or EMACS_ROOT to a directory containing include/emacs-module.h"
+    )
+
+
 def build_package(package: str, output: Path, emacs: str,
                   arch: str | None = None, portable: bool = True,
                   skip_smoke: bool = False) -> dict:
@@ -499,6 +552,9 @@ def build_package(package: str, output: Path, emacs: str,
     if not native_src.is_dir():
         raise ValueError(f"Missing native source directory: {native_src}")
 
+    emacs_include = resolve_emacs_include(emacs)
+    emacs_root = Path(emacs_include).parent.as_posix()
+
     suffix = PLATFORM_SUFFIX[plat]
     module_name = spec["module"]
     version = spec["version"]
@@ -511,15 +567,20 @@ def build_package(package: str, output: Path, emacs: str,
         shutil.copytree(native_src, work, ignore=shutil.ignore_patterns("build", "*.o", "*.so", "*.dylib", "*.dll"))
         env = dict(os.environ)
         env["EMACS"] = emacs
+        env["EMACS_INCLUDE"] = emacs_include
+        env["EMACS_MODULE_INCLUDE"] = emacs_include
+        env["EMACS_ROOT"] = emacs_root
         if package == "egfx":
-            cmd = ["make", "-C", str(work), "PROFILE=portable", f"EMACS={emacs}"]
+            cmd = ["make", "-C", str(work), "PROFILE=portable",
+                   f"EMACS={emacs}", f"EMACS_INCLUDE={emacs_include}"]
             if portable:
                 cmd.append("PORTABLE=1")
             if arch and sys.platform == "darwin":
                 cmd.append(f"ARCH={arch}")
             built = work / f"{module_name}{suffix}"
         elif package == "etaf-doc":
-            cmd = ["make", "-C", str(work), f"EMACS={emacs}", f"MODULE_SUFFIX={suffix}"]
+            cmd = ["make", "-C", str(work), f"EMACS={emacs}",
+                   f"EMACS_INCLUDE={emacs_include}", f"MODULE_SUFFIX={suffix}"]
             if portable:
                 cmd.append("PORTABLE=1")
             if sys.platform.startswith("linux") and portable:
@@ -537,7 +598,8 @@ def build_package(package: str, output: Path, emacs: str,
             cmd = ["sh", str(script)]
             built = work / f"{module_name}{suffix}"
         elif package == "ekp":
-            cmd = ["make", "-C", str(work), "PROFILE=portable", f"EMACS={emacs}"]
+            cmd = ["make", "-C", str(work), "PROFILE=portable",
+                   f"EMACS={emacs}", f"EMACS_INCLUDE={emacs_include}"]
             if portable:
                 cmd.append("PORTABLE=1")
             if arch and sys.platform == "darwin":

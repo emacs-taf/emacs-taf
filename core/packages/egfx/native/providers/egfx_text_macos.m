@@ -36,36 +36,6 @@ static pthread_mutex_t g_ct_font_mu = PTHREAD_MUTEX_INITIALIZER;
 static egfx_ct_font_entry_t g_ct_font_cache[EGFX_CT_FONT_CACHE_CAP];
 static uint64_t g_ct_font_clock = 0;
 
-static void
-egfx_ct_trim_segment (const char *start, const char *end,
-                      char *out_name, size_t name_cap, float *out_scale)
-{
-	*out_scale = 1.0f;
-	while (start < end && (*start == ' ' || *start == '\t' || *start == '"' || *start == '\''))
-		start++;
-	while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '"' || end[-1] == '\''))
-		end--;
-	const char *at = NULL;
-	for (const char *p = start; p < end; p++) {
-		if (*p == '@')
-			at = p;
-	}
-	const char *name_end = at ? at : end;
-	while (name_end > start && (name_end[-1] == ' ' || name_end[-1] == '\t'))
-		name_end--;
-	size_t len = (size_t) (name_end - start);
-	if (len >= name_cap)
-		len = name_cap - 1;
-	if (len > 0)
-		memcpy(out_name, start, len);
-	out_name[len] = '\0';
-	if (at && at + 1 < end) {
-		float sc = strtof(at + 1, NULL);
-		if (sc >= 0.25f && sc <= 4.0f)
-			*out_scale = sc;
-	}
-}
-
 static CTFontDescriptorRef
 egfx_ct_make_cascade_desc (const char *name, CGFloat pt, CTFontSymbolicTraits want)
 {
@@ -132,23 +102,16 @@ egfx_ct_create_font (const char *family, float size_px, uint32_t flags)
 
 	CGFloat pt = (CGFloat) sz;
 	CTFontRef base = NULL;
-	char primary[128] = {0};
-	float primary_scale = 1.0f;
-	const char *rest = NULL;
+	egfx_font_entry_t stack[EGFX_FONT_STACK_MAX];
+	int nstack = egfx_font_stack_parse(fam_key, stack, EGFX_FONT_STACK_MAX);
+	float primary_scale = (nstack > 0) ? stack[0].scale : 1.0f;
 
-	if (fam_key[0]) {
-		const char *comma = strchr(fam_key, ',');
-		const char *seg_end = comma ? comma : (fam_key + strlen(fam_key));
-		egfx_ct_trim_segment(fam_key, seg_end, primary, sizeof primary, &primary_scale);
-		if (comma)
-			rest = comma + 1;
-	}
-
-	if (primary[0]) {
-		if (strcmp(primary, "mono") == 0 || strcmp(primary, "monospace") == 0) {
+	if (nstack > 0 && stack[0].name[0]) {
+		const char *primary = stack[0].name;
+		if (egfx_font_is_mono_alias(primary)) {
 			base = CTFontCreateUIFontForLanguage(
 				kCTFontUIFontUserFixedPitch, pt * primary_scale, NULL);
-		} else if (strcmp(primary, "sans") != 0 && strcmp(primary, "system") != 0) {
+		} else if (!egfx_font_is_sans_alias(primary)) {
 			CFStringRef fname = CFStringCreateWithCString(
 				kCFAllocatorDefault, primary, kCFStringEncodingUTF8);
 			if (fname) {
@@ -192,25 +155,16 @@ egfx_ct_create_font (const char *family, float size_px, uint32_t flags)
 
 	/* Attach comma-separated fallback families (e.g. Emacs CJK font) via CoreText
 	   cascade list so mixed Latin/CJK/Emoji strings shape in one CTLine pass. */
-	if (rest && rest[0]) {
+	if (nstack > 1) {
 		CFMutableArrayRef cascades = CFArrayCreateMutable(
-			kCFAllocatorDefault, 4, &kCFTypeArrayCallBacks);
-		const char *p = rest;
-		while (p && *p) {
-			const char *c = strchr(p, ',');
-			const char *end = c ? c : (p + strlen(p));
-			char fb[128] = {0};
-			float fb_scale = 1.0f;
-			egfx_ct_trim_segment(p, end, fb, sizeof fb, &fb_scale);
-			if (fb[0]) {
-				CTFontDescriptorRef cd = egfx_ct_make_cascade_desc(
-					fb, pt * fb_scale, want);
-				if (cd) {
-					CFArrayAppendValue(cascades, cd);
-					CFRelease(cd);
-				}
+			kCFAllocatorDefault, nstack - 1, &kCFTypeArrayCallBacks);
+		for (int i = 1; i < nstack; i++) {
+			CTFontDescriptorRef cd = egfx_ct_make_cascade_desc(
+				stack[i].name, pt * stack[i].scale, want);
+			if (cd) {
+				CFArrayAppendValue(cascades, cd);
+				CFRelease(cd);
 			}
-			p = c ? (c + 1) : NULL;
 		}
 		if (CFArrayGetCount(cascades) > 0) {
 			CFDictionaryRef attr = CFDictionaryCreate(
@@ -395,49 +349,7 @@ egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family,
 	CGContextRelease(cg);
 	CFRelease(line);
 
-	/* Auto-detect full-color emoji glyphs: monochrome glyphs drawn with white
-	   fill satisfy R == G == B (premultiplied), whereas Apple Color Emoji
-	   bitmaps write saturated RGB channels. */
-	size_t n = (size_t) w * (size_t) h;
-	bool is_color = false;
-	for (size_t i = 0; i < n; i++) {
-		uint8_t a = buf[i * 4u + 3u];
-		if (a > 8u) {
-			int r = buf[i * 4u + 0u];
-			int g = buf[i * 4u + 1u];
-			int b = buf[i * 4u + 2u];
-			if (abs(r - g) > 3 || abs(g - b) > 3) {
-				is_color = true;
-				break;
-			}
-		}
-	}
-
-	if (is_color) {
-		/* Un-premultiply RGB so GPU straight-alpha blending keeps vivid color. */
-		for (size_t i = 0; i < n; i++) {
-			uint8_t a = buf[i * 4u + 3u];
-			if (a > 0 && a < 255) {
-				uint32_t r = ((uint32_t) buf[i * 4u + 0u] * 255u) / a;
-				uint32_t g = ((uint32_t) buf[i * 4u + 1u] * 255u) / a;
-				uint32_t b = ((uint32_t) buf[i * 4u + 2u] * 255u) / a;
-				buf[i * 4u + 0u] = (uint8_t) (r > 255u ? 255u : r);
-				buf[i * 4u + 1u] = (uint8_t) (g > 255u ? 255u : g);
-				buf[i * 4u + 2u] = (uint8_t) (b > 255u ? 255u : b);
-			}
-		}
-	} else {
-		/* Crisp white alpha mask so GPU shader tints any color with zero re-rasterize. */
-		for (size_t i = 0; i < n; i++) {
-			uint8_t a = buf[i * 4u + 3u];
-			buf[i * 4u + 0u] = 255u;
-			buf[i * 4u + 1u] = 255u;
-			buf[i * 4u + 2u] = 255u;
-			buf[i * 4u + 3u] = a;
-		}
-	}
-
-	if (out_is_color) *out_is_color = is_color;
+	egfx_text_finalize_pixels(buf, w, h, false, true, out_is_color);
 	*out_rgba = buf;
 	*out_w = w;
 	*out_h = h;
@@ -462,7 +374,7 @@ egfx_image_load_file (const char *path,
 
 	/* Downsample oversized photos/album covers (e.g. 5400x5400 / 6000x6000)
 	   via ImageIO thumbnailing and honor EXIF orientation automatically. */
-	const int k_max_dim = 2048;
+	const int k_max_dim = EGFX_IMAGE_MAX_DIM;
 	CGImageRef img = NULL;
 	CFDictionaryRef props = CGImageSourceCopyPropertiesAtIndex(src, 0, NULL);
 	int src_w = 0, src_h = 0, orient = 1;
@@ -510,7 +422,7 @@ egfx_image_load_file (const char *path,
 
 	size_t w = CGImageGetWidth(img);
 	size_t h = CGImageGetHeight(img);
-	if (w == 0 || h == 0 || w > 4096 || h > 4096) {
+	if (w == 0 || h == 0 || w > EGFX_IMAGE_HARD_LIMIT || h > EGFX_IMAGE_HARD_LIMIT) {
 		CGImageRelease(img);
 		return false;
 	}
@@ -534,20 +446,7 @@ egfx_image_load_file (const char *path,
 	CGContextRelease(cg);
 	CGImageRelease(img);
 
-	/* Un-premultiply RGB so GPU straight-alpha blending matches exact colors. */
-	size_t n = w * h;
-	for (size_t i = 0; i < n; i++) {
-		uint8_t a = buf[i * 4u + 3u];
-		if (a > 0 && a < 255) {
-			uint32_t r = ((uint32_t) buf[i * 4u + 0u] * 255u) / a;
-			uint32_t g = ((uint32_t) buf[i * 4u + 1u] * 255u) / a;
-			uint32_t b = ((uint32_t) buf[i * 4u + 2u] * 255u) / a;
-			buf[i * 4u + 0u] = (uint8_t) (r > 255u ? 255u : r);
-			buf[i * 4u + 1u] = (uint8_t) (g > 255u ? 255u : g);
-			buf[i * 4u + 2u] = (uint8_t) (b > 255u ? 255u : b);
-		}
-	}
-
+	egfx_rgba_normalize(buf, w * h, false, true);
 	*out_rgba = buf;
 	*out_w = (int) w;
 	*out_h = (int) h;
