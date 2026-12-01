@@ -574,4 +574,25 @@ keyboard macros reach it."
         (ebox-refit buffer)
         (should (= (window-start (selected-window)) scrolled))))))
 
+(ert-deftest ebox-input-move-direction-reports-moved-and-visual-boundaries ()
+  "Native direction movement traverses painted wrapped rows and signals boundaries cleanly."
+  (ebox-test-with-session (buffer root
+                                  '(column (box :width (ch 6)
+                                                (text :id "field" "abcd efgh")))
+                                  session)
+    ;; Caret starts at end of second visual row ("efgh").
+    (should (eq (ebox-input-move-direction 'right buffer) 'boundary))
+    (should (eq (ebox-input-move-direction 'down buffer) 'boundary))
+    (should (eq (ebox-input-move-direction 'up buffer) 'moved))
+    (should (eq (ebox-input-move-direction 'up buffer) 'boundary))
+    (should (eq (ebox-input-move-direction 'down buffer) 'moved))
+    ;; Move to start of text via left until boundary.
+    (while (eq (ebox-input-move-direction 'left buffer) 'moved))
+    (should (eq (ebox-input-move-direction 'left buffer) 'boundary))
+    (should (eq (ebox-input-move-direction 'up buffer) 'boundary))
+    (should (eq (ebox-input-move-direction 'right buffer) 'moved))
+    (should-error (ebox-input-move-direction 'diagonal buffer) :type 'ebox-input-error)
+    (ebox-input-end session)
+    (should-not (ebox-input-move-direction 'left buffer))))
+
 ;;; ebox-scroll-input-tests.el ends here

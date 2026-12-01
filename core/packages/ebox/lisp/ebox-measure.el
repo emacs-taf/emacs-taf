@@ -49,6 +49,12 @@ A layout binds one key for all its faces; the inputs cannot change until
 the pass finishes."
   (or ebox--active-metric-key (ebox--compute-metric-key)))
 
+(defvar ebox--measure-override nil
+  "Optional `(lambda (string face) -> pixels)' supplied by a paint target.")
+
+(defvar ebox--measure-tag nil
+  "Optional cache isolation tag paired with `ebox--measure-override'.")
+
 (defun ebox--compute-metric-key ()
   "Return an immutable key for the measuring buffer's metric context.
 The key covers the frame and its font, the default face height, the measurement
@@ -88,7 +94,9 @@ values with a snapshot before rebuilding the key."
                                       (unless (equal metric (car entry))
                                         (cons (car entry) metric))))
                                   (copy-tree face-remapping-alist))))))
-      ebox--metric-context)))
+      (if ebox--measure-tag
+          (cons ebox--measure-tag ebox--metric-context)
+        ebox--metric-context))))
 
 (defvar-local ebox--display-metrics-cache nil
   "Last font context and effective default-face metrics for this buffer.")
@@ -288,9 +296,17 @@ Emacs 31."
         (car (buffer-text-pixel-size nil nil t)))))))
 
 (defun ebox--measure-raw (string)
-  "Measure STRING with `string-pixel-width' in the measuring buffer."
-  (ebox--buffer-string-pixel-width
-   string (or ebox--measure-buffer (current-buffer))))
+  "Measure STRING with active paint-target measurer or `string-pixel-width'."
+  (if (and (functionp ebox--measure-override)
+           (or (zerop (length string))
+               (null (get-text-property 0 'display string))))
+      (max 0 (round (or (funcall ebox--measure-override
+                                 string
+                                 (and (> (length string) 0)
+                                      (get-text-property 0 'face string)))
+                        0)))
+    (ebox--buffer-string-pixel-width
+     string (or ebox--measure-buffer (current-buffer)))))
 
 (defun ebox--char-width (char face)
   "Return the pixel width of CHAR displayed with FACE."
@@ -305,7 +321,8 @@ Emacs 31."
       (let ((hash (cdr table)))
         (or (gethash char hash)
             (puthash char
-                     (if (ebox--fit-candidate-p char)
+                     (if (and (null ebox--measure-override)
+                              (ebox--fit-candidate-p char))
                          (ebox--fitted-width (string char) face)
                        (ebox--measure-raw
                         (if face (propertize (string char) 'face face)

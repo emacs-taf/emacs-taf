@@ -30,6 +30,18 @@
     (:name :backdrop-filter :id ebox/backdrop-filter
      :initial nil :contexts (box row column flex grid) :group paint
      :dirty-kind paint :signature paint :validator backdrop-filter)
+    (:name :opacity :id ebox/opacity
+     :initial 1.0 :contexts (text box row column flex grid) :group paint
+     :dirty-kind paint :signature paint :validator opacity)
+    (:name :box-shadow :id ebox/box-shadow
+     :initial nil :contexts (box row column flex grid) :group paint
+     :dirty-kind paint :signature paint :validator box-shadow)
+    (:name :transform :id ebox/transform
+     :initial nil :contexts (text box row column flex grid) :group paint
+     :dirty-kind paint :signature paint :validator transform)
+    (:name :background-gradient :id ebox/background-gradient
+     :initial nil :contexts (box row column flex grid) :group paint
+     :dirty-kind paint :signature paint :validator background-gradient)
     (:name :font-family :id ebox/font-family :initial nil :inherits t
      :contexts (text box) :group typography :dirty-kind geometry :signature layout
      :validator font-family)
@@ -976,6 +988,14 @@ generated wrappers that already contain exact line breaks."
   "Return non-nil when wrap VALUE performs soft line breaking."
   (memq value '(word char kp)))
 
+(defun ebox-style--opacity-p (value)
+  "Return non-nil when VALUE is nil or an opacity number in [0, 1]."
+  (or (null value) (and (numberp value) (>= value 0) (<= value 1))))
+
+(defun ebox-style--scene-spec-p (value)
+  "Return non-nil when VALUE is nil, `none', or a list/plist scene paint spec."
+  (or (null value) (eq value 'none) (proper-list-p value)))
+
 (defun ebox-style--validator (name)
   "Return schema validator named NAME."
   (pcase name
@@ -1000,6 +1020,10 @@ generated wrappers that already contain exact line breaks."
     ('font-family #'ebox-style--font-family-p)
     ('color #'ebox-style--color-p)
     ('backdrop-filter #'ebox-style--backdrop-filter-p)
+    ('opacity #'ebox-style--opacity-p)
+    ('box-shadow #'ebox-style--scene-spec-p)
+    ('transform #'ebox-style--scene-spec-p)
+    ('background-gradient #'ebox-style--scene-spec-p)
     ('font-size #'ebox-style--font-size-p)
     ('font-weight #'ebox-style--font-weight-p)
     ('font-style #'ebox-style--font-style-p)

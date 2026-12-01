@@ -28,7 +28,7 @@ IDENTITY makes distinct preparations unequal: `equal' ignores the text
 properties that carry their pixels, so two images of one size would
 otherwise compare equal and an update to the other one would be skipped."
   (identity (make-symbol "ebox-image"))
-  columns rows adapter converter text lines width)
+  columns rows adapter converter text lines width source)
 
 (defvar ebox-image--background nil
   "Background color graphical images were most recently composited over.
@@ -598,7 +598,7 @@ Repeat after source or frame/font changes; identical preparations are cached."
                   text (ebox-image--grid columns rows ?. (lambda (_x _y) nil))))
           (let ((prepared (ebox-image--make-prepared
                            :columns columns :rows rows :adapter selected
-                           :converter converter :text text)))
+                           :converter converter :text text :source owned)))
             (ebox-image--cache-put key prepared)
             prepared)))))
 

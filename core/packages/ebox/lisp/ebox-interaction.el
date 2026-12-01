@@ -444,7 +444,10 @@ Presses neither start region selection nor reach global commands.")
 (defun ebox-keymap-create (&rest options)
   "Create a native keymap from OPTIONS.
 :activate is a zero-argument callback for RET, return, SPC and the primary
-mouse button; :bindings is an alist of key descriptions or vectors paired with
+mouse button; :keyboard, defaulting to t, controls whether :activate binds
+RET, return and SPC on the text-property keymap (pass nil when an enclosing
+host owns keyboard dispatch so text-property keymaps hold only pointer
+bindings); :bindings is an alist of key descriptions or vectors paired with
 zero-argument callbacks; :drag is a one-argument gesture callback and
 :drag-lock-modifier names a modifier that keeps the gesture alive after
 release.  :drag-edge non-nil reports an `edge' phase while a drag rests in or
@@ -454,13 +457,16 @@ Commentary for the gesture protocol."
     (error "Ebox keymap options must be an even plist"))
   (let ((map (make-sparse-keymap)) seen keys)
     (cl-loop for (key _value) on options by #'cddr do
-             (unless (memq key '(:activate :bindings :drag :drag-lock-modifier
-                                 :drag-edge))
+             (unless (memq key '(:activate :keyboard :bindings :drag
+                                 :drag-lock-modifier :drag-edge))
                (error "Unknown Ebox keymap option: %S" key))
              (when (memq key seen)
                (error "Repeated Ebox keymap option: %S" key))
              (push key seen))
     (let ((activate (plist-get options :activate))
+          (keyboard (if (plist-member options :keyboard)
+                        (plist-get options :keyboard)
+                      t))
           (drag (plist-get options :drag))
           (lock (plist-get options :drag-lock-modifier))
           (edge (plist-get options :drag-edge))
@@ -474,8 +480,13 @@ Commentary for the gesture protocol."
       (unless (proper-list-p bindings)
         (error "Ebox keymap :bindings must be an alist"))
       (when activate
-        (let ((command (ebox--command activate t)))
-          (dolist (key (if drag (butlast ebox--activation-keys) ebox--activation-keys))
+        (let* ((command (ebox--command activate t))
+               (act-keys (cond
+                          ((and keyboard drag) (butlast ebox--activation-keys))
+                          (keyboard ebox--activation-keys)
+                          (drag nil)
+                          (t (list [mouse-1])))))
+          (dolist (key act-keys)
             (define-key map key command)
             (push key keys))
           (unless drag
@@ -1330,8 +1341,8 @@ focus returns when NODE is gone."
 (cl-defstruct (ebox--input-session (:constructor ebox--input-session-make)
                                    (:copier nil))
   "Native editing of one text node through a hidden editing buffer."
-  mount node shadow keymap on-change on-leave value preedit
-  held turn command goal-x overlays emulation done)
+  mount node shadow keymap on-change on-leave on-end value preedit
+  held turn command goal-x vertical-p overlays emulation done)
 
 (defvar ebox--input-sessions nil
   "Active input sessions.")
@@ -1359,13 +1370,15 @@ Other bindings of a session keymap run in the mounted buffer.")
 
 (defun ebox-input-active-p (&optional buffer-or-name)
   "Return the active input session of BUFFER-OR-NAME, or nil."
-  (let ((mount (ebox-buffer-mount buffer-or-name)))
-    (and mount (ebox-mount-session mount))))
+  (let* ((mount (ebox-buffer-mount buffer-or-name))
+         (session (and mount (ebox-mount-session mount))))
+    (and (ebox--input-session-p session) session)))
 
 (defun ebox--input-current ()
   "Return the current buffer's live input session, or nil."
-  (let ((mount ebox--buffer-mount))
-    (and mount (ebox-mount-session mount))))
+  (let* ((mount ebox--buffer-mount)
+         (session (and mount (ebox-mount-session mount))))
+    (and (ebox--input-session-p session) session)))
 
 (defun ebox--input-check (session)
   "Signal unless SESSION is an input session."
@@ -1547,11 +1560,22 @@ Only newlines leave a row empty, one per row after the previous text."
           (ebox--input-paint-region session rows))))))
 
 (defun ebox--input-after-flush (buffer)
-  "Keep BUFFER's point on its input session's caret after a flush."
+  "Keep BUFFER's point on its input session's caret after a flush.
+Also end a passthrough session whose target node disappeared, hid or disabled."
   (let* ((mount (ebox-buffer-mount buffer))
          (session (and mount (ebox-mount-session mount))))
-    (when (and session (ebox--input-session-held session))
-      (ebox--input-place-point session))))
+    (cond
+     ((and (ebox--input-session-p session) (ebox--input-session-held session))
+      (ebox--input-place-point session))
+     ((ebox--passthrough-session-p session)
+      (let ((node (ebox--passthrough-session-node session)))
+        (if (and (ebox--node-live-p node mount)
+                 (not (ebox--hidden-p node))
+                 (not (plist-get (ebox-node-inter node) :disabled)))
+            (when-let* ((ov (ebox--passthrough-session-overlay session)))
+              (with-current-buffer buffer
+                (move-overlay ov (point-min) (point-max) buffer)))
+          (ebox--passthrough-release session 'target-unavailable)))))))
 
 (add-hook 'ebox-after-flush-functions #'ebox--input-after-flush)
 
@@ -1581,7 +1605,8 @@ plain buffer reaches only through `local-function-key-map' (as DEL)."
   "Route the coming keyboard command to the current buffer's input session."
   (when-let* ((session (ebox--input-current)))
     (setf (ebox--input-session-turn session) nil
-          (ebox--input-session-command session) nil)
+          (ebox--input-session-command session) nil
+          (ebox--input-session-vertical-p session) nil)
     (let ((event last-command-event))
       (when (and (consp event) (eq (event-basic-type event) 'mouse-1)
                  (memq 'down (event-modifiers event)))
@@ -1729,30 +1754,77 @@ Emacs runs these outside the command loop, so command hooks never see them.")
         (define-key special-event-map (vector (car entry)) (cdr entry))))
     (setq ebox--input-special-saved nil)))
 
-(defun ebox--input-move-row (delta)
-  "Move the current session's caret DELTA painted rows, keeping its column."
+(defun ebox--input-move-row (delta &optional report-boundary)
+  "Move the current session's caret DELTA painted rows, keeping its column.
+When REPORT-BOUNDARY is non-nil, return `boundary' instead of clamping at the
+first or last painted row, and return `moved' when the caret moved."
   (when-let* ((session (ebox--input-current)))
     (let* ((rows (ebox--input-rows session))
            (caret (ebox--input-display-caret session))
            (pos (and rows (ebox--input-position-of rows caret)))
            (bol (and pos (save-excursion (goto-char pos) (line-beginning-position))))
            (index (and bol (cl-position bol rows :key (lambda (row) (aref row 0)))))
-           (x (if (and (memq last-command (list ebox--input-next-row-cmd
-                                                ebox--input-previous-row-cmd))
-                       (ebox--input-session-goal-x session))
-                  (ebox--input-session-goal-x session)
-                (and bol (ebox--line-width (buffer-substring bol pos)))))
-           (target (and index (+ index delta)))
-           (offset (cond ((null target) nil)
-                         ((< target 0) 0)
-                         ((>= target (length rows)) (length (ebox--input-display session)))
-                         (t (let ((row (nth target rows)))
-                              (ebox--input-offset-at
-                               session rows (ebox--pos-at-x (aref row 0) x)))))))
-      (setf (ebox--input-session-goal-x session) x)
-      (when offset
-        (with-current-buffer (ebox--input-session-shadow session)
-          (goto-char (1+ (ebox--input-value-offset session offset))))))))
+           (x (or (ebox--input-session-goal-x session)
+                  (and bol (ebox--line-width (buffer-substring bol pos)))))
+           (target (and index (+ index delta))))
+      (setf (ebox--input-session-vertical-p session) t)
+      (cond
+       ((or (null target) (< target 0) (>= target (length rows)))
+        (if report-boundary
+            'boundary
+          (let ((offset (cond ((null target) nil)
+                              ((< target 0) 0)
+                              (t (length (ebox--input-display session))))))
+            (setf (ebox--input-session-goal-x session) x)
+            (when offset
+              (with-current-buffer (ebox--input-session-shadow session)
+                (goto-char (1+ (ebox--input-value-offset session offset)))))
+            'moved)))
+       (t
+        (let* ((row (nth target rows))
+               (offset (ebox--input-offset-at
+                        session rows (ebox--pos-at-x (aref row 0) x))))
+          (setf (ebox--input-session-goal-x session) x)
+          (when offset
+            (with-current-buffer (ebox--input-session-shadow session)
+              (deactivate-mark)
+              (goto-char (1+ (ebox--input-value-offset session offset)))))
+          'moved))))))
+
+(defun ebox-input-move-direction (direction &optional buffer-or-name)
+  "Move the active input session caret in DIRECTION in BUFFER-OR-NAME.
+DIRECTION is `left', `right', `up' or `down'.  Return `moved' when the caret
+moved inside the text, `boundary' when already at that text or visual row
+edge, or nil when no input session is active."
+  (unless (memq direction '(left right up down))
+    (signal 'ebox-input-error (list "Unknown input direction" direction)))
+  (when-let* ((session (ebox-input-active-p buffer-or-name)))
+    (let ((mount (ebox--input-session-mount session))
+          (shadow (ebox--input-session-shadow session)))
+      (with-current-buffer (ebox-mount-buffer mount)
+        (let ((result
+               (pcase direction
+                 ('left
+                  (setf (ebox--input-session-goal-x session) nil)
+                  (with-current-buffer shadow
+                    (if (<= (point) (point-min))
+                        'boundary
+                      (deactivate-mark)
+                      (backward-char 1)
+                      'moved)))
+                 ('right
+                  (setf (ebox--input-session-goal-x session) nil)
+                  (with-current-buffer shadow
+                    (if (>= (point) (point-max))
+                        'boundary
+                      (deactivate-mark)
+                      (forward-char 1)
+                      'moved)))
+                 ('up (ebox--input-move-row -1 t))
+                 ('down (ebox--input-move-row 1 t)))))
+          (when (eq result 'moved)
+            (ebox--input-place-point session))
+          result)))))
 
 (defun ebox--input-next-row ()
   "Move the session caret to the next painted row."
@@ -1773,6 +1845,30 @@ Emacs runs these outside the command loop, so command hooks never see them.")
    "ebox--input-previous-row"
    (lambda () (interactive) (ebox--input-previous-row)))
   "Internal uninterned command for `ebox--input-previous-row'.")
+(defun ebox--input-paint-info (session para-nodes)
+  "Return caret, preedit and region plist when SESSION edits a node in PARA-NODES."
+  (when (and (ebox--input-session-p session)
+             (not (ebox--input-session-done session))
+             (ebox--input-session-held session)
+             (memq (ebox--input-session-node session) para-nodes))
+    (let* ((shadow (ebox--input-session-shadow session))
+           (preedit (ebox--input-session-preedit session))
+           (caret (ebox--input-caret session))
+           (disp-caret (ebox--input-display-caret session))
+           (preedit-span (and preedit (> (length preedit) 0)
+                              (cons caret (+ caret (length preedit)))))
+           (region (and (buffer-live-p shadow)
+                        (with-current-buffer shadow
+                          (when (use-region-p)
+                            (let ((rb (1- (region-beginning)))
+                                  (re (1- (region-end))))
+                              (when (< rb re) (cons rb re))))))))
+      (list :caret disp-caret
+            :preedit preedit-span
+            :region region))))
+
+(setq ebox--input-paint-info-function #'ebox--input-paint-info)
+
 (defun ebox--input-sync (session)
   "Publish SESSION's edited value and show its caret."
   (let ((value (with-current-buffer (ebox--input-session-shadow session)
@@ -1782,7 +1878,12 @@ Emacs runs these outside the command loop, so command hooks never see them.")
       (when-let* ((callback (ebox--input-session-on-change session)))
         (funcall callback value)))
     (unless (ebox--input-session-done session)
-      (ebox--mutation (ebox--input-show session))
+      (ebox--mutation
+        (ebox--input-show session)
+        (let* ((mount (ebox--input-session-mount session))
+               (pt (and mount (ebox-mount-paint-target mount))))
+          (when (and pt (eq (plist-get pt :mode) 'exclusive))
+            (ebox--mark (ebox--input-session-node session) ebox--d-paint))))
       (ebox--input-place-point session))))
 
 (defun ebox--input-inside-p (session pos)
@@ -1915,6 +2016,9 @@ A double press selects the word at the caret and a triple press the value."
              (or (integerp event) (and event (symbolp event))))
         (ebox--input-place-point session))))
     (when (and (not (ebox--input-session-done session))
+               (not (ebox--input-session-vertical-p session)))
+      (setf (ebox--input-session-goal-x session) nil))
+    (when (and (not (ebox--input-session-done session))
                (ebox--input-session-held session))
       (setq disable-point-adjustment t))))
 
@@ -1981,16 +2085,19 @@ in the same buffer are `ebox-input-error's."
                             (equal (buffer-substring-no-properties (point-min) (point-max))
                                    value))))
            (shadow (if cached-p cached (generate-new-buffer " *ebox-input*" t)))
+           (host-owned (eq (ebox-mount-keyboard-owner mount) 'host))
            (session (ebox--input-session-make
                      :mount mount :node node :shadow shadow :keymap keymap
                      :on-change (plist-get options :on-change)
                      :on-leave (plist-get options :on-leave)
+                     :on-end (plist-get options :on-end)
                      ;; The command opening the editor already consumed its
                      ;; activation gesture.  Its release must not immediately
                      ;; count as a click outside this newly opened field.
                      ;; The next pre-command hook resets TURN normally.
                      :value value :held t :turn t
-                     :emulation (and keymap (list (cons t keymap))))))
+                     :emulation (and (not host-owned) keymap
+                                     (list (cons t keymap))))))
       (with-current-buffer shadow
         (unless cached-p
           (erase-buffer)
@@ -2033,33 +2140,37 @@ in the same buffer are `ebox-input-error's."
 
 (defun ebox--input-release (session)
   "Detach SESSION from its buffers without repainting its node."
-  (unless (ebox--input-session-done session)
-    (setf (ebox--input-session-done session) t
-          (ebox--input-session-held session) nil)
-    (let* ((mount (ebox--input-session-mount session))
-           (node (ebox--input-session-node session))
-           (buffer (ebox-mount-buffer mount))
-           (shadow (ebox--input-session-shadow session)))
-      (setq ebox--input-sessions (delq session ebox--input-sessions)
-            ebox--editing (assq-delete-all node ebox--editing))
-      (ebox--input-special-uninstall)
-      (when (eq (ebox-mount-session mount) session)
-        (setf (ebox-mount-session mount) nil))
-      (mapc #'delete-overlay (ebox--input-session-overlays session))
-      (setf (ebox--input-session-overlays session) nil)
-      (when (buffer-live-p buffer)
-        (with-current-buffer buffer
-          (remove-hook 'pre-command-hook #'ebox--input-pre-command t)
-          (remove-hook 'post-command-hook #'ebox--input-post-command t)
-          (when (ebox--input-session-emulation session)
-            (setq-local emulation-mode-map-alists
-                        (delq (ebox--input-session-emulation session)
-                              emulation-mode-map-alists)))))
-      (if (and (buffer-live-p shadow)
-               (eq (ebox-buffer-mount (ebox-mount-buffer mount)) mount)
-               (ebox--node-live-p node mount))
-          (puthash node shadow ebox--input-shadow-cache)
-        (when (buffer-live-p shadow) (kill-buffer shadow))))))
+  (if (ebox--passthrough-session-p session)
+      (ebox--passthrough-release session 'unmount)
+    (unless (ebox--input-session-done session)
+      (setf (ebox--input-session-done session) t
+            (ebox--input-session-held session) nil)
+      (let* ((mount (ebox--input-session-mount session))
+             (node (ebox--input-session-node session))
+             (buffer (ebox-mount-buffer mount))
+             (shadow (ebox--input-session-shadow session)))
+        (setq ebox--input-sessions (delq session ebox--input-sessions)
+              ebox--editing (assq-delete-all node ebox--editing))
+        (ebox--input-special-uninstall)
+        (when (eq (ebox-mount-session mount) session)
+          (setf (ebox-mount-session mount) nil))
+        (mapc #'delete-overlay (ebox--input-session-overlays session))
+        (setf (ebox--input-session-overlays session) nil)
+        (when (buffer-live-p buffer)
+          (with-current-buffer buffer
+            (remove-hook 'pre-command-hook #'ebox--input-pre-command t)
+            (remove-hook 'post-command-hook #'ebox--input-post-command t)
+            (when (ebox--input-session-emulation session)
+              (setq-local emulation-mode-map-alists
+                          (delq (ebox--input-session-emulation session)
+                                emulation-mode-map-alists)))))
+        (if (and (buffer-live-p shadow)
+                 (eq (ebox-buffer-mount (ebox-mount-buffer mount)) mount)
+                 (ebox--node-live-p node mount))
+            (puthash node shadow ebox--input-shadow-cache)
+          (when (buffer-live-p shadow) (kill-buffer shadow)))
+        (when-let* ((on-end (ebox--input-session-on-end session)))
+          (funcall on-end))))))
 
 (defun ebox-input-end (session)
   "End SESSION and return its value.
@@ -2077,6 +2188,177 @@ already ended, for example after its buffer was unmounted, returns nil."
           (setf (ebox-node-text node) (copy-sequence value))
           (ebox--mark node ebox--d-layout)))
       value)))
+
+;;;; Raw key passthrough sessions
+
+;; A passthrough session hands raw Emacs key events to a mounted node's
+;; caller-supplied keymap (for example a terminal emulator or embedded tool)
+;; while bypassing ordinary canvas navigation and framework-reserved keys.
+;; It shares the single-session slot with `ebox-input-begin' so the two never
+;; collide, tears down cleanly on unmount or when its target disappears, and
+;; invokes `:on-leave' when a pointer event lands outside its node box.
+
+(cl-defstruct (ebox--passthrough-session (:constructor ebox--passthrough-session-make)
+                                         (:copier nil))
+  "Raw key passthrough session anchored to one mounted Ebox node."
+  mount node keymap on-leave on-end emulation overlay opening done)
+
+(defun ebox--passthrough-check (session)
+  "Signal unless SESSION is a passthrough session."
+  (unless (ebox--passthrough-session-p session)
+    (signal 'ebox-input-error (list "Expected a passthrough session" session))))
+
+(defun ebox--passthrough-current ()
+  "Return the current buffer's live passthrough session, or nil."
+  (let* ((mount ebox--buffer-mount)
+         (session (and mount (ebox-mount-session mount))))
+    (and (ebox--passthrough-session-p session) session)))
+
+(defun ebox--passthrough-inside-p (session pos)
+  "Return non-nil when buffer POS lies inside SESSION's node subtree or rows."
+  (let* ((node (ebox--passthrough-session-node session))
+         (hit (and (integerp pos) (< pos (point-max)) (ebox-node-at pos))))
+    (or (and hit (ebox-node-ancestor-p node hit))
+        (let ((spans (and (integerp pos) (ebox-node-row-spans node))))
+          (cl-some (lambda (span)
+                     (and (>= pos (cadr span)) (< pos (cddr span))))
+                   spans)))))
+
+(defun ebox--passthrough-pointer-outside-p (session event)
+  "Return non-nil when pointer EVENT lands outside SESSION's node box."
+  (when (and (consp event)
+             (memq (event-basic-type event) '(mouse-1 mouse-2 mouse-3)))
+    (let* ((posn (or (event-start event) (event-end event)))
+           (window (and (consp posn) (posn-window posn)))
+           (area (and (consp posn) (posn-area posn)))
+           (pos (and (consp posn) (posn-point posn)))
+           (buffer (ebox-mount-buffer (ebox--passthrough-session-mount session))))
+      (and (windowp window)
+           (eq (window-buffer window) buffer)
+           (null area)
+           (integerp pos)
+           (not (ebox--passthrough-inside-p session pos))))))
+
+(defun ebox--passthrough-pre-command ()
+  "Leave a passthrough session when a pointer press lands outside its node."
+  (when-let* ((session (ebox--passthrough-current)))
+    (if (ebox--passthrough-session-opening session)
+        (setf (ebox--passthrough-session-opening session) nil)
+      (when (ebox--passthrough-pointer-outside-p session last-command-event)
+        (when-let* ((cb (ebox--passthrough-session-on-leave session)))
+          (funcall cb))))))
+
+(defun ebox--passthrough-post-command ()
+  "Leave a passthrough session when a pointer click finishes outside its node."
+  (when-let* ((session (ebox--passthrough-current)))
+    (unless (ebox--passthrough-session-opening session)
+      (let ((event (if (and (consp last-command-event)
+                            (memq 'down (event-modifiers last-command-event))
+                            (consp last-input-event))
+                       last-input-event
+                     last-command-event)))
+        (when (and (consp event)
+                   (cl-intersection '(click drag) (event-modifiers event))
+                   (ebox--passthrough-pointer-outside-p session event))
+          (when-let* ((cb (ebox--passthrough-session-on-leave session)))
+            (funcall cb)))))))
+
+(defun ebox--passthrough-release (session reason)
+  "Detach passthrough SESSION from its buffer and invoke `:on-end' with REASON."
+  (unless (ebox--passthrough-session-done session)
+    (setf (ebox--passthrough-session-done session) t)
+    (let* ((mount (ebox--passthrough-session-mount session))
+           (buffer (ebox-mount-buffer mount))
+           (on-end (ebox--passthrough-session-on-end session)))
+      (when (eq (ebox-mount-session mount) session)
+        (setf (ebox-mount-session mount) nil))
+      (when-let* ((ov (ebox--passthrough-session-overlay session)))
+        (setf (ebox--passthrough-session-overlay session) nil)
+        (when (overlayp ov) (delete-overlay ov)))
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer
+          (remove-hook 'pre-command-hook #'ebox--passthrough-pre-command t)
+          (remove-hook 'post-command-hook #'ebox--passthrough-post-command t)
+          (when (ebox--passthrough-session-emulation session)
+            (setq-local emulation-mode-map-alists
+                        (delq (ebox--passthrough-session-emulation session)
+                              emulation-mode-map-alists)))))
+      (when on-end
+        (funcall on-end reason)))))
+
+(defun ebox-passthrough-begin (buffer-or-name node &rest options)
+  "Begin a raw key passthrough session on mounted NODE in BUFFER-OR-NAME.
+Return the session handle.  OPTIONS is a plist:
+`:keymap' is a required keymap placed at the head of buffer-local
+`emulation-mode-map-alists' while the session stays active.
+`:on-leave' is a zero-argument callback run when a subsequent pointer event
+lands outside NODE's painted subtree (the opening gesture does not leave).
+`:on-end' is a one-argument callback receiving the end reason (`manual',
+`target-unavailable' or `unmount').
+Shares the single-session slot with `ebox-input-begin'; an unmounted buffer,
+an unmounted/hidden/disabled NODE, a missing/invalid `:keymap' or an existing
+session signals `ebox-input-error'."
+  (let ((mount (ebox-buffer-mount buffer-or-name))
+        (keymap (plist-get options :keymap))
+        (on-leave (plist-get options :on-leave))
+        (on-end (plist-get options :on-end)))
+    (unless mount (signal 'ebox-input-error (list "Expected a mounted Ebox buffer")))
+    (when (ebox-mount-session mount)
+      (signal 'ebox-input-error (list "Buffer already has an active input or passthrough session")))
+    (unless (and (ebox-node-p node) (ebox--node-live-p node mount)
+                 (not (ebox--hidden-p node))
+                 (not (plist-get (ebox-node-inter node) :disabled)))
+      (signal 'ebox-input-error (list "Expected a live, visible, enabled node" node)))
+    (unless (keymapp keymap)
+      (signal 'ebox-input-error (list "Expected a :keymap for passthrough session" keymap)))
+    (when (and on-leave (not (functionp on-leave)))
+      (signal 'ebox-input-error (list "Expected a function for :on-leave" on-leave)))
+    (when (and on-end (not (functionp on-end)))
+      (signal 'ebox-input-error (list "Expected a function for :on-end" on-end)))
+    (let* ((host-owned (eq (ebox-mount-keyboard-owner mount) 'host))
+           (emulation (unless host-owned (list (cons t keymap))))
+           (session (ebox--passthrough-session-make
+                     :mount mount :node node :keymap keymap
+                     :on-leave on-leave :on-end on-end
+                     :emulation emulation
+                     :opening (and (consp last-command-event)
+                                   (memq (event-basic-type last-command-event)
+                                         '(mouse-1 mouse-2 mouse-3))))))
+      (with-current-buffer (ebox-mount-buffer mount)
+        (unless host-owned
+          (let ((ov (make-overlay (point-min) (point-max) (current-buffer) nil t)))
+            ;; Standalone Ebox mounts keep keyboard bindings in text-property
+            ;; keymaps, so a priority overlay outranks them.  Host-owned mounts
+            ;; route all keyboard events through one host slot instead.
+            (overlay-put ov 'priority 10000)
+            (overlay-put ov 'keymap keymap)
+            (setf (ebox--passthrough-session-overlay session) ov)))
+        (setf (ebox-mount-session mount) session)
+        (when emulation
+          (setq-local emulation-mode-map-alists
+                      (cons emulation emulation-mode-map-alists)))
+        (add-hook 'pre-command-hook #'ebox--passthrough-pre-command nil t)
+        (add-hook 'post-command-hook #'ebox--passthrough-post-command nil t)
+        (when mark-active (deactivate-mark)))
+      session)))
+
+(defun ebox-passthrough-end (session)
+  "End passthrough SESSION and return t, or nil when already ended."
+  (ebox--passthrough-check session)
+  (unless (ebox--passthrough-session-done session)
+    (ebox--passthrough-release session 'manual)
+    t))
+
+(defun ebox-passthrough-active-p (&optional buffer-or-name)
+  "Return the active passthrough session of BUFFER-OR-NAME, or nil."
+  (let* ((mount (ebox-buffer-mount buffer-or-name))
+         (session (and mount (ebox-mount-session mount))))
+    (and (ebox--passthrough-session-p session) session)))
+
+(defun ebox-passthrough-session-node (session)
+  "Return the node anchored by passthrough SESSION."
+  (ebox--passthrough-check session)
+  (ebox--passthrough-session-node session))
 
 ;;;; Interaction navigation
 
@@ -2645,11 +2927,8 @@ it buffer-locally to non-nil in reading or browser buffers where the user
 selects and copies painted text.  Interactive controls keep their own press
 and drag gestures.")
 
-(defvar ebox-buffer-mode-map
+(defvar ebox--buffer-pointer-mode-map
   (let ((map (make-sparse-keymap)))
-    ;; A mounted canvas is application output: unbound printing keys must
-    ;; not type into it.  Input sessions disable the mode while they edit.
-    (suppress-keymap map t)
     (dolist (area '(nil right-fringe left-fringe right-margin left-margin))
       (let ((prefix (if area (vector area) [])))
         (dolist (event '(wheel-down double-wheel-down triple-wheel-down mouse-5))
@@ -2661,6 +2940,27 @@ and drag gestures.")
                          S-wheel-up S-double-wheel-up S-triple-wheel-up
                          S-wheel-down S-double-wheel-down S-triple-wheel-down))
           (define-key map (vconcat prefix (vector event)) #'ebox-wheel-swipe))))
+    (define-key map [mouse-movement]
+      (ebox--make-internal-command
+       "ebox--hover-event"
+       (lambda (event) (interactive "e") (ebox--hover-event event))))
+    ;; Painted cells are not a text selection unless `ebox-allow-text-selection'
+    ;; is non-nil: otherwise a press or drag only moves point without a region.
+    (dolist (event '(down-mouse-1 drag-mouse-1))
+      (define-key map (vector event)
+                  `(menu-item "" mouse-set-point
+                              :filter ,(lambda (cmd)
+                                         (unless ebox-allow-text-selection cmd)))))
+    map)
+  "Pointer, wheel and hover keymap of mounted Ebox buffers.
+Carries no keyboard bindings so a host-owned buffer never fights Ebox.")
+
+(defvar ebox-buffer-mode-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map ebox--buffer-pointer-mode-map)
+    ;; A mounted canvas is application output: unbound printing keys must
+    ;; not type into it.  Input sessions disable the mode while they edit.
+    (suppress-keymap map t)
     (define-key map [remap scroll-up-command] #'ebox-scroll-page-down)
     (define-key map [remap scroll-down-command] #'ebox-scroll-page-up)
     (define-key map (kbd "n") #'ebox-scroll-down)
@@ -2684,17 +2984,6 @@ and drag gestures.")
       (define-key map (kbd key) (lambda () (interactive) (ebox-focus-edge nil))))
     (dolist (key '("<end>" "M->"))
       (define-key map (kbd key) (lambda () (interactive) (ebox-focus-edge t))))
-    (define-key map [mouse-movement]
-      (ebox--make-internal-command
-       "ebox--hover-event"
-       (lambda (event) (interactive "e") (ebox--hover-event event))))
-    ;; Painted cells are not a text selection unless `ebox-allow-text-selection'
-    ;; is non-nil: otherwise a press or drag only moves point without a region.
-    (dolist (event '(down-mouse-1 drag-mouse-1))
-      (define-key map (vector event)
-                  `(menu-item "" mouse-set-point
-                              :filter ,(lambda (cmd)
-                                         (unless ebox-allow-text-selection cmd)))))
     map)
   "Keymap of mounted Ebox buffers: scrolling, focus navigation and activation.
 Arrows and C-n/C-p/C-b/C-f move focus with `ebox-focus-direction', scrolling
@@ -2820,15 +3109,25 @@ already set `cursor-type' to nil."
         (add-hook 'post-command-hook #'ebox--sync-graphic-cursor nil t)
         (add-hook 'ebox-after-flush-functions #'ebox--sync-graphic-cursor nil t)
         (ebox--sync-graphic-cursor)
-        (setq-local minor-mode-overriding-map-alist
-                    (append (mapcar (lambda (mode) (cons mode ebox-buffer-mode-map))
-                                    ebox--scroll-overridden-modes)
-                            (cl-remove-if (lambda (entry)
-                                            (memq (car entry) ebox--scroll-overridden-modes))
-                                          minor-mode-overriding-map-alist))))
+        (let* ((host-owned (and ebox--buffer-mount
+                                (eq (ebox-mount-keyboard-owner ebox--buffer-mount) 'host)))
+               (effective-map (if host-owned
+                                  ebox--buffer-pointer-mode-map
+                                ebox-buffer-mode-map))
+               (overrides (append (when host-owned
+                                    (list (cons 'ebox-buffer-mode effective-map)))
+                                  (mapcar (lambda (mode) (cons mode effective-map))
+                                          ebox--scroll-overridden-modes))))
+          (setq-local minor-mode-overriding-map-alist
+                      (append overrides
+                              (cl-remove-if (lambda (entry)
+                                              (or (eq (car entry) 'ebox-buffer-mode)
+                                                  (memq (car entry) ebox--scroll-overridden-modes)))
+                                            minor-mode-overriding-map-alist)))))
     (setq-local minor-mode-overriding-map-alist
                 (cl-remove-if (lambda (entry)
-                                (memq (car entry) ebox--scroll-overridden-modes))
+                                (or (eq (car entry) 'ebox-buffer-mode)
+                                    (memq (car entry) ebox--scroll-overridden-modes)))
                               minor-mode-overriding-map-alist))
     (remove-hook 'activate-mark-hook #'ebox--refuse-mark t)
     (remove-hook 'mouse-leave-buffer-hook #'ebox--pointer-leave t)
@@ -2852,6 +3151,125 @@ already set `cursor-type' to nil."
         (kill-local-variable 'show-paren-mode))
       (setq ebox--saved-show-paren nil))
     (kill-local-variable 'track-mouse)))
+
+;;;; Pixel pointer API (alternative paint targets)
+
+(defun ebox-node-at-pixel (buffer-or-name x y)
+  "Return the innermost laid-out node at pixel (X, Y) in BUFFER-OR-NAME.
+X and Y are pixels relative to the root margin box top-left.  Return nil when
+BUFFER-OR-NAME has no laid-out mount or (X, Y) falls outside the root."
+  (when-let* ((mount (ebox-buffer-mount buffer-or-name))
+              (root (ebox-mount-root mount))
+              ((ebox-node-layout root)))
+    (let* ((metrics (ebox-display-metrics (ebox-mount-buffer mount)))
+           (lh (max 1 (or (plist-get metrics :line-height) 1)))
+           (px (round x))
+           (line (floor y lh)))
+      (when (and (>= px 0) (< px (ebox-node-w root))
+                 (>= line 0) (< line (ebox-node-h root)))
+        (ebox--hit root line px)))))
+
+(defun ebox--node-effective-pointer (node)
+  "Return effective `:pointer' cursor symbol for NODE, respecting blockers."
+  (let ((cur node) (found nil) (done nil))
+    (while (and cur (not done))
+      (let ((inter (ebox-node-inter cur)))
+        (cond
+         ((plist-get inter :disabled) (setq done t))
+         ((plist-member inter :pointer)
+          (setq found (plist-get inter :pointer) done t))))
+      (setq cur (ebox-node-parent cur)))
+    found))
+
+(defun ebox--node-hover-style-owner (node)
+  "Return innermost enabled ancestor-or-self of NODE with `:hover-style'."
+  (let ((cur node) (found nil) (done nil))
+    (while (and cur (not done))
+      (let ((inter (ebox-node-inter cur)))
+        (cond
+         ((plist-get inter :disabled) (setq done t))
+         ((plist-member inter :hover-style)
+          (setq found (and (plist-get inter :hover-style) cur) done t))))
+      (setq cur (ebox-node-parent cur)))
+    found))
+
+(defun ebox--node-hover-cb-chain (node)
+  "Return enabled ancestors-or-self of NODE carrying `:hover', innermost first."
+  (let ((cur node) result)
+    (while cur
+      (let ((inter (ebox-node-inter cur)))
+        (when (and (functionp (plist-get inter :hover))
+                   (not (plist-get inter :disabled)))
+          (push cur result)))
+      (setq cur (ebox-node-parent cur)))
+    (nreverse result)))
+
+(defun ebox-pointer-set-hover (buffer-or-name node)
+  "Set hovered target of BUFFER-OR-NAME to NODE (or nil on pointer leave).
+Updates `:hover-style' restyling, `:hover-content' groups and `:hover'
+callbacks without reading buffer text properties.  Return the effective
+`:pointer' cursor symbol for NODE (such as `hand', `text' or nil)."
+  (when-let* ((mount (ebox-buffer-mount buffer-or-name)))
+    (with-current-buffer (ebox-mount-buffer mount)
+      (let ((live (and (ebox-node-p node) (ebox--node-live-p node mount) node)))
+        (ebox--paint-pointer-hover (and live (ebox--node-hover-style-owner live)))
+        (let* ((hc-owner
+                (let ((n live))
+                  (while (and n (not (plist-get (ebox-node-inter n) :hover-content)))
+                    (setq n (ebox-node-parent n)))
+                  n))
+               (group (and hc-owner (ebox--hover-group hc-owner))))
+          (unless (equal group (ebox-mount-hover mount))
+            (when (ebox-mount-hover mount)
+              (ebox--hover-restore mount))
+            (when group
+              (ebox--hover-activate mount group))))
+        (ebox--hover-cb-sync mount (and live (ebox--node-hover-cb-chain live)))
+        (and live (ebox--node-effective-pointer live))))))
+
+(defun ebox-pointer-activate (buffer-or-name x y &optional key)
+  "Activate the interactive node at pixel (X, Y) in BUFFER-OR-NAME.
+Focuses the owning node when focusable, then invokes its KEY binding
+\(default `[mouse-1]', falling back to RET).  Return the activated owner
+node, or nil when no enabled interactive owner covers (X, Y)."
+  (when-let* ((mount (ebox-buffer-mount buffer-or-name))
+              (hit (ebox-node-at-pixel buffer-or-name x y))
+              (owner (ebox--keymap-owner hit)))
+    (with-current-buffer (ebox-mount-buffer mount)
+      (when (ebox--node-enabled-p owner)
+        (when (ebox--focusable-p owner mount)
+          (ignore-errors (ebox-focus owner (current-buffer))))
+        (let* ((map (ebox--declared-keymap owner))
+               (command (and (keymapp map)
+                             (or (lookup-key map (or key [mouse-1]))
+                                 (lookup-key map (kbd "RET"))))))
+          (when (commandp command)
+            (let ((last-input-event ?\r)
+                  (ebox--dispatching-activation t))
+              (command-execute command))
+            owner))))))
+
+(defun ebox-pointer-wheel (buffer-or-name x y delta-lines)
+  "Scroll scrollable ancestors at pixel (X, Y) in BUFFER-OR-NAME by DELTA-LINES.
+Return the signed number of lines consumed by nested scrollable containers
+\(0 when no scrollable ancestor moved)."
+  (let ((consumed 0))
+    (when-let* ((mount (ebox-buffer-mount buffer-or-name))
+                (node (ebox-node-at-pixel buffer-or-name x y)))
+      (with-current-buffer (ebox-mount-buffer mount)
+        (let ((rest delta-lines)
+              (cur node))
+          (while (and cur (not (zerop rest)))
+            (when (ebox--scrollable-p cur)
+              (let* ((old (ebox-node-scroll-offset cur))
+                     (new (ebox-node-set-scroll cur (+ old rest)))
+                     (used (- new old)))
+                (setq rest (- rest used)
+                      consumed (+ consumed used))))
+            (setq cur (if (and (ebox-node-cs cur) (ebox--abs-p cur))
+                          (ebox-node-host cur)
+                        (ebox-node-parent cur)))))))
+    consumed))
 
 ;;;; Selector queries
 

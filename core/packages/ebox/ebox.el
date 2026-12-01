@@ -51,10 +51,13 @@
 ;;;###autoload (autoload 'ebox-keymap-create "ebox" nil nil)
 ;; Create a native keymap from OPTIONS.
 ;; :activate is a zero-argument callback for RET, return, SPC and the primary
-;; mouse button; :bindings is an alist of key descriptions or vectors paired
-;; with zero-argument callbacks; :drag is a one-argument gesture callback;
-;; :drag-lock-modifier names a modifier that keeps the gesture alive after
-;; release; :drag-edge non-nil reports edge intent during a drag.
+;; mouse button; :keyboard (default t) controls whether :activate adds RET,
+;; return and SPC on the text-property keymap (nil creates a pointer-only
+;; keymap when an enclosing host owns keyboard dispatch); :bindings is an
+;; alist of key descriptions or vectors paired with zero-argument callbacks;
+;; :drag is a one-argument gesture callback; :drag-lock-modifier names a
+;; modifier that keeps the gesture alive after release; :drag-edge non-nil
+;; reports edge intent during a drag.
 ;;
 ;; A :drag callback receives one plist per phase.  :phase is start, move, end,
 ;; cancel or edge.  :event is the native event that produced the phase (the
@@ -120,10 +123,36 @@
 ;; Mount INPUT, a root node or author form, in BUFFER-OR-NAME and return the root.
 ;; While mounted, the buffer's default background follows the root's
 ;; background color, so window space beyond the laid-out rows matches it.
-;; OPTIONS accepts :width and :height for a fixed viewport, plus :observer,
-;; a function of buffer and report installed before the first flush. Nil
-;; disables observation.  Invalid observers signal wrong-type-argument before
-;; replacing an existing mount; reports follow ebox-buffer-set-observer.
+;; OPTIONS accepts :width and :height for a fixed viewport, :observer (a
+;; function of buffer and report installed before the first flush; nil disables
+;; observation), :keyboard-owner (`ebox' by default, or `host' to keep only
+;; pointer, wheel and canvas helpers in `ebox-buffer-mode' while the enclosing
+;; host owns keyboard dispatch), and :paint-target (a plist with :mode
+;; `exclusive' or `observer', :measure-fn, :metric-tag, :on-flush and
+;; :on-unmount for alternative rendering backends).  Invalid options signal
+;; wrong-type-argument before replacing an existing mount; reports follow
+;; ebox-buffer-set-observer.
+;;
+;; Function: ebox-paint-node-info (node &optional buffer-or-name)
+;;;###autoload (autoload 'ebox-paint-node-info "ebox" nil nil)
+;; Return a paint-target snapshot plist for laid-out NODE, or nil.
+;;
+;; Function: ebox-node-at-pixel (buffer-or-name x y)
+;;;###autoload (autoload 'ebox-node-at-pixel "ebox" nil nil)
+;; Return the innermost laid-out node at root-relative pixel (X, Y), or nil.
+;;
+;; Function: ebox-pointer-set-hover (buffer-or-name node)
+;;;###autoload (autoload 'ebox-pointer-set-hover "ebox" nil nil)
+;; Update pointer hover state for NODE (or nil) in BUFFER-OR-NAME and return
+;; the effective `:pointer' cursor symbol.
+;;
+;; Function: ebox-pointer-activate (buffer-or-name x y &optional key)
+;;;###autoload (autoload 'ebox-pointer-activate "ebox" nil nil)
+;; Focus and activate the interactive node at pixel (X, Y) in BUFFER-OR-NAME.
+;;
+;; Function: ebox-pointer-wheel (buffer-or-name x y delta-lines)
+;;;###autoload (autoload 'ebox-pointer-wheel "ebox" nil nil)
+;; Scroll scrollable containers at pixel (X, Y) by DELTA-LINES; return consumed lines.
 ;;
 ;; Function: ebox-render (input)
 ;;;###autoload (autoload 'ebox-render "ebox" nil nil)
@@ -609,6 +638,35 @@
 ;; Function: ebox-input-session-node (session)
 ;;;###autoload (autoload 'ebox-input-session-node "ebox" nil nil)
 ;; Return the node SESSION edits.
+;;
+;; Function: ebox-input-move-direction (direction &optional buffer-or-name)
+;;;###autoload (autoload 'ebox-input-move-direction "ebox" nil nil)
+;; Move the active input session caret in DIRECTION (`left', `right', `up' or
+;; `down') in BUFFER-OR-NAME.  Return `moved' when the caret moved inside the
+;; text, `boundary' at the text or visual row edge, or nil without a session.
+;;
+;; Function: ebox-passthrough-begin (buffer-or-name node &rest options)
+;;;###autoload (autoload 'ebox-passthrough-begin "ebox" nil nil)
+;; Begin a raw key passthrough session anchored to mounted NODE in BUFFER-OR-NAME
+;; and return a session handle.  OPTIONS is a plist: `:keymap' (required) is
+;; installed at the head of buffer-local `emulation-mode-map-alists' so raw keys
+;; reach the caller while framework navigation yields; `:on-leave' runs when a
+;; subsequent pointer event lands outside NODE's painted box; `:on-end' receives
+;; the reason (`manual', `target-unavailable' or `unmount').  Shares the
+;; single-session slot with `ebox-input-begin' and signals `ebox-input-error' on
+;; invalid arguments or conflicting sessions.
+;;
+;; Function: ebox-passthrough-end (session)
+;;;###autoload (autoload 'ebox-passthrough-end "ebox" nil nil)
+;; End passthrough SESSION and return t, or nil when already ended.
+;;
+;; Function: ebox-passthrough-active-p (&optional buffer-or-name)
+;;;###autoload (autoload 'ebox-passthrough-active-p "ebox" nil nil)
+;; Return the active passthrough session of BUFFER-OR-NAME, or nil.
+;;
+;; Function: ebox-passthrough-session-node (session)
+;;;###autoload (autoload 'ebox-passthrough-session-node "ebox" nil nil)
+;; Return the node anchored by passthrough SESSION.
 ;;
 ;; Function: ebox-call-with-input (node reader &optional buffer-or-name)
 ;;;###autoload (autoload 'ebox-call-with-input "ebox" nil nil)

@@ -931,4 +931,100 @@ so the resting paint stays intact."
           (should (equal outer-log '(nil t)))
           (should (equal inner-log '(nil t))))))))
 
+(ert-deftest ebox-passthrough-session-lifecycle-and-exclusion ()
+  "Passthrough sessions own emulation/overlay keys over node keymaps and tear down cleanly."
+  (let ((captured nil)
+        (activated 0)
+        (ended nil)
+        (raw-map (make-sparse-keymap)))
+    (define-key raw-map [escape]
+      (lambda () (interactive) (push 'escape captured)))
+    (define-key raw-map (kbd "TAB")
+      (lambda () (interactive) (push 'tab captured)))
+    (define-key raw-map [??]
+      (lambda () (interactive) (push 'help captured)))
+    (define-key raw-map [13]
+      (lambda () (interactive) (push 'ret captured)))
+    (define-key raw-map [return]
+      (lambda () (interactive) (push 'return captured)))
+    (define-key raw-map [32]
+      (lambda () (interactive) (push 'spc captured)))
+    (ebox-test-with-mounted
+        (buffer root `(box :id "outer"
+                           (box :id "term"
+                                :keymap ,(ebox-keymap-create
+                                          :activate (lambda () (cl-incf activated)))
+                                "Term Row")
+                           (box :id "field" "Edit")))
+      (with-current-buffer buffer
+        (let* ((term (car (ebox-selector-query root "#term")))
+               (field (car (ebox-selector-query root "#field")))
+               (session (ebox-passthrough-begin
+                         buffer term
+                         :keymap raw-map
+                         :on-end (lambda (reason) (push reason ended)))))
+          (goto-char (ebox-node-position term))
+          (should (eq (ebox-passthrough-active-p buffer) session))
+          (should-not (ebox-input-active-p buffer))
+          (should (eq (ebox-passthrough-session-node session) term))
+          (should-error (ebox-passthrough-begin buffer term :keymap raw-map)
+                        :type 'ebox-input-error)
+          (should-error (ebox-input-begin buffer (car (ebox-node-children field)))
+                        :type 'ebox-input-error)
+          (funcall (key-binding [escape]))
+          (funcall (key-binding (kbd "TAB")))
+          (funcall (key-binding [??]))
+          ;; RET, <return> and SPC must reach passthrough keymap even when
+          ;; point sits on a node whose text-property keymap binds :activate.
+          (funcall (key-binding [13]))
+          (funcall (key-binding [return]))
+          (funcall (key-binding [32]))
+          (should (= activated 0))
+          (should (equal captured '(spc return ret help tab escape)))
+          (should (eq (ebox-passthrough-end session) t))
+          (should-not (ebox-passthrough-end session))
+          (should-not (ebox-passthrough-active-p buffer))
+          (should (equal ended '(manual)))
+          ;; Target disabling or removal ends session with `target-unavailable'.
+          (setq ended nil)
+          (let ((s2 (ebox-passthrough-begin
+                     buffer term
+                     :keymap raw-map
+                     :on-end (lambda (reason) (push reason ended)))))
+            (should (eq (ebox-passthrough-active-p buffer) s2))
+            (ebox-node-put term :disabled t)
+            (should-not (ebox-passthrough-active-p buffer))
+            (should (equal ended '(target-unavailable)))))))))
+
+(ert-deftest ebox-host-keyboard-owner-separates-pointer-and-keyboard ()
+  "A pointer-only keymap and `:keyboard-owner host' keep Ebox out of keyboard dispatch."
+  (let* ((hits 0)
+         (map (ebox-keymap-create :activate (lambda () (cl-incf hits))
+                                  :keyboard nil))
+         (rendered (ebox-render (list 'box :keymap map "Click"))))
+    (should (keymapp (get-text-property 0 'keymap rendered)))
+    (should (commandp (lookup-key (get-text-property 0 'keymap rendered) [mouse-1])))
+    (should-not (lookup-key (get-text-property 0 'keymap rendered) (kbd "RET")))
+    (should-not (lookup-key (get-text-property 0 'keymap rendered) (kbd "SPC")))
+    (let ((buf (generate-new-buffer " *ebox-host-kb*")))
+      (unwind-protect
+          (progn
+            (ebox-mount buf (list 'box :id "btn" :tab-index 0 :keymap map "Click")
+                        :keyboard-owner 'host)
+            (with-current-buffer buf
+              (goto-char (point-min))
+              ;; Pointer and wheel bindings stay active, while Ebox keyboard
+              ;; defaults (q, n, SPC, C-n, RET) yield cleanly to the host.
+              (should (eq (key-binding [wheel-down]) #'ebox-wheel-scroll-down))
+              (should-not (eq (key-binding (kbd "q")) #'quit-window))
+              (should-not (eq (key-binding (kbd "n")) #'ebox-scroll-down))
+              (should-not (eq (key-binding (kbd "SPC")) #'ebox-scroll-page-down))
+              (should-not (eq (key-binding (kbd "RET")) #'ebox-activate))
+              (should-not (eq (key-binding (kbd "C-n")) (lookup-key ebox-buffer-mode-map (kbd "C-n")))))
+            (should-error (ebox-mount buf (list 'box "Bad") :keyboard-owner 'other)
+                          :type 'wrong-type-argument))
+        (when (buffer-live-p buf)
+          (ebox-unmount-buffer buf)
+          (kill-buffer buf))))))
+
 ;;; ebox-interaction-tests.el ends here

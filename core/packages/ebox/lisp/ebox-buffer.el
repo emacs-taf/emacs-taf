@@ -29,7 +29,8 @@
   focus active hover hover-saved hover-cb hover-p session display-saved
   focus-anchor (focus-memory (make-hash-table :test #'eq :weakness 'key))
   (written (make-hash-table)) tick canvas canvas-cookie
-  fringe-canvas fringe-cookie canvas-dimmed last-line-overlay)
+  fringe-canvas fringe-cookie canvas-dimmed last-line-overlay
+  (keyboard-owner 'ebox) paint-target)
 
 (defvar ebox--current-mount nil
   "The mount being flushed, which supplies interaction-derived states.")
@@ -1206,10 +1207,37 @@ newline overlay at `point-max'."
             (with-current-buffer (ebox-mount-buffer mount)
               (ebox--flush-mount mount))))))))
 
+(defvar ebox--paint-id-counter 0
+  "Monotonic stable ID counter assigned to laid-out nodes and runs.")
+
+(defvar ebox--paint-ids (make-hash-table :test #'eq :weakness 'key)
+  "Weak map assigning a stable integer ID to any `ebox-node' or `ebox-run'.")
+
+(defun ebox--paint-id (obj)
+  "Return stable positive integer paint ID for OBJ."
+  (or (gethash obj ebox--paint-ids)
+      (puthash obj (cl-incf ebox--paint-id-counter) ebox--paint-ids)))
+
+(defun ebox--collect-dirty-nodes (root)
+  "Collect nodes with non-zero dirty bits along dirty paths from ROOT."
+  (let ((acc nil))
+    (cl-labels ((walk (node)
+                  (let ((d (ebox-node-dirty node)))
+                    (when (/= 0 (logand d 15))
+                      (when (/= 0 (logand d 7))
+                        (push node acc))
+                      (when (/= 0 (logand d 8))
+                        (ebox--do-kids (kid node) (walk kid)))))))
+      (walk root))
+    (nreverse acc)))
+
 (defun ebox--flush-mount (mount)
   "Restyle, relayout and repaint MOUNT's dirty subtree."
   (let* ((root (ebox-mount-root mount))
+         (pt (ebox-mount-paint-target mount))
          (ebox--current-mount mount)
+         (ebox--measure-override (and pt (plist-get pt :measure-fn)))
+         (ebox--measure-tag (and pt (plist-get pt :metric-tag)))
          ;; Glyphs are measured under the mounting buffer's faces, so its
          ;; text scale and remappings select the sizes being laid out.
          (ebox--measure-buffer (ebox-mount-buffer mount))
@@ -1229,37 +1257,69 @@ newline overlay at `point-max'."
          (start (and observer (float-time))))
     (setf (ebox-mount-report mount) nil)
     (when (or ebox--damage (/= 0 (logand (ebox-node-dirty root) 15)))
-      (ebox--style-pass root nil nil)
-      (ebox--layout root ebox--vw (if (eq (ebox-node-tag root) 'text) 'shrink 'stretch) ebox--vh)
-      (when (ebox-mount-anchored mount)
-        (setf (ebox-mount-anchored mount)
-              (ebox--place-anchored root (ebox-mount-anchored mount))))
-      (setq ebox--damage (ebox--damage-prune ebox--damage))
-      (dolist (damage ebox--damage)
-        (ebox--uncache (ebox--damage-owner (car damage))))
-      (let ((old-lines (ebox-mount-lines mount))
-            (edits (if fresh 'full
-                     (ebox--root-edits root ebox--damage
-                                       (ebox-mount-lines mount)))))
-        (cond
-         ((eq edits 'full) (ebox--paint-all mount))
-         (edits (ebox--apply-edits mount edits)))
-        (cl-incf (ebox-mount-flushes mount))
-        ;; Keep the raw ranges; `ebox--flush-report' builds the plist only
-        ;; when an observer or `ebox-buffer-update-report' asks for it.
-        (let ((last (if (eq edits 'full)
-                        (cl-list* (ebox-mount-flushes mount) 'full
-                               (list (list 0 old-lines (ebox-mount-lines mount))))
-                      (cl-list* (ebox-mount-flushes mount) 'lines edits))))
-          (if (not observer)
-              (setf (ebox-mount-last-report mount) last)
-            (let ((report (append (ebox--flush-report last)
-                                  (list :duration-ms
-                                        (* 1000.0 (- (float-time) start))))))
-              (setf (ebox-mount-last-report mount) report)
-              (funcall observer (ebox-mount-buffer mount) (copy-tree report))))))
-      (ebox--sync-canvas mount)
-      (run-hook-with-args 'ebox-after-flush-functions (ebox-mount-buffer mount)))))
+      (let ((dirty-nodes (and pt (ebox--collect-dirty-nodes root))))
+        (ebox--style-pass root nil nil)
+        (ebox--layout root ebox--vw (if (eq (ebox-node-tag root) 'text) 'shrink 'stretch) ebox--vh)
+        (when (ebox-mount-anchored mount)
+          (setf (ebox-mount-anchored mount)
+                (ebox--place-anchored root (ebox-mount-anchored mount))))
+        (setq ebox--damage (ebox--damage-prune ebox--damage))
+        (dolist (damage ebox--damage)
+          (let ((owner (ebox--damage-owner (car damage))))
+            (ebox--uncache owner)
+            (when (and pt (ebox-node-p owner) (not (memq owner dirty-nodes)))
+              (push owner dirty-nodes))))
+        (let ((exclusive (and pt (eq (plist-get pt :mode) 'exclusive)))
+              (on-flush (and pt (plist-get pt :on-flush))))
+          (if exclusive
+              (progn
+                ;; Exclusive paint target (e.g. GPU): skip buffer text writing.
+                (setf (ebox-mount-lines mount) (ebox-node-h root))
+                (cl-incf (ebox-mount-flushes mount))
+                (when (functionp on-flush)
+                  (funcall on-flush (ebox-mount-buffer mount) root
+                           (list :fresh fresh
+                                 :dirty dirty-nodes
+                                 :metrics ebox--active-metrics
+                                 :viewport (cons ebox--vw ebox--vh))))
+                (let ((last (list (ebox-mount-flushes mount) 'paint-target)))
+                  (if (not observer)
+                      (setf (ebox-mount-last-report mount) last)
+                    (let ((report (list :flushes (ebox-mount-flushes mount)
+                                        :strategy 'paint-target
+                                        :duration-ms (* 1000.0 (- (float-time) start)))))
+                      (setf (ebox-mount-last-report mount) report)
+                      (funcall observer (ebox-mount-buffer mount) (copy-tree report))))))
+            (let ((old-lines (ebox-mount-lines mount))
+                  (edits (if fresh 'full
+                           (ebox--root-edits root ebox--damage
+                                             (ebox-mount-lines mount)))))
+              (cond
+               ((eq edits 'full) (ebox--paint-all mount))
+               (edits (ebox--apply-edits mount edits)))
+              (cl-incf (ebox-mount-flushes mount))
+              (when (functionp on-flush)
+                (funcall on-flush (ebox-mount-buffer mount) root
+                         (list :fresh fresh
+                               :dirty dirty-nodes
+                               :metrics ebox--active-metrics
+                               :viewport (cons ebox--vw ebox--vh))))
+              ;; Keep the raw ranges; `ebox--flush-report' builds the plist only
+              ;; when an observer or `ebox-buffer-update-report' asks for it.
+              (let ((last (if (eq edits 'full)
+                              (cl-list* (ebox-mount-flushes mount) 'full
+                                        (list (list 0 old-lines (ebox-mount-lines mount))))
+                            (cl-list* (ebox-mount-flushes mount) 'lines edits))))
+                (if (not observer)
+                    (setf (ebox-mount-last-report mount) last)
+                  (let ((report (append (ebox--flush-report last)
+                                        (list :duration-ms
+                                              (* 1000.0 (- (float-time) start))))))
+                    (setf (ebox-mount-last-report mount) report)
+                    (funcall observer (ebox-mount-buffer mount) (copy-tree report)))))))
+          (unless exclusive
+            (ebox--sync-canvas mount))
+          (run-hook-with-args 'ebox-after-flush-functions (ebox-mount-buffer mount)))))))
 
 (defun ebox-buffer-set-observer (buffer-or-name observer)
   "Call OBSERVER with the buffer and a report plist after each flush.
@@ -1378,34 +1438,43 @@ The buffer's text is replaced and then owned by Ebox, and its default
 background follows the root's background color.  OPTIONS may contain
 :width and :height to fix the viewport instead of following the window.
 :observer is a function of buffer and report, installed before the first
-flush; nil disables observation, as with `ebox-buffer-set-observer'."
-  (let ((observer (plist-get options :observer)))
+flush; nil disables observation, as with `ebox-buffer-set-observer'.
+:keyboard-owner is `ebox' (default) or `host'; `host' limits
+`ebox-buffer-mode' in this buffer to pointer, wheel and canvas helpers so
+the enclosing host owns all keyboard bindings without fighting Ebox."
+  (let ((observer (plist-get options :observer))
+        (kb-owner (or (plist-get options :keyboard-owner) 'ebox))
+        (paint-target (plist-get options :paint-target)))
     (unless (or (null observer) (functionp observer))
-      (signal 'wrong-type-argument (list 'functionp observer))))
-  (let* ((buffer (get-buffer-create buffer-or-name))
-         (root (ebox--input-root input)))
-    (when (ebox-node-parent root)
-      (signal 'ebox-error (list "Cannot mount a non-root node")))
-    (with-current-buffer buffer
-      (when ebox--buffer-mount (ebox-unmount-buffer buffer))
-      (let ((mount (ebox-mount--make :root root :buffer buffer
-                                     :fixed-vw (plist-get options :width)
-                                     :fixed-vh (plist-get options :height)
-                                     :observer (plist-get options :observer)
-                                     :display-saved (ebox--own-display))))
-        (pcase-let ((`(,w . ,h) (ebox--measure-viewport mount)))
-          (setf (ebox-mount-vw mount) w (ebox-mount-vh mount) h))
-        (setf (ebox-node-mount root) mount
-              (ebox-mount-anchored mount) (ebox--collect-anchored root))
-        (setq ebox--buffer-mount mount)
-        (add-hook 'kill-buffer-hook #'ebox--buffer-killed nil t)
-        (ebox-buffer-mode 1)
-        (setf (ebox-node-dirty root) (logior (ebox-node-dirty root) 15))
-        (let ((ebox--batch-depth 0))
-          (setf (ebox-mount-queued mount) t)
-          (push mount ebox--queue)
-          (ebox-flush))))
-    root))
+      (signal 'wrong-type-argument (list 'functionp observer)))
+    (unless (memq kb-owner '(ebox host))
+      (signal 'wrong-type-argument (list '(member ebox host) kb-owner)))
+    (let* ((buffer (get-buffer-create buffer-or-name))
+           (root (ebox--input-root input)))
+      (when (ebox-node-parent root)
+        (signal 'ebox-error (list "Cannot mount a non-root node")))
+      (with-current-buffer buffer
+        (when ebox--buffer-mount (ebox-unmount-buffer buffer))
+        (let ((mount (ebox-mount--make :root root :buffer buffer
+                                       :fixed-vw (plist-get options :width)
+                                       :fixed-vh (plist-get options :height)
+                                       :observer observer
+                                       :keyboard-owner kb-owner
+                                       :paint-target paint-target
+                                       :display-saved (ebox--own-display))))
+          (pcase-let ((`(,w . ,h) (ebox--measure-viewport mount)))
+            (setf (ebox-mount-vw mount) w (ebox-mount-vh mount) h))
+          (setf (ebox-node-mount root) mount
+                (ebox-mount-anchored mount) (ebox--collect-anchored root))
+          (setq ebox--buffer-mount mount)
+          (add-hook 'kill-buffer-hook #'ebox--buffer-killed nil t)
+          (ebox-buffer-mode 1)
+          (setf (ebox-node-dirty root) (logior (ebox-node-dirty root) 15))
+          (let ((ebox--batch-depth 0))
+            (setf (ebox-mount-queued mount) t)
+            (push mount ebox--queue)
+            (ebox-flush))))
+      root)))
 
 (defun ebox-render-to-buffer (buffer-or-name input &rest options)
   "Mount INPUT in BUFFER-OR-NAME with OPTIONS and return the buffer.
@@ -1419,6 +1488,10 @@ Return non-nil when the buffer had a mount."
   (when ebox--buffer-mount
     (let ((mount ebox--buffer-mount))
       (run-hook-with-args 'ebox-unmount-functions buffer)
+      (when-let* ((pt (ebox-mount-paint-target mount))
+                  (on-unmount (plist-get pt :on-unmount)))
+        (when (functionp on-unmount)
+          (ignore-errors (funcall on-unmount buffer))))
       (ebox--restore-display (ebox-mount-display-saved mount))
       (ebox--release-canvas mount)
       (ebox--release-mount mount)
@@ -1846,6 +1919,121 @@ positions resolve to the innermost box covering the cell."
                       (setq hit (ebox--hit item iy ix))))))))
           hit)
         node)))
+
+(defvar ebox--input-paint-info-function nil
+  "Hook `(SESSION PARA-NODES) -> PLIST' returning input caret/region for GPU paint.")
+
+(defun ebox-paint-node-info (node &optional buffer-or-name)
+  "Return a paint-target snapshot plist for laid-out NODE, or nil.
+BUFFER-OR-NAME identifies the mount used for focus and active queries and
+defaults to NODE's owning mount.  Alternative paint backends read geometry,
+computed styles, laid-out paragraphs, stacked run offsets, overlays and raw
+image sources exclusively through this public snapshot."
+  (ebox--check-node node)
+  (let ((geo (ebox-node-layout node))
+        (cs (ebox-node-cs node)))
+    (when (and geo cs)
+      (let* ((mount (or (and buffer-or-name (ebox-buffer-mount buffer-or-name))
+                        (ebox--mount-of node)))
+             (irun (ebox-node-irun node))
+             (gitems (ebox-geo-items geo))
+             (runs nil)
+             (items nil)
+             (overlays nil))
+        (when (recordp gitems)
+          (let ((rvec (ebox-seq-runs gitems)))
+            (dotimes (r (ebox-seq-nr gitems))
+              (let ((run (aref rvec r)))
+                (push (cons (ebox--paint-id run) (ebox-run-dy run)) runs))))
+          (setq runs (nreverse runs)))
+        (when (memq (ebox-geo-kind geo) '(stack pos))
+          (ebox--do-items (item geo)
+            (cond
+             ((ebox-node-p item) (push item items))
+             ((ebox-para-p item)
+              (let* ((prun (ebox-para-run item))
+                     (sess (and mount (ebox-mount-session mount)))
+                     (in-st (and sess (functionp ebox--input-paint-info-function)
+                                 (funcall ebox--input-paint-info-function
+                                          sess (ebox-para-nodes item)))))
+                (push (list :kind 'para
+                            :id (ebox--paint-id item)
+                            :x (ebox-para-x item)
+                            :y (ebox-para-y item)
+                            :run-id (and prun (ebox--paint-id prun))
+                            :run-dy (if prun (ebox-run-dy prun) 0)
+                            :w (ebox-para-w item)
+                            :h (ebox-para-h item)
+                            :lines (ebox-para-lines item)
+                            :input-state in-st)
+                      items)))))
+          (setq items (nreverse items)))
+        (dolist (ov (ebox--live-overlays node))
+          (when (and (ebox-node-placed ov) (ebox-node-layout ov)
+                     (not (ebox--hidden-p ov)))
+            (push ov overlays)))
+        (setq overlays
+              (sort (nreverse overlays)
+                    (lambda (a b)
+                      (< (ebox-cs-z (ebox-node-cs a))
+                         (ebox-cs-z (ebox-node-cs b))))))
+        (let* ((color (ebox--cv cs 'ebox/color))
+               (color (if (eq color 'currentColor) nil color))
+               (op (ebox--cv cs 'ebox/opacity))
+               (rad (or (ebox--px (ebox--cv cs 'ebox/border-radius) cs nil) 0))
+               (inter (ebox-node-inter node))
+               (img (and (eq (ebox-node-tag node) 'image) (ebox-node-image node))))
+          (list :id (ebox--paint-id node)
+                :tag (ebox-node-tag node)
+                :hidden (and (ebox-cs-hidden cs) t)
+                :abs (and (ebox--abs-p node) t)
+                :placed (and (ebox-node-placed node) t)
+                :z-index (or (ebox-cs-z cs) 0)
+                :x (ebox-node-x node)
+                :y (ebox-node-y node)
+                :effective-y (ebox--item-y node)
+                :w (ebox-node-w node)
+                :h (ebox-node-h node)
+                :run-id (and irun (ebox--paint-id irun))
+                :run-dy (if irun (ebox-run-dy irun) 0)
+                :runs runs
+                :ml (ebox-geo-ml geo) :mr (ebox-geo-mr geo)
+                :mt (ebox-geo-mt geo) :mb (ebox-geo-mb geo)
+                :bl (ebox-geo-bl geo) :br (ebox-geo-br geo)
+                :btop (if (ebox-cs-btop cs) 1 0)
+                :bbot (if (ebox-cs-bbot cs) 1 0)
+                :pl (ebox-geo-pl geo) :pr (ebox-geo-pr geo)
+                :pt (ebox-geo-pt geo) :pb (ebox-geo-pb geo)
+                :bw (ebox-geo-bw geo) :bh (ebox-geo-bh geo)
+                :cw (ebox-geo-cw geo) :vh (ebox-geo-vh geo) :ch (ebox-geo-ch geo)
+                :scroll (ebox-geo-scroll geo)
+                :overflow (ebox-cs-overflow cs)
+                :bg (ebox--cv cs 'ebox/background-color)
+                :inherited-bg (ebox-cs-bg cs)
+                :color color
+                :border-colors (list :top (ebox-cs-btc cs)
+                                     :right (ebox-cs-brc cs)
+                                     :bottom (ebox-cs-bbc cs)
+                                     :left (ebox-cs-blc cs))
+                :border-radius rad
+                :opacity (if (numberp op) op 1.0)
+                :backdrop-filter (ebox--cv cs 'ebox/backdrop-filter)
+                :box-shadow (ebox--cv cs 'ebox/box-shadow)
+                :transform (ebox--cv cs 'ebox/transform)
+                :background-gradient (ebox--cv cs 'ebox/background-gradient)
+                :font (list :family (ebox--cv cs 'ebox/font-family)
+                            :size (ebox--cv cs 'ebox/font-size)
+                            :weight (or (ebox--cv cs 'ebox--css-weight) 400)
+                            :style (ebox--cv cs 'ebox/font-style)
+                            :deco (ebox-cs-deco cs))
+                :focused (and mount (eq node (ebox-mount-focus mount)))
+                :hovered (and (ebox-node-hover node) t)
+                :active (and mount (eq node (ebox-mount-active mount)))
+                :disabled (and (plist-get inter :disabled) t)
+                :pointer (plist-get inter :pointer)
+                :image-source (and img (ebox-image--prepared-source img))
+                :items items
+                :overlays overlays))))))
 
 (provide 'ebox-buffer)
 

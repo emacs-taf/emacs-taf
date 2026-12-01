@@ -1158,6 +1158,26 @@
       "name": "ebox-wide-graphic-cursor-hides-and-restores-cleanly",
       "file": "tests/ebox-rounded-border-tests.el",
       "purpose": "Mounted buffers suppress `cursor-type' while point sits on a wide graphical display slice and immediately restore the user's normal cursor on text or narrow icons without overriding explicit nil cursors."
+    },
+    {
+      "name": "ebox-passthrough-session-lifecycle-and-exclusion",
+      "file": "tests/ebox-interaction-tests.el",
+      "purpose": "Ebox raw key passthrough sessions deliver reserved keys to `:keymap', stay mutually exclusive with input sessions, and tear down on manual end or target disappearance."
+    },
+    {
+      "name": "ebox-host-keyboard-owner-separates-pointer-and-keyboard",
+      "file": "tests/ebox-interaction-tests.el",
+      "purpose": "A `:keyboard nil' keymap keeps text-property bindings pointer-only, and `:keyboard-owner host' leaves `ebox-buffer-mode' with pointer/wheel helpers only so hosts own keyboard dispatch."
+    },
+    {
+      "name": "ebox-input-move-direction-reports-moved-and-visual-boundaries",
+      "file": "tests/ebox-scroll-input-tests.el",
+      "purpose": "`ebox-input-move-direction' moves across painted wrapped rows and characters while returning `boundary' cleanly at visual and text edges without error probing."
+    },
+    {
+      "name": "ebox-paint-target-exclusive-mode-and-pixel-pointer",
+      "file": "tests/ebox-paint-target-tests.el",
+      "purpose": "Exclusive `:paint-target' skips buffer text writes, applies `:measure-fn', exposes scene styles via `ebox-paint-node-info', routes pixel hover/click/wheel without buffer text properties, and runs `:on-unmount'."
     }
   ]
 }
