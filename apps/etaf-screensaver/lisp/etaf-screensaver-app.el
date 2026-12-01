@@ -31,7 +31,7 @@ immediately."
   (canvas (etaf-ref nil))
   gpu-surface
   items order resumable queue random-state seed index deadline last-time
-  focus transition-duration)
+  focus transition-sec)
 
 (defvar etaf-screensaver--active nil)
 (defvar etaf-screensaver--idle-timer nil)
@@ -195,7 +195,7 @@ immediately."
        session item
        (+ (etaf-screensaver--presentation-seed owner)
           (etaf-screensaver--presentation-index owner))
-       (etaf-screensaver--presentation-transition-duration owner))
+       (etaf-screensaver--presentation-transition-sec owner))
       (etaf-screensaver--sync-canvas-background owner)
       (setf (etaf-screensaver--presentation-gpu-surface owner)
             (etaf-screensaver--gpu-sync-surface
@@ -320,7 +320,7 @@ dismisses the presentation and restores the prior windows."
                          :focus (frame-focus-state frame) :origin-buffer origin-buffer
                          :items items :order order :resumable resumable
                          :queue queue :random-state rng :seed active-seed
-                         :transition-duration etaf-screensaver-transition-duration
+                         :transition-sec etaf-screensaver-transition-duration
                          :index (if resume (plist-get resume :index) 0)
                          :track-mouse track-mouse
                          :frame-parameters
