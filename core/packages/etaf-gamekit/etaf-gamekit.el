@@ -200,6 +200,14 @@
 ;; etaf-component-call-error. Use (etaf-view (etaf-playing-card :rank "A"
 ;; :suit 'hearts :on-press (lambda () ...))). No game backend is required.
 ;;
+;; Function: etaf-gamekit-canvas-available-p ()
+;;;###autoload (autoload 'etaf-gamekit-canvas-available-p "etaf-gamekit" nil nil)
+;; Return non-nil when `egfx' GPU game canvas rendering is ready.
+;;
+;; Component: etaf-gamekit-canvas (&key columns rows fps key-mode background draw on-frame on-key on-click on-hover on-drag on-ready fallback-text backend id ref class)
+;; Present a pure-Elisp 60 FPS GPU game canvas with physical key and pointer
+;; capture for real-time games, degrading to FALLBACK-TEXT when unavailable.
+;;
 ;;;
 ;;; Code:
 (require 'etaf)
@@ -269,6 +277,7 @@
   (require 'etaf-gamekit-game)
   (require 'etaf-gamekit-frame)
   (require 'etaf-gamekit-view)
+  (require 'etaf-gamekit-egfx)
   (require 'etaf-playing-card))
 (provide 'etaf-gamekit)
 ;;; etaf-gamekit.el ends here

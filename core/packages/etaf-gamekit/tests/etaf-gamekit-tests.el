@@ -597,5 +597,37 @@
             (etaf-gamekit-dispose session)))
       (etaf-gamekit-test--dispose session))))
 
+(declare-function egfx-live-p "egfx" (canvas))
+
+(ert-deftest etaf-gamekit-canvas-lifecycle-and-ready-callback ()
+  "etaf-gamekit-canvas mounts cleanly on mock/GPU and closes on unmount."
+  (should-not (etaf-gamekit-canvas-available-p))
+  (let ((buf (generate-new-buffer " *gamekit-canvas-test*"))
+        (ready-cv nil))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (lambda ()
+             (etaf-view
+              (etaf-gamekit-canvas
+               :columns 40 :rows 12
+               :backend 'mock :key-mode 'raw
+               :draw '((:clear "#05070B")
+                       (:circle :at (80 60) :radius 10 :fill "#38bdf8"))
+               :on-ready (lambda (cv) (setq ready-cv cv))
+               :fallback-text "GAMEKIT-FALLBACK")))
+           (list :viewport-width 480 :viewport-height 20))
+          (when (featurep 'egfx)
+            (should ready-cv)
+            (should (egfx-live-p ready-cv)))
+          (etaf-unmount (etaf-runtime-for-buffer buf))
+          (when (and ready-cv (fboundp 'egfx-live-p))
+            (should-not (egfx-live-p ready-cv))))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
+
 (provide 'etaf-gamekit-tests)
 ;;; etaf-gamekit-tests.el ends here

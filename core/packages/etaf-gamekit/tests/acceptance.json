@@ -4,6 +4,7 @@
   ".",
   "../ecss",
   "../ebox",
+  "../egfx",
   "../etaf",
   "../etaf-ui"
  ],
@@ -133,6 +134,11 @@
    "name": "etaf-ui-playing-card-corners-placeholders-and-validation",
    "file": "tests/etaf-gamekit-playing-card-tests.el",
    "purpose": "Short corners and empty piles remain readable without leaking hidden cards."
+  },
+  {
+   "name": "etaf-gamekit-canvas-lifecycle-and-ready-callback",
+   "file": "tests/etaf-gamekit-tests.el",
+   "purpose": "etaf-gamekit-canvas mounts cleanly on mock/GPU, invokes :on-ready, and closes cleanly on unmount."
   }
  ]
 }
