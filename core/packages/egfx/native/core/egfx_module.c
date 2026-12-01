@@ -467,8 +467,58 @@ egfx_get_host_api (void)
 }
 
 /* -------------------------------------------------------------------------
-   Emacs value helpers & universal egfx_val_t <-> emacs_value bridge
+   Cached Emacs symbols (global refs initialized once in emacs_module_init)
+   & universal egfx_val_t <-> emacs_value bridge
    ------------------------------------------------------------------------- */
+
+typedef struct {
+	bool ready;
+	emacs_value Qnil;
+	emacs_value Qt;
+	emacs_value Qinteger;
+	emacs_value Qfloat;
+	emacs_value Qsymbol;
+	emacs_value Qstring;
+	emacs_value Qvector;
+	emacs_value Qcons;
+	emacs_value Qcar;
+	emacs_value Qcdr;
+	emacs_value Qnth;
+	emacs_value Qlength;
+	emacs_value Qaref;
+	emacs_value Qmultibyte_string_p;
+	emacs_value Qsymbol_name;
+	emacs_value Qmake_vector;
+} egfx_syms_t;
+
+static egfx_syms_t g_syms;
+
+static void
+egfx_init_syms (emacs_env *env)
+{
+	if (g_syms.ready)
+		return;
+#define INIT_SYM(field, name) \
+	g_syms.field = env->make_global_ref(env, env->intern(env, name))
+	INIT_SYM(Qnil, "nil");
+	INIT_SYM(Qt, "t");
+	INIT_SYM(Qinteger, "integer");
+	INIT_SYM(Qfloat, "float");
+	INIT_SYM(Qsymbol, "symbol");
+	INIT_SYM(Qstring, "string");
+	INIT_SYM(Qvector, "vector");
+	INIT_SYM(Qcons, "cons");
+	INIT_SYM(Qcar, "car");
+	INIT_SYM(Qcdr, "cdr");
+	INIT_SYM(Qnth, "nth");
+	INIT_SYM(Qlength, "length");
+	INIT_SYM(Qaref, "aref");
+	INIT_SYM(Qmultibyte_string_p, "multibyte-string-p");
+	INIT_SYM(Qsymbol_name, "symbol-name");
+	INIT_SYM(Qmake_vector, "make-vector");
+#undef INIT_SYM
+	g_syms.ready = true;
+}
 
 static emacs_value
 e_sym (emacs_env *env, const char *name)
@@ -479,23 +529,23 @@ e_sym (emacs_env *env, const char *name)
 static emacs_value
 e_str (emacs_env *env, const char *s)
 {
-	return s ? env->make_string(env, s, (ptrdiff_t) strlen(s)) : e_sym(env, "nil");
+	return s ? env->make_string(env, s, (ptrdiff_t) strlen(s)) : g_syms.Qnil;
 }
 
 static emacs_value
 e_cons (emacs_env *env, emacs_value a, emacs_value b)
 {
 	emacs_value args[2] = { a, b };
-	return env->funcall(env, e_sym(env, "cons"), 2, args);
+	return env->funcall(env, g_syms.Qcons, 2, args);
 }
 
 static double
 e_num (emacs_env *env, emacs_value v)
 {
 	emacs_value ty = env->type_of(env, v);
-	if (env->eq(env, ty, e_sym(env, "float")))
+	if (env->eq(env, ty, g_syms.Qfloat))
 		return env->extract_float(env, v);
-	if (env->eq(env, ty, e_sym(env, "integer")))
+	if (env->eq(env, ty, g_syms.Qinteger))
 		return (double) env->extract_integer(env, v);
 	return 0.0;
 }
@@ -525,15 +575,16 @@ e_copy_str (emacs_env *env, emacs_value v, size_t *out_len)
 static uint8_t *
 e_copy_unibyte (emacs_env *env, emacs_value v, size_t *out_len)
 {
-	emacs_value Flength = e_sym(env, "length");
 	emacs_value len_args[1] = { v };
-	ptrdiff_t n = (ptrdiff_t) env->extract_integer(env, env->funcall(env, Flength, 1, len_args));
+	ptrdiff_t n = (ptrdiff_t) env->extract_integer(
+		env, env->funcall(env, g_syms.Qlength, 1, len_args));
 	if (n <= 0) {
 		uint8_t *empty = calloc(1, 1);
 		if (out_len) *out_len = 0;
 		return empty;
 	}
-	/* Try fast path first: pure UTF-8/ASCII unibyte strings copy directly. */
+	/* Fast path: Emacs copies unibyte raw bytes directly in one memcpy when
+	   returned size matches `n + 1'. */
 	ptrdiff_t utf8_sz = 0;
 	if (env->copy_string_contents(env, v, NULL, &utf8_sz) && utf8_sz == n + 1) {
 		uint8_t *buf = malloc((size_t) utf8_sz);
@@ -545,7 +596,7 @@ e_copy_unibyte (emacs_env *env, emacs_value v, size_t *out_len)
 		free(buf);
 	}
 	/* Clear any coding-system non-local exit raised by copy_string_contents
-	   when raw bytes 0x80..0xFF exist in a unibyte string. */
+	   when raw bytes 0x80..0xFF exist in a unibyte string on older builds. */
 	if (env->non_local_exit_check(env) != emacs_funcall_exit_return)
 		env->non_local_exit_clear(env);
 
@@ -553,7 +604,7 @@ e_copy_unibyte (emacs_env *env, emacs_value v, size_t *out_len)
 	uint8_t *buf = malloc((size_t) n + 1u);
 	if (!buf)
 		return NULL;
-	emacs_value Faref = e_sym(env, "aref");
+	emacs_value Faref = g_syms.Qaref;
 	for (ptrdiff_t i = 0; i < n; i++) {
 		emacs_value a[2] = { v, env->make_integer(env, i) };
 		buf[i] = (uint8_t) (env->extract_integer(env, env->funcall(env, Faref, 2, a)) & 0xFF);
@@ -571,47 +622,52 @@ e_to_egfx_val (emacs_env *env, emacs_value v, egfx_val_t *out)
 		out->kind = EGFX_VAL_NIL;
 		return true;
 	}
-	if (env->eq(env, v, e_sym(env, "t"))) {
+	if (env->eq(env, v, g_syms.Qt)) {
 		out->kind = EGFX_VAL_BOOL;
 		out->as.b = true;
 		return true;
 	}
 	emacs_value ty = env->type_of(env, v);
-	if (env->eq(env, ty, e_sym(env, "integer"))) {
-		out->kind = EGFX_VAL_INT;
-		out->as.i = (int64_t) env->extract_integer(env, v);
+	if (env->eq(env, ty, g_syms.Qvector)) {
+		ptrdiff_t n = env->vec_size(env, v);
+		if (n < 0) n = 0;
+		float *arr = n > 0 ? malloc((size_t) n * sizeof(float)) : NULL;
+		if (n > 0 && !arr)
+			return false;
+		emacs_value qfloat = g_syms.Qfloat;
+		emacs_value qint = g_syms.Qinteger;
+		for (ptrdiff_t i = 0; i < n; i++) {
+			emacs_value elem = env->vec_get(env, v, i);
+			emacs_value ety = env->type_of(env, elem);
+			if (env->eq(env, ety, qfloat))
+				arr[i] = (float) env->extract_float(env, elem);
+			else if (env->eq(env, ety, qint))
+				arr[i] = (float) env->extract_integer(env, elem);
+			else
+				arr[i] = 0.0f;
+		}
+		out->kind = EGFX_VAL_FLOAT_ARRAY;
+		out->as.f32.ptr = arr;
+		out->as.f32.len = (size_t) n;
+		out->owned = (arr != NULL);
 		return true;
 	}
-	if (env->eq(env, ty, e_sym(env, "float"))) {
-		out->kind = EGFX_VAL_DOUBLE;
-		out->as.d = env->extract_float(env, v);
-		return true;
-	}
-	if (env->eq(env, ty, e_sym(env, "symbol"))) {
-		emacs_value a[1] = { v };
-		emacs_value sname = env->funcall(env, e_sym(env, "symbol-name"), 1, a);
-		size_t n = 0;
-		char *s = e_copy_str(env, sname, &n);
-		out->kind = EGFX_VAL_SYMBOL;
-		out->as.str.ptr = s;
-		out->as.str.len = n;
-		out->owned = (s != NULL);
-		return true;
-	}
-	if (env->eq(env, ty, e_sym(env, "string"))) {
+	if (env->eq(env, ty, g_syms.Qstring)) {
 		emacs_value a[1] = { v };
 		bool is_multi = env->is_not_nil(
-			env, env->funcall(env, e_sym(env, "multibyte-string-p"), 1, a));
+			env, env->funcall(env, g_syms.Qmultibyte_string_p, 1, a));
 		if (!is_multi) {
 			size_t n = 0;
 			uint8_t *raw = e_copy_unibyte(env, v, &n);
 			if (!raw)
 				return false;
-			bool pure_ascii = true;
-			for (size_t i = 0; i < n; i++) {
-				if (raw[i] == 0 || raw[i] >= 0x80u) {
-					pure_ascii = false;
-					break;
+			bool pure_ascii = (n <= 4096u);
+			if (pure_ascii) {
+				for (size_t i = 0; i < n; i++) {
+					if (raw[i] == 0 || raw[i] >= 0x80u) {
+						pure_ascii = false;
+						break;
+					}
 				}
 			}
 			if (pure_ascii) {
@@ -635,18 +691,25 @@ e_to_egfx_val (emacs_env *env, emacs_value v, egfx_val_t *out)
 		out->owned = (s != NULL);
 		return true;
 	}
-	if (env->eq(env, ty, e_sym(env, "vector"))) {
-		ptrdiff_t n = env->vec_size(env, v);
-		if (n < 0) n = 0;
-		float *arr = n > 0 ? malloc((size_t) n * sizeof(float)) : NULL;
-		if (n > 0 && !arr)
-			return false;
-		for (ptrdiff_t i = 0; i < n; i++)
-			arr[i] = (float) e_num(env, env->vec_get(env, v, i));
-		out->kind = EGFX_VAL_FLOAT_ARRAY;
-		out->as.f32.ptr = arr;
-		out->as.f32.len = (size_t) n;
-		out->owned = (arr != NULL);
+	if (env->eq(env, ty, g_syms.Qinteger)) {
+		out->kind = EGFX_VAL_INT;
+		out->as.i = (int64_t) env->extract_integer(env, v);
+		return true;
+	}
+	if (env->eq(env, ty, g_syms.Qfloat)) {
+		out->kind = EGFX_VAL_DOUBLE;
+		out->as.d = env->extract_float(env, v);
+		return true;
+	}
+	if (env->eq(env, ty, g_syms.Qsymbol)) {
+		emacs_value a[1] = { v };
+		emacs_value sname = env->funcall(env, g_syms.Qsymbol_name, 1, a);
+		size_t n = 0;
+		char *s = e_copy_str(env, sname, &n);
+		out->kind = EGFX_VAL_SYMBOL;
+		out->as.str.ptr = s;
+		out->as.str.len = n;
+		out->owned = (s != NULL);
 		return true;
 	}
 	out->kind = EGFX_VAL_NIL;
@@ -657,25 +720,25 @@ static emacs_value
 egfx_val_to_e (emacs_env *env, const egfx_val_t *v)
 {
 	if (!v)
-		return e_sym(env, "nil");
+		return g_syms.Qnil;
 	switch (v->kind) {
 	case EGFX_VAL_NIL:
-		return e_sym(env, "nil");
+		return g_syms.Qnil;
 	case EGFX_VAL_BOOL:
-		return e_sym(env, v->as.b ? "t" : "nil");
+		return v->as.b ? g_syms.Qt : g_syms.Qnil;
 	case EGFX_VAL_INT:
 		return env->make_integer(env, (intmax_t) v->as.i);
 	case EGFX_VAL_DOUBLE:
 		return env->make_float(env, v->as.d);
 	case EGFX_VAL_STRING:
 		if (!v->as.str.ptr)
-			return e_sym(env, "nil");
+			return g_syms.Qnil;
 		return env->make_string(
 			env, v->as.str.ptr,
 			(ptrdiff_t) (v->as.str.len ? v->as.str.len : strlen(v->as.str.ptr)));
 	case EGFX_VAL_SYMBOL:
 		return (v->as.str.ptr && v->as.str.ptr[0])
-			? e_sym(env, v->as.str.ptr) : e_sym(env, "nil");
+			? e_sym(env, v->as.str.ptr) : g_syms.Qnil;
 	case EGFX_VAL_BYTES:
 		if (!v->as.bytes.ptr || v->as.bytes.len == 0)
 			return env->make_unibyte_string(env, "", 0);
@@ -683,15 +746,14 @@ egfx_val_to_e (emacs_env *env, const egfx_val_t *v)
 			env, (const char *) v->as.bytes.ptr, (ptrdiff_t) v->as.bytes.len);
 	case EGFX_VAL_FLOAT_ARRAY: {
 		size_t n = v->as.f32.len;
-		emacs_value Fmake_vec = e_sym(env, "make-vector");
-		emacs_value a[2] = { env->make_integer(env, (intmax_t) n), e_sym(env, "nil") };
-		emacs_value vec = env->funcall(env, Fmake_vec, 2, a);
+		emacs_value a[2] = { env->make_integer(env, (intmax_t) n), g_syms.Qnil };
+		emacs_value vec = env->funcall(env, g_syms.Qmake_vector, 2, a);
 		for (size_t i = 0; i < n; i++)
 			env->vec_set(env, vec, (ptrdiff_t) i, env->make_float(env, (double) v->as.f32.ptr[i]));
 		return vec;
 	}
 	default:
-		return e_sym(env, "nil");
+		return g_syms.Qnil;
 	}
 }
 
@@ -1053,14 +1115,14 @@ f_surface_call (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 
 	char *method = NULL;
 	emacs_value mty = env->type_of(env, args[1]);
-	if (env->eq(env, mty, e_sym(env, "symbol"))) {
+	if (env->eq(env, mty, g_syms.Qsymbol)) {
 		emacs_value a[1] = { args[1] };
-		method = e_copy_str(env, env->funcall(env, e_sym(env, "symbol-name"), 1, a), NULL);
+		method = e_copy_str(env, env->funcall(env, g_syms.Qsymbol_name, 1, a), NULL);
 	} else {
 		method = e_copy_str(env, args[1], NULL);
 	}
 	if (!method)
-		return e_cons(env, e_sym(env, "nil"), e_str(env, "Method must be a symbol or string"));
+		return e_cons(env, g_syms.Qnil, e_str(env, "Method must be a symbol or string"));
 
 	size_t n_call = (size_t) (nargs - 2);
 	if (n_call > EGFX_MAX_CALL_ARGS)
@@ -1083,9 +1145,9 @@ f_surface_call (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 
 	emacs_value res;
 	if (ok) {
-		res = e_cons(env, e_sym(env, "t"), egfx_val_to_e(env, &out));
+		res = e_cons(env, g_syms.Qt, egfx_val_to_e(env, &out));
 	} else {
-		res = e_cons(env, e_sym(env, "nil"),
+		res = e_cons(env, g_syms.Qnil,
 		             e_str(env, err_buf[0] ? err_buf : "Provider call failed"));
 	}
 	egfx_val_free(&out);
@@ -1375,6 +1437,7 @@ int
 emacs_module_init (struct emacs_runtime *runtime)
 {
 	emacs_env *env = runtime->get_environment(runtime);
+	egfx_init_syms(env);
 
 	/* Register L1 built-in providers purely through the public ABI v2 table. */
 	egfx_register_builtin_providers(&g_host_api);

@@ -55,6 +55,7 @@ typedef struct {
 	void (*glBindTexture)(GLenum, GLuint);
 	void (*glTexParameteri)(GLenum, GLenum, GLint);
 	void (*glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
+	void (*glTexSubImage2D)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *);
 	void (*glPixelStorei)(GLenum, GLint);
 	GLuint (*glCreateShader)(GLenum);
 	void (*glShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
@@ -80,7 +81,13 @@ typedef struct {
 	GLuint vao;
 	GLuint prog;
 	GLuint tex;
+	GLint loc_tex;
+	int tex_w;
+	int tex_h;
 	uint8_t *rgba;
+	size_t rgba_cap;
+	uint8_t *gl_buf;
+	size_t gl_buf_cap;
 	int w;
 	int h;
 	uint64_t gen;
@@ -158,7 +165,7 @@ px_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 	LD(glBlendFunc); LD(glGenVertexArrays); LD(glBindVertexArray);
 	LD(glDeleteVertexArrays); LD(glDrawArrays); LD(glGenTextures);
 	LD(glDeleteTextures); LD(glActiveTexture); LD(glBindTexture);
-	LD(glTexParameteri); LD(glTexImage2D); LD(glPixelStorei);
+	LD(glTexParameteri); LD(glTexImage2D); LD(glTexSubImage2D); LD(glPixelStorei);
 	LD(glCreateShader); LD(glShaderSource); LD(glCompileShader);
 	LD(glGetShaderiv); LD(glDeleteShader); LD(glCreateProgram);
 	LD(glAttachShader); LD(glLinkProgram); LD(glGetProgramiv);
@@ -174,6 +181,7 @@ px_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 		free(st);
 		return NULL;
 	}
+	st->loc_tex = st->fn.glGetUniformLocation(st->prog, "u_tex");
 	return st;
 }
 
@@ -194,33 +202,48 @@ px_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 	px_state_t *st = (px_state_t *) user;
 	if (!st || !visible || phys_w <= 0 || phys_h <= 0)
 		return false;
-	uint8_t *copy = NULL;
+	bool need_upload = false;
 	int pw = 0, ph = 0;
 	uint64_t g = 0;
 	egfx_pmutex_lock(&st->mu);
 	if (st->rgba && st->w > 0 && st->h > 0 && st->gen != st->uploaded_gen) {
-		size_t nb = (size_t) st->w * (size_t) st->h * 4u;
-		copy = malloc(nb);
-		if (copy) {
-			memcpy(copy, st->rgba, nb);
-			pw = st->w; ph = st->h; g = st->gen;
-		}
+		/* Swap staging pointers under lock so the GL thread uploads with zero
+		   malloc/free and zero extra full-frame memcpy. */
+		uint8_t *tmp_ptr = st->gl_buf;
+		size_t tmp_cap = st->gl_buf_cap;
+		st->gl_buf = st->rgba;
+		st->gl_buf_cap = st->rgba_cap;
+		st->rgba = tmp_ptr;
+		st->rgba_cap = tmp_cap;
+		pw = st->w; ph = st->h; g = st->gen;
+		need_upload = true;
 	}
 	egfx_pmutex_unlock(&st->mu);
 
-	if (copy) {
-		if (!st->tex) st->fn.glGenTextures(1, &st->tex);
-		st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
-		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MIN_FILTER, P_LINEAR);
-		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MAG_FILTER, P_LINEAR);
-		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_S, P_CLAMP_TO_EDGE);
-		st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_T, P_CLAMP_TO_EDGE);
+	if (need_upload && st->gl_buf) {
+		if (!st->tex) {
+			st->fn.glGenTextures(1, &st->tex);
+			st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
+			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MIN_FILTER, P_LINEAR);
+			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_MAG_FILTER, P_LINEAR);
+			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_S, P_CLAMP_TO_EDGE);
+			st->fn.glTexParameteri(P_TEXTURE_2D, P_TEXTURE_WRAP_T, P_CLAMP_TO_EDGE);
+		} else {
+			st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
+		}
 		st->fn.glPixelStorei(P_UNPACK_ALIGNMENT, 1);
-		st->fn.glTexImage2D(P_TEXTURE_2D, 0, P_RGBA8, pw, ph, 0, P_RGBA, P_UNSIGNED_BYTE, copy);
+		if (st->tex_w == pw && st->tex_h == ph) {
+			st->fn.glTexSubImage2D(P_TEXTURE_2D, 0, 0, 0, pw, ph,
+			                       P_RGBA, P_UNSIGNED_BYTE, st->gl_buf);
+		} else {
+			st->fn.glTexImage2D(P_TEXTURE_2D, 0, P_RGBA8, pw, ph, 0,
+			                    P_RGBA, P_UNSIGNED_BYTE, st->gl_buf);
+			st->tex_w = pw;
+			st->tex_h = ph;
+		}
 		egfx_pmutex_lock(&st->mu);
 		st->uploaded_gen = g;
 		egfx_pmutex_unlock(&st->mu);
-		free(copy);
 	}
 
 	egfx_surface_state_t ss;
@@ -235,8 +258,7 @@ px_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
 		st->fn.glUseProgram(st->prog);
 		st->fn.glActiveTexture(P_TEXTURE0);
 		st->fn.glBindTexture(P_TEXTURE_2D, st->tex);
-		GLint loc = st->fn.glGetUniformLocation(st->prog, "u_tex");
-		if (loc >= 0) st->fn.glUniform1i(loc, 0);
+		if (st->loc_tex >= 0) st->fn.glUniform1i(st->loc_tex, 0);
 		st->fn.glEnable(P_BLEND);
 		st->fn.glBlendFunc(P_SRC_ALPHA, P_ONE_MINUS_SRC_ALPHA);
 		st->fn.glBindVertexArray(st->vao);
@@ -277,41 +299,50 @@ px_call (void *user, const char *method,
 			snprintf(err_buf, err_cap, "Invalid pixel buffer dimensions or byte length");
 			return false;
 		}
-		uint8_t *copy = malloc((size_t) w * (size_t) h * 4u);
-		if (!copy) {
-			snprintf(err_buf, err_cap, "Out of memory");
-			return false;
+		size_t need = (size_t) w * (size_t) h * 4u;
+		egfx_pmutex_lock(&st->mu);
+		if (st->rgba_cap < need) {
+			uint8_t *nb = realloc(st->rgba, need);
+			if (!nb) {
+				egfx_pmutex_unlock(&st->mu);
+				snprintf(err_buf, err_cap, "Out of memory");
+				return false;
+			}
+			st->rgba = nb;
+			st->rgba_cap = need;
 		}
-		for (int y = 0; y < h; y++) {
-			const uint8_t *src = bytes + (size_t) y * (size_t) row_stride;
-			uint8_t *dst = copy + (size_t) y * (size_t) w * 4u;
-			if (fmt == EGFX_PIXEL_RGBA8) {
-				memcpy(dst, src, (size_t) w * 4u);
-			} else if (fmt == EGFX_PIXEL_BGRA8) {
-				for (int x = 0; x < w; x++) {
-					dst[x * 4 + 0] = src[x * 4 + 2];
-					dst[x * 4 + 1] = src[x * 4 + 1];
-					dst[x * 4 + 2] = src[x * 4 + 0];
-					dst[x * 4 + 3] = src[x * 4 + 3];
-				}
-			} else if (fmt == EGFX_PIXEL_RGB24) {
-				for (int x = 0; x < w; x++) {
-					dst[x * 4 + 0] = src[x * 3 + 0];
-					dst[x * 4 + 1] = src[x * 3 + 1];
-					dst[x * 4 + 2] = src[x * 3 + 2];
-					dst[x * 4 + 3] = 255;
-				}
-			} else {
-				for (int x = 0; x < w; x++) {
-					uint8_t g = src[x];
-					dst[x * 4 + 0] = g; dst[x * 4 + 1] = g;
-					dst[x * 4 + 2] = g; dst[x * 4 + 3] = 255;
+		uint8_t *copy = st->rgba;
+		if (fmt == EGFX_PIXEL_RGBA8 && row_stride == w * 4) {
+			memcpy(copy, bytes, need);
+		} else {
+			for (int y = 0; y < h; y++) {
+				const uint8_t *src = bytes + (size_t) y * (size_t) row_stride;
+				uint8_t *dst = copy + (size_t) y * (size_t) w * 4u;
+				if (fmt == EGFX_PIXEL_RGBA8) {
+					memcpy(dst, src, (size_t) w * 4u);
+				} else if (fmt == EGFX_PIXEL_BGRA8) {
+					for (int x = 0; x < w; x++) {
+						dst[x * 4 + 0] = src[x * 4 + 2];
+						dst[x * 4 + 1] = src[x * 4 + 1];
+						dst[x * 4 + 2] = src[x * 4 + 0];
+						dst[x * 4 + 3] = src[x * 4 + 3];
+					}
+				} else if (fmt == EGFX_PIXEL_RGB24) {
+					for (int x = 0; x < w; x++) {
+						dst[x * 4 + 0] = src[x * 3 + 0];
+						dst[x * 4 + 1] = src[x * 3 + 1];
+						dst[x * 4 + 2] = src[x * 3 + 2];
+						dst[x * 4 + 3] = 255;
+					}
+				} else {
+					for (int x = 0; x < w; x++) {
+						uint8_t g = src[x];
+						dst[x * 4 + 0] = g; dst[x * 4 + 1] = g;
+						dst[x * 4 + 2] = g; dst[x * 4 + 3] = 255;
+					}
 				}
 			}
 		}
-		egfx_pmutex_lock(&st->mu);
-		free(st->rgba);
-		st->rgba = copy;
 		st->w = w; st->h = h;
 		st->gen++;
 		egfx_pmutex_unlock(&st->mu);
@@ -334,6 +365,7 @@ px_destroy (void *user)
 	if (st->prog) st->fn.glDeleteProgram(st->prog);
 	if (st->vao) st->fn.glDeleteVertexArrays(1, &st->vao);
 	free(st->rgba);
+	free(st->gl_buf);
 	egfx_pmutex_destroy(&st->mu);
 	free(st);
 }

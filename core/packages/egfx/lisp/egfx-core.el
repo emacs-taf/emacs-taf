@@ -260,32 +260,104 @@ or a list of `(X Y W H)' frame-relative logical pixel rectangles.")
              (member (getenv "TERM_PROGRAM") '("WezTerm" "ghostty" "kitty")))
          t)))
 
+(defvar egfx--color-cache (make-hash-table :test 'equal :size 128)
+  "Cache mapping normalized color keys to immutable `(R G B A)' float lists.")
+
+(defvar egfx--color-u32-cache (make-hash-table :test 'equal :size 128)
+  "Cache mapping color strings to packed little-endian RGBA8 `u32' integers.")
+
+(defun egfx--rgba-list-to-u32 (rgba &optional opacity)
+  "Pack `(R G B A)' 0..1 float list RGBA (scaled by OPACITY) into RGBA8 `u32'."
+  (if (null rgba)
+      0
+    (let* ((op (if opacity (float opacity) 1.0))
+           (r (min 255 (max 0 (round (* 255.0 (nth 0 rgba))))))
+           (g (min 255 (max 0 (round (* 255.0 (nth 1 rgba))))))
+           (b (min 255 (max 0 (round (* 255.0 (nth 2 rgba))))))
+           (a (min 255 (max 0 (round (* 255.0 (* (nth 3 rgba) op)))))))
+      (logior r (ash g 8) (ash b 16) (ash a 24)))))
+
+(defun egfx--parse-color-u32 (color &optional opacity)
+  "Parse COLOR into packed RGBA8 `u32' (`R | G<<8 | B<<16 | A<<24') with OPACITY."
+  (if (and (stringp color) (or (null opacity) (= opacity 1.0)))
+      (or (gethash color egfx--color-u32-cache)
+          (let ((packed (egfx--rgba-list-to-u32
+                         (egfx--parse-color-rgba color 1.0) 1.0)))
+            (when (> (hash-table-count egfx--color-u32-cache) 1024)
+              (clrhash egfx--color-u32-cache))
+            (puthash color packed egfx--color-u32-cache)))
+    (let* ((op (if opacity (float opacity) 1.0))
+           (base
+            (cond
+             ((null color) 0)
+             ((stringp color)
+              (or (gethash color egfx--color-u32-cache)
+                  (let ((packed (egfx--rgba-list-to-u32
+                                 (egfx--parse-color-rgba color 1.0) 1.0)))
+                    (when (> (hash-table-count egfx--color-u32-cache) 1024)
+                      (clrhash egfx--color-u32-cache))
+                    (puthash color packed egfx--color-u32-cache))))
+             (t
+              (egfx--rgba-list-to-u32 (egfx--parse-color-rgba color 1.0) 1.0)))))
+      (if (= op 1.0)
+          base
+        (let ((a (min 255 (max 0 (round (* (float (logand (ash base -24) #xff)) op))))))
+          (logior (logand base #xffffff) (ash a 24)))))))
+
+(defsubst egfx--write-u32 (buf pos v)
+  "Write 32-bit integer V in little-endian order into unibyte BUF at POS."
+  (let ((n (logand (truncate v) #xffffffff)))
+    (aset buf pos (logand n #xff))
+    (aset buf (+ pos 1) (logand (ash n -8) #xff))
+    (aset buf (+ pos 2) (logand (ash n -16) #xff))
+    (aset buf (+ pos 3) (logand (ash n -24) #xff))))
+
+(defsubst egfx--to-utf8-str (raw)
+  "Return RAW as a multibyte string without copying when already multibyte."
+  (cond
+   ((null raw) "")
+   ((stringp raw) (if (multibyte-string-p raw) raw (string-to-multibyte raw)))
+   (t (string-to-multibyte (format "%s" raw)))))
+
 (defun egfx--parse-color-rgba (color &optional alpha-default)
   "Parse COLOR (hex string or Emacs color name) to `(R G B A)' floats in 0..1."
   (let ((a (float (or alpha-default 1.0))))
     (cond
-     ((and (stringp color)
-           (string-match "\\`#\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)?\\'" color))
-      (list (/ (string-to-number (match-string 1 color) 16) 255.0)
-            (/ (string-to-number (match-string 2 color) 16) 255.0)
-            (/ (string-to-number (match-string 3 color) 16) 255.0)
-            (if (match-string 4 color)
-                (/ (string-to-number (match-string 4 color) 16) 255.0)
-              a)))
-     ((and (stringp color)
-           (string-match "\\`#\\([0-9a-fA-F]\\)\\([0-9a-fA-F]\\)\\([0-9a-fA-F]\\)\\'" color))
-      (list (/ (string-to-number (match-string 1 color) 16) 15.0)
-            (/ (string-to-number (match-string 2 color) 16) 15.0)
-            (/ (string-to-number (match-string 3 color) 16) 15.0)
-            a))
-     ((and (stringp color) (fboundp 'color-name-to-rgb))
-      (if-let* ((rgb (ignore-errors (color-name-to-rgb color))))
-          (list (float (nth 0 rgb)) (float (nth 1 rgb)) (float (nth 2 rgb)) a)
-        (list 0.0 0.0 0.0 a)))
+     ((stringp color)
+      (let* ((key (if (= a 1.0) color (cons color a)))
+             (cached (gethash key egfx--color-cache)))
+        (or cached
+            (let ((res
+                   (cond
+                    ((string-match
+                      "\\`#\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)?\\'"
+                      color)
+                     (list (/ (string-to-number (match-string 1 color) 16) 255.0)
+                           (/ (string-to-number (match-string 2 color) 16) 255.0)
+                           (/ (string-to-number (match-string 3 color) 16) 255.0)
+                           (if (match-string 4 color)
+                               (/ (string-to-number (match-string 4 color) 16) 255.0)
+                             a)))
+                    ((string-match
+                      "\\`#\\([0-9a-fA-F]\\)\\([0-9a-fA-F]\\)\\([0-9a-fA-F]\\)\\'"
+                      color)
+                     (list (/ (string-to-number (match-string 1 color) 16) 15.0)
+                           (/ (string-to-number (match-string 2 color) 16) 15.0)
+                           (/ (string-to-number (match-string 3 color) 16) 15.0)
+                           a))
+                    ((fboundp 'color-name-to-rgb)
+                     (if-let* ((rgb (ignore-errors (color-name-to-rgb color))))
+                         (list (float (nth 0 rgb)) (float (nth 1 rgb))
+                               (float (nth 2 rgb)) a)
+                       (list 0.0 0.0 0.0 a)))
+                    (t (list 0.0 0.0 0.0 a)))))
+              (when (> (hash-table-count egfx--color-cache) 1024)
+                (clrhash egfx--color-cache))
+              (puthash key res egfx--color-cache)))))
      ((and (listp color) (= (length color) 4) (cl-every #'numberp color))
       (mapcar #'float color))
      ((null color)
-      (list 0.0 0.0 0.0 0.0))
+      '(0.0 0.0 0.0 0.0))
      (t
       (list 0.0 0.0 0.0 a)))))
 
