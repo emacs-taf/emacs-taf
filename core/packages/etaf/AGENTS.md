@@ -10,7 +10,7 @@ The enclosing workspace `AGENTS.md` (`../AGENTS.md`) carries the shared engineer
 | --- | --- |
 | View grammar, Hosts, structural normalization | `etaf-view`, `etaf-compiler` |
 | Component definition, props, slots, retained instances | `etaf-component` |
-| Mounted lifetime, retained Host tree, transactions, Ebox bridge, reconciliation, presentations, error boundaries, portals | `etaf-txn`, `etaf-host-bridge`, `etaf-reconcile`, `etaf-presentation`, `etaf-runtime`, `etaf-error-boundary`, `etaf-portal` |
+| Mounted lifetime, retained Host tree, transactions, Ebox bridge, GPU paint target, reconciliation, presentations, error boundaries, portals | `etaf-txn`, `etaf-host-bridge`, `etaf-gpu`, `etaf-reconcile`, `etaf-presentation`, `etaf-runtime`, `etaf-error-boundary`, `etaf-portal` |
 | Application buffers: canvas, theme face, fit after window changes, single close | `etaf-app` |
 | Two-tier buffer/window and frame fullscreen lifecycle, mode-line & split restore | `etaf-fullscreen` |
 | Floating adaptive Picture-in-Picture child-frame host and border drag-resize | `etaf-pip` |

@@ -21,7 +21,7 @@
          (etaf-view
           (column :keys (list (list "RET" (lambda () (cl-incf host)) "Host entry"))
             (box :ref 'outside :on-press (lambda () (cl-incf outside)) "Outside")
-            (column :key-scope 'local
+            (column :focus-scope 'local
               (box :ref 'inside :tab-index 0
                    :on-press (lambda () (cl-incf inside)) "Inside")))))
       (etaf-focus runtime 'inside)
@@ -316,8 +316,12 @@
       (etaf-keys-test-press "<up>")
       (should (equal log '(up)))
       (should (eq (etaf-focused-host-ref runtime) 'first))
-      (etaf-keys-test-press "<down>")
-      (should (equal log '(down up)))
+      ;; C-n/C-p route through `:on-direction' outside modal boundaries too.
+      (etaf-keys-test-press "C-p")
+      (should (equal log '(up up)))
+      (should (eq (etaf-focused-host-ref runtime) 'first))
+      (etaf-keys-test-press "C-n")
+      (should (equal log '(down up up)))
       (should (eq (etaf-focused-host-ref runtime) 'second)))))
 
 (ert-deftest etaf-keys-drag-step-measures-the-canvas-face ()
@@ -373,7 +377,7 @@ distance."
     (should (eq (etaf-focused-host-ref runtime) 'two))))
 
 (ert-deftest etaf-keys-vim-scheme-dispatches-and-rejects-conflicts ()
-  "The Vim scheme dispatches HJKL and refuses conflicting runtimes."
+  "Vim scheme dispatches HJKL and honors `etaf-key-vim-conflict-policy'."
   (etaf-test-with-mount (runtime (etaf-view
                                   (row (box :ref 'left :tab-index 0 "L")
                                        (box :ref 'right :tab-index 0 "R"))))
@@ -386,42 +390,73 @@ distance."
           (etaf-keys-test-press "h")
           (should (eq (etaf-focused-host-ref runtime) 'left)))
       (etaf-set-direction-scheme 'arrows runtime)))
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (column :keys (list (list "l" (lambda () (interactive)) "Local"))
-                                          (box :ref 'one :tab-index 0 "1"))))
-    (setq etaf-direction-scheme 'arrows)
-    (should-error (etaf-set-direction-scheme 'vim runtime) :type 'user-error)
-    (should (eq etaf-direction-scheme 'arrows)))
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (column :region '(:id hint :key "j")
-                                          (box :ref 'one :tab-index 0 "1"))))
-    (should-error (etaf-set-direction-scheme 'vim runtime) :type 'user-error)
-    (should (eq etaf-direction-scheme 'arrows))))
+  ;; Strict policy still rejects switching when a Runtime conflicts.
+  (let ((etaf-key-vim-conflict-policy 'strict))
+    (etaf-test-with-mount (runtime (etaf-view
+                                    (column :keys (list (list "l" (lambda () (interactive)) "Local"))
+                                            (box :ref 'one :tab-index 0 "1"))))
+      (setq etaf-direction-scheme 'arrows)
+      (should-error (etaf-set-direction-scheme 'vim runtime) :type 'user-error)
+      (should (eq etaf-direction-scheme 'arrows)))
+    (etaf-test-with-mount (runtime (etaf-view
+                                    (column :region '(:id hint :key "j")
+                                            (box :ref 'one :tab-index 0 "1"))))
+      (should-error (etaf-set-direction-scheme 'vim runtime) :type 'user-error)
+      (should (eq etaf-direction-scheme 'arrows)))))
 
 (ert-deftest etaf-keys-vim-scheme-rejects-vim-letter-declarations ()
-  "With Vim enabled, `:keys' and region hints using h/j/k/l are render errors."
-  (let ((etaf-direction-scheme 'vim))
-    (should-error (etaf-test-with-mount
-                       (runtime (etaf-node 'box
-                                           (list :keys (list (list "l" #'ignore)))
-                                           (list "x")))
-                     runtime)
-                  :type 'etaf-renderer-error)
-    (should-error (etaf-test-with-mount
-                       (runtime (etaf-node 'box (list :region '(:id r :key "j"))
-                                           (list "x")))
-                     runtime)
-                  :type 'etaf-renderer-error)))
+  "Mounting an app using h/j/k/l under Vim never crashes and applies conflict policy."
+  (let ((etaf-direction-scheme 'vim)
+        (etaf-key-vim-conflict-policy 'app-wins)
+        (hits 0))
+    ;; Default `app-wins': conflicting `l' stays with app while `j' moves down.
+    (etaf-test-with-mount
+        (runtime (etaf-view
+                  (column :keys (list (list "l" (lambda () (cl-incf hits)) "Link"))
+                    (box :ref 'top :tab-index 0 "Top")
+                    (box :ref 'bottom :tab-index 0 "Bottom"))))
+      (etaf-focus runtime 'top)
+      (etaf-keys-test-press "l")
+      (should (= hits 1))
+      (etaf-keys-test-press "j")
+      (should (eq (etaf-focused-host-ref runtime) 'bottom))
+      (let* ((bindings (etaf-keys-effective-bindings runtime))
+             (l-entry (cl-find "l" bindings :key (lambda (b) (plist-get b :key)) :test #'equal)))
+        (should (plist-get l-entry :conflict-note))))
+    ;; `fallback-arrows': conflicting app degrades cleanly to arrows.
+    (let ((etaf-key-vim-conflict-policy 'fallback-arrows))
+      (etaf-test-with-mount
+          (runtime (etaf-view
+                    (column :region '(:id r :key "j")
+                      (box :ref 'top :tab-index 0 "Top")
+                      (box :ref 'bottom :tab-index 0 "Bottom"))))
+        (etaf-focus runtime 'top)
+        (should (eq (key-binding (kbd "j") t) #'undefined))
+        (etaf-keys-test-press "<down>")
+        (should (eq (etaf-focused-host-ref runtime) 'bottom))))
+    ;; `vim-wins': Vim direction wins over app `l'.
+    (let ((etaf-key-vim-conflict-policy 'vim-wins)
+          (l-hits 0))
+      (etaf-test-with-mount
+          (runtime (etaf-view
+                    (row :keys (list (list "l" (lambda () (cl-incf l-hits)) "Link"))
+                      (box :ref 'left :tab-index 0 "L")
+                      (box :ref 'right :tab-index 0 "R"))))
+        (etaf-focus runtime 'left)
+        (etaf-keys-test-press "l")
+        (should (= l-hits 0))
+        (should (eq (etaf-focused-host-ref runtime) 'right))))))
 
 (ert-deftest etaf-keys-reject-invalid-bindings ()
-  "Malformed :keys, :focus-group and :focus-scope values are render errors."
+  "Malformed :keys, duplicate keys, reserved keys and invalid scopes signal errors."
   (dolist (props (list (list :keys '(("n")))
-                       (list :keys (list (list "g g" #'ignore)))
                        (list :keys (list (list "M-g" #'ignore)))
                        (list :keys (list (list "?" #'ignore)))
                        (list :keys (list (list "TAB" #'ignore)))
                        (list :keys (list (list "<left>" #'ignore)))
                        (list :keys (list (list "C-c" #'ignore) (list "C-c n" #'ignore)))
+                       (list :keys (list (list "g" #'ignore) (list "g g" #'ignore)))
+                       (list :keys (list (list "x" #'ignore) (list "x" #'ignore)))
                        (list :keys (list (list "n" #'ignore 'label)))
                        (list :focus-group 'diagonal)
                        (list :focus-scope 'global)))
@@ -458,7 +493,7 @@ distance."
          (etaf-view
           (column
             (box :ref 'outside "Outside")
-            (column :key-scope 'local
+            (column :focus-scope 'local
                     :keys (list (list "RET" (lambda () (cl-incf opened)) "Open"))
               (box :ref 'button :tab-index 0 :on-press (lambda () (cl-incf pressed))
                    "Button")
@@ -520,8 +555,8 @@ distance."
                      "etaf-key-tab")))))
 
 (ert-deftest etaf-keys-host-keys-shadow-own-activation-key ()
-  "A Host's own `:keys' for SPC shadows Ebox `:on-press' while RET keeps activation."
-  (let ((pressed 0) (toggled 0))
+  "Parent/own `:keys' for SPC outrank child buttons; only toggle roles activate on unbound SPC."
+  (let ((pressed 0) (toggled 0) (checked 0) (parent-spc 0))
     (etaf-test-with-mount
         (runtime
          (etaf-view
@@ -530,9 +565,17 @@ distance."
                  :on-press (lambda () (cl-incf pressed))
                  :keys (list (list "SPC" (lambda () (cl-incf toggled)) "Toggle"))
                  "Card")
-            (box :ref 'btn :tab-index 0
+            (column :ref 'player
+                    :keys (list (list "SPC" (lambda () (cl-incf parent-spc)) "Play/Pause"))
+              (box :ref 'btn :tab-index 0 :role 'button
+                   :on-press (lambda () (cl-incf pressed))
+                   "Button"))
+            (box :ref 'plain-btn :tab-index 0 :role 'button
                  :on-press (lambda () (cl-incf pressed))
-                 "Button"))))
+                 "Plain")
+            (box :ref 'chk :tab-index 0 :role 'checkbox
+                 :on-press (lambda () (cl-incf checked))
+                 "Check"))))
       (goto-char (etaf-host-ref-position runtime 'card))
       (etaf-focus runtime 'card)
       (etaf-keys-test-press "SPC")
@@ -540,11 +583,25 @@ distance."
       (should (= pressed 0))
       (etaf-keys-test-press "RET")
       (should (= pressed 1))
-      ;; A plain button without SPC in `:keys' keeps native SPC activation.
+      ;; Focusing a button inside a container binding SPC routes SPC to the parent.
       (goto-char (etaf-host-ref-position runtime 'btn))
       (etaf-focus runtime 'btn)
       (etaf-keys-test-press "SPC")
-      (should (= pressed 2)))))
+      (should (= parent-spc 1))
+      (should (= pressed 1))
+      (etaf-keys-test-press "RET")
+      (should (= pressed 2))
+      ;; An ordinary button without SPC in `:keys' does not hijack SPC (RET activates).
+      (goto-char (etaf-host-ref-position runtime 'plain-btn))
+      (etaf-focus runtime 'plain-btn)
+      (should (eq (key-binding (kbd "SPC") t) #'ebox-scroll-page-down))
+      (etaf-keys-test-press "RET")
+      (should (= pressed 3))
+      ;; Toggle roles (checkbox/switch/radio) still toggle on unbound SPC.
+      (goto-char (etaf-host-ref-position runtime 'chk))
+      (etaf-focus runtime 'chk)
+      (etaf-keys-test-press "SPC")
+      (should (= checked 1)))))
 
 (ert-deftest etaf-keys-host-on-hover-updates-reactive-state ()
   "Host `:on-hover' relays pointer entry and leave into reactive ETAF state."
@@ -570,5 +627,122 @@ distance."
                          (list (selected-window) (point-max) '(0 . 0) 0)))
           (should-not (etaf-value hovered))
           (should (string-match-p "REST" (buffer-substring-no-properties (point-min) (point-max)))))))))
+
+(ert-deftest etaf-passthrough-yields-reserved-and-scoped-keys ()
+  "ETAF passthrough yields reserved and Host `:keys' bindings, preserves unbound extension layers, and restores on end."
+  (let ((host-hits 0)
+        (layer-hits 0)
+        (raw-hits nil)
+        (raw-map (make-sparse-keymap)))
+    (define-key raw-map [escape] (lambda () (interactive) (push 'escape raw-hits)))
+    (define-key raw-map [left] (lambda () (interactive) (push 'left raw-hits)))
+    (define-key raw-map [??] (lambda () (interactive) (push 'help raw-hits)))
+    (define-key raw-map "g" (lambda () (interactive) (push 'g raw-hits)))
+    (etaf-test-with-mount
+        (runtime
+         (lambda ()
+           (etaf-view
+            (box :ref 'root
+                 :keys (list (list "g" (lambda () (cl-incf host-hits)) "Refresh"))
+              (box :ref 'surface (text "Terminal Surface"))))))
+      (etaf-runtime-set-key-layer
+       runtime 'test-ext
+       (list (list "C-c C-e" (lambda () (interactive) (cl-incf layer-hits)) "Ext Dispatch"))
+       "Ext" 5)
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-keys-test-press "g")
+        (should (= host-hits 1))
+        (let ((session (etaf-passthrough-begin runtime 'surface :keymap raw-map)))
+          (should (eq (etaf-passthrough-active-p runtime) session))
+          (etaf-keys-test-press "<escape>")
+          (etaf-keys-test-press "<left>")
+          (etaf-keys-test-press "?")
+          (etaf-keys-test-press "g")
+          (etaf-keys-test-press "C-c C-e")
+          (should (= host-hits 1))
+          (should (= layer-hits 1))
+          (should (equal raw-hits '(g help left escape)))
+          (should (eq (etaf-passthrough-end session) t))
+          (should-not (etaf-passthrough-active-p runtime))
+          (etaf-keys-test-press "g")
+          (should (= host-hits 2)))))))
+
+(ert-deftest etaf-keys-multi-key-printing-sequences-and-modal-isolation ()
+  "Printing-key multi-key sequences (`g g') work and never leak into modals."
+  (let ((open (etaf-ref nil)) (log nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+          (column :keys (list (list "g g" (lambda () (push 'top log)) "Top"))
+            (box :ref 'main :tab-index 0 "Main")
+            (column :if (etaf-value open)
+                    :ref 'dlg :focus-scope 'modal
+                    :keys (list (list "g" (lambda () (push 'modal-g log)) "Modal G"))
+                    :on-dismiss (lambda () (etaf-set-value open nil))
+              (box :ref 'ok :tab-index 0 "OK")))))
+      (etaf-focus runtime 'main)
+      (should (keymapp (key-binding (kbd "g") t)))
+      (etaf-keys-test-press "g g")
+      (should (equal log '(top)))
+      ;; Open modal binding single `g': zero prefix collision with background `g g'.
+      (etaf-set-value open t)
+      (etaf-focus runtime 'ok)
+      (should-not (keymapp (key-binding (kbd "g") t)))
+      (etaf-keys-test-press "g")
+      (should (equal log '(modal-g top)))
+      (should (eq (key-binding (kbd "z") t) #'ignore))
+      ;; Close modal: background `g g' is immediately restored.
+      (etaf-keys-test-press "<escape>")
+      (etaf-focus runtime 'main)
+      (should (keymapp (key-binding (kbd "g") t)))
+      (etaf-keys-test-press "g g")
+      (should (equal log '(top modal-g top))))))
+
+(ert-deftest etaf-keys-custom-entries-boundary-policy-and-transient-invariants ()
+  "Custom framework entries, `hold' boundary policy and `etaf-transient-begin' work cleanly."
+  ;; 1. Custom framework entries update live map and help snapshot together.
+  (let ((etaf-key-region-select "M-r")
+        (etaf-key-help-open "H"))
+    (etaf-test-with-mount
+        (runtime (etaf-view
+                  (column :region '(:id main :label "Main" :key "m")
+                    (box :ref 'a :tab-index 0 "A"))))
+      (etaf-focus runtime 'a)
+      (should (eq (key-binding (kbd "M-r") t) #'etaf-region-select))
+      (should (eq (key-binding (kbd "H") t) #'etaf-help))
+      (should-not (eq (key-binding (kbd "?") t) #'etaf-help))
+      (let* ((data (etaf-help-data runtime))
+             (txt (prin1-to-string data)))
+        (should (string-match-p "M-r" txt))
+        (should (string-match-p "\"H\"" txt)))))
+  ;; 2. `etaf-key-boundary-policy' = `hold' stops auto-crossing at region edge.
+  (etaf-test-with-mount
+      (runtime (etaf-view
+                (column
+                  (column :region '(:id top :key "t")
+                    (box :ref 'a :tab-index 0 "A"))
+                  (column :region '(:id bot :key "b")
+                    (box :ref 'b :tab-index 0 "B")))))
+    (etaf-focus runtime 'a)
+    (let ((etaf-key-boundary-policy 'hold))
+      (etaf-keys-test-press "<down>")
+      (should (eq (etaf-focused-host-ref runtime) 'a)))
+    (let ((etaf-key-boundary-policy 'release))
+      (etaf-keys-test-press "<down>")
+      (should (eq (etaf-focused-host-ref runtime) 'b))))
+  ;; 3. `etaf-transient-begin' rejects `C-g' and cleans up cleanly on Escape.
+  (should-error
+   (etaf-transient-begin (list (list "C-g" #'ignore)))
+   :type 'etaf-runtime-error)
+  (let ((cancelled nil) (exited 0))
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (etaf-transient-begin
+       (list (list "a" (lambda () (interactive))))
+       :on-cancel (lambda () (setq cancelled t))
+       :on-exit (lambda () (cl-incf exited)))
+      (execute-kbd-macro (kbd "<escape>"))
+      (should cancelled)
+      (should (= exited 1)))))
 
 ;;; etaf-keys-tests.el ends here

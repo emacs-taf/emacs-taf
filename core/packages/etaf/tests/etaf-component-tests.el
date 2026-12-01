@@ -558,6 +558,72 @@ builds its per-block repaint on this boundary."
       (when (buffer-live-p child-buf) (kill-buffer child-buf))
       (when (buffer-live-p parent-buf) (kill-buffer parent-buf)))))
 
+(etaf-define-component etaf-component-test--theme-grid (&key theme-ref state-ref)
+  "Provide reactive THEME-REF over a grid of plain-prop Host nodes."
+  :setup (etaf-theme-provide theme-ref)
+  :render
+  (let* ((st (etaf-value state-ref))
+         (count (plist-get st :count))
+         (use-token (plist-get st :use-token))
+         (color (plist-get st :color)))
+    (etaf-node
+     'column nil
+     (cl-loop for i from 0 below count
+              collect (etaf-node
+                       'box '(:width stretch)
+                       (list (etaf-node
+                              'text
+                              (if use-token
+                                  (list :color (etaf-theme-token :accent))
+                                (list :color color))
+                              (list (format "row-%03d" i)))))))))
+
+(ert-deftest etaf-component-reactive-theme-plain-host-patch-and-large-prune ()
+  "Plain-prop Hosts patched under a reactive theme stay theme-reactive and prune >100 observers cleanly."
+  (let* ((theme-dark (list :accent "#58A6FF"))
+         (theme-light (list :accent "#0969DA"))
+         (theme-ref (etaf-ref theme-dark))
+         (state-ref (etaf-ref (list :count 120 :use-token nil :color "#112233")))
+         (buf (generate-new-buffer " *etaf-theme-patch*"))
+         (ref-buf (generate-new-buffer " *etaf-theme-patch-fresh*")))
+    (unwind-protect
+        (progn
+          (etaf-mount buf
+                      (etaf-view (etaf-component-test--theme-grid
+                                  :theme-ref theme-ref
+                                  :state-ref state-ref)))
+          ;; Patch plain literal color -> another literal color -> theme token
+          ;; while reusing the theme-tracking effect.
+          (etaf-set-value state-ref (list :count 120 :use-token nil :color "#445566"))
+          (etaf-set-value state-ref (list :count 120 :use-token t :color "#445566"))
+          ;; Switch reactive theme and verify patched Hosts receive the new token color.
+          (etaf-set-value theme-ref theme-light)
+          ;; Drop 80 of 120 rows to trigger large-observer pruning (>100 -> 40),
+          ;; then switch theme back and check differential equivalence against a fresh mount.
+          (etaf-set-value state-ref (list :count 40 :use-token t :color "#445566"))
+          (etaf-set-value theme-ref theme-dark)
+          (let ((fresh-theme (etaf-ref theme-dark))
+                (fresh-state (etaf-ref (list :count 40 :use-token t :color "#445566"))))
+            (etaf-mount ref-buf
+                        (etaf-view (etaf-component-test--theme-grid
+                                    :theme-ref fresh-theme
+                                    :state-ref fresh-state))))
+          (let ((rt-inc (etaf-runtime-for-buffer buf))
+                (rt-ref (etaf-runtime-for-buffer ref-buf)))
+            (should (equal (with-current-buffer buf (buffer-string))
+                           (with-current-buffer ref-buf (buffer-string))))
+            (let ((inc-colors (cl-loop for n in (plist-get (car (etaf-runtime-host-tree rt-inc)) :children)
+                                       collect (plist-get (plist-get (car (plist-get n :children)) :props) :color)))
+                  (ref-colors (cl-loop for n in (plist-get (car (etaf-runtime-host-tree rt-ref)) :children)
+                                       collect (plist-get (plist-get (car (plist-get n :children)) :props) :color))))
+              (should (= (length inc-colors) 40))
+              (should (cl-every (lambda (c) (equal c "#58A6FF")) inc-colors))
+              (should (equal inc-colors ref-colors)))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+      (when-let* ((rt (etaf-runtime-for-buffer ref-buf))) (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf))
+      (when (buffer-live-p ref-buf) (kill-buffer ref-buf)))))
+
 (provide 'etaf-component-tests)
 
 ;;; etaf-component-tests.el ends here

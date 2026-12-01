@@ -248,7 +248,7 @@
 ;; Invalid ETAF animation operation
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
-;; Function: etaf-app-open (name view &key state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta)
+;; Function: etaf-app-open (name view &key state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
 ;;;###autoload (autoload 'etaf-app-open "etaf" nil nil)
 ;; Open VIEW as the application buffer NAME and return the buffer.
 ;; An application is one named buffer showing one mounted View; this is its
@@ -1179,9 +1179,57 @@
 ;; Variable: etaf-direction-scheme
 ;; Direction scheme of the key layer: `arrows' (default) or `vim'.
 ;; `arrows' leaves `h', `j', `k' and `l' to the application; `vim' dispatches
-;; them as direction keys in navigation state.  Set it through
-;; `etaf-set-direction-scheme' so a conflicting Runtime is reported instead
-;; of shadowed.
+;; them as direction keys according to `etaf-key-vim-conflict-policy' and
+;; `etaf-key-direction-scheme-overrides'.
+;;
+;; Variable: etaf-key-region-select
+;; Key sequence entering ETAF region selection (`"M-g"' by default, or nil).
+;;
+;; Variable: etaf-key-help-open
+;; Key sequence opening ETAF's read-only in-buffer help (`"?"' by default, or nil).
+;;
+;; Variable: etaf-key-direction-scheme-overrides
+;; Alist of `(APP-ID . SCHEME)' overriding `etaf-direction-scheme' per app.
+;;
+;; Variable: etaf-key-vim-conflict-policy
+;; Conflict resolution policy when `vim' direction letters collide with app
+;; `:keys': `app-wins' (default), `fallback-arrows', `vim-wins', or `strict'.
+;;
+;; Variable: etaf-key-control-directions
+;; When non-nil (default t), unbound `C-n', `C-p', `C-b' and `C-f' dispatch
+;; through `etaf-direction' in both normal and modal/local scopes.  Host
+;; `:keys' still take precedence over these aliases.
+;;
+;; Variable: etaf-key-boundary-policy
+;; Region edge crossing policy: `release' (default, cross to neighbor) or
+;; `hold' (stay inside current region).
+;;
+;; Variable: etaf-key-edit-submit
+;; Default submission key sequence in in-place text inputs (`"C-c C-c"').
+;;
+;; Variable: etaf-key-edit-cancel
+;; Default cancel-and-restore key sequence in in-place text inputs (`"C-c C-k"').
+;;
+;; Variable: etaf-palette-providers
+;; List of functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' contributing
+;; extra entries (such as extension commands) to `etaf-palette'.
+;;
+;; Function: etaf-keys-effective-bindings (&optional runtime)
+;;;###autoload (autoload 'etaf-keys-effective-bindings "etaf" nil nil)
+;; Return the compiled effective binding table for mounted RUNTIME as a list
+;; of read-only plists (`:key', `:events', `:label', `:source', `:kind',
+;; `:shadowed-by', `:conflict-note').
+;;
+;; Function: etaf-keys-check-conflict (key &optional runtime)
+;;;###autoload (autoload 'etaf-keys-check-conflict "etaf" nil nil)
+;; Check whether KEY conflicts with framework-reserved keys or RUNTIME's active
+;; bindings; return nil or a conflict plist `(:kind :key :owner :reason)'.
+;;
+;; Function: etaf-transient-begin (bindings &key keep-pred on-exit on-cancel prompt)
+;;;###autoload (autoload 'etaf-transient-begin "etaf" nil nil)
+;; Install a transient keymap obeying ETAF keyboard invariants.  Signals
+;; `etaf-runtime-error' if BINDINGS binds native `C-g'; Escape cancels via
+;; ON-CANCEL; returns a zero-argument exit function.
 ;;
 ;; Function: etaf-focus-next (&optional runtime)
 ;;;###autoload (autoload 'etaf-focus-next "etaf" nil t)
@@ -1235,6 +1283,28 @@
 ;; Function: etaf-input-active-p (&optional runtime)
 ;;;###autoload (autoload 'etaf-input-active-p "etaf" nil nil)
 ;; Return a mounted Runtime's active input session, or nil.
+;;
+;; Function: etaf-input-move-direction (direction &optional runtime)
+;;;###autoload (autoload 'etaf-input-move-direction "etaf" nil nil)
+;; Move the active input session caret in DIRECTION (`left', `right', `up' or
+;; `down') in mounted RUNTIME.  Return `moved', `boundary', or nil without an
+;; active session.
+;;
+;; Function: etaf-passthrough-begin (runtime host-ref &rest options)
+;;;###autoload (autoload 'etaf-passthrough-begin "etaf" nil nil)
+;; Start a raw key passthrough session on mounted HOST-REF in RUNTIME.
+;; OPTIONS are `ebox-passthrough-begin''s `:keymap' (required), `:on-leave' and
+;; `:on-end'.  While active, ETAF scoped and framework-reserved keys yield to
+;; `:keymap'.  Signals `etaf-event-error' when HOST-REF is missing, or
+;; `ebox-input-error' on invalid options or an existing session.
+;;
+;; Function: etaf-passthrough-end (session)
+;;;###autoload (autoload 'etaf-passthrough-end "etaf" nil nil)
+;; End passthrough SESSION and return t, or nil when already ended.
+;;
+;; Function: etaf-passthrough-active-p (&optional runtime)
+;;;###autoload (autoload 'etaf-passthrough-active-p "etaf" nil nil)
+;; Return a mounted Runtime's active passthrough session, or nil.
 ;;
 ;; Function: etaf-input-edit-command-add (command)
 ;;;###autoload (autoload 'etaf-input-edit-command-add "etaf" nil nil)
@@ -1438,7 +1508,7 @@
 ;; S-Tab move between the focus stops of the current keyboard scope.  Arrow keys, Tab,
 ;; `?', Escape, `M-g' and `C-g' are framework-reserved; express direction
 ;; behavior through `:on-direction' instead of binding them.
-;; `:key-scope local' (or nil) establishes a non-modal keyboard boundary.
+;; `:focus-scope local' establishes a non-modal keyboard boundary.
 ;; While focus or the point fallback is inside it, the nearest local or modal
 ;; boundary contains :keys, :on-dismiss, :on-direction, :on-help-open, Tab,
 ;; direction/edge navigation, region selection, help and palette controls.
@@ -1451,7 +1521,7 @@
 ;; Combine a local boundary's :on-dismiss with an explicit focus destination
 ;; to return to its host without disposing the application.  A :region on
 ;; the same Host restores its last eligible control on reentry.
-;; `:focus-scope modal' confines Tab, arrows and :keys to an open Host such as
+;; `:focus-scope modal' additionally traps focus in an open Host such as
 ;; a dialog; outer keys are unreachable while it is visible, and printing
 ;; keys nothing in it binds are ignored instead of reaching the buffer's
 ;; keymaps.  `?' opens read-only `etaf-help'; the nearest :on-help-open callback
@@ -2042,6 +2112,12 @@
 ;; Remove extension key layer KEY (or all when nil) from mounted RUNTIME and
 ;; return the count removed.  Forbidden during rendering.
 ;;
+;; Function: etaf-runtime-set-dismiss-handler (runtime handler)
+;;;###autoload (autoload 'etaf-runtime-set-dismiss-handler "etaf" nil nil)
+;; Set mounted RUNTIME's fallback Escape dismiss HANDLER (function or nil).
+;; Inner Host `:on-dismiss' callbacks and scope boundaries still take priority;
+;; native `C-g' stays unbound.
+;;
 ;; Function: etaf-runtime-set-host-presentation (runtime host-id key spec)
 ;;;###autoload (autoload 'etaf-runtime-set-host-presentation "etaf" nil nil)
 ;; Attach or update keyed presentation SPEC owned by non-nil symbol KEY on
@@ -2417,6 +2493,11 @@
 ;; Return the committed Ebox `(ROW BEG END)' row spans of HOST-REF in mounted
 ;; RUNTIME, or nil when HOST-REF is absent or not laid out.
 ;;
+;; Function: etaf-host-ref-geometry (runtime host-ref)
+;;;###autoload (autoload 'etaf-host-ref-geometry "etaf" nil nil)
+;; Return the committed layout geometry plist (`:x', `:y', `:width', `:height')
+;; of HOST-REF in mounted RUNTIME, or nil when absent or not laid out.
+;;
 ;; Function: etaf-runtime-overlay-active-p (&optional runtime)
 ;;;###autoload (autoload 'etaf-runtime-overlay-active-p "etaf" nil nil)
 ;; Return non-nil when RUNTIME (default current mounted Runtime) has an active
@@ -2581,6 +2662,14 @@
 ;; Function: etaf-resource-example-close ()
 ;;;###autoload (autoload 'etaf-resource-example-close "etaf" nil t)
 ;; Unmount and kill *ETAF Resource Example*. Repeated closing is harmless.
+;;
+;; Function: etaf-gpu-mvp-open (&optional renderer)
+;;;###autoload (autoload 'etaf-gpu-mvp-open "etaf" nil t)
+;; Open the Pure-ETAF GPU Fusion MVP with RENDERER (default `gpu').
+;;
+;; Function: etaf-gpu-mvp-open-text ()
+;;;###autoload (autoload 'etaf-gpu-mvp-open-text "etaf" nil t)
+;; Open the Pure-ETAF GPU Fusion MVP with the classic Emacs text renderer.
 ;;
 ;; Function: etaf-list-cache-create (&key interval grace max-backoff stop-codes)
 ;;;###autoload (autoload 'etaf-list-cache-create "etaf" nil nil)
@@ -2831,6 +2920,14 @@
 ;;;###autoload (autoload 'etaf-portal-host "etaf" nil nil)
 ;; Return the registered Portal host adapter for symbol TARGET, or nil.
 ;;
+;; Function: etaf-gpu-available-p (&optional buffer-or-name)
+;;;###autoload (autoload 'etaf-gpu-available-p "etaf" nil nil)
+;; Return non-nil when hardware GPU rendering is available for BUFFER-OR-NAME.
+;;
+;; Function: etaf-gpu-info (&optional buffer-or-name)
+;;;###autoload (autoload 'etaf-gpu-info "etaf" nil nil)
+;; Return a diagnostic plist for BUFFER-OR-NAME's active GPU renderer, or nil.
+;;
 ;; Component: etaf-portal (&key (target 'in-buffer) (open t) name title width height max-height (z-index 1000) backdrop on-close header-format)
 ;; Project default slot children into TARGET (`in-buffer', `child-frame',
 ;; `header-line', or a registered host target) while OPEN is non-nil.
@@ -2880,6 +2977,7 @@
 (require 'etaf-resource)
 (require 'etaf-data)
 (require 'etaf-runtime)
+(require 'etaf-gpu)
 (require 'etaf-error-boundary)
 (require 'etaf-portal)
 (require 'etaf-suspense)
@@ -2905,6 +3003,8 @@
 (autoload 'etaf-retained-resize-open "examples/etaf-retained-resize" nil t)
 (autoload 'etaf-resource-example-open "examples/etaf-resource-example" nil t)
 (autoload 'etaf-resource-example-close "examples/etaf-resource-example" nil t)
+(autoload 'etaf-gpu-mvp-open "examples/etaf-gpu-mvp-example" nil t)
+(autoload 'etaf-gpu-mvp-open-text "examples/etaf-gpu-mvp-example" nil t)
 
 (provide 'etaf)
 ;;; etaf.el ends here

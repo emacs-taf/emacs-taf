@@ -125,7 +125,6 @@ An inner Host wins the cells it shares with the Host around it."
         (setq reached (nth 1 run))))
     (vconcat (nreverse result))))
 
-;;;###autoload
 (defun etaf--projection-declared-runs (node)
   "Return the runs NODE and its descendants declare through `:source'.
 A renderer that writes a text node knows which part of the document that text

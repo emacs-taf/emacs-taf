@@ -25,10 +25,10 @@
                            (column :keys (list (list "a" (lambda () (push 'outer log)))
                                                (list "q" (lambda () (push 'quit log))))
                                    (box :ref 'outside :tab-index 0 "Outside")
-                                   (column :key-scope 'local
+                                   (column :focus-scope 'local
                                            :keys (list (list "a" (lambda () (push 'one log))))
                                            (box :ref 'one :tab-index 0 "One"))
-                                   (column :key-scope 'local
+                                   (column :focus-scope 'local
                                            :keys (list (list "a" (lambda () (push 'two log))))
                                            (box :ref 'two :tab-index 0 "Two")))))
       (etaf-focus runtime 'one)
@@ -55,7 +55,7 @@
                                                    (push direction outer-directions)
                                                    'hold)
                                    (box :ref 'before :tab-index 0 "Before")
-                                   (column :key-scope 'local
+                                   (column :focus-scope 'local
                                            :region '(:id app :label "App")
                                            (column :region '(:id first :key ?f :neighbors (:down second))
                                                    (box :ref 'first :tab-index 0 "First"))
@@ -96,7 +96,7 @@
   "A local subtree needs no region declaration to contain focus movement."
   (etaf-test-with-mount (runtime
                         (etaf-view
-                         (column (column :key-scope 'local
+                         (column (column :focus-scope 'local
                                          (box :ref 'inside :tab-index 0 "Inside"))
                                  (box :ref 'outside :tab-index 0 "Outside"))))
     (etaf-focus runtime 'inside)
@@ -115,7 +115,7 @@
                                    :help "Outer notes"
                                    :keys (list (list "q" #'ignore "Outer quit"))
                                    (box :ref 'outside :tab-index 0 "Outside control")
-                                   (column :key-scope 'local :aria-label "Inner"
+                                   (column :focus-scope 'local :aria-label "Inner"
                                            :help "Inner notes"
                                            :keys (list (list "a" #'ignore "Inner action"))
                                            (box :ref 'inside :tab-index 0 "Inside control")))))
@@ -142,7 +142,7 @@
                           (etaf-view
                            (column :on-dismiss (lambda () (push 'outer log))
                                    (box :ref 'outside :tab-index 0 "Outside")
-                                   (column :key-scope 'local :region '(:id app)
+                                   (column :focus-scope 'local :region '(:id app)
                                            :on-dismiss (lambda ()
                                                          (push 'return log)
                                                          (etaf-focus runtime 'outside))
@@ -184,7 +184,7 @@
                            (column :keys (list (list "q" (lambda () (push 'outer log))))
                                    (box :ref 'outside :tab-index 0 "Outside")
                                    (column :if (etaf-value present)
-                                           :key-scope (etaf-value scope)
+                                           :focus-scope (etaf-value scope)
                                            (box :ref 'inside :tab-index 0 "Inside")))))
       (etaf-focus runtime 'inside)
       (etaf-key-scope-test-press "q")
@@ -207,7 +207,7 @@
   (let ((draft (etaf-ref "seed")) session dismissed)
     (etaf-test-with-mount (runtime
                           (etaf-view
-                           (column :key-scope 'local
+                           (column :focus-scope 'local
                                    :on-dismiss (lambda () (setq dismissed t))
                                    (text :ref 'field :tab-index 0 (expr (etaf-value draft))))))
       (save-window-excursion
@@ -235,10 +235,10 @@
   (let (outer-help outer-dismiss)
     (etaf-test-with-mount (runtime
                           (etaf-view
-                           (column :key-scope 'local
+                           (column :focus-scope 'local
                                    :on-help-open (lambda () (setq outer-help t))
                                    :on-dismiss (lambda () (setq outer-dismiss t))
-                                   (column :key-scope 'local
+                                   (column :focus-scope 'local
                                            (box :ref 'inside :tab-index 0 "Inside")))))
       (etaf-focus runtime 'inside)
       (etaf-key-scope-test-press "<escape>")
@@ -249,11 +249,15 @@
       (should (eq (etaf-focused-host-ref runtime) 'inside)))))
 
 (ert-deftest etaf-key-scope-rejects-unsupported-values ()
-  "Only nil and local are valid non-modal keyboard boundary values."
-  (dolist (value '(t modal global))
+  "Only nil, `local' and `modal' are valid `:focus-scope' values; `:key-scope' is rejected."
+  (dolist (value '(t global))
     (should-error
-     (etaf-test-with-mount (runtime (etaf-node 'box (list :key-scope value) '("X")))
+     (etaf-test-with-mount (runtime (etaf-node 'box (list :focus-scope value) '("X")))
        (ignore runtime))
-     :type 'etaf-renderer-error)))
+     :type 'etaf-renderer-error))
+  (should-error
+   (etaf-test-with-mount (runtime (etaf-node 'box (list :key-scope 'local) '("X")))
+     (ignore runtime))
+   :type 'etaf-renderer-error))
 
 ;;; etaf-key-scope-tests.el ends here

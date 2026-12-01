@@ -449,7 +449,11 @@ disposed.  When SEG is live its nodes are moved into place."
             (when node
               (etaf--node-set-props node eprops old)
               (etaf--runtime-changed runtime))))
-        (when node (etaf--host-commit seg))))))
+        (when node
+          (etaf--host-commit seg)
+          (when runtime
+            (cl-incf (etaf-runtime-key-ext-rev runtime))
+            (etaf--runtime-touch runtime)))))))
 
 (defsubst etaf--plain-style-key-p (key)
   "Return non-nil when Host property KEY passes to Ebox as a plain style."
@@ -593,16 +597,36 @@ property computation: keys, metadata, Behaviors or the Theme changed."
                               (etaf--kids-nodes seg)))))
     (etaf--host-commit seg)))
 
+(defun etaf--props-plain-p (props)
+  "Return non-nil when PROPS has no `etaf--expr' values and no `:use' behavior."
+  (and (not (plist-get props :use))
+       (not (cl-loop for (_key value) on props by #'cddr
+                     thereis (etaf--expr-p value)))))
+
 (defun etaf--host-patch (seg item)
   "Make live Host SEG render ITEM."
-  (let ((old (etaf--seg-src seg))
-        (host (etaf--seg-data seg)))
+  (let* ((old (etaf--seg-src seg))
+         (host (etaf--seg-data seg))
+         (old-props (etaf--view-node-props old))
+         (new-props (etaf--view-node-props item))
+         (eff (etaf--seg-effect seg))
+         (ctx (etaf--seg-ctx seg)))
     (setf (etaf--seg-src seg) item)
-    (unless (and (eq (etaf--view-node-props old) (etaf--view-node-props item))
-                 (null (etaf--seg-effect seg)))
-      (etaf--stop (etaf--seg-effect seg))
+    (cond
+     ;; Identical static/plain props: existing effect (if any) already tracks theme.
+     ((and (eq old-props new-props)
+           (or (null eff) (etaf--props-plain-p new-props))))
+     ;; Theme-only reactive Host patching from one plain plist to another:
+     ;; reuse the existing theme-tracking effect instead of tearing down and recreating it.
+     ((and eff (etaf-effect-active eff)
+           (etaf--props-plain-p old-props)
+           (etaf--props-plain-p new-props)
+           (etaf--host-dynamic-p new-props ctx))
+      (etaf-untracked (etaf--ctx-call ctx (lambda () (etaf--host-sync seg)))))
+     (t
+      (etaf--stop eff)
       (setf (etaf--seg-effect seg) nil)
-      (etaf--host-bind-props seg))
+      (etaf--host-bind-props seg)))
     (if (eq (etaf--view-node-name item) 'text)
         (unless (equal-including-properties (etaf--view-node-children old)
                                             (etaf--view-node-children item))
@@ -610,7 +634,7 @@ property computation: keys, metadata, Behaviors or the Theme changed."
           (setf (etaf--host-payload host) nil)
           (etaf--text-bind seg))
       (etaf--patch-kids seg (etaf--flatten (etaf--view-node-children item))
-                        (etaf--ctx-inner (etaf--seg-ctx seg))))))
+                        (etaf--ctx-inner ctx)))))
 
 (defun etaf--host-unregister (runtime host)
   "Remove HOST's registered reference from RUNTIME."

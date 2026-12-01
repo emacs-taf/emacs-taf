@@ -156,13 +156,18 @@ by identity; other values use `equal'."
 
 (defun etaf--prune (source)
   "Drop SOURCE's observers that no longer depend on it."
-  (let (kept)
-    (dolist (node (etaf--source-subs source))
-      (when (etaf--node-live-p node source)
-        (push node kept)))
-    (setq kept (nreverse (delete-dups kept)))
-    (setf (etaf--source-subs source) kept
-          (etaf--source-nsubs source) (length kept)
+  (let* ((subs (etaf--source-subs source))
+         (seen (make-hash-table :test #'eq :size (max 16 (etaf--source-nsubs source))))
+         kept
+         (count 0))
+    (dolist (node subs)
+      (when (and (etaf--node-live-p node source)
+                 (not (gethash node seen)))
+        (puthash node t seen)
+        (push node kept)
+        (setq count (1+ count))))
+    (setf (etaf--source-subs source) (nreverse kept)
+          (etaf--source-nsubs source) count
           (etaf--source-dead source) 0)))
 
 (defun etaf--unsubscribe (source node)

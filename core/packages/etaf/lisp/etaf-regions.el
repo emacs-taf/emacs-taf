@@ -40,19 +40,21 @@
 
 (defvar etaf-direction-scheme)
 (declare-function etaf--keys-scope-root "etaf-keys" (runtime &optional from))
+(declare-function etaf--runtime-direction-scheme "etaf-keys" (runtime))
 
 (defconst etaf--regions-vim-direction-events
   '((?h . left) (?j . down) (?k . up) (?l . right))
   "Vim direction characters mapped to region direction symbols.")
 
-(defun etaf--regions-direction-of (event)
-  "Return the direction EVENT selects under the active scheme, or nil."
-  (or (cdr (assoc event etaf--regions-direction-events))
-      (when (eq etaf-direction-scheme 'vim)
-        (let ((char (cond ((characterp event) event)
-                          ((and (stringp event) (= 1 (length event))) (aref event 0))
-                          ((and (vectorp event) (= 1 (length event))) (aref event 0)))))
-          (cdr (assoc char etaf--regions-vim-direction-events))))))
+(defun etaf--regions-direction-of (event &optional scheme)
+  "Return the direction EVENT selects under SCHEME (default active), or nil."
+  (let ((eff (or scheme etaf-direction-scheme)))
+    (or (cdr (assoc event etaf--regions-direction-events))
+        (when (eq eff 'vim)
+          (let ((char (cond ((characterp event) event)
+                            ((and (stringp event) (= 1 (length event))) (aref event 0))
+                            ((and (vectorp event) (= 1 (length event))) (aref event 0)))))
+            (cdr (assoc char etaf--regions-vim-direction-events)))))))
 
 (defconst etaf--regions-cancel-event [escape]
   "Event cancelling region selection.")
@@ -104,11 +106,7 @@ missing or non-symbol `:id', a `:key' that is not one non-`?' character or a
                        (list ":region :key must be one character")))
              (when (equal (etaf--regions-key-char value) ??)
                (signal 'etaf-renderer-error
-                       (list ":region :key cannot be `?'")))
-             (when (and (eq etaf-direction-scheme 'vim)
-                        (memq (etaf--regions-key-char value) '(?h ?j ?k ?l)))
-               (signal 'etaf-renderer-error
-                       (list ":region :key cannot use a Vim direction letter"))))
+                       (list ":region :key cannot be `?'"))))
             (:enter
              (unless (or (null value) (symbolp value) (stringp value))
                (signal 'etaf-renderer-error
@@ -190,6 +188,36 @@ nearest enclosing region reference (nil at the top level)."
           (signal 'etaf-renderer-error
                   (list (format "Duplicate ETAF region key %c" char))))
         (puthash char t keys)))))
+
+(defun etaf--regions-scope-boundary (runtime ref)
+  "Return REF's nearest enclosing modal/local scope Host ref in RUNTIME, or nil."
+  (cl-find-if (lambda (ancestor)
+                (let ((props (etaf--regions-props runtime ancestor)))
+                  (memq (plist-get props :focus-scope) '(local modal))))
+              (cons ref (etaf-runtime-host-ancestor-refs runtime ref))))
+
+(defun etaf--regions-check-runtime (runtime)
+  "Validate all committed regions of RUNTIME at commit/mount time.
+Region `:id' must be unique across RUNTIME, and hint `:key' characters must
+be unique within each keyboard scope boundary."
+  (let ((regions (etaf--regions-collect runtime))
+        (ids (make-hash-table :test #'eq))
+        (keys-by-scope (make-hash-table :test #'equal)))
+    (dolist (region regions)
+      (let ((id (plist-get region :id)))
+        (when (gethash id ids)
+          (signal 'etaf-renderer-error
+                  (list (format "Duplicate ETAF region id %S" id))))
+        (puthash id t ids))
+      (when-let* ((char (etaf--regions-key-char (plist-get region :key))))
+        (let* ((scope (etaf--regions-scope-boundary runtime (plist-get region :ref)))
+               (scope-keys (or (gethash scope keys-by-scope)
+                               (puthash scope (make-hash-table :test #'eql)
+                                        keys-by-scope))))
+          (when (gethash char scope-keys)
+            (signal 'etaf-renderer-error
+                    (list (format "Duplicate ETAF region key %c" char))))
+          (puthash char t scope-keys))))))
 
 (defun etaf--regions-table (regions)
   "Return a hash of region reference -> region record for REGIONS."
@@ -425,10 +453,11 @@ returns them as complete events instead of consulting unrelated prefixes."
         (define-key map (char-to-string char) #'ignore)))
     map))
 
-(defun etaf--regions-hint (regions current table)
-  "Return the hint line for REGIONS with CURRENT marked.
+(defun etaf--regions-hint (regions current table &optional scheme)
+  "Return the hint line for REGIONS with CURRENT marked under SCHEME.
 TABLE maps region references to records."
-  (let ((parts
+  (let ((eff (or scheme etaf-direction-scheme))
+        (parts
          (mapcar
           (lambda (region)
             (let ((char (etaf--regions-key-char (plist-get region :key))))
@@ -441,7 +470,7 @@ TABLE maps region references to records."
           regions)))
     (format "%s  |  %s  |  ESC 取消"
             (string-join parts "  ")
-            (if (eq etaf-direction-scheme 'vim)
+            (if (eq eff 'vim)
                 "h/j/k/l 跨区"
               "←→↑↓ 跨区"))))
 
@@ -449,11 +478,12 @@ TABLE maps region references to records."
   "Read one selection for REGIONS in RUNTIME until it jumps or cancels."
   (let* ((table (etaf--regions-table regions))
          (current (etaf--regions-current runtime regions))
+         (scheme (etaf--runtime-direction-scheme runtime))
          (map (etaf--regions-selector-map regions))
          (notice nil)
          (done nil))
     (while (not done)
-      (message "%s%s" (etaf--regions-hint regions current table)
+      (message "%s%s" (etaf--regions-hint regions current table scheme)
                (if notice (format "  ·  %s" notice) ""))
       (let ((event (let ((overriding-terminal-local-map map))
                      (read-key-sequence nil))))
@@ -470,8 +500,21 @@ TABLE maps region references to records."
           (setq done t))
          ((equal event "?")
           (setq notice "提示键进入区域；方向键跨区；Escape 取消"))
-         ((etaf--regions-direction-of event)
-          (let* ((direction (etaf--regions-direction-of event))
+         ((and (stringp event) (= (length event) 1)
+               (cl-find (aref event 0) regions
+                        :key (lambda (item)
+                               (etaf--regions-key-char (plist-get item :key)))
+                        :test #'eql))
+          (let ((region (cl-find (aref event 0) regions
+                                 :key (lambda (item)
+                                        (etaf--regions-key-char (plist-get item :key)))
+                                 :test #'eql)))
+            (if (etaf--regions-focus runtime region)
+                (setq done t)
+              (setq notice (format "区域 %s 没有可聚焦的入口"
+                                   (etaf--regions-label region))))))
+         ((etaf--regions-direction-of event scheme)
+          (let* ((direction (etaf--regions-direction-of event scheme))
                  (target (etaf--regions-neighbor runtime regions direction)))
             (if (null target)
                 (setq notice (format "%s 方向没有相邻区域"
@@ -483,17 +526,6 @@ TABLE maps region references to records."
                 (if (and region (etaf--regions-focus runtime region))
                     (setq done t)
                   (setq notice (format "区域 %s 没有可聚焦的入口" target)))))))
-         ((and (stringp event) (= (length event) 1))
-          (let ((region (cl-find (aref event 0) regions
-                                 :key (lambda (item)
-                                        (etaf--regions-key-char (plist-get item :key)))
-                                 :test #'eql)))
-            (if (null region)
-                (setq notice (format "%s 不是区域键" (key-description event)))
-              (if (etaf--regions-focus runtime region)
-                  (setq done t)
-                (setq notice (format "区域 %s 没有可聚焦的入口"
-                                     (etaf--regions-label region)))))))
          (t
           (setq notice (format "%s 不是区域键" (key-description event)))))))))
 

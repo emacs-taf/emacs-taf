@@ -146,6 +146,36 @@ application's authoritative text even when a presentation overrides it."
     (when (and top bot)
       (cons top bot))))
 
+(defun etaf--text-node-geometry (runtime node)
+  "Derive live geometry for a painted inline `text' NODE in RUNTIME."
+  (when-let* ((bounds (and node (ebox-node-bounds node)))
+              (beg (car bounds))
+              (end (cdr bounds))
+              (buf (etaf-runtime-buffer runtime))
+              ((buffer-live-p buf)))
+    (with-current-buffer buf
+      (when (and (>= beg (point-min)) (<= beg (point-max)))
+        (save-excursion
+          (goto-char beg)
+          (let* ((bol (line-beginning-position))
+                 (eol (line-end-position))
+                 (seg-end (min end eol))
+                 (y (1- (line-number-at-pos beg)))
+                 (win (get-buffer-window buf t))
+                 (gfx-p (and (window-live-p win)
+                             (display-graphic-p (window-frame win))))
+                 (cw (max 1 (or (and gfx-p (window-font-width win))
+                                (frame-char-width))))
+                 (x (if gfx-p
+                        (car (window-text-pixel-size win bol beg))
+                      (* cw (string-width (buffer-substring-no-properties bol beg)))))
+                 (w (max 1
+                         (if gfx-p
+                             (car (window-text-pixel-size win beg seg-end))
+                           (* cw (max 1 (string-width
+                                         (buffer-substring-no-properties beg seg-end))))))))
+            (list :x x :y y :width w :height 1)))))))
+
 ;;;###autoload
 (defun etaf-runtime-host-geometries (runtime host-ids)
   "Return live geometry and visibility for integer HOST-IDS in RUNTIME.
@@ -163,7 +193,8 @@ PLIST holds `:x', `:y', `:width', `:height', `:clip-top', `:clip-bottom' and
                (outer (etaf--seg-outer-node seg))
                (geo (or (and node (ebox-node-geometry node))
                         (and outer (not (eq outer node))
-                             (ebox-node-geometry outer)))))
+                             (ebox-node-geometry outer))
+                        (etaf--text-node-geometry runtime node))))
           (when geo
             (let* ((y (plist-get geo :y))
                    (h (max 1 (or (plist-get geo :height) 1)))

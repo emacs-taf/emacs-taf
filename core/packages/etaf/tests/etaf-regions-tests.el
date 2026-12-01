@@ -149,14 +149,18 @@
     (should-error (etaf-test-with-mount
                        (_runtime (etaf-node 'box (list :region region) (list "x"))))
                   :type 'etaf-renderer-error))
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (row (box :region '(:id a :key "x") :tab-index 0 "A")
-                                       (box :region '(:id b :key "x") :tab-index 0 "B"))))
-    (should-error (etaf-region-select runtime) :type 'etaf-renderer-error))
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (row (box :region '(:id a) :tab-index 0 "A")
-                                       (box :region '(:id a) :tab-index 0 "B"))))
-    (should-error (etaf-region-select runtime) :type 'etaf-renderer-error))
+  (should-error
+   (etaf-test-with-mount
+       (_runtime (etaf-view
+                  (row (box :region '(:id a :key "x") :tab-index 0 "A")
+                       (box :region '(:id b :key "x") :tab-index 0 "B")))))
+   :type 'etaf-renderer-error)
+  (should-error
+   (etaf-test-with-mount
+       (_runtime (etaf-view
+                  (row (box :region '(:id a) :tab-index 0 "A")
+                       (box :region '(:id a) :tab-index 0 "B")))))
+   :type 'etaf-renderer-error)
   (etaf-test-with-mount (runtime (etaf-view (column :region '(:id empty)
                                                     (box :ref 'plain "P"))))
     (should-error (etaf-region-focus 'missing runtime) :type 'etaf-event-error)

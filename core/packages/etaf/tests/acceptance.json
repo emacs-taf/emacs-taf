@@ -1352,6 +1352,31 @@
       "name": "etaf-keys-host-on-hover-updates-reactive-state",
       "file": "tests/etaf-keys-tests.el",
       "purpose": "Host `:on-hover' relays pointer entry and leave into reactive ETAF state without layout invalidation."
+    },
+    {
+      "name": "etaf-passthrough-yields-reserved-and-scoped-keys",
+      "file": "tests/etaf-keys-tests.el",
+      "purpose": "ETAF raw key passthrough sessions yield framework-reserved and Host `:keys' bindings to the session keymap and restore normal dispatch on end."
+    },
+    {
+      "name": "etaf-keys-multi-key-printing-sequences-and-modal-isolation",
+      "file": "tests/etaf-keys-tests.el",
+      "purpose": "Compiled scope keymaps support printing-key multi-key sequences such as `g g' while isolating modals with zero dead prefixes or background leakage."
+    },
+    {
+      "name": "etaf-keys-custom-entries-boundary-policy-and-transient-invariants",
+      "file": "tests/etaf-keys-tests.el",
+      "purpose": "Framework `defcustom' entry keys, `hold' vs `release' boundary crossing policy, and `etaf-transient-begin' C-g invariants work from one source of truth."
+    },
+    {
+      "name": "etaf-component-reactive-theme-plain-host-patch-and-large-prune",
+      "file": "tests/etaf-component-tests.el",
+      "purpose": "Plain-prop Hosts patched under a reactive theme retain theme reactivity and prune >100 observers with differential equivalence to a fresh mount."
+    },
+    {
+      "name": "etaf-gpu-renderer-options-and-graceful-fallback",
+      "file": "tests/etaf-gpu-tests.el",
+      "purpose": "Mount `:renderer' validates options, accepts GPU scene styles transparently, and degrades cleanly to the text renderer when GPU hardware is unavailable."
     }
   ]
 }

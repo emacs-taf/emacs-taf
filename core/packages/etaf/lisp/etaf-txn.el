@@ -46,7 +46,9 @@
   (rev 0) dirty changed app-changed new-instances updated-instances retired-instances
   (last-new-count 0) (last-updated-count 0) (last-retired-count 0)
   errors observer (event-depth 0) (next-operation-id 0) mount-id
-  fixed-viewport view (next-id 0) sticky viewport-ref display-ref keymap)
+  fixed-viewport view (next-id 0) sticky viewport-ref display-ref
+  keymap dismiss-handler renderer
+  (key-state 'navigation) key-session-map key-table key-cache-sig (key-ext-rev 0))
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))
   "Evaluation context of one Component instance: owner, Context and theme."

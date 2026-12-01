@@ -40,8 +40,9 @@ installs its catalog renderer unless a custom renderer is already set.")
       (if (symbolp command) (symbol-name command) "未命名操作"))))
 
 (defun etaf--help-map-entries (runtime seen)
-  "Return effective local map entries outside RUNTIME's Host keys in SEEN."
-  (let (entries)
+  "Return effective `current-local-map' entries outside RUNTIME's compiled keys."
+  (let ((reserved (etaf--keys-reserved-events))
+        entries)
     (cl-labels
         ((walk
           (map prefix parents)
@@ -62,7 +63,7 @@ installs its catalog renderer unless a custom renderer is already set.")
                     ((keymapp binding) (walk binding keys (cons map parents)))
                     ((and (commandp binding)
                           (not (member keys seen))
-                          (not (member keys etaf--keys-reserved-events))
+                          (not (member keys reserved))
                           (eq binding (key-binding keys t))
                           (not (memq binding '(ignore undefined self-insert-command))))
                      (push keys seen)
@@ -73,72 +74,62 @@ installs its catalog renderer unless a custom renderer is already set.")
                                  :source (format "%s" major-mode))
                            entries))))))
              map))))
-      (let ((active (current-active-maps t))
-            (maps (list (current-local-map))))
-        ;; Application emulation maps are gated by buffer-local state.
-        ;; Global minor modes (Winner, etc.) are not application help.
-        (dolist (source emulation-mode-map-alists)
-          (let ((alist (if (and (symbolp source) (boundp source))
-                           (symbol-value source) source)))
-            (when (listp alist)
-              (dolist (entry alist)
-                (when (and (consp entry)
-                           (or (and (symbolp source) (local-variable-p source))
-                               (and (symbolp (car entry))
-                                    (local-variable-p (car entry))))
-                           (memq (cdr entry) active))
-                  (push (cdr entry) maps))))))
-        (dolist (entry minor-mode-overriding-map-alist)
-          (when (memq (cdr entry) active) (push (cdr entry) maps)))
-        (dolist (map (delete-dups maps))
-          (when (and (keymapp map)
-                     (not (memq map (list ebox-buffer-mode-map
-                                           (etaf-runtime-keymap runtime)))))
-            (walk map [] nil)))))
+      (let ((local (current-local-map)))
+        (when (and (keymapp local)
+                   (not (memq local (list ebox-buffer-mode-map
+                                          (etaf-runtime-keymap runtime)))))
+          (walk local [] nil))))
     (nreverse entries)))
 
 (defun etaf-help-data (&optional runtime)
   "Return a read-only keyboard snapshot for mounted RUNTIME.
-RUNTIME defaults to the active or current-buffer Runtime.  The plist has
-:title and :scope strings, :groups, :notes and :controls.  Each group has
-:title, :source, :kind (application, framework or regions) and :entries;
-each entry has :key, :label, :source and optional :events (a key vector).
-Only effective labelled Host keys and effective local keymap commands are
-listed; nearer Host keys shadow outer keys even without a label.  Notes
-come from the scoped Hosts' :help strings.  Controls are readable names,
-not executable callbacks.  While help is open return its opening snapshot.
-The returned data is a defensive copy and contains no business callbacks."
+Consumes the single compiled binding table produced by `etaf-keys' so help
+always agrees with live key dispatch and `defcustom' configuration."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (with-current-buffer (etaf-runtime-buffer runtime)
     (if etaf--help-state
         (etaf--help-copy (plist-get etaf--help-state :data))
-      (let* ((chain (etaf--keys-chain runtime))
-             (entries (etaf--keys-entries runtime chain))
+      (etaf--keys-sync runtime)
+      (let* ((table (etaf-runtime-key-table runtime))
+             (chain (plist-get table :chain))
+             (boundary-p (plist-get table :boundary-p))
              (regions (etaf--regions-in-scope runtime))
              (current (etaf--regions-current runtime regions))
-             (title (or (etaf--keys-source-name runtime (car (last chain)))
+             (title (or (plist-get table :title)
                         (string-trim (buffer-name) "[ *]+" "[ *]+")))
              (scope (if current (etaf--regions-label current) title))
+             (sel-prefix (and (stringp etaf-key-region-select)
+                              (not (string-empty-p etaf-key-region-select))
+                              etaf-key-region-select))
              groups seen notes controls)
-        (dolist (item entries)
-          (let* ((entry (cdr item))
-                 (events (etaf--keys-event (car entry)))
-                 (source (or (etaf--keys-source-name runtime (car item)) title))
-                 (group (cl-find source groups :key (lambda (g) (plist-get g :source))
-                                 :test #'equal)))
-            (push events seen)
-            (when (nth 2 entry)
-              (unless group
-                (setq group (list :title (if (eq (car item) (car (last chain)))
-                                            "应用操作" "当前区域")
-                                  :source source :kind 'application :entries nil))
-                (setq groups (append groups (list group))))
-              (setf (plist-get group :entries)
-                    (append (plist-get group :entries)
-                            (list (list :key (key-description events) :events events
-                                        :label (nth 2 entry) :source source)))))))
-        ;; Buffer maps belong to the enclosing canvas, not a nested scope.
-        (unless (etaf--keys-boundary-p runtime (car (last chain)))
+        (dolist (entry (plist-get table :app-entries))
+          (unless (plist-get entry :shadowed-by)
+            (let* ((events (plist-get entry :events))
+                   (source (or (plist-get entry :source) title))
+                   (label (plist-get entry :label))
+                   (conflict (plist-get entry :conflict-note))
+                   (shown-label (if (and label conflict)
+                                    (format "%s（%s）" label conflict)
+                                  label))
+                   (group (cl-find source groups
+                                   :key (lambda (g) (plist-get g :source))
+                                   :test #'equal)))
+              (when events (push events seen))
+              (when shown-label
+                (unless group
+                  (setq group (list :title (if (eq (plist-get entry :kind) 'application)
+                                               "应用操作" "当前区域")
+                                    :source source :kind 'application :entries nil))
+                  (setq groups (append groups (list group))))
+                (setf (plist-get group :entries)
+                      (append (plist-get group :entries)
+                              (list (list :key (plist-get entry :key)
+                                          :events events
+                                          :label shown-label
+                                          :source source))))))))
+        ;; Genuine buffer-local major mode bindings & extension layers stay
+        ;; outside local/modal scope boundaries.
+        (unless boundary-p
           (when-let* ((local (etaf--help-map-entries runtime seen)))
             (let ((group (cl-find title groups :key (lambda (g) (plist-get g :source))
                                   :test #'equal)))
@@ -148,29 +139,16 @@ The returned data is a defensive copy and contains no business callbacks."
                 (setq groups (append groups
                                      (list (list :title "应用操作" :source title
                                                  :kind 'application :entries local)))))))
-          ;; Registered extension key layers whose bindings are not shadowed.
-          (when-let* ((ext-entries (etaf--keys-layer-help-entries runtime seen)))
+          (when-let* ((ext-entries (plist-get table :ext-entries)))
             (setq groups
                   (append groups
                           (list (list :title "扩展操作" :source "Extensions"
                                       :kind 'extension :entries ext-entries))))))
         (setq groups
-              (append
-               groups
-               (list
-                (list :title "通用导航" :source "ETAF" :kind 'framework
-                      :entries
-                      (mapcar (lambda (pair)
-                                (list :key (car pair) :label (cdr pair) :source "ETAF"))
-                              (append
-                               '(("Tab" . "下一个控件") ("Shift+Tab" . "上一个控件")
-                                 ("← ↑ ↓ →" . "方向导航"))
-                               (when (eq etaf-direction-scheme 'vim)
-                                 '(("h j k l" . "Vim 方向导航")))
-                               '(("M-g" . "选择区域") ("RET" . "激活当前控件")
-                                 ("Esc" . "退出当前一层") ("?" . "查看快捷键")
-                                 ("M-x etaf-palette" . "按名称执行命令"))))))))
-        (when regions
+              (append groups
+                      (list (list :title "通用导航" :source "ETAF" :kind 'framework
+                                  :entries (plist-get table :framework-entries)))))
+        (when (and regions sel-prefix)
           (setq groups
                 (append groups
                         (list
@@ -180,7 +158,9 @@ The returned data is a defensive copy and contains no business callbacks."
                                      (mapcar
                                       (lambda (region)
                                         (when-let* ((key (plist-get region :key)))
-                                          (list :key (format "M-g %c" (etaf--regions-key-char key))
+                                          (list :key (format "%s %c"
+                                                             sel-prefix
+                                                             (etaf--regions-key-char key))
                                                 :label (etaf--regions-label region)
                                                 :source title)))
                                       regions)))))))
@@ -231,14 +211,6 @@ is published before preparing help.  Return the app buffer."
              (state (list :data data :focus (etaf-focused-host-ref runtime)
                           :point (point) :window window
                           :start (and window (window-start window)))))
-        ;; Guard local-map command sequences as well as plain letters.
-        ;; The binders fall through again when help closes.
-        (dolist (group (plist-get data :groups))
-          (dolist (entry (plist-get group :entries))
-            (when-let* ((events (plist-get entry :events)))
-              (unless (and (> (length events) 1)
-                           (member (vector (aref events 0)) etaf--keys-printing-events))
-                (etaf--keys-define (etaf-runtime-keymap runtime) events)))))
         (setq etaf--help-state state)
         (condition-case err
             (progn
@@ -253,9 +225,11 @@ is published before preparing help.  Return the app buffer."
                (lambda ()
                  (funcall renderer data
                           (lambda () (etaf-help-close runtime))))
-               origin))
+               origin)
+              (etaf--keys-sync runtime t))
           ((error quit)
            (setq etaf--help-state nil)
+           (etaf--keys-sync runtime t)
            (goto-char (min (point-max) (plist-get state :point)))
            (when (and (window-live-p window)
                       (eq (window-buffer window) (current-buffer)))
@@ -276,6 +250,7 @@ and application state; native C-g is never repurposed as this command."
       (let ((state etaf--help-state))
         (etaf--runtime-set-surface runtime nil nil)
         (setq etaf--help-state nil)
+        (etaf--keys-sync runtime t)
         ;; An Escape or pointer callback is still inside the outer event
         ;; batch.  Restore only after removing the modal has been published;
         ;; otherwise focus still meets the old modal and its flush resets the

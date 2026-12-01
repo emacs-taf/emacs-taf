@@ -30,6 +30,7 @@ Ebox 的显示稳定通知把 `etaf-display-metrics` 与 Runtime 视口放在同
 | Component instance | Runtime | Scope、props、bindings、setup 结果、slots、生命周期钩子 |
 | Reactive source | `etaf-reactive` | 值、依赖边、阶段队列、Scope 所有权 |
 | Ebox node | Ebox | 计算后样式、几何、焦点/输入事实、合成行 |
+| GPU paint target | `etaf-gpu` | 独占 Ebox `:paint-target` 状态、增量场景 delta 缓存、软加载 `egfx` canvas 与滚动偏移 |
 | Data Controller | `etaf-data` | query、page、items、status、error、reconciliation state |
 
 Host segment 拥有作者声明的 Ebox 节点。fragment、expression、branch、list、slot、Component 和 root segment 组织子节点，或持有维护它们的 effect。只有多根输出或临时界面需要 Runtime 画布 wrapper；普通 Component 结构不会增加不可见的 Ebox wrapper。
@@ -102,19 +103,31 @@ text Host 只包含一个文本 payload。ETAF 校验 payload 并保存语义 Ho
 
 一个 run 里一格画布对应一个源字符。区间若还带着块尾换行，或带着标题中被折叠掉的前缀，范围就摊到不代表任何字符的格子上，此后每个光标位置都偏一个字符。因此条目测量 Host 的 text 叶子，不测量外层 box，因为 box bounds 还包含 padding、border 与行尾换行。run 区间是半开的：源偏移正好落在某个 run 的末端时，它是该 run 在本行的末尾位置；两段之间的画布位置则指向下一段的开头，这样在空行上编辑不会回退到上一块。
 
+### GPU 绘制目标后端
+
+`etaf-gpu` 是可选的独占式 Ebox `:paint-target` 后端（`:mode 'exclusive`），把排版完成的 Ebox 节点桥接到软加载的公开 `egfx` 场景接口。它保持对 `egfx` 的零 `Package-Requires` 硬依赖：挂载时按需通过 `(require 'egfx nil t)` 发现 `egfx`，且仅调用公开接口（`egfx-available-p`、`egfx-canvas`、`egfx-configure`、`egfx-close`、`egfx-measure-text`、`egfx-scene-apply`、`egfx-scene-stats`、`egfx-set-cursor`）。
+
+在 Ebox 侧，`etaf-gpu` 只消费公开 Ebox API：
+
+- **排版测量**：通过 Ebox 的 `:measure-fn` 注入 CoreText 文本宽度测量（调用 `egfx-measure-text` 并用 `ceiling` 向上取整），让折行与盒宽与原生 GPU 字形对齐。
+- **场景同步**：通过 `ebox-paint-node-info` 读取已提交的几何、样式、场景绘制属性、溢出、滚动偏移、段落、堆叠 run 与 overlay，在单次 `egfx-scene-apply` 批次内提交增量子树 delta。容器滚动与文档滚动只更新对应 Transform Group 的平移量，以 O(1) 完成滚动而不重建子项。
+- **指针与焦点集成**：将原生画布的点击、悬停与滚轮事件通过 `ebox-node-at-pixel`、`ebox-pointer-set-hover`、`ebox-pointer-activate` 与 `ebox-pointer-wheel` 回传给 Ebox，并用 `egfx-set-cursor` 同步系统指针光标；键盘分发继续归 Ebox 焦点与 `etaf-keys`（`:key-mode 'emacs`）。
+
+独占 GPU 挂载跳过 Emacs buffer 文本写入（`buffer-size == 0`），同时与文本挂载共用同一棵保留 Ebox 节点树与响应式 Runtime commit 路径。当 `egfx` 未加载或目标 frame 不具备图形 GPU 能力时，挂载选项解析会平滑降级回标准 buffer 文本渲染器。
+
 ## 7. 事件、焦点与输入
 
 事件通过已提交的 Host 引用进入。Runtime 把 Host ref 解析为保留 Ebox 节点和 handler 表，然后在 ETAF batch 内 dispatch 回调。press capture 回调沿已提交祖先 ref 运行。
 
-Ebox 负责原生定位、point 保持、焦点顺序、drag 跟踪和输入会话。ETAF 在校验 Runtime 与 Host 引用后，把 `etaf-activate`、`etaf-focus`、`etaf-focus-next`、`etaf-call-with-input` 和 `etaf-input-begin` 等公共操作转换为 Ebox 操作。键盘激活先把 point 恢复到真实焦点，再解析该节点的原生 keymap；激活转发也覆盖优先于 emulation map 的文本属性 keymap，不让偏移后的 point 选择另一个控件。指针激活保持点击目标；没有焦点时仍按 point 定位。
+Ebox 负责原生定位、point 保持、焦点顺序、drag 跟踪、纯指针命中 keymap（`:keyboard nil`）和输入会话。ETAF 以 `:keyboard-owner 'host` 挂载 Ebox，使 Ebox 不在 ETAF Runtime 内安装第二套键盘 emulation 层或高优先级 overlay；文本属性 keymap 只绑定指针事件（`mouse-1`、滚轮、拖拽），键盘分发统一归 `etaf-keys`。ETAF 在校验 Runtime 与 Host 引用后，把 `etaf-activate`、`etaf-focus`、`etaf-focus-next`、`etaf-call-with-input`、`etaf-input-begin` 和 `etaf-input-move-direction` 等公共操作转换为 Ebox 操作。键盘 `RET` / `SPC` 激活优先面向真实 Ebox 焦点（无焦点时回退到 point 处 Host），偏移后的 point 不会误触其他控件；指针激活保持点击目标。
 
-`ebox-input-begin` 在 Ebox 的隐藏编辑 buffer 中编辑 text Host 的值，使 Emacs 持有按键、point、selection 与 undo，同时 Host 保持自身布局。会话期间发布照常进行：组件在 `:on-change` 中把每个值同步到 ref，把同一个值发布回 Host 不产生任何效果。
+`ebox-input-begin` 在 Ebox 的隐藏编辑 buffer 中编辑 text Host 的值，使 Emacs 持有按键、point、selection 与 undo，同时 Host 保持自身布局。`etaf-input-move-direction` 委托 `ebox-input-move-direction` 沿绘制后的视觉软换行移动光标并保留横向 `goal-x`，返回 `'moved`、`'boundary` 或 `nil`，不再靠 `condition-case` 捕获异常探测边界。会话期间发布照常进行：组件在 `:on-change` 中把每个值同步到 ref，把同一个值发布回 Host 不产生任何效果。
 
-键盘输入由 `etaf-keys` 中的作用域按键层处理。每个 Runtime buffer 持有一个 emulation keymap，包含所有已提交 Host 在 `:keys` 中列出的事件；每个绑定是按键时才解析的 menu-item filter。解析从 Ebox 焦点（或 point）开始；起点不在最内层可见的 `:focus-scope modal` 节点内时改从该节点开始，然后由近及远遍历已提交的 Host 祖先，并在第一个 modal 或 `:key-scope local` Host 之后停止。第一个启用的条目胜出；否则应用框架默认值（Escape 交给最近的 `:on-dismiss`，`?` 打开只读帮助，方向键交给已聚焦 separator 或 slider 的 `:on-drag`），其余按键继续落到其他 keymap。这一遍历是唯一的向外按键传播；普通回调仍然不冒泡。方向键不再落到 Ebox：`etaf-direction` 先运行最近的 Host `:on-direction` 处理器，再步进已聚焦的 separator 或 slider，然后把 Ebox 的空间移动限制在当前区域，到边界时进入相邻区域的入口；Tab 分发给 `etaf-focus-next`／`etaf-focus-previous`。`etaf-set-direction-scheme` 在检查 Host 声明与区域提示的冲突后切换方向键与 Vim 映射。这些命令移动的焦点仍由 Ebox 拥有。焦点组、modal 限制和空间方向导航由 Ebox 负责，按键层本身从不移动焦点。键盘拖拽通过 `etaf-drag-step` 复用指针 `:on-drag` 路径，使 Behavior 只保留一种手势实现。
+键盘输入由 `etaf-keys` 的单槽位四态编译式 keymap（`navigation`、`editing`、`passthrough`、`transient`）统一处理。每个 Runtime buffer 最多只在 buffer-local `emulation-mode-map-alists` 占一个槽位，仅在焦点祖先链、按键状态、提交修订或 `defgroup etaf-keys` 配置变化时重编译。解析从 Ebox 焦点出发（非局部/模态边界内允许按 point 解析多窗格），若起点位于最内层可见 `:focus-scope 'modal` 之外则切入该模态，再由近及远遍历已提交的 Host 祖先并在第一个 `:focus-scope 'modal` 或 `:focus-scope 'local` 处停止。范围内编译 Host `:keys`（支持单键与 `g g` 等可打印多键序列，校验同表重复与前缀冲突）、扩展键层与框架默认绑定（`Escape` 交给最近的 `:on-dismiss` 或 Runtime 关闭处理器、`etaf-key-help-open`（`?`）从编译结果 `key-table` 单源生成帮助、`etaf-key-region-select`（`M-g`）区域跳转、方向键 / 可选 `C-n/p/b/f` / Vim `h/j/k/l` 走 `etaf-direction`、`Tab` / `S-Tab` 走焦点遍历），全栈绝不绑定 `C-g`，保证原生 `keyboard-quit` 随时生效。`etaf-direction-scheme` 为 `vim` 时，应用 `:keys` 冲突按 `etaf-key-vim-conflict-policy`（默认 `'app-wins`）裁决并在 `etaf-keys-effective-bindings` 与 `?` 帮助记录冲突说明，不再于挂载时报错。临时交互（hints、picker、扩展前缀、屏保）统一走 `etaf-transient-begin`。键盘拖拽通过 `etaf-drag-step` 复用指针 `:on-drag` 路径，使 Behavior 只保留一种手势实现。
 
-局部键盘边界从同一焦点／point 祖先链派生，不维护另一份应用模式状态。它同时限制关闭、方向处理器、区域邻接、帮助和命令面板控件。Tab、方向别名与首末键把该子树根交给 Ebox 导航，不复制排序或焦点算法。未绑定的打印键和无人处理的 Escape 在边界处停止。原生编辑保留自己的绑定，指针及显式焦点／区域跳转仍可离开局部边界。可见模态范围仍限制来自其外部的入口。
+局部键盘边界（`:focus-scope 'local`）从同一焦点祖先链派生，不维护另一份应用模式状态；仅 `:focus-scope 'modal` 透传给 Ebox 做焦点锁定。局部边界同时限制关闭、方向处理器、区域邻接、帮助和命令面板控件；Tab、方向别名与首末键把该子树根交给 Ebox 导航，不复制排序或焦点算法。未绑定的打印键和无人处理的 Escape 通过共享的 O(1) 父级隔离 keymap 在边界处停止。原生编辑保留自己的绑定，指针及显式焦点／区域跳转仍可离开局部边界；可见模态范围仍限制来自其外部的入口。
 
-区域导航是在作用域按键之上加的一层。`etaf-regions` 读取已提交的 `:region` 声明（稳定 id、名称、提示键、默认入口和声明的邻接关系），推导它们的 Host 祖先，记住每个区域最后被接受的焦点位置；没有声明的邻接关系时，用已提交几何解算方向邻接。`etaf-region-select`（Runtime buffer 中的 `M-g`）读取选择，`etaf-region-focus` 为应用键执行同样的跳转；焦点仍由 Ebox 拥有。
+区域导航是在作用域按键之上加的一层。`etaf-regions` 在挂载与提交阶段校验全 Runtime 唯一 `:id` 与各作用域边界内唯一提示 `:key`，推导已提交 `:region` 声明（稳定 id、名称、提示键、默认入口和声明的邻接关系）的 Host 祖先，记住每个区域最后被接受的焦点位置；没有声明的邻接关系时，用已提交几何解算方向邻接。`etaf-region-select`（`etaf-key-region-select`，默认 `M-g`）读取选择，`etaf-region-focus` 为应用键执行同样的跳转；焦点仍由 Ebox 拥有。
 
 ## 8. Data、Resource 与 reconciliation
 
@@ -148,6 +161,7 @@ Data Controller 拥有 query、pagination、item collection、selection、status
 6. **渲染无副作用。** 渲染和绑定求值不能写应用状态。写入属于事件、Action、watch、Effect、Data/Resource completion 或显式 batch。
 7. **Ebox 权威。** 布局、焦点、原生输入和 buffer 文本从 Ebox 查询。ETAF 暴露公共适配器，但不维护这些事实的平行副本。
 8. **公共边界。** 应用与目录 Component 只使用 ETAF 公共 API。`ebox-` 前缀调用保留在 ETAF 或 Ebox 拥有的包内。
+9. **独占 GPU 边界与平滑降级。** 独占 `etaf-gpu` 挂载跳过 buffer 文本写入（`buffer-size == 0`），在 Ebox 布局阶段使用 CoreText 宽度测量，通过软加载公开 `egfx` API 输出增量子树 delta 与 O(1) Transform Group 滚动并保持零 `Package-Requires` 硬依赖；当 `egfx` 或图形 frame 不可用时，平滑降级为标准 buffer 文本渲染器。
 
 ## 11. 设计理由
 

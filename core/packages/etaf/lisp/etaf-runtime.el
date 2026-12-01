@@ -27,9 +27,12 @@
 (require 'etaf-host-bridge)
 (require 'etaf-reconcile)
 (require 'etaf-presentation)
+(require 'etaf-gpu)
 
 (declare-function etaf--keys-install "etaf-keys" (runtime))
 (declare-function etaf--keys-uninstall "etaf-keys" (runtime))
+(declare-function etaf--keys-sync "etaf-keys" (runtime &optional force))
+(declare-function etaf--regions-check-runtime "etaf-regions" (runtime))
 
 ;;;; Root
 
@@ -98,10 +101,16 @@
                    (eq (ebox-node-parent desired) (etaf-runtime-wrapper runtime)))
           (ebox-node-remove desired))
         (when (buffer-live-p buffer)
-          (let ((viewport (etaf-runtime-fixed-viewport runtime)))
+          (let* ((viewport (etaf-runtime-fixed-viewport runtime))
+                 (backend (etaf--gpu-resolve-backend (etaf-runtime-renderer runtime)
+                                                     buffer))
+                 (pt (and backend (etaf--gpu-make-paint-target buffer backend))))
             ;; Root replacement preserves this Runtime's observation lifetime,
-            ;; including the new engine mount's first flush.
+            ;; including the new engine mount's first flush.  ETAF owns all
+            ;; keyboard dispatch for its buffers; Ebox keeps pointer/wheel maps.
             (ebox-mount buffer desired :width (car viewport) :height (cdr viewport)
+                        :keyboard-owner 'host
+                        :paint-target pt
                         :observer (and (etaf-runtime-observer runtime)
                                        #'etaf--runtime-forward-ebox-report))))
         (setf (etaf-runtime-mounted-root runtime) desired
@@ -128,11 +137,21 @@
         (app-changed (etaf-runtime-app-changed runtime)))
     (setf (etaf-runtime-app-changed runtime) nil)
     (when (etaf-runtime-changed runtime)
+      (etaf--regions-check-runtime runtime)
       (setf (etaf-runtime-changed runtime) nil)
       (ebox-flush)
       (cl-incf (etaf-runtime-rev runtime))
       (etaf--sticky-refresh runtime)
+      (etaf--keys-sync runtime)
       (setq did-commit t))
+    (unless did-commit
+      ;; Semantic-only Host updates (e.g. reactive `:keys', `:on-dismiss',
+      ;; `:focus-scope' or `:region') do not change Ebox nodes, so refresh
+      ;; region invariants and the compiled keymap without repainting.
+      (unless (equal (etaf--keys-signature runtime)
+                     (etaf-runtime-key-cache-sig runtime))
+        (etaf--regions-check-runtime runtime)
+        (etaf--keys-sync runtime)))
     (let ((mounted (etaf-runtime-new-instances runtime))
           (updated (etaf-runtime-updated-instances runtime))
           (retired (etaf-runtime-retired-instances runtime)))
@@ -242,6 +261,9 @@ only work committed before it remains."
                  (unless (or (null value)
                              (and (proper-list-p value) (zerop (% (length value) 2))))
                    (signal 'etaf-runtime-error (list "Invalid :meta" value))))
+                (:renderer
+                 (unless (memq value '(nil text auto gpu gpu-mock))
+                   (signal 'etaf-runtime-error (list "Invalid :renderer" value))))
                 (_ (signal 'etaf-runtime-error (list "Unknown mount option" key)))))
   options)
 
@@ -277,6 +299,7 @@ provide `:viewport-width' in pixels, `:viewport-height' in lines, `:observer'
                      :fixed-viewport (cons (plist-get options :viewport-width)
                                      (plist-get options :viewport-height))
                      :observer (plist-get options :observer)
+                     :renderer (plist-get options :renderer)
                      :view view))
            (root (etaf--seg-make :kind 'root :src view
                                  :ctx (etaf--root-ctx runtime))))
@@ -324,7 +347,8 @@ provide `:viewport-width' in pixels, `:viewport-height' in lines, `:observer'
       (when (etaf-runtime-observer runtime)
         (ebox-buffer-set-observer buffer #'etaf--runtime-forward-ebox-report))
       (when (plist-member options :meta)
-        (etaf--runtime-install-meta runtime (plist-get options :meta) t))
+        (etaf--runtime-install-meta runtime (plist-get options :meta) t)
+        (etaf--keys-sync runtime t))
       (etaf--run-runtime-hooks 'etaf-runtime-mount-functions runtime)
       buffer)))
 

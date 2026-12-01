@@ -208,13 +208,9 @@ QUIET, each later run records an update of CTX's Component instance."
                (signal 'etaf-renderer-error
                        (list ":focus-group must be vertical, horizontal, grid or nil"))))
             ((eq property :focus-scope)
-             (unless (memq value '(nil modal))
+             (unless (memq value '(nil local modal))
                (signal 'etaf-renderer-error
-                       (list ":focus-scope must be `modal' or nil"))))
-            ((eq property :key-scope)
-             (unless (memq value '(nil local))
-               (signal 'etaf-renderer-error
-                       (list ":key-scope must be `local' or nil"))))
+                       (list ":focus-scope must be `local', `modal' or nil"))))
             ((eq property :keys)
              (etaf--keys-validate value))
             ((eq property :help)
@@ -330,31 +326,16 @@ with only a reference or accessibility label remains part of its parent."
              do (push (cons (etaf--event-kind key) value) handlers))
     (nreverse handlers)))
 
-(defconst etaf--shadowable-activation-events '([32])
-  "Secondary activation events (SPC) that a Host's own `:keys' may shadow.
-RET (`[13]' / `[return]') stays bound in Ebox's activation keymap because
-`ebox-activate' reads `[13]' directly and `etaf-keys' already resolves
-RET precedence across the Host ancestry chain.")
-
-(defun etaf--shadowed-activation-events (keys)
-  "Return secondary activation events explicitly bound by Host KEYS."
-  (let (out)
-    (dolist (entry keys)
-      (when (and (consp entry) (or (stringp (car entry)) (vectorp (car entry))))
-        (let ((ev (etaf--keys-event (car entry))))
-          (when (member ev etaf--shadowable-activation-events)
-            (push ev out)))))
-    (delete-dups (nreverse out))))
-
-(defun etaf--activation-keymap (runtime host ref press drag lock edge &optional shadowed)
-  "Return HOST's activation keymap dispatching REF in RUNTIME.
-SHADOWED lists activation keyboard events that HOST's own `:keys' claims,
-so they pass through to ETAF's scoped keymap instead of Ebox activation."
-  (let ((key (list ref press drag lock edge shadowed))
+(defun etaf--activation-keymap (runtime host ref press drag lock edge)
+  "Return HOST's pointer-only Ebox keymap dispatching REF in RUNTIME.
+Keyboard activation (`RET', `SPC') is owned by ETAF's single keyboard layer so
+text-property keymaps never outrank scoped `:keys' or input sessions."
+  (let ((key (list ref press drag lock edge))
         (cached (etaf--host-keymap host)))
     (if (and cached (equal (car cached) key))
         (cdr cached)
       (let ((map (ebox-keymap-create
+                  :keyboard nil
                   :activate
                   (when press
                     (lambda () (etaf--dispatch-activation runtime ref)))
@@ -368,8 +349,6 @@ so they pass through to ETAF's scoped keymap instead of Ebox activation."
                           (etaf-dispatch-event runtime ref 'drag gesture t)))))
                   :drag-lock-modifier lock
                   :drag-edge edge)))
-        (dolist (ev shadowed)
-          (define-key map ev nil))
         (setf (etaf--host-keymap host) (cons key map))
         map))))
 
@@ -469,8 +448,8 @@ and the hover paint is lost."
 
 (defconst etaf--rejected-host-props
   '(:face :surface-properties :selector-attributes :selector-state
-    :ecss-scopes :ecss-scope-roots :interactions)
-  "Ebox metadata ETAF Hosts must not author directly.")
+    :ecss-scopes :ecss-scope-roots :interactions :key-scope)
+  "Ebox metadata and retired properties ETAF Hosts must not author directly.")
 
 (defconst etaf--affordance-props
   '(:help-echo :pointer :hover-style :hover-content :drag-lock-modifier
@@ -531,8 +510,10 @@ HOST and REF are non-nil for a mounted Host, which receives a keymap."
           (when value (push key result) (push value result)))
          ((eq key :role)
           (when value (push (cons "role" value) attributes)))
-         ((memq key '(:focus-group :focus-scope))
+         ((eq key :focus-group)
           (when value (push key result) (push value result)))
+         ((eq key :focus-scope)
+          (when (eq value 'modal) (push key result) (push value result)))
          ((etaf--aria-property-p key)
           (push (cons (etaf--attribute-name key) value) attributes))
          ((or (etaf--semantic-property-p key) (eq key :styles)) nil)
@@ -551,9 +532,7 @@ HOST and REF are non-nil for a mounted Host, which receives a keymap."
              (map (and runtime (or press drag) (not disabled)
                        (etaf--activation-keymap runtime host ref press drag
                                           (plist-get props :drag-lock-modifier)
-                                          (plist-get props :drag-edge)
-                                          (etaf--shadowed-activation-events
-                                           (plist-get props :keys))))))
+                                          (plist-get props :drag-edge)))))
         (when map (push :keymap result) (push map result))
         (when (plist-get props :tab-index)
           (push :tab-index result) (push (plist-get props :tab-index) result))
@@ -619,6 +598,16 @@ HOST and REF are non-nil for a mounted Host, which receives a keymap."
 Returns nil when HOST-REF is absent or has no committed layout spans."
   (when-let* ((node (etaf-runtime-host-node runtime host-ref)))
     (ebox-node-row-spans node)))
+
+(defun etaf-host-ref-geometry (runtime host-ref)
+  "Return the committed Ebox geometry plist of HOST-REF in RUNTIME, or nil.
+The plist carries `:x', `:y', `:width', and `:height' (pixels horizontally,
+rows vertically).  When HOST-REF names a text leaf without its own box
+geometry, returns its enclosing parent box's geometry."
+  (when-let* ((node (etaf-runtime-host-node runtime host-ref)))
+    (or (ebox-node-geometry node)
+        (when-let* ((parent (ebox-node-parent node)))
+          (ebox-node-geometry parent)))))
 
 (defun etaf-runtime-overlay-active-p (&optional runtime)
   "Return non-nil when RUNTIME has an active overlay, surface or modal backdrop.

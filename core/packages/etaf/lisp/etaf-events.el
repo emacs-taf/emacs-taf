@@ -36,6 +36,7 @@
 (declare-function etaf-runtime-host-node "etaf-host-bridge" (runtime ref))
 (declare-function etaf-runtime-node-host-ref "etaf-host-bridge" (runtime node))
 (declare-function etaf--keys-scope-root "etaf-keys" (runtime &optional from))
+(declare-function etaf--keys-set-state "etaf-keys" (runtime state &optional session-map))
 
 (define-error 'etaf-event-error "Invalid ETAF Event")
 
@@ -230,11 +231,23 @@ the Host is a no-op, so :on-change may write it to application state; another
 value replaces the session text.  A missing Host, an unmounted Runtime and a
 second session on the same buffer are errors."
   (setq runtime (etaf-runtime-require-mounted runtime))
-  (apply #'ebox-input-begin (etaf-runtime-buffer runtime)
-         (or (etaf-runtime-host-node runtime host-ref)
-             (signal 'etaf-event-error
-                     (list "No committed Host reference" host-ref)))
-         options))
+  (let* ((user-on-end (plist-get options :on-end))
+         (keymap (plist-get options :keymap))
+         (wrapped (plist-put
+                   (copy-sequence options)
+                   :on-end
+                   (lambda ()
+                     (when (etaf-runtime-mounted-p runtime)
+                       (etaf--keys-set-state runtime 'navigation))
+                     (when (functionp user-on-end)
+                       (funcall user-on-end)))))
+         (session (apply #'ebox-input-begin (etaf-runtime-buffer runtime)
+                         (or (etaf-runtime-host-node runtime host-ref)
+                             (signal 'etaf-event-error
+                                     (list "No committed Host reference" host-ref)))
+                         wrapped)))
+    (etaf--keys-set-state runtime 'editing keymap)
+    session))
 
 (defun etaf-input-text (session)
   "Return SESSION's current property-free value, or nil once it ended."
@@ -250,6 +263,57 @@ RUNTIME defaults to the Runtime in the current buffer."
   (let ((runtime (or runtime (etaf-current-runtime))))
     (when (and runtime (etaf-runtime-mounted-p runtime))
       (ebox-input-active-p (etaf-runtime-buffer runtime)))))
+
+;;;###autoload
+(defun etaf-input-move-direction (direction &optional runtime)
+  "Move the active input session caret in DIRECTION in mounted RUNTIME.
+DIRECTION is `left', `right', `up' or `down'.  Return `moved' when the caret
+moved inside the text, `boundary' at the text or visual row edge, or nil
+when no input session is active."
+  (let ((runtime (or runtime (etaf-current-runtime)
+                     (etaf-runtime-for-buffer (current-buffer)))))
+    (when (and runtime (etaf-runtime-mounted-p runtime))
+      (ebox-input-move-direction direction (etaf-runtime-buffer runtime)))))
+
+;;;###autoload
+(defun etaf-passthrough-begin (runtime host-ref &rest options)
+  "Begin a raw key passthrough session on mounted HOST-REF in RUNTIME.
+Return the session handle.  OPTIONS are those of `ebox-passthrough-begin':
+`:keymap' (required) receives raw key events while ETAF scoped keys and
+framework-reserved keys yield; `:on-leave' runs when a subsequent pointer
+event lands outside HOST-REF's painted box; `:on-end' receives the teardown
+reason (`manual', `target-unavailable' or `unmount').  Signals
+`etaf-event-error' when HOST-REF is not committed, or `ebox-input-error' on
+invalid options or a conflicting session."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (let* ((user-on-end (plist-get options :on-end))
+         (keymap (plist-get options :keymap))
+         (wrapped (plist-put
+                   (copy-sequence options)
+                   :on-end
+                   (lambda (reason)
+                     (when (etaf-runtime-mounted-p runtime)
+                       (etaf--keys-set-state runtime 'navigation))
+                     (when (functionp user-on-end)
+                       (funcall user-on-end reason)))))
+         (session (apply #'ebox-passthrough-begin (etaf-runtime-buffer runtime)
+                         (or (etaf-runtime-host-node runtime host-ref)
+                             (signal 'etaf-event-error
+                                     (list "No committed Host reference" host-ref)))
+                         wrapped)))
+    (etaf--keys-set-state runtime 'passthrough keymap)
+    session))
+
+(defun etaf-passthrough-end (session)
+  "End passthrough SESSION and return t, or nil when already ended."
+  (ebox-passthrough-end session))
+
+(defun etaf-passthrough-active-p (&optional runtime)
+  "Return RUNTIME's active passthrough session, or nil.
+RUNTIME defaults to the Runtime in the current buffer."
+  (let ((runtime (or runtime (etaf-current-runtime))))
+    (when (and runtime (etaf-runtime-mounted-p runtime))
+      (ebox-passthrough-active-p (etaf-runtime-buffer runtime)))))
 
 (defun etaf-input-edit-command-add (command)
   "Add COMMAND to the commands that edit a native input session's text.
@@ -377,36 +441,52 @@ or its bottom with the last line instead."
   (ebox-node-scroll-into-view (etaf--scroll-node runtime host-ref) align)
   host-ref)
 
+(defun etaf--activation-target (runtime start-ref)
+  "Return the nearest enabled `:on-press' Host from START-REF.
+Stops at a disabled Host, a callbackless interaction boundary, or a focus/key
+scope wall so activation never leaks past a control boundary into an ancestor."
+  (when start-ref
+    (catch 'found
+      (dolist (ref (cons start-ref (etaf-runtime-host-ancestor-refs runtime start-ref)))
+        (let ((props (etaf-runtime-host-props-for runtime ref)))
+          (cond
+           ((plist-get props :disabled)
+            (throw 'found nil))
+           ((etaf--event-handler runtime ref 'press)
+            (throw 'found ref))
+           ((or (etaf--interaction-boundary-p props)
+                (memq (plist-get props :focus-scope) '(local modal)))
+            (throw 'found nil)))))
+      nil)))
+
 (defun etaf--dispatch-activation (runtime host-ref)
   "Dispatch an enabled committed HOST-REF activation in RUNTIME."
-  (let ((focused (and (not (mouse-event-p last-input-event))
-                      (etaf-focused-host-ref runtime))))
-    ;; Text-property keymaps can precede the Runtime's emulation map.  If
-    ;; point drifted onto another control, reenter native activation at the
-    ;; live focus.  At its restored position the engine resolves inherited
-    ;; keymaps normally, including callbackless and disabled boundaries.
-    (if (and focused
-             (not (eql (point) (etaf-host-ref-position runtime focused))))
-        (etaf-activate runtime)
-      (if (and (not (plist-get (etaf-runtime-host-props-for runtime host-ref) :disabled))
-               (etaf--event-handler runtime host-ref 'press))
-          (etaf-dispatch-event runtime host-ref 'press)
-        (user-error "No interactive ETAF Host at point")))))
+  (if (and (not (plist-get (etaf-runtime-host-props-for runtime host-ref) :disabled))
+           (etaf--event-handler runtime host-ref 'press))
+      (etaf-dispatch-event runtime host-ref 'press)
+    (user-error "No interactive ETAF Host at point")))
 
 ;;;###autoload
 (defun etaf-activate (&optional runtime)
-  "Dispatch `press' for the focused Host, or the interaction boundary at point.
+  "Dispatch `press' for the focused Host, or the pressable Host at point.
 
 RUNTIME is the mounted Runtime to activate, or nil for the current buffer.
-Live focus wins even when publication or inspection displaced point."
+Live focus wins even when publication or inspection displaced point; when no
+Host is focused, resolves explicit or generated Host references at point."
   (interactive)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (with-current-buffer (etaf-runtime-buffer runtime)
-    ;; Publication and inspection may move point without changing focus.
-    ;; Restore its live position before entering the engine's native keymap.
-    (when-let* ((ref (etaf-focused-host-ref runtime)))
-      (etaf-focus runtime ref))
-    (ebox-activate)))
+    (let* ((focused (etaf-focused-host-ref runtime))
+           (start (if focused
+                      (progn
+                        (etaf-focus runtime focused)
+                        focused)
+                    (when-let* ((node (ebox-node-at (point) (current-buffer))))
+                      (etaf-runtime-node-host-ref runtime node))))
+           (target (etaf--activation-target runtime start)))
+      (if target
+          (etaf--dispatch-activation runtime target)
+        (user-error "No interactive ETAF Host at point")))))
 
 ;;;###autoload
 (defun etaf-focus (&optional runtime host-ref)

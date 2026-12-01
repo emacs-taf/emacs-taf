@@ -155,7 +155,8 @@ the buffer alive."
 
 ;;;###autoload
 (cl-defun etaf-app-open (name view &key state on-fit on-close background foreground
-                              (cursor 'inherit) mode-line (display t) mount-options meta)
+                              (cursor 'inherit) mode-line (display t) mount-options meta
+                              renderer)
   "Open VIEW as the application buffer NAME and return the buffer.
 An open application of the same NAME closes first, running its ON-CLOSE.
 The buffer gets canvas display settings, then shows through DISPLAY: t
@@ -218,7 +219,10 @@ closes, the buffer is killed and the error propagates."
                                   mount-options))
                    (options (if (and meta (not (plist-member raw-options :meta)))
                                 (append (copy-sequence raw-options) (list :meta meta))
-                              raw-options)))
+                              raw-options))
+                   (options (if (and renderer (not (plist-member options :renderer)))
+                                (append (copy-sequence options) (list :renderer renderer))
+                              options)))
               (etaf-mount buffer view options)
               ;; Hiding the mode line gives the window one more row, but its
               ;; cached geometry keeps the old body height until Emacs

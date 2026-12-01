@@ -93,7 +93,7 @@ lowering for its :src, :columns, :rows, :adapter and :inset properties.")
   '(:class :id :role :disabled :tab-index :ref :use :translate
     :help-echo :pointer :hover-style :hover-content :drag-lock-modifier
     :drag-edge :hover-group :sticky :keys :help :focus-group :focus-scope
-    :key-scope :region :on-direction)
+    :region :on-direction)
   "ETAF Host metadata outside the Ebox style schema.")
 
 (defun etaf--aria-property-p (property)
