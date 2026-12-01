@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workspace_layout
 
-POLICY_VERSION = 16
+POLICY_VERSION = 17
 DOC_NAMES = {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md',
              'AGENTS.md', 'docs/manual.md', 'docs/manual.zh-CN.md',
              'docs/architecture.md', 'docs/architecture.zh-CN.md',
@@ -418,6 +418,7 @@ def check(root, files=None, notices=None):
                 rel_ref = m.group(1)
                 if (root / rel_ref).exists():
                     fail(f, f'runtime Lisp must not reference dev-only {rel_ref}; move runtime assets to backends/ or a shipped resource directory')
+            errors.extend(_elisp_portability_errors(f, el_text))
         if re.search(r'(^|/)(?:\.DS_Store|[^/]+\.(?:elc|eln|pyc|o|so|dylib|dll))$', f) or 'target' in parts or '__pycache__' in parts:
             fail(f, 'generated artifact must not be tracked')
         if len(parts)==1 and f.endswith('.el') and any(x in f for x in ['benchmark','-tests','-demo','-showcase']):
@@ -711,7 +712,196 @@ MAX_TRACKED_BLOB_BYTES = 512 * 1024
 MAX_TRACKED_FILE_BYTES = 2 * 1024 * 1024
 REQUIRED_RUNTIME_DIRS = ('docs', 'backends', 'dictionaries', 'book')
 ELISP_COMMENT_OR_STRING = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*')
+ELISP_NON_CODE = re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*|\?\\?.')
 RUNTIME_DEV_REF = re.compile(r'"((?:scripts|tests|benchmarks|media|design)/[^"\s\\]+)"')
+
+# Emacs 29 `cl-defstruct' generates slot-accessor docstrings of the exact form:
+#   Access slot "<slot>" of `<struct>' struct CL-X.
+# whose width is 33 + len(struct) + len(slot).  Emacs 30+ shortened `CL-X' to
+# `X', hiding >80-column warnings on local Emacs 30/31 until Emacs 29 CI fails.
+EMACS29_CL_STRUCT_ACCESSOR_OVERHEAD = 33
+EMACS29_DOCSTRING_MAX_COLUMN = 80
+
+# C primitives compiled only under `#ifdef HAVE_WINDOW_SYSTEM' (absent in
+# headless `--without-x' / `--without-ns' CI builds).  Calling them without
+# `declare-function' or an `fboundp' guard compiles cleanly on local GUI Emacs
+# but breaks headless package installation gates with byte-compile warnings.
+GUI_ONLY_C_PRIMITIVES = {
+    'font-info': ('font.c', '(name &optional frame)'),
+    'font-face-attributes': ('font.c', '(font &optional frame)'),
+    'x-list-fonts': ('font.c', '(pattern &optional face frame maximum width)'),
+    'x-family-fonts': ('font.c', '(&optional family frame)'),
+    'image-size': ('image.c', '(spec &optional pixels frame)'),
+    'image-flush': ('image.c', '(spec &optional frame)'),
+    'clear-image-cache': ('image.c', '(&optional filter)'),
+    'image-mask-p': ('image.c', '(spec &optional frame)'),
+    'image-transforms-p': ('image.c', '(&optional frame)'),
+    'image-metadata': ('image.c', '(spec &optional frame)'),
+    'x-display-pixel-width': ('xfns.c', '(&optional terminal)'),
+    'x-display-pixel-height': ('xfns.c', '(&optional terminal)'),
+    'x-display-mm-width': ('xfns.c', '(&optional terminal)'),
+    'x-display-mm-height': ('xfns.c', '(&optional terminal)'),
+    'x-show-tip': ('xfns.c', '(string &optional frame parms timeout dx dy)'),
+    'x-hide-tip': ('xfns.c', '()'),
+    'ns-do-applescript': ('nsfns.m', '(script)'),
+    'w32-shell-execute': ('w32fns.c', '(operation document &optional parameters show-flag)'),
+}
+GUI_C_CALL_RE = re.compile(
+    r"(?:\(|#')("
+    + '|'.join(re.escape(name) for name in sorted(GUI_ONLY_C_PRIMITIVES, key=len, reverse=True))
+    + r')(?=[\s)])'
+)
+DECLARE_FUNCTION_RE = re.compile(r'\(declare-function\s+([^\s()]+)')
+FBOUNDP_RE = re.compile(r"\(fboundp\s+(?:'|\(quote\s+)([^\s()]+)\)?\)")
+
+
+def _skip_elisp_ws_and_comments(text, pos):
+    n = len(text)
+    while pos < n:
+        ch = text[pos]
+        if ch in ' \t\r\n\f':
+            pos += 1
+        elif ch == ';':
+            nl = text.find('\n', pos)
+            pos = n if nl == -1 else nl + 1
+        else:
+            break
+    return pos
+
+
+def _read_elisp_datum(text, pos):
+    """Read one Elisp token or list span from TEXT at POS; return (kind, val, next_pos)."""
+    n = len(text)
+    pos = _skip_elisp_ws_and_comments(text, pos)
+    if pos >= n:
+        return None, None, n
+    ch = text[pos]
+    if ch == ')':
+        return ')', ')', pos + 1
+    if ch == '"':
+        i = pos + 1
+        while i < n:
+            if text[i] == '\\':
+                i += 2
+            elif text[i] == '"':
+                return 'string', text[pos + 1:i], i + 1
+            else:
+                i += 1
+        return 'string', text[pos + 1:], n
+    if ch == '(':
+        depth = 1
+        i = pos + 1
+        while i < n and depth > 0:
+            c = text[i]
+            if c == ';':
+                nl = text.find('\n', i)
+                i = n if nl == -1 else nl + 1
+            elif c == '"':
+                i += 1
+                while i < n:
+                    if text[i] == '\\':
+                        i += 2
+                    elif text[i] == '"':
+                        i += 1
+                        break
+                    else:
+                        i += 1
+            elif c == '?':
+                i += 3 if (i + 1 < n and text[i + 1] == '\\') else 2
+            elif c == '(':
+                depth += 1
+                i += 1
+            elif c == ')':
+                depth -= 1
+                i += 1
+            else:
+                i += 1
+        return 'list', text[pos:i], i
+    if ch == '?':
+        end = pos + (3 if (pos + 1 < n and text[pos + 1] == '\\') else 2)
+        return 'atom', text[pos:end], min(end, n)
+    i = pos
+    while i < n and text[i] not in ' \t\r\n\f()";':
+        if text[i] == '\\' and i + 1 < n:
+            i += 2
+        else:
+            i += 1
+    return 'atom', text[pos:i], i
+
+
+def _iter_cl_defstruct_slots(text):
+    """Yield (lineno, struct_name, slot_name) for every `(cl-defstruct ...)' in TEXT."""
+    pos = 0
+    n = len(text)
+    while pos < n:
+        kind, val, nxt = _read_elisp_datum(text, pos)
+        if kind is None:
+            break
+        if kind == 'list' and re.match(r'\(cl-defstruct(?:\s|$)', val):
+            form_start = text.find('(', pos)
+            lineno = text.count('\n', 0, form_start) + 1
+            inner = val[1:-1] if val.endswith(')') else val[1:]
+            p = 0
+            _, head_op, p = _read_elisp_datum(inner, p)
+            if head_op == 'cl-defstruct':
+                hkind, hval, p = _read_elisp_datum(inner, p)
+                if hkind == 'atom' and hval:
+                    sname = hval
+                elif hkind == 'list' and hval.startswith('('):
+                    skind, sval, _ = _read_elisp_datum(hval[1:-1], 0)
+                    sname = sval if skind == 'atom' else None
+                else:
+                    sname = None
+                if sname:
+                    first = True
+                    while p < len(inner):
+                        skind, sval, p = _read_elisp_datum(inner, p)
+                        if skind is None or skind == ')':
+                            break
+                        if first and skind == 'string':
+                            first = False
+                            continue
+                        first = False
+                        if skind == 'atom' and sval and not sval.startswith(':'):
+                            yield lineno, sname, sval
+                        elif skind == 'list' and sval.startswith('('):
+                            akind, aval, _ = _read_elisp_datum(sval[1:-1], 0)
+                            if akind == 'atom' and aval and not aval.startswith(':'):
+                                yield lineno, sname, aval
+        pos = nxt
+
+
+def _elisp_portability_errors(rel_path, text):
+    """Return CI-parity Emacs 29 and headless byte-compile portability errors."""
+    errors = []
+    # 1. Emacs 29 `cl-defstruct' slot-accessor docstring width <= 80.
+    for lineno, sname, slot in _iter_cl_defstruct_slots(text):
+        width = EMACS29_CL_STRUCT_ACCESSOR_OVERHEAD + len(sname) + len(slot)
+        if width > EMACS29_DOCSTRING_MAX_COLUMN:
+            errors.append(
+                f'{rel_path}:{lineno}: cl-defstruct `{sname}` slot `{slot}` produces a '
+                f'{width}-char Emacs 29 accessor docstring (> {EMACS29_DOCSTRING_MAX_COLUMN}); '
+                f'shorten struct name (keeping :conc-name) or slot name'
+            )
+
+    # 2. GUI-only C primitives must be declared or guarded with `fboundp' so
+    # headless (`--without-x' / `--without-ns') Emacs builds compile cleanly.
+    stripped = ELISP_NON_CODE.sub(lambda m: '\n' * m.group(0).count('\n'), text)
+    declared = set(DECLARE_FUNCTION_RE.findall(stripped))
+    fbound = set(FBOUNDP_RE.findall(stripped))
+    seen = set()
+    for match in GUI_C_CALL_RE.finditer(stripped):
+        fn = match.group(1)
+        if fn in declared or fn in fbound or fn in seen:
+            continue
+        seen.add(fn)
+        lineno = stripped.count('\n', 0, match.start()) + 1
+        cfile, arglist = GUI_ONLY_C_PRIMITIVES[fn]
+        errors.append(
+            f'{rel_path}:{lineno}: GUI-only C primitive `{fn}` breaks headless Emacs builds; '
+            f'add `(declare-function {fn} "{cfile}" {arglist})\' and guard with `fboundp\''
+        )
+    return errors
 
 
 def _dir_has_media(directory):

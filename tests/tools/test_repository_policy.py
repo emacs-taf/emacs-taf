@@ -672,5 +672,56 @@ class PolicyTests(unittest.TestCase):
             p.write_text(body)
         self.assertEqual([], POLICY.check(db_root))
 
+    def test_elisp_portability_rejects_emacs29_wide_cl_defstruct_slots(self):
+        bad_src = (
+            ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
+            '(cl-defstruct (etaf-animated-image--instance\n'
+            '               (:constructor etaf-animated-image--instance--make))\n'
+            '  "Mounted state."\n'
+            '  stream-paused-for-vis\n'
+            '  (stream-exact-size-p nil)\n'
+            '  handle)\n'
+        )
+        errs = POLICY._elisp_portability_errors('lisp/demo.el', bad_src)
+        self.assertEqual(2, len(errs))
+        self.assertTrue(any('stream-paused-for-vis' in e and '83-char' in e for e in errs))
+        self.assertTrue(any('stream-exact-size-p' in e and '81-char' in e for e in errs))
+
+        good_src = (
+            ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
+            '(cl-defstruct (etaf-anim--inst\n'
+            '               (:conc-name etaf-animated-image--instance-)\n'
+            '               (:constructor etaf-animated-image--instance--make)\n'
+            '               (:predicate etaf-animated-image--instance-p)\n'
+            '               (:copier nil))\n'
+            '  "Mounted state."\n'
+            '  stream-paused-for-vis\n'
+            '  (stream-exact-size-p nil)\n'
+            '  handle)\n'
+        )
+        self.assertEqual([], POLICY._elisp_portability_errors('lisp/demo.el', good_src))
+
+    def test_elisp_portability_rejects_undeclared_gui_c_primitives(self):
+        bad_src = (
+            ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
+            '(defun demo-probe (df img)\n'
+            '  (list (font-info df) (image-size img t)))\n'
+        )
+        errs = POLICY._elisp_portability_errors('lisp/demo.el', bad_src)
+        self.assertEqual(2, len(errs))
+        self.assertTrue(any('`font-info`' in e and 'font.c' in e for e in errs))
+        self.assertTrue(any('`image-size`' in e and 'image.c' in e for e in errs))
+
+        good_src = (
+            ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
+            '(declare-function font-info "font.c" (name &optional frame))\n'
+            '(defun demo-probe (df img)\n'
+            '  "; (x-list-fonts) in string and comment"\n'
+            '  ;; (clear-image-cache) in comment\n'
+            '  (list (and (fboundp \'font-info) (font-info df))\n'
+            '        (and (fboundp \'image-size) (image-size img t))))\n'
+        )
+        self.assertEqual([], POLICY._elisp_portability_errors('lisp/demo.el', good_src))
+
 
 if __name__ == '__main__':unittest.main()
