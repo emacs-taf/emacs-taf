@@ -197,8 +197,13 @@ partial evidence and exports only `archive-contents`, a public manifest and its
 listed source tarballs. Reports are local evidence, not signatures; this gate
 alone does not certify other Emacs versions, platforms or GUI behavior.
 
-The root's `Package installation` workflow defines batch checks
-for Emacs 29.1 and 30.2 on Linux, macOS and Windows. It checks out the
+The root's `Package installation` workflow defines tiered batch checks
+across Linux, macOS and Windows on Emacs 29.1 and 30.2. On code pushes
+and pull requests (ignoring docs-only, media, design and site changes,
+with superseded branch runs cancelled automatically), it runs the fast
+core matrix (`ubuntu-latest / Emacs 29.1` and `windows-latest / Emacs 30.2`);
+on its daily schedule and manual `workflow_dispatch` (`matrix=full`, the
+pre-release default), it runs all six OS × Emacs cells. It checks out the
 monorepo with full history and builds every package from the pushed commit, then verifies all targets
 through the installer entry without source load paths. A workflow runs only
 where the checkout is hosted with a configured Actions runner. It first prefetches

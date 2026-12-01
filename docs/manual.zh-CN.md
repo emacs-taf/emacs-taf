@@ -89,7 +89,7 @@ python3 scripts/package-release.py sync-requires --changed-only --write
 
 `package-release.py stage --directory DIR --output NEW` 是发布器调用的本地门禁。它要求封口工作区清单与记录的包版本一致，验证器、安装探针和清单摘要仍有效，并在同一记录的 Emacs/平台上完成全部目标的安装入口验证。局部证据会被拒绝；输出只含 `archive-contents`、公开清单及其中列出的源码 tar 包。报告是本地验证证据，不是签名；此门禁本身不认证其他 Emacs 版本、平台或 GUI 行为。
 
-根仓库的 `Package installation` 工作流定义 Linux、macOS、Windows 上 Emacs 29.1 和 30.2 的批处理矩阵。它以完整历史检出单仓，从推送的提交构建每个包，然后在无源码加载路径的环境中验证所有目标的安装入口；工作流只在检出托管处配置了 Actions runner 时运行。矩阵中的失败不能忽略。成功作业仅把机器可读清单和安装报告保留为 CI 附件，不部署包、不上传安装日志。发布前须检查对应发布提交上的每一个作业。工作流文件本身不是通过证据，这些批处理检查也不认证 GUI 行为或本机使用的不同开发构建。
+根仓库的 `Package installation` 工作流定义分层批处理安装矩阵：代码 `push` 与 PR（自动忽略纯文档、媒体、设计与站点改动，且新推送自动取消同分支过期运行）执行快速核心矩阵（`ubuntu-latest / Emacs 29.1` 与 `windows-latest / Emacs 30.2`）；每日定时与发版前手动 `workflow_dispatch`（默认 `matrix=full`）执行 Linux、macOS、Windows × Emacs 29.1 / 30.2 全部 6 格矩阵。它以完整历史检出单仓，从推送的提交构建每个包，然后在无源码加载路径的环境中验证所有目标的安装入口；工作流只在检出托管处配置了 Actions runner 时运行。矩阵中的失败不能忽略。成功作业仅把机器可读清单和安装报告保留为 CI 附件，不部署包、不上传安装日志。发布前须运行完整 6 格矩阵并检查对应发布提交上的每一个作业。工作流文件本身不是通过证据，这些批处理检查也不认证 GUI 行为或本机使用的不同开发构建。
 
 只在 POSIX 上通过会掩盖两类失败：遍历目录的工具里路径风格比较错误（Windows 上的 `Path` 不等于 `PurePosixPath`），以及已安装包的 autoload 文件通过宿主的 `load-path` 而不是包自身根目录解析。Windows 格子是这两类问题的平台证据；格子失败时读日志，不要只看退出码猜。
 

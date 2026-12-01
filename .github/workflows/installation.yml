@@ -1,15 +1,65 @@
 name: Package installation
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'media/**'
+      - 'design/**'
+      - '**/site/**'
+      - '.github/labeler.yml'
+      - '.github/workflows/labeler.yml'
+      - '.github/workflows/project.yml'
+      - '.github/workflows/affected-tests.yml'
+      - '.github/workflows/native-modules.yml'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'media/**'
+      - 'design/**'
+      - '**/site/**'
+      - '.github/labeler.yml'
+      - '.github/workflows/labeler.yml'
+      - '.github/workflows/project.yml'
+      - '.github/workflows/affected-tests.yml'
+      - '.github/workflows/native-modules.yml'
+  schedule:
+    # Daily full 3-OS x 2-Emacs matrix sweep (UTC 03:45).
+    - cron: '45 3 * * *'
+  workflow_dispatch:
+    inputs:
+      matrix:
+        description: 'Matrix scope: full (all 6 OS x Emacs cells) or fast (Ubuntu 29.1 + Windows 30.2)'
+        type: choice
+        default: full
+        options:
+          - full
+          - fast
 permissions:
   contents: read
+concurrency:
+  group: package-installation-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 jobs:
   prepare-archives:
     name: Prefetch standard archives
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
     env:
       PYTHONUTF8: '1'
     steps:
+      - name: Select installation matrix scope
+        id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.matrix }}" != "fast" ]; }; then
+            echo 'matrix={"include":[{"os":"ubuntu-latest","emacs":"29.1"},{"os":"ubuntu-latest","emacs":"30.2"},{"os":"macos-latest","emacs":"29.1"},{"os":"macos-latest","emacs":"30.2"},{"os":"windows-latest","emacs":"29.1"},{"os":"windows-latest","emacs":"30.2"}]}' >> "${GITHUB_OUTPUT}"
+          else
+            echo 'matrix={"include":[{"os":"ubuntu-latest","emacs":"29.1"},{"os":"windows-latest","emacs":"30.2"}]}' >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
@@ -43,9 +93,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        emacs: ['29.1', '30.2']
+      matrix: ${{ fromJSON(needs.prepare-archives.outputs.matrix) }}
     env:
       PYTHONUTF8: '1'
     steps:
