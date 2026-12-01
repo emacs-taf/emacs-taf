@@ -400,6 +400,7 @@ binary is loaded, while `module-load' does not record into `load-history'."
         (feature (intern-soft module))
         (prefix (concat module "-")))
     (or (member module etaf-install--native-loaded-modules)
+        (and (equal module "egfx-core") (fboundp 'egfx--native-version))
         (cl-some (lambda (entry)
                    (let ((file (car entry)))
                      (and (stringp file)

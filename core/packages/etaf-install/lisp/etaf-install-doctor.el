@@ -241,7 +241,7 @@
           (list (list "Native Lisp compilation"
                       (and (fboundp 'native-comp-available-p) (native-comp-available-p))
                       "Byte compilation works without it; a native-comp capable Emacs can improve speed."))))
-    (if (fboundp doctor-fn)
+    (if (and (not (eq package 'egfx)) (fboundp doctor-fn))
         (let ((facts (funcall doctor-fn)))
           (setq required (append required (mapcar #'etaf-install--enrich-fact
                                                   (plist-get facts :required)))
@@ -275,6 +275,18 @@
                   (and (fboundp 'sqlite-available-p) (sqlite-available-p))
                   "Use an Emacs build with SQLite support; installing the sqlite3 executable is not sufficient.")
             required))
+    (when (memq package '(egfx etaf-media etaf-ui etaf-gamekit
+                               etaf-video-player etaf-ncm etaf-bili etaf-youtube))
+      (let* ((has-egfx (require 'egfx nil t))
+             (caps (and has-egfx (fboundp 'egfx-capabilities)
+                        (ignore-errors (egfx-capabilities))))
+             (gpu-ok (and caps (plist-get caps :native-module-loaded)
+                          (plist-get caps :gpu-api))))
+        (push (list "egfx native GPU" (and gpu-ok t)
+                    (if has-egfx
+                        "Build or install the optional egfx-core native module for hardware-accelerated GPU layers; fallback backends still work."
+                      "Optional egfx package enables hardware-accelerated GPU video, shader, chart and vector surfaces."))
+              optional)))
     (unless (eq package 'ekp)
       (push (list "Graphical display" (display-graphic-p)
                   "Terminal rendering is available, but graphical images require a graphical Emacs frame.")

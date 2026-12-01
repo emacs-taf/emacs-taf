@@ -39,6 +39,8 @@ Emacs TAF 生态的官方安装入口。`etaf-install` 构建在 Emacs 内置 `p
 (require 'package)
 (add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/") t)
 (package-initialize)
+(unless (package-installed-p 'etaf-install)
+  (package-refresh-contents))
 
 ;; 首次启动自动安装缺失目标及其预编译原生模块；
 ;; 全部已装时零联网、不拖慢启动。

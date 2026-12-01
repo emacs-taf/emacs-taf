@@ -39,6 +39,8 @@ Because `https://etaf.top/packages/` is a standard ELPA archive, you can declare
 (require 'package)
 (add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/") t)
 (package-initialize)
+(unless (package-installed-p 'etaf-install)
+  (package-refresh-contents))
 
 ;; Install missing ETAF targets and their prebuilt native modules once.
 ;; Performs zero network requests on subsequent startups when all are installed.
