@@ -109,8 +109,8 @@ text Host 只包含一个文本 payload。ETAF 校验 payload 并保存语义 Ho
 
 在 Ebox 侧，`etaf-gpu` 只消费公开 Ebox API：
 
-- **排版测量**：通过 Ebox 的 `:measure-fn` 注入 CoreText 文本宽度测量（调用 `egfx-measure-text` 并用 `ceiling` 向上取整），让折行与盒宽与原生 GPU 字形对齐。
-- **场景同步**：通过 `ebox-paint-node-info` 读取已提交的几何、样式、场景绘制属性、溢出、滚动偏移、段落、堆叠 run 与 overlay，在单次 `egfx-scene-apply` 批次内提交增量子树 delta。容器滚动与文档滚动只更新对应 Transform Group 的平移量，以 O(1) 完成滚动而不重建子项。
+- **排版测量**：通过 Ebox 的 `:measure-fn` 注入平台原生文本宽度测量（按当前 Emacs 中英文字体栈调用 `egfx-measure-text` 并以 `round` 取整），使 macOS、Linux 与 Windows 上的折行与盒宽与原生 GPU 字形一致。
+- **场景同步**：通过 `ebox-paint-node-info` 读取已提交的几何、样式、场景绘制属性、溢出、滚动偏移、段落、堆叠 run 与 overlay，在单次 `egfx-scene-apply` 批次内提交增量子树 delta。当 Ebox 挂载替换根节点（例如打开或关闭 buffer 内模态弹窗或浮层）时，Runtime 保留同一块活跃 GPU 画布并原地对账场景分组与图元（`'reconcile`），不清空未变更图层。容器滚动与文档滚动只更新对应 Transform Group 的平移量，以 O(1) 完成滚动而不重建子项。
 - **指针与焦点集成**：将原生画布的点击、悬停与滚轮事件通过 `ebox-node-at-pixel`、`ebox-pointer-set-hover`、`ebox-pointer-activate` 与 `ebox-pointer-wheel` 回传给 Ebox，并用 `egfx-set-cursor` 同步系统指针光标；键盘分发继续归 Ebox 焦点与 `etaf-keys`（`:key-mode 'emacs`）。
 
 独占 GPU 挂载跳过 Emacs buffer 文本写入（`buffer-size == 0`），同时与文本挂载共用同一棵保留 Ebox 节点树与响应式 Runtime commit 路径。当 `egfx` 未加载或目标 frame 不具备图形 GPU 能力时，挂载选项解析会平滑降级回标准 buffer 文本渲染器。
@@ -161,7 +161,7 @@ Data Controller 拥有 query、pagination、item collection、selection、status
 6. **渲染无副作用。** 渲染和绑定求值不能写应用状态。写入属于事件、Action、watch、Effect、Data/Resource completion 或显式 batch。
 7. **Ebox 权威。** 布局、焦点、原生输入和 buffer 文本从 Ebox 查询。ETAF 暴露公共适配器，但不维护这些事实的平行副本。
 8. **公共边界。** 应用与目录 Component 只使用 ETAF 公共 API。`ebox-` 前缀调用保留在 ETAF 或 Ebox 拥有的包内。
-9. **独占 GPU 边界与平滑降级。** 独占 `etaf-gpu` 挂载跳过 buffer 文本写入（`buffer-size == 0`），在 Ebox 布局阶段使用 CoreText 宽度测量，通过软加载公开 `egfx` API 输出增量子树 delta 与 O(1) Transform Group 滚动并保持零 `Package-Requires` 硬依赖；当 `egfx` 或图形 frame 不可用时，平滑降级为标准 buffer 文本渲染器。
+9. **独占 GPU 边界与平滑降级。** 独占 `etaf-gpu` 挂载跳过 buffer 文本写入（`buffer-size == 0`），在 Ebox 布局阶段按当前 Emacs 字体栈经平台原生文字引擎测量宽度，在根节点切换时保留活跃 GPU 表面并执行原地场景对账，通过软加载公开 `egfx` API 输出增量子树 delta 与 O(1) Transform Group 滚动并保持零 `Package-Requires` 硬依赖；当 `egfx` 或图形 frame 不可用时，平滑降级为标准 buffer 文本渲染器。
 
 ## 11. 设计理由
 

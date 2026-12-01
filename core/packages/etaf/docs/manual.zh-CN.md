@@ -12,7 +12,7 @@ ETAF 可通过可选的 `etaf-gpu` 后端，把任意普通 View 直接渲染到
 | --- | --- |
 | `'text`（或 `nil`，默认） | 标准 Emacs buffer 文本渲染器。 |
 | `'auto` | 目标图形 frame 上 `egfx` 与硬件 GPU 可用时启用独占 GPU 绘制目标；否则平滑降级回 `'text`。 |
-| `'gpu` | 通过软加载 `egfx` 请求独占 GPU 绘制目标（原生 SDF 图形、CoreText 字形图集、ImageIO）；若 `egfx` 或图形 frame 不可用则平滑降级回 `'text`。 |
+| `'gpu` | 通过软加载 `egfx` 请求独占 GPU 绘制目标（原生 SDF 图形、跨 macOS/Linux/Windows 的平台原生中英文字形图集与图片解码）；若 `egfx` 或图形 frame 不可用则平滑降级回 `'text`。 |
 | `'gpu-mock` | 当 `egfx` 位于 `load-path` 时挂载到 `egfx` 的无窗口 `'mock` 后端（用于无头测试与增量 delta 校验）；缺少 `egfx` 时降级回 `'text`。 |
 
 传入其他 `:renderer` 值会抛出 `etaf-runtime-error`。在 `etaf-app-open` 中，`:renderer` 可直接作为顶层关键字参数传入（也可放在 `:mount-options` 内，`:mount-options` 中显式指定的 `:renderer` 优先）。
@@ -32,7 +32,7 @@ ETAF 可通过可选的 `etaf-gpu` 后端，把任意普通 View 直接渲染到
  :mode-line t)
 ```
 
-在独占 GPU 模式下，Ebox 跳过 buffer 文本写入（`(buffer-size)` 保持为 `0`），布局阶段使用 CoreText 测量文本宽度，状态变更只推送增量子树 delta，容器与文档滚动通过 O(1) Transform Group 更新完成。键盘焦点与按键分发仍由 Ebox 与 `etaf-keys` 负责。
+在独占 GPU 模式下，Ebox 跳过 buffer 文本写入（`(buffer-size)` 保持为 `0`），布局阶段按当前 Emacs 中英文字体栈经平台原生文字引擎测量文本宽度，在模态弹窗与浮层切换时保留活跃 GPU 表面并原地对账变更分组与图元，状态变更只推送增量子树 delta，容器与文档滚动通过 O(1) Transform Group 更新完成。键盘焦点与按键分发仍由 Ebox 与 `etaf-keys` 负责。
 
 ## 场景专属绘制属性
 
@@ -50,7 +50,7 @@ ETAF 可通过可选的 `etaf-gpu` 后端，把任意普通 View 直接渲染到
 两个公开辅助函数用于检查 GPU 可用性与运行期遥测状态：
 
 - `(etaf-gpu-available-p &optional buffer-or-name)`：目标 frame 具备硬件 GPU 渲染能力时返回非 nil（检查 `display-graphic-p`、软加载 `egfx` 并查询 GPU 可用性）。
-- `(etaf-gpu-info &optional buffer-or-name)`：返回 `BUFFER-OR-NAME`（默认当前 buffer）中活跃 GPU 挂载的诊断 plist；若处于文本渲染器则返回 `nil`。包含字段 `:active`、`:backend`、`:flush-count`、`:last-ops`、`:last-mode`（`'full` 或 `'incremental`）、`:scroll-y`、`:doc-height`、`:line-height`、`:font-size` 与 `:stats`。
+- `(etaf-gpu-info &optional buffer-or-name)`：返回 `BUFFER-OR-NAME`（默认当前 buffer）中活跃 GPU 挂载的诊断 plist；若处于文本渲染器则返回 `nil`。包含字段 `:active`、`:backend`、`:flush-count`、`:last-ops`、`:last-mode`（`'full`、`'incremental` 或 `'reconcile`）、`:surface-reuses`、`:scroll-y`、`:doc-height`、`:line-height`、`:font-size`、`:font-family` 与 `:stats`。
 
 ```elisp
 (when (etaf-gpu-available-p)
@@ -60,10 +60,10 @@ ETAF 可通过可选的 `etaf-gpu` 后端，把任意普通 View 直接渲染到
 
 ## 纯 ETAF GPU 示例
 
-ETAF 自带零 `egfx` 调用的纯 ETAF 示例（`examples/etaf-gpu-mvp-example.el`），涵盖渐变、投影、透明度、变换、Retina 图像、裁剪滚动列表、悬停反馈与实时遥测：
+ETAF 自带零 `egfx` 调用的纯 ETAF 示例（`examples/etaf-gpu-mvp-example.el`），涵盖渐变、投影、透明度、变换、GPU 图像、裁剪滚动列表、悬停反馈与实时遥测：
 
-- `M-x etaf-gpu-mvp-open`（`(etaf-gpu-mvp-open &optional renderer)`）：默认以 `:renderer 'gpu`（或指定 `RENDERER`）打开 `*ETAF GPU Fusion MVP*`。
-- `M-x etaf-gpu-mvp-open-text`：用 `:renderer 'text` 在 `*ETAF Fusion Text Compare*` 中打开完全相同的 View，方便对照比较。
+- `M-x etaf-gpu-mvp-open`（`(etaf-gpu-mvp-open &optional renderer)`）：默认以 `:renderer 'gpu`（或指定 `RENDERER`）打开纯 ETAF GPU 示例缓冲区。
+- `M-x etaf-gpu-mvp-open-text`：用 `:renderer 'text` 打开完全相同的 View，方便对照比较。
 
 ## 故障与恢复
 

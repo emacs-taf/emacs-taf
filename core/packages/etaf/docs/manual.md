@@ -12,7 +12,7 @@ ETAF can render any ordinary View directly onto a native hardware-accelerated su
 | --- | --- |
 | `'text` (or `nil`, default) | Standard Emacs buffer text renderer. |
 | `'auto` | Uses the exclusive GPU paint target when `egfx` and hardware GPU rendering are available on the target graphical frame; otherwise degrades cleanly to `'text`. |
-| `'gpu` | Requests the exclusive GPU paint target (native SDF shapes, CoreText glyph atlas, ImageIO) via soft-loaded `egfx`, degrading cleanly to `'text` when `egfx` or a graphical frame is unavailable. |
+| `'gpu` | Requests the exclusive GPU paint target (native SDF shapes, cross-platform native UTF-8/CJK glyph atlas and image decoding across macOS, Linux, and Windows) via soft-loaded `egfx`, degrading cleanly to `'text` when `egfx` or a graphical frame is unavailable. |
 | `'gpu-mock` | Mounts against `egfx`'s detached `'mock` backend when `egfx` is on `load-path` (useful for headless testing and incremental delta inspection), or degrades to `'text` when `egfx` is absent. |
 
 Any other `:renderer` value signals `etaf-runtime-error`.  On `etaf-app-open`, `:renderer` is accepted directly as a keyword argument (and inside `:mount-options`, where an explicit `:mount-options` `:renderer` takes precedence).
@@ -32,7 +32,7 @@ Any other `:renderer` value signals `etaf-runtime-error`.  On `etaf-app-open`, `
  :mode-line t)
 ```
 
-In exclusive GPU mode, Ebox skips buffer text writing (`(buffer-size)` remains `0`), measures text with CoreText during layout, sends incremental subtree deltas on updates, and handles container and document scrolling via O(1) Transform Group updates.  Keyboard focus and keybindings remain handled by Ebox and `etaf-keys`.
+In exclusive GPU mode, Ebox skips buffer text writing (`(buffer-size)` remains `0`), measures text against Emacs's active Latin and CJK font stack through the platform native text engine during layout, preserves the live GPU surface across modal and overlay root swaps while reconciling only changed scene groups and items, sends incremental subtree deltas on updates, and handles container and document scrolling via O(1) Transform Group updates.  Keyboard focus and keybindings remain handled by Ebox and `etaf-keys`.
 
 ## Scene-only paint properties
 
@@ -50,7 +50,7 @@ These properties are also accepted inside `:hover-style` (for example `:transfor
 Two public helpers inspect GPU availability and live mount telemetry:
 
 - `(etaf-gpu-available-p &optional buffer-or-name)` — returns non-nil when hardware GPU rendering is available for `BUFFER-OR-NAME`'s frame (checks `display-graphic-p`, soft-loads `egfx`, and queries GPU availability).
-- `(etaf-gpu-info &optional buffer-or-name)` — returns a diagnostic plist for an active GPU mount in `BUFFER-OR-NAME` (default current buffer), or `nil` when using the text renderer.  Reported keys include `:active`, `:backend`, `:flush-count`, `:last-ops`, `:last-mode` (`'full` or `'incremental`), `:scroll-y`, `:doc-height`, `:line-height`, `:font-size`, and `:stats`.
+- `(etaf-gpu-info &optional buffer-or-name)` — returns a diagnostic plist for an active GPU mount in `BUFFER-OR-NAME` (default current buffer), or `nil` when using the text renderer.  Reported keys include `:active`, `:backend`, `:flush-count`, `:last-ops`, `:last-mode` (`'full`, `'incremental`, or `'reconcile`), `:surface-reuses`, `:scroll-y`, `:doc-height`, `:line-height`, `:font-size`, `:font-family`, and `:stats`.
 
 ```elisp
 (when (etaf-gpu-available-p)
@@ -60,10 +60,10 @@ Two public helpers inspect GPU availability and live mount telemetry:
 
 ## Pure-ETAF GPU example
 
-ETAF ships a pure-ETAF example (`examples/etaf-gpu-mvp-example.el`) containing zero `egfx` calls that exercises gradients, shadows, opacity, transforms, Retina images, clipped scroll lists, hover feedback, and live telemetry:
+ETAF ships a pure-ETAF example (`examples/etaf-gpu-mvp-example.el`) containing zero `egfx` calls that exercises gradients, shadows, opacity, transforms, GPU images, clipped scroll lists, hover feedback, and live telemetry:
 
-- `M-x etaf-gpu-mvp-open` (`(etaf-gpu-mvp-open &optional renderer)`) — opens `*ETAF GPU Fusion MVP*` using `:renderer 'gpu` by default (or the supplied `RENDERER` symbol).
-- `M-x etaf-gpu-mvp-open-text` — opens the exact same View in `*ETAF Fusion Text Compare*` with `:renderer 'text` for side-by-side comparison.
+- `M-x etaf-gpu-mvp-open` (`(etaf-gpu-mvp-open &optional renderer)`) — opens the pure-ETAF GPU example buffer with `:renderer 'gpu` by default (or the supplied `RENDERER` symbol).
+- `M-x etaf-gpu-mvp-open-text` — opens the exact same View with `:renderer 'text` for side-by-side comparison.
 
 ## Failures and recovery
 

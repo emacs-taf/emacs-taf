@@ -5,15 +5,15 @@
 ## Internal Layers
 
 1. **L0 Native Host Microkernel (`native/core/`, `lisp/egfx-{core,anchor,fallback,occlusion,input,sync,surface}.el`)**
-   - Manages OS compositor child views (macOS Cocoa/CAOpenGLLayer, Linux X11/Wayland EGL, Windows Win32/WGL), viewport clipping on partial scrolling, transparent alpha, Z-order stacking, and real-time floating child-frame occlusion hole-punching.
+   - Manages OS compositor child views (macOS Cocoa/CAOpenGLLayer, Linux X11/Wayland EGL, Windows Win32/WGL), viewport clipping on partial scrolling, transparent alpha, Z-order stacking, native pointer cursors, and real-time floating child-frame occlusion hole-punching.
    - Delivers native pointer, scroll, pinch, and optional raw key events into Emacs with `<1ms` latency via `make-pipe-process` + `env->open_channel` (zero polling timers).
    - Provides non-GPU fallback backends (`emacs-canvas`, `image`, `kitty`, `halfblock`, `ascii`, `mock`).
 2. **L1 Built-In GPU Rendering Engine (`native/providers/`, `lisp/egfx-2d.el`)**
    - Compiles strictly against `native/include/egfx_abi.h` (never `core/` headers or `emacs-module.h`).
    - Renders three hardware-accelerated passes per frame:
      1. Single instanced SDF anti-aliased 2D vector draw call (boxes, rounded boxes, circles, lines, polylines, cubic Beziers, triangles, triangulated polygons, arcs/pies, linear and radial gradients, per-item scissor clips).
-     2. GPU-textured rounded image quads with an LRU texture cache (`ImageIO` file decoding on macOS plus raw RGBA8 upload).
-     3. Retina CoreText UTF-8/CJK text pass with an LRU glyph texture cache (8x8 bitmap fallback where CoreText is absent).
+     2. GPU-textured rounded image quads with an LRU texture cache backed by cross-platform native file decoding (`ImageIO` on macOS, runtime `dlopen` `GdkPixbuf` on Linux, `WIC` on Windows) plus raw RGBA8 upload.
+     3. Platform-native HiDPI UTF-8/CJK text rasterization and measurement pass (`CoreText` on macOS, runtime `dlopen` `Pango`/`Cairo` on Linux, `DirectWrite`/`Direct2D` on Windows, sharing `egfx_platform_common.c` and falling back to an embedded bitmap font when OS text services are absent) with an LRU glyph texture cache.
    - Also provides a direct pixel blit engine (`pixels`) activated transparently when `egfx-present-pixels` is called.
 3. **Pure-Elisp High-Level Canvas Layer (`lisp/egfx-canvas.el`)**
    - Unifies lifecycle mounting (`:in`), retained item scene graph (`egfx-add`), live auto-routing connectors (`egfx-connect`), declarative `:draggable` / `:hover-style` / `:focus-style`, built-in `:pan` and `:zoom`, Emacs logical focus (`egfx-focus-next`), stateless `egfx-draw`, and demand-driven 0%-idle to 60 FPS animation (`egfx-animate`, `egfx-on-frame`).

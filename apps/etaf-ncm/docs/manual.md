@@ -29,8 +29,11 @@ manual describes the workflows and the contracts behind them.
 ## Opening the player
 
 ```elisp
-M-x etaf-ncm-open
+M-x etaf-ncm-open      ; default renderer (`etaf-ncm-renderer', text by default)
+M-x etaf-ncm-open-gpu  ; exclusive GPU renderer via `egfx' (falls back to text)
 ```
+
+Set `etaf-ncm-renderer` to `text` (default), `auto`, or `gpu` to choose the rendering backend used by `etaf-ncm-open`.
 
 The player mounts in `etaf-ncm-buffer-name` (default `*ETAF 网易云音乐*`), hides
 its mode line and fills the selected window instead of letting a display

@@ -6,7 +6,7 @@
 
 <!-- index: etaf-canvas; egfx; GPU 画布; 纯 Elisp 动画; 遮挡挖洞 -->
 
-`etaf-canvas` 在 ETAF 布局中预留固定的 `COLUMNS` × `ROWS` 字符格区域，并挂载锚定到该区域的纯 Elisp `egfx-canvas`。上层应用只需写纯 Emacs Lisp：通过 `:draw` 声明式绘制矢量、圆角图片与 Retina CoreText 文字，通过 `:on-frame` 驱动 60 FPS 动画（传入 nil 时自动归零 CPU），或在 `:on-ready` 中用 `egfx-add`、`egfx-connect`、`egfx-animate` 构建保留式交互场景。传给 `:draw`、`:on-frame` 或 `:background` 的响应式数据源会原地推送增量更新，不会重建周围的 ETAF View。
+`etaf-canvas` 在 ETAF 布局中预留固定的 `COLUMNS` × `ROWS` 字符格区域，并挂载锚定到该区域的纯 Elisp `egfx-canvas`。上层应用只需写纯 Emacs Lisp：通过 `:draw` 声明式绘制矢量、圆角图片与原生平台字体文字，通过 `:on-frame` 驱动 60 FPS 动画（传入 nil 时自动归零 CPU），或在 `:on-ready` 中用 `egfx-add`、`egfx-connect`、`egfx-animate` 构建保留式交互场景。传给 `:draw`、`:on-frame` 或 `:background` 的响应式数据源会原地推送增量更新，不会重建周围的 ETAF View。
 
 当 `etaf-posframe` 浮动面板与已挂载的 GPU 画布相交时，`etaf-posframe` 会触发 `egfx-refresh`，由原生层在子 frame 位置精准挖空硬件遮挡洞，同时保持周围 GPU 区域持续渲染。Buffer 内模态遮罩与局部滚动会自动截帧铺底或裁剪，组件卸载时则会干净关闭底层画布并停掉动画定时器。
 
@@ -44,7 +44,7 @@
 
 <!-- index: etaf-chart; 矢量图表; K 线图; 面积图; 悬停十字线; sparkline 回退 -->
 
-`etaf-chart` 直接构建在 `etaf-canvas` 之上，使用 `egfx` 硬件加速 2D 矢量引擎（`:box`、`:line`、`:polyline`、`:polygon`、`:circle`、线性/径向渐变与 Retina CoreText 中英文字体）绘制自适应主题的数据图表。除非通过 `:palette` 显式覆盖，配色均从当前 ETAF 主题 token 派生，切换深浅主题时图表自动同步。
+`etaf-chart` 直接构建在 `etaf-canvas` 之上，使用 `egfx` 硬件加速 2D 矢量引擎（`:box`、`:line`、`:polyline`、`:polygon`、`:circle`、线性/径向渐变与原生平台中英文字体）绘制自适应主题的数据图表。除非通过 `:palette` 显式覆盖，配色均从当前 ETAF 主题 token 派生，切换深浅主题时图表自动同步。
 
 组件内置四种图表类型：`line`（折线图）、`area`（带渐变填充多边形与清晰描边的面积图）、`bar`（分组圆角柱状图）与 `candlestick`（按涨跌着色的 OHLC K 线与上下影线）。开启 `:interactive` 时，鼠标悬停会实时显示 GPU 十字准星、高亮最近数据点并绘制数值提示浮层，整个过程不重绘 Emacs buffer。当 `egfx` 未加载或运行于纯文本终端时，`etaf-chart` 自动降级为简洁的多序列 Unicode sparkline 摘要。
 
@@ -54,7 +54,7 @@
 
 **参数。** TYPE 选择图表类型：`line`（默认）、`area`、`bar` 或 `candlestick`。SERIES 为数值列表、序列 plist 列表（`:name`、`:values`、可选 `:color`）、`candlestick` 的 OHLC plist/四元组列表（`:open`/`:high`/`:low`/`:close`），或返回这些形式的响应式源。LABELS 为可选 X 轴类目字符串列表或响应式源。COLUMNS 与 ROWS 以字符格设置图表尺寸（默认 60 与 16）。TITLE 为可选标题字符串或响应式源。SHOW-GRID 控制水平参考网格线（默认开启，传 `none` 关闭）；SHOW-AXES 控制坐标轴刻度标签（默认开启，传 `none` 关闭）；INTERACTIVE 控制鼠标悬停准星与提示框（默认开启，传 `none` 关闭）；ON-SELECT 为可选点击回调，点击柱/数据点时收到 `(:index :label :datum)`。BACKGROUND 覆盖图表背景色（默认取主题 `:ui-panel-bg`）；PALETTE 指定 `#RRGGBB` 序列色板（默认从主题派生）；CORNER-RADIUS 以逻辑像素设置圆角（默认 6）。ID、REF 与 CLASS 附加标准 Host 标识与类名。
 
-**语义。** 图形帧上 `egfx` 可用时，`etaf-chart` 挂载 `etaf-canvas`，将解析后的 SERIES、LABELS 与悬停指针坐标翻译为抗锯齿 GPU 矢量指令与 Retina CoreText 标签。鼠标移动追踪悬停列的同时完整保留 Emacs 原生滚动与键盘导航。GPU 不可用时，回退文本渲染标题、极值范围与每条序列的紧凑 Unicode sparkline，确保终端 Emacs 与批处理测试同样可读。
+**语义。** 图形帧上 `egfx` 可用时，`etaf-chart` 挂载 `etaf-canvas`，将解析后的 SERIES、LABELS 与悬停指针坐标翻译为抗锯齿 GPU 矢量指令与原生平台文字标签。鼠标移动追踪悬停列的同时完整保留 Emacs 原生滚动与键盘导航。GPU 不可用时，回退文本渲染标题、极值范围与每条序列的紧凑 Unicode sparkline，确保终端 Emacs 与批处理测试同样可读。
 
 **返回值。** 一个 View。
 
@@ -77,7 +77,7 @@
 
 <!-- index: etaf-gpu-available-p; etaf-gpu-info; etaf-gpu-mvp-open; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
 
-任何 ETAF 应用只需向 `etaf-app-open` 或 `etaf-mount` 传入 `:renderer 'gpu`（或 `:renderer 'auto`），即可将整棵视图树直接渲染到 `egfx` 硬件合成表面。Ebox 仍完整负责 CSS 级联、flex/grid 布局、滚动、焦点与输入会话，但跳过文本缓冲区写入（`buffer-size` 保持为 0），并通过增量场景 delta 同步至 `egfx`。
+任何 ETAF 应用只需向 `etaf-app-open` 或 `etaf-mount` 传入 `:renderer 'gpu`（或 `:renderer 'auto`），即可将整棵视图树直接渲染到 `egfx` 硬件合成表面。Ebox 负责 CSS 级联、flex/grid 布局、滚动、焦点与输入会话，跳过文本缓冲区写入（`buffer-size` 保持为 0），按当前 Emacs 中英文字体栈经平台原生文字引擎（macOS CoreText、Linux 运行期 `dlopen` Pango/Cairo、Windows DirectWrite/Direct2D）测量宽度，在模态弹窗与浮层切换时复用同一块活跃 GPU 表面并仅同步场景增量 delta 至 `egfx`。
 
 #### Function: etaf-gpu-available-p (&optional buffer-or-name)
 
@@ -85,15 +85,15 @@
 
 #### Function: etaf-gpu-info (&optional buffer-or-name)
 
-返回 BUFFER-OR-NAME 当前 GPU 渲染器的诊断 plist（含 `:active`、`:backend`、`:flush-count`、`:last-ops`、`:last-mode`、`:scroll-y`、`:doc-height`、`:line-height`、`:font-size`、`:font-family`、`:stats`）；处于文本模式时返回 nil。
+返回 BUFFER-OR-NAME 当前 GPU 渲染器的诊断 plist（含 `:active`、`:backend`、`:flush-count`、`:last-ops`、`:last-mode` 取 `'full`/`'incremental`/`'reconcile`、`:surface-reuses`、`:scroll-y`、`:doc-height`、`:line-height`、`:font-size`、`:font-family`、`:stats`）；处于文本模式时返回 nil。
 
 #### Function: etaf-gpu-mvp-open (&optional renderer)
 
-使用指定 RENDERER（默认 `gpu`）打开纯 ETAF GPU 融合示例缓冲区。
+使用指定 RENDERER（默认 `gpu`）打开纯 ETAF GPU 示例缓冲区。
 
 #### Function: etaf-gpu-mvp-open-text ()
 
-使用标准文本缓冲区渲染器打开纯 ETAF GPU 融合示例，便于并排对照。
+使用标准文本缓冲区渲染器打开纯 ETAF GPU 示例，便于并排对照。
 
 #### Function: ebox-paint-node-info (node &optional buffer-or-name)
 

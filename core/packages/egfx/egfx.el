@@ -30,7 +30,7 @@
 ;;
 ;; Upper-layer packages and users program exclusively in Emacs Lisp:
 ;; - Create a canvas inline at point, inside a window, overlay, or frame with
-;;   `egfx-canvas' (with automatic GPU acceleration, Retina CoreText UTF-8/CJK
+;;   `egfx-canvas' (with automatic GPU acceleration, platform-native UTF-8/CJK
 ;;   typography, rounded GPU images, floating-panel occlusion hole-punching,
 ;;   and graceful software/terminal fallbacks).
 ;; - Build interactive diagrams, graphs, dashboards, and visualizers with

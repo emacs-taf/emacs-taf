@@ -2665,11 +2665,11 @@
 ;;
 ;; Function: etaf-gpu-mvp-open (&optional renderer)
 ;;;###autoload (autoload 'etaf-gpu-mvp-open "etaf" nil t)
-;; Open the Pure-ETAF GPU Fusion MVP with RENDERER (default `gpu').
+;; Open the pure-ETAF GPU example with RENDERER (default `gpu').
 ;;
 ;; Function: etaf-gpu-mvp-open-text ()
 ;;;###autoload (autoload 'etaf-gpu-mvp-open-text "etaf" nil t)
-;; Open the Pure-ETAF GPU Fusion MVP with the classic Emacs text renderer.
+;; Open the pure-ETAF GPU example with the standard Emacs text renderer.
 ;;
 ;; Function: etaf-list-cache-create (&key interval grace max-backoff stop-codes)
 ;;;###autoload (autoload 'etaf-list-cache-create "etaf" nil nil)

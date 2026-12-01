@@ -5,7 +5,7 @@
 ;;; Commentary:
 ;; High-performance native retained GPU scene bridge for `egfx'.  Packs
 ;; incremental group/shape/shadow/text/image/remove operations into a single
-;; binary RPC (`scene-apply') per flush, exposes CoreText-backed text
+;; binary RPC (`scene-apply') per flush, exposes platform-native text
 ;; measurement (`egfx-measure-text') with Elisp caching, and sets native OS
 ;; pointer cursors (`egfx-set-cursor').
 
@@ -53,7 +53,8 @@
    (if strike egfx--text-flag-strike 0)))
 
 (cl-defun egfx-measure-text (text &key (size 13.0) font weight italic)
-  "Measure UTF-8 TEXT using the native GPU font engine (CoreText on macOS).
+  "Measure UTF-8 TEXT with the native platform font engine.
+Uses CoreText on macOS, Pango/Cairo on Linux, and DirectWrite on Windows.
 Returns plist `(:width W :height H :ascent A :descent D)' in logical pixels.
 Results are cached; degrades cleanly when the native module is absent."
   (let* ((str (if (stringp text) text (format "%s" (or text ""))))

@@ -9,9 +9,9 @@
 ;; whenever GPU graphics or `egfx' are unavailable.
 ;;
 ;; Pipeline:
-;;   ETAF View -> Ebox Retained Tree -> Ebox Layout (CoreText measure override)
-;;   -> `etaf-gpu' Incremental Delta Sync -> `egfx-scene-apply' (1 binary RPC)
-;;   -> Native Metal/OpenGL SDF + CoreText Atlas + ImageIO Compositor.
+;;   ETAF View -> Ebox Retained Tree -> Ebox Layout (native text measure override)
+;;   -> `etaf-gpu' Incremental Delta Sync / Reconcile -> `egfx-scene-apply'
+;;   -> Cross-Platform OpenGL SDF + Native Text Atlas + Native Image Compositor.
 
 ;;; Code:
 
@@ -275,7 +275,7 @@ changes their Emacs Latin/CJK font or rescale settings."
             res)))))
 
 (defun etaf--gpu-resolve-font-family (state face)
-  "Resolve CoreText font stack for FACE in STATE, preserving Emacs CJK fallback."
+  "Resolve native font stack for FACE in STATE, preserving Emacs CJK fallback."
   (let* ((f (etaf--gpu-face-attr face :family))
          (f-str (and (stringp f) (not (string-empty-p f)) f))
          (cjk (etaf--gpu-state-base-cjk-family state)))
@@ -312,7 +312,7 @@ changes their Emacs Latin/CJK font or rescale settings."
                 (etaf--gpu-color-alpha reg-bg "66" "#38bdf855")))))))
 
 (defun etaf--gpu-measure-string (state str face)
-  "Measure STR under FACE using CoreText (`egfx-measure-text') in pixels."
+  "Measure STR under FACE via `egfx-measure-text' in pixels."
   (if (or (null str) (string-empty-p str))
       0
     (let* ((base-sz (etaf--gpu-state-base-font-size state))
@@ -478,7 +478,7 @@ changes their Emacs Latin/CJK font or rescale settings."
               png-path)))))))
 
 (defun etaf--gpu-image-file (src &optional fg-color)
-  "Resolve Ebox `:image-source' SRC to a local file path for ImageIO, or nil."
+  "Resolve Ebox `:image-source' SRC to a local file path for GPU decoding."
   (cond
    ((and (stringp src) (file-readable-p src))
     (expand-file-name src))

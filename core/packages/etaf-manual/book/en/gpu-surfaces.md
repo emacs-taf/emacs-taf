@@ -6,7 +6,7 @@ Pure-Elisp hardware-accelerated canvases and vector charts bridge ETAF layouts t
 
 <!-- index: etaf-canvas; egfx; GPU canvas; pure-Elisp animation; occlusion hole-punching -->
 
-`etaf-canvas` reserves a fixed `COLUMNS` by `ROWS` cell region in an ETAF layout and mounts a live pure-Elisp `egfx-canvas` anchored to that region. Applications draw with declarative pure-Elisp vector, image, and Retina CoreText text commands (`:draw`), animate at 60 FPS with `:on-frame` (dropping automatically to 0% idle CPU when nil), or build retained interactive scenes with `egfx-add` / `egfx-connect` / `egfx-animate` inside `:on-ready`. Reactive sources passed to `:draw`, `:on-frame`, or `:background` push incremental updates without rebuilding the surrounding ETAF View.
+`etaf-canvas` reserves a fixed `COLUMNS` by `ROWS` cell region in an ETAF layout and mounts a live pure-Elisp `egfx-canvas` anchored to that region. Applications draw with declarative pure-Elisp vector, image, and native platform text commands (`:draw`), animate at 60 FPS with `:on-frame` (dropping automatically to 0% idle CPU when nil), or build retained interactive scenes with `egfx-add` / `egfx-connect` / `egfx-animate` inside `:on-ready`. Reactive sources passed to `:draw`, `:on-frame`, or `:background` push incremental updates without rebuilding the surrounding ETAF View.
 
 When an `etaf-posframe` floating panel intersects a mounted GPU canvas, `etaf-posframe` triggers `egfx-refresh` so the native layer punches exact hardware occlusion holes around the child frame while keeping the surrounding GPU canvas animating. In-buffer modals and scroll clipping automatically snapshot or crop the canvas, and unmounting the Component closes the canvas cleanly.
 
@@ -44,7 +44,7 @@ Embed a pure-Elisp hardware-accelerated `egfx-canvas` inside an ETAF layout with
 
 <!-- index: etaf-chart; vector chart; candlestick; area chart; hover crosshair; sparkline fallback -->
 
-`etaf-chart` builds theme-adaptive data visualizations directly on top of `etaf-canvas` using `egfx`'s hardware-accelerated 2D vector engine (`:box`, `:line`, `:polyline`, `:polygon`, `:circle`, linear/radial gradients, and Retina CoreText UTF-8/CJK text labels). Colors are resolved from the active ETAF Theme tokens unless overridden by `:palette`, so switching between light and dark themes updates charts automatically.
+`etaf-chart` builds theme-adaptive data visualizations directly on top of `etaf-canvas` using `egfx`'s hardware-accelerated 2D vector engine (`:box`, `:line`, `:polyline`, `:polygon`, `:circle`, linear/radial gradients, and native UTF-8/CJK text labels). Colors are resolved from the active ETAF Theme tokens unless overridden by `:palette`, so switching between light and dark themes updates charts automatically.
 
 Four chart types are supported out of the box: `line`, `area` (filled gradient polygon with crisp stroke), `bar` (grouped rounded bars), and `candlestick` (OHLC bodies with wicks colored by positive/negative movement). When `:interactive` is enabled, hovering over the chart displays a GPU crosshair, highlights the nearest data point, and renders a value tooltip without re-rendering the Emacs buffer. When `egfx` is not loaded or running in a plain text terminal, `etaf-chart` degrades automatically to a clean multi-series Unicode block sparkline summary.
 
@@ -54,7 +54,7 @@ Render a theme-adaptive GPU-accelerated vector chart (`line`, `area`, `bar`, or 
 
 **Arguments.** TYPE selects the chart kind: `line` (default), `area`, `bar`, or `candlestick`. SERIES is a numeric list, a list of series plists (`:name`, `:values`, optional `:color`), a list of OHLC plists/tuples for `candlestick` (`:open`, `:high`, `:low`, `:close` or 4-element numeric lists/vectors), or a reactive ref/computed yielding any of those forms. LABELS is an optional list (or reactive source) of X-axis category label strings. COLUMNS and ROWS size the chart canvas in character cells (default 60 and 16). TITLE is an optional heading string or reactive source. SHOW-GRID controls horizontal reference gridlines (enabled by default; pass `none` to hide); SHOW-AXES controls Y/X tick labels (enabled by default; pass `none` to hide); INTERACTIVE enables pointer hover crosshairs and tooltips (enabled by default; pass `none` to disable); ON-SELECT is an optional callback receiving `(:index :label :datum)` when a chart column is clicked. BACKGROUND overrides the chart canvas background (defaulting to Theme `:ui-panel-bg`); PALETTE supplies a list of `#RRGGBB` series color strings (defaulting to Theme-derived accent and status colors); CORNER-RADIUS rounds the chart canvas in logical pixels (default 6). ID, REF, and CLASS attach standard Host identity and classes.
 
-**Semantics.** When `egfx` is available on a graphical frame, `etaf-chart` mounts an `etaf-canvas` and translates the resolved SERIES, LABELS, and hover pointer coordinates into crisp antialiased GPU vector draw commands with Retina CoreText labels. Pointer motion tracks the hovered column while keeping Emacs scrolling and keyboard navigation intact. When GPU presentation is unavailable, the fallback text displays the title, value bounds, and a compact Unicode sparkline for every series so dashboards remain legible in terminal Emacs and headless tests.
+**Semantics.** When `egfx` is available on a graphical frame, `etaf-chart` mounts an `etaf-canvas` and translates the resolved SERIES, LABELS, and hover pointer coordinates into crisp antialiased GPU vector draw commands with native platform text labels. Pointer motion tracks the hovered column while keeping Emacs scrolling and keyboard navigation intact. When GPU presentation is unavailable, the fallback text displays the title, value bounds, and a compact Unicode sparkline for every series so dashboards remain legible in terminal Emacs and headless tests.
 
 **Returns.** A View.
 
@@ -77,7 +77,7 @@ Render a theme-adaptive GPU-accelerated vector chart (`line`, `area`, `bar`, or 
 
 <!-- index: etaf-gpu-available-p; etaf-gpu-info; etaf-gpu-mvp-open; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
 
-Any ETAF application can render its entire view tree directly onto an `egfx` hardware compositor surface by passing `:renderer 'gpu` (or `:renderer 'auto`) to `etaf-app-open` or `etaf-mount`. Ebox still owns CSS cascade, flex/grid layout, scrolling, focus, and input editing, while skipping text buffer painting (`buffer-size` stays 0) and pushing incremental scene deltas to `egfx`.
+Any ETAF application can render its entire view tree directly onto an `egfx` hardware compositor surface by passing `:renderer 'gpu` (or `:renderer 'auto`) to `etaf-app-open` or `etaf-mount`. Ebox owns CSS cascade, flex/grid layout, scrolling, focus, and input editing, while skipping text buffer painting (`buffer-size` stays 0), measuring text with Emacs's active Latin and CJK font stack via the platform text engine (CoreText on macOS, runtime `dlopen` Pango/Cairo on Linux, DirectWrite/Direct2D on Windows), preserving the live GPU surface across modal and overlay root swaps, and pushing minimal scene deltas to `egfx`.
 
 #### Function: etaf-gpu-available-p (&optional buffer-or-name)
 
@@ -85,15 +85,15 @@ Return non-nil when hardware GPU rendering via `egfx` is available for BUFFER-OR
 
 #### Function: etaf-gpu-info (&optional buffer-or-name)
 
-Return a diagnostic plist (`:active`, `:backend`, `:flush-count`, `:last-ops`, `:last-mode`, `:scroll-y`, `:doc-height`, `:line-height`, `:font-size`, `:font-family`, `:stats`) for BUFFER-OR-NAME's active GPU renderer, or nil when rendering in text mode.
+Return a diagnostic plist (`:active`, `:backend`, `:flush-count`, `:last-ops`, `:last-mode` as `'full`, `'incremental`, or `'reconcile`, `:surface-reuses`, `:scroll-y`, `:doc-height`, `:line-height`, `:font-size`, `:font-family`, `:stats`) for BUFFER-OR-NAME's active GPU renderer, or nil when rendering in text mode.
 
 #### Function: etaf-gpu-mvp-open (&optional renderer)
 
-Open the Pure-ETAF GPU Fusion MVP example buffer with RENDERER (default `gpu`).
+Open the pure-ETAF GPU example buffer with RENDERER (default `gpu`).
 
 #### Function: etaf-gpu-mvp-open-text ()
 
-Open the Pure-ETAF GPU Fusion MVP example buffer with the standard text buffer renderer for side-by-side comparison.
+Open the pure-ETAF GPU example buffer with the standard text buffer renderer for side-by-side comparison.
 
 #### Function: ebox-paint-node-info (node &optional buffer-or-name)
 
