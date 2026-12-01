@@ -150,7 +150,7 @@ uncompressed `libmpv' TIFF ring when available.")
   frame-dir frame-ext frame-img-type frame-scale frame-padded-p
   frame-exact-size-p
   extract-token
-  stream-ctx stream-prefix stream-timer stream-paused-for-vis stream-last-seq
+  stream-ctx stream-prefix stream-timer stream-vis-paused stream-last-seq
   stream-frame-scale stream-padded-p stream-exact-size-p
   gpu-handle gpu-ctx gpu-visible gpu-paused-for-vis gpu-occluded gpu-timer
   gpu-snap-seq gpu-snap-image
@@ -1003,7 +1003,7 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
       (let ((f (format "%s-%d.tif" prefix slot)))
         (when (file-exists-p f)
           (ignore-errors (delete-file f))))))
-  (setf (etaf-animated-image--instance-stream-paused-for-vis instance) nil
+  (setf (etaf-animated-image--instance-stream-vis-paused instance) nil
         (etaf-animated-image--instance-stream-last-seq instance) nil
         (etaf-animated-image--instance-stream-exact-size-p instance) nil))
 
@@ -1061,13 +1061,13 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
         (etaf-animated-image--stream-destroy instance))
        ((not (etaf-animated-image--visible-p instance))
         ;; Sleep at 0 Hz while scrolled off screen or hidden.
-        (unless (etaf-animated-image--instance-stream-paused-for-vis instance)
-          (setf (etaf-animated-image--instance-stream-paused-for-vis instance) t)
+        (unless (etaf-animated-image--instance-stream-vis-paused instance)
+          (setf (etaf-animated-image--instance-stream-vis-paused instance) t)
           (ignore-errors (etaf-video-mpv--native-set-property ctx "pause" t)))
         (etaf-animated-image--sync-watchdog))
        (t
-        (when (etaf-animated-image--instance-stream-paused-for-vis instance)
-          (setf (etaf-animated-image--instance-stream-paused-for-vis instance) nil)
+        (when (etaf-animated-image--instance-stream-vis-paused instance)
+          (setf (etaf-animated-image--instance-stream-vis-paused instance) nil)
           (when (etaf-animated-image--instance-playing instance)
             (ignore-errors (etaf-video-mpv--native-set-property ctx "pause" nil))))
         (dolist (ev (ignore-errors (etaf-video-mpv--native-poll-events ctx)))
@@ -1079,11 +1079,11 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
             (when-let* ((cb (etaf-animated-image--instance-on-ended instance)))
               (when (functionp cb) (ignore-errors (funcall cb))))))
         (if (etaf-animated-image--scroll-paused-p buf)
-            (unless (etaf-animated-image--instance-stream-paused-for-vis instance)
-              (setf (etaf-animated-image--instance-stream-paused-for-vis instance) t)
+            (unless (etaf-animated-image--instance-stream-vis-paused instance)
+              (setf (etaf-animated-image--instance-stream-vis-paused instance) t)
               (ignore-errors (etaf-video-mpv--native-set-property ctx "pause" t)))
-          (when (etaf-animated-image--instance-stream-paused-for-vis instance)
-            (setf (etaf-animated-image--instance-stream-paused-for-vis instance) nil)
+          (when (etaf-animated-image--instance-stream-vis-paused instance)
+            (setf (etaf-animated-image--instance-stream-vis-paused instance) nil)
             (when (etaf-animated-image--instance-playing instance)
               (ignore-errors (etaf-video-mpv--native-set-property ctx "pause" nil))))
           (when-let* ((frame-info (ignore-errors (etaf-video-mpv--native-async-take ctx))))
@@ -1163,7 +1163,7 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
             (etaf-animated-image--instance-stream-frame-scale instance) scale
             (etaf-animated-image--instance-stream-padded-p instance) (and vf-pad t)
             (etaf-animated-image--instance-stream-exact-size-p instance) exact-size-p
-            (etaf-animated-image--instance-stream-paused-for-vis instance) nil
+            (etaf-animated-image--instance-stream-vis-paused instance) nil
             (etaf-animated-image--instance-stream-last-seq instance) nil
             (etaf-animated-image--instance-data instance) nil)
       (ignore-errors
@@ -1488,8 +1488,8 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
           (etaf-animated-image--stop-clock inst)
           (when-let* ((ctx (etaf-animated-image--instance-stream-ctx inst)))
             (etaf-animated-image--stream-stop-timer inst)
-            (unless (etaf-animated-image--instance-stream-paused-for-vis inst)
-              (setf (etaf-animated-image--instance-stream-paused-for-vis inst) t)
+            (unless (etaf-animated-image--instance-stream-vis-paused inst)
+              (setf (etaf-animated-image--instance-stream-vis-paused inst) t)
               (ignore-errors (etaf-video-mpv--native-set-property ctx "pause" t))))))))
     (etaf-animated-image--sync-watchdog)))
 
@@ -1984,7 +1984,7 @@ non-graphical frames it renders static frame 0 through the image Host."
           (etaf-animated-image--gpu-sync instance)))
        ((etaf-animated-image--instance-stream-ctx instance)
         (let ((ctx (etaf-animated-image--instance-stream-ctx instance)))
-          (setf (etaf-animated-image--instance-stream-paused-for-vis instance) nil)
+          (setf (etaf-animated-image--instance-stream-vis-paused instance) nil)
           (ignore-errors (etaf-video-mpv--native-set-property ctx "pause" nil))
           (etaf-animated-image--ensure-clock instance)))
        (t
