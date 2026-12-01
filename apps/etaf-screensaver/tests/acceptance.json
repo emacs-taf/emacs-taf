@@ -78,6 +78,11 @@
       "name": "etaf-screensaver-tests-runtime-error-recovers",
       "file": "tests/etaf-screensaver-tests.el",
       "purpose": "A runtime error inside a scene tears down presentation, restores windows and disables automatic mode."
+    },
+    {
+      "name": "etaf-screensaver-tests-gpu-shader-scenes",
+      "file": "tests/etaf-screensaver-tests.el",
+      "purpose": "GPU shader scenes register cleanly, render deterministic ASCII fallbacks in batch mode, and stop cleanly."
     }
   ]
 }

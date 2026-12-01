@@ -162,6 +162,10 @@
 ;; Top-to-bottom reveal seconds between different pages in [0, 5], default 1.0.
 ;; Zero disables transitions.
 ;;
+;; Variable: etaf-screensaver-gpu-enabled
+;; When non-nil (default t), render `*-gpu' scenes (`aurora-gpu', `starfield-gpu',
+;; `plasma-gpu') via pure-Elisp `egfx' 60 FPS canvases with ASCII fallback.
+;;
 ;; Error: etaf-screensaver-error
 ;; Signaled for invalid configuration, unknown scenes/parameters or runtime
 ;; scene errors.
@@ -189,6 +193,7 @@
 
 (require 'etaf-screensaver-app)
 (require 'etaf-screensaver-builtins)
+(require 'etaf-screensaver-egfx)
 
 ;;;###autoload
 (with-eval-after-load 'etaf

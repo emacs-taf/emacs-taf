@@ -12,6 +12,7 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-screensaver-engine)
+(require 'etaf-screensaver-egfx)
 
 (defcustom etaf-screensaver-idle-delay 300
   "Seconds without Emacs input before automatic presentation starts.
@@ -25,6 +26,7 @@ immediately."
   session frame window configuration origin-buffer timer exit-map
   track-mouse frame-parameters
   (canvas (etaf-ref nil))
+  gpu-surface
   items order resumable queue random-state seed index deadline last-time
   focus transition-duration)
 
@@ -191,7 +193,12 @@ immediately."
        (+ (etaf-screensaver--presentation-seed owner)
           (etaf-screensaver--presentation-index owner))
        (etaf-screensaver--presentation-transition-duration owner))
-      (etaf-screensaver--sync-canvas-background owner))
+      (etaf-screensaver--sync-canvas-background owner)
+      (setf (etaf-screensaver--presentation-gpu-surface owner)
+            (etaf-screensaver--gpu-sync-surface
+             (etaf-screensaver--presentation-gpu-surface owner)
+             (plist-get item :scene)
+             (etaf-screensaver--presentation-window owner))))
     (let ((next (+ deadline (plist-get item :duration))))
       (setf (etaf-screensaver--presentation-deadline owner)
             (if (< next now) (+ now (plist-get item :duration)) next)))))
@@ -351,12 +358,19 @@ dismisses the presentation and restores the prior windows."
             (etaf-screensaver--session-publish session)
             (message nil)
             (etaf-screensaver--sync-canvas-background owner)
+            (setf (etaf-screensaver--presentation-gpu-surface owner)
+                  (etaf-screensaver--gpu-sync-surface
+                   nil (plist-get item :scene)
+                   (etaf-screensaver--presentation-window owner)))
             (let ((map (make-sparse-keymap))
                   (wake (lambda () (interactive) (etaf-screensaver--wake))))
               (define-key map [t] wake)
               (define-key map [mouse-movement] wake)
+              (define-key map [escape] wake)
               (setf (etaf-screensaver--presentation-exit-map owner)
-                    (set-transient-map map (lambda () (eq owner etaf-screensaver--active)))))
+                    (etaf-transient-begin
+                     map
+                     :keep-pred (lambda () (eq owner etaf-screensaver--active)))))
             (setq track-mouse t)
             (add-hook 'pre-command-hook #'etaf-screensaver--wake-before-command)
             (add-hook 'window-configuration-change-hook #'etaf-screensaver--window-changed)
@@ -398,6 +412,9 @@ Idempotent and safe to call repeatedly."
                   :seed (etaf-screensaver--presentation-seed owner))))
     ;; Clear ownership first so unmount or kill hooks cannot reenter.
     (setq etaf-screensaver--active nil)
+    (etaf-screensaver--gpu-stop-surface
+     (etaf-screensaver--presentation-gpu-surface owner))
+    (setf (etaf-screensaver--presentation-gpu-surface owner) nil)
     (etaf-screensaver--clear-echo owner)
     (when (timerp (etaf-screensaver--presentation-timer owner))
       (cancel-timer (etaf-screensaver--presentation-timer owner)))

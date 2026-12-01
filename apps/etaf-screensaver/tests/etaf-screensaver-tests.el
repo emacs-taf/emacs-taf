@@ -379,5 +379,16 @@
             (should (eq (window-buffer) origin)))
         (when (buffer-live-p origin) (kill-buffer origin))))))
 
+(ert-deftest etaf-screensaver-tests-gpu-shader-scenes ()
+  (etaf-screensaver-tests--with-clean-state
+    (should (booleanp etaf-screensaver-gpu-enabled))
+    (dolist (id '(aurora-gpu starfield-gpu plasma-gpu))
+      (should (memq id (etaf-screensaver-scenes)))
+      (let ((buf (etaf-screensaver-open id 5)))
+        (should (plist-get (etaf-screensaver-status) :active))
+        (should (> (length (etaf-screensaver-tests--text buf)) 0)))
+      (etaf-screensaver-stop)
+      (should-not (plist-get (etaf-screensaver-status) :active)))))
+
 (provide 'etaf-screensaver-tests)
 ;;; etaf-screensaver-tests.el ends here

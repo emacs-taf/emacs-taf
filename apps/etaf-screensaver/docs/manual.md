@@ -30,6 +30,7 @@ All user settings live under `M-x customize-group RET etaf-screensaver` or ordin
 | `etaf-screensaver-background` | `"#05070B"` | Fallback canvas background color when a scene does not specify its own. |
 | `etaf-screensaver-frame` | `nil` | Global framing override: `nil` keeps each scene's own `:frame`, `full` fills the window, `card` adds a thin border and lower-left caption. |
 | `etaf-screensaver-transition-duration` | `1.0` | Top-to-bottom reveal seconds between different pages in `[0, 5]`; `0` disables transitions. |
+| `etaf-screensaver-gpu-enabled` | `t` | Non-nil activates pure-Elisp 60 FPS `egfx` GPU canvases for GPU scenes (`aurora-gpu`, `starfield-gpu`, `plasma-gpu`) when available; nil uses their ASCII fallback fields. |
 
 ### Playlist syntax and precedence
 
@@ -74,6 +75,9 @@ Dismissing a configured presentation remembers the current playlist position, qu
 | `sand` | `full` | `grains` (`3`), `color` (`"#D9C08A"`) |
 | `poems` | `card` | `items` (list of `(:text ... :caption ...)`), `style` (`typewriter`), `color` (`"#2B3036"`), `hold` (`3.2`), `fade` (`0.8`), `speed` (`6.0`), `letter-spacing` (`t`), `order` (`shuffle`) |
 | `clock` | `full` | `color` (`"#93C5FD"`), `seconds` (`t`), `drift` (`t`) |
+| `aurora-gpu` | `full` | `speed` (`1.0`) — 60 FPS pure-Elisp `egfx` aurora curtains (ASCII fallback when unavailable) |
+| `starfield-gpu` | `full` | `speed` (`1.0`) — 60 FPS pure-Elisp `egfx` warp-speed starfield (ASCII fallback when unavailable) |
+| `plasma-gpu` | `full` | `speed` (`1.0`) — 60 FPS pure-Elisp `egfx` neon plasma waves (ASCII fallback when unavailable) |
 
 For example, to replace the bundled poems with your own lines without defining a new scene:
 
