@@ -27,6 +27,7 @@
 (require 'etaf-reader-model)
 (require 'etaf-reader-navigation)
 
+(declare-function image-size "image.c" (spec &optional pixels frame))
 (declare-function etaf-reader-search-command "etaf-reader-app")
 (declare-function etaf-reader--direction "etaf-reader-app" (direction))
 (declare-function etaf-reader-export-command "etaf-reader-app" ())
@@ -245,7 +246,8 @@ is a path inside the book's cache directory."
       (let* ((metrics (etaf-reader--read session :metrics))
              (columns (min 40 (max 16 (or (plist-get metrics :columns) 40))))
              (max-rows (max 4 (min 24 (- (or (plist-get metrics :rows) 20) 2))))
-             (pixels (ignore-errors (image-size (create-image path) t)))
+             (pixels (and (fboundp 'image-size)
+                          (ignore-errors (image-size (create-image path) t))))
              ;; The cover's cell is the canvas's: the `ch' and `lh' sizes
              ;; below resolve against it, so the art keeps its aspect there.
              (char-width (max 1 (or (plist-get (ignore-errors (etaf-display-metrics))
