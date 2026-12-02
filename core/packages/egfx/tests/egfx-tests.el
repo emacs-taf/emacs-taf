@@ -312,5 +312,20 @@
       (should (= (plist-get st :gen) 2)))
     (egfx-set-cursor cv 'hand)))
 
+(ert-deftest egfx-test-native-call-and-container-capability ()
+  (let ((caps (egfx-capabilities)))
+    (should (plist-member caps :native-container)))
+  (let ((called nil))
+    (egfx-with-canvas (cv :in 'detached :backend 'mock
+                          :native-renderer 'custom-test
+                          :on-native-event (lambda (ev) (push ev called)))
+      (should (eq (egfx-native-call cv 'ping "hello" 42) t))
+      (should (egfx-configure cv :on-native-event nil)))
+    ;; Calling on a closed canvas raises an error.
+    (let ((closed nil))
+      (egfx-with-canvas (cv :in 'detached :backend 'mock)
+        (setq closed cv))
+      (should-error (egfx-native-call closed 'ping)))))
+
 (provide 'egfx-tests)
 ;;; egfx-tests.el ends here

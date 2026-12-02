@@ -69,6 +69,11 @@
       "name": "egfx-test-retained-scene-delta-and-metrics",
       "file": "tests/egfx-tests.el",
       "purpose": "Retained delta scene protocol, group transforms, text measurement, and cursor calls succeed."
+    },
+    {
+      "name": "egfx-test-native-call-and-container-capability",
+      "file": "tests/egfx-tests.el",
+      "purpose": "Native container capability reporting, custom native RPC calls, and native event hook reconfiguration work cleanly."
     }
   ]
 }

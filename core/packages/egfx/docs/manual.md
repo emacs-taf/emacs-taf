@@ -4,7 +4,7 @@ This manual covers daily workflows for building interactive graphics, diagrams, 
 
 ## Checking Capabilities and Configuration
 
-Run `M-x egfx-doctor` to inspect hardware GPU availability, display scale factor, `<1ms` pipe event wakeup, and active canvases. Programmatically, inspect `(egfx-available-p 'gpu)` or `(egfx-capabilities)`.
+Run `M-x egfx-doctor` to inspect hardware GPU availability (`metal` on macOS, `d3d11` on Windows, `vulkan` on Linux), display scale factor, `<1ms` pipe event wakeup, and active canvases. Programmatically, inspect `(egfx-available-p 'gpu)`, `(egfx-available-p 'metal)` / `'d3d11` / `'vulkan`, or `(egfx-capabilities)`.
 
 Two customizable options govern global defaults:
 - `egfx-default-backend` (default `auto`): preferred rendering backend (`auto`, `native-gpu`, `emacs-canvas`, `image`, `kitty`, `halfblock`, `ascii`, or `mock`).

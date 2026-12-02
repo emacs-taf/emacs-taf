@@ -77,7 +77,7 @@
 (defun egfx--surface-listens-events-p (surface)
   "Return non-nil when live native SURFACE may receive OS events."
   (and (egfx-surface-live-p surface)
-       (eq (egfx-surface-backend surface) 'native-gpu)
+       (egfx--native-backend-p (egfx-surface-backend surface))
        (egfx-surface-native-handle surface)
        (or (not (eq (or (egfx-surface-pointer-mode surface) 'pass-through)
                     'pass-through))

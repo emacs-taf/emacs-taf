@@ -1,7 +1,7 @@
 /* egfx_text_macos.m --- Native CoreText glyph & ImageIO picture decoders  -*- objc -*-
 
    Pure CoreText + CoreGraphics + ImageIO (zero AppKit/NSWindow dependency,
-   safe to invoke on both the Emacs main thread for measurement and the OpenGL
+   safe to invoke on both the Emacs main thread for measurement and the GPU
    render thread for rasterization).  Supports font weight/italic/underline/
    strikethrough and full-color Emoji preservation.
 

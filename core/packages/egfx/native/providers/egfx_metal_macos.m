@@ -29,7 +29,7 @@
 #define EGFX_MTL_PATCH_RING  128
 
 /* -------------------------------------------------------------------------
-   MSL Shader Source (1:1 parity with GLSL 330 core shaders)
+   MSL Shader Source (shared visual parity with HLSL SM 5.0 and SPIR-V 1.0)
    ------------------------------------------------------------------------- */
 
 static NSString *const k_egfx_msl_src = @
@@ -551,7 +551,7 @@ mtl_ensure_offscreen_rt (id<MTLDevice> dev, id<MTLTexture> __strong *slot,
    Metal Backend for `pixels' Provider
    ------------------------------------------------------------------------- */
 
-struct egfx_mtl_px {
+struct egfx_gpu_px {
 	egfx_mtl_shared_t *sh;
 	__unsafe_unretained CAMetalLayer *layer;
 	id<MTLTexture> texs[EGFX_MTL_INFLIGHT];
@@ -564,25 +564,31 @@ struct egfx_mtl_px {
 	int grab_h;
 };
 
-egfx_mtl_px_t *
-egfx_mtl_px_create (void *mtl_device, void *mtl_layer)
+egfx_gpu_px_t *
+egfx_gpu_px_create (const egfx_gpu_desc_t *gpu)
 {
-	if (!mtl_device || !mtl_layer)
+	if (!gpu || gpu->api != EGFX_GPU_METAL || !gpu->metal_device || !gpu->metal_layer)
 		return NULL;
-	id<MTLDevice> dev = (__bridge id<MTLDevice>) mtl_device;
+	id<MTLDevice> dev = (__bridge id<MTLDevice>) gpu->metal_device;
 	egfx_mtl_shared_t *sh = mtl_get_shared(dev);
 	if (!sh)
 		return NULL;
-	egfx_mtl_px_t *m = calloc(1, sizeof *m);
+	egfx_gpu_px_t *m = calloc(1, sizeof *m);
 	if (!m)
 		return NULL;
 	m->sh = sh;
-	m->layer = (__bridge CAMetalLayer *) mtl_layer;
+	m->layer = (__bridge CAMetalLayer *) gpu->metal_layer;
 	return m;
 }
 
 void
-egfx_mtl_px_upload (egfx_mtl_px_t *m, const uint8_t *rgba, int w, int h)
+egfx_gpu_px_resize (egfx_gpu_px_t *m, int phys_w, int phys_h)
+{
+	(void) m; (void) phys_w; (void) phys_h;
+}
+
+void
+egfx_gpu_px_upload (egfx_gpu_px_t *m, const uint8_t *rgba, int w, int h)
 {
 	if (!m || !rgba || w <= 0 || h <= 0)
 		return;
@@ -613,19 +619,20 @@ egfx_mtl_px_upload (egfx_mtl_px_t *m, const uint8_t *rgba, int w, int h)
 }
 
 static bool
-mtl_px_encode (egfx_mtl_px_t *m, id<MTLTexture> target, bool is_rgba_rt,
+mtl_px_encode (egfx_gpu_px_t *m, id<MTLTexture> target, bool is_rgba_rt,
                int phys_w, int phys_h, const float clear_rgba[4],
                id<CAMetalDrawable> drawable, uint8_t *grab_dst)
 {
 	id<MTLCommandBuffer> cmd = [m->sh->queue commandBuffer];
 	if (!cmd)
 		return false;
+	double ca = clear_rgba[3];
 	MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
 	rpd.colorAttachments[0].texture = target;
 	rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
 	rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
 	rpd.colorAttachments[0].clearColor = MTLClearColorMake(
-		clear_rgba[0], clear_rgba[1], clear_rgba[2], clear_rgba[3]);
+		clear_rgba[0] * ca, clear_rgba[1] * ca, clear_rgba[2] * ca, ca);
 
 	id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rpd];
 	if (!enc)
@@ -662,7 +669,7 @@ mtl_px_encode (egfx_mtl_px_t *m, id<MTLTexture> target, bool is_rgba_rt,
 }
 
 bool
-egfx_mtl_px_render (egfx_mtl_px_t *m, int phys_w, int phys_h, const float clear_rgba[4])
+egfx_gpu_px_render (egfx_gpu_px_t *m, int phys_w, int phys_h, const float clear_rgba[4])
 {
 	if (!m || !m->layer || phys_w <= 0 || phys_h <= 0)
 		return false;
@@ -676,7 +683,7 @@ egfx_mtl_px_render (egfx_mtl_px_t *m, int phys_w, int phys_h, const float clear_
 }
 
 bool
-egfx_mtl_px_grab (egfx_mtl_px_t *m, int w, int h,
+egfx_gpu_px_grab (egfx_gpu_px_t *m, int w, int h,
                   const float clear_rgba[4], uint8_t *dst_rgba)
 {
 	if (!m || !dst_rgba || w <= 0 || h <= 0)
@@ -691,7 +698,7 @@ egfx_mtl_px_grab (egfx_mtl_px_t *m, int w, int h,
 }
 
 void
-egfx_mtl_px_destroy (egfx_mtl_px_t *m)
+egfx_gpu_px_destroy (egfx_gpu_px_t *m)
 {
 	if (!m)
 		return;
@@ -734,7 +741,7 @@ typedef struct {
 	int gl_idx;
 } mtl_patch_entry_t;
 
-struct egfx_mtl_2d {
+struct egfx_gpu_2d {
 	egfx_mtl_shared_t *sh;
 	__unsafe_unretained CAMetalLayer *layer;
 	dispatch_semaphore_t inflight_sem;
@@ -830,36 +837,42 @@ mtl_create_atlas_tex (id<MTLDevice> dev)
 	return [dev newTextureWithDescriptor:td];
 }
 
-egfx_mtl_2d_t *
-egfx_mtl_2d_create (void *mtl_device, void *mtl_layer, const uint8_t font8x8[95][8])
+egfx_gpu_2d_t *
+egfx_gpu_2d_create (const egfx_gpu_desc_t *gpu, const uint8_t font8x8[95][8])
 {
-	if (!mtl_device || !mtl_layer)
+	if (!gpu || gpu->api != EGFX_GPU_METAL || !gpu->metal_device || !gpu->metal_layer)
 		return NULL;
-	id<MTLDevice> dev = (__bridge id<MTLDevice>) mtl_device;
+	id<MTLDevice> dev = (__bridge id<MTLDevice>) gpu->metal_device;
 	egfx_mtl_shared_t *sh = mtl_get_shared(dev);
 	if (!sh)
 		return NULL;
-	egfx_mtl_2d_t *m = calloc(1, sizeof *m);
+	egfx_gpu_2d_t *m = calloc(1, sizeof *m);
 	if (!m)
 		return NULL;
 	m->sh = sh;
-	m->layer = (__bridge CAMetalLayer *) mtl_layer;
+	m->layer = (__bridge CAMetalLayer *) gpu->metal_layer;
 	m->inflight_sem = dispatch_semaphore_create(EGFX_MTL_INFLIGHT);
 	@autoreleasepool {
 		m->font_tex = mtl_create_font_tex(dev, font8x8);
 		if (!m->font_tex) {
-			egfx_mtl_2d_destroy(m);
+			egfx_gpu_2d_destroy(m);
 			return NULL;
 		}
 		/* Seed identity group slot 0 so immediate mode is valid immediately. */
 		float id_grp[8] = { 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-		egfx_mtl_2d_upload_groups(m, id_grp, 1);
+		egfx_gpu_2d_upload_groups(m, id_grp, 1);
 	}
 	return m;
 }
 
 void
-egfx_mtl_2d_upload_shapes (egfx_mtl_2d_t *m, const float *packed, int count)
+egfx_gpu_2d_resize (egfx_gpu_2d_t *m, int phys_w, int phys_h)
+{
+	(void) m; (void) phys_w; (void) phys_h;
+}
+
+void
+egfx_gpu_2d_upload_shapes (egfx_gpu_2d_t *m, const float *packed, int count)
 {
 	if (!m)
 		return;
@@ -885,7 +898,7 @@ egfx_mtl_2d_upload_shapes (egfx_mtl_2d_t *m, const float *packed, int count)
 }
 
 void
-egfx_mtl_2d_patch_shape_row (egfx_mtl_2d_t *m, int gl_idx, const float row36[36])
+egfx_gpu_2d_patch_shape_row (egfx_gpu_2d_t *m, int gl_idx, const float row36[36])
 {
 	if (!m || !m->shapes_cpu || gl_idx < 0 || gl_idx >= m->shapes_count || !row36)
 		return;
@@ -897,7 +910,7 @@ egfx_mtl_2d_patch_shape_row (egfx_mtl_2d_t *m, int gl_idx, const float row36[36]
 }
 
 void
-egfx_mtl_2d_upload_groups (egfx_mtl_2d_t *m, const float *buf8, int count)
+egfx_gpu_2d_upload_groups (egfx_gpu_2d_t *m, const float *buf8, int count)
 {
 	if (!m || count <= 0 || !buf8)
 		return;
@@ -916,7 +929,7 @@ egfx_mtl_2d_upload_groups (egfx_mtl_2d_t *m, const float *buf8, int count)
 }
 
 void
-egfx_mtl_2d_atlas_reset (egfx_mtl_2d_t *m)
+egfx_gpu_2d_atlas_reset (egfx_gpu_2d_t *m)
 {
 	if (!m)
 		return;
@@ -928,7 +941,7 @@ egfx_mtl_2d_atlas_reset (egfx_mtl_2d_t *m)
 }
 
 void
-egfx_mtl_2d_atlas_upload (egfx_mtl_2d_t *m, int x, int y, int w, int h,
+egfx_gpu_2d_atlas_upload (egfx_gpu_2d_t *m, int x, int y, int w, int h,
                           const uint8_t *rgba)
 {
 	if (!m || !rgba || w <= 0 || h <= 0)
@@ -947,7 +960,7 @@ egfx_mtl_2d_atlas_upload (egfx_mtl_2d_t *m, int x, int y, int w, int h,
 }
 
 uint32_t
-egfx_mtl_2d_img_create (egfx_mtl_2d_t *m, int w, int h, const uint8_t *rgba)
+egfx_gpu_2d_img_create (egfx_gpu_2d_t *m, int w, int h, const uint8_t *rgba)
 {
 	if (!m || !rgba || w <= 0 || h <= 0)
 		return 0;
@@ -982,7 +995,7 @@ egfx_mtl_2d_img_create (egfx_mtl_2d_t *m, int w, int h, const uint8_t *rgba)
 }
 
 void
-egfx_mtl_2d_img_destroy (egfx_mtl_2d_t *m, uint32_t handle)
+egfx_gpu_2d_img_destroy (egfx_gpu_2d_t *m, uint32_t handle)
 {
 	if (!m || handle == 0 || handle > EGFX_MTL_IMG_SLOTS)
 		return;
@@ -992,7 +1005,7 @@ egfx_mtl_2d_img_destroy (egfx_mtl_2d_t *m, uint32_t handle)
 }
 
 static void
-mtl_2d_sync_slot_buffers (egfx_mtl_2d_t *m, int s)
+mtl_2d_sync_slot_buffers (egfx_gpu_2d_t *m, int s)
 {
 	/* Sync shape buffer (full upload or O(patches) incremental replay). */
 	size_t need_sh = (size_t) (m->shapes_count > 0 ? m->shapes_count : 1) * 36u * sizeof(float);
@@ -1047,7 +1060,7 @@ mtl_2d_sync_slot_buffers (egfx_mtl_2d_t *m, int s)
 }
 
 bool
-egfx_mtl_2d_begin_frame (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+egfx_gpu_2d_begin_frame (egfx_gpu_2d_t *m, int phys_w, int phys_h,
                          const float clear_rgba[4], bool offscreen)
 {
 	if (!m || phys_w <= 0 || phys_h <= 0 || m->in_frame)
@@ -1083,12 +1096,13 @@ egfx_mtl_2d_begin_frame (egfx_mtl_2d_t *m, int phys_w, int phys_h,
 		dispatch_semaphore_signal(m->inflight_sem);
 		return false;
 	}
+	double ca = clear_rgba[3];
 	MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
 	rpd.colorAttachments[0].texture = target;
 	rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
 	rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
 	rpd.colorAttachments[0].clearColor = MTLClearColorMake(
-		clear_rgba[0], clear_rgba[1], clear_rgba[2], clear_rgba[3]);
+		clear_rgba[0] * ca, clear_rgba[1] * ca, clear_rgba[2] * ca, ca);
 
 	id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:rpd];
 	if (!enc) {
@@ -1109,7 +1123,7 @@ egfx_mtl_2d_begin_frame (egfx_mtl_2d_t *m, int phys_w, int phys_h,
 }
 
 void
-egfx_mtl_2d_draw_shapes (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+egfx_gpu_2d_draw_shapes (egfx_gpu_2d_t *m, int phys_w, int phys_h,
                          float scale, int base_idx, int count)
 {
 	if (!m || !m->in_frame || !m->cur_enc || count <= 0)
@@ -1133,7 +1147,7 @@ egfx_mtl_2d_draw_shapes (egfx_mtl_2d_t *m, int phys_w, int phys_h,
 }
 
 void
-egfx_mtl_2d_draw_image (egfx_mtl_2d_t *m, uint32_t img_handle,
+egfx_gpu_2d_draw_image (egfx_gpu_2d_t *m, uint32_t img_handle,
                         int phys_w, int phys_h, float scale,
                         const float rect[4], float radius,
                         float opacity, const float clip[4])
@@ -1162,7 +1176,7 @@ egfx_mtl_2d_draw_image (egfx_mtl_2d_t *m, uint32_t img_handle,
 }
 
 void
-egfx_mtl_2d_draw_labels (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+egfx_gpu_2d_draw_labels (egfx_gpu_2d_t *m, int phys_w, int phys_h,
                          float scale, const float *inst16, int count)
 {
 	if (!m || !m->in_frame || !m->cur_enc || !m->atlas_tex || !inst16 || count <= 0)
@@ -1199,7 +1213,7 @@ egfx_mtl_2d_draw_labels (egfx_mtl_2d_t *m, int phys_w, int phys_h,
 }
 
 bool
-egfx_mtl_2d_end_frame (egfx_mtl_2d_t *m, uint8_t *grab_dst_rgba,
+egfx_gpu_2d_end_frame (egfx_gpu_2d_t *m, uint8_t *grab_dst_rgba,
                        int grab_w, int grab_h)
 {
 	if (!m || !m->in_frame)
@@ -1244,7 +1258,7 @@ egfx_mtl_2d_end_frame (egfx_mtl_2d_t *m, uint8_t *grab_dst_rgba,
 }
 
 void
-egfx_mtl_2d_destroy (egfx_mtl_2d_t *m)
+egfx_gpu_2d_destroy (egfx_gpu_2d_t *m)
 {
 	if (!m)
 		return;

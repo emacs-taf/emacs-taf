@@ -86,7 +86,7 @@
          (effective (egfx--select-backend backend fb))
          (handle nil)
          (bg-rgba (egfx--parse-color-rgba background (if transparent 0.0 1.0))))
-    (when (eq effective 'native-gpu)
+    (when (egfx--native-backend-p effective)
       (setq handle
             (ignore-errors
               (egfx--native-surface-create
@@ -103,7 +103,7 @@
                (and (stringp provider-args) provider-args))))
       (unless handle
         (setq effective (or (cl-find-if (lambda (b)
-                                          (and (not (eq b 'native-gpu))
+                                          (and (not (egfx--native-backend-p b))
                                                (egfx-available-p b)))
                                         fb)
                             'ascii))))
@@ -181,7 +181,7 @@
   (unless (egfx--surface-live-p surface)
     (user-error "Cannot draw on a closed egfx canvas"))
   (pcase (egfx-surface-backend surface)
-    ('native-gpu
+    ((or 'native-gpu 'native-container)
      (if (and (egfx-surface-native-handle surface)
               (fboundp 'egfx--native-surface-call))
          (let ((res (apply #'egfx--native-surface-call
@@ -276,7 +276,7 @@
   "Request an immediate repaint of internal live SURFACE."
   (when (egfx--surface-live-p surface)
     (pcase (egfx-surface-backend surface)
-      ('native-gpu
+      ((or 'native-gpu 'native-container)
        (when-let* ((h (egfx-surface-native-handle surface)))
          (when (fboundp 'egfx--native-surface-invalidate)
            (egfx--native-surface-invalidate h))))

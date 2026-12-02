@@ -1,11 +1,16 @@
-/* egfx_abi.h --- Stable versioned C Provider ABI (v2) for egfx  -*- c-file-style: "linux" -*-
+/* egfx_abi.h --- Stable versioned C Provider ABI (v3) for egfx  -*- c-file-style: "linux" -*-
 
    Zero OS GUI header dependencies and zero `emacs-module.h' dependencies.
-   Both built-in L1 providers (pixels, shm, shader, egfx-2d) and external
-   dynamic modules (libmpv, libretro, Godot, PDFium, Skia/Vello, MapLibre)
-   include only this header, obtain `const egfx_host_api_t *' from Emacs via
+   Both built-in L1 providers (`pixels', `egfx-2d') and external dynamic
+   modules (`libmpv', `libretro', `PDFium', `Skia/Vello', etc.) include only
+   this header, obtain `const egfx_host_api_t *' from Emacs via
    `(egfx-abi-handle)', and register an `egfx_provider_vtable_t' with zero
    cross-library linking.
+
+   Modern native GPU backends across all platforms (zero OpenGL):
+     - macOS:   Metal (`CAMetalLayer`)
+     - Windows: Direct3D 11 (`DXGI` Flip Model + `DirectComposition`)
+     - Linux:   Vulkan 1.0+ (`X11` / `Wayland` WSI)
 
    Copyright (C) 2026  ETAF contributors
 
@@ -25,20 +30,21 @@
 extern "C" {
 #endif
 
-#define EGFX_ABI_VERSION 2u
+#define EGFX_ABI_VERSION 3u
 
 typedef enum {
 	EGFX_PLATFORM_UNKNOWN = 0,
 	EGFX_PLATFORM_MACOS   = 1,
 	EGFX_PLATFORM_X11     = 2,
 	EGFX_PLATFORM_WAYLAND = 3,
-	EGFX_PLATFORM_WIN32   = 4
+	EGFX_PLATFORM_WIN32   = 4,
+	EGFX_PLATFORM_GTK     = 5
 } egfx_platform_t;
 
 typedef enum {
 	EGFX_GPU_NONE   = 0,
-	EGFX_GPU_OPENGL = 1,
-	EGFX_GPU_METAL  = 2,
+	EGFX_GPU_METAL  = 1,
+	EGFX_GPU_D3D11  = 2,
 	EGFX_GPU_VULKAN = 3
 } egfx_gpu_api_t;
 
@@ -98,15 +104,30 @@ typedef struct {
 		struct { void *display; unsigned long window; } x11;
 		struct { void *wl_display; void *wl_surface; } wayland;
 		struct { void *hwnd; void *hinstance; } win32;
+		struct { void *gtk_widget; void *gtk_window; } gtk;
 	} handle;
 } egfx_raw_window_handle_t;
 
+/* Native modern GPU device and presentation target descriptor. */
 typedef struct {
 	egfx_gpu_api_t api;
-	void *(*gl_get_proc_address)(void *ctx, const char *name);
-	void *gl_proc_ctx;
+	/* macOS Metal */
 	void *metal_device;
 	void *metal_layer;
+	/* Windows Direct3D 11 + DXGI / DirectComposition */
+	void *d3d11_device;
+	void *d3d11_context;
+	void *dxgi_swapchain;
+	bool  d3d11_composition;
+	/* Linux Vulkan (X11 / Wayland WSI) */
+	void *vk_instance;
+	void *vk_physical_device;
+	void *vk_device;
+	void *vk_queue;
+	uint32_t vk_queue_family;
+	uint64_t vk_surface;
+	void *(*vk_get_instance_proc_addr)(void *instance, const char *name);
+	void *(*vk_get_device_proc_addr)(void *device, const char *name);
 } egfx_gpu_desc_t;
 
 typedef struct {
@@ -182,7 +203,6 @@ typedef struct {
 	                      egfx_pixel_format_t format);
 	void (*push_input_event)(egfx_surface_t *surf, const egfx_input_event_t *ev);
 
-	/* ABI v2 additions */
 	void (*emit_event)(egfx_surface_t *surf, const char *event_type,
 	                   const egfx_kv_t *fields, size_t nfields);
 	bool (*run_on_gpu)(egfx_surface_t *surf, bool (*fn)(void *ctx), void *ctx);
@@ -198,14 +218,18 @@ struct egfx_provider_vtable {
 	void *(*create)(egfx_surface_t *surf, const egfx_host_api_t *host,
 	                const egfx_gpu_desc_t *gpu, const char *init_args);
 	void (*resize)(void *user, int phys_w, int phys_h, double scale);
-	/* Called on the active GL/GPU context thread.  When visible is false,
-	   providers should skip drawing while advancing internal clocks if needed. */
-	bool (*render)(void *user, int fbo, int phys_w, int phys_h, bool visible);
+	/* Called on the active GPU presentation thread.  When visible is false,
+	   providers should skip drawing while advancing internal clocks if needed.
+	   Return true when the provider presented directly to the native swapchain,
+	   or false to let `egfx' present pixels staged via `host->upload_pixels'.
+	   Set `render = NULL' for GPU-less native child-view container providers
+	   (e.g. OS WebView hosts): L0 creates only the OS container view on the UI
+	   thread (`gpu->api == EGFX_GPU_NONE') and exposes it via `get_raw_handle'. */
+	bool (*render)(void *user, int phys_w, int phys_h, bool visible);
 	bool (*grab_rgba)(void *user, int w, int h, uint8_t *dst_rgba);
 	void (*on_input)(void *user, const egfx_input_event_t *ev);
 	void (*destroy)(void *user);
 
-	/* ABI v2 optional hooks */
 	bool (*needs_redraw)(void *user); /* NULL => redraw every vsync tick */
 	bool (*call)(void *user, const char *method,
 	             const egfx_val_t *args, size_t nargs,

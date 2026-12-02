@@ -6,7 +6,7 @@
 ;; Coordinates how a native GPU surface behaves when Emacs overlays, modals,
 ;; completion popups, or child frames sit above it.  Supports regional
 ;; hole-punching masks when supported by the platform host, and zero-disk
-;; in-memory FBO snapshots (or Emacs 32 canvas handoff) for full occlusion.
+;; in-memory GPU snapshots (or Emacs 32 canvas handoff) for full occlusion.
 
 ;;; Code:
 

@@ -19,6 +19,7 @@ egfx_host_get_caps (egfx_platform_caps_t *out)
 }
 
 bool egfx_host_platform_available (void) { return false; }
+bool egfx_host_native_container_available (void) { return false; }
 egfx_host_t *egfx_host_create (egfx_surface_t *surf) { (void) surf; return NULL; }
 bool egfx_host_configure (egfx_host_t *host, uint64_t wid, const char *title,
                           double ox, double oy, double cw, double ch, bool is_child,
@@ -30,7 +31,7 @@ bool egfx_host_configure (egfx_host_t *host, uint64_t wid, const char *title,
 }
 void egfx_host_request_redraw (egfx_host_t *host) { (void) host; }
 void egfx_host_set_cursor (egfx_host_t *host, int cursor_kind) { (void) host; (void) cursor_kind; }
-bool egfx_host_run_on_gl (egfx_host_t *host, bool (*fn)(void *), void *ctx)
+bool egfx_host_run_on_gpu (egfx_host_t *host, bool (*fn)(void *), void *ctx)
 {
 	(void) host; (void) fn; (void) ctx;
 	return false;

@@ -43,6 +43,7 @@
   on-resize
   on-key
   on-focus-change
+  on-native-event
   items
   (order-counter 0)
   (cam-x 0.0)
@@ -783,6 +784,10 @@
       ((or 'key-down 'key-up)
        (when (functionp (egfx-canvas-on-key canvas))
          (funcall (egfx-canvas-on-key canvas)
+                  (append (list :canvas canvas) raw-ev))))
+      (_
+       (when (functionp (egfx-canvas-on-native-event canvas))
+         (funcall (egfx-canvas-on-native-event canvas)
                   (append (list :canvas canvas) raw-ev)))))))
 
 ;; ---------------------------------------------------------------------------
@@ -829,7 +834,7 @@
   (let ((surf (egfx-canvas-surface canvas)))
     (and (egfx--surface-live-p surf)
          (egfx-surface-visible surf)
-         (or (not (eq (egfx-surface-backend surf) 'native-gpu))
+         (or (not (egfx--native-backend-p (egfx-surface-backend surf)))
              (null (egfx-surface-anchor surf))
              (and (egfx-surface-last-geometry surf) t)))))
 
@@ -967,6 +972,7 @@ Returns `(ANCHOR . OWNED-OVERLAY)'."
           (on-resize nil)
           (on-key nil)
           (on-focus-change nil)
+          (on-native-event nil)
           (native-renderer nil)
           (native-args nil))
   "Create, mount, and return a pure-Elisp interactive `egfx-canvas'.
@@ -979,7 +985,8 @@ IN specifies where the canvas lives:
 
 Pointer capture is configured automatically from PAN, ZOOM, callbacks, and
 interactive items added via `egfx-add'.  KEY-MODE defaults to `emacs' so
-Emacs keybindings always keep working; pass `raw' for physical game input."
+Emacs keybindings always keep working; pass `raw' for physical game input.
+ON-NATIVE-EVENT receives custom provider events emitted by NATIVE-RENDERER."
   (let* ((mounted (egfx--canvas-make-anchor in columns rows width height margins x y))
          (anchor (car mounted))
          (owned-ov (cdr mounted))
@@ -998,6 +1005,7 @@ Emacs keybindings always keep working; pass `raw' for physical game input."
               :on-resize on-resize
               :on-key on-key
               :on-focus-change on-focus-change
+              :on-native-event on-native-event
               :items (make-hash-table :test #'equal)))
          (pm (egfx--canvas-desired-pointer-mode cv))
          (surf (egfx--surface-create
@@ -1121,12 +1129,23 @@ Emacs keybindings always keep working; pass `raw' for physical game input."
       (setf (egfx-canvas-on-key canvas) (plist-get options :on-key)))
     (when (plist-member options :on-focus-change)
       (setf (egfx-canvas-on-focus-change canvas) (plist-get options :on-focus-change)))
+    (when (plist-member options :on-native-event)
+      (setf (egfx-canvas-on-native-event canvas) (plist-get options :on-native-event)))
     (setq surf-opts (plist-put surf-opts :pointer (egfx--canvas-desired-pointer-mode canvas)))
     (apply #'egfx--surface-configure surf surf-opts)
     (when (and (plist-member options :background)
                (> (hash-table-count (egfx-canvas-items canvas)) 0))
       (egfx--canvas-mark-dirty canvas)))
   canvas)
+
+(defun egfx-native-call (canvas method &rest args)
+  "Invoke a custom native renderer command METHOD with ARGS on live CANVAS.
+METHOD is a symbol or string handled by the canvas's `:native-renderer'
+provider.  Return the provider's result, or nil on non-native backends
+except `mock' (which records the call and returns t)."
+  (unless (egfx-live-p canvas)
+    (user-error "Cannot invoke native command on a closed egfx canvas"))
+  (apply #'egfx--surface-call (egfx-canvas-surface canvas) method args))
 
 (defun egfx-refresh (&optional target)
   "Synchronize geometry and floating-panel occlusion holes for TARGET.

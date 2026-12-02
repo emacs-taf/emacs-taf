@@ -5,7 +5,7 @@
      - Zero-polling `< 1 ms' event wakeup via `env->open_channel' pipe fd
      - Universal `egfx-call' typed value RPC (`egfx_val_t' <-> Elisp)
      - Versioned C Provider ABI v2 handle (`egfx_abi.h')
-     - Offscreen FBO snapshot & zero-disk TIFF / Emacs 32 canvas blit
+     - Offscreen GPU snapshot & zero-disk TIFF / Emacs 32 canvas blit
 
    Zero knowledge of shaders, 2D vectors, fonts, FFT, or SHM internals.
 
@@ -271,6 +271,8 @@ egfx_surface_free_fields (egfx_surface_t *s)
 		egfx_queued_event_free(&s->ev_queue[i]);
 	free(s->init_args);
 	free(s->staged_rgba);
+	free(s->staged_scratch);
+	free(s->staged_upload);
 	egfx_mutex_destroy(&s->mu);
 	free(s);
 }
@@ -412,45 +414,83 @@ egfx_store_staged_rgba (egfx_surface_t *s, const uint8_t *bytes,
 	int row_stride = stride > 0 ? stride : (width * bpp);
 	if (row_stride < width * bpp)
 		return false;
-	uint8_t *copy = malloc((size_t) width * (size_t) height * 4u);
-	if (!copy)
-		return false;
-	for (int y = 0; y < height; y++) {
-		const uint8_t *src = bytes + (size_t) y * (size_t) row_stride;
-		uint8_t *dst = copy + (size_t) y * (size_t) width * 4u;
-		if (format == EGFX_PIXEL_RGBA8) {
-			memcpy(dst, src, (size_t) width * 4u);
-		} else if (format == EGFX_PIXEL_BGRA8) {
-			for (int x = 0; x < width; x++) {
-				dst[x * 4 + 0] = src[x * 4 + 2];
-				dst[x * 4 + 1] = src[x * 4 + 1];
-				dst[x * 4 + 2] = src[x * 4 + 0];
-				dst[x * 4 + 3] = src[x * 4 + 3];
+	size_t need = (size_t) width * (size_t) height * 4u;
+
+	/* Borrow reusable scratch buffer under lock so format conversion runs
+	   outside the mutex with zero per-frame malloc/free on 60 FPS video. */
+	egfx_mutex_lock(&s->mu);
+	uint8_t *copy = s->staged_scratch;
+	size_t cap = s->staged_scratch_cap;
+	s->staged_scratch = NULL;
+	s->staged_scratch_cap = 0;
+	egfx_mutex_unlock(&s->mu);
+
+	if (cap < need) {
+		uint8_t *nb = realloc(copy, need);
+		if (!nb) {
+			egfx_mutex_lock(&s->mu);
+			if (!s->staged_scratch) {
+				s->staged_scratch = copy;
+				s->staged_scratch_cap = cap;
+			} else {
+				free(copy);
 			}
-		} else if (format == EGFX_PIXEL_RGB24) {
-			for (int x = 0; x < width; x++) {
-				dst[x * 4 + 0] = src[x * 3 + 0];
-				dst[x * 4 + 1] = src[x * 3 + 1];
-				dst[x * 4 + 2] = src[x * 3 + 2];
-				dst[x * 4 + 3] = 255;
-			}
-		} else {
-			for (int x = 0; x < width; x++) {
-				uint8_t g = src[x];
-				dst[x * 4 + 0] = g;
-				dst[x * 4 + 1] = g;
-				dst[x * 4 + 2] = g;
-				dst[x * 4 + 3] = 255;
+			egfx_mutex_unlock(&s->mu);
+			return false;
+		}
+		copy = nb;
+		cap = need;
+	}
+
+	if (format == EGFX_PIXEL_RGBA8 && row_stride == width * 4) {
+		memcpy(copy, bytes, need);
+	} else {
+		for (int y = 0; y < height; y++) {
+			const uint8_t *src = bytes + (size_t) y * (size_t) row_stride;
+			uint8_t *dst = copy + (size_t) y * (size_t) width * 4u;
+			if (format == EGFX_PIXEL_RGBA8) {
+				memcpy(dst, src, (size_t) width * 4u);
+			} else if (format == EGFX_PIXEL_BGRA8) {
+				for (int x = 0; x < width; x++) {
+					dst[x * 4 + 0] = src[x * 4 + 2];
+					dst[x * 4 + 1] = src[x * 4 + 1];
+					dst[x * 4 + 2] = src[x * 4 + 0];
+					dst[x * 4 + 3] = src[x * 4 + 3];
+				}
+			} else if (format == EGFX_PIXEL_RGB24) {
+				for (int x = 0; x < width; x++) {
+					dst[x * 4 + 0] = src[x * 3 + 0];
+					dst[x * 4 + 1] = src[x * 3 + 1];
+					dst[x * 4 + 2] = src[x * 3 + 2];
+					dst[x * 4 + 3] = 255;
+				}
+			} else {
+				for (int x = 0; x < width; x++) {
+					uint8_t g = src[x];
+					dst[x * 4 + 0] = g;
+					dst[x * 4 + 1] = g;
+					dst[x * 4 + 2] = g;
+					dst[x * 4 + 3] = 255;
+				}
 			}
 		}
 	}
+
 	egfx_mutex_lock(&s->mu);
-	free(s->staged_rgba);
+	uint8_t *old = s->staged_rgba;
+	size_t old_cap = s->staged_cap;
 	s->staged_rgba = copy;
+	s->staged_cap = cap;
 	s->staged_w = width;
 	s->staged_h = height;
 	s->staged_gen++;
+	if (!s->staged_scratch) {
+		s->staged_scratch = old;
+		s->staged_scratch_cap = old_cap;
+		old = NULL;
+	}
 	egfx_mutex_unlock(&s->mu);
+	free(old);
 	return true;
 }
 
@@ -479,7 +519,8 @@ abi_upload_pixels (egfx_surface_t *surf, const uint8_t *bytes,
                    int width, int height, int stride, egfx_pixel_format_t format)
 {
 	bool ok = egfx_store_staged_rgba(surf, bytes, width, height, stride, format);
-	if (ok && surf && surf->host)
+	if (ok && surf && surf->host
+	    && !atomic_load_explicit(&surf->in_render, memory_order_acquire))
 		egfx_host_request_redraw(surf->host);
 	return ok;
 }
@@ -490,7 +531,7 @@ abi_run_on_gpu (egfx_surface_t *surf, bool (*fn)(void *ctx), void *ctx)
 	if (!surf || !surf->host || !fn
 	    || atomic_load_explicit(&surf->destroyed, memory_order_acquire))
 		return false;
-	return egfx_host_run_on_gl(surf->host, fn, ctx);
+	return egfx_host_run_on_gpu(surf->host, fn, ctx);
 }
 
 static void
@@ -886,6 +927,13 @@ f_gpu_available_p (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *dat
 }
 
 static emacs_value
+f_container_available_p (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
+{
+	(void) nargs; (void) args; (void) data;
+	return e_sym(env, egfx_host_native_container_available() ? "t" : "nil");
+}
+
+static emacs_value
 f_platform_info (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) args; (void) data;
@@ -962,7 +1010,7 @@ static emacs_value
 f_surface_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) data;
-	if (nargs < 1 || !egfx_host_platform_available())
+	if (nargs < 1)
 		return e_sym(env, "nil");
 
 	char *prov = e_copy_str(env, args[0], NULL);
@@ -973,6 +1021,14 @@ f_surface_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data
 	if (!vt)
 		return e_sym(env, "nil");
 
+	bool native_container = (vt->render == NULL);
+	if (native_container) {
+		if (!egfx_host_native_container_available())
+			return e_sym(env, "nil");
+	} else if (!egfx_host_platform_available()) {
+		return e_sym(env, "nil");
+	}
+
 	egfx_surface_t *s = calloc(1, sizeof *s);
 	if (!s)
 		return e_sym(env, "nil");
@@ -980,9 +1036,11 @@ f_surface_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data
 	atomic_init(&s->refcount, 1);
 	atomic_init(&s->destroyed, 0);
 	atomic_init(&s->visible, 0);
+	atomic_init(&s->in_render, 0);
 	atomic_init(&s->frames, 0);
 	s->scale = 1.0;
 	s->vtable = vt;
+	s->native_container = native_container;
 
 	s->cfg.transparent   = (nargs >= 2) ? env->is_not_nil(env, args[1]) : false;
 	s->cfg.opacity       = (nargs >= 3) ? e_num(env, args[2]) : 1.0;
@@ -1007,7 +1065,7 @@ f_surface_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data
 	return env->make_user_ptr(env, egfx_surface_finalizer, s);
 }
 
-/* Hot-swap the active C Provider on a live surface on its GL context. */
+/* Hot-swap the active C Provider on a live surface on its GPU context. */
 typedef struct {
 	egfx_surface_t *surf;
 	const egfx_provider_vtable_t *new_vt;
@@ -1015,7 +1073,7 @@ typedef struct {
 } swap_provider_ctx_t;
 
 static bool
-swap_provider_on_gl (void *raw)
+swap_provider_on_gpu (void *raw)
 {
 	swap_provider_ctx_t *ctx = (swap_provider_ctx_t *) raw;
 	egfx_surface_t *s = ctx->surf;
@@ -1023,6 +1081,7 @@ swap_provider_on_gl (void *raw)
 		s->vtable->destroy(s->provider_user);
 		s->provider_user = NULL;
 	}
+	egfx_core_destroy_blitter(s);
 	free(s->init_args);
 	s->init_args = ctx->new_args;
 	ctx->new_args = NULL;
@@ -1057,7 +1116,7 @@ f_surface_set_provider (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void
 	ctx.new_vt = vt;
 	ctx.new_args = (nargs >= 3 && env->is_not_nil(env, args[2]))
 		? e_copy_str(env, args[2], NULL) : NULL;
-	bool ok = egfx_host_run_on_gl(s->host, swap_provider_on_gl, &ctx);
+	bool ok = egfx_host_run_on_gpu(s->host, swap_provider_on_gpu, &ctx);
 	free(ctx.new_args);
 	if (ok)
 		egfx_host_request_redraw(s->host);
@@ -1520,6 +1579,7 @@ emacs_module_init (struct emacs_runtime *runtime)
 	} funcs[] = {
 		{ "egfx--native-version",               0, 0,  f_version },
 		{ "egfx--native-gpu-available-p",       0, 0,  f_gpu_available_p },
+		{ "egfx--native-container-available-p", 0, 0,  f_container_available_p },
 		{ "egfx--native-platform-info",         0, 0,  f_platform_info },
 		{ "egfx--native-abi-handle",            0, 0,  f_abi_handle },
 		{ "egfx--native-providers",             0, 0,  f_providers },

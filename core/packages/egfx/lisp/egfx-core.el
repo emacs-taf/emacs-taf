@@ -15,6 +15,7 @@
 
 (declare-function egfx--native-version "egfx-core" ())
 (declare-function egfx--native-gpu-available-p "egfx-core" ())
+(declare-function egfx--native-container-available-p "egfx-core" ())
 (declare-function egfx--native-platform-info "egfx-core" ())
 (declare-function egfx--native-abi-handle "egfx-core" ())
 (declare-function egfx--native-providers "egfx-core" ())
@@ -51,11 +52,11 @@
 
 (defcustom egfx-default-backend 'auto
   "Default rendering backend for newly created `egfx' canvases.
-Supported symbols are `auto', `native-gpu', `emacs-canvas', `image',
-`kitty', `halfblock', `ascii', and `mock'."
-  :type '(choice (const auto) (const native-gpu) (const emacs-canvas)
-                 (const image) (const kitty) (const halfblock)
-                 (const ascii) (const mock))
+Supported symbols are `auto', `native-gpu', `native-container',
+`emacs-canvas', `image', `kitty', `halfblock', `ascii', and `mock'."
+  :type '(choice (const auto) (const native-gpu) (const native-container)
+                 (const emacs-canvas) (const image) (const kitty)
+                 (const halfblock) (const ascii) (const mock))
   :group 'egfx)
 
 (defcustom egfx-occlusion-strategy 'auto
@@ -234,6 +235,20 @@ or a list of `(X Y W H)' frame-relative logical pixel rectangles.")
          (fboundp 'egfx--native-gpu-available-p)
          (egfx--native-gpu-available-p)
          t)))
+
+(defun egfx--native-container-ready-p (&optional frame)
+  "Return non-nil when pure OS native child-view hosting is usable on FRAME."
+  (let ((f (or frame (selected-frame))))
+    (and (not noninteractive)
+         (display-graphic-p f)
+         (egfx--load-module)
+         (fboundp 'egfx--native-container-available-p)
+         (egfx--native-container-available-p)
+         t)))
+
+(defun egfx--native-backend-p (backend)
+  "Return non-nil when BACKEND is hosted by the `egfx-core' native module."
+  (memq backend '(native-gpu native-container)))
 
 (defun egfx--emacs-canvas-ready-p (&optional frame)
   "Return non-nil when Emacs 32 native `:type canvas' images are usable on FRAME."
@@ -435,15 +450,18 @@ or a list of `(X Y W H)' frame-relative logical pixel rectangles.")
 (defun egfx-available-p (&optional backend frame)
   "Return non-nil when BACKEND is available on FRAME.
 When BACKEND is nil or `auto', return non-nil if any graphical or fallback
-backend is usable.  Recognized values: `gpu' (or `native-gpu'), `metal',
-`opengl', `emacs-canvas', `image', `kitty', `halfblock', `ascii', and `mock'."
+backend is usable.  Recognized values: `gpu' (or `native-gpu'),
+`native-container', `metal', `d3d11', `vulkan', `emacs-canvas', `image',
+`kitty', `halfblock', `ascii', and `mock'."
   (let ((f (or frame (selected-frame))))
     (pcase backend
       ((or 'nil 'auto) t)
-      ((or 'gpu 'native-gpu 'opengl) (egfx--native-gpu-ready-p f))
-      ('metal (and (egfx--native-gpu-ready-p f)
-                   (fboundp 'egfx--native-platform-info)
-                   (eq (plist-get (egfx--native-platform-info) :gpu-api) 'metal)))
+      ((or 'gpu 'native-gpu) (egfx--native-gpu-ready-p f))
+      ('native-container (egfx--native-container-ready-p f))
+      ((or 'metal 'd3d11 'vulkan)
+       (and (egfx--native-gpu-ready-p f)
+            (fboundp 'egfx--native-platform-info)
+            (eq (plist-get (egfx--native-platform-info) :gpu-api) backend)))
       ('emacs-canvas (egfx--emacs-canvas-ready-p f))
       ('image (egfx--image-ready-p f))
       ('kitty (egfx--kitty-ready-p f))
@@ -457,11 +475,13 @@ backend is usable.  Recognized values: `gpu' (or `native-gpu'), `metal',
          (pinfo (and mod-loaded (fboundp 'egfx--native-platform-info)
                      (egfx--native-platform-info)))
          (gpu-ok (egfx--native-gpu-ready-p f))
+         (container-ok (egfx--native-container-ready-p f))
          (canvas-ok (egfx--emacs-canvas-ready-p f))
          (img-ok (egfx--image-ready-p f))
          (kitty-ok (egfx--kitty-ready-p f))
          (backends (delq nil
                          (list (and gpu-ok 'native-gpu)
+                               (and container-ok 'native-container)
                                (and canvas-ok 'emacs-canvas)
                                (and img-ok 'image)
                                (and kitty-ok 'kitty)
@@ -476,6 +496,7 @@ backend is usable.  Recognized values: `gpu' (or `native-gpu'), `metal',
                        (if (display-graphic-p f) (window-system f) 'tty))
           :gpu (and gpu-ok t)
           :gpu-api (and gpu-ok (plist-get pinfo :gpu-api))
+          :native-container (and container-ok t)
           :native-module-loaded mod-loaded
           :native-module-path (and (stringp egfx--loaded-module-file)
                                    egfx--loaded-module-file)
@@ -518,6 +539,8 @@ Loads the internal `egfx-core' module if needed and invokes INIT-FN with
                    (if-let* ((api (plist-get caps :gpu-api)))
                        (format " (%s)" api)
                      ""))
+           (format "Native container:   %s"
+                   (if (plist-get caps :native-container) "ready" "unavailable"))
            (format "Event delivery:     %s"
                    (if (plist-get caps :pipe-events) "<1ms OS pipe" "timer fallback"))
            (format "Available backends: %S" (plist-get caps :backends))

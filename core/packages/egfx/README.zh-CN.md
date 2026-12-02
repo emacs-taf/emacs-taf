@@ -2,7 +2,7 @@
 
 面向 GNU Emacs 29.1+ 的纯 Elisp 硬件加速画布与图形引擎。
 
-`egfx` 把所有底层 C、Metal/OpenGL、跨平台系统合成托管（macOS Cocoa/Metal `CAMetalLayer`、Linux X11/Wayland EGL 兼支持 GTK4/GTK3、Windows Win32/WGL）、平台原生中英文字体光栅化与图片解码（macOS CoreText/ImageIO、Linux Pango/Cairo/GdkPixbuf、Windows DirectWrite/Direct2D/WIC）、子 frame 挖洞遮挡和低延迟事件通道完全封装在包内。上层应用与用户只需写纯 Emacs Lisp，就能在 Emacs 窗口或正文中构建可交互的 2D 矢量图、代码关系画布、图表、音频频谱、圆角图片卡片与 60 FPS 动画。
+`egfx` 把所有底层 C、现代原生 GPU 管线与跨平台系统合成托管（macOS Cocoa/Metal `CAMetalLayer`、Windows Direct3D 11 + DXGI Flip Model + DirectComposition、Linux Vulkan 1.0+ WSI 兼支持 X11/Wayland 与 GTK4/GTK3）、平台原生中英文字体光栅化与图片解码（macOS CoreText/ImageIO、Windows DirectWrite/Direct2D/WIC、Linux Pango/Cairo/GdkPixbuf）、子 frame 挖洞遮挡和低延迟事件通道完全封装在包内。上层应用与用户只需写纯 Emacs Lisp，就能在 Emacs 窗口或正文中构建可交互的 2D 矢量图、代码关系画布、图表、音频频谱、圆角图片卡片与 60 FPS 动画。
 
 ## 核心能力
 

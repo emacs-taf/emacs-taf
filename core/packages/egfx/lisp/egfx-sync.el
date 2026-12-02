@@ -116,7 +116,7 @@
             (setf (egfx-surface-occlusion-holes surface) nil
                   (egfx-surface-last-geometry surface) nil)
             (egfx--clear-mirror-overlays surface)
-            (when (eq backend 'native-gpu)
+            (when (egfx--native-backend-p backend)
               (egfx--leave-full-occlusion surface)
               (egfx--apply-native-hidden surface)))
         (let* ((frame (or (plist-get geom :frame) (selected-frame)))
@@ -148,7 +148,7 @@
           (when resized
             (when (functionp (egfx-surface-on-resize surface))
               (ignore-errors (funcall (egfx-surface-on-resize surface) surface w h scale))))
-          (when (eq backend 'native-gpu)
+          (when (egfx--native-backend-p backend)
             (if full-occ
                 (progn
                   (egfx--enter-full-occlusion surface geom)
@@ -267,7 +267,7 @@
   (egfx--input-update-timer)
   (egfx--sync surface)
   (when (and (not noninteractive)
-             (eq (egfx-surface-backend surface) 'native-gpu))
+             (egfx--native-backend-p (egfx-surface-backend surface)))
     (run-at-time 0.016 nil
                  (lambda (s)
                    (when (and (egfx-surface-live-p s) (egfx-surface-anchor s))
@@ -281,7 +281,7 @@
     (egfx--leave-full-occlusion surface)
     (egfx--clear-mirror-overlays surface)
     (egfx--fallback-clear-overlay surface)
-    (when (eq (egfx-surface-backend surface) 'native-gpu)
+    (when (egfx--native-backend-p (egfx-surface-backend surface))
       (egfx--apply-native-hidden surface))
     (setf (egfx-surface-anchor surface) nil
           (egfx-surface-last-geometry surface) nil)

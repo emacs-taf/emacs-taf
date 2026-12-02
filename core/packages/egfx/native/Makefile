@@ -4,6 +4,11 @@
 # - core/*      compiles with ONLY -Icore -Iinclude (-I$(EMACS_INCLUDE))
 # - providers/* compiles with ONLY -Iinclude -Iproviders (NO core, NO emacs-module.h)
 #
+# Native GPU backends (zero OpenGL / WGL / EGL):
+# - macOS:   Metal (CAMetalLayer + MSL)
+# - Windows: Direct3D 11 + DXGI Flip Model + DirectComposition (HLSL SM 5.0)
+# - Linux:   Vulkan 1.0+ WSI (X11 + Wayland, offline SPIR-V, runtime libvulkan)
+#
 # Copyright (C) 2026 ETAF contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -19,6 +24,7 @@ ARCH ?=
 EMACS ?= emacs
 CC ?= cc
 CXX ?= c++
+GLSLC ?= glslc
 
 BASE_CFLAGS := -std=c11 -Wall -Wextra
 ifneq ($(UNAME),Windows)
@@ -41,7 +47,7 @@ CFLAGS := $(BASE_CFLAGS) $(OPT_CFLAGS)
 CXXFLAGS := -std=c++17 -fno-exceptions -fno-rtti -Wall -Wextra $(OPT_CFLAGS)
 OBJ_DIR := build
 
-CORE_C_SRCS := core/egfx_module.c core/egfx_gl_quad.c
+CORE_C_SRCS := core/egfx_module.c core/egfx_dispatch.c
 PROV_C_SRCS := \
     providers/egfx_providers_init.c \
     providers/egfx_platform_common.c \
@@ -81,6 +87,7 @@ else ifeq ($(UNAME),Linux)
     TEXT_OBJ := $(OBJ_DIR)/prov_text_linux.o
     TEXT_SRC := providers/egfx_text_linux.c
     TEXT_CFLAGS := $(CFLAGS)
+    EXTRA_PROV_OBJS := $(OBJ_DIR)/prov_vulkan_linux.o
     LDFLAGS := -shared -ldl -lpthread -lrt -lm
     EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/usr/include" "/usr/local/include")))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
 else ifeq ($(UNAME),Windows)
@@ -94,7 +101,8 @@ else ifeq ($(UNAME),Windows)
     TEXT_OBJ := $(OBJ_DIR)/prov_text_win32.o
     TEXT_SRC := providers/egfx_text_win32.cpp
     TEXT_CFLAGS := $(CXXFLAGS)
-    LDFLAGS := -shared -lgdi32 -luser32 -lopengl32 -lole32
+    EXTRA_PROV_OBJS := $(OBJ_DIR)/prov_d3d11_win32.o
+    LDFLAGS := -shared -lgdi32 -luser32 -lole32 -ld3d11 -ldxgi
     ifeq ($(PORTABLE),1)
         LDFLAGS := -static-libgcc $(LDFLAGS)
     endif
@@ -110,6 +118,7 @@ else
     TEXT_OBJ := $(OBJ_DIR)/prov_text_stub.o
     TEXT_SRC := providers/egfx_text_stub.c
     TEXT_CFLAGS := $(CFLAGS)
+    EXTRA_PROV_OBJS := $(OBJ_DIR)/prov_gpu_stub.o
     LDFLAGS := -shared -lpthread -lm
 endif
 
@@ -133,9 +142,12 @@ ALL_OBJS  := $(CORE_OBJS) $(PROV_OBJS)
 
 MODULE := egfx-core.$(MODULE_EXT)
 
-.PHONY: all clean
+.PHONY: all clean shaders
 
 all: $(MODULE)
+
+shaders:
+	GLSLC="$(GLSLC)" python3 shaders/compile-spv.py
 
 $(OBJ_DIR):
 	mkdir -p $(OBJ_DIR)
@@ -143,10 +155,19 @@ $(OBJ_DIR):
 $(OBJ_DIR)/core_%.o: core/%.c core/egfx_internal.h include/egfx_abi.h | $(OBJ_DIR)
 	$(CC) $(CFLAGS) $(CORE_INC) -c $< -o $@
 
-$(HOST_OBJ): $(HOST_SRC) core/egfx_internal.h include/egfx_abi.h | $(OBJ_DIR)
+$(HOST_OBJ): $(HOST_SRC) core/egfx_internal.h include/egfx_abi.h include/egfx_vk_mini.h | $(OBJ_DIR)
 	$(CC) $(CFLAGS) $(CORE_INC) $(HOST_CFLAGS) -c $< -o $@
 
 $(OBJ_DIR)/prov_%.o: providers/%.c providers/egfx_providers_internal.h include/egfx_abi.h | $(OBJ_DIR)
+	$(CC) $(CFLAGS) $(PROV_INC) -c $< -o $@
+
+$(OBJ_DIR)/prov_vulkan_linux.o: providers/egfx_vulkan_linux.c providers/egfx_providers_internal.h providers/egfx_vk_spv.h include/egfx_abi.h include/egfx_vk_mini.h | $(OBJ_DIR)
+	$(CC) $(CFLAGS) $(PROV_INC) -c $< -o $@
+
+$(OBJ_DIR)/prov_d3d11_win32.o: providers/egfx_d3d11_win32.c providers/egfx_providers_internal.h include/egfx_abi.h | $(OBJ_DIR)
+	$(CC) $(CFLAGS) $(PROV_INC) -c $< -o $@
+
+$(OBJ_DIR)/prov_gpu_stub.o: providers/egfx_gpu_stub.c providers/egfx_providers_internal.h include/egfx_abi.h | $(OBJ_DIR)
 	$(CC) $(CFLAGS) $(PROV_INC) -c $< -o $@
 
 $(TEXT_OBJ): $(TEXT_SRC) providers/egfx_providers_internal.h include/egfx_abi.h | $(OBJ_DIR)

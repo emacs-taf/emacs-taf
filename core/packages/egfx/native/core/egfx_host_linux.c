@@ -1,15 +1,16 @@
-/* egfx_host_linux.c --- Native Linux GPU host (X11 & Wayland) for egfx  -*- c-file-style: "linux" -*-
+/* egfx_host_linux.c --- Native Linux Vulkan host (X11 & Wayland) for egfx  -*- c-file-style: "linux" -*-
 
    Zero -dev header dependencies: dynamically resolves libX11, libXext,
-   libEGL/libOpenGL (GLVND), libwayland-client, libwayland-egl, and in-process
-   GTK4/GTK3 (GDK4/GDK3) symbols at runtime.
+   libvulkan.so.1, libwayland-client, and in-process GTK4/GTK3 (GDK4/GDK3)
+   symbols at runtime. Zero EGL / OpenGL / libwayland-egl dependencies.
 
    Supports:
    - X11 (classic X11 Emacs and PGTK Emacs on X11): outer clip Window + inner
-     GL Window for undistorted partial scrolling, XShape input pass-through and
-     bounding hole-punching, EGL on a dedicated render thread.
+     Vulkan Window for undistorted partial scrolling, 32-bit ARGB TrueColor
+     visual when available, XShape input pass-through and bounding
+     hole-punching, VK_KHR_xlib_surface on a dedicated render thread.
    - Wayland (native PGTK Emacs, GTK3 or GTK4): desynchronized wl_subsurface +
-     wl_egl_window + EGL on a dedicated render thread with empty input wl_region
+     VK_KHR_wayland_surface directly on wl_surface with empty input wl_region
      for pass-through, using modern `wl_proxy_marshal_flags' with automatic
      fallback to legacy `wl_proxy_marshal*' on older libwayland-client.
 
@@ -22,6 +23,7 @@
 
 #define _GNU_SOURCE
 #include "egfx_internal.h"
+#include "egfx_vk_mini.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -122,44 +124,14 @@ typedef union {
 #define LX_NONE            0L
 #define LX_INPUT_OUTPUT    1
 #define LX_ALLOC_NONE      0
+#define LX_TRUE_COLOR      4
 #define LX_CW_BACK_PIXMAP  (1UL << 0)
 #define LX_CW_BORDER_PIX   (1UL << 3)
 #define LX_CW_COLORMAP     (1UL << 13)
-#define LX_VISUAL_ID_MASK  0x1L
 #define LX_SHAPE_SET       0
 #define LX_SHAPE_SUBTRACT  3
 #define LX_SHAPE_BOUNDING  0
 #define LX_SHAPE_INPUT     2
-
-typedef void *EGLDisplay;
-typedef void *EGLConfig;
-typedef void *EGLSurface;
-typedef void *EGLContext;
-typedef unsigned int EGLBoolean;
-typedef unsigned int EGLenum;
-typedef int32_t EGLint;
-typedef intptr_t EGLAttrib;
-
-#define LX_EGL_NO_DISPLAY                   ((EGLDisplay) 0)
-#define LX_EGL_NO_CONTEXT                   ((EGLContext) 0)
-#define LX_EGL_NO_SURFACE                   ((EGLSurface) 0)
-#define LX_EGL_SURFACE_TYPE                 0x3033
-#define LX_EGL_WINDOW_BIT                   0x0004
-#define LX_EGL_RENDERABLE_TYPE              0x3040
-#define LX_EGL_OPENGL_BIT                   0x0008
-#define LX_EGL_OPENGL_API                   0x30A2
-#define LX_EGL_RED_SIZE                     0x3024
-#define LX_EGL_GREEN_SIZE                   0x3023
-#define LX_EGL_BLUE_SIZE                    0x3022
-#define LX_EGL_ALPHA_SIZE                   0x3021
-#define LX_EGL_NATIVE_VISUAL_ID             0x302E
-#define LX_EGL_NONE                         0x3038
-#define LX_EGL_CONTEXT_MAJOR_VERSION        0x3098
-#define LX_EGL_CONTEXT_MINOR_VERSION        0x30FB
-#define LX_EGL_CONTEXT_OPENGL_PROFILE_MASK  0x30FD
-#define LX_EGL_CONTEXT_OPENGL_CORE_BIT      0x00000001
-#define LX_EGL_PLATFORM_X11_KHR             0x31D5
-#define LX_EGL_PLATFORM_WAYLAND_KHR         0x31D8
 
 typedef struct GList {
 	void *data;
@@ -169,7 +141,6 @@ typedef struct GList {
 
 struct wl_display;
 struct wl_proxy;
-struct wl_egl_window;
 
 struct wl_interface {
 	const char *name;
@@ -189,14 +160,16 @@ struct wl_registry_listener {
 typedef struct {
 	int loaded;
 	bool is_gtk4;
-	void *x11, *xext, *egl, *gl, *wl_client, *wl_egl;
+	void *x11, *xext, *vulkan, *wl_client;
 	void *gtk4, *gtk, *gdk, *glib, *gobject, *gio;
 
 	Display *(*XOpenDisplay)(const char *);
 	int (*XCloseDisplay)(Display *);
 	int (*XDefaultScreen)(Display *);
 	Window (*XRootWindow)(Display *, int);
-	XVisualInfo *(*XGetVisualInfo)(Display *, long, XVisualInfo *, int *);
+	int (*XDefaultDepth)(Display *, int);
+	XVisual *(*XDefaultVisual)(Display *, int);
+	int (*XMatchVisualInfo)(Display *, int, int, int, XVisualInfo *);
 	Colormap (*XCreateColormap)(Display *, Window, XVisual *, int);
 	int (*XFreeColormap)(Display *, Colormap);
 	Window (*XCreateWindow)(Display *, Window, int, int, unsigned int, unsigned int,
@@ -222,21 +195,7 @@ typedef struct {
 	void (*XShapeCombineRectangles)(Display *, Window, int, int, int,
 	                                XRectangle *, int, int, int);
 
-	EGLDisplay (*eglGetDisplay)(void *);
-	EGLDisplay (*eglGetPlatformDisplay)(EGLenum, void *, const EGLAttrib *);
-	EGLBoolean (*eglInitialize)(EGLDisplay, EGLint *, EGLint *);
-	EGLBoolean (*eglTerminate)(EGLDisplay);
-	EGLBoolean (*eglBindAPI)(EGLenum);
-	EGLBoolean (*eglChooseConfig)(EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);
-	EGLBoolean (*eglGetConfigAttrib)(EGLDisplay, EGLConfig, EGLint, EGLint *);
-	EGLSurface (*eglCreateWindowSurface)(EGLDisplay, EGLConfig, uintptr_t, const EGLint *);
-	EGLBoolean (*eglDestroySurface)(EGLDisplay, EGLSurface);
-	EGLContext (*eglCreateContext)(EGLDisplay, EGLConfig, EGLContext, const EGLint *);
-	EGLBoolean (*eglDestroyContext)(EGLDisplay, EGLContext);
-	EGLBoolean (*eglMakeCurrent)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
-	EGLBoolean (*eglSwapBuffers)(EGLDisplay, EGLSurface);
-	EGLBoolean (*eglSwapInterval)(EGLDisplay, EGLint);
-	void *(*eglGetProcAddress)(const char *);
+	PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
 
 	/* Shared GTK3/GTK4 symbols */
 	const char *(*gtk_window_get_title)(void *);
@@ -256,6 +215,22 @@ typedef struct {
 	void (*g_list_free)(GList *);
 	unsigned long (*gdk_x11_window_get_xid)(void *);
 	struct wl_proxy *(*gdk_wayland_window_get_wl_surface)(void *);
+	void *(*gtk_box_new)(int, int);
+	uintptr_t (*gtk_container_get_type)(void);
+	int (*g_type_check_instance_is_a)(void *, uintptr_t);
+	GList *(*gtk_container_get_children)(void *);
+	void (*gtk_container_remove)(void *, void *);
+	void (*gtk_fixed_put)(void *, void *, int, int);
+	void (*gtk_fixed_move)(void *, void *, int, int);
+	void (*gtk_widget_set_size_request)(void *, int, int);
+	void (*gtk_widget_show)(void *);
+	void (*gtk_widget_hide)(void *);
+	void (*gtk_widget_destroy)(void *);
+	void *(*gtk_widget_get_parent)(void *);
+	int (*gtk_widget_is_ancestor)(void *, void *);
+	void (*gtk_widget_grab_focus)(void *);
+	void *(*gtk_window_get_focus)(void *);
+	void *(*g_object_ref_sink)(void *);
 
 	/* GTK4 / GDK4 / GListModel symbols */
 	void *(*gtk_window_get_toplevels)(void);
@@ -288,15 +263,33 @@ typedef struct {
 	const struct wl_interface *wl_surface_iface;
 	const struct wl_interface *wl_subsurface_iface;
 	const struct wl_interface *wl_region_iface;
-
-	struct wl_egl_window *(*wl_egl_window_create)(struct wl_proxy *, int, int);
-	void (*wl_egl_window_resize)(struct wl_egl_window *, int, int, int, int);
-	void (*wl_egl_window_destroy)(struct wl_egl_window *);
 } egfx_lx_libs_t;
 
 #define LX_WL_MARSHAL_FLAG_DESTROY (1u << 0)
 
 static egfx_lx_libs_t g_lx;
+
+/* Process-wide shared Vulkan 1.0 instance + device singleton. */
+typedef struct {
+	bool attempted;
+	bool ready;
+	bool has_xlib;
+	bool has_wayland;
+	VkInstance instance;
+	VkPhysicalDevice phys_dev;
+	VkDevice device;
+	VkQueue queue;
+	uint32_t qfam;
+	PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
+	PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr;
+	PFN_vkCreateXlibSurfaceKHR vkCreateXlibSurfaceKHR;
+	PFN_vkCreateWaylandSurfaceKHR vkCreateWaylandSurfaceKHR;
+	PFN_vkDestroySurfaceKHR vkDestroySurfaceKHR;
+	PFN_vkGetPhysicalDeviceSurfaceSupportKHR vkGetPhysicalDeviceSurfaceSupportKHR;
+} egfx_lx_vk_t;
+
+static pthread_mutex_t g_vk_mu = PTHREAD_MUTEX_INITIALIZER;
+static egfx_lx_vk_t g_vk;
 
 static void *
 lx_dlopen_any (const char *const *names, int flags)
@@ -318,10 +311,8 @@ lx_ensure_libs (void)
 
 	static const char *const x11_n[]  = { "libX11.so.6", "libX11.so", NULL };
 	static const char *const xext_n[] = { "libXext.so.6", "libXext.so", NULL };
-	static const char *const egl_n[]  = { "libEGL.so.1", "libEGL.so", NULL };
-	static const char *const gl_n[]   = { "libOpenGL.so.0", "libGL.so.1", "libGL.so", NULL };
+	static const char *const vk_n[]   = { "libvulkan.so.1", "libvulkan.so", NULL };
 	static const char *const wl_n[]   = { "libwayland-client.so.0", "libwayland-client.so", NULL };
-	static const char *const wleg_n[] = { "libwayland-egl.so.1", "libwayland-egl.so", NULL };
 	static const char *const gtk4_n[] = { "libgtk-4.so.1", "libgtk-4.so", NULL };
 	static const char *const gtk_n[]  = { "libgtk-3.so.0", "libgtk-3.so", NULL };
 	static const char *const gdk_n[]  = { "libgdk-3.so.0", "libgdk-3.so", NULL };
@@ -331,10 +322,8 @@ lx_ensure_libs (void)
 
 	g_lx.x11       = lx_dlopen_any(x11_n, RTLD_LAZY | RTLD_LOCAL);
 	g_lx.xext      = lx_dlopen_any(xext_n, RTLD_LAZY | RTLD_LOCAL);
-	g_lx.egl       = lx_dlopen_any(egl_n, RTLD_LAZY | RTLD_LOCAL);
-	g_lx.gl        = lx_dlopen_any(gl_n, RTLD_LAZY | RTLD_LOCAL);
+	g_lx.vulkan    = lx_dlopen_any(vk_n, RTLD_LAZY | RTLD_LOCAL);
 	g_lx.wl_client = lx_dlopen_any(wl_n, RTLD_LAZY | RTLD_LOCAL);
-	g_lx.wl_egl    = lx_dlopen_any(wleg_n, RTLD_LAZY | RTLD_LOCAL);
 	g_lx.gtk4      = lx_dlopen_any(gtk4_n, RTLD_LAZY | RTLD_NOLOAD);
 	g_lx.gtk       = lx_dlopen_any(gtk_n, RTLD_LAZY | RTLD_NOLOAD);
 	g_lx.gdk       = lx_dlopen_any(gdk_n, RTLD_LAZY | RTLD_NOLOAD);
@@ -353,7 +342,9 @@ lx_ensure_libs (void)
 	SYM(g_lx.x11, XCloseDisplay, "XCloseDisplay");
 	SYM(g_lx.x11, XDefaultScreen, "XDefaultScreen");
 	SYM(g_lx.x11, XRootWindow, "XRootWindow");
-	SYM(g_lx.x11, XGetVisualInfo, "XGetVisualInfo");
+	SYM(g_lx.x11, XDefaultDepth, "XDefaultDepth");
+	SYM(g_lx.x11, XDefaultVisual, "XDefaultVisual");
+	SYM(g_lx.x11, XMatchVisualInfo, "XMatchVisualInfo");
 	SYM(g_lx.x11, XCreateColormap, "XCreateColormap");
 	SYM(g_lx.x11, XFreeColormap, "XFreeColormap");
 	SYM(g_lx.x11, XCreateWindow, "XCreateWindow");
@@ -374,22 +365,7 @@ lx_ensure_libs (void)
 	SYM(g_lx.x11, XUndefineCursor, "XUndefineCursor");
 	SYM(g_lx.x11, XFreeCursor, "XFreeCursor");
 	SYM(g_lx.xext, XShapeCombineRectangles, "XShapeCombineRectangles");
-
-	SYM(g_lx.egl, eglGetDisplay, "eglGetDisplay");
-	SYM(g_lx.egl, eglGetPlatformDisplay, "eglGetPlatformDisplay");
-	SYM(g_lx.egl, eglInitialize, "eglInitialize");
-	SYM(g_lx.egl, eglTerminate, "eglTerminate");
-	SYM(g_lx.egl, eglBindAPI, "eglBindAPI");
-	SYM(g_lx.egl, eglChooseConfig, "eglChooseConfig");
-	SYM(g_lx.egl, eglGetConfigAttrib, "eglGetConfigAttrib");
-	SYM(g_lx.egl, eglCreateWindowSurface, "eglCreateWindowSurface");
-	SYM(g_lx.egl, eglDestroySurface, "eglDestroySurface");
-	SYM(g_lx.egl, eglCreateContext, "eglCreateContext");
-	SYM(g_lx.egl, eglDestroyContext, "eglDestroyContext");
-	SYM(g_lx.egl, eglMakeCurrent, "eglMakeCurrent");
-	SYM(g_lx.egl, eglSwapBuffers, "eglSwapBuffers");
-	SYM(g_lx.egl, eglSwapInterval, "eglSwapInterval");
-	SYM(g_lx.egl, eglGetProcAddress, "eglGetProcAddress");
+	SYM(g_lx.vulkan, vkGetInstanceProcAddr, "vkGetInstanceProcAddr");
 
 	void *gtk_active = g_lx.is_gtk4 ? g_lx.gtk4 : g_lx.gtk;
 	void *gdk_active = g_lx.is_gtk4 ? g_lx.gtk4 : g_lx.gdk;
@@ -421,6 +397,22 @@ lx_ensure_libs (void)
 		PSYM(g_lx.glib, g_list_free, "g_list_free");
 		PSYM(g_lx.gdk, gdk_x11_window_get_xid, "gdk_x11_window_get_xid");
 		PSYM(g_lx.gdk, gdk_wayland_window_get_wl_surface, "gdk_wayland_window_get_wl_surface");
+		PSYM(g_lx.gtk, gtk_box_new, "gtk_box_new");
+		PSYM(g_lx.gtk, gtk_container_get_type, "gtk_container_get_type");
+		PSYM(g_lx.gobject, g_type_check_instance_is_a, "g_type_check_instance_is_a");
+		PSYM(g_lx.gtk, gtk_container_get_children, "gtk_container_get_children");
+		PSYM(g_lx.gtk, gtk_container_remove, "gtk_container_remove");
+		PSYM(g_lx.gtk, gtk_fixed_put, "gtk_fixed_put");
+		PSYM(g_lx.gtk, gtk_fixed_move, "gtk_fixed_move");
+		PSYM(g_lx.gtk, gtk_widget_set_size_request, "gtk_widget_set_size_request");
+		PSYM(g_lx.gtk, gtk_widget_show, "gtk_widget_show");
+		PSYM(g_lx.gtk, gtk_widget_hide, "gtk_widget_hide");
+		PSYM(g_lx.gtk, gtk_widget_destroy, "gtk_widget_destroy");
+		PSYM(g_lx.gtk, gtk_widget_get_parent, "gtk_widget_get_parent");
+		PSYM(g_lx.gtk, gtk_widget_is_ancestor, "gtk_widget_is_ancestor");
+		PSYM(g_lx.gtk, gtk_widget_grab_focus, "gtk_widget_grab_focus");
+		PSYM(g_lx.gtk, gtk_window_get_focus, "gtk_window_get_focus");
+		PSYM(g_lx.gobject, g_object_ref_sink, "g_object_ref_sink");
 	}
 
 	SYM(g_lx.wl_client, wl_display_roundtrip, "wl_display_roundtrip");
@@ -438,12 +430,261 @@ lx_ensure_libs (void)
 	SYM(g_lx.wl_client, wl_surface_iface, "wl_surface_interface");
 	SYM(g_lx.wl_client, wl_subsurface_iface, "wl_subsurface_interface");
 	SYM(g_lx.wl_client, wl_region_iface, "wl_region_interface");
-	SYM(g_lx.wl_egl, wl_egl_window_create, "wl_egl_window_create");
-	SYM(g_lx.wl_egl, wl_egl_window_resize, "wl_egl_window_resize");
-	SYM(g_lx.wl_egl, wl_egl_window_destroy, "wl_egl_window_destroy");
 #undef PSYM
 #undef SYM
 }
+
+/* -------------------------------------------------------------------------
+   Process-wide shared Vulkan 1.0 Instance & Device setup
+   ------------------------------------------------------------------------- */
+
+static bool
+lx_ensure_vulkan (void)
+{
+	lx_ensure_libs();
+	pthread_mutex_lock(&g_vk_mu);
+	if (g_vk.attempted) {
+		bool ok = g_vk.ready;
+		pthread_mutex_unlock(&g_vk_mu);
+		return ok;
+	}
+	g_vk.attempted = true;
+	PFN_vkGetInstanceProcAddr gipa = g_lx.vkGetInstanceProcAddr;
+	if (!gipa) {
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+	PFN_vkEnumerateInstanceExtensionProperties enum_inst_ext =
+		(PFN_vkEnumerateInstanceExtensionProperties)
+		gipa(NULL, "vkEnumerateInstanceExtensionProperties");
+	PFN_vkCreateInstance create_inst =
+		(PFN_vkCreateInstance) gipa(NULL, "vkCreateInstance");
+	if (!enum_inst_ext || !create_inst) {
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	uint32_t ext_cnt = 0;
+	enum_inst_ext(NULL, &ext_cnt, NULL);
+	bool has_surface = false, has_xlib = false, has_wayland = false;
+	if (ext_cnt > 0) {
+		VkExtensionProperties *exts = calloc(ext_cnt, sizeof *exts);
+		if (exts && enum_inst_ext(NULL, &ext_cnt, exts) == VK_SUCCESS) {
+			for (uint32_t i = 0; i < ext_cnt; i++) {
+				if (strcmp(exts[i].extensionName, "VK_KHR_surface") == 0)
+					has_surface = true;
+				else if (strcmp(exts[i].extensionName, "VK_KHR_xlib_surface") == 0)
+					has_xlib = true;
+				else if (strcmp(exts[i].extensionName, "VK_KHR_wayland_surface") == 0)
+					has_wayland = true;
+			}
+		}
+		free(exts);
+	}
+	if (!has_surface || (!has_xlib && !has_wayland)) {
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	const char *req_exts[3];
+	uint32_t nreq = 0;
+	req_exts[nreq++] = "VK_KHR_surface";
+	if (has_xlib)    req_exts[nreq++] = "VK_KHR_xlib_surface";
+	if (has_wayland) req_exts[nreq++] = "VK_KHR_wayland_surface";
+
+	VkApplicationInfo app;
+	memset(&app, 0, sizeof app);
+	app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+	app.pApplicationName = "egfx";
+	app.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
+	app.pEngineName = "egfx";
+	app.engineVersion = VK_MAKE_VERSION(1, 0, 0);
+	app.apiVersion = VK_MAKE_VERSION(1, 0, 0);
+
+	VkInstanceCreateInfo ici;
+	memset(&ici, 0, sizeof ici);
+	ici.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+	ici.pApplicationInfo = &app;
+	ici.enabledExtensionCount = nreq;
+	ici.ppEnabledExtensionNames = req_exts;
+
+	VkInstance inst = NULL;
+	if (create_inst(&ici, NULL, &inst) != VK_SUCCESS || !inst) {
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	PFN_vkDestroyInstance destroy_inst =
+		(PFN_vkDestroyInstance) gipa(inst, "vkDestroyInstance");
+	PFN_vkEnumeratePhysicalDevices enum_pdevs =
+		(PFN_vkEnumeratePhysicalDevices) gipa(inst, "vkEnumeratePhysicalDevices");
+	PFN_vkGetPhysicalDeviceProperties get_props =
+		(PFN_vkGetPhysicalDeviceProperties) gipa(inst, "vkGetPhysicalDeviceProperties");
+	PFN_vkGetPhysicalDeviceQueueFamilyProperties get_qprops =
+		(PFN_vkGetPhysicalDeviceQueueFamilyProperties)
+		gipa(inst, "vkGetPhysicalDeviceQueueFamilyProperties");
+	PFN_vkEnumerateDeviceExtensionProperties enum_dev_ext =
+		(PFN_vkEnumerateDeviceExtensionProperties)
+		gipa(inst, "vkEnumerateDeviceExtensionProperties");
+	PFN_vkCreateDevice create_dev =
+		(PFN_vkCreateDevice) gipa(inst, "vkCreateDevice");
+	PFN_vkGetDeviceProcAddr gdpa =
+		(PFN_vkGetDeviceProcAddr) gipa(inst, "vkGetDeviceProcAddr");
+	PFN_vkGetDeviceQueue get_queue =
+		(PFN_vkGetDeviceQueue) gipa(inst, "vkGetDeviceQueue");
+
+	if (!enum_pdevs || !get_props || !get_qprops || !enum_dev_ext
+	    || !create_dev || !gdpa || !get_queue) {
+		if (destroy_inst) destroy_inst(inst, NULL);
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	uint32_t npdev = 0;
+	enum_pdevs(inst, &npdev, NULL);
+	if (npdev == 0) {
+		if (destroy_inst) destroy_inst(inst, NULL);
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+	VkPhysicalDevice *pdevs = calloc(npdev, sizeof *pdevs);
+	if (!pdevs || enum_pdevs(inst, &npdev, pdevs) != VK_SUCCESS) {
+		free(pdevs);
+		if (destroy_inst) destroy_inst(inst, NULL);
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	VkPhysicalDevice best_pd = NULL;
+	uint32_t best_qfam = 0;
+	int best_score = -1;
+
+	for (uint32_t i = 0; i < npdev; i++) {
+		/* Must support VK_KHR_swapchain. */
+		uint32_t dext_cnt = 0;
+		enum_dev_ext(pdevs[i], NULL, &dext_cnt, NULL);
+		bool has_sc = false;
+		if (dext_cnt > 0) {
+			VkExtensionProperties *dexts = calloc(dext_cnt, sizeof *dexts);
+			if (dexts && enum_dev_ext(pdevs[i], NULL, &dext_cnt, dexts) == VK_SUCCESS) {
+				for (uint32_t j = 0; j < dext_cnt; j++) {
+					if (strcmp(dexts[j].extensionName, "VK_KHR_swapchain") == 0) {
+						has_sc = true;
+						break;
+					}
+				}
+			}
+			free(dexts);
+		}
+		if (!has_sc)
+			continue;
+
+		/* Must have a graphics queue family. */
+		uint32_t qcnt = 0;
+		get_qprops(pdevs[i], &qcnt, NULL);
+		if (qcnt == 0)
+			continue;
+		VkQueueFamilyProperties *qprops = calloc(qcnt, sizeof *qprops);
+		int qfam = -1;
+		if (qprops) {
+			get_qprops(pdevs[i], &qcnt, qprops);
+			for (uint32_t q = 0; q < qcnt; q++) {
+				if ((qprops[q].queueFlags & VK_QUEUE_GRAPHICS_BIT)
+				    && qprops[q].queueCount > 0) {
+					qfam = (int) q;
+					break;
+				}
+			}
+			free(qprops);
+		}
+		if (qfam < 0)
+			continue;
+
+		VkPhysicalDeviceProperties props;
+		memset(&props, 0, sizeof props);
+		get_props(pdevs[i], &props);
+		int score = 100;
+		switch (props.deviceType) {
+		case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:   score = 1000; break;
+		case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: score = 500;  break;
+		case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:    score = 200;  break;
+		case VK_PHYSICAL_DEVICE_TYPE_CPU:            score = 50;   break;
+		default:                                     score = 100;  break;
+		}
+		if (score > best_score) {
+			best_score = score;
+			best_pd = pdevs[i];
+			best_qfam = (uint32_t) qfam;
+		}
+	}
+	free(pdevs);
+
+	if (!best_pd) {
+		if (destroy_inst) destroy_inst(inst, NULL);
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	float qprio = 1.0f;
+	VkDeviceQueueCreateInfo dqci;
+	memset(&dqci, 0, sizeof dqci);
+	dqci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+	dqci.queueFamilyIndex = best_qfam;
+	dqci.queueCount = 1;
+	dqci.pQueuePriorities = &qprio;
+
+	static const char *const dev_exts[] = { "VK_KHR_swapchain" };
+	VkDeviceCreateInfo dci;
+	memset(&dci, 0, sizeof dci);
+	dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+	dci.queueCreateInfoCount = 1;
+	dci.pQueueCreateInfos = &dqci;
+	dci.enabledExtensionCount = 1;
+	dci.ppEnabledExtensionNames = dev_exts;
+
+	VkDevice dev = NULL;
+	if (create_dev(best_pd, &dci, NULL, &dev) != VK_SUCCESS || !dev) {
+		if (destroy_inst) destroy_inst(inst, NULL);
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	VkQueue queue = NULL;
+	get_queue(dev, best_qfam, 0, &queue);
+	if (!queue) {
+		PFN_vkDestroyDevice destroy_dev = (PFN_vkDestroyDevice) gdpa(dev, "vkDestroyDevice");
+		if (destroy_dev) destroy_dev(dev, NULL);
+		if (destroy_inst) destroy_inst(inst, NULL);
+		pthread_mutex_unlock(&g_vk_mu);
+		return false;
+	}
+
+	g_vk.instance = inst;
+	g_vk.phys_dev = best_pd;
+	g_vk.device = dev;
+	g_vk.queue = queue;
+	g_vk.qfam = best_qfam;
+	g_vk.has_xlib = has_xlib;
+	g_vk.has_wayland = has_wayland;
+	g_vk.vkGetInstanceProcAddr = gipa;
+	g_vk.vkGetDeviceProcAddr = gdpa;
+	g_vk.vkCreateXlibSurfaceKHR =
+		(PFN_vkCreateXlibSurfaceKHR) gipa(inst, "vkCreateXlibSurfaceKHR");
+	g_vk.vkCreateWaylandSurfaceKHR =
+		(PFN_vkCreateWaylandSurfaceKHR) gipa(inst, "vkCreateWaylandSurfaceKHR");
+	g_vk.vkDestroySurfaceKHR =
+		(PFN_vkDestroySurfaceKHR) gipa(inst, "vkDestroySurfaceKHR");
+	g_vk.vkGetPhysicalDeviceSurfaceSupportKHR =
+		(PFN_vkGetPhysicalDeviceSurfaceSupportKHR)
+		gipa(inst, "vkGetPhysicalDeviceSurfaceSupportKHR");
+	g_vk.ready = true;
+	pthread_mutex_unlock(&g_vk_mu);
+	return true;
+}
+
+/* -------------------------------------------------------------------------
+   Wayland client marshalling helpers
+   ------------------------------------------------------------------------- */
 
 static uint32_t
 lx_wl_ver (struct wl_proxy *p)
@@ -553,26 +794,18 @@ lx_wl_set_position (struct wl_proxy *subsurf, int32_t x, int32_t y)
 		g_lx.wl_proxy_marshal(subsurf, 1, x, y);
 }
 
-static void *
-lx_gl_proc (void *ctx, const char *name)
-{
-	(void) ctx;
-	void *p = g_lx.eglGetProcAddress ? g_lx.eglGetProcAddress(name) : NULL;
-	if (!p && g_lx.gl)
-		p = dlsym(g_lx.gl, name);
-	return p ? p : dlsym(RTLD_DEFAULT, name);
-}
-
 static bool
-lx_has_x11_egl (void)
+lx_has_x11_vk (void)
 {
 	return g_lx.XOpenDisplay && g_lx.XCloseDisplay && g_lx.XCreateWindow
 		&& g_lx.XDestroyWindow && g_lx.XMoveResizeWindow && g_lx.XMapWindow
 		&& g_lx.XUnmapWindow && g_lx.XFlush
-		&& g_lx.eglGetDisplay && g_lx.eglInitialize && g_lx.eglChooseConfig
-		&& g_lx.eglCreateWindowSurface && g_lx.eglCreateContext
-		&& g_lx.eglMakeCurrent && g_lx.eglSwapBuffers && g_lx.eglGetProcAddress;
+		&& lx_ensure_vulkan() && g_vk.has_xlib && g_vk.vkCreateXlibSurfaceKHR;
 }
+
+/* -------------------------------------------------------------------------
+   GTK3 / GTK4 window discovery
+   ------------------------------------------------------------------------- */
 
 static const char *
 lx_gtype_name (void *inst)
@@ -705,7 +938,7 @@ lx_find_gtk_win (const char *title_hint, double cw, double ch)
 static bool
 lx_is_wayland (void)
 {
-	if (!g_lx.gdk_wayland_display_get_wl_display || !g_lx.wl_egl_window_create)
+	if (!g_lx.gdk_wayland_display_get_wl_display || !g_lx.wl_client)
 		return false;
 	void *gw = lx_find_gtk_win(NULL, 0, 0);
 	void *gs = lx_gtk_get_surface(gw);
@@ -713,9 +946,50 @@ lx_is_wayland (void)
 	return tn && strstr(tn, "Wayland") != NULL;
 }
 
+static void *
+lx_find_gtk_fixed_rec (void *widget, int depth, void **fallback_fixed)
+{
+	if (!widget || depth > 8)
+		return NULL;
+	const char *tn = lx_gtype_name(widget);
+	if (tn) {
+		if (strcmp(tn, "EmacsFixed") == 0)
+			return widget;
+		if (strcmp(tn, "GtkFixed") == 0 && !*fallback_fixed)
+			*fallback_fixed = widget;
+	}
+	if (!g_lx.gtk_container_get_type || !g_lx.g_type_check_instance_is_a
+	    || !g_lx.gtk_container_get_children || !g_lx.g_list_free)
+		return NULL;
+	if (!g_lx.g_type_check_instance_is_a(widget, g_lx.gtk_container_get_type()))
+		return NULL;
+	GList *kids = g_lx.gtk_container_get_children(widget);
+	void *found = NULL;
+	for (GList *it = kids; it && !found; it = it->next)
+		found = lx_find_gtk_fixed_rec(it->data, depth + 1, fallback_fixed);
+	if (kids)
+		g_lx.g_list_free(kids);
+	return found;
+}
+
+static void *
+lx_find_gtk_fixed (void *gtk_win)
+{
+	void *fallback = NULL;
+	void *exact = lx_find_gtk_fixed_rec(gtk_win, 0, &fallback);
+	return exact ? exact : fallback;
+}
+
 struct egfx_host {
 	egfx_surface_t *surf;
 	bool wayland;
+	bool native_container;
+
+	/* GTK3 native child-widget container (PGTK Wayland / X11-GTK3) */
+	void *gtk_win;
+	void *gtk_parent_fixed;
+	void *gtk_box;
+	int gtk_x, gtk_y, gtk_w, gtk_h, gtk_scale;
 
 	/* X11 dual-window clipping container */
 	Display *xdpy;
@@ -735,15 +1009,11 @@ struct egfx_host {
 	struct wl_proxy *wl_parent;
 	struct wl_proxy *wl_surf;
 	struct wl_proxy *wl_subsurf;
-	struct wl_egl_window *wl_egl_win;
 	int wl_scale;
 	uint32_t wl_compositor_version;
 
-	/* EGL */
-	EGLDisplay egl_dpy;
-	EGLConfig egl_cfg;
-	EGLContext egl_ctx;
-	EGLSurface egl_surf;
+	/* Vulkan WSI surface */
+	VkSurfaceKHR vk_surface;
 
 	pthread_t thread;
 	pthread_mutex_t mu;
@@ -767,9 +1037,9 @@ struct egfx_host {
 	int want_hole_count;
 	egfx_rect_t want_holes[EGFX_MAX_HOLES];
 
-	bool gl_op_pending, gl_op_done, gl_op_ok;
-	bool (*gl_op_fn)(void *);
-	void *gl_op_ctx;
+	bool gpu_op_pending, gpu_op_done, gpu_op_ok;
+	bool (*gpu_op_fn)(void *);
+	void *gpu_op_ctx;
 	bool grab_pending, grab_done, grab_ok;
 	int grab_w, grab_h;
 	uint8_t *grab_dst;
@@ -937,46 +1207,32 @@ lx_render_thread (void *arg)
 	egfx_host_t *h = (egfx_host_t *) arg;
 	bool ok = false;
 
+	if (!lx_ensure_vulkan())
+		goto init_fail;
+
 	if (!h->wayland) {
 		h->xdpy = g_lx.XOpenDisplay(NULL);
-		if (!h->xdpy) goto init_fail;
-		h->egl_dpy = g_lx.eglGetPlatformDisplay
-			? g_lx.eglGetPlatformDisplay(LX_EGL_PLATFORM_X11_KHR, h->xdpy, NULL)
-			: g_lx.eglGetDisplay(h->xdpy);
-	} else {
-		h->egl_dpy = g_lx.eglGetPlatformDisplay
-			? g_lx.eglGetPlatformDisplay(LX_EGL_PLATFORM_WAYLAND_KHR, h->wl_dpy, NULL)
-			: g_lx.eglGetDisplay(h->wl_dpy);
-	}
-	if (h->egl_dpy == LX_EGL_NO_DISPLAY || !g_lx.eglInitialize(h->egl_dpy, NULL, NULL))
-		goto init_fail;
-	if (g_lx.eglBindAPI)
-		g_lx.eglBindAPI(LX_EGL_OPENGL_API);
-
-	EGLint cfg_attrs[] = {
-		LX_EGL_SURFACE_TYPE, LX_EGL_WINDOW_BIT,
-		LX_EGL_RENDERABLE_TYPE, LX_EGL_OPENGL_BIT,
-		LX_EGL_RED_SIZE, 8, LX_EGL_GREEN_SIZE, 8,
-		LX_EGL_BLUE_SIZE, 8, LX_EGL_ALPHA_SIZE, 8,
-		LX_EGL_NONE
-	};
-	EGLint ncfg = 0;
-	if (!g_lx.eglChooseConfig(h->egl_dpy, cfg_attrs, &h->egl_cfg, 1, &ncfg) || ncfg < 1)
-		goto init_fail;
-
-	if (!h->wayland) {
+		if (!h->xdpy || !g_vk.vkCreateXlibSurfaceKHR)
+			goto init_fail;
 		int scr = g_lx.XDefaultScreen(h->xdpy);
 		Window root = g_lx.XRootWindow(h->xdpy, scr);
-		EGLint vid = 0;
-		g_lx.eglGetConfigAttrib(h->egl_dpy, h->egl_cfg, LX_EGL_NATIVE_VISUAL_ID, &vid);
-		XVisualInfo tmpl;
-		memset(&tmpl, 0, sizeof tmpl);
-		tmpl.visualid = (unsigned long) vid;
-		int nvis = 0;
-		XVisualInfo *vi = g_lx.XGetVisualInfo(h->xdpy, LX_VISUAL_ID_MASK, &tmpl, &nvis);
-		if (!vi || nvis < 1) { if (vi) g_lx.XFree(vi); goto init_fail; }
 
-		h->x_cmap = g_lx.XCreateColormap(h->xdpy, root, vi->visual, LX_ALLOC_NONE);
+		int depth = 0;
+		XVisual *vis = NULL;
+		XVisualInfo vi;
+		memset(&vi, 0, sizeof vi);
+		if (g_lx.XMatchVisualInfo
+		    && g_lx.XMatchVisualInfo(h->xdpy, scr, 32, LX_TRUE_COLOR, &vi)) {
+			depth = vi.depth;
+			vis = vi.visual;
+		} else if (g_lx.XDefaultDepth && g_lx.XDefaultVisual) {
+			depth = g_lx.XDefaultDepth(h->xdpy, scr);
+			vis = g_lx.XDefaultVisual(h->xdpy, scr);
+		}
+		if (!vis || depth <= 0)
+			goto init_fail;
+
+		h->x_cmap = g_lx.XCreateColormap(h->xdpy, root, vis, LX_ALLOC_NONE);
 		XSetWindowAttributes swa;
 		memset(&swa, 0, sizeof swa);
 		swa.background_pixmap = LX_NONE;
@@ -984,60 +1240,68 @@ lx_render_thread (void *arg)
 		swa.colormap = h->x_cmap;
 		unsigned long mask = LX_CW_BACK_PIXMAP | LX_CW_BORDER_PIX | LX_CW_COLORMAP;
 
-		/* Outer clipping container + inner full-size GL child window. */
-		h->x_clip = g_lx.XCreateWindow(h->xdpy, root, 0, 0, 1, 1, 0,
-		                               vi->depth, LX_INPUT_OUTPUT, vi->visual, mask, &swa);
-		h->x_win = g_lx.XCreateWindow(h->xdpy, h->x_clip, 0, 0, 1, 1, 0,
-		                              vi->depth, LX_INPUT_OUTPUT, vi->visual, mask, &swa);
-		g_lx.XFree(vi);
-		if (!h->x_clip || !h->x_win) goto init_fail;
+		/* Outer clipping container + inner full-size Vulkan child window. */
+		h->x_clip = g_lx.XCreateWindow(h->xdpy, root, 0, 0, 2, 2, 0,
+		                               depth, LX_INPUT_OUTPUT, vis, mask, &swa);
+		h->x_win = g_lx.XCreateWindow(h->xdpy, h->x_clip, 0, 0, 2, 2, 0,
+		                              depth, LX_INPUT_OUTPUT, vis, mask, &swa);
+		if (!h->x_clip || !h->x_win)
+			goto init_fail;
 		if (g_lx.XShapeCombineRectangles) {
 			g_lx.XShapeCombineRectangles(h->xdpy, h->x_clip, LX_SHAPE_INPUT, 0, 0, NULL, 0, LX_SHAPE_SET, 0);
-			g_lx.XShapeCombineRectangles(h->xdpy, h->x_win, LX_SHAPE_INPUT, 0, 0, NULL, 0, LX_SHAPE_SET, 0);
+			g_lx.XShapeCombineRectangles(h->xdpy, h->x_win,  LX_SHAPE_INPUT, 0, 0, NULL, 0, LX_SHAPE_SET, 0);
 		}
 		g_lx.XMapWindow(h->xdpy, h->x_win);
 		g_lx.XFlush(h->xdpy);
-		h->egl_surf = g_lx.eglCreateWindowSurface(h->egl_dpy, h->egl_cfg, (uintptr_t) h->x_win, NULL);
-	} else {
-		h->egl_surf = g_lx.eglCreateWindowSurface(h->egl_dpy, h->egl_cfg, (uintptr_t) h->wl_egl_win, NULL);
-	}
-	if (h->egl_surf == LX_EGL_NO_SURFACE)
-		goto init_fail;
 
-	EGLint ctx_attrs_33[] = {
-		LX_EGL_CONTEXT_MAJOR_VERSION, 3,
-		LX_EGL_CONTEXT_MINOR_VERSION, 3,
-		LX_EGL_CONTEXT_OPENGL_PROFILE_MASK, LX_EGL_CONTEXT_OPENGL_CORE_BIT,
-		LX_EGL_NONE
-	};
-	EGLint ctx_attrs_32[] = {
-		LX_EGL_CONTEXT_MAJOR_VERSION, 3,
-		LX_EGL_CONTEXT_MINOR_VERSION, 2,
-		LX_EGL_CONTEXT_OPENGL_PROFILE_MASK, LX_EGL_CONTEXT_OPENGL_CORE_BIT,
-		LX_EGL_NONE
-	};
-	h->egl_ctx = g_lx.eglCreateContext(h->egl_dpy, h->egl_cfg, LX_EGL_NO_CONTEXT, ctx_attrs_33);
-	if (h->egl_ctx == LX_EGL_NO_CONTEXT)
-		h->egl_ctx = g_lx.eglCreateContext(h->egl_dpy, h->egl_cfg, LX_EGL_NO_CONTEXT, ctx_attrs_32);
-	if (h->egl_ctx == LX_EGL_NO_CONTEXT) goto init_fail;
-	if (!g_lx.eglMakeCurrent(h->egl_dpy, h->egl_surf, h->egl_surf, h->egl_ctx))
-		goto init_fail;
-	if (g_lx.eglSwapInterval)
-		g_lx.eglSwapInterval(h->egl_dpy, 0);
+		VkXlibSurfaceCreateInfoKHR sci;
+		memset(&sci, 0, sizeof sci);
+		sci.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
+		sci.dpy = h->xdpy;
+		sci.window = h->x_win;
+		if (g_vk.vkCreateXlibSurfaceKHR(g_vk.instance, &sci, NULL, &h->vk_surface) != VK_SUCCESS
+		    || h->vk_surface == VK_NULL_HANDLE)
+			goto init_fail;
+	} else {
+		if (!g_vk.vkCreateWaylandSurfaceKHR)
+			goto init_fail;
+		VkWaylandSurfaceCreateInfoKHR sci;
+		memset(&sci, 0, sizeof sci);
+		sci.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
+		sci.display = h->wl_dpy;
+		sci.surface = h->wl_surf;
+		if (g_vk.vkCreateWaylandSurfaceKHR(g_vk.instance, &sci, NULL, &h->vk_surface) != VK_SUCCESS
+		    || h->vk_surface == VK_NULL_HANDLE)
+			goto init_fail;
+	}
+
+	if (g_vk.vkGetPhysicalDeviceSurfaceSupportKHR) {
+		VkBool32 sup = VK_FALSE;
+		if (g_vk.vkGetPhysicalDeviceSurfaceSupportKHR(
+			    g_vk.phys_dev, g_vk.qfam, h->vk_surface, &sup) != VK_SUCCESS || !sup)
+			goto init_fail;
+	}
 
 	egfx_gpu_desc_t desc;
 	memset(&desc, 0, sizeof desc);
-	desc.api = EGFX_GPU_OPENGL;
-	desc.gl_get_proc_address = lx_gl_proc;
+	desc.api = EGFX_GPU_VULKAN;
+	desc.vk_instance = g_vk.instance;
+	desc.vk_physical_device = g_vk.phys_dev;
+	desc.vk_device = g_vk.device;
+	desc.vk_queue = g_vk.queue;
+	desc.vk_queue_family = g_vk.qfam;
+	desc.vk_surface = h->vk_surface;
+	desc.vk_get_instance_proc_addr = (void *) g_vk.vkGetInstanceProcAddr;
+	desc.vk_get_device_proc_addr = (void *) g_vk.vkGetDeviceProcAddr;
 	h->surf->gpu_desc = desc;
-	h->surf->quad = egfx_quad_create(&desc);
-	h->surf->gpu_ready = egfx_quad_is_ready(h->surf->quad);
-	if (h->surf->gpu_ready && h->surf->vtable && h->surf->vtable->create) {
+
+	if (h->surf->vtable && h->surf->vtable->create) {
 		h->surf->provider_user = h->surf->vtable->create(
 			h->surf, egfx_get_host_api(), &desc, h->surf->init_args);
 	}
-	ok = h->surf->gpu_ready
-		&& (!h->surf->vtable || !h->surf->vtable->create || h->surf->provider_user != NULL);
+	h->surf->gpu_ready = (!h->surf->vtable || !h->surf->vtable->create
+	                      || h->surf->provider_user != NULL);
+	ok = h->surf->gpu_ready;
 
 init_fail:
 	pthread_mutex_lock(&h->mu);
@@ -1047,14 +1311,14 @@ init_fail:
 	pthread_mutex_unlock(&h->mu);
 	if (!ok) goto cleanup;
 
-	int cur_w = 1, cur_h = 1, cur_scale = 1;
+	int cur_w = 2, cur_h = 2, cur_scale = 1;
 	bool wl_mapped = false;
 	for (;;) {
 		pthread_mutex_lock(&h->mu);
 		bool vis = atomic_load_explicit(&h->visible, memory_order_acquire) != 0;
 		bool vsync = vis && h->want_pacing == EGFX_PACING_VSYNC;
 		if (!atomic_load_explicit(&h->destroyed, memory_order_acquire)
-		    && !h->geom_dirty && !h->grab_pending && !h->gl_op_pending
+		    && !h->geom_dirty && !h->grab_pending && !h->gpu_op_pending
 		    && h->want_cursor_kind == h->cur_cursor_kind
 		    && !atomic_load_explicit(&h->dirty, memory_order_acquire)) {
 			struct timespec ts;
@@ -1085,9 +1349,9 @@ init_fail:
 		int wcursor = h->want_cursor_kind;
 		egfx_rect_t holes[EGFX_MAX_HOLES];
 		if (nholes > 0) memcpy(holes, h->want_holes, (size_t) nholes * sizeof(egfx_rect_t));
-		bool do_gl_op = h->gl_op_pending; h->gl_op_pending = false;
-		bool (*op_fn)(void *) = h->gl_op_fn;
-		void *op_ctx = h->gl_op_ctx;
+		bool do_gpu_op = h->gpu_op_pending; h->gpu_op_pending = false;
+		bool (*op_fn)(void *) = h->gpu_op_fn;
+		void *op_ctx = h->gpu_op_ctx;
 		bool do_grab = h->grab_pending; h->grab_pending = false;
 		int gw = h->grab_w, gh = h->grab_h;
 		uint8_t *gdst = h->grab_dst;
@@ -1130,15 +1394,12 @@ init_fail:
 					g_lx.XRaiseWindow(h->xdpy, h->x_clip);
 					g_lx.XFlush(h->xdpy);
 				}
-			} else if (wvis && h->wl_egl_win) {
-				g_lx.wl_egl_window_resize(h->wl_egl_win, cw, ch, 0, 0);
 			}
 			int next_w = h->wayland ? cw : rw;
 			int next_h = h->wayland ? ch : rh;
 			if ((next_w != cur_w || next_h != cur_h || sc != cur_scale)
-			    && h->surf && h->surf->vtable && h->surf->vtable->resize
-			    && h->surf->provider_user && next_w > 0 && next_h > 0) {
-				h->surf->vtable->resize(h->surf->provider_user, next_w, next_h, (double) sc);
+			    && h->surf && next_w > 0 && next_h > 0) {
+				egfx_core_resize_surface(h->surf, next_w, next_h, (double) sc);
 			}
 			cur_w = next_w;
 			cur_h = next_h;
@@ -1172,11 +1433,11 @@ init_fail:
 			g_lx.XFlush(h->xdpy);
 		}
 
-		if (do_gl_op && op_fn) {
+		if (do_gpu_op && op_fn) {
 			bool cok = op_fn(op_ctx);
 			pthread_mutex_lock(&h->mu);
-			h->gl_op_ok = cok;
-			h->gl_op_done = true;
+			h->gpu_op_ok = cok;
+			h->gpu_op_done = true;
 			pthread_cond_broadcast(&h->done_cv);
 			pthread_mutex_unlock(&h->mu);
 		}
@@ -1203,33 +1464,29 @@ init_fail:
 				lx_wl_set_buffer_scale(h->wl_surf, cur_scale);
 				h->wl_scale = cur_scale;
 			}
-			if (egfx_core_render_surface(h->surf, 0, cur_w, cur_h)) {
-				if (g_lx.eglSwapBuffers(h->egl_dpy, h->egl_surf)) {
-					wl_mapped = h->wayland;
-					atomic_fetch_add_explicit(&h->surf->frames, 1, memory_order_relaxed);
-				}
+			if (egfx_core_render_surface(h->surf, cur_w, cur_h)) {
+				wl_mapped = h->wayland;
+				atomic_fetch_add_explicit(&h->surf->frames, 1, memory_order_relaxed);
 			}
 		} else if (!active_vis && was_dirty && h->surf->vtable
 		           && h->surf->vtable->render && h->surf->provider_user) {
-			h->surf->vtable->render(h->surf->provider_user, 0, 0, 0, false);
+			h->surf->vtable->render(h->surf->provider_user, 0, 0, false);
 		}
 	}
 
 cleanup:
+	/* Vulkan spec: destroy swapchain/provider BEFORE VkSurfaceKHR,
+	   and VkSurfaceKHR BEFORE native X11 Window / Wayland surface. */
 	if (h->surf) {
 		if (h->surf->vtable && h->surf->vtable->destroy && h->surf->provider_user) {
 			h->surf->vtable->destroy(h->surf->provider_user);
 			h->surf->provider_user = NULL;
 		}
-		if (h->surf->quad) { egfx_quad_destroy(h->surf->quad); h->surf->quad = NULL; }
+		egfx_core_destroy_blitter(h->surf);
 	}
-	if (h->egl_dpy != LX_EGL_NO_DISPLAY) {
-		g_lx.eglMakeCurrent(h->egl_dpy, LX_EGL_NO_SURFACE, LX_EGL_NO_SURFACE, LX_EGL_NO_CONTEXT);
-		if (h->egl_surf != LX_EGL_NO_SURFACE) g_lx.eglDestroySurface(h->egl_dpy, h->egl_surf);
-		if (h->egl_ctx != LX_EGL_NO_CONTEXT)  g_lx.eglDestroyContext(h->egl_dpy, h->egl_ctx);
-		/* Wayland canvases borrow GTK's connection and share its EGLDisplay. */
-		if (!h->wayland)
-			g_lx.eglTerminate(h->egl_dpy);
+	if (h->vk_surface != VK_NULL_HANDLE && g_vk.vkDestroySurfaceKHR) {
+		g_vk.vkDestroySurfaceKHR(g_vk.instance, h->vk_surface, NULL);
+		h->vk_surface = VK_NULL_HANDLE;
 	}
 	if (h->xdpy) {
 		if (h->x_cursor && g_lx.XFreeCursor) {
@@ -1253,7 +1510,7 @@ egfx_host_get_caps (egfx_platform_caps_t *out)
 	out->platform = wl ? EGFX_PLATFORM_WAYLAND : EGFX_PLATFORM_X11;
 	out->platform_name = "linux";
 	out->display_name = wl ? "wayland" : "x11";
-	out->gpu_api_name = "egl-opengl";
+	out->gpu_api_name = "vulkan";
 	out->supports_transparent = true;
 	out->supports_region_mask = !wl && (g_lx.XShapeCombineRectangles != NULL);
 	out->supports_gestures = false;
@@ -1264,13 +1521,46 @@ bool
 egfx_host_platform_available (void)
 {
 	lx_ensure_libs();
-	if (lx_is_wayland()) return true;
+	if (!lx_ensure_vulkan())
+		return false;
+	if (lx_is_wayland())
+		return g_vk.has_wayland && g_vk.vkCreateWaylandSurfaceKHR != NULL;
 	const char *d = getenv("DISPLAY");
-	if (d && d[0] && lx_has_x11_egl()) {
+	if (d && d[0] && lx_has_x11_vk()) {
 		Display *t = g_lx.XOpenDisplay(NULL);
 		if (t) { g_lx.XCloseDisplay(t); return true; }
 	}
 	return false;
+}
+
+bool
+egfx_host_native_container_available (void)
+{
+	lx_ensure_libs();
+	if (g_lx.is_gtk4)
+		return false;
+	if (!g_lx.gtk_window_list_toplevels || !g_lx.gtk_box_new
+	    || !g_lx.gtk_fixed_put || !g_lx.gtk_fixed_move
+	    || !g_lx.gtk_widget_set_size_request || !g_lx.gtk_widget_show
+	    || !g_lx.gtk_widget_hide || !g_lx.gtk_widget_destroy
+	    || !g_lx.g_object_ref_sink)
+		return false;
+	void *gw = lx_find_gtk_win(NULL, 0, 0);
+	return gw != NULL && lx_find_gtk_fixed(gw) != NULL;
+}
+
+static void
+lx_gtk_restore_emacs_focus (egfx_host_t *h)
+{
+	if (!h || !h->gtk_win || !h->gtk_box
+	    || !g_lx.gtk_window_get_focus || !g_lx.gtk_widget_is_ancestor
+	    || !g_lx.gtk_widget_grab_focus)
+		return;
+	void *foc = g_lx.gtk_window_get_focus(h->gtk_win);
+	if (foc && (foc == h->gtk_box || g_lx.gtk_widget_is_ancestor(foc, h->gtk_box))) {
+		void *target = h->gtk_parent_fixed ? h->gtk_parent_fixed : h->gtk_win;
+		g_lx.gtk_widget_grab_focus(target);
+	}
 }
 
 egfx_host_t *
@@ -1278,7 +1568,50 @@ egfx_host_create (egfx_surface_t *surf)
 {
 	lx_ensure_libs();
 	bool wl = lx_is_wayland();
-	if (!wl && !egfx_host_platform_available())
+	if (!surf)
+		return NULL;
+	if (surf->native_container) {
+		if (!egfx_host_native_container_available())
+			return NULL;
+		egfx_host_t *h = calloc(1, sizeof *h);
+		if (!h)
+			return NULL;
+		h->surf = surf;
+		h->wayland = wl;
+		h->native_container = true;
+		h->gtk_scale = 1;
+		surf->host = h;
+		atomic_init(&h->destroyed, 0);
+		atomic_init(&h->visible, 0);
+		atomic_init(&h->dirty, 0);
+		pthread_mutex_init(&h->mu, NULL);
+		pthread_cond_init(&h->cv, NULL);
+		pthread_cond_init(&h->done_cv, NULL);
+
+		h->gtk_win = lx_find_gtk_win(NULL, 0, 0);
+		h->gtk_box = g_lx.gtk_box_new(1 /* GTK_ORIENTATION_VERTICAL */, 0);
+		if (!h->gtk_win || !h->gtk_box) {
+			surf->host = NULL;
+			egfx_host_destroy(h);
+			return NULL;
+		}
+		g_lx.g_object_ref_sink(h->gtk_box);
+
+		memset(&surf->gpu_desc, 0, sizeof surf->gpu_desc);
+		surf->gpu_desc.api = EGFX_GPU_NONE;
+		surf->gpu_ready = true;
+		if (surf->vtable && surf->vtable->create) {
+			surf->provider_user = surf->vtable->create(
+				surf, egfx_get_host_api(), &surf->gpu_desc, surf->init_args);
+			if (!surf->provider_user) {
+				surf->host = NULL;
+				egfx_host_destroy(h);
+				return NULL;
+			}
+		}
+		return h;
+	}
+	if (!egfx_host_platform_available())
 		return NULL;
 	egfx_host_t *h = calloc(1, sizeof *h);
 	if (!h) return NULL;
@@ -1322,8 +1655,6 @@ egfx_host_create (egfx_surface_t *surf)
 		lx_wl_void0(h->wl_subsurf, 5); /* set_desync */
 		lx_wl_void0(h->wl_surf, 6);    /* commit */
 		g_lx.wl_display_flush(h->wl_dpy);
-		h->wl_egl_win = g_lx.wl_egl_window_create(h->wl_surf, 1, 1);
-		if (!h->wl_egl_win) goto fail;
 	}
 
 	if (pthread_create(&h->thread, NULL, lx_render_thread, h) != 0)
@@ -1363,6 +1694,65 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 	double vw = vx2 - vx1, vh = vy2 - vy1;
 	bool vis = cfg->visible && vw >= 1.0 && vh >= 1.0;
 
+	if (h->native_container) {
+		if (!h->gtk_box)
+			return false;
+		if (!vis) {
+			atomic_store_explicit(&h->visible, 0, memory_order_release);
+			lx_gtk_restore_emacs_focus(h);
+			g_lx.gtk_widget_hide(h->gtk_box);
+			return true;
+		}
+		void *gw = lx_find_gtk_win(title_hint, content_w, content_h);
+		void *fixed = gw ? lx_find_gtk_fixed(gw) : NULL;
+		if (!gw || !fixed)
+			return false;
+		void *gs = lx_gtk_get_surface(gw);
+		int sc = gs ? lx_gtk_surface_get_scale(gs) : 1;
+		if (sc < 1) sc = 1;
+		int gx = (int) llround(vx1);
+		int gy = (int) llround(vy1);
+		int gwidth = (int) llround(vw);
+		int gheight = (int) llround(vh);
+		if (gwidth < 1) gwidth = 1;
+		if (gheight < 1) gheight = 1;
+
+		void *cur_parent = g_lx.gtk_widget_get_parent
+			? g_lx.gtk_widget_get_parent(h->gtk_box) : NULL;
+		if (cur_parent != fixed) {
+			if (cur_parent && g_lx.gtk_container_remove)
+				g_lx.gtk_container_remove(cur_parent, h->gtk_box);
+			g_lx.gtk_fixed_put(fixed, h->gtk_box, gx, gy);
+		} else if (gx != h->gtk_x || gy != h->gtk_y) {
+			g_lx.gtk_fixed_move(fixed, h->gtk_box, gx, gy);
+		}
+		bool size_changed = (gwidth != h->gtk_w || gheight != h->gtk_h || sc != h->gtk_scale);
+		if (size_changed || cur_parent != fixed)
+			g_lx.gtk_widget_set_size_request(h->gtk_box, gwidth, gheight);
+
+		h->gtk_win = gw;
+		h->gtk_parent_fixed = fixed;
+		h->gtk_x = gx;
+		h->gtk_y = gy;
+		h->gtk_w = gwidth;
+		h->gtk_h = gheight;
+		h->gtk_scale = sc;
+		atomic_store_explicit(&h->visible, 1, memory_order_release);
+		g_lx.gtk_widget_show(h->gtk_box);
+
+		if (h->surf && (size_changed || cur_parent != fixed)) {
+			int pw = gwidth * sc;
+			int ph = gheight * sc;
+			egfx_mutex_lock(&h->surf->mu);
+			h->surf->phys_w = pw;
+			h->surf->phys_h = ph;
+			h->surf->scale = (double) sc;
+			egfx_mutex_unlock(&h->surf->mu);
+			egfx_core_resize_surface(h->surf, pw, ph, (double) sc);
+		}
+		return true;
+	}
+
 	Window target_xid = (!h->wayland && window_id > 0 && window_id <= 0xFFFFFFFFULL)
 		? (Window) window_id : 0;
 	int sc = 1;
@@ -1378,8 +1768,6 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 		void *gs = lx_gtk_get_surface(gw);
 		if (gs && h->wl_compositor_version >= 3)
 			sc = lx_gtk_surface_get_scale(gs);
-		/* The position is applied by the next parent commit. Only the
-		   render thread commits the child, with its buffer and scale. */
 		lx_wl_set_position(h->wl_subsurf, (int32_t) llround(vx1), (int32_t) llround(vy1));
 		g_lx.wl_display_flush(h->wl_dpy);
 	}
@@ -1391,8 +1779,6 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 	h->want_x_parent = target_xid;
 	h->want_cx = (int) llround(vx1 * sc);
 	h->want_cy = (int) llround(vy1 * sc);
-	/* A Wayland buffer must be an exact multiple of its scale.
-	   Use the same logical rounding for bounds as for the position. */
 	h->want_cw = h->wayland ? (int) (llround(vx2) - llround(vx1)) * sc
 	                        : (int) llround(vw * sc);
 	h->want_ch = h->wayland ? (int) (llround(vy2) - llround(vy1)) * sc
@@ -1420,7 +1806,8 @@ egfx_host_configure (egfx_host_t *h, uint64_t window_id, const char *title_hint,
 void
 egfx_host_request_redraw (egfx_host_t *h)
 {
-	if (!h || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+	if (!h || h->native_container
+	    || atomic_load_explicit(&h->destroyed, memory_order_acquire))
 		return;
 	atomic_store_explicit(&h->dirty, 1, memory_order_release);
 	pthread_mutex_lock(&h->mu);
@@ -1429,26 +1816,29 @@ egfx_host_request_redraw (egfx_host_t *h)
 }
 
 bool
-egfx_host_run_on_gl (egfx_host_t *h, bool (*fn)(void *ctx), void *ctx)
+egfx_host_run_on_gpu (egfx_host_t *h, bool (*fn)(void *ctx), void *ctx)
 {
-	if (!h || !fn || !h->thread_started
-	    || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+	if (!h || !fn || atomic_load_explicit(&h->destroyed, memory_order_acquire))
+		return false;
+	if (h->native_container)
+		return fn(ctx);
+	if (!h->thread_started)
 		return false;
 	pthread_mutex_lock(&h->mu);
-	h->gl_op_fn = fn;
-	h->gl_op_ctx = ctx;
-	h->gl_op_done = false;
-	h->gl_op_ok = false;
-	h->gl_op_pending = true;
+	h->gpu_op_fn = fn;
+	h->gpu_op_ctx = ctx;
+	h->gpu_op_done = false;
+	h->gpu_op_ok = false;
+	h->gpu_op_pending = true;
 	pthread_cond_signal(&h->cv);
 	struct timespec until;
 	clock_gettime(CLOCK_REALTIME, &until);
-	until.tv_sec += 2;
-	while (!h->gl_op_done && !atomic_load_explicit(&h->destroyed, memory_order_acquire)) {
+	until.tv_sec += 3;
+	while (!h->gpu_op_done && !atomic_load_explicit(&h->destroyed, memory_order_acquire)) {
 		if (pthread_cond_timedwait(&h->done_cv, &h->mu, &until) == ETIMEDOUT)
 			break;
 	}
-	bool ok = h->gl_op_done && h->gl_op_ok;
+	bool ok = h->gpu_op_done && h->gpu_op_ok;
 	pthread_mutex_unlock(&h->mu);
 	return ok;
 }
@@ -1465,7 +1855,7 @@ egfx_host_grab_rgba (egfx_host_t *h, int w, int h_px, uint8_t *dst_rgba)
 	pthread_cond_signal(&h->cv);
 	struct timespec until;
 	clock_gettime(CLOCK_REALTIME, &until);
-	until.tv_sec += 2;
+	until.tv_sec += 3;
 	while (!h->grab_done && !atomic_load_explicit(&h->destroyed, memory_order_acquire)) {
 		if (pthread_cond_timedwait(&h->done_cv, &h->mu, &until) == ETIMEDOUT)
 			break;
@@ -1482,7 +1872,11 @@ egfx_host_get_raw_handle (egfx_host_t *h, egfx_raw_window_handle_t *out)
 	if (!h || !out || atomic_load_explicit(&h->destroyed, memory_order_acquire))
 		return false;
 	memset(out, 0, sizeof *out);
-	if (h->wayland) {
+	if (h->native_container) {
+		out->platform = EGFX_PLATFORM_GTK;
+		out->handle.gtk.gtk_widget = h->gtk_box;
+		out->handle.gtk.gtk_window = h->gtk_win;
+	} else if (h->wayland) {
 		out->platform = EGFX_PLATFORM_WAYLAND;
 		out->handle.wayland.wl_display = h->wl_dpy;
 		out->handle.wayland.wl_surface = h->wl_surf;
@@ -1501,6 +1895,27 @@ egfx_host_destroy (egfx_host_t *h)
 	if (atomic_exchange_explicit(&h->destroyed, 1, memory_order_acq_rel) != 0)
 		return;
 	atomic_store_explicit(&h->visible, 0, memory_order_release);
+	if (h->native_container) {
+		lx_gtk_restore_emacs_focus(h);
+		if (h->surf && h->surf->vtable && h->surf->vtable->destroy
+		    && h->surf->provider_user) {
+			h->surf->vtable->destroy(h->surf->provider_user);
+			h->surf->provider_user = NULL;
+		}
+		if (h->gtk_box) {
+			void *par = g_lx.gtk_widget_get_parent
+				? g_lx.gtk_widget_get_parent(h->gtk_box) : NULL;
+			if (par && g_lx.gtk_container_remove)
+				g_lx.gtk_container_remove(par, h->gtk_box);
+			if (g_lx.gtk_widget_destroy)
+				g_lx.gtk_widget_destroy(h->gtk_box);
+			if (g_lx.g_object_unref)
+				g_lx.g_object_unref(h->gtk_box);
+			h->gtk_box = NULL;
+		}
+		h->gtk_parent_fixed = NULL;
+		h->gtk_win = NULL;
+	}
 	pthread_mutex_lock(&h->mu);
 	pthread_cond_broadcast(&h->cv);
 	pthread_cond_broadcast(&h->done_cv);
@@ -1509,7 +1924,6 @@ egfx_host_destroy (egfx_host_t *h)
 		pthread_join(h->thread, NULL);
 		h->thread_started = false;
 	}
-	if (h->wl_egl_win) g_lx.wl_egl_window_destroy(h->wl_egl_win);
 	if (h->wl_subsurf) lx_wl_destroy_req(h->wl_subsurf, 0);
 	if (h->wl_surf)    lx_wl_destroy_req(h->wl_surf, 0);
 	if (h->wl_subcomp) lx_wl_destroy_req(h->wl_subcomp, 0);

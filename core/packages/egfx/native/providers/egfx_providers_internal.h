@@ -46,13 +46,22 @@ typedef struct {
 extern const egfx_provider_vtable_t egfx_provider_pixels_vtable;
 extern const egfx_provider_vtable_t egfx_provider_2d_vtable;
 
-/* Optional hook exposed by core so providers can register a platform text measurer
-   without core depending on providers headers. */
+/* Bootstrap hooks exposed by L0 core (never includes core/egfx_internal.h). */
 typedef bool (*egfx_text_measure_fn)(const char *utf8, float size_px,
                                      const char *family, uint32_t flags,
                                      float *out_w, float *out_h,
                                      float *out_ascent, float *out_descent);
 extern void egfx_core_set_text_measurer (egfx_text_measure_fn fn);
+
+typedef struct {
+	void *(*create)(const egfx_gpu_desc_t *gpu);
+	void (*resize)(void *blitter, int phys_w, int phys_h);
+	void (*upload)(void *blitter, const uint8_t *rgba, int w, int h);
+	bool (*render)(void *blitter, int phys_w, int phys_h, const float clear_rgba[4]);
+	bool (*grab)(void *blitter, int w, int h, const float clear_rgba[4], uint8_t *dst_rgba);
+	void (*destroy)(void *blitter);
+} egfx_prov_blitter_ops_t;
+extern void egfx_core_set_pixel_blitter (const egfx_prov_blitter_ops_t *ops);
 
 /* Shared platform-neutral helpers (egfx_platform_common.c). */
 int egfx_font_stack_parse (const char *spec, egfx_font_entry_t *out, int cap);
@@ -86,42 +95,50 @@ bool egfx_text_rasterize_ex (const char *utf8, float size_px, const char *family
 bool egfx_image_load_file (const char *path,
                            uint8_t **out_rgba, int *out_w, int *out_h);
 
-#ifdef __APPLE__
-/* Native macOS Metal backends for built-in L1 providers (`egfx_metal_macos.m'). */
-typedef struct egfx_mtl_px egfx_mtl_px_t;
-typedef struct egfx_mtl_2d egfx_mtl_2d_t;
+/* -------------------------------------------------------------------------
+   Unified Modern GPU Backend Contract (Zero OpenGL)
+   Implemented once per OS:
+     - macOS:   egfx_metal_macos.m  (Metal / MSL)
+     - Windows: egfx_d3d11_win32.c  (Direct3D 11 / HLSL)
+     - Linux:   egfx_vulkan_linux.c (Vulkan 1.0+ / SPIR-V)
+     - Other:   egfx_gpu_stub.c
+   ------------------------------------------------------------------------- */
 
-egfx_mtl_px_t *egfx_mtl_px_create (void *mtl_device, void *mtl_layer);
-void egfx_mtl_px_upload (egfx_mtl_px_t *m, const uint8_t *rgba, int w, int h);
-bool egfx_mtl_px_render (egfx_mtl_px_t *m, int phys_w, int phys_h,
+typedef struct egfx_gpu_px egfx_gpu_px_t;
+typedef struct egfx_gpu_2d egfx_gpu_2d_t;
+
+egfx_gpu_px_t *egfx_gpu_px_create (const egfx_gpu_desc_t *gpu);
+void egfx_gpu_px_resize (egfx_gpu_px_t *g, int phys_w, int phys_h);
+void egfx_gpu_px_upload (egfx_gpu_px_t *g, const uint8_t *rgba, int w, int h);
+bool egfx_gpu_px_render (egfx_gpu_px_t *g, int phys_w, int phys_h,
                          const float clear_rgba[4]);
-bool egfx_mtl_px_grab (egfx_mtl_px_t *m, int w, int h,
+bool egfx_gpu_px_grab (egfx_gpu_px_t *g, int w, int h,
                        const float clear_rgba[4], uint8_t *dst_rgba);
-void egfx_mtl_px_destroy (egfx_mtl_px_t *m);
+void egfx_gpu_px_destroy (egfx_gpu_px_t *g);
 
-egfx_mtl_2d_t *egfx_mtl_2d_create (void *mtl_device, void *mtl_layer,
+egfx_gpu_2d_t *egfx_gpu_2d_create (const egfx_gpu_desc_t *gpu,
                                    const uint8_t font8x8[95][8]);
-void egfx_mtl_2d_upload_shapes (egfx_mtl_2d_t *m, const float *packed, int count);
-void egfx_mtl_2d_patch_shape_row (egfx_mtl_2d_t *m, int gl_idx, const float row36[36]);
-void egfx_mtl_2d_upload_groups (egfx_mtl_2d_t *m, const float *buf8, int count);
-void egfx_mtl_2d_atlas_reset (egfx_mtl_2d_t *m);
-void egfx_mtl_2d_atlas_upload (egfx_mtl_2d_t *m, int x, int y, int w, int h,
+void egfx_gpu_2d_resize (egfx_gpu_2d_t *g, int phys_w, int phys_h);
+void egfx_gpu_2d_upload_shapes (egfx_gpu_2d_t *g, const float *packed, int count);
+void egfx_gpu_2d_patch_shape_row (egfx_gpu_2d_t *g, int idx, const float row36[36]);
+void egfx_gpu_2d_upload_groups (egfx_gpu_2d_t *g, const float *buf8, int count);
+void egfx_gpu_2d_atlas_reset (egfx_gpu_2d_t *g);
+void egfx_gpu_2d_atlas_upload (egfx_gpu_2d_t *g, int x, int y, int w, int h,
                                const uint8_t *rgba);
-uint32_t egfx_mtl_2d_img_create (egfx_mtl_2d_t *m, int w, int h, const uint8_t *rgba);
-void egfx_mtl_2d_img_destroy (egfx_mtl_2d_t *m, uint32_t handle);
-bool egfx_mtl_2d_begin_frame (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+uint32_t egfx_gpu_2d_img_create (egfx_gpu_2d_t *g, int w, int h, const uint8_t *rgba);
+void egfx_gpu_2d_img_destroy (egfx_gpu_2d_t *g, uint32_t handle);
+bool egfx_gpu_2d_begin_frame (egfx_gpu_2d_t *g, int phys_w, int phys_h,
                               const float clear_rgba[4], bool offscreen);
-void egfx_mtl_2d_draw_shapes (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+void egfx_gpu_2d_draw_shapes (egfx_gpu_2d_t *g, int phys_w, int phys_h,
                               float scale, int base_idx, int count);
-void egfx_mtl_2d_draw_image (egfx_mtl_2d_t *m, uint32_t img_handle,
+void egfx_gpu_2d_draw_image (egfx_gpu_2d_t *g, uint32_t img_handle,
                              int phys_w, int phys_h, float scale,
                              const float rect[4], float radius,
                              float opacity, const float clip[4]);
-void egfx_mtl_2d_draw_labels (egfx_mtl_2d_t *m, int phys_w, int phys_h,
+void egfx_gpu_2d_draw_labels (egfx_gpu_2d_t *g, int phys_w, int phys_h,
                               float scale, const float *inst16, int count);
-bool egfx_mtl_2d_end_frame (egfx_mtl_2d_t *m, uint8_t *grab_dst_rgba,
+bool egfx_gpu_2d_end_frame (egfx_gpu_2d_t *g, uint8_t *grab_dst_rgba,
                             int grab_w, int grab_h);
-void egfx_mtl_2d_destroy (egfx_mtl_2d_t *m);
-#endif /* __APPLE__ */
+void egfx_gpu_2d_destroy (egfx_gpu_2d_t *g);
 
 #endif /* EGFX_PROVIDERS_INTERNAL_H */
