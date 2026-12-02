@@ -182,8 +182,8 @@
 ;;
 ;; --- Direct Pixels & Snapshots ---
 ;;
-;; Function: egfx-present-pixels (canvas bytes width height &key (format 'rgba8) stride)
-;; Present raw pixel BYTES of WIDTH x HEIGHT and FORMAT on live CANVAS.
+;; Function: egfx-present-pixels (canvas bytes width height &key (format 'rgba8) stride file)
+;; Present raw pixel BYTES (or direct-read FILE) of WIDTH x HEIGHT and FORMAT on live CANVAS.
 ;;;###autoload (autoload 'egfx-present-pixels "egfx" nil nil)
 ;;
 ;; Function: egfx-snapshot (canvas &key width height (format 'image))

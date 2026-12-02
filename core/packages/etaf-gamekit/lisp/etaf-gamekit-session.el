@@ -79,7 +79,7 @@
     (cancel-timer (etaf-gamekit--session-timer session))
     (setf (etaf-gamekit--session-timer session) nil))
   (unless (etaf-gamekit--session-timer session)
-    (let* ((period (/ 1.0 60))
+    (let* ((period 0.012)
            (remaining (- period (- (float-time) (etaf-gamekit--session-published-at session))))
            (delay (if immediate 0 (min period (max 0 remaining)))))
       (setf (etaf-gamekit--session-timer session)

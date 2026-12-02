@@ -57,5 +57,5 @@ Supported item types: `:box`, `:circle`, `:line`, `:polyline`, `:curve`, `:trian
 
 ## Direct Pixels and Snapshots
 
-- Present raw pixel buffers (`rgba8`, `bgra8`, `rgb24`, `gray8`) with `egfx-present-pixels`.
+- Present raw pixel buffers (`rgba8`, `bgra8`, `rgb24`, `gray8`) from memory or directly from a raw frame file (`:file`) with zero Elisp heap allocation via `egfx-present-pixels`.
 - Capture the rendered canvas in memory without disk I/O via `(egfx-snapshot cv :format 'image)` (or `'rgba8` / `'tiff`).

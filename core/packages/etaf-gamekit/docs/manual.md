@@ -163,12 +163,17 @@ frame object, as the next section explains.
 
 ## Publish and show native frames
 
-A game whose native kernel renders a canvas can publish it as image strips and
-show it with `etaf-gamekit-frame-canvas`. The producer writes one PNG per text
-line, and the observation carries a frame description while the application
-composes the canvas from reactive frame, geometry and fallback text inputs.
+A game whose native kernel renders a canvas can publish it out of band and
+show it with `etaf-gamekit-frame-canvas`. When `egfx` GPU acceleration is
+available (`etaf-gamekit-canvas-available-p`), the producer writes a tightly
+packed raw pixel buffer (`rgba8`) per changed frame and GameKit uploads it
+directly to an `egfx` GPU surface via `egfx-present-pixels`, bypassing PNG
+encoding, per-line slicing, and buffer text mutation while swapping in a
+line-sliced snapshot underneath modals and overlays. On hosts without GPU
+acceleration, the producer falls back to per-line PNG strips.
 
-The frame description is:
+The frame description carries the common fields plus either the raw GPU fields
+or the strip list:
 
 | Field | Meaning |
 | --- | --- |
@@ -176,13 +181,14 @@ The frame description is:
 | `block` | Device pixels the producer draws one logical block in. |
 | `line` | Device pixel height of one strip. |
 | `width` | Device pixel canvas width. |
-| `strips` | Per-row publication ids, top row first. |
+| `height`, `format`, `raw` | (GPU mode) Device pixel height, pixel format (`"rgba8"`, `"bgra8"`, `"rgb24"`, or `"gray8"`), and relative raw frame filename (`frame-ID.rgba`). |
+| `strips` | (Strip fallback) Per-row publication ids, top row first (`ROW-SERIAL.png`). |
 
-Strip `ROW` of publication `SERIAL` is `ROW-SERIAL.png` in the canvas
-directory: `:line` device pixels tall and `:width` device pixels wide. The
-client decodes only rows whose id differs from the shown frame, so a producer
-that keeps the ids of unchanged rows republishes cheaply and owns retirement
-of old files. A row whose named file is already gone keeps its previous image.
+In raw GPU mode, the producer writes `frame-ID.rgba` atomically and keeps the
+4 newest versions. In strip mode, strip `ROW` of publication `SERIAL` is
+`ROW-SERIAL.png` (`:line` device pixels tall and `:width` device pixels wide)
+and the client decodes only changed rows. In either mode a missing retired
+file keeps the previous picture until the newer frame arrives.
 
 The application owns the geometry plist, and it configures the producer with
 the matching values.
@@ -192,8 +198,8 @@ the matching values.
 | `:graphic` | Non-nil to display native frames; nil shows `:text`. |
 | `:density` | Device pixels per logical pixel (the display density factor). |
 | `:device-block`, `:device-line` | Values the producer draws with. |
-| `:pixel-width` | Logical canvas width; a frame must report `:pixel-width` times `:density` as its `:width`. |
-| `:columns`, `:rows` | Host box size in character columns and text lines. |
+| `:pixel-width`, `:pixel-height` | Logical canvas size; a frame must match `:pixel-width` (and in raw mode `:pixel-height`) times `:density`. |
+| `:columns`, `:rows`, `:line-height` | Host box size in character columns, text lines, and logical line height. |
 | `:ascent` | Image baseline percentage passed to `create-image`. |
 
 ```elisp
@@ -205,16 +211,17 @@ the matching values.
 ```
 
 Compute the geometry from `etaf-display-metrics` (character width, line height
-and ascent) plus the display density, and send the producer the theme and
-device block/line whenever the geometry changes. A frame that does not match
-the current geometry is ignored until the producer adopts it, so the canvas
-keeps showing the previous strips across a resize. Only a graphic geometry
-displays frames; `:text` shows on text displays and before the first matching
-frame.
+and ascent) plus the display density, and send the producer the theme,
+device block/line, and publication format (`"rgba"` when
+`etaf-gamekit-canvas-available-p` returns non-nil, else `"strips"`) whenever
+the geometry changes. A frame that does not match the current geometry is
+ignored until the producer adopts it, so the canvas keeps showing the previous
+frame across a resize. Only a graphic geometry displays frames; `:text` shows
+on text displays and before the first matching frame.
 
 ### Godot frame publication
 
-GameKit's Godot bridge exposes the shared strip publisher to game scripts:
+GameKit's Godot bridge exposes the shared frame publisher to game scripts:
 
 ```gdscript
 var native_dir: String = Engine.get_meta("gamekit_native_dir")
@@ -223,21 +230,25 @@ var strips = FrameStrips.new()
 ```
 
 The class composes a canvas from a background image the game paints plus an
-ordered list of draw operations, and writes only the changed strips. The game:
+ordered list of draw operations, tracking per-strip operation signatures so
+unchanged frames are skipped completely. The game:
 
-1. calls `configure(device_block, device_line, width, height)` when the
+1. calls `set_format("rgba")` for GPU streaming or `set_format("strips")` for
+   PNG strips;
+2. calls `configure(device_block, device_line, width, height)` when the
    geometry changes;
-2. paints `strips.base` and calls `mark_all()` or `mark_rows(top, bottom)`
+3. paints `strips.base` and calls `mark_all()` or `mark_rows(top, bottom)`
    after changing it;
-3. calls `begin()` at the start of each frame and records artwork with
+4. calls `begin()` at the start of each frame and records artwork with
    `draw(key, image, at, source)`, where a stable `key` is what lets the
-   publisher recognize an unchanged strip;
-4. calls `publish(directory, id)`, which returns `""` or a failure message,
+   publisher recognize unchanged regions;
+5. calls `publish(directory, id)`, which returns `""` or a failure message,
    and reports `strips.description()` as the observation's `frame`.
 
-The included `native/godot/frame_strips.gd` keeps 16 file versions per strip
-and encodes on the worker pool. Artwork, layers and simulation stay the
-game's.
+The included `native/godot/frame_strips.gd` repaints only dirty strips in both
+modes, keeps 4 versions in `rgba` mode (zero PNG encoding) and 16 versions per
+strip on the worker pool in `strips` mode. Artwork, layers and simulation stay
+the game's.
 
 ## Choose and configure a backend
 

@@ -285,32 +285,61 @@
        (push '(:invalidate) (egfx-surface-mock-log surface)))))
   t)
 
-(cl-defun egfx--surface-present-pixels (surface bytes width height &key (format 'rgba8) stride)
-  "Present raw pixel BYTES of WIDTH x HEIGHT and FORMAT on internal SURFACE."
+(cl-defun egfx--surface-present-pixels (surface bytes width height &key (format 'rgba8) stride file)
+  "Present raw pixel BYTES (or raw pixel FILE) of WIDTH x HEIGHT on SURFACE.
+When FILE is a filename string on the `native-gpu' backend, the C pixel
+provider reads FILE directly into its staging buffer without allocating an
+Emacs Lisp byte string, avoiding GC pressure at 60 FPS."
   (unless (egfx--surface-live-p surface)
     (user-error "Cannot present pixels on a closed egfx canvas"))
-  (unless (and (stringp bytes) (integerp width) (> width 0)
-               (integerp height) (> height 0))
+  (unless (and (integerp width) (> width 0) (integerp height) (> height 0))
     (user-error "Invalid pixel buffer dimensions: %Sx%S" width height))
-  (let* ((bpp (pcase format ('rgb24 3) ('gray8 1) (_ 4)))
-         (eff-stride (or stride (* width bpp))))
-    (when (< (length bytes) (* eff-stride height))
-      (user-error "Pixel buffer too small: got %d bytes, need %d"
-                  (length bytes) (* eff-stride height)))
-    (let ((rgba (if (= eff-stride (* width bpp))
-                    (egfx--pixels-to-rgba bytes width height format)
-                  bytes)))
-      (setf (egfx-surface-last-pixels surface) rgba
-            (egfx-surface-last-pixels-w surface) width
-            (egfx-surface-last-pixels-h surface) height
-            (egfx-surface-last-pixels-format surface) 'rgba8)
-      (if (and (eq (egfx-surface-backend surface) 'native-gpu)
-               (egfx-surface-native-handle surface))
-          (progn
-            (egfx--surface-ensure-provider surface 'pixels)
-            (egfx--surface-call surface 'present bytes width height
-                                (egfx--format-code format) (or stride 0)))
-        (egfx--fallback-present-rgba surface rgba width height)))))
+  (cond
+   ((and (stringp file) (not (string-empty-p file))
+         (eq (egfx-surface-backend surface) 'native-gpu)
+         (egfx-surface-native-handle surface))
+    (egfx--surface-ensure-provider surface 'pixels)
+    (let ((ok (egfx--surface-call surface 'present-file (expand-file-name file)
+                                  width height (egfx--format-code format)
+                                  (or stride 0))))
+      (when ok
+        (setf (egfx-surface-last-pixels surface) nil
+              (egfx-surface-last-pixels-w surface) width
+              (egfx-surface-last-pixels-h surface) height
+              (egfx-surface-last-pixels-format surface) 'rgba8))
+      ok))
+   (t
+    (let ((data (cond
+                 ((stringp bytes) bytes)
+                 ((and (stringp file) (file-exists-p file))
+                  (with-temp-buffer
+                    (set-buffer-multibyte nil)
+                    (let ((coding-system-for-read 'no-conversion)
+                          (file-name-handler-alist nil))
+                      (insert-file-contents-literally file))
+                    (buffer-string)))
+                 (t nil))))
+      (unless (stringp data)
+        (user-error "Invalid pixel buffer data or missing file: %S" (or file bytes)))
+      (let* ((bpp (pcase format ('rgb24 3) ('gray8 1) (_ 4)))
+             (eff-stride (or stride (* width bpp))))
+        (when (< (length data) (* eff-stride height))
+          (user-error "Pixel buffer too small: got %d bytes, need %d"
+                      (length data) (* eff-stride height)))
+        (let ((rgba (if (= eff-stride (* width bpp))
+                        (egfx--pixels-to-rgba data width height format)
+                      data)))
+          (setf (egfx-surface-last-pixels surface) rgba
+                (egfx-surface-last-pixels-w surface) width
+                (egfx-surface-last-pixels-h surface) height
+                (egfx-surface-last-pixels-format surface) 'rgba8)
+          (if (and (eq (egfx-surface-backend surface) 'native-gpu)
+                   (egfx-surface-native-handle surface))
+              (progn
+                (egfx--surface-ensure-provider surface 'pixels)
+                (egfx--surface-call surface 'present data width height
+                                    (egfx--format-code format) (or stride 0)))
+            (egfx--fallback-present-rgba surface rgba width height))))))))
 
 (cl-defun egfx--surface-snapshot (surface &key width height (format 'image))
   "Capture the current rendered picture of internal SURFACE without disk I/O."

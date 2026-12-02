@@ -6,10 +6,9 @@
 ;; This module owns the game's display geometry and its fallback text
 ;; battlefield.  The native frame canvas is GameKit's
 ;; `etaf-gamekit-frame-canvas': Godot draws the battlefield at the display's
-;; device resolution and writes it as strips one text line tall, and GameKit
-;; shows each changed strip as the image of one line of the board's Text
-;; Host.  Text displays draw the published world description as two
-;; characters per block instead.
+;; device resolution and streams raw RGBA8 frames to an `egfx' GPU surface
+;; when available, or writes per-line PNG strips otherwise.  Text displays
+;; draw the published world description as two characters per block instead.
 
 ;;; Code:
 (require 'cl-lib)

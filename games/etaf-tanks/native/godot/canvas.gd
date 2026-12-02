@@ -19,8 +19,9 @@ const FOREST := 4
 const ICE := 5
 const CLEAR := Color(0, 0, 0, 0)
 
-## GameKit's shared strip publisher; created in `_init'.
+## GameKit's shared frame publisher; created in `_init'.
 var publisher = null
+var format := "strips"
 var theme := "dark"
 var palette: Dictionary = Art.PALETTES.dark
 var block := 16
@@ -46,9 +47,12 @@ func _init() -> void:
 	var native_dir: String = Engine.get_meta("gamekit_native_dir")
 	publisher = load(native_dir.path_join("frame_strips.gd")).new()
 
-## Use palette NAME, DEVICE-BLOCK pixels per map block (a multiple of 4) and
-## strips DEVICE-LINE pixels tall. Every layer is rebuilt on the next frame.
-func configure(name: String, device_block: int, device_line: int) -> void:
+## Use palette NAME, DEVICE-BLOCK pixels per map block (a multiple of 4),
+## strips DEVICE-LINE pixels tall and publication FORMAT ("strips" or "rgba").
+## Every layer is rebuilt on the next frame.
+func configure(name: String, device_block: int, device_line: int, publish_format := "strips") -> void:
+	format = publish_format
+	publisher.set_format(format)
 	theme = name
 	palette = Art.PALETTES[name]
 	block = device_block

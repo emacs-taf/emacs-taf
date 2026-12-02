@@ -99,6 +99,11 @@
    "name": "etaf-tanks-doctor-follows-the-configured-godot-runtime",
    "file": "tests/etaf-tanks-tests.el",
    "purpose": "The capability report follows the configured Godot program and names the install command when it is missing."
+  },
+  {
+   "name": "etaf-tanks-display-publishes-rgba-frames-and-rejects-unknown-format",
+   "file": "tests/etaf-tanks-tests.el",
+   "purpose": "The display command publishes exact-sized RGBA8 frames when format is rgba and rejects unsupported formats."
   }
  ]
 }

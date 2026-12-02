@@ -231,7 +231,20 @@
         (should (= (length snap) (* 4 4 4)))
         (should (= (aref snap 0) 250))
         (should (= (aref snap 1) 120))
-        (should (= (aref snap 2) 40)))))
+        (should (= (aref snap 2) 40))))
+    ;; Direct-file presentation also works on fallback backends.
+    (let ((tmp (make-temp-file "egfx-px-" nil ".rgba")))
+      (unwind-protect
+          (progn
+            (let ((coding-system-for-write 'no-conversion))
+              (write-region (egfx-test--solid-rgba 4 4 30 90 210 255) nil tmp nil 'silent))
+            (egfx-present-pixels cv nil 4 4 :format 'rgba8 :file tmp)
+            (let ((snap (egfx-snapshot cv :width 4 :height 4 :format 'rgba8)))
+              (should (= (length snap) (* 4 4 4)))
+              (should (= (aref snap 0) 30))
+              (should (= (aref snap 1) 90))
+              (should (= (aref snap 2) 210))))
+        (when (file-exists-p tmp) (delete-file tmp)))))
   ;; Kitty protocol fallback emits valid escape chunks + U+10EEEE grid.
   (let ((process-environment (cons "KITTY_WINDOW_ID=1" process-environment)))
     (egfx-with-canvas (cv :in 'detached :backend 'kitty :width 2 :height 2)

@@ -274,16 +274,19 @@ func _display(args: Dictionary) -> String:
 	var theme = args.get("theme", "dark")
 	var block = args.get("block", 32)
 	var height = args.get("line", 32)
+	var fmt = args.get("format", "strips")
 	if not args.get("directory", "") is String or not theme in Canvas.Art.PALETTES:
 		return "画面参数无效"
+	if not fmt is String or not fmt in ["strips", "rgba"]:
+		return "画面格式无效"
 	if not _integer(block, 8, 96) or int(block) % 2 != 0 or not _integer(height, 6, 256):
 		return "画面尺寸无效：每格须为 8–96 的偶数，行高须为 6–256"
 	var target: String = args.get("directory", "")
 	if not target.is_empty() and not DirAccess.dir_exists_absolute(target):
 		return "画面目录不存在"
 	directory = target
-	if theme != canvas.theme or int(block) != canvas.block or int(height) != canvas.line or canvas.cw == 0:
-		canvas.configure(theme, int(block), int(height))
+	if theme != canvas.theme or int(block) != canvas.block or int(height) != canvas.line or fmt != canvas.format or canvas.cw == 0:
+		canvas.configure(theme, int(block), int(height), fmt)
 		if battle != null:
 			battle.terrain_reset = true
 	dirty = true

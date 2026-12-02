@@ -193,12 +193,14 @@
     (message "坦克大战：已保存为默认设置")))
 
 (defun etaf-tanks--display-sync (ui display)
-  "Point UI's native canvas at its strip directory with DISPLAY.
+  "Point UI's native canvas at its frame directory with DISPLAY.
 DISPLAY is (THEME DEVICE-BLOCK DEVICE-LINE) for the current board."
   (when (and (etaf-tanks--ui-directory ui) display)
     (etaf-tanks--send (etaf-tanks--ui-session ui) "display"
-                      (list :directory (etaf-tanks--ui-directory ui) :theme (symbol-name (nth 0 display))
-                            :block (nth 1 display) :line (nth 2 display)))))
+                      (list :directory (etaf-tanks--ui-directory ui)
+                            :theme (symbol-name (nth 0 display))
+                            :block (nth 1 display) :line (nth 2 display)
+                            :format (if (etaf-gamekit-canvas-available-p) "rgba" "strips")))))
 
 ;;; Editor
 
@@ -872,7 +874,9 @@ GRAPHIC shows native frames from a private directory the instance owns."
 
 (defun etaf-tanks--view (session)
   "Compose SESSION's application view from public ETAF and GameKit APIs."
-  (let ((graphic (and (display-graphic-p) (image-type-available-p 'png))))
+  (let ((graphic (and (display-graphic-p)
+                      (or (etaf-gamekit-canvas-available-p)
+                          (image-type-available-p 'png)))))
     (etaf-view (etaf-tanks--app :session session :graphic graphic))))
 
 (defun etaf-tanks-view (session)

@@ -20,6 +20,8 @@ func command(operation: String, args: Dictionary) -> String:
 	if directory.is_empty():
 		return "Publish needs a directory"
 	var identity := int(args.get("id", published + 1))
+	if args.has("format"):
+		strips.set_format(str(args.get("format", "strips")))
 	if published == 0:
 		strips.configure(int(args.get("block", 16)), int(args.get("line", 16)),
 				int(args.get("width", 64)), int(args.get("height", 32)))
@@ -27,10 +29,11 @@ func command(operation: String, args: Dictionary) -> String:
 		strips.mark_all()
 	strips.begin()
 	strips.draw("dot", _dot(), Vector2i(0, 0))
-	if int(args.get("variant", 0)) == 1:
-		strips.draw("extra", _dot(), Vector2i(4, 0))
+	var variant := int(args.get("variant", 0))
+	if variant > 0:
+		strips.draw("extra-%d" % variant, _dot(), Vector2i(mini(4 * variant, 56), 0))
 	message = strips.publish(directory, identity)
-	published = identity
+	published = strips.published
 	return message
 
 func _dot() -> Image:

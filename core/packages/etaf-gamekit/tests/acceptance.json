@@ -101,6 +101,11 @@
    "purpose": "A published frame description shows one strip image per row, and republishing replaces only the rows whose serial changed."
   },
   {
+   "name": "etaf-gamekit-frame-canvas-accepts-raw-frames-with-fallback",
+   "file": "tests/etaf-gamekit-tests.el",
+   "purpose": "A raw pixel frame description mounts cleanly without GPU and transitions to strip fallback without errors."
+  },
+  {
    "name": "etaf-gamekit-frame-canvas-uses-text-without-native-frames",
    "file": "tests/etaf-gamekit-tests.el",
    "purpose": "A text geometry shows the caller's fallback text and follows its updates without native frames."
@@ -109,6 +114,11 @@
    "name": "etaf-gamekit-godot-publishes-only-changed-frame-strips",
    "file": "tests/etaf-gamekit-tests.el",
    "purpose": "The shared Godot frame publisher writes one strip per changed row, describes their ids and leaves unchanged rows unwritten."
+  },
+  {
+   "name": "etaf-gamekit-godot-publishes-raw-rgba-frames",
+   "file": "tests/etaf-gamekit-tests.el",
+   "purpose": "The shared Godot frame publisher writes exact-sized RGBA8 frames in rgba mode, skips unchanged frames and retires older raw files."
   },
   {
    "name": "etaf-gamekit-hosted-session-mounts-nothing-and-still-publishes",

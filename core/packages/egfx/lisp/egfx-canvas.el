@@ -1486,13 +1486,16 @@ visible.  Pass FN as nil to stop the frame loop and return to 0% idle CPU."
 ;; Public Direct Pixel & Snapshot API
 ;; ---------------------------------------------------------------------------
 
-(cl-defun egfx-present-pixels (canvas bytes width height &key (format 'rgba8) stride)
-  "Present raw pixel BYTES of WIDTH x HEIGHT and FORMAT on live CANVAS.
-FORMAT is `rgba8' (default), `bgra8', `rgb24', or `gray8'."
+(cl-defun egfx-present-pixels (canvas bytes width height &key (format 'rgba8) stride file)
+  "Present raw pixel BYTES (or raw pixel FILE) of WIDTH x HEIGHT on live CANVAS.
+FORMAT is `rgba8' (default), `bgra8', `rgb24', or `gray8'.  When FILE is given
+on a native GPU canvas, BYTES may be nil and the native module reads FILE
+directly into its staging buffer with zero Elisp heap allocation."
   (unless (egfx-live-p canvas)
     (user-error "Cannot present pixels on a closed egfx canvas"))
   (egfx--surface-present-pixels
-   (egfx-canvas-surface canvas) bytes width height :format format :stride stride))
+   (egfx-canvas-surface canvas) bytes width height
+   :format format :stride stride :file file))
 
 (cl-defun egfx-snapshot (canvas &key width height (format 'image))
   "Capture the current rendered picture of live CANVAS without disk I/O.

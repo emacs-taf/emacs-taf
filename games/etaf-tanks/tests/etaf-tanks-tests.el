@@ -354,7 +354,7 @@ battle's published play phase from passing for the new one."
              (etaf-view
               (column
                 (box :ref 'tanks-test-shell :tab-index 0 "Host")
-                (box :key-scope 'local :region '(:id tanks-test-content :label "Battle")
+                (box :focus-scope 'local :region '(:id tanks-test-content :label "Battle")
                      :on-dismiss (lambda () (cl-incf exits)
                                    (etaf-focus (etaf-runtime-for-buffer buffer) 'tanks-test-shell))
                   (expr (etaf-tanks-view session)))))
@@ -400,7 +400,7 @@ battle's published play phase from passing for the new one."
              (etaf-view
               (column
                 (box :ref 'tanks-test-shell :tab-index 0 "Host")
-                (box :key-scope 'local (expr (etaf-tanks-view session)))))
+                (box :focus-scope 'local (expr (etaf-tanks-view session)))))
              '(:viewport-width 1300 :viewport-height 50))
             (let ((runtime (etaf-runtime-for-buffer buffer)))
               (etaf-focus runtime 'tanks-test-shell)
@@ -546,13 +546,18 @@ battle's published play phase from passing for the new one."
             (should (equal before after))
             (should (eq focus 'tanks-board)))
           (when (display-graphic-p)
-            (with-current-buffer buffer
-              (let ((p (point-min)) (images 0))
-                (while (< p (point-max))
-                  (when (eq (car-safe (get-text-property p 'display)) 'image)
-                    (cl-incf images))
-                  (setq p (next-single-property-change p 'display nil (point-max))))
-                (should (> images 0))))))))))
+            (let ((frame (etaf-gamekit-view session :frame)))
+              (if (plist-get frame :raw)
+                  (progn
+                    (should (equal (plist-get frame :format) "rgba8"))
+                    (should (> (plist-get frame :id) 0)))
+                (with-current-buffer buffer
+                  (let ((p (point-min)) (images 0))
+                    (while (< p (point-max))
+                      (when (eq (car-safe (get-text-property p 'display)) 'image)
+                        (cl-incf images))
+                      (setq p (next-single-property-change p 'display nil (point-max))))
+                    (should (> images 0))))))))))))
 
 (etaf-define-component etaf-tanks-test--appearance-host (&key appearance session)
   "Host SESSION's battle inside an explicitly provided APPEARANCE."
@@ -624,6 +629,38 @@ new one."
               (should-not (cadr fact))
               (should (string-match-p "etaf-gamekit-install-godot" (nth 2 fact))))))
       (delete-directory directory t))))
+
+(ert-deftest etaf-tanks-display-publishes-rgba-frames-and-rejects-unknown-format ()
+  "The Godot battlefield publishes tight RGBA8 frames in rgba mode and rejects unknown formats."
+  (let ((dir (make-temp-file "tanks-rgba-" t))
+        (session (etaf-gamekit-start etaf-tanks-game :display nil)))
+    (unwind-protect
+        (progn
+          (etaf-tanks-test--wait session)
+          (etaf-gamekit-action session "menu" (list :map (etaf-tanks-test--stage 1)))
+          (etaf-gamekit-action session "display"
+                               (list :directory dir :theme "dark" :block 16 :line 16 :format "rgba"))
+          (etaf-tanks-test--wait
+           session
+           (lambda ()
+             (let ((frame (plist-get (etaf-gamekit-observation session) :frame)))
+               (and frame (stringp (plist-get frame :raw))))))
+          (let* ((frame (plist-get (etaf-gamekit-observation session) :frame))
+                 (file (expand-file-name (plist-get frame :raw) dir))
+                 (w (plist-get frame :width))
+                 (h (plist-get frame :height)))
+            (should (equal (plist-get frame :format) "rgba8"))
+            (should (> w 0))
+            (should (> h 0))
+            (should (file-exists-p file))
+            (should (eql (file-attribute-size (file-attributes file)) (* w h 4)))
+            (should-not (directory-files dir nil "\\.png\\'")))
+          (etaf-gamekit-action session "display"
+                               (list :directory dir :theme "dark" :block 16 :line 16 :format "bmp"))
+          (etaf-tanks-test--wait session (lambda () (etaf-gamekit-last-error session)))
+          (should (string-match-p "画面格式无效" (etaf-gamekit-last-error session))))
+      (etaf-gamekit-dispose session)
+      (delete-directory dir t))))
 
 (provide 'etaf-tanks-tests)
 ;;; etaf-tanks-tests.el ends here

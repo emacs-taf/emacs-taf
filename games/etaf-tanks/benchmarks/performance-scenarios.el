@@ -29,19 +29,26 @@ list numbering the battles begun, which seeds them."
      ((eq t (etaf-gamekit-view session :paused)) (etaf-gamekit-action session "pause") nil)
      (t (and (equal phase "play") (eq t (plist-get hud :alive)) (eq t (plist-get hud :base)))))))
 
-(defun etaf-tanks-benchmark--images (runtime buffer)
-  "Read the image displays actually published inside the battlefield."
-  (when-let* ((bounds (etaf-host-ref-bounds runtime 'tanks-board)))
-    (with-current-buffer buffer
-      (let ((position (car bounds)) (end (cdr bounds)) images)
-        (while (< position end)
-          (let* ((display (get-text-property position 'display))
-                 (image (cond ((eq (car-safe display) 'image) display)
-                              ((listp display)
-                               (cl-find-if (lambda (part) (eq (car-safe part) 'image)) display)))))
-            (when image (push image images)))
-          (setq position (next-single-property-change position 'display nil end)))
-        (nreverse images)))))
+(defun etaf-tanks-benchmark--images (runtime buffer &optional session)
+  "Read the visual frame token actually published inside the battlefield.
+When SESSION publishes raw GPU frames, returns `(:raw ID WIDTH HEIGHT)';
+otherwise reads the strip image displays placed inside `tanks-board'."
+  (let ((frame (and session (etaf-gamekit-view session :frame))))
+    (if (and frame (plist-get frame :raw))
+        (list :raw (plist-get frame :id)
+              (plist-get frame :width)
+              (plist-get frame :height))
+      (when-let* ((bounds (etaf-host-ref-bounds runtime 'tanks-board)))
+        (with-current-buffer buffer
+          (let ((position (car bounds)) (end (cdr bounds)) images)
+            (while (< position end)
+              (let* ((display (get-text-property position 'display))
+                     (image (cond ((eq (car-safe display) 'image) display)
+                                  ((listp display)
+                                   (cl-find-if (lambda (part) (eq (car-safe part) 'image)) display)))))
+                (when image (push image images)))
+              (setq position (next-single-property-change position 'display nil end)))
+            (nreverse images)))))))
 
 (defun etaf-tanks-benchmark--fixture (mode operation)
   "Create one independent live battle for MODE and measured OPERATION."
@@ -111,7 +118,7 @@ measurement."
          paint-observer paint-installed painted-at painted-images paint-gaps)
     (cl-labels
         ((actor (field) (plist-get (etaf-gamekit-view session :actor) field))
-         (canvas () (etaf-tanks-benchmark--images runtime (etaf-gamekit-buffer session)))
+         (canvas () (etaf-tanks-benchmark--images runtime (etaf-gamekit-buffer session) session))
          (redrawing (_window)
            (if (and (eq t (actor :moving)) (eq :false (etaf-gamekit-view session :paused)))
                (let ((images (canvas)) (now (float-time)))

@@ -137,7 +137,7 @@
 ;; Function: etaf-gamekit-dispose (session)
 ;;;###autoload (autoload 'etaf-gamekit-dispose "etaf-gamekit" nil nil)
 ;; Idempotently close SESSION and kill its backing buffer when live.
-;; Intended for host close callbacks (such as `etaf-app-define' `:session'
+;; Intended for host close callbacks (such as `etaf-app-register' `:session'
 ;; `:close') where a hosted session owns no visible Emacs buffer.
 ;;
 ;; Function: etaf-gamekit-register-backend (name &key title launch features replace)
@@ -158,19 +158,24 @@
 ;; installation belong to the workflows documented in docs/manual.md.
 ;;
 ;; Component: etaf-gamekit-frame-canvas (&key frame text geometry directory background ref label)
-;; Show a native canvas published as per-line image strips, or TEXT.
-;; FRAME is a reactive frame description (:id ID :block DEVICE-BLOCK :line
-;; DEVICE-LINE :width DEVICE-WIDTH :strips [SERIALS...]) or nil; the producer
-;; writes strip ROW of publication SERIAL as ROW-SERIAL.png in DIRECTORY and
-;; republishes only changed strips.  GEOMETRY is a reactive plist (:graphic
-;; BOOL :density DEVICE-PIXELS-PER-LOGICAL-PIXEL :device-block DEVICE-BLOCK
-;; :device-line DEVICE-LINE :pixel-width LOGICAL-WIDTH :columns COLUMNS :rows
-;; ROWS :ascent PERCENT); frames show only when :graphic is non-nil and the
-;; frame's block, line and width match the geometry.  TEXT is the reactive
-;; fallback shown on text displays and before a matching frame arrives.  LABEL
-;; names the region and REF is the canvas Host reference.  Only changed rows
-;; decode one strip file each, and replaced images are flushed in batches, so
-;; a moving scene stays cheap.
+;; Show a native canvas published as raw GPU pixel frames or per-line image
+;; strips, or TEXT.  FRAME is a reactive frame description or nil: either a
+;; raw pixel frame (:id ID :block DEVICE-BLOCK :line DEVICE-LINE :width
+;; DEVICE-WIDTH :height DEVICE-HEIGHT :format "rgba8" :raw "frame-ID.rgba")
+;; streamed directly to an `egfx' GPU surface when hardware acceleration is
+;; available, or per-line PNG strips (:id ID :block DEVICE-BLOCK :line
+;; DEVICE-LINE :width DEVICE-WIDTH :strips [SERIALS...]) written as
+;; ROW-SERIAL.png in DIRECTORY.  GEOMETRY is a reactive plist (:graphic BOOL
+;; :density DEVICE-PIXELS-PER-LOGICAL-PIXEL :device-block DEVICE-BLOCK
+;; :device-line DEVICE-LINE :pixel-width LOGICAL-WIDTH :pixel-height
+;; LOGICAL-HEIGHT :columns COLUMNS :rows ROWS :line-height LINE-HEIGHT :ascent
+;; PERCENT); frames show only when :graphic is non-nil and the frame matches
+;; the geometry.  TEXT is the reactive fallback shown on text displays and
+;; before a matching frame arrives.  LABEL names the region and REF is the
+;; canvas Host reference.  GPU frames bypass PNG compression and buffer
+;; mutation, automatically yielding to a line-sliced snapshot beneath modals
+;; and overlays; strip frames decode only changed rows and flush replaced
+;; images in batches.
 
 ;; Component: etaf-playing-card (&key rank suit face-down empty selected disabled on-press label ref columns lines)
 ;; Parameters:

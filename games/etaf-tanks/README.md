@@ -23,7 +23,9 @@ artwork and stages are original.
   armour, bonus carriers, a defendable base, lives, scores and cleared-stage
   progress.
 - Godot draws flat vector art with soft lighting in light and dark palettes at
-  the screen's own resolution; text displays get an equivalent character grid.
+  the screen's own resolution, streaming directly to an `egfx` GPU surface at
+  60 FPS when available (falling back to per-line PNG strips); text displays
+  get an equivalent character grid.
 - A map editor that creates, paints and test-plays custom 40×30 stages, and
   stage import from map files.
 - Settings that apply immediately: game and tank speed, key sensitivity,

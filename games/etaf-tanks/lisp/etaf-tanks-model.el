@@ -79,8 +79,12 @@
          (or (null frame)
              (and (natnump (plist-get frame :id)) (natnump (plist-get frame :block))
                   (natnump (plist-get frame :line)) (natnump (plist-get frame :width))
-                  (proper-list-p (plist-get frame :strips))
-                  (cl-every #'natnump (plist-get frame :strips))))
+                  (or (and (proper-list-p (plist-get frame :strips))
+                           (cl-every #'natnump (plist-get frame :strips)))
+                      (and (natnump (plist-get frame :height)) (> (plist-get frame :height) 0)
+                           (member (plist-get frame :format) '("rgba8" "bgra8" "rgb24" "gray8"))
+                           (stringp (plist-get frame :raw))
+                           (not (string-empty-p (plist-get frame :raw)))))))
          (proper-list-p events)
          (cl-every (lambda (event) (and (natnump (plist-get event :id)) (stringp (plist-get event :title))
                                         (stringp (plist-get event :detail)) (stringp (plist-get event :kind))))
@@ -126,9 +130,12 @@ stutters between the press and the first repeat."
 
 (defun etaf-tanks--default-settings ()
   "Return the session settings plist from the user's options."
-  (list :speed etaf-tanks-game-speed :tank-speed etaf-tanks-tank-speed
-        :sensitivity etaf-tanks-sensitivity :drive etaf-tanks-drive-mode
-        :frame-rate etaf-tanks-frame-rate :board etaf-tanks-board-size))
+  (let ((fps (if (eq etaf-tanks-frame-rate 'auto)
+                 (if (etaf-gamekit-canvas-available-p) 60 30)
+               etaf-tanks-frame-rate)))
+    (list :speed etaf-tanks-game-speed :tank-speed etaf-tanks-tank-speed
+          :sensitivity etaf-tanks-sensitivity :drive etaf-tanks-drive-mode
+          :frame-rate fps :board etaf-tanks-board-size)))
 
 (defun etaf-tanks--native-settings (settings)
   "Translate SETTINGS to the adapter's settings arguments."

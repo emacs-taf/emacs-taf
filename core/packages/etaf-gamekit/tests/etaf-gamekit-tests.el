@@ -422,6 +422,54 @@
       (delete-directory project t)
       (delete-directory canvas t))))
 
+(ert-deftest etaf-gamekit-godot-publishes-raw-rgba-frames ()
+  "The shared Godot publisher writes tight RGBA8 frames, skips identical frames, and retires old files."
+  (let ((project (etaf-gamekit-test--frame-project))
+        (canvas (make-temp-file "gamekit-rgba-" t)) session)
+    (unwind-protect
+        (progn
+          (setq session (etaf-gamekit-start etaf-gamekit-test--frame
+                                           :options (list :project project)))
+          (etaf-gamekit-test--wait session)
+          (etaf-gamekit-action session "publish"
+                               (list :directory canvas :format "rgba" :block 16 :line 16
+                                     :width 64 :height 32 :id 1 :variant 0))
+          (etaf-gamekit-test--wait session
+            (lambda ()
+              (equal (plist-get (plist-get (etaf-gamekit-observation session) :frame) :raw)
+                     "frame-1.rgba")))
+          (let* ((frame (plist-get (etaf-gamekit-observation session) :frame))
+                 (file (expand-file-name "frame-1.rgba" canvas)))
+            (should (eql (plist-get frame :id) 1))
+            (should (eql (plist-get frame :width) 64))
+            (should (eql (plist-get frame :height) 32))
+            (should (equal (plist-get frame :format) "rgba8"))
+            (should (file-exists-p file))
+            (should (eql (file-attribute-size (file-attributes file)) (* 64 32 4)))
+            (should-not (directory-files canvas nil "\\.png\\'")))
+          ;; Identical scene does not write a duplicate frame file.
+          (etaf-gamekit-action session "publish"
+                               (list :directory canvas :format "rgba" :block 16 :line 16
+                                     :width 64 :height 32 :id 2 :variant 0))
+          (etaf-gamekit-test--wait session)
+          (should (eql (plist-get (plist-get (etaf-gamekit-observation session) :frame) :id) 1))
+          (should-not (file-exists-p (expand-file-name "frame-2.rgba" canvas)))
+          ;; Publishing 5 distinct frames advances ids and retires the oldest file (KEEP_RAW = 4).
+          (dotimes (i 5)
+            (let ((fid (+ 3 i)))
+              (etaf-gamekit-action session "publish"
+                                   (list :directory canvas :format "rgba" :block 16 :line 16
+                                         :width 64 :height 32 :id fid :variant (1+ i)))
+              (etaf-gamekit-test--wait session
+                (lambda ()
+                  (eql (plist-get (plist-get (etaf-gamekit-observation session) :frame) :id) fid)))))
+          (should (file-exists-p (expand-file-name "frame-7.rgba" canvas)))
+          (should-not (file-exists-p (expand-file-name "frame-1.rgba" canvas)))
+          (should-not (etaf-gamekit-last-error session)))
+      (etaf-gamekit-test--dispose session)
+      (delete-directory project t)
+      (delete-directory canvas t))))
+
 (ert-deftest etaf-gamekit-godot-project-controls-stream-cadence ()
   "A project's rate changes autonomous observation spacing, not its clock."
   (dolist (rate '(1 60))
@@ -505,6 +553,42 @@
             (let ((after (etaf-gamekit-test--display-images buffer)))
               (should (eq (nth 1 before) (nth 1 after)))
               (should-not (eq (nth 0 before) (nth 0 after))))))
+      (when (and runtime (etaf-runtime-mounted-p runtime)) (etaf-unmount runtime))
+      (when (buffer-live-p buffer) (kill-buffer buffer))
+      (delete-directory directory t))))
+
+(ert-deftest etaf-gamekit-frame-canvas-accepts-raw-frames-with-fallback ()
+  "A raw frame description degrades cleanly without GPU and switches back to strips."
+  (let* ((directory (make-temp-file "gamekit-raw-canvas-" t))
+         (frame (etaf-ref nil))
+         (geometry (etaf-ref (list :graphic t :density 1 :device-block 16 :device-line 16
+                                   :pixel-width 32 :pixel-height 32 :columns 4 :rows 2
+                                   :line-height 16 :ascent 82)))
+         (buffer (generate-new-buffer " *frame-canvas-raw*")) runtime)
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer buffer)
+          (etaf-mount buffer
+                      (etaf-view
+                       (etaf-gamekit-frame-canvas
+                        :frame frame :text "text fallback" :geometry geometry
+                        :directory directory :background "#101010" :ref 'raw-canvas))
+                      (list :viewport-width 120 :viewport-height 6))
+          (setq runtime (etaf-runtime-for-buffer buffer))
+          (let ((raw-file (expand-file-name "frame-1.rgba" directory)))
+            (let ((coding-system-for-write 'no-conversion))
+              (write-region (make-string (* 32 32 4) 128) nil raw-file nil 'silent)))
+          (setf (etaf-value frame)
+                (list :id 1 :block 16 :line 16 :width 32 :height 32
+                      :format "rgba8" :raw "frame-1.rgba"))
+          (accept-process-output nil 0.02)
+          (should (etaf-runtime-mounted-p runtime))
+          ;; Switching to a strip frame still works cleanly on the same mounted canvas.
+          (etaf-gamekit-test--strip-png (expand-file-name "0-2.png" directory))
+          (etaf-gamekit-test--strip-png (expand-file-name "1-2.png" directory))
+          (setf (etaf-value frame) (list :id 2 :block 16 :line 16 :width 32 :strips [2 2]))
+          (etaf-gamekit-test--await-strips buffer (list (expand-file-name "0-2.png" directory)
+                                                        (expand-file-name "1-2.png" directory))))
       (when (and runtime (etaf-runtime-mounted-p runtime)) (etaf-unmount runtime))
       (when (buffer-live-p buffer) (kill-buffer buffer))
       (delete-directory directory t))))

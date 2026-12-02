@@ -128,8 +128,8 @@ func _process(delta: float) -> bool:
 	if game == null:
 		return false
 	elapsed += delta
-	if connected and elapsed >= observation_interval:
-		elapsed = fmod(elapsed, observation_interval)
+	if connected and elapsed >= observation_interval - 0.002:
+		elapsed = maxf(0.0, elapsed - observation_interval)
 		_emit(null)
 	_flush_output()
 	return false

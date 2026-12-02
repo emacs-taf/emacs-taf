@@ -10,9 +10,10 @@
 ;; stage, and lose when the base falls or the last life is gone.  A headless
 ;; Godot world owns the rules, a fixed simulation clock and the renderer,
 ;; which draws flat vector art with soft lighting at the display's own
-;; resolution; ETAF shows the changed lines of each frame, the stage select,
-;; the battle HUD, the map editor and the settings.  Text frames get an
-;; equivalent character grid.  The twenty stages and all art are original.
+;; resolution; ETAF streams frames directly to an `egfx' GPU surface when
+;; available (falling back to per-line image strips otherwise), alongside the
+;; stage select, the battle HUD, the map editor and the settings.  Text frames
+;; get an equivalent character grid.  The twenty stages and all art are original.
 ;;
 ;; Enemies are basic, fast, power (fast shells) and armored (four hits)
 ;; tanks; flashing carriers drop helmet, clock, shovel, star, grenade and
@@ -59,7 +60,8 @@
 ;; one press, follows later arrows and stops only with X or Shift+arrow.
 ;;
 ;; Variable: etaf-tanks-frame-rate
-;; Battlefield frames per second on graphic displays: 30 (default) or 60.
+;; Battlefield frames per second on graphic displays: auto (default: 60 when
+;; `egfx' GPU acceleration is available, 30 on image strips), 30, or 60.
 ;; The simulation clock is unaffected, and frames answering drive, aim, fire
 ;; or pause keys are drawn on the next simulation step at either rate.
 ;;
@@ -132,9 +134,13 @@
 (defcustom etaf-tanks-drive-mode 'hold
   "Whether the tank drives while an arrow is held or keeps driving after a press."
   :type '(choice (const hold) (const latch)) :group 'etaf-tanks)
-(defcustom etaf-tanks-frame-rate 30
-  "Battlefield frames per second on graphic displays."
-  :type '(choice (const 30) (const 60)) :group 'etaf-tanks)
+(defcustom etaf-tanks-frame-rate 'auto
+  "Battlefield frames per second on graphic displays.
+`auto' selects 60 FPS when `egfx' GPU acceleration is available and 30 FPS
+when rendering through PNG strips."
+  :type '(choice (const :tag "Auto (60 on GPU, 30 on strips)" auto)
+                 (const 30) (const 60))
+  :group 'etaf-tanks)
 (defcustom etaf-tanks-board-size 'medium
   "Preferred battlefield block size on graphic displays.
 small, medium and large draw 12, 16 and 20 pixels per block; a window too
