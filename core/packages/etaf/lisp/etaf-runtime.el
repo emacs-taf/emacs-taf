@@ -816,6 +816,140 @@ placeholder graphics.  When non-nil, the plist contains `:cell-width',
 `:cell-height' (pixel dimensions of one terminal cell) and `:local'."
   (ebox-image-kitty-available-p frame))
 
+;;;###autoload
+(defun etaf-image-kitty-stream-create (columns rows &optional frame)
+  "Create a Kitty virtual placement stream for COLUMNS by ROWS cells on FRAME.
+Return an opaque stream handle or nil when Kitty terminal graphics are
+unavailable on FRAME."
+  (ebox-image-kitty-stream-create columns rows frame))
+
+;;;###autoload
+(defun etaf-image-kitty-stream-grid (stream)
+  "Return an owned placeholder grid string for Kitty STREAM."
+  (ebox-image-kitty-stream-grid stream))
+
+;;;###autoload
+(defun etaf-image-kitty-stream-present (stream bytes width height &optional format)
+  "Present one frame of BYTES (WIDTH by HEIGHT) into Kitty STREAM in place.
+FORMAT is `rgb24' (default), `rgba32', `png', or file-backed `rgb24-file',
+`rgba32-file', `png-file' (where BYTES is a local file path string)."
+  (ebox-image-kitty-stream-present stream bytes width height format))
+
+;;;###autoload
+(defun etaf-image-kitty-stream-destroy (stream)
+  "Destroy Kitty STREAM and release its image data on its terminal."
+  (ebox-image-kitty-stream-destroy stream))
+
+;;;###autoload
+(defun etaf-display-capabilities (&optional frame-or-runtime)
+  "Return unified display capability facts for FRAME-OR-RUNTIME as a fresh plist.
+When FRAME-OR-RUNTIME is a mounted `etaf-runtime' (or omitted while rendering
+inside a mounted Runtime or ETAF buffer), the read is reactive to display
+changes and resolves the frame showing that buffer.  When FRAME-OR-RUNTIME is
+a frame, inspects that frame directly without requiring a mounted Runtime.
+
+Returned keys:
+  :tier          One of `gpu' (T3 native GPU), `graphic' (T2 GUI buffer),
+                 `kitty' (T1 pixel terminal: Kitty/Ghostty/iTerm2 3.6+),
+                 or `tty' (T0 cell terminal / batch).
+  :graphic       Non-nil on a graphical Emacs frame.
+  :gpu           Non-nil when hardware `egfx' GPU rendering is available.
+  :kitty         Non-nil when Kitty Unicode-placeholder pixel graphics work.
+  :pixels        Non-nil when crisp pixel images can display (GUI or Kitty).
+  :pixel-stream  Non-nil when real-time pixel frames can stream (`gpu',
+                 `graphic' with PNG, or `kitty').
+  :svg           Non-nil when native SVG rendering is available.
+  :child-frame   Non-nil when floating OS child frames are supported.
+  :cell-width    Positive logical pixel width of one character cell.
+  :cell-height   Positive logical pixel height of one text row.
+  :ascent        Image baseline ascent percentage.
+  :density       Device pixels per logical pixel (Retina scale factor).
+  :local         Non-nil when local filesystem transfers are available."
+  (let* ((runtime (cond
+                   ((etaf-runtime-p frame-or-runtime)
+                    (etaf-runtime-require-mounted frame-or-runtime))
+                   ((framep frame-or-runtime) nil)
+                   (t (let ((rt (or (and (boundp 'etaf--current-runtime)
+                                         etaf--current-runtime)
+                                    (etaf-runtime-for-buffer (current-buffer)))))
+                        (and rt (etaf-runtime-mounted-p rt) rt)))))
+         (buffer (and runtime (etaf-runtime-buffer runtime)))
+         (win (and buffer (buffer-live-p buffer)
+                   (or (let ((sel (selected-window)))
+                         (and (window-live-p sel) (eq (window-buffer sel) buffer) sel))
+                       (get-buffer-window buffer t))))
+         (frame (cond
+                 ((framep frame-or-runtime) frame-or-runtime)
+                 ((and win (window-live-p win)) (window-frame win))
+                 (t (selected-frame))))
+         (metrics (when runtime (etaf-display-metrics runtime)))
+         (graphic (and (frame-live-p frame) (display-graphic-p frame) t))
+         (gpu (and graphic
+                   (let ((orig-buf (and buffer (buffer-live-p buffer) buffer)))
+                     (cond
+                      ((and orig-buf (fboundp 'etaf-gpu-available-p))
+                       (etaf-gpu-available-p orig-buf))
+                      ((and (eq frame (selected-frame))
+                            (fboundp 'etaf-gpu-available-p))
+                       (etaf-gpu-available-p))
+                      (t
+                       (and (or (featurep 'egfx) (require 'egfx nil t))
+                            (fboundp 'egfx-available-p)
+                            (egfx-available-p 'gpu frame)))))
+                   t))
+         (kitty (and (not graphic)
+                     (frame-live-p frame)
+                     (ebox-image-kitty-available-p frame)))
+         (tier (cond (gpu 'gpu)
+                     (graphic 'graphic)
+                     (kitty 'kitty)
+                     (t 'tty)))
+         (cell-w (cond
+                  (graphic
+                   (max 1 (or (and metrics (plist-get metrics :char-width))
+                              (ignore-errors (frame-char-width frame))
+                              8)))
+                  (kitty
+                   (max 1 (or (plist-get kitty :cell-width) 9)))
+                  (t 8)))
+         (cell-h (cond
+                  (graphic
+                   (max 1 (or (and metrics (plist-get metrics :line-height))
+                              (ignore-errors (frame-char-height frame))
+                              16)))
+                  (kitty
+                   (max 1 (or (plist-get kitty :cell-height) 18)))
+                  (t 16)))
+         (ascent (if graphic
+                     (or (and metrics (plist-get metrics :ascent)) 82)
+                   100))
+         (density (cond
+                   (graphic
+                    (if (fboundp 'frame-scale-factor)
+                        (max 1 (round (or (ignore-errors (frame-scale-factor frame)) 1)))
+                      1))
+                   (kitty
+                    ;; Terminals reporting logical points (e.g. iTerm2 CSI 14t)
+                    ;; report ~8x18; double device pixels for crisp HiDPI art.
+                    (if (< cell-w 12) 2 1))
+                   (t 1))))
+    (list :tier tier
+          :graphic graphic
+          :gpu (and gpu t)
+          :kitty (and kitty t)
+          :pixels (and (or graphic kitty) t)
+          :pixel-stream (and (or gpu
+                                 (and graphic (image-type-available-p 'png))
+                                 kitty)
+                             t)
+          :svg (and graphic (image-type-available-p 'svg) t)
+          :child-frame (and graphic t)
+          :cell-width cell-w
+          :cell-height cell-h
+          :ascent ascent
+          :density density
+          :local (if kitty (and (plist-get kitty :local) t) t))))
+
 (defun etaf-display-metrics (&optional runtime)
   "Return RUNTIME's effective default-face metrics as a fresh plist.
 The keys :char-width and :line-height are positive pixel sizes and :ascent

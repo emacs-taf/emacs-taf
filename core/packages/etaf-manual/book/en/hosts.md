@@ -210,6 +210,62 @@ Return a capability plist when FRAME supports Kitty terminal graphics, or nil.
 
 **See also.** `ebox-image-kitty-available-p` in [Images](images.md).
 
+#### Function: etaf-image-kitty-stream-create (columns rows &optional frame)
+
+Create a Kitty virtual placement pixel stream covering COLUMNS by ROWS cells on FRAME.
+
+**Arguments.** COLUMNS and ROWS are positive integers. FRAME defaults to the selected frame.
+
+**Semantics.** Delegates to `ebox-image-kitty-stream-create` so ETAF applications and frameworks can stream real-time pixel frames on Kitty-capable text terminals without calling Ebox directly.
+
+**Returns.** An opaque stream handle, or nil when FRAME does not support Kitty terminal graphics.
+
+**Errors.** Non-positive or oversized dimensions signal `error`.
+
+**See also.** `etaf-image-kitty-stream-grid`, `etaf-image-kitty-stream-present`, `etaf-image-kitty-stream-destroy`, `ebox-image-kitty-stream-create`.
+
+#### Function: etaf-image-kitty-stream-grid (stream)
+
+Return an owned placeholder grid string for Kitty STREAM.
+
+**Arguments.** STREAM is a handle returned by `etaf-image-kitty-stream-create`.
+
+**Semantics.** Delegates to `ebox-image-kitty-stream-grid`. Insert this string into the Host once; subsequent frame updates replace pixels in place without mutating Emacs buffer text.
+
+**Returns.** A fresh copy of the COLUMNS by ROWS placeholder grid string.
+
+**Errors.** Passing a non-stream value signals `error`.
+
+**See also.** `etaf-image-kitty-stream-create`, `etaf-image-kitty-stream-present`.
+
+#### Function: etaf-image-kitty-stream-present (stream bytes width height &optional format)
+
+Present one frame of BYTES (WIDTH by HEIGHT) into Kitty STREAM in place.
+
+**Arguments.** STREAM is a Kitty stream handle. WIDTH and HEIGHT are positive integers. FORMAT is `rgb24` (default), `rgba32`, `png`, or file-backed `rgb24-file`, `rgba32-file`, `png-file` (where BYTES is a local file path string).
+
+**Semantics.** Delegates to `ebox-image-kitty-stream-present`. File-backed formats on local terminals transmit only the path (`t=f`) with zero Elisp byte allocation.
+
+**Returns.** Non-nil when the frame was transmitted, or nil if STREAM was destroyed, the file is absent, or its terminal closed.
+
+**Errors.** Invalid stream, invalid payload, non-positive dimensions, or unsupported format signal `error`.
+
+**See also.** `etaf-image-kitty-stream-create`, `etaf-image-kitty-stream-destroy`, `ebox-image-kitty-stream-present`.
+
+#### Function: etaf-image-kitty-stream-destroy (stream)
+
+Destroy Kitty STREAM and release its image data on its terminal.
+
+**Arguments.** STREAM is a Kitty stream handle.
+
+**Semantics.** Delegates to `ebox-image-kitty-stream-destroy`. Calling it more than once is a safe no-op.
+
+**Returns.** Nil.
+
+**Errors.** Passing a non-stream value signals `error`.
+
+**See also.** `etaf-image-kitty-stream-create`, `ebox-image-kitty-stream-destroy`.
+
 ## Semantic properties
 
 Semantic properties are ETAF's own Host metadata: identity, accessibility, references, behaviors, pointer feedback, keyboard operation and layout persistence. They do not change a node's visual style; they reach the runtime, the Ebox node, or both, and this chapter defines them all.

@@ -22,11 +22,17 @@
 
 (defun etaf-tanks--metrics (graphic)
   "Return reactive display metrics; GRAPHIC selects native frames.
-DENSITY is the device pixels per logical pixel the native canvas draws for."
-  (append (list :graphic graphic
-                :density (if (and graphic (fboundp 'frame-scale-factor))
-                             (max 1 (round (frame-scale-factor))) 1))
-          (etaf-display-metrics)))
+Uses `etaf-display-capabilities' so GUI (Metal/EGL/WGL or PNG strips) and
+pixel-capable terminals (Kitty, Ghostty, iTerm2 3.6+) share one metric shape."
+  (let ((caps (etaf-display-capabilities)))
+    (list :graphic (and graphic t)
+          :gui-viewport (plist-get caps :graphic)
+          :kitty (and graphic (plist-get caps :kitty))
+          :tier (plist-get caps :tier)
+          :density (if graphic (plist-get caps :density) 1)
+          :char-width (plist-get caps :cell-width)
+          :line-height (plist-get caps :cell-height)
+          :ascent (plist-get caps :ascent))))
 
 (defun etaf-tanks--fit-block (size preferred width height)
   "Return the logical block pixels showing SIZE blocks within WIDTH x HEIGHT.
@@ -43,13 +49,20 @@ or reaches `etaf-tanks--smallest-block', below which the viewport clips."
 DEVICE-BLOCK and DEVICE-LINE are what the native canvas draws a block and a
 strip in; both are even, so half blocks stay on whole device pixels."
   (if (plist-get metrics :graphic)
-      (let* ((density (plist-get metrics :density)) (line (plist-get metrics :line-height))
-             (width (* (car size) block)) (height (* (cadr size) block)))
-        (list :graphic t :block block :density density
+      (let* ((kitty (plist-get metrics :kitty))
+             (density (plist-get metrics :density))
+             (line (plist-get metrics :line-height))
+             (cw (plist-get metrics :char-width))
+             (width (* (car size) block))
+             (height (* (cadr size) block)))
+        (list :graphic t :kitty kitty :block block :density density
               :device-block (* block density) :device-line (* line density)
               :pixel-width width :pixel-height height
-              :columns (ceiling width (float (plist-get metrics :char-width)))
-              :rows (ceiling height (float line)) :line-height line
+              :columns (if kitty (max 1 (round (/ (float width) cw)))
+                         (ceiling width (float cw)))
+              :rows (if kitty (max 1 (round (/ (float height) line)))
+                      (ceiling height (float line)))
+              :line-height line
               :ascent (plist-get metrics :ascent)))
     (list :graphic nil :columns (* 2 (car size)) :rows (cadr size))))
 

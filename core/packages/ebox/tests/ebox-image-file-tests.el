@@ -202,6 +202,7 @@ two preparations with the same :id and size are the same image."
   (should-error (ebox-image-kitty-stream-create 300 2))
   (should-error (ebox-image-kitty-stream-grid 'not-a-stream))
   (should-error (ebox-image-kitty-stream-present 'not-a-stream "abc" 1 1))
+  (should-error (ebox-image-kitty-stream-present 'not-a-stream "/tmp/x.rgba" 1 1 'rgba32-file))
   (should-error (ebox-image-kitty-stream-destroy 'not-a-stream)))
 
 ;;; ebox-image-file-tests.el ends here

@@ -132,6 +132,15 @@ ETAF Component 的静态声明片段是：
 
 这不要求把有状态应用转换成一棵静态树，不要求消灭 ETAF Runtime，也不要求两者有相同的实现、执行步骤或耗时。暂不开发独立源码导出器来证明这种等价性，以公共行为场景对照验收。
 
+### 4.1 统一显示能力分级与多端渲染
+
+应用与游戏必须通过公共入口 `etaf-display-capabilities` 查询当前显示环境的能力画像，按能力语义键分支，禁止用裸 `(display-graphic-p)` 做 GUI 与终端的二元切分。
+
+- **四档显示层级（`:tier`）**：由高到低分为 `gpu`（原生硬件 `egfx` GPU 渲染）、`graphic`（Emacs 图形 buffer 渲染）、`kitty`（支持 Kitty Unicode 占位符图形协议的像素终端，如 Kitty、Ghostty、iTerm2 3.6+）与 `tty`（纯字符单元格终端或批处理）。
+- **按能力键分支**：根据实际需求读取 `:gpu`、`:pixels`、`:pixel-stream`、`:svg`、`:child-frame`、`:cell-width`、`:cell-height`、`:density` 与 `:local`，而不是假设图形与字符界面之间只有一种分界；在已挂载的 ETAF Runtime 或 View 中调用 `etaf-display-capabilities` 时，读取结果自动响应显示属性变化。
+- **实时像素画布与尺寸单位**：实时帧流统一经 `etaf-gamekit-frame-canvas` 或 `etaf-image-kitty-stream-*`（`etaf-image-kitty-stream-create` / `etaf-image-kitty-stream-grid` / `etaf-image-kitty-stream-present` / `etaf-image-kitty-stream-destroy`）输出；本地像素终端（`:local` 与 `:kitty` 为真）采用 `t=f` 文件传递零拷贝推帧。画布在像素终端下按字符格预留宽度 `(ch columns)`，在 GUI 下按像素预留宽度 `(px pixel-width)`。
+- **跨端交互树一致**：GUI 与终端共用同一套交互控件树、命令路径与语义 `:ref`（例如播放控制与传输操作），只随显示能力调整图标集、边框样式与布局密度，不为终端另写一套降级交互结构。
+
 ## 5. 统一交互路径
 
 区域导航、方向键、编辑状态、Escape 与原生中断、应用绑定和帮助的详细目标统一由[区域导航与键盘交互方案](keyboard-navigation.zh-CN.md)维护。本节规定其共享输入路径和分层边界。

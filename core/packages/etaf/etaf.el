@@ -2241,6 +2241,35 @@
 ;; `image' Hosts on compliant text terminals use `:cell-width' and
 ;; `:cell-height' to preserve aspect ratio without depending on Ebox directly.
 ;;
+;; Function: etaf-image-kitty-stream-create (columns rows &optional frame)
+;;;###autoload (autoload 'etaf-image-kitty-stream-create "etaf" nil nil)
+;; Create a Kitty virtual placement stream for COLUMNS by ROWS cells on FRAME,
+;; returning an opaque stream handle or nil when Kitty terminal graphics are
+;; unavailable.
+;;
+;; Function: etaf-image-kitty-stream-grid (stream)
+;;;###autoload (autoload 'etaf-image-kitty-stream-grid "etaf" nil nil)
+;; Return an owned Unicode placeholder grid string for Kitty STREAM.
+;;
+;; Function: etaf-image-kitty-stream-present (stream bytes width height &optional format)
+;;;###autoload (autoload 'etaf-image-kitty-stream-present "etaf" nil nil)
+;; Present one frame of BYTES (WIDTH by HEIGHT, optional FORMAT `rgb24',
+;; `rgba32', `png', or file-backed `rgb24-file', `rgba32-file', `png-file')
+;; into Kitty STREAM in place without modifying Emacs buffers.
+;;
+;; Function: etaf-image-kitty-stream-destroy (stream)
+;;;###autoload (autoload 'etaf-image-kitty-stream-destroy "etaf" nil nil)
+;; Destroy Kitty STREAM and release its image resources on its terminal.
+;;
+;; Function: etaf-display-capabilities (&optional frame-or-runtime)
+;;;###autoload (autoload 'etaf-display-capabilities "etaf" nil nil)
+;; Return unified display capability facts for FRAME-OR-RUNTIME as a fresh
+;; plist (`:tier', `:graphic', `:gpu', `:kitty', `:pixels', `:pixel-stream',
+;; `:svg', `:child-frame', `:cell-width', `:cell-height', `:ascent',
+;; `:density', `:local').  `:tier' is one of `gpu', `graphic', `kitty', or
+;; `tty'.  Reads inside a mounted Runtime track `etaf-display-metrics'
+;; reactively; calls outside a Runtime inspect the selected frame safely.
+;;
 ;; Function: etaf-display-metrics (&optional runtime)
 ;;;###autoload (autoload 'etaf-display-metrics "etaf" nil nil)
 ;; Return a fresh plist with RUNTIME's effective default-face :char-width,

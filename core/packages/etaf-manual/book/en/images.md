@@ -160,15 +160,15 @@ Return an owned Unicode placeholder grid string for Kitty STREAM.
 
 #### Function: ebox-image-kitty-stream-present (stream bytes width height &optional format)
 
-Present one unibyte frame of BYTES (WIDTH by HEIGHT) into Kitty STREAM in place.
+Present one frame of BYTES (WIDTH by HEIGHT) into Kitty STREAM in place.
 
-**Arguments.** STREAM is a Kitty stream handle. BYTES is a unibyte string. WIDTH and HEIGHT are positive integers. FORMAT is `rgb24` (default), `rgba32` or `png`.
+**Arguments.** STREAM is a Kitty stream handle. WIDTH and HEIGHT are positive integers. FORMAT is `rgb24` (default), `rgba32`, `png` (where BYTES is a unibyte string), or file-backed `rgb24-file`, `rgba32-file`, `png-file` (where BYTES is a local file path string).
 
-**Semantics.** Transmits the frame under STREAM's image ID and virtual placement (`U=1`, `q=2`), using an auto-deleted temp file (`t=t`) on local terminals and 4096-byte chunked base64 (`t=d`) over remote connections. Already-displayed placeholder cells update in place without modifying Emacs buffers.
+**Semantics.** Transmits the frame under STREAM's image ID and virtual placement (`U=1`, `q=2`). File-backed formats on local terminals pass the path directly (`t=f`) with zero Elisp byte allocation or copying; in-memory frames on local terminals use an auto-deleted temp file (`t=t`); remote connections fall back to 4096-byte chunked base64 (`t=d`). Already-displayed placeholder cells update in place without modifying Emacs buffers.
 
-**Returns.** `t` when transmitted, or nil after STREAM was destroyed or its terminal closed.
+**Returns.** `t` when transmitted, or nil after STREAM was destroyed, the file is absent, or its terminal closed.
 
-**Errors.** Invalid stream, multibyte payload, non-positive dimensions, unsupported format or mismatched raw byte count signal `error`.
+**Errors.** Invalid stream, invalid payload, non-positive dimensions, unsupported format or mismatched raw byte count signal `error`.
 
 **See also.** `ebox-image-kitty-stream-create`, `ebox-image-kitty-stream-destroy`.
 

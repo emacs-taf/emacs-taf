@@ -37,11 +37,7 @@ forces Unicode eighth-block bars."
 (defun etaf-ncm--visualizer-gpu-p ()
   "Return non-nil when the `etaf-ncm' now-playing spectrum should use GPU."
   (and (memq etaf-ncm-visualizer-backend '(auto gpu))
-       (not noninteractive)
-       (display-graphic-p)
-       (or (featurep 'egfx) (require 'egfx nil t))
-       (fboundp 'egfx-available-p)
-       (egfx-available-p 'gpu)
+       (plist-get (etaf-display-capabilities) :gpu)
        t))
 
 (defun etaf-ncm--visualizer-read (source)

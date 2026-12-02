@@ -713,5 +713,63 @@
           (ignore-errors (etaf-unmount rt)))
         (kill-buffer buf)))))
 
+(ert-deftest etaf-gamekit-frame-canvas-streams-raw-frames-over-kitty ()
+  "etaf-gamekit-frame-canvas streams raw RGBA files over Kitty placeholder grids."
+  (let* ((dir (make-temp-file "etaf-gamekit-kitty-" t))
+         (raw-file (expand-file-name "frame-1.rgba" dir))
+         (buf (generate-new-buffer " *gamekit-kitty-canvas*"))
+         (created nil)
+         (presented nil)
+         (destroyed nil)
+         (frame-ref (etaf-ref (list :id 1 :block 16 :line 18 :width 64 :height 36
+                                    :format "rgba8" :raw "frame-1.rgba")))
+         (text-ref (etaf-ref "FALLBACK"))
+         (geom-ref (etaf-ref (list :graphic t :kitty t :density 1
+                                   :device-block 16 :device-line 18
+                                   :pixel-width 64 :pixel-height 36
+                                   :columns 8 :rows 2 :line-height 18 :ascent 100))))
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'binary))
+            (with-temp-file raw-file
+              (set-buffer-multibyte nil)
+              (insert (make-string (* 64 36 4) 0))))
+          (cl-letf (((symbol-function 'etaf-display-capabilities)
+                     (lambda (&optional _rt)
+                       '(:tier kitty :graphic nil :gpu nil :kitty t :pixels t
+                               :pixel-stream t :cell-width 8 :cell-height 18
+                               :ascent 100 :density 1 :local t)))
+                    ((symbol-function 'etaf-image-kitty-stream-create)
+                     (lambda (cols rows &optional _frame)
+                       (setq created (list cols rows))
+                       (list 'fake-kitty-stream cols rows)))
+                    ((symbol-function 'etaf-image-kitty-stream-grid)
+                     (lambda (_stream) "KITTY-G1\nKITTY-G2"))
+                    ((symbol-function 'etaf-image-kitty-stream-present)
+                     (lambda (_stream file w h fmt)
+                       (push (list file w h fmt) presented)
+                       t))
+                    ((symbol-function 'etaf-image-kitty-stream-destroy)
+                     (lambda (stream) (setq destroyed stream) nil)))
+            (etaf-mount
+             buf
+             (lambda ()
+               (etaf-view
+                (etaf-gamekit-frame-canvas
+                 :frame frame-ref :text text-ref
+                 :geometry geom-ref :directory dir :label "KittyBoard" :ref 'board)))
+             (list :viewport-width 80 :viewport-height 20))
+            (should (equal created '(8 2)))
+            (should (= (length presented) 1))
+            (should (equal (car presented) (list raw-file 64 36 'rgba32-file)))
+            (should (string-match-p "KITTY-G1" (with-current-buffer buf (buffer-string))))
+            (etaf-unmount (etaf-runtime-for-buffer buf))
+            (should (equal destroyed '(fake-kitty-stream 8 2)))))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf))
+      (delete-directory dir t))))
+
 (provide 'etaf-gamekit-tests)
 ;;; etaf-gamekit-tests.el ends here

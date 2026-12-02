@@ -149,6 +149,11 @@
    "name": "etaf-gamekit-canvas-lifecycle-and-ready-callback",
    "file": "tests/etaf-gamekit-tests.el",
    "purpose": "etaf-gamekit-canvas mounts cleanly on mock/GPU, invokes :on-ready, and closes cleanly on unmount."
+  },
+  {
+   "name": "etaf-gamekit-frame-canvas-streams-raw-frames-over-kitty",
+   "file": "tests/etaf-gamekit-tests.el",
+   "purpose": "etaf-gamekit-frame-canvas streams raw RGBA files over Kitty Unicode placeholders on pixel terminals and tears down on unmount."
   }
  ]
 }

@@ -989,6 +989,11 @@
       "purpose": "A metric query outside a mounted Runtime signals the documented lifecycle error."
     },
     {
+      "name": "etaf-display-capabilities-classifies-all-four-tiers",
+      "file": "tests/etaf-display-tests.el",
+      "purpose": "Unified display capability queries distinguish gpu, graphic, kitty and tty tiers and Kitty stream wrappers degrade cleanly in batch."
+    },
+    {
       "name": "etaf-help-closing-event-restores-after-publication",
       "file": "tests/etaf-help-tests.el",
       "purpose": "Closing help from its event callback restores surviving focus and native window scrolling after modal removal is published."

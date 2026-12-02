@@ -49,6 +49,13 @@ def install(cache):
     machine = platform.machine().lower()
     key = ('macos-universal' if sys.platform == 'darwin' else
            f'linux-{"arm64" if machine in ("arm64", "aarch64") else machine}')
+    # Official Windows Godot archives (Godot_v*_win64.exe.zip) bundle both the
+    # main *_win64.exe binary and a small *_console.exe wrapper.  Any Windows
+    # entry added to engine-sources.json must target the main *_win64.exe, never
+    # *_console.exe (which validates its own filename and fails with
+    # "Invalid wrapper executable name." when renamed/symlinked to bin/godot.exe,
+    # whereas *_win64.exe pipes --headless stdin/stdout cleanly under Emacs
+    # make-process).
     if sys.platform not in ('darwin', 'linux') or key not in SOURCES['platforms']:
         raise ValueError('No pinned build for this platform; pass --godot /path/to/godot')
     source = SOURCES['platforms'][key]
@@ -101,6 +108,15 @@ def main():
     if not args.check:
         cache.mkdir(parents=True, exist_ok=True)
         executable = args.godot.expanduser().resolve() if args.godot else install(cache)
+        # The Windows *_console.exe wrapper validates its own filename and fails
+        # with "Invalid wrapper executable name." once renamed/symlinked to
+        # godot.exe; require the main *_win64.exe executable instead.
+        if executable.name.lower().endswith('_console.exe'):
+            raise ValueError(
+                'Refusing Windows *_console.exe wrapper (fails with '
+                '"Invalid wrapper executable name." when renamed/symlinked to '
+                'godot.exe); pass the main *_win64.exe binary instead'
+            )
         version(executable)
         command.parent.mkdir(exist_ok=True)
         if command.is_symlink():

@@ -13,9 +13,12 @@
 ;;   `egfx-present-pixels', bypassing PNG compression, per-line slicing, Emacs
 ;;   buffer mutation, and `image-flush' frame garbage.  Modal and overlay
 ;;   occlusion automatically swaps in a line-sliced snapshot beneath overlays.
-;; - Otherwise, the canvas displays per-line PNG strips (`:strips') inside a
-;;   Text Host and replaces only the strips whose serial changed.
-;; - Text displays (`:graphic' nil) show the caller's fallback `:text'.
+;; - On Kitty-graphics text terminals (Kitty, Ghostty, iTerm2 3.6+), the same
+;;   raw pixel frame streams directly to a Kitty Unicode placeholder grid via
+;;   `etaf-image-kitty-stream-present' (zero-copy `t=f' locally).
+;; - Otherwise, graphical frames display per-line PNG strips (`:strips') inside
+;;   a Text Host and replace only the strips whose serial changed.
+;; - Cell-only text displays (`:graphic' nil) show the caller's fallback `:text'.
 ;;
 ;; The producer owns its transport and its artwork.  This module owns the
 ;; client side of the frame contract documented in the package manual.
@@ -53,10 +56,12 @@ RUNTIME and REF address the mounted Host, BOX-REF addresses its enclosing box,
 and CELL holds its content.  FRAME is the latest frame description; SHOWN is
 the (BLOCK LINE WIDTH ASCENT) presentation of strip IMAGES and SERIALS.
 EGFX-CV, RAW-BUFFER, RAW-ID, RAW-SHAPE, APPLIED-BG, OCCLUDED-IMG, and SYNCING
-manage the optional direct GPU pixel stream."
+manage the optional direct GPU pixel stream.  KITTY-STREAM and KITTY-SIZE
+manage the optional Kitty terminal pixel stream."
   runtime ref box-ref cell geometry directory ascent background frame
   shown images serials cells retired (presented 0)
-  egfx-cv raw-buffer raw-id raw-shape applied-bg occluded-img syncing)
+  egfx-cv raw-buffer raw-id raw-shape applied-bg occluded-img syncing
+  kitty-stream kitty-size)
 
 (defun etaf-gamekit--frame-egfx-available-p ()
   "Return non-nil when `egfx' GPU pixel presentation can be mounted."
@@ -66,6 +71,13 @@ manage the optional direct GPU pixel stream."
        (fboundp 'egfx-available-p)
        (fboundp 'egfx-present-pixels)
        (egfx-available-p 'gpu)
+       t))
+
+(defun etaf-gamekit--frame-kitty-available-p (&optional runtime)
+  "Return non-nil when Kitty terminal pixel streaming is ready for RUNTIME."
+  (and (fboundp 'etaf-display-capabilities)
+       (fboundp 'etaf-image-kitty-stream-create)
+       (plist-get (etaf-display-capabilities runtime) :kitty)
        t))
 
 (defun etaf-gamekit--frame-raw-p (frame)
@@ -494,6 +506,76 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                       (ignore-errors (egfx-refresh cv)))
                     t))))))))))
 
+;;; Kitty terminal pixel streaming (T1: Kitty / Ghostty / iTerm2 3.6+)
+
+(defun etaf-gamekit--frame-canvas-close-kitty (canvas)
+  "Destroy CANVAS's Kitty terminal pixel stream idempotently."
+  (when-let* ((stream (etaf-gamekit--frame-canvas-kitty-stream canvas)))
+    (setf (etaf-gamekit--frame-canvas-kitty-stream canvas) nil
+          (etaf-gamekit--frame-canvas-kitty-size canvas) nil)
+    (when (fboundp 'etaf-image-kitty-stream-destroy)
+      (ignore-errors (etaf-image-kitty-stream-destroy stream))))
+  (setf (etaf-gamekit--frame-canvas-raw-id canvas) nil
+        (etaf-gamekit--frame-canvas-raw-shape canvas) nil))
+
+(defun etaf-gamekit--frame-canvas-ensure-kitty (canvas)
+  "Ensure a Kitty terminal pixel stream matches CANVAS's cell dimensions."
+  (let* ((geometry (etaf-gamekit--frame-canvas-geometry canvas))
+         (cols (max 1 (or (plist-get geometry :columns) 1)))
+         (rows (max 1 (or (plist-get geometry :rows) 1)))
+         (size (cons cols rows))
+         (existing (etaf-gamekit--frame-canvas-kitty-stream canvas)))
+    (if (and existing (equal size (etaf-gamekit--frame-canvas-kitty-size canvas)))
+        existing
+      (let ((runtime (etaf-gamekit--frame-canvas-runtime canvas)))
+        (when (and runtime (etaf-runtime-mounted-p runtime)
+                   (etaf-gamekit--frame-kitty-available-p runtime))
+          (etaf-gamekit--frame-canvas-close-kitty canvas)
+          (let* ((buf (etaf-runtime-buffer runtime))
+                 (win (and buf (buffer-live-p buf) (get-buffer-window buf t)))
+                 (frame (if (and win (window-live-p win)) (window-frame win) (selected-frame)))
+                 (stream (ignore-errors (etaf-image-kitty-stream-create cols rows frame))))
+            (when stream
+              (let ((grid (etaf-image-kitty-stream-grid stream)))
+                (setf (etaf-gamekit--frame-canvas-kitty-stream canvas) stream
+                      (etaf-gamekit--frame-canvas-kitty-size canvas) size)
+                (setcar (etaf-gamekit--frame-canvas-cell canvas) grid)
+                (etaf-runtime-update-host-content
+                 runtime (etaf-gamekit--frame-canvas-ref canvas) grid)
+                stream))))))))
+
+(defun etaf-gamekit--frame-canvas-present-kitty (canvas)
+  "Present CANVAS's raw pixel frame via Kitty terminal graphics.
+Return non-nil when a frame was transmitted."
+  (let ((frame (etaf-gamekit--frame-canvas-frame canvas)))
+    (when (and (etaf-gamekit--frame-raw-p frame)
+               (etaf-gamekit--frame-canvas-matches-p canvas frame))
+      (let* ((id (plist-get frame :id))
+             (width (plist-get frame :width))
+             (height (plist-get frame :height))
+             (fmt (etaf-gamekit--frame-pixel-format (plist-get frame :format)))
+             (kitty-fmt (pcase fmt
+                          ('rgba8 'rgba32-file)
+                          ('rgb24 'rgb24-file)
+                          (_ nil)))
+             (geometry (etaf-gamekit--frame-canvas-geometry canvas))
+             (cols (max 1 (or (plist-get geometry :columns) 1)))
+             (rows (max 1 (or (plist-get geometry :rows) 1)))
+             (shape (list width height fmt cols rows)))
+        (when kitty-fmt
+          (if (and (etaf-gamekit--frame-canvas-kitty-stream canvas)
+                   (eql id (etaf-gamekit--frame-canvas-raw-id canvas))
+                   (equal shape (etaf-gamekit--frame-canvas-raw-shape canvas)))
+              nil
+            (when-let* ((stream (etaf-gamekit--frame-canvas-ensure-kitty canvas))
+                        (directory (etaf-gamekit--frame-canvas-directory canvas))
+                        (file (expand-file-name (plist-get frame :raw) directory)))
+              (when (and (file-exists-p file)
+                         (etaf-image-kitty-stream-present stream file width height kitty-fmt))
+                (setf (etaf-gamekit--frame-canvas-raw-id canvas) id
+                      (etaf-gamekit--frame-canvas-raw-shape canvas) shape)
+                t))))))))
+
 ;;; Strip image fallback
 
 (defun etaf-gamekit--frame-canvas-adopt (canvas)
@@ -570,16 +652,18 @@ only after writing newer versions, which a later frame then names."
           (etaf-gamekit--frame-canvas-release canvas))))))
 
 (defun etaf-gamekit--frame-canvas-update (canvas &optional geometry-changed)
-  "Present CANVAS's latest frame via GPU pixels when possible, else strips."
-  (let ((frame (etaf-gamekit--frame-canvas-frame canvas)))
+  "Present CANVAS's latest frame via GPU pixels, Kitty pixel stream, or strips."
+  (let ((frame (etaf-gamekit--frame-canvas-frame canvas))
+        (runtime (etaf-gamekit--frame-canvas-runtime canvas)))
     (cond
      ((and (etaf-gamekit--frame-raw-p frame)
            (etaf-gamekit--frame-egfx-available-p))
+      (when (etaf-gamekit--frame-canvas-kitty-stream canvas)
+        (etaf-gamekit--frame-canvas-close-kitty canvas))
       (when (and geometry-changed
                  (etaf-gamekit--frame-canvas-egfx-cv canvas)
                  (null (etaf-gamekit--frame-canvas-occluded-img canvas)))
-        (let ((runtime (etaf-gamekit--frame-canvas-runtime canvas))
-              (blank (etaf-gamekit--frame-canvas-blank canvas t)))
+        (let ((blank (etaf-gamekit--frame-canvas-blank canvas t)))
           (when (and runtime (etaf-runtime-mounted-p runtime))
             (setf (etaf-gamekit--frame-canvas-syncing canvas) t)
             (unwind-protect
@@ -592,9 +676,25 @@ only after writing newer versions, which a later frame then names."
       (when-let* ((cv (and geometry-changed (etaf-gamekit--frame-canvas-egfx-cv canvas))))
         (when (and (fboundp 'egfx-live-p) (egfx-live-p cv) (fboundp 'egfx-refresh))
           (ignore-errors (egfx-refresh cv)))))
+     ((and (etaf-gamekit--frame-raw-p frame)
+           (etaf-gamekit--frame-kitty-available-p runtime))
+      (when (etaf-gamekit--frame-canvas-egfx-cv canvas)
+        (etaf-gamekit--frame-canvas-close-egfx canvas))
+      (when (and geometry-changed
+                 (etaf-gamekit--frame-canvas-kitty-stream canvas)
+                 (not (etaf-gamekit--frame-canvas-matches-p canvas frame)))
+        (etaf-gamekit--frame-canvas-close-kitty canvas)
+        (let ((blank (etaf-gamekit--frame-canvas-blank canvas nil)))
+          (when (and runtime (etaf-runtime-mounted-p runtime))
+            (setcar (etaf-gamekit--frame-canvas-cell canvas) blank)
+            (etaf-runtime-update-host-content
+             runtime (etaf-gamekit--frame-canvas-ref canvas) blank))))
+      (etaf-gamekit--frame-canvas-present-kitty canvas))
      (t
       (when (etaf-gamekit--frame-canvas-egfx-cv canvas)
         (etaf-gamekit--frame-canvas-close-egfx canvas))
+      (when (etaf-gamekit--frame-canvas-kitty-stream canvas)
+        (etaf-gamekit--frame-canvas-close-kitty canvas))
       (when (or (etaf-gamekit--frame-canvas-adopt canvas) geometry-changed)
         (etaf-gamekit--frame-canvas-present canvas))))))
 
@@ -635,6 +735,7 @@ region's accessible name; REF is the canvas Host reference."
                          (etaf-gamekit--frame-canvas-update canvas t))))
     (etaf-on-unmounted (lambda ()
                          (etaf-gamekit--frame-canvas-close-egfx canvas)
+                         (etaf-gamekit--frame-canvas-close-kitty canvas)
                          (etaf-gamekit--frame-canvas-retire canvas)
                          (etaf-gamekit--frame-canvas-release canvas)
                          (setf (etaf-gamekit--frame-canvas-runtime canvas) nil)))
@@ -659,7 +760,8 @@ region's accessible name; REF is the canvas Host reference."
                   :flush 'post :test #'equal)))
   :view
   (box :ref ref :width (let ((g (etaf-value geometry)))
-                         (if (plist-get g :graphic)
+                         (if (and (plist-get g :graphic)
+                                  (not (plist-get g :kitty)))
                              (list 'px (plist-get g :pixel-width))
                            (list 'ch (plist-get g :columns))))
        :height (list 'lh (plist-get (etaf-value geometry) :rows))

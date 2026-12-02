@@ -130,9 +130,10 @@ stutters between the press and the first repeat."
 
 (defun etaf-tanks--default-settings ()
   "Return the session settings plist from the user's options."
-  (let ((fps (if (eq etaf-tanks-frame-rate 'auto)
-                 (if (etaf-gamekit-canvas-available-p) 60 30)
-               etaf-tanks-frame-rate)))
+  (let* ((caps (etaf-display-capabilities))
+         (fps (if (eq etaf-tanks-frame-rate 'auto)
+                  (if (plist-get caps :gpu) 60 30)
+                etaf-tanks-frame-rate)))
     (list :speed etaf-tanks-game-speed :tank-speed etaf-tanks-tank-speed
           :sensitivity etaf-tanks-sensitivity :drive etaf-tanks-drive-mode
           :frame-rate fps :board etaf-tanks-board-size)))

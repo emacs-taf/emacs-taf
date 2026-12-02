@@ -737,32 +737,39 @@ with `ebox-image-kitty-stream-destroy'."
 
 (defun ebox-image-kitty-stream-present (stream bytes width height &optional format)
   "Present one frame of BYTES (WIDTH by HEIGHT) into Kitty STREAM in place.
-FORMAT is `rgb24' (default), `rgba32' or `png'.  On local terminals this
-transfers the frame through an auto-deleted temp file (`t=t'); over remote
+FORMAT is `rgb24' (default), `rgba32', `png', or file-backed `rgb24-file',
+`rgba32-file', `png-file' (where BYTES is a local file path string).  For
+file-backed formats on local terminals this transmits the file path directly
+(`t=f') with zero Elisp byte allocation or copying; for in-memory bytes on
+local terminals it uses an auto-deleted temp file (`t=t'); over remote
 connections it uses chunked direct transfer (`t=d').  The terminal updates
 the already-displayed placeholder cells without modifying any Emacs buffer.
-Return non-nil when the frame was transmitted, or nil if STREAM was destroyed
-or its terminal is no longer live."
+Return non-nil when the frame was transmitted, or nil if STREAM was destroyed,
+the file is absent, or its terminal is no longer live."
   (unless (ebox-kitty--stream-p stream)
     (error "Expected a stream from ebox-image-kitty-stream-create"))
-  (unless (and (stringp bytes) (not (multibyte-string-p bytes)))
-    (error "Ebox Kitty stream frame bytes must be a unibyte string"))
   (unless (and (integerp width) (> width 0) (integerp height) (> height 0))
     (error "Ebox Kitty stream frame width and height must be positive integers"))
   (let* ((fmt (or format 'rgb24))
+         (file-p (memq fmt '(rgb24-file rgba32-file png-file)))
          (code (pcase fmt
-                 ('rgb24 24)
-                 ('rgba32 32)
-                 ('png 100)
+                 ((or 'rgb24 'rgb24-file) 24)
+                 ((or 'rgba32 'rgba32-file) 32)
+                 ((or 'png 'png-file) 100)
                  (_ (error "Unsupported Ebox Kitty stream format: %S" fmt)))))
-    (when (eq fmt 'rgb24)
-      (unless (= (length bytes) (* width height 3))
-        (error "Expected %d RGB24 bytes for %dx%d frame, got %d"
-               (* width height 3) width height (length bytes))))
-    (when (eq fmt 'rgba32)
-      (unless (= (length bytes) (* width height 4))
-        (error "Expected %d RGBA32 bytes for %dx%d frame, got %d"
-               (* width height 4) width height (length bytes))))
+    (if file-p
+        (unless (and (stringp bytes) (not (string-empty-p bytes)))
+          (error "Ebox Kitty file-backed stream requires a file path string"))
+      (unless (and (stringp bytes) (not (multibyte-string-p bytes)))
+        (error "Ebox Kitty stream frame bytes must be a unibyte string"))
+      (when (eq fmt 'rgb24)
+        (unless (= (length bytes) (* width height 3))
+          (error "Expected %d RGB24 bytes for %dx%d frame, got %d"
+                 (* width height 3) width height (length bytes))))
+      (when (eq fmt 'rgba32)
+        (unless (= (length bytes) (* width height 4))
+          (error "Expected %d RGBA32 bytes for %dx%d frame, got %d"
+                 (* width height 4) width height (length bytes)))))
     (let ((terminal (ebox-kitty--stream-terminal stream)))
       (when (and (not (ebox-kitty--stream-destroyed stream))
                  (terminal-live-p terminal))
@@ -773,16 +780,47 @@ or its terminal is no longer live."
               (rows (ebox-kitty--stream-rows stream))
               (delete-first (and (ebox-kitty--stream-delete-before-replace stream)
                                  (> (ebox-kitty--stream-seq stream) 0))))
-          (cl-incf (ebox-kitty--stream-seq stream))
-          (if local-fs
-              (let ((tmp (ebox-kitty--write-temp-payload bytes)))
+          (cond
+           ((and file-p local-fs)
+            (let ((path (expand-file-name bytes)))
+              (when (file-exists-p path)
+                (cl-incf (ebox-kitty--stream-seq stream))
                 (ebox-kitty--transmit-virtual
-                 terminal tmux t id cols rows code width height 'temp tmp
-                 delete-first))
+                 terminal tmux t id cols rows code width height 'file path
+                 delete-first)
+                t)))
+           (file-p
+            (let ((path (expand-file-name bytes)))
+              (when (file-exists-p path)
+                (let ((raw (with-temp-buffer
+                             (set-buffer-multibyte nil)
+                             (let ((coding-system-for-read 'no-conversion)
+                                   (file-name-handler-alist nil))
+                               (ignore-errors (insert-file-contents-literally path)))
+                             (buffer-string)))
+                      (need (pcase code
+                              (24 (* width height 3))
+                              (32 (* width height 4))
+                              (_ 1))))
+                  (when (>= (length raw) need)
+                    (cl-incf (ebox-kitty--stream-seq stream))
+                    (ebox-kitty--transmit-virtual
+                     terminal tmux nil id cols rows code width height 'bytes raw
+                     delete-first)
+                    t)))))
+           (local-fs
+            (cl-incf (ebox-kitty--stream-seq stream))
+            (let ((tmp (ebox-kitty--write-temp-payload bytes)))
+              (ebox-kitty--transmit-virtual
+               terminal tmux t id cols rows code width height 'temp tmp
+               delete-first))
+            t)
+           (t
+            (cl-incf (ebox-kitty--stream-seq stream))
             (ebox-kitty--transmit-virtual
              terminal tmux nil id cols rows code width height 'bytes bytes
-             delete-first))
-          t)))))
+             delete-first)
+            t)))))))
 
 (defun ebox-image-kitty-stream-destroy (stream)
   "Destroy Kitty STREAM and release its image data on its terminal."

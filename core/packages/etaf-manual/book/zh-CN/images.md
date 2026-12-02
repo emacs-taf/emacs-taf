@@ -160,15 +160,15 @@
 
 #### Function: ebox-image-kitty-stream-present (stream bytes width height &optional format)
 
-把一帧 WIDTH×HEIGHT 的单字节串 BYTES 原地推送到 Kitty STREAM。
+把一帧 WIDTH×HEIGHT 的 BYTES 原地推送到 Kitty STREAM。
 
-**参数。** STREAM 是 Kitty 帧流句柄。BYTES 为单字节字符串。WIDTH 与 HEIGHT 为正整数。FORMAT 为 `rgb24`（默认）、`rgba32` 或 `png`。
+**参数。** STREAM 是 Kitty 帧流句柄。WIDTH 与 HEIGHT 为正整数。FORMAT 为 `rgb24`（默认）、`rgba32`、`png`（BYTES 为单字节字符串），或文件型 `rgb24-file`、`rgba32-file`、`png-file`（BYTES 为本地文件路径字符串）。
 
-**语义。** 按 STREAM 的图像 ID 与虚拟放置（`U=1`、`q=2`）传输帧数据；本地终端走终端读完即删的临时文件（`t=t`），远程连接走 4096 字节分片 base64（`t=d`）。屏幕上已显示的占位格原地更新，不修改任何 Emacs buffer。
+**语义。** 按 STREAM 的图像 ID 与虚拟放置（`U=1`、`q=2`）传输帧数据；本地终端上的文件型格式直接传路径（`t=f`），无 Elisp 字节分配与拷贝；本地内存字节走终端读完即删的临时文件（`t=t`）；远程连接回退到 4096 字节分片 base64（`t=d`）。屏幕上已显示的占位格原地更新，不修改任何 Emacs buffer。
 
-**返回。** 传输成功返回 `t`，STREAM 已销毁或终端关闭时返回 nil。
+**返回。** 传输成功返回 `t`，STREAM 已销毁、文件不存在或终端关闭时返回 nil。
 
-**错误。** 非法句柄、多字节数据、非正尺寸、不支持的格式或原始像素字节数不匹配时触发 `error`。
+**错误。** 非法句柄、非法负载、非正尺寸、不支持的格式或原始像素字节数不匹配时触发 `error`。
 
 **参见。** `ebox-image-kitty-stream-create`、`ebox-image-kitty-stream-destroy`。
 

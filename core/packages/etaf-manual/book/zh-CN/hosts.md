@@ -210,6 +210,62 @@ Host 也是 View 里的身份单位：和解按名字和 `:key` 匹配 Host 子�
 
 **参见。** [图像](images.md)章的 `ebox-image-kitty-available-p`。
 
+#### Function: etaf-image-kitty-stream-create (columns rows &optional frame)
+
+在 FRAME 上创建覆盖 COLUMNS×ROWS 字符格的 Kitty 虚拟放置帧流。
+
+**参数。** COLUMNS 与 ROWS 为正整数。FRAME 默认为当前选中的 frame。
+
+**语义。** 转发到 `ebox-image-kitty-stream-create`，供 ETAF 应用与框架在支持 Kitty 图形的文本终端上推送实时像素帧，无需直接依赖 Ebox。
+
+**返回。** 帧流句柄；当 FRAME 不支持 Kitty 终端图形时返回 nil。
+
+**错误。** 非正尺寸或超出变音符上限时触发 `error`。
+
+**参见。** `etaf-image-kitty-stream-grid`、`etaf-image-kitty-stream-present`、`etaf-image-kitty-stream-destroy`、`ebox-image-kitty-stream-create`。
+
+#### Function: etaf-image-kitty-stream-grid (stream)
+
+返回 Kitty STREAM 的占位格字符串拷贝。
+
+**参数。** STREAM 是 `etaf-image-kitty-stream-create` 返回的句柄。
+
+**语义。** 转发到 `ebox-image-kitty-stream-grid`。将占位格写入 Host 一次后，后续帧更新在终端原地替换像素，不改动 Emacs buffer 文本。
+
+**返回。** COLUMNS×ROWS 占位格字符串的新拷贝。
+
+**错误。** 传入非帧流句柄时触发 `error`。
+
+**参见。** `etaf-image-kitty-stream-create`、`etaf-image-kitty-stream-present`。
+
+#### Function: etaf-image-kitty-stream-present (stream bytes width height &optional format)
+
+把一帧 WIDTH×HEIGHT 的 BYTES 原地推送到 Kitty STREAM。
+
+**参数。** STREAM 是 Kitty 帧流句柄。WIDTH 与 HEIGHT 为正整数。FORMAT 为 `rgb24`（默认）、`rgba32`、`png`，或文件型 `rgb24-file`、`rgba32-file`、`png-file`（此时 BYTES 为本地文件路径字符串）。
+
+**语义。** 转发到 `ebox-image-kitty-stream-present`。本地终端上的文件型格式直接传路径（`t=f`），无 Elisp 字节分配与拷贝。
+
+**返回。** 传输成功返回非 nil；STREAM 已销毁、文件不存在或终端关闭时返回 nil。
+
+**错误。** 非法句柄、非法负载、非正尺寸或不支持的格式触发 `error`。
+
+**参见。** `etaf-image-kitty-stream-create`、`etaf-image-kitty-stream-destroy`、`ebox-image-kitty-stream-present`。
+
+#### Function: etaf-image-kitty-stream-destroy (stream)
+
+销毁 Kitty STREAM 并释放终端侧图像数据。
+
+**参数。** STREAM 是 Kitty 帧流句柄。
+
+**语义。** 转发到 `ebox-image-kitty-stream-destroy`。重复调用安全无副作用。
+
+**返回。** nil。
+
+**错误。** 传入非帧流句柄时触发 `error`。
+
+**参见。** `etaf-image-kitty-stream-create`、`ebox-image-kitty-stream-destroy`。
+
 ## 语义属性
 
 语义属性是 ETAF 自己的 Host 元数据：身份、无障碍、引用、Behavior、指针反馈、键盘操作和布局持续。它们不改变节点的视觉样式；它们到达 Runtime、Ebox 节点，或两者，本章把它们全部定义完。

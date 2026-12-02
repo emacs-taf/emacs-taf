@@ -436,7 +436,7 @@
           (etaf-youtube--pip-close model t)
           (etaf-youtube--note model "已关闭画中画窗口" 'info))
       (cond
-       ((not (display-graphic-p))
+       ((not (plist-get (etaf-display-capabilities) :child-frame))
         (etaf-youtube--note model "终端模式不支持悬浮画中画窗口" 'info))
        ((not (or (etaf-youtube-media-src model) (etaf-youtube--read model :video)))
         (etaf-youtube--note model "请先打开一个视频再开启画中画" 'info))

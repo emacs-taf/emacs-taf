@@ -763,8 +763,9 @@
 ;;
 ;; Function: ebox-image-kitty-stream-present (stream bytes width height &optional format)
 ;;;###autoload (autoload 'ebox-image-kitty-stream-present "ebox" nil nil)
-;; Present one unibyte frame of BYTES (WIDTH by HEIGHT, FORMAT `rgb24',
-;; `rgba32' or `png') into Kitty STREAM in place without modifying buffers.
+;; Present one frame of BYTES (WIDTH by HEIGHT, FORMAT `rgb24', `rgba32', `png',
+;; or file-backed `rgb24-file', `rgba32-file', `png-file') into Kitty STREAM
+;; in place without modifying buffers.
 ;;
 ;; Function: ebox-image-kitty-stream-destroy (stream)
 ;;;###autoload (autoload 'ebox-image-kitty-stream-destroy "ebox" nil nil)

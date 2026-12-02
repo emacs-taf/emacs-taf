@@ -639,7 +639,8 @@
                             (and (stringp url) (not (string-empty-p url))
                                  (null (car (gethash url table))) url)))
                         (seq-subseq items (plist-get slice :start) (plist-get slice :end))))))
-      (when (display-graphic-p) (etaf-bili--pump-covers session)))))
+      (when (plist-get (etaf-display-capabilities) :pixels)
+        (etaf-bili--pump-covers session)))))
 
 (defun etaf-bili--pump-covers (session)
   "Run at most three cover transfers concurrently for SESSION."
@@ -1303,7 +1304,7 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
       (progn
         (etaf-bili--pip-close session t)
         (etaf-bili--toast session "已关闭画中画" 'info))
-    (if (not (display-graphic-p))
+    (if (not (plist-get (etaf-display-capabilities) :child-frame))
         (etaf-bili--toast session "终端模式不支持悬浮画中画，请用 A 键切换纯音频后台模式" 'info)
       (when-let* ((src (etaf-value (etaf-bili--session-watch-source-ref session))))
         (let* ((pos (etaf-bili--session-watch-position session))

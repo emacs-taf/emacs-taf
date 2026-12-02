@@ -210,7 +210,7 @@ Returns a cons `(ESCAPE-SEQ . PLACEHOLDER-STRING)'."
            (lines nil))
       (dotimes (r rows)
         (let* ((dr (aref egfx--kitty-diacritics r))
-               (head (string #x10EEEE dr d0))
+               (head (string #x10EEEE dr d0 d0))
                (rest (if (> cols 1) (make-string (1- cols) #x10EEEE) ""))
                (line (concat head rest)))
           (put-text-property 0 (length line) 'face (list :foreground fg) line)

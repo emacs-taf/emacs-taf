@@ -184,26 +184,30 @@ Surplus vertical space is divided 2:3 above and below it, placing the table
 slightly above the window center. Short windows remove this outer space before
 clipping; the controls and battlefield are not stretched to fill a large window.
 
-On graphic displays Godot draws the battlefield as flat vector art with soft
-lighting, rasterized at the screen's device pixels so high-density screens stay
-sharp. The board uses the preferred block size from the settings; when the
+On pixel-capable displays (GUI frames and Kitty-graphics terminals such as
+Kitty, Ghostty, and iTerm2 3.6+), Godot draws the battlefield as flat vector
+art with soft lighting, rasterized at device pixels so high-density screens
+stay sharp. The board uses the preferred block size from the settings; when the
 window cannot hold it, the block shrinks in 2-pixel steps down to 10 pixels,
 and below that the window clips the board. In battle a compact panel moves
 below the board when that allows larger blocks. When `egfx` GPU acceleration
 is available, Godot repaints only dirty regions into a tight RGBA8 buffer and
 GameKit streams it directly to a native GPU surface at 60 FPS by default,
 bypassing PNG compression and buffer text mutation while swapping in a
-line-sliced snapshot underneath modals and overlays. Without GPU acceleration,
-each frame falls back to per-line PNG strips at 30 FPS by default. The frame
-rate paces steady animation; a frame answering a drive, aim, fire or pause key
-is drawn on the next 60 Hz simulation step instead of waiting for the next
-paced frame. After a resize the previous frame stays visible until Godot has
-drawn one for the new size. Buffer text scaling also updates the public ETAF
-display metrics: the board keeps its pixel width and aligns with the new line
-height and baseline. Zooming in, out or back to the default size preserves
-the selected stage, paused battle and keyboard focus; labels reflow around the
-board rather than stretching the map. Palette changes affect presentation only and never restart or pause the
-battle. Text displays show a two-character-per-block grid instead.
+line-sliced snapshot underneath modals and overlays. On Kitty-graphics text
+terminals, the same RGBA8 file streams to Unicode placeholder cells via
+zero-copy file transfer at 30 FPS by default, clipping naturally under modals.
+On GUI frames without GPU acceleration, each frame falls back to per-line PNG
+strips at 30 FPS by default. The frame rate paces steady animation; a frame
+answering a drive, aim, fire or pause key is drawn on the next 60 Hz simulation
+step instead of waiting for the next paced frame. After a resize the previous
+frame stays visible until Godot has drawn one for the new size. Buffer text
+scaling also updates the public ETAF display metrics: the board keeps its pixel
+width and aligns with the new line height and baseline. Zooming in, out or back
+to the default size preserves the selected stage, paused battle and keyboard
+focus; labels reflow around the board rather than stretching the map. Palette
+changes affect presentation only and never restart or pause the battle.
+Cell-only text terminals show a two-character-per-block grid instead.
 
 Correctness lives in `tests/acceptance.json`, which runs the real Godot backend
 through public game and UI interfaces. `scripts/etaf-tanks-gui-scenarios.el`

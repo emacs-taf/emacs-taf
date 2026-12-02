@@ -113,11 +113,12 @@ spacer line so a height-constrained sidebar shows every entry."
                               (etaf-ncm-color :panel))
           :color (if (etaf-value active) (etaf-ncm-color :ink) (etaf-ncm-color :muted))
           :font-weight 'normal
-      (etaf-ui-toggle-icon :value active :off (or icon 'music) :on (or icon 'music)
-                           :set (if (display-graphic-p) 'svg 'ncm-nav)
-                           :size 1.0 :min-width (if (display-graphic-p) 3 2)
-                           :color (etaf-ncm-color :muted)
-                           :on-color (etaf-ncm-color :accent))
+      (let ((svg-p (plist-get (etaf-display-capabilities) :svg)))
+        (etaf-ui-toggle-icon :value active :off (or icon 'music) :on (or icon 'music)
+                             :set (if svg-p 'svg 'ncm-nav)
+                             :size 1.0 :min-width (if svg-p 3 2)
+                             :color (etaf-ncm-color :muted)
+                             :on-color (etaf-ncm-color :accent)))
       (box :if (and (not chip) (not compact)) :flex-grow 1 :flex-basis '(px 0)
            :min-width '(ch 0) :height '(lh 1)
            :overflow 'hidden :font-weight 'normal
@@ -236,16 +237,13 @@ TEXT may be a retained reactive source, so the note updates as prepared text."
 
 (defun etaf-ncm--cover-grid (file chars lines)
   "Return the (COLS . ROWS) cell grid for FILE inside a CHARS x LINES cover.
-The grid keeps FILE's aspect ratio; Ebox scales the raster to it, so both
-dimensions stay cell-aligned and every row is fully covered."
+The grid keeps FILE's aspect ratio using `etaf-display-capabilities' real
+cell pixel metrics across GUI, pixel terminals (Kitty/Ghostty/iTerm2 3.6+),
+and half-block terminals."
   (let* ((size (etaf-ncm--cover-size file))
-         (metrics (etaf-ncm--display-metrics))
-         (cell-w (max 1 (plist-get metrics :char-width)))
-         ;; A terminal cell is about twice as tall as it is wide, and the text
-         ;; image adapter draws two vertical pixels per row with half blocks.
-         (cell-h (max 1 (if (display-graphic-p)
-                            (plist-get metrics :line-height)
-                          2)))
+         (caps (etaf-display-capabilities))
+         (cell-w (max 1 (plist-get caps :cell-width)))
+         (cell-h (max 1 (plist-get caps :cell-height)))
          (image-w (max 1 (or (car-safe size) 1)))
          (image-h (max 1 (or (cdr-safe size) 1)))
          (cols (max 1 (round (/ (* (float lines) cell-h image-w)
@@ -269,12 +267,11 @@ downloading does not change the panel height when it arrives."
   (let* ((value (and file (if (or (etaf-ref-p file) (etaf-computed-p file))
                               (etaf-value file)
                             file)))
+         (caps (etaf-display-capabilities))
          (grid (and (stringp value) (file-readable-p value)
                     (etaf-ncm--cover-grid value chars lines)))
-         (square-rows (max 1 (round (/ (* chars (plist-get (etaf-ncm--display-metrics)
-                                                          :char-width))
-                                       (max 1 (plist-get (etaf-ncm--display-metrics)
-                                                         :line-height))))))
+         (square-rows (max 1 (round (/ (* chars (plist-get caps :cell-width))
+                                       (max 1 (plist-get caps :cell-height))))))
          (box-width (if grid (list 'ch (car grid)) size))
          (box-height (cond (grid (list 'lh (cdr grid)))
                            (height height)
@@ -811,11 +808,11 @@ ALIGN centres the line in a small-size card and keeps it left in the panel."
     (&key title artist album cover projection rows)
   "Render retained metadata and a viewport-sized lyric row pool."
   :render
-  (let ((offsets (and (> rows 0) (number-sequence 0 (1- rows))))
-        ;; A terminal cell is half-block sized, so the same square cover needs
-        ;; more columns there while the graphical frame keeps its 10-char box.
-        (cover-chars (if (display-graphic-p) 10 18))
-        (cover-lines (if (display-graphic-p) 7 9)))
+  (let* ((offsets (and (> rows 0) (number-sequence 0 (1- rows))))
+         (tier (plist-get (etaf-display-capabilities) :tier))
+         ;; Size cover boxes cleanly for each display tier's cell proportions.
+         (cover-chars (pcase tier ((or 'gpu 'graphic) 10) ('kitty 14) (_ 18)))
+         (cover-lines (pcase tier ((or 'gpu 'graphic 'kitty) 7) (_ 9))))
    (etaf-view
   (flex :flex-direction 'column :width 'stretch :flex-grow 1 :flex-basis '(lh 0)
         :min-height '(lh 0) :gap '((lh 0) (px 0)) :overflow 'hidden
@@ -1078,52 +1075,48 @@ of leaning on a font-dependent glyph, and every control stays one line high.
 REPEAT-CONTROL nil drops the repeat control, which a small-size card leaves to
 its keyboard shortcut."
   :view
-  (flex :height (if compact '(lh 1) '(lh 2))
-        :gap (if compact '((lh 0) (ch 2)) '((lh 0) (ch 3)))
-        :align-items 'center :justify-content 'center :focus-group 'horizontal
-    ;; A graphical frame: artwork icons and the accent play pill.  The like
-    ;; control sits on the left so the bar balances: previous on one side,
-    ;; repeat on the other, and one control beside each of them.
-    (etaf-ncm--view-control :if (and (display-graphic-p) on-like) :ref 'ncm-like
-                            :icons '(heart . heart-filled) :value liked
-                            :help "喜欢 / 取消喜欢 (f / F)" :on-press on-like)
-    (etaf-ncm--view-control :if (display-graphic-p) :ref 'ncm-previous
-                            :icon 'previous :help "上一首 (p)" :on-press on-previous)
-    (box :if (display-graphic-p) :id "ncm-play" :ref 'ncm-play :width '(ch 3)
-         :height '(lh 1) :flex-shrink 0
-         :role 'button :tab-index 0 :aria-label "播放 / 暂停"
-         :help-echo "播放 / 暂停 (SPC)" :on-press on-toggle
-         :background-color (etaf-ncm-color :accent)
-      (etaf-ui-toggle-icon :value playing :off 'play :on 'pause :set 'svg :size 1.0
-                           :color (etaf-ncm-color :accent-fg)
-                           :on-color (etaf-ncm-color :accent-fg)
-                           ;; Span the whole pill so the glyph centres with one inset on
-                           ;; both sides; a narrower icon leaves the right side heavier.
-                           :min-width 3
-                           :help-echo "播放 / 暂停 (SPC)" :tab-index -1
-                           :on-press on-toggle))
-    (etaf-ncm--view-control :if (display-graphic-p) :ref 'ncm-next
-                            :icon 'next :help "下一首 (n)" :on-press on-next)
-    ;; A text terminal: the words name the action.
-    (etaf-ncm--view-control :if (not (display-graphic-p)) :ref 'ncm-previous
-                            :glyph "上一首" :help "上一首 (p)" :on-press on-previous)
-    (box :if (not (display-graphic-p)) :id "ncm-play" :ref 'ncm-play
-         :height '(lh 1) :flex-shrink 0
-         :role 'button :tab-index 0 :aria-label "播放 / 暂停"
-         :color (etaf-ncm-color :accent)
-         :hover-style (etaf-ncm--hover-surface)
-         :help-echo "播放 / 暂停 (SPC)" :on-press on-toggle
-      (text (expr (if (etaf-ncm--active-value playing) "暂停" "播放"))))
-    (etaf-ncm--view-control :if (not (display-graphic-p)) :ref 'ncm-next
-                            :glyph "下一首" :help "下一首 (n)" :on-press on-next)
-    (etaf-ncm--view-control :if repeat-control :ref 'ncm-repeat
-                            :icons '(repeat . repeat) :value repeat
-                            :help "列表循环 (r)" :on-press on-repeat)
-    ;; The text terminal names the action instead of drawing it, and the like
-    ;; control keeps the same place on the left.
-    (etaf-ncm--view-control :if (and (not (display-graphic-p)) on-like)
-                            :glyph "喜欢" :help "喜欢 / 取消喜欢 (f / F)"
-                            :on-press on-like)))
+  (let ((svg-p (plist-get (etaf-display-capabilities) :svg)))
+    (flex :height (if compact '(lh 1) '(lh 2))
+          :gap (if compact '((lh 0) (ch 2)) '((lh 0) (ch 3)))
+          :align-items 'center :justify-content 'center :focus-group 'horizontal
+      ;; Single unified control order across GUI and terminals:
+      ;; like, previous, play/pause, next, repeat.
+      (etaf-ncm--view-control :if on-like :ref 'ncm-like
+                              :icons (when svg-p '(heart . heart-filled))
+                              :glyph (unless svg-p "喜欢")
+                              :value liked
+                              :help "喜欢 / 取消喜欢 (f / F)" :on-press on-like)
+      (etaf-ncm--view-control :ref 'ncm-previous
+                              :icon (when svg-p 'previous)
+                              :glyph (unless svg-p "上一首")
+                              :help "上一首 (p)" :on-press on-previous)
+      (box :if svg-p :id "ncm-play" :ref 'ncm-play :width '(ch 3)
+           :height '(lh 1) :flex-shrink 0
+           :role 'button :tab-index 0 :aria-label "播放 / 暂停"
+           :help-echo "播放 / 暂停 (SPC)" :on-press on-toggle
+           :background-color (etaf-ncm-color :accent)
+        (etaf-ui-toggle-icon :value playing :off 'play :on 'pause :set 'svg :size 1.0
+                             :color (etaf-ncm-color :accent-fg)
+                             :on-color (etaf-ncm-color :accent-fg)
+                             ;; Span the whole pill so the glyph centres with one inset on
+                             ;; both sides; a narrower icon leaves the right side heavier.
+                             :min-width 3
+                             :help-echo "播放 / 暂停 (SPC)" :tab-index -1
+                             :on-press on-toggle))
+      (box :if (not svg-p) :id "ncm-play" :ref 'ncm-play
+           :height '(lh 1) :flex-shrink 0
+           :role 'button :tab-index 0 :aria-label "播放 / 暂停"
+           :color (etaf-ncm-color :accent)
+           :hover-style (etaf-ncm--hover-surface)
+           :help-echo "播放 / 暂停 (SPC)" :on-press on-toggle
+        (text (expr (if (etaf-ncm--active-value playing) "暂停" "播放"))))
+      (etaf-ncm--view-control :ref 'ncm-next
+                              :icon (when svg-p 'next)
+                              :glyph (unless svg-p "下一首")
+                              :help "下一首 (n)" :on-press on-next)
+      (etaf-ncm--view-control :if repeat-control :ref 'ncm-repeat
+                              :icons '(repeat . repeat) :value repeat
+                              :help "列表循环 (r)" :on-press on-repeat))))
 
 (etaf-define-component etaf-ncm--view-progress
     (&key elapsed duration on-seek (prefix "ncm") track-color (visible t))

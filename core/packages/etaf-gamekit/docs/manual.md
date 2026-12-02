@@ -164,15 +164,26 @@ frame object, as the next section explains.
 ## Publish and show native frames
 
 A game whose native kernel renders a canvas can publish it out of band and
-show it with `etaf-gamekit-frame-canvas`. When `egfx` GPU acceleration is
-available (`etaf-gamekit-canvas-available-p`), the producer writes a tightly
-packed raw pixel buffer (`rgba8`) per changed frame and GameKit uploads it
-directly to an `egfx` GPU surface via `egfx-present-pixels`, bypassing PNG
-encoding, per-line slicing, and buffer text mutation while swapping in a
-line-sliced snapshot underneath modals and overlays. On hosts without GPU
-acceleration, the producer falls back to per-line PNG strips.
+show it with `etaf-gamekit-frame-canvas`. Presentation selects the highest
+available display tier from `etaf-display-capabilities`:
 
-The frame description carries the common fields plus either the raw GPU fields
+- **GPU (`gpu`)**: When `egfx` GPU acceleration is available, the producer
+  writes a tightly packed raw pixel buffer (`rgba8`) per changed frame and
+  GameKit uploads it directly to an `egfx` GPU surface via
+  `egfx-present-pixels`, bypassing PNG encoding, per-line slicing, and buffer
+  text mutation while swapping in a line-sliced snapshot underneath modals and
+  overlays.
+- **Pixel terminal (`kitty`)**: On Kitty-graphics text terminals (Kitty,
+  Ghostty, iTerm2 3.6+), the same raw pixel file (`rgba8` / `rgb24`) streams
+  directly to a Kitty Unicode placeholder grid (`etaf-image-kitty-stream-*`,
+  using zero-copy `t=f` path transfer locally), clipping naturally beneath
+  modals and overlays without mutating Emacs buffer text.
+- **GUI strips (`graphic`)**: On graphical frames without GPU acceleration,
+  the producer falls back to per-line PNG strips.
+- **Cell terminal (`tty`)**: Plain text terminals display the caller's `:text`
+  fallback.
+
+The frame description carries the common fields plus either the raw pixel fields
 or the strip list:
 
 | Field | Meaning |
@@ -181,10 +192,10 @@ or the strip list:
 | `block` | Device pixels the producer draws one logical block in. |
 | `line` | Device pixel height of one strip. |
 | `width` | Device pixel canvas width. |
-| `height`, `format`, `raw` | (GPU mode) Device pixel height, pixel format (`"rgba8"`, `"bgra8"`, `"rgb24"`, or `"gray8"`), and relative raw frame filename (`frame-ID.rgba`). |
+| `height`, `format`, `raw` | (Raw pixel mode: GPU or Kitty terminal) Device pixel height, pixel format (`"rgba8"`, `"bgra8"`, `"rgb24"`, or `"gray8"`), and relative raw frame filename (`frame-ID.rgba`). |
 | `strips` | (Strip fallback) Per-row publication ids, top row first (`ROW-SERIAL.png`). |
 
-In raw GPU mode, the producer writes `frame-ID.rgba` atomically and keeps the
+In raw pixel mode, the producer writes `frame-ID.rgba` atomically and keeps the
 4 newest versions. In strip mode, strip `ROW` of publication `SERIAL` is
 `ROW-SERIAL.png` (`:line` device pixels tall and `:width` device pixels wide)
 and the client decodes only changed rows. In either mode a missing retired
@@ -195,7 +206,8 @@ the matching values.
 
 | Key | Meaning |
 | --- | --- |
-| `:graphic` | Non-nil to display native frames; nil shows `:text`. |
+| `:graphic` | Non-nil to display native pixel frames (GUI or pixel terminal); nil shows `:text`. |
+| `:kitty` | Non-nil on Kitty-graphics text terminals so the box reserves character columns `(ch :columns)` instead of GUI pixels. |
 | `:density` | Device pixels per logical pixel (the display density factor). |
 | `:device-block`, `:device-line` | Values the producer draws with. |
 | `:pixel-width`, `:pixel-height` | Logical canvas size; a frame must match `:pixel-width` (and in raw mode `:pixel-height`) times `:density`. |
@@ -210,14 +222,14 @@ the matching values.
  :directory directory :label "Battlefield" :ref 'board)
 ```
 
-Compute the geometry from `etaf-display-metrics` (character width, line height
-and ascent) plus the display density, and send the producer the theme,
-device block/line, and publication format (`"rgba"` when
-`etaf-gamekit-canvas-available-p` returns non-nil, else `"strips"`) whenever
-the geometry changes. A frame that does not match the current geometry is
-ignored until the producer adopts it, so the canvas keeps showing the previous
-frame across a resize. Only a graphic geometry displays frames; `:text` shows
-on text displays and before the first matching frame.
+Compute the geometry from `etaf-display-capabilities` (tier, cell width, cell
+height, ascent and display density), and send the producer the theme, device
+block/line, and publication format (`"rgba"` when `:gpu` or `:kitty` is
+non-nil, else `"strips"`) whenever the geometry changes. A frame that does not
+match the current geometry is ignored until the producer adopts it, so the
+canvas keeps showing the previous frame across a resize. Only a pixel-capable
+geometry displays frames; `:text` shows on cell-only text terminals and before
+the first matching frame.
 
 ### Godot frame publication
 

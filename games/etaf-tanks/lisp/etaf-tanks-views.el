@@ -196,11 +196,13 @@
   "Point UI's native canvas at its frame directory with DISPLAY.
 DISPLAY is (THEME DEVICE-BLOCK DEVICE-LINE) for the current board."
   (when (and (etaf-tanks--ui-directory ui) display)
-    (etaf-tanks--send (etaf-tanks--ui-session ui) "display"
-                      (list :directory (etaf-tanks--ui-directory ui)
-                            :theme (symbol-name (nth 0 display))
-                            :block (nth 1 display) :line (nth 2 display)
-                            :format (if (etaf-gamekit-canvas-available-p) "rgba" "strips")))))
+    (let* ((tier (plist-get (etaf-tanks--ui-metrics ui) :tier))
+           (fmt (if (memq tier '(gpu kitty)) "rgba" "strips")))
+      (etaf-tanks--send (etaf-tanks--ui-session ui) "display"
+                        (list :directory (etaf-tanks--ui-directory ui)
+                              :theme (symbol-name (nth 0 display))
+                              :block (nth 1 display) :line (nth 2 display)
+                              :format fmt)))))
 
 ;;; Editor
 
@@ -334,11 +336,15 @@ MOVE-ONLY steps the cursor without changing the map."
 (defun etaf-tanks--layout (metrics viewport size screen preferred)
   "Return the board geometry and arrangement for SIZE blocks on SCREEN.
 METRICS are the current buffer's display metrics and VIEWPORT the
-Runtime's (PIXELS . ROWS).  Blocks are PREFERRED pixels when they fit.  The
+Runtime's (WIDTH . ROWS).  Blocks are PREFERRED pixels when they fit.  The
 side panel sits right of the board; a battle moves a compact HUD below it
 when that allows larger blocks."
   (let* ((char (plist-get metrics :char-width)) (line (plist-get metrics :line-height))
-         (pixels (or (car viewport) (* 120 char))) (rows (or (cdr viewport) 44))
+         (gui-vp (plist-get metrics :gui-viewport))
+         (pixels (if gui-vp
+                     (or (car viewport) (* 120 char))
+                   (* (or (car viewport) 120) char)))
+         (rows (or (cdr viewport) 44))
          (beside (- pixels (* (+ 7 etaf-tanks--panel-columns) char)))
          (below (- pixels (* 4 char))))
     (if (not (plist-get metrics :graphic))
@@ -778,7 +784,10 @@ GRAPHIC shows native frames from a private directory the instance owns."
   (let* ((current (etaf-value screen)) (arrangement (etaf-value layout))
          (stacked (plist-get arrangement :stacked)) (board (plist-get arrangement :board))
          (width (+ 4 (plist-get board :columns) (if stacked 0 (+ 3 etaf-tanks--panel-columns))))
-         (fits (>= (or (car (etaf-value viewport)) 0) (* width (plist-get (etaf-value metrics) :char-width))))
+         (fits (if (plist-get (etaf-value metrics) :gui-viewport)
+                   (>= (or (car (etaf-value viewport)) 0)
+                       (* width (plist-get (etaf-value metrics) :char-width)))
+                 (>= (or (car (etaf-value viewport)) 0) width)))
          (canvas (etaf-view (etaf-gamekit-frame-canvas
                              :frame frame :text text :geometry geometry :directory directory
                              :background (etaf-tanks--color :ui-bg)
@@ -874,9 +883,7 @@ GRAPHIC shows native frames from a private directory the instance owns."
 
 (defun etaf-tanks--view (session)
   "Compose SESSION's application view from public ETAF and GameKit APIs."
-  (let ((graphic (and (display-graphic-p)
-                      (or (etaf-gamekit-canvas-available-p)
-                          (image-type-available-p 'png)))))
+  (let ((graphic (plist-get (etaf-display-capabilities) :pixel-stream)))
     (etaf-view (etaf-tanks--app :session session :graphic graphic))))
 
 (defun etaf-tanks-view (session)

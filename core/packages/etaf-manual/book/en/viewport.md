@@ -118,6 +118,20 @@ Read a mounted Runtime's effective default-face metrics reactively.
 
 **Example.** `(etaf-computed (lambda () (plist-get (etaf-display-metrics) :line-height)))` tracks the row height for an image-producing application.
 
+#### Function: etaf-display-capabilities (&optional frame-or-runtime)
+
+Return unified display capability facts for FRAME-OR-RUNTIME as a fresh plist.
+
+**Arguments.** FRAME-OR-RUNTIME is a mounted Runtime, a frame, or omitted (defaulting to the active Component's Runtime, the current buffer's Runtime, or the selected frame).
+
+**Semantics.** Classifies the target display into four tiers via `:tier`: `gpu` (native hardware `egfx` surfaces), `graphic` (GUI Emacs buffer images and SVG), `kitty` (pixel-capable text terminals such as Kitty, Ghostty, and iTerm2 3.6+ supporting Kitty Unicode placeholders), and `tty` (cell-only text terminals or batch sessions). Also reports `:graphic`, `:gpu`, `:kitty`, `:pixels`, `:pixel-stream`, `:svg`, `:child-frame`, `:cell-width`, `:cell-height`, `:ascent`, `:density`, and `:local`. Reads inside a mounted Runtime track `etaf-display-metrics` reactively.
+
+**Errors.** Passing an unmounted Runtime explicitly signals error→ `etaf-runtime-error`.
+
+**Example.** `(plist-get (etaf-display-capabilities) :pixels)` checks whether crisp pixel artwork can display on either GUI frames or pixel terminals.
+
+**See also.** `etaf-display-metrics`, `etaf-image-kitty-available-p`.
+
 ## Refit across both layers
 
 <!-- index: refit; relayout; fixed viewport; adaptive viewport -->

@@ -118,6 +118,20 @@
 
 **示例。** `(etaf-computed (lambda () (plist-get (etaf-display-metrics) :line-height)))` 为生成图像的应用跟踪行高。
 
+#### Function: etaf-display-capabilities (&optional frame-or-runtime)
+
+返回 FRAME-OR-RUNTIME 的统一显示能力 plist。
+
+**参数。** FRAME-OR-RUNTIME 可为已挂载的 Runtime、frame 或省略（省略时依次取活动组件的 Runtime、当前缓冲区的 Runtime 或当前选中 frame）。
+
+**语义。** 通过 `:tier` 将当前显示环境归类为四级：`gpu`（原生硬件 `egfx` 表面）、`graphic`（GUI 图形帧图像与 SVG）、`kitty`（支持 Kitty Unicode 占位符的像素终端，如 Kitty、Ghostty、iTerm2 3.6+）与 `tty`（纯字符终端或 batch）。同时返回 `:graphic`、`:gpu`、`:kitty`、`:pixels`、`:pixel-stream`、`:svg`、`:child-frame`、`:cell-width`、`:cell-height`、`:ascent`、`:density` 与 `:local`。在已挂载 Runtime 内调用时自动响应式跟踪 `etaf-display-metrics`。
+
+**错误。** 显式传入未挂载的 Runtime 时触发 error→ `etaf-runtime-error`。
+
+**示例。** `(plist-get (etaf-display-capabilities) :pixels)` 在图形帧与像素终端上均返回非 nil。
+
+**参见。** `etaf-display-metrics`、`etaf-image-kitty-available-p`。
+
 ## 两层的 refit
 
 <!-- index: refit; 重排; 固定视口; 自适应视口 -->
