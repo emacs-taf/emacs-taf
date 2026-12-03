@@ -737,7 +737,7 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
            rt (etaf-animated-image--instance-ref instance) placeholder))))))
 
 (defun etaf-animated-image--gpu-enter-occluded (instance frame)
-  "Hide GPU layer and paint a zero-disk FBO snapshot underneath overlays."
+  "Hide GPU layer and paint a zero-disk GPU snapshot underneath overlays."
   (etaf-animated-image--gpu-hide instance)
   (when-let* ((gpu (etaf-animated-image--instance-gpu-handle instance))
               (rt (etaf-animated-image--instance-runtime instance))
@@ -772,7 +772,7 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
               (ignore-errors
                 (etaf-runtime-update-host-content
                  rt (etaf-animated-image--instance-ref instance) (car sliced)))))
-        ;; Fallback to static frame 0 when FBO grab is unavailable.
+        ;; Fallback to static frame 0 when GPU snapshot readback is unavailable.
         (etaf-animated-image--present instance 0)))))
 
 (defun etaf-animated-image--gpu-leave-occluded (instance)

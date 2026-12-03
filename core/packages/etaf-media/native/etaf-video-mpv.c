@@ -40,9 +40,16 @@
 #include <string.h>
 
 #ifdef _WIN32
+#  ifndef COBJMACROS
+#    define COBJMACROS
+#  endif
 #  include <io.h>
 #  include <malloc.h>
 #  include "etaf-video-mpv-internal.h"
+#  ifdef ETAF_HAS_EGFX_ABI
+#    include <d3d11.h>
+#    include <dxgi1_2.h>
+#  endif
 #  define etaf_dl_sym(lib, name) ((void *) GetProcAddress((lib), (name)))
 #  define etaf_dl_close(lib) FreeLibrary(lib)
 #  define etaf_unlink(path) _unlink(path)
@@ -407,7 +414,7 @@ etaf_mpv_drop_struct_ref (etaf_mpv_ctx *ctx)
 
 #ifdef ETAF_HAS_EGFX_ABI
 /* -------------------------------------------------------------------------
-   egfx C Provider ("etaf-mpv"): zero-link OpenGL render provider
+   egfx C Provider ("etaf-mpv"): zero-link native GPU video provider
    ------------------------------------------------------------------------- */
 
 #define ETAF_MPV_PENDING_CAP 64
@@ -505,11 +512,32 @@ etaf_mpv_pending_cancel (etaf_mpv_ctx *ctx)
 	return found;
 }
 
+#if defined(_WIN32) && defined(ETAF_HAS_EGFX_ABI)
+static const GUID ETAF_IID_ID3D11Texture2D = {
+	0x6f15aaf2, 0xd208, 0x4e89, { 0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c }
+};
+#endif
+
 typedef struct {
 	etaf_mpv_ctx *ctx;
-	mpv_render_context *mpv_gl;
+	mpv_render_context *mpv_rc;
+#ifdef __APPLE__
+	etaf_mpv_macos_gpu_t *macos_gpu;
+#endif
+#ifdef _WIN32
+	ID3D11Device *d3d_dev;
+	ID3D11DeviceContext *d3d_ctx;
+	IDXGISwapChain1 *dxgi_sc;
+	bool d3d11_mode;
+#endif
 	egfx_surface_t *surf;
 	const egfx_host_api_t *host;
+	void *frame_raw;
+	uint8_t *frame_buf;
+	size_t frame_cap;
+	int last_w;
+	int last_h;
+	bool has_frame;
 	atomic_int alive;
 } etaf_mpv_provider_state;
 
@@ -523,13 +551,29 @@ etaf_mpv_provider_on_update (void *cb_ctx)
 		st->host->request_redraw(st->surf);
 }
 
+static bool
+etaf_mpv_provider_ensure_buf (etaf_mpv_provider_state *st, size_t need)
+{
+	if (st->frame_buf && st->frame_cap >= need)
+		return true;
+	void *raw = malloc(need + 64u);
+	if (!raw)
+		return false;
+	free(st->frame_raw);
+	st->frame_raw = raw;
+	uintptr_t p = ((uintptr_t) raw + 63u) & ~(uintptr_t) 63u;
+	st->frame_buf = (uint8_t *) p;
+	st->frame_cap = need;
+	return true;
+}
+
 static void *
 etaf_mpv_provider_create (egfx_surface_t *surf, const egfx_host_api_t *host,
                           const egfx_gpu_desc_t *gpu, const char *init_args)
 {
-	if (!surf || !host || !gpu || gpu->api != EGFX_GPU_OPENGL
-	    || !gpu->gl_get_proc_address || !init_args || !init_args[0]
-	    || !g_mpv.loaded)
+	if (!surf || !host || !host->upload_pixels
+	    || !gpu || gpu->api == EGFX_GPU_NONE
+	    || !init_args || !init_args[0] || !g_mpv.loaded)
 		return NULL;
 
 	uint64_t token = (uint64_t) strtoull(init_args, NULL, 10);
@@ -548,40 +592,93 @@ etaf_mpv_provider_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 		etaf_mpv_drop_struct_ref(ctx);
 		return NULL;
 	}
+	st->ctx = ctx;
+	st->surf = surf;
+	st->host = host;
+	atomic_init(&st->alive, 1);
 
-	etaf_mpv_opengl_init_params gl_init = {
-		.get_proc_address = gpu->gl_get_proc_address,
-		.get_proc_address_ctx = gpu->gl_proc_ctx,
-	};
+#ifdef __APPLE__
+	/* Zero-copy VideoToolbox -> IOSurface -> Metal GPU path on macOS:
+	   keeps egfx 100% pure Metal with zero CPU YUV conversion or scaling. */
+	if (gpu->api == EGFX_GPU_METAL && gpu->metal_device && gpu->metal_layer) {
+		st->macos_gpu = etaf_mpv_macos_gpu_create(
+			&g_mpv, ctx->mpv, gpu->metal_device, gpu->metal_layer,
+			etaf_mpv_provider_on_update, st);
+		if (st->macos_gpu)
+			return st;
+	}
+#endif
+
+#ifdef _WIN32
+	/* Zero-copy D3D11VA -> ID3D11Texture2D official libmpv D3D11 path on Windows
+	   (supported in libmpv 0.39+ with zero OpenGL and zero CPU scaling). */
+	if (gpu->api == EGFX_GPU_D3D11 && gpu->d3d11_device
+	    && gpu->d3d11_context && gpu->dxgi_swapchain) {
+		etaf_mpv_d3d11_init_params d3d_init = { .device = gpu->d3d11_device };
+		etaf_mpv_render_param d3d_params[] = {
+			{ ETAF_MPV_RP_API_TYPE, (void *) "d3d11" },
+			{ ETAF_MPV_RP_D3D11_INIT_PARAMS, &d3d_init },
+			{ ETAF_MPV_RP_INVALID, NULL },
+		};
+		if (g_mpv.render_context_create(&st->mpv_rc, ctx->mpv, d3d_params) >= 0
+		    && st->mpv_rc) {
+			st->d3d_dev = (ID3D11Device *) gpu->d3d11_device;
+			st->d3d_ctx = (ID3D11DeviceContext *) gpu->d3d11_context;
+			st->dxgi_sc = (IDXGISwapChain1 *) gpu->dxgi_swapchain;
+			st->d3d11_mode = true;
+			g_mpv.render_context_set_update_callback(
+				st->mpv_rc, etaf_mpv_provider_on_update, st);
+			return st;
+		}
+		st->mpv_rc = NULL;
+	}
+#endif
+
+	/* Portable zero-OpenGL fallback (Linux / older libmpv): copyback hwdec +
+	   integer libswscale at logical viewport resolution, upscaled on GPU. */
+	g_mpv.set_property_string(ctx->mpv, "hwdec", "auto-copy");
+	g_mpv.set_property_string(ctx->mpv, "sws-allow-zimg", "no");
+	g_mpv.set_property_string(ctx->mpv, "sws-scaler", "fast-bilinear");
+	g_mpv.set_property_string(ctx->mpv, "sws-fast", "yes");
+
 	etaf_mpv_render_param params[] = {
-		{ ETAF_MPV_RP_API_TYPE, (void *) "opengl" },
-		{ ETAF_MPV_RP_OPENGL_INIT_PARAMS, &gl_init },
+		{ ETAF_MPV_RP_API_TYPE, (void *) "sw" },
 		{ ETAF_MPV_RP_INVALID, NULL }
 	};
-	if (g_mpv.render_context_create(&st->mpv_gl, ctx->mpv, params) < 0 || !st->mpv_gl) {
+	if (g_mpv.render_context_create(&st->mpv_rc, ctx->mpv, params) < 0 || !st->mpv_rc) {
 		free(st);
 		etaf_mpv_drop_mpv_ref(ctx);
 		etaf_mpv_drop_struct_ref(ctx);
 		return NULL;
 	}
 
-	st->ctx = ctx;
-	st->surf = surf;
-	st->host = host;
-	atomic_init(&st->alive, 1);
 	g_mpv.render_context_set_update_callback(
-		st->mpv_gl, etaf_mpv_provider_on_update, st);
+		st->mpv_rc, etaf_mpv_provider_on_update, st);
 	return st;
 }
 
 static bool
-etaf_mpv_provider_render (void *user, int fbo, int phys_w, int phys_h, bool visible)
+etaf_mpv_provider_render (void *user, int phys_w, int phys_h, bool visible)
 {
 	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) user;
-	if (!st || !st->mpv_gl || !atomic_load_explicit(&st->alive, memory_order_acquire))
+	if (!st || !atomic_load_explicit(&st->alive, memory_order_acquire))
 		return false;
 
-	uint64_t flags = g_mpv.render_context_update(st->mpv_gl);
+#ifdef __APPLE__
+	if (st->macos_gpu) {
+		bool swapped = false;
+		bool ok = etaf_mpv_macos_gpu_render(st->macos_gpu, phys_w, phys_h,
+		                                    visible, &swapped);
+		if (!visible && swapped && st->host && st->host->report_presented && st->surf)
+			st->host->report_presented(st->surf);
+		return ok;
+	}
+#endif
+
+	if (!st->mpv_rc)
+		return false;
+
+	uint64_t flags = g_mpv.render_context_update(st->mpv_rc);
 	if (!visible || phys_w <= 0 || phys_h <= 0) {
 		/* Hidden/occluded: drain pending video frames with zero GPU work so
 		   audio clocks, decoder queues, and opening-frame counters advance. */
@@ -593,8 +690,8 @@ etaf_mpv_provider_render (void *user, int fbo, int phys_w, int phys_h, bool visi
 				{ ETAF_MPV_RP_BLOCK_FOR_TARGET_TIME, &block },
 				{ ETAF_MPV_RP_INVALID, NULL }
 			};
-			if (g_mpv.render_context_render(st->mpv_gl, rp) >= 0) {
-				g_mpv.render_context_report_swap(st->mpv_gl);
+			if (g_mpv.render_context_render(st->mpv_rc, rp) >= 0) {
+				g_mpv.render_context_report_swap(st->mpv_rc);
 				if (st->host && st->host->report_presented && st->surf)
 					st->host->report_presented(st->surf);
 			}
@@ -602,24 +699,96 @@ etaf_mpv_provider_render (void *user, int fbo, int phys_w, int phys_h, bool visi
 		return false;
 	}
 
-	etaf_mpv_opengl_fbo mfb = {
-		.fbo = fbo,
-		.w = phys_w,
-		.h = phys_h,
-		.internal_format = 0,
-	};
-	int flip_y = 1;
-	int block = 0;
-	etaf_mpv_render_param rp[] = {
-		{ ETAF_MPV_RP_OPENGL_FBO, &mfb },
-		{ ETAF_MPV_RP_FLIP_Y, &flip_y },
-		{ ETAF_MPV_RP_BLOCK_FOR_TARGET_TIME, &block },
-		{ ETAF_MPV_RP_INVALID, NULL }
-	};
-	if (g_mpv.render_context_render(st->mpv_gl, rp) < 0)
+#ifdef _WIN32
+	if (st->d3d11_mode && st->dxgi_sc) {
+		bool need_render = (flags & ETAF_MPV_RENDER_UPDATE_FRAME) != 0
+			|| !st->has_frame || st->last_w != phys_w || st->last_h != phys_h;
+		if (!need_render)
+			return false;
+		ID3D11Texture2D *backbuf = NULL;
+		if (SUCCEEDED(IDXGISwapChain1_GetBuffer(
+				st->dxgi_sc, 0, &ETAF_IID_ID3D11Texture2D, (void **) &backbuf))
+		    && backbuf) {
+			etaf_mpv_d3d11_fbo fbo = { .tex = backbuf };
+			int block = 0;
+			etaf_mpv_render_param rp[] = {
+				{ ETAF_MPV_RP_D3D11_FBO, &fbo },
+				{ ETAF_MPV_RP_BLOCK_FOR_TARGET_TIME, &block },
+				{ ETAF_MPV_RP_INVALID, NULL }
+			};
+			int rc = g_mpv.render_context_render(st->mpv_rc, rp);
+			ID3D11Texture2D_Release(backbuf);
+			if (rc >= 0) {
+				IDXGISwapChain1_Present(st->dxgi_sc, 0, 0);
+				g_mpv.render_context_report_swap(st->mpv_rc);
+				st->last_w = phys_w;
+				st->last_h = phys_h;
+				st->has_frame = true;
+				return true;
+			}
+		}
 		return false;
-	g_mpv.render_context_report_swap(st->mpv_gl);
-	return true;
+	}
+#endif
+
+	/* Software fallback: render at logical resolution (never 2x HiDPI on CPU)
+	   and let egfx's native GPU pixel blitter upscale cleanly on the GPU. */
+	double scale = 1.0;
+	if (st->host && st->host->get_surface_state) {
+		egfx_surface_state_t sstate;
+		memset(&sstate, 0, sizeof sstate);
+		st->host->get_surface_state(st->surf, &sstate);
+		if (sstate.scale >= 1.0 && sstate.scale <= 4.0)
+			scale = sstate.scale;
+	}
+	int sw_w = (int) ((double) phys_w / scale + 0.5);
+	int sw_h = (int) ((double) phys_h / scale + 0.5);
+	if (sw_w < 1) sw_w = 1;
+	if (sw_h < 1) sw_h = 1;
+
+	bool need_render = (flags & ETAF_MPV_RENDER_UPDATE_FRAME) != 0
+		|| !st->has_frame || st->last_w != sw_w || st->last_h != sw_h;
+	if (need_render) {
+		size_t stride = (((size_t) sw_w * 4u) + 63u) & ~(size_t) 63u;
+		size_t need = stride * (size_t) sw_h;
+		if (etaf_mpv_provider_ensure_buf(st, need)) {
+			int size[2] = { sw_w, sw_h };
+			int block = 0;
+			etaf_mpv_render_param rp[] = {
+				{ ETAF_MPV_RP_SW_SIZE, size },
+				{ ETAF_MPV_RP_SW_FORMAT, (void *) "rgba" },
+				{ ETAF_MPV_RP_SW_STRIDE, &stride },
+				{ ETAF_MPV_RP_SW_POINTER, st->frame_buf },
+				{ ETAF_MPV_RP_BLOCK_FOR_TARGET_TIME, &block },
+				{ ETAF_MPV_RP_INVALID, NULL }
+			};
+			if (g_mpv.render_context_render(st->mpv_rc, rp) >= 0) {
+				g_mpv.render_context_report_swap(st->mpv_rc);
+				st->host->upload_pixels(st->surf, st->frame_buf, sw_w, sw_h,
+				                        (int) stride, EGFX_PIXEL_RGBA8);
+				st->last_w = sw_w;
+				st->last_h = sw_h;
+				st->has_frame = true;
+			}
+		}
+	}
+	/* Return false so egfx_dispatch presents the staged RGBA frame via the
+	   surface's native Metal / Direct3D 11 / Vulkan pixel blitter. */
+	return false;
+}
+
+static bool
+etaf_mpv_provider_grab_rgba (void *user, int w, int h, uint8_t *dst_rgba)
+{
+	etaf_mpv_provider_state *st = (etaf_mpv_provider_state *) user;
+	if (!st || !dst_rgba || w <= 0 || h <= 0
+	    || !atomic_load_explicit(&st->alive, memory_order_acquire))
+		return false;
+#ifdef __APPLE__
+	if (st->macos_gpu)
+		return etaf_mpv_macos_gpu_grab_rgba(st->macos_gpu, w, h, dst_rgba);
+#endif
+	return false;
 }
 
 static void
@@ -629,11 +798,20 @@ etaf_mpv_provider_destroy (void *user)
 	if (!st)
 		return;
 	atomic_store_explicit(&st->alive, 0, memory_order_release);
-	if (st->mpv_gl) {
-		g_mpv.render_context_set_update_callback(st->mpv_gl, NULL, NULL);
-		g_mpv.render_context_free(st->mpv_gl);
-		st->mpv_gl = NULL;
+#ifdef __APPLE__
+	if (st->macos_gpu) {
+		etaf_mpv_macos_gpu_destroy(st->macos_gpu);
+		st->macos_gpu = NULL;
 	}
+#endif
+	if (st->mpv_rc) {
+		g_mpv.render_context_set_update_callback(st->mpv_rc, NULL, NULL);
+		g_mpv.render_context_free(st->mpv_rc);
+		st->mpv_rc = NULL;
+	}
+	free(st->frame_raw);
+	st->frame_raw = NULL;
+	st->frame_buf = NULL;
 	etaf_mpv_ctx *ctx = st->ctx;
 	st->ctx = NULL;
 	free(st);
@@ -649,7 +827,7 @@ static const egfx_provider_vtable_t g_etaf_mpv_vtable = {
 	.create      = etaf_mpv_provider_create,
 	.resize      = NULL,
 	.render      = etaf_mpv_provider_render,
-	.grab_rgba   = NULL,
+	.grab_rgba   = etaf_mpv_provider_grab_rgba,
 	.on_input    = NULL,
 	.destroy     = etaf_mpv_provider_destroy,
 };
@@ -845,10 +1023,18 @@ etaf_mpv_init_handle (emacs_env *env, ptrdiff_t nargs, emacs_value *args,
 	if (!mpv)
 		return NULL;
 
-	/* Sensible, isolated defaults for embedded playback.  */
+	/* Sensible, low-overhead defaults for embedded GPU playback.  */
 	g_mpv.set_option_string(mpv, "vo", "libmpv");
 	g_mpv.set_option_string(mpv, "hwdec", default_hwdec);
 	g_mpv.set_option_string(mpv, "video-timing-offset", "0");
+	g_mpv.set_option_string(mpv, "scale", "bilinear");
+	g_mpv.set_option_string(mpv, "dscale", "bilinear");
+	g_mpv.set_option_string(mpv, "cscale", "bilinear");
+	g_mpv.set_option_string(mpv, "dither", "no");
+	g_mpv.set_option_string(mpv, "fbo-format", "rgba8");
+	g_mpv.set_option_string(mpv, "correct-downscaling", "no");
+	g_mpv.set_option_string(mpv, "linear-downscaling", "no");
+	g_mpv.set_option_string(mpv, "sigmoid-upscaling", "no");
 	g_mpv.set_option_string(mpv, "idle", "yes");
 	g_mpv.set_option_string(mpv, "keep-open", "yes");
 	g_mpv.set_option_string(mpv, "osc", "no");
@@ -959,14 +1145,12 @@ f_create_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	if (!etaf_mpv_ensure_loaded(NULL))
 		return Qnil;
 
-	mpv_handle *mpv = etaf_mpv_init_handle(
-		env, nargs, args,
-#ifdef __APPLE__
-		"videotoolbox"
+#if defined(__APPLE__) || defined(_WIN32)
+	const char *default_hwdec = "auto-safe";
 #else
-		"auto-safe"
+	const char *default_hwdec = "auto-copy";
 #endif
-	);
+	mpv_handle *mpv = etaf_mpv_init_handle(env, nargs, args, default_hwdec);
 	if (!mpv)
 		return Qnil;
 

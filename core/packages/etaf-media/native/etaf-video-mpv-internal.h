@@ -113,12 +113,9 @@ typedef enum {
 	ETAF_MPV_RP_SW_FORMAT             = 18,
 	ETAF_MPV_RP_SW_STRIDE             = 19,
 	ETAF_MPV_RP_SW_POINTER            = 20,
+	ETAF_MPV_RP_D3D11_INIT_PARAMS     = 21,
+	ETAF_MPV_RP_D3D11_FBO             = 22,
 } etaf_mpv_render_param_type;
-
-typedef struct {
-	etaf_mpv_render_param_type type;
-	void *data;
-} etaf_mpv_render_param;
 
 typedef struct {
 	void *(*get_proc_address)(void *ctx, const char *name);
@@ -131,6 +128,19 @@ typedef struct {
 	int h;
 	int internal_format;
 } etaf_mpv_opengl_fbo;
+
+typedef struct {
+	void *device;
+} etaf_mpv_d3d11_init_params;
+
+typedef struct {
+	void *tex;
+} etaf_mpv_d3d11_fbo;
+
+typedef struct {
+	etaf_mpv_render_param_type type;
+	void *data;
+} etaf_mpv_render_param;
 
 typedef void (*etaf_mpv_render_update_fn)(void *cb_ctx);
 
@@ -166,5 +176,21 @@ typedef struct {
 	void (*render_context_report_swap)(mpv_render_context *ctx);
 	void (*render_context_free)(mpv_render_context *ctx);
 } etaf_mpv_api;
+
+#if defined(__APPLE__) && defined(ETAF_HAS_EGFX_ABI)
+typedef struct etaf_mpv_macos_gpu etaf_mpv_macos_gpu_t;
+
+etaf_mpv_macos_gpu_t *etaf_mpv_macos_gpu_create (const etaf_mpv_api *api,
+                                                 mpv_handle *mpv,
+                                                 void *metal_device,
+                                                 void *metal_layer,
+                                                 etaf_mpv_render_update_fn cb,
+                                                 void *cb_ctx);
+bool etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
+                                bool visible, bool *out_swapped);
+bool etaf_mpv_macos_gpu_grab_rgba (etaf_mpv_macos_gpu_t *g, int w, int h,
+                                   uint8_t *dst_rgba);
+void etaf_mpv_macos_gpu_destroy (etaf_mpv_macos_gpu_t *g);
+#endif
 
 #endif /* ETAF_VIDEO_MPV_INTERNAL_H */

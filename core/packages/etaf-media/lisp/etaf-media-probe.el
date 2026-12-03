@@ -663,23 +663,16 @@ when non-nil, overrides extension-based classification (for instance
      (t nil))))
 
 (defun etaf-media--cell-metrics (cell-width cell-height)
-  "Return `(CELL-WIDTH . CELL-HEIGHT)' pixels from arguments or frame metrics."
+  "Return `(CELL-WIDTH . CELL-HEIGHT)' pixels from arguments or capabilities."
   (if (and (numberp cell-width) (> cell-width 0)
            (numberp cell-height) (> cell-height 0))
       (cons (float cell-width) (float cell-height))
-    (let* ((graphic (display-graphic-p))
-           (m (and graphic (ignore-errors (etaf-display-metrics))))
-           (mw (and m (plist-get m :char-width)))
-           (mh (and m (plist-get m :line-height)))
-           (fw (and graphic (ignore-errors (frame-char-width))))
-           (fh (and graphic (ignore-errors (frame-char-height))))
+    (let* ((caps (etaf-display-capabilities))
            (cw (or (and (numberp cell-width) (> cell-width 0) cell-width)
-                   (and (numberp mw) (> mw 1) mw)
-                   (and (numberp fw) (> fw 1) fw)
+                   (plist-get caps :cell-width)
                    8))
            (ch (or (and (numberp cell-height) (> cell-height 0) cell-height)
-                   (and (numberp mh) (> mh 1) mh)
-                   (and (numberp fh) (> fh 1) fh)
+                   (plist-get caps :cell-height)
                    16)))
       (cons (float cw) (float ch)))))
 

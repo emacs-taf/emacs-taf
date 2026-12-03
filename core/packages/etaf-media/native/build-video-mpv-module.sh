@@ -12,6 +12,7 @@ egfx_include=${EGFX_INCLUDE:-"$root/../egfx/native/include"}
 extension=so
 extra_flags=""
 arch_flags=""
+extra_srcs=""
 case "$(uname -s)" in
   Darwin)
     extension=dylib
@@ -22,11 +23,16 @@ case "$(uname -s)" in
     if [ -n "${ARCH:-}" ]; then
       arch_flags="$arch_flags -arch $ARCH"
     fi
+    if [ -f "$egfx_include/egfx_abi.h" ]; then
+      extra_srcs="$root/native/etaf-video-mpv-macos.m"
+      extra_flags="-fobjc-arc -framework Foundation -framework QuartzCore -framework IOSurface"
+    fi
     ;;
   MINGW*|CYGWIN*|MSYS*)
     extension=dll
+    extra_flags="-ld3d11 -ldxgi"
     if [ "${PORTABLE:-0}" = "1" ]; then
-      extra_flags="-static-libgcc"
+      extra_flags="-static-libgcc $extra_flags"
     fi
     ;;
   Linux)
@@ -50,6 +56,7 @@ fi
   -I "$include" \
   -I "$root/native" \
   "$root/native/etaf-video-mpv.c" \
+  $extra_srcs \
   $extra_flags \
   -o "$root/native/etaf-video-mpv.$extension"
 printf 'built %s\n' "$root/native/etaf-video-mpv.$extension"

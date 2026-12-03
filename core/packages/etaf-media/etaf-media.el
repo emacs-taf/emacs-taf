@@ -41,7 +41,7 @@
 ;; `etaf-video-display-fps') or a positive integer presentation-rate cap.
 ;; `etaf-video-render-backend' selects how a graphical frame reaches the
 ;; screen: `auto' (the default) prefers the native hardware `gpu' video layer
-;; (macOS `CAOpenGLLayer', Windows Win32/WGL, Linux X11/Wayland EGL) when
+;; (macOS Metal, Windows Direct3D 11 + DirectComposition, Linux Vulkan WSI) when
 ;; `libmpv' and the platform GPU surface are available in a live graphical
 ;; frame (giving browser-grade low-CPU playback without recompiling Emacs),
 ;; then `canvas' if the `canvas' image type and `native/etaf-video-canvas' are
@@ -177,7 +177,7 @@
 ;; `canvas', `kitty' or `image'.
 ;; `auto' prefers the native hardware `gpu' video layer when `libmpv' and the
 ;; platform GPU surface are ready on a live graphical frame (macOS
-;; `CAOpenGLLayer', Windows Win32/WGL, Linux X11/Wayland EGL), then `canvas'
+;; Metal, Windows Direct3D 11 + DirectComposition, Linux Vulkan WSI), then `canvas'
 ;; when Emacs supports canvas images and `native/etaf-video-canvas' is built,
 ;; and falls back to `image'; on compliant 24-bit text terminals `auto' uses
 ;; `kitty' Unicode placeholder streaming in `image' mode.  `gpu' requests the

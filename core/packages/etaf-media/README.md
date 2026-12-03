@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md)
 
-Native video playback engine and `etaf-video` Component for [ETAF](https://github.com/emacs-taf/etaf). Supports local files, HTTP(S) streams, split video/audio streams, hardware GPU video overlay layers (macOS Metal/CAOpenGL, Windows Win32/WGL, Linux X11/Wayland EGL via `libmpv`), Kitty terminal graphics, pure-Emacs image rings, and ASCII/half-block render modes.
+Native video playback engine and `etaf-video` Component for [ETAF](https://github.com/emacs-taf/etaf). Supports local files, HTTP(S) streams, split video/audio streams, hardware GPU video overlay layers (macOS Metal, Windows Direct3D 11 + DirectComposition, Linux Vulkan 1.0+ WSI via `egfx` + `libmpv`), Kitty terminal graphics, pure-Emacs image rings, and ASCII/half-block render modes.
 
 ## Prerequisites
 

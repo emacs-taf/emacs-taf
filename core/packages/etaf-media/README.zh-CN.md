@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-[ETAF](https://github.com/emacs-taf/etaf) 原生视频播放引擎与 `etaf-video` 组件。支持本地文件、HTTP(S) 媒体流、音视频分流、硬件 GPU 原生视频层（基于 `libmpv` 的 macOS Metal/CAOpenGL、Windows Win32/WGL、Linux X11/Wayland EGL）、Kitty 终端图形协议、纯 Emacs 图像帧管线与 ASCII / 真彩半块渲染模式。
+[ETAF](https://github.com/emacs-taf/etaf) 原生视频播放引擎与 `etaf-video` 组件。支持本地文件、HTTP(S) 媒体流、音视频分流、硬件 GPU 原生视频层（经 `egfx` + `libmpv` 在 macOS Metal、Windows Direct3D 11 + DirectComposition、Linux Vulkan 1.0+ WSI 上呈现）、Kitty 终端图形协议、纯 Emacs 图像帧管线与 ASCII / 真彩半块渲染模式。
 
 ## 前置条件
 

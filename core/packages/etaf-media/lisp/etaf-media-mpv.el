@@ -220,25 +220,20 @@ reconnect through lavf instead of invoking `yt-dlp'."
                       "\\|\\.\\(?:mp4\\|m4s\\|m4a\\|webm\\|mkv\\|mov\\|m3u8\\|mpd\\|ts\\|flv\\)\\(?:[?#]\\|\\'\\)\\)")
               (downcase url))))))
 
-(defun etaf-video-mpv--session-options (spec speed audio volume start playing &optional gpu-p loop)
+(defun etaf-video-mpv--session-options (spec speed audio volume start playing &optional _gpu-p loop)
   "Build pre-initialization libmpv scalar option alist for SPEC.
-When GPU-P is non-nil, omit software-scaler options so the native GPU shader
-pipeline runs with zero CPU scaling overhead."
-  (let ((opts (append
-               (list (cons "pause" (if playing "no" "yes"))
-                     (cons "mute" (if audio "no" "yes"))
-                     (cons "volume" (format "%g" (max 0 (min 150 (or volume 100)))))
-                     (cons "speed" (format "%g" (or speed 1)))
-                     (cons "loop-file" (if loop "inf" "no"))
-                     (cons "sub-ass" "yes"))
-               (unless gpu-p
-                 (list (cons "sws-allow-zimg" "yes")
-                       (cons "zimg-scaler" "bicubic")
-                       (cons "zimg-scaler-chroma" "bilinear")
-                       (cons "zimg-dither" "no")
-                       (cons "zimg-fast" "yes")
-                       (cons "sws-scaler" "fast-bilinear")
-                       (cons "sws-fast" "yes"))))))
+Hardware GPU paths use zero-copy VideoToolbox->IOSurface->Metal (macOS) and
+native D3D11VA->D3D11 (Windows); software fallback disables float32 `zimg'
+in favor of integer SIMD `libswscale' to avoid CPU spikes."
+  (let ((opts (list (cons "pause" (if playing "no" "yes"))
+                    (cons "mute" (if audio "no" "yes"))
+                    (cons "volume" (format "%g" (max 0 (min 150 (or volume 100)))))
+                    (cons "speed" (format "%g" (or speed 1)))
+                    (cons "loop-file" (if loop "inf" "no"))
+                    (cons "sub-ass" "yes")
+                    (cons "sws-allow-zimg" "no")
+                    (cons "sws-scaler" "fast-bilinear")
+                    (cons "sws-fast" "yes"))))
     (when (and (numberp start) (> start 0))
       (push (cons "start" (format "%.3f" start)) opts))
     (when (or (eq (plist-get spec :kind) 'url)
@@ -434,20 +429,22 @@ BACKGROUND is an optional hex color string (default \"#050607\")."
     (let ((surf (etaf-video-mpv--gpu-surface gpu))
           (cell (etaf-video-mpv--gpu-rect-cell gpu)))
       (when (and surf (egfx-live-p surf))
-        (setcar cell
-                (when (and visible frame)
-                  (list :frame frame
-                        :x (float x) :y (float y)
-                        :w (float w) :h (float h)
-                        :clip (if clip-rect
-                                  (list (float (nth 0 clip-rect))
-                                        (float (nth 1 clip-rect))
-                                        (float (nth 2 clip-rect))
-                                        (float (nth 3 clip-rect)))
-                                (list (float x) (float y)
-                                      (float w) (float h)))
-                        :visible t)))
-        (egfx-refresh surf)))))
+        (let ((next
+               (when (and visible frame)
+                 (list :frame frame
+                       :x (float x) :y (float y)
+                       :w (float w) :h (float h)
+                       :clip (if clip-rect
+                                 (list (float (nth 0 clip-rect))
+                                       (float (nth 1 clip-rect))
+                                       (float (nth 2 clip-rect))
+                                       (float (nth 3 clip-rect)))
+                               (list (float x) (float y)
+                                     (float w) (float h)))
+                       :visible t))))
+          (unless (equal next (car cell))
+            (setcar cell next)
+            (egfx-refresh surf)))))))
 
 (defun etaf-video-mpv--gpu-hide (gpu)
   "Hide `egfx'-hosted GPU handle without destroying it."

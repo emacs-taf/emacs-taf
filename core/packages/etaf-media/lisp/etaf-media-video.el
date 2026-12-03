@@ -874,7 +874,7 @@ spans) rather than falsely treated as occluded."
     (setf (etaf-video--instance-gpu-snapshot-image instance) nil)))
 
 (defun etaf-video--instance-gpu-enter-occluded (instance frame)
-  "Hide GPU layer and paint one zero-disk FBO snapshot underneath overlays."
+  "Hide GPU layer and paint one zero-disk GPU snapshot underneath overlays."
   (let* ((session (etaf-video--instance-session instance))
          (runtime (etaf-video--instance-runtime instance))
          (disp (etaf-video--instance-display-size instance))
@@ -1544,7 +1544,7 @@ Supported on the libmpv engine; returns nil on engines without commands."
 (defun etaf-video-gpu-available-p ()
   "Return non-nil when the native hardware GPU video layer is available.
 Requires `etaf-video-mpv-available-p' and a graphical session with platform
-GPU overlay support (for example macOS `CAOpenGLLayer' + VideoToolbox)."
+GPU overlay support (macOS Metal, Windows Direct3D 11, or Linux Vulkan)."
   (and (etaf-video-mpv--gpu-available-p) t))
 
 (defun etaf-video-state (handle)
