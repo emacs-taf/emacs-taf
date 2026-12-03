@@ -4,17 +4,53 @@
   "modules": [
     {
       "name": "egfx-core",
-      "version": "2",
-      "description": "Layered GPU compositor microkernel + built-in 2D SDF vector, rounded image quad, and Retina CoreText engine for pure-Elisp egfx",
+      "version": "3",
+      "description": "Cross-platform GPU compositor microkernel + GPU-less native child-view containers, 2D SDF vector, image decoding, and native text shaping (CoreText/ImageIO, dlopen Pango/GdkPixbuf, DirectWrite/WIC).",
       "platforms": {
         "darwin-arm64": {
-          "file": "egfx-core-v2-darwin-arm64.dylib",
+          "file": "egfx-core-v3-darwin-arm64.dylib",
           "urls": [
-            "https://etaf.top/native/egfx/2/egfx-core-v2-darwin-arm64.dylib",
-            "https://github.com/emacs-taf/etaf/releases/download/native-v2/egfx-core-v2-darwin-arm64.dylib"
+            "https://etaf.top/native/egfx/3/egfx-core-v3-darwin-arm64.dylib",
+            "https://github.com/emacs-taf/egfx/releases/download/native-v3/egfx-core-v3-darwin-arm64.dylib"
           ],
-          "sha256": "b95ba949953d38f32df9c044cb8793493dfb44cdbda1668ae42c735497cc93c6",
-          "size": 135008
+          "sha256": "1bebffe2e16e3eff71c5688695a7d635c6ad184e9b6f725df277bf6ef728eef2",
+          "size": 196544
+        },
+        "darwin-x86_64": {
+          "file": "egfx-core-v3-darwin-x86_64.dylib",
+          "urls": [
+            "https://etaf.top/native/egfx/3/egfx-core-v3-darwin-x86_64.dylib",
+            "https://github.com/emacs-taf/egfx/releases/download/native-v3/egfx-core-v3-darwin-x86_64.dylib"
+          ],
+          "sha256": "d4b3931cb773fb2391413af87eb5f488db671f18a4347101338ef5bb9e36d316",
+          "size": 159432
+        },
+        "linux-arm64": {
+          "file": "egfx-core-v3-linux-arm64.so",
+          "urls": [
+            "https://etaf.top/native/egfx/3/egfx-core-v3-linux-arm64.so",
+            "https://github.com/emacs-taf/egfx/releases/download/native-v3/egfx-core-v3-linux-arm64.so"
+          ],
+          "sha256": "afbf89fc7781aca46a9b6630047dd55a8ef6229e011cf302c89940bc3392b2a7",
+          "size": 215888
+        },
+        "linux-x86_64": {
+          "file": "egfx-core-v3-linux-x86_64.so",
+          "urls": [
+            "https://etaf.top/native/egfx/3/egfx-core-v3-linux-x86_64.so",
+            "https://github.com/emacs-taf/egfx/releases/download/native-v3/egfx-core-v3-linux-x86_64.so"
+          ],
+          "sha256": "a6ac2097b9ed918d91ac46e20d7cf59d25939d6a6564c0cb60c02a7900b5004d",
+          "size": 213240
+        },
+        "windows-x86_64": {
+          "file": "egfx-core-v3-windows-x86_64.dll",
+          "urls": [
+            "https://etaf.top/native/egfx/3/egfx-core-v3-windows-x86_64.dll",
+            "https://github.com/emacs-taf/egfx/releases/download/native-v3/egfx-core-v3-windows-x86_64.dll"
+          ],
+          "sha256": "bf7bb8428100d0420470ea3a203e060028d85e11c07ab3842610260208911fd9",
+          "size": 194915
         }
       }
     }

@@ -50,6 +50,7 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
 (defconst etaf-install--targets
   '((etaf-install "Install ETAF" framework etaf-install)
     (ebox "Box model renderer" framework nil)
+    (egfx "Hardware-accelerated graphics and native container engine" framework nil)
     (ecss "CSS cascade engine" framework nil)
     (etaf-gamekit "Game runtime for Godot battles" framework nil)
     (etaf-ui "ETAF components and gallery" framework etaf-ui-gallery-open)
@@ -67,6 +68,7 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (etaf-translate "Immersive page translation extension" extension nil melpa)
     (etaf-export "Vector PDF and SVG export extension" extension nil melpa)
     (etaf-manual "ETAF reference manual" application etaf-manual-open)
+    (egfx-browser "Minimalist cross-platform native WebView browser" application egfx-browser-open)
     (etaf-md "Markdown reading view" application etaf-md-open)
     (etaf-org "Org reading view and living documents" application etaf-org-open)
     (etaf-video-player "Video with sound in a buffer" application etaf-video-player-open)

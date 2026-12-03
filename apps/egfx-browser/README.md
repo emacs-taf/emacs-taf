@@ -19,7 +19,20 @@ Minimalist cross-platform native GUI web browser inside GNU Emacs 29.1+.
 ## Installation
 
 <!-- BEGIN:GENERATED:pkg-install-en:egfx-browser -->
-`egfx-browser` is a standalone package (zero ETAF dependency). Clone from GitHub and add to `load-path`:
+### From the ETAF package archive (recommended)
+
+```elisp
+(require 'package)
+(add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/"))
+(package-initialize)
+(package-refresh-contents)
+(package-install 'etaf-install)
+(etaf-install-ensure '(egfx-browser))
+```
+
+Or run `M-x etaf-install` and select `egfx-browser` interactively.
+
+### From a source checkout
 
 ```sh
 git clone https://github.com/emacs-taf/egfx.git

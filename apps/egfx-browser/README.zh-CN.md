@@ -19,7 +19,20 @@
 ## 安装
 
 <!-- BEGIN:GENERATED:pkg-install-zh:egfx-browser -->
-`egfx-browser` 为独立包（零 ETAF 依赖），直接从 GitHub 克隆并加入 `load-path`：
+### 通过 ETAF 包归档安装（推荐）
+
+```elisp
+(require 'package)
+(add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/"))
+(package-initialize)
+(package-refresh-contents)
+(package-install 'etaf-install)
+(etaf-install-ensure '(egfx-browser))
+```
+
+或运行 `M-x etaf-install` 并在菜单中选择 `egfx-browser`。
+
+### 从源码检出安装
 
 ```sh
 git clone https://github.com/emacs-taf/egfx.git

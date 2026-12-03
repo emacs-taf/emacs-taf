@@ -111,7 +111,7 @@
 | [etaf-island](apps/etaf-island) | 纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中） | etaf、etaf-ui |
 | [egfx-browser](https://github.com/emacs-taf/egfx-browser) | 基于 egfx 纯原生容器的极简跨平台原生 WebView 浏览器（独立不依赖 ETAF） | egfx |
 
-> **归档状态**：`egfx-browser`、`etaf-agenda`、`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-web` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
+> **归档状态**：`etaf-agenda`、`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-web` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
 
 ### 游戏（`games/`）
 

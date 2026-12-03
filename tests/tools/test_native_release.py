@@ -44,7 +44,7 @@ class NativeReleaseTests(unittest.TestCase):
         import sys
         sys.path.insert(0, str(ROOT / "scripts"))
         import workspace_layout
-        for pkg in ("egfx", "etaf-doc", "etaf-media", "ekp"):
+        for pkg in ("egfx", "egfx-browser", "etaf-doc", "etaf-media", "ekp"):
             self.assertTrue((workspace_layout.package_path(ROOT, pkg) / "native" / "manifest.json").is_file(), pkg)
 
     def test_validate_manifest_rejects_non_https_bad_sha_and_unsafe_filenames(self):

@@ -111,7 +111,7 @@ General-purpose Emacs libraries with zero dependency on ETAF:
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui |
 | [egfx-browser](https://github.com/emacs-taf/egfx-browser) | Minimalist cross-platform native WebView browser on egfx pure native containers (standalone, zero ETAF dependency) | egfx |
 
-> **Archive status:** `egfx-browser`, `etaf-agenda`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
+> **Archive status:** `etaf-agenda`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 
 ### Games (`games/`)
 

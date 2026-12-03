@@ -135,7 +135,7 @@ report it immediately instead of retrying and hiding it."
           etaf-install-native-url (and native-url (not (string-empty-p native-url)) native-url))
     (etaf-install target (not (eq target 'etaf-ui)))
     (when (and etaf-install-native-url
-               (memq target '(etaf-doc etaf-md etaf-media ekp etaf-video-player)))
+               (memq target '(egfx egfx-browser etaf-doc etaf-md etaf-media ekp etaf-video-player)))
       (let ((status (etaf-install-status target)))
         (unless (eq (plist-get status :native) 'installed)
           (error "etaf-install did not automatically install native modules for %s: %S"

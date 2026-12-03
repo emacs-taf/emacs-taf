@@ -640,11 +640,19 @@ def render_pkg_install(facts: dict, pkg_name: str, lang: str) -> str:
                 "",
                 "### From a source checkout",
                 "",
-                "All core framework packages live in [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf):",
-                "",
-                "```sh",
-                "git clone https://github.com/emacs-taf/etaf.git",
             ]
+            if core_deps:
+                lines += [
+                    "All core framework packages live in [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf):",
+                    "",
+                    "```sh",
+                    "git clone https://github.com/emacs-taf/etaf.git",
+                ]
+            else:
+                lines += ["```sh"]
+            for dep in other_deps:
+                if pkgs[dep].get("repo"):
+                    lines.append(f"git clone https://github.com/{pkgs[dep]['repo']}.git")
             if info.get("repo"):
                 lines.append(f"git clone https://github.com/{info['repo']}.git")
             lines += ["```", "", "```elisp"]
@@ -708,11 +716,19 @@ def render_pkg_install(facts: dict, pkg_name: str, lang: str) -> str:
             "",
             "### 从源码检出安装",
             "",
-            "全部核心框架包位于 [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf)：",
-            "",
-            "```sh",
-            "git clone https://github.com/emacs-taf/etaf.git",
         ]
+        if core_deps:
+            lines += [
+                "全部核心框架包位于 [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf)：",
+                "",
+                "```sh",
+                "git clone https://github.com/emacs-taf/etaf.git",
+            ]
+        else:
+            lines += ["```sh"]
+        for dep in other_deps:
+            if pkgs[dep].get("repo"):
+                lines.append(f"git clone https://github.com/{pkgs[dep]['repo']}.git")
         if info.get("repo"):
             lines.append(f"git clone https://github.com/{info['repo']}.git")
         lines += ["```", "", "```elisp"]

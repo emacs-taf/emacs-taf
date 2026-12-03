@@ -45,6 +45,9 @@ CORE_PACKAGES = {
     "etaf-db", "etaf-gamekit", "etaf-install", "etaf-manual", "etaf-devtools",
     "etaf-translate", "etaf-highlight", "etaf-hints", "etaf-export",
 }
+LIB_PACKAGES = {
+    "egfx",
+}
 GAME_PACKAGES = {
     "etaf-balatro", "etaf-solitaire", "etaf-xiangqi", "etaf-tanks", "etaf-salvage",
 }
@@ -55,10 +58,10 @@ REPOSITORIES = {"etaf-web": MONOREPO}
 # package is left over, because a silent "Other" section hides the omission
 # from readers.  A package another author publishes states its own group.
 GROUPS = (
-    ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf", "ebox", "ecss", "ekp", "etaf-db",
+    ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf", "ebox", "egfx", "ecss", "ekp", "etaf-db",
                    "etaf-posframe", "etaf-ext", "etaf-gamekit", "etaf-devtools", "etaf-manual"}),
     ("Extensions", {"etaf-translate", "etaf-highlight", "etaf-hints", "etaf-export"}),
-    ("Applications", {"etaf-md", "etaf-org", "etaf-org-preview", "etaf-rss", "etaf-reader", "etaf-algo-lab",
+    ("Applications", {"egfx-browser", "etaf-md", "etaf-org", "etaf-org-preview", "etaf-rss", "etaf-reader", "etaf-algo-lab",
                       "etaf-screensaver", "etaf-desktop", "etaf-miniflux", "etaf-ncm",
                       "etaf-weread", "etaf-bili", "etaf-youtube", "etaf-pi", "etaf-telega",
                       "etaf-ascii-video", "etaf-video-player", "etaf-video-studio",
@@ -808,7 +811,7 @@ def package_page(item, sources, updated, rows_by_name, used_by, directory, origi
         slug = REPOSITORIES.get(name, f"emacs-taf/{name}")
         repo = f"https://github.com/{slug}"
         label = slug
-        layer = "games" if name in GAME_PACKAGES else "apps"
+        layer = "libs" if name in LIB_PACKAGES else ("games" if name in GAME_PACKAGES else "apps")
         if revision and workspace and revision == workspace:
             commit_url = f"https://github.com/{MONOREPO}/commit/{revision}"
             changelog_url = f"https://github.com/{MONOREPO}/blob/{revision}/{layer}/{name}/CHANGELOG.md"
