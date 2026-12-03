@@ -30,7 +30,7 @@
 (defvar egfx-browser--egfx-registered nil
   "Non-nil once the `egfx-webview' provider has been registered with `egfx'.")
 
-(defconst egfx-browser--native-abi-version "1"
+(defconst egfx-browser--native-abi-version "2"
   "Cache ABI directory version for prebuilt `egfx-browser-webview' binaries.")
 
 (defun egfx-browser--module-extension ()

@@ -99,14 +99,21 @@ NATIVE_PACKAGES = {
     },
     "egfx-browser": {
         "module": "egfx-browser-webview",
-        "version": "1",
+        "version": "2",
         "description": "Cross-platform native OS WebView provider for egfx-browser (macOS WKWebView, Linux dlopen WebKitGTK, Windows Edge WebView2).",
-        "min_package_version": "0.1.0",
+        "min_package_version": "0.1.1",
         "used_by": ("egfx-browser",),
-        "version_summary": "Multi-process native WebView provider with Emacs-first autofocus guard and zero-copy egfx native container hosting.",
-        "released": "2026-12-03T00:00:00Z",
+        "version_summary": "Fix Windows Edge WebView2 ICoreWebView2Vtbl DocumentTitle slots, COM QueryInterface infrastructure IIDs, and cross-thread Emacs focus transfer via AttachThreadInput.",
+        "released": "2026-12-03T06:00:00Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
-        "versions": {},
+        "versions": {
+            "1": {
+                "status": "archived",
+                "max_package_version": "0.1.0",
+                "summary": "Initial multi-process native WebView provider with Emacs-first autofocus guard and zero-copy egfx native container hosting.",
+                "released": "2026-12-03T00:00:00Z",
+            },
+        },
         "libraries": {},
         "smoke": (
             '(progn '

@@ -132,6 +132,21 @@
                    (buffer-string)))
                 expected-sha))))
 
+(defun etaf-install--native-find-cached-by-sha (package file-name expected-sha)
+  "Return a sibling cached copy of FILE-NAME for PACKAGE matching EXPECTED-SHA.
+Allows upgrades that bump a package's native ABI version to reuse unchanged
+companion shared libraries without re-downloading them."
+  (let ((pkg-dir (expand-file-name (symbol-name package)
+                                   (etaf-install--native-cache-root)))
+        (found nil))
+    (when (and expected-sha (file-directory-p pkg-dir))
+      (dolist (ver-dir (directory-files pkg-dir t "\\`[^.]"))
+        (when (and (not found) (file-directory-p ver-dir))
+          (let ((cand (expand-file-name file-name ver-dir)))
+            (when (etaf-install--native-cached-p cand expected-sha)
+              (setq found cand))))))
+    found))
+
 (defun etaf-install--installed-dependency-closure (package)
   "Return PACKAGE followed by its installed dependency closure as symbols."
   (let ((seen (list package))
@@ -308,8 +323,10 @@ Returns nil, `installed', `available', or `unavailable'."
           (when (buffer-live-p buffer)
             (kill-buffer buffer)))))))
 
-(defun etaf-install--native-fetch-verified (package version entry destination)
-  "Fetch, verify size and SHA-256 for ENTRY, and atomically install to DESTINATION."
+(defun etaf-install--native-fetch-verified (package version entry destination &optional reuse-cache)
+  "Fetch, verify size and SHA-256 for ENTRY, and atomically install to DESTINATION.
+When REUSE-CACHE is non-nil, try any verified sibling cached copy matching the
+expected SHA-256 before hitting remote mirrors."
   (let* ((file (gethash "file" entry))
          (expected-sha (gethash "sha256" entry))
          (expected-size (gethash "size" entry))
@@ -327,30 +344,37 @@ Returns nil, `installed', `available', or `unavailable'."
     (unless (and (integerp expected-size) (> expected-size 0))
       (error "Invalid artifact size in native manifest for %s" file))
     (make-directory (file-name-directory destination) t)
-    (let ((sources
-           (cond
-            ((and override
-                  (file-name-absolute-p override)
-                  (file-directory-p override))
-             (list (cons 'local
-                         (let ((nested (expand-file-name
-                                        (format "%s/%s/%s" package version file)
-                                        override)))
-                           (if (file-exists-p nested)
-                               nested
-                             (expand-file-name file override))))))
-            ((and override
-                  (or (string-prefix-p "https://" override)
-                      (string-prefix-p "http://127.0.0.1:" override)
-                      (string-prefix-p "http://localhost:" override)))
-             (list (cons 'url
-                         (format "%s/%s/%s/%s"
-                                 (directory-file-name override)
-                                 package version file))))
-            (override
-             (user-error "ETAF native URL must use HTTPS or an existing local directory"))
-            (t
-             (mapcar (lambda (u) (cons 'url u)) urls)))))
+    (let* ((cached-peer
+            (and reuse-cache
+                 (etaf-install--native-find-cached-by-sha
+                  package (file-name-nondirectory destination) expected-sha)))
+           (remote-sources
+            (cond
+             ((and override
+                   (file-name-absolute-p override)
+                   (file-directory-p override))
+              (list (cons 'local
+                          (let ((nested (expand-file-name
+                                         (format "%s/%s/%s" package version file)
+                                         override)))
+                            (if (file-exists-p nested)
+                                nested
+                              (expand-file-name file override))))))
+             ((and override
+                   (or (string-prefix-p "https://" override)
+                       (string-prefix-p "http://127.0.0.1:" override)
+                       (string-prefix-p "http://localhost:" override)))
+              (list (cons 'url
+                          (format "%s/%s/%s/%s"
+                                  (directory-file-name override)
+                                  package version file))))
+             (override
+              (user-error "ETAF native URL must use HTTPS or an existing local directory"))
+             (t
+              (mapcar (lambda (u) (cons 'url u)) urls))))
+           (sources (if cached-peer
+                        (cons (cons 'local cached-peer) remote-sources)
+                      remote-sources)))
       (unless sources
         (error "No download mirrors declared for %s" file))
       (let ((ok nil))
@@ -509,15 +533,15 @@ Return a plist with :installed, :skipped and :restart."
                                   (etaf-install--native-cached-p lib-dest lib-sha))))
             (if lib-cached
                 (push (cons lib-name lib-dest) skipped)
-              (message "ETAF: downloading %s (%s)…" lib-name platform)
-              (etaf-install--native-fetch-verified package version lib lib-dest)
+              (message "ETAF: installing %s (%s)…" lib-name platform)
+              (etaf-install--native-fetch-verified package version lib lib-dest (not force))
               (push (cons lib-name lib-dest) installed))))
         (let* ((expected-sha (gethash "sha256" entry))
                (cached (and (not force) (etaf-install--native-cached-p dest expected-sha))))
           (if cached
               (push (cons name dest) skipped)
             (message "ETAF: downloading %s (%s)…" name platform)
-            (etaf-install--native-fetch-verified package version entry dest)
+            (etaf-install--native-fetch-verified package version entry dest (not force))
             (push (cons name dest) installed))
           (when (etaf-install--native-activate package name dest (not cached))
             (setq restart t)))))

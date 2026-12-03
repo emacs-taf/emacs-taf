@@ -137,9 +137,9 @@ typedef struct {
 	HRESULT (STDMETHODCALLTYPE *Stop)(ICoreWebView2 *);
 	HRESULT (STDMETHODCALLTYPE *add_NewWindowRequested)(ICoreWebView2 *, void *, EventRegistrationToken *);
 	HRESULT (STDMETHODCALLTYPE *remove_NewWindowRequested)(ICoreWebView2 *, EventRegistrationToken);
-	HRESULT (STDMETHODCALLTYPE *get_DocumentTitle)(ICoreWebView2 *, LPWSTR *);
 	HRESULT (STDMETHODCALLTYPE *add_DocumentTitleChanged)(ICoreWebView2 *, void *, EventRegistrationToken *);
 	HRESULT (STDMETHODCALLTYPE *remove_DocumentTitleChanged)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *get_DocumentTitle)(ICoreWebView2 *, LPWSTR *);
 } ICoreWebView2Vtbl;
 struct ICoreWebView2 { const ICoreWebView2Vtbl *lpVtbl; };
 
@@ -395,11 +395,86 @@ enum {
 	EV_ACCEL_KEY = 9
 };
 
+static void
+wv2_emit_title (egfx_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view || !wv->cbs.on_title_changed)
+		return;
+	LPWSTR wt = NULL;
+	if (FAILED(wv->view->lpVtbl->get_DocumentTitle(wv->view, &wt)))
+		return;
+	char *t = wide_to_utf8(wt);
+	if (wt) CoTaskMemFree(wt);
+	if (t) {
+		wv->cbs.on_title_changed(wv->cb_ctx, t);
+		free(t);
+	}
+}
+
+static bool
+wv2_focus_parent (egfx_wv_t *wv)
+{
+	if (!wv || !wv->hwnd)
+		return false;
+	HWND par = GetParent(wv->hwnd);
+	if (!par)
+		return false;
+	/* Emacs on Windows owns frame HWNDs on its GUI message thread while
+	   dynamic modules run on the Lisp thread; attach input queues briefly
+	   so Win32 SetFocus can transfer focus back across those two threads. */
+	DWORD cur_tid = GetCurrentThreadId();
+	DWORD par_tid = GetWindowThreadProcessId(par, NULL);
+	bool attached = false;
+	if (par_tid && par_tid != cur_tid)
+		attached = AttachThreadInput(cur_tid, par_tid, TRUE) != FALSE;
+	HWND prev = SetFocus(par);
+	if (attached)
+		AttachThreadInput(cur_tid, par_tid, FALSE);
+	if (wv->focused) {
+		wv->focused = false;
+		if (wv->cbs.on_focus_changed)
+			wv->cbs.on_focus_changed(wv->cb_ctx, false);
+	}
+	return prev != NULL || GetFocus() == par || !wv->focused;
+}
+
+static const GUID WV2_IID_IMarshal = {
+	0x00000003, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 }
+};
+static const GUID WV2_IID_IStdMarshalInfo = {
+	0x00000018, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 }
+};
+static const GUID WV2_IID_IExternalConnection = {
+	0x00000019, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 }
+};
+static const GUID WV2_IID_IMarshal2 = {
+	0x000001cf, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 }
+};
+static const GUID WV2_IID_IDispatch = {
+	0x00020400, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 }
+};
+static const GUID WV2_IID_IInspectable = {
+	0xAF86E2E0, 0xB12D, 0x4C6A, { 0x9C, 0x5A, 0xD7, 0xAA, 0x65, 0x10, 0x1E, 0x90 }
+};
+static const GUID WV2_IID_IAgileObject = {
+	0x94EA2B94, 0xE9CC, 0x49E0, { 0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90 }
+};
+
 static HRESULT STDMETHODCALLTYPE
 gen_qi (void *self, REFIID riid, void **out)
 {
-	(void) riid;
 	if (!out) return E_POINTER;
+	if (!riid
+	    || IsEqualGUID(riid, &WV2_IID_IMarshal)
+	    || IsEqualGUID(riid, &WV2_IID_IStdMarshalInfo)
+	    || IsEqualGUID(riid, &WV2_IID_IExternalConnection)
+	    || IsEqualGUID(riid, &WV2_IID_IMarshal2)
+	    || IsEqualGUID(riid, &WV2_IID_IDispatch)
+	    || IsEqualGUID(riid, &WV2_IID_IInspectable)
+	    || IsEqualGUID(riid, &WV2_IID_IAgileObject)) {
+		*out = NULL;
+		return E_NOINTERFACE;
+	}
 	*out = self;
 	((wv2_handler_ev_t *) self)->lpVtbl->AddRef(self);
 	return S_OK;
@@ -436,20 +511,14 @@ ev_invoke (void *self, void *sender, void *args)
 	case EV_NAV_DONE:
 		wv->loading = false;
 		wv2_emit_nav(wv);
+		wv2_emit_title(wv);
 		break;
 	case EV_SRC_CHG:
 	case EV_HIST_CHG:
 		wv2_emit_nav(wv);
 		break;
 	case EV_TITLE_CHG:
-		if (wv->view && wv->cbs.on_title_changed) {
-			LPWSTR wt = NULL;
-			wv->view->lpVtbl->get_DocumentTitle(wv->view, &wt);
-			char *t = wide_to_utf8(wt);
-			if (wt) CoTaskMemFree(wt);
-			wv->cbs.on_title_changed(wv->cb_ctx, t ? t : "");
-			free(t);
-		}
+		wv2_emit_title(wv);
 		break;
 	case EV_NEW_WIN:
 		if (args) {
@@ -471,14 +540,15 @@ ev_invoke (void *self, void *sender, void *args)
 		   while Emacs owns keyboard mode (`allow_web_focus == false'). */
 		if (!wv->allow_web_focus) {
 			bool user_click = ((GetKeyState(VK_LBUTTON)
+			                    | GetAsyncKeyState(VK_LBUTTON)
 			                    | GetKeyState(VK_RBUTTON)
-			                    | GetKeyState(VK_MBUTTON)) & 0x8000) != 0;
+			                    | GetAsyncKeyState(VK_RBUTTON)
+			                    | GetKeyState(VK_MBUTTON)
+			                    | GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
 			if (user_click) {
 				wv->allow_web_focus = true;
 			} else {
-				HWND par = GetParent(wv->hwnd);
-				if (par)
-					SetFocus(par);
+				wv2_focus_parent(wv);
 				break;
 			}
 		}
@@ -506,15 +576,13 @@ ev_invoke (void *self, void *sender, void *args)
 			ea->lpVtbl->get_VirtualKey(ea, &vk);
 			/* 0 = KeyDown, 2 = SystemKeyDown */
 			if (kind == 0) {
-				bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-				bool alt  = (GetKeyState(VK_MENU) & 0x8000) != 0;
+				bool ctrl = ((GetKeyState(VK_CONTROL) | GetAsyncKeyState(VK_CONTROL)) & 0x8000) != 0;
+				bool alt  = ((GetKeyState(VK_MENU) | GetAsyncKeyState(VK_MENU)) & 0x8000) != 0;
 				if ((vk == VK_ESCAPE && !ctrl && !alt)
 				    || (vk == 'G' && ctrl && !alt)) {
 					ea->lpVtbl->put_Handled(ea, TRUE);
 					wv->allow_web_focus = false;
-					HWND par = GetParent(wv->hwnd);
-					if (par)
-						SetFocus(par);
+					wv2_focus_parent(wv);
 				}
 			}
 		}
@@ -935,17 +1003,23 @@ bool egfx_wv_focus (egfx_wv_t *wv, bool focus_web)
 	if (!wv || wv->destroyed) return false;
 	wv->allow_web_focus = focus_web;
 	if (focus_web) {
-		if (wv->ctrl && SUCCEEDED(wv->ctrl->lpVtbl->MoveFocus(wv->ctrl, 0)))
-			return true;
+		if (wv->ctrl) {
+			HWND par = wv->hwnd ? GetParent(wv->hwnd) : NULL;
+			DWORD cur_tid = GetCurrentThreadId();
+			DWORD par_tid = par ? GetWindowThreadProcessId(par, NULL) : 0;
+			bool attached = false;
+			if (par_tid && par_tid != cur_tid)
+				attached = AttachThreadInput(cur_tid, par_tid, TRUE) != FALSE;
+			HRESULT hr = wv->ctrl->lpVtbl->MoveFocus(wv->ctrl, 0);
+			if (attached)
+				AttachThreadInput(cur_tid, par_tid, FALSE);
+			if (SUCCEEDED(hr))
+				return true;
+		}
 		wv->allow_web_focus = false;
 		return false;
 	}
-	HWND par = GetParent(wv->hwnd);
-	if (par) {
-		SetFocus(par);
-		return true;
-	}
-	return false;
+	return wv2_focus_parent(wv);
 }
 
 bool egfx_wv_is_focused (egfx_wv_t *wv)

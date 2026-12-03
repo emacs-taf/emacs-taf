@@ -4,6 +4,10 @@ All notable user-visible changes to `etaf-install` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Reused verified same-SHA-256 cached companion shared libraries across native ABI version directories before downloading from remote mirrors, avoiding redundant re-downloads of large unchanged libraries (such as `libmpv-2.dll`) on native wrapper upgrades.
+
 ### Added
 
 - Added `etaf-install-ensure` for declarative, offline-fast package installation
