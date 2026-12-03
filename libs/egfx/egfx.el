@@ -214,11 +214,25 @@
 
 ;;; Code:
 
-(let ((lisp-dir (expand-file-name
-                 "lisp"
-                 (file-name-directory (or load-file-name buffer-file-name)))))
-  (when (file-directory-p lisp-dir)
-    (add-to-list 'load-path lisp-dir)))
+(eval-and-compile
+  (let ((lisp-dir
+         (catch 'found
+           (dolist (file (list (bound-and-true-p byte-compile-current-file)
+                               (and load-file-name
+                                    (not (string-suffix-p ".eln" load-file-name))
+                                    load-file-name)
+                               (locate-library "egfx")
+                               buffer-file-name))
+             (when (stringp file)
+               (let* ((dir (file-name-directory file))
+                      (sub (and dir (expand-file-name "lisp" dir))))
+                 (when (and sub
+                            (file-directory-p sub)
+                            (or (file-exists-p (expand-file-name "egfx.el" dir))
+                                (file-exists-p (expand-file-name "egfx.elc" dir))))
+                   (throw 'found sub))))))))
+    (when lisp-dir
+      (add-to-list 'load-path lisp-dir))))
 
 ;; Internal L0/L1 core
 (require 'egfx-core)
