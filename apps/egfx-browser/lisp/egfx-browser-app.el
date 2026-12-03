@@ -382,15 +382,16 @@ press `ESC' or `C-g' to return keyboard focus to Emacs."
            (format "Module loaded:          %s" (if mod-loaded "yes" "no"))
            (format "Module path:            %s" (or mod-path "(not built)"))
            (format "Profile directory:      %s" egfx-browser-profile-directory))))
-    (if noninteractive
-        (princ (concat (mapconcat #'identity lines "\n") "\n"))
-      (with-current-buffer (get-buffer-create "*egfx-browser-doctor*")
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (insert (mapconcat #'identity lines "\n") "\n"))
-        (special-mode)
-        (goto-char (point-min))
-        (display-buffer (current-buffer))))
+    (when (called-interactively-p 'any)
+      (if noninteractive
+          (princ (concat (mapconcat #'identity lines "\n") "\n"))
+        (with-current-buffer (get-buffer-create "*egfx-browser-doctor*")
+          (let ((inhibit-read-only t))
+            (erase-buffer)
+            (insert (mapconcat #'identity lines "\n") "\n"))
+          (special-mode)
+          (goto-char (point-min))
+          (display-buffer (current-buffer)))))
     info))
 
 ;; ---------------------------------------------------------------------------
