@@ -65,6 +65,13 @@
       "repo": "emacs-taf/etaf-bili",
       "url": "https://github.com/emacs-taf/etaf-bili.git"
     },
+    "etaf-browser": {
+      "path": "apps/etaf-browser",
+      "role": "application",
+      "status": "incubating",
+      "branch": "main",
+      "url": "https://github.com/emacs-taf/emacs-taf.git"
+    },
     "etaf-db": {
       "path": "core/packages/etaf-db",
       "role": "framework",

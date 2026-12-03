@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 39 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为三层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 2 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`apps/`（16 个应用及 1 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 40 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为三层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 2 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`apps/`（16 个应用及 2 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -102,8 +102,9 @@
 | [etaf-web](apps/etaf-web) | 网页文章阅读器：将 HTML 编译为 `etaf-md` 中间语言并做本地缓存 | etaf、etaf-ui、etaf-doc、etaf-md |
 | [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | 个人日程与任务工作台：今日、日历（年 / 月 / 周）、清单、项目、习惯与月度回顾（SQLite） | etaf、etaf-ui、etaf-db |
 | [etaf-island](apps/etaf-island) | 纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中） | etaf、etaf-ui |
+| [etaf-browser](apps/etaf-browser) | 基于 egfx 纯原生容器的极简跨平台原生 WebView 浏览器（孵化中） | egfx |
 
-> **归档状态**：`etaf-agenda`、`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-web` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
+> **归档状态**：`etaf-agenda`、`etaf-browser`、`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-web` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
 
 ### 游戏（`games/`）
 
@@ -115,7 +116,7 @@
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | 楚河：中国象棋人机对战或同机双人对弈 | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | 受 Balatro 启发的纯文本牌组构筑计分 Roguelike（孵化中） | Pure Elisp |
 
-> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`egfx`、`etaf-balatro`、`etaf-devtools`、`etaf-island`。
+> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`egfx`、`etaf-balatro`、`etaf-browser`、`etaf-devtools`、`etaf-island`。
 <!-- END:GENERATED:root-packages-zh -->
 
 开发时运行完整 `make -C core/packages/etaf-gamekit check` 前，先安装所选引擎后端或执行 `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11`。
@@ -128,7 +129,6 @@
 | --- | --- |
 | [etaf-pi](https://github.com/emacs-taf/etaf-pi) | 原生 Pi 代理客户端：流式对话、工具输出、会话恢复与多行输入 |
 | [etaf-video-studio](https://github.com/emacs-taf/etaf-video-studio) | 录制、非破坏性剪辑并导出软件教程视频 |
-| [etaf-browser](https://github.com/emacs-taf/etaf-browser) | 带地址栏与状态栏外壳的浏览器客户端，界面绘制在 ETAF 画布中 |
 | [etaf-algo-lab](https://github.com/emacs-taf/etaf-algo-lab) | 在 Emacs 内观看、操控并比较算法运行 |
 | [etaf-slides](https://github.com/emacs-taf/etaf-slides) | 将 Markdown 演示稿呈现为等比 16:9 幻灯片，带演讲者备注、总览与计时器 |
 | [etaf-solitaire](https://github.com/emacs-taf/etaf-solitaire) | Verdant：K+ Klondike 纸牌，支持撤销与重做 |
@@ -141,7 +141,7 @@
 ```text
 emacs-taf/
 ├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<19 个框架/扩展/手册包>
-├── apps/                     # 17 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
+├── apps/                     # 18 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
 ├── games/                    # 3 款游戏（已发布游戏各自投影 → emacs-taf/<game>）
 ├── scripts/                  # 共用构建、结构/API/文档门禁、影响面分析（refscope）、发布与媒体托管脚本
 ├── docs/                     # Monorepo 工具手册、生态架构规范与键盘导航契约

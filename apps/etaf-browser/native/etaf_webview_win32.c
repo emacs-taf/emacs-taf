@@ -1,0 +1,962 @@
+/* etaf_webview_win32.c --- Pure C COM Windows WebView2 backend (zero SDK headers)  -*- c-file-style: "linux" -*-
+
+   Hosts Microsoft Edge WebView2 inside `egfx''s pure native Win32 child `HWND'
+   (`EGFX_PLATFORM_WIN32' / `EGFX_GPU_NONE').  Requires zero external WebView2
+   SDK headers and zero bundled NuGet DLLs: loads `WebView2Loader.dll' if
+   present, otherwise locates the installed Edge WebView2 Runtime directly via
+   the official Windows Registry client key (`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}')
+   and invokes `CreateWebViewEnvironmentWithOptionsInternal'.
+
+   Copyright (C) 2026  ETAF contributors
+   SPDX-License-Identifier: GPL-3.0-or-later  */
+
+#ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef COBJMACROS
+#  define COBJMACROS
+#endif
+
+#include <windows.h>
+#include <objbase.h>
+#include <shlwapi.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "etaf_webview_internal.h"
+
+/* -------------------------------------------------------------------------
+   Minimal official WebView2 COM interface definitions (exact vtable order)
+   ------------------------------------------------------------------------- */
+
+typedef struct EventRegistrationToken { int64_t value; } EventRegistrationToken;
+
+typedef struct ICoreWebView2Environment ICoreWebView2Environment;
+typedef struct ICoreWebView2Controller  ICoreWebView2Controller;
+typedef struct ICoreWebView2            ICoreWebView2;
+typedef struct ICoreWebView2NavigationStartingEventArgs ICoreWebView2NavigationStartingEventArgs;
+typedef struct ICoreWebView2NavigationCompletedEventArgs ICoreWebView2NavigationCompletedEventArgs;
+typedef struct ICoreWebView2SourceChangedEventArgs ICoreWebView2SourceChangedEventArgs;
+typedef struct ICoreWebView2NewWindowRequestedEventArgs ICoreWebView2NewWindowRequestedEventArgs;
+typedef struct ICoreWebView2AcceleratorKeyPressedEventArgs ICoreWebView2AcceleratorKeyPressedEventArgs;
+
+/* Handler base: all WebView2 Invoke(sender/hr, arg) handlers share IUnknown + Invoke */
+typedef struct wv2_handler_env   wv2_handler_env_t;
+typedef struct wv2_handler_ctrl  wv2_handler_ctrl_t;
+typedef struct wv2_handler_ev    wv2_handler_ev_t;
+typedef struct wv2_handler_js    wv2_handler_js_t;
+
+typedef struct {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(ICoreWebView2Environment *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(ICoreWebView2Environment *);
+	ULONG   (STDMETHODCALLTYPE *Release)(ICoreWebView2Environment *);
+	HRESULT (STDMETHODCALLTYPE *CreateCoreWebView2Controller)(ICoreWebView2Environment *, HWND, void *);
+	HRESULT (STDMETHODCALLTYPE *CreateWebResourceResponse)(ICoreWebView2Environment *, void *, int, LPCWSTR, LPCWSTR, void **);
+	HRESULT (STDMETHODCALLTYPE *get_BrowserVersionString)(ICoreWebView2Environment *, LPWSTR *);
+} ICoreWebView2EnvironmentVtbl;
+struct ICoreWebView2Environment { const ICoreWebView2EnvironmentVtbl *lpVtbl; };
+
+typedef struct {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(ICoreWebView2Controller *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(ICoreWebView2Controller *);
+	ULONG   (STDMETHODCALLTYPE *Release)(ICoreWebView2Controller *);
+	HRESULT (STDMETHODCALLTYPE *get_IsVisible)(ICoreWebView2Controller *, BOOL *);
+	HRESULT (STDMETHODCALLTYPE *put_IsVisible)(ICoreWebView2Controller *, BOOL);
+	HRESULT (STDMETHODCALLTYPE *get_Bounds)(ICoreWebView2Controller *, RECT *);
+	HRESULT (STDMETHODCALLTYPE *put_Bounds)(ICoreWebView2Controller *, RECT);
+	HRESULT (STDMETHODCALLTYPE *get_ZoomFactor)(ICoreWebView2Controller *, double *);
+	HRESULT (STDMETHODCALLTYPE *put_ZoomFactor)(ICoreWebView2Controller *, double);
+	HRESULT (STDMETHODCALLTYPE *add_ZoomFactorChanged)(ICoreWebView2Controller *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_ZoomFactorChanged)(ICoreWebView2Controller *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *SetBoundsAndZoomFactor)(ICoreWebView2Controller *, RECT, double);
+	HRESULT (STDMETHODCALLTYPE *MoveFocus)(ICoreWebView2Controller *, int);
+	HRESULT (STDMETHODCALLTYPE *add_MoveFocusRequested)(ICoreWebView2Controller *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_MoveFocusRequested)(ICoreWebView2Controller *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_GotFocus)(ICoreWebView2Controller *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_GotFocus)(ICoreWebView2Controller *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_LostFocus)(ICoreWebView2Controller *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_LostFocus)(ICoreWebView2Controller *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_AcceleratorKeyPressed)(ICoreWebView2Controller *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_AcceleratorKeyPressed)(ICoreWebView2Controller *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *get_ParentWindow)(ICoreWebView2Controller *, HWND *);
+	HRESULT (STDMETHODCALLTYPE *put_ParentWindow)(ICoreWebView2Controller *, HWND);
+	HRESULT (STDMETHODCALLTYPE *NotifyParentWindowPositionChanged)(ICoreWebView2Controller *);
+	HRESULT (STDMETHODCALLTYPE *Close)(ICoreWebView2Controller *);
+	HRESULT (STDMETHODCALLTYPE *get_CoreWebView2)(ICoreWebView2Controller *, ICoreWebView2 **);
+} ICoreWebView2ControllerVtbl;
+struct ICoreWebView2Controller { const ICoreWebView2ControllerVtbl *lpVtbl; };
+
+typedef struct {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(ICoreWebView2 *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(ICoreWebView2 *);
+	ULONG   (STDMETHODCALLTYPE *Release)(ICoreWebView2 *);
+	HRESULT (STDMETHODCALLTYPE *get_Settings)(ICoreWebView2 *, void **);
+	HRESULT (STDMETHODCALLTYPE *get_Source)(ICoreWebView2 *, LPWSTR *);
+	HRESULT (STDMETHODCALLTYPE *Navigate)(ICoreWebView2 *, LPCWSTR);
+	HRESULT (STDMETHODCALLTYPE *NavigateToString)(ICoreWebView2 *, LPCWSTR);
+	HRESULT (STDMETHODCALLTYPE *add_NavigationStarting)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_NavigationStarting)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_ContentLoading)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_ContentLoading)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_SourceChanged)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_SourceChanged)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_HistoryChanged)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_HistoryChanged)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_NavigationCompleted)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_NavigationCompleted)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_FrameNavigationStarting)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_FrameNavigationStarting)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_FrameNavigationCompleted)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_FrameNavigationCompleted)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_ScriptDialogOpening)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_ScriptDialogOpening)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_PermissionRequested)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_PermissionRequested)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *add_ProcessFailed)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_ProcessFailed)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *AddScriptToExecuteOnDocumentCreated)(ICoreWebView2 *, LPCWSTR, void *);
+	HRESULT (STDMETHODCALLTYPE *RemoveScriptToExecuteOnDocumentCreated)(ICoreWebView2 *, LPCWSTR);
+	HRESULT (STDMETHODCALLTYPE *ExecuteScript)(ICoreWebView2 *, LPCWSTR, void *);
+	HRESULT (STDMETHODCALLTYPE *CapturePreview)(ICoreWebView2 *, int, void *, void *);
+	HRESULT (STDMETHODCALLTYPE *Reload)(ICoreWebView2 *);
+	HRESULT (STDMETHODCALLTYPE *PostWebMessageAsJson)(ICoreWebView2 *, LPCWSTR);
+	HRESULT (STDMETHODCALLTYPE *PostWebMessageAsString)(ICoreWebView2 *, LPCWSTR);
+	HRESULT (STDMETHODCALLTYPE *add_WebMessageReceived)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_WebMessageReceived)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *CallDevToolsProtocolMethod)(ICoreWebView2 *, LPCWSTR, LPCWSTR, void *);
+	HRESULT (STDMETHODCALLTYPE *get_BrowserProcessId)(ICoreWebView2 *, UINT32 *);
+	HRESULT (STDMETHODCALLTYPE *get_CanGoBack)(ICoreWebView2 *, BOOL *);
+	HRESULT (STDMETHODCALLTYPE *get_CanGoForward)(ICoreWebView2 *, BOOL *);
+	HRESULT (STDMETHODCALLTYPE *GoBack)(ICoreWebView2 *);
+	HRESULT (STDMETHODCALLTYPE *GoForward)(ICoreWebView2 *);
+	HRESULT (STDMETHODCALLTYPE *GetDevToolsProtocolEventReceiver)(ICoreWebView2 *, LPCWSTR, void **);
+	HRESULT (STDMETHODCALLTYPE *Stop)(ICoreWebView2 *);
+	HRESULT (STDMETHODCALLTYPE *add_NewWindowRequested)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_NewWindowRequested)(ICoreWebView2 *, EventRegistrationToken);
+	HRESULT (STDMETHODCALLTYPE *get_DocumentTitle)(ICoreWebView2 *, LPWSTR *);
+	HRESULT (STDMETHODCALLTYPE *add_DocumentTitleChanged)(ICoreWebView2 *, void *, EventRegistrationToken *);
+	HRESULT (STDMETHODCALLTYPE *remove_DocumentTitleChanged)(ICoreWebView2 *, EventRegistrationToken);
+} ICoreWebView2Vtbl;
+struct ICoreWebView2 { const ICoreWebView2Vtbl *lpVtbl; };
+
+typedef struct {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(ICoreWebView2NewWindowRequestedEventArgs *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(ICoreWebView2NewWindowRequestedEventArgs *);
+	ULONG   (STDMETHODCALLTYPE *Release)(ICoreWebView2NewWindowRequestedEventArgs *);
+	HRESULT (STDMETHODCALLTYPE *get_Uri)(ICoreWebView2NewWindowRequestedEventArgs *, LPWSTR *);
+	HRESULT (STDMETHODCALLTYPE *put_NewWindow)(ICoreWebView2NewWindowRequestedEventArgs *, ICoreWebView2 *);
+	HRESULT (STDMETHODCALLTYPE *get_NewWindow)(ICoreWebView2NewWindowRequestedEventArgs *, ICoreWebView2 **);
+	HRESULT (STDMETHODCALLTYPE *put_Handled)(ICoreWebView2NewWindowRequestedEventArgs *, BOOL);
+	HRESULT (STDMETHODCALLTYPE *get_Handled)(ICoreWebView2NewWindowRequestedEventArgs *, BOOL *);
+} ICoreWebView2NewWindowRequestedEventArgsVtbl;
+struct ICoreWebView2NewWindowRequestedEventArgs { const ICoreWebView2NewWindowRequestedEventArgsVtbl *lpVtbl; };
+
+typedef struct {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(ICoreWebView2AcceleratorKeyPressedEventArgs *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(ICoreWebView2AcceleratorKeyPressedEventArgs *);
+	ULONG   (STDMETHODCALLTYPE *Release)(ICoreWebView2AcceleratorKeyPressedEventArgs *);
+	HRESULT (STDMETHODCALLTYPE *get_KeyEventKind)(ICoreWebView2AcceleratorKeyPressedEventArgs *, int *);
+	HRESULT (STDMETHODCALLTYPE *get_VirtualKey)(ICoreWebView2AcceleratorKeyPressedEventArgs *, UINT *);
+	HRESULT (STDMETHODCALLTYPE *get_KeyEventLParam)(ICoreWebView2AcceleratorKeyPressedEventArgs *, INT *);
+	HRESULT (STDMETHODCALLTYPE *get_PhysicalKeyStatus)(ICoreWebView2AcceleratorKeyPressedEventArgs *, void *);
+	HRESULT (STDMETHODCALLTYPE *get_Handled)(ICoreWebView2AcceleratorKeyPressedEventArgs *, BOOL *);
+	HRESULT (STDMETHODCALLTYPE *put_Handled)(ICoreWebView2AcceleratorKeyPressedEventArgs *, BOOL);
+} ICoreWebView2AcceleratorKeyPressedEventArgsVtbl;
+struct ICoreWebView2AcceleratorKeyPressedEventArgs { const ICoreWebView2AcceleratorKeyPressedEventArgsVtbl *lpVtbl; };
+
+/* -------------------------------------------------------------------------
+   Runtime WebView2 discovery (WebView2Loader.dll or Edge Runtime Registry)
+   ------------------------------------------------------------------------- */
+
+typedef HRESULT (STDAPICALLTYPE *pfn_CreateEnvWithOptions)(
+	PCWSTR browserExecutableFolder, PCWSTR userDataFolder,
+	void *envOptions, void *envCreatedHandler);
+
+typedef HRESULT (STDAPICALLTYPE *pfn_CreateEnvInternal)(
+	BOOL isRuntime, int runtimeType, PCWSTR userDataFolder,
+	void *envOptions, void *envCreatedHandler);
+
+static bool                     g_wv2_probed = false;
+static bool                     g_wv2_ok = false;
+static HMODULE                  g_wv2_dll = NULL;
+static pfn_CreateEnvWithOptions g_wv2_create_loader = NULL;
+static pfn_CreateEnvInternal    g_wv2_create_internal = NULL;
+
+static bool
+wv2_try_embedded_from_key (HKEY root, const wchar_t *subkey)
+{
+	HKEY hkey = NULL;
+	if (RegOpenKeyExW(root, subkey, 0, KEY_READ, &hkey) != ERROR_SUCCESS)
+		return false;
+	wchar_t loc[MAX_PATH] = {0};
+	DWORD sz = sizeof loc;
+	LONG r = RegQueryValueExW(hkey, L"location", NULL, NULL, (LPBYTE) loc, &sz);
+	wchar_t ver[128] = {0};
+	DWORD vsz = sizeof ver;
+	LONG rv = RegQueryValueExW(hkey, L"pv", NULL, NULL, (LPBYTE) ver, &vsz);
+	RegCloseKey(hkey);
+	if (rv != ERROR_SUCCESS || !ver[0])
+		return false;
+
+	wchar_t dll_path[MAX_PATH * 2];
+#if defined(_M_ARM64) || defined(__aarch64__)
+	const wchar_t *arch = L"arm64";
+#elif defined(_WIN64)
+	const wchar_t *arch = L"x64";
+#else
+	const wchar_t *arch = L"x86";
+#endif
+	if (r == ERROR_SUCCESS && loc[0]) {
+		_snwprintf(dll_path, MAX_PATH * 2,
+		           L"%s\\%s\\EBWebView\\%s\\EmbeddedBrowserWebView.dll",
+		           loc, ver, arch);
+	} else {
+		wchar_t base[MAX_PATH] = {0};
+		if (!GetEnvironmentVariableW(L"ProgramFiles(x86)", base, MAX_PATH))
+			GetEnvironmentVariableW(L"ProgramFiles", base, MAX_PATH);
+		_snwprintf(dll_path, MAX_PATH * 2,
+		           L"%s\\Microsoft\\EdgeWebView\\Application\\%s\\EBWebView\\%s\\EmbeddedBrowserWebView.dll",
+		           base, ver, arch);
+	}
+	HMODULE h = LoadLibraryExW(dll_path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+	if (!h)
+		return false;
+	pfn_CreateEnvInternal fn = (pfn_CreateEnvInternal)
+		(void *) GetProcAddress(h, "CreateWebViewEnvironmentWithOptionsInternal");
+	if (!fn) {
+		FreeLibrary(h);
+		return false;
+	}
+	g_wv2_dll = h;
+	g_wv2_create_internal = fn;
+	return true;
+}
+
+static bool
+wv2_ensure_loaded (void)
+{
+	if (g_wv2_probed)
+		return g_wv2_ok;
+	g_wv2_probed = true;
+
+	HMODULE h = LoadLibraryW(L"WebView2Loader.dll");
+	if (h) {
+		pfn_CreateEnvWithOptions fn = (pfn_CreateEnvWithOptions)
+			(void *) GetProcAddress(h, "CreateCoreWebView2EnvironmentWithOptions");
+		if (fn) {
+			g_wv2_dll = h;
+			g_wv2_create_loader = fn;
+			g_wv2_ok = true;
+			return true;
+		}
+		FreeLibrary(h);
+	}
+
+	static const wchar_t *k_wow =
+		L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+	static const wchar_t *k_nat =
+		L"SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+	if (wv2_try_embedded_from_key(HKEY_LOCAL_MACHINE, k_wow)
+	    || wv2_try_embedded_from_key(HKEY_LOCAL_MACHINE, k_nat)
+	    || wv2_try_embedded_from_key(HKEY_CURRENT_USER, k_nat)) {
+		g_wv2_ok = true;
+		return true;
+	}
+	return false;
+}
+
+/* -------------------------------------------------------------------------
+   UTF-8 <-> UTF-16 helpers
+   ------------------------------------------------------------------------- */
+
+static wchar_t *
+utf8_to_wide (const char *s)
+{
+	if (!s) s = "";
+	int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+	if (n <= 0) return NULL;
+	wchar_t *w = malloc((size_t) n * sizeof(wchar_t));
+	if (!w) return NULL;
+	MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+	return w;
+}
+
+static char *
+wide_to_utf8 (const wchar_t *w)
+{
+	if (!w) w = L"";
+	int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+	if (n <= 0) {
+		char *e = malloc(1);
+		if (e) e[0] = '\0';
+		return e;
+	}
+	char *u = malloc((size_t) n);
+	if (!u) return NULL;
+	WideCharToMultiByte(CP_UTF8, 0, w, -1, u, n, NULL, NULL);
+	return u;
+}
+
+/* -------------------------------------------------------------------------
+   WebView2 instance & COM callback wrappers
+   ------------------------------------------------------------------------- */
+
+struct etaf_wv {
+	etaf_wv_callbacks_t        cbs;
+	void                      *cb_ctx;
+	HWND                       hwnd;
+	ICoreWebView2Environment  *env;
+	ICoreWebView2Controller   *ctrl;
+	ICoreWebView2             *view;
+	bool                       loading;
+	bool                       focused;
+	bool                       destroyed;
+	double                     pending_zoom;
+	char                      *pending_url;
+	char                      *pending_html;
+	int                        last_w;
+	int                        last_h;
+
+	/* Detached handler pointers cleared on destroy */
+	wv2_handler_env_t         *h_env;
+	wv2_handler_ctrl_t        *h_ctrl;
+	wv2_handler_ev_t          *h_evs[12];
+	int                        h_ev_count;
+};
+
+static void
+wv2_emit_nav (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view || !wv->cbs.on_nav_changed)
+		return;
+	LPWSTR wurl = NULL;
+	BOOL back = FALSE, fwd = FALSE;
+	wv->view->lpVtbl->get_Source(wv->view, &wurl);
+	wv->view->lpVtbl->get_CanGoBack(wv->view, &back);
+	wv->view->lpVtbl->get_CanGoForward(wv->view, &fwd);
+	char *url = wide_to_utf8(wurl);
+	if (wurl) CoTaskMemFree(wurl);
+	wv->cbs.on_nav_changed(
+		wv->cb_ctx, url ? url : "", wv->loading,
+		wv->loading ? 0.5 : 1.0, back != FALSE, fwd != FALSE);
+	free(url);
+}
+
+/* Generic COM handler helper (single Invoke method) */
+typedef HRESULT (STDMETHODCALLTYPE *wv2_ev_fn)(wv2_handler_ev_t *, void *, void *);
+typedef struct {
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+	ULONG   (STDMETHODCALLTYPE *AddRef)(void *);
+	ULONG   (STDMETHODCALLTYPE *Release)(void *);
+	HRESULT (STDMETHODCALLTYPE *Invoke)(void *, void *, void *);
+} wv2_generic_vtbl_t;
+
+struct wv2_handler_ev {
+	const wv2_generic_vtbl_t *lpVtbl;
+	LONG                      ref;
+	etaf_wv_t                *wv;
+	int                       kind;
+};
+
+struct wv2_handler_env {
+	const wv2_generic_vtbl_t *lpVtbl;
+	LONG                      ref;
+	etaf_wv_t                *wv;
+};
+
+struct wv2_handler_ctrl {
+	const wv2_generic_vtbl_t *lpVtbl;
+	LONG                      ref;
+	etaf_wv_t                *wv;
+};
+
+struct wv2_handler_js {
+	const wv2_generic_vtbl_t *lpVtbl;
+	LONG                      ref;
+	etaf_wv_t                *wv;
+	int64_t                   req_id;
+	bool                      is_find;
+};
+
+enum {
+	EV_NAV_START = 1,
+	EV_NAV_DONE  = 2,
+	EV_SRC_CHG   = 3,
+	EV_HIST_CHG  = 4,
+	EV_TITLE_CHG = 5,
+	EV_NEW_WIN   = 6,
+	EV_GOT_FOCUS = 7,
+	EV_LOST_FOC  = 8,
+	EV_ACCEL_KEY = 9
+};
+
+static HRESULT STDMETHODCALLTYPE
+gen_qi (void *self, REFIID riid, void **out)
+{
+	(void) riid;
+	if (!out) return E_POINTER;
+	*out = self;
+	((wv2_handler_ev_t *) self)->lpVtbl->AddRef(self);
+	return S_OK;
+}
+
+static ULONG STDMETHODCALLTYPE
+gen_addref (void *self)
+{
+	return (ULONG) InterlockedIncrement(&((wv2_handler_ev_t *) self)->ref);
+}
+
+static ULONG STDMETHODCALLTYPE
+gen_release (void *self)
+{
+	LONG r = InterlockedDecrement(&((wv2_handler_ev_t *) self)->ref);
+	if (r == 0)
+		free(self);
+	return (ULONG) r;
+}
+
+static HRESULT STDMETHODCALLTYPE
+ev_invoke (void *self, void *sender, void *args)
+{
+	(void) sender;
+	wv2_handler_ev_t *h = (wv2_handler_ev_t *) self;
+	etaf_wv_t *wv = h->wv;
+	if (!wv || wv->destroyed)
+		return S_OK;
+	switch (h->kind) {
+	case EV_NAV_START:
+		wv->loading = true;
+		wv2_emit_nav(wv);
+		break;
+	case EV_NAV_DONE:
+		wv->loading = false;
+		wv2_emit_nav(wv);
+		break;
+	case EV_SRC_CHG:
+	case EV_HIST_CHG:
+		wv2_emit_nav(wv);
+		break;
+	case EV_TITLE_CHG:
+		if (wv->view && wv->cbs.on_title_changed) {
+			LPWSTR wt = NULL;
+			wv->view->lpVtbl->get_DocumentTitle(wv->view, &wt);
+			char *t = wide_to_utf8(wt);
+			if (wt) CoTaskMemFree(wt);
+			wv->cbs.on_title_changed(wv->cb_ctx, t ? t : "");
+			free(t);
+		}
+		break;
+	case EV_NEW_WIN:
+		if (args) {
+			ICoreWebView2NewWindowRequestedEventArgs *ea =
+				(ICoreWebView2NewWindowRequestedEventArgs *) args;
+			LPWSTR wu = NULL;
+			if (SUCCEEDED(ea->lpVtbl->get_Uri(ea, &wu)) && wu) {
+				char *u = wide_to_utf8(wu);
+				CoTaskMemFree(wu);
+				if (u && u[0] && wv->cbs.on_new_window)
+					wv->cbs.on_new_window(wv->cb_ctx, u);
+				free(u);
+			}
+			ea->lpVtbl->put_Handled(ea, TRUE);
+		}
+		break;
+	case EV_GOT_FOCUS:
+		if (!wv->focused) {
+			wv->focused = true;
+			if (wv->cbs.on_focus_changed)
+				wv->cbs.on_focus_changed(wv->cb_ctx, true);
+		}
+		break;
+	case EV_LOST_FOC:
+		if (wv->focused) {
+			wv->focused = false;
+			if (wv->cbs.on_focus_changed)
+				wv->cbs.on_focus_changed(wv->cb_ctx, false);
+		}
+		break;
+	case EV_ACCEL_KEY:
+		if (args) {
+			ICoreWebView2AcceleratorKeyPressedEventArgs *ea =
+				(ICoreWebView2AcceleratorKeyPressedEventArgs *) args;
+			int kind = 0;
+			UINT vk = 0;
+			ea->lpVtbl->get_KeyEventKind(ea, &kind);
+			ea->lpVtbl->get_VirtualKey(ea, &vk);
+			/* 0 = KeyDown, 2 = SystemKeyDown */
+			if (kind == 0) {
+				bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+				bool alt  = (GetKeyState(VK_MENU) & 0x8000) != 0;
+				if ((vk == VK_ESCAPE && !ctrl && !alt)
+				    || (vk == 'G' && ctrl && !alt)) {
+					ea->lpVtbl->put_Handled(ea, TRUE);
+					HWND par = GetParent(wv->hwnd);
+					if (par)
+						SetFocus(par);
+				}
+			}
+		}
+		break;
+	default:
+		break;
+	}
+	return S_OK;
+}
+
+static const wv2_generic_vtbl_t g_ev_vtbl = {
+	gen_qi, gen_addref, gen_release, ev_invoke
+};
+
+static wv2_handler_ev_t *
+wv2_make_ev_handler (etaf_wv_t *wv, int kind)
+{
+	wv2_handler_ev_t *h = calloc(1, sizeof *h);
+	if (!h) return NULL;
+	h->lpVtbl = &g_ev_vtbl;
+	h->ref = 1;
+	h->wv = wv;
+	h->kind = kind;
+	if (wv->h_ev_count < 12)
+		wv->h_evs[wv->h_ev_count++] = h;
+	return h;
+}
+
+static HRESULT STDMETHODCALLTYPE
+js_invoke (void *self, void *hr_as_ptr, void *json_as_ptr)
+{
+	wv2_handler_js_t *h = (wv2_handler_js_t *) self;
+	HRESULT hr = (HRESULT) (intptr_t) hr_as_ptr;
+	LPCWSTR json = (LPCWSTR) json_as_ptr;
+	etaf_wv_t *wv = h->wv;
+	if (wv && !wv->destroyed) {
+		char *u = wide_to_utf8(json);
+		if (h->is_find) {
+			bool found = SUCCEEDED(hr) && u && strcmp(u, "true") == 0;
+			if (wv->cbs.on_find_result)
+				wv->cbs.on_find_result(wv->cb_ctx, found, found ? 1 : 0);
+		} else if (wv->cbs.on_js_result) {
+			wv->cbs.on_js_result(wv->cb_ctx, h->req_id, SUCCEEDED(hr), u ? u : "");
+		}
+		free(u);
+	}
+	return S_OK;
+}
+
+static const wv2_generic_vtbl_t g_js_vtbl = {
+	gen_qi, gen_addref, gen_release, js_invoke
+};
+
+static HRESULT STDMETHODCALLTYPE
+ctrl_invoke (void *self, void *hr_as_ptr, void *ctrl_ptr)
+{
+	wv2_handler_ctrl_t *h = (wv2_handler_ctrl_t *) self;
+	HRESULT hr = (HRESULT) (intptr_t) hr_as_ptr;
+	ICoreWebView2Controller *ctrl = (ICoreWebView2Controller *) ctrl_ptr;
+	etaf_wv_t *wv = h->wv;
+	if (!wv || wv->destroyed || FAILED(hr) || !ctrl)
+		return S_OK;
+
+	wv->ctrl = ctrl;
+	ctrl->lpVtbl->AddRef(ctrl);
+	ctrl->lpVtbl->get_CoreWebView2(ctrl, &wv->view);
+
+	RECT r = { 0, 0, wv->last_w > 0 ? wv->last_w : 640, wv->last_h > 0 ? wv->last_h : 480 };
+	GetClientRect(wv->hwnd, &r);
+	ctrl->lpVtbl->put_Bounds(ctrl, r);
+	ctrl->lpVtbl->put_IsVisible(ctrl, TRUE);
+	if (wv->pending_zoom > 0.0)
+		ctrl->lpVtbl->put_ZoomFactor(ctrl, wv->pending_zoom);
+
+	EventRegistrationToken tok;
+#define WV2_REG_CTRL(method, kind)                                     \
+	do {                                                           \
+		wv2_handler_ev_t *_eh = wv2_make_ev_handler(wv, kind); \
+		if (_eh) {                                             \
+			ctrl->lpVtbl->method(ctrl, _eh, &tok);         \
+			_eh->lpVtbl->Release(_eh);                     \
+		}                                                      \
+	} while (0)
+	WV2_REG_CTRL(add_GotFocus, EV_GOT_FOCUS);
+	WV2_REG_CTRL(add_LostFocus, EV_LOST_FOC);
+	WV2_REG_CTRL(add_AcceleratorKeyPressed, EV_ACCEL_KEY);
+#undef WV2_REG_CTRL
+
+	if (wv->view) {
+#define WV2_REG_VIEW(method, kind)                                     \
+	do {                                                           \
+		wv2_handler_ev_t *_eh = wv2_make_ev_handler(wv, kind); \
+		if (_eh) {                                             \
+			wv->view->lpVtbl->method(wv->view, _eh, &tok); \
+			_eh->lpVtbl->Release(_eh);                     \
+		}                                                      \
+	} while (0)
+		WV2_REG_VIEW(add_NavigationStarting, EV_NAV_START);
+		WV2_REG_VIEW(add_NavigationCompleted, EV_NAV_DONE);
+		WV2_REG_VIEW(add_SourceChanged, EV_SRC_CHG);
+		WV2_REG_VIEW(add_HistoryChanged, EV_HIST_CHG);
+		WV2_REG_VIEW(add_DocumentTitleChanged, EV_TITLE_CHG);
+		WV2_REG_VIEW(add_NewWindowRequested, EV_NEW_WIN);
+#undef WV2_REG_VIEW
+
+		if (wv->pending_url) {
+			etaf_wv_load_url(wv, wv->pending_url);
+			free(wv->pending_url);
+			wv->pending_url = NULL;
+		} else if (wv->pending_html) {
+			etaf_wv_load_html(wv, wv->pending_html, NULL);
+			free(wv->pending_html);
+			wv->pending_html = NULL;
+		}
+	}
+	return S_OK;
+}
+
+static const wv2_generic_vtbl_t g_ctrl_vtbl = {
+	gen_qi, gen_addref, gen_release, ctrl_invoke
+};
+
+static HRESULT STDMETHODCALLTYPE
+env_invoke (void *self, void *hr_as_ptr, void *env_ptr)
+{
+	wv2_handler_env_t *h = (wv2_handler_env_t *) self;
+	HRESULT hr = (HRESULT) (intptr_t) hr_as_ptr;
+	ICoreWebView2Environment *env = (ICoreWebView2Environment *) env_ptr;
+	etaf_wv_t *wv = h->wv;
+	if (!wv || wv->destroyed || FAILED(hr) || !env)
+		return S_OK;
+
+	wv->env = env;
+	env->lpVtbl->AddRef(env);
+
+	wv2_handler_ctrl_t *ch = calloc(1, sizeof *ch);
+	if (!ch)
+		return E_OUTOFMEMORY;
+	ch->lpVtbl = &g_ctrl_vtbl;
+	ch->ref = 1;
+	ch->wv = wv;
+	wv->h_ctrl = ch;
+	env->lpVtbl->CreateCoreWebView2Controller(env, wv->hwnd, ch);
+	ch->lpVtbl->Release(ch);
+	return S_OK;
+}
+
+static const wv2_generic_vtbl_t g_env_vtbl = {
+	gen_qi, gen_addref, gen_release, env_invoke
+};
+
+/* -------------------------------------------------------------------------
+   Public C backend implementation
+   ------------------------------------------------------------------------- */
+
+bool
+etaf_wv_backend_available (void)
+{
+	return wv2_ensure_loaded();
+}
+
+const char *
+etaf_wv_backend_name (void)
+{
+	return wv2_ensure_loaded() ? "webview2" : "unsupported";
+}
+
+etaf_wv_t *
+etaf_wv_create (const egfx_raw_window_handle_t *raw,
+                const char *profile_dir,
+                const etaf_wv_callbacks_t *cbs,
+                void *cb_ctx)
+{
+	if (!raw || raw->platform != EGFX_PLATFORM_WIN32 || !raw->handle.win32.hwnd)
+		return NULL;
+	if (!wv2_ensure_loaded())
+		return NULL;
+
+	CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+
+	etaf_wv_t *wv = calloc(1, sizeof *wv);
+	if (!wv)
+		return NULL;
+	if (cbs)
+		wv->cbs = *cbs;
+	wv->cb_ctx = cb_ctx;
+	wv->hwnd = (HWND) raw->handle.win32.hwnd;
+
+	wv2_handler_env_t *eh = calloc(1, sizeof *eh);
+	if (!eh) {
+		free(wv);
+		return NULL;
+	}
+	eh->lpVtbl = &g_env_vtbl;
+	eh->ref = 1;
+	eh->wv = wv;
+	wv->h_env = eh;
+
+	wchar_t *wprof = (profile_dir && profile_dir[0]) ? utf8_to_wide(profile_dir) : NULL;
+	HRESULT hr = E_FAIL;
+	if (g_wv2_create_loader)
+		hr = g_wv2_create_loader(NULL, wprof, NULL, eh);
+	else if (g_wv2_create_internal)
+		hr = g_wv2_create_internal(TRUE, 0, wprof, NULL, eh);
+	free(wprof);
+	eh->lpVtbl->Release(eh);
+
+	if (FAILED(hr)) {
+		wv->destroyed = true;
+		free(wv);
+		return NULL;
+	}
+	return wv;
+}
+
+void
+etaf_wv_resize (etaf_wv_t *wv, int phys_w, int phys_h, double scale)
+{
+	(void) scale;
+	if (!wv || wv->destroyed)
+		return;
+	wv->last_w = phys_w;
+	wv->last_h = phys_h;
+	if (wv->ctrl) {
+		RECT r = { 0, 0, phys_w > 0 ? phys_w : 1, phys_h > 0 ? phys_h : 1 };
+		wv->ctrl->lpVtbl->put_Bounds(wv->ctrl, r);
+		wv->ctrl->lpVtbl->NotifyParentWindowPositionChanged(wv->ctrl);
+	}
+}
+
+void
+etaf_wv_destroy (etaf_wv_t *wv)
+{
+	if (!wv)
+		return;
+	wv->destroyed = true;
+	if (wv->h_env)  wv->h_env->wv = NULL;
+	if (wv->h_ctrl) wv->h_ctrl->wv = NULL;
+	for (int i = 0; i < wv->h_ev_count; i++) {
+		if (wv->h_evs[i])
+			wv->h_evs[i]->wv = NULL;
+	}
+	if (wv->view) {
+		wv->view->lpVtbl->Stop(wv->view);
+		wv->view->lpVtbl->Release(wv->view);
+		wv->view = NULL;
+	}
+	if (wv->ctrl) {
+		wv->ctrl->lpVtbl->Close(wv->ctrl);
+		wv->ctrl->lpVtbl->Release(wv->ctrl);
+		wv->ctrl = NULL;
+	}
+	if (wv->env) {
+		wv->env->lpVtbl->Release(wv->env);
+		wv->env = NULL;
+	}
+	free(wv->pending_url);
+	free(wv->pending_html);
+	free(wv);
+}
+
+bool
+etaf_wv_load_url (etaf_wv_t *wv, const char *url)
+{
+	if (!wv || wv->destroyed || !url || !url[0])
+		return false;
+	if (!wv->view) {
+		free(wv->pending_url);
+		wv->pending_url = _strdup(url);
+		return true;
+	}
+	wchar_t *w = utf8_to_wide(url);
+	if (!w) return false;
+	HRESULT hr = wv->view->lpVtbl->Navigate(wv->view, w);
+	free(w);
+	return SUCCEEDED(hr);
+}
+
+bool
+etaf_wv_load_html (etaf_wv_t *wv, const char *html, const char *base_url)
+{
+	(void) base_url;
+	if (!wv || wv->destroyed || !html)
+		return false;
+	if (!wv->view) {
+		free(wv->pending_html);
+		wv->pending_html = _strdup(html);
+		return true;
+	}
+	wchar_t *w = utf8_to_wide(html);
+	if (!w) return false;
+	HRESULT hr = wv->view->lpVtbl->NavigateToString(wv->view, w);
+	free(w);
+	return SUCCEEDED(hr);
+}
+
+bool etaf_wv_go_back (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view) return false;
+	return SUCCEEDED(wv->view->lpVtbl->GoBack(wv->view));
+}
+
+bool etaf_wv_go_forward (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view) return false;
+	return SUCCEEDED(wv->view->lpVtbl->GoForward(wv->view));
+}
+
+bool etaf_wv_reload (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view) return false;
+	return SUCCEEDED(wv->view->lpVtbl->Reload(wv->view));
+}
+
+bool etaf_wv_stop (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view) return false;
+	return SUCCEEDED(wv->view->lpVtbl->Stop(wv->view));
+}
+
+bool etaf_wv_set_zoom (etaf_wv_t *wv, double zoom)
+{
+	if (!wv || wv->destroyed) return false;
+	if (zoom < 0.25) zoom = 0.25;
+	if (zoom > 5.0)  zoom = 5.0;
+	wv->pending_zoom = zoom;
+	if (!wv->ctrl) return true;
+	return SUCCEEDED(wv->ctrl->lpVtbl->put_ZoomFactor(wv->ctrl, zoom));
+}
+
+double etaf_wv_get_zoom (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed) return 1.0;
+	if (!wv->ctrl) return wv->pending_zoom > 0.0 ? wv->pending_zoom : 1.0;
+	double z = 1.0;
+	wv->ctrl->lpVtbl->get_ZoomFactor(wv->ctrl, &z);
+	return z;
+}
+
+static bool
+wv2_exec_js_internal (etaf_wv_t *wv, int64_t req_id, const char *script, bool is_find)
+{
+	if (!wv || wv->destroyed || !wv->view || !script)
+		return false;
+	wchar_t *w = utf8_to_wide(script);
+	if (!w) return false;
+	wv2_handler_js_t *h = calloc(1, sizeof *h);
+	if (!h) { free(w); return false; }
+	h->lpVtbl = &g_js_vtbl;
+	h->ref = 1;
+	h->wv = wv;
+	h->req_id = req_id;
+	h->is_find = is_find;
+	HRESULT hr = wv->view->lpVtbl->ExecuteScript(wv->view, w, h);
+	h->lpVtbl->Release(h);
+	free(w);
+	return SUCCEEDED(hr);
+}
+
+bool etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
+{
+	return wv2_exec_js_internal(wv, req_id, script, false);
+}
+
+bool etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_sensitive)
+{
+	if (!wv || wv->destroyed || !wv->view || !query)
+		return false;
+	if (!query[0])
+		return etaf_wv_find_clear(wv);
+	/* Escape query into a safe JS string literal and call window.find(). */
+	size_t n = strlen(query);
+	size_t cap = n * 6 + 128;
+	char *js = malloc(cap);
+	if (!js) return false;
+	size_t pos = (size_t) snprintf(js, cap, "window.find(\"");
+	for (size_t i = 0; i < n && pos + 8 < cap; i++) {
+		unsigned char c = (unsigned char) query[i];
+		if (c == '\\' || c == '"') {
+			js[pos++] = '\\';
+			js[pos++] = (char) c;
+		} else if (c < 0x20) {
+			pos += (size_t) snprintf(js + pos, cap - pos, "\\u%04x", c);
+		} else {
+			js[pos++] = (char) c;
+		}
+	}
+	snprintf(js + pos, cap - pos, "\",%s,%s,true,false,true,false)",
+	         case_sensitive ? "true" : "false",
+	         backward ? "true" : "false");
+	bool ok = wv2_exec_js_internal(wv, 0, js, true);
+	free(js);
+	return ok;
+}
+
+bool etaf_wv_find_clear (etaf_wv_t *wv)
+{
+	return wv2_exec_js_internal(
+		wv, 0,
+		"try{var s=window.getSelection();if(s)s.removeAllRanges();}catch(e){}",
+		false);
+}
+
+bool etaf_wv_focus (etaf_wv_t *wv, bool focus_web)
+{
+	if (!wv || wv->destroyed) return false;
+	if (focus_web) {
+		if (wv->ctrl)
+			return SUCCEEDED(wv->ctrl->lpVtbl->MoveFocus(wv->ctrl, 0));
+		return false;
+	}
+	HWND par = GetParent(wv->hwnd);
+	if (par) {
+		SetFocus(par);
+		return true;
+	}
+	return false;
+}
+
+bool etaf_wv_is_focused (etaf_wv_t *wv)
+{
+	return wv && !wv->destroyed && wv->focused;
+}
+
+char *etaf_wv_copy_url (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view)
+		return wide_to_utf8(L"");
+	LPWSTR wu = NULL;
+	wv->view->lpVtbl->get_Source(wv->view, &wu);
+	char *u = wide_to_utf8(wu);
+	if (wu) CoTaskMemFree(wu);
+	return u;
+}
+
+char *etaf_wv_copy_title (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view)
+		return wide_to_utf8(L"");
+	LPWSTR wt = NULL;
+	wv->view->lpVtbl->get_DocumentTitle(wv->view, &wt);
+	char *t = wide_to_utf8(wt);
+	if (wt) CoTaskMemFree(wt);
+	return t;
+}
+
+bool etaf_wv_is_loading (etaf_wv_t *wv) { return wv && !wv->destroyed && wv->loading; }
+
+bool etaf_wv_can_go_back (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view) return false;
+	BOOL b = FALSE;
+	wv->view->lpVtbl->get_CanGoBack(wv->view, &b);
+	return b != FALSE;
+}
+
+bool etaf_wv_can_go_forward (etaf_wv_t *wv)
+{
+	if (!wv || wv->destroyed || !wv->view) return false;
+	BOOL b = FALSE;
+	wv->view->lpVtbl->get_CanGoForward(wv->view, &b);
+	return b != FALSE;
+}

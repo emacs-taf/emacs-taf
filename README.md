@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 39 packages in the ecosystem. Packages are organized into three layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 2 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `apps/` (16 applications plus 1 incubating) and `games/` (2 games plus 1 incubating), where published products project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into three layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 2 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `apps/` (16 applications plus 2 incubating) and `games/` (2 games plus 1 incubating), where published products project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -102,8 +102,9 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-web](apps/etaf-web) | Web article reader: compiles HTML to `etaf-md` intermediate language with local caching | etaf, etaf-ui, etaf-doc, etaf-md |
 | [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | Personal agenda: daily log, year/month/week calendar, tasks, projects, habits and monthly review on SQLite | etaf, etaf-ui, etaf-db |
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui |
+| [etaf-browser](apps/etaf-browser) | Minimalist cross-platform native WebView browser on egfx pure native containers (incubating) | egfx |
 
-> **Archive status:** `etaf-agenda`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
+> **Archive status:** `etaf-agenda`, `etaf-browser`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 
 ### Games (`games/`)
 
@@ -115,7 +116,7 @@ Games build on [etaf-gamekit](core/packages/etaf-gamekit) or pure ETAF UI and ke
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | Chu He: xiangqi (Chinese chess) against the computer or hot-seat | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | Balatro-inspired text deck-building and scoring roguelike (incubating) | Pure Elisp |
 
-> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `egfx`, `etaf-balatro`, `etaf-devtools`, `etaf-island`.
+> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `egfx`, `etaf-balatro`, `etaf-browser`, `etaf-devtools`, `etaf-island`.
 <!-- END:GENERATED:root-packages-en -->
 
 For gamekit development tests, install the required engine backend or run `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11` before `make -C core/packages/etaf-gamekit check`.
@@ -128,7 +129,6 @@ These companion repositories build on the ETAF framework through published packa
 | --- | --- |
 | [etaf-pi](https://github.com/emacs-taf/etaf-pi) | Native Pi agent client: streamed conversations, tool output, session recovery and multiline input |
 | [etaf-video-studio](https://github.com/emacs-taf/etaf-video-studio) | Record, edit and publish software tutorials with non-destructive timelines and background export |
-| [etaf-browser](https://github.com/emacs-taf/etaf-browser) | Browser client with an address and status shell rendered on the ETAF canvas |
 | [etaf-algo-lab](https://github.com/emacs-taf/etaf-algo-lab) | Learn algorithms by watching, steering and comparing them inside Emacs |
 | [etaf-slides](https://github.com/emacs-taf/etaf-slides) | Present a Markdown deck as aspect-preserving 16:9 slides with speaker notes, overview and timer |
 | [etaf-solitaire](https://github.com/emacs-taf/etaf-solitaire) | Verdant: K+ Klondike solitaire with undo and redo |
@@ -141,7 +141,7 @@ These companion repositories build on the ETAF framework through published packa
 ```text
 emacs-taf/
 ├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<19 core/ext/manual pkgs>
-├── apps/                     # 17 end-user applications (published apps project individually → emacs-taf/<app>)
+├── apps/                     # 18 end-user applications (published apps project individually → emacs-taf/<app>)
 ├── games/                    # 3 games (published games project individually → emacs-taf/<game>)
 ├── scripts/                  # Shared build, structure/API/doc checks, refscope, release and media publishing tools
 ├── docs/                     # Monorepo tool manual, ecosystem architecture and keyboard navigation contracts
