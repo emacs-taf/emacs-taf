@@ -87,12 +87,13 @@ of its siblings, and the guide a line-drawing caller puts before its label."
       (walk items 0 t ""))))
 
 (etaf-define-component etaf-tree
-    (&key items expanded on-toggle on-select lines)
+    (&key items expanded on-toggle on-select lines numbered)
   "Render a controlled TREE with nested :children item plists.
 EXPANDED is a caller-owned list of open keys; callbacks receive a key or the
 next expanded key list.  LINES draws box-drawing guides instead of disclosure
 arrows; a tree without callbacks is static and draws plain labels, so a
-document can show a directory without adding tab stops."
+document can show a directory without adding tab stops.
+NUMBERED non-nil opts interactive tree rows into active-region `1'..`9' reuse."
   :validate
   (progn
     (etaf-check-prop :items items (and (proper-list-p items) items)
@@ -102,6 +103,8 @@ document can show a directory without adding tab stops."
     (etaf-check-prop :on-select on-select (or (null on-select) (functionp on-select))
                      "a function or nil" 'etaf-tree)
     (etaf-check-prop :lines lines (or (null lines) (eq lines t))
+                     "a boolean" 'etaf-tree)
+    (etaf-check-prop :numbered numbered (booleanp numbered)
                      "a boolean" 'etaf-tree))
   :render
   (let* ((expanded (etaf-ui--reactive-value expanded))
@@ -138,6 +141,8 @@ document can show a directory without adding tab stops."
                  (etaf-view (etaf-label :text caption :variant 'default))
                (etaf-view
                 (etaf-button :label caption :variant 'ghost :aria-selected (and open t)
+                             :ref (when numbered (intern (format "etaf-tree-%s" key)))
+                             :number-item (and numbered t)
                              :aria-label (plist-get entry :label)
                              :aria-expanded (and branch (if open t 'false))
                              ;; Right opens and left closes a branch in place.
@@ -345,9 +350,7 @@ Returns `(:image DESCRIPTOR :columns COLS :rows ROWS)' on graphical displays
 with SVG support so the code renders with exact 1:1 module geometry, crisp
 edges and viewport-bounded height regardless of locale `char-width' or font
 line spacing."
-  (when (and (display-graphic-p)
-             (fboundp 'image-type-available-p)
-             (image-type-available-p 'svg))
+  (when (plist-get (etaf-display-capabilities) :svg)
     (when-let* ((matrix (etaf-ui--qr-code-matrix code)))
       (let* ((min-r (plist-get matrix :min-r))
              (max-r (plist-get matrix :max-r))

@@ -84,14 +84,14 @@
 ;;
 ;; Function: etaf-weread-session (&optional buffer)
 ;;;###autoload (autoload 'etaf-weread-session "etaf-weread" nil nil)
-;; Return the reader session mounted in BUFFER-OR-NAME, or nil.
-;; BUFFER-OR-NAME defaults to the current buffer.  `etaf-weread-open` records
+;; Return the reader session mounted in BUFFER, or nil.
+;; BUFFER defaults to the current buffer.  `etaf-weread-open` records
 ;; its session through `etaf-app-open`, and a host that mounts
 ;; `etaf-weread-view` records it when the View mounts, so a command or a host
 ;; finds the reader it acts on; a buffer without a mounted reader returns nil.
 ;;
 ;; Function: etaf-weread-view (&optional model)
-;;;###autoload (autoload 'etaf-weread-view "etaf-weread" nil t)
+;;;###autoload (autoload 'etaf-weread-view "etaf-weread" nil nil)
 ;; Return the reader View for MODEL, defaulting to a new session.
 ;; Use it to embed the reader in your own `etaf-mount' call, for example inside
 ;; a tab or a larger layout; `etaf-weread-open' is the shortcut that also owns
@@ -308,7 +308,7 @@
 ;; `:muted', `:dim', `:accent', `:accent-soft', `:gold', `:ok', `:warn',
 ;; `:danger', `:danger-bg', `:info', `:selected', `:meter', `:cover' or
 ;; `:quote'; an unknown KEY signals `etaf-weread-error'.  Views use it to stay
-;; readable in both palettes.
+;; readable in all palettes.
 ;;
 ;; Function: etaf-weread-theme-defaults (&optional mode)
 ;; Return the `:ui-*' theme defaults of MODE as a property plist.
@@ -316,12 +316,12 @@
 ;; subtree, so buttons, inputs and progress meters follow the same palette.
 ;;
 ;; Function: etaf-weread-cycle-theme (app)
-;;;###autoload (autoload 'etaf-weread-cycle-theme "etaf-weread" nil t)
+;;;###autoload (autoload 'etaf-weread-cycle-theme "etaf-weread" nil nil)
 ;; Switch APP to the next appearance and return it.
 ;; The order is `dark', `light' then `sepia', and the choice is stored in
-;; `etaf-weread-settings-file'.  The session's `:theme' value is updated so a
-;; mounted view repaints; replacing the view of an already mounted buffer is
-;; the caller's job, which is what the reader's T key does.
+;; `etaf-weread-settings-file'.  Updating the reactive theme mode cell and the
+;; session's `:theme' repaints mounted views automatically without replacing
+;; the view, which is what the reader's `T' key invokes.
 ;;
 ;; Function: etaf-weread-make-client (&key backend-directory node-program timeout)
 ;; Return a client that calls the backend in BACKEND-DIRECTORY.

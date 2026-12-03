@@ -136,27 +136,27 @@ The title color of the active window.
 
 **Semantics.** The title surface reads the active or inactive key from a retained Host property, so a focus change repaints the title's tone without re-rendering the bar.
 
-#### Component: etaf-edge-panel (&key title status variant focus width ref)
+#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref region-id region-key)
 
 Render a panel whose TITLE sits on the panel's top rule.
 
-**Parameters.** STATUS, when given, is painted at the right end of the same rule; VARIANT defaults to `default`, and `flat` drops the surface and keeps the rule; FOCUS paints the rule and the title in the accent ink; WIDTH and REF are the usual parameters.
+**Parameters.** TITLE is an optional string painted on the top rule (default nil); STATUS, when given, is painted at the right end of the same rule; VARIANT defaults to `default`, and `flat` drops the surface while keeping the rule; FOCUS is an optional boolean painting the rule in the accent colour; ACCENT is an optional colour string painting both the rule and the title in one colour (default nil); BACKGROUND is an optional colour string overriding the panel surface when `:variant` is not `flat` (default nil); WIDTH is a Host length defaulting to `stretch`; MARGIN-TOP is an optional Host length giving the top margin above the panel (default nil); REF is an optional Host reference (default nil); REGION-ID and REGION-KEY optionally bind the top rule to a declared `:region`, rendering its reactive region badge and active/flash rule colour.
 
 **Returns.** An ETAF Component.
 
-**Semantics.** The title occupies the cell the rule would take, so the panel names itself without spending a row; the status shares that same row's right end, which is denser than a panel with its own title bar.
+**Semantics.** The title occupies the cell the rule would take, so the panel names itself without spending a row; the status shares that same row's right end, which is denser than a panel with its own title bar. The default slot is the body under the title row.
 
 **See also.** `etaf-edge-tabs`, `etaf-underline-field`, `etaf-window`.
 
-#### Component: etaf-edge-tabs (&key items active on-change width ref)
+#### Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
 
 Render ITEMS as tabs set into the panel's top rule.
 
-**Parameters.** ITEMS are plists with a unique `:key` and a nonempty `:label`; ACTIVE is the selected key and may be a ref; ON-CHANGE receives the key of a pressed tab; WIDTH and REF are the usual parameters.
+**Parameters.** ITEMS are plists with a unique `:key` and a string `:label`; ACTIVE is the required selected key present in ITEMS; ON-CHANGE is a function `(key)` called when a tab is pressed or activated; ACCENT is an optional colour string overriding the frame rule and the active tab fill (default nil); WIDTH is a Host length defaulting to `stretch`; MARGIN-TOP is an optional Host length giving the top margin above the panel (default nil); REF is an optional Host reference (default nil).
 
 **Returns.** An ETAF Component.
 
-**Semantics.** The rule runs across the whole tab row, so the labels sit on the pane's edge instead of on a strip above it. The chosen tab takes the accent ink and a bold weight while the others stay muted; the rule never breaks for a tab, so the whole still reads as one frame.
+**Semantics.** The rule runs across the whole tab row, so the labels sit on the pane's edge instead of on a strip above it, with the body in the default slot. The chosen tab takes the accent fill, legible ink and a bold weight while the others stay muted; the rule never breaks for a tab, so the whole still reads as one frame.
 
 **See also.** `etaf-edge-panel`, `etaf-tabs`.
 

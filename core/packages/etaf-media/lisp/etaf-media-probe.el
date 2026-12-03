@@ -82,38 +82,39 @@ Larger GIFs still scan until the second frame to classify as `animation'.")
 (defun etaf-media--svg-header (path)
   "Return SVG pixel size `(WIDTH . HEIGHT)' from PATH's header, or nil."
   (when (and (stringp path) (file-readable-p path))
-    (ignore-errors
-      (with-temp-buffer
-        (set-buffer-multibyte nil)
-        (insert-file-contents-literally path nil 0 4096)
-        (goto-char (point-min))
-        (let ((case-fold-search t))
-          (when (re-search-forward "<svg\\b[^>]*>" nil t)
-            (let* ((tag (match-string-no-properties 0))
-                   (width (and (string-match
-                                "\\bwidth=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
+    (condition-case nil
+        (with-temp-buffer
+          (set-buffer-multibyte nil)
+          (insert-file-contents-literally path nil 0 4096)
+          (goto-char (point-min))
+          (let ((case-fold-search t))
+            (when (re-search-forward "<svg\\b[^>]*>" nil t)
+              (let* ((tag (match-string-no-properties 0))
+                     (width (and (string-match
+                                  "\\bwidth=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
+                                  tag)
+                                 (string-to-number (match-string 1 tag))))
+                     (height (and (string-match
+                                   "\\bheight=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
+                                   tag)
+                                  (string-to-number (match-string 1 tag))))
+                     (vb (when (string-match
+                                "\\bviewbox=[\"'][ \t]*[-+0-9.eE]+[ \t,]+[-+0-9.eE]+[ \t,]+\\([0-9.eE]+\\)[ \t,]+\\([0-9.eE]+\\)[ \t]*[\"']"
                                 tag)
-                               (string-to-number (match-string 1 tag))))
-                   (height (and (string-match
-                                 "\\bheight=[\"']\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:px\\)?[\"']"
-                                 tag)
-                                (string-to-number (match-string 1 tag))))
-                   (vb (when (string-match
-                              "\\bviewbox=[\"'][ \t]*[-+0-9.eE]+[ \t,]+[-+0-9.eE]+[ \t,]+\\([0-9.eE]+\\)[ \t,]+\\([0-9.eE]+\\)[ \t]*[\"']"
-                              tag)
-                         (cons (string-to-number (match-string 1 tag))
-                               (string-to-number (match-string 2 tag)))))
-                   (vb-w (and vb (> (car vb) 0) (car vb)))
-                   (vb-h (and vb (> (cdr vb) 0) (cdr vb))))
-              (cond
-               ((and width height (> width 0) (> height 0))
-                (cons (round width) (round height)))
-               ((and width (> width 0) vb-w vb-h)
-                (cons (round width) (round (* vb-h (/ (float width) vb-w)))))
-               ((and height (> height 0) vb-w vb-h)
-                (cons (round (* vb-w (/ (float height) vb-h))) (round height)))
-               ((and vb-w vb-h)
-                (cons (round vb-w) (round vb-h)))))))))))
+                           (cons (string-to-number (match-string 1 tag))
+                                 (string-to-number (match-string 2 tag)))))
+                     (vb-w (and vb (> (car vb) 0) (car vb)))
+                     (vb-h (and vb (> (cdr vb) 0) (cdr vb))))
+                (cond
+                 ((and width height (> width 0) (> height 0))
+                  (cons (round width) (round height)))
+                 ((and width (> width 0) vb-w vb-h)
+                  (cons (round width) (round (* vb-h (/ (float width) vb-w)))))
+                 ((and height (> height 0) vb-w vb-h)
+                  (cons (round (* vb-w (/ (float height) vb-h))) (round height)))
+                 ((and vb-w vb-h)
+                  (cons (round vb-w) (round vb-h))))))))
+      (file-error nil))))
 
 (defun etaf-media--scan-gif-buffer (size stop-after-two)
   "Parse GIF dimensions, frame count, delays and alpha in current unibyte buffer.
@@ -208,11 +209,12 @@ scanning as soon as two image frames are observed."
 (defun etaf-media--scan-gif-file (path)
   "Scan local GIF file PATH completely for exact frame count, delays and alpha."
   (when (and (stringp path) (file-readable-p path) (not (file-directory-p path)))
-    (ignore-errors
-      (with-temp-buffer
-        (set-buffer-multibyte nil)
-        (insert-file-contents-literally path)
-        (etaf-media--scan-gif-buffer (buffer-size) nil)))))
+    (condition-case nil
+        (with-temp-buffer
+          (set-buffer-multibyte nil)
+          (insert-file-contents-literally path)
+          (etaf-media--scan-gif-buffer (buffer-size) nil))
+      (file-error nil))))
 
 (defun etaf-media--scan-png-buffer (size)
   "Parse PNG width, height and optional APNG `acTL' chunk in current buffer.
@@ -334,23 +336,28 @@ SIZE is the unibyte buffer size in bytes."
                  (is-gif (* 512 1024))
                  (t 65536)))
                (parsed
-                (ignore-errors
-                  (with-temp-buffer
-                    (set-buffer-multibyte nil)
-                    (insert-file-contents-literally path nil 0 read-limit)
-                    (let ((size (buffer-size)))
-                      (or (etaf-media--scan-gif-buffer
-                           size (and is-gif (> fsize etaf-media-probe--gif-full-scan-bytes)))
-                          (etaf-media--scan-png-buffer size)
-                          (etaf-media--scan-webp-buffer size)
-                          (etaf-media--scan-jpeg-buffer size)))))))
+                (condition-case nil
+                    (with-temp-buffer
+                      (set-buffer-multibyte nil)
+                      (insert-file-contents-literally path nil 0 read-limit)
+                      (let ((size (buffer-size)))
+                        (or (etaf-media--scan-gif-buffer
+                             size (and is-gif (> fsize etaf-media-probe--gif-full-scan-bytes)))
+                            (etaf-media--scan-png-buffer size)
+                            (etaf-media--scan-webp-buffer size)
+                            (etaf-media--scan-jpeg-buffer size))))
+                  (file-error nil))))
           (or parsed
-              (when (display-graphic-p)
-                (ignore-errors
-                  (clear-image-cache path)
-                  (when-let* ((img (create-image path nil nil))
-                              (sz (image-size img t)))
-                    (list :width (car sz) :height (cdr sz) :animated nil)))))))))))
+              (when (and (display-graphic-p)
+                         (fboundp 'clear-image-cache)
+                         (fboundp 'image-size))
+                (condition-case nil
+                    (progn
+                      (clear-image-cache path)
+                      (when-let* ((img (create-image path nil nil))
+                                  (sz (image-size img t)))
+                        (list :width (car sz) :height (cdr sz) :animated nil)))
+                  (file-error nil))))))))))
 
 (defun etaf-media--video-playable-p ()
   "Return non-nil when `etaf-video' can decode video on this host."
@@ -420,7 +427,10 @@ SIZE is the unibyte buffer size in bytes."
      ;; Local video.
      ((eq base-kind 'video)
       (let* ((playable (etaf-media--video-playable-p))
-             (info (when playable (ignore-errors (etaf-video-source-info local)))))
+             (info (when playable
+                     (condition-case nil
+                         (etaf-video-source-info local)
+                       (user-error nil)))))
         (list :kind 'video
               :source local
               :remote nil
@@ -436,7 +446,7 @@ SIZE is the unibyte buffer size in bytes."
               :playable (and playable t))))
      ;; Local audio.
      ((eq base-kind 'audio)
-      (let ((info (ignore-errors (etaf-video--probe local))))
+      (let ((info (etaf-video--probe local)))
         (list :kind 'audio
               :source local
               :remote nil
@@ -477,7 +487,7 @@ SIZE is the unibyte buffer size in bytes."
 (defun etaf-media--probe-cache-key (local kind)
   "Return stat-validated cache key for LOCAL file and KIND, or nil."
   (when-let* ((attrs (file-attributes local)))
-    (list (or (ignore-errors (file-truename local)) local)
+    (list (condition-case nil (file-truename local) (file-error local))
           (file-attribute-size attrs)
           (file-attribute-modification-time attrs)
           kind
@@ -599,7 +609,7 @@ process that populates `etaf-media-probe--cache' and invokes ON-READY."
                                    (etaf-media--probe-store key full)
                                    (dolist (cb cbs)
                                      (when (functionp cb)
-                                       (ignore-errors (funcall cb (copy-sequence full))))))))))
+                                       (funcall cb (copy-sequence full)))))))))
                         (error
                          (remhash key etaf-media-probe--pending)
                          (when (buffer-live-p buf) (kill-buffer buf))))))))

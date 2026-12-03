@@ -18,7 +18,7 @@ move.
 ## Capabilities
 
 - A native board for the OpenSpiel xiangqi rule set with an optional legal-move
-  list beside the board.
+  dialog (`走法`).
 - A computer opponent in easy, normal and hard search levels. It moves by itself
   on its turn, and the opponent dialog switches sides or hands both sides to
   local players without restarting the match.

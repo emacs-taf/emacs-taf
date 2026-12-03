@@ -23,7 +23,7 @@ lisp/
   etaf-rss-app.el      the application Component, keymap, open/close
 ```
 
-Each layer has one responsibility and only depends on the ones above it in this list. `views` and `app` are the only files that require `etaf-ui`.
+Each layer has one responsibility and only depends on the ones above it in this list. `theme`, `views` and `app` are the only files that require `etaf-ui`.
 
 ## Data flow
 

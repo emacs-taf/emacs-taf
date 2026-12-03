@@ -378,16 +378,6 @@ When NONEMPTY is non-nil, reject an empty list."
               (schema (gethash canonical (ecss--schema-set-table schemas))))
     (ecss--copy-boundary-data (ecss-property-schema-metadata schema))))
 
-(defun ecss-property-equal-p (schemas property left right)
-  "Return whether PROPERTY values LEFT and RIGHT are equal in SCHEMAS."
-  (ecss--schema-set-check schemas)
-  (let* ((canonical (ecss-schema-set-canonical-id schemas property))
-         (schema (and canonical
-                      (gethash canonical (ecss--schema-set-table schemas)))))
-    (unless schema
-      (signal 'ecss-invalid-declaration (list :unknown-property property)))
-    (funcall (ecss-property-schema-equality schema) left right)))
-
 ;;;###autoload
 (defun ecss-wide-value (kind)
   "Return a tagged CSS-wide value of KIND."

@@ -162,13 +162,15 @@ clickable author name."
          (author (or (plist-get row :author) ""))
          (bg (etaf-animation-interpolate
               (etaf-bili-color :surface) (etaf-bili-color :accent-soft)
-              (* 0.125 (round (* 8 (etaf-value wash)))))))
+              (* 0.125 (round (* 8 (etaf-value wash))))))
+         (card-ref (intern (format "bili-card-%d" index))))
     (etaf-view
      (column :width (list 'ch columns) :height (list 'lh height)
              :padding '((lh 0) (ch 0)) :item-gap '(lh 0)
              :border (etaf-bili--border (etaf-bili-color (if is-sel :accent :line)))
              :background-color bg :overflow 'hidden
-             :ref (intern (format "bili-card-%d" index))
+             :ref card-ref
+             :number-item t
              :role 'button :tab-index 0
              :aria-label (plist-get row :title)
              :aria-selected is-sel
@@ -199,8 +201,10 @@ clickable author name."
            (text (expr (plist-get row :title))))
          (flex :height '(lh 1) :width 'stretch :align-items 'center
                :justify-content 'space-between :gap '((lh 0) (ch 1))
+           (etaf-number-gutter :ref card-ref)
            (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :overflow 'hidden
                 :wrap-mode 'none
+                :tab-index (when (and mid (> mid 0) on-author) 0)
                 :color (etaf-bili-color (if is-sel :accent :muted))
                 :pointer (when (and mid (> mid 0) on-author) 'hand)
                 :hover-style (when (and mid (> mid 0) on-author)
@@ -233,10 +237,12 @@ clickable author name."
                      (if compact "登录" "未登录 · 扫码登录"))))
     (flex :width (list 'ch width) :height '(lh 3) :align-items 'center
           :gap '((lh 0) (ch 2))
-          :region '(:id search :label "搜索视频" :key "s" :enter bili-search)
+          :region '(:id search :label "搜索视频" :key "e" :direct t :auto-edit t
+                        :enter bili-search)
       (row :item-gap '(ch 1) :cross-align 'center :flex-shrink 0
         (etaf-ui-icon :name 'video :set 'svg :min-width 2 :color (etaf-bili-color :accent))
-        (etaf-label :text "B 站" :variant 'strong))
+        (etaf-label :text "B 站" :variant 'strong)
+        (etaf-region-badge :region-id 'search :shortcut "e"))
       (etaf-search-field :ref 'bili-search :bind query :icon t
                          :placeholder (if compact
                                           "搜索视频或粘贴 BV 号 (/)"
@@ -284,8 +290,10 @@ clickable author name."
      'flex
      (list :width (list 'ch width) :height '(lh 1) :align-items 'center
            :gap '((lh 0) (ch 2))
-           :region '(:id navigation :label "频道" :key "n" :enter bili-popular))
+           :region '(:id navigation :label "频道" :key "w" :direct t
+                         :number-mode activate :enter bili-popular))
      (list
+      (etaf-node 'etaf-region-badge (list :region-id 'navigation :shortcut "w") nil)
       (etaf-node
        'row (list :role 'tablist :focus-group 'horizontal :item-gap '(ch 1))
        (mapcar
@@ -299,6 +307,7 @@ clickable author name."
              (append
               (list :role 'tab :tab-index 0 :height '(lh 1)
                     :padding '((lh 0) (ch 1))
+                    :number-item t
                     :color (etaf-bili-color (if sel :accent :muted))
                     :font-weight (if sel 'bold 'normal)
                     :background-color (when sel (etaf-bili-color :accent-soft))
@@ -310,7 +319,12 @@ clickable author name."
                     :aria-label lbl
                     :on-press (lambda () (funcall on-mode key)))
               (when ref (list :ref ref)))
-             (list (etaf-node 'text nil (list lbl))))))
+             (list (if (and ref (not compact))
+                       (etaf-node
+                        'row (list :item-gap '(ch 0) :cross-align 'center)
+                        (list (etaf-node 'etaf-number-gutter (list :ref ref) nil)
+                              (etaf-node 'text nil (list lbl))))
+                     (etaf-node 'text nil (list lbl)))))))
         items))
       (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)) nil)
       (when busy (etaf-node 'etaf-bili--loading-indicator nil nil))

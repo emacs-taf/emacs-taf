@@ -19,10 +19,17 @@
 (declare-function etaf-posframe--frame-geometry "etaf-posframe-layout" (frame))
 (declare-function etaf-posframe--reposition-one "etaf-posframe-layout" (panel &optional force))
 (declare-function etaf-posframe--sync-external-move "etaf-posframe-layout" (panel))
+(declare-function etaf-posframe--recenter-modal "etaf-posframe-modal" (panel))
 (declare-function etaf-posframe--sync-modal-visibility "etaf-posframe-modal" (&optional _frame))
 (declare-function etaf-posframe--window-size-changed "etaf-posframe-layout" (frame))
 (declare-function etaf-posframe-drag "etaf-posframe-layout" (panel &optional on-done))
 (declare-function etaf-posframe-live-p "etaf-posframe-layout" (panel))
+(declare-function egfx-refresh "egfx" (&optional target))
+
+(defun etaf-posframe--sync-egfx ()
+  "Notify mounted `egfx' GPU canvases so floating panels punch real-time holes."
+  (when (fboundp 'egfx-refresh)
+    (ignore-errors (egfx-refresh))))
 
 ;;; Dismissal
 
@@ -42,7 +49,8 @@
 
 (defun etaf-posframe--check-blur ()
   "Notify any panel whose focus moved away to a different frame."
-  (unless (or etaf-posframe--dismissing etaf-posframe--dragging)
+  (unless (or etaf-posframe--dismissing etaf-posframe--dragging
+              (bound-and-true-p track-mouse))
     (let ((selected (selected-frame)))
       (dolist (panel (copy-sequence etaf-posframe--panels))
         (let ((frame (etaf-posframe--panel-frame panel)))
@@ -58,6 +66,7 @@
                                (lambda ()
                                  (when (and (etaf-posframe-live-p p)
                                             (not etaf-posframe--dragging)
+                                            (not (bound-and-true-p track-mouse))
                                             (not (eq (selected-frame)
                                                      (etaf-posframe--panel-frame p))))
                                    (ignore-errors (funcall fn p)))))))))))))))
@@ -89,6 +98,8 @@
         (add-hook 'window-configuration-change-hook #'etaf-posframe--sync-modal-visibility))
     (remove-hook 'window-buffer-change-functions #'etaf-posframe--sync-modal-visibility)
     (remove-hook 'window-configuration-change-hook #'etaf-posframe--sync-modal-visibility))
+  (unless etaf-posframe--panels
+    (etaf-posframe--cancel-inactive-timer))
   (etaf-posframe--watch-hover))
 
 ;;; Rendering
@@ -364,9 +375,10 @@ example) would lose its left or top border."
             options)))))
 
 (defun etaf-posframe--fit (panel)
-  "Fit PANEL's Runtime to WINDOW's frame width and its body height.
-Follow the frame width, not the window's, because a transient scroll bar
-would otherwise narrow the canvas and leave a scroll bar strip on the right."
+  "Refit PANEL's Runtime to its recorded `:pixel-width' with unconstrained height.
+Uses the panel's recorded `:pixel-width' (matching the frame width rather than
+any transient scroll-bar-narrowed window width) and passes nil for height so
+content flows naturally."
   (let ((runtime (etaf-posframe--panel-runtime panel))
         (width (plist-get (etaf-posframe--panel-options panel) :pixel-width)))
     (etaf-runtime-refit runtime width nil)))
@@ -482,7 +494,9 @@ flashes occur.  On text terminals, keeps the cell-based posframe path."
                         (cl-letf (((symbol-function 'posframe--make-frame-visible)
                                    #'ignore))
                           (apply #'posframe-show buffer hidden-args))
-                      (apply #'posframe-show buffer hidden-args)))))
+                      (cl-letf (((symbol-function 'make-frame-visible)
+                                 (lambda (&optional f) f)))
+                        (apply #'posframe-show buffer hidden-args))))))
                (window (if (frame-live-p frame)
                            (frame-root-window frame)
                          (get-buffer-window buffer t))))
@@ -571,13 +585,8 @@ hint and focus is the stronger one."
         (when (and color (not (equal color (face-attribute face :background frame))))
           (set-face-background face color frame))))))
 
-(defvar etaf-posframe--painted-focus nil
-  "Frame the panel borders were last painted for.")
-
-
 (defun etaf-posframe--paint-borders ()
   "Refresh the focus border of every live panel."
-  (setq etaf-posframe--painted-focus (selected-frame))
   (dolist (panel etaf-posframe--panels)
     (ignore-errors (etaf-posframe--paint-border panel))))
 
@@ -593,12 +602,14 @@ frame still holds the keyboard."
          (y (let ((tail (cdr-safe (cdr-safe position))))
               (if (consp tail) (car tail) tail))))
     (when (and (frame-live-p frame)
+               (frame-visible-p frame)
                (numberp x) (numberp y)
                (>= x 0) (< x (frame-pixel-width frame))
                (>= y 0) (< y (frame-pixel-height frame)))
       (cl-find-if (lambda (panel)
                     (and (plist-get (etaf-posframe--panel-options panel)
                                     :focusable)
+                         (etaf-posframe--panel-should-be-visible-p panel)
                          (eq (etaf-posframe--panel-frame panel) frame)))
                   etaf-posframe--panels))))
 
@@ -634,24 +645,93 @@ hint instead.  A reading is one position query, not a poll of an application."
 Only a panel that accepts the keyboard enters the hover state."
   (when-let* ((panel etaf-posframe--hover-panel)
               (frame (etaf-posframe--panel-frame panel)))
-    (unless (eq (selected-frame) frame)
+    (when (and (frame-live-p frame)
+               (frame-visible-p frame)
+               (etaf-posframe--panel-should-be-visible-p panel)
+               (not (eq (selected-frame) frame)))
       (etaf-posframe--restore-input-focus frame)
       (setf (etaf-posframe--panel-focused panel) t))))
+
+(defun etaf-posframe--cancel-inactive-timer ()
+  "Cancel any pending inactivity hide timer."
+  (when (timerp etaf-posframe--inactive-timer)
+    (cancel-timer etaf-posframe--inactive-timer)
+    (setq etaf-posframe--inactive-timer nil)))
+
+(defun etaf-posframe--panel-should-be-visible-p (panel)
+  "Return non-nil when PANEL has no active visibility suppression."
+  (and (not (etaf-posframe--panel-inactive-hidden panel))
+       (not (etaf-posframe--panel-owner-hidden panel))))
+
+(defun etaf-posframe--apply-panel-visibility (panel)
+  "Reconcile PANEL's frame visibility with its suppression flags."
+  (let ((frame (etaf-posframe--panel-frame panel)))
+    (when (frame-live-p frame)
+      (if (etaf-posframe--panel-should-be-visible-p panel)
+          (unless (frame-parameter frame 'visibility)
+            (when (etaf-posframe--panel-modal-p panel)
+              (etaf-posframe--recenter-modal panel))
+            (make-frame-visible frame)
+            (etaf-posframe--sync-egfx))
+        (when (frame-parameter frame 'visibility)
+          (when (eq (selected-frame) frame)
+            (let ((parent (etaf-posframe--panel-parent-frame panel)))
+              (when (etaf-posframe--frame-active-p parent)
+                (select-frame parent))))
+          (make-frame-invisible frame t)
+          (etaf-posframe--sync-egfx))))))
+
+(defun etaf-posframe--emacs-active-p ()
+  "Return non-nil when any live non-pooled Emacs frame reports OS focus."
+  (cl-some (lambda (frame)
+             (and (etaf-posframe--frame-active-p frame)
+                  (frame-focus-state frame)))
+           (frame-list)))
+
+(defun etaf-posframe--hide-if-inactive ()
+  "Hide visible panels when Emacs is still unfocused after debounce."
+  (setq etaf-posframe--inactive-timer nil)
+  (when (and etaf-posframe-hide-inactive
+             (display-graphic-p)
+             etaf-posframe--panels
+             (not etaf-posframe--dismissing)
+             (not etaf-posframe--dragging)
+             (not (bound-and-true-p track-mouse))
+             (not (etaf-posframe--emacs-active-p)))
+    (dolist (panel (copy-sequence etaf-posframe--panels))
+      (when (etaf-posframe-live-p panel)
+        (setf (etaf-posframe--panel-inactive-hidden panel) t)
+        (etaf-posframe--apply-panel-visibility panel)))))
 
 (defun etaf-posframe--sync-activation ()
   "Show or hide the panel frames with Emacs' activation.
 Hiding is what keeps the child frames out of the window manager's window list
-while another application is in front."
-  (when (and etaf-posframe-hide-inactive (display-graphic-p))
-    (let ((active (cl-some #'frame-focus-state (frame-list))))
-      (dolist (panel etaf-posframe--panels)
-        (let ((frame (etaf-posframe--panel-frame panel)))
-          (when (frame-live-p frame)
-            (if active
-                (unless (frame-parameter frame 'visibility)
-                  (make-frame-visible frame))
-              (when (frame-parameter frame 'visibility)
-                (make-frame-invisible frame)))))))))
+while another application is in front.  Hiding is debounced so transient
+intra-Emacs focus handoffs (parent <-> child frame on Windows and X11) never
+hide a child frame mid-focus or mid-click."
+  (cond
+   ((not (and etaf-posframe-hide-inactive (display-graphic-p)))
+    (etaf-posframe--cancel-inactive-timer)
+    (dolist (panel (copy-sequence etaf-posframe--panels))
+      (when (and (etaf-posframe-live-p panel)
+                 (etaf-posframe--panel-inactive-hidden panel))
+        (setf (etaf-posframe--panel-inactive-hidden panel) nil)
+        (etaf-posframe--apply-panel-visibility panel))))
+   ((etaf-posframe--emacs-active-p)
+    (etaf-posframe--cancel-inactive-timer)
+    (dolist (panel (copy-sequence etaf-posframe--panels))
+      (when (and (etaf-posframe-live-p panel)
+                 (etaf-posframe--panel-inactive-hidden panel))
+        (setf (etaf-posframe--panel-inactive-hidden panel) nil)
+        (etaf-posframe--apply-panel-visibility panel))))
+   ((or etaf-posframe--dismissing
+        etaf-posframe--dragging
+        (bound-and-true-p track-mouse))
+    nil)
+   ((not (timerp etaf-posframe--inactive-timer))
+    (setq etaf-posframe--inactive-timer
+          (run-at-time etaf-posframe--inactive-delay nil
+                       #'etaf-posframe--hide-if-inactive)))))
 
 (defun etaf-posframe--raise-clicked-panel ()
   "Bring the panel a mouse button was pressed in to the front.
@@ -669,7 +749,9 @@ the keyboard only moves when the panel accepts it."
            (frame (cond ((window-live-p window) (window-frame window))
                         ((frame-live-p window) window)))
            (panel (and frame (etaf-posframe--panel-for-frame frame))))
-      (when panel
+      (when (and panel
+                 (etaf-posframe--panel-should-be-visible-p panel)
+                 (frame-visible-p frame))
         (raise-frame frame)
         (if (eq panel etaf-posframe--just-dragged)
             (setq etaf-posframe--just-dragged nil)
@@ -736,7 +818,7 @@ On graphical displays, parks the child frame for reuse instead of calling
       (ignore-errors (posframe-hide buffer))
       (ignore-errors (posframe-delete-frame buffer)))
      ((frame-live-p target)
-      (ignore-errors (make-frame-invisible target))
+      (ignore-errors (make-frame-invisible target t))
       (unless (display-graphic-p target)
         (let ((delete-frame-functions nil))
           (ignore-errors (delete-frame target))))))))
@@ -764,9 +846,7 @@ On graphical displays, parks the child frame for reuse instead of calling
         (unless (cl-some (lambda (other)
                            (eq (etaf-posframe--panel-parent other) parent))
                          etaf-posframe--panels)
-          (remove-hook 'kill-buffer-hook #'etaf-posframe--parent-killed t))
-        (when (eq etaf-posframe--parent-panel panel)
-          (setq etaf-posframe--parent-panel nil))))
+          (remove-hook 'kill-buffer-hook #'etaf-posframe--parent-killed t))))
     ;; Hiding a child frame that held the window system's focus leaves macOS
     ;; without a key window unless input focus moves back before `orderOut:'.
     ;; Never restore focus to a pooled/parked frame; fall back to the active
@@ -819,7 +899,6 @@ On graphical displays, parks the child frame for reuse instead of calling
         (ignore-errors (etaf-unmount runtime)))
       (ignore-errors (kill-buffer buffer)))))
 
-;;;###autoload
 (defun etaf-posframe--focus (panel)
   "Select PANEL's frame and window, remembering the host frame to restore."
   (let ((frame (etaf-posframe--panel-frame panel)))
@@ -879,6 +958,7 @@ panel was hidden."
       (etaf-posframe--teardown panel)
       (etaf-posframe--refresh-hooks)
       (etaf-posframe--paint-borders)
+      (etaf-posframe--sync-egfx)
       (when-let* ((callback (etaf-posframe--panel-close-callback panel)))
         (condition-case error
             (funcall callback panel)
@@ -1259,13 +1339,12 @@ described in the package Commentary."
               (etaf-posframe--watch-surface panel)
               (with-current-buffer buffer
                 (setq etaf-posframe--panel panel
-                      etaf-posframe--panel-keys-p t
                       etaf-posframe--headerless-drag
                       (and (not (plist-get options :title))
                            (plist-get options :draggable)
                            t)))
+              (etaf-posframe--install-panel-keys runtime)
               (with-current-buffer parent-buffer
-                (setq etaf-posframe--parent-panel panel)
                 (add-hook 'kill-buffer-hook #'etaf-posframe--parent-killed nil t))
               (push panel etaf-posframe--panels)
               (when-let* ((seconds (plist-get options :auto-hide))
@@ -1278,6 +1357,9 @@ described in the package Commentary."
               (when (plist-get options :focus-on-open)
                 (etaf-posframe--focus panel))
               (etaf-posframe--refresh-hooks)
+              (etaf-posframe--sync-egfx)
+              (unless noninteractive
+                (run-at-time 0.02 nil #'etaf-posframe--sync-egfx))
               panel)))
       (unless panel
         (etaf-posframe--release-buffer-frame buffer nil parent-frame)
@@ -1311,7 +1393,8 @@ somewhere else."
       (setf (etaf-posframe--panel-size panel)
             (cons (window-body-width window t) (window-pixel-height window))
             (etaf-posframe--panel-position panel)
-            (frame-position frame)))))
+            (frame-position frame))
+      (etaf-posframe--sync-egfx))))
 
 (provide 'etaf-posframe-panel)
 ;;; etaf-posframe-panel.el ends here

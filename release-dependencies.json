@@ -12,18 +12,6 @@
         "native"
       ]
     },
-    "egfx": {
-      "resources": [
-        "docs",
-        "native"
-      ]
-    },
-    "egfx-browser": {
-      "resources": [
-        "docs",
-        "native"
-      ]
-    },
     "etaf": {
       "resources": [
         "docs",
@@ -188,14 +176,12 @@
     "etaf-db",
     "ekp",
     "ebox",
-    "egfx",
     "ecss",
     "etaf-gamekit",
     "etaf-hints",
     "etaf-highlight",
     "etaf-translate",
     "etaf-export",
-    "egfx-browser",
     "etaf-md",
     "etaf-org",
     "etaf-video-player",

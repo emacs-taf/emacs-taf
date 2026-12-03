@@ -21,7 +21,7 @@ Ebox 是面向 Emacs buffer 的 retained 文本布局引擎。它构建 text、b
 | 依赖 | 用途 |
 | --- | --- |
 | Emacs 29.1 或更新版本 | 所有 Ebox 使用场景。 |
-| ECSS 0.1.0 或更新版本 | 样式 schema、selector、cascade 与 scope。 |
+| ECSS 0.1.4 或更新版本 | 样式 schema、selector、cascade 与 scope。 |
 | 可选 `chafa` 或 `ffmpeg` 可执行文件 | 文本模式图片转换；不可用时回退到占位网格。 |
 
 Ebox 没有原生模块。可用时，图片准备也可以使用 Emacs 图形图片支持。

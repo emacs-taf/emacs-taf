@@ -57,18 +57,6 @@ buffer-free commands; other commands use the opened player's state.")
 ;;; Model to View projections
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-ncm--view-entries (model)
-  "Return MODEL's visible library rows as list entries."
-  (pcase-let* ((`(,rows ,start ,_total) (etaf-ncm--page-rows model))
-               (playing (plist-get (etaf-ncm--read model :status) :song-id)))
-    (cl-loop for row in rows
-             for index from start
-             collect (list :index (1+ index)
-                           :row row
-                           :playing (and playing
-                                         (eq (plist-get row :kind) :song)
-                                         (equal (plist-get row :id) playing))))))
-
 (defun etaf-ncm--view-status (model)
   "Return MODEL's playback status, or an empty status plist."
   (let ((status (or (etaf-ncm--read model :status)
@@ -360,26 +348,14 @@ lands, so a resize never waits for ffmpeg."
                      cover
                      (* (plist-get geometry :hero-columns) char-width)
                      (* (plist-get geometry :hero-rows) line-height)
-                     panel direction area scale
-                     (lambda (file)
-                       (when (and (eq (etaf-ncm--read app :screen) 'now)
-                                  (equal (etaf-ncm--read app :cover-file) cover))
-                         (etaf-ncm--write app :hero file)))))))
-    ;; Publish nil while the new size renders: a picture built for another
-    ;; size would be stretched into this band, which is exactly the squash a
-    ;; resize must not show.  The page falls back to the panel colour for the
-    ;; moment the build takes.
-    ;; A render that failed, or one still running for a new size, leaves the
-    ;; picture that is already there: writing nil is what turned the page black.
+                     panel direction area scale))))
+    ;; Keep the existing backdrop when a render fails so the page does not flash black.
     (when hero (etaf-ncm--write app :hero hero))
     (etaf-ncm--write app :hero-accent (and cover (etaf-ncm-hero-accent cover)))))
 
 (defun etaf-ncm--ensure-now-art (app)
   "Build APP's page backdrop for the page's current cell geometry.
-The page frame already runs while the page is open, so the backdrop is built
-here too: the effect that used to start it could run with another buffer
-current and skip the build, which is why a resize only sometimes showed a
-picture."
+Rebuilds whenever geometry, layout mode, theme panel colour or cover changes."
   (let* ((columns (or (etaf-ncm--read app :columns) 0))
          (rows (or (etaf-ncm--read app :window-rows) 0))
          (mode (etaf-ncm--read app :now-mode))
@@ -439,10 +415,6 @@ the page keeps rendering."
     (setf (plist-get app :visual-timer) nil))
   (etaf-ncm-meter-stop))
 
-(defun etaf-ncm--open-now ()
-  "Show the full-page view of the playing song."
-  (etaf-ncm--write (etaf-ncm--current-model) :screen 'now))
-
 (defun etaf-ncm--toggle-now ()
   "Open the playing page, or leave it when it is already open.
 The same key does both, so a small window that hides the back control still
@@ -463,13 +435,6 @@ has a way out."
                            ((eq mode 'immersive) 'split)
                            (t (if (< (or (etaf-ncm--read model :columns) 0) 96)
                                   'split 'immersive))))))
-
-(defun etaf-ncm--back ()
-  "Leave the full-page view and return to the player.
-In the player itself this does nothing, so Esc stays free for the other panes."
-  (let ((model (etaf-ncm--current-model)))
-    (when (eq (etaf-ncm--read model :screen) 'now)
-      (etaf-ncm--write model :screen 'library))))
 
 (defun etaf-ncm--toggle-aside ()
   "Switch the side panel between the lyrics and the queue."
@@ -537,15 +502,6 @@ switches, the player and the panel around it repaint together."
                                            "深色"
                                          "浅色")))))
 
-(defun etaf-ncm--locate-index (&optional index)
-  "Show the sidebar library at 1-based position INDEX."
-  (let* ((index (or index (prefix-numeric-value current-prefix-arg)))
-         (entry (nth (1- index) (apply #'append (mapcar #'cdr etaf-ncm-sections))))
-         (model (etaf-ncm--current-model)))
-    (if entry
-        (etaf-ncm-locate model (car entry))
-      (etaf-ncm--write model :message (format "没有第 %s 个音乐库" index)))))
-
 (defun etaf-ncm--key-command (session command)
   "Return COMMAND as a key command acting on SESSION.
 Binding the session lets an embedded player share the buffer-free commands."
@@ -576,7 +532,7 @@ or the library list keeps them; `?' opens the read-only ETAF key help."
       ("o" etaf-ncm--toggle-now "播放页：进入 / 返回")
       ("v" etaf-ncm--toggle-pane "切换列表 / 面板")
       ("m" etaf-ncm--toggle-now-mode "播放页：沉浸 / 分栏")
-      ("r" etaf-ncm--toggle-repeat "列表循环")
+      ("R" etaf-ncm--toggle-repeat "列表循环")
       ("z" etaf-ncm--toggle-shuffle "随机播放")
       ("c" etaf-ncm-open-cover "在系统查看器打开封面")
       ("f" etaf-ncm--like "喜欢")
@@ -592,6 +548,8 @@ or the library list keeps them; `?' opens the read-only ETAF key help."
       ("Q" etaf-ncm-quit "退出客户端（停止音乐）")))
    ;; The wheel scrolls the pane under the pointer: the queue moves its
    ;; window, the library moves its scrolling canvas.
+   ;; Digits 1-9 are dynamically reused per active region (`w' sidebar, `t'
+   ;; track list with Layer 3 item actions, `u' queue, `b' player bar).
    (mapcar (lambda (entry)
              (let ((direction (cdr entry)))
                (list (car entry)
@@ -600,16 +558,7 @@ or the library list keeps them; `?' opens the read-only ETAF key help."
                        (let ((etaf-ncm--model session))
                          (etaf-ncm--wheel event
                                           (* direction etaf-ncm-wheel-rows)))))))
-           '(("<wheel-up>" . -1) ("<wheel-down>" . 1)))
-   (cl-loop for entry in (apply #'append (mapcar #'cdr etaf-ncm-sections))
-            for index from 1 to 9
-            collect (let ((index index))
-                      (list (number-to-string index)
-                            (lambda ()
-                              (interactive)
-                              (let ((etaf-ncm--model session))
-                                (etaf-ncm--locate-index index)))
-                            (format "音乐库：%s" (nth 1 entry)))))))
+           '(("<wheel-up>" . -1) ("<wheel-down>" . 1)))))
 
 (defun etaf-ncm--list-keys (session)
   "Return the library list's `:keys' for SESSION.
@@ -870,12 +819,9 @@ releases the polling timer and the session's pending backend requests."
                            (etaf-ncm-login session)))))
   :setup
   (progn
-    ;; Every page that reads the session's buffer — the page backdrop, the
-    ;; focus hand-off, the highlight geometry — needs to know which buffer the
-    ;; session is drawn in.  Only `etaf-ncm-open' used to record it, so a player
-    ;; embedded in a posframe panel had none, and the first read asked
-    ;; `get-buffer' about nil: `Wrong type argument: stringp, nil' the moment
-    ;; the page opened.  `:setup' runs inside the mount, so this is that buffer.
+    ;; Record the mounted buffer here so embedded hosts (such as posframes) and
+    ;; standalone windows both expose the session buffer to backdrop, focus and
+    ;; highlight helpers.
     (setf (plist-get session :buffer) (current-buffer))
     (etaf-theme-provide palette)
     ;; One appearance state: the palette follows the player's mode cell and
@@ -1087,8 +1033,7 @@ releases the polling timer and the session's pending backend requests."
               :width (list 'ch (etaf-ncm-layout-list-columns
                                 (etaf-ncm--read session :layout)
                                 (etaf-ncm--read session :columns)))
-              ;; Long failures used to be clipped to one third of the bar; the
-              ;; banner wraps them across the library width instead.
+              ;; Wrap long error messages across the full library width.
               :height (list 'lh (etaf-ncm--notice-lines
                                 (etaf-ncm--read session :message)
                                 (etaf-ncm--read session :layout)
@@ -1256,7 +1201,8 @@ therefore both covers the strip and lets the tree use the rest.
 Measured from the window, not from the body: the body already leaves the current
 fringe out, so using it feeds each result into the next and widens the fringe
 until it eats a row of cells."
-  (when (and window (window-live-p window) (display-graphic-p))
+  (when (and window (window-live-p window)
+             (plist-get (etaf-display-capabilities (window-frame window)) :graphic))
     (let* ((buffer (window-buffer window))
            (left (car (window-fringes window)))
            ;; The remainder is measured in the cells the canvas draws with, so
@@ -1276,7 +1222,7 @@ until it eats a row of cells."
 
 (defcustom etaf-ncm-renderer 'text
   "ETAF rendering backend for `etaf-ncm' (`text', `auto' or `gpu').
-`gpu' mounts the entire player on the exclusive EGFX Metal/OpenGL paint
+`gpu' mounts the entire player on the exclusive EGFX native GPU paint
 target with zero buffer text writes; `auto' uses GPU when available."
   :type '(choice (const :tag "Emacs text buffer" text)
                  (const :tag "Auto (GPU when available)" auto)

@@ -82,12 +82,15 @@ keyboard away from another window."
   :type 'boolean
   :group 'etaf-posframe)
 
-(defcustom etaf-posframe-hide-inactive t
+(defcustom etaf-posframe-hide-inactive (not (eq system-type 'windows-nt))
   "Hide panels while Emacs is not the active application.
 A child frame is a window of its own, so a window manager can list it beside the
-real windows, where clicking one activates Emacs instead of the intended
-application.  Hiding the panels while Emacs is inactive keeps them out of that
-list; they come back when Emacs is active again.  Nil keeps them visible."
+real windows (for example macOS Mission Control), where clicking one activates
+Emacs instead of the intended application.  Hiding the panels while Emacs is
+inactive keeps them out of that list; they come back when Emacs is active again.
+On Windows, child frames are native `WS_CHILD' windows clipped to their parent
+frame and never appear in the taskbar or window switcher, so this defaults to
+nil there.  Nil keeps panels visible while another application is focused."
   :type 'boolean
   :group 'etaf-posframe)
 
@@ -168,8 +171,14 @@ this binds to the already-placed rectangles in oldest-first order.")
 (defvar etaf-posframe--theme-timer nil
   "Pending coalesced theme pass for the live panels.")
 
-(defvar-local etaf-posframe--parent-panel nil
-  "Panel anchored to this buffer, or nil.")
+(defconst etaf-posframe--inactive-delay 0.08
+  "Seconds Emacs must stay unfocused before hiding panels for inactivity.
+Moving focus between two Emacs frames (especially parent and child frames on
+Windows and X11) briefly reports every frame unfocused between FocusOut and
+FocusIn; debouncing avoids hiding a child frame mid-focus or mid-click.")
+
+(defvar etaf-posframe--inactive-timer nil
+  "Pending timer checking whether Emacs remained inactive.")
 
 (defun etaf-posframe--parent-killed ()
   "Hide every panel anchored to the buffer being killed."
@@ -205,18 +214,13 @@ covering panel cannot take the new panel with it."
         (etaf-posframe--anchor-buffer (etaf-posframe--panel-parent panel))
       buffer)))
 
-(defvar-local etaf-posframe--panel-keys-p nil
-  "Non-nil while `etaf-posframe-panel-keys' is active in this panel buffer.
-Ordinary focusable panels enable it so `q', `ESC' and `C-g' close them;
-modal child frames leave it nil so ETAF's modal scope owns Escape, search
-editing and native `C-g'.")
-
 (defvar etaf-posframe--fitting nil
   "Non-nil while a panel fit pass is re-rendering its buffer.")
 
 (defun etaf-posframe--escape-command ()
-  "Handle `ESC' / `C-g' inside a focused panel.
-Calls the panel's `:on-escape' callback when configured, else hides it."
+  "Handle `ESC' inside a focused panel.
+Calls the panel's `:on-escape' callback when configured, else hides it.
+Native `C-g' stays unbound so Emacs `keyboard-quit' works normally."
   (when-let* ((panel (etaf-posframe--current-panel)))
     (let ((cb (plist-get (etaf-posframe--panel-options panel) :on-escape)))
       (if (functionp cb)
@@ -227,24 +231,41 @@ Calls the panel's `:on-escape' callback when configured, else hides it."
         (etaf-posframe-hide panel)))))
 
 (defvar etaf-posframe-panel-keys
-  (let ((map (make-sparse-keymap))
-        (esc (lambda () (interactive) (etaf-posframe--escape-command))))
+  (let ((map (make-sparse-keymap)))
     (define-key map (kbd "q") #'etaf-posframe-hide)
-    (define-key map [escape] esc)
-    (define-key map (kbd "C-g") esc)
     map)
-  "Keys active while a focusable panel has focus.
-`q' hides the panel; `ESC' and `C-g' delegate to `:on-escape' or hide it.")
+  "Fallback keys installed into focused panel Runtimes via ETAF's key layer.
+`q' hides the panel when the panel's View does not claim it; `ESC' is
+handled through `etaf-runtime-set-dismiss-handler' and `C-g' stays native.")
 
-(add-to-list 'emulation-mode-map-alists
-             (list (cons 'etaf-posframe--panel-keys-p etaf-posframe-panel-keys)))
+(defun etaf-posframe--install-panel-keys (runtime)
+  "Install panel dismiss and fallback keys onto RUNTIME through ETAF."
+  (when (and runtime (etaf-runtime-mounted-p runtime))
+    (etaf-runtime-set-dismiss-handler runtime #'etaf-posframe--escape-command)
+    (let ((entries nil)
+          (reserved (and (keymapp etaf-posframe-panel-keys)
+                         (etaf-keymap-reserved-events etaf-posframe-panel-keys))))
+      (when (keymapp etaf-posframe-panel-keys)
+        (map-keymap
+         (lambda (event binding)
+           (let ((seq (vector event)))
+             (when (and (commandp binding)
+                        (not (member seq reserved)))
+               (push (list seq binding
+                           (if (eq binding #'etaf-posframe-hide)
+                               "关闭面板"
+                             (symbol-name binding)))
+                     entries))))
+         etaf-posframe-panel-keys))
+      (etaf-runtime-set-key-layer runtime 'etaf-posframe-panel
+                                  (nreverse entries) "面板" 90))))
 
 (cl-defstruct (etaf-posframe--panel (:constructor etaf-posframe--make-panel))
   buffer frame parent parent-frame parent-window parent-geometry
   parent-window-edges options timer restore-frame restore-window
   focused fit-timer settled fit-window fit-count fit-muted-until
   close-callback size position pin-applied modal-p modal-window help-p
-  closed-p)
+  closed-p inactive-hidden owner-hidden)
 
 (defun etaf-posframe--frame-active-p (frame)
   "Return non-nil when FRAME is live and not parked in the reuse pool."
@@ -272,7 +293,7 @@ Return non-nil when FRAME was parked."
              (display-graphic-p frame)
              (frame-parent frame))
     (when (frame-visible-p frame)
-      (ignore-errors (make-frame-invisible frame)))
+      (ignore-errors (make-frame-invisible frame t)))
     (let ((win (frame-root-window frame))
           (park (etaf-posframe--park-buffer)))
       (when (window-live-p win)
@@ -349,7 +370,7 @@ Leaves FRAME invisible so callers can fit and place it without flashing."
          (pixel-h (* (max 1 (+ lines (if title 1 0))) char-h))
          (win (frame-root-window frame)))
     (when (frame-visible-p frame)
-      (ignore-errors (make-frame-invisible frame)))
+      (ignore-errors (make-frame-invisible frame t)))
     (with-current-buffer buffer
       (setq-local posframe--frame frame
                   posframe--accept-focus focusable))
@@ -536,8 +557,9 @@ literal token plist accepted by `etaf-theme-provide'."
                  frame-base))
          (bg (car base))
          (fg (cdr base))
-         ;; The panel must read as a surface above the buffer, not blend
-         ;; into it: lift it clearly in dark themes and drop it in light ones.
+         ;; The panel must read as a distinct surface over the buffer: sink
+         ;; dark panels toward `etaf-posframe-dark-surface' and sink light
+         ;; panels slightly toward black.
          (panel (if dark
                     (etaf-posframe--mix bg etaf-posframe-dark-surface
                                         etaf-posframe-dark-shade)

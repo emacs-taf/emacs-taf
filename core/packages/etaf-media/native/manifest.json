@@ -5,7 +5,7 @@
     {
       "name": "etaf-video-mpv",
       "version": "3",
-      "description": "Cross-platform libmpv dynamic module with native GPU video layers (macOS double-buffered IOSurface CALayer, Windows D3D11/DXGI flip-model, Linux X11/Wayland EGL).",
+      "description": "Cross-platform libmpv dynamic module with native GPU video layers (macOS double-buffered IOSurface CALayer, Windows D3D11/DXGI flip-model, egfx-hosted Linux Vulkan/software-fallback).",
       "platforms": {
         "darwin-arm64": {
           "file": "etaf-video-mpv-v3-darwin-arm64.dylib",

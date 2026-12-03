@@ -11,6 +11,7 @@
 
 (require 'cl-lib)
 (require 'etaf-ui-style)
+(require 'etaf-ui-cues)
 
 (declare-function etaf-ui-icon-lines "etaf-ui" (name &rest options))
 
@@ -168,21 +169,61 @@ surface in another color spelling falls back to the variant token."
 (etaf-define-component etaf-button
     (&key label on-press disabled id ref class color bgcolor border padding
           font-size font-weight tab-index aria-label aria-selected help-echo
-          hover-content pointer hover-group use variant)
+          hover-content pointer hover-group use variant
+          number-item key-cue cue-fallback)
   "Render a standard pressable Button with a committed callback.
 
 DISABLED removes the callback and default focus tab index.  Presentation props
 remain caller-overridable.  ID reaches the rendered Host so anchor-based
 surfaces can reference the Button by identity.  Runtime publishes ON-PRESS with
 the visible Button, so a failed render keeps the previous callback and its
-captured values."
+captured values.  NUMBER-ITEM and KEY-CUE integrate the button with dynamic
+progressive key cues using a constant-width leading slot (showing CUE-FALLBACK
+when inactive)."
   :render
   (let* ((label (etaf-ui--text-value label))
+         (eff-ref (or ref (and number-item
+                               (intern (format "etaf-btn-%s"
+                                               (or id label "item"))))))
          (variant-values (etaf-ui--button-variant-values variant disabled aria-selected))
          (surface (etaf-ui--reactive-value bgcolor))
          (hover-bg (etaf-ui--button-hover-bg
                     variant surface (plist-get variant-values :hover-bg)
-                    disabled (and aria-selected t))))
+                    disabled (and aria-selected t)))
+         (slot-children (etaf-current-slot 'default))
+         (cue-children
+          (when (and (null slot-children) (or number-item key-cue))
+            (let* ((snap (etaf-ui-cue-state))
+                   (visible-p (and snap (plist-get snap :visible-p)))
+                   (flash-p (and snap (plist-get snap :flashing-p)))
+                   (num-entry (and number-item eff-ref visible-p
+                                   (null (plist-get snap :layer3-target))
+                                   (cl-find eff-ref (plist-get snap :numbers)
+                                            :key (lambda (it) (plist-get it :ref))
+                                            :test #'equal)))
+                   (digit (and num-entry (plist-get num-entry :digit)))
+                   (cue-str (cond
+                             (digit (number-to-string digit))
+                             ((and key-cue visible-p) key-cue)
+                             (t "")))
+                   (tone (cond
+                          ((string-empty-p cue-str) 'hidden)
+                          (flash-p 'flash)
+                          (digit 'active)
+                          (t 'calm))))
+              (list
+               (etaf-node
+                'flex (list :align-items 'center :gap '((lh 0) (ch 1)))
+                (list
+                 (etaf-node 'etaf-key-cue
+                            (list :shortcut cue-str
+                                  :tone tone
+                                  :width 3
+                                  :fallback cue-fallback
+                                  :visible-p (and visible-p
+                                                  (not (string-empty-p cue-str))))
+                            nil)
+                 (etaf-node 'text nil (list label)))))))))
     (etaf-node
      'box
      (append
@@ -194,7 +235,7 @@ captured values."
                      (cond ((null class) nil)
                            ((listp class) class)
                            (t (list class)))))
-       :ref ref :role 'button :disabled disabled
+       :ref eff-ref :role 'button :disabled disabled
        :tab-index (unless disabled (or tab-index 0))
        :aria-label (or aria-label label)
        :aria-selected (and aria-selected t)
@@ -214,9 +255,12 @@ captured values."
        :on-press (and (not disabled) on-press))
       (append
        (when id (list :id id))
+       (when number-item (list :number-item number-item))
+       (when key-cue (list :key-cue key-cue))
        (when hover-content (list :hover-content hover-content))
        (when hover-group (list :hover-group hover-group))))
-     (or (etaf-current-slot 'default)
+     (or slot-children
+         cue-children
          (list (etaf-node 'text nil (list label))))))
   :styles
   (("&" :width max-content :flex-shrink 0)
@@ -281,11 +325,17 @@ Non-nil BIND cannot be combined with explicit CHECKED or ON-CHANGE, even nil."
    ("&.enabled" :padding ((lh 0) (ch 0)))
    (".etaf-checkbox-mark" :font-weight bold :width (ch 3))))
 
-(etaf-define-component etaf-panel (&key title variant)
-  "Render a titled Panel with named header and default slots."
+(etaf-define-component etaf-panel (&key title variant region-id region-key)
+  "Render a titled Panel with named header and default slots.
+When REGION-ID is supplied, render a reactive `etaf-region-badge' beside TITLE
+and highlight the border when REGION-ID is active or flashing."
   :render
-  (let ((theme (etaf-ui--style-tokens
-                :ui-panel-fg :ui-panel-bg :ui-panel-border)))
+  (let* ((theme (etaf-ui--style-tokens
+                 :ui-panel-fg :ui-panel-bg :ui-panel-border))
+         (border-color (if region-id
+                           (etaf-ui-region-border-color
+                            region-id (plist-get theme :ui-panel-border))
+                         (plist-get theme :ui-panel-border))))
     (etaf-node
      'column
      (list :class (etaf-ui--class-value
@@ -295,14 +345,19 @@ Non-nil BIND cannot be combined with explicit CHECKED or ON-CHANGE, even nil."
            (unless (eq variant 'flat) (plist-get theme :ui-panel-bg))
            :border
            (unless (eq variant 'flat)
-             (etaf-ui--style-border (plist-get theme :ui-panel-border)))
+             (etaf-ui--style-border border-color))
            :item-gap '(lh 1))
      (append
-      (when title
-        (list (etaf-node
-               'etaf-label
-               (list :class "etaf-panel-title" :text title :variant 'strong)
-               nil)))
+      (when (or title region-id)
+        (list (if region-id
+                  (etaf-node
+                   'etaf-region-badge
+                   (list :region-id region-id :shortcut region-key :label title)
+                   nil)
+                (etaf-node
+                 'etaf-label
+                 (list :class "etaf-panel-title" :text title :variant 'strong)
+                 nil))))
       (etaf-current-slot 'header)
       (etaf-current-slot 'default))))
   :styles

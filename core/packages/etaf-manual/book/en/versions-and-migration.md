@@ -1,6 +1,6 @@
 # Versions and Migration
 
-The manual documents the version combination in the table below. Except for EKP 1.0.1 and Ebox 3.1.0 these are pre-1.0 release lines, so an interface may change between releases; each package's `CHANGELOG.md` is the authoritative list of user-visible changes. This appendix gives the requirements and the changes that need edits in existing code or files.
+The manual documents the version combination in the table below. Except for EKP 1.0 and Ebox 3.1 these are pre-1.0 release lines, so an interface may change between releases; each package's `CHANGELOG.md` is the authoritative list of user-visible changes. This appendix gives the requirements and the changes that need edits in existing code or files.
 
 <!-- index: version; requirements; migration -->
 

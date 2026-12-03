@@ -5,15 +5,16 @@
 
 ;;; Commentary:
 ;;
-;; The library lives in one SQLite file through ETAF DB.  Six tables share
+;; The library lives in one SQLite file through ETAF DB.  Seven tables share
 ;; the file, one Data Controller per table; every read goes through the
 ;; controller's equality query, so the store never touches SQL.  Chapter
 ;; metadata is separate from chapter content, which keeps listing a table of
 ;; contents cheap while a single chapter still loads in one row.
 ;;
-;; Call `etaf-reader-store-close' when a session is disposed.  A module-level
-;; store is reopened automatically when `etaf-reader-store-file' changes, so
-;; tests can bind it to a temporary database.
+;; The module-level store connection stays cached for reuse across sessions
+;; and closes and reopens automatically when `etaf-reader-store-file' changes,
+;; so tests can bind it to a temporary database.  Call
+;; `etaf-reader-store-close' only to release the connection explicitly.
 
 ;;; Code:
 
@@ -237,10 +238,6 @@ FILE defaults to `etaf-reader-store-file'."
   (sort (etaf-reader--rows 'chapters (list :book book))
         (lambda (left right)
           (< (or (plist-get left :idx) 0) (or (plist-get right :idx) 0)))))
-
-(defun etaf-reader-store-chapter-count (book)
-  "Return how many chapters BOOK has in the store."
-  (length (etaf-reader-store-chapters book)))
 
 (defun etaf-reader-store-put-chapters (rows)
   "Insert or update chapter metadata ROWS in one batch.

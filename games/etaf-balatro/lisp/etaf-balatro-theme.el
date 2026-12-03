@@ -53,12 +53,12 @@
                    :ui-button-secondary-bg s2 :ui-button-secondary-fg (if dark-p "#CBD5E1" "#334155")
                    :ui-button-secondary-hover-bg (plist-get p :hover) :ui-button-ghost-fg (plist-get p :ink-2)
                    :ui-button-ghost-hover-bg (plist-get p :hover) :ui-disabled-bg (plist-get p :sunken)
-                   :ui-disabled-fg (plist-get p :ink-3) :balatro-dark dark-p :balatro-bg (plist-get p :surface-0)
+                   :ui-disabled-fg (plist-get p :ink-3) :balatro-bg (plist-get p :surface-0)
                    :balatro-header s1 :balatro-surface s1 :balatro-card s2 :balatro-card-alt (plist-get p :surface-3)
                    :balatro-empty-bg (plist-get p :sunken) :balatro-border (plist-get p :border)
                    :balatro-border-soft (plist-get p :border-subtle) :balatro-border-strong (plist-get p :border-strong)
                    :balatro-fg (plist-get p :ink-1) :balatro-muted (plist-get p :ink-2) :balatro-dim (plist-get p :ink-3)
-                   :balatro-hover (plist-get p :hover) :balatro-track (plist-get p :track) :balatro-bonus chips
+                   :balatro-hover (plist-get p :hover) :balatro-bonus chips
                    :balatro-coach-bg (etaf-ui-color-mix s1 chips (if dark-p 0.10 0.06))
                    :balatro-coach-border (etaf-ui-color-mix s1 chips (if dark-p 0.28 0.22))
                    :balatro-glass (funcall leg "#F472B6" "#BE185D") :balatro-steel (funcall leg "#CBD5E1" "#334155")

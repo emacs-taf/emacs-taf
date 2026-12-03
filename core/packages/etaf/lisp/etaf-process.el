@@ -29,10 +29,13 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+(defvar etaf--render-phase-p)
+(defvar etaf--observer)
+
 (cl-defstruct (etaf-process--job (:constructor etaf-process--job-create)
                                  (:copier nil))
   "One run-to-completion subprocess and its pending settlement."
-  name process timer stdout stderr callback output settled)
+  name process timer deferred stdout stderr callback output settled)
 
 (defun etaf-process--kill-streams (job)
   "Kill JOB's stream buffers."
@@ -64,13 +67,28 @@
     text))
 
 (defun etaf-process--deliver (job result)
-  "Settle JOB with RESULT and run its callback, at most once."
+  "Settle JOB with RESULT and run its callback, at most once.
+When an asynchronous process sentinel or timer fires re-entrantly during an
+active ETAF render or reactive tracking pass, defer delivery to the next
+event-loop turn so CALLBACK never inherits `etaf--render-phase-p' or
+`etaf--observer'."
   (unless (etaf-process--job-settled job)
-    (setf (etaf-process--job-settled job) t)
-    (when-let* ((timer (etaf-process--job-timer job)))
-      (cancel-timer timer))
-    (when-let* ((callback (etaf-process--job-callback job)))
-      (funcall callback result))))
+    (if (or (bound-and-true-p etaf--render-phase-p)
+            (bound-and-true-p etaf--observer))
+        (unless (etaf-process--job-deferred job)
+          (setf (etaf-process--job-deferred job)
+                (run-at-time 0 nil
+                             (lambda ()
+                               (setf (etaf-process--job-deferred job) nil)
+                               (etaf-process--deliver job result)))))
+      (setf (etaf-process--job-settled job) t)
+      (when-let* ((timer (etaf-process--job-timer job)))
+        (cancel-timer timer))
+      (when-let* ((deferred (etaf-process--job-deferred job)))
+        (cancel-timer deferred)
+        (setf (etaf-process--job-deferred job) nil))
+      (when-let* ((callback (etaf-process--job-callback job)))
+        (funcall callback result)))))
 
 (defun etaf-process--settle (job process)
   "Read the result of exited PROCESS and settle JOB."
@@ -166,6 +184,9 @@ Return non-nil when JOB had not settled yet."
     (setf (etaf-process--job-settled job) t)
     (when-let* ((timer (etaf-process--job-timer job)))
       (cancel-timer timer))
+    (when-let* ((deferred (etaf-process--job-deferred job)))
+      (cancel-timer deferred)
+      (setf (etaf-process--job-deferred job) nil))
     (let ((process (etaf-process--job-process job)))
       (if (process-live-p process)
           (delete-process process)

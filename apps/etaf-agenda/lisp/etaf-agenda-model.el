@@ -169,15 +169,6 @@
 ;;; Model lifecycle and snapshot
 ;;; ---------------------------------------------------------------------------
 
-(defvar etaf-agenda-model-resolver nil
-  "Function returning the model of the current agenda buffer.")
-
-(defun etaf-agenda-current-model ()
-  "Return the model of the current agenda buffer, or signal `user-error'."
-  (or (and etaf-agenda-model-resolver
-           (ignore-errors (funcall etaf-agenda-model-resolver)))
-      (user-error "当前 buffer 不是议程")))
-
 (defun etaf-agenda--read (model)
   "Return MODEL's published snapshot."
   (etaf-value (plist-get model :snapshot)))

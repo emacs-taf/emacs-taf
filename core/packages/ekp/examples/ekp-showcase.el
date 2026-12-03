@@ -9,7 +9,7 @@
 ;; or, with the package on `load-path':  M-x ekp-showcase
 ;;
 ;; Keys (also shown by `?'):
-;;   -/+ or ←/→   width −20 / +20 px (Shift variants: ±4 px)
+;;   -/+          width −20 / +20 px (←/→: ±4 px)
 ;;   d            animated width sweep, reports ms/frame and fps
 ;;   a            cycle alignment: justify → ragged-right → center → ragged-left
 ;;   p            toggle hanging punctuation (protrusion)
@@ -21,8 +21,7 @@
 
 ;;; Code:
 
-(require 'ekp-layout)
-(require 'ekp-buffer)
+(require 'ekp)
 
 (defvar ekp-showcase-min-width 140)
 (defvar ekp-showcase-max-width 1200)
@@ -120,6 +119,11 @@
     (setq ekp-showcase--last-ms (* 1000 (- (float-time) t0))))
   (setq mode-line-format (ekp-showcase--state-line))
   (force-mode-line-update))
+
+(defun ekp-showcase-refresh ()
+  "Re-justify the showcase buffer at the current width."
+  (interactive)
+  (ekp-showcase--refresh))
 
 (defun ekp-showcase-set-width (w)
   "Set demo width to W and re-justify."
@@ -233,7 +237,7 @@
     (define-key map (kbd "s") #'ekp-showcase-toggle-parshape)
     (define-key map (kbd "c") #'ekp-showcase-toggle-engine)
     (define-key map (kbd "w") #'ekp-showcase-toggle-follow)
-    (define-key map (kbd "g") #'ekp-showcase--refresh)
+    (define-key map (kbd "g") #'ekp-showcase-refresh)
     (define-key map (kbd "W") #'ekp-showcase-set-width)
     (define-key map (kbd "r") #'ekp-showcase-reset)
     (define-key map (kbd "?") #'ekp-showcase-help)

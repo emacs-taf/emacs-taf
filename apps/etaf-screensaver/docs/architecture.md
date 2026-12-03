@@ -2,11 +2,11 @@
 
 ## Ownership and dependency direction
 
-`etaf-screensaver` depends solely on Emacs 29.1+ and ETAF's public application and retained Host APIs (`etaf-app-open`, `etaf-view`, `etaf-define-component`, `etaf-ref`, `etaf-runtime-update-host-contents`, `etaf-runtime-flush`, `etaf-display-metrics`). ETAF owns rendering and mount resources; `etaf-screensaver` owns idle watching, window takeover, input dismissal, playback timing and scene execution. No external binary, process or image decoder is used.
+`etaf-screensaver` depends on Emacs 29.1+ and ETAF's public application and retained Host APIs (`etaf-app-open`, `etaf-view`, `etaf-define-component`, `etaf-ref`, `etaf-runtime-update-host-contents`, `etaf-runtime-flush`, `etaf-display-metrics`, `etaf-display-capabilities`), with optional soft-loaded `egfx` GPU canvas integration (`egfx-canvas`, `egfx-draw`, `egfx-on-frame`, `egfx-close`) for `*-gpu` scenes. ETAF owns rendering and mount resources; `etaf-screensaver` owns idle watching, window takeover, input dismissal, playback timing and scene execution. No external child process or image decoder is required, and GPU scenes fall back automatically to pure-Elisp ASCII fields when `egfx` or a graphical frame is unavailable.
 
 ## Module map
 
-All runtime modules stay flat under `lisp/` with a strict one-way dependency DAG (`canvas` → `scene` → `engine` → `app`, and `canvas` + `scene` → `builtins`):
+All runtime modules stay flat under `lisp/` with a strict one-way dependency DAG (`canvas` → `scene` → `engine` → `app`, `canvas` + `scene` → `egfx` → `app`, and `canvas` + `scene` → `builtins`):
 
 | File | Responsibility |
 | --- | --- |
@@ -16,6 +16,7 @@ All runtime modules stay flat under `lisp/` with a strict one-way dependency DAG
 | `lisp/etaf-screensaver-engine.el` | Playlist compilation, card framing, session state, smoothstep row reveal and ETAF retained-Host view/publication |
 | `lisp/etaf-screensaver-app.el` | Idle minor mode, window/frame/GC snapshot and restore, wake interception, absolute-grid timer and interactive commands |
 | `lisp/etaf-screensaver-builtins.el` | Built-in pure-Elisp scenes (`matrix`, `snow`, `plasma`, `donut`, `equalizer`, `sand`, `poems`, `clock`) |
+| `lisp/etaf-screensaver-egfx.el` | Optional `egfx` 60 FPS GPU canvas integration and built-in `*-gpu` scenes (`aurora-gpu`, `starfield-gpu`, `plasma-gpu`) with ASCII field fallbacks |
 
 ## Canvas and scene model
 

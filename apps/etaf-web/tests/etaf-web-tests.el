@@ -2905,10 +2905,9 @@ test scrolls the same way a reader does."
       (etaf-web-cdp-shutdown)
       (ignore-errors (delete-directory cache t)))))
 
-(ert-deftest etaf-web-tests-wave2-extraction-routing-and-http-negotiation ()
-  "Wave-2 universal fixes: drop `<select>' options, preserve `shared__*' & `<main>' discussions, deduplicate MediaWiki references, bind block-anchor `<article><h2>' links, extract multi-article feeds & OP+replies, reject news/header nav from Tier 2 Docs, and report challenge HTTP 403 cleanly."
-  (let* (;; 1. `<select>` dropdowns drop cleanly so search results win Readability.
-         (ddg-html
+(ert-deftest etaf-web-tests-drops-select-dropdown-options ()
+  "Form `<select>' dropdown options drop so search results win Readability."
+  (let* ((html
           (concat
            "<!doctype html><html><head><title>Search</title></head><body>"
            "<div id=\"header\"><form><select name=\"kl\">"
@@ -2921,9 +2920,14 @@ test scrolls the same way a reader does."
            "<div class=\"result\"><h2><a href=\"https://etaf.top/\">ETAF Framework</a></h2>"
            "<p>Text application framework for Emacs with reactive components and layout engine.</p></div></div>"
            "</body></html>"))
-         (ddg-md (etaf-web-to-markdown ddg-html :base-url "https://search.example/?q=emacs"))
-         ;; 2. `<main>` GitHub-style issue preserves `shared__*` & `commentsContainer` comments.
-         (issue-html
+         (md (etaf-web-to-markdown html :base-url "https://search.example/?q=emacs")))
+    (should-not (string-match-p "Argentina" md))
+    (should (string-match-p "GNU Emacs" md))
+    (should (string-match-p "ETAF Framework" md))))
+
+(ert-deftest etaf-web-tests-preserves-main-discussion-comments ()
+  "Issue discussions inside `<main>' preserve `shared__*' and `commentsContainer' replies."
+  (let* ((html
           (concat
            "<!doctype html><html><head><title>Issue #1</title></head><body>"
            "<main id=\"repo-main\"><h1>Add UTF-16 encoding support</h1>"
@@ -2933,9 +2937,13 @@ test scrolls the same way a reader does."
            "<div class=\"shared__KSUE2D\"><p>"
            (make-string 220 ?y) " follow-up maintainer reply explaining streaming decoder performance benchmarks.</p></div>"
            "</div></main></body></html>"))
-         (issue-md (etaf-web-to-markdown issue-html :base-url "https://code.example/org/repo/issues/1"))
-         ;; 3. Wikipedia `<ol class="references">` moves to footnotes once and drops empty `## References`.
-         (wiki-html
+         (md (etaf-web-to-markdown html :base-url "https://code.example/org/repo/issues/1")))
+    (should (string-match-p "opening issue description" md))
+    (should (string-match-p "follow-up maintainer reply" md))))
+
+(ert-deftest etaf-web-tests-deduplicates-mediawiki-references ()
+  "MediaWiki `<ol class=\"references\">' becomes footnotes once without empty heading."
+  (let* ((html
           (concat
            "<!doctype html><html><head><title>Emacs Lisp</title></head><body><main>"
            "<p>Emacs Lisp is a dialect of Lisp<sup class=\"reference\"><a href=\"#cite_note-1\">[1]</a></sup> used by GNU Emacs.</p>"
@@ -2945,18 +2953,27 @@ test scrolls the same way a reader does."
            "</ol></div>"
            "<h2>External links</h2><ul><li><a href=\"https://gnu.org\">Official website</a></li></ul>"
            "</main></body></html>"))
-         (wiki-md (etaf-web-to-markdown wiki-html :base-url "https://en.wikipedia.org/wiki/Emacs_Lisp"))
-         ;; 4. Block-anchor `<a href><article><h2>` binds link + long prose anchor avoids giant link.
-         (blog-html
+         (md (etaf-web-to-markdown html :base-url "https://en.wikipedia.org/wiki/Emacs_Lisp")))
+    (should (string-match-p "\\[\\^1\\]: GNU Emacs Manual reference entry\\." md))
+    (should-not (string-match-p "^## References$" md))
+    (should-not (string-match-p "^1\\. " md))))
+
+(ert-deftest etaf-web-tests-binds-block-anchor-links ()
+  "Block anchors bind `<article><h2>' links and avoid giant prose links."
+  (let* ((html
           (concat
            "<!doctype html><html><head><title>Blog</title></head><body><main>"
            "<a href=\"/post-one/\"><article><h2>First Post Title</h2><p>Short summary of post one.</p></article></a>"
            "<a href=\"/long-note/\"><div><p>"
            (make-string 260 ?z) " long community note wrapped in a single block anchor.</p></div></a>"
            "</main></body></html>"))
-         (blog-md (etaf-web-to-markdown blog-html :base-url "https://blog.example/"))
-         ;; 5. Forum OP `<h1>` + replies container keeps BOTH OP and replies.
-         (forum-html
+         (md (etaf-web-to-markdown html :base-url "https://blog.example/")))
+    (should (string-match-p "^## \\[First Post Title\\](https://blog\\.example/post-one/)$" md))
+    (should (string-match-p "\\[查看详情\\](https://blog\\.example/long-note/)" md))))
+
+(ert-deftest etaf-web-tests-preserves-forum-op-and-replies ()
+  "Forum topic extraction keeps both the OP heading and reply thread."
+  (let* ((html
           (concat
            "<!doctype html><html><head><title>Forum Topic</title></head><body>"
            "<div id=\"Main\">"
@@ -2968,9 +2985,14 @@ test scrolls the same way a reader does."
            "<div class=\"cell\"><p>第三条详细中文回复，分析事件分发与焦点管理边界条件，值得参考。</p></div>"
            "<div class=\"cell\"><p>第四条详细中文回复，对比不同渲染架构在长文档下的帧率与内存表现。</p></div>"
            "</div></div></body></html>"))
-         (forum-md (etaf-web-to-markdown forum-html :base-url "https://forum.example/t/1"))
-         ;; 6. News site `<header><nav aria-label="Main navigation">` must NOT route to Tier 2 Docs.
-         (news-html
+         (md (etaf-web-to-markdown html :base-url "https://forum.example/t/1")))
+    (should (string-match-p "如何从零构建编辑器" md))
+    (should (string-match-p "第一条详细中文回复" md))
+    (should (string-match-p "第四条详细中文回复" md))))
+
+(ert-deftest etaf-web-tests-keeps-news-header-nav-on-tier1 ()
+  "News `<header><nav aria-label=\"Main navigation\">' must not route to Tier 2 Docs."
+  (let* ((news-html
           (concat
            "<!doctype html><html><head><title>World News</title></head><body>"
            "<header><nav id=\"main-navigation\" aria-label=\"Main navigation\"><ul>"
@@ -2981,52 +3003,48 @@ test scrolls the same way a reader does."
            "<main><article><h1>Breaking Tech Headline</h1>"
            "<p>Full journalism story covering global technology developments with detailed analysis and interviews.</p>"
            "</article></main></body></html>"))
-         (cache (make-temp-file "etaf-web-wave2-" t))
+         (cache (make-temp-file "etaf-web-news-" t))
          (etaf-web-cache-directory cache)
          (etaf-web-download-images nil)
-         (buf-news nil)
-         (buf-chal nil))
-    ;; Assertions 1-5: compilation
-    (should-not (string-match-p "Argentina" ddg-md))
-    (should (string-match-p "GNU Emacs" ddg-md))
-    (should (string-match-p "ETAF Framework" ddg-md))
-    (should (string-match-p "opening issue description" issue-md))
-    (should (string-match-p "follow-up maintainer reply" issue-md))
-    (should (string-match-p "\\[\\^1\\]: GNU Emacs Manual reference entry\\." wiki-md))
-    (should-not (string-match-p "^## References$" wiki-md))
-    (should-not (string-match-p "^1\\. " wiki-md))
-    (should (string-match-p "^## \\[First Post Title\\](https://blog\\.example/post-one/)$" blog-md))
-    (should (string-match-p "\\[查看详情\\](https://blog\\.example/long-note/)" blog-md))
-    (should (string-match-p "如何从零构建编辑器" forum-md))
-    (should (string-match-p "第一条详细中文回复" forum-md))
-    (should (string-match-p "第四条详细中文回复" forum-md))
-    ;; Assertions 6-7: Docs false-positive guard & HTTP 403 Challenge diagnostic
+         (buf nil))
     (unwind-protect
         (etaf-web-tests--with-http base
             (lambda (_m path)
-              (pcase path
-                ("/news" (list :status "200 OK" :body news-html))
-                ("/blocked"
-                 (list :status "403 Forbidden"
-                       :headers '("cf-mitigated: challenge")
-                       :body "<!doctype html><html><head><title>Just a moment...</title></head><body>Enable JavaScript and cookies to continue</body></html>"))
-                (_ (list :status "404 Not Found" :body "404"))))
-          (setq buf-news (etaf-web-open (concat base "/news")))
-          (etaf-web-tests--wait-phase buf-news 'ready)
-          (let ((st (etaf-web-state buf-news)))
+              (if (equal path "/news")
+                  (list :status "200 OK" :body news-html)
+                (list :status "404 Not Found" :body "404")))
+          (setq buf (etaf-web-open (concat base "/news")))
+          (etaf-web-tests--wait-phase buf 'ready)
+          (let ((st (etaf-web-state buf)))
             (should (eq (plist-get st :tier) 't1))
-            (should-not (plist-get st :adapter)))
-          (setq buf-chal (etaf-web-open (concat base "/blocked")))
-          (etaf-web-tests--wait-phase buf-chal 'error)
-          (let* ((err-obj (plist-get (etaf-web-state buf-chal) :error))
+            (should-not (plist-get st :adapter))))
+      (when (and buf (buffer-live-p buf))
+        (with-current-buffer buf (etaf-web-close)))
+      (delete-directory cache t))))
+
+(ert-deftest etaf-web-tests-reports-http-403-challenge ()
+  "HTTP 403 bot-challenge responses surface a clear challenge diagnostic."
+  (let* ((cache (make-temp-file "etaf-web-challenge-" t))
+         (etaf-web-cache-directory cache)
+         (etaf-web-download-images nil)
+         (buf nil))
+    (unwind-protect
+        (etaf-web-tests--with-http base
+            (lambda (_m path)
+              (if (equal path "/blocked")
+                  (list :status "403 Forbidden"
+                        :headers '("cf-mitigated: challenge")
+                        :body "<!doctype html><html><head><title>Just a moment...</title></head><body>Enable JavaScript and cookies to continue</body></html>")
+                (list :status "404 Not Found" :body "404")))
+          (setq buf (etaf-web-open (concat base "/blocked")))
+          (etaf-web-tests--wait-phase buf 'error)
+          (let* ((err-obj (plist-get (etaf-web-state buf) :error))
                  (err-msg (or (and (listp err-obj) (plist-get err-obj :message))
                               (and (stringp err-obj) err-obj)
                               "")))
             (should (string-match-p "Challenge\\|安全验证" err-msg))))
-      (when (and buf-news (buffer-live-p buf-news))
-        (with-current-buffer buf-news (etaf-web-close)))
-      (when (and buf-chal (buffer-live-p buf-chal))
-        (with-current-buffer buf-chal (etaf-web-close)))
+      (when (and buf (buffer-live-p buf))
+        (with-current-buffer buf (etaf-web-close)))
       (delete-directory cache t))))
 
 (ert-deftest etaf-web-tests-four-layer-code-language-detection ()
@@ -3184,8 +3202,8 @@ test scrolls the same way a reader does."
               (should (> (etaf-scroll-offset rt 'web-scroll) 0))
               (execute-kbd-macro (kbd "M-<"))
               (should (= (etaf-scroll-offset rt 'web-scroll) 0)))
-            ;; 7. `w' copies current page URL cleanly.
-            (execute-kbd-macro (kbd "w"))
+            ;; 7. `W' copies current page URL cleanly.
+            (execute-kbd-macro (kbd "W"))
             (should (equal (car kill-ring) (concat base "/page1")))
             ;; 8. RET on plain heading text stays calmly on page1 without error.
             (execute-kbd-macro (kbd "M-<"))

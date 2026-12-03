@@ -24,7 +24,7 @@ Customize the default layout, color strategy, page numbers, margin, font stack a
 - `M-x etaf-export-pdf`: prompt for a `.pdf` path and export the active page using the configured defaults.
 - `M-x etaf-export-svg`: prompt for a `.svg` path and export standalone vector SVG page(s).
 
-With `etaf-ext-mode` active, all three commands are also registered inside `etaf-ext` (declaring `:prefix-hint "x"` and subkeys `"x"`, `"p"`, `"s"`). Reach them via `M-x etaf-ext-command-palette` or `M-x etaf-ext-dispatch` (bound inside ETAF buffers to the configurable `etaf-ext-key-prefix`, default `C-c C-e`, or `nil` to disable), and bind personal direct shortcuts in `M-x etaf-ext-manage` or with `(etaf-ext-set-key 'etaf-export 'preview KEY)`.
+With `etaf-ext-mode` active, all three commands are also registered inside `etaf-ext` (declaring `:prefix-hint "x"` and subkeys `"x"`, `"p"`, `"s"`). Reach them via `M-x etaf-palette` or `M-x etaf-ext-dispatch` (bound inside ETAF buffers to the configurable `etaf-ext-key-prefix`, default `C-c C-e`, or `nil` to disable), and bind personal direct shortcuts in `M-x etaf-ext-manage` or with `(etaf-ext-set-key 'etaf-export 'preview KEY)`.
 
 ## Programmatic API and Personal Presets
 

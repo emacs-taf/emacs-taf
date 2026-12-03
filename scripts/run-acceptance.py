@@ -67,19 +67,7 @@ def acquire_lock(root, wait):
 
 
 def command(root, emacs, level, length, cap):
-    manifest = json.loads((root / 'tests/acceptance.json').read_text())
-    cases = manifest.get('cases', [])
-    if not cases or len({c['name'] for c in cases}) != len(cases):
-        raise ValueError('Acceptance cases must be nonempty and uniquely named')
-    files = list(dict.fromkeys(manifest.get('support', []) + [c['file'] for c in cases]))
-    for file in files:
-        if not (root / file).is_file():raise ValueError(f'Missing acceptance source: {file}')
-    names = []
-    for case in cases:
-        name = case['name']
-        if not __import__('re').fullmatch(r'[a-zA-Z][a-zA-Z0-9-]+',name) or not case.get('purpose'):
-            raise ValueError('Each case needs an ERT name and observable acceptance purpose')
-        names.append(name)
+    manifest, files, names = workspace_layout.load_acceptance_manifest(root)
     args = [emacs, '-Q', '--batch']
     monorepo = workspace_layout.container_root(root)
     for path in manifest.get('load_path', ['.']):

@@ -2,7 +2,7 @@
 
 ## Responsibilities
 
-`etaf-video-player` is an application. It owns the Welcome / Continue Watching home screen, OS drag-and-drop handling, `.m3u` and directory queue expansion, fitted canvas geometry, Cinema Theater and 4-tab Studio drawers, subtitles, playback history and bookmarks, status reporting and keys; the buffer, its canvas settings, mode line preservation and single close path come from ETAF's application runtime (`etaf-app-open`). Decoding, `libmpv` native playback (with runtime `dlopen`/`LoadLibrary`, hardware decoding, `libass` subtitles, filters and audio), `ffmpeg`/`ffplay` fallback and retained frame publication belong to ETAF's native `etaf-video` Component, driven exclusively through ETAF's public handle APIs (`etaf-video-play`, `etaf-video-pause`, `etaf-video-seek`, `etaf-video-step`, `etaf-video-step-back`, `etaf-video-set-property`, `etaf-video-get-property`, `etaf-video-command`). No framework mechanism or `ebox-` internal is re-implemented or called here.
+`etaf-video-player` is an application. It owns the Welcome / Continue Watching home screen, OS drag-and-drop handling, `.m3u` and directory queue expansion, fitted canvas geometry, Cinema Theater and 4-tab Studio drawers, subtitles, playback history and bookmarks, status reporting and keys; the buffer, its canvas settings, mode line preservation and single close path come from ETAF's application runtime (`etaf-app-open`). Decoding, `libmpv` native playback (with runtime `dlopen`/`LoadLibrary`, hardware decoding, `libass` subtitles, filters and audio), `ffmpeg`/`ffplay` fallback and retained frame publication belong to `etaf-media`'s native `etaf-video` Component, driven exclusively through `etaf-media`'s public handle APIs (`etaf-video-play`, `etaf-video-pause`, `etaf-video-seek`, `etaf-video-step`, `etaf-video-step-back`, `etaf-video-set-property`, `etaf-video-get-property`, `etaf-video-command`). No framework mechanism or `ebox-` internal is re-implemented or called here.
 
 | Module | Owns |
 | --- | --- |
@@ -37,5 +37,5 @@ The root entry re-exports the supported subset and implements `etaf-video-player
 
 Frame cost is the native Component's cost (`libmpv` SW render + PPM image creation, or `ffmpeg` MJPEG pipe) plus retained publication of the canvas plane. Maintained workspace benchmarks (`video-player.frame`, `video-player.volume`, `video-player.mute` in `benchmarks/performance-scenarios.el`) run with `--mode gui` on a real clip through `TAF_VIDEO_SOURCE`.
 
-- `ebox-update-prepare-report` must report `ready` for the canvas content update, which is why `etaf-video` declares `:position`/`:left`/`:top` directly as a root-level absolute plane.
+- `etaf-runtime-update-report` (backed by `ebox-buffer-update-report`) reports a scoped line-level flush (`:strategy 'lines`) for canvas content updates, which is why `etaf-video` declares `:position`/`:left`/`:top` directly as a root-level absolute plane.
 - `ebox-buffer-update-report` keeps control updates scoped: toggling volume, mute, tracks, color EQ or Studio tabs updates zero root-shell owners.

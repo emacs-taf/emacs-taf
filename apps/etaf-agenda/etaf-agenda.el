@@ -16,9 +16,10 @@
 ;; SQLite database, and every colour is dynamically derived from the active
 ;; Emacs theme so light and dark themes repaint in place cleanly.
 ;;
-;; Navigation integrates with ETAF's region and keyboard contract: digits 1..6
-;; switch views, M-g / Tab / arrow keys move across regions (search/topbar,
-;; sidebar, main workspace, right context/inspector), j/k move rows, a/e edit
+;; Navigation integrates with ETAF's region and keyboard contract: M-1..M-6
+;; switch views, direct region keys i/w/t/r (plus M-g / Tab / arrow keys)
+;; move across regions (search/topbar, sidebar, main workspace, right
+;; context/inspector) with 1..9 in-region selection, j/k move rows, a/e edit
 ;; in place, RET opens the interactive right-rail inspector (or activates a
 ;; focused control), x completes or checks off habits, m migrates smartly,
 ;; u undoes the last mutation, / searches live and ? opens the native help

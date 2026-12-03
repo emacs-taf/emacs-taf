@@ -15,9 +15,9 @@
 ## Requirements
 
 - Emacs 29.1 or newer.
-- [ETAF](https://github.com/emacs-taf/etaf) 0.3.11+, `etaf-ui` 0.3.11+, `ebox`, and `ecss`.
+- [ETAF](https://github.com/emacs-taf/etaf) 0.3.21+, `etaf-media` 0.1.1+, `etaf-ui` 0.3.17+, `etaf-doc` 0.1.1+, `ebox`, and `ecss`.
 - Prebuilt QuickJS native module (`typeset-native`, downloaded and SHA-256 verified automatically by `M-x etaf-install` or `M-x etaf-install-native` into `~/.cache/emacs-taf/native/`) for Mermaid and MathJax SVGs.
-- Optional external CLI tools (inspect via `(etaf-org-doctor)`): `ffmpeg` (inline video), `qrencode`, `git` / `jj`, `rg`, `dot`, `plantuml`.
+- Optional capabilities (inspect via `(etaf-org-doctor)`): `org`, `typeset-native`, `ffmpeg` (inline video), `qrencode`, `git`, `rg`, `dot`, `plantuml` (`jj` is also supported by `git-log` and `git-diff` widgets without a doctor probe).
 
 ## Installation
 

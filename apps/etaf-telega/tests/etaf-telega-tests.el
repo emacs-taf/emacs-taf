@@ -582,12 +582,12 @@ as Telega's own attachment commands; the draft still becomes the caption."
     (should (string-search "草稿" (etaf-telega-test--text)))))
 
 (ert-deftest etaf-telega-tests-reply-quotes-the-selected-message ()
-  "r arms a reply to the message under point and the sent message quotes it."
+  "M-r arms a reply to the message under point and the sent message quotes it."
   (let ((backend (etaf-telega-test--backend
                   (lambda (fake text) (etaf-telega-backend-fake-complete fake text)))))
     (etaf-telega-test--with-client buffer backend
       (etaf-telega-open-chat 1)
-      (etaf-telega-test--keys "p p r")
+      (etaf-telega-test--keys "p p M-r")
       (should (eq (etaf-telega-test--info :compose) 'reply))
       (should (string-search "回复 Alice：你好" (etaf-telega-test--text)))
       (etaf-telega-test--keys "收到")
@@ -1236,3 +1236,44 @@ its commands act on the mounted session, and unmounting stops the backend."
       (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
         (etaf-unmount runtime))
       (kill-buffer buffer))))
+
+(ert-deftest etaf-telega-tests-progressive-region-direct-layer3-and-auto-edit ()
+  "Direct region keys, 1..9 reuse, Layer 3 message actions and auto-edit work."
+  (let ((etaf-telega-split-columns 40))
+    (etaf-telega-test--with-client buffer (etaf-telega-test--backend)
+      (let ((runtime (etaf-runtime-for-buffer buffer)))
+        ;; Jump to chat list via `w' and open chat 1 via `1'.
+        (etaf-telega-test--keys "w")
+        (should (eq (plist-get (etaf-key-cues-snapshot runtime) :active-region)
+                    'telega-list))
+        (etaf-telega-test--keys "1")
+        (should (= 1 (etaf-telega-test--info :chat)))
+        ;; Jump to messages via `m'; `1' opens Layer 3 strip on visible message 1.
+        (etaf-telega-test--keys "t")
+        (should (eq (plist-get (etaf-key-cues-snapshot runtime) :active-region)
+                    'telega-chat))
+        (etaf-telega-test--keys "1")
+        (should (etaf-item-actions-active-target runtime))
+        (should (string-search "回复" (etaf-telega-test--text)))
+        ;; Escape closes Layer 3 without leaving the chat.
+        (etaf-telega-test--keys "<escape>")
+        (should-not (etaf-item-actions-active-target runtime))
+        (should (= 1 (etaf-telega-test--info :chat)))
+        ;; Open Layer 3 again and press `1' to trigger reply.
+        (etaf-telega-test--keys "1")
+        (should (etaf-item-actions-active-target runtime))
+        (etaf-telega-test--keys "1")
+        (should-not (etaf-item-actions-active-target runtime))
+        (should (etaf-telega-test--info :editing))
+        (etaf-telega-test--keys "C-c C-k")
+        (should-not (etaf-telega-test--info :editing))
+        ;; Direct jump to composer via `b' auto-enters text editing.
+        (etaf-telega-test--keys "t")
+        (should-not (etaf-telega-test--info :editing))
+        (etaf-telega-test--keys "b")
+        (should (etaf-telega-test--info :editing))
+        (etaf-telega-test--keys "C-c C-k")
+        ;; Jump back to list via `w' and pick chat 2 via `2'.
+        (etaf-telega-test--keys "w")
+        (etaf-telega-test--keys "2")
+        (should (= 2 (etaf-telega-test--info :chat)))))))

@@ -34,7 +34,7 @@ Subscribe to that address like any other feed. Article links still point at the 
 
 ## Browsing and reading
 
-`1`, `2` and `3` show every stored article, the unread ones and the starred ones; clicking a feed or folder in the sidebar shows its slice. The arrows move the selection and page the list when it walks off the page.
+Focus the sidebar with `w` (or click a scope, feed or folder in the sidebar) to switch between all, unread, starred, per-feed and per-folder slices; `t` focuses the article list and `r` focuses the reading pane. The arrows move the selection and page the list when it walks off the page.
 
 On a wide frame the reading pane always shows the selected article: it loads after a short settle time (`etaf-rss-follow-delay`), renders the article HTML as wrapped text, and marks the article read once it has stayed open for `etaf-rss-mark-read-delay` seconds. On a medium or narrow frame one pane is shown at a time; `RET` opens the reading pane and `v` switches back.
 
@@ -42,7 +42,7 @@ On a wide frame the reading pane always shows the selected article: it loads aft
 
 ## Search
 
-`/` asks for a keyword and shows a search scope. Terms are literal and case-insensitive; every space-separated term must appear in the title, the summary or the body. Matched rows carry a short snippet of the passage. `1` leaves the search scope.
+`/` asks for a keyword and shows a search scope. Terms are literal and case-insensitive; every space-separated term must appear in the title, the summary or the body. Matched rows carry a short snippet of the passage. Select "全部文章" in the sidebar (press `w` to focus the sidebar, or click it) to leave the search scope.
 
 ## Refresh
 

@@ -70,7 +70,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ekp -L ../ebox -L ../etaf -L ../etaf-ui -L ../etaf-db -L ../ebox-playground -L ../etaf-playground
+API_PROVIDER_PATH =
 
 .PHONY: test
 test: acceptance

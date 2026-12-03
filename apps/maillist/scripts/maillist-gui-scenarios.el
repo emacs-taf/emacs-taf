@@ -207,6 +207,15 @@ KEYS are documented keys, sent through the client's own command loop."
    id (lambda (context) (maillist-gui--key context keys))
    assertions screenshot))
 
+(defun maillist-gui--scope-action (id scope screenshot assertions)
+  "Build an action switching to SCOPE via `maillist-set-scope'."
+  (maillist-gui--action
+   id (lambda (context)
+        (with-current-buffer (maillist-gui--target context)
+          (let ((session (plist-get (etaf-app-state (buffer-name)) :session)))
+            (maillist-set-scope session scope))))
+   assertions screenshot))
+
 (defun maillist-gui--painted-width (&optional buffer)
   "Return the widest painted line of BUFFER in pixels."
   (let ((buffer (or buffer (current-buffer))))
@@ -522,15 +531,15 @@ and leaves the client closed."
                                           (string-match-p "beta@example.com"
                                                           maillist-gui--browsed))))))
            ;; --- Marks and scopes ---------------------------------------
-           (maillist-gui--key-action
-            "empty-starred-scope" "3"
+           (maillist-gui--scope-action
+            "empty-starred-scope" 'starred
             nil
             (lambda (context)
               (list
                (maillist-gui--assert "empty starred scope shows dedicated message"
                                      (maillist-gui--shows context "还没有收藏的线程")))))
-           (maillist-gui--key-action
-            "back-to-all-before-star" "1"
+           (maillist-gui--scope-action
+            "back-to-all-before-star" 'all
             nil
             (lambda (context)
               (list
@@ -571,8 +580,8 @@ and leaves the client closed."
                  (maillist-gui--assert "restarring shows toast again"
                                        (equal "已收藏" toast)
                                        (format "toast=%S" toast))))))
-           (maillist-gui--key-action
-            "scope-starred" "3"
+           (maillist-gui--scope-action
+            "scope-starred" 'starred
             screenshots
             (lambda (context)
               (list
@@ -581,8 +590,8 @@ and leaves the client closed."
                (maillist-gui--assert "the starred scope hides the others"
                                      (not (maillist-gui--shows context
                                                                "Question about quoting"))))))
-           (maillist-gui--key-action
-            "scope-all" "1"
+           (maillist-gui--scope-action
+            "scope-all" 'all
             nil
             (lambda (context)
               (list
@@ -596,8 +605,8 @@ and leaves the client closed."
               (list
                (maillist-gui--assert "M-u marks the thread unread"
                                      (maillist-gui--shows context "已标为未读")))))
-           (maillist-gui--key-action
-            "scope-unread" "2"
+           (maillist-gui--scope-action
+            "scope-unread" 'unread
             nil
             (lambda (context)
               (list
@@ -610,8 +619,8 @@ and leaves the client closed."
               (list
                (maillist-gui--assert "A reports how many threads it marked"
                                      (maillist-gui--shows context "标为已读")))))
-           (maillist-gui--key-action
-            "scope-all-again" "1"
+           (maillist-gui--scope-action
+            "scope-all-again" 'all
             nil
             (lambda (context)
               (list

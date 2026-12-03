@@ -65,9 +65,9 @@ Color steps are mixed and checked for contrast, and text is made legible on the 
 
 ## 6. Input and focus
 
-A panel shows its View without stealing focus.  `:focusable` lets it take the keyboard, so the View's `:keys` and text properties work; the panel key map adds Escape and the close keys.  A click anywhere in a panel raises it above the other panels.  On a text terminal child frames take neither keyboard nor mouse, so panels are reached through the application prefix map; the same registry serves both displays.
+A panel shows its View without stealing focus.  `:focusable` lets it take the keyboard, so the View's `:keys` and text properties work; `etaf-posframe--install-panel-keys` registers `ESC` via `etaf-runtime-set-dismiss-handler` and installs `etaf-posframe-panel-keys` (default `q`) via `etaf-runtime-set-key-layer`, while native `C-g` stays unbound.  A click anywhere in a panel raises it above the other panels.  On a text terminal child frames take neither keyboard nor mouse, so panels are reached through the application prefix map; the same registry serves both displays.
 
-Loading `etaf-posframe` also registers its modal child-frame host into `etaf-ui-modal-host-function` (when unset) so users who opt into `etaf-ui-modal-use-child-frame` get centered `etaf-dialog` modals and `?` keyboard help rendered in centered native child frames above their dimmed parent canvas (including when the owning application itself runs inside an `etaf-posframe` panel).  Modal child frames disable the panel-level `q`/`ESC`/`C-g` emulation map so ETAF's modal scope owns Escape layering, search input and native `C-g`, and teardown restores OS input focus and selection directly to the owning frame and window.
+Loading `etaf-posframe` also registers its modal child-frame host into `etaf-ui-modal-host-function` (when unset) so users who opt into `etaf-ui-modal-use-child-frame` get centered `etaf-dialog` modals and `?` keyboard help rendered in centered native child frames above their dimmed parent canvas (including when the owning application itself runs inside an `etaf-posframe` panel).  Modal child frames omit `etaf-posframe--install-panel-keys` so ETAF's modal scope owns Escape layering, search input and native `C-g`, and teardown restores OS input focus and selection directly to the owning frame and window.
 
 ## 7. Invariants
 

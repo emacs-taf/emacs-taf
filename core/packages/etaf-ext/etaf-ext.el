@@ -363,10 +363,6 @@
 ;;;###autoload (autoload 'etaf-ext-dispatch "etaf-ext" nil t)
 ;; Open the unified two-step ETAF extension key dispatcher for RUNTIME.
 ;;
-;; Function: etaf-ext-command-palette (&optional runtime)
-;;;###autoload (autoload 'etaf-ext-command-palette "etaf-ext" nil t)
-;; Fuzzy-search and execute any available extension command for RUNTIME.
-;;
 ;; Function: etaf-ext-manage (&optional target-runtime)
 ;;;###autoload (autoload 'etaf-ext-manage "etaf-ext" nil t)
 ;; Open the interactive Chrome-style ETAF Extension Manager as a full buffer.

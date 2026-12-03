@@ -11,15 +11,14 @@ A Data source is an ordinary value carrying callbacks. Nothing runs until its ow
 | Capability | Receives | Returns |
 | --- | --- | --- |
 | `:load` | QUERY, PAGE, PAGE-SIZE | a plist with at least `:items`, optionally `:total`, `:page` and `:page-size` |
-| `:mutate` | OPERATION, PAYLOAD | the operation result; a normal return means the write is committed |
-| `:mutate-v2` | OPERATION, PAYLOAD | a tagged outcome carrying `:certainty` and, for a committed write, `:result` |
+| `:mutate` | OPERATION, PAYLOAD | a plain result (treated as committed) or a tagged outcome carrying `:certainty` (`committed`, `rolled-back` or `external-unknown`) |
 | `:mutate-batch` | a list of `(OPERATION PAYLOAD)` pairs | one result per pair; a transactional backend applies the whole list atomically |
 | `:item-key` | one item | the item's stable selection identity |
 | `:dispose` | — | runs when the owning Controller stops, so the source can release external resources |
 
 Only `:load` is required; every other capability is optional, and a Controller uses what the source has. `:provider` names the source in observation reports and defaults to `data`.
 
-Load and mutation callbacks may return an `etaf-async` adapter instead of a value: the Controller starts it and resolves with the ordinary result ([Asynchronous Model](async.md)). A v1 mutation return means committed; a v2 outcome states its own certainty; a rejection, cancellation or timeout always leaves the certainty of an external write unknown, and reconciliation — not rollback — handles it (the [Reconciliation](reconciliation.md) chapter).
+Load and mutation callbacks may return an `etaf-async` adapter instead of a value: the Controller starts it and resolves with the ordinary result ([Asynchronous Model](async.md)). A plain mutation return means committed; a tagged outcome states its own certainty (`committed`, `rolled-back` or `external-unknown`); a rejection, cancellation or timeout always leaves the certainty of an external write unknown, and reconciliation — not rollback — handles it (the [Reconciliation](reconciliation.md) chapter).
 
 A source holds no state of its own and has exactly one owning Controller. The Controller owns disposal: stopping it runs `:dispose` once.
 
@@ -31,9 +30,9 @@ A source holds no state of its own and has exactly one owning Controller. The Co
 
 Create a Data source from callable CAPABILITIES.
 
-**Arguments.** CAPABILITIES is a plist. `:load` is required and must be a function; `:mutate`, `:mutate-v2`, `:mutate-batch`, `:dispose` and `:item-key` are optional functions; `:provider` is an optional non-keyword symbol; `:name` is optional metadata.
+**Arguments.** CAPABILITIES is a plist. `:load` is required and must be a function; `:mutate`, `:mutate-batch`, `:dispose` and `:item-key` are optional functions; `:provider` is an optional non-keyword symbol; `:name` is optional metadata.
 
-**Semantics.** The callbacks capture the storage; the source itself only carries them. `:load` is called with QUERY, PAGE and PAGE-SIZE and returns the page. `:mutate` and `:mutate-v2` are called with OPERATION and PAYLOAD. `:mutate-batch` is called with a list of `(OPERATION PAYLOAD)` pairs and returns one result per pair. `:item-key` is called with one item. `:dispose` runs when the owning Controller stops. Any of these callbacks may return an `etaf-async` adapter. The values are validated once, here, so a non-function capability, a missing `:load` or a `:provider` that is not a non-keyword symbol is rejected before any data is touched.
+**Semantics.** The callbacks capture the storage; the source itself only carries them. `:load` is called with QUERY, PAGE and PAGE-SIZE and returns the page. `:mutate` is called with OPERATION and PAYLOAD and returns either a plain result or a certainty outcome envelope. `:mutate-batch` is called with a list of `(OPERATION PAYLOAD)` pairs and returns one result per pair. `:item-key` is called with one item. `:dispose` runs when the owning Controller stops. Any of these callbacks may return an `etaf-async` adapter. The values are validated once, here, so a non-function capability, a missing `:load` or a `:provider` that is not a non-keyword symbol is rejected before any data is touched.
 
 **Returns.** The Data source.
 
@@ -53,7 +52,7 @@ Return a fresh plist of SOURCE's supported capabilities for composition.
 
 **Arguments.** SOURCE is a Data source.
 
-**Semantics.** The returned plist contains only the entries SOURCE actually has, among `:load`, `:mutate`, `:mutate-v2`, `:mutate-batch`, `:dispose`, `:item-key`, `:provider` and `:name`. Callback and metadata values are the same objects, so a snapshot preserves the storage; replacing entries in the snapshot leaves SOURCE unchanged. Build an adapter by changing entries in the snapshot and passing the result to `etaf-data-source`: wrap `:load` in an asynchronous adapter, add `:mutate-v2` certainty, attach `:dispose`. Reading capabilities starts no work and transfers no ownership: the adapted source shares the same storage, and the underlying source must not be given to a second Controller.
+**Semantics.** The returned plist contains only the entries SOURCE actually has, among `:load`, `:mutate`, `:mutate-batch`, `:dispose`, `:item-key`, `:provider` and `:name`. Callback and metadata values are the same objects, so a snapshot preserves the storage; replacing entries in the snapshot leaves SOURCE unchanged. Build an adapter by changing entries in the snapshot and passing the result to `etaf-data-source`: wrap `:load` in an asynchronous adapter, return certainty outcomes from `:mutate`, attach `:dispose`. Reading capabilities starts no work and transfers no ownership: the adapted source shares the same storage, and the underlying source must not be given to a second Controller.
 
 **Returns.** A fresh capability plist.
 

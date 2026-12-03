@@ -35,9 +35,9 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 
 `ebox-node` 是 retained tree record。它存储：
 
-- author identity 与 selector facts：tag、id、classes、attributes、states、key 和用户数据；
+- author identity 与 selector facts：tag、id、classes、attributes、states 和 key；
 - 编译后的 declaration、default rule、本地/共享 ECSS scope 与活动 scope environment；
-- help、pointer、hover、keymap、tab index、disabled state 等交互属性；
+- help、pointer、hover、keymap、tab index、focus group、focus scope 与 disabled state 等交互属性；
 - text 或已准备图片内容；
 - chunked sequence 中的 parent/child 链接；
 - computed style、measurement cache、intrinsic-size cache 与最后一次 layout；
@@ -48,7 +48,7 @@ children 与 stacked layout items 使用 chunked sequence。每个元素记录�
 
 ### Computed style
 
-`ebox-cs` 是由 ECSS computed values、parent style 和 node tag 生成的 hash-consed computed-style record。它保存完整 normalized values，以及 face、继承 paint、dimensions、edges、borders、overflow、positioning、flex/row/column facts、z order、viewport-unit dependencies 和 layout key 等热路径布局字段。相同局部输入共享同一个 style 对象，因此几何比较可以使用对象 identity 或 interned layout key。
+`ebox-cs` 是由 ECSS computed values 与 parent style 生成的 hash-consed computed-style record。它保存完整 normalized values，还有 face、继承 paint、dimensions、edges、borders、overflow、positioning、flex/row/column facts、z order、viewport-unit dependencies 和 layout key 等热路径布局字段。相同局部输入共享同一个 style 对象，因此几何比较可以使用对象 identity 或 interned layout key。
 
 style environment 保存在 node 上。内联 rule 和 default 变为 scope；shared scope 只通过显式 root 和 member 生效。subject-local scope style 可以进入 style cache key；结构 selector 回退到 ECSS 计算。
 
@@ -56,7 +56,7 @@ style environment 保存在 node 上。内联 rule 和 default 变为 scope；sh
 
 `ebox-geo` 保存已解析 margin、border、padding、border-box size、content-box size、visible height、scroll offset、content height 和 layout items。stacked layout 使用 chunked item sequence；positioned layout 使用 vector。匿名 inline paragraph 是所属 box 的 `ebox-para` record。
 
-`ebox-mount` 将一个 root 绑定到一个 buffer。它存储 viewport 尺寸、line anchors、已写 line parts、update reports、observer、focus、active 与 hover state、input session、queue flag、flush count 和保存的 display settings。
+`ebox-mount` 将一个 root 绑定到一个 buffer。它存储 viewport 尺寸、line anchors、已写 line parts、update reports、observer、focus、focus anchor 与 group memory、active 与 hover state、input session、queue flag、flush count 和保存的 display settings。
 
 ## Dirty bits 与 queueing
 
@@ -105,7 +105,7 @@ viewport-unit dependencies 记录在 weak table 中。`ebox-refit` 使用该表�
 
 文本测量按 text node、font face 与 wrap mode 缓存。paragraph layout 将文本拆成 pixel-width units，保留受支持 cluster 与 fixed display space。face 的行高取正文所用字体中最大的 ascent 加 descent，每帧用拉丁与中日韩字符各探测一次，所以中文回退字体的行框更高时整行跟着变高，不会把中文缩进去。发布出来的每行开头带一个零宽、正好一行高的空格，把只含较矮字形的行也垫到行高；载体在行首，始终落在可见区域里，截断边界碰不到它。它带首格的文字属性，行首的 face、hover、help 与命中判定仍归那一格。buffer 文本在每行开头带这个载体。图形 frame 上，若某 cluster 的回退字体高于其 face 的行高（彩色 emoji、符号、数学字母，或字体 ascent/descent 超过该 face 正文所用字体的任何文字，每个字符只判定一次），则以该 face 自己的字号为基准、取能让该行保持一行高度的最大比例缩放并绘制；判断时与普通字符同处一行，因为行高取最大 ascent 加最大 descent。此外，对于任意解析到非基准字体的非 CJK 回退字形，测量阶段记录其实际解析出的 `:family` 并在绘制时固定到该字符的 `face` 与悬停 `mouse-face` 上：Emacs 按已实现 face（含前景/背景色）独立缓存动态回退字体，固定测量时的字体族可确保不同配色盒体与悬停态渲染出与布局完全一致的像素宽度，不致引起右边框错位。样式里的字号是相对正文的比例，所以标题在任何平台上都保持同一比例：比例一旦换成默认字体给出的 face 高度，被压缩的字形就从那个高度缩，而不是从默认 face 缩。这样每行都保持纵向网格与图像切片所依赖的行高。不使用 SVG 渲染 emoji：librsvg 的 Pango 后端遇到某些 emoji 会使 Emacs 中止。box 在横向解析为像素、纵向解析为行。row 与 column 沿一个轴定位直接子节点。flex 使用 min/max freezing、wrapping 与 alignment 做 main-size grow/shrink。grid 展开 track、解析 fixed/intrinsic/fractional size，并按一基 grid position 放置 item。
 
-所以一个 face 要留两个高度。`ebox--face-text-height` 只量拉丁 `0`，量出这一行最短能有多矮；行末 strut 拿它跟行高比，只决定这一行要不要垫到整行。`ebox--face-body-height` 量 `0汉` 两个探针，代表这个 face 的正文行盒；`ebox--face-line-height` 取它跟默认行盒的较大值，`ebox--fit` 再用这个行高判断字形有没有超高。合成一个两边都会坏：放进中文探针，strut 的 `(> line text)` 判据在等高时判为没有差值，只含拉丁的行不再撑满整行；只量拉丁，放大字号的标题又把中文当成超高回退字形，压到 0.81 倍。strut 关心这一行能多矮，fit 关心这个 face 的正文有多高，两个问题不同，各留一个函数。
+所以一个 face 要留两个高度。`ebox--face-text-height` 只量拉丁 `0`，量出这一行最短能有多矮；行首 strut（`ebox--row-strut`）拿它跟行高比，只决定这一行要不要垫到整行。`ebox--face-body-height` 量 `0汉` 两个探针，代表这个 face 的正文行盒；`ebox--face-line-height` 取它跟默认行盒的较大值，`ebox--fit` 再用这个行高判断字形有没有超高。合成一个两边都会坏：放进中文探针，strut 的 `(> line text)` 判据在等高时判为没有差值，只含拉丁的行不再撑满整行；只量拉丁，放大字号的标题又把中文当成超高回退字形，压到 0.81 倍。strut 关心这一行能多矮，fit 关心这个 face 的正文有多高，两个问题不同，各留一个函数。
 
 absolute box 注册到 positioning host（最近的非 inline 父节点；`:layer root` 时为根）。本地 overlay 在 host 内从其内容原点组合；未锚定的 root-targeted overlay 从根的 border box 原点起算，使页面级遮罩覆盖根 padding，并仍保留逻辑 parent 供 style 与 selector 使用。anchored overlay 从唯一 target 计算 placement，并在 normal layout 后放置，使 target 移动无需触发无关 relayout。
 
@@ -119,9 +119,11 @@ layout 产生 geometry；paint 按 root line 懒组合。node line 是由 margin
 
 完整、同色的 1 px solid 边框在图形 frame 上可对首末行作圆角绘制。只有空白角落会换成缓存的 SVG 切片，中间仍是原生文字和边框 face。切分前检查原始显示单元，避免把被切断的字形误判为空白。半径最多为一标准行且不超过盒宽高的一半；padding 不足、非均匀边框与终端保留方角路径。切片缓存键只含几何、颜色与显示度量，不持有节点或回调；标题色带取相邻内容的背景，不把面板整体栅格化。
 
-交互 decoration 在 composition 中发生。Ebox 填充未设置的 `ebox-node`、`keymap`、`help-echo`、`pointer` 和 `mouse-face` property，使最内层显式节点胜出，ancestor keymap 覆盖未 override 的 descendant。节点拥有自己的装饰缓存，使 hover face 在多行之间保持同一对象。原生 mouse face 先取节点计算出的 face，再叠加 hover 声明：显示时 `mouse-face` 会**替代**文本的 `face`，所以只声明填充色的 hover 样式仍保留标签的墨色、字重与装饰，不会回落到 frame 默认前景。
+交互 decoration 在 composition 中发生。Ebox 填充未设置的 `ebox-node`、`keymap`、`help-echo`、`pointer` 和 `mouse-face` property，使最内层显式节点胜出，ancestor keymap 覆盖未 override 的 descendant。内层节点的显式 nil 会作为已存在属性绘入，从而阻断祖先值而不继承它。节点拥有自己的装饰缓存，使 hover face 在多行之间保持同一对象。原生 mouse face 先取节点计算出的 face，再叠加 hover 声明：显示时 `mouse-face` 会**替代**文本的 `face`，所以只声明填充色的 hover 样式仍保留标签的墨色、字重与装饰，不会回落到 frame 默认前景。
 
 hover 反馈需要知道指针位置，但 buffer 常驻 `track-mouse` 会把整个 frame 的移动都变成输入，包括移到别的窗口上的移动；命令循环随后会带着这个 buffer 执行那个窗口的 `mouse-movement` 绑定。Ebox 因此在每个 hover 目标上画一个 `help-echo` 探针：Emacs 不需要 `track-mouse` 就会在指针移动时调用它，它绘制进入状态并启动一个短的指针守卫。守卫在拥有该窗口的 frame 内解析指针位置：用 `mouse-pixel-position` 减 `window-pixel-edges`，两者都相对同一个 frame；不要拿指针相对整个显示器的位置去减窗口报告的绝对边缘。子 frame 可能相对父 frame 摆放，而它报告的绝对边缘不含那段原点，两个坐标系一混，命中判定就会落到指针下面几行而不是指针所指的那一行。守卫只在仍有反馈可画时跟着指针，指针离开后恢复原状，再次进入仍由同一个探针接手。每段的原始帮助保存在 `ebox-help-echo` 中并由探针返回，echo area 与 tooltip 的输出因此不变。所有状态 face 都遵循这条规则：状态样式只声明它要改的属性，原生 face 复述节点自己的墨色、字重、斜体与装饰；静止 face 是共享并 intern 的对象，状态 face 先复制再叠加覆盖。样式变化因此会清掉装饰缓存并重建 face，而不是保留上一次的颜色。替换声明属性时立即清空缓存，包括不再组合新行的隐藏节点；节点或声明能力退役后，没有全局缓存继续持有这些包含回调的交互属性。
+
+原生 mouse-face 区间遇到中间穿插内容就会断开。指针移动时因此会在悬停节点边界内的全部匹配片段上附加临时 face overlay，让并排多行元素整体高亮而不波及相邻区域。在同一目标内移动不做额外工作；flush 发布时只刷新该目标的片段，不重建布局或文本。离开 buffer、关闭 buffer mode 或杀掉 buffer 时释放这些临时绘制。
 
 overlay 拼接进它覆盖的行时不做字符串连接。`ebox--split-parts` 在 overlay 的像素列处切分底层 parts；跨越切点的 string 变为按宽度截取的 substring 加边缘空白（空白保留被切单元除 `display` 外的属性，交互因此不丢失），组合出的 string 把像素宽度记录在 `ebox--part-widths` 中，后续拼接无需重新测量。没有边框的 overlay 行保持为 part list，因此移动 overlay 的成本是覆盖行数乘以各行的 part 数。
 
@@ -149,6 +151,10 @@ scroll offset 存在 node 上。scroll mutation 改变可见 content lines，而
 
 input session 在一个隐藏的编辑 buffer 中编辑某个 text node 的值。挂载 buffer 本身从不被直接编辑：buffer-local pre-command hook 把每个按键转到它在编辑 buffer 中的绑定，因此原生命令、undo、kill ring 与输入法都作用于这个值。每条命令之后，值通过普通 layout mutation 成为节点文本；节点处于编辑状态时，其 piece 为每个字符带上值偏移（`ebox-offset`），用于在两个 buffer 之间映射 point、点击、按行移动与 region。输入法 preedit 文本以带下划线的形式显示在 caret 处；平台 preedit 事件绕过命令循环，所以存在 session 时由 session 经 `special-event-map` 接管。节点盒子内的主键按下由 session 自行跟踪并消费释放事件，因此点击、拖动与多击不会到达画布的按下命令。flush 与 refit 不会等待 session。
 
+focus 资格综合节点存活状态、可见性、disabled 标志，并检查有没被浮层遮挡。滚出滚动容器视野的焦点项仍有资格获得焦点，即使其布局原本对应的行被无关的固定区域绘出；将它滚入视野后才决定真实位置。真正被浮层盖住的焦点项仍拒绝聚焦，模态遮罩借此拦住底层输入。
+
+键盘焦点是 mount 状态，不是文本光标位置。Tab 顺序、方向移动与首尾跳转都在活树上按需推导：最内层可见的 `:focus-scope modal` 节点限定搜索范围；焦点项按 `:tab-index` 升序、再按树序排列（并排区域逐块走完，不按屏幕行交错）；每个 `:focus-group` 贡献一个入口（优先取 per-mount 弱表里记住的成员，其次是标记为 selected 或 current 的成员，否则取首成员）；方向移动把行换算为像素后比较 border box。mount 还保留上次聚焦的盒区域作为锚点，移除节点后导航仍从附近接续。聚焦前先通过 `ebox-node-scroll-into-view` 显示节点，光标不会落进被裁剪的内容里。
+
 ## 不变式
 
 - Retained node tree 是事实来源；buffer text 是输出缓存。
@@ -158,7 +164,7 @@ input session 在一个隐藏的编辑 buffer 中编辑某个 text node 的值�
 - 纵向 geometry 基于行；横向 geometry 基于像素。
 - 同 constraint 下的 clean node 保留 layout 与 composed line cache。dirty node 要么记录精确 damage，要么 damage 最小 shape-changing boundary。
 - buffer 写入保留无关 buffer state：read-only、undo list、modified flag、point 与 window start。
-- 来源读取与外部 converter 执行只发生在图片准备阶段，绝不发生在 layout 或 buffer 写入中。准备会预热原生解码；首次背景或亮度变体可解码内存描述符，此后绘制复用它。
+- 来源读取与外部 converter 执行只发生在图片准备阶段，绝不发生在 layout 或 buffer 写入中。准备会预热原生解码；首次背景或亮度变体可解码内存描述符，此后绘制复用它。准备结果按来源身份、尺寸与 frame 缓存；有界缓存保留最近最常用的准备项，多图页面跨更新直接复用而无需逐张重建。图形准备按图形图片上次合成所用的背景预解码，铺在该背景上的图片只解码一次；换到别的背景时则在绘制阶段按需解码一份共享变体。
 - 图形图片的每一行是一个显示整行切片的字形：redisplay 对每个字形都绘制一次图片（某些平台还会重新缩放），按单元格切片会把滚动和重绘成本乘上列数。在盒子或浮层边缘裁剪这样的行时缩窄切片，而不是换成空格。
 - private module 可以变化；consumer 只 require `ebox`，只使用 `ebox.el` 中记录的 symbol。
 

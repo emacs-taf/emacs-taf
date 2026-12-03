@@ -65,18 +65,6 @@
   "Return how many lines ROWS rows take, from HEIGHTS."
   (etaf-ui--sheet-offset heights rows))
 
-(defun etaf-ui--sheet-row-at (heights rows line)
-  "Return the row holding LINE of ROWS, from HEIGHTS."
-  (let ((row (max 0 (min (1- rows) line))))
-    (while (and (> row 0) (> (etaf-ui--sheet-offset heights row) line))
-      (cl-decf row))
-    (while (and (< row (1- rows))
-                (<= (+ (etaf-ui--sheet-offset heights row)
-                       (etaf-ui--sheet-height heights row))
-                    line))
-      (cl-incf row))
-    row))
-
 (defun etaf-ui--sheet-span (heights rows height start)
   "Return the built rows (FIRST . END) of ROWS shown for HEIGHT lines from START."
   (let* ((first (max 0 (min start (1- rows))))
@@ -270,7 +258,8 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
                       ('after (cl-subseq cells (1+ index)))
                       (_ cells)))))
     (etaf-cell-line cells
-                    :stripe (if (display-graphic-p) 'px 'glyph)
+                    :stripe (if (plist-get (etaf-display-capabilities) :graphic)
+                                'px 'glyph)
                     :border-color (plist-get palette :border)
                     :rule t
                     :rule-color (plist-get palette :rule)

@@ -30,8 +30,8 @@
 
 (defconst maillist--help-notes
   '("搜索语法：from: / to: / subject: / body: / message:（可加 - 排除），after: / before: YYYY-MM-DD，以及本地筛选 is:unread / is:read / is:starred（按 RET 执行远端搜索，清空回到列表）。"
-    "回复邮件：r 回复列表（emacs-bugs 自动发往对应 bug@debbugs.gnu.org），R 抄送作者，C-u r 私回作者；用 [ / ] 切换线程内要回复的目标邮件。"
-    "区域导航：M-g f 进入搜索栏、M-g t 进入线程列表、M-g v 进入邮件正文；Tab 在各区域间跳转，SPC / DEL 直接翻阅正文。"
+    "回复邮件：M-r 回复列表（emacs-bugs 自动发往对应 bug@debbugs.gnu.org），R 抄送作者，C-u M-r 私回作者；用 [ / ] 切换线程内要回复的目标邮件。"
+    "区域导航：M-g f（或 f）进入搜索栏、M-g t（或 t）进入线程列表、M-g r（或 r）进入邮件正文；Tab 在各区域间跳转，SPC / DEL 直接翻阅正文。"
     "发信配置：运行 M-x maillist-mail-configure 保存应用密码，或将 maillist-send-mail-function 设为 inherit 复用 Emacs 原有发信配置。")
   "Help notes displayed inside the in-buffer `?` modal help.")
 
@@ -218,12 +218,6 @@ mode move the selection highlight without fetching or marking off-screen."
     (maillist--toast session 'info
                      (if folded "已折叠长引文" "已展开全部引文") 3)))
 
-(defun maillist--set-scope-key (session scope)
-  "Show SESSION's SCOPE and keep the open thread in view."
-  (maillist-set-scope session scope)
-  (when-let* ((id (etaf-value (plist-get session :selected))))
-    (maillist--reveal id)))
-
 (defun maillist--mark-selected (session read)
   "Mark the row SESSION has selected READ or unread and say what happened."
   (let ((id (etaf-value (plist-get session :selected))))
@@ -387,7 +381,7 @@ mode move the selection highlight without fetching or marking off-screen."
         (list "DEL" (lambda () (maillist--scroll-page session -1)) "正文向上翻页")
         (list "S-SPC" (lambda () (maillist--scroll-page session -1)) "正文向上翻页")
         (list "s" (lambda () (maillist--toggle-star session)) "收藏或取消收藏")
-        (list "r" (lambda () (maillist-reply session current-prefix-arg))
+        (list "M-r" (lambda () (maillist-reply session current-prefix-arg))
               "回复邮件（C-u 私回）")
         (list "R" (lambda () (maillist-reply-all session)) "回复全部（抄送作者）")
         (list "c" (lambda () (maillist-compose session)) "写新帖")
@@ -399,9 +393,6 @@ mode move the selection highlight without fetching or marking off-screen."
         (list "w" (lambda () (maillist--copy-message-id session)) "复制 Message-ID")
         (list "g" (lambda () (maillist--reload session)) "刷新")
         (list "u" (lambda () (maillist--back session)) "返回线程列表")
-        (list "1" (lambda () (maillist--set-scope-key session 'all)) "全部")
-        (list "2" (lambda () (maillist--set-scope-key session 'unread)) "只看未读")
-        (list "3" (lambda () (maillist--set-scope-key session 'starred)) "只看收藏")
         (list "M-u" (lambda () (maillist--mark-selected session nil)) "标为未读")
         (list "A" (lambda () (maillist--mark-all-read session)) "全部标为已读")
         (list "o" (lambda () (maillist--load-older session)) "取更早的邮件")
@@ -429,12 +420,6 @@ the archive added."
                      (buffer-live-p buffer))
             (maillist-refresh session t))))))))
 
-(defun maillist--disarm-refresh (session)
-  "Cancel SESSION's idle refresh timer."
-  (when-let* ((timer (plist-get session :refresh-timer)))
-    (cancel-timer timer)
-    (plist-put session :refresh-timer nil)))
-
 (defun maillist--char-pixel-width (window)
   "Return the effective pixel width of one character cell in WINDOW.
 Uses `etaf-display-metrics' once mounted so text scaling is honoured."
@@ -460,7 +445,6 @@ Uses `etaf-display-metrics' once mounted so text scaling is honoured."
     :hide-quotes (plist-get session :hide-quotes)
     :scope (plist-get session :scope)
     :summary (plist-get session :summary)
-    :status (plist-get session :status)
     :toast (plist-get session :toast)
     :search-input (plist-get session :search-input)
     :query (plist-get session :query)

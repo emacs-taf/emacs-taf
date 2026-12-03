@@ -22,7 +22,7 @@
 
 (defun etaf-tanks--metrics (graphic)
   "Return reactive display metrics; GRAPHIC selects native frames.
-Uses `etaf-display-capabilities' so GUI (Metal/EGL/WGL or PNG strips) and
+Uses `etaf-display-capabilities' so GUI (Metal/D3D11/Vulkan or PNG strips) and
 pixel-capable terminals (Kitty, Ghostty, iTerm2 3.6+) share one metric shape."
   (let ((caps (etaf-display-capabilities)))
     (list :graphic (and graphic t)
@@ -47,7 +47,7 @@ or reaches `etaf-tanks--smallest-block', below which the viewport clips."
 (defun etaf-tanks--board-geometry (size metrics block)
   "Return the canvas geometry for SIZE blocks of BLOCK pixels under METRICS.
 DEVICE-BLOCK and DEVICE-LINE are what the native canvas draws a block and a
-strip in; both are even, so half blocks stay on whole device pixels."
+strip in; DEVICE-BLOCK is even so half blocks stay on whole device pixels."
   (if (plist-get metrics :graphic)
       (let* ((kitty (plist-get metrics :kitty))
              (density (plist-get metrics :density))

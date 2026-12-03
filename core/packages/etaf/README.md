@@ -96,13 +96,13 @@ ETAF provides an independent, opt-in, application-neutral timing recorder.  It c
 
 For an interactive capture, run `M-x etaf-performance-clear` first.  After reproducing the operations, press `c` in the panel (or run `M-x etaf-performance-copy-report`) to copy a complete report.  Press `w` (or run `M-x etaf-performance-export`) to save the same report as an `.eld` file. The portable report includes the Emacs/display environment, power source, low-power mode, native-JIT state, system load, grouped p50/p95/max, individual operations, GC deltas, and ordered provider stages.  The panel header exposes the same environment context so a machine-wide slowdown is not mistaken for one package hotspot.
 
-The `*ETAF Performance*` panel shows operation IDs, revision changes, total latency, GC deltas, and each flat provider stage in sequence.  Provider stages may overlap, so they are not presented as exclusive/self time.  Records are bounded by `etaf-performance-max-records`; disabling the mode only detaches the Runtime observer and never rewrites functions.  `etaf-performance-summary` computes operation p50/p95/max statistics on demand, while `etaf-performance-operation-stage-summary` groups one operation's flat stages by provider category.  `etaf-performance-records` returns defensive operation and stage copies; caller mutation cannot rewrite retained history. Pass a numeric observer runtime ID to `etaf-performance-records` to select one mount's history even when a buffer name is reused. Summary and report functions use all retained records when called without an argument; an explicit `nil` means an empty selection. The exported environment describes report creation, not each historical operation. These synchronous operation durations do not measure physical input-to-presentation latency; use the GUI measurement entry in [README.md](README.md) for per-action condition checks.
+The `*ETAF Performance*` panel shows operation IDs, revision changes, total latency, GC deltas, and each flat provider stage in sequence.  Provider stages may overlap, so they are not presented as exclusive/self time.  Records are bounded by `etaf-performance-max-records`; disabling the mode only detaches the Runtime observer and never rewrites functions.  `etaf-performance-summary` computes operation p50/p95/max statistics on demand, while `etaf-performance-operation-stage-summary` groups one operation's flat stages by provider category.  `etaf-performance-records` returns defensive operation and stage copies; caller mutation cannot rewrite retained history. Pass a numeric observer runtime ID to `etaf-performance-records` to select one mount's history even when a buffer name is reused. Summary and report functions use all retained records when called without an argument; an explicit `nil` means an empty selection. The exported environment describes report creation, not each historical operation. These synchronous operation durations do not measure physical input-to-presentation latency; use the GUI verification and performance measurement workflows in the [workspace manual](https://github.com/emacs-taf/emacs-taf/blob/main/docs/manual.md) for per-action condition checks.
 
 Use `etaf-performance-call-operation` or `etaf-performance-with-operation` to trace an arbitrary operation that has no built-in public boundary.  Both delegate to the same Runtime operation boundary; they do not create a second timer.
 
 ## Executable examples
 
-The [`examples/`](README.md) directory contains four core-only best-practice applications: retained state and Actions, Data Controller ownership, Resource error/cleanup lifecycle, and time-driven animation. They are byte-compiled and driven through mounted public event paths by `make check`.
+The [`examples/`](examples/) directory contains six core-only runnable applications: retained state and Actions, Data Controller ownership, Resource error/cleanup lifecycle, time-driven animation, controlled retained-layout resizing, and pure-ETAF GPU rendering. They are byte-compiled by `make check`.
 
 ```elisp
 (add-to-list 'load-path "/path/to/etaf/packages/etaf/examples")
@@ -112,9 +112,10 @@ The [`examples/`](README.md) directory contains four core-only best-practice app
 
 ## Documentation
 
+- [Package manual](docs/manual.md) · [中文手册](docs/manual.zh-CN.md)
 - [Architecture](docs/architecture.md) · [中文架构](docs/architecture.zh-CN.md)
 - [Reference manual](https://etaf.top/introduction/) · [参考手册（中文）](https://etaf.top/zh-cn/introduction/)
-- [Best-practice examples](README.md) · [中文示例](README.zh-CN.md)
+- [Runnable examples](examples/)
 
 ## Companion core packages
 
@@ -155,11 +156,11 @@ The core gate byte-compiles the implementation, runs the core/Data/Resource test
 
 ## Development
 
-After cloning, run `make setup-hooks`. Before submitting a change, run `make check`; `make structure-check` is the fast organization gate.
+Before submitting a change, run `make check`; `make structure-check` is the fast organization gate.
 
 [Reference manual](https://etaf.top/introduction/) · [docs/architecture.md](docs/architecture.md) · [CHANGELOG.md](CHANGELOG.md)
 
-`make check` runs structure checks, compilation and the public acceptance scenarios listed in [tests/acceptance.json](tests/acceptance.json). `make test` runs the same public API suite. The inventory covers every maintained Lisp test. GUI and performance checks use separate targets.
+`make check` runs structure checks, compilation and every auto-discovered `ert-deftest` scenario under `tests/` using the `load_path` and `support` configuration in [tests/acceptance.json](tests/acceptance.json). `make test` runs the same public API suite. GUI and performance checks use separate targets.
 
 ## Source layout
 

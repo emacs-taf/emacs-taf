@@ -4,6 +4,10 @@ All notable changes to `etaf-ext` are documented in this file. The format follow
 
 ## Unreleased
 
+### Changed
+
+- Replaced the standalone `etaf-ext-command-palette` command with an `etaf-palette-providers` provider so extension commands surface directly in ETAF's unified `M-x etaf-palette` (and `/` inside `etaf-ext-dispatch`).
+
 ### Fixed
 
 - Removed redundant `;;;###autoload` cookies from `lisp/*.el` submodules so flattened builds (`straight.el` / Doom) route `etaf-ext-mode` and interactive commands through the `etaf-ext` root entry instead of bypassing `etaf-ext-keys` and `etaf-ext-ui`.

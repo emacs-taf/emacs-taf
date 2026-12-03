@@ -23,7 +23,7 @@
   (when predicate (should (funcall predicate))))
 
 (defun etaf-xiangqi-test--close (session)
-  "Dispose the application INSTANCE and its buffer."
+  "Dispose the application SESSION and its buffer."
   (when session (etaf-xiangqi-close session)))
 
 (defun etaf-xiangqi-test--start (seed &optional opponent level)

@@ -11,15 +11,14 @@ Data source 是携带回调的普通值。在拥有它的 Controller 调用某�
 | 能力 | 接收 | 返回 |
 | --- | --- | --- |
 | `:load` | QUERY、PAGE、PAGE-SIZE | 至少含 `:items` 的 plist，可选 `:total`、`:page`、`:page-size` |
-| `:mutate` | OPERATION、PAYLOAD | 操作结果；正常返回表示写入已提交 |
-| `:mutate-v2` | OPERATION、PAYLOAD | 带 `:certainty` 的标记结果；已提交时含 `:result` |
+| `:mutate` | OPERATION、PAYLOAD | 普通操作结果（视为已提交），或带 `:certainty`（`committed`、`rolled-back`、`external-unknown`）的标记结果 |
 | `:mutate-batch` | `(OPERATION PAYLOAD)` 对的列表 | 每对一个结果；事务型后端把整表原子地应用 |
 | `:item-key` | 一个条目 | 该条目的稳定选择身份 |
 | `:dispose` | — | 在拥有它的 Controller 停止时运行，让 source 释放外部资源 |
 
 只有 `:load` 必需；其余能力都可选，Controller 有什么用什么。`:provider` 是 source 在观察报告里的名字，默认 `data`。
 
-加载与变更回调可以返回 `etaf-async` 适配器而不返回值：Controller 启动它，并以普通结果解决（[异步模型](async.md)）。v1 变更的普通返回表示已提交；v2 结果自带确定度；拒绝、取消或超时始终让外部写入的确定度未知，由和解——而不是回滚——处理（[和解](reconciliation.md)一章）。
+加载与变更回调可以返回 `etaf-async` 适配器而不返回值：Controller 启动它，并以普通结果解决（[异步模型](async.md)）。普通变更返回视为已提交；带 `:certainty` 的标记结果自行声明确定度；拒绝、取消或超时始终让外部写入的确定度未知，由和解——而不是回滚——处理（[和解](reconciliation.md)一章）。
 
 source 自己不持有状态，且恰好有一个拥有它的 Controller。释放由 Controller 负责：停止它会让 `:dispose` 运行一次。
 
@@ -31,9 +30,9 @@ source 自己不持有状态，且恰好有一个拥有它的 Controller。释�
 
 用可调用的 CAPABILITIES 创建 Data source。
 
-**参数。** CAPABILITIES 是 plist。`:load` 必需且必须是函数；`:mutate`、`:mutate-v2`、`:mutate-batch`、`:dispose`、`:item-key` 是可选函数；`:provider` 是可选的、非关键字符号；`:name` 是可选元数据。
+**参数。** CAPABILITIES 是 plist。`:load` 必需且必须是函数；`:mutate`、`:mutate-batch`、`:dispose`、`:item-key` 是可选函数；`:provider` 是可选的、非关键字符号；`:name` 是可选元数据。
 
-**语义。** 回调捕获存储；source 本身只携带它们。`:load` 以 QUERY、PAGE、PAGE-SIZE 调用并返回该页。`:mutate` 与 `:mutate-v2` 以 OPERATION、PAYLOAD 调用。`:mutate-batch` 以 `(OPERATION PAYLOAD)` 对的列表调用，每对返回一个结果。`:item-key` 以单个条目调用。`:dispose` 在拥有它的 Controller 停止时运行。这些回调都可以返回 `etaf-async` 适配器。取值在这里一次性校验，因此非函数能力、缺失的 `:load`、或不是非关键字符号的 `:provider` 会在触碰数据之前被拒绝。
+**语义。** 回调捕获存储；source 本身只携带它们。`:load` 以 QUERY、PAGE、PAGE-SIZE 调用并返回该页。`:mutate` 以 OPERATION、PAYLOAD 调用，返回普通结果或确定度信封。`:mutate-batch` 以 `(OPERATION PAYLOAD)` 对的列表调用，每对返回一个结果。`:item-key` 以单个条目调用。`:dispose` 在拥有它的 Controller 停止时运行。这些回调都可以返回 `etaf-async` 适配器。取值在这里一次性校验，因此非函数能力、缺失的 `:load`、或不是非关键字符号的 `:provider` 会在触碰数据之前被拒绝。
 
 **返回。** Data source。
 
@@ -53,7 +52,7 @@ source 自己不持有状态，且恰好有一个拥有它的 Controller。释�
 
 **参数。** SOURCE 是一个 Data source。
 
-**语义。** 返回的 plist 只含 SOURCE 实际拥有的条目，取自 `:load`、`:mutate`、`:mutate-v2`、`:mutate-batch`、`:dispose`、`:item-key`、`:provider` 与 `:name`。回调与元数据是同一批对象，因此快照保留存储；替换快照里的条目不影响 SOURCE。在快照上改条目再把结果交给 `etaf-data-source` 就是适配：把 `:load` 包成异步适配器、加上 `:mutate-v2` 的确定度、挂上 `:dispose`。读取能力不启动工作、不转移所有权：适配后的 source 共享同一份存储，底层 source 不能再交给第二个 Controller。
+**语义。** 返回的 plist 只含 SOURCE 实际拥有的条目，取自 `:load`、`:mutate`、`:mutate-batch`、`:dispose`、`:item-key`、`:provider` 与 `:name`。回调与元数据是同一批对象，因此快照保留存储；替换快照里的条目不影响 SOURCE。在快照上改条目再把结果交给 `etaf-data-source` 就是适配：把 `:load` 包成异步适配器、让 `:mutate` 返回确定度信封、挂上 `:dispose`。读取能力不启动工作、不转移所有权：适配后的 source 共享同一份存储，底层 source 不能再交给第二个 Controller。
 
 **返回。** 全新的能力 plist。
 

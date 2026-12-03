@@ -41,7 +41,7 @@ Emacs 29.1 or later.
 
 ## Built-in scenes
 
-Eight pure-Elisp scenes ship out of the box with zero external dependencies: `matrix` (digital rain), `snow` (drifting flakes), `plasma` (quantized interference field), `donut` (rotating 3D ASCII torus), `equalizer` (colorful spectrum bars with peaks and reflection), `sand` (falling grains), `poems` (warm-paper classical Chinese lines on a framed card) and `clock` (block-element digital clock with gentle drift).
+Eleven built-in scenes ship out of the box. Eight pure-Elisp scenes run with zero external dependencies: `matrix` (digital rain), `snow` (drifting flakes), `plasma` (quantized interference field), `donut` (rotating 3D ASCII torus), `equalizer` (colorful spectrum bars with peaks and reflection), `sand` (falling grains), `poems` (warm-paper classical Chinese lines on a framed card) and `clock` (block-element digital clock with gentle drift). Three additional GPU scenes (`aurora-gpu`, `starfield-gpu` and `plasma-gpu`) render at 60 FPS through optional `egfx` GPU canvases when available and fall back automatically to pure-Elisp ASCII fields otherwise.
 
 ## Customizing and authoring scenes
 

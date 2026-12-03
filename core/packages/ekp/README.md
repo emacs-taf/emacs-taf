@@ -74,7 +74,7 @@ After cloning, run `make setup-hooks`. Before submitting a change, run `make che
 
 [docs/architecture.md](docs/architecture.md) · [CHANGELOG.md](CHANGELOG.md)
 
-`make check` runs structure checks, compilation and the public acceptance scenarios listed in [tests/acceptance.json](tests/acceptance.json). `make test` runs the same public API suite. The inventory covers every maintained Lisp test. GUI and performance checks use separate targets.
+`make check` runs structure checks, compilation, and the public acceptance suite; [tests/acceptance.json](tests/acceptance.json) configures test `load_path` and `support` metadata, and `make test` auto-discovers `ert-deftest` cases under `tests/`. GUI and performance checks use separate targets.
 
 ## Source layout
 

@@ -286,8 +286,12 @@ only work committed before it remains."
   "Mount VIEW into BUFFER-OR-NAME and return the live buffer.
 VIEW is a View or a zero-argument function returning one.  OPTIONS may
 provide `:viewport-width' in pixels, `:viewport-height' in lines, `:observer'
-(a one-argument report sink installed before the first render), and
-`:text-selection' (t to enable native Emacs mark and pointer text selection)."
+(a one-argument report sink installed before the first render),
+`:text-selection' (t to enable native Emacs mark and pointer text selection),
+`:meta' (a Runtime metadata plist of static values, refs, computeds or
+zero-argument functions observed via `etaf-runtime-meta-change-functions'),
+and `:renderer' (`text' or nil by default, `auto', `gpu', or `gpu-mock' to
+select the optional `etaf-gpu' paint-target backend)."
   (etaf--assert-not-rendering 'mount-runtime)
   (setq options (etaf--validate-mount-options options))
   (let* ((etaf--txn nil)
@@ -302,7 +306,7 @@ provide `:viewport-width' in pixels, `:viewport-height' in lines, `:observer'
                                      (plist-get options :viewport-height))
                      :observer (plist-get options :observer)
                      :renderer (plist-get options :renderer)
-                     :view view))
+                     :cue-ref (etaf-ref nil :name 'etaf-key-cues)))
            (root (etaf--seg-make :kind 'root :src view
                                  :ctx (etaf--root-ctx runtime))))
       (setf (etaf-runtime-root runtime) root)
@@ -327,30 +331,31 @@ provide `:viewport-width' in pixels, `:viewport-height' in lines, `:observer'
         ;; be overwritten by the next paint and could never reach the source.
         ;; Ebox writes through `inhibit-read-only', so painting still works.
         (setq buffer-read-only t))
-      (etaf--keys-install runtime)
       (condition-case err
-          (etaf--runtime-run-operation
-           runtime 'mount "mount"
-           (lambda ()
-             (etaf-call-with-batch
-              (lambda ()
-                ;; Initialise in the buffer the View is mounted into: a
-                ;; component's `:setup' runs here, and it asks this buffer what
-                ;; window it is drawn in.  Running it in whatever buffer the
-                ;; caller happened to have current gave every mount the wrong
-                ;; answer — a player embedded in a panel recorded `*scratch*'.
-                (with-current-buffer buffer
-                  (etaf--root-init root)
-                  (setf (etaf--seg-live root) t)
-                  (etaf--root-dirty runtime))))))
+          (progn
+            (etaf--keys-install runtime)
+            (etaf--runtime-run-operation
+             runtime 'mount "mount"
+             (lambda ()
+               (etaf-call-with-batch
+                (lambda ()
+                  ;; Initialise in the buffer the View is mounted into: a
+                  ;; component's `:setup' runs here, and it asks this buffer what
+                  ;; window it is drawn in.  Running it in whatever buffer the
+                  ;; caller happened to have current gave every mount the wrong
+                  ;; answer — a player embedded in a panel recorded `*scratch*'.
+                  (with-current-buffer buffer
+                    (etaf--root-init root)
+                    (setf (etaf--seg-live root) t)
+                    (etaf--root-dirty runtime))))))
+            (when (etaf-runtime-observer runtime)
+              (ebox-buffer-set-observer buffer #'etaf--runtime-forward-ebox-report))
+            (when (plist-member options :meta)
+              (etaf--runtime-install-meta runtime (plist-get options :meta) t)
+              (etaf--keys-sync runtime t)))
         ((error quit)
          (etaf--runtime-unmount-now runtime)
          (signal (car err) (cdr err))))
-      (when (etaf-runtime-observer runtime)
-        (ebox-buffer-set-observer buffer #'etaf--runtime-forward-ebox-report))
-      (when (plist-member options :meta)
-        (etaf--runtime-install-meta runtime (plist-get options :meta) t)
-        (etaf--keys-sync runtime t))
       (etaf--run-runtime-hooks 'etaf-runtime-mount-functions runtime)
       buffer)))
 
@@ -416,8 +421,7 @@ are retained."
       (when-let* ((mscope (etaf-runtime-meta-scope runtime)))
         (setf (etaf-runtime-meta-scope runtime) nil)
         (etaf-scope-stop mscope))
-      (setf (etaf-runtime-meta-spec runtime) nil
-            (etaf-runtime-meta-snapshot runtime) nil
+      (setf (etaf-runtime-meta-snapshot runtime) nil
             (etaf-runtime-key-layers runtime) nil)
       (when root (etaf--dispose root nil))
       (setq etaf--dirty-runtimes (delq runtime etaf--dirty-runtimes))
@@ -825,19 +829,19 @@ unavailable on FRAME."
 
 ;;;###autoload
 (defun etaf-image-kitty-stream-grid (stream)
-  "Return an owned placeholder grid string for Kitty STREAM."
+  "Return an owned Unicode placeholder grid string for Kitty STREAM."
   (ebox-image-kitty-stream-grid stream))
 
 ;;;###autoload
 (defun etaf-image-kitty-stream-present (stream bytes width height &optional format)
-  "Present one frame of BYTES (WIDTH by HEIGHT) into Kitty STREAM in place.
-FORMAT is `rgb24' (default), `rgba32', `png', or file-backed `rgb24-file',
-`rgba32-file', `png-file' (where BYTES is a local file path string)."
+  "Present one frame of BYTES (WIDTH by HEIGHT, optional FORMAT) into STREAM.
+FORMAT is `rgb24', `rgba32', `png', or file-backed `rgb24-file',
+`rgba32-file', or `png-file'."
   (ebox-image-kitty-stream-present stream bytes width height format))
 
 ;;;###autoload
 (defun etaf-image-kitty-stream-destroy (stream)
-  "Destroy Kitty STREAM and release its image data on its terminal."
+  "Destroy Kitty STREAM and release its image resources on its terminal."
   (ebox-image-kitty-stream-destroy stream))
 
 ;;;###autoload

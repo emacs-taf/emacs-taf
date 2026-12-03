@@ -530,7 +530,7 @@ $$
 \frac{\partial^2 u}{\partial t^2} = c^2 \nabla^2 u
 $$
 
-没装 mermaid-cli 时公式用 Unicode 近似，读得出意思。
+未安装原生 QuickJS 渲染模块（`M-x etaf-install-native`）时公式用 Unicode 近似，读得出意思。
 
 ## 表情短码
 
@@ -542,7 +542,7 @@ $$
 
 ## 图
 
-装了 mermaid-cli 时，`mermaid` 围栏画成图；没装时显示源码。
+安装了原生 QuickJS 渲染模块（`M-x etaf-install-native`）时，`mermaid` 围栏画成图；未安装时显示源码。
 
 ```mermaid
 graph LR

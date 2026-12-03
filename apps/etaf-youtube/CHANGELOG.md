@@ -2,6 +2,15 @@
 
 All notable user-visible changes to ETAF YouTube are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Replaced the resident Chrome CDP runtime transport (`lib/browser.mjs` and `vendor/cdp-channel.mjs`) with a zero-dependency direct HTTP InnerTube client (`lib/http.mjs`, `lib/innertube.mjs`, `lib/store.mjs`) supporting HTTP CONNECT and SOCKS5 proxies, `SAPISIDHASH` / `SAPISID1PHASH` / `SAPISID3PHASH` request signing, and automatic `Set-Cookie` rotation persistence.
+- Added out-of-the-box guest mode so discovery Home (with topic chips), Shorts, Live (`UC4R8DWoMoI7CAwX8_LjQHig`), search, `@handle` channel resolution (`navigation/resolve_url`), public playlists, video details, comments, and `yt-dlp` playback all run with zero browser processes and no login required.
+- Rebuilt `login` / `logout` (`lib/auth.mjs`, `lib/chrome-cookies.mjs`) around a `0600` local session file (`~/.local/share/etaf-youtube/auth.json`) shared with the `youtube` CLI: supports zero-window import from Firefox, macOS Chromium browsers, or Netscape `cookies.txt`, plus a one-time isolated login window that closes automatically on completion.
+- Decoupled `lib/source.mjs` and `etaf-youtube-images.el` from Chrome CDP and Pi skill paths; `yt-dlp` receives a temporary `0600` Netscape cookie jar generated directly from `auth.json` when signed in.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

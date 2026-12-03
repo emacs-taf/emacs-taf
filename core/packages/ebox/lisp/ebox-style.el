@@ -17,9 +17,6 @@
   '(none solid)
   "Valid CSS border-style keywords accepted by Ebox style parsing.")
 
-(defconst ebox-style--default-foreground 'ebox/default-foreground
-  "Internal paint consequence that blocks an inherited foreground.")
-
 (defconst ebox-style--property-definitions
   '((:name :color :id ebox/color :initial nil :inherits t
      :contexts (text box) :group paint :dirty-kind paint :signature paint
@@ -247,10 +244,10 @@
      :contexts (box row column flex grid)
      :group geometry :dirty-kind geometry :signature layout
      :validator wrap-mode)
-    ;; A hidden box suppresses the ink of its whole subtree at paint time
-    ;; and focus checks every ancestor, so descendants never consult an
-    ;; inherited value; keeping it out of the cascade lets a visibility
-    ;; change publish without recomputing descendant styles.
+    ;; `ebox/visibility' stays non-inherited in ECSS so `ebox-cs-hidden'
+    ;; propagates derived hidden state through `ebox--inheritance-key';
+    ;; toggling visibility changes that key and restyles descendants so
+    ;; paint and focus checks read `ebox-cs-hidden' directly.
     (:name :visibility :id ebox/visibility :initial visible
      :contexts (box row column flex grid)
      :group paint :dirty-kind paint :signature paint)
@@ -393,15 +390,6 @@
 
 (define-error 'ebox-style-schema-error "Invalid Ebox style schema")
 
-(defun ebox-style--definition-for-name (name &optional definitions)
-  "Return NAME's canonical entry from DEFINITIONS or the package definitions."
-  (cl-find-if
-   (lambda (property)
-     (or (eq name (plist-get property :name))
-         (eq name (plist-get property :id))
-         (memq name (plist-get property :aliases))))
-   (or definitions ebox-style--property-definitions)))
-
 (defvar ebox-style-schemas)
 (defvar ebox-style--property-index)
 
@@ -434,10 +422,6 @@
   "Return namespaced ECSS schema id for Ebox property NAME."
   (when-let* ((property (ebox-style--property name)))
     (plist-get property :id)))
-
-(defun ebox-style--put (plist key value)
-  "Return PLIST with KEY set to VALUE."
-  (plist-put plist key value))
 
 (defun ebox-style--atomic-size-form-p (value)
   "Return non-nil when VALUE denotes one size expression before validation.
@@ -514,13 +498,6 @@ the invalid value and its allowed units instead of a shorthand arity error."
       (list (or width '(px 1)) (or style 'solid) color)))
    (t (error "Ebox border must be a color or proper component list: %S"
              value))))
-
-(defun ebox-style--atom-consp (list)
-  "Return non-nil when LIST is a strict dotted pair of atoms."
-  (and (consp list)
-       (atom (car list))
-       (cdr list)
-       (atom (cdr list))))
 
 (defun ebox-style--parse-color (color)
   "Return a detached canonical COLOR value without consulting a frame."
@@ -692,13 +669,6 @@ the invalid value and its allowed units instead of a shorthand arity error."
   (pcase name
     ('color #'ebox-style--parse-color)
     (_ #'identity)))
-
-(defun ebox-style--negative-numeric-size-p (value)
-  "Return non-nil when VALUE is or starts with a negative number."
-  (or (and (numberp value) (< value 0))
-      (and (consp value)
-           (numberp (car value))
-           (< (car value) 0))))
 
 (defun ebox-style--nonnegative-size-p (value)
   "Return non-nil when VALUE is a canonical nonnegative length-percentage."
@@ -978,16 +948,6 @@ ALLOW-REPEAT permits a top-level repeat expression."
   "Return non-nil when VALUE is a public Box wrapping mode."
   (memq value '(word char kp none)))
 
-(defun ebox-style-no-soft-wrap-p (value)
-  "Return non-nil when wrap VALUE disables soft line breaking.
-`none' is the canonical author value; nil is retained only for private
-generated wrappers that already contain exact line breaks."
-  (memq value '(nil none)))
-
-(defun ebox-style-soft-wrap-p (value)
-  "Return non-nil when wrap VALUE performs soft line breaking."
-  (memq value '(word char kp)))
-
 (defun ebox-style--opacity-p (value)
   "Return non-nil when VALUE is nil or an opacity number in [0, 1]."
   (or (null value) (and (numberp value) (>= value 0) (<= value 1))))
@@ -1259,13 +1219,6 @@ snapshot.  Neither SCOPE nor previously constructed inputs are modified."
   "Return non-nil when PROPERTY names an ECSS custom property."
   (and (symbolp property)
        (string-prefix-p "--" (symbol-name property))))
-
-
-(defconst ebox-style--inherited-properties
-  (cl-loop for property in ebox-style--property-definitions
-           when (plist-get property :inherits)
-           collect (plist-get property :id))
-  "Canonical ECSS properties inherited according to the shared schema.")
 
 (defun ebox-style--valid-plist-p (plist)
   "Return non-nil when PLIST is a proper even-length list."
@@ -1544,16 +1497,12 @@ author value unless the public grammar is boolean or an optional anchor."
    (ebox-style-compile-declarations
     (ebox-style--validate-author-values plist) t)))
 
-(defun ebox-style-merge-declarations (base overrides)
-  "Merge canonical BASE and OVERRIDES through ECSS property schemas."
-  (ecss-merge-declarations ebox-style-schemas base overrides))
-
 (defun ebox-style-compile-rules (rules)
   "Compile ordered RULES through ECSS syntax and the strict Ebox schema.
-Return detached (SELECTOR-AST . DECLARATIONS) rules suitable for the :ecss
-field of `ebox-source-builder-bind'.  RULES uses (SELECTOR PROPERTY VALUE ...)
-entries, with string selectors and inert declaration values.  This function
-mutates no input or stylesheet and evaluates no declaration values."
+Return detached (SELECTOR-AST . DECLARATIONS) pairs for Ebox `:ecss' rules
+and style scopes.  RULES uses (SELECTOR PROPERTY VALUE ...) entries, with
+string selectors and inert declaration values.  This function mutates no
+input or stylesheet and evaluates no declaration values."
   (mapcar (lambda (rule)
             (cons (ecss-selector-parse (car rule))
                   (ebox-style-compile-declarations (cdr rule) t)))
@@ -1579,42 +1528,6 @@ mutates no input or stylesheet and evaluates no declaration values."
               (plist-put result (plist-get property :name)
                          (plist-get values (plist-get property :id))))))
     result))
-
-(defun ebox-style--common-border-value (style component)
-  "Return common border COMPONENT in STYLE, or nil when sides differ."
-  (let ((values
-         (mapcar (lambda (side)
-                   (plist-get style
-                              (intern (format ":border-%s-%s" side component))))
-                 ebox-style--border-sides)))
-    (when (cl-every (lambda (value) (equal value (car values))) (cdr values))
-      (car values))))
-
-(defun ebox-style--add-border-aggregates (style)
-  "Add uniform border shorthand facts to public computed STYLE."
-  (dolist (component '(width style color) style)
-    (when-let* ((value (ebox-style--common-border-value style component)))
-      (setq style
-            (plist-put style (intern (format ":border-%s" component)) value)))))
-
-(defun ebox-style-compute (plist)
-  "Return canonical public computed style for inline PLIST through ECSS."
-  (let ((style
-         (ecss-compute-style
-          ebox-style-schemas (ecss-subject-create :type "box")
-          :declarations (ebox-style-compile-declarations plist)
-          :rules nil)))
-    (ebox-style--add-border-aggregates
-     (ebox-style--public-computed-values style))))
-
-(defun ebox-style-expand-shorthands (plist)
-  "Expand PLIST to canonical public longhands through ECSS schemas."
-  (ebox-style-compute plist))
-
-(defun ebox-style-dirty-kind (name)
-  "Return dirty kind for canonical property or alias NAME."
-  (when-let* ((property (ebox-style--property name)))
-    (plist-get property :dirty-kind)))
 
 (provide 'ebox-style)
 

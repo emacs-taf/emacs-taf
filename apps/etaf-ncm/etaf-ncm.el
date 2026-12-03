@@ -44,8 +44,8 @@
 ;; daily recommendation with the account, playback status and queue of the
 ;; backend.  A caller-provided MODEL keeps its library, selection and queue, and
 ;; is revived when it was displayed before.  The app fills the selected window
-;; instead of letting a display rule split the frame.  The buffer hides its
-;; mode line and takes its keys from the view's ETAF `:keys'; closing the buffer releases the
+;; instead of letting a display rule split the frame.  The buffer preserves its
+;; mode-line (`:mode-line t') and takes its keys from the view's ETAF `:keys'; closing the buffer releases the
 ;; session's polling and pending requests, so a later `etaf-ncm-open' with the
 ;; same MODEL works again.  ? opens searchable, read-only help in this buffer;
 ;; dismissing it restores focus without changing playback or the queue.

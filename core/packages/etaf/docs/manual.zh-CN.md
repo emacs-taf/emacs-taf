@@ -6,7 +6,7 @@
 
 ## GPU 渲染后端（`:renderer`）
 
-ETAF 可通过可选的 `etaf-gpu` 后端，把任意普通 View 直接渲染到原生硬件加速表面，应用代码无需调用任何 `egfx` 接口。在 `etaf-mount`、`etaf-runtime-mount` 或 `etaf-app-open` 中通过 `:renderer` 选项切换渲染后端：
+ETAF 可通过可选的 `etaf-gpu` 后端，把任意普通 View 直接渲染到原生硬件加速表面，应用代码无需调用任何 `egfx` 接口。在 `etaf-mount` 或 `etaf-app-open` 中通过 `:renderer` 选项切换渲染后端：
 
 | 取值 | 行为 |
 | --- | --- |

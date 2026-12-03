@@ -44,11 +44,6 @@ disposable file."
 (defconst etaf-rss--store-schema 1
   "Schema version written by this release.")
 
-(defvar etaf-rss-store-error nil
-  "Message of the last `etaf-rss-store-read' or write problem, or nil.
-A reader shows it in the status line while continuing with an empty store,
-so a damaged file never makes the interface unusable.")
-
 (defun etaf-rss-store-default ()
   "Return a fresh empty store."
   (list (cons 'schema etaf-rss--store-schema)
@@ -61,13 +56,11 @@ so a damaged file never makes the interface unusable.")
 A missing FILE is not an error: it is a reader with no subscriptions yet.  A
 file that cannot be parsed is renamed aside (FILE.bad) and the returned store
 is empty, so the damaged contents stay recoverable instead of being
-overwritten by the next save.  Problems are reported through
-`etaf-rss-store-error'."
-  (setq etaf-rss-store-error nil)
+overwritten by the next save."
   (cond
    ((not (file-exists-p file)) (etaf-rss-store-default))
    (t
-    (condition-case error
+    (condition-case nil
         (let* ((text (with-temp-buffer
                        (let ((coding-system-for-read 'utf-8))
                          (insert-file-contents file))
@@ -84,10 +77,6 @@ overwritten by the next save.  Problems are reported through
       (error
        (let ((backup (concat file ".bad")))
          (ignore-errors (rename-file file backup t))
-         (setq etaf-rss-store-error
-               (format "数据文件无法读取（已移到 %s）：%s"
-                       (file-name-nondirectory backup)
-                       (error-message-string error)))
          (etaf-rss-store-default)))))))
 
 (defun etaf-rss-store-normalize (data)
@@ -174,7 +163,6 @@ A missing directory is created.  The document is written to a neighbour and
 renamed over the target, so an interrupted save never leaves half a store.
 The store is normalized and mapped to JSON-safe values first, so what lands
 on disk always matches the documented schema."
-  (setq etaf-rss-store-error nil)
   (let* ((store (etaf-rss-store-normalize store))
          (document (list (cons 'schema etaf-rss--store-schema)
                          (cons 'feeds
@@ -196,7 +184,6 @@ on disk always matches the documented schema."
           (rename-file temporary file t)
           file)
       (error
-       (setq etaf-rss-store-error (error-message-string error))
        (signal 'etaf-rss-error
                (list (format "无法保存数据文件 %s：%s" file (error-message-string error))))))))
 
@@ -204,7 +191,7 @@ on disk always matches the documented schema."
   "Enforce retention in STORE and return it.
 Each feed keeps its newest PER-FEED articles (default 200) and any starred
 article older than that cut is kept while the reader holds fewer than
-STARED-LIMIT starred articles (default 1000).  Articles of a feed that is no
+STARRED-LIMIT starred articles (default 1000).  Articles of a feed that is no
 longer subscribed are dropped unless they are starred, so unsubscribing does
 not orphan content.  The surviving articles are sorted newest first, which is
 the order every reply wants."

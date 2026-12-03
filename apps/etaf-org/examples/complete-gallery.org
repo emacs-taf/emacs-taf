@@ -219,7 +219,7 @@ Programs must be written for people to read, and only incidentally for machines 
 
 -----
 
-** 块级数学公式与图表源码块（KaTeX 并发互斥 / Mermaid / SVG）
+** 块级数学公式与图表源码块（MathJax / Mermaid / SVG）
 
 #+NAME: eq-euler
 $$e^{i\pi} + 1 = 0$$

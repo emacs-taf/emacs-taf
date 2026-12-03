@@ -67,10 +67,6 @@
              etaf-org-node-definitions)
     found))
 
-(defun etaf-org--child-syntax (type)
-  "Return how container TYPE writes its children (`blocks' or `markers')."
-  (or (plist-get (etaf-org-node-definition type) :child-syntax) 'blocks))
-
 (defun etaf-org--attr-name (key)
   "Return KEY as a non-keyword attribute name symbol."
   (if (keywordp key) (intern (substring (symbol-name key) 1)) key))
@@ -83,11 +79,6 @@
   "Return TYPE's derived attribute names in declaration order."
   (mapcar (lambda (entry) (etaf-org--attr-name (car entry)))
           (plist-get (etaf-org-node-definition type) :derived)))
-
-(defun etaf-org--declarations (entries)
-  "Normalize declaration ENTRIES keyed by keyword symbol."
-  (mapcar (lambda (entry) (cons (etaf-org--attr-key (car entry)) (cdr entry)))
-          entries))
 
 (defun etaf-org--declaration (decls key)
   "Return KEY's declaration plist among DECLS."

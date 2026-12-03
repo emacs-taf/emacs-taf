@@ -9,7 +9,7 @@
 ;; maintained sample document.  Run one scenario with:
 ;;
 ;;   python3 scripts/performance.py run --mode batch \
-;;     --scenario-file etaf-org/benchmarks/performance-scenarios.el \
+;;     --scenario-file apps/etaf-org/benchmarks/performance-scenarios.el \
 ;;     --scenario org.mount --diagnose
 
 ;;; Code:

@@ -21,12 +21,6 @@
       "deps_en": "ecss; optional ekp",
       "deps_zh": "ecss；可选 ekp"
     },
-    "egfx": {
-      "en": "Cross-platform native graphics surface engine: GPU compositor layers, GLSL shaders, 2D SDF vectors, native child-view containers, SHM frame rings and Emacs 32 canvas bridge",
-      "zh": "跨平台原生图形表面引擎：GPU 合成层、GLSL 着色器、2D SDF 矢量、纯原生子视图容器、共享内存帧环与 Emacs 32 canvas 桥接",
-      "core_en": "Standalone cross-platform native graphics surface engine (GPU layers, shaders, 2D SDF vectors, native containers, SHM rings, Emacs 32 canvas)",
-      "core_zh": "独立跨平台原生图形表面引擎（GPU 合成层、着色器、2D 矢量、原生容器、共享内存帧环与 Emacs 32 canvas）"
-    },
     "etaf": {
       "en": "Components, state and application runtime",
       "zh": "组件、响应式状态与应用运行时",
@@ -74,8 +68,8 @@
       "zh": "核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top>",
       "core_en": "Bilingual ETAF Reference Manual (`M-x etaf-manual-open`) and `https://etaf.top` site source",
       "core_zh": "中英双语 ETAF 参考手册（`M-x etaf-manual-open`）与 `https://etaf.top` 官网源码",
-      "deps_en": "etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-db",
-      "deps_zh": "etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-db"
+      "deps_en": "etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-db, etaf-posframe",
+      "deps_zh": "etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-db、etaf-posframe"
     },
     "etaf-devtools": {
       "en": "Live DOM/box-tree inspector, hover picker and diagnostic overlay for ETAF buffers (incubating)",
@@ -175,9 +169,9 @@
       "en": "Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating)",
       "zh": "纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中）"
     },
-    "egfx-browser": {
-      "en": "Minimalist cross-platform native WebView browser on egfx pure native containers (standalone, zero ETAF dependency)",
-      "zh": "基于 egfx 纯原生容器的极简跨平台原生 WebView 浏览器（独立不依赖 ETAF）"
+    "etaf-term": {
+      "en": "Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating)",
+      "zh": "基于 libghostty-vt 的极简原生体验终端模拟器，无缝接入 ETAF 生态（孵化中）"
     },
     "etaf-tanks": {
       "en": "Iron Tide: real-time tank battle with a native arena",
@@ -247,14 +241,12 @@
     "etaf-web",
     "etaf-agenda",
     "etaf-island",
-    "egfx-browser"
+    "etaf-term"
   ],
   "game_order": [
     "etaf-tanks",
     "etaf-xiangqi",
     "etaf-balatro"
   ],
-  "lib_order": [
-    "egfx"
-  ]
+  "lib_order": []
 }

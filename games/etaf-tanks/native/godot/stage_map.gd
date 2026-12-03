@@ -148,8 +148,3 @@ static func parse(text: String, strict := true) -> Dictionary:
 		"base": groups.H[0] if groups.H.size() == 1 else null,
 		"player": groups.P[0] if groups.P.size() == 1 else null,
 		"spawns": groups.E, "rows": rows}
-
-## Return TEXT's normalized serialization from a strict parse RESULT.
-static func serialize(result: Dictionary) -> String:
-	var counts: Array = result.counts
-	return "name: %s\nenemies: %d %d %d %d\nmap:\n%s\n" % [result.name, counts[0], counts[1], counts[2], counts[3], "\n".join(result.rows)]

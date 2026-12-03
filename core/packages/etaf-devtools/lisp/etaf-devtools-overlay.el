@@ -19,7 +19,6 @@
 
 (declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
 (declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
 (declare-function etaf-posframe-panel-frame "etaf-posframe" (panel))
 (declare-function etaf-devtools--register-own-buffer "etaf-devtools-target" (buffer))
 (defvar etaf-devtools--creating-own-surface)

@@ -44,11 +44,11 @@
 ;; (macOS Metal, Windows Direct3D 11 + DirectComposition, Linux Vulkan WSI) when
 ;; `libmpv' and the platform GPU surface are available in a live graphical
 ;; frame (giving browser-grade low-CPU playback without recompiling Emacs),
-;; then `canvas' if the `canvas' image type and `native/etaf-video-canvas' are
-;; built, and falls back to `image'.  `gpu', `canvas' and `image' select a
-;; specific backend; missing capabilities silently keep the `image' path, so an
-;; application runs unchanged on released Emacs versions.  `ascii' and `color'
-;; modes ignore this setting.
+;; and falls back to `image'; on compliant 24-bit text terminals `auto' uses
+;; `kitty' streaming.  `gpu', `kitty' and `image' select a specific backend;
+;; missing capabilities silently keep the `image' path, so an application runs
+;; unchanged on released Emacs versions.  `ascii' and `color' modes ignore
+;; this setting.
 ;; Image frames share one image across row-height slices so adjacent content
 ;; and controls below the canvas retain their normal line heights.  POSITION,
 ;; LEFT, TOP and Z-INDEX place the canvas; they are declared on the canvas node
@@ -174,19 +174,17 @@
 ;;
 ;; Variable: etaf-video-render-backend
 ;; Rendering backend for `etaf-video' playback: `auto' (default), `gpu',
-;; `canvas', `kitty' or `image'.
+;; `kitty' or `image'.
 ;; `auto' prefers the native hardware `gpu' video layer when `libmpv' and the
 ;; platform GPU surface are ready on a live graphical frame (macOS
-;; Metal, Windows Direct3D 11 + DirectComposition, Linux Vulkan WSI), then `canvas'
-;; when Emacs supports canvas images and `native/etaf-video-canvas' is built,
-;; and falls back to `image'; on compliant 24-bit text terminals `auto' uses
+;; Metal, Windows Direct3D 11 + DirectComposition, Linux Vulkan WSI), and
+;; falls back to `image'; on compliant 24-bit text terminals `auto' uses
 ;; `kitty' Unicode placeholder streaming in `image' mode.  `gpu' requests the
-;; native GPU overlay and falls back to `image' when unavailable.  `canvas'
-;; reads BGRA frames into one Emacs canvas image in place.  `kitty' requests
-;; Kitty terminal graphics on text frames.  `image' forces the pure-Emacs
-;; image frame pipeline (file-backed TIFF ring under `libmpv', JPEG under
-;; `ffmpeg').  Missing capabilities fall back cleanly.  `ascii' and `color'
-;; modes ignore this setting.
+;; native GPU overlay and falls back to `image' when unavailable.  `kitty'
+;; requests Kitty terminal graphics on text frames.  `image' forces the
+;; pure-Emacs image frame pipeline (file-backed TIFF ring under `libmpv', JPEG
+;; under `ffmpeg').  Missing capabilities fall back cleanly.  `ascii' and
+;; `color' modes ignore this setting.
 ;;
 ;; Variable: etaf-video-engine
 ;; Playback engine for `etaf-video': `auto' (default), `mpv' or `ffmpeg'.

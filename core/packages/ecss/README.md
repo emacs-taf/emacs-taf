@@ -38,6 +38,7 @@ This repository is a new lowercase `ecss` project. It neither modifies nor depen
 
 - `ecss-selector.el` owns the selector AST, parser, matcher, specificity, and generic subject adapter.
 - `ecss-cascade.el` owns immutable package schemas, surface schema sets, stylesheets, complete winner ordering, inheritance, variable resolution, and provenance.
+- `ecss-file.el` reads and validates static `.ecss` rule lists without evaluating declaration values.
 - `ecss.el` is the public package facade and has no behavioral load side effects.
 - Package schemas and composed schema sets are immutable. Stylesheets change only through explicit authoring APIs. `ecss-compute-style` mutates neither its inputs nor the current buffer.
 - An ordinary function value always remains a value. ECSS calls code only through an explicitly supplied `:value-resolver`; ECSS itself knows nothing about reactive bindings, Ebox nodes, or consumer-specific value-source types.
@@ -56,15 +57,15 @@ make diff-check
 
 `package-lint` is an external development tool. If it is absent from the `emacs -Q` load path, provide it explicitly with `PACKAGE_LINT_LOAD_EXTRA='-L /path/to/package-lint'`. It is not an `ecss` runtime dependency.
 
-The minimum Emacs version is 28.1. The current package version is 0.1.0.
+The minimum Emacs version is 28.1. The current package version is 0.1.4.
 
 ## Development
 
-After cloning, run `make setup-hooks`. Before submitting a change, run `make check`; `make structure-check` is the fast organization gate.
+Before submitting a change, run `make check`; `make structure-check` is the fast organization gate.
 
 [Reference manual](https://etaf.top/ecss-schema-packages/) · [docs/architecture.md](docs/architecture.md) · [CHANGELOG.md](CHANGELOG.md)
 
-`make check` runs structure checks, compilation and the public acceptance scenarios listed in [tests/acceptance.json](tests/acceptance.json). `make test` runs the same public API suite. The inventory covers every maintained Lisp test. GUI and performance checks use separate targets.
+`make check` runs structure checks, compilation, and the public `ert-deftest` acceptance tests discovered under `tests/` using [tests/acceptance.json](tests/acceptance.json) metadata. `make test` runs the same public API suite. GUI and performance checks use separate targets.
 
 ## Source layout
 

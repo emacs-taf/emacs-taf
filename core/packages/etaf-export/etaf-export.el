@@ -310,7 +310,7 @@ its underlying source runtime."
   "Register the standalone `etaf-export' extension inside `etaf-ext'."
   (etaf-ext-define etaf-export
     :name "页面导出 PDF / SVG"
-    :version "0.2.1"
+    :version "0.2.4"
     :icon "导"
     :tone 'info
     :prefix-hint "x"

@@ -63,8 +63,8 @@ Register an extension with `etaf-ext-define` (or `etaf-ext-register`). Every ext
 
 All extension commands are reachable without key collisions through three unified entry points:
 
-- `etaf-ext-dispatch` (`etaf-ext-key-prefix`, default `C-c C-e`): opens a two-step key dispatcher for the active ETAF page. Press an extension's prefix letter (auto-executing single-command extensions or opening subcommands), `/` for `etaf-ext-command-palette`, `M` for `etaf-ext-manage-popup`, or `P` for Pure Mode. Set `etaf-ext-key-prefix` to `nil` to disable installing any prefix inside ETAF buffers.
-- `etaf-ext-command-palette`: fuzzy-searches all enabled commands for the active ETAF page using `completing-read`.
+- `etaf-ext-dispatch` (`etaf-ext-key-prefix`, default `C-c C-e`): opens a two-step key dispatcher for the active ETAF page. Press an extension's prefix letter (auto-executing single-command extensions or opening subcommands), `/` for `etaf-palette`, `M` for `etaf-ext-manage-popup`, or `P` for Pure Mode. Set `etaf-ext-key-prefix` to `nil` to disable installing any prefix inside ETAF buffers.
+- `etaf-palette` (`etaf-palette-providers`): unified command palette fuzzy-searching page actions and all enabled extension commands for the active ETAF page.
 - `etaf-ext-manage` / `etaf-ext-manage-popup`: shows each command's resolved binding, flags skipped conflicts with their exact reason, and provides in-UI `改键` / `解绑` / `恢复` actions persisted to SQLite.
 
 Direct `:suggested-key` bindings are filtered by `etaf-ext-keybinding-policy` (`safe`, `prefix-only`, or `manual`) and `etaf-ext-check-key-conflict`. Under the default `safe` policy, any suggested key that collides with ETAF framework-reserved keys, the active page's application keys, `global-map` (including global prefix keymaps such as `C-c e`), active minor modes, single printing characters, or a higher-priority extension is skipped rather than silently shadowing user bindings. Users retain full ownership via `(etaf-ext-set-key EXT CMD KEY)` (accepting a `kbd` string, `:unbound`, or `nil`) and `(etaf-ext-reset-key EXT CMD)`.

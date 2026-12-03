@@ -2,8 +2,8 @@
 """Add one package directory to the Emacs TAF monorepo.
 
 Places framework/extension packages under `core/packages/<name>`,
-applications under `apps/<name>`, and games under `games/<name>`, then
-registers the package in `workspace.json`.
+standalone libraries under `libs/<name>`, applications under `apps/<name>`,
+and games under `games/<name>`, then registers the package in `workspace.json`.
 """
 import argparse
 import json
@@ -64,9 +64,9 @@ def register(name, url, branch, role, dry_run, repo=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('name', help='package name (placed by --role under core/packages, apps or games)')
+    parser.add_argument('name', help='package name (placed by --role under core/packages, libs, apps or games)')
     parser.add_argument('--url', default='', help='repository URL (optional; defaults from role/repo)')
-    parser.add_argument('--repo', default='', help='GitHub projection slug owner/name for standalone apps/games')
+    parser.add_argument('--repo', default='', help='GitHub projection slug owner/name for standalone libs/apps/games')
     parser.add_argument('--branch', default='main')
     parser.add_argument('--role', default='application',
                         choices=('framework', 'extension', 'library', 'application', 'game'))

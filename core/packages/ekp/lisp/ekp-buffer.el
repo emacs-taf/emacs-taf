@@ -95,9 +95,6 @@ command and is not limited by this value."
   '(org-code org-verbatim)
   "Org inline faces that receive automatic inline break policy.")
 
-(defconst ekp-buffer-org-skip-faces ekp-buffer-org-block-faces
-  "Reasonable `ekp-buffer-skip-faces' preset for Org buffers.")
-
 (defconst ekp-buffer-markdown-block-faces
   '(markdown-code-face markdown-pre-face markdown-table-face)
   "Markdown block faces whose paragraphs stay verbatim.")
@@ -105,9 +102,6 @@ command and is not limited by this value."
 (defconst ekp-buffer-markdown-inline-faces
   '(markdown-inline-code-face)
   "Markdown inline faces that receive automatic inline break policy.")
-
-(defconst ekp-buffer-markdown-skip-faces ekp-buffer-markdown-block-faces
-  "Reasonable `ekp-buffer-skip-faces' preset for Markdown buffers.")
 
 (defun ekp-buffer--safe-symbol-list-p (value)
   "Return non-nil when VALUE is a closed list of symbols."
@@ -226,23 +220,18 @@ caps the narrowest live window at N pixels."
   "Most recent skipped paragraph conflicts as (BEG END REASON).")
 
 (cl-defstruct (ekp-buffer--span (:constructor ekp-buffer--span-create))
-  beg end width plan lines)
-
-(cl-defstruct
-    (ekp-buffer--projected-line
-     (:constructor ekp-buffer--projected-line-create))
-  base beg end break-end line)
+  beg end)
 
 (cl-defstruct
     (ekp-buffer--live-edit (:constructor ekp-buffer--live-edit-create))
   old-beg old-fragment
   baseline-source baseline-plan baseline-signatures baseline-spans
-  baseline-key baseline-active-index baseline-prefix-end baseline-markers
+  baseline-key baseline-active-index baseline-markers
   dirty-beg dirty-end dirty-start dirty-finish row-start edit-end)
 
 (cl-defstruct
     (ekp-buffer--live-state (:constructor ekp-buffer--live-state-create))
-  beg end width source key plan signatures active-index prefix-end spans)
+  beg end source key plan signatures active-index prefix-end spans)
 
 (defconst ekp-buffer--owned-properties
   '(ekp-justified ekp-buffer--display ekp-buffer--line-prefix)
@@ -738,42 +727,11 @@ NATURAL-P leaves source gaps at their ordinary display widths."
            (+ base (ekp-layout-line-source-end last)) (+ base length)
            (make-string 0 0)))))))
 
-(defun ekp-buffer--projected-line-from-plan
-    (line base &optional effective-end)
-  "Return a record for LINE projected from BASE.
-EFFECTIVE-END includes the source boundary owned by the line."
-  (ekp-buffer--projected-line-create
-   :base (copy-marker base)
-   :beg (copy-marker (+ base (ekp-layout-line-source-start line)))
-   :end (copy-marker (+ base (ekp-layout-line-source-end line)) t)
-   :break-end
-   (copy-marker
-    (or effective-end
-        (+ base (ekp-layout-line-break-source-end line)))
-    t)
-   :line line))
-
-(defun ekp-buffer--plan-projected-lines (plan base)
-  "Return projected line records for PLAN at BASE."
-  (let* ((lines (ekp-layout-plan-lines plan))
-         (last (1- (length lines))))
-    (cl-loop
-     for line across lines
-     for index from 0
-     collect
-     (ekp-buffer--projected-line-from-plan
-      line base
-      (and (= index last)
-           (+ base (length (ekp-layout-plan-string plan))))))))
-
-(defun ekp-buffer--register-span (beg end width plan)
-  "Register a projection from BEG to END at WIDTH using PLAN."
+(defun ekp-buffer--register-span (beg end)
+  "Register a projection span from BEG to END."
   (push (ekp-buffer--span-create
          :beg (copy-marker beg)
-         :end (copy-marker end t)
-         :width width
-         :plan plan
-         :lines (ekp-buffer--plan-projected-lines plan beg))
+         :end (copy-marker end t))
         ekp-buffer--spans))
 
 (defun ekp-buffer--install-plan (beg end width plan)
@@ -784,7 +742,7 @@ EFFECTIVE-END includes the source boundary owned by the line."
       (cl-loop for line across (ekp-layout-plan-lines plan)
                do (ekp-buffer--project-line line plan base))
       (put-text-property beg end 'ekp-justified width))
-    (ekp-buffer--register-span beg end width plan)))
+    (ekp-buffer--register-span beg end)))
 
 ;;; Projection lifecycle
 
@@ -799,13 +757,6 @@ EFFECTIVE-END includes the source boundary owned by the line."
 
 (defun ekp-buffer--discard-span (span)
   "Remove SPAN's markers."
-  (dolist (line (ekp-buffer--span-lines span))
-    (dolist (marker
-             (list (ekp-buffer--projected-line-base line)
-                   (ekp-buffer--projected-line-beg line)
-                   (ekp-buffer--projected-line-end line)
-                   (ekp-buffer--projected-line-break-end line)))
-      (set-marker marker nil)))
   (set-marker (ekp-buffer--span-beg span) nil)
   (set-marker (ekp-buffer--span-end span) nil))
 
@@ -1298,13 +1249,6 @@ LINE-END lets insertion at the hard-line end belong to its last span."
         (widen)
         (ekp-buffer--remove-properties beg end)))))
 
-(defun ekp-buffer--projected-line-markers (line)
-  "Return every marker owned by projected LINE."
-  (list (ekp-buffer--projected-line-base line)
-        (ekp-buffer--projected-line-beg line)
-        (ekp-buffer--projected-line-end line)
-        (ekp-buffer--projected-line-break-end line)))
-
 (defun ekp-buffer--live-state-owned-markers ()
   "Return all live-state and projection markers."
   (append
@@ -1313,11 +1257,8 @@ LINE-END lets insertion at the hard-line end belong to its last span."
          (ekp-buffer--live-state-prefix-end ekp-buffer--live-state))
    (cl-mapcan
     (lambda (span)
-      (append
-       (list (ekp-buffer--span-beg span)
-             (ekp-buffer--span-end span))
-       (cl-mapcan #'ekp-buffer--projected-line-markers
-                  (ekp-buffer--span-lines span))))
+      (list (ekp-buffer--span-beg span)
+            (ekp-buffer--span-end span)))
     (ekp-buffer--live-state-spans ekp-buffer--live-state))))
 
 (defun ekp-buffer--live-marker-snapshot (base)
@@ -1349,9 +1290,6 @@ LINE-END lets insertion at the hard-line end belong to its last span."
            :baseline-key (ekp-buffer--live-state-key state)
            :baseline-active-index
            (ekp-buffer--live-state-active-index state)
-           :baseline-prefix-end
-           (- (marker-position (ekp-buffer--live-state-prefix-end state))
-              base)
            :baseline-markers (ekp-buffer--live-marker-snapshot base)
            :dirty-beg (copy-marker dirty-beg)
            :dirty-end (copy-marker dirty-end t)
@@ -1560,15 +1498,11 @@ Optional CONTEXT supplies a precomputed policy context."
             signatures))
     (nreverse signatures)))
 
-(defun ekp-buffer--make-live-line-span (base beg end width line)
-  "Return one live LINE span from BASE through BEG and END at WIDTH."
+(defun ekp-buffer--make-live-line-span (beg end)
+  "Return one live line span from BEG through END."
   (let ((span (ekp-buffer--span-create
                :beg (copy-marker beg)
-               :end (copy-marker end)
-               :width width
-               :plan nil
-               :lines (list (ekp-buffer--projected-line-from-plan
-                             line base end)))))
+               :end (copy-marker end))))
     (push span ekp-buffer--spans)
     span))
 
@@ -1604,20 +1538,6 @@ Optional CONTEXT supplies a precomputed policy context."
      (ekp-buffer--span-end
       (nth (1- count)
            (ekp-buffer--live-state-spans ekp-buffer--live-state))))))
-
-(defun ekp-buffer--live-span-index-at (position)
-  "Return the live prefix span index owning POSITION, or nil."
-  (let ((spans (ekp-buffer--live-state-spans ekp-buffer--live-state))
-        found)
-    (cl-loop for span in spans
-             for index from 0
-             until found
-             do
-             (let ((beg (marker-position (ekp-buffer--span-beg span)))
-                   (end (marker-position (ekp-buffer--span-end span))))
-               (when (and beg end (<= beg position) (< position end))
-                 (setq found index))))
-    found))
 
 (defun ekp-buffer--clear-live-projection (beg end)
   "Clear the current live prefix from BEG through END."
@@ -1655,10 +1575,9 @@ Optional CONTEXT supplies a precomputed policy context."
        (ekp-buffer--live-prefix-present-p beg active)))
 
 (defun ekp-buffer--commit-live-state
-    (source key plan signatures active width prefix-end)
-  "Commit SOURCE, KEY, PLAN, SIGNATURES, and ACTIVE at WIDTH through PREFIX-END."
-  (setf (ekp-buffer--live-state-width ekp-buffer--live-state) width
-        (ekp-buffer--live-state-source ekp-buffer--live-state) source
+    (source key plan signatures active prefix-end)
+  "Commit SOURCE, KEY, PLAN, SIGNATURES, and ACTIVE through PREFIX-END."
+  (setf (ekp-buffer--live-state-source ekp-buffer--live-state) source
         (ekp-buffer--live-state-key ekp-buffer--live-state) key
         (ekp-buffer--live-state-plan ekp-buffer--live-state) plan
         (ekp-buffer--live-state-signatures ekp-buffer--live-state)
@@ -1687,7 +1606,7 @@ WIDTH, ACTIVE, and SIGNATURES describe the replacement."
                   (car installed)))
     (ekp-buffer--commit-live-state
      (ekp-layout-plan-string plan)
-     key plan signatures active width (or (cdr installed) clear-start))))
+     key plan signatures active (or (cdr installed) clear-start))))
 
 (defun ekp-buffer--project-live-plan
     (key plan beg end width boundary complete)
@@ -1704,10 +1623,10 @@ When COMPLETE is non-nil, project every semantic line."
         (ekp-buffer--replace-live-prefix
          key plan beg end width active signatures)))))
 
-(defun ekp-buffer--commit-natural-live-state (beg end width text)
-  "Commit a natural live state for TEXT from BEG through END at WIDTH."
+(defun ekp-buffer--commit-natural-live-state (beg end text)
+  "Commit a natural live state for TEXT from BEG through END."
   (ekp-buffer--clear-live-projection beg end)
-  (ekp-buffer--commit-live-state text nil nil nil 0 width beg))
+  (ekp-buffer--commit-live-state text nil nil nil 0 beg))
 
 (defun ekp-buffer--clear-live-suffix (beg end keep-count)
   "From BEG, keep KEEP-COUNT live lines and clear through END."
@@ -1741,7 +1660,7 @@ When COMPLETE is non-nil, project every semantic line."
                        (put-text-property
                         line-beg finish 'ekp-justified width)
                        (push (ekp-buffer--make-live-line-span
-                              beg line-beg finish width line)
+                              line-beg finish)
                              spans)
                        (setq prefix-end finish))))
           (cons (nreverse spans) prefix-end))
@@ -1756,21 +1675,21 @@ BOUNDARY identifies the native row left natural unless COMPLETE is non-nil."
   (let ((context (ekp-buffer--policy-context width)))
     (cond
      ((or (>= beg end) (ekp-buffer--skip-paragraph-p text context))
-      (ekp-buffer--commit-natural-live-state beg end width text))
+      (ekp-buffer--commit-natural-live-state beg end text))
      ((> (- end beg) ekp-auto-justify-paragraph-limit)
       (ekp-buffer--record-conflict
        beg end "paragraph exceeds the automatic paragraph limit")
-      (ekp-buffer--commit-natural-live-state beg end width text))
+      (ekp-buffer--commit-natural-live-state beg end text))
      ((and (not complete)
            (ekp-buffer--single-line-live-p text width))
-      (ekp-buffer--commit-natural-live-state beg end width text))
+      (ekp-buffer--commit-natural-live-state beg end text))
      ((ekp-buffer--unsupported-live-text-p text)
       (ekp-buffer--record-conflict
        beg end "unsupported whitespace shrink")
-      (ekp-buffer--commit-natural-live-state beg end width text))
+      (ekp-buffer--commit-natural-live-state beg end text))
      ((ekp-buffer--foreign-property beg end)
       (ekp-buffer--record-conflict beg end "foreign property in live line")
-      (ekp-buffer--commit-natural-live-state beg end width text))
+      (ekp-buffer--commit-natural-live-state beg end text))
      (t
       (let* ((entry (ekp-buffer--live-plan-entry text width))
              (key (car entry))
@@ -1778,12 +1697,12 @@ BOUNDARY identifies the native row left natural unless COMPLETE is non-nil."
         (cond
          ((eq (ekp-layout-plan-state plan) 'natural)
           (ekp-buffer--record-conflict beg end "overlong-token-natural")
-          (ekp-buffer--commit-natural-live-state beg end width text))
+          (ekp-buffer--commit-natural-live-state beg end text))
          ((ekp-buffer--unsupported-gap plan beg)
             (progn
               (ekp-buffer--record-conflict
                beg end "unsupported live whitespace shrink")
-              (ekp-buffer--commit-natural-live-state beg end width text)))
+              (ekp-buffer--commit-natural-live-state beg end text)))
          (t
           (ekp-buffer--project-live-plan
            key plan beg end width boundary complete))))))))
@@ -2392,7 +2311,7 @@ unchanged; region text properties are paragraph policy too."
   :doc "Keymap for `ekp-auto-justify-mode'."
   "<remap> <fill-paragraph>" #'ekp-refill-paragraph)
 
-(easy-menu-define ekp-auto-justify-mode-menu ekp-auto-justify-mode-map
+(easy-menu-define nil ekp-auto-justify-mode-map
   "Menu for `ekp-auto-justify-mode'."
   '("EKP"
     ["Justify Region or Paragraph" ekp-justify-region t]

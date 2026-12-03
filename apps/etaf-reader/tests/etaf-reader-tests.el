@@ -488,7 +488,7 @@ second block into a picture."
             (setq buffer (etaf-reader-open session))
             ;; The canvas paints the dark palette's app background.
             (should (equal (funcall canvas buffer) "#111110"))
-            (with-current-buffer buffer (execute-kbd-macro (kbd "t")))
+            (with-current-buffer buffer (execute-kbd-macro (kbd "T")))
             (should (eq (plist-get (etaf-reader-state session) :theme) 'light))
             ;; The light palette keeps its app background on the canvas too.
             (should (equal (funcall canvas buffer) "#f9f9f8"))

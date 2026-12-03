@@ -43,14 +43,19 @@
   (nodes (make-hash-table :test #'eq))
   (region-hosts (make-hash-table :test #'equal))
   (key-hosts (make-hash-table :test #'equal))
+  (number-hosts (make-hash-table :test #'equal))
+  (cue-hosts (make-hash-table :test #'equal))
   host-ids presentations (pres-seq 0)
-  meta-spec meta-scope meta-snapshot key-layers
+  meta-scope meta-snapshot key-layers
   (rev 0) dirty changed app-changed new-instances updated-instances retired-instances
   (last-new-count 0) (last-updated-count 0) (last-retired-count 0)
   errors observer (event-depth 0) (next-operation-id 0) mount-id
-  fixed-viewport view (next-id 0) sticky viewport-ref display-ref
+  fixed-viewport (next-id 0) sticky viewport-ref display-ref
   keymap dismiss-handler renderer
-  (key-state 'navigation) key-session-map key-table key-cache-sig (key-ext-rev 0))
+  (key-state 'navigation) key-session-map key-table key-cache-sig (key-ext-rev 0)
+  cue-ref cue-ref-watched cue-flash-until cue-flash-timer cue-active-region (cue-rev 0)
+  cue-selecting-region-p item-action-target item-action-return
+  quick-jump-state caret-state)
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))
   "Evaluation context of one Component instance: owner, Context and theme."
@@ -87,7 +92,7 @@ structural wrappers managed idempotently across all active owners."
 
 (etaf--defstruct (etaf--instance (:constructor etaf--instance-make) (:copier nil))
   "One retained Component instance."
-  id runtime spec seg ctx pctx scope cells slots-ref call attrs state setup-p
+  id runtime spec seg ctx pctx scope cells slots-ref call state setup-p
   context style-scope style-key style-revision local-refs prop-sources
   mounted-hooks updated-hooks unmounted-hooks input-effect defaults
   dead mounted-p updated-p (render-count 1) view txn)

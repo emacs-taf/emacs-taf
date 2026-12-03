@@ -54,24 +54,24 @@
 ;; Invalid ETAF SQLite schema
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
-;; Function: etaf-sqlite-source (database &key mutate-v2)
+;; Function: etaf-sqlite-source (database)
 ;;;###autoload (autoload 'etaf-sqlite-source "etaf-db" nil nil)
 ;; Return an `etaf-data-source' backed by DATABASE.
 ;;
 ;; The source accepts equality plist/alist queries and supports `insert',
 ;; `replace', `update', `upsert', and `delete' mutations.  `upsert' inserts a
 ;; row or updates the existing row with the same primary key; `replace' and
-;; `update' signal when the identity is missing.  The source exposes its
-;; primary key as the Data Controller `:item-key' capability.  Mutation
-;; results include the operation, affected row count, and identity when
-;; applicable.  The source also exposes an atomic `:mutate-batch' capability:
-;; it receives a list of (OPERATION PAYLOAD) pairs, applies them in one
-;; transaction, and returns one result per operation; a signaled operation
-;; rolls the whole batch back.  Every operation uses a short connection; controllers remain
-;; the owner of reactive state and lifecycle.  The legacy `:mutate' capability
-;; is exposed by default.  When MUTATE-V2 is non-nil, add the opt-in
-;; `:mutate-v2' capability that returns explicit commit/rollback certainty and
-;; an opaque reconciliation token.
+;; `update' fail when the identity is missing.  The source exposes its
+;; primary key as the Data Controller `:item-key' capability.  Single
+;; mutations (`:mutate') return commit-certainty outcome envelopes carrying
+;; `:certainty' (`committed', `rolled-back', or `external-unknown'), the
+;; mutation result (operation, affected row count, and identity when
+;; applicable), `:error' on failure, and an opaque reconciliation token.
+;; The source also exposes an atomic `:mutate-batch' capability: it receives a
+;; list of (OPERATION PAYLOAD) pairs, applies them in one transaction, and
+;; returns one result per operation; a signaled operation rolls the whole batch
+;; back.  Every operation uses a short connection; controllers remain the owner
+;; of reactive state and lifecycle.
 ;;
 ;; Function: etaf-sqlite-table (id columns &optional primary-key)
 ;;;###autoload (autoload 'etaf-sqlite-table "etaf-db" nil nil)

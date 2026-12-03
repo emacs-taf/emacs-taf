@@ -208,12 +208,8 @@ Wraps cleanly across line ends and skips blank paragraph-gap lines."
     ("z" etaf-reader-toggle-mode-command "切换分页／滚动")
     ("[" etaf-reader-narrower-command "收窄阅读栏")
     ("]" etaf-reader-wider-command "加宽阅读栏")
-    ("t" etaf-reader-toggle-theme-command "切换阅读主题")
+    ("T" etaf-reader-toggle-theme-command "切换阅读主题")
     ("f" etaf-reader-shelf-command "返回书库")
-    ("j" etaf-reader-shelf-down-command "下一排")
-    ("k" etaf-reader-shelf-up-command "上一排")
-    ("h" etaf-reader-shelf-left-command "左一本")
-    ("l" etaf-reader-shelf-right-command "右一本")
     ("d" etaf-reader-toggle-detail-command "详情面板／阅读侧栏")
     ("i" etaf-reader-scan-command "重新扫描书库")
     ("E" etaf-reader-export-command "导出笔记")
@@ -282,15 +278,28 @@ and the detail panel keep native smooth scrolling.")
                 (etaf-reader-previous-page session)))))))
 
 (defun etaf-reader--direction (direction)
-  "Run the reader's DIRECTION movement and return `handled' or `release'.
-Up and down scroll or extend the selection a line; left and right turn pages
-unless a keyboard selection is active, when they move its cursor.  Without a
-selection, a focused control releases the arrows to focus movement."
-  (if (and (etaf-focused-host-ref)
-           (not (etaf-reader--read (etaf-reader--current) :cursor)))
-      'release
-    (etaf-reader--move direction)
-    'handled))
+  "Run the reader or shelf's DIRECTION movement and return `handled' or `release'.
+In reading view, up and down scroll or extend the selection a line; left and
+right turn pages unless a keyboard selection is active, when they move its
+cursor.  On the shelf, direction moves the shelf cursor when no control holds
+focus.  Without a selection, a focused control releases arrows to focus."
+  (let ((session (etaf-reader--current)))
+    (cond
+     ((eq (etaf-reader--read session :view) 'shelf)
+      (if (etaf-focused-host-ref)
+          'release
+        (pcase direction
+          ('down (etaf-reader-shelf-down-command))
+          ('up (etaf-reader-shelf-up-command))
+          ('left (etaf-reader-shelf-left-command))
+          ('right (etaf-reader-shelf-right-command)))
+        'handled))
+     ((and (etaf-focused-host-ref)
+           (not (etaf-reader--read session :cursor)))
+      'release)
+     (t
+      (etaf-reader--move direction)
+      'handled))))
 
 (defun etaf-reader--move (direction)
   "Move the page or the keyboard selection in DIRECTION."
@@ -369,16 +378,6 @@ selection, a focused control releases the arrows to focus movement."
                         lines (etaf-reader--read session :line) 1)))
            (etaf-reader-begin-selection session start 0)
            (etaf-reader-message session "方向键移动选择，回车打开工具条，C-c C-k 取消")))))))
-
-(defun etaf-reader-confirm-selection-command ()
-  "Open the annotation toolbar for the current selection."
-  (etaf-reader--call
-   (lambda ()
-     (let ((session (etaf-reader--current)))
-       (etaf-reader--require-reader session)
-       (if (etaf-reader-selection session)
-           (etaf-reader-show-toolbar session)
-         (etaf-reader-message session "还没有选中文字"))))))
 
 (defun etaf-reader-cancel-selection-command ()
   "Close any open help/pane and clear the selection, cursor and toolbar."

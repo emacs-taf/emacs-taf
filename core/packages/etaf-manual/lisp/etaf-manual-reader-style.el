@@ -32,8 +32,6 @@
 (require 'etaf)
 (require 'etaf-ui)
 
-(declare-function etaf-manual-reader--nodes
-                  "etaf-manual-reader-model" (session &optional id))
 (declare-function etaf-manual-reader--sidebar-columns
                   "etaf-manual-reader-model" (session))
 (declare-function etaf-manual-reader--outline-columns
@@ -68,9 +66,6 @@ the article; narrower frames collapse it into the overview screen.")
   "Frame width, in character cells, below which the chrome drops details.
 The brand, the breadcrumb, the language switch and the key hints all shorten
 so nothing is truncated on a narrow frame.")
-
-(defconst etaf-manual-reader--gutter '(lh 1)
-  "Vertical padding inside panels and chrome bars, in line heights.")
 
 (defconst etaf-manual-reader--inline-pad '((lh 0) (ch 2))
   "Horizontal padding inside panels and chrome bars.")
@@ -111,18 +106,6 @@ window chrome while the runtime still counts it.  KEYS is the page Host's
                    :aria-label "手册阅读器"
                    :keys keys
                    :overflow 'hidden)
-             children))
-
-(defun etaf-manual-reader--surface (env children &optional props)
-  "Return a bordered panel containing CHILDREN.
-PROPS override the panel's own style."
-  (etaf-node 'box
-             (append (list :width 'stretch
-                           :background-color (etaf-manual-reader--color env :panel)
-                           :border (etaf-manual-reader--border env)
-                           :padding etaf-manual-reader--card-pad
-                           :box-sizing 'border-box)
-                     props)
              children))
 
 (defun etaf-manual-reader--chrome (env children &optional props)
@@ -192,14 +175,6 @@ carry its rank, so it stays on the line grid."
              (list :color (etaf-manual-reader--color env :muted))
              (list text)))
 
-(defun etaf-manual-reader--mono (env text &optional props)
-  "Return TEXT in the frame's fixed-pitch family with PROPS."
-  (etaf-node 'text
-             (append (list :font-family (etaf-manual-reader--mono-family)
-                           :color (etaf-manual-reader--color env :ink))
-                     props)
-             (list text)))
-
 (defun etaf-manual-reader--mono-family ()
   "Return the family of the frame's fixed-pitch font, or nil."
   (let ((family (face-attribute 'fixed-pitch :family nil t)))
@@ -250,21 +225,6 @@ carry its rank, so it stays on the line grid."
          (min etaf-manual-reader--measure-max available))))
 
 ;;;; Shared small pieces
-
-(defun etaf-manual-reader--key-hints (env hints)
-  "Return one line of key HINTS: each key in ink, its label muted.
-HINTS is a list of (KEYS . LABEL) where KEYS is the text of the key."
-  (etaf-node 'row
-             (list :item-gap '(ch 2) :cross-align 'center)
-             (mapcar (lambda (hint)
-                       (etaf-node 'row
-                                  (list :item-gap '(ch 1))
-                                  (list (etaf-node 'text
-                                                   (list :font-weight 'bold
-                                                         :color (etaf-manual-reader--color env :ink))
-                                                   (list (car hint)))
-                                        (etaf-manual-reader--label env (cdr hint)))))
-                     hints)))
 
 (defun etaf-manual-reader--state-line (env text &optional tone)
   "Return a one-line state TEXT tinted with semantic TONE."

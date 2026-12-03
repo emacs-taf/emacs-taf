@@ -63,21 +63,15 @@
                  (signal 'etaf-md-error (list (format "Unknown markdown preview theme: %S" theme))))))
     (or (cdr (assq key pal)) (signal 'etaf-md-error (list (format "Unknown markdown preview color: %S" key))))))
 
-(declare-function etaf-display-metrics "etaf-runtime" (&optional runtime))
-(declare-function etaf-image-kitty-available-p "etaf-runtime" (&optional frame))
-
 (defun etaf-md--cell-metrics ()
   "Return (CHAR-WIDTH . LINE-HEIGHT) in pixels of the page's own text."
-  (let* ((m (ignore-errors (etaf-display-metrics)))
-         (cw (or (and m (plist-get m :char-width)) (ignore-errors (frame-char-width))))
-         (ch (or (and m (plist-get m :line-height)) (ignore-errors (frame-char-height)))))
-    (cond ((and (numberp cw) (> cw 1) (numberp ch) (> ch 1)) (cons cw ch))
-          ((let* ((c (and (fboundp 'etaf-image-kitty-available-p) (ignore-errors (etaf-image-kitty-available-p))))
-                  (kw (and c (plist-get c :cell-width))) (kh (and c (plist-get c :cell-height))))
-             (and (numberp kw) (> kw 0) (numberp kh) (> kh 0) (cons kw kh))))
-          (t (cons 8 16)))))
+  (let ((caps (etaf-display-capabilities)))
+    (cons (max 1 (or (plist-get caps :cell-width) 8))
+          (max 1 (or (plist-get caps :cell-height) 16)))))
 
-(defun etaf-md--base-pixels () "Return pixel size of page text." (if (display-graphic-p) (cdr (etaf-md--cell-metrics)) 16))
+(defun etaf-md--base-pixels ()
+  "Return pixel size of page text."
+  (cdr (etaf-md--cell-metrics)))
 
 (defun etaf-md-theme-tokens (theme &optional palette)
   "Return the ETAF UI token plist for palette THEME or face PALETTE."

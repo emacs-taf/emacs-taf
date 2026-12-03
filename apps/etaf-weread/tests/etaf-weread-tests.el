@@ -699,9 +699,10 @@ columns they are painted in, so no layout cuts the summary off."
           (etaf-mount headless (etaf-weread-view app)
                       (list :viewport-width 1200 :viewport-height 40))
           (with-current-buffer headless
-            (should (string-match-p
-                     (regexp-quote "g 刷新 · v 笔记 · o 浏览器 · E 导出 · T 深浅色 · ? 帮助")
-                     (buffer-substring-no-properties (point-min) (point-max)))))
+            (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p (regexp-quote "[g] 刷新") text))
+              (should (string-match-p (regexp-quote "[v] 笔记") text))
+              (should (string-match-p (regexp-quote "[?] 帮助") text))))
           (kill-buffer headless)
           ;; A medium frame (the batch window is 80 columns): the compact tab
           ;; row still fits the whole summary next to the switch.

@@ -3727,7 +3727,11 @@ centered layouts."
                          '(etaf-md-open etaf-md-preview)))
           ;; Default `etaf-md-keys' uses single keys only (zero C-c / C-t / C-x prefix keys).
           (dolist (binding etaf-md-keys)
-            (should-not (string-match-p "\\`C-" (car binding))))
+            (let ((key (if (keywordp (car binding))
+                           (cdr (assq (car binding) etaf-key-standard-actions))
+                         (car binding))))
+              (when (stringp key)
+                (should-not (string-match-p "\\`C-" key)))))
           ;; 2. Inside a preview buffer, preview actions are interactive M-x commands
           ;;    AND their single-key bindings dispatch cleanly.
           (setq source (find-file-noselect file))
@@ -3741,7 +3745,7 @@ centered layouts."
               (should (commandp cmd))
               (should (command-completion-default-include-p cmd preview)))
             (let ((before (plist-get (etaf-md-state (etaf-app-state)) :theme)))
-              (call-interactively (key-binding (kbd "t")))
+              (call-interactively (key-binding (kbd "M-t")))
               (let ((after (plist-get (etaf-md-state (etaf-app-state)) :theme)))
                 (should (memq after '(dark light sepia)))
                 (ignore before)))

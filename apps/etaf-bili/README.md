@@ -10,9 +10,9 @@ Browse and watch Bilibili inside Emacs: a responsive cover-card gallery paired w
 
 - Responsive 1-to-4-column bordered cover gallery with aspect-preserving thumbnails, bottom-right duration badges, top-left multi-part/resume badges, creator links (`u` to open UP space) and infinite scroll pagination.
 - In-page SearchField (`/`) that handles both keyword WBI search (with sort filters) and direct navigation when pasting a `BV` ID, `av` number, `bilibili.com/video/...` URL (with `?p=` / `&t=`) or `b23.tv` short link.
-- Public and signed-in channels: Popular (`1`), Partitioned Ranking (`2`), Personalized Recommendations (`3`), Following Dynamics (`4`), Watch Later (`5`), Watch History (`6`) and Favorites (`7`), plus QR sign-in overlay (`M-x etaf-bili-login`) sharing an atomic Netscape cookie jar.
-- Dedicated responsive Watch View: wide windows (`≥ 120` cols) split 16:9 theater and a 38-column tabbed panel (Parts/Chapters, Searchable Subtitle Transcript, Live Danmaku, Comments with clickable `MM:SS` timestamps and Related videos); narrow windows and Theater mode (`w`) expand the stage and open the side panel in a Drawer (`i`).
-- Zero-`ffprobe` WBI `fnval=4048` DASH resolution with quality/codec preference (`H.264 > HEVC > AV1`), instant quality switching (`Q`) preserving the current second, automatic CDN `backupUrl` failover, 250 ms Retained Host clock/progress/subtitle/danmaku updates, and SQLite persistence (`etaf-db`) for viewing preferences and exact local + cloud resume.
+- Public and signed-in channels (press `w` to enter the channel region, then `1`–`7`): Popular (`1`), Partitioned Ranking (`2`), Personalized Recommendations (`3`), Following Dynamics (`4`), Watch Later (`5`), Watch History (`6`) and Favorites (`7`), plus QR sign-in overlay (`M-x etaf-bili-login`) sharing an atomic Netscape cookie jar.
+- Dedicated responsive Watch View: wide windows (`≥ 120` cols) split 16:9 theater and a 38-column tabbed panel (Parts/Chapters, Searchable Subtitle Transcript, Live Danmaku, Comments with clickable `MM:SS` timestamps and Related videos); narrow windows and Theater mode (`W`) expand the stage and open the side panel in a Drawer (`i`).
+- Zero-`ffprobe` WBI `fnval=4048` DASH resolution with quality/codec preference (`H.264 > HEVC > AV1`), instant quality switching (`Q`) preserving the current second, automatic CDN `backupUrl` failover, 250 ms Retained Host clock/progress/subtitle updates with native libass danmaku overlay, and SQLite persistence (`etaf-db`) for viewing preferences and exact local + cloud resume.
 - Emacs-native viewing workflows: zero-CPU background audio-only listening (`A`) with a persistent gallery mini-player, floating child-frame Picture-in-Picture (`v`), one-key external `mpv` handoff (`o`) at the exact second, browser handoff (`O`), and Org timestamp link copy (`y`) reopened by `etaf-bili-open-video`.
 - Dark and light application palettes (`T`) that preserve the user's Emacs frame, title bar, theme and mode-line (`:mode-line t`). Minimum usable viewport: **64 columns × 28 lines**.
 
@@ -51,7 +51,7 @@ git clone https://github.com/emacs-taf/etaf-bili.git
 ```
 <!-- END:GENERATED:pkg-install-en:etaf-bili -->
 
-Installing `etaf-bili` via `etaf-install` also downloads the prebuilt `etaf-video-mpv` native module for `etaf` automatically.
+Installing `etaf-bili` via `etaf-install` also downloads the prebuilt `etaf-video-mpv` native module for `etaf-media` automatically.
 
 Requires Emacs 29.1+ (with built-in SQLite for local resume/preferences), `curl`, Node.js (for QR sign-in in `backends/bili/`), and optionally `libmpv` / `ffmpeg` (with `ffplay`) / `mpv`.
 
@@ -69,9 +69,9 @@ Requires Emacs 29.1+ (with built-in SQLite for local resume/preferences), `curl`
 | `/` | Edit the in-page search field (keywords or paste BV / av / URL / b23.tv) |
 | Arrow keys / `n` / `p` | Move across cards in two dimensions or sequentially |
 | `RET` | Activate the focused control or open the selected video in Watch View |
-| `1` – `7` | Popular / Ranking / Recommendations / Dynamics / Watch Later / History / Favorites |
+| `w` then `1` – `7` | Focus channel tabs (`w`), then activate Popular / Ranking / Recommendations / Dynamics / Watch Later / History / Favorites |
 | `u` | Open the selected creator's upload space |
-| `w` | Return to the active Watch View session |
+| `W` | Return to the active Watch View session |
 | `i` | Open the video metadata Drawer |
 | `g` | Refresh current channel |
 | `T` | Switch dark / light application palette |
@@ -91,8 +91,8 @@ Requires Emacs 29.1+ (with built-in SQLite for local resume/preferences), `curl`
 | `m` | Mute / unmute sound |
 | `.` / `+` / `-` | Cycle or step playback speed (`0.5x` – `2.0x`) |
 | `Q` | Open quality, codec and CDN failover dialog |
-| `c` / `d` | Cycle CC/AI subtitles / toggle danmaku lane |
-| `w` / `i` | Toggle wide Theater mode / open side panel Drawer |
+| `c` / `d` | Cycle CC/AI subtitles / toggle native libass danmaku overlay |
+| `W` / `i` | Toggle wide Theater mode / open side panel Drawer |
 | `N` / `P` (or `n` / `p`) | Next / previous part, episode or gallery video |
 | `L` | Toggle auto-advance to next part or video |
 | `A` | Toggle zero-CPU background audio-only mode |

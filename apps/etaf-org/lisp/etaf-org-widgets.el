@@ -31,7 +31,6 @@
 (require 'etaf-org-nodes)
 (require 'etaf-org-assets)
 
-(declare-function etaf-org--read "etaf-org-model" (session key))
 (declare-function etaf-org--locate-id "etaf-org-model" (session id))
 (declare-function etaf-org--open-target "etaf-org-model" (session target))
 (declare-function etaf-org--code-block-view "etaf-org-views" (block env &optional label opts))

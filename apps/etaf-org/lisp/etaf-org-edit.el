@@ -10,7 +10,7 @@
 ;; - Soft font-lock on `#+attr_etaf:' and `#+begin_<ext> :key val' lines
 ;; - `completion-at-point' driven live from `etaf-org-node-definitions'
 ;; - Bounded pair highlight between matching `#+begin_...' and `#+end_...'
-;; - `etaf-org-insert-block' interactive skeleton helper
+;; - `etaf-org-insert-block' skeleton helper (Lisp function)
 ;;
 ;; Disabling `etaf-org-edit-mode' removes all overlays, hooks, CAPF entries
 ;; and font-lock keywords cleanly while leaving `buffer-string' untouched.

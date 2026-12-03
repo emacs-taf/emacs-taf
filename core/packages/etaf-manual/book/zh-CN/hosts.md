@@ -634,6 +634,48 @@ sticky 是原生滚动缓冲区里的轻量单行页眉镜像，受 Emacs header
 
 **示例。** `(column :help "Changes are kept when you leave the editor." ...)`
 
+#### Property: :number-item
+
+把 Host 标记为所属区域或模态作用域内随视口动态分配 `1..9` 的数字复用目标。
+
+**参数。** nil、`t`，或含可选 `:label`（字符串）与 `:action`（零参函数）的 plist。
+
+**语义。** 当 `etaf-key-number-reuse` 为非 nil 且外层区域声明了 `:number-mode`（`activate`、`select-actions` 或 `focus`）时，键盘层按从上到下、从左到右的可见几何顺序收集最多 9 个已提交、启用且在视口内的 `:number-item` Host，把数字键 `1` 到 `9` 动态绑定到它们。滚动视口时数字映射自动重算。提供 `:action` 时激活直接调用它，否则走 `etaf-activate`。
+
+**错误。** 值不是 nil、`t` 或合法 plist 时报 `error→ etaf-renderer-error`。
+
+**示例。** `(row :ref 'item-1 :number-item t :on-press #'open-item ...)`
+
+**参见。** `:item-actions`、`:region`、`etaf-key-number-reuse`。
+
+#### Property: :item-actions
+
+声明条目级的第三层动作列表，在 `:number-mode select-actions` 区域按数字选中该条目或调用 `etaf-item-actions-open` 时展开。
+
+**参数。** nil，或 `(LABEL COMMAND)` / `(LABEL COMMAND KEY)` 条目的正规列表；LABEL 为非空字符串，COMMAND 为零参函数，可选 KEY 为提示字符串。
+
+**语义。** 展开第三层后，数字键 `1` 到 `9` 独占映射给这些条目动作，外层区域的 `1..9` 暂停生效；Escape 优先于外层 `:on-dismiss` 关闭动作条。执行任意动作、离开该条目或切换大区时第三层自动收起。
+
+**错误。** 任一条目缺少非空字符串标签或可调用命令时报 `error→ etaf-renderer-error`。
+
+**示例。** `(row :ref 'song-1 :number-item t :item-actions (list (list "播放" #'play-song) (list "入队" #'queue-song)) ...)`
+
+**参见。** `etaf-item-actions-open`、`etaf-item-actions-close`、`etaf-action-strip`。
+
+#### Property: :key-cue
+
+为 Host 附加显式快捷键提示元信息，供动态视觉提示组件读取。
+
+**参数。** nil、字符串，或含 `:key`（字符串）与可选 `:priority`（符号）的 plist。
+
+**语义。** 通过 `etaf-key-cues-snapshot` 的 `:controls` 字段暴露，让视觉提示组件无需硬编码布局按键即可渲染控件角标。
+
+**错误。** 值不是 nil、字符串或合法 plist 时报 `error→ etaf-renderer-error`。
+
+**示例。** `(etaf-button :label "搜索" :key-cue "/" :on-press #'start-search)`
+
+**参见。** `etaf-key-cues-snapshot`、`etaf-key-cue`。
+
 ## 选择器主体
 
 Host 的身份与无障碍元数据就是 Ebox 选择器查询匹配的事实：
@@ -800,11 +842,11 @@ Host 的身份与无障碍元数据就是 Ebox 选择器查询匹配的事实：
 
 返回由 ENTRIES 描述的 RUNTIME 投影。
 
-**参数。** ENTRIES 是 （REF . （SOURCE-START . SOURCE-END）） 的 alist，每个条目对应一个 Host，它的绘制格子代表一段源文本。SOURCE 是源缓冲区，默认为运行时自己的缓冲区。
+**参数。** ENTRIES 是 (REF . (SOURCE-START . SOURCE-END)) 的 alist，每个条目对应一个 Host，它的绘制格子代表一段源文本。可选参数 SOURCE 是源文档字符串；传入后，对于文本叶子未声明显式 `:source` 区间的 Host，投影会先在条目区间内于 SOURCE 中定位各绘制叶子的文本并对齐，无法定位时再回退到按绘制格比例切分。
 
-**返回。** 按显示位置排序的 run 向量，每个 run 是 （DISPLAY-BEG DISPLAY-END SOURCE-BEG SOURCE-END）。
+**返回。** 按显示位置排序的 run 向量，每个 run 是 (DISPLAY-BEG DISPLAY-END SOURCE-BEG SOURCE-END)。
 
-**语义。** 它把「画在哪」与「来自源文本哪一段」连起来：不绘制任何东西的 Host，以及长度为零的源区间，都被跳过。投影是纯数据，点击映射与 caret 放置都从它读，而不是各自再遍历一次 Host 树。
+**语义。** 它把「画在哪」与「来自源文本哪一段」连起来：不绘制任何东西的 Host 或长度为零的源区间都会被跳过，折行文本的 Host 每个绘制行贡献一条 run。投影是纯数据，点击映射与 caret 放置都从它读，而不是各自再遍历一次 Host 树。
 
 **参见。** `etaf-projection-position`、`etaf-projection-source-offset`、[文本输入](text-input.md)。
 

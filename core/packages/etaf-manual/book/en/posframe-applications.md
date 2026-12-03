@@ -57,7 +57,7 @@ An application that declared its surface with `etaf-surface-declare` in its View
 
 Register application ID from ETAF's `etaf-app-get` registry as a floating panel.
 
-**Arguments.** ID is a symbol registered with `etaf-app-define` or `etaf-app-register` that declares `:session`. Optional SHORTCUT is a key string bound in `etaf-posframe-app-map`. Keyword OVERRIDES replace any manifest `:panel` or lifecycle option.
+**Arguments.** ID is a symbol registered with `etaf-app-register` that declares `:session`. Optional SHORTCUT is a key string bound in `etaf-posframe-app-map`. Keyword OVERRIDES replace any manifest `:panel` or lifecycle option.
 
 **Semantics.** Reads `:title`, `:feature` (as `:require`), `:session` (`:create`, `:view`, `:close` as `:on-stop`, `:keep-alive`) and `:panel` defaults from `etaf-app-get`, merges SHORTCUT and OVERRIDES on top so caller overrides win, and delegates to `etaf-posframe-register-app`.
 

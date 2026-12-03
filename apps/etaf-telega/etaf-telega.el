@@ -12,7 +12,7 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-telega) after adding this repository
-;; root and the ETAF, ETAF UI, Ebox and ECSS roots to `load-path'.  The client
+;; root and the ETAF, ETAF Media, ETAF UI, Ebox and ECSS roots to `load-path'.  The client
 ;; renders chats and messages with ETAF and edits the composer in place; the
 ;; Telega package owns the account, the TDLib database and the server process.
 ;; Tests and offline use never need Telega: the backend is replaceable through
@@ -38,7 +38,7 @@
 ;; Tab and the arrows reach every control through ETAF focus; the
 ;; conversation list is one Tab stop roved with the arrows, and RET on a
 ;; conversation carries focus into its composer while q brings it back.  ? opens
-;; read-only searchable help inside this buffer; the app bar's keyboard button
+;; read-only searchable help inside this buffer; the chat app bar's help button
 ;; and the menus' 键盘快捷键 item open the same modal. Escape leaves search
 ;; editing first, then closes help; an outside click also closes it and restores
 ;; focus. Reading commands keep point and focus on the selected row; header
@@ -175,12 +175,12 @@
 ;; Open the media of the message under point, or start typing anywhere else
 ;; (RET).
 ;; Function: etaf-telega-open-media (id)
-;; Show message ID's photo, video or animation in the in-buffer viewer over
+;; Show message ID's photo, sticker, video or animation in the in-buffer viewer over
 ;; the conversation: its preview at once, then the full file with download
 ;; progress; videos play with seeking and voice notes and audio files play
 ;; through the same viewer.  In the viewer n and p page between the loaded
 ;; media messages and q, or a click outside, closes it.  Other attachments,
-;; such as stickers and files, open with Telega.
+;; such as files, open with Telega.
 ;; Function: etaf-telega-close-media ()
 ;; Close the viewer and return to the conversation.
 ;; Function: etaf-telega-react (id key)
@@ -243,7 +243,7 @@
 ;; Insert or send the composer popover's item INDEX, the current one by
 ;; default (RET, C-c C-j or a click).
 ;; Function: etaf-telega-reply ()
-;; Arm a reply to the message under point; the next send quotes it (r).
+;; Arm a reply to the message under point; the next send quotes it (M-r).
 ;; Function: etaf-telega-edit ()
 ;; Load the outgoing message under point into the composer; the next send
 ;; replaces its text (e).  Incoming messages are refused.
@@ -265,8 +265,8 @@
 ;; query while searching, else nil) :chat-search (message search query while
 ;; open, else nil) :details (non-nil while the details pane is shown).
 ;; Function: etaf-telega-toggle-theme ()
-;; Switch the open client between the dark and light palettes and repaint (T
-;; on the list).
+;; Cycle the open client through the dark, light and native palettes and
+;; repaint (T on the list).
 ;; Function: etaf-telega-color (key)
 ;; Return the active palette's color for KEY; every view reads its colors
 ;; through this function so a theme switch stays consistent.

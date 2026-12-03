@@ -151,8 +151,7 @@ mount, which is why the styles share one four-row body."
 
 (ert-deftest etaf-pomodoro-surface-follows-the-host-appearance ()
   "A host that provides an appearance controls the timer's palette.
-The timer used to read the panel's tokens at mount; a provided appearance ref
-must repaint the same mounted surface when it switches."
+A provided appearance ref repaints the same mounted surface when it switches."
   (let ((appearance (etaf-ref 'light)))
     (let ((buffer (etaf-pomodoro-tests--mount-host
                          appearance (etaf-pomodoro-create))))

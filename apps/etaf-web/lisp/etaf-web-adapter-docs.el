@@ -506,11 +506,11 @@ without loss, and excludes mobile utility/language chrome from chapters."
                     (or (etaf-web-docs--framework-sidebar-p sidebar)
                         (etaf-web-docs--docs-url-signal-p url)
                         (let ((tr (etaf-web-docs--extract-tree sidebar url)))
-                          (and (plist-get tr :active)
+                          (and (plist-get tr :active-key)
                                (>= (length (plist-get tr :leaves)) 6))))))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; Tree filtering & dedicated chapter tree view (v2)
+;;; Tree filtering & dedicated chapter tree view
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-web-docs--filter-tree-items (items query)
@@ -639,31 +639,36 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                                             (list :color (if open fg-tok muted-tok)
                                                   :font-weight (if open 'bold 'normal))
                                             (list disp))))))
-            (etaf-node
-             'flex
-             (append
-              (list :key key
-                    :width 'stretch
-                    :height '(lh 1)
-                    :align-items 'center
-                    :padding-left (list 'ch indent)
-                    :padding-right '(ch 1)
-                    :role 'button :tab-index 0 :pointer 'hand
-                    :aria-label raw-label
-                    :help-echo raw-label
-                    :on-press (lambda () (funcall on-select key)))
-              (if active
-                  (list :background-color sel-bg
-                        :border-left accent-bar
-                        :aria-selected t)
-                (list :hover-style (list :background-color hover-bg))))
-             (list
-              (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)
-                                    :min-width '(ch 0) :overflow 'hidden)
-                         (list (etaf-node 'text
-                                          (list :color (if active accent-tok muted-tok)
-                                                :font-weight (if active 'bold 'normal))
-                                          (list disp)))))))))
+            (let ((item-ref (intern (format "docs-item-%s" key))))
+              (etaf-node
+               'flex
+               (append
+                (list :key key
+                      :ref item-ref
+                      :number-item t
+                      :width 'stretch
+                      :height '(lh 1)
+                      :align-items 'center
+                      :column-gap '(ch 1)
+                      :padding-left (list 'ch (max 0 (1- indent)))
+                      :padding-right '(ch 1)
+                      :role 'button :tab-index 0 :pointer 'hand
+                      :aria-label raw-label
+                      :help-echo raw-label
+                      :on-press (lambda () (funcall on-select key)))
+                (if active
+                    (list :background-color sel-bg
+                          :border-left accent-bar
+                          :aria-selected t)
+                  (list :hover-style (list :background-color hover-bg))))
+               (list
+                (etaf-node 'etaf-number-gutter (list :ref item-ref :width 2) nil)
+                (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)
+                                      :min-width '(ch 0) :overflow 'hidden)
+                           (list (etaf-node 'text
+                                            (list :color (if active accent-tok muted-tok)
+                                                  :font-weight (if active 'bold 'normal))
+                                            (list disp))))))))))
       rows))))
 
 (defun etaf-web-docs--render-sidebar-panel (st panel-cols in-drawer)
@@ -722,8 +727,12 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
              'flex (list :width 'stretch :align-items 'center
                          :justify-content 'space-between)
              (list
-              (etaf-node 'text (list :font-weight 'bold :color fg-tok)
-                         (list "目录"))
+              (etaf-node 'flex (list :align-items 'center :column-gap '(ch 1))
+                         (list
+                          (etaf-node 'etaf-region-badge
+                                     (list :region-id 'docs-sidebar :shortcut "w") nil)
+                          (etaf-node 'text (list :font-weight 'bold :color fg-tok)
+                                     (list "目录"))))
               (etaf-node 'box (list :flex-shrink 0
                                     :hover-style (list :background-color hover-bg))
                          (list (etaf-ui-icon 'sidebar :set 'svg :min-width 2
@@ -882,9 +891,9 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
            :tab-index 0
            :aria-label "文档正文"
            :region (if dock-sidebar
-                       '(:id docs-body :label "文档正文" :key "v"
+                       '(:id docs-body :label "文档正文" :key "t" :direct t
                              :neighbors (:left docs-sidebar))
-                     '(:id docs-body :label "文档正文" :key "v")))
+                     '(:id docs-body :label "文档正文" :key "t" :direct t)))
      (list
       (etaf-node
        'column
@@ -911,6 +920,8 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
               (delq
                nil
                (list
+                (etaf-node 'etaf-region-badge
+                           (list :region-id 'docs-body :shortcut "t") nil)
                 (unless dock-sidebar
                   (etaf-view
                    (etaf-button
@@ -991,7 +1002,8 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                         :height 'stretch
                         :min-height '(lh 0)
                         :overflow 'hidden
-                        :region '(:id docs-sidebar :label "文档目录" :key "d"
+                        :region '(:id docs-sidebar :label "文档目录" :key "w"
+                                      :direct t :number-mode activate
                                       :neighbors (:right docs-body)))
             (list (etaf-web-docs--render-sidebar-panel st sidebar-cols nil))))
          ;; Full-height draggable divider (`etaf-pane-resizer')
@@ -1046,7 +1058,6 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                  (markdown (plist-get compiled :markdown))
                  (title (or (plist-get compiled :title)
                             (car (etaf-web--url-parts url))))
-                 (engine (etaf-web-docs--detect-engine dom))
                  (pn (etaf-web-docs--resolve-prev-next
                       dom leaves (plist-get tree :active-key) url))
                  (navigate (plist-get ctx :navigate))
@@ -1125,7 +1136,6 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                             (when (functionp focus-input)
                               (funcall focus-input 'docs-sidebar-filter))))))
                      (st (list :title title
-                               :engine engine
                                :doc doc
                                :page-dir page-dir
                                :open-link open-link

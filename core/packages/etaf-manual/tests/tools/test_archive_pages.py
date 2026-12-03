@@ -120,6 +120,9 @@ class ArchivePageTests(unittest.TestCase):
             r'<meta property="og:image" content="https://etaf\.top/packages/og\.png\?v=[0-9a-f]{8}">',
         )
         self.assertIn('<meta property="og:image:alt" content="ETAF package archive">', index_html)
+        self.assertIn('<a href="/packages/" aria-current="page">Packages</a>', index_html)
+        self.assertIn('<a href="/native/">Native</a>', index_html)
+        self.assertIn('<a href="/media/">Media</a>', index_html)
         index_png = (self.archive / "og.png").read_bytes()
         self.assertTrue(index_png.startswith(b"\x89PNG\r\n\x1a\n"))
 
@@ -422,6 +425,7 @@ class NativePageTests(unittest.TestCase):
             r'<meta property="og:image" content="https://etaf\.top/native/og\.png\?v=[0-9a-f]{8}">',
         )
         self.assertIn('<meta property="og:image:alt" content="ETAF prebuilt native modules">', html_text)
+        self.assertIn('<a href="/native/" aria-current="page">Native</a>', html_text)
         self.assertTrue((self.native_dir / "og.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
         # Verify check-archive.py --native passes against a real local HTTP server.
@@ -516,6 +520,11 @@ class MediaPageTests(unittest.TestCase):
         )
         self.assertIn('<meta property="og:image:alt" content="ETAF media library">', html_text)
         self.assertTrue((self.media_dir / "og.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertIn('<nav class="site-nav" aria-label="Site sections">', html_text)
+        self.assertIn('<a href="/introduction/">Manual</a>', html_text)
+        self.assertIn('<a href="/packages/">Packages</a>', html_text)
+        self.assertIn('<a href="/native/">Native</a>', html_text)
+        self.assertIn('<a href="/media/" aria-current="page">Media</a>', html_text)
 
 
 if __name__ == "__main__":

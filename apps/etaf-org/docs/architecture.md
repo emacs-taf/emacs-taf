@@ -1,6 +1,6 @@
 # ETAF Org Architecture
 
-`etaf-org` is structured as an acyclic 17-module pipeline under `lisp/`, re-exported through the single root entry [etaf-org.el](../etaf-org.el). It depends only on Emacs 29.1+, `etaf`, and `etaf-ui` public APIs — never on `ebox` internal symbols or `etaf-md`.
+`etaf-org` is structured as an acyclic 17-module pipeline under `lisp/`, re-exported through the single root entry [etaf-org.el](../etaf-org.el). It depends only on Emacs 29.1+, `etaf`, `etaf-media`, `etaf-ui`, and `etaf-doc` public APIs — never on `ebox` internal symbols or `etaf-md`.
 
 ## Module dependency DAG
 

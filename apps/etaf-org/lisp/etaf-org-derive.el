@@ -7,7 +7,7 @@
 ;; Runs once per document publish (and on style-rule changes, without
 ;; re-parsing) to compute document-wide derived facts:
 ;; - Stable section IDs (`CUSTOM_ID' > `ID' > positional `s1.1')
-;; - Outline list `(LEVEL TITLE ID TODO TAGS PRIORITY LINE-START)'
+;; - Outline list `(LEVEL TITLE ID TODO TAGS)'
 ;; - Section numbering (`decimal', `lower-roman', `upper-alpha') honoring
 ;;   `#+OPTIONS: num:' and `(headline)' style `:numbering'
 ;; - Inherited tags (`#+FILETAGS:' + ancestor tags -> `:effective-tags')

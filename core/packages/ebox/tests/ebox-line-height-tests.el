@@ -80,7 +80,7 @@ it."
                     (let* ((start (line-beginning-position))
                            (display (get-text-property start 'display)))
                       (should (eq (char-after start) ?\u200b))
-                      (should (= (car (plist-get display :height)) line)))
+                      (should (= (car (plist-get (cdr display) :height)) line)))
                     (forward-line 1)))
                 (let* ((start (point-min))
                        (y (cdr (posn-x-y (posn-at-point start window))))
@@ -257,19 +257,42 @@ A bare `height' display factor is a multiple of the default face, so the
 factor has to carry the face's own size; otherwise a heading that needs a
 slight fit drops to the body size."
   (skip-unless (display-graphic-p))
-  (ebox-test-with-tall-cjk
-    (ebox-clear-cache)
-    (ebox-test-with-body-and-heading
-     ;; A CJK font taller than the Latin one is what used to trigger the drop.
-     (should (> heading-height body-height))
-     (with-current-buffer buffer
-       (goto-char (point-min))
-       (when (search-forward "汉" nil t)
-         (let ((factor (plist-get (get-text-property (1- (point)) 'display)
-                                  :height)))
-           ;; The old code wrote 0.81 here, a fraction of the default face.
-           (when (numberp factor)
-             (should (> factor 1.0)))))))))
+  (ebox-clear-cache)
+  (let* ((candidates '("✗" "𝄞" "⣿"))
+         (sample (apply #'concat candidates)))
+    (ebox-test-with-mounted
+        (buffer root `(column :width (px 200)
+                              (row (text ,sample))
+                              (row (text ,sample :font-size 1.42))))
+      (let* ((window (selected-window))
+             (shown (window-buffer window)))
+        (unwind-protect
+            (progn
+              (set-window-buffer window buffer)
+              (redisplay t)
+              (let* ((heights (ebox-test-line-heights buffer window))
+                     (body-height (nth 0 heights))
+                     (heading-height (nth 1 heights))
+                     heading-factor)
+                (should (= (ebox-node-h root) 2))
+                (should (= 2 (length heights)))
+                (should (> heading-height body-height))
+                (with-current-buffer buffer
+                  (goto-char (point-min))
+                  (forward-line 1)
+                  (let ((row-end (line-end-position)))
+                    (setq heading-factor
+                          (cl-some
+                           (lambda (char)
+                             (save-excursion
+                               (when (search-forward char row-end t)
+                                 (let ((display (get-text-property (1- (point)) 'display)))
+                                   (and (listp display)
+                                        (plist-get display 'height))))))
+                           candidates))))
+                (should (numberp heading-factor))
+                (should (> heading-factor 1.0))))
+          (set-window-buffer window shown))))))
 
 (ert-deftest ebox-font-size-is-a-ratio-of-the-body-size ()
   "A style size is a multiple of the default face height.

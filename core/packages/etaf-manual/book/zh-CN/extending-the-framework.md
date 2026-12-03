@@ -72,7 +72,7 @@ Behavior 把语义属性与可选 setup 打包成一个可复用单元，用 `:u
 
 <!-- index: Data 后端; source 能力 -->
 
-Data 后端把存储或服务适配到 Data Source 协议。用 `etaf-data-source` 和描述它的能力创建 source。`:load` 必填：它接收查询、页与页大小，返回至少含 `:items` 的 plist，可选 `:total`、`:page`、`:page-size`。写入用可选的 `:mutate`；后端能报告提交确定性时用 `:mutate-v2`；能把一组操作原子应用时用 `:mutate-batch`。`:dispose` 在控制器停止时释放后端，`:item-key` 提供稳定的选择身份，`:provider` 在观察报告里给 source 命名。任何回调都可以返回 `etaf-async` 而不是值。
+Data 后端把存储或服务适配到 Data Source 协议。用 `etaf-data-source` 和描述它的能力创建 source。`:load` 必填：它接收查询、页与页大小，返回至少含 `:items` 的 plist，可选 `:total`、`:page`、`:page-size`。写入用可选的 `:mutate`（返回普通结果，或带提交确定度的结果信封）；能把一组操作原子应用时用 `:mutate-batch`。`:dispose` 在控制器停止时释放后端，`:item-key` 提供稳定的选择身份，`:provider` 在观察报告里给 source 命名。任何回调都可以返回 `etaf-async` 而不是值。
 
 先不建控制器地检查加载路径：`etaf-data-source-load-page` 加载并归一化一页，准备好的 `:initial-result` 也源自它。然后把 source 交给 `etaf-data-controller`，由它拥有生命周期；一个 source 只保留一个拥有它的控制器。无法证明外部写入结果的后端报告 `external-unknown`，而不是猜；它也绝不暗示本地回滚。etaf-db 里随包发布的 SQLite 后端是参考实现，[Data Source 协议](data-sources.md)一章完整定义这套协议。
 
@@ -98,7 +98,7 @@ Data 后端把存储或服务适配到 Data Source 协议。用 `etaf-data-sourc
 
 <!-- index: 公共测试; 验收清单; 有界失败输出 -->
 
-受维护的测试通过包入口声明的接口行使可观察的输入、输出、错误、回滚与生命周期。它不测私有辅助、内部数据结构、源码文本、调用次数或已退役的行为；夹具与辅助函数遵守同样的规则，间接、反射或故障注入都不构成私有访问。当某个场景看起来需要私有符号时，正确的做法是把事实移进公共接口、或者改为断言可观察行为——绝不为了让测试留着而把符号升为公共 API。每个包在 `tests/acceptance.json` 里清点它维护的 Lisp 正确性场景，一条场景一个条目、附可观察的目的：`make test` 恰好跑这套公共套件，`make check` 再一起跑结构门禁、字节编译、全新入口绑定与源码签名校验。这里没有单独的内部套件，因为内部测试断言的是实现，而不是消费者看见的行为。
+受维护的测试通过包入口声明的接口行使可观察的输入、输出、错误、回滚与生命周期。它不测私有辅助、内部数据结构、源码文本、调用次数或已退役的行为；夹具与辅助函数遵守同样的规则，间接、反射或故障注入都不构成私有访问。当某个场景看起来需要私有符号时，正确的做法是把事实移进公共接口、或者改为断言可观察行为——绝不为了让测试留着而把符号升为公共 API。每个包把维护的 Lisp 正确性场景写成 `tests/*.el` 下的 `ert-deftest`，由运行器按 `tests/acceptance.json` 中的 `load_path` 与 `support` 元数据自动发现：`make test` 恰好跑这套公共套件，`make check` 再一起跑结构门禁、字节编译、全新入口绑定与源码签名校验。这里没有单独的内部套件，因为内部测试断言的是实现，而不是消费者看见的行为。
 
 场景是 ERT 测试，无头运行。工作区运行器 `scripts/run-acceptance.py` 用一个 checkout 上的咨询锁把运行串行化：并发的运行以退出码 75 被拒绝，或者最多等待 `--wait SECONDS` 秒。失败的条件可能很大或带环，所以运行器用 `--print-length`（默认 6）、`--print-level`（默认 3）与硬上限 `--max-condition-bytes`（默认 8192）约束它的打印。两个习惯让单条断言保持可读：把返回大活对象的调用结果——Runtime、缓冲区、树——绑定到局部变量再对局部变量断言，因为 ERT 会捕获求值后的参数；打印框架内容时用 `buffer-substring-no-properties` 取文本，并绑定 `print-circle` 与打印上限，因为活的 Runtime 或回溯可能带循环闭包与文本属性，`%S` 会永远展开。写给 Emacs 加载的 Lisp 文件，包括临时探针，首行都要有 `;;; -*- lexical-binding: t; -*-`。
 
@@ -112,11 +112,11 @@ Data 后端把存储或服务适配到 Data Source 协议。用 `etaf-data-sourc
 
 <!-- index: colocated 仓库; conventional commit; 快进 -->
 
-所有包都在同一份标准 colocated Git 与 Jujutsu（`jj`）单仓（`emacs-taf/emacs-taf`）里，按 `core/packages/`、`apps/` 与 `games/` 分层组织。Jujutsu 拥有工作副本：当前提交 `@` 就是工作副本，每条命令都会把文件快照进它，Git 处于分离 `HEAD` 属预期。用 `jj commit <paths> -m "…"` 封口一个提交，它把指名的路径放进一个已完成的 change 并开始一个空的 `@`；指名路径只会封住你自己的改动，所以提交永远不会顺手带走别人未完成的工作。一个工作副本只有一个写者：动手前先跑 `jj status`；当 `@` 里已有不是你做的改动时，只封自己的路径，若两边都改同一个文件先沟通。并行工作用独立的 `jj workspace add <dir>` 检出，绝不用 git worktree；已发布历史是必须尊重的例外：`immutable_heads()` 包含远端 bookmark，所以已发布的提交不会被无意重写。
+所有包都在同一份标准 colocated Git 与 Jujutsu（`jj`）单仓（`emacs-taf/emacs-taf`）里，按 `core/packages/`、`libs/`、`apps/` 与 `games/` 分层组织。Jujutsu 拥有工作副本：当前提交 `@` 就是工作副本，每条命令都会把文件快照进它，Git 处于分离 `HEAD` 属预期。用 `jj commit <paths> -m "…"` 封口一个提交，它把指名的路径放进一个已完成的 change 并开始一个空的 `@`；指名路径只会封住你自己的改动，所以提交永远不会顺手带走别人未完成的工作。一个工作副本只有一个写者：动手前先跑 `jj status`；当 `@` 里已有不是你做的改动时，只封自己的路径，若两边都改同一个文件先沟通。并行工作用独立的 `jj workspace add <dir>` 检出，绝不用 git worktree；已发布历史是必须尊重的例外：`immutable_heads()` 包含远端 bookmark，所以已发布的提交不会被无意重写。
 
 一个提交是一个可解释、可独立评审与回退的改动——一个有内聚性的功能、修复、移动或文档更新，连同它的回归覆盖与文档——不是固定数量的文件或行。互不相关的改动要拆开，让每个提交都能用于二分。消息遵循 Conventional Commits：`type(scope): concrete imperative English summary`，标题最多 72 个字符；空行之后，正文解释问题与由此产生的行为或改动原因。`Validation:` 行列出实际运行过的命令与结果，或者说明某项检查为什么没跑。破坏性改动在标题里带 `!`，并在 footer 写 `BREAKING CHANGE:` 说明影响与迁移。
 
-发布之前，发布范围里的每个提交都要检查，它产出的树也要检查：把每个提交的描述写到文件，用 `python3 scripts/check-commit-message.py` 检查；用 `make structure-check` 校验封口树；运行 `jj log -r '(<range>) & (conflicts() | divergent() | description(exact:""))'`，它必须什么都不打印；确认 `@-..main@<remote>` 为空，于是发布是一次快进。把 `main` 推到 `origin`（`emacs-taf/emacs-taf`）后，仓库的自动投影工作流（`.github/workflows/project.yml`，本机也可通过 `python3 scripts/project-repos.py` 执行）会把 `core/` 投影到统一的 `emacs-taf/etaf` 仓库，并把 `apps/` 与 `games/` 下的每个应用和游戏投影到各自的只读仓库。provider 改动与它迁移的 consumer 是同一个提交；未发布的提交从不强推：当远端有本地没有的提交时，把未发布提交 rebase 到远端之上并重跑检查。认证或连通性导致推不上去时，提交留在本地并如实报告交付失败。
+发布之前，发布范围里的每个提交都要检查，它产出的树也要检查：把每个提交的描述写到文件，用 `python3 scripts/check-commit-message.py` 检查；用 `make structure-check` 校验封口树；运行 `jj log -r '(<range>) & (conflicts() | divergent() | description(exact:""))'`，它必须什么都不打印；确认 `@-..main@<remote>` 为空，于是发布是一次快进。把 `main` 推到 `origin`（`emacs-taf/emacs-taf`）后，仓库的自动投影工作流（`.github/workflows/project.yml`，本机也可通过 `python3 scripts/project-repos.py` 执行）会把 `core/` 投影到统一的 `emacs-taf/etaf` 仓库，并把 `libs/`、`apps/` 与 `games/` 下的每个库、应用和游戏投影到各自的只读仓库。provider 改动与它迁移的 consumer 是同一个提交；未发布的提交从不强推：当远端有本地没有的提交时，把未发布提交 rebase 到远端之上并重跑检查。认证或连通性导致推不上去时，提交留在本地并如实报告交付失败。
 
 一个检出提交就是一组包修订的组合，这正让集成状态可复现：`make check-affected` 只按提供方优先重验本次改动影响到的包，`make check` 在发布前验证整份检出，两者都在编辑与提交完成之后、在安静的树上运行。历史与恢复方面，`jj log -p <path>` 显示单个文件的历史，`jj file annotate <path>` 给一行定责，`jj bisect run --range <good>..<bad> -- <command>` 在独立 workspace 里对提交范围二分，因为二分会在工作副本上编辑；退出码 125 表示跳过无法测试的修订，而不是标它为坏。`jj undo` 反转上一次操作，`jj op log` 配合 `jj op restore <operation>` 把仓库恢复到更早的状态，`jj evolog -p -r <rev>` 显示单个 change 自身怎样被重写，这与文件的历史不同。
 
@@ -126,4 +126,4 @@ Data 后端把存储或服务适配到 Data Source 协议。用 `etaf-data-sourc
 
 <!-- index: 扩展清单 -->
 
-无论走哪条路线，扩展在同样四件事都成立之前都不算完成。拥有该包的入口 Commentary 列出新的公共接口，因为那才是权威清单。手册为每个新公共接口有条目，受影响的章节两种语言同步更新，因为 book 门禁会检查覆盖、签名与翻译结构。改动在包的 `tests/acceptance.json` 里有一个通过公共接口行使新行为的验收场景，测试运行期间框架报告的任何诊断都不被忽略，可见或交互相关的改动也已经在真实窗口、在受支持的几档视口下走过一遍。
+无论走哪条路线，扩展在同样四件事都成立之前都不算完成。拥有该包的入口 Commentary 列出新的公共接口，因为那才是权威清单。手册为每个新公共接口有条目，受影响的章节两种语言同步更新，因为 book 门禁会检查覆盖、签名与翻译结构。改动在包的 `tests/` 目录下有一个经 `tests/acceptance.json` 自动发现的 `ert-deftest` 验收场景，通过公共接口行使新行为，测试运行期间框架报告的任何诊断都不被忽略，可见或交互相关的改动也已经在真实窗口、在受支持的几档视口下走过一遍。

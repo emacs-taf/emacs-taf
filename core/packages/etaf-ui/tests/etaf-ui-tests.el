@@ -8,6 +8,7 @@
 (require 'cl-lib)
 (require 'ert)
 (require 'etaf-ui)
+(require 'ebox)
 
 (defun etaf-ui-test--text (buffer-name)
   "Return plain text currently published in BUFFER-NAME."
@@ -446,8 +447,8 @@ sizes its row to its own content instead of wrapping."
            (etaf-data-source
             :load (lambda (&rest _args)
                     (etaf-async (lambda (yes _no) (setq resolve yes) nil)))
-            :mutate-v2 (lambda (&rest _args)
-                         (etaf-async (lambda (yes _no) (setq complete-write yes) nil))))
+            :mutate (lambda (&rest _args)
+                      (etaf-async (lambda (yes _no) (setq complete-write yes) nil))))
            :page-size 1 :initial-result '(:items ((:id 1 :name "Ada")) :total 2)))
          (buffer (generate-new-buffer " *async-grid*")))
     (unwind-protect
@@ -546,6 +547,185 @@ sizes its row to its own content instead of wrapping."
       (etaf-data-stop controller)
       (when-let* ((buffer (get-buffer buffer-name)))
         (kill-buffer buffer)))))
+
+(defun etaf-ui-pagination-test--controller ()
+  "Return an independently loaded three-page Controller."
+  (etaf-data-controller
+   (etaf-data-memory-source '((:id 1) (:id 2) (:id 3)) :id-key :id)
+   :page-size 1 :auto-load t))
+
+(ert-deftest etaf-ui-pagination-wraps-complete-controls-in-narrow-space ()
+  "A narrow allocation wraps whole controls without clipping page text."
+  (let ((controller (etaf-ui-pagination-test--controller))
+        (buffer (generate-new-buffer " *pagination-narrow*")))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buffer
+           (etaf-view
+            (etaf-pagination :controller controller
+                             :previous-ref 'previous :next-ref 'next)))
+          (dolist (width '(280 180 140))
+            (etaf-runtime-refit (etaf-runtime-for-buffer buffer) width 30)
+            (with-current-buffer buffer
+              (let ((text (buffer-string)))
+                (dolist (label '("‹ Previous" "Next ›" "Page 1 / 3" "1–1 of 3"))
+                  (should (string-match-p (regexp-quote label) text))))
+              (goto-char (point-min))
+              (while (< (point) (point-max))
+                (should (<= (ebox-string-pixel-width
+                             (buffer-substring (line-beginning-position)
+                                               (line-end-position)))
+                            (+ width 2)))
+                (forward-line 1)))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
+        (etaf-unmount runtime))
+      (etaf-data-stop controller)
+      (kill-buffer buffer))))
+
+(ert-deftest etaf-ui-pagination-keeps-explicit-colors-and-semantic-defaults ()
+  "Explicit colors remain effective without replacing omitted variant defaults."
+  (dolist (styles '(nil (:color "#F01234" :bgcolor "#123456"
+                        :border ((px 1) solid "#ABCDEF"))))
+    (let ((controller (etaf-ui-pagination-test--controller)))
+      (with-temp-buffer
+        (unwind-protect
+            (progn
+              (etaf-data-set-page controller 2)
+              (etaf-mount
+               (current-buffer)
+               (etaf-node
+                'column nil
+                (list (etaf-node 'etaf-button
+                                 '(:label "Reference" :ref reference
+                                   :variant secondary) nil)
+                      (etaf-node 'etaf-button
+                                 '(:label "Disabled" :ref disabled :disabled t) nil)
+                      (etaf-node 'etaf-pagination
+                                 (append (list :controller controller
+                                               :previous-ref 'previous :next-ref 'next)
+                                         styles)
+                                 nil))))
+              (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
+                     (reference (etaf-runtime-host-props-for runtime 'reference))
+                     (disabled (etaf-runtime-host-props-for runtime 'disabled)))
+                (dolist (ref '(previous next))
+                  (let ((props (etaf-runtime-host-props-for runtime ref)))
+                    (should (equal (plist-get props :color)
+                                   (or (plist-get styles :color)
+                                       (plist-get reference :color))))
+                    (should (equal (plist-get props :background-color)
+                                   (or (plist-get styles :bgcolor)
+                                       (plist-get reference :background-color))))
+                    (when styles
+                      (should (equal (plist-get props :border)
+                                     (plist-get styles :border))))))
+                (etaf-dispatch-event runtime 'previous 'press)
+                (let ((props (etaf-runtime-host-props-for runtime 'previous)))
+                  (should (plist-get props :disabled))
+                  (should (equal (plist-get props :color) (plist-get disabled :color)))
+                  (should (equal (plist-get props :background-color)
+                                 (or (plist-get styles :bgcolor)
+                                     (plist-get disabled :background-color)))))))
+          (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+            (etaf-unmount runtime))
+          (etaf-data-stop controller))))))
+
+(defun etaf-ui-grid-composition-test--visible (text)
+  "Return TEXT's visible content, geometry and paint."
+  (list (substring-no-properties text)
+        (cl-loop for position below (length text)
+                 collect (list (get-text-property position 'face text)
+                               (get-text-property position 'display text)))))
+
+(ert-deftest etaf-ui-grid-and-table-share-row-presentation ()
+  "Data rows keep their ordinary fields and share Table layout and selection."
+  (let* ((rows '((:id 1 :name "Ada" :etaf-data-grid-state error :text "Business data")
+                 (:id 2 :name "Lin")))
+         (controller (etaf-data-controller
+                      (etaf-data-memory-source rows :id-key :id) :auto-load t)))
+    (unwind-protect
+        (progn
+          (etaf-data-select-one controller 1)
+          (dolist (width '(12 (fr 1)))
+            (let* ((columns (list (list :key :name :label "Name" :width width)))
+                   (table (ebox-render (etaf-render
+                           (etaf-view
+                            (etaf-table :rows rows :columns columns
+                                        :row-key (lambda (row) (plist-get row :id))
+                                        :row-selected-p (lambda (row) (= (plist-get row :id) 1))
+                                        :on-row-press #'ignore)))))
+                   (grid (ebox-render (etaf-render
+                          (etaf-view
+                           (etaf-data-grid :controller controller :columns columns
+                                           :row-key (lambda (row) (plist-get row :id))
+                                           :on-row-press #'ignore))))))
+              (should (string-match-p "Ada" grid))
+              (should-not (string-match-p "Business data" grid))
+              (should (equal (etaf-ui-grid-composition-test--visible table)
+                             (etaf-ui-grid-composition-test--visible grid))))))
+      (etaf-data-stop controller))))
+
+(ert-deftest etaf-ui-grid-rows-use-framework-identity-and-callbacks ()
+  "Two grids retain separate row targets and publish current callback inputs."
+  (let* ((rows '((:id 1 :name "Ada") (:id 2 :name "Lin")))
+         (controller
+          (etaf-data-controller
+           (etaf-data-source :load (lambda (&rest _args) (list :items rows)))
+           :item-key (lambda (row) (plist-get row :id)) :auto-load t))
+         picked
+         (callback (etaf-ref (lambda (row) (setq picked (list 'left (plist-get row :name))))))
+         (buffer (generate-new-buffer " *grid-composition*")))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buffer
+           (etaf-view
+            (column
+              (etaf-data-grid
+               :controller controller :columns '((:key :name :width 12))
+               :row-key (lambda (row) (plist-get row :id))
+               :on-row-press (etaf-value callback))
+              (etaf-data-grid
+               :controller controller :columns '((:key :name :width 12))
+               :row-key (lambda (row) (plist-get row :id))
+               :on-row-press (lambda (row) (setq picked (list 'right (plist-get row :name))))))))
+          (let ((runtime (etaf-runtime-for-buffer buffer)) refs)
+            ;; Each grid body is one Tab stop; Down moves between its rows.
+            (with-current-buffer buffer
+              (etaf-focus runtime)
+              (dotimes (grid 2)
+                (when (= grid 1) (etaf-focus-next runtime))
+                (push (etaf-focused-host-ref runtime) refs)
+                (call-interactively (key-binding (kbd "<down>") t))
+                (push (etaf-focused-host-ref runtime) refs)))
+            (setq refs (nreverse refs))
+            (should (= 4 (length (delete-dups (copy-sequence refs)))))
+            (etaf-focus runtime (car refs))
+            (etaf-activate runtime)
+            (should (equal picked '(left "Ada")))
+            (setq rows '((:id 2 :name "Lin") (:id 1 :name "Ada updated")))
+            (etaf-data-load controller)
+            (should (equal (car refs) (etaf-focused-host-ref runtime)))
+            (etaf-activate runtime)
+            (should (equal picked '(left "Ada updated")))
+            (setf (etaf-value callback)
+                  (lambda (row) (setq picked (list 'updated (plist-get row :name)))))
+            (etaf-activate runtime)
+            (should (equal picked '(updated "Ada updated")))
+            (etaf-focus runtime (nth 2 refs))
+            (etaf-activate runtime)
+            (should (equal picked '(right "Ada updated")))
+            (setq rows '((:id 2 :name "Lin")))
+            (etaf-data-load controller)
+            (should-not (etaf-host-ref-position runtime (car refs)))
+            (should-not (etaf-host-ref-position runtime (nth 2 refs)))
+            (etaf-focus runtime (cadr refs))
+            (etaf-activate runtime)
+            (should (equal picked '(updated "Lin")))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
+      (etaf-data-stop controller)
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
 
 (provide 'etaf-ui-tests)
 ;;; etaf-ui-tests.el ends here

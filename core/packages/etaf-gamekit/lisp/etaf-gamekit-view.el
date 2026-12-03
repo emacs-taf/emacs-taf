@@ -33,9 +33,8 @@ application releases the session through `etaf-gamekit-close'."
 
 (defun etaf-gamekit-display (session)
   "Show SESSION's presentation in its own buffer and return the buffer.
-A session owns one presentation, so this mounts at most once: a host that
-renders the same session in a window calls `etaf-gamekit-create'-style
-sessions instead (see `etaf-gamekit-start') and never mounts twice."
+A session is displayed at most once: a hosted session passes `:display nil'
+to `etaf-gamekit-start' and is rendered by exactly one host window instead."
   (unless (etaf-gamekit--session-displayed session)
     (setf (etaf-gamekit--session-displayed session) t)
     (etaf-gamekit--mount session))

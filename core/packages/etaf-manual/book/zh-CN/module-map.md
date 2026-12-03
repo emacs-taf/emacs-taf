@@ -6,7 +6,7 @@
 
 <!-- index: 入口文件; 模块; load-path; 内部 feature -->
 
-每个包在仓库根有一个入口文件，以包名命名：`etaf.el`、`ebox.el`、`ecss.el`、`ekp.el`、`etaf-ui.el`、`etaf-db.el`。入口把包的 `lisp/` 目录加进 `load-path`，按固定顺序加载实现模块，并持有权威的 Commentary。程序把仓库根加进 `load-path` 并 require 入口；它从不 require `lisp/` 下的文件。[生态与分层](ecosystem-and-layers.md#公共接口)一节给出这条规则及其推论：入口 Commentary 没有列出的 feature 与符号都是内部的，即使名字里没有双减号。
+每个包在仓库根有一个入口文件，以包名命名：`ecss.el`、`ekp.el`、`ebox.el`、`etaf.el`、`etaf-media.el`、`etaf-ui.el`、`etaf-doc.el`、`etaf-db.el` 和 `etaf-posframe.el`。入口把包的 `lisp/` 目录加进 `load-path`，按固定顺序加载实现模块，并持有权威的 Commentary。程序把仓库根加进 `load-path` 并 require 入口；它从不 require `lisp/` 下的文件。[生态与分层](ecosystem-and-layers.md#公共接口)一节给出这条规则及其推论：入口 Commentary 没有列出的 feature 与符号都是内部的，即使名字里没有双减号。
 
 `lisp/` 下的模块是私有实现文件。本章描述它们负责什么，而不是它们里面有什么：它们的符号、数据结构与内部函数都在手册之外，表里也不给出任何调用方式。模块名可能在任何一次发布中变化，因此包以外的任何东西都不该依赖这种划分。
 
@@ -54,6 +54,7 @@ ETAF 的模块集最大。核心是作者模型；Runtime 是把模型接到 Ebo
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
 | `lisp/etaf-view.el` | Host 与 Component 共用的结构 View 语言 | Ebox |
+| `lisp/etaf-measure.el` | 面向应用的文本像素与字形度量适配器 | Ebox |
 | `lisp/etaf-compiler.el` | 把受支持的结构拓扑编译成内嵌蓝图 | `lisp/etaf-view.el` |
 | `lisp/etaf-reactive.el` | 响应式图：ref、computed、effect、延迟过渡与 Scope | — |
 | `lisp/etaf-store.el` | 路径级细粒度响应式 store | `lisp/etaf-reactive.el` |
@@ -67,6 +68,7 @@ ETAF 的模块集最大。核心是作者模型；Runtime 是把模型接到 Ebo
 | `lisp/etaf-reconcile.el` | 段树构建、分支与键控列表修补、槽位、组件实例与释放 | `lisp/etaf-txn.el`、`lisp/etaf-host-bridge.el` |
 | `lisp/etaf-presentation.el` | Host 呈现层、树内省、Runtime 元数据与命名根浮层 | `lisp/etaf-txn.el`、`lisp/etaf-host-bridge.el`、`lisp/etaf-reconcile.el` |
 | `lisp/etaf-runtime.el` | 根挂载、提交生命周期、Runtime 查找、粘性 Host、观察与视口适配 | `lisp/etaf-txn.el`、`lisp/etaf-host-bridge.el`、`lisp/etaf-reconcile.el`、`lisp/etaf-presentation.el` |
+| `lisp/etaf-gpu.el` | 把 Ebox 布局桥接到 `egfx` 的独占 GPU 绘制后端 | Ebox |
 | `lisp/etaf-error-boundary.el` | 声明式 `etaf-error-boundary` 错误边界隔离、捕获与重置恢复 | `lisp/etaf-runtime.el`、`lisp/etaf-component.el`、`lisp/etaf-reactive.el` |
 | `lisp/etaf-portal.el` | 统一声明式 `etaf-portal`（`in-buffer`、`child-frame`、`header-line`）与宿主注册表 | `lisp/etaf-runtime.el`、`lisp/etaf-presentation.el`、`lisp/etaf-component.el` |
 | `lisp/etaf-suspense.el` | 带防闪烁延迟的声明式 `etaf-suspense` 异步聚合边界 | `lisp/etaf-resource.el`、`lisp/etaf-data.el`、`lisp/etaf-runtime.el`、`lisp/etaf-component.el` |
@@ -77,10 +79,16 @@ ETAF 的模块集最大。核心是作者模型；Runtime 是把模型接到 Ebo
 | `lisp/etaf-events.el` | 进入 Host 回调的 Runtime 事件入口 | `lisp/etaf-runtime.el`、`lisp/etaf-reactive.el`、Ebox |
 | `lisp/etaf-actions.el` | 命名 Action 与其派发 | `lisp/etaf-runtime.el`、`lisp/etaf-reactive.el` |
 | `lisp/etaf-keys.el` | Host 键位表、帮助与提示键 | `lisp/etaf-runtime.el`、`lisp/etaf-events.el`、`lisp/etaf-regions.el`、`lisp/etaf-reactive.el`、Ebox |
+| `lisp/etaf-keys-cues.el` | 视口 `1..9` 复用、第 3 层行内项动作与动态键位提示 | `lisp/etaf-runtime.el`、`lisp/etaf-events.el`、`lisp/etaf-regions.el`、`lisp/etaf-reactive.el`、`lisp/etaf-keys.el`、Ebox |
+| `lisp/etaf-keys-palette.el` | 统一命令面板、生效键位内省与冲突检查 | `lisp/etaf-runtime.el`、`lisp/etaf-events.el`、`lisp/etaf-regions.el`、`lisp/etaf-keys.el`、`lisp/etaf-keys-cues.el`、Ebox |
 | `lisp/etaf-regions.el` | region 声明与 region 导航 | `lisp/etaf-runtime.el`、`lisp/etaf-events.el`、Ebox |
+| `lisp/etaf-jump.el` | 作用域内快捷跳转标签与键盘光标选区模式 | `lisp/etaf-txn.el`、`lisp/etaf-context.el`、`lisp/etaf-events.el`、`lisp/etaf-regions.el`、`lisp/etaf-keys.el`、`lisp/etaf-keys-cues.el`、Ebox |
+| `lisp/etaf-help.el` | 缓冲区内模态键位帮助快照与呈现契约 | `lisp/etaf-keys.el` |
 | `lisp/etaf-viewport.el` | 嵌套视口 region、浮层同步钩子与视频驱动扩展点 | `lisp/etaf-runtime.el`、`lisp/etaf-component.el`、`lisp/etaf-events.el` |
 | `lisp/etaf-async.el` | Resource 与 Data 共用的异步操作 | `lisp/etaf-reactive.el` |
 | `lisp/etaf-process.el` | 为命令行后端运行到结束的子进程 | — |
+| `lisp/etaf-projection.el` | 把已绘制画布单元反向映射回文档源码区间 | `lisp/etaf-runtime.el`、Ebox |
+| `lisp/etaf-inspect.el` | 按需 Runtime 内省与实时绑定调试门面 | `lisp/etaf-runtime.el`、`lisp/etaf-events.el`、`lisp/etaf-keys.el`、`lisp/etaf-regions.el`、`lisp/etaf-help.el`、`lisp/etaf-resource.el`、`lisp/etaf-data.el`、Ebox |
 | `lisp/etaf-resource.el` | 已加载的 Resource 值与清理 | `lisp/etaf-async.el`、`lisp/etaf-observer.el`、`lisp/etaf-reactive.el` |
 | `lisp/etaf-data.el` | 架在显式 source 能力之上的响应式数据控制器 | `lisp/etaf-async.el`、`lisp/etaf-observer.el`、`lisp/etaf-reactive.el` |
 | `lisp/etaf-list-cache.el` | stale-while-revalidate 列表缓存 | — |
@@ -132,8 +140,13 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
 | `lisp/etaf-ui-style.el` | 共享样式辅助与主题 token 的默认值 | ETAF |
+| `lisp/etaf-ui-host-theme.el` | 宿主自适应语义调色板、Theme token、ECSS 变量与响应式主题 ref | `lisp/etaf-ui-style.el`、ETAF |
+| `lisp/etaf-ui-cues.el` | 动态视觉键位提示（`etaf-key-cue`、`etaf-region-badge`、`etaf-number-gutter`、`etaf-action-strip`） | `lisp/etaf-ui-style.el`、ETAF |
 | `lisp/etaf-ui-svg.el` | icon 族使用的 SVG 解析辅助 | — |
-| `lisp/etaf-ui-basic.el` | `etaf-label`、`etaf-button`、`etaf-checkbox` 与 `etaf-panel` | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-basic.el` | `etaf-label`、`etaf-button`、`etaf-checkbox` 与 `etaf-panel` | `lisp/etaf-ui-style.el`、`lisp/etaf-ui-cues.el` |
+| `lisp/etaf-ui-drop.el` | 拖拽落点预览目标（`etaf-drop-zone`） | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-edge.el` | 边框承载标签的面板、标签页与下划线输入域（`etaf-edge-panel`、`etaf-edge-tabs`、`etaf-underline-field`） | `lisp/etaf-ui-style.el`、`lisp/etaf-ui-cues.el` |
+| `lisp/etaf-ui-pane.el` | 单行窗格部件：日志列表与状态栏（`etaf-log`、`etaf-status-bar`） | `lisp/etaf-ui-style.el` |
 | `lisp/etaf-ui-icon.el` | `etaf-ui-icon` 与图标集 | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-feedback.el` | badge、divider、progress、alert、statistic、empty、skeleton、card、avatar、timeline、tag 与 kbd | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-selection.el` | radio、switch、segmented、slider 与 range | `lisp/etaf-ui-basic.el` |
@@ -141,8 +154,10 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 | `lisp/etaf-ui-field.el` | text input 与 search field | `lisp/etaf-ui-basic.el`、`lisp/etaf-ui-icon.el`、`lisp/etaf-ui-input.el` |
 | `lisp/etaf-ui-editor.el` | 内嵌原生编辑器的辅助 | — |
 | `lisp/etaf-ui-surface.el` | popover、dialog、tooltip、toast、dropdown menu、context menu 与 drawer | `lisp/etaf-ui-feedback.el`、`lisp/etaf-ui-icon.el`、`lisp/etaf-ui-input.el`、Ebox |
-| `lisp/etaf-ui-navigation.el` | tabs、accordion、breadcrumb 与 steps | `lisp/etaf-ui-basic.el` |
-| `lisp/etaf-ui-table.el` | table 与 list | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-key-help.el` | 可搜索的模态键位帮助界面（`etaf-key-help`） | `lisp/etaf-ui-surface.el`、`lisp/etaf-ui-field.el` |
+| `lisp/etaf-ui-navigation.el` | tabs、accordion、breadcrumb 与 steps | `lisp/etaf-ui-basic.el`、`lisp/etaf-ui-cues.el` |
+| `lisp/etaf-ui-virtual-list.el` | 窗口化虚拟滚动列表（`etaf-virtual-list`） | `lisp/etaf-ui-basic.el`、ETAF |
+| `lisp/etaf-ui-table.el` | table 与 list | `lisp/etaf-ui-basic.el`、`lisp/etaf-ui-cues.el` |
 | `lisp/etaf-ui-data.el` | data grid 与 pagination | `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-advanced.el` | date picker、tree、calendar 与 command palette | `lisp/etaf-ui-input.el`、`lisp/etaf-ui-navigation.el`、`lisp/etaf-ui-surface.el`、`lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-media.el` | 媒体查看器（`image`、`animation`、`video`、`audio`） | `lisp/etaf-ui-icon.el`、`lisp/etaf-ui-selection.el`、`lisp/etaf-ui-surface.el` |
@@ -150,7 +165,10 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 | `lisp/etaf-ui-reactions.el` | reactions | `lisp/etaf-ui-icon.el`、`lisp/etaf-ui-surface.el` |
 | `lisp/etaf-ui-window.el` | window chrome、window controls、resizable panel 与 pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | tile grid | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-svg-stage.el` | 瓦片网格之上的脏格 SVG 精灵舞台（`etaf-svg-stage`） | `lisp/etaf-ui-basic.el`、`lisp/etaf-ui-svg.el`、`lisp/etaf-ui-tile-grid.el` |
 | `lisp/etaf-ui-text-grid.el` | text grid | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-cell-line.el` | 带 Ebox 风格边框的单 Host 单元行绘制器（`etaf-cell-line`） | — |
+| `lisp/etaf-ui-sheet.el` | 带选区与原地编辑的可滚动单元格表（`etaf-sheet`） | `lisp/etaf-ui-basic.el`、`lisp/etaf-ui-cell-line.el`、`lisp/etaf-ui-field.el` |
 | `lisp/etaf-ui-egfx.el` | GPU 画布桥接（`etaf-canvas`）与矢量图表（`etaf-chart`），运行时软探测 `egfx` | `lisp/etaf-ui-style.el` |
 | `etaf-doc/lisp/etaf-doc-markdown-parse.el` | 纯 Elisp Markdown 解析器、方言与块/行内扩展 | — |
 | `etaf-doc/lisp/etaf-doc-highlight.el` | 带缓存的 Emacs major-mode font-lock 代码着色 | — |

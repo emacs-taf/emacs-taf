@@ -34,11 +34,6 @@
         (and (listp state) (plist-get state :store) state))
       (user-error "当前 buffer 不是议程")))
 
-(setq etaf-agenda-model-resolver
-      (lambda ()
-        (let ((state (ignore-errors (etaf-app-state))))
-          (and (listp state) (plist-get state :store) state))))
-
 (defun etaf-agenda--runtime ()
   "Return the ETAF runtime of the current buffer (or `*Agenda*'), or nil."
   (or (etaf-runtime-for-buffer (current-buffer))

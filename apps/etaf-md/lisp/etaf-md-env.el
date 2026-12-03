@@ -22,7 +22,6 @@
 (require 'etaf-md-node)
 (require 'etaf-md-theme)
 
-(declare-function etaf-md--republish "etaf-md-model" (session))
 (declare-function etaf-md--base-env "etaf-md-model" (session))
 (declare-function etaf-md--env "etaf-md-model" (session))
 (declare-function etaf-md--read "etaf-md-model" (session key))

@@ -6,12 +6,13 @@
 ;;; Commentary:
 ;;
 ;; The player does not re-implement the NetEase protocol.  It drives the backend
-;; bundled under the package's `backends/' through its two entry points:
+;; bundled under the package's `backends/' through its three entry points:
 ;;
 ;;   node <backend>/scripts/netease-api.mjs COMMAND ...   reading API data
-;;   bash <backend>/scripts/netease-music.sh COMMAND ...  playback and state
+;;   node <backend>/scripts/netease-cli.mjs COMMAND ...   cross-platform login, playback, queue and controls
+;;   bash <backend>/scripts/netease-music.sh COMMAND ...  POSIX downloads and queue snapshots
 ;;
-;; Both print JSON.  Requests are plists such as (:op :browse :resource :daily)
+;; All three print JSON.  Requests are plists such as (:op :browse :resource :daily)
 ;; and every call is asynchronous: CALLBACK runs later in the Emacs event loop
 ;; with (:ok DATA) or (:error MESSAGE :hint HINT).  Nothing here blocks, so the
 ;; interface keeps repainting while a request is in flight.
@@ -35,9 +36,9 @@
                                              load-file-name
                                              buffer-file-name)))
   "Directory holding this package's NetEase backend.
-`etaf-ncm-make-client' uses it to locate `scripts/netease-api.mjs' and
-`scripts/netease-music.sh'.  The backend ships inside the package; point it
-elsewhere only to try a modified copy."
+`etaf-ncm-make-client' uses it to locate `scripts/netease-api.mjs',
+`scripts/netease-cli.mjs' and `scripts/netease-music.sh'.  The backend ships
+inside the package; point it elsewhere only to try a modified copy."
   :type 'directory
   :group 'etaf-ncm)
 
@@ -445,7 +446,7 @@ backend.  Windows is served by `netease-cli.mjs', which needs no shell."
 (defun etaf-ncm--play-arguments (request)
   "Return the netease-cli.mjs arguments that start playing REQUEST.
 IDS plays that order from scratch; otherwise the target's kind selects the
-list to build the queue from, the way the shell entry used to."
+list to build the queue from."
   (let* ((target (plist-get request :target))
          (ids (plist-get request :ids))
          (kind (plist-get target :kind))

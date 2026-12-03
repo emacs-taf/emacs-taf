@@ -80,10 +80,11 @@
 ;; Function: etaf-rss-create (&key client)
 ;; Return a new reader session that talks to CLIENT.
 ;; CLIENT defaults to `etaf-rss-client-factory' when that is bound and
-;; otherwise to `etaf-rss-make-client'.  The session owns no buffer and no
-;; timer before it is mounted, so it is a complete headless reader for scripts
-;; and tests.  Pass a CLIENT function to drive the same reader from another
-;; backend.
+;; otherwise to the backend named by `etaf-rss-backend' (`local' via
+;; `etaf-rss-make-client' or `miniflux' via `etaf-rss-miniflux-client').
+;; It may also be a backend symbol (`local' or `miniflux') or a client
+;; function/plist.  The session owns no buffer and no timer before it is
+;; mounted, so it is a complete headless reader for scripts and tests.
 ;;
 ;; Function: etaf-rss-state (app)
 ;; Return APP's session state as a detached plist snapshot.
@@ -184,13 +185,14 @@
 ;; The toggle is optimistic, like `etaf-rss-toggle-read'.
 ;;
 ;; Function: etaf-rss-mark-all-read (app &optional unread-p)
-;; Mark every article of APP's current scope read and return the count.
+;; Mark every article of APP's current scope read asynchronously.
 ;; With UNREAD-P non-nil the scope is marked unread instead, which is how a
 ;; reader undoes an accidental "all read".  The change is optimistic and
 ;; confirmed by the service.
 ;;
 ;; Function: etaf-rss-mark-above-read (app)
-;; Mark the selected article and everything above it read and return the count.
+;; Mark the selected article and everything above it read asynchronously.
+;; The change is optimistic and confirmed by the service.
 ;;
 ;; Function: etaf-rss-add-feed (app url &optional folder)
 ;; Subscribe APP to URL and return non-nil when the request started.
@@ -205,16 +207,16 @@
 ;; title, or signal `etaf-rss-error' when there is no feed to remove.
 ;;
 ;; Function: etaf-rss-move-feed (app id folder)
-;; File the feed ID under FOLDER in APP and return the file name.
+;; File the feed ID under FOLDER in APP and return FOLDER.
 ;; An empty FOLDER moves the subscription back to the top level.
 ;;
 ;; Function: etaf-rss-toggle-folder (app name)
-;; Collapse or expand the folder NAME in APP and return the open folders.
+;; Collapse or expand the folder NAME in APP and return the collapsed folders.
 ;;
 ;; Function: etaf-rss-import-opml (app path)
-;; Add the subscriptions of the OPML file at PATH to APP and return the count.
-;; Feeds already subscribed by URL are skipped; nothing is fetched by the
-;; import itself, so the caller refreshes afterwards.
+;; Add the subscriptions of the OPML file at PATH to APP and return PATH.
+;; Feeds already subscribed by URL are skipped; when new feeds are added,
+;; `etaf-rss-refresh-feeds' is triggered automatically.
 ;;
 ;; Function: etaf-rss-export-opml (app path)
 ;; Write APP's subscriptions to the OPML file at PATH and return the path.

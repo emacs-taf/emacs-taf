@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // weread — 读你的微信读书数据：书架/进度、划线/想法、书籍信息、目录、搜索、统计；笔记导出 Markdown。
 // 只做只读接口；正文（章节内容）不导出：网页阅读器把正文画在 canvas 上、分段载荷由 wasm 解密，
-// 取正文需要绕它的反爬，本技能不做（原因见 REFERENCE.md「为什么不导出正文」）。
+// 取正文需要绕它的反爬，本后端不做。
 //
 // 批量导出（export --all）是三件事：断点续跑 resume、单写入者锁 .weread-export.lock、请求超时与重试。
 import fs from 'node:fs';

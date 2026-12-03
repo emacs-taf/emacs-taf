@@ -21,7 +21,6 @@
 (declare-function image-size "image.c" (spec &optional pixels frame))
 (declare-function etaf-md--native-submit "ext:etaf-md-typeset-native" (id kind source options timeout))
 (declare-function etaf-md--native-poll "ext:etaf-md-typeset-native" ())
-(declare-function etaf-md--native-cancel "ext:etaf-md-typeset-native" (id))
 (declare-function etaf-md--native-channel "ext:etaf-md-typeset-native" (process))
 (declare-function etaf-md--native-shutdown "ext:etaf-md-typeset-native" ())
 (declare-function etaf-md--native-info "ext:etaf-md-typeset-native" ())
@@ -127,15 +126,36 @@ Checks `etaf-doc/native', `~/.cache/emacs-taf/native/etaf-doc/1', and legacy
     (cancel-timer etaf-doc-typeset--timer)
     (setq etaf-doc-typeset--timer nil)))
 
+(defun etaf-doc-typeset--sanitize-svg (svg)
+  "Strip active elements, event handlers, and unsafe URI links from SVG.
+Guards MathJax's bundled `html' TeX extension (e.g. `\\href{javascript:...}')
+even when running against an earlier prebuilt native module."
+  (let ((case-fold-search t)
+        (out svg))
+    (setq out (replace-regexp-in-string
+               "<\\(?:script\\|foreignObject\\)\\b[^>]*>\\(?:.\\|\n\\)*?</\\(?:script\\|foreignObject\\)>"
+               "" out t t))
+    (setq out (replace-regexp-in-string
+               "<\\(?:script\\|foreignObject\\)\\b[^>]*/>"
+               "" out t t))
+    (setq out (replace-regexp-in-string
+               "[ \t\r\n]+on[a-z]+[ \t\r\n]*=[ \t\r\n]*\\(?:\"[^\"]*\"\\|'[^']*'\\)"
+               "" out t t))
+    (setq out (replace-regexp-in-string
+               "[ \t\r\n]+\\(?:xlink:\\)?href[ \t\r\n]*=[ \t\r\n]*\\(?:\"[ \t\r\n]*\\(?:javascript\\|vbscript\\|data\\):[^\"]*\"\\|'[ \t\r\n]*\\(?:javascript\\|vbscript\\|data\\):[^']*'\\)"
+               "" out t t))
+    out))
+
 (defun etaf-doc-typeset--write-svg (cache-dir key svg)
   "Write UTF-8 SVG text atomically into CACHE-DIR/KEY.svg and return that path."
   (make-directory cache-dir t)
   (let* ((target (expand-file-name (concat key ".svg") cache-dir))
          (tmp (make-temp-file (expand-file-name ".typeset-" cache-dir) nil ".svg"))
-         (coding-system-for-write 'utf-8-unix))
+         (coding-system-for-write 'utf-8-unix)
+         (safe-svg (etaf-doc-typeset--sanitize-svg svg)))
     (unwind-protect
         (progn
-          (with-temp-file tmp (insert svg))
+          (with-temp-file tmp (insert safe-svg))
           (rename-file tmp target t)
           (etaf-doc-cache-prune-directory cache-dir)
           target)
@@ -229,6 +249,7 @@ Checks `etaf-doc/native', `~/.cache/emacs-taf/native/etaf-doc/1', and legacy
       (unless (process-live-p etaf-doc-typeset--channel)
         (let ((proc (make-pipe-process
                      :name "etaf-doc-typeset-native"
+                     :buffer nil
                      :noquery t
                      :coding 'no-conversion
                      :filter (lambda (_p _text) (etaf-doc-typeset--drain)))))
@@ -318,8 +339,7 @@ success, or `(ON-ERROR MESSAGE FATAL-P)' on failure."
          (stroke (and border muted (etaf-ui-color-mix border muted 0.35)))
          (table (make-hash-table :test #'equal)))
     (dolist (pair
-             `(("__dummy" . nil)
-               ("--pele-bg" . ,page)
+             `(("--pele-bg" . ,page)
                ("--pele-fg" . ,ink)
                ("--pele-muted" . ,muted)
                ("--pele-line" . ,line)
@@ -490,7 +510,8 @@ percentage values, and falls back to `viewBox' when attributes are omitted."
     (or (pcase ext
           ("svg" (etaf-doc-typeset--svg-pixels path))
           ((or "png" "gif" "webp" "jpg" "jpeg")
-           (or (and (display-graphic-p) (file-readable-p path)
+           (or (and (plist-get (etaf-display-capabilities) :graphic)
+                    (file-readable-p path)
                     (ignore-errors (image-size (create-image path) t)))
                (etaf-doc-typeset--raster-pixels path)))
           (_ nil))
@@ -500,15 +521,15 @@ percentage values, and falls back to `viewBox' when attributes are omitted."
 (defun etaf-doc-typeset-grid-for-pixels (pixels max-columns &optional max-rows cell-metrics)
   "Return `(COLUMNS . ROWS)' fitting PIXELS inside MAX-COLUMNS and MAX-ROWS.
 CELL-METRICS is an optional `(CHAR-WIDTH . LINE-HEIGHT)' cons; defaults to the
-current frame's display metrics."
+current display's pixel cell metrics via `etaf-display-capabilities'."
   (if (or (not (consp pixels))
           (not (numberp (car pixels)))
           (not (numberp (cdr pixels))))
       (cons (min max-columns 48) (min (or max-rows 14) 14))
     (let* ((metrics (or cell-metrics
-                        (let ((dm (etaf-display-metrics)))
-                          (cons (max 1 (or (plist-get dm :char-width) 8))
-                                (max 1 (or (plist-get dm :line-height) 16))))))
+                        (let ((caps (etaf-display-capabilities)))
+                          (cons (max 1 (or (plist-get caps :cell-width) 8))
+                                (max 1 (or (plist-get caps :cell-height) 16))))))
            (cw (float (max 1 (car metrics))))
            (ch (float (max 1 (cdr metrics))))
            (nw (max 1.0 (float (car pixels))))

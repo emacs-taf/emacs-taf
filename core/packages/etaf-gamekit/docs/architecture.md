@@ -26,9 +26,9 @@ flowchart LR
 ```
 
 The framework has no application launcher, game menu, theme or game-specific
-view. Requiring its entry loads ETAF and the generic framework modules only.
-It does not load etaf-ui or any game application. Applications require the
-catalog when they need it. Games live in independent repositories beside the framework packages and
+view. Requiring its entry loads `etaf`, `etaf-ui`, and the generic framework
+modules only; it contains and loads no game application. Games live in
+independent repositories beside the framework packages and
 consume only the framework's declared public APIs.
 Their rules, presentation, GUI scenarios and game-specific workloads belong
 to those repositories; framework fixtures exercise generic backend contracts.
@@ -64,10 +64,13 @@ always has access to the latest accepted one.
 No universal board, story or world schema is imposed. A game supplies a schema
 or uses its adapter's documented native projection. Asset IDs resolve through
 the game's content manifest; binary media stays outside the state protocol.
-A rendered canvas is published as per-line image strips, and only a small
-frame description travels in the observation. GameKit supplies the client
-canvas component and the shared Godot strip publisher; the application owns
-its geometry, artwork and the mapping from its world to the canvas.
+A rendered backend canvas (`etaf-gamekit-frame-canvas`) streams raw-pixel GPU
+frames through `egfx`, renders directly to Kitty terminals, or falls back to
+per-line PNG image strips, with only a small frame description traveling in
+the observation. GameKit also provides `etaf-gamekit-canvas` for pure-Elisp
+60 FPS GPU games with physical key and pointer capture, alongside the shared
+Godot frame/strip publisher; the application owns its geometry, artwork and
+the mapping from its world to the canvas.
 Applications compose ETAF image/video facilities and optional
 etaf-ui media components. GameKit currently supplies no asset downloader,
 audio mixer or network synchronization service.
@@ -90,9 +93,11 @@ commands and observations while using Godot's physics, collision, navigation
 and simulation APIs. The
 bridge runs [headlessly](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_dedicated_servers.html);
 there is no game-rendering window and no frame transport in the process
-protocol. A rendering game publishes strips as files and reports a frame
-description, as described under state and presentation. GameKit does not
-contain that project's rules or UI.
+protocol. A rendering game publishes raw-pixel GPU frames (`egfx`), Kitty
+terminal frames, or per-line PNG strips as files and reports a frame
+description, as described under state and presentation (or renders directly
+in Elisp via `etaf-gamekit-canvas`). GameKit does not contain that project's
+rules or UI.
 
 The boardgame.io adapter consumes an application-owned Game module through the
 [public Client API](https://github.com/boardgameio/boardgame.io/blob/v0.50.2/docs/documentation/api/Client.md).

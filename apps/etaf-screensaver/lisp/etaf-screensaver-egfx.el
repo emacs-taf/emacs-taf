@@ -17,7 +17,6 @@
 (require 'etaf-screensaver-canvas)
 (require 'etaf-screensaver-scene)
 
-(declare-function egfx-available-p "egfx" (&optional backend frame))
 (declare-function egfx-canvas "egfx" (&rest args))
 (declare-function egfx-live-p "egfx" (canvas))
 (declare-function egfx-canvas-size "egfx" (canvas))
@@ -204,10 +203,7 @@ Falls back automatically to each scene's pure-Elisp character canvas when
   "Return non-nil when `egfx' GPU canvas presentation is active and usable."
   (and etaf-screensaver-gpu-enabled
        (not noninteractive)
-       (display-graphic-p)
-       (or (featurep 'egfx) (require 'egfx nil t))
-       (fboundp 'egfx-available-p)
-       (egfx-available-p 'gpu)
+       (plist-get (etaf-display-capabilities) :gpu)
        t))
 
 (defun etaf-screensaver--gpu-stop-surface (cv)

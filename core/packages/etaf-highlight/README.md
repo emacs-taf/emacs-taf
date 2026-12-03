@@ -26,7 +26,7 @@ Inside any mounted ETAF page, invoke the public commands directly:
 - `M-x etaf-highlight-remove`: clear highlights on the current paragraph.
 - `M-x etaf-highlight-list`: open the floating highlights overview popup for the current page.
 
-With `etaf-ext-mode` enabled, all highlight actions (`highlight`, `note`, `remove`, `list`) are also reachable inside ETAF buffers via `M-x etaf-ext-command-palette` or the configurable two-step dispatcher `M-x etaf-ext-dispatch` (default `etaf-ext-key-prefix` is `C-c C-e`, with default extension hint `h` and subkeys `h`, `n`, `d`, `l`); customize or disable the prefix and bind personal direct shortcuts in `M-x etaf-ext-manage` or via `etaf-ext-set-key`.
+With `etaf-ext-mode` enabled, all highlight actions (`highlight`, `note`, `remove`, `list`) are also reachable inside ETAF buffers via `M-x etaf-palette` or the configurable two-step dispatcher `M-x etaf-ext-dispatch` (default `etaf-ext-key-prefix` is `C-c C-e`, with default extension hint `h` and subkeys `h`, `n`, `d`, `l`); customize or disable the prefix and bind personal direct shortcuts in `M-x etaf-ext-manage` or via `etaf-ext-set-key`.
 
 ## Documentation
 

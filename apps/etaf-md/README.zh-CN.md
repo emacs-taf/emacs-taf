@@ -34,7 +34,7 @@ ETAF Markdown Preview 把本地 Markdown 文档渲染为 Emacs 原生的现代�
 | 依赖 | 用途 | 检查方式 |
 | --- | --- | --- |
 | Emacs 29.1 或更新版本 | 运行 ETAF 与 Ebox | `emacs --version` |
-| ETAF（`>= 0.3.11`）、ETAF UI（`>= 0.3.13`）、Ebox 与 ECSS | 渲染与共享组件目录 | 通过 `etaf-install` 自动安装 |
+| ETAF（`>= 0.3.21`）、ETAF Media（`>= 0.1.2`）、ETAF UI（`>= 0.3.18`）、ETAF Doc（`>= 0.1.1`）、Ebox 与 ECSS | 渲染、媒体卡片、文档排版与共享组件目录 | 通过 `etaf-install` 自动安装 |
 | 预编译原生模块（可选，推荐） | 无需本地编译器，通过 `M-x etaf-install-native` 一键下载并校验至 `~/.cache/emacs-taf/native/`，启用零浏览器高速 Mermaid 与公式渲染 | `M-x etaf-install-doctor` |
 | ffmpeg（可选） | 视频就地播放与终端图片转换 | `ffmpeg -version` |
 | qrencode（可选） | 渲染 `qrcode` 二维码块 | `qrencode -V` |
@@ -75,7 +75,7 @@ git clone https://github.com/emacs-taf/etaf-md.git
 
 通过 `etaf-install` 安装时会自动下载对应平台的预编译 QuickJS Mermaid 与 MathJax 原生渲染模块、校验 SHA-256 后缓存至 `~/.cache/emacs-taf/native/`（升级 `etaf-md` 不丢失，无需本机 C 编译器、Node.js 或 `make`）并立即热加载生效。
 
-如果此前在离线环境或通过 `package-install` 直接安装了 `etaf-md`，随时可运行 `M-x etaf-install-native`（或在 `M-x etaf-install-manage` 选中 `etaf-md` 按 `n`）补装或刷新预编译二进制；运行 `M-x etaf-install-doctor`（或求值 `(etaf-md-doctor)`）可查看 `typeset-native`、`ffmpeg`、`qrencode` 与 `git` 的就绪状态。源码检出时按需执行 `make native-build`。
+如果此前在离线环境或通过 `package-install` 直接安装了 `etaf-md`，随时可运行 `M-x etaf-install-native`（或在 `M-x etaf-install-manage` 选中 `etaf-doc` 按 `n`）补装或刷新预编译二进制；运行 `M-x etaf-install-doctor`（或求值 `(etaf-md-doctor)`）可查看 `typeset-native`、`ffmpeg`、`qrencode` 与 `git` 的就绪状态。源码检出时如需本地编译共享 QuickJS 模块，在仓库根目录执行 `make -C core/packages/etaf-doc native-build`。
 
 ## 使用方式
 
@@ -126,9 +126,9 @@ M-x etaf-md-preview      # 在源码右侧开关双栏实时对照预览
 ## 开发与校验
 
 ```sh
-make native-build     # 编译内置 QuickJS + Pele + MathJax 原生动态模块
-make check            # 结构校验、字节编译、公开 API 校验与全量验收测试
-make benchmark        # 大文档解析与渲染基线
+make check                                        # 结构校验、字节编译、公开 API 校验与全量验收测试
+make benchmark                                    # 大文档解析与渲染基线
+make -C ../../core/packages/etaf-doc native-build # 在 etaf-doc 中本地编译共享 QuickJS 原生动态模块
 ```
 
 ## 致谢

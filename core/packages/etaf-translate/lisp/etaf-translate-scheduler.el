@@ -145,11 +145,36 @@ off-screen and deferred."
           t2 (nreverse t2))
     (list t0 t1 t2)))
 
+(defun etaf-translate-sched-drop-ids (sched ids)
+  "Remove queued or deferred units whose Host IDs are in IDS from SCHED."
+  (when ids
+    (let ((drop (make-hash-table :test #'eql))
+          (queued (etaf-translate-sched-queued-ids sched))
+          (active (etaf-translate-sched-active-ids sched))
+          (retries (etaf-translate-sched-retry-counts sched))
+          (solos (etaf-translate-sched-solo-ids sched))
+          (fallbacks (etaf-translate-sched-fallback-used sched)))
+      (dolist (hid ids)
+        (puthash hid t drop)
+        (remhash hid queued)
+        (remhash hid active)
+        (remhash hid retries)
+        (remhash hid solos)
+        (remhash hid fallbacks))
+      (setf (etaf-translate-sched-pending sched)
+            (cl-remove-if (lambda (u) (gethash (etaf-translate-unit-host-id u) drop))
+                          (etaf-translate-sched-pending sched))
+            (etaf-translate-sched-deferred sched)
+            (cl-remove-if (lambda (u) (gethash (etaf-translate-unit-host-id u) drop))
+                          (etaf-translate-sched-deferred sched))))))
+
 (defun etaf-translate-sched-enqueue (sched units)
   "Enqueue UNITS on SCHED with live viewport-first prioritization.
 Cached units resolve immediately via `:on-unit-ready' without scheduling I/O.
 Only visible and prefetch units enter the active queue; far off-screen units
-stay deferred until scrolled near the viewport.  Return async unit count."
+stay deferred until scrolled near the viewport.  When an already-queued Host ID
+changes its source hash, replace the obsolete queued entry.  Return async unit
+count."
   (let* ((runtime (etaf-translate-sched-runtime sched))
          (cache (etaf-translate-sched-cache sched))
          (src (etaf-translate-sched-source-lang sched))
@@ -158,21 +183,44 @@ stay deferred until scrolled near the viewport.  Return async unit count."
          (ghash (etaf-translate-sched-glossary-hash sched))
          (queued (etaf-translate-sched-queued-ids sched))
          (active (etaf-translate-sched-active-ids sched))
+         (replaced-ids nil)
          (to-schedule nil)
          (need-async 0))
     (dolist (unit units)
       (let* ((hid (etaf-translate-unit-host-id unit))
+             (uhash (etaf-translate-unit-source-hash unit))
+             (prev-hash (gethash hid queued))
              (key (etaf-translate-cache-key
                    (etaf-translate-unit-markup-text unit) src tgt eng ghash))
              (hit (etaf-translate-cache-get cache key)))
         (cond
          (hit
+          (when prev-hash
+            (remhash hid queued)
+            (push hid replaced-ids))
           (funcall (etaf-translate-sched-on-unit-ready sched) unit hit))
-         ((gethash hid queued) nil)
+         ((and prev-hash (equal prev-hash uhash))
+          nil)
          (t
-          (puthash hid t queued)
+          (when prev-hash
+            (push hid replaced-ids))
+          (puthash hid uhash queued)
           (cl-incf need-async)
           (push unit to-schedule)))))
+    (when replaced-ids
+      (let ((drop (make-hash-table :test #'eql)))
+        (dolist (hid replaced-ids)
+          (puthash hid t drop)
+          (remhash hid active)
+          (remhash hid (etaf-translate-sched-retry-counts sched))
+          (remhash hid (etaf-translate-sched-solo-ids sched))
+          (remhash hid (etaf-translate-sched-fallback-used sched)))
+        (setf (etaf-translate-sched-pending sched)
+              (cl-remove-if (lambda (u) (gethash (etaf-translate-unit-host-id u) drop))
+                            (etaf-translate-sched-pending sched))
+              (etaf-translate-sched-deferred sched)
+              (cl-remove-if (lambda (u) (gethash (etaf-translate-unit-host-id u) drop))
+                            (etaf-translate-sched-deferred sched)))))
     (when to-schedule
       (pcase-let ((`(,tier0 ,tier1 ,tier2)
                    (etaf-translate-sched--partition runtime (nreverse to-schedule))))
@@ -292,7 +340,10 @@ scrolled far off-screen move back to deferred."
                                (etaf-translate-sched-cancellers sched))))
                  (when (and (eql gen (etaf-translate-sched-generation sched))
                             (etaf-runtime-mounted-p
-                             (etaf-translate-sched-runtime sched)))
+                             (etaf-translate-sched-runtime sched))
+                            (equal (gethash (etaf-translate-unit-host-id unit)
+                                            (etaf-translate-sched-queued-ids sched))
+                                   (etaf-translate-unit-source-hash unit)))
                    (setf (etaf-translate-sched-pending sched)
                          (cons unit (etaf-translate-sched-pending sched)))
                    (etaf-translate-sched--pump sched)))))
@@ -332,14 +383,16 @@ engine and will not cascade again."
                         (max 0 (1- (etaf-translate-sched-in-flight-units sched)))))
                 (let* ((unit (nth idx batch))
                        (hid (etaf-translate-unit-host-id unit))
+                       (uhash (etaf-translate-unit-source-hash unit))
                        (key (etaf-translate-cache-key
                              (etaf-translate-unit-markup-text unit)
                              src tgt eng ghash)))
-                  (remhash hid (etaf-translate-sched-queued-ids sched))
-                  (remhash hid (etaf-translate-sched-active-ids sched))
-                  (remhash hid (etaf-translate-sched-retry-counts sched))
-                  (remhash hid (etaf-translate-sched-solo-ids sched))
-                  (remhash hid (etaf-translate-sched-fallback-used sched))
+                  (when (equal (gethash hid (etaf-translate-sched-queued-ids sched)) uhash)
+                    (remhash hid (etaf-translate-sched-queued-ids sched))
+                    (remhash hid (etaf-translate-sched-active-ids sched))
+                    (remhash hid (etaf-translate-sched-retry-counts sched))
+                    (remhash hid (etaf-translate-sched-solo-ids sched))
+                    (remhash hid (etaf-translate-sched-fallback-used sched)))
                   (etaf-translate-cache-put cache key translated)
                   (funcall (etaf-translate-sched-on-unit-ready sched)
                            unit translated)))))
@@ -353,17 +406,23 @@ engine and will not cascade again."
             (lambda (remaining msg split-sync-p)
               (dolist (unit remaining)
                 (let* ((hid (etaf-translate-unit-host-id unit))
+                       (uhash (etaf-translate-unit-source-hash unit))
+                       (still-cur (equal (gethash hid (etaf-translate-sched-queued-ids sched))
+                                         uhash))
                        (retries (gethash hid (etaf-translate-sched-retry-counts sched) 0))
-                       (can-retry (and (not using-fallback-p)
+                       (can-retry (and still-cur
+                                       (not using-fallback-p)
                                        (< retries (max 0 etaf-translate-auto-retry-count))
                                        (or split-sync-p (not in-sync-start))))
-                       (fb-spec (and (not using-fallback-p)
+                       (fb-spec (and still-cur
+                                     (not using-fallback-p)
                                      fallback-name
                                      (not (eq fallback-name eng))
                                      (not (gethash hid (etaf-translate-sched-fallback-used sched)))
                                      (ignore-errors
                                        (etaf-translate--engine-require fallback-name)))))
                   (cond
+                   ((not still-cur) nil)
                    (can-retry
                     (puthash hid (1+ retries)
                              (etaf-translate-sched-retry-counts sched))

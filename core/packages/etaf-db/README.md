@@ -8,7 +8,7 @@ currently implemented backend. It adapts Emacs' built-in SQLite support to
 
 ## Installation and use
 
-Requires Emacs 29.1 or later with SQLite support and ETAF 0.2.1 or later.
+Requires Emacs 29.1 or later with SQLite support and ETAF 0.3.20 or later.
 For a checkout, add the repository root and ETAF's dependency roots to `load-path`,
 then use `(require 'etaf-db)`. Package archives include the root entry and `lisp/`.
 [`etaf-db.el`](etaf-db.el) documents the supported API. SQLite-specific
@@ -37,13 +37,13 @@ queries and synchronous mutations. Its source uses the existing ETAF Data Source
 contract. There is no separate database controller, ORM or backend dispatch protocol.
 Non-database integrations can implement the same source contract independently.
 
-See [the SQLite backend chapter](https://etaf.top/sqlite-backend/) of the ETAF Reference Manual for supported queries, writes and lifecycle,
-including the optional `:mutate-v2 t` source capability.
+See [the SQLite backend chapter](https://etaf.top/sqlite-backend/) of the ETAF Reference Manual for supported queries, writes, commit certainty and lifecycle.
 
 ## Development
 
 Run `make setup-hooks` after cloning. `make structure-check` is the fast structure
 and API boundary gate. `make check EMACS=/path/to/emacs` adds compilation,
-entry validation and the public scenarios in [tests/acceptance.json](tests/acceptance.json).
+entry validation and auto-discovered `ert-deftest` scenarios under `tests/`
+using the load-path configuration in [tests/acceptance.json](tests/acceptance.json).
 `make test` runs those same correctness scenarios. GUI and performance acceptance
 use the consuming examples' separate workflows.

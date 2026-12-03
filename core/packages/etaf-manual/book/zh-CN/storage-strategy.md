@@ -39,7 +39,7 @@ cache 按设计从不是真相：它是显示捷径，由策略决定何时把�
 
 刷新不应把屏幕清空。`:keep-value` 下 Resource 在重载期间保留最近成功值，只在替换到达时发布；没有它则值立即清空（[Resource](resources.md#加载与重载)）。Controller 始终在刷新、失败与取消期间保留已接受的条目（[Data Controller](data-controllers.md#控制器模型)）。被频繁请求的慢列表可以先从 cache 显示、再在后台比较；cache 的 interval、grace、退避与 stop code 让重验保持克制（[List Cache](list-cache.md#选择下一次刷新)）。
 
-写入是无法靠刷新获得确定性的一部分。v1 source 正常返回即已提交，并由一次重新加载和解；v2 source 自带确定度；拒绝、取消或超时让结果未知，唯一安全的恢复是重新读取，绝不重放写入（[和解](reconciliation.md#不确定的外部结果)）。已提交但刷新失败的写通过 `etaf-data-retry-reconciliation` 按读取重试；回滚或未知的写框架完全不重试。
+写入是无法靠刷新获得确定性的一部分。`:mutate` 正常返回普通值即已提交，并由一次重新加载和解；返回确定度信封则显式声明确定度；拒绝、取消或超时让结果未知，唯一安全的恢复是重新读取，绝不重放写入（[和解](reconciliation.md#不确定的外部结果)）。已提交但刷新失败的写通过 `etaf-data-retry-reconciliation` 按读取重试；回滚或未知的写框架完全不重试。
 
 ## 迁移与释放
 

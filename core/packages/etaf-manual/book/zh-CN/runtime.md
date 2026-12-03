@@ -32,13 +32,13 @@ View 是描述，Runtime 保存输出。View 的静态部分构建一次，每�
 
 - BUFFER-OR-NAME 是缓冲区或缓冲区名。缓冲区不存在时会被创建；Runtime 不显示它。
 - VIEW 是 [View](views.md) 定义的归一化 View，或返回 View 的零参函数。函数带追踪求值，所以读了响应式源的 View 函数会在该源变化时重新渲染。
-- OPTIONS 是 plist。支持的键有 `:viewport-width`（像素）与 `:viewport-height`（行），首次发布会直接使用它们而不立刻重新布局；`:observer`，一个在首次渲染前安装的单参报告 sink；以及 `:text-selection`，一个布尔值（`t` 或 `nil`），在挂载期间允许画布上的 Emacs 原生 mark 与指针文本选择。维度为 nil 时跟随所在窗口。视口细节属于[视口](viewport.md)章；报告格式属于[增量更新与发布](incremental-updates-and-publication.md)。
+- OPTIONS 是 plist。支持的键有 `:viewport-width`（像素）与 `:viewport-height`（行），首次发布会直接使用它们而不立刻重新布局；`:observer`，一个在首次渲染前安装的单参报告 sink；`:text-selection`，布尔值（`t` 或 `nil`），在挂载期间允许画布上的 Emacs 原生 mark 与指针文本选择；`:meta`，Runtime 元数据 plist，字段值可为静态值、ref、computed 或零参函数，变化时经 `etaf-runtime-meta-change-functions` 通知；`:renderer`（默认 `text` 或 nil，可选 `auto`、`gpu` 或 `gpu-mock`，用于选择 [GPU 画布与图表](gpu-surfaces.md)介绍的可选 GPU 绘制目标后端）。维度为 nil 时跟随所在窗口。视口细节属于[视口](viewport.md)章；报告格式属于[增量更新与发布](incremental-updates-and-publication.md)。
 
 **语义。** BUFFER-OR-NAME 里已挂载的 Runtime 会被先卸载，所以新 View 取代旧应用。首次发布是一次被观测的操作：View 被降级并渲染、整个缓冲区写一次、已提交修订号变为 1。登记 Runtime 的同时安装它的按键处理与 `kill-buffer-hook`，所以杀掉缓冲区会卸载它。首次发布失败时，新 Runtime 被释放、条件向外传播，缓冲区存活且没有 Runtime。
 
 **返回。** BUFFER-OR-NAME，一个活着的缓冲区。
 
-**错误。** OPTIONS 不是 proper plist、含有上面四个之外的键、`:viewport-width` 或 `:viewport-height` 既不是 nil 也不是正数、`:observer` 既不是 nil 也不是函数、或 `:text-selection` 不是布尔值（`nil` 或 `t`）时，`error→ etaf-runtime-error`，数据给出消息与出错的值或键。View 自身的问题原样传播它的条件，例如 `etaf-view-error`、`etaf-view-syntax-error`、`etaf-component-call-error` 或 `etaf-renderer-error`，缓冲区不留下 Runtime。渲染期间调用会 `error→ etaf-render-side-effect-error`，数据为 `(mount-runtime)`。
+**错误。** OPTIONS 不是 proper plist、含有上面六个之外的键、`:viewport-width` 或 `:viewport-height` 既不是 nil 也不是正数、`:observer` 既不是 nil 也不是函数、`:text-selection` 不是布尔值（`nil` 或 `t`）、`:meta` 既不是 nil 也不是偶数长度的 proper plist，或 `:renderer` 不在 `nil`、`text`、`auto`、`gpu`、`gpu-mock` 中时，`error→ etaf-runtime-error`，数据给出消息与出错的值或键。View 自身的问题原样传播它的条件，例如 `etaf-view-error`、`etaf-view-syntax-error`、`etaf-component-call-error` 或 `etaf-renderer-error`，缓冲区不留下 Runtime。渲染期间调用会 `error→ etaf-render-side-effect-error`，数据为 `(mount-runtime)`。
 
 **示例。** 已经知道布局上下文的无头宿主可省掉首次重新布局。
 

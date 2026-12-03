@@ -127,7 +127,15 @@ def symbol_pattern(symbol: str) -> re.Pattern[str]:
 def rank(path: Path, root: Path) -> tuple[int, str]:
     """Library code first, then tests, benchmarks and examples."""
     parts = path.relative_to(root).parts
-    kind = parts[1] if len(parts) > 2 else "."
+    if len(parts) >= 3 and parts[:2] == ("core", "packages"):
+        pkg_parts = parts[3:]
+    elif len(parts) >= 2 and parts[0] in ("libs", "apps", "games", "packages"):
+        pkg_parts = parts[2:]
+    elif parts and parts[0] in ("tests", "benchmarks", "examples"):
+        pkg_parts = parts
+    else:
+        pkg_parts = parts[1:]
+    kind = pkg_parts[0] if len(pkg_parts) > 1 else "."
     return (0 if kind in LIBRARY_DIRS else 1, str(path))
 
 

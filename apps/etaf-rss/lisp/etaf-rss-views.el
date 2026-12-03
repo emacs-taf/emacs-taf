@@ -78,13 +78,6 @@
   "Return the hover declarations of a clickable row."
   (list :background-color (etaf-rss-color :panel2)))
 
-(defun etaf-rss--clip (text width)
-  "Return TEXT clipped to WIDTH columns, with an ellipsis when it was cut."
-  (let ((text (or text "")))
-    (if (string-empty-p text)
-        ""
-      (truncate-string-to-width text width nil nil "…"))))
-
 (defun etaf-rss--time-text (row)
   "Return the right-hand time cell of ROW."
   (let ((time (plist-get row :published)))
@@ -97,9 +90,9 @@ list can spare it, so a narrow list keeps readable titles instead of one
 letter per word."
   ;; A feed name costs the title nine columns, so it only earns its place
   ;; once the title still gets a readable width beside it.
-  (cond ((>= pane 62) '((ch 2) (fr 1) (ch 12) (ch 9) (ch 2)))
-        ((>= pane 52) '((ch 2) (fr 1) (ch 9) (ch 9) (ch 2)))
-        (t '((ch 2) (fr 1) (ch 9) (ch 2)))))
+  (cond ((>= pane 62) '((ch 3) (fr 1) (ch 12) (ch 9) (ch 2)))
+        ((>= pane 52) '((ch 3) (fr 1) (ch 9) (ch 9) (ch 2)))
+        (t '((ch 3) (fr 1) (ch 9) (ch 2)))))
 
 (defun etaf-rss--title-columns (pane)
   "Return how many columns an article title may use in a PANE-wide list.
@@ -133,7 +126,7 @@ so a row of them reads as a toolbar instead of a cluster of glyphs."
                            (etaf-rss-color :muted)))))
 
 (etaf-define-component etaf-rss--view-nav-item
-    (&key icon label active unread error compact indent on-press)
+    (&key item-ref icon label active unread error compact indent on-press)
   "Render one scope or subscription entry.
 ICON names a glyph of the application set, LABEL is its title, UNREAD is the
 count painted at the right edge and ERROR marks a failed subscription.  A
@@ -144,6 +137,7 @@ so switching scopes never shifts the label."
         :align-items 'center
         :padding (list (list 'lh 0) (list 'ch (or indent (if compact 0 1))))
         :flex-shrink 0
+        :ref item-ref :number-item (and item-ref t)
         :role 'button :tab-index 0 :pointer 'hand
         :hover-style (unless active (etaf-rss--hover-surface))
         :background-color (and active (etaf-rss-color :accent-soft))
@@ -151,6 +145,7 @@ so switching scopes never shifts the label."
         :font-weight (if active 'bold 'normal)
         :help-echo (or label "订阅")
         :on-press on-press
+    (etaf-number-gutter :if item-ref :ref item-ref :width 1)
     (etaf-ui-icon :name (or icon 'rss) :set etaf-rss--icon-set :size 1.0 :min-width 2 :color (if active (etaf-rss-color :accent) (etaf-rss-color :muted)))
     (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
          :height '(lh 1) :overflow 'hidden
@@ -193,6 +188,7 @@ folder's feeds follow as ordinary entries."
     (flex :if open :flex-direction 'column :width 'stretch :gap '((lh 0) (ch 0))
       (etaf-rss--view-nav-item :for (feed (plist-get folder :feeds))
                                :key (plist-get feed :id)
+        :item-ref (intern (format "rss-feed-%s" (plist-get feed :id)))
         :icon 'feed
         :label (plist-get feed :title)
         :indent 2
@@ -217,6 +213,8 @@ narrow sidebar a medium frame has room for.  The action row keeps subscribe,
 import and export one press away on every layout."
   :view
   (flex :flex-direction 'column
+        :region '(:id rss-sidebar :label "订阅源" :key ?w :direct t
+                  :number-mode activate :neighbors (:right rss-list))
         :width (list 'ch (if compact etaf-rss--sidebar-narrow-columns
                            etaf-rss--sidebar-columns))
         :height 'stretch :flex-shrink 0
@@ -226,6 +224,7 @@ import and export one press away on every layout."
         :border-right (etaf-rss--border 'right (etaf-rss-color :line))
     (flex :width 'stretch :height '(lh 2) :gap '((lh 0) (ch 1))
           :align-items 'center :padding '((lh 0) (ch 1))
+      (etaf-region-badge :region-id 'rss-sidebar :shortcut "w")
       (etaf-ui-icon :name 'rss :set etaf-rss--icon-set :size 1.1 :min-width 2 :color (etaf-rss-color :accent))
       (flex :if (not compact) :flex-direction 'column :flex-grow 1 :flex-basis '(ch 0)
             :min-width '(ch 0) :gap '((lh 0) (ch 0))
@@ -236,6 +235,7 @@ import and export one press away on every layout."
     (box :if (not compact) :height '(lh 1))
     (flex :flex-direction 'column :width 'stretch :gap '((lh 0) (ch 0)) :flex-shrink 0
       (etaf-rss--view-nav-item :for (item smart) :key (plist-get item :key)
+        :item-ref (intern (format "rss-smart-%s" (plist-get item :key)))
         :icon (plist-get item :icon)
         :label (plist-get item :label)
         :active (plist-get item :active)
@@ -302,8 +302,11 @@ layout; the subtitle carries the counts of the current scope."
         :align-items 'center :flex-shrink 0
         :keys (when on-scroll (etaf-rss--wheel-keys on-scroll))
     (column :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :item-gap '(lh 0)
-      (box :height '(lh 1) :overflow 'hidden :font-weight 'bold
-        (text (expr (or title ""))))
+      (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
+        (etaf-region-badge :region-id 'rss-list :shortcut "t")
+        (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+             :height '(lh 1) :overflow 'hidden :font-weight 'bold
+          (text (expr (or title "")))))
       (box :height '(lh 1) :overflow 'hidden :color (etaf-rss-color :muted)
         (text (expr (or subtitle "")))))
     (box :if sources :width '(ch 10)
@@ -317,41 +320,53 @@ layout; the subtitle carries the counts of the current scope."
                            :active t :on-press on-add)))
 
 (etaf-define-component etaf-rss--view-row
-    (&key index row selected pane press)
+    (&key index row selected pane press on-action)
   "Render article ROW number INDEX, marked SELECTED when it is the selection.
 PANE is the list's width in columns, which decides whether the row can show
 the feed name.  PRESS is called with INDEX when the row is clicked; an unread
 row is bold with a filled dot, a starred row carries a gold star, and both
 states never change the text's width."
-  :view
-  (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
-        :grid-template-columns (etaf-rss--row-columns pane)
-        :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
-        :background-color (and selected (etaf-rss-color :panel2))
-        :color (etaf-rss-color :ink)
-        :font-weight (if (plist-get row :read) 'normal 'bold)
-        :pointer 'hand
-        :hover-style (unless selected (etaf-rss--hover-surface))
-        :help-echo (or (plist-get row :title) "打开文章")
-        :on-press (lambda () (funcall press index))
-    (box :height '(lh 1) :justify-self 'center
-      (etaf-ui-icon :name (if (plist-get row :read) 'radio-empty 'radio) :set etaf-rss--icon-set :size 0.75 :min-width 2 :color (if (plist-get row :read)
-                                 (etaf-rss-color :panel3)
-                               (etaf-rss-color :accent))))
-    (box :height '(lh 1) :overflow 'hidden
-      (text (expr (etaf-rss--clip (or (plist-get row :title) "")
-                                  (etaf-rss--title-columns pane)))))
-    (box :if (>= pane 52) :height '(lh 1) :overflow 'hidden
-         :font-weight 'normal :color (etaf-rss-color :dim)
-      (text (expr (or (plist-get row :feed-title) ""))))
-    (box :height '(lh 1) :justify-self 'end :font-weight 'normal
-         :color (etaf-rss-color :time)
-      (text (expr (etaf-rss--time-text row))))
-    (box :height '(lh 1) :justify-self 'center
-      (etaf-ui-icon :if (plist-get row :starred) :name 'star-filled :set etaf-rss--icon-set :size 0.75 :min-width 2 :color (etaf-rss-color :gold)))))
+  :render
+  (let ((row-ref (intern (format "rss-row-%s" index))))
+    (etaf-view
+     (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
+           :ref row-ref :number-item t
+           :item-actions (when on-action
+                           (list (list "阅读" (lambda () (funcall on-action index 'read)))
+                                 (list (if (plist-get row :starred) "取消收藏" "收藏")
+                                       (lambda () (funcall on-action index 'star)))
+                                 (list (if (plist-get row :read) "标未读" "标已读")
+                                       (lambda () (funcall on-action index 'toggle-read)))
+                                 (list "浏览器打开" (lambda () (funcall on-action index 'browser)))))
+           :grid-template-columns (etaf-rss--row-columns pane)
+           :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
+           :background-color (and selected (etaf-rss-color :panel2))
+           :color (etaf-rss-color :ink)
+           :font-weight (if (plist-get row :read) 'normal 'bold)
+           :pointer 'hand
+           :hover-style (unless selected (etaf-rss--hover-surface))
+           :help-echo (or (plist-get row :title) "打开文章")
+           :on-press (lambda () (funcall press index))
+       (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 0))
+         (etaf-number-gutter :ref row-ref :width 1)
+         (etaf-ui-icon :name (if (plist-get row :read) 'radio-empty 'radio) :set etaf-rss--icon-set :size 0.75 :min-width 2 :color (if (plist-get row :read)
+                                    (etaf-rss-color :panel3)
+                                  (etaf-rss-color :accent))))
+       (box :height '(lh 1) :overflow 'hidden
+         (text (expr (etaf-rss--clip (or (plist-get row :title) "")
+                                     (etaf-rss--title-columns pane)))))
+       (box :if (>= pane 52) :height '(lh 1) :overflow 'hidden
+            :font-weight 'normal :color (etaf-rss-color :dim)
+         (text (expr (or (plist-get row :feed-title) ""))))
+       (box :height '(lh 1) :justify-self 'end :font-weight 'normal
+            :color (etaf-rss-color :time)
+         (text (expr (etaf-rss--time-text row))))
+       (box :height '(lh 1) :justify-self 'center
+         (etaf-ui-icon :if (plist-get row :starred) :name 'star-filled :set etaf-rss--icon-set :size 0.75 :min-width 2 :color (etaf-rss-color :gold)))))))
 
 (etaf-define-component etaf-rss--view-list
-    (&key entries start total loaded pane compact loading refreshing empty-note on-press on-scroll)
+    (&key entries start total loaded pane compact loading refreshing empty-note
+          on-press on-scroll on-action)
   "Render APP's visible article ENTRIES with a range footer.
 START is the 1-based index of the first entry, TOTAL the scope's total and
 LOADED the number of rows loaded.  The list keeps its height while a load or
@@ -361,6 +376,9 @@ the list never scrolls the article."
   :view
   (flex :flex-direction 'column :width 'stretch :flex-grow 1 :flex-basis 'auto
         :min-height '(lh 0) :gap '((lh 0) (ch 0))
+        :region '(:id rss-list :label "文章列表" :key ?t :direct t
+                  :number-mode select-actions
+                  :neighbors (:left rss-sidebar :right rss-reader))
         :keys (when on-scroll
                 (list (list "<wheel-up>" (lambda () (funcall on-scroll -1)) "上一篇文章")
                       (list "<wheel-down>" (lambda () (funcall on-scroll 1)) "下一篇文章")))
@@ -383,7 +401,9 @@ the list never scrolls the article."
                       :row (plist-get entry :row)
                       :selected (plist-get entry :selected)
                       :pane pane
-                      :press on-press))))
+                      :press on-press
+                      :on-action on-action))))
+    (etaf-action-strip)
     (flex :if (> total 0) :width 'stretch :height '(lh 1)
           :align-items 'center :padding '((lh 0) (ch 1)) :flex-shrink 0
           :border-top (etaf-rss--border 'top (etaf-rss-color :line-soft))
@@ -440,7 +460,10 @@ pane never measures text: LINES is the already-wrapped slice of the article,
 so scrolling paints without reflowing.  ON-SCROLL receives -1 or 1 from a
 wheel turn over the article."
   :view
-  (flex :ref 'etaf-rss-reader-pane
+  (flex :ref 'etaf-rss-reader-pane :tab-index -1
+        :region '(:id rss-reader :label "文章正文" :key ?r :direct t
+                  :enter etaf-rss-reader-pane
+                  :neighbors (:left rss-list))
         :flex-direction 'column :width 'stretch :height 'stretch
         :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
         :padding '((lh 1) (ch 2)) :gap '((lh 0) (ch 0))
@@ -462,6 +485,7 @@ wheel turn over the article."
           :flex-direction 'column :width 'stretch :height 'stretch :gap '((lh 0) (ch 0))
       (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
             :align-items 'center :flex-shrink 0
+        (etaf-region-badge :region-id 'rss-reader :shortcut "r")
         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
              :height '(lh 1) :overflow 'hidden :font-weight 'bold
           (text (expr (or title ""))))
@@ -504,25 +528,30 @@ with the reader's binding hint."
 
 (etaf-define-component etaf-rss--view-footer
     (&key message error summary hint refreshing done total compact on-scroll)
-  "Render the status bar with MESSAGE, SUMMARY and the refresh progress.
-A failure is painted in the danger color; HINT is the binding summary at the
-right edge, and COMPACT shortens what shares the line."
+  "Render status bar with MESSAGE, SUMMARY, progress and live key hint bar.
+A failure is painted in the danger color; HINT is an optional alist of
+`(KEY . LABEL)' pairs for `etaf-key-hint-bar'."
   :view
   (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
         :align-items 'center :padding '((lh 0) (ch 2)) :flex-shrink 0
         :keys (when on-scroll (etaf-rss--wheel-keys on-scroll))
         :background-color (etaf-rss-color :panel)
         :border-top (etaf-rss--border 'top (etaf-rss-color :line))
-    (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+    (box :flex-shrink 0 :max-width '(ch 36)
          :height '(lh 1) :overflow 'hidden
          :color (etaf-rss-color (if error :danger :dim))
       (text (expr (or message summary ""))))
-    (box :if refreshing :height '(lh 1) :color (etaf-rss-color :accent)
+    (box :if refreshing :flex-shrink 0 :height '(lh 1) :color (etaf-rss-color :accent)
       (text (expr (format "刷新 %d/%d" (or done 0) (or total 0)))))
-    (box :width (list 'ch (string-width (or hint "")))
-         :flex-shrink 0 :height '(lh 1) :text-align 'right :overflow 'hidden
-         :color (etaf-rss-color :dim)
-      (text (expr (or hint ""))))))
+    (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+         :height '(lh 1) :overflow 'hidden
+      (etaf-key-hint-bar
+       :items (if (consp hint) hint
+                (if compact '(("g" . "刷新"))
+                  '(("g" . "刷新") ("s" . "收藏") ("m" . "已读") ("o" . "原文"))))
+       :show-regions (not compact)
+       :show-numbers t
+       :show-core (not compact)))))
 
 (provide 'etaf-rss-views)
 ;;; etaf-rss-views.el ends here

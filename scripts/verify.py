@@ -13,54 +13,40 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import workspace_layout
+DEFAULT_SCENARIOS = (
+    'row-update.*',
+    'list-append.*',
+    'gallery.selection.steady.callback',
+)
 
 
 def snapshot(root):
-    """Record the revision and working state of every delivery unit.
+    """Record the revision and working state of the monorepo checkout.
 
-    One checkout keeps every package under core/packages/, apps/, games/ (or
-    legacy packages/), so the whole tree shares a single revision.
+    One checkout keeps every package under core/packages/, libs/, apps/, and
+    games/, so the whole tree shares a single revision.
     """
-    if workspace_layout.package_containers(root) and (root / '.jj').is_dir():
+    if (root / '.jj').is_dir():
         def jj(*args):
             return subprocess.check_output(['jj', '--no-pager', *args], cwd=root,
                                            stderr=subprocess.DEVNULL)
         return {'.': {'revision': jj('log', '--no-graph', '-r', '@-', '-T', 'commit_id').decode().strip(),
                       'status': jj('diff', '-r', '@', '--summary').decode(),
                       'change_digest': hashlib.sha256(jj('diff', '-r', '@', '--git')).hexdigest()}}
-    if workspace_layout.package_containers(root) and (root / '.git').exists():
+    if (root / '.git').exists():
         def git(*args):
             return subprocess.check_output(['git', '-C', str(root), *args], stderr=subprocess.DEVNULL)
-        return {'.': {'revision': git('rev-parse', 'HEAD').decode().strip(),
-                      'status': git('status', '--porcelain', '--untracked-files=all').decode(),
-                      'change_digest': hashlib.sha256(git('diff', '--binary', 'HEAD')).hexdigest()}}
-    names = ['.'] + list(json.loads((root / 'workspace.json').read_text())['repositories'])
-    result = {}
-    for name in names:
-        repo = root / name
-        def git(*args):
-            return subprocess.check_output(['git', '-C', str(repo), *args], stderr=subprocess.DEVNULL)
-        if not (repo / '.git').exists() and (repo / '.jj').is_dir():
-            # An index-less jj workspace: @- is the colocated Git HEAD view.
-            def jj(*args):
-                return subprocess.check_output(['jj', '--no-pager', *args], cwd=repo,
-                                               stderr=subprocess.DEVNULL)
-            result[name] = {'revision': jj('log', '--no-graph', '-r', '@-', '-T', 'commit_id').decode().strip(),
-                            'status': jj('diff', '-r', '@', '--summary').decode(),
-                            'change_digest': hashlib.sha256(jj('diff', '-r', '@', '--git')).hexdigest()}
-            continue
         status = git('status', '--porcelain', '--untracked-files=all').decode()
         digest = hashlib.sha256(git('diff', '--binary', 'HEAD'))
         for relative in git('ls-files', '--others', '--exclude-standard', '-z').split(b'\0'):
             if relative:
-                path = repo / os.fsdecode(relative)
+                path = root / os.fsdecode(relative)
                 digest.update(relative)
                 digest.update(os.fsencode(os.readlink(path)) if path.is_symlink() else path.read_bytes())
-        result[name] = {'revision': git('rev-parse', 'HEAD').decode().strip(),
-                        'status': status, 'change_digest': digest.hexdigest()}
-    return result
+        return {'.': {'revision': git('rev-parse', 'HEAD').decode().strip(),
+                      'status': status,
+                      'change_digest': digest.hexdigest()}}
+    raise ValueError(f'{root} is neither a jj nor a git checkout')
 
 
 def main():
@@ -75,6 +61,8 @@ def main():
     parser.add_argument('--regression-allowance-ms', type=float, default=2.0)
     parser.add_argument('--repeatability', action='store_true',
                         help='Run three independent full performance sets instead of one.')
+    parser.add_argument('--scenario', action='append', default=[],
+                        help='Batch scenario pattern(s) passed to scripts/performance.py (repeatable).')
     args = parser.parse_args()
     if args.regression_allowance_ms < 0 or not args.regression_allowance_ms < float('inf'):
         parser.error('--regression-allowance-ms must be finite and nonnegative')
@@ -100,7 +88,7 @@ def main():
     report = {'schema': 2, 'started_at': datetime.now(timezone.utc).isoformat(),
               'kind': 'workspace-baseline' if args.record_baseline else 'workspace-batch-verification', 'root': str(root),
               'platform': platform.platform(), 'emacs': args.emacs,
-              'coverage': ['batch correctness', 'registered Playground batch latency'],
+              'coverage': ['batch correctness', 'registered incremental and Gallery batch latency'],
               'not_certified': ['GUI rendering and input', 'GUI latency', 'installation compatibility'],
               'source_identity': source_id, 'sources': source,
               'performance_sets': sets,
@@ -138,10 +126,12 @@ def main():
     prepared = run('prepare', make + ['compile'])
     driver = [sys.executable, str(root / 'scripts/performance.py')]
     performance_path = output / report['performance_report']
+    scenarios = tuple(args.scenario) or DEFAULT_SCENARIOS
     if prepared['status'] == 'passed':
+        scenario_args = [item for pattern in scenarios for item in ('--scenario', pattern)]
         phase = run('performance', driver + [
             'run', '--root', str(root), '--emacs', args.emacs, '--mode', 'batch',
-            '--scenario', 'etaf-playground.*', '--sets', str(report['performance_sets']),
+            *scenario_args, '--sets', str(report['performance_sets']),
             '--samples', '30', '--warmups', '5', '--output-dir', str(performance_path.parent)])
         try:
             performance = json.loads(performance_path.read_text())

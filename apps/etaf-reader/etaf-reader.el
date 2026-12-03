@@ -165,7 +165,8 @@
 ;; Return SESSION's annotations of CHAPTER, or of the current chapter.
 ;;
 ;; Function: etaf-reader-set-filter (session filter)
-;; Filter SESSION's shelf rows by FILTER (`all', `reading' or `unread').
+;; Filter SESSION's shelf rows by FILTER (`all', `reading', `unread' or
+;; `finished').
 ;;
 ;; Function: etaf-reader-open-chapter (session index &optional offset)
 ;; Open chapter INDEX of SESSION's book, positioned at character OFFSET.

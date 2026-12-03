@@ -27,7 +27,7 @@
   "Library, watch-page state and application-owned resources."
   client buffer mode keyword items selected status loading request playback
   ;; Gallery reactive refs
-  mode-ref status-ref items-ref selected-ref loading-ref playback-ref
+  mode-ref status-ref items-ref selected-ref loading-ref
   theme-ref layout-ref query-ref error-ref play-loading-ref
   details-ref visible-row-ref toast-ref ui-store
   ;; View routing & navigation filters
@@ -37,7 +37,7 @@
   ;; Pagination state
   (page 1) (has-more t) loading-more-ref dynamic-offset history-max history-view-at
   ;; Lifecycle & async tokens
-  disposed (play-request 0) (watch-aux-request 0) on-change on-watch-change
+  disposed (play-request 0) (watch-aux-request 0) on-change
   ;; Account & per-session QR login state
   account-ref account-mid account-vip account-menu-ref login-ref login-timer
   ;; Stream cache: (bvid . cid) -> (:source PLIST :at TIME)
@@ -49,7 +49,7 @@
   watch-audio-only-ref
   watch-playing-ref watch-buffering-ref watch-play-error-ref
   watch-audio-ref watch-volume-ref watch-speed-ref
-  watch-auto-next-ref watch-loop-ref
+  watch-auto-next-ref
   watch-subtitles-list-ref watch-subtitle-index-ref
   watch-subtitle-cues watch-subtitle-cues-ref watch-subtitle-filter-ref
   watch-danmaku-enabled-ref watch-danmaku-list-ref
@@ -61,7 +61,7 @@
   (watch-position 0.0) (watch-duration 0.0)
   (watch-backup-index 0) watch-ended-seen
   watch-progress-ref (watch-time-text "00:00") (watch-duration-text "00:00")
-  (watch-subtitle-text "") (watch-danmaku-text "") (watch-status-text "")
+  (watch-subtitle-text "") (watch-status-text "")
   ;; Background audio-only process & PiP state
   audio-bg-process (audio-bg-base 0.0) (audio-bg-stamp 0.0)
   pip-active-ref pip-handle
@@ -73,7 +73,7 @@
   watch-timer resize-timer toast-timer heartbeat-at
   ;; Cover cache & active transfer tracking: (job . (entry . temp-file))
   (covers (make-hash-table :test #'equal)) cover-queue (cover-active 0)
-  cover-jobs jobs)
+  cover-jobs)
 
 (defun etaf-bili--pref-sym (key default allowed)
   "Read symbol preference KEY from store, validating against ALLOWED."
@@ -108,7 +108,7 @@ Nil factory selects the default curl client.  Creation sends no requests."
      :mode 'popular :selected 0 :status "就绪" :request 0
      :mode-ref (etaf-ref 'popular) :status-ref (etaf-ref "就绪")
      :items-ref (etaf-ref nil) :selected-ref (etaf-ref 0)
-     :loading-ref (etaf-ref nil) :playback-ref (etaf-ref nil)
+     :loading-ref (etaf-ref nil)
      :theme-ref (etaf-ref (etaf-bili-theme-defaults))
      :layout-ref (etaf-ref nil :test #'equal) :query-ref (etaf-ref "")
      :error-ref (etaf-ref nil) :play-loading-ref (etaf-ref nil)
@@ -139,7 +139,6 @@ Nil factory selects the default curl client.  Creation sends no requests."
      :watch-volume-ref (etaf-ref (max 0 (min 100 (round pref-vol))))
      :watch-speed-ref (etaf-ref pref-speed)
      :watch-auto-next-ref (etaf-ref (and pref-auto-next t))
-     :watch-loop-ref (etaf-ref 'off)
      :watch-subtitles-list-ref (etaf-ref nil)
      :watch-subtitle-index-ref (etaf-ref nil)
      :watch-subtitle-cues-ref (etaf-ref nil)

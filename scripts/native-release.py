@@ -70,61 +70,6 @@ PLATFORM_SUFFIX = {
 }
 
 NATIVE_PACKAGES = {
-    "egfx": {
-        "module": "egfx-core",
-        "version": "3",
-        "description": "Cross-platform GPU compositor microkernel + GPU-less native child-view containers, 2D SDF vector, image decoding, and native text shaping (CoreText/ImageIO, dlopen Pango/GdkPixbuf, DirectWrite/WIC).",
-        "min_package_version": "0.1.0",
-        "used_by": ("egfx", "egfx-browser", "etaf-media", "etaf-ui", "etaf-gamekit"),
-        "version_summary": "ABI v3 layered microkernel adding GPU-less native child-view containers (EGFX_GPU_NONE), provider RPC calls, and cross-platform text/image engines.",
-        "released": "2026-12-03T00:00:00Z",
-        "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
-        "versions": {},
-        "libraries": {},
-        "smoke": (
-            '(progn '
-            '(unless (and (fboundp (quote egfx--native-version)) (= (egfx--native-version) 3)) '
-            '  (error "egfx--native-version expected 3")) '
-            '(unless (fboundp (quote egfx--native-abi-handle)) '
-            '  (error "egfx--native-abi-handle missing")) '
-            '(unless (user-ptrp (egfx--native-abi-handle)) '
-            '  (error "egfx--native-abi-handle did not return user-ptr")) '
-            '(unless (fboundp (quote egfx--native-container-available-p)) '
-            '  (error "egfx--native-container-available-p missing")) '
-            '(unless (fboundp (quote egfx--native-surface-call)) '
-            '  (error "egfx--native-surface-call missing")) '
-            '(unless (memq (quote egfx-2d) (egfx--native-providers)) '
-            '  (error "egfx-2d provider missing: %S" (egfx--native-providers))))'
-        ),
-    },
-    "egfx-browser": {
-        "module": "egfx-browser-webview",
-        "version": "2",
-        "description": "Cross-platform native OS WebView provider for egfx-browser (macOS WKWebView, Linux dlopen WebKitGTK, Windows Edge WebView2).",
-        "min_package_version": "0.1.1",
-        "used_by": ("egfx-browser",),
-        "version_summary": "Fix Windows Edge WebView2 ICoreWebView2Vtbl DocumentTitle slots, COM QueryInterface infrastructure IIDs, and cross-thread Emacs focus transfer via AttachThreadInput.",
-        "released": "2026-12-03T06:00:00Z",
-        "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
-        "versions": {
-            "1": {
-                "status": "archived",
-                "max_package_version": "0.1.0",
-                "summary": "Initial multi-process native WebView provider with Emacs-first autofocus guard and zero-copy egfx native container hosting.",
-                "released": "2026-12-03T00:00:00Z",
-            },
-        },
-        "libraries": {},
-        "smoke": (
-            '(progn '
-            '(unless (fboundp (quote egfx-browser--native-available-p)) '
-            '  (error "egfx-browser--native-available-p missing")) '
-            '(unless (fboundp (quote egfx-browser--native-engine)) '
-            '  (error "egfx-browser--native-engine missing")) '
-            '(unless (fboundp (quote egfx-browser--native-register-egfx)) '
-            '  (error "egfx-browser--native-register-egfx missing")))'
-        ),
-    },
     "etaf-doc": {
         "module": "etaf-md-typeset-native",
         "version": "1",
@@ -608,25 +553,7 @@ def build_package(package: str, output: Path, emacs: str,
         env["EMACS_INCLUDE"] = emacs_include
         env["EMACS_MODULE_INCLUDE"] = emacs_include
         env["EMACS_ROOT"] = emacs_root
-        if package == "egfx":
-            cmd = ["make", "-C", str(work), "PROFILE=portable",
-                   f"EMACS={emacs}", f"EMACS_INCLUDE={emacs_include}"]
-            if portable:
-                cmd.append("PORTABLE=1")
-            if arch and sys.platform == "darwin":
-                cmd.append(f"ARCH={arch}")
-            built = work / f"{module_name}{suffix}"
-        elif package == "egfx-browser":
-            egfx_inc = str(workspace_layout.package_path(ROOT, "egfx") / "native" / "include")
-            cmd = ["make", "-C", str(work), "PROFILE=portable",
-                   f"EMACS={emacs}", f"EMACS_INCLUDE={emacs_include}",
-                   f"EGFX_INCLUDE={egfx_inc}"]
-            if portable:
-                cmd.append("PORTABLE=1")
-            if arch and sys.platform == "darwin":
-                cmd.append(f"ARCH={arch}")
-            built = work / f"{module_name}{suffix}"
-        elif package == "etaf-doc":
+        if package == "etaf-doc":
             cmd = ["make", "-C", str(work), f"EMACS={emacs}",
                    f"EMACS_INCLUDE={emacs_include}", f"MODULE_SUFFIX={suffix}"]
             if portable:
@@ -638,7 +565,11 @@ def build_package(package: str, output: Path, emacs: str,
             built = work / f"{module_name}{suffix}"
         elif package == "etaf-media":
             script = work / "build-video-mpv-module.sh"
-            env["EGFX_INCLUDE"] = str(workspace_layout.package_path(ROOT, "egfx") / "native" / "include")
+            sibling_egfx = ROOT.parent / "emacs-gfx" / "packages" / "egfx" / "native" / "include"
+            if (sibling_egfx / "egfx_abi.h").is_file():
+                env["EGFX_INCLUDE"] = str(sibling_egfx)
+            elif (work / "egfx_abi.h").is_file():
+                env["EGFX_INCLUDE"] = str(work)
             if arch and sys.platform == "darwin":
                 env["ARCH"] = arch
             if portable:

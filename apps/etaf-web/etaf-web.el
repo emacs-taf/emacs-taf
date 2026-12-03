@@ -12,7 +12,7 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-web) after adding this repository and
-;; the ETAF, ETAF UI, ETAF MD, Ebox and ECSS roots to `load-path'.  ETAF Web
+;; the ETAF, ETAF Media, ETAF UI, ETAF Doc, ETAF MD, Ebox and ECSS roots to `load-path'.  ETAF Web
 ;; compiles HTML documents into the text-level intermediate language accepted
 ;; by `etaf-md' (YAML front matter, Markdown and `:::' containers), writes the
 ;; compiled page and bounded image assets into a local cache directory, and

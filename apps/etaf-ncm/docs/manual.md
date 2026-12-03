@@ -12,7 +12,7 @@ manual describes the workflows and the contracts behind them.
 ## Prerequisites
 
 - Emacs 29.1 or newer.
-- Core framework packages (`ecss`, `ebox`, `etaf` and `etaf-ui` from `emacs-taf/etaf`) on `load-path` for a source checkout, or installed via `M-x etaf-install`.
+- Core framework packages (`ecss`, `ebox`, `etaf`, `etaf-ui` and `etaf-db` from `emacs-taf/etaf`) on `load-path` for a source checkout, or installed via `M-x etaf-install`.
 - The bundled backend, Node.js, Python 3 and mpv, with a signed-in account.
   The backend ships inside this package under `backends/netease/`; the README's
   "The bundled backend and its one-time login" section gives the check, login
@@ -20,7 +20,7 @@ manual describes the workflows and the contracts behind them.
   `etaf-ncm-state-directory`, which the client passes to it.
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui" "etaf-db"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (add-to-list 'load-path "/path/to/etaf-ncm")
 (require 'etaf-ncm)
@@ -35,9 +35,9 @@ M-x etaf-ncm-open-gpu  ; exclusive GPU renderer via `egfx' (falls back to text)
 
 Set `etaf-ncm-renderer` to `text` (default), `auto`, or `gpu` to choose the rendering backend used by `etaf-ncm-open`.
 
-The player mounts in `etaf-ncm-buffer-name` (default `*ETAF 网易云音乐*`), hides
-its mode line and fills the selected window instead of letting a display
-rule split the frame; it takes the window selection and focuses the song
+The player mounts in `etaf-ncm-buffer-name` (default `*ETAF 网易云音乐*`),
+preserves its mode-line (`:mode-line t`) and fills the selected window instead
+of letting a display rule split the frame; it takes the window selection and focuses the song
 list. Every control is reachable from the keyboard through ETAF's shared
 navigation: `TAB` / `S-TAB` move between regions (sidebar, chips, list, pane
 tabs, side panel, player controls), arrows and `C-n` / `C-p` / `C-b` / `C-f`
@@ -78,7 +78,7 @@ is revived by its next mount.
 | `↑` / `↓` in the focused queue | Move between queue entries, scrolling the queue at its edges |
 | `←` / `→` on the focused progress / volume slider | Seek / change volume by five |
 | click or drag the progress bar | Seek to the position under the pointer |
-| click or drag the volume slider | Set volume at the pointer, from 0 to 130% |
+| click or drag the volume slider | Set volume at the pointer, from 0 to 100% |
 | click the cover / `词` / queue control | Show lyrics / lyrics / the queue, preserving the current selection and queue window |
 | click a row's download / `+` icon | Download / add to queue directly; the compact layout keeps download |
 | `SPC` | Pause or resume; with an empty queue it plays the selected song |
@@ -93,12 +93,12 @@ is revived by its next mount.
 | `o` | Open the full-page view of the playing song; `Esc` or `← 返回` returns |
 | `m` | Cycle the full-page view between the auto, split and poster designs |
 | `v` | Switch between the library list and the side panel in a compact layout |
-| `r` | Toggle list repeat (`列表循环`) |
+| `R` | Toggle list repeat (`列表循环`) |
 | `z` | Toggle shuffle |
 | `f` / `F` | Like / unlike the playing song |
 | `+` / `=` / `-` | Volume up / down by ten |
 | `,` / `.` | Seek ten seconds back / forward |
-| `1`-`9` | Jump to the nth sidebar library |
+| `1`-`9` | Activate numbered items in the active region (`w` sidebar libraries, `t` track list, `u` queue, `b` player bar) |
 | `T` | Switch between the dark and the light palette |
 | `?` | Open read-only, searchable keyboard help inside the player |
 | `TAB` / `S-TAB` | Move focus between regions; arrows move inside the sidebar, chips, tabs and player controls |
@@ -315,7 +315,7 @@ only in those libraries, where whole-list playback is supported.
 
 Songs in search results or recent plays still play directly. A playlist, album,
 artist, chart, podcast or episode row is resolved by the backend into its
-playable songs. `r` controls list repeat (`列表循环`), the backend's mpv
+playable songs. `R` controls list repeat (`列表循环`), the backend's mpv
 `loop-playlist` setting. The header's reload action names what it can do:
 `换一批` on private FM, where the backend answers with a new batch, and `刷新`
 elsewhere, because the same library request returns the same rows -- the daily
@@ -515,5 +515,4 @@ selected.
 | The sign-in stops at `code=8860`「请确认是否本人账号」 | NetEase wants the account confirmed, not another code: a QR image opens, and scanning it with the same account's app finishes the sign-in. A recycled phone number is acknowledged automatically. |
 | Every library is empty | The backend replied with an error; check `:error` in `etaf-ncm-state`. |
 | The progress bar jumps instead of moving | Only `:elapsed` is interpolated locally; the backend is the truth, so a slow backend shows its own pace. |
-| The window shows fewer rows after a resize | Press `g`; the page count is re-fitted on refresh. |
 | The lyric panel says `这首歌没有歌词` | The track has no lyric, which is normal for instrumental music. |

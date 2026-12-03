@@ -103,14 +103,14 @@ Nil uses `etaf-video-player/history.sqlite3' under `user-emacs-directory'."
               ((>= position 0))
               (store (etaf-video-player--history-store))
               (source (plist-get store :history)))
-    (ignore-errors
-      (funcall (plist-get source :mutate)
-               'upsert
-               (list :path key
-                     :position (float position)
-                     :duration (and (numberp duration) (> duration 0) (float duration))
-                     :updated (float-time)))
-      (float position))))
+    (let ((outcome (funcall (plist-get source :mutate)
+                            'upsert
+                            (list :path key
+                                  :position (float position)
+                                  :duration (and (numberp duration) (> duration 0) (float duration))
+                                  :updated (float-time)))))
+      (when (eq (plist-get outcome :certainty) 'committed)
+        (float position)))))
 
 (defun etaf-video-player-history-position (path)
   "Return saved (POSITION . DURATION) for PATH, or nil when absent."
@@ -144,9 +144,9 @@ Nil uses `etaf-video-player/history.sqlite3' under `user-emacs-directory'."
   (when-let* ((key (etaf-video-player--history-key path))
               (store (etaf-video-player--history-store))
               (source (plist-get store :history)))
-    (ignore-errors
-      (funcall (plist-get source :mutate) 'delete (list :path key))
-      t)))
+    (eq (plist-get (funcall (plist-get source :mutate) 'delete (list :path key))
+                   :certainty)
+        'committed)))
 
 (defun etaf-video-player-history-clear ()
   "Remove all saved playback history entries from the database."
@@ -156,8 +156,7 @@ Nil uses `etaf-video-player/history.sqlite3' under `user-emacs-directory'."
               (rows (ignore-errors
                       (etaf-video-player--source-load source nil 10000))))
     (dolist (row rows)
-      (ignore-errors
-        (funcall (plist-get source :mutate) 'delete (list :path (plist-get row :path)))))
+      (funcall (plist-get source :mutate) 'delete (list :path (plist-get row :path))))
     t))
 
 (defun etaf-video-player-bookmarks (path)
@@ -194,12 +193,12 @@ Nil uses `etaf-video-player/history.sqlite3' under `user-emacs-directory'."
            (seq (cl-incf etaf-video-player--bookmark-seq))
            (id (format "bm-%d-%d" (round (* 1000000 now)) seq))
            (clean-note (if (stringp note) (string-trim note) "")))
-      (when (ignore-errors
-              (funcall (plist-get source :mutate)
-                       'insert
-                       (list :id id :path key :position (float position)
-                             :note clean-note :created now))
-              t)
+      (when (eq (plist-get (funcall (plist-get source :mutate)
+                                    'insert
+                                    (list :id id :path key :position (float position)
+                                          :note clean-note :created now))
+                           :certainty)
+                'committed)
         (list :id id :path key :position (float position)
               :note clean-note :created-at now)))))
 
@@ -208,9 +207,9 @@ Nil uses `etaf-video-player/history.sqlite3' under `user-emacs-directory'."
   (when-let* (((stringp id))
               (store (etaf-video-player--history-store))
               (source (plist-get store :bookmarks)))
-    (ignore-errors
-      (funcall (plist-get source :mutate) 'delete (list :id id))
-      t)))
+    (eq (plist-get (funcall (plist-get source :mutate) 'delete (list :id id))
+                   :certainty)
+        'committed)))
 
 (provide 'etaf-video-player-history)
 ;;; etaf-video-player-history.el ends here

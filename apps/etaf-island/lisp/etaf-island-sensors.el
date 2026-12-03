@@ -12,7 +12,7 @@
 (require 'subr-x)
 (require 'etaf)
 
-(declare-function org-clock-clocking-in "org-clock" ())
+(declare-function org-clocking-p "org-clock" ())
 (declare-function org-clock-out "org-clock" (&optional switch-to-state fail-quietly at-time))
 (declare-function org-clock-goto "org-clock" (&optional select))
 (declare-function org-clock-get-clocked-time "org-clock" ())

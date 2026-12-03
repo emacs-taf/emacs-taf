@@ -627,12 +627,11 @@ while an unknown commit outcome signals `etaf-sqlite-commit-unknown'."
                     operations))))))))
 
 
-(defun etaf-sqlite--mutate-v2 (database operation payload)
+(defun etaf-sqlite--mutate-outcome (database operation payload)
   "Return a commit-certified outcome for DATABASE mutation OPERATION and PAYLOAD.
 
-This optional capability deliberately does not replace the v1 `:mutate'
-callback.  Successful transactions return `:certainty committed' and a
-reconciliation token.  A body failure is `:certainty rolled-back' only when
+Successful transactions return `:certainty committed' with `:result' and a
+reconciliation token.  A body failure returns `:certainty rolled-back' when
 rollback succeeds; commit, rollback, or close uncertainty is returned as
 `:certainty external-unknown' with the original condition in `:error'."
   (let ((token (etaf-sqlite--reconciliation-token)))
@@ -657,52 +656,42 @@ rollback succeeds; commit, rollback, or close uncertainty is returned as
              :reconciliation-token token)))))
 
 ;;;###autoload
-(cl-defun etaf-sqlite-source (database &key mutate-v2)
+(defun etaf-sqlite-source (database)
   "Return an `etaf-data-source' backed by DATABASE.
 
 The source accepts equality plist/alist queries and supports `insert',
 `replace', `update', `upsert', and `delete' mutations.  `upsert' inserts a row
 or updates the existing row with the same primary key, which is the natural
-way to make a store match a record; `replace' and `update' signal when the
+way to make a store match a record; `replace' and `update' fail when the
 identity is missing.  The source also exposes its primary key as the Data
 Controller `:item-key' capability, so selection identity needs no extra
-callback.  Mutation results include the operation, affected row count, and
-identity when applicable.  The source also exposes an atomic `:mutate-batch'
-capability: it receives a list of (OPERATION PAYLOAD) pairs, applies every one
-of them in a single transaction and returns their results in order.  A
-signaled operation rolls the whole batch back and commit uncertainty signals
+callback.  Single mutations (`:mutate') return commit-certainty outcome
+envelopes (`committed', `rolled-back', or `external-unknown') carrying the
+mutation result (operation, affected row count, and identity when applicable),
+original error condition on failure, and an opaque reconciliation token.  The
+source also exposes an atomic `:mutate-batch' capability: it receives a list
+of (OPERATION PAYLOAD) pairs, applies every one of them in a single
+transaction and returns their results in order.  A signaled operation rolls
+the whole batch back and commit uncertainty signals
 `etaf-sqlite-commit-unknown'.  Every operation uses a short connection;
-controllers remain the owner of reactive state and lifecycle.  The legacy
-`:mutate' capability is exposed by default.  When MUTATE-V2 is non-nil, add
-the opt-in `:mutate-v2' capability that returns explicit commit/rollback
-certainty and an opaque reconciliation token."
+controllers remain the owner of reactive state and lifecycle."
   (unless (etaf-sqlite--database-p database)
     (signal 'wrong-type-argument
             (list 'etaf-sqlite-database-p database)))
   (let* ((table (etaf-sqlite--database-table database))
-         (primary (etaf-sqlite--table-primary-key table))
-         (capabilities
-          (list :name 'etaf-sqlite
-                :provider 'sqlite
-                :item-key (and primary
-                               (lambda (record)
-                                 (etaf-sqlite--record-value record primary)))
-                :load (lambda (query page page-size)
-                        (etaf-sqlite--select-items database query page page-size))
-                :mutate (lambda (operation payload)
-                          (etaf-sqlite--mutate database operation payload))
-                :mutate-batch (lambda (operations)
-                                (etaf-sqlite--mutate-batch database
-                                                           operations)))))
-    ;; Keep the typed wrapper opt-in.  The M4a additive path must not silently
-    ;; change existing SQLite controllers from the v1 callback contract.
-    (when mutate-v2
-      (setq capabilities
-            (append capabilities
-                    (list :mutate-v2
-                          (lambda (operation payload)
-                            (etaf-sqlite--mutate-v2 database operation payload))))))
-    (apply #'etaf-data-source capabilities)))
+         (primary (etaf-sqlite--table-primary-key table)))
+    (etaf-data-source
+     :name 'etaf-sqlite
+     :provider 'sqlite
+     :item-key (and primary
+                    (lambda (record)
+                      (etaf-sqlite--record-value record primary)))
+     :load (lambda (query page page-size)
+             (etaf-sqlite--select-items database query page page-size))
+     :mutate (lambda (operation payload)
+               (etaf-sqlite--mutate-outcome database operation payload))
+     :mutate-batch (lambda (operations)
+                     (etaf-sqlite--mutate-batch database operations)))))
 
 (provide 'etaf-sqlite-store)
 

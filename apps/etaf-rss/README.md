@@ -50,7 +50,7 @@ At a narrow frame the scopes move into a header strip:
   `R` for every subscription.
 - Appearance: dark and light palettes published as ETAF UI theme tokens, so
   shared controls follow the reader.  A floating panel's title-bar switch
-  drives the same mode cell as `T`, so the messages repaint with the panel.
+  drives the same mode cell as `T`, so the articles repaint with the panel.
 - Layout: three responsive breakpoints (sidebar + list + reader, narrow
   sidebar + one pane, scope chips + one pane); every control is reachable
   with the keyboard, the mouse and the wheel.
@@ -76,7 +76,7 @@ At a narrow frame the scopes move into a header strip:
 | `M` | mark the selection and everything above it read |
 | `o` | open the original in the browser |
 | `/` | search |
-| `1` / `2` / `3` | all / unread / starred |
+| `w` / `t` / `r` | focus sidebar (scopes & feeds) / article list / reading pane |
 | `a`, `d` | subscribe, unsubscribe |
 | `i`, `e` | import, export OPML |
 | `v` | switch list / reading pane on a compact layout |

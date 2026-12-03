@@ -101,6 +101,8 @@ Supported keys:
   (units (make-hash-table :test #'eql))        ; host-id -> etaf-translate-unit
   (translations (make-hash-table :test #'eql)) ; host-id -> (SOURCE-HASH . TRANSLATED)
   (failed (make-hash-table :test #'eql))       ; host-id -> ERROR-MSG
+  (presented (make-hash-table :test #'eql))    ; host-id -> (KIND . SOURCE-HASH)
+  (reconciling-p nil)
   commit-timer
   scroll-timer
   (active t))
@@ -196,6 +198,14 @@ Suppresses redundant companion rows when TRANSLATED matches the original text."
       (cons (etaf-translate-unit-host-id unit) nil)
     (etaf-translate-build-presentation runtime unit translated mode style)))
 
+(defun etaf-translate--unit-current-p (session unit)
+  "Return non-nil when UNIT's Host ID and source hash still match SESSION."
+  (let* ((hid (etaf-translate-unit-host-id unit))
+         (cur (gethash hid (etaf-translate-session-units session))))
+    (and cur
+         (equal (etaf-translate-unit-source-hash cur)
+                (etaf-translate-unit-source-hash unit)))))
+
 (defun etaf-translate--mark-units-loading (session units)
   "Paint subtle loading indicators for queued UNITS in SESSION in one flush."
   (when (and units
@@ -206,15 +216,18 @@ Suppresses redundant companion rows when TRANSLATED matches the original text."
            (runtime (etaf-translate-session-runtime session))
            (mode (plist-get (etaf-translate-session-policy session) :mode))
            (trans-table (etaf-translate-session-translations session))
+           (pres-table (etaf-translate-session-presented session))
            (batch nil))
       (dolist (unit units)
-        (let* ((hid (etaf-translate-unit-host-id unit))
-               (existing (gethash hid trans-table)))
-          (unless (and existing
-                       (equal (car existing) (etaf-translate-unit-source-hash unit)))
-            (when-let* ((loading (etaf-translate-build-loading-presentation
-                                  runtime unit mode)))
-              (push loading batch)))))
+        (when (etaf-translate--unit-current-p session unit)
+          (let* ((hid (etaf-translate-unit-host-id unit))
+                 (uhash (etaf-translate-unit-source-hash unit))
+                 (existing (gethash hid trans-table)))
+            (unless (and existing (equal (car existing) uhash))
+              (when-let* ((loading (etaf-translate-build-loading-presentation
+                                    runtime unit mode)))
+                (puthash hid (cons 'loading uhash) pres-table)
+                (push loading batch))))))
       (when batch
         (etaf-ext-present ctx (nreverse batch)))
       (etaf-translate--update-indicator runtime))))
@@ -228,44 +241,58 @@ Suppresses redundant companion rows when TRANSLATED matches the original text."
     (let* ((ctx (etaf-translate-session-ctx session))
            (trans-table (etaf-translate-session-translations session))
            (failed-table (etaf-translate-session-failed session))
+           (pres-table (etaf-translate-session-presented session))
            (batch nil))
       (dolist (unit units)
         (let ((hid (etaf-translate-unit-host-id unit)))
-          (unless (or (gethash hid trans-table) (gethash hid failed-table))
+          (when (and (not (gethash hid trans-table))
+                     (not (gethash hid failed-table))
+                     (eq (car-safe (gethash hid pres-table)) 'loading))
+            (remhash hid pres-table)
             (push (cons hid nil) batch))))
       (when batch
         (etaf-ext-present ctx (nreverse batch))))))
 
 (defun etaf-translate--apply-unit-translation (session unit translated)
-  "Record and paint TRANSLATED for UNIT in SESSION."
+  "Record and paint TRANSLATED for UNIT in SESSION when still current."
   (when (and (etaf-translate-session-active session)
-             (etaf-runtime-mounted-p (etaf-translate-session-runtime session)))
+             (etaf-runtime-mounted-p (etaf-translate-session-runtime session))
+             (etaf-translate--unit-current-p session unit))
     (let* ((ctx (etaf-translate-session-ctx session))
            (runtime (etaf-translate-session-runtime session))
            (policy (etaf-translate-session-policy session))
            (mode (plist-get policy :mode))
            (style (plist-get policy :style))
            (hid (etaf-translate-unit-host-id unit))
+           (uhash (etaf-translate-unit-source-hash unit))
+           (pres-table (etaf-translate-session-presented session))
            (provider (etaf-translate-session-provider session)))
       (remhash hid (etaf-translate-session-failed session))
-      (puthash hid (cons (etaf-translate-unit-source-hash unit) translated)
+      (puthash hid (cons uhash translated)
                (etaf-translate-session-translations session))
       (if provider
-          (funcall (plist-get provider :apply) runtime unit translated mode style)
+          (progn
+            (puthash hid (cons 'translated uhash) pres-table)
+            (funcall (plist-get provider :apply) runtime unit translated mode style))
         (let ((entry (etaf-translate--presentation-entry
                       runtime unit translated mode style)))
+          (if (cdr entry)
+              (puthash hid (cons 'translated uhash) pres-table)
+            (remhash hid pres-table))
           (etaf-ext-present ctx (list entry))))
       (etaf-translate--update-indicator runtime))))
 
 (defun etaf-translate--apply-unit-error (session unit msg)
-  "Record and display a retryable error state for UNIT in SESSION."
+  "Record and display a retryable error state for UNIT in SESSION when current."
   (when (and (etaf-translate-session-active session)
-             (etaf-runtime-mounted-p (etaf-translate-session-runtime session)))
+             (etaf-runtime-mounted-p (etaf-translate-session-runtime session))
+             (etaf-translate--unit-current-p session unit))
     (let* ((ctx (etaf-translate-session-ctx session))
            (runtime (etaf-translate-session-runtime session))
            (policy (etaf-translate-session-policy session))
            (mode (plist-get policy :mode))
-           (hid (etaf-translate-unit-host-id unit)))
+           (hid (etaf-translate-unit-host-id unit))
+           (uhash (etaf-translate-unit-source-hash unit)))
       (puthash hid (or msg "Translation failed")
                (etaf-translate-session-failed session))
       (unless (etaf-translate-session-provider session)
@@ -273,6 +300,7 @@ Suppresses redundant companion rows when TRANSLATED matches the original text."
                             runtime unit mode msg
                             (lambda ()
                               (etaf-translate--retry-unit session hid)))))
+          (puthash hid (cons 'error uhash) (etaf-translate-session-presented session))
           (etaf-ext-present ctx (list entry))))
       (etaf-translate--update-indicator runtime))))
 
@@ -314,11 +342,13 @@ Suppresses redundant companion rows when TRANSLATED matches the original text."
           (setf (etaf-translate-sched-context sched) doc-ctx))
         (etaf-translate-extract-units tree policy)))))
 
-(defun etaf-translate--scan-and-translate (session &optional only-host-ids)
-  "Scan SESSION's Runtime, apply cached/existing translations and queue misses.
+(defun etaf-translate--scan-and-translate (session &optional only-host-ids no-enqueue)
+  "Scan SESSION's Runtime, clear stale presentations, apply cache and queue misses.
 When ONLY-HOST-IDS is non-nil, restrict processing to those Host IDs.
-Detects major page navigation (such as switching an RSS article or web page)
-and cancels stale requests before translating the new content."
+When NO-ENQUEUE is non-nil, reconcile stale presentations and cache hits
+immediately without dispatching new network requests.  Detects major page
+navigation or in-place screen replacement (comparing both Host IDs and source
+hashes) and cancels stale requests before translating the new content."
   (when (and (etaf-translate-session-active session)
              (etaf-runtime-mounted-p (etaf-translate-session-runtime session)))
     (let* ((ctx (etaf-translate-session-ctx session))
@@ -332,6 +362,7 @@ and cancels stale requests before translating the new content."
            (ghash (etaf-translate-glossary-hash (plist-get policy :glossary)))
            (cache (etaf-translate-session-cache session))
            (provider (etaf-translate-session-provider session))
+           (sched (etaf-translate-session-scheduler session))
            (all-units (etaf-translate--extract-session-units session))
            (units (if only-host-ids
                       (cl-remove-if-not
@@ -341,48 +372,81 @@ and cancels stale requests before translating the new content."
            (unit-table (etaf-translate-session-units session))
            (trans-table (etaf-translate-session-translations session))
            (failed-table (etaf-translate-session-failed session))
+           (pres-table (etaf-translate-session-presented session))
            (prev-count (hash-table-count unit-table))
            (batch-presentations nil)
+           (provider-stale-ids nil)
            (to-queue nil))
       (unless only-host-ids
-        ;; Detect page replacement (e.g. RSS article switch or web navigation).
-        (let ((new-ids (make-hash-table :test #'eql))
-              (survived 0))
+        ;; Detect page or screen replacement (e.g. RSS switch, web navigation,
+        ;; or scrolling a fixed-row TUI where Host IDs stay identical while
+        ;; their source hashes change).
+        (let ((new-by-id (make-hash-table :test #'eql))
+              (survived 0)
+              (dead-set (make-hash-table :test #'eql))
+              (dead-ids nil))
           (dolist (u all-units)
-            (puthash (etaf-translate-unit-host-id u) t new-ids))
+            (puthash (etaf-translate-unit-host-id u) u new-by-id))
           (when (> prev-count 0)
-            (maphash (lambda (hid _u)
-                       (when (gethash hid new-ids)
-                         (cl-incf survived)))
+            (maphash (lambda (hid old-u)
+                       (when-let* ((new-u (gethash hid new-by-id)))
+                         (when (equal (etaf-translate-unit-source-hash old-u)
+                                      (etaf-translate-unit-source-hash new-u))
+                           (cl-incf survived))))
                      unit-table)
             (when (and (> prev-count 2) (< survived (/ prev-count 2)))
-              (when-let* ((sched (etaf-translate-session-scheduler session)))
+              (when sched
                 (etaf-translate-sched-cancel sched))
               (when provider
+                (clrhash pres-table)
                 (funcall (plist-get provider :clear) runtime))))
-          (let ((dead nil))
+          (dolist (tbl (list trans-table failed-table pres-table))
             (maphash (lambda (hid _v)
-                       (unless (gethash hid new-ids) (push hid dead)))
-                     trans-table)
-            (dolist (hid dead) (remhash hid trans-table)))
-          (let ((dead nil))
-            (maphash (lambda (hid _v)
-                       (unless (gethash hid new-ids) (push hid dead)))
-                     failed-table)
-            (dolist (hid dead) (remhash hid failed-table))))
-        (clrhash unit-table))
+                       (unless (gethash hid new-by-id)
+                         (puthash hid t dead-set)))
+                     tbl))
+          (maphash (lambda (hid _v) (push hid dead-ids)) dead-set)
+          (when dead-ids
+            (when sched
+              (etaf-translate-sched-drop-ids sched dead-ids))
+            (dolist (hid dead-ids)
+              (remhash hid trans-table)
+              (remhash hid failed-table)
+              (when (gethash hid pres-table)
+                (remhash hid pres-table)
+                (if provider
+                    (push hid provider-stale-ids)
+                  (push (cons hid nil) batch-presentations))))))
+        (clrhash unit-table)
+        (dolist (u all-units)
+          (puthash (etaf-translate-unit-host-id u) u unit-table)))
       (dolist (unit units)
         (let* ((hid (etaf-translate-unit-host-id unit))
                (hash (etaf-translate-unit-source-hash unit))
-               (existing (gethash hid trans-table)))
+               (existing (gethash hid trans-table))
+               (pres (gethash hid pres-table)))
           (puthash hid unit unit-table)
           (cond
            ((and existing (equal (car existing) hash))
-            (unless provider
-              (push (etaf-translate--presentation-entry
-                     runtime unit (cdr existing) mode style)
-                    batch-presentations)))
+            (unless (and pres
+                         (eq (car pres) 'translated)
+                         (equal (cdr pres) hash))
+              (if provider
+                  (progn
+                    (puthash hid (cons 'translated hash) pres-table)
+                    (funcall (plist-get provider :apply)
+                             runtime unit (cdr existing) mode style))
+                (let ((entry (etaf-translate--presentation-entry
+                              runtime unit (cdr existing) mode style)))
+                  (if (cdr entry)
+                      (puthash hid (cons 'translated hash) pres-table)
+                    (remhash hid pres-table))
+                  (push entry batch-presentations)))))
            (t
+            ;; Source text for this Host ID changed (or is newly seen): drop
+            ;; any stale translation/error immediately so old text never clings.
+            (when existing (remhash hid trans-table))
+            (remhash hid failed-table)
             (let* ((ckey (etaf-translate-cache-key
                           (etaf-translate-unit-markup-text unit)
                           src tgt eng ghash))
@@ -391,19 +455,33 @@ and cancels stale requests before translating the new content."
                   (progn
                     (cl-incf (etaf-translate-session-cache-hits session))
                     (puthash hid (cons hash cached) trans-table)
-                    (remhash hid failed-table)
                     (if provider
-                        (funcall (plist-get provider :apply)
-                                 runtime unit cached mode style)
-                      (push (etaf-translate--presentation-entry
-                             runtime unit cached mode style)
-                            batch-presentations)))
-                (push unit to-queue)))))))
+                        (progn
+                          (puthash hid (cons 'translated hash) pres-table)
+                          (funcall (plist-get provider :apply)
+                                   runtime unit cached mode style))
+                      (let ((entry (etaf-translate--presentation-entry
+                                    runtime unit cached mode style)))
+                        (if (cdr entry)
+                            (puthash hid (cons 'translated hash) pres-table)
+                          (remhash hid pres-table))
+                        (push entry batch-presentations))))
+                (when (and pres (not (equal (cdr pres) hash)))
+                  (remhash hid pres-table)
+                  (if provider
+                      (push hid provider-stale-ids)
+                    (push (cons hid nil) batch-presentations)))
+                (unless no-enqueue
+                  (push unit to-queue))))))))
+      (when (and provider provider-stale-ids)
+        (if-let* ((clear-ids (plist-get provider :clear-ids)))
+            (funcall clear-ids runtime (nreverse provider-stale-ids))
+          (etaf-ext-present
+           ctx (mapcar (lambda (hid) (cons hid nil)) (nreverse provider-stale-ids)))))
       (when (and batch-presentations (not provider))
         (etaf-ext-present ctx (nreverse batch-presentations)))
-      (when to-queue
-        (etaf-translate-sched-enqueue
-         (etaf-translate-session-scheduler session) (nreverse to-queue)))
+      (when (and to-queue (not no-enqueue) sched)
+        (etaf-translate-sched-enqueue sched (nreverse to-queue)))
       (etaf-translate--update-indicator runtime))))
 
 (defun etaf-translate--repaint-cached (session)
@@ -419,16 +497,22 @@ Zero network calls; switches modes in one atomic Ebox flush."
            (provider (etaf-translate-session-provider session))
            (unit-table (etaf-translate-session-units session))
            (trans-table (etaf-translate-session-translations session))
+           (pres-table (etaf-translate-session-presented session))
            (batch nil))
       (maphash
        (lambda (hid unit)
          (when-let* ((entry (gethash hid trans-table)))
            (if provider
-               (funcall (plist-get provider :apply)
-                        runtime unit (cdr entry) mode style)
-             (push (etaf-translate--presentation-entry
-                    runtime unit (cdr entry) mode style)
-                   batch))))
+               (progn
+                 (puthash hid (cons 'translated (car entry)) pres-table)
+                 (funcall (plist-get provider :apply)
+                          runtime unit (cdr entry) mode style))
+             (let ((pentry (etaf-translate--presentation-entry
+                            runtime unit (cdr entry) mode style)))
+               (if (cdr pentry)
+                   (puthash hid (cons 'translated (car entry)) pres-table)
+                 (remhash hid pres-table))
+               (push pentry batch)))))
        unit-table)
       (when (and batch (not provider))
         (etaf-ext-present ctx (nreverse batch)))
@@ -471,6 +555,7 @@ Zero network calls; switches modes in one atomic Ebox flush."
     (etaf-translate--cancel-timers session)
     (when-let* ((sched (etaf-translate-session-scheduler session)))
       (etaf-translate-sched-cancel sched))
+    (clrhash (etaf-translate-session-presented session))
     (let ((ctx (etaf-translate-session-ctx session))
           (runtime (etaf-translate-session-runtime session))
           (provider (etaf-translate-session-provider session)))
@@ -503,16 +588,26 @@ Zero network calls; switches modes in one atomic Ebox flush."
     (etaf-translate-enable (etaf-ext-ctx-runtime ctx))))
 
 (defun etaf-translate--ext-on-commit (ctx)
-  "Schedule incremental rescan after an application commit on CTX."
+  "Reconcile stale presentations immediately and schedule miss translation on CTX."
   (when-let* ((session (etaf-ext-ctx-state ctx)))
     (when (and (etaf-translate-session-p session)
-               (etaf-translate-session-active session))
+               (etaf-translate-session-active session)
+               (not (etaf-translate-session-reconciling-p session)))
       (when-let* ((old (etaf-translate-session-commit-timer session)))
         (cancel-timer old))
       (if (<= etaf-translate-commit-debounce 0)
           (progn
             (setf (etaf-translate-session-commit-timer session) nil)
-            (etaf-translate--scan-and-translate session))
+            (setf (etaf-translate-session-reconciling-p session) t)
+            (unwind-protect
+                (etaf-translate--scan-and-translate session)
+              (setf (etaf-translate-session-reconciling-p session) nil)))
+        ;; Clear stale companions & apply cached translations immediately (0 ms,
+        ;; zero network) so scrolling never shows ghost lines during debounce.
+        (setf (etaf-translate-session-reconciling-p session) t)
+        (unwind-protect
+            (etaf-translate--scan-and-translate session nil t)
+          (setf (etaf-translate-session-reconciling-p session) nil))
         (setf (etaf-translate-session-commit-timer session)
               (run-at-time etaf-translate-commit-debounce nil
                            (lambda ()
@@ -929,7 +1024,7 @@ Keys: `:active', `:site', `:mode', `:style', `:scope', `:engine',
 
 (etaf-ext-define etaf-translate
   :name "沉浸式翻译"
-  :version "0.3.0"
+  :version "0.3.3"
   :icon "译"
   :tone 'accent
   :prefix-hint "t"

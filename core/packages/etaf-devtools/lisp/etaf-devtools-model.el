@@ -35,7 +35,6 @@
   selected-id-ref
   host-snap-ref
   comp-snap-ref
-  style-filter-ref
   style-only-specified-ref
   edit-binding-ref
   edit-draft-ref
@@ -45,7 +44,6 @@
   recording-ref
   flush-history-ref
   perf-ops-ref
-  selected-op-id-ref
   focus-snap-ref
   logs-ref
   viewport-preset-ref
@@ -471,7 +469,6 @@ Prefers the first Component so Styles and State both populate immediately."
            :selected-id-ref (etaf-ref nil :name 'dt-sel-id)
            :host-snap-ref (etaf-ref nil :name 'dt-host-snap)
            :comp-snap-ref (etaf-ref nil :name 'dt-comp-snap)
-           :style-filter-ref (etaf-ref "" :name 'dt-style-filter)
            :style-only-specified-ref (etaf-ref t :name 'dt-style-spec)
            :edit-binding-ref (etaf-ref nil :name 'dt-edit-binding)
            :edit-draft-ref (etaf-ref "" :name 'dt-edit-draft)
@@ -481,7 +478,6 @@ Prefers the first Component so Styles and State both populate immediately."
            :recording-ref (etaf-ref nil :name 'dt-rec)
            :flush-history-ref (etaf-ref nil :name 'dt-flushes)
            :perf-ops-ref (etaf-ref nil :name 'dt-perf-ops)
-           :selected-op-id-ref (etaf-ref nil :name 'dt-sel-op)
            :focus-snap-ref (etaf-ref nil :name 'dt-focus-snap)
            :logs-ref (etaf-ref nil :name 'dt-logs)
            :viewport-preset-ref (etaf-ref 'auto :name 'dt-vp)

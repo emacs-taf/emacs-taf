@@ -11,7 +11,7 @@ ETAF Web compiles HTML web pages into the text-level intermediate language accep
 ## Prerequisites
 
 - Emacs 29.1 or newer built with libxml support (`(libxml-available-p)`).
-- Core framework packages (`ecss`, `ebox`, `etaf`, `etaf-ui` from [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf)) and `etaf-md` on `load-path`.
+- Core framework packages (`ecss`, `ebox`, `etaf`, `etaf-media`, `etaf-ui`, `etaf-doc` from [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf)) and `etaf-md` on `load-path`.
 
 ## Installation
 

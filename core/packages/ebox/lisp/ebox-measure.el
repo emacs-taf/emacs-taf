@@ -1062,6 +1062,8 @@ See `ebox--join'."
     (ebox--line-width (if newline (substring source 0 newline) source))))
 
 (defvar ebox--border-side-cache)
+(defvar ebox--shape-cache)
+(defvar ebox--backdrop-filter-faces)
 
 (defun ebox-clear-cache ()
   "Clear pixel caches after font, theme or named face metrics change."
@@ -1070,6 +1072,10 @@ See `ebox--join'."
   (clrhash ebox--space-cache)
   (when (boundp 'ebox--border-side-cache)
     (clrhash ebox--border-side-cache))
+  (when (boundp 'ebox--shape-cache)
+    (clrhash ebox--shape-cache))
+  (when (boundp 'ebox--backdrop-filter-faces)
+    (clrhash ebox--backdrop-filter-faces))
   (clrhash ebox--image-widths)
   (clrhash ebox--family-faces)
   (fillarray ebox--face-memo nil)

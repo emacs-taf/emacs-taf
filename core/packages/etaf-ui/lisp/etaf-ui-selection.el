@@ -103,8 +103,9 @@ the writable BIND ref owns the selected value; the Component owns no state."
 
 (etaf-define-component etaf-segmented
     (&key (value etaf-ui--unsupplied) options (on-change etaf-ui--unsupplied)
-          disabled bind)
-  "Render a compact controlled SEGMENTED selector from OPTIONS."
+          disabled bind numbered)
+  "Render a compact controlled SEGMENTED selector from OPTIONS.
+NUMBERED non-nil opts each option into active-region `1'..`9' reuse."
   :render
   (let* ((input (etaf-ui--controlled-input 'etaf-segmented :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
@@ -113,6 +114,8 @@ the writable BIND ref owns the selected value; the Component owns no state."
     (etaf-check-prop :value current
                      (or (null current) (assoc current options))
                      "nil or a value in :options" 'etaf-segmented)
+    (etaf-check-prop :numbered numbered (booleanp numbered)
+                     "a boolean" 'etaf-segmented)
     (etaf-view
      (row :class "etaf-segmented" :role 'tablist :item-gap '(ch 2)
           :focus-group 'horizontal
@@ -124,6 +127,8 @@ the writable BIND ref owns the selected value; the Component owns no state."
              (etaf-view
               ;; Selection changes the ghost's paint, not its padding or font.
               (etaf-button :label caption
+                           :ref (when numbered (intern (format "etaf-seg-%s" key)))
+                           :number-item (and numbered t)
                            :aria-label caption :aria-selected selected
                            :variant 'ghost
                            :disabled disabled
@@ -303,7 +308,7 @@ defaults to STEP, else a twentieth of the span."
              (track-target (or ref (gensym "etaf-range-track-"))))
   :render
   (let* ((rule
-          (if (and (display-graphic-p) (image-type-available-p 'svg))
+          (if (plist-get (etaf-display-capabilities) :svg)
               (let* (;; The canvas only needs to cover the live viewport.
                      ;; A long text rule converted to one huge SVG can exceed
                      ;; native image limits when its frame becomes compact.

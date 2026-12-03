@@ -79,6 +79,8 @@ Host segment 拥有作者声明的 Ebox 节点。fragment、expression、branch�
 
 Runtime commit 在任一保留节点发生变化时执行一次 Ebox batch flush。Ebox 随后只写入受损 buffer 区域。每次 commit 改变已挂载 buffer 时，Runtime 的 `etaf-runtime-revision` 增加一次。`etaf-runtime-flush` 在可行时 drain 一个已挂载 Runtime 的待办工作，并返回该 revision。
 
+每次 commit 都是原子的。在 pre 与 render effects 运行期间，它们对保留状态所做的每处改动都会记入与触及工作量成比例的回滚日志（undo journal）：segment、Host 与 instance 槽位写入、Host 与 instance 索引项、内部 prop 与行 cell，还有 Ebox 节点编辑。同一事务内新建的对象不写日志，回滚时直接停止它们即可。被替换的已提交资源（Behavior 安装、Component Scope、已停止的 effect）延迟到 commit 成功后才清理。若某个 pre 或 render effect 失败，系统反向重放回滚日志，释放新建的 effect、Scope 与安装，并暂存本次运行过的 effect；buffer、revision 与 post watchers 保持更新前的状态，应用 ref 保留已写入的值。下次带排队工作的 drain 或显式 `etaf-runtime-flush` 会把暂存的 effect 与新工作一并重跑，因此持续性失败在修复前始终保持最后一次已提交的 UI。
+
 Scope 拥有 effects、computeds、watchers 和 cleanup。释放 Component Scope 时先停止 child Scopes 与 effects，再运行 cleanup。已停止的 Scope 不能再接收工作。
 
 viewport 是挂载子树排版所依据的区域。挂载本身发布 Runtime viewport（`etaf-runtime-viewport`）；`etaf-viewport-region` 把内容包进一个 Host，该 Host 已提交的边框盒就成为渲染树下所有 Component 的 viewport。区域按 Runtime 以 Host 引用索引，并在 Ebox 每次 flush 之后用 `etaf-host-ref-size` 重新发布，因此读取方依赖的是已提交几何而不是猜测。解析沿 Component segment 的祖先链，而不是 Context：经 slot 传入的内容保留调用方 Context，包装组件内 provide 的值到不了它。在 setup 中创建的 watcher、effect 与 computed getter 会捕获实例的求值环境，并在之后的运行中重新进入，因此读取方在响应式重跑后仍持有自己的组件环境。
@@ -127,7 +129,7 @@ Ebox 负责原生定位、point 保持、焦点顺序、drag 跟踪、纯指针�
 
 局部键盘边界（`:focus-scope 'local`）从同一焦点祖先链派生，不维护另一份应用模式状态；仅 `:focus-scope 'modal` 透传给 Ebox 做焦点锁定。局部边界同时限制关闭、方向处理器、区域邻接、帮助和命令面板控件；Tab、方向别名与首末键把该子树根交给 Ebox 导航，不复制排序或焦点算法。未绑定的打印键和无人处理的 Escape 通过共享的 O(1) 父级隔离 keymap 在边界处停止。原生编辑保留自己的绑定，指针及显式焦点／区域跳转仍可离开局部边界；可见模态范围仍限制来自其外部的入口。
 
-区域导航是在作用域按键之上加的一层。`etaf-regions` 在挂载与提交阶段校验全 Runtime 唯一 `:id` 与各作用域边界内唯一提示 `:key`，推导已提交 `:region` 声明（稳定 id、名称、提示键、默认入口和声明的邻接关系）的 Host 祖先，记住每个区域最后被接受的焦点位置；没有声明的邻接关系时，用已提交几何解算方向邻接。`etaf-region-select`（`etaf-key-region-select`，默认 `M-g`）读取选择，`etaf-region-focus` 为应用键执行同样的跳转；焦点仍由 Ebox 拥有。
+区域导航是在作用域按键之上加的一层。`etaf-regions` 在挂载与提交阶段校验全 Runtime 唯一 `:id` 与各作用域边界内唯一提示 `:key`，推导已提交 `:region` 声明（稳定 id、名称、提示键、`:direct`、`:number-mode`、`:auto-edit`、默认入口和声明的邻接关系）的 Host 祖先，记住每个区域最后被接受的焦点位置（对于不含 Tab 停靠点的 `:tab-index -1` 列表区域回退到视口内第一个可见 `:number-item`），并在没有声明邻接关系时用已提交几何解算方向邻接。`etaf-region-select`（`etaf-key-region-select`，默认 `M-g`）读取选择，`etaf-region-focus` 为应用键执行同样的跳转，声明 `:direct t` 的区域把单字母提示直接升格为导航态单键入口（拒绝数字键以把 `1`–`9` 留给复用）；焦点仍由 Ebox 拥有。在同一份编译键表上，`etaf-keys` 提供视口相对 `1`–`9` 数字复用（基于可见 `:number-item` 并在 Ebox 滚动 flush 后自动重绑）、第三层条目动作条（`:item-actions`、`etaf-item-actions-*`，独占 `1`–`9` 并让 Escape 最高优先收起）及按需订阅的响应式动态提示流（`etaf-key-cues-snapshot`、`etaf-key-cues-ref`、`etaf-key-cues-flash`，无订阅者的静态视图零定时器开销）。
 
 ## 8. Data、Resource 与 reconciliation
 
@@ -143,7 +145,17 @@ Data Controller 拥有 query、pagination、item collection、selection、status
 
 外部不确定性不代表本地 rollback。重试 reconciliation 会通过 Data Source 刷新，不会重复写入，除非 source 明确选择这样做。
 
-## 9. 保留 Host 更新边界
+## 9. 应用缓冲区与子进程
+
+`etaf-app` 是单个 Runtime 之上的生命周期层：一个应用对应一个展示已挂载 View 的具名 buffer。`etaf-app-open` 准备画布设置（截断行、关闭水平滚动、零边距、空白截断符号、可选 mode-line 与光标），通过独立 watch effect 按应用主题源重映射 default face，显示该 buffer，运行应用的适配回调后挂载。其记录保存在 buffer-local 变量中；负深度的 `kill-buffer-hook` 会在 Runtime 自身的卸载钩子之前执行关闭回调，使应用持久化状态时 View 仍处于挂载状态。`etaf-app-close` 在卸载并关闭 buffer 前释放同一份记录，无论用户杀掉 buffer、重开同名应用还是主动关闭，清理路径都只执行一次。
+
+窗口适配复用 Ebox 的视口任务，不为每个应用单独挂 resize 钩子。每次重排稳定后，若显示窗口的身份或正文尺寸相对上次通知发生了变化，Ebox 会调用 `ebox-display-window-change-functions`，并跳过因临时 minibuffer 或 echo 消息引起的高度缩小。`etaf-app` 在该钩子与 `ebox-display-change-functions`（文本缩放）上各注册一个全局函数，查到 buffer 记录后在单次响应式 batch 内调用适配回调。固定视口应用通过同一回调重新适配。
+
+Runtime 与应用有意分层：Runtime 以 buffer 为单位、由 buffer 展示的全部内容共享，因此桌面壳与测试可以直接挂载 View 而不绑定应用生命周期。按键留在 Host 上，应用根节点的 `:keys` 取代 buffer keymap 与 emulation map。
+
+`etaf-process` 为依赖命令行后端的应用按请求运行单个子进程。每个任务各自拥有独立的 stdout 与 stderr buffer、stderr 管道的忽略 sentinel，和可选超时定时器。退出事件到达后，结算流程以零超时排空两条管道（stderr 管道可能在退出事件之后送达），再复查排空期间有没有触发超时或取消。结果投递幂等，取消操作会在删除进程前标记任务已结算，因此回调至多运行一次，且绝不在取消后触发。具体协议归各应用的服务层所有。
+
+## 10. 保留 Host 更新边界
 
 `etaf-runtime-update-host-content` 与 `etaf-runtime-update-host-contents` 是视频等高频显示 surface 的公共逃生口。它们先校验全部 Host ref，再在一个 Ebox batch 中设置保留 text node，并增加 Runtime revision。
 
@@ -151,10 +163,10 @@ Data Controller 拥有 query、pagination、item collection、selection、status
 
 `etaf-runtime-refit` 通过 `ebox-mount-set-viewport` 更新已挂载 viewport。Viewport 变化是 Ebox layout 工作；ETAF 不通过重建 View 树来调整 buffer 尺寸。
 
-## 10. 不变量
+## 11. 不变量
 
 1. **单一保留所有权。** 一个已挂载 Runtime 拥有应用 segment 和至多一个临时帮助 segment，共享一棵保留 Ebox node 树。Host/node map 只是这些 segment 的索引，不是第二份权威。
-2. **一个可见写入边界。** Runtime commit 至多执行一次 Ebox flush，该 flush 只写一次变化的 buffer 区域。
+2. **一个可见写入边界。** Runtime commit 至多执行一次 Ebox flush，该 flush 只写一次变化的 buffer 区域。失败的 pre 或 render effect 会在任何 buffer 写入前丢弃整次事务。
 3. **绑定所有权。** 每个细粒度绑定只拥有一个 Host node 属性集、一个文本 payload 或一个动态子区域。它可以读取多个响应式 source，但只能 patch 自己的目标。
 4. **Keyed identity。** 稳定 key 保留 segment、Component Scope、Host ref 与 Ebox node。key 缺失或变化时释放旧 owner。
 5. **Scope 所有权。** Effects 与 cleanups 属于其 Scope。释放时先停止响应式工作，再释放外部资源。
@@ -163,7 +175,7 @@ Data Controller 拥有 query、pagination、item collection、selection、status
 8. **公共边界。** 应用与目录 Component 只使用 ETAF 公共 API。`ebox-` 前缀调用保留在 ETAF 或 Ebox 拥有的包内。
 9. **独占 GPU 边界与平滑降级。** 独占 `etaf-gpu` 挂载跳过 buffer 文本写入（`buffer-size == 0`），在 Ebox 布局阶段按当前 Emacs 字体栈经平台原生文字引擎测量宽度，在根节点切换时保留活跃 GPU 表面并执行原地场景对账，通过软加载公开 `egfx` API 输出增量子树 delta 与 O(1) Transform Group 滚动并保持零 `Package-Requires` 硬依赖；当 `egfx` 或图形 frame 不可用时，平滑降级为标准 buffer 文本渲染器。
 
-## 11. 设计理由
+## 12. 设计理由
 
 保留式设计在结构创建时记录依赖。状态写入沿依赖边到达拥有受影响节点的绑定，然后 Ebox 只更新受损布局与 buffer 行。这让普通文本、样式和几何变化不再重新计算整棵树，同时保留声明式 View 语法。
 

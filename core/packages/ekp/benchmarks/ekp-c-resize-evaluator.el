@@ -3,7 +3,7 @@
 ;;; Commentary:
 
 ;; One process measures one frozen-baseline or candidate round.  Compare mode
-;; aggregates the interleaved JSONL records and enforces the task032 contract.
+;; aggregates the interleaved JSONL records and enforces the C resize contract.
 
 ;;; Code:
 

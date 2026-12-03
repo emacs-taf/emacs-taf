@@ -198,12 +198,11 @@ child frame; switching back re-centers and reveals it cleanly."
           (when (frame-live-p frame)
             (if (window-live-p win)
                 (progn
-                  (setf (etaf-posframe--panel-modal-window panel) win)
-                  (unless (frame-visible-p frame)
-                    (etaf-posframe--recenter-modal panel)
-                    (make-frame-visible frame)))
-              (when (frame-visible-p frame)
-                (make-frame-invisible frame)))))))))
+                  (setf (etaf-posframe--panel-modal-window panel) win
+                        (etaf-posframe--panel-owner-hidden panel) nil)
+                  (etaf-posframe--apply-panel-visibility panel))
+              (setf (etaf-posframe--panel-owner-hidden panel) t)
+              (etaf-posframe--apply-panel-visibility panel))))))))
 
 (defun etaf-posframe--show-modal-frame (panel lines)
   "Show modal PANEL's child frame in one pass without redundant refits.
@@ -228,12 +227,15 @@ flashes or triggers `delete-frame' churn."
         (when (display-graphic-p)
           (setq ov (cons '(visibility . nil) (assq-delete-all 'visibility ov)))
           (setq args (plist-put (copy-sequence args) :override-parameters ov)))
-        ;; Suppress `posframe--make-frame-visible' when present so the child frame
-        ;; stays invisible until pixel sizing, palette, centering and border finish.
+        ;; Suppress `posframe--make-frame-visible' (or `make-frame-visible' on
+        ;; older `posframe' releases) so the child frame stays invisible until
+        ;; pixel sizing, palette, centering and border finish.
         (if (fboundp 'posframe--make-frame-visible)
             (cl-letf (((symbol-function 'posframe--make-frame-visible) #'ignore))
               (setq frame (apply #'posframe-show buffer args)))
-          (setq frame (apply #'posframe-show buffer args)))))
+          (cl-letf (((symbol-function 'make-frame-visible)
+                     (lambda (&optional f) f)))
+            (setq frame (apply #'posframe-show buffer args))))))
     (let ((window (if (frame-live-p frame)
                       (frame-root-window frame)
                     (get-buffer-window buffer t))))
@@ -333,8 +335,7 @@ buffer."
                     (ignore-errors (etaf-focus-within runtime panel-ref)))
                   (with-current-buffer buffer
                     (setq etaf-posframe--theme-ref theme-ref
-                          etaf-posframe--appearance-ref appearance-ref
-                          etaf-posframe--panel-keys-p nil)
+                          etaf-posframe--appearance-ref appearance-ref)
                     (when help-p
                       ;; Repeated `?' inside an open help child frame reuses
                       ;; the current help instead of stacking another frame.

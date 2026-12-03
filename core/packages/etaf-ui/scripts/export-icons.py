@@ -6,10 +6,10 @@ SVG sets export vector SVG plus raster PNG; font sets export PNG rendered
 from the exact installed font.  Also writes an index.html contact sheet.
 
 Usage:
-  python3 etaf-ui/scripts/export-icons.py                 # ~/Desktop/etaf-icons
-  python3 etaf-ui/scripts/export-icons.py --out DIR
-  python3 etaf-ui/scripts/export-icons.py --sets svg,nerd --size 128,256
-  python3 etaf-ui/scripts/export-icons.py --color '#1a1a1a' --clean
+  python3 core/packages/etaf-ui/scripts/export-icons.py                 # ~/Desktop/etaf-icons
+  python3 core/packages/etaf-ui/scripts/export-icons.py --out DIR
+  python3 core/packages/etaf-ui/scripts/export-icons.py --sets svg,nerd --size 128,256
+  python3 core/packages/etaf-ui/scripts/export-icons.py --color '#1a1a1a' --clean
 
 Exit status is non-zero when the registry cannot be read or a set names no
 icon, so the command is usable in a script.
@@ -26,7 +26,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-WORKSPACE = Path(__file__).resolve().parents[2]
+def _find_workspace() -> Path:
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "scripts" / "elisp.py").is_file():
+            return parent
+    return here.parents[min(4, len(here.parents) - 1)]
+
+
+WORKSPACE = _find_workspace()
 ELISP = WORKSPACE / "scripts" / "elisp.py"
 DEFAULT_OUT = Path.home() / "Desktop" / "etaf-icons"
 DEFAULT_SIZES = (128, 256)

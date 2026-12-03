@@ -123,8 +123,8 @@
     (let ((tom-plain (etaf-agenda-tests--plain buffer)))
       (should (string-match-p "同步站会" tom-plain))
       (should (string-match-p "15:00" tom-plain)))
-    ;; Back to today with `t'
-    (etaf-agenda-tests--keys buffer "t")
+    ;; Back to today with `T'
+    (etaf-agenda-tests--keys buffer "T")
     (should (etaf-agenda-tests--has-p buffer "设计评审"))))
 
 ;;; ---------------------------------------------------------------------------
@@ -132,7 +132,7 @@
 ;;; ---------------------------------------------------------------------------
 
 (ert-deftest etaf-agenda-tests-j-k-navigation-and-page-digits ()
-  "j/k step through rows and digits 1..6 always switch views without hijacking."
+  "j/k step through rows and M-1..M-6 switch views while freeing bare 1..9 for task rows."
   (etaf-agenda-tests--with-app
     (etaf-agenda-capture "第一条任务")
     (etaf-agenda-capture "第二条任务")
@@ -146,18 +146,18 @@
       (should line2)
       (should (string-match-p "已完成" line2))
       (should-not (string-match-p "已完成" line1)))
-    ;; Digits 1..6 switch views even while a row is selected
-    (etaf-agenda-tests--keys buffer "2")
+    ;; M-1..M-6 switch views cleanly while freeing bare 1..9 for task rows
+    (etaf-agenda-tests--keys buffer (kbd "M-2"))
     (should (etaf-agenda-tests--has-p buffer "月视图"))
-    (etaf-agenda-tests--keys buffer "3")
+    (etaf-agenda-tests--keys buffer (kbd "M-3"))
     (should (etaf-agenda-tests--has-p buffer "时间"))
-    (etaf-agenda-tests--keys buffer "4")
+    (etaf-agenda-tests--keys buffer (kbd "M-4"))
     (should (etaf-agenda-tests--has-p buffer "项目"))
-    (etaf-agenda-tests--keys buffer "5")
+    (etaf-agenda-tests--keys buffer (kbd "M-5"))
     (should (etaf-agenda-tests--has-p buffer "习惯"))
-    (etaf-agenda-tests--keys buffer "6")
+    (etaf-agenda-tests--keys buffer (kbd "M-6"))
     (should (etaf-agenda-tests--has-p buffer "月度回顾"))
-    (etaf-agenda-tests--keys buffer "1")
+    (etaf-agenda-tests--keys buffer (kbd "M-1"))
     (should (etaf-agenda-tests--has-p buffer "第一条任务"))))
 
 (ert-deftest etaf-agenda-tests-inline-capture-works-across-pages ()
@@ -376,7 +376,7 @@
       (should (string-match-p "整理周报草稿" plain))
       (should-not (string-match-p "当天的排期" plain)))
     ;; Toggle to 7-column Week Calendar Grid
-    (etaf-agenda-tests--keys buffer "w")
+    (etaf-agenda-tests--keys buffer "W")
     (let ((week-plain (etaf-agenda-tests--plain buffer)))
       (should (string-match-p "‹上周" week-plain))
       (should (string-match-p "本周" week-plain))
@@ -385,12 +385,12 @@
       (should (string-match-p "\\[/\\]切周" week-plain))
       (should (string-match-p "团队周会" week-plain))
       (should (string-match-p "整理周报草稿" week-plain)))
-    ;; In Week mode [ / ] shift by week cleanly, and t returns to today
+    ;; In Week mode [ / ] shift by week cleanly, and T returns to today
     (etaf-agenda-tests--keys buffer "[")
-    (etaf-agenda-tests--keys buffer "t")
+    (etaf-agenda-tests--keys buffer "T")
     (should (etaf-agenda-tests--has-p buffer "团队周会"))
     ;; Toggle to 12-month Year Grid
-    (etaf-agenda-tests--keys buffer "w")
+    (etaf-agenda-tests--keys buffer "W")
     (let ((year-plain (etaf-agenda-tests--plain buffer)))
       (should (string-match-p "‹上年" year-plain))
       (should (string-match-p "本年" year-plain))
@@ -401,17 +401,17 @@
       (should (string-match-p "7月" year-plain))
       (should (string-match-p "12月" year-plain))
       (should (string-match-p "团队周会" year-plain)))
-    ;; In Year mode [ / ] shift by year cleanly, and t returns to current year
+    ;; In Year mode [ / ] shift by year cleanly, and T returns to current year
     (let ((cur-year (format-time-string "%Y 年" (current-time)))
           (prev-year (format "%d 年" (1- (string-to-number (format-time-string "%Y" (current-time)))))))
       (etaf-agenda-tests--keys buffer "[")
       (should (etaf-agenda-tests--has-p buffer prev-year))
-      (etaf-agenda-tests--keys buffer "t")
+      (etaf-agenda-tests--keys buffer "T")
       (should (etaf-agenda-tests--has-p buffer cur-year)))
     ;; Cycle back to Month view and shift month cleanly
-    (etaf-agenda-tests--keys buffer "w")
+    (etaf-agenda-tests--keys buffer "W")
     (etaf-agenda-tests--keys buffer "[")
-    (etaf-agenda-tests--keys buffer "t")
+    (etaf-agenda-tests--keys buffer "T")
     (should (etaf-agenda-tests--has-p buffer "团队周会"))))
 
 (ert-deftest etaf-agenda-tests-list-grouping-and-done-state ()
@@ -782,7 +782,7 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
         (should (= m-ev-before m-ev-after)))
       (etaf-agenda-tests--keys buffer "h")
       ;; Switch to Week mode
-      (etaf-agenda-tests--keys buffer "w")
+      (etaf-agenda-tests--keys buffer "W")
       (let ((w-year-btn (etaf-agenda-tests--rendered-x-of buffer "年视图"))
             (w-step (etaf-agenda-tests--rendered-x-of buffer "‹ 上周"))
             (w-mid (etaf-agenda-tests--rendered-x-of buffer "本周"))
@@ -797,7 +797,7 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
           (should (= w-ev-before w-ev-after)))
         (etaf-agenda-tests--keys buffer "h"))
       ;; Switch to Year mode
-      (etaf-agenda-tests--keys buffer "w")
+      (etaf-agenda-tests--keys buffer "W")
       (let ((y-year-btn (etaf-agenda-tests--rendered-x-of buffer "年视图"))
             (y-step (etaf-agenda-tests--rendered-x-of buffer "‹ 上年"))
             (y-mid (etaf-agenda-tests--rendered-x-of buffer "本年"))
@@ -865,8 +865,8 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
             (etaf-agenda-tests--keys buffer "x")
             (etaf-agenda-view-calendar)
             ;; Switch Month -> Week -> Year
-            (etaf-agenda-tests--keys buffer "w")
-            (etaf-agenda-tests--keys buffer "w")
+            (etaf-agenda-tests--keys buffer "W")
+            (etaf-agenda-tests--keys buffer "W")
             (let* ((plain (etaf-agenda-tests--plain buffer))
                    (info-fg (etaf-agenda-tests--fg-at buffer "日程 · 0"))
                    (dim-fg (etaf-agenda-tests--fg-at buffer "无排定日程"))
@@ -941,9 +941,9 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
                       (should (etaf-agenda-tests--has-p buffer "☰")))
                     (etaf-agenda-view-calendar)
                     (should (<= (etaf-agenda-tests--max-rendered-line-width buffer) vw))
-                    (etaf-agenda-tests--keys buffer "w")
+                    (etaf-agenda-tests--keys buffer "W")
                     (should (<= (etaf-agenda-tests--max-rendered-line-width buffer) vw))
-                    (etaf-agenda-tests--keys buffer "w")
+                    (etaf-agenda-tests--keys buffer "W")
                     (should (<= (etaf-agenda-tests--max-rendered-line-width buffer) vw))
                     (should (etaf-agenda-tests--has-p buffer "1 月"))
                     (when (eq tier 'wide)
@@ -954,6 +954,33 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
                 (when (buffer-live-p buffer)
                   (with-current-buffer buffer (etaf-agenda-close)))))
           (ignore-errors (delete-file file)))))))
+
+(ert-deftest etaf-agenda-tests-progressive-wtr-and-layer3-actions ()
+  "Unified w/t/r direct regions and 1-9 Layer 3 task action strip work cleanly."
+  (etaf-agenda-tests--with-app
+    (etaf-agenda-capture "校验动作条任务一")
+    (etaf-agenda-capture "校验动作条任务二")
+    (with-current-buffer buffer
+      (let ((rt (etaf-runtime-for-buffer buffer)))
+        ;; `t' jumps directly to main region and exposes 1..9 task numbers.
+        (etaf-agenda-tests--keys buffer "t")
+        (let ((snap (etaf-key-cues-snapshot rt)))
+          (should (eq (plist-get snap :active-region) 'main))
+          (should (>= (length (plist-get snap :numbers)) 2)))
+        ;; Pressing `1' opens Layer 3 inline action strip under first task.
+        (etaf-agenda-tests--keys buffer "1")
+        (should (etaf-item-actions-active-target rt))
+        (should (etaf-agenda-tests--has-p buffer "ESC 返回"))
+        (should (etaf-agenda-tests--has-p buffer "迁移"))
+        ;; Pressing `1' inside Layer 3 toggles completion and closes strip.
+        (etaf-agenda-tests--keys buffer "1")
+        (should-not (etaf-item-actions-active-target rt))
+        (should (etaf-agenda-tests--has-p buffer "已完成"))
+        ;; `w' switches directly to left sidebar and `r' switches to right rail.
+        (etaf-agenda-tests--keys buffer "w")
+        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'sidebar))
+        (etaf-agenda-tests--keys buffer "r")
+        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'rail))))))
 
 (provide 'etaf-agenda-tests)
 ;;; etaf-agenda-tests.el ends here

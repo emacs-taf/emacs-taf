@@ -20,11 +20,6 @@
 
 (defvar etaf-pomodoro-default-minutes)
 
-(defvar etaf-pomodoro-default-minutes 25
-  "Focus length of a session created without :minutes.
-Declared as a defcustom in `etaf-pomodoro.el'; this copy keeps the file
-compilable on its own.")
-
 (defconst etaf-pomodoro--styles '(minimal ring card)
   "Visual styles, in cycling order.")
 
@@ -42,10 +37,10 @@ compilable on its own.")
 
 (cl-defun etaf-pomodoro-create (&key minutes style)
   "Return a new Pomodoro session.
-MINUTES is the focus length, 25 by default.  STYLE is `minimal' (default),
-`ring' or `card'.  The session starts paused; mounting its View through
-`etaf-pomodoro-view' starts the one-second tick, and closing it stops the
-tick."
+MINUTES is the focus length, `etaf-pomodoro-default-minutes' by default.
+STYLE is `minimal' (default), `ring' or `card'.  The session starts paused;
+mounting its View through `etaf-pomodoro-view' starts the one-second tick,
+and closing it stops the tick."
   (let* ((minutes (or minutes etaf-pomodoro-default-minutes))
          (style (or style 'minimal)))
     (unless (and (wholenump minutes) (> minutes 0))

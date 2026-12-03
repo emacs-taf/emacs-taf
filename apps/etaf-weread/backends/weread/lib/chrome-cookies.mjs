@@ -55,19 +55,6 @@ function copyToTemp(dbPath) {
   return tmp;
 }
 
-/** 该 profile 里某域有多少条 cookie（用来看哪个 profile 登录过）。 */
-export function countDomainCookies(dbPath, domain) {
-  const tmp = copyToTemp(dbPath);
-  try {
-    const raw = execFileSync('sqlite3', [tmp, `select count(*) from cookies where host_key like '%${domain}%';`], { encoding: 'utf8' }).trim();
-    return Number(raw || 0);
-  } catch {
-    return 0;
-  } finally {
-    rmSync(path.dirname(tmp), { recursive: true, force: true });
-  }
-}
-
 const keyCache = new Map();
 /** 钥匙串里的 Safe Storage 口令（第一次会弹授权框；之后系统记住）。 */
 export function safeStoragePassword({ service, account }) {
@@ -75,7 +62,7 @@ export function safeStoragePassword({ service, account }) {
     fail('platform', `自动读浏览器 cookie 只有 macOS 上实现了（当前平台 ${currentPlatform()}）`, MANUAL_COOKIE_HINT, { needHuman: true });
   }
   if (keyCache.has(service)) return keyCache.get(service);
-  // 测试/自动化用：跳过钥匙串，直接用给定口令（见 tests/）
+  // 测试/自动化用：跳过钥匙串，直接用给定口令
   const injected = process.env.WEREAD_TEST_SAFE_STORAGE_PASSWORD;
   let password = injected;
   if (!password) {
@@ -101,7 +88,7 @@ export function decryptCookieValue(buf, key) {
   if (head !== 'v10' && head !== 'v11') return buf.toString('utf8');
   const decipher = createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, ' '));
   const plain = Buffer.concat([decipher.update(buf.subarray(3)), decipher.final()]);
-  // Chromium macOS：明文前 32 字节是域哈希；极老版本没有前缀，按可打印性兜底判断。
+  // Chromium macOS：明文前 32 字节是域哈希；长度大于 32 字节时跳过前 32 字节域哈希。
   if (plain.length > 32) return plain.subarray(32).toString('utf8');
   return plain.toString('utf8');
 }

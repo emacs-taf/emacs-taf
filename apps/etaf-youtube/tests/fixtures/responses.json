@@ -799,5 +799,15 @@
   "status": "submitted",
   "committed": null,
   "verified": false
+ },
+ "login": {
+  "ok": true,
+  "protocol": 1,
+  "signed_in": true,
+  "name": "测试用户",
+  "avatar": "https://example.test/avatar.jpg",
+  "handle": "",
+  "source": "fake",
+  "as_of": "2026-01-01T00:00:00Z"
  }
 }

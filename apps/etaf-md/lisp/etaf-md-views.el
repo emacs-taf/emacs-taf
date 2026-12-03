@@ -26,8 +26,6 @@
 (require 'etaf-md-theme)
 (require 'etaf-md-env)
 
-(declare-function etaf-md-locate "etaf-md-model" (session index))
-
 (defconst etaf-md--alert-labels
   '((note . "笔记") (tip . "提示") (important . "重要")
     (warning . "警告") (caution . "小心"))
@@ -191,14 +189,6 @@ Large enough for high-resolution 16:9, 3:2 and 4:3 images and videos to fill
 the full reading column width, while tall portrait frames still stay bounded."
   :type 'natnum
   :group 'etaf-md)
-
-(defun etaf-md--media-grid-for-pixels (pixels max-columns &optional max-rows)
-  "Return the (COLUMNS . ROWS) grid for PIXELS capped by MAX-COLUMNS.
-MAX-ROWS defaults to `etaf-md-media-max-rows'."
-  (let ((cell (etaf-md--cell-metrics)))
-    (etaf-media-fit-grid pixels max-columns (or max-rows etaf-md-media-max-rows)
-                         :cell-width (car cell)
-                         :cell-height (cdr cell))))
 
 (defun etaf-md--media-grid-fit (path max-columns max-rows)
   "Return the (COLUMNS . ROWS) grid for PATH fitted inside MAX-COLUMNS/MAX-ROWS."
@@ -410,9 +400,6 @@ DECLARED-WIDTH/HEIGHT pass declared pixel bounds; MEDIA-OPTS forwards `:poster',
 (declare-function etaf-md--read "etaf-md-model" (session key))
 (declare-function etaf-md--write "etaf-md-model" (session key value))
 (declare-function etaf-video-player-open "etaf-video-player" (&optional source))
-(declare-function etaf-md-outline "etaf-md-model" (session))
-(declare-function etaf-md-locate "etaf-md-model" (session index))
-(declare-function etaf-md--open-url "etaf-md-model" (session url))
 
 (defun etaf-md--inlines-text (inlines)
   "Return INLINES as the plain text they spell.
@@ -703,12 +690,6 @@ ETAF match unchanged siblings in place when blocks are inserted or removed."
                                     :slot slot :cell cell)
                               nil))))
 
-(defun etaf-md--view-blocks (views)
-  "Return keyed block VIEWS stacked inside one column."
-  (etaf-node 'column
-             (list :width 'stretch :cross-align 'center :item-gap '(lh 0))
-             views))
-
 ;;; ---------------------------------------------------------------------------
 ;;; Media rendering
 ;;; ---------------------------------------------------------------------------
@@ -934,7 +915,9 @@ inside the page gutters when the window narrows, without clipping."
              (list :duration dur))
            (when-let* ((sp (plist-get lightbox :start-position)))
              (list :start-position sp))
-          (when (and (eq kind 'video) (display-graphic-p) (not noninteractive))
+          (when (and (eq kind 'video)
+                     (plist-get (etaf-display-capabilities) :pixel-stream)
+                     (not noninteractive))
             (list :audio (not (plist-get current :muted))))
           (when (and (eq kind 'video) (locate-library "etaf-video-player"))
             (list :on-open-player
@@ -944,7 +927,7 @@ inside the page gutters when the window narrows, without clipping."
                       (while (and (frame-live-p frame) (frame-parent frame))
                         (setq frame (frame-parent frame)))
                       (when (and (frame-live-p frame) (not (eq frame (selected-frame))))
-                        (if (display-graphic-p)
+                        (if (plist-get (etaf-display-capabilities frame) :graphic)
                             (select-frame-set-input-focus frame)
                           (select-frame frame))))
                     (require 'etaf-video-player nil t)
@@ -1088,7 +1071,8 @@ unrelated block edits never create spurious damage outside the edited block."
                              :aria-label "Markdown 预览"
                              :help help-text)
                        (when (plist-get session :standalone)
-                         (list :on-direction
+                         (list :region '(:id md-document :label "文档正文" :key "t" :direct t)
+                               :on-direction
                                (lambda (direction)
                                  (pcase direction
                                    ('down

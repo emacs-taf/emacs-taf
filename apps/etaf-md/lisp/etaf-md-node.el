@@ -192,10 +192,6 @@ Its files load after the shipped definitions, in file-name order."
           (setq result (list (cadr rule))))))
     result))
 
-(defun etaf-md--derived-p (type key)
-  "Return non-nil when KEY is a derived attribute of TYPE."
-  (and (etaf-md--declaration (plist-get (etaf-md-node-definition type) :derived) key) t))
-
 (defun etaf-md--parent-declaration (parent node key)
   "Return KEY's declaration for NODE among PARENT's accepted children."
   (let* ((definition (etaf-md-node-definition

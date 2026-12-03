@@ -6,7 +6,7 @@
 
 ;; Central command-first keybinding resolver, conflict firewall, persisted user
 ;; override API, unified two-step prefix dispatcher (`etaf-ext-dispatch') and
-;; fuzzy command palette (`etaf-ext-command-palette') for `etaf-ext'.
+;; `etaf-palette-providers' integration for `etaf-ext'.
 ;;
 ;; Precedence (highest to lowest):
 ;;   1. ETAF framework reserved keys (`ESC', `Tab', `?', `M-g', `C-g', arrows)
@@ -77,12 +77,6 @@
        (integerp (aref ev 0))
        (<= ?\s (aref ev 0) ?~)))
 
-(defun etaf-ext--keys-reserved-p (ev)
-  "Return non-nil when EV's leading event is ETAF framework-reserved."
-  (let ((km (make-sparse-keymap)))
-    (define-key km (vector (aref ev 0)) #'ignore)
-    (and (etaf-keymap-reserved-events km) t)))
-
 (defun etaf-ext--format-binding-name (binding)
   "Return concise human-readable name for keymap BINDING."
   (cond
@@ -130,31 +124,6 @@ ALLOW-PREFIXES is a list of prefix vectors permitted to be prefix keymaps
       hit)))
 
 ;;;; Conflict firewall
-
-(defun etaf-ext--check-runtime-app-conflict (ev runtime)
-  "Return conflict plist when EV collides with RUNTIME's own app/framework keys."
-  (when (and runtime (etaf-runtime-mounted-p runtime))
-    (let ((hdata (ignore-errors (etaf-help-data runtime)))
-          (hit nil))
-      (dolist (group (plist-get hdata :groups))
-        (unless (or hit (eq (plist-get group :kind) 'extension))
-          (let ((source (or (plist-get group :source) "当前应用")))
-            (dolist (entry (plist-get group :entries))
-              (unless hit
-                (let ((eev (or (plist-get entry :events)
-                               (and (stringp (plist-get entry :key))
-                                    (ignore-errors
-                                      (etaf-ext--keys-to-event (plist-get entry :key)))))))
-                  (when (and eev (etaf-ext--keys-overlap-p ev eev))
-                    (setq hit
-                          (list :kind 'app-key
-                                :key (key-description ev)
-                                :owner source
-                                :reason (format "与当前页面「%s」快捷键 %s（%s）冲突"
-                                                source
-                                                (or (plist-get entry :key) (key-description eev))
-                                                (or (plist-get entry :label) "已占用")))))))))))
-      hit)))
 
 (defun etaf-ext--check-minor-mode-conflict (ev runtime)
   "Return conflict plist when EV collides with active minor-mode or emulation maps."
@@ -237,15 +206,11 @@ ALLOW-PREFIXES is a list of prefix vectors permitted to be prefix keymaps
                               k bname))))))
 
 (defun etaf-ext--check-env-conflict (ev runtime &optional check-global-p)
-  "Check EV against reserved keys, RUNTIME app keys, minor modes and globals.
+  "Check EV against ETAF framework/app keys, minor modes and globals.
 When CHECK-GLOBAL-P is nil, skips minor-mode and `global-map' checks (used when
 installing an explicit user override already confirmed by the user)."
-  (or (when (etaf-ext--keys-reserved-p ev)
-        (list :kind 'framework-reserved
-              :key (key-description ev)
-              :owner 'etaf
-              :reason (format "框架保留键 %s，禁止覆盖" (key-description ev))))
-      (etaf-ext--check-runtime-app-conflict ev runtime)
+  (or (etaf-keys-check-conflict
+       ev (and runtime (etaf-runtime-mounted-p runtime) runtime))
       (when check-global-p
         (or (etaf-ext--check-minor-mode-conflict ev runtime)
             (etaf-ext--check-global-conflict ev)))))
@@ -624,7 +589,8 @@ signal `etaf-ext-error'.  Immediately reconciles all mounted ETAF Runtimes."
                 ((eq key :unbound) :unbound)
                 (t
                  (let ((ev (etaf-ext--keys-to-event key)))
-                   (when (etaf-ext--keys-reserved-p ev)
+                   (when (eq (plist-get (etaf-keys-check-conflict ev) :kind)
+                             'framework-reserved)
                      (signal 'etaf-ext-error
                              (list "Cannot bind framework-reserved key"
                                    (key-description ev))))
@@ -722,7 +688,8 @@ ROWS is a list of `(KEY-STR ICON TONE LABEL META ON-PRESS)'."
                               :align-items 'center :gap '((lh 0) (ch 1))
                               :padding '((lh 0) (ch 1)))
                         (when on-press
-                          (list :pointer 'hand
+                          (list :tab-index 0
+                                :pointer 'hand
                                 :hover-style (list :background-color hover)
                                 :on-press on-press)))
                        (list
@@ -794,23 +761,22 @@ ROWS is a list of `(KEY-STR ICON TONE LABEL META ON-PRESS)'."
       (define-key map (kbd "DEL") back-fn)
       (define-key map (kbd "<backspace>") back-fn)
       (define-key map (kbd "q") quit-fn)
-      (define-key map [escape] quit-fn)
-      (define-key map (kbd "C-g") quit-fn))
+      (define-key map [escape] quit-fn))
     (etaf-ext--dispatch-show-popup
      (format "%s [%s]" (etaf-ext--spec-name spec) ext-pfx)
      (nreverse rows)
      "按键直接执行 · DEL 返回扩展列表 · Esc 取消")
-    (set-transient-map
-     map nil
-     (lambda ()
-       (when (eql etaf-ext--dispatch-gen gen)
-         (etaf-ext--dispatch-hide))))))
+    (etaf-transient-begin
+     map
+     :on-exit (lambda ()
+                (when (eql etaf-ext--dispatch-gen gen)
+                  (etaf-ext--dispatch-hide))))))
 
 (defun etaf-ext-dispatch (&optional runtime)
   "Open the unified two-step ETAF extension key dispatcher for RUNTIME.
 Pressing an extension prefix letter executes immediately when the extension has
 one command, or opens its subcommand level when it has multiple commands.
-Press `/' for `etaf-ext-command-palette', `M' for `etaf-ext-manage-popup',
+Press `/' for `etaf-palette', `M' for `etaf-ext-manage-popup',
 or `P' to toggle Pure Mode."
   (interactive)
   (let ((rt (etaf-ext--keys-target-runtime runtime)))
@@ -860,7 +826,7 @@ or `P' to toggle Pure Mode."
                           (interactive)
                           (cl-incf etaf-ext--dispatch-gen)
                           (etaf-ext--dispatch-hide)
-                          (etaf-ext-command-palette rt)))
+                          (etaf-palette rt)))
             (manage-fn (lambda ()
                          (interactive)
                          (cl-incf etaf-ext--dispatch-gen)
@@ -879,53 +845,42 @@ or `P' to toggle Pure Mode."
         (define-key map (kbd "M") manage-fn)
         (define-key map (kbd "P") pure-fn)
         (define-key map (kbd "q") quit-fn)
-        (define-key map [escape] quit-fn)
-        (define-key map (kbd "C-g") quit-fn))
+        (define-key map [escape] quit-fn))
       (etaf-ext--dispatch-show-popup
        "ETAF 扩展命令分发"
        (nreverse rows)
        "/ 命令面板 · M 扩展中心 · P 纯净模式 · Esc 取消")
-      (set-transient-map
-       map nil
-       (lambda ()
-         (when (eql etaf-ext--dispatch-gen gen)
-           (etaf-ext--dispatch-hide)))))))
+      (etaf-transient-begin
+       map
+       :on-exit (lambda ()
+                  (when (eql etaf-ext--dispatch-gen gen)
+                    (etaf-ext--dispatch-hide)))))))
 
-;;;; Unified Fuzzy Command Palette (`etaf-ext-command-palette')
+;;;; Unified Command Palette provider (`etaf-palette-providers')
 
-(defun etaf-ext-command-palette (&optional runtime)
-  "Search and execute any available ETAF extension command for RUNTIME."
-  (interactive)
-  (let ((rt (etaf-ext--keys-target-runtime runtime)))
-    (unless (and rt (etaf-runtime-mounted-p rt))
-      (user-error "当前没有挂载的 ETAF 页面"))
-    (when (gethash rt etaf-ext--pure-runtimes)
-      (user-error "当前页面处于纯净模式，请先退出纯净模式"))
-    (let* ((bindings (cl-remove-if
-                      (lambda (r) (eq (plist-get r :status) 'disabled))
-                      (etaf-ext-command-bindings rt)))
-           (table nil))
-      (unless bindings
-        (user-error "当前页面没有可用的扩展命令"))
-      (dolist (rec bindings)
-        (let* ((eid (plist-get rec :ext-id))
-               (cid (plist-get rec :cmd-id))
-               (spec (gethash eid etaf-ext--registry))
-               (icon (or (etaf-ext--spec-icon spec) "·"))
-               (key-hint (or (plist-get rec :effective-key)
-                             (plist-get rec :dispatch-key)
-                             "未绑定"))
-               (label (format "[%s] %s · %s  [%s]"
-                              icon
-                              (plist-get rec :ext-name)
-                              (plist-get rec :label)
-                              key-hint)))
-          (push (cons label (cons eid cid)) table)))
-      (setq table (nreverse table))
-      (let* ((choice (completing-read "ETAF 扩展命令: " table nil t))
-             (pair (cdr (assoc choice table))))
-        (when pair
-          (etaf-ext-run-command (car pair) (cdr pair) rt))))))
+(defun etaf-ext--palette-provider (runtime)
+  "Supply available ETAF extension commands for RUNTIME to `etaf-palette'."
+  (when (and (bound-and-true-p etaf-ext-mode)
+             runtime
+             (etaf-runtime-mounted-p runtime)
+             (not (gethash runtime etaf-ext--pure-runtimes)))
+    (let (items)
+      (dolist (rec (etaf-ext-command-bindings runtime))
+        (unless (eq (plist-get rec :status) 'disabled)
+          (let* ((eid (plist-get rec :ext-id))
+                 (cid (plist-get rec :cmd-id))
+                 (key-hint (or (plist-get rec :effective-key)
+                               (plist-get rec :dispatch-key)
+                               "扩展命令"))
+                 (label (format "[扩展] %s · %s"
+                                (plist-get rec :ext-name)
+                                (plist-get rec :label))))
+            (push (list label key-hint
+                        (lambda () (etaf-ext-run-command eid cid runtime)))
+                  items))))
+      (nreverse items))))
+
+(add-hook 'etaf-palette-providers #'etaf-ext--palette-provider)
 
 (provide 'etaf-ext-keys)
 ;;; etaf-ext-keys.el ends here

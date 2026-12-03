@@ -29,8 +29,9 @@ seconds until an event's TIME arrives, so edge timing is deterministic."
     ('right (cons (1- width) (/ height 2)))))
 
 (defmacro ebox-drag-test-with-target (keymap &rest body)
-  "Mount a TARGET with KEYMAP and run BODY with window, width and height.
-BODY can call `ebox-drag-test-press' and `ebox-drag-test-release'."
+  "Mount a TARGET with KEYMAP and run BODY with drag test bindings.
+BODY sees `window', `width', `height', `position', `command', `press',
+`move' and `release'."
   (declare (indent 1))
   `(let ((buffer (generate-new-buffer " *ebox-drag-test*")))
      (unwind-protect
@@ -378,5 +379,37 @@ BODY can call `ebox-drag-test-press' and `ebox-drag-test-release'."
               (funcall command press))
             (should (= activated 0))))
       (when (buffer-live-p other-buf) (kill-buffer other-buf)))))
+
+(ert-deftest ebox-press-ignores-same-frame-focus-bookkeeping-events ()
+  "Same-frame `switch-frame', `focus-in' and `help-echo' do not cancel a click."
+  (let ((activated 0))
+    (ebox-drag-test-with-target
+        (ebox-keymap-create
+         :activate (lambda () (setq activated (1+ activated))))
+      (let* ((frame (window-frame window))
+             (unread-command-events
+              (list (list 'switch-frame frame)
+                    (list 'focus-in)
+                    (list 'help-echo)
+                    (funcall release '(4 . 4)))))
+        (funcall command press)
+        (should (= activated 1))
+        (should (null unread-command-events))))))
+
+(ert-deftest ebox-drag-ignores-same-frame-switch-frame ()
+  "Same-frame `switch-frame' mid-drag keeps tracking until release."
+  (let (phases)
+    (ebox-drag-test-with-target
+        (ebox-keymap-create
+         :drag (lambda (gesture) (push (plist-get gesture :phase) phases)))
+      (let* ((frame (window-frame window))
+             (unread-command-events
+              (list (list 'switch-frame frame)
+                    (funcall move '(6 . 5))
+                    (list 'focus-in)
+                    (funcall release '(6 . 5)))))
+        (funcall command press)
+        (should (equal (nreverse phases) '(start move end)))
+        (should (null unread-command-events))))))
 
 ;;; ebox-drag-tests.el ends here

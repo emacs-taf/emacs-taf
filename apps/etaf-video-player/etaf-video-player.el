@@ -12,7 +12,8 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-video-player) after adding this
-;; repository and the ETAF and Ebox roots to `load-path'.  The player opens on
+;; repository and the ETAF, ETAF Media, ETAF UI, ETAF DB, Ebox and ECSS roots
+;; to `load-path'.  The player opens on
 ;; a clean Welcome / Continue Watching home screen when called with no source
 ;; and plays local videos, directories, `.m3u'/`.m3u8' playlists, or HTTP(S)
 ;; streams (including yt-dlp URLs on libmpv) inside an ETAF buffer.  Powered by
@@ -284,7 +285,7 @@
 ;; Column limit applied while the render mode is `color', default 32.
 ;;
 ;; Variable: etaf-video-player-grid-presets
-;; Canvas widths reached by the `1' to `4' keys.
+;; Canvas widths reached by the `M-1' to `M-4' keys.
 ;;
 ;; Variable: etaf-video-player-volume
 ;; Initial audio volume for new players, from 0 to 100.
@@ -325,14 +326,14 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     (list :required
           (list (list "ffmpeg (or libmpv native backend)"
                       (or mpv-ok (and (executable-find etaf-video-ffmpeg-program) t))
-                      "Install ffmpeg, or install libmpv and run M-x etaf-install-native (select etaf)."))
+                      "Install ffmpeg, or install libmpv and run M-x etaf-install-native (select etaf-media)."))
           :optional
           (list (list "libmpv native engine (multi-track, ASS/dual subs, filters, hwdec)"
                       mpv-ok
-                      "Install libmpv (brew install mpv / apt install libmpv2) and run M-x etaf-install-native (select etaf).")
-                (list "Native hardware GPU video layer (zero-copy overlay)"
+                      "Install libmpv (brew install mpv / apt install libmpv2) and run M-x etaf-install-native (select etaf-media).")
+                (list "Native hardware GPU video layer (Metal / Direct3D 11 / Vulkan)"
                       gpu-ok
-                      "Run in GUI Emacs on macOS with libmpv and etaf-video-mpv native module v2 (M-x etaf-install-native) for ~5% CPU playback.")
+                      "Run in GUI Emacs on macOS, Windows or Linux with libmpv, egfx-core and etaf-video-mpv (M-x etaf-install-native) for low-CPU GPU playback.")
                 (list "ffprobe (metadata and chapters fallback)"
                       (and (executable-find etaf-video-ffprobe-program) t)
                       "Optional: install ffprobe (ships with ffmpeg) or set `etaf-video-ffprobe-program'.")

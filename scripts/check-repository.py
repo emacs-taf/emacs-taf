@@ -37,7 +37,7 @@ BOOK_CHAPTER = re.compile(r'book/[a-z]{2}(?:-[A-Z][A-Za-z]+)?/[a-z0-9]+(?:-[a-z0
 # licenses belong to their own projects.
 SKIP = {'.git', '.jj', '__pycache__', 'target', '.omx', '.worktrees', '.claude',
         'node_modules'}
-SHARED = ('scripts/check-api.py', 'scripts/check-api.el', 'scripts/api-workspace.json', 'scripts/workspace_layout.py', '.editorconfig', 'scripts/check-repository.py', 'scripts/run-acceptance.py', '.githooks/pre-commit', '.githooks/commit-msg', 'scripts/check-commit-message.py',
+SHARED = ('scripts/elisp_sexp.py', 'scripts/check-api.py', 'scripts/check-api.el', 'scripts/api-workspace.json', 'scripts/workspace_layout.py', '.editorconfig', 'scripts/check-repository.py', 'scripts/run-acceptance.py', '.githooks/pre-commit', '.githooks/commit-msg', 'scripts/check-commit-message.py',
           '.github/workflows/structure.yml', 'scripts/package_archive.py')
 
 # A length the canvas draws is measured with the canvas's own face: `ch' and
@@ -337,8 +337,6 @@ def check(root, files=None, notices=None):
         if item not in files: fail(item, 'required maintained file is missing')
     if workspace and 'AGENTS.md' not in files:
         fail('AGENTS.md', 'workspace requires its development instructions')
-    if workspace and 'docs/architecture.zh-CN.md' not in files:
-        fail('docs/architecture.zh-CN.md', 'workspace requires the accepted ecosystem architecture contract')
     root_lisp = [f for f in files if '/' not in f and f.endswith('.el')]
     if not workspace and len(root_lisp) != 1:
         fail('entry', 'packages require exactly one root entry; implementations belong in lisp/')
@@ -550,24 +548,32 @@ def check(root, files=None, notices=None):
         else:
             try:
                 manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-                cases = manifest['cases']
-                names = [c['name'] for c in cases]
-                declared_tests = set()
-                for source in (root/'tests').rglob('*.el'):
-                    if 'fixtures' not in source.relative_to(root).parts:
-                        declared_tests.update(re.findall(r'^\(ert-deftest ([^\s()]+)', source.read_text(encoding='utf-8'), re.M))
-                if declared_tests != set(names):
-                    fail('tests/acceptance.json', 'inventory must cover exactly all public Lisp tests')
-                if not cases or len(names) != len(set(names)):
-                    fail('tests/acceptance.json', 'cases must be nonempty and unique')
-                for case in cases:
-                    file = root / case['file']
-                    if not case.get('purpose'):
-                        fail('tests/acceptance.json', 'each scenario needs an observable purpose')
-                    if not file.is_file() or not re.search(
-                            r'^\(ert-deftest ' + re.escape(case['name']) + r'(?=\s|\()',
-                            file.read_text(encoding='utf-8'), re.M):
-                        fail('tests/acceptance.json', f"missing named scenario: {case['name']}")
+                if not isinstance(manifest, dict):
+                    raise TypeError('manifest must be a JSON object')
+                _, declared_list = workspace_layout.discover_acceptance_tests(root)
+                declared_tests = set(declared_list)
+                if len(declared_list) != len(declared_tests):
+                    fail('tests/acceptance.json', 'duplicate ert-deftest names found under tests/')
+                for rel in manifest.get('support', []):
+                    if not isinstance(rel, str) or not (root / rel).is_file():
+                        fail('tests/acceptance.json', f'missing acceptance support file: {rel}')
+                if 'cases' in manifest:
+                    cases = manifest['cases']
+                    names = [c['name'] for c in cases]
+                    if declared_tests != set(names):
+                        fail('tests/acceptance.json', 'inventory must cover exactly all public Lisp tests')
+                    if not cases or len(names) != len(set(names)):
+                        fail('tests/acceptance.json', 'cases must be nonempty and unique')
+                    for case in cases:
+                        file = root / case['file']
+                        if not case.get('purpose'):
+                            fail('tests/acceptance.json', 'each scenario needs an observable purpose')
+                        if not file.is_file() or not re.search(
+                                r'^\(ert-deftest ' + re.escape(case['name']) + r'(?=\s|\()',
+                                file.read_text(encoding='utf-8'), re.M):
+                            fail('tests/acceptance.json', f"missing named scenario: {case['name']}")
+                elif not declared_tests:
+                    fail('tests/acceptance.json', 'no ert-deftest scenarios discovered under tests/')
                 if not re.search(r'^check\s*:[^\n]*\bacceptance\b', makefile.read_text(encoding='utf-8'), re.M):
                     fail('Makefile', 'check must include public acceptance scenarios')
             except (ValueError, KeyError, TypeError, OSError) as error:

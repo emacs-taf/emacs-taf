@@ -166,9 +166,9 @@ Each split then allocates two pane rectangles and an inner gap, with a minimum
 horizontal gap target sufficient for the three-pixel divider. An undersized
 subtree reduces gaps and pane sizes while reserving space for its descendant
 panes where the canvas permits. The same partition feeds window geometry and
-the reusable ETAF UI splitter's `:overlay-rect`; three-pixel or one-row handles
-are centered inside their allocated gaps, shrink with the gap and disappear
-when it reaches zero. Nested dividers render as separate canvas overlays, each
+`etaf-desktop`'s `etaf-splitter` (`lisp/etaf-desktop-shell.el`) `:overlay-rect`;
+three-pixel or one-row handles are centered inside their allocated gaps, shrink
+with the gap and disappear when it reaches zero. Nested dividers render as
 limited to its subtree. Monocle computes its inset from the largest leaf
 minimums on each axis because retained splits consume no space in that mode.
 Spacing changes refresh the active workspace through the existing layout
@@ -181,7 +181,7 @@ refresh retains existing ratios; membership additions rebuild the stack while
 preserving the master width ratio.
 
 Divider rectangles, content and visibility are retained reactive sources;
-orientation is a scalar ETAF UI Component prop. Adding a divider or changing
+orientation is a scalar `etaf-splitter` Component prop. Adding a divider or changing
 an existing path's orientation republishes the shell in the same batch as
 its allocated geometry, so labels and pointer semantics describe the new axis.
 Ordinary ratio changes keep the existing presentation and update its sources.

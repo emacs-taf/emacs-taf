@@ -146,7 +146,7 @@ A client is a function of `(REQUEST CALLBACK)`; it answers through
 `etaf-weread-client-call`'s protocol (`(:ok DATA)` or
 `(:error MESSAGE :hint HINT)`) and may answer synchronously. Requests use
 `:op` `:status`, `:login`, `:logout`, `:shelf`, `:notebook`, `:book`, `:notes`,
-`:search`, `:stats` or `:export`; `docs/architecture.md` describes the data shapes. Bind
+`:search`, `:stats` or `:export`; the docstring of `etaf-weread-client-call` describes the request and reply shapes. Bind
 `etaf-weread-client-factory` to change the backend of every new session, or
 pass `:client` to `etaf-weread-create`. `examples/etaf-weread-demo.el` is a
 complete scripted account in one function.

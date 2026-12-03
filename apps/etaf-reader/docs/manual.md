@@ -75,8 +75,8 @@ From the enclosing workspace, run the maintained keyboard workload with the shar
 
 ```sh
 python3 scripts/performance.py run --mode batch \
-  --load-path etaf-reader \
-  --scenario-file etaf-reader/benchmarks/performance-scenarios.el \
+  --load-path apps/etaf-reader \
+  --scenario-file apps/etaf-reader/benchmarks/performance-scenarios.el \
   --scenario reader.page.styled --sets 3 --samples 30 --warmups 5
 ```
 

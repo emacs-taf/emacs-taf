@@ -149,7 +149,10 @@ of inferring it from block kinds and text lengths."
 (defun etaf-projection (runtime entries &optional source)
   "Return the projection of RUNTIME described by ENTRIES.
 ENTRIES is an alist of (REF . (SOURCE-START . SOURCE-END)), one per Host whose
-painted cells stand for a source range.  Return a vector of runs
+painted cells stand for a source range.  Optional SOURCE, when a string, lets
+Hosts without explicit `:source' text runs align each painted text leaf by
+searching SOURCE in paint order within the Host's range instead of spreading
+the range proportionally over painted bounds.  Return a vector of runs
 \(DISPLAY-BEG DISPLAY-END SOURCE-BEG SOURCE-END) ordered by display position;
 entries that paint nothing, or name a range of zero length, are skipped."
   (let ((buffer (etaf-runtime-buffer runtime))

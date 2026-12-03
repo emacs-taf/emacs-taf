@@ -14,7 +14,8 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-md) after adding this
-;; repository and the ETAF, ETAF UI, Ebox and ECSS roots to `load-path'.  The
+;; repository and the ETAF, ETAF Media, ETAF UI, ETAF Doc, Ebox and ECSS roots
+;; to `load-path'.  The
 ;; previewer renders a local Markdown document as a modern reading view: a
 ;; centered measure with a typographic heading scale, fenced code blocks with
 ;; language tags, blockquotes, nested lists, task list markers, pipe tables,
@@ -193,8 +194,8 @@
 ;; marks the activation handled, and returning nil falls back to the default
 ;; behavior (in-document `#anchor' jump, `browse-url' for remote URLs, or
 ;; opening local files).  ON-MEDIA is an optional function (KIND PATH) called
-;; when media is activated, where KIND is the symbol `image', `animation' or
-;; `video' and PATH is the resolved local path or remote URL; returning non-nil
+;; when media is activated, where KIND is the symbol `image', `animation',
+;; `video' or `audio' and PATH is the resolved local path or remote URL; returning non-nil
 ;; marks the activation handled, and returning nil falls back to the lightbox,
 ;; inline playback or opening the media.  LINK-HOVER controls whether rendered links carry a
 ;; hover background highlight (default t; nil suppresses hover highlights while
@@ -333,7 +334,7 @@
 ;; Both are source in the markdown and crisp SVGs on the page when the
 ;; embedded QuickJS native module (installed automatically by `M-x etaf-install'
 ;; or `M-x etaf-install-native', or built from a source checkout with
-;; `make native-build', combining vendored
+;; `make -C core/packages/etaf-doc native-build', combining vendored
 ;; Obsidian Pele + native CoreText/Pango text measurement and MathJax
 ;; TeX-to-SVG, inspired by LuciusChen/pele.el) is available.  A render runs in the
 ;; background and is cached by its source and the page's colours, keeping the

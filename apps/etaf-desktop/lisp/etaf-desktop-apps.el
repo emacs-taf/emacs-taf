@@ -280,10 +280,6 @@ DEFAULT-WINDOW supplies missing values from an app manifest."
       (list default-window))
      (t nil))))
 
-(defun etaf-desktop--window-option (spec key fallback)
-  "Get KEY from SPEC, falling back to FALLBACK when absent."
-  (if (plist-member spec key) (plist-get spec key) fallback))
-
 (defun etaf-desktop--open-instance-windows (desktop instance result app &optional workspace)
   "Open windows described by RESULT for INSTANCE and return their IDs.
 When WORKSPACE is non-nil it fills a missing spec workspace."

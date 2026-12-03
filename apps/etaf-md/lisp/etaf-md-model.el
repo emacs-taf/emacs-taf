@@ -1349,9 +1349,6 @@ A block can change shape together with the block next to it: deleting the
 blank line between two paragraphs makes them one paragraph, so the parse has
 to see them together.")
 
-(defconst etaf-md--fence-regexp "^ *\\(```\\|~~~\\)"
-  "Line start of a code fence in markdown source.")
-
 (defun etaf-md--shared-start (old new)
   "Return how many characters OLD and NEW share from the start."
   (let ((common (min (length old) (length new))))
@@ -1854,7 +1851,6 @@ background, while `auto' returns to the face-derived surfaces."
   (etaf-md--republish session)
   session)
 
-(declare-function etaf-md--current-session "etaf-md-app" ())
 (declare-function etaf-md--preview-command-p "etaf-md-app" (symbol buffer))
 
 (defun etaf-md-cycle-theme (&optional session)
@@ -1906,22 +1902,6 @@ past `etaf-md-width-max' restores automatic wide-table viewport breakout."
         (etaf-md--write session :width-locked nil)))
       (etaf-md--write session :width width))
     width))
-
-(defun etaf-md--fit-width (session)
-  "Set SESSION's reading measure from the window that shows it.
-The stored width is the maximum measure: the column is viewport-relative, so
-a later resize narrows it without changing this value.  The window's own
-measure excludes the gutter the column keeps on each side.  A headless
-session keeps its current width.  Return the width in effect."
-  (let* ((buffer (plist-get session :buffer))
-         (window (and (buffer-live-p buffer) (get-buffer-window buffer t))))
-    (if (window-live-p window)
-        (let ((width (etaf-md--clamp-width
-                      (- (window-body-width window)
-                         (* 2 etaf-md--measure-gutter)))))
-          (etaf-md--write session :width width)
-          width)
-      (etaf-md--read session :width))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Navigation
@@ -2444,7 +2424,7 @@ not clash."
          (frame (and (window-live-p win) (window-frame win)))
          (use-lb (pcase etaf-md-media-lightbox
                    ('t t)
-                   ('auto (display-graphic-p frame))
+                   ('auto (plist-get (etaf-display-capabilities frame) :pixels))
                    (_ nil)))
          (probe (and (stringp path) (etaf-media-probe path :kind kind)))
          (eff-kind (or kind (and probe (plist-get probe :kind)) 'image))

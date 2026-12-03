@@ -101,7 +101,7 @@ make test
 make structure-check
 ```
 
-The package is one root entry, `etaf-pomodoro.el`, with the implementation in `lisp/`, the correctness scenarios in `tests/` and their inventory in `tests/acceptance.json`. Consumers require the root entry and use only the interfaces it declares; unlisted symbols are internal.
+The package is one root entry, `etaf-pomodoro.el`, with the implementation in `lisp/`, auto-discovered `ert-deftest` correctness scenarios in `tests/`, and test runner `load_path`/`support` metadata in `tests/acceptance.json`. Consumers require the root entry and use only the interfaces it declares; unlisted symbols are internal.
 
 ## License
 

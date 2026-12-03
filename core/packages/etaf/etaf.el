@@ -279,8 +279,11 @@
 ;; buffer after ON-FIT, so a fixed viewport height can come from the fitted
 ;; state.  META, when non-nil, supplies a Runtime metadata plist (identifying
 ;; `:app', `:kind', `:uri', `:title' or reactive sources) merged into `:meta'
-;; mount options.  When mounting fails the application closes, the buffer is
-;; killed and the error propagates.  Declare keys with the root Host's `:keys'.
+;; mount options.  RENDERER, when non-nil, selects the rendering backend
+;; (`text', `auto', `gpu', or `gpu-mock') and is merged into `:renderer' mount
+;; options unless MOUNT-OPTIONS already specifies one.  When mounting fails
+;; the application closes, the buffer is killed and the error propagates.
+;; Declare keys with the root Host's `:keys'.
 ;;
 ;; Function: etaf-app-close (&optional buffer-or-name)
 ;;;###autoload (autoload 'etaf-app-close "etaf" nil t)
@@ -303,10 +306,6 @@
 ;; that should reselect an open application instead of reopening it checks
 ;; this first.
 ;;
-;; Hook: etaf-app-change-functions
-;; Abnormal hook run with `(EVENT ID ENTRY)' when the application registry
-;; changes (`register' or `unregister').  Observer errors are isolated.
-;;
 ;; Function: etaf-app-register (id &rest spec)
 ;;;###autoload (autoload 'etaf-app-register "etaf" nil nil)
 ;; Register or update ETAF application manifest ID from keyword plist SPEC.
@@ -317,11 +316,6 @@
 ;; `:capabilities' and `:doctor'.  Function entries accept unloaded symbols so
 ;; autoloaded manifests register with zero startup cost.  Signals
 ;; `etaf-runtime-error' on invalid specs; returns a detached manifest copy.
-;;
-;; Macro: etaf-app-define (id &rest spec)
-;;;###autoload (autoload 'etaf-app-define "etaf" nil nil 'macro)
-;; Declaratively register ETAF application ID with keyword manifest SPEC.
-;; Expands to `(etaf-app-register 'ID SPEC...)'.
 ;;
 ;; Function: etaf-app-unregister (id)
 ;;;###autoload (autoload 'etaf-app-unregister "etaf" nil nil)
@@ -338,13 +332,6 @@
 ;; optionally filtered by HOST (`buffer', `desktop', `panel' or `pip') and/or
 ;; CATEGORY (`media', `reading', `productivity', `communication', `game',
 ;; `system', `utility' or `other').
-;;
-;; Function: etaf-app-launch (id)
-;;;###autoload (autoload 'etaf-app-launch "etaf" nil t)
-;; Launch registered ETAF application ID in a standalone buffer.  Loads
-;; `:feature' lazily when needed, invokes `:open' when declared, or mounts
-;; `:session' through `etaf-app-open'.  Interactively prompts among registered
-;; applications.
 ;;
 ;; Function: etaf-pip-open (id view &key title parent (size 'medium) (corner 'bottom-right) theme on-return on-close on-resize on-size-change on-corner-change)
 ;;;###autoload (autoload 'etaf-pip-open "etaf" nil nil)
@@ -785,28 +772,26 @@
 ;; CAPABILITIES is a plist.  `:load' is required and receives QUERY, PAGE, and
 ;; PAGE-SIZE.  It must return a plist containing at least `:items', and may return
 ;; `:total', `:page', and `:page-size'.  `:mutate' is optional and receives
-;; OPERATION and PAYLOAD.  An optional `:mutate-v2' capability has the same
-;; arguments but may return a tagged commit-certainty outcome; it is additive and
-;; never changes the v1 callback.  An optional `:mutate-batch' capability
-;; receives a list of (OPERATION PAYLOAD) pairs and returns one result per pair;
-;; a transactional backend turns the list into one atomic write and
-;; `etaf-data-mutate-many' reconciles the Controller once for the batch.
-;; `:dispose' is optional and runs when the owning
-;; controller stops.  `:item-key' optionally returns stable selection identity
-;; for one item.  `:provider' may name the source in observation reports and
-;; defaults to `data'.
+;; OPERATION and PAYLOAD; it may return either a plain result (treated as
+;; committed) or a tagged commit-certainty outcome plist carrying `:certainty'
+;; (`committed', `rolled-back' or `external-unknown'), `:result' for committed
+;; writes, and `:error' condition data for rolled-back writes.  An optional
+;; `:mutate-batch' capability receives a list of (OPERATION PAYLOAD) pairs and
+;; returns one result per pair; a transactional backend turns the list into one
+;; atomic write and `etaf-data-mutate-many' reconciles the Controller once for
+;; the batch.  `:dispose' is optional and runs when the owning controller stops.
+;; `:item-key' optionally returns stable selection identity for one item.
+;; `:provider' may name the source in observation reports and defaults to `data'.
 ;; Load and mutation callbacks may instead return `etaf-async'; resolve with the
-;; ordinary result and reject with condition data.  A v2 result has :certainty
-;; committed/rolled-back/external-unknown, :result for committed, and :error
-;; condition data for rolled-back.  A v1 normal return means committed.
+;; ordinary result or certainty outcome and reject with condition data.
 ;; A rejection, cancellation or timeout leaves external write certainty unknown.
 ;; Each Controller owns its source disposal; use separate source lifecycles for
 ;; independent Controllers.
 ;;
 ;; Function: etaf-data-source-capabilities (source)
 ;;;###autoload (autoload 'etaf-data-source-capabilities "etaf" nil nil)
-;; Return a fresh plist of SOURCE's supported :load, :mutate, :mutate-v2,
-;; :mutate-batch, :dispose, :item-key, :provider and :name entries when present.
+;; Return a fresh plist of SOURCE's supported :load, :mutate, :mutate-batch,
+;; :dispose, :item-key, :provider and :name entries when present.
 ;; Callbacks
 ;; and metadata retain identity; replacing entries leaves SOURCE unchanged.
 ;; Use to compose an adapter with etaf-data-source without inspecting private
@@ -1106,14 +1091,15 @@
 ;;
 ;; Function: etaf-palette (&optional runtime)
 ;;;###autoload (autoload 'etaf-palette "etaf" nil t)
-;; Choose and run a command or control of mounted RUNTIME by name.
-;; Candidates are the labelled :keys the current focus reaches, Close when an
-;; :on-dismiss Host is in scope, then every focusable control in the current
-;; keyboard scope, named by :aria-label or its painted text.  Choosing a key runs its
-;; command; choosing a control focuses it and dispatches its press.  The
-;; palette is an execution surface reached from `M-x'; `?' opens `etaf-help'
-;; instead so that viewing never runs anything.  An empty palette signals
-;; user-error.
+;; Choose and run a command, region jump, extension action or control of
+;; mounted RUNTIME by name.  Candidates include reachable :keys (with fallback
+;; labels for unlabelled entries and keeping user-unbound entries accessible),
+;; visible region jumps, built-in quick-jump and caret helpers, Close when an
+;; :on-dismiss Host is in scope, focusable controls, and registered
+;; `etaf-palette-providers' outside modal/local boundaries.  Choosing a key
+;; runs its command; choosing a control focuses it and dispatches its press.
+;; Reached via `M-x etaf-palette' or `P' from `etaf-help'.  An empty palette
+;; signals user-error.
 ;;
 ;; Function: etaf-region-focus (region-id &optional runtime)
 ;;;###autoload (autoload 'etaf-region-focus "etaf" nil nil)
@@ -1176,6 +1162,15 @@
 ;; previous scheme stays in effect.  RUNTIME limits the check and defaults
 ;; to the active one.  Return SCHEME.
 ;;
+;; Variable: etaf-key-standard-actions
+;; Alist mapping standard semantic action slot keywords (`:refresh', `:theme',
+;; `:search', `:close') to default key sequences (or nil to unbind).
+;;
+;; Variable: etaf-key-app-overrides
+;; Alist of `(SCOPE . RULES)' letting users remap or unbind ETAF `:keys'
+;; globally (`t') or per `:meta :app' symbol by slot keyword, original key, or
+;; command symbol.
+;;
 ;; Variable: etaf-direction-scheme
 ;; Direction scheme of the key layer: `arrows' (default) or `vim'.
 ;; `arrows' leaves `h', `j', `k' and `l' to the application; `vim' dispatches
@@ -1210,9 +1205,91 @@
 ;; Variable: etaf-key-edit-cancel
 ;; Default cancel-and-restore key sequence in in-place text inputs (`"C-c C-k"').
 ;;
+;; Variable: etaf-key-cue-mode
+;; Dynamic visual key-cue mode: `contextual' (default, calm + transition flash),
+;; `flash' (show briefly on switch only), `always' (learning), or `off'.
+;;
+;; Variable: etaf-key-cue-flash-duration
+;; Seconds transition flash highlights stay active in `contextual' mode (0.5).
+;;
+;; Variable: etaf-key-cue-flash-hold
+;; Seconds cues stay visible after a switch in `flash' mode (1.2).
+;;
+;; Variable: etaf-key-region-direct
+;; When non-nil (default t), regions with `:direct t' bind `:key' directly.
+;;
+;; Variable: etaf-key-number-reuse
+;; When non-nil (default t), reuse `1'..`9' for visible items in active scope.
+;;
+;; Variable: etaf-key-quick-jump
+;; Key sequence activating built-in scoped quick-jump hints (`"M-f"'), or nil.
+;;
+;; Variable: etaf-key-quick-jump-alphabet
+;; Home-row-first alphabet used for prefix-free `etaf-quick-jump' hint codes.
+;;
+;; Variable: etaf-key-caret-toggle
+;; Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c v"'), or nil.
+;;
+;; Variable: etaf-key-focus-echo
+;; When non-nil (default t), display a focused Host's `:help-echo' quietly in the echo area.
+;;
+;; Variable: etaf-key-auto-ascii-on-navigation
+;; When non-nil (default t), switch back to ASCII input when returning to `navigation' state.
+;;
+;; Hook: etaf-key-navigation-enter-hook
+;; Abnormal hook run with `(RUNTIME)' when an ETAF Runtime transitions into `navigation' state.
+;;
 ;; Variable: etaf-palette-providers
 ;; List of functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' contributing
 ;; extra entries (such as extension commands) to `etaf-palette'.
+;;
+;; Function: etaf-key-cues-snapshot (&optional runtime)
+;;;###autoload (autoload 'etaf-key-cues-snapshot "etaf" nil nil)
+;; Return a read-only snapshot plist of dynamic visual key cues for RUNTIME.
+;;
+;; Function: etaf-key-cues-ref (&optional runtime)
+;;;###autoload (autoload 'etaf-key-cues-ref "etaf" nil nil)
+;; Return the reactive `etaf-ref' holding RUNTIME's live key-cue snapshot.
+;;
+;; Function: etaf-key-cues-flash (&optional runtime)
+;;;###autoload (autoload 'etaf-key-cues-flash "etaf" nil t)
+;; Briefly pulse or reveal dynamic visual key cues on mounted RUNTIME.
+;;
+;; Function: etaf-item-actions-open (host-ref &optional runtime)
+;;;###autoload (autoload 'etaf-item-actions-open "etaf" nil nil)
+;; Open Layer 3 `:item-actions' on HOST-REF in RUNTIME, rebinding `1'..`9'.
+;;
+;; Function: etaf-item-actions-close (&optional runtime restore-focus)
+;;;###autoload (autoload 'etaf-item-actions-close "etaf" nil nil)
+;; Close any open Layer 3 item-actions strip on RUNTIME.
+;;
+;; Function: etaf-item-actions-active-target (&optional runtime)
+;;;###autoload (autoload 'etaf-item-actions-active-target "etaf" nil nil)
+;; Return the Host ref owning an active Layer 3 action strip in RUNTIME, or nil.
+;;
+;; Function: etaf-item-actions-trigger (digit &optional runtime)
+;;;###autoload (autoload 'etaf-item-actions-trigger "etaf" nil nil)
+;; Execute action DIGIT (1..9) of RUNTIME's active Layer 3 action strip.
+;;
+;; Function: etaf-quick-jump (&optional region-only runtime)
+;;;###autoload (autoload 'etaf-quick-jump "etaf" nil t)
+;; Show prefix-free quick-jump hints on visible controls in mounted RUNTIME.
+;;
+;; Function: etaf-quick-jump-input (keys &optional runtime)
+;;;###autoload (autoload 'etaf-quick-jump-input "etaf" nil nil)
+;; Feed hint letter string KEYS into RUNTIME's active quick-jump session.
+;;
+;; Function: etaf-quick-jump-cancel (&optional runtime)
+;;;###autoload (autoload 'etaf-quick-jump-cancel "etaf" nil t)
+;; Cancel any active quick-jump hint overlay on mounted RUNTIME.
+;;
+;; Function: etaf-caret-toggle (&optional runtime)
+;;;###autoload (autoload 'etaf-caret-toggle "etaf" nil t)
+;; Toggle pure-keyboard caret reading and text-selection mode on RUNTIME.
+;;
+;; Function: etaf-caret-active-p (&optional runtime)
+;;;###autoload (autoload 'etaf-caret-active-p "etaf" nil nil)
+;; Return non-nil while keyboard caret selection mode is active on RUNTIME.
 ;;
 ;; Function: etaf-keys-effective-bindings (&optional runtime)
 ;;;###autoload (autoload 'etaf-keys-effective-bindings "etaf" nil nil)
@@ -1353,7 +1430,10 @@
 ;; painted position into a source offset and back.  Nothing is computed until
 ;; an application asks: renderings without source ranges pay no cost.  A Host
 ;; whose text wraps contributes one run per painted line, its range split in
-;; proportion to the cells each line owns.
+;; proportion to the cells each line owns.  When optional SOURCE string is
+;; supplied, a Host whose text leaves do not declare explicit `:source' ranges
+;; aligns each painted leaf by locating its text inside SOURCE within the
+;; entry's range before falling back to proportional cell splitting.
 ;;
 ;; Function: etaf-projection-source-offset (projection position)
 ;;;###autoload (autoload 'etaf-projection-source-offset "etaf" nil nil)
@@ -1426,9 +1506,12 @@
 ;; or set to non-nil to hide the cursor on pointer clicks until the next
 ;; keyboard command).  A text input sets its own `cursor-type' while it edits,
 ;; and the caller's cursor state returns on unmount.
-;; OPTIONS may provide `:viewport-width', `:viewport-height', `:observer' and
-;; `:text-selection' (t to enable native Emacs mark and pointer selection); it
-;; is forwarded to `etaf-runtime-mount' when the Runtime is loaded.
+;; OPTIONS may provide `:viewport-width', `:viewport-height', `:observer',
+;; `:text-selection' (t to enable native Emacs mark and pointer selection),
+;; `:meta' (a Runtime metadata plist of static values, refs, computeds or
+;; zero-argument functions), and `:renderer' (`text' or nil by default,
+;; `auto', `gpu', or `gpu-mock' to select the optional `etaf-gpu' paint-target
+;; backend).
 ;;
 ;; Function: etaf-node (tag props children &optional named-slots)
 ;;;###autoload (autoload 'etaf-node "etaf" nil nil)
@@ -2266,9 +2349,8 @@
 ;; Return unified display capability facts for FRAME-OR-RUNTIME as a fresh
 ;; plist (`:tier', `:graphic', `:gpu', `:kitty', `:pixels', `:pixel-stream',
 ;; `:svg', `:child-frame', `:cell-width', `:cell-height', `:ascent',
-;; `:density', `:local').  `:tier' is one of `gpu', `graphic', `kitty', or
-;; `tty'.  Reads inside a mounted Runtime track `etaf-display-metrics'
-;; reactively; calls outside a Runtime inspect the selected frame safely.
+;; `:density', `:local').  Reactive to display changes when read for a mounted
+;; Runtime, and usable outside a Runtime by falling back to the selected frame.
 ;;
 ;; Function: etaf-display-metrics (&optional runtime)
 ;;;###autoload (autoload 'etaf-display-metrics "etaf" nil nil)
@@ -2994,6 +3076,22 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
+(defconst etaf--root
+  (or (catch 'found
+        (dolist (file (list (and load-file-name
+                                 (not (string-suffix-p ".eln" load-file-name))
+                                 load-file-name)
+                            (locate-library "etaf")
+                            buffer-file-name))
+          (when (stringp file)
+            (let ((dir (file-name-directory file)))
+              (when (and dir
+                         (or (file-exists-p (expand-file-name "etaf.el" dir))
+                             (file-exists-p (expand-file-name "etaf.elc" dir))))
+                (throw 'found dir))))))
+      default-directory)
+  "Directory of this package entry, resolved when it is loaded.")
+
 (require 'etaf-view)
 (require 'etaf-measure)
 (require 'etaf-compiler)
@@ -3016,7 +3114,10 @@
 (require 'etaf-list-cache)
 (require 'etaf-events)
 (require 'etaf-keys)
+(require 'etaf-keys-cues)
+(require 'etaf-keys-palette)
 (require 'etaf-regions)
+(require 'etaf-jump)
 (require 'etaf-help)
 (require 'etaf-performance)
 (require 'etaf-viewport)
@@ -3028,12 +3129,62 @@
 (require 'etaf-inspect)
 (require 'etaf-activity)
 
-(autoload 'etaf-animation-example-open "examples/etaf-animation-example" nil t)
-(autoload 'etaf-retained-resize-open "examples/etaf-retained-resize" nil t)
-(autoload 'etaf-resource-example-open "examples/etaf-resource-example" nil t)
-(autoload 'etaf-resource-example-close "examples/etaf-resource-example" nil t)
-(autoload 'etaf-gpu-mvp-open "examples/etaf-gpu-mvp-example" nil t)
-(autoload 'etaf-gpu-mvp-open-text "examples/etaf-gpu-mvp-example" nil t)
+;; Lazy-loading wrappers instead of nested `autoload' forms so cold-start
+;; `M-x' invocations from package.el autoloads never hit chained autoloads.
+(defun etaf--load-example (rel-path sym)
+  "Load example REL-PATH under `etaf--root' and verify SYM is redefined."
+  (let ((before (symbol-function sym)))
+    (load (expand-file-name rel-path etaf--root) nil t)
+    (when (eq (symbol-function sym) before)
+      (error "%s did not redefine %s" rel-path sym))))
+
+(defun etaf-animation-example-open ()
+  "Mount the animation theatre and return its buffer."
+  (interactive)
+  (etaf--load-example "examples/etaf-animation-example" #'etaf-animation-example-open)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-animation-example-open)
+    (etaf-animation-example-open)))
+
+(defun etaf-retained-resize-open (&optional buffer-or-name)
+  "Mount a native fixed-text resize example in BUFFER-OR-NAME."
+  (interactive)
+  (etaf--load-example "examples/etaf-retained-resize" #'etaf-retained-resize-open)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-retained-resize-open)
+    (etaf-retained-resize-open buffer-or-name)))
+
+(defun etaf-resource-example-open ()
+  "Mount the Resource lifecycle example and return its buffer."
+  (interactive)
+  (etaf--load-example "examples/etaf-resource-example" #'etaf-resource-example-open)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-resource-example-open)
+    (etaf-resource-example-open)))
+
+(defun etaf-resource-example-close ()
+  "Unmount and kill the Resource lifecycle example buffer."
+  (interactive)
+  (etaf--load-example "examples/etaf-resource-example" #'etaf-resource-example-close)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-resource-example-close)
+    (etaf-resource-example-close)))
+
+(defun etaf-gpu-mvp-open (&optional renderer)
+  "Open the Pure-ETAF GPU Fusion MVP with RENDERER."
+  (interactive)
+  (etaf--load-example "examples/etaf-gpu-mvp-example" #'etaf-gpu-mvp-open)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-gpu-mvp-open)
+    (etaf-gpu-mvp-open renderer)))
+
+(defun etaf-gpu-mvp-open-text ()
+  "Open the MVP View with the classic Emacs text renderer."
+  (interactive)
+  (etaf--load-example "examples/etaf-gpu-mvp-example" #'etaf-gpu-mvp-open-text)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-gpu-mvp-open-text)
+    (etaf-gpu-mvp-open-text)))
 
 (provide 'etaf)
 ;;; etaf.el ends here

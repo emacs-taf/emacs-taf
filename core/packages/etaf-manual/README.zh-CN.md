@@ -2,15 +2,15 @@
 
 [English](README.md)
 
-《ETAF 参考手册》记录 ETAF 核心包 ecss、ekp、ebox、etaf、etaf-ui 和 etaf-db 的全部公共接口。它仿照《Emacs Lisp 参考手册》，按子系统和对象组织，为每个公共函数、宏、变量、钩子、错误、组件、Host、属性、样式属性和主题 token 各写一个定义条目，并通过概念和公共接口讲清每个子系统怎样工作。手册有英文和简体中文两个版本。
+《ETAF 参考手册》记录九个 ETAF 核心包 ecss、ekp、ebox、etaf、etaf-media、etaf-ui、etaf-doc、etaf-db 和 etaf-posframe 的全部公共接口。它仿照《Emacs Lisp 参考手册》，按子系统和对象组织，为每个公共函数、宏、变量、钩子、错误、组件、Host、属性、样式属性和主题 token 各写一个定义条目，并通过概念和公共接口讲清每个子系统怎样工作。手册有英文和简体中文两个版本。
 
 本仓库包含全书源文件、`etaf-manual` 包和用 ETAF 自身实现的 Emacs 阅读器应用；这个包把全书作为数据读取，供 Emacs 工具和网站构建使用。全书与代码对照检查：签名与包的 Commentary 不符、正文点名了非公共符号、写出的版本号过期、译本与原文结构不一致，或者可运行示例挂载失败时，构建都会失败。
 
-全书已完成：十二个部分共 87 章、附录 A–K、概念索引与符号索引，两种语言齐全。`M-x etaf-manual-open` 可直接在 Emacs 中阅读；同一份源文件也发布成网站 <https://etaf.top>，英文在根路径，中文在 `/zh-cn/` 下。`make site` 生成站点，`make site-publish` 发布。
+全书已完成：13 个部分共 91 章、附录 A–K、概念索引与符号索引，两种语言齐全。`M-x etaf-manual-open` 可直接在 Emacs 中阅读；同一份源文件也发布成网站 <https://etaf.top>，英文在根路径，中文在 `/zh-cn/` 下。`make site` 生成站点，`make site-publish` 发布。
 
 ## 环境要求
 
-Emacs 29.1 或更高版本、ETAF 0.2.2 和 etaf-ui 0.1.3。门禁还会读取 ecss、ekp、ebox、etaf、etaf-ui 和 etaf-db 的检出目录，它们应与本仓库相邻。
+Emacs 29.1 或更高版本、`etaf` 0.3.23、`etaf-ui` 0.3.19、`etaf-doc` 0.1.1 与 Posframe（运行 `make book-check` 检查 `etaf-posframe` 时需要）。门禁还会读取相邻的 `ecss`、`ekp`、`ebox`、`etaf`、`etaf-media`、`etaf-ui`、`etaf-doc`、`etaf-db` 和 `etaf-posframe` 包目录。
 
 ## 使用
 
@@ -49,4 +49,4 @@ Emacs 29.1 或更高版本、ETAF 0.2.2 和 etaf-ui 0.1.3。门禁还会读取 e
 
 ## 开发
 
-克隆后运行 `make setup-hooks`。`make book-check` 运行门禁，`make coverage` 列出每个包已有条目的接口数，`make check` 另外运行结构检查、编译、[tests/acceptance.json](tests/acceptance.json) 中的公共场景、API 边界检查和门禁的工具测试。
+克隆后运行 `make setup-hooks`。`make book-check` 运行门禁，`make coverage` 列出每个包已有条目的接口数，`make check` 另外运行结构检查、编译、从 `tests/*.el` 自动发现的 ERT 验收套件（由 [tests/acceptance.json](tests/acceptance.json) 配置）、API 边界检查和门禁的工具测试。

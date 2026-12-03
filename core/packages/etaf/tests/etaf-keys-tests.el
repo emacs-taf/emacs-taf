@@ -288,7 +288,12 @@
                    (setq offered (all-completions "" collection))
                    (car (member "Settings" offered)))))
         (etaf-palette runtime))
-      (should (equal offered '("Reload" "Save file" "Settings")))
+      (should (member "Reload" offered))
+      (should (member "按键 z" offered))
+      (should (member "快捷跳转标签" offered))
+      (should (member "选字复制模式" offered))
+      (should (member "Save file" offered))
+      (should (member "Settings" offered))
       (should (equal log '(settings)))
       (should (equal (etaf-focused-host-ref runtime) 'gear))
       (cl-letf (((symbol-function 'completing-read)
@@ -744,5 +749,462 @@ distance."
       (execute-kbd-macro (kbd "<escape>"))
       (should cancelled)
       (should (= exited 1)))))
+
+(ert-deftest etaf-keys-progressive-direct-regions-and-number-reuse ()
+  "Direct region keys, viewport-relative 1-9 reuse and validation work end to end."
+  ;; Direct region rejects digit keys (reserved for 1-9 reuse).
+  (should-error
+   (etaf-test-with-mount (_rt (etaf-node 'box '(:region (:id bad :key "1" :direct t)) (list "x")))
+     nil)
+   :type 'etaf-renderer-error)
+  (let ((hits nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (row
+             (column :region '(:id nav :label "导航" :key "g" :direct t :number-mode activate)
+               (box :ref 'n1 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'n1 hits)) "推荐")
+               (box :ref 'n2 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'n2 hits)) "喜欢"))
+             (column :region '(:id list :label "列表" :key "t" :direct t :number-mode activate)
+                     :height '(lh 3) :overflow 'scroll :ref 'scroll-box
+               (box :ref 'r1 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'r1 hits)) "曲目1")
+               (box :ref 'r2 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'r2 hits)) "曲目2")
+               (box :ref 'r3 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'r3 hits)) "曲目3")
+               (box :ref 'r4 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'r4 hits)) "曲目4")
+               (box :ref 'r5 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'r5 hits)) "曲目5")))))
+      (etaf-focus runtime 'n1)
+      ;; 1 key inside active region: `2' activates n2.
+      (etaf-keys-test-press "2")
+      (should (eq (car hits) 'n2))
+      ;; 2 keys across regions: `t' jumps to list, `1' activates first visible row r1.
+      (etaf-keys-test-press "t")
+      (should (eq (etaf-focused-host-ref runtime) 'r1))
+      (let ((snap (etaf-key-cues-snapshot runtime)))
+        (should (eq (plist-get snap :active-region) 'list))
+        (should (plist-get snap :flashing-p))
+        (should (equal (mapcar (lambda (it) (plist-get it :ref))
+                               (plist-get snap :numbers))
+                       '(r1 r2 r3))))
+      ;; Scroll list down by 2 lines -> viewport-relative 1-9 shifts to r3, r4, r5!
+      (etaf-scroll-to runtime 'scroll-box 2)
+      (etaf-keys-test-press "1")
+      (should (eq (car hits) 'r3))
+      (let ((snap2 (etaf-key-cues-snapshot runtime)))
+        (should (equal (mapcar (lambda (it) (plist-get it :ref))
+                               (plist-get snap2 :numbers))
+                       '(r3 r4 r5))))
+      ;; Disabling `etaf-key-region-direct' keeps M-g working while unbinding bare `g'.
+      (let ((etaf-key-region-direct nil))
+        (etaf-key-cues-snapshot runtime)
+        (should (eq (key-binding (kbd "g") t) #'undefined))
+        (should (eq (key-binding (kbd "M-g") t) #'etaf-region-select))))))
+
+(ert-deftest etaf-keys-progressive-layer3-actions-and-dynamic-cues ()
+  "Layer 3 item-actions strip, Escape precedence, cue modes and help stay single-source."
+  (let ((events nil)
+        (outer-dismissed nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :on-dismiss (lambda () (setq outer-dismissed t))
+                   :region '(:id tracks :label "曲目" :key "t" :direct t :number-mode select-actions)
+             (box :ref 'song1 :tab-index 0 :number-item t
+                  :item-actions (list
+                                 (list "播放" (lambda () (push 'play-1 events)))
+                                 (list "收藏" (lambda () (push 'fav-1 events))))
+                  "夜曲")
+             (box :ref 'song2 :tab-index 0 :number-item t
+                  :item-actions (list
+                                 (list "播放" (lambda () (push 'play-2 events)))
+                                 (list "收藏" (lambda () (push 'fav-2 events)) :key "f"))
+                  "稻香"))))
+      (etaf-focus runtime 'song1)
+      ;; Single-source help includes direct region & 1-9 entries.
+      (let ((help-txt (prin1-to-string (etaf-help-data runtime))))
+        (should (string-match-p "t / M-g t" help-txt))
+        (should (string-match-p "当前区 1~9 直达" help-txt)))
+      ;; Pressing `2' in `select-actions' mode opens Layer 3 on song2.
+      (etaf-keys-test-press "2")
+      (should (eq (etaf-item-actions-active-target runtime) 'song2))
+      (let ((snap (etaf-key-cues-snapshot runtime)))
+        (should (eq (plist-get snap :layer3-target) 'song2))
+        (should (null (plist-get snap :numbers)))
+        (should (= (length (plist-get snap :layer3-actions)) 2)))
+      ;; Escape closes Layer 3 FIRST without triggering outer `:on-dismiss'.
+      (etaf-keys-test-press "<escape>")
+      (should (null (etaf-item-actions-active-target runtime)))
+      (should (null outer-dismissed))
+      (should (= (length (plist-get (etaf-key-cues-snapshot runtime) :numbers)) 2))
+      ;; Re-open Layer 3 on song2 and press `2' -> runs 2nd action and closes Layer 3.
+      (etaf-keys-test-press "2")
+      (etaf-keys-test-press "2")
+      (should (eq (car events) 'fav-2))
+      (should (null (etaf-item-actions-active-target runtime)))
+      ;; Cue modes: `off' hides cues, `flash' reveals on `etaf-key-cues-flash'.
+      (let ((etaf-key-cue-mode 'off))
+        (should-not (plist-get (etaf-key-cues-snapshot runtime) :visible-p)))
+      (let ((etaf-key-cue-mode 'flash))
+        (etaf-key-cues-flash runtime)
+        (let ((snap-f (etaf-key-cues-snapshot runtime)))
+          (should (plist-get snap-f :visible-p))
+          (should (plist-get snap-f :flashing-p))))
+      ;; Reactive `etaf-key-cues-ref' reflects live cue state.
+      (should (listp (etaf-value (etaf-key-cues-ref runtime)))))))
+
+(ert-deftest etaf-keys-progressive-polish-shadowing-point-fallback-and-select-flash ()
+  "Shadowed direct keys report notes, unfocused point activates region, M-g flashes."
+  (let ((refreshed nil)
+        (picked nil)
+        (seen-select-snap nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (row :width '(ch 40) :height '(lh 6)
+             (column :ref 'side-box
+                     :region '(:id side :label "侧栏" :key "g" :direct t :number-mode activate)
+               (box :ref 's1 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 's1 picked)) "导航1")
+               (box :ref 's2 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 's2 picked)) "导航2"))
+             (column :ref 'main-box
+                     :region '(:id main :label "正文" :key "m" :direct t :number-mode activate)
+                     :keys (list (list "g" (lambda () (setq refreshed t)) "刷新"))
+               (box :ref 'm1 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'm1 picked)) "条目1")))))
+      ;; Point fallback without explicit focus: placing point inside `side' activates it.
+      (goto-char (car (etaf-host-ref-bounds runtime 's1)))
+      (let ((snap0 (etaf-key-cues-snapshot runtime)))
+        (should (eq (plist-get snap0 :active-region) 'side))
+        (should (equal (mapcar (lambda (it) (plist-get it :ref))
+                               (plist-get snap0 :numbers))
+                       '(s1 s2))))
+      (etaf-keys-test-press "2")
+      (should (eq (car picked) 's2))
+      ;; Jump to `main': local `g' shadows direct region key `g'.
+      (etaf-keys-test-press "m")
+      (etaf-keys-test-press "g")
+      (should refreshed)
+      (let* ((bindings (etaf-keys-effective-bindings runtime))
+             (shadow (cl-find-if (lambda (b)
+                                   (and (eq (plist-get b :kind) 'region-direct)
+                                        (eq (plist-get b :id) 'side)))
+                                 bindings))
+             (help-txt (prin1-to-string (etaf-help-data runtime))))
+        (should shadow)
+        (should (equal (plist-get shadow :shadowed-by) "刷新"))
+        (should (string-match-p "被「刷新」遮蔽" (plist-get shadow :conflict-note)))
+        (should (string-match-p "被「刷新」遮蔽" help-txt)))
+      ;; M-g (`etaf-region-select') lights up `:selecting-region-p' during selection
+      ;; and clears it cleanly upon Escape.
+      (etaf-key-cues-ref runtime)
+      (cl-letf (((symbol-function 'read-key-sequence)
+                 (lambda (&rest _)
+                   (setq seen-select-snap (etaf-key-cues-snapshot runtime))
+                   [escape])))
+        (etaf-region-select runtime))
+      (should (plist-get seen-select-snap :selecting-region-p))
+      (should (plist-get seen-select-snap :flashing-p))
+      (should-not (plist-get (etaf-key-cues-snapshot runtime) :selecting-region-p)))))
+
+(ert-deftest etaf-keys-quick-jump-scoped-hints-and-region-filter ()
+  "Built-in `etaf-quick-jump' labels visible targets in scope, supports region filtering, activates and cleans up."
+  (let ((open (etaf-ref nil))
+        (hits nil))
+    (etaf-test-with-mount
+        (runtime
+         (lambda ()
+           (etaf-view
+             (column :width '(ch 40) :height '(lh 8)
+               (column :region '(:id nav :label "导航" :key "w" :direct t)
+                 (box :ref 'a1 :tab-index 0 :on-press (lambda () (push 'a1 hits)) "入口A")
+                 (box :ref 'a2 :tab-index 0 :on-press (lambda () (push 'a2 hits)) "入口B"))
+               (column :region '(:id main :label "主区" :key "t" :direct t)
+                 (box :ref 'b1 :tab-index 0 :on-press (lambda () (push 'b1 hits)) "正文链接")
+                 ;; Generated-ref control (no explicit :ref) must also label cleanly!
+                 (box :tab-index 0 :on-press (lambda () (push 'anon hits)) "匿名链接"))
+               (column :if (etaf-value open) :focus-scope 'modal
+                       :on-dismiss (lambda () (etaf-set-value open nil))
+                 (box :ref 'm1 :tab-index 0 :on-press (lambda () (push 'm1 hits)) "弹窗确认"))))))
+      (etaf-focus runtime 'a1)
+      ;; Full scope labels all 4 visible controls (including generated-ref control).
+      (let ((badges (etaf-quick-jump nil runtime)))
+        (should (= (length badges) 4))
+        (let ((code-b1 (car (rassq 'b1 badges))))
+          (should (stringp code-b1))
+          (should (eq (etaf-quick-jump-input code-b1 runtime) :activated))
+          (should (eq (car hits) 'b1))
+          (should (eq (etaf-focused-host-ref runtime) 'b1))))
+      ;; Prefix arg restricts hints to the active region (`main' -> `b1' + generated-ref).
+      (let ((reg-badges (etaf-quick-jump t runtime)))
+        (should (= (length reg-badges) 2))
+        (should (eq (etaf-quick-jump-cancel runtime) t)))
+      ;; Modal scope hides background controls and labels only modal controls.
+      (etaf-set-value open t)
+      (etaf-focus runtime 'm1)
+      (let ((modal-badges (etaf-quick-jump nil runtime)))
+        (should (= (length modal-badges) 1))
+        (should (eq (cdar modal-badges) 'm1))
+        (should (eq (etaf-quick-jump-input (caar modal-badges) runtime) :activated))
+        (should (eq (car hits) 'm1))))))
+
+(ert-deftest etaf-keys-caret-mode-selects-copies-and-restores ()
+  "Built-in `etaf-caret-toggle' exposes visible cursor and text selection and restores on exit."
+  (etaf-test-with-mount
+      (runtime
+       (etaf-view
+         (column :width '(ch 36) :height '(lh 4)
+           (box :ref 'btn :tab-index 0 "可选文本行")
+           (text "第二行段落内容"))))
+    (with-current-buffer (etaf-runtime-buffer runtime)
+      (etaf-focus runtime 'btn)
+      (let ((orig-cursor cursor-type)
+            (orig-sel ebox-allow-text-selection))
+        (should-not (etaf-caret-active-p runtime))
+        (should (eq (etaf-caret-toggle runtime) t))
+        (should (etaf-caret-active-p runtime))
+        (should (eq cursor-type 'box))
+        (should (eq ebox-allow-text-selection t))
+        ;; Toggle off restores original cursor-type, selection flag and focus.
+        (should-not (etaf-caret-toggle runtime))
+        (should-not (etaf-caret-active-p runtime))
+        (should (eq cursor-type orig-cursor))
+        (should (eq ebox-allow-text-selection orig-sel))
+        (should (eq (etaf-focused-host-ref runtime) 'btn))))))
+
+(ert-deftest etaf-keys-navigation-enter-hook-and-page-fallback ()
+  "`etaf-key-navigation-enter-hook' runs on leaving editing and `M-n'/`M-p' yield to Host `:keys'."
+  (let ((nav-enters 0)
+        (custom-mn 0))
+    (let ((etaf-key-navigation-enter-hook
+           (list (lambda (_rt) (cl-incf nav-enters))))
+          (etaf-key-auto-ascii-on-navigation nil))
+      (etaf-test-with-mount
+          (runtime
+           (etaf-view
+             (column :width '(ch 36) :height '(lh 5)
+               (box :ref 'plain :tab-index 0 "普通区")
+               (box :ref 'custom :tab-index 0
+                    :keys (list (list "M-n" (lambda () (cl-incf custom-mn)) "自定义下翻"))
+                    "自定义区")
+               (text :ref 'inp :tab-index 0 "输入框"))))
+        (with-current-buffer (etaf-runtime-buffer runtime)
+          (etaf-focus runtime 'plain)
+          ;; Default fallback binds M-n / M-p to container page scrolling.
+          (should (eq (key-binding (kbd "M-n") t) #'ebox-scroll-page-down))
+          (should (eq (key-binding (kbd "M-p") t) #'ebox-scroll-page-up))
+          ;; Host `:keys' cleanly overrides M-n without conflict.
+          (etaf-focus runtime 'custom)
+          (etaf-keys-test-press "M-n")
+          (should (= custom-mn 1))
+          ;; Entering and leaving text editing triggers `etaf-key-navigation-enter-hook'.
+          (let ((before nav-enters)
+                (session (etaf-input-begin runtime 'inp)))
+            (etaf-input-end session)
+            (should (> nav-enters before))))))))
+
+(defun etaf-keys-test--sample-doc-fn ()
+  "重新同步当前列表数据."
+  nil)
+
+(ert-deftest etaf-keys-standard-action-slots-and-app-overrides ()
+  "Standard semantic slots and `etaf-key-app-overrides' unify actions across apps."
+  (let ((log nil)
+        (etaf-key-standard-actions
+         '((:refresh . "g") (:theme . "T") (:search . "/") (:close . "q")))
+        (etaf-key-app-overrides nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 40) :height '(lh 6)
+                   :keys (list (list :refresh (lambda () (push 'refresh log)))
+                               (list :theme (lambda () (push 'theme log)) "切换主题")
+                               (list :search (lambda () (push 'search log)) "站内搜索")
+                               (list :close (lambda () (push 'close log)) "关闭窗口")
+                               (list "x" (lambda () (push 'export log)) "导出"))
+             (box :ref 'body :tab-index 0 "内容")))
+         '(:meta (:app demo-slot-app)))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-focus runtime 'body)
+        ;; Default standard slots resolve cleanly with auto-label for `:refresh'.
+        (etaf-keys-test-press "g")
+        (etaf-keys-test-press "T")
+        (etaf-keys-test-press "/")
+        (etaf-keys-test-press "q")
+        (should (equal (nreverse log) '(refresh theme search close)))
+        (setq log nil)
+        (let ((eff (etaf-keys-effective-bindings runtime)))
+          (should (cl-some (lambda (e)
+                             (and (equal (plist-get e :key) "g")
+                                  (equal (plist-get e :label) "刷新")))
+                           eff)))
+        ;; Global `etaf-key-standard-actions' remap takes effect immediately.
+        (let ((etaf-key-standard-actions
+               '((:refresh . "R") (:theme . "T") (:search . "/") (:close . "q"))))
+          (etaf-keys-effective-bindings runtime)
+          (etaf-keys-test-press "R")
+          (should (equal log '(refresh)))
+          (should-not (equal (key-binding (kbd "g") t)
+                             (key-binding (kbd "R") t))))
+        ;; `etaf-key-app-overrides': app-specific wins over global `t', `nil'
+        ;; unbinds while keeping palette reach, and reserved keys are ignored.
+        (setq log nil)
+        (let ((etaf-key-app-overrides
+               '((demo-slot-app . ((:theme . "M-t")
+                                   (:close . nil)
+                                   (:search . "?")))
+                 (t . (("x" . "X")
+                       (:theme . "M-z")))))
+              (offered nil))
+          (etaf-keys-effective-bindings runtime)
+          (etaf-keys-test-press "M-t")
+          (etaf-keys-test-press "X")
+          (etaf-keys-test-press "/")
+          (should (equal (nreverse log) '(theme export search)))
+          ;; Framework-reserved `?' stays `etaf-help'.
+          (should (eq (key-binding (kbd "?") t) #'etaf-help))
+          ;; Unbound `:close' no longer binds `q' to app close, yet remains in palette.
+          (setq log nil)
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (_prompt collection &rest _)
+                       (setq offered (all-completions "" collection))
+                       "关闭窗口")))
+            (etaf-palette runtime))
+          (should (member "关闭窗口" offered))
+          (should (equal log '(close))))))))
+
+(ert-deftest etaf-keys-multi-window-local-scope-isolation-and-ime-guard ()
+  "Embedded `:focus-scope local' windows isolate regions, 1-9, quick-jump, caret and IME."
+  (let ((hits nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 76) :height '(lh 10)
+             (box :region '(:id desktop-bar :label "桌面栏" :key ?d :direct t)
+                  (box :ref 'bar-btn :tab-index 0
+                       :on-press (lambda () (push 'bar hits))
+                       "桌面按钮"))
+             (flex :flex-direction 'row :width 'stretch :gap '((lh 0) (ch 2))
+               (column :ref 'win-1 :focus-scope 'local :width '(ch 36)
+                 (column :region '(:id sidebar :label "侧栏" :key ?w :direct t :number-mode activate)
+                   (box :ref 'w1-s1 :tab-index 0 :number-item t
+                        :on-press (lambda () (push 'w1-s1 hits)) "窗1侧栏"))
+                 (column :region '(:id main :label "主区" :key ?t :direct t :number-mode activate)
+                   (box :ref 'w1-m1 :tab-index 0 :number-item t
+                        :on-press (lambda () (push 'w1-m1 hits)) "窗1正文")))
+               (column :ref 'win-2 :focus-scope 'local :width '(ch 36)
+                 (column :region '(:id sidebar :label "侧栏" :key ?w :direct t :number-mode activate)
+                   (box :ref 'w2-s1 :tab-index 0 :number-item t
+                        :on-press (lambda () (push 'w2-s1 hits)) "窗2侧栏"))
+                 (column :region '(:id main :label "主区" :key ?t :direct t :number-mode activate)
+                   (box :ref 'w2-m1 :tab-index 0 :number-item t
+                        :on-press (lambda () (push 'w2-m1 hits)) "窗2正文")
+                   (text :ref 'w2-inp :tab-index 0 "窗2输入")))))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        ;; 1. Outer desktop shell sees only `desktop-bar'; inner `w'/`t' never leak.
+        (etaf-focus runtime 'bar-btn)
+        (let ((outer-regs (cl-remove-if-not
+                           (lambda (e) (eq (plist-get e :kind) 'region-direct))
+                           (etaf-keys-effective-bindings runtime))))
+          (should (equal (mapcar (lambda (e) (plist-get e :key)) outer-regs) '("d"))))
+        ;; 2. Inside Window 1: `t'/`w', `1', `M-f' and `C-c v' stay locked in Window 1.
+        (etaf-focus runtime 'w1-s1)
+        (etaf-keys-test-press "1")
+        (should (equal hits '(w1-s1)))
+        (etaf-keys-test-press "t")
+        (should (eq (etaf-focused-host-ref runtime) 'w1-m1))
+        (etaf-keys-test-press "w")
+        (should (eq (etaf-focused-host-ref runtime) 'w1-s1))
+        (let* ((badges (etaf-quick-jump nil runtime))
+               (refs (mapcar #'cdr badges)))
+          (should (member 'w1-s1 refs))
+          (should (member 'w1-m1 refs))
+          (should-not (member 'w2-s1 refs))
+          (should-not (member 'w2-m1 refs))
+          (should-not (member 'bar-btn refs))
+          (etaf-quick-jump-cancel runtime))
+        (should (eq (etaf-focused-host-ref runtime) 'w1-s1))
+        ;; Caret copy inside Window 1 clips strictly to Window 1 row spans.
+        (let ((noninteractive nil)
+              (kill-ring nil))
+          (should (eq (etaf-caret-toggle runtime) t))
+          (call-interactively (lookup-key overriding-terminal-local-map (kbd "w")))
+          (should (string-match-p "窗1侧栏" (or (car kill-ring) "")))
+          (should-not (string-match-p "窗2侧栏" (or (car kill-ring) ""))))
+        (should (eq (etaf-focused-host-ref runtime) 'w1-s1))
+        ;; 3. Inside Window 2: same `:id'/`w'/`t' stays locked in Window 2.
+        (etaf-focus runtime 'w2-s1)
+        (etaf-keys-test-press "t")
+        (should (eq (etaf-focused-host-ref runtime) 'w2-m1))
+        (etaf-keys-test-press "w")
+        (should (eq (etaf-focused-host-ref runtime) 'w2-s1))
+        ;; 4. IME auto-ASCII guard never fires in passthrough, child frames,
+        ;;    or non-selected buffers.
+        (let ((ime-calls 0)
+              (etaf-key-auto-ascii-on-navigation t)
+              (noninteractive nil))
+          (cl-letf (((symbol-function 'sis-set-english)
+                     (lambda () (cl-incf ime-calls)))
+                    ((symbol-function 'mac-select-input-source)
+                     (lambda (_src) (cl-incf ime-calls))))
+            ;; Passthrough session: entering never switches IME.
+            (let ((pt (etaf-passthrough-begin runtime 'w2-s1 :keymap (make-sparse-keymap))))
+              (should (= ime-calls 0))
+              ;; Returning while in a simulated child frame skips OS IME switch.
+              (cl-letf (((symbol-function 'frame-parent)
+                         (lambda (&optional _f) 'parent-frame))
+                        ((symbol-function 'window-buffer)
+                         (lambda (&optional _w) (etaf-runtime-buffer runtime))))
+                (etaf-passthrough-end pt))
+              (should (= ime-calls 0)))
+            ;; Returning while buffer is NOT the selected window's buffer skips OS IME switch.
+            (let ((inp (etaf-input-begin runtime 'w2-inp)))
+              (cl-letf (((symbol-function 'frame-parent) (lambda (&optional _f) nil))
+                        ((symbol-function 'window-buffer)
+                         (lambda (&optional _w) (get-buffer-create " *other*"))))
+                (etaf-input-end inp))
+              (should (= ime-calls 0)))
+            ;; Returning in foreground root frame invokes OS IME switch once.
+            (let ((inp (etaf-input-begin runtime 'w2-inp)))
+              (cl-letf (((symbol-function 'frame-parent) (lambda (&optional _f) nil))
+                        ((symbol-function 'window-buffer)
+                         (lambda (&optional _w) (etaf-runtime-buffer runtime))))
+                (etaf-input-end inp))
+              (should (= ime-calls 1)))))))))
+
+(ert-deftest etaf-keys-palette-includes-unlabelled-regions-jump-and-caret ()
+  "`etaf-palette' exposes unlabelled `:keys', visible region jumps, quick-jump and caret."
+  (let (offered)
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 40) :height '(lh 6)
+                   :keys (list (list "s" #'etaf-keys-test--sample-doc-fn)
+                               (list "z" (lambda () nil)))
+             (column :region '(:id nav :label "侧栏" :key ?w :direct t)
+               (box :ref 'nav-1 :tab-index 0 "导航项"))
+             (column :region '(:id body :label "正文" :key ?t :direct t)
+               (box :ref 'body-1 :tab-index 0 "正文项")))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-focus runtime 'nav-1)
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (_prompt collection &rest _)
+                     (setq offered (all-completions "" collection))
+                     "切换区域：正文")))
+          (etaf-palette runtime))
+        (should (member "重新同步当前列表数据." offered))
+        (should (member "按键 z" offered))
+        (should (member "切换区域：侧栏" offered))
+        (should (member "切换区域：正文" offered))
+        (should (member "快捷跳转标签" offered))
+        (should (member "选字复制模式" offered))
+        ;; Selecting the region candidate actually focused `body-1'.
+        (should (eq (etaf-focused-host-ref runtime) 'body-1))))))
 
 ;;; etaf-keys-tests.el ends here

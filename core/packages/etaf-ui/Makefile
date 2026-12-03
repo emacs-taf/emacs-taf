@@ -1,8 +1,9 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-LOAD_PATH = -L . -L lisp -L ../../../libs/egfx -L ../etaf -L ../ebox -L ../ecss
-SOURCES = lisp/etaf-ui-style.el lisp/etaf-ui-host-theme.el lisp/etaf-ui-basic.el lisp/etaf-ui-drop.el lisp/etaf-ui-edge.el lisp/etaf-ui-pane.el lisp/etaf-ui-icon.el lisp/etaf-ui-svg.el lisp/etaf-ui-input.el lisp/etaf-ui-field.el lisp/etaf-ui-editor.el lisp/etaf-ui-selection.el lisp/etaf-ui-feedback.el lisp/etaf-ui-navigation.el lisp/etaf-ui-virtual-list.el lisp/etaf-ui-surface.el lisp/etaf-ui-key-help.el lisp/etaf-ui-reactions.el lisp/etaf-ui-media.el lisp/etaf-ui-media-card.el lisp/etaf-ui-table.el lisp/etaf-ui-data.el lisp/etaf-ui-tile-grid.el lisp/etaf-ui-svg-stage.el lisp/etaf-ui-text-grid.el lisp/etaf-ui-cell-line.el lisp/etaf-ui-sheet.el lisp/etaf-ui-advanced.el lisp/etaf-ui-window.el lisp/etaf-ui-egfx.el etaf-ui.el
+EGFX_DIR ?= $(firstword $(wildcard ../../../../emacs-gfx/packages/egfx ../egfx))
+LOAD_PATH = -L . -L lisp $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf -L ../ebox -L ../ecss
+SOURCES = lisp/etaf-ui-style.el lisp/etaf-ui-host-theme.el lisp/etaf-ui-cues.el lisp/etaf-ui-basic.el lisp/etaf-ui-drop.el lisp/etaf-ui-edge.el lisp/etaf-ui-pane.el lisp/etaf-ui-icon.el lisp/etaf-ui-svg.el lisp/etaf-ui-input.el lisp/etaf-ui-field.el lisp/etaf-ui-editor.el lisp/etaf-ui-selection.el lisp/etaf-ui-feedback.el lisp/etaf-ui-navigation.el lisp/etaf-ui-virtual-list.el lisp/etaf-ui-surface.el lisp/etaf-ui-key-help.el lisp/etaf-ui-reactions.el lisp/etaf-ui-media.el lisp/etaf-ui-media-card.el lisp/etaf-ui-table.el lisp/etaf-ui-data.el lisp/etaf-ui-tile-grid.el lisp/etaf-ui-svg-stage.el lisp/etaf-ui-text-grid.el lisp/etaf-ui-cell-line.el lisp/etaf-ui-sheet.el lisp/etaf-ui-advanced.el lisp/etaf-ui-window.el lisp/etaf-ui-egfx.el etaf-ui.el
 
 TEST_FILES := $(wildcard tests/*-tests.el)
 SOURCES += $(wildcard examples/*.el) $(wildcard benchmarks/*.el) scripts/etaf-ui-gui.el scripts/etaf-ui-sheet-gui.el tests/etaf-ui-icon-gui.el
@@ -68,7 +69,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ekp -L ../ebox -L ../etaf -L ../etaf-db -L ../ebox-playground -L ../etaf-playground
+API_PROVIDER_PATH = -L ../ecss -L ../ekp -L ../ebox -L ../etaf -L ../etaf-db
 
 .PHONY: test
 test: acceptance

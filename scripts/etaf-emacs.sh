@@ -130,6 +130,15 @@ elisp=$(cat <<ELISP
   ;; profile, so it runs the byte-code the install already produced; delete this
   ;; line to compile natively.
   (setq native-comp-jit-compilation nil)
+  ;; A trial profile loads no user config, so a recording client installed in
+  ;; the user's site-lisp is absent and only the command-line tool is reachable
+  ;; from a shell.  Load it when present, so the trial window can record itself
+  ;; through its own M-x commands.  The package needs its whole tree beside the
+  ;; file, which is why this points at the checkout instead of copying it.
+  (let ((recorder (expand-file-name "~/.emacs.d/site-lisp/macos-screencast/")))
+    (when (file-readable-p (expand-file-name "macos-screencast.el" recorder))
+      (add-to-list 'load-path recorder)
+      (require 'macos-screencast nil t)))
   ;; Match the preferred Latin/CJK and symbol fonts when installed; each list
   ;; falls back silently when a font is missing on another machine.
   (defun etaf-trial--first-font (families)

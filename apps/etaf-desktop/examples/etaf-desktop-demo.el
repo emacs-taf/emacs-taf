@@ -17,10 +17,11 @@
 ;; appending an entry; a Component owns its own state and lifecycle (see the
 ;; Clock timer), so the host needs no application-specific callbacks.
 ;;
-;; From a checkout with sibling provider repositories:
+;; From a source checkout beside `etaf':
 ;;
 ;;   cd etaf-desktop
-;;   emacs -Q -L ../ecss -L ../ebox -L ../etaf -L ../etaf-ui -L . \
+;;   emacs -Q -L ../etaf/packages/ecss -L ../etaf/packages/ebox \
+;;         -L ../etaf/packages/etaf -L ../etaf/packages/etaf-ui -L . \
 ;;         -l examples/etaf-desktop-demo.el -f etaf-desktop-demo-open
 ;;
 ;; All displayed content is demonstration data.

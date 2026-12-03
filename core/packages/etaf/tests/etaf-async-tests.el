@@ -198,15 +198,15 @@
                                       (if fail-read (funcall reject '(error "refresh failed"))
                                         (funcall resolve '(:items (saved) :total 1))))))
                        (lambda () (cancel-timer timer)))))
-            :mutate-v2 (lambda (_op _payload)
-                         (etaf-async
-                          (lambda (resolve _reject)
-                            (setq timer
-                                  (run-at-time 0.01 nil
-                                               (lambda ()
-                                                 (cl-incf writes)
-                                                 (funcall resolve '(:certainty committed :result saved)))))
-                            (lambda () (cancel-timer timer))))))))
+            :mutate (lambda (_op _payload)
+                      (etaf-async
+                       (lambda (resolve _reject)
+                         (setq timer
+                               (run-at-time 0.01 nil
+                                            (lambda ()
+                                              (cl-incf writes)
+                                              (funcall resolve '(:certainty committed :result saved)))))
+                         (lambda () (cancel-timer timer))))))))
     (unwind-protect
         (progn
           (should-not (etaf-data-mutate controller 'save 'draft))
@@ -234,7 +234,7 @@
             (etaf-data-controller
              (etaf-data-source
               :load (lambda (&rest _args) '(:items nil))
-              :mutate-v2
+              :mutate
               (lambda (&rest _args)
                 (etaf-async (lambda (yes no) (setq resolve yes reject no) nil))))
              :timeout 0.02))
@@ -248,7 +248,7 @@
               ('timeout (etaf-async-test-wait
                          (lambda () (eq 'error (etaf-value (etaf-data-status controller))))))
               ('unknown (funcall resolve '(:certainty external-unknown)))
-              ('malformed (funcall resolve 'invalid-outcome)))
+              ('malformed (funcall resolve '(:certainty invalid-certainty))))
             (should (eq (if (eq mode 'rollback) 'rolled-back 'external-unknown)
                         (plist-get (etaf-data-mutation-outcome controller) :certainty)))
             (should-not (plist-get (etaf-data-mutation-outcome controller) :pending-p))

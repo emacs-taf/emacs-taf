@@ -73,13 +73,6 @@
                     (and (buffer-live-p buf) (buffer-name buf)))))
     (etaf-export--default-filename-from-meta uri title extension)))
 
-(defun etaf-export--default-filename (snapshot extension)
-  "Suggest an output path with EXTENSION for SNAPSHOT."
-  (etaf-export--default-filename-from-meta
-   (plist-get snapshot :uri)
-   (plist-get snapshot :title)
-   extension))
-
 (defun etaf-export--prompt-output-path (runtime extension)
   "Prompt interactively for an output path with EXTENSION for RUNTIME.
 Confirms before overwriting an existing file."

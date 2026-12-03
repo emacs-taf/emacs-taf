@@ -14,7 +14,7 @@
 
 <!-- index: etaf-tabs; etaf-breadcrumb; etaf-steps -->
 
-#### Component: etaf-tabs (&key items active on-change variant framed)
+#### Component: etaf-tabs (&key items active on-change variant framed numbered)
 
 从唯一标量键与标签渲染受控 tabs。
 
@@ -49,17 +49,17 @@
 
 **示例。** `(etaf-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)`
 
-#### Component: etaf-steps (&key items current on-change)
+#### Component: etaf-steps (&key items current on-change orientation start list-style)
 
-渲染有序步骤按钮。ITEMS 含 `:key` 与 `:label`；CURRENT 与回调由调用方控制。
+把有序步骤渲染为水平交互式步骤条，或静态垂直编号/项目符号列表。
 
-**参数。** CURRENT 是 ITEMS 中的键，可以是值或 ref。ON-CHANGE 可选，接收选中的键。
+**参数。** ITEMS 是必需的非空 plist 列表，每项包含唯一的标量 `:key`、唯一的非空字符串 `:label` 和用于 `vertical` 方向的可选 `:content`（字符串或返回 View 的零参函数）。ORIENTATION 取 `horizontal`（默认）或 `vertical`。CURRENT 是 ITEMS 中的键、ref 或 computed，在 `horizontal` 方向下必需，在 `vertical` 方向下忽略。ON-CHANGE 是可选的 `(key)` 函数（默认 nil），在 `horizontal` 方向下请求切换步骤，在 `vertical` 方向下忽略。START 是非负整数（默认 1），在 `vertical` 方向且 LIST-STYLE 为 `decimal` 时指定起始编号。LIST-STYLE 取 `decimal`（默认）、`bullet` 或 `none`，决定 `vertical` 步骤的前导标记。
 
-**语义。** 每个步骤是显示 `"N  LABEL"` 的按钮，步骤之间是 muted 的 `→`；当前项使用 ghost 按钮的选中色调，内边距与字体保持不变。窗口窄时整行换行，因此长流程重排而不是溢出；它是一个水平焦点组，换行后的各行之间留一行间隙。
+**语义。** `horizontal` 方向下，每个步骤是显示 `"N  LABEL"` 的交互按钮，步骤之间用 muted 的 `→` 分隔；当前步骤使用 ghost 按钮的选中色调，内边距与字体不变，窗口变窄时整行在水平焦点组内折行并在折行间留一行间隙。`vertical` 方向下渲染为静态垂直列表，每项依次显示前导标记、strong 标签与挂在左侧竖线下的可选 `:content`，忽略 CURRENT 与 ON-CHANGE。
 
 **返回。** 一个 View。
 
-**错误。** ITEMS 形式非法、CURRENT 不是 ITEMS 中的键、或 ON-CHANGE 既不是函数也不是 nil 时报 `error→ etaf-component-call-error`。
+**错误。** ITEMS 形式非法、ORIENTATION 既不是 `horizontal` 也不是 `vertical`、`horizontal` 方向下 CURRENT 不是 ITEMS 中的键、ON-CHANGE 既不是函数也不是 nil、START 不是非负整数，或 LIST-STYLE 不在 `decimal`/`bullet`/`none` 中时报 `error→ etaf-component-call-error`。
 
 **示例。**
 
@@ -82,7 +82,7 @@
 
 <!-- index: etaf-accordion; etaf-tree; etaf-list -->
 
-#### Component: etaf-accordion (&key items open on-toggle multiple)
+#### Component: etaf-accordion (&key items open on-toggle multiple numbered)
 
 渲染受控的披露分节。item 含 `:key`、`:label` 与字符串或零参函数 `:content`。OPEN 是展开键的列表。
 
@@ -101,7 +101,7 @@
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
-#### Component: etaf-tree (&key items expanded on-toggle on-select)
+#### Component: etaf-tree (&key items expanded on-toggle on-select lines numbered)
 
 渲染嵌套 item，展开键与选择回调归调用方所有。
 
@@ -192,6 +192,154 @@
 ```
 
 **参见。** `etaf-data-next-page`、`:ui-pagination-muted-fg`。
+
+## 渐进式按键视觉提示组件
+
+<!-- index: etaf-key-cue; etaf-region-badge; etaf-number-gutter; etaf-action-strip; etaf-ui-cue-state; etaf-ui-region-border-color -->
+
+目录提供四个恒宽视觉提示组件与两个辅助函数，直接按 Theme token 绘制大区直达、视口 `1..9` 复用与第三层条目动作条，状态切换零位移。
+
+#### Function: etaf-ui-cue-state (&optional runtime)
+
+返回 RUNTIME 当前的响应式动态提示快照（未挂载时返回 nil）。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 读取 `etaf-key-cues-ref`，使调用组件自动响应大区跳转、滚动重绑、第三层展开收起与脉冲结束。
+
+**返回。** 快照 plist 或 nil。
+
+**参见。** `etaf-key-cues-ref`、`etaf-key-cues-snapshot`。
+
+#### Function: etaf-ui-region-border-color (region-id &optional default-border)
+
+按 REGION-ID 是否处于活动或脉冲状态返回对应的响应式边框色。
+
+**参数。** REGION-ID 是已声明的区域 id 符号；DEFAULT-BORDER 是非活动时的回退颜色（默认 `:ui-panel-border`）。
+
+**语义。** 切换脉冲期间返回 `:ui-region-flash-border`，安静活动态返回 `:ui-region-active-border`，其余返回 DEFAULT-BORDER。
+
+**返回。** 颜色字符串或延迟主题 token 值。
+
+**参见。** `etaf-panel`、`etaf-edge-panel`、`:ui-region-active-border`、`:ui-region-flash-border`。
+
+#### Component: etaf-key-cue (&key shortcut tone width fallback visible-p)
+
+渲染固定宽度的快捷键角标，跨状态尺寸恒定不变。
+
+**参数。** SHORTCUT 是快捷键文本（或响应式源）；TONE 为 `inactive`（默认）、`calm`、`active` 或 `flash`；WIDTH 为固定列宽；FALLBACK 为 VISIBLE-P 为 nil 时的占位文本（默认等宽空格）；VISIBLE-P 控制显示 SHORTCUT 还是 FALLBACK。
+
+**语义。** 前景、背景与细边全部来自 `:ui-cue-*` Theme token，显隐与色调切换均不改变几何尺寸。
+
+**返回。** View。
+
+**参见。** `etaf-region-badge`、`etaf-number-gutter`、`:ui-cue-active-bg`。
+
+#### Component: etaf-region-badge (&key region-id shortcut label)
+
+渲染绑定到 REGION-ID 的大区直达角标。
+
+**参数。** REGION-ID 是区域 `:id` 符号；SHORTCUT 是单字母大区键；LABEL 是可选的辅助标题文字。
+
+**语义。** 订阅 `etaf-ui-cue-state`，随焦点进出 REGION-ID 自动在 `inactive`、`active`、`flash` 三态间切换并遵守 `etaf-key-cue-mode`，宽度始终恒定。
+
+**返回。** View。
+
+**参见。** `etaf-key-cue`、`etaf-panel`、`etaf-edge-panel`。
+
+#### Component: etaf-number-gutter (&key ref fallback width)
+
+渲染恒宽前缀数字槽，动态显示分配给 REF 的视口 `1..9` 序号。
+
+**参数。** REF 是 `:number-item` 目标的 Host 引用；FALLBACK 是无活动数字时显示的静态占位文本（默认等宽空格）；WIDTH 默认 2 列。
+
+**语义。** 订阅 `etaf-ui-cue-state`：当 REF 在当前活动区域内获得 `1..9` 编号时显示对应数字并应用 `calm`/`flash` 配色；当 REF 展开了第三层动作条时显示选中标记；否则以完全相同列宽绘制 FALLBACK，避免列表行水平抖动。
+
+**返回。** View。
+
+**参见。** `:number-item`、`etaf-key-cue`、`etaf-action-strip`。
+
+#### Component: etaf-action-strip (&key ref)
+
+当 REF 持有第三层动作条（或 REF 为 nil 且任意条目展开了第三层）时，内联渲染条目动作条。
+
+**参数。** REF 为可选 Host 引用，指定时仅在该行展开，为 nil 时作为区域底栏跟随当前活动条目渲染。
+
+**语义。** 以 `:ui-cue-active-*` / `:ui-cue-flash-*` 绘制带 `1..9` 编号的动作胶囊与 `ESC 返回` 提示；点击胶囊或按对应数字立即执行并收起，按 Escape 收起动作条且不退出当前页面。
+
+**返回。** View（未展开时为空）。
+
+**参见。** `:item-actions`、`etaf-item-actions-open`、`etaf-item-actions-close`。
+
+#### Component: etaf-key-hint-bar (&key items show-regions show-numbers show-core)
+
+基于 `etaf-ui-cue-state` 渲染单行响应式底部按键提示栏。
+
+**参数。** ITEMS 为可选的 `(KEY . LABEL)` 点对或 `(:key K :label L)` plist 列表，用于追加场景提示。SHOW-REGIONS（默认 `t`）显示实时大区角标并高亮当前区；SHOW-NUMBERS（默认 `t`）显示当前 `1..9` 直达范围；SHOW-CORE（默认 `t`）在尾部附上 `M-f`、`C-c v`、`?` 等全局提示。
+
+**语义。** 在第三层动作条、模态浮层与常规导航之间自动切换提示内容，且不引起布局抖动。
+
+**返回。** View。
+
+**参见。** `etaf-ui-cue-state`、`etaf-region-badge`、`etaf-action-strip`。
+
+### 按键提示与区域边框 Theme token
+
+#### Token: :ui-cue-inactive-bg
+
+非活动快捷键角标的背景色。
+
+#### Token: :ui-cue-inactive-fg
+
+非活动快捷键角标的前景色。
+
+#### Token: :ui-cue-inactive-border
+
+非活动快捷键角标的边框色。
+
+#### Token: :ui-cue-calm-bg
+
+活动区安静态提示（如 `contextual` 模式下静止的 `1..9` 数字）的背景色。
+
+#### Token: :ui-cue-calm-fg
+
+活动区安静态提示的前景色。
+
+#### Token: :ui-cue-calm-border
+
+活动区安静态提示的边框色。
+
+#### Token: :ui-cue-active-bg
+
+活动大区角标或第三层动作编号胶囊的背景色。
+
+#### Token: :ui-cue-active-fg
+
+活动大区角标或第三层动作编号胶囊的前景色。
+
+#### Token: :ui-cue-active-border
+
+活动大区角标或第三层动作编号胶囊的边框色。
+
+#### Token: :ui-cue-flash-bg
+
+切换高亮脉冲期（`etaf-key-cue-flash-duration`）使用的高对比背景色。
+
+#### Token: :ui-cue-flash-fg
+
+切换高亮脉冲期使用的高对比前景色。
+
+#### Token: :ui-cue-flash-border
+
+切换高亮脉冲期使用的边框色。
+
+#### Token: :ui-region-active-border
+
+面板所绑定 `:region` 处于安静活动态时的边框色。
+
+#### Token: :ui-region-flash-border
+
+刚跳入面板所绑定 `:region` 后脉冲期内的边框色。
 
 ## 分页 token
 

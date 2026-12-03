@@ -39,8 +39,14 @@
   "Arrow events mapped to region direction symbols.")
 
 (defvar etaf-direction-scheme)
+(declare-function etaf--keys-chain "etaf-keys" (runtime &optional from))
+(declare-function etaf--keys-boundary-p "etaf-keys" (runtime ref))
 (declare-function etaf--keys-scope-root "etaf-keys" (runtime &optional from))
 (declare-function etaf--runtime-direction-scheme "etaf-keys" (runtime))
+(declare-function etaf--keys-trigger-cue-flash "etaf-keys-cues" (runtime &optional reason))
+(declare-function etaf--keys-clear-cue-flash "etaf-keys-cues" (runtime))
+(declare-function etaf--keys-node-visible-in-viewport-p "etaf-keys-cues" (runtime ref node))
+(declare-function etaf-item-actions-close "etaf-keys-cues" (&optional runtime restore-focus))
 
 (defconst etaf--regions-vim-direction-events
   '((?h . left) (?j . down) (?k . up) (?l . right))
@@ -62,8 +68,13 @@
 (defconst etaf--regions-quit-event [?\C-g]
   "Event aborting region selection like a native quit.")
 
-(defconst etaf--regions-declaration-keys '(:id :label :key :enter :neighbors)
+(defconst etaf--regions-declaration-keys
+  '(:id :label :key :enter :neighbors :direct :number-mode :auto-edit)
   "Allowed properties of a `:region' declaration.")
+
+(defconst etaf--regions-number-modes
+  '(nil activate select-actions focus)
+  "Allowed values of `:region' `:number-mode'.")
 
 (defconst etaf--regions-neighbor-directions '(:left :right :up :down)
   "Allowed direction properties of a `:region' `:neighbors' plist.")
@@ -111,6 +122,18 @@ missing or non-symbol `:id', a `:key' that is not one non-`?' character or a
              (unless (or (null value) (symbolp value) (stringp value))
                (signal 'etaf-renderer-error
                        (list ":region :enter must be a Host reference or nil"))))
+            (:direct
+             (unless (booleanp value)
+               (signal 'etaf-renderer-error
+                       (list ":region :direct must be a boolean"))))
+            (:number-mode
+             (unless (memq value etaf--regions-number-modes)
+               (signal 'etaf-renderer-error
+                       (list ":region :number-mode must be `activate', `select-actions', `focus' or nil"))))
+            (:auto-edit
+             (unless (booleanp value)
+               (signal 'etaf-renderer-error
+                       (list ":region :auto-edit must be a boolean"))))
             (:neighbors
              (unless (and (proper-list-p value) (cl-evenp (length value)))
                (signal 'etaf-renderer-error
@@ -126,7 +149,15 @@ missing or non-symbol `:id', a `:key' that is not one non-`?' character or a
                      (signal 'etaf-renderer-error
                              (list ":neighbors targets must be region ids"))))))))))
       (unless (plist-get region :id)
-        (signal 'etaf-renderer-error (list ":region requires a non-nil :id")))))
+        (signal 'etaf-renderer-error (list ":region requires a non-nil :id")))
+      (when (plist-get region :direct)
+        (let ((ch (etaf--regions-key-char (plist-get region :key))))
+          (unless ch
+            (signal 'etaf-renderer-error
+                    (list ":region with :direct t requires a single-character :key")))
+          (when (and (<= ?0 ch) (<= ch ?9))
+            (signal 'etaf-renderer-error
+                    (list ":region :direct :key cannot be a digit (reserved for 1-9 number reuse)")))))))
   region)
 
 (defun etaf--regions-props (runtime ref)
@@ -166,17 +197,35 @@ nearest enclosing region reference (nil at the top level)."
                         (gethash ref declarations)))
               (nreverse refs)))))
 
+(defun etaf--regions-ancestor-boundary (runtime ref)
+  "Return REF's nearest strict ancestor modal/local scope Host ref, or nil."
+  (cl-find-if (lambda (ancestor)
+                (let ((props (etaf--regions-props runtime ancestor)))
+                  (memq (plist-get props :focus-scope) '(local modal))))
+              (etaf-runtime-host-ancestor-refs runtime ref)))
+
 (defun etaf--regions-in-scope (runtime &optional from)
-  "Return RUNTIME's regions within FROM's or the current keyboard scope."
-  (let* ((scope (etaf--keys-scope-root runtime from))
+  "Return RUNTIME's regions within FROM's or the current keyboard scope.
+Regions strictly inside a nested `:focus-scope' (`local' or `modal')
+boundary below the active scope are excluded so sibling embedded apps
+never leak direct keys or region hints across windows."
+  (let* ((chain (etaf--keys-chain runtime from))
+         (top-ref (car (last chain)))
+         (cur-boundary (and top-ref (etaf--keys-boundary-p runtime top-ref) top-ref))
+         (scope (etaf--keys-scope-root runtime from))
          (regions (etaf--regions-collect runtime)))
-    (if (null scope)
-        regions
-      (cl-remove-if-not
-       (lambda (region)
-         (when-let* ((node (etaf-runtime-host-node runtime (plist-get region :ref))))
-           (or (eq node scope) (ebox-node-ancestor-p scope node))))
-       regions))))
+    (cl-remove-if-not
+     (lambda (region)
+       (let* ((rref (plist-get region :ref))
+              (node (etaf-runtime-host-node runtime rref)))
+         (when (and node
+                    (or (null scope)
+                        (eq node scope)
+                        (ebox-node-ancestor-p scope node)))
+           (or (and cur-boundary (equal rref cur-boundary))
+               (equal (etaf--regions-ancestor-boundary runtime rref)
+                      cur-boundary)))))
+     regions)))
 
 (defun etaf--regions-check (regions)
   "Signal `etaf-renderer-error' when REGIONS repeat an id or a hint key."
@@ -194,36 +243,34 @@ nearest enclosing region reference (nil at the top level)."
                   (list (format "Duplicate ETAF region key %c" char))))
         (puthash char t keys)))))
 
-(defun etaf--regions-scope-boundary (runtime ref)
-  "Return REF's nearest enclosing modal/local scope Host ref in RUNTIME, or nil."
-  (cl-find-if (lambda (ancestor)
-                (let ((props (etaf--regions-props runtime ancestor)))
-                  (memq (plist-get props :focus-scope) '(local modal))))
-              (cons ref (etaf-runtime-host-ancestor-refs runtime ref))))
-
 (defun etaf--regions-check-runtime (runtime)
   "Validate all committed regions of RUNTIME at commit/mount time.
-Region `:id' must be unique across RUNTIME, and hint `:key' characters must
-be unique within each keyboard scope boundary."
+Region `:id' and hint `:key' characters must be unique within each
+enclosing keyboard scope boundary, allowing embedded `:focus-scope' apps
+to share canonical region ids and keys without colliding."
   (when (> (hash-table-count (etaf-runtime-region-hosts runtime)) 0)
     (let ((regions (etaf--regions-collect runtime))
-          (ids (make-hash-table :test #'eq))
+          (ids-by-scope (make-hash-table :test #'equal))
           (keys-by-scope (make-hash-table :test #'equal)))
       (dolist (region regions)
-        (let ((id (plist-get region :id)))
-          (when (gethash id ids)
+        (let* ((rref (plist-get region :ref))
+               (scope (etaf--regions-ancestor-boundary runtime rref))
+               (id (plist-get region :id))
+               (scope-ids (or (gethash scope ids-by-scope)
+                              (puthash scope (make-hash-table :test #'eq)
+                                       ids-by-scope))))
+          (when (gethash id scope-ids)
             (signal 'etaf-renderer-error
                     (list (format "Duplicate ETAF region id %S" id))))
-          (puthash id t ids))
-        (when-let* ((char (etaf--regions-key-char (plist-get region :key))))
-          (let* ((scope (etaf--regions-scope-boundary runtime (plist-get region :ref)))
-                 (scope-keys (or (gethash scope keys-by-scope)
-                                 (puthash scope (make-hash-table :test #'eql)
-                                          keys-by-scope))))
-            (when (gethash char scope-keys)
-              (signal 'etaf-renderer-error
-                      (list (format "Duplicate ETAF region key %c" char))))
-            (puthash char t scope-keys)))))))
+          (puthash id t scope-ids)
+          (when-let* ((char (etaf--regions-key-char (plist-get region :key))))
+            (let ((scope-keys (or (gethash scope keys-by-scope)
+                                  (puthash scope (make-hash-table :test #'eql)
+                                           keys-by-scope))))
+              (when (gethash char scope-keys)
+                (signal 'etaf-renderer-error
+                        (list (format "Duplicate ETAF region key %c" char))))
+              (puthash char t scope-keys))))))))
 
 (defun etaf--regions-table (regions)
   "Return a hash of region reference -> region record for REGIONS."
@@ -275,14 +322,21 @@ A nil REGION-REF only requires the committed, enabled and painted checks."
                               :test #'equal))))
 
 (defun etaf--regions-current (runtime regions)
-  "Return the nearest region of REGIONS containing the current focus."
-  (etaf--regions-containing runtime regions (etaf-focused-host-ref runtime)))
+  "Return the nearest region of REGIONS containing focus, else point."
+  (etaf--regions-containing
+   runtime regions
+   (or (etaf-focused-host-ref runtime)
+       (etaf-host-ref-at runtime))))
 
 (defun etaf--regions-memory-table (runtime &optional create)
   "Return RUNTIME's region entry memory, creating it when CREATE is non-nil."
   (or (gethash runtime etaf--regions-memory)
       (and create
-           (puthash runtime (make-hash-table :test #'eq) etaf--regions-memory))))
+           (puthash runtime (make-hash-table :test #'equal) etaf--regions-memory))))
+
+(defun etaf--regions-memory-key (runtime region-ref id)
+  "Return the scope-isolated memory key for REGION-REF and ID in RUNTIME."
+  (cons (etaf--regions-ancestor-boundary runtime region-ref) id))
 
 (defun etaf--regions-remember (runtime host-ref)
   "Remember HOST-REF as the entry position of each enclosing region."
@@ -290,7 +344,8 @@ A nil REGION-REF only requires the committed, enabled and painted checks."
     (let ((table (etaf--regions-memory-table runtime t)))
       (dolist (ref (cons host-ref (etaf-runtime-host-ancestor-refs runtime host-ref)))
         (when-let* ((declaration (etaf--regions-declaration runtime ref)))
-          (puthash (plist-get declaration :id) host-ref table))))))
+          (puthash (etaf--regions-memory-key runtime ref (plist-get declaration :id))
+                   host-ref table))))))
 
 (defun etaf--regions-note-focus (_previous node)
   "Remember NODE's Host as the entry position of its enclosing regions."
@@ -315,22 +370,74 @@ A nil REGION-REF only requires the committed, enabled and painted checks."
   "Return REGION's remembered or declared entry reference, or nil."
   (let* ((id (plist-get region :id))
          (table (etaf--regions-memory-table runtime))
-         (region-ref (plist-get region :ref)))
+         (region-ref (plist-get region :ref))
+         (mkey (etaf--regions-memory-key runtime region-ref id)))
     (cl-find-if (lambda (candidate)
                   (etaf--regions-usable-p runtime candidate region-ref))
-                (list (and table (gethash id table))
+                (list (and table (gethash mkey table))
                       (plist-get region :enter))
                 :test #'equal)))
 
+(defun etaf--regions-direct-in-scope (runtime &optional from)
+  "Return regions in current scope with `:direct t' and a hint `:key'."
+  (cl-remove-if-not
+   (lambda (region)
+     (and (plist-get region :direct)
+          (etaf--regions-key-char (plist-get region :key))))
+   (etaf--regions-in-scope runtime from)))
+
+(defun etaf--regions-programmatic-entry (runtime region)
+  "Return the first usable programmatic or numbered entry inside REGION, or nil.
+Prefers viewport-visible `:number-item' entries so jumping into scrolled lists
+whose rows use `:tab-index -1' lands directly on a visible item."
+  (let* ((region-ref (plist-get region :ref))
+         (regions (etaf--regions-in-scope runtime))
+         (vis-fn (and (fboundp 'etaf--keys-node-visible-in-viewport-p)
+                      #'etaf--keys-node-visible-in-viewport-p))
+         first-visible first-any)
+    (dolist (entry (etaf-runtime-host-props-entries runtime))
+      (unless first-visible
+        (let ((href (car entry))
+              (hprops (cdr entry)))
+          (when (and (or (plist-get hprops :number-item)
+                         (integerp (plist-get hprops :tab-index)))
+                     (etaf--regions-usable-p runtime href region-ref)
+                     (equal (plist-get (etaf--regions-containing runtime regions href) :ref)
+                            region-ref))
+            (unless first-any (setq first-any href))
+            (when (and vis-fn
+                       (when-let* ((node (etaf-runtime-host-node runtime href)))
+                         (funcall vis-fn runtime href node)))
+              (setq first-visible href))))))
+    (or first-visible first-any)))
+
 (defun etaf--regions-focus (runtime region)
   "Focus REGION's effective entry and return the reference, or nil."
-  (if-let* ((entry (etaf--regions-entry-ref runtime region)))
-      (progn (etaf-focus runtime entry) entry)
-    (condition-case nil
-        (progn
-          (etaf-focus-within runtime (plist-get region :ref))
-          (etaf-focused-host-ref runtime))
-      (user-error nil))))
+  (when (fboundp 'etaf-item-actions-close)
+    (etaf-item-actions-close runtime nil))
+  (let ((target
+         (or (when-let* ((entry (etaf--regions-entry-ref runtime region)))
+               (etaf-focus runtime entry)
+               entry)
+             (condition-case nil
+                 (progn
+                   (etaf-focus-within runtime (plist-get region :ref))
+                   (etaf-focused-host-ref runtime))
+               (user-error nil))
+             (when-let* ((entry (etaf--regions-programmatic-entry runtime region)))
+               (condition-case nil
+                   (progn (etaf-focus runtime entry) entry)
+                 (user-error nil))))))
+    (when target
+      (when (and (plist-get region :auto-edit)
+                 (etaf-runtime-mounted-p runtime)
+                 (not (eq (etaf-runtime-key-state runtime) 'editing)))
+        (condition-case nil
+            (etaf-activate runtime)
+          (user-error nil)))
+      (when (fboundp 'etaf--keys-trigger-cue-flash)
+        (etaf--keys-trigger-cue-flash runtime 'region-focus)))
+    target))
 
 (defun etaf--regions-rect (runtime ref)
   "Return REF's committed rectangle as a plist, or nil."
@@ -481,59 +588,71 @@ TABLE maps region references to records."
               "←→↑↓ 跨区"))))
 
 (defun etaf--regions-select-loop (runtime regions)
-  "Read one selection for REGIONS in RUNTIME until it jumps or cancels."
+  "Read one selection for REGIONS in RUNTIME until it jumps or cancels.
+Lights up canvas region cues while the selector is open and restores them on
+cancel."
   (let* ((table (etaf--regions-table regions))
          (current (etaf--regions-current runtime regions))
          (scheme (etaf--runtime-direction-scheme runtime))
          (map (etaf--regions-selector-map regions))
          (notice nil)
-         (done nil))
-    (while (not done)
-      (message "%s%s" (etaf--regions-hint regions current table scheme)
-               (if notice (format "  ·  %s" notice) ""))
-      (let ((event (let ((overriding-terminal-local-map map))
-                     (read-key-sequence nil))))
-        (cond
-         ((or (null event)
-              (and (vectorp event) (= 0 (length event)))
-              (and (stringp event) (= 0 (length event))))
-          (setq done t))
-         ((or (equal event etaf--regions-quit-event)
-              (equal event (string ?\C-g)))
-          ;; Native quit: C-g aborts the selection like any prefix.
-          (signal 'quit nil))
-         ((equal event etaf--regions-cancel-event)
-          (setq done t))
-         ((equal event "?")
-          (setq notice "提示键进入区域；方向键跨区；Escape 取消"))
-         ((and (stringp event) (= (length event) 1)
-               (cl-find (aref event 0) regions
-                        :key (lambda (item)
-                               (etaf--regions-key-char (plist-get item :key)))
-                        :test #'eql))
-          (let ((region (cl-find (aref event 0) regions
-                                 :key (lambda (item)
-                                        (etaf--regions-key-char (plist-get item :key)))
-                                 :test #'eql)))
-            (if (etaf--regions-focus runtime region)
-                (setq done t)
-              (setq notice (format "区域 %s 没有可聚焦的入口"
-                                   (etaf--regions-label region))))))
-         ((etaf--regions-direction-of event scheme)
-          (let* ((direction (etaf--regions-direction-of event scheme))
-                 (target (etaf--regions-neighbor runtime regions direction)))
-            (if (null target)
-                (setq notice (format "%s 方向没有相邻区域"
-                                     (pcase direction
-                                       ('left "左") ('right "右")
-                                       ('up "上") ('down "下"))))
-              (let ((region (cl-find target regions
-                                     :key (lambda (item) (plist-get item :id)))))
-                (if (and region (etaf--regions-focus runtime region))
-                    (setq done t)
-                  (setq notice (format "区域 %s 没有可聚焦的入口" target)))))))
-         (t
-          (setq notice (format "%s 不是区域键" (key-description event)))))))))
+         (done nil)
+         (jumped nil))
+    (when (fboundp 'etaf--keys-trigger-cue-flash)
+      (etaf--keys-trigger-cue-flash runtime 'region-select)
+      (when (etaf-runtime-cue-ref-watched runtime)
+        (etaf-runtime-flush runtime)))
+    (unwind-protect
+        (while (not done)
+          (message "%s%s" (etaf--regions-hint regions current table scheme)
+                   (if notice (format "  ·  %s" notice) ""))
+          (let ((event (let ((overriding-terminal-local-map map))
+                         (read-key-sequence nil))))
+            (cond
+             ((or (null event)
+                  (and (vectorp event) (= 0 (length event)))
+                  (and (stringp event) (= 0 (length event))))
+              (setq done t))
+             ((or (equal event etaf--regions-quit-event)
+                  (equal event (string ?\C-g)))
+              ;; Native quit: C-g aborts the selection like any prefix.
+              (signal 'quit nil))
+             ((equal event etaf--regions-cancel-event)
+              (setq done t))
+             ((equal event "?")
+              (setq notice "提示键进入区域；方向键跨区；Escape 取消"))
+             ((and (stringp event) (= (length event) 1)
+                   (cl-find (aref event 0) regions
+                            :key (lambda (item)
+                                   (etaf--regions-key-char (plist-get item :key)))
+                            :test #'eql))
+              (let ((region (cl-find (aref event 0) regions
+                                     :key (lambda (item)
+                                            (etaf--regions-key-char (plist-get item :key)))
+                                     :test #'eql)))
+                (if (etaf--regions-focus runtime region)
+                    (setq done t jumped t)
+                  (setq notice (format "区域 %s 没有可聚焦的入口"
+                                       (etaf--regions-label region))))))
+             ((etaf--regions-direction-of event scheme)
+              (let* ((direction (etaf--regions-direction-of event scheme))
+                     (target (etaf--regions-neighbor runtime regions direction)))
+                (if (null target)
+                    (setq notice (format "%s 方向没有相邻区域"
+                                         (pcase direction
+                                           ('left "左") ('right "右")
+                                           ('up "上") ('down "下"))))
+                  (let ((region (cl-find target regions
+                                         :key (lambda (item) (plist-get item :id)))))
+                    (if (and region (etaf--regions-focus runtime region))
+                        (setq done t jumped t)
+                      (setq notice (format "区域 %s 没有可聚焦的入口" target)))))))
+             (t
+              (setq notice (format "%s 不是区域键" (key-description event)))))))
+      (when (and (not jumped)
+                 (etaf-runtime-mounted-p runtime)
+                 (fboundp 'etaf--keys-clear-cue-flash))
+        (etaf--keys-clear-cue-flash runtime)))))
 
 ;;;###autoload
 (defun etaf-region-select (&optional runtime)
@@ -560,9 +679,11 @@ then its declared `:enter' Host, then its first eligible stop.  RUNTIME
 defaults to the active Runtime.  Return the focused Host reference; signal
 `etaf-event-error' when the region is unknown or has no usable entry."
   (setq runtime (etaf-runtime-require-mounted runtime))
-  (let* ((regions (etaf--regions-collect runtime))
-         (region (cl-find region-id regions
-                          :key (lambda (item) (plist-get item :id))))
+  (let* ((scoped (etaf--regions-in-scope runtime))
+         (region (or (cl-find region-id scoped
+                              :key (lambda (item) (plist-get item :id)))
+                     (cl-find region-id (etaf--regions-collect runtime)
+                              :key (lambda (item) (plist-get item :id)))))
          (focused (and region (etaf--regions-focus runtime region))))
     (cond
      ((null region)

@@ -18,7 +18,7 @@
 (require 'etaf-doc)
 (require 'etaf-md-env)
 
-(declare-function etaf-md--inline-text "etaf-md-views" (runs))
+(declare-function etaf-md--inline-text "etaf-md-model" (runs))
 (declare-function etaf-md--component-ink "etaf-md-components" (env key))
 (declare-function etaf-md-assets--safe-path "etaf-md-assets" (session relpath))
 (declare-function etaf-md-assets-jump-file "etaf-md-assets" (session abs-path &optional line))

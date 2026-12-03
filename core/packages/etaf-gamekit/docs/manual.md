@@ -511,8 +511,8 @@ The framework's transport workloads use the shared workspace performance driver:
 
 ```sh
 python3 scripts/performance.py run --mode batch \
-  --scenario-file etaf-gamekit/benchmarks/performance-scenarios.el \
-  --load-path etaf-gamekit --scenario 'etaf-gamekit.grid.*' \
+  --scenario-file core/packages/etaf-gamekit/benchmarks/performance-scenarios.el \
+  --load-path core/packages/etaf-gamekit --scenario 'etaf-gamekit.grid.*' \
   --sets 3 --samples 30 --warmups 5
 ```
 

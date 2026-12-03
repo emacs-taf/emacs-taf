@@ -25,8 +25,7 @@
 (cl-defstruct (etaf-desktop--layout-workspace
                (:constructor etaf-desktop--layout-workspace-create))
   mode tree floating pending
-  (dividers (make-hash-table :test #'equal))
-  divider-paths)
+  (dividers (make-hash-table :test #'equal)))
 
 (defconst etaf-desktop--layout-divider-px 3
   "Pixel width reserved for a left/right split divider.")
@@ -160,10 +159,6 @@ refs only inside Host property bindings."
                (:constructor etaf-desktop--layout-state-create))
   workspaces)
 
-(defun etaf-desktop--layout-fail (format-string &rest arguments)
-  "Signal `etaf-desktop-error' with FORMAT-STRING and ARGUMENTS."
-  (etaf-desktop--fail format-string arguments))
-
 (defun etaf-desktop--layout-valid-mode-p (mode)
   "Return non-nil when MODE is a supported layout mode."
   (memq mode '(floating tiling master-stack monocle)))
@@ -278,20 +273,6 @@ Return a new tree, or nil when no leaves remain."
        (first first)
        (second second)
        (t nil))))
-   (t (etaf-desktop--fail "Invalid layout tree: %S" tree))))
-
-(defun etaf-desktop--layout-replace-id (tree id replacement)
-  "Replace leaf ID in TREE with REPLACEMENT and return a copy."
-  (cond
-   ((etaf-desktop--layout-leaf-p tree)
-    (if (equal id (nth 1 tree))
-        replacement
-      (etaf-desktop--layout-copy-tree tree)))
-   ((etaf-desktop--layout-split-p tree)
-    (etaf-desktop--layout-split-node
-     (nth 1 tree) (nth 2 tree)
-     (etaf-desktop--layout-replace-id (nth 3 tree) id replacement)
-     (etaf-desktop--layout-replace-id (nth 4 tree) id replacement)))
    (t (etaf-desktop--fail "Invalid layout tree: %S" tree))))
 
 (defun etaf-desktop--layout-insert-next-to (tree target replacement orientation ratio)
@@ -855,7 +836,6 @@ orientation."
                                          divider))
                             nil)))
                   table)
-         (setf (etaf-desktop--layout-workspace-divider-paths policy) paths)
          (when structural
            ;; A republished tree carries only the current dividers; hidden
            ;; nodes are retained solely between structural publications.

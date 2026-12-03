@@ -21,7 +21,7 @@
 (declare-function etaf-direction "etaf" (direction &optional runtime))
 (declare-function etaf-input-move-direction "etaf" (direction &optional runtime))
 (declare-function etaf-keymap-reserved-events "etaf" (keymap))
-(declare-function etaf-runtime-mounted-p "etaf-runtime" (runtime))
+(declare-function etaf-runtime-mounted-p "etaf" (runtime))
 (defvar etaf-key-edit-submit)
 (defvar etaf-key-edit-cancel)
 
@@ -500,7 +500,7 @@ names the input for `etaf-text-input-begin'."
          (muted (etaf-ui--style-token :ui-muted-fg)))
     (etaf-node
      'flex
-     (list :class "etaf-search-field" :role 'search
+     (list :class "etaf-search-field" :role 'search :tab-index -1
            :flex-direction 'row :align-items 'center
            :width width :min-width '(ch 0) :flex-shrink 1
            :flex-grow (if (eq width 'stretch) 1 0)

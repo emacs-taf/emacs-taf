@@ -5,10 +5,11 @@
 ;;; Commentary:
 ;;
 ;; The application layer binds one preview session to the Views.  The
-;; `etaf-md-app' Component is the only place that reads the session's
-;; reactive sources, so a palette, width or document change repaints the whole
-;; preview in one place; it also provides the palette tokens to its subtree so
-;; shared ETAF UI Components follow the same colors.
+;; `etaf-md-app' Component subscribes to `:page-structure' and theme refs and
+;; provides the palette tokens to its subtree so shared ETAF UI Components
+;; follow the same colors, while `etaf-md-block' reads per-block `:cell' and
+;; container `:block-states' refs and `etaf-md--overlay-layer' reads
+;; `:link-preview' and `:lightbox'.
 ;;
 ;; `etaf-md-open' opens the session as an ETAF application: the
 ;; application buffer, its root keys, the initial reading measure, the page
@@ -93,18 +94,20 @@ basename never overwrite or reuse each other's preview."
     ("o" etaf-md-goto-source "跳回源文档行")
     ("v" etaf-md-toggle-split "开关双栏对照编辑")
     ("f" etaf-md-follow-scroll "开关滚动跟随")
-    ("g" etaf-md-reload "重新加载文档")
+    (:refresh etaf-md-reload "重新加载文档")
     ("r" etaf-md-reload "重新加载文档")
-    ("t" etaf-md-cycle-theme "切换主题")
+    ("M-t" etaf-md-cycle-theme "切换主题")
     ("[" etaf-md-narrower "缩窄阅读栏")
     ("]" etaf-md-wider "加宽阅读栏")
-    ("q" etaf-md-close "关闭预览"))
+    (:close etaf-md-close "关闭预览"))
   "Key bindings active inside a preview opened by `etaf-md-open'.
-Each entry is `(KEY COMMAND LABEL)' where KEY is a `kbd' string.  Defaults use
+Each entry is `(KEY COMMAND LABEL)' where KEY is a `kbd' string or standard
+action slot keyword (`:refresh', `:theme', `:search', `:close').  Defaults use
 single keys only so user prefix maps (`C-c', `C-t', `C-x', etc.) are never
-shadowed; `?` opens the built-in ETAF key help.  Customize or set to nil to
+shadowed; `?' opens the built-in ETAF key help.  Customize or set to nil to
 rely solely on `M-x' / `M-X' interactive commands or your own bindings."
-  :type '(repeat (list (string :tag "Key")
+  :type '(repeat (list (choice (string :tag "Key")
+                               (symbol :tag "Action slot"))
                        (function :tag "Command")
                        (string :tag "Label")))
   :group 'etaf-md)
@@ -423,14 +426,6 @@ Returns a plist with `:text', `:offset', `:beg', `:end', `:hfrac',
               :cursor-cell-col cursor-cell-col
               :seg-cell-col seg-cell-col
               :cells cells)))))
-
-(defun etaf-md--preview-clean-segment (line col)
-  "Extract the cleaned preview text segment around COL in LINE.
-Returns `(TEXT . OFFSET)' where OFFSET is the 0-based cursor position inside
-TEXT, or nil when LINE carries only borders or whitespace."
-  (let ((info (etaf-md--preview-segment-at line col nil)))
-    (when (plist-get info :text)
-      (cons (plist-get info :text) (plist-get info :offset)))))
 
 (defun etaf-md--preview-line-pieces (line)
   "Return cleaned non-blank `(TEXT BEG END)' pieces of LINE split at borders."
@@ -2028,6 +2023,8 @@ active Emacs theme background stays intact."
             :color ink
             :item-gap '(lh 0)
             :aria-label "文档目录"
+            :region '(:id md-outline :label "文档目录" :key "w"
+                          :direct t :number-mode activate)
             :on-direction
             (lambda (direction)
               (pcase direction
@@ -2050,6 +2047,9 @@ active Emacs theme background stays intact."
               :border-bottom (list '(px 1) 'solid border))
         (delq nil
               (list
+               (etaf-node 'etaf-region-badge
+                          (list :region-id 'md-outline :shortcut "w") nil)
+               (etaf-node 'box (list :width '(ch 1) :flex-shrink 0) nil)
                (etaf-node 'text (list :font-weight 'bold :color ink) (list "目录"))
                (when (> count 0)
                  (etaf-node 'text (list :color faint) (list (format " · %d" count))))
@@ -2073,18 +2073,20 @@ active Emacs theme background stays intact."
                  for is-active = (eql idx active)
                  for indent = (* 2 (min 3 (max 0 (- lv min-lv))))
                  collect
-                 (let ((target-idx idx))
+                 (let* ((target-idx idx)
+                        (row-ref (etaf-md--toc-row-ref target-idx)))
                    (etaf-node
-                    'box
+                    'row
                     (append
                      (list :key target-idx
-                           :ref (etaf-md--toc-row-ref target-idx)
+                           :ref row-ref
+                           :number-item t
                            :width 'stretch
+                           :item-gap '(ch 1)
                            :box-sizing 'border-box
-                           :padding (list '(lh 0) '(ch 1) '(lh 0) (list 'ch (+ 2 indent)))
+                           :padding (list '(lh 0) '(ch 1) '(lh 0) (list 'ch (+ 1 indent)))
                            :border-left (list '(px 2) 'solid
                                               (if is-active accent rest-border))
-                           :wrap-mode 'word
                            :color (cond (is-active accent)
                                         ((= lv min-lv) ink)
                                         (t muted))
@@ -2099,7 +2101,10 @@ active Emacs theme background stays intact."
                      (when is-active (list :background-color accent-soft))
                      (when (and hover (not is-active))
                        (list :hover-style (list :background-color hover))))
-                    (list (etaf-node 'text nil (list text)))))))))))
+                    (list (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
+                          (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)
+                                                :min-width '(px 0) :wrap-mode 'word)
+                                     (list (etaf-node 'text nil (list text)))))))))))))
 
 (defun etaf-md--outline-clamp-point (win new-start)
   "Keep WIN's `window-point' inside its scrolled viewport from NEW-START.
@@ -2128,7 +2133,7 @@ would snap the outline back on the next hover or reactive repaint."
                          (list "T" #'etaf-md-toggle-toc "开关目录侧窗")
                          (list "n" #'etaf-md-next-heading "下一个标题")
                          (list "p" #'etaf-md-previous-heading "上一个标题")
-                         (list "t" #'etaf-md-cycle-theme "切换配色"))))
+                         (list "M-t" #'etaf-md-cycle-theme "切换配色"))))
     (etaf-md--write session :toc-active active-idx)
     (etaf-md--write session :toc-open t)
     (let ((buf (if (buffer-live-p existing)
@@ -2831,13 +2836,6 @@ intact."
     (cond ((and first (< offset first)) 'top)
           (found (cons found t))
           (last (cons last t))
-          (t nil))))
-
-(defun etaf-md--block-ref-at (session position)
-  "Return ref symbol of SESSION's block at 1-based source POSITION, or `top'."
-  (let ((match (etaf-md--block-entry-at session (max 0 (1- position)))))
-    (cond ((eq match 'top) 'top)
-          ((consp match) (plist-get (car match) :ref))
           (t nil))))
 
 (defun etaf-md--follow-schedule (file &optional immediate)

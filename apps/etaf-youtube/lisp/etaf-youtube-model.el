@@ -42,10 +42,6 @@
   '(home shorts subscriptions history playlists watch-later liked live)
   "Routes that read one of the account's feed lists.")
 
-(defconst etaf-youtube--nav-views
-  '(home shorts subscriptions history playlists watch-later liked live)
-  "Sidebar destinations in their display order.")
-
 ;; Retained Host leaf refs for zero-reflow 200ms Watch HUD updates.
 (defconst etaf-youtube--hud-time-ref 'yt-watch-time)
 (defconst etaf-youtube--hud-duration-ref 'yt-watch-duration)
@@ -180,10 +176,6 @@ Auto-dismisses after 4.5s unless STICKY is non-nil (for warnings/errors)."
                         (etaf-youtube--set app :toast-timer nil)
                         (etaf-youtube--write app :message nil))))))))
 
-(defun etaf-youtube--state-name (app key)
-  "Return the state word in APP's KEY status plist."
-  (plist-get (etaf-youtube--read app key) :state))
-
 (defun etaf-youtube--request (app key args callback)
   "Run backend ARGS for APP under KEY and call CALLBACK with the result."
   (let ((token (etaf-youtube--next-token app key)))
@@ -264,7 +256,6 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                :account (etaf-ref nil :name 'etaf-youtube-account)
                :account-menu (etaf-ref nil :name 'etaf-youtube-account-menu)
                :video (etaf-ref nil :name 'etaf-youtube-video)
-               :video-status (etaf-ref (list :state 'idle) :name 'etaf-youtube-video-status)
                :media (etaf-ref nil :name 'etaf-youtube-media)
                :media-status (etaf-ref (list :state 'idle) :name 'etaf-youtube-media-status)
                :comments (etaf-ref nil :name 'etaf-youtube-comments)
@@ -317,7 +308,6 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                :resume (etaf-ref nil :name 'etaf-youtube-resume)
                :resume-recorded nil
                :scrub (etaf-ref nil :name 'etaf-youtube-scrub)
-               :display-position nil
                :playing (etaf-ref nil :name 'etaf-youtube-playing)
                :duration (etaf-ref 0 :name 'etaf-youtube-duration)
                :message (etaf-ref nil :name 'etaf-youtube-message)
@@ -346,14 +336,7 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                :player-handle handle
                :player-timer nil
                :toast-timer nil
-               :activity-fn nil
                :buffer nil)))
-    (etaf-youtube--set app :display-position
-                       (etaf-computed
-                        (lambda ()
-                          (or (etaf-youtube--read app :scrub)
-                              (etaf-youtube--read app :position)))
-                        :name 'etaf-youtube-display-position))
     (when-let* ((quality (etaf-youtube--read app :quality)))
       (unless (memq quality etaf-youtube--quality-levels)
         (etaf-youtube--write app :quality 720)))
@@ -873,7 +856,6 @@ background audio running so the user can browse while listening."
                    (not (eq (plist-get (etaf-youtube--read app :route) :view) 'watch)))
         (etaf-youtube--write app :route (list :view 'watch :args (list :id id))))
       (etaf-youtube--write app :video nil)
-      (etaf-youtube--write app :video-status (list :state 'loading))
       (etaf-youtube--write app :media nil)
       (etaf-youtube--write app :media-status (list :state 'loading))
       (etaf-youtube--write app :comments nil)
@@ -910,35 +892,31 @@ background audio running so the user can browse while listening."
     (etaf-youtube--request
      app :video (list "video" id)
      (lambda (result)
-       (if (eq (plist-get result :status) 'ok)
-           (let* ((video (plist-get result :value))
-                  (duration (or (plist-get video :duration) 0)))
-             (etaf-youtube--write app :video video)
-             (etaf-youtube--write app :video-status (list :state 'ready))
-             (when (etaf-pip-active-p etaf-youtube--pip-id)
-               (etaf-pip-refresh-chrome etaf-youtube--pip-id))
-             (when (> duration 0)
-               (etaf-youtube--write app :duration duration)
-               (etaf-youtube--set app :live-duration (float duration))
-               (etaf-youtube--set app :live-duration-text (etaf-youtube--clock duration)))
-             (etaf-youtube--merge-chapters app)
-             (etaf-youtube--prefetch-thumbnails
-              app (append (plist-get video :related) nil))
-             (etaf-youtube-images-request (plist-get app :images)
-                                          (plist-get video :thumbnail))
-             (when-let* ((thumb (etaf-youtube--nonempty-string (plist-get video :thumbnail))))
-               (unless (etaf-youtube--read app :poster-url)
-                 (etaf-youtube--write app :poster-url thumb)))
-             ;; Drop stale end-of-video resume if within tail margin
-             (when (and saved (> duration 0)
-                        (>= saved (- duration etaf-youtube--resume-end-margin)))
-               (etaf-youtube--write app :resume nil)
-               (etaf-youtube--set app :resume-recorded nil)
-               (etaf-youtube--set app :live-position 0.0)
-               (etaf-youtube--write app :position 0)))
-         (etaf-youtube--write app :video-status
-                              (list :state 'error
-                                    :message (plist-get result :message))))))
+       (when (eq (plist-get result :status) 'ok)
+         (let* ((video (plist-get result :value))
+                (duration (or (plist-get video :duration) 0)))
+           (etaf-youtube--write app :video video)
+           (when (etaf-pip-active-p etaf-youtube--pip-id)
+             (etaf-pip-refresh-chrome etaf-youtube--pip-id))
+           (when (> duration 0)
+             (etaf-youtube--write app :duration duration)
+             (etaf-youtube--set app :live-duration (float duration))
+             (etaf-youtube--set app :live-duration-text (etaf-youtube--clock duration)))
+           (etaf-youtube--merge-chapters app)
+           (etaf-youtube--prefetch-thumbnails
+            app (append (plist-get video :related) nil))
+           (etaf-youtube-images-request (plist-get app :images)
+                                        (plist-get video :thumbnail))
+           (when-let* ((thumb (etaf-youtube--nonempty-string (plist-get video :thumbnail))))
+             (unless (etaf-youtube--read app :poster-url)
+               (etaf-youtube--write app :poster-url thumb)))
+           ;; Drop stale end-of-video resume if within tail margin
+           (when (and saved (> duration 0)
+                      (>= saved (- duration etaf-youtube--resume-end-margin)))
+             (etaf-youtube--write app :resume nil)
+             (etaf-youtube--set app :resume-recorded nil)
+             (etaf-youtube--set app :live-position 0.0)
+             (etaf-youtube--write app :position 0))))))
     (etaf-youtube--request
      app :comments (list "comments" id)
      (lambda (result)

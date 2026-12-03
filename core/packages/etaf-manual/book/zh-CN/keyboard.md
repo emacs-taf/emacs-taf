@@ -111,6 +111,22 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **参见。** `etaf-help`、`etaf-key-region-select`。
 
+#### Variable: etaf-key-standard-actions
+
+将标准语义动作槽位关键字（`:refresh`、`:theme`、`:search`、`:close`）映射到默认按键序列（或 nil 解绑）的关联表。
+
+**语义。** 应用可在 Host `:keys` 中直接声明语义槽位（例如 `(:refresh my-refresh "刷新")`），而不必各自硬编码键位。默认将 `:refresh` 映射到 `"g"`、`:theme` 映射到 `"T"`、`:search` 映射到 `"/"`、`:close` 映射到 `"q"`，省略标签时自动补齐中文标签。修改此选项会立即重编译已挂载 Runtime 键表；设为 nil 解绑后命令仍可通过 `etaf-palette` 调用。
+
+**参见。** `etaf-key-app-overrides`、`etaf-palette`、`:keys`。
+
+#### Variable: etaf-key-app-overrides
+
+按应用或全局重映射 ETAF 快捷键的用户配置关联表 `(SCOPE . RULES)`（默认 nil）。
+
+**语义。** SCOPE 为应用 `:meta` 中的 `:app` 符号或表示全部应用的 `t`（单应用规则优先于 `t`）。每条规则 `(MATCH . NEW-KEY)` 支持按标准槽位关键字（如 `:refresh`）、原按键序列字符串或命令符号匹配，并改绑为新的 `kbd` 字符串或向量；设为 nil 可解绑该快捷键同时保留 `etaf-palette` 执行入口。与框架保留键冲突的改键会被自动忽略。
+
+**参见。** `etaf-key-standard-actions`、`etaf-palette`、`:keys`。
+
 #### Variable: etaf-key-direction-scheme-overrides
 
 按应用覆盖 `etaf-direction-scheme` 的 `(APP-ID . SCHEME)` 关联表。
@@ -166,6 +182,270 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 **语义。** 每个函数接收一个参数 RUNTIME，返回 `(LABEL ANNOTATION FUNCTION)` 三元组列表。在非 `:focus-scope local` / `modal` 边界内生效，供扩展包把命令汇入统一的 `etaf-palette`。
 
 **参见。** `etaf-palette`。
+
+#### Variable: etaf-key-cue-mode
+
+渐进式动态按键视觉提示的显示策略：`contextual`（默认）、`flash`、`always` 或 `off`。
+
+**语义。** `contextual` 模式下，非活动大区保持安静低对比角标，状态切换时活动大区以高亮脉冲持续 `etaf-key-cue-flash-duration` 秒后落回安静活动态；`flash` 模式下仅在切换后显示 `etaf-key-cue-flash-hold` 秒随后隐藏；`always` 模式下活动提示持续高亮；`off` 模式下隐藏提示文本但保留恒宽槽位，版面不抖动。
+
+**参见。** `etaf-key-cue-flash-duration`、`etaf-key-cue-flash-hold`、`etaf-key-cues-snapshot`。
+
+#### Variable: etaf-key-cue-flash-duration
+
+`contextual` 模式下，大区跳转或第三层状态切换后角标高亮脉冲的持续秒数（默认 `0.5`）。
+
+**语义。** 每次大区切换、第三层开关或调用 `etaf-key-cues-flash` 都会刷新计时；仅当界面订阅了 `etaf-key-cues-ref` 时才创建定时器，静态界面零定时器开销。
+
+**参见。** `etaf-key-cue-mode`、`etaf-key-cues-flash`。
+
+#### Variable: etaf-key-cue-flash-hold
+
+`etaf-key-cue-mode` 为 `flash` 时，状态切换后角标保持可见的秒数（默认 `1.2`）。
+
+**语义。** 超时后角标隐藏，直到下一次大区切换、第三层变动或调用 `etaf-key-cues-flash`。
+
+**参见。** `etaf-key-cue-mode`、`etaf-key-cue-flash-duration`。
+
+#### Variable: etaf-key-region-direct
+
+是否允许声明了 `:direct t` 与单字符 `:key` 的区域在导航态单键直达而无需先按 `M-g`（默认 `t`）。
+
+**语义。** 非 nil 时，在非文本编辑态按该字母直接跳入对应区域的有效入口；若内层 Host 的 `:keys` 绑定了同一字母，局部键优先。设为 nil 则统一通过 `etaf-region-select`（`M-g`）选区。
+
+**参见。** `etaf-region-focus`、`etaf-region-select`、`:region`。
+
+#### Variable: etaf-key-number-reuse
+
+是否让数字键 `1` 到 `9` 动态复用给当前活动区域内视口可见的 `:number-item` 或第三层条目动作（默认 `t`）。
+
+**语义。** 非 nil 时，不同区域按各自的 `:number-mode`（`activate`、`select-actions` 或 `focus`）复用 `1` 到 `9`，且随滚动视口自动重绑；若 Host 显式用 `:keys` 绑定了数字键，局部绑定仍优先。
+
+**参见。** `:number-item`、`:item-actions`、`etaf-item-actions-open`。
+
+#### Function: etaf-key-cues-snapshot (&optional runtime)
+
+返回已挂载 RUNTIME 当前动态视觉提示状态的只读快照 plist。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 同步编译后的按键表并返回包含 `:mode`、`:visible-p`、`:flashing-p`、`:key-state`、`:active-region`、`:modal-p`、`:layer3-target`、`:layer3-actions`、`:regions`、`:numbers`（视口相对 `1..9` 列表）与 `:controls` 的快照。
+
+**返回。** plist。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(plist-get (etaf-key-cues-snapshot runtime) :active-region)`
+
+**参见。** `etaf-key-cues-ref`、`etaf-key-cues-flash`。
+
+#### Function: etaf-key-cues-ref (&optional runtime)
+
+返回推送 RUNTIME 动态提示快照的只读响应式 ref。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 调用后标记该 Runtime 的提示流已订阅，焦点、滚动、大区与第三层变化时自动发布新快照；未调用的静态视图零定时器和零响应式开销。
+
+**返回。** 值为快照 plist 的响应式 ref。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-value (etaf-key-cues-ref runtime))`
+
+**参见。** `etaf-key-cues-snapshot`、`etaf-ui-cue-state`。
+
+#### Function: etaf-key-cues-flash (&optional runtime)
+
+在已挂载 RUNTIME 上手动触发一次动态视觉提示脉冲。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 交互命令，按 `etaf-key-cue-mode`、`etaf-key-cue-flash-duration` 与 `etaf-key-cue-flash-hold` 刷新高亮脉冲；`etaf-key-cue-mode` 为 `off` 时不做任何操作。
+
+**返回。** nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-key-cues-flash runtime)`
+
+**参见。** `etaf-key-cue-mode`、`etaf-key-cues-snapshot`。
+
+#### Function: etaf-item-actions-open (host-ref &optional runtime)
+
+在已挂载 RUNTIME 中为已提交的 HOST-REF 展开第三层条目动作条。
+
+**参数。** HOST-REF 是声明了 `:item-actions` 的已提交 Host 引用。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 聚焦 HOST-REF 并记住先前的焦点，把数字键 `1` 到 `9` 独占分配给该条目的 `:item-actions`，令 Escape 优先于外层 `:on-dismiss` 收起动作条，并触发一次视觉提示脉冲。
+
+**返回。** 展开成功返回非 nil，HOST-REF 未声明动作时返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-item-actions-open 'track-1 runtime)`
+
+**参见。** `etaf-item-actions-close`、`etaf-item-actions-trigger`、`:item-actions`。
+
+#### Function: etaf-item-actions-close (&optional runtime restore-focus)
+
+关闭已挂载 RUNTIME 中当前打开的第三层条目动作条。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。RESTORE-FOCUS 非 nil 时把焦点恢复到打开前记住的 Host。
+
+**语义。** 把数字键 `1..9` 归还给外层活动区域，刷新编译键表与视觉提示快照，不影响外层模态框或视图状态。
+
+**返回。** 关闭了活动动作条返回非 nil，否则返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-item-actions-close runtime t)`
+
+**参见。** `etaf-item-actions-open`、`etaf-item-actions-active-target`。
+
+#### Function: etaf-item-actions-active-target (&optional runtime)
+
+返回 RUNTIME 中当前持有第三层动作条的 Host 引用，未展开时返回 nil。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 未展开第三层时返回 nil。
+
+**返回。** Host 引用或 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-item-actions-active-target runtime)`
+
+**参见。** `etaf-item-actions-open`、`etaf-action-strip`。
+
+#### Function: etaf-item-actions-trigger (digit &optional runtime)
+
+触发 RUNTIME 当前展开的第三层条目动作条里第 DIGIT（从 1 开始）个动作。
+
+**参数。** DIGIT 为 1 到 9 的整数。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 查找当前第三层目标的第 DIGIT 项动作，收起第三层，并在 batch 之外执行对应命令。
+
+**返回。** 找到并执行了动作返回非 nil，否则返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-item-actions-trigger 1 runtime)`
+
+**参见。** `etaf-item-actions-open`、`etaf-item-actions-close`。
+
+#### Variable: etaf-key-quick-jump
+
+触发内建作用域快捷跳转标签的按键序列（默认 `"M-f"`，设为 nil 关闭）。
+
+**语义。** 作为非保留兜底绑定，优先级低于 Host `:keys` 与扩展键层，应用或第三方跳转扩展可无冲突覆盖。
+
+**参见。** `etaf-quick-jump`、`etaf-key-quick-jump-alphabet`。
+
+#### Variable: etaf-key-quick-jump-alphabet
+
+供 `etaf-quick-jump` 生成无前缀冲突标签的主键行字母表（默认 `"asdfghjklqwertyuiop"`）。
+
+**参见。** `etaf-quick-jump`。
+
+#### Variable: etaf-key-caret-toggle
+
+开关纯键盘选字复制模式的按键序列（默认 `"C-c v"`，设为 nil 关闭）。
+
+**语义。** 作为非保留兜底绑定，应用在需要时可覆盖。
+
+**参见。** `etaf-caret-toggle`、`etaf-caret-active-p`。
+
+#### Variable: etaf-key-focus-echo
+
+非 nil（默认 `t`）时，键盘焦点移到带有字符串 `:help-echo` 的 Host 上会在回显区静默提示说明文字，不写入 `*Messages*`。
+
+#### Variable: etaf-key-auto-ascii-on-navigation
+
+非 nil（默认 `t`）时，从输入或直通状态切回 `navigation` 导航态会自动关闭活动 Emacs 输入法（macOS 下存在 `mac-select-input-source` 时同步切回 ASCII 键盘），保证单键快捷键立即可用。
+
+**参见。** `etaf-key-navigation-enter-hook`。
+
+#### Hook: etaf-key-navigation-enter-hook
+
+键盘状态切换回 `navigation`（例如提交或取消原位输入、结束原始直通）时运行的 abnormal hook，传入唯一参数 RUNTIME。
+
+**参见。** `etaf-key-auto-ascii-on-navigation`。
+
+#### Function: etaf-quick-jump (&optional region-only runtime)
+
+在已挂载 RUNTIME 的当前模态作用域内，为所有可见可交互 Host 叠绘无前缀冲突的快捷跳转标签。
+
+**参数。** REGION-ONLY（交互前缀参数 `C-u`）非 nil 且存在活动区域时仅标注当前区内的元素。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 生成无前缀冲突的主键行编码，用 `:ui-cue-flash-*` Theme token 绘制浮动角标并挂接瞬态键表，输入标签字母直达并激活目标，Backspace 退格，Escape 取消清理。
+
+**返回。** 当前展示的 `(CODE . REF)` 关联列表，无可见目标时返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-quick-jump nil runtime)`
+
+**参见。** `etaf-quick-jump-input`、`etaf-quick-jump-cancel`、`etaf-key-quick-jump`。
+
+#### Function: etaf-quick-jump-input (keys &optional runtime)
+
+向 RUNTIME 当前活动的快捷跳转会话输入标签字符序列 KEYS。
+
+**参数。** KEYS 为标签字符串。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**返回。** `:activated`、`:prefix` 或 `:cancelled`。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-quick-jump-input "a" runtime)`
+
+**参见。** `etaf-quick-jump`、`etaf-quick-jump-cancel`。
+
+#### Function: etaf-quick-jump-cancel (&optional runtime)
+
+取消并清理已挂载 RUNTIME 上当前活动的快捷跳转叠层与瞬态键表。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**返回。** 非 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-quick-jump-cancel runtime)`
+
+**参见。** `etaf-quick-jump`。
+
+#### Function: etaf-caret-toggle (&optional runtime)
+
+在已挂载 RUNTIME 上开关纯键盘选字阅读与复制模式。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 进入后显示 `box` 光标并临时开启 `ebox-allow-text-selection`，可用方向键、`h/j/k/l` 或 Emacs 移动键在画布文本中移动，`SPC`/`v` 开关选区，`w`/`RET` 去除画布补白复制到 `kill-ring` 并退出，`Esc`/`q` 取消并还原光标形态、选区开关与原焦点。
+
+**返回。** 进入返回非 nil，退出返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-caret-toggle runtime)`
+
+**参见。** `etaf-caret-active-p`、`etaf-key-caret-toggle`。
+
+#### Function: etaf-caret-active-p (&optional runtime)
+
+当已挂载 RUNTIME 正处于纯键盘选字复制模式时返回非 nil。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**返回。** 布尔值。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**示例。** `(etaf-caret-active-p runtime)`
+
+**参见。** `etaf-caret-toggle`。
 
 #### Function: etaf-keys-effective-bindings (&optional runtime)
 
@@ -313,7 +593,7 @@ Escape 是框架键，用来关闭最近的可以关闭的东西。这一层从�
 
 **参数。** RUNTIME 默认为活动 Runtime。
 
-**语义。** 候选是当前焦点可达的带 LABEL `:keys`、存在 `:on-dismiss` Host 时的 `Close` 条目，以及模态作用域里每个用 `:aria-label` 或绘制文本命名的可聚焦控件。选一个键就完全像按键一样运行它的命令；选一个控件先聚焦它再派发 press。重名标签得到数字后缀，每个候选都保持可选。面板有意通过 `M-x` 到达，这让执行面保持显式，而 `?` 始终只读。
+**语义。** 候选覆盖当前作用域内全部可达 `:keys`（省略标签时按标准槽位、文档首行、符号名或键名补齐，经 `etaf-key-app-overrides` 解绑的命令也保持可达）、作用域内可见区域跳转、内建的 `etaf-quick-jump` 与 `etaf-caret-toggle`、存在 `:on-dismiss` Host 时的 `Close` 条目、按 `:aria-label` 或绘制文本命名的可聚焦控件，以及局部/模态边界之外的 `etaf-palette-providers`。选按键执行命令，选区域移动焦点，选控件聚焦并派发 press；重名条目自动附加数字后缀。通过 `M-x etaf-palette` 或在 `etaf-help` 中按 `P` 打开（`etaf-ui` 中的 `etaf-command-palette` 则是供应用渲染自定义命令列表的无状态 UI 目录组件）。
 
 **返回。** 所选命令的结果，或 nil。
 

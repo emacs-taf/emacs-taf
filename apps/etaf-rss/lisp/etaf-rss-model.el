@@ -69,23 +69,16 @@ At or above this width the reader shows all three columns."
   :group 'etaf-rss)
 
 (defcustom etaf-rss-medium-columns 72
-  "Frame width, in columns, that still fits the glyph-only scope rail.
-At or above this width, but below `etaf-rss-wide-columns', the rail stays and
-one content pane is shown at a time; below it the scopes move into a header
-strip."
+  "Frame width, in columns, that still fits the narrow scope sidebar.
+At or above this width, but below `etaf-rss-wide-columns', the narrow
+18-column labeled sidebar stays and one content pane is shown at a time;
+below it the scopes move into a header strip."
   :type 'integer
   :group 'etaf-rss)
 
 (defcustom etaf-rss-page-size 14
   "Article rows shown at once by a headless session.
 A mounted reader replaces it with the count that fits its window."
-  :type 'integer
-  :group 'etaf-rss)
-
-(defcustom etaf-rss-list-limit 300
-  "Most rows one scope loads.
-The list pages through them by viewport; a scope with more articles reports
-its full total and the loaded count separately."
   :type 'integer
   :group 'etaf-rss)
 
@@ -364,15 +357,6 @@ Anything else signals `etaf-rss-error' and leaves APP unchanged."
             (length feeds)
             (apply #'+ (mapcar (lambda (feed) (or (plist-get feed :unread) 0)) feeds)))))
 
-(defun etaf-rss--folders (app)
-  "Return APP's folder names in service order, without the empty folder."
-  (let ((names nil))
-    (dolist (feed (append (etaf-rss--read app :feeds) nil))
-      (let ((folder (or (plist-get feed :folder) "")))
-        (unless (or (string-empty-p folder) (member folder names))
-          (push folder names))))
-    (nreverse names)))
-
 (defun etaf-rss--scope-feeds (app scope)
   "Return the feed IDs SCOPE covers in APP."
   (pcase (plist-get scope :kind)
@@ -569,7 +553,7 @@ When the reading pane is visible it follows the settled selection."
           (etaf-rss--read app :selection))))
 
 (defun etaf-rss-next-unread (app delta)
-  "Move APP's selection to the next unread row, DIRECTION steps away.
+  "Move APP's selection to the next unread row, DELTA steps away.
 DELTA is 1 for the next unread article and -1 for the previous one; the
 search stops at the end (or start) when there is none."
   (let* ((rows (etaf-rss--read app :rows))
@@ -846,7 +830,7 @@ The toggle is optimistic, like `etaf-rss-toggle-read'."
     (nreverse ids)))
 
 (defun etaf-rss-mark-all-read (app &optional unread-p)
-  "Mark every article of APP's current scope read and return the count.
+  "Mark every article of APP's current scope read asynchronously.
 With UNREAD-P non-nil the scope is marked unread instead, which is how a
 reader undoes an accidental \"all read\".  The change is optimistic and
 confirmed by the service."
@@ -874,7 +858,8 @@ confirmed by the service."
                  (etaf-rss--note app message)))))
 
 (defun etaf-rss-mark-above-read (app)
-  "Mark the selected article and everything above it read and return the count."
+  "Mark the selected article and everything above it read asynchronously.
+The change is optimistic and confirmed by the service."
   (let* ((ids (etaf-rss--rows-before app (etaf-rss--read app :selection)))
          (rows (copy-sequence (etaf-rss--read app :rows))))
     (when ids
@@ -940,7 +925,7 @@ title, or signal `etaf-rss-error' when there is no feed to remove."
     (plist-get feed :title)))
 
 (defun etaf-rss-move-feed (app id folder)
-  "File the feed ID under FOLDER in APP and return the file name.
+  "File the feed ID under FOLDER in APP and return FOLDER.
 An empty FOLDER moves the subscription back to the top level."
   (unless id (signal 'etaf-rss-error '("没有要移动的订阅")))
   (etaf-rss--call
@@ -955,7 +940,7 @@ An empty FOLDER moves the subscription back to the top level."
   folder)
 
 (defun etaf-rss-toggle-folder (app name)
-  "Collapse or expand the folder NAME in APP and return the open folders."
+  "Collapse or expand the folder NAME in APP and return the collapsed folders."
   (let ((collapsed (etaf-rss--read app :collapsed)))
     (etaf-rss--write app :collapsed
                      (if (member name collapsed)
@@ -964,8 +949,9 @@ An empty FOLDER moves the subscription back to the top level."
     (etaf-rss--read app :collapsed)))
 
 (defun etaf-rss-import-opml (app path)
-  "Add the subscriptions of the OPML file at PATH to APP and return the count.
-Nothing is fetched by the import itself; the caller refreshes afterwards."
+  "Add the subscriptions of the OPML file at PATH to APP and return PATH.
+Feeds already subscribed by URL are skipped; when new feeds are added,
+`etaf-rss-refresh-feeds' is triggered automatically."
   (etaf-rss--call
    app (list :op :opml-import :path (expand-file-name path))
    :on-ok (lambda (data)

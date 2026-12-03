@@ -833,7 +833,7 @@
            '(:viewport-width 800 :viewport-height 24))
         (etaf-translate-enable runtime :engine 'test-ui-eng
                                :cache (etaf-translate-cache-create))
-        ;; Cycle through all 3 supported styles; removed styles signal error.
+        ;; Cycle through all 3 supported styles; unsupported style symbols signal error.
         (dolist (st '(left-bar muted tinted))
           (etaf-translate-set-style st runtime)
           (should (eq (plist-get (etaf-translate-status runtime) :style) st)))
@@ -1174,6 +1174,206 @@
               (should (string-search "retracted their proposal cleanly." btxt)))
             (etaf-translate-disable rt)
             (should-not (string-search "邮译：" (etaf-translate-test--buffer-text rt)))))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
+
+(ert-deftest etaf-translate-in-place-host-mutation-clears-ghosts-and-row-bg ()
+  "Mutating fixed-row Hosts clears stale companions immediately, ignores late stale responses, slides cache hits, and translates full-row/prose highlights."
+  (let* ((buf (generate-new-buffer " *etaf-tr-in-place*"))
+         (rows-ref (etaf-ref
+                    (list (list (etaf-node 'text nil (list "Alpha old sentence.")))
+                          (list (etaf-node 'text nil (list "Beta old sentence.")))
+                          (list (etaf-node 'text nil (list "Gamma old sentence.")))
+                          (list (etaf-node 'text nil (list " "))))))
+         (pending-cbs nil)
+         (seen-texts nil)
+         (etaf-translate-state-file nil)
+         (etaf-translate-enable-disk-cache nil)
+         (etaf-translate-commit-debounce 0.05))
+    (unwind-protect
+        (etaf-translate-test--with-engine
+            'test-async-mut
+            (:supports-batch t
+             :translate
+             (lambda (req on-done _on-err)
+               (let ((texts (copy-sequence (plist-get req :units))))
+                 (setq seen-texts (append seen-texts texts))
+                 (push (lambda ()
+                         (funcall on-done
+                                  (mapcar (lambda (s) (concat "译：" s))
+                                          texts)))
+                       pending-cbs))
+               (lambda () nil)))
+          (etaf-mount
+           buf
+           (lambda ()
+             (let ((rows (etaf-value rows-ref)))
+               (etaf-node
+                'column (list :width '(ch 90))
+                (cl-loop for nodes in rows
+                         for i from 0
+                         collect (etaf-node 'box (list :key i :width 'stretch) nodes)))))
+           '(:viewport-width 800 :viewport-height 24))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (etaf-translate-enable rt :engine 'test-async-mut
+                                   :cache (etaf-translate-cache-create))
+            ;; Deliver initial screen translations.
+            (let ((cbs (nreverse pending-cbs)))
+              (setq pending-cbs nil)
+              (dolist (cb cbs) (funcall cb)))
+            (let ((txt1 (etaf-translate-test--buffer-text rt)))
+              (should (string-search "译：Alpha old sentence." txt1))
+              (should (string-search "译：Beta old sentence." txt1))
+              (should (string-search "译：Gamma old sentence." txt1)))
+            ;; Queue one in-flight mutation on Row 1, capture its callback WITHOUT firing it yet.
+            (etaf-set-value
+             rows-ref
+             (list (list (etaf-node 'text nil (list "Alpha old sentence.")))
+                   (list (etaf-node 'text nil (list "Stale transient line.")))
+                   (list (etaf-node 'text nil (list "Gamma old sentence.")))
+                   (list (etaf-node 'text nil (list " ")))))
+            (accept-process-output nil 0.08)
+            (let ((stale-cbs (nreverse pending-cbs)))
+              (setq pending-cbs nil)
+              (should (= (length stale-cbs) 1))
+              ;; Now scroll all 4 fixed rows in place BEFORE stale-cbs fires:
+              ;; Row 0 -> blank, Row 1 -> Delta new, Row 2 -> Beta (cache hit!),
+              ;; Row 3 -> full-row cursorline bg + prose tinted highlight + real code chip.
+              (etaf-set-value
+               rows-ref
+               (list (list (etaf-node 'text nil (list " ")))
+                     (list (etaf-node 'text nil (list "Delta brand new sentence.")))
+                     (list (etaf-node 'text nil (list "Beta old sentence.")))
+                     (list (etaf-node 'text '(:background-color "#2A2E37")
+                                      (list "Cursorline prose runs on the active row "))
+                           (etaf-node 'text '(:background-color "#1E222A" :color "#7EE787")
+                                      (list "now defaults to value "))
+                           (etaf-node 'text '(:background-color "#1E222A" :color "#7EE787")
+                                      (list "etaf-foo")))))
+              ;; IMMEDIATELY after commit (before debounce!), ghosts on Row 0 and Row 1
+              ;; must already be cleared and Row 2 must already show its cached translation!
+              (let ((txt-imm (etaf-translate-test--buffer-text rt)))
+                (should-not (string-search "译：Alpha old sentence." txt-imm))
+                (should-not (string-search "译：Gamma old sentence." txt-imm))
+                (should (string-search "译：Beta old sentence." txt-imm)))
+              ;; Firing the late stale callback for "Stale transient line." must NOT paint a ghost!
+              (dolist (cb stale-cbs) (funcall cb))
+              (should-not (string-search "译：Stale transient line."
+                                         (etaf-translate-test--buffer-text rt)))
+              ;; Wait for debounce and deliver fresh responses for Row 1 and Row 3.
+              (accept-process-output nil 0.08)
+              (let ((fresh-cbs (nreverse pending-cbs)))
+                (setq pending-cbs nil)
+                (dolist (cb fresh-cbs) (funcall cb)))
+              (let ((txt-final (etaf-translate-test--buffer-text rt)))
+                (should-not (string-search "译：Alpha old sentence." txt-final))
+                (should-not (string-search "译：Stale transient line." txt-final))
+                (should (string-search "译：Delta brand new sentence." txt-final))
+                (should (string-search "译：Beta old sentence." txt-final))
+                ;; Row 3 prose (both cursorline-bg and multi-word tinted span) was NOT frozen as ⟦cN⟧,
+                ;; while the short code token `etaf-foo' stayed atomic!
+                (let ((row3-sent (cl-find-if (lambda (s) (string-search "Cursorline prose" s))
+                                             seen-texts)))
+                  (should row3-sent)
+                  (should (string-search "now defaults to value" row3-sent))
+                  (should (string-search "⟦c" row3-sent))
+                  (should-not (string-search "etaf-foo" row3-sent)))))
+            (etaf-translate-disable rt)))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
+
+(ert-deftest etaf-translate-etaf-term-logical-paragraphs-and-midword-stitch ()
+  "Built-in etaf-term provider merges wrapped terminal rows into logical paragraphs, stitches mid-word wraps, skips prompts/code/statusbars, and clears stale anchors on scroll."
+  (let* ((buf (generate-new-buffer "*ETAF Term*"))
+         (cols 50)
+         (rows-ref
+          (etaf-ref
+           (list
+            (list :prompt t :text "user@host ~/repo$ vim README.md")
+            (list :text "# ETAF Markdown Preview")
+            (list :text " ")
+            ;; 3-row paragraph with exact 50-col mid-word soft wraps:
+            ;; "Built on [ETA" + "F] and syntax-highligh" + "ted code blocks."
+            (list :text "ETAF renders Markdown documents. Built on [ETAF] a")
+            (list :text "nd syntax-highlighted code blocks with clean layou")
+            (list :text "t and native Emacs scrolling.")
+            (list :text " ")
+            (list :text "```elisp")
+            (list :text "(defun should-not-translate () t)")
+            (list :text "```")
+            (list :text " ")
+            (list :text "NORMAL | README.md | utf-8 | 100%"))))
+         (seen nil)
+         (etaf-translate-state-file nil)
+         (etaf-translate-enable-disk-cache nil)
+         (etaf-translate-commit-debounce 0))
+    (unwind-protect
+        (etaf-translate-test--with-engine
+            'test-term
+            (:supports-batch t
+             :translate
+             (lambda (req on-done _on-err)
+               (let ((units (plist-get req :units)))
+                 (setq seen (append seen units))
+                 (funcall on-done
+                          (mapcar (lambda (s) (concat "终译：" s)) units)))
+               nil))
+          (etaf-mount
+           buf
+           (lambda ()
+             (let ((rows (etaf-value rows-ref)))
+               (etaf-node
+                'column (list :class "etaf-term-surface focused" :width (list 'ch cols))
+                (cl-loop for r in rows
+                         for i from 0
+                         collect (etaf-node
+                                  'box (if (plist-get r :prompt)
+                                           (list :key i :class "etaf-term-row" :translate 'no)
+                                         (list :key i :class "etaf-term-row"))
+                                  (list (etaf-node 'text nil (list (plist-get r :text)))))))))
+           '(:viewport-width 480 :viewport-height 24))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (etaf-translate-enable rt :engine 'test-term
+                                   :cache (etaf-translate-cache-create))
+            ;; Exactly 2 logical units: heading + 1 stitched 3-row paragraph!
+            (should (= (length seen) 2))
+            (should (member "# ETAF Markdown Preview" seen))
+            (should (member "ETAF renders Markdown documents. Built on [ETAF] and syntax-highlighted code blocks with clean layout and native Emacs scrolling."
+                            seen))
+            ;; Prompt, fenced code, and Vim statusline were NEVER sent.
+            (should-not (cl-some (lambda (u) (string-search "vim README" u)) seen))
+            (should-not (cl-some (lambda (u) (string-search "should-not-translate" u)) seen))
+            (should-not (cl-some (lambda (u) (string-search "NORMAL" u)) seen))
+            ;; Bilingual renders the stitched paragraph ONCE below its anchor line.
+            (let ((txt (replace-regexp-in-string "[ \t\n]+" " "
+                                                 (etaf-translate-test--buffer-text rt))))
+              (should (string-search "终译：ETAF renders Markdown documents. Built on [ETAF] and syntax-highlighted code blocks with clean layout and native Emacs scrolling." txt)))
+            ;; Replace mode hides prefix wrapped lines and renders complete paragraph once.
+            (etaf-translate-set-mode 'replace rt)
+            (let ((rtxt (etaf-translate-test--buffer-text rt)))
+              (should (string-search "终译：ETAF renders Markdown documents." rtxt))
+              (should-not (string-search "Built on [ETAF] a\n" rtxt)))
+            ;; Scroll screen in place -> old paragraph translation clears cleanly with ZERO ghosts!
+            (etaf-translate-set-mode 'bilingual-stacked rt)
+            (etaf-set-value
+             rows-ref
+             (list (list :text "## Next Section")
+                   (list :text " ")
+                   (list :text "Fresh paragraph after scrolling to a new section.")
+                   (list :text " ")
+                   (list :text " ")
+                   (list :text " ")))
+            (let ((stxt (replace-regexp-in-string
+                         "[ \t\n]+" " "
+                         (etaf-translate-test--buffer-text rt))))
+              (should-not (string-search "ETAF renders Markdown" stxt))
+              (should (string-search "终译：## Next Section" stxt))
+              (should (string-search "终译：Fresh paragraph after scrolling to a new section." stxt)))
+            (etaf-translate-disable rt)))
       (when (buffer-live-p buf)
         (when-let* ((rt (etaf-runtime-for-buffer buf)))
           (ignore-errors (etaf-unmount rt)))

@@ -111,7 +111,7 @@ Inner card column width is derived automatically from its horizontal padding."
 Never blocks the UI thread: when no cached thumbnail exists on disk yet and
 ON-READY is non-nil on a graphical display, launches one deduplicated async
 `ffmpeg' extraction (downscaled to 640px wide) and invokes ON-READY on exit."
-  (when (and (display-graphic-p)
+  (when (and (plist-get (etaf-display-capabilities) :pixels)
              (stringp video-path)
              (file-readable-p video-path)
              (not (file-directory-p video-path)))
@@ -138,7 +138,7 @@ ON-READY is non-nil on a graphical display, launches one deduplicated async
                       (puthash key (cons on-ready existing)
                                etaf-ui--media-card-thumb-pending)
                     (unless (file-directory-p dir)
-                      (ignore-errors (make-directory dir t)))
+                      (condition-case nil (make-directory dir t) (file-error nil)))
                     (when (file-directory-p dir)
                       (puthash key (list on-ready)
                                etaf-ui--media-card-thumb-pending)
@@ -164,15 +164,15 @@ ON-READY is non-nil on a graphical display, launches one deduplicated async
                                    (when (and (eq (process-status proc) 'exit)
                                               (zerop (process-exit-status proc))
                                               (file-readable-p tmp))
-                                     (ignore-errors (rename-file tmp out t))
+                                     (condition-case nil (rename-file tmp out t) (file-error nil))
                                      (when (file-readable-p out)
                                        (when (>= (hash-table-count etaf-ui--media-card-thumb-cache) 64)
                                          (clrhash etaf-ui--media-card-thumb-cache))
                                        (puthash key out etaf-ui--media-card-thumb-cache)
                                        (dolist (cb cbs)
-                                         (ignore-errors (funcall cb out)))))
+                                         (when (functionp cb) (funcall cb out)))))
                                    (when (file-exists-p tmp)
-                                     (ignore-errors (delete-file tmp)))))))
+                                     (condition-case nil (delete-file tmp) (file-error nil)))))))
                           (error
                            (remhash key etaf-ui--media-card-thumb-pending))))))))
               nil)))))))
@@ -222,9 +222,9 @@ available, invoking ON-READY once metadata arrives."
          (declared (and (memq kind '(image animation video audio)) kind)))
     (cond
      ((and (stringp src) (functionp async-fn))
-      (ignore-errors (funcall async-fn src declared on-ready)))
+      (funcall async-fn src declared on-ready))
      ((and (stringp src) (functionp probe-fn))
-      (ignore-errors (funcall probe-fn src :kind declared)))
+      (funcall probe-fn src :kind declared))
      (t
       (let* ((remote (etaf-ui--media-card-remote-p src))
              (local (unless remote (etaf-ui--media-card-local-path src)))
@@ -288,13 +288,13 @@ Unknown-aspect videos default to a 16:9 widescreen cinema canvas."
 
 (defun etaf-ui--media-card-frame-metrics ()
   "Return (CHAR-WIDTH LINE-HEIGHT FONT-DESCENT) for the current canvas."
-  (let* ((m (ignore-errors (etaf-display-metrics)))
+  (let* ((m (etaf-ui--media-display-metrics))
          (raw-lh (and m (plist-get m :line-height)))
          (graphic-metrics (and (integerp raw-lh) (>= raw-lh 10)))
          (cw (max 1 (if graphic-metrics (or (plist-get m :char-width) 8)
-                      (or (ignore-errors (frame-char-width)) 8))))
+                      (or (and (frame-live-p (selected-frame)) (frame-char-width)) 8))))
          (lh (max 10 (if graphic-metrics raw-lh
-                       (max 10 (or (ignore-errors (frame-char-height)) 16)))))
+                       (max 10 (or (and (frame-live-p (selected-frame)) (frame-char-height)) 16)))))
          (asc (if graphic-metrics (or (plist-get m :ascent) 82) 82))
          (fa (floor (* lh asc) 100))
          (fd (max 1 (- lh fa))))
@@ -360,7 +360,7 @@ positive GAP uses native Ebox `:padding ((px GAP) (px GAP))'.  Text cards
                      frame-gap
                    (etaf-ui--media-card-resolve-frame-padding frame-gap)))
          (draw-border (and bordered (not compact)
-                           (or (display-graphic-p) tty-border))))
+                           (or (plist-get (etaf-display-capabilities) :graphic) tty-border))))
     (etaf-node
      'box
      (append
@@ -476,9 +476,7 @@ positive GAP uses native Ebox `:padding ((px GAP) (px GAP))'.  Text cards
 Composites POSTER-PATH (or a dark cinema backdrop when nil/REMOTE) with a
 centered frosted play circle and bottom-right duration pill.  Immutable across
 hover state so pointer motion never triggers librsvg re-rasterization."
-  (when (and (display-graphic-p)
-             (fboundp 'image-type-available-p)
-             (image-type-available-p 'svg))
+  (when (plist-get (etaf-display-capabilities) :svg)
     (let* ((cell (etaf-ui--canvas-cell))
            (w (max 96 (* (max 1 cols) (max 1 (car cell)))))
            (h (max 54 (* (max 1 rows) (max 1 (cdr cell)))))
@@ -558,7 +556,7 @@ hover state so pointer motion never triggers librsvg re-rasterization."
 (defun etaf-ui--media-card-anim-autoplay-default ()
   "Return default animation autoplay setting from `etaf-media' driver or t."
   (let ((fn (plist-get (etaf-ui--media-video-driver) :autoplay-animations)))
-    (if (functionp fn) (and (ignore-errors (funcall fn)) t) t)))
+    (if (functionp fn) (and (funcall fn) t) t)))
 
 ;;;; Isolated hover/control leaf Components (zero parent/canvas re-render!)
 
@@ -1000,10 +998,11 @@ Mainstream 1A interaction:
               (when (eq etaf-ui--media-active-audio-stop (car audio-stopper-box))
                 (setq etaf-ui--media-active-audio-stop nil))
               (when plr
-                (when-let* ((dfn (plist-get (etaf-ui--media-video-driver) :audio-destroy)))
-                  (ignore-errors (funcall dfn plr))))
+                (when-let* ((dfn (plist-get (etaf-ui--media-video-driver) :audio-destroy))
+                            ((functionp dfn)))
+                  (funcall dfn plr)))
               (when (and proc (process-live-p proc))
-                (ignore-errors (delete-process proc))))
+                (delete-process proc)))
             (funcall stop-timer)
             (etaf-set-value audio-playing nil))))
     (setcar audio-stopper-box stop-audio)
@@ -1082,7 +1081,8 @@ Mainstream 1A interaction:
                          (and (eq eff-kind 'image)
                               (or width height)
                               (<= (car raw-grid) 16))))
-         (framed-p (and bordered (display-graphic-p) (not is-compact)
+         (framed-p (and bordered (plist-get (etaf-display-capabilities) :graphic)
+                        (not is-compact)
                         (memq eff-kind '(image animation video))))
          (card-metrics (etaf-ui--media-card-frame-metrics))
          (frame-gap (etaf-ui--media-card-resolve-frame-padding
@@ -1137,7 +1137,7 @@ Mainstream 1A interaction:
                            (setcar poll-timer-box nil))
                           ((eq eff-kind 'video)
                            (when-let* ((st-fn (plist-get (etaf-ui--media-video-driver) :state))
-                                       (st (ignore-errors (funcall st-fn (car active-handle-box)))))
+                                       (st (etaf-ui--media-driver-call st-fn (car active-handle-box))))
                              (let* ((pos (float (or (plist-get st :position) 0)))
                                     (dur (plist-get st :duration))
                                     (buf (or (and (plist-get st :buffering) t)
@@ -1159,7 +1159,8 @@ Mainstream 1A interaction:
                            (cond
                             ((and (car audio-player-box) (etaf-value audio-playing))
                              (when-let* ((pfn (plist-get (etaf-ui--media-video-driver) :audio-poll))
-                                         (st (ignore-errors (funcall pfn (car audio-player-box)))))
+                                         ((functionp pfn))
+                                         (st (funcall pfn (car audio-player-box))))
                                (let ((pos (float (or (plist-get st :position) 0.0)))
                                      (dur (float (or (plist-get st :duration) 0.0))))
                                  (setcar (nthcdr 1 audio-proc-box) pos)
@@ -1187,17 +1188,19 @@ Mainstream 1A interaction:
               (if is-playing
                   (let* ((drv-now (etaf-ui--media-video-driver t))
                          (st-fn (plist-get drv-now :state))
-                         (st (and (functionp st-fn) (ignore-errors (funcall st-fn own-handle))))
+                         (st (etaf-ui--media-driver-call st-fn own-handle))
                          (seek-fn (plist-get drv-now :seek))
                          (tog-fn (plist-get drv-now :toggle)))
                     (if (and st (plist-get st :ended) (functionp seek-fn))
                         (progn
-                          (ignore-errors (funcall seek-fn own-handle 0.0))
-                          (when (functionp tog-fn)
-                            (ignore-errors (funcall tog-fn own-handle)))
+                          (etaf-ui--media-driver-call seek-fn own-handle 0.0)
+                          (etaf-ui--media-driver-call tog-fn own-handle)
                           (etaf-set-value vid-pos 0.0)
                           (etaf-set-value video-paused nil))
-                      (if (and (functionp tog-fn) (ignore-errors (funcall tog-fn own-handle) t))
+                      (if (and (functionp tog-fn)
+                               (condition-case nil
+                                   (progn (funcall tog-fn own-handle) t)
+                                 (user-error nil)))
                           (etaf-update-value video-paused #'not)
                         (etaf-set-value video-paused nil)
                         (if on-toggle-play
@@ -1205,7 +1208,8 @@ Mainstream 1A interaction:
                           (etaf-set-value local-playing nil)))))
                 (etaf-ui--media-stop-active-audio)
                 (etaf-set-value video-paused nil)
-                (etaf-set-value vid-buffering (and remote (display-graphic-p) t))
+                (etaf-set-value vid-buffering
+                                (and remote (plist-get (etaf-display-capabilities) :pixel-stream) t))
                 (etaf-set-value vid-pos 0.0)
                 (when (and (numberp eff-duration) (> eff-duration 0))
                   (etaf-set-value vid-dur (float eff-duration)))
@@ -1215,9 +1219,9 @@ Mainstream 1A interaction:
            (on-toggle-play on-toggle-play)
            ((eq eff-kind 'animation)
             (lambda ()
-              (when-let* ((fn (plist-get (etaf-ui--media-video-driver t)
-                                         :animation-toggle)))
-                (ignore-errors (funcall fn own-handle)))
+              (etaf-ui--media-driver-call
+               (plist-get (etaf-ui--media-video-driver t) :animation-toggle)
+               own-handle)
               (etaf-update-value anim-playing #'not)))
            (t open-viewer)))
          (video-seek-to-pct
@@ -1225,30 +1229,34 @@ Mainstream 1A interaction:
             (let ((tot (or (etaf-value vid-dur) eff-duration 0)))
               (when (> tot 0)
                 (let ((target (* (float tot) (/ (float pct) 100.0))))
-                  (when-let* ((fn (plist-get (etaf-ui--media-video-driver t) :seek)))
-                    (ignore-errors (funcall fn own-handle target)))
+                  (etaf-ui--media-driver-call
+                   (plist-get (etaf-ui--media-video-driver t) :seek)
+                   own-handle target)
                   (etaf-set-value vid-pos target))))))
          (video-seek-by
           (lambda (delta)
             (let* ((tot (or (etaf-value vid-dur) eff-duration 0))
                    (next (max 0.0 (+ (float (or (etaf-value vid-pos) 0)) delta)))
                    (clamped (if (> tot 0) (min (float tot) next) next)))
-              (when-let* ((fn (plist-get (etaf-ui--media-video-driver t) :seek)))
-                (ignore-errors (funcall fn own-handle clamped)))
+              (etaf-ui--media-driver-call
+               (plist-get (etaf-ui--media-video-driver t) :seek)
+               own-handle clamped)
               (etaf-set-value vid-pos clamped))))
          (video-toggle-mute
           (lambda ()
             (let ((next (not (etaf-value vid-audio))))
               (etaf-set-value vid-audio next)
-              (when-let* ((fn (plist-get (etaf-ui--media-video-driver t) :set-audio)))
-                (ignore-errors (funcall fn own-handle next))))))
+              (etaf-ui--media-driver-call
+               (plist-get (etaf-ui--media-video-driver t) :set-audio)
+               own-handle next))))
          (video-cycle-speed
           (lambda ()
             (let ((next (or (cadr (member (etaf-value vid-speed) etaf-ui--media-speeds))
                             (car etaf-ui--media-speeds))))
               (etaf-set-value vid-speed next)
-              (when-let* ((fn (plist-get (etaf-ui--media-video-driver t) :set-speed)))
-                (ignore-errors (funcall fn own-handle next))))))
+              (etaf-ui--media-driver-call
+               (plist-get (etaf-ui--media-video-driver t) :set-speed)
+               own-handle next))))
          (audio-elapsed
           (lambda ()
             (let* ((tot (max (float (or (etaf-value audio-dur) 0.0)) (car eff-dur-box)))
@@ -1264,8 +1272,9 @@ Mainstream 1A interaction:
           (lambda ()
             (if-let* ((plr (car audio-player-box)))
                 (progn
-                  (when-let* ((pfn (plist-get (etaf-ui--media-video-driver) :audio-set-playing)))
-                    (ignore-errors (funcall pfn plr nil)))
+                  (when-let* ((pfn (plist-get (etaf-ui--media-video-driver) :audio-set-playing))
+                              ((functionp pfn)))
+                    (funcall pfn plr nil))
                   (funcall stop-poll-timer)
                   (etaf-set-value audio-playing nil))
               (let ((proc (car audio-proc-box))
@@ -1274,7 +1283,7 @@ Mainstream 1A interaction:
                 (when (eq etaf-ui--media-active-audio-stop (car audio-stopper-box))
                   (setq etaf-ui--media-active-audio-stop nil))
                 (when (and proc (process-live-p proc))
-                  (ignore-errors (delete-process proc)))
+                  (delete-process proc))
                 (funcall stop-poll-timer)
                 (setcar (nthcdr 1 audio-proc-box) now)
                 (etaf-set-value audio-pos now)
@@ -1307,23 +1316,27 @@ Mainstream 1A interaction:
                          (plr (car audio-player-box)))
                     (if (and plr (equal target-src (car audio-src-box)))
                         (progn
-                          (when-let* ((sfn (plist-get drv-now :audio-seek)))
-                            (ignore-errors (funcall sfn plr (float at))))
-                          (when-let* ((mfn (plist-get drv-now :audio-set-mute)))
-                            (ignore-errors (funcall mfn plr muted-p)))
-                          (when-let* ((pfn (plist-get drv-now :audio-set-playing)))
-                            (ignore-errors (funcall pfn plr t))))
+                          (when-let* ((sfn (plist-get drv-now :audio-seek))
+                                      ((functionp sfn)))
+                            (funcall sfn plr (float at)))
+                          (when-let* ((mfn (plist-get drv-now :audio-set-mute))
+                                      ((functionp mfn)))
+                            (funcall mfn plr muted-p))
+                          (when-let* ((pfn (plist-get drv-now :audio-set-playing))
+                                      ((functionp pfn)))
+                            (funcall pfn plr t)))
                       (when plr
-                        (when-let* ((dfn (plist-get drv-now :audio-destroy)))
-                          (ignore-errors (funcall dfn plr)))
+                        (when-let* ((dfn (plist-get drv-now :audio-destroy))
+                                    ((functionp dfn)))
+                          (funcall dfn plr))
                         (setcar audio-player-box nil))
-                      (when-let* ((cfn (plist-get drv-now :audio-create)))
-                        (setq plr (ignore-errors
-                                    (funcall cfn target-src
-                                             :start (float at) :speed 1
-                                             :volume 100 :muted muted-p
-                                             :loop eff-loop :playing t
-                                             :on-ended on-audio-ended)))
+                      (when-let* ((cfn (plist-get drv-now :audio-create))
+                                  ((functionp cfn)))
+                        (setq plr (funcall cfn target-src
+                                           :start (float at) :speed 1
+                                           :volume 100 :muted muted-p
+                                           :loop eff-loop :playing t
+                                           :on-ended on-audio-ended))
                         (setcar audio-player-box plr)))
                     (when (car audio-player-box)
                       (setcar audio-src-box target-src)
@@ -1336,7 +1349,7 @@ Mainstream 1A interaction:
                 (let ((old (car audio-proc-box)))
                   (setcar audio-proc-box nil)
                   (when (and old (process-live-p old))
-                    (ignore-errors (delete-process old))))
+                    (delete-process old)))
                 (let ((proc (etaf-ui--media-audio-start
                              target-src at 1 vol on-audio-ended)))
                   (when (and proc (process-live-p proc))
@@ -1367,14 +1380,15 @@ Mainstream 1A interaction:
                   (setcar (nthcdr 1 audio-proc-box) target)
                   (etaf-set-value audio-pos target)
                   (if-let* ((plr (car audio-player-box)))
-                      (when-let* ((sfn (plist-get (etaf-ui--media-video-driver) :audio-seek)))
-                        (ignore-errors (funcall sfn plr target)))
+                      (when-let* ((sfn (plist-get (etaf-ui--media-video-driver) :audio-seek))
+                                  ((functionp sfn)))
+                        (funcall sfn plr target))
                     (if was
                         (funcall audio-start-at target)
                       (let ((old (car audio-proc-box)))
                         (setcar audio-proc-box nil)
                         (when (and old (process-live-p old))
-                          (ignore-errors (delete-process old)))))))))))
+                          (delete-process old))))))))))
          (audio-toggle-mute
           (lambda ()
             (let ((next (not (etaf-value audio-on)))
@@ -1382,8 +1396,9 @@ Mainstream 1A interaction:
                   (was (etaf-value audio-playing)))
               (etaf-set-value audio-on next)
               (if-let* ((plr (car audio-player-box)))
-                  (when-let* ((mfn (plist-get (etaf-ui--media-video-driver) :audio-set-mute)))
-                    (ignore-errors (funcall mfn plr (not next))))
+                  (when-let* ((mfn (plist-get (etaf-ui--media-video-driver) :audio-set-mute))
+                              ((functionp mfn)))
+                    (funcall mfn plr (not next)))
                 (when was
                   (funcall audio-start-at now))))))
          (muted-fg (etaf-ui--style-token :ui-muted-fg))
@@ -1421,10 +1436,11 @@ Mainstream 1A interaction:
         (when (eq etaf-ui--media-active-audio-stop (car audio-stopper-box))
           (setq etaf-ui--media-active-audio-stop nil))
         (when running-player
-          (when-let* ((dfn (plist-get (etaf-ui--media-video-driver) :audio-destroy)))
-            (ignore-errors (funcall dfn running-player))))
+          (when-let* ((dfn (plist-get (etaf-ui--media-video-driver) :audio-destroy))
+                      ((functionp dfn)))
+            (funcall dfn running-player)))
         (when (and running-audio (process-live-p running-audio))
-          (ignore-errors (delete-process running-audio)))
+          (delete-process running-audio))
         (funcall stop-poll-timer)
         (setcar (nthcdr 1 audio-proc-box) 0.0)
         (etaf-next-tick
@@ -1481,7 +1497,7 @@ Mainstream 1A interaction:
 
      ;; 2. Animated image (GIF / animated WebP).
      ((and (eq eff-kind 'animation) eff-exists)
-      (let* ((anim-comp (and (display-graphic-p)
+      (let* ((anim-comp (and (plist-get (etaf-display-capabilities) :graphic)
                              (plist-get drv :animation-component)))
              (anim-bg (etaf-ui--media-card-resolve-hex
                        (etaf-ui--style-token :ui-bg) nil))

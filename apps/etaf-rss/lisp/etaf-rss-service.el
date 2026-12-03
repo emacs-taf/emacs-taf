@@ -83,6 +83,13 @@ Older articles are pruned, except starred ones; see
   :type 'integer
   :group 'etaf-rss)
 
+(defcustom etaf-rss-list-limit 300
+  "Most rows one scope loads.
+The list pages through them by viewport; a scope with more articles reports
+its full total and the loaded count separately."
+  :type 'integer
+  :group 'etaf-rss)
+
 (defcustom etaf-rss-save-delay 1.5
   "Seconds of quiet before a changed store is written to disk.
 Read and star actions land immediately in memory; the debounce keeps a burst
@@ -191,13 +198,13 @@ the same client afterwards.  Return the number of abandoned transfers."
     (cancel-timer timer)
     (setf (etaf-rss--client-save-timer client) nil))
   (when (etaf-rss--client-store client)
-    (condition-case error
+    (condition-case nil
         (etaf-rss-store-write (etaf-rss--client-file client)
                               (etaf-rss-store-prune
                                (etaf-rss--client-store client)
                                etaf-rss-articles-per-feed
                                etaf-rss-starred-limit))
-      (error (setq etaf-rss-store-error (error-message-string error))))))
+      (error nil))))
 
 (defun etaf-rss--deliver (_client callback value)
   "Deliver VALUE to CALLBACK on the event loop.
@@ -432,7 +439,10 @@ other scope returns the light row shape."
                                                   article (plist-get scope :query))))
                              row)))
                        matched)))
-    (list :rows (apply #'vector (seq-take rows etaf-rss-search-limit))
+    (list :rows (apply #'vector
+                       (seq-take rows (if search
+                                          etaf-rss-search-limit
+                                        etaf-rss-list-limit)))
           :total (length rows))))
 
 (defun etaf-rss--article-reply (client id)

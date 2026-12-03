@@ -34,7 +34,7 @@
   (let ((text (or value "")))
     (etaf-view
      (flex :flex-direction 'row :align-items 'center
-           :role 'search :width 'stretch :min-height '(lh 1)
+           :role 'search :tab-index -1 :width 'stretch :min-height '(lh 1)
            :padding '((lh 0) (ch 1)) :gap '((lh 0) (ch 1))
            :border (etaf-agenda-views--border :line)
            :pointer 'text
@@ -99,7 +99,7 @@
          (search-val (plist-get plan :search-input)))
     (column :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
             :border-bottom (etaf-agenda-views--border :line)
-            :region '(:id search :label "搜索与顶栏" :key "f"
+            :region '(:id search :label "搜索与顶栏" :key "i" :direct t :auto-edit t
                           :enter etaf-agenda-search :neighbors (:down main))
       (unless short-p
         (box :height '(lh 1)))
@@ -130,6 +130,7 @@
                              :title (cadr spec) :view (car spec)
                              :current (eq (car spec) view)
                              :on-switch on-switch-view))
+          (etaf-region-badge :region-id 'search :shortcut "i")
           (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 14)
             (etaf-agenda-search-box
              :value search-val
@@ -204,35 +205,38 @@
 ;;; ---------------------------------------------------------------------------
 
 (etaf-define-component etaf-agenda-nav-item
-    (&key icon icon-color title count-text active max-cols on-press)
+    (&key ref icon icon-color title count-text active max-cols on-press)
   "Render one left-sidebar navigation item with `▎' flush at Col 0."
   :render
-  (etaf-view
-   (flex :flex-direction 'row :align-items 'center
-         :width 'stretch :height '(lh 1)
-         :padding '((lh 0) (ch 1) (lh 0) (ch 0))
-         :background-color (when active (etaf-agenda-color :select))
-         :role 'button :tab-index 0 :pointer (unless active 'hand)
-         :on-press (unless active on-press)
-     ;; Col 0: flush `▎' aligned dead-straight with `◈', `领域', `项目' & hairlines
-     (box :width '(ch 1) :flex-shrink 0 :color (etaf-agenda-color :accent)
-       (text (expr (if active "▎" ""))))
-     ;; Col 1..2: flush-left icon cleanly indented 1ch under `领域' / `项目'
-     (box :width '(ch 2) :flex-shrink 0
-          :color (or icon-color (if active (etaf-agenda-color :accent)
-                                  (etaf-agenda-color :muted)))
-       (text (expr icon)))
-     ;; Scope hover to the homogeneous label box so coloured area/project dots
-     ;; and dim counts never get blackened by parent `mouse-face'.
-     (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-          :height '(lh 1) :wrap-mode 'none :overflow 'hidden
-          :font-weight (if active 'bold 'normal)
-          :color (if active (etaf-agenda-color :ink) (etaf-agenda-color :muted))
-          :hover-style (unless active (etaf-agenda-views--hover-text :accent))
-       (text (expr (etaf-agenda-clip-text title (max 8 (- (or max-cols 24) 10))))))
-     (box :flex-shrink 0 :padding '((lh 0) (ch 0) (lh 0) (ch 1))
-          :color (if active (etaf-agenda-color :ink) (etaf-agenda-color :dim))
-       (text (expr count-text))))))
+  (let ((nav-ref (or ref (intern (format "agenda-nav-%s" title)))))
+    (etaf-view
+     (flex :flex-direction 'row :align-items 'center
+           :width 'stretch :height '(lh 1)
+           :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+           :background-color (when active (etaf-agenda-color :select))
+           :role 'button :tab-index 0 :pointer (unless active 'hand)
+           :ref nav-ref
+           :number-item t
+           :on-press (unless active on-press)
+       ;; Col 0: flush `▎' aligned dead-straight with `◈', `领域', `项目' & hairlines
+       (box :width '(ch 1) :flex-shrink 0 :color (etaf-agenda-color :accent)
+         (text (expr (if active "▎" ""))))
+       ;; Col 1..2: 2ch cue/icon slot (shows 1..9 when sidebar `w' is active, icon at rest)
+       (box :width '(ch 2) :flex-shrink 0
+            :color (or icon-color (if active (etaf-agenda-color :accent)
+                                    (etaf-agenda-color :muted)))
+         (etaf-number-gutter :ref nav-ref :fallback icon :width 2))
+       ;; Scope hover to the homogeneous label box so coloured area/project dots
+       ;; and dim counts never get blackened by parent `mouse-face'.
+       (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+            :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+            :font-weight (if active 'bold 'normal)
+            :color (if active (etaf-agenda-color :ink) (etaf-agenda-color :muted))
+            :hover-style (unless active (etaf-agenda-views--hover-text :accent))
+         (text (expr (etaf-agenda-clip-text title (max 8 (- (or max-cols 24) 10))))))
+       (box :flex-shrink 0 :padding '((lh 0) (ch 0) (lh 0) (ch 1))
+            :color (if active (etaf-agenda-color :ink) (etaf-agenda-color :dim))
+         (text (expr count-text)))))))
 
 (etaf-define-component etaf-agenda-sidebar
     (&key plan on-select-area on-select-project on-add-area on-add-project)
@@ -248,10 +252,14 @@
     (etaf-view
      (column :width 'stretch :height 'stretch :min-height '(lh 0)
              :overflow 'scroll :item-gap '(lh 0)
-             :padding '((lh 1) (ch 1) (lh 1) (ch 2))
-             :region '(:id sidebar :label "领域与项目" :key "s"
+             :padding '((lh 0) (ch 1) (lh 1) (ch 2))
+             :region '(:id sidebar :label "领域与项目" :key "w" :direct t
+                           :number-mode activate
                            :neighbors (:right main :up search))
              :focus-group 'vertical
+       (flex :flex-direction 'row :align-items 'center :justify-content 'flex-end
+             :width 'stretch :height '(lh 1) :flex-shrink 0
+         (etaf-region-badge :region-id 'sidebar :shortcut "w"))
        ;; Fixed perspectives
        (column :width 'stretch :item-gap '(lh 0)
          (etaf-agenda-nav-item
@@ -584,7 +592,7 @@
                                     (when on-select (funcall on-select rid))))
                   (box :width '(ch 1) :flex-shrink 0 :color (etaf-agenda-color :accent)
                     (text (expr (if sel "▎" ""))))
-                  (box :width '(ch 2) :flex-shrink 0 :pointer 'hand
+                  (box :width '(ch 2) :flex-shrink 0 :tab-index -1 :pointer 'hand
                        :help-echo (if done "撤销完成（x）" "标记完成（x）")
                        :on-press (lambda () (when on-toggle (funcall on-toggle rid)))
                     (etaf-check-mark :state (if done 'done 'empty)
@@ -1140,42 +1148,36 @@ own tint; only plain editable value text takes hover highlight."
          (hints
           (cond
            ((plist-get plan :inspector-entry)
-            '(("e" . "标题") ("s" . "状态") ("!" . "优") ("x" . "完成")
-              ("Esc" . "返回") ("?" . "帮助")))
+            '(("e" . "标题") ("s" . "状态") ("!" . "优") ("x" . "完成")))
            ((eq view 'calendar)
             (let ((cmode (plist-get plan :calendar-mode)))
-              (list (cons "←↓↑→" (if (eq cmode 'year) "移月" "移日"))
-                    (cons "[/]" (pcase cmode ('year "切年") ('week "切周") (_ "切月")))
-                    '("w" . "年/月/周") '("a" . "新建") '("RET" . "详情") '("?" . "帮助"))))
+              (list (cons "[/]" (pcase cmode ('year "切年") ('week "切周") (_ "切月")))
+                    '("W" . "年/月/周") '("a" . "新建"))))
            ((eq view 'habits)
-            '(("j/k" . "选习惯") ("←/→" . "补卡日") ("x" . "打卡")
-              ("a" . "新习惯") ("?" . "帮助")))
+            '(("x" . "打卡") ("a" . "新习惯")))
            ((eq view 'list)
-            '(("j/k" . "移动") ("g" . "换分组") ("x" . "完成")
-              ("a" . "新建") ("/" . "搜索") ("?" . "帮助")))
+            '(("g" . "换分组") ("x" . "完成") ("a" . "新建")))
            ((eq view 'project)
-            '(("j/k" . "移动") ("a" . "新任务") ("A" . "新阶段")
-              ("x" . "完成") ("RET" . "详情") ("?" . "帮助")))
+            '(("a" . "新任务") ("A" . "新阶段") ("x" . "完成")))
            ((eq view 'review)
-            '(("[/]" . "切月") ("t" . "本月") ("1-6" . "切页") ("?" . "帮助")))
+            '(("[/]" . "切月") ("T" . "本月") ("M-1~6" . "切页")))
            (t
             (if (>= cols 120)
-                '(("j/k" . "移动") ("x" . "完成") ("a" . "新建") ("e" . "编辑")
-                  ("RET" . "详情") ("m" . "迁移") ("u" . "撤销") ("/" . "搜索")
-                  ("M-g" . "切区") ("?" . "帮助"))
-              '(("j/k" . "移") ("x" . "完") ("a" . "建") ("RET" . "详") ("?" . "帮助")))))))
+                '(("x" . "完成") ("a" . "新建") ("m" . "迁移") ("M-1~6" . "切页"))
+              '(("x" . "完") ("a" . "建"))))))
+         (wide-footer (>= cols 110)))
     (flex :flex-direction 'row :align-items 'center
           :width 'stretch :height '(lh 1) :flex-shrink 0
           :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 2))
           :border-top (etaf-agenda-views--border :line)
-      (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 8)
+      (box :flex-shrink 0 :max-width '(ch 36)
            :height '(lh 1) :wrap-mode 'none :overflow 'hidden
            :color (if msg (etaf-agenda-color :accent) (etaf-agenda-color :muted))
         (text status-left))
-      (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-            :gap '((lh 0) (ch 1)) :overflow 'hidden
-        (etaf-agenda-hint :for (pair hints) :key (car pair)
-                          :caps (car pair) :label (cdr pair))))))
+      (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+           :height '(lh 1) :overflow 'hidden
+        (etaf-key-hint-bar :items hints :show-regions wide-footer
+                           :show-numbers t :show-core wide-footer)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Root Application Shell
@@ -1279,11 +1281,15 @@ own tint; only plain editable value text takes hover highlight."
          (column :if show-main
                  :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
                  :height 'stretch :min-height '(lh 0) :overflow 'scroll
-                 :padding (list '(lh 1) (list 'ch pad-ch))
-                 :region '(:id main :label "主工作区" :key "m"
+                 :padding (list '(lh 0) (list 'ch pad-ch) '(lh 1) (list 'ch pad-ch))
+                 :region '(:id main :label "主工作区" :key "t" :direct t
+                               :number-mode select-actions
                                :neighbors (:left sidebar :right rail :up search))
                  :on-direction on-dir
                  :ref 'etaf-agenda-main
+           (flex :flex-direction 'row :align-items 'center :justify-content 'flex-end
+                 :width 'stretch :height '(lh 1) :flex-shrink 0
+             (etaf-region-badge :region-id 'main :shortcut "t"))
            (expr
             (pcase view
               ('calendar
@@ -1383,9 +1389,14 @@ own tint; only plain editable value text takes hover highlight."
                  :flex-grow (if show-main 0 1)
                  :height 'stretch :min-height '(lh 0)
                  :flex-shrink 0 :overflow 'scroll
-                 :region '(:id rail :label "上下文与详情" :key "r"
+                 :tab-index 0
+                 :region '(:id rail :label "上下文与详情" :key "r" :direct t
                                :neighbors (:left main :up search))
                  :ref 'etaf-agenda-rail
+           (flex :flex-direction 'row :align-items 'center :justify-content 'flex-end
+                 :width 'stretch :height '(lh 1) :flex-shrink 0
+                 :padding '((lh 0) (ch 2))
+             (etaf-region-badge :region-id 'rail :shortcut "r"))
            (expr
             (if (plist-get plan :inspector-entry)
                 (etaf-view

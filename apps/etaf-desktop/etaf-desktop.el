@@ -585,13 +585,38 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
+(defconst etaf-desktop--root
+  (or (catch 'found
+        (dolist (file (list (and load-file-name
+                                 (not (string-suffix-p ".eln" load-file-name))
+                                 load-file-name)
+                            (locate-library "etaf-desktop")
+                            buffer-file-name))
+          (when (stringp file)
+            (let ((dir (file-name-directory file)))
+              (when (and dir
+                         (or (file-exists-p (expand-file-name "etaf-desktop.el" dir))
+                             (file-exists-p (expand-file-name "etaf-desktop.elc" dir))))
+                (throw 'found dir))))))
+      default-directory)
+  "Directory of this package entry, resolved when it is loaded.")
+
 (require 'etaf-desktop-theme)
 (require 'etaf-desktop-shell)
 (require 'etaf-desktop-runtime)
 (require 'etaf-desktop-layout)
 (require 'etaf-desktop-apps)
 
-(autoload 'etaf-desktop-demo-open "examples/etaf-desktop-demo" nil t)
+(defun etaf-desktop-demo-open (&optional buffer-or-name)
+  "Mount the demo desktop in BUFFER-OR-NAME and return the controller."
+  (interactive)
+  (let ((before (symbol-function #'etaf-desktop-demo-open)))
+    (load (expand-file-name "examples/etaf-desktop-demo" etaf-desktop--root) nil t)
+    (when (eq (symbol-function #'etaf-desktop-demo-open) before)
+      (error "examples/etaf-desktop-demo did not redefine etaf-desktop-demo-open")))
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-desktop-demo-open)
+    (etaf-desktop-demo-open buffer-or-name)))
 
 ;;;###autoload
 (with-eval-after-load 'etaf

@@ -12,6 +12,6 @@
 | `lisp/etaf-doc-cache.el` | Bounded LRU disk pruning and async HTTP(S) remote image cache |
 | `lisp/etaf-doc-qrcode.el` | Asynchronous `qrencode` PNG generator and cache attachment |
 | `lisp/etaf-doc-typeset.el` | Shared QuickJS (`etaf-md-typeset-native`) worker for Mermaid and MathJax SVGs |
-| `lisp/etaf-doc-assets.el` | Local-file resolution, traversal guard, CSV/JSON parsing and project tree helpers |
-| `lisp/etaf-doc-protocol.el` | Unified document node contract, attribute type conversion and selector style rules |
-| `lisp/etaf-doc-widgets.el` | Shared editorial block widgets (card, callout, metric, progress, charts, code frame) |
+| `lisp/etaf-doc-assets.el` | Workspace confinement, language inference, bounded source slicing, Emacs symbol introspection, directory tree walking, async Git/Jujutsu log and diff |
+| `lisp/etaf-doc-protocol.el` | Unified document node schema declarations, attribute type conversion/validation, `:extends`/`:replace`/`:shipped` registration, sorted directory loading |
+| `lisp/etaf-doc-widgets.el` | Shared editorial widgets (`leaf-button`, `pill`, `status-badge`, `notice`, `progress-bars`, `line-chart`, `source-card`) |

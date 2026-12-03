@@ -1,5 +1,5 @@
 ;;; -*- lexical-binding: t; -*-
-;;; etaf-balatro-gui-scenarios.el --- Production v2 graphical E2E acceptance
+;;; etaf-balatro-gui-scenarios.el --- Graphical E2E acceptance for ETAF Balatro
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -43,7 +43,7 @@
          (when offending (mapconcat #'identity (nreverse offending) "; ")))))))
 
 (defun etaf-balatro-gui-run (directory)
-  "Run ETAF Balatro v2 graphical E2E suite into DIRECTORY."
+  "Run ETAF Balatro graphical E2E suite into DIRECTORY."
   (unless (display-graphic-p) (error "A graphical frame is required"))
   (let ((size (cons (frame-pixel-width) (frame-pixel-height)))
         (fullscreen (frame-parameter nil 'fullscreen))
@@ -78,7 +78,7 @@
           (etaf-gui-verifier-run
            (etaf-gui-verifier-scenario-create
             :name "etaf-balatro-v2"
-            :claim "Production v2: 4-step onboarding, physical card lift, targeted Tarots, 52-card matrix, live modus-vivendi/modus-operandi theme adaptation, shop and responsive viewports"
+            :claim "4-step onboarding, physical card lift, targeted Tarots, 52-card matrix, live modus-vivendi/modus-operandi theme adaptation, shop and responsive viewports"
             :initialize
             (lambda (context)
               (mapc #'disable-theme custom-enabled-themes)

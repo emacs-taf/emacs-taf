@@ -82,15 +82,17 @@
 `auto' (default) opens a single video in Cinema Theater mode (both drawers
 collapsed so the picture fills the full window width) and opens a multi-item
 playlist or directory with the left Media drawer expanded.  `theater' always
-collapses both drawers; `studio' opens both drawers whenever the viewport fits."
+collapses both drawers; `media' opens the left Media drawer; `studio' opens
+both drawers whenever the viewport fits."
   :type '(choice (const :tag "Auto (theater for single, media for playlist)" auto)
                  (const :tag "Cinema theater (full-width video)" theater)
+                 (const :tag "Media drawer" media)
                  (const :tag "Studio (media + controls drawers)" studio))
   :group 'etaf-video-player)
 
 (defcustom etaf-video-player-grid-presets
   '((?1 . 64) (?2 . 96) (?3 . 128) (?4 . 176))
-  "Grid width presets reached by the `1' to `4' keys."
+  "Grid width presets reached by the `M-1' to `M-4' keys."
   :type '(alist :key-type character :value-type integer)
   :group 'etaf-video-player)
 
@@ -132,7 +134,7 @@ collapses both drawers; `studio' opens both drawers whenever the viewport fits."
     ("." etaf-video-player-step "逐帧前进")
     ("," etaf-video-player-step-back "逐帧后退")
     ("f" etaf-video-player--forward-command "快进 5 秒")
-    ("b" etaf-video-player--backward-command "后退 5 秒")
+    ("M-b" etaf-video-player--backward-command "后退 5 秒")
     ("C-f" etaf-video-player--forward-long-command "快进 30 秒")
     ("C-b" etaf-video-player--backward-long-command "后退 30 秒")
     ("0" etaf-video-player--restart-command "从头播放")
@@ -147,14 +149,14 @@ collapses both drawers; `studio' opens both drawers whenever the viewport fits."
     ("M" etaf-video-player--toggle-audio-command "静音开关")
     ("v" etaf-video-player-cycle-audio-track "切换音频轨道")
     ("V" etaf-video-player-cycle-subtitle-track "切换字幕轨道")
-    ("r" etaf-video-player-rotate "旋转画面 90°")
+    ("R" etaf-video-player-rotate "旋转画面 90°")
     ("y" etaf-video-player-copy-timestamp "复制当前时间戳")
     ("A" etaf-video-player-set-ab-start "设置 A-B 循环起点")
     ("B" etaf-video-player-set-ab-end "设置或清除 A-B 终点")
     ("m" etaf-video-player-add-bookmark "添加当前时间书签")
     ("M-n" etaf-video-player-next-chapter "下一章节")
     ("M-p" etaf-video-player-previous-chapter "上一章节")
-    ("w" etaf-video-player-toggle-theater "切换剧场模式")
+    ("M-w" etaf-video-player-toggle-theater "切换剧场模式")
     ("W" etaf-video-player-toggle-fullscreen "网页全屏（纯净影院）")
     ("Z" etaf-video-player-toggle-frame-fullscreen "系统真全屏（整屏独占）")
     ("C-c f" etaf-video-player-toggle-fullscreen "网页全屏（纯净影院）")
@@ -163,10 +165,10 @@ collapses both drawers; `studio' opens both drawers whenever the viewport fits."
     ("C-c v" etaf-video-player-toggle-pip "悬浮画中画 (PiP)")
     ("p" etaf-video-player-toggle-media-panel "开关左侧媒体栏")
     ("i" etaf-video-player-toggle-inspector "开关右侧控制/轨道/画面栏")
-    ("1" etaf-video-player--preset-command "画布 64 列")
-    ("2" etaf-video-player--preset-command "画布 96 列")
-    ("3" etaf-video-player--preset-command "画布 128 列")
-    ("4" etaf-video-player--preset-command "画布 176 列")
+    ("M-1" etaf-video-player--preset-command "画布 64 列")
+    ("M-2" etaf-video-player--preset-command "画布 96 列")
+    ("M-3" etaf-video-player--preset-command "画布 128 列")
+    ("M-4" etaf-video-player--preset-command "画布 176 列")
     (">" etaf-video-player-next "下一个视频")
     ("<" etaf-video-player-previous "上一个视频")
     ("K" etaf-video-player-move-up "队列中上移当前项")
@@ -565,7 +567,8 @@ Unless ALLOW-WELCOME is non-nil, signal on the Welcome screen."
       (with-current-buffer buffer
         (face-remap-set-base 'fringe
                              :background (etaf-video-player-color :panel2)))
-      (when (and window (window-live-p window) (display-graphic-p (window-frame window)))
+      (when (and window (window-live-p window)
+                 (plist-get (etaf-display-capabilities (window-frame window)) :graphic))
         (let* ((left (car (window-fringes window)))
                (cell (car (etaf-video-player--cell (etaf-runtime-for-buffer buffer))))
                (width (- (window-pixel-width window) left))
@@ -1203,7 +1206,7 @@ once populated and refreshed immediately on track switches."
          (init-engine (if (and (not welcome)
                                (not (eq (plist-get spec :kind) 'demo))
                                (eq mode 'image)
-                               (display-graphic-p)
+                               (plist-get (etaf-display-capabilities) :graphic)
                                (not (eq etaf-video-engine 'ffmpeg))
                                (etaf-video-mpv-available-p))
                           'mpv
@@ -1402,34 +1405,28 @@ once populated and refreshed immediately on track switches."
         (format "%d/%d · %s" (1+ index) count (etaf-video-player--clock total))
       (format "%d/%d" (1+ index) count))))
 
-(defun etaf-video-player--effective-canvas-backend-p (frame)
-  "Return non-nil when `etaf-video' uses the canvas backend on FRAME."
-  (and (boundp 'etaf-video-render-backend)
-       (memq etaf-video-render-backend '(canvas auto))
-       (display-graphic-p frame)
-       (image-type-available-p 'canvas)
-       (fboundp 'etaf-video-canvas-read)))
-
 (defun etaf-video-player--details-canvas (columns rows frame mode &optional backend)
   "Return the canvas rows for COLUMNS by ROWS on FRAME in MODE.
-Optional BACKEND names the active rendering backend (`gpu', `canvas' or
-`image')."
-  (let* ((graphic (display-graphic-p frame))
-         (effective (if (and (eq mode 'image) (not graphic)) 'ascii mode))
-         (gpu-p (and (eq effective 'image)
+Optional BACKEND names the active rendering backend (`gpu', `kitty' or `image')."
+  (let* ((caps (etaf-display-capabilities frame))
+         (graphic (plist-get caps :graphic))
+         (kitty (plist-get caps :kitty))
+         (pixel-stream (plist-get caps :pixel-stream))
+         (effective (if (and (eq mode 'image) (not pixel-stream)) 'ascii mode))
+         (gpu-p (and (eq effective 'image) graphic
                      (or (eq backend 'gpu)
                          (and (null backend)
                               (boundp 'etaf-video-render-backend)
                               (memq etaf-video-render-backend '(gpu auto))
                               (fboundp 'etaf-video-gpu-available-p)
                               (etaf-video-gpu-available-p)))))
-         (canvas-p (and (eq effective 'image) (not gpu-p)
-                        (or (eq backend 'canvas)
-                            (etaf-video-player--effective-canvas-backend-p frame))))
+         (kitty-p (and (eq effective 'image) (not gpu-p)
+                       (or (eq backend 'kitty) kitty)))
          (ratio (or etaf-video-player-device-pixel-ratio
-                    (and graphic (ignore-errors (frame-scale-factor frame))))))
+                    (and graphic (fboundp 'frame-scale-factor)
+                         (frame-scale-factor frame)))))
     (list (cons "渲染" (cond (gpu-p "图像 (GPU 零拷贝)")
-                             (canvas-p "图像 (canvas)")
+                             (kitty-p "图像 (Kitty 像素流)")
                              ((eq effective 'image) "图像")
                              ((eq effective 'ascii) "字符")
                              ((eq effective 'color) "彩色字符")
@@ -1437,7 +1434,6 @@ Optional BACKEND names the active rendering backend (`gpu', `canvas' or
           (cons "画布" (format "%d × %d 格" columns rows))
           (cons "倍率" (cond ((not (eq effective 'image)) "—")
                              (gpu-p (if (numberp ratio) (format "%gx (Retina GPU)" ratio) "原生 GPU"))
-                             (canvas-p "1x")
                              ((numberp ratio) (format "%gx" ratio))
                              (t "自动")))
           (cons "帧率上限" (if gpu-p "源帧率 (GPU 直通)"
@@ -1737,7 +1733,7 @@ never read here, so interactive adjustments trigger zero root-shell re-renders."
               :on-dismiss (when fullscreen
                             (lambda () (etaf-video-player--exit-fullscreen player)))
               :aria-label "视频播放器"
-              :help "单视频默认剧场全宽；按 p 开关媒体栏，按 i 开关控制/轨道/画面栏，按 w 切换剧场模式，按 W/Z 切换纯净全屏，按 v/V 切换音轨与字幕，按 r 旋转画面。"
+              :help "单视频默认剧场全宽；按 p 开关媒体栏，按 i 开关控制/轨道/画面栏，按 M-w 切换剧场模式，按 W/Z 切换纯净全屏，按 v/V 切换音轨与字幕，按 R 旋转画面。"
               :width (list 'px viewport-width)
               :height (list 'lh viewport-rows)
               :background-color (etaf-video-player-color :bg)
@@ -2605,9 +2601,10 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
   "Cycle the current player through render modes."
   (interactive)
   (let* ((player (etaf-video-player--current))
-         (graphic (display-graphic-p (etaf-video-player--frame player)))
-         (order (if graphic '(image ascii color) '(ascii color)))
-         (current (if graphic
+         (pixels (plist-get (etaf-display-capabilities (etaf-video-player--frame player))
+                            :pixel-stream))
+         (order (if pixels '(image ascii color) '(ascii color)))
+         (current (if pixels
                       (etaf-video-player--mode player)
                     (or (plist-get (etaf-video-player--state player) :mode)
                         (etaf-video-player--mode player))))
@@ -3164,7 +3161,7 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
 (defun etaf-video-player--preset-command ()
   "Apply the grid preset named by the key that invoked this command."
   (let* ((player (etaf-video-player--current))
-         (key last-command-event)
+         (key (or (event-basic-type last-command-event) last-command-event))
          (columns (cdr (assq key etaf-video-player-grid-presets)))
          (runtime (etaf-runtime-for-buffer (etaf-video-player--player-buffer player))))
     (unless columns
@@ -3309,6 +3306,7 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
              :on-dismiss (lambda () (etaf-video-player--pip-close player t))
        ;; Adaptive Video Stage
        (column :width 'stretch :height (list 'lh vrows) :item-gap '(lh 0)
+               :tab-index -1
                :background-color (etaf-video-player-color :stage)
                :overflow 'hidden
                :border-top (etaf-video-player--border (etaf-video-player-color :line))
@@ -3369,7 +3367,7 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
           (etaf-video-player--pip-return player)
           (etaf-video-player--flash player "已回到主窗口继续播放")
           nil)
-      (if (not (display-graphic-p))
+      (if (not (plist-get (etaf-display-capabilities) :child-frame))
           (progn
             (etaf-video-player--flash player "终端模式不支持悬浮画中画")
             nil)

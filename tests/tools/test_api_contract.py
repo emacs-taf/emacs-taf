@@ -61,6 +61,7 @@ class BoundaryTests(unittest.TestCase):
     def test_internal_library_imports_are_rejected(self):
         self.assertIn('internal feature', self.check("(require 'provider-core)"))
         self.assertIn('direct load', self.check('(load "../provider/lisp/provider-core.el")'))
+        self.assertIn('internal library', self.check('(declare-function provider-open "provider-core" ())'))
 
     def test_comments_and_docstrings_are_not_calls(self):
         self.assertEqual('', self.check('; provider--private\n(defun consumer-doc () "provider--private" t)'))
@@ -95,6 +96,59 @@ class BoundaryTests(unittest.TestCase):
         result = run()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('unavailable after loading', result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which('emacs'), 'batch Emacs is unavailable')
+    def test_runtime_gate_rejects_unrequired_submodules_for_public_and_internal_decls(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'lisp').mkdir()
+            (root/'lisp/demo-sub.el').write_text(
+                ";;; -*- lexical-binding: t; -*-\n"
+                "(defun demo-extra () t)\n"
+                "(defun demo--helper () t)\n"
+                "(provide 'demo-sub)\n")
+            (root/'lisp/demo-main.el').write_text(
+                ";;; -*- lexical-binding: t; -*-\n"
+                "(declare-function demo--helper \"demo-sub\" ())\n"
+                "(defun demo-open () (demo--helper))\n"
+                "(provide 'demo-main)\n")
+            entry = root/'demo.el'
+
+            def run():
+                return subprocess.run(
+                    ['emacs', '-Q', '--batch', '-L', str(root), '-L', str(root/'lisp'),
+                     '-l', str(ROOT/'scripts/check-api.el')],
+                    cwd=root, capture_output=True, text=True)
+
+            # 1. Public API living in an unrequired lisp/ file fails immediately
+            entry.write_text(
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: demo-open ()\n;; Open demo.\n"
+                ";; Function: demo-extra ()\n;; Extra helper.\n"
+                ";;; Code:\n(require 'demo-main)\n(provide 'demo)\n")
+            res = run()
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn('Declared Function demo-extra is unavailable after loading the entry',
+                          res.stdout + res.stderr)
+
+            # 2. Private declare-function into an unrequired lisp/ file fails even with no public API there
+            entry.write_text(
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: demo-open ()\n;; Open demo.\n"
+                ";;; Code:\n(require 'demo-main)\n(provide 'demo)\n")
+            res = run()
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn('demo--helper', res.stdout + res.stderr)
+            self.assertIn('void after loading demo.el', res.stdout + res.stderr)
+
+            # 3. Requiring demo-sub makes both checks pass
+            entry.write_text(
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: demo-open ()\n;; Open demo.\n"
+                ";; Function: demo-extra ()\n;; Extra helper.\n"
+                ";;; Code:\n(require 'demo-main)\n(require 'demo-sub)\n(provide 'demo)\n")
+            res = run()
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_api_declaration_requires_usage_and_has_no_duplicates(self):
         p=self.root/'provider/provider.el'
@@ -253,3 +307,151 @@ class DeclarationCommandTests(unittest.TestCase):
             self.assertNotEqual(0, run_py(undec).returncode)
             self.assertIn('undeclared interactive defun sample-secret-cmd',
                           run_py(undec).stderr)
+
+            # Named easy-menu-define creates an undeclared M-x command; nil symbol is clean
+            clean_menu = (
+                "(require 'easymenu)\n"
+                "(defvar sample--map (make-sparse-keymap))\n"
+                "(easy-menu-define nil sample--map \"Doc\" '(\"S\" [\"Open\" sample-open t]))\n"
+            )
+            self.assertEqual(0, run_el(clean_menu).returncode, run_el(clean_menu).stderr)
+            self.assertEqual(0, run_py(clean_menu).returncode, run_py(clean_menu).stderr)
+            leaky_menu = (
+                "(require 'easymenu)\n"
+                "(defvar sample--map (make-sparse-keymap))\n"
+                "(easy-menu-define sample-menu sample--map \"Doc\" '(\"S\" [\"Open\" sample-open t]))\n"
+            )
+            self.assertNotEqual(0, run_el(leaky_menu).returncode)
+            self.assertIn('sample-menu', run_el(leaky_menu).stdout + run_el(leaky_menu).stderr)
+            self.assertNotEqual(0, run_py(leaky_menu).returncode)
+            self.assertIn('easy-menu-define sample-menu', run_py(leaky_menu).stderr)
+
+            # Nested interactive defun inside (when t ...), defsubst, fset interactive lambda,
+            # and interactive autoload all fail both gates
+            for snippet, sym in [
+                ("(when t (defun sample--nested () (interactive) t))\n", "sample--nested"),
+                ("(defsubst sample--sub () (interactive) t)\n", "sample--sub"),
+                ("(fset 'sample--dyn (lambda () (interactive) t))\n", "sample--dyn"),
+                ("(autoload 'sample--auto \"sample\" nil t)\n", "sample--auto"),
+            ]:
+                with self.subTest(sym=sym):
+                    res_el = run_el(snippet)
+                    self.assertNotEqual(0, res_el.returncode, f'check-api.el missed {sym}')
+                    self.assertIn(sym, res_el.stdout + res_el.stderr)
+                    res_py = run_py(snippet)
+                    self.assertNotEqual(0, res_py.returncode, f'check-api.py missed {sym}')
+                    self.assertIn(sym, res_py.stderr)
+
+            # Custom macro generating a private interactive command is caught at runtime by mapatoms
+            macro_leak = (
+                "(defmacro sample--defcmd (name) `(defun ,name () (interactive) t))\n"
+                "(sample--defcmd sample--from-macro)\n"
+            )
+            res_macro = run_el(macro_leak)
+            self.assertNotEqual(0, res_macro.returncode)
+            self.assertIn('sample--from-macro', res_macro.stdout + res_macro.stderr)
+
+            # Private helper marked ;;;###autoload fails both gates
+            priv_auto = ";;;###autoload\n(defun sample--helper () t)\n"
+            res_el_auto = run_el(priv_auto)
+            self.assertNotEqual(0, res_el_auto.returncode)
+            self.assertIn('sample--helper', res_el_auto.stdout + res_el_auto.stderr)
+            res_py_auto = run_py(priv_auto)
+            self.assertNotEqual(0, res_py_auto.returncode)
+            self.assertIn('sample--helper', res_py_auto.stderr)
+
+    def test_chained_autoloads_in_root_entry_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            entry = Path(directory) / 'sample.el'
+
+            def run_py(source):
+                entry.write_text(source)
+                return subprocess.run(
+                    ['python3', str(ROOT / 'scripts/check-api.py'), '--root', directory],
+                    capture_output=True, text=True)
+
+            # 1. Chained autoload with string path in body fails
+            chained_literal = (
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: sample-demo ()\n"
+                ";;;###autoload (autoload 'sample-demo \"sample\" nil t)\n"
+                ";; Open demo.\n"
+                ";;; Code:\n"
+                "(autoload 'sample-demo \"examples/sample-demo\" nil t)\n"
+                "(provide 'sample)\n"
+            )
+            res = run_py(chained_literal)
+            self.assertNotEqual(0, res.returncode)
+            self.assertIn('chained autoload for sample-demo', res.stderr)
+            self.assertIn('Wrong type argument: symbolp, (autoload ...)', res.stderr)
+
+            # 2. Chained autoload with computed file path expression in body fails
+            chained_expr = (
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: sample-demo ()\n"
+                ";;;###autoload (autoload 'sample-demo \"sample.el\" nil t)\n"
+                ";; Open demo.\n"
+                ";;; Code:\n"
+                "(defconst sample--root default-directory)\n"
+                "(when sample--root\n"
+                "  (autoload 'sample-demo (expand-file-name \"examples/sample-demo\" sample--root) nil t))\n"
+                "(provide 'sample)\n"
+            )
+            res = run_py(chained_expr)
+            self.assertNotEqual(0, res.returncode)
+            self.assertIn('chained autoload for sample-demo', res.stderr)
+
+            # 3. Lazy-loading defun wrapper passes
+            lazy_wrapper = (
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: sample-demo ()\n"
+                ";;;###autoload (autoload 'sample-demo \"sample\" nil t)\n"
+                ";; Open demo.\n"
+                ";;; Code:\n"
+                "(defun sample-demo ()\n"
+                "  (interactive)\n"
+                "  (load \"examples/sample-demo\" nil t)\n"
+                "  (sample-demo))\n"
+                "(provide 'sample)\n"
+            )
+            res = run_py(lazy_wrapper)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+            # 4. Direct single-hop autoload (cookie targets leaf file, not root entry) passes
+            single_hop = (
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: sample-demo ()\n"
+                ";;;###autoload (autoload 'sample-demo \"examples/sample-demo\" nil t)\n"
+                ";; Open demo.\n"
+                ";;; Code:\n"
+                "(provide 'sample)\n"
+            )
+            res = run_py(single_hop)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+            # 5. Standalone ;;;###autoload over direct single-hop autoload passes
+            standalone_single_hop = (
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: sample-demo ()\n"
+                ";; Open demo.\n"
+                ";;; Code:\n"
+                ";;;###autoload\n"
+                "(autoload 'sample-demo \"examples/sample-demo\" nil t)\n"
+                "(provide 'sample)\n"
+            )
+            res = run_py(standalone_single_hop)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+
+            # 6. Non-chained body autoload without a root cookie passes
+            non_chained = (
+                ";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                ";; Function: sample-open ()\n"
+                ";;;###autoload (autoload 'sample-open \"sample\" nil t)\n"
+                ";; Open sample.\n"
+                ";;; Code:\n"
+                "(autoload 'sample--helper \"sample-extra\" nil nil)\n"
+                "(defun sample-open () (interactive) (sample--helper))\n"
+                "(provide 'sample)\n"
+            )
+            res = run_py(non_chained)
+            self.assertEqual(0, res.returncode, res.stdout + res.stderr)

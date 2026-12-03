@@ -379,7 +379,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                        (etaf-devtools--session-select-node
                         session kind id nil (eq layout 'narrow)))
            (text :color (plist-get pal :dim) (expr indent))
-           (box :flex-shrink 0
+           (box :flex-shrink 0 :tab-index -1
                 :pointer (when has-kids 'hand)
                 :on-press (when has-kids
                             (lambda ()
@@ -1099,6 +1099,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                                                   (cur (plist-get st :focused-p)))
                                               (etaf-view
                                                (row :padding '((lh 0) (ch 1)) :item-gap '(ch 1)
+                                                    :tab-index 0
                                                     :background-color (if cur (plist-get pal :select) (plist-get pal :bg))
                                                     :pointer (unless cur 'hand)
                                                     :hover-style (unless cur (list :background-color (plist-get pal :hover)))
@@ -1190,6 +1191,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                                          (rev (etaf-runtime-revision rt)))
                                     (etaf-view
                                      (row :padding '((lh 0) (ch 1)) :item-gap '(ch 1)
+                                          :tab-index 0
                                           :background-color (if sel (plist-get pal :select) (plist-get pal :bg))
                                           :border-left-width (if sel '(px 3) '(px 0))
                                           :border-left-style (if sel 'solid 'none)

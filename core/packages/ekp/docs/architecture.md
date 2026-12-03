@@ -4,9 +4,6 @@ This document describes the internal architecture, algorithms and APIs of
 `emacs-kp`, as implemented.  It is intended for contributors and advanced
 users.
 
-Current repository health and prioritized follow-up work are recorded in
-the [2026-07-28 system audit](architecture.md).
-
 ## 1. Pipeline Overview
 
 A justification call flows through five stages:
@@ -15,21 +12,21 @@ A justification call flows through five stages:
  string
    │
    ▼
- ① Tokenize          ekp-split-to-boxes           (ekp-utils.el)
+ ① Tokenize          ekp-split-to-boxes           (lisp/ekp-utils.el)
    │                 Latin words / CJK chars / space runs → boxes,
    │                 kinsoku attachment of CJK punctuation
    ▼
- ② Hyphenate         ekp--split-with-hyphen        (ekp.el + ekp-hyphen.el)
+ ② Hyphenate         ekp--split-with-hyphen       (lisp/ekp-layout.el + lisp/ekp-hyphen.el)
    │                 Latin word boxes → syllable boxes (Liang patterns)
    ▼
- ③ Measure & index   ekp--make-para                (ekp.el)
+ ③ Measure & index   ekp--make-para               (lisp/ekp-layout.el)
    │                 pixel widths, glue types, prefix-sum arrays
    │                 → cached `ekp-para` struct
    ▼
- ④ Break (DP)        ekp--dp-run-1d / C module     (ekp.el / native/)
+ ④ Break (DP)        ekp--dp-run-1d / C module    (lisp/ekp-layout.el / native/)
    │                 Knuth-Plass dynamic program → break positions
    ▼
- ⑤ Render            ekp-line-glues, ekp--pixel-justify
+ ⑤ Render            ekp--line-glues-from-data, ekp--pixel-justify (lisp/ekp-layout.el)
                      distribute glue pixels, strip edge space boxes,
                      attach hyphens → lines joined with "\n"
 ```
@@ -66,8 +63,7 @@ detected fonts, the hyphenation language (`ekp-latin-lang`), and
 either the nine explicit spacing values or the automatic CJK stretch
 default. The other automatic values are derived from font measurement,
 which is already represented by the font and display-context fields.
-Structured keys make hash collisions harmless (they were possible with
-the previous `sxhash`-integer scheme).  The cache is flushed when it
+Structured keys make hash collisions harmless.  The cache is flushed when it
 exceeds `ekp-para-cache-limit`.  A one-entry fast path
 (`ekp--last-para`) bypasses only the hash lookup: it compares the same
 complete structural key before reuse. In-place changes to layout-relevant
@@ -99,7 +95,7 @@ width     = raw − space-w  (+ hyphen-pixel if box k−1 hyphenates)
 computed for ideal, min and max in O(1).  Space-box runs at the line
 edges are excluded because the renderer strips them; the DP and the
 renderer therefore agree exactly, and every justified line renders at
-precisely the target width (`ekp-test-justify-line-width-invariant`).
+precisely the target width.
 `ekp--line-stripped-space-pixel` owns this exclusion rule for the 1D/loose
 DP, C-result reconstruction, and renderer.
 
@@ -149,14 +145,13 @@ breakpoint and no non-overfull candidate survives there, the best provisional
 path is installed with tight fitness and zero incremental demerits. This is a
 reachability rule, not a hard-atom scoring shortcut: it never competes while a
 normal active path survives, and it does not inspect CJK, units, or token
-classes. Thus every input still produces a complete plan (regression: narrow
-CJK used to return an empty result), while ordinary underfull lines compete
+classes. Thus every input produces a complete plan, while ordinary underfull lines compete
 by normal K-P cost. The Elisp 1D, looseness/parshape, and C engines implement
 the identical strategy.
 
 ## 5. Rendering
 
-`ekp-line-glues` turns each line's `rest` into per-glue pixel values:
+`ekp--line-glues-from-data` turns each line's `rest` into per-glue pixel values:
 
 - rest > 0 → stretch, distributed latin → mixed → CJK; CJK gaps absorb
   any leftover beyond nominal capacity (emergency spreading).
@@ -338,7 +333,7 @@ the one authoritative width.
 - **Protrusion** (`ekp-protrusion`): per-gap `tail-protrudes[k]` (the
   last non-space box's allowance, looked through trailing spaces) and
   a `hyphen-protrude` scalar widen each candidate's effective target
-  (`lw = width + release`) in the DP, in `ekp-line-glues', and in the
+  (`lw = width + release`) in the DP, in `ekp--line-glues-from-data`, and in the
   C-result reconstruction — all three must stay in lockstep.
 - **Per-line widths** (`ekp-parshape' / `ekp-first-line-indent'):
   resolved by `ekp--line-spec' (line-index → INDENT . WIDTH).  A
@@ -356,22 +351,10 @@ first-line-width); batch vectors have 15 elements;
 hyphen-position and forbidden-break vectors; it must not add a sixteenth C
 argument or batch field without a new architecture decision.
 
-Performance after the feature wave (byte-compiled + C, Apple
-Silicon, batch): justify zh w=200 ≈ 54 ms, range zh ≈ 117 ms —
-justify at parity with the pre-feature numbers, range ≈ +55 % from
-the larger box count.  Hot-path caches: per-char `ekp--str-type'
-memo, interned glue strings, per-(paragraph, width) rendered-output
-cache in the dp-cache (capped at 64 widths).  Continuous-reflow
-reality check (60-paragraph, 26 k-char article, region layer
-included): ≈ 73 ms per width change cold, less on revisit;
-incremental single-paragraph re-justify after an edit ≈ 17 ms.
-
-Adversarial source-mode builders are measured separately by
-`ekp-bench-adversarial-builders`.  From 1,000 to 8,000 characters, the
-fragment-based tokenizer grew 6.3× and dense insertion 7.7× (near the
-expected linear 8× input growth).  At 8,000 characters they took 1.100 s and
-0.013 s, versus 3.133 s and 0.945 s before the change.  The hyphen-position
-cache uses an explicit miss sentinel so a legitimate nil result is reusable.
+Hot-path caches: per-char `ekp--str-type` memo, interned glue strings,
+per-(paragraph, width) rendered-output cache in `dp-cache` (capped at
+64 widths), and an explicit miss sentinel in the hyphen-position cache
+so a legitimate nil result is reusable.
 
 ## 6. Looseness
 
@@ -399,7 +382,7 @@ the source of truth for all font-dependent data.
   than dropping the task.
 - `ekp-c-set-penalties` (4–8 args): called by `ekp--c-sync-params`
   before *every* C entry, so `ekp-line-penalty` & friends always take
-  effect (regression: they were never synced before).
+  effect.
 - `ekp-c-module-load` refuses modules older than
   `ekp-c-module-required-version` and falls back to Elisp, preventing
   arity mismatches after upgrades.
@@ -412,28 +395,8 @@ non-list breaks, non-integer/out-of-range/non-increasing/partial breaks,
 nonnumeric cost, or malformed batch result shape.  Any signal from an
 enabled backend propagates through the public formatter; the dispatcher does
 not catch and hide it.  The module never silently produces a different
-layout on partial failure.  The two engines are verified byte-identical by
-`ekp-test-c-parity-simple` / `ekp-test-c-parity-files` and the 300-case
-property fuzz.
-
-### Future direction: a paragraph-handle API
-
-Each `ekp-c-break-with-arrays` call re-marshals the paragraph's
-width-independent arrays (≈18·n `env` extractions).  This is invisible
-for a single justify but dominates `ekp-pixel-range-justify`, which
-re-marshals the same arrays once per candidate width: with a warm
-paragraph cache the C path still costs ≈12 ms per width, most of it
-marshal, not DP (the DP is ≈2.5 ms for the whole sample).
-
-The fix is a `make_user_ptr` handle: `ekp-c-para-upload` copies the
-arrays into a C struct once and returns a handle with a GC finalizer;
-`ekp-c-break (handle, width)` then passes only the two width-dependent
-scalars.  It is deliberately **not** part of this release — it is a
-breaking (2.0) ABI change introducing C-side object lifetime, and the
-common interactive paths (single justify, `ekp-auto-justify-mode`)
-already avoid the repeated marshal because they hit the dp-cache.  It
-is the clear next step whenever range search or very large batches
-become a bottleneck.
+layout on partial failure, and both engines implement identical
+Knuth-Plass DP semantics.
 
 ## 8. Hyphenation (ekp-hyphen.el)
 
@@ -441,7 +404,7 @@ Liang's ordinary pattern algorithm:
 
 - `dictionaries/hyph_*.dic` are compiled to a pattern hash on first
   use and cached per path.  Files may be UTF-8 or ISO-8859 (Emacs
-  auto-detects; verified by `ekp-test-hyphen-de-iso8859-dict`).
+  auto-detects).
 - `ekp-hyphen-create LANG` resolves exact codes, then progressively
   shorter prefixes (`"de_CH" → "de"`).
 - Margins default to 2 characters on each side of a break.
@@ -463,7 +426,7 @@ punctuation stays glued to the first/last syllable box.
 
 ## 9. Testing & Benchmarks
 
-Test inputs, outputs, errors and lifecycle through APIs declared by the root entry. `tests/acceptance.json` inventories every maintained case. Performance workloads live in `benchmarks/`.
+Test inputs, outputs, errors and lifecycle through APIs declared by the root entry. `tests/acceptance.json` configures test `load_path` and `support` metadata, and `make test` auto-discovers `ert-deftest` cases under `tests/`. Performance workloads live in `benchmarks/`.
 
 ```sh
 make test EMACS=/path/to/emacs
@@ -478,7 +441,7 @@ make -C native PROFILE=portable
 ```text
 ekp.el          Package entry and supported API Commentary
 lisp/           Implementation modules
-tests/          Public API cases, inventory and fixtures
+tests/          Public API tests, acceptance.json metadata, and fixtures
 benchmarks/     Performance workloads
 examples/       Runnable usage examples
 scripts/        Build and maintenance tools
@@ -545,7 +508,7 @@ make info              # includes the selected profile and final flags
 with a direct argv plus `default-directory`; whitespace and shell
 metacharacters in the checkout path are not interpreted.
 
-## API (as used by ekp.el)
+## API (as used by lisp/ekp-layout.el)
 
 ```elisp
 (ekp-c-init)             ; init global state
@@ -553,7 +516,7 @@ metacharacters in the checkout path are not interpreted.
 (ekp-c-thread-count)     ; worker count (created lazily on first batch)
 (ekp-c-cleanup)
 
-;; Synced automatically by ekp.el before every call:
+;; Synced automatically by lisp/ekp-layout.el before every call:
 (ekp-c-set-penalties LINE HYPHEN FITNESS LAST-RATIO
                      &optional CONSEC-HYPHEN LAST-SHORT EXTRA-STRETCH
                      EMERGENCY-STRETCH)
@@ -595,7 +558,7 @@ ordinary underfull choices remain global K-P decisions. Badness saturates at
 
 Failure behavior: the full schema is checked before extraction. Malformed
 direct API arguments signal `ekp-c-invalid-input`; allocation failure or an
-unavailable DP result returns nil. `ekp.el` falls back only for nil. A module
+unavailable DP result returns nil. `lisp/ekp-layout.el` falls back only for nil. A module
 signal propagates because it means the enabled backend contract is broken;
 the dispatcher never hides it or silently produces a different layout.
 
@@ -623,11 +586,4 @@ The pure-DP speedup is ~12×; end-to-end gains are smaller because
 tokenization, measurement and rendering stay in Elisp.  The C engine
 matters most for `range-justify` (many widths per text) and
 multi-paragraph batches.  Absolute numbers vary with the machine and
-power state; regenerate them with the two commands in docs/architecture.md §9.
-
-For task030's frozen 80-pixel structural-commit matrix, the C module layer
-improved from 2.615/2.655 ms to 0.697/0.701 ms p95/p99 after one-pass integer
-validation. With the production Elisp files byte-compiled, the complete
-public append path measures 1.158–1.326 ms p99 for C and 1.429–1.438 ms for
-pure Elisp on the same machine. These figures are separate from the
-deliberately source-loaded, fully instrumented evaluator.
+power state; regenerate them with the commands documented in `benchmarks/ekp-bench.el`.

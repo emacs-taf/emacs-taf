@@ -6,8 +6,7 @@
 
 ;; Discovers live mounted ETAF Runtimes while strictly excluding DevTools' own
 ;; buffers and floating badges to prevent self-inspection loops.  Manages
-;; lifecycle/flush hooks, Highlight Updates state and `etaf-performance'
-;; recording attachment.
+;; lifecycle/flush hooks and Highlight Updates state.
 
 ;;; Code:
 

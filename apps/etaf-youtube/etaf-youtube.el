@@ -12,8 +12,8 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-youtube) after adding this
-;; repository root and the ETAF, ETAF UI, Ebox, ECSS and ETAF DB roots to
-;; `load-path'.  This is a native YouTube client for ETAF: it browses the
+;; repository root and the ETAF, ETAF Media, ETAF UI, Ebox, ECSS and ETAF DB
+;; roots to `load-path'.  This is a native YouTube client for ETAF: it browses the
 ;; signed-in account's home, Shorts, subscriptions, history, playlists,
 ;; watch later, liked videos and live pages, searches with filters or direct
 ;; URL/ID paste, opens channels and playlists, reads a video with its
@@ -72,9 +72,10 @@
 ;;
 ;; The application key surface is declared on the View, so `?' lists it with
 ;; the region hints and an active text input keeps the keys.  In Watch mode:
-;; SPC/k plays and pauses, f seeks +5s, j/l seek ±10s, 0-9 jump to 0%-90%,
-;; ,/. step frames, +/- change speed, [ and ] change volume, m mutes,
-;; Q opens quality and engine selection, c cycles captions, w/t toggle theater,
+;; SPC/k plays and pauses, f/F toggle window/frame fullscreen, j/l seek ±10s,
+;; 0-9 jump to 0%-90%, ,/. step frames, +/- change speed, [ and ] change volume,
+;; m mutes, Q opens quality and engine selection, c cycles captions, W/M-t
+;; toggle theater,
 ;; i opens the narrow workbench drawer, A toggles zero-CPU audio-only mode,
 ;; v toggles floating PiP, N/P step the queue, L toggles auto-next,
 ;; M-n/M-p jump chapters, o opens external mpv, O opens the browser,
@@ -298,17 +299,18 @@
 ;; title-bar switch both write; the option only seeds it.
 ;;
 ;; Function: etaf-youtube-login (&optional model)
-;; Sign in to YouTube in the controlled browser and refresh open sessions.
-;; Opens (or reuses) the page through the bundled backend, then polls the
-;; account for up to `etaf-youtube-login-timeout' seconds and reports the
-;; signed-in name; the browser keeps the session, Emacs stores no credential.
+;; Sign in to YouTube and refresh open sessions.
+;; Reuses a valid local 0600 session or launches a one-time isolated browser
+;; window that closes immediately after sign-in; with a prefix argument,
+;; imports cookies directly from a local browser or Netscape `cookies.txt'
+;; file with no browser window.  Emacs itself stores no credentials.
 ;;
 ;; Function: etaf-youtube-logout (&optional model)
-;; Ask for confirmation, then clear this site's cookies and storage in the
-;; controlled browser and reload the open sessions.
+;; Ask for confirmation, then clear the local 0600 session without launching
+;; a browser and reload open sessions into guest mode.
 ;;
 ;; Function: etaf-youtube-account (&optional model)
-;; Report the account the controlled browser is signed in to, or why not.
+;; Report the active signed-in YouTube account or guest mode status.
 ;;
 ;; Variable: etaf-youtube-node-program
 ;; Node.js executable that runs the bundled backend, `"node"' by default.

@@ -25,9 +25,7 @@
   (pcase mode
     ('t t)
     ('nil nil)
-    ('auto (and (display-graphic-p)
-                (fboundp 'image-type-available-p)
-                (image-type-available-p 'svg)))))
+    ('auto (plist-get (etaf-display-capabilities) :svg))))
 
 (defun etaf-ui--svg-stage-sprites (source)
   "Read sprite list from SOURCE (list, reactive source, function or nil)."

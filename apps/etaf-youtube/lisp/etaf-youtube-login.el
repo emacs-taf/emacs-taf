@@ -4,11 +4,14 @@
 
 ;;; Commentary:
 ;;
-;; Account access is one command inside Emacs.  The bundled backend owns the
-;; browser: `etaf-youtube-login' opens (or reuses) the controlled Chrome page,
-;; then polls the account until the page reports a signed-in session.  Nobody
-;; has to leave Emacs, and no credential is stored in Emacs -- the browser
-;; keeps the session and the backend reads it.
+;; Runtime browsing and search talk directly to YouTube's InnerTube API over
+;; HTTPS with zero browser processes.  Personal feeds (subscriptions, history,
+;; playlists, watch later, liked) and account writes use a local 0600 cookie
+;; session (`~/.local/share/etaf-youtube/auth.json') owned by the bundled
+;; backend.  `etaf-youtube-login' obtains that session either through a
+;; one-time isolated login window that closes immediately on completion, or
+;; (with a prefix argument or from the account dialog) by importing cookies
+;; directly from Firefox / Chromium browsers or a Netscape `cookies.txt' file.
 
 ;;; Code:
 
@@ -17,7 +20,7 @@
 (require 'etaf-youtube-service)
 
 (defcustom etaf-youtube-login-timeout 180
-  "Seconds `etaf-youtube-login' waits for the browser sign-in to finish."
+  "Seconds `etaf-youtube-login' waits for interactive sign-in to finish."
   :type 'number
   :group 'etaf-youtube)
 
@@ -59,76 +62,109 @@
 
 (defun etaf-youtube--login-report (model value)
   "Report VALUE as the signed-in account and refresh MODEL's session."
-  (message "已登录 YouTube：%s" (or (plist-get value :name) "当前账号"))
+  (message "已登录 YouTube：%s（日常运行无需保留浏览器）"
+           (or (plist-get value :name) "当前账号"))
   (if model
       (progn
         (condition-case nil (etaf-youtube-check model) (error nil))
         (condition-case nil (etaf-youtube-refresh model) (error nil)))
     (etaf-youtube--refresh-open-sessions)))
 
-(defun etaf-youtube--login-poll (model deadline)
-  "Poll MODEL's account until DEADLINE, reporting the sign-in result."
-  (etaf-youtube-service-call
-   (etaf-youtube--account-service model)
-   '("check")
-   (lambda (result)
-     (cond
-      ((etaf-youtube--signed-in result)
-       (etaf-youtube--login-report model (plist-get result :value)))
-      ((< (float-time) deadline)
-       (run-at-time 2 nil #'etaf-youtube--login-poll model deadline))
-      (t
-       (message "仍未登录 YouTube：%s"
-                (or (plist-get result :message)
-                    "请在弹出的浏览器窗口里完成登录")))))
-   'etaf-youtube-login))
+(defun etaf-youtube--login-with-args (model args status-msg)
+  "Run backend login ARGS for MODEL with STATUS-MSG and an extended timeout."
+  (let* ((svc (etaf-youtube--account-service model))
+         (orig-timeout (etaf-youtube-service-timeout svc))
+         (wait-timeout (max orig-timeout (+ etaf-youtube-login-timeout 15))))
+    (message "%s" status-msg)
+    (setf (etaf-youtube-service-timeout svc) wait-timeout)
+    (unwind-protect
+        (etaf-youtube-service-call
+         svc args
+         (lambda (result)
+           (if-let* ((value (etaf-youtube--signed-in result)))
+               (etaf-youtube--login-report model value)
+             (message "YouTube 登录未完成：%s"
+                      (or (plist-get result :message) "请重试或改用导入 Cookie"))))
+         'etaf-youtube-login)
+      (setf (etaf-youtube-service-timeout svc) orig-timeout))
+    nil))
+
+(defun etaf-youtube--login-import (model)
+  "Interactively choose a zero-window cookie import source for MODEL."
+  (let* ((choice (completing-read
+                  "导入 YouTube 登录态方式: "
+                  '("从 Firefox 导入（无窗口、免钥匙串）"
+                    "从 Chrome 导入（macOS 钥匙串解密）"
+                    "从 Edge 导入（macOS 钥匙串解密）"
+                    "从 Brave 导入（macOS 钥匙串解密）"
+                    "从旧受控 Chrome 导入（迁移）"
+                    "从 cookies.txt 文件导入（Netscape 格式）")
+                  nil t)))
+    (cond
+     ((string-prefix-p "从 Firefox" choice)
+      (etaf-youtube--login-with-args
+       model '("login" "--from-browser" "firefox")
+       "正在从 Firefox 导入 YouTube 会话…"))
+     ((string-prefix-p "从 Chrome" choice)
+      (etaf-youtube--login-with-args
+       model '("login" "--from-browser" "chrome")
+       "正在从 Chrome 导入 YouTube 会话…"))
+     ((string-prefix-p "从 Edge" choice)
+      (etaf-youtube--login-with-args
+       model '("login" "--from-browser" "edge")
+       "正在从 Edge 导入 YouTube 会话…"))
+     ((string-prefix-p "从 Brave" choice)
+      (etaf-youtube--login-with-args
+       model '("login" "--from-browser" "brave")
+       "正在从 Brave 导入 YouTube 会话…"))
+     ((string-prefix-p "从旧受控 Chrome" choice)
+      (etaf-youtube--login-with-args
+       model '("login" "--from-browser" "cdp")
+       "正在从旧受控 Chrome 迁移 YouTube 会话…"))
+     ((string-prefix-p "从 cookies.txt" choice)
+      (let ((file (expand-file-name
+                   (read-file-name "选择 Netscape cookies.txt 文件: " nil nil t))))
+        (etaf-youtube--login-with-args
+         model (list "login" "--cookies" file)
+         "正在验证并导入 cookies.txt…"))))))
+
+(defun etaf-youtube--login-switch (model)
+  "Open a one-time account chooser window for MODEL and auto-close after sign-in."
+  (etaf-youtube--login-with-args
+   model '("login" "--switch")
+   "正在打开一次性登录窗口切换账号（登录完成后自动关闭浏览器）…"))
 
 ;;;###autoload
 (defun etaf-youtube-login (&optional model)
-  "Sign in to YouTube in the controlled browser, then refresh.
+  "Sign in to YouTube and refresh open sessions.
 With MODEL, drive that session's transport and reload it afterwards; without
-one, open a YouTube page in the controlled browser and refresh every mounted
-session.  The bundled backend keeps the browser session, so Emacs stores no
-credential."
+one, refresh every mounted session.  By default this reuses a valid local
+session or opens a one-time isolated browser window that closes automatically
+as soon as sign-in completes, storing only a 0600 session file in the
+backend's XDG data directory (never in Emacs).  With a prefix argument
+`\\[universal-argument]', prompt to import cookies directly from a local
+browser or Netscape `cookies.txt' file with no browser window."
   (interactive)
-  (let ((deadline (+ (float-time) etaf-youtube-login-timeout)))
-    (message "正在打开受控浏览器…")
-    (etaf-youtube-service-call
-     (etaf-youtube--account-service model)
-     '("login")
-     (lambda (result)
-       (let* ((value (etaf-youtube--signed-in result))
-              (payload (plist-get result :value))
-              (err-code (and (listp payload) (plist-get payload :error)))
-              (fatal (and (eq 'error (plist-get result :status))
-                          (or (null payload)
-                              (member err-code '("deps" "usage" "internal" "timeout"))))))
-         (cond
-          (value
-           (etaf-youtube--login-report model value))
-          (fatal
-           (message "无法打开 YouTube 登录：%s"
-                    (or (plist-get result :message) "受控浏览器启动失败")))
-          (t
-           (message "请在打开的受控 Chrome 窗口里完成 YouTube 登录（正在等待完成…）")
-           (etaf-youtube--login-poll model deadline)))))
-     'etaf-youtube-login)
-    nil))
+  (if current-prefix-arg
+      (etaf-youtube--login-import model)
+    (etaf-youtube--login-with-args
+     model '("login")
+     "正在登录 YouTube（如需验证将打开一次性窗口，登完自动关闭）…")))
 
 ;;;###autoload
 (defun etaf-youtube-logout (&optional model)
-  "Sign out of YouTube in the controlled browser.
-The bundled backend clears this site's cookies and storage, then reloads the
-open sessions so the signed-out account shows immediately."
+  "Sign out of YouTube by clearing the local 0600 session.
+Deletes the backend's local session without launching a browser and reloads
+open sessions into guest mode."
   (interactive)
-  (when (yes-or-no-p "退出 YouTube 登录（清除受控浏览器里的 YouTube 会话）？")
+  (when (yes-or-no-p "退出 YouTube 登录（清除本地会话，切回免登录游客模式）？")
     (etaf-youtube-service-call
      (etaf-youtube--account-service model)
      '("logout")
      (lambda (result)
        (if (eq 'ok (plist-get result :status))
            (progn
-             (message "已退出 YouTube 登录")
+             (message "已退出 YouTube 登录，当前为免登录游客模式")
              (if model
                  (progn
                    (condition-case nil (etaf-youtube-check model) (error nil))
@@ -140,7 +176,7 @@ open sessions so the signed-out account shows immediately."
 
 ;;;###autoload
 (defun etaf-youtube-account (&optional model)
-  "Report the YouTube account the controlled browser is signed in to.
+  "Report the active YouTube account, or guest mode when signed out.
 MODEL selects a session's transport; without one the standalone transport is
 used."
   (interactive)
@@ -150,8 +186,8 @@ used."
    (lambda (result)
      (if-let* ((value (etaf-youtube--signed-in result)))
          (message "YouTube：%s" (or (plist-get value :name) "已登录"))
-       (message "YouTube 未登录：%s"
-                (or (plist-get result :message) "运行 M-x etaf-youtube-login"))))
+       (message "YouTube 游客模式：%s"
+                (or (plist-get result :message) "运行 M-x etaf-youtube-login 登录"))))
    'etaf-youtube-account)
   nil)
 

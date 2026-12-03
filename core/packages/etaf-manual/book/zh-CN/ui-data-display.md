@@ -16,7 +16,7 @@
 
 <!-- index: etaf-table; presentational table -->
 
-#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
+#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p numbered)
 
 把普通 ROWS 渲染为表现式表格。
 
@@ -93,22 +93,24 @@
 
 <!-- index: etaf-timeline; event stream; status badge -->
 
-#### Component: etaf-timeline (&key items)
+#### Component: etaf-timeline (&key items list-style start)
 
-渲染含 `:title`、`:content` 与 `:status` 的按时间排列的 item plist。
+渲染按时间排列的 item plist：标题行依次绘制前导标记、标题与可选状态 badge，标题下方绘制正文，正文下方绘制可选时间。
 
-**参数。** ITEMS 是非空 item plist 列表。`:status` 是作为 badge 显示的可选字符串，默认 `"Update"`；`:title` 与 `:content` 是两行文本。
+**参数。** ITEMS 是必需的非空 item plist 列表，每项包含 `:title`、`:content`（字符串或返回 View 的零参函数），可选 `:time` 与 `:status`（符号，或含 `:text` 与 `:variant` 的 plist）。省略 `:status` 时不显示 badge。LIST-STYLE 取 `bullet`（默认）、`decimal` 或 `none`，决定每条标题行左侧的前导标记。START 是非负整数（默认 1），在 LIST-STYLE 为 `decimal` 时指定起始编号。
 
-**语义。** 每个条目是一行：info badge 承载状态，旁边一列是 strong 标题压在 muted 内容之上，因此一次发布、提交或评论读作纵向序列里的一个事件。列表是表现式的，不拥有时间顺序、过滤或分页。
+**语义。** 每条记录沿连续左侧竖线排布：标题行放前导标记、strong 标题与可选状态 badge，标题下方放正文（`:content` 为函数时调用它组合自定义 View），正文下方放可选的 muted `:time`。`bullet` 样式下，条目提供的 `:status` 变体也会为圆点着色。列表本身是表现式的，时间顺序由调用方提供，组件不拥有过滤或分页状态。
 
 **返回。** 一个 View。
 
-**错误。** ITEMS 不是非空 item plist 列表时报 `error→ etaf-component-call-error`。
+**错误。** ITEMS 不是非空 item plist 列表、LIST-STYLE 不在 `bullet`/`decimal`/`none` 中，或 START 不是非负整数时报 `error→ etaf-component-call-error`。
 
 **示例。**
 
 ```elisp
-(etaf-timeline :items '((:status "v1.2" :title "Release" :content "Shipped")
+(etaf-timeline :list-style 'bullet
+               :items '((:title "Release" :status (:text "v1.2" :variant success)
+                         :content "Shipped" :time "10:30")
                         (:title "Commit" :content "Fixed the parser")))
 ```
 

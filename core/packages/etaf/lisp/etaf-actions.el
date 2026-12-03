@@ -17,7 +17,7 @@
 (defvar etaf--current-runtime)
 (defvar etaf--observer-context)
 
-(declare-function etaf-runtime-observer "etaf-runtime" (runtime))
+(declare-function etaf-runtime-observer "etaf-txn" (runtime))
 (declare-function etaf-runtime-call-operation "etaf-runtime" (runtime kind label function))
 
 (define-error 'etaf-action-error "Invalid ETAF Action")
@@ -25,7 +25,6 @@
 (cl-defstruct (etaf-action-spec
                (:constructor etaf--action-spec-create))
   "Registered named Action."
-  name
   function)
 
 (defvar etaf--action-registry (make-hash-table :test #'eq)
@@ -48,7 +47,7 @@
     (signal 'etaf-action-error
             (list (format "Invalid Action registration: %S" name))))
   (etaf--action-assert-definition-available name)
-  (puthash name (etaf--action-spec-create :name name :function function)
+  (puthash name (etaf--action-spec-create :function function)
            etaf--action-registry)
   name)
 
@@ -119,13 +118,6 @@ RUNTIME ACTION ...)'.  Action functions receive Runtime first."
           (etaf-runtime-call-operation
            runtime 'action (format "%S" action) run)
         (funcall run)))))
-
-;;;###autoload
-(defun etaf-action-undefine (name)
-  "Remove named Action NAME and return NAME."
-  (etaf--assert-not-rendering 'undefine-action)
-  (remhash name etaf--action-registry)
-  name)
 
 (provide 'etaf-actions)
 

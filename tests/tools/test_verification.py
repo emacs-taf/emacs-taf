@@ -43,7 +43,7 @@ class VerificationTests(unittest.TestCase):
             base = Path(directory)
             repo = base / 'workspace'
             (repo / 'scripts').mkdir(parents=True)
-            (repo / 'workspace.json').write_text('{"repositories": {}}')
+            (repo / 'workspace.json').write_text('{"schema": 3, "packages": {}}')
             (repo / 'scripts/performance.py').write_text(DRIVER)
             for arguments in (['init', '-q'], ['add', '.'],
                               ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
@@ -89,7 +89,9 @@ sys.exit(1 if sys.argv[-1] == os.environ.get('VERIFY_FAIL') else 0)
         self.assertNotIn('fixture output', result.stdout)
         self.assertEqual(performance['settings'], {'sets': 3, 'samples': 30, 'warmups': 5})
         self.assertEqual(len(performance['cases']['action']['samples_ms']), 90)
-        self.assertIn('etaf-playground.*', performance['arguments'])
+        for pattern in ('row-update.*', 'list-append.*', 'gallery.selection.steady.callback'):
+            self.assertIn(pattern, performance['arguments'])
+        self.assertNotIn('etaf-playground.*', performance['arguments'])
         self.assertEqual([p['name'] for p in report['phases']],
                          ['prepare', 'performance', 'functional', 'source-stability'])
 

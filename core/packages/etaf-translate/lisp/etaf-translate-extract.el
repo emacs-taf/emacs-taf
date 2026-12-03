@@ -20,18 +20,14 @@
 
 (cl-defstruct (etaf-translate-run (:constructor etaf-translate-run--make))
   "One inline run captured from a paragraph Host."
-  id          ; integer tag index (1, 2, ...) or nil for plain/base run
   host-id     ; original Host ID (for press forwarding on links)
   text        ; original text string
-  props       ; original sanitized style/semantic props
-  atomic-p    ; non-nil when preserved verbatim via ⟦cN⟧ placeholder
-  token)      ; placeholder string \"⟦cN⟧\" when atomic
+  props)      ; original sanitized style/semantic props
 
 (cl-defstruct (etaf-translate-unit (:constructor etaf-translate-unit--make))
   "One logical translatable unit extracted from a committed ETAF Host tree."
   host-id       ; target Host ID for presentation attachment
   host-tag      ; 'box | 'text | ...
-  parent-tag    ; enclosing Host tag ('column | 'grid | 'flex | 'box | nil)
   kind          ; 'paragraph | 'heading | 'cell | 'text
   source-text   ; joined plain text (used for language/meaningfulness filters)
   markup-text   ; text sent to the translation engine (with <N> and ⟦cN⟧)
@@ -39,10 +35,8 @@
   base-props    ; common style props shared by every run in this unit
   runs          ; alist of (TAG-ID . etaf-translate-run)
   atoms         ; alist of (TOKEN . etaf-translate-run)
-  props         ; sanitized props of the target Host
   geometry      ; (:x X :y Y :width W :height H) or nil
-  constrained-p ; non-nil when fixed single-line height + overflow hidden
-  has-chrome-p) ; non-nil when target box carries borders, fill or padding
+  constrained-p) ; non-nil when fixed single-line height + overflow hidden
 
 (defun etaf-translate-make-unit (&rest args)
   "Create a public translation unit from keyword ARGS for custom providers.
@@ -122,13 +116,6 @@ Optional keys: `:markup' (string, defaults to `:text'), `:kind' (default
          (numberp (cadr h))
          (<= (cadr h) 1.2))))
 
-(defun etaf-translate--box-has-chrome-p (props)
-  "Return non-nil when box PROPS paint borders, background fill or padding."
-  (cl-some (lambda (k) (plist-get props k))
-           '(:border :border-top :border-right :border-bottom :border-left
-             :background-color :padding :padding-left :padding-right
-             :padding-top :padding-bottom)))
-
 (defun etaf-translate--inline-only-box-p (node)
   "Return non-nil when NODE is a `box' whose non-empty children are all `text'."
   (and (eq (plist-get node :tag) 'box)
@@ -149,18 +136,31 @@ Optional keys: `:markup' (string, defaults to `:text'), `:kind' (default
                               (etaf-translate--monospace-p (plist-get kid :props))))
                        kids)))))
 
-(defun etaf-translate--atomic-run-p (text-node)
-  "Return non-nil when inline TEXT-NODE should be kept verbatim as `⟦cN⟧'."
+(defun etaf-translate--prose-span-p (text)
+  "Return non-nil when TEXT contains multi-word natural prose (3+ words).
+Prevents highlighted prose spans (such as editor syntax highlights or search
+matches with a tinted background) from being frozen as atomic code chips."
+  (and (stringp text)
+       (string-match-p "[A-Za-z]\\{2,\\}[ \t]+[A-Za-z]+[ \t]+[A-Za-z]\\{2,\\}" text)))
+
+(defun etaf-translate--atomic-run-p (text-node &optional row-bg)
+  "Return non-nil when inline TEXT-NODE should be kept verbatim as `⟦cN⟧'.
+ROW-BG, when non-nil, is a `:background-color' shared across the whole enclosing
+row (such as an editor cursorline or selected row) and is not treated as an
+inline code chip."
   (let* ((props (plist-get text-node :props))
          (text (or (plist-get text-node :text) ""))
          (trimmed (string-trim text))
+         (bg (plist-get props :background-color))
          (role (etaf-translate--role-symbol (plist-get props :role))))
     (or (eq (plist-get props :translate) 'no)
-        ;; Inline code span (monospace or tinted fill without being a link).
+        ;; Inline code span (monospace or localized tinted chip, not prose or full-row highlight).
         (etaf-translate--monospace-p props)
-        (and (plist-get props :background-color)
+        (and bg
+             (not (equal bg row-bg))
              (not (eq role 'link))
-             (<= (length trimmed) 64))
+             (<= (length trimmed) 64)
+             (not (etaf-translate--prose-span-p trimmed)))
         ;; Footnote markers like "[1]".
         (and (eq role 'link)
              (string-match-p "\\`\\[[0-9A-Za-z_-]+\\]\\'" trimmed))
@@ -279,11 +279,35 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
   "Construct an `etaf-translate-unit' for inline-only `box' NODE, or nil."
   (let* ((kids (plist-get node :children))
          (props (plist-get node :props))
+         ;; When every non-blank child paints a background (e.g. editor
+         ;; cursorline or selected row), treat the dominant background by
+         ;; character count as the row background so prose runs on that row
+         ;; are not mistaken for localized inline code chips.
+         (row-bg
+          (let ((counts (make-hash-table :test #'equal))
+                (all-tinted t)
+                (has-nonblank nil)
+                (best-bg nil)
+                (best-len 0))
+            (dolist (kid kids)
+              (let ((ktext (or (plist-get kid :text) "")))
+                (unless (string-blank-p ktext)
+                  (setq has-nonblank t)
+                  (let ((bg (plist-get (plist-get kid :props) :background-color)))
+                    (if bg
+                        (puthash bg (+ (gethash bg counts 0) (length ktext)) counts)
+                      (setq all-tinted nil))))))
+            (when (and has-nonblank all-tinted)
+              (maphash (lambda (bg n)
+                         (when (> n best-len)
+                           (setq best-len n best-bg bg)))
+                       counts)
+              best-bg)))
          (non-atomic-styles
           (cl-loop for kid in kids
                    for ktext = (or (plist-get kid :text) "")
                    unless (or (string-blank-p ktext)
-                              (etaf-translate--atomic-run-p kid))
+                              (etaf-translate--atomic-run-p kid row-bg))
                    collect (etaf-translate--run-style-subset
                             (plist-get kid :props))))
          (base (etaf-translate--common-run-props non-atomic-styles))
@@ -303,11 +327,10 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
          ((string-empty-p text) nil)
          ((string-blank-p text)
           (push text markup-parts))
-         ((etaf-translate--atomic-run-p kid)
+         ((etaf-translate--atomic-run-p kid row-bg)
           (let* ((token (format "⟦c%d⟧" next-atom))
                  (run (etaf-translate-run--make
-                       :host-id kid-id :text text :props kprops
-                       :atomic-p t :token token)))
+                       :host-id kid-id :text text :props kprops)))
             (cl-incf next-atom)
             (push (cons token run) atoms-alist)
             (push token markup-parts)))
@@ -320,7 +343,7 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
               (cl-incf translatable-chars (length (string-trim text)))
               (let* ((tag-id (cl-incf next-tag))
                      (run (etaf-translate-run--make
-                           :id tag-id :host-id kid-id :text text :props kprops)))
+                           :host-id kid-id :text text :props kprops)))
                 (push (cons tag-id run) runs-alist)
                 (push (format "<%d>%s</%d>" tag-id text tag-id) markup-parts)))
              ((not has-math)
@@ -332,8 +355,7 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
                   (if (car ch)
                       (let* ((token (format "⟦c%d⟧" next-atom))
                              (run (etaf-translate-run--make
-                                   :host-id kid-id :text (cdr ch) :props kprops
-                                   :atomic-p t :token token)))
+                                   :host-id kid-id :text (cdr ch) :props kprops)))
                         (cl-incf next-atom)
                         (push (cons token run) atoms-alist)
                         (push token inner-parts))
@@ -343,7 +365,7 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
                   (if diff
                       (let* ((tag-id (cl-incf next-tag))
                              (run (etaf-translate-run--make
-                                   :id tag-id :host-id kid-id :text text :props kprops)))
+                                   :host-id kid-id :text text :props kprops)))
                         (push (cons tag-id run) runs-alist)
                         (push (format "<%d>%s</%d>" tag-id joined tag-id) markup-parts))
                     (push joined markup-parts)))))))))))
@@ -360,7 +382,6 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
           (etaf-translate-unit--make
            :host-id (plist-get node :id)
            :host-tag 'box
-           :parent-tag parent-tag
            :kind kind
            :source-text plain
            :markup-text markup
@@ -368,12 +389,10 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
            :base-props base
            :runs (nreverse runs-alist)
            :atoms (nreverse atoms-alist)
-           :props props
            :geometry (plist-get node :geometry)
-           :constrained-p (etaf-translate--single-line-constrained-p props)
-           :has-chrome-p (etaf-translate--box-has-chrome-p props)))))))
+           :constrained-p (etaf-translate--single-line-constrained-p props)))))))
 
-(defun etaf-translate--build-text-unit (node parent-tag parent-props policy)
+(defun etaf-translate--build-text-unit (node parent-props policy)
   "Construct an `etaf-translate-unit' for standalone `text' NODE, or nil."
   (let* ((text (or (plist-get node :text) ""))
          (props (plist-get node :props))
@@ -393,7 +412,7 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
               (let* ((token (format "⟦c%d⟧" next-atom))
                      (run (etaf-translate-run--make
                            :host-id (plist-get node :id) :text (cdr ch)
-                           :props style :atomic-p t :token token)))
+                           :props style)))
                 (cl-incf next-atom)
                 (push (cons token run) atoms-alist)
                 (push token markup-parts))
@@ -402,7 +421,6 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
           (etaf-translate-unit--make
            :host-id (plist-get node :id)
            :host-tag 'text
-           :parent-tag parent-tag
            :kind 'text
            :source-text text
            :markup-text markup
@@ -410,10 +428,8 @@ single-variable formulas (`$x$', `$n$') and equations (`$E = mc^2$')."
            :base-props style
            :runs nil
            :atoms (nreverse atoms-alist)
-           :props props
            :geometry (plist-get node :geometry)
-           :constrained-p constrained
-           :has-chrome-p nil))))))
+           :constrained-p constrained))))))
 
 (defun etaf-translate-extract-title (host-tree)
   "Return the first heading's text from HOST-TREE for LLM context, or nil."
@@ -493,7 +509,7 @@ POLICY is the resolved plist from `etaf-translate-resolve-policy'."
                        (push unit units))))
                   ((eq tag 'text)
                    (when-let* ((unit (etaf-translate--build-text-unit
-                                      node parent-tag parent-props policy)))
+                                      node parent-props policy)))
                      (push unit units)))
                   (t
                    (walk (plist-get node :children) tag props hint))))))))

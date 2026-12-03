@@ -10,10 +10,10 @@
 ;;   emacs -Q -L ../.. -L . -l examples/etaf-video-player-demo.el \
 ;;         -f etaf-video-player-demo-open
 ;;
-;; Starting from this repository root instead, use `-L ../etaf -L ../ebox
-;; -L ../ecss -L ..`.  Press SPC to pause, n to step, +/- to change the rate,
-;; [/] for volume, a for sound, 1-4 to change the grid, d to replay and q to
-;; close.
+;; Starting from this repository root instead, use `-L ../etaf -L ../etaf-media
+;; -L ../etaf-ui -L ../etaf-db -L ../ebox -L ../ecss -L ..'.  Press SPC to
+;; pause, n to step, +/- to change the rate, [/] for volume, a for sound,
+;; M-1 to M-4 to change the grid, d to replay and q to close.
 
 ;;; Code:
 

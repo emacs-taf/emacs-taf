@@ -4,7 +4,7 @@
 
 ;;; Commentary:
 ;;
-;; The client keeps four tables in one SQLite file.  `threads' is the archive
+;; The client keeps five tables in one SQLite file.  `threads' is the archive
 ;; cache: subject, date, size and author, keyed by (list_name, id) so
 ;; cross-posted discussions never overwrite each other across lists.
 ;; `messages' holds cached bodies keyed by (thread, id) so parent and buried
@@ -12,7 +12,8 @@
 ;; reader decides: read, starred and the last-read snapshot (`read_date',
 ;; `read_count') used to detect new replies on previously read threads.
 ;; `settings' stores user preferences such as the last archive, custom sources
-;; and splitter width.
+;; and splitter width.  `nntp_articles' tracks NNTP article numbers,
+;; Message-IDs, normalized thread roots and references for incremental sync.
 ;;
 ;; Schema upgrades from earlier compatible layouts run in place inside a
 ;; transaction so marks and settings survive; broken or unreadable files are
@@ -96,12 +97,11 @@ instances can prune or search while the other one saves a list."
          (sqlite-close connection)))))
 
 (cl-defstruct (maillist-store (:constructor maillist--store-create))
-  "Open storage of the client: three databases and two controllers.
+  "Open storage of the client: the SQLite file and two controllers.
 FILE is the SQLite file the store belongs to, so short connections opened
 for marks, queries, search or pruning read that file rather than the default.
 REBUILT is nil, or the path of the unreadable file set aside on open."
-  file thread-database message-database mark-database
-  thread-controller message-controller rebuilt)
+  file thread-controller message-controller rebuilt)
 
 (defun maillist--store-file (store)
   "Return the SQLite file STORE reads and writes.
@@ -287,9 +287,6 @@ rebuild."
     (maillist--ensure-indexes)
     (maillist--store-create
      :file maillist-store-file
-     :thread-database threads
-     :message-database messages
-     :mark-database marks
      :thread-controller (maillist--controller threads 'maillist-threads)
      :message-controller (maillist--controller messages 'maillist-messages)
      :rebuilt rebuilt)))

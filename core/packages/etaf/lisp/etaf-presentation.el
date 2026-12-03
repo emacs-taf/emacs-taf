@@ -381,7 +381,6 @@ When SILENT is nil and the resolved snapshot changed, run
   (when-let* ((old-scope (etaf-runtime-meta-scope runtime)))
     (setf (etaf-runtime-meta-scope runtime) nil)
     (etaf-scope-stop old-scope))
-  (setf (etaf-runtime-meta-spec runtime) (copy-sequence meta))
   (let* ((prev (etaf-runtime-meta-snapshot runtime))
          (initial nil))
     (if (etaf--meta-has-dynamic-p meta)

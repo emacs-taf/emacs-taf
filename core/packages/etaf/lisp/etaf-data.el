@@ -58,8 +58,6 @@
     (unless (functionp load)
       (signal 'wrong-type-argument (list 'functionp load)))
     (dolist (entry `((:mutate . ,(plist-get capabilities :mutate))
-                    (:mutate-v2 . ,(plist-get capabilities :mutate-v2))
-                    (:mutation-outcome . ,(plist-get capabilities :mutation-outcome))
                     (:mutate-batch . ,(plist-get capabilities :mutate-batch))
                     (:dispose . ,(plist-get capabilities :dispose))
                     (:item-key . ,(plist-get capabilities :item-key))))
@@ -81,7 +79,7 @@
   "Return a fresh plist of SOURCE's supported capabilities for composition."
   (unless (etaf-data-source-p source)
     (signal 'wrong-type-argument (list 'etaf-data-source-p source)))
-  (cl-loop for key in '(:load :mutate :mutate-v2 :mutate-batch :dispose
+  (cl-loop for key in '(:load :mutate :mutate-batch :dispose
                        :item-key :provider :name)
            when (plist-member source key)
            append (list key (plist-get source key))))
@@ -106,24 +104,10 @@
     (funcall (etaf-data--source-function source :load t) query page page-size)))
 
 (defun etaf-data--source-mutate (source operation payload)
-  "Invoke SOURCE v1 mutation OPERATION with PAYLOAD."
+  "Invoke SOURCE mutation OPERATION with PAYLOAD."
   (etaf-observer-with-stage
       ((etaf-data--source-provider source) 'mutate :operation operation)
     (funcall (etaf-data--source-function source :mutate t) operation payload)))
-
-(defun etaf-data--source-mutate-v2-function (source)
-  "Return SOURCE's optional v2 mutation function."
-  (or (plist-get source :mutate-v2)
-      (plist-get source :mutation-outcome)))
-
-(defun etaf-data--source-mutate-v2 (source operation payload)
-  "Invoke SOURCE v2 mutation OPERATION with PAYLOAD."
-  (etaf-observer-with-stage
-      ((etaf-data--source-provider source) 'mutate :operation operation
-       :capability 'v2)
-    (funcall (or (etaf-data--source-mutate-v2-function source)
-                 (etaf-data--source-function source :mutate-v2 t))
-             operation payload)))
 
 (defun etaf-data--source-mutate-batch (source operations)
   "Invoke SOURCE batch mutation capability with OPERATIONS."
@@ -336,17 +320,24 @@ Refs for other loaded items are created when a row first asks for them."
         (etaf-data--token-put token :adapter-token adapter-token))
       token)))
 
-(defun etaf-data--normalize-mutation-outcome (raw &optional v2-p)
-  "Normalize RAW mutation result into a public outcome envelope."
-  (if (not v2-p)
+(defun etaf-data--certainty-envelope-p (raw)
+  "Return non-nil when RAW is a keyword plist declaring mutation certainty."
+  (and (proper-list-p raw)
+       (zerop (% (length raw) 2))
+       (cl-loop for (key _value) on raw by #'cddr always (keywordp key))
+       (or (plist-member raw :certainty)
+           (plist-member raw :external-commit-certainty))))
+
+(defun etaf-data--normalize-mutation-outcome (raw)
+  "Normalize RAW mutation result into a public outcome envelope.
+A keyword plist carrying `:certainty' or `:external-commit-certainty' is
+validated as an explicit outcome envelope; any other return value is
+wrapped as a committed outcome."
+  (if (not (etaf-data--certainty-envelope-p raw))
       (list :certainty 'committed
             :external-commit-certainty 'committed
             :result raw
             :mutation-result raw)
-    (unless (and (proper-list-p raw)
-                 (zerop (% (length raw) 2))
-                 (cl-loop for (key _value) on raw by #'cddr always (keywordp key)))
-      (error "ETAF Data v2 mutation outcome is not a plist: %S" raw))
     (let* ((certainty (or (plist-get raw :certainty)
                           (plist-get raw :external-commit-certainty)))
            (external (or (plist-get raw :external-commit-certainty) certainty))
@@ -356,20 +347,20 @@ Refs for other loaded items are created when a row first asks for them."
            (mutation-result (and has-mutation-result (plist-get raw :mutation-result)))
            (error-data (and (plist-member raw :error) (plist-get raw :error))))
       (unless (eq certainty external)
-        (error "ETAF Data v2 mutation outcome has conflicting certainty: %S" raw))
+        (error "ETAF Data mutation outcome has conflicting certainty: %S" raw))
       (unless (memq certainty '(committed rolled-back external-unknown))
-        (error "ETAF Data v2 mutation outcome has invalid certainty: %S" certainty))
+        (error "ETAF Data mutation outcome has invalid certainty: %S" certainty))
       (when (and has-result has-mutation-result (not (equal result mutation-result)))
-        (error "ETAF Data v2 mutation outcome has conflicting results: %S" raw))
+        (error "ETAF Data mutation outcome has conflicting results: %S" raw))
       (when (and (eq certainty 'committed) (not (or has-result has-mutation-result)))
-        (error "ETAF Data v2 committed outcome lacks a mutation result: %S" raw))
+        (error "ETAF Data committed outcome lacks a mutation result: %S" raw))
       (when (and (eq certainty 'committed) error-data)
-        (error "ETAF Data v2 committed outcome cannot carry :error: %S" raw))
+        (error "ETAF Data committed outcome cannot carry :error: %S" raw))
       (when (and error-data (not (etaf-data--condition-object-p error-data)))
-        (error "ETAF Data v2 outcome :error is not a condition: %S" raw))
+        (error "ETAF Data outcome :error is not a condition: %S" raw))
       (when (and (eq certainty 'rolled-back)
                  (not (etaf-data--condition-object-p error-data)))
-        (error "ETAF Data v2 rolled-back outcome lacks a condition: %S" raw))
+        (error "ETAF Data rolled-back outcome lacks a condition: %S" raw))
       (list :certainty certainty
             :external-commit-certainty certainty
             :result (if has-result result mutation-result)
@@ -635,27 +626,24 @@ Refs for other loaded items are created when a row first asks for them."
     outcome))
 
 (defun etaf-data--finish-mutation
-    (controller operation operation-id request-id v2-p raw condition)
+    (controller operation operation-id request-id raw condition)
   "Publish mutation completion and reconcile committed outcomes."
   (let (outcome)
     (setq outcome
-          (cond
-           (condition
-            (list :certainty 'external-unknown
-                  :external-commit-certainty 'external-unknown
-                  :result nil :mutation-result nil
-                  :error condition))
-           (v2-p
+          (if condition
+              (list :certainty 'external-unknown
+                    :external-commit-certainty 'external-unknown
+                    :result nil :mutation-result nil
+                    :error condition)
             (let ((normalized (etaf-data--capture-condition
-                               (lambda () (etaf-data--normalize-mutation-outcome raw t)))))
+                               (lambda () (etaf-data--normalize-mutation-outcome raw)))))
               (if-let* ((normalization-error (plist-get normalized :condition)))
                   (list :certainty 'external-unknown
                         :external-commit-certainty 'external-unknown
                         :result nil :mutation-result nil
                         :error normalization-error
                         :raw raw)
-                (plist-get normalized :value))))
-           (t (etaf-data--normalize-mutation-outcome raw nil))))
+                (plist-get normalized :value)))))
     (setq outcome (append outcome (list :operation operation
                                         :operation-id operation-id
                                         :pending-p nil)))
@@ -679,7 +667,6 @@ Refs for other loaded items are created when a row first asks for them."
   (let* ((source (etaf-data--controller-source controller))
          (operation-id (cl-incf etaf-data--operation-id-counter))
          (request-id (etaf-data--begin-request controller 'mutate))
-         (v2-p (functionp (etaf-data--source-mutate-v2-function source)))
          (invoked nil)
          result condition task)
     (setf (etaf-data--controller-reconciliation-token controller) nil)
@@ -692,7 +679,7 @@ Refs for other loaded items are created when a row first asks for them."
                                  (= request-id (etaf-data--controller-request-id controller)))
                         (let ((completion (etaf-data--finish-mutation
                                            controller operation operation-id
-                                           request-id v2-p raw nil)))
+                                           request-id raw nil)))
                           (setq result (plist-get completion :result)
                                 condition (plist-get completion :condition)))))
            :failure (lambda (error-data)
@@ -700,7 +687,7 @@ Refs for other loaded items are created when a row first asks for them."
                                  (= request-id (etaf-data--controller-request-id controller)))
                         (let ((completion (etaf-data--finish-mutation
                                            controller operation operation-id
-                                           request-id v2-p nil error-data)))
+                                           request-id nil error-data)))
                           (setq result (plist-get completion :result)
                                 condition (plist-get completion :condition)))))))
     (setf (etaf-data--controller-request controller) task)
@@ -716,9 +703,7 @@ Refs for other loaded items are created when a row first asks for them."
          task
          (lambda ()
            (setq invoked t)
-           (if v2-p
-               (etaf-data--source-mutate-v2 source operation payload)
-             (etaf-data--source-mutate source operation payload))))
+           (etaf-data--source-mutate source operation payload)))
       ((error quit)
        (etaf--load-abort task)
        (let* ((certainty (if invoked 'external-unknown 'rolled-back))
@@ -796,7 +781,17 @@ Refs for other loaded items are created when a row first asks for them."
                       (when (etaf--async-p raw)
                         (signal 'etaf-data-error
                                 (list "ETAF Data mutate-many requires synchronous :mutate results")))
-                      (push raw completed)))
+                      (if (etaf-data--certainty-envelope-p raw)
+                          (let ((norm (etaf-data--normalize-mutation-outcome raw)))
+                            (if (eq (plist-get norm :certainty) 'committed)
+                                (push (plist-get norm :mutation-result) completed)
+                              (etaf-data--signal-condition
+                               (or (plist-get norm :error)
+                                   (list 'etaf-data-error
+                                         (format "ETAF Data mutation %S was %s"
+                                                 (car entry)
+                                                 (plist-get norm :certainty)))))))
+                        (push raw completed))))
                   (nreverse completed))))
       ((error quit) (setq condition err)))
     (let* ((result (and (null condition)
@@ -898,12 +893,6 @@ Refs for other loaded items are created when a row first asks for them."
               (etaf-data--require-controller controller))))
 
 ;;;###autoload
-(defun etaf-data-reconciliation-token (controller)
-  "Return CONTROLLER's current opaque reconciliation token, if any."
-  (copy-tree (etaf-data--controller-reconciliation-token
-              (etaf-data--require-controller controller))))
-
-;;;###autoload
 (defun etaf-data-reconciliation-state (controller)
   "Return CONTROLLER's current reconciliation state symbol, if any."
   (let ((token (etaf-data--controller-reconciliation-token
@@ -990,11 +979,6 @@ Refs for other loaded items are created when a row first asks for them."
 (defun etaf-data-selected-p (controller identity)
   "Return non-nil when IDENTITY is selected in CONTROLLER."
   (member identity (etaf-value (etaf-data-selection controller))))
-
-;;;###autoload
-(defun etaf-data-clear-selection (controller)
-  "Clear CONTROLLER selection and return nil."
-  (setf (etaf-value (etaf-data-selection controller)) nil))
 
 (provide 'etaf-data)
 

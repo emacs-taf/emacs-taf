@@ -206,6 +206,7 @@ forms.  Selection never opens the minibuffer."
                 (etaf-node
                  'etaf-button
                  (list :key (cdr option)
+                       :number-item t
                        :label (cdr option)
                        :aria-label (cdr option)
                        :class (etaf-ui--class-value

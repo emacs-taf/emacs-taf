@@ -1344,10 +1344,10 @@ configured program variables."
              (should (plist-get (etaf-video-player-tests--state) :media-panel))
              (execute-kbd-macro (kbd "i"))
              (should (plist-get (etaf-video-player-tests--state) :inspector))
-             (execute-kbd-macro (kbd "w"))
+             (execute-kbd-macro (kbd "M-w"))
              (should (plist-get (etaf-video-player-tests--state) :theater))
-             ;; Pressing `w' again restores previously open drawers.
-             (execute-kbd-macro (kbd "w"))
+             ;; Pressing `M-w' again restores previously open drawers.
+             (execute-kbd-macro (kbd "M-w"))
              (should (plist-get (etaf-video-player-tests--state) :media-panel))
              (should (plist-get (etaf-video-player-tests--state) :inspector))
              ;; Goto time parses MM:SS and plain seconds.

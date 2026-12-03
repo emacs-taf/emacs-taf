@@ -26,6 +26,12 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+(defvar treesit-auto-install-grammar)
+(defvar warning-minimum-level)
+(declare-function treesit-parser-list "treesit.c" (&optional buffer language))
+(declare-function tty-color-canonicalize "term/tty-colors" (color))
+(declare-function tty-color-standard-values "term/tty-colors" (color))
+
 (defconst etaf-doc-highlight--max-lines 400
   "Lines a code block may have and still be highlighted.
 A page repaints after every keystroke, so a pasted file-long block is left in
@@ -188,9 +194,9 @@ whatever the reader's theme happened to choose.")
 
 (defconst etaf-doc-highlight-palettes
   '((light . ((keyword . "#cf222e") (builtin . "#0550ae") (string . "#0a3069")
-              (comment . "#6e7781") (function . "#8250df") (variable . "#953800")
+              (comment . "#57606a") (function . "#8250df") (variable . "#953800")
               (type . "#953800") (constant . "#0550ae") (preprocessor . "#953800")
-              (warning . "#9a6700")))
+              (warning . "#926000")))
     (dark . ((keyword . "#ff7b72") (builtin . "#79c0ff") (string . "#a5d6ff")
              (comment . "#8b949e") (function . "#d2a8ff") (variable . "#ffa657")
              (type . "#ffa657") (constant . "#79c0ff") (preprocessor . "#ffa657")
@@ -210,41 +216,126 @@ no role answers nil, and its caller decides what to paint."
                                   etaf-doc-highlight-palettes)))
     (alist-get role palette)))
 
+(defun etaf-doc-highlight--normalize-color (color)
+  "Return COLOR as `#rrggbb' or nil, avoiding batch 8-color quantization."
+  (when (and (stringp color)
+             (not (member color '("unspecified" "default"))))
+    (cond
+     ((string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" color)
+      (downcase color))
+     ((and (not (display-graphic-p))
+           (require 'term/tty-colors nil t)
+           (fboundp 'tty-color-standard-values))
+      (let* ((canon (if (fboundp 'tty-color-canonicalize)
+                        (tty-color-canonicalize color)
+                      color))
+             (rgb (tty-color-standard-values canon)))
+        (if (and (consp rgb) (= (length rgb) 3))
+            (format "#%02x%02x%02x"
+                    (ash (nth 0 rgb) -8)
+                    (ash (nth 1 rgb) -8)
+                    (ash (nth 2 rgb) -8))
+          color)))
+     (t color))))
+
+(defun etaf-doc-highlight--normalize-face (face)
+  "Flatten Emacs FACE property into a list of face symbols and face plists.
+Handles named symbols, anonymous attribute plists, nested lists, quoted
+symbols `(quote FACE)', and legacy `(foreground-color . COLOR)' pairs."
+  (cond
+   ((null face) nil)
+   ((symbolp face) (list face))
+   ((and (consp face) (eq (car face) 'quote) (consp (cdr face)) (null (cddr face)))
+    (etaf-doc-highlight--normalize-face (cadr face)))
+   ((and (consp face) (eq (car face) 'foreground-color) (stringp (cdr face)))
+    (list (list :foreground (cdr face))))
+   ((and (consp face) (eq (car face) 'background-color) (stringp (cdr face)))
+    (list (list :background (cdr face))))
+   ((and (consp face) (keywordp (car face)))
+    (list face))
+   ((consp face)
+    (let (acc)
+      (dolist (item face)
+        (setq acc (nconc acc (etaf-doc-highlight--normalize-face item))))
+      acc))
+   (t nil)))
+
+(defun etaf-doc-highlight--face-role (face &optional visited)
+  "Resolve semantic token role of FACE, walking its `:inherit' chain.
+FACE may be a symbol, a face plist, or a list of them.  VISITED guards
+against cyclic `:inherit' definitions."
+  (cond
+   ((null face) nil)
+   ((and (consp face) (keywordp (car face)))
+    (when-let* ((parent (plist-get face :inherit)))
+      (unless (eq parent 'unspecified)
+        (etaf-doc-highlight--face-role parent visited))))
+   ((consp face)
+    (cl-some (lambda (item) (etaf-doc-highlight--face-role item visited)) face))
+   ((not (symbolp face)) nil)
+   ((memq face visited) nil)
+   ((cdr (assq face etaf-doc-highlight-roles)))
+   ((facep face)
+    (let ((parent (face-attribute face :inherit nil nil)))
+      (unless (or (null parent) (eq parent 'unspecified))
+        (etaf-doc-highlight--face-role parent (cons face visited)))))))
+
+(defun etaf-doc-highlight--entry-attr (entry attr)
+  "Read face attribute ATTR from normalized face ENTRY (symbol or plist)."
+  (cond
+   ((and (consp entry) (keywordp (car entry)))
+    (plist-get entry attr))
+   ((and (symbolp entry) (facep entry))
+    (face-attribute entry attr nil t))
+   (t nil)))
+
 (defun etaf-doc-highlight--face-props (face)
   "Return the drawing props of FACE as an Ebox style plist.
 Only what a text run can express is kept: colour, weight, slant, underline and
-strike-through.  An inherited attribute is resolved through the face itself, so
-a mode that only sets a foreground still renders."
-  (let* ((faces (ensure-list face))
-         (primary (cl-find-if #'facep faces))
+strike-through.  Accepts all Emacs `face' property forms including anonymous
+plists and resolves `:role' through `:inherit'."
+  (let* ((entries (etaf-doc-highlight--normalize-face face))
          (props nil))
-    (when primary
-      ;; The face's own name is the only handle on what the token is; a mode
-      ;; that inherits from a font-lock face is resolved to the role too.
-      (let ((role (cl-some (lambda (f)
-                             (and (symbolp f)
-                                  (cdr (assq f etaf-doc-highlight-roles))))
-                           faces)))
-        (when role (setq props (plist-put props :role role))))
-      ;; INHERIT is t, not nil: a mode's face usually sets one attribute and
-      ;; inherits the rest, and only an inherited value is the colour the
-      ;; source buffer actually shows.
-      (let ((foreground (face-attribute primary :foreground nil t)))
-        (when (and (stringp foreground)
-                   (not (member foreground '("unspecified" "default"))))
-          (setq props (plist-put props :color foreground))))
-      (let ((weight (face-attribute primary :weight nil t)))
-        (when (memq weight '(bold semi-bold extra-bold ultra-bold light))
-          (setq props (plist-put props :font-weight weight))))
-      (let ((slant (face-attribute primary :slant nil t)))
-        (when (memq slant '(italic oblique reverse-oblique reverse-italic))
-          (setq props (plist-put props :font-style slant))))
-      (let ((underline (face-attribute primary :underline nil t)))
-        (when (and underline (not (memq underline '(unspecified nil))))
-          (setq props (plist-put props :text-decoration-line '(underline)))))
-      (let ((strike (face-attribute primary :strike-through nil t)))
-        (when (and strike (not (memq strike '(unspecified nil))))
-          (setq props (plist-put props :text-decoration-line '(line-through))))))
+    (when entries
+      ;; Walk `:inherit' so third-party mode faces derived from standard
+      ;; font-lock faces keep consistent palette roles across themes.
+      (when-let* ((role (etaf-doc-highlight--face-role entries)))
+        (setq props (plist-put props :role role)))
+      (when-let* ((raw-fg (cl-some (lambda (e)
+                                     (let ((v (etaf-doc-highlight--entry-attr e :foreground)))
+                                       (and (stringp v)
+                                            (not (member v '("unspecified" "default")))
+                                            v)))
+                                   entries))
+                  (fg (etaf-doc-highlight--normalize-color raw-fg)))
+        (setq props (plist-put props :color fg)))
+      (when-let* ((weight (cl-some (lambda (e)
+                                     (let ((v (etaf-doc-highlight--entry-attr e :weight)))
+                                       (and (memq v '(bold semi-bold extra-bold ultra-bold light))
+                                            v)))
+                                   entries)))
+        (setq props (plist-put props :font-weight weight)))
+      (when-let* ((slant (cl-some (lambda (e)
+                                    (let ((v (etaf-doc-highlight--entry-attr e :slant)))
+                                      (and (memq v '(italic oblique reverse-oblique reverse-italic))
+                                           v)))
+                                  entries)))
+        (setq props (plist-put props :font-style slant)))
+      (let ((underline (cl-some (lambda (e)
+                                  (let ((v (etaf-doc-highlight--entry-attr e :underline)))
+                                    (and v (not (memq v '(unspecified nil))))))
+                                entries))
+            (strike (cl-some (lambda (e)
+                               (let ((v (etaf-doc-highlight--entry-attr e :strike-through)))
+                                 (and v (not (memq v '(unspecified nil))))))
+                             entries)))
+        (cond
+         ((and underline strike)
+          (setq props (plist-put props :text-decoration-line '(underline line-through))))
+         (underline
+          (setq props (plist-put props :text-decoration-line '(underline))))
+         (strike
+          (setq props (plist-put props :text-decoration-line '(line-through)))))))
     props))
 
 (defun etaf-doc-highlight--runs (text)
@@ -288,16 +379,25 @@ costs one cache lookup on the next repaint."
              (stringp language)
              (<= (length text) etaf-doc-highlight--max-chars)
              (<= (cl-count ?\n text) etaf-doc-highlight--max-lines))
-    (let* ((key (cons (downcase language) text))
+    (let* ((plain-text (substring-no-properties text))
+           (key (cons (downcase language) plain-text))
            (cached (gethash key etaf-doc-highlight--cache 'miss)))
       (if (not (eq cached 'miss))
           cached
-        (let ((runs (etaf-doc-highlight--compute language text)))
+        (let ((runs (etaf-doc-highlight--compute language plain-text)))
           (when (> (hash-table-count etaf-doc-highlight--cache)
                    etaf-doc-highlight--cache-size)
             (clrhash etaf-doc-highlight--cache))
           (puthash key runs etaf-doc-highlight--cache)
           runs)))))
+
+(defun etaf-doc-highlight--ts-shell-p ()
+  "Return non-nil when the current buffer is a Tree-sitter mode with no parser.
+Catches `major-mode-remap-alist' remapping a classic mode onto an unavailable
+`*-ts-mode' so highlighting falls back cleanly to the built-in lexer."
+  (and (string-suffix-p "-ts-mode" (symbol-name major-mode))
+       (or (not (fboundp 'treesit-parser-list))
+           (null (treesit-parser-list)))))
 
 (defun etaf-doc-highlight--buffer (mode)
   "Return a live hidden scratch buffer initialized in MODE, or nil.
@@ -305,22 +405,31 @@ Reusing one buffer per major mode avoids paying mode setup on every keystroke
 while editing inside a fenced code block."
   (let ((existing (gethash mode etaf-doc-highlight--buffers)))
     (if (and (buffer-live-p existing)
-             (not (eq (buffer-local-value 'major-mode existing)
-                      'fundamental-mode)))
+             (with-current-buffer existing
+               (and (not (eq major-mode 'fundamental-mode))
+                    (not (etaf-doc-highlight--ts-shell-p)))))
         existing
+      (when (buffer-live-p existing)
+        (remhash mode etaf-doc-highlight--buffers)
+        (kill-buffer existing))
       (let ((buf (generate-new-buffer (format " *etaf-ui-md-hl-%s*" mode)))
             (inhibit-message t)
-            (message-log-max nil))
+            (message-log-max nil)
+            (warning-minimum-level :emergency))
         (with-current-buffer buf
           (setq-local buffer-undo-list t)
           ;; `delay-mode-hooks' keeps the mode from running a user's hooks in a
-          ;; throwaway buffer; only the syntax rules matter here.
+          ;; throwaway buffer; binding `treesit-auto-install-grammar' to `never'
+          ;; prevents Emacs 31+ from prompting interactively on missing grammars.
           (condition-case nil
-              (delay-mode-hooks (funcall mode))
+              (let ((treesit-auto-install-grammar 'never))
+                (delay-mode-hooks (funcall mode)))
             (error nil))
-          (if (not (eq major-mode 'fundamental-mode))
+          (if (and (not (eq major-mode 'fundamental-mode))
+                   (not (etaf-doc-highlight--ts-shell-p)))
               (progn
                 (setq-local font-lock-verbose nil)
+                (set-buffer-modified-p nil)
                 (puthash mode buf etaf-doc-highlight--buffers)
                 buf)
             (kill-buffer buf)
@@ -834,8 +943,10 @@ are preserved untouched, and concatenation of all `:text' remains identical."
             ;; picks the shell's indentation; the reader asked for a page, not
             ;; for that log.
             (let ((inhibit-message t)
-                  (message-log-max nil))
+                  (message-log-max nil)
+                  (warning-minimum-level :emergency))
               (with-current-buffer buf
+                (widen)
                 (let* ((inhibit-read-only t)
                        (last etaf-doc-highlight--last-text)
                        (prefix (if (and (stringp last)
@@ -858,10 +969,13 @@ are preserved untouched, and concatenation of all `:text' remains identical."
                                             edit-pos)))
                               (font-lock-ensure start (point-max))
                               (setq etaf-doc-highlight--last-text text)
+                              (set-buffer-modified-p nil)
                               (etaf-doc-highlight--runs (buffer-string)))
                           (error
                            (setq etaf-doc-highlight--last-text nil)
+                           (set-buffer-modified-p nil)
                            nil)))
+                    (delete-all-overlays)
                     (erase-buffer)
                     (insert text)
                     (when (fboundp 'syntax-ppss-flush-cache)
@@ -870,9 +984,11 @@ are preserved untouched, and concatenation of all `:text' remains identical."
                         (progn
                           (font-lock-ensure)
                           (setq etaf-doc-highlight--last-text text)
+                          (set-buffer-modified-p nil)
                           (etaf-doc-highlight--runs (buffer-string)))
                       (error
                        (setq etaf-doc-highlight--last-text nil)
+                       (set-buffer-modified-p nil)
                        nil)))))))
            ((when-let* ((spec (cdr (assoc lang etaf-doc-highlight--lex-specs))))
               (etaf-doc-highlight--lex spec text))))))

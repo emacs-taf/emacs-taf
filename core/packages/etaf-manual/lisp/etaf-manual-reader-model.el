@@ -70,12 +70,14 @@ missing, unreadable or malformed file is ignored.  nil uses
 
 (cl-defun etaf-manual-reader-create (&key language theme chapter)
   "Create a headless manual reader session and return it.
-LANGUAGE defaults to `etaf-manual-reader-language', THEME to the frame's own
-background mode, and CHAPTER to the manual's first chapter.  CHAPTER is a
-chapter identifier, which is a symbol, or its name as a string.  An unknown
-chapter signals `etaf-manual-error' here, so a caller cannot mount a reader
-that has no chapter to show.  The session owns no buffer, so it is a complete
-headless reader for scripts and tests."
+LANGUAGE defaults to `etaf-manual-reader-language' (\"zh-CN\"), THEME to
+`auto' (follow the appearance the host provides, and the Emacs theme in a
+standalone reader; `light' and `dark' pin the palette), and CHAPTER to the
+manual's first chapter.  CHAPTER is a chapter identifier, which is a symbol,
+or its name as a string.  An unknown chapter signals `etaf-manual-error'
+here, so a caller cannot mount a reader that has no chapter to show.  The
+session owns no buffer, so it is a complete headless reader for scripts and
+tests."
   (let* ((language (or language (etaf-manual-reader--default-language)))
          (book (etaf-manual-book language))
          (chapter (and chapter (etaf-manual-reader--chapter-id
@@ -180,16 +182,6 @@ name the book does not know, signals `etaf-manual-error'."
   (when index
     (nth index (etaf-manual-reader--nodes session id))))
 
-(defun etaf-manual-reader--position-title (session)
-  "Return a breadcrumb title for SESSION's current position."
-  (let* ((chapter (etaf-manual-reader--read session :chapter))
-         (node (etaf-manual-reader--read session :node))
-         (node-title (plist-get (etaf-manual-reader--node-at session node) :title)))
-    (if node-title
-        (format "%s › %s" (etaf-manual-reader--chapter-title session chapter)
-                node-title)
-      (etaf-manual-reader--chapter-title session chapter))))
-
 ;;;; Documents
 
 (defun etaf-manual-reader--chapter-text (chapter)
@@ -217,10 +209,6 @@ but callers read the chapter before asking, so a chapter change re-parses."
                     (etaf-manual-reader--chapter-text chapter))
                    cache)))))
 
-(defun etaf-manual-reader--document-blocks (session &optional id)
-  "Return the top-level blocks of SESSION's current document."
-  (plist-get (etaf-manual-reader-document session id) :children))
-
 (defun etaf-manual-reader--chapter-examples (session &optional id)
   "Return SESSION's runnable examples of chapter ID, in document order."
   (plist-get (etaf-manual-reader--chapter session id) :examples))
@@ -228,10 +216,6 @@ but callers read the chapter before asking, so a chapter change re-parses."
 (defun etaf-manual-reader--chapter-figures (session &optional id)
   "Return SESSION's inline figures of chapter ID, in document order."
   (plist-get (etaf-manual-reader--chapter session id) :figures))
-
-(defun etaf-manual-reader--chapter-definitions (session &optional id)
-  "Return SESSION's definition entries of chapter ID, in document order."
-  (plist-get (etaf-manual-reader--chapter session id) :definitions))
 
 (defun etaf-manual-reader--definition-table (session)
   "Return SESSION's definition entries as a NAME string hash table.
@@ -877,15 +861,6 @@ the reader; anything else goes to the browser."
                                        (etaf-manual-reader--read session :back)))
       (etaf-manual-reader--write session :forward (cdr forward))
       (etaf-manual-reader--jump session (car (car forward)) (cdr (car forward))))))
-
-(defun etaf-manual-reader-last-chapter-p (session)
-  "Return non-nil when SESSION is at the last chapter."
-  (= (etaf-manual-reader--chapter-index session)
-     (1- (length (etaf-manual-reader--chapters session)))))
-
-(defun etaf-manual-reader-first-chapter-p (session)
-  "Return non-nil when SESSION is at the first chapter."
-  (zerop (etaf-manual-reader--chapter-index session)))
 
 ;;;; Language, theme and messages
 

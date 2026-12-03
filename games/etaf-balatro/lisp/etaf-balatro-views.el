@@ -1,11 +1,11 @@
-;;; etaf-balatro-views.el --- Production v2 pure ETAF views for ETAF Balatro -*- lexical-binding: t; -*-
+;;; etaf-balatro-views.el --- Pure ETAF views for ETAF Balatro -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Pure ETAF UI Views implementing the approved `etaf-balatro' v2 design across
-;; auto/dark/light themes and wide/medium/narrow/short viewports.  Features a
-;; calm 3-level tonal surface hierarchy, generous spacing, 36-column sidebar
+;; Pure ETAF UI Views for `etaf-balatro' across auto/dark/light themes and
+;; wide/medium/narrow/short viewports.  Features a calm 3-level tonal surface
+;; hierarchy, generous spacing, a responsive 24% sidebar (clamped to 34ch-50ch)
 ;; without orphan wrapping, physical 1-row card lift on selection, a 2-slot
 ;; Planet + targeted Tarot consumables tray, toggleable contextual Coach
 ;; ribbon, interactive 4-step beginner onboarding guide, and a 52-card Deck
@@ -327,10 +327,10 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
                        "—"))))))))
 
 ;; ---------------------------------------------------------------------------
-;; Left HUD Sidebar (36ch Wide — Generous Padding, Zero Orphan Wrapping)
+;; Left HUD Sidebar (Responsive 24%, 34ch-50ch; Generous Padding, Zero Orphan Wrapping)
 ;; ---------------------------------------------------------------------------
 
-(etaf-define-component etaf-balatro--sidebar (&key session tokens short-p compact-v-p medium-p tall-p extra-tall-p)
+(etaf-define-component etaf-balatro--sidebar (&key session tokens short-p compact-v-p tall-p extra-tall-p)
   "Render the responsive left HUD sidebar."
   :render
   (let* ((ante (etaf-value (plist-get session :ante)))
@@ -365,7 +365,7 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
          (trace-tail (let ((n (length trace))
                            (cap (cond (short-p 3) (compact-v-p 4) (tall-p 8) (t 5))))
                        (if (> n cap) (nthcdr (- n cap) trace) trace))))
-    (ignore hand medium-p)
+    (ignore hand)
     (etaf-view
      (flex :class "balatro-sidebar" :flex-direction 'column
            :width '(% 24) :min-width '(ch 34) :max-width '(ch 50)
@@ -493,7 +493,7 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
                  (cl-loop for ev in trace-tail for i from 0 collect (cons i ev)))))))))))))
 
 (etaf-define-component etaf-balatro--narrow-hud (&key session tokens)
-  "Compact 2-row top HUD used when viewport width < 114ch."
+  "Compact 2-row top HUD used when effective viewport width < 96 columns."
   :render
   (let* ((ante (etaf-value (plist-get session :ante)))
          (blind-name (etaf-value (plist-get session :blind-name)))
@@ -835,18 +835,14 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
     rows))
 
 (etaf-define-component etaf-balatro--card-slot
-    (&key card index selected active lift-p badge-text caption caption-color
+    (&key card selected active lift-p badge-text caption caption-color
           tokens card-cols card-lines card-pad-v disabled on-press ref)
   "Render one whole-surface clickable playing card with 1-row padding and lift."
   :render
   (let* ((rank (etaf-balatro--rank-label (plist-get card :rank)))
          (suit (plist-get card :suit))
          (enh (or (plist-get card :enhancement) 'none))
-         (enh-short (plist-get (etaf-balatro--enhancement-info enh) :short))
-         (sub-text (or caption
-                       (if (and enh-short (not (string-empty-p enh-short)))
-                           (format "%s · %s" (or index "") enh-short)
-                         (or index ""))))
+         (sub-text (or caption ""))
          (sub-color (or caption-color
                         (cond
                          (active (plist-get tokens :balatro-gold))
@@ -1117,11 +1113,11 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
                         :on-press (lambda () (etaf-balatro-skip-animation session)))))))))
 
 ;; ---------------------------------------------------------------------------
-;; Shop View (Spacious v2 Shelf + Tarot Sculpting + Mini 52-Card Deck Overview)
+;; Shop View (Spacious Shelf + Tarot Sculpting + Mini 52-Card Deck Overview)
 ;; ---------------------------------------------------------------------------
 
 (etaf-define-component etaf-balatro--shop-view (&key session tokens narrow-p medium-p short-p extra-tall-p)
-  "Render the post-blind shop matching the approved v2 design."
+  "Render the post-blind shop view."
   :render
   (let* ((payout (etaf-value (plist-get session :last-payout)))
          (next-spec (etaf-value (plist-get session :next-blind-spec)))
@@ -2013,7 +2009,7 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
                       :column-gap (if medium-p '(ch 2) '(ch 3)) :align-items 'stretch
                   (etaf-balatro--sidebar :session session :tokens tok
                                       :short-p short-p :compact-v-p compact-v-p
-                                      :medium-p medium-p :tall-p tall-p
+                                      :tall-p tall-p
                                       :extra-tall-p extra-tall-p)
                   (flex :flex-direction 'column :flex-grow 1 :flex-basis '(ch 0)
                         :min-width '(ch 0) :height 'stretch

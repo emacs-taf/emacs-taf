@@ -26,7 +26,7 @@
 - `M-x etaf-highlight-remove`：清除当前段落的高亮。
 - `M-x etaf-highlight-list`：打开本页高亮与批注浮窗清单。
 
-开启 `etaf-ext-mode` 后，全部操作（高亮 / 批注 / 清除 / 列表）也可在 ETAF 页面内通过 `M-x etaf-ext-command-palette` 模糊搜索，或通过可配置的 `etaf-ext` 两级命令分发器（`etaf-ext-dispatch`，默认前缀 `etaf-ext-key-prefix` 为 `C-c C-e`，本扩展默认建议字母 `h`，子键 `h` / `n` / `d` / `l`）调用；前缀与直达快捷键均可在 `M-x etaf-ext-manage` 或经 `etaf-ext-set-key` 自由修改或关闭。
+开启 `etaf-ext-mode` 后，全部操作（高亮 / 批注 / 清除 / 列表）也可在 ETAF 页面内通过 `M-x etaf-palette` 模糊搜索，或通过可配置的 `etaf-ext` 两级命令分发器（`etaf-ext-dispatch`，默认前缀 `etaf-ext-key-prefix` 为 `C-c C-e`，本扩展默认建议字母 `h`，子键 `h` / `n` / `d` / `l`）调用；前缀与直达快捷键均可在 `M-x etaf-ext-manage` 或经 `etaf-ext-set-key` 自由修改或关闭。
 
 ## 文档
 

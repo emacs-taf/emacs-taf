@@ -7,17 +7,12 @@
 ;; the process filter that keeps the newest complete frame.  A producer feeds
 ;; either fixed-size raw frames (gray or RGB24) or a stream of JPEG images
 ;; delimited by their SOI and EOI markers.  No buffer or Runtime state lives
-;; here; `etaf-video-session' owns the playback state machine.
+;; here; `etaf-media-session' owns the playback state machine.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
-
-(declare-function etaf-video-canvas-open "etaf-video-canvas" (file))
-(declare-function etaf-video-canvas-read "etaf-video-canvas"
-                  (fd canvas bytes))
-(declare-function etaf-video-canvas-close "etaf-video-canvas" (fd))
 
 (defvar etaf-video-ffmpeg-program "ffmpeg"
   "Name or absolute path of the ffmpeg executable.
@@ -39,24 +34,18 @@ Missing metadata degrades to documented defaults instead of failing.")
 
 (cl-defstruct (etaf-video--source (:constructor etaf-video--source--make))
   "A running frame producer."
-  process pipe stderr width height frame-size carry latest received dropped
-  ended exit error-text mjpeg-p fifo err canvas-fd
+  process pipe stderr frame-size carry received dropped
+  ended error-text mjpeg-p
   start-pts frame-fps queue queue-tail queue-count flow-paused)
 
-(defun etaf-video--probe-values (program &rest arguments)
-  "Run PROGRAM with ARGUMENTS and return its key=value output as a table."
-  (let ((values (make-hash-table :test #'equal)))
-    (dolist (line (ignore-errors (apply #'process-lines program arguments)))
-      (when (string-match "\\`\\([^=]+\\)=\\(.+\\)\\'" line)
-        (puthash (match-string 1 line) (match-string 2 line) values)))
-    values))
-
-(defun etaf-video--probe-number (values key)
-  "Return VALUES's KEY as a positive number, or nil."
-  (let ((text (gethash key values)))
-    (when (and (stringp text) (string-match-p "\\`[0-9.]+\\'" text))
-      (let ((number (string-to-number text)))
-        (when (> number 0) number)))))
+(defun etaf-video--run-lines (program arguments)
+  "Run PROGRAM with ARGUMENTS and return stdout lines on exit 0, else nil."
+  (when (and (stringp program) (not (string-empty-p program)))
+    (with-temp-buffer
+      (when (eq 0 (condition-case nil
+                      (apply #'call-process program nil (list t nil) nil arguments)
+                    (file-error nil)))
+        (split-string (buffer-string) "\r?\n" t)))))
 
 (defun etaf-video--header-pairs (headers)
   "Return HEADERS as a list of (NAME . VALUE) string pairs.
@@ -177,12 +166,12 @@ is a URL.  The result holds `:width', `:height', `:fps', `:duration' and
                               (etaf-video--http-arguments headers proxy)
                             nil)
                           (list target)))
-           (lines (ignore-errors
-                    (apply #'process-lines
-                           program "-v" "error"
-                           "-show_entries"
-                           "stream=codec_type,width,height,r_frame_rate:format=duration"
-                           "-of" "default=nw=1"
+           (lines (etaf-video--run-lines
+                   program
+                   (append '("-v" "error"
+                             "-show_entries"
+                             "stream=codec_type,width,height,r_frame_rate:format=duration"
+                             "-of" "default=nw=1")
                            input))))
       (etaf-video--parse-probe-lines lines))))
 
@@ -371,9 +360,6 @@ presentation timestamp START + N / FPS."
             ('rgb24
              (list "-vf" (format "scale=%d:%d:flags=area" width height)
                    "-f" "rawvideo" "-pix_fmt" "rgb24" "-"))
-            ('bgra
-             (list "-vf" (format "scale=%d:%d:flags=area" width height)
-                   "-f" "rawvideo" "-pix_fmt" "bgra" "-"))
             (_
              (list "-vf" (format "scale=%d:%d:flags=area" width height)
                    "-f" "rawvideo" "-pix_fmt" "gray" "-")))))
@@ -384,7 +370,9 @@ presentation timestamp START + N / FPS."
              (not (memq system-type '(windows-nt ms-dos))))
     (let ((proc (etaf-video--source-process source)))
       (when (process-live-p proc)
-        (ignore-errors (signal-process proc 'SIGSTOP))
+        (condition-case nil
+            (signal-process proc 'SIGSTOP)
+          (file-error nil))
         (setf (etaf-video--source-flow-paused source) t)))))
 
 (defun etaf-video--source-resume-flow (source)
@@ -393,7 +381,9 @@ presentation timestamp START + N / FPS."
     (setf (etaf-video--source-flow-paused source) nil)
     (let ((proc (etaf-video--source-process source)))
       (when (process-live-p proc)
-        (ignore-errors (signal-process proc 'SIGCONT))))))
+        (condition-case nil
+            (signal-process proc 'SIGCONT)
+          (file-error nil))))))
 
 (defun etaf-video--source-enqueue (source frame)
   "Append FRAME with its exact media PTS to SOURCE's bounded presentation queue."
@@ -403,7 +393,6 @@ presentation timestamp START + N / FPS."
                  (/ (float idx) fps)))
          (cell (list (cons pts frame))))
     (cl-incf (etaf-video--source-received source))
-    (setf (etaf-video--source-latest source) frame)
     (if (etaf-video--source-queue-tail source)
         (setcdr (etaf-video--source-queue-tail source) cell)
       (setf (etaf-video--source-queue source) cell))
@@ -446,18 +435,11 @@ drifts ahead of the audio master clock."
 (defun etaf-video--source-stderr-text (source)
   "Return trimmed stderr output recorded for SOURCE, or nil."
   (let* ((buf (etaf-video--source-stderr source))
-         (err-file (etaf-video--source-err source))
-         (text (cond
-                ((and buf (buffer-live-p buf))
-                 (with-current-buffer buf
-                   (string-trim (buffer-substring-no-properties
-                                 (point-min) (point-max)))))
-                ((and err-file (file-readable-p err-file))
-                 (with-temp-buffer
-                   (insert-file-contents err-file)
-                   (string-trim (buffer-substring-no-properties
-                                 (point-min) (point-max)))))
-                (t ""))))
+         (text (if (and buf (buffer-live-p buf))
+                   (with-current-buffer buf
+                     (string-trim (buffer-substring-no-properties
+                                   (point-min) (point-max))))
+                 "")))
     (unless (string-empty-p text) text)))
 
 (defun etaf-video--source-sentinel (process _event)
@@ -467,68 +449,27 @@ Stop and continue events leave the producer running and are ignored."
     (when (and source (not (process-live-p process)))
       (setf (etaf-video--source-ended source) t)
       (let ((code (condition-case nil (process-exit-status process) (error nil))))
-        (setf (etaf-video--source-exit source) code)
         (when (and (numberp code) (not (zerop code)))
           (setf (etaf-video--source-error-text source)
                 (or (etaf-video--source-stderr-text source)
                     (format "Decoder exited with status %d" code))))))))
 
-(defun etaf-video--source-start-fifo (spec program width height speed start &optional fps)
-  "Start a BGRA producer that writes raw frames into a fifo.
-The canvas reader drains the fifo directly into the canvas pixel buffer, so
-no Emacs filter allocates one frame-sized string per produced frame."
-  (let* ((fifo (make-temp-name
-                (expand-file-name "etaf-video-" temporary-file-directory)))
-         (err (make-temp-file "etaf-video-err-" nil ".log"))
-         (pipe (generate-new-buffer " *etaf-video pipe*"))
-         (args (etaf-video--ffmpeg-arguments spec 'bgra width height speed start fps)))
-    (unless (eq 0 (call-process "mkfifo" nil nil nil fifo))
-      (delete-file fifo)
-      (user-error "mkfifo failed for %s" fifo))
-    (let ((process
-           (start-process-shell-command
-            "etaf-video" pipe
-            (format "%s %s > %s 2> %s"
-                    (shell-quote-argument program)
-                    (mapconcat #'shell-quote-argument args " ")
-                    (shell-quote-argument fifo)
-                    (shell-quote-argument err)))))
-      (set-process-sentinel process #'etaf-video--source-sentinel)
-      (set-process-query-on-exit-flag process nil)
-      (let ((source (etaf-video--source--make
-                     :process process :pipe pipe :fifo fifo :err err
-                     :width width :height height
-                     :frame-size (* width height 4)
-                     :start-pts (float (or start 0))
-                     :frame-fps (float (or fps 30))
-                     :queue nil :queue-tail nil :queue-count 0 :flow-paused nil
-                     :carry "" :latest nil :received 0 :dropped 0
-                     :mjpeg-p nil)))
-        (process-put process 'etaf-video-source source)
-        source))))
-
 (cl-defun etaf-video--source-start (spec format width height &key speed start fps)
   "Start a producer for normalized SPEC, FORMAT, WIDTH and HEIGHT.
 SPEED defaults to 1, START to 0 and FPS to the source's rate.  Return the new
-source; a missing ffmpeg signals `user-error' before any process exists.  A
-`bgra' producer writes into a fifo consumed by the canvas reader instead of
-an Emacs filter."
+source; a missing ffmpeg signals `user-error' before any process exists."
   (let* ((program (or (executable-find etaf-video-ffmpeg-program)
                       (user-error "ffmpeg is not available: %s"
                                   etaf-video-ffmpeg-program)))
          (out-fps (or fps (plist-get spec :fps) 30)))
-    (if (eq format 'bgra)
-        (etaf-video--source-start-fifo
-         spec program width height (or speed 1) (or start 0) out-fps)
-      (etaf-video--source-start-pipe
-       spec program format width height speed start out-fps))))
+    (etaf-video--source-start-pipe
+     spec program format width height speed start out-fps)))
 
 (cl-defun etaf-video--source-start-pipe (spec program format width height speed start &optional fps)
   "Start a producer whose stdout is read by the Emacs frame filter."
   (let* ((mjpeg (eq format 'mjpeg))
          (frame-size (pcase format
                        ('rgb24 (* width height 3))
-                       ('bgra (* width height 4))
                        ('mjpeg 0)
                        (_ (* width height))))
          (pipe (generate-new-buffer " *etaf-video pipe*"))
@@ -551,29 +492,14 @@ an Emacs filter."
       (set-process-query-on-exit-flag err-proc nil))
     (let ((source (etaf-video--source--make
                    :process process :pipe pipe :stderr stderr
-                   :width width :height height :frame-size frame-size
+                   :frame-size frame-size
                    :start-pts (float (or start 0))
                    :frame-fps (float (or fps 30))
                    :queue nil :queue-tail nil :queue-count 0 :flow-paused nil
-                   :carry "" :latest nil :received 0 :dropped 0
+                   :carry "" :received 0 :dropped 0
                    :mjpeg-p mjpeg)))
       (process-put process 'etaf-video-source source)
       source)))
-
-(defun etaf-video--source-read-canvas (source spec)
-  "Read one BGRA frame from SOURCE into canvas SPEC.
-Return the number of bytes read, zero at the end of the stream.  The fifo is
-opened once and kept; every later call reads the next frame straight into the
-canvas pixel buffer through the native module."
-  (let ((bytes (* (etaf-video--source-width source)
-                  (etaf-video--source-height source)
-                  4)))
-    (unless (etaf-video--source-canvas-fd source)
-      (let ((fd (etaf-video-canvas-open (etaf-video--source-fifo source))))
-        (unless (and (integerp fd) (> fd 0))
-          (error "Cannot open video fifo %s" (etaf-video--source-fifo source)))
-        (setf (etaf-video--source-canvas-fd source) fd)))
-    (etaf-video-canvas-read (etaf-video--source-canvas-fd source) spec bytes)))
 
 (defun etaf-video--source-peek-pts (source)
   "Return the presentation timestamp of SOURCE's oldest queued frame, or nil."
@@ -590,8 +516,7 @@ canvas pixel buffer through the native module."
     (setf (etaf-video--source-queue source) (cdr cell))
     (cl-decf (etaf-video--source-queue-count source))
     (unless (etaf-video--source-queue source)
-      (setf (etaf-video--source-queue-tail source) nil
-            (etaf-video--source-latest source) nil))
+      (setf (etaf-video--source-queue-tail source) nil))
     (when (<= (etaf-video--source-queue-count source) etaf-video--queue-low-water)
       (etaf-video--source-resume-flow source))
     (car cell)))
@@ -608,32 +533,14 @@ jitter; future frames stay queued until CLOCK reaches them."
       (setq chosen (etaf-video--source-pop source)))
     chosen))
 
-(defun etaf-video--source-claim (source)
-  "Return SOURCE's newest complete frame, clearing the queue, or nil.
-The frame is a unibyte string of raw pixels or one complete JPEG image."
-  (let ((chosen nil))
-    (while (etaf-video--source-queue source)
-      (when chosen
-        (cl-incf (etaf-video--source-dropped source)))
-      (setq chosen (etaf-video--source-pop source)))
-    (cdr chosen)))
-
 (defun etaf-video--source-close (source)
-  "Terminate SOURCE's producer and release its buffer, fifo and reader."
+  "Terminate SOURCE's producer and release its pipe and stderr buffers."
   (etaf-video--source-resume-flow source)
   (let ((process (etaf-video--source-process source)))
     (when (process-live-p process) (delete-process process)))
   (setf (etaf-video--source-queue source) nil
         (etaf-video--source-queue-tail source) nil
-        (etaf-video--source-queue-count source) 0
-        (etaf-video--source-latest source) nil)
-  (when-let* ((fd (etaf-video--source-canvas-fd source)))
-    (ignore-errors (etaf-video-canvas-close fd))
-    (setf (etaf-video--source-canvas-fd source) nil))
-  (when-let* ((fifo (etaf-video--source-fifo source)))
-    (ignore-errors (delete-file fifo)))
-  (when-let* ((err (etaf-video--source-err source)))
-    (ignore-errors (delete-file err)))
+        (etaf-video--source-queue-count source) 0)
   (when (buffer-live-p (etaf-video--source-pipe source))
     (kill-buffer (etaf-video--source-pipe source)))
   (when-let* ((stderr (etaf-video--source-stderr source)))

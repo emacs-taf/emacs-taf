@@ -44,7 +44,7 @@
     (:id "like.key" :key "f" :op :like)
     (:id "unlike.key" :key "F" :op :unlike)
     (:id "like.button" :ref ncm-like :op :like-toggle)
-    (:id "repeat.key" :key "r" :op :repeat)
+    (:id "repeat.key" :key "R" :op :repeat)
     (:id "repeat.button" :ref ncm-repeat :op :repeat)
     (:id "shuffle.key" :key "z" :op :shuffle)
     (:id "shuffle.button" :ref ncm-shuffle :op :shuffle)
@@ -103,7 +103,7 @@ resolved from the live GUI; missing/hidden/unfocusable targets fail the run.")
                    for label in '("每日推荐" "私人 FM" "我喜欢的音乐" "我的歌单" "收藏专辑" "收藏歌手" "排行榜" "播客" "最近播放")
                    for i from 1
                    append (list (list :id (format "library.%s.button" (substring (symbol-name section) 1)) :help label :section section)
-                                (list :id (format "library.%s.key" (substring (symbol-name section) 1)) :key (number-to-string i) :section section)))))
+                                (list :id (format "library.%s.key" (substring (symbol-name section) 1)) :key (format "w %d" i) :section section :layouts '(wide medium short))))))
 
 (defun etaf-ncm-benchmark-target (runtime action)
   "Find ACTION's visible control in RUNTIME or signal an error."

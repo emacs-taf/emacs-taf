@@ -10,7 +10,7 @@ Invoke `etaf-highlight` commands directly via `M-x` on any mounted ETAF page:
 - `M-x etaf-highlight-remove`: removes highlights attached to the text Host at point.
 - `M-x etaf-highlight-list`: opens the floating highlights overview popup listing every highlight on the current page.
 
-Inside `etaf-ext`, `etaf-highlight` also registers four extension actions (`highlight`, `note`, `remove`, `list`, with default `:prefix-hint "h"` and subkeys `"h"`, `"n"`, `"d"`, `"l"`). With `etaf-ext-mode` enabled, reach them through `M-x etaf-ext-command-palette` or the configurable per-page dispatcher `M-x etaf-ext-dispatch` (`etaf-ext-key-prefix`, default `C-c C-e`, or `nil` to disable), and customize direct shortcuts in `M-x etaf-ext-manage` or via `etaf-ext-set-key`.
+Inside `etaf-ext`, `etaf-highlight` also registers four extension actions (`highlight`, `note`, `remove`, `list`, with default `:prefix-hint "h"` and subkeys `"h"`, `"n"`, `"d"`, `"l"`). With `etaf-ext-mode` enabled, reach them through `M-x etaf-palette` or the configurable per-page dispatcher `M-x etaf-ext-dispatch` (`etaf-ext-key-prefix`, default `C-c C-e`, or `nil` to disable), and customize direct shortcuts in `M-x etaf-ext-manage` or via `etaf-ext-set-key`.
 
 ## Programmatic Usage
 

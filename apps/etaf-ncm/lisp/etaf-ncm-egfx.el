@@ -16,7 +16,6 @@
 (require 'etaf)
 (require 'etaf-ui)
 
-(declare-function egfx-available-p "egfx" (&optional backend frame))
 (declare-function egfx-canvas-size "egfx" (canvas))
 (declare-function egfx-draw "egfx" (canvas items))
 
@@ -219,12 +218,6 @@ vocals and upper harmonics animate the full width alongside bass hits."
                       :fill cap-col :opacity (* cap-alpha (min 1.0 (* pk 3.2))))
                 cmds))))
     (nreverse cmds)))
-
-(defun etaf-ncm--visualizer-draw-commands (levels accent panel-color w h)
-  "Build pure-Elisp 32-band GPU spectrum draw commands for W x H."
-  (let* ((vals (etaf-ncm--visualizer-resample levels etaf-ncm--visualizer-bands))
-         (pal (etaf-ncm--visualizer-palette accent panel-color)))
-    (etaf-ncm--visualizer-render-bars vals vals w h pal)))
 
 (defun etaf-ncm--visualizer-make-on-frame (spectrum-source playing-source accent surface-color)
   "Return a 60 FPS `:on-frame' callback driving ballistic spectrum bars.

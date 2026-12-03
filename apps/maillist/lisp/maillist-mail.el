@@ -26,8 +26,7 @@
 (require 'etaf)
 (require 'maillist-model)
 
-(defvar maillist--session nil
-  "Session of a mounted client buffer; bound by the application shell.")
+(defvar maillist--session)
 
 (defgroup maillist nil
   "Mailing-list archive client."

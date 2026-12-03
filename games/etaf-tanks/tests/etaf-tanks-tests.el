@@ -587,10 +587,7 @@ battle's published play phase from passing for the new one."
                         (color-name-to-rgb color))))
 
 (ert-deftest etaf-tanks-appearance-follows-the-host ()
-  "Switching the provided appearance repaints the battle surface.
-The battle used to read the frame mode once when it mounted, so the game kept
-its old palette after a theme switch while the desktop around it followed the
-new one."
+  "Switching the provided appearance repaints the battle surface."
   (etaf-tanks-test--with-sessions (session)
     (let* ((appearance (etaf-ref 'light))
            (buffer (generate-new-buffer " *tanks-appearance*")))

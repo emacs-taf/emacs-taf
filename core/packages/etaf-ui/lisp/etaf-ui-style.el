@@ -78,7 +78,21 @@
     :ui-search-fg "#16202C"
     :ui-picker-item-bg "#F7F9FC"
     :ui-picker-item-fg "#16202C"
-    :ui-picker-item-muted-fg "#66727F")
+    :ui-picker-item-muted-fg "#66727F"
+    :ui-cue-inactive-bg "#EFF1F4"
+    :ui-cue-inactive-fg "#656D76"
+    :ui-cue-inactive-border "#D0D7DE"
+    :ui-cue-calm-bg "#F3F4F6"
+    :ui-cue-calm-fg "#4B5563"
+    :ui-cue-calm-border "#D0D7DE"
+    :ui-cue-active-bg "#DCE7FA"
+    :ui-cue-active-fg "#2F6FE4"
+    :ui-cue-active-border "#7BA3EC"
+    :ui-cue-flash-bg "#2F6FE4"
+    :ui-cue-flash-fg "#FFFFFF"
+    :ui-cue-flash-border "#2F6FE4"
+    :ui-region-active-border "#7BA3EC"
+    :ui-region-flash-border "#2F6FE4")
   "Fallback values for semantic tokens used by ETAF UI Components.")
 
 (defun etaf-ui--style-tokens (&rest keys)
@@ -319,7 +333,21 @@ wins."
           :ui-picker-item-muted-fg muted
           :ui-pagination-muted-fg muted
           :ui-data-grid-error-fg (funcall role :danger)
-          :ui-checkbox-enabled-fg fg :ui-checkbox-disabled-fg dim)))
+          :ui-checkbox-enabled-fg fg :ui-checkbox-disabled-fg dim
+          :ui-cue-inactive-bg track
+          :ui-cue-inactive-fg muted
+          :ui-cue-inactive-border border
+          :ui-cue-calm-bg (etaf-ui-color-mix track bg 0.25)
+          :ui-cue-calm-fg (etaf-ui-color-mix fg muted 0.55)
+          :ui-cue-calm-border border
+          :ui-cue-active-bg accent-soft
+          :ui-cue-active-fg accent
+          :ui-cue-active-border (etaf-ui-color-mix border accent 0.45)
+          :ui-cue-flash-bg accent
+          :ui-cue-flash-fg accent-fg
+          :ui-cue-flash-border accent
+          :ui-region-active-border (etaf-ui-color-mix border accent 0.42)
+          :ui-region-flash-border accent)))
 
 (defun etaf-ui--state-hover-step (color amount)
   "Return COLOR stepped AMOUNT away from mid grey for a hover fill.

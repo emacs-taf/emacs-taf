@@ -38,6 +38,8 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 
 | Variable | Purpose |
 | --- | --- |
+| [`etaf-key-standard-actions`](keyboard.md#variable-etaf-key-standard-actions) | Default key sequences for standard `:keys` action slots (`:refresh`, `:theme`, `:search`, `:close`). |
+| [`etaf-key-app-overrides`](keyboard.md#variable-etaf-key-app-overrides) | Global (`t`) or per-app user key remapping and unbinding rules across ETAF applications. |
 | [`etaf-direction-scheme`](keyboard.md#variable-etaf-direction-scheme) | Direction scheme of the key layer: `arrows` (default) or `vim`. |
 | [`etaf-key-region-select`](keyboard.md#variable-etaf-key-region-select) | Key sequence entering ETAF region selection (`"M-g"` by default, or nil). |
 | [`etaf-key-help-open`](keyboard.md#variable-etaf-key-help-open) | Key sequence opening read-only in-buffer `etaf-help` (`"?"` by default, or nil). |
@@ -48,6 +50,16 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-key-edit-submit`](keyboard.md#variable-etaf-key-edit-submit) | Key sequence submitting an active `etaf-text-input` session (default `"C-c C-c"`). |
 | [`etaf-key-edit-cancel`](keyboard.md#variable-etaf-key-edit-cancel) | Key sequence cancelling an active `etaf-text-input` session (default `"C-c C-k"`). |
 | [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | Provider functions supplying extra command candidates to `etaf-palette`. |
+| [`etaf-key-cue-mode`](keyboard.md#variable-etaf-key-cue-mode) | Visual key-cue display policy: `contextual` (default), `flash`, `always` or `off`. |
+| [`etaf-key-cue-flash-duration`](keyboard.md#variable-etaf-key-cue-flash-duration) | Seconds the cue highlight pulses after a region jump or Layer 3 transition in `contextual` mode (default `0.5`). |
+| [`etaf-key-cue-flash-hold`](keyboard.md#variable-etaf-key-cue-flash-hold) | Seconds cues remain visible after a transition in `flash` mode (default `1.2`). |
+| [`etaf-key-region-direct`](keyboard.md#variable-etaf-key-region-direct) | Whether single-letter `:region (:direct t :key ...)` shortcuts jump directly without `M-g` (default `t`). |
+| [`etaf-key-number-reuse`](keyboard.md#variable-etaf-key-number-reuse) | Whether `1..9` dynamically target viewport-visible `:number-item` controls and Layer 3 actions (default `t`). |
+| [`etaf-key-quick-jump`](keyboard.md#variable-etaf-key-quick-jump) | Key sequence triggering built-in scoped quick-jump hints (`"M-f"` by default, or nil). |
+| [`etaf-key-quick-jump-alphabet`](keyboard.md#variable-etaf-key-quick-jump-alphabet) | Home-row character alphabet used to generate prefix-free quick-jump labels. |
+| [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c v"` by default, or nil). |
+| [`etaf-key-focus-echo`](keyboard.md#variable-etaf-key-focus-echo) | Whether moving keyboard focus echoes `:help-echo` in the echo area without logging to `*Messages*` (default `t`). |
+| [`etaf-key-auto-ascii-on-navigation`](keyboard.md#variable-etaf-key-auto-ascii-on-navigation) | Whether returning to navigation automatically deactivates active input methods so single-key shortcuts stay responsive (default `t`). |
 | [`etaf-help-view-function`](keyboard.md#variable-etaf-help-view-function) | Optional in-buffer modal help renderer; nil uses the core presentation. |
 | [`ebox-buffer-mode-map`](keyboard.md#variable-ebox-buffer-mode-map) | Keymap of mounted Ebox buffers: scrolling, focus navigation and activation. |
 

@@ -564,11 +564,6 @@ Component's environment on every later run, so Context, Runtime and
   (setf (etaf-ref-value ref) value)
   (cl-incf (etaf-ref-version ref)))
 
-(defun etaf--ref-notify (ref)
-  "Notify REF's observers that it changed and settle outside batches."
-  (etaf--notify ref 2)
-  (etaf--settle))
-
 (defun etaf-set-value (source new-value)
   "Set writable reactive SOURCE to NEW-VALUE and return NEW-VALUE."
   (etaf--check-value-write source)

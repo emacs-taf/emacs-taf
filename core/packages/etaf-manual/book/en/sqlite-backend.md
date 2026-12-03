@@ -1,6 +1,6 @@
 # SQLite Backend
 
-ETAF DB stores Data Source records in SQLite. Its constructors describe the storage explicitly — columns with semantic identities and physical SQL names, one table, one database file — and `etaf-sqlite-source` adapts that description to the Data Source contract, so a Data Controller can read and write it without writing SQL. Every operation opens a short-lived connection, mutations run in transactions, and the optional v2 capability reports commit certainty. This chapter defines the descriptors, initialization and upgrade, the source, and the error conditions. [Data Sources](data-sources.md) defines the contract the source implements; [Data Controllers](data-controllers.md) and [Reconciliation](reconciliation.md) define the consumers and the certainty envelope. [Installation, Loading and Building](installation-and-loading.md) covers the build-time requirements of Emacs itself.
+ETAF DB stores Data Source records in SQLite. Its constructors describe the storage explicitly — columns with semantic identities and physical SQL names, one table, one database file — and `etaf-sqlite-source` adapts that description to the Data Source contract, so a Data Controller can read and write it without writing SQL. Every operation opens a short-lived connection, and mutations run in transactions that report commit certainty. This chapter defines the descriptors, initialization and upgrade, the source, and the error conditions. [Data Sources](data-sources.md) defines the contract the source implements; [Data Controllers](data-controllers.md) and [Reconciliation](reconciliation.md) define the consumers and the certainty envelope. [Installation, Loading and Building](installation-and-loading.md) covers the build-time requirements of Emacs itself.
 
 ## The storage model
 
@@ -80,21 +80,21 @@ Create DATABASE's table if it does not exist and return DATABASE.
 
 <!-- index: etaf-sqlite-source; query; mutation; upsert; transaction; commit certainty -->
 
-#### Function: etaf-sqlite-source (database &key mutate-v2)
+#### Function: etaf-sqlite-source (database)
 
 Return an `etaf-data-source` backed by DATABASE.
 
-**Arguments.** DATABASE is a database description. MUTATE-V2 non-nil adds the opt-in `:mutate-v2` capability.
+**Arguments.** DATABASE is a database description.
 
 **Semantics.** The returned source exposes `:load`, `:mutate` and `:mutate-batch`, its primary key as the `:item-key` selection identity when the table declares one, and the provider name `sqlite`. Loading accepts equality queries as a plist or alist over semantic column IDs, counts the matching rows for `:total`, applies `LIMIT` and `OFFSET` for the page, orders by the primary key when there is one, and converts each row to a plist keyed by the semantic IDs. A query that is neither a plist nor an alist, or that names a column the table does not have, signals `etaf-sqlite-error`; the generated SQL only ever names declared columns, and values are bound, never interpolated.
 
-The mutations are `insert`, `replace`, `update`, `upsert` and `delete`. `insert` writes the payload's present fields; `replace` and `update` require the primary key and at least one field and signal when no row matches; `upsert` inserts the row or updates the existing one with the same primary key, which is the natural way to make the store match a record; `delete` takes the identity value or a payload containing the primary key and does not signal when no row matches. A mutation result carries the operation, the affected row count, and the identity for `insert` and `upsert`. Mutations require the table's primary key.
+The mutations are `insert`, `replace`, `update`, `upsert` and `delete`. `insert` writes the payload's present fields; `replace` and `update` require the primary key and at least one field and fail when no row matches; `upsert` inserts the row or updates the existing one with the same primary key, which is the natural way to make the store match a record; `delete` takes the identity value or a payload containing the primary key and does not fail when no row matches. A mutation result carries the operation, the affected row count, and the identity for `insert` and `upsert`. Mutations require the table's primary key.
 
-`:mutate-batch` applies a list of `(OPERATION PAYLOAD)` pairs in one transaction and returns their results in order: a signaled operation rolls the whole batch back and is re-signaled, so no partial batch is committed. When `:mutate-v2` is enabled, each mutation additionally returns commit certainty: `committed` with an opaque reconciliation token, `rolled-back` when the body failed and the rollback succeeded, and `external-unknown` when a commit, rollback or connection close leaves the outcome undetermined — in which case the original condition is in `:error`. Every operation uses its own short connection; the controller still owns reactive state, publication and lifecycle.
+Every single `:mutate` call returns a commit-certainty outcome envelope: `committed` with `:result` and an opaque reconciliation token, `rolled-back` when the body failed and the rollback succeeded, and `external-unknown` when a commit, rollback or connection close leaves the outcome undetermined — in which case the original condition is in `:error`. `:mutate-batch` applies a list of `(OPERATION PAYLOAD)` pairs in one transaction and returns their results in order: a signaled operation rolls the whole batch back and is re-signaled, so no partial batch is committed. Every operation uses its own short connection; the controller still owns reactive state, publication and lifecycle.
 
 **Returns.** A Data source ready for `etaf-data-controller`.
 
-**Errors.** `error→ wrong-type-argument` when DATABASE is not a database description; `error→ etaf-sqlite-error` for a malformed query or payload, an unknown query column, an unsupported operation, or a `replace`/`update` with no matching row; `error→ etaf-sqlite-schema-error` when the table has no primary key and a mutation is attempted; `error→ etaf-sqlite-unavailable` when Emacs has no SQLite support; `error→ etaf-sqlite-commit-unknown` when a batch's or v2 mutation's commit outcome is unknown.
+**Errors.** `error→ wrong-type-argument` when DATABASE is not a database description; `error→ etaf-sqlite-error` for a malformed query or payload, an unknown query column, an unsupported operation, or a `replace`/`update` with no matching row; `error→ etaf-sqlite-schema-error` when the table has no primary key and a mutation is attempted; `error→ etaf-sqlite-unavailable` when Emacs has no SQLite support; `error→ etaf-sqlite-commit-unknown` when a batch or single mutation's commit outcome is unknown.
 
 **Example.** `(etaf-sqlite-source (etaf-sqlite-database "/tmp/notes.sqlite" table))` is the source a controller reads and writes; `(etaf-data-source-load-page source '(:done 0) 1 20)` reads one filtered page.
 

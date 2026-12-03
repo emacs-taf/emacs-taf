@@ -22,7 +22,7 @@
   "Frames awaiting viewport synchronization, deduplicated by EQ.
 The queue holds no buffers, runtime roots or sampled dimensions.")
 
-(defvar ebox--viewport-frame-sizes (make-hash-table :test #'eq)
+(defvar ebox--viewport-frame-sizes (make-hash-table :test #'eq :weakness 'key)
   "Last frame size seen by the viewport bridge, keyed by frame.
 A frame resize stays a user resize even while transient UI borrows window
 space; only a window-configuration change inside an unchanged frame is
@@ -32,11 +32,6 @@ borrowed.")
   "Return FRAME's size in character rows and columns, or nil."
   (when (frame-live-p frame)
     (cons (frame-width frame) (frame-height frame))))
-
-(defun ebox--viewport-record-frame-size (frame)
-  "Record FRAME's current character size for the viewport bridge guard."
-  (when-let* ((size (ebox--viewport-frame-size frame)))
-    (puthash frame size ebox--viewport-frame-sizes)))
 
 (defvar ebox--window-size-change-timer nil
   "The single owned task scheduled to drain viewport notifications.")

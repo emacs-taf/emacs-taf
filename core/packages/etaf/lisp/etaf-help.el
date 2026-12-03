@@ -148,22 +148,67 @@ always agrees with live key dispatch and `defcustom' configuration."
               (append groups
                       (list (list :title "通用导航" :source "ETAF" :kind 'framework
                                   :entries (plist-get table :framework-entries)))))
-        (when (and regions sel-prefix)
+        (when-let* ((l3-entries (plist-get table :layer3-entries)))
+          (setq groups
+                (cons (list :title "当前条目动作 (1~9)" :source scope :kind 'layer3
+                            :entries
+                            (mapcar (lambda (item)
+                                      (list :key (plist-get item :key)
+                                            :events (plist-get item :events)
+                                            :label (plist-get item :label)
+                                            :source scope))
+                                    l3-entries))
+                      groups)))
+        (when (and regions (or sel-prefix
+                               (plist-get table :region-direct-entries)))
+          (let ((direct-list (plist-get table :region-direct-entries)))
+            (setq groups
+                  (append groups
+                          (list
+                           (list :title "区域入口" :source title :kind 'regions
+                                 :entries
+                                 (delq nil
+                                       (mapcar
+                                        (lambda (region)
+                                          (when-let* ((ch (etaf--regions-key-char
+                                                           (plist-get region :key))))
+                                            (let* ((reg-id (plist-get region :id))
+                                                   (d-entry (cl-find reg-id direct-list
+                                                                     :key (lambda (e) (plist-get e :id))))
+                                                   (shadowed (and d-entry (plist-get d-entry :shadowed-by)))
+                                                   (note (and d-entry (plist-get d-entry :conflict-note)))
+                                                   (direct-p (and etaf-key-region-direct
+                                                                  (plist-get region :direct)
+                                                                  (not shadowed)))
+                                                   (key-str (cond
+                                                             ((and direct-p sel-prefix)
+                                                              (format "%c / %s %c" ch sel-prefix ch))
+                                                             (direct-p (char-to-string ch))
+                                                             (sel-prefix (format "%s %c" sel-prefix ch))))
+                                                   (base-label (etaf--regions-label region)))
+                                              (when key-str
+                                                (append
+                                                 (list :key key-str
+                                                       :label (if note
+                                                                  (format "%s（%s）" base-label note)
+                                                                base-label)
+                                                       :source title)
+                                                 (when shadowed
+                                                   (list :shadowed-by shadowed
+                                                         :conflict-note note)))))))
+                                        regions))))))))
+        (when-let* ((num-entries (plist-get table :number-entries)))
           (setq groups
                 (append groups
                         (list
-                         (list :title "区域入口" :source title :kind 'regions
+                         (list :title "当前区 1~9 直达" :source scope :kind 'numbers
                                :entries
-                               (delq nil
-                                     (mapcar
-                                      (lambda (region)
-                                        (when-let* ((key (plist-get region :key)))
-                                          (list :key (format "%s %c"
-                                                             sel-prefix
-                                                             (etaf--regions-key-char key))
-                                                :label (etaf--regions-label region)
-                                                :source title)))
-                                      regions)))))))
+                               (mapcar (lambda (item)
+                                         (list :key (plist-get item :key)
+                                               :events (plist-get item :events)
+                                               :label (plist-get item :label)
+                                               :source scope))
+                                       num-entries))))))
         (dolist (ref chain)
           (when-let* ((help (plist-get (etaf--keys-props runtime ref) :help)))
             (setq notes (append notes (if (stringp help) (list help) help)))))

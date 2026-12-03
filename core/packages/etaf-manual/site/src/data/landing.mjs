@@ -1,11 +1,19 @@
 // Content of the landing page in both languages.  src/components/Landing.astro
 // renders it; src/pages/index.astro and src/pages/zh-cn/index.astro choose
-// the language.  Screenshots are hosted on https://etaf.top/media/site/shots/
-// (published via scripts/media-publish.py) and share one capture frame
-// (3100x1980), so the page can give every tile the same ratio.
+// the language.  Screenshots are hosted on https://etaf.top/media/ (published
+// via scripts/media-publish.py) with their real dimensions recorded below so
+// paired rows share one height without cropping or layout shift.
 
 const github = 'https://github.com/emacs-taf';
-const repo = (name) => `${github}/${name}`;
+const media = 'https://etaf.top/media';
+const repoOverrides = {
+  'etaf-manual': `${github}/etaf/tree/main/packages/etaf-manual`,
+  'etaf-translate': `${github}/etaf/tree/main/packages/etaf-translate`,
+  'etaf-hints': `${github}/etaf/tree/main/packages/etaf-hints`,
+  'etaf-web': `${github}/emacs-taf/tree/main/apps/etaf-web`,
+  'etaf-balatro': `${github}/emacs-taf/tree/main/games/etaf-balatro`,
+};
+const repo = (name) => repoOverrides[name] || `${github}/${name}`;
 
 const features = {
   en: [
@@ -30,54 +38,152 @@ const features = {
   ],
 };
 
-// [name, English caption, English alt, Chinese caption, Chinese alt]; every
-// application capture is 1600x1022.
+// [name, mediaPath, width, height, enCaption, enAlt, zhCaption, zhAlt]
 const apps = [
-  ['etaf-video-player', 'video as sharp image frames with sound', 'Video player in Emacs',
-   '清晰图像帧加声音播放视频', 'Emacs 里的视频播放器'],
-  ['etaf-ncm', 'liked songs, lyrics and the queue', 'NetEase Cloud Music player in Emacs',
-   '我喜欢的音乐、歌词与播放队列', 'Emacs 里的网易云音乐播放器'],
-  ['etaf-weread', "the shelf and a book's progress, contents and notes", 'WeChat Reading client in Emacs',
-   '书架，以及选中书的进度、目录与笔记', 'Emacs 里的微信读书客户端'],
-  ['etaf-md', 'the source beside the rendered view', 'Markdown reading view beside its source in Emacs',
-   '左边原文，右边渲染', 'Emacs 里并排显示 Markdown 原文与渲染', 'etaf-md-preview'],
-  ['etaf-telega', "chats beside a channel's live messages", 'Telegram client in Emacs',
-   '会话列表与频道的实时消息', 'Emacs 里的 Telegram 客户端'],
-  ['etaf-desktop', 'windows, workspaces and a launcher', 'ETAF Desktop window manager',
-   '窗口、工作区与启动器', 'ETAF Desktop 窗口管理器'],
-  ['etaf-ascii-video', 'video rendered as characters', 'ASCII video in Emacs',
-   '把视频渲染成字符', 'Emacs 里的字符视频'],
+  ['etaf-desktop', 'site/shots-2026/etaf-desktop.webp', 1600, 930,
+   'tiled and floating windows, workspaces, taskbar and multi-app sessions',
+   'ETAF Desktop running five tiled applications in one Emacs frame',
+   '平铺与浮动窗口、多工作区、任务栏与多应用同屏编排',
+   'ETAF Desktop 在一个 Emacs 窗口内平铺运行五个应用'],
+  ['etaf-video-player', 'site/shots-2026/etaf-video-player.webp', 1600, 916,
+   'native libmpv 2K 60 fps playback, media inspector and image/character video',
+   'Video player playing 2K 60 fps footage with libmpv inspector in Emacs',
+   '原生 libmpv 2K 60 帧播放、媒体信息栏与图像/字符视频',
+   'Emacs 里的视频播放器播放 2K 60 帧实机视频与右侧信息栏'],
+  ['etaf-bili', 'site/shots-2026/etaf-bili.webp', 1600, 915,
+   'Bilibili feeds, rankings and in-buffer playback',
+   'Bilibili client in Emacs',
+   'B 站热门流、排行榜与 buffer 内播放',
+   'Emacs 里的 B 站客户端'],
+  ['etaf-youtube', 'site/shots-2026/etaf-youtube.webp', 1600, 916,
+   'YouTube home feed, subscriptions, playlists and libmpv playback',
+   'YouTube client showing home feed cards in Emacs',
+   'YouTube 首页推荐、订阅动态、播放列表与 libmpv 播放',
+   'Emacs 里的 YouTube 客户端首页视频流'],
+  ['etaf-ncm', 'site/shots-2026/etaf-ncm.webp', 1600, 915,
+   'NetEase Cloud Music daily mixes, synced lyrics and queue',
+   'NetEase Cloud Music player with daily recommendations and lyrics in Emacs',
+   '网易云音乐每日推荐、实时歌词与播放队列',
+   'Emacs 里的网易云音乐播放器与同步歌词'],
+  ['etaf-md', 'site/shots-2026/etaf-md.webp', 1600, 916,
+   'Markdown split preview with GFM tables, widgets, Mermaid and math',
+   'Markdown source beside live rendered GFM tables in Emacs',
+   'Markdown 原文与实时渲染并排，支持 GFM 表格、组件、Mermaid 与公式',
+   'Emacs 里并排显示 Markdown 原文与 GFM 表格实时渲染'],
+  ['etaf-org', 'site/shots-2026/etaf-org.webp', 1600, 915,
+   'Org live reading view, badges, drawers and split preview',
+   'Org source beside live rendered reading view in Emacs',
+   'Org 活文档阅读视图、交互组件与双栏实时预览',
+   'Emacs 里的 Org 活文档双栏实时预览'],
+  ['etaf-weread', 'site/shots-2026/etaf-weread.webp', 1600, 1022,
+   'WeChat Reading shelf, progress, contents and highlights',
+   'WeChat Reading client in Emacs',
+   '微信读书书架、阅读进度、目录与划线笔记',
+   'Emacs 里的微信读书客户端'],
+  ['etaf-reader', 'site/shots-2026/etaf-reader.webp', 1600, 915,
+   'local ebook library and reader for EPUB, PDF and Markdown',
+   'Local ebook library with covers and annotations in Emacs',
+   '本地电子书书库、分页阅读、目录与批注',
+   'Emacs 里的本地电子书书库与阅读器'],
+  ['etaf-telega', 'site/shots/etaf-telega.webp', 1600, 1022,
+   'Telegram chats, channels and live message streams on TDLib',
+   'Telegram client in Emacs',
+   '基于 TDLib 的 Telegram 会话、频道与实时消息',
+   'Emacs 里的 Telegram 客户端'],
+  ['maillist', 'site/shots-2026/maillist.webp', 1600, 915,
+   'public-inbox mailing lists, threads and inline replies',
+   'Mailing-list client reading emacs-devel threads in Emacs',
+   'public-inbox 邮件列表、线索阅读与就地回复',
+   'Emacs 里的邮件列表客户端'],
+  ['etaf-rss', 'site/shots-2026/etaf-rss.webp', 1600, 916,
+   'RSS subscriptions, folders, starred items and reading pane',
+   'RSS reader with feed folders, article list and reading pane in Emacs',
+   'RSS 订阅、分组、收藏与阅读视图',
+   'Emacs 里的 RSS 阅读器'],
+  ['etaf-web', 'site/shots-2026/etaf-web.webp', 1600, 915,
+   'structured web pages compiled into native ETAF buffers',
+   'Compiled web page with outline sidebar and code blocks in Emacs',
+   '把网页编译为原生 ETAF 阅读与交互视图',
+   'Emacs 里的原生网页阅读器'],
+  ['etaf-manual', 'site/shots-2026/etaf-manual.webp', 1600, 915,
+   'built-in bilingual ETAF reference manual inside Emacs',
+   'ETAF Reference Manual three-pane reader inside Emacs',
+   '内置在 Emacs 里的中英双语 ETAF 参考手册阅读器',
+   'Emacs 里的 ETAF 三栏手册阅读器'],
+  ['etaf-agenda', 'site/shots-2026/etaf-agenda.webp', 1600, 915,
+   'projects, tasks, habit streaks and activity heatmaps on ETAFDB',
+   'Agenda workspace with domains, tasks, habit dots and heatmap in Emacs',
+   '基于 ETAFDB 的项目看板、待办、习惯打卡与热力图',
+   'Emacs 里的任务规划与习惯打卡应用'],
+  ['etaf-pomodoro', 'site/shots-2026/etaf-pomodoro.webp', 1600, 789,
+   'minimal focus timer with ring gauge and keyboard controls',
+   'Pomodoro focus timer with circular progress ring in Emacs',
+   '极简番茄钟，环形进度表盘与全键盘控制',
+   'Emacs 里的番茄钟专注计时器'],
+  ['etaf-screensaver', 'site/shots-2026/etaf-screensaver.webp', 1600, 934,
+   'full-screen generative character effects when Emacs sits idle',
+   'Full-screen plasma character wave screensaver in Emacs',
+   '空闲时全屏运行的纯文本生成式屏保效果',
+   'Emacs 里的字符波纹全屏屏保'],
 ];
 
-// [name, width, height, ...as above]: games keep their own proportions.
+// [name, mediaPath, width, height, enCaption, enAlt, zhCaption, zhAlt]
+const extensions = [
+  ['etaf-translate', 'site/shots-2026/etaf-translate.webp', 1600, 915,
+   'immersive bilingual paragraph translation across ETAF apps',
+   'Immersive English-to-Chinese paragraph translation overlay in Emacs',
+   '跨 ETAF 应用的沉浸式逐段双语对照翻译',
+   'Emacs 里的 ETAF 沉浸式双语对照翻译扩展'],
+  ['etaf-hints', 'site/shots-2026/etaf-hints.webp', 1600, 915,
+   'Vimium-style quick-jump labels for every interactive element',
+   'Keyboard quick-jump hint labels overlaid on a mailing-list view in Emacs',
+   '覆盖交互控件的 Vimium 风格键盘快跳标签',
+   'Emacs 里的 ETAF 键盘快跳提示扩展'],
+];
+
+// [name, mediaPath, width, height, enCaption, enAlt, zhCaption, zhAlt]
 const games = [
-  ['etaf-solitaire', 1600, 1404, 'Verdant, K+ Klondike solitaire', 'Verdant solitaire in Emacs',
-   'Verdant，K+ Klondike 纸牌接龙', 'Emacs 里的纸牌接龙'],
-  ['etaf-xiangqi', 1479, 1600, 'Chinese chess on a native vector board', 'Chu He xiangqi',
-   '矢量棋盘上的中国象棋', '楚河中国象棋'],
-  ['etaf-tanks', 1600, 1220, 'Iron Tide, real-time tank battle', 'Iron Tide tank battle',
-   'Iron Tide 实时坦克战', '钢铁洪流坦克战'],
-  ['etaf-salvage', 1600, 913, 'Salvage Station, real-time exploration', 'Salvage Station game',
-   'Salvage Station 实时探索与回收', 'Salvage Station 游戏'],
+  ['etaf-balatro', 'site/shots-2026/etaf-balatro.webp', 1600, 915,
+   'text-native roguelike poker deckbuilder with jokers and blinds',
+   'Balatro-inspired roguelike poker card game in Emacs',
+   '纯文本构筑的肉鸽扑克牌组游戏，含小丑牌与盲注计分',
+   'Emacs 里的纯文本肉鸽扑克游戏'],
+  ['etaf-tanks', 'site/shots-2026/etaf-tanks.webp', 1600, 1009,
+   'Iron Tide, real-time tank battle on Godot',
+   'Iron Tide tank battle in Emacs',
+   'Iron Tide，基于 Godot 后端的实时坦克对战',
+   '钢铁洪流坦克战'],
+  ['etaf-xiangqi', 'site/shots-2026/etaf-xiangqi.webp', 1600, 1215,
+   'Chu He, Chinese chess on a native vector board',
+   'Chu He xiangqi in Emacs',
+   '楚河，矢量棋盘上的中国象棋',
+   '楚河中国象棋'],
+  ['etaf-solitaire', 'site/shots/etaf-solitaire.webp', 1600, 1404,
+   'Verdant, K+ Klondike solitaire',
+   'Verdant solitaire in Emacs',
+   'Verdant，K+ Klondike 纸牌接龙',
+   'Emacs 里的纸牌接龙'],
+  ['etaf-salvage', 'site/shots/etaf-salvage.webp', 1600, 913,
+   'Salvage Station, real-time exploration',
+   'Salvage Station game in Emacs',
+   'Salvage Station 实时探索与回收',
+   'Salvage Station 游戏'],
 ];
 
-const shots = (list, zh) => list.map((row) => {
-  const [name, width, height, en, enAlt, zhCaption, zhAlt, shotName] =
-    typeof row[1] === 'number' ? row : [row[0], 1600, 1022, ...row.slice(1)];
-  return {
+const shots = (list, zh) => list.map(([name, mediaPath, width, height, en, enAlt, zhCaption, zhAlt]) => ({
   name,
   width,
   height,
   href: repo(name),
-  image: `https://etaf.top/media/site/shots/${shotName || name}.webp`,
+  image: `${media}/${mediaPath}`,
   caption: zh ? zhCaption : en,
   alt: zh ? zhAlt : enAlt,
-  };
-});
+}));
 
 const guide = {
   en: [
     ['Introduction', 'introduction'],
+    ['Ecosystem and Layers', 'ecosystem-and-layers'],
     ['Style Properties', 'style-properties'],
     ['UI Overview', 'ui-overview'],
     ['Glossary', 'glossary'],
@@ -85,6 +191,7 @@ const guide = {
   ],
   zh: [
     ['引言', 'introduction'],
+    ['生态与分层', 'ecosystem-and-layers'],
     ['样式属性参考', 'style-properties'],
     ['UI 总论', 'ui-overview'],
     ['术语表', 'glossary'],
@@ -103,16 +210,31 @@ const text = {
     headline: 'Build complete text applications in Emacs',
     tagline: 'with a web-style model: declarative components, cascade styling and incremental updates.',
     install: { label: 'Install ETAF', href: '/introduction/#installation' },
-    nav: { manual: 'Manual', apps: 'Applications', games: 'Games' },
+    nav: {
+      manual: 'Manual',
+      apps: 'Applications',
+      extensions: 'Extensions',
+      games: 'Games',
+      packages: 'Packages',
+      native: 'Native',
+      media: 'Media',
+    },
     built: 'Built with ETAF',
     applications: 'Applications',
+    extensionsTitle: 'Extensions',
+    moreExtensions: 'More universal extensions (etaf-highlight, etaf-export, etaf-ext) and companion packages install straight from the',
+    moreAppsArchive: 'package archive',
+    moreAppsMedia: 'media library',
+    moreAppsJoin: 'or browse every capture in the',
     gamesTitle: 'Games',
     manualTitle: 'ETAF Reference Manual',
-    manualLead: 'This manual documents every public interface of ecss, ekp, ebox, etaf, etaf-ui and etaf-db, with the mechanisms behind them. Read the Introduction first, or jump to a reference.',
+    manualLead: 'This manual documents every public interface of all nine core packages (ecss, ekp, ebox, etaf, etaf-media, etaf-ui, etaf-doc, etaf-db and etaf-posframe), with the mechanisms behind them. Read the Introduction first, or jump to a reference.',
     other: { label: '简体中文', href: '/zh-cn/' },
     contact: {
       telegram: { label: 'Telegram group', href: 'https://t.me/+4X48uOJC0KBkOWY1' },
       archive: { label: 'Package archive', href: '/packages/' },
+      native: { label: 'Native modules', href: '/native/' },
+      media: { label: 'Media library', href: '/media/' },
     },
     theme: 'Switch color theme',
     close: 'Close',
@@ -127,16 +249,32 @@ const text = {
     headline: '在 Emacs 里构建完整的文本应用',
     tagline: '声明式组件、级联样式与增量更新。',
     install: { label: '安装 ETAF', href: '/zh-cn/introduction/#安装' },
-    nav: { manual: '手册', apps: '应用', games: '游戏' },
+    nav: {
+      manual: '手册',
+      apps: '应用',
+      extensions: '扩展',
+      games: '游戏',
+      packages: '包归档',
+      native: '原生模块',
+      media: '图库',
+    },
     built: '用 ETAF 构建的应用',
     applications: '应用',
+    extensionsTitle: '通用扩展',
+    moreExtensions: '更多通用扩展（etaf-highlight、etaf-export、etaf-ext）与配套包可在',
+    moreAppsArchive: '包归档',
+    moreAppsMedia: '媒体图库',
+    moreAppsJoin: '一键安装，也可以去',
+    moreAppsTail: '查看全部截图。',
     gamesTitle: '游戏',
     manualTitle: 'ETAF 参考手册',
-    manualLead: '这里收录 ecss、ekp、ebox、etaf、etaf-ui 与 etaf-db 的全部公共接口，以及它们背后的机制。先读引言，也可以直接跳到参考章节。',
+    manualLead: '这里收录全部九个核心包（ecss、ekp、ebox、etaf、etaf-media、etaf-ui、etaf-doc、etaf-db 与 etaf-posframe）的公共接口和背后机制。先读引言，也可以直接跳到参考章节。',
     other: { label: 'English', href: '/' },
     contact: {
       telegram: { label: 'Telegram 群组', href: 'https://t.me/+4X48uOJC0KBkOWY1' },
       archive: { label: '包归档', href: '/packages/' },
+      native: { label: '原生模块', href: '/native/' },
+      media: { label: '媒体图库', href: '/media/' },
     },
     theme: '切换配色',
     close: '关闭',
@@ -151,6 +289,7 @@ export function landing(language) {
     github,
     features: features[language].map(([title, body]) => ({ title, body })),
     apps: shots(apps, zh),
+    extensions: shots(extensions, zh),
     games: shots(games, zh),
     guide: guide[language].map(([label, slug]) => ({ label, href: `${t.base}${slug}/` })),
   };

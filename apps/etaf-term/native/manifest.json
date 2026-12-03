@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "package": "etaf-term",
+  "modules": [
+    {
+      "name": "etaf-term-vt",
+      "version": "1",
+      "description": "libghostty-vt native PTY and VT terminal emulator module for etaf-term",
+      "platforms": {
+        "darwin-arm64": {
+          "file": "etaf-term-vt-v1-darwin-arm64.dylib",
+          "urls": [
+            "https://etaf.top/native/etaf-term/1/etaf-term-vt-v1-darwin-arm64.dylib",
+            "https://github.com/emacs-taf/etaf-term/releases/download/native-v1/etaf-term-vt-v1-darwin-arm64.dylib"
+          ],
+          "sha256": "32f2cba618be1d33a3139484b170f093151f2ae1b30e06709c69e61b835fac51",
+          "size": 2756928
+        }
+      }
+    }
+  ]
+}

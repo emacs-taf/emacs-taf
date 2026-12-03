@@ -40,8 +40,8 @@ Works in source checkouts, ELPA archive installs and native-compiled loads."
                             d)))))
     (or (cl-find-if (lambda (d)
                       (and d (file-directory-p (expand-file-name "backends/youtube" d))))
-                    (list pkg-dir from-lib from-load from-buf))
-        pkg-dir from-lib from-load from-buf default-directory)))
+                    (list from-lib from-load from-buf pkg-dir))
+        from-lib from-load from-buf pkg-dir default-directory)))
 
 (defcustom etaf-youtube-node-program "node"
   "Node.js executable that runs the bundled backend."
@@ -154,7 +154,7 @@ or `(:kind playlist :id ID)', or nil when INPUT is an ordinary search query."
 (cl-defstruct (etaf-youtube--call
                (:constructor etaf-youtube--call--make))
   "One in-flight backend request."
-  id key cancel timer callback)
+  key cancel timer callback)
 
 (cl-defstruct (etaf-youtube-service
                (:constructor etaf-youtube--service--make))
@@ -257,7 +257,7 @@ Return the opaque call id."
   (let ((id (cl-incf (etaf-youtube-service-counter service))))
     (when key
       (etaf-youtube-service-cancel service key))
-    (let* ((call (etaf-youtube--call--make :id id :key key :callback callback))
+    (let* ((call (etaf-youtube--call--make :key key :callback callback))
            (runner (etaf-youtube-service-runner service))
            (argv (append (etaf-youtube--command) args (list "--json"))))
       (puthash id call (etaf-youtube-service-calls service))

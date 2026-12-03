@@ -358,6 +358,28 @@
       (kill-buffer buffer)
       (should-not (etaf-runtime-mounted-p runtime)))))
 
+(ert-deftest etaf-view-mount-meta-failure-rolls-back-runtime-and-hooks ()
+  "An error during mount `:meta' installation rolls back Runtime and buffer hooks."
+  (let ((buffer (generate-new-buffer " *etaf-mount-rollback*")))
+    (unwind-protect
+        (with-current-buffer buffer
+          (let ((orig-post (copy-sequence post-command-hook))
+                (orig-scroll (copy-sequence window-scroll-functions))
+                (orig-kill (copy-sequence kill-buffer-hook))
+                (orig-pre (copy-sequence pre-command-hook)))
+            (should-error
+             (etaf-mount buffer (etaf-view (text "x"))
+                         (list :viewport-width 400 :viewport-height 20
+                               :meta (list :title (lambda () (error "meta boom")))))
+             :type 'error)
+            (should-not (etaf-runtime-for-buffer buffer))
+            (should (equal post-command-hook orig-post))
+            (should (equal window-scroll-functions orig-scroll))
+            (should (equal kill-buffer-hook orig-kill))
+            (should (equal pre-command-hook orig-pre))))
+      (when (buffer-live-p buffer)
+        (kill-buffer buffer)))))
+
 (ert-deftest etaf-string-pixel-width-measures-the-first-line ()
   "The measurement adapter measures styled text and rejects non-strings."
   (should (zerop (etaf-string-pixel-width "")))
@@ -369,6 +391,42 @@
   (should (>= (etaf-string-pixel-width (propertize "abc" 'face 'bold))
               (etaf-string-pixel-width "abc")))
   (should-error (etaf-string-pixel-width 5) :type 'wrong-type-argument))
+
+(ert-deftest etaf-view-declarative-when-unless-cond-and-let ()
+  "Native when/unless/cond/let/let* and inline text expressions update reactively."
+  (let ((flag (etaf-ref nil))
+        (stage (etaf-ref 'idle))
+        (count (etaf-ref 1)))
+    (etaf-test-with-mount
+        (_runtime
+         (etaf-view
+          (column
+            (when (etaf-value flag)
+              (text "shown-when")
+              (text "extra-when"))
+            (unless (etaf-value flag)
+              (text "shown-unless"))
+            (cond
+             ((eq (etaf-value stage) 'idle) (text "stage-idle"))
+             ((eq (etaf-value stage) 'busy) (text "stage-busy"))
+             (t (text "stage-done")))
+            (let* ((n (etaf-value count))
+                   (doubled (* 2 n)))
+              (text :font-weight (expr (if (> n 1) 'bold 'normal))
+                    (format "n=%d d=%d" n doubled))))))
+      (should (equal (etaf-test-lines) '("shown-unless" "stage-idle" "n=1 d=2")))
+      (etaf-set-value flag t)
+      (should (equal (etaf-test-lines)
+                     '("shown-when" "extra-when" "stage-idle" "n=1 d=2")))
+      (etaf-set-value stage 'busy)
+      (should (equal (etaf-test-lines)
+                     '("shown-when" "extra-when" "stage-busy" "n=1 d=2")))
+      (etaf-set-value stage 'other)
+      (etaf-set-value count 3)
+      (should (equal (etaf-test-lines)
+                     '("shown-when" "extra-when" "stage-done" "n=3 d=6")))
+      (should (eq (etaf-test-face-attribute (etaf-test-face-at "n=3 d=6") :weight)
+                  'bold)))))
 
 (provide 'etaf-view-tests)
 

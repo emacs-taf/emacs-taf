@@ -172,14 +172,15 @@
         (should (equal-including-properties (buffer-string) text))))))
 
 (ert-deftest ekp-buffer-test-hard-newlines-preserved ()
-  "Hard newline count survives justification."
+  "Hard newline count survives justification without inserting soft breaks."
   (ekp-buffer-test--with-text "a 段落 one\n\nb 段落 two\nc 段落 three"
     (ekp-justify-region (point-min) (point-max) 100)
+    (should-not (text-property-not-all (point-min) (point-max)
+                                       'ekp-soft-break nil))
     (let ((hard 0))
       (goto-char (point-min))
       (while (search-forward "\n" nil t)
-        (unless (get-text-property (match-beginning 0) 'ekp-soft-break)
-          (setq hard (1+ hard))))
+        (setq hard (1+ hard)))
       (should (= hard 3)))))
 
 ;;;; Justified-state invariants

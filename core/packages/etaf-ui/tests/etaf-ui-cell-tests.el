@@ -314,5 +314,110 @@
                                (= id 2)))))))
       (etaf-data-stop controller))))
 
+(defun etaf-ui-cell-line-test--face (line position property)
+  "Return PROPERTY of LINE's face at POSITION, walking its face list."
+  (let ((face (get-text-property position 'face line)))
+    (cl-loop for spec in (cond ((null face) nil)
+                               ((keywordp (car face)) (list face))
+                               (t face))
+             thereis (plist-get spec property))))
+
+(ert-deftest etaf-ui-cell-line-fits-aligns-and-separates-cells ()
+  "Cells keep their declared width, align their text and end in a separator."
+  (let* ((cells (list (list :width 4 :text "ab")
+                      (list :width 3 :text "1" :align 'right)
+                      (list :width 3 :text "xyzzy" :align 'center)))
+         (line (etaf-cell-line cells :border-color "#111111" :stripe 'glyph)))
+    (should (= (length line) (etaf-cell-line-width cells)))
+    (should (equal (substring-no-properties line 0 6) " ab   "))
+    (should (eq (aref line 6) ?▕))
+    (should (equal (substring-no-properties line 7 12) "   1 "))
+    (should (eq (aref line 12) ?▕))
+    (should (equal (substring-no-properties line 13 18) " xyz "))
+    (should (eq (aref line 18) ?▕))))
+
+(ert-deftest etaf-ui-cell-line-paints-ebox-stripes-and-the-row-rule ()
+  "Separators are one-pixel spaces unless asked for a glyph, and carry the rule."
+  (let* ((cells (list (list :width 2 :text "a" :edge "#ff0000")))
+         (px (etaf-cell-line cells :border-color "#00ff00" :rule t :rule-color "#0000ff"
+                             :leading-edge "#ffff00"))
+         (glyph (etaf-cell-line cells :border-color "#00ff00" :stripe 'glyph)))
+    (should (= (length px) 6))
+    (should (equal (get-text-property 0 'display px) '(space :width (1))))
+    (should (equal (etaf-ui-cell-line-test--face px 0 :background) "#ffff00"))
+    (should (equal (etaf-ui-cell-line-test--face px 5 :background) "#ff0000"))
+    (should (equal (etaf-ui-cell-line-test--face px 5 :underline)
+                   '(:color "#0000ff" :position t)))
+    (should (equal (etaf-ui-cell-line-test--face px 3 :underline)
+                   '(:color "#0000ff" :position t)))
+    (should (eq (aref glyph 4) ?▕))
+    (should (equal (etaf-ui-cell-line-test--face glyph 4 :foreground) "#ff0000"))
+    (should-not (etaf-ui-cell-line-test--face glyph 4 :underline))))
+
+(ert-deftest etaf-ui-cell-line-rejects-cells-it-cannot-paint ()
+  "Broken widths, multi-line text and unknown alignment fail loudly."
+  (dolist (cells (list 'not-a-list
+                       (list (list :width -1 :text "a"))
+                       (list (list :width 2 :text 42))
+                       (list (list :width 2 :text "a\nb"))
+                       (list (list :width 2 :text "a\tb"))
+                       (list (list :width 2 :text "a" :align 'middle))
+                       '((:text "a"))))
+    (should-error (etaf-cell-line cells :border-color "#000000")
+                  :type 'error)))
+
+(defun etaf-ui-cell-metrics-test--display-values (text)
+  "Return the distinct `display' values TEXT carries."
+  (let (values)
+    (dotimes (index (length text))
+      (let ((value (get-text-property index 'display text)))
+        (when (and value (not (member value values)))
+          (push value values))))
+    (nreverse values)))
+
+(defmacro etaf-ui-cell-metrics-test--with-mount (view &rest body)
+  "Mount VIEW on a canvas whose cell differs from the frame's while running BODY.
+The canvas cell is 10x18 pixels and the frame's own face 20x40, so a size the
+canvas measured and one the frame measured differ.  Images are stubbed, and
+the icon cache keys them by their pixel extent, so a later case never receives
+the picture this one asked for."
+  (declare (indent 1) (debug t))
+  `(let ((buffer (generate-new-buffer " *cell-metrics*")))
+     (unwind-protect
+         (with-current-buffer buffer
+           (cl-letf (((symbol-function 'ebox-display-metrics)
+                      (lambda (&optional _buffer)
+                        (list :char-width 10 :line-height 18 :ascent 100)))
+                     ((symbol-function 'frame-char-width)
+                      (lambda (&optional _frame) 20))
+                     ((symbol-function 'frame-char-height)
+                      (lambda (&optional _frame) 40))
+                     ((symbol-function 'display-graphic-p)
+                      (lambda (&optional _frame) t))
+                     ((symbol-function 'image-type-available-p)
+                      (lambda (_type) t))
+                     ((symbol-function 'create-image)
+                      (lambda (&rest _arguments) 'test-cell-metrics-image))
+                     ((symbol-function 'image-size)
+                      (lambda (&rest _arguments) '(60 . 36))))
+             (etaf-mount buffer (etaf-view ,view))
+             ,@body))
+       (kill-buffer buffer))))
+
+(ert-deftest etaf-ui-cell-metrics-slice-icons-at-the-canvas-row ()
+  "A two-row icon is cut at the line height the canvas draws.
+`lh' resolves against the canvas's own face, so a slice cut at the frame's
+line height leaves the picture a row short of the cells that hold it."
+  (etaf-ui-cell-metrics-test--with-mount
+      (column (etaf-ui-icon :name 'play :set 'svg :lines 2))
+    (let* ((text (buffer-substring (point-min) (point-max)))
+           (slices (delq nil (mapcar (lambda (value)
+                                       (and (eq 'slice (car-safe (car-safe value)))
+                                            (car-safe value)))
+                                     (etaf-ui-cell-metrics-test--display-values text)))))
+      ;; Ten pixels per row on the canvas, so the second row starts at 18.
+      (should (member 18 (mapcar (lambda (slice) (nth 2 slice)) slices)))
+      (should (member 18 (mapcar (lambda (slice) (nth 4 slice)) slices))))))
+
 (provide 'etaf-ui-cell-tests)
 ;;; etaf-ui-cell-tests.el ends here

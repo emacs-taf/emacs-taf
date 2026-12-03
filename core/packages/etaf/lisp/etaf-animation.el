@@ -268,7 +268,7 @@ snap cleanly to a pixel or color grid.  Invalid STEP signals
 (cl-defstruct (etaf-animation (:constructor etaf--animation-create)
                               (:copier nil))
   "One running or resting animation."
-  shown target watch-stop kind from to start duration delay easing on-complete
+  shown watch-stop kind from to start duration delay easing on-complete
   sequence interval loop (active nil)
   owner-buffer last-time elapsed accum callback
   spring-pos spring-vel spring-target spring-stiffness spring-damping
@@ -879,7 +879,7 @@ call `etaf-animation-stop' yourself.  NAME labels the ref in diagnostics."
          (initial (etaf-untracked (funcall (etaf--watch-getter source))))
          (shown (etaf-ref initial :name (or name 'etaf-transition)))
          (animation (etaf--animation-create
-                     :shown shown :target source :kind 'transition
+                     :shown shown :kind 'transition
                      :from initial :to initial :duration (float duration)
                      :delay (float delay) :easing ease
                      :on-complete on-complete
@@ -915,7 +915,7 @@ them.  Scope ownership, ON-COMPLETE and `etaf-animation-stop' follow
                (initial (etaf-untracked (funcall (etaf--watch-getter source))))
                (shown (etaf-ref initial :name (or name 'etaf-spring)))
                (animation (etaf--animation-create
-                           :shown shown :target source :kind 'spring
+                           :shown shown :kind 'spring
                            :from initial :to initial
                            :spring-stiffness k :spring-damping c
                            :spring-mass m :spring-precision (float precision)

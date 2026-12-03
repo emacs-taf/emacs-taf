@@ -94,18 +94,15 @@
       (should (eq 'sqlite (plist-get source :provider)))
       (should (functionp (plist-get source :load)))
       (should (functionp (plist-get source :mutate)))
-      (should-not (plist-member source :mutate-v2))
-      (should (functionp
-               (plist-get (etaf-sqlite-source database :mutate-v2 t)
-                          :mutate-v2)))
+      (should (functionp (plist-get source :mutate-batch)))
       (should-not (plist-member source :dispose)))))
 
-(ert-deftest etaf-sqlite-v2-mutation-outcome-reports-commit ()
-  "The optional v2 capability reports a committed transaction and token."
+(ert-deftest etaf-sqlite-mutation-outcome-reports-commit ()
+  "A committed SQLite mutation reports certainty and a reconciliation token."
   (etaf-sqlite-test--with-database (database)
-    (let* ((source (etaf-sqlite-source database :mutate-v2 t))
-           (mutate-v2 (plist-get source :mutate-v2))
-           (outcome (funcall mutate-v2 'insert
+    (let* ((source (etaf-sqlite-source database))
+           (mutate (plist-get source :mutate))
+           (outcome (funcall mutate 'insert
                              '(:id 3 :name "Alan" :score 30))))
       (should (eq (plist-get outcome :certainty) 'committed))
       (should (plist-get outcome :reconciliation-token))
@@ -113,12 +110,12 @@
                      'insert))
       (should (= (plist-get (plist-get outcome :result) :id) 3)))))
 
-(ert-deftest etaf-sqlite-v2-mutation-outcome-reports-rollback ()
-  "A failed v2 mutation reports rollback and preserves the original error."
+(ert-deftest etaf-sqlite-mutation-outcome-reports-rollback ()
+  "A failed SQLite mutation reports rollback and preserves the original error."
   (etaf-sqlite-test--with-database (database)
-    (let* ((source (etaf-sqlite-source database :mutate-v2 t))
-           (mutate-v2 (plist-get source :mutate-v2))
-           (outcome (funcall mutate-v2 'insert
+    (let* ((source (etaf-sqlite-source database))
+           (mutate (plist-get source :mutate))
+           (outcome (funcall mutate 'insert
                              '(:id 1 :name "Duplicate" :score 99)))
            (loaded (funcall (plist-get source :load) nil 1 20)))
       (should (eq (plist-get outcome :certainty) 'rolled-back))
@@ -126,35 +123,35 @@
       (should (plist-get outcome :reconciliation-token))
       (should (= (plist-get loaded :total) 2)))))
 
-(ert-deftest etaf-sqlite-v2-post-commit-signal-reports-unknown ()
+(ert-deftest etaf-sqlite-post-commit-signal-reports-unknown ()
   "A signal after sqlite-commit must not claim the committed write rolled back."
   (etaf-sqlite-test--with-database (database)
-    (let* ((source (etaf-sqlite-source database :mutate-v2 t))
-           (mutate-v2 (plist-get source :mutate-v2))
+    (let* ((source (etaf-sqlite-source database))
+           (mutate (plist-get source :mutate))
            (original-commit (symbol-function 'sqlite-commit))
            (outcome
             (cl-letf (((symbol-function 'sqlite-commit)
                        (lambda (connection)
                          (funcall original-commit connection)
                          (error "post-commit fault"))))
-              (funcall mutate-v2 'insert
+              (funcall mutate 'insert
                        '(:id 3 :name "Committed" :score 30))))
            (loaded (funcall (plist-get source :load) nil 1 20)))
       (should (eq (plist-get outcome :certainty) 'external-unknown))
       (should (= (plist-get loaded :total) 3)))))
 
-(ert-deftest etaf-sqlite-v2-close-after-commit-reports-unknown ()
+(ert-deftest etaf-sqlite-close-after-commit-reports-unknown ()
   "A close signal after commit is also external uncertainty."
   (etaf-sqlite-test--with-database (database)
-    (let* ((source (etaf-sqlite-source database :mutate-v2 t))
-           (mutate-v2 (plist-get source :mutate-v2))
+    (let* ((source (etaf-sqlite-source database))
+           (mutate (plist-get source :mutate))
            (original-close (symbol-function 'sqlite-close))
            (outcome
             (cl-letf (((symbol-function 'sqlite-close)
                        (lambda (connection)
                          (funcall original-close connection)
                          (error "post-commit close fault"))))
-              (funcall mutate-v2 'insert
+              (funcall mutate 'insert
                        '(:id 3 :name "Committed" :score 30)))))
       (should (eq (plist-get outcome :certainty) 'external-unknown)))))
 
@@ -189,11 +186,24 @@ It returns the primary identity on both paths and does not duplicate a row."
   "Update and replace report a missing identity like the memory source.
 A zero-change UPDATE must not read as a successful write."
   (etaf-sqlite-test--with-database (database)
-    (let ((mutate (plist-get (etaf-sqlite-source database) :mutate)))
-      (should-error (funcall mutate 'update '(:id 99 :name "Nobody"))
-                    :type 'etaf-sqlite-error)
-      (should-error (funcall mutate 'replace '(:id 99 :name "Nobody"))
-                    :type 'etaf-sqlite-error))))
+    (let* ((source (etaf-sqlite-source database))
+           (mutate (plist-get source :mutate))
+           (controller (etaf-data-controller source :auto-load nil)))
+      (unwind-protect
+          (progn
+            (let ((upd (funcall mutate 'update '(:id 99 :name "Nobody")))
+                  (rep (funcall mutate 'replace '(:id 99 :name "Nobody"))))
+              (should (eq 'rolled-back (plist-get upd :certainty)))
+              (should (eq 'etaf-sqlite-error (car (plist-get upd :error))))
+              (should (eq 'rolled-back (plist-get rep :certainty)))
+              (should (eq 'etaf-sqlite-error (car (plist-get rep :error)))))
+            (should-error (etaf-data-mutate controller 'update '(:id 99 :name "Nobody"))
+                          :type 'etaf-sqlite-error)
+            (should (eq 'rolled-back
+                        (plist-get (etaf-data-mutation-outcome controller) :certainty)))
+            (should-error (etaf-data-mutate controller 'replace '(:id 99 :name "Nobody"))
+                          :type 'etaf-sqlite-error))
+        (etaf-data-stop controller)))))
 
 (ert-deftest etaf-sqlite-source-exposes-primary-key-identity ()
   "The source should supply the Data Controller item identity.

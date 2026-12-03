@@ -4,7 +4,7 @@
 Scans every monorepo package root entry (`<pkg>/<pkg>.el`) plus optional
 companion checkout roots (`--extra DIR`) using Emacs's built-in `loaddefs-gen'
 so local `'source` mode gets the exact same zero-startup-cost autoloads and
-`etaf-app-define' declarations that `package.el` generates for ELPA installs.
+`etaf-app-register' declarations that `package.el` generates for ELPA installs.
 """
 from __future__ import annotations
 
@@ -100,6 +100,16 @@ def discover_packages(root: Path, extras: list[Path]) -> list[dict[str, str]]:
         extra_root = extra.expanduser().resolve()
         if not extra_root.is_dir():
             continue
+        direct_entry = extra_root / f"{extra_root.name}.el"
+        if direct_entry.is_file():
+            name = extra_root.name
+            if name not in found:
+                found[name] = {
+                    "name": name,
+                    "dir": str(extra_root),
+                    "file": str(direct_entry),
+                }
+            continue
         for child in sorted(extra_root.iterdir()):
             if not child.is_dir() or child.name.startswith("."):
                 continue
@@ -150,8 +160,21 @@ def generate(root: Path, extras: list[Path], output: Path, emacs: str) -> tuple[
 
 ELISP_CHECKER = r"""
 (progn
-  (let ((autoload-file (getenv "DEV_AUTOLOADS_OUT")))
+  (let ((autoload-file (getenv "DEV_AUTOLOADS_OUT"))
+        (baseline-commands (make-hash-table :test #'eq)))
+    (mapatoms (lambda (sym)
+                (when (commandp sym)
+                  (puthash sym t baseline-commands))))
     (load autoload-file nil t)
+    (let (private-leaks)
+      (mapatoms (lambda (sym)
+                  (when (and (commandp sym)
+                             (not (gethash sym baseline-commands))
+                             (string-match-p "--" (symbol-name sym)))
+                    (push (symbol-name sym) private-leaks))))
+      (when private-leaks
+        (error "dev-autoloads check failed: private interactive command(s) leak into M-x: %s"
+               (mapconcat #'identity (sort private-leaks #'string<) ", "))))
     (when (featurep 'etaf)
       (error "dev-autoloads check failed: loading autoloads eagerly loaded `etaf'"))
     (require 'etaf)

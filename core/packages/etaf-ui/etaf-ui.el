@@ -23,9 +23,9 @@
 ;; docstrings remain beside their definitions.  The ETAF Reference Manual contains workflows.
 ;;
 ;; Every Component is keyboard operable through ETAF's key layer.  Tabs,
-;; segmented and radio selectors, desktop bars, window controls, tables,
-;; lists, trees, calendars, breadcrumbs, steps and tile grids are each one
-;; Tab stop entered at their selected item; arrows and C-n/C-p/C-b/C-f move
+;; segmented and radio selectors, window controls, tables, lists, trees,
+;; calendars, breadcrumbs, steps and tile grids are each one Tab stop
+;; entered at their selected item; arrows and C-n/C-p/C-b/C-f move
 ;; inside them.  Dialogs, drawers, popovers and the media viewer are modal
 ;; key scopes closed by Escape.  `?' opens read-only key help listing the
 ;; keys in scope.
@@ -100,7 +100,61 @@
 ;; `:transform' (function of `(palette tokens)' returning the final Theme
 ;; plist) and `:name', updating automatically on Emacs theme switches.
 ;;
-;; Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
+;; Function: etaf-ui-cue-state (&optional runtime)
+;;;###autoload (autoload 'etaf-ui-cue-state "etaf-ui" nil nil)
+;; Return the live reactive dynamic key-cue snapshot for mounted RUNTIME, or nil.
+;;
+;; Function: etaf-ui-region-border-color (region-id &optional default-border)
+;;;###autoload (autoload 'etaf-ui-region-border-color "etaf-ui" nil nil)
+;; Return the Theme-derived border color for REGION-ID (`flash', `active' or rest).
+;;
+;; Component: etaf-key-cue (&key shortcut tone width fallback visible-p)
+;; Parameters:
+;; :shortcut — Optional display string/ref naming the key (for example "g" or "1"); default nil.
+;; :tone — Optional visual tone: `inactive', `calm' (default), `active', `flash' or `hidden'.
+;; :width — Optional integer column width; default auto-fits with minimum 3 cells.
+;; :fallback — Optional display string shown inside the same width when hidden; default nil.
+;; :visible-p — Optional boolean (default t); nil hides the key while keeping invariant width.
+;;
+;; Render a constant-width visual keycap badge with `inactive', `calm', `active',
+;; `flash' or `hidden' tone, keeping invariant geometry when hidden.
+;;
+;; Component: etaf-region-badge (&key region-id shortcut label)
+;; Parameters:
+;; :region-id — Required region `:id' symbol to track reactively.
+;; :shortcut — Optional override key string; nil reads the region's committed `:key'.
+;; :label — Optional region title displayed beside the badge; default nil.
+;;
+;; Render a reactive region corner key badge and optional LABEL for REGION-ID.
+;;
+;; Component: etaf-number-gutter (&key ref fallback width)
+;; Parameters:
+;; :ref — Required Host reference of the numbered list or menu item.
+;; :fallback — Optional string shown in the gutter when inactive; default nil (blanks).
+;; :width — Optional integer column width (minimum 2); default 2.
+;;
+;; Render a constant-width (default 2ch) viewport-relative `1'..`9' number gutter
+;; (or Layer 3 `▸' marker) for list or menu item REF without shifting text.
+;;
+;; Component: etaf-action-strip (&key ref)
+;; Parameters:
+;; :ref — Optional Host reference whose Layer 3 `:item-actions' strip is rendered when active; nil renders for whichever target currently owns Layer 3.
+;;
+;; Render the Layer 3 inline item-actions strip beneath REF when active, reusing
+;; `1'..`9' exclusively with pointer click support and an `ESC 返回' hint.
+;;
+;; Component: etaf-key-hint-bar (&key items show-regions show-numbers show-core)
+;; Parameters:
+;; :items — Optional list of `(KEY . LABEL)' pairs or `(:key K :label L)' plists appended as secondary context hints; default nil.
+;; :show-regions — Optional boolean (default t); display live region badges highlighting the active region.
+;; :show-numbers — Optional boolean (default t); display live active `1~N' quick-reach status.
+;; :show-core — Optional boolean (default t); append compact core shortcuts (`M-f', `C-c v', `?').
+;;
+;; Render a single-line reactive bottom keyboard hint bar derived from
+;; `etaf-ui-cue-state', automatically adapting across Layer 3 action mode,
+;; modal scopes and normal navigation.
+;;
+;; Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant number-item key-cue cue-fallback)
 ;; Parameters:
 ;; :label — Display value/ref/computed; default nil (empty). Supply a useful name.
 ;; :on-press — Optional function (); default nil. Called on activation.
@@ -116,6 +170,9 @@
 ;; :help-echo, :hover-content, :hover-group — Optional Host help/hover capabilities; default nil.
 ;; :pointer — Optional Host pointer; nil uses arrow when enabled.
 ;; :use — Optional ETAF Behavior composition; default nil.
+;; :number-item — Optional boolean/plist opting the button into active-region `1'..`9' reuse; default nil.
+;; :key-cue — Optional shortcut string displayed in the button's invariant leading cue slot; default nil.
+;; :cue-fallback — Optional resting icon/glyph occupying the leading cue slot when inactive; default nil.
 ;;
 ;; Render a standard pressable Button with a committed callback.
 ;;
@@ -699,13 +756,14 @@
 ;;
 ;; Render a controlled binary switch with Checkbox's ownership contract.
 ;;
-;; Component: etaf-segmented (&key value options on-change disabled bind)
+;; Component: etaf-segmented (&key value options on-change disabled bind numbered)
 ;; Parameters:
 ;; :value — Scalar/ref/computed; default nil. Nil or a key in :options.
 ;; :options — Required nonempty alist (value . label); unique scalar keys and unique nonempty string labels.
 ;; :on-change — Optional function (chosen-value); default nil. Caller stores the selection.
 ;; :disabled — Optional flag; default nil. Disable every segment.
 ;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
+;; :numbered — Optional boolean; default nil. Opt each option into active-region `1'..`9' reuse.
 ;;
 ;; Render a compact mutually-exclusive selector from an options alist.
 ;;
@@ -783,53 +841,62 @@
 ;; together with the visible control after a successful render.
 ;; Use inside (etaf-view (etaf-pagination ...)); keyword arguments are component props.
 ;;
-;; Component: etaf-panel (&key title variant)
+;; Component: etaf-panel (&key title variant region-id region-key)
 ;; Parameters:
 ;; :title — Optional display value/ref/computed; default nil (no title row).
 ;; :variant — Optional style symbol; nil uses default; flat omits background and border. Other names add a class only.
+;; :region-id — Optional region `:id' symbol enabling reactive region badge and active/flash border; default nil.
+;; :region-key — Optional override key string for the region badge; default nil.
 ;;
 ;; Render a titled Panel with named header and default slots.
 ;; Panel supplies a header slot; Card instead supplies a description prop.
 ;; Use inside (etaf-view (etaf-panel ...)); keyword arguments are component props.
 
 
-;; Component: etaf-drop-zone (&key side label ratio cols rows accent width ref)
+;; Component: etaf-drop-zone (&key side lines cols rows label ratio accent ref)
 ;; Parameters:
-;; :side — nil, `top', `bottom', `left', `right' or `center'.
-;; :label — Optional string naming the dragged thing.
-;; :ratio — Share of the pane the preview takes; default 0.5.
-;; :cols, :rows — The pane's cell size, so the preview frame is exact.
-;; :accent — Optional colour for the preview; default the warning ink.
-;; :width — Host length; default `stretch'.
-;; :ref — Optional Host reference.
+;; :side — nil, `top', `bottom', `left', `right' or `center'; default nil (paint :lines plainly).
+;; :lines — Required list of strings holding the pane's text lines.
+;; :cols, :rows — Required positive integer cell width and row count of the pane.
+;; :label — Optional string naming the dragged thing; default nil.
+;; :ratio — Number between 0 and 1 giving the preview's share of the pane; default 0.5.
+;; :accent — Optional colour string overriding the preview ink; default the warning ink.
+;; :ref — Optional Host reference; default nil.
 ;;
-;; Render a pane with a drop preview on SIDE. The default slot is the pane
-;; body; with SIDE nil it is painted unchanged. The preview occupies exactly
-;; the half a release would take and names the dragged thing, so nothing
-;; moves again when the pointer lets go.
+;; Render LINES as a pane with a drop preview on SIDE.  With SIDE nil the
+;; lines are painted unchanged.  The preview occupies RATIO of the pane,
+;; names LABEL on its dashed rule and keeps the pane's own text inside it,
+;; so nothing moves again when the pointer lets go.
 
-;; Component: etaf-edge-panel (&key title status variant focus width ref)
+;; Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref region-id region-key)
 ;; Parameters:
 ;; :title — Optional string; default nil. Painted in the first row, on the rule.
 ;; :status — Optional string; default nil. Painted at the right end of that rule.
 ;; :variant — `default' or `flat'; default `default'. Flat keeps the rule but no surface.
 ;; :focus — Optional boolean; default nil. The accent colour paints the rule.
+;; :accent — Optional colour string; default nil. Paints the rule and title in one colour.
+;; :background — Optional colour string; default nil. Overrides the panel surface when `:variant' is not `flat'.
 ;; :width — Host length; default `stretch'.
+;; :margin-top — Optional Host length; default nil. Top margin above the panel.
 ;; :ref — Optional Host reference; default nil.
+;; :region-id — Optional region `:id' symbol enabling reactive region badge and active/flash rule color; default nil.
+;; :region-key — Optional override key string for the region badge; default nil.
 ;;
 ;; Render a panel whose title sits on its top rule, so the frame spends no row
 ;; on a header. The default slot is the body under the title row.
 
-;; Component: etaf-edge-tabs (&key items active on-change width ref)
+;; Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
 ;; Parameters:
 ;; :items — List of plists with unique :key and string :label.
 ;; :active — Required key present in :items.
 ;; :on-change — Function (key), called when a tab is pressed or activated.
+;; :accent — Optional colour string; default nil. Overrides the frame rule and active tab fill.
 ;; :width — Host length; default `stretch'.
+;; :margin-top — Optional Host length; default nil. Top margin above the panel.
 ;; :ref — Optional Host reference; default nil.
 ;;
 ;; Render tabs set into the panel's top rule, with the body in the default
-;; slot. The chosen tab takes the accent ink and the raised surface.
+;; slot. The chosen tab takes the accent fill and legible ink.
 
 ;; Component: etaf-underline-field (&key label value placeholder focus width ref)
 ;; Parameters:
@@ -1020,7 +1087,7 @@
 ;; rendered divider so callers can focus or address it.
 ;; Use (etaf-view (etaf-pane-resizer :size width :on-change #'set-width)).
 ;;
-;; Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
+;; Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p numbered)
 ;; Parameters:
 ;; :columns — Column plist list; default nil (no columns). Unique non-nil symbol/integer/string :key, optional :label, :width and pure :cell (row) returning View content. Width defaults to max-content; integers count columns and (fr N) shares remaining space.
 ;; :rows — List of caller-owned rows; default nil (empty). Fields use column keys when :cell is absent.
@@ -1028,6 +1095,7 @@
 ;; :row-ref — Optional pure function (row) returning a distinct Host reference; default nil (instance-local).
 ;; :on-row-press — Optional function (row); default nil (no row activation).
 ;; :row-selected-p — Optional pure function (row) returning a selection flag; default nil (unselected).
+;; :numbered — Optional boolean; default nil. Opt interactive rows into active-region `1'..`9' reuse with aligned gutters.
 ;;
 ;; Render ordinary ROWS as a presentational Table.
 ;;
@@ -1374,11 +1442,14 @@
 ;; an initials box with the initials on its (upper) middle line. Round images
 ;; are cached by source and cell size; pass `equal'-stable sources.
 ;;
-;; Component: etaf-timeline (&key items)
+;; Component: etaf-timeline (&key items list-style start)
 ;; Parameters:
-;; :items — Required nonempty list of plists with :title, :content and optional :status. Display values use Label semantics; absent status displays "Update". Caller supplies chronological order.
+;; :items — Required nonempty list of plists with :title, :content (string or zero-argument View function), and optional :time and :status (symbol or plist with :text and :variant). Omitting :status renders no badge. Caller supplies chronological order.
+;; :list-style — `bullet', `decimal' or `none'; default `bullet'. Picks the leading marker on each title row.
+;; :start — Non-negative integer; default 1. Starting number when :list-style is `decimal'.
 ;;
-;; Render chronological item plists containing :title, :content and :status.
+;; Render chronological item plists with marker, title and optional status badge
+;; on the title row, content below the title, and optional time below the content.
 ;;
 ;; Component: etaf-tag (&key text variant closable on-close)
 ;; Parameters:
@@ -1427,16 +1498,19 @@
 ;; dash is a path, so all four states share one metric and a column of marks
 ;; never shifts.  Without SVG the mark falls back to two cells of text.
 ;;
-;; Component: etaf-steps (&key items current on-change)
+;; Component: etaf-steps (&key items current on-change orientation start list-style)
 ;; Parameters:
-;; :items — Required nonempty list of plists with unique scalar :key and unique nonempty string :label.
-;; :current — Required key/ref/computed present in :items. Marks the current step.
-;; :on-change — Optional function (key); default nil. Requests a step; does not own workflow validation or content.
+;; :items — Required nonempty list of plists with unique scalar :key, unique nonempty string :label, and optional :content (string or zero-argument View function for vertical steps).
+;; :current — Key/ref/computed present in :items; required when :orientation is `horizontal', ignored when `vertical'. Marks the current step.
+;; :on-change — Optional function (key); default nil. Requests a step in `horizontal' orientation; ignored when `vertical'.
+;; :orientation — `horizontal' or `vertical'; default `horizontal'. Horizontal renders interactive step buttons; vertical renders a static step list.
+;; :start — Non-negative integer; default 1. Starting index for `vertical' steps when :list-style is `decimal'.
+;; :list-style — `decimal', `bullet' or `none'; default `decimal'. Leading marker for `vertical' steps.
 ;;
-;; Render ordered step buttons. ITEMS contain :key and :label; CURRENT and the
-;; callback are controlled by the caller.
-;; Keys and nonempty labels must be unique; CURRENT is a value/ref/computed
-;; containing one of the keys. ON-CHANGE is optional and receives a selected key.
+;; Render ordered steps as a horizontal interactive stepper strip or a static
+;; vertical numbered/bulleted list.  In `horizontal' orientation, CURRENT is
+;; required and controlled by the caller, and ON-CHANGE receives a selected key.
+;; In `vertical' orientation, CURRENT and ON-CHANGE are ignored.
 ;;
 ;; Component: etaf-list (&key items on-select checkbox selected)
 ;; Parameters:
@@ -1496,12 +1570,14 @@
 ;; last accepted value and submitting rejects an invalid date with a readable
 ;; error instead of writing it.
 ;;
-;; Component: etaf-tree (&key items expanded on-toggle on-select)
+;; Component: etaf-tree (&key items expanded on-toggle on-select lines numbered)
 ;; Parameters:
 ;; :items — Required nonempty list of nested plists with unique :key, nonempty string :label and optional :children lists.
 ;; :expanded — List/ref/computed; default nil (all branches closed). Contains expanded keys.
 ;; :on-toggle — Optional function (next-expanded-keys); default nil. Receives the whole next list, not just the branch key.
 ;; :on-select — Optional function (leaf-key); default nil. Branch activation requests expansion instead of selection.
+;; :lines — Optional boolean; default nil. Draw box-drawing tree guides.
+;; :numbered — Optional boolean; default nil. Opt interactive rows into active-region `1'..`9' reuse.
 ;;
 ;; Render nested items with caller-owned expanded keys and selection callbacks.
 ;; Right opens and Left closes the focused branch through ON-TOGGLE.
@@ -1555,13 +1631,14 @@
 ;; button request ON-CLOSE.  The component sends no request and asks for no
 ;; credentials; mount it as the application shell's last child.
 ;;
-;; Component: etaf-tabs (&key items active on-change variant framed)
+;; Component: etaf-tabs (&key items active on-change variant framed numbered)
 ;; Parameters:
 ;; :items — Required nonempty plist list; unique scalar :key and nonempty unique :label; optional scalar :count and symbol :ref.
 ;; :active — Required key/ref/computed present in :items. Selected tab.
 ;; :on-change — Required function (key). Caller updates selection and content.
 ;; :variant — Optional style name; default underline. Adds a class; selection paint is shared across variants.
 ;; :framed — Optional boolean; default t. The strip draws its own outer frame; nil leaves every outer edge to a surrounding panel and keeps only the dividers.
+;; :numbered — Optional boolean; default nil. Opt each tab into active-region `1'..`9' reuse with a constant-width gutter.
 ;;
 ;; The strip is one Tab stop, entered at the selected tab; Left/Right move focus inside it and RET selects.  At either end the key is consumed.
 ;;
@@ -1570,12 +1647,13 @@
 ;; name.  ON-CHANGE receives the selected key; content can be composed with
 ;; ordinary conditional Views.
 ;;
-;; Component: etaf-accordion (&key items open on-toggle multiple)
+;; Component: etaf-accordion (&key items open on-toggle multiple numbered)
 ;; Parameters:
 ;; :items — Plist list; default nil (empty). Unique non-nil :key and unique nonempty :label; :content is a string or pure function () returning a View. An optional symbol :ref gives that row a stable Host ref, so a repaint around the accordion updates the row in place.
 ;; :open — List of item keys/ref/computed; default nil (all closed). At most one key when :multiple is nil.
 ;; :on-toggle — Required function (next-open-keys), not (key). Caller stores the complete next list.
 ;; :multiple — Boolean; default t. Allow several expanded sections.
+;; :numbered — Optional boolean; default nil. Opt each disclosure header into active-region `1'..`9' reuse.
 ;;
 ;; Render controlled disclosure sections. Items contain :key, :label and
 ;; string or zero-argument function :content. OPEN is a list of expanded keys.
@@ -1963,6 +2041,7 @@ Native-compiled entries live in `eln-cache', so their location says
 nothing about where the package directory is.")
 
 (require 'etaf-ui-host-theme)
+(require 'etaf-ui-cues)
 (require 'etaf-ui-basic)
 (require 'etaf-ui-drop)
 (require 'etaf-ui-edge)
@@ -1992,14 +2071,40 @@ nothing about where the package directory is.")
 (require 'etaf-ui-window)
 (require 'etaf-ui-egfx)
 
-;; Absolute files: an installed archive must not depend on the package root
-;; being on `load-path', which some hosts do not add.
-(autoload 'etaf-ui-surfaces-open
-  (expand-file-name "examples/etaf-ui-surfaces" etaf-ui--root) nil t)
-(autoload 'etaf-ui-gallery-open
-  (expand-file-name "examples/etaf-ui-gallery" etaf-ui--root) nil t)
-(autoload 'etaf-ui-window-resize-open
-  (expand-file-name "examples/etaf-ui-window-resize" etaf-ui--root) nil t)
+;; Lazy-loading wrappers instead of nested `autoload' forms: package.el already
+;; registers single-hop autoloads pointing at "etaf-ui", and `call-interactively'
+;; rejects a second autoload returned after loading the first.  Absolute paths
+;; under `etaf-ui--root' also work when the package root is not on `load-path'.
+(defun etaf-ui--load-example (rel-path sym)
+  "Load example REL-PATH under `etaf-ui--root' and verify SYM is redefined."
+  (let ((before (symbol-function sym)))
+    (load (expand-file-name rel-path etaf-ui--root) nil t)
+    (when (eq (symbol-function sym) before)
+      (error "%s did not redefine %s" rel-path sym))))
+
+(defun etaf-ui-surfaces-open ()
+  "Mount the floating component example in *ETAF UI Surfaces*."
+  (interactive)
+  (etaf-ui--load-example "examples/etaf-ui-surfaces" #'etaf-ui-surfaces-open)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-ui-surfaces-open)
+    (etaf-ui-surfaces-open)))
+
+(defun etaf-ui-gallery-open (&optional buffer-or-name)
+  "Open the complete component Gallery in BUFFER-OR-NAME."
+  (interactive)
+  (etaf-ui--load-example "examples/etaf-ui-gallery" #'etaf-ui-gallery-open)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-ui-gallery-open)
+    (etaf-ui-gallery-open buffer-or-name)))
+
+(defun etaf-ui-window-resize-open (&optional buffer-or-name)
+  "Open a controlled catalog window in BUFFER-OR-NAME."
+  (interactive)
+  (etaf-ui--load-example "examples/etaf-ui-window-resize" #'etaf-ui-window-resize-open)
+  (if (called-interactively-p 'interactive)
+      (call-interactively #'etaf-ui-window-resize-open)
+    (etaf-ui-window-resize-open buffer-or-name)))
 
 (provide 'etaf-ui)
 ;;; etaf-ui.el ends here

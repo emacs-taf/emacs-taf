@@ -1630,5 +1630,147 @@ card layouts at narrow widths continue dispatching `table-image'."
       (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
       (when (get-buffer buf) (kill-buffer buf)))))
 
+(defface etaf-doc-markdown-test--derived-str-face
+  '((t :inherit font-lock-string-face))
+  "Derived test face inheriting from `font-lock-string-face'.")
+
+(ert-deftest etaf-doc-highlight-inherits-role-and-keeps-wcag-contrast ()
+  "Derived mode faces inherit semantic roles and code tokens meet WCAG AA contrast.
+Through the public `etaf-doc-highlight-code' and `etaf-doc-markdown-view-blocks'
+interfaces, a custom face inheriting from a font-lock face resolves its semantic
+role, and highlighted code tokens rendered across light, sepia and dark code
+surfaces maintain at least 4.5:1 contrast."
+  ;; 1. Verify `:inherit' chain role resolution through public `etaf-doc-highlight-code'.
+  (let ((mode-sym 'etaf-doc-markdown-test--derived-mode))
+    (unwind-protect
+        (progn
+          (fset mode-sym
+                (lambda ()
+                  (setq major-mode mode-sym
+                        font-lock-defaults
+                        '((("MAGIC_STR" . 'etaf-doc-markdown-test--derived-str-face)) t))))
+          (let* ((etaf-doc-highlight-languages
+                  (cons (cons "etaf-derived-demo" mode-sym) etaf-doc-highlight-languages))
+                 (runs (etaf-doc-highlight-code "etaf-derived-demo" "x MAGIC_STR y"))
+                 (match (cl-find-if (lambda (r) (equal (plist-get r :text) "MAGIC_STR")) runs)))
+            (should match)
+            (should (eq (plist-get (plist-get match :props) :role) 'string))))
+      (when-let* ((tmp (get-buffer (format " *etaf-ui-md-hl-%s*" mode-sym))))
+        (kill-buffer tmp))
+      (fmakunbound mode-sym)))
+  ;; 2. Verify rendered token colors meet WCAG AA (>= 4.5:1) on light, sepia and dark panels.
+  (let* ((code-md (concat
+                   "```elisp\n"
+                   ";; comment text\n"
+                   "(defun demo-fn (arg)\n"
+                   "  \"doc string\"\n"
+                   "  (let ((x \"lit\"))\n"
+                   "    (when (null arg) (error \"warn\"))\n"
+                   "    (+ 42 x)))\n"
+                   "```\n"))
+         (surfaces
+          (list
+           (cons "#f6f8fa" etaf-doc-markdown-test--palette)
+           (cons "#fbf5e8"
+                 (cons '(:panel . "#fbf5e8")
+                       (cons '(:code-bg . "#fbf5e8")
+                             (cl-remove-if (lambda (p) (memq (car p) '(:panel :code-bg)))
+                                           etaf-doc-markdown-test--palette))))
+           (cons "#212328"
+                 '((:ink . "#e6edf3") (:muted . "#9198a1") (:faint . "#6e7681")
+                   (:accent . "#4493f8") (:accent-soft . "#152c4d") (:border . "#303338")
+                   (:panel . "#212328") (:code-bg . "#212328") (:panel2 . "#282b31")
+                   (:quote-bar . "#303338") (:quote-bg . "#1d2026")
+                   (:table-header . "#212328") (:table-stripe . "#1c1f24")
+                   (:heading . "#e6edf3") (:heading-rule . "#303338")
+                   (:ok . "#3fb950") (:ok-soft . "#12261e") (:warn . "#d29922")
+                   (:warn-soft . "#2b2111") (:danger . "#f85149") (:danger-soft . "#311618")
+                   (:important . "#a371f7") (:important-soft . "#251a3a"))))))
+    (dolist (entry surfaces)
+      (let* ((bg (car entry))
+             (pal (cdr entry))
+             (doc (etaf-doc-markdown-parse code-md))
+             (views (etaf-doc-markdown-view-blocks
+                     (plist-get doc :children)
+                     (list :palette pal :features (plist-get doc :features))))
+             (buf (format " *etaf-doc-wcag-%s*" (cl-gensym))))
+        (unwind-protect
+            (progn
+              (etaf-mount buf (etaf-node 'column (list :width '(ch 72)) views))
+              (with-current-buffer buf
+                (dolist (needle '(";; comment text" "defun" "demo-fn" "\"lit\"" "42"))
+                  (goto-char (point-min))
+                  (should (search-forward needle nil t))
+                  (let* ((pos (match-beginning 0))
+                         (face (get-text-property pos 'face))
+                         (fg (cond
+                              ((and (listp face) (plist-get face :foreground)))
+                              ((and (listp face)
+                                    (cl-some (lambda (f) (and (listp f) (plist-get f :foreground)))
+                                             face)))
+                              (t nil))))
+                    (should (stringp fg))
+                    (should (>= (etaf-ui-color-contrast fg bg) 4.5))))))
+          (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+          (when (get-buffer buf) (kill-buffer buf)))))))
+
+(ert-deftest etaf-doc-highlight-normalizes-faces-and-falls-back-from-empty-ts ()
+  "Anonymous face plists, batch RGB normalization, empty TS-mode fallback, and lossless text.
+Through public `etaf-doc-highlight-code', anonymous face plists and legacy
+`(foreground-color . NAME)' pairs preserve 24-bit RGB and weight in batch mode,
+an empty `*-ts-mode' without a parser falls back to the built-in lexer, dirty
+input properties do not leak, and concatenated run texts equal the source."
+  ;; 1. Anonymous plist + legacy cons + named color 24-bit normalization + dirty input props.
+  (let ((mode-sym 'etaf-doc-markdown-test--anon-face-mode))
+    (unwind-protect
+        (progn
+          (fset mode-sym
+                (lambda ()
+                  (setq major-mode mode-sym
+                        font-lock-defaults
+                        '((("ANON_TOK" 0 '(:foreground "RoyalBlue" :weight bold))
+                           ("LEGACY_TOK" 0 '(foreground-color . "firebrick")))
+                          t))))
+          (let* ((etaf-doc-highlight-languages
+                  (cons (cons "etaf-anon-demo" mode-sym) etaf-doc-highlight-languages))
+                 (src (propertize "a ANON_TOK b LEGACY_TOK c" 'face 'error))
+                 (runs (etaf-doc-highlight-code "etaf-anon-demo" src))
+                 (anon (cl-find-if (lambda (r) (equal (plist-get r :text) "ANON_TOK")) runs))
+                 (legacy (cl-find-if (lambda (r) (equal (plist-get r :text) "LEGACY_TOK")) runs)))
+            (should (equal (mapconcat (lambda (r) (plist-get r :text)) runs "")
+                           (substring-no-properties src)))
+            (should anon)
+            (should (equal (plist-get (plist-get anon :props) :color) "#4169e1"))
+            (should (eq (plist-get (plist-get anon :props) :font-weight) 'bold))
+            (should legacy)
+            (should (equal (plist-get (plist-get legacy :props) :color) "#b22222"))))
+      (when-let* ((tmp (get-buffer (format " *etaf-ui-md-hl-%s*" mode-sym))))
+        (kill-buffer tmp))
+      (fmakunbound mode-sym)))
+  ;; 2. Classic mode remapped to a parser-less `*-ts-mode' falls back to built-in lexer.
+  (let ((fake-classic 'etaf-doc-markdown-test--fake-rust-mode))
+    (unwind-protect
+        (progn
+          ;; Simulate `major-mode-remap-alist' turning a classic mode into an empty
+          ;; `*-ts-mode' without any Tree-sitter parser installed.
+          (fset fake-classic
+                (lambda ()
+                  (setq major-mode 'etaf-doc-markdown-test--empty-rust-ts-mode)))
+          (let* ((etaf-doc-highlight-languages
+                  (cons (cons "rust" fake-classic)
+                        (cl-remove-if (lambda (e) (equal (car e) "rust"))
+                                      etaf-doc-highlight-languages)))
+                 (src "fn main() { let x = 42; }\n")
+                 (runs (etaf-doc-highlight-code "rust" src)))
+            (should runs)
+            (should (equal (mapconcat (lambda (r) (plist-get r :text)) runs "") src))
+            (should (cl-some (lambda (r)
+                               (and (equal (plist-get r :text) "fn")
+                                    (eq (plist-get (plist-get r :props) :role) 'keyword)))
+                             runs))))
+      (when-let* ((tmp (get-buffer (format " *etaf-ui-md-hl-%s*" fake-classic))))
+        (kill-buffer tmp))
+      (fmakunbound fake-classic))))
+
 (provide 'etaf-doc-markdown-tests)
 ;;; etaf-doc-markdown-tests.el ends here

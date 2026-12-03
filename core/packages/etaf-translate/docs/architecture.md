@@ -46,6 +46,6 @@ Modules form a strict acyclic graph:
 
 1. **Authoritative source untouched**: Application refs, Component state and Host source text are never mutated; disabling restores the exact original display in one flush.
 2. **No hook feedback loops**: Presentation flushes never trigger `etaf-runtime-after-commit-functions`.
-3. **Mode-line and theme respect**: The Mode-line indicator is attached via a buffer-local `minor-mode-alist` entry without clearing `mode-line-format`, overriding faces, or adding interactive commands; all UI surfaces and companion styles derive colors from the active theme and never shrink `:font-size`.
+3. **Mode-line and theme respect**: The Mode-line indicator is delegated to `etaf-ext`'s unified badge mechanism (`:badge #'etaf-translate--ext-badge` and `etaf-ext-refresh-badge`) without clearing `mode-line-format`, overriding faces, or adding interactive commands; all UI surfaces and companion styles derive colors from the active theme and never shrink `:font-size`.
 4. **Graceful degradation**: Missing SQLite falls back to L1 memory; missing `posframe` or non-graphical frames fall back to a native ETAF side window; malformed engine tags never drop text; failed units isolate a retry affordance without blocking sibling paragraphs.
 5. **Zero-cost idle**: When no session is active and no registered rule sets `:auto-translate t`, Runtime mounts and commits short-circuit in O(1) without allocating policy plists or scanning trees.

@@ -11,7 +11,7 @@
 - Multi-owner coexistence over ETAF's Host presentation buckets and named root overlays: text decorations, stacked companions, overlays, and key layers compose by priority and tear down cleanly without residue.
 - Per-extension isolated SQLite WAL key-value storage with automatic in-memory fallback when SQLite is unavailable or `etaf-ext-storage-file` is nil.
 - Shared commit-revision Host tree snapshot caching, per-extension debouncing, theme-change dispatch, public theme token derivation (`etaf-ext-theme`), error logging, automatic circuit-breaker suspension, and per-page Pure Mode (`etaf-ext-pure-mode-toggle`).
-- Conflict-free command-first keybinding system: extensions declare `:prefix-hint` and `:subkey` (plus optional `:suggested-key`), unified under `etaf-ext-key-prefix` (`C-c C-e` / `etaf-ext-dispatch`) and fuzzy `etaf-ext-command-palette`, protected by a global/minor-mode/app conflict firewall and SQLite-persisted user overrides (`etaf-ext-set-key`).
+- Conflict-free command-first keybinding system: extensions declare `:prefix-hint` and `:subkey` (plus optional `:suggested-key`), unified under `etaf-ext-key-prefix` (`C-c C-e` / `etaf-ext-dispatch`) and ETAF's unified command palette (`etaf-palette` via `etaf-palette-providers`), protected by a global/minor-mode/app conflict firewall and SQLite-persisted user overrides (`etaf-ext-set-key`).
 - Interactive responsive Extension Manager (`M-x etaf-ext-manage`) preserving the user's mode-line, surfacing keybinding conflicts live, supporting in-UI rebinding, and deriving all colors from the active Emacs theme.
 
 ## Ecosystem Extensions
@@ -24,7 +24,7 @@
 ## Prerequisites
 
 - Emacs 29.1 or newer (native SQLite recommended for persistent storage).
-- `ecss`, `ekp`, `ebox`, `etaf` (>= 0.3.6), `etaf-ui` (>= 0.3.4), and `etaf-posframe` (>= 0.3.0) on `load-path`.
+- `ecss`, `ekp`, `ebox`, `etaf` (>= 0.3.19), `etaf-ui` (>= 0.3.14), and `etaf-posframe` (>= 0.3.5) on `load-path`.
 
 ## Quick Start
 

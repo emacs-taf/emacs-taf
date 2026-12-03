@@ -80,11 +80,9 @@
         (list :kind 'list :tab 'latest :origin origin
               :category-path (match-string 1 clean)
               :category-id (string-to-number (match-string 2 clean))))
-       ((string-match "\\`/t/\\(?:[^/]+/\\)?\\([0-9]+\\)\\(?:/\\([0-9]+\\)\\)?\\'" clean)
+       ((string-match "\\`/t/\\(?:[^/]+/\\)?\\([0-9]+\\)\\(?:/[0-9]+\\)?\\'" clean)
         (list :kind 'thread :origin origin
-              :topic-id (string-to-number (match-string 1 clean))
-              :post-number (and (match-string 2 clean)
-                                (string-to-number (match-string 2 clean)))))
+              :topic-id (string-to-number (match-string 1 clean))))
        ((equal clean "/search")
         (let* ((params (url-parse-query-string query))
                (q (car (cdr (assoc "q" params)))))
@@ -365,7 +363,7 @@
         (if (string-suffix-p ".json" abs) abs (concat abs ".json"))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; View rendering: Two-Pane Forum & Airy Topic List (v3)
+;;; View rendering: Two-Pane Forum & Airy Topic List
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-web-discourse--render-topic-row (topic idx selected-p narrow navigate)
@@ -399,10 +397,12 @@
                     (mapconcat (lambda (tg) (format "#%s" tg))
                                (seq-take tags 3) " ")))
          (url (plist-get topic :url))
+         (row-ref (intern (format "discourse-topic-%d" idx)))
          (row-props
           (append
            (list :key (format "topic-%S-%d" (plist-get topic :id) idx)
-                 :ref (intern (format "discourse-topic-%d" idx))
+                 :ref row-ref
+                 :number-item t
                  :width 'stretch
                  :padding-top '(lh 0.5)
                  :padding-bottom '(lh 0.5)
@@ -450,6 +450,7 @@
       (etaf-node
        'flex (append row-props (list :align-items 'center :column-gap '(ch 2)))
        (list
+        (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
         (etaf-node
          'column (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 26)
                        :item-gap '(lh 0))
@@ -594,7 +595,7 @@ align along one vertical axis."
             :aria-label label
             :help-echo label
             :on-press on-press)
-      (when ref (list :ref ref))
+      (when ref (list :ref ref :number-item t))
       (if active-p
           (list :background-color sel-bg
                 :border-left accent-bar
@@ -603,6 +604,7 @@ align along one vertical axis."
      (delq
       nil
       (list
+       (when ref (etaf-node 'etaf-number-gutter (list :ref ref :width 2) nil))
        (etaf-node 'box (list :width '(ch 2) :flex-shrink 0)
                   (list (etaf-ui-icon icon-name :set 'svg :min-width 2
                                       :color glyph-color)))
@@ -649,12 +651,16 @@ align along one vertical axis."
            'column (list :width 'stretch :item-gap '(lh 0) :focus-group 'vertical)
            (append
             (list
-             (etaf-node 'box (list :width 'stretch
-                                   :padding-left '(ch 1)
-                                   :padding-right '(ch 1)
-                                   :padding-bottom '(lh 0))
+             (etaf-node 'flex (list :width 'stretch
+                                    :align-items 'center
+                                    :justify-content 'space-between
+                                    :padding-left '(ch 1)
+                                    :padding-right '(ch 1)
+                                    :padding-bottom '(lh 0))
                         (list (etaf-node 'text (list :font-weight 'bold :color dim-tok)
-                                         (list "发现"))))
+                                         (list "发现"))
+                              (etaf-node 'etaf-region-badge
+                                         (list :region-id 'discourse-sidebar :shortcut "w") nil)))
              (etaf-web-discourse--render-nav-item
               'nav-latest 'discourse-tab-latest "最新话题"
               (and (eq tab 'latest) (null cat-id))
@@ -854,7 +860,13 @@ align along one vertical axis."
                  :overflow 'scroll
                  :role 'region
                  :tab-index 0
-                 :aria-label "论坛话题列表")
+                 :aria-label "论坛话题列表"
+                 :region (if dock-sidebar
+                             '(:id discourse-feed :label "话题列表" :key "t"
+                                   :direct t :number-mode activate
+                                   :neighbors (:left discourse-sidebar))
+                           '(:id discourse-feed :label "话题列表" :key "t"
+                                 :direct t :number-mode activate)))
            (list
             (etaf-node
              'column (list :width 'stretch :height 'auto :cross-align 'center
@@ -886,6 +898,8 @@ align along one vertical axis."
                                       :on-press on-toggle-sidebar)))
                       (unless dock-sidebar
                         (etaf-node 'text (list :color dim-tok) (list "│")))
+                      (etaf-node 'etaf-region-badge
+                                 (list :region-id 'discourse-feed :shortcut "t") nil)
                       (etaf-node 'text (list :font-weight 'bold :color fg-tok)
                                  (list heading))
                       (unless (eq tab 'categories)
@@ -1012,7 +1026,10 @@ align along one vertical axis."
                         :flex-shrink 0
                         :height 'stretch
                         :min-height '(lh 0)
-                        :overflow 'hidden)
+                        :overflow 'hidden
+                        :region '(:id discourse-sidebar :label "论坛导航" :key "w"
+                                      :direct t :number-mode activate
+                                      :neighbors (:right discourse-feed)))
             (list (etaf-web-discourse--render-nav-panel st sidebar-cols nil))))
          (when dock-sidebar
            (etaf-node
@@ -1038,7 +1055,7 @@ align along one vertical axis."
         (expr (etaf-web-discourse--render-nav-panel st 26 t))))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; View rendering: Editorial Stream Thread View (v3)
+;;; View rendering: Editorial Stream Thread View
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-web-discourse--compile-post-entry (post origin &optional rewriter)
@@ -1488,7 +1505,6 @@ remote image URLs for asynchronous background download."
                                 (if (string-empty-p q) (plist-get st :category-path) nil)
                                 q))))
       (plist-put st :on-more #'load-more)
-      (plist-put st :select-delta #'select-delta)
       ;; Kick off categories + initial list in parallel.
       (track
        (etaf-web-discourse--ensure-categories

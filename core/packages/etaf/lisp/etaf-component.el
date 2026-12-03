@@ -31,9 +31,6 @@
   "Instance-owned lexical values."
   values)
 
-(defvar etaf--raw-slot-read-p nil
-  "Set while a Component render uses public raw slot accessors.")
-
 (defvar etaf--component-phase nil
   "Dynamic Component phase, either `setup', `render', or nil.")
 
@@ -85,12 +82,6 @@
            "Component prop %S is reserved by the View grammar" name))
         (push name prop-names)))
     (nreverse prop-names)))
-
-(defun etaf--component-prop-key (name)
-  "Return the public keyword used to pass prop NAME."
-  (if (keywordp name)
-      name
-    (intern (concat ":" (symbol-name name)))))
 
 (defun etaf-current-prop (name)
   "Return current Component prop NAME.
@@ -149,15 +140,6 @@ implicitly."
     (setf (etaf--component-spec-styles spec) styles)
     styles))
 
-(defun etaf-component-styles (name)
-  "Return the current static style form for Component NAME."
-  (let ((spec (and (boundp 'etaf--view-registry)
-                   (gethash name etaf--view-registry))))
-    (unless (and (symbolp name) (etaf--component-spec-p spec))
-      (etaf--component-definition-error
-       "Unknown ETAF Component: %S" name))
-    (etaf--component-spec-styles spec)))
-
 ;;;###autoload
 (defun etaf-component-redefine-run (function)
   "Run FUNCTION while allowing intentional Component redefinition.
@@ -201,7 +183,6 @@ or refresh its captured values, even when its source text is unchanged."
   (unless (eq etaf--component-phase 'render)
     (etaf--component-definition-error
      "Slots are available only during Component view/render"))
-  (setq etaf--raw-slot-read-p t)
   (mapcar (lambda (entry)
             (cons (car entry)
                   (etaf--slot-composable-children (car entry) (cdr entry))))
@@ -212,7 +193,6 @@ or refresh its captured values, even when its source text is unchanged."
   (unless (eq etaf--component-phase 'render)
     (etaf--component-definition-error
      "Slots are available only during Component view/render"))
-  (setq etaf--raw-slot-read-p t)
   (let ((entry (assq name (etaf--current-slot-entries))))
     (if entry
         (etaf--slot-composable-children name (cdr entry))

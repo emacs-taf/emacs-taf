@@ -13,11 +13,10 @@
 ;; Load it in a graphical Emacs with the reader and its providers on
 ;; `load-path', then:
 ;;
-;;   (etaf-rss-gui-open "150x42")   ; mount the reader at a frame size
-;;   (etaf-rss-gui-status)          ; one-line state for logging
-;;   (etaf-rss-gui-keys "jj n RET") ; real keys through the command loop
-;;   (etaf-rss-gui-scroll "SPC")    ; keys, then report reading progress
-;;   (etaf-rss-gui-check)           ; layout invariants; nil when healthy
+;;   (etaf-rss-gui-open "150x42")      ; mount the reader at a frame size
+;;   (etaf-rss-gui-status)             ; one-line state for logging
+;;   (etaf-rss-gui-keys "n p RET SPC") ; real keys through the command loop
+;;   (etaf-rss-gui-check)              ; layout invariants; nil when healthy
 ;;
 ;; The client is scripted, so the probe paints a full reader without a
 ;; network or a stored account.  Nothing here is part of the package's public

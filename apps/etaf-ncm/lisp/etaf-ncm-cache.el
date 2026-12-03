@@ -67,13 +67,13 @@ returns nil so the caller keeps working without a cache."
   "Store PAYLOAD with validating DETAIL under KEY in CACHE.
 A failure leaves the cache unchanged and returns nil."
   (when (etaf-ncm-cache-p cache)
-    (condition-case nil
-        (funcall (plist-get cache :mutate) 'upsert
-                 (list :key key
-                       :payload (or payload "")
-                       :detail (or detail "")
-                       :at (format-time-string "%FT%T%z")))
-      (error nil))))
+    (let ((outcome (funcall (plist-get cache :mutate) 'upsert
+                            (list :key key
+                                  :payload (or payload "")
+                                  :detail (or detail "")
+                                  :at (format-time-string "%FT%T%z")))))
+      (when (eq (plist-get outcome :certainty) 'committed)
+        (plist-get outcome :result)))))
 
 (defun etaf-ncm-cache-lyric (cache song-id)
   "Return SONG-ID's cached lyric as (:lyric LYRIC :trans TRANS), or nil.

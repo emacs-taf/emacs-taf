@@ -302,7 +302,7 @@ yet, lazily load `etaf-posframe' if available on `load-path'."
            (etaf-portal-host 'child-frame))
       (when (and etaf-ui-modal-use-child-frame
                  (not noninteractive)
-                 (display-graphic-p)
+                 (plist-get (etaf-display-capabilities) :child-frame)
                  (locate-library "etaf-posframe"))
         (ignore-errors (load "etaf-posframe" t t))
         (or (and (functionp etaf-ui-modal-host-function)
@@ -316,7 +316,7 @@ yet, lazily load `etaf-posframe' if available on `load-path'."
        etaf-ui-modal-use-child-frame
        (functionp (etaf-ui--modal-host-fn))
        (not noninteractive)
-       (display-graphic-p)))
+       (plist-get (etaf-display-capabilities) :child-frame)))
 
 (etaf-define-component etaf-ui--open-surface
     (&key anchor (placement 'bottom-start) side (width '(ch 32)) height
@@ -694,7 +694,8 @@ keyboard commands and direction handler, not the backdrop's."
                            (append (etaf-current-slot 'footer)
                                    (when close-label
                                      (list (etaf-node 'etaf-button
-                                                      (list :label close-label :variant 'secondary :on-press on-close)
+                                                      (list :label close-label :variant 'secondary
+                                                            :number-item t :on-press on-close)
                                                       nil)))))))))
 
 (etaf-define-component etaf-tooltip
@@ -740,21 +741,25 @@ the message's semantic color. Anchored placement follows Popover."
                                       (etaf-node 'etaf-label
                                                  (list :text message) nil)))))))
 
-(defun etaf-ui--menu-entry (item iconic close on-select)
+(defun etaf-ui--menu-entry (item iconic close on-select &optional menu-id)
   "Return the popover row selecting ITEM after CLOSE runs.
-ICONIC rows reserve an icon cell so labels align when ITEM has no :icon."
+ICONIC rows reserve an icon cell so labels align when ITEM has no :icon.
+MENU-ID namespaces each item's `:ref' for modal 1-9 number reuse."
   (let* ((key (plist-get item :key))
          (disabled (plist-get item :disabled))
+         (item-ref (intern (format "%s-item-%s" (or menu-id "etaf-menu") key)))
          (press (lambda () (funcall close) (funcall on-select key))))
     (if (not iconic)
         (etaf-node 'etaf-button
-                   (list :key key :label (plist-get item :label)
+                   (list :key key :ref item-ref :number-item (not disabled)
+                         :label (plist-get item :label)
                          :variant 'ghost :disabled disabled :on-press press)
                    nil)
       (etaf-node
        'flex
-       (list :key key :flex-direction 'row :align-items 'center :width 'stretch
-             :column-gap '(ch 2) :padding-inline '(ch 1)
+       (list :key key :ref item-ref :number-item (not disabled)
+             :flex-direction 'row :align-items 'center :width 'stretch
+             :column-gap '(ch 1) :padding-inline '(ch 1)
              :role 'menuitem :aria-label (plist-get item :label)
              :disabled disabled :tab-index (unless disabled 0)
              :color (etaf-ui--style-token (if disabled :ui-muted-fg :ui-fg))
@@ -770,7 +775,8 @@ ICONIC rows reserve an icon cell so labels align when ITEM has no :icon."
                                                      'etaf-ui--state-hover-shift))))
              :pointer (unless disabled 'hand)
              :on-press (unless disabled press))
-       (list (if-let* ((icon (plist-get item :icon)))
+       (list (etaf-node 'etaf-number-gutter (list :ref item-ref :width 2) nil)
+             (if-let* ((icon (plist-get item :icon)))
                  (etaf-ui-icon icon :min-width 2)
                (etaf-node 'box (list :width '(ch 2)) (list "")))
              (etaf-node 'text nil (list (plist-get item :label))))))))
@@ -809,7 +815,7 @@ Items may carry an :icon shown before the label.  PLACEMENT follows
         'etaf-popover
         (list :open (and enabled (etaf-value open)) :anchor anchor :width width
               :placement placement :on-close close)
-        (mapcar (lambda (item) (etaf-ui--menu-entry item iconic close on-select))
+        (mapcar (lambda (item) (etaf-ui--menu-entry item iconic close on-select anchor))
                 items)))))))
 
 (etaf-define-component etaf-context-menu

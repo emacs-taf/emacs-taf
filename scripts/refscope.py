@@ -37,6 +37,7 @@ import sys
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import elisp_sexp
 import workspace_layout
 
 CHECK_API = Path(__file__).resolve().parent / 'check-api.py'
@@ -480,52 +481,34 @@ def run_plan(graph, impacts, assume_yes=False, jobs=1):
     return 0
 
 
-def _unquoted_call_heads(source, check_mod):
+def _unquoted_call_heads(source, _check_mod=None):
     """Return set of symbols in unquoted function/macro call position `(SYM ...)'."""
-    toks = list(check_mod._sexp_tokens(source))
-    n = len(toks)
     heads = set()
 
-    def skip_form(idx):
-        if idx >= n:
-            return n
-        kind, val = toks[idx]
-        if kind == 'punct':
-            return skip_form(idx + 1)
-        if kind == '(':
-            depth = 1
-            idx += 1
-            while idx < n and depth > 0:
-                if toks[idx][0] == '(':
-                    depth += 1
-                elif toks[idx][0] == ')':
-                    depth -= 1
-                idx += 1
-            return idx
-        return idx + 1
+    def walk(node):
+        if not isinstance(node, elisp_sexp.SexpList) or not node.items:
+            return
+        if node.kind == 'quote':
+            if elisp_sexp.atom_name(node.items[0]) in ("'", "`"):
+                return
+            for sub in node.items[1:]:
+                walk(sub)
+            return
+        if node.kind == 'list':
+            first = node.items[0]
+            if elisp_sexp.is_symbol(first):
+                head = first.value
+                if head in ('quote', 'declare-function'):
+                    return
+                heads.add(head)
+                for sub in node.items[1:]:
+                    walk(sub)
+                return
+        for sub in node.items:
+            walk(sub)
 
-    def walk(idx, end):
-        while idx < end:
-            kind, val = toks[idx]
-            if kind == 'punct' and val in ("'", "`"):
-                idx = skip_form(idx + 1)
-                continue
-            if kind == '(':
-                form_end = skip_form(idx)
-                if idx + 1 < form_end - 1 and toks[idx + 1][0] == 'atom':
-                    head = toks[idx + 1][1]
-                    if head in ('quote', 'declare-function'):
-                        idx = form_end
-                        continue
-                    heads.add(head)
-                    walk(idx + 2, form_end - 1)
-                else:
-                    walk(idx + 1, form_end - 1)
-                idx = form_end
-                continue
-            idx += 1
-
-    walk(0, n)
+    for form in elisp_sexp.parse(source):
+        walk(form)
     return heads
 
 

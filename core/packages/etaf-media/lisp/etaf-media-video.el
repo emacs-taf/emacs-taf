@@ -40,8 +40,6 @@
 
 ;; Only the image mode uses these optional native display primitives.
 (declare-function image-flush "image.c" (spec &optional frame))
-(declare-function canvas-refresh "image.c" (image &optional reload-data))
-(declare-function etaf-video-canvas-close "etaf-video-canvas" (fd))
 (declare-function font-info "font.c" (name &optional frame))
 
 (defvar etaf-video-density-ramp " .:-=+*#%@"
@@ -57,16 +55,14 @@ default affects canvases built afterwards and does not repaint a mounted one.")
 
 (defvar etaf-video-render-backend 'auto
   "Rendering backend for `etaf-video' Components.
-Supported values are `auto', `gpu', `canvas', `kitty' and `image'.
+Supported values are `auto', `gpu', `kitty' and `image'.
 `auto' (default) prefers the native hardware `gpu' video layer when `libmpv'
 and the platform GPU surface are available in a live graphical frame (giving
-browser-grade low-CPU playback without recompiling Emacs), then Emacs's
-`canvas' image type if built, and falls back to `image'; on compliant 24-bit
-text terminals `auto' uses `kitty' Unicode placeholder streaming in `image'
-mode.  `gpu' requests the native GPU layer (falling back to `image' when
-unavailable).  `canvas' draws into one Emacs canvas image in place.  `kitty'
-requests Kitty terminal graphics on text frames.  `image' forces the
-pure-Emacs image frame pipeline.")
+browser-grade low-CPU playback without recompiling Emacs), and falls back to
+`image'; on compliant 24-bit text terminals `auto' uses `kitty' Unicode
+placeholder streaming in `image' mode.  `gpu' requests the native GPU layer
+(falling back to `image' when unavailable).  `kitty' requests Kitty terminal
+graphics on text frames.  `image' forces the pure-Emacs image frame pipeline.")
 
 (defun etaf-video--ramp-table (ramp)
   "Return RAMP's byte-to-character translation table.
@@ -190,7 +186,7 @@ Keeps raw RGB24 frame transfers fast and smooth at 30 FPS in terminals.")
   "Mounted state owned by one `etaf-video' Component instance."
   handle ref cell sources runtime session applied autoplay image-scale
   image-max-width image-max-height image-last image-retired
-  canvas-spec canvas-key gpu-occluded gpu-snapshot-image
+  gpu-occluded gpu-snapshot-image
   gpu-span-rev gpu-spans gpu-occluded-cached gpu-last-visible
   kitty-stream kitty-width kitty-height)
 
@@ -217,17 +213,15 @@ GPU occlusion checks can detect any in-buffer overlay covering the canvas."
 Unlinking ring-buffer `.tif' files while the buffer still displays them causes
 Emacs to collapse each sliced video row to 1 column wide, pulling any right-hand
 sibling columns to the left until the next stream's first frame arrives."
-  (unless (eq (etaf-video--instance-effective-backend instance) 'canvas)
-    (let* ((applied (etaf-video--instance-applied instance))
-           (blank (etaf-video--blank-grid-text (plist-get applied :columns)
-                                               (plist-get applied :rows)
-                                               owner))
-           (runtime (etaf-video--instance-runtime instance)))
-      (setcar (etaf-video--instance-cell instance) blank)
-      (when (and runtime (etaf-runtime-mounted-p runtime))
-        (ignore-errors
-          (etaf-runtime-update-host-content
-           runtime (etaf-video--instance-ref instance) blank))))))
+  (let* ((applied (etaf-video--instance-applied instance))
+         (blank (etaf-video--blank-grid-text (plist-get applied :columns)
+                                             (plist-get applied :rows)
+                                             owner))
+         (runtime (etaf-video--instance-runtime instance)))
+    (setcar (etaf-video--instance-cell instance) blank)
+    (when (and runtime (etaf-runtime-mounted-p runtime))
+      (etaf-runtime-update-host-content
+       runtime (etaf-video--instance-ref instance) blank))))
 
 (defun etaf-video--instance-view-content (instance)
   "Return INSTANCE's current canvas text for ordinary publications.
@@ -287,47 +281,6 @@ terminals supporting Kitty graphics, falling back to `ascii' elsewhere."
         'ascii
       mode)))
 
-(defvar etaf-video-canvas-module-file nil
-  "Path of the loaded native canvas reader module, or nil.")
-
-(defvar etaf-video--canvas-module-failed nil
-  "Non-nil after a missing or broken canvas reader module was reported once.")
-
-(defun etaf-video--canvas-module-extension ()
-  "Return the native module file extension for this system."
-  (pcase system-type
-    ('darwin "dylib")
-    ('windows-nt "dll")
-    (_ "so")))
-
-(defun etaf-video--canvas-module ()
-  "Load and return the native canvas reader module, or nil.
-The module is optional: a missing or unloadable one keeps the `image'
-backend instead of breaking video playback."
-  (unless etaf-video--canvas-module-failed
-    (or etaf-video-canvas-module-file
-        (let* ((root (ignore-errors
-                       (file-name-directory (locate-library "etaf-media"))))
-               (file (and root
-                          (expand-file-name
-                           (format "native/etaf-video-canvas.%s"
-                                   (etaf-video--canvas-module-extension))
-                           root))))
-          (if (and file (file-exists-p file)
-                   (condition-case nil
-                       (progn (module-load file) t)
-                     (error nil)))
-              (setq etaf-video-canvas-module-file file)
-            (setq etaf-video--canvas-module-failed t)
-            nil)))))
-
-(defun etaf-video--instance-canvas-p (instance)
-  "Return non-nil when INSTANCE can draw into an Emacs canvas image."
-  (and (image-type-available-p 'canvas)
-       (etaf-video--canvas-module)
-       (fboundp 'etaf-video-canvas-read)
-       (etaf-video--instance-graphic-p instance)))
-
 (defun etaf-video--instance-gpu-p (instance)
   "Return non-nil when INSTANCE can use the native hardware GPU video layer."
   (let* ((applied (etaf-video--instance-applied instance))
@@ -344,16 +297,12 @@ backend instead of breaking video playback."
 
 (defun etaf-video--instance-effective-backend (instance)
   "Return INSTANCE's rendering backend after the capability fallback.
-`auto' prefers `gpu' when the native hardware GPU layer is available, then
-`canvas' when Emacs supports canvas images, `kitty' on compliant 24-bit
-text terminals in `image' mode, and falls back to `image'."
+`auto' prefers `gpu' when the native hardware GPU layer is available, `kitty'
+on compliant 24-bit text terminals in `image' mode, and falls back to `image'."
   (cond
    ((and (memq etaf-video-render-backend '(gpu auto))
          (etaf-video--instance-gpu-p instance))
     'gpu)
-   ((and (memq etaf-video-render-backend '(canvas auto))
-         (etaf-video--instance-canvas-p instance))
-    'canvas)
    ((etaf-video--instance-kitty-caps instance)
     'kitty)
    (t 'image)))
@@ -373,7 +322,6 @@ text terminals in `image' mode, and falls back to `image'."
                   (eq mode 'image)
                   (etaf-video--instance-graphic-p instance)
                   (or (etaf-video--instance-gpu-p instance)
-                      (etaf-video--instance-canvas-p instance)
                       (image-type-available-p 'tiff)
                       (image-type-available-p 'pbm))
                   (etaf-video-mpv-available-p))
@@ -385,7 +333,8 @@ text terminals in `image' mode, and falls back to `image'."
 FRAME answers only when no canvas is mounted.  A video canvas states its rows
 in its own cells, so measuring them with the frame's face sizes the picture,
 the slices and the canvas spec apart from the rows they occupy."
-  (let ((metrics (and runtime (ignore-errors (etaf-display-metrics runtime)))))
+  (let ((metrics (and runtime (etaf-runtime-mounted-p runtime)
+                      (etaf-display-metrics runtime))))
     (cons (max 1 (or (plist-get metrics :char-width) (frame-char-width frame)))
           (max 1 (or (plist-get metrics :line-height)
                      (frame-char-height frame))))))
@@ -417,15 +366,16 @@ a taller canvas is clipped by the layout anyway."
 WIDTH and HEIGHT are producer pixels; SCALE maps device pixels back to
 logical pixels for display, and the last two elements are the display
 WIDTH and HEIGHT in logical pixels.  RATIO overrides the device pixel
-ratio; a canvas producer must match the canvas buffer, which stays at
-logical resolution."
+ratio."
   (let* ((applied (etaf-video--instance-applied instance))
          (columns (plist-get applied :columns))
          (rows (plist-get applied :rows))
          (frame (etaf-video--instance-frame instance))
          (explicit-ratio (or ratio (plist-get applied :device-pixel-ratio)))
          (ratio (or explicit-ratio
-                    (ignore-errors (frame-scale-factor frame))
+                    (and (fboundp 'frame-scale-factor)
+                         (frame-live-p frame)
+                         (frame-scale-factor frame))
                     1.0))
          (display (etaf-video--instance-display-size instance))
          (cell (etaf-video--canvas-cell
@@ -435,7 +385,6 @@ logical resolution."
          (height (if display (cdr display)
                    (max 1 (* rows (cdr cell))))))
     (when (and (null explicit-ratio)
-               (not (eq format 'canvas))
                (> ratio 1.0))
       (let* ((src (plist-get applied :src))
              (sw (and (consp src) (plist-get src :width)))
@@ -498,7 +447,6 @@ displayed image (nil for the raw modes)."
      ((eq engine 'mpv)
       (pcase (etaf-video--instance-effective-backend instance)
         ('gpu (etaf-video--instance-pixel-frame-size instance 'gpu 1.0))
-        ('canvas (etaf-video--instance-pixel-frame-size instance 'canvas 1.0))
         (_ (pcase (etaf-video--instance-effective-mode instance)
              ('image (etaf-video--instance-pixel-frame-size
                       instance
@@ -513,11 +461,6 @@ displayed image (nil for the raw modes)."
                        (t 'ppm))))
              ('color (list 'rgb24 columns (* 2 rows) 1.0 nil nil))
              (_ (list 'gray columns rows 1.0 nil nil))))))
-     ((eq (etaf-video--instance-effective-backend instance) 'canvas)
-      ;; The canvas buffer is logical-resolution, so the producer must
-      ;; write exactly that many pixels; a device-resolution frame would
-      ;; overflow the canvas and crash the module.
-      (etaf-video--instance-pixel-frame-size instance 'bgra 1.0))
      ((eq (etaf-video--instance-effective-backend instance) 'kitty)
       (etaf-video--instance-kitty-frame-size instance))
      (t
@@ -531,7 +474,8 @@ displayed image (nil for the raw modes)."
 LINE is that line's height in pixels; it defaults to FRAME's own.  When
 RUNTIME supplies display metrics, prefer its measured `:ascent' so sliced
 video rows align seamlessly with Ebox's mixed-script line box."
-  (let* ((metrics (and runtime (ignore-errors (etaf-display-metrics runtime))))
+  (let* ((metrics (and runtime (etaf-runtime-mounted-p runtime)
+                       (etaf-display-metrics runtime)))
          (metric-ascent (plist-get metrics :ascent)))
     (if (and (integerp metric-ascent) (<= 1 metric-ascent 100))
         metric-ascent
@@ -539,7 +483,8 @@ video rows align seamlessly with Ebox's mixed-script line box."
                                 ;; A caller with no canvas line left sits on the
                                 ;; frame's own row.
                                 (frame-char-height frame)))) ; frame metric
-             (info (ignore-errors (font-info (face-font 'default frame))))
+             (font (and (display-graphic-p frame) (face-font 'default frame)))
+             (info (and font (fboundp 'font-info) (font-info font)))
              (ascent (and (vectorp info) (> (length info) 9) (aref info 8)))
              (descent (and (vectorp info) (> (length info) 9) (aref info 9))))
         (if (and (numberp ascent) (numberp descent) (numberp height)
@@ -583,7 +528,7 @@ place chrome under it.  When OWNER is non-nil, tag every row with
 (defun etaf-video--instance-destroy-kitty (instance)
   "Release INSTANCE's Kitty video stream, if any."
   (when-let* ((stream (etaf-video--instance-kitty-stream instance)))
-    (ignore-errors (ebox-image-kitty-stream-destroy stream))
+    (ebox-image-kitty-stream-destroy stream)
     (setf (etaf-video--instance-kitty-stream instance) nil
           (etaf-video--instance-kitty-width instance) nil
           (etaf-video--instance-kitty-height instance) nil)))
@@ -600,129 +545,23 @@ place chrome under it.  When OWNER is non-nil, tag every row with
              (visible (and buf (buffer-live-p buf)
                            (get-buffer-window buf t))))
         (when visible
-          (ignore-errors
-            (ebox-image-kitty-stream-present stream frame w h 'rgb24)))))))
+          (ebox-image-kitty-stream-present stream frame w h 'rgb24))))))
 
 (defun etaf-video--instance-present (instance frame)
   "Draw FRAME for INSTANCE through its effective backend."
   (pcase (etaf-video--instance-effective-backend instance)
-    ('canvas
-     (if (etaf-video-mpv--session-p (etaf-video--instance-session instance))
-         (when (and frame (etaf-video--instance-runtime instance)
-                    (etaf-runtime-mounted-p (etaf-video--instance-runtime instance)))
-           (canvas-refresh frame)
-           (redisplay))
-       (etaf-video--instance-present-canvas instance frame)))
     ('kitty
      (etaf-video--instance-present-kitty instance frame))
     (_
      (etaf-video--instance-present-image instance frame))))
-
-(defun etaf-video--display-canvas (display)
-  "Return the canvas image spec nested in DISPLAY, or nil.
-Ebox may wrap the published descriptor in raise and slice modifiers, so
-search the whole display value instead of assuming one nesting depth."
-  (cond
-   ((and (consp display) (eq (car display) 'image)
-         (eq (plist-get (cdr display) :type) 'canvas))
-    display)
-   ((consp display)
-    (seq-some #'etaf-video--display-canvas display))
-   (t nil)))
-
-(defun etaf-video--instance-canvas-display (instance)
-  "Return the canvas image spec the Host displays for INSTANCE, or nil.
-The text property holds a copy of the spec that was published, and a canvas
-is refreshed through that displayed object, not through the object the
-publisher kept."
-  (let* ((runtime (etaf-video--instance-runtime instance))
-         (buffer (and runtime (etaf-runtime-buffer runtime))))
-    (when (and buffer (buffer-live-p buffer))
-      (with-current-buffer buffer
-        (save-excursion
-          (goto-char (point-min))
-          (catch 'canvas
-            (while (< (point) (point-max))
-              (when-let* ((spec (etaf-video--display-canvas
-                                 (get-text-property (point) 'display))))
-                (throw 'canvas spec))
-              (goto-char (or (next-single-property-change
-                              (point) 'display nil (point-max))
-                             (point-max))))
-            nil))))))
-
-(defun etaf-video--make-canvas-spec (columns rows _ratio)
-  "Return a canvas image spec for COLUMNS by ROWS character cells.
-The buffer stays at logical resolution: the NS backend re-uploads every
-pixel on refresh, so a device-resolution canvas costs four times more per
-frame for no visible gain in a text host.  The :id stays stable so one Ebox
-image host can refresh the same buffer in place."
-  (let* ((frame (selected-frame))
-         (metrics (ignore-errors (etaf-display-metrics)))
-         (char-width (max 1 (or (plist-get metrics :char-width)
-                                (frame-char-width frame))))
-         (char-height (max 1 (or (plist-get metrics :line-height)
-                                 (frame-char-height frame))))
-         (width (* columns char-width))
-         (height (* rows char-height)))
-    (list 'image :type 'canvas
-          :id (make-symbol "etaf-video-canvas")
-          :data (make-string (* width height 4) 0)
-          :data-width width :data-height height
-          :scale 1.0
-          :ascent (etaf-video--image-ascent frame char-height))))
-
-(defun etaf-video--instance-ensure-canvas (instance)
-  "Return INSTANCE's canvas image spec, creating it for the current size.
-The spec carries a live pixel buffer that the producer writes into; its :id
-stays stable so an Ebox image host keeps one preparation across frames."
-  (let ((key (etaf-video--instance-frame-size instance))
-        (spec (etaf-video--instance-canvas-spec instance)))
-    (unless (and spec (equal key (etaf-video--instance-canvas-key instance)))
-      ;; A new spec means the old pixel buffer is gone.
-      (etaf-video--instance-canvas-fd-closed instance)
-      (setf (etaf-video--instance-canvas-key instance) key))
-    spec))
-
-(defun etaf-video--instance-canvas-fd-closed (instance)
-  "Release INSTANCE's canvas fifo reader after its spec was replaced."
-  (when-let* ((session (etaf-video--instance-session instance))
-              (source (etaf-video--session-source session))
-              (fd (etaf-video--source-canvas-fd source)))
-    (ignore-errors (etaf-video-canvas-close fd))
-    (setf (etaf-video--source-canvas-fd source) nil)))
-
-(defun etaf-video--instance-present-canvas (instance _frame)
-  "Refresh INSTANCE's canvas from the frame its producer wrote into it.
-FRAME is ignored: the native reader has already copied the newest BGRA frame
-into the canvas pixel buffer, so a presented tick only refreshes the image
-host that Ebox prepared for the spec."
-  (let ((runtime (etaf-video--instance-runtime instance))
-        ;; Ebox publishes a copy of the spec inside the prepared raster, and
-        ;; a canvas is keyed by its spec object, so write into the copy the
-        ;; buffer actually displays.  They share one pixel string, but only
-        ;; the displayed object owns the canvas that redisplay shows.
-        (spec (or (etaf-video--instance-canvas-display instance)
-                  (etaf-video--instance-canvas-spec instance))))
-    (when (and runtime (etaf-runtime-mounted-p runtime) spec)
-      (let* ((session (etaf-video--instance-session instance))
-             (source (and session (etaf-video--session-source session)))
-             (read (and source (etaf-video--source-fifo source)
-                        (condition-case nil
-                            (etaf-video--source-read-canvas source spec)
-                          (error 0)))))
-        (when (and read (> read 0))
-          (canvas-refresh spec)
-          (redisplay))))))
 
 (defun etaf-video--flush-image-entry (entry)
   "Flush one `(IMAGE . FRAME)' ENTRY from Emacs's image cache."
   (when (consp entry)
     (let ((spec (car entry))
           (frame (cdr entry)))
-      (when spec
-        (ignore-errors
-          (image-flush spec (if (and frame (frame-live-p frame)) frame t)))))))
+      (when (and spec (fboundp 'image-flush))
+        (image-flush spec (if (and frame (frame-live-p frame)) frame t))))))
 
 (defun etaf-video--instance-flush-all-images (instance)
   "Flush every cached video frame spec owned by INSTANCE."
@@ -829,12 +668,12 @@ frame does not pay for an ordinary ETAF publication."
                       (get-text-property first-beg 'ebox-node))))
     (let ((cur node) (found nil))
       (while (and cur (not found))
-        (let ((props (ignore-errors (ebox-node-props cur))))
+        (let ((props (ebox-node-props cur)))
           (when (and (eq (plist-get props :layer) 'root)
                      (numberp (plist-get props :z-index))
                      (>= (plist-get props :z-index) 1000))
             (setq found t)))
-        (setq cur (ignore-errors (ebox-node-parent cur))))
+        (setq cur (ebox-node-parent cur)))
       found)))
 
 (defun etaf-video--instance-gpu-occluded-p (instance runtime buffer spans _rows)
@@ -902,9 +741,8 @@ spans) rather than falsely treated as occluded."
             (setf (etaf-video--instance-gpu-snapshot-image instance)
                   (cons img frame))
             (setcar (etaf-video--instance-cell instance) text)
-            (ignore-errors
-              (etaf-runtime-update-host-content
-               runtime (etaf-video--instance-ref instance) text))))))))
+            (etaf-runtime-update-host-content
+             runtime (etaf-video--instance-ref instance) text)))))))
 
 (defun etaf-video--instance-gpu-leave-occluded (instance)
   "Clear temporary occlusion snapshot before unhiding INSTANCE's GPU layer."
@@ -915,8 +753,7 @@ spans) rather than falsely treated as occluded."
 
 (defun etaf-video--instance-gpu-hide (instance session)
   "Hide INSTANCE's native GPU layer if it is not already recorded hidden."
-  (when (or (etaf-video--instance-gpu-last-visible instance)
-            (null (etaf-video--instance-gpu-last-visible instance)))
+  (unless (eq (etaf-video--instance-gpu-last-visible instance) 'hidden)
     (setf (etaf-video--instance-gpu-last-visible instance) 'hidden)
     (etaf-video-mpv--session-gpu-configure session nil 0 0 0 0 nil)))
 
@@ -939,15 +776,14 @@ spans) rather than falsely treated as occluded."
               (etaf-video--instance-gpu-hide instance session))
           (let* ((applied (etaf-video--instance-applied instance))
                  (rows (max 1 (or (plist-get applied :rows) 1)))
-                 (cache-key (cons (ignore-errors (etaf-runtime-revision runtime))
+                 (cache-key (cons (etaf-runtime-revision runtime)
                                   (buffer-chars-modified-tick buffer)))
                  (cache-hit (equal cache-key
                                    (etaf-video--instance-gpu-span-rev instance)))
                  (spans (if cache-hit
                             (etaf-video--instance-gpu-spans instance)
-                          (ignore-errors
-                            (etaf-host-ref-row-spans
-                             runtime (etaf-video--instance-ref instance)))))
+                          (etaf-host-ref-row-spans
+                           runtime (etaf-video--instance-ref instance))))
                  (occluded (if cache-hit
                                (etaf-video--instance-gpu-occluded-cached instance)
                              (etaf-video--instance-gpu-occluded-p
@@ -968,9 +804,9 @@ spans) rather than falsely treated as occluded."
                 (setf (etaf-video--instance-gpu-occluded instance) nil
                       (etaf-video--instance-gpu-span-rev instance) nil)
                 (etaf-video--instance-gpu-leave-occluded instance)
-                (setq spans (ignore-errors (etaf-host-ref-row-spans runtime (etaf-video--instance-ref instance))))
+                (setq spans (etaf-host-ref-row-spans runtime (etaf-video--instance-ref instance)))
                 (setf (etaf-video--instance-gpu-span-rev instance)
-                      (cons (ignore-errors (etaf-runtime-revision runtime))
+                      (cons (etaf-runtime-revision runtime)
                             (buffer-chars-modified-tick buffer))
                       (etaf-video--instance-gpu-spans instance) spans
                       (etaf-video--instance-gpu-occluded-cached instance) nil))
@@ -999,7 +835,7 @@ spans) rather than falsely treated as occluded."
   (unless etaf-video--gpu-in-sync
     (let ((etaf-video--gpu-in-sync t))
       (dolist (inst (copy-sequence etaf-video--gpu-instances))
-        (ignore-errors (etaf-video--instance-sync-gpu inst))))))
+        (etaf-video--instance-sync-gpu inst)))))
 
 (defun etaf-video--sync-all-gpu-instances-arg (_arg)
   "One-argument hook adapter for `etaf-video--sync-all-gpu-instances'."
@@ -1012,7 +848,7 @@ spans) rather than falsely treated as occluded."
       (dolist (inst (copy-sequence etaf-video--gpu-instances))
         (when (or (null runtime)
                   (eq (etaf-video--instance-runtime inst) runtime))
-          (ignore-errors (etaf-video--instance-sync-gpu inst)))))))
+          (etaf-video--instance-sync-gpu inst))))))
 
 (defun etaf-video--sync-all-gpu-instances-scroll (win _start)
   "Synchronize native GPU instances whose buffer is displayed in scrolled WIN."
@@ -1021,9 +857,9 @@ spans) rather than falsely treated as occluded."
           (wbuf (and (window-live-p win) (window-buffer win))))
       (dolist (inst (copy-sequence etaf-video--gpu-instances))
         (let* ((rt (etaf-video--instance-runtime inst))
-               (ibuf (and rt (ignore-errors (etaf-runtime-buffer rt)))))
+               (ibuf (and rt (etaf-runtime-buffer rt))))
           (when (or (null wbuf) (eq ibuf wbuf))
-            (ignore-errors (etaf-video--instance-sync-gpu inst))))))))
+            (etaf-video--instance-sync-gpu inst)))))))
 
 (defun etaf-video--gpu-register (instance)
   "Register INSTANCE for reactive native GPU geometry and occlusion sync."
@@ -1091,9 +927,6 @@ session starts playing; a paused session presents one frame instead."
                :volume (plist-get applied :volume)
                :loop (plist-get applied :loop)
                :playing playing
-               :canvas-spec-fn (lambda ()
-                                 (or (etaf-video--instance-canvas-display instance)
-                                     (etaf-video--instance-canvas-spec instance)))
                :visible-p (lambda ()
                             (let* ((rt (etaf-video--instance-runtime instance))
                                    (buf (and rt (etaf-runtime-buffer rt))))
@@ -1114,8 +947,6 @@ session starts playing; a paused session presents one frame instead."
              :speed (plist-get applied :speed)
              :fps (plist-get applied :display-fps)
              :start (or start 0)
-             :canvas (eq (etaf-video--instance-effective-backend instance)
-                         'canvas)
              :audio (plist-get applied :audio)
              :volume (plist-get applied :volume)
              :loop (plist-get applied :loop)
@@ -1143,9 +974,8 @@ session starts playing; a paused session presents one frame instead."
                 (etaf-video--instance-kitty-height instance) (nth 2 size))
           (setcar (etaf-video--instance-cell instance) grid)
           (when (and runtime (etaf-runtime-mounted-p runtime))
-            (ignore-errors
-              (etaf-runtime-update-host-content
-               runtime (etaf-video--instance-ref instance) grid))))))
+            (etaf-runtime-update-host-content
+             runtime (etaf-video--instance-ref instance) grid)))))
     (when (and (etaf-video-mpv--session-p session)
                (etaf-video-mpv--session-gpu-p session))
       (etaf-video--gpu-register instance)
@@ -1158,7 +988,7 @@ session starts playing; a paused session presents one frame instead."
                      (when (and (memq inst etaf-video--gpu-instances)
                                 (not etaf-video--gpu-in-sync))
                        (let ((etaf-video--gpu-in-sync t))
-                         (ignore-errors (etaf-video--instance-sync-gpu inst)))))
+                         (etaf-video--instance-sync-gpu inst))))
                    instance))
     (unless (eq engine 'mpv)
       (if playing
@@ -1177,11 +1007,6 @@ session starts playing; a paused session presents one frame instead."
   (etaf-video--instance-register instance)
   (setf (etaf-video--instance-applied instance)
         (etaf-video--instance-read-inputs instance))
-  (when (eq (etaf-video--instance-effective-backend instance) 'canvas)
-    (setf (etaf-video--instance-canvas-spec instance)
-          (etaf-value (plist-get (etaf-video--instance-sources instance)
-                                 :canvas)))
-    (etaf-video--instance-ensure-canvas instance))
   (etaf-video--instance-build
    instance
    (etaf-video--source-start-offset
@@ -1195,8 +1020,6 @@ session starts playing; a paused session presents one frame instead."
   (etaf-video--instance-destroy-kitty instance)
   (setf (etaf-video--instance-gpu-occluded instance) nil)
   (etaf-video--instance-flush-all-images instance)
-  (setf (etaf-video--instance-canvas-spec instance) nil
-        (etaf-video--instance-canvas-key instance) nil)
   (when-let* ((session (etaf-video--instance-session instance)))
     (etaf-video--session-destroy-any session)
     (setf (etaf-video--instance-session instance) nil))
@@ -1243,7 +1066,7 @@ at the current position.  Speed, volume and audio update in place."
                                (when (and (memq inst etaf-video--gpu-instances)
                                           (not etaf-video--gpu-in-sync))
                                  (let ((etaf-video--gpu-in-sync t))
-                                   (ignore-errors (etaf-video--instance-sync-gpu inst)))))
+                                   (etaf-video--instance-sync-gpu inst))))
                              instance)))))
          (structural
           (when session
@@ -1307,7 +1130,7 @@ how the canvas renders:
 `image' shows one scaled JPEG per frame and needs a graphical frame (it falls
 back to `ascii' otherwise), `ascii' maps each pixel to one density-ramp
 character, and `color' shows two full-color pixels per `▀' half-block cell.
-DENSITY-RAMP defaults to `etaf-video-density-ramp'.
+RAMP defaults to `etaf-video-density-ramp'.
 
 AUDIO, VOLUME and SPEED configure the running playback; AUTOPLAY starts it
 as soon as the Component is mounted, otherwise the first frame is shown
@@ -1374,13 +1197,6 @@ video still plays itself but cannot be controlled."
    (fps-input (etaf-prop 'display-fps))
    (content-ref (etaf-local-ref 'content))
    (content-id (etaf-video--next-content-id))
-   (canvas-input (etaf-computed
-                  (lambda ()
-                    (etaf-video--make-canvas-spec
-                     (etaf-value columns-input)
-                     (etaf-value rows-input)
-                     (etaf-value ratio-input)))
-                  :name 'canvas-spec))
    (instance (etaf-video--instance--make
               :handle (or handle (make-symbol "etaf-video"))
               :ref content-ref
@@ -1391,8 +1207,7 @@ video still plays itself but cannot be controlled."
                              :volume volume-input :speed speed-input
                              :loop loop-input
                              :device-pixel-ratio ratio-input
-                             :display-fps fps-input
-                             :canvas canvas-input))))
+                             :display-fps fps-input))))
 
   :setup
   (progn
@@ -1424,14 +1239,7 @@ video still plays itself but cannot be controlled."
        :wrap-mode 'none
        :overflow 'hidden
        :background-color "#050607"
-    ;; A canvas is exactly one image host: Ebox's text renderer turns an
-    ;; image display inside text into an empty width placeholder, so the
-    ;; frame must be prepared as an image instead.
-    (image :if (eq (etaf-video--instance-effective-backend instance) 'canvas)
-           :src (etaf-value canvas-input)
-           :columns columns :rows rows)
-    (text :if (not (eq (etaf-video--instance-effective-backend instance) 'canvas))
-          :ref content-ref :id content-id
+    (text :ref content-ref :id content-id
           (expr (etaf-video--instance-view-content instance)))))
 
 (defun etaf-video-play (handle)

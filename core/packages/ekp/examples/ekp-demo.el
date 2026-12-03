@@ -8,7 +8,7 @@
 
 ;;; Code:
 
-(require 'ekp-layout)
+(require 'ekp)
 
 (defun ekp-demo--file-content (file)
   (with-temp-buffer

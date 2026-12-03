@@ -2228,7 +2228,7 @@ precedence over it, so the real command loop finds the player command."
     (etaf-ncm-refresh app)
     (etaf-ncm-tests--with-player app
       (let ((names (etaf-ncm-tests--palette nil)))
-        (dolist (label '("下一首" "播放选中行" "切换歌词 / 队列" "音乐库：每日推荐" "音量，点击或拖动调节"))
+        (dolist (label '("下一首" "播放选中行" "切换歌词 / 队列" "每日推荐" "音量，点击或拖动调节"))
           (should (seq-find (lambda (name) (string-prefix-p label name)) names))))
       (setq etaf-ncm-tests--requests nil)
       (etaf-ncm-tests--palette "下一首")
@@ -3088,6 +3088,34 @@ batch there; private FM answers with new songs, so it keeps the word."
     (etaf-ncm-tests--with-player app
       (etaf-ncm-refresh app)
       (should (plist-get (etaf-ncm-state app) :section)))))
+
+(ert-deftest etaf-ncm-tests-progressive-region-direct-and-layer3 ()
+  "Direct region keys (`w'/`t'/`b'), 1-9 reuse and Layer 3 item actions work in 1-3 keys."
+  (let ((app (etaf-ncm-tests--session)))
+    (etaf-ncm-refresh app)
+    (etaf-ncm-tests--with-player app
+      (let ((rt (etaf-runtime-for-buffer (current-buffer))))
+        ;; 2 keys: `w' -> sidebar, `2' -> switch to 2nd library section.
+        (etaf-ncm-tests--key "w")
+        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'ncm-sidebar))
+        (etaf-ncm-tests--key "2")
+        (should-not (eq (plist-get (etaf-ncm-state app) :section) :daily))
+        ;; Return to daily recommendations and jump to tracks with `t'.
+        (etaf-ncm-locate app :daily)
+        (etaf-ncm-tests--key "t")
+        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'ncm-tracks))
+        ;; 3 keys: `t' -> `2' opens Layer 3 action strip on 2nd visible row, `2' adds to queue!
+        (etaf-ncm-tests--key "2")
+        (should (eq (etaf-item-actions-active-target rt) 'ncm-row-1))
+        (etaf-ncm-tests--key "<escape>")
+        (should (null (etaf-item-actions-active-target rt)))
+        (setq etaf-ncm-tests--requests nil)
+        (etaf-ncm-tests--key "2")
+        (etaf-ncm-tests--key "1")
+        (should (etaf-ncm-tests--request :play))
+        ;; Direct jump to player bar `b'.
+        (etaf-ncm-tests--key "b")
+        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'ncm-player))))))
 
 (provide 'etaf-ncm-tests)
 

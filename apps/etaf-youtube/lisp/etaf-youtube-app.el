@@ -65,38 +65,6 @@
   "Select the previous item in the current feed list."
   (etaf-youtube-select (etaf-youtube--current-model) -1))
 
-(defun etaf-youtube-nav-1-command ()
-  "Open the Home feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'home))
-
-(defun etaf-youtube-nav-2-command ()
-  "Open the Shorts feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'shorts))
-
-(defun etaf-youtube-nav-3-command ()
-  "Open the Subscriptions feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'subscriptions))
-
-(defun etaf-youtube-nav-4-command ()
-  "Open the Live feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'live))
-
-(defun etaf-youtube-nav-5-command ()
-  "Open the Watch History feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'history))
-
-(defun etaf-youtube-nav-6-command ()
-  "Open the Playlists feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'playlists))
-
-(defun etaf-youtube-nav-7-command ()
-  "Open the Watch Later feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'watch-later))
-
-(defun etaf-youtube-nav-8-command ()
-  "Open the Liked Videos feed."
-  (etaf-youtube-locate (etaf-youtube--current-model) 'liked))
-
 (defun etaf-youtube-return-to-watch-command ()
   "Return to the active watch video, if one is loaded."
   (let* ((model (etaf-youtube--current-model))
@@ -539,9 +507,9 @@ Returns `(:required FACTS :optional FACTS)' where each fact is
      :optional
      (list
       (list "libmpv native video engine" (and mpv-native t)
-            "Install libmpv (for example: brew install mpv) and run M-x etaf-install-native selecting etaf for hardware-accelerated playback.")
+            "Install libmpv (for example: brew install mpv) and run M-x etaf-install-native selecting etaf-media for hardware-accelerated playback.")
       (list "Native hardware GPU video layer" (and gpu-native t)
-            "Run in GUI Emacs on macOS, Windows or Linux with libmpv and etaf-video-mpv native module v2 (M-x etaf-install-native) for low-CPU GPU playback.")
+            "Run in GUI Emacs on macOS, Windows or Linux with libmpv, egfx-core and etaf-video-mpv (M-x etaf-install-native) for low-CPU GPU playback.")
       (list "ffmpeg / ffplay fallback" (and ffmpeg t)
             "Install ffmpeg (for example: brew install ffmpeg) as the software fallback playback pipeline.")
       (list "External mpv handoff" (and mpv-cli t)

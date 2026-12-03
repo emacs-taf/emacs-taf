@@ -335,7 +335,7 @@ Wait briefly for a layout or menu change to finish rendering the control."
               (lambda (_) (etaf-telega-gui--native-p 'telega-msg-copy-dwim 11)))
              (etaf-telega-gui--action
               "reply" (lambda (_)
-                        (execute-kbd-macro (kbd "r"))
+                        (execute-kbd-macro (kbd "M-r"))
                         (unless (eq (plist-get (etaf-telega-gui--info) :compose) 'reply)
                           (error "Reply mode did not arm"))
                         (etaf-telega-gui--type "收到，明早见")

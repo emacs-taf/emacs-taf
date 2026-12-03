@@ -833,7 +833,6 @@ leave the text area: positions clamp to it and :overshoot reports the rest."
                                       (setq next candidate count (1+ count)))
                                      (t (push candidate unread-command-events)
                                         (setq poll nil)))))))
-                            (setq last-event next)
                             (unless done
                               (let* ((modifiers (event-modifiers next))
                                      (primary-down (and (eq (event-basic-type next) button)
@@ -842,44 +841,52 @@ leave the text area: positions clamp to it and :overshoot reports the rest."
                                                    (not (memq 'down modifiers))))
                                      (motion (mouse-movement-p next)))
                                 (cond
-                                 ((and finishing release) (setq done t))
-                                 ((and finishing motion) nil)
-                                 ((ebox--escape-event-p next)
-                                  (setq reason 'quit done t))
-                                 ((and locked primary-down)
-                                  (when-let* ((xy (ebox--drag-pointer (event-start next) window)))
-                                    (track xy))
-                                  (setq finished t finishing t locked nil)
-                                  (emit 'end)
-                                  (redisplay t))
-                                 ((or release motion)
-                                  (when (and defer-active motion (not active))
-                                    (ebox--set-mount-state mount 'active owner)
-                                    (setq active t))
-                                  (let ((xy (ebox--drag-pointer
-                                             (if release (event-end next) (event-start next))
-                                             window))
-                                        (before pointer))
-                                    (when xy (track xy))
-                                    (cond
-                                     (release
-                                      (if (and lock (not locked))
-                                          (progn (setq locked t) (emit 'move))
-                                        (setq finished t done t)
-                                        (emit 'end)))
-                                     ((not (equal pointer before))
-                                      (emit 'move)))
-                                    (redisplay t)))
-                                 ((and primary-down (not finishing))
-                                  ;; A new press of the held button means the
-                                  ;; window system lost its release: end where
-                                  ;; the pointer last was, then let the press
-                                  ;; start whatever it starts.
-                                  (push next unread-command-events)
-                                  (setq finished t done t)
-                                  (emit 'end))
-                                 (t (push next unread-command-events)
-                                    (setq reason 'input done t))))))
+                                 ((and (eq (car-safe next) 'switch-frame)
+                                       (eq (cadr next) frame))
+                                  (ignore-errors (handle-switch-frame next)))
+                                 ((memq (car-safe next) '(focus-in focus-out help-echo))
+                                  nil)
+                                 (t
+                                  (setq last-event next)
+                                  (cond
+                                   ((and finishing release) (setq done t))
+                                   ((and finishing motion) nil)
+                                   ((ebox--escape-event-p next)
+                                    (setq reason 'quit done t))
+                                   ((and locked primary-down)
+                                    (when-let* ((xy (ebox--drag-pointer (event-start next) window)))
+                                      (track xy))
+                                    (setq finished t finishing t locked nil)
+                                    (emit 'end)
+                                    (redisplay t))
+                                   ((or release motion)
+                                    (when (and defer-active motion (not active))
+                                      (ebox--set-mount-state mount 'active owner)
+                                      (setq active t))
+                                    (let ((xy (ebox--drag-pointer
+                                               (if release (event-end next) (event-start next))
+                                               window))
+                                          (before pointer))
+                                      (when xy (track xy))
+                                      (cond
+                                       (release
+                                        (if (and lock (not locked))
+                                            (progn (setq locked t) (emit 'move))
+                                          (setq finished t done t)
+                                          (emit 'end)))
+                                       ((not (equal pointer before))
+                                        (emit 'move)))
+                                      (redisplay t)))
+                                   ((and primary-down (not finishing))
+                                    ;; A new press of the held button means the
+                                    ;; window system lost its release: end where
+                                    ;; the pointer last was, then let the press
+                                    ;; start whatever it starts.
+                                    (push next unread-command-events)
+                                    (setq finished t done t)
+                                    (emit 'end))
+                                   (t (push next unread-command-events)
+                                      (setq reason 'input done t))))))))
                           (edge-tick))
                         (unless (or finished (available))
                           (setq reason 'target-unavailable)))))
@@ -1953,11 +1960,21 @@ A double press selects the word at the caret and a triple press the value."
       (let (next)
         (track-mouse
           (setq track-mouse 'dragging)
-          (while (progn (setq next (ebox--read-pointer-event nil frame))
-                        (mouse-movement-p next))
-            (let ((to (posn-point (event-end next))))
-              (when (and (= count 1) (integerp to) (ebox--input-inside-p session to))
-                (ebox--input-select session from to)))))
+          (while (progn
+                   (setq next (ebox--read-pointer-event nil frame))
+                   (cond
+                    ((mouse-movement-p next)
+                     (let ((to (posn-point (event-end next))))
+                       (when (and (= count 1) (integerp to) (ebox--input-inside-p session to))
+                         (ebox--input-select session from to)))
+                     t)
+                    ((and (eq (car-safe next) 'switch-frame)
+                          (eq (cadr next) frame))
+                     (ignore-errors (handle-switch-frame next))
+                     t)
+                    ((memq (car-safe next) '(focus-in focus-out help-echo))
+                     t)
+                    (t nil)))))
         ;; The release belongs to this press; anything else runs normally.
         (unless (or (null next)
                     (and (consp next) (eq (event-basic-type next) 'mouse-1)
@@ -2201,7 +2218,7 @@ already ended, for example after its buffer was unmounted, returns nil."
 (cl-defstruct (ebox--passthrough-session (:constructor ebox--passthrough-session-make)
                                          (:copier nil))
   "Raw key passthrough session anchored to one mounted Ebox node."
-  mount node keymap on-leave on-end emulation overlay opening done)
+  mount node on-leave on-end emulation overlay opening done)
 
 (defun ebox--passthrough-check (session)
   "Signal unless SESSION is a passthrough session."
@@ -2318,7 +2335,7 @@ session signals `ebox-input-error'."
     (let* ((host-owned (eq (ebox-mount-keyboard-owner mount) 'host))
            (emulation (unless host-owned (list (cons t keymap))))
            (session (ebox--passthrough-session-make
-                     :mount mount :node node :keymap keymap
+                     :mount mount :node node
                      :on-leave on-leave :on-end on-end
                      :emulation emulation
                      :opening (and (consp last-command-event)
@@ -2685,16 +2702,20 @@ while it is active."
     (and geo (memq (ebox-cs-overflow (ebox-node-cs node)) '(scroll auto))
          (> (ebox-geo-ch geo) (ebox-geo-vh geo)))))
 
-(defun ebox--scroll-chain (position)
-  "Return scrollable nodes containing buffer POSITION, innermost first."
-  (let ((node (and (integer-or-marker-p position) (ebox-node-at position)))
-        chain)
+(defun ebox--scroll-chain-for-node (node)
+  "Return scrollable nodes containing NODE, innermost first."
+  (let (chain)
     (while node
       (when (ebox--scrollable-p node) (push node chain))
       (setq node (if (and (ebox-node-cs node) (ebox--abs-p node))
                      (ebox-node-host node)
                    (ebox-node-parent node))))
     (nreverse chain)))
+
+(defun ebox--scroll-chain (position)
+  "Return scrollable nodes containing buffer POSITION, innermost first."
+  (when-let* ((node (and (integer-or-marker-p position) (ebox-node-at position))))
+    (ebox--scroll-chain-for-node node)))
 
 (defun ebox-node-scroll-offset (node)
   "Return NODE's scroll offset in lines.
@@ -2759,10 +2780,16 @@ its bottom at the last line, as far as the content allows."
       (setq scroller (ebox--clip-parent scroller))))
   node)
 
-(defun ebox--scroll-by (delta position fallback)
-  "Scroll the node chain at POSITION by DELTA lines; FALLBACK gets the rest."
-  (let ((rest delta))
-    (dolist (node (ebox--scroll-chain position))
+(defun ebox--scroll-by (delta position fallback &optional focus-fallback)
+  "Scroll the node chain at POSITION by DELTA lines; FALLBACK gets the rest.
+When FOCUS-FALLBACK is non-nil and POSITION lies outside every scroller,
+consult the buffer's focused node chain before falling back to FALLBACK."
+  (let ((rest delta)
+        (chain (or (ebox--scroll-chain position)
+                   (and focus-fallback
+                        (when-let* ((focus (ebox-focused-node (current-buffer))))
+                          (ebox--scroll-chain-for-node focus))))))
+    (dolist (node chain)
       (unless (zerop rest)
         (let* ((old (ebox-node-scroll-offset node))
                (new (ebox-node-set-scroll node (+ old rest))))
@@ -2807,27 +2834,41 @@ the last line of the buffer is fully visible."
 (defun ebox-scroll-down (&optional n)
   "Scroll the content at point down by N lines (default `ebox-scroll-step')."
   (interactive "p")
-  (ebox--scroll-by (or n ebox-scroll-step) (point) #'ebox--scroll-window))
+  (ebox--scroll-by (or n ebox-scroll-step) (point) #'ebox--scroll-window t))
 
 (defun ebox-scroll-up (&optional n)
   "Scroll the content at point up by N lines (default `ebox-scroll-step')."
   (interactive "p")
   (ebox-scroll-down (- (or n ebox-scroll-step))))
 
-(defun ebox--page-lines (arg)
-  "Return the page size in lines for prefix ARG."
-  (if arg (prefix-numeric-value arg)
-    (max 1 (- (window-body-height) next-screen-context-lines))))
+(defun ebox--page-lines (arg &optional position)
+  "Return the page size in lines for prefix ARG at POSITION (default point).
+When POSITION (or the focused node) lies inside a scrollable container, size
+the page from that container's viewport height rather than the whole window."
+  (if arg
+      (prefix-numeric-value arg)
+    (let* ((pos (or position (point)))
+           (scroller (or (car (ebox--scroll-chain pos))
+                         (when-let* ((focus (ebox-focused-node (current-buffer))))
+                           (car (ebox--scroll-chain-for-node focus)))))
+           (vh (and scroller
+                    (when-let* ((geo (ebox-node-layout scroller)))
+                      (ebox-geo-vh geo))))
+           (base (if (and (integerp vh) (> vh 0))
+                     vh
+                   (window-body-height)))
+           (overlap (min next-screen-context-lines (max 0 (1- base)))))
+      (max 1 (- base overlap)))))
 
 (defun ebox-scroll-page-down (&optional arg)
   "Scroll the content at point down by a page, or ARG lines."
   (interactive "P")
-  (ebox-scroll-down (ebox--page-lines arg)))
+  (ebox-scroll-down (ebox--page-lines arg (point))))
 
 (defun ebox-scroll-page-up (&optional arg)
   "Scroll the content at point up by a page, or ARG lines."
   (interactive "P")
-  (ebox-scroll-up (ebox--page-lines arg)))
+  (ebox-scroll-up (ebox--page-lines arg (point))))
 
 (defun ebox--wheel (event delta)
   "Scroll the content under wheel EVENT by DELTA lines."
@@ -2959,7 +3000,9 @@ Carries no keyboard bindings so a host-owned buffer never fights Ebox.")
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map ebox--buffer-pointer-mode-map)
     ;; A mounted canvas is application output: unbound printing keys must
-    ;; not type into it.  Input sessions disable the mode while they edit.
+    ;; not type into it.  Input sessions keep `ebox-buffer-mode' active,
+    ;; intercept keys in `ebox--input-pre-command', and route edits to
+    ;; their hidden editing buffer.
     (suppress-keymap map t)
     (define-key map [remap scroll-up-command] #'ebox-scroll-page-down)
     (define-key map [remap scroll-down-command] #'ebox-scroll-page-up)

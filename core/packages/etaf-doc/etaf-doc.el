@@ -63,9 +63,10 @@
 ;; runs of `(:text STRING :props PLIST)'.  Only what a text run can express is
 ;; kept (colour, weight, slant, underline, strike-through), so a page of code
 ;; shows the colours the source buffer shows.  The answer is a pure function of
-;; (LANGUAGE . TEXT) and is cached, so a repaint costs one lookup; a language
-;; with no available mode, or a block over `etaf-doc-highlight--max-lines'
-;; or `--max-chars', returns nil instead of fontifying.  Never signals.
+;; (LANGUAGE . TEXT) and is cached, so a repaint costs one lookup; languages
+;; without an installed major mode fall back to the built-in lightweight
+;; lexical scanner before returning nil for unsupported languages or blocks
+;; over `etaf-doc-highlight--max-lines' or `--max-chars'.  Never signals.
 ;;
 ;; Variable: etaf-doc-highlight-languages
 ;; Fence language names and the major mode that reads each one, as an alist of
@@ -139,12 +140,11 @@
 ;; bar, so scrolling never changes the height of the lines it reveals.
 ;; Without `:line-grid' the top two heading levels draw a rule from
 ;; `:heading-rule' under their text, a fenced block with a language opens
-;; with a header strip holding that language, a table draws its outer border,
-;; a rule between every pair of columns and a rule between rows (its header
-;; row separated by a stronger one), and drops its zebra
-;; stripe when the palette gives the stripe and the header row one surface,
-;; and a quote paints its text in `:muted' while links and code keep their
-;; own colors.
+;; with a header strip holding that language, a table draws its outer border
+;; and one uniform hairline rule between columns and rows with the header row
+;; distinguished by tint and bold weight (no stronger header rule and no
+;; body-row zebra striping), and a quote paints its text in `:muted' while
+;; links and code keep their own colors.
 ;; Table columns share the width in proportion to their widest cell, keep a
 ;; short unbreakable run such as a CJK word whole, and wrap longer cells at
 ;; word boundaries.

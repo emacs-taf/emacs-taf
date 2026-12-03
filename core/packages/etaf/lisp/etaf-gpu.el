@@ -11,7 +11,7 @@
 ;; Pipeline:
 ;;   ETAF View -> Ebox Retained Tree -> Ebox Layout (native text measure override)
 ;;   -> `etaf-gpu' Incremental Delta Sync / Reconcile -> `egfx-scene-apply'
-;;   -> Cross-Platform OpenGL SDF + Native Text Atlas + Native Image Compositor.
+;;   -> Cross-Platform Native GPU SDF + Native Text Atlas + Native Image Compositor.
 
 ;;; Code:
 
@@ -26,16 +26,15 @@
 (declare-function egfx-close "egfx" (canvas))
 (declare-function egfx-live-p "egfx" (canvas))
 (declare-function egfx-canvas-size "egfx" (canvas))
-(declare-function egfx-refresh "egfx" (&optional target))
 (declare-function egfx-configure "egfx" (canvas &rest options))
 (declare-function egfx-measure-text "egfx" (text &rest args))
 (declare-function egfx-set-cursor "egfx" (canvas cursor))
 (declare-function egfx-scene-apply "egfx" (canvas ops))
 (declare-function egfx-scene-stats "egfx" (canvas))
-(declare-function etaf-runtime-for-buffer "etaf-runtime" (&optional buffer-or-name))
+(declare-function etaf-runtime-for-buffer "etaf-runtime" (buffer-or-name))
 (declare-function etaf-runtime-mounted-p "etaf-txn" (runtime))
 (declare-function etaf-runtime-node-host-ref "etaf-host-bridge" (runtime node))
-(declare-function etaf-runtime-handler-for "etaf-events" (runtime host-ref))
+(declare-function etaf-runtime-handler-for "etaf-host-bridge" (runtime host-ref))
 (declare-function etaf-dispatch-event "etaf-events" (runtime host-ref kind &optional payload payload-p))
 
 (defconst etaf--gpu-root-group-id 1
@@ -94,7 +93,7 @@
   "Cache mapping `(SHA1 . TYPE)' of inline image bytes to temp file paths.")
 
 (defvar etaf--gpu-font-probe-cache (make-hash-table :test #'equal)
-  "Cache mapping `(FRAME . DEFAULT-FONT)' to probed Emacs Latin/CJK font metrics.")
+  "Cache mapping `(FRAME DEFAULT-FONT FONTSET RESCALE)' to Emacs font metrics.")
 
 ;;;; Availability & Diagnostics
 
@@ -521,7 +520,6 @@ changes their Emacs Latin/CJK font or rescale settings."
 (defsubst etaf--gpu-bg-id (id) (logior (ash id 4) 5))
 (defsubst etaf--gpu-border-id (id side) (logior (ash id 4) (+ 6 side)))
 (defsubst etaf--gpu-img-id (id) (logior (ash id 4) 10))
-(defsubst etaf--gpu-focus-id (id) (logior (ash id 4) 11))
 (defsubst etaf--gpu-para-item-id (pid idx)
   (logior etaf--gpu-para-id-base (ash (logand pid #xfffff) 10) (logand idx #x3ff)))
 
@@ -1558,7 +1556,7 @@ live native GPU surface and scene caches intact to avoid tearing or flashes."
 (defun etaf--gpu-acquire-paint-target (buffer backend)
   "Return an exclusive GPU `:paint-target' for BUFFER, reusing any live surface.
 Reusing the existing `egfx-canvas' and scene caches across Ebox root swaps
-keeps the native GPU window, OpenGL context, glyph atlas, and image textures
+keeps the native GPU window, native GPU context, glyph atlas, and image textures
 alive with zero flash when overlays or modals open and close."
   (let ((existing (gethash buffer etaf--gpu-states)))
     (if (and existing

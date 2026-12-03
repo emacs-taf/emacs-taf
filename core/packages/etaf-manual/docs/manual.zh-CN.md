@@ -6,7 +6,7 @@
 
 ## 手册写什么
 
-本书记录核心包 ecss、ekp、ebox、etaf、etaf-ui 和 etaf-db 的公共接口，并通过概念和公共接口讲清各个子系统怎样工作，包括数据流、时序、不变式、错误和代价。书中不点名私有函数、内部数据结构，也不点名包的 Commentary 没有列出的符号，即使名字里没有双连字符。书中只写已经实现的行为；计划中的能力至多注明尚未实现。本书是参考手册，按子系统和对象组织，不是教程。
+本书记录九个核心包（ecss、ekp、ebox、etaf、etaf-media、etaf-ui、etaf-doc、etaf-db 和 etaf-posframe）的公共接口，并通过概念和公共接口讲清各个子系统怎样工作，包括数据流、时序、不变式、错误和代价。书中不点名私有函数、内部数据结构，也不点名包的 Commentary 没有列出的符号，即使名字里没有双连字符。书中只写已经实现的行为；计划中的能力至多注明尚未实现。本书是参考手册，按子系统和对象组织，不是教程。
 
 ## 源文件布局
 
@@ -50,7 +50,7 @@ make site-publish PUBLISH_ARGS='--packages /path/to/release'
 
 默认 SSH 路径经 `lightos` 到 `root@aliyun-hk`。`ETAF_TOP_ROOT=direct` 使用直连；`ETAF_TOP_HOST` 更换主机，`ETAF_TOP_KEEP` 控制保留的站点版本数（默认 5，最少 2），`ETAF_TOP_VERIFY_URL` 指定 `deploy-release.py` 校验字节时使用的直连源站地址（默认 `https://cn.etaf.top`）。服务端需要 Python 3.10+。部署锁串行化站点与包发布；原子切换前检查 tar 路径、文件类型、摘要和公开文件白名单。已有包文件名不能被不同字节替换，包版本不能倒退。即使旧站点版本被清理，历史 tar 包也会带入新版本继续提供下载。
 
-每次包发布还会生成可浏览的归档。`packages/index.html` 按框架、应用、游戏分组列出每个包；`packages/<名>/index.html` 是该包的详情页——用途、安装片段、GitHub 仓库、构建所用的源码提交、校验和与源码包。包名链接指向详情页，而不是直接下载；手册链接写在正文里，不在页头放菜单。`package.el` 仍只读 `archive-contents`，浏览器打开裸目录看到的是归档说明而不是 404。两个页面每次发布都从清单重新生成，不属于清单内容。
+每次包发布还会生成可浏览的归档。`packages/index.html` 按框架、扩展、应用、游戏分组列出每个包；`packages/<名>/index.html` 是该包的详情页，展示用途、安装片段、GitHub 仓库、构建所用的源码提交、校验和与源码包。包名链接指向详情页，而不是直接下载；`/packages/`、`/native/` 与 `/media/` 顶部共用简洁的跨区导航（手册、包归档、原生模块、图库）。`package.el` 仍只读 `archive-contents`，浏览器打开裸目录看到的是归档说明而不是 404。两个页面每次发布都从清单重新生成，不属于清单内容。
 
 归档页还会显示每个包的下载次数。服务端的 `site/scripts/download-stats.py` 由 systemd 定时器（`etaf-download-stats`，每十分钟）运行，统计的是「安装」而不是「取文件」：版本化 tar 包只有同一客户端在一分钟内也请求它的 `.tar.sig` 才计数——package.el 会这么做，爬虫或手工 `curl` 不会；同一客户端每个包每个 UTC 日只算一次，所以反复跑测试不会把数字抬高；部署校验带 `?deployment=` 的请求直接跳过。`downloads.json` 同目录下存在 `baseline.json`（或显式传入 `--baseline`）时，会把历史基线里的各包计数与最早 `since` 时间合并进统计，保证边缘计数方案切换后下载总数连续。它把 `packages/downloads.json` 写在不可变版本目录之外。页面在浏览器里读取该文件，文件缺失时保留破折号，所以没有 JavaScript 或定时器时归档仍可阅读。访问日志、定时器、可选基线文件与 `/srv/etaf.top/stats` 服务路径属于主机配置，发布过程不改动它们。
 
@@ -67,7 +67,7 @@ make site-publish PUBLISH_ARGS='--packages /path/to/release'
 | `title` | 语言到书名的映射 |
 | `languages` | 语言代码；第一个是翻译检查的基准 |
 | `packages` | 本书记录的包，它们的入口文件提供 Commentary 记录和版本号 |
-| `references` | 正文可以点名的其他仓库，例如两个 playground；它们的 Commentary 记录同样算公共接口 |
+| `references` | 正文可以点名的其他包，例如 `etaf-manual`；它们的 Commentary 记录同样算公共接口 |
 | `coverage` | 每个接口都必须有定义条目的包和词表 |
 | `parts` | 对象列表，每项有 `id`、按语言给出的 `title`，以及按阅读顺序排列的 `chapters` |
 | `appendices` | 对象列表，每项有 `id`、按语言给出的 `title`，并且要么对应 `LANGUAGE/ID.md` 下的一个章节文件，要么用 `generate` 指定一个已实现的生成器 |
@@ -196,7 +196,7 @@ make site-publish PUBLISH_ARGS='--packages /path/to/release'
 | --- | --- |
 | `make book-check` | 运行门禁 |
 | `make coverage` | 运行门禁，并列出每个包和词表已有条目的接口数 |
-| `make test` | 运行 `tests/acceptance.json` 中的公共场景，包括挂载每个可运行示例 |
+| `make test` | 运行从 `tests/*.el` 自动发现的 ERT 验收套件（由 `tests/acceptance.json` 配置），包括挂载每个可运行示例 |
 | `make check` | 结构、编译、门禁、场景、API 边界和工具测试 |
 | `make site` | 由 `book/` 生成网站到 `site/dist/` |
 | `make site-publish` | 生成网站并发布到 <https://etaf.top> |
@@ -215,9 +215,9 @@ make site-publish PUBLISH_ARGS='--packages /path/to/release'
 (plist-get (etaf-manual-definition 'etaf-ref) :chapter)
      ⇒ reactivity
 
-(mapcar (lambda (chapter) (plist-get chapter :title))
-        (plist-get (etaf-manual-book "zh-CN") :chapters))
-     ⇒ ("引言" "响应式系统")
+(take 3 (mapcar (lambda (chapter) (plist-get chapter :title))
+                (plist-get (etaf-manual-book "zh-CN") :chapters)))
+     ⇒ ("引言" "生态与分层" "安装、加载与构建")
 ```
 
 `etaf-manual-book` 会缓存解析结果，直到某个源文件改变；源文件格式有误时发出 `etaf-manual-error`。`etaf-manual-example-view` 对可运行示例求值，返回可交给 `etaf-mount` 的 View。

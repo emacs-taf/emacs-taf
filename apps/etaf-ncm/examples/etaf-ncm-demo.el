@@ -16,7 +16,7 @@
 ;; From a checkout with sibling provider repositories:
 ;;
 ;;   cd etaf-ncm
-;;   emacs -Q -L ../ecss -L ../ebox -L ../etaf -L ../etaf-ui \
+;;   emacs -Q -L ../ecss -L ../ebox -L ../etaf -L ../etaf-ui -L ../etaf-db \
 ;;         -L . -l examples/etaf-ncm-demo.el -f etaf-ncm-demo-open
 
 ;;; Code:
@@ -39,7 +39,7 @@
   (concat "[00:00.00] 这是演示歌词\n"
           "[00:08.00] 拖动进度条是假的，歌词是真的\n"
           "[00:16.00] 每一句都跟着播放时间走\n"
-          "[00:24.00] 按 l 可以换成播放队列\n"
+          "[00:24.00] 按 i 可以换成播放队列\n"
           "[00:32.00] 按 T 换成浅色主题\n"
           "[00:40.00] 按 q 关掉这个播放器\n")
   "Scripted lyric of the demo, as raw LRC text.")
@@ -49,14 +49,6 @@
 
 (defvar etaf-ncm-demo--state 'paused
   "Playback state the scripted demo reports.")
-
-(defun etaf-ncm-demo--rows ()
-  "Return the demo songs as library rows."
-  (cl-loop for (name artist album ms badge) in etaf-ncm-demo--songs
-           for index from 1
-           collect (list :kind :song :id index :name name :subtitle artist
-                         :meta album :badge badge
-                         :right (format "%d:%02d" (/ ms 60000) (/ (% ms 60000) 1000)))))
 
 (defun etaf-ncm-demo--client (request callback)
   "Answer REQUEST on CALLBACK from the scripted demo library."

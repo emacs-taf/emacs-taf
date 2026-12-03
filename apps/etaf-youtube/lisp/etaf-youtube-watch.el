@@ -13,7 +13,7 @@
 ;;   jump, `评论' with sort pills, composer, clickable MM:SS timestamps,
 ;;   reactive collapsible replies & pagination, `推荐' with auto-next & load
 ;;   more, `队列' with active indicator).
-;; - Narrow viewport (< 116 cols) or Theater mode (`w'/`t'): Video canvas takes
+;; - Narrow viewport (< 116 cols) or Theater mode (`W'/`M-t'): Video canvas takes
 ;;   maximum width; workbench opens on demand inside `etaf-drawer' (`i').
 ;; - Pure dark `#050608' video stage, `#080A0F' 1-row Retained Host subtitle
 ;;   strip, de-boxed Studio transport deck with Retained Host clock/duration/
@@ -154,7 +154,7 @@
        (etaf-youtube--watch-chip
         :if (not compact) :ref 'yt-watch-theater :mode mode
         :label (if theater "侧栏" "宽屏") :active theater
-        :help "切换宽屏纯净剧场 (w / t)"
+        :help "切换宽屏纯净剧场 (W / M-t)"
         :on-press (lambda () (etaf-youtube-toggle-theater model)))
        (etaf-youtube--watch-chip
         :mode mode :label "?" :help "查看快捷键 (?)"
@@ -306,7 +306,8 @@
      (list :width 'stretch :height (list 'lh height)
            :background-color (etaf-youtube-color :surface mode)
            :overflow 'hidden
-           :region (list :id etaf-youtube-region-comments :label "评论与工作台" :key ?m))
+           :region (list :id etaf-youtube-region-comments :label "评论与工作台"
+                         :key ?r :direct t))
      (list
       ;; Tab bar aligned flush with Left Creator/Engagement strip
       (etaf-node
@@ -315,7 +316,10 @@
              :gap '((lh 0) (ch 1)) :padding '((lh 0) (ch 1))
              :background-color (etaf-youtube-color :surface mode)
              :border-bottom (etaf-youtube--watch-border (etaf-youtube-color :line mode)))
-       (mapcar
+       (cons
+        (etaf-node 'etaf-region-badge
+                   (list :region-id etaf-youtube-region-comments :shortcut "r") nil)
+        (mapcar
         (lambda (pair)
           (let ((key (car pair)) (lbl (cdr pair)) (active (eq (car pair) tab)))
             (etaf-node
@@ -331,7 +335,7 @@
                                         :background-color (etaf-youtube-color :hover mode)))
                    :on-press (lambda () (etaf-youtube--write model :watch-tab key)))
              (list (etaf-node 'text nil (list lbl))))))
-        tabs))
+        tabs)))
       ;; Scrollable Tab Body
       (etaf-node
        'box
@@ -999,13 +1003,15 @@
          (column :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                  :height (list 'lh body-rows)
                  :item-gap '(lh 0) :overflow 'hidden
-                 :region (list :id etaf-youtube-region-content :label "视频剧场" :key ?c)
+                 :region (list :id etaf-youtube-region-content :label "视频剧场"
+                               :key ?t :direct t)
            ;; Creator & Engagement Strip (hidden in Fullscreen)
            (flex :if (not fullscreen)
                  :width 'stretch :height (list 'lh (max 1 top-strip-rows)) :align-items 'center
                  :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 1))
                  :background-color (etaf-youtube-color :surface mode)
                  :border-bottom (etaf-youtube--watch-border (etaf-youtube-color :line mode))
+             (etaf-region-badge :region-id etaf-youtube-region-content :shortcut "t")
              (etaf-avatar :if (not (string-empty-p author)) :name author
                           :initials author-init :size '(ch 3) :lines 1
                           :background (etaf-youtube-color :accent mode))
@@ -1074,7 +1080,7 @@
                            (lambda () (etaf-youtube-save model "WL" t))))))
 
            ;; Pure Dark Cinema Stage (#050608 in both Dark & Light modes)
-           (flex :ref 'yt-watch-stage :position 'relative
+           (flex :ref 'yt-watch-stage :tab-index -1 :position 'relative
                  :width 'stretch :height (list 'lh stage-rows)
                  :align-items 'center :justify-content 'center
                  :background-color (etaf-youtube-color :scrim mode)
@@ -1497,6 +1503,7 @@
              :on-dismiss (lambda () (etaf-youtube--pip-close model t))
        ;; Adaptive Video Stage
        (column :width 'stretch :height (list 'lh vrows) :item-gap '(lh 0)
+               :tab-index -1
                :background-color (etaf-youtube-color :scrim mode)
                :overflow 'hidden
                :border-top (etaf-youtube--watch-border (etaf-youtube-color :line mode))

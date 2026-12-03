@@ -98,7 +98,8 @@ from the open reader; the WeChat Reading account itself is unchanged.  The
 backend script remains available for a manual cookie without Emacs:
 
 ```sh
-BACKEND="$(dirname "$(locate-library etaf-weread)")/backends/weread"
+# Point at a source checkout, or resolve an installed package via Emacs:
+BACKEND="$(dirname "$(emacs --batch --eval '(progn (package-initialize) (princ (or (locate-library "etaf-weread") "")))')")/backends/weread"
 node "$BACKEND/weread.mjs" status                                 # reports a missing login
 node "$BACKEND/weread.mjs" login --from-chrome                    # macOS: reads the Chrome session
 # or paste the two cookie values from a signed-in browser:
@@ -156,7 +157,7 @@ A non-interactive path to a working reader (the QR scan needs the user once):
 
 ```sh
 command -v node || brew install node
-BACKEND="$(dirname "$(locate-library etaf-weread)")/backends/weread"
+BACKEND="$(dirname "$(emacs --batch --eval '(progn (package-initialize) (princ (or (locate-library "etaf-weread") "")))')")/backends/weread"
 test -f "$BACKEND/weread.mjs" || {
   echo "weread backend not found: reinstall etaf-weread" >&2; exit 1; }
 node "$BACKEND/weread.mjs" status || node "$BACKEND/weread.mjs" login --from-chrome

@@ -43,8 +43,13 @@
        (fboundp 'egfx-available-p)
        (cond
         ((eq backend 'mock) (egfx-available-p 'mock))
-        ((and (not noninteractive) (display-graphic-p))
-         (egfx-available-p (or backend 'gpu)))
+        ((memq backend '(nil gpu))
+         (and (not noninteractive)
+              (plist-get (etaf-display-capabilities) :gpu)
+              t))
+        ((and (not noninteractive)
+              (plist-get (etaf-display-capabilities) :graphic))
+         (egfx-available-p backend))
         (t nil))))
 
 (defun etaf-ui--egfx-after-flush (runtime)

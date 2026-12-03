@@ -163,6 +163,80 @@ class ElispTool(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("cannot read", result.stderr)
 
+    def test_schema3_layered_monorepo_load_and_rank(self):
+        with tempfile.TemporaryDirectory(prefix="taf-elisp-layered-") as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts/ecosystem.el", root / "scripts/ecosystem.el")
+            (root / "workspace.json").write_text(json.dumps({
+                "schema": 3,
+                "packages": {
+                    "core-pkg": {"path": "core/packages/core-pkg", "role": "framework"},
+                    "lib-pkg": {"path": "libs/lib-pkg", "role": "library"},
+                    "app-pkg": {"path": "apps/app-pkg", "role": "application"},
+                    "game-pkg": {"path": "games/game-pkg", "role": "game"},
+                },
+            }))
+            (root / "core/packages/core-pkg/lisp").mkdir(parents=True)
+            (root / "core/packages/core-pkg/tests").mkdir(parents=True)
+            (root / "core/packages/core-pkg/core-pkg.el").write_text(
+                ";;; core-pkg.el --- Core -*- lexical-binding: t; -*-\n"
+                "(require 'core-pkg-impl)\n(provide 'core-pkg)\n")
+            (root / "core/packages/core-pkg/lisp/core-pkg-impl.el").write_text(
+                ";;; core-pkg-impl.el --- Impl -*- lexical-binding: t; -*-\n"
+                "(defun layered-shared-fn () 'from-core-lisp)\n"
+                "(defun layered-ref-target () 42)\n"
+                "(defun layered-core-caller () (layered-ref-target))\n"
+                "(provide 'core-pkg-impl)\n")
+            (root / "core/packages/core-pkg/tests/a-core-pkg-tests.el").write_text(
+                ";;; a-core-pkg-tests.el --- Tests -*- lexical-binding: t; -*-\n"
+                "(defun layered-shared-fn () 'from-core-test)\n"
+                "(ert-deftest core-test ()\n"
+                "  (should (= 42 (layered-ref-target)))\n"
+                "  (should (= 42 (layered-ref-target))))\n")
+            (root / "libs/lib-pkg").mkdir(parents=True)
+            (root / "libs/lib-pkg/lib-pkg.el").write_text(
+                ";;; lib-pkg.el --- Lib -*- lexical-binding: t; -*-\n"
+                "(defun lib-pkg-ok () 'lib-ok)\n(provide 'lib-pkg)\n")
+            (root / "apps/app-pkg/lisp").mkdir(parents=True)
+            (root / "apps/app-pkg/tests").mkdir(parents=True)
+            (root / "apps/app-pkg/app-pkg.el").write_text(
+                ";;; app-pkg.el --- App -*- lexical-binding: t; -*-\n"
+                "(require 'core-pkg)\n(require 'lib-pkg)\n"
+                "(defun app-pkg-ok () (list (layered-shared-fn) (lib-pkg-ok)))\n"
+                "(provide 'app-pkg)\n")
+            (root / "apps/app-pkg/tests/a-app-tests.el").write_text(
+                ";;; a-app-tests.el --- Tests -*- lexical-binding: t; -*-\n"
+                "(defun app-pkg-ok () 'from-app-test)\n")
+            (root / "games/game-pkg").mkdir(parents=True)
+            (root / "games/game-pkg/game-pkg.el").write_text(
+                ";;; game-pkg.el --- Game -*- lexical-binding: t; -*-\n"
+                "(defun game-pkg-ok () 'game-ok)\n(provide 'game-pkg)\n")
+
+            run = elisp(root, "run", "-p", "app-pkg", "-p", "game-pkg",
+                        "-e", "(list (app-pkg-ok) (game-pkg-ok))")
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(run.stdout.splitlines()[-2], "((from-core-lisp lib-ok) game-ok)")
+
+            defn = elisp(root, "def", "layered-shared-fn", "app-pkg-ok")
+            self.assertEqual(defn.returncode, 0, defn.stderr)
+            self.assertLess(
+                defn.stdout.index(";; core/packages/core-pkg/lisp/core-pkg-impl.el:"),
+                defn.stdout.index(";; core/packages/core-pkg/tests/a-core-pkg-tests.el:"),
+            )
+            self.assertLess(
+                defn.stdout.index(";; apps/app-pkg/app-pkg.el:"),
+                defn.stdout.index(";; apps/app-pkg/tests/a-app-tests.el:"),
+            )
+
+            refs = elisp(root, "refs", "layered-ref-target")
+            self.assertEqual(refs.returncode, 0, refs.stderr)
+            lines = refs.stdout.splitlines()
+            self.assertLess(
+                lines.index("core/packages/core-pkg/lisp/core-pkg-impl.el"),
+                lines.index("core/packages/core-pkg/tests/a-core-pkg-tests.el"),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

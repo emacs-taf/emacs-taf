@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Host adapter for embedded QuickJS rendering in etaf-md.
+/* Host adapter for embedded QuickJS rendering in etaf-doc.
  *
  * The portableSvg CSS-custom-property resolver and native CoreText/Pango
  * text-measurement bridge are adapted from LuciusChen/pele.el
@@ -188,6 +188,19 @@
     };
   }
 
+  // MathJax 3's bundled `html' TeX extension allows \href and \style; strip
+  // active content and dangerous URI schemes so exported SVGs stay safe.
+  function sanitizeMathSvg(markup) {
+    return String(markup)
+      .replace(/<(?:script|foreignObject)\b[^>]*>[\s\S]*?<\/(?:script|foreignObject)>/gi, "")
+      .replace(/<(?:script|foreignObject)\b[^>]*\/\s*>/gi, "")
+      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(
+        /\s+(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript|vbscript|data):[^"]*"|'\s*(?:javascript|vbscript|data):[^']*')/gi,
+        ""
+      );
+  }
+
   function renderMath(source, options) {
     if (typeof __etafMdMathJaxSvg !== "function") {
       throw new Error("MathJax TeX-to-SVG engine is not loaded");
@@ -226,7 +239,7 @@
     const dx = (frameW - natW) / 2;
     const dy = (frameH - natH) / 2;
 
-    let inner = raw.slice(openMatch[0].length, closeIndex);
+    let inner = sanitizeMathSvg(raw.slice(openMatch[0].length, closeIndex));
     inner = inner.replaceAll("currentColor", escape(ink));
     inner = inner.replace(/\bfont-family="serif"/g, `font-family="${escape(fontFamily)}"`);
 

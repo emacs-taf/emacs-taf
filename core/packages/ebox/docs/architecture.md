@@ -35,7 +35,7 @@ Low-level pure modules do not know about mounts.  Nodes depend on size, style an
 
 `ebox-node` is the retained tree record.  It stores:
 
-- author identity and selector facts: tag, id, classes, attributes, states, key and user data;
+- author identity and selector facts: tag, id, classes, attributes, states and key;
 - compiled declarations, default rules, local/shared ECSS scopes and active scope environment;
 - interaction properties such as help, pointer, hover, keymap, tab index, focus group, focus scope and disabled state;
 - text or prepared image content;
@@ -48,7 +48,7 @@ Children and stacked layout items use chunked sequences.  Each element stores it
 
 ### Computed styles
 
-`ebox-cs` is a hash-consed computed-style record built from ECSS computed values, parent style and node tag.  It stores full normalized values plus hot layout fields: faces, inherited paint, dimensions, edges, borders, overflow, positioning, flex/row/column facts, z order, viewport-unit dependencies and a layout key.  Equal local inputs share the same style object, so geometry comparisons can use object identity or interned layout keys.
+`ebox-cs` is a hash-consed computed-style record built from ECSS computed values and parent style.  It stores full normalized values plus hot layout fields: faces, inherited paint, dimensions, edges, borders, overflow, positioning, flex/row/column facts, z order, viewport-unit dependencies and a layout key.  Equal local inputs share the same style object, so geometry comparisons can use object identity or interned layout keys.
 
 The style environment is retained on nodes.  Inline rules and defaults become scopes, and shared scopes contribute only through their explicit roots and members.  Subject-local scope styles can participate in style cache keys; structural selectors fall back to ECSS computation.
 

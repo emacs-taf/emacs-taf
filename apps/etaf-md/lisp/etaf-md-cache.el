@@ -49,17 +49,6 @@ lazily on idle."
 (defconst etaf-md-cache--max-files 512
   "Maximum files retained in one cache directory before LRU pruning.")
 
-(defun etaf-md-cache-prune-directory (directory &optional max-bytes max-files)
-  "Schedule lazy LRU pruning of DIRECTORY to stay under MAX-BYTES and MAX-FILES."
-  (etaf-doc-cache-prune-directory
-   directory
-   (or max-bytes etaf-md-cache-max-bytes)
-   (or max-files etaf-md-cache--max-files)))
-
-(defun etaf-md-cache--http-url-p (url)
-  "Return non-nil when URL is an `http://' or `https://' URL."
-  (etaf-doc-cache-http-url-p url))
-
 (defun etaf-md-cache-image-path (url)
   "Return local cached image path for remote URL from memory, or nil.
 Never touches the network or filesystem, so it is safe during render."

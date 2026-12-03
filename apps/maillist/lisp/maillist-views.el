@@ -72,7 +72,7 @@
   :render
   (let ((text (or value "")))
     (etaf-view
-     (flex :role 'search :align-items 'center :width 'stretch
+     (flex :role 'search :tab-index -1 :align-items 'center :width 'stretch
            :min-height '(lh 1)
            :padding (list (list 'lh 0) (list 'ch 1))
            :gap (list (list 'lh 0) (list 'ch 1))
@@ -106,7 +106,7 @@
   "Render the list name, the scopes, the search box and the summary."
   :view
   (column :width 'stretch :item-gap '(lh 0)
-          :region '(:id search :label "搜索与筛选" :key "f"
+          :region '(:id search :label "搜索与筛选" :key "f" :direct t :auto-edit t
                         :enter maillist-search :neighbors (:down threads))
           :border-bottom (maillist--border (maillist-color :line))
     ;; Normal flex allocation guarantees the search box yields room to the
@@ -130,6 +130,7 @@
                                    (unread . "未读")
                                    (starred . "已收藏"))
                         :on-change on-scope))
+      (etaf-region-badge :region-id 'search :shortcut "f")
       (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 14)
         (maillist-search-box :value search-input
                              :placeholder "搜索标题或正文"
@@ -178,56 +179,60 @@
 
 (etaf-define-component maillist-thread-row (&key thread selected compact-author on-press)
   "Render one THREAD row; SELECTED marks the open row."
-  :view
-  (flex :width 'stretch :height '(lh 1) :align-items 'center
-        :padding (list (list 'lh 0) (list 'ch 1))
-        :gap (list (list 'lh 0) (list 'ch 1))
-        :background-color (when selected (maillist-color :select))
-        :hover-style (unless selected (maillist--hover))
-        :role 'button :tab-index 0 :pointer 'hand
-        :ref (intern (concat "maillist-thread-" (plist-get thread :id)))
-        :help-echo (plist-get thread :subject)
-        :on-press on-press
-    ;; Dedicated two-cell status indicator (`*' starred, `+' unread) in one
-    ;; node so both marks show simultaneously without adding per-row nodes.
-    (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
-         :color (cond ((plist-get thread :starred) (maillist-color :warning))
-                      ((plist-get thread :unread) (maillist-color :accent))
-                      (t (maillist-color :dim)))
-      (text (expr (concat (if (plist-get thread :starred) "*" " ")
-                          (if (plist-get thread :unread) "+" " ")))))
-    (box :width (list 'ch (if compact-author 12 16)) :flex-shrink 0
-         :height '(lh 1) :overflow 'hidden
-         :color (cond ((string-empty-p (or (plist-get thread :author) ""))
-                       (maillist-color :dim))
-                      ((plist-get thread :unread) (maillist-color :ink))
-                      (t (maillist-color :muted)))
-      (text (expr (let ((author (plist-get thread :author)))
-                    (if (string-empty-p (or author "")) "…" author)))))
-    (box :width '(ch 4) :flex-shrink 0 :height '(lh 1) :text-align 'right
-         :color (if (plist-get thread :count)
-                    (maillist-color :muted)
-                  (maillist-color :dim))
-      (text (expr (if (plist-get thread :count)
-                      (number-to-string (plist-get thread :count))
-                    ""))))
-    (box :width '(ch 5) :flex-shrink 0 :height '(lh 1) :text-align 'right
-         :color (maillist-color :dim)
-      (text (expr (maillist-time-label (plist-get thread :date)))))
-    (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-         :height '(lh 1) :overflow 'hidden
-         :font-weight (if (plist-get thread :unread) 'bold 'normal)
-         :color (cond ((plist-get thread :new) (maillist-color :accent))
-                      ((plist-get thread :unread) (maillist-color :subject))
-                      (t (maillist-color :muted)))
-      (text (expr (or (plist-get thread :subject) ""))))
-    ;; A search that fell back to the cache matched the body, so the row
-    ;; names the text that matched beside the thread it belongs to.
-    (box :if (plist-get thread :snippet)
-         :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-         :height '(lh 1) :overflow 'hidden
-         :color (maillist-color :dim)
-      (text (expr (or (plist-get thread :snippet) ""))))))
+  :render
+  (let ((row-ref (intern (concat "maillist-thread-" (plist-get thread :id)))))
+    (etaf-view
+     (flex :width 'stretch :height '(lh 1) :align-items 'center
+           :padding (list (list 'lh 0) (list 'ch 1))
+           :gap (list (list 'lh 0) (list 'ch 1))
+           :background-color (when selected (maillist-color :select))
+           :hover-style (unless selected (maillist--hover))
+           :role 'button :tab-index 0 :pointer 'hand
+           :ref row-ref
+           :number-item t
+           :help-echo (plist-get thread :subject)
+           :on-press on-press
+       (etaf-number-gutter :ref row-ref)
+       ;; Dedicated two-cell status indicator (`*' starred, `+' unread) in one
+       ;; node so both marks show simultaneously without adding per-row nodes.
+       (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
+            :color (cond ((plist-get thread :starred) (maillist-color :warning))
+                         ((plist-get thread :unread) (maillist-color :accent))
+                         (t (maillist-color :dim)))
+         (text (expr (concat (if (plist-get thread :starred) "*" " ")
+                             (if (plist-get thread :unread) "+" " ")))))
+       (box :width (list 'ch (if compact-author 12 16)) :flex-shrink 0
+            :height '(lh 1) :overflow 'hidden
+            :color (cond ((string-empty-p (or (plist-get thread :author) ""))
+                          (maillist-color :dim))
+                         ((plist-get thread :unread) (maillist-color :ink))
+                         (t (maillist-color :muted)))
+         (text (expr (let ((author (plist-get thread :author)))
+                       (if (string-empty-p (or author "")) "…" author)))))
+       (box :width '(ch 4) :flex-shrink 0 :height '(lh 1) :text-align 'right
+            :color (if (plist-get thread :count)
+                       (maillist-color :muted)
+                     (maillist-color :dim))
+         (text (expr (if (plist-get thread :count)
+                         (number-to-string (plist-get thread :count))
+                       ""))))
+       (box :width '(ch 5) :flex-shrink 0 :height '(lh 1) :text-align 'right
+            :color (maillist-color :dim)
+         (text (expr (maillist-time-label (plist-get thread :date)))))
+       (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+            :height '(lh 1) :overflow 'hidden
+            :font-weight (if (plist-get thread :unread) 'bold 'normal)
+            :color (cond ((plist-get thread :new) (maillist-color :accent))
+                         ((plist-get thread :unread) (maillist-color :subject))
+                         (t (maillist-color :muted)))
+         (text (expr (or (plist-get thread :subject) ""))))
+       ;; A search that fell back to the cache matched the body, so the row
+       ;; names the text that matched beside the thread it belongs to.
+       (box :if (plist-get thread :snippet)
+            :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+            :height '(lh 1) :overflow 'hidden
+            :color (maillist-color :dim)
+         (text (expr (or (plist-get thread :snippet) ""))))))))
 
 (defun maillist--flatten-thread-groups (groups)
   "Flatten date GROUPS into spacer, header, and thread rows."
@@ -255,8 +260,8 @@
                           ((eq scope 'unread) "没有未读线程")
                           (t "这里还没有线程"))
              :description (cond (searching "换个关键词，或清空搜索框回到列表。")
-                                ((eq scope 'starred) "在列表中按 s 收藏线程，或按 1 返回全部。")
-                                ((eq scope 'unread) "当前列表已全部读完，按 1 返回全部或按 g 同步。")
+                                ((eq scope 'starred) "在列表中按 s 收藏线程，或切换到顶栏「全部」。")
+                                ((eq scope 'unread) "当前列表已全部读完，切换到顶栏「全部」或按 g 同步。")
                                 (t "按 g 从邮件列表档案同步。")))))))
     (etaf-view
      (etaf-virtual-list
@@ -269,12 +274,12 @@
       :overscan 8
       :selected-key selected
       :focus-group 'vertical
-      :region '(:id threads :label "线程列表" :key "t"
+      :region '(:id threads :label "线程列表" :key "t" :direct t :number-mode activate
                     :neighbors (:up search :right reader))
       :label "线程列表"
       :empty-view empty-view
       :render-item
-      (lambda (entry _idx sel-p)
+      (lambda (entry idx sel-p)
         (pcase (plist-get entry :kind)
           ('spacer (etaf-node 'box (list :height '(lh 1) :width 'stretch) nil))
           ('header
@@ -282,6 +287,7 @@
             (flex :align-items 'center :height '(lh 1)
                   :padding (list (list 'lh 0) (list 'ch 1))
                   :gap (list (list 'lh 0) (list 'ch 1))
+              (etaf-region-badge :if (zerop idx) :region-id 'threads :shortcut "t")
               (box :flex-shrink 0 :height '(lh 1) :color (maillist-color :muted)
                 (text (expr (plist-get entry :label))))
               (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
@@ -428,14 +434,17 @@ remain readable on ordinary viewports."
   :view
   (flex :flex-direction 'column :width 'stretch :height 'stretch
         :min-height '(lh 0) :overflow 'hidden
-        :region '(:id reader :label "邮件正文" :key "v"
+        :region '(:id reader :label "邮件正文" :key "r" :direct t
                       :enter maillist-reader :neighbors (:up search :left threads))
         :padding (list (list 'lh 1) (list 'ch 2))
     (column :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
       (flex :if narrow :height '(lh 1) :align-items 'center
         (etaf-button :label "← 列表" :variant 'ghost :on-press on-back))
-      (etaf-label :text (plist-get thread :subject)
-                  :variant 'heading :width 'stretch :wrap-mode 'word)
+      (flex :width 'stretch :align-items 'center :gap '((lh 0) (ch 1))
+        (etaf-region-badge :region-id 'reader :shortcut "r")
+        (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+          (etaf-label :text (plist-get thread :subject)
+                      :variant 'heading :width 'stretch :wrap-mode 'word)))
       (box :height '(lh 1))
       (flex :width 'stretch :height '(lh 1) :align-items 'center
             :gap (list (list 'lh 0) (list 'ch 1))
@@ -513,11 +522,13 @@ remain readable on ordinary viewports."
       (column :if (null thread) :width 'stretch :height 'stretch
               :min-height '(lh 0) :overflow 'scroll :ref 'maillist-reader
               :role 'region :tab-index 0 :aria-label "邮件正文"
-              :region '(:id reader :label "邮件正文" :key "v"
+              :region '(:id reader :label "邮件正文" :key "r" :direct t
                             :enter maillist-reader :neighbors (:up search :left threads))
               :padding (list (list 'lh 3) (list 'ch 2))
+        (flex :width 'stretch :justify-content 'flex-end :height '(lh 1)
+          (etaf-region-badge :region-id 'reader :shortcut "r"))
         (etaf-empty :title "没有打开的线程"
-                    :description "在左侧列表里选择一个线程，或用 j / k 移动。"))
+                    :description "在左侧列表里选择一个线程，或按 1~9 / j / k 直达。"))
       (maillist-reader :if thread :thread thread
                        :focused-message focused-message
                        :hide-quotes hide-quotes
@@ -563,6 +574,8 @@ above the footer so notices never cover the header or thread subject."
         :overflow 'hidden
         :gap (list (list 'lh 0) (list 'ch 1))
     (maillist-hint :caps "j/k" :label "移动")
+    (maillist-hint :caps "1~9" :label "直达")
+    (maillist-hint :caps "f/t/r" :label "切区")
     (maillist-hint :caps "RET" :label "打开")
     (maillist-hint :caps "n/p" :label "未读")
     (maillist-hint :caps "s" :label "收藏")
@@ -570,7 +583,7 @@ above the footer so notices never cover the header or thread subject."
     (maillist-hint :caps "A" :label "全已读")
     (maillist-hint :caps "/" :label "搜索")
     (maillist-hint :if (>= columns 104) :caps "o" :label "更早")
-    (maillist-hint :if (>= columns 104) :caps "r" :label "回复")
+    (maillist-hint :if (>= columns 104) :caps "M-r" :label "回复")
     (maillist-hint :if (>= columns 114) :caps "c" :label "新帖")
     (maillist-hint :if (>= columns 114) :caps "L" :label "列表")
     (maillist-hint :if (>= columns 114) :caps "g" :label "刷新")
@@ -589,7 +602,7 @@ above the footer so notices never cover the header or thread subject."
 
 (etaf-define-component maillist-app
     (&key model viewport viewport-px viewport-rows list-width groups selected thread
-          focused-message hide-quotes scope summary status toast search-input query
+          focused-message hide-quotes scope summary toast search-input query
           reading keys help on-select on-message on-scope on-switch-list
           on-search-change on-search-submit on-search-clear on-back on-earlier
           on-resize on-toggle-quotes)

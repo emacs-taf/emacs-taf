@@ -42,21 +42,8 @@ Caching the defensive copy by that shared value avoids validating and copying
 the complete palette once per consumer while keeping Context dependency reads
 unchanged.")
 
-(defvar etaf--context-inject-recorder nil
-  "Candidate-local function recording Context provider reads.")
-
 (defconst etaf--context-missing (make-symbol "etaf-context-missing")
   "Unique sentinel used to distinguish an absent Context value.")
-
-(defun etaf-context-copy (context)
-  "Return an immutable candidate copy of CONTEXT's local frame."
-  (when context
-    (let ((values (make-hash-table :test #'eq)))
-      (maphash (lambda (key value) (puthash key value values))
-               (etaf-context-values context))
-      (etaf--context-create :parent (etaf-context-parent context)
-                            :owner-id (etaf-context-owner-id context)
-                            :values values))))
 
 (defun etaf--context-key (key)
   "Validate and normalize Context KEY."
@@ -85,21 +72,16 @@ can be distinguished from a missing dependency."
   (let ((key (etaf--context-key key))
         (context etaf--current-context)
         found
-        provider
         value)
     (while (and context (not found))
       (let ((candidate (gethash key (etaf-context-values context)
                                etaf--context-missing)))
         (unless (eq candidate etaf--context-missing)
           (setq value candidate
-                found t
-                provider context)))
+                found t)))
       (setq context (etaf-context-parent context)))
     (if found
-        (progn
-          (when etaf--context-inject-recorder
-            (funcall etaf--context-inject-recorder provider key))
-          value)
+        value
       (if (and required-p-supplied-p required-p)
           (signal 'etaf-context-error
                   (list (format "Missing ETAF Context dependency: %S" key)))
@@ -188,13 +170,6 @@ When TRACKED-P is nil, do not attach the read to the current render effect."
     (if (and (proper-list-p value) (zerop (% (length value) 2)))
         value
       default)))
-
-(defun etaf--theme-token-resolve-from-source (value source)
-  "Resolve Theme token VALUE from SOURCE without render-effect tracking."
-  (if (etaf-theme-token-p value)
-      (let ((theme (etaf--theme-source-value source nil nil)))
-        (etaf--theme-token-resolve-from-theme value theme))
-    value))
 
 ;;;###autoload
 (defun etaf-theme-value (key &optional default)

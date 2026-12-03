@@ -30,7 +30,7 @@ Inside any mounted ETAF page (`etaf-md`, `etaf-org`, `etaf-manual`, `etaf-agenda
 - `M-x etaf-export-pdf`: export the current page to vector PDF.
 - `M-x etaf-export-svg`: export the current page to standalone vector SVG file(s).
 
-With `etaf-ext-mode` enabled, these commands are also reachable inside ETAF buffers via `M-x etaf-ext-command-palette` or the configurable two-step dispatcher `M-x etaf-ext-dispatch` (default `etaf-ext-key-prefix` is `C-c C-e`, with default extension hint `x` and subkeys `x`, `p`, `s`); customize or disable the prefix and bind personal direct shortcuts in `M-x etaf-ext-manage` or via `etaf-ext-set-key`.
+With `etaf-ext-mode` enabled, these commands are also reachable inside ETAF buffers via `M-x etaf-palette` or the configurable two-step dispatcher `M-x etaf-ext-dispatch` (default `etaf-ext-key-prefix` is `C-c C-e`, with default extension hint `x` and subkeys `x`, `p`, `s`); customize or disable the prefix and bind personal direct shortcuts in `M-x etaf-ext-manage` or via `etaf-ext-set-key`.
 
 ## Documentation
 

@@ -75,7 +75,7 @@ subject, grouped by date.
 | `]` / `[` | focus next / previous message in the open thread (also sets reply/raw target) |
 | `SPC` / `DEL` / `S-SPC` | page down / up inside the reader (or list in narrow list view) |
 | `u` | back from the thread to the list (narrow layout) |
-| `M-g` | ETAF region selector (`f` search bar, `t` thread list, `v` reader) |
+| `M-g` | ETAF region selector (`f` search bar, `t` thread list, `r` reader) |
 | `Tab` / `S-Tab` | step across regions (the thread list is a single focus group) |
 | `?` | open read-only in-buffer modal help with bindings and syntax reference |
 
@@ -129,7 +129,8 @@ new replies begin.
 
 ## Scopes
 
-`1`, `2` and `3` switch between all threads, unread only and starred only.
+The scope selector in the app bar (and `maillist-set-scope`) switches between
+all threads, unread only and starred only.
 A scope is a local filter over the visible rows; the selected/open row stays
 visible while it is read so `j` carries on from it.
 
@@ -206,9 +207,9 @@ and never clobbers an active search view.
 
 | Key | Action |
 | --- | --- |
-| `r` | reply to the list (or `<bug>@debbugs.gnu.org` in `emacs-bugs`) |
+| `M-r` | reply to the list (or `<bug>@debbugs.gnu.org` in `emacs-bugs`) |
 | `R` | reply to the list, copying the replied message's author (excluding self and list) |
-| `C-u r` | reply privately to the replied message's author |
+| `C-u M-r` | reply privately to the replied message's author |
 | `c` | post a new message to the list |
 
 Replies target the currently focused message (`[` / `]`, defaulting to the

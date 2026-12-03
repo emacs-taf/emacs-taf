@@ -51,7 +51,7 @@ When nil, falls back to `browse-url'.  Set this to a function such as
     ("<home>"    etaf-web--beginning-of-page "页面顶部")
     ("M->"       etaf-web--end-of-page "页面底部")
     ("<end>"     etaf-web--end-of-page "页面底部")
-    ("w"         etaf-web--copy-url-at-point "复制链接或页面地址")
+    ("W"         etaf-web--copy-url-at-point "复制链接或页面地址")
     ("M-<left>"  etaf-web-back "后退")
     ("B"         etaf-web-back "后退")
     ("M-<right>" etaf-web-forward "前进")
@@ -69,7 +69,7 @@ When nil, falls back to `browse-url'.  Set this to a function such as
     ("n"         etaf-web--next-heading "下一个标题")
     ("p"         etaf-web--previous-heading "上一个标题")
     ("C-c j"     etaf-web-goto-heading "选择标题")
-    ("t"         etaf-web--cycle-theme "切换主题")
+    ("T"         etaf-web--cycle-theme "切换主题")
     ("["         etaf-web--narrower "缩窄阅读栏")
     ("]"         etaf-web--wider "加宽阅读栏")
     ("-"         etaf-web--narrower "缩窄阅读栏")
@@ -302,17 +302,29 @@ redirected back to the toolbar."
       (etaf-set-value (plist-get session :chrome-gen)
                       (1+ (or (etaf-value (plist-get session :chrome-gen)) 0))))))
 
-(defun etaf-web--ret-command-at (pos)
-  "Return the RET command bound in the text-property keymap at POS, or nil."
+(defun etaf-web--pressable-at-p (pos)
+  "Return non-nil when POS carries a pointer-activatable Host keymap."
   (when (and (integer-or-marker-p pos)
              (<= (point-min) pos) (< pos (point-max))
              (not (eq (char-after pos) ?\n)))
     (let* ((km (get-text-property pos 'keymap))
-           (cmd (and (keymapp km) (lookup-key km (kbd "RET")))))
-      (and (commandp cmd) cmd))))
+           (cmd (and (keymapp km) (lookup-key km [mouse-1]))))
+      (and (commandp cmd) t))))
+
+(defun etaf-web--trigger-at (rt pos)
+  "Trigger the innermost enabled `:on-press' Host at POS in RT.
+Return non-nil when a Host handler fired."
+  (when (and rt (etaf-runtime-mounted-p rt)
+             (integer-or-marker-p pos)
+             (<= (point-min) pos) (< pos (point-max))
+             (not (eq (char-after pos) ?\n)))
+    (let ((last-input-event ?\r))
+      (cl-some (lambda (hid)
+                 (etaf-runtime-trigger-host-press rt hid))
+               (etaf-runtime-host-id-at rt pos)))))
 
 (defun etaf-web--line-link-position ()
-  "Return the nearest position on the current body line with a RET keymap, or nil.
+  "Return the nearest position on the current body line with a pressable Host.
 Skips row 1 (the fixed toolbar) so padding spaces on the toolbar never trigger
 accidental button activation, while leading/trailing padding on centered heading
 links in the reading column resolves cleanly to the link run."
@@ -325,7 +337,7 @@ links in the reading column resolves cleanly to the link run."
            (p bol))
       (while (< p eol)
         (let ((next (next-single-property-change p 'keymap nil eol)))
-          (when (etaf-web--ret-command-at p)
+          (when (etaf-web--pressable-at-p p)
             (let ((dist (cond ((< here p) (- p here))
                               ((>= here next) (1+ (- here next)))
                               (t 0))))
@@ -337,8 +349,8 @@ links in the reading column resolves cleanly to the link run."
 (defun etaf-web--activate-at-point ()
   "Activate the link or control at point, or the link on the current body line.
 When point rests on leading or trailing padding of a centered heading link
-(where the inner link run's keymap does not paint padding cells), resolves to
-that line's link run instead of failing with `No Ebox RET command at position'."
+\(where the inner link run's hit box does not paint padding cells), resolves to
+that line's link run instead of failing."
   (let* ((session (etaf-web--current-session))
          (buf (plist-get session :buffer))
          (rt (and (buffer-live-p buf) (etaf-runtime-for-buffer buf)))
@@ -348,15 +360,12 @@ that line's link run instead of failing with `No Ebox RET command at position'."
     (cond
      (at-focused
       (etaf-activate rt))
-     ((etaf-web--ret-command-at (point))
+     ((etaf-web--pressable-at-p (point))
       (when (memq focused etaf-web--toolbar-focus-refs)
         (etaf-web--bump-chrome-if-focused session)
         (when rt (etaf-runtime-flush rt)))
-      (let ((cmd (etaf-web--ret-command-at (point))))
-        (if cmd
-            (let ((last-input-event ?\r))
-              (command-execute cmd))
-          (etaf-activate rt))))
+      (unless (etaf-web--trigger-at rt (point))
+        (etaf-activate rt)))
      (t
       (if-let* ((target (etaf-web--line-link-position)))
           (progn
@@ -364,11 +373,8 @@ that line's link run instead of failing with `No Ebox RET command at position'."
               (etaf-web--bump-chrome-if-focused session)
               (when rt (etaf-runtime-flush rt)))
             (goto-char target)
-            (let ((cmd (etaf-web--ret-command-at target)))
-              (if cmd
-                  (let ((last-input-event ?\r))
-                    (command-execute cmd))
-                (etaf-activate rt))))
+            (unless (etaf-web--trigger-at rt target)
+              (etaf-activate rt)))
         (message "当前位置没有可激活的链接或控件"))))))
 
 (defun etaf-web--vertical-command-p (cmd)
@@ -630,7 +636,7 @@ Releases control when a text input is active or a splitter/slider holds focus."
              (status-str (etaf-web--status-text
                           phase stage elapsed prog
                           (etaf-value (plist-get session :cached))
-                          narrow (plist-get session :spin-index) mode-label)))
+                          narrow mode-label)))
         (etaf-runtime-update-host-contents
          rt (list (cons 'web-status status-str)))))))
 
@@ -648,14 +654,12 @@ Releases control when a text input is active or a splitter/slider holds focus."
                        (max 0.015 (* 0.22 (- target cur)))
                      (* 0.018 (- ceiling cur))))
              (next (min 0.96 (+ cur step))))
-        (plist-put session :spin-index (1+ (or (plist-get session :spin-index) 0)))
         (plist-put session :progress-display next)
         (etaf-web--patch-progress-hosts session)))))
 
 (defun etaf-web--start-anim (session)
   "Start 60 ms retained-Host progress easing timer for SESSION."
   (etaf-web--stop-anim session)
-  (plist-put session :spin-index 0)
   (plist-put session :started-at (float-time))
   (plist-put session :anim-timer
              (run-with-timer etaf-web--anim-interval etaf-web--anim-interval
@@ -707,10 +711,7 @@ Releases control when a text input is active or a splitter/slider holds focus."
             (when-let* ((win (get-buffer-window buf t)))
               (set-window-point win pos)
               (set-window-start win (point-min) t)))
-          (let ((rt (etaf-runtime-for-buffer buf)))
-            (plist-put session :heading-index index)
-            (plist-put session :heading-scroll
-                       (etaf-web--current-scroll-offset rt))))
+          (plist-put session :heading-index index))
         pos))))
 
 (defun etaf-web--jump-anchor (session fragment)
@@ -1099,7 +1100,6 @@ Optional MODE overrides rendering mode (`auto', `reader', `adapter', `live')."
         (plist-put session :history-index (length prefix))))
     (etaf-web--record-url-history canonical)
     (plist-put session :heading-index nil)
-    (plist-put session :heading-scroll nil)
     (plist-put session :progress-target 0.15)
     (plist-put session :progress-display 0.08)
     (etaf-batch
@@ -1131,12 +1131,12 @@ Optional MODE overrides rendering mode (`auto', `reader', `adapter', `live')."
       (plist-put session :generation gen)
       (cond
        ((and (eq eff-mode 'live) (etaf-web--http-url-p canonical))
-        (let ((ljob (etaf-web--load-job-create :url canonical)))
+        (let ((ljob (etaf-web--load-job-create)))
           (etaf-web--start-live
            session ljob gen canonical restore-scroll fragment on-stage)
           (setq job ljob)))
        (url-adapter
-        (let ((ajob (etaf-web--load-job-create :url canonical)))
+        (let ((ajob (etaf-web--load-job-create)))
           (when (etaf-web--start-adapter
                  session ajob gen url-adapter canonical nil nil nil
                  force restore-scroll fragment on-stage)
@@ -1271,9 +1271,7 @@ HTML files; network and HTTP errors render inside the page's error card."
                 :anim-timer nil
                 :pre-edit-pos nil
                 :heading-index nil
-                :heading-scroll nil
                 :started-at (float-time)
-                :spin-index 0
                 :generation 0))
     (plist-put
      session :callbacks
@@ -1288,11 +1286,6 @@ HTML files; network and HTTP errors render inside the page's error card."
                     (when (buffer-live-p buf)
                       (with-current-buffer buf
                         (call-interactively #'etaf-web-set-mode)))))
-      :help (lambda ()
-              (when-let* ((buf (plist-get session :buffer))
-                          (rt (and (buffer-live-p buf)
-                                   (etaf-runtime-for-buffer buf))))
-                (etaf-help rt)))
       :load-cached (lambda ()
                      (etaf-web--navigate session (etaf-value (plist-get session :url))
                                          :push nil :force nil))

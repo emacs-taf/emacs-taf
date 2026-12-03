@@ -11,7 +11,7 @@
 - 多扩展和平共存：基于 ETAF 多宿主表现层槽位与命名根级覆盖层，文本着色装饰、伴生卡片、悬浮层与快捷键层按优先级叠加，卸载后不留残影。
 - 独立持久化存储：每个扩展拥有隔离的 SQLite WAL 键值命名空间，未配置磁盘路径或无 SQLite 时自动降级为内存存储。
 - 性能与隔离保障：同一提交版本内共享只读 Host 树快照缓存、回调自动防抖、主题切换同步、公共主题色派生（`etaf-ext-theme`）、错误日志留痕、连续异常自动熔断暂停，以及单页纯净模式（`etaf-ext-pure-mode-toggle`）。
-- 命令优先、零冲突快捷键体系：扩展只声明 `:prefix-hint` 与 `:subkey`（极少数高频触发器可声明受保护的 `:suggested-key`），统一收敛到 `etaf-ext-key-prefix`（默认 `C-c C-e` / `etaf-ext-dispatch`）与模糊命令面板 `etaf-ext-command-palette`，经过全局/次模式/应用冲突防火墙校验，并支持 SQLite 持久化改键（`etaf-ext-set-key`）。
+- 命令优先、零冲突快捷键体系：扩展只声明 `:prefix-hint` 与 `:subkey`（极少数高频触发器可声明受保护的 `:suggested-key`），统一收敛到 `etaf-ext-key-prefix`（默认 `C-c C-e` / `etaf-ext-dispatch`）与统一命令面板 `etaf-palette`（通过 `etaf-palette-providers` 注入），经过全局/次模式/应用冲突防火墙校验，并支持 SQLite 持久化改键（`etaf-ext-set-key`）。
 - 响应式扩展管理中心（`M-x etaf-ext-manage`）：适配宽屏、中屏、窄屏与矮窗，实时展示快捷键冲突并支持在线改键/解绑，保留用户原始 mode-line，全部颜色从当前 Emacs 主题实时派生。
 
 ## 配套独立扩展

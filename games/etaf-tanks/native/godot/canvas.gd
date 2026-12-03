@@ -1,13 +1,13 @@
 extends RefCounted
-## Battlefield composition into horizontal PNG strips for Emacs.
+## Battlefield composition into raw RGBA8 frames or horizontal PNG strips for Emacs.
 ## SPDX-License-Identifier: GPL-3.0-or-later
 ##
 ## art.gd describes every sprite as SVG. This file rasterizes the art at the
 ## display's device pixels per block, paints a lit terrain layer into the
 ## shared publisher's background image, keeps a forest canopy layer, and
 ## records each frame's sprites as draw operations. GameKit's frame_strips.gd
-## owns strip splitting, change detection, parallel PNG encoding and the
-## numbered file versions that let Emacs decode only changed lines.
+## owns strip splitting, change detection, and publishing as either raw RGBA8
+## frames ("rgba") or parallel-encoded numbered PNG strips ("strips").
 
 const Art := preload("res://art.gd")
 const Battle := preload("res://battle.gd")
@@ -47,7 +47,7 @@ func _init() -> void:
 	var native_dir: String = Engine.get_meta("gamekit_native_dir")
 	publisher = load(native_dir.path_join("frame_strips.gd")).new()
 
-## Use palette NAME, DEVICE-BLOCK pixels per map block (a multiple of 4),
+## Use palette NAME, DEVICE-BLOCK pixels per map block (an even number from 8 to 96),
 ## strips DEVICE-LINE pixels tall and publication FORMAT ("strips" or "rgba").
 ## Every layer is rebuilt on the next frame.
 func configure(name: String, device_block: int, device_line: int, publish_format := "strips") -> void:
@@ -431,13 +431,13 @@ func compose_map(parsed: Dictionary, cursor) -> void:
 
 # ---------------------------------------------------------------- publication
 
-## Repaint and write the changed strips of frame ID into TARGET.
+## Repaint changed regions and publish frame ID into TARGET ("rgba" or "strips").
 ## Return "" or a message describing the write failure.
 func publish(target: String, id: int) -> String:
 	var failure: String = publisher.publish(target, id)
 	published = publisher.published
 	return failure
 
-## Describe the published strips for the observation.
+## Describe the published frame ("rgba" file or "strips") for the observation.
 func description() -> Dictionary:
 	return publisher.description()

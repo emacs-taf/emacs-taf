@@ -95,7 +95,7 @@
 | `etaf-md-toc-side` | `left` | 独立 `*ETAF Outline*` 目录侧窗的停靠边（`left` 或 `right`）。 |
 | `etaf-md-toc-width` | `28` | 独立 `*ETAF Outline*` 目录侧窗的字符列宽（范围 `18..52`）。 |
 | `etaf-md-typeset` | `t` | 通过预编译 QuickJS 原生模块（`M-x etaf-install-native`，借鉴 [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)），将 `mermaid` 围栏与 `$$` 显示公式渲染为 SVG 图片。 |
-| `etaf-md-node-directory` | `~/.emacs.d/etaf-md-nodes` | 存放自定义 `:::` 容器节点 `.el` 定义文件的目录。 |
+| `etaf-md-node-directory` | `~/.emacs.d/etaf-md/nodes` | 存放自定义 `:::` 容器节点 `.el` 定义文件的目录。 |
 | `etaf-md-allow-local-read` | `t` | 是否允许只读活文档组件（`include`、`code-ref`、`project-tree`、`git-log`、`git-diff`）在工作区根内读盘。 |
 | `etaf-md-allow-actions` | `ask` | 控制可执行 `run` 块策略：`ask` 执行前确认、`t` 直接运行、`nil` 彻底禁用。 |
 | `etaf-md-interactive-checkbox` | `t` | 点击或在 GFM 任务复选框上按 `RET` 时，将 `[ ]` / `[x]` 写回源文件。 |
@@ -154,4 +154,4 @@
 - **视频用系统播放器打开，没在原地播。** `exec-path` 上没有 ffmpeg，卡片保留了海报回退。
 - **播放完的视频按 `SPC` 会从头再来。** 播完的视频没有暂停状态可恢复，下一次按 `SPC` 即重播；在 `<video>` 标签上加 `loop` 可持续循环播放。
 - **换主题后共享组件没重画。** 预览只给自己的子树发布配色，外层的应用保持它自己的主题上下文。
-- **Mermaid 图表或 `$$` 公式仍显示源码。** 运行 `M-x etaf-install-doctor`（或求值 `(etaf-md-doctor)`）查看 `typeset-native` 是否就绪。执行 `M-x etaf-install-native`（选择 `etaf-md`，或在 `M-x etaf-install-manage` 中按 `n`）即可一键下载校验预编译 QuickJS + Pele + MathJax 原生渲染模块到 `~/.cache/emacs-taf/native/` 并即时生效（无需浏览器、Node.js 或本地编译器，架构借鉴 [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)）；源码检出开发者仍可用 `make native-build` 本地编译。
+- **Mermaid 图表或 `$$` 公式仍显示源码。** 运行 `M-x etaf-install-doctor`（或求值 `(etaf-md-doctor)`）查看 `typeset-native` 是否就绪。执行 `M-x etaf-install-native`（选择 `etaf-doc`，或在 `M-x etaf-install-manage` 中按 `n`）即可一键下载校验预编译 QuickJS + Pele + MathJax 原生渲染模块到 `~/.cache/emacs-taf/native/` 并即时生效（无需浏览器、Node.js 或本地编译器，架构借鉴 [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)）；源码检出开发者可在仓库根目录运行 `make -C core/packages/etaf-doc native-build` 本地编译。

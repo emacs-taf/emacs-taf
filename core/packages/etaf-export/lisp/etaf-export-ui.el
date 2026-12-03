@@ -34,8 +34,6 @@
 
 (declare-function etaf-export-pdf "etaf-export")
 (declare-function etaf-export-svg "etaf-export")
-(declare-function etaf-posframe-refresh "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
 
 (defconst etaf-export--preview-buffer-name "*ETAF Export Preview*"
   "Buffer name for the interactive vector export preview workspace.")

@@ -952,7 +952,6 @@ it also loads scripts."
 
 (cl-defstruct (etaf-web--load-job (:constructor etaf-web--load-job-create))
   "Handle for an in-flight asynchronous page load and its background tasks."
-  url
   cancelled
   cancels)
 
@@ -1018,7 +1017,7 @@ local HTML files."
          (canonical (plist-get validated :canonical))
          (page-dir (etaf-web--page-dir canonical))
          (index-file (expand-file-name "index.md" page-dir))
-         (job (etaf-web--load-job-create :url canonical)))
+         (job (etaf-web--load-job-create)))
     (if (eq kind 'file)
         (let* ((local-path (plist-get validated :local-path))
                (raw-bytes (etaf-web--read-file-bytes local-path))

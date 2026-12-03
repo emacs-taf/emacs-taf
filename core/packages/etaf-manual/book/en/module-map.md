@@ -6,7 +6,7 @@ This part explains how the documented packages are implemented and how to extend
 
 <!-- index: entry file; module; load path; internal feature -->
 
-Every package has one entry file in its repository root, named after the package: `etaf.el`, `ebox.el`, `ecss.el`, `ekp.el`, `etaf-ui.el` and `etaf-db.el`. The entry adds the package's `lisp/` directory to `load-path`, loads the implementation modules in a fixed order, and owns the authoritative Commentary. A program adds the repository root to `load-path` and requires the entry; it never requires a file under `lisp/`. [Ecosystem and Layers](ecosystem-and-layers.md#public-interfaces) states the rule and its consequence: a feature and a symbol that the entry Commentary does not list are internal, even without a double hyphen.
+Every package has one entry file in its repository root, named after the package: `ecss.el`, `ekp.el`, `ebox.el`, `etaf.el`, `etaf-media.el`, `etaf-ui.el`, `etaf-doc.el`, `etaf-db.el` and `etaf-posframe.el`. The entry adds the package's `lisp/` directory to `load-path`, loads the implementation modules in a fixed order, and owns the authoritative Commentary. A program adds the repository root to `load-path` and requires the entry; it never requires a file under `lisp/`. [Ecosystem and Layers](ecosystem-and-layers.md#public-interfaces) states the rule and its consequence: a feature and a symbol that the entry Commentary does not list are internal, even without a double hyphen.
 
 The modules below `lisp/` are private implementation files. This chapter describes what they are responsible for, not what they contain: their symbols, data structures and internal functions are outside the manual, and the tables give no way to call them. A module name can change in any release, so nothing outside the package should depend on the division.
 
@@ -54,6 +54,7 @@ ETAF has the largest module set. Its core is the authoring model; the Runtime is
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
 | `lisp/etaf-view.el` | The structural View language shared by Hosts and Components | Ebox |
+| `lisp/etaf-measure.el` | Text pixel and glyph measurement adapter for applications | Ebox |
 | `lisp/etaf-compiler.el` | Compiling supported topology into embedded blueprints | `lisp/etaf-view.el` |
 | `lisp/etaf-reactive.el` | The reactive graph: refs, computeds, effects, deferred transitions and Scopes | — |
 | `lisp/etaf-store.el` | Path-level fine-grained reactive store | `lisp/etaf-reactive.el` |
@@ -67,6 +68,7 @@ ETAF has the largest module set. Its core is the authoring model; the Runtime is
 | `lisp/etaf-reconcile.el` | Segment tree building, branch and keyed-list patching, slots, Components and disposal | `lisp/etaf-txn.el`, `lisp/etaf-host-bridge.el` |
 | `lisp/etaf-presentation.el` | Host presentations, tree inspection, Runtime metadata and named root overlays | `lisp/etaf-txn.el`, `lisp/etaf-host-bridge.el`, `lisp/etaf-reconcile.el` |
 | `lisp/etaf-runtime.el` | Root mounting, commit lifecycle, Runtime lookup, sticky Hosts, observation and viewport refit | `lisp/etaf-txn.el`, `lisp/etaf-host-bridge.el`, `lisp/etaf-reconcile.el`, `lisp/etaf-presentation.el` |
+| `lisp/etaf-gpu.el` | Exclusive GPU paint-target backend bridging Ebox layout to `egfx` | Ebox |
 | `lisp/etaf-error-boundary.el` | Declarative `etaf-error-boundary` isolation, error capture and reset recovery | `lisp/etaf-runtime.el`, `lisp/etaf-component.el`, `lisp/etaf-reactive.el` |
 | `lisp/etaf-portal.el` | Unified declarative `etaf-portal` (`in-buffer`, `child-frame`, `header-line`) and host registry | `lisp/etaf-runtime.el`, `lisp/etaf-presentation.el`, `lisp/etaf-component.el` |
 | `lisp/etaf-suspense.el` | Declarative `etaf-suspense` async aggregation boundary with anti-flicker delay | `lisp/etaf-resource.el`, `lisp/etaf-data.el`, `lisp/etaf-runtime.el`, `lisp/etaf-component.el` |
@@ -77,10 +79,16 @@ ETAF has the largest module set. Its core is the authoring model; the Runtime is
 | `lisp/etaf-events.el` | Runtime event entry points into Host callbacks | `lisp/etaf-runtime.el`, `lisp/etaf-reactive.el`, Ebox |
 | `lisp/etaf-actions.el` | Named Actions and their dispatch | `lisp/etaf-runtime.el`, `lisp/etaf-reactive.el` |
 | `lisp/etaf-keys.el` | Host key tables, help and hint keys | `lisp/etaf-runtime.el`, `lisp/etaf-events.el`, `lisp/etaf-regions.el`, `lisp/etaf-reactive.el`, Ebox |
+| `lisp/etaf-keys-cues.el` | Viewport `1..9` reuse, Layer 3 inline item actions and dynamic key cues | `lisp/etaf-runtime.el`, `lisp/etaf-events.el`, `lisp/etaf-regions.el`, `lisp/etaf-reactive.el`, `lisp/etaf-keys.el`, Ebox |
+| `lisp/etaf-keys-palette.el` | Unified command palette, effective binding introspection and conflict checks | `lisp/etaf-runtime.el`, `lisp/etaf-events.el`, `lisp/etaf-regions.el`, `lisp/etaf-keys.el`, `lisp/etaf-keys-cues.el`, Ebox |
 | `lisp/etaf-regions.el` | Region declarations and region navigation | `lisp/etaf-runtime.el`, `lisp/etaf-events.el`, Ebox |
+| `lisp/etaf-jump.el` | Scoped quick-jump hint badges and keyboard caret text selection | `lisp/etaf-txn.el`, `lisp/etaf-context.el`, `lisp/etaf-events.el`, `lisp/etaf-regions.el`, `lisp/etaf-keys.el`, `lisp/etaf-keys-cues.el`, Ebox |
+| `lisp/etaf-help.el` | In-buffer modal keyboard help snapshot and presentation contract | `lisp/etaf-keys.el` |
 | `lisp/etaf-viewport.el` | Nested viewport regions, overlay sync hook and video driver extension point | `lisp/etaf-runtime.el`, `lisp/etaf-component.el`, `lisp/etaf-events.el` |
 | `lisp/etaf-async.el` | The asynchronous operation shared by Resource and Data | `lisp/etaf-reactive.el` |
 | `lisp/etaf-process.el` | Run-to-completion subprocesses for command-line backends | — |
+| `lisp/etaf-projection.el` | Mapping painted canvas cells back to document source ranges | `lisp/etaf-runtime.el`, Ebox |
+| `lisp/etaf-inspect.el` | On-demand Runtime introspection and live binding inspection facade | `lisp/etaf-runtime.el`, `lisp/etaf-events.el`, `lisp/etaf-keys.el`, `lisp/etaf-regions.el`, `lisp/etaf-help.el`, `lisp/etaf-resource.el`, `lisp/etaf-data.el`, Ebox |
 | `lisp/etaf-resource.el` | Loaded resource values and their cleanup | `lisp/etaf-async.el`, `lisp/etaf-observer.el`, `lisp/etaf-reactive.el` |
 | `lisp/etaf-data.el` | The reactive data controller over explicit source capabilities | `lisp/etaf-async.el`, `lisp/etaf-observer.el`, `lisp/etaf-reactive.el` |
 | `lisp/etaf-list-cache.el` | The stale-while-revalidate list cache | — |
@@ -132,8 +140,13 @@ The component catalog is divided by component family. Most families load the bas
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
 | `lisp/etaf-ui-style.el` | Shared style helpers and the theme token defaults | ETAF |
+| `lisp/etaf-ui-host-theme.el` | Host-adaptive semantic palette, Theme tokens, ECSS variables and reactive theme ref | `lisp/etaf-ui-style.el`, ETAF |
+| `lisp/etaf-ui-cues.el` | Dynamic visual key cues (`etaf-key-cue`, `etaf-region-badge`, `etaf-number-gutter`, `etaf-action-strip`) | `lisp/etaf-ui-style.el`, ETAF |
 | `lisp/etaf-ui-svg.el` | SVG parsing helpers used by the icon family | — |
-| `lisp/etaf-ui-basic.el` | `etaf-label`, `etaf-button`, `etaf-checkbox` and `etaf-panel` | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-basic.el` | `etaf-label`, `etaf-button`, `etaf-checkbox` and `etaf-panel` | `lisp/etaf-ui-style.el`, `lisp/etaf-ui-cues.el` |
+| `lisp/etaf-ui-drop.el` | Drag-and-drop landing preview target (`etaf-drop-zone`) | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-edge.el` | Rule-labeled edge panel, tabs and underline field (`etaf-edge-panel`, `etaf-edge-tabs`, `etaf-underline-field`) | `lisp/etaf-ui-style.el`, `lisp/etaf-ui-cues.el` |
+| `lisp/etaf-ui-pane.el` | Single-row pane furniture: log list and status bar (`etaf-log`, `etaf-status-bar`) | `lisp/etaf-ui-style.el` |
 | `lisp/etaf-ui-icon.el` | `etaf-ui-icon` and the icon set | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-feedback.el` | Badge, divider, progress, alert, statistic, empty, skeleton, card, avatar, timeline, tag and kbd | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-selection.el` | Radio, switch, segmented, slider and range | `lisp/etaf-ui-basic.el` |
@@ -141,8 +154,10 @@ The component catalog is divided by component family. Most families load the bas
 | `lisp/etaf-ui-field.el` | Text input and search field | `lisp/etaf-ui-basic.el`, `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-input.el` |
 | `lisp/etaf-ui-editor.el` | Embedded native editor helpers | — |
 | `lisp/etaf-ui-surface.el` | Popover, dialog, tooltip, toast, dropdown menu, context menu and drawer | `lisp/etaf-ui-feedback.el`, `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-input.el`, Ebox |
-| `lisp/etaf-ui-navigation.el` | Tabs, accordion, breadcrumb and steps | `lisp/etaf-ui-basic.el` |
-| `lisp/etaf-ui-table.el` | Table and list | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-key-help.el` | Searchable modal keyboard reference (`etaf-key-help`) | `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-field.el` |
+| `lisp/etaf-ui-navigation.el` | Tabs, accordion, breadcrumb and steps | `lisp/etaf-ui-basic.el`, `lisp/etaf-ui-cues.el` |
+| `lisp/etaf-ui-virtual-list.el` | Windowed virtual scrolling list (`etaf-virtual-list`) | `lisp/etaf-ui-basic.el`, ETAF |
+| `lisp/etaf-ui-table.el` | Table and list | `lisp/etaf-ui-basic.el`, `lisp/etaf-ui-cues.el` |
 | `lisp/etaf-ui-data.el` | Data grid and pagination | `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-advanced.el` | Date picker, tree, calendar and command palette | `lisp/etaf-ui-input.el`, `lisp/etaf-ui-navigation.el`, `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-media.el` | Media viewer (`image`, `animation`, `video`, `audio`) | `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-selection.el`, `lisp/etaf-ui-surface.el` |
@@ -150,7 +165,10 @@ The component catalog is divided by component family. Most families load the bas
 | `lisp/etaf-ui-reactions.el` | Reactions | `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-surface.el` |
 | `lisp/etaf-ui-window.el` | Window chrome, window controls, resizable panel and pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | Tile grid | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-svg-stage.el` | Dirty-tile SVG sprite stage over tile grids (`etaf-svg-stage`) | `lisp/etaf-ui-basic.el`, `lisp/etaf-ui-svg.el`, `lisp/etaf-ui-tile-grid.el` |
 | `lisp/etaf-ui-text-grid.el` | Text grid | `lisp/etaf-ui-basic.el` |
+| `lisp/etaf-ui-cell-line.el` | Single-Host cell line painter with Ebox-style borders (`etaf-cell-line`) | — |
+| `lisp/etaf-ui-sheet.el` | Scrollable cell grid with selection and in-place editing (`etaf-sheet`) | `lisp/etaf-ui-basic.el`, `lisp/etaf-ui-cell-line.el`, `lisp/etaf-ui-field.el` |
 | `lisp/etaf-ui-egfx.el` | GPU canvas bridge (`etaf-canvas`) and vector chart (`etaf-chart`) with soft `egfx` loading | `lisp/etaf-ui-style.el` |
 | `etaf-doc/lisp/etaf-doc-markdown-parse.el` | Pure-Elisp Markdown parser, dialects and block/inline extensions | — |
 | `etaf-doc/lisp/etaf-doc-highlight.el` | Cached Emacs major-mode font-lock code highlighting | — |

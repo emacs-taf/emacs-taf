@@ -9,11 +9,14 @@
 | 包 | Emacs | 可选的程序与库 |
 | --- | --- | --- |
 | `ecss` | 28.1 | — |
-| `ekp` | 29.1 | C 模块需要：Emacs 支持动态模块、`make`、支持 POSIX 线程的 C11 编译器 |
+| `ekp` | 29.1 | C 模块需要：Emacs 支持动态模块、`make`、支持 POSIX 线程的 C11 编译器（或经 `M-x etaf-install-native` 获取预编译模块） |
 | `ebox` | 29.1 | 终端帧里显示图片需要 `chafa` 或 `ffmpeg`；macOS 上的彩色 emoji 需要 `swiftc` |
-| `etaf` | 29.1 | 视频需要 `ffmpeg`、`ffprobe` 和 `ffplay` |
+| `etaf` | 29.1 | — |
+| `etaf-media` | 29.1 | 视频播放需要 `ffmpeg`、`ffprobe` 与 `ffplay`，可选 `libmpv` 及预编译动态模块 |
 | `etaf-ui` | 29.1 | 字体图标集需要对应的图标字体 |
+| `etaf-doc` | 29.1 | 流程图与公式矢量渲染可选预编译 QuickJS 动态模块（或 Node.js） |
 | `etaf-db` | 29.1，且编译时带 SQLite 支持 | — |
+| `etaf-posframe` | 29.1，需 Posframe 0.9.0 | 浮动子框面板需要图形帧 |
 
 一个包还要满足它所依赖的每个包对 Emacs 版本的要求，所以 ECSS 之上的包都需要 Emacs 29.1。EKP 用到 `string-pixel-width` 和 `object-intervals`，这两个函数是 Emacs 29.1 引入的。etaf-db 需要 `sqlite-available-p` 返回非 nil 的 Emacs。
 
@@ -64,8 +67,11 @@ Ebox 用帧实际使用的字体测量文字，所以普通文字不需要特定
 | `ekp` | `ekp` |
 | `ebox` | `ecss`、`ebox` |
 | `etaf` | `ecss`、`ebox`、`etaf` |
+| `etaf-media` | `ecss`、`ebox`、`etaf`、`etaf-media` |
 | `etaf-ui` | `ecss`、`ebox`、`etaf`、`etaf-ui` |
+| `etaf-doc` | `ecss`、`ebox`、`etaf`、`etaf-ui`、`etaf-doc` |
 | `etaf-db` | `ecss`、`ebox`、`etaf`、`etaf-db` |
+| `etaf-posframe` | `ecss`、`ebox`、`etaf`、`etaf-ui`、`etaf-posframe`（及 Posframe） |
 
 ```elisp
 (dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui"))
@@ -73,7 +79,7 @@ Ebox 用帧实际使用的字体测量文字，所以普通文字不需要特定
 (require 'etaf-ui)
 ```
 
-只加根目录。每个入口文件加载时会自己把 `lisp/` 目录加进去，而那个目录里的 feature 都是内部的（见[公共接口](ecosystem-and-layers.md#公共接口)）。保持每个仓库的目录结构不变：EKP 从 `dictionaries/` 读断词词典，从 `native/` 读 C 模块；Ebox 从 `native/` 读 emoji 渲染器的源码。
+只加根目录。每个入口文件加载时会自己把 `lisp/` 目录加进去，而那个目录里的 feature 都是内部的（见[公共接口](ecosystem-and-layers.md#公共接口)）。保持每个仓库的目录结构不变：EKP 从 `dictionaries/` 读断词词典、从 `native/` 读 C 模块；Ebox 从 `native/` 读 emoji 渲染器源码；`etaf-media` 与 `etaf-doc` 从 `native/` 读各自的原生模块清单。
 
 除非 `load-prefer-newer` 非 nil，否则即使源码更新，Emacs 也会加载字节编译文件，只打印一条消息提醒。更新了含编译文件的检出后，要重新编译，或者在加载这些包之前设置 `load-prefer-newer`。
 
@@ -81,7 +87,7 @@ Ebox 用帧实际使用的字体测量文字，所以普通文字不需要特定
 
 <!-- index: package.el; autoload; 包归档 -->
 
-每个入口文件都带有 package.el 读取的 `Version` 和 `Package-Requires` 头。一个包的归档包含它的入口文件和 `lisp/` 目录。EKP 的归档还需要 `dictionaries/` 和 `native/`。Ebox 与 ETAF 的归档也带上各自的 `native/` 源码，供可选的 emoji 与画布辅助程序使用。
+每个入口文件都带有 package.el 读取的 `Version` 和 `Package-Requires` 头。一个包的归档包含它的入口文件和 `lisp/` 目录；EKP 的归档还包含 `dictionaries/` 和 `native/`。Ebox 随包携带 `native/` 下的 emoji 辅助源码（不含清单），而 `ekp`、`etaf-media` 与 `etaf-doc` 携带 `native/manifest.json`，供 `M-x etaf-install` 与 `M-x etaf-install-native` 自动把校验过的预编译原生模块下载到 `~/.cache/emacs-taf/native/`。
 
 Function 与 Macro 记录可以带一个 autoload 标记：
 

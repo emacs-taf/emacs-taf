@@ -40,11 +40,6 @@
 Navigation and chrome would only add noise to a story, and a script's source
 must never be painted.")
 
-(defconst etaf-rss--block-tags
-  '(p div section article main figure figcaption blockquote li ul ol dl dt dd
-    h1 h2 h3 h4 h5 h6 pre table tr hr aside details summary)
-  "HTML elements that separate the text around them into blocks.")
-
 (defconst etaf-rss--link-limit 30
   "Most links collected from one article.
 A link list is a reading aid, not an archive; beyond this the article body

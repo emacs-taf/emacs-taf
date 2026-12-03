@@ -80,8 +80,8 @@
 
 Product Components such as Button belong to `etaf-ui'; they are not added to
 this list merely to make a demo convenient.  `image' renders one fixed-size
-local media block through the Ebox image protocol; see the `etaf--image-node'
-lowering for its :src, :columns, :rows, :adapter and :inset properties.")
+local media block through the Ebox image protocol; see `etaf--image-props'
+for its :src, :columns, :rows, :adapter and :inset properties.")
 
 (defconst etaf--host-marker 'etaf--host
   "Value stored in the View registry for a built-in Host.")
@@ -93,7 +93,7 @@ lowering for its :src, :columns, :rows, :adapter and :inset properties.")
   '(:class :id :role :disabled :tab-index :ref :use :translate
     :help-echo :pointer :hover-style :hover-content :drag-lock-modifier
     :drag-edge :hover-group :sticky :keys :help :focus-group :focus-scope
-    :region :on-direction)
+    :region :on-direction :number-item :item-actions :key-cue)
   "ETAF Host metadata outside the Ebox style schema.")
 
 (defun etaf--aria-property-p (property)
@@ -604,11 +604,6 @@ belong to the anonymous `default' slot."
     :kind 'interpolation
     :token ',token
     :thunk (lambda () ,(etaf--parse-expr-form items)))))
-
-(defun etaf--structural-program-p (value)
-  "Return non-nil when VALUE is a compiler-owned structural program."
-  (and (etaf--expr-p value)
-       (memq (etaf--expr-kind value) '(branch keyed-list))))
 
 (defun etaf--compile-body-view (forms slot-mode)
   "Compile non-empty list of View child FORMS under SLOT-MODE to one View."

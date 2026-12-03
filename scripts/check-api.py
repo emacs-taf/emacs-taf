@@ -9,6 +9,7 @@ import subprocess
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import elisp_sexp
 import workspace_layout
 
 API = re.compile(r'^;; (Function|Macro|Variable|Hook|Error|Component): ([^\s()]+)(.*)$', re.M)
@@ -19,29 +20,7 @@ DEFINITION = re.compile(r"(?<!['`])\((?:defun|cl-defun|defmacro|cl-defmacro|defs
 
 def tokens(source):
     """Keep Lisp symbols/references, excluding comments, strings and characters."""
-    i = 0
-    while i < len(source):
-        c = source[i]
-        if c == ';':
-            end = source.find('\n', i)
-            i = len(source) if end < 0 else end + 1
-        elif c == '"':
-            i += 1
-            while i < len(source):
-                if source[i] == '\\': i += 2
-                elif source[i] == '"':
-                    i += 1
-                    break
-                else: i += 1
-        elif c == '?' and (i == 0 or source[i-1] in ' \t\n(['):
-            i += 2
-            if i <= len(source) and source[i-1] == '\\': i += 1
-        elif c in " \t\r\n()[]'`,": i += 1
-        else:
-            start = i
-            while i < len(source) and source[i] not in " \t\r\n()[]'`,;\"": i += 1
-            if i == start: i += 1
-            else: yield source[start:i]
+    return elisp_sexp.symbol_tokens(source)
 
 
 def declarations(entry):
@@ -73,181 +52,316 @@ def declarations(entry):
 def struct_symbols(source):
     """Recognize cl-defstruct accessors, constructors, predicates and copiers.
 
-    Ignore comments/strings before balancing forms. This intentionally recognizes
-    literal definitions; dynamically generated symbols remain a review concern.
+    This intentionally recognizes literal definitions; dynamically generated
+    symbols remain a review concern.
     """
-    masked = re.sub(r'"(?:\\.|[^"\\])*"|;[^\n]*', lambda m: ' ' * len(m[0]), source)
     result = set()
-    for start in re.finditer(r'\(cl-defstruct\s+', masked):
-        depth = 0
-        end = start.start()
-        for end in range(start.start(), len(masked)):
-            if masked[end] == '(': depth += 1
-            elif masked[end] == ')':
-                depth -= 1
-                if depth == 0: break
-        parts = re.findall(r"[()]|[^\s()'`]+", masked[start.start():end+1])
-        stack = [[]]
-        for token in parts:
-            if token == '(':
-                child = []; stack[-1].append(child); stack.append(child)
-            elif token == ')':
-                if len(stack) > 1: stack.pop()
-            else: stack[-1].append(token)
-        if not stack[0] or len(stack[0][0]) < 2: continue
-        form = stack[0][0]
-        header = form[1]
-        name = header[0] if isinstance(header, list) else header
-        if not isinstance(name, str) or name.startswith(','): continue
-        options = header[1:] if isinstance(header, list) else []
-        prefix = name + '-'
-        constructors = []
-        predicate = name + '-p'; copier = 'copy-' + name
-        for option in options:
-            if not isinstance(option, list) or len(option)<2: continue
-            key, value = option[:2]
-            if key == ':conc-name': prefix = '' if value == 'nil' else value
-            elif key == ':constructor': constructors.append(value)
-            elif key == ':predicate': predicate = value
-            elif key == ':copier': copier = value
-        result.update(x for x in [predicate, copier] + (constructors or ['make-'+name]) if x != 'nil')
-        for slot in form[2:]:
-            slot = slot[0] if isinstance(slot, list) and slot else slot
-            if isinstance(slot, str) and slot and not slot.startswith(':'):
-                result.add(prefix + slot)
+
+    def walk(node):
+        if not isinstance(node, elisp_sexp.SexpList):
+            return
+        if node.kind == 'list' and len(node.items) >= 2 and elisp_sexp.is_symbol(node.items[0], 'cl-defstruct'):
+            header = node.items[1]
+            if elisp_sexp.is_list(header) and header.items:
+                name = elisp_sexp.atom_name(header.items[0]) if elisp_sexp.is_symbol(header.items[0]) else None
+                options = header.items[1:]
+            elif elisp_sexp.is_symbol(header):
+                name = header.value
+                options = []
+            else:
+                name = None
+                options = []
+            if name and not name.startswith(','):
+                prefix = name + '-'
+                constructors = []
+                predicate = name + '-p'
+                copier = 'copy-' + name
+                for option in options:
+                    if not (elisp_sexp.is_list(option) and len(option.items) >= 2):
+                        continue
+                    key = elisp_sexp.atom_name(option.items[0])
+                    val = elisp_sexp.atom_name(option.items[1])
+                    if not key or not val:
+                        continue
+                    if key == ':conc-name':
+                        prefix = '' if val == 'nil' else val
+                    elif key == ':constructor':
+                        constructors.append(val)
+                    elif key == ':predicate':
+                        predicate = val
+                    elif key == ':copier':
+                        copier = val
+                result.update(x for x in [predicate, copier] + (constructors or ['make-' + name]) if x != 'nil')
+                for slot in node.items[2:]:
+                    if elisp_sexp.is_list(slot) and slot.items:
+                        slot_name = elisp_sexp.atom_name(slot.items[0]) if elisp_sexp.is_symbol(slot.items[0]) else None
+                    elif elisp_sexp.is_symbol(slot):
+                        slot_name = slot.value
+                    else:
+                        slot_name = None
+                    if slot_name and not slot_name.startswith(':'):
+                        result.add(prefix + slot_name)
+        for sub in node.items:
+            walk(sub)
+
+    for form in elisp_sexp.parse(source):
+        walk(form)
     return result
 
 
-def _sexp_tokens(source):
-    """Yield Elisp structural tokens (parens, strings, atoms) without comments."""
-    i, n = 0, len(source)
-    while i < n:
-        c = source[i]
-        if c in ' \t\r\n':
-            i += 1
-        elif c == ';':
-            end = source.find('\n', i)
-            i = n if end < 0 else end + 1
-        elif c == '"':
-            start = i
-            i += 1
-            while i < n:
-                if source[i] == '\\':
-                    i += 2
-                elif source[i] == '"':
-                    i += 1
-                    break
-                else:
-                    i += 1
-            yield ('str', source[start:i])
-        elif c == '?' and (i == 0 or source[i - 1] in ' \t\r\n([\'`,'):
-            start = i
-            i += 2
-            if i <= n and source[i - 1] == '\\':
-                if i < n and source[i] in 'xuU':
-                    while i < n and source[i] not in ' \t\r\n()[]\'"`;':
-                        i += 1
-                else:
-                    i += 1
-            yield ('atom', source[start:i])
-        elif c in '()':
-            yield (c, c)
-            i += 1
-        elif c in "[]'`,@#":
-            yield ('punct', c)
-            i += 1
+def _has_interactive_clause(body_items):
+    """Return True if a function/lambda body starts with `(interactive ...)`."""
+    idx = 0
+    while idx < len(body_items):
+        item = body_items[idx]
+        if isinstance(item, elisp_sexp.Atom) and item.kind == 'str':
+            idx += 1
+        elif (elisp_sexp.is_list(item) and item.items
+              and elisp_sexp.is_symbol(item.items[0], 'declare')):
+            idx += 1
         else:
-            start = i
-            while i < n and source[i] not in ' \t\r\n()[]\'`,;"':
-                i += 1
-            if i == start:
-                i += 1
-            else:
-                yield ('atom', source[start:i])
+            break
+    if idx < len(body_items):
+        cand = body_items[idx]
+        return (elisp_sexp.is_list(cand) and cand.items
+                and elisp_sexp.is_symbol(cand.items[0], 'interactive'))
+    return False
+
+
+def _is_interactive_lambda(node):
+    """Return True if NODE is `(lambda ... (interactive ...))` (optionally `#'`-quoted)."""
+    if not node:
+        return False
+    if (isinstance(node, elisp_sexp.SexpList) and node.kind == 'quote'
+            and len(node.items) == 2 and elisp_sexp.atom_name(node.items[0]) == "#'"):
+        node = node.items[1]
+    elif (elisp_sexp.is_list(node) and len(node.items) == 2
+          and elisp_sexp.is_symbol(node.items[0], 'function')):
+        node = node.items[1]
+    if not elisp_sexp.is_list(node) or len(node.items) < 3:
+        return False
+    if elisp_sexp.is_symbol(node.items[0], 'lambda'):
+        return _has_interactive_clause(node.items[2:])
+    return False
+
+
+_MODE_DEFINERS = (
+    'define-derived-mode', 'define-minor-mode',
+    'define-globalized-minor-mode', 'define-global-minor-mode',
+    'define-generic-mode', 'define-compilation-mode',
+    'easy-mmode-define-minor-mode',
+)
+_TRANSIENT_DEFINERS = (
+    'transient-define-prefix', 'transient-define-suffix',
+    'transient-define-infix', 'transient-define-argument',
+)
 
 
 def interactive_definitions(source):
-    """Return sorted list of (KIND, NAME) for top-level interactive commands/modes."""
-    toks = list(_sexp_tokens(source))
-    i, n = 0, len(toks)
+    """Return list of (KIND, NAME) for interactive commands/modes at any executable depth."""
     results = []
 
-    def skip_form(idx):
-        if idx >= n:
-            return n
-        k, _ = toks[idx]
-        if k == 'punct':
-            return skip_form(idx + 1)
-        if k == '(':
-            depth = 1
-            idx += 1
-            while idx < n and depth > 0:
-                if toks[idx][0] == '(':
-                    depth += 1
-                elif toks[idx][0] == ')':
-                    depth -= 1
-                idx += 1
-            return idx
-        return idx + 1
-
-    while i < n:
-        if toks[i][0] == '(':
-            form_end = skip_form(i)
-            if i + 2 < form_end and toks[i + 1][0] == 'atom' and toks[i + 2][0] == 'atom':
-                head = toks[i + 1][1]
-                name = toks[i + 2][1]
-                if head in ('defun', 'cl-defun'):
-                    # Skip arglist, optional docstring, and optional (declare ...) forms.
-                    pos = skip_form(i + 3)
-                    while pos < form_end - 1:
-                        if toks[pos][0] == 'str':
-                            pos += 1
-                        elif (toks[pos][0] == '(' and pos + 1 < form_end - 1
-                              and toks[pos + 1] == ('atom', 'declare')):
-                            pos = skip_form(pos)
-                        else:
+    def walk(node):
+        if not elisp_sexp.is_list(node) or not node.items:
+            return
+        items = node.items
+        head = items[0].value if elisp_sexp.is_symbol(items[0]) else None
+        if head in ('quote', 'function', 'defmacro', 'cl-defmacro', 'declare'):
+            return
+        if head in ('defun', 'cl-defun', 'defsubst', 'cl-defsubst'):
+            if len(items) >= 4 and elisp_sexp.is_symbol(items[1]):
+                if _has_interactive_clause(items[3:]):
+                    results.append((head, items[1].value))
+            for sub in items[3:]:
+                walk(sub)
+            return
+        if head in _MODE_DEFINERS:
+            if len(items) >= 2 and elisp_sexp.is_symbol(items[1]):
+                non_interactive = False
+                idx = 2
+                while idx < len(items):
+                    if elisp_sexp.is_symbol(items[idx], ':interactive'):
+                        if idx + 1 < len(items) and elisp_sexp.is_symbol(items[idx + 1], 'nil'):
+                            non_interactive = True
                             break
-                    if (pos + 1 < form_end - 1 and toks[pos][0] == '('
-                            and toks[pos + 1] == ('atom', 'interactive')):
-                        results.append((head, name))
-                elif head in ('define-derived-mode', 'define-minor-mode',
-                              'define-globalized-minor-mode', 'define-generic-mode'):
-                    # Interactive unless top-level keyword pair `:interactive nil' is present.
-                    non_interactive = False
-                    pos = i + 3
-                    while pos < form_end - 1:
-                        if toks[pos] == ('atom', ':interactive'):
-                            if pos + 1 < form_end - 1 and toks[pos + 1] == ('atom', 'nil'):
-                                non_interactive = True
-                                break
-                            pos += 2
-                        else:
-                            pos = skip_form(pos)
-                    if not non_interactive:
-                        results.append((head, name))
-            i = form_end
-        else:
-            i += 1
+                        idx += 2
+                    else:
+                        idx += 1
+                if not non_interactive:
+                    results.append((head, items[1].value))
+            for sub in items[2:]:
+                walk(sub)
+            return
+        if head == 'easy-menu-define':
+            if len(items) >= 2 and elisp_sexp.is_symbol(items[1]) and items[1].value != 'nil':
+                results.append((head, items[1].value))
+            return
+        if head in _TRANSIENT_DEFINERS:
+            if len(items) >= 2 and elisp_sexp.is_symbol(items[1]):
+                results.append((head, items[1].value))
+            return
+        if head == 'autoload':
+            if len(items) >= 5:
+                sym = elisp_sexp.quoted_symbol(items[1])
+                if sym and not elisp_sexp.is_symbol(items[4], 'nil'):
+                    results.append((head, sym))
+            return
+        if head in ('defalias', 'fset'):
+            if len(items) >= 3:
+                sym = elisp_sexp.quoted_symbol(items[1])
+                if sym and _is_interactive_lambda(items[2]):
+                    results.append((head, sym))
+            return
+        for sub in items[1:]:
+            walk(sub)
+
+    for form in elisp_sexp.parse(source):
+        walk(form)
+    return results
+
+
+def private_autoload_cookies(source):
+    """Return list of (KIND, NAME) for `;;;###autoload` cookies targeting private (`--') symbols."""
+    results = []
+    lines = source.splitlines(keepends=True)
+    i, n = 0, len(lines)
+    while i < n:
+        stripped = lines[i].lstrip()
+        if stripped.startswith(';;;###autoload'):
+            tail = stripped[len(';;;###autoload'):].strip()
+            snippet = tail if tail else ''.join(lines[i + 1:min(n, i + 12)])
+            forms = elisp_sexp.parse(snippet)
+            if forms and elisp_sexp.is_list(forms[0]) and len(forms[0].items) >= 2:
+                items = forms[0].items
+                head = items[0].value if elisp_sexp.is_symbol(items[0]) else None
+                sym = None
+                if head in ('autoload', 'defalias', 'fset'):
+                    sym = elisp_sexp.quoted_symbol(items[1])
+                elif head and elisp_sexp.is_symbol(items[1]):
+                    sym = items[1].value
+                if sym and '--' in sym:
+                    results.append((head, sym))
+        i += 1
     return results
 
 
 def check_interactive_leaks(files, api_records, entry_name, *, check_undeclared=True):
-    """Return errors for private (`--') or undeclared interactive commands/modes."""
+    """Return errors for private (`--') or undeclared interactive commands/modes and private autoloads."""
     errors = []
     declared_functions = {sym for sym, kinds in api_records.items() if 'function' in kinds}
     for path in files:
-        for kind, name in interactive_definitions(path.read_text()):
+        source = path.read_text()
+        for kind, name in interactive_definitions(source):
             if '--' in name:
                 errors.append(
                     f'{path}: private interactive {kind} {name} leaks into M-x '
-                    f'(make it non-interactive / pass :interactive nil, and wrap keymap '
-                    f'bindings in anonymous lambdas or uninterned make-symbol commands)'
+                    f'(make it non-interactive / pass :interactive nil / pass nil to easy-menu-define, '
+                    f'and wrap keymap bindings in anonymous lambdas or uninterned make-symbol commands)'
                 )
             elif check_undeclared and name not in declared_functions:
                 errors.append(
                     f'{path}: undeclared interactive {kind} {name} leaks into M-x '
-                    f'(either declare it as Function in {entry_name} Commentary or make it non-interactive)'
+                    f'(either declare it as Function in {entry_name} Commentary or make it non-interactive; '
+                    f'pass nil as symbol to easy-menu-define)'
                 )
+        for kind, name in private_autoload_cookies(source):
+            errors.append(
+                f'{path}: private {kind} {name} is marked ;;;###autoload '
+                f'(remove ;;;###autoload from internal -- helpers)'
+            )
+    return errors
+
+
+def _string_literal(node):
+    """Return unquoted string content if NODE is a string literal, else None."""
+    if not (isinstance(node, elisp_sexp.Atom) and node.kind == 'str' and len(node.value) >= 2):
+        return None
+    return re.sub(r'\\(.)', r'\1', node.value[1:-1])
+
+
+def _entry_autoload_cookies(source, entry_stem):
+    """Return sorted symbols registered by `;;;###autoload` targeting ENTRY_STEM."""
+    targets = {entry_stem, f'{entry_stem}.el', f'{entry_stem}.elc'}
+    found = set()
+
+    def collect(node):
+        if not elisp_sexp.is_list(node) or not node.items:
+            return
+        items = node.items
+        head = items[0].value if elisp_sexp.is_symbol(items[0]) else None
+        if head in ('quote', 'function', 'defun', 'cl-defun', 'defsubst',
+                    'cl-defsubst', 'defmacro', 'cl-defmacro', 'declare', 'lambda'):
+            return
+        if head == 'autoload':
+            if len(items) >= 3:
+                sym = elisp_sexp.quoted_symbol(items[1])
+                file_arg = _string_literal(items[2])
+                if sym and file_arg in targets:
+                    found.add(sym)
+            return
+        for sub in items[1:]:
+            collect(sub)
+
+    lines = source.splitlines(keepends=True)
+    i, n = 0, len(lines)
+    while i < n:
+        stripped = lines[i].lstrip()
+        if stripped.startswith(';;;###autoload'):
+            tail = stripped[len(';;;###autoload'):].strip()
+            snippet = tail if tail else ''.join(lines[i + 1:min(n, i + 20)])
+            forms = elisp_sexp.parse(snippet)
+            if forms:
+                if tail:
+                    for form in forms:
+                        collect(form)
+                else:
+                    collect(forms[0])
+        i += 1
+    return sorted(found)
+
+
+def _body_autoload_symbols(source):
+    """Return sorted symbols registered by load-time `(autoload 'SYM ...)` forms."""
+    found = set()
+
+    def walk(node):
+        if not elisp_sexp.is_list(node) or not node.items:
+            return
+        items = node.items
+        head = items[0].value if elisp_sexp.is_symbol(items[0]) else None
+        if head in ('quote', 'function', 'defun', 'cl-defun', 'defsubst',
+                    'cl-defsubst', 'defmacro', 'cl-defmacro', 'declare', 'lambda'):
+            return
+        if head == 'autoload':
+            if len(items) >= 3:
+                sym = elisp_sexp.quoted_symbol(items[1])
+                if sym:
+                    found.add(sym)
+            return
+        for sub in items[1:]:
+            walk(sub)
+
+    for form in elisp_sexp.parse(source):
+        walk(form)
+    return sorted(found)
+
+
+def check_chained_autoloads(entry):
+    """Return errors for two-hop chained autoloads in a package root entry."""
+    source = entry.read_text()
+    cookie_syms = set(_entry_autoload_cookies(source, entry.stem))
+    if not cookie_syms:
+        return []
+    body_syms = set(_body_autoload_symbols(source))
+    errors = []
+    for sym in sorted(cookie_syms & body_syms):
+        errors.append(
+            f'{entry}: chained autoload for {sym}: ;;;###autoload targets "{entry.stem}" '
+            f'while the code body also contains (autoload \'{sym} ...); '
+            f'Emacs call-interactively fails on two-hop chained autoloads at cold start '
+            f'(Wrong type argument: symbolp, (autoload ...)). '
+            f'Replace with a lazy-loading defun wrapper or a direct single-hop autoload.'
+        )
     return errors
 
 
@@ -255,7 +369,7 @@ def package(root):
     entries = list(root.glob('*.el'))
     if len(entries) != 1: raise ValueError(f'{root}: expected one root entry')
     entry = entries[0]
-    files = [entry] + sorted((root/'lisp').glob('*.el'))
+    files = [entry] + sorted((root/'lisp').rglob('*.el'))
     example_roots = sorted(p for p in (root/'examples').glob('*')
                            if p.is_dir() and (p/(p.name+'.el')).is_file())
     examples = {p.name: package(p) for p in example_roots}
@@ -276,6 +390,7 @@ def package(root):
     api, errors = declarations(entry)
     errors.extend(check_interactive_leaks(files, api, entry.name, check_undeclared=True))
     errors.extend(check_interactive_leaks(example_files, api, entry.name, check_undeclared=False))
+    errors.extend(check_chained_autoloads(entry))
     return {'root':root, 'entry':entry, 'files':files, 'defined':defined, 'features':features,
             'api':api, 'errors':errors, 'examples':examples}
 
@@ -339,6 +454,13 @@ def check(packages, selected=None, known_providers=()):
                 provider = feature_owners.get(feature)
                 if provider and (provider != name or file in tests) and feature != packages[provider]['entry'].stem:
                     errors.append(f'{file}: require {packages[provider]["entry"].stem}, not internal feature {feature}')
+            uncommented = re.sub(r'("(?:\\.|[^"\\])*")|;[^\n]*', lambda m: m[1] or '', source)
+            for library in re.findall(r'\(declare-function\s+[^\s()]+\s+"([^"\\]+)"', uncommented):
+                lib = library[4:] if library.startswith('ext:') else library
+                feat = Path(lib).stem
+                provider = feature_owners.get(feat)
+                if provider and (provider != name or file in tests) and feat != packages[provider]['entry'].stem:
+                    errors.append(f'{file}: declare-function from {packages[provider]["entry"].stem}, not internal library {library}')
         # A declared dependency names what the package itself consumes: the
         # archive resolves the closure, so a transitive provider stays out and a
         # declaration no source uses goes away.
@@ -443,24 +565,27 @@ def main():
                 continue
             pkg_api, pkg_errs = declarations(entry)
             errors.extend(pkg_errs)
-            pkg_files = [entry] + sorted((pkg_dir / 'lisp').glob('*.el'))
+            pkg_files = [entry] + sorted((pkg_dir / 'lisp').rglob('*.el'))
             ex_roots = [p for p in (pkg_dir / 'examples').glob('*')
                         if p.is_dir() and (p / (p.name + '.el')).is_file()]
             ex_files = [p for p in (pkg_dir / 'examples').rglob('*.el')
                         if not any(p.is_relative_to(r) for r in ex_roots)]
             errors.extend(check_interactive_leaks(pkg_files, pkg_api, entry.name, check_undeclared=True))
             errors.extend(check_interactive_leaks(ex_files, pkg_api, entry.name, check_undeclared=False))
+            errors.extend(check_chained_autoloads(entry))
             for ex_root in ex_roots:
                 ex_entry = ex_root / (ex_root.name + '.el')
                 ex_api, ex_errs = declarations(ex_entry)
                 errors.extend(ex_errs)
-                ex_pkg_files = [ex_entry] + sorted((ex_root / 'lisp').glob('*.el'))
+                ex_pkg_files = [ex_entry] + sorted((ex_root / 'lisp').rglob('*.el'))
                 errors.extend(check_interactive_leaks(ex_pkg_files, ex_api, ex_entry.name, check_undeclared=True))
+                errors.extend(check_chained_autoloads(ex_entry))
         for installer in (workspace / 'etaf-install.el', workspace.parent / 'etaf-install.el'):
             if installer.is_file():
                 inst_api, inst_errors = declarations(installer)
                 errors.extend(inst_errors)
                 errors.extend(check_interactive_leaks([installer], inst_api, installer.name, check_undeclared=True))
+                errors.extend(check_chained_autoloads(installer))
                 break
     errors = sorted(set(errors))
     if errors:

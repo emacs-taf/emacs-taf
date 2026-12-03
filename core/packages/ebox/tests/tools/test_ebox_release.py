@@ -30,6 +30,8 @@ class ReleaseTests(unittest.TestCase):
             if name == "ebox":
                 (source / "docs").mkdir()
                 (source / "docs/architecture.md").write_text("# Architecture\n")
+                (source / "native/emoji").mkdir(parents=True)
+                (source / "native/emoji/emoji-render.swift").write_text("// fixture\n")
             if name == "ekp":
                 for directory in ("native", "dictionaries"):
                     (source / directory).mkdir()
@@ -77,7 +79,33 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual((first / package["file"]).read_bytes(), (second / package["file"]).read_bytes())
         with tarfile.open(first / "ebox-3.0.0.tar") as archive:
             self.assertIn("ebox-3.0.0/docs/architecture.md", archive.getnames())
+            self.assertIn("ebox-3.0.0/native/emoji/emoji-render.swift", archive.getnames())
             self.assertIn("ebox-3.0.0/LICENSE", archive.getnames())
+
+    def test_monorepo_subdir_dependency_is_packaged(self):
+        repo = self.base / "monorepo-deps" / "ecss"
+        pkg = repo / "packages/ecss"
+        pkg.mkdir(parents=True)
+        (pkg / "ecss.el").write_text(
+            ';;; -*- lexical-binding: t; -*-\n;;; ecss.el --- Release fixture\n'
+            ';; Version: 0.1.4\n;; Package-Requires: ((emacs "28.1"))\n'
+            "(provide 'ecss)\n")
+        (pkg / "LICENSE").write_text("Fixture license\n")
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "user.name=Release Test", "-c", "user.email=release@example.invalid",
+                        "commit", "-qm", "fixture"], cwd=repo, check=True)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        self.lock["dependencies"]["ecss"] = {
+            "url": "https://example.invalid/etaf.git",
+            "revision": revision,
+            "subdir": "packages/ecss",
+        }
+        (self.root / "release-dependencies.json").write_text(json.dumps(self.lock))
+        output = self.base / "subdir-archive"
+        self.call("build", "--directory", output, "--dependencies", self.base / "monorepo-deps")
+        with tarfile.open(output / "ecss-0.1.4.tar") as archive:
+            self.assertIn("ecss-0.1.4/ecss.el", archive.getnames())
 
     def test_optional_ekp_includes_its_runtime_resources_only_when_selected(self):
         output = self.base / "optional"

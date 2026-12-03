@@ -186,21 +186,11 @@ from the public observation; the engine still owns legality and the match."
   "Return every source coordinate that has a native legal move in TABLE."
   (delete-dups (mapcar (lambda (move) (plist-get move :from)) (plist-get table :moves))))
 
-(defun etaf-xiangqi--targets (table coord)
-  "Return every legal target coordinate from COORD in TABLE."
-  (delq nil (mapcar (lambda (move) (when (equal coord (plist-get move :from))
-                                     (plist-get move :to)))
-                    (plist-get table :moves))))
-
 (defun etaf-xiangqi--move (table from to)
   "Return the native move in TABLE going from FROM to TO, or nil."
   (cl-find-if (lambda (move) (and (equal from (plist-get move :from))
                                   (equal to (plist-get move :to))))
               (plist-get table :moves)))
-
-(defun etaf-xiangqi--row-label (row)
-  "Return the Chinese file label for ROW, red at the bottom."
-  (format "%s%d" (if (< row 5) "黑" "红") (- 10 row)))
 
 (defun etaf-xiangqi--send (session selected operation &optional arguments)
   "Send OPERATION and clear caller-owned SELECTED when the instance is ready."

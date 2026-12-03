@@ -77,7 +77,7 @@ a block floating over it.
 | Node.js 22 or newer | runs the backend's API client | `command -v node` |
 | Python 3 | the backend's queue, download and mpv helpers | `command -v python3` |
 | mpv | plays the audio | `command -v mpv` |
-| `etaf`, `etaf-ui`, `ebox`, `ecss` | the framework; each repository's root entry must be on `load-path` | every checkout is readable |
+| `etaf`, `etaf-ui`, `etaf-db`, `ebox`, `ecss` | the framework; each repository's root entry must be on `load-path` | every checkout is readable |
 | Bundled backend | library, playback, lyric and login | ships inside this package; its scripts are readable |
 
 The player is the interface only: the backend owns the account, the queue file
@@ -185,7 +185,7 @@ app at it:
 `M-x etaf-ncm-open` mounts the player in the selected window; `q` / `M-x
 etaf-ncm-close` closes the window and keeps the backend playing, while `Q` /
 `M-x etaf-ncm-quit` stops the backend player and closes.  Exiting Emacs stops
-a player the app started.  `etaf-ncm-theme-mode` (`dark` or `light`) selects
+a player the app started.  `etaf-ncm-theme-mode` (`auto` by default, `dark` or `light`) selects
 the palette, and `etaf-ncm-refresh` (or `g` in the player) reloads the
 library, playback truth, queue and account. `?` opens searchable keyboard
 help in the player buffer without splitting the window or changing playback.
@@ -240,6 +240,7 @@ against the installed backend. From a source checkout beside `etaf`:
 cd etaf-ncm
 emacs -Q -L ../etaf/packages/ecss -L ../etaf/packages/ebox \
   -L ../etaf/packages/etaf -L ../etaf/packages/etaf-ui \
+  -L ../etaf/packages/etaf-db \
   -L . -l examples/etaf-ncm-demo.el -f etaf-ncm-demo-open
 ```
 

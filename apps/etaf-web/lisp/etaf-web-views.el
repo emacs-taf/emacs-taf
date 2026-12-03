@@ -4,7 +4,7 @@
 
 ;;; Commentary:
 ;;
-;; Presentational views for the `etaf-web' Emacs-native browser shell (design v2):
+;; Presentational views for the `etaf-web' Emacs-native browser shell:
 ;; - Inherits the active Emacs theme's frame background with zero tinted chrome
 ;;   slabs, zero input boxes and zero bottom footer bar.
 ;; - Always a single constant-height 1lh top row separated by a 1px hairline
@@ -204,7 +204,7 @@ harmonious in both light and dark themes."
 (cl-defun etaf-web--plain-input-view
     (&key bind value on-change ref key (label "输入") (placeholder "")
           (width 'stretch) (rows 1) disabled on-submit on-clear on-cancel
-          keymap icon)
+          keys icon)
   "Render an ordinary flat outlined text input aligned with frame theme.
 When ICON (an `etaf-ui-icon' symbol such as `search') is given for a single-line
 field, wraps a quiet leading icon, plain input and optional inline clear icon
@@ -241,7 +241,7 @@ inside one crisp 1px outlined box matching the active frame canvas."
            (when ref (list :ref ref))
            (when on-submit (list :on-submit on-submit))
            (when on-cancel (list :on-cancel on-cancel))
-           (when keymap (list :keymap keymap))))
+           (when keys (list :keys keys))))
          (input-node (etaf-node 'etaf-text-input field-props nil))
          (key-prop (when key (list :key key))))
     (cond
@@ -407,8 +407,11 @@ DIR/assets/, preserving natural or declared aspect ratios without distortion."
     (cond
      ((and (not (eq kind 'inline-image))
            local-path (file-readable-p local-path)
-           (display-graphic-p))
-      (let* ((natural (ignore-errors (image-size (create-image local-path) t)))
+           (plist-get (etaf-display-capabilities) :pixels))
+      (let* ((natural (or (and (plist-get (etaf-display-capabilities) :graphic)
+                               (ignore-errors (image-size (create-image local-path) t)))
+                          (and (fboundp 'etaf-doc-typeset-image-pixels)
+                               (etaf-doc-typeset-image-pixels local-path))))
              (nat-w (and natural (numberp (car natural)) (> (car natural) 0)
                          (float (car natural))))
              (nat-h (and natural (numberp (cdr natural)) (> (cdr natural) 0)
@@ -650,9 +653,9 @@ cleanly inside split panes and cards with exact parent-column symmetry."
 
 (defun etaf-web--cell-metrics ()
   "Return `(CHAR-WIDTH . LINE-HEIGHT)' of the active ETAF canvas."
-  (let ((m (ignore-errors (etaf-display-metrics))))
-    (cons (max 1 (or (plist-get m :char-width) 8))
-          (max 1 (or (plist-get m :line-height) 16)))))
+  (let ((caps (etaf-display-capabilities)))
+    (cons (max 1 (or (plist-get caps :cell-width) 8))
+          (max 1 (or (plist-get caps :cell-height) 16)))))
 
 (defun etaf-web--border-token (key fallback &optional px)
   "Return a solid border token of width PX (default 1) from Theme KEY."
@@ -680,7 +683,7 @@ cleanly inside split panes and cards with exact parent-column symmetry."
         (concat head "…" tail))))))
 
 (defun etaf-web--status-text (phase stage-label elapsed progress cached narrow
-                                    &optional _spin-idx mode-label)
+                                    &optional mode-label)
   "Format right-hand status string (pure text, zero graphic progress bar)."
   (pcase phase
     ('loading
@@ -745,7 +748,7 @@ Narrow (<72ch): [‹ › ⟳/×] │ [https://host/…tail] [38%]."
          (mode-label (and (listp page) (plist-get page :mode-label)))
          (status-str (etaf-web--status-text
                       phase stage-label elapsed progress cached narrow
-                      nil mode-label))
+                      mode-label))
          (status-color (pcase phase
                          ('loading (etaf-theme-token :ui-accent "#61afef"))
                          ('error (etaf-theme-token :ui-danger-fg "#e06c75"))
@@ -1100,7 +1103,18 @@ independently and paint full-height dividers."
          (callbacks (plist-get session :callbacks))
          (page (etaf-value (plist-get session :page)))
          (page-keys (and (listp page) (plist-get page :keys)))
-         (all-keys (if page-keys (append page-keys keys) keys))
+         (all-keys (if (null page-keys)
+                       keys
+                     (let ((seen (make-hash-table :test #'equal))
+                           merged)
+                       (dolist (entry (append page-keys keys))
+                         (let ((ev (vconcat (if (stringp (car entry))
+                                                (kbd (car entry))
+                                              (car entry)))))
+                           (unless (gethash ev seen)
+                             (puthash ev t seen)
+                             (push entry merged))))
+                       (nreverse merged))))
          (cur-mode (etaf-value mode))
          (bg-tok (unless (eq cur-mode 'auto)
                    (etaf-theme-token :ui-bg "#191a1c")))

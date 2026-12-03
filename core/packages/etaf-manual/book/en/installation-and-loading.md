@@ -9,11 +9,14 @@ This chapter lists what the packages need from Emacs and from the system, how to
 | Package | Emacs | Optional programs and libraries |
 | --- | --- | --- |
 | `ecss` | 28.1 | — |
-| `ekp` | 29.1 | For the C module: dynamic module support in Emacs, `make`, and a C11 compiler with POSIX threads |
+| `ekp` | 29.1 | For the C module: dynamic module support in Emacs, `make`, and a C11 compiler with POSIX threads (or prebuilt via `M-x etaf-install-native`) |
 | `ebox` | 29.1 | For images in terminal frames: `chafa` or `ffmpeg`. For color emoji on macOS: `swiftc` |
-| `etaf` | 29.1 | For video: `ffmpeg`, `ffprobe` and `ffplay` |
+| `etaf` | 29.1 | — |
+| `etaf-media` | 29.1 | For video: `ffmpeg`, `ffprobe`, `ffplay`, and optionally `libmpv` with its prebuilt dynamic module |
 | `etaf-ui` | 29.1 | For the font icon sets: their icon fonts |
+| `etaf-doc` | 29.1 | For diagram and math SVGs: the prebuilt QuickJS dynamic module (or Node.js) |
 | `etaf-db` | 29.1, built with SQLite support | — |
+| `etaf-posframe` | 29.1, with Posframe 0.9.0 | Graphical frame for child-frame floating panels |
 
 A package also needs the Emacs version of every package it requires, so every package above ECSS needs Emacs 29.1. EKP uses `string-pixel-width` and `object-intervals`, which Emacs 29.1 introduced. etaf-db needs an Emacs in which `sqlite-available-p` returns non-nil.
 
@@ -64,8 +67,11 @@ Clone the unified framework repository `https://github.com/emacs-taf/etaf` (whic
 | `ekp` | `ekp` |
 | `ebox` | `ecss`, `ebox` |
 | `etaf` | `ecss`, `ebox`, `etaf` |
+| `etaf-media` | `ecss`, `ebox`, `etaf`, `etaf-media` |
 | `etaf-ui` | `ecss`, `ebox`, `etaf`, `etaf-ui` |
+| `etaf-doc` | `ecss`, `ebox`, `etaf`, `etaf-ui`, `etaf-doc` |
 | `etaf-db` | `ecss`, `ebox`, `etaf`, `etaf-db` |
+| `etaf-posframe` | `ecss`, `ebox`, `etaf`, `etaf-ui`, `etaf-posframe` (and Posframe) |
 
 ```elisp
 (dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui"))
@@ -73,7 +79,7 @@ Clone the unified framework repository `https://github.com/emacs-taf/etaf` (whic
 (require 'etaf-ui)
 ```
 
-Add only the roots. Each entry file adds its own `lisp/` directory when it loads, and the features in that directory are internal (see [Public interfaces](ecosystem-and-layers.md#public-interfaces)). Keep the layout of each repository intact: EKP reads its hyphenation dictionaries from `dictionaries/` and its C module from `native/`, and Ebox reads the source of its emoji renderer from `native/`.
+Add only the roots. Each entry file adds its own `lisp/` directory when it loads, and the features in that directory are internal (see [Public interfaces](ecosystem-and-layers.md#public-interfaces)). Keep the layout of each repository intact: EKP reads its hyphenation dictionaries from `dictionaries/` and its C module from `native/`, Ebox reads the source of its emoji renderer from `native/`, and `etaf-media` and `etaf-doc` read their native bridge manifests from `native/`.
 
 Unless `load-prefer-newer` is non-nil, Emacs loads a byte-compiled file even when its source is newer, and only prints a message about it. After updating a checkout that contains compiled files, compile it again, or set `load-prefer-newer` before loading the packages.
 
@@ -81,7 +87,7 @@ Unless `load-prefer-newer` is non-nil, Emacs loads a byte-compiled file even whe
 
 <!-- index: package.el; autoload; package archive -->
 
-Each entry file has the `Version` and `Package-Requires` headers that package.el reads. A package archive of a package contains its entry file and its `lisp/` directory; an archive of EKP also needs `dictionaries/` and `native/`. Ebox and ETAF archives carry their `native/` sources for the optional emoji and canvas helpers.
+Each entry file has the `Version` and `Package-Requires` headers that package.el reads. A package archive of a package contains its entry file and its `lisp/` directory; an archive of EKP also ships `dictionaries/` and `native/`. Ebox carries its `native/` emoji helper source (without a manifest), while `ekp`, `etaf-media` and `etaf-doc` carry `native/manifest.json` so `M-x etaf-install` and `M-x etaf-install-native` can download verified prebuilt dynamic modules into `~/.cache/emacs-taf/native/`.
 
 Function and Macro records may carry an autoload cookie:
 

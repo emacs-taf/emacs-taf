@@ -634,6 +634,48 @@ Contribute non-binding guidance to the current scope's read-only keyboard help.
 
 **Example.** `(column :help "Changes are kept when you leave the editor." ...)`
 
+#### Property: :number-item
+
+Mark a Host as an eligible viewport-relative `1..9` target inside its enclosing region or modal scope.
+
+**Arguments.** Nil, `t`, or a plist with optional `:label` (string) and `:action` (zero-argument function).
+
+**Semantics.** When `etaf-key-number-reuse` is non-nil and the enclosing region declares `:number-mode` (`activate`, `select-actions`, or `focus`), the keyboard layer collects up to nine committed, enabled, viewport-visible `:number-item` Hosts in top-to-bottom, left-to-right visual order and binds digits `1` through `9` to them. Scrolling automatically recomputes which items receive digits `1` through `9`. When `:action` is supplied it runs on activation; otherwise `etaf-activate` dispatches on the Host.
+
+**Errors.** `error→ etaf-renderer-error` when the value is neither nil, `t`, nor a valid plist with string `:label` and function `:action`.
+
+**Example.** `(row :ref 'item-1 :number-item t :on-press #'open-item ...)`
+
+**See also.** `:item-actions`, `:region`, `etaf-key-number-reuse`.
+
+#### Property: :item-actions
+
+Declare Layer 3 item actions opened when a numbered item is selected in a `:number-mode select-actions` region or via `etaf-item-actions-open`.
+
+**Arguments.** Nil, or a proper list of `(LABEL COMMAND)` or `(LABEL COMMAND KEY)` entries, where LABEL is a non-empty string, COMMAND is a zero-argument function, and optional KEY is a shortcut hint string.
+
+**Semantics.** Opening Layer 3 on a Host assigns digits `1` through `9` exclusively to its declared actions, suspends outer region `1..9` reuse until closed, and prioritizes Escape above outer `:on-dismiss` handlers to close the action strip cleanly. Choosing an action or leaving the item or region closes Layer 3 automatically.
+
+**Errors.** `error→ etaf-renderer-error` when any entry lacks a non-empty string label or callable command.
+
+**Example.** `(row :ref 'song-1 :number-item t :item-actions (list (list "Play" #'play-song) (list "Queue" #'queue-song)) ...)`
+
+**See also.** `etaf-item-actions-open`, `etaf-item-actions-close`, `etaf-action-strip`.
+
+#### Property: :key-cue
+
+Attach a static or explicit visual shortcut cue label to a Host for dynamic cue inspection.
+
+**Arguments.** Nil, a string, or a plist with `:key` (string) and optional `:priority` (symbol).
+
+**Semantics.** Exposed through `etaf-key-cues-snapshot` under `:controls` so visual cue components can render a control's direct shortcut without hardcoding layout-dependent keys.
+
+**Errors.** `error→ etaf-renderer-error` when the value is neither nil, a string, nor a valid plist.
+
+**Example.** `(etaf-button :label "Search" :key-cue "/" :on-press #'start-search)`
+
+**See also.** `etaf-key-cues-snapshot`, `etaf-key-cue`.
+
 ## Selector subjects
 
 A Host's identity and accessible metadata are the facts Ebox selector queries match:
@@ -800,11 +842,11 @@ The sticky mechanism is owned by the Runtime, not by the layout. When a Host wit
 
 Return the projection of RUNTIME described by ENTRIES.
 
-**Parameters.** ENTRIES is an alist of (REF . (SOURCE-START . SOURCE-END)), one per Host whose painted cells stand for a source range. SOURCE is the source buffer, defaulting to the runtime's own.
+**Parameters.** ENTRIES is an alist of (REF . (SOURCE-START . SOURCE-END)), one per Host whose painted cells stand for a source range. Optional SOURCE is a source document string; when supplied, a Host whose text leaves do not declare explicit `:source` ranges aligns each painted leaf by locating its text inside SOURCE within the entry's range before falling back to proportional cell splitting.
 
 **Returns.** A vector of runs (DISPLAY-BEG DISPLAY-END SOURCE-BEG SOURCE-END) ordered by display position.
 
-**Semantics.** It connects "where it is painted" with "which part of the source it comes from": an entry that paints nothing, and a source range of zero length, are skipped. The projection is plain data, so click mapping and caret placement both read it instead of walking the Host tree again.
+**Semantics.** It connects "where it is painted" with "which part of the source it comes from": an entry that paints nothing, and a source range of zero length, are skipped, and a Host whose text wraps contributes one run per painted line. The projection is plain data, so click mapping and caret placement both read it instead of walking the Host tree again.
 
 **See also.** `etaf-projection-position`, `etaf-projection-source-offset`, [Text input](text-input.md).
 

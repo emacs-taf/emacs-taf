@@ -313,6 +313,7 @@ whole surface activate with a hand pointer."
     (etaf-view
      (column :class (format "etaf-card %s" variant) :width width
              :cross-align text-align
+             :tab-index (when on-press 0)
              :pointer (when on-press 'hand)
              :on-press on-press
              :padding '((lh 1) (ch 2))
@@ -454,13 +455,6 @@ height; BACKGROUND replaces VARIANT's colors with white initials on it."
               :border (unless background (nth 2 theme))
            (text (expr initials))))))))
 
-(defun etaf-ui--timeline-marker (list-style index)
-  "Return the timeline marker LIST-STYLE draws at INDEX."
-  (pcase list-style
-    ('decimal (format "%d." index))
-    ('bullet "o")
-    (_ "")))
-
 (defun etaf-ui--dot-view (color)
   "Return a small round marker drawn in COLOR.
 A text grid has no pixel-height box, so the dot is the glyph itself: it keeps
@@ -497,7 +491,7 @@ entry's dot or index anchored cleanly against the rail on its title row."
           (pcase list-style
             ('decimal
              (etaf-view
-              (etaf-label :text (etaf-ui--timeline-marker list-style index)
+              (etaf-label :text (format "%d." index)
                           :variant 'muted)))
             ('bullet
              (etaf-ui--dot-view
@@ -539,12 +533,14 @@ entry's dot or index anchored cleanly against the rail on its title row."
 (etaf-define-component etaf-timeline
     (&key items (list-style 'bullet) (start 1))
   "Render chronological ITEMS with :title, :content and optional :time, :status.
-An item with TIME shows it above its title.  STATUS becomes the leading badge
-and colours the dot: a symbol spells the badge with its own name, while a plist
-of :text and :variant lets a caller write the badge in its own words.  Without
-STATUS, LIST-STYLE picks the marker, starting at START.  A CONTENT that is a
-function is called for a View, so a caller can compose a whole block under the
-title."
+Each item renders its marker, title and optional status badge on the title row,
+followed by CONTENT and then TIME below the content.  LIST-STYLE (`bullet',
+`decimal' or `none', default `bullet') picks the leading marker, with decimal
+numbering starting at START.  When `:status' is given, it renders a badge after
+the title and colours the bullet dot: a symbol uses its own name as badge text,
+while a plist of `:text' and `:variant' sets label and colour separately.  When
+`:status' is omitted, no badge is shown.  A CONTENT that is a function is called
+for a View, so a caller can compose a whole block under the title."
   :validate
   (progn
     (etaf-check-prop :items items (and (proper-list-p items) items)

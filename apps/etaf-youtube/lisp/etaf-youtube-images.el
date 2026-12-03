@@ -56,14 +56,31 @@ JPEG thumbnail, so the token is dropped for i.ytimg.com images."
 
 (defun etaf-youtube--route-proxy ()
   "Return the proxy URL the backend recorded, or nil for a direct route.
-The backend records `local/skills/youtube/route.json' schema 1 as route
-state containing only the route and probe time.  An empty string is
-normalized to nil so direct routes never pass an empty `--proxy'."
-  (let ((file (expand-file-name
-               "local/skills/youtube/route.json"
-               (or (getenv "PI_CODING_AGENT_DIR")
-                   (expand-file-name "~/.pi/agent")))))
-    (when (file-readable-p file)
+Checks the shared `etaf-youtube' XDG data directory first (`route.json'
+schema 1), falling back to the legacy Pi skill route path.  An empty
+string is normalized to nil so direct routes never pass an empty `--proxy'."
+  (let* ((home-override (or (getenv "ETAF_YOUTUBE_HOME")
+                            (getenv "YOUTUBE_HOME")))
+         (xdg-dir (cond
+                   (home-override home-override)
+                   ((eq system-type 'windows-nt)
+                    (expand-file-name
+                     "etaf-youtube"
+                     (or (getenv "LOCALAPPDATA")
+                         (expand-file-name "AppData/Local" "~"))))
+                   (t
+                    (expand-file-name
+                     "etaf-youtube"
+                     (or (getenv "XDG_DATA_HOME")
+                         (expand-file-name "~/.local/share"))))))
+         (candidates
+          (list (expand-file-name "route.json" xdg-dir)
+                (expand-file-name
+                 "local/skills/youtube/route.json"
+                 (or (getenv "PI_CODING_AGENT_DIR")
+                     (expand-file-name "~/.pi/agent")))))
+         (file (cl-find-if #'file-readable-p candidates)))
+    (when file
       (condition-case nil
           (with-temp-buffer
             (insert-file-contents file)

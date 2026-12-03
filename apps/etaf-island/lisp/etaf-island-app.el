@@ -25,7 +25,6 @@
 (declare-function etaf-posframe-live-p "etaf-posframe" (panel))
 (declare-function etaf-posframe-refresh "etaf-posframe" (&optional panel))
 (declare-function etaf-posframe-reshape "etaf-posframe" (panel &rest options))
-(declare-function etaf-posframe-focus "etaf-posframe" (panel))
 (declare-function etaf-posframe-unfocus "etaf-posframe" (panel))
 (declare-function etaf-posframe-panel-frame "etaf-posframe" (panel))
 
@@ -252,7 +251,7 @@ Arrow keys, Tab and Escape are handled natively by ETAF `:on-direction' and
 ;;;###autoload
 (defun etaf-island-view (&optional session interactive standalone)
   "Return the ETAF View for SESSION, defaulting to the shared session.
-When INTERACTIVE is non-nil (default t), install scoped keyboard shortcuts.
+When INTERACTIVE is non-nil (default nil), install scoped keyboard shortcuts.
 When STANDALONE is non-nil, center the capsule inside an app canvas."
   (let* ((sess (etaf-island--ensure-session session))
          (use-keys (if (null interactive) nil t))
@@ -556,7 +555,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
   "Pulse the default Island session when `etaf-notify' publishes ENTRY."
   (let ((sess (etaf-island--ensure-session)))
     (etaf-island--pulse-alert sess entry)
-    (when (and (display-graphic-p)
+    (when (and (plist-get (etaf-display-capabilities) :child-frame)
                (not (and etaf-island--panel
                          (fboundp 'etaf-posframe-live-p)
                          (etaf-posframe-live-p etaf-island--panel)))
@@ -566,7 +565,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
 (defun etaf-island--on-protocol-activity (event _id _entry)
   "Auto-open the floating capsule when an activity arrives while auto-hidden."
   (when (and (eq event 'publish)
-             (display-graphic-p)
+             (plist-get (etaf-display-capabilities) :child-frame)
              (not (and etaf-island--panel
                        (fboundp 'etaf-posframe-live-p)
                        (etaf-posframe-live-p etaf-island--panel)))
@@ -579,7 +578,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
   "Show the floating ETAF Island capsule once Emacs finishes frame setup."
   (remove-hook 'window-setup-hook #'etaf-island--startup-show)
   (when (and etaf-island-mode
-             (display-graphic-p)
+             (plist-get (etaf-display-capabilities) :child-frame)
              (or (not etaf-island-auto-hide-idle)
                  (etaf-activity-list)
                  (etaf-notify-list))
@@ -600,7 +599,7 @@ floating top-center capsule on graphical displays unless idle-hidden."
         (add-hook 'etaf-notify-functions #'etaf-island--on-protocol-notify)
         (add-hook 'etaf-activity-change-functions #'etaf-island--on-protocol-activity)
         (etaf-island--sensors-enable)
-        (when (and (display-graphic-p)
+        (when (and (plist-get (etaf-display-capabilities) :child-frame)
                    (or (not etaf-island-auto-hide-idle)
                        (etaf-activity-list)
                        (etaf-notify-list))

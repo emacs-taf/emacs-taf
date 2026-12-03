@@ -23,7 +23,7 @@
   "Buffer name used by `etaf-balatro-open'.")
 
 (defun etaf-balatro--reset-focus-to-root ()
-  "Move ETAF focus back to `ante-root' in the current buffer when mounted.
+  "Move ETAF focus back to `balatro-root' in the current buffer when mounted.
 Prevents a previously mouse-clicked button from hijacking keyboard Enter."
   (etaf-balatro--focus-ref 'balatro-root))
 
@@ -67,7 +67,7 @@ Prevents a previously mouse-clicked button from hijacking keyboard Enter."
    (t nil)))
 
 (defun etaf-balatro--prev-action (session)
-  "Handle `p' / `<left>' in SESSION: step back inside onboarding guide."
+  "Handle `p' in SESSION: step back inside onboarding guide."
   (when (eq (etaf-balatro--val session :modal) 'guide)
     (etaf-balatro-guide-step session -1)))
 

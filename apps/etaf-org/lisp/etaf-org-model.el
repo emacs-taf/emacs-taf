@@ -11,7 +11,7 @@
 ;; and media lightbox state.
 ;;
 ;; Publishing attaches local media sizes, L1 workspace snapshots, cached
-;; KaTeX/Mermaid/diagram pictures, and QR codes outside `:render', preserving
+;; MathJax/Mermaid/diagram pictures, and QR codes outside `:render', preserving
 ;; stable block slots so unchanged blocks never repaint and async results
 ;; repaint only their owning block.
 
@@ -1207,18 +1207,6 @@ Runs only when the outline side window is open unless FORCE is non-nil."
             (setq best-pos pos best-line lstart)))))
     best-line))
 
-(defun etaf-org--ref-for-source-line (session target-line)
-  "Return preview host-ref closest to 1-based source TARGET-LINE."
-  (let ((runtime (etaf-org--runtime session))
-        (best-line -1)
-        (best-ref nil))
-    (when runtime
-      (dolist (entry (etaf-runtime-host-props-entries runtime))
-        (when-let* ((lstart (etaf-org--host-source-line session (cdr entry))))
-          (when (and (<= lstart target-line) (> lstart best-line))
-            (setq best-line lstart best-ref (car entry))))))
-    best-ref))
-
 (defun etaf-org--position-for-source-line (session target-line)
   "Return preview buffer position closest to 1-based source TARGET-LINE."
   (let ((runtime (etaf-org--runtime session))
@@ -1333,7 +1321,7 @@ Clears any active inline video before launching the floating viewer."
          (frame (and (window-live-p win) (window-frame win)))
          (use-lb (pcase etaf-org-media-lightbox
                    ('t t)
-                   ('auto (display-graphic-p frame))
+                   ('auto (plist-get (etaf-display-capabilities frame) :pixels))
                    (_ nil)))
          (probe (and (stringp path) (etaf-media-probe path :kind kind)))
          (eff-kind (or kind (and probe (plist-get probe :kind)) 'image))

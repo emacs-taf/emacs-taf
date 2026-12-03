@@ -5,8 +5,9 @@ its rules, assets, presentation and launch command. GameKit provides game
 definitions, independent running instances, state publication, actions,
 lifecycle management and backend adapters.
 
-The core depends on ETAF. It contains no game application and does not load the
-game applications or etaf-ui. Applications choose their own catalog components.
+`etaf-gamekit` depends on `etaf` and `etaf-ui`. It contains no game application
+and does not load any game application. Applications choose their own catalog
+components.
 
 Included adapters connect games to **Godot**, **boardgame.io** and **OpenSpiel**.
 A game's definition selects its backend; applications start a game definition:

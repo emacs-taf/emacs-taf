@@ -20,18 +20,11 @@
 (defvar etaf-compiler--static-cache (make-hash-table :test #'equal))
 (defvar etaf-compiler--site-token-cache (make-hash-table :test #'equal))
 (defvar etaf-compiler--registry-epoch 0)
-(defvar etaf-compiler--instantiate-count 0)
-(defvar etaf-compiler--last-blueprint nil)
 
 (defun etaf-compiler-note-registry-change ()
   "Invalidate the static Component-call cache after a registry change."
   (cl-incf etaf-compiler--registry-epoch)
   (clrhash etaf-compiler--static-cache))
-
-(defun etaf-compiler-clear-cache ()
-  "Clear all process-local compiled View materializations."
-  (clrhash etaf-compiler--static-cache)
-  (clrhash etaf-compiler--site-token-cache))
 
 (defun etaf-compiler--site-token (blueprint block)
   "Return the stable opaque token for compiled BLOCK in BLUEPRINT."
@@ -46,22 +39,6 @@
                         (plist-get block :path)))
       (puthash key token etaf-compiler--site-token-cache)
       token)))
-
-(defun etaf-compiler-statistics ()
-  "Return a read-only snapshot of compiler runtime statistics."
-  (list :abi etaf-compiler-blueprint-abi
-        :instantiations etaf-compiler--instantiate-count
-        :static-cache-entries (hash-table-count etaf-compiler--static-cache)
-        :last-blueprint
-        (and etaf-compiler--last-blueprint
-             (list :id (plist-get etaf-compiler--last-blueprint :id)
-                   :static-nodes
-                   (plist-get etaf-compiler--last-blueprint :static-nodes)
-                   :dynamic-nodes
-                   (plist-get etaf-compiler--last-blueprint :dynamic-nodes)
-                   :hole-count
-                   (plist-get etaf-compiler--last-blueprint :hole-count)))
-        :registry-epoch etaf-compiler--registry-epoch))
 
 (defun etaf-compiler--literal (form)
   "Return `(t . VALUE)' when FORM is a portable literal, otherwise nil."
@@ -431,8 +408,6 @@ Return `(BLUEPRINT PROGRAM-CODE...)', or nil."
                (etaf-compiler--valid-blueprint-p
                 blueprint (length programs)))
     (error "Invalid or incompatible ETAF View blueprint"))
-  (cl-incf etaf-compiler--instantiate-count)
-  (setq etaf-compiler--last-blueprint blueprint)
   (etaf-compiler--materialize
    blueprint (plist-get blueprint :root) programs))
 

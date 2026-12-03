@@ -74,4 +74,4 @@ cd native && make PROFILE=portable # 默认;产出 ekp.dylib/.so/.dll
 
 [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) · [CHANGELOG.md](CHANGELOG.md)
 
-`make check` 运行规范检查、编译及 [tests/acceptance.json](tests/acceptance.json) 中的公共验收场景。`make test` 运行同一套公共 API 测试。清单涵盖全部维护的 Lisp 测试。GUI 与性能验收使用独立入口。
+`make check` 运行规范检查、编译与公共验收测试；[tests/acceptance.json](tests/acceptance.json) 配置测试的 `load_path` 与 `support` 元数据，`make test` 自动发现 `tests/` 下的 `ert-deftest` 用例。GUI 与性能验收使用独立入口。

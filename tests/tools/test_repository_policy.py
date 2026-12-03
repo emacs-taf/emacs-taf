@@ -254,6 +254,12 @@ class PolicyTests(unittest.TestCase):
         self.write('tests/acceptance.json', '{"cases": []}')
         self.assertIn('nonempty', self.errors())
 
+    def test_auto_discovery_acceptance_accepts_nonempty_and_rejects_empty(self):
+        self.write('tests/acceptance.json', '{"schema": 1, "load_path": ["."]}')
+        self.assertEqual('', self.errors())
+        self.write('tests/public-tests.el', ';;; no tests here\n')
+        self.assertIn('no ert-deftest scenarios discovered', self.errors())
+
     def test_link_case_must_match_even_on_case_insensitive_filesystems(self):
         self.write('README.md', '[self](readme.md)\n')
         self.assertIn('exact case', self.errors())
@@ -687,8 +693,6 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(any('stream-exact-size-p' in e and '81-char' in e for e in errs))
         self.assertTrue(any('etaf-animated-image--instance-stream-paused-for-vis' in e and '82-char' in e for e in errs))
 
-        # Shortening only the struct name while keeping a >49-char :conc-name+slot
-        # still breaks Emacs 29 via `cl-defsubst' compiler-macro docstrings.
         bad_conc_src = (
             ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
             '(cl-defstruct (etaf-anim--inst\n'
@@ -709,13 +713,10 @@ class PolicyTests(unittest.TestCase):
         good_src = (
             ';;; demo.el --- Demo -*- lexical-binding: t; -*-\n'
             '(cl-defstruct (etaf-anim--inst\n'
-            '               (:conc-name etaf-animated-image--instance-)\n'
-            '               (:constructor etaf-animated-image--instance--make)\n'
-            '               (:predicate etaf-animated-image--instance-p)\n'
-            '               (:copier nil))\n'
+            '               (:conc-name etaf-anim--inst-)\n'
+            '               (:constructor etaf-anim--inst-make))\n'
             '  "Mounted state."\n'
-            '  stream-vis-paused\n'
-            '  (stream-exact-size-p nil)\n'
+            '  stream-paused\n'
             '  handle)\n'
         )
         self.assertEqual([], POLICY._elisp_portability_errors('lisp/demo.el', good_src))

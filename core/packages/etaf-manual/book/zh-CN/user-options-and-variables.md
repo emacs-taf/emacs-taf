@@ -38,6 +38,8 @@
 
 | 变量 | 用途 |
 | --- | --- |
+| [`etaf-key-standard-actions`](keyboard.md#variable-etaf-key-standard-actions) | 标准语义动作槽位（`:refresh`、`:theme`、`:search`、`:close`）的默认键位表。 |
+| [`etaf-key-app-overrides`](keyboard.md#variable-etaf-key-app-overrides) | 全局（`t`）或按应用重映射、解绑 ETAF 快捷键的用户配置表。 |
 | [`etaf-direction-scheme`](keyboard.md#variable-etaf-direction-scheme) | 键层的方向方案：`arrows`（默认）或 `vim`。 |
 | [`etaf-key-region-select`](keyboard.md#variable-etaf-key-region-select) | 进入 ETAF 区域选择的按键序列（默认 `"M-g"`，nil 关闭）。 |
 | [`etaf-key-help-open`](keyboard.md#variable-etaf-key-help-open) | 打开只读 buffer 内 `etaf-help` 的按键序列（默认 `"?"`，nil 关闭）。 |
@@ -48,6 +50,16 @@
 | [`etaf-key-edit-submit`](keyboard.md#variable-etaf-key-edit-submit) | 提交当前 `etaf-text-input` 会话的按键序列（默认 `"C-c C-c"`）。 |
 | [`etaf-key-edit-cancel`](keyboard.md#variable-etaf-key-edit-cancel) | 取消当前 `etaf-text-input` 会话并恢复原值的按键序列（默认 `"C-c C-k"`）。 |
 | [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | 向 `etaf-palette` 提供额外命令候选的函数列表。 |
+| [`etaf-key-cue-mode`](keyboard.md#variable-etaf-key-cue-mode) | 动态按键视觉提示模式：`contextual`（默认）、`flash`、`always` 或 `off`。 |
+| [`etaf-key-cue-flash-duration`](keyboard.md#variable-etaf-key-cue-flash-duration) | `contextual` 模式下大区跳转或第三层切换后的短脉冲高亮秒数（默认 `0.5`）。 |
+| [`etaf-key-cue-flash-hold`](keyboard.md#variable-etaf-key-cue-flash-hold) | `flash` 模式下状态切换后角标保持可见的秒数（默认 `1.2`）。 |
+| [`etaf-key-region-direct`](keyboard.md#variable-etaf-key-region-direct) | 是否启用 `:region (:direct t :key ...)` 单键直达大区（默认 `t`）。 |
+| [`etaf-key-number-reuse`](keyboard.md#variable-etaf-key-number-reuse) | 是否启用活动区域与第三层动作条的 `1..9` 视口数字复用（默认 `t`）。 |
+| [`etaf-key-quick-jump`](keyboard.md#variable-etaf-key-quick-jump) | 触发内建作用域快捷跳转标签的按键序列（默认 `"M-f"`，nil 关闭）。 |
+| [`etaf-key-quick-jump-alphabet`](keyboard.md#variable-etaf-key-quick-jump-alphabet) | 生成无前缀冲突快捷跳转标签的主键行字母表。 |
+| [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | 开关纯键盘选字复制模式的按键序列（默认 `"C-c v"`，nil 关闭）。 |
+| [`etaf-key-focus-echo`](keyboard.md#variable-etaf-key-focus-echo) | 键盘焦点移动时是否在回显区静默提示 `:help-echo`（不写入 `*Messages*`，默认 `t`）。 |
+| [`etaf-key-auto-ascii-on-navigation`](keyboard.md#variable-etaf-key-auto-ascii-on-navigation) | 回到导航态时是否自动关闭活动输入法以保证单键导航可用（默认 `t`）。 |
 | [`etaf-help-view-function`](keyboard.md#variable-etaf-help-view-function) | 可选的 buffer 内模态帮助呈现器；nil 使用核心呈现。 |
 | [`ebox-buffer-mode-map`](keyboard.md#variable-ebox-buffer-mode-map) | 已挂载 Ebox buffer 的键表：滚动、焦点导航与激活。 |
 

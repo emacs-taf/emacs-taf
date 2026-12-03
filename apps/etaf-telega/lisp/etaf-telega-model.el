@@ -121,11 +121,6 @@
   (cl-find id (etaf-telega-model-messages model)
            :key (lambda (message) (plist-get message :id)) :test #'equal))
 
-(defun etaf-telega-model-selected-message (model)
-  "Return MODEL's selected message, or nil."
-  (let ((id (etaf-telega-model-selected-id model)))
-    (and id (etaf-telega-model-message-by-id model id))))
-
 (defun etaf-telega-model-set-status (model status)
   "Set MODEL's STATUS."
   (setf (etaf-value (plist-get model :status)) status))
@@ -369,10 +364,6 @@ Leaving search clears the query and the kind tab."
 (defun etaf-telega-model-set-chat-search (model query)
   "Open MODEL's in-chat search with QUERY, or close it when QUERY is nil."
   (setf (etaf-value (plist-get model :chat-search)) query))
-
-(defun etaf-telega-model-chat-search-results (model)
-  "Return MODEL's backend-side message-search results."
-  (etaf-value (plist-get model :chat-search-results)))
 
 (defun etaf-telega-model-set-chat-search-results (model messages)
   "Set MODEL's backend-side message-search results to MESSAGES."

@@ -24,7 +24,6 @@
 
 (declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
 (declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
 (declare-function etaf-ext--sync-keys-on-runtime "etaf-ext-keys" (runtime))
 (declare-function etaf-ext--clear-dispatch-key-layer "etaf-ext-keys" (runtime))
 (declare-function etaf-ext-manage "etaf-ext-ui" (&optional target-runtime))

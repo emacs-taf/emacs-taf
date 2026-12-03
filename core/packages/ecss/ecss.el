@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Geekinney
 
 ;; Author: Geekinney <vhkdzszh@gmail.com>
-;; URL: https://github.com/geekinney/ecss
+;; URL: https://github.com/emacs-taf/etaf
 ;; Version: 0.1.4
 ;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: lisp, extensions

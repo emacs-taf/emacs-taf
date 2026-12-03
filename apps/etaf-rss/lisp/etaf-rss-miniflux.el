@@ -32,8 +32,6 @@
 (require 'iso8601)
 (require 'etaf-rss-parse)
 
-(declare-function url-http-response-status "url-http" (&optional noerror))
-
 (defcustom etaf-rss-miniflux-url nil
   "Base URL of the Miniflux instance.
 When nil, `etaf-rss-miniflux-config-file' is consulted and then the
@@ -54,9 +52,10 @@ interface under Settings > API Keys."
   (locate-user-emacs-file "etaf-miniflux.json")
   "JSON file with the instance URL and API token.
 The file looks like {\"url\": \"http://127.0.0.1:8090\", \"token\": \"…\"};
-explicit configuration and the environment take precedence over it.  The name
-stays as it was when the Miniflux reader was its own package, so an existing
-configuration keeps working."
+explicit arguments and custom options take precedence over it, and
+environment variables are the fallback.  The name stays as it was when the
+Miniflux reader was its own package, so an existing configuration keeps
+working."
   :type 'file
   :group 'etaf-rss)
 
@@ -95,25 +94,27 @@ useful session with a readable failure."
         (let ((data (json-parse-buffer :false-object nil :null-object nil)))
           (and (hash-table-p data) (gethash key data)))))))
 
-(defun etaf-rss-miniflux--resolve (value custom environment default)
-  "Return VALUE, then CUSTOM, the config file entry named ENVIRONMENT,
-the ENVIRONMENT variable, then DEFAULT."
+(defun etaf-rss-miniflux--resolve (value custom config-key env-var default)
+  "Return VALUE, then CUSTOM, CONFIG-KEY from the config file, ENV-VAR, or DEFAULT."
   (or (and (stringp value) (not (string-empty-p value)) value)
-      (etaf-rss-miniflux--config-value environment)
-      custom
-      (let ((env (getenv environment)))
+      (and (stringp custom) (not (string-empty-p custom)) custom)
+      (let ((from-file (etaf-rss-miniflux--config-value config-key)))
+        (and (stringp from-file) (not (string-empty-p from-file)) from-file))
+      (let ((env (getenv env-var)))
         (and (stringp env) (not (string-empty-p env)) env))
       default))
 
 (defun etaf-rss-miniflux--resolve-url (url)
-  "Return the Miniflux base URL: URL, config file, environment, then default."
+  "Return the Miniflux base URL: URL, custom option, config file, env, or default."
   (let ((resolved (etaf-rss-miniflux--resolve
-                   url etaf-rss-miniflux-url "url" "http://127.0.0.1:8090")))
+                   url etaf-rss-miniflux-url "url" "MINIFLUX_URL"
+                   "http://127.0.0.1:8090")))
     (string-trim resolved "/")))
 
 (defun etaf-rss-miniflux--resolve-token (token)
-  "Return the Miniflux API token: TOKEN, config file, then environment."
-  (etaf-rss-miniflux--resolve token etaf-rss-miniflux-token "token" nil))
+  "Return the Miniflux API token: TOKEN, custom option, config file, or env."
+  (etaf-rss-miniflux--resolve
+   token etaf-rss-miniflux-token "token" "MINIFLUX_TOKEN" nil))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Transport
@@ -334,8 +335,8 @@ total of the starred scope."
           :total total
           :unread total
           :starred (or starred 0)
-          ;; The server owns the appearance preference, so the reader keeps
-          ;; its own; a snapshot without a theme leaves the current one.
+          ;; The server does not own the appearance preference, so the reader
+          ;; keeps its own; a snapshot without a theme leaves the current one.
           :theme nil)))
 
 (defun etaf-rss-miniflux--scope-query (scope &optional limit)
@@ -428,7 +429,7 @@ Each REQUEST is (KEY METHOD PATH &optional QUERY BODY); the reply is
          (funcall callback (list :ok table)))))))
 
 (defun etaf-rss-miniflux--category-id (state name callback)
-  "Deliver the id of the category NAME, creating it when CALLBACK-CREATE.\nNAME is a folder title; an empty NAME means the root category (id 0)."
+  "Deliver the id of the category NAME, creating it when absent.\nNAME is a folder title; an empty NAME means the root category (id 0)."
   (if (string-empty-p (or name ""))
       (funcall callback (list :ok 0))
     (etaf-rss-miniflux--categories

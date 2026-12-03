@@ -11,10 +11,13 @@
 | `ecss` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 | `ekp` | `GPL-3.0-or-later` | 入口的版权声明与 `COPYING` |
 | `ebox` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
-| `etaf` | `GPL-3.0-or-later` | 入口的 SPDX 头 |
-| `etaf-ui` | `GPL-3.0-or-later` | 入口的 SPDX 头 |
-| `etaf-db` | `GPL-3.0-or-later` | 入口的 SPDX 头 |
-| `etaf-manual` | `GPL-3.0-or-later` | 入口的 SPDX 头 |
+| `etaf` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
+| `etaf-media` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
+| `etaf-ui` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
+| `etaf-doc` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
+| `etaf-db` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
+| `etaf-posframe` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
+| `etaf-manual` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 
 ## 第三方资源
 

@@ -3,7 +3,7 @@
 ;;; Commentary:
 
 ;; One process measures one frozen-baseline or candidate round.  Compare mode
-;; aggregates interleaved JSONL records and enforces the task030 contract.
+;; aggregates interleaved JSONL records and enforces the live-commit contract.
 
 ;;; Code:
 
@@ -32,7 +32,8 @@
 (defconst ekp-live-commit-evaluator--default-gc-threshold
   gc-cons-threshold)
 (defconst ekp-live-commit-evaluator--source-files
-  '("ekp-utils.el" "ekp-hyphen.el" "ekp.el" "ekp-buffer.el")
+  '("lisp/ekp-utils.el" "lisp/ekp-hyphen.el" "lisp/ekp-layout.el"
+    "lisp/ekp-buffer.el" "ekp.el")
   "Production source files loaded explicitly for every measured root.")
 (defconst ekp-live-commit-evaluator--corpus
   (concat

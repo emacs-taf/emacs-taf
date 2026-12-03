@@ -51,12 +51,11 @@ edge, and resizing refits the outer desktop as well.
 The mounted desktop hides that buffer's header and mode lines so its workspace
 bar, canvas and taskbar occupy the complete visible body.  Application status
 and actions belong in the desktop shell or in the active application's own
-surface.  The native cursor is hidden only when it covers a rendered image,
-where it would outline an entire image row.  Text, launchers and menus retain
-their normal navigation cursor; ETAF UI text fields retain their editing caret.
-Moving off the image, switching buffers or unmounting restores the window's
-previous cursor visibility.  Cursor shape and global blink preferences are
-unchanged.
+surface.  Its native cursor follows input modality
+(`etaf-cursor-follows-input-modality`): a pointer press hides it and the next
+keyboard command restores it, while ETAF UI text fields show their editing
+caret.  Switching buffers or unmounting leaves the window's prior cursor state
+untouched, and cursor shape and global blink preferences are unchanged.
 
 `etaf-desktop-move-window` and `etaf-desktop-resize-window` are the single
 state update paths used by ETAF's controlled geometry Behaviors. Resize is
@@ -388,7 +387,9 @@ workspace's layout mode exits the temporary maximized view and publishes the
 new mode and window rectangles together, so all tiles become visible.
 
 The title bar uses a macOS-style traffic-light control group on the left:
-close is red, minimize is yellow and maximize/restore is green. The taskbar,
-workspace bar, launcher, switcher and splitter are reusable ETAF UI components;
-their callbacks call these desktop APIs while the application layer retains
-window, focus and lifecycle policy.
+close is red, minimize is yellow and maximize/restore is green. `etaf-taskbar`,
+`etaf-workspace-bar`, `etaf-launcher`, `etaf-switcher` and `etaf-splitter` are
+desktop-owned shell components exported by `etaf-desktop`
+(`lisp/etaf-desktop-shell.el`), while `etaf-window`, `etaf-resizable-panel` and
+`etaf-dialog` come from `etaf-ui`; their callbacks call these desktop APIs while
+the application layer retains window, focus and lifecycle policy.

@@ -7,10 +7,10 @@
 ;; - Wide viewport (>= 120 cols): Left 16:9 Theater + Right 38-col tabbed panel
 ;;   (Parts/Chapters, Searchable Subtitle Transcript, Live Danmaku, Comments
 ;;   with clickable MM:SS timestamps, Related videos).
-;; - Narrow viewport (< 120 cols) or Theater mode (`w'): Video canvas takes
+;; - Narrow viewport (< 120 cols) or Theater mode (`W'): Video canvas takes
 ;;   maximum width; side panel opens on demand in a Drawer (`i`).
-;; - Zero-reflow Retained Host leaf updates for clock, duration, progress bar,
-;;   live subtitle strip and optional top danmaku lane.
+;; - Zero-reflow Retained Host leaf updates for clock, duration, progress bar
+;;   and live subtitle strip, plus native libass danmaku overlay.
 ;; - Quality/codec switcher dialog (`Q`), inline buffering & failover recovery,
 ;;   and audio-only background mode (`A`).
 
@@ -999,7 +999,7 @@
                                     :label (if is-toview "✓ 稍后" "+ 稍后")
                                     :active is-toview :help "加入稍后再看" :on-press on-toview))
            ;; Video / PiP-Active / Audio-only / Error Stage (stays mounted across mode switches!)
-           (flex :ref 'bili-watch-stage :width 'stretch :height (list 'lh stage-rows)
+           (flex :ref 'bili-watch-stage :tab-index -1 :width 'stretch :height (list 'lh stage-rows)
                  :align-items 'center :justify-content 'center
                  :background-color "#050607" :overflow 'hidden
                  :on-press (unless pip-active on-toggle)
@@ -1156,7 +1156,7 @@
                (etaf-bili--watch-chip :if (not compact) :label "听" :active audio-only
                                       :help "纯音频后台模式 (A)" :on-press on-toggle-audio-only)
                (etaf-bili--watch-chip :if (>= total-cols 120) :label (if theater "侧栏" "宽屏")
-                                      :active theater :help "宽屏纯净剧场 (w)"
+                                      :active theater :help "宽屏纯净剧场 (W)"
                                       :on-press on-toggle-theater)
                (etaf-bili--watch-chip :ref 'bili-watch-fullscreen :label "全屏"
                                       :help "纯净全屏 (f 网页全屏 / F 系统真全屏)"

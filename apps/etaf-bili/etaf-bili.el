@@ -12,7 +12,7 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-bili) after adding this repository
-;; and the ETAF, ETAF UI, ETAF DB, Ebox and ECSS roots to `load-path'.  The
+;; and the ETAF, ETAF Media, ETAF UI, ETAF DB, Ebox and ECSS roots to `load-path'.  The
 ;; client browses Bilibili and plays videos inside one ETAF buffer: a
 ;; responsive cover gallery (popular, partitioned ranking, personalized
 ;; recommendations, dynamic feed, Watch Later, watch history, favorites, UP

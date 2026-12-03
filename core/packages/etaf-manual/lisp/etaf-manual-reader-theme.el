@@ -31,11 +31,6 @@
   (or (cdr (assq (etaf-manual-reader--resolved theme) etaf-manual-reader-palettes))
       (signal 'etaf-manual-error (list (format "Unknown manual reader theme: %S" theme)))))
 
-(defun etaf-manual-reader-color (key &optional theme)
-  "Return THEME's color for semantic KEY."
-  (or (cdr (assq key (etaf-manual-reader-palette theme)))
-      (signal 'etaf-manual-error (list (format "Unknown manual reader color: %S" key)))))
-
 (defun etaf-manual-reader-theme-tokens (theme)
   "Return the ETAF UI token plist for THEME."
   (let* ((pal (etaf-manual-reader-palette theme)) (g (lambda (k) (cdr (assq k pal)))))

@@ -328,6 +328,7 @@ When ACTIVE-P is non-nil, renders in resting selected state with no hover."
            :background-color bg
            :padding '((lh 0) (ch 1))
            :role 'switch
+           :tab-index 0
            :aria-label (if enabled "禁用扩展" "启用扩展")
            :pointer 'hand
            :on-press on-press)
@@ -470,6 +471,7 @@ When ACTIVE-P is non-nil, renders in resting selected state with no hover."
            (list
             (etaf-node
              'box (list :width '(ch 32)
+                        :tab-index 0
                         :background-color surface
                         :border (list '(px 1) 'solid (if has-q sel-bdr border-soft))
                         :padding '((lh 0) (ch 2))
@@ -541,6 +543,7 @@ so moving selection never shifts text horizontally or vertically."
           (etaf-node
            'box (append
                  (list :flex-grow 1 :flex-shrink 1 :overflow 'hidden
+                       :tab-index 0
                        :on-press (lambda () (funcall select-fn id)))
                  (unless selected-p
                    (list :pointer 'hand
@@ -551,6 +554,7 @@ so moving selection never shifts text horizontally or vertically."
       ;; Row 2: Concise single-line summary (full description shown in right inspector)
       (etaf-node
        'box (list :width 'stretch
+                  :tab-index -1
                   :padding '((lh 0) (ch 0))
                   :on-press (lambda () (funcall select-fn id)))
        (list (etaf-node 'text (list :color muted) (list summary))))
@@ -1178,9 +1182,9 @@ Elevated write permissions use a subtle warm dot rather than a neon box."
                   "重置选中扩展错误")
             (list "x" (lambda ()
                         (when target-rt
-                          (etaf-ext-command-palette target-rt)
+                          (etaf-palette target-rt)
                           (funcall bump)))
-                  "打开扩展命令面板")
+                  "打开命令面板")
             (list "g" bump "刷新列表")
             (list "q" (lambda ()
                         (if (and narrow-p (eq (etaf-value pane-ref) 'detail))

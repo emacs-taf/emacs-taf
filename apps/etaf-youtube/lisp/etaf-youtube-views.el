@@ -52,9 +52,6 @@
 (defvar etaf-youtube-search-ref 'etaf-youtube-search-field
   "Ref of the top bar search field, used by the application's focus key.")
 
-(defvar etaf-youtube-caption-ref 'etaf-youtube-caption
-  "Ref of the subtitle band Host above the transport controls.")
-
 (defconst etaf-youtube-region-shell 'etaf-youtube-region-shell
   "Region id of the whole application shell.")
 
@@ -68,18 +65,18 @@
   "Region id of the watch page comment section.")
 
 (defconst etaf-youtube--primary-nav
-  '(("首页" home "1")
-    ("Shorts" shorts "2")
-    ("订阅内容" subscriptions "3")
-    ("直播" live "4"))
-  "Primary navigation entries with label, view symbol and shortcut digit.")
+  '(("首页" home)
+    ("Shorts" shorts)
+    ("订阅内容" subscriptions)
+    ("直播" live))
+  "Primary navigation entries with label and view symbol.")
 
 (defconst etaf-youtube--personal-nav
-  '(("观看历史" history "5")
-    ("播放列表" playlists "6")
-    ("稍后观看" watch-later "7")
-    ("喜欢的视频" liked "8"))
-  "Personal library navigation entries with label, view symbol and shortcut digit.")
+  '(("观看历史" history)
+    ("播放列表" playlists)
+    ("稍后观看" watch-later)
+    ("喜欢的视频" liked))
+  "Personal library navigation entries with label and view symbol.")
 
 (defconst etaf-youtube--search-filters
   '(("全部" . "all")
@@ -99,8 +96,16 @@
 
 (defun etaf-youtube--display-cell (metrics)
   "Return METRICS's character cell as `(WIDTH . HEIGHT)' in pixels."
-  (let ((width (or (and metrics (plist-get metrics :char-width)) 8))
-        (height (or (and metrics (plist-get metrics :line-height)) 17)))
+  (let* ((mw (and metrics (plist-get metrics :char-width)))
+         (mh (and metrics (plist-get metrics :line-height)))
+         (caps (unless (and (numberp mw) (> mw 1) (numberp mh) (> mh 1))
+                 (etaf-display-capabilities)))
+         (width (or (and (numberp mw) (> mw 1) mw)
+                    (and caps (plist-get caps :cell-width))
+                    8))
+         (height (or (and (numberp mh) (> mh 1) mh)
+                     (and caps (plist-get caps :cell-height))
+                     17)))
     (cons (max 6 (min 24 width))
           (max 12 (min 48 height)))))
 
@@ -118,7 +123,8 @@
 
 (defun etaf-youtube--thumbnail-size (image columns rows)
   "Fit IMAGE inside COLUMNS by ROWS without stretching portrait artwork."
-  (let* ((size (and image (display-graphic-p) (image-size image t)))
+  (let* ((size (and image (plist-get (etaf-display-capabilities) :graphic)
+                    (image-size image t)))
          (cell (etaf-youtube--display-cell (etaf-display-metrics))))
     (if (not (and size (> (car size) 0) (> (cdr size) 0)))
         (cons columns rows)
@@ -281,8 +287,8 @@ alters which video an activation opens."
        (list "m" 'etaf-youtube-mute-command "静音")
        (list "Q" 'etaf-youtube-quality-dialog-command "画质与线路选择")
        (list "c" 'etaf-youtube-cycle-captions-command "开关 / 切换字幕")
-       (list "w" 'etaf-youtube-theater-command "切换宽屏剧场")
-       (list "t" 'etaf-youtube-theater-command "切换宽屏剧场")
+       (list "W" 'etaf-youtube-theater-command "切换宽屏剧场")
+       (list "M-t" 'etaf-youtube-theater-command "切换宽屏剧场")
        (list "f" 'etaf-youtube-fullscreen-command "网页全屏（纯净影院）")
        (list "F" 'etaf-youtube-frame-fullscreen-command "系统真全屏（整屏独占）")
        (list "i" 'etaf-youtube-toggle-drawer-command "展开 / 收起工作台抽屉")
@@ -300,7 +306,7 @@ alters which video an activation opens."
        (list "b" 'etaf-youtube-back-command "返回列表")
        (list "d" 'etaf-youtube-theme-command "切换深浅外观")
        (list "T" 'etaf-youtube-theme-command "切换深浅外观")
-       (list "r" 'etaf-youtube-refresh-command "重新加载视频")
+       (list "R" 'etaf-youtube-refresh-command "重新加载视频")
        (list "s" 'etaf-youtube-sidebar-command "折叠 / 展开侧栏")
        (list "RET" 'etaf-youtube-activate-command "激活聚焦控件")
        (list "C-c c" 'etaf-youtube-focus-content-command "焦点：剧场")
@@ -308,14 +314,6 @@ alters which video an activation opens."
     (list
      (list "n" 'etaf-youtube-select-next-command "下一项")
      (list "p" 'etaf-youtube-select-prev-command "上一项")
-     (list "1" 'etaf-youtube-nav-1-command "首页")
-     (list "2" 'etaf-youtube-nav-2-command "Shorts")
-     (list "3" 'etaf-youtube-nav-3-command "订阅内容")
-     (list "4" 'etaf-youtube-nav-4-command "直播")
-     (list "5" 'etaf-youtube-nav-5-command "观看历史")
-     (list "6" 'etaf-youtube-nav-6-command "播放列表")
-     (list "7" 'etaf-youtube-nav-7-command "稍后观看")
-     (list "8" 'etaf-youtube-nav-8-command "喜欢的视频")
      (list "SPC" 'etaf-youtube-toggle-playback-command "播放 / 暂停后台音频")
      (list "f" 'etaf-youtube-seek-forward-command "快进 5 秒")
      (list "b" 'etaf-youtube-seek-backward-command "快退 5 秒")
@@ -323,11 +321,11 @@ alters which video an activation opens."
      (list "[" 'etaf-youtube-volume-down-command "音量 -5")
      (list "m" 'etaf-youtube-mute-command "静音")
      (list "s" 'etaf-youtube-sidebar-command "折叠 / 展开侧栏")
-     (list "t" 'etaf-youtube-theater-command "影院模式")
-     (list "w" 'etaf-youtube-return-to-watch-command "回到当前观影页")
+     (list "M-t" 'etaf-youtube-theater-command "影院模式")
+     (list "W" 'etaf-youtube-return-to-watch-command "回到当前观影页")
      (list "d" 'etaf-youtube-theme-command "切换深浅外观")
      (list "T" 'etaf-youtube-theme-command "切换深浅外观")
-     (list "r" 'etaf-youtube-refresh-command "刷新")
+     (list "R" 'etaf-youtube-refresh-command "刷新")
      (list "g" 'etaf-youtube-refresh-command "刷新")
      (list "u" 'etaf-youtube-back-command "返回")
      (list "RET" 'etaf-youtube-activate-command "激活聚焦控件或打开选中项")
@@ -402,7 +400,7 @@ alters which video an activation opens."
            :background-color (plist-get c :bg)
            :color (plist-get c :ink)
            :overflow 'hidden
-           :region (list :id etaf-youtube-region-shell :label "应用" :key ?a)
+           :region (list :id etaf-youtube-region-shell :label "应用" :key ?z)
            :keys (etaf-youtube--shell-keys view)
            :on-dismiss (when (eq view 'watch)
                          (lambda () (etaf-youtube-escape-command)))
@@ -426,7 +424,8 @@ alters which video an activation opens."
               :height 'stretch :min-height '(lh 0) :overflow 'scroll
               :background-color (plist-get c :bg)
               :ref 'etaf-youtube-content
-              :region (list :id etaf-youtube-region-content :label "内容" :key ?c
+              :region (list :id etaf-youtube-region-content :label "内容" :key ?t
+                            :direct t :number-mode 'activate
                             :neighbors (list :left etaf-youtube-region-sidebar))
            (etaf-youtube-list :model model :colors c
                               :columns content-columns
@@ -557,20 +556,20 @@ alters which video an activation opens."
           :color (plist-get colors :link) :pointer 'hand
           :hover-style (list :color (plist-get colors :ink)
                              :background-color (plist-get colors :hover))
-          :help-echo "在受控浏览器中登录 YouTube 后刷新"
+          :help-echo "登录 YouTube（日常零浏览器，支持一次性登录窗或导入 Cookie）"
           :on-press (lambda () (etaf-youtube-login model))
        (text "登录")))))
 
 (etaf-define-component etaf-youtube-account-dialog (&key open model colors)
-  "Render the account management dialog for switching or logging out."
+  "Render the account management dialog for switching, importing or logging out."
   :bindings ((account (plist-get model :account)))
   :render
   (let* ((acc (etaf-value account))
          (signed (and acc (plist-get acc :signed_in)))
-         (name (or (and signed (plist-get acc :name)) "未登录"))
+         (name (or (and signed (plist-get acc :name)) "游客模式（未登录）"))
          (handle (and signed (etaf-youtube--nonempty-string (plist-get acc :handle)))))
     (etaf-view
-     (etaf-dialog :open open :title "YouTube 账号与会话" :width '(ch 48)
+     (etaf-dialog :open open :title "YouTube 账号与会话" :width '(ch 54)
                   :close-label nil
                   :on-close (lambda () (etaf-youtube--write model :account-menu nil))
        (column :width 'stretch :item-gap '(lh 1)
@@ -579,7 +578,7 @@ alters which video an activation opens."
            (text :color (plist-get colors :ink) :font-weight 'bold
              (expr (if handle (format "%s (%s)" name handle) name))))
          (text :color (plist-get colors :muted)
-           "账号会话保存在本机受控浏览器中，Emacs 不会存储任何密码或 Cookie。")
+           "日常纯 HTTP 直连 YouTube InnerTube 接口，零常驻浏览器。登录态仅以 0600 权限保存在后端数据目录。")
          (text :color (plist-get colors :dim)
            (expr (format "播放引擎：%s"
                          (if (and (fboundp 'etaf-video-mpv-available-p)
@@ -588,15 +587,21 @@ alters which video an activation opens."
                            "ffmpeg / ffplay 兼容管线")))))
        (slot :name 'footer
          (flex :width 'stretch :justify-content 'space-between :column-gap '(ch 1)
-           (etaf-button :label "重新检测" :variant 'secondary
+           (etaf-button :label "检测" :variant 'secondary
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)
                                     (etaf-youtube-check model)))
            (etaf-button :label (if signed "切换账号" "登录") :variant 'primary
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)
-                                    (etaf-youtube-login model)))
-           (etaf-button :if signed :label "退出登录" :variant 'ghost
+                                    (if signed
+                                        (etaf-youtube--login-switch model)
+                                      (etaf-youtube-login model))))
+           (etaf-button :label "导入 Cookie" :variant 'secondary
+                        :on-press (lambda ()
+                                    (etaf-youtube--write model :account-menu nil)
+                                    (etaf-youtube--login-import model)))
+           (etaf-button :if signed :label "退出" :variant 'ghost
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)
                                     (etaf-youtube-logout model)))
@@ -621,9 +626,14 @@ alters which video an activation opens."
            :background-color (plist-get colors :panel)
            :border-right (etaf-youtube--border (plist-get colors :line))
            :row-gap '(lh 0)
-           :region (list :id etaf-youtube-region-sidebar :label "侧栏" :key ?s
+           :region (list :id etaf-youtube-region-sidebar :label "侧栏" :key ?w
+                         :direct t :number-mode 'activate
                          :neighbors (list :right etaf-youtube-region-content))
            :if active
+       (flex :flex-direction 'row :align-items 'center :justify-content 'space-between
+             :flex-shrink 0 :padding '((lh 0) (ch 1))
+         (text :color (plist-get colors :dim) :font-weight 'bold "导航")
+         (etaf-region-badge :region-id etaf-youtube-region-sidebar :shortcut "w"))
        (etaf-youtube-sidebar-items :model model :colors colors
                                    :current current :entries etaf-youtube--primary-nav)
        (box :height '(lh 1) :flex-shrink 0)
@@ -647,27 +657,30 @@ alters which video an activation opens."
         :background-color (plist-get colors :panel)
         :border-right (etaf-youtube--border (plist-get colors :line))
         :row-gap '(lh 0)
-        :region (list :id etaf-youtube-region-sidebar :label "侧栏" :key ?s
+        :region (list :id etaf-youtube-region-sidebar :label "侧栏" :key ?w
+                      :direct t :number-mode 'activate
                       :neighbors (list :right etaf-youtube-region-content))
         :if active
+    (etaf-region-badge :region-id etaf-youtube-region-sidebar :shortcut "w")
     (etaf-youtube-rail-button
      :for (entry (append etaf-youtube--primary-nav etaf-youtube--personal-nav))
      :key (nth 1 entry)
      :label (nth 0 entry)
      :view (nth 1 entry)
-     :shortcut (nth 2 entry)
      :model model :colors colors)))
 
 (etaf-define-component etaf-youtube-rail-button
-    (&key label view shortcut model colors)
+    (&key label view model colors)
   "Render one accessible, selected-state-aware compact rail button."
   :bindings ((route (plist-get model :route)))
   :render
   (let* ((active (eq view (plist-get (etaf-value route) :view)))
+         (rail-ref (intern (format "yt-rail-%s" view)))
          (fg (plist-get colors (if active :accent :muted))))
     (etaf-view
      (box :role 'button :tab-index 0 :aria-label label :aria-selected active
-          :help-echo (format "%s (%s)" label shortcut)
+          :ref rail-ref :number-item t
+          :help-echo (format "%s" label)
           :width '(ch 5) :padding '((lh 0.5) (ch 1)) :flex-shrink 0
           :background-color (when active (plist-get colors :accent-soft))
           :border-left (etaf-youtube--border
@@ -692,19 +705,20 @@ alters which video an activation opens."
      :key (nth 1 entry)
      :label (nth 0 entry)
      :view (nth 1 entry)
-     :shortcut (nth 2 entry)
      :current current
      :model model
      :colors colors)))
 
 (etaf-define-component etaf-youtube-sidebar-item
-    (&key label view shortcut current model colors)
+    (&key label view current model colors)
   "Render one navigation entry with invariant border geometry and no active hover."
   :render
   (let* ((active (eq view current))
+         (nav-ref (intern (format "yt-nav-%s" view)))
          (fg (plist-get colors (if active :accent :muted))))
     (etaf-view
      (box :role 'button :tab-index 0 :aria-label label :aria-selected active
+          :ref nav-ref :number-item t
           :width 'stretch :flex-shrink 0
           :padding '((lh 0.5) (ch 1))
           :background-color (when active (plist-get colors :accent-soft))
@@ -719,11 +733,10 @@ alters which video an activation opens."
        (flex :flex-direction 'row :align-items 'center :justify-content 'space-between
              :column-gap '(ch 1)
          (flex :flex-direction 'row :align-items 'center :column-gap '(ch 1)
+           (etaf-number-gutter :ref nav-ref)
            (etaf-ui-icon :name view :set 'etaf-youtube-brand
                          :color fg :min-width 2)
-           (text (expr label)))
-         (text :color (plist-get colors (if active :accent :dim))
-           (expr shortcut)))))))
+           (text (expr label))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Persistent Audio-Only Footer & Auto-Dismissing Toast
@@ -859,9 +872,17 @@ toasts never trigger native GPU occlusion fallbacks."
                (expr (or (plist-get (etaf-value status) :message) "加载失败")))
          (text :color (plist-get colors :muted)
                (expr (or (plist-get (etaf-value status) :hint)
-                         "检查网络代理或受控浏览器登录状态后重试。")))
-         (etaf-button :label "重试" :variant 'secondary
-                      :on-press (lambda () (etaf-youtube-refresh model))))
+                         "检查网络代理或登录状态后重试。")))
+         (flex :flex-direction 'row :column-gap '(ch 1)
+           (etaf-button :label "重试" :variant 'secondary
+                        :on-press (lambda () (etaf-youtube-refresh model)))
+           (etaf-button :if (string-match-p
+                             "登录\\|login"
+                             (concat (or (plist-get (etaf-value status) :message) "")
+                                     " "
+                                     (or (plist-get (etaf-value status) :hint) "")))
+                        :label "登录" :variant 'primary
+                        :on-press (lambda () (etaf-youtube-login model)))))
        (flex :flex-direction 'column :padding '((lh 2) (ch 2)) :row-gap '(lh 1)
              :if (and (eq state 'ready) (null items))
          (text :color (plist-get colors :ink) :font-weight 'bold "这里还没有内容")
@@ -923,6 +944,7 @@ toasts never trigger native GPU occlusion fallbacks."
      (flex :flex-direction 'column :row-gap '(lh 1)
        (flex :flex-direction 'row :align-items 'center :justify-content 'space-between
              :column-gap '(ch 2)
+         (etaf-region-badge :region-id etaf-youtube-region-content :shortcut "t")
          ;; Left: search filter chips, topic chips, or route heading
          (flex :if (eq view 'search) :flex-direction 'row :flex-wrap 'wrap
                :column-gap '(ch 1) :row-gap '(lh 0) :flex-grow 1
@@ -1066,10 +1088,12 @@ affected cards, and image arrival repaints only the card whose thumbnail loaded.
                      ((and duration (not (equal duration ""))
                            (> dur-sec 0)
                            (not (member kind '(channel "channel" playlist "playlist"))))
-                      (etaf-youtube--seconds duration)))))
+                      (etaf-youtube--seconds duration))))
+         (card-ref (intern (format "yt-card-%d" index))))
     (etaf-view
      (box :role 'button :tab-index 0 :aria-label (or (plist-get item :title) "")
           :aria-selected active
+          :ref card-ref :number-item t
           :width (list 'ch columns) :box-sizing 'border-box :overflow 'hidden
           :background-color (plist-get colors (if active :accent-soft :surface))
           :border (etaf-youtube--border (plist-get colors (if active :accent :line)))
@@ -1121,6 +1145,7 @@ affected cards, and image arrival repaints only the card whose thumbnail loaded.
            (flex :flex-direction 'row :align-items 'center
                  :justify-content 'space-between :column-gap '(ch 1)
                  :height '(lh 1) :overflow 'hidden :wrap-mode 'none
+             (etaf-number-gutter :ref card-ref)
              (box :if (and has-author (not portrait))
                   :flex-shrink 1 :height '(lh 1) :overflow 'hidden :wrap-mode 'none
                   :role (when channel-id 'button) :tab-index (when channel-id 0)

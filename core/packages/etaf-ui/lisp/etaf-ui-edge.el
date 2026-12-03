@@ -20,6 +20,7 @@
 
 (require 'cl-lib)
 (require 'etaf-ui-style)
+(require 'etaf-ui-cues)
 
 (defun etaf-ui--edge-colors ()
   "Return the panel colours these components paint with."
@@ -28,13 +29,15 @@
 
 (etaf-define-component etaf-edge-panel
     (&key title status (variant 'default) focus accent background
-          (width 'stretch) margin-top ref)
+          (width 'stretch) margin-top ref region-id region-key)
   "Render a panel whose TITLE sits on the panel's top rule.
 STATUS, when given, is painted at the right end of the same rule, so a panel
 names itself and reports without spending a row.  VARIANT `flat' drops the
 surface and keeps the rule; ACCENT paints the rule and the title in one
 colour, which is how a workspace tells its panes apart; FOCUS paints the rule
-in the accent colour.  The caller's default slot is the body, under the title."
+in the accent colour.  When REGION-ID is given, the rule tracks active and
+flash border tones and prefixes TITLE with a reactive `etaf-region-badge'.
+The caller's default slot is the body, under the title."
   :validate
   (progn
     (etaf-check-prop :variant variant (memq variant '(default flat))
@@ -44,6 +47,9 @@ in the accent colour.  The caller's default slot is the body, under the title."
   :render
   (let* ((colours (etaf-ui--edge-colors))
          (line (cond (focus (plist-get colours :ui-accent))
+                     (region-id (etaf-ui-region-border-color
+                                 region-id
+                                 (or accent (plist-get colours :ui-panel-border))))
                      (accent accent)
                      (t (plist-get colours :ui-panel-border))))
          (surface (unless (eq variant 'flat)
@@ -55,12 +61,20 @@ in the accent colour.  The caller's default slot is the body, under the title."
        :border (etaf-ui--style-border line)
        :background-color surface
        :padding '((lh 0) (ch 1))
-       (expr (when (or title status)
+       (expr (when (or title status region-id)
                (etaf-view
                 (flex :class "etaf-edge-panel-title" :width 'stretch
-                  (text :color (or accent (plist-get colours :ui-panel-fg))
-                        :font-weight 'bold
-                    (expr (or title "")))
+                      :align-items 'center
+                  (expr (if region-id
+                            (etaf-node 'etaf-region-badge
+                                       (list :region-id region-id
+                                             :shortcut region-key
+                                             :label title)
+                                       nil)
+                          (etaf-node 'text
+                                     (list :color (or accent (plist-get colours :ui-panel-fg))
+                                           :font-weight 'bold)
+                                     (list (or title "")))))
                   (box :flex-basis '(ch 0) :flex-grow 1)
                   (text :class "etaf-edge-panel-status"
                         :color (plist-get colours :ui-muted-fg)

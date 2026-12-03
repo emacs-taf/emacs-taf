@@ -3,9 +3,10 @@ extends Node
 ## SPDX-License-Identifier: GPL-3.0-or-later
 ##
 ## stdout belongs to GameKit. Rules live in battle.gd, map text in
-## stage_map.gd, artwork in art.gd and frame strips in canvas.gd. The
+## stage_map.gd, artwork in art.gd and frame composition in canvas.gd. The
 ## simulation advances on the fixed physics clock; frames are composed only
-## when something changed, and only changed strips are written. The frame
+## when something changed, repainting dirty regions before publishing as
+## raw RGBA8 frames ("rgba") or changed PNG strips ("strips"). The frame
 ## rate paces steady animation; a frame answering player input is drawn on
 ## the next physics step instead of waiting for the next paced frame.
 

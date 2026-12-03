@@ -23,10 +23,8 @@
 ;; The native predicate is absent from Emacs builds without image support.
 (declare-function imagep "image.c" (spec))
 (declare-function etaf--dispatch-activation "etaf-events" (runtime host-ref))
-(declare-function etaf--keys-event "etaf-keys" (key))
 (declare-function etaf--keys-validate "etaf-keys" (keys))
 (declare-function etaf--region-validate "etaf-regions" (region))
-(declare-function etaf--keys-register "etaf-keys" (runtime keys))
 (declare-function etaf-dispatch-event "etaf-events" (runtime host-ref kind &optional payload payload-p))
 (declare-function etaf--sticky-refresh "etaf-runtime" (runtime))
 (declare-function etaf-runtime-require-mounted "etaf-runtime" (&optional runtime))
@@ -153,11 +151,6 @@ QUIET, each later run records an update of CTX's Component instance."
         (etaf-reactive-effect-stop effect t)
         nil))))
 
-(defun etaf--effect-rerun (effect)
-  "Run retained EFFECT again now."
-  (when (and effect (etaf-effect-active effect))
-    (etaf-reactive-effect-run effect)))
-
 (defun etaf--stop (effect)
   "Stop EFFECT when non-nil; a rollback revives a committed effect."
   (when (and effect (etaf-effect-active effect))
@@ -239,6 +232,19 @@ QUIET, each later run records an update of CTX's Component instance."
                        (list ":on-direction must be a function or nil"))))
             ((eq property :region)
              (etaf--region-validate value))
+            ((eq property :number-item)
+             (unless (or (booleanp value)
+                         (and (proper-list-p value) (cl-evenp (length value))))
+               (signal 'etaf-renderer-error
+                       (list ":number-item must be a boolean or a property plist"))))
+            ((eq property :item-actions)
+             (unless (or (null value) (functionp value) (proper-list-p value))
+               (signal 'etaf-renderer-error
+                       (list ":item-actions must be a list of action specs, function or nil"))))
+            ((eq property :key-cue)
+             (unless (or (null value) (stringp value))
+               (signal 'etaf-renderer-error
+                       (list ":key-cue must be a string or nil"))))
             ((eq property :use)
              (unless (or (etaf--behavior-source-p value)
                          (and (proper-list-p value)

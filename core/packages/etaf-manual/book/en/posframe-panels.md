@@ -17,7 +17,7 @@ A panel is a child frame that hosts one ETAF Runtime above the window you are wo
 | `:fill-height` | `t`, `nil` | `nil` | Keep the budget height |
 | `:resizable` | `t`, `nil`, side list | `t` | Which edges accept a resize |
 | `:title` | string | `nil` | Title-bar text |
-| `:draggable` | `t`, `nil` | `nil` | Drag the title bar to move it |
+| `:draggable` | `t`, `nil` | `nil` | Drag the title bar, or the body when `:title` is omitted, to move it |
 | `:focusable` | `t`, `nil` | `nil` | Let the panel take the keyboard |
 | `:focus-on-open` | `t`, `nil` | the value of `:focusable` | Select it on open |
 | `:auto-hide` | `nil`, `t`, seconds | follows `:focusable` | Hide when the user moves on |
@@ -105,7 +105,7 @@ While a drag is in progress the frame shows the canvas it already has, clipped a
 
 <!-- index: panel title; panel dragging -->
 
-`:title` is a string and becomes the title bar above the content, painted full width in the panel surface with a hairline below it. A panel without `:title` has no header line at all, so it has no title-bar theme toggle either and cannot be dragged. `:draggable t` binds Posframe's own drag to that title bar; it needs `:title`, and a `:draggable` without a title is silently ineffective rather than an error.
+`:title` is a string and becomes the title bar above the content, painted full width in the panel surface with a hairline below it. A panel without `:title` has no header line at all, so it has no title-bar theme toggle either; with `:draggable t`, however, it can still be moved by dragging its body via `etaf-posframe-drag`. When `:title` is present, `:draggable t` drags the panel by its title bar instead.
 
 ### Input and lifetime
 
@@ -290,7 +290,7 @@ When the content declared its own surface, the toggle renders that content's mod
 
 The pointer never takes the keyboard. A panel leaves buffer-level `track-mouse` off, because Emacs then selects the frame under the pointer whenever it moves, and leaving a panel would take the keyboard with the pointer. The hover border reads the pointer from a short timer instead: the panel under the pointer paints its border in the accent, and only a click moves the keyboard. A panel that is already focused keeps its focused border and takes no hover paint, so the two states never stack, and a focused segment of the theme toggle takes no hover fill for the same reason.
 
-Dragging the title bar moves the panel when `:draggable` is set; Posframe owns the drag, so an application writes no code for it and the panel position is not reported back.
+When `:draggable` is set, dragging the title bar (or dragging the body via `etaf-posframe-drag` when `:title` is omitted) moves the panel without application drag code; supply `:on-move` to receive `(X Y PANEL)` after a drag finishes.
 
 ## The keyboard
 
@@ -308,9 +308,9 @@ Keymap that is always active while a focusable panel has focus.
 
 #### Variable: etaf-posframe-hide-inactive
 
-Hide the panels while Emacs is not the active application, `t` by default.
+Hide the panels while Emacs is not the active application, `t` by default on macOS and Linux, and `nil` on Windows.
 
-**Semantics.** A child frame is a window of its own, so a window manager that lists windows — macOS Mission Control, for instance — would offer the panel as a target, and clicking it would activate Emacs instead of the application behind it. Hiding the panels while another application is active keeps that list clean; the panels come back when Emacs is active again. Nil keeps them visible, which suits a panel that should stay on screen beside another application. The variable is independent of `:auto-hide`, which is about the user working elsewhere inside Emacs. It has no effect on a text terminal, whose frame is not listed as a window: terminal panels stay visible.
+**Semantics.** A child frame is a window of its own, so a window manager that lists windows — macOS Mission Control, for instance — would offer the panel as a target, and clicking it would activate Emacs instead of the application behind it. Hiding the panels while another application is active keeps that list clean; the panels come back when Emacs is active again, and hiding is debounced so brief intra-Emacs focus transitions between a parent frame and its child frame never cancel a click or steal focus. On Windows, child frames are native `WS_CHILD` windows clipped inside their parent window and never appear in the taskbar or window switcher, so the variable defaults to `nil` there. Nil keeps panels visible, which suits a panel that should stay on screen beside another application. The variable is independent of `:auto-hide`, which is about the user working elsewhere inside Emacs. It has no effect on a text terminal, whose frame is not listed as a window: terminal panels stay visible.
 
 #### Variable: etaf-posframe-focus-follows-mouse
 

@@ -393,12 +393,6 @@ def change_graph_binary(root):
     return binary
 
 
-def package_container(root):
-    """Return the first package container directory of ROOT, or nil."""
-    containers = workspace_layout.package_containers(root)
-    return containers[0] if containers else None
-
-
 def package_directory(name):
     """Return NAME's directory in this checkout."""
     return workspace_layout.package_path(ROOT, name)

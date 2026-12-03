@@ -50,7 +50,7 @@ borders and macOS-safe focus restoration to a shared floating host such as
   id frame parent-frame buffer
   bounds-ref size-key corner
   title theme return-fn close-fn resize-fn size-change-fn corner-change-fn
-  focus-hook resize-hook poll-timer sync-timer
+  focus-hook poll-timer sync-timer
   last-body-px closing)
 
 (defun etaf-pip--validate-id (id)
@@ -572,8 +572,7 @@ with the new preset symbol when cycled via `etaf-pip-cycle-size' or
             (resize-fn (lambda (arg)
                          (when (eq entry (gethash id etaf-pip--entries))
                            (etaf-pip--on-resize-event entry arg)))))
-        (setf (etaf-pip--entry-focus-hook entry) focus-fn
-              (etaf-pip--entry-resize-hook entry) resize-fn)
+        (setf (etaf-pip--entry-focus-hook entry) focus-fn)
         (add-function :after after-focus-change-function focus-fn)
         (add-hook 'window-configuration-change-hook focus-fn)
         (with-current-buffer buf
@@ -632,7 +631,7 @@ With RESTORE-FOCUS non-nil, return input focus to the parent frame."
                            (funcall park-fn fr parent (or restore-focus had-focus)))))
           (unless parked
             (when (frame-visible-p fr)
-              (ignore-errors (make-frame-invisible fr)))))
+              (ignore-errors (make-frame-invisible fr t)))))
         (when (and buf (buffer-live-p buf))
           (when-let* ((rt (etaf-runtime-for-buffer buf)))
             (ignore-errors (etaf-unmount rt)))

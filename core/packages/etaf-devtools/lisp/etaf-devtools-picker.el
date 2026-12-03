@@ -147,7 +147,6 @@ ON-PICK, when non-nil, is called with `(RUNTIME HOST-ID)' on confirmation."
       (define-key map (kbd "<return>") confirm)
       (define-key map (kbd "SPC") confirm)
       (define-key map (kbd "<escape>") cancel)
-      (define-key map (kbd "C-g") cancel)
       (define-key map (kbd "q") cancel)
       (define-key map (kbd "[") (lambda () (interactive) (etaf-devtools--picker-parent)))
       (define-key map (kbd "]") (lambda () (interactive) (etaf-devtools--picker-child)))
@@ -168,12 +167,12 @@ ON-PICK, when non-nil, is called with `(RUNTIME HOST-ID)' on confirmation."
         (etaf-set-value (etaf-devtools-session-picker-active-ref session) t))
       (let* ((st (list :session session :runtime runtime :buffer buf
                        :on-pick on-pick :chain nil :index 0 :host-id nil :exit-fn nil))
-             (exit-fn (set-transient-map
+             (exit-fn (etaf-transient-begin
                        map
-                       (lambda () (and etaf-devtools--picker-state t))
-                       (lambda ()
-                         (when etaf-devtools--picker-state
-                           (etaf-devtools--picker-stop nil))))))
+                       :keep-pred (lambda () (and etaf-devtools--picker-state t))
+                       :on-exit (lambda ()
+                                  (when etaf-devtools--picker-state
+                                    (etaf-devtools--picker-stop nil))))))
         (plist-put st :exit-fn exit-fn)
         (setq etaf-devtools--picker-state st)
         (with-current-buffer buf

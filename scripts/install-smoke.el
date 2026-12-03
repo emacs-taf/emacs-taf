@@ -76,6 +76,36 @@ report it immediately instead of retrying and hiding it."
         ;; message.  Name what stayed empty so a flaky network is visible.
         (message "Archives still empty after %d attempts: %S" attempt missing)))))
 
+(defun etaf-install-smoke-check-doctor (target)
+  "Validate TARGET's `<target>-doctor' contract against `etaf-install-doctor'.
+Excludes `etaf-install' (the orchestrator itself) and `egfx' (whose
+`egfx-doctor' returns capability diagnostics rather than install facts,
+matching `etaf-install-doctor')."
+  (unless (memq target '(etaf-install egfx))
+    (unless (featurep target)
+      (require target))
+    (let ((doctor-fn (intern-soft (format "%s-doctor" target))))
+      (when (and doctor-fn (fboundp doctor-fn))
+        (let* ((facts (funcall doctor-fn))
+               (len (proper-list-p facts)))
+          (unless (and len
+                       (zerop (mod len 2))
+                       (or (plist-member facts :required)
+                           (plist-member facts :optional)))
+            (error "%s-doctor must return a plist with :required or :optional: %S"
+                   target facts))
+          (dolist (section '(:required :optional))
+            (let ((entries (plist-get facts section)))
+              (unless (proper-list-p entries)
+                (error "%s-doctor section %s must be a list: %S"
+                       target section entries))
+              (dolist (fact entries)
+                (unless (and (proper-list-p fact)
+                             (stringp (car fact))
+                             (stringp (nth 2 fact)))
+                  (error "%s-doctor returned a malformed fact in %s: %S"
+                         target section fact))))))))))
+
 (defvar etaf-install-archive-url)
 (defvar etaf-install-native-directory)
 (defvar etaf-install-native-url)
@@ -124,6 +154,10 @@ report it immediately instead of retrying and hiding it."
                               "melpa" "https://melpa.org/packages/")))
         native-comp-jit-compilation nil
         print-circle t print-length 30 print-level 6)
+  (let ((baseline-commands (make-hash-table :test #'eq)))
+    (mapatoms (lambda (sym)
+                (when (commandp sym)
+                  (puthash sym t baseline-commands))))
   (package-initialize)
   (etaf-install-smoke-refresh)
   (if direct
@@ -135,7 +169,7 @@ report it immediately instead of retrying and hiding it."
           etaf-install-native-url (and native-url (not (string-empty-p native-url)) native-url))
     (etaf-install target (not (eq target 'etaf-ui)))
     (when (and etaf-install-native-url
-               (memq target '(egfx egfx-browser etaf-doc etaf-md etaf-media ekp etaf-video-player)))
+               (memq target '(etaf-doc etaf-md etaf-media ekp etaf-video-player)))
       (let ((status (etaf-install-status target)))
         (unless (eq (plist-get status :native) 'installed)
           (error "etaf-install did not automatically install native modules for %s: %S"
@@ -154,6 +188,9 @@ report it immediately instead of retrying and hiding it."
     (let ((etaf-install-archive-url "/nonexistent-offline-archive/")
           (etaf-install-native-url nil))
       (etaf-install target (not (eq target 'etaf-ui)))))
+  ;; Any installed archive target exposing `<target>-doctor' must satisfy
+  ;; `etaf-install-doctor''s plist and fact tuple contract.
+  (etaf-install-smoke-check-doctor target)
   (when (featurep 'etaf)
     (eval
      '(let ((value (etaf-ref "before"))
@@ -211,19 +248,13 @@ report it immediately instead of retrying and hiding it."
         (kill-buffer buffer))))
   (when (memq target '(etaf-md etaf-org etaf-video-player etaf-desktop
                    etaf-telega etaf-xiangqi etaf-tanks etaf-weread etaf-ncm
-                   etaf-pomodoro maillist))
+                   etaf-bili etaf-youtube etaf-pomodoro maillist))
     ;; Applications install and load like any package; their external tools are
     ;; runtime capabilities, so a missing ffmpeg must not fail the install gate.
     (require target)
     (let ((open (intern (format "%s-open" target))))
       (unless (fboundp open)
-        (error "Installed %s does not provide %s" target open)))
-    (when (fboundp (intern (format "%s-doctor" target)))
-      (let ((facts (funcall (intern (format "%s-doctor" target)))))
-        (dolist (section '(:required :optional))
-          (dolist (fact (plist-get facts section))
-            (unless (and (listp fact) (stringp (car fact)) (nth 2 fact))
-              (error "%s-doctor returned a malformed fact: %S" target fact)))))))
+        (error "Installed %s does not provide %s" target open))))
   ;; Packages that ship a native module manifest must install it intact.
   (when (memq target '(etaf-doc etaf-media ekp))
     (let* ((desc (cadr (assq target package-alist)))
@@ -310,19 +341,15 @@ report it immediately instead of retrying and hiding it."
       (error "Installed paragraph layout has no English dictionary")))
   (when (eq target 'etaf-ext)
     (require 'etaf-ext)
-    (dolist (sym '(etaf-ext-manage etaf-ext-dispatch etaf-ext-command-palette etaf-ext-list))
+    (dolist (sym '(etaf-ext-manage etaf-ext-manage-popup etaf-ext-dispatch etaf-ext-list))
       (unless (fboundp sym)
-        (error "Installed etaf-ext does not provide %s" sym))))
+        (error "Installed etaf-ext does not provide %s" sym)))
+    (unless (fboundp 'etaf-palette)
+      (error "Installed etaf dependency does not provide etaf-palette")))
   (when (memq target '(etaf-hints etaf-highlight etaf-translate etaf-export))
     (require target)
     (unless (memq target (funcall (intern "etaf-ext-list")))
-      (error "Installed extension %s did not register in etaf-ext" target))
-    (when (fboundp (intern (format "%s-doctor" target)))
-      (let ((facts (funcall (intern (format "%s-doctor" target)))))
-        (dolist (section '(:required :optional))
-          (dolist (fact (plist-get facts section))
-            (unless (and (listp fact) (stringp (car fact)) (nth 2 fact))
-              (error "%s-doctor returned a malformed fact: %S" target fact)))))))
+      (error "Installed extension %s did not register in etaf-ext" target)))
   (when (eq target 'etaf-db)
     (let* ((file (expand-file-name "installation.sqlite" profile))
            (table (etaf-sqlite-table
@@ -330,9 +357,52 @@ report it immediately instead of retrying and hiding it."
                    (list (etaf-sqlite-column 'id "id" :type 'integer)) 'id)))
       (etaf-sqlite-initialize (etaf-sqlite-database file table))
       (unless (file-regular-p file) (error "Installed SQLite backend did not initialize"))))
+  ;; Verify that installed first-party ETAF tarballs (both generated autoloads
+  ;; and loaded bytecode) leak zero private (`--') interactive commands into M-x.
+  (let* ((etaf-contents
+          (let ((ac (expand-file-name "archive-contents" archive)))
+            (when (file-readable-p ac)
+              (with-temp-buffer
+                (insert-file-contents ac)
+                (cdr (read (current-buffer)))))))
+         (etaf-pkg-names (mapcar (lambda (entry) (symbol-name (car entry))) etaf-contents))
+         (etaf-pkg-dirs
+          (delq nil
+                (mapcar (lambda (entry)
+                          (when (member (symbol-name (car entry)) etaf-pkg-names)
+                            (let ((dir (package-desc-dir (cadr entry))))
+                              (and dir (file-name-as-directory (file-truename dir))))))
+                        package-alist)))
+         (leaks nil))
+    (mapatoms
+     (lambda (sym)
+       (when (and (commandp sym)
+                  (not (gethash sym baseline-commands))
+                  (string-match-p "--" (symbol-name sym)))
+         (let* ((name (symbol-name sym))
+                (fn (symbol-function sym))
+                (file (or (ignore-errors (symbol-file sym 'defun))
+                          (and (autoloadp fn)
+                               (stringp (nth 1 fn))
+                               (locate-library (nth 1 fn)))))
+                (true-file (and (stringp file)
+                                (file-exists-p file)
+                                (file-truename file)))
+                (in-etaf-dir
+                 (and true-file
+                      (cl-some (lambda (d) (string-prefix-p d true-file)) etaf-pkg-dirs)))
+                (matches-etaf-pkg
+                 (and (null true-file)
+                      (cl-some (lambda (p) (string-prefix-p (concat p "--") name))
+                               etaf-pkg-names))))
+           (when (or in-etaf-dir matches-etaf-pkg)
+             (push name leaks))))))
+    (when leaks
+      (error "Installed ETAF package(s) leak private interactive command(s) into M-x: %s"
+             (mapconcat #'identity (sort (delete-dups leaks) #'string<) ", "))))
   (princ (json-encode (list :status "ok" :emacs emacs-version
                            :system (symbol-name system-type) :target (symbol-name target)
                            :entry (if direct "package-install" "etaf-install")
-                           :packages (mapcar (lambda (entry) (symbol-name (car entry))) package-alist)))))
+                           :packages (mapcar (lambda (entry) (symbol-name (car entry))) package-alist))))))
 
 ;;; install-smoke.el ends here

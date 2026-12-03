@@ -32,7 +32,7 @@ All commands are bound through the root Host's `:keys` and appear in `?`:
 | `o` | `etaf-web-open-external` | Open current URL in the external or configured pixel browser |
 | `n` / `p` | heading navigation | Jump to next or previous outline heading across the scrolling viewport |
 | `C-c j` | `etaf-web-goto-heading` | Choose any outline heading and scroll it into view |
-| `t` / `[` / `]` | theme & width | Cycle palette or adjust reading column width |
+| `T` / `[` / `]` / `-` / `+` | theme & width | Cycle palette or adjust reading column width |
 | `?` / `C-c h` | `etaf-help` | Show buffer key bindings |
 | `q` | `etaf-web-close` | Cancel active loads and close the browser buffer |
 
@@ -133,4 +133,4 @@ make -C apps/etaf-web corpus-benchmark
 `etaf-web-fetch-timeout` controls the HTTP(S) fetch timeout in seconds (default `30`, integer or float).
 
 - **Synchronous `etaf-web-error`** is signaled to Lisp callers for invalid inputs (non-string HTML to `etaf-web-to-markdown`, empty/invalid source to `etaf-web-open`), missing libxml support, and missing or unreadable local HTML files.
-- **In-page error card**: Asynchronous network, timeout (`Timed out after <N>s`), HTTP status (`HTTP <status>`), and user-cancelled failures render a readable error card inside the browser buffer displaying the cause, target URL, and interactive **重试 (r)**, **外部浏览器 (o)**, **返回上页 (←)**, and **查看旧缓存** actions.
+- **In-page error card**: Asynchronous network, timeout (`Timed out after <N>s`), HTTP status (`HTTP <status>`), and user-cancelled failures render a readable error card inside the browser buffer displaying the cause, target URL, and interactive **重试 (r)**, **外部浏览器 (o)**, **返回上页 (B)**, and **查看旧缓存** actions.

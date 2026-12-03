@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 40 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为四层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 1 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`libs/`（1 个独立基础库，不依赖 ETAF）、`apps/`（17 个应用及 1 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 39 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为三层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 1 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`apps/`（16 个应用及 2 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -39,7 +39,7 @@
 - **`M-x etaf-install`**：从 `https://etaf.top/packages/` 安装任意受支持的框架、扩展、应用或游戏；已安装的目标可离线重开。
 - **声明式 `use-package` 与 `etaf-install-ensure`**：把 `("etaf" . "https://etaf.top/packages/")` 加入 `package-archives`，用 `(etaf-install-ensure '(etaf-md etaf-org ...))` 声明需要的包（已装时零联网，缺失时自动补装包与原生模块），再用标准 `(use-package etaf-md :ensure t :pin etaf ...)` 延迟加载与绑键。详见 [etaf-install](core/packages/etaf-install)。
 - **`M-x etaf-install-manage`**：原生列表包管理面板，集中查看已安装 / 可用版本、运行时状态、需手工安装的外部 `System CLI` 与 Lisp 依赖（`i` 安装、`n` 原生模块、`u` 更新、`U` 全部更新、`d` 卸载、`RET` 打开、`?` 诊断、`g` 刷新、`l` 打开 `list-packages`、`q` 退出）。
-- **预编译原生动态模块自动安装**：安装或更新目标时，按依赖闭包自动下载、校验 SHA-256 并热加载声明的原生模块（如 `etaf-md` 的 QuickJS Mermaid/MathJax 渲染器、`etaf` 的 `libmpv` 播放桥、`ekp` 的 C 排版引擎）到 `~/.cache/emacs-taf/native/`。设为 `(setq etaf-install-auto-native nil)` 可关闭，或通过 `M-x etaf-install-native`（管理界面按 `n`）手动管理。
+- **预编译原生动态模块自动安装**：安装或更新目标时，按依赖闭包自动下载、校验 SHA-256 并热加载声明的原生模块（如 `etaf-doc` 的 QuickJS Mermaid/MathJax 渲染器、`etaf-media` 的 `libmpv` 播放桥与 `ekp` 的 C 排版引擎）到 `~/.cache/emacs-taf/native/`。设为 `(setq etaf-install-auto-native nil)` 可关闭，或通过 `M-x etaf-install-native`（管理界面按 `n`）手动管理。
 - **能力诊断（`M-x etaf-install-doctor`）**：离线检查必需与可选能力，不改写配置。若缺少必需的外部 OS 命令，交互安装时自动弹出 `*ETAF Installation*` 引导页并给出当前系统包管理器的合并安装命令（`c` 复制、`r` 重检、`o` 打开）。外部服务账号与系统程序只检测、不代装（`etaf-telega` 需先安装 TDLib 并运行 `M-x telega-server-build`，确保 `telega-server` 在 `exec-path` 上）。
 - **标准 `package.el` 生命周期**：依赖安装、本地字节编译、升级与卸载全部由 `package.el` 管理（`M-x list-packages` 照常可用）。卸载保留应用数据、登录态与缓存；安装失败仅回滚本次新增的包；升级已加载 Lisp 后请重启 Emacs，同一依赖不要混用源码检出与归档安装。
 
@@ -47,7 +47,7 @@
 
 ## 本 Monorepo 包含的包
 
-下列全部包都位于本仓库 `core/packages/`、`apps/` 或 `games/` 目录并登记在 [workspace.json](workspace.json) 中。
+下列全部包都位于本仓库 `core/packages/`、`libs/`、`apps/` 或 `games/` 目录并登记在 [workspace.json](workspace.json) 中。
 
 <!-- BEGIN:GENERATED:root-packages-zh -->
 ### 框架核心（`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）
@@ -66,7 +66,7 @@
 | [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 | etaf、etaf-ui、etaf-posframe |
 | [etaf-db](core/packages/etaf-db) | ETAF 数据库后端（目前支持 SQLite） | etaf |
 | [etaf-install](core/packages/etaf-install) | 官方 `package.el` 安装入口、能力诊断、预编译原生模块下载与包管理界面 | 无 |
-| [etaf-manual](core/packages/etaf-manual) | 核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top> | etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-db |
+| [etaf-manual](core/packages/etaf-manual) | 核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top> | etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-db、etaf-posframe |
 | [etaf-devtools](core/packages/etaf-devtools) | ETAF buffer 实时盒树检查器、悬浮拾取器与诊断浮层（孵化中） | etaf、etaf-ui、etaf-posframe |
 
 ### 通用扩展（`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）
@@ -79,14 +79,6 @@
 | [etaf-highlight](core/packages/etaf-highlight) | 跨 ETAF 视图的高亮与批注笔记 | etaf、etaf-ui、etaf-ext |
 | [etaf-translate](core/packages/etaf-translate) | 面向 ETAF 视图的沉浸式双语对照翻译 | etaf、etaf-ui、etaf-posframe、etaf-ext |
 | [etaf-export](core/packages/etaf-export) | 将 ETAF 渲染页面导出为矢量 SVG 与 PDF | etaf、etaf-ui、etaf-ext |
-
-### 独立基础库（`libs/`）
-
-面向整个 Emacs 生态的通用底层库，不依赖 ETAF：
-
-| 基础库 | 职责 | 依赖 |
-| --- | --- | --- |
-| [egfx](https://github.com/emacs-taf/egfx) | 跨平台原生图形表面引擎：GPU 合成层、GLSL 着色器、2D SDF 矢量、纯原生子视图容器、共享内存帧环与 Emacs 32 canvas 桥接 | 无 |
 
 ### 应用（`apps/`）
 
@@ -109,9 +101,9 @@
 | [etaf-web](apps/etaf-web) | 网页文章阅读器：将 HTML 编译为 `etaf-md` 中间语言并做本地缓存 | etaf、etaf-ui、etaf-doc、etaf-md |
 | [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | 个人日程与任务工作台：今日、日历（年 / 月 / 周）、清单、项目、习惯与月度回顾（SQLite） | etaf、etaf-ui、etaf-db |
 | [etaf-island](apps/etaf-island) | 纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中） | etaf、etaf-ui |
-| [egfx-browser](https://github.com/emacs-taf/egfx-browser) | 基于 egfx 纯原生容器的极简跨平台原生 WebView 浏览器（独立不依赖 ETAF） | egfx |
+| [etaf-term](apps/etaf-term) | 基于 libghostty-vt 的极简原生体验终端模拟器，无缝接入 ETAF 生态（孵化中） | etaf、etaf-ui、etaf-db |
 
-> **归档状态**：`etaf-agenda`、`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-web` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
+> **归档状态**：`etaf-agenda`、`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-term`、`etaf-web` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
 
 ### 游戏（`games/`）
 
@@ -123,7 +115,7 @@
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | 楚河：中国象棋人机对战或同机双人对弈 | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | 受 Balatro 启发的纯文本牌组构筑计分 Roguelike（孵化中） | Pure Elisp |
 
-> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`etaf-balatro`、`etaf-devtools`、`etaf-island`。
+> 暂未进入 ELPA 归档：`etaf-balatro`；孵化中（仅保留在 Monorepo，不对外投影与发版）：`etaf-balatro`、`etaf-devtools`、`etaf-island`、`etaf-term`。
 <!-- END:GENERATED:root-packages-zh -->
 
 开发时运行完整 `make -C core/packages/etaf-gamekit check` 前，先安装所选引擎后端或执行 `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11`。
@@ -148,7 +140,6 @@
 ```text
 emacs-taf/
 ├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<18 个框架/扩展/手册包>
-├── libs/                     # 1 个独立通用基础库（不依赖 ETAF，各自独立投影）
 ├── apps/                     # 18 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
 ├── games/                    # 3 款游戏（已发布游戏各自投影 → emacs-taf/<game>）
 ├── scripts/                  # 共用构建、结构/API/文档门禁、影响面分析（refscope）、发布与媒体托管脚本
@@ -164,7 +155,7 @@ emacs-taf/
 - **统一开发与 PR 入口**：横跨框架底包与上层应用的改动只需在 `emacs-taf/emacs-taf` 提交单个原子 PR。
 - **分层自动只读投影**：
   - `core/` 自动投影到 **[emacs-taf/etaf](https://github.com/emacs-taf/etaf)**，对外提供一个包含全部核心框架、扩展、安装器与参考手册包的纯净核心仓库。
-  - `apps/` 与 `games/` 下已对外发布的产品各自自动投影到独立仓库（`https://github.com/emacs-taf/<包名>`），投影仓统一关闭 PR 以防止历史分叉。
+  - `libs/`、`apps/` 与 `games/` 下已对外发布的产品各自自动投影到独立仓库（`https://github.com/emacs-taf/<包名>`），投影仓统一关闭 PR 以防止历史分叉。
 - **源码包管理器安装（`straight.el` / `elpaca`）**：优先使用官方 ELPA 源（`https://etaf.top/packages/`），也可直接从本 Monorepo 按 `:files ("core/packages/<pkg>/*")` 或 `:files ("apps/<app>/*")` 切片安装。
 
 ## 开发与贡献
@@ -188,7 +179,7 @@ make setup-hooks              # 配置本地 Git pre-commit / commit-msg 钩子
 | `make check-affected JOBS=4` | 按依赖顺序只编译测试受影响的单元 |
 | `make order` | 查看全部包的可并行依赖分层 |
 | `make check` | 按依赖顺序全量校验整个 Monorepo（发布前使用） |
-| `make perf-list` / `make perf-check` | 列出或运行已注册的性能场景（详见 [docs/manual.zh-CN.md](docs/manual.zh-CN.md)） |
+| `make perf-list` / `make perf-check` | 列出或运行已注册的性能场景（`python3 scripts/performance.py --help`） |
 | `python3 scripts/media-publish.py publish --item <包名>:/path/shot.png` | 压缩并发布展示截图或录屏至 `https://etaf.top/media/`（展示媒体不进 Git） |
 
 贡献约定：
@@ -196,14 +187,12 @@ make setup-hooks              # 配置本地 Git pre-commit / commit-msg 钩子
 - 每个包以根目录 `<包名>.el` 头部 Commentary 作为公共 API 唯一清单；消费方只加载提供方根入口，不直接引用其内部 `lisp/` 模块。
 - 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)（标题不超过 72 字符且包含 `Validation:` 行），可用 `python3 scripts/check-commit-message.py <文件>` 本地校验。
 - 展示用图片与视频统一托管在 `https://etaf.top/media/`，不提交进 Git（Git 内仅允许 `tests/fixtures/` 存放 ≤ 100 KB 的离线单元测试输入）。
-- 维护者工作流（`.github/workflows/project.yml` 自动投影、ELPA 归档发布与性能回归验证）见 [docs/manual.zh-CN.md](docs/manual.zh-CN.md)。
+- 维护脚本（`scripts/project-repos.py`、`scripts/package-release.py`、`scripts/performance.py`、`scripts/install-gui-verify.py`）参数均通过 `--help` 自述。
 
 ## 文档索引
 
 - **ETAF 参考手册**：<https://etaf.top/zh-cn/>（[简体中文](https://etaf.top/zh-cn/introduction/) · [English](https://etaf.top/introduction/)）
-- **Monorepo 开发工具与发布手册**：[docs/manual.zh-CN.md](docs/manual.zh-CN.md) · [docs/manual.md](docs/manual.md)
-- **生态架构与开发规范**：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
-- **区域导航与键盘交互契约**：[docs/keyboard-navigation.zh-CN.md](docs/keyboard-navigation.zh-CN.md)
+- **工作区开发指引**：[AGENTS.md](AGENTS.md)
 - **变更记录**：[CHANGELOG.md](CHANGELOG.md)
 
 ## 许可证

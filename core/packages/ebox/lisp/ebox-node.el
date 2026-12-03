@@ -245,7 +245,7 @@ LINES caches composed margin-box lines: a vector, t when lines were
 composed without caching, or nil when none are composed."
   tag parent kids krun (kpos 0) irun (ipos 0)
   text image props decls defaults
-  id classes attributes states key data
+  id classes attributes states key
   inter ecss scopes roots env
   cs (dirty 15)
   (w 0) (h 0) (x 0) (y 0)
@@ -431,8 +431,7 @@ composed without caching, or nil when none are composed."
                                         (if (stringp (cdr entry)) (cdr entry)
                                           (ebox--token (cdr entry)))))
                   (plist-get meta :attributes))
-          (ebox-node-states node) (ebox--author-states (plist-get meta :states))
-          (ebox-node-data node) (plist-get meta :data))
+          (ebox-node-states node) (ebox--author-states (plist-get meta :states)))
     (when (plist-member meta :image)
       (setf (ebox-node-image node) (plist-get meta :image)))
     (let ((defaults (plist-get meta :defaults))
@@ -589,7 +588,7 @@ also serves ids that are not valid `#' selector identifiers."
 
 (ebox--defstruct (ebox-cs (:constructor ebox-cs--make) (:copier nil))
   "Hash-consed computed style of one node."
-  vals ikey tag hidden bg face padface fontface deco
+  vals ikey hidden bg face padface fontface deco
   width min-width max-width height min-height max-height
   pt pr pb pl mt mr mb ml bl br btop bbot btc bbc blc brc
   box-sizing position outer overflow wrap align gap cross
@@ -767,7 +766,7 @@ merges its :hover-style declarations into the computed paint."
     (or (and (not hover) key (gethash key table))
         (let* ((vals (ebox--compute-values node parent-cs scopes))
                (vals (if hover (ebox--hover-values node vals) vals))
-               (cs (ebox--make-cs vals parent-cs (ebox-node-tag node))))
+               (cs (ebox--make-cs vals parent-cs)))
           (when (and key (not hover))
             (when (> (hash-table-count table) 2048) (clrhash table))
             (puthash key cs table))
@@ -919,6 +918,9 @@ unless `ebox-viewport-height' supplies one."
         ((<= css 300) 'light) ((<= css 500) 'normal) ((<= css 600) 'semi-bold)
         ((<= css 700) 'bold) ((<= css 800) 'extra-bold) (t 'ultra-bold)))
 
+(defconst ebox--face-intern-limit 4096
+  "Maximum interned face specs retained before clearing.")
+
 (defvar ebox--face-intern (make-hash-table :test 'equal)
   "Interned face values shared by computed styles.")
 
@@ -926,7 +928,10 @@ unless `ebox-viewport-height' supplies one."
   "Return a shared object `equal' to FACE."
   (if (null face) nil
     (or (gethash face ebox--face-intern)
-        (puthash face face ebox--face-intern))))
+        (progn
+          (when (>= (hash-table-count ebox--face-intern) ebox--face-intern-limit)
+            (clrhash ebox--face-intern))
+          (puthash face face ebox--face-intern)))))
 
 (defun ebox--font-group (vals parent)
   "Return (FACE-PLIST . CSS-WEIGHT) for font VALS under PARENT style.
@@ -1081,8 +1086,8 @@ the normal font-weight cascade.  Graphical frames return VALS unchanged."
         (plist-put (copy-sequence vals) 'ebox/font-weight 'bold)
       vals)))
 
-(defun ebox--make-cs (vals parent tag)
-  "Build a computed style from ECSS VALS under PARENT for TAG."
+(defun ebox--make-cs (vals parent)
+  "Build a computed style from ECSS VALS under PARENT."
   (let* ((vals (ebox--text-size-emphasis vals parent))
          (font (ebox--font-group vals parent))
          (vals (ebox--hot-first (plist-put vals 'ebox--css-weight (cdr font))))
@@ -1096,7 +1101,7 @@ the normal font-weight cascade.  Graphical frames return VALS unchanged."
          (fontface (ebox--intern-face (car font)))
          (lkey (ebox--layout-key vals))
          (cs (ebox-cs--make
-              :vals vals :tag tag :hidden hidden :bg bg :deco deco
+              :vals vals :hidden hidden :bg bg :deco deco
               :ikey (ebox--inheritance-key vals bg deco hidden)
               :fontface fontface
               :face (ebox--face-from-groups
@@ -1178,10 +1183,6 @@ the normal font-weight cascade.  Graphical frames return VALS unchanged."
                                   (and (eq (car-safe pb) 'px) (eql (cadr pb) 0))
                                   (and (eq (car-safe pb) 'lh) (integerp (cadr pb))))))
                      t)))))
-    (dolist (side '("top" "right" "bottom" "left"))
-      (let ((style (plist-get vals (intern (format "ebox/border-%s-style" side)))))
-        (when (memq style '(dashed dotted double))
-          (signal 'ebox-error (list "Unsupported Ebox border style" style)))))
     cs))
 
 (defun ebox--ch (cs)

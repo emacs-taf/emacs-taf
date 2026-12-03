@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Align a package's Commentary function signatures with its definitions.
 
-Every `defun` and `cl-defun` in packages/<package>/*.el and
-packages/<package>/lisp/*.el supplies the argument list that the root entry's
+Every `defun` and `cl-defun` in a package root (`<pkg>.el` and `lisp/*.el`
+under `core/packages/`, `libs/`, `apps/`, or `games/`, discovered via
+`workspace.json`) supplies the argument list that the root entry's
 `;; Function: NAME (ARGS)` record must state.  A Commentary record occupies one
 line while a definition may wrap its arguments, so the two are compared and
 written as one line: every whitespace run outside a string literal becomes a
 single space.
 
-Name the packages to align, or name none to align every package under packages/.
+Name the packages to align, or name none to align every package registered in
+`workspace.json`.
 An aligned package reports `0 signature(s) aligned` and its file is not written.
 """
 import re

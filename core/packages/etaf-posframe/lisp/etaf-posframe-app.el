@@ -143,7 +143,7 @@ it once per repeat and stall Emacs."
   "Registered applications, a list of (ID . PLIST) in registration order.")
 
 (defvar etaf-posframe-app-map (make-sparse-keymap)
-  "Keymap with one binding per registered application `:key'.")
+  "Keymap with one binding per registered application `:shortcut'.")
 
 (defvar etaf-posframe--app-panels (make-hash-table :test #'eq)
   "Live panel of each registered application, by ID.")
@@ -208,7 +208,7 @@ reaches a run of moves instead of stopping after one cell."
         map))
 
 (defun etaf-posframe--app-keymap ()
-  "Return a keymap binding every registered application `:key'."
+  "Return a keymap binding every registered application `:shortcut'."
   (let ((map (make-sparse-keymap)))
     (dolist (entry etaf-posframe-apps)
       (let ((id (car entry))

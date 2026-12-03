@@ -184,9 +184,6 @@ export const shapeChapter = (chapter = {}) => ({
   paid: chapter.paid ?? null,
 });
 
-/** unix 秒 → YYYY-MM-DD（UTC，稳定可对比）。 */
-export const dateOf = (seconds) => (seconds ? new Date(seconds * 1000).toISOString().slice(0, 10) : '');
-
 /** 秒 → 「1小时9分」。 */
 export const formatDuration = (seconds) => {
   const total = Math.max(0, Math.round(Number(seconds) || 0));

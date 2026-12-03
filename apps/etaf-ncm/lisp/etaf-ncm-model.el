@@ -296,10 +296,6 @@ view for nothing."
       (etaf-set-value ref value))
     value))
 
-(defun etaf-ncm--update (model key function &rest arguments)
-  "Publish (FUNCTION OLD-READING ARGUMENTS ...) as MODEL's value for KEY."
-  (apply #'etaf-update-value (etaf-ncm--ref model key) function arguments))
-
 (defconst etaf-ncm--flag-slots
   '((:state . :state-ref) (:liked . :liked-ref)
     (:shuffle . :shuffle-ref) (:repeat . :repeat-ref) (:volume . :volume-ref))
@@ -1246,7 +1242,7 @@ and the gesture must not depend on how long the previous press took.")
 
 (defun etaf-ncm--press-row (app entry)
   "Select the row of ENTRY in APP, or play it when it was pressed twice.
-ENTRY is a list entry as `etaf-ncm--view-entries' builds it.  A press on the
+ENTRY is a row plist with `:index' and `:row'.  A press on the
 row that is already selected plays it: the gesture then does not depend on a
 second press arriving inside a timing window, which a slow repaint can miss."
   (let* ((row (plist-get entry :row))

@@ -1428,50 +1428,48 @@
       (when (buffer-live-p src) (kill-buffer src))
       (delete-file file))))
 
-(ert-deftest etaf-org-tests-side-window-toc-peek-and-widget-fixes ()
-  "Independent configurable TOC side window (left/right, distinct click jumps, `n'/`p'), floating `K' peek toggle, clean property drawer collapse without ghost text, and collapsible `file-tree' directories all work."
-  (let* ((filler (mapconcat (lambda (i) (format "填充段落第 %d 行，用于产生足够滚动高度。\n" i))
-                            (number-sequence 1 16) "\n"))
-         (doc (concat
+(ert-deftest etaf-org-tests-property-drawer-toggle-no-ghost-chip ()
+  "Expanding a property drawer preserves a single logbook chip without ghosts."
+  (let* ((doc (concat
                "* 概览章节\n"
                ":PROPERTIES:\n:CUSTOM_ID: sec-overview\n:OWNER: ETAF\n:EFFORT: 2:00\n:END:\n"
-               ":LOGBOOK:\nCLOCK: [2026-11-21 Sat 14:00]--[2026-11-21 Sat 15:30] =>  1:30\n:END:\n\n"
-               "查看符号 [[sym:etaf-org-open][etaf-org-open]]。\n\n"
-               "#+begin_file-tree :title \"项目树\" :collapsible t\n"
-               "- packages/\n  - etaf-org.el\n  - readme.md\n"
-               "#+end_file-tree\n\n"
-               filler "\n"
-               "* 第二章节\n" filler "\n"
-               "* 目标章节\n已抵达目标章节。\n"))
-         (file (make-temp-file "org-outline-" nil ".org" doc))
-         (etaf-org-toc-side 'left)
-         (etaf-org-toc-width 28)
+               ":LOGBOOK:\nCLOCK: [2026-11-21 Sat 14:00]--[2026-11-21 Sat 15:30] =>  1:30\n:END:\n"))
+         (file (make-temp-file "org-drawer-" nil ".org" doc))
          (prv nil))
     (unwind-protect
         (progn
-          (delete-other-windows)
           (setq prv (etaf-org-open file))
           (with-current-buffer prv
-            (let ((rt (etaf-runtime-for-buffer prv))
-                  (find-outline
-                   (lambda ()
-                     (cl-find-if (lambda (b)
-                                   (string-prefix-p "*ETAF Org Outline*" (buffer-name b)))
-                                 (buffer-list)))))
-              ;; 1. Drawer toggle (`属性 3') collapses without leaving ghost `记录' chip.
+            (let ((rt (etaf-runtime-for-buffer prv)))
               (goto-char (point-min))
               (should (search-forward "属性 3" nil t))
               (goto-char (match-beginning 0))
               (etaf-activate rt)
               (etaf-runtime-flush rt)
-              (let ((txt (etaf-org-tests--text)))
+              (let ((txt (etaf-org-tests--text))
+                    (count 0) (pos 0))
                 (should (string-match-p "OWNER" txt))
-                ;; Exactly one `记录' badge (the live one, no ghost duplicate).
-                (let ((count 0) (pos 0))
-                  (while (setq pos (string-match "记录" txt pos))
-                    (setq count (1+ count) pos (+ pos 2)))
-                  (should (= count 1))))
-              ;; 2. Collapsible `file-tree' directory toggles cleanly (equal plist keys).
+                (while (setq pos (string-match "记录" txt pos))
+                  (setq count (1+ count) pos (+ pos 2)))
+                (should (= count 1))))))
+      (when (buffer-live-p prv)
+        (with-current-buffer prv (ignore-errors (etaf-org-close))))
+      (delete-file file))))
+
+(ert-deftest etaf-org-tests-collapsible-file-tree-toggles ()
+  "Collapsible `file-tree' directories collapse and expand cleanly."
+  (let* ((doc (concat
+               "* 树示例\n\n"
+               "#+begin_file-tree :title \"项目树\" :collapsible t\n"
+               "- packages/\n  - etaf-org.el\n  - readme.md\n"
+               "#+end_file-tree\n"))
+         (file (make-temp-file "org-tree-" nil ".org" doc))
+         (prv nil))
+    (unwind-protect
+        (progn
+          (setq prv (etaf-org-open file))
+          (with-current-buffer prv
+            (let ((rt (etaf-runtime-for-buffer prv)))
               (goto-char (point-min))
               (should (search-forward "packages/" nil t))
               (goto-char (match-beginning 0))
@@ -1483,8 +1481,30 @@
               (goto-char (match-beginning 0))
               (etaf-activate rt)
               (etaf-runtime-flush rt)
-              (should (string-match-p "etaf-org\\.el" (etaf-org-tests--text)))
-              ;; 3. Independent TOC side window opens on left by default.
+              (should (string-match-p "etaf-org\\.el" (etaf-org-tests--text))))))
+      (when (buffer-live-p prv)
+        (with-current-buffer prv (ignore-errors (etaf-org-close))))
+      (delete-file file))))
+
+(ert-deftest etaf-org-tests-toc-side-window-navigation-and-sides ()
+  "Configurable TOC side window supports left/right sides, click jumps, scroll pinning, and `n'/`p'."
+  (let* ((filler (mapconcat (lambda (i) (format "填充段落第 %d 行，用于产生足够滚动高度。\n" i))
+                            (number-sequence 1 16) "\n"))
+         (doc (concat "* 概览章节\n" filler "\n* 第二章节\n" filler "\n* 目标章节\n已抵达目标章节。\n"))
+         (file (make-temp-file "org-outline-" nil ".org" doc))
+         (etaf-org-toc-side 'left)
+         (etaf-org-toc-width 28)
+         (prv nil))
+    (unwind-protect
+        (progn
+          (delete-other-windows)
+          (setq prv (etaf-org-open file))
+          (with-current-buffer prv
+            (let ((find-outline
+                   (lambda ()
+                     (cl-find-if (lambda (b)
+                                   (string-prefix-p "*ETAF Org Outline*" (buffer-name b)))
+                                 (buffer-list)))))
               (should (eq t (etaf-org-toggle-toc)))
               (let* ((obuf (funcall find-outline))
                      (owin (and obuf (get-buffer-window obuf t))))
@@ -1497,9 +1517,6 @@
                     (should (string-match-p "目录" txt))
                     (should (string-match-p "第二章节" txt))
                     (should (string-match-p "目标章节" txt))))
-                ;; Clicking distinct TOC items jumps preview point to distinct positions
-                ;; via real `etaf-activate' (inside `etaf-batch') without jumping the
-                ;; outline's scrolled viewport back to an earlier off-screen active item.
                 (let ((click-toc
                        (lambda (label)
                          (with-current-buffer obuf
@@ -1515,8 +1532,6 @@
                         (pos-1 (funcall click-toc "概览章节")))
                     (should (> pos-3 pos-2))
                     (should (> pos-2 pos-1))))
-                ;; Regression: scrolled outline with off-screen active row keeps
-                ;; `window-start' pinned when clicking a visible row below.
                 (etaf-org-locate (etaf-app-state) 0)
                 (with-current-buffer obuf
                   (let ((ort (etaf-runtime-for-buffer obuf)))
@@ -1532,13 +1547,11 @@
                       (etaf-runtime-flush ort)
                       (should (= (window-start owin) scrolled-start)))))
                 (etaf-org-locate (etaf-app-state) 0))
-              ;; `n'/`p' heading navigation keeps working while side window is open.
               (let ((before (point)))
                 (etaf-org-next-heading)
                 (should (> (point) before))
                 (etaf-org-previous-heading)
                 (should (= (point) before)))
-              ;; Right-side TOC honors `etaf-org-toc-side'.
               (let ((etaf-org-toc-side 'right))
                 (should-not (etaf-org-toggle-toc))
                 (should-not (funcall find-outline))
@@ -1547,18 +1560,29 @@
                        (owin (and obuf (get-buffer-window obuf t))))
                   (should (buffer-live-p obuf))
                   (should (eq 'right (window-parameter owin 'window-side)))))
-              ;; Close TOC cleanly and restore single window.
               (should-not (etaf-org-toggle-toc))
               (should-not (funcall find-outline))
-              (should (= 1 (length (window-list))))
-              ;; 4. Floating `K' peek dialog opens on symbol and dismisses on 2nd `K'.
-              (goto-char (point-min))
-              (should (search-forward "etaf-org-open" nil t))
-              (goto-char (match-beginning 0))
-              (etaf-org-preview-link)
-              (should (string-match-p "关闭" (etaf-org-tests--text)))
-              (etaf-org-preview-link)
-              (should-not (string-match-p "关闭" (etaf-org-tests--text))))))
+              (should (= 1 (length (window-list)))))))
+      (when (buffer-live-p prv)
+        (with-current-buffer prv (ignore-errors (etaf-org-close))))
+      (delete-file file))))
+
+(ert-deftest etaf-org-tests-floating-symbol-peek-toggles ()
+  "Floating `K' peek dialog opens on a symbol link and dismisses on second `K'."
+  (let* ((doc "* 符号\n\n查看符号 [[sym:etaf-org-open][etaf-org-open]]。\n")
+         (file (make-temp-file "org-peek-" nil ".org" doc))
+         (prv nil))
+    (unwind-protect
+        (progn
+          (setq prv (etaf-org-open file))
+          (with-current-buffer prv
+            (goto-char (point-min))
+            (should (search-forward "etaf-org-open" nil t))
+            (goto-char (match-beginning 0))
+            (etaf-org-preview-link)
+            (should (string-match-p "关闭" (etaf-org-tests--text)))
+            (etaf-org-preview-link)
+            (should-not (string-match-p "关闭" (etaf-org-tests--text)))))
       (when (buffer-live-p prv)
         (with-current-buffer prv (ignore-errors (etaf-org-close))))
       (delete-file file))))

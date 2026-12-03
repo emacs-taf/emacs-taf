@@ -6,7 +6,7 @@ This manual covers package-level ETAF workflows, including the optional GPU rend
 
 ## GPU rendering backend (`:renderer`)
 
-ETAF can render any ordinary View directly onto a native hardware-accelerated surface through its optional `etaf-gpu` backend without requiring application code to call `egfx` APIs.  Select the backend with the `:renderer` option on `etaf-mount`, `etaf-runtime-mount`, or `etaf-app-open`:
+ETAF can render any ordinary View directly onto a native hardware-accelerated surface through its optional `etaf-gpu` backend without requiring application code to call `egfx` APIs.  Select the backend with the `:renderer` option on `etaf-mount` or `etaf-app-open`:
 
 | Value | Behavior |
 | --- | --- |

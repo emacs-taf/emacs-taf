@@ -35,16 +35,6 @@
     :ui-picker-item-bg "#F7F9FC"
     :ui-picker-item-fg "#16202C"
     :ui-picker-item-muted-fg "#66727F"
-    :ui-desktop-shell-bg "#EEF2F6"
-    :ui-desktop-shell-fg "#4A5664"
-    :ui-desktop-shell-border "#C8D1DC"
-    :ui-desktop-shell-item-bg "#E3E9F0"
-    :ui-desktop-shell-item-hover-bg "#D8E1EC"
-    :ui-desktop-shell-minimized-bg "#F4F6F9"
-    :ui-desktop-shell-minimized-fg "#7B8794"
-    :ui-desktop-shell-accent "#2F6FE4"
-    :ui-desktop-shell-accent-bg "#DCE7FA"
-    :ui-desktop-shell-accent-border "#8EB4F0"
     :ui-divider-bg "#DCE3EB"
     :ui-hover-bg "#EAEEF2")
   "Fallback desktop shell colors when the active Theme omits a token.")

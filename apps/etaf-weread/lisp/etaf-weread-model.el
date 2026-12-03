@@ -144,8 +144,6 @@ session to keep several profiles apart."
   :type 'file
   :group 'etaf-weread)
 
-(declare-function youdao-dictionary-search "youdao-dictionary" (query))
-
 ;;; ---------------------------------------------------------------------------
 ;;; Reading preferences
 ;;; ---------------------------------------------------------------------------
@@ -407,14 +405,6 @@ The backend reports ratings as tenths (93 means 9.3)."
                 (nth 1 entry)))
             etaf-weread-sections))
 
-(defun etaf-weread--section-glyph (section)
-  "Return the sidebar glyph of SECTION, or an empty string."
-  (or (seq-some (lambda (group)
-                  (when-let* ((entry (assq section (cdr group))))
-                    (nth 2 entry)))
-                etaf-weread-sections)
-      ""))
-
 (defun etaf-weread-set-filter (app filter)
   "Show the shelf FILTER in APP and load its books.
 FILTER is `all' (or \"all\"), `reading' (or \"reading\") or `finished' (or
@@ -586,10 +576,6 @@ section it belongs to and an unchanged reply leaves the page alone."
 (defun etaf-weread--list-entry (app key)
   "Return APP's cached list for KEY, or nil."
   (etaf-list-cache-entry (plist-get app :list-cache) key))
-
-(defun etaf-weread--store-list (app key rows total)
-  "Cache ROWS and TOTAL for KEY in APP."
-  (etaf-list-cache-put (plist-get app :list-cache) key rows total))
 
 (defun etaf-weread--show-cached-list (app key keep-position-p)
   "Show APP's cached rows for KEY when one exists, without a loading state.

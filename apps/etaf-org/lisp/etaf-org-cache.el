@@ -61,10 +61,6 @@ recently modified entries are removed lazily on idle."
   "Return non-nil when URL is an `http://' or `https://' URL."
   (etaf-doc-cache-http-url-p url))
 
-(defun etaf-org-cache--image-url-p (url)
-  "Return non-nil when remote URL points to an image extension."
-  (etaf-doc-cache-image-url-p url))
-
 (defun etaf-org-cache-image-path (url)
   "Return local cached image path for remote URL from memory, or nil.
 Never touches the network or filesystem, so it is safe during render."
@@ -113,15 +109,6 @@ Never touches the network or filesystem, so it is safe during render."
                    (when (and (buffer-live-p (plist-get session :buffer))
                               (fboundp 'etaf-org--refresh-block-assets))
                      (etaf-org--refresh-block-assets session))))))
-
-(defun etaf-org-cache-warm-block (block)
-  "Populate in-memory image cache from disk for any remote image URLs in BLOCK.
-Called outside `:render' during publishing; performs no network I/O."
-  (when etaf-org-remote-images
-    (etaf-doc-cache-warm-urls
-     (etaf-org-cache--extract-block-urls block)
-     etaf-org-cache--image-directory))
-  block)
 
 (defun etaf-org-cache-request-images (session)
   "Queue asynchronous downloads for uncached remote images in mounted SESSION.

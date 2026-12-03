@@ -16,13 +16,6 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
-    "egfx": {
-      "path": "libs/egfx",
-      "role": "library",
-      "branch": "main",
-      "repo": "emacs-taf/egfx",
-      "url": "https://github.com/emacs-taf/egfx.git"
-    },
     "ecss": {
       "path": "core/packages/ecss",
       "role": "framework",
@@ -64,13 +57,6 @@
       "branch": "main",
       "repo": "emacs-taf/etaf-bili",
       "url": "https://github.com/emacs-taf/etaf-bili.git"
-    },
-    "egfx-browser": {
-      "path": "apps/egfx-browser",
-      "role": "application",
-      "branch": "main",
-      "repo": "emacs-taf/egfx-browser",
-      "url": "https://github.com/emacs-taf/egfx-browser.git"
     },
     "etaf-db": {
       "path": "core/packages/etaf-db",
@@ -232,6 +218,13 @@
       "branch": "main",
       "repo": "emacs-taf/etaf-telega",
       "url": "https://github.com/emacs-taf/etaf-telega.git"
+    },
+    "etaf-term": {
+      "path": "apps/etaf-term",
+      "role": "application",
+      "status": "incubating",
+      "branch": "main",
+      "url": "https://github.com/emacs-taf/emacs-taf.git"
     },
     "etaf-translate": {
       "path": "core/packages/etaf-translate",

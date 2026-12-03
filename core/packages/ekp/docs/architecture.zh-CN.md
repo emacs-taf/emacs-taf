@@ -2,9 +2,6 @@
 
 本文档描述 `emacs-kp` 的实际内部架构、算法与 API,面向贡献者和高级用户。
 
-当前仓库健康度与后续工作的优先级见
-[2026-07-28 系统审计](architecture.md)。
-
 ## 1. 处理管线
 
 一次排版调用经过五个阶段:
@@ -13,21 +10,21 @@
  字符串
    │
    ▼
- ① 分词          ekp-split-to-boxes           (ekp-utils.el)
+ ① 分词          ekp-split-to-boxes           (lisp/ekp-utils.el)
    │             拉丁词 / CJK 单字 / 空格串 → 盒子(box);
    │             CJK 标点按避头尾规则附着
    ▼
- ② 断词          ekp--split-with-hyphen        (ekp.el + ekp-hyphen.el)
+ ② 断词          ekp--split-with-hyphen       (lisp/ekp-layout.el + lisp/ekp-hyphen.el)
    │             拉丁词盒子 → 音节盒子(Liang 模式)
    ▼
- ③ 测量与索引    ekp--make-para                (ekp.el)
+ ③ 测量与索引    ekp--make-para               (lisp/ekp-layout.el)
    │             像素宽度、glue 类型、前缀和数组
    │             → 缓存为 `ekp-para` 结构
    ▼
- ④ 断行(DP)    ekp--dp-run-1d / C 模块       (ekp.el / native/)
+ ④ 断行(DP)    ekp--dp-run-1d / C 模块      (lisp/ekp-layout.el / native/)
    │             Knuth-Plass 动态规划 → 断点序列
    ▼
- ⑤ 渲染          ekp-line-glues, ekp--pixel-justify
+ ⑤ 渲染          ekp--line-glues-from-data, ekp--pixel-justify (lisp/ekp-layout.el)
                  分配 glue 像素、剥离行首尾空格盒、附加连字符
                  → 以 "\n" 连接的行
 ```
@@ -60,8 +57,7 @@ DP 和渲染需要的一切,每段只算一次:
 段落缓存(`ekp--para-cache`)以 `equal` 比较结构化 key——字符串内容、
 文本属性区间的打印形式、检测字体、断词语言(`ekp-latin-lang`)、九个
 显式间距值或自动 CJK stretch 默认值。其他自动值由字体测量派生,已
-由字体与显示上下文字段表达。结构化 key 使哈希碰撞无害(旧的
-`sxhash` 整数方案理论上可能串段)。超过 `ekp-para-cache-limit` 时
+由字体与显示上下文字段表达。结构化 key 使哈希碰撞无害。超过 `ekp-para-cache-limit` 时
 整体清空。单条快路径(`ekp--last-para`)只绕过哈希 lookup,复用前仍
 比较同一个完整结构 key。因此排版相关 text property 的原地修改会让
 两条路径都 miss,并得到与 fresh paragraph 相同的结果。
@@ -87,8 +83,7 @@ width   = raw − space-w  (若盒 k−1 处断词,再加连字符宽)
 ```
 
 理想/最小/最大三个值均 O(1) 得出。行边缘的空格盒串被排除,因为渲染层
-会剥离它们;DP 与渲染层因此严格一致,每一行的渲染宽度精确等于目标宽
-(测试 `ekp-test-justify-line-width-invariant`)。
+会剥离它们;DP 与渲染层因此严格一致,每一行的渲染宽度精确等于目标宽。
 `ekp--line-stripped-space-pixel` 统一拥有 1D/loose DP、C 结果重建与
 渲染层使用的这一排除规则。
 
@@ -130,13 +125,12 @@ adjustment ratio、badness、fitness 和 demerits。这样最终遍的欠宽选�
 超宽候选将使一个断点的最后活动路径消失,且该断点没有任何未超宽候选
 存活,就以 tight fitness 和零增量 demerits 安装最佳暂存路径。这不是
 hard atom 专用的评分捷径:只要正常活动路径还在,它就不参与竞争,也不
-检查中文、单位或 token 类别。因此任何输入仍会得到覆盖完整源文本的
-plan(回归:窄栏 CJK 曾整段返回空结果),而普通欠宽行仍按正常 K-P 代价
-竞争。Elisp 1D、looseness/parshape 与 C 引擎实现相同语义。
+检查中文、单位或 token 类别。因此任何输入都会得到覆盖完整源文本的
+plan,而普通欠宽行仍按正常 K-P 代价竞争。Elisp 1D、looseness/parshape 与 C 引擎实现相同语义。
 
 ## 5. 渲染
 
-`ekp-line-glues` 把每行的 `rest` 转成各 glue 的像素值:
+`ekp--line-glues-from-data` 把每行的 `rest` 转成各 glue 的像素值:
 
 - rest > 0 → 拉伸,按 拉丁 → 中西 → CJK 优先级分配;CJK 间隙可吸收超
   出名义容量的剩余(紧急摊布)。
@@ -286,8 +280,8 @@ idle formatter。point 移动本身严格零副作用;之后若在别处发生�
   头部)。
 - **悬挂**(`ekp-protrusion`):逐间隙 `tail-protrudes[k]`(穿透尾
   随空格盒取最后内容盒)加 `hyphen-protrude` 标量,在 DP、
-  `ekp-line-glues`、C 结果重建三处同步放宽每个候选的有效目标宽
-  (`lw = width + release`)——三处必须保持一致。
+  `ekp--line-glues-from-data`、C 结果重建三处同步放宽每个候选的有效目标宽
+  (`lw = width + release`),三处必须保持一致。
 - **每行宽度**(`ekp-parshape` / `ekp-first-line-indent`):由
   `ekp--line-spec`(行号 → 缩进 . 宽度)解析。纯首行缩进只改第 0 行,
   而"以盒 0 开头的行"恰好对应 DP 起点 i = 0,故 1D 遍(以及 C 引擎,
@@ -300,18 +294,7 @@ tail-protrudes、hyphen-protrude、first-line-width);batch 向量 15 元;
 `ekp-c-set-penalties` 4–8 参。policy 编译只进入现有断词位置与禁断
 向量;没有新的架构决策时,不得增加第 16 个 C 参数或 batch 字段。
 
-特性完成后的性能(字节编译 + C,Apple Silicon,batch):justify zh
-w=200 ≈ 54 ms、range zh ≈ 117 ms——justify 与特性前持平,range 因盒
-数增加约 +55%。热路径缓存:`ekp--str-type` 按字符记忆化、glue 字符
-串驻留、(段落, 宽度) 渲染结果缓存进 dp-cache(上限 64 个宽度)。连
-续变宽实测(60 段 2.6 万字文章,含 region 层全链路):每次变宽约
-73 ms,重访宽度更快;编辑后单段增量重排约 17 ms。
-
-`ekp-bench-adversarial-builders` 单独测量源码解释模式下的退化
-builder。输入从 1,000 增到 8,000 字符时,基于片段的 tokenizer 增长
-6.3×,密集插入增长 7.7×,接近输入 8× 的线性增长。8,000 字符分别从
-3.133 s 降到 1.100 s、从 0.945 s 降到 0.013 s。断词位置缓存使用
-显式 miss sentinel,因此合法的 nil 结果也能复用。
+热路径缓存包括 `ekp--str-type` 按字符记忆化、glue 字符串驻留、存入 `dp-cache` 的 (段落, 宽度) 渲染结果缓存（上限 64 个宽度），断词位置缓存也使用显式 miss sentinel，让合法的 nil 结果可复用。
 
 ## 6. Looseness
 
@@ -334,8 +317,7 @@ C 模块(`native/`,版本 1.6)只执行阶段 ④。所有字体相关数据以 
   首次多段落 batch 时惰性创建,按机器核心数定大小;队列满时提交方
   阻塞等待而非丢弃任务。
 - `ekp-c-set-penalties`(4–8 参数):`ekp--c-sync-params` 在**每次**
-  进入 C 之前调用,保证 `ekp-line-penalty` 等变量始终生效(回归:此
-  前从未同步)。
+  进入 C 之前调用,保证 `ekp-line-penalty` 等变量始终生效。
 - `ekp-c-module-load` 拒绝低于 `ekp-c-module-required-version` 的模块
   并回落到 Elisp,避免升级后的参数数量不匹配。
 
@@ -345,33 +327,14 @@ nil 时回落到 Elisp。直接 API 的非法输入 signal
 `ekp-backend-contract-error`:结果 cons 形状错误、breaks 不是 list、
 break 非整数/越界/非递增/未覆盖段尾、cost 非数字,或 batch 结果形状
 错误。已启用后端发出的任何 signal 都会穿过公共 formatter,dispatcher
-不捕获或隐藏。模块不会在部分失败时静默产出不同的排版。两引擎输出
-逐字节一致,由
-`ekp-test-c-parity-simple` / `ekp-test-c-parity-files` 及 300 例性质
-fuzz 验证。
-
-### 未来方向:段落句柄 API
-
-每次 `ekp-c-break-with-arrays` 调用都会重新编组段落的宽度无关数组
-(约 18·n 次 `env` 提取)。单次 justify 时这无关紧要,但
-`ekp-pixel-range-justify` 会对每个候选宽度重新编组同一批数组:即便
-段落缓存已暖,C 路径每个宽度仍约 12 ms,其中大部分是编组而非 DP
-(整篇样本的 DP 约 2.5 ms)。
-
-解法是 `make_user_ptr` 句柄:`ekp-c-para-upload` 把数组一次性拷进 C
-结构体并返回带 GC finalizer 的句柄,`ekp-c-break (handle, width)` 之后
-只传两个宽度相关标量。它**有意**不纳入本次发布——这是引入 C 端对象
-生命周期的破坏性(2.0)ABI 变更,而常见交互路径(单次 justify、
-`ekp-auto-justify-mode`)本就命中 dp-cache、避开了重复编组。当宽度
-搜索或超大批处理成为瓶颈时,这是明确的下一步。
+不捕获或隐藏。模块不会在部分失败时静默产出不同的排版,两引擎实现完全一致的 Knuth-Plass DP 语义。
 
 ## 8. 断词(ekp-hyphen.el)
 
 普通 Liang 模式算法:
 
 - `dictionaries/hyph_*.dic` 首次使用时编译为模式哈希并按路径缓存。
-  文件可为 UTF-8 或 ISO-8859(Emacs 自动检测;由
-  `ekp-test-hyphen-de-iso8859-dict` 验证)。
+  文件可为 UTF-8 或 ISO-8859(Emacs 自动检测)。
 - `ekp-hyphen-create LANG` 先精确匹配,再逐级缩短(`"de_CH" → "de"`)。
 - 断点两侧默认至少保留 2 个字符。
 - 非注释 pattern 出现斜杠时失败关闭。libhyphen 替换规则只在断点
@@ -388,7 +351,7 @@ fuzz 验证。
 
 ## 9. 测试与基准
 
-仅测试根入口声明的公共 API 输入、输出、错误和生命周期。全部用例列在 `tests/acceptance.json`；性能工作负载放在 `benchmarks/`。
+仅测试根入口声明的公共 API 输入、输出、错误和生命周期。`tests/acceptance.json` 配置测试的 `load_path` 与 `support` 元数据，`make test` 自动发现 `tests/` 下的 `ert-deftest` 用例；性能工作负载放在 `benchmarks/`。
 
 ```sh
 make test EMACS=/path/to/emacs
@@ -403,10 +366,98 @@ make -C native PROFILE=portable
 ```text
 ekp.el          Package entry and supported API Commentary
 lisp/           Implementation modules
-tests/          Public API cases, inventory and fixtures
-benchmarks/     Performance workloads
-examples/       Runnable usage examples
-scripts/        Build and maintenance tools
-native/         C implementation
-dictionaries/   Hyphenation resources and legal notices
+tests/          公共 API 测试、acceptance.json 元数据与夹具
+benchmarks/     性能工作负载
+examples/       可运行的使用示例
+scripts/        构建与维护工具
+native/         C 实现
+dictionaries/   断词资源与许可说明
 ```
+
+## 原生模块
+
+`emacs-kp` 的 Knuth-Plass DP 原生 C 实现（模块版本 1.6）。
+
+职责划分：**Elisp 负责全部与字体相关的数据**（分词、像素测量、glue 参数、前缀和）；C 模块只跑 O(n²) 动态规划。两套引擎因此保持逐字节一致的输出，同时把热点循环放到原生层。
+
+原生模块保留 C 实现。即使改用 Rust，对外仍需暴露 Emacs C module ABI 并消费同一批 Elisp 准备的向量，而实时提交里的模块调用已低于 1 ms，换语言只会增加 Cargo、target 目录与打包负担，无法消除端到端主要耗时。
+
+## 架构
+
+```
+native/
+├── ekp_module.h      # 核心数据结构与 API 声明
+├── ekp.c             # Emacs 模块入口 (emacs_module_init)
+├── ekp_kp.c          # Knuth-Plass DP 与两遍紧急策略
+├── ekp_thread_pool.c # 线程池（按段落并行）
+└── Makefile
+```
+
+并行模型：单段 DP 天然串行（每个位置依赖前面所有位置），因此线程池通过 `ekp-c-break-batch` 按**段落**并行，内层循环无锁无同步。线程池在首次多段 batch 调用时惰性创建，线程数匹配机器核心数；队列满时提交方阻塞等待，不丢弃任务。
+
+## 构建
+
+```bash
+cd native
+make PROFILE=portable # 默认 → ekp.dylib/.so/.dll
+```
+
+环境要求：C11 编译器、Emacs 模块头文件、pthreads。Windows 构建需要 MinGW-w64（提供 pthreads）并传入 `make EMACS_ROOT=<Emacs 安装路径>`。
+
+```bash
+make PROFILE=native   # 本机 CPU + LTO，仅用于基准测试
+make PROFILE=debug    # -O0 带调试符号
+make PROFILE=sanitize # ASan/UBSan 带帧指针
+make clean
+make info              # 打印所选 profile 与最终编译参数
+```
+
+`portable` 是发布与 CI 默认配置，不含 `-march=native` 和 LTO。未知 profile 会直接报错退出。在 Emacs 内运行 `M-x ekp-c-module-build` 会提示选择上述 profile 名称，并以直接 argv 和 `default-directory` 启动 make，不经 shell 解释路径里的空白或元字符。
+
+## API（由 lisp/ekp-layout.el 调用）
+
+```elisp
+(ekp-c-init)             ; 初始化全局状态
+(ekp-c-version)          ; => "1.6"，由 ekp-c-module-load 校验
+(ekp-c-thread-count)     ; 工作线程数（首次 batch 时惰性创建）
+(ekp-c-cleanup)
+
+;; 每次调用前由 lisp/ekp-layout.el 自动同步：
+(ekp-c-set-penalties LINE HYPHEN FITNESS LAST-RATIO
+                     &optional CONSEC-HYPHEN LAST-SHORT EXTRA-STRETCH
+                     EMERGENCY-STRETCH)
+
+;; 单段落（15 参数）：
+(ekp-c-break-with-arrays IDEAL-PREFIX MIN-PREFIX MAX-PREFIX
+                         GLUE-IDEALS GLUE-SHRINKS GLUE-STRETCHES
+                         HYPHEN-POS HYPHEN-WIDTH LINE-WIDTH
+                         LEAD-SPACES TRAIL-SPACES FORBIDDEN-POS
+                         TAIL-PROTRUDES HYPHEN-PROTRUDE
+                         FIRST-LINE-WIDTH)
+;; => (BREAKS . TOTAL-COST)
+
+;; 多段落并行：15 元向量组成的向量
+(ekp-c-break-batch PARAGRAPHS)   ; => (BREAKS . COST) 向量
+```
+
+`LEAD-SPACES` 与 `TRAIL-SPACES` 是 Elisp 渲染层从行首尾剥离的空格盒宽度，DP 将其从行度量中扣除，保证两层严格一致。`FORBIDDEN-POS` 携带禁则与不拆行间隙索引，`TAIL-PROTRUDES` 与 `HYPHEN-PROTRUDE` 携带右边缘悬挂余量，`FIRST-LINE-WIDTH` 指定首行宽度用于首行缩进（无缩进时传行宽或 ≤ 0）。
+
+DP 采用与 Elisp 引擎相同的两遍策略：先跑严格 Knuth-Plass 遍，仅在段尾不可达时进入最终遍，给普通欠宽候选加上有限 background emergency stretch，仍走同一套 badness/fitness/demerits 评分。此外，当超宽候选会让某个断点的最后一条活动路径消失且没有非超宽候选存活时，TeX 风格的 artificial demerits 会以 tight fitness 和零增量代价保留最佳暂存路径。这是内容无关的可达性保护，不是 hard atom 评分规则，因此超长不可断 token 不会返回空结果，普通欠宽选择仍服从全局 K-P 决策。badness 与 Elisp 侧一致，上限饱和在 10000。
+
+失败行为：提取参数前先校验完整 schema。畸形的直接 API 参数会 signal `ekp-c-invalid-input`；内存分配失败或 DP 无结果则返回 nil。`lisp/ekp-layout.el` 只在返回 nil 时回退 Elisp。模块抛出的 signal 会直接向上传播，因为这表示已启用后端的契约遭到破坏，调度层不会隐藏错误或静默换用另一套排版结果。
+
+所有公开像素与位置整数必须落在有符号 32 位范围内。DP 内部求和与求差采用 64 位中间值，行宽与悬挂余量叠加时不会溢出。参数校验对每个整数只调用一次 `extract_integer`，仅在非整数时清除临时非局部退出，不绕回 Lisp 谓词与比较函数。
+
+## 性能
+
+使用 `benchmarks/ekp-bench.el` 实测（batch Emacs 30.2，Apple Silicon，C 调用外围 Elisp 已字节编译，3 次冷缓存运行取最小值）：
+
+| 用例                        | Elisp 引擎（已编译） | C 引擎 |
+|:----------------------------|---------------------:|-------:|
+| justify text-zh.txt w=200   |               150 ms |  41 ms |
+| justify mixed text w=300    |                82 ms |  31 ms |
+| range-justify zh 340–380    |               529 ms | 106 ms |
+| range-justify mix 280–320   |               762 ms |  52 ms |
+| DP only, text-zh w=400      |                30 ms | 2.5 ms |
+
+纯 DP 加速约 12×；由于分词、测量与渲染留在 Elisp，端到端收益幅度略小。C 引擎对 `range-justify`（同段多宽度搜索）与多段批处理收益最明显。绝对耗时随机器与电源状态变化，可按 `benchmarks/ekp-bench.el` 顶部命令重测。

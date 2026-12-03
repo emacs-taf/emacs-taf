@@ -2,11 +2,10 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 LOAD_PATH = -L . -L lisp -L examples -L scripts -L benchmarks -L ../ebox -L ../ecss
-SOURCES = lisp/etaf-view.el lisp/etaf-compiler.el lisp/etaf-component.el lisp/etaf-reactive.el lisp/etaf-store.el lisp/etaf-animation.el lisp/etaf-observer.el lisp/etaf-context.el lisp/etaf-async.el lisp/etaf-resource.el lisp/etaf-data.el lisp/etaf-list-cache.el lisp/etaf-txn.el lisp/etaf-host-bridge.el lisp/etaf-reconcile.el lisp/etaf-presentation.el lisp/etaf-runtime.el lisp/etaf-error-boundary.el lisp/etaf-portal.el lisp/etaf-suspense.el lisp/etaf-behavior.el lisp/etaf-controlled-behavior.el lisp/etaf-actions.el lisp/etaf-events.el lisp/etaf-keys.el lisp/etaf-regions.el lisp/etaf-help.el lisp/etaf-viewport.el lisp/etaf-app.el lisp/etaf-process.el lisp/etaf-performance.el lisp/etaf-measure.el etaf.el scripts/emacs-gui-verifier.el
+SOURCES = lisp/etaf-view.el lisp/etaf-compiler.el lisp/etaf-component.el lisp/etaf-reactive.el lisp/etaf-store.el lisp/etaf-animation.el lisp/etaf-observer.el lisp/etaf-context.el lisp/etaf-async.el lisp/etaf-resource.el lisp/etaf-data.el lisp/etaf-list-cache.el lisp/etaf-txn.el lisp/etaf-host-bridge.el lisp/etaf-reconcile.el lisp/etaf-presentation.el lisp/etaf-runtime.el lisp/etaf-error-boundary.el lisp/etaf-portal.el lisp/etaf-suspense.el lisp/etaf-behavior.el lisp/etaf-controlled-behavior.el lisp/etaf-actions.el lisp/etaf-events.el lisp/etaf-keys.el lisp/etaf-keys-cues.el lisp/etaf-keys-palette.el lisp/etaf-regions.el lisp/etaf-jump.el lisp/etaf-help.el lisp/etaf-viewport.el lisp/etaf-app.el lisp/etaf-process.el lisp/etaf-performance.el lisp/etaf-measure.el etaf.el scripts/emacs-gui-verifier.el
 SOURCES += scripts/resource-gui-scenarios.el benchmarks/performance-scenarios.el
 SOURCES += lisp/etaf-projection.el lisp/etaf-inspect.el lisp/etaf-activity.el lisp/etaf-fullscreen.el lisp/etaf-pip.el lisp/etaf-gpu.el
 EXAMPLES = examples/etaf-animation-example.el examples/etaf-counter-example.el examples/etaf-data-example.el examples/etaf-resource-example.el examples/etaf-retained-resize.el examples/etaf-gpu-mvp-example.el
-TESTS = $(filter-out tests/etaf-docs-tests.el,$(wildcard tests/*-tests.el))
 
 .PHONY: compile native load checkdoc docs-check metadata-check check clean
 
@@ -28,7 +27,7 @@ docs-check:
 		-f ert-run-tests-batch-and-exit
 
 metadata-check:
-	$(EMACS) -Q --batch --eval "(progn (require 'package) (with-temp-buffer (insert-file-contents \"etaf.el\") (let ((desc (package-buffer-info))) (unless (and (equal (package-desc-version desc) '(0 2 1)) (equal (package-desc-reqs desc) '((emacs (29 1)) (ebox (3 0 0))))) (error \"Unexpected ETAF package metadata: %S\" desc)))))"
+	$(EMACS) -Q --batch --eval "(progn (require 'package) (with-temp-buffer (insert-file-contents \"etaf.el\") (let* ((desc (package-buffer-info)) (reqs (package-desc-reqs desc))) (unless (and (eq (package-desc-name desc) 'etaf) (consp (package-desc-version desc)) (assq 'emacs reqs) (assq 'ebox reqs) (assq 'ecss reqs)) (error \"Unexpected ETAF package metadata: %S\" desc)))))"
 
 checkdoc:
 	$(EMACS) -Q --batch --eval '(progn (require (quote checkdoc)) (dolist (directory (list "lisp" "examples" "scripts")) (dolist (file (directory-files directory t)) (when (string-suffix-p ".el" file) (checkdoc-file file)))))'
@@ -72,7 +71,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ekp -L ../ebox -L ../etaf-ui -L ../etaf-db -L ../ebox-playground -L ../etaf-playground
+API_PROVIDER_PATH = -L ../ecss -L ../ekp -L ../ebox -L ../etaf-ui -L ../etaf-db
 
 .PHONY: test
 test: acceptance

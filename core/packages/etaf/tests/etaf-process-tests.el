@@ -75,4 +75,32 @@
       (sleep-for 0.2)
       (should-not called))))
 
+(ert-deftest etaf-process-run-defers-callback-during-render ()
+  "A sentinel firing during render defers its callback until render finishes."
+  (let* ((cell (etaf-ref "before"))
+         (done nil)
+         (callback-error nil)
+         (job (etaf-process-run
+               '("sh" "-c" "printf settled")
+               :callback (lambda (result)
+                           (condition-case err
+                               (progn
+                                 (setf (etaf-value cell) (plist-get result :output))
+                                 (setq done t))
+                             (error (setq callback-error err)))))))
+    (etaf-render
+     (etaf-view
+      (text (expr (progn
+                    (let ((deadline (+ (float-time) 0.5)))
+                      (while (< (float-time) deadline)
+                        (accept-process-output nil 0.05)))
+                    "rendered")))))
+    (let ((deadline (+ (float-time) 5.0)))
+      (while (and (not done) (null callback-error) (< (float-time) deadline))
+        (sleep-for 0.02)))
+    (should-not callback-error)
+    (should done)
+    (should-not (etaf-process-live-p job))
+    (should (equal (etaf-value cell) "settled"))))
+
 ;;; etaf-process-tests.el ends here

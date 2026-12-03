@@ -595,4 +595,26 @@ keyboard macros reach it."
     (ebox-input-end session)
     (should-not (ebox-input-move-direction 'left buffer))))
 
+(ert-deftest ebox-page-scroll-sizes-from-inner-scroll-container ()
+  "Page scrolling sizes from the innermost scrollable container viewport, not the window."
+  (let ((rows (mapcar (lambda (i) (list 'text (format "Row %02d" i)))
+                      (number-sequence 1 24))))
+    (ebox-test-with-mounted
+        (buffer root
+                `(box :id "scroller" :width (ch 10) :height (lh 6)
+                      :overflow scroll
+                      (column ,@rows)))
+      (switch-to-buffer buffer)
+      (goto-char (point-min))
+      (let* ((scroller (car (ebox-selector-query root "#scroller")))
+             (next-screen-context-lines 2))
+        ;; Container viewport is 6 rows with 2-row overlap => step is 4,
+        ;; regardless of Emacs window height.
+        (ebox-scroll-page-down)
+        (should (= (ebox-node-scroll-offset scroller) 4))
+        (ebox-scroll-page-down)
+        (should (= (ebox-node-scroll-offset scroller) 8))
+        (ebox-scroll-page-up)
+        (should (= (ebox-node-scroll-offset scroller) 4))))))
+
 ;;; ebox-scroll-input-tests.el ends here

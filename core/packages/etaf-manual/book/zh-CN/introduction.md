@@ -20,13 +20,13 @@
 (call-interactively #'etaf-install)
 ```
 
-以后运行 `M-x etaf-install` 重开已安装的目标，不必再次下载。`M-x etaf-install-doctor` 只检查必需和可选能力，不访问网络，也不写配置。[Monorepo README](https://github.com/emacs-taf/emacs-taf/blob/main/README.zh-CN.md#在已有-emacs-中安装) 列出可选目标及外部后端边界。包管理仍由 package.el 负责；通过 `M-x list-packages` 更新或卸载，更新已加载代码后重启 Emacs。
+以后运行 `M-x etaf-install` 重开已安装的目标，不必再次下载；`M-x etaf-install-manage` 打开包管理视图查看版本、就绪状态与更新；`M-x etaf-install-doctor` 只检查必需和可选能力，不访问网络，也不写配置。安装或更新目标时，安装器会自动下载、校验并启用声明的预编译原生动态模块（也可通过 `M-x etaf-install-native` 手动管理）；声明式 `use-package` 配置见[用 package.el 安装](installation-and-loading.md#用-packageel-安装)。[Monorepo README](https://github.com/emacs-taf/emacs-taf/blob/main/README.zh-CN.md#在已有-emacs-中安装) 列出可选目标及外部后端边界。包管理仍由 package.el 负责；通过 `M-x list-packages` 更新或卸载，更新已加载代码后重启 Emacs。
 
 安装入口会拒绝冲突的源码加载路径和已加载的源码依赖，不会静默覆盖它们。安装或包入口加载失败时，只移除本次新增的包，保留旧安装和无关包，报告任何清理失败，并要求重启后再试：删除包文件无法撤销进程中已经加载的 Lisp。源码检出用于开发时应放在独立配置中，不要混用同一依赖的两种安装方式。
 
 ## 范围
 
-本书涵盖七个包：
+本书涵盖九个包：
 
 | 包 | 提供 | 依赖 |
 | --- | --- | --- |
@@ -34,13 +34,15 @@
 | `ekp` | Knuth–Plass 段落断行，支持 CJK | — |
 | `ebox` | 渲染成 buffer 文本的保留盒树：测量、盒/flex/grid 布局、样式投影、滚动、增量 buffer 更新与输入原语 | `ecss` |
 | `etaf` | 应用框架：View、Host、Component、响应式状态、Context、Runtime、事件、Behavior、Action、Resource 与 Data | `ebox`、`ecss` |
-| `etaf-ui` | 官方组件库及其主题 token | `etaf`、`ebox` |
+| `etaf-media` | 原生视频播放：`etaf-video` 组件、源探测、libmpv 与 ffmpeg 播放会话、硬件 GPU 层与音频侧车 | `etaf`、`ebox` |
+| `etaf-ui` | 官方组件库及其主题 token | `etaf` |
+| `etaf-doc` | 共享文档基础设施：Markdown 解析、代码高亮与渲染、有界资产缓存、异步二维码与原生 QuickJS Mermaid/MathJax 排版、工作区资产、节点协议与书刊组件 | `etaf`、`etaf-ui` |
 | `etaf-db` | ETAF Data 的数据库后端，目前实现 SQLite | `etaf` |
-| `etaf-posframe` | 浮动面板：把任意 ETAF View 放进子 frame，带落位、标题栏、主题开关与应用注册表 | `etaf`、`etaf-ui` |
+| `etaf-posframe` | 浮动面板：把任意 ETAF View 放进子 frame，带落位、标题栏、主题开关与应用注册表 | `etaf`、`etaf-ui`、Posframe |
 
 应用只经由 ETAF 使用 Ebox 和 ECSS，其他包都不使用 EKP。本书仍然完整描述这三个包的公共接口，因为它们都能单独使用。不经 ETAF 使用 Ebox、把 ECSS 接到别的宿主、用 EKP 给普通 Emacs 文本排版，各有一个部分专门讲。
 
-本书不涵盖用 ETAF 构建的应用、游戏、etaf-desktop 桌面应用和游戏套件。两个 playground 只出现在工具相关的章节里。
+本书不涵盖用 ETAF 构建的应用、游戏、通用扩展引擎（etaf-ext 及其扩展）、etaf-desktop 桌面应用和游戏套件。
 
 本书只写已经实现的行为。工作区架构文档或键盘导航契约中设定了、代码还没做到的目标，本书用一句话说明，只描述当前行为。
 

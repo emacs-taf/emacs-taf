@@ -11,7 +11,7 @@
 ;; happens in exactly one place and these Views stay independently renderable.
 ;;
 ;; Only ETAF hosts and etaf-ui Components are used, and every color comes from
-;; `etaf-weread-color' so both palettes share one layout.
+;; `etaf-weread-color' so all palettes share one layout.
 
 ;;; Code:
 
@@ -82,7 +82,7 @@ does not pretend to have been started."
 ;;; ---------------------------------------------------------------------------
 
 (etaf-define-component etaf-weread--view-nav-item
-    (&key icon label active compact on-press)
+    (&key item-ref icon label active compact on-press)
   "Render one section entry with ICON, LABEL and press callback.
 ICON names an `etaf-ui-icon' in the shared SVG set, so the rail reads like the
 rest of the catalog instead of using text glyphs.  The whole two-line cell is
@@ -90,6 +90,7 @@ the click target, but only the text row is painted, so a selected entry reads
 as one highlighted line."
   :view
   (flex :width 'stretch :height '(lh 2) :flex-direction 'column
+        :ref item-ref :number-item (and item-ref t)
         :role 'button :tab-index 0
         :pointer (etaf-weread--item-pointer)
         :help-echo (or label "书架")
@@ -103,6 +104,7 @@ as one highlighted line."
           :font-weight (if active 'bold 'normal)
           :border-left (and active
                             (etaf-weread--view-border 'left (etaf-weread-color :accent)))
+      (etaf-number-gutter :if item-ref :ref item-ref :width 1)
       ;; Icons are measured against the row, so a bold variant would only
       ;; shift their metrics; the active color already carries the state.
       (etaf-ui-icon :name (or icon 'list) :set 'svg :size 1.0 :min-width 3
@@ -114,84 +116,95 @@ as one highlighted line."
     (box :height '(lh 1))))
 
 (etaf-define-component etaf-weread--view-row
-    (&key index row selected compact press)
+    (&key index row selected compact press on-action)
   "Render book ROW number INDEX, marked SELECTED when it is the selection.
 COMPACT drops the author column, which a compact frame cannot show.  PRESS is
 called with INDEX when the row is clicked."
-  :view
-  (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
-        :grid-template-columns (if compact etaf-weread--row-columns-compact
-                                 etaf-weread--row-columns)
-        :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
-        :background-color (and selected (etaf-weread-color :panel2))
-        :color (etaf-weread-color :ink)
-        :font-weight (if selected 'bold 'normal)
-        :pointer (etaf-weread--item-pointer)
-        :hover-style (unless selected (etaf-weread--hover-surface))
-        :help-echo (format "%s · %s" (or (plist-get row :title) "")
-                           (or (plist-get row :author) "打开详情"))
-        :on-press (lambda () (funcall press index))
-    (box :height '(lh 1) :justify-self 'end
-         :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
-      (text (expr (format "%2s" index))))
-    (box :height '(lh 1) :overflow 'hidden
-      (text (expr (or (plist-get row :title) ""))))
-    (box :if (not compact) :height '(lh 1) :overflow 'hidden :font-weight 'normal
-         :color (etaf-weread-color :muted)
-      (text (expr (etaf-weread--clip (plist-get row :author) 14))))
-    (box :height '(lh 1) :justify-self 'end :font-weight 'normal
-         :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
-      (text (expr (etaf-weread--row-meter (plist-get row :progress)))))
-    (box :height '(lh 1) :justify-self 'end :font-weight 'normal
-         :color (etaf-weread-color :dim)
-      (text (expr (or (plist-get row :right) ""))))
-    (box :height '(lh 1) :justify-self 'end
-      (etaf-badge :if (not (string-empty-p (or (plist-get row :badge) "")))
-                  :text (plist-get row :badge)
-                  :variant (cond ((plist-get row :finished) 'success)
-                                 ((plist-get row :rating) 'warning)
-                                 (t 'neutral))))))
+  :render
+  (let ((row-ref (intern (format "weread-row-%s" index))))
+    (etaf-view
+     (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
+           :ref row-ref :number-item t
+           :item-actions (when on-action
+                           (list (list "详情" (lambda () (funcall on-action index row 'detail)))
+                                 (list "划线笔记" (lambda () (funcall on-action index row 'notes)))
+                                 (list "浏览器阅读" (lambda () (funcall on-action index row 'open)))
+                                 (list "导出笔记" (lambda () (funcall on-action index row 'export)))))
+           :grid-template-columns (if compact etaf-weread--row-columns-compact
+                                    etaf-weread--row-columns)
+           :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
+           :background-color (and selected (etaf-weread-color :panel2))
+           :color (etaf-weread-color :ink)
+           :font-weight (if selected 'bold 'normal)
+           :pointer (etaf-weread--item-pointer)
+           :hover-style (unless selected (etaf-weread--hover-surface))
+           :help-echo (format "%s · %s" (or (plist-get row :title) "")
+                              (or (plist-get row :author) "打开详情"))
+           :on-press (lambda () (funcall press index))
+       (box :height '(lh 1) :justify-self 'end
+            :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
+         (etaf-number-gutter :ref row-ref :fallback (format "%2s" index) :width 2))
+       (box :height '(lh 1) :overflow 'hidden
+         (text (expr (or (plist-get row :title) ""))))
+       (box :if (not compact) :height '(lh 1) :overflow 'hidden :font-weight 'normal
+            :color (etaf-weread-color :muted)
+         (text (expr (etaf-weread--clip (plist-get row :author) 14))))
+       (box :height '(lh 1) :justify-self 'end :font-weight 'normal
+            :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
+         (text (expr (etaf-weread--row-meter (plist-get row :progress)))))
+       (box :height '(lh 1) :justify-self 'end :font-weight 'normal
+            :color (etaf-weread-color :dim)
+         (text (expr (or (plist-get row :right) ""))))
+       (box :height '(lh 1) :justify-self 'end
+         (etaf-badge :if (not (string-empty-p (or (plist-get row :badge) "")))
+                     :text (plist-get row :badge)
+                     :variant (cond ((plist-get row :finished) 'success)
+                                    ((plist-get row :rating) 'warning)
+                                    (t 'neutral))))))))
 
 (etaf-define-component etaf-weread--view-hi-row
     (&key index row selected press)
   "Render an indexed highlight ROW at number INDEX.
 The quote leads and the attached thought follows it on the same line, so an
 index scan reads like a page of excerpts."
-  :view
-  (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
-        :grid-template-columns etaf-weread--hi-columns
-        :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
-        :background-color (and selected (etaf-weread-color :panel2))
-        :color (etaf-weread-color :ink)
-        :font-weight (if selected 'bold 'normal)
-        :pointer (etaf-weread--item-pointer)
-        :hover-style (unless selected (etaf-weread--hover-surface))
-        :help-echo (string-join
-                    (delq nil
-                          (list (plist-get row :text)
-                                (and (not (string-empty-p (or (plist-get row :thought) "")))
-                                     (format "✎ %s" (plist-get row :thought)))
-                                (plist-get row :title)))
-                    "\n")
-        :on-press (lambda () (funcall press index))
-    (box :height '(lh 1) :justify-self 'end
-         :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
-      (text (expr (format "%2s" index))))
-    (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
+  :render
+  (let ((row-ref (intern (format "weread-hi-%s" index))))
+    (etaf-view
+     (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
+           :ref row-ref :number-item t
+           :grid-template-columns etaf-weread--hi-columns
+           :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
+           :background-color (and selected (etaf-weread-color :panel2))
+           :color (etaf-weread-color :ink)
+           :font-weight (if selected 'bold 'normal)
+           :pointer (etaf-weread--item-pointer)
+           :hover-style (unless selected (etaf-weread--hover-surface))
+           :help-echo (string-join
+                       (delq nil
+                             (list (plist-get row :text)
+                                   (and (not (string-empty-p (or (plist-get row :thought) "")))
+                                        (format "✎ %s" (plist-get row :thought)))
+                                   (plist-get row :title)))
+                       "\n")
+           :on-press (lambda () (funcall press index))
+       (box :height '(lh 1) :justify-self 'end
+            :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
+         (etaf-number-gutter :ref row-ref :fallback (format "%2s" index) :width 2))
+       (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
 
-      (text (expr (etaf-weread--clip (plist-get row :title) 12))))
-    (box :height '(lh 1) :overflow 'hidden
-      (text (expr (etaf-weread--clip
-                   (if (string-empty-p (or (plist-get row :text) ""))
-                       (format "✎ %s" (or (plist-get row :thought) ""))
-                     (plist-get row :text))
-                   40))))
-    (box :height '(lh 1) :overflow 'hidden :justify-self 'end
-         :color (etaf-weread-color :dim)
-      (text (expr (etaf-weread--clip (or (plist-get row :chapter) "") 10))))))
+         (text (expr (etaf-weread--clip (plist-get row :title) 12))))
+       (box :height '(lh 1) :overflow 'hidden
+         (text (expr (etaf-weread--clip
+                      (if (string-empty-p (or (plist-get row :text) ""))
+                          (format "✎ %s" (or (plist-get row :thought) ""))
+                        (plist-get row :text))
+                      40))))
+       (box :height '(lh 1) :overflow 'hidden :justify-self 'end
+            :color (etaf-weread-color :dim)
+         (text (expr (etaf-weread--clip (or (plist-get row :chapter) "") 10))))))))
 
 (etaf-define-component etaf-weread--view-list
-    (&key entries start total loaded compact loading empty-note on-press)
+    (&key entries start total loaded compact loading empty-note on-press on-action)
   "Render APP's visible book ENTRIES with a one-based range footer.
 START is the 1-based index of the first entry; TOTAL is the backend total and
 LOADED the number of loaded rows.  The list keeps a fixed height so the footer
@@ -199,6 +212,9 @@ does not jump while a load is pending."
   :view
   (flex :flex-direction 'column :width 'stretch :flex-grow 1 :flex-basis 'auto
         :min-height '(lh 0) :gap '((lh 0) (ch 0))
+        :region '(:id weread-list :label "书籍列表" :key ?t :direct t
+                  :number-mode select-actions
+                  :neighbors (:left weread-sidebar :right weread-detail))
     (column :for (entry entries) :key (plist-get entry :index)
             :width 'stretch :item-gap '(lh 0)
       (etaf-weread--view-hi-row
@@ -213,11 +229,13 @@ does not jump while a load is pending."
        :row (plist-get entry :row)
        :selected (plist-get entry :selected)
        :compact compact
-       :press on-press))
+       :press on-press
+       :on-action on-action))
     (box :if (null entries) :height '(lh 4) :text-align 'center
          :color (etaf-weread-color :dim)
       (text (expr (or empty-note "这里还没有内容"))))
     (box :flex-grow 1 :flex-basis 'auto :min-height '(lh 0))
+    (etaf-action-strip)
     (flex :if (> total 0) :width 'stretch :height '(lh 1)
           :align-items 'center :padding '((lh 0) (ch 1))
           :border-top (etaf-weread--view-border 'top (etaf-weread-color :line))
@@ -240,6 +258,8 @@ signed-in account belongs to the status bar, so the rail ends with its
 sections instead of repeating the name."
   :view
   (flex :flex-direction 'column
+        :region '(:id weread-sidebar :label "书架分类" :key ?w :direct t
+                  :number-mode activate :neighbors (:right weread-list))
         :width (if compact etaf-weread--rail-width etaf-weread--sidebar-width)
         :height 'stretch
         :flex-shrink 0
@@ -248,6 +268,7 @@ sections instead of repeating the name."
         :border-right (etaf-weread--view-border 'right (etaf-weread-color :line))
     (flex :width 'stretch :height '(lh 2) :gap '((lh 0) (ch 1))
           :align-items 'center :padding '((lh 0) (ch 1))
+      (etaf-region-badge :region-id 'weread-sidebar :shortcut "w")
       (text :font-weight 'bold :color (etaf-weread-color :accent) "读")
       (column :if (not compact) :flex-grow 1 :flex-basis 'auto :min-width '(ch 0)
               :item-gap '(lh 0)
@@ -265,6 +286,7 @@ sections instead of repeating the name."
         (text (expr (format "%s" (car group)))))
       (box :if (and (not compact) (not (eq group (car groups)))) :height '(lh 1))
       (etaf-weread--view-nav-item :for (entry (cdr group)) :key (car entry)
+        :item-ref (intern (format "weread-sec-%s" (car entry)))
         :icon (nth 2 entry)
         :label (nth 1 entry)
         :compact compact
@@ -316,7 +338,9 @@ needs.  MODE `stats' hides the search field, which has no meaning there."
     (flex :if (not compact) :width 'stretch :height '(lh 2)
           :gap '((lh 0) (ch 1)) :align-items 'center
       (column :flex-grow 1 :flex-basis 'auto :min-width '(ch 0) :item-gap '(lh 0)
-        (text :font-weight 'bold (expr (or title "")))
+        (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
+          (etaf-region-badge :region-id 'weread-list :shortcut "t")
+          (text :font-weight 'bold (expr (or title ""))))
         (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
 
           (text (expr (or subtitle "")))))
@@ -371,6 +395,8 @@ model.  PANE selects the active tab; ON-OPEN, ON-EXPORT and ON-PANE are the
 actions the card offers."
   :view
   (column :width 'stretch :height 'stretch :item-gap '(lh 0)
+          :region '(:id weread-detail :label "书籍详情" :key ?r :direct t
+                    :number-mode activate :neighbors (:left weread-list))
           :padding '((lh 1) (ch 2))
     (etaf-weread--view-note
      :if (and detail (plist-get detail :loading))
@@ -400,8 +426,11 @@ actions the card offers."
                           (substring (plist-get detail :title) 0 1)
                         "书"))))
         (column :flex-grow 1 :flex-basis 'auto :min-width '(ch 0) :item-gap '(lh 0)
-          (box :height '(lh 1) :overflow 'hidden :font-weight 'bold
-            (text (expr (or (plist-get detail :title) ""))))
+          (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
+            (etaf-region-badge :region-id 'weread-detail :shortcut "r")
+            (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                 :height '(lh 1) :overflow 'hidden :font-weight 'bold
+              (text (expr (or (plist-get detail :title) "")))))
           (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
             (text (expr (or (plist-get detail :author) "佚名"))))
           (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :dim)
@@ -434,10 +463,12 @@ actions the card offers."
                      " · "))))
       (flex :width 'stretch :height '(lh 3) :gap '((lh 0) (ch 1))
             :align-items 'center
-        (etaf-button :label "继续阅读" :variant 'primary :pointer 'hand
+        (etaf-button :ref 'weread-detail-open :number-item t
+                     :label "继续阅读" :variant 'primary :pointer 'hand
                      :help-echo "在浏览器里打开这本书"
                      :on-press on-open)
-        (etaf-button :label "导出笔记" :variant 'secondary :pointer 'hand
+        (etaf-button :ref 'weread-detail-export :number-item t
+                     :label "导出笔记" :variant 'secondary :pointer 'hand
                      :help-echo "把划线和想法导出成 Markdown"
                      :on-press on-export))
       (flex :width 'stretch :height '(lh 2) :gap '((lh 0) (ch 2))
@@ -479,6 +510,8 @@ LINES is already sliced, so this Component never reads the model.  PANE and
 ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
   :view
   (column :width 'stretch :height 'stretch :item-gap '(lh 0)
+          :region '(:id weread-notes :label "划线与笔记" :key ?u :direct t
+                    :number-mode activate :neighbors (:left weread-list))
           :padding '((lh 1) (ch 2))
     (etaf-weread--view-note
      :if (and notes (plist-get notes :loading))
@@ -494,6 +527,7 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
             :width 'stretch :item-gap '(lh 0)
       (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
             :align-items 'center
+        (etaf-region-badge :region-id 'weread-notes :shortcut "u")
         (box :flex-grow 1 :flex-basis 'auto :min-width '(ch 0) :height '(lh 1)
              :overflow 'hidden :font-weight 'bold
           (text (expr (or (plist-get notes :title) ""))))
@@ -510,7 +544,8 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
                      :active pane
                      :on-change (lambda (key) (funcall on-pane key))))
         (box :flex-grow 1 :flex-basis 'auto :min-width '(ch 0))
-        (etaf-button :label "继续阅读" :variant 'ghost :pointer 'hand
+        (etaf-button :ref 'weread-notes-open :number-item t
+                     :label "继续阅读" :variant 'ghost :pointer 'hand
                      :help-echo "在浏览器里打开这本书" :on-press on-open))
       (column :width 'stretch :item-gap '(lh 0)
         (flex :flex-direction 'column :for (line lines) :key (plist-get line :key)
@@ -583,14 +618,6 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
 ;;; Footer
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-weread--viewport-columns ()
-  "Return the mounted viewport width in character columns.
-The canvas's own cell turns the width into columns: `ch' resolves against it,
-so a text scale keeps the reading column where the layout put it."
-  (let ((cell (or (plist-get (ignore-errors (etaf-display-metrics)) :char-width)
-                  (frame-char-width))))
-    (max 20 (floor (/ (or (car (etaf-viewport)) (* 80 cell)) cell)))))
-
 (defconst etaf-weread--footer-hint
   "g 刷新 · v 笔记 · o 浏览器 · E 导出 · T 深浅色 · ? 帮助"
   "Binding summary at the right edge of the reader's status bar.
@@ -619,18 +646,19 @@ shortens itself instead of clipping the binding summary."
            :color (etaf-weread-color (if account :muted :danger))
 
         (text (expr (or (and account (plist-get account :name)) "未登录")))))
-    (box :if (not compact) :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+    (box :if (not compact) :flex-shrink 0 :max-width '(ch 36)
          :height '(lh 1) :overflow 'hidden
          :color (etaf-weread-color (if error :danger :dim))
-      (text (expr (etaf-weread--clip
-                   (or message summary "")
-                   (max 12 (- (etaf-weread--viewport-columns)
-                              (+ 24 4 4 (string-width (or hint etaf-weread--footer-hint)))))))))
+      (text (expr (etaf-weread--clip (or message summary "") 36))))
     (box :if (not compact)
-         :width (list 'ch (string-width (or hint etaf-weread--footer-hint)))
-         :flex-shrink 0 :height '(lh 1) :text-align 'right :overflow 'hidden
-         :color (etaf-weread-color :dim)
-      (text (expr (or hint etaf-weread--footer-hint))))
+         :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+         :height '(lh 1) :overflow 'hidden
+      (etaf-key-hint-bar
+       :items (if (listp hint) hint
+                '(("g" . "刷新") ("v" . "笔记") ("o" . "浏览器") ("E" . "导出")))
+       :show-regions t
+       :show-numbers t
+       :show-core t))
     (box :if compact :width 'stretch :height '(lh 1) :overflow 'hidden
          :color (etaf-weread-color (if error :danger :dim))
       (text (expr (or message summary ""))))))

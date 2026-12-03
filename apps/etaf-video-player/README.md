@@ -15,7 +15,7 @@ The same layout in the light appearance:
 - Welcome / Continue Watching home screen: `M-x etaf-video-player-open` with no source opens a clean Obsidian Cinema / Alabaster Studio launcher displaying recent watch history with progress bars and one-click resume, engine status (`libmpv` / `ffmpeg`), quick open actions, and zero background decoder cost; `M-x etaf-video-player-demo` (`d`) opens the generated test pattern explicitly.
 - Cross-platform `libmpv` native engine with automatic `ffmpeg` fallback: on macOS, Linux and Windows GUI Emacs (29.1+), ETAF's `libmpv` dynamic module delivers hardware-accelerated decoding, gapless A/V sync, instant scrubbing, native `libass` subtitle rendering, and in-place resize without restarting playback; on terminals or systems without `libmpv`, it automatically falls back to `ffmpeg`/`ffplay` (`image`, `ascii`, `color`).
 - Drag-and-drop & rich sources: drop video files, folders, `.m3u`/`.m3u8` playlists, or external `.srt`/`.vtt`/`.ass`/`.ssa` subtitles directly from Finder / OS file managers into the player window, or open local files, directories, `.m3u` playlists and HTTP(S) / `yt-dlp` URLs via `o` and `u`.
-- Cinema Theater & 4-tab Studio drawers: single videos open unobstructed in Cinema Theater mode (`w` toggles theater mode); `p` opens the left Media drawer (inline-filterable Queue with sibling auto-load, alphabetical sort and `K`/`J`/`D` editing; embedded Chapters via `M-n`/`M-p`; SQLite Bookmarks via `m`; Watch History); `i` opens the right Studio drawer with four tabs — `播放` (speed grid, A-B loop, stop-after-current, frame step, copy timestamp, screenshot), `轨道` (multi-audio selector, ±0.1 s audio delay, unified embedded + external subtitle selector, bilingual secondary subtitles, subtitle delay and font scale), `画面` (aspect override, 90° rotation, horizontal mirror, deinterlace, brightness/contrast/saturation equalizer, render mode) and `信息` (active engine, active hwdec, codec, bitrate, pixel format, audio layout).
+- Cinema Theater & 4-tab Studio drawers: single videos open unobstructed in Cinema Theater mode (`M-w` toggles theater mode); `p` opens the left Media drawer (inline-filterable Queue with sibling auto-load, alphabetical sort and `K`/`J`/`D` editing; embedded Chapters via `M-n`/`M-p`; SQLite Bookmarks via `m`; Watch History); `i` opens the right Studio drawer with four tabs — `播放` (speed grid, A-B loop, stop-after-current, frame step, copy timestamp, screenshot), `轨道` (multi-audio selector, ±0.1 s audio delay, unified embedded + external subtitle selector, bilingual secondary subtitles, subtitle delay and font scale), `画面` (aspect override, 90° rotation, horizontal mirror, deinterlace, brightness/contrast/saturation equalizer, render mode) and `信息` (active engine, active hwdec, codec, bitrate, pixel format, audio layout).
 - Precision transport: play/pause (`SPC` or click video), true frame-step forward (`.`, `n`) and backward (`,`), ±5 s / ±30 s seeking, enhanced timestamp jump (`g` accepting `SS`, `MM:SS`, `H:MM:SS`, `50%` or `+15`/`-10`), restart (`0`), copy timestamp (`y`), native A-B loop (`A` / `B`), stop-after-current, clickable remaining-time readout, live-preview timeline and volume scrubbing, `0.5x`–`3x` speed ladder (`+`/`-`/`=`, `DEL`), volume (`[`/`]`) and mute (`a`/`M`).
 - Persistent SQLite history & bookmarks: local playback positions and timestamp bookmarks persist in one `etaf-db` SQLite database; reopening resumes automatically and the Welcome screen + History tab list recent plays with watched percentage.
 - Screenshots: `S` captures the current frame (including rendered subtitles on `libmpv`, falling back to background `ffmpeg`) into a timestamped PNG beside the video.
@@ -26,12 +26,12 @@ The same layout in the light appearance:
 | Requirement | Why | Check |
 | --- | --- | --- |
 | Emacs 29.1 or newer | the ETAF runtime (with dynamic modules for `libmpv`) | `emacs --version` |
-| `etaf`, `etaf-ui`, `ebox`, `ecss`, `etaf-db` | the framework and playback database on `load-path` | every checkout is readable |
-| `libmpv` + `etaf/native/etaf-video-mpv` (recommended) | full native engine: hwdec, multi-audio, ASS/bilingual subs, filters, backward step, instant seek | `(etaf-video-mpv-available-p)` |
+| `etaf`, `etaf-media`, `etaf-ui`, `ebox`, `ecss`, `etaf-db` | the framework, media engine and playback database on `load-path` | every checkout is readable |
+| `libmpv` + `etaf-media/native/etaf-video-mpv` (recommended) | full native engine: hwdec, multi-audio, ASS/bilingual subs, filters, backward step, instant seek | `(etaf-video-mpv-available-p)` |
 | `ffmpeg` (required fallback) | demo generator, fallback decoding, `ffprobe` media telemetry and `ffplay` fallback audio | `ffmpeg -version` |
 | `yt-dlp` (optional) | direct playback of Bilibili / YouTube and web video URLs on `libmpv` | `yt-dlp --version` |
 
-Install `mpv` (e.g. `brew install mpv` on macOS, `apt install libmpv2` / `pacman -S mpv` on Linux, or `libmpv-2.dll` on Windows) and install `etaf-video-player` via `M-x etaf-install` — the installer automatically downloads and verifies `etaf`'s prebuilt `etaf-video-mpv` dynamic module into `~/.cache/emacs-taf/native/` alongside Lisp dependencies with no compiler required (you can also run `M-x etaf-install-native` anytime, or `sh native/build-video-mpv-module.sh` inside an `etaf` source checkout). Run `M-x etaf-video-player-doctor` anytime to inspect active capabilities.
+Install `mpv` (e.g. `brew install mpv` on macOS, `apt install libmpv2` / `pacman -S mpv` on Linux, or `libmpv-2.dll` on Windows) and install `etaf-video-player` via `M-x etaf-install` — the installer automatically downloads and verifies `etaf-media`'s prebuilt `etaf-video-mpv` dynamic module into `~/.cache/emacs-taf/native/` alongside Lisp dependencies with no compiler required (you can also run `M-x etaf-install-native` selecting `etaf-media` anytime, or `sh native/build-video-mpv-module.sh` inside `packages/etaf-media` of an `emacs-taf/etaf` source checkout). Run `M-x etaf-video-player-doctor` anytime to inspect active capabilities.
 
 ## Installation
 
@@ -93,7 +93,7 @@ git clone https://github.com/emacs-taf/etaf-video-player.git
 | --- | --- |
 | `SPC` | play or pause |
 | `.` / `n` / `,` | frame-step forward / backward |
-| `f` / `b` | seek 5 seconds forward or backward |
+| `f` / `M-b` | seek 5 seconds forward or backward |
 | `C-f` / `C-b` | seek 30 seconds forward or backward |
 | `g` | jump to timestamp (`SS`, `MM:SS`, `H:MM:SS`, `50%`, `+15`, `-10`) |
 | `0` | restart from the beginning |
@@ -107,9 +107,11 @@ git clone https://github.com/emacs-taf/etaf-video-player.git
 | `v` / `V` | cycle audio track / cycle subtitle track |
 | `c` | hide, show or load subtitles |
 | `z` / `x` | shift subtitles 0.5 seconds earlier / later |
-| `r` | rotate video 90° (`0°` → `90°` → `180°` → `270°`, `libmpv`) |
-| `w` / `p` / `i` | toggle Cinema Theater / left Media drawer / right Studio drawer |
-| `1` .. `4` | grid presets (64, 96, 128, 176 columns, rows follow the aspect) |
+| `R` | rotate video 90° (`0°` → `90°` → `180°` → `270°`, `libmpv`) |
+| `M-w` / `p` / `i` | toggle Cinema Theater / left Media drawer / right Studio drawer |
+| `W` / `Z` | toggle window pure cinema fullscreen / dedicated OS frame fullscreen |
+| `P` | toggle floating Picture-in-Picture window |
+| `M-1` .. `M-4` | grid presets (64, 96, 128, 176 columns, rows follow the aspect) |
 | `F` | fit the canvas to the window |
 | `C` | switch render mode (`image` / `ascii` / `color`, or `ascii` / `color` on a terminal) |
 | `o` / `u` / `d` | open file, directory or `.m3u` / open URL / play built-in demo |

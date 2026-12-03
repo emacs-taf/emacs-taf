@@ -16,7 +16,7 @@ The same buffer works in graphical and in terminal frames. A terminal frame draw
 
 ## The packages
 
-<!-- index: package responsibilities; ecss; ekp; ebox; etaf; etaf-ui; etaf-db -->
+<!-- index: package responsibilities; ecss; ekp; ebox; etaf; etaf-media; etaf-ui; etaf-doc; etaf-db; etaf-posframe -->
 
 | Package | Owns | Leaves to other packages |
 | --- | --- | --- |
@@ -85,8 +85,11 @@ Each kind of fact has one owner. Other packages ask the owner through its public
 | The winning declaration and the computed value of a style property, including inherited values and variables | `ecss` |
 | The node tree, geometry, line composition, which buffer text belongs to which node, focus order, the target of a pointer event, dragging, scrolling and text input sessions | `ebox` |
 | Application state, component instances and their Scopes, Context, Themes, Actions, Data and Resources | `etaf` |
+| Native video playback sessions, hardware GPU overlays and media metadata probing | `etaf-media` |
 | The meaning of each control, such as what activating a button or a checkbox does | `etaf-ui` |
+| Shared Markdown and document parsing, rendering, asset caches and diagram/math typesetting | `etaf-doc` |
 | Database storage | `etaf-db` |
+| Floating child-frame panels, placement, chrome and panel application registry | `etaf-posframe` |
 | Business state | the application |
 
 These consequences follow, and they explain much of the behavior described in later chapters:

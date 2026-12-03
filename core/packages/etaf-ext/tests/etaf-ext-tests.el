@@ -457,7 +457,7 @@
                           m)))
       (unwind-protect
           (progn
-            ;; Legacy hardcoded :key keyword is rejected cleanly.
+            ;; Unknown command keyword :key is rejected cleanly.
             (should-error
              (etaf-ext-register 'test-legacy-key
                                 :commands (list (list 'old :key "C-c z" :fn #'ignore)))
@@ -568,7 +568,16 @@
                                     :key (lambda (r) (plist-get r :cmd-id)))))
                 (should (eq (plist-get r-mf :status) 'policy-skipped))
                 (should-not (plist-get r-mf :effective-key))
-                (should (equal (plist-get r-mf :dispatch-key) "C-c C-e x f")))))
+                (should (equal (plist-get r-mf :dispatch-key) "C-c C-e x f"))))
+            ;; Unified `etaf-palette' exposes extension commands via `etaf-palette-providers'.
+            (let (offered)
+              (cl-letf (((symbol-function 'completing-read)
+                         (lambda (_prompt collection &rest _)
+                           (setq offered (all-completions "" collection))
+                           (cl-find-if (lambda (s) (string-match-p "Safe M-f" s)) offered))))
+                (etaf-palette rt))
+              (should (cl-some (lambda (s) (string-prefix-p "[扩展] " s)) offered))
+              (should (eq (car hits) 'hints-like))))
         (define-key global-map (kbd "C-c e") saved-ce)
         (define-key global-map (kbd "M-f") saved-mf)
         (etaf-ext-unregister 'test-key-a)

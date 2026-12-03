@@ -20,13 +20,13 @@ Evaluate the following once, then select the component gallery or another suppor
 (call-interactively #'etaf-install)
 ```
 
-Thereafter, `M-x etaf-install` reopens installed targets without downloading again. `M-x etaf-install-doctor` checks required and optional capabilities without accessing the network or writing configuration. The [monorepo README](https://github.com/emacs-taf/emacs-taf#install-in-an-existing-emacs) lists the available targets and the boundary around external backends. Package.el remains the package manager; use `M-x list-packages` for updates and removal, and restart Emacs after updating loaded code.
+Thereafter, `M-x etaf-install` reopens installed targets without downloading again, `M-x etaf-install-manage` opens the package manager view for versions, readiness and updates, and `M-x etaf-install-doctor` checks required and optional capabilities without accessing the network or writing configuration. Installing or updating a target also downloads, verifies and activates any declared prebuilt native dynamic modules automatically (or manage them manually with `M-x etaf-install-native`); see [Installing with package.el](installation-and-loading.md#installing-with-packageel) for declarative `use-package` configuration. The [monorepo README](https://github.com/emacs-taf/emacs-taf#install-in-an-existing-emacs) lists the available targets and the boundary around external backends. Package.el remains the package manager; use `M-x list-packages` for updates and removal, and restart Emacs after updating loaded code.
 
 The installer rejects conflicting source load paths and already loaded source dependencies rather than silently replacing them. On an installation or entry-loading failure, it removes only packages added by that attempt, keeps older installations and unrelated packages, reports any cleanup failure, and requires a restart before retrying: deleting package files cannot undo Lisp already loaded into the process. Keep source checkouts for development in a separate profile instead of mixing both installations of the same dependency.
 
 ## Scope
 
-The manual covers seven packages:
+The manual covers nine packages:
 
 | Package | Provides | Depends on |
 | --- | --- | --- |
@@ -34,13 +34,15 @@ The manual covers seven packages:
 | `ekp` | Knuth–Plass paragraph line breaking, with CJK support | — |
 | `ebox` | A retained box tree rendered into buffer text: measurement, box, flex and grid layout, style projection, scrolling, incremental buffer updates and input primitives | `ecss` |
 | `etaf` | The application framework: Views, Hosts, Components, reactive state, Context, Runtimes, events, Behaviors, Actions, Resources and Data | `ebox`, `ecss` |
-| `etaf-ui` | The official component catalog and its theme tokens | `etaf`, `ebox` |
+| `etaf-media` | Native video playback: the `etaf-video` Component, source probing, libmpv and ffmpeg sessions, hardware GPU overlays and audio sidecars | `etaf`, `ebox` |
+| `etaf-ui` | The official component catalog and its theme tokens | `etaf` |
+| `etaf-doc` | Shared document infrastructure: Markdown parsing, highlighting and rendering, bounded asset caches, async QR, Mermaid and MathJax typesetting, workspace assets, node protocol and editorial widgets | `etaf`, `etaf-ui` |
 | `etaf-db` | Database backends for ETAF Data; currently SQLite | `etaf` |
-| `etaf-posframe` | Floating panels: any ETAF View in a child frame, with placement, a title bar, a theme toggle and an application registry | `etaf`, `etaf-ui` |
+| `etaf-posframe` | Floating panels: any ETAF View in a child frame, with placement, a title bar, a theme toggle and an application registry | `etaf`, `etaf-ui`, Posframe |
 
 Applications reach Ebox and ECSS only through ETAF, and no other package uses EKP. The manual still describes the public interfaces of these three packages completely, because each can be used on its own: Ebox without ETAF, ECSS with another host, and EKP for ordinary Emacs text each have a part of their own.
 
-The manual does not cover applications built with ETAF, games, the etaf-desktop desktop application or the game kit. The two playgrounds appear only in the chapters on tooling.
+The manual does not cover applications built with ETAF, games, the universal extension engine (etaf-ext and its extensions), the etaf-desktop desktop application or the game kit.
 
 The manual documents behavior that is implemented. Where the workspace architecture or the keyboard navigation contract sets a target that the code does not meet yet, the manual says so in one sentence and describes only the current behavior.
 

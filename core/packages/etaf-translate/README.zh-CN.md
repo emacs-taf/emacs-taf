@@ -17,7 +17,7 @@
 ## 运行环境
 
 - Emacs 29.1 或更高版本（内置 SQLite 时自动启用持久化 L2 缓存，否则优雅降级为内存 L1 缓存）
-- `etaf`（>= 0.3.6）、`etaf-ui`（>= 0.3.4）、`etaf-posframe`（>= 0.3.0）与 `etaf-ext`（>= 0.1.0）
+- `etaf`（>= 0.3.19）、`etaf-ui`（>= 0.3.14）、`etaf-posframe`（>= 0.3.5）与 `etaf-ext`（>= 0.1.4）
 - 使用内置 HTTP 引擎（`openai` / `anthropic` / `deepl` / `google`）时需确保 `exec-path` 中有 `curl`
 
 ## 快速开始

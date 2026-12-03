@@ -16,11 +16,11 @@
 
 <!-- index: etaf-button; button variant; failed publication; ghost -->
 
-#### Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
+#### Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant number-item key-cue cue-fallback)
 
 渲染带提交回调的标准可按压按钮。
 
-**参数。** LABEL 命名按钮，除非 default slot 取而代之。ON-PRESS 是零参回调。DISABLED 移除回调与默认 Tab 序号。VARIANT 是 `primary`（accent 填充、加粗；默认）、`secondary`（accent 浅色）或 `ghost`（继承表面、内边距更窄）；默认每个变体都是无边框的单行药丸，variant 名进入第二个类名。可选的 `:ui-button-padding`、`:ui-button-radius` 与 `:ui-button-border` Theme token 改变共享几何；显式呈现属性优先。呈现类 prop COLOR、BGCOLOR、BORDER、PADDING、FONT-SIZE 与 FONT-WEIGHT 覆盖变体默认值。ID 到达渲染出的 Host，使基于锚点的表面能按身份引用该按钮；CLASS、REF、TAB-INDEX、ARIA-LABEL、ARIA-SELECTED、HELP-ECHO、HOVER-CONTENT、HOVER-GROUP、POINTER 与 USE 是普通 Host 能力。
+**参数。** LABEL 命名按钮，除非 default slot 取而代之。ON-PRESS 是零参回调。DISABLED 移除回调与默认 Tab 序号。VARIANT 是 `primary`（accent 填充、加粗；默认）、`secondary`（accent 浅色）或 `ghost`（继承表面、内边距更窄）；默认每个变体都是无边框的单行药丸，variant 名进入第二个类名。可选的 `:ui-button-padding`、`:ui-button-radius` 与 `:ui-button-border` Theme token 改变共享几何；显式呈现属性优先。呈现类 prop COLOR、BGCOLOR、BORDER、PADDING、FONT-SIZE 与 FONT-WEIGHT 覆盖变体默认值。NUMBER-ITEM 把按钮声明为所属区域内随视口动态编号的 `1..9` 目标；KEY-CUE 提供显式快捷键提示文本；CUE-FALLBACK 在提示隐藏时占位以维持恒定宽度，避免激活提示引起标签位移。ID 到达渲染出的 Host，使基于锚点的表面能按身份引用该按钮；CLASS、REF、TAB-INDEX、ARIA-LABEL、ARIA-SELECTED、HELP-ECHO、HOVER-CONTENT、HOVER-GROUP、POINTER 与 USE 是普通 Host 能力。
 
 **语义。** Runtime 把 ON-PRESS 与可见按钮一起发布，因此渲染失败时保留此前的回调及它捕获的值。即使 padding 使控件变高，按钮标签仍保持一行：它不会缩到标签以下，也不会拆开标签文字，因此空间不足的 Flex 行会整体移动按钮，而不是拆开它的文字。启用且未选中的按钮在指针悬停时画变体的 hover 填充；若调用方提供 `:bgcolor`，则填充改由该底色派生。tab 与 segmented 这类 ARIA-SELECTED 控件保持选中表现，不叠加悬停高亮。选中的 `ghost` 使用 secondary 的 Theme 颜色，内边距、字重和尺寸保持不变；选择切换应改变 ARIA-SELECTED，而不是切换带有不同几何默认值的变体。键盘焦点给标签加下划线，并给自身没有底色的按钮补上填充。default slot 用普通的非交互内容（比如标题与描述）取代可见标签；LABEL 或 ARIA-LABEL 仍命名单一的焦点与激活目标，按钮内部嵌套控件是不合适的。原生根属性 `:pointer`、`:help-echo`、`:hover-style` 与 `:hover-content` 请求 Ebox 的文本属性能力，显式 nil 阻断继承来的能力。
 
@@ -109,7 +109,7 @@
 
 **参见。** `etaf-segmented`、`:ui-button-secondary-bg`。
 
-#### Component: etaf-segmented (&key value options on-change disabled bind)
+#### Component: etaf-segmented (&key value options on-change disabled bind numbered)
 
 从选项 alist 渲染紧凑的互斥选择器。
 

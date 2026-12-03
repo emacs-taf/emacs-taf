@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into four layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 1 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `libs/` (1 standalone library, independent of ETAF), `apps/` (17 applications plus 1 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 39 packages in the ecosystem. Packages are organized into three layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 1 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `apps/` (16 applications plus 2 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -39,7 +39,7 @@ Key entry points and guarantees:
 - **`M-x etaf-install`**: Install any supported framework package, extension, application or game from `https://etaf.top/packages/`; already-installed targets reopen offline.
 - **Declarative `use-package` & `etaf-install-ensure`**: Add `("etaf" . "https://etaf.top/packages/")` to `package-archives`, call `(etaf-install-ensure '(etaf-md etaf-org ...))` for offline-fast automatic installation plus prebuilt native modules, and configure packages lazily with `(use-package etaf-md :ensure t :pin etaf ...)`. See [etaf-install](core/packages/etaf-install).
 - **`M-x etaf-install-manage`**: Native tabulated-list manager for installed/available versions, runtime readiness, manual `System CLI` prerequisites and Lisp dependencies (`i` install, `n` native modules, `u` update, `U` update all, `d` remove, `RET` open, `?` doctor, `g` refresh, `l` list-packages, `q` quit).
-- **Automatic prebuilt native modules**: Installing or updating a target automatically downloads, SHA-256 verifies and activates declared prebuilt dynamic modules (such as `etaf-md`'s QuickJS Mermaid/MathJax renderer, `etaf`'s `libmpv` bridge and `ekp`'s C line-breaking engine) into `~/.cache/emacs-taf/native/`. Set `etaf-install-auto-native` to `nil` to opt out, or use `M-x etaf-install-native` (`n` in the manager).
+- **Automatic prebuilt native modules**: Installing or updating a target automatically downloads, SHA-256 verifies and activates declared prebuilt dynamic modules (such as `etaf-doc`'s QuickJS Mermaid/MathJax renderer, `etaf-media`'s `libmpv` bridge and `ekp`'s C line-breaking engine) into `~/.cache/emacs-taf/native/`. Set `etaf-install-auto-native` to `nil` to opt out, or use `M-x etaf-install-native` (`n` in the manager).
 - **Capability diagnostics (`M-x etaf-install-doctor`)**: Reports required and optional capabilities offline without writing config. Missing required external OS CLIs open `*ETAF Installation*` with one combined copyable command for your package manager (`c` copy, `r` re-check, `o` open). External service accounts and OS binaries are detected, never auto-installed (for `etaf-telega`, install TDLib and run `M-x telega-server-build` so `telega-server` is on `exec-path`).
 - **Standard `package.el` lifecycle**: `package.el` owns dependency resolution, local byte compilation, upgrades and removal (`M-x list-packages` remains available). Removal preserves application data, logins and caches; failed installs roll back only newly added packages; restart Emacs after upgrading loaded Lisp, and do not mix source checkouts with installed packages of the same dependency.
 
@@ -47,7 +47,7 @@ See the full [installation reference](https://etaf.top/introduction/#installatio
 
 ## Packages in this Monorepo
 
-Every package below lives under `core/packages/`, `apps/` or `games/` and is registered in [workspace.json](workspace.json).
+Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` and is registered in [workspace.json](workspace.json).
 
 <!-- BEGIN:GENERATED:root-packages-en -->
 ### Core Framework (`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf))
@@ -66,7 +66,7 @@ Every package below lives under `core/packages/`, `apps/` or `games/` and is reg
 | [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager and host hooks for ETAF apps | etaf, etaf-ui, etaf-posframe |
 | [etaf-db](core/packages/etaf-db) | Database backends for ETAF; currently SQLite | etaf |
 | [etaf-install](core/packages/etaf-install) | Official `package.el` installer, capability doctor, native module downloader and package manager | None |
-| [etaf-manual](core/packages/etaf-manual) | Bilingual ETAF Reference Manual for the core packages, checked against public interfaces and published at <https://etaf.top> | etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-db |
+| [etaf-manual](core/packages/etaf-manual) | Bilingual ETAF Reference Manual for the core packages, checked against public interfaces and published at <https://etaf.top> | etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-db, etaf-posframe |
 | [etaf-devtools](core/packages/etaf-devtools) | Live DOM/box-tree inspector, hover picker and diagnostic overlay for ETAF buffers (incubating) | etaf, etaf-ui, etaf-posframe |
 
 ### Extensions (`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf))
@@ -79,14 +79,6 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-highlight](core/packages/etaf-highlight) | Text highlighting and anchored notes across ETAF views | etaf, etaf-ui, etaf-ext |
 | [etaf-translate](core/packages/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-ui, etaf-posframe, etaf-ext |
 | [etaf-export](core/packages/etaf-export) | Vector SVG and PDF export for ETAF rendered pages | etaf, etaf-ui, etaf-ext |
-
-### Standalone Libraries (`libs/`)
-
-General-purpose Emacs libraries with zero dependency on ETAF:
-
-| Library | Responsibility | Dependencies |
-| --- | --- | --- |
-| [egfx](https://github.com/emacs-taf/egfx) | Cross-platform native graphics surface engine: GPU compositor layers, GLSL shaders, 2D SDF vectors, native child-view containers, SHM frame rings and Emacs 32 canvas bridge | None |
 
 ### Applications (`apps/`)
 
@@ -109,9 +101,9 @@ General-purpose Emacs libraries with zero dependency on ETAF:
 | [etaf-web](apps/etaf-web) | Web article reader: compiles HTML to `etaf-md` intermediate language with local caching | etaf, etaf-ui, etaf-doc, etaf-md |
 | [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | Personal agenda: daily log, year/month/week calendar, tasks, projects, habits and monthly review on SQLite | etaf, etaf-ui, etaf-db |
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui |
-| [egfx-browser](https://github.com/emacs-taf/egfx-browser) | Minimalist cross-platform native WebView browser on egfx pure native containers (standalone, zero ETAF dependency) | egfx |
+| [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-ui, etaf-db |
 
-> **Archive status:** `etaf-agenda`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
+> **Archive status:** `etaf-agenda`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 
 ### Games (`games/`)
 
@@ -123,7 +115,7 @@ Games build on [etaf-gamekit](core/packages/etaf-gamekit) or pure ETAF UI and ke
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | Chu He: xiangqi (Chinese chess) against the computer or hot-seat | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | Balatro-inspired text deck-building and scoring roguelike (incubating) | Pure Elisp |
 
-> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `etaf-balatro`, `etaf-devtools`, `etaf-island`.
+> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `etaf-balatro`, `etaf-devtools`, `etaf-island`, `etaf-term`.
 <!-- END:GENERATED:root-packages-en -->
 
 For gamekit development tests, install the required engine backend or run `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11` before `make -C core/packages/etaf-gamekit check`.
@@ -148,7 +140,6 @@ These companion repositories build on the ETAF framework through published packa
 ```text
 emacs-taf/
 ├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<18 core/ext/manual pkgs>
-├── libs/                     # 1 standalone general-purpose libraries (independent of ETAF)
 ├── apps/                     # 18 end-user applications (published apps project individually → emacs-taf/<app>)
 ├── games/                    # 3 games (published games project individually → emacs-taf/<game>)
 ├── scripts/                  # Shared build, structure/API/doc checks, refscope, release and media publishing tools
@@ -164,7 +155,7 @@ emacs-taf/
 - **Single source of truth for PRs**: Changes spanning a framework provider and its consuming applications land together in one atomic commit and PR in `emacs-taf/emacs-taf`.
 - **Layered read-only projections**:
   - `core/` projects automatically to **[emacs-taf/etaf](https://github.com/emacs-taf/etaf)** as a unified core framework repository (framework, extensions, installer and reference manual).
-  - Each published application/game under `apps/` and `games/` projects automatically to its own standalone repository (`https://github.com/emacs-taf/<package>`) for independent discovery and browsing; PRs are disabled on projection mirrors.
+  - Each published standalone library, application or game under `libs/`, `apps/` and `games/` projects automatically to its own standalone repository (`https://github.com/emacs-taf/<package>`) for independent discovery and browsing; PRs are disabled on projection mirrors.
 - **Source-manager installs (`straight.el` / `elpaca`)**: Prefer the official ELPA archive (`https://etaf.top/packages/`), or install directly from this monorepo using `:files ("core/packages/<pkg>/*")` / `:files ("apps/<app>/*")`.
 
 ## Development & Contributing
@@ -188,7 +179,7 @@ Common commands:
 | `make check-affected JOBS=4` | Compile and test only affected units in dependency order |
 | `make order` | Print parallelizable dependency layers across all packages |
 | `make check` | Full monorepo validation in dependency order (used before releases) |
-| `make perf-list` / `make perf-check` | List or run registered performance scenarios (see [docs/manual.md](docs/manual.md)) |
+| `make perf-list` / `make perf-check` | List or run registered performance scenarios (`python3 scripts/performance.py --help`) |
 | `python3 scripts/media-publish.py publish --item <pkg>:/path/shot.png` | Compress and upload showcase screenshots/videos to `https://etaf.top/media/` (never commit showcase media to Git) |
 
 Contribution conventions:
@@ -196,14 +187,12 @@ Contribution conventions:
 - Keep each package's root entry (`<pkg>.el`) Commentary as the authoritative public API list; consumers never require another package's internal `lisp/` modules.
 - Format commits using [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (title ≤ 72 chars plus a `Validation:` line) and verify with `python3 scripts/check-commit-message.py <msg-file>`.
 - Do not commit showcase images or videos to Git (only compact ≤ 100 KB offline test inputs belong in `tests/fixtures/`); host showcase assets on `https://etaf.top/media/`.
-- Maintainer workflows (automated projections via `.github/workflows/project.yml`, archive releases and performance verification) are documented in [docs/manual.md](docs/manual.md).
+- Maintainer tooling (`scripts/project-repos.py`, `scripts/package-release.py`, `scripts/performance.py`, `scripts/install-gui-verify.py`) documents its flags directly via `--help`.
 
 ## Documentation
 
 - **ETAF Reference Manual**: <https://etaf.top> ([English](https://etaf.top/introduction/) · [简体中文](https://etaf.top/zh-cn/introduction/))
-- **Monorepo Tooling & Release Manual**: [docs/manual.md](docs/manual.md) · [docs/manual.zh-CN.md](docs/manual.zh-CN.md)
-- **Ecosystem Architecture & Development Contract**: [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)
-- **Keyboard Navigation Contract**: [docs/keyboard-navigation.zh-CN.md](docs/keyboard-navigation.zh-CN.md)
+- **Workspace Instructions**: [AGENTS.md](AGENTS.md)
 - **Changelog**: [CHANGELOG.md](CHANGELOG.md)
 
 ## License

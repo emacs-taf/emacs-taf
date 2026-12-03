@@ -37,8 +37,6 @@
 (declare-function etaf-org--planning-view "etaf-org-views" (planning env))
 (declare-function etaf-org--drawer-view "etaf-org-views" (drawer env hidden))
 (declare-function etaf-org--read "etaf-org-model" (session key))
-(declare-function etaf-org--activate-media "etaf-org-model" (session kind path))
-(declare-function etaf-org--inline-nodes "etaf-org-views" (inlines env &optional inherited))
 (declare-function etaf-org-inline-plain-text "etaf-org-parse" (inlines))
 
 ;;; ---------------------------------------------------------------------------

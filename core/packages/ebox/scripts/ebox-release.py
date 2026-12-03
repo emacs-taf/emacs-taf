@@ -10,7 +10,7 @@ No command publishes, changes a source checkout, or installs into the user profi
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import signal
 import subprocess
@@ -65,6 +65,13 @@ def lock_entries(lock, with_ekp=False):
             raise ValueError(f"{name}: revision must be a full commit hash")
         if not entry["url"].startswith("https://"):
             raise ValueError(f"{name}: public dependency URL must use HTTPS")
+        subdir = entry.get("subdir")
+        if subdir is not None:
+            if not isinstance(subdir, str) or not subdir:
+                raise ValueError(f"{name}: invalid dependency subdir: {subdir!r}")
+            path = PurePosixPath(subdir)
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError(f"{name}: invalid dependency subdir: {subdir!r}")
     return entries
 
 
@@ -108,6 +115,13 @@ def validate_dependencies(directory, entries):
             raise ValueError(f"{name}: dependency must be clean at {entry['revision']}")
 
 
+def package_source(dependencies, name, entry):
+    """Return the package directory inside the checked-out dependency."""
+    base = dependencies / name
+    subdir = entry.get("subdir")
+    return base / PurePosixPath(subdir) if subdir else base
+
+
 def build(output, root, dependencies, entries):
     """Atomically publish a local archive directory after all packages build."""
     if output.exists():
@@ -118,9 +132,10 @@ def build(output, root, dependencies, entries):
         stage = Path(work) / "archive"
         stage.mkdir()
         packages = [package_archive.write_package(
-            stage, dependencies / name, name,
-            ("dictionaries", "native") if name == "ekp" else ()) for name in entries]
-        packages.append(package_archive.write_package(stage, root, "ebox", ("docs",)))
+            stage, package_source(dependencies, name, entry), name,
+            ("dictionaries", "native") if name == "ekp" else ())
+            for name, entry in entries.items()]
+        packages.append(package_archive.write_package(stage, root, "ebox", ("docs", "native")))
         manifest = package_archive.write_index(stage, packages)
         revision, dirty = checkout_state(root)
         manifest.update(dependencies=entries, source_revision=revision, source_dirty=bool(dirty))

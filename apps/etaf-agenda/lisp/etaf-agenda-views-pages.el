@@ -180,6 +180,7 @@ above and below the rule in one line without hugging CJK baselines."
                          :bg (etaf-agenda-color soft-key))
        (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
        (box :if hint :flex-shrink 0
+            :tab-index (when on-hint 0)
             :color (etaf-agenda-color :dim)
             :pointer (when on-hint 'hand)
             :hover-style (when on-hint (etaf-agenda-views--hover-text :accent))
@@ -292,27 +293,51 @@ directly beneath the section title; Col 4: 1ch gap; Col 5+: aligned title."
                           5                         ;; 4ch prio + 1ch gap
                           11                        ;; 11ch time/meta column
                           (if show-ctx-col 15 0)))) ;; 2ch gap + 13ch context
-         (title-budget (max 12 (- inner-cols 5 trail-cols))))
+         (title-budget (max 12 (- inner-cols 7 trail-cols)))
+         (row-ref (intern (concat "agenda-row-" id)))
+         (item-actions
+          (list
+           (list (if done "撤销" "完成")
+                 (lambda () (when on-toggle (funcall on-toggle id))))
+           (list "详情"
+                 (lambda () (when on-open (funcall on-open id))))
+           (list "编辑"
+                 (lambda ()
+                   (when on-select (funcall on-select id))
+                   (etaf-agenda-begin-edit model id)))
+           (list "迁移"
+                 (lambda ()
+                   (etaf-agenda-migrate-entry model id)))
+           (list "删除"
+                 (lambda ()
+                   (etaf-agenda-delete-entry model id))
+                 :danger t))))
     (etaf-view
-     (flex :flex-direction 'row :align-items 'center
-           :width 'stretch :height '(lh 1)
-           :padding '((lh 0) (ch 1) (lh 0) (ch 0))
-           :background-color (when selected (etaf-agenda-color :select))
-           :role 'button :tab-index 0 :pointer (unless editing 'hand)
-           :ref (intern (concat "agenda-row-" id))
-           :on-press (lambda ()
-                       (if selected
-                           (when on-open (funcall on-open id))
-                         (when on-select (funcall on-select id))))
-       ;; Col 0: flush selection bar `▎' (exact same X as page/section titles!)
-       ;; `▎' occupies only the leftmost ~25% of 1ch, leaving clean breathing space.
-       (box :width '(ch 1) :flex-shrink 0 :height '(lh 1)
-            :color (etaf-agenda-color :accent)
-         (text (expr (if selected "▎" ""))))
+     (column :width 'stretch :item-gap '(lh 0)
+       (flex :flex-direction 'row :align-items 'center
+             :width 'stretch :height '(lh 1)
+             :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+             :background-color (when selected (etaf-agenda-color :select))
+             :role 'button :tab-index 0 :pointer (unless editing 'hand)
+             :ref row-ref
+             :number-item t
+             :item-actions item-actions
+             :on-press (lambda ()
+                         (if selected
+                             (when on-open (funcall on-open id))
+                           (when on-select (funcall on-select id))))
+         ;; Col 0: flush selection bar `▎' (exact same X as page/section titles!)
+         ;; `▎' occupies only the leftmost ~25% of 1ch, leaving clean breathing space.
+         (box :width '(ch 1) :flex-shrink 0 :height '(lh 1)
+              :color (etaf-agenda-color :accent)
+           (text (expr (if selected "▎" ""))))
+         ;; Col 1..2: constant 2ch `1'..`9' number gutter (`▸' when Layer 3 is open)
+         (etaf-number-gutter :ref row-ref :width 2)
        ;; Col 1..2: flush-left uniform 2ch icon slot (zero drift across icon types).
        ;; Pass :min-width 1 to `etaf-ui-icon' so SVG icons share the exact same
        ;; flush-left origin as `etaf-check-mark' (zero horizontal drift).
        (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
+            :tab-index -1
             :color mark-color
             :pointer (when (eq (car mark) 'box) 'hand)
             :help-echo (when (eq (car mark) 'box)
@@ -409,7 +434,8 @@ directly beneath the section title; Col 4: 1ch gap; Col 5+: aligned title."
                      (box :width '(ch 13) :flex-shrink 0 :height '(lh 1)
                           :text-align 'right :overflow 'hidden :wrap-mode 'none
                           :color (etaf-agenda-color :dim)
-                       (text (expr (etaf-agenda-clip-text raw-ctx 13))))))))))))))))))
+                       (text (expr (etaf-agenda-clip-text raw-ctx 13)))))))))))))))
+       (etaf-action-strip :ref row-ref)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; 1. Today Page
@@ -456,6 +482,7 @@ directly beneath the section title; Col 4: 1ch gap; Col 5+: aligned title."
           (when (not (eq area 'all))
             (etaf-view
              (box :flex-shrink 0 :height '(lh 1)
+                  :role 'button :tab-index 0
                   :padding '((lh 0) (ch 1))
                   :background-color (etaf-agenda-color :accent-soft)
                   :color (etaf-agenda-color :accent)
@@ -879,11 +906,10 @@ rounded `:surface' fill and `:accent' title rule, current month shows a padded
          (card-lines (+ 8 (if use-hrule 1 0) (if (> pad-v 0) 2 0)))
          (card-bg (if sel-month (etaf-agenda-color :surface) (etaf-agenda-color :bg)))
          (pill-trim (list '(px 1) 'solid card-bg))
-         (gui-p (display-graphic-p))
+         (caps (etaf-display-capabilities))
+         (gui-p (plist-get caps :graphic))
          (char-px (if gui-p
-                      (max 6 (or (plist-get (ignore-errors (etaf-display-metrics))
-                                            :char-width)
-                                 8))
+                      (max 6 (or (plist-get caps :cell-width) 8))
                     1))
          (inner-cols (or card-inner-cols 18))
          (pill-pad-px (cond ((not gui-p) 0)

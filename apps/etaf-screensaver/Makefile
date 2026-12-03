@@ -8,9 +8,9 @@ EMACSCLIENT ?= emacsclient
 # Providers live beside the application in the workspace or standalone clones;
 # override PROVIDER_ROOT to pin another checkout.
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
-EGFX_DIR ?= $(if $(wildcard ../../libs/egfx),../../libs/egfx,$(if $(wildcard ../egfx/egfx.el),../egfx,$(PROVIDER_ROOT)/egfx))
+EGFX_DIR ?= $(firstword $(wildcard ../../../emacs-gfx/packages/egfx ../egfx $(PROVIDER_ROOT)/egfx))
 
-LOAD_PATH = -L . -L lisp -L tests -L $(EGFX_DIR) -L $(PROVIDER_ROOT)/etaf \
+LOAD_PATH = -L . -L lisp -L tests $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L $(PROVIDER_ROOT)/etaf \
             -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts
 
 SOURCES = $(wildcard lisp/*.el) etaf-screensaver.el

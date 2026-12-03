@@ -16,7 +16,7 @@ ETAF 由九个核心包组成，分层的原则是每一类事实只有一个所
 
 ## 各个包
 
-<!-- index: 包的职责; ecss; ekp; ebox; etaf; etaf-ui; etaf-db -->
+<!-- index: 包的职责; ecss; ekp; ebox; etaf; etaf-media; etaf-ui; etaf-doc; etaf-db; etaf-posframe -->
 
 | 包 | 拥有 | 交给其他包 |
 | --- | --- | --- |
@@ -85,8 +85,11 @@ Commentary 没有列出的符号都是内部的，名字里没有双连字符也
 | 样式属性胜出的声明与计算值，包括继承来的值和变量 | `ecss` |
 | 节点树、几何、行合成、哪段 buffer 文字属于哪个节点、焦点顺序、指针事件的目标、拖拽、滚动和文字输入会话 | `ebox` |
 | 应用状态、组件实例及其 Scope、Context、Theme、Action、Data 和 Resource | `etaf` |
+| 原生视频播放会话、硬件 GPU 层与媒体元数据探测 | `etaf-media` |
 | 每种控件的含义，比如激活按钮或复选框会发生什么 | `etaf-ui` |
+| 共享 Markdown 与文档解析、渲染、资产缓存和图表/公式排版 | `etaf-doc` |
 | 数据库存储 | `etaf-db` |
+| 浮动子框面板、落位、外观框架与面板应用注册表 | `etaf-posframe` |
 | 业务状态 | 应用 |
 
 由此可以推出下面几点，后面各章描述的许多行为都源于它们：

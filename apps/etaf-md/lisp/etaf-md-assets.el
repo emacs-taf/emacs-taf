@@ -96,17 +96,9 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
   "Return the base directory for SESSION."
   (or (and session (plist-get session :dir)) default-directory))
 
-(defun etaf-md-assets--workspace-root (session)
-  "Return the canonical workspace root directory for SESSION."
-  (etaf-doc-assets-workspace-root (etaf-md-assets--session-dir session)))
-
 (defun etaf-md-assets--safe-path (session relpath)
   "Resolve RELPATH inside SESSION's workspace root, or return nil if outside."
   (etaf-doc-assets-safe-path (etaf-md-assets--session-dir session) relpath))
-
-(defun etaf-md-assets--lang-for-path (path)
-  "Infer a syntax highlight language tag from file PATH."
-  (etaf-doc-assets-lang-for-path path))
 
 ;;; ---------------------------------------------------------------------------
 ;;; L1 sync snapshots (delegating to `etaf-doc-assets')

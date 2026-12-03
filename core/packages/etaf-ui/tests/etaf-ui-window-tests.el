@@ -3,7 +3,9 @@
 ;;; Code:
 
 (require 'ert)
+(require 'cl-lib)
 (require 'etaf-ui)
+(require 'ebox)
 
 (ert-deftest etaf-ui-window-reactive-geometry-preserves-content-and-input ()
   "Move, resize and layer changes preserve the controlled content and input."
@@ -355,4 +357,183 @@
       (when (buffer-live-p buffer)
         (kill-buffer buffer)))))
 
+(defun etaf-ui-resize-test--view (width height activate)
+  "Return a catalog window with controlled WIDTH, HEIGHT and ACTIVATE."
+  (etaf-view
+   (box :width '(px 720) :height '(lh 30) :position 'relative
+        :background-color "#EAF0F6"
+     (etaf-window :id "window" :ref 'window :title "Inspector"
+                  :chrome-ref 'title :x '(px 16) :y '(lh 2)
+                  :width width :height height
+                  :resize-refs '((left . left) (right . right)
+                                 (top . top) (bottom . bottom)
+                                 (top-left . top-left) (top-right . top-right)
+                                 (bottom-left . bottom-left) (bottom-right . bottom-right))
+                  :on-resize (lambda (_edge _gesture) nil)
+                  :on-close activate
+       (box :width '(px 480) :height '(lh 6) :wrap-mode 'none :overflow 'hidden
+         (text "Fixed content: 0123456789 abcdefghijklmnopqrstuvwxyz\nSecond line."))))))
+
+(defun etaf-ui-resize-test--fresh (buffer view)
+  "Compare BUFFER's painted text and native properties with a fresh mount of VIEW."
+  (let ((fresh (generate-new-buffer " *catalog resize fresh*")))
+    (unwind-protect
+        (let ((actual (with-current-buffer buffer (buffer-string)))
+              (expected (progn (etaf-mount fresh view)
+                               (with-current-buffer fresh (buffer-string)))))
+          (should (equal (substring-no-properties actual) (substring-no-properties expected)))
+          (dotimes (index (length actual))
+            (dolist (property '(display face font-lock-face pointer help-echo mouse-face))
+              (should (equal (get-text-property index property actual)
+                             (get-text-property index property expected))))))
+      (when-let* ((runtime (etaf-runtime-for-buffer fresh))) (etaf-unmount runtime))
+      (kill-buffer fresh))))
+
+(ert-deftest etaf-ui-window-resize-keeps-chrome-and-input ()
+  "A real window resizes with current title, corners, geometry and action targets."
+  (let ((buffer (generate-new-buffer " *catalog retained resize*"))
+        (width (etaf-ref '(px 320) :test #'equal))
+        (height (etaf-ref '(lh 12) :test #'equal)) (clicks 0))
+    (unwind-protect
+        (progn
+          (etaf-mount buffer (etaf-ui-resize-test--view width height
+                              (lambda () (setq clicks (1+ clicks)))))
+          (let* ((runtime (etaf-runtime-for-buffer buffer))
+                 (close (car (cl-find-if
+                              (lambda (entry) (equal (plist-get (cdr entry) :aria-label) "Close"))
+                              (etaf-runtime-host-props-entries runtime)))))
+            (dolist (size '((352 14) (280 10) (440 16) (320 12)))
+              (let ((revision (etaf-runtime-revision runtime)))
+                (etaf-batch
+                  (etaf-set-value width (list 'px (car size)))
+                  (etaf-set-value height (list 'lh (cadr size))))
+                (should (= (1+ revision) (etaf-runtime-flush runtime))))
+              (should (equal (plist-get (etaf-runtime-host-props-for runtime 'window) :width)
+                             (etaf-value width)))
+              (dolist (reference '(title left right top bottom top-left top-right bottom-left bottom-right))
+                (should (etaf-host-ref-position runtime reference)))
+              (etaf-ui-resize-test--fresh
+               buffer (etaf-ui-resize-test--view width height #'ignore))
+              (etaf-dispatch-event runtime close 'press))
+            (should (= clicks 4))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
+
+(ert-deftest etaf-ui-window-resize-example-uses-controlled-handles ()
+  "The real catalog example accepts native gesture phases and restores on quit."
+  (let ((buffer (generate-new-buffer " *catalog resize example*")))
+    (unwind-protect
+        (progn
+          (should (eq buffer (etaf-ui-window-resize-open buffer)))
+          (let ((runtime (etaf-runtime-for-buffer buffer)))
+            (etaf-dispatch-event runtime 'resize-bottom-right 'drag '(:phase start :delta (0 . 0)) t)
+            (etaf-dispatch-event runtime 'resize-bottom-right 'drag '(:phase move :delta (20 . 2)) t)
+            (should (equal (plist-get (etaf-runtime-host-props-for runtime 'resize-window) :width) '(px 380)))
+            (etaf-dispatch-event runtime 'resize-bottom-right 'drag '(:phase cancel :reason quit :delta (20 . 2)) t)
+            (should (equal (plist-get (etaf-runtime-host-props-for runtime 'resize-window) :width) '(px 360)))
+            (should (equal (plist-get (etaf-runtime-host-props-for runtime 'resize-window) :height) '(lh 12)))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
+
+(defconst etaf-ui-resize-lock-test--edges
+  '(left right top bottom top-left top-right bottom-left bottom-right))
+
+(defun etaf-ui-resize-lock-test--run (component modifier ending)
+  "Exercise COMPONENT's handles with MODIFIER and ENDING.
+MODIFIER is a supported symbol, nil, or :default to omit the property.
+ENDING is confirm, cancel or release.  Confirm must use the second press,
+not later motion or release coordinates.  Cancel preserves subsequent input."
+  (let ((last-input-event nil) (last-command-event nil)
+        (buffer (generate-new-buffer " *etaf-ui-resize-lock*"))
+        (refs (mapcar (lambda (edge) (cons edge (intern (format "resize-%s" edge))))
+                      etaf-ui-resize-lock-test--edges))
+        delivered)
+    (unwind-protect
+        (save-window-excursion
+          (set-window-buffer (selected-window) buffer)
+          (etaf-mount
+           buffer
+           (etaf-node
+            'box '(:position relative :width (px 400) :height (lh 20))
+            (list
+             (etaf-node
+              component
+              (append
+               (list :width '(px 260) :height '(lh 12) :resize-refs refs
+                     :on-resize (lambda (edge gesture)
+                                  (push (list edge (plist-get gesture :phase)
+                                              (plist-get gesture :delta)) delivered)))
+               (unless (eq modifier :default) (list :drag-lock-modifier modifier))
+               (when (eq component 'etaf-window) (list :title "Lock test")))
+              (list "Body")))))
+          (with-current-buffer buffer
+            (let ((runtime (etaf-runtime-for-buffer buffer))
+                  (window (selected-window)))
+              (dolist (entry refs)
+                (setq delivered nil)
+                (let* ((position (etaf-host-ref-position runtime (cdr entry)))
+                       (press-kind (if (eq modifier :default) 'S-down-mouse-1 's-down-mouse-1))
+                       (release-kind (if (eq modifier :default) 'S-mouse-1 's-mouse-1))
+                       (start (list window position '(2 . 2) 0))
+                       (release (list window position '(3 . 2) 1))
+                       (motion (list window position '(4 . 3) 2))
+                       (finish (list window position '(5 . 4) 3))
+                       (late (list window position '(6 . 5) 4))
+                       (press (list press-kind start))
+                       (command (key-binding (vector press) nil nil position))
+                       (unread-command-events
+                        (append
+                         (list (list release-kind release))
+                         (pcase ending
+                           ('confirm (list (list 'mouse-movement motion)
+                                           (list 'down-mouse-1 finish)
+                                           (list 'mouse-movement late)
+                                           (list 'mouse-1 late)))
+                           ('cancel (list (list 'mouse-movement motion) 27)))
+                         (list ?x))))
+                  (should position)
+                  (should (commandp command))
+                  (funcall command press)
+                  (should (equal unread-command-events '(?x)))
+                  (should (cl-every (lambda (item) (eq (car item) (car entry))) delivered))
+                  (let ((phases (mapcar #'cadr (reverse delivered))))
+                    (should (equal phases
+                                   (pcase ending
+                                     ('confirm '(start move move end))
+                                     ('cancel '(start move move cancel))
+                                     ('release '(start end))))))
+                  (when (eq ending 'confirm)
+                    (should (equal (caddar delivered) '(3 . 2))))
+                  (when (eq ending 'release)
+                    (should (equal (caddar delivered) '(1 . 0))))
+                  (should (etaf-host-ref-position runtime (cdr entry)))
+                  (should-not (ebox-selector-query-buffer buffer ":active")))))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
+
+(ert-deftest etaf-ui-resize-lock-confirms-every-edge-and-corner ()
+  "Window and standalone panel handles share Ebox's terminal-position contract."
+  (etaf-ui-resize-lock-test--run 'etaf-window :default 'confirm)
+  (etaf-ui-resize-lock-test--run 'etaf-window 'super 'confirm)
+  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel 'super 'confirm))
+
+(ert-deftest etaf-ui-resize-lock-cancels-and-releases-active-targets ()
+  "Escape cancels locked resize once without swallowing the next command."
+  (etaf-ui-resize-lock-test--run 'etaf-window 'super 'cancel)
+  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel 'super 'cancel))
+
+(ert-deftest etaf-ui-resize-lock-nil-keeps-ordinary-release ()
+  "Explicit nil and a standalone panel's default end at the first release."
+  (etaf-ui-resize-lock-test--run 'etaf-window nil 'release)
+  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel nil 'release)
+  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel :default 'release))
+
+(ert-deftest etaf-ui-resize-lock-rejects-invalid-modifier ()
+  "Unsupported modifiers fail at the public Component boundary."
+  (dolist (component '(etaf-window etaf-resizable-panel))
+    (should-error
+     (etaf-render (etaf-node component '(:drag-lock-modifier invalid) nil))
+     :type 'etaf-component-call-error)))
+
+(provide 'etaf-ui-window-tests)
 ;;; etaf-ui-window-tests.el ends here

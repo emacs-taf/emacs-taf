@@ -1,6 +1,6 @@
 # SQLite 后端
 
-ETAF DB 把 Data Source 记录存进 SQLite。它的构造函数显式描述存储——带语义身份与物理 SQL 名的列、一张表、一个数据库文件——`etaf-sqlite-source` 把这份描述接到 Data Source 契约上，让 Data Controller 不写 SQL 就能读写。每次操作打开一条短连接，变更在事务里运行，可选的 v2 能力报告提交确定度。本章定义描述符、初始化与升级、source 与错误条件。[Data Source](data-sources.md)定义 source 实现的契约；[Data Controller](data-controllers.md)与[和解](reconciliation.md)定义消费者与确定度信封。[安装、加载与构建](installation-and-loading.md)讲 Emacs 自身的构建依赖。
+ETAF DB 把 Data Source 记录存进 SQLite。它的构造函数显式描述存储——带语义身份与物理 SQL 名的列、一张表、一个数据库文件——`etaf-sqlite-source` 把这份描述接到 Data Source 契约上，让 Data Controller 不写 SQL 就能读写。每次操作打开一条短连接，变更在事务里运行并报告提交确定度。本章定义描述符、初始化与升级、source 与错误条件。[Data Source](data-sources.md)定义 source 实现的契约；[Data Controller](data-controllers.md)与[和解](reconciliation.md)定义消费者与确定度信封。[安装、加载与构建](installation-and-loading.md)讲 Emacs 自身的构建依赖。
 
 ## 存储模型
 
@@ -80,21 +80,21 @@ ETAF DB 把 Data Source 记录存进 SQLite。它的构造函数显式描述存�
 
 <!-- index: etaf-sqlite-source; 查询; 变更; upsert; 事务; 提交确定度 -->
 
-#### Function: etaf-sqlite-source (database &key mutate-v2)
+#### Function: etaf-sqlite-source (database)
 
 返回由 DATABASE 支撑的 `etaf-data-source`。
 
-**参数。** DATABASE 是数据库描述。MUTATE-V2 非 nil 时追加可选的 `:mutate-v2` 能力。
+**参数。** DATABASE 是数据库描述。
 
 **语义。** 返回的 source 提供 `:load`、`:mutate` 与 `:mutate-batch`；表声明了主键时，把主键作为 `:item-key` 选择身份；provider 名为 `sqlite`。加载接受以语义列 ID 表示的等值 plist 或 alist 查询，为 `:total` 统计匹配行数，按页施加 `LIMIT` 与 `OFFSET`，有主键时按其排序，并把每行转成以语义 ID 为键的 plist。既不是 plist 也不是 alist、或点名表里没有的列的查询抛出 `etaf-sqlite-error`；生成的 SQL 只点名已声明的列，值一律绑定，绝不拼接。
 
-变更操作是 `insert`、`replace`、`update`、`upsert` 与 `delete`。`insert` 写入载荷中出现的字段；`replace` 与 `update` 需要主键与至少一个字段，没有匹配行时抛出；`upsert` 插入该行或更新主键相同的既有行，是让存储与记录对齐的自然方式；`delete` 接受身份值，或含主键的载荷，没有匹配行时不抛出。变更结果携带操作、受影响行数，以及 `insert` 与 `upsert` 的身份。变更需要表的主键。
+变更操作是 `insert`、`replace`、`update`、`upsert` 与 `delete`。`insert` 写入载荷中出现的字段；`replace` 与 `update` 需要主键与至少一个字段，没有匹配行时失败；`upsert` 插入该行或更新主键相同的既有行，是让存储与记录对齐的自然方式；`delete` 接受身份值，或含主键的载荷，没有匹配行时不失败。变更结果携带操作、受影响行数，以及 `insert` 与 `upsert` 的身份。变更需要表的主键。
 
-`:mutate-batch` 在一个事务里应用 `(OPERATION PAYLOAD)` 对列表并按序返回结果：某个操作抛出会让整批回滚并重新抛出，因此不会提交半批。启用 `:mutate-v2` 时，每次变更额外返回提交确定度：`committed` 加不透明 reconciliation token；body 失败且回滚成功时 `rolled-back`；提交、回滚或关闭连接让结果不确定时 `external-unknown`，此时原条件在 `:error`。每次操作使用自己的短连接；Controller 仍拥有响应式状态、发布与生命周期。
+每次单条 `:mutate` 调用都返回提交确定度信封：`committed` 携带 `:result` 与不透明 reconciliation token；body 失败且回滚成功时返回 `rolled-back`；提交、回滚或关闭连接让结果不确定时返回 `external-unknown`，此时原条件在 `:error`。`:mutate-batch` 在一个事务里应用 `(OPERATION PAYLOAD)` 对列表并按序返回结果：某个操作抛出会让整批回滚并重新抛出，因此不会提交半批。每次操作使用自己的短连接；Controller 仍拥有响应式状态、发布与生命周期。
 
 **返回。** 可供 `etaf-data-controller` 使用的 Data source。
 
-**错误。** DATABASE 不是数据库描述时 `error→ wrong-type-argument`；查询或载荷错形、查询列未知、操作不支持、或 `replace`/`update` 没有匹配行时 `error→ etaf-sqlite-error`；表没有主键却尝试变更时 `error→ etaf-sqlite-schema-error`；Emacs 没有 SQLite 支持时 `error→ etaf-sqlite-unavailable`；批量或 v2 变更的提交结果未知时 `error→ etaf-sqlite-commit-unknown`。
+**错误。** DATABASE 不是数据库描述时 `error→ wrong-type-argument`；查询或载荷错形、查询列未知、操作不支持、或 `replace`/`update` 没有匹配行时 `error→ etaf-sqlite-error`；表没有主键却尝试变更时 `error→ etaf-sqlite-schema-error`；Emacs 没有 SQLite 支持时 `error→ etaf-sqlite-unavailable`；批量或单条变更的提交结果未知时 `error→ etaf-sqlite-commit-unknown`。
 
 **示例。** `(etaf-sqlite-source (etaf-sqlite-database "/tmp/notes.sqlite" table))` 是 controller 读写的 source；`(etaf-data-source-load-page source '(:done 0) 1 20)` 读取一页过滤结果。
 

@@ -107,8 +107,8 @@ Use it to embed the reader in your own `etaf-mount' call; prefer
 
 ;;;###autoload
 (defun etaf-manual-reader-session (&optional buffer)
-  "Return the reader session mounted in BUFFER-OR-NAME, or nil.
-BUFFER-OR-NAME defaults to the current buffer.  Every host that mounts
+  "Return the reader session mounted in BUFFER (a buffer or buffer name), or nil.
+BUFFER defaults to the current buffer.  Every host that mounts
 `etaf-manual-reader-view' records its session in the buffer it renders into,
 so the reader's commands and their Host keys find the session they act on.
 A buffer without a mounted reader returns nil."
@@ -433,17 +433,17 @@ reads a name with completion.  A symbol without an entry signals a
     ("p" etaf-manual-reader-previous-command "上一节")
     ("u" etaf-manual-reader-up-command "上一级")
     ("l" etaf-manual-reader-back-command "后退")
-    ("r" etaf-manual-reader-forward-command "前进")
+    ("R" etaf-manual-reader-forward-command "前进")
     ("[" etaf-manual-reader-previous-chapter-command "上一章")
     ("]" etaf-manual-reader-next-chapter-command "下一章")
     ("/" etaf-manual-reader-search-command "搜索")
     ("M-n" etaf-manual-reader-search-next-command "下一处")
     ("M-p" etaf-manual-reader-search-previous-command "上一处")
     ("e" etaf-manual-reader-edit-example-command "编辑示例")
-    ("w" etaf-manual-reader-copy-code-command "复制代码")
+    ("W" etaf-manual-reader-copy-code-command "复制代码")
     ("g" etaf-manual-reader-switch-language-command "中英文切换")
     ("i" etaf-manual-reader-index "跳转")
-    ("t" etaf-manual-reader-toggle-theme-command "外观：亮/随/暗")
+    ("T" etaf-manual-reader-toggle-theme-command "外观：亮/随/暗")
     ("q" etaf-manual-close "退出阅读器"))
   "Reader keys as (KEY COMMAND LABEL).
 The buffer's mode map and the page Host's `:keys' both come from this table,

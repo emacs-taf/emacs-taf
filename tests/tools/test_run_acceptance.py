@@ -97,6 +97,19 @@ class AcceptanceRunnerTests(unittest.TestCase):
         self.assertNotEqual(0, invalid.returncode)
         self.assertIn('must be positive', invalid.stderr)
 
+    def test_auto_discovery_runs_tests_without_cases_list(self):
+        root = self.sandbox(
+            ';;; probe-tests.el --- sandbox -*- lexical-binding: t; -*-\n'
+            '(require \'ert)\n(require \'probe)\n'
+            '(ert-deftest probe-ok-auto () (should t))\n',
+            {'schema': 1, 'load_path': ['.']})
+        result = self.run_runner(root)
+        self.assertEqual(0, result.returncode, self.report(result))
+        self.assertIn('probe-ok-auto', self.report(result))
+        empty = self.sandbox(';;; empty.el -*- lexical-binding: t; -*-\n', {'schema': 1, 'load_path': ['.']})
+        res_empty = self.run_runner(empty)
+        self.assertNotEqual(0, res_empty.returncode)
+
     def test_concurrent_runs_are_serialized_per_checkout(self):
         root = self.sandbox('', manifest(('probe-holds', 'hold the checkout lock while running')))
         marker, release = root / 'held.marker', root / 'release.marker'

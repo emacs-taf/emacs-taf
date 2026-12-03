@@ -207,12 +207,6 @@ Fractional and negative results are preserved.  The caller owns range
 clamping and display rounding.  Invalid VALUE signals `ebox-size-error'."
   (cadr (ebox-size--parse value context)))
 
-(defun ebox-size-dependencies (value)
-  "Return the measurements required by length VALUE in first-use order.
-Possible symbols are percent, viewport-width, viewport-height, ch, and lh.
-Each appears at most once.  Invalid VALUE signals `ebox-size-error'."
-  (caddr (ebox-size--parse value nil)))
-
 (defun ebox-size-quantize (values)
   "Quantize nonnegative VALUES at cumulative display boundaries.
 The returned whole extents preserve the floor of the combined extent instead

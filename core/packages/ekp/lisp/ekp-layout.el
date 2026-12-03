@@ -340,7 +340,7 @@ when non-zero the C module is bypassed automatically."
 
 (cl-defstruct (ekp--policy-interval (:constructor ekp--policy-interval-create))
   "Resolved private policy interval before DP compilation."
-  start end break-policy hyphenation literal-spacing provenance category)
+  start end break-policy category)
 
 (cl-defstruct (ekp-layout-gap (:constructor ekp-layout-gap--create))
   "One planned glue between two source boxes."
@@ -910,9 +910,7 @@ unbreakable and glue-free (the character supplies its own spacing).")
     (when downgraded
       (put-text-property start end 'ekp--downgraded-no-break t string))
     (ekp--policy-interval-create
-     :start start :end end :break-policy policy
-     :hyphenation (if (eq policy 'no-hyphen) 'off nil)
-     :literal-spacing nil :provenance 'token :category category)))
+     :start start :end end :break-policy policy :category category)))
 
 (defun ekp--face-policy-ranges (string)
   "Return automatic inline-face policy ranges in STRING."
@@ -1008,10 +1006,7 @@ TOKEN-INTERVALS, FACE-RANGES, and REGION-RANGES supply policy spans."
   (when downgraded
     (put-text-property start end 'ekp--downgraded-no-break t string))
   (ekp--policy-interval-create
-   :start start :end end :break-policy policy
-   :hyphenation (if (eq policy 'no-hyphen) 'off nil)
-   :literal-spacing (eq provenance 'face)
-   :provenance provenance :category category))
+   :start start :end end :break-policy policy :category category))
 
 (defun ekp--apply-merged-policies
     (string token-intervals face-ranges region-ranges downgraded-ranges)
@@ -1056,16 +1051,12 @@ TOKEN-INTERVALS, FACE-RANGES, and REGION-RANGES supply policy spans."
                          start end 'ekp--hyphenation 'on string)
                         (push (ekp--policy-interval-create
                                :start start :end end
-                               :break-policy region :hyphenation 'on
-                               :literal-spacing nil
-                               :provenance 'region :category nil)
+                               :break-policy region :category nil)
                               region-intervals))
                        ('normal
                         (push (ekp--policy-interval-create
                                :start start :end end
-                               :break-policy region :hyphenation nil
-                               :literal-spacing nil
-                               :provenance 'region :category nil)
+                               :break-policy region :category nil)
                               region-intervals))
                        ('no-hyphen
                         (push (ekp--apply-effective-policy
@@ -1299,27 +1290,6 @@ Positions right after HYPHEN-POSITIONS are forced to `nws'."
         ((eq 'lws type) ekp-lws-max-pixel)
         ((eq 'mws type) ekp-mws-max-pixel)
         ((eq 'cws type) ekp-cws-max-pixel)))
-
-(defun ekp--para-glue-ideal (para type)
-  "Get ideal glue pixel for TYPE using PARA's stored glue params."
-  (let ((params (ekp-para-glue-params para)))
-    (cond ((or (null type) (eq 'nws type)) 0)
-          ((eq 'lws type) (plist-get params :lws-ideal))
-          ((eq 'mws type) (plist-get params :mws-ideal))
-          ((eq 'cws type) (plist-get params :cws-ideal)))))
-
-(defun ekp--para-glue-stretch (para type)
-  "Get stretch amount for TYPE using PARA's stored glue params."
-  (let ((params (ekp-para-glue-params para)))
-    (cond ((or (null type) (eq 'nws type)) 0)
-          ((eq 'lws type) (plist-get params :lws-stretch))
-          ((eq 'mws type) (plist-get params :mws-stretch))
-          ((eq 'cws type) (plist-get params :cws-stretch)))))
-
-(defun ekp--para-glue-max (para type)
-  "Return the maximum glue pixel (ideal + stretch) for TYPE in PARA."
-  (+ (ekp--para-glue-ideal para type)
-     (ekp--para-glue-stretch para type)))
 
 ;;; ============================================================
 ;;; Cache Implementation
@@ -3041,10 +3011,6 @@ If KEY is non-nil, return the value of KEY in the plist."
   "Return the total demerits of the K-P solution for STRING at LINE-PIXEL."
   (ekp-dp-data string line-pixel :cost))
 
-(defun ekp-line-breaks (string line-pixel)
-  "Return the break points of the K-P solution for STRING at LINE-PIXEL."
-  (ekp-dp-data string line-pixel :breaks))
-
 ;;; Line Glue Distribution
 ;; Distributes extra/deficit space across glues (gaps between boxes)
 ;; Priority: latin gaps → mixed gaps → CJK gaps
@@ -3312,13 +3278,6 @@ Reuse COMMON entries from PREVIOUS-LINES when provided."
         (aset line-glues i glue-vector)
         (setq start end)))
     line-glues))
-
-(defun ekp-line-glues (string line-pixel)
-  "Compute glue pixels for each line after breaking STRING at LINE-PIXEL.
-Returns a vector of per-line glue vectors."
-  (let ((para (ekp--get-para string)))
-    (ekp--line-glues-from-data
-     para line-pixel (ekp--dp-cache-para para line-pixel))))
 
 ;;;; Rendering
 
@@ -3609,9 +3568,12 @@ Only property-free, context-stable 1D layouts take this fast path."
     (setf (alist-get property defaults) t)
     (set-default-toplevel-value 'text-property-default-nonsticky defaults)))
 
-;; Text typed next to a marker character must never inherit the
-;; marker: a self-inserted char inheriting `ekp-glue' would be treated
-;; as a synthesized space by the next unjustification and deleted.
+;; The four lossless string markers (`ekp-glue', `ekp-soft-break',
+;; `ekp-soft-hyphen', `ekp-hidden') belong only to strings returned by
+;; `ekp-render-layout-string' / `ekp-pixel-justify' and are never inserted
+;; into or stripped by `ekp-unjustify-region'.  Marking them nonsticky
+;; prevents characters typed next to copied or inserted rendered strings
+;; from inheriting those properties.
 (dolist (prop ekp--layout-marker-properties)
   (ekp--make-text-property-default-nonsticky prop))
 
@@ -3652,8 +3614,9 @@ safe and avoids re-allocating properties for every gap."
 
 (defun ekp--hyphen-for-box (box)
   "Return a hyphen string styled like the end of BOX.
-The `ekp-soft-hyphen' property marks it as synthesized, so
-`ekp-unjustify-region' can strip it structurally."
+The `ekp-soft-hyphen' property marks it as synthesized in strings
+returned by `ekp-render-layout-string' / `ekp-pixel-justify'; it is
+never inserted into or stripped by `ekp-unjustify-region'."
   (let ((props (and (> (length box) 0)
                     (text-properties-at (1- (length box)) box))))
     (apply #'propertize "-" 'ekp-soft-hyphen t props)))
@@ -3742,7 +3705,9 @@ The output is lossless with respect to STRING:
 - original text outside any visible line (paragraph-edge whitespace)
   survives as zero-display `ekp-hidden' text,
 - break hyphens carry `ekp-soft-hyphen'.
-`ekp-unjustify-region' inverts all four structurally."
+These four markers belong only to strings returned by
+`ekp-render-layout-string' / `ekp-pixel-justify' and are never inserted
+into or stripped by `ekp-unjustify-region'."
   (ekp-render-layout-string (ekp-layout-plan string line-pixel)))
 
 (defun ekp--validate-width (line-pixel)

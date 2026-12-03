@@ -28,12 +28,9 @@
 (require 'etaf-ui)
 (require 'etaf-doc)
 
-(declare-function etaf-md--tabs-view "etaf-md-nodes" (env &optional page-view label-fn flush-body))
-(declare-function etaf-md--code-tab-page "etaf-md-nodes" (env page))
 (declare-function etaf-md--child-view "etaf-md-nodes" (env child))
 (declare-function etaf-md--chrome-inset "etaf-md-nodes" (pad-h &optional border-cols))
 (declare-function etaf-md--narrow-by "etaf-md-nodes" (env inset &optional declared-width))
-(declare-function etaf-md--media-card "etaf-md-views" (url alt env &optional declared-kind declared-width declared-height media-opts))
 (declare-function etaf-md--media-picture "etaf-md-views" (url env width height &optional alt))
 (declare-function etaf-md--media-picture-size "etaf-md-views" (url env width height))
 (declare-function etaf-md-qrcode-view "etaf-md-qrcode" (env))
@@ -43,19 +40,6 @@
 ;;; ---------------------------------------------------------------------------
 ;;; Shared pieces
 ;;; ---------------------------------------------------------------------------
-
-(defun etaf-md--component-card (env title description href extra)
-  "Return the card-shaped frame used by the site's cards.
-TITLE and DESCRIPTION become the card's named slots, HREF makes the whole
-card follow the target, and EXTRA is a list of views painted under it."
-  (etaf-view
-    (etaf-card :title title
-               :description description
-               :on-press (when href
-                           (lambda () (etaf-md-follow-link env href)))
-      (expr (when extra
-              (etaf-node 'column (list :width 'stretch :item-gap '(lh 0))
-                         extra))))))
 
 (declare-function etaf-md--open-file "etaf-md-model" (path))
 (declare-function etaf-md--open-media "etaf-md-model" (session kind path))
@@ -83,12 +67,6 @@ here once instead of in every card."
                               session path caption kind loop-p start-position)))
           :open-file #'etaf-md--open-file)))
 
-(defun etaf-md--component-image (src alt env)
-  "Return SRC as a media card with ALT for ENV.
-SRC may be relative to the page; a remote source stays a placeholder that
-opens in the browser, the same fallback the prose image uses."
-  (etaf-md--media-card src alt (etaf-md--component-view-env env)))
-
 (defun etaf-md--component-ink (env key)
   "Return the theme ink for KEY on ENV's page.
 The palette carries the page's own keys; a definition falls back to the same
@@ -97,11 +75,6 @@ in both palettes."
   (let ((palette (etaf-md-env-palette env)))
     (or (etaf-md--palette-value palette key)
         (etaf-md--palette-value palette :ink))))
-
-(defun etaf-md--component-lines (text)
-  "Return TEXT split into lines, or nil when it is blank."
-  (when (and text (not (string-blank-p text)))
-    (split-string text "\n")))
 
 ;;; ---------------------------------------------------------------------------
 ;;; The hero
@@ -195,6 +168,7 @@ in both palettes."
                 :background-color (etaf-md-surface env 'raised)
                 :border (etaf-md--hairline env)
                 :padding (list '(lh 1) (list 'ch etaf-md--image-card-pad-h))
+                :tab-index (when href 0)
                 :pointer (when href 'hand)
                 :on-press (when href
                             (lambda () (etaf-md-follow-link env href)))
@@ -229,6 +203,7 @@ in both palettes."
                 :border (etaf-md--hairline env)
                 :padding '((lh 1) (ch 2))
                 :item-gap '(lh 0)
+                :role 'link :tab-index 0
                 :pointer 'hand
                 :on-press (lambda () (etaf-md-follow-link env href))
           (expr (list (etaf-node 'text (list :font-weight 'bold) (list title))))

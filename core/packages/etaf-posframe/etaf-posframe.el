@@ -23,8 +23,9 @@
 ;;
 ;; Panels are independent: each has its own frame, Runtime and behaviour, and
 ;; several may be open at once.  A panel never changes the selected buffer; with
-;; `:focusable' it can take the keyboard.  It stays until it is closed unless
-;; `:auto-hide' asks it to hide when the user works elsewhere.  A click anywhere
+;; `:focusable' it can take the keyboard.  By default, focusable panels stay
+;; open until closed (`:auto-hide' defaults to nil) while passive panels hide
+;; when the user works elsewhere (`:auto-hide' defaults to t).  A click anywhere
 ;; in a panel raises it above the other panels.
 ;;
 ;; Load this package with (require 'etaf-posframe) after adding this repository,
@@ -69,18 +70,21 @@
 ;;               right one, and a height change reads the same way as `top' or
 ;;               `bottom'.  The panel's own fit to its content is not a resize,
 ;;               so a `nil' panel still shrinks to short content.
-;;   :title      Title-bar text.  Without it the panel has no header line and
-;;               cannot be dragged.
-;;   :draggable  Move the panel by dragging its title bar.  Needs `:title'.
+;;   :title      Title-bar text.  Omitting it omits the header line; with
+;;               `:draggable' t a headerless panel can still be moved by
+;;               dragging its body via `etaf-posframe-drag'.
+;;   :draggable  Move the panel by dragging its title bar, or by dragging its
+;;               body via `etaf-posframe-drag' when `:title' is omitted.
 ;;   :focusable  Let the panel take the keyboard, so its View's `:keys', text
 ;;               inputs and buttons receive input.  Default nil.  Clicking any
 ;;               part of a panel raises it above the other panels either way.
 ;;   :focus-on-open  Select the panel on open, default `:focusable'.  Nil on a
 ;;               focusable panel leaves it unfocused until it is clicked.
-;;   :auto-hide  nil (default) keeps the panel until it is closed; t hides it
-;;               when the user works elsewhere, so a preview disappears as soon
-;;               as the pointer or the keyboard moves on; a number hides it
-;;               after that many seconds.
+;;   :auto-hide  Default t for passive (`:focusable' nil) panels and nil for
+;;               `:focusable' t panels.  nil keeps the panel until it is
+;;               closed; t hides it when the user works elsewhere, so a preview
+;;               disappears as soon as the pointer or keyboard moves on; a
+;;               number hides it after that many seconds.
 ;;   :theme      `auto' (default) follows the Emacs theme; `light' or `dark'
 ;;               pin the panel to that palette; a Theme plist (or a ref) uses
 ;;               that palette as it is.  An application that declares its own
@@ -102,8 +106,9 @@
 ;;               content exceeds the window.  Nil locks the viewport at the top
 ;;               and swallows wheel and scroll commands so fixed popovers never
 ;;               scroll accidentally.
-;;   :on-escape  Optional function called with `(PANEL)' when `ESC' or `C-g'
-;;               runs inside the focused panel instead of hiding it.
+;;   :on-escape  Optional function called with `(PANEL)' when `ESC' runs
+;;               outside any inner modal/dismiss scope instead of hiding it.
+;;               Native `C-g' stays unbound.
 ;;   :on-blur    Optional function called with `(PANEL)' when input focus
 ;;               leaves the panel for another frame.
 ;;   :on-move    Optional function called with `(X Y PANEL)' after the user
@@ -224,7 +229,7 @@
 ;; Function: etaf-posframe-app-prefix ()
 ;;;###autoload (autoload 'etaf-posframe-app-prefix "etaf-posframe" nil t)
 ;; Read one key and open the registered application bound to it.  Bind this once,
-;; for example to (kbd "C-c p"), and every registration's `:key' works without
+;; for example to (kbd "C-c p"), and every registration's `:shortcut' works without
 ;; the caller rebuilding a keymap.  The same prefix carries the panel controls:
 ;; the arrow keys move the panel, `=' and `-' widen or narrow it, `>' and `<'
 ;; heighten or shorten it, and `k' forwards the next key to the panel.  The
@@ -235,17 +240,17 @@
 ;; Function: etaf-posframe-move (direction &optional steps panel)
 ;;;###autoload (autoload 'etaf-posframe-move "etaf-posframe" nil t)
 ;; Move PANEL STEPS cells in DIRECTION (`left', `right', `up' or `down'; STEPS
-;; defaults to 1) and keep that place through later refreshes.  PANEL defaults
-;; to the panel of the selected frame, else the most recent one.  Interactively
-;; it prompts for the direction.  Signals `etaf-posframe-error' when no live
-;; panel is available.
+;; defaults to `etaf-posframe-move-step', 3) and keep that place through later
+;; refreshes.  PANEL defaults to the panel of the selected frame, else the most
+;; recent one.  Interactively it prompts for the direction.  Signals
+;; `etaf-posframe-error' when no live panel is available.
 ;;
 ;; Function: etaf-posframe-resize (axis &optional steps panel)
 ;;;###autoload (autoload 'etaf-posframe-resize "etaf-posframe" nil t)
 ;; Change PANEL's size by STEPS cells along AXIS (`wider', `narrower', `taller'
-;; or `shorter'; STEPS defaults to 1).  The new width and row budget survive
-;; later refreshes because the size becomes the panel's `:fill-height' budget.
-;; PANEL defaults as for `etaf-posframe-move'.
+;; or `shorter'; STEPS defaults to `etaf-posframe-resize-step', 1).  The new
+;; width and row budget survive later refreshes because the size becomes the
+;; panel's `:fill-height' budget.  PANEL defaults as for `etaf-posframe-move'.
 ;;
 ;; Function: etaf-posframe-send-key (&optional panel)
 ;;;###autoload (autoload 'etaf-posframe-send-key "etaf-posframe" nil t)
@@ -259,7 +264,7 @@
 ;; Registered applications as (ID . PLIST) records, in registration order.
 ;;
 ;; Variable: etaf-posframe-app-map
-;; Keymap with one binding per registered `:key', for callers that prefer to
+;; Keymap with one binding per registered `:shortcut', for callers that prefer to
 ;; bind the map itself.
 ;;
 ;; Function: etaf-posframe-panel-frame (panel)
@@ -299,7 +304,11 @@
 ;; Hide the panels while Emacs is not the active application.  A child frame is
 ;; a window of its own, so a window manager that lists windows (macOS Mission
 ;; Control) would offer the panel as a target and clicking it activates Emacs
-;; instead of the application behind it.  Default t.  It applies to graphical
+;; instead of the application behind it.  Hiding is debounced so transient
+;; intra-Emacs focus handoffs between parent and child frames never hide a
+;; panel mid-focus or mid-click.  Defaults to t on macOS and Linux, and nil on
+;; Windows where native `WS_CHILD' frames are clipped to their parent window
+;; and never appear in the taskbar or window switcher.  It applies to graphical
 ;; frames only: a terminal frame is not listed as a window and its panels are
 ;; always visible.
 ;;
@@ -351,9 +360,9 @@
 ;; mount it once per repeat and stall Emacs.
 ;;
 ;; Variable: etaf-posframe-panel-keys
-;; Keymap that is always active while a focusable panel has focus.  It closes
-;; the panel on `q', `ESC' and `C-g' and outranks the View's own keys only for
-;; those three bindings.
+;; Fallback keymap installed into focused panel Runtimes through ETAF's key
+;; layer (default binds `q' to hide the panel when the View does not claim
+;; it).  `ESC' delegates through ETAF's dismiss chain and `C-g' stays native.
 ;;
 ;; Error: etaf-posframe-error
 ;; Signals invalid panel input and unavailable capabilities.

@@ -278,7 +278,7 @@ BENCHMARK_SITES: list[dict[str, str]] = [
         "url": "https://www.v2ex.com/?tab=tech",
         "expect_route": "t1",
     },
-    # Wave 2: Mainstream news media, Chinese popular portals & communities,
+    # Mainstream news media, Chinese popular portals & communities,
     # developer/AI hubs, modern framework docs, search & reference portals.
     {
         "slug": "bbc-news",
@@ -530,13 +530,22 @@ BENCHMARK_SITES: list[dict[str, str]] = [
 
 
 def find_load_paths() -> list[str]:
-    provider_root = PACKAGE_ROOT.parent
+    apps_root = PACKAGE_ROOT.parent
+    core_root = PACKAGE_ROOT.parent.parent / "core" / "packages"
+    if (core_root / "etaf").is_dir():
+        provider_root = core_root
+    elif (apps_root / "etaf" / "etaf.el").is_file():
+        provider_root = apps_root
+    else:
+        provider_root = PACKAGE_ROOT.parent.parent
     paths = [
         PACKAGE_ROOT,
         PACKAGE_ROOT / "lisp",
-        provider_root / "etaf-md",
+        apps_root / "etaf-md",
         provider_root / "etaf",
+        provider_root / "etaf-media",
         provider_root / "etaf-ui",
+        provider_root / "etaf-doc",
         provider_root / "ebox",
         provider_root / "ecss",
         provider_root / "ekp",
@@ -1096,7 +1105,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     if args.urls:
         sites = json.loads(Path(args.urls).read_text(encoding="utf-8"))
 
-    # Fetch missing (or --refresh) snapshots in parallel so 17 sites complete in ~4s.
+    # Fetch missing (or --refresh) snapshots in parallel so the benchmark matrix completes quickly.
     def ensure_snapshot(site: dict[str, str]) -> tuple[str, Path | None, str | None]:
         slug = site["slug"]
         dst = bench_dir / f"{slug}.html"

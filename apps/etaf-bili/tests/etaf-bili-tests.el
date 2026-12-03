@@ -13,6 +13,7 @@
 
 (require 'ert)
 (require 'cl-lib)
+(require 'package)
 (require 'etaf-bili)
 
 (defvar etaf-bili-tests--requests nil
@@ -293,6 +294,29 @@ instead of fetching it again."
         (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
           (etaf-unmount runtime))
         (kill-buffer buffer)))))
+
+(ert-deftest etaf-bili-tests-backend-directory-prefers-checkout-over-elpa ()
+  "Bundled backend lookup prefers the loaded checkout over an older ELPA entry."
+  (let* ((elpa-root (make-temp-file "etaf-bili-elpa-" t))
+         (elpa-backend (expand-file-name "backends/bili" elpa-root))
+         (standard-expr (car (get 'etaf-bili-backend-directory 'standard-value))))
+    (unwind-protect
+        (progn
+          (make-directory elpa-backend t)
+          (let ((package-alist
+                 (list (list 'etaf-bili
+                             (package-desc-create :name 'etaf-bili
+                                                  :version '(0 1 0)
+                                                  :dir elpa-root)))))
+            (let ((resolved (eval standard-expr t)))
+              (should (file-equal-p etaf-bili-backend-directory resolved))
+              (should-not (file-equal-p elpa-backend resolved)))
+            (let ((load-file-name "/tmp/eln-cache/etaf-bili-account.eln")
+                  (buffer-file-name nil))
+              (cl-letf (((symbol-function 'locate-library)
+                         (lambda (&rest _) "/tmp/eln-cache/etaf-bili.eln")))
+                (should (file-equal-p elpa-backend (eval standard-expr t)))))))
+      (delete-directory elpa-root t))))
 
 (provide 'etaf-bili-tests)
 ;;; etaf-bili-tests.el ends here

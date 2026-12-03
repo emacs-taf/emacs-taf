@@ -283,7 +283,7 @@
         (delete-file tmp)))))
 
 (ert-deftest etaf-balatro-open-renders-guide-matrix-themes-and-preserves-mode-line ()
-  "Opening ETAF Balatro preserves mode-line, hides cursor, renders v2 modals and cycles auto/dark/light."
+  "Opening ETAF Balatro preserves mode-line, hides cursor, renders modals and cycles auto/dark/light."
   (let* ((etaf-balatro-records-file nil)
          (etaf-animation-enabled nil)
          (sess (etaf-balatro-new-run :seed 4821 :appearance 'auto :skip-onboarding t))

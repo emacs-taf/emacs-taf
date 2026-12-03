@@ -13,6 +13,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path, PurePosixPath
+import re
+
+ERT_DEFTEST_RE = re.compile(r'^\(ert-deftest\s+([^\s()]+)', re.M)
+ERT_NAME_RE = re.compile(r'[a-zA-Z][a-zA-Z0-9-]+')
 
 LAYERED_CONTAINERS = ("core/packages", "libs", "apps", "games")
 LEGACY_CONTAINER = "packages"
@@ -28,12 +32,6 @@ def load_workspace(root: Path) -> dict:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
-
-
-def is_layered_layout(root: Path) -> bool:
-    """Return True when ROOT uses the layered core/packages + apps + games layout."""
-    root = Path(root)
-    return any((root / rel).is_dir() for rel in LAYERED_CONTAINERS)
 
 
 def package_containers(root: Path) -> list[Path]:
@@ -195,6 +193,80 @@ def all_package_relpaths(root: Path) -> list[str]:
     """Return sorted POSIX relative paths of all packages under ROOT."""
     root = Path(root).resolve()
     return [p.resolve().relative_to(root).as_posix() for p in package_dirs(root).values()]
+
+
+def discover_acceptance_tests(pkg_root: Path) -> tuple[list[str], list[str]]:
+    """Scan tests/**/*.el (excluding fixtures/) for `(ert-deftest ...)` declarations.
+
+    Returns (rel_files, test_names) in deterministic sorted file order.
+    """
+    pkg_root = Path(pkg_root)
+    tests_dir = pkg_root / "tests"
+    if not tests_dir.is_dir():
+        return [], []
+    files: list[str] = []
+    names: list[str] = []
+    for source in sorted(tests_dir.rglob("*.el")):
+        if "fixtures" in source.relative_to(tests_dir).parts:
+            continue
+        found = ERT_DEFTEST_RE.findall(source.read_text(encoding="utf-8"))
+        if found:
+            files.append(source.relative_to(pkg_root).as_posix())
+            names.extend(found)
+    return files, names
+
+
+def load_acceptance_manifest(pkg_root: Path) -> tuple[dict, list[str], list[str]]:
+    """Load tests/acceptance.json under PKG_ROOT and return (manifest, files, names).
+
+    When `cases` is omitted, scenarios are auto-discovered from `tests/**/*.el`
+    (excluding `tests/fixtures/`). Explicit `cases` lists remain supported and
+    validated when present.
+    """
+    pkg_root = Path(pkg_root)
+    manifest_path = pkg_root / "tests/acceptance.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Missing acceptance manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("Acceptance manifest must be a JSON object")
+    support = manifest.get("support", [])
+    if not isinstance(support, list) or not all(isinstance(s, str) for s in support):
+        raise ValueError("Acceptance support must be a list of file paths")
+    for rel in support:
+        if not (pkg_root / rel).is_file():
+            raise ValueError(f"Missing acceptance support file: {rel}")
+    if "cases" in manifest:
+        cases = manifest["cases"]
+        if not isinstance(cases, list) or not cases:
+            raise ValueError("Acceptance cases must be nonempty and uniquely named")
+        names: list[str] = []
+        case_files: list[str] = []
+        for case in cases:
+            if not isinstance(case, dict):
+                raise ValueError("Each acceptance case must be an object")
+            name = case.get("name", "")
+            if not isinstance(name, str) or not ERT_NAME_RE.fullmatch(name) or not case.get("purpose"):
+                raise ValueError("Each case needs an ERT name and observable acceptance purpose")
+            rel = case.get("file", "")
+            if not isinstance(rel, str) or not (pkg_root / rel).is_file():
+                raise ValueError(f"Missing acceptance source: {rel}")
+            names.append(name)
+            case_files.append(rel)
+        if len(set(names)) != len(names):
+            raise ValueError("Acceptance cases must be nonempty and uniquely named")
+        files = list(dict.fromkeys(support + case_files))
+    else:
+        disc_files, names = discover_acceptance_tests(pkg_root)
+        if not names:
+            raise ValueError("Acceptance discovery found no ert-deftest scenarios under tests/")
+        if len(set(names)) != len(names):
+            raise ValueError("Discovered ERT test names must be unique")
+        for name in names:
+            if not ERT_NAME_RE.fullmatch(name):
+                raise ValueError(f"Invalid ERT test name: {name!r}")
+        files = list(dict.fromkeys(support + disc_files))
+    return manifest, files, names
 
 
 def main() -> int:

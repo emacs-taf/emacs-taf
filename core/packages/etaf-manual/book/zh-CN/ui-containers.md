@@ -18,11 +18,11 @@
 
 <!-- index: etaf-panel; header slot; titled region -->
 
-#### Component: etaf-panel (&key title variant)
+#### Component: etaf-panel (&key title variant region-id region-key)
 
 渲染一个带标题、具名 header 与 default slot 的面板。
 
-**参数。** TITLE 是可选字符串，渲染为 strong label；nil 则不渲染标题。VARIANT 是选择呈现的符号：`default`（默认）保留背景与边框，`flat` 去掉两者但保留内边距，其它符号追加到表面的类名。default slot 装面板正文，`header` slot 装调用方组合的头部内容。
+**参数。** TITLE 是可选字符串，渲染为 strong label；nil 则不渲染标题。VARIANT 是选择呈现的符号：`default`（默认）保留背景与边框，`flat` 去掉两者但保留内边距，其它符号追加到表面的类名。REGION-ID 与 REGION-KEY 可选地把面板标题绑定到已声明的 `:region`，在 TITLE 旁绘制 `etaf-region-badge`，并在该区域激活时按 `:ui-region-active-border` / `:ui-region-flash-border` 切换边框色。default slot 装面板正文，`header` slot 装调用方组合的头部内容。
 
 **语义。** 表面是一个 column，上下各一行、左右各两列的内边距，子项之间一行间隙。内容顺序是标题、`header` slot、`default` slot。命名普通 Host 属性的未识别 prop 会落到表面的根 Host——例如 `:color` 覆盖面板正文前景——而既不是已声明 prop、也不是受支持 Host 属性的名字会被拒绝。
 

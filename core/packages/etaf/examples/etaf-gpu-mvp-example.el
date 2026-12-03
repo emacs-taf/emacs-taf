@@ -10,7 +10,7 @@
 ;; exact same View definition.
 ;;
 ;; Run:
-;;   M-x etaf-gpu-mvp-open       ;; GPU renderer (Metal SDF + CoreText + ImageIO)
+;;   M-x etaf-gpu-mvp-open       ;; GPU renderer (Native GPU SDF + Native Text + Native Image)
 ;;   M-x etaf-gpu-mvp-open-text  ;; Same View with classic Emacs text renderer
 
 ;;; Code:
@@ -32,10 +32,10 @@
 
 (defconst etaf-gpu-mvp--initial-tasks
   '(("⚡ 增量场景树 Delta RPC"       "O(1) 单节点属性更新，跳过 buffer 文本写入" "DONE")
-    ("🔤 CoreText 统一排版测量"      "中英文 + Bold + Italic + Color Emoji 像素对齐" "DONE")
-    ("🖼️ ImageIO 原生高清图像"       "绕过 1 行 SVG 切片，GPU 原生圆角采样" "DONE")
+    ("🔤 平台原生统一排版测量"       "中英文 + Bold + Italic + Color Emoji 像素对齐" "DONE")
+    ("🖼️ 平台原生高清图像解码"       "绕过 1 行 SVG 切片，GPU 原生圆角采样" "DONE")
     ("🌗 SDF 柔和投影与渐变"         "解析高斯阴影 + 线性渐变零额外 Pass" "DONE")
-    ("🖱️ 像素命中与系统手型光标"     "跨分屏点击自动激活窗口 + NSCursor 切换" "DONE")
+    ("🖱️ 像素命中与系统手型光标"     "跨分屏点击自动激活窗口 + 原生光标切换" "DONE")
     ("📜 裁剪容器 O(1) 滚动"         "仅改 Group ty 偏移，不重排子项" "DONE")
     ("⌨️ Tab 焦点环与原生键盘"       "保留 Emacs 键位与 Ebox 焦点导航" "DONE")
     ("🧩 零 egfx 依赖纯 ETAF 视图"   "同一套 View 无缝切换 :renderer gpu / text" "DONE")
@@ -136,7 +136,7 @@
      (box :font-weight 'bold :color "#ffffff"
           (text "🚀 ETAF × EGFX 深度融合 MVP"))
      (box :font-style 'italic :color "#cbd5e1"
-          (text "Pure ETAF View · Metal SDF + CoreText Atlas · 零底层 egfx 代码")))
+          (text "Pure ETAF View · Native GPU SDF + Native Text Atlas · 零底层 egfx 代码")))
     (column
      :cross-align 'end
      (box :padding '((lh 0) (px 10))
@@ -216,7 +216,7 @@
                      (etaf-set-value dimmed nil)
                      (etaf-set-value lifted nil))
          (text "🔄 Reset")))
-   ;; ── 3-Column KPI Grid (Shadows + Left Accent Bar + Opacity/Transform + ImageIO) ──
+   ;; ── 3-Column KPI Grid (Shadows + Left Accent Bar + Opacity/Transform + Native Image) ──
    (grid
     :grid-template-columns '((fr 1) (fr 1) (fr 1))
     :column-gap '(px 14)
@@ -256,7 +256,7 @@
                               (if (etaf-value lifted) "1.02" "1.00")))))
      (box :color "#38bdf8" :text-decoration-line 'underline
           (text "粗体 / 斜体 / 下划线 / 🔥🧩✨")))
-    ;; Card 3: Native Retina ImageIO (No 1-row SVG Slicing)
+    ;; Card 3: Native High-DPI Image Decoding (No 1-row SVG Slicing)
     (column
      :padding '((lh 1) (px 14))
      :border-radius '(px 10)
@@ -264,7 +264,7 @@
      :background-color "#131c31"
      :border "#1e293b"
      :box-shadow '(:x 0 :y 6 :blur 16 :color "#00000055")
-     (box :font-weight 'bold :color "#f8fafc" (text "🖼️ Native Retina ImageIO"))
+     (box :font-weight 'bold :color "#f8fafc" (text "🖼️ Native High-DPI Image"))
      (when sample-img
        (box :border-radius '(px 6) :overflow 'hidden
             (image :src sample-img :columns 26 :rows 6)))))

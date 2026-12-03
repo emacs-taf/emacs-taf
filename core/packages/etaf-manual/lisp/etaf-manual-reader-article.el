@@ -7,7 +7,7 @@
 ;; The article layer of the manual reader.  It splits a chapter document into
 ;; section units, turns definition entries into cards and runnable examples
 ;; into interactive viewers, and renders everything else through the shared
-;; `etaf-ui' markdown renderer.  The example viewer is the document's
+;; `etaf-doc' markdown renderer.  The example viewer is the document's
 ;; self-explaining surface: source, live preview and side-by-side modes in one
 ;; card, with the preview being the real, interactive ETAF View the example
 ;; builds.

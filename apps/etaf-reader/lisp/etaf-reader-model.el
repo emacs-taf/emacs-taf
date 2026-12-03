@@ -846,11 +846,6 @@ An open dialog or toolbar instead receives an ordinary publication."
     (etaf-reader--write session :toolbar nil))
   nil)
 
-(defun etaf-reader-selection-active (session)
-  "Return non-nil when SESSION has an active selection or cursor."
-  (or (etaf-reader--read session :selection)
-      (etaf-reader--read session :cursor)))
-
 (defun etaf-reader-begin-selection (session line char)
   "Start a selection at LINE and CHAR."
   (let ((offset (etaf-reader--offset-at session line char)))
@@ -991,13 +986,6 @@ KIND is `highlight', `underline', `wavy' or `note'."
       (etaf-reader--write session :toolbar nil))
     (etaf-reader-message session "已删除标注")
     nil))
-
-(defun etaf-reader-annotation-at-offset (session offset)
-  "Return the annotation covering OFFSET in the current chapter, or nil."
-  (seq-find (lambda (row)
-              (and (<= (or (plist-get row :start) 0) offset)
-                   (< offset (or (plist-get row :end) 0))))
-            (etaf-reader--read session :annotations)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Search

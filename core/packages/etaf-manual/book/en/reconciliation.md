@@ -22,9 +22,9 @@ The three certainties answer one question: does the provider know what happened 
 
 | `:certainty` | Meaning |
 | --- | --- |
-| `committed` | The write took effect. A v1 callback's normal return means this; a v2 outcome states it explicitly |
+| `committed` | The write took effect. A plain `:mutate` return means this; a certainty outcome states it explicitly |
 | `rolled-back` | The provider explicitly reports that the write did not take effect |
-| `external-unknown` | The outcome cannot be determined: a rejection, cancellation, timeout or unclassified v2 result |
+| `external-unknown` | The outcome cannot be determined: a rejection, cancellation, timeout or unclassified outcome envelope |
 
 A committed write starts one reconciliation load of the current query and page. The outcome envelope is updated with the settled token; a rejected, cancelled or timed-out write is published as a failure, and its certainty stays `external-unknown` unless the provider had already reported a committed result.
 
@@ -76,7 +76,7 @@ Reload a committed mutation without replaying its source mutation.
 
 <!-- index: recovery; cancelled write; timeout; rollback -->
 
-A rejection, a cancellation, a timeout and an unclassified v2 result all leave the write's effect undetermined, and none of them certifies a rollback: the provider may have committed the write before the answer was lost. The safe recovery is a read, not a replay — reload the page or retry reconciliation for a committed write — and the application decides when that read is worth doing. Only the provider's explicit `rolled-back` outcome means the write did not take effect. Cancelling the refresh that follows a committed write never changes that known result, and a cancelled write stays `external-unknown`.
+A rejection, a cancellation, a timeout and an unclassified outcome envelope all leave the write's effect undetermined, and none of them certifies a rollback: the provider may have committed the write before the answer was lost. The safe recovery is a read, not a replay — reload the page or retry reconciliation for a committed write — and the application decides when that read is worth doing. Only the provider's explicit `rolled-back` outcome means the write did not take effect. Cancelling the refresh that follows a committed write never changes that known result, and a cancelled write stays `external-unknown`.
 
 | Failure | What remains |
 | --- | --- |

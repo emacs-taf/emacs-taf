@@ -136,27 +136,27 @@
 
 **语义。** 标题表面在保留 Host 属性里读取活动或非活动键，因此焦点变化只重绘标题色而不重渲染标题栏。
 
-#### Component: etaf-edge-panel (&key title status variant focus width ref)
+#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref region-id region-key)
 
 画一块面板，TITLE 落在面板的上边线上。
 
-**参数。** STATUS 给定时画在同一条线的右端；VARIANT 默认 `default`，`flat` 去掉表面只留边线；FOCUS 让边线与标题取强调色；WIDTH 与 REF 是常规参数。
+**参数。** TITLE 是可选字符串，画在首行边线上（默认 nil）；STATUS 给定时画在同一条线的右端；VARIANT 默认 `default`，`flat` 去掉表面只留边线；FOCUS 为可选布尔值，用强调色绘制边线；ACCENT 是可选颜色字符串，用同一种颜色绘制边线与标题（默认 nil）；BACKGROUND 是可选颜色字符串，在 `:variant` 不是 `flat` 时覆盖面板底色（默认 nil）；WIDTH 为 Host 长度（默认 `stretch`）；MARGIN-TOP 为可选 Host 长度，设置面板上方的外边距（默认 nil）；REF 为可选 Host 引用（默认 nil）；REGION-ID 与 REGION-KEY 可选地把顶边线绑定到已声明的 `:region`，渲染响应式大区角标并在区域激活或脉冲时高亮边线。
 
 **返回。** 一个 ETAF Component。
 
-**语义。** 标题占的是边线本身的那一格，所以面板既报了名字又没多占一行；状态也挤在同一行右端，信息密度比带独立标题栏的面板高。
+**语义。** 标题占的是边线本身的那一格，所以面板既报了名字又没多占一行；状态也挤在同一行右端，信息密度比带独立标题栏的面板高。default slot 作为正文放在标题行下方。
 
 **参见。** `etaf-edge-tabs`、`etaf-underline-field`、`etaf-window`。
 
-#### Component: etaf-edge-tabs (&key items active on-change width ref)
+#### Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
 
 把 ITEMS 画成嵌在面板上边线里的标签。
 
-**参数。** ITEMS 是 plist 列表，每个含唯一的 `:key` 与非空 `:label`；ACTIVE 是选中的 key，也可以是 ref；ON-CHANGE 接收被按下标签的 key；WIDTH 与 REF 是常规参数。
+**参数。** ITEMS 是 plist 列表，每项含唯一的 `:key` 与字符串 `:label`；ACTIVE 是必需的选中 key，须存在于 ITEMS 中；ON-CHANGE 是 `(key)` 函数，在标签被按下或激活时调用；ACCENT 是可选颜色字符串，覆盖边框线与活动标签的填充色（默认 nil）；WIDTH 为 Host 长度（默认 `stretch`）；MARGIN-TOP 为可选 Host 长度，设置面板上方的外边距（默认 nil）；REF 为可选 Host 引用（默认 nil）。
 
 **返回。** 一个 ETAF Component。
 
-**语义。** 边线横穿整个标签行，标签因此坐在面板边缘而不是上方的一条横条里。选中的标签取强调墨色与加粗字重，其余保持次要；边线不为标签断开，所以整块看起来仍是一个框。
+**语义。** 边线横穿整个标签行，标签因此坐在面板边缘而不是上方的一条横条里，default slot 作为正文放在下方。选中的标签使用强调色填充、高可读字色与加粗字重，其余保持次要；边线不为标签断开，所以整块看起来仍是一个框。
 
 **参见。** `etaf-edge-panel`、`etaf-tabs`。
 

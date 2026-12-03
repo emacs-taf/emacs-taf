@@ -14,14 +14,19 @@ owns presentation and interaction.
 | `etaf-ncm-service.el` | The backend client: request translation to backend commands, child processes, timeouts, cookie injection, reply decoding, queue state reading, LRC parsing. |
 | `etaf-ncm-cache.el` | The SQLite media cache built on ETAF DB: lyric text and cover file index keyed by song id, opened beside the library snapshot and failing open. |
 | `etaf-ncm-model.el` | One session: reactive sources, library loading, search, every playback and queue action, selection and paging, status polling, dispose. |
-| `etaf-ncm-views.el` | Pure presentational Components: sidebar, header, list, lyrics, queue, aside, player bar. They receive values and callbacks only. |
+| `etaf-ncm-egfx.el` | Optional 60 FPS GPU audio spectrum visualizer via `etaf-canvas` and `egfx`, falling back to Unicode eighth-block bars when GPU layers are unavailable. |
+| `etaf-ncm-hero.el` | Synchronous ffmpeg backdrop builder and average-colour sampler for the full-page now-playing view, cached under `etaf-ncm-state-directory`. |
+| `etaf-ncm-meter.el` | Optional ffmpeg audio decoder and Goertzel frequency-band meter driving the now-playing spectrum from the live playing source. |
+| `etaf-ncm-views.el` | Pure presentational Components: sidebar, header, list, lyrics, queue, aside, player bar, now-playing view. They receive values and callbacks only. |
 | `etaf-ncm-app.el` | The `etaf-ncm-app` Component (session lifecycle, theme provision, the only place that reads reactive sources), its keymap, its commands and the buffer entry points. |
 | `etaf-ncm.el` | The package entry: public API Commentary, `load-path` bootstrap for `lisp/`, requires and `provide`. |
 
 Dependency direction is one way: `theme` ← `layout` ← `model` ← `views` ←
-`app`, with `model` also using `cache` (which depends only on ETAF DB). A
-lower layer never calls into a higher one, and only `app` knows about buffers,
-windows and keymaps.
+`app`. Side helpers keep narrow dependencies: `model` uses `service` and
+`cache` (which depends only on ETAF DB), `views` uses `egfx`, and `app` uses
+`service`, `hero` (on `service`), and `meter` (standalone). A lower layer
+never calls into a higher one, and only `app` knows about buffers, windows
+and keymaps.
 
 ## Data flow
 
@@ -116,10 +121,10 @@ model and is expressed by the view:
   so the footer labels and the account row read their sources inside the text
   expression itself. Every pane switch goes through `etaf-ncm-show-pane`.
 - The type scale has two sizes: the frame default for anything a reader acts
-  on, and `etaf-ncm-font-meta` (15 reference pixels, about 11 pt on a 14 pt
-  frame) for subtitles, counters, hints and credits. Emphasis is weight, never
-  a larger size, so wording cannot change a fixed row height; a short frame
-  drops whole lines (the subtitle, the hint) instead.
+  on, and `etaf-ncm-font-meta` (a `0.94` multiple of the body font size) for
+  subtitles, counters, hints and credits. Emphasis is weight, never a larger
+  size, so wording cannot change a fixed row height; a short frame drops whole
+  lines (the subtitle, the hint) instead.
 - A session without a mount (headless) keeps the `wide` defaults, which keeps
   scripted and test sessions independent of any window.
 
@@ -337,9 +342,10 @@ timeout, and unmounting deletes the processes.
 - `row`/`column` are flow containers; participation properties
   (`:flex-grow`, `:flex-basis`) require a flex or grid parent, and `:flex-basis`
   units follow the parent's main axis (lh/vh/% in a column, px/ch in a row).
-- Song rows use a grid so columns align; the list is paginated to the window
-  instead of scrolled, because Ebox has no programmatic scroll API and every row
-  must stay reachable by keyboard.
+- Song rows use a grid so columns align; the list mounts inside a native
+  `:overflow 'scroll` canvas (`ncm-list-scroll`) so Ebox scrolls loaded rows
+  continuously on wheel or trackpad gestures while keyboard navigation reveals
+  the selected row automatically.
 - Progress and volume keep the played fraction as a percentage width on the
   fill overlay, so the bar never rounds the ratio to a count of blocks and a
   retained update can replace it without a layout pass.

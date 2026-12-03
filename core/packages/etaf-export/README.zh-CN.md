@@ -30,7 +30,7 @@
 - `M-x etaf-export-pdf`：导出当前页面为矢量 PDF。
 - `M-x etaf-export-svg`：导出当前页面为矢量 SVG 文件。
 
-开启 `etaf-ext-mode` 后，也可在 ETAF 页面内通过 `M-x etaf-ext-command-palette` 模糊搜索，或通过可配置的 `etaf-ext` 两级命令分发器（`etaf-ext-dispatch`，默认前缀 `etaf-ext-key-prefix` 为 `C-c C-e`，本扩展默认建议字母 `x`，子键 `x` / `p` / `s`）调用；前缀与直达快捷键均可在 `M-x etaf-ext-manage` 或经 `etaf-ext-set-key` 自由修改或关闭。
+开启 `etaf-ext-mode` 后，也可在 ETAF 页面内通过 `M-x etaf-palette` 模糊搜索，或通过可配置的 `etaf-ext` 两级命令分发器（`etaf-ext-dispatch`，默认前缀 `etaf-ext-key-prefix` 为 `C-c C-e`，本扩展默认建议字母 `x`，子键 `x` / `p` / `s`）调用；前缀与直达快捷键均可在 `M-x etaf-ext-manage` 或经 `etaf-ext-set-key` 自由修改或关闭。
 
 ## 文档与验收
 

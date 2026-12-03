@@ -10,6 +10,7 @@
 ;;; Code:
 
 (require 'etaf-ui-basic)
+(require 'etaf-ui-cues)
 
 (defun etaf-ui--navigation-items (items component)
   "Validate navigation ITEMS for COMPONENT and return them unchanged.
@@ -37,12 +38,14 @@ optional symbol `:ref' a caller can address the tab control by."
     items))
 
 (etaf-define-component etaf-tabs
-    (&key items active on-change (variant 'underline) (framed t))
+    (&key items active on-change (variant 'underline) (framed t) numbered)
   "Render controlled navigation TABS.
 ITEMS are plists with unique scalar :key and nonempty string :label; an
 optional scalar :count renders after the label in the muted token color, and
 an optional symbol :ref lets a caller address the tab control by name.
 ACTIVE may be a value or ref; ON-CHANGE receives the selected key.
+NUMBERED non-nil opts each tab into active-region `1'..`9' reuse with a
+constant-width number gutter.
 
 The default strip is one segmented bar: every tab carries the same hairline
 frame, the chosen tab is filled with the panel surface, and its label uses
@@ -69,6 +72,8 @@ consumed instead of wrapping or ringing."
                      "a function" 'etaf-tabs)
     (etaf-check-prop :framed framed (booleanp framed)
                      "a boolean" 'etaf-tabs)
+    (etaf-check-prop :numbered numbered (booleanp numbered)
+                     "a boolean" 'etaf-tabs)
     (etaf-node 'row
                (list :class (format "etaf-tabs %s" variant) :role 'tablist
                      :focus-group 'horizontal
@@ -79,6 +84,9 @@ consumed instead of wrapping or ringing."
                 (label (plist-get item :label))
                 (count (plist-get item :count))
                 (selected (equal key active))
+                (tab-ref (or (plist-get item :ref)
+                             (when numbered
+                               (intern (format "etaf-tab-%s" key)))))
                 (content (when count
                            (etaf-view
                             (row :item-gap '(ch 0)
@@ -119,23 +127,37 @@ consumed instead of wrapping or ringing."
                                              (format "%s %s" label count)
                                            label)
                              :on-press (lambda () (funcall on-change key)))
-                       (when (plist-get item :ref)
-                         (list :ref (plist-get item :ref))))
+                       (when tab-ref
+                         (list :ref tab-ref))
+                       (when numbered
+                         (list :number-item t)))
                       ;; A tab paints its own label: the box is the control
                       ;; the pointer and the keyboard address, and the text
                       ;; inside it is what the reader sees.
-                      (if count
-                          (list content)
-                        (list (etaf-node 'text nil
-                                         (list (concat " " label " "))))))))
+                      (if numbered
+                          (list
+                           (etaf-node
+                            'row (list :item-gap '(ch 0)
+                                       :padding '((lh 0) (ch 1)))
+                            (list
+                             (etaf-node 'etaf-number-gutter
+                                        (list :ref tab-ref :width 2) nil)
+                             (if count
+                                 content
+                               (etaf-node 'text nil (list label))))))
+                        (if count
+                            (list content)
+                          (list (etaf-node 'text nil
+                                           (list (concat " " label " ")))))))))
        items))))
 
 (etaf-define-component etaf-accordion
-    (&key items open on-toggle (multiple t))
+    (&key items open on-toggle (multiple t) numbered)
   "Render disclosure ITEMS controlled by OPEN keys.
 Each item has :key, :label and :content. Content may be a string or a
 zero-argument function returning a View. MULTIPLE permits more than one open
 section; ON-TOGGLE receives the next list of keys.
+NUMBERED non-nil opts each section header into active-region `1'..`9' reuse.
 
 The headers share one bordered panel: each title is a compact full-width row
 tinted with the panel surface and crisp primary ink, separated from its open
@@ -144,6 +166,7 @@ body and neighbouring rows by consistent hairlines."
   (progn
     (etaf-ui--navigation-items items 'etaf-accordion)
     (etaf-check-prop :multiple multiple (booleanp multiple) "a boolean" 'etaf-accordion)
+    (etaf-check-prop :numbered numbered (booleanp numbered) "a boolean" 'etaf-accordion)
     (etaf-check-prop :on-toggle on-toggle (functionp on-toggle)
                      "a function" 'etaf-accordion))
   :render
@@ -219,8 +242,13 @@ body and neighbouring rows by consistent hairlines."
                                           (if multiple
                                               (cons key (copy-sequence open))
                                             (list key))))))
-                       (when-let* ((ref (plist-get item :ref)))
-                         (list :ref ref)))
+                       (let ((acc-ref (or (plist-get item :ref)
+                                          (when numbered
+                                            (intern (format "etaf-acc-%s" key))))))
+                         (when acc-ref
+                           (list :ref acc-ref)))
+                       (when numbered
+                         (list :number-item t)))
                       nil)
            (when has-body
              (etaf-node
@@ -262,13 +290,6 @@ ON-SELECT, when supplied, receives the zero-based item index."
                             (unless (= index (1- (length items)))
                               (etaf-node 'etaf-label
                                          (list :text "/" :variant 'muted) nil)))))))
-
-(defun etaf-ui--navigation-neighbor (items key step)
-  "Return the KEY before or after the one matching KEY in ITEMS by STEP."
-  (let* ((keys (mapcar (lambda (item) (plist-get item :key)) items))
-         (position (or (cl-position key keys :test #'equal) 0))
-         (count (length keys)))
-    (nth (mod (+ position step) count) keys)))
 
 (defun etaf-ui--steps-marker (list-style index)
   "Return the step marker LIST-STYLE draws at INDEX."
@@ -341,12 +362,13 @@ follows the order instead of re-reading the numbers."
 (etaf-define-component etaf-steps
     (&key items current on-change (orientation 'horizontal)
           (start 1) (list-style 'decimal))
-  "Render ordered STEPS with a caller-owned CURRENT key.
-HORIZONTAL (the default) is a stepper strip of buttons and needs CURRENT.
-VERTICAL lays one step per row: a marker picked by LIST-STYLE (starting at
-START), the label, and the step's optional :content, which may be a string or
-a zero-argument function returning a View.  A vertical list is static, so
-CURRENT and ON-CHANGE only decide the marker's emphasis."
+  "Render ordered STEPS horizontally or as a static vertical list.
+HORIZONTAL (the default) is a stepper strip of buttons and requires CURRENT
+(and optionally calls ON-CHANGE).  VERTICAL lays one step per row as a static
+numbered or bulleted list: a marker picked by LIST-STYLE (starting at START),
+the label, and the step's optional :content, which may be a string or a
+zero-argument function returning a View; vertical orientation ignores CURRENT
+and ON-CHANGE."
   :validate
   (progn
     (etaf-ui--navigation-items items 'etaf-steps)

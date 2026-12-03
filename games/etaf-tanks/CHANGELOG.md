@@ -2,9 +2,28 @@
 
 ## Unreleased
 
+## [0.2.16] - 2026-12-03
+
+### Added
+
+- Stream native Godot battlefield frames directly to `egfx` GPU surfaces at 60 FPS
+  by default (`etaf-tanks-frame-rate` `auto`), with raw RGBA8 publishing and
+  fallback to PNG strips and text grids.
+- Route display selection through the 4-tier capability pipeline (GPU, Kitty /
+  Ghostty / iTerm2 3.6+ pixel stream, PNG strips, and text grid).
+
+## [0.2.15] - 2026-11-28
+
 ### Changed
 
-- Reissued as 0.2.11 after package-loading and workspace updates since 0.2.10.
+- Migrate `etaf-tanks` theme and appearance tokens to `etaf-ui-host-theme`.
+
+## [0.2.11] - 2026-11-22
+
+### Changed
+
+- Reissued after package-loading and workspace updates since 0.2.10 (followed by
+  workspace layout and archive maintenance releases through 0.2.14).
 
 ## [0.2.10] - 2026-10-27
 
@@ -34,24 +53,11 @@
 
 ## [0.2.4] - 2026-10-20
 
-### Fixed
-
-- An embedded battle now renders one battle once in its host window and pauses
-  when keyboard focus leaves it.
-- Each keyboard shortcut is labelled with the key it actually uses.
-
-
 ### Added
 
 - `etaf-tanks-doctor` reports whether GameKit's local Godot runtime exists, so
   `M-x etaf-install` shows the missing prerequisite with its one build command
   instead of failing when a battle starts.
-
-### Fixed
-
-- The package entry now puts `lisp/` on `load-path` while the byte compiler
-  runs, so an archive installation compiles every module. The directory comes
-  from the file being compiled, not from the script that started the install.
 
 ### Changed
 
@@ -60,3 +66,12 @@
   notes. Escape exits search editing before closing; clicking the backdrop
   also closes help and restores focus. Every entry pauses a running battle,
   and closing never resumes it automatically.
+
+### Fixed
+
+- An embedded battle now renders one battle once in its host window and pauses
+  when keyboard focus leaves it.
+- Each keyboard shortcut is labelled with the key it actually uses.
+- The package entry now puts `lisp/` on `load-path` while the byte compiler
+  runs, so an archive installation compiles every module. The directory comes
+  from the file being compiled, not from the script that started the install.

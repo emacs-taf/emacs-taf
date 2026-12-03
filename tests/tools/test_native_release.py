@@ -44,7 +44,7 @@ class NativeReleaseTests(unittest.TestCase):
         import sys
         sys.path.insert(0, str(ROOT / "scripts"))
         import workspace_layout
-        for pkg in ("egfx", "egfx-browser", "etaf-doc", "etaf-media", "ekp"):
+        for pkg in ("etaf-doc", "etaf-media", "ekp"):
             self.assertTrue((workspace_layout.package_path(ROOT, pkg) / "native" / "manifest.json").is_file(), pkg)
 
     def test_validate_manifest_rejects_non_https_bad_sha_and_unsafe_filenames(self):
@@ -273,8 +273,7 @@ class NativeReleaseTests(unittest.TestCase):
                 calls.append((list(cmd), dict(env or {})))
                 if cmd[0] == "make":
                     work = Path(cmd[2])
-                    mod = "egfx-core.dll" if "egfx" in str(work) else "ekp.dll"
-                    (work / mod).write_bytes(b"dll-bytes")
+                    (work / "ekp.dll").write_bytes(b"dll-bytes")
                 else:
                     work = Path(cmd[1]).parent
                     (work / "etaf-video-mpv.dll").write_bytes(b"dll-bytes")
@@ -284,10 +283,10 @@ class NativeReleaseTests(unittest.TestCase):
                  mock.patch.object(NATIVE, "host_platform", return_value="windows-x86_64"), \
                  mock.patch.object(NATIVE.sys, "platform", "win32"), \
                  mock.patch.object(NATIVE.subprocess, "run", side_effect=fake_run):
-                for pkg in ("egfx", "etaf-media", "ekp"):
+                for pkg in ("etaf-media", "ekp"):
                     NATIVE.build_package(pkg, out, "emacs", skip_smoke=True)
 
-            self.assertEqual(3, len(calls))
+            self.assertEqual(2, len(calls))
             for cmd, env in calls:
                 self.assertEqual(inc.as_posix(), env.get("EMACS_INCLUDE"))
                 self.assertEqual(inc.as_posix(), env.get("EMACS_MODULE_INCLUDE"))
@@ -296,7 +295,7 @@ class NativeReleaseTests(unittest.TestCase):
                     self.assertIn(f"EMACS_INCLUDE={inc.as_posix()}", cmd)
 
     def test_native_makefiles_do_not_emit_empty_emacs_root_or_nil_include(self):
-        for rel in ("libs/egfx/native/Makefile", "core/packages/ekp/native/Makefile"):
+        for rel in ("core/packages/ekp/native/Makefile",):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn('(file-name-directory (or (locate-file', text, rel)
             native_dir = (ROOT / rel).parent

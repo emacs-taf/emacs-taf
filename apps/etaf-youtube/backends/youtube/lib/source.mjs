@@ -1,14 +1,14 @@
 // Resolve expiring media URLs, full quality ladders, chapters and subtitles with yt-dlp.
+// Uses the local 0600 auth.json cookie jar (when signed in) and direct HTTP for captions;
+// never touches Chrome or CDP.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { agentDirOf } from '../vendor/skill-config.mjs';
-import { loadState, saveState } from '../vendor/skill-state.mjs';
-import { fail } from '../vendor/render.mjs';
+import { loadAuth, writeNetscapeCookieJar, buildCookieHeader } from './store.mjs';
+import { chooseRoute, httpRequest, DEFAULT_UA } from './http.mjs';
+import { fail, LOGIN_HINT, ACCOUNT_HINT, HELP_PREFIX } from './runtime.mjs';
 
 const IS_WIN = process.platform === 'win32';
-const NULL_DEV = IS_WIN ? 'NUL' : '/dev/null';
 const children = new Set();
 const stop = child => {
   if (!IS_WIN) {
@@ -27,8 +27,6 @@ const cleanEnv = () => {
   const env = { ...process.env, NO_PROXY: '*', no_proxy: '*' };
   for (const key of Object.keys(env)) if (/^(https?|all)_proxy$/i.test(key)) delete env[key];
   if (IS_WIN) {
-    // Drop broken or untrusted NTFS mount points from PATH so Python-based
-    // tools like yt-dlp never crash with WinError 448 inside os.path.realpath().
     for (const key of Object.keys(env)) {
       if (key.toUpperCase() !== 'PATH' || typeof env[key] !== 'string') continue;
       env[key] = env[key]
@@ -61,67 +59,6 @@ function run(program, args, timeout = 50000) {
   });
 }
 
-const routeFile = () => path.join(agentDirOf(), 'local', 'skills', 'youtube', 'route.json');
-
-async function chooseRoute(exclude) {
-  const saved = loadState(routeFile(), { version: 1 });
-  if (!saved.error && saved.data && Date.now() - saved.data.at < 600000 && saved.data.proxy !== exclude) {
-    return saved.data.proxy || '';
-  }
-  const candidates = [...new Set([
-    '', process.env.HTTPS_PROXY, process.env.https_proxy,
-    'http://127.0.0.1:7890', 'http://127.0.0.1:1080',
-  ].filter(x => x !== undefined && x !== exclude))];
-  for (const proxy of candidates) {
-    const probe = await run('curl', [
-      '--silent', '--show-error', '--output', NULL_DEV, '--fail', '--max-time', '5',
-      ...(proxy ? ['--proxy', proxy, '--noproxy', ''] : ['--noproxy', '*']),
-      'https://www.youtube.com/generate_204',
-    ], 6500);
-    if (probe.code === 0) {
-      saveState(routeFile(), { proxy, at: Date.now() }, { version: 1 });
-      return proxy;
-    }
-  }
-  fail('external', '直连与本机代理均无法完成 YouTube TLS 请求', 'M-x etaf-youtube-account');
-}
-
-/** Export YouTube cookies from the controlled CDP Chrome into a 0600 Netscape cookie jar.
- *  Never calls --cookies-from-browser (which crashes on macOS encrypted Chrome DBs). */
-async function exportCdpCookies() {
-  try {
-    const channel = await import(process.env.YOUTUBE_CDP_MODULE || '../vendor/cdp-channel.mjs');
-    const targets = await channel.listTargets();
-    const target = targets.find(t => t.type === 'page' && /^https:\/\/(?:www\.|m\.)?youtube\.com\//.test(t.url))
-      || targets.find(t => t.type === 'page');
-    if (!target) return null;
-    const { cdp } = await channel.connectPage(null, target.id);
-    let cookies = [];
-    try {
-      const res = await cdp.send('Network.getCookies', {
-        urls: ['https://www.youtube.com', 'https://youtube.com', 'https://accounts.google.com', 'https://googlevideo.com'],
-      }, { timeoutMs: 4000 });
-      cookies = res?.cookies || [];
-    } finally {
-      cdp.close?.();
-    }
-    if (!cookies.length) return null;
-    const lines = ['# Netscape HTTP Cookie File'];
-    for (const c of cookies) {
-      if (!c.domain || !c.name) continue;
-      const domain = c.domain.startsWith('.') ? c.domain : `.${c.domain}`;
-      const expires = Number.isFinite(c.expires) && c.expires > 0 ? Math.floor(c.expires) : 0;
-      const val = String(c.value || '').replace(/[\r\n\t]/g, '');
-      lines.push([domain, 'TRUE', c.path || '/', c.secure ? 'TRUE' : 'FALSE', expires, c.name, val].join('\t'));
-    }
-    const file = path.join(os.tmpdir(), `etaf-yt-cookies-${process.pid}-${Date.now()}.txt`);
-    fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
-    return file;
-  } catch {
-    return null;
-  }
-}
-
 function codecLabel(vcodec) {
   const c = String(vcodec || '').toLowerCase();
   if (c.startsWith('avc') || c.includes('h264')) return 'H.264';
@@ -139,13 +76,8 @@ function qualityLabel(height, fps) {
   return base;
 }
 
-function isHlsProto(proto) {
-  return proto === 'm3u8_native' || proto === 'm3u8';
-}
-
-function isDirectProto(proto) {
-  return proto === 'https' || proto === 'http';
-}
+const isHlsProto = proto => proto === 'm3u8_native' || proto === 'm3u8';
+const isDirectProto = proto => proto === 'https' || proto === 'http';
 
 function pickBestAudio(formats, wantHls) {
   const audioOnly = formats.filter(f =>
@@ -155,10 +87,8 @@ function pickBestAudio(formats, wantHls) {
   const score = f => {
     const ac = String(f.acodec || '').toLowerCase();
     const note = String(f.format_note || '').toLowerCase();
-    // Avoid audio-description / DRC tracks when normal tracks exist
     const nonDesc = note.includes('descriptive') ? -500 : 0;
     const nonDrc = note.includes('drc') ? -20 : 0;
-    // Prefer standard stereo AAC (mp4a) / Opus over exotic AC-3/IAMF
     const codecRank = ac.startsWith('mp4a') ? 40 : ac.includes('opus') ? 35 : ac.includes('aac') ? 30 : 0;
     const abr = Math.min(Number(f.abr || f.tbr || 0), 256);
     return nonDesc + nonDrc + codecRank + abr * 0.1;
@@ -173,7 +103,6 @@ function rankVideoFormat(f, height, preferHls) {
     : (isDirectProto(proto) ? 1000 : isHlsProto(proto) ? 500 : 0);
   const fpsScore = (Number(f.fps) >= 45 ? 120 : 0) + Math.min(Number(f.fps || 0), 60);
   const c = codecLabel(f.vcodec);
-  // Up to 1080p: H.264 decodes fastest across every CPU/GPU. 2K/4K: VP9 > AV1.
   let codecScore = 0;
   if (height <= 1080) {
     codecScore = c === 'H.264' ? 80 : c === 'VP9' ? 60 : c === 'AV1' ? 40 : 20;
@@ -210,7 +139,6 @@ function buildStreams(info) {
     const muxed = best.acodec && best.acodec !== 'none';
     const bestIsHls = isHlsProto(best.protocol);
     const matchedAudio = muxed ? null : (bestIsHls ? (hlsAudio || directAudio) : (directAudio || hlsAudio));
-    // Alternate protocol backup (e.g. HLS fallback for DASH, or DASH fallback for HLS)
     const alt = sorted.find(f => isHlsProto(f.protocol) !== bestIsHls);
     const altMuxed = alt && alt.acodec && alt.acodec !== 'none';
     const altAudio = !alt || altMuxed ? null : (isHlsProto(alt.protocol) ? (hlsAudio || directAudio) : (directAudio || hlsAudio));
@@ -248,10 +176,12 @@ function buildSubtitles(info) {
       const key = `${kind}:${language}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const isTranslated = /[?&]tlang=/.test(track.url);
       raw.push({
         language,
         name: track.name || language,
         kind,
+        translated: isTranslated,
         ext: track.ext || 'json3',
         url: track.url,
       });
@@ -259,13 +189,14 @@ function buildSubtitles(info) {
   }
   const langWeight = item => {
     const l = item.language.toLowerCase();
-    const manualBonus = item.kind === 'manual' ? 100 : 0;
-    if (l === 'zh-hans' || l === 'zh-cn') return manualBonus + 50;
-    if (l.startsWith('zh')) return manualBonus + 45;
-    if (l === 'en' || l === 'en-orig' || l === 'en-us') return manualBonus + 40;
-    if (l.startsWith('en')) return manualBonus + 35;
-    if (l.startsWith('ja')) return manualBonus + 20;
-    return manualBonus;
+    // Prefer manual > original ASR > machine-translated (&tlang=, which YouTube aggressively 429 rate-limits).
+    const tierBonus = item.kind === 'manual' ? 200 : (item.translated ? 0 : 100);
+    if (l === 'zh-hans' || l === 'zh-cn') return tierBonus + 50;
+    if (l.startsWith('zh')) return tierBonus + 45;
+    if (l === 'en-orig' || l === 'en' || l === 'en-us') return tierBonus + 40;
+    if (l.startsWith('en')) return tierBonus + 35;
+    if (l.startsWith('ja')) return tierBonus + 20;
+    return tierBonus;
   };
   return raw.sort((a, b) => langWeight(b) - langWeight(a));
 }
@@ -316,7 +247,7 @@ function parseJson3Cues(data) {
 
 export async function media(videoId, quality = '1080', timeout = 55000) {
   let route = await chooseRoute();
-  const cookieFile = await exportCdpCookies();
+  const cookieFile = writeNetscapeCookieJar(loadAuth());
   const baseArgs = [
     '--no-playlist', '--skip-download', '--no-warnings',
     '--socket-timeout', '12', '--retries', '1', '-J',
@@ -344,7 +275,6 @@ export async function media(videoId, quality = '1080', timeout = 55000) {
   try {
     try {
       result = await runExtract(!!cookieFile, route);
-      // If browser cookies triggered a YouTube reload/bot prompt, fall back once to cookieless extraction
       if (result.code !== 0 && !result.timedOut && cookieFile
           && /reload|cookies|sign in|bot|403/i.test(result.err)) {
         result = await runExtract(false, route);
@@ -355,23 +285,25 @@ export async function media(videoId, quality = '1080', timeout = 55000) {
         result = await runExtract(!!cookieFile, route);
       }
     } catch (error) {
-      if (error.code === 'ENOENT') fail('deps', '缺少 yt-dlp 或 curl', '安装 yt-dlp 与 curl（macOS: brew install yt-dlp，Windows: scoop install yt-dlp / winget install yt-dlp.yt-dlp，Linux: apt/pipx）');
+      if (error.code === 'ENOENT') {
+        fail('deps', '缺少 yt-dlp', '安装 yt-dlp（macOS: brew install yt-dlp，Windows: scoop install yt-dlp / winget install yt-dlp.yt-dlp，Linux: apt/pipx）');
+      }
       throw error;
     }
   } finally {
     if (cookieFile) try { fs.rmSync(cookieFile, { force: true }); } catch {}
   }
 
-  if (result.timedOut) fail('timeout', '获取视频播放源超时', `node backends/youtube/youtube.mjs source ${videoId}`);
-  if (result.tooLarge) fail('external', '播放源响应超过 32 MiB 上限', 'M-x etaf-youtube-account');
+  if (result.timedOut) fail('timeout', '获取视频播放源超时', `${HELP_PREFIX} source ${videoId}`);
+  if (result.tooLarge) fail('external', '播放源响应超过 32 MiB 上限', ACCOUNT_HINT);
   if (result.code !== 0) {
     fail(/sign in|login|cookies/i.test(result.err) ? 'auth' : 'external',
-      result.err.trim().split('\n').at(-1) || 'yt-dlp 未返回播放源', 'M-x etaf-youtube-login');
+      result.err.trim().split('\n').at(-1) || 'yt-dlp 未返回播放源', LOGIN_HINT);
   }
 
   let info;
   try { info = JSON.parse(result.out); }
-  catch { fail('external', 'yt-dlp 返回的不是 JSON', 'M-x etaf-youtube-account'); }
+  catch { fail('external', 'yt-dlp 返回的不是 JSON', ACCOUNT_HINT); }
 
   const streams = buildStreams(info);
   let chosen = null;
@@ -383,7 +315,6 @@ export async function media(videoId, quality = '1080', timeout = 55000) {
       chosen = streams.find(s => s.height <= cap) || streams[streams.length - 1];
     }
   } else {
-    // Fallback to top-level url if info.formats was empty
     const selected = info.requested_formats || [info];
     const v = selected.find(f => f.vcodec && f.vcodec !== 'none' && f.url);
     const a = selected.find(f => f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none') && f.url);
@@ -407,7 +338,7 @@ export async function media(videoId, quality = '1080', timeout = 55000) {
       streams.push(chosen);
     }
   }
-  if (!chosen) fail('notfound', '没有可播放的视频源', `node backends/youtube/youtube.mjs video ${videoId}`);
+  if (!chosen) fail('notfound', '没有可播放的视频源', `${HELP_PREFIX} video ${videoId}`);
 
   let expires = null;
   try { expires = new URL(chosen.video_url).searchParams.get('expire') || null; } catch {}
@@ -442,7 +373,6 @@ export async function caption(videoId, language, quality, timeout, directUrl = '
   let proxy = '';
   if (trackUrl) {
     proxy = await chooseRoute();
-    // Request json3 when given a raw timedtext URL without explicit fmt
     try {
       const u = new URL(trackUrl);
       if (u.pathname.includes('timedtext') && !u.searchParams.has('fmt')) {
@@ -453,28 +383,41 @@ export async function caption(videoId, language, quality, timeout, directUrl = '
   } else {
     const resolved = await media(videoId, quality || '720', timeout);
     const track = resolved.subtitles.find(x => x.language === language);
-    if (!track) fail('notfound', `视频没有 ${language} 字幕`, `node backends/youtube/youtube.mjs source ${videoId}`);
+    if (!track) fail('notfound', `视频没有 ${language} 字幕`, `${HELP_PREFIX} source ${videoId}`);
     trackUrl = track.url;
     kind = track.kind;
     proxy = resolved.proxy || '';
   }
 
-  const result = await run('curl', [
-    '--silent', '--show-error', '--fail', '--location', '--max-time', '20',
-    ...(proxy ? ['--proxy', proxy, '--noproxy', ''] : ['--noproxy', '*']),
-    trackUrl,
-  ], 22000);
-  if (result.code !== 0) fail('external', '字幕获取失败', `node backends/youtube/youtube.mjs captions ${videoId} --language ${language}`);
+  let res;
+  const auth = loadAuth();
+  try {
+    res = await httpRequest(trackUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': auth?.ua || DEFAULT_UA,
+        Referer: 'https://www.youtube.com/',
+        ...(auth?.cookies ? { Cookie: buildCookieHeader(auth) } : {}),
+      },
+      proxy,
+      timeoutMs: Math.min(timeout, 22000),
+    });
+  } catch (error) {
+    fail('external', `字幕获取失败：${error.message}`, `${HELP_PREFIX} captions ${videoId} --language ${language}`);
+  }
+  if (res.status < 200 || res.status >= 300) {
+    fail('external', `字幕获取失败（HTTP ${res.status}）`, `${HELP_PREFIX} captions ${videoId} --language ${language}`);
+  }
 
   let cues = [];
-  const raw = result.out.trim();
+  const raw = res.body.trim();
   if (raw.startsWith('{')) {
     try { cues = parseJson3Cues(JSON.parse(raw)); }
-    catch { fail('external', '字幕 JSON3 解析失败', 'M-x etaf-youtube-account'); }
+    catch { fail('external', '字幕 JSON3 解析失败', ACCOUNT_HINT); }
   } else if (raw.startsWith('WEBVTT')) {
     cues = parseVttCues(raw);
   } else {
-    fail('external', '字幕格式不受支持', 'M-x etaf-youtube-account');
+    fail('external', '字幕格式不受支持', ACCOUNT_HINT);
   }
 
   return { id: videoId, language, kind, cues };

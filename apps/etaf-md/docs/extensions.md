@@ -1,6 +1,6 @@
 # Extension syntax
 
-> **Status.** The container vocabulary, `@tab` marker syntax, site components, `etaf-md-define-node`, `etaf-md-set-attr` (for container node selectors), and `etaf-md-describe-nodes` are implemented and rendered. Source-buffer authoring helpers (`etaf-md-edit-mode`, section 7) and non-container core Markdown selectors remain planned proposals.
+> **Status.** The container vocabulary, `@tab` marker syntax, site components, `etaf-md-define-node`, `etaf-md-set-attr` (for container node selectors), and `etaf-md-describe-nodes` are implemented and rendered. Style selectors apply to container nodes.
 >
 > **How to read it.** Writing a document: chapters 3, 5 and 6. Writing a container definition: chapters 9 and 10. Implementing the renderer: chapters 2, 7, 8 and 11. What works today: the status table in 6.17. Why a name is spelled that way: Appendix E.
 >
@@ -52,7 +52,7 @@ Passes the buffer directly.
 
 A length always carries its unit, `2ch` or `1lh`; a bare `2` is wrong. A document never names a colour or a type size; the reader's theme and style table decide those.
 
-When an attribute name slips your mind, ask `etaf-md-describe-nodes` (a dedicated source minor mode `etaf-md-edit-mode` is planned).
+When an attribute name slips your mind, ask `etaf-md-describe-nodes`.
 
 ## 1. Place
 
@@ -411,41 +411,7 @@ A fence's info takes four kinds of options after the language, in any order.
 
 The markers choose the paint and never reach the code.  Inside a focused block the rows that are not focused recede into the surface, and every ink is made readable against the fill it sits on, in light and dark themes alike.  The copy action in the header puts the code, markers removed, on the kill ring.
 
-Code blocks are painted by the `etaf-ui` markdown renderer; the page theme only supplies the palette.
-
-### 3.7 Editing the source buffer
-
-A rendered page carries no markup, so the whole cost of it falls on the writer. Everything here happens in the source buffer. It changes neither the syntax nor the rendered result.
-
-Four layers, in order of payoff. All four form one optional minor mode named `etaf-md-edit-mode`, off by default.
-
-| Layer | What it does | What it fixes |
-| --- | --- | --- |
-| One | Push the markup back: `:::`, the braces and the equals sign in `markdown-markup-face`; the container name in the language keyword face; attribute names and values in two different faces | The colons stop competing with the prose |
-| Two | Pair hint: while point is inside a container, its opening and closing lines are each lifted one step; both fall back on leaving | No counting which colon matches which |
-| Three | Insert and complete: one command writes the opening line, a blank line and the closing line; container names and the attributes each container takes complete in place | Names and attributes need not be memorised |
-| Four | Fold: keep the container's opening line only | Read structure first in a long document |
-
-Four hard constraints, each one a test of "hurts no existing Markdown habit".
-
-1. **Add, never replace.** The new font-lock rules match `^:::` and the attribute braces only; markdown-mode has no rule for either today, so nothing is overridden. Its keymap, indent function, `electric-pair` and `markdown-hide-markup` stay untouched.
-2. **Never change buffer text.** Dimming, lifting and folding are faces, overlays and the `invisible` property only; `buffer-string` is identical before and after. Otherwise saving writes a different file.
-3. **Off means gone.** Disabling removes the font-lock keywords, deletes the overlays, clears the hook and drops its `completion-at-point-functions` entry. A test asserts that `font-lock-keywords` after an enable-and-disable cycle is `equal` to what it was before.
-4. **Never take a key.** Only its own prefix; no existing command is remapped.
-
-Performance budget, measured the same way as 8.3.
-
-| Action | Budget | What guarantees it |
-| --- | --- | --- |
-| Open a 2000-line document | 50 milliseconds of extra work at most | font-lock runs per chunk, never over the whole file |
-| Move point to another line | 5 milliseconds at most | computed once per line change |
-| Typing inside one line | no pair computation at all | the previous row |
-| Idle | no timers | no polling, no background refresh |
-| Fold and unfold | one overlay added or removed | text is never touched |
-
-The pair hint has to find the container's opening line, so it has a line limit. One backward search in a document of a few thousand lines, skipping the hint beyond that limit; never an unbounded reverse scan.
-
-Three places it cannot help, recorded here so it is never mistaken for a promise: on GitHub, in someone else's editor, and in a fragment pasted elsewhere. The syntax therefore has to read well as bare text; this section is only a bonus, and it is never a reason to add syntax.
+Code blocks are painted by the `etaf-doc` (`etaf-doc-markdown`) renderer; the page theme only supplies the palette.
 
 ## 4. Appearance and style
 
@@ -909,7 +875,7 @@ It refreshes after saving, so half typed text does not reflow.
 
 What the reader writes sits on the right and the other side on the left; the time takes a row of its own.  The case it solves: putting a conversation into a document as text instead of a screenshot.
 
-Component: `etaf-chat` when the catalog has one, painted in place otherwise.
+Component: painted directly with primitives.
 
 ### 6.11 Tabs
 
@@ -1121,7 +1087,7 @@ Component: `etaf-underline-field`.
 | `chart` (`line`, `bar`, `stacked`, `heatmap`) | Visualization | `etaf-braille-chart` / Primitives | Implemented |
 | `progress`, `keymap`, `breadcrumb` | Editorial structure | Primitives | Implemented |
 | `diff` (`@before`/`@after`), `pros-cons` (`@pro`/`@con`), `demo` | Comparison & live examples | Primitives | Implemented |
-| `home-box`, `image-card`, `link-card`, `npm-badge`, `qrcode`, `code-tree`, `npm-to` | Site & showcase | Primitives / `etaf-badge` / `etaf-qr` | Implemented |
+| `home-box`, `image-card`, `link-card`, `npm-badge`, `qrcode`, `code-tree`, `npm-to` | Site & showcase | Primitives / `etaf-badge` / `etaf-md-qrcode` (`qrencode`) | Implemented |
 | `include`, `code-ref`, `symbol`, `project-tree`, `git-log`, `git-diff` | Emacs-native living docs (L1 read-only) | Sandboxed asset layer (`:asset-data`) | Implemented |
 | `run` | Emacs-native living docs (L2 explicit action) | Trust-gated actions (`etaf-md-allow-actions`) | Implemented |
 | Inline semantics: `!!spoiler!!`, `[+note]`, `[[wiki]]`, `%%comment%%`, `:color[...]`, `:sym[...]` | Inline extensions | `etaf-doc-markdown` | Implemented |
@@ -1593,22 +1559,9 @@ heading            built in; a document cannot write its name
 - A definition may not read files, make network requests, start timers or change global state. Data arrives through attributes.
 - A render has no side effects. A view reads refs and cached values only.
 
-## 11. Roadmap
+## 11. Acceptance criteria
 
-### 11.1 Phases
-
-| Phase | Content | Done when |
-| --- | --- | --- |
-| 0 | GitHub alerts | Implemented, covered by 51 tests |
-| 1 | Render path: parsing, derive, style rules, the failure catalogue, with `heading`, `box`, `columns` and `card` written as definitions | One assertion for each of the 21 failure kinds; three-level nesting and the limit; captures at three widths; a user definition replaces the shipped `card`; one reader attribute changes each built-in type; editing rules never re-parses |
-| 2 | Callout containers: five definitions share one view and land on the GitHub spelling's result | Both spellings produce the same buffer text; each of the five accents maps to its own type |
-| 3 | Collections: `steps`, `timeline`, `stats`, `field`, `file-tree`, `chat` | Each container has a positive case, a counter-example and captures in three palettes |
-| 4 | Interaction: `tabs`, `code-tabs`, `accordion` and its child `collapse`, plus cross-block wiring and host push | Keys go through the command loop; state survives reflow and a theme change; flattened output loses nothing; a selection change repaints the target block only |
-| 5 | Documents: `table`, `window` | Row and column highlights land; the window draws only a title bar |
-| 6 | Registry and user definitions | A sample definition installs, uninstalls, and the page returns to the shipped view; a new reader attribute on a shipped type takes effect; `:default` still reaches the shipped view after an override; a contract mismatch is reported; `doctor` reports counts and the override chain |
-| 7 | Editing the source buffer: dimming, pair hint, insert and complete, folding, as `etaf-md-edit-mode` | `font-lock-keywords` is `equal` before and after an enable-and-disable cycle; `buffer-string` is unchanged; a 2000-line document costs 50 milliseconds of extra work at most; typing inside one line triggers no pair computation |
-
-### 11.2 The acceptance matrix per container
+### 11.1 The acceptance matrix per container
 
 Every container passes these six cells; fewer is not done.
 
@@ -1628,9 +1581,9 @@ The render path carries four more assertions, independent of any container.
 - With numbering off, the derive step is skipped.
 - After overriding `heading`'s rendering, `etaf-md-default-view` still returns the shipped view.
 
-### 11.3 Done means
+### 11.2 Done means
 
-A phase is done only when all three hold.
+A container change is done only when all three hold.
 
 1. `make check` passes: structure, compilation, tests and the API check.
 2. The affected examples have been run in a real GUI and their captures reviewed.

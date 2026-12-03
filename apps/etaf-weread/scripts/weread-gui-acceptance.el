@@ -210,9 +210,9 @@ repaints, which is what a person feels as jank."
     (etaf-weread-gui-acceptance--check "<prior> pages back"
                                        (= 0 (plist-get (etaf-weread-gui-acceptance--state) :selection))))
 
-  ;; Sections and filters (real reloads).
-  (dolist (case '(("s" . :shelf) ("2" . :reading) ("3" . :finished)
-                  ("4" . :notebook) ("6" . :stats) ("7" . :index)))
+  ;; Sections and filters via progressive region `w' + sidebar digit (real reloads).
+  (dolist (case '(("w1" . :shelf) ("w2" . :reading) ("w3" . :finished)
+                  ("w4" . :notebook) ("w6" . :stats) ("w7" . :index)))
     (etaf-weread-gui-acceptance--step (format "section %s" (car case))
       (etaf-weread-gui-acceptance--keys (car case) 0.3)
       (etaf-weread-gui-acceptance--wait
@@ -223,7 +223,7 @@ repaints, which is what a person feels as jank."
   (etaf-weread-gui-acceptance--step "store search"
     (cl-letf (((symbol-function 'read-string)
                (etaf-weread-gui-acceptance--prompt-stub "三体")))
-      (etaf-weread-gui-acceptance--keys "5" 0.5))
+      (etaf-weread-gui-acceptance--keys "w5" 0.5))
     (etaf-weread-gui-acceptance--wait
      (lambda () (eq :search (plist-get (etaf-weread-gui-acceptance--state) :mode))) 25)
     (etaf-weread-gui-acceptance--wait

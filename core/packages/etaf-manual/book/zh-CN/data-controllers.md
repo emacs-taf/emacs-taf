@@ -244,7 +244,7 @@ Controller 一次只做一个请求。开始一次加载或写入会把上一个
 
 **参数。** CONTROLLER 是存活的 Controller。OPERATION 命名修改，例如内存 source 的 `insert`、`replace`、`update`、`delete`、`reset`。PAYLOAD 是操作的输入。
 
-**语义。** 同步 source 返回结果，调用返回该结果；异步 source 在写入待决时返回 nil，应用通过状态与结果 ref 观察。写入待决期间第二次写会抛出 `etaf-data-error`，数据为 `("A mutation is already pending")`；加载仍可以取代待决的写。v1 结果视为已提交；带 `:mutate-v2` 的 source 返回标记结果，其确定度为 `committed`、`rolled-back` 或 `external-unknown`。已提交的写会触发一次当前页的 reconciliation 加载，结果 ref 之后携带最终信封。回滚或未分类的结果改为发布失败，调用重新抛出提供者的条件。取消、超时或未分类失败从不表示写入被回滚；结果记录 `external-unknown`，可重试的范围由[和解](reconciliation.md)章定义。
+**语义。** 同步 source 返回结果，调用返回该结果；异步 source 在写入待决时返回 nil，应用通过状态与结果 ref 观察。写入待决期间第二次写会抛出 `etaf-data-error`，数据为 `("A mutation is already pending")`；加载仍可以取代待决的写。`:mutate` 返回普通值时视为 `committed`，返回带 `:certainty` 的标记信封时按显式声明的 `committed`、`rolled-back` 或 `external-unknown` 处理。已提交的写会触发一次当前页的 reconciliation 加载，结果 ref 之后携带最终信封。回滚或未分类的结果改为发布失败，调用重新抛出提供者的条件。取消、超时或未分类失败从不表示写入被回滚；结果记录 `external-unknown`，可重试的范围由[和解](reconciliation.md)章定义。
 
 **返回。** 同步修改结果；异步写入待决时为 nil。
 
@@ -258,7 +258,7 @@ Controller 一次只做一个请求。开始一次加载或写入会把上一个
 
 **参数。** CONTROLLER 是存活的 Controller。OPERATIONS 是非空列表，每项为 `(OPERATION PAYLOAD)`，按顺序应用。
 
-**语义。** 带可选 `:mutate-batch` 能力的 source 原子地应用整表，每对一个结果；其它 source 逐项跑 v1 `:mutate`。这些回调都必须同步完成；异步结果抛出 `etaf-data-error`。已提交结果是 plist，`:operation` 为 `mutate-many`，`:results` 按顺序；每个结果都报告整数变化数时还有 `:changes`。批量像单个写一样只和解一次。某一项抛出时批量停止，失败结果把已完成的前缀放进 `:results`、确定度为 `external-unknown`，条件在发布之后重新抛出。
+**语义。** 带可选 `:mutate-batch` 能力的 source 原子地应用整表，每对一个结果；其它 source 逐项跑 `:mutate`（返回确定度信封时自动解包结果）。这些回调都必须同步完成；异步结果抛出 `etaf-data-error`。已提交结果是 plist，`:operation` 为 `mutate-many`，`:results` 按顺序；每个结果都报告整数变化数时还有 `:changes`。批量像单个写一样只和解一次。某一项抛出时批量停止，失败结果把已完成的前缀放进 `:results`、确定度为 `external-unknown`，条件在发布之后重新抛出。
 
 **返回。** 已提交结果 plist；和解加载待决时为 nil。
 

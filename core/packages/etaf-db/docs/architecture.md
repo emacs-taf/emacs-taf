@@ -55,11 +55,14 @@ an undeclared column is not written.
 ## 3. Schema lifecycle
 
 `etaf-sqlite-initialize` creates the table when it is absent and returns the
-database.  When the table exists, columns the descriptor has gained are added
-in place only if they are nullable.  A missing primary column, a changed type or
-a declared non-nullable column that the table lacks signals
-`etaf-sqlite-schema-error`.  The check runs before any write, so a mismatched
-descriptor never leaves a half-migrated table.
+database.  When the table exists, column reconciliation checks physical column
+presence by name (it does not inspect or reject changed column types) in
+descriptor order: missing nullable columns are added in place via
+`ALTER TABLE ... ADD COLUMN`, while a missing primary column or a missing
+declared non-nullable column signals `etaf-sqlite-schema-error`.  Each additive
+`ALTER TABLE` runs as its column is visited outside a surrounding transaction,
+so a later non-nullable mismatch does not roll back earlier added nullable
+columns.
 
 ## 4. Connections and transactions
 
@@ -83,14 +86,14 @@ The source accepts equality queries over declared columns and returns rows in a
 stable order for pagination.  It exposes:
 
 - `:item-key` as the primary key, so a Data Controller can reconcile items;
-- `insert`, `replace`, `update`, `upsert` and `delete` mutations;
-- `:mutate-batch` for an atomic list of operations;
-- `:mutate-v2` when requested, which carries reconciliation tokens.
+- `insert`, `replace`, `update`, `upsert` and `delete` mutations returning commit-certainty outcomes with reconciliation tokens;
+- `:mutate-batch` for an atomic list of operations.
 
 `upsert` inserts a row or updates the row with the same primary key.  `replace`
-and `update` signal when the identity is missing, and `delete` requires it.
-Mutation results report the operation, the affected row count and the identity
-when applicable.
+and `update` fail with a `rolled-back` outcome when the identity is missing
+(and roll back and signal inside `:mutate-batch`), and `delete` requires an
+identity.  Mutation results report the operation, the affected row count and
+the identity when applicable.
 
 ## 6. Invariants
 
@@ -107,5 +110,8 @@ when applicable.
 `etaf-sqlite-error` is the base condition.  `etaf-sqlite-schema-error` reports a
 schema mismatch, `etaf-sqlite-unavailable` reports an Emacs without SQLite, and
 `etaf-sqlite-commit-unknown` reports a transaction whose outcome could not be
-determined.  Failed operations signal instead of returning partial data; the
-caller decides whether to retry, reload or surface the error.
+determined.  `:load`, `:mutate-batch` and `etaf-sqlite-initialize` signal on
+failure instead of returning partial data, while single `:mutate` calls catch
+errors and return a commit-certainty outcome envelope (`rolled-back` or
+`external-unknown`) carrying `:error`; the caller decides whether to retry,
+reload or surface the error.

@@ -11,10 +11,13 @@ The framework packages are free software: you can redistribute and modify them u
 | `ecss` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 | `ekp` | `GPL-3.0-or-later` | the entry's copyright notice and `COPYING` |
 | `ebox` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
-| `etaf` | `GPL-3.0-or-later` | the entry's SPDX header |
-| `etaf-ui` | `GPL-3.0-or-later` | the entry's SPDX header |
-| `etaf-db` | `GPL-3.0-or-later` | the entry's SPDX header |
-| `etaf-manual` | `GPL-3.0-or-later` | the entry's SPDX header |
+| `etaf` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
+| `etaf-media` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
+| `etaf-ui` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
+| `etaf-doc` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
+| `etaf-db` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
+| `etaf-posframe` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
+| `etaf-manual` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 
 ## Third-party resources
 

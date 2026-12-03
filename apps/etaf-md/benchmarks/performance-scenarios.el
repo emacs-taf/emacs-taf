@@ -9,7 +9,7 @@
 ;; refit it across widths; every operation uses public APIs.  Run it with:
 ;;
 ;;   python3 scripts/performance.py run --mode batch \
-;;     --scenario-file etaf-md/benchmarks/performance-scenarios.el \
+;;     --scenario-file apps/etaf-md/benchmarks/performance-scenarios.el \
 ;;     --scenario md-preview.refit.width --diagnose
 ;;
 ;; `md-preview.republish.diagrams` guards the picture path: a page's generated

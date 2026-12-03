@@ -17,7 +17,6 @@ const ICE := 5
 const VECTORS := [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)]
 const FACINGS := ["n", "e", "s", "w"]
 const KINDS := ["basic", "fast", "power", "armor"]
-const KIND_NAMES := ["普通车", "快速车", "重炮车", "装甲车"]
 const KIND_SPEED := [30.0, 60.0, 36.0, 30.0]
 const KIND_SHELL := [120.0, 120.0, 240.0, 120.0]
 const KIND_ARMOUR := [1, 1, 1, 4]
@@ -66,7 +65,6 @@ class Shell:
 	var alive := true
 
 var rng := RandomNumberGenerator.new()
-var map := {}
 var blocks_w := 0
 var blocks_h := 0
 var cw := 0
@@ -107,7 +105,6 @@ var outcome_timer := 0.0
 var difficulty := "normal"
 var stage := 1
 var rules := {}
-var game_speed := 1.0
 var player_speed := 1.0
 var hold_first := 0.28
 var hold_repeat := 0.12
@@ -119,7 +116,6 @@ var start_carry := {}
 var shots := 0
 
 func setup(parsed: Dictionary, number: int, level: String, carry: Dictionary, seed: int) -> void:
-	map = parsed
 	stage = number
 	difficulty = level
 	rules = DIFFICULTIES[level].duplicate()

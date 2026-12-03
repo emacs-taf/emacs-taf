@@ -18,7 +18,7 @@
 
 (defun etaf-ui--window-icon-size ()
   "Return a traffic-light glyph size that fits the current frame line."
-  (let ((line-height (if (display-graphic-p) (cdr (etaf-ui--canvas-cell)) 16)))
+  (let ((line-height (or (plist-get (etaf-display-capabilities) :cell-height) 16)))
     (max 10 (min 16 (- line-height 4)))))
 
 (defun etaf-ui--window-hover-icon (symbol)
@@ -28,9 +28,7 @@ foreground where the glyph is displayed.  The Host `:color' therefore paints
 the light, so an active-state change is a retained paint update rather than
 new Text content.  Without SVG, one-cell ASCII marks inherit the same font
 as neighboring text. Display size and SVG availability select variants."
-  (let* ((svg (and (display-graphic-p)
-                   (fboundp 'image-type-available-p)
-                   (image-type-available-p 'svg)))
+  (let* ((svg (plist-get (etaf-display-capabilities) :svg))
          (size (etaf-ui--window-icon-size))
          (variant (+ size (if svg 32 0)))
          (variants (gethash symbol etaf-ui--window-icon-cache)))
@@ -711,6 +709,7 @@ sit in the title row or in the content's own margin."
                    :font-size content-font-size
                    :font-family font-family
                    :overflow 'hidden
+                   :tab-index -1
                    :pointer 'arrow
                    :on-press on-focus
                    :on-press-capture on-focus
@@ -759,10 +758,17 @@ widens it; `left' serves a pane on the divider's right.  Each drag move
 passes the candidate width, clamped to MIN and MAX pixels when given, to
 ON-CHANGE; ON-END receives the final width.  The divider shows a hairline
 in the divider color beside the pane when LINE is non-nil, over
-BACKGROUND, and is wide enough to grab.  The focused divider steps the
-width one column per Left or Right press.  The width stays caller-owned;
-REF reaches the rendered divider so callers can focus or address it."
-  :bindings ((origin (list nil)))
+BACKGROUND, and is wide enough to grab.  The focused divider highlights
+in the theme accent color and steps the width one column per Left or
+Right press.  The width stays caller-owned; REF reaches the rendered
+divider so callers can focus or address it."
+  :styles
+  (("&:focus"
+    :background-color (etaf-theme-token :ui-accent-soft-bg "#E8EFFD")
+    :border-left-color (etaf-theme-token :ui-accent "#2563EB")
+    :border-right-color (etaf-theme-token :ui-accent "#2563EB")))
+  :bindings ((origin (list nil))
+             (focused (etaf-ref nil)))
   :validate
   (progn
     (etaf-check-prop :side side (memq side '(left right)) "left or right"
@@ -774,10 +780,17 @@ REF reaches the rendered divider so callers can focus or address it."
       (etaf-check-prop :bound bound (or (null bound) (numberp bound))
                        "a pixel count or nil" 'etaf-pane-resizer)))
   :render
-  (let ((width (lambda (gesture)
-                 (let* ((dx (car (plist-get gesture :delta)))
-                        (next (+ (car origin) (if (eq side 'right) dx (- dx)))))
-                   (round (min (or max next) (max (or min next) next)))))))
+  (let* ((is-focused (etaf-value focused))
+         (bg (if is-focused
+                 (etaf-ui--style-token (if line :ui-accent-soft-bg :ui-accent))
+               background))
+         (line-color (if is-focused
+                         (etaf-ui--style-token :ui-accent)
+                       (etaf-ui--style-token :ui-divider-bg)))
+         (width (lambda (gesture)
+                  (let* ((dx (car (plist-get gesture :delta)))
+                         (next (+ (car origin) (if (eq side 'right) dx (- dx)))))
+                    (round (min (or max next) (max (or min next) next)))))))
     (etaf-node
      'box
      (append
@@ -788,7 +801,9 @@ REF reaches the rendered divider so callers can focus or address it."
             :tab-index (when (or on-change on-end) 0)
             :width (if (> (car (etaf-ui--canvas-cell)) 1) '(px 5) '(px 1))
             :height 'stretch :flex-shrink 0
-            :background-color background
+            :background-color bg
+            :on-focus-enter (lambda () (setf (etaf-value focused) t))
+            :on-focus-leave (lambda () (setf (etaf-value focused) nil))
             :on-drag
             (lambda (gesture)
               (pcase (plist-get gesture :phase)
@@ -804,10 +819,9 @@ REF reaches the rendered divider so callers can focus or address it."
       (and line
            (if (eq side 'right)
                (list :border-left-width '(px 1) :border-left-style 'solid
-                     :border-left-color (etaf-ui--style-token :ui-divider-bg))
+                     :border-left-color line-color)
              (list :border-right-width '(px 1) :border-right-style 'solid
-                   :border-right-color
-                   (etaf-ui--style-token :ui-divider-bg)))))
+                   :border-right-color line-color))))
      nil)))
 
 

@@ -96,13 +96,13 @@ ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器
 
 交互采集时先执行 `M-x etaf-performance-clear`，复现一组操作后，在面板按 `c`（或执行 `M-x etaf-performance-copy-report`）即可把完整报告复制到剪贴板；按 `w`（或执行 `M-x etaf-performance-export`）可保存为 `.eld` 文件。报告包含 Emacs/显示环境、电源来源、低功耗模式、native JIT 状态、系统负载、分组 p50/p95/max、每次 operation、GC 增量和有序 provider 阶段；面板 header 也显示同一环境信息，避免把整机降频误判成某个包的热点。
 
-`*ETAF Performance*` 面板会显示 operation ID、revision 变化、总耗时、GC 增量，以及 flat provider 阶段的顺序和各自耗时。provider 阶段可能重叠，因此不会伪装成 exclusive/self 时间。记录数量由 `etaf-performance-max-records` 限制；关闭 mode 只会解除当前 Runtime 的 observer，不修改任何函数。`etaf-performance-summary` 会按需计算 operation 的 p50/p95/max，`etaf-performance-operation-stage-summary` 则按 provider category 汇总单次 operation 的 flat 阶段。`etaf-performance-records` 返回 operation/stage 的防御性副本，调用方修改返回值不会改写已保留的历史。向 `etaf-performance-records` 传入 observer 报告中的数字 runtime ID，可以隔离同名 buffer 重建前后的记录。summary/report 函数省略参数时读取全部历史，显式传入 `nil` 时保持空结果。导出的环境是生成报告时的状态，不是每次历史操作的状态；同步 operation 耗时也不等于物理输入到画面呈现的延迟。逐次 GUI 条件检查使用 [README.md](README.md) 中的测量入口。
+`*ETAF Performance*` 面板会显示 operation ID、revision 变化、总耗时、GC 增量，以及 flat provider 阶段的顺序和各自耗时。provider 阶段可能重叠，因此不会伪装成 exclusive/self 时间。记录数量由 `etaf-performance-max-records` 限制；关闭 mode 只会解除当前 Runtime 的 observer，不修改任何函数。`etaf-performance-summary` 会按需计算 operation 的 p50/p95/max，`etaf-performance-operation-stage-summary` 则按 provider category 汇总单次 operation 的 flat 阶段。`etaf-performance-records` 返回 operation/stage 的防御性副本，调用方修改返回值不会改写已保留的历史。向 `etaf-performance-records` 传入 observer 报告中的数字 runtime ID，可以隔离同名 buffer 重建前后的记录。summary/report 函数省略参数时读取全部历史，显式传入 `nil` 时保持空结果。导出的环境是生成报告时的状态，不是每次历史操作的状态；同步 operation 耗时也不等于物理输入到画面呈现的延迟。逐次 GUI 条件检查使用[工作区手册](https://github.com/emacs-taf/emacs-taf/blob/main/docs/manual.md)中的 GUI 验证与性能测量入口。
 
 没有内置公共边界的任意操作，可以使用 `etaf-performance-call-operation` 或 `etaf-performance-with-operation` 包裹；它们直接委托同一个 Runtime operation 边界，不建立第二套计时器。
 
 ## 可执行示例
 
-[`examples/`](README.zh-CN.md) 目录包含四个只依赖 core 的最佳实践应用：保留式状态与 Action、Data Controller 所有权、Resource 错误/清理 lifecycle，以及时间驱动的动画。`make check` 会编译它们，并通过已挂载的公开事件路径驱动交互。
+[`examples/`](examples/) 目录包含六个只依赖 core 的可执行应用：保留式状态与 Action、Data Controller 所有权、Resource 错误/清理 lifecycle、时间驱动的动画、受控保留布局缩放，与纯 ETAF GPU 渲染。`make check` 会编译它们。
 
 ```elisp
 (add-to-list 'load-path "/path/to/etaf/packages/etaf/examples")
@@ -112,9 +112,10 @@ ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器
 
 ## 文档
 
-- [English Architecture](docs/architecture.md) · [中文架构](docs/architecture.zh-CN.md)
-- [English Reference Manual](https://etaf.top/introduction/) · [中文参考手册](https://etaf.top/zh-cn/introduction/)
-- [English Best-practice Examples](README.md) · [中文示例](README.zh-CN.md)
+- [包手册](docs/manual.zh-CN.md) · [English Manual](docs/manual.md)
+- [中文架构](docs/architecture.zh-CN.md) · [English Architecture](docs/architecture.md)
+- [中文参考手册](https://etaf.top/zh-cn/introduction/) · [English Reference Manual](https://etaf.top/introduction/)
+- [可执行示例](examples/)
 
 ## 同仓核心包
 
@@ -155,8 +156,8 @@ make check EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs
 
 ## 开发
 
-克隆后运行 `make setup-hooks`。提交变更前运行 `make check`；`make structure-check` 用于快速检查目录、命名和引用。
+提交变更前运行 `make check`；`make structure-check` 用于快速检查目录、命名和引用。
 
 [参考手册](https://etaf.top/zh-cn/introduction/) · [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) · [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 
-`make check` 运行规范检查、编译及 [tests/acceptance.json](tests/acceptance.json) 中的公共验收场景。`make test` 运行同一套公共 API 测试。清单涵盖全部维护的 Lisp 测试。GUI 与性能验收使用独立入口。
+`make check` 运行规范检查、编译，并依据 [tests/acceptance.json](tests/acceptance.json) 中的 `load_path` 与 `support` 配置自动发现并运行 `tests/` 下的全部 `ert-deftest` 公共验收场景。`make test` 运行同一套公共 API 测试。GUI 与性能验收使用独立入口。

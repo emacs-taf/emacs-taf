@@ -14,8 +14,10 @@
 ;;
 ;; `ebox--node-parts' composes one line of a margin box on demand as a flat
 ;; list of its descendants' strings and caches it on the node; paragraphs
-;; cache their wrapped lines.  A root line is concatenated once by
-;; `ebox--join', and every line is exactly the box width in pixels.
+;; cache their wrapped lines.  `ebox--root-parts' flattens a root line via
+;; `ebox--join-parts' and prepends the leading row strut when needed, so
+;; buffer writes insert and diff part lists directly with every line equal
+;; to the box width in pixels.
 
 ;;; Code:
 
@@ -382,6 +384,9 @@ cell wide, so use them only where the width table agrees."
   (let ((fg (if (eq color 'default) (face-foreground 'default nil t) color)))
     (if bg (list :foreground fg :background bg) (list :foreground fg))))
 
+(defconst ebox--border-side-cache-limit 512
+  "Maximum cached vertical border strings retained per session.")
+
 (defvar ebox--border-side-cache (make-hash-table :test 'equal)
   "Cached immutable vertical border strings keyed by display, width and style.")
 
@@ -413,6 +418,9 @@ hover decoration preserves their border paint instead of erasing it."
             (setq cell (copy-sequence cell))
             (put-text-property 0 (length cell) 'ebox-border t cell)
             (puthash cell width ebox--part-widths))
+          (when (>= (hash-table-count ebox--border-side-cache)
+                    ebox--border-side-cache-limit)
+            (clrhash ebox--border-side-cache))
           (puthash key cell ebox--border-side-cache)))))
 
 (defun ebox--merge-face-attr (face key value)
@@ -2261,6 +2269,9 @@ The strings span the content width CW in pixels."
 ;; width and line height, and text is never replaced.  Without SVG, or in
 ;; terminals, the background fills the whole border box.
 
+(defconst ebox--shape-cache-limit 256
+  "Maximum cached background shape image strings retained per session.")
+
 (defvar ebox--shape-cache (make-hash-table :test 'equal)
   "Background shape image strings keyed by their drawing parameters.")
 
@@ -2271,17 +2282,20 @@ BOTTOM pixels, with corners of RADIUS pixels."
   (let* ((metrics (ebox-image--metrics nil))
          (key (list width x0 x1 top bottom radius inside outside metrics)))
     (or (gethash key ebox--shape-cache)
-        (puthash
-         key
-         (let* ((height (nth 1 metrics))
-                (r (max 0 (min radius (/ (- bottom top) 2) (/ (- x1 x0) 2))))
-                (svg (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'><rect width='%d' height='%d' fill='%s'/><rect x='%d' y='%d' width='%d' height='%d' rx='%d' fill='%s'/></svg>"
-                             width height width height outside
-                             x0 top (- x1 x0) (- bottom top) r inside))
-                (image (create-image svg 'svg t :ascent (nth 2 metrics)
-                                     :scale 1 :margin 0)))
-           (propertize " " 'display (list (list 'slice 0 0 width height) image)))
-         ebox--shape-cache))))
+        (progn
+          (when (>= (hash-table-count ebox--shape-cache) ebox--shape-cache-limit)
+            (clrhash ebox--shape-cache))
+          (puthash
+           key
+           (let* ((height (nth 1 metrics))
+                  (r (max 0 (min radius (/ (- bottom top) 2) (/ (- x1 x0) 2))))
+                  (svg (format "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d'><rect width='%d' height='%d' fill='%s'/><rect x='%d' y='%d' width='%d' height='%d' rx='%d' fill='%s'/></svg>"
+                               width height width height outside
+                               x0 top (- x1 x0) (- bottom top) r inside))
+                  (image (create-image svg 'svg t :ascent (nth 2 metrics)
+                                       :scale 1 :margin 0)))
+             (propertize " " 'display (list (list 'slice 0 0 width height) image)))
+           ebox--shape-cache)))))
 
 (defun ebox--shape (node geo bi)
   "Return NODE's background shape on border-box line BI, or nil.
@@ -2654,10 +2668,6 @@ The list is cached on NODE and shared; callers copy it before changing it."
               (setf (ebox-node-lines node) vec)))
            ((not (eq cache t)) (setf (ebox-node-lines node) t)))
           parts))))
-
-(defun ebox--node-line (node i)
-  "Return line I of NODE's margin box as one string."
-  (ebox--join (ebox--node-parts node i)))
 
 (defun ebox--compose-parts (node i)
   "Compose the strings of line I of NODE's margin box.
@@ -3340,10 +3350,6 @@ decorations are applied afterwards, so they continue across overlays."
                                            (+ top (ebox--item-y kid)) bi bw t))))))
     parts))
 
-(defun ebox--root-line (root i)
-  "Return line I of ROOT as written to a buffer."
-  (ebox--node-line root i))
-
 (defun ebox--root-parts (root i)
   "Return the strings that line I of ROOT writes to a buffer, in order.
 The line starts with its strut when its glyphs are shorter than the line
@@ -3376,13 +3382,6 @@ copied, so the strut keeps its zero-width height display."
           (setq rest (cddr rest)))
         (setq ebox--strut-part-cache (cons strut (cons props part)))
         part))))
-
-(defun ebox--node-lines (node from to)
-  "Return NODE's margin-box lines FROM (inclusive) TO (exclusive)."
-  (let (lines)
-    (cl-loop for i from from below to
-             do (push (ebox--node-line node i) lines))
-    (nreverse lines)))
 
 ;;;; Damage to root lines
 

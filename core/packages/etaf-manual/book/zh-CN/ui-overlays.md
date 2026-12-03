@@ -204,15 +204,15 @@
 
 **参见。** `etaf-popover`、`etaf-drawer`。
 
-#### Component: etaf-drop-zone (&key side label ratio cols rows accent width ref)
+#### Component: etaf-drop-zone (&key side lines cols rows label ratio accent ref)
 
 把 LINES 画成一块面板，投放预览落在 SIDE 那一侧。
 
-**参数。** SIDE 是 nil、`top`、`bottom`、`left`、`right` 或 `center`，nil 表示平淡地画这些行；LABEL 写在预览的虚线上；RATIO 默认 0.5，是预览占面板的比例；COLS 与 ROWS 是面板的格子尺寸；ACCENT 覆盖预览的颜色；WIDTH 与 REF 是常规的布局与寻址参数。
+**参数。** SIDE 是 nil、`top`、`bottom`、`left`、`right` 或 `center`，默认 nil（原样绘制 `:lines`）；LINES 是必需的字符串列表，保存面板的各行文本；COLS 与 ROWS 是必需的正整数，指定面板的字符列宽与行数；LABEL 是可选字符串，在预览的虚线上标出拖拽对象（默认 nil）；RATIO 是 0 到 1 之间的数字，表示预览占面板的比例（默认 0.5）；ACCENT 是可选颜色字符串，覆盖预览墨色（默认取告警墨色）；REF 是可选 Host 引用（默认 nil）。
 
 **返回。** 一个 ETAF Component。
 
-**语义。** 预览占 RATIO 那么大一块，把自己的文字留在里面，所以读者既看到面板会落在哪，也看到它会盖住什么。着色是把 ACCENT 混进面板表面，文本 frame 的「半透明」就是这么画出来的。
+**语义。** SIDE 为 nil 时原样绘制 LINES；否则预览占面板的 RATIO 比例，在虚线上写出 LABEL 并把面板原有文字留在里面，读者既看得到落点也看得到覆盖范围，松开指针后版面不再位移。着色是把 ACCENT 混进面板表面，文本 frame 的「半透明」就是这么画出来的。
 
 **参见。** `etaf-drawer`、[拖拽与手势](dragging-and-gestures.md)。
 

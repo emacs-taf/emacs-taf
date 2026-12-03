@@ -75,9 +75,9 @@ Dismissing a configured presentation remembers the current playlist position, qu
 | `sand` | `full` | `grains` (`3`), `color` (`"#D9C08A"`) |
 | `poems` | `card` | `items` (list of `(:text ... :caption ...)`), `style` (`typewriter`), `color` (`"#2B3036"`), `hold` (`3.2`), `fade` (`0.8`), `speed` (`6.0`), `letter-spacing` (`t`), `order` (`shuffle`) |
 | `clock` | `full` | `color` (`"#93C5FD"`), `seconds` (`t`), `drift` (`t`) |
-| `aurora-gpu` | `full` | `speed` (`1.0`) — 60 FPS pure-Elisp `egfx` aurora curtains (ASCII fallback when unavailable) |
-| `starfield-gpu` | `full` | `speed` (`1.0`) — 60 FPS pure-Elisp `egfx` warp-speed starfield (ASCII fallback when unavailable) |
-| `plasma-gpu` | `full` | `speed` (`1.0`) — 60 FPS pure-Elisp `egfx` neon plasma waves (ASCII fallback when unavailable) |
+| `aurora-gpu` | `full` | None (60 FPS pure-Elisp `egfx` aurora curtains; ASCII fallback when unavailable) |
+| `starfield-gpu` | `full` | None (60 FPS pure-Elisp `egfx` warp-speed starfield; ASCII fallback when unavailable) |
+| `plasma-gpu` | `full` | None (60 FPS pure-Elisp `egfx` neon plasma waves; ASCII fallback when unavailable) |
 
 For example, to replace the bundled poems with your own lines without defining a new scene:
 

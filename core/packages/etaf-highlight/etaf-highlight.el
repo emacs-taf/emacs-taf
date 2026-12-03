@@ -449,7 +449,7 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
   "Register the standalone `etaf-highlight' extension inside `etaf-ext'."
   (etaf-ext-define etaf-highlight
     :name "划词高亮与批注"
-    :version "0.1.1"
+    :version "0.1.3"
     :icon "标"
     :tone 'success
     :prefix-hint "h"

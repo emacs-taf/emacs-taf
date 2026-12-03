@@ -36,10 +36,7 @@
 (declare-function etaf-org--refresh-block-assets "etaf-org-model" (session))
 (declare-function etaf-org--walk-document-blocks "etaf-org-model" (document fn))
 (declare-function etaf-org-refresh "etaf-org-model" (session))
-(declare-function find-lisp-object-file-name "find-func" (object type))
-(declare-function help-function-arglist "help-fns" (def &optional preserve-names))
 (declare-function org-babel-execute-src-block "ob-core" (&optional arg info params executor-type))
-(declare-function org-id-find "org-id" (id &optional markerp))
 (defvar org-confirm-babel-evaluate)
 
 ;;; ---------------------------------------------------------------------------
@@ -99,9 +96,6 @@ Applies uniformly to images, animated GIF/WebP and playable videos.
 
 (defconst etaf-org-assets--max-lines 400
   "Maximum lines kept for one source slice snapshot.")
-
-(defconst etaf-org-assets--max-workspace-files 200
-  "Maximum `.org' files scanned for `org-query' / `backlinks'.")
 
 (defconst etaf-org-assets--default-ignore
   '(".git" ".jj" "node_modules" ".DS_Store" "__pycache__" "target" "dist" "build" ".cache")

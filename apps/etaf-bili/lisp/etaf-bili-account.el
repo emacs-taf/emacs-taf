@@ -25,27 +25,28 @@
   :group 'etaf-bili)
 
 (defun etaf-bili--package-root ()
-  "Return the root directory of the installed or checked-out `etaf-bili' package."
+  "Return the root directory of the `etaf-bili' package.
+Works in source checkouts, ELPA archive installs and native-compiled loads."
   (let* ((desc (and (boundp 'package-alist)
                     (cadr (assq 'etaf-bili package-alist))))
          (pkg-dir (and desc (fboundp 'package-desc-dir) (package-desc-dir desc)))
-         (candidates
-          (delq nil
-                (list (and pkg-dir (file-directory-p pkg-dir) pkg-dir)
-                      (let ((lib (ignore-errors (locate-library "etaf-bili"))))
-                        (and lib (not (string-suffix-p ".eln" lib))
-                             (file-name-directory lib)))
-                      (let ((src (or load-file-name buffer-file-name)))
-                        (when (and src (not (string-suffix-p ".eln" src)))
-                          (let ((dir (file-name-directory src)))
-                            (if (string-suffix-p "/lisp/" dir)
-                                (expand-file-name ".." dir)
-                              dir))))))))
+         (lib (locate-library "etaf-bili"))
+         (from-lib (and lib (not (string-suffix-p ".eln" lib))
+                        (file-name-directory lib)))
+         (from-load (and load-file-name (not (string-suffix-p ".eln" load-file-name))
+                         (let ((dir (file-name-directory load-file-name)))
+                           (if (string-suffix-p "/lisp/" dir)
+                               (expand-file-name ".." dir)
+                             dir))))
+         (from-buf (and buffer-file-name
+                        (let ((dir (file-name-directory buffer-file-name)))
+                          (if (string-suffix-p "/lisp/" dir)
+                              (expand-file-name ".." dir)
+                            dir)))))
     (or (cl-find-if (lambda (dir)
-                      (file-directory-p (expand-file-name "backends/bili" dir)))
-                    candidates)
-        (car candidates)
-        default-directory)))
+                      (and dir (file-directory-p (expand-file-name "backends/bili" dir))))
+                    (list from-lib from-load from-buf pkg-dir))
+        from-lib from-load from-buf pkg-dir default-directory)))
 
 (defcustom etaf-bili-backend-directory
   (expand-file-name "backends/bili" (etaf-bili--package-root))

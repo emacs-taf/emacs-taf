@@ -483,11 +483,11 @@ a renderer bug."
             (execute-kbd-macro (kbd "C-c C-c"))
             (etaf-runtime-flush runtime)
             (should-not (etaf-text-input-active-p runtime))
-            ;; The run control reruns the submitted draft and w copies it.
+            ;; The run control reruns the submitted draft and W copies it.
             (etaf-dispatch-event runtime 'etaf-manual-example-run-introduction-1 'press)
             (etaf-runtime-flush runtime)
             (should (string-match-p "Hello" (substring-no-properties (buffer-string))))
-            (execute-kbd-macro (kbd "w"))
+            (execute-kbd-macro (kbd "W"))
             (should (string-match-p ";; note" (current-kill 0)))))
       (when (buffer-live-p buffer)
         (with-current-buffer buffer (etaf-manual-close))))))
@@ -510,7 +510,7 @@ a renderer bug."
               ;; Move to the section that holds the static code block.
               (dotimes (_ (1+ index)) (execute-kbd-macro (kbd "n")))
               (etaf-runtime-flush runtime)
-              (execute-kbd-macro (kbd "w"))
+              (execute-kbd-macro (kbd "W"))
               (etaf-runtime-flush runtime)
               (should (string-match-p (regexp-quote "(etaf-value (etaf-ref 3))")
                                       (current-kill 0))))))

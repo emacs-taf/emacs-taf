@@ -16,14 +16,14 @@ class ProjectReposTests(unittest.TestCase):
         targets = MOD.select_targets(ROOT)
         ids = {t["id"] for t in targets}
         self.assertIn("etaf", ids)
-        self.assertIn("egfx", ids)
-        self.assertIn("egfx-browser", ids)
+        self.assertNotIn("egfx", ids)
+        self.assertNotIn("egfx-browser", ids)
         self.assertIn("etaf-md", ids)
         self.assertIn("etaf-xiangqi", ids)
         self.assertNotIn("ecss", ids)
         self.assertNotIn("etaf-manual", ids)
         self.assertNotIn("etaf-web", ids)
-        self.assertEqual(len(ids), 20)
+        self.assertEqual(len(ids), 18)
 
     def test_select_explicit_targets_rejects_unknown(self):
         with self.assertRaises(ValueError):
@@ -33,12 +33,9 @@ class ProjectReposTests(unittest.TestCase):
         with mock.patch.object(MOD, "git_changed_files", return_value=["core/packages/ecss/ecss.el"]):
             hits = MOD.select_targets(ROOT, changed_since="HEAD~1")
         self.assertEqual([h["id"] for h in hits], ["etaf"])
-        with mock.patch.object(MOD, "git_changed_files", return_value=["libs/egfx/egfx.el"]):
+        with mock.patch.object(MOD, "git_changed_files", return_value=["apps/etaf-md/etaf-md.el"]):
             hits = MOD.select_targets(ROOT, changed_since="HEAD~1")
-        self.assertEqual([h["id"] for h in hits], ["egfx"])
-        with mock.patch.object(MOD, "git_changed_files", return_value=["apps/egfx-browser/egfx-browser.el"]):
-            hits = MOD.select_targets(ROOT, changed_since="HEAD~1")
-        self.assertEqual([h["id"] for h in hits], ["egfx-browser"])
+        self.assertEqual([h["id"] for h in hits], ["etaf-md"])
 
     def test_push_commit_redacts_token_on_error(self):
         failed = mock.Mock(returncode=1, stdout="", stderr="fatal: https://x-access-token:SECRET123@github.com/emacs-taf/etaf.git denied")

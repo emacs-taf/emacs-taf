@@ -83,9 +83,6 @@ copy as well before it is cleared.")
 (defconst etaf-telega--input-history-limit 50
   "Sent texts remembered per conversation for M-p and M-n.")
 
-(defvar etaf-telega--upload-ref nil
-  "Unused placeholder removed; uploads live on the model.")
-
 (defconst etaf-telega--history-retry-limit 2
   "Empty history answers retried before the history counts as complete.
 TDLib answers its first requests for a chat from the local database and may
@@ -408,7 +405,7 @@ A nil CURRENT steps from past the last id."
   (etaf-telega--move-chat -1))
 
 (defun etaf-telega-next-unread-chat ()
-  "Move to the next conversation with unread messages (M-g u on the list)."
+  "Move to the next conversation with unread messages (C-c g u on the list)."
   (interactive)
   (let* ((model (etaf-telega--model))
          (chats (etaf-telega--list-chats model))
@@ -470,7 +467,7 @@ While the message search is open the movement walks its results."
       (etaf-telega-backend-around etaf-telega--backend id))))
 
 (defun etaf-telega-jump-quote ()
-  "Jump to the message quoted by the message under point (M-g q)."
+  "Jump to the message quoted by the message under point (C-c g q)."
   (interactive)
   (let* ((message (etaf-telega--message-at-point))
          (id (plist-get (plist-get message :reply) :id)))
@@ -478,7 +475,7 @@ While the message search is open the movement walks its results."
     (etaf-telega-show-message id)))
 
 (defun etaf-telega-jump-pinned ()
-  "Jump to the open conversation's pinned message (M-g p).
+  "Jump to the open conversation's pinned message (C-c g p).
 The conversation list's pinned id is only as fresh as the last load, so the
 message is looked up through the backend before reporting that nothing is
 pinned."
@@ -501,7 +498,7 @@ pinned."
             (etaf-telega--report-callback-failure error))))))))
 
 (defun etaf-telega-jump-date (date)
-  "Jump to the message nearest before DATE, a timestamp (M-g d).
+  "Jump to the message nearest before DATE, a timestamp (C-c g d).
 Interactively read a date like 2026-10-05 or 2026-10-05 14:30."
   (interactive (list (etaf-telega--read-date)))
   (let ((model (etaf-telega--model)))
@@ -530,7 +527,7 @@ With no newer candidate, select the oldest one, so repeated presses cycle."
     (etaf-telega-show-message (plist-get target :id))))
 
 (defun etaf-telega-next-unread-message ()
-  "Select the next unread message in the open conversation (M-g u)."
+  "Select the next unread message in the open conversation (C-c g u)."
   (interactive)
   (let* ((model (etaf-telega--model))
          (chat (etaf-telega-model-chat model))
@@ -544,7 +541,7 @@ With no newer candidate, select the oldest one, so repeated presses cycle."
     (etaf-telega--select-next-message candidates)))
 
 (defun etaf-telega-next-mention ()
-  "Select the next loaded message that mentions the account (M-g m)."
+  "Select the next loaded message that mentions the account (C-c g m)."
   (interactive)
   (let* ((model (etaf-telega--model))
          (username (plist-get (etaf-telega-model-me model) :username))
@@ -560,7 +557,7 @@ With no newer candidate, select the oldest one, so repeated presses cycle."
     (etaf-telega--select-next-message candidates)))
 
 (defun etaf-telega-next-outgoing ()
-  "Select the next message sent by the account (M-g o)."
+  "Select the next message sent by the account (C-c g o)."
   (interactive)
   (let* ((model (etaf-telega--model))
          (candidates (cl-remove-if-not (lambda (message)
@@ -584,7 +581,7 @@ With no newer candidate, select the oldest one, so repeated presses cycle."
 (defvar etaf-telega-root-native-keys
   '(("i" . telega-describe-chat) ("h" . telega-describe-chat)
     ("a" . telega-chat-add-member) ("o" . telega-transient-chat-operate)
-    ("r" . telega-chat-toggle-read) ("d" . telega-transient-chat-delete)
+    ("M-r" . telega-chat-toggle-read) ("d" . telega-transient-chat-delete)
     ("P" . telega-chat-toggle-pin) ("^" . telega-chat-toggle-pin)
     ("M" . telega-chat-toggle-muted) ("A" . telega-chat-toggle-archive)
     ("L" . telega-chat-leave)
@@ -596,7 +593,7 @@ Each command operates on the conversation under point.")
   '(("c" . telega-msg-copy-dwim) ("d" . telega-transient-msg-delete)
     ("DEL" . telega-transient-msg-delete) ("f" . telega-transient-msg-forward)
     ("l" . telega-msg-copy-link) ("s" . telega-transient-msg-save)
-    ("t" . telega-transient-msg-translate) ("!" . telega-msg-add-reaction)
+    ("M-t" . telega-transient-msg-translate) ("!" . telega-msg-add-reaction)
     ("^" . telega-transient-msg-pin-toggle) ("*" . telega-msg-favorite-toggle)
     ("T" . telega-msg-open-thread-or-topic) ("=" . telega-msg-diff-edits)
     ("B" . telega-msg-ban-sender) ("R" . telega-msg-resend)
@@ -691,7 +688,7 @@ Each command operates on the message under point.")
      ("C-c g @" ,#'etaf-telega-next-mention "下一条提及我的消息")
      ("C-c g o" ,#'etaf-telega-next-outgoing "下一条我发送的消息")
      ("+" ,#'etaf-telega-react "表情回应")
-     ("r" ,#'etaf-telega-reply "回复")
+     ("M-r" ,#'etaf-telega-reply "回复")
      ("e" ,#'etaf-telega-edit "编辑")
      ("C-c C-k" ,#'etaf-telega-cancel-compose "取消回复或编辑")
      ("g" ,#'etaf-telega-reload-chat "重新载入最新历史")
@@ -1091,9 +1088,9 @@ and the download PROGRESS, a fraction, when known."
            :next (and index (< index (1- (length ids))))))))
 
 (defun etaf-telega-open-media (id)
-  "Preview message ID's photo, play its video or audio in the viewer.
+  "Preview message ID's photo or sticker, or play its video or audio in the viewer.
 Voice notes and audio files play in the same in-buffer viewer; other
-attachments, such as files and stickers, open through Telega."
+attachments, such as files, open through Telega."
   (interactive (list (or (etaf-telega--row-at 'message)
                          (user-error "先把光标移到一条消息上"))))
   (let* ((model (etaf-telega--model))
@@ -1193,26 +1190,23 @@ history and closes the search."
       (etaf-telega--focus-ref etaf-telega--buffer
                               (etaf-telega--ref 'message (plist-get newest :id))))))
 
-(defconst etaf-telega--composer-keymap
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "M-p") #'etaf-telega-history-previous)
-    (define-key map (kbd "M-n") #'etaf-telega-history-next)
-    (define-key map (kbd "C-c C-s") #'etaf-telega-toggle-silent)
-    (define-key map (kbd "C-c C-l") #'etaf-telega-toggle-link-preview)
-    (define-key map (kbd "C-c C-m") #'etaf-telega-toggle-markdown)
-    (define-key map (kbd "C-c C-t") #'etaf-telega-schedule-send)
-    (define-key map (kbd "C-c C-d") #'etaf-telega-clear-draft)
-    (define-key map (kbd "C-c C-a") #'etaf-telega-attach)
-    (define-key map (kbd "C-c C-u") #'etaf-telega-cancel-upload)
-    (define-key map (kbd "RET")
-      (lambda () (interactive) (etaf-telega--compose-return)))
-    (define-key map (kbd "C-n") #'etaf-telega-popover-next)
-    (define-key map (kbd "C-p") #'etaf-telega-popover-previous)
-    (define-key map (kbd "C-c C-j") #'etaf-telega-popover-select)
-    (define-key map (kbd "C-c C-e") #'etaf-telega-open-emoji)
-    (define-key map (kbd "C-c C-p") #'etaf-telega-open-stickers)
-    map)
-  "Composer keys: sent texts, send options, attachments and popovers.")
+(defconst etaf-telega--composer-keys
+  `(("M-p" ,#'etaf-telega-history-previous "上一条发送记录")
+    ("M-n" ,#'etaf-telega-history-next "下一条发送记录")
+    ("C-c C-s" ,#'etaf-telega-toggle-silent "切换静音发送")
+    ("C-c C-l" ,#'etaf-telega-toggle-link-preview "切换链接预览")
+    ("C-c C-m" ,#'etaf-telega-toggle-markdown "切换 Markdown")
+    ("C-c C-t" ,#'etaf-telega-schedule-send "定时发送")
+    ("C-c C-d" ,#'etaf-telega-clear-draft "清空草稿")
+    ("C-c C-a" ,#'etaf-telega-attach "添加附件")
+    ("C-c C-u" ,#'etaf-telega-cancel-upload "取消上传")
+    ("RET" ,(lambda () (etaf-telega--compose-return)) "发送或选择候选")
+    ("C-n" ,#'etaf-telega-popover-next "下一候选")
+    ("C-p" ,#'etaf-telega-popover-previous "上一候选")
+    ("C-c C-j" ,#'etaf-telega-popover-select "确认候选")
+    ("C-c C-e" ,#'etaf-telega-open-emoji "选择表情")
+    ("C-c C-p" ,#'etaf-telega-open-stickers "选择贴纸"))
+  "Composer `:keys': sent texts, send options, attachments and popovers.")
 
 (defun etaf-telega--reset-input-history ()
   "Stop browsing the open conversation's input history."

@@ -427,11 +427,11 @@ closed."
       "repeat-and-shuffle"
       (lambda (context)
         (etaf-ncm-gui--clear-requests)
-        (etaf-ncm-gui--key context "r")
+        (etaf-ncm-gui--key context "R")
         (etaf-ncm-gui--key context "z"))
       (lambda (context)
         (ignore context)
-        (list (etaf-ncm-gui--assert "r sets repeat" (etaf-ncm-gui--request :repeat))
+        (list (etaf-ncm-gui--assert "R sets repeat" (etaf-ncm-gui--request :repeat))
               (etaf-ncm-gui--assert "z sets shuffle" (etaf-ncm-gui--request :shuffle)))))
      (etaf-ncm-gui--action
       "volume-keys"
@@ -470,13 +470,13 @@ closed."
       "aside-switches-to-queue"
       (lambda (context) (etaf-ncm-gui--key context "i"))
       (lambda (context)
-        (list (etaf-ncm-gui--assert "l switches the aside"
+        (list (etaf-ncm-gui--assert "i switches the aside"
                                     (eq (plist-get (etaf-ncm-gui--state context) :aside) 'queue)))))
      (etaf-ncm-gui--action
       "aside-back-to-lyrics"
       (lambda (context) (etaf-ncm-gui--key context "i"))
       (lambda (context)
-        (list (etaf-ncm-gui--assert "l returns to lyrics"
+        (list (etaf-ncm-gui--assert "i returns to lyrics"
                                     (eq (plist-get (etaf-ncm-gui--state context) :aside) 'lyrics)))))
      (etaf-ncm-gui--action
       "pane-toggle"
@@ -519,15 +519,19 @@ closed."
      ;; --- Sections, theme, help -------------------------------------------
      (etaf-ncm-gui--action
       "section-key"
-      (lambda (context) (etaf-ncm-gui--key context "2"))
       (lambda (context)
-        (list (etaf-ncm-gui--assert "2 locates the second library"
+        (etaf-ncm-gui--key context "w")
+        (etaf-ncm-gui--key context "2"))
+      (lambda (context)
+        (list (etaf-ncm-gui--assert "w 2 locates the second library"
                                     (eq (plist-get (etaf-ncm-gui--state context) :section) :fm)))))
      (etaf-ncm-gui--action
       "section-back"
-      (lambda (context) (etaf-ncm-gui--key context "1"))
       (lambda (context)
-        (list (etaf-ncm-gui--assert "1 returns to the daily library"
+        (etaf-ncm-gui--key context "w")
+        (etaf-ncm-gui--key context "1"))
+      (lambda (context)
+        (list (etaf-ncm-gui--assert "w 1 returns to the daily library"
                                     (eq (plist-get (etaf-ncm-gui--state context) :section) :daily)))))
      (etaf-ncm-gui--action
       "theme-toggle"

@@ -10,9 +10,9 @@
 | `lisp/etaf-media-probe.el` | Unified media probing (`image`/`animation`/`video`/`audio`), pure-Elisp header inspection and aspect-preserving grid fitting | `etaf-media-source` |
 | `lisp/etaf-media-audio.el` | Optional `ffplay` audio sidecar lifecycle and volume/seek sync | `etaf-media-source` |
 | `lisp/etaf-media-mpv.el` | Dynamic module loader (`native/etaf-video-mpv.*`), `egfx` `"etaf-mpv"` C Provider bridge, and cross-platform `libmpv` session controller | `etaf-media-source` (soft-optional `egfx`) |
-| `lisp/etaf-media-session.el` | Unified playback state machine coordinating `libmpv` or `ffmpeg` producers, audio sidecar and display timers | `etaf-media-source`, `etaf-media-audio`, `etaf-media-mpv` |
+| `lisp/etaf-media-session.el` | `ffmpeg`/`ffplay` subprocess playback state machine coordinating frame producers, audio sidecar and display timers | `etaf-media-source`, `etaf-media-audio` |
 | `lisp/etaf-media-animation.el` | `etaf-animated-image` Component for GIF/WebP playback with shared clock, viewport/occlusion gating, `egfx` GPU hosting and handle controls | `etaf`, `ebox`, `etaf-media-probe`, `etaf-media-mpv` |
-| `lisp/etaf-media-video.el` | `etaf-video` Component, handle registry, Kitty/GPU/canvas/image/ASCII presentation, and ETAF driver/hook registration | `etaf`, `ebox`, `etaf-media-session`, `etaf-media-mpv`, `etaf-media-audio`, `etaf-media-source`, `etaf-media-probe`, `etaf-media-animation` |
+| `lisp/etaf-media-video.el` | `etaf-video` Component, handle registry, Kitty/GPU/image/ASCII presentation, and ETAF driver/hook registration | `etaf`, `ebox`, `etaf-media-session`, `etaf-media-mpv`, `etaf-media-audio`, `etaf-media-source`, `etaf-media-probe`, `etaf-media-animation` |
 
 ## Integration Boundaries
 

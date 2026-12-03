@@ -58,7 +58,7 @@ When nil or when native SQLite is unavailable, falls back to in-memory storage."
   "Unified prefix key inside ETAF Runtimes opening the extension dispatcher.
 Follows Emacs's `C-c C-<letter>' mode/framework namespace instead of claiming
 user-reserved `C-c <letter>' keys.  Set to nil to disable automatic prefix
-binding (commands remain reachable via `etaf-ext-command-palette',
+binding (commands remain reachable via `etaf-palette',
 `etaf-ext-dispatch' and `etaf-ext-manage')."
   :type '(choice (const :tag "Disabled" nil) string)
   :set (lambda (sym val)

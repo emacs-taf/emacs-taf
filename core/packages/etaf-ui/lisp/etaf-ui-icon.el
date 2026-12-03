@@ -269,8 +269,8 @@ injected Theme so raw token lists never enter buffer `face' properties."
         (substring (prin1-to-string (symbol-name name)) 1 -1))))
 
 (defun etaf-ui--icon-svg-p ()
-  "Return non-nil when the current graphical frame supports SVG."
-  (and (display-graphic-p) (image-type-available-p 'svg)))
+  "Return non-nil when the current display supports SVG."
+  (plist-get (etaf-display-capabilities) :svg))
 
 (defun etaf-ui--icon-image (spec name size lines font line)
   "Return cached SVG image for SPEC, NAME, SIZE and LINES.

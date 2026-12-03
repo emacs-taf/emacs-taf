@@ -6,7 +6,7 @@ This manual is for people who write or check chapters of the ETAF Reference Manu
 
 ## What the manual contains
 
-The book documents the public interfaces of the core packages: ecss, ekp, ebox, etaf, etaf-ui and etaf-db. It explains how each subsystem works, including data flow, ordering, invariants, errors and cost, through concepts and public interfaces. It does not name private functions, internal data structures or symbols that are absent from a package's Commentary, even when their names have no double hyphen. It describes only implemented behavior; a planned capability is at most mentioned as not implemented yet. It is a reference, organized by subsystem and object, not a tutorial.
+The book documents the public interfaces of the nine core packages: ecss, ekp, ebox, etaf, etaf-media, etaf-ui, etaf-doc, etaf-db and etaf-posframe. It explains how each subsystem works, including data flow, ordering, invariants, errors and cost, through concepts and public interfaces. It does not name private functions, internal data structures or symbols that are absent from a package's Commentary, even when their names have no double hyphen. It describes only implemented behavior; a planned capability is at most mentioned as not implemented yet. It is a reference, organized by subsystem and object, not a tutorial.
 
 ## Source layout
 
@@ -64,13 +64,13 @@ make site-publish PUBLISH_ARGS='--packages /path/to/release'
 
 `PUBLISH_ARGS='--packages-only /path/to/release'` updates only the package archive, without rebuilding or changing the current pages. Both package modes require the sibling workspace's `scripts/package-release.py stage` gate: a sealed checkpoint, matching validation hashes and every supported target through both installation paths. Partial diagnostics are rejected. Only the index, public manifest and listed source tarballs are uploaded; installation reports and logs stay private. The workspace tool manual owns the build and installation-check workflow.
 
-The gates read different sources. `make check` and `make book-check` read the sibling provider checkouts directly, while an archive release builds from the revisions pinned in `workspace.json`. An interface that exists only in a working copy therefore passes the local gate and fails the release gate with `` `NAME' is not a public interface ``. Seal and release a provider before its interfaces are documented or released.
+The gates read different sources. `make check` and `make book-check` read the working tree's sibling provider directories directly, while an archive release exports the monorepo's sealed commit rather than uncommitted working-copy edits. An interface that exists only in an unsealed working copy therefore passes the local gate and fails the release gate with `` `NAME' is not a public interface ``. Seal a provider change in the monorepo commit before staging a release.
 
 `PUBLISH_ARGS='--pages-only /path/to/archive'` regenerates only the archive directory's `index.html` and per-package pages from an existing public archive. The manifest and every indexed tarball must verify, and the deployer carries older tarballs forward unchanged; use it to ship a presentation fix without rebuilding or re-gating packages whose bytes did not change.
 
 The default SSH route is through `lightos` to `root@aliyun-hk`. `ETAF_TOP_ROOT=direct` selects a direct connection; `ETAF_TOP_HOST` overrides the host, `ETAF_TOP_KEEP` controls retained site releases (default 5, minimum 2) and `ETAF_TOP_VERIFY_URL` sets the direct origin base URL used by `deploy-release.py` for byte verification (default `https://cn.etaf.top`). The host needs Python 3.10+. A deployment lock serializes site and package publication. Tar paths, file types, checksums and the public allowlist are checked before the atomic switch. Existing package filenames cannot change bytes, and package versions cannot go backward. Historical tarballs are carried into each new release even when older site releases are pruned.
 
-Each package publication also writes a browsable archive. `packages/index.html` groups the served packages as Framework, Applications and Games, and `packages/<name>/index.html` is that package's page: what it does, the install snippet, its GitHub repository, the source commit it was built from, its checksum and the source tarball. Package names link to the page, never straight to a download; the manual links appear in the page text rather than as a header menu. `package.el` still reads only `archive-contents`, so a browser opening the bare directory sees the archive instead of a 404. Both pages are generated from the manifest on every release and are not part of it. `site/scripts/archive_pages.py` writes them and can run against any published archive on its own.
+Each package publication also writes a browsable archive. `packages/index.html` groups the served packages as Framework, Extensions, Applications and Games, and `packages/<name>/index.html` is that package's page: what it does, the install snippet, its GitHub repository, the source commit it was built from, its checksum and the source tarball. Package names link to the page, never straight to a download; the top bar shares concise cross-section links to Manual, Packages, Native and Media across `/packages/`, `/native/` and `/media/`. `package.el` still reads only `archive-contents`, so a browser opening the bare directory sees the archive instead of a 404. Both pages are generated from the manifest on every release and are not part of it. `site/scripts/archive_pages.py` writes them and can run against any published archive on its own.
 
 Each row states when the package last changed, and a package page expands that into what changed, what it costs and who needs it. The date is the newest commit that touched the files the package ships, recorded in the manifest's `updated` map by the release build; publishing a release or changing an unrelated file in a repository does not move it, and rebuilding the same revision reproduces it. The package page lists the newest `CHANGELOG.md` entries shipped with that version, the downloaded size and file count, and the packages that require it, all read from the manifest and the tarballs on the host. A filter field narrows the index by name, summary or requirement; it needs JavaScript, and the unfiltered table is the no-JavaScript state.
 
@@ -91,7 +91,7 @@ Public routing uses split-horizon DNS on Aliyun DNS (`dns15.hichina.com` / `dns1
 | `title` | An object mapping each language to the book title |
 | `languages` | Language codes; the first is the reference for translation checks |
 | `packages` | The documented packages, whose entry files provide Commentary records and versions |
-| `references` | Other repositories the text may name, such as the playgrounds; their Commentary records are also public |
+| `references` | Other packages the text may name, such as `etaf-manual`; their Commentary records are also public |
 | `coverage` | Packages and vocabularies whose every interface must have a definition entry |
 | `parts` | Objects with `id`, a localized `title` and the `chapters` they contain, in reading order |
 | `appendices` | Objects with `id`, a localized `title` and either a chapter file below `LANGUAGE/ID.md` or `generate`, the name of an implemented generator |
@@ -242,7 +242,7 @@ Run these from the repository root, with the provider repositories checked out a
 | --- | --- |
 | `make book-check` | Run the gate |
 | `make coverage` | Run the gate and print how many interfaces of each package and vocabulary have an entry |
-| `make test` | Run the public scenarios in `tests/acceptance.json`, including mounting every runnable example |
+| `make test` | Run the ERT acceptance suite auto-discovered from `tests/*.el` (configured by `tests/acceptance.json`), including mounting every runnable example |
 | `make check` | Structure, compilation, gate, scenarios, API boundary and tool tests |
 | `make site` | Build the website from `book/` into `site/dist/` |
 | `make site-publish` | Build the website and publish it to <https://etaf.top> |
@@ -261,9 +261,9 @@ When a package changes a public interface, update the affected chapters in every
 (plist-get (etaf-manual-definition 'etaf-ref) :chapter)
      ⇒ reactivity
 
-(mapcar (lambda (chapter) (plist-get chapter :title))
-        (plist-get (etaf-manual-book "zh-CN") :chapters))
-     ⇒ ("引言" "响应式系统")
+(take 3 (mapcar (lambda (chapter) (plist-get chapter :title))
+                (plist-get (etaf-manual-book "zh-CN") :chapters)))
+     ⇒ ("引言" "生态与分层" "安装、加载与构建")
 ```
 
 A chapter identifier is a symbol, and the reader also accepts its name as a string: `(etaf-manual-open "posframe-panels")` and `(etaf-manual-open 'posframe-panels)` open the same chapter, and an unknown name signals `etaf-manual-error` instead of showing an empty page.

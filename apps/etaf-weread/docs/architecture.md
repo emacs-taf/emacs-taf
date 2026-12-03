@@ -16,7 +16,7 @@ Only the framework is used: the application never calls the renderer directly.
 A window change adapts the layout through the model, and ETAF refits the canvas
 of every mounted runtime once a resize settles; the reader holds no direct Ebox
 or ECSS reference.  Lines borrowed by an active minibuffer or completion popup
-are not a window change (`etaf-transient-space-borrowed-p'): the reader keeps
+are not a window change (`etaf-transient-space-borrowed-p`): the reader keeps
 the layout it committed until the prompt closes, like the canvas, which Ebox
 leaves at its committed viewport.
 
@@ -31,7 +31,7 @@ No row may be taller than the row height the page budget counted.  A row may be
 a CJK row does — so the invariant is "taller than the budget", not equality.
 Fallback fonts are common offenders: a symbol can use Sarasa at 18px or Arial
 Unicode at 19px, and a bold symbol can make the row taller still.  The reader
-uses the shared `etaf-ui-icon' SVG set for its navigation, which is measured
+uses the shared `etaf-ui-icon` SVG set for its navigation, which is measured
 against the line and never grows a row.
 
 An active or selected state is carried by color, surface and weight, never by

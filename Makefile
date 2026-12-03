@@ -15,6 +15,8 @@ structure-check:
 	@set -e; for pkg in $$(python3 scripts/workspace_layout.py list-paths); do python3 scripts/check-repository.py --root "$$pkg" --skip-api; done
 	python3 scripts/check-api.py --workspace .
 	python3 scripts/check-docs.py
+	python3 scripts/check-elisp-rules.py --workspace .
+	python3 scripts/check-keyboard-a11y.py --workspace . --active-only
 	python3 scripts/refscope.py check-requires
 setup-hooks:
 	@if [ -d .git ]; then \
@@ -66,6 +68,11 @@ release-publish:
 release-tool-tests:
 	python3 -m unittest discover -s tests/tools -p 'test_package_*.py'
 	python3 -m unittest discover -s tests/tools -p 'test_install.py'
+
+INSTALL_VERIFY_ARGS ?=
+.PHONY: install-gui-verify
+install-gui-verify:
+	python3 scripts/install-gui-verify.py $(INSTALL_VERIFY_ARGS)
 
 .PHONY: api-check
 api-check:

@@ -17,7 +17,7 @@ Universal immersive page translation for any mounted [ETAF](https://github.com/e
 ## Prerequisites
 
 - Emacs 29.1 or newer (built-in SQLite enables persistent L2 caching automatically; degrades cleanly to L1 memory otherwise)
-- `etaf` (>= 0.3.6), `etaf-ui` (>= 0.3.4), `etaf-posframe` (>= 0.3.0) and `etaf-ext` (>= 0.1.0)
+- `etaf` (>= 0.3.19), `etaf-ui` (>= 0.3.14), `etaf-posframe` (>= 0.3.5) and `etaf-ext` (>= 0.1.4)
 - `curl` on `exec-path` for the HTTP engines (`openai`, `anthropic`, `deepl`, `google`)
 
 ## Minimal Example

@@ -135,7 +135,6 @@ non-nil when the panel adopted or restored a size."
                           (plist-get adopted :pixel-width) rows))
     (or resized restored)))
 
-;;;###autoload
 (defun etaf-posframe--fit-now (panel)
   "Re-lay out PANEL at its frame size and fit the frame to the content.
 Runs outside render and event callbacks; it never touches the buffer.  Only a
@@ -408,7 +407,8 @@ Point-anchored panels are left alone unless FORCE is non-nil."
           (when (or (/= x (or (car-safe cur) -1))
                     (/= y (or (cdr-safe cur) -1)))
             (let ((etaf-posframe--positioning t))
-              (set-frame-position frame x y)))
+              (set-frame-position frame x y))
+            (etaf-posframe--sync-egfx))
           (setf (etaf-posframe--panel-parent-geometry panel)
                 (etaf-posframe--frame-geometry parent))
           (let ((pwin (plist-get info :parent-window)))
@@ -624,7 +624,13 @@ Works on headerless panels without `:title'.  When the pointer moves more than
                       (setq moved t
                             cur-x (max 0 (min (+ fx0 dx) (max 0 (- pw fw))))
                             cur-y (max 0 (min (+ fy0 dy) (max 0 (- ph fh)))))
-                      (set-frame-position frame cur-x cur-y))))
+                      (set-frame-position frame cur-x cur-y)
+                      (etaf-posframe--sync-egfx))))
+                 ((and (eq (car-safe ev) 'switch-frame)
+                       (eq (cadr ev) frame))
+                  (ignore-errors (handle-switch-frame ev)))
+                 ((memq (car-safe ev) '(focus-in focus-out help-echo))
+                  nil)
                  (t
                   (setq end-ev ev
                         done t)))))
@@ -715,22 +721,6 @@ Works on headerless panels without `:title'.  When the pointer moves more than
         (etaf-posframe--reposition p))))
     (dolist (m modal-panels)
       (etaf-posframe-refresh m))))
-
-(defun etaf-posframe-panel-theme (panel)
-  "Return PANEL's current Theme plist, or nil when it is not live."
-  (when (etaf-posframe-live-p panel)
-    (let ((theme (etaf-posframe--panel-theme panel)))
-      (and (etaf-ref-p theme) (etaf-value theme)))))
-
-(defun etaf-posframe-current-theme ()
-  "Return the Theme of the panel whose View is rendering, or nil."
-  (let ((runtime (ignore-errors (etaf-runtime-for-buffer (current-buffer)))))
-    (when runtime
-      (let ((panel (cl-find-if
-                    (lambda (panel)
-                      (eq (etaf-posframe--panel-runtime panel) runtime))
-                    etaf-posframe--panels)))
-        (and panel (etaf-posframe-panel-theme panel))))))
 
 ;;;###autoload
 (defun etaf-posframe-panel-frame (panel)

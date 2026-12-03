@@ -10,9 +10,7 @@
       ],
       "docs": [
         "core/packages/etaf-manual/book/en/applications.md",
-        "core/packages/etaf-manual/book/zh-CN/applications.md",
-        "docs/manual.md",
-        "docs/manual.zh-CN.md"
+        "core/packages/etaf-manual/book/zh-CN/applications.md"
       ]
     },
     {
@@ -28,10 +26,7 @@
         "README.md",
         "README.zh-CN.md",
         "core/README.md",
-        "core/README.zh-CN.md",
-        "docs/manual.md",
-        "docs/manual.zh-CN.md",
-        "docs/architecture.zh-CN.md"
+        "core/README.zh-CN.md"
       ]
     },
     {

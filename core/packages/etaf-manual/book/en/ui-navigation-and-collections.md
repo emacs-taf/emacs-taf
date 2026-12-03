@@ -14,7 +14,7 @@ State stays caller-owned. Tabs take an active key, the accordion an open key lis
 
 <!-- index: etaf-tabs; etaf-breadcrumb; etaf-steps -->
 
-#### Component: etaf-tabs (&key items active on-change variant framed)
+#### Component: etaf-tabs (&key items active on-change variant framed numbered)
 
 Render controlled tabs from unique scalar keys and labels.
 
@@ -49,17 +49,17 @@ Render a navigation trail of strings; ON-SELECT receives a zero-based index.
 
 **Example.** `(etaf-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)` 
 
-#### Component: etaf-steps (&key items current on-change)
+#### Component: etaf-steps (&key items current on-change orientation start list-style)
 
-Render ordered step buttons. ITEMS contain `:key` and `:label`; CURRENT and the callback are controlled by the caller.
+Render ordered steps as a horizontal interactive stepper strip or a static vertical numbered/bulleted list.
 
-**Arguments.** CURRENT is a key in ITEMS, as a value or a ref. ON-CHANGE is optional and receives a selected key.
+**Arguments.** ITEMS is a required nonempty list of plists with unique scalar `:key`, unique nonempty string `:label`, and optional `:content` (a string or a zero-argument View function used by `vertical` steps). ORIENTATION is `horizontal` (default) or `vertical`. CURRENT is a key, ref or computed present in ITEMS; it is required when ORIENTATION is `horizontal` and ignored when `vertical`. ON-CHANGE is an optional function `(key)` (default nil) requesting a step in `horizontal` orientation and ignored when `vertical`. START is a non-negative integer (default 1) giving the starting index for `vertical` steps when LIST-STYLE is `decimal`. LIST-STYLE is `decimal` (default), `bullet` or `none`, selecting the leading marker for `vertical` steps.
 
-**Semantics.** Each step is a button reading `"N  LABEL"` with a muted `→` between steps; the current one uses the ghost Button's selected tint with unchanged padding and typeface. The row wraps when the window is narrow, so a long flow reflows instead of overflowing, and it is one horizontal focus group with a row of gap between wrapped lines.
+**Semantics.** In `horizontal` orientation, each step is an interactive button reading `"N  LABEL"` with a muted `→` between steps; the current step uses the ghost Button's selected tint with unchanged padding and typeface, and the row wraps into a horizontal focus group with a row of gap between wrapped lines. In `vertical` orientation, steps render as a static vertical list with each item's marker, strong label and optional `:content` hanging from a vertical rail, ignoring CURRENT and ON-CHANGE.
 
 **Returns.** A View.
 
-**Errors.** `error→ etaf-component-call-error` when ITEMS is malformed, CURRENT is not a key in ITEMS, or ON-CHANGE is neither a function nor nil.
+**Errors.** `error→ etaf-component-call-error` when ITEMS is malformed, ORIENTATION is neither `horizontal` nor `vertical`, CURRENT is not a key in ITEMS in `horizontal` orientation, ON-CHANGE is neither a function nor nil, START is not a non-negative integer, or LIST-STYLE is outside `decimal`, `bullet` and `none`.
 
 **Example.**
 
@@ -82,7 +82,7 @@ Render ordered step buttons. ITEMS contain `:key` and `:label`; CURRENT and the 
 
 <!-- index: etaf-accordion; etaf-tree; etaf-list -->
 
-#### Component: etaf-accordion (&key items open on-toggle multiple)
+#### Component: etaf-accordion (&key items open on-toggle multiple numbered)
 
 Render controlled disclosure sections. Items contain `:key`, `:label` and string or zero-argument function `:content`. OPEN is a list of expanded keys.
 
@@ -101,7 +101,7 @@ Render controlled disclosure sections. Items contain `:key`, `:label` and string
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
-#### Component: etaf-tree (&key items expanded on-toggle on-select)
+#### Component: etaf-tree (&key items expanded on-toggle on-select lines numbered)
 
 Render nested items with caller-owned expanded keys and selection callbacks.
 
@@ -192,6 +192,154 @@ Render a controlled pager whose callbacks follow its committed CONTROLLER.
 ```
 
 **See also.** `etaf-data-next-page`, `:ui-pagination-muted-fg`.
+
+## Progressive keyboard cue components
+
+<!-- index: etaf-key-cue; etaf-region-badge; etaf-number-gutter; etaf-action-strip; etaf-ui-cue-state; etaf-ui-region-border-color -->
+
+The catalog provides four invariant-width cue components and two helper functions that render ETAF's progressive region-direct, viewport `1..9` reuse, and Layer 3 item-action states from Theme tokens without shifting layout.
+
+#### Function: etaf-ui-cue-state (&optional runtime)
+
+Return the current reactive dynamic key-cue snapshot for RUNTIME (or nil outside a mounted Runtime).
+
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
+
+**Semantics.** Reads `etaf-key-cues-ref` so calling Components subscribe reactively to region switches, scroll rebinding, Layer 3 open/close, and pulse expiration.
+
+**Returns.** Snapshot plist or nil.
+
+**See also.** `etaf-key-cues-ref`, `etaf-key-cues-snapshot`.
+
+#### Function: etaf-ui-region-border-color (region-id &optional default-border)
+
+Return the reactive border color for REGION-ID based on whether that region is active or flashing.
+
+**Arguments.** REGION-ID is a declared region id symbol. DEFAULT-BORDER is the fallback color when REGION-ID is inactive (defaults to `:ui-panel-border`).
+
+**Semantics.** Returns `:ui-region-flash-border` during a transition pulse, `:ui-region-active-border` while REGION-ID is active and calm, and DEFAULT-BORDER otherwise.
+
+**Returns.** A color string or deferred theme token value.
+
+**See also.** `etaf-panel`, `etaf-edge-panel`, `:ui-region-active-border`, `:ui-region-flash-border`.
+
+#### Component: etaf-key-cue (&key shortcut tone width fallback visible-p)
+
+Render a fixed-width keyboard shortcut cue badge whose footprint never changes across states.
+
+**Arguments.** SHORTCUT is the shortcut string (or reactive source). TONE is `inactive` (default), `calm`, `active`, or `flash`. WIDTH is the fixed display width in columns. FALLBACK is the placeholder text shown when VISIBLE-P is nil (defaults to spaces of width WIDTH). VISIBLE-P controls whether SHORTCUT or FALLBACK is painted.
+
+**Semantics.** Paints foreground, background, and subtle border strictly from the `:ui-cue-*` Theme tokens. Toggling visibility or tone never alters box width or height.
+
+**Returns.** A View.
+
+**See also.** `etaf-region-badge`, `etaf-number-gutter`, `:ui-cue-active-bg`.
+
+#### Component: etaf-region-badge (&key region-id shortcut label)
+
+Render a region direct-key badge tied reactively to REGION-ID.
+
+**Arguments.** REGION-ID is the region `:id` symbol. SHORTCUT is the single-letter region key string. LABEL is optional descriptive text appended beside the badge.
+
+**Semantics.** Watches `etaf-ui-cue-state` and shifts tone automatically between `inactive`, `active`, and `flash` as focus enters or leaves REGION-ID, honoring `etaf-key-cue-mode` while keeping constant width.
+
+**Returns.** A View.
+
+**See also.** `etaf-key-cue`, `etaf-panel`, `etaf-edge-panel`.
+
+#### Component: etaf-number-gutter (&key ref fallback width)
+
+Render a constant-width leading gutter cell showing the viewport-relative `1..9` digit assigned to REF.
+
+**Arguments.** REF is the Host reference of a `:number-item` target. FALLBACK is the static text painted when REF has no active digit (defaults to spaces of width WIDTH). WIDTH defaults to 2 columns.
+
+**Semantics.** Watches `etaf-ui-cue-state`: when REF is currently bound to a digit `1..9` in the active region, renders that digit with `calm`/`flash` cue styling; when REF owns Layer 3 actions, paints the active selection marker; otherwise paints FALLBACK in the exact same column width so rows never jitter horizontally.
+
+**Returns.** A View.
+
+**See also.** `:number-item`, `etaf-key-cue`, `etaf-action-strip`.
+
+#### Component: etaf-action-strip (&key ref)
+
+Render the inline Layer 3 item-action bar when REF is the active Layer 3 target (or when REF is nil and any target is active).
+
+**Arguments.** REF is an optional Host reference restricting the strip to one item row, or nil to render a region-footer strip for whichever item inside the Runtime currently owns Layer 3.
+
+**Semantics.** Displays numbered `1..9` action pills with `:ui-cue-active-*` / `:ui-cue-flash-*` badges and an `ESC 返回` hint. Clicking a pill or pressing its digit triggers the action and closes Layer 3; pressing Escape closes Layer 3 without leaving the enclosing view.
+
+**Returns.** A View (empty when inactive).
+
+**See also.** `:item-actions`, `etaf-item-actions-open`, `etaf-item-actions-close`.
+
+#### Component: etaf-key-hint-bar (&key items show-regions show-numbers show-core)
+
+Render a single-line reactive bottom keyboard hint bar derived from `etaf-ui-cue-state`.
+
+**Arguments.** ITEMS is an optional list of `(KEY . LABEL)` cons cells or `(:key K :label L)` plists appended as secondary context hints. SHOW-REGIONS (default `t`) displays live region badges highlighting the active region; SHOW-NUMBERS (default `t`) reports active `1..9` quick-reach availability; SHOW-CORE (default `t`) appends compact core shortcuts (`M-f`, `C-c v`, `?`).
+
+**Semantics.** Automatically adapts between Layer 3 action mode, modal scopes, and normal navigation with zero layout shift.
+
+**Returns.** A View.
+
+**See also.** `etaf-ui-cue-state`, `etaf-region-badge`, `etaf-action-strip`.
+
+### Cue and region Theme tokens
+
+#### Token: :ui-cue-inactive-bg
+
+Background color of an inactive keyboard cue badge.
+
+#### Token: :ui-cue-inactive-fg
+
+Foreground color of an inactive keyboard cue badge.
+
+#### Token: :ui-cue-inactive-border
+
+Border color of an inactive keyboard cue badge.
+
+#### Token: :ui-cue-calm-bg
+
+Background color of a calm in-region cue (such as resting `1..9` digits in `contextual` mode).
+
+#### Token: :ui-cue-calm-fg
+
+Foreground color of a calm in-region cue.
+
+#### Token: :ui-cue-calm-border
+
+Border color of a calm in-region cue.
+
+#### Token: :ui-cue-active-bg
+
+Background color of an active region badge or Layer 3 action digit pill.
+
+#### Token: :ui-cue-active-fg
+
+Foreground color of an active region badge or Layer 3 action digit pill.
+
+#### Token: :ui-cue-active-border
+
+Border color of an active region badge or Layer 3 action digit pill.
+
+#### Token: :ui-cue-flash-bg
+
+High-contrast background color used during the transition highlight pulse (`etaf-key-cue-flash-duration`).
+
+#### Token: :ui-cue-flash-fg
+
+High-contrast foreground color used during the transition highlight pulse.
+
+#### Token: :ui-cue-flash-border
+
+Border color used during the transition highlight pulse.
+
+#### Token: :ui-region-active-border
+
+Panel border color while its bound `:region` is active and calm.
+
+#### Token: :ui-region-flash-border
+
+Panel border color during the transition pulse immediately after jumping into its bound `:region`.
 
 ## The pagination token
 

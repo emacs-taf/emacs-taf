@@ -8,10 +8,11 @@
 
 ;;; Commentary:
 
-;; The ETAF Reference Manual documents the core ETAF packages (ecss, ekp,
-;; ebox, etaf, etaf-ui and etaf-db) in English and Simplified Chinese.  The
-;; chapters live below book/ as Markdown; this package reads them as data so
-;; Emacs tools and the site build share one source.
+;; The ETAF Reference Manual documents the nine core ETAF packages (ecss,
+;; ekp, ebox, etaf, etaf-media, etaf-ui, etaf-doc, etaf-db and
+;; etaf-posframe) in English and Simplified Chinese.  The chapters live below
+;; book/ as Markdown; this package reads them as data so Emacs tools and the
+;; site build share one source.
 ;;
 ;; Public API
 ;;
@@ -114,10 +115,10 @@
 ;;
 ;; Function: etaf-manual-reader-create (&key language theme chapter)
 ;; Create a headless manual reader session and return it.
-;; LANGUAGE defaults to `etaf-manual-language', THEME to `auto' (follow the
-;; appearance the host provides, and the Emacs theme in a standalone reader;
-;; `light' and `dark' pin the palette), and CHAPTER to the manual's first
-;; chapter.  CHAPTER is
+;; LANGUAGE defaults to `etaf-manual-reader-language' ("zh-CN"), THEME to
+;; `auto' (follow the appearance the host provides, and the Emacs theme in a
+;; standalone reader; `light' and `dark' pin the palette), and CHAPTER to the
+;; manual's first chapter.  CHAPTER is
 ;; the chapter identifier (a symbol) or its name as a string; an unknown
 ;; chapter signals `etaf-manual-error' here, before any buffer exists.  The
 ;; session owns no buffer, so scripts and tests drive the same model the
@@ -126,8 +127,8 @@
 ;;
 ;; Function: etaf-manual-reader-session (&optional buffer)
 ;;;###autoload (autoload 'etaf-manual-reader-session "etaf-manual" nil nil)
-;; Return the reader session mounted in BUFFER-OR-NAME, or nil.
-;; BUFFER-OR-NAME defaults to the current buffer.  `etaf-manual-open', a
+;; Return the reader session mounted in BUFFER (a buffer or buffer name), or nil.
+;; BUFFER defaults to the current buffer.  `etaf-manual-open', a
 ;; floating panel and a desktop host all mount `etaf-manual-reader-view', and
 ;; each records its session in the buffer it renders into, so a command or a
 ;; host can find the reader it acts on; a buffer without a mounted reader

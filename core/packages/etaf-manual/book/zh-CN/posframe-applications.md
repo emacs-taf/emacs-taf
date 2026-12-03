@@ -57,7 +57,7 @@
 
 从 ETAF 的 `etaf-app-get` 注册表直接把应用 ID 绑定为浮动面板。
 
-**参数。** ID 是已通过 `etaf-app-define` 或 `etaf-app-register` 注册且声明了 `:session` 的应用符号。可选 SHORTCUT 为写入 `etaf-posframe-app-map` 的快捷键字符串；关键字 OVERRIDES 覆盖应用清单里的 `:panel` 或生命周期默认值。
+**参数。** ID 是已通过 `etaf-app-register` 注册且声明了 `:session` 的应用符号。可选 SHORTCUT 为写入 `etaf-posframe-app-map` 的快捷键字符串；关键字 OVERRIDES 覆盖应用清单里的 `:panel` 或生命周期默认值。
 
 **语义。** 从 `etaf-app-get` 读取 `:title`、`:feature`（作为 `:require`）、`:session`（`:create`、`:view`、`:close` 对应 `:on-stop`、`:keep-alive`）与 `:panel` 默认选项，按调用方 OVERRIDES 优先的顺序合并后交给 `etaf-posframe-register-app`。
 

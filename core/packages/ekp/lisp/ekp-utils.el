@@ -161,12 +161,6 @@ Fall back to the family of a sample CJK glyph when STRING has none."
       (ekp-font-family letter)
     (ekp-font-family "牛")))
 
-(defun ekp-pixel-spacing (pixel)
-  "Return a pixel spacing with a PIXEL pixel width."
-  (if (= pixel 0)
-      ""
-    (propertize " " 'display `(space :width (,pixel)))))
-
 (defun ekp-cjk-fw-punct-p (str)
   "Return non-nil if STR begins with a CJK full-width punctuation char.
 Full-width alphanumerics (ＡＢＣ, １２３) are NOT punctuation."

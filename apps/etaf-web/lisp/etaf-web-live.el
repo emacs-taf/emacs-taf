@@ -369,7 +369,7 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
         (_ nil)))))
 
 ;;; ---------------------------------------------------------------------------
-;;; Top-level live view (design-t3-live-and-narrow.png)
+;;; Top-level live view
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-web-live--render-view (st rctx)

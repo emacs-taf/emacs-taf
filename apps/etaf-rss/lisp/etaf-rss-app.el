@@ -59,18 +59,15 @@
                        ("d" etaf-rss--prompt-remove-feed "取消订阅")
                        ("i" etaf-rss--import-opml "导入 OPML")
                        ("e" etaf-rss--export-opml "导出 OPML")
-                       ("/" etaf-rss--search "搜索文章")
+                       (:search etaf-rss--search "搜索文章")
                        ("S" etaf-rss--search "搜索文章")
-                       ("1" etaf-rss--all "全部文章")
-                       ("2" etaf-rss--unread "未读文章")
-                       ("3" etaf-rss--starred "收藏文章")
                        ("v" etaf-rss--toggle-pane "切换列表／阅读")
-                       ("g" etaf-rss--refresh "刷新当前分类")
+                       (:refresh etaf-rss--refresh "刷新当前分类")
                        ("R" etaf-rss--refresh-all "刷新全部订阅")
                        ("G" etaf-rss--last-row "最后一篇文章")
-                       ("T" etaf-rss--cycle-theme "切换深浅主题")
+                       (:theme etaf-rss--cycle-theme "切换深浅主题")
                        ("C-c h" etaf-help "查看快捷键")
-                       ("q" etaf-rss-close "关闭阅读器"))
+                       (:close etaf-rss-close "关闭阅读器"))
   "Root keys of the reader and their short help labels.
 They replace the renderer's scrolling keys with reader commands: the arrows
 move the selection and SPC scrolls the article.  RET reaches a focused
@@ -244,18 +241,6 @@ key."
           (etaf-rss-search model keyword)
         (etaf-rss-error (etaf-rss--note model (error-message-string error)))))))
 
-(defun etaf-rss--all ()
-  "Show every stored article."
-  (etaf-rss-locate (etaf-rss--current-model) :all))
-
-(defun etaf-rss--unread ()
-  "Show the unread articles."
-  (etaf-rss-locate (etaf-rss--current-model) :unread))
-
-(defun etaf-rss--starred ()
-  "Show the starred articles."
-  (etaf-rss-locate (etaf-rss--current-model) :starred))
-
 (defun etaf-rss--toggle-pane ()
   "Switch between the article list and the reading pane."
   (etaf-rss-toggle-pane (etaf-rss--current-model)))
@@ -269,23 +254,6 @@ key."
   (let ((model (etaf-rss--current-model)))
     (etaf-rss-refresh-feeds model (list :kind :all))
     (etaf-rss--note model "正在刷新全部订阅…")))
-
-(defun etaf-rss--wheel-command (delta)
-  "Scroll the reading pane by DELTA from a wheel turn off the panes.
-The panes bind their own wheel keys, which the renderer resolves from the
-Host under the pointer, so this command only runs over the chrome: the
-header, the compact tabs and the status bar keep the article under the
-pointer's gesture."
-  (let ((model (ignore-errors (etaf-rss--current-model))))
-    (when model (etaf-rss-scroll-reader model delta))))
-
-(defun etaf-rss--wheel-up ()
-  "Scroll the article up from a wheel turn over the reader's chrome."
-  (etaf-rss--wheel-command -1))
-
-(defun etaf-rss--wheel-down ()
-  "Scroll the article down from a wheel turn over the reader's chrome."
-  (etaf-rss--wheel-command 1))
 
 (defun etaf-rss--cycle-theme ()
   "Switch the reader to the other palette."
@@ -301,10 +269,6 @@ pointer's gesture."
   "Non-nil while the view is replaced so the palette repaints.
 The unmount before the new mount must not dispose the session, and the mount
 itself must not load the feeds again.")
-
-(defconst etaf-rss--footer-hint
-  "方向键选择 · RET 阅读 · s 收藏 · m 已读 · / 搜索 · ? 帮助"
-  "Binding summary at the right edge of the reader's status bar.")
 
 (etaf-define-component etaf-rss--app-sidebar
     (&key session compact on-locate on-toggle on-add on-import on-export)
@@ -361,7 +325,19 @@ the list selects rows instead of scrolling the article."
    :loading (etaf-rss--read session :loading)
    :refreshing (etaf-rss--read session :refreshing)
    :empty-note (etaf-rss--empty-note session)
-   :on-press on-press :on-scroll on-scroll))
+   :on-press on-press :on-scroll on-scroll
+   :on-action (lambda (index action)
+                (condition-case error
+                    (progn
+                      (etaf-rss--write session :selection (1- index))
+                      (etaf-rss--clamp-position session)
+                      (pcase action
+                        ('read (etaf-rss-press-row session index))
+                        ('star (etaf-rss-toggle-star session))
+                        ('toggle-read (etaf-rss-toggle-read session))
+                        ('browser (etaf-rss-open-article session))))
+                  (etaf-rss-error
+                   (message "%s" (error-message-string error)))))))
 
 (etaf-define-component etaf-rss--app-reader (&key session on-scroll)
   "Render the reading pane for SESSION.
@@ -391,10 +367,7 @@ when the list selection does.  ON-SCROLL receives a wheel delta."
    :done (etaf-rss--read session :refresh-done)
    :total (etaf-rss--read session :refresh-total)
    :on-scroll on-scroll
-   :compact (etaf-rss--compact-layout-p session)
-   :hint (if (etaf-rss--compact-layout-p session)
-             "方向键 · RET · g · ?"
-           etaf-rss--footer-hint)))
+   :compact (etaf-rss--compact-layout-p session)))
 
 (etaf-define-component etaf-rss-app (&key model)
   "Render the RSS reader for MODEL and own its session lifecycle.
@@ -429,10 +402,6 @@ interaction repaints the smallest subtree that changed."
              (on-pane (lambda (target) (etaf-rss-show-pane session target))))
   :setup
   (progn
-    ;; The palette lookups in the Views ask this buffer which appearance the
-    ;; mounted session paints, so a host's title-bar switch and `T' both
-    ;; repaint the rows instead of only the tokens shared with etaf-ui.
-    (setq-local etaf-rss--session-mode mode)
     (etaf-theme-provide palette)
     ;; One appearance state: a host's title-bar switch writes the session's
     ;; mode cell and the palette follows it, so the reader and the panel that
@@ -533,7 +502,7 @@ scopes and feed IDs for feeds."
   (cond
    ((etaf-rss--read session :loading) "正在加载…")
    ((eq (plist-get (etaf-rss--read session :scope) :kind) :search)
-    "没有匹配的文章：换个关键词，或按 1 回到全部")
+    "没有匹配的文章：换个关键词，或在侧栏选择「全部文章」")
    ((zerop (length (etaf-rss--read session :feeds)))
     "还没有订阅：按 a 添加地址，或 i 导入 OPML")
    (t "这里还没有文章：按 g 刷新")))

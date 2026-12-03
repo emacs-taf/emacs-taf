@@ -34,7 +34,7 @@ Light, dark, sepia and face-derived `auto` palettes (`t` to cycle), keeping ever
 | Requirement | Why | Check |
 | --- | --- | --- |
 | Emacs 29.1 or newer | the ETAF runtime and Ebox | `emacs --version` |
-| ETAF (`>= 0.3.11`), ETAF UI (`>= 0.3.13`), Ebox and ECSS | rendering and the component catalog | installed automatically via `etaf-install` |
+| ETAF (`>= 0.3.21`), ETAF Media (`>= 0.1.2`), ETAF UI (`>= 0.3.18`), ETAF Doc (`>= 0.1.1`), Ebox and ECSS | rendering, media cards, document typeset and the component catalog | installed automatically via `etaf-install` |
 | Prebuilt native module (optional, recommended) | fast zero-browser Mermaid and math SVGs without a local compiler (downloaded & SHA-256 verified into `~/.cache/emacs-taf/native/` via `M-x etaf-install-native`) | `M-x etaf-install-doctor` |
 | ffmpeg (optional) | inline video playback and terminal image conversion | `ffmpeg -version` |
 | qrencode (optional) | renders `qrcode` blocks | `qrencode -V` |
@@ -75,7 +75,7 @@ git clone https://github.com/emacs-taf/etaf-md.git
 
 Installing `etaf-md` via `etaf-install` also downloads the checksum-verified prebuilt QuickJS Mermaid & MathJax native module for your platform into `~/.cache/emacs-taf/native/` (preserved across package upgrades, with no C compiler, Node.js or `make` required), and activates it immediately before opening `etaf-md`.
 
-If you installed offline or directly via `package-install`, run `M-x etaf-install-native` and select `etaf-md` (or press `n` on `etaf-md` in `M-x etaf-install-manage`) anytime to fetch or refresh the prebuilt binary. Run `M-x etaf-install-doctor` (or evaluate `(etaf-md-doctor)`) to inspect whether `typeset-native`, `ffmpeg`, `qrencode` and `git` are active. From a source checkout, optionally run `make native-build` to compile the local QuickJS module.
+If you installed offline or directly via `package-install`, run `M-x etaf-install-native` and select `etaf-doc` (or press `n` on `etaf-doc` in `M-x etaf-install-manage`) anytime to fetch or refresh the prebuilt binary. Run `M-x etaf-install-doctor` (or evaluate `(etaf-md-doctor)`) to inspect whether `typeset-native`, `ffmpeg`, `qrencode` and `git` are active. From a monorepo source checkout, optionally run `make -C core/packages/etaf-doc native-build` to compile the shared QuickJS module locally.
 
 ## Usage
 
@@ -126,9 +126,9 @@ Run `M-x customize-variable RET etaf-md-keys`, or edit `etaf-md-keys` in your in
 ## Development
 
 ```sh
-make native-build     # build the embedded QuickJS + Pele + MathJax native module
-make check            # structure, compilation, API bindings, acceptance tests
-make benchmark        # batch render baseline for a generated large document
+make check                                      # structure, compilation, API bindings, acceptance tests
+make benchmark                                  # batch render baseline for a generated large document
+make -C ../../core/packages/etaf-doc native-build # compile the shared QuickJS native module in etaf-doc
 ```
 
 ## Acknowledgements

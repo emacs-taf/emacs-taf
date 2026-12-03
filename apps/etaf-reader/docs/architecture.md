@@ -26,7 +26,7 @@ The root entry re-exports the supported subset; everything unlisted is internal.
 ## Invariants
 
 - **One projection.** `chapter.text` is `"\n".join(block.text)`; block and run offsets inside a chapter are code point offsets into that projection. Annotations store `(chapter, start, end)` in the same space, which is why they survive re-wrapping, font changes and resizes.
-- **Borrowed lines are not a resize.** An active minibuffer or a wrapped echo-area message borrows window lines; `etaf-transient-space-borrowed-p' keeps the committed metrics instead of repaginating for the borrowed height.
+- **Borrowed lines are not a resize.** An active minibuffer or a wrapped echo-area message borrows window lines; `etaf-transient-space-borrowed-p` keeps the committed metrics instead of repaginating for the borrowed height.
 - **One writer per fact.** Reading position lives in `states`, annotations in `annotations`, book metadata in `books`, and reading settings in `preferences`. The constructor restores settings before mounting; Views never query storage. A book switch saves the old book before replacing its identity and chapter together.
 - **Rendering is a function of refs.** Views never call the store; the model refreshes cached annotation and state lists when a write happens.
 - **Import is replace-on-success.** An extraction writes to `cache/<id>.new` and only replaces the previous directory after the manifest was read, so a failed import never leaves a half-updated book.
@@ -39,7 +39,7 @@ Each reading column owns one retained Text Host. Caller-owned string faces carry
 
 The reading surface owns one drag handler, not one keymap per line. When the selection toolbar opens, the ordinary View temporarily exposes individual line anchors for the shared Popover. Closing it restores the compact column tree. Open dialogs and toolbars use ordinary publication; unexpected retained errors are reported, not silently hidden by a full repaint. A rejected turn restores the authoritative position.
 
-The `:line` position is plain session state; `:revision` explicitly requests an ordinary repaint. Views no longer write a speculative published-page marker. Navigation lists are paged from cached data. The fixed-height canvas owns the reading surface and dialog layers, so opening a dialog does not remove the reader's viewport constraint. Catalog Buttons, Lists, Selects, Menus, Avatars, Progress and Dialogs own their native interaction behavior.
+The `:line` position is plain session state; `:revision` explicitly requests an ordinary repaint. Navigation lists are paged from cached data. The fixed-height canvas owns the reading surface and dialog layers, so opening a dialog does not remove the reader's viewport constraint. Catalog Buttons, Lists, Selects, Menus, Avatars, Progress and Dialogs own their native interaction behavior.
 
 The maintained `reader.page.styled` workload in `benchmarks/performance-scenarios.el` drives actual page keys and checks visible text. Run it through the workspace performance driver; batch results do not certify graphical interaction latency.
 

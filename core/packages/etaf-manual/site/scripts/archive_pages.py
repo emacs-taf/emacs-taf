@@ -58,14 +58,14 @@ REPOSITORIES = {"etaf-web": MONOREPO}
 # package is left over, because a silent "Other" section hides the omission
 # from readers.  A package another author publishes states its own group.
 GROUPS = (
-    ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf", "ebox", "egfx", "ecss", "ekp", "etaf-db",
+    ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf", "ebox", "ecss", "ekp", "etaf-db",
                    "etaf-posframe", "etaf-ext", "etaf-gamekit", "etaf-devtools", "etaf-manual"}),
     ("Extensions", {"etaf-translate", "etaf-highlight", "etaf-hints", "etaf-export"}),
-    ("Applications", {"egfx-browser", "etaf-md", "etaf-org", "etaf-org-preview", "etaf-rss", "etaf-reader", "etaf-algo-lab",
-                      "etaf-screensaver", "etaf-desktop", "etaf-miniflux", "etaf-ncm",
+    ("Applications", {"etaf-md", "etaf-org", "etaf-rss", "etaf-reader", "etaf-algo-lab",
+                      "etaf-screensaver", "etaf-desktop", "etaf-ncm",
                       "etaf-weread", "etaf-bili", "etaf-youtube", "etaf-pi", "etaf-telega",
-                      "etaf-ascii-video", "etaf-video-player", "etaf-video-studio",
-                      "etaf-pomodoro", "etaf-web", "etaf-agenda", "etaf-island", "maillist"}),
+                      "etaf-video-player", "etaf-video-studio", "etaf-slides",
+                      "etaf-pomodoro", "etaf-web", "etaf-agenda", "etaf-island", "etaf-term", "maillist"}),
     ("Games", {"etaf-balatro", "etaf-solitaire", "etaf-xiangqi", "etaf-tanks", "etaf-salvage"}),
 )
 
@@ -83,15 +83,43 @@ TAR_ICON = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
             'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
             '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>')
 
-HEADER = """<header class="site-header">
+NAV_LINKS = (
+    ("/introduction/", "Manual", None),
+    ("/packages/", "Packages", "packages"),
+    ("/native/", "Native", "native"),
+    ("/media/", "Media", "media"),
+)
+
+
+def render_header(active=None):
+    """Render the shared top bar with cross-section navigation and theme toggle."""
+    items = []
+    for href, label, key in NAV_LINKS:
+        current = ' aria-current="page"' if key and key == active else ""
+        items.append(f'<a href="{href}"{current}>{label}</a>')
+    nav = "\n".join(items)
+    return f"""<header class="site-header">
 <div class="wrap bar">
 <a class="brand" href="/"><img src="/favicon.svg" alt="" width="24" height="24"><span>ETAF</span></a>
+<div class="bar-end">
+<nav class="site-nav" aria-label="Site sections">
+{nav}
+</nav>
 <button class="theme" type="button" data-theme-toggle aria-label="Toggle colour theme" title="Toggle colour theme">
 <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
 <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
 </button>
 </div>
+</div>
 </header>"""
+
+
+def active_section(canonical):
+    """Identify the active top-level section from a page canonical URL."""
+    for section in ("packages", "native", "media"):
+        if f"/{section}/" in canonical:
+            return section
+    return None
 
 THEME_SCRIPT = """(() => {
   const root = document.documentElement;
@@ -117,11 +145,6 @@ THEME_SCRIPT = """(() => {
 })();"""
 
 PAGE_SCRIPT = """(() => {
-  const number = new Intl.NumberFormat('en-US');
-  const setCount = (node, value) => {
-    node.textContent = number.format(value);
-    node.classList.add('is-known');
-  };
   document.querySelectorAll('[data-copy]').forEach((button) => {
     button.addEventListener('click', async () => {
       const target = document.querySelector(button.dataset.copy);
@@ -261,12 +284,18 @@ pre code { background: none; border: 0; padding: 0; font: inherit; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px;
   padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .site-header { border-bottom: 1px solid var(--rule); }
-.bar { display: flex; align-items: center; justify-content: space-between;
-  gap: 1rem; height: 3.6rem; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .6rem 1rem; min-height: 3.6rem; padding-block: .45rem; }
 .brand { display: inline-flex; align-items: center; gap: .55rem; color: var(--ink);
   text-decoration: none; font-size: .95rem; font-weight: 600;
   letter-spacing: .14em; text-transform: uppercase; }
 .brand img { display: block; }
+.bar-end { display: inline-flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+.site-nav { display: inline-flex; align-items: center; gap: 1.15rem; flex-wrap: wrap;
+  font-family: var(--font-mono); font-size: .78rem; }
+.site-nav a { color: var(--ink-3); text-decoration: none; }
+.site-nav a:hover, .site-nav a[aria-current="page"] { color: var(--ink); }
+.site-nav a[aria-current="page"] { font-weight: 600; }
 .theme { display: inline-flex; align-items: center; justify-content: center;
   width: 2rem; height: 2rem; padding: 0; border: 1px solid var(--rule);
   border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; }
@@ -404,6 +433,7 @@ th.src, td.src { width: 1%; text-align: right; white-space: nowrap; }
 
 def page(title, body, downloads="downloads.json", *, canonical, description,
          og_image, og_image_alt=None, extra_style="", script=None):
+    header = render_header(active_section(canonical))
     title = html.escape(title)
     description = html.escape(description)
     canonical = html.escape(canonical)
@@ -438,7 +468,7 @@ def page(title, body, downloads="downloads.json", *, canonical, description,
 <script>{THEME_SCRIPT}</script>
 </head>
 <body data-downloads-url="{downloads}">
-{HEADER}
+{header}
 {body}
 <script>{page_script}</script>
 </body>

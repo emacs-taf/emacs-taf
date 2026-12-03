@@ -179,12 +179,24 @@ leaves a search edit first, then closes the dialog, preserving its caller."
                                             search-ref)))
            (scroll (lambda (delta)
                      (etaf-scroll-by (or (etaf-current-runtime) runtime)
-                                     content-ref delta))))
+                                     content-ref delta)))
+           (open-palette
+            (lambda ()
+              (let ((target-rt runtime))
+                (funcall on-close)
+                (when (and target-rt (etaf-runtime-mounted-p target-rt))
+                  (if noninteractive
+                      (etaf-palette target-rt)
+                    (run-at-time 0 nil
+                                 (lambda ()
+                                   (when (etaf-runtime-mounted-p target-rt)
+                                     (etaf-palette target-rt))))))))))
       (etaf-view
        (etaf-dialog
         :open t :title "快捷键 · 只读" :width (list 'ch width)
         :height (list 'lh height) :compact t :close-label nil :on-close on-close
         :keys (list (list "/" search "搜索快捷键")
+                    (list "P" open-palette "打开命令面板")
                     (list "C-v" (lambda () (funcall scroll body-height)) "向下翻页")
                     (list "M-v" (lambda () (funcall scroll (- body-height))) "向上翻页")
                     (list "<next>" (lambda () (funcall scroll body-height)) "向下翻页")
@@ -210,8 +222,11 @@ leaves a search edit first, then closes the dialog, preserving its caller."
                 :padding-top '(lh 1) :padding-bottom '(lh 0)
                 :border-top (etaf-ui--style-border (etaf-ui--style-token :ui-panel-border))
             (etaf-label :text "/ 搜索 · ↑ ↓ 浏览" :variant 'muted)
-            (etaf-button :label "Esc  关闭帮助" :aria-label "关闭帮助"
-                         :variant 'secondary :on-press on-close))))))))
+            (flex :flex-direction 'row :align-items 'center :column-gap '(ch 1)
+              (etaf-button :label "P  命令面板" :aria-label "打开命令面板"
+                           :variant 'ghost :on-press open-palette)
+              (etaf-button :label "Esc  关闭帮助" :aria-label "关闭帮助"
+                           :variant 'secondary :on-press on-close)))))))))
 
 (unless etaf-help-view-function
   (setq etaf-help-view-function

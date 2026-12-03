@@ -62,21 +62,14 @@
     ("n" etaf-weread--notebook "笔记本")
     ("i" etaf-weread--index-section "本地笔记检索")
     ("I" etaf-weread--build-index "建立本地笔记索引")
-    ("t" etaf-weread--stats "阅读统计")
-    ("/" etaf-weread--search "搜索书城")
+    ("M-t" etaf-weread--stats "阅读统计")
+    (:search etaf-weread--search "搜索书城")
     ("S" etaf-weread--search "搜索书城")
-    ("1" etaf-weread--shelf "全部书架")
-    ("2" etaf-weread--reading "在读书籍")
-    ("3" etaf-weread--finished "已读书籍")
-    ("4" etaf-weread--notebook "笔记本")
-    ("5" etaf-weread--search "搜索书城")
-    ("6" etaf-weread--stats "阅读统计")
-    ("7" etaf-weread--index-section "本地笔记检索")
-    ("g" etaf-weread--refresh "刷新")
+    (:refresh etaf-weread--refresh "刷新")
     ("G" etaf-weread--last-item "列表末尾")
-    ("T" etaf-weread--cycle-theme "切换深浅／纸色主题")
+    (:theme etaf-weread--cycle-theme "切换深浅／纸色主题")
     ("C-c h" etaf-help "查看快捷键")
-    ("q" etaf-weread-close "关闭阅读器"))
+    (:close etaf-weread-close "关闭阅读器"))
   "Root keys of the reader and their short help labels.
 They replace the renderer's scrolling keys with reader commands: the wheel
 and page keys move the selection or scroll the side pane, `v' switches the
@@ -100,8 +93,8 @@ records its session here when it mounts and the commands find it either way.")
 
 ;;;###autoload
 (defun etaf-weread-session (&optional buffer)
-  "Return the reader session mounted in BUFFER-OR-NAME, or nil.
-BUFFER-OR-NAME defaults to the current buffer.  `etaf-weread-open' records its
+  "Return the reader session mounted in BUFFER, or nil.
+BUFFER defaults to the current buffer.  `etaf-weread-open' records its
 session through `etaf-app-open', and a host that mounts `etaf-weread-view'
 records it when the View mounts, so a command or a host finds the reader it
 acts on; a buffer without a mounted reader returns nil."
@@ -294,14 +287,6 @@ or highlight list."
   "Show the whole shelf."
   (etaf-weread-locate (etaf-weread--current-model) :shelf))
 
-(defun etaf-weread--reading ()
-  "Show the books currently being read."
-  (etaf-weread-locate (etaf-weread--current-model) :reading))
-
-(defun etaf-weread--finished ()
-  "Show the finished books."
-  (etaf-weread-locate (etaf-weread--current-model) :finished))
-
 (defun etaf-weread--notebook ()
   "Show the books with highlights and thoughts."
   (etaf-weread-locate (etaf-weread--current-model) :notebook))
@@ -469,7 +454,19 @@ the session's timers and pending backend requests."
                            ((eq (etaf-weread--read session :mode) 'search)
                             "输入关键词后开始搜索")
                            (t "这里还没有内容：g 刷新"))
-         :on-press on-press-row))
+         :on-press on-press-row
+         :on-action (lambda (index row action)
+                      (condition-case error
+                          (progn
+                            (etaf-weread--write session :selection (1- index))
+                            (etaf-weread--clamp-list-position session)
+                            (pcase action
+                              ('detail (etaf-weread-show-book session row 'detail))
+                              ('notes (etaf-weread-show-book session row 'notes))
+                              ('open (etaf-weread-open-book session row))
+                              ('export (etaf-weread-export-notes session row))))
+                        (etaf-weread-error
+                         (message "%s" (error-message-string error)))))))
       (flex :if (etaf-weread--pane-shown-p session)
             :flex-direction 'column
             ;; The card and highlight panes keep their fixed column; a compact

@@ -18,11 +18,11 @@ Both surfaces read the same three tokens — `:ui-panel-fg`, `:ui-panel-bg` and 
 
 <!-- index: etaf-panel; header slot; titled region -->
 
-#### Component: etaf-panel (&key title variant)
+#### Component: etaf-panel (&key title variant region-id region-key)
 
 Render a titled Panel with named header and default slots.
 
-**Arguments.** TITLE is an optional string rendered as a strong label; nil renders no title. VARIANT is a symbol selecting the presentation: `default` (the default) keeps the background and border, `flat` drops both while keeping the padding, and any other symbol is added to the surface's class names. The default slot holds the panel's body and the `header` slot holds caller-composed header content.
+**Arguments.** TITLE is an optional string rendered as a strong label; nil renders no title. VARIANT is a symbol selecting the presentation: `default` (the default) keeps the background and border, `flat` drops both while keeping the padding, and any other symbol is added to the surface's class names. REGION-ID and REGION-KEY optionally bind the panel header to a declared `:region`, painting an inline `etaf-region-badge` beside TITLE and highlighting the panel border from `:ui-region-active-border` / `:ui-region-flash-border` while that region is active. The default slot holds the panel's body and the `header` slot holds caller-composed header content.
 
 **Semantics.** The surface is a column with one row of vertical and two columns of horizontal padding and one row of gap between children. Its content order is the title, the `header` slot and the `default` slot. Unrecognized props that name ordinary Host properties fall through to the surface's root Host — a `:color` overrides the panel's body foreground, for example — while a name that is neither a declared prop nor a supported Host attribute is rejected.
 

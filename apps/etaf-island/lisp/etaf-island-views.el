@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Pure ETAF Views implementing the v2 `etaf-island' product design across idle
+;; Pure ETAF Views implementing `etaf-island' across idle
 ;; capsule, multi-activity compact capsule, live `etaf-notify' pulse card and
 ;; three-tab expanded hub (`activities', `events', `quick').  Zero hardcoded
 ;; demo data, generous top/bottom breathing padding, sleek hairline progress

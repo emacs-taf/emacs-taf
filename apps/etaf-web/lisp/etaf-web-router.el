@@ -21,16 +21,6 @@
 (defconst etaf-web--valid-modes '(auto reader adapter live)
   "Supported user-selectable rendering mode symbols.")
 
-(defun etaf-web--header-value (headers name)
-  "Return HTTP header value for NAME from lowercased HEADERS alist, or nil."
-  (when (and (listp headers) (stringp name))
-    (cdr (assoc (downcase name) headers))))
-
-(defun etaf-web--meta-generator (dom)
-  "Return the first `<meta name=\"generator\">' content string from DOM, or nil."
-  (when dom
-    (etaf-web--meta-content dom 'name '("generator"))))
-
 (defun etaf-web--meta-generators (dom)
   "Return all non-empty `<meta name=\"generator\">' content strings from DOM."
   (when dom

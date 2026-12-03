@@ -12,7 +12,7 @@
 ;; Public API
 ;;
 ;; Load this package with (require 'etaf-org) after adding this repository and
-;; the ETAF, ETAF UI, Ebox and ECSS roots to `load-path'.  `etaf-org' renders
+;; the ETAF, ETAF Media, ETAF UI, ETAF Doc, Ebox and ECSS roots to `load-path'.  `etaf-org' renders
 ;; native Org-mode documents as a modern interactive reading view and extends
 ;; Org through a single unified node registry, style-rule engine, Org-native
 ;; container syntax (`#+begin_<name> :key val', `#+attr_etaf:', `#+<marker>:',

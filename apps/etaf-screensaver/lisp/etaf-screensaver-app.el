@@ -81,7 +81,8 @@ immediately."
   (when (and etaf-screensaver-mode (not etaf-screensaver--active))
     (if (or (active-minibuffer-window) executing-kbd-macro (input-pending-p)
             (not (eq (frame-visible-p (selected-frame)) t))
-            (and (display-graphic-p) (not (eq (frame-focus-state) t))))
+            (and (plist-get (etaf-display-capabilities) :graphic)
+                 (not (eq (frame-focus-state) t))))
         (etaf-screensaver--arm-idle)
       (condition-case problem
           (etaf-screensaver-open)

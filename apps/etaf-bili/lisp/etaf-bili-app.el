@@ -9,7 +9,7 @@
 ;; - Embeddable `etaf-bili-create' / `etaf-bili-view' honoring `(etaf-viewport)'
 ;; - Dedicated Watch View with Retained Host 250ms polling (zero per-second
 ;;   full rerenders), debounced resize, CDN failover, auto-next, local/cloud
-;;   resume, background audio-only mode, Posframe PiP, external mpv and Org links
+;;   resume, background audio-only mode, floating child-frame PiP (via etaf-pip), external mpv and Org links
 ;; - Clean teardown releasing cover transfers (and temp files), timers & audio
 
 ;;; Code:
@@ -27,8 +27,6 @@
 (require 'etaf-bili-account)
 
 (declare-function image-size "image.c" (spec &optional pixels frame))
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
 
 (defcustom etaf-bili-external-player "mpv"
   "External video player program launched by `etaf-bili-open-external'."
@@ -55,18 +53,11 @@
          (list "p" #'etaf-bili-previous "上一视频")
          (list "RET" #'etaf-bili--activate "播放／激活控件")
          (list "/" #'etaf-bili-search-prompt "搜索或粘贴 BV 号")
-         (list "1" #'etaf-bili-popular "发现热门")
-         (list "2" #'etaf-bili-ranking "全站排行")
-         (list "3" #'etaf-bili-rcmd "个性推荐")
-         (list "4" #'etaf-bili-dynamic "关注动态")
-         (list "5" #'etaf-bili-toview "稍后再看")
-         (list "6" #'etaf-bili-history "观看历史")
-         (list "7" #'etaf-bili-favorites "我的收藏")
          (list "g" #'etaf-bili-refresh "刷新")
          (list "T" #'etaf-bili-toggle-theme "切换明暗主题")
          (list "i" #'etaf-bili-details "视频详情")
          (list "u" #'etaf-bili-open-author-space "查看 UP 主投稿")
-         (list "w" #'etaf-bili-return-to-watch "回到观影页")
+         (list "W" #'etaf-bili-return-to-watch "回到观影页")
          (list "q" #'etaf-bili-close "关闭客户端"))))
 
 (defun etaf-bili--watch-keys ()
@@ -84,7 +75,7 @@
         (list "Q" #'etaf-bili-watch-quality-menu "选择画质与线路")
         (list "c" #'etaf-bili-watch-cycle-subtitle "开关／切换字幕")
         (list "d" #'etaf-bili-watch-toggle-danmaku "开关弹幕")
-        (list "w" #'etaf-bili-watch-toggle-theater "宽屏纯净剧场")
+        (list "W" #'etaf-bili-watch-toggle-theater "宽屏纯净剧场")
         (list "f" #'etaf-bili-watch-toggle-fullscreen "网页全屏（纯净影院）")
         (list "F" #'etaf-bili-watch-toggle-frame-fullscreen "系统真全屏（整屏独占）")
         (list "i" #'etaf-bili-watch-toggle-drawer "打开／收起侧栏")
@@ -169,7 +160,8 @@
        (list :ref 'bili-gallery :width (list 'ch width)
              :height (list 'lh (plist-get layout :body)) :overflow 'scroll
              :background-color (etaf-bili-color :bg)
-             :region (list :id 'gallery :label "视频" :key "v"
+             :region (list :id 'gallery :label "视频" :key "t"
+                           :direct t :number-mode 'activate
                            :enter (intern (format "bili-card-%d"
                                                   (min (1- (length items))
                                                        (* first (plist-get layout :across))))))
@@ -245,9 +237,10 @@
       (etaf-view
        (flex :height '(lh 3) :align-items 'center :gap '((lh 0) (ch 2))
              :width (list 'ch footer-w)
+         (etaf-region-badge :region-id 'gallery :shortcut "t")
          (etaf-label :text (cond
                             (more (format "%d 个视频 · 正在加载下一页…" count))
-                            ((> count 0) (format "%d 个视频 · 向下滚动浏览" count))
+                            ((> count 0) (format "%d 个视频 · 1~9 直达播放" count))
                             (t "等待新的发现"))
                      :variant 'muted)
          (box :flex-grow 1 :flex-basis '(ch 0))
@@ -727,7 +720,7 @@
   "Lay SESSION out for REGION-VIEWPORT (from `etaf-viewport') or its window.
 Commits immediately for native libmpv (zero-restart resize), non-playing states,
 height-only transitions (such as fullscreen mode-line toggling) and when
-IMMEDIATE is non-nil.  Debounces only width drags on legacy non-mpv playback."
+IMMEDIATE is non-nil.  Debounces only width drags on fallback non-mpv playback."
   (when-let* ((buffer (etaf-bili--session-buffer session))
               (runtime (and (buffer-live-p buffer) (etaf-runtime-for-buffer buffer)))
               ((etaf-runtime-mounted-p runtime))
@@ -1235,6 +1228,7 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
              :on-dismiss (lambda () (etaf-bili--pip-close session t))
        ;; Adaptive Video Stage (fits aspect ratio cleanly to live window height/width)
        (column :width 'stretch :height (list 'lh vrows) :item-gap '(lh 0)
+               :tab-index -1
                :background-color "#050607" :overflow 'hidden
                :border-top (etaf-bili--border (etaf-bili-color :line))
                :on-press on-toggle
@@ -1471,12 +1465,8 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
                 (unless (etaf-bili--session-watch-ended-seen session)
                   (setf (etaf-bili--session-watch-ended-seen session) t)
                   (etaf-bili--save-progress session t)
-                  (cond
-                   ((eq (etaf-value (etaf-bili--session-watch-loop-ref session)) 'one)
-                    (etaf-bili--pip-seek session 0.0)
-                    (ignore-errors (etaf-video-play ph)))
-                   ((etaf-value (etaf-bili--session-watch-auto-next-ref session))
-                    (etaf-bili--watch-step-episode session 1 t))))
+                  (when (etaf-value (etaf-bili--session-watch-auto-next-ref session))
+                    (etaf-bili--watch-step-episode session 1 t)))
               (setf (etaf-bili--session-watch-ended-seen session) nil)))))
        (audio-only
         (when-let* ((proc (etaf-bili--session-audio-bg-process session)))
@@ -1636,13 +1626,9 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
           (etaf-set-value (etaf-bili--session-watch-progress-ref session) pct))))))
 
 (defun etaf-bili--watch-handle-ended (session)
-  "Handle natural video completion: loop one or advance to next part/video."
-  (cond
-   ((eq (etaf-value (etaf-bili--session-watch-loop-ref session)) 'one)
-    (etaf-bili--watch-seek session 0.0)
-    (ignore-errors (etaf-video-play (etaf-bili--session-watch-handle session))))
-   ((etaf-value (etaf-bili--session-watch-auto-next-ref session))
-    (etaf-bili--watch-step-episode session 1 t))))
+  "Handle natural video completion by advancing to the next part or video."
+  (when (etaf-value (etaf-bili--session-watch-auto-next-ref session))
+    (etaf-bili--watch-step-episode session 1 t)))
 
 (defun etaf-bili--start-playback (session source &optional explicit-start)
   "Open Watch View (or switch in-place inside active PiP) for SOURCE."
@@ -1668,7 +1654,6 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
             (etaf-bili--session-watch-time-text session) (etaf-bili--clock start)
             (etaf-bili--session-watch-duration-text session) (etaf-bili--clock dur)
             (etaf-bili--session-watch-subtitle-text session) ""
-            (etaf-bili--session-watch-danmaku-text session) ""
             (etaf-bili--session-watch-status-text session) (if (> start 5.0)
                                                                (format "已续播 %s" (etaf-bili--clock start))
                                                              ""))
@@ -1680,7 +1665,6 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
               (etaf-bili--session-pip-duration-text session) (etaf-bili--clock dur)
               (etaf-bili--session-pip-subtitle-text session) ""))
       (etaf-batch
-        (etaf-set-value (etaf-bili--session-playback-ref session) value)
         (etaf-set-value (etaf-bili--session-watch-source-ref session) prepared)
         (etaf-set-value (etaf-bili--session-watch-audio-only-ref session) nil)
         (etaf-set-value (etaf-bili--session-watch-play-error-ref session) nil)
@@ -1767,7 +1751,6 @@ If Audio-only mode or floating PiP is active, keep playback running!"
     (etaf-activity-remove 'etaf-bili))
   (setf (etaf-bili--session-playback session) nil)
   (etaf-batch
-    (etaf-set-value (etaf-bili--session-playback-ref session) nil)
     (etaf-set-value (etaf-bili--session-watch-playing-ref session) nil)
     (etaf-set-value (etaf-bili--session-watch-audio-only-ref session) nil)
     (etaf-set-value (etaf-bili--session-view-mode-ref session) 'gallery)))
@@ -2255,10 +2238,7 @@ If Audio-only mode or floating PiP is active, keep playback running!"
   (when-let* ((tm (etaf-bili--session-toast-timer session)))
     (cancel-timer tm)
     (setf (etaf-bili--session-toast-timer session) nil))
-  (etaf-bili--cancel-covers session)
-  (dolist (job (etaf-bili--session-jobs session))
-    (ignore-errors (etaf-process-cancel job)))
-  (setf (etaf-bili--session-jobs session) nil))
+  (etaf-bili--cancel-covers session))
 
 ;;; Public Entry Points & Commands
 
@@ -2537,13 +2517,13 @@ Returns `(:required FACTS :optional FACTS)' where each fact is
       (list "Node.js" (and node t)
             "Install Node.js 18+ so in-app QR sign-in (M-x etaf-bili-login) and account status checks can run.")
       (list "libmpv native video engine" (and mpv-native t)
-            "Install libmpv (or run M-x etaf-install-native selecting etaf) for hardware-accelerated playback and live ASS danmaku.")
+            "Install libmpv (or run M-x etaf-install-native selecting etaf-media) for hardware-accelerated playback and live ASS danmaku.")
       (list "Native hardware GPU video layer" (and gpu-native t)
-            "Run in GUI Emacs on macOS, Windows or Linux with libmpv and etaf-video-mpv native module v2 (M-x etaf-install-native) for low-CPU GPU playback.")
+            "Run in GUI Emacs on macOS, Windows or Linux with libmpv, egfx-core and etaf-video-mpv (M-x etaf-install-native) for low-CPU GPU playback.")
       (list "ffmpeg / ffplay fallback" (and ffmpeg t)
-            "Install ffmpeg as the software fallback playback pipeline.")
+            "Install ffmpeg as the software fallback playback pipeline and background audio-only mode.")
       (list "External mpv handoff" (and mpv-cli t)
-            "Install mpv to support external window playback via `o' and audio-only mode.")
+            "Install mpv to support external window playback via `o'.")
       (list "SQLite persistence" (and sqlite t)
             "Use Emacs built with SQLite support to persist watch resume positions, preferences and search history.")))))
 

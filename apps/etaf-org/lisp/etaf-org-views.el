@@ -553,37 +553,6 @@
     (let ((ch (cdr (etaf-org--cell-metrics))))
       (max 1 (round (/ (string-to-number text) (float (max 1 ch))))))))
 
-(defun etaf-org--grid-for-pixels (env pixels)
-  "Return `(COLUMNS . ROWS)' for PIXELS in ENV's reading measure."
-  (let* ((max-columns (max 8 (- (or (plist-get env :width) 92) 4)))
-         (max-rows (or (plist-get env :image-max-rows) 24))
-         (cell (etaf-org--cell-metrics)))
-    (etaf-media-fit-grid pixels max-columns max-rows
-                         :cell-width (car cell)
-                         :cell-height (cdr cell)
-                         :default-columns (min 48 max-columns)
-                         :default-rows 12)))
-
-(defun etaf-org--media-grid (media env)
-  "Return `(COLUMNS . ROWS)' of MEDIA in ENV preserving aspect ratio."
-  (let* ((pixels (and (plist-get media :width)
-                      (cons (plist-get media :width) (plist-get media :height))))
-         (grid (etaf-org--grid-for-pixels env pixels))
-         (attrs (plist-get media :attrs))
-         (column-cap (etaf-org--attr-columns (plist-get attrs :width) env))
-         (row-cap (etaf-org--attr-rows (plist-get attrs :height)))
-         (scale (min 1.0
-                     (if (and column-cap (< column-cap (car grid)))
-                         (/ (float column-cap) (car grid))
-                       1.0)
-                     (if (and row-cap (< row-cap (cdr grid)))
-                         (/ (float row-cap) (cdr grid))
-                       1.0))))
-    (if (< scale 1.0)
-        (cons (max 4 (round (* (car grid) scale)))
-              (max 1 (round (* (cdr grid) scale))))
-      grid)))
-
 (defconst etaf-org--table-image-max-rows 16
   "Maximum character-row height for an image rendered inside an Org table cell.")
 
@@ -734,27 +703,6 @@
              when (string-match "\\`\\([0-9]+\\):\\([0-9]+\\)\\'" tok)
              collect (cons (string-to-number (match-string 1 tok))
                            (string-to-number (match-string 2 tok))))))
-
-(defun etaf-org--table-column-widths (floors available)
-  "Return column widths fitting FLOORS inside AVAILABLE cells."
-  (let* ((count (length floors))
-         (total (apply #'+ floors)))
-    (if (<= total available)
-        floors
-      (let* ((budget (max (* 3 count) available))
-             (result (cl-loop for floor in floors
-                              collect (max 3 (floor (* floor (/ (float budget)
-                                                                total))))))
-             (leftover (- budget (apply #'+ result))))
-        (while (> (apply #'+ result) budget)
-          (let ((widest (cl-position (apply #'max result) result)))
-            (setf (nth widest result) (1- (nth widest result)))))
-        (cl-loop for index from 0 below count
-                 while (> leftover 0)
-                 when (< (nth index result) (nth index floors))
-                 do (setf (nth index result) (1+ (nth index result)))
-                 and do (cl-decf leftover))
-        result))))
 
 (defun etaf-org--table-tsv (rows)
   "Serialize parsed table ROWS as tab-separated values."
@@ -2612,7 +2560,9 @@ interacting with one block repaints only that block."
               (list :duration dur))
             (when-let* ((sp (plist-get lightbox :start-position)))
               (list :start-position sp))
-            (when (and (eq kind 'video) (display-graphic-p) (not noninteractive))
+            (when (and (eq kind 'video)
+                       (plist-get (etaf-display-capabilities) :pixel-stream)
+                       (not noninteractive))
               (list :audio (not (plist-get current :muted))))
             (when (and (eq kind 'video) (locate-library "etaf-video-player"))
               (list :on-open-player
@@ -2622,7 +2572,7 @@ interacting with one block repaints only that block."
                         (while (and (frame-live-p frame) (frame-parent frame))
                           (setq frame (frame-parent frame)))
                         (when (and (frame-live-p frame) (not (eq frame (selected-frame))))
-                          (if (display-graphic-p)
+                          (if (plist-get (etaf-display-capabilities frame) :graphic)
                               (select-frame-set-input-focus frame)
                             (select-frame frame))))
                       (require 'etaf-video-player nil t)

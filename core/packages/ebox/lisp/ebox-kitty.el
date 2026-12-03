@@ -99,7 +99,7 @@ finish in a few milliseconds while busy startup sessions do not time out.")
 (cl-defstruct (ebox-kitty--state (:constructor ebox-kitty--make-state)
                                  (:copier nil))
   "Per-terminal Kitty graphics capability and ID allocation state."
-  probed ack version-string unicode-capable delete-before-replace
+  probed ack unicode-capable delete-before-replace
   cell-width cell-height local-fs tmux
   (next-seq 0)
   (live-ids (make-hash-table :test #'eql)))
@@ -329,7 +329,6 @@ probe boundary and leak stray text into buffers."
                                     cell-h (max 1 (round wh rows)))
                               t)))))))
             (setf (ebox-kitty--state-ack state) ack
-                  (ebox-kitty--state-version-string state) ver
                   (ebox-kitty--state-unicode-capable state)
                   (and ack (ebox-kitty--unicode-terminal-p ver))
                   (ebox-kitty--state-delete-before-replace state)

@@ -29,7 +29,6 @@
 (declare-function egfx-close "egfx" (canvas))
 
 (declare-function etaf-video-mpv--native-available-p "etaf-video-mpv" (&optional library))
-(declare-function etaf-video-mpv--native-version "etaf-video-mpv" ())
 (declare-function etaf-video-mpv--native-create "etaf-video-mpv" (&optional options))
 (declare-function etaf-video-mpv--native-register-egfx "etaf-video-mpv" (abi-handle))
 (declare-function etaf-video-mpv--native-create-egfx "etaf-video-mpv" (&optional options))
@@ -45,7 +44,6 @@
 (declare-function etaf-video-mpv--native-async-start "etaf-video-mpv" (handle prefix width height &optional max-fps))
 (declare-function etaf-video-mpv--native-async-resize "etaf-video-mpv" (handle width height))
 (declare-function etaf-video-mpv--native-async-take "etaf-video-mpv" (handle))
-(declare-function etaf-video-mpv--native-render-canvas "etaf-video-mpv" (handle canvas width height))
 (declare-function etaf-video-mpv--native-render-raw "etaf-video-mpv" (handle width height mode))
 (defvar etaf-video-display-fps)
 
@@ -91,24 +89,9 @@ When nil, the native module searches standard system library paths.")
      (expand-file-name (concat "etaf-media/" etaf-video-mpv--native-version)
                        cache-root))))
 
-(defun etaf-video-mpv--legacy-native-cache-path ()
-  "Return the legacy `etaf/' user-cache path for already-downloaded binaries."
-  (let ((cache-root
-         (or (and (boundp 'etaf-install-native-directory)
-                  etaf-install-native-directory)
-             (expand-file-name
-              "emacs-taf/native"
-              (or (let ((xdg (getenv "XDG_CACHE_HOME")))
-                    (and xdg (not (string-empty-p xdg)) xdg))
-                  (expand-file-name "~/.cache"))))))
-    (expand-file-name
-     (format "etaf-video-mpv.%s" (etaf-video-mpv--module-extension))
-     (expand-file-name (concat "etaf/" etaf-video-mpv--native-version)
-                       cache-root))))
-
 (defun etaf-video-mpv--module-path ()
   "Return the `etaf-video-mpv' dynamic module path if present in checkout or cache."
-  (let* ((root (or (let ((lib (ignore-errors (locate-library "etaf-media"))))
+  (let* ((root (or (let ((lib (locate-library "etaf-media")))
                      (and lib (not (string-suffix-p ".eln" lib))
                           (file-name-directory lib)))
                    (and load-file-name
@@ -119,8 +102,7 @@ When nil, the native module searches standard system library paths.")
                            (list (and root
                                       (expand-file-name
                                        (format "native/etaf-video-mpv.%s" ext) root))
-                                 (etaf-video-mpv--native-cache-path)
-                                 (etaf-video-mpv--legacy-native-cache-path)))))
+                                 (etaf-video-mpv--native-cache-path)))))
     (cl-find-if #'file-exists-p candidates)))
 
 (defun etaf-video-mpv--load-module ()
@@ -199,9 +181,9 @@ When nil, the native module searches standard system library paths.")
 
 (cl-defstruct (etaf-video-mpv--session (:constructor etaf-video-mpv--session--make))
   "A live libmpv playback session."
-  ctx gpu spec format width height display-fps speed audio volume loop
+  ctx gpu spec format width height display-fps speed audio loop
   timer playing ended buffering error received presented dropped
-  on-frame on-state canvas-spec-fn visible-p last-pos last-dur file-loaded
+  on-frame on-state visible-p last-pos last-dur file-loaded
   async-p sync-ring-prefix sync-ring-slot sync-ring-seq last-prop-check
   next-tick gpu-p gpu-sync-fn gpu-snapshot-seq)
 
@@ -299,11 +281,6 @@ and headers containing `,' are never split."
              (h (max 1 (etaf-video-mpv--session-height session)))
              (frame
               (pcase fmt
-                ('canvas
-                 (when-let* ((fn (etaf-video-mpv--session-canvas-spec-fn session))
-                             (canvas (funcall fn)))
-                   (and (etaf-video-mpv--native-render-canvas ctx canvas w h)
-                        canvas)))
                 ('tiff-file
                  (when-let* ((prefix (etaf-video-mpv--session-sync-ring-prefix session)))
                    (let* ((slot (or (etaf-video-mpv--session-sync-ring-slot session) 0))
@@ -407,20 +384,21 @@ BACKGROUND is an optional hex color string (default \"#050607\")."
                 (ctx (car pair))
                 (token (cdr pair)))
       (let* ((cell (list nil))
-             (canvas (ignore-errors
-                       (egfx-canvas
-                        :in (list :rect-fn (lambda () (car cell)))
-                        :backend 'native-gpu
-                        :native-renderer 'etaf-mpv
-                        :native-args token
-                        :background (or background "#050607")
-                        :occlusion 'hide
-                        :fallback '(native-gpu)))))
+             (canvas (condition-case nil
+                         (egfx-canvas
+                          :in (list :rect-fn (lambda () (car cell)))
+                          :backend 'native-gpu
+                          :native-renderer 'etaf-mpv
+                          :native-args token
+                          :background (or background "#050607")
+                          :occlusion 'hide
+                          :fallback '(native-gpu))
+                       (error nil))))
         (if (and canvas (egfx-live-p canvas)
                  (eq (plist-get (egfx-canvas-info canvas) :backend) 'native-gpu))
             (etaf-video-mpv--gpu--make :ctx ctx :surface canvas :rect-cell cell)
-          (when canvas (ignore-errors (egfx-close canvas)))
-          (ignore-errors (etaf-video-mpv--native-destroy ctx))
+          (when (and canvas (egfx-live-p canvas)) (egfx-close canvas))
+          (etaf-video-mpv--native-destroy ctx)
           nil)))))
 
 (defun etaf-video-mpv--gpu-configure (gpu frame x y w h visible &optional clip-rect)
@@ -462,7 +440,7 @@ BACKGROUND is an optional hex color string (default \"#050607\")."
   (when-let* ((surf (and (etaf-video-mpv--gpu-p gpu)
                          (etaf-video-mpv--gpu-surface gpu)))
               ((egfx-live-p surf)))
-    (ignore-errors (egfx-configure surf :background hex))))
+    (egfx-configure surf :background hex)))
 
 (defun etaf-video-mpv--gpu-frame-count (gpu)
   "Return total presented frames reported by `egfx'-hosted GPU handle."
@@ -486,10 +464,10 @@ BACKGROUND is an optional hex color string (default \"#050607\")."
       (setcar cell nil))
     (when-let* ((surf (etaf-video-mpv--gpu-surface gpu)))
       (setf (etaf-video-mpv--gpu-surface gpu) nil)
-      (ignore-errors (egfx-close surf)))
+      (when (egfx-live-p surf) (egfx-close surf)))
     (when-let* ((ctx (etaf-video-mpv--gpu-ctx gpu)))
       (setf (etaf-video-mpv--gpu-ctx gpu) nil)
-      (ignore-errors (etaf-video-mpv--native-destroy ctx)))))
+      (etaf-video-mpv--native-destroy ctx))))
 
 (defun etaf-video-mpv--gpu-schedule-redraw (session &optional delay)
   "Request an immediate (and optional delayed) GPU repaint on SESSION."
@@ -605,7 +583,7 @@ span row and projecting row 0's true origin above the window edge."
                     (when was-buf
                       (etaf-video-mpv--notify session))))))
             (when-let* ((sync-fn (etaf-video-mpv--session-gpu-sync-fn session)))
-              (ignore-errors (funcall sync-fn)))
+              (funcall sync-fn))
             (let ((delay
                    (cond
                     ((not visible) 0.25)
@@ -658,10 +636,10 @@ span row and projecting row 0's true origin above the window edge."
 (cl-defun etaf-video-mpv--session-create
     (spec &key (format 'ppm) width height (speed 1) fps (start 0)
           (audio nil) (volume 100) (loop nil) (playing t) on-frame on-state
-          canvas-spec-fn visible-p gpu-sync-fn)
+          visible-p gpu-sync-fn)
   "Create and start a libmpv playback session for normalized SPEC."
   (unless (etaf-video-mpv-available-p)
-    (user-error "libmpv is not available; run M-x etaf-install-native (select etaf) and install libmpv"))
+    (user-error "libmpv is not available; run M-x etaf-install-native (select etaf-media) and install libmpv"))
   (let* ((target (or (plist-get spec :target)
                      (plist-get spec :file)
                      (plist-get spec :url)))
@@ -717,13 +695,12 @@ span row and projecting row 0's true origin above the window edge."
                       :ctx ctx :gpu gpu :spec spec :format eff-format
                       :width w :height h
                       :display-fps rate
-                      :speed speed :audio (and audio t) :volume volume
+                      :speed speed :audio (and audio t)
                       :loop (and loop t)
                       :playing (and playing t)
                       :buffering (and playing t)
                       :received 0 :presented 0 :dropped 0
                       :on-frame on-frame :on-state on-state
-                      :canvas-spec-fn canvas-spec-fn
                       :visible-p visible-p
                       :gpu-p gpu-p
                       :gpu-sync-fn gpu-sync-fn
@@ -753,7 +730,9 @@ span row and projecting row 0's true origin above the window edge."
       (etaf-video-mpv--native-destroy ctx)))
   (when-let* ((prefix (etaf-video-mpv--session-sync-ring-prefix session)))
     (dotimes (i etaf-video-mpv--ring-slots)
-      (ignore-errors (delete-file (format "%s-%d.tif" prefix i))))
+      (let ((path (format "%s-%d.tif" prefix i)))
+        (when (file-exists-p path)
+          (condition-case nil (delete-file path) (file-error nil)))))
     (setf (etaf-video-mpv--session-sync-ring-prefix session) nil))
   t)
 
@@ -766,7 +745,7 @@ span row and projecting row 0's true origin above the window edge."
     (cond
      ((etaf-video-mpv--session-gpu-p session)
       (when-let* ((sync-fn (etaf-video-mpv--session-gpu-sync-fn session)))
-        (ignore-errors (funcall sync-fn)))
+        (funcall sync-fn))
       (etaf-video-mpv--gpu-schedule-redraw session 0.016))
      ((etaf-video-mpv--session-async-p session)
       (when-let* ((ctx (etaf-video-mpv--session-ctx session)))
@@ -861,7 +840,6 @@ span row and projecting row 0's true origin above the window edge."
   "Set libmpv SESSION audio volume to VOLUME seamlessly."
   (unless (and (numberp volume) (<= 0 volume 100))
     (user-error "Audio volume must be between 0 and 100: %S" volume))
-  (setf (etaf-video-mpv--session-volume session) volume)
   (when-let* ((ctx (etaf-video-mpv--session-ctx session)))
     (etaf-video-mpv--native-set-property ctx "volume" (float volume)))
   (etaf-video-mpv--notify session)

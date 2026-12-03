@@ -241,5 +241,36 @@
       (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
       (when (buffer-live-p buf) (kill-buffer buf)))))
 
+(ert-deftest etaf-doc-typeset-sanitizes-unsafe-math-svg-links ()
+  "MathJax SVGs written by `etaf-doc-typeset-request' strip unsafe href and handlers."
+  (skip-unless (etaf-doc-typeset-available-p))
+  (let* ((dir (make-temp-file "etaf-doc-math-safe-" t))
+         (opts (etaf-doc-typeset-options-json
+                'math '(:ink "#1f2328") '(:pixels 16 :cell-height 20)))
+         (out-path nil)
+         (err-msg nil))
+    (unwind-protect
+        (progn
+          (should (etaf-doc-typeset-request
+                   "unsafe-href" 'math
+                   "\\href{javascript:alert(1)}{x} + 1"
+                   opts dir
+                   (lambda (path) (setq out-path path))
+                   (lambda (msg _fatal) (setq err-msg msg))))
+          (let ((deadline (+ (float-time) 8.0)))
+            (while (and (null out-path) (null err-msg) (< (float-time) deadline))
+              (sleep-for 0.05)))
+          (should-not err-msg)
+          (should (and out-path (file-readable-p out-path)))
+          (let ((svg (with-temp-buffer
+                       (insert-file-contents out-path)
+                       (buffer-string))))
+            (should (string-match-p "<svg\\b" svg))
+            (should-not (let ((case-fold-search t))
+                          (string-match-p "javascript:" svg)))
+            (should-not (let ((case-fold-search t))
+                          (string-match-p "\\bon[a-z]+=" svg)))))
+      (delete-directory dir t))))
+
 (provide 'etaf-doc-tests)
 ;;; etaf-doc-tests.el ends here

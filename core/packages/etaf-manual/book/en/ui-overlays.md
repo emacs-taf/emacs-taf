@@ -204,15 +204,15 @@ Dismiss every mounted floating surface in the current event's Runtime whose pane
 
 **See also.** `etaf-popover`, `etaf-drawer`.
 
-#### Component: etaf-drop-zone (&key side label ratio cols rows accent width ref)
+#### Component: etaf-drop-zone (&key side lines cols rows label ratio accent ref)
 
 Render LINES as a pane whose drop preview sits on SIDE.
 
-**Parameters.** SIDE is nil, `top`, `bottom`, `left`, `right` or `center`, and nil paints the lines plainly; LABEL names the preview on its dashed rule; RATIO defaults to 0.5 and is the share of the pane the preview takes; COLS and ROWS are the pane's size in cells; ACCENT overrides the preview ink; WIDTH and REF are the usual layout and addressing parameters.
+**Parameters.** SIDE is nil, `top`, `bottom`, `left`, `right` or `center`, defaulting to nil (paints `:lines` plainly); LINES is a required list of strings holding the pane's text lines; COLS and ROWS are the required positive integer cell width and row count of the pane; LABEL is an optional string naming the dragged item on the preview's dashed rule (default nil); RATIO is a number between 0 and 1 giving the preview's share of the pane (default 0.5); ACCENT is an optional colour string overriding the preview ink (defaulting to the warning ink); REF is an optional Host reference (default nil).
 
 **Returns.** An ETAF Component.
 
-**Semantics.** The preview takes RATIO of the pane and keeps the pane's own text inside it, so a reader sees both where the pane will land and what it will cover. The tint is ACCENT mixed into the pane surface, which is how a text frame shows translucency.
+**Semantics.** With SIDE nil, LINES are painted unchanged. Otherwise the preview takes RATIO of the pane, names LABEL on its dashed rule and keeps the pane's own text inside it, so a reader sees both where the pane will land and what it will cover without shifting when the pointer lets go. The tint is ACCENT mixed into the pane surface, which is how a text frame shows translucency.
 
 **See also.** `etaf-drawer`, [Dragging and gestures](dragging-and-gestures.md).
 

@@ -48,7 +48,7 @@ dimming, extracted clickable links, raw RFC 5322 viewing (`v`) and one-key
 
 ### Automatic Debbugs routing and RFC 5322 threading
 
-Pressing `r` (reply to list), `R` (reply all) or `C-u r` (reply privately)
+Pressing `M-r` (reply to list), `R` (reply all) or `C-u M-r` (reply privately)
 targets the focused message in `message-mode`, preserves canonical
 `In-Reply-To` and ancestor-chain `References`, and inside `emacs-bugs`
 automatically addresses `<bug>@debbugs.gnu.org` instead of filing a new bug:
@@ -76,7 +76,7 @@ from the active Emacs theme — switching between dark and light themes (such as
 
 Press `?` anywhere inside `*maillist*` to open the centered, read-only
 two-column keyboard reference (with `/` live filtering across commands and
-notes) alongside `M-g` region jumps (`f` search, `t` list, `v` reader):
+notes) alongside `M-g` region jumps (`f` search, `t` list, `r` reader):
 
 ![Centered two-column keyboard help dialog opened with ?](https://etaf.top/media/maillist/maillist-help.webp)
 
@@ -84,7 +84,7 @@ notes) alongside `M-g` region jumps (`f` search, `t` list, `v` reader):
 
 - **Thread list & local state**: date grouping (`今天` / `昨天` / `本周` /
   `更早`), simultaneous starred (`*`) and unread (`+`) indicators,
-  all / unread / starred scopes (`1` / `2` / `3`) with dedicated empty states,
+  all / unread / starred scopes in the header with dedicated empty states,
   bottom-right action notices, `M-u` mark-unread, `A` mark-scope-read, and
   automatic `新回复` detection when a read thread receives new mail.
 - **Conversation reader**: fixed thread header over a scrollable conversation,
@@ -109,8 +109,8 @@ notes) alongside `M-g` region jumps (`f` search, `t` list, `v` reader):
 ## Requirements
 
 - Emacs 29.1 or newer, built with SQLite support.
-- Providers (installed automatically via `etaf-install`): `etaf` (>= 0.3.6),
-  `etaf-ui` (>= 0.3.4), `etaf-db` (>= 0.1.0), `ebox`, `ecss`.
+- Providers (installed automatically via `etaf-install`): `etaf` (>= 0.3.20),
+  `etaf-ui` (>= 0.3.15), `etaf-db` (>= 0.1.5), `ebox`, `ecss`.
 
 ## Install
 
@@ -157,7 +157,7 @@ Start the client with `M-x maillist-open` (or manage upgrades later with `M-x et
 | `RET` or click | open the selected thread |
 | `n` / `p` | next / previous unread thread |
 | `<` / `G` | jump to the first / last thread |
-| `1` / `2` / `3` | switch scope: all / unread / starred |
+| `1`–`9` | open a visible thread directly by number |
 | `s` | star or unstar the selected thread |
 | `M-u` | mark the selected thread unread |
 | `A` | mark all shown rows read |
@@ -189,10 +189,10 @@ Start the client with `M-x maillist-open` (or manage upgrades later with `M-x et
 
 | Key | Action |
 | --- | --- |
-| `r` / `R` / `C-u r` | reply to list (or Debbugs bug) / reply-all / reply to author |
+| `M-r` / `R` / `C-u M-r` | reply to list (or Debbugs bug) / reply-all / reply to author |
 | `c` | compose a new post to the current list |
 | `u` | return from reader to list (narrow layout) |
-| `M-g` / `Tab` / `?` | jump region (`f` search, `t` list, `v` reader) / next control / help |
+| `M-g` / `Tab` / `?` | jump region (`f` search, `t` list, `r` reader) / next control / help |
 | drag divider | resize list pane (saved automatically; arrows move when focused) |
 
 ## Search syntax

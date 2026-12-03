@@ -1678,14 +1678,6 @@ column cannot starve the others."
            collect (list 'minmax (list 'ch floor)
                          (list 'fr (max 4 (min 32 weight))))))
 
-(defun etaf-doc-markdown--table-stripe (env)
-  "Return the body-row stripe surface of a table in ENV, or nil.
-A palette whose stripe and header row are the same surface gets no stripes:
-painting a row the color it already has costs a paint and shows nothing."
-  (let ((stripe (etaf-doc-markdown--env-color env :table-stripe))
-        (header (etaf-doc-markdown--env-color env :table-header)))
-    (unless (equal stripe header) stripe)))
-
 (defun etaf-doc-markdown--header-fill (env)
   "Return the header tint for a table in ENV, deepened to stay visible.
 A theme's own `:table-header' colour is used when it stands apart from the
@@ -1879,8 +1871,7 @@ without clipping or collapsing columns below readable width."
 Every cell carries the same hairline, one step of ink away from the page's own
 surface, and the header is set apart by its tint and its weight instead of by a
 heavier rule: a page wants to see where a cell ends, not to read a spreadsheet's
-grid of black lines.  A palette that names a `:table-stripe' different from its
-header tints every other body row.  Columns share the width in proportion to
+grid of black lines.  Columns share the width in proportion to
 their content and never go narrower than their widest unbreakable token plus the
 cell padding, and cells wrap at word boundaries.
 

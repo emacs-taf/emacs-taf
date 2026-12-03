@@ -16,7 +16,7 @@ Columns with fixed positive character widths take a fast path: each header and r
 
 <!-- index: etaf-table; presentational table -->
 
-#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
+#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p numbered)
 
 Render ordinary ROWS as a presentational Table.
 
@@ -93,22 +93,24 @@ Render a compact avatar with semantic color and accessible name.
 
 <!-- index: etaf-timeline; event stream; status badge -->
 
-#### Component: etaf-timeline (&key items)
+#### Component: etaf-timeline (&key items list-style start)
 
-Render chronological item plists containing `:title`, `:content` and `:status`.
+Render chronological item plists with marker, title and optional status badge on the title row, content below the title, and optional time below the content.
 
-**Arguments.** ITEMS is a nonempty list of item plists. `:status` is an optional string shown as a badge and defaults to `"Update"`; `:title` and `:content` are the two text lines.
+**Arguments.** ITEMS is a required nonempty list of item plists containing `:title`, `:content` (a string or a zero-argument View function), and optional `:time` and `:status` (a symbol or a plist with `:text` and `:variant`). Omitting `:status` renders no badge. LIST-STYLE is `bullet` (default), `decimal` or `none`, selecting the leading marker on each title row. START is a non-negative integer (default 1) giving the starting number when LIST-STYLE is `decimal`.
 
-**Semantics.** Each entry is a row with an info badge carrying the status next to a column holding the strong title above the muted content, so a release, commit or comment reads as one event in a vertical sequence. The list is presentational and owns no chronology, filtering or pagination.
+**Semantics.** Each entry runs along a continuous left rail with its leading marker, strong title and optional status badge on the title row, its content below the title (calling a function `:content` to compose a custom View), and its optional muted `:time` below the content. In `bullet` style an item's `:status` variant also colours its bullet dot. The list is presentational: the caller supplies chronological order and owns any filtering or pagination.
 
 **Returns.** A View.
 
-**Errors.** `error→ etaf-component-call-error` when ITEMS is not a nonempty list of item plists.
+**Errors.** `error→ etaf-component-call-error` when ITEMS is not a nonempty list of item plists, LIST-STYLE is outside `bullet`, `decimal` and `none`, or START is not a non-negative integer.
 
 **Example.**
 
 ```elisp
-(etaf-timeline :items '((:status "v1.2" :title "Release" :content "Shipped")
+(etaf-timeline :list-style 'bullet
+               :items '((:title "Release" :status (:text "v1.2" :variant success)
+                         :content "Shipped" :time "10:30")
                         (:title "Commit" :content "Fixed the parser")))
 ```
 

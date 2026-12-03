@@ -41,7 +41,6 @@
 (declare-function etaf-desktop--layout-divider-width "etaf-desktop-layout" (divider))
 (declare-function etaf-desktop--layout-divider-height "etaf-desktop-layout" (divider))
 (declare-function etaf-desktop--layout-divider-content "etaf-desktop-layout" (divider))
-(declare-function etaf-desktop--layout-divider-visible "etaf-desktop-layout" (divider))
 (declare-function etaf-desktop--layout-divider-ratio "etaf-desktop-layout" (divider))
 (declare-function etaf-desktop--layout-divider-span "etaf-desktop-layout" (divider))
 (declare-function etaf-desktop--layout-divider-extent "etaf-desktop-layout" (divider))
@@ -113,12 +112,6 @@ UNIT describes the canonical value supplied directly to UI geometry props."
 (etaf-desktop--define-state-field window workspace)
 (etaf-desktop--define-state-field state active-window)
 (etaf-desktop--define-state-field state active-workspace)
-
-(defun etaf-desktop--window-mode-value (window)
-  "Return WINDOW's presentation mode from its minimized and maximized facts."
-  (cond ((etaf-desktop--window-minimized window) 'minimized)
-        ((etaf-desktop--window-maximized window) 'maximized)
-        (t 'normal)))
 
 (defun etaf-desktop--retain-window-mode (window previous)
   "Retain WINDOW's derived mode and taskbar sources, reusing PREVIOUS's.
@@ -1392,12 +1385,13 @@ instead of re-rendering the desktop."
 
 (defun etaf-desktop--splitter-ratio-change (desktop workspace path divider gesture)
   "Apply one controlled SPLITTER GESTURE to the layout ratio at PATH.
-The gesture remains an ETAF UI input fact; this application callback converts
-its axis delta, using DIVIDER's allocated first-pane extent and span at the
-gesture start, into the caller-owned layout tree ratio through the public API.
-Ebox reports `:delta' as the displacement from the press.  The allocated extent
-keeps a fresh gesture responsive when minimum or maximum sizes constrained the
-requested ratio.  A cancelled gesture restores the original requested ratio."
+The gesture remains an Ebox input fact forwarded by `etaf-splitter'; this
+application callback converts its axis delta, using DIVIDER's allocated
+first-pane extent and span at the gesture start, into the caller-owned layout
+tree ratio through the public API.  Ebox reports `:delta' as the displacement
+from the press.  The allocated extent keeps a fresh gesture responsive when
+minimum or maximum sizes constrained the requested ratio.  A cancelled gesture
+restores the original requested ratio."
   (let* ((phase (plist-get gesture :phase))
          (current (lambda ()
                     (list (etaf-value (etaf-desktop--layout-divider-ratio divider))
@@ -1437,11 +1431,11 @@ requested ratio.  A cancelled gesture restores the original requested ratio."
 (defun etaf-desktop--splitter-overlays (desktop workspace)
   "Return the divider overlays for every split WORKSPACE has allocated.
 The layout policy owns every divider rectangle and visibility as retained
-refs and rewrites them when it applies the layout; ETAF UI owns only each
-divider's presentation and input.  A split that left the tree keeps its
-hidden node so membership changes only update its visibility.  Dividers
-occupy the inner gaps between tiles, so they stack beneath every window and
-a maximized window covers them."
+refs and rewrites them when it applies the layout; `etaf-splitter' (in
+`etaf-desktop-shell') and Ebox own each divider's presentation and input.
+A split that left the tree keeps its hidden node so membership changes only
+update its visibility.  Dividers occupy the inner gaps between tiles, so they
+stack beneath every window and a maximized window covers them."
   (mapcar
    (lambda (entry)
      (let ((path (car entry))
@@ -2692,7 +2686,6 @@ A borrowed minibuffer keeps the committed canvas until the prompt closes."
             (run-at-time 0 nil #'etaf-desktop--fit-pending-desktops)))))
 
 (add-hook 'window-size-change-functions #'etaf-desktop--window-size-change)
-;; This also restores a window after it switches away from a Desktop image.
 
 (defun etaf-desktop-view (desktop)
   "Return the root View for DESKTOP without mounting it."
@@ -2705,7 +2698,8 @@ When BUFFER-OR-NAME is nil, DESKTOP's configured name is used.  A desktop
 without explicit canvas dimensions measures the window that will display it,
 so it fills the visible Emacs window body.  A desktop can be mounted once;
 callers use `etaf-desktop-close' to release the Runtime.
-The surface hides the native cursor on images, preserving text navigation."
+The mounted buffer enables `etaf-cursor-follows-input-modality', hiding the
+native cursor on pointer presses and restoring it on keyboard commands."
   (let* ((desktop (etaf-desktop--controller desktop))
          (name (or buffer-or-name (etaf-desktop--controller-name desktop)))
          (target (get-buffer name)))

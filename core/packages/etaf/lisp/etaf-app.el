@@ -178,8 +178,11 @@ undisplayed) that returns one, are passed to `etaf-mount'; a function runs
 in the buffer after ON-FIT, so options such as a fixed viewport height can
 come from the fitted state.  META, when non-nil, is a Runtime metadata plist
 merged into `:meta' mount options (identifying `:app', `:kind', `:uri',
-`:title' or reactive sources for observers).  If mounting fails the application
-closes, the buffer is killed and the error propagates."
+`:title' or reactive sources for observers).  RENDERER, when non-nil, selects
+the rendering backend (`text', `auto', `gpu', or `gpu-mock') and is merged
+into `:renderer' mount options unless MOUNT-OPTIONS already specifies one.
+If mounting fails the application closes, the buffer is killed and the error
+propagates."
   (unless (stringp name)
     (signal 'wrong-type-argument (list 'stringp name)))
   (when-let* ((existing (get-buffer name)))
@@ -288,22 +291,8 @@ sees the state."
     :window :panel :file-extensions :capabilities :doctor)
   "Supported keyword keys in an `etaf-app-register' specification.")
 
-(defvar etaf-app-change-functions nil
-  "Abnormal hook run when the application registry changes.
-Each function is called with `(EVENT ID ENTRY)' where EVENT is `register'
-or `unregister', ID is the application symbol and ENTRY is a detached
-manifest plist (or nil on removal).  Observer errors are isolated.")
-
 (defvar etaf-app--registry (make-hash-table :test #'eq)
   "Registered ETAF application manifests keyed by application symbol.")
-
-(defun etaf-app--run-change-hook (event id entry)
-  "Run `etaf-app-change-functions' with (EVENT ID ENTRY), isolating errors."
-  (dolist (fn (copy-sequence etaf-app-change-functions))
-    (when (functionp fn)
-      (condition-case nil
-          (funcall fn event id entry)
-        (error nil)))))
 
 (defun etaf-app--symbol-id-p (value)
   "Return non-nil when VALUE is a non-nil, non-keyword, non-t symbol."
@@ -456,15 +445,7 @@ manifest plist (or nil on removal).  Observer errors are isolated.")
 Return a detached copy of the normalized manifest plist."
   (let ((entry (etaf-app--normalize-spec id spec)))
     (puthash id entry etaf-app--registry)
-    (let ((detached (etaf-app--copy-entry entry)))
-      (etaf-app--run-change-hook 'register id detached)
-      detached)))
-
-;;;###autoload
-(defmacro etaf-app-define (id &rest spec)
-  "Declaratively register ETAF application ID with keyword manifest SPEC."
-  (declare (indent 1))
-  `(etaf-app-register ',id ,@spec))
+    (etaf-app--copy-entry entry)))
 
 ;;;###autoload
 (defun etaf-app-unregister (id)
@@ -473,7 +454,6 @@ Return a detached copy of the normalized manifest plist."
     (signal 'etaf-runtime-error (list "Application ID must be a symbol" id)))
   (when (gethash id etaf-app--registry)
     (remhash id etaf-app--registry)
-    (etaf-app--run-change-hook 'unregister id nil)
     t))
 
 ;;;###autoload
@@ -500,54 +480,6 @@ Optional HOST filters by `:hosts'; optional CATEGORY filters by `:category'."
     (sort items (lambda (a b)
                   (string< (symbol-name (plist-get a :id))
                            (symbol-name (plist-get b :id)))))))
-
-;;;###autoload
-(defun etaf-app-launch (id)
-  "Launch registered ETAF application ID in a standalone buffer.
-Loads `:feature' lazily when needed, invokes `:open' when declared, or mounts
-`:session' via `etaf-app-open'."
-  (interactive
-   (let ((apps (etaf-app-list)))
-     (unless apps
-       (user-error "No ETAF applications are registered"))
-     (let* ((choices
-             (mapcar (lambda (app)
-                       (cons (format "%s — %s [%s]"
-                                     (plist-get app :id)
-                                     (plist-get app :title)
-                                     (plist-get app :category))
-                             (plist-get app :id)))
-                     apps))
-            (pick (completing-read "Launch ETAF app: "
-                                   (mapcar #'car choices) nil t)))
-       (list (cdr (assoc pick choices))))))
-  (let ((entry (or (etaf-app-get id)
-                   (signal 'etaf-runtime-error
-                           (list (format "Unknown ETAF application: %S" id) id)))))
-    (when-let* ((feature (plist-get entry :feature)))
-      (unless (featurep feature)
-        (require feature)))
-    (let ((open (plist-get entry :open))
-          (session-spec (plist-get entry :session)))
-      (cond
-       (open
-        (if (commandp open)
-            (call-interactively open)
-          (funcall open)))
-       (session-spec
-        (let* ((session (funcall (plist-get session-spec :create)))
-               (close-fn (plist-get session-spec :close)))
-          (etaf-app-open (format "*%s*" (plist-get entry :title))
-                         (funcall (plist-get session-spec :view) session)
-                         :state session
-                         :mode-line t
-                         :meta (list :app id :title (plist-get entry :title))
-                         :on-close (when close-fn
-                                     (lambda () (funcall close-fn session))))))
-       (t
-        (signal 'etaf-runtime-error
-                (list (format "Application %s declares neither :open nor :session" id)
-                      id)))))))
 
 (provide 'etaf-app)
 ;;; etaf-app.el ends here

@@ -4,15 +4,10 @@
 (require 'etaf-desktop)
 (require 'etaf)
 
-(defun etaf-desktop-cursor-test--redisplay (window)
-  "Deliver Emacs's pre-redisplay event for WINDOW, including in batch tests."
-  (with-current-buffer (window-buffer window)
-    (run-hook-with-args 'pre-redisplay-functions window)))
-
 (ert-deftest etaf-desktop-image-cursor-is-window-local-and-restored ()
-  "A mounted surface owns the native cursor, and editing is the only caret.
-Every ETAF buffer hides the native text cursor, so a click never leaves a
-block over application content; a text input sets its own caret instead."
+  "A mounted surface tracks input modality for its native cursor.
+Pointer presses hide `cursor-type' over both images and text, keyboard commands
+restore it for navigation, and text inputs install a bar caret while editing."
   (save-window-excursion
     (let* ((desktop (etaf-desktop-create :name " *desktop-cursor-test*"
                                         :canvas-width 400 :canvas-height 12))
