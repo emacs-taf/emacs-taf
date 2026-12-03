@@ -122,13 +122,14 @@ class NativeReleaseTests(unittest.TestCase):
             win_entry = manifest["modules"][0]["platforms"]["windows-x86_64"]
             self.assertIn("libraries", win_entry)
             self.assertEqual(1, len(win_entry["libraries"]))
+            ver = NATIVE.NATIVE_PACKAGES["etaf-media"]["version"]
             lib_entry = win_entry["libraries"][0]
             self.assertEqual("libmpv-2.dll", lib_entry["name"])
-            self.assertEqual("libmpv-2-v2-windows-x86_64.dll", lib_entry["file"])
+            self.assertEqual(f"libmpv-2-v{ver}-windows-x86_64.dll", lib_entry["file"])
             self.assertEqual(len(lib_payload), lib_entry["size"])
             self.assertEqual([], NATIVE.validate_index_manifest(result["index"], stage))
             self.assertEqual(2, len(result["index"]["artifacts"]))
-            self.assertEqual(lib_payload, (stage / "etaf-media/2/libmpv-2-v2-windows-x86_64.dll").read_bytes())
+            self.assertEqual(lib_payload, (stage / f"etaf-media/{ver}/libmpv-2-v{ver}-windows-x86_64.dll").read_bytes())
 
             # Invalid companion library filename must be rejected.
             bad = json.loads(json.dumps(manifest))
@@ -138,10 +139,10 @@ class NativeReleaseTests(unittest.TestCase):
             # Assembled hosted index carries enriched catalog + artifact metadata.
             idx = result["index"]
             self.assertIn("modules", idx)
-            self.assertEqual("2", idx["modules"]["etaf-video-mpv"]["current_version"])
-            self.assertEqual("current", idx["modules"]["etaf-video-mpv"]["versions"]["2"]["status"])
+            self.assertEqual(ver, idx["modules"]["etaf-video-mpv"]["current_version"])
+            self.assertEqual("current", idx["modules"]["etaf-video-mpv"]["versions"][ver]["status"])
             by_path = {a["path"]: a for a in idx["artifacts"]}
-            lib_rec = by_path["etaf-media/2/libmpv-2-v2-windows-x86_64.dll"]
+            lib_rec = by_path[f"etaf-media/{ver}/libmpv-2-v{ver}-windows-x86_64.dll"]
             self.assertEqual("library", lib_rec["role"])
             self.assertEqual("etaf-video-mpv", lib_rec["owner_module"])
             self.assertEqual("libmpv-2.dll", lib_rec["runtime_name"])
@@ -178,14 +179,25 @@ class NativeReleaseTests(unittest.TestCase):
                     "sha256": "3" * 64,
                     "size": 121789952,
                 },
+                {
+                    "package": "etaf-media",
+                    "module": "etaf-video-mpv",
+                    "version": "3",
+                    "platform": "darwin-arm64",
+                    "path": "etaf-media/3/etaf-video-mpv-v3-darwin-arm64.dylib",
+                    "sha256": "4" * 64,
+                    "size": 73048,
+                },
             ],
         }
         enriched = NATIVE.enrich_index_manifest(legacy)
         self.assertEqual([], NATIVE.validate_index_manifest(enriched, allow_missing=True))
         mod = enriched["modules"]["etaf-video-mpv"]
-        self.assertEqual("2", mod["current_version"])
-        self.assertEqual("current", mod["versions"]["2"]["status"])
-        self.assertEqual("0.1.0", mod["versions"]["2"]["min_package_version"])
+        self.assertEqual("3", mod["current_version"])
+        self.assertEqual("current", mod["versions"]["3"]["status"])
+        self.assertEqual("0.1.4", mod["versions"]["3"]["min_package_version"])
+        self.assertEqual("archived", mod["versions"]["2"]["status"])
+        self.assertEqual("0.1.3", mod["versions"]["2"]["max_package_version"])
         self.assertEqual("archived", mod["versions"]["1"]["status"])
         self.assertEqual("0.3.13", mod["versions"]["1"]["max_package_version"])
         by_path = {a["path"]: a for a in enriched["artifacts"]}

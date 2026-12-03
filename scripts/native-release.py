@@ -72,25 +72,50 @@ PLATFORM_SUFFIX = {
 NATIVE_PACKAGES = {
     "egfx": {
         "module": "egfx-core",
-        "version": "2",
-        "description": "Cross-platform GPU compositor microkernel + 2D SDF vector, image decoding, and native text shaping (CoreText/ImageIO, dlopen Pango/GdkPixbuf, DirectWrite/WIC).",
+        "version": "3",
+        "description": "Cross-platform GPU compositor microkernel + GPU-less native child-view containers, 2D SDF vector, image decoding, and native text shaping (CoreText/ImageIO, dlopen Pango/GdkPixbuf, DirectWrite/WIC).",
         "min_package_version": "0.1.0",
-        "used_by": ("egfx", "etaf-media", "etaf-ui", "etaf-gamekit"),
-        "version_summary": "ABI v2 layered microkernel with cross-platform text/image providers (macOS CoreText/ImageIO, Linux dlopen Pango/GdkPixbuf, Windows DirectWrite/WIC) and cursor routing.",
-        "released": "2026-11-30T00:00:00Z",
+        "used_by": ("egfx", "egfx-browser", "etaf-media", "etaf-ui", "etaf-gamekit"),
+        "version_summary": "ABI v3 layered microkernel adding GPU-less native child-view containers (EGFX_GPU_NONE), provider RPC calls, and cross-platform text/image engines.",
+        "released": "2026-12-03T00:00:00Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
         "versions": {},
         "libraries": {},
         "smoke": (
             '(progn '
-            '(unless (and (fboundp (quote egfx--native-version)) (= (egfx--native-version) 2)) '
-            '  (error "egfx--native-version expected 2")) '
+            '(unless (and (fboundp (quote egfx--native-version)) (= (egfx--native-version) 3)) '
+            '  (error "egfx--native-version expected 3")) '
             '(unless (fboundp (quote egfx--native-abi-handle)) '
             '  (error "egfx--native-abi-handle missing")) '
             '(unless (user-ptrp (egfx--native-abi-handle)) '
             '  (error "egfx--native-abi-handle did not return user-ptr")) '
+            '(unless (fboundp (quote egfx--native-container-available-p)) '
+            '  (error "egfx--native-container-available-p missing")) '
+            '(unless (fboundp (quote egfx--native-surface-call)) '
+            '  (error "egfx--native-surface-call missing")) '
             '(unless (memq (quote egfx-2d) (egfx--native-providers)) '
             '  (error "egfx-2d provider missing: %S" (egfx--native-providers))))'
+        ),
+    },
+    "egfx-browser": {
+        "module": "egfx-browser-webview",
+        "version": "1",
+        "description": "Cross-platform native OS WebView provider for egfx-browser (macOS WKWebView, Linux dlopen WebKitGTK, Windows Edge WebView2).",
+        "min_package_version": "0.1.0",
+        "used_by": ("egfx-browser",),
+        "version_summary": "Multi-process native WebView provider with Emacs-first autofocus guard and zero-copy egfx native container hosting.",
+        "released": "2026-12-03T00:00:00Z",
+        "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
+        "versions": {},
+        "libraries": {},
+        "smoke": (
+            '(progn '
+            '(unless (fboundp (quote egfx-browser--native-available-p)) '
+            '  (error "egfx-browser--native-available-p missing")) '
+            '(unless (fboundp (quote egfx-browser--native-engine)) '
+            '  (error "egfx-browser--native-engine missing")) '
+            '(unless (fboundp (quote egfx-browser--native-register-egfx)) '
+            '  (error "egfx-browser--native-register-egfx missing")))'
         ),
     },
     "etaf-doc": {
@@ -115,14 +140,20 @@ NATIVE_PACKAGES = {
     },
     "etaf-media": {
         "module": "etaf-video-mpv",
-        "version": "2",
-        "description": "Cross-platform libmpv dynamic module with native GPU video layers (macOS Metal/CAOpenGL, Windows Win32/WGL, Linux X11/Wayland EGL).",
-        "min_package_version": "0.1.0",
+        "version": "3",
+        "description": "Cross-platform libmpv dynamic module with native GPU video layers (macOS double-buffered IOSurface CALayer, Windows D3D11/DXGI flip-model, Linux X11/Wayland EGL).",
+        "min_package_version": "0.1.4",
         "used_by": ("etaf-video-player", "etaf-bili", "etaf-youtube", "etaf-telega", "etaf-md", "etaf-org"),
-        "version_summary": "Adds Windows and Linux native GPU layers plus bundled Windows libmpv-2.dll.",
-        "released": "2026-11-26T17:16:50Z",
+        "version_summary": "ABI v3 egfx video provider with single-pass double-buffered macOS IOSurface CALayer, Windows D3D11/DXGI flip-model, and Linux EGL.",
+        "released": "2026-12-03T00:00:00Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
         "versions": {
+            "2": {
+                "status": "archived",
+                "max_package_version": "0.1.3",
+                "summary": "ABI v2 libmpv GPU video layers plus bundled Windows libmpv-2.dll.",
+                "released": "2026-11-26T17:16:50Z",
+            },
             "1": {
                 "status": "archived",
                 "max_package_version": "0.3.13",
@@ -573,6 +604,16 @@ def build_package(package: str, output: Path, emacs: str,
         if package == "egfx":
             cmd = ["make", "-C", str(work), "PROFILE=portable",
                    f"EMACS={emacs}", f"EMACS_INCLUDE={emacs_include}"]
+            if portable:
+                cmd.append("PORTABLE=1")
+            if arch and sys.platform == "darwin":
+                cmd.append(f"ARCH={arch}")
+            built = work / f"{module_name}{suffix}"
+        elif package == "egfx-browser":
+            egfx_inc = str(workspace_layout.package_path(ROOT, "egfx") / "native" / "include")
+            cmd = ["make", "-C", str(work), "PROFILE=portable",
+                   f"EMACS={emacs}", f"EMACS_INCLUDE={emacs_include}",
+                   f"EGFX_INCLUDE={egfx_inc}"]
             if portable:
                 cmd.append("PORTABLE=1")
             if arch and sys.platform == "darwin":

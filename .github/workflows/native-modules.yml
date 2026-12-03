@@ -9,6 +9,7 @@ on:
   push:
     paths:
       - 'libs/egfx/native/**'
+      - 'apps/egfx-browser/native/**'
       - 'core/packages/etaf-doc/native/**'
       - 'core/packages/etaf-media/native/**'
       - 'core/packages/ekp/native/**'
@@ -17,6 +18,7 @@ on:
   pull_request:
     paths:
       - 'libs/egfx/native/**'
+      - 'apps/egfx-browser/native/**'
       - 'core/packages/etaf-doc/native/**'
       - 'core/packages/etaf-media/native/**'
       - 'core/packages/ekp/native/**'
@@ -37,19 +39,19 @@ jobs:
           - label: macOS arm64 + x86_64
             os: macos-latest
             platform_group: darwin
-            packages: egfx etaf-doc etaf-media ekp
+            packages: egfx egfx-browser etaf-doc etaf-media ekp
           - label: Linux x86_64 (glibc 2.35, dlopen Pango)
             os: ubuntu-22.04
             platform_group: linux-x86_64
-            packages: egfx etaf-doc etaf-media ekp
+            packages: egfx egfx-browser etaf-doc etaf-media ekp
           - label: Linux arm64 (dlopen Pango)
             os: ubuntu-24.04-arm
             platform_group: linux-arm64
-            packages: egfx etaf-doc etaf-media ekp
+            packages: egfx egfx-browser etaf-doc etaf-media ekp
           - label: Windows x86_64
             os: windows-latest
             platform_group: windows-x86_64
-            packages: egfx etaf-media ekp
+            packages: egfx egfx-browser etaf-media ekp
     env:
       PYTHONUTF8: '1'
     steps:

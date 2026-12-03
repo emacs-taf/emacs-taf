@@ -211,16 +211,16 @@ wv2_try_embedded_from_key (HKEY root, const wchar_t *subkey)
 	const wchar_t *arch = L"x86";
 #endif
 	if (r == ERROR_SUCCESS && loc[0]) {
-		_snwprintf(dll_path, MAX_PATH * 2,
-		           L"%s\\%s\\EBWebView\\%s\\EmbeddedBrowserWebView.dll",
-		           loc, ver, arch);
+		swprintf(dll_path, MAX_PATH * 2,
+		         L"%ls\\%ls\\EBWebView\\%ls\\EmbeddedBrowserWebView.dll",
+		         loc, ver, arch);
 	} else {
 		wchar_t base[MAX_PATH] = {0};
 		if (!GetEnvironmentVariableW(L"ProgramFiles(x86)", base, MAX_PATH))
 			GetEnvironmentVariableW(L"ProgramFiles", base, MAX_PATH);
-		_snwprintf(dll_path, MAX_PATH * 2,
-		           L"%s\\Microsoft\\EdgeWebView\\Application\\%s\\EBWebView\\%s\\EmbeddedBrowserWebView.dll",
-		           base, ver, arch);
+		swprintf(dll_path, MAX_PATH * 2,
+		         L"%ls\\Microsoft\\EdgeWebView\\Application\\%ls\\EBWebView\\%ls\\EmbeddedBrowserWebView.dll",
+		         base, ver, arch);
 	}
 	HMODULE h = LoadLibraryExW(dll_path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
 	if (!h)
@@ -776,6 +776,18 @@ egfx_wv_destroy (egfx_wv_t *wv)
 	free(wv);
 }
 
+static char *
+wv2_strdup (const char *s)
+{
+	if (!s)
+		return NULL;
+	size_t n = strlen(s) + 1;
+	char *out = malloc(n);
+	if (out)
+		memcpy(out, s, n);
+	return out;
+}
+
 bool
 egfx_wv_load_url (egfx_wv_t *wv, const char *url)
 {
@@ -783,7 +795,7 @@ egfx_wv_load_url (egfx_wv_t *wv, const char *url)
 		return false;
 	if (!wv->view) {
 		free(wv->pending_url);
-		wv->pending_url = _strdup(url);
+		wv->pending_url = wv2_strdup(url);
 		return true;
 	}
 	wchar_t *w = utf8_to_wide(url);
@@ -801,7 +813,7 @@ egfx_wv_load_html (egfx_wv_t *wv, const char *html, const char *base_url)
 		return false;
 	if (!wv->view) {
 		free(wv->pending_html);
-		wv->pending_html = _strdup(html);
+		wv->pending_html = wv2_strdup(html);
 		return true;
 	}
 	wchar_t *w = utf8_to_wide(html);

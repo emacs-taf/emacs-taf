@@ -84,7 +84,7 @@ or a list of `(X Y W H)' frame-relative logical pixel rectangles.")
 (defvar egfx--native-module-file nil
   "Explicit path to the compiled `egfx-core' dynamic module, or nil to auto-detect.")
 
-(defconst egfx--native-abi-version "2"
+(defconst egfx--native-abi-version "3"
   "Native ABI directory version for cached prebuilt `egfx-core' binaries.")
 
 (defvar egfx--loaded-module-file nil

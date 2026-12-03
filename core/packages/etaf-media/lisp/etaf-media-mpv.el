@@ -60,7 +60,7 @@ pipeline.")
   "Optional explicit path to the libmpv shared library (`dylib', `so' or `dll').
 When nil, the native module searches standard system library paths.")
 
-(defconst etaf-video-mpv--native-version "2"
+(defconst etaf-video-mpv--native-version "3"
   "Native dynamic module ABI/content version expected by this Elisp layer.")
 
 (defvar etaf-video-mpv--module-file nil
