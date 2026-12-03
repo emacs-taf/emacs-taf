@@ -8,7 +8,7 @@ on:
         default: ''
   push:
     paths:
-      - 'core/packages/egfx/native/**'
+      - 'libs/egfx/native/**'
       - 'core/packages/etaf-doc/native/**'
       - 'core/packages/etaf-media/native/**'
       - 'core/packages/ekp/native/**'
@@ -16,7 +16,7 @@ on:
       - '.github/workflows/native-modules.yml'
   pull_request:
     paths:
-      - 'core/packages/egfx/native/**'
+      - 'libs/egfx/native/**'
       - 'core/packages/etaf-doc/native/**'
       - 'core/packages/etaf-media/native/**'
       - 'core/packages/ekp/native/**'
@@ -131,7 +131,7 @@ jobs:
             --stage "${RUNNER_TEMP}/staged-native"
           python3 scripts/native-release.py verify --all --stage "${RUNNER_TEMP}/staged-native"
           mkdir -p "${RUNNER_TEMP}/package-manifests"
-          for f in core/packages/*/native/manifest.json apps/*/native/manifest.json games/*/native/manifest.json; do
+          for f in core/packages/*/native/manifest.json libs/*/native/manifest.json apps/*/native/manifest.json games/*/native/manifest.json; do
             [ -f "$f" ] || continue
             pkg=$(basename "$(dirname "$(dirname "$f")")")
             cp "$f" "${RUNNER_TEMP}/package-manifests/${pkg}-manifest.json"

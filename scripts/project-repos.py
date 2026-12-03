@@ -2,7 +2,8 @@
 """Project layered monorepo directories to read-only GitHub repositories.
 
 Reads projection declarations from `workspace.json` (via `scripts/workspace_layout.py`):
-  - `core/`          -> `emacs-taf/etaf` (unified 15-package core framework repo)
+  - `core/`          -> `emacs-taf/etaf` (unified core framework repo)
+  - `libs/<lib>/`    -> `emacs-taf/<lib>` (standalone general-purpose library projections)
   - `apps/<app>/`    -> `emacs-taf/<app>` (standalone application projections)
   - `games/<game>/`  -> `emacs-taf/<game>` (standalone game projections)
 

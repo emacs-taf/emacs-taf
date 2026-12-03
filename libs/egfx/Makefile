@@ -27,25 +27,25 @@ clean:
 	rm -f *.elc lisp/*.elc tests/*.elc examples/*.elc
 
 structure-check:
-	@test -f ../../../scripts/check-repository.py || { \
+	@test -f ../../scripts/check-repository.py || { \
 	  echo "This is a read-only package projection; run shared checks from the emacs-taf monorepo:"; \
-	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
+	  echo "  make -C libs/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
-	python3 ../../../scripts/check-repository.py --root . --skip-api
+	python3 ../../scripts/check-repository.py --root . --skip-api
 
 setup-hooks:
 	@echo "jj does not run Git hooks; the container's 'make setup-hooks' explains what to check."
 
 acceptance:
-	@test -f ../../../scripts/run-acceptance.py || { \
+	@test -f ../../scripts/run-acceptance.py || { \
 	  echo "This is a read-only package projection; run shared checks from the emacs-taf monorepo:"; \
-	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
+	  echo "  make -C libs/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
-	python3 ../../../scripts/run-acceptance.py --root . --emacs "$(EMACS)"
+	python3 ../../scripts/run-acceptance.py --root . --emacs "$(EMACS)"
 
 api-check:
-	@test -f ../../../scripts/check-api.el || { \
+	@test -f ../../scripts/check-api.el || { \
 	  echo "This is a read-only package projection; run shared checks from the emacs-taf monorepo:"; \
-	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
+	  echo "  make -C libs/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
-	$(EMACS) -Q --batch -L . --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
+	$(EMACS) -Q --batch -L . --eval '(setq load-prefer-newer t)' -l ../../scripts/check-api.el

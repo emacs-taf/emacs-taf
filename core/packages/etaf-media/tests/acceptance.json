@@ -3,7 +3,7 @@
   "load_path": [
     ".",
     "tests",
-    "../egfx",
+    "../../../libs/egfx",
     "../etaf",
     "../ebox",
     "../ecss"

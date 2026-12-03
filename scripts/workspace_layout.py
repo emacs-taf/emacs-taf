@@ -3,6 +3,7 @@
 
 Supports both the layered monorepo layout:
   - core/packages/<pkg>  (core framework, extensions, installer, manual)
+  - libs/<pkg>           (standalone general-purpose libraries independent of ETAF)
   - apps/<pkg>           (end-user applications)
   - games/<pkg>          (games)
 
@@ -13,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path, PurePosixPath
 
-LAYERED_CONTAINERS = ("core/packages", "apps", "games")
+LAYERED_CONTAINERS = ("core/packages", "libs", "apps", "games")
 LEGACY_CONTAINER = "packages"
 
 
@@ -101,12 +102,13 @@ def container_root(pkg_root: Path) -> Path | None:
 
     Matches:
       - <monorepo>/core/packages/<pkg>
+      - <monorepo>/libs/<pkg>
       - <monorepo>/apps/<pkg>
       - <monorepo>/games/<pkg>
       - <monorepo>/packages/<pkg>
     """
     pkg = Path(pkg_root).resolve()
-    if (pkg.parent.name in ("apps", "games", LEGACY_CONTAINER)
+    if (pkg.parent.name in ("libs", "apps", "games", LEGACY_CONTAINER)
             and (pkg.parent.parent / "workspace.json").is_file()):
         return pkg.parent.parent
     if (pkg.parent.name == "packages"

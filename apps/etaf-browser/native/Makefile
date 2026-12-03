@@ -38,7 +38,7 @@ endif
 CFLAGS := $(BASE_CFLAGS) $(OPT_CFLAGS)
 OBJ_DIR := build
 
-EGFX_INCLUDE ?= $(firstword $(wildcard ../../../core/packages/egfx/native/include ../../core/packages/egfx/native/include ../egfx/native/include))
+EGFX_INCLUDE ?= $(firstword $(wildcard ../../../libs/egfx/native/include ../../libs/egfx/native/include ../../egfx/native/include ../egfx/native/include))
 
 ifeq ($(UNAME),Darwin)
     MODULE_EXT := dylib

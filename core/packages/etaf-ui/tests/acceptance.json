@@ -6,7 +6,7 @@
   "../ebox",
   "../ebox-playground",
   "../ecss",
-  "../egfx",
+  "../../../libs/egfx",
   "../ekp",
   "../etaf",
   "../etaf-db",

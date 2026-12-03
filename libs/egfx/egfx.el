@@ -5,7 +5,7 @@
 ;; Author: Kinney Zhang <vhkdzszh@gmail.com>
 ;; Maintainer: Kinney Zhang <vhkdzszh@gmail.com>
 ;; Version: 0.1.0
-;; URL: https://github.com/emacs-taf/emacs-taf
+;; URL: https://github.com/emacs-taf/egfx
 ;; Keywords: multimedia, graphics, gpu, tools
 ;; Package-Requires: ((emacs "29.1"))
 

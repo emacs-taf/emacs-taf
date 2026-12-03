@@ -189,11 +189,13 @@ def _layer_buckets(facts: dict) -> dict[str, list[str]]:
     cat = facts["catalog"]
     core_fw = [n for n, m in pkgs.items() if m["path"].startswith("core/packages/") and m.get("role") == "framework"]
     core_ext = [n for n, m in pkgs.items() if m["path"].startswith("core/packages/") and m.get("role") == "extension"]
+    libs = [n for n, m in pkgs.items() if m["path"].startswith("libs/")]
     apps = [n for n, m in pkgs.items() if m["path"].startswith("apps/")]
     games = [n for n, m in pkgs.items() if m["path"].startswith("games/")]
     return {
         "core_fw": ordered_names(core_fw, cat.get("core_order", [])),
         "core_ext": ordered_names(core_ext, cat.get("extension_order", [])),
+        "libs": ordered_names(libs, cat.get("lib_order", [])),
         "apps": ordered_names(apps, cat.get("app_order", [])),
         "games": ordered_names(games, cat.get("game_order", [])),
     }
@@ -205,6 +207,8 @@ def render_root_overview(facts: dict, lang: str) -> str:
     core_all = b["core_fw"] + b["core_ext"]
     core_active = [n for n in core_all if not pkgs[n]["incubating"]]
     core_inc = [n for n in core_all if pkgs[n]["incubating"]]
+    libs_active = [n for n in b["libs"] if not pkgs[n]["incubating"]]
+    libs_inc = [n for n in b["libs"] if pkgs[n]["incubating"]]
     apps_active = [n for n in b["apps"] if not pkgs[n]["incubating"]]
     apps_inc = [n for n in b["apps"] if pkgs[n]["incubating"]]
     games_active = [n for n in b["games"] if not pkgs[n]["incubating"]]
@@ -216,26 +220,40 @@ def render_root_overview(facts: dict, lang: str) -> str:
             f"{len(core_active)} core framework, extension, installer and reference-manual packages"
             + (f" plus {len(core_inc)} incubating" if core_inc else "")
         )
+        libs_part = (
+            f"{len(libs_active)} standalone {'library' if len(libs_active) == 1 else 'libraries'}"
+            + (f" plus {len(libs_inc)} incubating" if libs_inc else "")
+            if libs_active
+            else f"{len(libs_inc)} incubating standalone {'library' if len(libs_inc) == 1 else 'libraries'}"
+        )
         apps_part = f"{len(apps_active)} applications" + (f" plus {len(apps_inc)} incubating" if apps_inc else "")
         games_part = f"{len(games_active)} games" + (f" plus {len(games_inc)} incubating" if games_inc else "")
+        libs_clause = f", `libs/` ({libs_part}, independent of ETAF)" if b["libs"] else ""
+        layers_word = "four" if b["libs"] else "three"
         return (
             "This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** "
             f"and canonical home for development, pull requests and CI across all {total} packages in the ecosystem. "
-            f"Packages are organized into three layers: `core/packages/` ({core_part}, projected together to "
-            "[emacs-taf/etaf](https://github.com/emacs-taf/etaf)), "
-            f"`apps/` ({apps_part}) and `games/` ({games_part}), where published products project individually to "
+            f"Packages are organized into {layers_word} layers: `core/packages/` ({core_part}, projected together to "
+            f"[emacs-taf/etaf](https://github.com/emacs-taf/etaf)){libs_clause}, "
+            f"`apps/` ({apps_part}) and `games/` ({games_part}), where published standalone packages project individually to "
             "`https://github.com/emacs-taf/<package>`."
         )
     core_part = f"{len(core_active)} 个核心框架、通用扩展、安装器与参考手册包" + (f"及 {len(core_inc)} 个孵化包" if core_inc else "")
+    libs_part = (
+        f"{len(libs_active)} 个独立基础库" + (f"及 {len(libs_inc)} 个孵化基础库" if libs_inc else "")
+        if libs_active else f"{len(libs_inc)} 个孵化独立基础库"
+    )
     apps_part = f"{len(apps_active)} 个应用" + (f"及 {len(apps_inc)} 个孵化应用" if apps_inc else "")
     games_part = f"{len(games_active)} 款游戏" + (f"及 {len(games_inc)} 款孵化游戏" if games_inc else "")
+    libs_clause = f"、`libs/`（{libs_part}，不依赖 ETAF）" if b["libs"] else ""
+    layers_word = "四" if b["libs"] else "三"
     return (
         "本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，"
         f"也是整个生态全部 {total} 个包统一的源码、Pull Request 与 CI 入口。"
-        f"各包按产品边界分为三层：`core/packages/`（{core_part}，整目录自动投影到 "
-        "[emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、"
+        f"各包按产品边界分为{layers_word}层：`core/packages/`（{core_part}，整目录自动投影到 "
+        f"[emacs-taf/etaf](https://github.com/emacs-taf/etaf)）{libs_clause}、"
         f"`apps/`（{apps_part}）与 `games/`（{games_part}），"
-        "已对外发布的应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。"
+        "已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。"
     )
 
 
@@ -276,6 +294,18 @@ def render_root_packages(facts: dict, lang: str) -> str:
         ]
         for n in b["core_ext"]:
             lines.append(f"| [{n}]({pkgs[n]['path']}) | {describe(facts, n, 'en')} | {format_deps(facts, n, 'en')} |")
+        if b["libs"]:
+            lines += [
+                "",
+                "### Standalone Libraries (`libs/`)",
+                "",
+                "General-purpose Emacs libraries with zero dependency on ETAF:",
+                "",
+                "| Library | Responsibility | Dependencies |",
+                "| --- | --- | --- |",
+            ]
+            for n in b["libs"]:
+                lines.append(f"| {_pkg_link(pkgs[n])} | {describe(facts, n, 'en')} | {format_deps(facts, n, 'en')} |")
         lines += [
             "",
             "### Applications (`apps/`)",
@@ -331,6 +361,18 @@ def render_root_packages(facts: dict, lang: str) -> str:
     ]
     for n in b["core_ext"]:
         lines.append(f"| [{n}]({pkgs[n]['path']}) | {describe(facts, n, 'zh')} | {format_deps(facts, n, 'zh')} |")
+    if b["libs"]:
+        lines += [
+            "",
+            "### 独立基础库（`libs/`）",
+            "",
+            "面向整个 Emacs 生态的通用底层库，不依赖 ETAF：",
+            "",
+            "| 基础库 | 职责 | 依赖 |",
+            "| --- | --- | --- |",
+        ]
+        for n in b["libs"]:
+            lines.append(f"| {_pkg_link(pkgs[n])} | {describe(facts, n, 'zh')} | {format_deps(facts, n, 'zh')} |")
     lines += [
         "",
         "### 应用（`apps/`）",
@@ -371,13 +413,18 @@ def render_root_packages(facts: dict, lang: str) -> str:
 def render_root_layout(facts: dict, lang: str) -> str:
     b = _layer_buckets(facts)
     core_n = len(b["core_fw"]) + len(b["core_ext"])
+    libs_n = len(b["libs"])
     apps_n = len(b["apps"])
     games_n = len(b["games"])
     if lang == "en":
-        return "\n".join([
+        out = [
             "```text",
             "emacs-taf/",
             f"├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<{core_n} core/ext/manual pkgs>",
+        ]
+        if libs_n:
+            out.append(f"├── libs/                     # {libs_n} standalone general-purpose libraries (independent of ETAF)")
+        out += [
             f"├── apps/                     # {apps_n} end-user applications (published apps project individually → emacs-taf/<app>)",
             f"├── games/                    # {games_n} games (published games project individually → emacs-taf/<game>)",
             "├── scripts/                  # Shared build, structure/API/doc checks, refscope, release and media publishing tools",
@@ -388,11 +435,16 @@ def render_root_layout(facts: dict, lang: str) -> str:
             "├── doc-coupling.json         # Architectural code-to-doc impact coupling rules",
             "└── Makefile                  # Dependency-ordered monorepo orchestration targets",
             "```",
-        ])
-    return "\n".join([
+        ]
+        return "\n".join(out)
+    out = [
         "```text",
         "emacs-taf/",
         f"├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<{core_n} 个框架/扩展/手册包>",
+    ]
+    if libs_n:
+        out.append(f"├── libs/                     # {libs_n} 个独立通用基础库（不依赖 ETAF，各自独立投影）")
+    out += [
         f"├── apps/                     # {apps_n} 个终端应用（已发布应用各自投影 → emacs-taf/<app>）",
         f"├── games/                    # {games_n} 款游戏（已发布游戏各自投影 → emacs-taf/<game>）",
         "├── scripts/                  # 共用构建、结构/API/文档门禁、影响面分析（refscope）、发布与媒体托管脚本",
@@ -403,7 +455,8 @@ def render_root_layout(facts: dict, lang: str) -> str:
         "├── doc-coupling.json         # 核心架构代码与文档的联动耦合清单",
         "└── Makefile                  # 按依赖拓扑编排的统一验证入口",
         "```",
-    ])
+    ]
+    return "\n".join(out)
 
 
 def render_core_overview(facts: dict, lang: str) -> str:
@@ -595,14 +648,31 @@ def render_pkg_install(facts: dict, pkg_name: str, lang: str) -> str:
             if info.get("repo"):
                 lines.append(f"git clone https://github.com/{info['repo']}.git")
             lines += ["```", "", "```elisp"]
+        elif not info["incubating"] and info.get("repo") and not core_deps:
+            clone_repos = [pkgs[d]["repo"] for d in other_deps if pkgs[d].get("repo")]
+            clone_repos.append(info["repo"])
+            lines += [
+                f"`{pkg_name}` is a standalone package (zero ETAF dependency). Clone from GitHub and add to `load-path`:",
+                "",
+                "```sh",
+                *(f"git clone https://github.com/{r}.git" for r in clone_repos),
+                "```",
+                "",
+                "```elisp",
+            ]
         else:
             status_note = (
                 "currently incubating in the monorepo"
                 if info["incubating"]
                 else "maintained in the monorepo (not yet published to the ELPA archive)"
             )
+            checkout_note = (
+                " (or [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf) + this package)"
+                if core_deps
+                else " (standalone, zero ETAF dependency)"
+            )
             lines += [
-                f"> `{pkg_name}` is {status_note}. Install from a source checkout of [`emacs-taf/emacs-taf`](https://github.com/emacs-taf/emacs-taf) (or [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf) + this package):",
+                f"> `{pkg_name}` is {status_note}. Install from a source checkout of [`emacs-taf/emacs-taf`](https://github.com/emacs-taf/emacs-taf){checkout_note}:",
                 "",
                 "```elisp",
             ]
@@ -646,6 +716,18 @@ def render_pkg_install(facts: dict, pkg_name: str, lang: str) -> str:
         if info.get("repo"):
             lines.append(f"git clone https://github.com/{info['repo']}.git")
         lines += ["```", "", "```elisp"]
+    elif not info["incubating"] and info.get("repo") and not core_deps:
+        clone_repos = [pkgs[d]["repo"] for d in other_deps if pkgs[d].get("repo")]
+        clone_repos.append(info["repo"])
+        lines += [
+            f"`{pkg_name}` 为独立包（零 ETAF 依赖），直接从 GitHub 克隆并加入 `load-path`：",
+            "",
+            "```sh",
+            *(f"git clone https://github.com/{r}.git" for r in clone_repos),
+            "```",
+            "",
+            "```elisp",
+        ]
     else:
         status_note = (
             "当前为 Monorepo 孵化包"

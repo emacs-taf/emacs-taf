@@ -16,12 +16,13 @@ class ProjectReposTests(unittest.TestCase):
         targets = MOD.select_targets(ROOT)
         ids = {t["id"] for t in targets}
         self.assertIn("etaf", ids)
+        self.assertIn("egfx", ids)
         self.assertIn("etaf-md", ids)
         self.assertIn("etaf-xiangqi", ids)
         self.assertNotIn("ecss", ids)
         self.assertNotIn("etaf-manual", ids)
         self.assertNotIn("etaf-web", ids)
-        self.assertEqual(len(ids), 18)
+        self.assertEqual(len(ids), 19)
 
     def test_select_explicit_targets_rejects_unknown(self):
         with self.assertRaises(ValueError):

@@ -17,11 +17,11 @@
       "branch": "main"
     },
     "egfx": {
-      "path": "core/packages/egfx",
-      "role": "framework",
-      "status": "incubating",
+      "path": "libs/egfx",
+      "role": "library",
       "branch": "main",
-      "url": "https://github.com/emacs-taf/emacs-taf.git"
+      "repo": "emacs-taf/egfx",
+      "url": "https://github.com/emacs-taf/egfx.git"
     },
     "ecss": {
       "path": "core/packages/ecss",

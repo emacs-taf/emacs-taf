@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/egfx),../../core/packages,$(if $(wildcard ../egfx/egfx.el),..,../..))
+PROVIDER_ROOT ?= $(if $(wildcard ../../libs/egfx),../../libs,$(if $(wildcard ../egfx/egfx.el),..,../..))
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/egfx
 SOURCES = lisp/etaf-browser-backend.el lisp/etaf-browser-app.el etaf-browser.el
 

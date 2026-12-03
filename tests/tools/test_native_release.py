@@ -284,7 +284,7 @@ class NativeReleaseTests(unittest.TestCase):
                     self.assertIn(f"EMACS_INCLUDE={inc.as_posix()}", cmd)
 
     def test_native_makefiles_do_not_emit_empty_emacs_root_or_nil_include(self):
-        for rel in ("core/packages/egfx/native/Makefile", "core/packages/ekp/native/Makefile"):
+        for rel in ("libs/egfx/native/Makefile", "core/packages/ekp/native/Makefile"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn('(file-name-directory (or (locate-file', text, rel)
             native_dir = (ROOT / rel).parent

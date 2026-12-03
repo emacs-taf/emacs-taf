@@ -8,7 +8,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 emacs=${EMACS:-emacs}
 include=${EMACS_MODULE_INCLUDE:-${EMACS_INCLUDE:-$("$emacs" -Q --batch --eval \
   '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) (expand-file-name "../include" data-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")) "./emacs-module.h")))' 2>/dev/null)}}
-egfx_include=${EGFX_INCLUDE:-"$root/../egfx/native/include"}
+if [ -n "${EGFX_INCLUDE:-}" ]; then
+  egfx_include=$EGFX_INCLUDE
+elif [ -f "$root/../../../libs/egfx/native/include/egfx_abi.h" ]; then
+  egfx_include="$root/../../../libs/egfx/native/include"
+else
+  egfx_include="$root/../egfx/native/include"
+fi
 extension=so
 extra_flags=""
 arch_flags=""

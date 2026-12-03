@@ -28,7 +28,7 @@ def main() -> int:
 
     lines = [
         "/* egfx_vk_spv.h --- Precompiled Vulkan 1.0 SPIR-V shaders (generated)",
-        "   Regenerate with: make -C core/packages/egfx/native shaders",
+        "   Regenerate with: make -C libs/egfx/native shaders",
         "   SPDX-License-Identifier: GPL-3.0-or-later */",
         "",
         "#ifndef EGFX_VK_SPV_H",

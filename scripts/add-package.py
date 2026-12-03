@@ -18,6 +18,7 @@ import workspace_layout
 ROLE_CONTAINER = {
     'framework': 'core/packages',
     'extension': 'core/packages',
+    'library': 'libs',
     'application': 'apps',
     'game': 'games',
 }
@@ -68,7 +69,7 @@ def main():
     parser.add_argument('--repo', default='', help='GitHub projection slug owner/name for standalone apps/games')
     parser.add_argument('--branch', default='main')
     parser.add_argument('--role', default='application',
-                        choices=('framework', 'extension', 'application', 'game'))
+                        choices=('framework', 'extension', 'library', 'application', 'game'))
     parser.add_argument('--dry-run', action='store_true', help='print the steps instead')
     args = parser.parse_args()
 

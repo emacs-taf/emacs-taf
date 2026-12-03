@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 JOBS ?= 1
-# Every package under core/packages/, apps/, games/ in dependency order (providers first).
+# Every package under core/packages/, libs/, apps/, games/ in dependency order (providers first).
 PACKAGE_PATHS = python3 scripts/refscope.py order --paths
 .PHONY: compile test check clean structure-check setup-hooks order plan-affected check-affected dev-autoloads sync-docs
 dev-autoloads:
@@ -11,7 +11,7 @@ sync-docs:
 	python3 scripts/sync-generated-docs.py --write
 structure-check:
 	python3 scripts/sync-generated-docs.py --check
-	python3 scripts/check-repository.py --exclude core/packages/ --exclude apps/ --exclude games/
+	python3 scripts/check-repository.py --exclude core/packages/ --exclude libs/ --exclude apps/ --exclude games/
 	@set -e; for pkg in $$(python3 scripts/workspace_layout.py list-paths); do python3 scripts/check-repository.py --root "$$pkg" --skip-api; done
 	python3 scripts/check-api.py --workspace .
 	python3 scripts/check-docs.py

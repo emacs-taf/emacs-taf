@@ -22,8 +22,7 @@
 > `etaf-browser` 当前为 Monorepo 孵化包，请从 [`emacs-taf/emacs-taf`](https://github.com/emacs-taf/emacs-taf) 源码检出加载：
 
 ```elisp
-(dolist (pkg '("egfx"))
-  (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
+(add-to-list 'load-path "/path/to/egfx")
 (add-to-list 'load-path "/path/to/etaf-browser")
 (require 'etaf-browser)
 ```
