@@ -4,53 +4,53 @@
   "modules": [
     {
       "name": "egfx-browser-webview",
-      "version": "1",
+      "version": "2",
       "description": "Cross-platform native OS WebView provider for egfx-browser (macOS WKWebView, Linux dlopen WebKitGTK, Windows Edge WebView2).",
       "platforms": {
         "darwin-arm64": {
-          "file": "egfx-browser-webview-v1-darwin-arm64.dylib",
+          "file": "egfx-browser-webview-v2-darwin-arm64.dylib",
           "urls": [
-            "https://etaf.top/native/egfx-browser/1/egfx-browser-webview-v1-darwin-arm64.dylib",
-            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v1/egfx-browser-webview-v1-darwin-arm64.dylib"
+            "https://etaf.top/native/egfx-browser/2/egfx-browser-webview-v2-darwin-arm64.dylib",
+            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v2/egfx-browser-webview-v2-darwin-arm64.dylib"
           ],
           "sha256": "0aefc216f609ca5e35c148e418766ca0730bce6fb76bd1e0496a6f2123a04fdd",
           "size": 100056
         },
         "darwin-x86_64": {
-          "file": "egfx-browser-webview-v1-darwin-x86_64.dylib",
+          "file": "egfx-browser-webview-v2-darwin-x86_64.dylib",
           "urls": [
-            "https://etaf.top/native/egfx-browser/1/egfx-browser-webview-v1-darwin-x86_64.dylib",
-            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v1/egfx-browser-webview-v1-darwin-x86_64.dylib"
+            "https://etaf.top/native/egfx-browser/2/egfx-browser-webview-v2-darwin-x86_64.dylib",
+            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v2/egfx-browser-webview-v2-darwin-x86_64.dylib"
           ],
           "sha256": "ec8bd71e99bddaac20403653fa053c62f92940aa41ba9850e3e11486f836f425",
           "size": 57656
         },
         "linux-arm64": {
-          "file": "egfx-browser-webview-v1-linux-arm64.so",
+          "file": "egfx-browser-webview-v2-linux-arm64.so",
           "urls": [
-            "https://etaf.top/native/egfx-browser/1/egfx-browser-webview-v1-linux-arm64.so",
-            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v1/egfx-browser-webview-v1-linux-arm64.so"
+            "https://etaf.top/native/egfx-browser/2/egfx-browser-webview-v2-linux-arm64.so",
+            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v2/egfx-browser-webview-v2-linux-arm64.so"
           ],
           "sha256": "7c5acf87bba607dd529a726dcc103a795488bed28dc62c9767682b2ea338a24e",
           "size": 73264
         },
         "linux-x86_64": {
-          "file": "egfx-browser-webview-v1-linux-x86_64.so",
+          "file": "egfx-browser-webview-v2-linux-x86_64.so",
           "urls": [
-            "https://etaf.top/native/egfx-browser/1/egfx-browser-webview-v1-linux-x86_64.so",
-            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v1/egfx-browser-webview-v1-linux-x86_64.so"
+            "https://etaf.top/native/egfx-browser/2/egfx-browser-webview-v2-linux-x86_64.so",
+            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v2/egfx-browser-webview-v2-linux-x86_64.so"
           ],
           "sha256": "44f166f06788caebbb2d97765058c0771cffae6d361838ef84b85e4207976906",
           "size": 35272
         },
         "windows-x86_64": {
-          "file": "egfx-browser-webview-v1-windows-x86_64.dll",
+          "file": "egfx-browser-webview-v2-windows-x86_64.dll",
           "urls": [
-            "https://etaf.top/native/egfx-browser/1/egfx-browser-webview-v1-windows-x86_64.dll",
-            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v1/egfx-browser-webview-v1-windows-x86_64.dll"
+            "https://etaf.top/native/egfx-browser/2/egfx-browser-webview-v2-windows-x86_64.dll",
+            "https://github.com/emacs-taf/egfx-browser/releases/download/native-v2/egfx-browser-webview-v2-windows-x86_64.dll"
           ],
-          "sha256": "877cf25e06853a0ca15d31cec120757e92f1759363e0fc0d242631f204b9366a",
-          "size": 68670
+          "sha256": "4528197f105e4ec61ee780049b988bcb428825bcdebca5ae4ceff40fe98fd005",
+          "size": 71078
         }
       }
     }
