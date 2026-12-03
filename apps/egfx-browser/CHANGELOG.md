@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `etaf-browser` will be documented in this file.
+All notable changes to `egfx-browser` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 

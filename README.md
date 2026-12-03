@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into four layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 1 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `libs/` (1 standalone library, independent of ETAF), `apps/` (16 applications plus 2 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into four layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 1 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `libs/` (1 standalone library, independent of ETAF), `apps/` (17 applications plus 1 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -109,9 +109,9 @@ General-purpose Emacs libraries with zero dependency on ETAF:
 | [etaf-web](apps/etaf-web) | Web article reader: compiles HTML to `etaf-md` intermediate language with local caching | etaf, etaf-ui, etaf-doc, etaf-md |
 | [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | Personal agenda: daily log, year/month/week calendar, tasks, projects, habits and monthly review on SQLite | etaf, etaf-ui, etaf-db |
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui |
-| [etaf-browser](apps/etaf-browser) | Minimalist cross-platform native WebView browser on egfx pure native containers (incubating) | egfx |
+| [egfx-browser](https://github.com/emacs-taf/egfx-browser) | Minimalist cross-platform native WebView browser on egfx pure native containers (standalone, zero ETAF dependency) | egfx |
 
-> **Archive status:** `etaf-agenda`, `etaf-browser`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
+> **Archive status:** `egfx-browser`, `etaf-agenda`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 
 ### Games (`games/`)
 
@@ -123,7 +123,7 @@ Games build on [etaf-gamekit](core/packages/etaf-gamekit) or pure ETAF UI and ke
 | [etaf-xiangqi](https://github.com/emacs-taf/etaf-xiangqi) | Chu He: xiangqi (Chinese chess) against the computer or hot-seat | OpenSpiel |
 | [etaf-balatro](games/etaf-balatro) | Balatro-inspired text deck-building and scoring roguelike (incubating) | Pure Elisp |
 
-> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `etaf-balatro`, `etaf-browser`, `etaf-devtools`, `etaf-island`.
+> Not yet in the ELPA archive: `etaf-balatro`. Incubating (monorepo-only, excluded from standalone projections and releases): `etaf-balatro`, `etaf-devtools`, `etaf-island`.
 <!-- END:GENERATED:root-packages-en -->
 
 For gamekit development tests, install the required engine backend or run `make -C core/packages/etaf-gamekit engine-all GAMEKIT_PYTHON=python3.11` before `make -C core/packages/etaf-gamekit check`.

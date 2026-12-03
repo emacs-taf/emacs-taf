@@ -1,4 +1,4 @@
-/* etaf_webview_macos.m --- Native macOS WKWebView backend for etaf-browser  -*- objc -*-
+/* egfx_webview_macos.m --- Native macOS WKWebView backend for egfx-browser  -*- objc -*-
 
    Mounts a system multi-process `WKWebView' inside `egfx''s pure native
    `EgfxClipView' container (`EGFX_GPU_NONE').  Provides:
@@ -23,25 +23,26 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "etaf_webview_internal.h"
+#include "egfx_webview_internal.h"
 
-static void *kEtafWvKVOContext = &kEtafWvKVOContext;
+static void *kEgfxWvKVOContext = &kEgfxWvKVOContext;
 
-@class EtafWKWebView;
-@class EtafWKDelegate;
+@class EgfxWKWebView;
+@class EgfxWKDelegate;
 
-struct etaf_wv {
-	etaf_wv_callbacks_t cbs;
+struct egfx_wv {
+	egfx_wv_callbacks_t cbs;
 	void               *cb_ctx;
-	__strong EtafWKWebView  *webview;
-	__strong EtafWKDelegate *delegate;
+	__strong EgfxWKWebView  *webview;
+	__strong EgfxWKDelegate *delegate;
 	__weak NSView           *parent_view;
+	bool                     allow_web_focus;
 	bool                     last_focused;
 	bool                     destroyed;
 };
 
 static char *
-etaf_nsstr_dup (NSString *s)
+egfx_nsstr_dup (NSString *s)
 {
 	const char *u = s ? [s UTF8String] : "";
 	if (!u)
@@ -54,7 +55,7 @@ etaf_nsstr_dup (NSString *s)
 }
 
 static void
-etaf_macos_restore_emacs_focus (NSView *view)
+egfx_macos_restore_emacs_focus (NSView *view)
 {
 	if (!view || !view.window)
 		return;
@@ -68,7 +69,7 @@ etaf_macos_restore_emacs_focus (NSView *view)
 }
 
 static NSUUID *
-etaf_uuid_from_profile (const char *profile_dir)
+egfx_uuid_from_profile (const char *profile_dir)
 {
 	uint64_t h1 = 14695981039346656037ULL;
 	uint64_t h2 = 1099511628211ULL ^ 0x9e3779b97f4a7c15ULL;
@@ -90,22 +91,23 @@ etaf_uuid_from_profile (const char *profile_dir)
 	return [[NSUUID alloc] initWithUUIDBytes:bytes];
 }
 
-static void etaf_wv_sync_focus_state (etaf_wv_t *wv);
-static void etaf_wv_emit_nav (etaf_wv_t *wv);
+static void egfx_wv_sync_focus_state (egfx_wv_t *wv);
+static void egfx_wv_emit_nav (egfx_wv_t *wv);
 
 /* -------------------------------------------------------------------------
-   EtafWKWebView subclass: focus KVO + clipboard & Emacs-escape key routing
+   EgfxWKWebView subclass: focus KVO + clipboard & Emacs-escape key routing
    ------------------------------------------------------------------------- */
 
-@interface EtafWKWebView : WKWebView
-@property (nonatomic, assign) etaf_wv_t *owner;
+@interface EgfxWKWebView : WKWebView
+@property (nonatomic, assign) egfx_wv_t *owner;
 @property (nonatomic, weak) NSWindow *observedWindow;
 @property (nonatomic, assign) BOOL observingWindow;
-- (void)etafDetachWindowObserver;
+- (BOOL)egfxIsFocusedInWindow;
+- (void)egfxDetachWindowObserver;
 @end
 
 static void
-etaf_wv_emit_nav (etaf_wv_t *wv)
+egfx_wv_emit_nav (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview || !wv->cbs.on_nav_changed)
 		return;
@@ -121,7 +123,7 @@ etaf_wv_emit_nav (etaf_wv_t *wv)
 }
 
 static void
-etaf_wv_sync_focus_state (etaf_wv_t *wv)
+egfx_wv_sync_focus_state (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return;
@@ -135,6 +137,34 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 		         && [(NSView *) fr isDescendantOf:wv->webview])
 			focused = true;
 	}
+	/* Reject programmatic focus hijacks (<input autofocus> / JS el.focus())
+	   while Emacs owns keyboard mode (`allow_web_focus == false'). */
+	if (focused && !wv->allow_web_focus) {
+		NSEvent *cev = [NSApp currentEvent];
+		BOOL user_click = cev && cev.window == win
+		                  && (cev.type == NSEventTypeLeftMouseDown
+		                      || cev.type == NSEventTypeRightMouseDown
+		                      || cev.type == NSEventTypeOtherMouseDown)
+		                  && NSPointInRect(
+		                         [wv->webview convertPoint:cev.locationInWindow
+		                                          fromView:nil],
+		                         wv->webview.bounds);
+		if (user_click) {
+			wv->allow_web_focus = true;
+		} else {
+			EgfxWKWebView *view = wv->webview;
+			dispatch_async(dispatch_get_main_queue(), ^{
+				egfx_wv_t *live = view.owner;
+				if (live && !live->destroyed && !live->allow_web_focus
+				    && [view egfxIsFocusedInWindow]) {
+					egfx_macos_restore_emacs_focus(view);
+				}
+			});
+			return;
+		}
+	}
+	if (!focused)
+		wv->allow_web_focus = false;
 	if (focused != wv->last_focused) {
 		wv->last_focused = focused;
 		if (wv->cbs.on_focus_changed)
@@ -142,9 +172,43 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 	}
 }
 
-@implementation EtafWKWebView
+@implementation EgfxWKWebView
 
-- (BOOL)etafIsFocusedInWindow
+- (BOOL)acceptsFirstResponder
+{
+	if (!self.owner || self.owner->destroyed)
+		return NO;
+	if (self.owner->allow_web_focus)
+		return [super acceptsFirstResponder];
+	NSEvent *cev = [NSApp currentEvent];
+	if (cev && cev.window == self.window
+	    && (cev.type == NSEventTypeLeftMouseDown
+	        || cev.type == NSEventTypeRightMouseDown
+	        || cev.type == NSEventTypeOtherMouseDown)
+	    && NSPointInRect([self convertPoint:cev.locationInWindow fromView:nil],
+	                     self.bounds)) {
+		self.owner->allow_web_focus = true;
+		return [super acceptsFirstResponder];
+	}
+	return NO;
+}
+
+- (NSView *)hitTest:(NSPoint)point
+{
+	NSView *hit = [super hitTest:point];
+	if (hit && self.owner && !self.owner->destroyed) {
+		NSEvent *cev = [NSApp currentEvent];
+		if (cev && cev.window == self.window
+		    && (cev.type == NSEventTypeLeftMouseDown
+		        || cev.type == NSEventTypeRightMouseDown
+		        || cev.type == NSEventTypeOtherMouseDown)) {
+			self.owner->allow_web_focus = true;
+		}
+	}
+	return hit;
+}
+
+- (BOOL)egfxIsFocusedInWindow
 {
 	NSWindow *win = self.window;
 	if (!win)
@@ -157,7 +221,7 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 		    && [(NSView *) fr isDescendantOf:self]);
 }
 
-- (BOOL)etafHasMarkedText
+- (BOOL)egfxHasMarkedText
 {
 	NSResponder *fr = self.window ? self.window.firstResponder : nil;
 	if (fr && [fr conformsToProtocol:@protocol(NSTextInputClient)]) {
@@ -167,13 +231,13 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 	return NO;
 }
 
-- (void)etafDetachWindowObserver
+- (void)egfxDetachWindowObserver
 {
 	if (self.observingWindow && self.observedWindow) {
 		@try {
 			[self.observedWindow removeObserver:self
 			                         forKeyPath:@"firstResponder"
-			                            context:kEtafWvKVOContext];
+			                            context:kEgfxWvKVOContext];
 		} @catch (NSException *ex) {
 			(void) ex;
 		}
@@ -184,7 +248,7 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 
 - (void)viewWillMoveToWindow:(NSWindow *)newWindow
 {
-	[self etafDetachWindowObserver];
+	[self egfxDetachWindowObserver];
 	[super viewWillMoveToWindow:newWindow];
 }
 
@@ -196,12 +260,12 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 		[win addObserver:self
 		      forKeyPath:@"firstResponder"
 		         options:NSKeyValueObservingOptionNew
-		         context:kEtafWvKVOContext];
+		         context:kEgfxWvKVOContext];
 		self.observedWindow = win;
 		self.observingWindow = YES;
 	}
 	if (self.owner)
-		etaf_wv_sync_focus_state(self.owner);
+		egfx_wv_sync_focus_state(self.owner);
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath
@@ -209,18 +273,18 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
                         change:(NSDictionary<NSKeyValueChangeKey, id> *)change
                        context:(void *)context
 {
-	if (context == kEtafWvKVOContext) {
+	if (context == kEgfxWvKVOContext) {
 		if ([keyPath isEqualToString:@"firstResponder"] && self.owner) {
-			etaf_wv_sync_focus_state(self.owner);
+			egfx_wv_sync_focus_state(self.owner);
 		}
 		return;
 	}
 	[super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
 }
 
-- (BOOL)etafHandleEscapeKey:(NSEvent *)ev
+- (BOOL)egfxHandleEscapeKey:(NSEvent *)ev
 {
-	if (![self etafIsFocusedInWindow])
+	if (![self egfxIsFocusedInWindow])
 		return NO;
 	NSEventModifierFlags mods = ev.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
 	BOOL has_cmd = (mods & NSEventModifierFlagCommand) != 0;
@@ -232,15 +296,19 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 	if (has_ctrl && !has_cmd && !has_opt) {
 		NSString *ch = [ev.charactersIgnoringModifiers lowercaseString];
 		if ([ch isEqualToString:@"g"]) {
-			etaf_macos_restore_emacs_focus(self);
+			if (self.owner)
+				self.owner->allow_web_focus = false;
+			egfx_macos_restore_emacs_focus(self);
 			return YES;
 		}
 	}
 
 	/* Unmodified Esc escapes back to Emacs unless IME is composing text. */
 	if (ev.keyCode == 53 && !has_cmd && !has_ctrl && !has_opt && !has_shift) {
-		if (![self etafHasMarkedText]) {
-			etaf_macos_restore_emacs_focus(self);
+		if (![self egfxHasMarkedText]) {
+			if (self.owner)
+				self.owner->allow_web_focus = false;
+			egfx_macos_restore_emacs_focus(self);
 			return YES;
 		}
 	}
@@ -249,8 +317,8 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 
 - (BOOL)performKeyEquivalent:(NSEvent *)ev
 {
-	if (ev.type == NSEventTypeKeyDown && [self etafIsFocusedInWindow]) {
-		if ([self etafHandleEscapeKey:ev])
+	if (ev.type == NSEventTypeKeyDown && [self egfxIsFocusedInWindow]) {
+		if ([self egfxHandleEscapeKey:ev])
 			return YES;
 
 		NSEventModifierFlags mods = ev.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
@@ -286,7 +354,7 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 
 - (void)keyDown:(NSEvent *)ev
 {
-	if ([self etafHandleEscapeKey:ev])
+	if ([self egfxHandleEscapeKey:ev])
 		return;
 	[super keyDown:ev];
 }
@@ -294,8 +362,10 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 - (void)cancelOperation:(id)sender
 {
 	(void) sender;
-	if ([self etafIsFocusedInWindow] && ![self etafHasMarkedText]) {
-		etaf_macos_restore_emacs_focus(self);
+	if ([self egfxIsFocusedInWindow] && ![self egfxHasMarkedText]) {
+		if (self.owner)
+			self.owner->allow_web_focus = false;
+		egfx_macos_restore_emacs_focus(self);
 		return;
 	}
 	[super cancelOperation:sender];
@@ -307,22 +377,22 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
    Navigation / UI / KVO delegate
    ------------------------------------------------------------------------- */
 
-@interface EtafWKDelegate : NSObject <WKNavigationDelegate, WKUIDelegate>
-@property (nonatomic, assign) etaf_wv_t *owner;
+@interface EgfxWKDelegate : NSObject <WKNavigationDelegate, WKUIDelegate>
+@property (nonatomic, assign) egfx_wv_t *owner;
 @end
 
-@implementation EtafWKDelegate
+@implementation EgfxWKDelegate
 
 - (void)observeValueForKeyPath:(NSString *)keyPath
                       ofObject:(id)object
                         change:(NSDictionary<NSKeyValueChangeKey, id> *)change
                        context:(void *)context
 {
-	if (context != kEtafWvKVOContext) {
+	if (context != kEgfxWvKVOContext) {
 		[super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
 		return;
 	}
-	etaf_wv_t *wv = self.owner;
+	egfx_wv_t *wv = self.owner;
 	if (!wv || wv->destroyed || !wv->webview)
 		return;
 	if ([keyPath isEqualToString:@"title"]) {
@@ -331,7 +401,7 @@ etaf_wv_sync_focus_state (etaf_wv_t *wv)
 			wv->cbs.on_title_changed(wv->cb_ctx, t ? t : "");
 		}
 	} else {
-		etaf_wv_emit_nav(wv);
+		egfx_wv_emit_nav(wv);
 	}
 }
 
@@ -359,7 +429,7 @@ createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
         windowFeatures:(WKWindowFeatures *)windowFeatures
 {
 	(void) webView; (void) configuration; (void) windowFeatures;
-	etaf_wv_t *wv = self.owner;
+	egfx_wv_t *wv = self.owner;
 	if (wv && !wv->destroyed && wv->cbs.on_new_window) {
 		NSString *u = navigationAction.request.URL.absoluteString;
 		if (u && u.length > 0)
@@ -422,35 +492,35 @@ completionHandler:(void (^)(NSString * _Nullable result))completionHandler
    ------------------------------------------------------------------------- */
 
 static NSArray<NSString *> *
-etaf_wv_kvo_keys (void)
+egfx_wv_kvo_keys (void)
 {
 	return @[ @"title", @"URL", @"loading", @"estimatedProgress",
 	          @"canGoBack", @"canGoForward" ];
 }
 
 bool
-etaf_wv_backend_available (void)
+egfx_wv_backend_available (void)
 {
 	return true;
 }
 
 const char *
-etaf_wv_backend_name (void)
+egfx_wv_backend_name (void)
 {
 	return "wkwebview";
 }
 
-etaf_wv_t *
-etaf_wv_create (const egfx_raw_window_handle_t *raw,
+egfx_wv_t *
+egfx_wv_create (const egfx_raw_window_handle_t *raw,
                 const char *profile_dir,
-                const etaf_wv_callbacks_t *cbs,
+                const egfx_wv_callbacks_t *cbs,
                 void *cb_ctx)
 {
 	if (!raw || raw->platform != EGFX_PLATFORM_MACOS || !raw->handle.macos.ns_view)
 		return NULL;
 	@autoreleasepool {
 		NSView *parent = (__bridge NSView *) raw->handle.macos.ns_view;
-		etaf_wv_t *wv = calloc(1, sizeof *wv);
+		egfx_wv_t *wv = calloc(1, sizeof *wv);
 		if (!wv)
 			return NULL;
 		if (cbs)
@@ -468,7 +538,7 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 		if (profile_dir && profile_dir[0]) {
 			if (@available(macOS 14.0, *)) {
 				if ([WKWebsiteDataStore respondsToSelector:@selector(dataStoreForIdentifier:)]) {
-					NSUUID *uuid = etaf_uuid_from_profile(profile_dir);
+					NSUUID *uuid = egfx_uuid_from_profile(profile_dir);
 					cfg.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:uuid];
 				} else {
 					cfg.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
@@ -484,22 +554,22 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 		if (bounds.size.width < 1.0 || bounds.size.height < 1.0)
 			bounds = NSMakeRect(0, 0, 640, 480);
 
-		EtafWKWebView *view = [[EtafWKWebView alloc] initWithFrame:bounds configuration:cfg];
+		EgfxWKWebView *view = [[EgfxWKWebView alloc] initWithFrame:bounds configuration:cfg];
 		view.owner = wv;
 		view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 		view.allowsMagnification = YES;
 		view.allowsBackForwardNavigationGestures = YES;
 
-		EtafWKDelegate *del = [[EtafWKDelegate alloc] init];
+		EgfxWKDelegate *del = [[EgfxWKDelegate alloc] init];
 		del.owner = wv;
 		view.navigationDelegate = del;
 		view.UIDelegate = del;
 
-		for (NSString *k in etaf_wv_kvo_keys()) {
+		for (NSString *k in egfx_wv_kvo_keys()) {
 			[view addObserver:del
 			       forKeyPath:k
 			          options:NSKeyValueObservingOptionNew
-			          context:kEtafWvKVOContext];
+			          context:kEgfxWvKVOContext];
 		}
 
 		wv->webview = view;
@@ -510,7 +580,7 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 }
 
 void
-etaf_wv_resize (etaf_wv_t *wv, int phys_w, int phys_h, double scale)
+egfx_wv_resize (egfx_wv_t *wv, int phys_w, int phys_h, double scale)
 {
 	(void) phys_w; (void) phys_h; (void) scale;
 	if (!wv || wv->destroyed || !wv->webview)
@@ -526,24 +596,24 @@ etaf_wv_resize (etaf_wv_t *wv, int phys_w, int phys_h, double scale)
 }
 
 void
-etaf_wv_destroy (etaf_wv_t *wv)
+egfx_wv_destroy (egfx_wv_t *wv)
 {
 	if (!wv)
 		return;
 	wv->destroyed = true;
 	@autoreleasepool {
-		EtafWKWebView *view = wv->webview;
-		EtafWKDelegate *del = wv->delegate;
+		EgfxWKWebView *view = wv->webview;
+		EgfxWKDelegate *del = wv->delegate;
 		if (view) {
-			if ([view etafIsFocusedInWindow])
-				etaf_macos_restore_emacs_focus(view);
-			[view etafDetachWindowObserver];
+			if ([view egfxIsFocusedInWindow])
+				egfx_macos_restore_emacs_focus(view);
+			[view egfxDetachWindowObserver];
 			if (del) {
-				for (NSString *k in etaf_wv_kvo_keys()) {
+				for (NSString *k in egfx_wv_kvo_keys()) {
 					@try {
 						[view removeObserver:del
 						          forKeyPath:k
-						             context:kEtafWvKVOContext];
+						             context:kEgfxWvKVOContext];
 					} @catch (NSException *ex) {
 						(void) ex;
 					}
@@ -565,7 +635,7 @@ etaf_wv_destroy (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_load_url (etaf_wv_t *wv, const char *url)
+egfx_wv_load_url (egfx_wv_t *wv, const char *url)
 {
 	if (!wv || wv->destroyed || !wv->webview || !url || !url[0])
 		return false;
@@ -592,7 +662,7 @@ etaf_wv_load_url (etaf_wv_t *wv, const char *url)
 }
 
 bool
-etaf_wv_load_html (etaf_wv_t *wv, const char *html, const char *base_url)
+egfx_wv_load_html (egfx_wv_t *wv, const char *html, const char *base_url)
 {
 	if (!wv || wv->destroyed || !wv->webview || !html)
 		return false;
@@ -612,7 +682,7 @@ etaf_wv_load_html (etaf_wv_t *wv, const char *html, const char *base_url)
 }
 
 bool
-etaf_wv_go_back (etaf_wv_t *wv)
+egfx_wv_go_back (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -625,7 +695,7 @@ etaf_wv_go_back (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_go_forward (etaf_wv_t *wv)
+egfx_wv_go_forward (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -638,7 +708,7 @@ etaf_wv_go_forward (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_reload (etaf_wv_t *wv)
+egfx_wv_reload (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -649,7 +719,7 @@ etaf_wv_reload (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_stop (etaf_wv_t *wv)
+egfx_wv_stop (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -660,7 +730,7 @@ etaf_wv_stop (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_set_zoom (etaf_wv_t *wv, double zoom)
+egfx_wv_set_zoom (egfx_wv_t *wv, double zoom)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -673,7 +743,7 @@ etaf_wv_set_zoom (etaf_wv_t *wv, double zoom)
 }
 
 double
-etaf_wv_get_zoom (etaf_wv_t *wv)
+egfx_wv_get_zoom (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return 1.0;
@@ -683,7 +753,7 @@ etaf_wv_get_zoom (etaf_wv_t *wv)
 }
 
 static NSString *
-etaf_js_result_to_nsstr (id res)
+egfx_js_result_to_nsstr (id res)
 {
 	if (!res || res == [NSNull null])
 		return @"";
@@ -703,7 +773,7 @@ etaf_js_result_to_nsstr (id res)
 }
 
 bool
-etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
+egfx_wv_eval_js (egfx_wv_t *wv, int64_t req_id, const char *script)
 {
 	if (!wv || wv->destroyed || !wv->webview || !script)
 		return false;
@@ -711,9 +781,9 @@ etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
 		NSString *code = [NSString stringWithUTF8String:script];
 		if (!code)
 			return false;
-		EtafWKDelegate *del = wv->delegate;
+		EgfxWKDelegate *del = wv->delegate;
 		[wv->webview evaluateJavaScript:code completionHandler:^(id result, NSError *error) {
-			etaf_wv_t *live = del.owner;
+			egfx_wv_t *live = del.owner;
 			if (!live || live->destroyed || !live->cbs.on_js_result)
 				return;
 			if (error) {
@@ -721,7 +791,7 @@ etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
 					? [error.localizedDescription UTF8String] : "JavaScript error";
 				live->cbs.on_js_result(live->cb_ctx, req_id, false, msg ? msg : "");
 			} else {
-				NSString *s = etaf_js_result_to_nsstr(result);
+				NSString *s = egfx_js_result_to_nsstr(result);
 				const char *u = [s UTF8String];
 				live->cbs.on_js_result(live->cb_ctx, req_id, true, u ? u : "");
 			}
@@ -731,15 +801,15 @@ etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
 }
 
 bool
-etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_sensitive)
+egfx_wv_find (egfx_wv_t *wv, const char *query, bool backward, bool case_sensitive)
 {
 	if (!wv || wv->destroyed || !wv->webview || !query)
 		return false;
 	@autoreleasepool {
 		NSString *q = [NSString stringWithUTF8String:query];
 		if (!q || q.length == 0)
-			return etaf_wv_find_clear(wv);
-		EtafWKDelegate *del = wv->delegate;
+			return egfx_wv_find_clear(wv);
+		EgfxWKDelegate *del = wv->delegate;
 		if (@available(macOS 11.0, *)) {
 			WKFindConfiguration *fc = [[WKFindConfiguration alloc] init];
 			fc.backwards = backward ? YES : NO;
@@ -747,7 +817,7 @@ etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_sensiti
 			fc.wraps = YES;
 			[wv->webview findString:q withConfiguration:fc
 			      completionHandler:^(WKFindResult *res) {
-				etaf_wv_t *live = del.owner;
+				egfx_wv_t *live = del.owner;
 				if (!live || live->destroyed || !live->cbs.on_find_result)
 					return;
 				bool found = res && res.matchFound;
@@ -760,7 +830,7 @@ etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_sensiti
 }
 
 bool
-etaf_wv_find_clear (etaf_wv_t *wv)
+egfx_wv_find_clear (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -773,7 +843,7 @@ etaf_wv_find_clear (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_focus (etaf_wv_t *wv, bool focus_web)
+egfx_wv_focus (egfx_wv_t *wv, bool focus_web)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -781,47 +851,48 @@ etaf_wv_focus (etaf_wv_t *wv, bool focus_web)
 		NSWindow *win = wv->webview.window;
 		if (!win)
 			return false;
+		wv->allow_web_focus = focus_web;
 		if (focus_web)
 			[win makeFirstResponder:wv->webview];
 		else
-			etaf_macos_restore_emacs_focus(wv->webview);
-		etaf_wv_sync_focus_state(wv);
+			egfx_macos_restore_emacs_focus(wv->webview);
+		egfx_wv_sync_focus_state(wv);
 		return true;
 	}
 }
 
 bool
-etaf_wv_is_focused (etaf_wv_t *wv)
+egfx_wv_is_focused (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
 	@autoreleasepool {
-		return [wv->webview etafIsFocusedInWindow] ? true : false;
+		return [wv->webview egfxIsFocusedInWindow] ? true : false;
 	}
 }
 
 char *
-etaf_wv_copy_url (etaf_wv_t *wv)
+egfx_wv_copy_url (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
-		return etaf_nsstr_dup(@"");
+		return egfx_nsstr_dup(@"");
 	@autoreleasepool {
-		return etaf_nsstr_dup(wv->webview.URL.absoluteString ?: @"");
+		return egfx_nsstr_dup(wv->webview.URL.absoluteString ?: @"");
 	}
 }
 
 char *
-etaf_wv_copy_title (etaf_wv_t *wv)
+egfx_wv_copy_title (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
-		return etaf_nsstr_dup(@"");
+		return egfx_nsstr_dup(@"");
 	@autoreleasepool {
-		return etaf_nsstr_dup(wv->webview.title ?: @"");
+		return egfx_nsstr_dup(wv->webview.title ?: @"");
 	}
 }
 
 bool
-etaf_wv_is_loading (etaf_wv_t *wv)
+egfx_wv_is_loading (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -831,7 +902,7 @@ etaf_wv_is_loading (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_can_go_back (etaf_wv_t *wv)
+egfx_wv_can_go_back (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -841,7 +912,7 @@ etaf_wv_can_go_back (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_can_go_forward (etaf_wv_t *wv)
+egfx_wv_can_go_forward (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;

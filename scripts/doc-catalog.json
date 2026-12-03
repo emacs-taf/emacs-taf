@@ -175,9 +175,9 @@
       "en": "Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating)",
       "zh": "纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中）"
     },
-    "etaf-browser": {
-      "en": "Minimalist cross-platform native WebView browser on egfx pure native containers (incubating)",
-      "zh": "基于 egfx 纯原生容器的极简跨平台原生 WebView 浏览器（孵化中）"
+    "egfx-browser": {
+      "en": "Minimalist cross-platform native WebView browser on egfx pure native containers (standalone, zero ETAF dependency)",
+      "zh": "基于 egfx 纯原生容器的极简跨平台原生 WebView 浏览器（独立不依赖 ETAF）"
     },
     "etaf-tanks": {
       "en": "Iron Tide: real-time tank battle with a native arena",
@@ -247,7 +247,7 @@
     "etaf-web",
     "etaf-agenda",
     "etaf-island",
-    "etaf-browser"
+    "egfx-browser"
   ],
   "game_order": [
     "etaf-tanks",

@@ -1,8 +1,8 @@
-# etaf-browser
+# egfx-browser
 
 Minimalist cross-platform native GUI web browser inside GNU Emacs 29.1+.
 
-`etaf-browser` mounts each operating system's built-in multi-process browser engine directly inside an Emacs window through `egfx`'s GPU-less native container host (`native-container` / `EGFX_GPU_NONE`) — zero CEF bundling, zero Emacs binary patching, and zero pixel-copy overhead:
+`egfx-browser` mounts each operating system's built-in multi-process browser engine directly inside an Emacs window through `egfx`'s GPU-less native container host (`native-container` / `EGFX_GPU_NONE`) — zero CEF bundling, zero Emacs binary patching, and zero pixel-copy overhead:
 
 - **macOS**: `WKWebView` (`WebKit.framework`)
 - **Linux**: `WebKitGTK` (`libwebkit2gtk-4.1.so.0` loaded at runtime via `dlopen`, zero `-dev` headers; works on PGTK Wayland, PGTK X11, and X11-GTK3)
@@ -13,30 +13,35 @@ Minimalist cross-platform native GUI web browser inside GNU Emacs 29.1+.
 - **One Emacs buffer per page**: standard `C-x b`, `C-x 2`, `C-x 3`, `C-x o`, and `q` workflows manage tabs and split views naturally.
 - **Emacs-first dual-mode focus**: keyboard focus stays in Emacs by default (`[EMACS]`) for scrolling, navigation, search, and window switching. Click into the page or press `i` / `RET` to enter native `[WEB]` mode with native OS IME, smooth scrolling, hardware video, and clipboard (`Cmd+C/V/X/A/Z` on macOS). Press `ESC` (outside IME composition) or `C-g` to return focus to Emacs immediately.
 - **Minimal chrome**: a single compact `header-line` displays focus state, history arrows, loading progress, title, URL, zoom, and find status while leaving Emacs's `mode-line` intact.
-- **Persistent sessions**: cookies and site storage persist in `etaf-browser-profile-directory`.
-- **Automatic `target="_blank"` handling**: popup links open cleanly in a new `etaf-browser` buffer.
+- **Persistent sessions**: cookies and site storage persist in `egfx-browser-profile-directory`.
+- **Automatic `target="_blank"` handling**: popup links open cleanly in a new `egfx-browser` buffer.
 
 ## Installation
 
-<!-- BEGIN:GENERATED:pkg-install-en:etaf-browser -->
-> `etaf-browser` is currently incubating in the monorepo. Install from a source checkout of [`emacs-taf/emacs-taf`](https://github.com/emacs-taf/emacs-taf) (standalone, zero ETAF dependency):
+<!-- BEGIN:GENERATED:pkg-install-en:egfx-browser -->
+`egfx-browser` is a standalone package (zero ETAF dependency). Clone from GitHub and add to `load-path`:
+
+```sh
+git clone https://github.com/emacs-taf/egfx.git
+git clone https://github.com/emacs-taf/egfx-browser.git
+```
 
 ```elisp
 (add-to-list 'load-path "/path/to/egfx")
-(add-to-list 'load-path "/path/to/etaf-browser")
-(require 'etaf-browser)
+(add-to-list 'load-path "/path/to/egfx-browser")
+(require 'egfx-browser)
 ```
-<!-- END:GENERATED:pkg-install-en:etaf-browser -->
+<!-- END:GENERATED:pkg-install-en:egfx-browser -->
 
 ## Prerequisites & Build
 
 1. Build `egfx`'s native module:
    ```sh
-   make -C core/packages/egfx/native
+   make -C /path/to/egfx/native
    ```
-2. Build `etaf-browser`'s native WebView module:
+2. Build `egfx-browser`'s native WebView module:
    ```sh
-   make -C apps/etaf-browser/native
+   make -C /path/to/egfx-browser/native
    ```
    - macOS: Xcode Command Line Tools (`WebKit.framework` is built into macOS).
    - Linux: runtime `libwebkit2gtk-4.1-0` (or `libwebkit2gtk-4.0-37`) and GTK3 Emacs; no `-dev` headers required.
@@ -45,11 +50,11 @@ Minimalist cross-platform native GUI web browser inside GNU Emacs 29.1+.
 ## Quick Start
 
 ```elisp
-(require 'etaf-browser)
-(etaf-browser-open "https://example.com")
+(require 'egfx-browser)
+(egfx-browser-open "https://example.com")
 ```
 
-Run `M-x etaf-browser-doctor` to inspect native module and engine readiness.
+Run `M-x egfx-browser-doctor` to inspect native module and engine readiness.
 
 ## Documentation
 

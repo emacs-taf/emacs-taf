@@ -1,4 +1,4 @@
-/* etaf_webview_linux.c --- Native Linux WebKitGTK backend (zero -dev headers)  -*- c-file-style: "linux" -*-
+/* egfx_webview_linux.c --- Native Linux WebKitGTK backend (zero -dev headers)  -*- c-file-style: "linux" -*-
 
    Loads `libwebkit2gtk-4.1.so.0' (fallback `libwebkit2gtk-4.0.so.37'),
    `libgtk-3.so.0', `libgobject-2.0.so.0', and `libglib-2.0.so.0' via runtime
@@ -21,21 +21,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "etaf_webview_internal.h"
+#include "egfx_webview_internal.h"
 
 /* -------------------------------------------------------------------------
    Minimal GDK / GLib / WebKitGTK ABI definitions (zero -dev headers)
    ------------------------------------------------------------------------- */
 
 enum {
-	ETAF_G_SIGNAL_MATCH_DATA = 1 << 4,
-	ETAF_GDK_CONTROL_MASK    = 1 << 2,
-	ETAF_GDK_MOD1_MASK       = 1 << 3,
-	ETAF_GDK_KEY_ESCAPE      = 0xff1b,
-	ETAF_WK_COOKIE_SQLITE    = 1,
-	ETAF_WK_FIND_CASE_INSENS = 1 << 0,
-	ETAF_WK_FIND_BACKWARDS   = 1 << 3,
-	ETAF_WK_FIND_WRAP        = 1 << 4
+	EGFX_G_SIGNAL_MATCH_DATA = 1 << 4,
+	EGFX_GDK_CONTROL_MASK    = 1 << 2,
+	EGFX_GDK_MOD1_MASK       = 1 << 3,
+	EGFX_GDK_KEY_ESCAPE      = 0xff1b,
+	EGFX_WK_COOKIE_SQLITE    = 1,
+	EGFX_WK_FIND_CASE_INSENS = 1 << 0,
+	EGFX_WK_FIND_BACKWARDS   = 1 << 3,
+	EGFX_WK_FIND_WRAP        = 1 << 4
 };
 
 typedef struct {
@@ -50,15 +50,15 @@ typedef struct {
 	uint16_t hardware_keycode;
 	uint8_t  group;
 	uint32_t is_modifier : 1;
-} etaf_gdk_event_key_t;
+} egfx_gdk_event_key_t;
 
 typedef struct {
 	uint32_t domain;
 	int      code;
 	char    *message;
-} etaf_gerror_t;
+} egfx_gerror_t;
 
-typedef void (*etaf_g_async_ready_cb)(void *source_object, void *res, void *user_data);
+typedef void (*egfx_g_async_ready_cb)(void *source_object, void *res, void *user_data);
 
 typedef struct {
 	bool loaded;
@@ -72,7 +72,7 @@ typedef struct {
 	/* GLib / GObject */
 	void          (*g_free)(void *mem);
 	void          (*g_object_unref)(void *obj);
-	void          (*g_error_free)(etaf_gerror_t *err);
+	void          (*g_error_free)(egfx_gerror_t *err);
 	int           (*g_mkdir_with_parents)(const char *path, int mode);
 	unsigned long (*g_signal_connect_data)(void *instance, const char *detailed_signal,
 	                                       void *c_handler, void *data,
@@ -126,17 +126,17 @@ typedef struct {
 	/* JS eval: modern (WebKitGTK 2.40+) + legacy fallback */
 	void  (*wk_eval_js)(void *wv, const char *script, ptrdiff_t len,
 	                    const char *world, const char *src_uri,
-	                    void *cancellable, etaf_g_async_ready_cb cb, void *user_data);
-	void *(*wk_eval_js_finish)(void *wv, void *res, etaf_gerror_t **err);
+	                    void *cancellable, egfx_g_async_ready_cb cb, void *user_data);
+	void *(*wk_eval_js_finish)(void *wv, void *res, egfx_gerror_t **err);
 	void  (*wk_run_js)(void *wv, const char *script, void *cancellable,
-	                   etaf_g_async_ready_cb cb, void *user_data);
-	void *(*wk_run_js_finish)(void *wv, void *res, etaf_gerror_t **err);
+	                   egfx_g_async_ready_cb cb, void *user_data);
+	void *(*wk_run_js_finish)(void *wv, void *res, egfx_gerror_t **err);
 	void *(*wk_js_res_get_val)(void *js_res);
 	void  (*wk_js_res_unref)(void *js_res);
 	char *(*jsc_value_to_string)(void *val);
-} etaf_wk_api_t;
+} egfx_wk_api_t;
 
-static etaf_wk_api_t g_wk;
+static egfx_wk_api_t g_wk;
 static void *g_shared_ctx = NULL;
 static char  g_shared_profile[1024];
 
@@ -243,7 +243,7 @@ wk_ensure_loaded (void)
 }
 
 static char *
-etaf_strdup_safe (const char *s)
+egfx_strdup_safe (const char *s)
 {
 	if (!s) s = "";
 	size_t n = strlen(s);
@@ -253,24 +253,26 @@ etaf_strdup_safe (const char *s)
 	return out;
 }
 
-struct etaf_wv {
-	etaf_wv_callbacks_t cbs;
+struct egfx_wv {
+	egfx_wv_callbacks_t cbs;
 	void               *cb_ctx;
 	void               *gtk_box;
 	void               *webview;
 	void               *find_ctrl;
 	char               *last_find;
+	bool                allow_web_focus;
+	bool                restoring_focus;
 	bool                last_focused;
 	bool                destroyed;
 };
 
 typedef struct {
-	etaf_wv_t *wv;
+	egfx_wv_t *wv;
 	int64_t    req_id;
-} etaf_js_req_t;
+} egfx_js_req_t;
 
 static void
-lx_restore_emacs_focus (etaf_wv_t *wv)
+lx_restore_emacs_focus (egfx_wv_t *wv)
 {
 	if (!wv || !wv->gtk_box)
 		return;
@@ -287,7 +289,7 @@ lx_restore_emacs_focus (etaf_wv_t *wv)
 }
 
 static void
-lx_emit_nav (etaf_wv_t *wv)
+lx_emit_nav (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview || !wv->cbs.on_nav_changed)
 		return;
@@ -305,7 +307,7 @@ static void
 sig_notify_title (void *obj, void *pspec, void *data)
 {
 	(void) obj; (void) pspec;
-	etaf_wv_t *wv = (etaf_wv_t *) data;
+	egfx_wv_t *wv = (egfx_wv_t *) data;
 	if (!wv || wv->destroyed || !wv->webview || !wv->cbs.on_title_changed)
 		return;
 	const char *title = g_wk.wk_get_title(wv->webview);
@@ -316,14 +318,14 @@ static void
 sig_notify_nav (void *obj, void *pspec, void *data)
 {
 	(void) obj; (void) pspec;
-	lx_emit_nav((etaf_wv_t *) data);
+	lx_emit_nav((egfx_wv_t *) data);
 }
 
 static void *
 sig_create_new_window (void *obj, void *nav_action, void *data)
 {
 	(void) obj;
-	etaf_wv_t *wv = (etaf_wv_t *) data;
+	egfx_wv_t *wv = (egfx_wv_t *) data;
 	if (wv && !wv->destroyed && wv->cbs.on_new_window
 	    && g_wk.wk_nav_get_request && g_wk.wk_req_get_uri) {
 		void *req = g_wk.wk_nav_get_request(nav_action);
@@ -335,11 +337,33 @@ sig_create_new_window (void *obj, void *nav_action, void *data)
 }
 
 static int
+sig_button_press (void *widget, void *ev, void *data)
+{
+	(void) widget; (void) ev;
+	egfx_wv_t *wv = (egfx_wv_t *) data;
+	if (wv && !wv->destroyed)
+		wv->allow_web_focus = true;
+	return 0;
+}
+
+static int
 sig_focus_in (void *widget, void *ev, void *data)
 {
 	(void) widget; (void) ev;
-	etaf_wv_t *wv = (etaf_wv_t *) data;
-	if (wv && !wv->destroyed && !wv->last_focused) {
+	egfx_wv_t *wv = (egfx_wv_t *) data;
+	if (!wv || wv->destroyed)
+		return 0;
+	/* Reject programmatic focus hijacks (<input autofocus> / JS el.focus())
+	   while Emacs owns keyboard mode (`allow_web_focus == false'). */
+	if (!wv->allow_web_focus) {
+		if (!wv->restoring_focus) {
+			wv->restoring_focus = true;
+			lx_restore_emacs_focus(wv);
+			wv->restoring_focus = false;
+		}
+		return 0;
+	}
+	if (!wv->last_focused) {
 		wv->last_focused = true;
 		if (wv->cbs.on_focus_changed)
 			wv->cbs.on_focus_changed(wv->cb_ctx, true);
@@ -351,8 +375,11 @@ static int
 sig_focus_out (void *widget, void *ev, void *data)
 {
 	(void) widget; (void) ev;
-	etaf_wv_t *wv = (etaf_wv_t *) data;
-	if (wv && !wv->destroyed && wv->last_focused) {
+	egfx_wv_t *wv = (egfx_wv_t *) data;
+	if (!wv || wv->destroyed)
+		return 0;
+	wv->allow_web_focus = false;
+	if (wv->last_focused) {
 		wv->last_focused = false;
 		if (wv->cbs.on_focus_changed)
 			wv->cbs.on_focus_changed(wv->cb_ctx, false);
@@ -364,16 +391,18 @@ static int
 sig_key_press (void *widget, void *raw_ev, void *data)
 {
 	(void) widget;
-	etaf_wv_t *wv = (etaf_wv_t *) data;
-	etaf_gdk_event_key_t *ev = (etaf_gdk_event_key_t *) raw_ev;
+	egfx_wv_t *wv = (egfx_wv_t *) data;
+	egfx_gdk_event_key_t *ev = (egfx_gdk_event_key_t *) raw_ev;
 	if (!wv || wv->destroyed || !ev)
 		return 0;
-	uint32_t mods = ev->state & (ETAF_GDK_CONTROL_MASK | ETAF_GDK_MOD1_MASK);
-	if (ev->keyval == ETAF_GDK_KEY_ESCAPE && mods == 0) {
+	uint32_t mods = ev->state & (EGFX_GDK_CONTROL_MASK | EGFX_GDK_MOD1_MASK);
+	if (ev->keyval == EGFX_GDK_KEY_ESCAPE && mods == 0) {
+		wv->allow_web_focus = false;
 		lx_restore_emacs_focus(wv);
 		return 1;
 	}
-	if ((mods == ETAF_GDK_CONTROL_MASK) && (ev->keyval == 'g' || ev->keyval == 'G')) {
+	if ((mods == EGFX_GDK_CONTROL_MASK) && (ev->keyval == 'g' || ev->keyval == 'G')) {
+		wv->allow_web_focus = false;
 		lx_restore_emacs_focus(wv);
 		return 1;
 	}
@@ -384,7 +413,7 @@ static void
 sig_found_text (void *fc, unsigned int match_count, void *data)
 {
 	(void) fc;
-	etaf_wv_t *wv = (etaf_wv_t *) data;
+	egfx_wv_t *wv = (egfx_wv_t *) data;
 	if (wv && !wv->destroyed && wv->cbs.on_find_result)
 		wv->cbs.on_find_result(wv->cb_ctx, true, (int) match_count);
 }
@@ -393,7 +422,7 @@ static void
 sig_failed_find (void *fc, void *data)
 {
 	(void) fc;
-	etaf_wv_t *wv = (etaf_wv_t *) data;
+	egfx_wv_t *wv = (egfx_wv_t *) data;
 	if (wv && !wv->destroyed && wv->cbs.on_find_result)
 		wv->cbs.on_find_result(wv->cb_ctx, false, 0);
 }
@@ -428,7 +457,7 @@ lx_get_or_create_context (const char *profile_dir)
 	if (g_wk.wk_ctx_get_cookie_mgr && g_wk.wk_cookie_set_storage) {
 		void *cm = g_wk.wk_ctx_get_cookie_mgr(ctx);
 		if (cm)
-			g_wk.wk_cookie_set_storage(cm, cookie_path, ETAF_WK_COOKIE_SQLITE);
+			g_wk.wk_cookie_set_storage(cm, cookie_path, EGFX_WK_COOKIE_SQLITE);
 	}
 	g_shared_ctx = ctx;
 	snprintf(g_shared_profile, sizeof g_shared_profile, "%s", profile_dir);
@@ -436,21 +465,21 @@ lx_get_or_create_context (const char *profile_dir)
 }
 
 bool
-etaf_wv_backend_available (void)
+egfx_wv_backend_available (void)
 {
 	return wk_ensure_loaded();
 }
 
 const char *
-etaf_wv_backend_name (void)
+egfx_wv_backend_name (void)
 {
 	return wk_ensure_loaded() ? "webkitgtk" : "unsupported";
 }
 
-etaf_wv_t *
-etaf_wv_create (const egfx_raw_window_handle_t *raw,
+egfx_wv_t *
+egfx_wv_create (const egfx_raw_window_handle_t *raw,
                 const char *profile_dir,
-                const etaf_wv_callbacks_t *cbs,
+                const egfx_wv_callbacks_t *cbs,
                 void *cb_ctx)
 {
 	if (!raw || raw->platform != EGFX_PLATFORM_GTK || !raw->handle.gtk.gtk_widget)
@@ -458,7 +487,7 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 	if (!wk_ensure_loaded())
 		return NULL;
 
-	etaf_wv_t *wv = calloc(1, sizeof *wv);
+	egfx_wv_t *wv = calloc(1, sizeof *wv);
 	if (!wv)
 		return NULL;
 	if (cbs)
@@ -489,6 +518,8 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 	                           (void *) sig_notify_nav, wv, NULL, 0);
 	g_wk.g_signal_connect_data(wv->webview, "create",
 	                           (void *) sig_create_new_window, wv, NULL, 0);
+	g_wk.g_signal_connect_data(wv->webview, "button-press-event",
+	                           (void *) sig_button_press, wv, NULL, 0);
 	g_wk.g_signal_connect_data(wv->webview, "focus-in-event",
 	                           (void *) sig_focus_in, wv, NULL, 0);
 	g_wk.g_signal_connect_data(wv->webview, "focus-out-event",
@@ -509,28 +540,28 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 }
 
 void
-etaf_wv_resize (etaf_wv_t *wv, int phys_w, int phys_h, double scale)
+egfx_wv_resize (egfx_wv_t *wv, int phys_w, int phys_h, double scale)
 {
 	(void) wv; (void) phys_w; (void) phys_h; (void) scale;
 	/* GtkBox automatically allocates full size to its expanded WebKitWebView child. */
 }
 
 void
-etaf_wv_destroy (etaf_wv_t *wv)
+egfx_wv_destroy (egfx_wv_t *wv)
 {
 	if (!wv)
 		return;
 	wv->destroyed = true;
 	if (wv->find_ctrl) {
 		g_wk.g_signal_handlers_disconnect_matched(
-			wv->find_ctrl, ETAF_G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, wv);
+			wv->find_ctrl, EGFX_G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, wv);
 		wv->find_ctrl = NULL;
 	}
 	if (wv->webview) {
 		if (g_wk.gtk_widget_has_focus(wv->webview))
 			lx_restore_emacs_focus(wv);
 		g_wk.g_signal_handlers_disconnect_matched(
-			wv->webview, ETAF_G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, wv);
+			wv->webview, EGFX_G_SIGNAL_MATCH_DATA, 0, 0, NULL, NULL, wv);
 		g_wk.wk_stop_loading(wv->webview);
 		g_wk.gtk_widget_destroy(wv->webview);
 		wv->webview = NULL;
@@ -540,7 +571,7 @@ etaf_wv_destroy (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_load_url (etaf_wv_t *wv, const char *url)
+egfx_wv_load_url (egfx_wv_t *wv, const char *url)
 {
 	if (!wv || wv->destroyed || !wv->webview || !url || !url[0])
 		return false;
@@ -549,7 +580,7 @@ etaf_wv_load_url (etaf_wv_t *wv, const char *url)
 }
 
 bool
-etaf_wv_load_html (etaf_wv_t *wv, const char *html, const char *base_url)
+egfx_wv_load_html (egfx_wv_t *wv, const char *html, const char *base_url)
 {
 	if (!wv || wv->destroyed || !wv->webview || !html)
 		return false;
@@ -557,7 +588,7 @@ etaf_wv_load_html (etaf_wv_t *wv, const char *html, const char *base_url)
 	return true;
 }
 
-bool etaf_wv_go_back (etaf_wv_t *wv)
+bool egfx_wv_go_back (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview || !g_wk.wk_can_go_back(wv->webview))
 		return false;
@@ -565,7 +596,7 @@ bool etaf_wv_go_back (etaf_wv_t *wv)
 	return true;
 }
 
-bool etaf_wv_go_forward (etaf_wv_t *wv)
+bool egfx_wv_go_forward (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview || !g_wk.wk_can_go_forward(wv->webview))
 		return false;
@@ -573,7 +604,7 @@ bool etaf_wv_go_forward (etaf_wv_t *wv)
 	return true;
 }
 
-bool etaf_wv_reload (etaf_wv_t *wv)
+bool egfx_wv_reload (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -581,7 +612,7 @@ bool etaf_wv_reload (etaf_wv_t *wv)
 	return true;
 }
 
-bool etaf_wv_stop (etaf_wv_t *wv)
+bool egfx_wv_stop (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -589,7 +620,7 @@ bool etaf_wv_stop (etaf_wv_t *wv)
 	return true;
 }
 
-bool etaf_wv_set_zoom (etaf_wv_t *wv, double zoom)
+bool egfx_wv_set_zoom (egfx_wv_t *wv, double zoom)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -599,7 +630,7 @@ bool etaf_wv_set_zoom (etaf_wv_t *wv, double zoom)
 	return true;
 }
 
-double etaf_wv_get_zoom (etaf_wv_t *wv)
+double egfx_wv_get_zoom (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return 1.0;
@@ -609,14 +640,14 @@ double etaf_wv_get_zoom (etaf_wv_t *wv)
 static void
 on_eval_js_done (void *source, void *res, void *user_data)
 {
-	etaf_js_req_t *req = (etaf_js_req_t *) user_data;
+	egfx_js_req_t *req = (egfx_js_req_t *) user_data;
 	if (!req)
 		return;
-	etaf_wv_t *wv = req->wv;
+	egfx_wv_t *wv = req->wv;
 	int64_t req_id = req->req_id;
 	free(req);
 
-	etaf_gerror_t *err = NULL;
+	egfx_gerror_t *err = NULL;
 	void *jsc_val = g_wk.wk_eval_js_finish(source, res, &err);
 	if (err) {
 		if (wv && !wv->destroyed && wv->cbs.on_js_result)
@@ -638,14 +669,14 @@ on_eval_js_done (void *source, void *res, void *user_data)
 static void
 on_run_js_done (void *source, void *res, void *user_data)
 {
-	etaf_js_req_t *req = (etaf_js_req_t *) user_data;
+	egfx_js_req_t *req = (egfx_js_req_t *) user_data;
 	if (!req)
 		return;
-	etaf_wv_t *wv = req->wv;
+	egfx_wv_t *wv = req->wv;
 	int64_t req_id = req->req_id;
 	free(req);
 
-	etaf_gerror_t *err = NULL;
+	egfx_gerror_t *err = NULL;
 	void *js_res = g_wk.wk_run_js_finish(source, res, &err);
 	if (err) {
 		if (wv && !wv->destroyed && wv->cbs.on_js_result)
@@ -669,11 +700,11 @@ on_run_js_done (void *source, void *res, void *user_data)
 }
 
 bool
-etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
+egfx_wv_eval_js (egfx_wv_t *wv, int64_t req_id, const char *script)
 {
 	if (!wv || wv->destroyed || !wv->webview || !script)
 		return false;
-	etaf_js_req_t *req = calloc(1, sizeof *req);
+	egfx_js_req_t *req = calloc(1, sizeof *req);
 	if (!req)
 		return false;
 	req->wv = wv;
@@ -691,12 +722,12 @@ etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
 }
 
 bool
-etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_sensitive)
+egfx_wv_find (egfx_wv_t *wv, const char *query, bool backward, bool case_sensitive)
 {
 	if (!wv || wv->destroyed || !wv->find_ctrl || !g_wk.wk_find_search)
 		return false;
 	if (!query || !query[0])
-		return etaf_wv_find_clear(wv);
+		return egfx_wv_find_clear(wv);
 	if (wv->last_find && strcmp(wv->last_find, query) == 0) {
 		if (backward && g_wk.wk_find_prev) {
 			g_wk.wk_find_prev(wv->find_ctrl);
@@ -708,16 +739,16 @@ etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_sensiti
 		}
 	}
 	free(wv->last_find);
-	wv->last_find = etaf_strdup_safe(query);
-	uint32_t opts = ETAF_WK_FIND_WRAP;
-	if (!case_sensitive) opts |= ETAF_WK_FIND_CASE_INSENS;
-	if (backward)        opts |= ETAF_WK_FIND_BACKWARDS;
+	wv->last_find = egfx_strdup_safe(query);
+	uint32_t opts = EGFX_WK_FIND_WRAP;
+	if (!case_sensitive) opts |= EGFX_WK_FIND_CASE_INSENS;
+	if (backward)        opts |= EGFX_WK_FIND_BACKWARDS;
 	g_wk.wk_find_search(wv->find_ctrl, query, opts, 1000u);
 	return true;
 }
 
 bool
-etaf_wv_find_clear (etaf_wv_t *wv)
+egfx_wv_find_clear (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->find_ctrl || !g_wk.wk_find_finish)
 		return false;
@@ -728,10 +759,11 @@ etaf_wv_find_clear (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_focus (etaf_wv_t *wv, bool focus_web)
+egfx_wv_focus (egfx_wv_t *wv, bool focus_web)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
+	wv->allow_web_focus = focus_web;
 	if (focus_web)
 		g_wk.gtk_widget_grab_focus(wv->webview);
 	else
@@ -740,7 +772,7 @@ etaf_wv_focus (etaf_wv_t *wv, bool focus_web)
 }
 
 bool
-etaf_wv_is_focused (etaf_wv_t *wv)
+egfx_wv_is_focused (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -748,23 +780,23 @@ etaf_wv_is_focused (etaf_wv_t *wv)
 }
 
 char *
-etaf_wv_copy_url (etaf_wv_t *wv)
+egfx_wv_copy_url (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
-		return etaf_strdup_safe("");
-	return etaf_strdup_safe(g_wk.wk_get_uri(wv->webview));
+		return egfx_strdup_safe("");
+	return egfx_strdup_safe(g_wk.wk_get_uri(wv->webview));
 }
 
 char *
-etaf_wv_copy_title (etaf_wv_t *wv)
+egfx_wv_copy_title (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
-		return etaf_strdup_safe("");
-	return etaf_strdup_safe(g_wk.wk_get_title(wv->webview));
+		return egfx_strdup_safe("");
+	return egfx_strdup_safe(g_wk.wk_get_title(wv->webview));
 }
 
 bool
-etaf_wv_is_loading (etaf_wv_t *wv)
+egfx_wv_is_loading (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -772,7 +804,7 @@ etaf_wv_is_loading (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_can_go_back (etaf_wv_t *wv)
+egfx_wv_can_go_back (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;
@@ -780,7 +812,7 @@ etaf_wv_can_go_back (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_can_go_forward (etaf_wv_t *wv)
+egfx_wv_can_go_forward (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->webview)
 		return false;

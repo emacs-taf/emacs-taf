@@ -1,4 +1,4 @@
-/* etaf_webview_win32.c --- Pure C COM Windows WebView2 backend (zero SDK headers)  -*- c-file-style: "linux" -*-
+/* egfx_webview_win32.c --- Pure C COM Windows WebView2 backend (zero SDK headers)  -*- c-file-style: "linux" -*-
 
    Hosts Microsoft Edge WebView2 inside `egfx''s pure native Win32 child `HWND'
    (`EGFX_PLATFORM_WIN32' / `EGFX_GPU_NONE').  Requires zero external WebView2
@@ -27,7 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "etaf_webview_internal.h"
+#include "egfx_webview_internal.h"
 
 /* -------------------------------------------------------------------------
    Minimal official WebView2 COM interface definitions (exact vtable order)
@@ -305,14 +305,15 @@ wide_to_utf8 (const wchar_t *w)
    WebView2 instance & COM callback wrappers
    ------------------------------------------------------------------------- */
 
-struct etaf_wv {
-	etaf_wv_callbacks_t        cbs;
+struct egfx_wv {
+	egfx_wv_callbacks_t        cbs;
 	void                      *cb_ctx;
 	HWND                       hwnd;
 	ICoreWebView2Environment  *env;
 	ICoreWebView2Controller   *ctrl;
 	ICoreWebView2             *view;
 	bool                       loading;
+	bool                       allow_web_focus;
 	bool                       focused;
 	bool                       destroyed;
 	double                     pending_zoom;
@@ -329,7 +330,7 @@ struct etaf_wv {
 };
 
 static void
-wv2_emit_nav (etaf_wv_t *wv)
+wv2_emit_nav (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view || !wv->cbs.on_nav_changed)
 		return;
@@ -358,26 +359,26 @@ typedef struct {
 struct wv2_handler_ev {
 	const wv2_generic_vtbl_t *lpVtbl;
 	LONG                      ref;
-	etaf_wv_t                *wv;
+	egfx_wv_t                *wv;
 	int                       kind;
 };
 
 struct wv2_handler_env {
 	const wv2_generic_vtbl_t *lpVtbl;
 	LONG                      ref;
-	etaf_wv_t                *wv;
+	egfx_wv_t                *wv;
 };
 
 struct wv2_handler_ctrl {
 	const wv2_generic_vtbl_t *lpVtbl;
 	LONG                      ref;
-	etaf_wv_t                *wv;
+	egfx_wv_t                *wv;
 };
 
 struct wv2_handler_js {
 	const wv2_generic_vtbl_t *lpVtbl;
 	LONG                      ref;
-	etaf_wv_t                *wv;
+	egfx_wv_t                *wv;
 	int64_t                   req_id;
 	bool                      is_find;
 };
@@ -424,7 +425,7 @@ ev_invoke (void *self, void *sender, void *args)
 {
 	(void) sender;
 	wv2_handler_ev_t *h = (wv2_handler_ev_t *) self;
-	etaf_wv_t *wv = h->wv;
+	egfx_wv_t *wv = h->wv;
 	if (!wv || wv->destroyed)
 		return S_OK;
 	switch (h->kind) {
@@ -466,6 +467,21 @@ ev_invoke (void *self, void *sender, void *args)
 		}
 		break;
 	case EV_GOT_FOCUS:
+		/* Reject programmatic focus hijacks (<input autofocus> / JS el.focus())
+		   while Emacs owns keyboard mode (`allow_web_focus == false'). */
+		if (!wv->allow_web_focus) {
+			bool user_click = ((GetKeyState(VK_LBUTTON)
+			                    | GetKeyState(VK_RBUTTON)
+			                    | GetKeyState(VK_MBUTTON)) & 0x8000) != 0;
+			if (user_click) {
+				wv->allow_web_focus = true;
+			} else {
+				HWND par = GetParent(wv->hwnd);
+				if (par)
+					SetFocus(par);
+				break;
+			}
+		}
 		if (!wv->focused) {
 			wv->focused = true;
 			if (wv->cbs.on_focus_changed)
@@ -473,6 +489,7 @@ ev_invoke (void *self, void *sender, void *args)
 		}
 		break;
 	case EV_LOST_FOC:
+		wv->allow_web_focus = false;
 		if (wv->focused) {
 			wv->focused = false;
 			if (wv->cbs.on_focus_changed)
@@ -494,6 +511,7 @@ ev_invoke (void *self, void *sender, void *args)
 				if ((vk == VK_ESCAPE && !ctrl && !alt)
 				    || (vk == 'G' && ctrl && !alt)) {
 					ea->lpVtbl->put_Handled(ea, TRUE);
+					wv->allow_web_focus = false;
 					HWND par = GetParent(wv->hwnd);
 					if (par)
 						SetFocus(par);
@@ -512,7 +530,7 @@ static const wv2_generic_vtbl_t g_ev_vtbl = {
 };
 
 static wv2_handler_ev_t *
-wv2_make_ev_handler (etaf_wv_t *wv, int kind)
+wv2_make_ev_handler (egfx_wv_t *wv, int kind)
 {
 	wv2_handler_ev_t *h = calloc(1, sizeof *h);
 	if (!h) return NULL;
@@ -531,7 +549,7 @@ js_invoke (void *self, void *hr_as_ptr, void *json_as_ptr)
 	wv2_handler_js_t *h = (wv2_handler_js_t *) self;
 	HRESULT hr = (HRESULT) (intptr_t) hr_as_ptr;
 	LPCWSTR json = (LPCWSTR) json_as_ptr;
-	etaf_wv_t *wv = h->wv;
+	egfx_wv_t *wv = h->wv;
 	if (wv && !wv->destroyed) {
 		char *u = wide_to_utf8(json);
 		if (h->is_find) {
@@ -556,7 +574,7 @@ ctrl_invoke (void *self, void *hr_as_ptr, void *ctrl_ptr)
 	wv2_handler_ctrl_t *h = (wv2_handler_ctrl_t *) self;
 	HRESULT hr = (HRESULT) (intptr_t) hr_as_ptr;
 	ICoreWebView2Controller *ctrl = (ICoreWebView2Controller *) ctrl_ptr;
-	etaf_wv_t *wv = h->wv;
+	egfx_wv_t *wv = h->wv;
 	if (!wv || wv->destroyed || FAILED(hr) || !ctrl)
 		return S_OK;
 
@@ -603,11 +621,11 @@ ctrl_invoke (void *self, void *hr_as_ptr, void *ctrl_ptr)
 #undef WV2_REG_VIEW
 
 		if (wv->pending_url) {
-			etaf_wv_load_url(wv, wv->pending_url);
+			egfx_wv_load_url(wv, wv->pending_url);
 			free(wv->pending_url);
 			wv->pending_url = NULL;
 		} else if (wv->pending_html) {
-			etaf_wv_load_html(wv, wv->pending_html, NULL);
+			egfx_wv_load_html(wv, wv->pending_html, NULL);
 			free(wv->pending_html);
 			wv->pending_html = NULL;
 		}
@@ -625,7 +643,7 @@ env_invoke (void *self, void *hr_as_ptr, void *env_ptr)
 	wv2_handler_env_t *h = (wv2_handler_env_t *) self;
 	HRESULT hr = (HRESULT) (intptr_t) hr_as_ptr;
 	ICoreWebView2Environment *env = (ICoreWebView2Environment *) env_ptr;
-	etaf_wv_t *wv = h->wv;
+	egfx_wv_t *wv = h->wv;
 	if (!wv || wv->destroyed || FAILED(hr) || !env)
 		return S_OK;
 
@@ -653,21 +671,21 @@ static const wv2_generic_vtbl_t g_env_vtbl = {
    ------------------------------------------------------------------------- */
 
 bool
-etaf_wv_backend_available (void)
+egfx_wv_backend_available (void)
 {
 	return wv2_ensure_loaded();
 }
 
 const char *
-etaf_wv_backend_name (void)
+egfx_wv_backend_name (void)
 {
 	return wv2_ensure_loaded() ? "webview2" : "unsupported";
 }
 
-etaf_wv_t *
-etaf_wv_create (const egfx_raw_window_handle_t *raw,
+egfx_wv_t *
+egfx_wv_create (const egfx_raw_window_handle_t *raw,
                 const char *profile_dir,
-                const etaf_wv_callbacks_t *cbs,
+                const egfx_wv_callbacks_t *cbs,
                 void *cb_ctx)
 {
 	if (!raw || raw->platform != EGFX_PLATFORM_WIN32 || !raw->handle.win32.hwnd)
@@ -677,7 +695,7 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 
 	CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 
-	etaf_wv_t *wv = calloc(1, sizeof *wv);
+	egfx_wv_t *wv = calloc(1, sizeof *wv);
 	if (!wv)
 		return NULL;
 	if (cbs)
@@ -713,7 +731,7 @@ etaf_wv_create (const egfx_raw_window_handle_t *raw,
 }
 
 void
-etaf_wv_resize (etaf_wv_t *wv, int phys_w, int phys_h, double scale)
+egfx_wv_resize (egfx_wv_t *wv, int phys_w, int phys_h, double scale)
 {
 	(void) scale;
 	if (!wv || wv->destroyed)
@@ -728,7 +746,7 @@ etaf_wv_resize (etaf_wv_t *wv, int phys_w, int phys_h, double scale)
 }
 
 void
-etaf_wv_destroy (etaf_wv_t *wv)
+egfx_wv_destroy (egfx_wv_t *wv)
 {
 	if (!wv)
 		return;
@@ -759,7 +777,7 @@ etaf_wv_destroy (etaf_wv_t *wv)
 }
 
 bool
-etaf_wv_load_url (etaf_wv_t *wv, const char *url)
+egfx_wv_load_url (egfx_wv_t *wv, const char *url)
 {
 	if (!wv || wv->destroyed || !url || !url[0])
 		return false;
@@ -776,7 +794,7 @@ etaf_wv_load_url (etaf_wv_t *wv, const char *url)
 }
 
 bool
-etaf_wv_load_html (etaf_wv_t *wv, const char *html, const char *base_url)
+egfx_wv_load_html (egfx_wv_t *wv, const char *html, const char *base_url)
 {
 	(void) base_url;
 	if (!wv || wv->destroyed || !html)
@@ -793,31 +811,31 @@ etaf_wv_load_html (etaf_wv_t *wv, const char *html, const char *base_url)
 	return SUCCEEDED(hr);
 }
 
-bool etaf_wv_go_back (etaf_wv_t *wv)
+bool egfx_wv_go_back (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view) return false;
 	return SUCCEEDED(wv->view->lpVtbl->GoBack(wv->view));
 }
 
-bool etaf_wv_go_forward (etaf_wv_t *wv)
+bool egfx_wv_go_forward (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view) return false;
 	return SUCCEEDED(wv->view->lpVtbl->GoForward(wv->view));
 }
 
-bool etaf_wv_reload (etaf_wv_t *wv)
+bool egfx_wv_reload (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view) return false;
 	return SUCCEEDED(wv->view->lpVtbl->Reload(wv->view));
 }
 
-bool etaf_wv_stop (etaf_wv_t *wv)
+bool egfx_wv_stop (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view) return false;
 	return SUCCEEDED(wv->view->lpVtbl->Stop(wv->view));
 }
 
-bool etaf_wv_set_zoom (etaf_wv_t *wv, double zoom)
+bool egfx_wv_set_zoom (egfx_wv_t *wv, double zoom)
 {
 	if (!wv || wv->destroyed) return false;
 	if (zoom < 0.25) zoom = 0.25;
@@ -827,7 +845,7 @@ bool etaf_wv_set_zoom (etaf_wv_t *wv, double zoom)
 	return SUCCEEDED(wv->ctrl->lpVtbl->put_ZoomFactor(wv->ctrl, zoom));
 }
 
-double etaf_wv_get_zoom (etaf_wv_t *wv)
+double egfx_wv_get_zoom (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed) return 1.0;
 	if (!wv->ctrl) return wv->pending_zoom > 0.0 ? wv->pending_zoom : 1.0;
@@ -837,7 +855,7 @@ double etaf_wv_get_zoom (etaf_wv_t *wv)
 }
 
 static bool
-wv2_exec_js_internal (etaf_wv_t *wv, int64_t req_id, const char *script, bool is_find)
+wv2_exec_js_internal (egfx_wv_t *wv, int64_t req_id, const char *script, bool is_find)
 {
 	if (!wv || wv->destroyed || !wv->view || !script)
 		return false;
@@ -856,17 +874,17 @@ wv2_exec_js_internal (etaf_wv_t *wv, int64_t req_id, const char *script, bool is
 	return SUCCEEDED(hr);
 }
 
-bool etaf_wv_eval_js (etaf_wv_t *wv, int64_t req_id, const char *script)
+bool egfx_wv_eval_js (egfx_wv_t *wv, int64_t req_id, const char *script)
 {
 	return wv2_exec_js_internal(wv, req_id, script, false);
 }
 
-bool etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_sensitive)
+bool egfx_wv_find (egfx_wv_t *wv, const char *query, bool backward, bool case_sensitive)
 {
 	if (!wv || wv->destroyed || !wv->view || !query)
 		return false;
 	if (!query[0])
-		return etaf_wv_find_clear(wv);
+		return egfx_wv_find_clear(wv);
 	/* Escape query into a safe JS string literal and call window.find(). */
 	size_t n = strlen(query);
 	size_t cap = n * 6 + 128;
@@ -892,7 +910,7 @@ bool etaf_wv_find (etaf_wv_t *wv, const char *query, bool backward, bool case_se
 	return ok;
 }
 
-bool etaf_wv_find_clear (etaf_wv_t *wv)
+bool egfx_wv_find_clear (egfx_wv_t *wv)
 {
 	return wv2_exec_js_internal(
 		wv, 0,
@@ -900,12 +918,14 @@ bool etaf_wv_find_clear (etaf_wv_t *wv)
 		false);
 }
 
-bool etaf_wv_focus (etaf_wv_t *wv, bool focus_web)
+bool egfx_wv_focus (egfx_wv_t *wv, bool focus_web)
 {
 	if (!wv || wv->destroyed) return false;
+	wv->allow_web_focus = focus_web;
 	if (focus_web) {
-		if (wv->ctrl)
-			return SUCCEEDED(wv->ctrl->lpVtbl->MoveFocus(wv->ctrl, 0));
+		if (wv->ctrl && SUCCEEDED(wv->ctrl->lpVtbl->MoveFocus(wv->ctrl, 0)))
+			return true;
+		wv->allow_web_focus = false;
 		return false;
 	}
 	HWND par = GetParent(wv->hwnd);
@@ -916,12 +936,12 @@ bool etaf_wv_focus (etaf_wv_t *wv, bool focus_web)
 	return false;
 }
 
-bool etaf_wv_is_focused (etaf_wv_t *wv)
+bool egfx_wv_is_focused (egfx_wv_t *wv)
 {
 	return wv && !wv->destroyed && wv->focused;
 }
 
-char *etaf_wv_copy_url (etaf_wv_t *wv)
+char *egfx_wv_copy_url (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view)
 		return wide_to_utf8(L"");
@@ -932,7 +952,7 @@ char *etaf_wv_copy_url (etaf_wv_t *wv)
 	return u;
 }
 
-char *etaf_wv_copy_title (etaf_wv_t *wv)
+char *egfx_wv_copy_title (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view)
 		return wide_to_utf8(L"");
@@ -943,9 +963,9 @@ char *etaf_wv_copy_title (etaf_wv_t *wv)
 	return t;
 }
 
-bool etaf_wv_is_loading (etaf_wv_t *wv) { return wv && !wv->destroyed && wv->loading; }
+bool egfx_wv_is_loading (egfx_wv_t *wv) { return wv && !wv->destroyed && wv->loading; }
 
-bool etaf_wv_can_go_back (etaf_wv_t *wv)
+bool egfx_wv_can_go_back (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view) return false;
 	BOOL b = FALSE;
@@ -953,7 +973,7 @@ bool etaf_wv_can_go_back (etaf_wv_t *wv)
 	return b != FALSE;
 }
 
-bool etaf_wv_can_go_forward (etaf_wv_t *wv)
+bool egfx_wv_can_go_forward (egfx_wv_t *wv)
 {
 	if (!wv || wv->destroyed || !wv->view) return false;
 	BOOL b = FALSE;

@@ -1,4 +1,4 @@
-# Makefile for etaf-browser-webview native dynamic module
+# Makefile for egfx-browser-webview native dynamic module
 #
 # Native multi-process OS WebViews mounted inside egfx native containers:
 # - macOS:   WKWebView (WebKit.framework)
@@ -42,10 +42,10 @@ EGFX_INCLUDE ?= $(firstword $(wildcard ../../../libs/egfx/native/include ../../l
 
 ifeq ($(UNAME),Darwin)
     MODULE_EXT := dylib
-    BACKEND_SRC := etaf_webview_macos.m
-    BACKEND_OBJ := $(OBJ_DIR)/etaf_webview_macos.o
+    BACKEND_SRC := egfx_webview_macos.m
+    BACKEND_OBJ := $(OBJ_DIR)/egfx_webview_macos.o
     BACKEND_CFLAGS := -fobjc-arc
-    LDFLAGS := -shared -Wl,-install_name,etaf-browser-webview.dylib \
+    LDFLAGS := -shared -Wl,-install_name,egfx-browser-webview.dylib \
                -framework Cocoa -framework WebKit -framework Foundation
     ifeq ($(PORTABLE),1)
         CFLAGS += -mmacosx-version-min=12.0
@@ -58,16 +58,16 @@ ifeq ($(UNAME),Darwin)
     EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../Resources/include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
 else ifeq ($(UNAME),Linux)
     MODULE_EXT := so
-    BACKEND_SRC := etaf_webview_linux.c
-    BACKEND_OBJ := $(OBJ_DIR)/etaf_webview_linux.o
+    BACKEND_SRC := egfx_webview_linux.c
+    BACKEND_OBJ := $(OBJ_DIR)/egfx_webview_linux.o
     BACKEND_CFLAGS :=
     LDFLAGS := -shared -ldl -lpthread
     EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/usr/include" "/usr/local/include")))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
 else ifeq ($(UNAME),Windows)
     CC := gcc
     MODULE_EXT := dll
-    BACKEND_SRC := etaf_webview_win32.c
-    BACKEND_OBJ := $(OBJ_DIR)/etaf_webview_win32.o
+    BACKEND_SRC := egfx_webview_win32.c
+    BACKEND_OBJ := $(OBJ_DIR)/egfx_webview_win32.o
     BACKEND_CFLAGS :=
     LDFLAGS := -shared -luser32 -lole32 -ladvapi32 -lshlwapi
     ifeq ($(PORTABLE),1)
@@ -79,8 +79,8 @@ else ifeq ($(UNAME),Windows)
     EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(let ((f (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) (expand-file-name "../include" data-directory) (expand-file-name "../../../../include" data-directory))))) (when f (princ (directory-file-name (file-name-directory f)))))' 2>/dev/null)
 else
     MODULE_EXT := so
-    BACKEND_SRC := etaf_webview_stub.c
-    BACKEND_OBJ := $(OBJ_DIR)/etaf_webview_stub.o
+    BACKEND_SRC := egfx_webview_stub.c
+    BACKEND_OBJ := $(OBJ_DIR)/egfx_webview_stub.o
     BACKEND_CFLAGS :=
     LDFLAGS := -shared
 endif
@@ -93,8 +93,8 @@ ifneq ($(strip $(EMACS_INCLUDE)),)
     INC_FLAGS += -I$(EMACS_INCLUDE)
 endif
 
-MODULE := etaf-browser-webview.$(MODULE_EXT)
-OBJS := $(OBJ_DIR)/etaf_webview_module.o $(BACKEND_OBJ)
+MODULE := egfx-browser-webview.$(MODULE_EXT)
+OBJS := $(OBJ_DIR)/egfx_webview_module.o $(BACKEND_OBJ)
 
 .PHONY: all clean
 
@@ -103,10 +103,10 @@ all: $(MODULE)
 $(OBJ_DIR):
 	mkdir -p $(OBJ_DIR)
 
-$(OBJ_DIR)/etaf_webview_module.o: etaf_webview_module.c etaf_webview_internal.h | $(OBJ_DIR)
+$(OBJ_DIR)/egfx_webview_module.o: egfx_webview_module.c egfx_webview_internal.h | $(OBJ_DIR)
 	$(CC) $(CFLAGS) $(INC_FLAGS) -c $< -o $@
 
-$(BACKEND_OBJ): $(BACKEND_SRC) etaf_webview_internal.h | $(OBJ_DIR)
+$(BACKEND_OBJ): $(BACKEND_SRC) egfx_webview_internal.h | $(OBJ_DIR)
 	$(CC) $(CFLAGS) $(INC_FLAGS) $(BACKEND_CFLAGS) -c $< -o $@
 
 $(MODULE): $(OBJS)
@@ -114,4 +114,4 @@ $(MODULE): $(OBJS)
 	@echo "Built $@"
 
 clean:
-	rm -rf $(OBJ_DIR) etaf-browser-webview.dylib etaf-browser-webview.so etaf-browser-webview.dll *.o
+	rm -rf $(OBJ_DIR) egfx-browser-webview.dylib egfx-browser-webview.so egfx-browser-webview.dll *.o

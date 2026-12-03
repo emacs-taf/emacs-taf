@@ -1,9 +1,9 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-PROVIDER_ROOT ?= $(if $(wildcard ../../libs/egfx),../../libs,$(if $(wildcard ../egfx/egfx.el),..,../..))
-LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/egfx
-SOURCES = lisp/etaf-browser-backend.el lisp/etaf-browser-app.el etaf-browser.el
+EGFX_DIR ?= $(if $(wildcard ../../libs/egfx),../../libs/egfx,$(if $(wildcard ../egfx/egfx.el),../egfx,../../egfx))
+LOAD_PATH = -L . -L lisp -L tests -L $(EGFX_DIR)
+SOURCES = lisp/egfx-browser-backend.el lisp/egfx-browser-app.el egfx-browser.el
 
 .PHONY: native compile load check clean structure-check setup-hooks acceptance api-check test
 
@@ -17,7 +17,7 @@ compile:
 		-f batch-byte-compile $(SOURCES)
 
 load: compile
-	$(EMACS) -Q --batch $(LOAD_PATH) --eval '(require (quote etaf-browser))' --eval '(princ "etaf-browser load OK\n")'
+	$(EMACS) -Q --batch $(LOAD_PATH) --eval '(require (quote egfx-browser))' --eval '(princ "egfx-browser load OK\n")'
 
 check: structure-check compile acceptance api-check
 

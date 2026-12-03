@@ -1,6 +1,6 @@
-/* etaf_webview_module.c --- Emacs dynamic module & egfx provider for etaf-browser  -*- c-file-style: "linux" -*-
+/* egfx_webview_module.c --- Emacs dynamic module & egfx provider for egfx-browser  -*- c-file-style: "linux" -*-
 
-   Registers the GPU-less `"etaf-webview"' native container provider with
+   Registers the GPU-less `"egfx-webview"' native container provider with
    `egfx' (`vtable.render = NULL', `EGFX_GPU_NONE') and routes synchronous
    RPC calls + `<1ms' OS-pipe events between Emacs Lisp and the platform
    WebView backend.
@@ -22,16 +22,16 @@
 #include <string.h>
 
 #include "egfx_abi.h"
-#include "etaf_webview_internal.h"
+#include "egfx_webview_internal.h"
 
 int plugin_is_GPL_compatible;
 
 typedef struct {
 	egfx_surface_t        *surf;
 	const egfx_host_api_t *host;
-	etaf_wv_t             *wv;
+	egfx_wv_t             *wv;
 	atomic_bool            destroyed;
-} etaf_wv_prov_t;
+} egfx_wv_prov_t;
 
 /* -------------------------------------------------------------------------
    Helpers for egfx_val_t argument extraction & result building
@@ -195,7 +195,7 @@ static void
 cb_nav_changed (void *ctx, const char *url, bool loading,
                 double progress, bool can_back, bool can_fwd)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) ctx;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) ctx;
 	if (!p || !p->host || !p->host->emit_event
 	    || atomic_load_explicit(&p->destroyed, memory_order_acquire))
 		return;
@@ -212,7 +212,7 @@ cb_nav_changed (void *ctx, const char *url, bool loading,
 static void
 cb_title_changed (void *ctx, const char *title)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) ctx;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) ctx;
 	if (!p || !p->host || !p->host->emit_event
 	    || atomic_load_explicit(&p->destroyed, memory_order_acquire))
 		return;
@@ -225,7 +225,7 @@ cb_title_changed (void *ctx, const char *title)
 static void
 cb_new_window (void *ctx, const char *url)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) ctx;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) ctx;
 	if (!p || !p->host || !p->host->emit_event
 	    || atomic_load_explicit(&p->destroyed, memory_order_acquire))
 		return;
@@ -238,7 +238,7 @@ cb_new_window (void *ctx, const char *url)
 static void
 cb_focus_changed (void *ctx, bool focused)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) ctx;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) ctx;
 	if (!p || !p->host || !p->host->emit_event
 	    || atomic_load_explicit(&p->destroyed, memory_order_acquire))
 		return;
@@ -251,7 +251,7 @@ cb_focus_changed (void *ctx, bool focused)
 static void
 cb_js_result (void *ctx, int64_t req_id, bool ok, const char *result)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) ctx;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) ctx;
 	if (!p || !p->host || !p->host->emit_event
 	    || atomic_load_explicit(&p->destroyed, memory_order_acquire))
 		return;
@@ -266,7 +266,7 @@ cb_js_result (void *ctx, int64_t req_id, bool ok, const char *result)
 static void
 cb_find_result (void *ctx, bool found, int count)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) ctx;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) ctx;
 	if (!p || !p->host || !p->host->emit_event
 	    || atomic_load_explicit(&p->destroyed, memory_order_acquire))
 		return;
@@ -293,14 +293,14 @@ wv_prov_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 	if (!host->get_raw_handle(surf, &raw))
 		return NULL;
 
-	etaf_wv_prov_t *p = calloc(1, sizeof *p);
+	egfx_wv_prov_t *p = calloc(1, sizeof *p);
 	if (!p)
 		return NULL;
 	p->surf = surf;
 	p->host = host;
 	atomic_init(&p->destroyed, false);
 
-	etaf_wv_callbacks_t cbs = {
+	egfx_wv_callbacks_t cbs = {
 		.on_nav_changed   = cb_nav_changed,
 		.on_title_changed = cb_title_changed,
 		.on_new_window    = cb_new_window,
@@ -308,7 +308,7 @@ wv_prov_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 		.on_js_result     = cb_js_result,
 		.on_find_result   = cb_find_result,
 	};
-	p->wv = etaf_wv_create(&raw, init_args, &cbs, p);
+	p->wv = egfx_wv_create(&raw, init_args, &cbs, p);
 	if (!p->wv) {
 		free(p);
 		return NULL;
@@ -319,21 +319,21 @@ wv_prov_create (egfx_surface_t *surf, const egfx_host_api_t *host,
 static void
 wv_prov_resize (void *user, int phys_w, int phys_h, double scale)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) user;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) user;
 	if (!p || !p->wv || atomic_load_explicit(&p->destroyed, memory_order_acquire))
 		return;
-	etaf_wv_resize(p->wv, phys_w, phys_h, scale);
+	egfx_wv_resize(p->wv, phys_w, phys_h, scale);
 }
 
 static void
 wv_prov_destroy (void *user)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) user;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) user;
 	if (!p)
 		return;
 	atomic_store_explicit(&p->destroyed, true, memory_order_release);
 	if (p->wv) {
-		etaf_wv_destroy(p->wv);
+		egfx_wv_destroy(p->wv);
 		p->wv = NULL;
 	}
 	free(p);
@@ -344,7 +344,7 @@ wv_prov_call (void *user, const char *method,
               const egfx_val_t *args, size_t nargs,
               egfx_val_t *out_result, char *err_buf, size_t err_cap)
 {
-	etaf_wv_prov_t *p = (etaf_wv_prov_t *) user;
+	egfx_wv_prov_t *p = (egfx_wv_prov_t *) user;
 	if (!p || !p->wv || !method
 	    || atomic_load_explicit(&p->destroyed, memory_order_acquire)) {
 		snprintf(err_buf, err_cap, "WebView instance is not live");
@@ -358,7 +358,7 @@ wv_prov_call (void *user, const char *method,
 			snprintf(err_buf, err_cap, "load-url requires a URL string");
 			return false;
 		}
-		bool ok = etaf_wv_load_url(p->wv, url);
+		bool ok = egfx_wv_load_url(p->wv, url);
 		free(tmp);
 		*out_result = mk_bool(ok);
 		return true;
@@ -375,7 +375,7 @@ wv_prov_call (void *user, const char *method,
 		}
 		if (nargs >= 2 && args[1].kind != EGFX_VAL_NIL)
 			val_to_cstr(&args[1], &base, &tmp_base);
-		bool ok = etaf_wv_load_html(p->wv, html, base);
+		bool ok = egfx_wv_load_html(p->wv, html, base);
 		free(tmp_html);
 		free(tmp_base);
 		*out_result = mk_bool(ok);
@@ -383,22 +383,22 @@ wv_prov_call (void *user, const char *method,
 	}
 
 	if (strcmp(method, "back") == 0) {
-		*out_result = mk_bool(etaf_wv_go_back(p->wv));
+		*out_result = mk_bool(egfx_wv_go_back(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "forward") == 0) {
-		*out_result = mk_bool(etaf_wv_go_forward(p->wv));
+		*out_result = mk_bool(egfx_wv_go_forward(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "reload") == 0) {
-		*out_result = mk_bool(etaf_wv_reload(p->wv));
+		*out_result = mk_bool(egfx_wv_reload(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "stop") == 0) {
-		*out_result = mk_bool(etaf_wv_stop(p->wv));
+		*out_result = mk_bool(egfx_wv_stop(p->wv));
 		return true;
 	}
 
@@ -408,12 +408,12 @@ wv_prov_call (void *user, const char *method,
 			return false;
 		}
 		double z = val_to_double(&args[0], 1.0);
-		*out_result = mk_bool(etaf_wv_set_zoom(p->wv, z));
+		*out_result = mk_bool(egfx_wv_set_zoom(p->wv, z));
 		return true;
 	}
 
 	if (strcmp(method, "get-zoom") == 0) {
-		*out_result = mk_double(etaf_wv_get_zoom(p->wv));
+		*out_result = mk_double(egfx_wv_get_zoom(p->wv));
 		return true;
 	}
 
@@ -433,7 +433,7 @@ wv_prov_call (void *user, const char *method,
 			snprintf(err_buf, err_cap, "eval-js requires a script string");
 			return false;
 		}
-		bool ok = etaf_wv_eval_js(p->wv, req_id, script);
+		bool ok = egfx_wv_eval_js(p->wv, req_id, script);
 		free(tmp);
 		*out_result = mk_bool(ok);
 		return true;
@@ -448,65 +448,65 @@ wv_prov_call (void *user, const char *method,
 		}
 		bool backward = nargs >= 2 ? val_to_bool(&args[1]) : false;
 		bool case_sens = nargs >= 3 ? val_to_bool(&args[2]) : false;
-		bool ok = etaf_wv_find(p->wv, query, backward, case_sens);
+		bool ok = egfx_wv_find(p->wv, query, backward, case_sens);
 		free(tmp);
 		*out_result = mk_bool(ok);
 		return true;
 	}
 
 	if (strcmp(method, "find-clear") == 0) {
-		*out_result = mk_bool(etaf_wv_find_clear(p->wv));
+		*out_result = mk_bool(egfx_wv_find_clear(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "focus") == 0) {
 		bool web_p = nargs >= 1 ? val_to_bool(&args[0]) : true;
-		*out_result = mk_bool(etaf_wv_focus(p->wv, web_p));
+		*out_result = mk_bool(egfx_wv_focus(p->wv, web_p));
 		return true;
 	}
 
 	if (strcmp(method, "focused-p") == 0) {
-		*out_result = mk_bool(etaf_wv_is_focused(p->wv));
+		*out_result = mk_bool(egfx_wv_is_focused(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "url") == 0) {
-		*out_result = mk_str_owned(etaf_wv_copy_url(p->wv));
+		*out_result = mk_str_owned(egfx_wv_copy_url(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "title") == 0) {
-		*out_result = mk_str_owned(etaf_wv_copy_title(p->wv));
+		*out_result = mk_str_owned(egfx_wv_copy_title(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "loading-p") == 0) {
-		*out_result = mk_bool(etaf_wv_is_loading(p->wv));
+		*out_result = mk_bool(egfx_wv_is_loading(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "can-go-back-p") == 0) {
-		*out_result = mk_bool(etaf_wv_can_go_back(p->wv));
+		*out_result = mk_bool(egfx_wv_can_go_back(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "can-go-forward-p") == 0) {
-		*out_result = mk_bool(etaf_wv_can_go_forward(p->wv));
+		*out_result = mk_bool(egfx_wv_can_go_forward(p->wv));
 		return true;
 	}
 
 	if (strcmp(method, "engine") == 0) {
-		*out_result = mk_sym_ref(etaf_wv_backend_name());
+		*out_result = mk_sym_ref(egfx_wv_backend_name());
 		return true;
 	}
 
-	snprintf(err_buf, err_cap, "Unknown etaf-webview method: %s", method);
+	snprintf(err_buf, err_cap, "Unknown egfx-webview method: %s", method);
 	return false;
 }
 
 static const egfx_provider_vtable_t g_wv_vtable = {
 	.abi_version  = EGFX_ABI_VERSION,
-	.name         = "etaf-webview",
+	.name         = "egfx-webview",
 	.create       = wv_prov_create,
 	.resize       = wv_prov_resize,
 	.render       = NULL, /* Pure OS native child-view container (EGFX_GPU_NONE) */
@@ -531,14 +531,14 @@ static emacs_value
 f_native_available_p (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) args; (void) data;
-	return e_sym(env, etaf_wv_backend_available() ? "t" : "nil");
+	return e_sym(env, egfx_wv_backend_available() ? "t" : "nil");
 }
 
 static emacs_value
 f_native_engine (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) args; (void) data;
-	return e_sym(env, etaf_wv_backend_name());
+	return e_sym(env, egfx_wv_backend_name());
 }
 
 static emacs_value
@@ -574,17 +574,17 @@ emacs_module_init (struct emacs_runtime *ert)
 	if (!env)
 		return 1;
 
-	bind_fn(env, "etaf-browser--native-available-p", 0, 0,
+	bind_fn(env, "egfx-browser--native-available-p", 0, 0,
 	        f_native_available_p,
 	        "Return non-nil when the platform native WebView engine is available.");
-	bind_fn(env, "etaf-browser--native-engine", 0, 0,
+	bind_fn(env, "egfx-browser--native-engine", 0, 0,
 	        f_native_engine,
 	        "Return the platform native WebView engine symbol.");
-	bind_fn(env, "etaf-browser--native-register-egfx", 1, 1,
+	bind_fn(env, "egfx-browser--native-register-egfx", 1, 1,
 	        f_native_register_egfx,
-	        "Register the `etaf-webview' container provider with `egfx' via ABI-HANDLE.");
+	        "Register the `egfx-webview' container provider with `egfx' via ABI-HANDLE.");
 
-	emacs_value feat[1] = { e_sym(env, "etaf-browser-webview") };
+	emacs_value feat[1] = { e_sym(env, "egfx-browser-webview") };
 	env->funcall(env, e_sym(env, "provide"), 1, feat);
 	return 0;
 }
