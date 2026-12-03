@@ -2,8 +2,8 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.1.31
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.21") (etaf-ui "0.3.18") (etaf-doc "0.1.1"))
+;; Version: 0.1.32
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.22") (etaf-ui "0.3.19") (etaf-doc "0.1.1"))
 ;; URL: https://github.com/emacs-taf/etaf
 
 ;;; Commentary:
