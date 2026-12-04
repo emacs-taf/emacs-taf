@@ -41,6 +41,8 @@
   root wrapper mounted-root root-dirty surface overlay-entries
   (hosts (make-hash-table :test #'equal))
   (nodes (make-hash-table :test #'eq))
+  (region-hosts (make-hash-table :test #'equal))
+  (key-hosts (make-hash-table :test #'equal))
   host-ids presentations (pres-seq 0)
   meta-spec meta-scope meta-snapshot key-layers
   (rev 0) dirty changed app-changed new-instances updated-instances retired-instances
@@ -64,7 +66,7 @@ their KIDS."
 (etaf--defstruct (etaf--host (:constructor etaf--host-make) (:copier nil))
   "Mounted state of one Host segment."
   id ref gref reg props eprops rprops theme behaviors keymap relays payload text
-  presentation txn)
+  presentation key-rel txn)
 
 (etaf--defstruct (etaf--pres (:constructor etaf--pres-make) (:copier nil))
   "One keyed presentation entry owned by KEY on a Host segment.
@@ -308,8 +310,8 @@ STAMP names the slot holding an object's creating transaction, or nil."
   (when etaf--txn
     (let ((old (gethash key table 'etaf--absent)))
       (push (if (eq old 'etaf--absent)
-                (lambda () (remhash key table))
-              (lambda () (puthash key old table)))
+                (list 'remhash key table)
+              (list 'puthash key old table))
             (etaf--txn-undo etaf--txn))))
   (puthash key value table))
 
@@ -318,7 +320,7 @@ STAMP names the slot holding an object's creating transaction, or nil."
   (when etaf--txn
     (let ((old (gethash key table 'etaf--absent)))
       (unless (eq old 'etaf--absent)
-        (push (lambda () (puthash key old table)) (etaf--txn-undo etaf--txn)))))
+        (push (list 'puthash key old table) (etaf--txn-undo etaf--txn)))))
   (remhash key table))
 
 (defun etaf--cell-install (cell value)
@@ -330,17 +332,20 @@ STAMP names the slot holding an object's creating transaction, or nil."
 
 (defun etaf--node-set-props (node props old)
   "Give NODE PROPS; OLD restores it on rollback."
-  (etaf--journal (lambda () (ebox-node-set-props node old)))
+  (when etaf--txn
+    (push (list 'node-props node old) (etaf--txn-undo etaf--txn)))
   (ebox-node-set-props node props))
 
 (defun etaf--node-set-text (node text old)
   "Give text NODE TEXT; OLD restores it on rollback."
-  (etaf--journal (lambda () (ebox-node-set-text node old)))
+  (when etaf--txn
+    (push (list 'node-text node old) (etaf--txn-undo etaf--txn)))
   (ebox-node-set-text node text))
 
 (defun etaf--node-insert (parent node index)
   "Insert NODE into PARENT at INDEX."
-  (etaf--journal (lambda () (ebox-node-remove node)))
+  (when etaf--txn
+    (push (list 'node-remove node) (etaf--txn-undo etaf--txn)))
   (ebox-node-insert parent node index))
 
 (defun etaf--node-remove (node)
@@ -348,14 +353,14 @@ STAMP names the slot holding an object's creating transaction, or nil."
   (when etaf--txn
     (let ((parent (ebox-node-parent node)) (index (ebox-node-index node)))
       (when parent
-        (etaf--journal (lambda () (ebox-node-insert parent node index))))))
+        (push (list 'node-insert parent node index) (etaf--txn-undo etaf--txn)))))
   (ebox-node-remove node))
 
 (defun etaf--node-move (node index)
   "Move NODE to INDEX among its siblings."
   (when etaf--txn
-    (let ((old (ebox-node-index node)))
-      (etaf--journal (lambda () (ebox-node-move node old)))))
+    (push (list 'node-move node (ebox-node-index node))
+          (etaf--txn-undo etaf--txn)))
   (ebox-node-move node index))
 
 (defun etaf--txn-fresh-p (effect)
@@ -391,9 +396,18 @@ STAMP names the slot holding an object's creating transaction, or nil."
   "Restore everything TXN changed and release what it created."
   (let ((etaf--txn nil) (etaf--render-phase-p nil))
     (dolist (entry (etaf--txn-undo txn))
-      (if (functionp entry)
-          (funcall entry)
-        (aset (car entry) (cadr entry) (cddr entry))))
+      (cond
+       ((functionp entry) (funcall entry))
+       ((symbolp (car entry))
+        (pcase (car entry)
+          ('node-text (ebox-node-set-text (nth 1 entry) (nth 2 entry)))
+          ('node-props (ebox-node-set-props (nth 1 entry) (nth 2 entry)))
+          ('node-remove (ebox-node-remove (nth 1 entry)))
+          ('node-insert (ebox-node-insert (nth 1 entry) (nth 2 entry) (nth 3 entry)))
+          ('node-move (ebox-node-move (nth 1 entry) (nth 2 entry)))
+          ('remhash (remhash (nth 1 entry) (nth 2 entry)))
+          ('puthash (puthash (nth 1 entry) (nth 2 entry) (nth 3 entry)))))
+       (t (aset (car entry) (cadr entry) (cddr entry)))))
     (dolist (effect (etaf--txn-created txn))
       (etaf-reactive-effect-stop effect t))
     (dolist (state (etaf--txn-installs txn))

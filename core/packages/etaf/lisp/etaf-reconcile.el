@@ -225,7 +225,12 @@ For a Host SEG, place its kids' nodes from the start of its node."
           (setq index (1+ (ebox-node-index node))))
         (when (etaf--pres-pin-companion-inside phys parent)
           (setq changed t))
-        (when changed (etaf--runtime-changed runtime))))))
+        (when changed
+          (etaf--runtime-changed runtime)
+          (when (and runtime
+                     (or (> (hash-table-count (etaf-runtime-region-hosts runtime)) 0)
+                         (> (hash-table-count (etaf-runtime-key-hosts runtime)) 0)))
+            (cl-incf (etaf-runtime-key-ext-rev runtime))))))))
 
 (defun etaf--detach (seg node)
   "Remove disposed SEG's NODE from its live parent."
@@ -279,7 +284,8 @@ other values with `equal'."
     (plist-get (etaf--component-call-props item) :key))))
 
 (define-hash-table-test 'etaf--identity-key
-  #'etaf--key-match-p (lambda (key) (sxhash-equal (cdr key))))
+  #'etaf--key-match-p
+  (lambda (key) (logxor (sxhash-eq (car key)) (sxhash-equal (cdr key)))))
 
 (defun etaf--check-keys (items keys)
   "Signal when explicitly keyed ITEMS repeat one of their KEYS.
@@ -376,19 +382,37 @@ disposed.  When SEG is live its nodes are moved into place."
       (let* ((live (etaf--seg-live seg))
              (prev (and live (not (memq (etaf--seg-kind seg) '(host root surface overlay pres)))
                         (etaf--seg-anchor-prev seg)))
-             (pool (copy-sequence old))
+             (old-len (length old))
+             (indexed (>= old-len 16))
+             (index (when indexed
+                      (let ((table (make-hash-table :test 'etaf--identity-key
+                                                    :size old-len)))
+                        (dolist (kid (reverse old) table)
+                          (let ((k (etaf--seg-key kid)))
+                            (puthash k (cons kid (gethash k table)) table))))))
+             (used (when indexed (make-hash-table :test 'eq :size old-len)))
+             (pool (unless indexed (copy-sequence old)))
              new matched fresh)
         (condition-case err
             (cl-loop for item in items for key in keys
-                     do (let ((hit (if (and pool (etaf--key-match-p
-                                                   (etaf--seg-key (car pool)) key))
-                                       (car pool)
-                                     (cl-find-if (lambda (kid)
-                                                   (etaf--key-match-p
-                                                    (etaf--seg-key kid) key))
-                                                 pool))))
+                     do (let ((hit
+                               (if indexed
+                                   (let ((bucket (gethash key index)))
+                                     (when bucket
+                                       (if (cdr bucket)
+                                           (puthash key (cdr bucket) index)
+                                         (remhash key index))
+                                       (puthash (car bucket) t used)
+                                       (car bucket)))
+                                 (if (and pool (etaf--key-match-p
+                                                (etaf--seg-key (car pool)) key))
+                                     (car pool)
+                                   (cl-find-if (lambda (kid)
+                                                 (etaf--key-match-p
+                                                  (etaf--seg-key kid) key))
+                                               pool)))))
                           (if hit
-                              (progn (setq pool (delq hit pool))
+                              (progn (unless indexed (setq pool (delq hit pool)))
                                      (push (cons hit item) matched)
                                      (push hit new))
                             (let ((built (etaf--build item key seg ctx)))
@@ -398,7 +422,11 @@ disposed.  When SEG is live its nodes are moved into place."
            (dolist (kid fresh) (etaf--dispose kid nil))
            (signal (car err) (cdr err))))
         (setf (etaf--seg-kids seg) (nreverse new))
-        (dolist (kid pool) (etaf--dispose kid live))
+        (if indexed
+            (dolist (kid old)
+              (unless (gethash kid used)
+                (etaf--dispose kid live)))
+          (dolist (kid pool) (etaf--dispose kid live)))
         (when live (etaf--place seg prev))
         (dolist (entry (nreverse matched))
           (unless (eq (etaf--seg-src (car entry)) (cdr entry))
@@ -452,7 +480,6 @@ disposed.  When SEG is live its nodes are moved into place."
         (when node
           (etaf--host-commit seg)
           (when runtime
-            (cl-incf (etaf-runtime-key-ext-rev runtime))
             (etaf--runtime-touch runtime)))))))
 
 (defsubst etaf--plain-style-key-p (key)
@@ -508,7 +535,7 @@ property computation: keys, metadata, Behaviors or the Theme changed."
     (if (etaf--host-dynamic-p (etaf--view-node-props (etaf--seg-src seg)) ctx)
         (setf (etaf--seg-effect seg)
               (etaf--effect ctx seg (lambda () (etaf--host-sync seg))))
-      (etaf--ctx-call ctx (lambda () (etaf--host-sync seg))))))
+      (etaf--ctx-call-1 ctx #'etaf--host-sync seg))))
 
 (defun etaf--text-value (value)
   "Return Text payload VALUE as one string."
@@ -622,7 +649,7 @@ property computation: keys, metadata, Behaviors or the Theme changed."
            (etaf--props-plain-p old-props)
            (etaf--props-plain-p new-props)
            (etaf--host-dynamic-p new-props ctx))
-      (etaf-untracked (etaf--ctx-call ctx (lambda () (etaf--host-sync seg)))))
+      (etaf-untracked (etaf--ctx-call-1 ctx #'etaf--host-sync seg)))
      (t
       (etaf--stop eff)
       (setf (etaf--seg-effect seg) nil)
@@ -636,37 +663,76 @@ property computation: keys, metadata, Behaviors or the Theme changed."
       (etaf--patch-kids seg (etaf--flatten (etaf--view-node-children item))
                         (etaf--ctx-inner ctx)))))
 
+(defconst etaf--key-relevant-props
+  '(:keys :region :focus-scope :focus-group :disabled :on-dismiss
+    :on-direction :role :aria-label :help)
+  "Host properties that can change compiled navigation keymaps.")
+
+(defun etaf--key-relevant-props-p (props)
+  "Return non-nil when PROPS carry any property affecting keymaps."
+  (cl-loop for (key value) on props by #'cddr
+           thereis (and value (memq key etaf--key-relevant-props))))
+
+(defun etaf--host-sync-index (table ref seg present-p)
+  "Keep REF mapped to SEG in TABLE iff PRESENT-P is non-nil."
+  (if present-p
+      (unless (eq (gethash ref table) seg)
+        (etaf--jputhash ref seg table))
+    (when (and (> (hash-table-count table) 0)
+               (eq (gethash ref table) seg))
+      (etaf--jremhash ref table))))
+
 (defun etaf--host-unregister (runtime host)
   "Remove HOST's registered reference from RUNTIME."
   (when-let* ((ref (etaf--host-reg host)))
     (let* ((hosts (etaf-runtime-hosts runtime))
            (seg (gethash ref hosts)))
       (when (and seg (eq (etaf--seg-data seg) host))
-        (etaf--jremhash ref hosts)))
+        (etaf--jremhash ref hosts)
+        (dolist (table (list (etaf-runtime-region-hosts runtime)
+                             (etaf-runtime-key-hosts runtime)))
+          (when (and (> (hash-table-count table) 0) (gethash ref table))
+            (etaf--jremhash ref table)))))
+    (when (etaf--host-key-rel host)
+      (setf (etaf--host-key-rel host) nil)
+      (cl-incf (etaf-runtime-key-ext-rev runtime)))
     (setf (etaf--host-reg host) nil)))
 
 (defun etaf--host-commit (seg)
   "Register Host SEG's reference and synchronize its Behaviors."
   (when-let* ((runtime (etaf--seg-runtime seg)))
     (let* ((host (etaf--seg-data seg))
-           (ref (etaf--host-ref host)))
-      (if (etaf--semantic-props-p (etaf--host-props host))
+           (props (etaf--host-props host))
+           (ref (etaf--host-ref host))
+           (had-key-rel (etaf--host-key-rel host))
+           (has-key-rel (and (etaf--key-relevant-props-p props) t)))
+      (if (etaf--semantic-props-p props)
           (progn
             (unless (equal ref (etaf--host-reg host))
               (etaf--host-unregister runtime host)
               (etaf--jputhash ref seg (etaf-runtime-hosts runtime))
               (setf (etaf--host-reg host) ref))
-            (etaf--jputhash (etaf--seg-node seg) seg (etaf-runtime-nodes runtime))
-            (when-let* ((keys (plist-get (etaf--host-props host) :keys)))
+            (let ((node (etaf--seg-node seg))
+                  (nodes (etaf-runtime-nodes runtime)))
+              (unless (eq (gethash node nodes) seg)
+                (etaf--jputhash node seg nodes)))
+            (etaf--host-sync-index (etaf-runtime-region-hosts runtime)
+                                   ref seg (plist-get props :region))
+            (etaf--host-sync-index (etaf-runtime-key-hosts runtime)
+                                   ref seg (plist-get props :keys))
+            (when-let* ((keys (plist-get props :keys)))
               (etaf--keys-register runtime keys)))
         (when (etaf--host-reg host)
           (etaf--host-unregister runtime host)
           (etaf--jremhash (etaf--seg-node seg) (etaf-runtime-nodes runtime))))
-      (when (if (plist-get (etaf--host-props host) :sticky)
+      (setf (etaf--host-key-rel host) has-key-rel)
+      (when (or had-key-rel has-key-rel)
+        (cl-incf (etaf-runtime-key-ext-rev runtime)))
+      (when (if (plist-get props :sticky)
                 (not (equal ref (etaf-runtime-sticky runtime)))
               (equal ref (etaf-runtime-sticky runtime)))
         (setf (etaf-runtime-sticky runtime)
-              (and (plist-get (etaf--host-props host) :sticky) ref))
+              (and (plist-get props :sticky) ref))
         (etaf--runtime-changed runtime))
       (etaf--host-sync-behaviors seg))))
 
@@ -940,7 +1006,12 @@ stays proportional to the change."
             (setq index (1+ (ebox-node-index node)))))
         (when (etaf--pres-pin-companion-inside phys parent)
           (setq changed t))
-        (when changed (etaf--runtime-changed runtime))))))
+        (when changed
+          (etaf--runtime-changed runtime)
+          (when (and runtime
+                     (or (> (hash-table-count (etaf-runtime-region-hosts runtime)) 0)
+                         (> (hash-table-count (etaf-runtime-key-hosts runtime)) 0)))
+            (cl-incf (etaf-runtime-key-ext-rev runtime))))))))
 
 ;;;; Slots
 
@@ -1026,7 +1097,7 @@ stays proportional to the change."
               (etaf--effect pctx (etaf--instance-seg inst)
                             (lambda () (etaf--comp-write-inputs inst))
                             t))
-      (etaf--ctx-call pctx (lambda () (etaf--comp-write-inputs inst))))))
+      (etaf--ctx-call-1 pctx #'etaf--comp-write-inputs inst))))
 
 (defun etaf--comp-setup (inst)
   "Run INST's setup in its own detached Scope."

@@ -624,6 +624,96 @@ builds its per-block repaint on this boundary."
       (when (buffer-live-p buf) (kill-buffer buf))
       (when (buffer-live-p ref-buf) (kill-buffer ref-buf)))))
 
+(ert-deftest etaf-component-indexed-keyed-patch-rollback-and-key-index-sync ()
+  "Large (>=16) keyed/unkeyed reconciliation, tagged transaction rollback, and indexed key/region sync stay exact."
+  (let* ((items-ref (etaf-ref (cl-loop for i from 1 to 24 collect (list i (format "K%02d" i)))))
+         (unkeyed-ref (etaf-ref '("U1" "U2" "U3")))
+         (fail-ref (etaf-ref nil))
+         (extras-ref (etaf-ref nil))
+         (pressed nil)
+         (buf (generate-new-buffer " *etaf-idx-patch*"))
+         (ref-buf (generate-new-buffer " *etaf-idx-fresh*"))
+         (make-view
+          (lambda (items unkeyed fail extras)
+            (etaf-view
+             (column
+              :ref 'root
+              :keys (list (list "g" (lambda () (push 'g pressed)) "Go"))
+              (expr
+               (let ((xs (etaf-value items))
+                     (us (etaf-value unkeyed))
+                     (ex (etaf-value extras)))
+                 (append
+                  (when ex
+                    (list
+                     (etaf-node
+                      'box
+                      '(:ref reg-a :region (:id main :label "Main" :key ?m))
+                      (list
+                       (etaf-node 'box '(:ref reg-stop :tab-index 0)
+                                  (list (etaf-node 'text nil '("One"))))))))
+                  (mapcar (lambda (entry)
+                            (etaf-node 'box
+                                       (list :key (car entry)
+                                             :on-press (lambda () (push (car entry) pressed)))
+                                       (list (etaf-node 'text nil (list (cadr entry))))))
+                          xs)
+                  (mapcar (lambda (s)
+                            (etaf-node 'box nil (list (etaf-node 'text nil (list s)))))
+                          us))))
+              (expr
+               (when (etaf-value fail)
+                 (error "Simulated render failure after partial work"))))))))
+    (unwind-protect
+        (progn
+          (etaf-mount buf (funcall make-view items-ref unkeyed-ref fail-ref extras-ref)
+                      '(:viewport-width 80 :viewport-height 40))
+          ;; 1. Reorder, partial overlap, duplicate unkeyed FIFO, then full 24-key replacement.
+          (let ((seq-steps
+                 (list (list (cl-loop for i from 10 to 33 collect (list i (format "S%02d" i)))
+                             '("U1b" "U2b"))
+                       (list (nreverse (cl-loop for i from 10 to 33 collect (list i (format "R%02d" i))))
+                             '("U1c" "U2c" "U3c" "U4c"))
+                       (list (cl-loop for i from 100 to 123 collect (list i (format "J%03d" i)))
+                             '("Ufinal")))))
+            (dolist (step seq-steps)
+              (etaf-batch
+                (etaf-set-value items-ref (nth 0 step))
+                (etaf-set-value unkeyed-ref (nth 1 step)))
+              (let ((f-items (etaf-ref (nth 0 step)))
+                    (f-unkeyed (etaf-ref (nth 1 step)))
+                    (f-fail (etaf-ref nil))
+                    (f-extras (etaf-ref nil)))
+                (etaf-mount ref-buf (funcall make-view f-items f-unkeyed f-fail f-extras)
+                            '(:viewport-width 80 :viewport-height 40))
+                (should (equal (with-current-buffer buf (buffer-string))
+                               (with-current-buffer ref-buf (buffer-string))))
+                (etaf-unmount (etaf-runtime-for-buffer ref-buf)))))
+          ;; 2. Verify root :keys still works after cell-only updates.
+          (with-current-buffer buf
+            (let ((cmd (key-binding (kbd "g"))))
+              (should (commandp cmd))
+              (call-interactively cmd)))
+          (should (eq (car pressed) 'g))
+          ;; 3. Dynamically add and remove :region; verify live index sync.
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (should-error (etaf-region-focus 'main rt))
+            (etaf-set-value extras-ref t)
+            (should (eq (etaf-region-focus 'main rt) 'reg-stop))
+            (etaf-set-value extras-ref nil)
+            (should-error (etaf-region-focus 'main rt)))
+          ;; 4. Transactional rollback preserves exact prior buffer when a sibling update fails.
+          (let ((before (with-current-buffer buf (buffer-string))))
+            (should-error
+             (etaf-batch
+               (etaf-set-value items-ref (cl-loop for i from 200 to 219 collect (list i (format "BAD%d" i))))
+               (etaf-set-value fail-ref t)))
+            (should (equal (with-current-buffer buf (buffer-string)) before))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+      (when-let* ((rt (etaf-runtime-for-buffer ref-buf))) (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf))
+      (when (buffer-live-p ref-buf) (kill-buffer ref-buf)))))
+
 (provide 'etaf-component-tests)
 
 ;;; etaf-component-tests.el ends here

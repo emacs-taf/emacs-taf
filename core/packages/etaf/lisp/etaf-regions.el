@@ -149,17 +149,22 @@ DECLARATIONS maps region references to their declarations."
   "Return RUNTIME's committed regions in document order as plists.
 Each record carries the declaration fields plus `:ref' and `:parent', the
 nearest enclosing region reference (nil at the top level)."
-  (let ((declarations (make-hash-table :test #'eq))
-        refs)
-    (dolist (entry (etaf-runtime-host-props-entries runtime))
-      (when (plist-get (cdr entry) :region)
-        (puthash (car entry) (plist-get (cdr entry) :region) declarations)
-        (push (car entry) refs)))
-    (mapcar (lambda (ref)
-              (append (list :ref ref
-                            :parent (etaf--regions-parent-ref runtime ref declarations))
-                      (gethash ref declarations)))
-            (nreverse refs))))
+  (when (> (hash-table-count (etaf-runtime-region-hosts runtime)) 0)
+    (let ((declarations (make-hash-table :test #'eq))
+          refs)
+      (etaf--walk-hosts runtime
+                        (lambda (seg)
+                          (let* ((host (etaf--seg-data seg))
+                                 (region (plist-get (etaf--host-props host) :region)))
+                            (when region
+                              (let ((ref (etaf--host-ref host)))
+                                (puthash ref region declarations)
+                                (push ref refs))))))
+      (mapcar (lambda (ref)
+                (append (list :ref ref
+                              :parent (etaf--regions-parent-ref runtime ref declarations))
+                        (gethash ref declarations)))
+              (nreverse refs)))))
 
 (defun etaf--regions-in-scope (runtime &optional from)
   "Return RUNTIME's regions within FROM's or the current keyboard scope."
@@ -200,24 +205,25 @@ nearest enclosing region reference (nil at the top level)."
   "Validate all committed regions of RUNTIME at commit/mount time.
 Region `:id' must be unique across RUNTIME, and hint `:key' characters must
 be unique within each keyboard scope boundary."
-  (let ((regions (etaf--regions-collect runtime))
-        (ids (make-hash-table :test #'eq))
-        (keys-by-scope (make-hash-table :test #'equal)))
-    (dolist (region regions)
-      (let ((id (plist-get region :id)))
-        (when (gethash id ids)
-          (signal 'etaf-renderer-error
-                  (list (format "Duplicate ETAF region id %S" id))))
-        (puthash id t ids))
-      (when-let* ((char (etaf--regions-key-char (plist-get region :key))))
-        (let* ((scope (etaf--regions-scope-boundary runtime (plist-get region :ref)))
-               (scope-keys (or (gethash scope keys-by-scope)
-                               (puthash scope (make-hash-table :test #'eql)
-                                        keys-by-scope))))
-          (when (gethash char scope-keys)
+  (when (> (hash-table-count (etaf-runtime-region-hosts runtime)) 0)
+    (let ((regions (etaf--regions-collect runtime))
+          (ids (make-hash-table :test #'eq))
+          (keys-by-scope (make-hash-table :test #'equal)))
+      (dolist (region regions)
+        (let ((id (plist-get region :id)))
+          (when (gethash id ids)
             (signal 'etaf-renderer-error
-                    (list (format "Duplicate ETAF region key %c" char))))
-          (puthash char t scope-keys))))))
+                    (list (format "Duplicate ETAF region id %S" id))))
+          (puthash id t ids))
+        (when-let* ((char (etaf--regions-key-char (plist-get region :key))))
+          (let* ((scope (etaf--regions-scope-boundary runtime (plist-get region :ref)))
+                 (scope-keys (or (gethash scope keys-by-scope)
+                                 (puthash scope (make-hash-table :test #'eql)
+                                          keys-by-scope))))
+            (when (gethash char scope-keys)
+              (signal 'etaf-renderer-error
+                      (list (format "Duplicate ETAF region key %c" char))))
+            (puthash char t scope-keys)))))))
 
 (defun etaf--regions-table (regions)
   "Return a hash of region reference -> region record for REGIONS."

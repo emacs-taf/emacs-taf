@@ -55,28 +55,43 @@
             (let ((etaf--current-context (etaf--ictx-context ctx)))
               (etaf--theme-source))))))
 
+(defmacro etaf--with-ctx (ctx phase &rest body)
+  "Evaluate BODY with CTX's Component environment bound for PHASE."
+  (declare (indent 2))
+  (let ((c (make-symbol "ctx"))
+        (ph (make-symbol "phase"))
+        (inst (make-symbol "inst"))
+        (spec (make-symbol "spec")))
+    `(let* ((,c ,ctx)
+            (,ph ,phase)
+            (,inst (etaf--ictx-owner ,c))
+            (,spec (and ,inst (etaf--instance-spec ,inst)))
+            (etaf--current-ictx ,c)
+            (etaf--current-runtime (etaf--ictx-runtime ,c))
+            (etaf--current-context (etaf--ictx-context ,c))
+            (etaf--current-component-instance ,inst)
+            (etaf--current-component-props (and ,inst (etaf--instance-cells ,inst)))
+            (etaf--current-component-slots-ref
+             (and ,inst (etaf--instance-slots-ref ,inst)))
+            (etaf--current-component-state (and ,inst (etaf--instance-state ,inst)))
+            (etaf--current-component-setup-defined-p
+             (and ,spec (etaf--component-spec-setup ,spec) t))
+            (etaf--current-component-setup-complete-p
+             (and ,inst (etaf--instance-setup-p ,inst)))
+            (etaf--render-parent-style-owners (and ,inst (etaf--instance-pctx ,inst)))
+            (etaf--component-phase (and ,inst (if (eq ,ph 'lifecycle) 'setup 'render)))
+            (etaf--render-phase-p (not (eq ,ph 'lifecycle))))
+       ,@body)))
+
 (defun etaf--ctx-call (ctx function &optional phase)
   "Call FUNCTION with CTX's Component environment and return its value.
 PHASE is `render' (the default) or `lifecycle' for a retained effect that
 must run outside the pure render phase."
-  (let* ((instance (etaf--ictx-owner ctx))
-         (spec (and instance (etaf--instance-spec instance)))
-         (etaf--current-ictx ctx)
-         (etaf--current-runtime (etaf--ictx-runtime ctx))
-         (etaf--current-context (etaf--ictx-context ctx))
-         (etaf--current-component-instance instance)
-         (etaf--current-component-props (and instance (etaf--instance-cells instance)))
-         (etaf--current-component-slots-ref
-          (and instance (etaf--instance-slots-ref instance)))
-         (etaf--current-component-state (and instance (etaf--instance-state instance)))
-         (etaf--current-component-setup-defined-p
-          (and spec (etaf--component-spec-setup spec) t))
-         (etaf--current-component-setup-complete-p
-          (and instance (etaf--instance-setup-p instance)))
-         (etaf--render-parent-style-owners (and instance (etaf--instance-pctx instance)))
-         (etaf--component-phase (and instance (if (eq phase 'lifecycle) 'setup 'render)))
-         (etaf--render-phase-p (not (eq phase 'lifecycle))))
-    (funcall function)))
+  (etaf--with-ctx ctx phase (funcall function)))
+
+(defun etaf--ctx-call-1 (ctx function arg &optional phase)
+  "Call FUNCTION with ARG in CTX's Component environment and return its value."
+  (etaf--with-ctx ctx phase (funcall function arg)))
 
 (defun etaf--wrap-component-environment (function)
   "Return FUNCTION wrapped to run in the current Component environment.
@@ -640,15 +655,17 @@ RUNTIME defaults to the current mounted Runtime."
 
 (defun etaf--walk-hosts (runtime function)
   "Call FUNCTION with each registered Host segment of RUNTIME in order."
-  (let ((stack (append (delq nil (list (etaf-runtime-root runtime)
-                                       (etaf-runtime-surface runtime)))
-                       (mapcar #'cdr (etaf-runtime-overlay-entries runtime)))))
-    (while stack
-      (let ((seg (pop stack)))
-        (when (and (eq (etaf--seg-kind seg) 'host)
-                   (etaf--host-reg (etaf--seg-data seg)))
-          (funcall function seg))
-        (setq stack (append (etaf--seg-kids seg) stack))))))
+  (when (> (hash-table-count (etaf-runtime-hosts runtime)) 0)
+    (let ((stack (append (delq nil (list (etaf-runtime-root runtime)
+                                         (etaf-runtime-surface runtime)))
+                         (mapcar #'cdr (etaf-runtime-overlay-entries runtime)))))
+      (while stack
+        (let ((seg (pop stack)))
+          (when (and (eq (etaf--seg-kind seg) 'host)
+                     (etaf--host-reg (etaf--seg-data seg)))
+            (funcall function seg))
+          (when-let* ((kids (etaf--seg-kids seg)))
+            (setq stack (append kids stack))))))))
 
 (defun etaf--seg-ancestor-refs (seg)
   "Return the registered Host references above SEG, nearest first."

@@ -1379,6 +1379,11 @@
       "purpose": "Plain-prop Hosts patched under a reactive theme retain theme reactivity and prune >100 observers with differential equivalence to a fresh mount."
     },
     {
+      "name": "etaf-component-indexed-keyed-patch-rollback-and-key-index-sync",
+      "file": "tests/etaf-component-tests.el",
+      "purpose": "Large (>=16) keyed/unkeyed reconciliation, tagged transaction rollback, and indexed region/key synchronization match fresh mounts."
+    },
+    {
       "name": "etaf-gpu-renderer-options-and-graceful-fallback",
       "file": "tests/etaf-gpu-tests.el",
       "purpose": "Mount `:renderer' validates options, accepts GPU scene styles transparently, and degrades cleanly to the text renderer when GPU hardware is unavailable."

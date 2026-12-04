@@ -570,19 +570,24 @@ Each plist carries `:char', `:event', `:kind' (`host-key' or `region-key'),
   (let ((letters (mapcar (lambda (pair) (aref (car pair) 0))
                          etaf--keys-vim-direction-events))
         conflicts)
-    (dolist (entry (etaf-runtime-host-props-entries runtime))
-      (dolist (binding (plist-get (cdr entry) :keys))
-        (let ((events (etaf--keys-event (car binding))))
-          (when (and (> (length events) 0)
-                     (memq (aref events 0) letters))
-            (push (list :char (aref events 0)
-                        :event events
-                        :kind 'host-key
-                        :owner (car entry)
-                        :label (nth 2 binding)
-                        :reason (format "Host %s binds %s"
-                                        (car entry) (key-description events)))
-                  conflicts)))))
+    (when (> (hash-table-count (etaf-runtime-key-hosts runtime)) 0)
+      (etaf--walk-hosts
+       runtime
+       (lambda (seg)
+         (let* ((host (etaf--seg-data seg))
+                (href (etaf--host-ref host)))
+           (dolist (binding (plist-get (etaf--host-props host) :keys))
+             (let ((events (etaf--keys-event (car binding))))
+               (when (and (> (length events) 0)
+                          (memq (aref events 0) letters))
+                 (push (list :char (aref events 0)
+                             :event events
+                             :kind 'host-key
+                             :owner href
+                             :label (nth 2 binding)
+                             :reason (format "Host %s binds %s"
+                                             href (key-description events)))
+                       conflicts))))))))
     (dolist (region (etaf--regions-collect runtime))
       (let ((char (etaf--regions-key-char (plist-get region :key))))
         (when (and char (memq char letters))
@@ -637,25 +642,33 @@ cleanly to `arrows' instead of failing to mount."
 
 (defun etaf--keys-collect-pointer-events (runtime)
   "Return all distinct pointer/wheel events declared by Hosts in RUNTIME."
-  (let (events)
-    (dolist (entry (etaf-runtime-host-props-entries runtime))
-      (dolist (binding (plist-get (cdr entry) :keys))
-        (let ((ev (etaf--keys-event (car binding))))
-          (when (and (etaf--keys-pointer-event-p ev)
-                     (not (member ev events)))
-            (push ev events)))))
+  (let ((table (etaf-runtime-key-hosts runtime))
+        events)
+    (when (> (hash-table-count table) 0)
+      (maphash
+       (lambda (_ref seg)
+         (dolist (binding (plist-get (etaf--host-props (etaf--seg-data seg)) :keys))
+           (let ((ev (etaf--keys-event (car binding))))
+             (when (and (etaf--keys-pointer-event-p ev)
+                        (not (member ev events)))
+               (push ev events)))))
+       table))
     (nreverse events)))
 
 (defun etaf--keys-collect-subhost-events (runtime root-chain)
   "Return keyboard events declared by Hosts outside ROOT-CHAIN in RUNTIME."
-  (let (events)
-    (dolist (entry (etaf-runtime-host-props-entries runtime))
-      (unless (member (car entry) root-chain)
-        (dolist (binding (plist-get (cdr entry) :keys))
-          (let ((ev (etaf--keys-event (car binding))))
-            (when (and (not (etaf--keys-pointer-event-p ev))
-                       (not (member ev events)))
-              (push ev events))))))
+  (let ((table (etaf-runtime-key-hosts runtime))
+        events)
+    (when (> (hash-table-count table) 0)
+      (maphash
+       (lambda (ref seg)
+         (unless (member ref root-chain)
+           (dolist (binding (plist-get (etaf--host-props (etaf--seg-data seg)) :keys))
+             (let ((ev (etaf--keys-event (car binding))))
+               (when (and (not (etaf--keys-pointer-event-p ev))
+                          (not (member ev events)))
+                 (push ev events))))))
+       table))
     (nreverse events)))
 
 (defun etaf--keys-pointer-resolve (runtime event)
@@ -963,13 +976,15 @@ single source of truth for `etaf-help' and `etaf-keys-effective-bindings'."
          (live (and (buffer-live-p buffer) (ebox-buffer-mount buffer)))
          (focus (and live (ebox-focused-node buffer)))
          (scope (and live (ebox-focus-scope buffer)))
-         (entry-ref (and live (car (etaf--keys-chain runtime))))
+         (chain (and live (etaf--keys-chain runtime)))
+         (entry-ref (car chain))
+         (pressed-ref (and live (etaf--keys-activation-ref runtime chain)))
+         (toggle-ref (and live (etaf--keys-toggle-activation-ref runtime chain)))
          (help-p (and (buffer-live-p buffer)
                       (and (buffer-local-value 'etaf--help-state buffer) t))))
     (list (etaf-runtime-key-state runtime)
-          (etaf-runtime-rev runtime)
           (etaf-runtime-key-ext-rev runtime)
-          focus scope entry-ref help-p
+          focus scope entry-ref pressed-ref toggle-ref help-p
           etaf-direction-scheme
           etaf-key-vim-conflict-policy
           etaf-key-direction-scheme-overrides
