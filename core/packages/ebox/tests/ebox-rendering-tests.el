@@ -337,4 +337,53 @@ alternate it with an equal twin."
   (should-error (ebox-build '(box :height (px 1))) :type 'ebox-error)
   (should-error (ebox-node-create 'unknown) :type 'ebox-error))
 
+(ert-deftest ebox-render-text-border-uses-parent-background ()
+  "On text displays, box-drawing rules use the parent's background, not the box's.
+Side rules never bleed a coloured cell's background past the rule, and a
+four-sided card keeps one consistent background across corners and sides."
+  ;; 1. Coloured cells with right borders: rules take parent background (nil).
+  (let* ((rendered
+          (ebox-render
+           '(row
+             (box :width (ch 8) :background-color "#eedc82"
+                  :border-right ((px 1) solid "#666666")
+                  "  A  ")
+             (box :width (ch 8) :background-color "#e5e5e5"
+                  :border-right ((px 1) solid "#666666")
+                  "  B  "))))
+         (line (car (split-string rendered "\n")))
+         (r1 (string-search "│" line))
+         (r2 (string-search "│" line (1+ r1))))
+    (should r1)
+    (should r2)
+    (should (equal (plist-get (get-text-property 2 'face line) :background) "#eedc82"))
+    (should (equal (plist-get (get-text-property r1 'face line) :foreground) "#666666"))
+    (should-not (plist-get (get-text-property r1 'face line) :background))
+    (should (equal (plist-get (get-text-property r2 'face line) :foreground) "#666666"))
+    (should-not (plist-get (get-text-property r2 'face line) :background)))
+  ;; 2. Framed four-sided card inside a coloured parent: top, sides and bottom
+  ;;    all sit on the parent background while interior cells keep the card fill.
+  (let* ((rendered
+          (ebox-render
+           '(column :background-color "#111111"
+                    (box :width (ch 10) :background-color "#223344"
+                         :padding ((lh 1) (ch 0))
+                         :border ((px 1) solid "#888888")
+                         "CARD"))))
+         (lines (split-string rendered "\n"))
+         (top-row (nth 0 lines))
+         (mid-row (nth 1 lines))
+         (bot-row (nth 2 lines))
+         (mid-right (string-search "│" mid-row 1)))
+    (should (equal (substring-no-properties top-row) "┌────────┐ "))
+    (should (equal (substring-no-properties bot-row) "└────────┘ "))
+    (should (equal (plist-get (get-text-property 0 'face top-row) :background) "#111111"))
+    (should (equal (plist-get (get-text-property 2 'face top-row) :background) "#111111"))
+    (should (equal (plist-get (get-text-property 0 'face mid-row) :background) "#111111"))
+    (should (equal (plist-get (get-text-property 1 'face mid-row) :background) "#223344"))
+    (should mid-right)
+    (should (equal (plist-get (get-text-property mid-right 'face mid-row) :background) "#111111"))
+    (should (equal (plist-get (get-text-property 0 'face bot-row) :background) "#111111"))
+    (should (equal (plist-get (get-text-property 2 'face bot-row) :background) "#111111"))))
+
 ;;; ebox-rendering-tests.el ends here

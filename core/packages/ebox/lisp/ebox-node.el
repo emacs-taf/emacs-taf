@@ -600,6 +600,12 @@ also serves ids that are not valid `#' selector identifiers."
   (cond ((and (memq value '(vw vh)) (not (memq value units))) (cons value units))
         ((consp value) (ebox--viewport-units (cdr value)
                                              (ebox--viewport-units (car value) units)))
+        ((vectorp value)
+         (let ((i 0) (n (length value)))
+           (while (< i n)
+             (setq units (ebox--viewport-units (aref value i) units)
+                   i (1+ i)))
+           units))
         (t units)))
 
 (defun ebox--cbh-relative-p (value)
@@ -971,9 +977,21 @@ it into the 1/10 pt height Emacs paints with."
   (cons 'ebox--css-weight
         (delq nil (mapcar (lambda (def)
                             (and (not (eq (plist-get def :signature) 'paint))
+                                 (not (plist-get def :shorthand))
                                  (plist-get def :id)))
                           ebox-style--property-definitions)))
   "Computed value ids that can change geometry.")
+
+(defconst ebox--layout-key-len (length ebox--layout-ids)
+  "Number of slots in a layout key vector.")
+
+(defconst ebox--layout-id-index
+  (let ((table (make-hash-table :test 'eq :size ebox--layout-key-len))
+        (i 0))
+    (dolist (id ebox--layout-ids table)
+      (puthash id i table)
+      (setq i (1+ i))))
+  "Map from layout-relevant computed value id to its layout-key slot index.")
 
 (defconst ebox--weight-key-positions
   (let ((i 0) positions)
@@ -993,11 +1011,14 @@ measure text alike."
          (entry (assq new known)))
     (if (and entry (eq (cadr entry) ebox--width-epoch))
         (cddr entry)
-      (let ((a (ebox-cs-lkey old)) (b (ebox-cs-lkey new)) (i 0) (same t))
-        (while (and same a)
-          (unless (or (equal (car a) (car b)) (memq i ebox--weight-key-positions))
+      (let ((a (cdr (ebox-cs-lkey old)))
+            (b (cdr (ebox-cs-lkey new)))
+            (i 0) (same t))
+        (while (and same (< i ebox--layout-key-len))
+          (unless (or (equal (aref a i) (aref b i))
+                      (memq i ebox--weight-key-positions))
             (setq same nil))
-          (setq a (cdr a) b (cdr b) i (1+ i)))
+          (setq i (1+ i)))
         (setq same (and same (ebox--same-widths-p (ebox-cs-fontface old)
                                                   (ebox-cs-fontface new))))
         (puthash old (cons (cons new (cons ebox--width-epoch same))
@@ -1009,10 +1030,23 @@ measure text alike."
   "Shared layout keys, so equal geometry inputs compare with `eq'.")
 
 (defun ebox--layout-key (vals)
-  "Return the shared list of VALS' geometry-relevant values."
-  (let ((key (mapcar (lambda (id) (plist-get vals id)) ebox--layout-ids)))
-    (or (gethash key ebox--lkey-table)
-        (puthash key key ebox--lkey-table))))
+  "Return the shared layout key `(HASH . VECTOR)' of VALS' geometry values.
+Prefixing the full-vector hash lets standard C `equal' hashing inspect
+every slot without hitting `sxhash-equal''s sequence length cutoff."
+  (let ((vec (make-vector ebox--layout-key-len nil))
+        (tail vals))
+    (while tail
+      (when-let* ((idx (gethash (car tail) ebox--layout-id-index)))
+        (aset vec idx (cadr tail)))
+      (setq tail (cddr tail)))
+    (let ((h 0) (i 0))
+      (while (< i ebox--layout-key-len)
+        (setq h (logand most-positive-fixnum
+                        (+ (* h 1000003) (sxhash-equal (aref vec i)))))
+        (setq i (1+ i)))
+      (let ((key (cons h vec)))
+        (or (gethash key ebox--lkey-table)
+            (puthash key key ebox--lkey-table))))))
 
 (defconst ebox--hot-ids
   '(ebox/flex-direction ebox/flex-wrap ebox/align-items ebox/align-self

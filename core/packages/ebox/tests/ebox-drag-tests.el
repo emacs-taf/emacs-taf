@@ -158,6 +158,7 @@ BODY can call `ebox-drag-test-press' and `ebox-drag-test-release'."
                        `((start (4 . 4) (0 . 0) nil)
                          (move (5 . 5) (0 . 0) nil)
                          (move (6 . ,bottom) (0 . 3) nil)
+                         (move (6 . ,bottom) (0 . 30) nil)
                          (end (6 . ,bottom) (0 . 30) nil))))))))
 
 (ert-deftest ebox-drag-edge-reports-overshoot-and-elapsed-past-the-window ()

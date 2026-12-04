@@ -923,4 +923,61 @@ do not change, removed children must not stay ghost-painted in the buffer."
           (should (ebox-test-buffer-matches-render-p root buffer))
           (should-not (string-match-p "FIRST" (ebox-test-buffer-text buffer))))))))
 
+(ert-deftest ebox-grid-layout-keys-and-rewrite-span-differential ()
+  "Distinct tail-property grid cells, viewport units, weight toggles and all span-rewrite branches match `ebox-render'."
+  (let* ((cells
+          (cl-loop for r from 1 to 12 append
+                   (cl-loop for c from 1 to 8
+                            collect `(box :id ,(format "c-%d-%d" r c)
+                                          :grid-row ,r :grid-column ,c
+                                          :border-right ((px 1) solid "#777777")
+                                          :background-color ,(if (zerop (mod (+ r c) 3)) "#eeeeee" "#ffffff")
+                                          (text :id ,(format "t-%d-%d" r c)
+                                                ,(format "R%02dC%02d" r c))))))
+         (tree `(column :width (vw 100)
+                        (grid :id "g" :width stretch
+                              :grid-template-columns ,(make-list 8 '(ch 8))
+                              ,@cells))))
+    (cl-labels
+        ((assert-parity (root buffer)
+           (let* ((ebox-viewport-width (car (ebox-mount-viewport buffer)))
+                  (ebox-viewport-height (cdr (ebox-mount-viewport buffer)))
+                  (buf-lines (split-string (with-current-buffer buffer (buffer-string)) "\n"))
+                  (ref-lines (split-string (ebox-render root) "\n")))
+             (should (ebox-test-buffer-matches-render-p root buffer))
+             (should (= (length buf-lines) (length ref-lines)))
+             (should (cl-every #'equal-including-properties buf-lines ref-lines)))))
+      (ebox-test-with-mounted (buffer root tree)
+        (ebox-mount-set-viewport buffer 72 20)
+        (assert-parity root buffer)
+        ;; Verify grid placement for tail-indexed layout keys.
+        (let ((c11 (car (ebox-selector-query root "#c-1-1")))
+              (c128 (car (ebox-selector-query root "#c-12-8")))
+              (t11 (car (ebox-selector-query root "#t-1-1")))
+              (t22 (car (ebox-selector-query root "#t-2-2")))
+              (t33 (car (ebox-selector-query root "#t-3-3")))
+              (c22 (car (ebox-selector-query root "#c-2-2"))))
+          (should (< (plist-get (ebox-node-geometry c11) :x)
+                     (plist-get (ebox-node-geometry c128) :x)))
+          (should (< (plist-get (ebox-node-geometry c11) :y)
+                     (plist-get (ebox-node-geometry c128) :y)))
+          ;; 1. Full replacement (prefix=0, suffix=0) + prefix/suffix diff + pure deletion + weight-only toggle.
+          (ebox-with-batch
+            (ebox-node-set-text t11 "ZZZZZZ")
+            (ebox-node-set-text t22 "R09C02")
+            (ebox-node-set-text t33 "R03")
+            (ebox-node-put c22 :font-weight 'bold)
+            (ebox-node-put c11 :background-color "#ddeeff"))
+          (assert-parity root buffer)
+          ;; 2. Pure insertion + property-only change + cache clear + viewport width change (`vw`).
+          (ebox-with-batch
+            (ebox-node-set-text t33 "R03C03")
+            (ebox-node-put c11 :background-color "#eedc82")
+            (ebox-node-put c22 :font-weight 'normal))
+          (assert-parity root buffer)
+          (ebox-clear-cache)
+          (ebox-mount-set-viewport buffer 80 20)
+          (should (= (plist-get (ebox-node-geometry root) :width) 80))
+          (assert-parity root buffer))))))
+
 ;;; ebox-update-tests.el ends here

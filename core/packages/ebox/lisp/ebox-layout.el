@@ -382,24 +382,38 @@ cell wide, so use them only where the width table agrees."
   (let ((fg (if (eq color 'default) (face-foreground 'default nil t) color)))
     (if bg (list :foreground fg :background bg) (list :foreground fg))))
 
+(defvar ebox--border-side-cache (make-hash-table :test 'equal)
+  "Cached immutable vertical border strings keyed by display, width and style.")
+
 (defun ebox--border-side (width color side bgface)
   "Return a WIDTH-cell vertical border on SIDE painted with COLOR.
 A graphical frame fills the cells; a text frame draws one rule on the outer
 edge over the background of BGFACE.  Side border cells carry `ebox-border' so
 hover decoration preserves their border paint instead of erasing it."
-  (let ((cell
-         (if (not (ebox--text-border-rules-p))
-             (ebox--space width (ebox--border-face color))
-           (let* ((bg (ebox--face-background bgface))
-                  (rule (propertize "│" 'face (ebox--text-border-face color bg)))
-                  (pad (ebox--space (max 0 (1- width))
-                                    (and bg (ebox--intern-face (list :background bg))))))
-             (if (eq side 'left) (concat rule pad) (concat pad rule))))))
-    (when (> (length cell) 0)
-      (setq cell (copy-sequence cell))
-      (put-text-property 0 (length cell) 'ebox-border t cell)
-      (puthash cell width ebox--part-widths))
-    cell))
+  (let* ((rules (ebox--text-border-rules-p))
+         (bg (and rules (ebox--face-background bgface)))
+         (fg (if (and rules (eq color 'default))
+                 (face-foreground 'default nil t)
+               color))
+         (key (if rules
+                  (list 'rules width fg side bg)
+                (list (ebox--text-display-p) width color))))
+    (or (gethash key ebox--border-side-cache)
+        (let ((cell
+               (if (not rules)
+                   (ebox--space width (ebox--border-face color))
+                 (let* ((face (if bg (list :foreground fg :background bg)
+                                (list :foreground fg)))
+                        (rule (propertize "│" 'face face))
+                        (pad (ebox--space
+                              (max 0 (1- width))
+                              (and bg (ebox--intern-face (list :background bg))))))
+                   (if (eq side 'left) (concat rule pad) (concat pad rule))))))
+          (when (> (length cell) 0)
+            (setq cell (copy-sequence cell))
+            (put-text-property 0 (length cell) 'ebox-border t cell)
+            (puthash cell width ebox--part-widths))
+          (puthash key cell ebox--border-side-cache)))))
 
 (defun ebox--merge-face-attr (face key value)
   "Return FACE carrying border attribute KEY VALUE without mutating FACE.
@@ -455,8 +469,7 @@ glyph."
          (br (ebox-geo-br geo))
          (inner (- bw bl br))
          (color (if top (ebox-cs-btc cs) (ebox-cs-bbc cs)))
-         (bg (or (ebox--face-background (ebox-cs-padface cs))
-                 (ebox--face-background (ebox--parent-padface node))))
+         (bg (ebox--face-background (ebox--parent-padface node)))
          (face (ebox--text-border-face color bg))
          parts)
     (when (>= inner 0)
@@ -2486,6 +2499,16 @@ without pushing strokes out to the full row edge."
                  str)
                ebox--shape-cache)))))))
 
+(defun ebox--rule-padface (node padface)
+  "Return the face under NODE's side border, given NODE's own PADFACE.
+A graphical frame fills the border cells with the border colour, so the
+background under them never shows.  A terminal draws a thin rule in a whole
+character cell; over NODE's own background the colour would spill past the
+rule on that side, so the rule takes the parent's background there."
+  (if (ebox--text-border-rules-p)
+      (ebox--parent-padface node)
+    (or padface (ebox--parent-padface node))))
+
 (defun ebox--border-parts (node geo bi tail)
   "Return the strings of border-box line BI of NODE followed by TAIL.
 Overlays and top or bottom borders decorate the whole border-box line, which
@@ -2521,7 +2544,7 @@ is then joined into one string."
              (parts (if whole nil tail)))
         (when (ebox-cs-brc cs)
           (push (ebox--border-side (ebox-geo-br geo) (ebox-cs-brc cs) 'right
-                                   (or padface (ebox--parent-padface node)))
+                                   (ebox--rule-padface node padface))
                 parts))
         (let* ((shape (and (ebox-cs-shaped cs) (ebox--shape node geo bi)))
                (lshape (and (not (ebox-cs-blc cs)) shape))
@@ -2561,7 +2584,7 @@ is then joined into one string."
                           (t mid)))))))
         (when (ebox-cs-blc cs)
           (push (ebox--border-side (ebox-geo-bl geo) (ebox-cs-blc cs) 'left
-                                   (or padface (ebox--parent-padface node)))
+                                   (ebox--rule-padface node padface))
                 parts))
         (if (not whole)
             parts

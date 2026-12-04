@@ -859,7 +859,7 @@ leave the text area: positions clamp to it and :overshoot reports the rest."
                                   (let ((xy (ebox--drag-pointer
                                              (if release (event-end next) (event-start next))
                                              window))
-                                        (before position))
+                                        (before pointer))
                                     (when xy (track xy))
                                     (cond
                                      (release
@@ -867,7 +867,7 @@ leave the text area: positions clamp to it and :overshoot reports the rest."
                                           (progn (setq locked t) (emit 'move))
                                         (setq finished t done t)
                                         (emit 'end)))
-                                     ((not (equal position before))
+                                     ((not (equal pointer before))
                                       (emit 'move)))
                                     (redisplay t)))
                                  ((and primary-down (not finishing))

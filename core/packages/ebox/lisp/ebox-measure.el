@@ -1061,11 +1061,15 @@ See `ebox--join'."
          (newline (string-search "\n" source)))
     (ebox--line-width (if newline (substring source 0 newline) source))))
 
+(defvar ebox--border-side-cache)
+
 (defun ebox-clear-cache ()
   "Clear pixel caches after font, theme or named face metrics change."
   (clrhash ebox--width-tables)
   (clrhash ebox--cluster-width-cache)
   (clrhash ebox--space-cache)
+  (when (boundp 'ebox--border-side-cache)
+    (clrhash ebox--border-side-cache))
   (clrhash ebox--image-widths)
   (clrhash ebox--family-faces)
   (fillarray ebox--face-memo nil)

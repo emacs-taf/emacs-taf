@@ -1178,6 +1178,16 @@
       "name": "ebox-paint-target-exclusive-mode-and-pixel-pointer",
       "file": "tests/ebox-paint-target-tests.el",
       "purpose": "Exclusive `:paint-target' skips buffer text writes, applies `:measure-fn', exposes scene styles via `ebox-paint-node-info', routes pixel hover/click/wheel without buffer text properties, and runs `:on-unmount'."
+    },
+    {
+      "name": "ebox-render-text-border-uses-parent-background",
+      "file": "tests/ebox-rendering-tests.el",
+      "purpose": "On text frames, vertical side rules and four-sided box-drawing frame rows inherit the parent's background rather than the box's own fill, preventing coloured cells from spilling past the rule."
+    },
+    {
+      "name": "ebox-grid-layout-keys-and-rewrite-span-differential",
+      "file": "tests/ebox-update-tests.el",
+      "purpose": "Grids with distinct tail-property layout keys, viewport-unit sizing, weight-only updates, cached side borders and all span-rewrite diff branches stay byte- and property-identical to `ebox-render'."
     }
   ]
 }

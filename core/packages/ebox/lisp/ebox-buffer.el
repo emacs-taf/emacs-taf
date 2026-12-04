@@ -879,6 +879,18 @@ first visible row."
                       (unless (= start (window-start window))
                         (set-window-start window start t))))))))))
 
+(defun ebox--rewrite-span-props (line bol start end)
+  "Apply differing text properties of LINE between START and END at BOL."
+  (let ((i start))
+    (while (< i end)
+      (let* ((next (min (or (next-property-change i line) end) end))
+             (props (text-properties-at i line))
+             (pos (+ bol i)))
+        (unless (and (ebox--props-same-p props (text-properties-at pos))
+                     (>= (next-property-change pos nil (+ bol next)) (+ bol next)))
+          (set-text-properties pos (+ bol next) props))
+        (setq i next)))))
+
 (defun ebox--rewrite-span (line eol &optional old)
   "Make the span from point to EOL read LINE, a string, and end there.
 OLD, when supplied, is the string known to occupy that span.
@@ -890,7 +902,8 @@ leaves the characters, and the redisplay work they would cause, alone."
          (old (or old (buffer-substring-no-properties bol eol)))
          (olen (length old))
          (same (compare-strings line 0 nil old 0 nil)))
-    (unless (eq same t)
+    (if (eq same t)
+        (ebox--rewrite-span-props line bol 0 len)
       (let* ((prefix (1- (abs same)))
              (limit (- (min len olen) prefix))
              (suffix 0))
@@ -899,16 +912,18 @@ leaves the characters, and the redisplay work they would cause, alone."
           (setq suffix (1+ suffix)))
         (goto-char (+ bol prefix))
         (delete-region (point) (- eol suffix))
-        (insert (substring line prefix (- len suffix)))))
-    (let ((i 0))
-      (while (< i len)
-        (let ((next (or (next-property-change i line) len))
-              (props (text-properties-at i line))
-              (pos (+ bol i)))
-          (unless (and (ebox--props-same-p props (text-properties-at pos))
-                       (>= (next-property-change pos nil (+ bol next)) (+ bol next)))
-            (set-text-properties pos (+ bol next) props))
-          (setq i next))))
+        (let ((mid-end (- len suffix)))
+          (when (< prefix mid-end)
+            ;; `insert' copies the string's own text properties verbatim without
+            ;; inheriting adjacent buffer properties, so only the retained prefix
+            ;; and suffix spans need property reconciliation.
+            (insert (if (and (= prefix 0) (= suffix 0))
+                        line
+                      (substring line prefix mid-end)))))
+        (when (> prefix 0)
+          (ebox--rewrite-span-props line bol 0 prefix))
+        (when (> suffix 0)
+          (ebox--rewrite-span-props line bol (- len suffix) len))))
     (goto-char (+ bol len))))
 
 (defconst ebox--written-max 512
