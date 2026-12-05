@@ -207,17 +207,21 @@ with a private-chat model, such as Telega, creates the missing chat.")
 
 (cl-defstruct etaf-telega-backend-fake
   chats histories sent responder callbacks chat-id replies next-sent-id natives
-  sends drafts dormant files members stickers)
+  sends drafts dormant files members stickers
+  folders topics pub-chats animations bot-cmds scheduled threads
+  forwards deletes chat-ops poll-votes cb-queries)
 
-(cl-defun etaf-telega-backend-fake-create (&key chats histories responder dormant
-                                                members stickers)
+(cl-defun etaf-telega-backend-fake-create
+    (&key chats histories responder dormant members stickers
+          folders topics pub-chats animations bot-cmds scheduled threads)
   "Create a fake backend seeded with CHATS and HISTORIES.
 HISTORIES is a hash table from chat id to a list of message plists.  When
 RESPONDER is non-nil it is called with (BACKEND TEXT) after each send, so a
 test can acknowledge the message through `etaf-telega-backend-fake-complete'.
 DORMANT holds conversations the initial list does not carry; searching finds
-them like a server-side search does.  MEMBERS and STICKERS seed the composer
-popovers' completion sources."
+them like a server-side search does.  MEMBERS, STICKERS, FOLDERS, TOPICS,
+PUB-CHATS, ANIMATIONS, BOT-CMDS, SCHEDULED and THREADS seed the extended
+completion, folder, forum, global search and thread sources."
   (make-etaf-telega-backend-fake
    :chats (mapcar (lambda (chat)
                     (if (plist-member chat :can-post)
@@ -226,7 +230,14 @@ popovers' completion sources."
                   chats)
    :histories (or histories (make-hash-table :test #'equal))
    :responder responder :sent nil :drafts (make-hash-table :test #'equal)
-   :dormant dormant :members members :stickers stickers))
+   :dormant dormant :members members :stickers stickers
+   :folders folders
+   :topics (or topics (make-hash-table :test #'equal))
+   :pub-chats pub-chats
+   :animations animations
+   :bot-cmds bot-cmds
+   :scheduled (or scheduled (make-hash-table :test #'equal))
+   :threads (or threads (make-hash-table :test #'equal))))
 
 (cl-defmethod etaf-telega-backend-start ((backend etaf-telega-backend-fake)
                                          callbacks)
@@ -236,6 +247,9 @@ popovers' completion sources."
     (funcall report "就绪"))
   (when-let* ((report (plist-get callbacks :me)))
     (funcall report (list :id 1 :name "Fixture" :username "fixture")))
+  (when-let* ((report (plist-get callbacks :folders))
+              (folders (etaf-telega-backend-fake-folders backend)))
+    (funcall report (copy-tree folders)))
   (when-let* ((report (plist-get callbacks :chats)))
     (funcall report (copy-tree (etaf-telega-backend-fake-chats backend))))
   backend)
@@ -665,8 +679,32 @@ like a real sent message instead of colliding with existing ids."
 (declare-function telega--searchChatsOnServer "telega-tdlib"
                   (query &optional limit callback))
 (declare-function telega--searchChatMessages "telega-tdlib"
-                  (chat tdlib-msg-filter from-msg-id offset
-                        &key query limit sender topic callback))
+                  (chat tdlib-msg-filter from-msg-id offset &rest args))
+(declare-function telega--editMessageCaption "telega-tdlib"
+                  (msg caption &rest args))
+(declare-function telega-chat-folders "telega-folders" (chat))
+(declare-function telega--getRecentStickers "telega-tdlib"
+                  (&optional attached-p callback))
+(declare-function telega--getFavoriteStickers "telega-tdlib"
+                  (&optional callback))
+(declare-function telega-chat-folders "telega-folders" (chat))
+(declare-function telega-folder-name "telega-folders" (folder &optional no-properties))
+(declare-function telega--on-updateChatAction "telega-tdlib-events" (event))
+(declare-function telega--on-updateChatFolders "telega-tdlib-events" (event))
+(declare-function telega--on-updateChatReadOutbox "telega-tdlib-events" (event))
+(declare-function telega--on-updateMessageIsPinned "telega-tdlib-events" (event))
+(declare-function etaf-telega-backend--extract-entities "etaf-telega-backend-ext" (fmt-text))
+(declare-function etaf-telega-backend--extract-poll "etaf-telega-backend-ext" (message))
+(declare-function etaf-telega-backend--extract-markup "etaf-telega-backend-ext" (message))
+(declare-function etaf-telega-backend--extract-forward "etaf-telega-backend-ext" (message))
+(declare-function etaf-telega-backend--extract-extra-content "etaf-telega-backend-ext" (message))
+(declare-function etaf-telega-backend--chat-action-label "etaf-telega-backend-ext" (chat-id))
+(declare-function etaf-telega-backend--folders-list "etaf-telega-backend-ext" ())
+(declare-function etaf-telega-backend--chat-extra-fields "etaf-telega-backend-ext" (chat))
+(declare-function etaf-telega-backend--on-chat-action "etaf-telega-backend-ext" (event))
+(declare-function etaf-telega-backend--on-chat-folders "etaf-telega-backend-ext" (event))
+(declare-function etaf-telega-backend--on-read-outbox "etaf-telega-backend-ext" (event))
+(declare-function etaf-telega-backend--on-message-pinned "etaf-telega-backend-ext" (event))
 (defvar telega-chat-completing-sort-criteria)
 (defvar telega--info)
 (defvar telega--chats)
@@ -679,7 +717,7 @@ like a real sent message instead of colliding with existing ids."
                (:constructor etaf-telega-backend-telega-create))
   callbacks chat-id pending
   (raws (make-hash-table :test #'equal))
-  uploads)
+  uploads topic-id)
 
 (defvar etaf-telega-backend-telega-instances nil
   "Live telega backends observing the shared Telega event stream.")
@@ -694,15 +732,24 @@ like a real sent message instead of colliding with existing ids."
            (format-time-string "%a" time))
           (t (format-time-string "%m-%d" time)))))
 
+(defun etaf-telega-backend-telega--plain-text (text &optional single-line)
+  "Return TEXT stripped of foreign Emacs text properties, or \"\".
+When SINGLE-LINE is non-nil, collapse line breaks into single spaces."
+  (let ((clean (if (stringp text) (substring-no-properties text) "")))
+    (if single-line
+        (string-trim (replace-regexp-in-string "[\r\n]+" " " clean))
+      clean)))
+
 (defun etaf-telega-backend-telega--kind (chat)
   "Return CHAT's interface kind: `channel', `private' or `group'."
   (cond ((ignore-errors (telega-chat-match-p chat '(type channel))) 'channel)
-        ((ignore-errors (telega-chat-match-p chat '(type private))) 'private)
+        ((ignore-errors (telega-chat-match-p chat '(type private bot secret))) 'private)
         (t 'group)))
 
 (defun etaf-telega-backend-telega--sender (message)
   "Return MESSAGE's sender title, or the empty string."
-  (or (ignore-errors (telega-msg-sender-title (telega-msg-sender message))) ""))
+  (etaf-telega-backend-telega--plain-text
+   (ignore-errors (telega-msg-sender-title (telega-msg-sender message))) t))
 
 (defvar etaf-telega-backend-telega--downloads (make-hash-table :test #'eql)
   "Ids of Telega files whose download this client has requested.")
@@ -748,7 +795,8 @@ A missing file starts downloading once; ON-READY runs when it is local."
   "Return CHAT's text draft, or \"\"."
   (let* ((content (plist-get (plist-get chat :draft_message) :content))
          (text (and content (plist-get content :text))))
-    (or (and text (telega-tl-str text :text)) "")))
+    (etaf-telega-backend-telega--plain-text
+     (and text (telega-tl-str text :text 'no-properties)))))
 
 (defun etaf-telega-backend-telega--can-post-p (chat)
   "Return non-nil when the current user may send messages to CHAT.
@@ -763,9 +811,14 @@ channel the user does not administer is refused here before any request."
   (let* ((last (plist-get chat :last_message))
          (position (or position (etaf-telega-backend-telega--position chat)))
          (kind (etaf-telega-backend-telega--kind chat))
-         (text (or (and last (ignore-errors (telega-msg-content-text last))) "")))
+         (text (etaf-telega-backend-telega--plain-text
+                (and last (ignore-errors (telega-msg-content-text last))) t))
+         (title (etaf-telega-backend-telega--plain-text
+                 (or (ignore-errors (telega-chat-title chat nil t)) "?") t))
+         (extra (and (fboundp 'etaf-telega-backend--chat-extra-fields)
+                     (etaf-telega-backend--chat-extra-fields chat))))
     (list :id (plist-get chat :id)
-          :title (or (ignore-errors (telega-chat-title chat)) "?")
+          :title (if (string-empty-p title) "?" title)
           :preview text
           :author (and last (eq kind 'group)
                        (if (eq t (plist-get last :is_outgoing))
@@ -786,9 +839,10 @@ channel the user does not administer is refused here before any request."
                         (telega-user-online-p (telega-chat--info-locally chat)))
                        t)
           :can-post (etaf-telega-backend-telega--can-post-p chat)
-          :username (or (ignore-errors
-                         (telega-tl-str (telega-chat--info-locally chat) :username))
-                        "")
+          :username (etaf-telega-backend-telega--plain-text
+                     (ignore-errors
+                       (telega-tl-str (telega-chat--info-locally chat)
+                                      :username 'no-properties)) t)
           :members (and (memq kind '(group channel))
                         (let ((count (ignore-errors
                                        (plist-get (telega-chat--info-locally chat)
@@ -800,7 +854,21 @@ channel the user does not administer is refused here before any request."
           :order (string-to-number (or (plist-get position :order) "0"))
           :photo (etaf-telega-backend-telega--file-source
                   (plist-get chat :photo) :small
-                  #'etaf-telega-backend-telega--schedule-chats))))
+                  #'etaf-telega-backend-telega--schedule-chats)
+          :last-read-outbox (or (plist-get chat :last_read_outbox_message_id) 0)
+          :unread-reactions (or (plist-get chat :unread_reaction_count) 0)
+          :marked-unread (eq t (plist-get chat :is_marked_as_unread))
+          :has-scheduled (eq t (plist-get chat :has_scheduled_messages))
+          :folders (and (fboundp 'telega-chat-folders) (telega-chat-folders chat))
+          :action (and (fboundp 'etaf-telega-backend--chat-action-label)
+                       (etaf-telega-backend--chat-action-label (plist-get chat :id)))
+          :description (or (plist-get extra :description) "")
+          :verified (plist-get extra :verified)
+          :is-bot (plist-get extra :is-bot)
+          :is-forum (plist-get extra :is-forum)
+          :is-secret (plist-get extra :is-secret)
+          :is-saved (plist-get extra :is-saved)
+          :phone (plist-get extra :phone))))
 
 (defun etaf-telega-backend-telega--raw (backend chat-id id)
   "Return the raw TDLib message ID of CHAT-ID known to BACKEND or Telega."
@@ -842,36 +910,82 @@ arrives, so its reply preview appears without a placeholder."
 The raw message stays available to Telega's own commands run through
 `etaf-telega-backend-native'."
   (let* ((chat-id (plist-get message :chat_id))
+         (id (plist-get message :id))
+         (chat (ignore-errors (telega-chat-get chat-id 'offline)))
+         (outbox-read (or (and chat (plist-get chat :last_read_outbox_message_id)) 0))
+         (outgoing (eq t (plist-get message :is_outgoing)))
+         (sending-state (plist-get (plist-get message :sending_state) :@type))
+         (sending (pcase sending-state
+                    ("messageSendingStatePending" 'pending)
+                    ("messageSendingStateFailed" 'failed)
+                    (_ nil)))
          (date (seconds-to-time (or (plist-get message :date) 0)))
          (edit-date (plist-get message :edit_date))
-         (quoted (etaf-telega-backend-telega--quoted backend message)))
-    (puthash (cons chat-id (plist-get message :id)) message
+         (quoted (etaf-telega-backend-telega--quoted backend message))
+         (content (plist-get message :content))
+         (fmt-text (or (plist-get content :text) (plist-get content :caption)))
+         (interaction (plist-get message :interaction_info))
+         (reply-info (plist-get interaction :reply_info))
+         (reply-count (or (plist-get reply-info :reply_count) 0))
+         (sched-state (plist-get message :scheduling_state))
+         (scheduled (and sched-state (plist-get sched-state :send_date)))
+         (via-id (plist-get message :via_bot_user_id))
+         (via-user (and (natnump via-id) (> via-id 0)
+                        (ignore-errors (telega-user-get via-id 'locally))))
+         (via-bot (and via-user (etaf-telega-backend-telega--username via-user)))
+         (sig (telega-tl-str message :author_signature 'no-properties))
+         (topic-id (or (plist-get message :message_thread_id)
+                       (plist-get (plist-get message :topic_id) :forum_topic_id)))
+         (extra (and (fboundp 'etaf-telega-backend--extract-extra-content)
+                     (etaf-telega-backend--extract-extra-content message))))
+    (puthash (cons chat-id id) message
              (etaf-telega-backend-telega-raws backend))
-    (list :id (plist-get message :id)
-          :outgoing (eq t (plist-get message :is_outgoing))
-          :sender (etaf-telega-backend-telega--sender message)
-          :time (format-time-string "%H:%M" date)
-          :date (format-time-string "%Y-%m-%d" date)
-          :edited (and (numberp edit-date) (> edit-date 0))
-          :kind (etaf-telega-backend-telega--message-kind message)
-          :file (etaf-telega-backend-telega--message-file message)
-          :link (etaf-telega-backend-telega--message-link message)
-          :media (etaf-telega-backend-telega--message-media backend message)
-          :avatar (etaf-telega-backend-telega--sender-photo backend message)
-          :reactions (etaf-telega-backend-telega--reactions message)
-          :duration (etaf-telega-backend-telega--duration message)
-          :views (let ((count (ignore-errors
-                                (plist-get (plist-get message :interaction_info)
-                                           :view_count))))
-                   (and (numberp count) (> count 0) count))
-          :reply (and quoted
-                      (list :id (plist-get quoted :id)
-                            :sender (etaf-telega-backend-telega--sender quoted)
-                            :kind (etaf-telega-backend-telega--message-kind quoted)
-                            :text (or (ignore-errors
-                                        (telega-msg-content-text quoted))
-                                      "")))
-          :text (or (ignore-errors (telega-msg-content-text message)) ""))))
+    (append
+     (list :id id
+           :outgoing outgoing
+           :sending sending
+           :read (and outgoing (null sending) (numberp id) (<= id outbox-read))
+           :pinned (eq t (plist-get message :is_pinned))
+           :scheduled scheduled
+           :sender (etaf-telega-backend-telega--sender message)
+           :time (format-time-string "%H:%M" date)
+           :date (format-time-string "%Y-%m-%d" date)
+           :edited (and (numberp edit-date) (> edit-date 0))
+           :kind (etaf-telega-backend-telega--message-kind message)
+           :file (etaf-telega-backend-telega--message-file message)
+           :link (etaf-telega-backend-telega--message-link message)
+           :media (etaf-telega-backend-telega--message-media backend message)
+           :avatar (etaf-telega-backend-telega--sender-photo backend message)
+           :reactions (etaf-telega-backend-telega--reactions message)
+           :duration (etaf-telega-backend-telega--duration message)
+           :views (let ((count (ignore-errors (plist-get interaction :view_count))))
+                    (and (numberp count) (> count 0) count))
+           :reply-count (and (> reply-count 0) reply-count)
+           :topic-id (and (natnump topic-id) (> topic-id 0) topic-id)
+           :via-bot via-bot
+           :signature (and sig (not (string-empty-p sig)) sig)
+           :forward (and (fboundp 'etaf-telega-backend--extract-forward)
+                         (etaf-telega-backend--extract-forward message))
+           :entities (and fmt-text (fboundp 'etaf-telega-backend--extract-entities)
+                          (etaf-telega-backend--extract-entities fmt-text))
+           :poll (and (fboundp 'etaf-telega-backend--extract-poll)
+                      (etaf-telega-backend--extract-poll message))
+           :markup (and (fboundp 'etaf-telega-backend--extract-markup)
+                        (etaf-telega-backend--extract-markup message))
+           :reply (and quoted
+                       (list :id (plist-get quoted :id)
+                             :sender (etaf-telega-backend-telega--sender quoted)
+                             :kind (etaf-telega-backend-telega--message-kind quoted)
+                             :text (etaf-telega-backend-telega--plain-text
+                                    (ignore-errors
+                                      (telega-msg-content-text quoted)) t)))
+           :text (or (and fmt-text (plist-get fmt-text :text)
+                          (etaf-telega-backend-telega--plain-text
+                           (ignore-errors
+                             (telega-tl-str fmt-text :text 'no-properties))))
+                     (etaf-telega-backend-telega--plain-text
+                      (ignore-errors (telega-msg-content-text message)))))
+     extra)))
 
 (defconst etaf-telega-backend-telega--custom-reaction-prefix "custom:"
   "Prefix of the reaction key naming a custom emoji by its TDLib id.
@@ -920,6 +1034,7 @@ glyph.")
     (ignore-errors
       (pcase (plist-get content :@type)
         ("messageVideo" (plist-get (plist-get content :video) :duration))
+        ("messageVideoNote" (plist-get (plist-get content :video_note) :duration))
         ("messageAnimation" (plist-get (plist-get content :animation) :duration))
         ("messageVoiceNote" (plist-get (plist-get content :voice_note) :duration))
         ("messageAudio" (plist-get (plist-get content :audio) :duration))))))
@@ -937,6 +1052,7 @@ glyph.")
              (setq best size)))
          (and best (cons best :photo))))
       ("messageVideo" (cons (plist-get content :video) :video))
+      ("messageVideoNote" (cons (plist-get content :video_note) :video))
       ("messageAnimation" (cons (plist-get content :animation) :animation))
       ("messageSticker" (cons (plist-get content :sticker) :sticker))
       ("messageDocument" (cons (plist-get content :document) :document))
@@ -945,14 +1061,41 @@ glyph.")
 
 (defun etaf-telega-backend-telega--message-kind (message)
   "Return MESSAGE's content kind for the interface."
-  (cond ((ignore-errors (telega-msg-match-p message '(type Photo))) 'photo)
-        ((ignore-errors (telega-msg-match-p message '(type Video))) 'video)
-        ((ignore-errors (telega-msg-match-p message '(type Animation))) 'animation)
-        ((ignore-errors (telega-msg-match-p message '(type VoiceNote))) 'voice)
-        ((ignore-errors (telega-msg-match-p message '(type Audio))) 'audio)
-        ((ignore-errors (telega-msg-match-p message '(type Sticker))) 'sticker)
-        ((ignore-errors (telega-msg-match-p message '(type Document))) 'file)
-        (t 'text)))
+  (let ((type (plist-get (plist-get message :content) :@type)))
+    (pcase type
+      ("messagePhoto" 'photo)
+      ("messageVideo" 'video)
+      ("messageVideoNote" 'video-note)
+      ("messageAnimation" 'animation)
+      ("messageVoiceNote" 'voice)
+      ("messageAudio" 'audio)
+      ("messageSticker" 'sticker)
+      ("messageDocument" 'file)
+      ("messagePoll" 'poll)
+      ((or "messageLocation" "messageVenue") 'location)
+      ("messageContact" 'contact)
+      ("messageCall" 'call)
+      ("messageDice" 'dice)
+      ("messageText" 'text)
+      ((pred (lambda (v)
+               (and (stringp v)
+                    (or (string-prefix-p "messageChat" v)
+                        (string-prefix-p "messagePin" v)
+                        (string-prefix-p "messageBasicGroup" v)
+                        (string-prefix-p "messageSupergroup" v)
+                        (string-prefix-p "messageForumTopic" v)
+                        (string-prefix-p "messageVideoChat" v)
+                        (string-prefix-p "messageContactRegistered" v)))))
+       'service)
+      (_
+       (cond ((ignore-errors (telega-msg-match-p message '(type Photo))) 'photo)
+             ((ignore-errors (telega-msg-match-p message '(type Video))) 'video)
+             ((ignore-errors (telega-msg-match-p message '(type Animation))) 'animation)
+             ((ignore-errors (telega-msg-match-p message '(type VoiceNote))) 'voice)
+             ((ignore-errors (telega-msg-match-p message '(type Audio))) 'audio)
+             ((ignore-errors (telega-msg-match-p message '(type Sticker))) 'sticker)
+             ((ignore-errors (telega-msg-match-p message '(type Document))) 'file)
+             (t 'text))))))
 
 (defun etaf-telega-backend-telega--media-ready (backend chat-id id)
   "Report message ID of CHAT-ID again to BACKEND once its media is local."
@@ -1024,6 +1167,8 @@ READY runs once a missing thumbnail file becomes local."
                        (plist-get size :width) (plist-get size :height))))
               ("messageVideo"
                (etaf-telega-backend-telega--thumbnail (plist-get content :video) ready))
+              ("messageVideoNote"
+               (etaf-telega-backend-telega--thumbnail (plist-get content :video_note) ready))
               ("messageAnimation"
                (etaf-telega-backend-telega--thumbnail
                 (plist-get content :animation) ready))
@@ -1115,6 +1260,10 @@ failure reaches the application as a clipped status line instead."
           (list :id (plist-get me :id)
                 :name (or (ignore-errors (telega-msg-sender-title me)) "")
                 :username (etaf-telega-backend-telega--username me))))
+       (when (fboundp 'etaf-telega-backend--folders-list)
+         (when-let* ((report (plist-get (etaf-telega-backend-telega-callbacks backend)
+                                        :folders)))
+           (funcall report (etaf-telega-backend--folders-list))))
        (etaf-telega-backend-telega--report backend :status "就绪" :chats t)))))
 
 (defun etaf-telega-backend-telega--username (user)
@@ -1456,7 +1605,9 @@ accepts it; immediate failures are reported without keeping a half-send."
                                        (list :@type "messageSchedulingStateSendAtDate"
                                              :send_date (round (plist-get options :at)))))))
          (send-options (when send-options
-                         (cons :@type (cons "messageSendOptions" send-options)))))
+                         (cons :@type (cons "messageSendOptions" send-options))))
+         (topic-id (plist-get options :topic-id))
+         (thread-id (plist-get options :thread-id)))
     (unless chat
       (error "没有选中的对话"))
     (unless (etaf-telega-backend-telega--can-post-p chat)
@@ -1467,13 +1618,20 @@ accepts it; immediate failures are reported without keeping a half-send."
         ;; Telega's own sends wait for the answer, so a message refused right
         ;; away (permissions, invalid input) reaches this handler instead of
         ;; only printing a server error and leaving the draft pending forever.
-        (telega--sendMessage
-         chat imc
-         (when reply-to
-           (list :@type "inputMessageReplyToMessage"
-                 :message_id (plist-get reply-to :id) :quote nil))
-         send-options
-         :sync-p t)
+        (apply #'telega--sendMessage
+               chat imc
+               (when reply-to
+                 (list :@type "inputMessageReplyToMessage"
+                       :message_id (plist-get reply-to :id) :quote nil))
+               send-options
+               :sync-p t
+               (append
+                (when (and topic-id (not thread-id))
+                  (list :topic (list :@type "messageTopicForum"
+                                     :forum_topic_id topic-id)))
+                (when thread-id
+                  (list :topic (list :@type "messageTopicThread"
+                                     :message_thread_id thread-id)))))
       (error
        (setf (etaf-telega-backend-telega-pending backend)
              (cl-remove text (etaf-telega-backend-telega-pending backend)
@@ -1488,28 +1646,33 @@ accepts it; immediate failures are reported without keeping a half-send."
 
 (cl-defmethod etaf-telega-backend-edit ((backend etaf-telega-backend-telega)
                                         message text)
-  "Replace MESSAGE's text with TEXT through Telega."
+  "Replace MESSAGE's text or media caption with TEXT through Telega."
   (let* ((chat-id (etaf-telega-backend-telega-chat-id backend))
          (callbacks (etaf-telega-backend-telega-callbacks backend))
-         (target (list :chat_id chat-id :id (plist-get message :id))))
+         (target (list :chat_id chat-id :id (plist-get message :id)))
+         (media-p (memq (plist-get message :kind)
+                        '(photo video animation voice audio file)))
+         (fmt (list :@type "formattedText" :text text))
+         (on-reply
+          (lambda (result)
+            (etaf-telega-backend-telega--guard
+             backend "编辑消息"
+             (lambda ()
+               (cond
+                ((etaf-telega-backend-telega--error-p result)
+                 (etaf-telega-backend-telega--report
+                  backend :error
+                  (format "编辑失败：%s" (plist-get result :message))))
+                (t (when-let* ((report (plist-get callbacks :edited)))
+                     (funcall report
+                              (etaf-telega-backend-telega--project-message
+                               backend result))))))))))
     (condition-case err
-        (telega--editMessageText
-         target (list :@type "inputMessageText"
-                      :text (list :@type "formattedText" :text text))
-         :callback
-         (lambda (result)
-           (etaf-telega-backend-telega--guard
-            backend "编辑消息"
-            (lambda ()
-              (cond
-               ((etaf-telega-backend-telega--error-p result)
-                (etaf-telega-backend-telega--report
-                 backend :error
-                 (format "编辑失败：%s" (plist-get result :message))))
-               (t (when-let* ((report (plist-get callbacks :edited)))
-                    (funcall report
-                             (etaf-telega-backend-telega--project-message
-                              backend result)))))))))
+        (if media-p
+            (telega--editMessageCaption target fmt :callback on-reply)
+          (telega--editMessageText
+           target (list :@type "inputMessageText" :text fmt)
+           :callback on-reply))
       (error (etaf-telega-backend-telega--report
               backend :error (error-message-string err))))
     text))
@@ -1648,6 +1811,10 @@ Telega's commands resolve their target through `telega-chat-at' and
     (telega--on-updateDeleteMessages :after
                                      etaf-telega-backend-telega--messages-deleted)
     (telega--on-updateFile :after etaf-telega-backend-telega--file-updated)
+    (telega--on-updateChatAction :after etaf-telega-backend--on-chat-action)
+    (telega--on-updateChatFolders :after etaf-telega-backend--on-chat-folders)
+    (telega--on-updateChatReadOutbox :after etaf-telega-backend--on-read-outbox)
+    (telega--on-updateMessageIsPinned :after etaf-telega-backend--on-message-pinned)
     (telega-chat-at :before-until etaf-telega-backend-telega--chat-at)
     (telega-msg-at :before-until etaf-telega-backend-telega--msg-at))
   "Advices the Telega backend installs while any instance is live.")
@@ -1798,17 +1965,31 @@ probed with ffprobe, and a missing probe falls back to one second."
 
 (cl-defmethod etaf-telega-backend-search-stickers ((backend etaf-telega-backend-telega)
                                                    query callback)
-  "Report Telega's stickers matching QUERY."
-  (telega--searchStickers
-   (or query "") :limit 20
-   :callback
-   (lambda (stickers)
-     (etaf-telega-backend-telega--guard
-      backend "搜索贴纸"
-      (lambda ()
-        (funcall callback
-                 (mapcar #'etaf-telega-backend-telega--sticker
-                         (delq nil (append stickers nil)))))))))
+  "Report Telega's stickers matching QUERY, or recent/favorite stickers when empty."
+  (let ((q (string-trim (or query "")))
+        (deliver (lambda (stickers)
+                   (etaf-telega-backend-telega--guard
+                    backend "搜索贴纸"
+                    (lambda ()
+                      (funcall callback
+                               (mapcar #'etaf-telega-backend-telega--sticker
+                                       (delq nil (append stickers nil)))))))))
+    (if (string-empty-p q)
+        (telega--getRecentStickers
+         nil
+         (lambda (recent)
+           (let ((items (if (and (consp recent) (keywordp (car recent)))
+                            (append (plist-get recent :stickers) nil)
+                          (append recent nil))))
+             (if items
+                 (funcall deliver items)
+               (telega--getFavoriteStickers
+                (lambda (favs)
+                  (let ((fitems (if (and (consp favs) (keywordp (car favs)))
+                                    (append (plist-get favs :stickers) nil)
+                                  (append favs nil))))
+                    (funcall deliver fitems))))))))
+      (telega--searchStickers q :limit 20 :callback deliver))))
 
 (cl-defmethod etaf-telega-backend-send-sticker ((backend etaf-telega-backend-telega)
                                                 chat-id sticker)

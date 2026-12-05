@@ -537,7 +537,7 @@ as Telega's own attachment commands; the draft still becomes the caption."
       (etaf-telega-test--keys "RET")
       (should (equal (etaf-telega-test--info :draft) "@alice #计划 "))
       (etaf-telega-test--keys "C-c C-k")
-      (etaf-telega-test--keys "i C-c C-e")
+      (etaf-telega-test--keys "i C-c e")
       (should (string-search "👍" (etaf-telega-test--text)))
       ;; Clicking the first popover item via mouse-1 inserts that exact item (not the last one).
       (save-excursion
@@ -913,32 +913,41 @@ a compound View key."
       (should-not (etaf-telega-test--info :editing)))))
 
 (ert-deftest etaf-telega-tests-telega-keys-run-native-commands ()
-  "Telega's own keys run Telega's commands on the chat or message at point."
+  "First-class chat/message keys mutate directly; native keys still delegate."
   (let ((backend (etaf-telega-test--backend)))
     (etaf-telega-test--with-client buffer backend
+      ;; P runs first-class pin toggle; i delegates to Telega native command.
       (etaf-telega-test--keys "n P")
+      (should (equal (car (etaf-telega-backend-fake-chat-ops backend))
+                     '(toggle-pin 2 nil)))
+      (etaf-telega-test--keys "i")
       (should (equal (car (etaf-telega-backend-fake-natives backend))
-                     '(telega-chat-toggle-pin 2 nil)))
+                     '(telega-describe-chat 2 nil)))
       (etaf-telega-open-chat 1)
+      ;; c copies message text directly; I delegates to Telega native command.
       (etaf-telega-test--keys "p c")
+      (should (equal (current-kill 0 t) "在的"))
+      (etaf-telega-test--keys "I")
       (should (equal (car (etaf-telega-backend-fake-natives backend))
-                     '(telega-msg-copy-dwim 1 12))))))
+                     '(telega-describe-message 1 12))))))
 
 (ert-deftest etaf-telega-tests-chat-action-keys-run-native-commands ()
-  "M, A and L run Telega's mute, archive and leave on the chat under point."
+  "M and A run first-class mute/archive actions; L delegates to Telega leave."
   (let ((backend (etaf-telega-test--backend)))
     (etaf-telega-test--with-client buffer backend
       (etaf-telega-test--keys "n")
       (should (equal (etaf-telega-test--info :cursor) 2))
       (etaf-telega-test--keys "M")
-      (should (equal (car (etaf-telega-backend-fake-natives backend))
-                     '(telega-chat-toggle-muted 2 nil)))
-      (etaf-telega-test--keys "A")
-      (should (equal (car (etaf-telega-backend-fake-natives backend))
-                     '(telega-chat-toggle-archive 2 nil)))
+      (should (equal (car (etaf-telega-backend-fake-chat-ops backend))
+                     '(toggle-muted 2 nil)))
       (etaf-telega-test--keys "L")
       (should (equal (car (etaf-telega-backend-fake-natives backend))
-                     '(telega-chat-leave 2 nil))))))
+                     '(telega-chat-leave 2 nil)))
+      (etaf-telega-test--keys "A")
+      (should (equal (car (etaf-telega-backend-fake-chat-ops backend))
+                     '(toggle-archive 2 nil)))
+      ;; Archiving chat 2 moves it out of `main' into `archived'.
+      (should-not (string-search "工作群" (etaf-telega-test--text))))))
 
 (defun etaf-telega-test--painted-row (buffer)
   "Return (POSITION . BACKGROUND) of BUFFER's first row that paints a fill."
@@ -1192,27 +1201,33 @@ light while the messages kept the palette they had already painted."
             (should (equal (list screen entry selected)
                            (list screen entry (etaf-telega-test--info :selected))))))))))
 
-;; Requires the application runtime: before it the client mounted by hand,
-;; kept a buffer-local caret hook and left the canvas at the default face.
+;; Requires the application runtime: preserves mode-line, declares Runtime
+;; metadata, paints canvas reactively and keeps the backend alive across theme switches.
 (ert-deftest etaf-telega-tests-open-uses-the-application-canvas ()
-  "The client is an ETAF application whose canvas follows its palette."
-  (etaf-telega-test--with-client client (etaf-telega-test--backend)
-    (let ((canvas (lambda ()
-                    (plist-get (car (last (alist-get 'default
-                                                     face-remapping-alist)))
-                               :background))))
-      (should (etaf-app-state client))
-      (should-not (buffer-local-value 'mode-line-format client))
-      (should-not (buffer-local-value 'cursor-type client))
-      (let ((before (funcall canvas)))
-        (should (stringp before))
-        (should (equal before (etaf-telega-color :bg)))
-        (etaf-telega-toggle-theme)
-        (etaf-runtime-flush (etaf-runtime-for-buffer client))
-        (should (equal (funcall canvas) (etaf-telega-color :bg)))))))
-
-(provide 'etaf-telega-tests)
-;;; etaf-telega-tests.el ends here
+  "The client is an ETAF application preserving mode-line and live backend on theme cycle."
+  (let ((backend (etaf-telega-test--backend)))
+    (etaf-telega-test--with-client client backend
+      (let ((canvas (lambda ()
+                      (plist-get (car (last (alist-get 'default
+                                                       face-remapping-alist)))
+                                 :background))))
+        (should (etaf-app-state client))
+        (should (buffer-local-value 'mode-line-format client))
+        (should-not (buffer-local-value 'cursor-type client))
+        (should (eq (plist-get (etaf-runtime-meta (etaf-runtime-for-buffer client)) :app)
+                    'etaf-telega))
+        (should (etaf-telega-session client))
+        (let ((before (funcall canvas)))
+          (should (stringp before))
+          (should (equal before (etaf-telega-color :bg)))
+          (etaf-telega-open-chat 1)
+          (etaf-telega-toggle-theme)
+          (etaf-runtime-flush (etaf-runtime-for-buffer client))
+          (should (equal (funcall canvas) (etaf-telega-color :bg)))
+          ;; Theme toggle must NOT unmount or disconnect the backend.
+          (etaf-telega-backend-fake-deliver
+           backend (list :id 99 :sender "Alice" :time "10:09" :text "切主题后仍在线"))
+          (should (string-search "切主题后仍在线" (etaf-telega-test--text))))))))
 
 (ert-deftest etaf-telega-tests-view-mounts-in-a-host-buffer ()
   "A host mounts the View, drives the client's commands and releases it.
@@ -1277,3 +1292,439 @@ its commands act on the mounted session, and unmounting stops the backend."
         (etaf-telega-test--keys "w")
         (etaf-telega-test--keys "2")
         (should (= 2 (etaf-telega-test--info :chat)))))))
+
+(ert-deftest etaf-telega-tests-standards-manifest-keys-hint-bar-and-ext-free ()
+  "App registration, `etaf-telega-keys', bottom hint bar and free C-c C-e."
+  (let* ((manifest (etaf-app-get 'etaf-telega))
+         (session-spec (plist-get manifest :session)))
+    (should manifest)
+    (should (stringp (plist-get manifest :description)))
+    (should (eq (plist-get session-spec :create) 'etaf-telega-create))
+    (should (eq (plist-get session-spec :view) 'etaf-telega-view))
+    (should (eq (plist-get session-spec :close) 'etaf-telega-close-session)))
+  (let* ((custom-ran nil)
+         (etaf-telega-keys
+          (list (cons "Z" (lambda () (interactive) (setq custom-ran t))))))
+    (etaf-telega-test--with-client buffer (etaf-telega-test--backend)
+      ;; Hint bar is rendered at the bottom.
+      (should (string-search "帮助" (etaf-telega-test--text)))
+      ;; `etaf-telega-keys' override fires.
+      (etaf-telega-test--keys "Z")
+      (should custom-ran)
+      ;; T toggles theme even while inside a chat screen.
+      (etaf-telega-open-chat 1)
+      (let ((before (etaf-telega-color :bg)))
+        (etaf-telega-test--keys "T")
+        (should-not (equal (etaf-telega-color :bg) before)))
+      ;; C-c C-e is NOT claimed by etaf-telega (reserved for etaf-ext); C-c e opens emoji.
+      (should-not (key-binding (kbd "C-c C-e")))
+      (should (key-binding (kbd "C-c e"))))))
+
+(ert-deftest etaf-telega-tests-folders-sort-saved-and-fastnav ()
+  "Folders, sorting, Saved Messages and fastnav jumps work."
+  (let* ((histories (etaf-telega-test--histories
+                     (list 99 (list :id 901 :outgoing t :sender "我" :time "11:00"
+                                    :text "备忘录"))))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "Zeta" :unread 1 :muted t
+                                      :preview "普通" :kind 'private :time "10:01"
+                                      :folders '("工作"))
+                                (list :id 2 :title "Alpha" :unread 5 :mention 1
+                                      :unread-reactions 1
+                                      :preview "急件" :kind 'group :time "10:00"
+                                      :folders '("工作"))
+                                (list :id 99 :title "Saved Messages" :unread 0
+                                      :is-saved t :preview "备忘录"
+                                      :kind 'private :time "09:00"))
+                   :folders (list (list :id 10 :title "工作"))
+                   :histories histories)))
+    (etaf-telega-test--with-client buffer backend
+      (should (= 1 (etaf-telega-test--info :folders)))
+      ;; Select synced Telegram folder.
+      (etaf-telega-select-folder '(folder . 10))
+      (should (equal (etaf-telega-test--info :filter) '(folder . 10)))
+      (should (string-search "Alpha" (etaf-telega-test--text)))
+      (should-not (string-search "Saved Messages" (etaf-telega-test--text)))
+      (etaf-telega-select-filter 'main)
+      ;; Sort by unread descending puts Alpha (5) ahead of Zeta (1).
+      (etaf-telega-sort 'unread nil)
+      (should (eq (etaf-telega-test--info :sort) 'unread))
+      (let ((text (etaf-telega-test--text)))
+        (should (< (string-search "Alpha" text) (string-search "Zeta" text))))
+      ;; Fastnav: important, mention, reaction.
+      (etaf-telega-next-important-chat)
+      (should (= 2 (etaf-telega-test--info :cursor)))
+      (etaf-telega-next-mention-chat)
+      (should (= 2 (etaf-telega-test--info :cursor)))
+      (etaf-telega-next-reaction-chat)
+      (should (= 2 (etaf-telega-test--info :cursor)))
+      ;; C-c g s opens Saved Messages.
+      (etaf-telega-test--keys "C-c g s")
+      (should (= 99 (etaf-telega-test--info :chat)))
+      (should (string-search "备忘录" (etaf-telega-test--text))))))
+
+(ert-deftest etaf-telega-tests-public-and-global-message-search ()
+  "Public chat search and global cross-chat message search return hits."
+  (let* ((histories (etaf-telega-test--histories
+                     (list 2 (list :id 21 :sender "Bob" :time "09:40"
+                                   :text "架构方案已更新"))))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "Alice" :unread 0 :preview "在的"
+                                      :kind 'private :time "10:01")
+                                (list :id 2 :title "工作群" :unread 0 :preview "周报"
+                                      :kind 'group :time "09:30"))
+                   :pub-chats (list (list :id 501 :title "Emacs News" :username "emacsnews"
+                                          :kind 'channel :members 8000 :preview "公告"))
+                   :histories histories)))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-backend-search-public-chats
+       backend "emacs"
+       (lambda (chats)
+         (should (= 1 (length chats)))
+         (should (equal (plist-get (car chats) :username) "emacsnews"))))
+      (etaf-telega-backend-search-global-messages
+       backend "架构方案"
+       (lambda (hits)
+         (should (= 1 (length hits)))
+         (should (= 2 (plist-get (car hits) :chat-id))))))))
+
+(ert-deftest etaf-telega-tests-first-class-message-ops-marks-and-translate ()
+  "Copy link, inline translation, multi-select marks, forward, delete, pin and jump-back."
+  (let* ((histories
+          (etaf-telega-test--histories
+           (list 1
+                 (list :id 13 :outgoing t :sender "我" :time "10:02"
+                       :text "Reply target"
+                       :reply (list :id 11 :sender "Alice" :kind 'text :text "Hello world"))
+                 (list :id 12 :outgoing t :sender "我" :time "10:01"
+                       :text "Second line")
+                 (list :id 11 :sender "Alice" :time "10:00"
+                       :text "Hello world"))))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "Alice" :username "alice"
+                                      :unread 0 :preview "Reply target"
+                                      :kind 'private :time "10:02")
+                                (list :id 2 :title "Bob" :unread 0 :preview "Hi"
+                                      :kind 'private :time "09:00"))
+                   :histories histories)))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-open-chat 1)
+      ;; Jump quote pushes to jump-stack; C-c g x returns to 13.
+      (etaf-telega-test--keys "p")
+      (should (= 13 (etaf-telega-test--info :selected)))
+      (etaf-telega-test--keys "C-c g q")
+      (should (= 11 (etaf-telega-test--info :selected)))
+      (etaf-telega-test--keys "C-c g x")
+      (should (= 13 (etaf-telega-test--info :selected)))
+      ;; Copy link produces t.me URL.
+      (etaf-telega-copy-link 11)
+      (should (string-search "https://t.me/alice/11" (current-kill 0 t)))
+      ;; Inline translate toggles on and off.
+      (etaf-telega-translate-message 11)
+      (should (string-search "译文：" (etaf-telega-test--text)))
+      (etaf-telega-translate-message 11)
+      (should-not (string-search "译文：" (etaf-telega-test--text)))
+      ;; Multi-select marks + bulk forward + clear.
+      (etaf-telega-toggle-mark 11)
+      (etaf-telega-toggle-mark 12)
+      (should (= 2 (etaf-telega-test--info :marks)))
+      (should (string-search "已选 2 条" (etaf-telega-test--text)))
+      (etaf-telega-forward 2)
+      (should (= 0 (etaf-telega-test--info :marks)))
+      (should (equal (car (etaf-telega-backend-fake-forwards backend))
+                     '(:from 1 :ids (11 12) :to 2 :copy nil)))
+      ;; Pin updates pinned banner.
+      (etaf-telega-pin-message 11)
+      (should (= 1 (etaf-telega-test--info :pinned)))
+      (should (string-search "置顶消息" (etaf-telega-test--text)))
+      ;; Delete removes message cleanly.
+      (etaf-telega-toggle-mark 12)
+      (etaf-telega-delete-message t t)
+      (should-not (string-search "Second line" (etaf-telega-test--text))))))
+
+(ert-deftest etaf-telega-tests-rich-entities-spoilers-receipts-and-typing ()
+  "Rich text entities, spoiler reveal, unread divider, read receipts and typing indicator."
+  (let* ((histories
+          (etaf-telega-test--histories
+           (list 1
+                 (list :id 14 :sender "Alice" :time "10:03"
+                       :text "秘密答案在这里"
+                       :entities (list (list :type 'spoiler :offset 0 :length 7))
+                       :forward (list :from "频道主"))
+                 (list :id 13 :kind 'service :sender "" :time "10:02"
+                       :text "Alice 置顶了一条消息")
+                 (list :id 12 :outgoing t :sender "我" :time "10:01"
+                       :text "发送好了")
+                 (list :id 11 :sender "Alice" :time "10:00"
+                       :text "旧消息"))))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "Alice" :unread 1 :last-read 12
+                                      :preview "秘密答案" :kind 'private :time "10:03"))
+                   :histories histories)))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-open-chat 1)
+      (let ((text (etaf-telega-test--text)))
+        ;; Forward header, service pill, unread divider and masked spoiler render.
+        (should (string-search "转发自 频道主" text))
+        (should (string-search "Alice 置顶了一条消息" text))
+        (should (string-search "以下为未读消息" text))
+        (should (string-search "剧透内容" text))
+        (should-not (string-search "秘密答案在这里" text)))
+      ;; S reveals spoiler.
+      (etaf-telega-toggle-spoiler 14)
+      (should (string-search "秘密答案在这里" (etaf-telega-test--text)))
+      ;; Live typing indicator shows in chat bar.
+      (etaf-telega-backend-fake-trigger-action backend 1 "Alice 正在输入…")
+      (should (string-search "Alice 正在输入…" (etaf-telega-test--text)))
+      ;; Outbox read receipt upgrades ✓ to ✓✓.
+      (should-not (string-search "✓✓" (etaf-telega-test--text)))
+      (etaf-telega-backend-fake-mark-outbox-read backend 1 12)
+      (should (string-search "✓✓" (etaf-telega-test--text))))))
+
+(ert-deftest etaf-telega-tests-polls-and-inline-keyboard ()
+  "Polls vote/stop/create and inline keyboard callbacks work end-to-end."
+  (let* ((histories
+          (etaf-telega-test--histories
+           (list 1
+                 (list :id 22 :sender "Bot" :time "10:02" :text "请选择操作"
+                       :markup (list :kind 'inline
+                                     :rows (list (list (list :text "确认"
+                                                             :kind 'callback
+                                                             :data "ok")))))
+                 (list :id 21 :outgoing t :sender "我" :time "10:01" :kind 'poll
+                       :text ""
+                       :poll (list :id "p1" :question "中午吃什么？"
+                                   :type 'regular :anonymous t :multiple nil
+                                   :closed nil :total 0
+                                   :options (list (list :text "面条" :votes 0 :percent 0 :chosen nil)
+                                                  (list :text "米饭" :votes 0 :percent 0 :chosen nil)))))))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "小组" :unread 0 :preview "投票"
+                                      :kind 'group :time "10:02"))
+                   :histories histories)))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-open-chat 1)
+      (should (string-search "中午吃什么？" (etaf-telega-test--text)))
+      (should (string-search "确认" (etaf-telega-test--text)))
+      ;; Vote on option 0.
+      (etaf-telega-vote-poll 21 '(0))
+      (should (equal (car (etaf-telega-backend-fake-poll-votes backend)) '(1 21 (0))))
+      (should (string-search "100%" (etaf-telega-test--text)))
+      ;; Stop poll.
+      (etaf-telega-stop-poll 21)
+      (should (string-search "已结束" (etaf-telega-test--text)))
+      ;; Create new poll.
+      (etaf-telega-send-poll "明天开会时间？" '("上午" "下午") t nil)
+      (should (string-search "明天开会时间？" (etaf-telega-test--text)))
+      ;; Press inline keyboard callback button.
+      (etaf-telega-press-markup 22 (list :text "确认" :kind 'callback :data "ok"))
+      (should (equal (car (etaf-telega-backend-fake-cb-queries backend)) '(1 22 "ok")))
+      (should (string-search "ok" (etaf-telega-test--info :status))))))
+
+(ert-deftest etaf-telega-tests-threads-topics-scheduled-and-media-filter ()
+  "Comment threads, forum topics, scheduled messages and media filtering work."
+  (let* ((histories
+          (etaf-telega-test--histories
+           (list 1
+                 (list :id 32 :sender "Alice" :time "10:02" :kind 'photo
+                       :text "设计稿" :topic-id 100)
+                 (list :id 31 :sender "Alice" :time "10:01" :text "主帖讨论"
+                       :reply-count 2 :topic-id 100))))
+         (topics (let ((ht (make-hash-table :test #'equal)))
+                   (puthash 1 (list (list :id 100 :title "研发讨论" :unread 1)
+                                    (list :id 200 :title "公告栏" :unread 0))
+                            ht)
+                   ht))
+         (threads (let ((ht (make-hash-table :test #'equal)))
+                    (puthash (cons 1 31)
+                             (list (list :id 301 :sender "Bob" :time "10:05"
+                                         :text "楼下评论"))
+                             ht)
+                    ht))
+         (scheduled (let ((ht (make-hash-table :test #'equal)))
+                      (puthash 1
+                               (list (list :id 401 :outgoing t :sender "我"
+                                           :time "明天 09:00" :scheduled t
+                                           :text "定时发周报"))
+                               ht)
+                      ht))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "研发论坛" :unread 0 :is-forum t
+                                      :preview "主帖" :kind 'group :time "10:02"))
+                   :histories histories
+                   :topics topics
+                   :threads threads
+                   :scheduled scheduled)))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-open-chat 1)
+      ;; Forum topics bar renders and selects topic.
+      (should (string-search "研发讨论" (etaf-telega-test--text)))
+      (etaf-telega-select-topic 100)
+      (should (= 100 (etaf-telega-test--info :topic)))
+      (etaf-telega-send "话题内消息")
+      (should (= 100 (plist-get (plist-get (car (etaf-telega-backend-fake-sends backend)) :options)
+                                :topic-id)))
+      ;; Open comment thread, send reply, and back closes thread without leaving chat.
+      (etaf-telega-open-thread 31)
+      (should (= 31 (etaf-telega-test--info :thread)))
+      (should (string-search "楼下评论" (etaf-telega-test--text)))
+      (etaf-telega-send "评论回复")
+      (should (= 31 (plist-get (plist-get (car (etaf-telega-backend-fake-sends backend)) :options)
+                               :thread-id)))
+      (etaf-telega-back)
+      (should-not (etaf-telega-test--info :thread))
+      (should (= 1 (etaf-telega-test--info :chat)))
+      ;; Scheduled view shows scheduled messages; back leaves it.
+      (etaf-telega-toggle-scheduled)
+      (should (etaf-telega-test--info :scheduled))
+      (should (string-search "定时发周报" (etaf-telega-test--text)))
+      (etaf-telega-back)
+      (should-not (etaf-telega-test--info :scheduled))
+      ;; Media filter narrows to photos only.
+      (etaf-telega-chat-filter 'photo)
+      (should (eq (etaf-telega-test--info :chat-filter) 'photo))
+      (should (string-search "设计稿" (etaf-telega-test--text)))
+      (should-not (string-search "主帖讨论" (etaf-telega-test--text))))))
+
+(ert-deftest etaf-telega-tests-bot-commands-shortcodes-animations-links-and-details ()
+  "Bot /commands, :shortcodes, saved GIFs, t.me links, details tabs and arrows work."
+  (let* ((histories
+          (etaf-telega-test--histories
+           (list 1 (list :id 11 :sender "Bot" :time "10:00" :text "欢迎")
+                 (list :id 12 :sender "Bot" :time "10:01" :text "第二条"))
+           (list 2 (list :id 21 :sender "Bob" :time "09:30" :text "目标消息"))))
+         (bot-cmds (let ((ht (make-hash-table :test #'equal)))
+                     (puthash 1 (list (list :command "help" :description "查看帮助")) ht)
+                     ht))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "HelperBot" :is-bot t :unread 0
+                                      :preview "欢迎" :kind 'private :time "10:01")
+                                (list :id 2 :title "工作群" :username "workgroup"
+                                      :unread 0 :preview "目标消息"
+                                      :kind 'group :time "09:30"))
+                   :histories histories
+                   :bot-cmds bot-cmds
+                   :animations (list (list :id 88 :label "欢呼 GIF"))
+                   :members (list (list :id 1 :name "HelperBot" :username "helperbot")))))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-open-chat 1)
+      ;; Bot /command completion.
+      (etaf-telega-test--keys "i /he")
+      (should (string-search "/help" (etaf-telega-test--text)))
+      (etaf-telega-test--keys "RET")
+      (should (equal (etaf-telega-test--info :draft) "/help "))
+      (etaf-telega-test--keys "C-c C-k")
+      ;; Emoji :shortcode completion.
+      (etaf-telega-test--keys "i :roc")
+      (should (string-search "🚀" (etaf-telega-test--text)))
+      (etaf-telega-test--keys "RET")
+      (should (string-search "🚀" (etaf-telega-test--info :draft)))
+      (etaf-telega-test--keys "C-c C-k")
+      ;; Saved animations picker sends animation.
+      (etaf-telega-open-animations)
+      (should (string-search "欢呼 GIF" (etaf-telega-test--text)))
+      (etaf-telega-test--keys "RET")
+      (should (equal (car (etaf-telega-backend-fake-files backend))
+                     '(:kind animation :path 88)))
+      ;; Pressing `r' when details is closed opens it; `]' switches tabs; `q' closes details only.
+      (should-not (etaf-telega-test--info :details))
+      (etaf-telega-test--keys "r")
+      (should (etaf-telega-test--info :details))
+      (etaf-telega-next-details-tab)
+      (should (eq (etaf-telega-test--info :details-tab) 'media))
+      (etaf-telega-select-details-tab 'members)
+      (should (string-search "HelperBot" (etaf-telega-test--text)))
+      (etaf-telega-toggle-details)
+      (should-not (etaf-telega-test--info :details))
+      (should (= 1 (etaf-telega-test--info :chat)))
+      ;; t.me link navigates directly inside etaf-telega.
+      (etaf-telega-open-link "https://t.me/workgroup/21")
+      (should (= 2 (etaf-telega-test--info :chat)))
+      (should (= 21 (etaf-telega-test--info :selected))))))
+
+(ert-deftest etaf-telega-tests-all-entity-types-and-message-kinds-render ()
+  "Every rich text entity type and special message kind mounts without Ebox error."
+  (let* ((rich-text "Bold Italic Under Strike Code @user #tag /cmd https://etaf.top Link\nQuote line\n(message \"ok\")")
+         (histories
+          (etaf-telega-test--histories
+           (list 1
+                 (list :id 57 :sender "Alice" :time "10:07" :kind 'dice :text ""
+                       :dice (list :emoji "🎲" :value 6))
+                 (list :id 56 :sender "Alice" :time "10:06" :kind 'call :text ""
+                       :call (list :video t :status "已接通" :duration 95))
+                 (list :id 55 :sender "Alice" :time "10:05" :kind 'contact :text ""
+                       :contact (list :name "张三" :phone "+8613800000000"))
+                 (list :id 54 :sender "Alice" :time "10:04" :kind 'location :text ""
+                       :location (list :title "西湖" :address "杭州" :lat 30.259 :lon 120.149))
+                 (list :id 53 :sender "Alice" :time "10:03" :kind 'video-note :duration 12 :text "")
+                 (list :id 52 :sender "Bot" :time "10:02" :text "菜单按钮"
+                       :markup (list :kind 'reply
+                                     :rows (list (list (list :text "查询" :kind 'text)))))
+                 (list :id 51 :sender "Alice" :time "10:01" :text rich-text
+                       :via-bot "helperbot" :signature "编辑部"
+                       :entities (list (list :type 'bold :offset 0 :length 4)
+                                       (list :type 'italic :offset 5 :length 6)
+                                       (list :type 'underline :offset 12 :length 5)
+                                       (list :type 'strikethrough :offset 18 :length 6)
+                                       (list :type 'underline :offset 18 :length 6)
+                                       (list :type 'code :offset 25 :length 4)
+                                       (list :type 'mention :offset 30 :length 5)
+                                       (list :type 'hashtag :offset 36 :length 4)
+                                       (list :type 'bot-command :offset 41 :length 4)
+                                       (list :type 'url :offset 46 :length 16)
+                                       (list :type 'text-url :offset 63 :length 4 :url "https://gnu.org")
+                                       (list :type 'blockquote :offset 68 :length 10)
+                                       (list :type 'pre :offset 79 :length 14 :lang "elisp"))))))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "全类型验证" :unread 0
+                                      :preview "全类型" :kind 'group :time "10:07"))
+                   :histories histories)))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-open-chat 1)
+      (let ((text (etaf-telega-test--text)))
+        (should-not (string-search "回调错误" text))
+        (should (string-search "视频消息" text))
+        (should (string-search "西湖" text))
+        (should (string-search "张三" text))
+        (should (string-search "视频通话" text))
+        (should (string-search "点数：6" text))
+        (should (string-search "查询" text)))
+      ;; Scroll up to message 51 and verify every rich entity rendered cleanly.
+      (etaf-telega-show-message 51)
+      (let ((text (etaf-telega-test--text)))
+        (should-not (string-search "回调错误" text))
+        (should (string-search "https://etaf.top" text))
+        (should (string-search "Quote line" text))
+        (should (string-search "elisp" text))
+        (should (string-search "via @helperbot" text)))
+      ;; Exercise every details tab too.
+      (etaf-telega-open-details)
+      (dolist (tab '(overview media files links members))
+        (etaf-telega-select-details-tab tab)
+        (should-not (string-search "回调错误" (etaf-telega-test--text)))))))
+
+(ert-deftest etaf-telega-tests-translate-toggles-same-message ()
+  "Calling `etaf-telega-translate-message' twice toggles the same message."
+  (let* ((histories
+          (etaf-telega-test--histories
+           (list 1
+                 (list :id 102 :sender "Alice" :time "10:02" :text "Second English line")
+                 (list :id 101 :sender "Alice" :time "10:01" :text "First English line"))))
+         (backend (etaf-telega-backend-fake-create
+                   :chats (list (list :id 1 :title "Translate" :unread 0
+                                      :preview "Second" :kind 'private :time "10:02"))
+                   :histories histories)))
+    (etaf-telega-test--with-client buffer backend
+      (etaf-telega-open-chat 1)
+      (etaf-telega-show-message 102)
+      (should (= 102 (etaf-telega-test--info :selected)))
+      (etaf-telega-translate-message)
+      (should (string-search "译文：" (etaf-telega-test--text)))
+      (should (= 102 (etaf-telega-test--info :selected)))
+      ;; Second call hides translation on the same message without re-translating neighbor.
+      (etaf-telega-translate-message)
+      (should-not (string-search "译文：" (etaf-telega-test--text)))
+      (should (= 102 (etaf-telega-test--info :selected))))))
+
+(provide 'etaf-telega-tests)
+;;; etaf-telega-tests.el ends here

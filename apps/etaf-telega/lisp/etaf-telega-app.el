@@ -22,6 +22,8 @@
 (require 'etaf-ui)
 (require 'etaf-telega-model)
 (require 'etaf-telega-backend)
+(require 'etaf-telega-backend-ext)
+(require 'etaf-telega-actions)
 (require 'etaf-telega-views)
 
 (declare-function telega-msg-at "telega-msg" (&optional pos))
@@ -35,6 +37,35 @@ Do not start it with \"*Telegram\": `telega-buffer-p' claims that prefix and
 Telega's root-buffer cleanup kills every matching buffer."
   :type 'string
   :group 'etaf-telega)
+
+(defcustom etaf-telega-keys nil
+  "User key overrides for `etaf-telega', applied on top of default bindings.
+Each entry is `(KEY . COMMAND)' where KEY is a key string (such as \"r\")
+or a standard action slot (`:refresh', `:theme', `:search', `:close'), and
+COMMAND is a command symbol/function or nil to unbind that key.  You can
+also override bindings globally via `etaf-key-app-overrides' under
+`etaf-telega'."
+  :type '(alist :key-type (choice string symbol)
+                :value-type (choice (const :tag "Unbind" nil) function))
+  :group 'etaf-telega)
+
+(defcustom etaf-telega-translate-language "zh"
+  "Target ISO 639-1 language code for inline message translation (M-t)."
+  :type 'string
+  :group 'etaf-telega)
+
+(defcustom etaf-telega-send-chat-action t
+  "When non-nil, send throttled typing indicators while editing the composer."
+  :type 'boolean
+  :group 'etaf-telega)
+
+(defcustom etaf-telega-markdown-default nil
+  "When non-nil, enable Markdown parsing by default for outgoing messages."
+  :type 'boolean
+  :group 'etaf-telega)
+
+(defvar etaf-telega--last-typing-at 0.0
+  "Timestamp of the last outgoing typing action sent to the backend.")
 
 (defvar etaf-telega-backend-create-function
   #'etaf-telega-backend-telega-create
@@ -306,6 +337,18 @@ the newest message of the reported page, which is what a date jump wants."
                              model (etaf-telega--clip-text status))))
           :me (report #'etaf-telega-model-set-me model)
           :chats (report #'etaf-telega-model-set-chats model)
+          :folders (report #'etaf-telega-model-set-folders model)
+          :actions (report (lambda (event)
+                             (etaf-telega-model-set-chat-action
+                              model (plist-get event :chat-id)
+                              (plist-get event :label))))
+          :outbox-read (report (lambda (event)
+                                 (when (equal (plist-get event :chat-id)
+                                              (plist-get (etaf-telega-model-chat model) :id))
+                                   (etaf-telega-model-mark-outbox-read
+                                    model (plist-get event :up-to-id)))))
+          :pinned (report (lambda (msgs)
+                            (etaf-telega-model-set-pinned-messages model msgs)))
           :messages (report #'etaf-telega--on-messages)
           :older (report #'etaf-telega--on-older)
           :sent (report (lambda (message)
@@ -314,7 +357,13 @@ the newest message of the reported page, which is what a date jump wants."
                            (plist-get message :text))
                           (etaf-batch
                             (finish-compose message)
-                            (etaf-telega-model-append-message model message))
+                            (if-let* ((thread (etaf-telega-model-thread model)))
+                                (etaf-telega-model-set-thread
+                                 model
+                                 (list :root (plist-get thread :root)
+                                       :messages (append (plist-get thread :messages)
+                                                         (list message))))
+                              (etaf-telega-model-append-message model message)))
                           (etaf-telega--show-newest)))
           :edited (report (lambda (message)
                             (etaf-batch
@@ -430,25 +479,62 @@ A nil CURRENT steps from past the last id."
   "Move point DELTA messages; past the newest message lands on the composer.
 While the message search is open the movement walks its results."
   (let* ((model (etaf-telega--model))
+         (chat (etaf-telega-model-chat model))
          (ids (mapcar (lambda (message) (plist-get message :id))
                       (if (etaf-telega-model-chat-search model)
                           (etaf-telega--chat-search-results model)
-                        (etaf-telega-model-messages model))))
+                        (etaf-telega--active-messages model))))
          (current (etaf-telega--row-at 'message))
          (index (or (cl-position current ids :test #'equal) (length ids)))
          (next (+ index delta)))
     (cond
      ((null ids))
      ((>= next (length ids))
-      (etaf-telega-model-set-selected model nil)
-      (etaf-telega--focus-ref (current-buffer) 'telega-composer))
+      (if (etaf-telega--can-post-p chat)
+          (progn
+            (etaf-telega-model-set-selected model nil)
+            (etaf-telega--focus-ref (current-buffer) 'telega-composer))
+        (let ((last-id (car (last ids))))
+          (etaf-telega-model-set-selected model last-id)
+          (etaf-telega--focus-ref (current-buffer)
+                                  (etaf-telega--ref 'message last-id)))))
      (t
       (let ((target (nth (max 0 next) ids)))
-        (when (and (< next 0) (not (etaf-telega-model-chat-search model)))
+        (when (and (< next 0)
+                   (not (etaf-telega-model-chat-search model))
+                   (not (etaf-telega-model-thread model))
+                   (not (etaf-telega-model-scheduled model)))
           (etaf-telega-load-more))
         (etaf-telega-model-set-selected model target)
         (etaf-telega--focus-ref (current-buffer)
                                 (etaf-telega--ref 'message target)))))))
+
+(defun etaf-telega--list-direction (direction)
+  "Handle arrow DIRECTION inside the conversation list."
+  (pcase direction
+    ('down
+     (etaf-telega--move-chat 1)
+     'handled)
+    ('up
+     (let* ((ids (etaf-telega--visible-chat-ids))
+            (current (or (etaf-telega--row-at 'chat)
+                         (etaf-telega-model-cursor (etaf-telega--model)))))
+       (if (and ids (equal current (car ids)))
+           'release
+         (etaf-telega--move-chat -1)
+         'handled)))
+    (_ 'release)))
+
+(defun etaf-telega--history-direction (direction)
+  "Handle arrow DIRECTION inside the message history."
+  (pcase direction
+    ('up
+     (etaf-telega--move-message -1)
+     'handled)
+    ('down
+     (etaf-telega--move-message 1)
+     'handled)
+    (_ 'release)))
 
 (defun etaf-telega-show-message (id)
   "Select the open chat's message ID, loading its page when not loaded."
@@ -469,33 +555,53 @@ While the message search is open the movement walks its results."
 (defun etaf-telega-jump-quote ()
   "Jump to the message quoted by the message under point (C-c g q)."
   (interactive)
-  (let* ((message (etaf-telega--message-at-point))
+  (let* ((model (etaf-telega--model))
+         (message (etaf-telega--message-at-point))
          (id (plist-get (plist-get message :reply) :id)))
     (unless id (user-error "这条消息没有引用"))
+    (etaf-telega-model-push-jump model (plist-get message :id))
     (etaf-telega-show-message id)))
 
 (defun etaf-telega-jump-pinned ()
   "Jump to the open conversation's pinned message (C-c g p).
-The conversation list's pinned id is only as fresh as the last load, so the
-message is looked up through the backend before reporting that nothing is
-pinned."
+Always queries the backend for the current pinned list so pins and unpins
+made after loading take effect immediately; repeated presses cycle when
+multiple messages are pinned."
   (interactive)
   (let* ((model (etaf-telega--model))
          (chat (etaf-telega-model-chat model)))
     (unless chat (user-error "先打开一个对话"))
-    (etaf-telega-model-set-status model "正在查找置顶消息…")
-    (etaf-telega-backend-pinned-message
-     etaf-telega--backend (plist-get chat :id)
-     (lambda (id)
-       (when (eq model etaf-telega--model)
-         (condition-case error
-             (etaf-batch
-               (etaf-telega-model-set-status model "就绪")
-               (if id
-                   (etaf-telega-show-message id)
-                 (message "这个对话没有置顶消息")))
-           ((error quit)
-            (etaf-telega--report-callback-failure error))))))))
+    (let ((cur (or (etaf-telega--row-at 'message)
+                   (etaf-telega-model-selected-id model)))
+          (chat-id (plist-get chat :id)))
+      (etaf-telega-model-set-status model "正在查找置顶消息…")
+      (etaf-telega-backend-pinned-messages
+       etaf-telega--backend chat-id
+       (lambda (msgs)
+         (when (eq model etaf-telega--model)
+           (condition-case error
+               (let* ((prev (etaf-telega-model-pinned-messages model))
+                      (prev-ids (mapcar (lambda (m) (plist-get m :id)) prev))
+                      (new-ids (mapcar (lambda (m) (plist-get m :id)) msgs)))
+                 (cond
+                  ((null msgs)
+                   (etaf-batch
+                     (etaf-telega-model-set-pinned-messages model nil)
+                     (etaf-telega-model-set-status model "就绪"))
+                   (message "这个对话没有置顶消息"))
+                  ((equal prev-ids new-ids)
+                   (etaf-telega-model-set-status model "就绪")
+                   (etaf-telega-cycle-pinned))
+                  (t
+                   (etaf-batch
+                     (etaf-telega-model-set-pinned-messages model msgs)
+                     (etaf-telega-model-set-pinned-index
+                      model (if (> (length msgs) 1) 1 0))
+                     (etaf-telega-model-set-status model "就绪"))
+                   (when cur (etaf-telega-model-push-jump model cur))
+                   (etaf-telega-show-message (plist-get (car msgs) :id)))))
+             ((error quit)
+              (etaf-telega--report-callback-failure error)))))))))
 
 (defun etaf-telega-jump-date (date)
   "Jump to the message nearest before DATE, a timestamp (C-c g d).
@@ -504,6 +610,9 @@ Interactively read a date like 2026-10-05 or 2026-10-05 14:30."
   (let ((model (etaf-telega--model)))
     (unless (etaf-telega-model-chat model)
       (user-error "先打开一个对话"))
+    (when-let* ((cur (or (etaf-telega--row-at 'message)
+                         (etaf-telega-model-selected-id model))))
+      (etaf-telega-model-push-jump model cur))
     (setq etaf-telega--jump-target t)
     (etaf-telega-backend-date-message etaf-telega--backend date)))
 
@@ -578,28 +687,26 @@ With no newer candidate, select the oldest one, so repeated presses cycle."
 
 ;;;; Keys
 
-(defvar etaf-telega-root-native-keys
+(defcustom etaf-telega-root-native-keys
   '(("i" . telega-describe-chat) ("h" . telega-describe-chat)
     ("a" . telega-chat-add-member) ("o" . telega-transient-chat-operate)
-    ("M-r" . telega-chat-toggle-read) ("d" . telega-transient-chat-delete)
-    ("P" . telega-chat-toggle-pin) ("^" . telega-chat-toggle-pin)
-    ("M" . telega-chat-toggle-muted) ("A" . telega-chat-toggle-archive)
+    ("d" . telega-transient-chat-delete)
     ("L" . telega-chat-leave)
     ("DEL" . telega-chat-delete))
   "Keys of the conversation list that run Telega's own chat commands.
-Each command operates on the conversation under point.")
+Each command operates on the conversation under point."
+  :type '(alist :key-type string :value-type symbol)
+  :group 'etaf-telega)
 
-(defvar etaf-telega-chat-native-keys
-  '(("c" . telega-msg-copy-dwim) ("d" . telega-transient-msg-delete)
-    ("DEL" . telega-transient-msg-delete) ("f" . telega-transient-msg-forward)
-    ("l" . telega-msg-copy-link) ("s" . telega-transient-msg-save)
-    ("M-t" . telega-transient-msg-translate) ("!" . telega-msg-add-reaction)
-    ("^" . telega-transient-msg-pin-toggle) ("*" . telega-msg-favorite-toggle)
-    ("T" . telega-msg-open-thread-or-topic) ("=" . telega-msg-diff-edits)
+(defcustom etaf-telega-chat-native-keys
+  '(("*" . telega-msg-favorite-toggle)
+    ("=" . telega-msg-diff-edits)
     ("B" . telega-msg-ban-sender) ("R" . telega-msg-resend)
     ("o" . telega-transient-msg-operate) ("I" . telega-describe-message))
   "Keys of the chat buffer that run Telega's own message commands.
-Each command operates on the message under point.")
+Each command operates on the message under point."
+  :type '(alist :key-type string :value-type symbol)
+  :group 'etaf-telega)
 
 (defun etaf-telega--telega-command (command)
   "Return a command calling Telega's COMMAND, which loads with Telega."
@@ -608,7 +715,7 @@ Each command operates on the message under point.")
 (defconst etaf-telega--native-labels
   '((telega-describe-chat . "会话资料")
     (telega-chat-add-member . "添加会话成员")
-    (telega-transient-chat-operate . "会话操作")
+    (telega-transient-chat-operate . "Telega 会话菜单")
     (telega-chat-toggle-read . "切换会话已读状态")
     (telega-transient-chat-delete . "删除会话选项")
     (telega-chat-toggle-pin . "置顶／取消置顶会话")
@@ -629,7 +736,7 @@ Each command operates on the message under point.")
     (telega-msg-diff-edits . "查看编辑记录")
     (telega-msg-ban-sender . "封禁发送者")
     (telega-msg-resend . "重新发送消息")
-    (telega-transient-msg-operate . "消息操作")
+    (telega-transient-msg-operate . "Telega 消息菜单")
     (telega-describe-message . "消息详情"))
   "Short names of the supported Telega commands, independent of key choices.")
 
@@ -643,71 +750,158 @@ Each command operates on the message under point.")
                         (format "Telega：%s" command)))))
           keys))
 
+(defun etaf-telega--apply-key-overrides (entries &optional append-extra)
+  "Apply `etaf-telega-keys' overrides onto `:keys' ENTRIES.
+When APPEND-EXTRA is non-nil, override entries not already present in
+ENTRIES are appended."
+  (if (null etaf-telega-keys)
+      entries
+    (let ((result (copy-sequence entries)))
+      (dolist (ov etaf-telega-keys)
+        (let* ((key (car ov))
+               (cmd (cdr ov))
+               (existing (cl-find key result :key #'car :test #'equal)))
+          (cond
+           ((null cmd)
+            (setq result (cl-remove key result :key #'car :test #'equal)))
+           (existing
+            (setq result
+                  (mapcar (lambda (e)
+                            (if (equal (car e) key)
+                                (list key cmd (or (nth 2 e)
+                                                  (if (symbolp cmd) (symbol-name cmd) "自定义命令")))
+                              e))
+                          result)))
+           (append-extra
+            (setq result
+                  (append result
+                          (list (list key cmd
+                                      (if (symbolp cmd) (symbol-name cmd) "自定义命令")))))))))
+      result)))
+
 (defun etaf-telega--client-keys ()
   "Return the keys every screen of the client answers to."
-  `(("j" ,#'etaf-telega-chat-with "按名字打开会话")
-    ;; A failed send can leave an upload pending; keep its cancel
-    ;; reachable from every pane of a split layout.
-    ("C-c C-u" ,#'etaf-telega-cancel-upload "取消正在上传的文件")
-    ("Q" ,#'etaf-telega-close "关闭客户端")))
+  (etaf-telega--apply-key-overrides
+   `((:theme ,#'etaf-telega-toggle-theme "切换主题")
+     ("j" ,#'etaf-telega-chat-with "按名字打开会话")
+     ("C-c g s" ,#'etaf-telega-open-saved-messages "打开收藏夹")
+     ;; A failed send can leave an upload pending; keep its cancel
+     ;; reachable from every pane of a split layout.
+     ("C-c C-u" ,#'etaf-telega-cancel-upload "取消正在上传的文件")
+     ("Q" ,#'etaf-telega-close "关闭客户端"))
+   t))
 
-(defun etaf-telega--list-keys ()
-  "Return the conversation list pane's keys, after Telega's root buffer."
-  (append
-   (etaf-telega--native-keys etaf-telega-root-native-keys)
-   `(("n" ,#'etaf-telega-next-chat "下一个会话")
-     ("p" ,#'etaf-telega-previous-chat "上一个会话")
-     ("RET" ,#'etaf-telega-open-chat "打开会话")
-     ("[" ,#'etaf-telega-previous-filter "上一个分组")
-     ("]" ,#'etaf-telega-next-filter "下一个分组")
-     ("/" ,#'etaf-telega-search "搜索会话")
-     ("s" ,#'etaf-telega-search "搜索会话")
-     ("C-c g u" ,#'etaf-telega-next-unread-chat "下一个未读会话")
-     ("J" ,(etaf-telega--telega-command 'telega-chat-join-by-link) "通过链接加入")
-     ("N" ,(etaf-telega--telega-command 'telega-chat-create) "新建会话")
-     ("+" ,(etaf-telega--telega-command 'telega-chat-create) "新建会话")
-     ("T" ,#'etaf-telega-toggle-theme "切换主题")
-     ("q" ,#'bury-buffer "隐藏客户端"))))
+(defun etaf-telega--list-keys (&optional compact has-chat)
+  "Return the conversation list pane's keys, after Telega's root buffer.
+When COMPACT and HAS-CHAT are non-nil, `t' jumps back to the open chat."
+  (etaf-telega--apply-key-overrides
+   (append
+    (etaf-telega--native-keys etaf-telega-root-native-keys)
+    `((:refresh ,#'etaf-telega-refresh "刷新会话列表")
+      (:search ,#'etaf-telega-search "搜索会话")
+      (:close ,#'bury-buffer "隐藏客户端")
+      ("n" ,#'etaf-telega-next-chat "下一个会话")
+      ("p" ,#'etaf-telega-previous-chat "上一个会话")
+      ("RET" ,#'etaf-telega-open-chat "打开会话")
+      ("[" ,#'etaf-telega-previous-filter "上一个分组／文件夹")
+      ("]" ,#'etaf-telega-next-filter "下一个分组／文件夹")
+      ("F" ,#'etaf-telega-select-folder "选择分组／文件夹")
+      ("\\" ,#'etaf-telega-sort "会话排序")
+      ("M->" ,#'etaf-telega-load-more-chats "加载更多会话")
+      ("s" ,#'etaf-telega-search "搜索会话")
+      ("C-c g u" ,#'etaf-telega-next-unread-chat "下一个未读会话")
+      ("C-c g i" ,#'etaf-telega-next-important-chat "下一个重要未读会话")
+      ("C-c g m" ,#'etaf-telega-next-mention-chat "下一个提及会话")
+      ("C-c g @" ,#'etaf-telega-next-mention-chat "下一个提及会话")
+      ("C-c g !" ,#'etaf-telega-next-reaction-chat "下一个未读回应会话")
+      ("M-r" ,#'etaf-telega-chat-toggle-read "切换已读／未读")
+      ("P" ,#'etaf-telega-chat-toggle-pin "置顶／取消置顶会话")
+      ("^" ,#'etaf-telega-chat-toggle-pin "置顶／取消置顶会话")
+      ("M" ,#'etaf-telega-chat-toggle-muted "静音／取消静音会话")
+      ("A" ,#'etaf-telega-chat-toggle-archive "归档／取消归档会话")
+      ("." ,#'etaf-telega-chat-actions "展开会话快捷操作")
+      ("C-c C-o" ,#'etaf-telega-chat-actions "展开会话快捷操作")
+      ("J" ,(etaf-telega--telega-command 'telega-chat-join-by-link) "通过链接加入")
+      ("N" ,(etaf-telega--telega-command 'telega-chat-create) "新建会话")
+      ("+" ,(etaf-telega--telega-command 'telega-chat-create) "新建会话"))
+    (when (and compact has-chat)
+      `(("t" ,(lambda () (interactive) (etaf-telega--show-screen 'chat))
+         "返回已打开的对话"))))))
 
-(defun etaf-telega--chat-keys ()
-  "Return the chat pane's keys, after Telega's chat buffer."
-  (append
-   (etaf-telega--native-keys etaf-telega-chat-native-keys)
-   `(("n" ,#'etaf-telega-next-message "下一条消息")
-     ("p" ,#'etaf-telega-previous-message "上一条消息")
-     ("RET" ,#'etaf-telega-activate "打开媒体或开始输入")
-     ("i" ,#'etaf-telega-compose "输入消息")
-     (">" ,#'etaf-telega-jump-newest "跳到最新消息")
-     ("M->" ,#'etaf-telega-jump-newest "跳到最新消息")
-     ("M-<" ,#'etaf-telega-load-more "加载更早的历史")
-     ("C-c g q" ,#'etaf-telega-jump-quote "跳到被引用的消息")
-     ("C-c g p" ,#'etaf-telega-jump-pinned "跳到置顶消息")
-     ("C-c g d" ,#'etaf-telega-jump-date "跳到指定日期")
-     ("C-c g u" ,#'etaf-telega-next-unread-message "下一条未读消息")
-     ("C-c g m" ,#'etaf-telega-next-mention "下一条提及我的消息")
-     ("C-c g @" ,#'etaf-telega-next-mention "下一条提及我的消息")
-     ("C-c g o" ,#'etaf-telega-next-outgoing "下一条我发送的消息")
-     ("+" ,#'etaf-telega-react "表情回应")
-     ("M-r" ,#'etaf-telega-reply "回复")
-     ("e" ,#'etaf-telega-edit "编辑")
-     ("C-c C-k" ,#'etaf-telega-cancel-compose "取消回复或编辑")
-     ("g" ,#'etaf-telega-reload-chat "重新载入最新历史")
-     ("/" ,#'etaf-telega-chat-search "搜索消息")
-     ("C-c i" ,#'etaf-telega-toggle-details "显示或隐藏对话信息")
-     ("C-c C-s" ,#'etaf-telega-toggle-silent "静默发送")
-     ("C-c C-l" ,#'etaf-telega-toggle-link-preview "不带链接预览")
-     ("C-c C-m" ,#'etaf-telega-toggle-markdown "按 Markdown 解析")
-     ("C-c C-t" ,#'etaf-telega-schedule-send "定时发送")
-     ("C-c C-d" ,#'etaf-telega-clear-draft "放弃草稿")
-     ("C-c C-a" ,#'etaf-telega-attach "发送文件")
-     ("C-c C-e" ,#'etaf-telega-open-emoji "表情选择器")
-     ("C-c C-p" ,#'etaf-telega-open-stickers "贴纸选择器")
-     ("q" ,#'etaf-telega-back "返回会话列表"))))
+(defun etaf-telega--chat-keys (&optional details-open compact)
+  "Return the chat pane's keys, after Telega's chat buffer.
+When DETAILS-OPEN is nil, `r' opens and focuses the details pane.
+When COMPACT is non-nil, `w' returns to the conversation list."
+  (etaf-telega--apply-key-overrides
+   (append
+    (etaf-telega--native-keys etaf-telega-chat-native-keys)
+    `((:refresh ,#'etaf-telega-reload-chat "重新载入最新历史")
+      (:search ,#'etaf-telega-chat-search "搜索消息")
+      (:close ,#'etaf-telega-back "返回")
+      ("n" ,#'etaf-telega-next-message "下一条消息")
+      ("p" ,#'etaf-telega-previous-message "上一条消息")
+      ("RET" ,#'etaf-telega-activate "打开媒体／投票／链接或输入")
+      ("i" ,#'etaf-telega-compose "输入消息")
+      (">" ,#'etaf-telega-jump-newest "跳到最新消息")
+      ("M->" ,#'etaf-telega-jump-newest "跳到最新消息")
+      ("M-<" ,#'etaf-telega-load-more "加载更早的历史")
+      ("C-c g q" ,#'etaf-telega-jump-quote "跳到被引用的消息")
+      ("C-c g p" ,#'etaf-telega-jump-pinned "跳到置顶消息")
+      ("C-c g d" ,#'etaf-telega-jump-date "跳到指定日期")
+      ("C-c g x" ,#'etaf-telega-jump-back "返回跳转前位置")
+      ("C-c g u" ,#'etaf-telega-next-unread-message "下一条未读消息")
+      ("C-c g m" ,#'etaf-telega-next-mention "下一条提及我的消息")
+      ("C-c g @" ,#'etaf-telega-next-mention "下一条提及我的消息")
+      ("C-c g o" ,#'etaf-telega-next-outgoing "下一条我发送的消息")
+      ("+" ,#'etaf-telega-react "表情回应")
+      ("!" ,#'etaf-telega-react "表情回应")
+      ("M-r" ,#'etaf-telega-reply "回复")
+      ("e" ,#'etaf-telega-edit "编辑")
+      ("c" ,#'etaf-telega-copy-message "复制消息")
+      ("l" ,#'etaf-telega-copy-link "复制消息链接")
+      ("f" ,#'etaf-telega-forward "转发消息")
+      ("d" ,#'etaf-telega-delete-message "删除消息")
+      ("DEL" ,#'etaf-telega-delete-message "删除消息")
+      ("^" ,#'etaf-telega-pin-message "置顶／取消置顶消息")
+      ("s" ,#'etaf-telega-save-media "保存媒体文件")
+      ("M-t" ,#'etaf-telega-translate-message "行内翻译／收起译文")
+      ("m" ,#'etaf-telega-toggle-mark "多选标记消息")
+      ("U" ,#'etaf-telega-clear-marks "清除全部多选标记")
+      ("S" ,#'etaf-telega-toggle-spoiler "显示／隐藏防剧透内容")
+      ("C" ,#'etaf-telega-open-thread "打开评论串")
+      ("." ,#'etaf-telega-chat-actions "展开消息快捷操作")
+      ("C-c C-o" ,#'etaf-telega-chat-actions "展开消息快捷操作")
+      ("C-c T" ,#'etaf-telega-select-topic "切换论坛话题")
+      ("C-c S" ,#'etaf-telega-toggle-scheduled "查看定时消息")
+      ("C-c /" ,#'etaf-telega-chat-filter "按媒体类型筛选")
+      ("C-c C-k" ,#'etaf-telega-cancel-compose "取消回复或编辑")
+      ("C-c i" ,#'etaf-telega-toggle-details "显示或隐藏对话信息")
+      ("C-c C-s" ,#'etaf-telega-toggle-silent "静默发送")
+      ("C-c C-l" ,#'etaf-telega-toggle-link-preview "不带链接预览")
+      ("C-c C-m" ,#'etaf-telega-toggle-markdown "按 Markdown 解析")
+      ("C-c C-t" ,#'etaf-telega-schedule-send "定时发送")
+      ("C-c C-d" ,#'etaf-telega-clear-draft "放弃草稿")
+      ("C-c C-a" ,#'etaf-telega-attach "发送文件")
+      ("C-c C-v" ,#'etaf-telega-attach-clipboard "粘贴剪贴板图片")
+      ("C-c e" ,#'etaf-telega-open-emoji "表情选择器")
+      ("C-c C-p" ,#'etaf-telega-open-stickers "贴纸选择器")
+      ("C-c C-f" ,#'etaf-telega-open-animations "动图选择器"))
+    (unless details-open
+      `(("r" ,#'etaf-telega-open-details "打开对话信息")))
+    (when compact
+      `(("w" ,#'etaf-telega-back "返回会话列表"))))))
 
-(defun etaf-telega--details-keys ()
+(defun etaf-telega--details-keys (&optional compact)
   "Return the details pane's keys."
-  `(("C-c i" ,#'etaf-telega-toggle-details "隐藏对话信息")
-    ("q" ,#'etaf-telega-back "返回会话列表")))
+  (etaf-telega--apply-key-overrides
+   (append
+    `((:close ,#'etaf-telega-toggle-details "关闭对话信息")
+      ("[" ,#'etaf-telega-previous-details-tab "上一个信息标签")
+      ("]" ,#'etaf-telega-next-details-tab "下一个信息标签")
+      ("C-c i" ,#'etaf-telega-toggle-details "隐藏对话信息"))
+    (when compact
+      `(("w" ,#'etaf-telega-back "返回会话列表")
+        ("t" ,#'etaf-telega-toggle-details "返回消息区"))))))
 
 (defconst etaf-telega--screen-panes
   '((root . telega-list-pane) (chat . telega-chat-pane))
@@ -785,8 +979,24 @@ Point already in SCREEN's pane of a split layout stays where it is."
         (etaf-telega-model-set-draft model (or (plist-get chat :draft) "")))
       (etaf-telega-model-select model chat)
       (etaf-telega-model-set-cursor model id)
+      (when etaf-telega-markdown-default
+        (etaf-telega-model-set-send-option model 'markdown t))
       (etaf-telega--show-screen 'chat))
     (etaf-telega-backend-select etaf-telega--backend id)
+    (etaf-telega--refresh-pinned model id)
+    (when (plist-get chat :is-forum)
+      (etaf-telega-backend-topics
+       etaf-telega--backend id
+       (lambda (topics)
+         (when (and (eq model etaf-telega--model)
+                    (equal (plist-get (etaf-telega-model-chat model) :id) id))
+           (etaf-telega-model-set-topics model topics)))))
+    (etaf-telega-backend-bot-commands
+     etaf-telega--backend id
+     (lambda (cmds)
+       (when (and (eq model etaf-telega--model)
+                  (equal (plist-get (etaf-telega-model-chat model) :id) id))
+         (etaf-telega-model-set-bot-commands model cmds))))
     id))
 
 (defun etaf-telega--await-chat (id)
@@ -862,30 +1072,59 @@ On a compact chat screen the client first returns to the list."
     (unless (etaf-telega-model-searching model)
       (etaf-telega-model-set-search model t (etaf-telega-model-search model)))))
 
+(defun etaf-telega--run-list-search (model query kind)
+  "Dispatch backend search for QUERY under search tab KIND."
+  (unless (string-empty-p (string-trim query))
+    (let ((token query))
+      (pcase kind
+        ('public
+         (etaf-telega-backend-search-public-chats
+          etaf-telega--backend query
+          (lambda (chats)
+            (when (and (eq model etaf-telega--model)
+                       (equal token (etaf-telega-model-search model)))
+              (etaf-telega-model-set-search-results model chats)))))
+        ('messages
+         (etaf-telega-backend-search-global-messages
+          etaf-telega--backend query
+          (lambda (items)
+            (when (and (eq model etaf-telega--model)
+                       (equal token (etaf-telega-model-search model)))
+              (etaf-telega-model-set-search-messages model items)))))
+        (_
+         (etaf-telega-backend-search-chats
+          etaf-telega--backend query
+          (lambda (chats)
+            (when (and (eq model etaf-telega--model)
+                       (equal token (etaf-telega-model-search model)))
+              (etaf-telega-model-set-search-results model chats)))))))))
+
 (defun etaf-telega--search-changed (query)
-  "Track QUERY and ask the backend for conversations matching it.
-The local substring filter already shows loaded matches; the backend search
-fills in conversations the list has not loaded.  A stale answer, one whose
-query is no longer current, is dropped."
+  "Track QUERY and ask the backend for conversations or messages matching it.
+A stale answer whose query is no longer current is dropped."
   (when etaf-telega--model
-    (let ((model etaf-telega--model))
+    (let* ((model etaf-telega--model)
+           (kind (etaf-value (plist-get model :search-kind))))
       (etaf-batch
         (etaf-telega-model-set-search model t query)
-        (etaf-telega-model-set-search-results model nil))
-      (unless (string-empty-p (string-trim query))
-        (let ((token query))
-          (etaf-telega-backend-search-chats
-           etaf-telega--backend query
-           (lambda (chats)
-             (when (and (eq model etaf-telega--model)
-                        (equal token (etaf-telega-model-search model)))
-               (etaf-telega-model-set-search-results model chats)))))))))
+        (etaf-telega-model-set-search-results model nil)
+        (etaf-telega-model-set-search-messages model nil))
+      (etaf-telega--run-list-search model query kind))))
 
 (defun etaf-telega--search-submit (_query)
-  "Open the first conversation the list search shows."
-  (if-let* ((id (car (etaf-telega--visible-chat-ids))))
-      (etaf-telega-open-chat id)
-    (message "没有匹配的对话")))
+  "Open the first conversation or global message the list search shows."
+  (let* ((model (etaf-telega--model))
+         (kind (etaf-value (plist-get model :search-kind))))
+    (if (eq kind 'messages)
+        (if-let* ((first (car (etaf-telega-model-search-messages model))))
+            (progn
+              (etaf-telega-open-chat (plist-get first :chat-id))
+              (when-let* ((mid (plist-get (plist-get first :message) :id)))
+                (etaf-telega-show-message mid)))
+          (message "没有匹配的消息"))
+      (if-let* ((id (car (etaf-telega--visible-chat-ids))))
+          (etaf-telega-open-chat id)
+        (message "没有匹配的对话")))))
 
 (defun etaf-telega--search-cancelled (_query)
   "Leave the list search after its field was cancelled."
@@ -893,8 +1132,13 @@ query is no longer current, is dropped."
   (etaf-telega-model-set-search-results (etaf-telega--model) nil))
 
 (defun etaf-telega--search-kind-select (kind)
-  "Narrow the list search to conversations of KIND."
-  (etaf-telega-model-set-search-kind (etaf-telega--model) kind))
+  "Narrow the list search to conversations or messages of KIND."
+  (let ((model (etaf-telega--model)))
+    (etaf-batch
+      (etaf-telega-model-set-search-kind model kind)
+      (etaf-telega-model-set-search-results model nil)
+      (etaf-telega-model-set-search-messages model nil))
+    (etaf-telega--run-list-search model (etaf-telega-model-search model) kind)))
 
 (defun etaf-telega-search-clear-recent ()
   "Forget the recently opened search results."
@@ -917,31 +1161,46 @@ query is no longer current, is dropped."
   "Close the message search and show the whole history again."
   (interactive)
   (etaf-telega--end-editing)
-  (etaf-telega-model-set-chat-search (etaf-telega--model) nil)
-  (etaf-telega-model-set-chat-search-results (etaf-telega--model) nil))
+  (let ((model (etaf-telega--model)))
+    (etaf-batch
+      (etaf-telega-model-set-chat-search model nil)
+      (etaf-telega-model-set-chat-filter model 'all)
+      (etaf-telega-model-set-chat-search-results model nil))))
 
 (defun etaf-telega--chat-search-cancelled (_query)
   "Close the message search after its field was cancelled."
-  (etaf-telega-model-set-chat-search (etaf-telega--model) nil)
-  (etaf-telega-model-set-chat-search-results (etaf-telega--model) nil))
+  (let ((model (etaf-telega--model)))
+    (etaf-batch
+      (etaf-telega-model-set-chat-search model nil)
+      (etaf-telega-model-set-chat-filter model 'all)
+      (etaf-telega-model-set-chat-search-results model nil))))
 
 (defun etaf-telega--chat-search-changed (query)
   "Track the message search QUERY and ask the backend for matches.
-Local matches over the loaded history show at once; the backend fills in
-messages the client has not loaded.  A stale answer is dropped."
+Respects the active media filter; a stale answer is dropped."
   (when etaf-telega--model
-    (let ((model etaf-telega--model))
+    (let ((model etaf-telega--model)
+          (filter (etaf-telega-model-chat-filter etaf-telega--model)))
       (etaf-batch
         (etaf-telega-model-set-chat-search model query)
         (etaf-telega-model-set-chat-search-results model nil))
-      (unless (string-empty-p (string-trim query))
+      (when (or (not (string-empty-p (string-trim query)))
+                (not (eq filter 'all)))
         (let ((token query))
-          (etaf-telega-backend-search-messages
-           etaf-telega--backend query
-           (lambda (messages)
-             (when (and (eq model etaf-telega--model)
-                        (equal token (etaf-telega-model-chat-search model)))
-               (etaf-telega-model-set-chat-search-results model messages)))))))))
+          (if (eq filter 'all)
+              (etaf-telega-backend-search-messages
+               etaf-telega--backend query
+               (lambda (messages)
+                 (when (and (eq model etaf-telega--model)
+                            (equal token (etaf-telega-model-chat-search model)))
+                   (etaf-telega-model-set-chat-search-results model messages))))
+            (etaf-telega-backend-search-messages-filtered
+             etaf-telega--backend query filter
+             (lambda (messages)
+               (when (and (eq model etaf-telega--model)
+                          (equal token (etaf-telega-model-chat-search model))
+                          (eq filter (etaf-telega-model-chat-filter model)))
+                 (etaf-telega-model-set-chat-search-results model messages))))))))))
 
 (defun etaf-telega-toggle-details ()
   "Show or hide the open conversation's details pane (C-c i)."
@@ -961,8 +1220,11 @@ messages the client has not loaded.  A stale answer is dropped."
 
 (defun etaf-telega--list-menu-select (key)
   "Run the list menu item KEY.
-Commands that remount or close the client run after the menu's own event."
+Commands that close the client run after the menu's own event."
   (pcase key
+    ('saved (etaf-telega-open-saved-messages))
+    ('sort (call-interactively #'etaf-telega-sort))
+    ('folders (call-interactively #'etaf-telega-select-folder))
     ('create (call-interactively #'telega-chat-create))
     ('join (call-interactively #'telega-chat-join-by-link))
     ('help (etaf-telega--show-help))
@@ -974,6 +1236,10 @@ Commands that remount or close the client run after the menu's own event."
   (pcase key
     ('details (etaf-telega-toggle-details))
     ('search (etaf-telega-chat-search))
+    ('filter (call-interactively #'etaf-telega-chat-filter))
+    ('scheduled (etaf-telega-toggle-scheduled))
+    ('topics (call-interactively #'etaf-telega-select-topic))
+    ('poll (call-interactively #'etaf-telega-send-poll))
     ('newest (etaf-telega-jump-newest))
     ('reload (etaf-telega-reload-chat))
     ('help (etaf-telega--show-help))
@@ -982,7 +1248,7 @@ Commands that remount or close the client run after the menu's own event."
 ;;;; Filters
 
 (defun etaf-telega-select-filter (key)
-  "Show the conversations of filter KEY."
+  "Show the conversations of filter or folder KEY."
   (interactive
    (list (intern (completing-read "分组："
                                   (mapcar (lambda (entry) (symbol-name (car entry)))
@@ -990,11 +1256,18 @@ Commands that remount or close the client run after the menu's own event."
                                   nil t))))
   (etaf-telega-model-set-filter (etaf-telega--model) key))
 
+(defun etaf-telega--all-filter-keys (model)
+  "Return ordered list of built-in filter keys plus synced Telegram folders."
+  (append (mapcar #'car etaf-telega-filters)
+          (mapcar (lambda (f) (cons 'folder (plist-get f :id)))
+                  (etaf-telega-model-folders model))))
+
 (defun etaf-telega--step-filter (delta)
   "Show the filter DELTA tabs away, staying at the strip's ends."
-  (let* ((keys (mapcar #'car etaf-telega-filters))
-         (index (or (cl-position (etaf-telega-model-filter (etaf-telega--model))
-                                 keys)
+  (let* ((model (etaf-telega--model))
+         (keys (etaf-telega--all-filter-keys model))
+         (index (or (cl-position (etaf-telega-model-filter model)
+                                 keys :test #'equal)
                     0))
          (next (+ index delta)))
     (when (< -1 next (length keys))
@@ -1042,7 +1315,8 @@ and `etaf-telega-chat-native-keys' call it with their command."
   "Open the content of Telega's message at point like clicking it."
   (telega-msg-open-content (telega-msg-at (point)) t))
 
-(defconst etaf-telega--viewable-kinds '(photo video animation sticker voice audio)
+(defconst etaf-telega--viewable-kinds
+  '(photo video video-note animation sticker voice audio)
   "Message kinds the in-buffer media viewer shows.")
 
 (defun etaf-telega--media-ids ()
@@ -1155,26 +1429,53 @@ a swipe shows the neighbouring filter tab."
           (when (eq direction 'right) (etaf-telega-back))
         (etaf-telega--step-filter (if (eq direction 'left) 1 -1))))))
 
+(defun etaf-telega--message-first-url (message)
+  "Return the first clickable URL in MESSAGE's link preview or entities, or nil."
+  (or (plist-get (plist-get message :link) :url)
+      (cl-loop for ent in (plist-get message :entities)
+               for tp = (plist-get ent :type)
+               when (memq tp '(url text-url))
+               return (or (plist-get ent :url)
+                          (let ((txt (or (plist-get message :text) ""))
+                                (off (plist-get ent :offset))
+                                (len (plist-get ent :length)))
+                            (and (numberp off) (numberp len)
+                                 (<= (+ off len) (length txt))
+                                 (substring txt off (+ off len))))))))
+
 (defun etaf-telega-activate ()
-  "Open the media of the message at point, or start typing elsewhere.
-While the message search is open, activating a result jumps to it in the
-history and closes the search."
+  "Run the primary action of the message under point, or start typing (RET).
+In message search, jumps to the result in full history; on a poll, votes;
+on a hidden spoiler, reveals it; on media, opens the viewer; on a link,
+opens it; elsewhere starts composing."
   (interactive)
   (let* ((model (etaf-telega--model))
          (id (etaf-telega--row-at 'message))
-         (message (and id (cl-find id (etaf-telega-model-messages model)
-                                   :key (lambda (item) (plist-get item :id))
-                                   :test #'equal))))
+         (message (and id (etaf-telega--message-by-id-anywhere model id))))
     (cond
      ((and id (etaf-telega-model-chat-search model)
            (cl-find id (etaf-telega--chat-search-results model)
                     :key (lambda (item) (plist-get item :id))
                     :test #'equal))
+      (when-let* ((cur (etaf-telega-model-selected-id model)))
+        (etaf-telega-model-push-jump model cur))
       ;; Close the search first, so the jump lands in the full history.
       (etaf-telega-chat-search-exit)
       (etaf-telega-show-message id))
-     ((and message (not (memq (plist-get message :kind) '(nil text))))
+     ((and message (plist-get message :poll)
+           (not (plist-get (plist-get message :poll) :closed)))
+      (call-interactively #'etaf-telega-vote-poll))
+     ((and message
+           (cl-some (lambda (e) (eq (plist-get e :type) 'spoiler))
+                    (plist-get message :entities))
+           (not (etaf-telega-model-spoiler-revealed-p model id)))
+      (etaf-telega-toggle-spoiler id))
+     ((and message
+           (memq (plist-get message :kind)
+                 '(photo video video-note animation sticker voice audio file)))
       (etaf-telega-open-media id))
+     ((and message (etaf-telega--message-first-url message))
+      (etaf-telega-open-link (etaf-telega--message-first-url message)))
      (t (etaf-telega-compose)))))
 
 (defun etaf-telega-jump-newest ()
@@ -1199,13 +1500,16 @@ history and closes the search."
     ("C-c C-t" ,#'etaf-telega-schedule-send "定时发送")
     ("C-c C-d" ,#'etaf-telega-clear-draft "清空草稿")
     ("C-c C-a" ,#'etaf-telega-attach "添加附件")
+    ("C-c C-v" ,#'etaf-telega-attach-clipboard "粘贴剪贴板图片")
     ("C-c C-u" ,#'etaf-telega-cancel-upload "取消上传")
     ("RET" ,(lambda () (etaf-telega--compose-return)) "发送或选择候选")
     ("C-n" ,#'etaf-telega-popover-next "下一候选")
     ("C-p" ,#'etaf-telega-popover-previous "上一候选")
     ("C-c C-j" ,#'etaf-telega-popover-select "确认候选")
-    ("C-c C-e" ,#'etaf-telega-open-emoji "选择表情")
-    ("C-c C-p" ,#'etaf-telega-open-stickers "选择贴纸"))
+    ("C-c e" ,#'etaf-telega-open-emoji "选择表情")
+    ("M-e" ,#'etaf-telega-open-emoji "选择表情")
+    ("C-c C-p" ,#'etaf-telega-open-stickers "选择贴纸")
+    ("C-c C-f" ,#'etaf-telega-open-animations "选择动图"))
   "Composer `:keys': sent texts, send options, attachments and popovers.")
 
 (defun etaf-telega--reset-input-history ()
@@ -1356,24 +1660,24 @@ tomorrow when that time has already passed."
 
 (defun etaf-telega-attach-as (kind &optional path)
   "Send the file at PATH as KIND, the composer's paperclip menu action.
-KIND is `photo', `video', `voice' or `document' and decides how Telegram
-treats the file, so a text file can go as a photo and a PNG as a document
-when the sender says so.  PATH defaults to a file read from the minibuffer
-with a prompt for KIND; interactively the kind is read first too.  The
-draft becomes the caption, like `etaf-telega-attach'."
+KIND is `photo', `video', `voice', `document', `clipboard' or `poll'."
   (interactive
    (list (intern (completing-read "附件类型："
                                   (mapcar (lambda (entry)
                                             (symbol-name (car entry)))
                                           etaf-telega--attach-kinds)
                                   nil t))))
-  (unless (assq kind etaf-telega--attach-kinds)
-    (user-error "未知附件类型：%s" kind))
-  (etaf-telega-send-file-as
-   kind (or path
-            (read-file-name
-             (format "发送%s："
-                     (cdr (assq kind etaf-telega--attach-kinds)))))))
+  (pcase kind
+    ('poll (call-interactively #'etaf-telega-send-poll))
+    ('clipboard (etaf-telega-attach-clipboard path))
+    (_
+     (unless (assq kind etaf-telega--attach-kinds)
+       (user-error "未知附件类型：%s" kind))
+     (etaf-telega-send-file-as
+      kind (or path
+               (read-file-name
+                (format "发送%s："
+                        (cdr (assq kind etaf-telega--attach-kinds)))))))))
 
 (defun etaf-telega-send-file-as (kind path)
   "Send the file at PATH as KIND, using the composer draft as its caption.
@@ -1486,23 +1790,78 @@ message is accepted and the pending upload shows in the status line."
                (list :label (format "#%s" tag) :insert (format "#%s " tag)))
              (cl-subseq items 0 (min 12 (length items)))))))
 
+(defconst etaf-telega--emoji-shortcodes
+  '(("thumbsup" . "👍") ("+1" . "👍") ("heart" . "❤️") ("fire" . "🔥")
+    ("joy" . "😂") ("laugh" . "😂") ("wow" . "😮") ("cry" . "😢")
+    ("tada" . "🎉") ("party" . "🎉") ("clap" . "👏") ("pray" . "🙏")
+    ("ok" . "👌") ("thinking" . "🤔") ("100" . "💯") ("eyes" . "👀")
+    ("rocket" . "🚀") ("star" . "⭐") ("check" . "✅") ("warning" . "⚠️")
+    ("coffee" . "☕") ("sparkles" . "✨") ("wave" . "👋") ("smile" . "😊"))
+  "Emoji shortcodes offered when typing `:name' in the composer.")
+
+(defun etaf-telega--popover-command (query)
+  "Offer bot commands matching QUERY."
+  (let* ((model (etaf-telega--model))
+         (cmds (etaf-telega-model-bot-commands model))
+         (needle (downcase (or query "")))
+         (items (cl-remove-if-not
+                 (lambda (c)
+                   (string-prefix-p needle (downcase (or (plist-get c :command) ""))))
+                 cmds)))
+    (if items
+        (etaf-telega--popover-open
+         'command "机器人命令"
+         (mapcar (lambda (c)
+                   (let ((cmd (plist-get c :command))
+                         (desc (or (plist-get c :description) "")))
+                     (list :label (if (string-empty-p desc)
+                                      (format "/%s" cmd)
+                                    (format "/%s — %s" cmd desc))
+                           :insert (format "/%s " cmd))))
+                 (cl-subseq items 0 (min 12 (length items)))))
+      (etaf-telega--popover-close))))
+
+(defun etaf-telega--popover-shortcode (query)
+  "Offer emoji shortcodes matching QUERY."
+  (let* ((needle (downcase (or query "")))
+         (items (cl-remove-if-not
+                 (lambda (pair) (string-search needle (car pair)))
+                 etaf-telega--emoji-shortcodes)))
+    (if items
+        (etaf-telega--popover-open
+         'shortcode "表情简码"
+         (mapcar (lambda (pair)
+                   (list :label (format "%s :%s:" (cdr pair) (car pair))
+                         :insert (cdr pair)))
+                 (cl-subseq items 0 (min 10 (length items)))))
+      (etaf-telega--popover-close))))
+
 (defun etaf-telega--compose-changed (text)
-  "Track composer TEXT and open a completion popover when it asks for one.
-A closing client still ends its active input session, so a missing model
-just drops the update."
+  "Track composer TEXT, emit throttled typing action and update popover."
   (when etaf-telega--model
-    (let ((model etaf-telega--model))
+    (let* ((model etaf-telega--model)
+           (chat (etaf-telega-model-chat model)))
       (etaf-telega-model-set-draft model text)
+      (when (and etaf-telega-send-chat-action chat
+                 (not (string-empty-p (string-trim text)))
+                 (> (- (float-time) etaf-telega--last-typing-at) 4.0))
+        (setq etaf-telega--last-typing-at (float-time))
+        (etaf-telega-backend-chat-action etaf-telega--backend
+                                         (plist-get chat :id) 'typing))
       (cond
-       ((and (etaf-telega-model-chat model)
-             (string-match "@\\([[:alnum:]_]*\\)\\'" text))
+       ((and chat (string-match "\\`/\\([[:alnum:]_]*\\)\\'" text)
+             (etaf-telega-model-bot-commands model))
+        (etaf-telega--popover-command (match-string 1 text)))
+       ((and chat (string-match "@\\([[:alnum:]_]*\\)\\'" text))
         (etaf-telega--popover-mention (match-string 1 text)))
        ((string-match "#\\([[:alnum:]_]*\\)\\'" text)
         (etaf-telega--popover-hashtag (match-string 1 text)))
+       ((string-match ":\\([[:alnum:]_+]+\\)\\'" text)
+        (etaf-telega--popover-shortcode (match-string 1 text)))
        (t (etaf-telega--popover-close))))))
 
 (defun etaf-telega-open-emoji ()
-  "Show the emoji picker over the composer (C-c C-e)."
+  "Show the emoji picker over the composer (C-c e / M-e)."
   (interactive)
   (etaf-telega-compose)
   (etaf-telega--popover-open
@@ -1560,10 +1919,18 @@ QUERY is an emoji or keyword; an empty one asks for trending stickers."
         (pcase (plist-get popover :kind)
           ('sticker
            (etaf-telega--popover-close)
+           (etaf-telega--end-editing)
            (etaf-telega-backend-send-sticker
             etaf-telega--backend
             (plist-get (etaf-telega-model-chat model) :id)
             (plist-get item :sticker)))
+          ('animation
+           (etaf-telega--popover-close)
+           (etaf-telega--end-editing)
+           (etaf-telega-backend-send-animation
+            etaf-telega--backend
+            (plist-get (etaf-telega-model-chat model) :id)
+            (plist-get item :animation)))
           (_
            (let ((text (etaf-telega-model-draft model))
                  (insert (plist-get item :insert)))
@@ -1572,6 +1939,10 @@ QUERY is an emoji or keyword; an empty one asks for trending stickers."
               (pcase (plist-get popover :kind)
                 ((or 'mention 'hashtag)
                  (replace-regexp-in-string "[@#][[:alnum:]_]*\\'" insert text))
+                ('command
+                 (replace-regexp-in-string "\\`/[[:alnum:]_]*\\'" insert text))
+                ('shortcode
+                 (replace-regexp-in-string ":[[:alnum:]_+]+\\'" insert text))
                 (_ (concat text insert)))))))))))
 
 (defun etaf-telega--popover-choose (item)
@@ -1591,18 +1962,22 @@ QUERY is an emoji or keyword; an empty one asks for trending stickers."
 (defun etaf-telega-compose ()
   "Start typing in the composer."
   (interactive)
-  (unless (etaf-telega-model-chat (etaf-telega--model))
-    (user-error "先选择一个对话"))
-  (etaf-telega--reset-input-history)
-  (let ((runtime (etaf-telega--runtime etaf-telega--buffer)))
-    (etaf-telega--goto-ref etaf-telega--buffer 'telega-composer)
-    (etaf-text-input-begin runtime 'telega-composer)))
+  (let* ((model (etaf-telega--model))
+         (chat (etaf-telega-model-chat model)))
+    (unless chat
+      (user-error "先选择一个对话"))
+    (unless (etaf-telega--can-post-p chat)
+      (user-error "%s" (etaf-telega--no-post-text chat)))
+    (etaf-telega--reset-input-history)
+    (let ((runtime (etaf-telega--runtime etaf-telega--buffer)))
+      (etaf-telega--goto-ref etaf-telega--buffer 'telega-composer)
+      (etaf-text-input-begin runtime 'telega-composer))))
 
 (defun etaf-telega--message-at-point ()
   "Return the message under point or signal a user error."
   (let* ((model (etaf-telega--model))
          (id (or (etaf-telega--row-at 'message) (etaf-telega-model-selected-id model))))
-    (or (and id (etaf-telega-model-message-by-id model id))
+    (or (and id (etaf-telega--message-by-id-anywhere model id))
         (user-error "先把光标移到一条消息上"))))
 
 (defun etaf-telega-reply ()
@@ -1671,7 +2046,13 @@ stays until the backend accepts it, so a failure keeps the text for retry."
     (unless (string-empty-p (string-trim text))
       (etaf-telega--reset-input-history)
       (setq etaf-telega--submitted-text text)
-      (let ((options (etaf-telega-model-send-options model)))
+      (let* ((base-options (etaf-telega-model-send-options model))
+             (topic (etaf-telega-model-topic model))
+             (thread (etaf-telega-model-thread model))
+             (options (append base-options
+                              (when topic (list :topic-id (plist-get topic :id)))
+                              (when thread
+                                (list :thread-id (plist-get (plist-get thread :root) :id))))))
         (pcase (plist-get compose :kind)
           ('reply (etaf-telega-backend-send etaf-telega--backend text
                                             (plist-get compose :target) options))
@@ -1685,7 +2066,7 @@ stays until the backend accepts it, so a failure keeps the text for retry."
   (etaf-telega-model-set-send-option model 'silent nil)
   (etaf-telega-model-set-send-option model 'no-preview nil)
   (etaf-telega-model-set-send-option model 'at nil)
-  (etaf-telega-model-set-send-option model 'markdown nil))
+  (etaf-telega-model-set-send-option model 'markdown (and etaf-telega-markdown-default t)))
 
 (defun etaf-telega--keep-draft (text)
   "Keep TEXT as the draft after leaving the composer.
@@ -1714,18 +2095,26 @@ Leaving an edit restores the draft captured before editing."
     (etaf-telega-backend-select etaf-telega--backend (plist-get chat :id))))
 
 (defun etaf-telega-back ()
-  "Leave the chat for the conversation list, keeping its conversation at point."
+  "Leave active chat subviews first, then leave the chat for the list."
   (interactive)
   (let ((model (etaf-telega--model)))
     (when (etaf-text-input-active-p (etaf-telega--runtime etaf-telega--buffer))
       (etaf-text-input-end t))
-    (etaf-telega--save-current-draft)
-    (etaf-telega--show-screen 'root)
-    (or (and (etaf-telega-model-cursor model)
-             (etaf-telega--focus-ref etaf-telega--buffer
-                                     (etaf-telega--ref 'chat
-                                                       (etaf-telega-model-cursor model))))
-        (with-current-buffer etaf-telega--buffer (goto-char (point-min))))))
+    (cond
+     ((etaf-telega-model-thread model)
+      (etaf-telega-close-thread))
+     ((etaf-telega-model-scheduled model)
+      (etaf-telega-model-set-scheduled model nil))
+     ((etaf-telega-model-chat-search model)
+      (etaf-telega-chat-search-exit))
+     (t
+      (etaf-telega--save-current-draft)
+      (etaf-telega--show-screen 'root)
+      (or (and (etaf-telega-model-cursor model)
+               (etaf-telega--focus-ref etaf-telega--buffer
+                                       (etaf-telega--ref 'chat
+                                                         (etaf-telega-model-cursor model))))
+          (with-current-buffer etaf-telega--buffer (goto-char (point-min))))))))
 
 ;;;; Information, theme and lifecycle
 
@@ -1745,10 +2134,18 @@ palette switch also repaints the window area around the View."
           :status (and model (etaf-telega-model-status model))
           :chats (length (and model (etaf-telega-model-chats model)))
           :filter (and model (etaf-telega-model-filter model))
+          :folders (length (and model (etaf-telega-model-folders model)))
+          :sort (and model (etaf-telega-model-sort model))
           :cursor (and model (etaf-telega-model-cursor model))
           :chat (plist-get chat :id)
           :messages (length (and model (etaf-telega-model-messages model)))
           :selected (and model (etaf-telega-model-selected-id model))
+          :marks (length (and model (etaf-telega-model-marks model)))
+          :pinned (length (and model (etaf-telega-model-pinned-messages model)))
+          :topic (plist-get (and model (etaf-telega-model-topic model)) :id)
+          :thread (plist-get (plist-get (and model (etaf-telega-model-thread model)) :root) :id)
+          :scheduled (and model (etaf-telega-model-scheduled model) t)
+          :chat-filter (and model (etaf-telega-model-chat-filter model))
           :compose (plist-get (and model (etaf-telega-model-compose model)) :kind)
           :draft (and model (etaf-telega-model-draft model))
           :history-end etaf-telega--history-end
@@ -1757,34 +2154,26 @@ palette switch also repaints the window area around the View."
                        (etaf-telega-model-search model))
           :chat-search (and model (etaf-telega-model-chat-search model))
           :details (and model (etaf-telega-model-details model))
+          :details-tab (and model (etaf-telega-model-details-tab model))
           :editing (and (etaf-text-input-active-p
                          (etaf-telega--runtime etaf-telega--buffer))
                         t))))
 
 (defun etaf-telega-toggle-theme ()
   "Cycle the client through the dark, light and native palettes.
-The choice is written to the client's mode cell, which is also what a panel's
-title-bar switch writes, so both stay one state."
+Updates the reactive mode and canvas generation cells in place without
+unmounting the runtime or disconnecting the live backend."
   (interactive)
   (let ((mode (pcase (etaf-telega--theme-name)
                 ('dark 'light)
                 ('light 'native)
                 (_ 'dark))))
-    (etaf-set-value etaf-telega--theme-mode mode)
-    ;; Keep the next client and the customization UI on the same choice.
-    (setq etaf-telega-theme mode))
-  (etaf-set-value etaf-telega--canvas-version
-                  (1+ (etaf-value etaf-telega--canvas-version)))
-  ;; A View mounted by a host repaints from the version cell alone.  The
-  ;; client's own buffer also owns the window area around the View, and those
-  ;; colors come from `etaf-app-open', so that buffer re-mounts.
-  (when-let* ((model etaf-telega--model)
-              (buffer (and (buffer-live-p etaf-telega--buffer) etaf-telega--buffer))
-              ((equal (buffer-name buffer) etaf-telega-buffer-name)))
-    (with-current-buffer buffer
-      (let ((point (point)))
-        (etaf-mount buffer (etaf-view (etaf-telega-app :model model)))
-        (goto-char (min point (point-max))))))
+    (etaf-batch
+      (etaf-set-value etaf-telega--theme-mode mode)
+      ;; Keep the next client and the customization UI on the same choice.
+      (setq etaf-telega-theme mode)
+      (etaf-set-value etaf-telega--canvas-version
+                      (1+ (etaf-value etaf-telega--canvas-version)))))
   (message "etaf-telega 主题：%s" (etaf-telega--theme-name)))
 
 ;;;###autoload
@@ -1792,18 +2181,39 @@ title-bar switch writes, so both stay one state."
   "Create a client session without mounting it.
 The session owns the model and one backend; no request is sent until its View
 is mounted by `etaf-telega-open' or a host."
-  (let ((model (etaf-telega-model)))
-    (list :model (plist-put model :backend
-                            (funcall etaf-telega-backend-create-function)))))
+  (let* ((model (etaf-telega-model))
+         (backend (funcall etaf-telega-backend-create-function)))
+    (plist-put model :backend backend)
+    (list :model model :backend backend)))
 
 ;;;###autoload
-(defun etaf-telega-view (session)
+(defun etaf-telega-view (&optional session)
   "Return SESSION's View for mounting in a host of your own.
-The View lays out for the region it is given, so a desktop window or a
-floating panel gets the list beside the chat at its own width.  Mounting
-adopts the host buffer: the client's commands and keys find the session
-there, and unmounting stops the backend."
-  (etaf-view (etaf-telega-app :model (plist-get session :model))))
+When SESSION is nil, a fresh session is created.  The View lays out for
+the region it is given, so a desktop window or a floating panel gets the
+list beside the chat at its own width."
+  (let ((session (or session (etaf-telega-create))))
+    (etaf-view (etaf-telega-app :model (plist-get session :model)))))
+
+(defun etaf-telega-session (&optional buffer)
+  "Return the active session plist for BUFFER or the open Telegram client."
+  (let* ((buf (or buffer etaf-telega--buffer (current-buffer)))
+         (model (or (and (buffer-live-p buf) (etaf-app-state buf))
+                    etaf-telega--model)))
+    (when model
+      (list :model model
+            :backend (plist-get model :backend)
+            :buffer (and (buffer-live-p buf) buf)))))
+
+(defun etaf-telega-close-session (session)
+  "Release SESSION and stop its backend without killing unrelated buffers."
+  (let* ((model (plist-get session :model))
+         (backend (or (plist-get session :backend)
+                      (and model (plist-get model :backend)))))
+    (if (and model (eq model etaf-telega--model))
+        (etaf-telega--dispose)
+      (when backend
+        (etaf-telega-backend-stop backend)))))
 
 (defun etaf-telega--adopt (model)
   "Adopt the buffer that mounted MODEL's View and start the client there."
@@ -1837,6 +2247,10 @@ there, and unmounting stops the backend."
            (buffer (etaf-app-open etaf-telega-buffer-name
                                   (etaf-telega-view session)
                                   :state (plist-get session :model)
+                                  :mode-line t
+                                  :meta (list :app 'etaf-telega
+                                              :kind 'application
+                                              :title "Telegram")
                                   ;; The View paints its own surfaces; the
                                   ;; canvas colors show in the rows and columns
                                   ;; it leaves.

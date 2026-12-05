@@ -32,25 +32,23 @@
 ;; Telega's own commands on the conversation or message under point.
 ;;
 ;; Keys are ETAF Host keys of the pane holding point: the list, the chat or
-;; the details pane, after the keys every pane shares (j, Q and C-c C-u).
-;; Opening or leaving a conversation moves point into the screen's pane, and
-;; in a split layout moving point into the other pane switches the screen.
-;; Tab and the arrows reach every control through ETAF focus; the
-;; conversation list is one Tab stop roved with the arrows, and RET on a
-;; conversation carries focus into its composer while q brings it back.  ? opens
-;; read-only searchable help inside this buffer; the chat app bar's help button
-;; and the menus' 键盘快捷键 item open the same modal. Escape leaves search
-;; editing first, then closes help; an outside click also closes it and restores
-;; focus. Reading commands keep point and focus on the selected row; header
-;; controls and help preserve the message selection, while the composer clears
-;; it. No help buffer or window is created. M-x etaf-palette remains the
-;; separate command-execution surface.
+;; the details pane, after the keys every pane shares (T, j, C-c g s, Q and
+;; C-c C-u).  Standard semantic action slots (`:refresh', `:theme', `:search',
+;; `:close') are honored alongside `etaf-telega-keys' and global
+;; `etaf-key-app-overrides'.  Direct region keys jump immediately between the
+;; conversation list (`w'), message history (`t'), details pane (`r') and
+;; composer (`b'); `1'..`9' activates visible chats/details actions or opens
+;; Layer 3 inline actions on messages.  A reactive `etaf-key-hint-bar' footer
+;; stays pinned at the bottom.  `C-c C-e' stays reserved for `etaf-ext'; the
+;; emoji picker is on `C-c e' (and `M-e' or `:shortcode' inside the composer).
+;; ? opens read-only searchable help inside this buffer; M-x etaf-palette
+;; remains the separate command-execution surface.
 ;;
 ;; Function: etaf-telega-doctor ()
 ;; Return capability facts for using the Telegram client.  The shape matches
 ;; `etaf-install-doctor': :required and :optional lists of
-;; (LABEL AVAILABLE REMEDY).  `telega` comes from MELPA and `telega-server`
-;; is a compiled binary; both are checked, neither is installed here.
+;; (LABEL AVAILABLE REMEDY).  Checks both `telega' package and `telega-server'
+;; (either on `exec-path' or under `telega-directory').
 ;; Function: etaf-telega-login ()
 ;; Open Telega so its own authorization flow can ask for the phone number and
 ;; code, then reuse that session here.
@@ -61,12 +59,9 @@
 ;;
 ;; Function: etaf-telega-open ()
 ;;;###autoload (autoload 'etaf-telega-open "etaf-telega" nil t)
-;; Open the client as an ETAF application in its own buffer, show the
-;; conversation list and return the buffer.  The client fills its window
-;; without a mode line, and running this again shows the open client.
-;; Starting uses the configured backend; the Telega backend starts Telega's
-;; server without displaying Telega's own buffers and never touches the saved
-;; account.
+;; Open the client as an ETAF application in its own buffer, preserving the
+;; mode line (`:mode-line t') and registering Runtime `:meta' for `etaf-telega'.
+;; Starting uses the configured backend without displaying Telega's own buffers.
 ;; Function: etaf-telega-create ()
 ;;;###autoload (autoload 'etaf-telega-create "etaf-telega" nil t)
 ;; Create a client session without mounting it.
@@ -74,15 +69,16 @@
 ;; View is mounted by `etaf-telega-open' or by a host of your own.  Every host
 ;; gets its own session, and one TDLib data directory still serves one client.
 ;;
-;; Function: etaf-telega-view (session)
+;; Function: etaf-telega-view (&optional session)
 ;;;###autoload (autoload 'etaf-telega-view "etaf-telega" nil t)
-;; Return SESSION's View for mounting in a host of your own.
-;; The View lays out for the region it is given, so a desktop window or a
-;; floating panel shows the list beside the chat at its own width.  Mounting
-;; adopts the host buffer: the client's commands and keys act on SESSION there,
-;; and the palette switch repaints that View without re-mounting the host's
-;; buffer.  Unmounting stops the backend and forgets the buffer; the session's
-;; model keeps its state, so a host that mounts it again resumes the client.
+;; Return SESSION's View for mounting in a host of your own; creates a fresh
+;; session when SESSION is nil.  The View lays out for the region it is given,
+;; adopts the host buffer on mount and repaints reactively on theme changes.
+;; Function: etaf-telega-session (&optional buffer)
+;; Return the active session plist (`:model', `:backend', `:buffer') for BUFFER
+;; or the open Telegram client.
+;; Function: etaf-telega-close-session (session)
+;; Release SESSION and stop its backend without killing unrelated buffers.
 ;;
 ;; Function: etaf-telega-close ()
 ;;;###autoload (autoload 'etaf-telega-close "etaf-telega" nil t)
@@ -230,11 +226,93 @@
 ;; state is dropped too, so the composer never keeps reporting an upload
 ;; that will not finish.
 ;; Function: etaf-telega-open-emoji ()
-;; Show the emoji picker over the composer (C-c C-e); RET inserts the
+;; Show the emoji picker over the composer (C-c e / M-e); RET inserts the
 ;; selected emoji at the end of the draft.
 ;; Function: etaf-telega-open-stickers (query)
 ;; Show the sticker picker over the composer (C-c C-p); QUERY is an emoji or
-;; keyword.  RET sends the selected sticker.
+;; keyword (empty shows recent/favorite stickers).  RET sends the selected sticker.
+;; Function: etaf-telega-open-animations ()
+;; Show the saved animations/GIFs picker over the composer (C-c C-f).
+;; Function: etaf-telega-attach-clipboard (&optional path)
+;; Paste an image from the system clipboard (or PATH) and send it as a photo (C-c C-v).
+;; Function: etaf-telega-open-link (url)
+;; Open URL; Telegram `t.me/' and `tg://' links navigate inside `etaf-telega'.
+;; Function: etaf-telega-refresh ()
+;; Refresh the conversation list and request additional chats (`:refresh' / g).
+;; Function: etaf-telega-load-more-chats (&optional limit)
+;; Load LIMIT more conversations from the backend (M-> on the list).
+;; Function: etaf-telega-sort (key &optional invert)
+;; Sort the conversation list by KEY (`default', `unread', `title', `members') (\\).
+;; Function: etaf-telega-select-folder (key)
+;; Switch the conversation list to built-in filter or Telegram folder KEY (F).
+;; Function: etaf-telega-open-saved-messages ()
+;; Open Saved Messages (C-c g s).
+;; Function: etaf-telega-next-important-chat ()
+;; Move to the next unmuted unread or mention chat (C-c g i).
+;; Function: etaf-telega-next-mention-chat ()
+;; Move to the next chat with unread mentions (C-c g m / C-c g @).
+;; Function: etaf-telega-next-reaction-chat ()
+;; Move to the next chat with unread reactions (C-c g !).
+;; Function: etaf-telega-chat-toggle-pin (&optional chat-id)
+;; Toggle pinned state on CHAT-ID or the chat under point (P / ^).
+;; Function: etaf-telega-chat-toggle-muted (&optional chat-id)
+;; Toggle muted state on CHAT-ID or the chat under point (M).
+;; Function: etaf-telega-chat-toggle-archive (&optional chat-id)
+;; Toggle archived state on CHAT-ID or the chat under point (A).
+;; Function: etaf-telega-chat-toggle-read (&optional chat-id)
+;; Toggle read/unread mark on CHAT-ID or the chat under point (M-r).
+;; Function: etaf-telega-chat-actions ()
+;; Open Layer 3 inline action strip for the chat or message row under point (. / C-c C-o).
+;; Function: etaf-telega-copy-message (&optional message-id)
+;; Copy MESSAGE-ID, marked messages, or the message under point (c).
+;; Function: etaf-telega-copy-link (&optional message-id)
+;; Copy shareable link of MESSAGE-ID or the message under point (l).
+;; Function: etaf-telega-forward (&optional to-chat-id send-copy)
+;; Forward marked messages or the message under point to TO-CHAT-ID (f).
+;; Function: etaf-telega-delete-message (&optional revoke no-confirm)
+;; Delete marked messages or the message under point (d / DEL).
+;; Function: etaf-telega-pin-message (&optional message-id silent)
+;; Toggle pin state on MESSAGE-ID or the message under point (^).
+;; Function: etaf-telega-save-media (&optional message-id dest)
+;; Save media file of MESSAGE-ID or message under point to DEST (s).
+;; Function: etaf-telega-translate-message (&optional message-id language)
+;; Toggle inline translation for MESSAGE-ID or the message under point (M-t).
+;; Function: etaf-telega-toggle-mark (&optional message-id)
+;; Toggle multi-select mark on MESSAGE-ID or the message under point (m).
+;; Function: etaf-telega-clear-marks ()
+;; Clear all marked messages in the open conversation (U).
+;; Function: etaf-telega-toggle-spoiler (&optional message-id)
+;; Reveal or hide spoiler spans in MESSAGE-ID or the message under point (S).
+;; Function: etaf-telega-jump-back ()
+;; Return to the previous message location before the last jump (C-c g x).
+;; Function: etaf-telega-cycle-pinned ()
+;; Jump to the current pinned message and cycle to the next pinned one.
+;; Function: etaf-telega-vote-poll (message-id option-ids)
+;; Vote OPTION-IDS (0-based list, or nil to retract) on poll MESSAGE-ID.
+;; Function: etaf-telega-stop-poll (&optional message-id)
+;; Close the open poll on MESSAGE-ID or the message under point.
+;; Function: etaf-telega-send-poll (question options &optional anonymous multiple)
+;; Create and send a poll with QUESTION and OPTIONS to the open chat.
+;; Function: etaf-telega-press-markup (message-id button)
+;; Activate inline or reply keyboard BUTTON on MESSAGE-ID.
+;; Function: etaf-telega-open-thread (&optional message-id)
+;; Open the comment thread of MESSAGE-ID or the message under point (C).
+;; Function: etaf-telega-close-thread ()
+;; Close the open comment thread and return to the main chat history.
+;; Function: etaf-telega-select-topic (topic-id)
+;; Switch the open forum chat to TOPIC-ID, or nil for all topics (C-c T).
+;; Function: etaf-telega-toggle-scheduled ()
+;; Toggle scheduled messages view for the open conversation (C-c S).
+;; Function: etaf-telega-chat-filter (filter)
+;; Filter the open conversation by media type FILTER (C-c /).
+;; Function: etaf-telega-open-details ()
+;; Ensure the chat details pane is open and focus it (`r' when closed).
+;; Function: etaf-telega-select-details-tab (tab)
+;; Select details pane TAB (`overview', `media', `files', `links', `members').
+;; Function: etaf-telega-next-details-tab ()
+;; Switch to the next tab in the details pane (]).
+;; Function: etaf-telega-previous-details-tab ()
+;; Switch to the previous tab in the details pane ([).
 ;; Function: etaf-telega-popover-next ()
 ;; Move the composer popover's selection down (C-n).
 ;; Function: etaf-telega-popover-previous ()
@@ -283,14 +361,20 @@
 ;; Variable: etaf-telega-split-columns
 ;; Narrowest window width, in columns, that shows the conversation list
 ;; beside the open chat; narrower windows show one screen at a time.
+;; Variable: etaf-telega-keys
+;; User key overrides applied on top of default bindings (`(KEY-OR-SLOT . CMD)').
+;; Variable: etaf-telega-translate-language
+;; Target ISO 639-1 language code for inline message translation (M-t).
+;; Variable: etaf-telega-send-chat-action
+;; When non-nil, send throttled typing indicators while editing the composer.
+;; Variable: etaf-telega-markdown-default
+;; When non-nil, enable Markdown parsing by default for outgoing messages.
 ;; Variable: etaf-telega-root-native-keys
 ;; Alist of (KEY . COMMAND) on the conversation list that run Telega's chat
-;; commands on the conversation under point.  The list reads it when it
-;; renders, so set it before opening the client.
+;; commands on the conversation under point.
 ;; Variable: etaf-telega-chat-native-keys
 ;; Alist of (KEY . COMMAND) on a conversation that run Telega's message
-;; commands on the message under point.  The chat reads it when it renders,
-;; so set it before opening the client.
+;; commands on the message under point.
 ;;
 ;; Variable: etaf-telega-backend-create-function
 ;; Return a fresh backend for `etaf-telega-open'.  Bind it to a fake backend
@@ -362,15 +446,59 @@
 ;; Function: etaf-telega-backend-ensure-chat (backend id)
 ;; Make conversation ID available to open; a backend with a private-chat
 ;; model, such as Telega, creates a contact's missing chat.
+;; Function: etaf-telega-backend-load-chats (backend &optional limit)
+;; Request additional chats from BACKEND up to LIMIT.
+;; Function: etaf-telega-backend-chat-action (backend chat-id op &optional value)
+;; Run first-class chat operation OP on CHAT-ID through BACKEND.
+;; Function: etaf-telega-backend-search-public-chats (backend query callback)
+;; Search public chats matching QUERY; pass projections to CALLBACK.
+;; Function: etaf-telega-backend-search-global-messages (backend query callback)
+;; Search messages matching QUERY across all chats.
+;; Function: etaf-telega-backend-search-messages-filtered (backend query filter callback)
+;; Search the selected chat for QUERY constrained by media FILTER.
+;; Function: etaf-telega-backend-pinned-messages (backend chat-id callback)
+;; Report CHAT-ID's pinned messages (projections, newest first) to CALLBACK.
+;; Function: etaf-telega-backend-forward (backend from-chat-id message-ids to-chat-id &optional send-copy)
+;; Forward MESSAGE-IDS from FROM-CHAT-ID to TO-CHAT-ID through BACKEND.
+;; Function: etaf-telega-backend-delete (backend chat-id message-ids &optional revoke)
+;; Delete MESSAGE-IDS in CHAT-ID through BACKEND.
+;; Function: etaf-telega-backend-pin (backend chat-id message-id unpin-p &optional silent)
+;; Pin or unpin MESSAGE-ID in CHAT-ID through BACKEND.
+;; Function: etaf-telega-backend-message-link (backend chat-id message-id callback)
+;; Resolve MESSAGE-ID's shareable link in CHAT-ID and pass it to CALLBACK.
+;; Function: etaf-telega-backend-translate (backend chat-id message-id language callback)
+;; Translate MESSAGE-ID in CHAT-ID to LANGUAGE and pass the text to CALLBACK.
+;; Function: etaf-telega-backend-vote-poll (backend chat-id message-id option-ids)
+;; Submit OPTION-IDS (0-based list, or nil to retract) on a poll.
+;; Function: etaf-telega-backend-stop-poll (backend chat-id message-id)
+;; Close the poll in MESSAGE-ID of CHAT-ID.
+;; Function: etaf-telega-backend-send-poll (backend chat-id question options &optional opts)
+;; Send a poll with QUESTION and OPTIONS strings to CHAT-ID.
+;; Function: etaf-telega-backend-callback-query (backend chat-id message-id data callback)
+;; Send inline keyboard callback DATA for MESSAGE-ID and pass answer to CALLBACK.
+;; Function: etaf-telega-backend-thread (backend chat-id message-id callback)
+;; Load comment thread around MESSAGE-ID in CHAT-ID.
+;; Function: etaf-telega-backend-topics (backend chat-id callback)
+;; Load forum topics of CHAT-ID; CALLBACK receives topic plists.
+;; Function: etaf-telega-backend-topic-history (backend chat-id topic-id &key before limit callback)
+;; Load messages in CHAT-ID's TOPIC-ID older than BEFORE.
+;; Function: etaf-telega-backend-scheduled (backend chat-id callback)
+;; Load scheduled messages of CHAT-ID; CALLBACK receives message projections.
+;; Function: etaf-telega-backend-saved-animations (backend callback)
+;; Load saved animations/GIFs; CALLBACK receives animation plists.
+;; Function: etaf-telega-backend-send-animation (backend chat-id animation)
+;; Send saved ANIMATION to CHAT-ID through BACKEND.
+;; Function: etaf-telega-backend-bot-commands (backend chat-id callback)
+;; Load bot commands available in CHAT-ID.
+;; Function: etaf-telega-backend-saved-chat-id (backend)
+;; Return the Saved Messages chat id for BACKEND, or nil.
+;; Function: etaf-telega-backend-open-link (backend url callback)
+;; Resolve Telegram link URL (`t.me/...') and pass resolution plist to CALLBACK.
 ;;
-;; Function: etaf-telega-backend-fake-create (&key chats histories responder dormant members stickers)
-;; Return an offline backend seeded with CHATS and HISTORIES (a hash table
-;; from chat id to message plists, newest first).  DORMANT holds conversations
-;; the initial list does not carry; searching finds them like a server-side
-;; search does.  MEMBERS and STICKERS seed the composer popovers' completion
-;; sources.  RESPONDER, when non-nil, is called with (BACKEND TEXT) after
-;; each send so a caller can acknowledge through
-;; `etaf-telega-backend-fake-complete'.
+;; Function: etaf-telega-backend-fake-create (&key chats histories responder dormant members stickers folders topics pub-chats animations bot-cmds scheduled threads)
+;; Return an offline backend seeded with CHATS, HISTORIES and optional
+;; extended data (DORMANT, MEMBERS, STICKERS, FOLDERS, TOPICS, PUB-CHATS,
+;; ANIMATIONS, BOT-CMDS, SCHEDULED, THREADS).
 ;; Function: etaf-telega-backend-fake-sent (backend)
 ;; Return, newest first, the texts BACKEND accepted but has not confirmed.
 ;; Function: etaf-telega-backend-fake-sends (backend)
@@ -403,6 +531,20 @@
 ;; Store MESSAGE in the selected chat and report it as changed elsewhere.
 ;; Function: etaf-telega-backend-fake-remove (backend id)
 ;; Remove message ID from the selected chat and report the deletion.
+;; Function: etaf-telega-backend-fake-forwards (backend)
+;; Return recorded forward requests from fake BACKEND.
+;; Function: etaf-telega-backend-fake-deletes (backend)
+;; Return recorded delete requests from fake BACKEND.
+;; Function: etaf-telega-backend-fake-chat-ops (backend)
+;; Return recorded chat operations from fake BACKEND.
+;; Function: etaf-telega-backend-fake-poll-votes (backend)
+;; Return recorded poll vote requests from fake BACKEND.
+;; Function: etaf-telega-backend-fake-cb-queries (backend)
+;; Return recorded inline keyboard callback queries from fake BACKEND.
+;; Function: etaf-telega-backend-fake-trigger-action (backend chat-id label)
+;; Simulate typing/uploading action LABEL for CHAT-ID on fake BACKEND.
+;; Function: etaf-telega-backend-fake-mark-outbox-read (backend chat-id up-to-id)
+;; Simulate outbox read receipt up to UP-TO-ID for CHAT-ID on fake BACKEND.
 
 ;;; Code:
 
@@ -428,8 +570,25 @@
       (add-to-list 'load-path lisp-dir))))
 (require 'etaf-media)
 (require 'etaf-telega-account)
-(require 'etaf-telega-app)
 (require 'etaf-telega-backend)
+(require 'etaf-telega-backend-ext)
+(require 'etaf-telega-actions)
+(require 'etaf-telega-rich)
+(require 'etaf-telega-app)
+
+(defun etaf-telega--find-server ()
+  "Return the `telega-server' path on `exec-path' or in `telega-directory'."
+  (let* ((cmd (or (and (boundp 'telega-server-command)
+                       (stringp telega-server-command)
+                       telega-server-command)
+                  "telega-server"))
+         (dir (or (and (boundp 'telega-directory)
+                       (stringp telega-directory)
+                       telega-directory)
+                  "~/.telega"))
+         (local (expand-file-name "telega-server" dir)))
+    (or (executable-find cmd)
+        (and (file-executable-p local) local))))
 
 (defun etaf-telega-doctor ()
   "Return capability facts for the Telegram client.
@@ -438,9 +597,10 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
   (list :required
         (list (list "telega package" (and (locate-library "telega") t)
                     "Install Telega from MELPA; the installer registers MELPA, then run M-x package-install telega.")
-              (list "telega-server" (and (executable-find "telega-server") t)
+              (list "telega-server" (and (etaf-telega--find-server) t)
                     (concat "Install TDLib, then run M-x telega-server-build or build "
-                            "Telega's server manually; put telega-server on exec-path. "
+                            "Telega's server manually; put telega-server on exec-path "
+                            "or under ~/.telega/telega-server. "
                             "See https://github.com/zevlg/telega.el#installation.")))
         :optional nil))
 
@@ -449,13 +609,16 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
 (with-eval-after-load 'etaf
   (etaf-app-register 'etaf-telega
     :title "Telegram"
+    :description "Telegram 客户端（复用 Telega 的 TDLib 后端）"
     :icon "G"
     :category 'communication
     :feature 'etaf-telega
     :open 'etaf-telega-open
     :doctor 'etaf-telega-doctor
     :hosts '(buffer desktop panel)
-    :session '(:create etaf-telega-create :view etaf-telega-view)
+    :session '(:create etaf-telega-create
+               :view etaf-telega-view
+               :close etaf-telega-close-session)
     :window '(:width 1120 :height 30 :min-width 480 :min-height 14)
     :panel '(:width 110 :height 34 :fill-height t
              :at frame-center :stack nil :resizable t :draggable t)))

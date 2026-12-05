@@ -58,6 +58,26 @@
         :send-markdown (etaf-ref nil :name 'etaf-telega-send-markdown)
         :upload (etaf-ref nil :name 'etaf-telega-upload)
         :popover (etaf-ref nil :name 'etaf-telega-popover)
+        :folders (etaf-ref nil :name 'etaf-telega-folders)
+        :sort (etaf-ref 'default :name 'etaf-telega-sort)
+        :sort-invert (etaf-ref nil :name 'etaf-telega-sort-invert)
+        :actions (etaf-ref nil :name 'etaf-telega-actions)
+        :search-messages (etaf-ref nil :name 'etaf-telega-search-messages)
+        :chat-filter (etaf-ref 'all :name 'etaf-telega-chat-filter)
+        :pinned-messages (etaf-ref nil :name 'etaf-telega-pinned-messages)
+        :pinned-index (etaf-ref 0 :name 'etaf-telega-pinned-index)
+        :topics (etaf-ref nil :name 'etaf-telega-topics)
+        :topic (etaf-ref nil :name 'etaf-telega-topic)
+        :thread (etaf-ref nil :name 'etaf-telega-thread)
+        :scheduled (etaf-ref nil :name 'etaf-telega-scheduled)
+        :marks (etaf-ref nil :name 'etaf-telega-marks)
+        :revealed-spoilers (etaf-ref nil :name 'etaf-telega-revealed-spoilers)
+        :translations (etaf-ref nil :name 'etaf-telega-translations)
+        :details-tab (etaf-ref 'overview :name 'etaf-telega-details-tab)
+        :details-members (etaf-ref nil :name 'etaf-telega-details-members)
+        :details-items (etaf-ref nil :name 'etaf-telega-details-items)
+        :jump-stack (etaf-ref nil :name 'etaf-telega-jump-stack)
+        :bot-commands (etaf-ref nil :name 'etaf-telega-bot-commands)
         :last-unmuted-unread nil))
 
 (defun etaf-telega-model-screen (model)
@@ -136,7 +156,9 @@
         (top nil)
         (prev-unmuted (plist-get model :last-unmuted-unread)))
     (dolist (chat chats)
-      (let ((count (or (plist-get chat :unread) 0)))
+      (let* ((raw-count (or (plist-get chat :unread) 0))
+             (count (if (and (<= raw-count 0) (plist-get chat :marked-unread))
+                        1 raw-count)))
         (when (and (> count 0) (not (plist-get chat :archived)))
           (setq total (+ total count))
           (unless (plist-get chat :muted)
@@ -210,12 +232,31 @@ conversation when it is still present and falls back to the newest one."
 
 (defun etaf-telega-model-select (model chat)
   "Select CHAT in MODEL.
-The loaded history, the message selection and any compose
-state clear until the backend reports the chat's messages."
-  (setf (etaf-value (plist-get model :chat)) chat
-        (etaf-value (plist-get model :messages)) nil
-        (etaf-value (plist-get model :selected)) nil
-        (etaf-value (plist-get model :compose)) nil))
+The loaded history, message selection, compose state and chat-scoped
+overlays clear until the backend reports the chat's messages."
+  (etaf-batch
+    (setf (etaf-value (plist-get model :chat)) chat
+          (etaf-value (plist-get model :messages)) nil
+          (etaf-value (plist-get model :selected)) nil
+          (etaf-value (plist-get model :compose)) nil
+          (etaf-value (plist-get model :marks)) nil
+          (etaf-value (plist-get model :pinned-messages)) nil
+          (etaf-value (plist-get model :pinned-index)) 0
+          (etaf-value (plist-get model :topics)) nil
+          (etaf-value (plist-get model :topic)) nil
+          (etaf-value (plist-get model :thread)) nil
+          (etaf-value (plist-get model :scheduled)) nil
+          (etaf-value (plist-get model :chat-filter)) 'all
+          (etaf-value (plist-get model :jump-stack)) nil
+          (etaf-value (plist-get model :bot-commands)) nil
+          (etaf-value (plist-get model :details-tab)) 'overview
+          (etaf-value (plist-get model :details-members)) nil
+          (etaf-value (plist-get model :details-items)) nil)))
+
+(defun etaf-telega-model-reset-messages (model messages)
+  "Replace MODEL's loaded history directly with MESSAGES, oldest first."
+  (setf (etaf-value (plist-get model :messages))
+        (etaf-telega--merge-messages nil messages)))
 
 (defun etaf-telega--merge-messages (old new)
   "Return OLD and NEW merged by message id, oldest first.
@@ -279,12 +320,23 @@ confirmation delivered twice still shows once."
 
 (defun etaf-telega-model-replace-message (model message)
   "Replace MODEL's message with MESSAGE's id."
-  (when (plist-get message :id)
+  (when-let* ((id (plist-get message :id)))
     (setf (etaf-value (plist-get model :messages))
           (cl-mapcar (lambda (existing)
-                       (if (equal (plist-get existing :id) (plist-get message :id))
+                       (if (equal (plist-get existing :id) id)
                            message existing))
-                     (etaf-telega-model-messages model)))))
+                     (etaf-telega-model-messages model)))
+    (when-let* ((thread (etaf-telega-model-thread model)))
+      (let* ((root (plist-get thread :root))
+             (msgs (plist-get thread :messages))
+             (new-root (if (equal (plist-get root :id) id) message root))
+             (new-msgs (cl-mapcar (lambda (existing)
+                                    (if (equal (plist-get existing :id) id)
+                                        message existing))
+                                  msgs)))
+        (unless (and (equal new-root root) (equal new-msgs msgs))
+          (etaf-telega-model-set-thread
+           model (list :root new-root :messages new-msgs)))))))
 
 (defun etaf-telega-model-remove-message (model id)
   "Remove the message with ID from MODEL.
@@ -295,6 +347,15 @@ The selection moves to the nearest remaining message."
          (rest (cl-remove id messages :key (lambda (item) (plist-get item :id))
                           :test #'equal)))
     (setf (etaf-value (plist-get model :messages)) rest)
+    (when (member id (etaf-telega-model-marks model))
+      (etaf-telega-model-set-marks model (remove id (etaf-telega-model-marks model))))
+    (when-let* ((thread (etaf-telega-model-thread model)))
+      (let ((new-msgs (cl-remove id (plist-get thread :messages)
+                                 :key (lambda (item) (plist-get item :id))
+                                 :test #'equal)))
+        (unless (equal new-msgs (plist-get thread :messages))
+          (etaf-telega-model-set-thread
+           model (list :root (plist-get thread :root) :messages new-msgs)))))
     (when (equal (etaf-telega-model-selected-id model) id)
       (setf (etaf-value (plist-get model :selected))
             (and rest (plist-get (nth (min (max 0 (1- (or index 0)))
@@ -324,12 +385,13 @@ The selection moves to the nearest remaining message."
 
 (defun etaf-telega-model-set-search (model searching &optional query)
   "Show the list search in MODEL when SEARCHING, with QUERY.
-Leaving search clears the query and the kind tab."
+Leaving search clears the query, kind tab and global message results."
   (etaf-batch
     (setf (etaf-value (plist-get model :searching)) (and searching t))
     (setf (etaf-value (plist-get model :search)) (if searching (or query "") ""))
     (unless searching
-      (setf (etaf-value (plist-get model :search-kind)) 'all))))
+      (setf (etaf-value (plist-get model :search-kind)) 'all)
+      (setf (etaf-value (plist-get model :search-messages)) nil))))
 
 (defun etaf-telega-model-set-search-kind (model kind)
   "Narrow MODEL's search results to chats of KIND, or `all'."
@@ -415,6 +477,236 @@ KEY is `silent', `no-preview', `at' or `markdown'."
 (defun etaf-telega-model-set-popover (model popover)
   "Set MODEL's composer POPOVER plist, or nil to close it."
   (setf (etaf-value (plist-get model :popover)) popover))
+
+(defun etaf-telega-model-folders (model)
+  "Return MODEL's synced Telegram chat folders."
+  (etaf-value (plist-get model :folders)))
+
+(defun etaf-telega-model-set-folders (model folders)
+  "Set MODEL's Telegram chat FOLDERS."
+  (setf (etaf-value (plist-get model :folders)) folders))
+
+(defun etaf-telega-model-sort (model)
+  "Return MODEL's chat sort key (`default', `unread', `title' or `members')."
+  (or (etaf-value (plist-get model :sort)) 'default))
+
+(defun etaf-telega-model-set-sort (model key &optional invert)
+  "Set MODEL's chat sort KEY and INVERT flag."
+  (etaf-batch
+    (setf (etaf-value (plist-get model :sort)) (or key 'default))
+    (setf (etaf-value (plist-get model :sort-invert)) (and invert t))))
+
+(defun etaf-telega-model-sort-invert (model)
+  "Return non-nil when MODEL's chat sort order is inverted."
+  (etaf-value (plist-get model :sort-invert)))
+
+(defun etaf-telega-model-actions (model)
+  "Return MODEL's chat action alist mapping CHAT-ID to an action label."
+  (etaf-value (plist-get model :actions)))
+
+(defun etaf-telega-model-chat-action (model chat-id)
+  "Return the active typing/uploading label for CHAT-ID in MODEL, or nil."
+  (cdr (assoc chat-id (etaf-telega-model-actions model))))
+
+(defun etaf-telega-model-set-chat-action (model chat-id label)
+  "Set CHAT-ID's live action LABEL in MODEL; nil clears it."
+  (let* ((alist (cl-remove chat-id (etaf-telega-model-actions model)
+                           :key #'car :test #'equal))
+         (next (if (and (stringp label) (not (string-empty-p label)))
+                   (cons (cons chat-id label) alist)
+                 alist)))
+    (setf (etaf-value (plist-get model :actions)) next)))
+
+(defun etaf-telega-model-search-messages (model)
+  "Return MODEL's global message search results."
+  (etaf-value (plist-get model :search-messages)))
+
+(defun etaf-telega-model-set-search-messages (model results)
+  "Set MODEL's global message search RESULTS."
+  (setf (etaf-value (plist-get model :search-messages)) results))
+
+(defun etaf-telega-model-chat-filter (model)
+  "Return MODEL's in-chat media filter key."
+  (or (etaf-value (plist-get model :chat-filter)) 'all))
+
+(defun etaf-telega-model-set-chat-filter (model filter)
+  "Set MODEL's in-chat media FILTER key."
+  (setf (etaf-value (plist-get model :chat-filter)) (or filter 'all)))
+
+(defun etaf-telega-model-pinned-messages (model)
+  "Return MODEL's pinned message projections for the open chat."
+  (etaf-value (plist-get model :pinned-messages)))
+
+(defun etaf-telega-model-set-pinned-messages (model messages)
+  "Set MODEL's pinned MESSAGES for the open chat."
+  (etaf-batch
+    (setf (etaf-value (plist-get model :pinned-messages)) messages)
+    (setf (etaf-value (plist-get model :pinned-index)) 0)))
+
+(defun etaf-telega-model-pinned-index (model)
+  "Return MODEL's active pinned banner index."
+  (or (etaf-value (plist-get model :pinned-index)) 0))
+
+(defun etaf-telega-model-set-pinned-index (model index)
+  "Set MODEL's active pinned banner INDEX."
+  (setf (etaf-value (plist-get model :pinned-index)) index))
+
+(defun etaf-telega-model-topics (model)
+  "Return MODEL's forum topics for the open chat."
+  (etaf-value (plist-get model :topics)))
+
+(defun etaf-telega-model-set-topics (model topics)
+  "Set MODEL's forum TOPICS for the open chat."
+  (setf (etaf-value (plist-get model :topics)) topics))
+
+(defun etaf-telega-model-topic (model)
+  "Return MODEL's selected forum topic plist, or nil for all topics."
+  (etaf-value (plist-get model :topic)))
+
+(defun etaf-telega-model-set-topic (model topic)
+  "Set MODEL's selected forum TOPIC plist, or nil for all topics."
+  (setf (etaf-value (plist-get model :topic)) topic))
+
+(defun etaf-telega-model-thread (model)
+  "Return MODEL's open comment thread `(:root :messages)' plist, or nil."
+  (etaf-value (plist-get model :thread)))
+
+(defun etaf-telega-model-set-thread (model thread)
+  "Set MODEL's open comment THREAD plist, or nil to close."
+  (setf (etaf-value (plist-get model :thread)) thread))
+
+(defun etaf-telega-model-scheduled (model)
+  "Return MODEL's scheduled messages view plist, or nil when inactive."
+  (etaf-value (plist-get model :scheduled)))
+
+(defun etaf-telega-model-set-scheduled (model scheduled)
+  "Set MODEL's SCHEDULED view plist, or nil to leave scheduled mode."
+  (setf (etaf-value (plist-get model :scheduled)) scheduled))
+
+(defun etaf-telega-model-marks (model)
+  "Return MODEL's marked message ids in the open chat."
+  (etaf-value (plist-get model :marks)))
+
+(defun etaf-telega-model-set-marks (model ids)
+  "Set MODEL's marked message IDS."
+  (setf (etaf-value (plist-get model :marks)) ids))
+
+(defun etaf-telega-model-toggle-mark (model id)
+  "Toggle message ID in MODEL's marked set and return the new marks list."
+  (let* ((marks (etaf-telega-model-marks model))
+         (next (if (member id marks)
+                   (remove id marks)
+                 (append marks (list id)))))
+    (etaf-telega-model-set-marks model next)
+    next))
+
+(defun etaf-telega-model-spoiler-revealed-p (model id)
+  "Return non-nil when message ID's spoilers are revealed in MODEL."
+  (and (member id (etaf-value (plist-get model :revealed-spoilers))) t))
+
+(defun etaf-telega-model-toggle-spoiler (model id)
+  "Toggle spoiler visibility for message ID in MODEL."
+  (let* ((ids (etaf-value (plist-get model :revealed-spoilers)))
+         (next (if (member id ids) (remove id ids) (cons id ids))))
+    (setf (etaf-value (plist-get model :revealed-spoilers)) next)
+    (and (member id next) t)))
+
+(defun etaf-telega-model-translation (model id)
+  "Return translation entry `(:text :shown)' for message ID in MODEL, or nil."
+  (cdr (assoc id (etaf-value (plist-get model :translations)))))
+
+(defun etaf-telega-model-set-translation (model id text &optional shown)
+  "Store translation TEXT for message ID in MODEL with SHOWN visibility."
+  (let* ((alist (cl-remove id (etaf-value (plist-get model :translations))
+                           :key #'car :test #'equal))
+         (entry (list :text text :shown (if (null shown) t shown))))
+    (setf (etaf-value (plist-get model :translations))
+          (cons (cons id entry) alist))
+    entry))
+
+(defun etaf-telega-model-toggle-translation (model id)
+  "Toggle visibility of an existing translation for message ID in MODEL."
+  (when-let* ((entry (etaf-telega-model-translation model id)))
+    (let* ((alist (cl-remove id (etaf-value (plist-get model :translations))
+                             :key #'car :test #'equal))
+           (next (list :text (plist-get entry :text)
+                       :shown (not (plist-get entry :shown)))))
+      (setf (etaf-value (plist-get model :translations))
+            (cons (cons id next) alist))
+      next)))
+
+(defun etaf-telega-model-details-tab (model)
+  "Return MODEL's active details pane tab."
+  (or (etaf-value (plist-get model :details-tab)) 'overview))
+
+(defun etaf-telega-model-set-details-tab (model tab)
+  "Set MODEL's active details pane TAB."
+  (setf (etaf-value (plist-get model :details-tab)) (or tab 'overview)))
+
+(defun etaf-telega-model-details-members (model)
+  "Return MODEL's loaded members list for the details pane."
+  (etaf-value (plist-get model :details-members)))
+
+(defun etaf-telega-model-set-details-members (model members)
+  "Set MODEL's details pane MEMBERS list."
+  (setf (etaf-value (plist-get model :details-members)) members))
+
+(defun etaf-telega-model-details-items (model)
+  "Return MODEL's loaded media/file/link messages for the details pane."
+  (etaf-value (plist-get model :details-items)))
+
+(defun etaf-telega-model-set-details-items (model items)
+  "Set MODEL's details pane ITEMS list."
+  (setf (etaf-value (plist-get model :details-items)) items))
+
+(defun etaf-telega-model-jump-stack (model)
+  "Return MODEL's message jump history stack."
+  (etaf-value (plist-get model :jump-stack)))
+
+(defun etaf-telega-model-push-jump (model id)
+  "Push message ID onto MODEL's jump-back stack."
+  (when id
+    (let ((stack (etaf-telega-model-jump-stack model)))
+      (unless (equal (car stack) id)
+        (setf (etaf-value (plist-get model :jump-stack))
+              (seq-take (cons id stack) 24))))))
+
+(defun etaf-telega-model-pop-jump (model)
+  "Pop and return the top message id from MODEL's jump-back stack, or nil."
+  (let ((stack (etaf-telega-model-jump-stack model)))
+    (when stack
+      (setf (etaf-value (plist-get model :jump-stack)) (cdr stack))
+      (car stack))))
+
+(defun etaf-telega-model-bot-commands (model)
+  "Return MODEL's bot commands for the open chat."
+  (etaf-value (plist-get model :bot-commands)))
+
+(defun etaf-telega-model-set-bot-commands (model commands)
+  "Set MODEL's bot COMMANDS for the open chat."
+  (setf (etaf-value (plist-get model :bot-commands)) commands))
+
+(defun etaf-telega-model-mark-outbox-read (model up-to-id)
+  "Mark MODEL's outgoing messages up to UP-TO-ID as read."
+  (when (and (numberp up-to-id) (> up-to-id 0))
+    (let* ((changed nil)
+           (next
+            (mapcar
+            (lambda (msg)
+              (if (and (plist-get msg :outgoing)
+                       (not (plist-get msg :read))
+                       (numberp (plist-get msg :id))
+                       (<= (plist-get msg :id) up-to-id))
+                  (progn
+                    (setq changed t)
+                    (let ((copy (copy-sequence msg)))
+                      (setq copy (plist-put copy :read t))
+                      (setq copy (plist-put copy :sending nil))
+                      copy))
+                msg))
+            (etaf-telega-model-messages model))))
+      (when changed
+        (setf (etaf-value (plist-get model :messages)) next)))))
 
 (provide 'etaf-telega-model)
 ;;; etaf-telega-model.el ends here

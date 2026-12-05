@@ -609,7 +609,7 @@ Wait briefly for a layout or menu change to finish rendering the control."
              (etaf-telega-gui--action
               "compose-emoji"
               (lambda (_)
-                (execute-kbd-macro (kbd "i C-c C-e")))
+                (execute-kbd-macro (kbd "i C-c e")))
               (lambda (_)
                 (and (string-match-p "👍" (etaf-telega-gui--text))
                      (string-match-p "表情" (etaf-telega-gui--text))))
