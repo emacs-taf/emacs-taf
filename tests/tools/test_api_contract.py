@@ -360,6 +360,79 @@ class DeclarationCommandTests(unittest.TestCase):
             self.assertNotEqual(0, res_py_auto.returncode)
             self.assertIn('sample--helper', res_py_auto.stderr)
 
+    @unittest.skipUnless(shutil.which('emacs'), 'batch Emacs is unavailable')
+    def test_bare_autoload_on_non_interactive_mode_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            entry = root / 'sample.el'
+            base = (";;; -*- lexical-binding: t; -*-\n;;; Commentary:\n"
+                    ";; Function: sample-open ()\n;; Open sample.\n"
+                    ";; Function: sample-public-mode ()\n;; Enable public mode.\n"
+                    ";;; Code:\n"
+                    "(defun sample-open () (interactive) t)\n"
+                    ";;;###autoload\n"
+                    "(define-derived-mode sample-public-mode emacs-lisp-mode \"SP\" \"Doc.\")\n")
+
+            def run_py(extra):
+                entry.write_text(base + extra + "(provide 'sample)\n")
+                return subprocess.run(
+                    ['python3', str(ROOT / 'scripts/check-api.py'), '--root', directory],
+                    capture_output=True, text=True)
+
+            def run_el(extra):
+                entry.write_text(base + extra + "(provide 'sample)\n")
+                return subprocess.run(
+                    ['emacs', '-Q', '--batch', '-L', directory,
+                     '-l', str(ROOT / 'scripts/check-api.el')],
+                    cwd=directory, capture_output=True, text=True)
+
+            # 1. Bare ;;;###autoload over :interactive nil mode fails check-api.py
+            bare_dsl = (
+                ";;;###autoload\n"
+                "(define-derived-mode sample-dsl-mode emacs-lisp-mode \"S\" \"Doc.\" :interactive nil)\n"
+            )
+            res_py = run_py(bare_dsl)
+            self.assertNotEqual(0, res_py.returncode)
+            self.assertIn('sample-dsl-mode', res_py.stderr)
+            self.assertIn(':interactive nil', res_py.stderr)
+            self.assertIn('Emacs 29', res_py.stderr)
+            self.assertIn(";;;###autoload (autoload 'sample-dsl-mode \"sample\" nil nil)", res_py.stderr)
+
+            # 2. Explicit non-interactive ;;;###autoload passes both check-api.py and check-api.el
+            explicit_dsl = (
+                ";;;###autoload (autoload 'sample-dsl-mode \"sample\" \"Doc.\" nil)\n"
+                "(define-derived-mode sample-dsl-mode emacs-lisp-mode \"S\" \"Doc.\" :interactive nil)\n"
+            )
+            res_py = run_py(explicit_dsl)
+            self.assertEqual(0, res_py.returncode, res_py.stdout + res_py.stderr)
+            res_el = run_el(explicit_dsl)
+            self.assertEqual(0, res_el.returncode, res_el.stdout + res_el.stderr)
+
+            # 3. Private -- mode keeps the original private autoload error
+            priv_mode = (
+                ";;;###autoload\n"
+                "(define-derived-mode sample--priv-mode emacs-lisp-mode \"P\" \"Doc.\" :interactive nil)\n"
+            )
+            res_py = run_py(priv_mode)
+            self.assertNotEqual(0, res_py.returncode)
+            self.assertIn('private define-derived-mode sample--priv-mode is marked ;;;###autoload',
+                          res_py.stderr)
+            self.assertNotIn('Emacs 29', res_py.stderr)
+
+            # 4. Long multi-line docstring in a lisp/ submodule still catches :interactive nil
+            (root / 'lisp').mkdir()
+            long_doc = '\n'.join(f'Line {n}.' for n in range(1, 20))
+            (root / 'lisp/sample-sub.el').write_text(
+                ";;; -*- lexical-binding: t; -*-\n"
+                ";;;###autoload\n"
+                f"(define-minor-mode sample-sub-mode\n  \"{long_doc}\"\n  :interactive nil)\n"
+                "(provide 'sample-sub)\n"
+            )
+            res_py = run_py(explicit_dsl)
+            self.assertNotEqual(0, res_py.returncode)
+            self.assertIn('sample-sub-mode', res_py.stderr)
+            self.assertIn('Emacs 29', res_py.stderr)
+
     def test_chained_autoloads_in_root_entry_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             entry = Path(directory) / 'sample.el'

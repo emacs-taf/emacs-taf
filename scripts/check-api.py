@@ -157,6 +157,19 @@ _TRANSIENT_DEFINERS = (
 )
 
 
+def _mode_has_non_interactive_option(items):
+    """Return True if mode-definer ITEMS explicitly declare `:interactive nil`."""
+    idx = 2
+    while idx < len(items):
+        if elisp_sexp.is_symbol(items[idx], ':interactive'):
+            if idx + 1 < len(items) and elisp_sexp.is_symbol(items[idx + 1], 'nil'):
+                return True
+            idx += 2
+        else:
+            idx += 1
+    return False
+
+
 def interactive_definitions(source):
     """Return list of (KIND, NAME) for interactive commands/modes at any executable depth."""
     results = []
@@ -177,17 +190,7 @@ def interactive_definitions(source):
             return
         if head in _MODE_DEFINERS:
             if len(items) >= 2 and elisp_sexp.is_symbol(items[1]):
-                non_interactive = False
-                idx = 2
-                while idx < len(items):
-                    if elisp_sexp.is_symbol(items[idx], ':interactive'):
-                        if idx + 1 < len(items) and elisp_sexp.is_symbol(items[idx + 1], 'nil'):
-                            non_interactive = True
-                            break
-                        idx += 2
-                    else:
-                        idx += 1
-                if not non_interactive:
+                if not _mode_has_non_interactive_option(items):
                     results.append((head, items[1].value))
             for sub in items[2:]:
                 walk(sub)
@@ -245,10 +248,67 @@ def private_autoload_cookies(source):
     return results
 
 
+def bare_autoload_non_interactive_modes(source):
+    """Return list of (KIND, NAME) for bare `;;;###autoload` cookies on `:interactive nil` modes."""
+    cookie_lines = []
+    for idx, line in enumerate(source.splitlines()):
+        stripped = line.lstrip()
+        if stripped.startswith(';;;###autoload') and not stripped[len(';;;###autoload'):].strip():
+            cookie_lines.append(idx + 1)
+    if not cookie_lines:
+        return []
+    toks = elisp_sexp.tokenize(source)
+    string_spans = [
+        (tok.line, tok.line + tok.value.count('\n'))
+        for tok in toks
+        if tok.kind == 'str' and '\n' in tok.value
+    ]
+    real_cookie_lines = [
+        ln for ln in cookie_lines
+        if not any(start <= ln <= end for start, end in string_spans)
+    ]
+    if not real_cookie_lines:
+        return []
+    ordered_nodes = []
+
+    def collect_nodes(node):
+        if node is None:
+            return
+        ordered_nodes.append(node)
+        if isinstance(node, elisp_sexp.SexpList):
+            for sub in node.items:
+                collect_nodes(sub)
+
+    for form in elisp_sexp.parse(toks):
+        collect_nodes(form)
+
+    results = []
+    seen_pos = set()
+    pos = 0
+    total = len(ordered_nodes)
+    for cookie_line in real_cookie_lines:
+        while pos < total and ordered_nodes[pos].line <= cookie_line:
+            pos += 1
+        if pos >= total or pos in seen_pos:
+            continue
+        seen_pos.add(pos)
+        node = ordered_nodes[pos]
+        if not elisp_sexp.is_list(node) or len(node.items) < 2:
+            continue
+        items = node.items
+        head = items[0].value if elisp_sexp.is_symbol(items[0]) else None
+        if (head in _MODE_DEFINERS
+                and elisp_sexp.is_symbol(items[1])
+                and _mode_has_non_interactive_option(items)):
+            results.append((head, items[1].value))
+    return results
+
+
 def check_interactive_leaks(files, api_records, entry_name, *, check_undeclared=True):
-    """Return errors for private (`--') or undeclared interactive commands/modes and private autoloads."""
+    """Return errors for private (`--') or undeclared interactive commands/modes and invalid autoloads."""
     errors = []
     declared_functions = {sym for sym, kinds in api_records.items() if 'function' in kinds}
+    pkg_stem = Path(entry_name).stem
     for path in files:
         source = path.read_text()
         for kind, name in interactive_definitions(source):
@@ -268,6 +328,14 @@ def check_interactive_leaks(files, api_records, entry_name, *, check_undeclared=
             errors.append(
                 f'{path}: private {kind} {name} is marked ;;;###autoload '
                 f'(remove ;;;###autoload from internal -- helpers)'
+            )
+        for kind, name in bare_autoload_non_interactive_modes(source):
+            if '--' in name:
+                continue
+            errors.append(
+                f'{path}: bare ;;;###autoload on :interactive nil {kind} {name}: '
+                f'Emacs 29 loaddefs-gen ignores :interactive nil on mode definitions and emits an interactive autoload '
+                f'(use explicit ;;;###autoload (autoload \'{name} "{pkg_stem}" nil nil) or remove ;;;###autoload)'
             )
     return errors
 
