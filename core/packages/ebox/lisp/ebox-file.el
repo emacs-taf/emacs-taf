@@ -116,7 +116,7 @@ file styles are snapshots consumed by the ordinary local scope pipeline."
     (define-key map (kbd "C-c C-c") #'ebox-file-preview)
     map))
 
-;;;###autoload
+;;;###autoload (autoload 'ebox-dsl-mode "ebox" "Major mode for Ebox DSL files." nil)
 (define-derived-mode ebox-dsl-mode emacs-lisp-mode "EboxDSL"
   "Major mode for Ebox DSL files."
   :interactive nil
