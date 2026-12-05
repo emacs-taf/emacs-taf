@@ -27,7 +27,7 @@ ETAF Markdown Preview 把本地 Markdown 文档渲染为 Emacs 原生的现代�
 - **零浏览器原生 Mermaid 与 MathJax 渲染**：通过 `M-x etaf-install-native` 一键下载校验预编译 QuickJS 原生动态模块（架构借鉴 [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)，全程无需本机编译器）后，`mermaid` 代码块经由内嵌 [Obsidian Pele](https://github.com/obsidianmd/pele) + CoreText / Pango 原生文本测量直接渲染为清晰矢量 SVG，`$$` 块级公式经由内嵌 [MathJax](https://github.com/mathjax/MathJax-src) TeX-to-SVG 在独立后台线程中渲染——无需 Chromium、无需 Node.js、零子进程开销，结果落盘缓存；实时编辑期间保留上一帧有效图片不闪烁。
 - **可扩展 `:::` 文档容器与活文档工作台**：内置 35+ 种文档构件（`card`、`columns`、`box`、`steps`、`timeline`、`stats`、`field`、`file-tree`、`chat`、`tabs`、`code-tabs`、`accordion`、`details`、`table`、`window`、`panel`、`tab-panel`、`form`、`chart`、`progress`、`keymap`、`breadcrumb`、`diff`、`pros-cons`、`demo`、`qrcode`、`code-tree`、`npm-to`、`image-card`、`link-card`），以及受工作区沙箱保护的 Emacs 活文档组件（`include`、`code-ref`、`symbol`、`project-tree`、`git-log`、`git-diff`）和受信任门禁控制的 `run` 运行块。支持用 `etaf-md-define-node` 自定义节点类型，详见[扩展语法](docs/extensions.zh-CN.md)。
 - **增量实时编辑与极简全局命令面**：全局 `M-x` 仅暴露两个入口命令——`M-x etaf-md-open`（单窗全宽阅读，按 `q` 原地切回源码）与 `M-x etaf-md-preview`（源码右侧非破坏性实时对照分屏，自带滚动跟随）。编辑改动按 16 ms 帧节拍合并，仅对受影响的块切片增量解析与重绘，其余块的组件实例与交互状态完好保留。
-- **现代媒体播放器、悬浮大窗与大纲导航**：本地图片与异步缓存的远程 HTTP(S) 图片（`etaf-md-remote-images`）、悬停显隐 SVG 图标控制条、点击或按 `RET` 在居中深色 `etaf-posframe` 悬浮查看器放大看图与播视频（支持图片缩放 `+`/`-`/`0`/`1`、GIF/WebP 动图与本地/远程视频页内就地播放及进度接力、`<audio>` 音频条）、独立目录侧窗（`T`，`*ETAF Outline*`，默认位于左侧，可通过 `etaf-md-toc-side` 与 `etaf-md-toc-width` 配置，独立行高滚动零抖动）、标题跳转（`n`/`p`、`j`）、跳回源码（`e`/`o`）、居中浮层链接与符号速览（`K`）、全局遮罩显隐（`S`）、配色轮换（`t`）、版心宽度调节（`[`/`]`）与页内可搜索帮助面板（`?`）；每个预览操作同时是限定在预览缓冲区生效的 `M-x` 交互命令，自定义改键见[使用方式](#使用方式)。
+- **现代媒体播放器、终端真图显示、悬浮大窗与大纲导航**：支持本地图片与异步缓存的远程 HTTP(S) 图片（`etaf-md-remote-images`），在 24 位终端 Emacs（`emacs -nw`）中自动通过 Kitty Graphics Protocol 渲染像素级图片（支持 Kitty 0.28+、Ghostty、Ghostel、iTerm2 3.6+，其余终端平滑降级为真彩半块字符），提供悬停显隐 SVG 图标控制条、居中深色 `etaf-posframe` 悬浮查看器（支持图片缩放 `+`/`-`/`0`/`1`、GIF/WebP 动图与本地/远程视频页内就地播放及进度接力，可用 `etaf-media-autoplay-animations` 切换动图默认自动播放或暂停、`<audio>` 音频条）、独立目录侧窗（`T`，`*ETAF Outline*`，默认位于左侧，可通过 `etaf-md-toc-side` 与 `etaf-md-toc-width` 配置，独立行高滚动零抖动）、标题跳转（`n`/`p`、`j`）、跳回源码（`e`/`o`）、居中浮层链接与符号速览（`K`）、全局遮罩显隐（`S`）、配色轮换（`t`）、版心宽度调节（`[`/`]`）与页内可搜索帮助面板（`?`）；每个预览操作同时是限定在预览缓冲区生效的 `M-x` 交互命令，自定义改键见[使用方式](#使用方式)。
 
 ## 运行环境
 
@@ -36,7 +36,9 @@ ETAF Markdown Preview 把本地 Markdown 文档渲染为 Emacs 原生的现代�
 | Emacs 29.1 或更新版本 | 运行 ETAF 与 Ebox | `emacs --version` |
 | ETAF（`>= 0.3.21`）、ETAF Media（`>= 0.1.2`）、ETAF UI（`>= 0.3.18`）、ETAF Doc（`>= 0.1.1`）、Ebox 与 ECSS | 渲染、媒体卡片、文档排版与共享组件目录 | 通过 `etaf-install` 自动安装 |
 | 预编译原生模块（可选，推荐） | 无需本地编译器，通过 `M-x etaf-install-native` 一键下载并校验至 `~/.cache/emacs-taf/native/`，启用零浏览器高速 Mermaid 与公式渲染 | `M-x etaf-install-doctor` |
-| ffmpeg（可选） | 视频就地播放与终端图片转换 | `ffmpeg -version` |
+| ffmpeg（可选） | 视频就地播放、终端位图格式转 PNG（JPEG/WebP/GIF 等）与半块降级渲染 | `ffmpeg -version` |
+| rsvg-convert / ImageMagick（可选） | 在支持 Kitty 协议的终端里将 SVG 图片、Mermaid 图表与 MathJax 公式栅格化为 PNG | `rsvg-convert --version` |
+| chafa（可选） | 不支持 Kitty 协议的终端里用于真彩半块（`▀`）图片降级渲染 | `chafa --version` |
 | qrencode（可选） | 渲染 `qrcode` 二维码块 | `qrencode -V` |
 | git（可选） | 驱动 `git-log` 与 `git-diff` 活文档组件 | `git --version` |
 
@@ -105,6 +107,17 @@ M-x etaf-md-preview      # 在源码右侧开关双栏实时对照预览
 | `q` | `etaf-md-close` | 关闭预览（单窗切回原缓冲区；分屏仅回收预览窗格） |
 | `C-s`、`C-v`、`M-v`、滚轮 | *（Emacs 原生）* | Emacs 原生增量搜索与平滑滚动 |
 
+### 终端图片显示
+
+在终端 Emacs（`emacs -nw`）中，`etaf-md` 会在 24 位真彩终端上自动探测一次，并通过 **Kitty Graphics Protocol 的 Unicode 占位符**（`U+10EEEE`，由 `ebox-image-kitty-protocol` 控制，默认 `auto`）原地显示清晰像素图片：
+
+- **支持的终端**：Kitty 0.28+、Ghostty、Ghostel 与 iTerm2 3.6+（支持 `tmux` 内的 DCS 透传）。占位符直接落在普通 Emacs buffer 字符格里，原生滚动、表格嵌套、容器裁切与浮层遮罩均正常工作。
+- **格式与依赖**：
+  - **本地 PNG**：本地终端直接零拷贝传文件路径（`t=f`），SSH 远端自动走分片传输。
+  - **SVG（含 Mermaid 图表与 MathJax 公式）**：优先调用 `rsvg-convert` 转为 PNG，缺失时回退 ImageMagick（`magick` / `convert`）。
+  - **JPEG、WebP、GIF（静态首帧）、TIFF、BMP**：优先调用 `ffmpeg` 转为 PNG，缺失时回退 ImageMagick 或 macOS 自带 `sips`。
+- **兼容降级**：终端不支持 Kitty Unicode 占位符，或手动设置 `(setq ebox-image-kitty-protocol nil)` 时，自动降级为 `chafa` / `ffmpeg` 真彩半块（`▀`）渲染；无转换器时保留清晰占位框。
+
 ### 自定义按键
 
 预览缓冲区的按键由可定制变量 `etaf-md-keys` 统一管理（不使用传统的 major-mode keymap，默认全部采用单键以免覆盖用户的 `C-c` / `C-t` / `C-x` 前缀，且上表每个命令在预览缓冲区内都可直接通过 `M-x` / `M-X` 调用）。每条记录格式为 `(KEY COMMAND LABEL)`。
@@ -123,11 +136,21 @@ M-x etaf-md-preview      # 在源码右侧开关双栏实时对照预览
 ;; (setq etaf-md-keys nil)
 ```
 
-## 开发与校验
+## 开发、校验与性能测试
+
+任意已安装的 Emacs 环境中都可以直接做性能排查与测试：
+
+- 在预览缓冲区内开启 `M-x etaf-performance-mode`，滚动或编辑后运行 `M-x etaf-performance-show` 查看各阶段耗时（按 `c` 复制报告，按 `w` 导出 `.eld`）。
+- 排查滚动或 GIF 动图 CPU 占用时，运行 `M-x profiler-start RET cpu RET`，操作几秒后执行 `M-x profiler-report` 与 `M-x profiler-stop`。
+- 运行 `M-x etaf-install-doctor` 检查原生 GPU（`egfx` / `libmpv`）与 `typeset-native` 状态；若希望 GIF 默认暂停挂载，可设置 `(setq etaf-media-autoplay-animations nil)`。
+
+在源码仓库中运行自动化基准测试：
 
 ```sh
 make check                                        # 结构校验、字节编译、公开 API 校验与全量验收测试
 make benchmark                                    # 大文档解析与渲染基线
+python3 ../../scripts/performance.py run --mode batch \
+  --scenario-file benchmarks/performance-scenarios.el --diagnose
 make -C ../../core/packages/etaf-doc native-build # 在 etaf-doc 中本地编译共享 QuickJS 原生动态模块
 ```
 

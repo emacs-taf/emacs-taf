@@ -1498,7 +1498,10 @@ occupy digits 1..9 inside the same active region."
   (when (and (window-live-p win) (not etaf--keys-in-scroll-hook))
     (let ((buf (window-buffer win)))
       (when (buffer-live-p buf)
-        (etaf--keys-after-flush buf)))))
+        (when-let* ((runtime (etaf-runtime-for-buffer buf)))
+          (when (and (etaf-runtime-mounted-p runtime)
+                     (> (hash-table-count (etaf-runtime-number-hosts runtime)) 0))
+            (etaf--keys-after-flush buf)))))))
 
 ;;;; Install / Uninstall / Focus observers
 

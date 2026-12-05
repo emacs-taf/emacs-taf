@@ -1222,6 +1222,7 @@ clock's media position instead of drifting ahead during ffplay cold start."
                         nil)))
           (let ((st0 (etaf-animated-image-state handle)))
             (should (eq t (plist-get st0 :playing)))
+            (should (memq (plist-get st0 :backend) '(gpu stream disk-cache image tty)))
             (should (eql 3 (plist-get st0 :frame-count)))
             (should (eql 16 (plist-get st0 :width)))
             (should (eql 12 (plist-get st0 :height))))

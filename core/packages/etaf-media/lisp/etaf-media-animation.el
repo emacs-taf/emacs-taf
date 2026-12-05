@@ -94,11 +94,11 @@ uncompressed `libmpv' TIFF ring when available.")
 (defconst etaf-animated-image--gpu-max-active 4
   "Maximum concurrent native GPU surfaces allocated to inline animations.")
 
-(defconst etaf-animated-image--gpu-min-frames 60
+(defconst etaf-animated-image--gpu-min-frames 16
   "Frame-count threshold above which opaque inline animations prefer GPU.")
 
-(defconst etaf-animated-image--gpu-min-pixels 250000
-  "Source pixel area threshold above which opaque inline animations prefer GPU.")
+(defconst etaf-animated-image--gpu-min-pixels 16384
+  "Pixel-area threshold above which opaque inline animations prefer GPU.")
 
 (defvar etaf-animated-image--gpu-in-sync nil
   "Re-entrancy guard for native GPU geometry sync callbacks.")
@@ -153,7 +153,7 @@ uncompressed `libmpv' TIFF ring when available.")
   stream-frame-scale stream-padded-p stream-exact-size-p
   gpu-handle gpu-ctx gpu-visible gpu-paused-for-vis gpu-occluded gpu-timer
   gpu-snap-seq gpu-snap-image
-  span-rev span-list span-beg span-end
+  span-rev span-list span-beg span-end host-synced
   frame-cache retired-images last-image on-ended)
 
 (defun etaf-animated-image--next-id ()
@@ -361,18 +361,22 @@ box `:overline' and `:underline' borders stay locked to row edges."
 
 (defun etaf-animated-image--slice-text
     (instance image rows cell-h width height ascent top bottom &optional padded-p)
-  "Return (TEXT . SPECS) for ROWS-line sliced display of IMAGE for INSTANCE.
-When PADDED-P is non-nil, IMAGE already includes TOP and BOTTOM transparent
-or background inset pixels so every row uses full CELL-H slices sharing one
-single `image' descriptor."
+  "Return `(TEXT SPECS . ROW-DISPS)' for ROWS-line sliced display of IMAGE.
+ROW-DISPS is a vector of length ROWS containing each row's `display' property
+so steady-state frame advances can update buffer properties in place without
+re-running full Ebox layout.  When PADDED-P is non-nil, IMAGE already includes
+TOP and BOTTOM transparent or background inset pixels so every row uses full
+CELL-H slices sharing one single `image' descriptor."
   (let* ((specs (list image))
+         (row-disps (make-vector rows nil))
          (text
           (if padded-p
               (mapconcat
                (lambda (row)
-                 (propertize " " 'display
-                             (list (list 'slice 0 (* row cell-h) width cell-h)
+                 (let ((disp (list (list 'slice 0 (* row cell-h) width cell-h)
                                    image)))
+                   (aset row-disps row disp)
+                   (propertize " " 'display disp)))
                (number-sequence 0 (1- rows))
                "\n")
             (mapconcat
@@ -387,11 +391,12 @@ single `image' descriptor."
                                (and (= row (1- rows)) (> bottom 0) 'bottom))))
                      (when (cdr res)
                        (push (cdr res) specs))
+                     (aset row-disps row (car res))
                      (propertize " " 'display (car res))))))
              (number-sequence 0 (1- rows))
              "\n"))))
     (put-text-property 0 (length text) 'etaf-anim-owner instance text)
-    (cons text specs)))
+    (cons text (cons specs row-disps))))
 
 ;;;; Bounded LRU disk frame cache (Tier 1: async ffmpeg pre-scaling)
 
@@ -589,7 +594,7 @@ without upscaling when the source is smaller than the physical target."
                     (setf (etaf-animated-image--instance-data instance) nil)
                     (let ((cur (min (etaf-animated-image--instance-frame-index instance)
                                     (max 0 (1- ready-count)))))
-                      (etaf-animated-image--present instance cur))
+                      (etaf-animated-image--present instance cur t))
                     (when (and (etaf-animated-image--instance-playing instance)
                                (> ready-count 1)
                                (etaf-animated-image--visible-p instance))
@@ -675,15 +680,20 @@ without upscaling when the source is smaller than the physical target."
   "Return non-nil when INSTANCE should render on the native GPU overlay layer.
 Child-frame previews (such as `etaf-media-viewer') always prefer GPU for
 opaque animations.  Inline scrolling documents require hardware viewport
-clipping and reserve GPU surfaces for large or long animations within the
-active surface budget; small icons, transparent alpha animations, and hosts
-without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
+clipping and reserve GPU surfaces for content-sized or multi-frame animations
+within the active surface budget; tiny icons, transparent alpha animations,
+and hosts without `libmpv' GPU fall back cleanly to the HiDPI PNG slice
+pipeline."
   (let* ((backend (and (boundp 'etaf-video-render-backend)
                        etaf-video-render-backend))
          (count (or (etaf-animated-image--instance-frame-count instance) 1))
          (src-w (or (etaf-animated-image--instance-width instance) 0))
          (src-h (or (etaf-animated-image--instance-height instance) 0))
-         (frame (etaf-animated-image--frame instance))
+         (geom (etaf-animated-image--geometry instance))
+         (disp-w (or (plist-get geom :w) 0))
+         (disp-h (or (plist-get geom :h) 0))
+         (area (max (* src-w src-h) (* disp-w disp-h)))
+         (frame (plist-get geom :frame))
          (is-child (and frame (frame-live-p frame) (frame-parent frame) t)))
     (and (not noninteractive)
          (memq backend '(auto gpu nil))
@@ -695,8 +705,8 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
              t
            (and (etaf-video-mpv--gpu-clipping-available-p)
                 (or (eq backend 'gpu)
-                    (> count etaf-animated-image--gpu-min-frames)
-                    (>= (* src-w src-h) etaf-animated-image--gpu-min-pixels))
+                    (>= count etaf-animated-image--gpu-min-frames)
+                    (>= area etaf-animated-image--gpu-min-pixels))
                 (< (etaf-animated-image--gpu-active-count instance)
                    etaf-animated-image--gpu-max-active))))))
 
@@ -749,6 +759,7 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
 
 (defun etaf-animated-image--gpu-set-placeholder (instance)
   "Restore lightweight owner-tagged blank rows under GPU INSTANCE."
+  (setf (etaf-animated-image--instance-host-synced instance) nil)
   (etaf-animated-image--publish-host
    instance (etaf-animated-image--placeholder-text instance)))
 
@@ -781,10 +792,10 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
             (etaf-animated-image--gpu-clear-snapshot instance)
             (setf (etaf-animated-image--instance-gpu-snap-seq instance) seq
                   (etaf-animated-image--instance-gpu-snap-image instance)
-                  (cons (cdr sliced) frame))
+                  (cons (cadr sliced) frame))
             (etaf-animated-image--publish-host instance (car sliced)))
         ;; Fallback to static frame 0 when GPU snapshot readback is unavailable.
-        (etaf-animated-image--present instance 0)))))
+        (etaf-animated-image--present instance 0 t)))))
 
 (defun etaf-animated-image--gpu-leave-occluded (instance)
   "Clear temporary occlusion snapshot before unhiding INSTANCE's GPU layer."
@@ -841,12 +852,17 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
           (setf (etaf-animated-image--instance-gpu-timer instance)
                 (run-at-time 0.25 nil #'etaf-animated-image--gpu-tick instance))))))))
 
-(defun etaf-animated-image--gpu-sync (instance)
-  "Synchronize INSTANCE's native GPU overlay rect, clip box and occlusion."
+(defun etaf-animated-image--gpu-sync (instance &optional known-win)
+  "Synchronize INSTANCE's native GPU overlay rect, clip box and occlusion.
+When KNOWN-WIN is a live window displaying INSTANCE's buffer, reuse it directly
+without scanning all frames."
   (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
     (let* ((rt (etaf-animated-image--instance-runtime instance))
            (buf (and rt (etaf-runtime-mounted-p rt) (etaf-runtime-buffer rt)))
-           (win (and buf (buffer-live-p buf) (get-buffer-window buf t)))
+           (win (if (and known-win (window-live-p known-win)
+                         buf (eq (window-buffer known-win) buf))
+                    known-win
+                  (and buf (buffer-live-p buf) (get-buffer-window buf t))))
            (frame (and win (window-frame win)))
            (vis-frame (and frame (frame-live-p frame)
                            (display-graphic-p frame)
@@ -1047,16 +1063,22 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
            (sliced (etaf-animated-image--slice-text
                     instance img rows ch w h ascent top bottom padded))
            (text (car sliced))
-           (specs (cdr sliced)))
+           (specs (cadr sliced))
+           (row-disps (cddr sliced)))
       (setf (etaf-animated-image--instance-stream-last-seq instance) seq)
       (when (and runtime (etaf-runtime-mounted-p runtime))
-        (setcar (etaf-animated-image--instance-cell instance) text)
-        (condition-case nil
-            (let ((etaf-animated-image--in-present t))
-              (etaf-runtime-update-host-content
-               runtime (etaf-animated-image--instance-ref instance) text)
-              (etaf-animated-image--retire-image instance specs frame))
-          (etaf-runtime-error nil))))))
+        (let ((buf (etaf-runtime-buffer runtime)))
+          (if (etaf-animated-image--present-in-place
+               instance buf runtime text row-disps)
+              (etaf-animated-image--retire-image instance specs frame)
+            (setcar (etaf-animated-image--instance-cell instance) text)
+            (condition-case nil
+                (let ((etaf-animated-image--in-present t))
+                  (etaf-runtime-update-host-content
+                   runtime (etaf-animated-image--instance-ref instance) text)
+                  (setf (etaf-animated-image--instance-host-synced instance) t)
+                  (etaf-animated-image--retire-image instance specs frame))
+              (etaf-runtime-error nil))))))))
 
 (defun etaf-animated-image--stream-tick (instance)
   "Poll one async frame from INSTANCE's streaming libmpv ring when visible."
@@ -1211,7 +1233,7 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
      (t etaf-animated-image--default-delay))))
 
 (defun etaf-animated-image--build-frame-text (instance index)
-  "Return sliced display text for frame INDEX of INSTANCE, or nil."
+  "Return `(TEXT . ROW-DISPS)' for frame INDEX of INSTANCE, or nil."
   (when (etaf-animated-image--instance-graphic-p instance)
     (let* ((cache (etaf-animated-image--instance-frame-cache instance))
            (hit (and cache (< index (length cache)) (aref cache index))))
@@ -1270,25 +1292,75 @@ without `libmpv' GPU fall back cleanly to the HiDPI PNG slice pipeline."
             (let* ((sliced (etaf-animated-image--slice-text
                             instance img rows ch w h ascent top bottom use-padded))
                    (text (car sliced))
-                   (specs (cdr sliced)))
+                   (specs (cadr sliced))
+                   (row-disps (cddr sliced))
+                   (payload (cons text row-disps)))
               (if (and cache (< index (length cache)))
-                  (aset cache index (cons (cons specs frame) text))
+                  (aset cache index (cons (cons specs frame) payload))
                 (etaf-animated-image--retire-image instance specs frame))
-              text)))))))
+              payload)))))))
 
-(defun etaf-animated-image--present (instance index)
-  "Display frame INDEX of INSTANCE through the retained Host update path."
+(defun etaf-animated-image--present-in-place (instance buf rt text row-disps)
+  "Update INSTANCE's row slice `display' properties in BUF without relayout.
+Return non-nil when every row span matched an unoccluded single-cell slot
+owned by INSTANCE; otherwise return nil so the caller falls back to a full
+retained Host content update."
+  (when (and (not noninteractive) buf (buffer-live-p buf) rt
+             (vectorp row-disps)
+             (etaf-animated-image--instance-host-synced instance))
+    (when-let* ((spans (etaf-animated-image--cached-spans instance rt buf))
+                ((= (length spans) (length row-disps))))
+      (with-current-buffer buf
+        (let ((pmax (point-max))
+              (ok t)
+              (rest spans))
+          (while (and ok rest)
+            (let* ((entry (car rest))
+                   (beg (cadr entry))
+                   (end (cddr entry)))
+              (unless (and (integerp beg) (integerp end)
+                           (= (- end beg) 1)
+                           (< beg pmax)
+                           (<= end pmax)
+                           (eq (get-text-property beg 'etaf-anim-owner) instance))
+                (setq ok nil)))
+            (setq rest (cdr rest)))
+          (when ok
+            (let ((inhibit-read-only t)
+                  (idx 0))
+              (with-silent-modifications
+                (dolist (entry spans)
+                  (let ((disp (aref row-disps idx)))
+                    (if disp
+                        (put-text-property (cadr entry) (cddr entry) 'display disp)
+                      (remove-text-properties (cadr entry) (cddr entry) '(display nil))))
+                  (setq idx (1+ idx)))))
+            (setcar (etaf-animated-image--instance-cell instance) text)
+            t))))))
+
+(defun etaf-animated-image--present (instance index &optional force-host)
+  "Display frame INDEX of INSTANCE, updating buffer slices in place when safe.
+When FORCE-HOST is non-nil (initial paint, pause, step, or geometry change),
+commit through `etaf-runtime-update-host-content' so Ebox's retained text
+matches the displayed frame."
   (setf (etaf-animated-image--instance-frame-index instance) index)
   (when-let* ((runtime (etaf-animated-image--instance-runtime instance))
               ((etaf-runtime-mounted-p runtime))
               ((etaf-animated-image--instance-graphic-p instance))
-              (text (etaf-animated-image--build-frame-text instance index)))
-    (setcar (etaf-animated-image--instance-cell instance) text)
-    (condition-case nil
-        (let ((etaf-animated-image--in-present t))
-          (etaf-runtime-update-host-content
-           runtime (etaf-animated-image--instance-ref instance) text))
-      (etaf-runtime-error nil))))
+              (payload (etaf-animated-image--build-frame-text instance index)))
+    (let ((text (car payload))
+          (row-disps (cdr payload))
+          (buf (etaf-runtime-buffer runtime)))
+      (unless (and (not force-host)
+                   (etaf-animated-image--present-in-place
+                    instance buf runtime text row-disps))
+        (setcar (etaf-animated-image--instance-cell instance) text)
+        (condition-case nil
+            (let ((etaf-animated-image--in-present t))
+              (etaf-runtime-update-host-content
+               runtime (etaf-animated-image--instance-ref instance) text)
+              (setf (etaf-animated-image--instance-host-synced instance) t))
+          (etaf-runtime-error nil))))))
 
 ;;;; Event-driven visibility, O(1) span cache & scroll-burst gating
 
@@ -1355,6 +1427,19 @@ Returns t in batch/noninteractive mode so headless tests run deterministically."
     (etaf-animation-stop clk)
     (setf (etaf-animated-image--instance-clock-ref instance) nil)))
 
+(defun etaf-animated-image--clock-interval (instance)
+  "Return adaptive clock tick interval in seconds for INSTANCE."
+  (let* ((delays (etaf-animated-image--instance-delays instance))
+         (min-d etaf-animated-image--default-delay)
+         (spd (max 0.05 (float (or (etaf-animated-image--instance-speed instance) 1)))))
+    (when (and (vectorp delays) (> (length delays) 0))
+      (setq min-d (aref delays 0))
+      (dotimes (i (length delays))
+        (let ((d (aref delays i)))
+          (when (and (numberp d) (>= d 0.02) (< d min-d))
+            (setq min-d (float d))))))
+    (min 0.05 (max 0.016 (/ min-d (* 2.0 spd))))))
+
 (defun etaf-animated-image--ensure-clock (instance)
   "Subscribe INSTANCE to the shared ETAF animation clock when visible and playing."
   (cond
@@ -1374,7 +1459,7 @@ Returns t in batch/noninteractive mode so headless tests run deterministically."
           (etaf-animation-tick
            (lambda (dt _elapsed)
              (etaf-animated-image--tick instance dt))
-           :interval 0.016
+           :interval (etaf-animated-image--clock-interval instance)
            :name 'etaf-animated-image)))))
 
 (defun etaf-animated-image--tick (instance dt)
@@ -1501,16 +1586,15 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
     (etaf-animated-image--sync-watchdog)))
 
 (defun etaf-animated-image--on-post-command ()
-  "Wake sleeping animations immediately after cursor/scroll jump commands."
+  "Wake sleeping animations after cursor or programmatic scroll commands.
+Avoids duplicating `gpu-sync' before redisplay, since `window-scroll-functions'
+already synchronizes visible GPU rects during redisplay."
   (let* ((buf (current-buffer))
          (win (get-buffer-window buf t)))
-    (when-let* ((insts (and win (gethash buf etaf-animated-image--buffer-instances))))
+    (when (and win (gethash buf etaf-animated-image--buffer-instances))
       (let ((ws (window-start win)))
         (unless (eql ws (gethash buf etaf-animated-image--buffer-win-starts))
           (puthash buf ws etaf-animated-image--buffer-win-starts)
-          (dolist (inst insts)
-            (when (etaf-animated-image--instance-gpu-ctx inst)
-              (etaf-animated-image--gpu-sync inst)))
           (etaf-animated-image--schedule-buffer-refresh buf 0.02))))))
 
 (defun etaf-animated-image--schedule-buffer-refresh (buf delay)
@@ -1539,7 +1623,7 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
         (let ((etaf-animated-image--gpu-in-sync t))
           (dolist (inst insts)
             (when (etaf-animated-image--instance-gpu-ctx inst)
-              (etaf-animated-image--gpu-sync inst))))
+              (etaf-animated-image--gpu-sync inst win))))
         (etaf-animated-image--schedule-buffer-refresh
          buf (+ etaf-animated-image--scroll-pause-seconds 0.02))))))
 
@@ -1666,7 +1750,8 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
           (etaf-animated-image--instance-frame-scale instance) 1.0
           (etaf-animated-image--instance-frame-padded-p instance) nil
           (etaf-animated-image--instance-frame-exact-size-p instance) nil
-          (etaf-animated-image--instance-frame-cache instance) nil)))
+          (etaf-animated-image--instance-frame-cache instance) nil
+          (etaf-animated-image--instance-host-synced instance) nil)))
 
 (defun etaf-animated-image--activate-source (instance)
   "Activate decoding for INSTANCE once it is visible (or in batch mode)."
@@ -1712,18 +1797,18 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
               t)
              ;; Tier 2: Ultra-long opaque animation -> 12-slot libmpv streaming ring.
              ((etaf-animated-image--stream-supported-p instance)
-              (etaf-animated-image--present instance 0)
+              (etaf-animated-image--present instance 0 t)
               (etaf-animated-image--stream-start instance))
              ;; Tier 1: Interactive graphical multi-frame with ffmpeg -> pre-scaled cache.
              ((and (not noninteractive) (> count 1) (etaf-animated-image--ffmpeg-program))
-              (etaf-animated-image--present instance 0)
+              (etaf-animated-image--present instance 0 t)
               (etaf-animated-image--start-disk-extract instance))
              ;; Tier 3: Fallback (no ffmpeg or single frame or batch tests).
              (t
               (when (<= count etaf-animated-image--cache-max-frames)
                 (setf (etaf-animated-image--instance-frame-cache instance)
                       (make-vector (max 1 count) nil)))
-              (etaf-animated-image--present instance 0)))))))))
+              (etaf-animated-image--present instance 0 t)))))))))
 
 ;;;; Component lifecycle
 
@@ -1778,6 +1863,7 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
   (setf (etaf-animated-image--instance-playing instance) nil
         (etaf-animated-image--instance-loaded-p instance) nil
         (etaf-animated-image--instance-data instance) nil
+        (etaf-animated-image--instance-host-synced instance) nil
         (etaf-animated-image--instance-runtime instance) nil)
   (let ((handle (etaf-animated-image--instance-handle instance)))
     (when (eq (gethash handle etaf-animated-image--instances) instance)
@@ -1837,7 +1923,8 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
                 (etaf-animated-image--gpu-sync instance))
             (etaf-animated-image--flush-all instance)
             (setf (etaf-animated-image--instance-frame-dir instance) nil
-                  (etaf-animated-image--instance-frame-cache instance) nil)
+                  (etaf-animated-image--instance-frame-cache instance) nil
+                  (etaf-animated-image--instance-host-synced instance) nil)
             (when (etaf-animated-image--instance-loaded-p instance)
               (cond
                ((etaf-animated-image--instance-stream-ctx instance)
@@ -1846,7 +1933,7 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
                      (> (etaf-animated-image--instance-frame-count instance) 1)
                      (etaf-animated-image--ffmpeg-program))
                 (etaf-animated-image--present
-                 instance (etaf-animated-image--instance-frame-index instance))
+                 instance (etaf-animated-image--instance-frame-index instance) t)
                 (etaf-animated-image--start-disk-extract instance))
                (t
                 (when (<= (etaf-animated-image--instance-frame-count instance)
@@ -1854,7 +1941,7 @@ When scrolled off screen or occluded, unsubscribes immediately (0 Hz)."
                   (setf (etaf-animated-image--instance-frame-cache instance)
                         (make-vector (max 1 (etaf-animated-image--instance-frame-count instance)) nil)))
                 (etaf-animated-image--present
-                 instance (etaf-animated-image--instance-frame-index instance))))))))))))
+                 instance (etaf-animated-image--instance-frame-index instance) t)))))))))))
 
 (defun etaf-animated-image--view-content (instance)
   "Return INSTANCE's current retained canvas text."
@@ -1989,9 +2076,13 @@ non-graphical frames it renders static frame 0 through the image Host."
     (etaf-animated-image--stop-clock instance)
     (etaf-animated-image--stream-stop-timer instance)
     (etaf-animated-image--gpu-stop-timer instance)
-    (when-let* ((ctx (or (etaf-animated-image--instance-gpu-ctx instance)
-                         (etaf-animated-image--instance-stream-ctx instance))))
-      (etaf-video-mpv--native-set-property ctx "pause" t))
+    (if-let* ((ctx (or (etaf-animated-image--instance-gpu-ctx instance)
+                       (etaf-animated-image--instance-stream-ctx instance))))
+        (etaf-video-mpv--native-set-property ctx "pause" t)
+      (when (and (etaf-animated-image--instance-loaded-p instance)
+                 (etaf-animated-image--instance-graphic-p instance))
+        (etaf-animated-image--present
+         instance (etaf-animated-image--instance-frame-index instance) t)))
     t))
 
 ;;;###autoload
@@ -2029,7 +2120,7 @@ non-graphical frames it renders static frame 0 through the image Host."
           (setf (etaf-animated-image--instance-stream-timer instance)
                 (run-at-time 0.04 nil #'etaf-animated-image--stream-tick instance))))
        (t
-        (etaf-animated-image--present instance next)))
+        (etaf-animated-image--present instance next t)))
       t)))
 
 ;;;###autoload
@@ -2059,13 +2150,22 @@ non-graphical frames it renders static frame 0 through the image Host."
           (setf (etaf-animated-image--instance-stream-timer instance)
                 (run-at-time 0.04 nil #'etaf-animated-image--stream-tick instance))))
        (t
-        (etaf-animated-image--present instance prev)))
+        (etaf-animated-image--present instance prev t)))
       t)))
+
+(defun etaf-animated-image--backend (instance)
+  "Return active rendering backend symbol for INSTANCE."
+  (cond
+   ((etaf-animated-image--instance-gpu-ctx instance) 'gpu)
+   ((etaf-animated-image--instance-stream-ctx instance) 'stream)
+   ((etaf-animated-image--instance-frame-dir instance) 'disk-cache)
+   ((etaf-animated-image--instance-graphic-p instance) 'image)
+   (t 'tty)))
 
 ;;;###autoload
 (defun etaf-animated-image-state (handle)
   "Return the mounted `etaf-animated-image' HANDLE state as a detached plist.
-Keys are `:handle', `:playing', `:frame', `:frame-count', `:loop',
+Keys are `:handle', `:backend', `:playing', `:frame', `:frame-count', `:loop',
 `:speed', `:width', `:height' and `:ended'."
   (let* ((instance (etaf-animated-image--instance-for handle))
          (frame-idx (if (etaf-animated-image--instance-gpu-ctx instance)
@@ -2073,6 +2173,7 @@ Keys are `:handle', `:playing', `:frame', `:frame-count', `:loop',
                       (etaf-animated-image--instance-frame-index instance))))
     (setf (etaf-animated-image--instance-frame-index instance) frame-idx)
     (list :handle handle
+          :backend (etaf-animated-image--backend instance)
           :playing (and (etaf-animated-image--instance-playing instance) t)
           :frame frame-idx
           :frame-count (etaf-animated-image--instance-frame-count instance)

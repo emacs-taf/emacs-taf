@@ -555,7 +555,9 @@ hover state so pointer motion never triggers librsvg re-rasterization."
 
 (defun etaf-ui--media-card-anim-autoplay-default ()
   "Return default animation autoplay setting from `etaf-media' driver or t."
-  (let ((fn (plist-get (etaf-ui--media-video-driver) :autoplay-animations)))
+  (let* ((drv (etaf-ui--media-video-driver t))
+         (fn (or (plist-get drv :animation-autoplay-default)
+                 (plist-get drv :autoplay-animations))))
     (if (functionp fn) (and (funcall fn) t) t)))
 
 ;;;; Isolated hover/control leaf Components (zero parent/canvas re-render!)

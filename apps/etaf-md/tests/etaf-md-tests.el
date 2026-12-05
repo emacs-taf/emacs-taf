@@ -4643,13 +4643,12 @@ middle, end and `C-s' cursor positions."
         (with-current-buffer buf (ignore-errors (etaf-md-close)))))))
 
 (ert-deftest etaf-md-tests-follow-ignores-stale-stopped-watch-events ()
-  "Closing and reopening a preview ignores stale kqueue `stopped' events from old watches."
+  "Closing and reopening a preview ignores stale `stopped' events even on FD reuse."
   (let* ((dir (make-temp-file "etaf-md-kqueue-" t))
          (md (expand-file-name "note.md" dir))
          (buf1 nil)
          (buf2 nil)
-         (watch-seq 0)
-         (callbacks (make-hash-table :test #'eq))
+         (callbacks nil)
          (add-count 0))
     (unwind-protect
         (progn
@@ -4657,28 +4656,63 @@ middle, end and `C-s' cursor positions."
           (cl-letf (((symbol-function 'file-notify-add-watch)
                      (lambda (_file _flags cb)
                        (cl-incf add-count)
-                       (let ((desc (make-symbol (format "watch-%d" (cl-incf watch-seq)))))
-                         (puthash desc cb callbacks)
-                         desc)))
+                       (push cb callbacks)
+                       ;; Simulate kqueue/inotify immediately reusing FD 25.
+                       25))
                     ((symbol-function 'file-notify-rm-watch)
                      (lambda (_desc) nil)))
             (setq buf1 (etaf-md-open md))
             (should (= add-count 1))
-            (let ((w1 (car (hash-table-keys callbacks))))
+            (let ((cb1 (car callbacks)))
               (with-current-buffer buf1 (etaf-md-close))
               (setq buf2 (etaf-md-open md))
               (should (= add-count 2))
-              ;; A delayed `stopped' event from removed watch w1 must NOT re-arm!
-              (funcall (gethash w1 callbacks) (list w1 'stopped md))
-              (should (= add-count 2))
-              ;; A genuine `stopped' event on the live watch w2 DOES re-arm once.
-              (let ((w2 (cl-find-if (lambda (k) (not (eq k w1)))
-                                    (hash-table-keys callbacks))))
-                (should w2)
-                (funcall (gethash w2 callbacks) (list w2 'stopped md))
+              (let ((cb2 (car callbacks)))
+                ;; Delayed `stopped' from removed watch cb1 carrying the SAME FD 25
+                ;; must NOT re-arm (prevents infinite kqueue/inotify re-arm storms).
+                (funcall cb1 (list 25 'stopped md))
+                (should (= add-count 2))
+                ;; A genuine `stopped' event on the live watch cb2 DOES re-arm once.
+                (funcall cb2 (list 25 'stopped md))
                 (should (= add-count 3))))))
       (when (buffer-live-p buf1)
         (with-current-buffer buf1 (ignore-errors (etaf-md-close))))
       (when (buffer-live-p buf2)
         (with-current-buffer buf2 (ignore-errors (etaf-md-close))))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-md-tests-goto-source-handles-unspecified-bg ()
+  "`etaf-md-goto-source' clears its highlight cleanly when default bg is unspecified-bg."
+  (require 'pulse)
+  (let* ((dir (make-temp-file "etaf-md-pulse-" t))
+         (md (expand-file-name "pulse.md" dir))
+         (src-buf nil)
+         (prev-buf nil))
+    (unwind-protect
+        (progn
+          (write-region "# Heading\n\nTarget paragraph.\n" nil md nil 'silent)
+          (setq src-buf (find-file-noselect md))
+          (setq prev-buf (etaf-md-open md))
+          (cl-letf (((symbol-function 'face-background)
+                     (lambda (face &rest _)
+                       (if (eq face 'default) "unspecified-bg" "#334455")))
+                    ((symbol-function 'pulse-available-p) (lambda () t)))
+            (let ((pulse-flag t)
+                  (pulse-delay 0.02)
+                  (pulse-iterations 5))
+              (with-current-buffer prev-buf
+                (goto-char (point-min))
+                (should (search-forward "Target paragraph" nil t))
+                (should (integerp (etaf-md-goto-source))))
+              (should (overlayp pulse-momentary-overlay))
+              (should (memq #'pulse-momentary-unhighlight
+                            (default-value 'pre-command-hook)))
+              (let ((deadline (+ (float-time) 1.0)))
+                (while (and pulse-momentary-overlay (< (float-time) deadline))
+                  (accept-process-output nil 0.05)))
+              (should-not pulse-momentary-overlay))))
+      (when (buffer-live-p prev-buf)
+        (with-current-buffer prev-buf (ignore-errors (etaf-md-close))))
+      (when (buffer-live-p src-buf)
+        (kill-buffer src-buf))
       (delete-directory dir t))))

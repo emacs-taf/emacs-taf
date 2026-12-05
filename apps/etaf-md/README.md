@@ -27,7 +27,7 @@ Light, dark, sepia and face-derived `auto` palettes (`t` to cycle), keeping ever
 - **Native zero-browser Mermaid & MathJax**: with the optional prebuilt QuickJS dynamic module (`M-x etaf-install-native`, architecture inspired by [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el)), `mermaid` fences render via vendored [Obsidian Pele](https://github.com/obsidianmd/pele) with native CoreText / Pango label measurement and `$$` display formulas render via vendored [MathJax](https://github.com/mathjax/MathJax-src) TeX-to-SVG inside a sandboxed background thread — zero Chromium, zero Node.js, zero local compiler required, crisp standalone SVGs cached on disk, and stale-while-revalidate during live edits.
 - **Extensible `:::` documentation containers & living docs**: over 35 built-in containers (`card`, `columns`, `box`, `steps`, `timeline`, `stats`, `field`, `file-tree`, `chat`, `tabs`, `code-tabs`, `accordion`, `details`, `table`, `window`, `panel`, `tab-panel`, `form`, `chart`, `progress`, `keymap`, `breadcrumb`, `diff`, `pros-cons`, `demo`, `qrcode`, `code-tree`, `npm-to`, `image-card`, `link-card`) plus sandboxed workspace living-document widgets (`include`, `code-ref`, `symbol`, `project-tree`, `git-log`, `git-diff`) and trust-gated Runbook `run` blocks. Add custom node types with `etaf-md-define-node`; see [the extension syntax](docs/extensions.md).
 - **Incremental live editing & minimal command surface**: global `M-x` exposes strictly two commands — `M-x etaf-md-open` (full-width single-window reader, `q` restores the source buffer) and `M-x etaf-md-preview` (non-destructive right-split live preview with proportional scroll-follow). Edits coalesce onto a 16 ms frame tick and splice-repaint only the changed block slice while preserving every other block's interactive state.
-- **Modern media player, floating viewer & navigation**: local images and async-cached remote HTTP(S) images (`etaf-md-remote-images`), hover-revealed SVG icon controls, centered dark-theater `etaf-posframe` floating media viewer (supporting `+`/`-`/`0`/`1` image zoom, mixed-media galleries, inline GIF/WebP/video/audio playback with live timestamp handoff to the popup viewer), independent configurable TOC side window (`T`, `*ETAF Outline*`, configurable via `etaf-md-toc-side` defaulting to `left` and `etaf-md-toc-width`), outline jumps (`n`/`p`, `j`), reverse jump to source (`e`/`o`), floating link/symbol peek dialog (`K`), spoiler toggle (`S`), theme cycle (`t`), measure bounds (`[`/`]`) and in-buffer searchable help (`?`). Every preview action is also a preview-scoped `M-x` command; see [Usage](#usage) for customizing keys.
+- **Modern media player, terminal image rendering, floating viewer & navigation**: local images and async-cached remote HTTP(S) images (`etaf-md-remote-images`), native pixel image display in 24-bit terminals via the Kitty Graphics Protocol (Kitty 0.28+, Ghostty, Ghostel, iTerm2 3.6+, with automatic fallback to truecolor half-blocks), hover-revealed SVG icon controls, centered dark-theater `etaf-posframe` floating media viewer (supporting `+`/`-`/`0`/`1` image zoom, mixed-media galleries, inline GIF/WebP/video/audio playback with live timestamp handoff to the popup viewer, and `etaf-media-autoplay-animations` to control default GIF playback), independent configurable TOC side window (`T`, `*ETAF Outline*`, configurable via `etaf-md-toc-side` defaulting to `left` and `etaf-md-toc-width`), outline jumps (`n`/`p`, `j`), reverse jump to source (`e`/`o`), floating link/symbol peek dialog (`K`), spoiler toggle (`S`), theme cycle (`t`), measure bounds (`[`/`]`) and in-buffer searchable help (`?`). Every preview action is also a preview-scoped `M-x` command; see [Usage](#usage) for customizing keys.
 
 ## Prerequisites
 
@@ -36,7 +36,9 @@ Light, dark, sepia and face-derived `auto` palettes (`t` to cycle), keeping ever
 | Emacs 29.1 or newer | the ETAF runtime and Ebox | `emacs --version` |
 | ETAF (`>= 0.3.21`), ETAF Media (`>= 0.1.2`), ETAF UI (`>= 0.3.18`), ETAF Doc (`>= 0.1.1`), Ebox and ECSS | rendering, media cards, document typeset and the component catalog | installed automatically via `etaf-install` |
 | Prebuilt native module (optional, recommended) | fast zero-browser Mermaid and math SVGs without a local compiler (downloaded & SHA-256 verified into `~/.cache/emacs-taf/native/` via `M-x etaf-install-native`) | `M-x etaf-install-doctor` |
-| ffmpeg (optional) | inline video playback and terminal image conversion | `ffmpeg -version` |
+| ffmpeg (optional) | inline video playback and terminal raster image conversion (JPEG/WebP/GIF → PNG or half-block fallback) | `ffmpeg -version` |
+| rsvg-convert / ImageMagick (optional) | rasterizes SVG images, Mermaid diagrams and MathJax formulas to PNG in Kitty-compatible terminals | `rsvg-convert --version` |
+| chafa (optional) | truecolor half-block fallback on terminals without Kitty graphics support | `chafa --version` |
 | qrencode (optional) | renders `qrcode` blocks | `qrencode -V` |
 | git (optional) | powers `git-log` and `git-diff` living-doc blocks | `git --version` |
 
@@ -105,6 +107,17 @@ Open any local `.md` file and run `M-x etaf-md-open` or `M-x etaf-md-preview` ri
 | `q` | `etaf-md-close` | close the preview (restore previous buffer, or close live split) |
 | `C-s`, `C-v`, `M-v`, wheel | *(native Emacs)* | native isearch and scrolling |
 
+### Terminal image display
+
+In terminal Emacs (`emacs -nw`), `etaf-md` automatically probes 24-bit terminals once and renders pixel-accurate images inline using **Kitty Graphics Protocol Unicode placeholders** (`U+10EEEE`, controlled by `ebox-image-kitty-protocol`, default `auto`):
+
+- **Supported terminals**: Kitty 0.28+, Ghostty, Ghostel, and iTerm2 3.6+ (including inside `tmux` via DCS passthrough). Because placeholders live inside regular Emacs buffer cells, native scrolling, clipping, tables, containers and modal overlays keep working without cursor hacks.
+- **Supported formats**:
+  - **Local PNG**: zero-copy file transfer (`t=f`) on local terminals (chunked transfer over SSH).
+  - **SVG (including Mermaid diagrams & MathJax formulas)**: rasterized to PNG via `rsvg-convert` (preferred) or ImageMagick (`magick` / `convert`).
+  - **JPEG, WebP, GIF (first frame), TIFF, BMP**: converted to PNG via `ffmpeg` (preferred), ImageMagick (`magick` / `convert`), or macOS `sips`.
+- **Fallback**: terminals without Kitty Unicode placeholder support (or when `(setq ebox-image-kitty-protocol nil)`) automatically fall back to `chafa` or `ffmpeg` truecolor half-block (`▀`) rendering, or a clean placeholder box when no converter is installed.
+
 ### Customizing keys
 
 Preview bindings are defined in the customizable variable `etaf-md-keys` rather than a traditional major-mode keymap (defaults use single keys only so user prefix maps such as `C-c` / `C-t` / `C-x` are never shadowed, and every command above is also callable via `M-x` / `M-X` inside a preview buffer). Each entry has the form `(KEY COMMAND LABEL)`.
@@ -123,11 +136,21 @@ Run `M-x customize-variable RET etaf-md-keys`, or edit `etaf-md-keys` in your in
 ;; (setq etaf-md-keys nil)
 ```
 
-## Development
+## Development & Performance Testing
+
+In any installed Emacs session, you can inspect live performance directly:
+
+- `M-x etaf-performance-mode` inside a preview buffer records ETAF render/flush timings; run `M-x etaf-performance-show` to view the breakdown (`c` copies the report, `w` exports `.eld`).
+- `M-x profiler-start RET cpu RET` → scroll or interact → `M-x profiler-report` profiles Emacs CPU hotspots (including GIF playback and scrolling).
+- `M-x etaf-install-doctor` verifies whether native GPU (`egfx` / `libmpv`) and `typeset-native` modules are active; set `(setq etaf-media-autoplay-animations nil)` to mount GIFs paused by default.
+
+From a source checkout:
 
 ```sh
 make check                                      # structure, compilation, API bindings, acceptance tests
 make benchmark                                  # batch render baseline for a generated large document
+python3 ../../scripts/performance.py run --mode batch \
+  --scenario-file benchmarks/performance-scenarios.el --diagnose
 make -C ../../core/packages/etaf-doc native-build # compile the shared QuickJS native module in etaf-doc
 ```
 

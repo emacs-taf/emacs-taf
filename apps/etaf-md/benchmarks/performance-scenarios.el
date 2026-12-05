@@ -261,5 +261,69 @@ MAKE-VARIANTS receives the base text and returns a vector of edited variants."
       (concat base "\n\n```elisp\n" code " ; 1\n```\n")
       with-code))))
 
+(defconst etaf-md-benchmark--gif-fixture
+  (expand-file-name "../tests/fixtures/anim.gif"
+                    (file-name-directory (or load-file-name buffer-file-name)))
+  "Animated GIF fixture used by the media scroll benchmark.")
+
+(taf-benchmark-register
+ "md-preview.scroll.animated-gif" :version 1 :modes '(batch gui) :budget-ms 15
+ :impact 'local :isolation 'series
+ :description "Scroll and refit a Markdown page containing animated GIF cards"
+ :setup
+ (lambda (mode)
+   (let* ((dir (make-temp-file "etaf-md-gif-bench-" t))
+          (file (expand-file-name "gif-scroll.md" dir))
+          (filler (mapconcat (lambda (i)
+                               (format "## Section %d\n\nParagraph line %d for scrolling.\n"
+                                       i i))
+                             (number-sequence 1 20) "\n"))
+          (text (format "# Animated Media Benchmark\n\n%s\n![Sample GIF](%s)\n\n%s"
+                        filler etaf-md-benchmark--gif-fixture filler))
+          (buffer (generate-new-buffer " *TAF md-preview gif-scroll*"))
+          (sink nil)
+          session runtime)
+     (write-region text nil file nil 'silent)
+     (setq session (etaf-md-create :file file))
+     (etaf-mount
+      buffer (etaf-md-view session)
+      (append
+       (when (eq mode 'batch) '(:viewport-width 900 :viewport-height 40))
+       (list :observer
+             (lambda (observed-report)
+               (when sink (funcall sink buffer observed-report))))))
+     (setq runtime (etaf-runtime-for-buffer buffer))
+     (list
+      :buffer buffer
+      :invoke
+      (lambda (sample)
+        (if (eq mode 'gui)
+            (when-let* ((win (get-buffer-window buffer t)))
+              (with-selected-window win
+                (condition-case nil
+                    (if (zerop (% sample 2))
+                        (scroll-up-line 2)
+                      (scroll-down-line 2))
+                  (beginning-of-buffer nil)
+                  (end-of-buffer nil))
+                (redisplay t)))
+          (etaf-runtime-refit
+           runtime (if (zerop (% sample 2)) 880 920) 40)))
+      :verify
+      (lambda ()
+        (with-current-buffer buffer
+          (cond
+           ((not (etaf-runtime-for-buffer buffer)) "The GIF preview runtime is not mounted")
+           ((not (string-match-p "Animated Media Benchmark"
+                                 (buffer-substring-no-properties (point-min) (point-max))))
+            "The GIF benchmark title is missing")
+           (t t))))
+      :observe (lambda (observer)
+                 (setq sink observer)
+                 (lambda () (setq sink nil)))
+      :cleanup (lambda ()
+                 (when (buffer-live-p buffer) (kill-buffer buffer))
+                 (when (file-directory-p dir) (delete-directory dir t)))))))
+
 (provide 'performance-scenarios)
 ;;; performance-scenarios.el ends here

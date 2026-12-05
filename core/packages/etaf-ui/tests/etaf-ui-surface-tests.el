@@ -1421,5 +1421,47 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
         (kill-buffer opened-buf))
       (delete-directory dir t))))
 
+(ert-deftest etaf-ui-media-card-honors-animation-autoplay-default ()
+  "`etaf-media-card' respects the driver's `:animation-autoplay-default' setting."
+  (let* ((dir (make-temp-file "etaf-card-autoplay-" t))
+         (gif (expand-file-name "demo.gif" dir))
+         (buf (generate-new-buffer " *etaf-card-autoplay*"))
+         (captured-autoplay 'unset)
+         (etaf-video-driver
+          (list :probe (lambda (path &rest _)
+                         (list :kind 'animation :source path :exists t
+                               :width 160 :height 90 :animated t
+                               :frame-count 8 :playable t))
+                :fit-grid (lambda (_px _mc _mr &rest _) (cons 20 8))
+                :animation-component 'etaf-test-fake-anim
+                :animation-autoplay-default (lambda () nil))))
+    (unwind-protect
+        (progn
+          (write-region "GIF89a" nil gif nil 'silent)
+          (cl-letf (((symbol-function 'etaf-display-capabilities)
+                     (lambda (&rest _) (list :tier 'graphic :graphic t :pixels t)))
+                    ((symbol-function 'etaf-node)
+                     (let ((orig (symbol-function 'etaf-node)))
+                       (lambda (tag props children)
+                         (when (eq tag 'etaf-test-fake-anim)
+                           (setq captured-autoplay (plist-get props :autoplay)))
+                         (if (eq tag 'etaf-test-fake-anim)
+                             (funcall orig 'box (list :width '(ch 20) :height '(lh 4))
+                                      (list (funcall orig 'text nil '("ANIM"))))
+                           (funcall orig tag props children))))))
+            (etaf-mount
+             buf
+             (etaf-view
+              (etaf-media-card :src gif :caption "Demo GIF"))
+             (list :viewport-width 640 :viewport-height 24))
+            (should (null captured-autoplay))
+            (with-current-buffer buf
+              (should (string-match-p "GIF ⏸" (buffer-string))))))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf))
+      (delete-directory dir t))))
+
 (provide 'etaf-ui-surface-tests)
 ;;; etaf-ui-surface-tests.el ends here

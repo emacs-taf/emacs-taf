@@ -62,7 +62,8 @@
 
 图片语法（`![](...)`）和 HTML 的 `<img>`、`<video>`、`<audio>` 标签（支持 nested `<source src="...">` 及 `poster`、`width`、`height`、`loop`、`muted`、`controls`）统一渲染为现代化的 `etaf-media-card`。相对路径按文档所在目录解析（`file://` URI 同样按本地文件解析）。鼠标移入或焦点进入卡片时，在固定 1 行控制坞中按需呈现简洁 SVG 图标按钮：
 
-- **静图与 GIF / WebP 动图**：点击画面或按 `RET` 打开居中深色 `etaf-posframe` 悬浮媒体查看器（支持缩放 `+`/`-`/`0`/`1` 与混排画廊 `←`/`→` 翻页；动图在图形端默认可见时原地自动循环播放，按 `SPC` 或点击 hover 暂停图标切换页内播停，大窗内支持 `,` / `.` 逐帧步进与 `s` 变速）。
+- **静图与 GIF / WebP 动图**：点击画面或按 `RET` 打开居中深色 `etaf-posframe` 悬浮媒体查看器（支持缩放 `+`/`-`/`0`/`1` 与混排画廊 `←`/`→` 翻页；动图在图形端默认可见时原地自动循环播放，滚出视野或被遮罩自动停帧，可通过 `(setq etaf-media-autoplay-animations nil)` 改为默认暂停，按 `SPC` 或点击 hover 暂停图标切换页内播停，大窗内支持 `,` / `.` 逐帧步进与 `s` 变速）。
+- **终端图片显示（`emacs -nw`）**：在支持 Kitty Graphics Protocol Unicode 占位符的 24 位终端（Kitty 0.28+、Ghostty、Ghostel、iTerm2 3.6+，含 `tmux` 透传）里，本地 PNG 直接传路径显示，SVG（含 Mermaid 图表与 MathJax 公式）经 `rsvg-convert` 或 ImageMagick 栅格化，JPEG/WebP/GIF 首帧等经 `ffmpeg`、ImageMagick 或 macOS `sips` 转换（由 `ebox-image-kitty-protocol` 控制，默认 `auto`）；其余终端自动降级为 `chafa` 或 `ffmpeg` 真彩半块（`▀`）渲染。
 - **本地与远程 HTTP(S) 视频**：静置封面带居中半透明播放徽标与时长胶囊（本地视频未指定 `poster` 时自动缓存提取首帧 JPEG）；点击画面或按 `SPC` 就地页内播停并呈现完整播放条（进度拖拽、静音、倍速、实时时钟，移出鼠标后收敛为底部细进度线）；点击放大图标或按 `RET`/`f` 弹出 `etaf-posframe` 大窗并自动从当前秒数无缝续播。文档内同时只解码一路页内视频；启动另一张视频卡或打开大窗时，前一路自动停止。
 - **音频（`<audio>` 或 `.mp3`/`.wav`/`.ogg`/`.flac`/`.m4a`）**：渲染为简洁的行内胶囊播放器（实时 `ffplay` 播停、可拖拽进度条与静音切换），支持按 `RET` 或放大图标在大窗展开。
 - **远程媒体**：远程 HTTP(S) 图片、动图及 `<video poster="https://...">` 封面在挂载后异步缓存到本地目录（`etaf-md-remote-images`、`etaf-md-cache-max-bytes`；静图上限 5 MiB，动图上限 16 MiB）并就地重绘；远程 HTTP(S) 视频直接流式播放，不写入图片缓存。`exec-path` 里没有 ffmpeg 时，视频卡保留海报/链接回退，按 `RET` 外部打开。文件缺失或不可读时显示占位卡，不会报错。
@@ -147,10 +148,17 @@
 
 `scripts/etaf-md-gui-probe.el` 驱动一个活的 frame 做 GUI 验证：按指定的 frame 尺寸打开文档，报告一行状态，发送真实按键，并检查版面不变量（没有超宽的行、有可交互的链接、有目录）。
 
+## 性能测试与诊断
+
+- **实时记录 ETAF 操作耗时**：在预览缓冲区内运行 `M-x etaf-performance-mode`，执行滚动、编辑或切主题后运行 `M-x etaf-performance-show` 查看各阶段耗时（按 `c` 复制报告，按 `w` 导出 `.eld`）。
+- **排查 Emacs CPU 热点（滚动与动图）**：运行 `M-x profiler-start RET cpu RET`，滚动或停留在动图区域数秒后运行 `M-x profiler-report` 与 `M-x profiler-stop`。
+- **检查动图与 GPU 后端**：运行 `M-x etaf-install-doctor` 检查 `egfx` / `libmpv` 原生 GPU 渲染状态；`(etaf-animated-image-state HANDLE)` 的 `:backend` 字段标明当前实际后端（`gpu`、`stream`、`disk-cache`、`image` 或 `tty`）。若想让 GIF 默认暂停挂载、按 `SPC` 再播，设置 `(setq etaf-media-autoplay-animations nil)`。
+- **源码仓库可复现基准测试**：在仓库内运行 `make benchmark` 测大文档基线，或运行 `python3 scripts/performance.py run --mode batch|gui --scenario-file apps/etaf-md/benchmarks/performance-scenarios.el --diagnose` 跑全部注册场景（含 `md-preview.scroll.animated-gif`）。
+
 ## 排错
 
 - **跳标题跳到了同一个词的别处。** 标题跳转是在行首找到渲染后的标题文字，按目录顺序找。文字相同的两个标题按顺序匹配；如果某个段落恰好也以同样的字在行首开头，可能先匹配到它。
-- **图片显示成点阵或者彩色方块网格。** 当前 frame 对这个文件没有可用的图形支持，Ebox 退回了终端转换器；装上 ffmpeg 能让终端渲染好一些，或者换到图形 frame 里看。
+- **终端里图片显示成点阵或者彩色方块网格。** 当前终端不支持 24 位 Kitty Unicode 占位符（Kitty 0.28+、Ghostty、Ghostel、iTerm2 3.6+），或 `ebox-image-kitty-protocol` 设为 `nil`，或缺少格式转换器（位图用 `ffmpeg`，SVG / Mermaid / MathJax 用 `rsvg-convert` 或 ImageMagick），Ebox 退回了真彩半块（`chafa` / `ffmpeg`）渲染。
 - **视频用系统播放器打开，没在原地播。** `exec-path` 上没有 ffmpeg，卡片保留了海报回退。
 - **播放完的视频按 `SPC` 会从头再来。** 播完的视频没有暂停状态可恢复，下一次按 `SPC` 即重播；在 `<video>` 标签上加 `loop` 可持续循环播放。
 - **换主题后共享组件没重画。** 预览只给自己的子树发布配色，外层的应用保持它自己的主题上下文。

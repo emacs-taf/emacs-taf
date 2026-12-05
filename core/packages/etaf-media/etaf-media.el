@@ -269,8 +269,8 @@
 ;; Function: etaf-animated-image-state (handle)
 ;;;###autoload (autoload 'etaf-animated-image-state "etaf-media" nil nil)
 ;; Return the mounted `etaf-animated-image' HANDLE state as a detached plist
-;; with `:handle', `:playing', `:frame', `:frame-count', `:loop', `:speed',
-;; `:width', `:height' and `:ended'.
+;; with `:handle', `:backend', `:playing', `:frame', `:frame-count', `:loop',
+;; `:speed', `:width', `:height' and `:ended'.
 ;;
 ;;; Code:
 

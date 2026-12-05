@@ -636,17 +636,23 @@ RUNTIME defaults to the current mounted Runtime."
   (let ((rt (etaf-runtime-require-mounted runtime)))
     (and (or (etaf-runtime-surface rt)
              (etaf-runtime-overlay-entries rt)
-             (catch 'modal-overlay
-               (etaf--walk-hosts
-                rt
-                (lambda (seg)
-                  (let* ((host (etaf--seg-data seg))
-                         (props (etaf--host-props host))
-                         (eprops (etaf--host-eprops host)))
-                    (when (or (plist-get eprops :backdrop-filter)
-                              (eq (plist-get props :focus-scope) 'modal))
-                      (throw 'modal-overlay t)))))
-               nil))
+             (let ((cached (etaf-runtime-modal-cache rt)))
+               (if cached
+                   (eq cached 'yes)
+                 (let ((found
+                        (catch 'modal-overlay
+                          (etaf--walk-hosts
+                           rt
+                           (lambda (seg)
+                             (let* ((host (etaf--seg-data seg))
+                                    (props (etaf--host-props host))
+                                    (eprops (etaf--host-eprops host)))
+                               (when (or (plist-get eprops :backdrop-filter)
+                                         (eq (plist-get props :focus-scope) 'modal))
+                                 (throw 'modal-overlay t)))))
+                          nil)))
+                   (setf (etaf-runtime-modal-cache rt) (if found 'yes 'no))
+                   found))))
          t)))
 
 (defun etaf-runtime-node-host-ref (runtime node)
@@ -796,6 +802,7 @@ Each PLIST holds Ebox position, size or layer properties.  Return t."
                                do (ebox-node-put node key value))))
       (error (signal 'etaf-runtime-error
                      (list "Host geometry update rejected" (mapcar #'car updates) err))))
+    (setf (etaf-runtime-modal-cache runtime) nil)
     (cl-incf (etaf-runtime-rev runtime))
     (when (etaf-runtime-sticky runtime)
       (etaf--sticky-refresh runtime))

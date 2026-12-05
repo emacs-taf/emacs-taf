@@ -30,7 +30,7 @@
   focus-anchor (focus-memory (make-hash-table :test #'eq :weakness 'key))
   (written (make-hash-table)) tick canvas canvas-cookie
   fringe-canvas fringe-cookie canvas-dimmed last-line-overlay
-  (keyboard-owner 'ebox) paint-target)
+  (keyboard-owner 'ebox) paint-target scope-cache)
 
 (defvar ebox--current-mount nil
   "The mount being flushed, which supplies interaction-derived states.")
@@ -286,9 +286,11 @@ bright or un-dimmed edge strips around applications and modal backdrops."
 (defun ebox--enqueue (node)
   "Queue the mount owning NODE for the next flush."
   (let ((mount (ebox-node-mount (ebox-node-root node))))
-    (when (and (ebox-mount-p mount) (not (ebox-mount-queued mount)))
-      (setf (ebox-mount-queued mount) t)
-      (push mount ebox--queue))))
+    (when (ebox-mount-p mount)
+      (setf (ebox-mount-scope-cache mount) nil)
+      (unless (ebox-mount-queued mount)
+        (setf (ebox-mount-queued mount) t)
+        (push mount ebox--queue)))))
 
 (defun ebox--settle ()
   "Flush queued mounts unless a batch or flush is active."
@@ -1270,7 +1272,8 @@ newline overlay at `point-max'."
                     (null (ebox-node-layout root))))
          (observer (ebox-mount-observer mount))
          (start (and observer (float-time))))
-    (setf (ebox-mount-report mount) nil)
+    (setf (ebox-mount-report mount) nil
+          (ebox-mount-scope-cache mount) nil)
     (when (or ebox--damage (/= 0 (logand (ebox-node-dirty root) 15)))
       (let ((dirty-nodes (and pt (ebox--collect-dirty-nodes root))))
         (ebox--style-pass root nil nil)

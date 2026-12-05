@@ -26,6 +26,7 @@
 (defvar pulse-delay)
 (defvar pulse-iterations)
 (defvar pulse-momentary-overlay)
+(declare-function color-name-to-rgb "color" (color &optional frame))
 (declare-function pulse-momentary-highlight-one-line "pulse" (point &optional face))
 (declare-function pulse-momentary-unhighlight "pulse" ())
 
@@ -33,15 +34,25 @@
   "One-shot timer clearing a non-pulsing highlight overlay on TTY frames.")
 
 (defun etaf-md--pulse-line (pos)
-  "Momentarily highlight the line at POS, auto-clearing on TTY frames too."
+  "Momentarily highlight the line at POS, auto-clearing on TTY frames too.
+Handles transparent terminal frames whose `default' background lacks an RGB
+value (such as `\"unspecified-bg\"') by falling back to a timed highlight so
+`pulse' never errors in `color-gradient' or leaves the overlay stuck."
   (when (timerp etaf-md--pulse-clear-timer)
     (cancel-timer etaf-md--pulse-clear-timer)
     (setq etaf-md--pulse-clear-timer nil))
   (when (and (require 'pulse nil t)
              (not (eq (bound-and-true-p pulse-flag) 'never)))
-    (pulse-momentary-highlight-one-line pos)
+    (let* ((bg (face-background 'default))
+           (can-fade (and (stringp bg)
+                          (fboundp 'color-name-to-rgb)
+                          (color-name-to-rgb bg)))
+           (pulse-flag (if can-fade (bound-and-true-p pulse-flag) nil)))
+      (pulse-momentary-highlight-one-line pos))
     (when (and (bound-and-true-p pulse-momentary-overlay)
-               (memq #'pulse-momentary-unhighlight pre-command-hook))
+               (or (memq #'pulse-momentary-unhighlight pre-command-hook)
+                   (memq #'pulse-momentary-unhighlight
+                         (default-value 'pre-command-hook))))
       (let* ((ov pulse-momentary-overlay)
              (delay (max 0.25 (* (or (bound-and-true-p pulse-delay) 0.03)
                                  (or (bound-and-true-p pulse-iterations) 10)))))

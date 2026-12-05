@@ -402,27 +402,38 @@ BACKGROUND is an optional hex color string (default \"#050607\")."
           nil)))))
 
 (defun etaf-video-mpv--gpu-configure (gpu frame x y w h visible &optional clip-rect)
-  "Update `egfx'-hosted GPU handle geometry, clip box and visibility."
+  "Update `egfx'-hosted GPU handle geometry, clip box and visibility.
+Scroll-only position/clip changes sync layer bounds via `egfx-configure'
+without forcing an unnecessary GPU frame repaint."
   (when (and gpu (etaf-video-mpv--gpu-p gpu))
     (let ((surf (etaf-video-mpv--gpu-surface gpu))
           (cell (etaf-video-mpv--gpu-rect-cell gpu)))
       (when (and surf (egfx-live-p surf))
-        (let ((next
-               (when (and visible frame)
-                 (list :frame frame
-                       :x (float x) :y (float y)
-                       :w (float w) :h (float h)
-                       :clip (if clip-rect
-                                 (list (float (nth 0 clip-rect))
-                                       (float (nth 1 clip-rect))
-                                       (float (nth 2 clip-rect))
-                                       (float (nth 3 clip-rect)))
-                               (list (float x) (float y)
-                                     (float w) (float h)))
-                       :visible t))))
-          (unless (equal next (car cell))
+        (let* ((prev (car cell))
+               (next
+                (when (and visible frame)
+                  (list :frame frame
+                        :x (float x) :y (float y)
+                        :w (float w) :h (float h)
+                        :clip (if clip-rect
+                                  (list (float (nth 0 clip-rect))
+                                        (float (nth 1 clip-rect))
+                                        (float (nth 2 clip-rect))
+                                        (float (nth 3 clip-rect)))
+                                (list (float x) (float y)
+                                      (float w) (float h)))
+                        :visible t))))
+          (unless (equal next prev)
             (setcar cell next)
-            (egfx-refresh surf)))))))
+            (let ((scroll-only
+                   (and prev next
+                        (eq (plist-get prev :frame) (plist-get next :frame))
+                        (eql (plist-get prev :w) (plist-get next :w))
+                        (eql (plist-get prev :h) (plist-get next :h))
+                        (eq (plist-get prev :visible) (plist-get next :visible)))))
+              (if scroll-only
+                  (egfx-configure surf)
+                (egfx-refresh surf)))))))))
 
 (defun etaf-video-mpv--gpu-hide (gpu)
   "Hide `egfx'-hosted GPU handle without destroying it."

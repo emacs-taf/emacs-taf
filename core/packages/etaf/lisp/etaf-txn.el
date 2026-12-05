@@ -55,7 +55,7 @@
   (key-state 'navigation) key-session-map key-table key-cache-sig (key-ext-rev 0)
   cue-ref cue-ref-watched cue-flash-until cue-flash-timer cue-active-region (cue-rev 0)
   cue-selecting-region-p item-action-target item-action-return
-  quick-jump-state caret-state)
+  quick-jump-state caret-state modal-cache)
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))
   "Evaluation context of one Component instance: owner, Context and theme."

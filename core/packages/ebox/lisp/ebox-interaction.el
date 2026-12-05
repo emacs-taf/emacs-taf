@@ -963,13 +963,14 @@ judge it; focus reveals it and it stays reachable."
 
 (defun ebox--focus-scope (mount)
   "Return MOUNT's innermost visible modal focus scope, or its root."
-  (let ((root (ebox-mount-root mount)) found)
-    (ebox-node-walk root
-                    (lambda (node)
-                      (when (and (eq (plist-get (ebox-node-inter node) :focus-scope) 'modal)
-                                 (ebox--node-visible-p node))
-                        (setq found node))))
-    (or found root)))
+  (or (ebox-mount-scope-cache mount)
+      (let ((root (ebox-mount-root mount)) found)
+        (ebox-node-walk root
+                        (lambda (node)
+                          (when (and (eq (plist-get (ebox-node-inter node) :focus-scope) 'modal)
+                                     (ebox--node-visible-p node))
+                            (setq found node))))
+        (setf (ebox-mount-scope-cache mount) (or found root)))))
 
 (defun ebox--focus-group (node limit)
   "Return NODE's nearest strict ancestor declaring :focus-group below LIMIT."

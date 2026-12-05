@@ -135,6 +135,7 @@
 (defun etaf--runtime-commit (runtime)
   "Bring RUNTIME's buffer up to date and run its lifecycle hooks."
   (etaf--root-sync runtime)
+  (setf (etaf-runtime-modal-cache runtime) nil)
   (let ((did-commit nil)
         (app-changed (etaf-runtime-app-changed runtime)))
     (setf (etaf-runtime-app-changed runtime) nil)

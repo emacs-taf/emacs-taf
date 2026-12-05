@@ -2455,7 +2455,7 @@ completely smooth while guaranteeing at least ~16 fps live updates.")
   "Displayed preview sessions by canonical source file name.")
 
 (defvar etaf-md--follow-watches (make-hash-table :test #'equal)
-  "Change watches by canonical source file name.")
+  "Change watches by canonical source file name as `(DESCRIPTOR . TOKEN)'.")
 
 (defvar etaf-md--follow-timers (make-hash-table :test #'equal)
   "Pending repaint timers by canonical source file name.")
@@ -2549,35 +2549,41 @@ again; each retry waits `etaf-md--follow-retry'.")
 (defun etaf-md--follow-watch (file)
   "Arm, or re-arm, FILE's change watch and return its descriptor.
 Return nil when the file cannot be watched right now, for example because it
-is missing; the caller retries.  The watch follows the file's own node, so an
-atomic replace leaves it watching a node nothing writes again, and every event
-re-arms it."
+is missing; the caller retries.  Each watch gets a unique identity token so
+delayed `stopped' events from a removed watch are ignored even when kqueue or
+inotify immediately reuses the same integer descriptor."
   (when-let* ((old (gethash file etaf-md--follow-watches)))
-    (ignore-errors (file-notify-rm-watch old))
+    (ignore-errors (file-notify-rm-watch (car old)))
     (remhash file etaf-md--follow-watches))
-  (when-let* ((watch
-               (condition-case nil
-                   (file-notify-add-watch
-                    file '(change)
-                    (lambda (event)
-                      (etaf-md--follow-event file event)))
-                 (file-error nil))))
-    (puthash file watch etaf-md--follow-watches)
-    watch))
+  (let* ((token (make-symbol "etaf-md-watch"))
+         (watch
+          (condition-case nil
+              (file-notify-add-watch
+               file '(change)
+               (lambda (event)
+                 (etaf-md--follow-event file token event)))
+            (file-error nil))))
+    (when watch
+      (puthash file (cons watch token) etaf-md--follow-watches)
+      watch)))
 
-(defun etaf-md--follow-event (file event)
+(defun etaf-md--follow-event (file token event)
   "Repaint FILE's preview for EVENT, and re-arm the watch only when it died.
-Ignore stale events emitted by a superseded or removed watch descriptor
-so kqueue `stopped' callbacks never trigger a re-arm storm."
-  (when (equal (car event) (gethash file etaf-md--follow-watches))
-    (let ((action (nth 1 event)))
-      (when (memq action '(changed created renamed))
-        (when-let* ((session (gethash file etaf-md--follow-sessions)))
-          (plist-put session :live-tick nil)
-          (plist-put session :dirty-span nil))
-        (etaf-md--follow-schedule file))
-      (when (memq action '(stopped deleted))
-        (etaf-md--follow-rearm file etaf-md--follow-attempts)))))
+Ignore stale events emitted by a superseded or removed watch (even if the OS
+reused the same descriptor number) so delayed `stopped' callbacks never
+trigger a re-arm storm."
+  (let ((entry (gethash file etaf-md--follow-watches)))
+    (when (and entry
+               (eq token (cdr entry))
+               (equal (car event) (car entry)))
+      (let ((action (nth 1 event)))
+        (when (memq action '(changed created renamed))
+          (when-let* ((session (gethash file etaf-md--follow-sessions)))
+            (plist-put session :live-tick nil)
+            (plist-put session :dirty-span nil))
+          (etaf-md--follow-schedule file))
+        (when (memq action '(stopped deleted))
+          (etaf-md--follow-rearm file etaf-md--follow-attempts))))))
 
 (defun etaf-md--follow-rearm (file attempts)
   "Watch FILE again, retrying ATTEMPTS times while it is missing."
@@ -2614,8 +2620,8 @@ A session created from text has no file, so it never follows anything."
         (plist-put session :follow-scroll-timer nil))
       (plist-put session :follow-scroll-pending nil))
     (etaf-md--live-stop file)
-    (when-let* ((watch (gethash file etaf-md--follow-watches)))
-      (ignore-errors (file-notify-rm-watch watch))
+    (when-let* ((entry (gethash file etaf-md--follow-watches)))
+      (ignore-errors (file-notify-rm-watch (car entry)))
       (remhash file etaf-md--follow-watches))
     (when-let* ((timer (gethash file etaf-md--follow-timers)))
       (cancel-timer timer)
