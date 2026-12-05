@@ -3,8 +3,8 @@
 ;; Copyright (C) 2026 ETAF contributors
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.3.6
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.20") (etaf-ui "0.3.15") (posframe "0.9.0"))
+;; Version: 0.3.7
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-ui "0.3.20") (posframe "0.9.0"))
 ;; Keywords: frames, ui
 ;; URL: https://github.com/emacs-taf/etaf
 

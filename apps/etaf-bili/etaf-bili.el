@@ -2,8 +2,8 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.2.4
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.22") (etaf-media "0.1.3") (etaf-ui "0.3.19") (etaf-db "0.1.5"))
+;; Version: 0.2.5
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-media "0.1.5") (etaf-ui "0.3.20") (etaf-db "0.1.6"))
 ;; Keywords: multimedia, ui
 ;; URL: https://github.com/emacs-taf/etaf-bili
 

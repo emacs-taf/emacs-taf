@@ -9,16 +9,16 @@ The manual documents the version combination in the table below. Except for EKP 
 <!-- BEGIN:GENERATED:manual-version-table-en -->
 | Package | Version | Documented with |
 | --- | --- | --- |
-| `ecss` | 0.1.4 | Emacs 28.1 |
-| `ekp` | 1.0.10 | Emacs 29.1 |
-| `ebox` | 3.1.18 | Emacs 29.1, `ecss 0.1.4` |
-| `etaf` | 0.3.23 | Emacs 29.1, `ebox 3.1.18`, `ecss 0.1.4` |
-| `etaf-media` | 0.1.4 | Emacs 29.1, `etaf 0.3.23`, `ebox 3.1.18` |
-| `etaf-ui` | 0.3.19 | Emacs 29.1, `etaf 0.3.23` |
-| `etaf-doc` | 0.1.1 | Emacs 29.1, `etaf 0.3.23`, `etaf-ui 0.3.19` |
-| `etaf-db` | 0.1.5 | Emacs 29.1, `etaf 0.3.23` |
-| `etaf-posframe` | 0.3.6 | Emacs 29.1, `etaf 0.3.23`, `etaf-ui 0.3.19`, Posframe 0.9.0 |
-| `etaf-manual` | 0.1.34 | Emacs 29.1, `etaf 0.3.23`, `etaf-ui 0.3.19`, `etaf-doc 0.1.1` |
+| `ecss` | 0.1.5 | Emacs 28.1 |
+| `ekp` | 1.0.11 | Emacs 29.1 |
+| `ebox` | 3.1.19 | Emacs 29.1, `ecss 0.1.5` |
+| `etaf` | 0.3.24 | Emacs 29.1, `ebox 3.1.19`, `ecss 0.1.5` |
+| `etaf-media` | 0.1.5 | Emacs 29.1, `etaf 0.3.24`, `ebox 3.1.19` |
+| `etaf-ui` | 0.3.20 | Emacs 29.1, `etaf 0.3.24` |
+| `etaf-doc` | 0.1.2 | Emacs 29.1, `etaf 0.3.24`, `etaf-ui 0.3.20` |
+| `etaf-db` | 0.1.6 | Emacs 29.1, `etaf 0.3.24` |
+| `etaf-posframe` | 0.3.7 | Emacs 29.1, `etaf 0.3.24`, `etaf-ui 0.3.20`, Posframe 0.9.0 |
+| `etaf-manual` | 0.1.35 | Emacs 29.1, `etaf 0.3.24`, `etaf-ui 0.3.20`, `etaf-doc 0.1.2` |
 <!-- END:GENERATED:manual-version-table-en -->
 
 The third column is the combination this edition documents.  Each package's `Package-Requires` header states the minimum it installs with, which can be lower.

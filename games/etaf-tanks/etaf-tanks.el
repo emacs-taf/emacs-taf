@@ -2,8 +2,8 @@
 ;;; etaf-tanks.el --- A Battle City-style tank game for Emacs
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
-;; Version: 0.2.16
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.22") (etaf-gamekit "0.2.6") (etaf-ui "0.3.19"))
+;; Version: 0.2.17
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-gamekit "0.2.7") (etaf-ui "0.3.20"))
 ;;; Commentary:
 ;; This game follows the rules of the 1985 arcade tank battle: defend the
 ;; eagle base at the bottom of the field, destroy every enemy tank of the
