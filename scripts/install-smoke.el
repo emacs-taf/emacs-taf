@@ -359,13 +359,28 @@ matching `etaf-install-doctor')."
       (unless (file-regular-p file) (error "Installed SQLite backend did not initialize"))))
   ;; Verify that installed first-party ETAF tarballs (both generated autoloads
   ;; and loaded bytecode) leak zero private (`--') interactive commands into M-x.
-  (let* ((etaf-contents
+  ;; Third-party community packages hosted in the same archive (listed under
+  ;; manifest.json's `community' map) are outside ETAF's naming contract.
+  (let* ((community-pkg-names
+          (let ((mf (expand-file-name "manifest.json" archive)))
+            (when (file-readable-p mf)
+              (let ((comm (gethash "community"
+                                   (with-temp-buffer
+                                     (insert-file-contents mf)
+                                     (json-parse-buffer :object-type 'hash-table))))
+                    keys)
+                (when (hash-table-p comm)
+                  (maphash (lambda (k _v) (push k keys)) comm))
+                keys))))
+         (etaf-contents
           (let ((ac (expand-file-name "archive-contents" archive)))
             (when (file-readable-p ac)
               (with-temp-buffer
                 (insert-file-contents ac)
                 (cdr (read (current-buffer)))))))
-         (etaf-pkg-names (mapcar (lambda (entry) (symbol-name (car entry))) etaf-contents))
+         (etaf-pkg-names
+          (cl-remove-if (lambda (name) (member name community-pkg-names))
+                        (mapcar (lambda (entry) (symbol-name (car entry))) etaf-contents)))
          (etaf-pkg-dirs
           (delq nil
                 (mapcar (lambda (entry)
@@ -386,6 +401,7 @@ matching `etaf-install-doctor')."
                                (stringp (nth 1 fn))
                                (locate-library (nth 1 fn)))))
                 (true-file (and (stringp file)
+                                (file-name-absolute-p file)
                                 (file-exists-p file)
                                 (file-truename file)))
                 (in-etaf-dir

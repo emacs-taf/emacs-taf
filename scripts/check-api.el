@@ -156,7 +156,7 @@
                 ((eq head 'easy-menu-define)
                  (when (and (symbolp sym) sym)
                    (puthash sym t defined-commands)))
-                ((and (memq head '(defalias fset))
+                ((and (memq head '(defalias fset autoload))
                       (eq (car-safe sym) 'quote)
                       (symbolp (car-safe (cdr sym))))
                  (puthash (cadr sym) t defined-commands))
@@ -206,13 +206,14 @@
            (let* ((name (symbol-name symbol))
                   (file (ignore-errors (symbol-file symbol 'defun)))
                   (true-file (and (stringp file)
+                                  (file-name-absolute-p file)
                                   (file-exists-p file)
                                   (file-truename file)))
                   (from-this-pkg
                    (or (and true-file (string-prefix-p root-dir true-file))
-                       (and (null file)
-                            (or (gethash symbol defined-commands)
-                                (string= name pkg-name)
+                       (gethash symbol defined-commands)
+                       (and (null true-file)
+                            (or (string= name pkg-name)
                                 (string-prefix-p pkg-prefix name))))))
              (when from-this-pkg
                (cond
