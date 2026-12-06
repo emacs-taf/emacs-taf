@@ -49,13 +49,13 @@
 (defconst etaf-video-player--pip-progress-fill-ref 'video-pip-progress-fill)
 
 (defconst etaf-video-player--hint-line
-  "SPC 播放 · f/b ±5s · ,/. 逐帧 · w 剧场 · p 媒体 · i 控制 · v/V 音字轨 · ? 帮助"
+  ": 命令面板 · ? 帮助"
   "Concise right-aligned footer hint for wide windows.")
 (defconst etaf-video-player--hint-line-medium
-  "SPC 播放 · f/b ±5s · w 剧场 · p 媒体 · ? 帮助"
+  ": 命令 · ? 帮助"
   "Medium right-aligned footer hint for medium windows.")
 (defconst etaf-video-player--hint-line-compact
-  "SPC 播放 · f/b ±5s · ? 帮助 · q 关闭"
+  ": 命令 · ?"
   "Short footer hint for compact windows.")
 
 (defconst etaf-video-player--hud-interval 0.25)
@@ -130,65 +130,72 @@ both drawers whenever the viewport fits."
 
 (defconst etaf-video-player--bindings
   '(("SPC" etaf-video-player-toggle-playback "播放／暂停")
-    ("n" etaf-video-player-step "逐帧前进")
-    ("." etaf-video-player-step "逐帧前进")
-    ("," etaf-video-player-step-back "逐帧后退")
-    ("f" etaf-video-player--forward-command "快进 5 秒")
-    ("M-b" etaf-video-player--backward-command "后退 5 秒")
-    ("C-f" etaf-video-player--forward-long-command "快进 30 秒")
+    ("j" etaf-video-player--backward-command "后退 5 秒")
+    ("l" etaf-video-player--forward-command "快进 5 秒")
     ("C-b" etaf-video-player--backward-long-command "后退 30 秒")
+    ("C-f" etaf-video-player--forward-long-command "快进 30 秒")
     ("0" etaf-video-player--restart-command "从头播放")
-    ("g" etaf-video-player-goto-time "跳转到时间 / 百分比")
+    ("," etaf-video-player-step-back "逐帧后退")
+    ("." etaf-video-player-step "逐帧前进")
+    ("n" etaf-video-player-step "逐帧前进")
     ("+" etaf-video-player--speed-up-command "提高播放速度")
     ("=" etaf-video-player--speed-up-command "提高播放速度")
     ("-" etaf-video-player--speed-down-command "降低播放速度")
     ("DEL" etaf-video-player--speed-reset-command "恢复原速 1x")
     ("[" etaf-video-player--volume-down-command "降低音量")
     ("]" etaf-video-player--volume-up-command "提高音量")
-    ("a" etaf-video-player--toggle-audio-command "开启 / 关闭声音")
-    ("M" etaf-video-player--toggle-audio-command "静音开关")
-    ("v" etaf-video-player-cycle-audio-track "切换音频轨道")
-    ("V" etaf-video-player-cycle-subtitle-track "切换字幕轨道")
-    ("R" etaf-video-player-rotate "旋转画面 90°")
-    ("y" etaf-video-player-copy-timestamp "复制当前时间戳")
-    ("A" etaf-video-player-set-ab-start "设置 A-B 循环起点")
-    ("B" etaf-video-player-set-ab-end "设置或清除 A-B 终点")
-    ("m" etaf-video-player-add-bookmark "添加当前时间书签")
-    ("M-n" etaf-video-player-next-chapter "下一章节")
-    ("M-p" etaf-video-player-previous-chapter "上一章节")
-    ("M-w" etaf-video-player-toggle-theater "切换剧场模式")
-    ("W" etaf-video-player-toggle-fullscreen "网页全屏（纯净影院）")
-    ("Z" etaf-video-player-toggle-frame-fullscreen "系统真全屏（整屏独占）")
-    ("C-c f" etaf-video-player-toggle-fullscreen "网页全屏（纯净影院）")
-    ("C-c F" etaf-video-player-toggle-frame-fullscreen "系统真全屏（整屏独占）")
-    ("P" etaf-video-player-toggle-pip "悬浮画中画 (PiP)")
-    ("C-c v" etaf-video-player-toggle-pip "悬浮画中画 (PiP)")
+    ("m" etaf-video-player--toggle-audio-command "静音开关")
+    ("a" etaf-video-player--toggle-audio-command "静音开关")
+    ("f" etaf-video-player-toggle-fullscreen "网页全屏（纯净影院）")
+    ("F" etaf-video-player-toggle-frame-fullscreen "系统真全屏（整屏独占）")
+    ("W" etaf-video-player-toggle-theater "切换剧场模式")
+    ("v" etaf-video-player-toggle-pip "悬浮画中画 (PiP)")
     ("p" etaf-video-player-toggle-media-panel "开关左侧媒体栏")
     ("i" etaf-video-player-toggle-inspector "开关右侧控制/轨道/画面栏")
-    ("M-1" etaf-video-player--preset-command "画布 64 列")
-    ("M-2" etaf-video-player--preset-command "画布 96 列")
-    ("M-3" etaf-video-player--preset-command "画布 128 列")
-    ("M-4" etaf-video-player--preset-command "画布 176 列")
     (">" etaf-video-player-next "下一个视频")
     ("<" etaf-video-player-previous "上一个视频")
     ("K" etaf-video-player-move-up "队列中上移当前项")
     ("J" etaf-video-player-move-down "队列中下移当前项")
-    ("D" etaf-video-player--remove-current-command "从队列移除当前项")
-    ("L" etaf-video-player-toggle-loop "切换循环方式")
-    ("s" etaf-video-player-toggle-shuffle "切换随机播放")
-    ("F" etaf-video-player-fit "适配窗口")
-    ("T" etaf-video-player--toggle-theme "切换深浅主题")
-    ("o" etaf-video-player-open-file "打开视频 / 目录 / .m3u")
-    ("u" etaf-video-player-open-url "打开视频网址")
     ("c" etaf-video-player--subtitle-toggle-command "开关 / 加载字幕")
     ("z" etaf-video-player--subtitle-earlier-command "字幕提前 0.5 秒")
     ("x" etaf-video-player--subtitle-later-command "字幕延迟 0.5 秒")
-    ("S" etaf-video-player-save-screenshot "保存当前画面")
+    ("o" etaf-video-player-open-file "打开视频 / 目录 / .m3u")
+    ("u" etaf-video-player-open-url "打开视频网址")
     ("C" etaf-video-player-cycle-render-mode "切换渲染方式")
     ("d" etaf-video-player-demo "播放测试画面")
-    ("C-c h" etaf-help "查看快捷键")
-    ("q" etaf-video-player-close "关闭播放器"))
-  "Root keys of the player, as (KEY COMMAND LABEL).")
+    (:theme etaf-video-player--toggle-theme "切换深浅主题")
+    (:close etaf-video-player-close "关闭播放器"))
+  "Root keys of the player, as (KEY COMMAND LABEL).
+Aligned with ETAF media conventions (`f'/`F' fullscreen, `W' theater, `v' PiP,
+`m' mute, `j'/`l' seek, `:theme'/`T', `:close'/`q'), keeping `w'/`t'/`r'/`b'
+free for spatial regions and `C-c v' free for `etaf-caret-toggle'.  Secondary
+actions are exposed through `etaf-palette' (`:').")
+
+(defun etaf-video-player--palette-provider (runtime)
+  "Contribute secondary player actions to `etaf-palette' when RUNTIME is a player."
+  (when (and runtime (etaf-runtime-mounted-p runtime))
+    (let ((buf (etaf-runtime-buffer runtime)))
+      (when (and (buffer-live-p buf)
+                 (with-current-buffer buf
+                   (etaf-video-player--buffer-player)))
+        (list
+         (list "跳转到指定时间 / 百分比" "video" #'etaf-video-player-goto-time)
+         (list "切换音频轨道" "video" #'etaf-video-player-cycle-audio-track)
+         (list "切换字幕轨道" "video" #'etaf-video-player-cycle-subtitle-track)
+         (list "旋转画面 90°" "video" #'etaf-video-player-rotate)
+         (list "复制当前时间戳" "video" #'etaf-video-player-copy-timestamp)
+         (list "设置 A-B 循环起点" "video" #'etaf-video-player-set-ab-start)
+         (list "设置或清除 A-B 终点" "video" #'etaf-video-player-set-ab-end)
+         (list "添加当前时间书签" "video" #'etaf-video-player-add-bookmark)
+         (list "下一章节" "video" #'etaf-video-player-next-chapter)
+         (list "上一章节" "video" #'etaf-video-player-previous-chapter)
+         (list "切换循环方式" "video" #'etaf-video-player-toggle-loop)
+         (list "切换随机播放" "video" #'etaf-video-player-toggle-shuffle)
+         (list "从队列移除当前项" "video" #'etaf-video-player--remove-current-command)
+         (list "画面适配窗口" "video" #'etaf-video-player-fit)
+         (list "保存当前画面截图" "video" #'etaf-video-player-save-screenshot))))))
+
+(add-to-list 'etaf-palette-providers #'etaf-video-player--palette-provider)
 
 ;;; ---------------------------------------------------------------------------
 ;;; Player state (reactive refs are the single source of truth)
@@ -1733,7 +1740,7 @@ never read here, so interactive adjustments trigger zero root-shell re-renders."
               :on-dismiss (when fullscreen
                             (lambda () (etaf-video-player--exit-fullscreen player)))
               :aria-label "视频播放器"
-              :help "单视频默认剧场全宽；按 p 开关媒体栏，按 i 开关控制/轨道/画面栏，按 M-w 切换剧场模式，按 W/Z 切换纯净全屏，按 v/V 切换音轨与字幕，按 R 旋转画面。"
+              :help "单视频默认剧场全宽；按 p 开关媒体栏，按 i 开关控制/轨道/画面栏，按 W 切换剧场模式，按 f/F 切换全屏，按 v 切换画中画，按 : 打开命令面板调整音轨、字幕、A-B 循环与画面旋转。"
               :width (list 'px viewport-width)
               :height (list 'lh viewport-rows)
               :background-color (etaf-video-player-color :bg)

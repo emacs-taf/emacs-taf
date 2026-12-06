@@ -526,8 +526,8 @@ or the library list keeps them; `?' opens the read-only ETAF key help."
       ("a" etaf-ncm--add-to-queue "选中歌曲加入队列")
       ("d" etaf-ncm--download "下载选中歌曲")
       ("s" etaf-ncm--search "搜索")
-      ("/" etaf-ncm--search "搜索")
-      ("g" etaf-ncm--refresh "刷新")
+      (:search etaf-ncm--search "搜索")
+      (:refresh etaf-ncm--refresh "刷新")
       ("i" etaf-ncm--toggle-aside "切换歌词 / 队列")
       ("o" etaf-ncm--toggle-now "播放页：进入 / 返回")
       ("v" etaf-ncm--toggle-pane "切换列表 / 面板")
@@ -543,13 +543,13 @@ or the library list keeps them; `?' opens the read-only ETAF key help."
       ("," etaf-ncm--seek-back "快退 10 秒")
       ("." etaf-ncm--seek-forward "快进 10 秒")
       ("L" etaf-ncm-login "短信登录")
-      ("T" etaf-ncm--toggle-theme "切换深浅色")
-      ("q" etaf-ncm-close "关闭窗口（音乐继续）")
+      (:theme etaf-ncm--toggle-theme "切换深浅色")
+      (:close etaf-ncm-close "关闭窗口（音乐继续）")
       ("Q" etaf-ncm-quit "退出客户端（停止音乐）")))
    ;; The wheel scrolls the pane under the pointer: the queue moves its
    ;; window, the library moves its scrolling canvas.
    ;; Digits 1-9 are dynamically reused per active region (`w' sidebar, `t'
-   ;; track list with Layer 3 item actions, `u' queue, `b' player bar).
+   ;; track list with Layer 3 item actions, `r' queue/lyrics, `b' player bar).
    (mapcar (lambda (entry)
              (let ((direction (cdr entry)))
                (list (car entry)
@@ -559,6 +559,25 @@ or the library list keeps them; `?' opens the read-only ETAF key help."
                          (etaf-ncm--wheel event
                                           (* direction etaf-ncm-wheel-rows)))))))
            '(("<wheel-up>" . -1) ("<wheel-down>" . 1)))))
+
+(defun etaf-ncm--palette-provider (runtime)
+  "Contribute secondary NetEase Cloud Music actions to `etaf-palette'."
+  (when (and runtime (etaf-runtime-mounted-p runtime))
+    (let* ((buf (etaf-runtime-buffer runtime))
+           (session (and (buffer-live-p buf)
+                         (with-current-buffer buf
+                           (or (etaf-app-state)
+                               (and (boundp 'etaf-ncm--buffer-model)
+                                    etaf-ncm--buffer-model))))))
+      (when session
+        (list
+         (list "在系统查看器打开封面" "music" (etaf-ncm--key-command session #'etaf-ncm-open-cover))
+         (list "列表循环切换" "music" (etaf-ncm--key-command session #'etaf-ncm--toggle-repeat))
+         (list "随机播放切换" "music" (etaf-ncm--key-command session #'etaf-ncm--toggle-shuffle))
+         (list "短信登录" "music" (etaf-ncm--key-command session #'etaf-ncm-login))
+         (list "退出客户端（停止音乐）" "music" (etaf-ncm--key-command session #'etaf-ncm-quit)))))))
+
+(add-to-list 'etaf-palette-providers #'etaf-ncm--palette-provider)
 
 (defun etaf-ncm--list-keys (session)
   "Return the library list's `:keys' for SESSION.

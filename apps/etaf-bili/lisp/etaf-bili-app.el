@@ -52,13 +52,13 @@
    (list (list "n" #'etaf-bili-next "下一视频")
          (list "p" #'etaf-bili-previous "上一视频")
          (list "RET" #'etaf-bili--activate "播放／激活控件")
-         (list "/" #'etaf-bili-search-prompt "搜索或粘贴 BV 号")
-         (list "g" #'etaf-bili-refresh "刷新")
-         (list "T" #'etaf-bili-toggle-theme "切换明暗主题")
+         (list :search #'etaf-bili-search-prompt "搜索或粘贴 BV 号")
+         (list :refresh #'etaf-bili-refresh "刷新")
+         (list :theme #'etaf-bili-toggle-theme "切换明暗主题")
          (list "i" #'etaf-bili-details "视频详情")
          (list "u" #'etaf-bili-open-author-space "查看 UP 主投稿")
          (list "W" #'etaf-bili-return-to-watch "回到观影页")
-         (list "q" #'etaf-bili-close "关闭客户端"))))
+         (list :close #'etaf-bili-close "关闭客户端"))))
 
 (defun etaf-bili--watch-keys ()
   "Return Watch View shortcuts and help labels."
@@ -90,7 +90,7 @@
         (list "O" #'etaf-bili-open-in-browser "在浏览器打开")
         (list "y" #'etaf-bili-copy-org-link "复制 Org 时间戳链接")
         (list "u" #'etaf-bili-open-author-space "查看 UP 主投稿")
-        (list "T" #'etaf-bili-toggle-theme "切换明暗主题")
+        (list :theme #'etaf-bili-toggle-theme "切换明暗主题")
         (list "0" #'etaf-bili-watch-jump-digit "跳转到 0%")
         (list "1" #'etaf-bili-watch-jump-digit "跳转到 10%")
         (list "2" #'etaf-bili-watch-jump-digit "跳转到 20%")
@@ -102,7 +102,25 @@
         (list "8" #'etaf-bili-watch-jump-digit "跳转到 80%")
         (list "9" #'etaf-bili-watch-jump-digit "跳转到 90%")
         (list "b" #'etaf-bili-watch-back "返回视频列表")
-        (list "q" #'etaf-bili-watch-back "返回视频列表")))
+        (list :close #'etaf-bili-watch-back "返回视频列表")))
+
+(defun etaf-bili--palette-provider (runtime)
+  "Contribute secondary Bilibili client actions to `etaf-palette'."
+  (when (and runtime (etaf-runtime-mounted-p runtime))
+    (let ((buf (etaf-runtime-buffer runtime)))
+      (when (and (buffer-live-p buf)
+                 (with-current-buffer buf
+                   (and (boundp 'etaf-bili--session) etaf-bili--session)))
+        (list
+         (list "画质与线路选择" "bili" #'etaf-bili-watch-quality-menu)
+         (list "用外部 mpv 播放" "bili" #'etaf-bili-open-external)
+         (list "在浏览器打开" "bili" #'etaf-bili-open-in-browser)
+         (list "复制 Org 时间戳链接" "bili" #'etaf-bili-copy-org-link)
+         (list "查看 UP 主投稿" "bili" #'etaf-bili-open-author-space)
+         (list "纯音频后台模式" "bili" #'etaf-bili-watch-toggle-audio-only)
+         (list "切换自动连播" "bili" #'etaf-bili-watch-toggle-auto-next))))))
+
+(add-to-list 'etaf-palette-providers #'etaf-bili--palette-provider)
 
 ;;; Virtual scrolling & cover scheduling
 

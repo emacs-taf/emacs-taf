@@ -52,7 +52,7 @@
 ;; its root keys replace the renderer's scrolling keys with reader commands,
 ;; RET reaches a focused control before it opens the selected article, the
 ;; mode line is hidden, and the layout follows each settled resize of the
-;; window.  `C-c h' lists the keys.  Closing the buffer releases the session's
+;; window.  `?' lists the keys.  Closing the buffer releases the session's
 ;; timers and pending requests, so a later `etaf-rss-open' with the same MODEL
 ;; works again.
 ;;

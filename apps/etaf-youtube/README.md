@@ -62,8 +62,8 @@ Run `M-x etaf-install-doctor` (or inspect `(etaf-youtube-doctor)`) to check syst
 (etaf-youtube-open)
 ```
 
-- Gallery keys: `w` then `1`–`8` switch feeds inside the sidebar region, `n`/`p` select cards, `RET` activates the focused control or selected card, `/` focuses search (or pastes a URL/ID), `s` toggles the sidebar, `W` returns to the active Watch video, `d`/`T` switches dark/light appearance, `R`/`g` refreshes, `u` goes back, and `C-c s`/`C-c c`/`C-c m` or `M-g` jump between regions.
-- Watch keys: `SPC`/`k` play/pause, `f`/`F` window/frame fullscreen, `j`/`l` ±10s, `0`–`9` jump to 0%–90%, `,`/`.` frame step, `+`/`-` speed, `[`/`]` volume, `m` mute, `Q` quality & engine dialog, `c` cycle subtitles, `W`/`M-t` theater mode, `i` toggle workbench drawer, `A` audio-only background mode, `v` floating PiP, `N`/`P` queue next/prev, `L` auto-next, `M-n`/`M-p` next/prev chapter, `o` external `mpv`, `O` browser, `y` copy Org timestamp link, `u` author channel, `b` back to feed, `?` key help.
+- Gallery keys: `w`/`t`/`r` jump between sidebar, feed, and workbench regions (`M-g` also lists regions), `n`/`p` select cards, `RET` activates the focused control or selected card, `/` focuses search (or pastes a URL/ID), `s` toggles the sidebar, `W` returns to the active Watch video, `T` switches dark/light appearance, `g` refreshes, `u` goes back, and `:` opens the command palette.
+- Watch keys: `SPC`/`k` play/pause, `f`/`F` window/frame fullscreen, `j`/`l` ±10s, `0`–`9` jump to 0%–90%, `,`/`.` frame step, `+`/`-` speed, `[`/`]` volume, `m` mute, `Q` quality & engine dialog, `c` cycle subtitles, `W` theater mode, `i` toggle workbench drawer, `A` audio-only background mode, `v` floating PiP, `N`/`P` queue next/prev, `L` auto-next, `M-n`/`M-p` next/prev chapter, `o` external `mpv`, `O` browser, `y` copy Org timestamp link, `u` author channel, `b` back to feed, `:` command palette, `?` key help.
 
 ## Documentation
 

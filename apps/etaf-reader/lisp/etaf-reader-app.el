@@ -194,6 +194,7 @@ Wraps cleanly across line ends and skips blank paragraph-gap lines."
     ("v" etaf-reader-toggle-selection-command "切换文字选择")
     ("RET" etaf-reader-return-command "确认选区／激活控件")
     ("C-c C-k" etaf-reader-cancel-selection-command "关闭面板／取消选区")
+    (:search etaf-reader-search-command "搜索全书")
     ("s" etaf-reader-search-command "搜索全书")
     ("n" etaf-reader-search-next-command "下一个匹配")
     ("N" etaf-reader-search-previous-command "上一个匹配")
@@ -208,13 +209,12 @@ Wraps cleanly across line ends and skips blank paragraph-gap lines."
     ("z" etaf-reader-toggle-mode-command "切换分页／滚动")
     ("[" etaf-reader-narrower-command "收窄阅读栏")
     ("]" etaf-reader-wider-command "加宽阅读栏")
-    ("T" etaf-reader-toggle-theme-command "切换阅读主题")
+    (:theme etaf-reader-toggle-theme-command "切换阅读主题")
     ("f" etaf-reader-shelf-command "返回书库")
     ("d" etaf-reader-toggle-detail-command "详情面板／阅读侧栏")
     ("i" etaf-reader-scan-command "重新扫描书库")
     ("E" etaf-reader-export-command "导出笔记")
-    ("C-c h" etaf-help "查看快捷键")
-    ("q" etaf-reader-close "关闭阅读器"))
+    (:close etaf-reader-close "关闭阅读器"))
   "Root keys of the reader, as (KEY COMMAND LABEL).
 They beat the renderer's own minor-mode map; a focused control still takes
 RET, and the reader's RET dispatches between a selection and activation.

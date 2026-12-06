@@ -66,12 +66,30 @@
                        ("R" etaf-rss--refresh-all "刷新全部订阅")
                        ("G" etaf-rss--last-row "最后一篇文章")
                        (:theme etaf-rss--cycle-theme "切换深浅主题")
-                       ("C-c h" etaf-help "查看快捷键")
                        (:close etaf-rss-close "关闭阅读器"))
   "Root keys of the reader and their short help labels.
 They replace the renderer's scrolling keys with reader commands: the arrows
 move the selection and SPC scrolls the article.  RET reaches a focused
 control first and otherwise opens the selected article.")
+
+(defun etaf-rss--palette-provider (runtime)
+  "Contribute secondary RSS actions to `etaf-palette'."
+  (when (and runtime (etaf-runtime-mounted-p runtime))
+    (let ((buf (etaf-runtime-buffer runtime)))
+      (when (and (buffer-live-p buf)
+                 (with-current-buffer buf
+                   (and (fboundp 'etaf-rss--current-model)
+                        (etaf-rss--current-model))))
+        (list
+         (list "刷新全部订阅" "rss" #'etaf-rss--refresh-all)
+         (list "当前分类全部已读" "rss" #'etaf-rss--mark-all-read)
+         (list "当前及以上标为已读" "rss" #'etaf-rss--mark-above-read)
+         (list "添加订阅" "rss" #'etaf-rss--prompt-add-feed)
+         (list "取消订阅" "rss" #'etaf-rss--prompt-remove-feed)
+         (list "导入 OPML" "rss" #'etaf-rss--import-opml)
+         (list "导出 OPML" "rss" #'etaf-rss--export-opml))))))
+
+(add-to-list 'etaf-palette-providers #'etaf-rss--palette-provider)
 
 (defun etaf-rss--direction (direction)
   "Move the RSS selection with DIRECTION and return the result symbol."

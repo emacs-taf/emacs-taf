@@ -94,13 +94,13 @@ Open any local `.md` file and run `M-x etaf-md-open` or `M-x etaf-md-preview` ri
 | --- | --- | --- |
 | `n` / `p` | `etaf-md-next-heading` / `etaf-md-previous-heading` | next / previous heading (pushes mark) |
 | `j` | `etaf-md-goto-heading` | jump to heading with completion |
-| `T` | `etaf-md-toggle-toc` | toggle the independent TOC side window (`etaf-md-toc-side`, default `left`) |
+| `c` | `etaf-md-toggle-toc` | toggle the independent TOC side window (`etaf-md-toc-side`, default `left`) |
 | `e` / `o` | `etaf-md-goto-source` | jump back to the matching line in the source buffer |
 | `v` | `etaf-md-toggle-split` | toggle side-by-side source + live preview split |
 | `f` | `etaf-md-follow-scroll` | toggle proportional scroll-follow with the source window |
 | `RET` or mouse-1 | *(in-buffer host action)* | activate link, toggle checkbox, open image/diagram in floating viewer, or click video for inline playback (`RET`/`f` expands) |
-| `g` / `r` | `etaf-md-reload` | re-read and repaint the document |
-| `t` | `etaf-md-cycle-theme` | cycle theme (`dark` / `light` / `sepia` / `auto`) |
+| `g` | `etaf-md-reload` | re-read and repaint the document |
+| `T` | `etaf-md-cycle-theme` | cycle theme (`dark` / `light` / `sepia` / `auto`) |
 | `[` / `]` | `etaf-md-narrower` / `etaf-md-wider` | narrow / widen the reading measure |
 | `K` / `S` | `etaf-md-preview-link` / `etaf-md-toggle-spoilers` | preview link or symbol at point / reveal or hide all spoilers |
 | `?` | *(ETAF help)* | searchable in-buffer help modal |

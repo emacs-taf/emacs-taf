@@ -2689,10 +2689,11 @@ Supports multi-paragraph footnote bodies and clickable `↩' return links."
                            :session (plist-get env :session)
                            :env env)
                      nil))
-         (help-text "上下方向键按行滚动；TAB 切换控件，RET 激活；T 开关目录侧窗，/ 筛选，z/Z 折叠，H 隐含内容，K 速览，? 快捷键；改键请定制 etaf-org-keys。"))
+         (help-text "上下方向键按行滚动；TAB 切换控件，RET 激活；c 开关目录侧窗，T 切换主题，/ 筛选，z/Z 折叠，H 隐含内容，K 速览，: 命令面板，? 快捷键；改键请定制 etaf-org-keys。"))
     (etaf-node 'column
                (append (list :width '(vw 100) :cross-align 'center
                              :aria-label "Org 预览"
+                             :region '(:id org-document :label "文档正文" :key "t" :direct t)
                              :help help-text
                              :on-direction
                              (lambda (direction)

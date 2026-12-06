@@ -20,14 +20,14 @@
 | `RET` | `etaf-org-open-link` | Activate link, footnote, control, or image |
 | `K` | `etaf-org-preview-link` | Toggle floating peek dialog for link, footnote, citation, or symbol |
 | `f` | `etaf-org-follow-scroll` | Toggle proportional source-to-preview scroll sync |
-| `T` | `etaf-org-toggle-toc` | Toggle independent `*ETAF Org Outline*` side window (`etaf-org-toc-side` default `left`, `etaf-org-toc-width` default `28`) |
+| `c` | `etaf-org-toggle-toc` | Toggle independent `*ETAF Org Outline*` side window (`etaf-org-toc-side` default `left`, `etaf-org-toc-width` default `28`) |
 | `/` | `etaf-org-filter` | Filter sections live by TODO, `:tag:`, `#A`, or text |
 | `z` / `Z` | `etaf-org-cycle-fold` / `etaf-org-cycle-global-fold` | Fold/unfold current section or whole document |
 | `S` | `etaf-org-toggle-spoilers` | Reveal or mask all spoilers |
 | `H` | `etaf-org-toggle-hidden` | Toggle comments, property drawers, logbooks, and metadata |
-| `t` | `etaf-org-cycle-theme` | Cycle `dark` → `light` → `sepia` → `auto` |
+| `T` | `etaf-org-cycle-theme` | Cycle `dark` → `light` → `sepia` → `auto` |
 | `[` / `]` | `etaf-org-narrower` / `etaf-org-wider` | Adjust maximum reading measure |
-| `g` / `r` | `etaf-org-reload` | Reload and repaint from source |
+| `g` | `etaf-org-reload` | Reload and repaint from source |
 | `?` | `etaf-help` | Show searchable in-buffer keybinding help |
 | `q` | `etaf-org-close` | Unmount, close split if owned, and restore origin buffer |
 

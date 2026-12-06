@@ -10,14 +10,14 @@ Run `M-x etaf-md-open` from any Markdown buffer to read it full-width in the cur
 | --- | --- | --- |
 | `n` / `p` | `etaf-md-next-heading` / `etaf-md-previous-heading` | Move to the next / previous heading of the document (pushes mark) |
 | `j` | `etaf-md-goto-heading` | Choose a heading from a completion list (pushes mark) |
-| `T` | `etaf-md-toggle-toc` | Toggle the independent `*ETAF Outline*` side window (`etaf-md-toc-side`, default `left`, width `etaf-md-toc-width`) |
+| `c` | `etaf-md-toggle-toc` | Toggle the independent `*ETAF Outline*` side window (`etaf-md-toc-side`, default `left`, width `etaf-md-toc-width`) |
 | `e` / `o` | `etaf-md-goto-source` | Jump from preview point back to the matching line in the source buffer |
 | `v` | `etaf-md-toggle-split` | Toggle side-by-side source + live preview split from the preview |
 | `f` | `etaf-md-follow-scroll` | Toggle proportional scroll-follow with the source window |
 | `RET`, mouse-1 | *(in-buffer host action)* | Activate link; open image/animation in the floating viewer; click video to toggle inline playback or press `RET`/`f` to expand in the floating viewer |
 | `SPC` *(on media card)* | *(card-scoped action)* | Toggle inline playback on an animated GIF/WebP, video or audio card (`SPC` elsewhere keeps scrolling) |
-| `g` / `r` | `etaf-md-reload` | Re-read the file and repaint |
-| `t` | `etaf-md-cycle-theme` | Cycle the palette (dark, light, sepia, auto) |
+| `g` | `etaf-md-reload` | Re-read the file and repaint |
+| `T` | `etaf-md-cycle-theme` | Cycle the palette (dark, light, sepia, auto) |
 | `[` / `]` | `etaf-md-narrower` / `etaf-md-wider` | Narrow / widen the maximum reading measure by four columns |
 | `K` / `S` | `etaf-md-preview-link` / `etaf-md-toggle-spoilers` | Preview link or symbol at point / reveal or hide all spoilers |
 | `?` | *(ETAF help)* | Search the current key bindings in an in-buffer help modal |

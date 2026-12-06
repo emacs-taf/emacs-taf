@@ -239,6 +239,8 @@ is published before preparing help.  Return the app buffer."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (with-current-buffer (etaf-runtime-buffer runtime)
     (unless etaf--help-state
+      (when (fboundp 'etaf--keys-clear-cue-peek)
+        (etaf--keys-clear-cue-peek runtime))
       (when-let* ((finish (etaf-runtime-input-finisher runtime)))
         (funcall finish runtime))
       (when-let* ((prepare

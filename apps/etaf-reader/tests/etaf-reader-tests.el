@@ -693,7 +693,6 @@ mode cell, so the paper repaints instead of only the frame chrome."
                 (etaf-focus-next runtime)
                 (let ((focus (etaf-focused-host-ref runtime)))
                   (dolist (open (list (lambda () (execute-kbd-macro (kbd "?")))
-                                     (lambda () (execute-kbd-macro (kbd "C-c h")))
                                      (lambda () (etaf-reader-show-pane session 'help))))
                     (funcall open)
                     (let* ((data (etaf-help-data runtime))

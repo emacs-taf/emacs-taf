@@ -15,7 +15,7 @@ The same layout in the light appearance:
 - Welcome / Continue Watching home screen: `M-x etaf-video-player-open` with no source opens a clean Obsidian Cinema / Alabaster Studio launcher displaying recent watch history with progress bars and one-click resume, engine status (`libmpv` / `ffmpeg`), quick open actions, and zero background decoder cost; `M-x etaf-video-player-demo` (`d`) opens the generated test pattern explicitly.
 - Cross-platform `libmpv` native engine with automatic `ffmpeg` fallback: on macOS, Linux and Windows GUI Emacs (29.1+), ETAF's `libmpv` dynamic module delivers hardware-accelerated decoding, gapless A/V sync, instant scrubbing, native `libass` subtitle rendering, and in-place resize without restarting playback; on terminals or systems without `libmpv`, it automatically falls back to `ffmpeg`/`ffplay` (`image`, `ascii`, `color`).
 - Drag-and-drop & rich sources: drop video files, folders, `.m3u`/`.m3u8` playlists, or external `.srt`/`.vtt`/`.ass`/`.ssa` subtitles directly from Finder / OS file managers into the player window, or open local files, directories, `.m3u` playlists and HTTP(S) / `yt-dlp` URLs via `o` and `u`.
-- Cinema Theater & 4-tab Studio drawers: single videos open unobstructed in Cinema Theater mode (`M-w` toggles theater mode); `p` opens the left Media drawer (inline-filterable Queue with sibling auto-load, alphabetical sort and `K`/`J`/`D` editing; embedded Chapters via `M-n`/`M-p`; SQLite Bookmarks via `m`; Watch History); `i` opens the right Studio drawer with four tabs — `播放` (speed grid, A-B loop, stop-after-current, frame step, copy timestamp, screenshot), `轨道` (multi-audio selector, ±0.1 s audio delay, unified embedded + external subtitle selector, bilingual secondary subtitles, subtitle delay and font scale), `画面` (aspect override, 90° rotation, horizontal mirror, deinterlace, brightness/contrast/saturation equalizer, render mode) and `信息` (active engine, active hwdec, codec, bitrate, pixel format, audio layout).
+- Cinema Theater & 4-tab Studio drawers: single videos open unobstructed in Cinema Theater mode (`W` toggles theater mode); `p` opens the left Media drawer (inline-filterable Queue with sibling auto-load, alphabetical sort and `K`/`J` ordering); `i` opens the right Studio drawer with four tabs — `播放` (speed grid, A-B loop, stop-after-current, frame step, copy timestamp, screenshot), `轨道` (multi-audio selector, ±0.1 s audio delay, unified embedded + external subtitle selector, bilingual secondary subtitles, subtitle delay and font scale), `画面` (aspect override, 90° rotation, horizontal mirror, deinterlace, brightness/contrast/saturation equalizer, render mode) and `信息` (active engine, active hwdec, codec, bitrate, pixel format, audio layout). Secondary actions remain one keystroke away via the unified command palette (`:`).
 - Precision transport: play/pause (`SPC` or click video), true frame-step forward (`.`, `n`) and backward (`,`), ±5 s / ±30 s seeking, enhanced timestamp jump (`g` accepting `SS`, `MM:SS`, `H:MM:SS`, `50%` or `+15`/`-10`), restart (`0`), copy timestamp (`y`), native A-B loop (`A` / `B`), stop-after-current, clickable remaining-time readout, live-preview timeline and volume scrubbing, `0.5x`–`3x` speed ladder (`+`/`-`/`=`, `DEL`), volume (`[`/`]`) and mute (`a`/`M`).
 - Persistent SQLite history & bookmarks: local playback positions and timestamp bookmarks persist in one `etaf-db` SQLite database; reopening resumes automatically and the Welcome screen + History tab list recent plays with watched percentage.
 - Screenshots: `S` captures the current frame (including rendered subtitles on `libmpv`, falling back to background `ffmpeg`) into a timestamped PNG beside the video.
@@ -92,37 +92,27 @@ git clone https://github.com/emacs-taf/etaf-video-player.git
 | Key | Action |
 | --- | --- |
 | `SPC` | play or pause |
-| `.` / `n` / `,` | frame-step forward / backward |
-| `f` / `M-b` | seek 5 seconds forward or backward |
-| `C-f` / `C-b` | seek 30 seconds forward or backward |
-| `g` | jump to timestamp (`SS`, `MM:SS`, `H:MM:SS`, `50%`, `+15`, `-10`) |
+| `j` / `l` | seek 5 seconds backward / forward |
+| `C-b` / `C-f` | seek 30 seconds backward / forward |
 | `0` | restart from the beginning |
-| `y` | copy current timestamp to `kill-ring` |
-| `A` / `B` | set A-B loop start / end (pressing `B` again clears the loop) |
-| `m` | add a timestamp bookmark at the current position |
-| `M-n` / `M-p` | next / previous embedded chapter |
+| `,` / `.` / `n` | frame-step backward / forward |
 | `+` / `-` / `=` / `DEL` | raise / lower / reset (`1x`) playback speed (`0.5x` – `3x`) |
 | `[` / `]` | lower or raise the volume by 10 |
-| `a` / `M` | toggle sound / mute |
-| `v` / `V` | cycle audio track / cycle subtitle track |
+| `m` / `a` | toggle mute / sound |
+| `f` / `F` | toggle in-window pure cinema fullscreen / dedicated OS frame fullscreen |
+| `W` / `v` | toggle Cinema Theater / floating Picture-in-Picture (PiP) |
+| `p` / `i` | toggle left Media drawer / right Studio drawer |
 | `c` | hide, show or load subtitles |
 | `z` / `x` | shift subtitles 0.5 seconds earlier / later |
-| `R` | rotate video 90° (`0°` → `90°` → `180°` → `270°`, `libmpv`) |
-| `M-w` / `p` / `i` | toggle Cinema Theater / left Media drawer / right Studio drawer |
-| `W` / `Z` | toggle window pure cinema fullscreen / dedicated OS frame fullscreen |
-| `P` | toggle floating Picture-in-Picture window |
-| `M-1` .. `M-4` | grid presets (64, 96, 128, 176 columns, rows follow the aspect) |
-| `F` | fit the canvas to the window |
-| `C` | switch render mode (`image` / `ascii` / `color`, or `ascii` / `color` on a terminal) |
-| `o` / `u` / `d` | open file, directory or `.m3u` / open URL / play built-in demo |
 | `>` / `<` | next / previous playlist item |
-| `K` / `J` / `D` | move current item up / down / remove from playlist |
-| `S` | save the current frame as a PNG |
-| `L` / `s` | cycle loop mode / toggle shuffle |
-| `T` | switch dark/light appearance |
-| `M-g` | jump to header, media drawer, studio drawer or transport region |
-| `?` / `C-c h` | searchable help inside the player |
-| `q` | close the player |
+| `K` / `J` | move current item up / down in playlist |
+| `o` / `u` / `d` | open file, directory or `.m3u` / open URL / play built-in demo |
+| `C` | switch render mode (`image` / `ascii` / `color`, or `ascii` / `color` on a terminal) |
+| `T` (`:theme`) | switch dark/light appearance |
+| `t` / `w` / `r` / `b` (hold to peek) | jump to header, media drawer, studio drawer or transport region |
+| `:` | open `etaf-palette` for secondary actions (goto time, tracks, A-B loop, chapters, bookmarks, rotate, screenshot, fit, loop/shuffle) |
+| `?` | searchable help inside the player |
+| `q` (`:close`) | close the player |
 
 The header's help button opens the same read-only, themed modal. `/` searches the effective bindings; Escape leaves search editing before closing help. Clicking the dimmed background closes it and restores the player focus.
 

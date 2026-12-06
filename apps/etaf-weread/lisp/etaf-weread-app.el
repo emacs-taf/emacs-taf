@@ -68,7 +68,6 @@
     (:refresh etaf-weread--refresh "刷新")
     ("G" etaf-weread--last-item "列表末尾")
     (:theme etaf-weread--cycle-theme "切换深浅／纸色主题")
-    ("C-c h" etaf-help "查看快捷键")
     (:close etaf-weread-close "关闭阅读器"))
   "Root keys of the reader and their short help labels.
 They replace the renderer's scrolling keys with reader commands: the wheel

@@ -192,6 +192,8 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
            :overflow 'hidden
        (box :for (pair indexed)
             :key (etaf-term--tab-id (cdr pair))
+            :role 'tab
+            :tab-index 0
             :background-color (if (eq (cdr pair) active-tab) surf2 surf1)
             :border-bottom (list '(px 1) 'solid
                                  (if (eq (cdr pair) active-tab) accent surf1))
@@ -215,6 +217,8 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
                (text (expr (format "%d %s" idx nm))))))))
        (box :padding '((lh 0) (ch 1))
             :color ink2
+            :role 'button
+            :tab-index 0
             :pointer 'hand
             :hover-style (list :background-color hover-bg :color ink1)
             :help-echo "新建标签页 (C-c t)"
@@ -246,7 +250,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
              :height '(lh 1)
          (box :color accent :font-weight 'bold
            (text "多行输入 (IME)"))
-         (box :color ink3 :pointer 'hand :hover-style (list :color accent)
+         (box :color ink3 :role 'button :tab-index 0 :pointer 'hand :hover-style (list :color accent)
               :on-press (lambda () (etaf-term--call-action wb :close-composer))
            (text "[关闭]")))
        (box :padding '((lh 0) (ch 1)) :height '(lh 2)
@@ -268,6 +272,8 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
               :color accent-fg
               :font-weight 'bold
               :padding '((lh 0) (ch 1))
+              :role 'button
+              :tab-index 0
               :pointer 'hand
               :on-press (lambda ()
                           (etaf-term--call-action wb :submit-composer pane (etaf-value text-ref)))
@@ -320,10 +326,10 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
                (text (expr (format "进程已退出（退出码 %s）"
                                    (if (integerp exit-code) exit-code 0)))))
              (flex :column-gap '(ch 1)
-               (box :color accent :pointer 'hand :font-weight 'bold
+               (box :color accent :role 'button :tab-index 0 :pointer 'hand :font-weight 'bold
                     :on-press (lambda () (etaf-term--call-action wb :restart-pane pane))
                  (text "[重启]"))
-               (box :color ink2 :pointer 'hand
+               (box :color ink2 :role 'button :tab-index 0 :pointer 'hand
                     :on-press (lambda () (etaf-term--call-action wb :close-pane pane))
                  (text "[关闭]")))))))
        ;; Auto-scrolling surface viewport: fits exact `surf-rows' natively with
@@ -411,6 +417,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
              (column :height '(lh 12) :overflow 'auto
                (flex :for (m shown) :key (car m)
                      :column-gap '(ch 1) :height '(lh 1)
+                     :role 'listitem :tab-index 0 :number-item t
                      :pointer 'hand
                      :hover-style (list :background-color hover-bg)
                      :on-press (lambda ()
@@ -461,6 +468,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
                            :column-gap '(ch 1)
                            :height '(lh 1)
                            :border-bottom (list '(px 1) 'solid border)
+                           :role 'listitem :tab-index 0 :number-item t
                            :pointer 'hand
                            :hover-style (list :background-color hover-bg)
                            :on-press (lambda ()

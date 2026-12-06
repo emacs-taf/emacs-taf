@@ -21,12 +21,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from elisp_sexp import Atom, SexpList, Token, atom_name, parse, quoted_symbol, tokenize
 
 PRIMITIVES = frozenset({"box", "flex", "row", "column", "text", "image"})
-# Pre-existing active files with pending keyboard-a11y migration (shrink-only
-# ratchet applied only under `--active-only`; explicit path checks still report them).
-LEGACY_ACTIVE_EXEMPT = frozenset({
-    "apps/etaf-desktop/lisp/etaf-desktop-runtime.el",
-    "apps/etaf-org/lisp/etaf-org-nodes.el",
-})
+# Canonical spatial direct-region keys safe against macOS Press-and-Hold accent popups.
+MACOS_ACCENT_DIRECT_KEYS = frozenset({"a", "e", "i", "o", "u"})
+FRAMEWORK_HELPER_KEYS = {
+    "M-f": "etaf-key-quick-jump (快捷跳转)",
+    "C-c v": "etaf-key-caret-toggle (选字复制模式)",
+}
+STANDARD_ACTION_SLOTS = frozenset({":refresh", ":theme", ":search", ":close", ":palette", ":actions"})
 
 
 def collect_plist_keywords(expr) -> dict[str, object]:
@@ -199,6 +200,148 @@ def check_file(path: pathlib.Path) -> list[tuple[pathlib.Path, int, str]]:
     return violations
 
 
+def _unquote(node):
+    if isinstance(node, SexpList) and len(node.items) == 2 and atom_name(node.items[0]) in ("'", "`"):
+        return node.items[1]
+    return node
+
+
+def _extract_key_token(node) -> str | None:
+    name = atom_name(_unquote(node))
+    if not name:
+        return None
+    if name.startswith('"') and name.endswith('"'):
+        return name[1:-1]
+    if name.startswith("?") and len(name) == 2:
+        return name[1]
+    if name.startswith(":"):
+        return name
+    return None
+
+
+def _collect_region_plists(node, out: list[tuple[dict[str, str | None], int]]) -> None:
+    """Recursively collect region plist dicts from a `:region' value expression."""
+    unq = _unquote(node)
+    if not isinstance(unq, SexpList) or not unq.items:
+        return
+    head = atom_name(unq.items[0])
+    if head in ("when", "unless", "when-let", "when-let*"):
+        for child in unq.items[2:]:
+            _collect_region_plists(child, out)
+        return
+    if head == "if":
+        for child in unq.items[2:]:
+            _collect_region_plists(child, out)
+        return
+    if head in ("cond", "pcase"):
+        start = 2 if head == "pcase" else 1
+        for clause in unq.items[start:]:
+            if isinstance(clause, SexpList):
+                for child in clause.items[1:]:
+                    _collect_region_plists(child, out)
+        return
+    start = 1 if head in ("list", "list*") else 0
+    if start == 0 and not (head and head.startswith(":")):
+        return
+    rdict: dict[str, str | None] = {}
+    j = start
+    while j + 1 < len(unq.items):
+        rk = atom_name(unq.items[j])
+        if rk and rk.startswith(":"):
+            val_node = unq.items[j + 1]
+            if rk == ":key":
+                rdict[rk] = _extract_key_token(val_node)
+            else:
+                rdict[rk] = atom_name(_unquote(val_node))
+            j += 2
+        else:
+            j += 1
+    if rdict:
+        out.append((rdict, unq.line))
+
+
+def audit_package_keys(files: list[pathlib.Path], root: pathlib.Path) -> list[tuple[pathlib.Path, int, str]]:
+    """Audit direct region keys, shadowing conflicts, and helper-key collisions."""
+    direct_regions: list[tuple[str, str, pathlib.Path, int]] = []
+    declared_keys: list[tuple[str, pathlib.Path, int]] = []
+
+    def walk_expr(node, path: pathlib.Path) -> None:
+        if not isinstance(node, SexpList) or not node.items:
+            return
+        head = atom_name(node.items[0])
+        # Scan defconst/defvar/defcustom key tables like `etaf-*-bindings' or `etaf-*-keys'.
+        if head in ("defconst", "defvar", "defcustom") and len(node.items) >= 3:
+            sym = atom_name(node.items[1]) or ""
+            if sym.endswith(("-bindings", "-keys")) or "keys" in sym:
+                val = _unquote(node.items[2])
+                if isinstance(val, SexpList):
+                    for item in val.items:
+                        entry = _unquote(item)
+                        if isinstance(entry, SexpList) and len(entry.items) >= 2:
+                            k = _extract_key_token(entry.items[0])
+                            if k:
+                                declared_keys.append((k, path, entry.line))
+        # Scan `:region' declarations.
+        items = node.items
+        i = 0
+        while i < len(items):
+            an = atom_name(items[i])
+            if an == ":region" and i + 1 < len(items):
+                rplists: list[tuple[dict[str, str | None], int]] = []
+                _collect_region_plists(items[i + 1], rplists)
+                for rdict, rline in rplists:
+                    if rdict.get(":direct") == "t" and rdict.get(":key"):
+                        direct_regions.append(
+                            (rdict[":key"] or "", rdict.get(":id") or "region", path, rline)
+                        )
+                i += 2
+            else:
+                i += 1
+        for child in items:
+            walk_expr(child, path)
+
+    for f in files:
+        text = f.read_text(encoding="utf-8", errors="ignore")
+        for form in parse(tokenize(text)):
+            walk_expr(form, f)
+
+    findings: list[tuple[pathlib.Path, int, str]] = []
+    direct_map: dict[str, tuple[str, pathlib.Path, int]] = {}
+    for ch, reg_id, path, line in direct_regions:
+        direct_map[ch] = (reg_id, path, line)
+        if ch.lower() in MACOS_ACCENT_DIRECT_KEYS:
+            findings.append(
+                (
+                    path,
+                    line,
+                    f"direct region `{reg_id}' uses vowel key `{ch}' which triggers macOS "
+                    f"Press-and-Hold accent popup (prefer spatial keys w/t/r/b or standard / search)",
+                )
+            )
+    seen_collisions: set[tuple[str, pathlib.Path, int]] = set()
+    for key, path, line in declared_keys:
+        if key in FRAMEWORK_HELPER_KEYS and (key, path, line) not in seen_collisions:
+            seen_collisions.add((key, path, line))
+            findings.append(
+                (
+                    path,
+                    line,
+                    f"binding `{key}' shadows framework helper {FRAMEWORK_HELPER_KEYS[key]}",
+                )
+            )
+        if key in direct_map and (key, path, line) not in seen_collisions:
+            seen_collisions.add((key, path, line))
+            reg_id, _, _ = direct_map[key]
+            findings.append(
+                (
+                    path,
+                    line,
+                    f"root binding `{key}' shadows direct region `{reg_id}' key `{key}'",
+                )
+            )
+    return findings
+
+
 def discover_files(root: pathlib.Path, paths: list[str], active_only: bool = False) -> list[pathlib.Path]:
     if paths:
         out: list[pathlib.Path] = []
@@ -235,8 +378,6 @@ def discover_files(root: pathlib.Path, paths: list[str], active_only: bool = Fal
             rel = candidate.relative_to(root).as_posix()
             if incubating_paths and any(rel.startswith(prefix) for prefix in incubating_paths):
                 continue
-            if active_only and rel in LEGACY_ACTIVE_EXEMPT:
-                continue
             files.append(candidate)
     return files
 
@@ -254,6 +395,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Skip packages marked status=incubating in workspace.json.",
     )
     parser.add_argument(
+        "--audit-keys",
+        action="store_true",
+        help="Also audit direct-region vowel keys, root shadowing, and framework helper collisions.",
+    )
+    parser.add_argument(
         "paths",
         nargs="*",
         help="Optional specific files or package directories to check.",
@@ -264,6 +410,15 @@ def main(argv: list[str] | None = None) -> int:
     all_violations: list[tuple[pathlib.Path, int, str]] = []
     for f in files:
         all_violations.extend(check_file(f))
+    if args.audit_keys:
+        # Group files by top-level package directory so direct-region checks stay per-package.
+        by_pkg: dict[pathlib.Path, list[pathlib.Path]] = {}
+        for f in files:
+            rel = f.relative_to(root) if f.is_relative_to(root) else f
+            pkg_key = pathlib.Path(*rel.parts[:3]) if len(rel.parts) >= 3 and rel.parts[0] == "core" else pathlib.Path(*rel.parts[:2])
+            by_pkg.setdefault(pkg_key, []).append(f)
+        for pkg_files in by_pkg.values():
+            all_violations.extend(audit_package_keys(pkg_files, root))
 
     if all_violations:
         for path, line_no, msg in all_violations:

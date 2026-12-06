@@ -122,7 +122,8 @@ spacer line so a height-constrained sidebar shows every entry."
 (defun etaf-ncm--row-cue-label (row-ref active play-glyph number)
   "Return the invariant-width leading index/cue string for ROW-REF."
   (let* ((snap (etaf-ui-cue-state))
-         (vis (and snap (plist-get snap :visible-p)))
+         (vis (and snap (plist-get snap :visible-p)
+                   (not (plist-get snap :overlay-p))))
          (l3 (and snap (plist-get snap :layer3-target)))
          (num (and vis (not l3)
                    (cl-find row-ref (plist-get snap :numbers)

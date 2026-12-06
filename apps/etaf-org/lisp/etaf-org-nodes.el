@@ -1960,6 +1960,7 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                              :background-color (etaf-org-surface env 'raised)
                              :border (etaf-org--hairline env)
                              :padding '((lh 1) (ch 2))
+                             :tab-index -1
                              :pointer 'hand
                              :on-press (lambda () (etaf-org-follow-link env href)))
                        (delq nil
@@ -1999,6 +2000,7 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                              :background-color (etaf-org-surface env 'raised)
                              :border (etaf-org--hairline env)
                              :padding '((lh 1) (ch 2))
+                             :tab-index (if (and href (null title)) 0 -1)
                              :pointer (when href 'hand)
                              :on-press (when href (lambda () (etaf-org-follow-link env href))))
                        (delq nil

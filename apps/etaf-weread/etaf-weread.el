@@ -47,7 +47,7 @@
 ;; application (see `etaf-app-open'): its root keys replace the renderer's
 ;; scrolling keys with reader commands, RET reaches a focused control before
 ;; it opens the selection, the mode line is hidden, and the layout and page
-;; size follow each settled resize of the window.  `C-c h' lists
+;; size follow each settled resize of the window.  `?' lists
 ;; the keys.  Closing the buffer releases the session's timers and pending
 ;; requests, so a later `etaf-weread-open' with the same MODEL works again.
 ;;

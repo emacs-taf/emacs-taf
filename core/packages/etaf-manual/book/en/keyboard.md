@@ -113,9 +113,9 @@ Key sequence opening read-only in-buffer `etaf-help`, or nil to disable (default
 
 #### Variable: etaf-key-standard-actions
 
-Alist mapping standard semantic action slot keywords (`:refresh`, `:theme`, `:search`, `:close`) to default key sequences, or nil to leave a slot unbound.
+Alist mapping standard semantic action slot keywords (`:refresh`, `:theme`, `:search`, `:close`, `:palette`, `:actions`) to default key sequences, or nil to leave a slot unbound.
 
-**Semantics.** Applications may declare semantic slots such as `(:refresh my-refresh "Refresh")` inside Host `:keys` instead of hardcoding disparate key strings. Defaults bind `:refresh` to `"g"`, `:theme` to `"T"`, `:search` to `"/"`, and `:close` to `"q"`, and synthesize readable labels when omitted. Changing this option immediately recompiles mounted Runtime keymaps, while unbound slots remain reachable via `etaf-palette`.
+**Semantics.** Applications may declare semantic slots such as `(:refresh my-refresh "Refresh")` inside Host `:keys` instead of hardcoding disparate key strings. Defaults bind `:refresh` to `"g"`, `:theme` to `"T"`, `:search` to `"/"`, `:close` to `"q"`, `:palette` to `":"`, and `:actions` to `"."`, and synthesize readable labels when omitted. Changing this option immediately recompiles mounted Runtime keymaps, while unbound slots remain reachable via `etaf-palette`.
 
 **See also.** `etaf-key-app-overrides`, `etaf-palette`, `:keys`.
 
@@ -185,11 +185,19 @@ List of provider functions supplying extra command candidates to `etaf-palette`.
 
 #### Variable: etaf-key-cue-mode
 
-Display policy for progressive dynamic visual key cues: `contextual` (default), `flash`, `always` or `off`.
+Display policy for progressive dynamic visual key cues: `hold` (default), `contextual`, `flash`, `always` or `off`.
 
-**Semantics.** Under `contextual`, inactive regions keep calm low-contrast badges while the active region pulses brightly for `etaf-key-cue-flash-duration` seconds on transitions and then settles to calm active styling. Under `flash`, cues appear only during transitions for `etaf-key-cue-flash-hold` seconds and disappear while resting. Under `always`, active cues stay prominent continuously. Under `off`, cue components hide their text while preserving their fixed-width slots so layout never shifts.
+**Semantics.** Under `hold`, subtle Layer 1 region badges stay visible at rest while Layer 2 `1..9` gutters and bottom hint bars stay hidden; holding a direct region key displays floating Layer 2 overlay badges and releasing (or running the next command) clears them while preserving region focus and all `1..9` shortcuts. Under `contextual`, inactive regions keep calm low-contrast badges while the active region pulses brightly for `etaf-key-cue-flash-duration` seconds on transitions and then settles to calm active styling. Under `flash`, cues appear only during transitions for `etaf-key-cue-flash-hold` seconds and disappear while resting. Under `always`, active cues stay prominent continuously. Under `off`, visual cues stay hidden while all key bindings remain active.
 
-**See also.** `etaf-key-cue-flash-duration`, `etaf-key-cue-flash-hold`, `etaf-key-cues-snapshot`.
+**See also.** `etaf-key-cue-hold-initial`, `etaf-key-cue-hold-repeat`, `etaf-key-cue-flash-duration`, `etaf-key-cue-flash-hold`, `etaf-key-cues-snapshot`.
+
+#### Variable: etaf-key-cue-hold-initial
+
+Initial peek duration in seconds after pressing a direct region key in `hold` mode (default `0.45`), bridging the OS initial key-repeat delay.
+
+#### Variable: etaf-key-cue-hold-repeat
+
+Release timeout in seconds while key-repeating a region key in `hold` mode (default `0.15`); stopping repeat clears the floating overlay while keeping focus and active shortcuts ready.
 
 #### Variable: etaf-key-cue-flash-duration
 
@@ -283,6 +291,18 @@ Open Layer 3 item actions for committed HOST-REF in mounted RUNTIME.
 
 **Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
 
+#### Function: etaf-item-actions-open-current (&optional runtime)
+
+Open Layer 3 `:item-actions` on the nearest focused Host in RUNTIME.
+
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
+
+**Semantics.** Walks the active keyboard scope chain from focus (or point) outward until a Host declaring `:item-actions` is found, then delegates to `etaf-item-actions-open`. Interactive command bound by default to `etaf-key-item-actions-open` (`"."`).
+
+**Returns.** The Host ref whose actions opened, or nil when no ancestor declares `:item-actions`.
+
+**Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
+
 **Example.** `(etaf-item-actions-open 'track-1 runtime)`
 
 **See also.** `etaf-item-actions-close`, `etaf-item-actions-trigger`, `:item-actions`.
@@ -356,6 +376,18 @@ Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c
 **Semantics.** Bound as a non-reserved navigation fallback so applications can override it when needed.
 
 **See also.** `etaf-caret-toggle`, `etaf-caret-active-p`.
+
+#### Variable: etaf-key-palette-open
+
+Key sequence opening the unified `etaf-palette` command palette (`":"` by default, or nil to disable).
+
+**Semantics.** Bound as a non-reserved navigation fallback below Host `:keys` and extension key layers.
+
+#### Variable: etaf-key-item-actions-open
+
+Key sequence opening the Layer 3 `:item-actions` strip on the currently focused Host (`"."` by default, or nil to disable).
+
+**Semantics.** Bound as a non-reserved navigation fallback below Host `:keys` and extension key layers; invokes `etaf-item-actions-open-current`.
 
 #### Variable: etaf-key-focus-echo
 
@@ -659,9 +691,9 @@ Create a native keymap from OPTIONS.
 
 ## The scoped key layer
 
-<!-- index: emulation keymap; lazy resolution; scope chain -->
+<!-- index: emulation keymap; compiled keymap; scope chain -->
 
-The layer is built so that declarations, not bindings, scale. Every Runtime buffer owns one keymap that holds a binder for each key any reachable Host has declared; the map is installed among Emacs's emulation keymaps, which puts it ahead of the buffer's own maps without rewriting them. An application therefore declares its keys on its root Host instead of installing a keymap of its own; the keys then appear in help, respect modal scopes and disabled Hosts, and leave the framework keys intact. Each binder is a lazy filter rather than a fixed command: when the key is pressed, the filter walks the current scope chain — focus, then the Host at point, then ancestors up to the modal boundary — and returns the nearest matching command, one of the framework commands, or nothing, in which case the key continues through the remaining maps. Because resolution happens at press time, a Host that gains or loses a binding changes the effective keymap without any reinstall, and because the chain stops at the modal boundary, an open dialog is isolated by construction.
+The layer operates as a single-slot four-state compiled keymap (`navigation`, `editing`, `passthrough`, `transient`) occupying one dedicated entry at the head of each Runtime buffer's local `emulation-mode-map-alists`, ahead of buffer-local maps without rewriting them. Applications declare keys on Host `:keys` so they appear in `?` help and the `:` palette, respect modal scopes and disabled Hosts, and preserve framework keys. In `navigation` state, the key layer compiles the active focus scope into a native Emacs keymap and single-source binding table cached by a lightweight signature, reserving `:filter` items only for pointer/wheel `:keys`, cross-pane point fallback outside boundaries, and lower canvas defaults. Because the scope chain stops at `:focus-scope` (`modal` or `local`) and the boundary parent map guards unbound printing keys, open dialogs are isolated by construction.
 
 Sequence conflicts are structural rather than runtime: registering a sequence that extends another binding, or that another binding extends, is a render error, so the map never contains an ambiguous prefix. The scheme check for the Vim letters is the same idea applied to direction keys: a conflict is reported before the scheme changes.
 

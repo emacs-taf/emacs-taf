@@ -149,12 +149,12 @@
         :help "打开工作台抽屉 (i)" :on-press on-drawer)
        (etaf-youtube--watch-chip
         :ref 'yt-watch-theme :mode mode :label "明暗"
-        :help "切换明暗外观 (d / T)"
+        :help "切换明暗外观 (T)"
         :on-press (lambda () (etaf-youtube-cycle-theme model)))
        (etaf-youtube--watch-chip
         :if (not compact) :ref 'yt-watch-theater :mode mode
         :label (if theater "侧栏" "宽屏") :active theater
-        :help "切换宽屏纯净剧场 (W / M-t)"
+        :help "切换宽屏纯净剧场 (W)"
         :on-press (lambda () (etaf-youtube-toggle-theater model)))
        (etaf-youtube--watch-chip
         :mode mode :label "?" :help "查看快捷键 (?)"

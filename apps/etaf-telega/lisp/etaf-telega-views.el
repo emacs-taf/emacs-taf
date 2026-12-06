@@ -2192,25 +2192,34 @@ Respects both the search query and active media filter."
                      ((and (not (string-empty-p status))
                            (not (equal status "就绪")))
                       status)
-                     (t nil))))
-    (etaf-node
-     'flex (list :flex-shrink 0 :flex-direction 'row :align-items 'center
-                 :width 'stretch :padding '((lh 0) (ch 2)) :column-gap '(ch 2)
-                 :background-color (etaf-telega-color :surface)
-                 :border-top (list '(px 1) 'solid (etaf-telega-color :border)))
-     (delq nil
-           (list (when lead
-                   (etaf-node 'box (list :flex-shrink 0 :max-width '(ch 26)
-                                         :overflow 'hidden :wrap-mode 'none)
-                              (list (etaf-node 'text (list :color (etaf-telega-color :accent))
-                                               (list (etaf-telega--one-line lead 24))))))
-                 (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                                       :overflow 'hidden)
-                            (list (etaf-view (etaf-key-hint-bar
-                                              :items items
-                                              :show-regions t
-                                              :show-numbers t
-                                              :show-core t)))))))))
+                     (t nil)))
+         (snap (etaf-ui-cue-state))
+         (hint-shown (or (null snap)
+                         (plist-get snap :layer3-target)
+                         (plist-get snap :modal-p)
+                         (plist-get snap :selecting-region-p)
+                         (not (memq (plist-get snap :mode) '(hold flash off))))))
+    (if (and (null lead) (not hint-shown))
+        (etaf-node 'fragment nil nil)
+      (etaf-node
+       'flex (list :flex-shrink 0 :flex-direction 'row :align-items 'center
+                   :width 'stretch :padding '((lh 0) (ch 2)) :column-gap '(ch 2)
+                   :background-color (etaf-telega-color :surface)
+                   :border-top (list '(px 1) 'solid (etaf-telega-color :border)))
+       (delq nil
+             (list (when lead
+                     (etaf-node 'box (list :flex-shrink 0 :max-width '(ch 26)
+                                           :overflow 'hidden :wrap-mode 'none)
+                                (list (etaf-node 'text (list :color (etaf-telega-color :accent))
+                                                 (list (etaf-telega--one-line lead 24))))))
+                   (when hint-shown
+                     (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                                           :overflow 'hidden)
+                                (list (etaf-view (etaf-key-hint-bar
+                                                  :items items
+                                                  :show-regions t
+                                                  :show-numbers t
+                                                  :show-core t)))))))))))
 
 (etaf-define-component etaf-telega-viewer (&key model)
   "Show MODEL's open photo, video or audio in the in-buffer media viewer."

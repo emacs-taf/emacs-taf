@@ -63,7 +63,7 @@
 ;; Toggle Cinema Theater mode, collapsing or restoring both side drawers.
 ;;
 ;; Function: etaf-video-player-toggle-fullscreen ()
-;; Toggle in-window pure cinema fullscreen mode (`W' / `C-c f').
+;; Toggle in-window pure cinema fullscreen mode (`f').
 ;;
 ;; Function: etaf-video-player-toggle-frame-fullscreen ()
 ;; Toggle dedicated OS/frame fullscreen mode (`Z' / `C-c F'), saving and

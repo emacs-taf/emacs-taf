@@ -1354,7 +1354,11 @@
                    '(etaf-org-open etaf-org-preview))))
   ;; Default `etaf-org-keys' uses single keys only (zero C-c / C-t / C-x prefixes).
   (dolist (binding etaf-org-keys)
-    (should-not (string-match-p "\\`C-" (car binding))))
+    (let ((key (if (keywordp (car binding))
+                   (cdr (assq (car binding) etaf-key-standard-actions))
+                 (car binding))))
+      (when (stringp key)
+        (should-not (string-match-p "\\`C-" key)))))
   ;; Inside a preview buffer, preview actions are interactive M-x commands
   ;; AND their single-key bindings dispatch cleanly.
   (let* ((file (make-temp-file "org-mx-" nil ".org" "* 标题\n正文\n"))
@@ -1373,7 +1377,7 @@
                            etaf-org-cycle-theme etaf-org-close))
               (should (commandp cmd))
               (should (command-completion-default-include-p cmd prv)))
-            (call-interactively (key-binding (kbd "t")))
+            (call-interactively (key-binding (kbd "T")))
             (should (memq (plist-get (etaf-org-state (etaf-app-state)) :theme-mode)
                           '(dark light sepia auto)))
             ;; Invoking `etaf-org-preview' from inside a preview delegates to split toggle.

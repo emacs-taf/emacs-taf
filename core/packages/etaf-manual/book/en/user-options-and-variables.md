@@ -50,7 +50,9 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-key-edit-submit`](keyboard.md#variable-etaf-key-edit-submit) | Key sequence submitting an active `etaf-text-input` session (default `"C-c C-c"`). |
 | [`etaf-key-edit-cancel`](keyboard.md#variable-etaf-key-edit-cancel) | Key sequence cancelling an active `etaf-text-input` session (default `"C-c C-k"`). |
 | [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | Provider functions supplying extra command candidates to `etaf-palette`. |
-| [`etaf-key-cue-mode`](keyboard.md#variable-etaf-key-cue-mode) | Visual key-cue display policy: `contextual` (default), `flash`, `always` or `off`. |
+| [`etaf-key-cue-mode`](keyboard.md#variable-etaf-key-cue-mode) | Visual key-cue display policy: `hold` (default), `contextual`, `flash`, `always` or `off`. |
+| [`etaf-key-cue-hold-initial`](keyboard.md#variable-etaf-key-cue-hold-initial) | Seconds floating Layer 2 cue overlays stay visible after pressing a direct region key in `hold` mode (default `0.45`). |
+| [`etaf-key-cue-hold-repeat`](keyboard.md#variable-etaf-key-cue-hold-repeat) | Seconds floating Layer 2 cue overlays renew per OS key-repeat while holding a region key (default `0.15`). |
 | [`etaf-key-cue-flash-duration`](keyboard.md#variable-etaf-key-cue-flash-duration) | Seconds the cue highlight pulses after a region jump or Layer 3 transition in `contextual` mode (default `0.5`). |
 | [`etaf-key-cue-flash-hold`](keyboard.md#variable-etaf-key-cue-flash-hold) | Seconds cues remain visible after a transition in `flash` mode (default `1.2`). |
 | [`etaf-key-region-direct`](keyboard.md#variable-etaf-key-region-direct) | Whether single-letter `:region (:direct t :key ...)` shortcuts jump directly without `M-g` (default `t`). |
@@ -58,6 +60,8 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-key-quick-jump`](keyboard.md#variable-etaf-key-quick-jump) | Key sequence triggering built-in scoped quick-jump hints (`"M-f"` by default, or nil). |
 | [`etaf-key-quick-jump-alphabet`](keyboard.md#variable-etaf-key-quick-jump-alphabet) | Home-row character alphabet used to generate prefix-free quick-jump labels. |
 | [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c v"` by default, or nil). |
+| [`etaf-key-palette-open`](keyboard.md#variable-etaf-key-palette-open) | Key sequence opening the unified `etaf-palette` command palette (`":"` by default, or nil). |
+| [`etaf-key-item-actions-open`](keyboard.md#variable-etaf-key-item-actions-open) | Key sequence opening Layer 3 `:item-actions` on the focused Host (`"."` by default, or nil). |
 | [`etaf-key-focus-echo`](keyboard.md#variable-etaf-key-focus-echo) | Whether moving keyboard focus echoes `:help-echo` in the echo area without logging to `*Messages*` (default `t`). |
 | [`etaf-key-auto-ascii-on-navigation`](keyboard.md#variable-etaf-key-auto-ascii-on-navigation) | Whether returning to navigation automatically deactivates active input methods so single-key shortcuts stay responsive (default `t`). |
 | [`etaf-help-view-function`](keyboard.md#variable-etaf-help-view-function) | Optional in-buffer modal help renderer; nil uses the core presentation. |

@@ -1207,4 +1207,236 @@ distance."
         ;; Selecting the region candidate actually focused `body-1'.
         (should (eq (etaf-focused-host-ref runtime) 'body-1))))))
 
+(ert-deftest etaf-keys-hold-mode-peek-repeat-release-and-post-release-dispatch ()
+  "Default `hold' mode peeks floating overlays across key-repeat, clears on release, and keeps 1..9 active."
+  (let ((etaf-key-cue-mode 'hold)
+        (etaf-key-cue-hold-initial 0.12)
+        (etaf-key-cue-hold-repeat 0.08)
+        (hits nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 40) :height '(lh 6)
+             (column :region '(:id nav :label "侧栏" :key ?w :direct t :number-mode activate)
+               (box :ref 'n1 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'n1 hits)) "频道一"))
+             (column :region '(:id body :label "主区" :key ?t :direct t :number-mode activate)
+               (box :ref 'b1 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'b1 hits)) "条目一")
+               (box :ref 'b2 :tab-index 0 :number-item t
+                    :on-press (lambda () (push 'b2 hits)) "条目二")))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-focus runtime 'n1)
+        ;; At rest: Layer 1 visible, Layer 2 quiet with zero cue overlays.
+        (let ((snap0 (etaf-key-cues-snapshot runtime)))
+          (should (eq (plist-get snap0 :mode) 'hold))
+          (should (plist-get snap0 :regions-visible-p))
+          (should-not (plist-get snap0 :visible-p))
+          (should-not (plist-get snap0 :peeking-p))
+          (should (null (cl-remove-if-not
+                         (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                         (overlays-in (point-min) (point-max))))))
+        ;; Press `t' (initial hold) -> focuses b1 and displays floating 1..2 overlays.
+        (etaf-keys-test-press "t")
+        (should (eq (etaf-focused-host-ref runtime) 'b1))
+        (should (plist-get (etaf-key-cues-snapshot runtime) :peeking-p))
+        (should (= (length (cl-remove-if-not
+                            (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                            (overlays-in (point-min) (point-max))))
+                   2))
+        ;; Simulated OS key-repeat while holding `t' keeps focus and renews peek.
+        (sleep-for 0.05)
+        (etaf-keys-test-press "t")
+        (should (eq (etaf-focused-host-ref runtime) 'b1))
+        (should (plist-get (etaf-key-cues-snapshot runtime) :peeking-p))
+        ;; Releasing `t' lets the short release timer clear overlays automatically.
+        (sleep-for 0.14)
+        (let ((snap-after (etaf-key-cues-snapshot runtime)))
+          (should-not (plist-get snap-after :peeking-p))
+          (should-not (plist-get snap-after :visible-p))
+          (should (eq (plist-get snap-after :active-region) 'body))
+          (should (null (cl-remove-if-not
+                         (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                         (overlays-in (point-min) (point-max))))))
+        ;; After release, pressing `2' still dispatches b2 in the focused region!
+        (etaf-keys-test-press "2")
+        (should (eq (car hits) 'b2))
+        ;; Pressing another command immediately during peek clears overlays upfront.
+        (etaf-keys-test-press "t")
+        (should (plist-get (etaf-key-cues-snapshot runtime) :peeking-p))
+        (let ((this-command (key-binding (kbd "1") t)))
+          (run-hooks 'pre-command-hook)
+          (call-interactively this-command))
+        (should-not (plist-get (etaf-key-cues-snapshot runtime) :peeking-p))
+        (should (eq (car hits) 'b1))))))
+
+(ert-deftest etaf-keys-palette-and-actions-defaults-and-quick-jump-skips-neg-tab ()
+  "Default `:' opens palette, `.' opens Layer 3 actions, and `etaf-quick-jump' skips `:tab-index -1'."
+  (let (ran)
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 40) :height '(lh 6)
+                   :keys (list (list :refresh (lambda () (push 'refreshed ran)) "刷新"))
+             ;; Pointer-only stage with :tab-index -1 must not get a quick-jump badge.
+             (box :ref 'stage :tab-index -1 :on-press (lambda () (push 'stage ran))
+                  "纯指针视频画布")
+             (box :ref 'row-1 :tab-index 0 :on-press (lambda () (push 'row-1 ran))
+                  :item-actions (list (list "置顶" (lambda () (push 'pinned ran))))
+                  "消息条目"))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-focus runtime 'row-1)
+        ;; `:' opens `etaf-palette' by default.
+        (should (eq (key-binding (kbd ":") t) #'etaf-palette))
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (&rest _) "刷新")))
+          (etaf-keys-test-press ":"))
+        (should (eq (car ran) 'refreshed))
+        ;; `.' opens Layer 3 item actions on focused row-1.
+        (etaf-keys-test-press ".")
+        (should (eq (etaf-item-actions-active-target runtime) 'row-1))
+        (etaf-keys-test-press "1")
+        (should (eq (car ran) 'pinned))
+        ;; `etaf-quick-jump' labels only `row-1', skipping `:tab-index -1' stage.
+        (let ((badges (etaf-quick-jump nil runtime)))
+          (should (= (length badges) 1))
+          (should (eq (cdar badges) 'row-1))
+          (etaf-quick-jump-cancel runtime))))))
+
+(ert-deftest etaf-keys-hold-overlay-skips-display-only-top-padding-rows ()
+  "Multi-row cards whose top row is display-only padding still receive peek badges."
+  (let ((etaf-key-cue-mode 'hold)
+        (etaf-key-cue-hold-initial 0.3))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 40) :height '(lh 10)
+                   :region '(:id cards :label "列表" :key ?w :direct t :number-mode activate)
+             (box :ref 'card-1 :tab-index 0 :number-item t :padding '((lh 1) (ch 1))
+                  :on-press #'ignore
+               (text "Alice"))
+             (box :ref 'card-2 :tab-index 0 :number-item t :padding '((lh 1) (ch 1))
+                  :on-press #'ignore
+               (text "工作群")))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        ;; Mark the top padding row above each card title as display-only
+        ;; (matching multi-row cards with leading avatar/spacer slices).
+        (let ((inhibit-read-only t))
+          (dolist (needle '("Alice" "工作群"))
+            (goto-char (point-min))
+            (when (search-forward needle nil t)
+              (forward-line -1)
+              (put-text-property (line-beginning-position) (line-end-position)
+                                 'display '(space :width 1)))))
+        (etaf-keys-test-press "w")
+        (let ((ovs (cl-remove-if-not
+                    (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                    (overlays-in (point-min) (point-max)))))
+          (should (= (length ovs) 2))
+          (should (equal (sort (mapcar (lambda (ov)
+                                         (string-trim
+                                          (substring-no-properties
+                                           (overlay-get ov 'display))))
+                                       ovs)
+                               #'string<)
+                         '("1" "2"))))))))
+
+(ert-deftest etaf-keys-hold-overlay-zero-occlusion-three-tiers ()
+  "Hold-mode overlays anchor in whitespace across flex gap, left margin and adjacent blank row."
+  (let ((etaf-key-cue-mode 'hold)
+        (etaf-key-cue-hold-initial 0.3))
+    ;; Tier 2B: In-row elastic flex whitespace gap preserves both title and right
+    ;; metadata while aligning keycaps vertically across rows of different lengths.
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 40) :height '(lh 6)
+                   :region '(:id list :label "列表" :key ?w :direct t :number-mode activate)
+             (flex :ref 'r1 :tab-index 0 :number-item t :justify-content 'space-between
+                   :width 'stretch :on-press #'ignore
+               (text "Alice")
+               (text "● 21:30"))
+             (flex :ref 'r2 :tab-index 0 :number-item t :justify-content 'space-between
+                   :width 'stretch :on-press #'ignore
+               (text "工作群")
+               (text "20:15")))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-keys-test-press "w")
+        (let ((ovs (cl-remove-if-not
+                    (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                    (overlays-in (point-min) (point-max)))))
+          (should (= (length ovs) 2))
+          (dolist (ov ovs)
+            (let ((covered (buffer-substring-no-properties
+                            (overlay-start ov) (overlay-end ov))))
+              (should (string-blank-p covered))))
+          ;; Both keycaps land at the exact same horizontal column in the gap.
+          (let ((cols (mapcar (lambda (ov)
+                                (let* ((disp (substring-no-properties
+                                              (overlay-get ov 'display)))
+                                       (rel (string-match "[12]" disp)))
+                                  (save-excursion
+                                    (goto-char (overlay-start ov))
+                                    (+ (current-column) rel))))
+                              ovs)))
+            (should (= (nth 0 cols) (nth 1 cols)))))))
+    ;; Tier 2A: Existing >= 2ch left blank margin hosts keycaps before content.
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 40) :height '(lh 6)
+                   :region '(:id msgs :label "消息" :key ?t :direct t :number-mode activate)
+             (box :ref 'm1 :tab-index 0 :number-item t :padding-inline '(ch 2)
+                  :on-press #'ignore
+               (text "第一条消息"))
+             (box :ref 'm2 :tab-index 0 :number-item t :padding-inline '(ch 2)
+                  :on-press #'ignore
+               (text "第二条消息")))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-keys-test-press "t")
+        (let ((ovs (cl-remove-if-not
+                    (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                    (overlays-in (point-min) (point-max)))))
+          (should (= (length ovs) 2))
+          (dolist (ov ovs)
+            (should (string-blank-p
+                     (buffer-substring-no-properties
+                      (overlay-start ov) (overlay-end ov))))
+            (save-excursion
+              (goto-char (overlay-start ov))
+              (should (= (current-column) 0)))))))
+    ;; Tier 1: Horizontal single-row toolbar anchors keycaps on adjacent blank row.
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :width '(ch 44) :height '(lh 6)
+             (flex :flex-direction 'row :gap '((lh 0) (ch 2))
+                   :region '(:id bar :label "工具栏" :key ?t :direct t :number-mode activate)
+               (box :ref 'b1 :tab-index 0 :number-item t :on-press #'ignore
+                 (text "+ 打开"))
+               (box :ref 'b2 :tab-index 0 :number-item t :on-press #'ignore
+                 (text "网络流"))
+               (box :ref 'b3 :tab-index 0 :number-item t :on-press #'ignore
+                 (text "明暗")))
+             (box :width 'stretch :height '(lh 4)
+               (text "")))))
+      (with-current-buffer (etaf-runtime-buffer runtime)
+        (etaf-keys-test-press "t")
+        (let ((ovs (cl-remove-if-not
+                    (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                    (overlays-in (point-min) (point-max)))))
+          (should (>= (length ovs) 1))
+          (should (equal (apply #'append
+                                (mapcar (lambda (ov)
+                                          (overlay-get ov 'etaf-cue-labels))
+                                        ovs))
+                         '("1" "2" "3")))
+          ;; All overlays sit on line 2 (the blank row directly beneath the bar),
+          ;; leaving button labels on line 1 completely untouched.
+          (dolist (ov ovs)
+            (should (= (line-number-at-pos (overlay-start ov)) 2))
+            (should (string-blank-p
+                     (buffer-substring-no-properties
+                      (overlay-start ov) (overlay-end ov))))))))))
+
 ;;; etaf-keys-tests.el ends here

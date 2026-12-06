@@ -33,7 +33,7 @@ All commands are bound through the root Host's `:keys` and appear in `?`:
 | `n` / `p` | heading navigation | Jump to next or previous outline heading across the scrolling viewport |
 | `C-c j` | `etaf-web-goto-heading` | Choose any outline heading and scroll it into view |
 | `T` / `[` / `]` / `-` / `+` | theme & width | Cycle palette or adjust reading column width |
-| `?` / `C-c h` | `etaf-help` | Show buffer key bindings |
+| `?` | `etaf-help` | Show buffer key bindings |
 | `q` | `etaf-web-close` | Cancel active loads and close the browser buffer |
 
 Activating an `http://` or `https://` link inside a page navigates within the browser buffer (pushing onto its history stack); `#anchor` links jump to the matching heading in-document; `browser:` links hand off to `browse-url`. Reading-view links and the address line omit hover background highlights so moving the pointer stays visually quiet; clicking the address line enters inline editing immediately (`RET` opens, `ESC`/`C-g` cancels).

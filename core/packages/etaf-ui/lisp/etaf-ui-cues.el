@@ -162,15 +162,23 @@ modal states using `etaf-ui-cue-state' without changing geometry."
          (lstr (when label (etaf-ui--cue-string label)))
          (selecting-p (and snap (not (plist-get snap :modal-p))
                            (plist-get snap :selecting-region-p)))
-         (visible-p (or selecting-p (if snap (plist-get snap :visible-p) t)))
+         (visible-p (or selecting-p
+                        (if snap
+                            (if (plist-member snap :regions-visible-p)
+                                (plist-get snap :regions-visible-p)
+                              (plist-get snap :visible-p))
+                          t)))
          (modal-p (and snap (plist-get snap :modal-p)))
+         (hold-p (and snap (eq (plist-get snap :mode) 'hold)))
          (active-p (and snap (not modal-p)
                         (eq (plist-get snap :active-region) region-id)))
          (flash-p (or selecting-p (and active-p (plist-get snap :flashing-p))))
          (tone (cond
                 ((or (not visible-p) (string-empty-p kstr)) 'hidden)
                 (modal-p 'inactive)
+                ((and flash-p hold-p) 'active)
                 (flash-p 'flash)
+                ((and active-p hold-p) 'calm)
                 (active-p 'active)
                 (t 'inactive)))
          (tokens (etaf-ui--style-tokens :ui-fg :ui-muted-fg)))
@@ -203,52 +211,56 @@ scope, `▸' when REF owns an open Layer 3 action strip, and equal-width blanks
   :render
   (let* ((snap (etaf-ui-cue-state))
          (visible-p (and snap (plist-get snap :visible-p)))
+         (overlay-p (and snap (plist-get snap :overlay-p)))
          (modal-p (and snap (plist-get snap :modal-p)))
          (flash-p (and snap (plist-get snap :flashing-p)))
          (layer3-target (and snap (plist-get snap :layer3-target)))
-         (is-l3 (and layer3-target (equal ref layer3-target)))
-         (num-entry (and visible-p (not layer3-target)
-                         (cl-find ref (plist-get snap :numbers)
-                                  :key (lambda (it) (plist-get it :ref))
-                                  :test #'equal)))
-         (digit (and num-entry (plist-get num-entry :digit)))
-         (cols (max 2 (or width 2)))
-         (tokens (etaf-ui--style-tokens
-                  :ui-accent :ui-cue-calm-fg :ui-cue-active-fg :ui-cue-active-bg
-                  :ui-cue-flash-bg :ui-cue-flash-fg :ui-muted-fg))
-         (cell-text
-          (cond
-           (is-l3 (concat "▸" (make-string (max 0 (1- cols)) ?\s)))
-           (digit (let ((s (number-to-string digit)))
-                    (concat s (make-string (max 0 (- cols (length s))) ?\s))))
-           (fallback (let ((s (etaf-ui--cue-string fallback)))
-                       (if (>= (string-width s) cols)
-                           s
-                         (concat s (make-string (- cols (string-width s)) ?\s)))))
-           (t (make-string cols ?\s))))
-         (fg (cond
-              (is-l3 (plist-get tokens :ui-accent))
-              ((and digit flash-p) (or (plist-get tokens :ui-cue-flash-fg) "#FFFFFF"))
-              ((and digit modal-p) (or (plist-get tokens :ui-cue-active-fg)
-                                       (plist-get tokens :ui-accent)))
-              (digit (or (plist-get tokens :ui-cue-calm-fg)
-                         (plist-get tokens :ui-muted-fg)))
-              (t (plist-get tokens :ui-muted-fg))))
-         (bg (cond
-              ((and digit flash-p)
-               (or (plist-get tokens :ui-cue-flash-bg)
-                   (plist-get tokens :ui-accent)))
-              ((and digit modal-p)
-               (plist-get tokens :ui-cue-active-bg)))))
-    (etaf-node
-     'box
-     (list :class "etaf-number-gutter"
-           :width (list 'ch cols)
-           :flex-shrink 0
-           :color fg
-           :background-color bg
-           :font-weight (if (or is-l3 (and digit (or flash-p modal-p))) 'bold 'normal))
-     (list (etaf-node 'text nil (list cell-text))))))
+         (is-l3 (and layer3-target (equal ref layer3-target))))
+    (if (and overlay-p (not modal-p) (not is-l3) (null fallback))
+        (etaf-node 'fragment nil nil)
+      (let* ((num-entry (and visible-p (not layer3-target)
+                             (not (and overlay-p (not modal-p)))
+                             (cl-find ref (plist-get snap :numbers)
+                                      :key (lambda (it) (plist-get it :ref))
+                                      :test #'equal)))
+             (digit (and num-entry (plist-get num-entry :digit)))
+             (cols (max 2 (or width 2)))
+             (tokens (etaf-ui--style-tokens
+                      :ui-accent :ui-cue-calm-fg :ui-cue-active-fg :ui-cue-active-bg
+                      :ui-cue-flash-bg :ui-cue-flash-fg :ui-muted-fg))
+             (cell-text
+              (cond
+               (is-l3 (concat "▸" (make-string (max 0 (1- cols)) ?\s)))
+               (digit (let ((s (number-to-string digit)))
+                        (concat s (make-string (max 0 (- cols (length s))) ?\s))))
+               (fallback (let ((s (etaf-ui--cue-string fallback)))
+                           (if (>= (string-width s) cols)
+                               s
+                             (concat s (make-string (- cols (string-width s)) ?\s)))))
+               (t (make-string cols ?\s))))
+             (fg (cond
+                  (is-l3 (plist-get tokens :ui-accent))
+                  ((and digit flash-p) (or (plist-get tokens :ui-cue-flash-fg) "#FFFFFF"))
+                  ((and digit modal-p) (or (plist-get tokens :ui-cue-active-fg)
+                                           (plist-get tokens :ui-accent)))
+                  (digit (or (plist-get tokens :ui-cue-calm-fg)
+                             (plist-get tokens :ui-muted-fg)))
+                  (t (plist-get tokens :ui-muted-fg))))
+             (bg (cond
+                  ((and digit flash-p)
+                   (or (plist-get tokens :ui-cue-flash-bg)
+                       (plist-get tokens :ui-accent)))
+                  ((and digit modal-p)
+                   (plist-get tokens :ui-cue-active-bg)))))
+        (etaf-node
+         'box
+         (list :class "etaf-number-gutter"
+               :width (list 'ch cols)
+               :flex-shrink 0
+               :color fg
+               :background-color bg
+               :font-weight (if (or is-l3 (and digit (or flash-p modal-p))) 'bold 'normal))
+         (list (etaf-node 'text nil (list cell-text))))))))
 
 (etaf-define-component etaf-action-strip (&key ref)
   "Render the Layer 3 inline action strip directly below REF when active.
@@ -340,85 +352,91 @@ navigation (showing live region direct keys, active `1~N' count, optional
 application ITEMS, and compact core hints)."
   :render
   (let* ((snap (etaf-ui-cue-state))
-         (tokens (etaf-ui--style-tokens :ui-fg :ui-muted-fg :ui-accent
-                                        :ui-panel-bg :ui-border))
-         (muted (or (plist-get tokens :ui-muted-fg) "#687386"))
-         (accent (or (plist-get tokens :ui-accent) "#2563EB"))
+         (mode (and snap (plist-get snap :mode)))
          (layer3 (and snap (plist-get snap :layer3-target)))
          (modal-p (and snap (plist-get snap :modal-p)))
-         (active-reg (and snap (plist-get snap :active-region)))
-         (regions (and snap (plist-get snap :regions)))
-         (numbers (and snap (plist-get snap :numbers)))
-         (parts nil))
-    (cond
-     (layer3
-      (let ((count (length (or (plist-get snap :layer3-actions) nil))))
-        (push (etaf-ui--hint-bar-item (format "1~%d" (max 1 count))
-                                      "执行动作" muted t accent)
-              parts)
-        (push (etaf-ui--hint-bar-item "ESC" "返回列表" muted) parts)))
-     (modal-p
-      (when (and show-numbers numbers)
-        (push (etaf-ui--hint-bar-item (format "1~%d" (length numbers))
-                                      "直达" muted t accent)
-              parts))
-      (push (etaf-ui--hint-bar-item "ESC" "关闭浮层" muted) parts)
-      (when show-core
-        (push (etaf-ui--hint-bar-item "?" "帮助" muted) parts)))
-     (t
-      (when (and show-regions regions)
-        (dolist (reg regions)
-          (when-let* ((k (plist-get reg :key)))
-            (let* ((id (plist-get reg :id))
-                   (lbl (or (plist-get reg :label) (symbol-name id))))
-              (push (etaf-ui--hint-bar-item
-                     k lbl muted (eq id active-reg) accent)
-                    parts)))))
-      (when (and show-numbers numbers)
-        (push (etaf-ui--hint-bar-item (format "1~%d" (length numbers))
-                                      "直达" muted t accent)
-              parts))
-      (dolist (it items)
-        (let ((k (if (consp it)
-                     (if (keywordp (car it)) (plist-get it :key) (car it))
-                   nil))
-              (l (if (consp it)
-                     (if (keywordp (car it)) (plist-get it :label) (cdr it))
-                   nil)))
-          (when (and (stringp k) (stringp l))
-            (push (etaf-ui--hint-bar-item k l muted) parts))))
-      (when show-core
-        (push (etaf-ui--hint-bar-item
-               (or (and (boundp 'etaf-key-quick-jump)
-                        (stringp etaf-key-quick-jump)
-                        etaf-key-quick-jump)
-                   "M-f")
-               "跳转" muted)
-              parts)
-        (push (etaf-ui--hint-bar-item
-               (or (and (boundp 'etaf-key-caret-toggle)
-                        (stringp etaf-key-caret-toggle)
-                        etaf-key-caret-toggle)
-                   "C-c v")
-               "选字" muted)
-              parts)
-        (push (etaf-ui--hint-bar-item
-               (or (and (boundp 'etaf-key-help-open)
-                        (stringp etaf-key-help-open)
-                        etaf-key-help-open)
-                   "?")
-               "帮助" muted)
-              parts))))
-    (etaf-node
-     'flex
-     (list :class "etaf-key-hint-bar"
-           :width 'stretch
-           :align-items 'center
-           :flex-wrap 'nowrap
-           :overflow 'hidden
-           :gap '((lh 0) (ch 2))
-           :color muted)
-     (nreverse parts))))
+         (selecting-p (and snap (plist-get snap :selecting-region-p)))
+         (hide-bar (and snap (not layer3) (not modal-p) (not selecting-p)
+                        (memq mode '(hold flash off)))))
+    (if hide-bar
+        (etaf-node 'fragment nil nil)
+      (let* ((tokens (etaf-ui--style-tokens :ui-fg :ui-muted-fg :ui-accent
+                                            :ui-panel-bg :ui-border))
+             (muted (or (plist-get tokens :ui-muted-fg) "#687386"))
+             (accent (or (plist-get tokens :ui-accent) "#2563EB"))
+             (active-reg (and snap (plist-get snap :active-region)))
+             (regions (and snap (plist-get snap :regions)))
+             (numbers (and snap (plist-get snap :numbers)))
+             (parts nil))
+        (cond
+         (layer3
+          (let ((count (length (or (plist-get snap :layer3-actions) nil))))
+            (push (etaf-ui--hint-bar-item (format "1~%d" (max 1 count))
+                                          "执行动作" muted t accent)
+                  parts)
+            (push (etaf-ui--hint-bar-item "ESC" "返回列表" muted) parts)))
+         (modal-p
+          (when (and show-numbers numbers)
+            (push (etaf-ui--hint-bar-item (format "1~%d" (length numbers))
+                                          "直达" muted t accent)
+                  parts))
+          (push (etaf-ui--hint-bar-item "ESC" "关闭浮层" muted) parts)
+          (when show-core
+            (push (etaf-ui--hint-bar-item "?" "帮助" muted) parts)))
+         (t
+          (when (and show-regions regions)
+            (dolist (reg regions)
+              (when-let* ((k (plist-get reg :key)))
+                (let* ((id (plist-get reg :id))
+                       (lbl (or (plist-get reg :label) (symbol-name id))))
+                  (push (etaf-ui--hint-bar-item
+                         k lbl muted (eq id active-reg) accent)
+                        parts)))))
+          (when (and show-numbers numbers)
+            (push (etaf-ui--hint-bar-item (format "1~%d" (length numbers))
+                                          "直达" muted t accent)
+                  parts))
+          (dolist (it items)
+            (let ((k (if (consp it)
+                         (if (keywordp (car it)) (plist-get it :key) (car it))
+                       nil))
+                  (l (if (consp it)
+                         (if (keywordp (car it)) (plist-get it :label) (cdr it))
+                       nil)))
+              (when (and (stringp k) (stringp l))
+                (push (etaf-ui--hint-bar-item k l muted) parts))))
+          (when show-core
+            (push (etaf-ui--hint-bar-item
+                   (or (and (boundp 'etaf-key-quick-jump)
+                            (stringp etaf-key-quick-jump)
+                            etaf-key-quick-jump)
+                       "M-f")
+                   "跳转" muted)
+                  parts)
+            (push (etaf-ui--hint-bar-item
+                   (or (and (boundp 'etaf-key-palette-open)
+                            (stringp etaf-key-palette-open)
+                            etaf-key-palette-open)
+                       ":")
+                   "命令" muted)
+                  parts)
+            (push (etaf-ui--hint-bar-item
+                   (or (and (boundp 'etaf-key-help-open)
+                            (stringp etaf-key-help-open)
+                            etaf-key-help-open)
+                       "?")
+                   "帮助" muted)
+                  parts))))
+        (etaf-node
+         'flex
+         (list :class "etaf-key-hint-bar"
+               :width 'stretch
+               :align-items 'center
+               :flex-wrap 'nowrap
+               :overflow 'hidden
+               :gap '((lh 0) (ch 2))
+               :color muted)
+         (nreverse parts))))))
 
 (provide 'etaf-ui-cues)
 ;;; etaf-ui-cues.el ends here

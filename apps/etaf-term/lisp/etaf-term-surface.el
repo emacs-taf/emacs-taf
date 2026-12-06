@@ -69,6 +69,7 @@ View semantics."
              :background-color bg
              :color fg
              :width (list 'ch cols)
+             :tab-index -1
              :on-press (when (and on-activate (not focused))
                          (lambda () (funcall on-activate pane)))
              :on-scroll (when on-scroll (lambda (off) (funcall on-scroll pane off)))
@@ -88,6 +89,8 @@ View semantics."
                    (expr (format "历史回看 · 第 %d / %d 行"
                                  (1+ sb-offset) sb-total)))
              (box :color ink2
+                  :role 'button
+                  :tab-index 0
                   :pointer 'hand
                   :on-press (lambda () (etaf-term--pane-scroll pane 'bottom))
                (text "[回到底部]"))))))

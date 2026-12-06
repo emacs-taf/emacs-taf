@@ -74,8 +74,8 @@
 ;; the region hints and an active text input keeps the keys.  In Watch mode:
 ;; SPC/k plays and pauses, f/F toggle window/frame fullscreen, j/l seek ±10s,
 ;; 0-9 jump to 0%-90%, ,/. step frames, +/- change speed, [ and ] change volume,
-;; m mutes, Q opens quality and engine selection, c cycles captions, W/M-t
-;; toggle theater,
+;; m mutes, Q opens quality and engine selection, c cycles captions, W
+;; toggles theater,
 ;; i opens the narrow workbench drawer, A toggles zero-CPU audio-only mode,
 ;; v toggles floating PiP, N/P step the queue, L toggles auto-next,
 ;; M-n/M-p jump chapters, o opens external mpv, O opens the browser,

@@ -391,7 +391,7 @@ mode move the selection highlight without fetching or marking off-screen."
         (list "v" (lambda () (maillist--view-raw-message session)) "查看原始邮件与完整头")
         (list "m" (lambda () (maillist--copy-mbox-url session)) "复制线程 mbox 地址")
         (list "w" (lambda () (maillist--copy-message-id session)) "复制 Message-ID")
-        (list "g" (lambda () (maillist--reload session)) "刷新")
+        (list :refresh (lambda () (maillist--reload session)) "刷新")
         (list "u" (lambda () (maillist--back session)) "返回线程列表")
         (list "M-u" (lambda () (maillist--mark-selected session nil)) "标为未读")
         (list "A" (lambda () (maillist--mark-all-read session)) "全部标为已读")
@@ -401,7 +401,28 @@ mode move the selection highlight without fetching or marking off-screen."
         (list "C" (lambda () (maillist--copy-thread-url session)) "复制原帖地址")
         (list "B" (lambda () (maillist--browse-thread session)) "浏览器打开原帖")
         (list "L" (lambda () (maillist--switch-list session)) "切换或添加邮件列表")
-        (list "/" (lambda () (maillist--focus-search)) "搜索")))
+        (list :search (lambda () (maillist--focus-search)) "搜索")
+        (list :close #'maillist-close "关闭邮件列表")))
+
+(defun maillist--palette-provider (runtime)
+  "Contribute secondary mailing-list actions to `etaf-palette'."
+  (when (and runtime (etaf-runtime-mounted-p runtime))
+    (let* ((buf (etaf-runtime-buffer runtime))
+           (session (and (buffer-live-p buf)
+                         (with-current-buffer buf
+                           (and (boundp 'maillist--session) maillist--session)))))
+      (when session
+        (list
+         (list "查看原始邮件与完整头" "mail" (lambda () (maillist--view-raw-message session)))
+         (list "复制线程 mbox 地址" "mail" (lambda () (maillist--copy-mbox-url session)))
+         (list "复制 Message-ID" "mail" (lambda () (maillist--copy-message-id session)))
+         (list "复制原帖地址" "mail" (lambda () (maillist--copy-thread-url session)))
+         (list "浏览器打开原帖" "mail" (lambda () (maillist--browse-thread session)))
+         (list "切换或添加邮件列表" "mail" (lambda () (maillist--switch-list session)))
+         (list "全部标为已读" "mail" (lambda () (maillist--mark-all-read session)))
+         (list "取更早的邮件" "mail" (lambda () (maillist--load-older session))))))))
+
+(add-to-list 'etaf-palette-providers #'maillist--palette-provider)
 
 (defun maillist--arm-refresh (session)
   "Sync SESSION every `maillist-auto-refresh' seconds while it is open.

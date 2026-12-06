@@ -510,7 +510,7 @@ LINES is already sliced, so this Component never reads the model.  PANE and
 ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
   :view
   (column :width 'stretch :height 'stretch :item-gap '(lh 0)
-          :region '(:id weread-notes :label "划线与笔记" :key ?u :direct t
+          :region '(:id weread-notes :label "划线与笔记" :key ?r :direct t
                     :number-mode activate :neighbors (:left weread-list))
           :padding '((lh 1) (ch 2))
     (etaf-weread--view-note
@@ -527,7 +527,7 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
             :width 'stretch :item-gap '(lh 0)
       (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
             :align-items 'center
-        (etaf-region-badge :region-id 'weread-notes :shortcut "u")
+        (etaf-region-badge :region-id 'weread-notes :shortcut "r")
         (box :flex-grow 1 :flex-basis 'auto :min-width '(ch 0) :height '(lh 1)
              :overflow 'hidden :font-weight 'bold
           (text (expr (or (plist-get notes :title) ""))))

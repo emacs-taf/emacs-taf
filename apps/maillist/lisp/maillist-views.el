@@ -106,7 +106,7 @@
   "Render the list name, the scopes, the search box and the summary."
   :view
   (column :width 'stretch :item-gap '(lh 0)
-          :region '(:id search :label "搜索与筛选" :key "f" :direct t :auto-edit t
+          :region '(:id search :label "搜索与筛选" :auto-edit t
                         :enter maillist-search :neighbors (:down threads))
           :border-bottom (maillist--border (maillist-color :line))
     ;; Normal flex allocation guarantees the search box yields room to the
@@ -130,7 +130,6 @@
                                    (unread . "未读")
                                    (starred . "已收藏"))
                         :on-change on-scope))
-      (etaf-region-badge :region-id 'search :shortcut "f")
       (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 14)
         (maillist-search-box :value search-input
                              :placeholder "搜索标题或正文"

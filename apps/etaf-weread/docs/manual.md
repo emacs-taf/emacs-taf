@@ -46,7 +46,7 @@ the login is done.
 | `I` | index the notebook's highlights into the local database |
 | `g` | reload the current list, account and statistics |
 | `T` | switch to the next palette (dark, light, sepia) |
-| `?` or `C-c h` | searchable, read-only keyboard help in the reader |
+| `?` | searchable, read-only keyboard help in the reader |
 | `q` | close the reader |
 
 Help stays in the current buffer without splitting the Emacs window. It lists

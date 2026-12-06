@@ -99,7 +99,7 @@
          (search-val (plist-get plan :search-input)))
     (column :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
             :border-bottom (etaf-agenda-views--border :line)
-            :region '(:id search :label "搜索与顶栏" :key "i" :direct t :auto-edit t
+            :region '(:id search :label "搜索与顶栏" :auto-edit t
                           :enter etaf-agenda-search :neighbors (:down main))
       (unless short-p
         (box :height '(lh 1)))
@@ -130,7 +130,6 @@
                              :title (cadr spec) :view (car spec)
                              :current (eq (car spec) view)
                              :on-switch on-switch-view))
-          (etaf-region-badge :region-id 'search :shortcut "i")
           (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 14)
             (etaf-agenda-search-box
              :value search-val

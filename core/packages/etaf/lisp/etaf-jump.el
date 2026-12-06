@@ -96,9 +96,11 @@ leak hints across sibling windows.  Returns a list of plists
              (role (plist-get props :role))
              (tab (plist-get props :tab-index))
              (has-press (and (functionp (plist-get props :on-press)) t))
+             (neg-tab (and (integerp tab) (< tab 0)))
              (focusable (and (integerp tab) (>= tab 0))))
         (when (and (not disabled)
                    (not (eq role 'presentation))
+                   (not neg-tab)
                    (or has-press focusable)
                    (or (null reg-ref)
                        (etaf--regions-contains-p runtime reg-ref ref))
@@ -291,6 +293,8 @@ scope.  Return the alist of `(CODE . REF)' badges displayed, or nil."
       (progn
         (etaf--jump-stop runtime t)
         nil)
+    (when (fboundp 'etaf--keys-clear-cue-peek)
+      (etaf--keys-clear-cue-peek runtime))
     (let ((targets (etaf--jump-collect-targets runtime region-only)))
       (if (null targets)
           (progn

@@ -113,9 +113,9 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 #### Variable: etaf-key-standard-actions
 
-将标准语义动作槽位关键字（`:refresh`、`:theme`、`:search`、`:close`）映射到默认按键序列（或 nil 解绑）的关联表。
+将标准语义动作槽位关键字（`:refresh`、`:theme`、`:search`、`:close`、`:palette`、`:actions`）映射到默认按键序列（或 nil 解绑）的关联表。
 
-**语义。** 应用可在 Host `:keys` 中直接声明语义槽位（例如 `(:refresh my-refresh "刷新")`），而不必各自硬编码键位。默认将 `:refresh` 映射到 `"g"`、`:theme` 映射到 `"T"`、`:search` 映射到 `"/"`、`:close` 映射到 `"q"`，省略标签时自动补齐中文标签。修改此选项会立即重编译已挂载 Runtime 键表；设为 nil 解绑后命令仍可通过 `etaf-palette` 调用。
+**语义。** 应用可在 Host `:keys` 中直接声明语义槽位（例如 `(:refresh my-refresh "刷新")`），而不必各自硬编码键位。默认将 `:refresh` 映射到 `"g"`、`:theme` 映射到 `"T"`、`:search` 映射到 `"/"`、`:close` 映射到 `"q"`、`:palette` 映射到 `":"`、`:actions` 映射到 `"."`，省略标签时自动补齐中文标签。修改此选项会立即重编译已挂载 Runtime 键表；设为 nil 解绑后命令仍可通过 `etaf-palette` 调用。
 
 **参见。** `etaf-key-app-overrides`、`etaf-palette`、`:keys`。
 
@@ -185,11 +185,19 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 #### Variable: etaf-key-cue-mode
 
-渐进式动态按键视觉提示的显示策略：`contextual`（默认）、`flash`、`always` 或 `off`。
+渐进式动态按键视觉提示的显示策略：`hold`（默认）、`contextual`、`flash`、`always` 或 `off`。
 
-**语义。** `contextual` 模式下，非活动大区保持安静低对比角标，状态切换时活动大区以高亮脉冲持续 `etaf-key-cue-flash-duration` 秒后落回安静活动态；`flash` 模式下仅在切换后显示 `etaf-key-cue-flash-hold` 秒随后隐藏；`always` 模式下活动提示持续高亮；`off` 模式下隐藏提示文本但保留恒宽槽位，版面不抖动。
+**语义。** `hold` 模式下，画面常态只保留极轻的第 1 层大区角标，区域内部不常驻 `1..9` 数字槽与底部大提示条；按住大区直达键时以零侵入浮层显示该区 `1..9` 与控件键帽，松手后（或执行下一个动作时）自动清空浮层，同时保持大区焦点与全部 `1..9` 快捷键持续可用。`contextual` 模式下，非活动大区保持安静低对比角标，状态切换时活动大区以高亮脉冲持续 `etaf-key-cue-flash-duration` 秒后落回安静活动态；`flash` 模式下仅在切换后显示 `etaf-key-cue-flash-hold` 秒随后隐藏；`always` 模式下活动提示持续高亮；`off` 模式下隐藏提示文本同时保持所有绑定生效。
 
-**参见。** `etaf-key-cue-flash-duration`、`etaf-key-cue-flash-hold`、`etaf-key-cues-snapshot`。
+**参见。** `etaf-key-cue-hold-initial`、`etaf-key-cue-hold-repeat`、`etaf-key-cue-flash-duration`、`etaf-key-cue-flash-hold`、`etaf-key-cues-snapshot`。
+
+#### Variable: etaf-key-cue-hold-initial
+
+`hold` 模式下按下大区直达键后的初始窥视时长秒数（默认 `0.45`），用于衔接系统初次连发延迟。
+
+#### Variable: etaf-key-cue-hold-repeat
+
+`hold` 模式下长按连发期间每次续期的松手判定秒数（默认 `0.15`）；松手停止连发后经该时长自动收起浮层，同时保持焦点与所有快捷键可用。
 
 #### Variable: etaf-key-cue-flash-duration
 
@@ -283,6 +291,18 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
 
+#### Function: etaf-item-actions-open-current (&optional runtime)
+
+在已挂载 RUNTIME 中为当前焦点最近的 Host 展开第三层 `:item-actions` 动作条。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 从当前焦点（或光标）向外沿活动键盘作用域链查找首个声明 `:item-actions` 的 Host，并委托给 `etaf-item-actions-open`。作为交互命令默认绑定在 `etaf-key-item-actions-open`（`"."`）。
+
+**返回。** 展开动作条的 Host 引用；无可用动作时返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
 **示例。** `(etaf-item-actions-open 'track-1 runtime)`
 
 **参见。** `etaf-item-actions-close`、`etaf-item-actions-trigger`、`:item-actions`。
@@ -356,6 +376,18 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 **语义。** 作为非保留兜底绑定，应用在需要时可覆盖。
 
 **参见。** `etaf-caret-toggle`、`etaf-caret-active-p`。
+
+#### Variable: etaf-key-palette-open
+
+打开统一命令面板 `etaf-palette` 的按键序列（默认 `":"`，设为 nil 关闭）。
+
+**语义。** 作为非保留兜底绑定，优先级低于 Host `:keys` 与扩展键层。
+
+#### Variable: etaf-key-item-actions-open
+
+在当前聚焦 Host 展开第 3 层 `:item-actions` 动作条的按键序列（默认 `"."`，设为 nil 关闭）。
+
+**语义。** 作为非保留兜底绑定，优先级低于 Host `:keys` 与扩展键层；对应命令为 `etaf-item-actions-open-current`。
 
 #### Variable: etaf-key-focus-echo
 
@@ -659,9 +691,9 @@ Ebox 让库作者创建原生 keymap，其交互形态与 ETAF 把 Host 回调�
 
 ## 作用域键层
 
-<!-- index: 模拟按键表; 惰性解析; 作用域链 -->
+<!-- index: 模拟按键表; 编译键表; 作用域链 -->
 
-这一层的构建方式是让声明而不是绑定可扩展。每个 Runtime buffer 拥有一张 keymap，为任何可达 Host 声明过的每个键放一个绑定器；这张表安装在 Emacs 的 emulation keymap 之中，从而先于 buffer 自己的表，而不必改写它们。因此应用把它的键声明在根 Host 上，而不是安装自己的 keymap；这些键随之出现在帮助里，遵守模态作用域与禁用 Host，也不会破坏框架键。每个绑定器是惰性过滤器而不是固定命令：按键时过滤器沿当前作用域链——焦点、point 处 Host、直到 modal 边界的祖先——查找并返回最近的匹配命令、某个框架命令，或者什么都不返回，这时键继续走剩下的键表。由于解析发生在按键时，Host 增加或失去绑定会改变有效键表而不需要重装；由于链在 modal 边界停止，打开的对话框在构造上就是隔离的。
+这一层采用单槽位四态编译式 keymap（`navigation`、`editing`、`passthrough`、`transient`），在每个 Runtime buffer 的 buffer-local `emulation-mode-map-alists` 顶部独占唯一槽位，从而先于 buffer 自己的键表而不改写它们。因此应用把按键声明在 Host `:keys` 上，这些键自动出现在 `?` 帮助与 `:` 命令面板里，遵守模态作用域与禁用 Host，也不会破坏框架保留键。在 `navigation` 态，键层按轻量签名缓存把当前焦点作用域链编译成真正的原生 Emacs keymap 与结构化真源表，仅对指针/滚轮 `:keys`、非边界多窗格 point 动态分派与下层画布回退保留 `:filter`。由于编译链在 `:focus-scope`（`modal` 或 `local`）处停止并由边界守卫表隔离未绑定打印键，打开的对话框在构造上就是隔离的。
 
 序列冲突是结构性的而非运行时的：注册一个扩展了别的绑定的序列，或反过来被别人扩展，都是 render error，因此表里永远不会出现歧义前缀。Vim 字母的方案检查是同一思路用在方向键上：冲突在方案改变之前就被报告。
 

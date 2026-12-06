@@ -94,13 +94,13 @@ M-x etaf-md-preview      # 在源码右侧开关双栏实时对照预览
 | --- | --- | --- |
 | `n` / `p` | `etaf-md-next-heading` / `etaf-md-previous-heading` | 跳到下一个 / 上一个标题（跳转前压栈 mark） |
 | `j` | `etaf-md-goto-heading` | 补全选择标题跳转 |
-| `T` | `etaf-md-toggle-toc` | 开关独立目录侧窗（`*ETAF Outline*`，默认在左侧，由 `etaf-md-toc-side` 配置） |
+| `c` | `etaf-md-toggle-toc` | 开关独立目录侧窗（`*ETAF Outline*`，默认在左侧，由 `etaf-md-toc-side` 配置） |
 | `e` / `o` | `etaf-md-goto-source` | 从预览当前位置反向跳回源文档对应行 |
 | `v` | `etaf-md-toggle-split` | 在单窗全宽阅读与「左源码 + 右预览」双栏对照间切换 |
 | `f` | `etaf-md-follow-scroll` | 开关与源窗口按比例同步的滚动跟随 |
 | `RET` 或鼠标左键 | *（页内控件激活）* | 打开链接、切换任务复选框、静图/动图悬浮大窗查看；视频点击页内播停、`RET`/`f` 弹窗放大播放 |
-| `g` / `r` | `etaf-md-reload` | 重新读取文件并重绘 |
-| `t` | `etaf-md-cycle-theme` | 轮换配色（`dark` / `light` / `sepia` / `auto`） |
+| `g` | `etaf-md-reload` | 重新读取文件并重绘 |
+| `T` | `etaf-md-cycle-theme` | 轮换配色（`dark` / `light` / `sepia` / `auto`） |
 | `[` / `]` | `etaf-md-narrower` / `etaf-md-wider` | 收窄 / 加宽最大阅读宽度 |
 | `K` / `S` | `etaf-md-preview-link` / `etaf-md-toggle-spoilers` | 就地预览光标处链接或 Emacs 符号 / 全局显隐遮罩 |
 | `?` | *（ETAF 帮助）* | 在页内打开可搜索的帮助面板 |

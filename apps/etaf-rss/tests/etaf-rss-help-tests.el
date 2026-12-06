@@ -80,7 +80,7 @@ or a scroll command slides the sidebar and the list along with the article."
             (let ((focus (etaf-focused-host-ref runtime))
                   (windows (window-list))
                   (before (plist-get (etaf-rss-state model) :scope)))
-              (dolist (key '("?" "C-c h"))
+              (dolist (key '("?"))
                 (execute-kbd-macro (kbd key))
                 (let* ((data (etaf-help-data runtime))
                        (entries (apply #'append
@@ -112,7 +112,7 @@ or a scroll command slides the sidebar and the list along with the article."
                       (scope (plist-get (etaf-rss-state model) :scope)))
                   (should restored)
                   (should (equal before scope)))))
-            (execute-kbd-macro (kbd "C-c h"))
+            (execute-kbd-macro (kbd "?"))
             ;; Dispatch the native backdrop binding, not a component callback.
             (let* ((map (get-text-property (point-min) 'keymap))
                    (command (lookup-key map [mouse-1]))

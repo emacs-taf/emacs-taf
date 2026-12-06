@@ -50,7 +50,9 @@
 | [`etaf-key-edit-submit`](keyboard.md#variable-etaf-key-edit-submit) | 提交当前 `etaf-text-input` 会话的按键序列（默认 `"C-c C-c"`）。 |
 | [`etaf-key-edit-cancel`](keyboard.md#variable-etaf-key-edit-cancel) | 取消当前 `etaf-text-input` 会话并恢复原值的按键序列（默认 `"C-c C-k"`）。 |
 | [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | 向 `etaf-palette` 提供额外命令候选的函数列表。 |
-| [`etaf-key-cue-mode`](keyboard.md#variable-etaf-key-cue-mode) | 动态按键视觉提示模式：`contextual`（默认）、`flash`、`always` 或 `off`。 |
+| [`etaf-key-cue-mode`](keyboard.md#variable-etaf-key-cue-mode) | 动态按键视觉提示模式：`hold`（默认）、`contextual`、`flash`、`always` 或 `off`。 |
+| [`etaf-key-cue-hold-initial`](keyboard.md#variable-etaf-key-cue-hold-initial) | `hold` 模式下按下直达区域键后第二层浮层提示的初始展示秒数（默认 `0.45`）。 |
+| [`etaf-key-cue-hold-repeat`](keyboard.md#variable-etaf-key-cue-hold-repeat) | `hold` 模式下长按区域键触发系统重复键时的短续期窗口秒数（默认 `0.15`）。 |
 | [`etaf-key-cue-flash-duration`](keyboard.md#variable-etaf-key-cue-flash-duration) | `contextual` 模式下大区跳转或第三层切换后的短脉冲高亮秒数（默认 `0.5`）。 |
 | [`etaf-key-cue-flash-hold`](keyboard.md#variable-etaf-key-cue-flash-hold) | `flash` 模式下状态切换后角标保持可见的秒数（默认 `1.2`）。 |
 | [`etaf-key-region-direct`](keyboard.md#variable-etaf-key-region-direct) | 是否启用 `:region (:direct t :key ...)` 单键直达大区（默认 `t`）。 |
@@ -58,6 +60,8 @@
 | [`etaf-key-quick-jump`](keyboard.md#variable-etaf-key-quick-jump) | 触发内建作用域快捷跳转标签的按键序列（默认 `"M-f"`，nil 关闭）。 |
 | [`etaf-key-quick-jump-alphabet`](keyboard.md#variable-etaf-key-quick-jump-alphabet) | 生成无前缀冲突快捷跳转标签的主键行字母表。 |
 | [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | 开关纯键盘选字复制模式的按键序列（默认 `"C-c v"`，nil 关闭）。 |
+| [`etaf-key-palette-open`](keyboard.md#variable-etaf-key-palette-open) | 打开统一命令面板 `etaf-palette` 的按键序列（默认 `":"`，nil 关闭）。 |
+| [`etaf-key-item-actions-open`](keyboard.md#variable-etaf-key-item-actions-open) | 展开当前聚焦 Host 第三层 `:item-actions` 动作条的按键序列（默认 `"."`，nil 关闭）。 |
 | [`etaf-key-focus-echo`](keyboard.md#variable-etaf-key-focus-echo) | 键盘焦点移动时是否在回显区静默提示 `:help-echo`（不写入 `*Messages*`，默认 `t`）。 |
 | [`etaf-key-auto-ascii-on-navigation`](keyboard.md#variable-etaf-key-auto-ascii-on-navigation) | 回到导航态时是否自动关闭活动输入法以保证单键导航可用（默认 `t`）。 |
 | [`etaf-help-view-function`](keyboard.md#variable-etaf-help-view-function) | 可选的 buffer 内模态帮助呈现器；nil 使用核心呈现。 |

@@ -18,8 +18,9 @@
   (funcall body-fn))
 
 (ert-deftest etaf-ui-cues-region-badge-gutter-and-invariant-width ()
-  "Region badges, 2ch number gutters and button cue slots update reactively with zero shift."
-  (let ((buf (generate-new-buffer " *etaf-ui-cues-test*"))
+  "In `contextual' mode, region badges, 2ch number gutters and button cue slots keep invariant width."
+  (let ((etaf-key-cue-mode 'contextual)
+        (buf (generate-new-buffer " *etaf-ui-cues-test*"))
         (pressed nil)
         (theme (etaf-ui-theme-tokens '(:bg "#191a1c" :fg "#E9ECF1" :accent "#EC4141"))))
     (unwind-protect
@@ -174,8 +175,9 @@
       (when (buffer-live-p buf) (kill-buffer buf)))))
 
 (ert-deftest etaf-ui-cues-hint-bar-and-numbered-catalog-widgets ()
-  "`etaf-key-hint-bar' reacts to cues and `:numbered t' enables 1-9 reuse on tabs, segmented, table and tree."
-  (let ((buf (generate-new-buffer " *etaf-ui-numbered-test*"))
+  "In `contextual' mode, `etaf-key-hint-bar' and `:numbered t' catalog widgets work together."
+  (let ((etaf-key-cue-mode 'contextual)
+        (buf (generate-new-buffer " *etaf-ui-numbered-test*"))
         (tab (etaf-ref 'one))
         (seg (etaf-ref 'all))
         (row-hit nil)
@@ -353,6 +355,65 @@
         (etaf-unmount runtime))
       (when-let* ((buffer (get-buffer buffer-name)))
         (kill-buffer buffer)))))
+
+(ert-deftest etaf-ui-cues-hold-mode-clean-rest-and-peek-overlays ()
+  "Default `hold' mode keeps Layer 1 badges, hides gutters/hint-bar at rest, and peeks via overlays."
+  (let ((etaf-key-cue-mode 'hold)
+        (buf (generate-new-buffer " *etaf-ui-hold-cue-test*"))
+        (pressed nil)
+        (theme (etaf-ui-theme-tokens '(:bg "#191a1c" :fg "#E9ECF1" :accent "#3B82F6"))))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (etaf-view
+             (etaf-ui-cues-test--themed
+              :theme theme
+              :body-fn
+              (lambda ()
+                (etaf-view
+                  (column :width '(ch 50)
+                    (etaf-panel :title "导航" :region-id 'nav :region-key "w"
+                      (column :region '(:id nav :label "导航" :key "w" :direct t :number-mode activate)
+                        (row :ref 'nav-1 :tab-index 0 :number-item t
+                             :on-press (lambda () (push 'nav-1 pressed))
+                          (etaf-number-gutter :ref 'nav-1)
+                          (text "推荐"))
+                        (row :ref 'nav-2 :tab-index 0 :number-item t
+                             :on-press (lambda () (push 'nav-2 pressed))
+                          (etaf-number-gutter :ref 'nav-2)
+                          (text "喜欢"))))
+                    (etaf-key-hint-bar :items '(("/" . "搜索")))))))))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (with-current-buffer buf
+              (etaf-focus rt 'nav-1)
+              (etaf-runtime-flush rt)
+              (let ((txt (buffer-string))
+                    (snap (etaf-key-cues-snapshot rt)))
+                ;; Layer 1 region badge stays visible at rest.
+                (should (plist-get snap :regions-visible-p))
+                (should (string-match-p "w" txt))
+                ;; Layer 2 inline gutter digits and bottom hint bar stay clean at rest.
+                (should-not (plist-get snap :visible-p))
+                (should-not (string-match-p "1 推荐" txt))
+                (should-not (string-match-p "跳转" txt))
+                (should (null (cl-remove-if-not
+                               (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                               (overlays-in (point-min) (point-max))))))
+              ;; Pressing region key `w' reveals floating overlays without shifting text.
+              (let ((geo-before (etaf-host-ref-geometry rt 'nav-1)))
+                (call-interactively (key-binding (kbd "w") t))
+                (should (plist-get (etaf-key-cues-snapshot rt) :peeking-p))
+                (should (>= (length (cl-remove-if-not
+                                     (lambda (ov) (overlay-get ov 'etaf-cue-overlay))
+                                     (overlays-in (point-min) (point-max))))
+                            2))
+                (should (equal (etaf-host-ref-geometry rt 'nav-1) geo-before))
+                ;; Pressing `2' still executes nav-2 cleanly.
+                (call-interactively (key-binding (kbd "2") t))
+                (should (eq (car pressed) 'nav-2))))
+            (etaf-unmount rt)))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
 
 (provide 'etaf-ui-cues-tests)
 ;;; etaf-ui-cues-tests.el ends here

@@ -198,7 +198,7 @@ When COMPACT-P is non-nil, uses tighter 1ch horizontal padding."
      'box
      (append
       (list :flex-shrink 0 :background-color bg :padding '((lh 0) (ch 1))
-            :role 'switch :pointer 'hand
+            :role 'switch :tab-index 0 :pointer 'hand
             :aria-label (if on-p "关闭" "开启")
             :on-press on-press)
       (when ref (list :ref ref)))
@@ -720,7 +720,7 @@ When COMPACT-P is non-nil, uses tighter 1ch horizontal padding."
       (unless first-p
         (list :border-left (list '(px 1) 'solid (plist-get tokens :island-border-soft))))
       (when open-fn
-        (list :pointer 'hand
+        (list :role 'button :tab-index 0 :pointer 'hand
               :help-echo "点击或按 RET / o 打开所属应用"
               :on-press (lambda ()
                           (when (functionp on-open-after) (funcall on-open-after))

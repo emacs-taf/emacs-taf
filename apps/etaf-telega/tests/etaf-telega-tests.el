@@ -1306,8 +1306,15 @@ its commands act on the mounted session, and unmounting stops the backend."
          (etaf-telega-keys
           (list (cons "Z" (lambda () (interactive) (setq custom-ran t))))))
     (etaf-telega-test--with-client buffer (etaf-telega-test--backend)
-      ;; Hint bar is rendered at the bottom.
-      (should (string-search "帮助" (etaf-telega-test--text)))
+      ;; In default `hold' mode, footer hint bar stays hidden at rest for a clean UI,
+      ;; while Layer 1 region badges (`w') remain visible and `:' opens `etaf-palette'.
+      (should-not (string-search "跳转" (etaf-telega-test--text)))
+      (should (eq (key-binding (kbd ":") t) #'etaf-palette))
+      ;; Switching to `contextual' mode surfaces the full bottom hint bar.
+      (let ((etaf-key-cue-mode 'contextual))
+        (etaf-key-cues-snapshot (etaf-runtime-for-buffer buffer))
+        (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
+        (should (string-search "帮助" (etaf-telega-test--text))))
       ;; `etaf-telega-keys' override fires.
       (etaf-telega-test--keys "Z")
       (should custom-ran)

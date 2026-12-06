@@ -1159,7 +1159,7 @@ not cover the decode-to-image path."
                    (windows (window-list)))
               (with-current-buffer buffer
                 (etaf-video-player-toggle-playback)
-                (dolist (key '("?" "C-c h"))
+                (dolist (key '("?"))
                   (execute-kbd-macro (kbd key))
                   (let* ((data (etaf-help-data runtime))
                          (entries (apply #'append (mapcar (lambda (group) (plist-get group :entries))
@@ -1183,7 +1183,7 @@ not cover the decode-to-image path."
                   (let ((playing (plist-get (etaf-video-player-state) :playing))
                         (text (buffer-substring-no-properties (point-min) (point-max))))
                     (should-not playing)
-                    (should (string-match-p "SPC" text))
+                    (should (string-match-p ": 命令" text))
                     (should-not (string-match-p "快捷键 · 只读" text)))))))
         (etaf-video-player-tests--cleanup)
         (delete-file log)))))
@@ -1344,12 +1344,24 @@ configured program variables."
              (should (plist-get (etaf-video-player-tests--state) :media-panel))
              (execute-kbd-macro (kbd "i"))
              (should (plist-get (etaf-video-player-tests--state) :inspector))
-             (execute-kbd-macro (kbd "M-w"))
+             (execute-kbd-macro (kbd "W"))
              (should (plist-get (etaf-video-player-tests--state) :theater))
-             ;; Pressing `M-w' again restores previously open drawers.
-             (execute-kbd-macro (kbd "M-w"))
+             ;; Pressing `W' again restores previously open drawers.
+             (execute-kbd-macro (kbd "W"))
              (should (plist-get (etaf-video-player-tests--state) :media-panel))
              (should (plist-get (etaf-video-player-tests--state) :inspector))
+             ;; Standard key alignment: `:' opens palette with secondary actions,
+             ;; `C-c v' stays free for `etaf-caret-toggle', and `t' peeks header cues.
+             (should (eq (key-binding (kbd ":") t) #'etaf-palette))
+             (should (eq (key-binding (kbd "C-c v") t) #'etaf-caret-toggle))
+             (let (offered)
+               (cl-letf (((symbol-function 'completing-read)
+                          (lambda (_prompt collection &rest _)
+                            (setq offered (all-completions "" collection))
+                            "切换循环方式")))
+                 (execute-kbd-macro (kbd ":")))
+               (should (member "跳转到指定时间 / 百分比" offered))
+               (should (member "保存当前画面截图" offered)))
              ;; Goto time parses MM:SS and plain seconds.
              (etaf-video-player-toggle-playback)
              (etaf-video-player-goto-time "01:05")

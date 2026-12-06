@@ -1164,7 +1164,8 @@
 ;;
 ;; Variable: etaf-key-standard-actions
 ;; Alist mapping standard semantic action slot keywords (`:refresh', `:theme',
-;; `:search', `:close') to default key sequences (or nil to unbind).
+;; `:search', `:close', `:palette', `:actions') to default key sequences (or
+;; nil to unbind).
 ;;
 ;; Variable: etaf-key-app-overrides
 ;; Alist of `(SCOPE . RULES)' letting users remap or unbind ETAF `:keys'
@@ -1206,8 +1207,15 @@
 ;; Default cancel-and-restore key sequence in in-place text inputs (`"C-c C-k"').
 ;;
 ;; Variable: etaf-key-cue-mode
-;; Dynamic visual key-cue mode: `contextual' (default, calm + transition flash),
-;; `flash' (show briefly on switch only), `always' (learning), or `off'.
+;; Dynamic visual key-cue mode: `hold' (default, subtle Layer 1 region badges
+;; with hold-to-peek floating Layer 2 overlays), `contextual' (calm + transition
+;; flash), `flash' (show briefly on switch only), `always' (learning), or `off'.
+;;
+;; Variable: etaf-key-cue-hold-initial
+;; Initial peek duration in seconds when pressing a region key in `hold' mode (0.45).
+;;
+;; Variable: etaf-key-cue-hold-repeat
+;; Release timeout in seconds while key-repeating a region key in `hold' mode (0.15).
 ;;
 ;; Variable: etaf-key-cue-flash-duration
 ;; Seconds transition flash highlights stay active in `contextual' mode (0.5).
@@ -1229,6 +1237,12 @@
 ;;
 ;; Variable: etaf-key-caret-toggle
 ;; Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c v"'), or nil.
+;;
+;; Variable: etaf-key-palette-open
+;; Key sequence opening `etaf-palette' (`":"' by default, non-reserved), or nil.
+;;
+;; Variable: etaf-key-item-actions-open
+;; Key sequence opening Layer 3 `:item-actions' on the focused Host (`"."' by default, non-reserved), or nil.
 ;;
 ;; Variable: etaf-key-focus-echo
 ;; When non-nil (default t), display a focused Host's `:help-echo' quietly in the echo area.
@@ -1258,6 +1272,10 @@
 ;; Function: etaf-item-actions-open (host-ref &optional runtime)
 ;;;###autoload (autoload 'etaf-item-actions-open "etaf" nil nil)
 ;; Open Layer 3 `:item-actions' on HOST-REF in RUNTIME, rebinding `1'..`9'.
+;;
+;; Function: etaf-item-actions-open-current (&optional runtime)
+;;;###autoload (autoload 'etaf-item-actions-open-current "etaf" nil t)
+;; Open Layer 3 `:item-actions' on the nearest focused Host declaring them in RUNTIME.
 ;;
 ;; Function: etaf-item-actions-close (&optional runtime restore-focus)
 ;;;###autoload (autoload 'etaf-item-actions-close "etaf" nil nil)

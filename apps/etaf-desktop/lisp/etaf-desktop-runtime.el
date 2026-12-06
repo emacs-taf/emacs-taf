@@ -1823,6 +1823,7 @@ re-rendering the desktop tree."
            "Use the launcher, switcher or taskbar to reach a covered window. Viewing help preserves windows and workspaces.")
    ;; Dismissal is a background policy, not a clickable-control affordance.
    :pointer 'arrow
+   :tab-index -1
    ;; Presses on shell background and, through capture, on any control close
    ;; the launcher, switcher or settings dialog the press landed outside of.
    ;; Claiming the background press also keeps `mouse-drag-region' from

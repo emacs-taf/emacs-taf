@@ -33,6 +33,7 @@
 (defvar etaf--runtimes)
 (defvar etaf--help-state)
 (declare-function etaf-help "etaf-help" (&optional runtime))
+(declare-function etaf-palette "etaf-keys-palette" (&optional runtime))
 (declare-function etaf-quick-jump "etaf-jump" (&optional region-only runtime))
 (declare-function etaf-caret-toggle "etaf-jump" (&optional runtime))
 (declare-function etaf--jump-cleanup "etaf-jump" (runtime))
@@ -45,7 +46,11 @@
 (declare-function etaf--keys-cancel-flash-timer "etaf-keys-cues" (runtime))
 (declare-function etaf--keys-publish-cues "etaf-keys-cues" (runtime))
 (declare-function etaf--keys-clear-cue-flash "etaf-keys-cues" (runtime))
+(declare-function etaf--keys-clear-cue-peek "etaf-keys-cues" (runtime))
+(declare-function etaf--keys-delete-cue-overlays "etaf-keys-cues" (runtime))
+(declare-function etaf--keys-sync-cue-overlay "etaf-keys-cues" (runtime))
 (declare-function etaf--keys-trigger-cue-flash "etaf-keys-cues" (runtime &optional reason))
+(declare-function etaf-item-actions-open-current "etaf-keys-cues" (&optional runtime))
 (declare-function etaf-item-actions-close "etaf-keys-cues" (&optional runtime restore-focus))
 (defvar etaf--keys-in-scroll-hook nil
   "Non-nil while `etaf--keys-after-flush' is running inside a scroll hook.")
@@ -67,12 +72,14 @@
     (maphash (lambda (_ runtime)
                (when (etaf-runtime-mounted-p runtime)
                  (cond
-                  ((and (eq value 'off)
+                  ((and (memq value '(off hold))
                         (fboundp 'etaf--keys-clear-cue-flash))
                    (etaf--keys-clear-cue-flash runtime))
                   ((and (eq value 'flash)
                         (fboundp 'etaf--keys-trigger-cue-flash))
-                   (etaf--keys-trigger-cue-flash runtime 'mode-change)))))
+                   (etaf--keys-trigger-cue-flash runtime 'mode-change))
+                  ((fboundp 'etaf--keys-sync-cue-overlay)
+                   (etaf--keys-sync-cue-overlay runtime)))))
              etaf--runtimes))
   (when (fboundp 'etaf--keys-sync-all)
     (etaf--keys-sync-all)))
@@ -81,7 +88,9 @@
   '((:refresh . "g")
     (:theme   . "T")
     (:search  . "/")
-    (:close   . "q"))
+    (:close   . "q")
+    (:palette . ":")
+    (:actions . "."))
   "Default key sequences for standard semantic action slots in Host `:keys'.
 Applications may declare semantic slots such as `(:refresh my-refresh \"刷新\")'
 instead of hardcoding a key string.  Users can remap any slot globally here,
@@ -189,19 +198,39 @@ edge; `hold' stays inside the current region (cross explicitly with `M-g' or
   :type 'string
   :group 'etaf-keys-advanced)
 
-(defcustom etaf-key-cue-mode 'contextual
+(defcustom etaf-key-cue-mode 'hold
   "Visual key-cue presentation mode across ETAF applications.
-`contextual' shows subtle region corner cues and active-region interior cues,
-flashing briefly on region transitions.  `flash' keeps the UI completely clean
-at rest and reveals cues briefly after switching regions or opening Layer 3.
-`always' renders high-legibility cues continuously for learning.  `off' hides
-visual cues while keeping all key bindings active."
-  :type '(choice (const :tag "Contextual calm + transition flash (default)" contextual)
+`hold' (default) keeps subtle Layer 1 region corner badges visible while hiding
+Layer 2 `1..9' numbers and control badges at rest; holding a region direct key
+reveals floating Layer 2 overlay cues and releasing hides them while keeping
+region focus and all `1..9' shortcuts active.
+`contextual' keeps subtle region cues and active-region interior cues visible,
+flashing briefly on transitions.  `flash' hides all cues at rest and reveals
+them briefly after switches.  `always' renders high-legibility cues
+continuously.  `off' hides visual cues while keeping all key bindings active."
+  :type '(choice (const :tag "Hold region key to peek (default, cleanest)" hold)
+                 (const :tag "Contextual calm + transition flash" contextual)
                  (const :tag "Flash on switch only (expert)" flash)
                  (const :tag "Always clear (learning)" always)
                  (const :tag "Hidden (blind typing)" off))
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
+
+(defcustom etaf-key-cue-hold-initial 0.45
+  "Initial peek duration in seconds when pressing a region key in `hold' mode.
+Covers OS initial key-repeat delay so holding a region key transitions smoothly
+into continuous repeat renewal; releasing early clears cues automatically."
+  :type 'number
+  :set #'etaf--keys-set-option
+  :group 'etaf-keys-advanced)
+
+(defcustom etaf-key-cue-hold-repeat 0.15
+  "Release timeout in seconds during region-key repeat in `hold' mode.
+Once key-repeat stops on key release, floating Layer 2 cues vanish after this
+interval while focus and all active shortcuts remain ready."
+  :type 'number
+  :set #'etaf--keys-set-option
+  :group 'etaf-keys-advanced)
 
 (defcustom etaf-key-cue-flash-duration 0.5
   "Seconds that transition flash highlights stay active in `contextual' mode."
@@ -242,6 +271,20 @@ Non-reserved so applications binding this sequence keep precedence."
 
 (defcustom etaf-key-caret-toggle "C-c v"
   "Key sequence toggling pure-keyboard caret reading and text-selection mode.
+Non-reserved so applications binding this sequence keep precedence."
+  :type '(choice (const :tag "Disabled" nil) string)
+  :set #'etaf--keys-set-option
+  :group 'etaf-keys)
+
+(defcustom etaf-key-palette-open ":"
+  "Key sequence opening `etaf-palette', or nil to disable.
+Non-reserved so applications binding this sequence keep precedence."
+  :type '(choice (const :tag "Disabled" nil) string)
+  :set #'etaf--keys-set-option
+  :group 'etaf-keys)
+
+(defcustom etaf-key-item-actions-open "."
+  "Key sequence opening Layer 3 `:item-actions' on focus, or nil to disable.
 Non-reserved so applications binding this sequence keep precedence."
   :type '(choice (const :tag "Disabled" nil) string)
   :set #'etaf--keys-set-option
@@ -400,6 +443,8 @@ in binding order, or nil when KEYMAP is nil, not a keymap, or clean."
     (:theme "切换主题")
     (:search "搜索")
     (:close "关闭")
+    (:palette "命令面板")
+    (:actions "条目动作")
     (_ (and (keywordp slot) (substring (symbol-name slot) 1)))))
 
 (defun etaf--keys-override-matches-p (match raw-key base-ev fn)
@@ -796,6 +841,8 @@ No batch surrounds COMMAND, so it sees each of its writes published."
     (puthash 'argument argument references)
     (let ((command (make-symbol (format "etaf-key-%s" kind))))
       (fset command (etaf--keys-callable references kind))
+      (when (eq kind 'region-direct)
+        (put command 'etaf--region-direct-id argument))
       command)))
 
 ;;;; Direction scheme & Vim conflict resolution
@@ -978,6 +1025,12 @@ immediately when point still lies within the focused node."
          (ct (and (stringp etaf-key-caret-toggle)
                   (not (string-empty-p etaf-key-caret-toggle))
                   etaf-key-caret-toggle))
+         (pal (and (stringp etaf-key-palette-open)
+                   (not (string-empty-p etaf-key-palette-open))
+                   etaf-key-palette-open))
+         (act (and (stringp etaf-key-item-actions-open)
+                   (not (string-empty-p etaf-key-item-actions-open))
+                   etaf-key-item-actions-open))
          (requested (etaf--runtime-requested-scheme runtime))
          (rows (append
                 '(("Tab" . "下一个控件")
@@ -995,6 +1048,7 @@ immediately when point still lies within the focused node."
                  ((and (eq requested 'vim) (eq eff-scheme 'arrows))
                   '(("h j k l" . "Vim 方向已自动回退为方向键（当前应用存在冲突）"))))
                 (when sel (list (cons sel "选择区域")))
+                (when act (list (cons act "展开当前条目动作")))
                 (when qj (list (cons qj "快捷跳转标签（C-u 仅当前区）")))
                 (when ct (list (cons ct "选字复制模式")))
                 '(("RET" . "激活当前控件")
@@ -1002,7 +1056,10 @@ immediately when point still lies within the focused node."
                 (when hlp (list (cons hlp "查看快捷键")))
                 (when (eq etaf-key-boundary-policy 'hold)
                   '(("边界策略" . "保守停留（不自动跨区）")))
-                '(("M-x etaf-palette" . "按名称执行命令")))))
+                (list (cons (if pal
+                                (format "%s / M-x etaf-palette" pal)
+                              "M-x etaf-palette")
+                            "命令面板（按名称执行）")))))
     (mapcar (lambda (pair)
               (list :key (car pair) :label (cdr pair)
                     :source "ETAF" :kind 'framework))
@@ -1255,13 +1312,23 @@ dynamic visual key cues."
                                 :kind 'extension)
                           ext-entries))))))))
 
-      ;; 7.5. Built-in quick-jump and caret helpers (fallback below app & extension layers).
+      ;; 7.5. Built-in quick-jump, caret, palette and item-actions helpers
+      ;;      (fallback below app & extension layers).
       (when (and (stringp etaf-key-quick-jump)
                  (not (string-empty-p etaf-key-quick-jump)))
         (bind-key (etaf--keys-event etaf-key-quick-jump) #'etaf-quick-jump))
       (when (and (stringp etaf-key-caret-toggle)
                  (not (string-empty-p etaf-key-caret-toggle)))
         (bind-key (etaf--keys-event etaf-key-caret-toggle) #'etaf-caret-toggle))
+      (when (and (not boundary-p)
+                 (stringp etaf-key-palette-open)
+                 (not (string-empty-p etaf-key-palette-open)))
+        (bind-key (etaf--keys-event etaf-key-palette-open) #'etaf-palette))
+      (when (and (null layer3-ref)
+                 (stringp etaf-key-item-actions-open)
+                 (not (string-empty-p etaf-key-item-actions-open)))
+        (bind-key (etaf--keys-event etaf-key-item-actions-open)
+                  #'etaf-item-actions-open-current))
 
       ;; 8. Help-open local-map guard (block captured local chords inside help).
       (when (and boundary-p
@@ -1371,6 +1438,8 @@ dynamic visual key cues."
           etaf-key-cue-mode
           etaf-key-quick-jump
           etaf-key-caret-toggle
+          etaf-key-palette-open
+          etaf-key-item-actions-open
           etaf-key-standard-actions
           etaf-key-app-overrides)))
 
@@ -1446,13 +1515,26 @@ when a minibuffer is active, or when focus resides in a child frame."
     (let ((prev (etaf-runtime-key-state runtime)))
       (unless (eq state 'navigation)
         (setf (etaf-runtime-item-action-target runtime) nil
-              (etaf-runtime-item-action-return runtime) nil))
+              (etaf-runtime-item-action-return runtime) nil)
+        (when (fboundp 'etaf--keys-clear-cue-peek)
+          (etaf--keys-clear-cue-peek runtime)))
       (setf (etaf-runtime-key-state runtime) state
             (etaf-runtime-key-session-map runtime) session-map
             (etaf-runtime-key-cache-sig runtime) nil)
       (etaf--keys-sync runtime t)
       (when (and (eq state 'navigation) (not (eq prev 'navigation)))
         (etaf--keys-ensure-ascii-input runtime)))))
+
+(defun etaf--keys-pre-command ()
+  "Dismiss any active `hold' region-peek overlay when another command runs."
+  (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+    (when-let* ((peek (and (etaf-runtime-mounted-p runtime)
+                           (etaf-runtime-cue-peek-region runtime))))
+      (let ((cmd-reg (and (symbolp this-command)
+                          (get this-command 'etaf--region-direct-id))))
+        (unless (eq cmd-reg peek)
+          (when (fboundp 'etaf--keys-clear-cue-peek)
+            (etaf--keys-clear-cue-peek runtime)))))))
 
 (defun etaf--keys-post-command ()
   "Keep the current Runtime buffer's compiled keymap synchronized after commands."
@@ -1490,7 +1572,8 @@ occupy digits 1..9 inside the same active region."
                                     (plist-get r :id)))))
                   (when (and prev-nums new-nums
                              (eq prev-reg cur-reg)
-                             (not (equal prev-nums new-nums)))
+                             (not (equal prev-nums new-nums))
+                             (not (eq etaf-key-cue-mode 'hold)))
                     (etaf--keys-trigger-cue-flash runtime 'scroll)))))))))))
 
 (defun etaf--keys-window-scroll (win _start)
@@ -1511,6 +1594,7 @@ occupy digits 1..9 inside the same active region."
     (add-hook 'ebox-focus-change-functions #'etaf--keys-focus-change nil t)
     (add-hook 'ebox-after-flush-functions #'etaf--keys-after-flush nil t)
     (add-hook 'window-scroll-functions #'etaf--keys-window-scroll nil t)
+    (add-hook 'pre-command-hook #'etaf--keys-pre-command nil t)
     (add-hook 'post-command-hook #'etaf--keys-post-command nil t)
     (etaf--regions-install runtime)
     (setq etaf--keys-alist nil)
@@ -1525,6 +1609,8 @@ occupy digits 1..9 inside the same active region."
       (progn
         (when (fboundp 'etaf--jump-cleanup)
           (etaf--jump-cleanup runtime))
+        (when (fboundp 'etaf--keys-delete-cue-overlays)
+          (etaf--keys-delete-cue-overlays runtime))
         (if (fboundp 'etaf--keys-cancel-flash-timer)
             (etaf--keys-cancel-flash-timer runtime)
           (when-let* ((timer (etaf-runtime-cue-flash-timer runtime)))
@@ -1536,6 +1622,9 @@ occupy digits 1..9 inside the same active region."
           (etaf-runtime-key-cache-sig runtime) nil
           (etaf-runtime-cue-flash-until runtime) nil
           (etaf-runtime-cue-selecting-region-p runtime) nil
+          (etaf-runtime-cue-peek-region runtime) nil
+          (etaf-runtime-cue-peek-seq runtime) 0
+          (etaf-runtime-cue-overlay-spec runtime) nil
           (etaf-runtime-item-action-target runtime) nil
           (etaf-runtime-item-action-return runtime) nil)
     (let ((buffer (etaf-runtime-buffer runtime)))
@@ -1544,6 +1633,7 @@ occupy digits 1..9 inside the same active region."
           (remove-hook 'ebox-focus-change-functions #'etaf--keys-focus-change t)
           (remove-hook 'ebox-after-flush-functions #'etaf--keys-after-flush t)
           (remove-hook 'window-scroll-functions #'etaf--keys-window-scroll t)
+          (remove-hook 'pre-command-hook #'etaf--keys-pre-command t)
           (remove-hook 'post-command-hook #'etaf--keys-post-command t)
           (etaf--regions-uninstall runtime)
           (kill-local-variable 'etaf--keys-alist)
@@ -1586,7 +1676,8 @@ occupy digits 1..9 inside the same active region."
                (prev-reg-id (etaf-runtime-cue-active-region runtime)))
           (setf (etaf-runtime-cue-active-region runtime) new-reg-id)
           (etaf--keys-sync runtime)
-          (when (and prev-reg-id new-reg-id (not (eq prev-reg-id new-reg-id)))
+          (when (and prev-reg-id new-reg-id (not (eq prev-reg-id new-reg-id))
+                     (not (eq etaf-key-cue-mode 'hold)))
             (etaf--keys-trigger-cue-flash runtime 'focus-region-switch)))
         (unless (eql old-id new-id)
           (when (and etaf-key-focus-echo (not noninteractive) entered

@@ -237,12 +237,11 @@ clickable author name."
                      (if compact "登录" "未登录 · 扫码登录"))))
     (flex :width (list 'ch width) :height '(lh 3) :align-items 'center
           :gap '((lh 0) (ch 2))
-          :region '(:id search :label "搜索视频" :key "e" :direct t :auto-edit t
+          :region '(:id search :label "搜索视频" :auto-edit t
                         :enter bili-search)
       (row :item-gap '(ch 1) :cross-align 'center :flex-shrink 0
         (etaf-ui-icon :name 'video :set 'svg :min-width 2 :color (etaf-bili-color :accent))
-        (etaf-label :text "B 站" :variant 'strong)
-        (etaf-region-badge :region-id 'search :shortcut "e"))
+        (etaf-label :text "B 站" :variant 'strong))
       (etaf-search-field :ref 'bili-search :bind query :icon t
                          :placeholder (if compact
                                           "搜索视频或粘贴 BV 号 (/)"

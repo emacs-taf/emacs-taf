@@ -82,7 +82,7 @@ At a narrow frame the scopes move into a header strip:
 | `v` | switch list / reading pane on a compact layout |
 | `g` / `R` | refresh the current scope / every subscription |
 | `T` | dark / light palette |
-| `?` / `C-c h` | searchable key help inside the reader |
+| `?` | searchable key help inside the reader |
 | `q` | close the reader |
 
 Help uses the reader's own theme and window. Search with `/`; Escape leaves

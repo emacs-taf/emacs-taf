@@ -3745,7 +3745,7 @@ centered layouts."
               (should (commandp cmd))
               (should (command-completion-default-include-p cmd preview)))
             (let ((before (plist-get (etaf-md-state (etaf-app-state)) :theme)))
-              (call-interactively (key-binding (kbd "M-t")))
+              (call-interactively (key-binding (kbd "T")))
               (let ((after (plist-get (etaf-md-state (etaf-app-state)) :theme)))
                 (should (memq after '(dark light sepia)))
                 (ignore before)))

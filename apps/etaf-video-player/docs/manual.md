@@ -20,7 +20,7 @@ When `libmpv` is unavailable, when playing `:demo`, when rendering `ascii` or `c
 
 ## Cinema Theater and 4-tab Studio workspace
 
-The playback workspace uses Obsidian Cinema (dark) and Alabaster Studio (light) palettes: a single-row elevated header with title, quick spec badges, semantic status pill (`播放中`, `已暂停`, `缓冲中`, `出错`), drawer toggles (`媒体 p`, `控制 i`, `剧场 M-w`), open, theme and help buttons; an optional left Media drawer (`32` columns); the centered video stage; an optional right Studio drawer (`30` columns); a three-zone transport dock with click-or-drag progress bar, clickable elapsed/remaining clock, quick utility pills and volume slider; and a single-row context footer. By default (`etaf-video-player-default-layout` = `auto`), opening a single video starts in unobstructed Cinema Theater mode while opening a directory, `.m3u` or multi-item playlist opens the left Media drawer; `:layout` (`auto`, `theater`, `media`, `studio`) overrides this per session, and `M-w`, `p` and `i` toggle theater and drawers anytime.
+The playback workspace uses Obsidian Cinema (dark) and Alabaster Studio (light) palettes: a single-row elevated header with title, quick spec badges, semantic status pill (`播放中`, `已暂停`, `缓冲中`, `出错`), drawer toggles (`媒体`, `控制`, `剧场`), open, theme and help buttons; an optional left Media drawer (`32` columns); the centered video stage; an optional right Studio drawer (`30` columns); a three-zone transport dock with click-or-drag progress bar, clickable elapsed/remaining clock, quick utility pills and volume slider; and a single-row context footer. By default (`etaf-video-player-default-layout` = `auto`), opening a single video starts in unobstructed Cinema Theater mode while opening a directory, `.m3u` or multi-item playlist opens the left Media drawer; `:layout` (`auto`, `theater`, `media`, `studio`) overrides this per session, and `W`, `p` and `i` toggle theater and drawers anytime.
 
 The left Media drawer (`p`) provides four leaf tabs: `队列` (inline live filter, `同目录` sibling video loader, alphabetical `排序`, `K`/`J` reorder, `D` remove, watched-progress markers), `章节` (embedded container chapters from `libmpv` / `ffprobe`, also navigable via `M-n` / `M-p`), `书签` (SQLite timestamp bookmarks saved with `m`) and `历史` (recent SQLite watch history with watched percentages, one-click resume and delete).
 
@@ -33,7 +33,7 @@ The right Studio drawer (`i`) provides four leaf tabs:
 
 ## Transport, precision seeking and A-B loop
 
-`SPC` (or clicking the video) pauses and resumes. `.` and `n` step one frame forward; `,` steps one frame backward (true frame-step-back on `libmpv`, -0.04 s fallback on `ffmpeg`). `f`/`M-b` seek ±5 s, `C-f`/`C-b` seek ±30 s, `0` restarts from zero, `y` copies the current timestamp to `kill-ring`, and `g` (`etaf-video-player-goto-time`) accepts `SS`, `MM:SS`, `H:MM:SS`, percentage (`50%`) or relative offsets (`+15`, `-10`). `+` and `-` step through `0.5x`, `0.75x`, `1x`, `1.25x`, `1.5x`, `2x` and `3x`, while `=` and `DEL` reset to `1x`. `A` and `B` set an A-B section loop (applied natively via `ab-loop-a`/`ab-loop-b` on `libmpv` and enforced in the status poll on `ffmpeg`); pressing `B` again or calling `etaf-video-player-clear-ab` clears it. `etaf-video-player-toggle-stop-after-current` halts playback automatically when the current item finishes even when playlist looping is enabled.
+`SPC` (or clicking the video) pauses and resumes. `.` and `n` step one frame forward; `,` steps one frame backward (true frame-step-back on `libmpv`, -0.04 s fallback on `ffmpeg`). `j`/`l` seek ±5 s, `C-b`/`C-f` seek ±30 s, `0` restarts from zero. `+` and `-` step through `0.5x`, `0.75x`, `1x`, `1.25x`, `1.5x`, `2x` and `3x`, while `DEL` resets to `1x`. Secondary actions (goto time, copy timestamp, A-B loop, bookmarks, chapters, tracks, rotate, loop/shuffle, fit, screenshot) stay reachable via the unified command palette (`:`) and interactive commands. `etaf-video-player-toggle-stop-after-current` halts playback automatically when the current item finishes even when playlist looping is enabled.
 
 ## Playlists, chapters, bookmarks and history
 
@@ -56,37 +56,27 @@ On `libmpv`, embedded soft subtitles (ASS/SSA/SRT/PGS/VobSub) and external `.srt
 | Key | Action |
 | --- | --- |
 | `SPC` | play or pause |
-| `.`, `n` / `,` | frame-step forward / backward |
-| `f`, `M-b` | +5 s / -5 s |
-| `C-f`, `C-b` | +30 s / -30 s |
-| `g` | jump to timestamp (`SS`, `MM:SS`, `H:MM:SS`, `50%`, `+15`, `-10`) |
+| `j`, `l` | -5 s / +5 s |
+| `C-b`, `C-f` | -30 s / +30 s |
 | `0` | restart from the beginning |
-| `y` | copy current timestamp to `kill-ring` |
-| `A`, `B` | set A-B loop start / end (pressing `B` again clears the loop) |
-| `m` | add a persistent timestamp bookmark |
-| `M-n`, `M-p` | next / previous embedded chapter |
+| `,`, `.`, `n` | frame-step backward / forward |
 | `+`, `-`, `=`, `DEL` | raise / lower / reset (`1x`) playback rate (`0.5x` – `3x`) |
 | `[`, `]` | volume down / up |
-| `a`, `M` | toggle sound / mute |
-| `v`, `V` | cycle audio track / cycle subtitle track |
+| `m`, `a` | toggle mute / sound |
+| `f`, `F` | toggle window pure cinema fullscreen / dedicated OS frame fullscreen |
+| `W`, `v` | toggle Cinema Theater / floating Picture-in-Picture window |
+| `p`, `i` | toggle left Media drawer / right Studio drawer |
 | `c` | hide, show or load subtitles |
 | `z`, `x` | shift subtitles 0.5 s earlier / later |
-| `R` | rotate video 90° (`0°` → `90°` → `180°` → `270°`, `libmpv`) |
-| `M-w`, `p`, `i` | toggle Cinema Theater / left Media drawer / right Studio drawer |
-| `W`, `Z` | toggle window pure cinema fullscreen / dedicated OS frame fullscreen |
-| `P` | toggle floating Picture-in-Picture window |
-| `M-1` .. `M-4` | 64, 96, 128, 176 columns |
-| `F` | fit to the window |
-| `o`, `u`, `d` | open file, directory or `.m3u` / open URL / play built-in demo |
 | `>`, `<` | next / previous playlist item |
-| `K`, `J`, `D` | move current item up / down / remove from playlist |
-| `S` | save the current frame as a PNG |
+| `K`, `J` | move current item up / down in playlist |
+| `o`, `u`, `d` | open file, directory or `.m3u` / open URL / play built-in demo |
 | `C` | switch render mode (`image`, `ascii`, `color`; or `ascii`, `color` on a terminal) |
-| `L`, `s` | loop off/list/one, shuffle |
-| `T` | switch dark/light appearance |
-| `M-g` | jump to header (`H`), media drawer (`w`), studio drawer (`r`) or transport (`b`) region |
-| `?`, `C-c h` | searchable help in the player |
-| `q` | close the player |
+| `T` (`:theme`) | switch dark/light appearance |
+| `t`, `w`, `r`, `b` (or `M-g`) | jump to header (`t`), media drawer (`w`), studio drawer (`r`) or transport (`b`) region |
+| `:` | unified command palette (`etaf-palette`) for secondary player actions |
+| `?` | searchable help in the player |
+| `q` (`:close`) | close the player |
 
 ## Scripting
 

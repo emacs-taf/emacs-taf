@@ -440,7 +440,13 @@ META is nil or a proper plist whose values may be static data, `etaf-ref',
 KEY is a non-nil symbol identifying the overlay owner.  When VIEW is nil,
 remove KEY's overlay.  VIEW inherits ORIGIN's (or the root's) Context and
 Theme without remounting application Components or firing
-`etaf-runtime-after-commit-functions'.  Return non-nil when changed."
+`etaf-runtime-after-commit-functions'.  Return non-nil when changed.
+
+Transitioning RUNTIME from zero overlays to one remounts the root via
+`ebox-mount' and resets Ebox focus.  Purely visual transient hints (such
+as hold-to-peek shortcut badges) should use Emacs `make-overlay' over
+equal-column-width subspans without `display' text properties to avoid
+clearing focus or triggering layout reflow."
   (etaf--assert-not-rendering 'set-overlay)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (unless (and (symbolp key) key)

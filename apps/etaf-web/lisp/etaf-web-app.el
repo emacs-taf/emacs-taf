@@ -69,14 +69,13 @@ When nil, falls back to `browse-url'.  Set this to a function such as
     ("n"         etaf-web--next-heading "下一个标题")
     ("p"         etaf-web--previous-heading "上一个标题")
     ("C-c j"     etaf-web-goto-heading "选择标题")
-    ("T"         etaf-web--cycle-theme "切换主题")
+    (:theme      etaf-web--cycle-theme "切换主题")
     ("["         etaf-web--narrower "缩窄阅读栏")
     ("]"         etaf-web--wider "加宽阅读栏")
     ("-"         etaf-web--narrower "缩窄阅读栏")
     ("+"         etaf-web--wider "加宽阅读栏")
     ("="         etaf-web--wider "加宽阅读栏")
-    ("C-c h"     etaf-help "查看快捷键")
-    ("q"         etaf-web-close "关闭页面"))
+    (:close      etaf-web-close "关闭页面"))
   "Root Host key bindings for an `etaf-web' browser buffer.")
 
 (defvar-local etaf-web--goal-column nil

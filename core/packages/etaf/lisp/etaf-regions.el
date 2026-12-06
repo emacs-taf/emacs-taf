@@ -435,7 +435,8 @@ whose rows use `:tab-index -1' lands directly on a visible item."
         (condition-case nil
             (etaf-activate runtime)
           (user-error nil)))
-      (when (fboundp 'etaf--keys-trigger-cue-flash)
+      (when (and (fboundp 'etaf--keys-trigger-cue-flash)
+                 (not (eq (bound-and-true-p etaf-key-cue-mode) 'hold)))
         (etaf--keys-trigger-cue-flash runtime 'region-focus)))
     target))
 

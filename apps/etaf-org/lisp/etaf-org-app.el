@@ -35,29 +35,30 @@
   '(("n" etaf-org-next-heading "下一个标题")
     ("p" etaf-org-previous-heading "上一个标题")
     ("j" etaf-org-goto-heading "选择标题")
-    ("T" etaf-org-toggle-toc "开关目录侧窗")
+    ("c" etaf-org-toggle-toc "开关目录侧窗")
     ("K" etaf-org-preview-link "速览光标处链接/脚注/引用")
     ("e" etaf-org-goto-source "跳回 Org 源码行")
     ("o" etaf-org-goto-source "跳回 Org 源码行")
     ("v" etaf-org-toggle-split "开关双栏对照编辑")
     ("f" etaf-org-follow-scroll "开关滚动跟随")
-    ("/" etaf-org-filter "按条件筛选章节")
+    (:search etaf-org-filter "按条件筛选章节")
     ("z" etaf-org-cycle-fold "折叠/展开当前节")
     ("Z" etaf-org-cycle-global-fold "全局折叠/展开")
     ("S" etaf-org-toggle-spoilers "显示/隐藏剧透内容")
     ("H" etaf-org-toggle-hidden "显示/隐藏注释与属性")
-    ("t" etaf-org-cycle-theme "切换主题")
+    (:theme etaf-org-cycle-theme "切换主题")
     ("[" etaf-org-narrower "缩窄阅读栏")
     ("]" etaf-org-wider "加宽阅读栏")
-    ("g" etaf-org-reload "重新加载文档")
-    ("r" etaf-org-reload "重新加载文档")
-    ("q" etaf-org-close "关闭预览"))
+    (:refresh etaf-org-reload "重新加载文档")
+    (:close etaf-org-close "关闭预览"))
   "Key bindings active inside a preview opened by `etaf-org-open'.
-Each entry is `(KEY COMMAND LABEL)' where KEY is a `kbd' string.  Defaults use
+Each entry is `(KEY COMMAND LABEL)' where KEY is a `kbd' string or standard
+action slot keyword (`:refresh', `:theme', `:search', `:close').  Defaults use
 single keys only so user prefix maps (`C-c', `C-t', `C-x', etc.) are never
 shadowed; `?' opens the built-in ETAF key help.  Customize or set to nil to
 rely solely on `M-x' / `M-X' interactive commands or your own bindings."
-  :type '(repeat (list (string :tag "Key")
+  :type '(repeat (list (choice (string :tag "Key")
+                               (symbol :tag "Action slot"))
                        (function :tag "Command")
                        (string :tag "Label")))
   :group 'etaf-org)
@@ -250,6 +251,8 @@ active Emacs theme background stays intact."
             :color ink
             :item-gap '(lh 0)
             :aria-label "文档目录"
+            :region '(:id org-outline :label "文档目录" :key "w"
+                      :direct t :number-mode activate)
             :on-direction
             (lambda (direction)
               (pcase direction
@@ -347,11 +350,11 @@ would snap the outline back on the next hover or reactive repaint."
          (alist `((side . ,side) (slot . 0) (window-width . ,width)
                   (preserve-size . (t . nil))))
          (existing (plist-get session :toc-buffer))
-         (toc-keys (list (list "q" (lambda () (interactive) (etaf-org--outline-close session)) "关闭目录侧窗")
-                         (list "T" #'etaf-org-toggle-toc "开关目录侧窗")
+         (toc-keys (list (list :close (lambda () (interactive) (etaf-org--outline-close session)) "关闭目录侧窗")
+                         (list "c" #'etaf-org-toggle-toc "开关目录侧窗")
                          (list "n" #'etaf-org-next-heading "下一个标题")
                          (list "p" #'etaf-org-previous-heading "上一个标题")
-                         (list "t" #'etaf-org-cycle-theme "切换主题"))))
+                         (list :theme #'etaf-org-cycle-theme "切换主题"))))
     (etaf-org--sync-active-section session t)
     (etaf-org--write session :toc-open t)
     (let ((active-id (or (etaf-org--read session :active-section)

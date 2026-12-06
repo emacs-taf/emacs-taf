@@ -194,36 +194,40 @@ when inactive)."
          (cue-children
           (when (and (null slot-children) (or number-item key-cue))
             (let* ((snap (etaf-ui-cue-state))
+                   (overlay-p (and snap (plist-get snap :overlay-p)))
+                   (modal-p (and snap (plist-get snap :modal-p)))
                    (visible-p (and snap (plist-get snap :visible-p)))
-                   (flash-p (and snap (plist-get snap :flashing-p)))
-                   (num-entry (and number-item eff-ref visible-p
-                                   (null (plist-get snap :layer3-target))
-                                   (cl-find eff-ref (plist-get snap :numbers)
-                                            :key (lambda (it) (plist-get it :ref))
-                                            :test #'equal)))
-                   (digit (and num-entry (plist-get num-entry :digit)))
-                   (cue-str (cond
-                             (digit (number-to-string digit))
-                             ((and key-cue visible-p) key-cue)
-                             (t "")))
-                   (tone (cond
-                          ((string-empty-p cue-str) 'hidden)
-                          (flash-p 'flash)
-                          (digit 'active)
-                          (t 'calm))))
-              (list
-               (etaf-node
-                'flex (list :align-items 'center :gap '((lh 0) (ch 1)))
-                (list
-                 (etaf-node 'etaf-key-cue
-                            (list :shortcut cue-str
-                                  :tone tone
-                                  :width 3
-                                  :fallback cue-fallback
-                                  :visible-p (and visible-p
-                                                  (not (string-empty-p cue-str))))
-                            nil)
-                 (etaf-node 'text nil (list label)))))))))
+                   (flash-p (and snap (plist-get snap :flashing-p))))
+              (unless (and overlay-p (not modal-p) (null cue-fallback))
+                (let* ((inline-visible (and visible-p (or (not overlay-p) modal-p)))
+                       (num-entry (and number-item eff-ref inline-visible
+                                       (null (plist-get snap :layer3-target))
+                                       (cl-find eff-ref (plist-get snap :numbers)
+                                                :key (lambda (it) (plist-get it :ref))
+                                                :test #'equal)))
+                       (digit (and num-entry (plist-get num-entry :digit)))
+                       (cue-str (cond
+                                 (digit (number-to-string digit))
+                                 ((and key-cue inline-visible) key-cue)
+                                 (t "")))
+                       (tone (cond
+                              ((string-empty-p cue-str) 'hidden)
+                              (flash-p 'flash)
+                              (digit 'active)
+                              (t 'calm))))
+                  (list
+                   (etaf-node
+                    'flex (list :align-items 'center :gap '((lh 0) (ch 1)))
+                    (list
+                     (etaf-node 'etaf-key-cue
+                                (list :shortcut cue-str
+                                      :tone tone
+                                      :width 3
+                                      :fallback cue-fallback
+                                      :visible-p (and inline-visible
+                                                      (not (string-empty-p cue-str))))
+                                nil)
+                     (etaf-node 'text nil (list label)))))))))))
     (etaf-node
      'box
      (append

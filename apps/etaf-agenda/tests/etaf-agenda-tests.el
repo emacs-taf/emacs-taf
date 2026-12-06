@@ -360,7 +360,8 @@
 
 (ert-deftest etaf-agenda-tests-calendar-month-week-and-rail ()
   "Calendar cycles Month/Week/Year with w, uses 本年/本月/本周 steppers and keeps rail synced."
-  (etaf-agenda-tests--with-app
+  (let ((etaf-key-cue-mode 'contextual))
+    (etaf-agenda-tests--with-app
     (etaf-agenda-capture "团队周会 10:00-11:00")
     (etaf-agenda-capture "整理周报草稿")
     (etaf-agenda-view-calendar)
@@ -412,7 +413,7 @@
     (etaf-agenda-tests--keys buffer "W")
     (etaf-agenda-tests--keys buffer "[")
     (etaf-agenda-tests--keys buffer "T")
-    (should (etaf-agenda-tests--has-p buffer "团队周会"))))
+    (should (etaf-agenda-tests--has-p buffer "团队周会")))))
 
 (ert-deftest etaf-agenda-tests-list-grouping-and-done-state ()
   "List cycles all 4 groupings with g, toggles completed with H, and reflects true done state."
