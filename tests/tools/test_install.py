@@ -26,6 +26,11 @@ class InstallTests(unittest.TestCase):
         self.profile = self.base / "profile"
         self.profile.mkdir()
         self.archive = self.base / "archive"
+        self.extra_archives = self.base / "extra-archives"
+        for name in ("gnu", "nongnu", "melpa"):
+            extra = self.extra_archives / name
+            extra.mkdir(parents=True)
+            (extra / "archive-contents").write_text("(1)\n", encoding="utf-8")
         self.sources = self.base / "sources"
         self.sources.mkdir()
         packages = {
@@ -78,7 +83,18 @@ class InstallTests(unittest.TestCase):
             "      package-directory-list nil native-comp-jit-compilation nil\n"
             "      print-circle t print-level 5 print-length 20)\n"
             f"(load {quote(ROOT / 'core/packages/etaf-install/etaf-install.el')} nil t)\n"
-            f"(setq etaf-install-archive-url {quote(str(self.archive) + '/')})\n"
+            f"(setq etaf-install-archive-url {quote(str(self.archive) + '/')}\n"
+            f"      etaf-install--extra-archives\n"
+            f"      (list (cons 'gnu {quote(str(self.extra_archives / 'gnu') + '/')})\n"
+            f"            (cons 'nongnu {quote(str(self.extra_archives / 'nongnu') + '/')})\n"
+            f"            (cons 'melpa {quote(str(self.extra_archives / 'melpa') + '/')})))\n"
+            "(dolist (fn '(url-retrieve-synchronously url-copy-file))\n"
+            "  (advice-add fn :before\n"
+            "              (lambda (url &rest _)\n"
+            "                (let ((s (if (stringp url) url (format \"%s\" url))))\n"
+            "                  (when (and (string-match-p \"\\\\`https?://\" s)\n"
+            "                             (not (string-match-p \"\\\\`https?://\\\\(127\\\\.0\\\\.0\\\\.1\\\\|localhost\\\\)[:/]\" s)))\n"
+            "                    (error \"Unexpected external network access in offline InstallTests: %s\" s))))))\n"
             f"{body}\n(princ \"scenario=ok\\n\")\n")
         environment = dict(os.environ)
         environment.pop("EMACSLOADPATH", None)
