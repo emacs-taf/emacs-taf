@@ -2149,7 +2149,12 @@ that heading in the opened preview."
                 ;; follows it, so the fragment is applied once that paint is done.
                 (when (and fragment (buffer-live-p buffer))
                   (run-at-time 0 nil #'etaf-md--locate-pending buffer fragment))))
-             ((file-exists-p path) (find-file-other-window path))
+             ((file-exists-p path)
+              (let ((kind (etaf-media-kind path)))
+                (if (memq kind '(video audio))
+                    (unless (etaf-md--open-lightbox session path nil kind)
+                      (etaf-md--open-file path))
+                  (find-file-other-window path))))
              (t (message "File not found: %s" path))))))))))
 
 (defun etaf-md--open-media (session kind path)

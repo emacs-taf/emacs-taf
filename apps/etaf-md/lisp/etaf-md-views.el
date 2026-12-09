@@ -144,12 +144,14 @@ activation handled, while nil calls FALLBACK with no arguments."
                                   (etaf-md--activate-media
                                    env kind target
                                    (lambda ()
-                                     (let ((lb (plist-get env :open-lightbox)))
-                                       (unless (and (not remote)
-                                                    (memq kind '(image animation))
-                                                    (functionp lb)
+                                     (let ((lb (plist-get env :open-lightbox))
+                                           (open-file (plist-get env :open-file)))
+                                       (unless (and (functionp lb)
                                                     (funcall lb target alt kind))
-                                         (funcall (plist-get env :open-url) url)))))))
+                                         (if (and (not remote)
+                                                  (functionp open-file))
+                                             (funcall open-file target)
+                                           (funcall (plist-get env :open-url) url))))))))
                 (when hover (list :hover-style (list :background-color hover))))
                (list (format " 🖼 %s " alt)))))
 

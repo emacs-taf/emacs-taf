@@ -1485,5 +1485,28 @@ overlay overwrites cells of its canvas."
       (should (eq t (etaf-video-gpu-available-p)))))
   (should (memq 'etaf-mpv (plist-get (egfx-capabilities) :native-renderers))))
 
+(ert-deftest etaf-video-tests-wayland-gpu-requires-subsurface-capability ()
+  "On Wayland, `etaf-video-gpu-available-p' requires `:subsurface' from `egfx-capabilities'."
+  (let ((noninteractive nil)
+        (subsurf nil))
+    (cl-letf (((symbol-function 'etaf-video-mpv-available-p)
+               (lambda () t))
+              ((symbol-function 'etaf-video-mpv--native-create-egfx)
+               (lambda (&optional _opts) nil))
+              ((symbol-function 'etaf-video-mpv--native-register-egfx)
+               (lambda (_abi) t))
+              ((symbol-function 'egfx-canvas)
+               (lambda (&rest _args) nil))
+              ((symbol-function 'egfx-available-p)
+               (lambda (&optional _backend _frame) t))
+              ((symbol-function 'egfx-capabilities)
+               (lambda (&optional _frame)
+                 (list :platform 'linux :display 'wayland :subsurface subsurf)))
+              ((symbol-function 'egfx-register-native-module)
+               (lambda (_fn) t)))
+      (should-not (etaf-video-gpu-available-p))
+      (setq subsurf t)
+      (should (etaf-video-gpu-available-p)))))
+
 (provide 'etaf-video-tests)
 ;;; etaf-video-tests.el ends here

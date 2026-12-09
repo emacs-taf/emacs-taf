@@ -19,6 +19,7 @@
 (require 'egfx nil t)
 
 (declare-function egfx-available-p "egfx" (&optional backend frame))
+(declare-function egfx-capabilities "egfx" (&optional frame))
 (declare-function egfx-register-native-module "egfx" (init-fn))
 (declare-function egfx-canvas "egfx" (&rest args))
 (declare-function egfx-live-p "egfx" (canvas))
@@ -142,7 +143,7 @@ When nil, the native module searches standard system library paths.")
 (defun etaf-video-mpv--ensure-egfx-provider ()
   "Register the `etaf-mpv' native video renderer with `egfx' once."
   (or etaf-video-mpv--egfx-registered
-      (and (or (featurep 'egfx) (require 'egfx nil t))
+      (and (or (featurep 'egfx) (fboundp 'egfx-canvas) (require 'egfx nil t))
            (fboundp 'egfx-register-native-module)
            (fboundp 'etaf-video-mpv--native-register-egfx)
            (let ((real-handle nil))
@@ -158,10 +159,13 @@ When nil, the native module searches standard system library paths.")
   "Return non-nil when the `egfx'-backed native GPU video layer is ready."
   (and (not noninteractive)
        (etaf-video-mpv-available-p)
-       (or (featurep 'egfx) (require 'egfx nil t))
+       (or (featurep 'egfx) (fboundp 'egfx-canvas) (require 'egfx nil t))
        (fboundp 'egfx-available-p)
        (fboundp 'etaf-video-mpv--native-create-egfx)
        (egfx-available-p 'native-gpu)
+       (let ((caps (and (fboundp 'egfx-capabilities) (egfx-capabilities))))
+         (or (not (eq (plist-get caps :display) 'wayland))
+             (plist-get caps :subsurface)))
        (etaf-video-mpv--ensure-egfx-provider)
        t))
 
