@@ -1,0 +1,96 @@
+name: Retry unacquired installation runners
+on:
+  workflow_run:
+    workflows: ["Package installation"]
+    types: [completed]
+permissions:
+  actions: write
+  checks: read
+jobs:
+  retry-unacquired:
+    name: Retry unacquired hosted runner jobs
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Re-run failed jobs only when every failure is an unacquired runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import time
+
+          repo = os.environ["REPO"]
+          run_id = os.environ["RUN_ID"]
+          attempt = os.environ["RUN_ATTEMPT"]
+          marker = "not acquired by runner"
+
+          def gh_api(endpoint, method="GET"):
+              cmd = ["gh", "api", "--method", method, endpoint]
+              proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+              return json.loads(proc.stdout) if proc.stdout.strip() else None
+
+          jobs_resp = gh_api(
+              f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+          )
+          jobs = jobs_resp.get("jobs", [])
+          unsuccessful = [
+              j for j in jobs if j.get("conclusion") not in ("success", "skipped")
+          ]
+
+          if not unsuccessful:
+              print(f"Run {run_id} attempt {attempt} has no unsuccessful jobs; skipping retry.")
+              sys.exit(0)
+
+          for job in unsuccessful:
+              job_id = job["id"]
+              name = job.get("name", str(job_id))
+              conclusion = job.get("conclusion")
+              runner_id = job.get("runner_id")
+              steps = job.get("steps") or []
+              if conclusion != "cancelled" or runner_id not in (0, None) or len(steps) != 0:
+                  print(
+                      f"Job {name} ({job_id}) is not an unacquired runner drop "
+                      f"(conclusion={conclusion!r}, runner_id={runner_id!r}, steps={len(steps)}); "
+                      "skipping retry."
+                  )
+                  sys.exit(0)
+              annotations = gh_api(f"repos/{repo}/check-runs/{job_id}/annotations") or []
+              messages = [a.get("message", "") for a in annotations]
+              if not any(marker in msg.lower() for msg in messages):
+                  print(
+                      f"Job {name} ({job_id}) lacks unacquired-runner annotation "
+                      f"(messages={messages!r}); skipping retry."
+                  )
+                  sys.exit(0)
+              print(f"Confirmed unacquired hosted runner cancellation: {name} ({job_id})")
+
+          print(
+              f"All {len(unsuccessful)} unsuccessful job(s) failed runner acquisition; "
+              "waiting 30s before requesting rerun."
+          )
+          time.sleep(30)
+
+          run_state = gh_api(f"repos/{repo}/actions/runs/{run_id}")
+          if run_state.get("status") != "completed" or str(run_state.get("run_attempt")) != str(attempt):
+              print(
+                  f"Run {run_id} already progressed "
+                  f"(status={run_state.get('status')!r}, run_attempt={run_state.get('run_attempt')!r}); "
+                  "skipping duplicate rerun."
+              )
+              sys.exit(0)
+
+          gh_api(f"repos/{repo}/actions/runs/{run_id}/rerun-failed-jobs", method="POST")
+          print(f"Requested rerun of failed jobs for run {run_id}.")
+          PY

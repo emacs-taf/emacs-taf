@@ -12,6 +12,7 @@ on:
       - '.github/workflows/project.yml'
       - '.github/workflows/affected-tests.yml'
       - '.github/workflows/native-modules.yml'
+      - '.github/workflows/installation-retry.yml'
   pull_request:
     paths-ignore:
       - '**.md'
@@ -24,6 +25,7 @@ on:
       - '.github/workflows/project.yml'
       - '.github/workflows/affected-tests.yml'
       - '.github/workflows/native-modules.yml'
+      - '.github/workflows/installation-retry.yml'
   schedule:
     # Daily full 3-OS x 2-Emacs matrix sweep (UTC 03:45).
     - cron: '45 3 * * *'
@@ -56,9 +58,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "schedule" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.matrix }}" != "fast" ]; }; then
-            echo 'matrix={"include":[{"os":"ubuntu-latest","emacs":"29.1"},{"os":"ubuntu-latest","emacs":"30.2"},{"os":"macos-latest","emacs":"29.1"},{"os":"macos-latest","emacs":"30.2"},{"os":"windows-latest","emacs":"29.1"},{"os":"windows-latest","emacs":"30.2"}]}' >> "${GITHUB_OUTPUT}"
+            echo 'matrix={"include":[{"os":"ubuntu-latest","emacs":"29.1","extra_emacs":"","label":"Emacs 29.1","artifact":"29.1"},{"os":"ubuntu-latest","emacs":"30.2","extra_emacs":"","label":"Emacs 30.2","artifact":"30.2"},{"os":"macos-latest","emacs":"29.1","extra_emacs":"30.2","label":"Emacs 29.1 + 30.2","artifact":"29.1-30.2"},{"os":"windows-latest","emacs":"29.1","extra_emacs":"","label":"Emacs 29.1","artifact":"29.1"},{"os":"windows-latest","emacs":"30.2","extra_emacs":"","label":"Emacs 30.2","artifact":"30.2"}]}' >> "${GITHUB_OUTPUT}"
           else
-            echo 'matrix={"include":[{"os":"ubuntu-latest","emacs":"29.1"},{"os":"windows-latest","emacs":"30.2"}]}' >> "${GITHUB_OUTPUT}"
+            echo 'matrix={"include":[{"os":"ubuntu-latest","emacs":"29.1","extra_emacs":"","label":"Emacs 29.1","artifact":"29.1"},{"os":"windows-latest","emacs":"30.2","extra_emacs":"","label":"Emacs 30.2","artifact":"30.2"}]}' >> "${GITHUB_OUTPUT}"
           fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -87,7 +89,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   install:
-    name: ${{ matrix.os }} / Emacs ${{ matrix.emacs }}
+    name: ${{ matrix.os }} / ${{ matrix.label }}
     needs: prepare-archives
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -104,12 +106,12 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - name: Install Emacs (Linux/macOS)
+      - name: Install Emacs ${{ matrix.emacs }} (Linux/macOS)
         if: runner.os != 'Windows'
         uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7
         with:
           version: ${{ matrix.emacs }}
-      - name: Install Emacs (Windows)
+      - name: Install Emacs ${{ matrix.emacs }} (Windows)
         if: runner.os == 'Windows'
         uses: jcs090218/setup-emacs-windows@3ad415b5f6575fe0bb8218cb35c199a93b1fb833
         with:
@@ -122,7 +124,7 @@ jobs:
         with:
           name: standard-archives
           path: ${{ runner.temp }}/standard-archives
-      - name: Verify every target through both package.el entry paths
+      - name: Verify every target through both package.el entry paths (Emacs ${{ matrix.emacs }})
         shell: bash
         # The standard archives are one live snapshot for this run.  A retry
         # covers only a local runner or process failure; archive availability
@@ -136,10 +138,57 @@ jobs:
             sleep 30
           done
           exit 1
-      - name: Save successful machine-readable evidence (no profiles or logs)
+      - name: Save successful machine-readable evidence (Emacs ${{ matrix.emacs }})
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: installation-${{ matrix.os }}-${{ matrix.emacs }}
+          path: |
+            ${{ runner.temp }}/etaf-release/manifest.json
+            ${{ runner.temp }}/etaf-release/installation.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify every target through both package.el entry paths (Emacs ${{ matrix.extra_emacs }})
+        if: matrix.extra_emacs != ''
+        shell: bash
+        # Run the second Emacs version on the same hosted macOS runner via
+        # `nix build' (avoiding Nix profile collisions) so the daily matrix
+        # only needs one macOS arm64 runner acquisition instead of two.
+        run: |
+          set -euo pipefail
+          emacs_ver="${{ matrix.extra_emacs }}"
+          rm -f "${{ runner.temp }}/etaf-release/installation.json" "${{ runner.temp }}/etaf-release"/installation-*.log
+          emacs_out=""
+          for fetch_attempt in 1 2; do
+            nix_paths=""
+            if nix_paths="$(nix build --accept-flake-config --no-link --print-out-paths "github:purcell/nix-emacs-ci#emacs-${emacs_ver//./-}")" && [ -n "${nix_paths}" ]; then
+              emacs_out="${nix_paths%%$'\n'*}"
+              break
+            fi
+            echo "nix build (Emacs ${emacs_ver}) attempt ${fetch_attempt} failed; retrying in 15 seconds" >&2
+            sleep 15
+          done
+          if [ -z "${emacs_out}" ]; then
+            echo "Failed to resolve Emacs ${emacs_ver} via nix build" >&2
+            exit 1
+          fi
+          emacs_bin="${emacs_out}/bin/emacs"
+          test -x "${emacs_bin}"
+          emacs_version_out="$("${emacs_bin}" --version)"
+          echo "${emacs_version_out%%$'\n'*}"
+          grep -Fq "GNU Emacs ${emacs_ver}" <<< "${emacs_version_out}"
+          for attempt in 1 2 3; do
+            if PATH="${emacs_out}/bin:${PATH}" python scripts/package-release.py verify --emacs "${emacs_bin}" --directory "${{ runner.temp }}/etaf-release" --standard-archives "${{ runner.temp }}/standard-archives"; then
+              exit 0
+            fi
+            echo "verify (Emacs ${emacs_ver}) attempt ${attempt} failed; retrying in 30 seconds" >&2
+            sleep 30
+          done
+          exit 1
+      - name: Save successful machine-readable evidence (Emacs ${{ matrix.extra_emacs }})
+        if: matrix.extra_emacs != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installation-${{ matrix.os }}-${{ matrix.extra_emacs }}
           path: |
             ${{ runner.temp }}/etaf-release/manifest.json
             ${{ runner.temp }}/etaf-release/installation.json
@@ -149,7 +198,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: installation-failure-${{ matrix.os }}-${{ matrix.emacs }}
+          name: installation-failure-${{ matrix.os }}-${{ matrix.artifact }}
           path: ${{ runner.temp }}/etaf-release/installation-*.log
           if-no-files-found: ignore
           retention-days: 14
