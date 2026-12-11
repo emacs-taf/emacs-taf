@@ -109,7 +109,9 @@
       ]
     },
     "etaf-telega": {
-      "resources": [],
+      "resources": [
+        "docs"
+      ],
       "external": [
         "telega"
       ]

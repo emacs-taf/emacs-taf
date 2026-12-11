@@ -375,6 +375,7 @@ dependencies rather than only direct requirements."
           :group (nth 2 target)
           :installed (etaf-install--version-string installed)
           :available (etaf-install--version-string available)
+          :updated (etaf-install--manifest-package-updated package)
           :installed-p installed-p
           :update update
           :ready (and installed-p (null runtime-fact))
@@ -386,7 +387,7 @@ dependencies rather than only direct requirements."
 
 (defun etaf-install-status (&optional package)
   "Return status plists for PACKAGE, or for every supported target.
-Each plist has :package, :label, :group, :installed, :available,
+Each plist has :package, :label, :group, :installed, :available, :updated,
 :installed-p, :update, :ready, :native, :runtime, :system-cli, :remedy and
 :dependencies."
   (unless package--initialized (package-initialize))
@@ -577,8 +578,8 @@ installed.  With NO-CONFIRM, skip the prompt."
   "Non-nil after quitting `*ETAF Packages*' so `post-command-hook' stays silent.")
 
 (defconst etaf-install--group-short-labels
-  '((framework . "Core") (extension . "Ext")
-    (application . "App") (game . "Game"))
+  '((application . "App") (game . "Game")
+    (extension . "Ext") (framework . "Core"))
   "Compact group labels used in narrow `*ETAF Packages*' viewports.")
 
 (defun etaf-install--manage-statuses ()
@@ -709,12 +710,18 @@ result never exceeds MAX-WIDTH."
   (let* ((mode (cond ((>= total-width 120) 'wide)
                      ((>= total-width 92) 'compact)
                      (t 'narrow)))
+         (updated-style (cond ((>= total-width 138) 'datetime)
+                              ((>= total-width 112) 'date)
+                              (t nil)))
+         (show-updated (not (null updated-style)))
+         (updated-with-time (eq updated-style 'datetime))
          (gutter (if (eq mode 'narrow) 0 1))
          (h-status (if (eq mode 'narrow) "St" "Status"))
          (h-target "Target")
          (h-group (if (eq mode 'wide) "Group" "Grp"))
          (h-inst (if (eq mode 'wide) "Installed" "Inst"))
          (h-avail (if (eq mode 'wide) "Available" "Avail"))
+         (h-updated "Updated")
          (h-run (if (eq mode 'narrow) "Run" "Runtime"))
          (h-cli (if (eq mode 'narrow) "CLI" "System CLI"))
          (h-deps (if (eq mode 'narrow) "Deps" "Depends on"))
@@ -740,6 +747,13 @@ result never exceeds MAX-WIDTH."
                                             (plist-get s :available)
                                             (plist-get s :update))))
                            (string-width h-avail)))
+         (updated-c (when show-updated
+                      (funcall max-w
+                               (lambda (s)
+                                 (string-width (etaf-install--format-updated
+                                                (plist-get s :updated)
+                                                updated-with-time)))
+                               (string-width h-updated))))
          (run-nat (funcall max-w
                            (lambda (s) (string-width (or (plist-get s :runtime) "—")))
                            (string-width h-run)))
@@ -759,14 +773,17 @@ result never exceeds MAX-WIDTH."
                                     (string-width (mapconcat #'symbol-name deps " · "))
                                   1)))
                             (string-width h-deps)))
-         ;; Tabulated-list adds 1 left padding + 7 inter-column spaces; keep 1
-         ;; safety cell at the right edge so Emacs never draws truncation `→'.
-         (budget (max 56 (- total-width 9)))
+         (headers (if show-updated
+                      (list h-status h-target h-group h-inst h-avail h-updated h-run h-cli h-deps)
+                    (list h-status h-target h-group h-inst h-avail h-run h-cli h-deps)))
+         ;; Tabulated-list adds 1 left padding + (N - 1) inter-column spaces + 1 right safety cell.
+         (budget (max 56 (- total-width (+ 1 (length headers)))))
          (status-w (+ status-c gutter))
          (group-w (+ group-c gutter))
          (inst-w (+ inst-c gutter))
          (avail-w (+ avail-c gutter))
-         (fixed (+ status-w group-w inst-w avail-w))
+         (updated-w (if show-updated (+ updated-c gutter) 0))
+         (fixed (+ status-w group-w inst-w avail-w updated-w))
          (flex (max 34 (- budget fixed)))
          (run-want (+ run-nat gutter))
          (target-want (+ target-nat gutter))
@@ -811,10 +828,14 @@ result never exceeds MAX-WIDTH."
           (setq target-w (+ target-w t-share t-extra)
                 deps-w (+ deps-w d-add (max 0 (- leftover t-extra)))))))
     (list :mode mode
+          :show-updated show-updated
+          :updated-style updated-style
           :width total-width
           :gutter gutter
-          :headers (list h-status h-target h-group h-inst h-avail h-run h-cli h-deps)
-          :widths (list status-w target-w group-w inst-w avail-w run-w cli-w deps-w)
+          :headers headers
+          :widths (if show-updated
+                      (list status-w target-w group-w inst-w avail-w updated-w run-w cli-w deps-w)
+                    (list status-w target-w group-w inst-w avail-w run-w cli-w deps-w))
           :target-max (max 8 (- target-w gutter))
           :runtime-max (max 5 (- run-w gutter))
           :cli-max (max 6 (- cli-w gutter))
@@ -891,16 +912,44 @@ result never exceeds MAX-WIDTH."
 (defun etaf-install--manage-group-cell (status layout)
   "Return the group cell for STATUS under LAYOUT."
   (let* ((mode (plist-get layout :mode))
+         (group (plist-get status :group))
          (text (etaf-install--manage-group-text status mode))
-         (full (etaf-install--manage-group-text status 'wide)))
-    (etaf-install--manage-with-tooltip text (format "Group: %s" full))))
+         (full (etaf-install--manage-group-text status 'wide))
+         (desc (cdr (assq group etaf-install--group-descriptions)))
+         (tip (if desc
+                  (format "Group: %s — %s" full desc)
+                (format "Group: %s" full))))
+    (etaf-install--manage-with-tooltip text tip)))
 
-(defun etaf-install--manage-version-cell (version &optional update)
-  "Return a version cell for VERSION, highlighting UPDATE availability."
-  (let ((version (or version "—")))
-    (if update
-        (concat (propertize version 'face 'font-lock-keyword-face) " ↑")
-      (propertize version 'face 'shadow))))
+(defun etaf-install--manage-version-cell (version &optional update tooltip)
+  "Return a version cell for VERSION, highlighting UPDATE and optional TOOLTIP."
+  (let* ((version (or version "—"))
+         (text (if update
+                   (concat (propertize version 'face 'font-lock-keyword-face) " ↑")
+                 (propertize version 'face 'shadow))))
+    (etaf-install--manage-with-tooltip text tooltip)))
+
+(defun etaf-install--manage-updated-cell (status layout)
+  "Return the Updated cell for STATUS under LAYOUT with full tooltip."
+  (let* ((stamp (plist-get status :updated))
+         (with-time (eq (plist-get layout :updated-style) 'datetime))
+         (text (etaf-install--format-updated stamp with-time))
+         (tip (or (etaf-install--format-updated-tooltip stamp)
+                  "Press `g' to refresh archive metadata.")))
+    (etaf-install--manage-with-tooltip (propertize text 'face 'shadow) tip)))
+
+(defun etaf-install--manage-available-tooltip (status)
+  "Return tooltip string for the Available column of STATUS."
+  (let* ((avail (plist-get status :available))
+         (updated-tip (etaf-install--format-updated-tooltip
+                       (plist-get status :updated)))
+         (parts nil))
+    (when avail
+      (push (format "Available: %s" avail) parts))
+    (when updated-tip
+      (push updated-tip parts))
+    (when parts
+      (mapconcat #'identity (nreverse parts) "\n"))))
 
 (defun etaf-install--manage-runtime-cell (status layout)
   "Return the runtime cell for STATUS fitted to LAYOUT with full tooltip."
@@ -1005,21 +1054,29 @@ auto-downloaded native modules, bundled package backends and managed engines)."
 
 (defun etaf-install--manage-entries ()
   "Return tabulated-list entries for ETAF targets."
-  (let ((layout (or etaf-install--manage-layout
-                    (etaf-install--manage-apply-layout))))
+  (let* ((layout (or etaf-install--manage-layout
+                     (etaf-install--manage-apply-layout)))
+         (show-updated (plist-get layout :show-updated)))
     (mapcar
      (lambda (status)
-       (list (plist-get status :package)
-             (vector (etaf-install--manage-status-cell status layout)
-                     (etaf-install--manage-target-cell status layout)
-                     (etaf-install--manage-group-cell status layout)
-                     (etaf-install--manage-version-cell (plist-get status :installed)
-                                                        (plist-get status :update))
-                     (etaf-install--manage-version-cell (plist-get status :available)
-                                                        (plist-get status :update))
-                     (etaf-install--manage-runtime-cell status layout)
-                     (etaf-install--manage-cli-cell status layout)
-                     (etaf-install--manage-dependency-cell status layout))))
+       (let ((c-status (etaf-install--manage-status-cell status layout))
+             (c-target (etaf-install--manage-target-cell status layout))
+             (c-group (etaf-install--manage-group-cell status layout))
+             (c-inst (etaf-install--manage-version-cell (plist-get status :installed)
+                                                        (plist-get status :update)))
+             (c-avail (etaf-install--manage-version-cell
+                       (plist-get status :available)
+                       (plist-get status :update)
+                       (etaf-install--manage-available-tooltip status)))
+             (c-run (etaf-install--manage-runtime-cell status layout))
+             (c-cli (etaf-install--manage-cli-cell status layout))
+             (c-deps (etaf-install--manage-dependency-cell status layout)))
+         (list (plist-get status :package)
+               (if show-updated
+                   (vector c-status c-target c-group c-inst c-avail
+                           (etaf-install--manage-updated-cell status layout)
+                           c-run c-cli c-deps)
+                 (vector c-status c-target c-group c-inst c-avail c-run c-cli c-deps)))))
      (etaf-install--manage-statuses))))
 
 (defconst etaf-install--manage-keys
@@ -1281,8 +1338,8 @@ reopened."
   :interactive nil
   (setq tabulated-list-format
         [("Status" 16 t) ("Target" 54 t) ("Group" 12 t)
-         ("Installed" 10 t) ("Available" 10 t) ("Runtime" 8 t)
-         ("System CLI" 27 t) ("Depends on" 44 t)])
+         ("Installed" 10 t) ("Available" 10 t) ("Updated" 17 t)
+         ("Runtime" 8 t) ("System CLI" 27 t) ("Depends on" 44 t)])
   (setq tabulated-list-entries #'etaf-install--manage-entries)
   (setq tabulated-list-padding 1)
   (setq tabulated-list-sort-key nil)
@@ -1293,13 +1350,29 @@ reopened."
   (hl-line-mode 1)
   (tabulated-list-init-header))
 
+(defun etaf-install--manage-maybe-sync-manifest (buffer)
+  "Asynchronously populate `manifest.json' for `*ETAF Packages*' BUFFER if stale.
+Never blocks UI open; silently repaints BUFFER in place preserving point once
+metadata arrives."
+  (when (etaf-install--manifest-needs-sync-p)
+    (etaf-install--sync-manifest-async
+     (etaf-install--archive-base)
+     (lambda (parsed)
+       (when (and (hash-table-p parsed) (buffer-live-p buffer))
+         (with-current-buffer buffer
+           (when (derived-mode-p 'etaf-install--manage-mode)
+             (etaf-install--manage-invalidate)
+             (etaf-install--manage-apply-layout)
+             (tabulated-list-print t)
+             (force-mode-line-update))))))))
+
 (defun etaf-install-manage ()
   "Show and manage installed and available ETAF targets.
 The buffer is the whole interface: a native tabulated list of every target with
-its status, versions, runtime, manual System CLI tools and Lisp dependencies,
-plus the archive's community packages.  Column widths adapt to visible content
-and window width, keeping full details available on hover tooltips.  The echo
-area shows the key hints.
+its status, versions, update time, runtime, manual System CLI tools and Lisp
+dependencies, plus the archive's community packages.  Column widths adapt to
+visible content and window width, keeping full details available on hover
+tooltips.  The echo area shows the key hints.
 `i' installs, `n' installs native modules, `u' updates, `U' updates all, `d'
 removes, RET opens, `?' reports capabilities, `g' refreshes the archives, `l'
 shows the standard package menu and `q' quits.  Removal deletes package files
@@ -1317,8 +1390,13 @@ only; application data, logins and caches stay."
       (etaf-install--manage-mode)
       (etaf-install--manage-invalidate)
       (etaf-install--manage-apply-layout)
-      (tabulated-list-print t))
-    (etaf-install--manage-show-current)))
+      (tabulated-list-print t)
+      (unless (tabulated-list-get-id)
+        (goto-char (point-min))))
+    (unless noninteractive
+      (etaf-install--manage-maybe-sync-manifest buffer))
+    (etaf-install--manage-show-current)
+    buffer))
 
 (etaf-install--register-installed-archives)
 
