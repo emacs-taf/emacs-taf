@@ -47,7 +47,7 @@ jobs:
           - label: Windows x86_64
             os: windows-latest
             platform_group: windows-x86_64
-            packages: etaf-media ekp
+            packages: etaf-doc etaf-media ekp
     env:
       PYTHONUTF8: '1'
     steps:

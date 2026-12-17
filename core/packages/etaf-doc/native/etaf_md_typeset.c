@@ -2,23 +2,37 @@
 /* Native QuickJS typesetting module for etaf-md (Mermaid via Pele + TeX math via MathJax).
  *
  * The dedicated background-thread QuickJS architecture, Emacs open_channel pipe
- * wakeup, memory/timeout sandbox, and CoreText/Pango label measurement are
+ * wakeup, memory/timeout sandbox, and CoreText/Pango/GDI label measurement are
  * directly inspired by LuciusChen/pele.el (https://github.com/LuciusChen/pele.el,
  * MIT License).
  */
 #include <emacs-module.h>
 #include <quickjs.h>
-#include <fcntl.h>
-#include <pthread.h>
-#include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <unistd.h>
+#ifdef _WIN32
+#  ifndef _WIN32_WINNT
+#    define _WIN32_WINNT 0x0601
+#  endif
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#  include <io.h>
+#  include <process.h>
+#  define EXPORT __declspec(dllexport)
+#else
+#  include <fcntl.h>
+#  include <pthread.h>
+#  include <signal.h>
+#  include <time.h>
+#  include <unistd.h>
+#  define EXPORT __attribute__((visibility("default")))
+#endif
 #ifdef ETAF_MD_USE_PANGO_DLOPEN
 #include <dlfcn.h>
 #endif
@@ -33,11 +47,95 @@
 #endif
 #include "bundles.h"
 
-#define EXPORT __attribute__((visibility("default")))
 #define MEMORY_LIMIT (256u * 1024u * 1024u)
 #define INPUT_LIMIT (1024u * 1024u)
 #define OPTIONS_LIMIT (64u * 1024u)
 #define MAX_PENDING 128
+
+#ifdef _WIN32
+typedef SRWLOCK etaf_mutex_t;
+typedef CONDITION_VARIABLE etaf_cond_t;
+typedef HANDLE etaf_thread_t;
+#  define ETAF_MUTEX_INIT SRWLOCK_INIT
+#  define ETAF_COND_INIT CONDITION_VARIABLE_INIT
+#  define etaf_mutex_lock(m) AcquireSRWLockExclusive(m)
+#  define etaf_mutex_unlock(m) ReleaseSRWLockExclusive(m)
+#  define etaf_cond_wait(c, m) SleepConditionVariableSRW((c), (m), INFINITE, 0)
+#  define etaf_cond_signal(c) WakeConditionVariable(c)
+
+/* `env->open_channel' returns a CRT file descriptor allocated by emacs.exe's
+ * own C runtime (msvcrt.dll on official GNU Emacs builds, ucrtbase.dll on
+ * MSYS2 UCRT64 builds).  Calling `_write'/`_close' from a different CRT DLL
+ * triggers ucrtbase's invalid-parameter fast-fail (0xc0000409).  Resolve
+ * `_write' and `_close' from whichever CRT emacs.exe itself imports. */
+typedef int (__cdecl *etaf_win_write_fn)(int, const void *, unsigned int);
+typedef int (__cdecl *etaf_win_close_fn)(int);
+static etaf_win_write_fn g_win_write_fn;
+static etaf_win_close_fn g_win_close_fn;
+static INIT_ONCE g_win_crt_once = INIT_ONCE_STATIC_INIT;
+
+static bool win_host_imports_ucrt(void) {
+    const uint8_t *base = (const uint8_t *)GetModuleHandleW(NULL);
+    if (!base) return false;
+    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+    const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
+    const IMAGE_DATA_DIRECTORY *dir =
+        &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!dir->VirtualAddress || !dir->Size) return false;
+    const IMAGE_IMPORT_DESCRIPTOR *imp =
+        (const IMAGE_IMPORT_DESCRIPTOR *)(base + dir->VirtualAddress);
+    for (; imp->Name; imp++) {
+        const char *name = (const char *)(base + imp->Name);
+        if (_stricmp(name, "ucrtbase.dll") == 0
+            || _strnicmp(name, "api-ms-win-crt-", 15) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static BOOL CALLBACK win_resolve_crt_cb(PINIT_ONCE once, PVOID p, PVOID *ctx) {
+    (void)once;
+    (void)p;
+    (void)ctx;
+    bool use_ucrt = win_host_imports_ucrt();
+    HMODULE crt = GetModuleHandleA(use_ucrt ? "ucrtbase.dll" : "msvcrt.dll");
+    if (!crt) crt = GetModuleHandleA(use_ucrt ? "msvcrt.dll" : "ucrtbase.dll");
+    if (crt) {
+        FARPROC w = GetProcAddress(crt, "_write");
+        FARPROC c = GetProcAddress(crt, "_close");
+        if (w) memcpy(&g_win_write_fn, &w, sizeof(g_win_write_fn));
+        if (c) memcpy(&g_win_close_fn, &c, sizeof(g_win_close_fn));
+    }
+    if (!g_win_write_fn) g_win_write_fn = _write;
+    if (!g_win_close_fn) g_win_close_fn = _close;
+    return TRUE;
+}
+
+static int etaf_write_fd(int fd, const void *buf, size_t n) {
+    InitOnceExecuteOnce(&g_win_crt_once, win_resolve_crt_cb, NULL, NULL);
+    return g_win_write_fn(fd, buf, (unsigned int)n);
+}
+
+static int etaf_close_fd(int fd) {
+    InitOnceExecuteOnce(&g_win_crt_once, win_resolve_crt_cb, NULL, NULL);
+    return g_win_close_fn(fd);
+}
+#else
+typedef pthread_mutex_t etaf_mutex_t;
+typedef pthread_cond_t etaf_cond_t;
+typedef pthread_t etaf_thread_t;
+#  define ETAF_MUTEX_INIT PTHREAD_MUTEX_INITIALIZER
+#  define ETAF_COND_INIT PTHREAD_COND_INITIALIZER
+#  define etaf_mutex_lock(m) pthread_mutex_lock(m)
+#  define etaf_mutex_unlock(m) pthread_mutex_unlock(m)
+#  define etaf_cond_wait(c, m) pthread_cond_wait((c), (m))
+#  define etaf_cond_signal(c) pthread_cond_signal(c)
+#  define etaf_write_fd(fd, buf, n) write((fd), (buf), (size_t)(n))
+#  define etaf_close_fd(fd) close(fd)
+#endif
 
 EXPORT int plugin_is_GPL_compatible;
 
@@ -62,9 +160,9 @@ typedef struct result {
 } result;
 
 static struct {
-    pthread_mutex_t mutex;
-    pthread_cond_t condition;
-    pthread_t thread;
+    etaf_mutex_t mutex;
+    etaf_cond_t condition;
+    etaf_thread_t thread;
     bool running;
     atomic_bool stopping;
     job *head;
@@ -77,15 +175,22 @@ static struct {
     bool timed_out;
     int notify_fd;
 } engine = {
-    .mutex = PTHREAD_MUTEX_INITIALIZER,
-    .condition = PTHREAD_COND_INITIALIZER,
+    .mutex = ETAF_MUTEX_INIT,
+    .condition = ETAF_COND_INIT,
     .notify_fd = -1
 };
 
 static double milliseconds(void) {
+#ifdef _WIN32
+    LARGE_INTEGER freq, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    return (double)now.QuadPart * 1000.0 / (double)freq.QuadPart;
+#else
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     return now.tv_sec * 1000.0 + now.tv_nsec / 1000000.0;
+#endif
 }
 
 static char *failure(const char *code, const char *message) {
@@ -427,7 +532,74 @@ static CTFontRef find_font(const char *family, double size, int32_t style) {
 }
 #endif
 
-#if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_PANGO_DLOPEN) || defined(ETAF_MD_USE_CORETEXT)
+#ifdef ETAF_MD_USE_WIN32_GDI
+typedef struct {
+    HDC hdc;
+} text_engine;
+
+static int CALLBACK win32_font_enum_cb(const LOGFONTW *lf, const TEXTMETRICW *tm,
+                                       DWORD font_type, LPARAM lparam) {
+    (void)lf;
+    (void)tm;
+    (void)font_type;
+    *(bool *)lparam = true;
+    return 0;
+}
+
+static bool win32_font_exists(HDC hdc, const wchar_t *face) {
+    LOGFONTW query;
+    memset(&query, 0, sizeof(query));
+    query.lfCharSet = DEFAULT_CHARSET;
+    wcsncpy(query.lfFaceName, face, LF_FACESIZE - 1);
+    bool found = false;
+    EnumFontFamiliesExW(hdc, &query, win32_font_enum_cb, (LPARAM)&found, 0);
+    return found;
+}
+
+static void win32_find_face(HDC hdc, const char *family, wchar_t out[LF_FACESIZE]) {
+    const char *p = family ? family : "";
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',' || *p == '"' || *p == '\'') p++;
+        if (!*p) break;
+        const char *start = p;
+        while (*p && *p != ',') p++;
+        const char *end = p;
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '"' || end[-1] == '\'')) {
+            end--;
+        }
+        size_t len = (size_t)(end - start);
+        if (len > 0) {
+            wchar_t candidate[LF_FACESIZE];
+            bool mapped = false;
+            if (len == 10 && _strnicmp(start, "sans-serif", 10) == 0) {
+                wcscpy(candidate, L"Segoe UI");
+                mapped = true;
+            } else if (len == 5 && _strnicmp(start, "serif", 5) == 0) {
+                wcscpy(candidate, L"Georgia");
+                mapped = true;
+            } else if (len == 9 && _strnicmp(start, "monospace", 9) == 0) {
+                wcscpy(candidate, L"Consolas");
+                mapped = true;
+            }
+            if (!mapped) {
+                int wlen = MultiByteToWideChar(CP_UTF8, 0, start, (int)len,
+                                               candidate, LF_FACESIZE - 1);
+                if (wlen <= 0) continue;
+                candidate[wlen] = L'\0';
+            }
+            if (win32_font_exists(hdc, candidate)) {
+                wcsncpy(out, candidate, LF_FACESIZE - 1);
+                out[LF_FACESIZE - 1] = L'\0';
+                return;
+            }
+        }
+    }
+    wcsncpy(out, L"Segoe UI", LF_FACESIZE - 1);
+    out[LF_FACESIZE - 1] = L'\0';
+}
+#endif
+
+#if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_PANGO_DLOPEN) || defined(ETAF_MD_USE_CORETEXT) || defined(ETAF_MD_USE_WIN32_GDI)
 static JSValue measure_text(JSContext *context, JSValueConst this_value,
                             int argc, JSValueConst *args) {
     (void)this_value;
@@ -478,6 +650,45 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
     pango_layout_get_extents(text->layout, NULL, &logical);
     pango_font_description_free(font);
     double width = (double)logical.width / PANGO_SCALE;
+#elif defined(ETAF_MD_USE_WIN32_GDI)
+    text_engine *text = JS_GetContextOpaque(context);
+    double width = -1.0;
+    if (length == 0) {
+        width = 0.0;
+    } else if (text && text->hdc) {
+        int scale = (size <= 512.0) ? 16 : 1;
+        LOGFONTW lf;
+        memset(&lf, 0, sizeof(lf));
+        lf.lfHeight = -(LONG)(size * (double)scale + 0.5);
+        lf.lfWeight = (style & 1) ? FW_BOLD : FW_NORMAL;
+        lf.lfItalic = (style & 2) ? TRUE : FALSE;
+        lf.lfCharSet = DEFAULT_CHARSET;
+        lf.lfQuality = DEFAULT_QUALITY;
+        win32_find_face(text->hdc, family, lf.lfFaceName);
+        HFONT hfont = CreateFontIndirectW(&lf);
+        if (hfont) {
+            wchar_t stack_buf[256];
+            wchar_t *heap_buf = NULL;
+            wchar_t *wbuf = stack_buf;
+            int wlen = MultiByteToWideChar(CP_UTF8, 0, label, (int)length, NULL, 0);
+            if (wlen > 0) {
+                if (wlen > (int)(sizeof(stack_buf) / sizeof(stack_buf[0]))) {
+                    heap_buf = malloc((size_t)wlen * sizeof(wchar_t));
+                    wbuf = heap_buf;
+                }
+                if (wbuf && MultiByteToWideChar(CP_UTF8, 0, label, (int)length, wbuf, wlen) == wlen) {
+                    HGDIOBJ old = SelectObject(text->hdc, hfont);
+                    SIZE sz = {0, 0};
+                    if (GetTextExtentPoint32W(text->hdc, wbuf, wlen, &sz)) {
+                        width = (double)sz.cx / (double)scale;
+                    }
+                    SelectObject(text->hdc, old);
+                }
+                free(heap_buf);
+            }
+            DeleteObject(hfont);
+        }
+    }
 #else
     CFStringRef string = CFStringCreateWithBytes(
         NULL, (const UInt8 *)label, (CFIndex)length, kCFStringEncodingUTF8, false);
@@ -521,29 +732,30 @@ static void complete(job *item, char *json) {
     output->id = item->id;
     output->json = json ? json : failure("memory", "Not enough memory for the render result");
     output->next = NULL;
-    pthread_mutex_lock(&engine.mutex);
+    etaf_mutex_lock(&engine.mutex);
     engine.active = NULL;
     if (engine.done_tail) engine.done_tail->next = output;
     else engine.done_head = output;
     engine.done_tail = output;
     if (engine.notify_fd >= 0) {
-        ssize_t written = write(engine.notify_fd, ".", 1);
+        ptrdiff_t written = (ptrdiff_t)etaf_write_fd(engine.notify_fd, ".", 1);
         (void)written;
     }
-    pthread_mutex_unlock(&engine.mutex);
+    etaf_mutex_unlock(&engine.mutex);
     free_job(item);
 }
 
-static void *worker(void *unused) {
-    (void)unused;
+static void run_worker(void) {
+#ifndef _WIN32
     sigset_t signals;
     sigemptyset(&signals);
     sigaddset(&signals, SIGPIPE);
     pthread_sigmask(SIG_BLOCK, &signals, NULL);
+#endif
 
     JSRuntime *runtime = JS_NewRuntime();
     JSContext *context = NULL;
-#if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_PANGO_DLOPEN)
+#if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_PANGO_DLOPEN) || defined(ETAF_MD_USE_WIN32_GDI)
     text_engine text = {0};
 #endif
     JSValue render = JS_UNDEFINED;
@@ -584,6 +796,16 @@ static void *worker(void *unused) {
         pango_context_set_round_glyph_positions(text.context, false);
         text.layout = pango_layout_new(text.context);
         JS_SetContextOpaque(context, &text);
+#elif defined(ETAF_MD_USE_WIN32_GDI)
+        text.hdc = CreateCompatibleDC(NULL);
+        if (text.hdc) {
+            JS_SetContextOpaque(context, &text);
+            JSValue global = JS_GetGlobalObject(context);
+            JS_SetPropertyStr(
+                context, global, "__etafMdMeasureText",
+                JS_NewCFunction(context, measure_text, "__etafMdMeasureText", 4));
+            JS_FreeValue(context, global);
+        }
 #endif
 #if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_CORETEXT)
         JSValue global = JS_GetGlobalObject(context);
@@ -616,19 +838,19 @@ static void *worker(void *unused) {
     }
 
     for (;;) {
-        pthread_mutex_lock(&engine.mutex);
+        etaf_mutex_lock(&engine.mutex);
         while (!engine.head && !atomic_load(&engine.stopping)) {
-            pthread_cond_wait(&engine.condition, &engine.mutex);
+            etaf_cond_wait(&engine.condition, &engine.mutex);
         }
         if (atomic_load(&engine.stopping)) {
-            pthread_mutex_unlock(&engine.mutex);
+            etaf_mutex_unlock(&engine.mutex);
             break;
         }
         job *item = engine.head;
         engine.head = item->next;
         if (!engine.head) engine.tail = NULL;
         engine.active = item;
-        pthread_mutex_unlock(&engine.mutex);
+        etaf_mutex_unlock(&engine.mutex);
 
         char *json = NULL;
         if (atomic_load(&item->cancelled)) {
@@ -706,12 +928,27 @@ static void *worker(void *unused) {
     if (text.layout) g_object_unref(text.layout);
     if (text.context) g_object_unref(text.context);
     if (text.fonts) g_object_unref(text.fonts);
+#elif defined(ETAF_MD_USE_WIN32_GDI)
+    if (text.hdc) DeleteDC(text.hdc);
 #endif
     if (runtime) JS_FreeRuntime(runtime);
     free(initialization_error);
     free(mathjax_error);
+}
+
+#ifdef _WIN32
+static unsigned __stdcall worker_entry(void *unused) {
+    (void)unused;
+    run_worker();
+    return 0;
+}
+#else
+static void *worker_entry(void *unused) {
+    (void)unused;
+    run_worker();
     return NULL;
 }
+#endif
 
 static bool pending_exit(emacs_env *env) {
     return env->non_local_exit_check(env) != emacs_funcall_exit_return;
@@ -747,13 +984,21 @@ static char *copy_string(emacs_env *env, emacs_value value, size_t limit, size_t
 static int start_worker(void) {
     if (engine.running) return 0;
     atomic_store(&engine.stopping, false);
+#ifdef _WIN32
+    uintptr_t handle = _beginthreadex(NULL, 8u * 1024u * 1024u, worker_entry, NULL, 0, NULL);
+    if (!handle) return 1;
+    engine.thread = (HANDLE)handle;
+    engine.running = true;
+    return 0;
+#else
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setstacksize(&attributes, 8u * 1024u * 1024u);
-    int error = pthread_create(&engine.thread, &attributes, worker, NULL);
+    int error = pthread_create(&engine.thread, &attributes, worker_entry, NULL);
     pthread_attr_destroy(&attributes);
     if (!error) engine.running = true;
     return error;
+#endif
 }
 
 static emacs_value submit(emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data) {
@@ -789,9 +1034,9 @@ static emacs_value submit(emacs_env *env, ptrdiff_t nargs, emacs_value *args, vo
         return signal_error(env, "Could not start the etaf-md typeset worker thread");
     }
 
-    pthread_mutex_lock(&engine.mutex);
+    etaf_mutex_lock(&engine.mutex);
     if (engine.pending >= MAX_PENDING) {
-        pthread_mutex_unlock(&engine.mutex);
+        etaf_mutex_unlock(&engine.mutex);
         free_job(item);
         return signal_error(env, "etaf-md typeset request queue is full");
     }
@@ -799,8 +1044,8 @@ static emacs_value submit(emacs_env *env, ptrdiff_t nargs, emacs_value *args, vo
     if (engine.tail) engine.tail->next = item;
     else engine.head = item;
     engine.tail = item;
-    pthread_cond_signal(&engine.condition);
-    pthread_mutex_unlock(&engine.mutex);
+    etaf_cond_signal(&engine.condition);
+    etaf_mutex_unlock(&engine.mutex);
     return env->intern(env, "t");
 }
 
@@ -808,14 +1053,14 @@ static emacs_value poll_result(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
     (void)nargs;
     (void)args;
     (void)data;
-    pthread_mutex_lock(&engine.mutex);
+    etaf_mutex_lock(&engine.mutex);
     result *item = engine.done_head;
     if (item) {
         engine.done_head = item->next;
         if (!engine.done_head) engine.done_tail = NULL;
         engine.pending--;
     }
-    pthread_mutex_unlock(&engine.mutex);
+    etaf_mutex_unlock(&engine.mutex);
     if (!item) return env->intern(env, "nil");
     const char *json = item->json
         ? item->json
@@ -834,14 +1079,14 @@ static emacs_value cancel(emacs_env *env, ptrdiff_t nargs, emacs_value *args, vo
     (void)data;
     intmax_t id = env->extract_integer(env, args[0]);
     if (pending_exit(env)) return env->intern(env, "nil");
-    pthread_mutex_lock(&engine.mutex);
+    etaf_mutex_lock(&engine.mutex);
     if (engine.active && engine.active->id == id) {
         atomic_store(&engine.active->cancelled, true);
     }
     for (job *item = engine.head; item; item = item->next) {
         if (item->id == id) atomic_store(&item->cancelled, true);
     }
-    pthread_mutex_unlock(&engine.mutex);
+    etaf_mutex_unlock(&engine.mutex);
     return env->intern(env, "nil");
 }
 
@@ -851,25 +1096,38 @@ static emacs_value set_channel(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
     int fd = env->open_channel(env, args[0]);
     if (pending_exit(env)) return env->intern(env, "nil");
     if (fd < 0) return signal_error(env, "Could not open the etaf-md completion channel");
+#ifndef _WIN32
     int flags = fcntl(fd, F_GETFL);
     if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
-        close(fd);
+        etaf_close_fd(fd);
         return signal_error(env, "Could not configure the etaf-md completion channel");
     }
-    pthread_mutex_lock(&engine.mutex);
-    if (engine.notify_fd >= 0) close(engine.notify_fd);
+#endif
+    etaf_mutex_lock(&engine.mutex);
+    if (engine.notify_fd >= 0) etaf_close_fd(engine.notify_fd);
     engine.notify_fd = fd;
-    pthread_mutex_unlock(&engine.mutex);
+    etaf_mutex_unlock(&engine.mutex);
     return env->intern(env, "t");
 }
 
-static void stop_worker(void) {
+static void stop_worker_impl(bool bounded) {
     if (!engine.running) return;
     atomic_store(&engine.stopping, true);
-    pthread_mutex_lock(&engine.mutex);
-    pthread_cond_signal(&engine.condition);
-    pthread_mutex_unlock(&engine.mutex);
+    etaf_mutex_lock(&engine.mutex);
+    etaf_cond_signal(&engine.condition);
+    etaf_mutex_unlock(&engine.mutex);
+#ifdef _WIN32
+    DWORD wait_ms = bounded ? 1000u : INFINITE;
+    if (WaitForSingleObject(engine.thread, wait_ms) == WAIT_OBJECT_0) {
+        CloseHandle(engine.thread);
+        engine.thread = NULL;
+    } else {
+        return;
+    }
+#else
+    (void)bounded;
     pthread_join(engine.thread, NULL);
+#endif
     while (engine.head) {
         job *next = engine.head->next;
         free_job(engine.head);
@@ -888,15 +1146,19 @@ static void stop_worker(void) {
     engine.running = false;
 }
 
+static void stop_worker_atexit(void) {
+    stop_worker_impl(true);
+}
+
 static emacs_value shutdown_engine(emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data) {
     (void)nargs;
     (void)args;
     (void)data;
-    stop_worker();
-    pthread_mutex_lock(&engine.mutex);
-    if (engine.notify_fd >= 0) close(engine.notify_fd);
+    stop_worker_impl(false);
+    etaf_mutex_lock(&engine.mutex);
+    if (engine.notify_fd >= 0) etaf_close_fd(engine.notify_fd);
     engine.notify_fd = -1;
-    pthread_mutex_unlock(&engine.mutex);
+    etaf_mutex_unlock(&engine.mutex);
     return env->intern(env, "nil");
 }
 
@@ -906,6 +1168,8 @@ static emacs_value engine_info(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
     (void)data;
 #ifdef ETAF_MD_USE_CORETEXT
     const char *backend = "coretext";
+#elif defined(ETAF_MD_USE_WIN32_GDI)
+    const char *backend = "gdi";
 #elif defined(ETAF_MD_USE_PANGO_DLOPEN)
     const char *backend = atomic_load(&pango_dlopen_active) ? "pango" : "pango-dlopen";
 #elif defined(ETAF_MD_USE_PANGO)
@@ -955,6 +1219,6 @@ EXPORT int emacs_module_init(struct emacs_runtime *runtime) {
         "Return metadata plist describing the loaded native typesetting engine.");
     emacs_value feature = env->intern(env, "etaf-md-typeset-native");
     env->funcall(env, env->intern(env, "provide"), 1, &feature);
-    atexit(stop_worker);
+    atexit(stop_worker_atexit);
     return pending_exit(env) ? 1 : 0;
 }

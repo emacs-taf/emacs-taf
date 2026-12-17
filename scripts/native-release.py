@@ -73,12 +73,12 @@ NATIVE_PACKAGES = {
     "etaf-doc": {
         "module": "etaf-md-typeset-native",
         "version": "1",
-        "description": "Embedded QuickJS + Pele + MathJax worker for zero-browser Mermaid diagrams and display math SVGs (CoreText on macOS, runtime dlopen Pango on Linux).",
+        "description": "Embedded QuickJS + Pele + MathJax worker for zero-browser Mermaid diagrams and display math SVGs (CoreText on macOS, runtime dlopen Pango on Linux, GDI on Windows).",
         "min_package_version": "0.1.0",
         "used_by": ("etaf-doc", "etaf-md", "etaf-org", "etaf-web"),
-        "version_summary": "Portable CoreText (macOS) and dlopen-Pango (Linux) builds; Windows falls back cleanly.",
+        "version_summary": "Portable CoreText (macOS), dlopen-Pango (Linux) and Win32 GDI (Windows) builds.",
         "released": "2026-11-25T13:42:04Z",
-        "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64"),
+        "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),
         "versions": {},
         "libraries": {},
         "smoke": (
@@ -555,6 +555,7 @@ def build_package(package: str, output: Path, emacs: str,
         env["EMACS_ROOT"] = emacs_root
         if package == "etaf-doc":
             cmd = ["make", "-C", str(work), f"EMACS={emacs}",
+                   f"PYTHON={sys.executable}",
                    f"EMACS_INCLUDE={emacs_include}", f"MODULE_SUFFIX={suffix}"]
             if portable:
                 cmd.append("PORTABLE=1")

@@ -5,7 +5,7 @@
     {
       "name": "etaf-md-typeset-native",
       "version": "1",
-      "description": "Embedded QuickJS renderer for Mermaid diagrams and MathJax display formulas",
+      "description": "Embedded QuickJS + Pele + MathJax worker for zero-browser Mermaid diagrams and display math SVGs (CoreText on macOS, runtime dlopen Pango on Linux, GDI on Windows).",
       "platforms": {
         "darwin-arm64": {
           "file": "etaf-md-typeset-native-v1-darwin-arm64.dylib",
@@ -42,6 +42,15 @@
           ],
           "sha256": "aae41bdcea10e3628ad3492bd322a5e48920b427668bd4d2344364286500e807",
           "size": 3602592
+        },
+        "windows-x86_64": {
+          "file": "etaf-md-typeset-native-v1-windows-x86_64.dll",
+          "urls": [
+            "https://etaf.top/native/etaf-doc/1/etaf-md-typeset-native-v1-windows-x86_64.dll",
+            "https://github.com/emacs-taf/etaf-doc/releases/download/native-v1/etaf-md-typeset-native-v1-windows-x86_64.dll"
+          ],
+          "sha256": "6b7b1f9a934a8f87c6aebe9a997a8ceb5920057a67bf6b47572a420216c082cc",
+          "size": 3927656
         }
       }
     }

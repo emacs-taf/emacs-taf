@@ -3,30 +3,58 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build architecture inspired by LuciusChen/pele.el (https://github.com/LuciusChen/pele.el).
 
-EMACS ?= emacs
-PYTHON ?= python3
-CC ?= cc
-UNAME_S := $(shell uname -s)
+ifeq ($(OS),Windows_NT)
+UNAME_S := Windows
+else
+RAW_UNAME_S := $(shell uname -s 2>/dev/null || echo Unknown)
+ifneq (,$(filter MINGW% MSYS% CYGWIN%,$(RAW_UNAME_S)))
+UNAME_S := Windows
+else
+UNAME_S := $(RAW_UNAME_S)
+endif
+endif
 
-MODULE_SUFFIX := $(shell $(EMACS) -Q --batch --eval '(princ (or module-file-suffix ".so"))' 2>/dev/null)
+ifeq ($(UNAME_S),Windows)
+EMACS ?= emacs.exe
+ifeq ($(origin CC),default)
+CC := gcc
+endif
+else
+EMACS ?= emacs
+CC ?= cc
+endif
+
+PYTHON ?= python3
+
+MODULE_SUFFIX ?= $(shell $(EMACS) -Q --batch --eval '(princ (or module-file-suffix ".so"))' 2>/dev/null)
 ifeq ($(strip $(MODULE_SUFFIX)),)
 ifeq ($(UNAME_S),Darwin)
 MODULE_SUFFIX := .dylib
+else ifeq ($(UNAME_S),Windows)
+MODULE_SUFFIX := .dll
 else
 MODULE_SUFFIX := .so
 endif
 endif
 
-EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")) "./emacs-module.h")))' 2>/dev/null)
+ifneq ($(strip $(EMACS_ROOT)),)
+EMACS_INCLUDE ?= $(EMACS_ROOT)/include
+endif
+EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) (expand-file-name "../include" data-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")) "./emacs-module.h")))' 2>/dev/null)
 
 MODULE := etaf-md-typeset-native$(MODULE_SUFFIX)
 
+ifeq ($(UNAME_S),Windows)
+PANGO_CFLAGS :=
+PANGO_LIBS :=
+else
 PANGO_PACKAGES := pangocairo
 ifeq ($(UNAME_S),Linux)
 PANGO_PACKAGES += pangofc fontconfig
 endif
 PANGO_CFLAGS := $(shell pkg-config --cflags $(PANGO_PACKAGES) 2>/dev/null)
 PANGO_LIBS := $(shell pkg-config --libs $(PANGO_PACKAGES) 2>/dev/null)
+endif
 
 TEXT_BACKEND ?= auto
 PORTABLE ?= 0
@@ -35,6 +63,8 @@ FONT_BACKEND := $(TEXT_BACKEND)
 ifeq ($(FONT_BACKEND),auto)
 ifeq ($(UNAME_S),Darwin)
 FONT_BACKEND := coretext
+else ifeq ($(UNAME_S),Windows)
+FONT_BACKEND := gdi
 else ifeq ($(PORTABLE),1)
 FONT_BACKEND := pango-dlopen
 else ifneq ($(strip $(PANGO_LIBS)),)
@@ -46,7 +76,11 @@ endif
 
 CPPFLAGS += -D_GNU_SOURCE -DCONFIG_VERSION='"2026-06-04"' -isystem vendor/quickjs -Ibuild -I$(EMACS_INCLUDE)
 CFLAGS ?= -O2
+ifeq ($(UNAME_S),Windows)
+CFLAGS += -std=gnu11 -fvisibility=hidden
+else
 CFLAGS += -std=gnu11 -fPIC -fvisibility=hidden -pthread
+endif
 ifeq ($(UNAME_S),Darwin)
 ifeq ($(PORTABLE),1)
 CFLAGS += -mmacosx-version-min=12.0
@@ -79,14 +113,25 @@ $(error Core Text is only available on macOS)
 endif
 CPPFLAGS += -DETAF_MD_USE_CORETEXT
 LDLIBS += -framework CoreText -framework CoreFoundation
+else ifeq ($(FONT_BACKEND),gdi)
+ifneq ($(UNAME_S),Windows)
+$(error Win32 GDI is only available on Windows)
+endif
+CPPFLAGS += -DETAF_MD_USE_WIN32_GDI
+LDLIBS += -lgdi32
 else ifneq ($(FONT_BACKEND),estimate)
 $(error Unknown TEXT_BACKEND: $(TEXT_BACKEND))
 endif
 
 ifeq ($(UNAME_S),Darwin)
 SHARED_FLAGS := -dynamiclib
+THREAD_LIBS := -pthread
+else ifeq ($(UNAME_S),Windows)
+SHARED_FLAGS := -shared -static-libgcc
+THREAD_LIBS := -Wl,-Bstatic -lpthread -Wl,-Bdynamic
 else
 SHARED_FLAGS := -shared
+THREAD_LIBS := -pthread
 endif
 
 .PHONY: all clean info
@@ -108,7 +153,7 @@ build/etaf_md_typeset.o: etaf_md_typeset.c build/bundles.h Makefile
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Wall -Wextra -Werror -c $< -o $@
 
 $(MODULE): $(OBJECTS)
-	$(CC) $(SHARED_FLAGS) $(LDFLAGS) -o $@ $(OBJECTS) $(LDLIBS) -lm -pthread
+	$(CC) $(SHARED_FLAGS) $(LDFLAGS) -o $@ $(OBJECTS) $(LDLIBS) -lm $(THREAD_LIBS)
 	@echo "Built $@ (text backend: $(FONT_BACKEND))"
 
 clean:

@@ -323,6 +323,45 @@ Returns nil, `installed', `available', or `unavailable'."
           (when (buffer-live-p buffer)
             (kill-buffer buffer)))))))
 
+(defun etaf-install--native-cleanup-retired (dest)
+  "Best-effort removal of stale retired `<DEST>.old.*' files."
+  (when (and (stringp dest) (not (string-empty-p dest)))
+    (let* ((dir (file-name-directory dest))
+           (base (file-name-nondirectory dest)))
+      (when (and dir (file-directory-p dir) (not (string-empty-p base)))
+        (let ((prefix (concat base ".old.")))
+          (dolist (name (ignore-errors (directory-files dir nil nil t)))
+            (when (string-prefix-p prefix name)
+              (ignore-errors (delete-file (expand-file-name name dir))))))))))
+
+(defun etaf-install--native-replace-file (src dest)
+  "Atomically move staged binary SRC into DEST, handling locked Windows DLLs.
+On Windows, an actively loaded `.dll' cannot be overwritten in place, but NTFS
+permits renaming it aside before moving the replacement into place."
+  (etaf-install--native-cleanup-retired dest)
+  (condition-case err
+      (rename-file src dest t)
+    (file-error
+     (if (not (file-exists-p dest))
+         (signal (car err) (cdr err))
+       (ignore-errors (set-file-modes dest #o755))
+       (let ((retired (format "%s.old.%d-%d"
+                              dest (emacs-pid)
+                              (round (* 1000.0 (float-time))))))
+         (condition-case nil
+             (progn
+               (rename-file dest retired t)
+               (condition-case swap-err
+                   (progn
+                     (rename-file src dest t)
+                     (ignore-errors (delete-file retired)))
+                 (error
+                  (ignore-errors (rename-file retired dest t))
+                  (signal (car swap-err) (cdr swap-err)))))
+           (error
+            (signal (car err) (cdr err))))))))
+  dest)
+
 (defun etaf-install--native-fetch-verified (package version entry destination &optional reuse-cache)
   "Fetch, verify size and SHA-256 for ENTRY, and atomically install to DESTINATION.
 When REUSE-CACHE is non-nil, try any verified sibling cached copy matching the
@@ -399,7 +438,7 @@ expected SHA-256 before hitting remote mirrors."
                           (error "SHA-256 mismatch for %s: expected %s, got %s"
                                  file expected-sha actual-sha)))
                       (set-file-modes partial #o755)
-                      (rename-file partial destination t)
+                      (etaf-install--native-replace-file partial destination)
                       (with-temp-file (concat destination ".sha256")
                         (insert expected-sha "\n"))
                       (setq ok t))

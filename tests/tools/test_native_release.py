@@ -273,7 +273,10 @@ class NativeReleaseTests(unittest.TestCase):
                 calls.append((list(cmd), dict(env or {})))
                 if cmd[0] == "make":
                     work = Path(cmd[2])
-                    (work / "ekp.dll").write_bytes(b"dll-bytes")
+                    if (work / "etaf_md_typeset.c").is_file():
+                        (work / "etaf-md-typeset-native.dll").write_bytes(b"dll-bytes")
+                    else:
+                        (work / "ekp.dll").write_bytes(b"dll-bytes")
                 else:
                     work = Path(cmd[1]).parent
                     (work / "etaf-video-mpv.dll").write_bytes(b"dll-bytes")
@@ -283,10 +286,10 @@ class NativeReleaseTests(unittest.TestCase):
                  mock.patch.object(NATIVE, "host_platform", return_value="windows-x86_64"), \
                  mock.patch.object(NATIVE.sys, "platform", "win32"), \
                  mock.patch.object(NATIVE.subprocess, "run", side_effect=fake_run):
-                for pkg in ("etaf-media", "ekp"):
+                for pkg in ("etaf-doc", "etaf-media", "ekp"):
                     NATIVE.build_package(pkg, out, "emacs", skip_smoke=True)
 
-            self.assertEqual(2, len(calls))
+            self.assertEqual(3, len(calls))
             for cmd, env in calls:
                 self.assertEqual(inc.as_posix(), env.get("EMACS_INCLUDE"))
                 self.assertEqual(inc.as_posix(), env.get("EMACS_MODULE_INCLUDE"))
