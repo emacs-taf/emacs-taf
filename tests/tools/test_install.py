@@ -940,7 +940,16 @@ class InstallTests(unittest.TestCase):
           (when (> (string-width line) width)
             (error "Row overflowed viewport width %d (got %d): %S"
                    width (string-width line) line)))
-        (let* ((find-row (lambda (pkg)
+        (let* ((fmt (append tabulated-list-format nil))
+               (col-idx (lambda (&rest names)
+                          (cl-position-if
+                           (lambda (col) (member (car col) names))
+                           fmt)))
+               (target-idx (funcall col-idx "Target"))
+               (updated-idx (funcall col-idx "Updated"))
+               (cli-idx (funcall col-idx "System CLI" "CLI"))
+               (deps-idx (funcall col-idx "Depends on" "Deps"))
+               (find-row (lambda (pkg)
                            (goto-char (point-min))
                            (let (entry)
                              (while (and (not entry) (not (eobp)))
@@ -951,24 +960,32 @@ class InstallTests(unittest.TestCase):
                (ui-row (funcall find-row 'etaf-ui))
                (ncm-row (funcall find-row 'etaf-ncm))
                (trans-row (funcall find-row 'etaf-translate)))
+          ;; Responsive Updated column appears at >= 112 cols and hides below.
+          (if (>= width 112)
+              (unless updated-idx
+                (error "Updated column missing at width %d: %S" width fmt))
+            (when updated-idx
+              (error "Updated column should hide at width %d: %S" width fmt)))
+          (unless (and target-idx cli-idx deps-idx)
+            (error "Missing expected columns at width %d: %S" width fmt))
           ;; Target tooltip ALWAYS holds full description even when compacted.
-          (let ((tip (get-text-property 0 'help-echo (aref trans-row 1))))
+          (let ((tip (get-text-property 0 'help-echo (aref trans-row target-idx))))
             (unless (and (stringp tip)
                          (string-match-p "Immersive page translation extension" tip))
               (error "Target tooltip missing full description at width %d: %S" width tip)))
           ;; System CLI tooltip ALWAYS holds all tools and missing status.
-          (let ((tip (get-text-property 0 'help-echo (aref ncm-row 6))))
+          (let ((tip (get-text-property 0 'help-echo (aref ncm-row cli-idx))))
             (unless (and (stringp tip)
                          (string-match-p "mpv" tip)
                          (string-match-p "node" tip))
               (error "System CLI tooltip incomplete at width %d: %S" width tip)))
           ;; On narrow widths, missing `✗ mpv' must stay visible ahead of `+N'.
           (when (<= width 105)
-            (let ((cell (substring-no-properties (aref ncm-row 6))))
+            (let ((cell (substring-no-properties (aref ncm-row cli-idx))))
               (unless (string-match-p "✗ mpv" cell)
                 (error "Missing CLI hidden behind +N at width %d: %S" width cell))))
           ;; Depends on tooltip ALWAYS holds full dependency closure.
-          (let ((tip (get-text-property 0 'help-echo (aref ui-row 7))))
+          (let ((tip (get-text-property 0 'help-echo (aref ui-row deps-idx))))
             (unless (and (stringp tip)
                          (string-match-p "etaf" tip)
                          (string-match-p "ebox" tip)
