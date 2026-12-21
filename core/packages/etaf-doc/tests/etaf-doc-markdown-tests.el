@@ -246,6 +246,28 @@ every pi as a capital; a fraction of a root must also read as the root's value."
   (should (equal "Π" (etaf-doc-markdown-math-text "\\Pi")))
   (should (equal "√(x)/2" (etaf-doc-markdown-math-text "\\frac{\\sqrt{x}}{2}"))))
 
+(ert-deftest etaf-doc-markdown-math-text-normalizes-whole-commands ()
+  "The public text pass reads whole command names, then normalizes spaces.
+Command replacement works on complete TeX control sequences and the
+final trim and collapse supplies the spacing around their replacements."
+  (should (equal "(x)" (etaf-doc-markdown-math-text "\\left(x\\right)")))
+  (should (equal "(a)/b"
+                 (etaf-doc-markdown-math-text "\\frac{\\left(a\\right)}{b}")))
+  (should (equal "≤≥" (etaf-doc-markdown-math-text "\\le\\ge")))
+  (should (equal "≤2 ≥3" (etaf-doc-markdown-math-text "\\le2 \\ge3")))
+  (should (equal "2" (etaf-doc-markdown-math-text "\\left2\\right")))
+  (should (equal "π Π" (etaf-doc-markdown-math-text "\\pi \\Pi")))
+  (should (equal "\\leftish \\unknown"
+                 (etaf-doc-markdown-math-text "\\leftish \\unknown")))
+  (should (equal "x" (etaf-doc-markdown-math-text "\\left x \\right")))
+  (should (equal "x y" (etaf-doc-markdown-math-text "x \\quad y")))
+  (should (equal "a b" (etaf-doc-markdown-math-text "a\\,b")))
+  (should (equal "\\\\" (etaf-doc-markdown-math-text "\\\\")))
+  (should (equal "\\\\," (etaf-doc-markdown-math-text "\\\\,")))
+  (should (equal "\\\\left" (etaf-doc-markdown-math-text "\\\\left")))
+  (should (equal (concat "\\\\" "≤")
+                 (etaf-doc-markdown-math-text (concat "\\\\" "\\le")))))
+
 (ert-deftest etaf-doc-markdown-parse-an-abbreviation-carries-its-title ()
   "A defined abbreviation marks whole words only, and its definition paints nothing.
 `HTML5' is not the abbreviation `HTML', so the title belongs to the word the

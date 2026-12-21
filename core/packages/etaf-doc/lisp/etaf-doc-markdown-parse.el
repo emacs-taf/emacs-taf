@@ -2112,7 +2112,28 @@ The longest defined word wins, and only a whole word matches: `HTML' inside
     ("\\left" . "") ("\\right" . "") ("\\," . " ") ("\\;" . " ")
     ("\\!" . "") ("\\quad" . "  ") ("\\qquad" . "    "))
   "TeX command names a plain-text rendering spells as a symbol.
-Ordered with the long names first, so `\\leftarrow' wins over `\\le'.")
+Each key is a complete control sequence; replacement reads whole command
+names in one pass, so no entry can shadow a longer command.")
+
+(defconst etaf-doc-markdown--math-symbol-table
+  (let ((table (make-hash-table :test #'equal)))
+    (dolist (pair etaf-doc-markdown--math-symbols table)
+      (puthash (car pair) (cdr pair) table)))
+  "Hash table of `etaf-doc-markdown--math-symbols' keyed by command name.")
+
+(defun etaf-doc-markdown--math-replace-symbols (text)
+  "Replace complete TeX command names in TEXT with their plain symbols.
+A command name is a backslash followed by letters, a punctuation control
+symbol, or a literal double-backslash control symbol.  Unknown commands
+keep their own characters."
+  (let ((case-fold-search nil))
+    (replace-regexp-in-string
+     "\\\\\\(?:[A-Za-z]+\\|[,;!\\\\]\\)"
+     (lambda (command)
+       (gethash command
+                etaf-doc-markdown--math-symbol-table
+                command))
+     text t t)))
 
 (defun etaf-doc-markdown--math-replace-fraction (text)
   "Return TEXT with every `\\frac{A}{B}' written as `A/B'."
@@ -2134,10 +2155,7 @@ turn into a row of noise."
   (let ((text (or source "")))
     ;; Symbols first: a script body such as `\infty' then reaches the script
     ;; pass as its character, and an unknown command keeps its own name.
-    (dolist (pair etaf-doc-markdown--math-symbols)
-      ;; A literal replacement: `replace-regexp-in-string' with FIXEDCASE folds
-      ;; case, which turned `\pi' into `\Pi'.
-      (setq text (string-replace (car pair) (cdr pair) text)))
+    (setq text (etaf-doc-markdown--math-replace-symbols text))
     ;; A root is written before the fraction holding it, so `\frac{\sqrt{x}}{2}'
     ;; is a fraction of plain characters when the fraction pass reads it.
     (setq text (replace-regexp-in-string
