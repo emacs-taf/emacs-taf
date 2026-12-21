@@ -2123,12 +2123,11 @@ names in one pass, so no entry can shadow a longer command.")
 
 (defun etaf-doc-markdown--math-replace-symbols (text)
   "Replace complete TeX command names in TEXT with their plain symbols.
-A command name is a backslash followed by letters, a punctuation control
-symbol, or a literal double-backslash control symbol.  Unknown commands
-keep their own characters."
+A command name is a backslash followed by letters or a single non-letter
+control character.  Unknown commands keep their own characters."
   (let ((case-fold-search nil))
     (replace-regexp-in-string
-     "\\\\\\(?:[A-Za-z]+\\|[,;!\\\\]\\)"
+     "\\\\\\(?:[A-Za-z]+\\|[^A-Za-z\n]\\)"
      (lambda (command)
        (gethash command
                 etaf-doc-markdown--math-symbol-table

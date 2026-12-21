@@ -266,7 +266,11 @@ final trim and collapse supplies the spacing around their replacements."
   (should (equal "\\\\," (etaf-doc-markdown-math-text "\\\\,")))
   (should (equal "\\\\left" (etaf-doc-markdown-math-text "\\\\left")))
   (should (equal (concat "\\\\" "≤")
-                 (etaf-doc-markdown-math-text (concat "\\\\" "\\le")))))
+                 (etaf-doc-markdown-math-text (concat "\\\\" "\\le"))))
+  (should (equal "\\|x\\| \\: y"
+                 (etaf-doc-markdown-math-text "\\|x\\| \\: y")))
+  (should (equal "{x} \\"
+                 (etaf-doc-markdown-math-text "\\{x\\} \\"))))
 
 (ert-deftest etaf-doc-markdown-parse-an-abbreviation-carries-its-title ()
   "A defined abbreviation marks whole words only, and its definition paints nothing.
