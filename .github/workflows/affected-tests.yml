@@ -39,7 +39,7 @@ jobs:
         run: |
           if [ -s /tmp/changed-files.txt ]; then
             xargs -d '\n' python3 scripts/refscope.py plan --changed < /tmp/changed-files.txt
-            xargs -d '\n' python3 scripts/refscope.py run --changed --yes --jobs 4 < /tmp/changed-files.txt
+            xargs -d '\n' python3 scripts/refscope.py run --yes --jobs 4 --changed < /tmp/changed-files.txt
           else
             echo "No changed files; skipping affected tests."
           fi

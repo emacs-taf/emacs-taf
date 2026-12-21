@@ -56,6 +56,15 @@
 "pkg:etaf-db":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-db/**"]
+"pkg:etaf-devtools":
+  - changed-files:
+      - any-glob-to-any-file: ["core/packages/etaf-devtools/**"]
+"pkg:etaf-doc":
+  - changed-files:
+      - any-glob-to-any-file: ["core/packages/etaf-doc/**"]
+"pkg:etaf-media":
+  - changed-files:
+      - any-glob-to-any-file: ["core/packages/etaf-media/**"]
 "pkg:etaf-gamekit":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-gamekit/**"]
@@ -125,6 +134,15 @@
 "pkg:etaf-web":
   - changed-files:
       - any-glob-to-any-file: ["apps/etaf-web/**"]
+"pkg:etaf-island":
+  - changed-files:
+      - any-glob-to-any-file: ["apps/etaf-island/**"]
+"pkg:etaf-term":
+  - changed-files:
+      - any-glob-to-any-file: ["apps/etaf-term/**"]
+"pkg:etaf-balatro":
+  - changed-files:
+      - any-glob-to-any-file: ["games/etaf-balatro/**"]
 "pkg:etaf-xiangqi":
   - changed-files:
       - any-glob-to-any-file: ["games/etaf-xiangqi/**"]
