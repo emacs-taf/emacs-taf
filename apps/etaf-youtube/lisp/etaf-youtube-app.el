@@ -340,7 +340,7 @@
 
 (defun etaf-youtube--pip-theme-colors (model)
   "Return `etaf-pip' theme color plist derived from MODEL's active palette."
-  (let ((mode (or (etaf-youtube--read model :theme-mode) etaf-youtube-theme-mode)))
+  (let ((mode (or (etaf-youtube--read model :theme-mode) etaf-youtube-theme)))
     (list :bg (etaf-youtube-color :bg mode)
           :panel (etaf-youtube-color :panel2 mode)
           :chip (etaf-youtube-color :panel3 mode)

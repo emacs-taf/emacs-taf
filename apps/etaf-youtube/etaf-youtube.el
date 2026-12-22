@@ -293,10 +293,10 @@
 ;; Function: etaf-youtube-store-record-resume (store video-id position)
 ;; Record POSITION seconds as STORE's resume point for VIDEO-ID.
 ;;
-;; Variable: etaf-youtube-theme-mode
-;; Appearance a new session uses, `dark' (default) or `light'.  The running
-;; choice is the session's mode cell, which the header toggle and a panel's
-;; title-bar switch both write; the option only seeds it.
+;; Variable: etaf-youtube-theme
+;; Unified per-application theme configuration (`dark' YouTube Cinema by
+;; default; accepts `inherit', `auto', `dark', `light', `native', any
+;; registered `etaf-ui' dual-theme family, or `(:family ... :appearance ...)').
 ;;
 ;; Function: etaf-youtube-login (&optional model)
 ;; Sign in to YouTube and refresh open sessions.
@@ -384,6 +384,7 @@
     :title "YouTube"
     :icon "YT"
     :category 'media
+    :theme '(:family youtube :appearance dark)
     :feature 'etaf-youtube
     :open 'etaf-youtube-open
     :doctor 'etaf-youtube-doctor

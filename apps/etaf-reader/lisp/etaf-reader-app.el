@@ -614,6 +614,7 @@ An open reader closes first and saves its position."
   (let ((buffer
          (etaf-app-open
           etaf-reader--buffer-name (etaf-reader-view-for-session session)
+          :app 'etaf-reader
           :state session
           :mode-line t
           :background (lambda ()

@@ -290,8 +290,8 @@
    (close-sign-in (lambda () (etaf-bili--login-cancel session))))
   :setup
   (progn
-    (unless (eq (etaf-value etaf-bili--theme-mode-ref) etaf-bili-theme-mode)
-      (etaf-set-value etaf-bili--theme-mode-ref etaf-bili-theme-mode))
+    (unless (eq (etaf-value etaf-bili--theme-mode-ref) etaf-bili-theme)
+      (etaf-set-value etaf-bili--theme-mode-ref etaf-bili-theme))
     (etaf-theme-provide theme)
     (when-let* ((surface (etaf-surface-host)))
       (etaf-surface-declare surface :theme theme
@@ -299,7 +299,7 @@
                             :modes etaf-bili--theme-modes))
     (etaf-watch etaf-bili--theme-mode-ref
                 (lambda (mode _old)
-                  (setq etaf-bili-theme-mode mode)
+                  (etaf-ui-set-app-theme 'etaf-bili mode)
                   (etaf-set-value (etaf-bili--session-theme-ref session)
                                   (etaf-bili-theme-defaults mode))
                   (etaf-bili--pip-apply-theme session))
@@ -2296,6 +2296,7 @@ already open, switch to it without interrupting playback unless FRESH."
               (etaf-app-open
                etaf-bili--buffer-name
                (etaf-bili-view session)
+               :app 'etaf-bili
                :state session
                :mode-line t
                :cursor nil
@@ -2411,12 +2412,12 @@ already open, switch to it without interrupting playback unless FRESH."
 (defun etaf-bili-toggle-theme ()
   "Switch the client palette without changing the frame or user theme."
   (interactive)
-  (let ((session (etaf-bili--current)))
-    (etaf-set-value etaf-bili--theme-mode-ref
-                    (if (eq (etaf-value etaf-bili--theme-mode-ref) 'dark)
-                        'light 'dark))
-    (setq etaf-bili-theme-mode (etaf-value etaf-bili--theme-mode-ref))
-    (etaf-set-value (etaf-bili--session-theme-ref session) (etaf-bili-theme-defaults))))
+  (let* ((session (etaf-bili--current))
+         (cur (cdr (etaf-ui-app-theme-spec 'etaf-bili)))
+         (next (if (eq cur 'light) 'dark 'light)))
+    (etaf-set-value etaf-bili--theme-mode-ref next)
+    (etaf-ui-set-app-theme 'etaf-bili next)
+    (etaf-set-value (etaf-bili--session-theme-ref session) (etaf-bili-theme-defaults next))))
 
 ;;; Interactive Watch Commands
 

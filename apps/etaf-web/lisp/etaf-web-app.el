@@ -1312,6 +1312,7 @@ HTML files; network and HTTP errors render inside the page's error card."
            (etaf-app-open
             buf-name
             (etaf-view (etaf-web--browser-app :session session :keys etaf-web--keys))
+            :app 'etaf-web
             :state session
             :mode-line t
             :mount-options '(:text-selection t)

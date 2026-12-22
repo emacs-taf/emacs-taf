@@ -34,11 +34,6 @@
 ;; drive, fire, save, load and others) and its observation are described in
 ;; docs/manual.md under programmatic callers.
 ;;
-;; Variable: etaf-tanks-appearance
-;; Initial appearance of new instances: auto (default), light or dark. Auto
-;; follows the opening frame's background mode. Each instance switches
-;; independently with T or the settings without resetting the battle.
-;;
 ;; Variable: etaf-tanks-difficulty
 ;; Initial difficulty: easy (five lives, fewer and slower enemies), normal
 ;; (default) or hard (more enemies on the field, faster fire, more armor).
@@ -112,13 +107,16 @@
 ;; Close INSTANCE and its buffer. Omitted uses the current tank battle buffer.
 ;; No automatic save is performed; campaign progress is already recorded.
 ;;
+;; Variable: etaf-tanks-theme
+;; Unified per-application theme configuration (`nord' Snow Storm / Polar Night
+;; by default; also accepts `inherit', `auto', `light', `dark', any `etaf-ui'
+;; theme family symbol, or `(:family ... :appearance ...)').  Each instance can
+;; also toggle light/dark independently with T or settings without resetting.
+;;
 ;;; Code:
 (require 'etaf-gamekit)
 (require 'etaf-ui)
 (defgroup etaf-tanks nil "Tank battle in Emacs." :group 'games)
-(defcustom etaf-tanks-appearance 'auto
-  "Initial appearance of new tank battles."
-  :type '(choice (const auto) (const light) (const dark)) :group 'etaf-tanks)
 (defcustom etaf-tanks-difficulty 'normal
   "Initial difficulty of new tank battles."
   :type '(choice (const easy) (const normal) (const hard)) :group 'etaf-tanks)
@@ -218,6 +216,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :title "坦克大战"
     :icon "T"
     :category 'game
+    :theme 'nord
     :feature 'etaf-tanks
     :open 'etaf-tanks-open
     :doctor 'etaf-tanks-doctor

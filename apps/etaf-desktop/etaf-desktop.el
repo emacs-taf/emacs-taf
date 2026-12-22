@@ -562,6 +562,10 @@
 ;; VISIBLE defaults to t; a hidden divider keeps its identity and gestures off.
 ;; The focused divider steps like a one-cell drag with the arrows across it.
 ;;
+;; Variable: etaf-desktop-theme
+;; Unified per-application theme configuration (`inherit' by default; pinning a
+;; dual-theme family projects that family across desktop shell surfaces).
+;;
 ;;; Code:
 
 ;;;###autoload
@@ -624,6 +628,7 @@
     :title "ETAF 桌面"
     :icon "D"
     :category 'system
+    :theme 'inherit
     :feature 'etaf-desktop
     :open 'etaf-desktop-open
     :hosts '(buffer desktop panel)

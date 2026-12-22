@@ -332,10 +332,10 @@
 ;; Variable: etaf-ncm-idle-poll-interval
 ;; Seconds between playback checks while nothing is playing.
 ;;
-;; Variable: etaf-ncm-theme-mode
-;; Palette a new Emacs session starts with: `auto' (default, follows the host
-;; appearance), `dark' or `light'.  The live mode is one reactive cell; the
-;; player's T key and a panel's title-bar switch write it, and
+;; Variable: etaf-ncm-theme
+;; Unified per-application theme configuration (`ncm' NetEase Crimson by
+;; default; accepts `inherit', `auto', `dark', `light', `native', any
+;; registered `etaf-ui' dual-theme family, or `(:family ... :appearance ...)').
 ;; `etaf-ncm-color' and `etaf-ncm-theme-defaults' read it, so the player and a
 ;; panel framing it share one appearance state.
 ;;
@@ -481,6 +481,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :title "网易云音乐"
     :icon "M"
     :category 'media
+    :theme 'ncm
     :feature 'etaf-ncm
     :open 'etaf-ncm-open
     :doctor 'etaf-ncm-doctor

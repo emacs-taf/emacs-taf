@@ -107,6 +107,10 @@
 ;; The countdown keeps its values, so mounting the session again continues from
 ;; where it stopped.  A host that keeps a session alive after hiding its
 ;; surface calls this when the session must not keep counting.
+;;
+;; Variable: etaf-pomodoro-theme
+;; Unified per-application theme configuration (`inherit' by default, following
+;; `etaf-ui-theme-family' and `etaf-ui-theme-appearance').
 
 ;;; Code:
 
@@ -157,6 +161,7 @@ A positive whole number of minutes, 25 by default."
     :title "≡ 番茄钟"
     :icon "P"
     :category 'productivity
+    :theme 'inherit
     :feature 'etaf-pomodoro
     :open 'etaf-pomodoro-open
     :hosts '(buffer desktop panel)

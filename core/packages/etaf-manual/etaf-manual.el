@@ -27,6 +27,11 @@
 ;; Variable: etaf-manual-language
 ;; Language code of the manual read by default: "en" or "zh-CN".
 ;;
+;; Variable: etaf-manual-theme
+;; Unified per-application theme configuration (`document' by default; accepts
+;; `inherit', `auto', `light', `dark', `sepia', `native', any registered
+;; `etaf-ui' dual-theme family, or `(:family FAMILY :appearance APPEARANCE)').
+;;
 ;; Function: etaf-manual-book (&optional language)
 ;;;###autoload (autoload 'etaf-manual-book "etaf-manual" nil nil)
 ;; Return the manual in LANGUAGE (default `etaf-manual-language') as a plist.
@@ -331,6 +336,7 @@
     :icon "?"
     :category 'reading
     :feature 'etaf-manual
+    :theme 'document
     :open 'etaf-manual-open
     :hosts '(buffer desktop panel)
     :session (list :create (lambda ()

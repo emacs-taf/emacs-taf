@@ -170,7 +170,7 @@ signalling: losing a preference must not interrupt the reading."
       (let ((file (or (plist-get app :settings-file) etaf-weread-settings-file)))
         (make-directory (file-name-directory (expand-file-name file)) t)
         (with-temp-file file
-          (prin1 (list :theme etaf-weread-theme-mode)
+          (prin1 (list :theme etaf-weread-theme)
                  (current-buffer))))
     (error
      (etaf-weread--write app :message
@@ -193,8 +193,8 @@ other Lisp callers."
                        (etaf-weread-make-client))))
          (settings (etaf-weread--settings-read)))
     (when (memq (plist-get settings :theme) '(dark light sepia))
-      (setq etaf-weread-theme-mode (plist-get settings :theme))
-      (etaf-set-value etaf-weread--theme-mode etaf-weread-theme-mode))
+      (etaf-ui-set-app-theme 'etaf-weread (plist-get settings :theme))
+      (etaf-set-value etaf-weread--theme-mode etaf-weread-theme))
     (list :client client
           :buffer nil
           :settings-file etaf-weread-settings-file
@@ -470,8 +470,10 @@ The order is `dark', `light' then `sepia'; from `auto' it pins the light or
 dark palette opposite the appearance it resolves to.  The choice is stored in
 `etaf-weread-settings-file' so the next session starts with it."
   (let* ((order '(dark light sepia))
-         (mode (or (cadr (memq (etaf-weread--current-mode) order)) 'dark)))
-    (setq etaf-weread-theme-mode mode)
+         (cur (let ((m (etaf-value etaf-weread--theme-mode)))
+                (if (eq m 'auto) (etaf-appearance) m)))
+         (mode (or (cadr (memq cur order)) 'dark)))
+    (etaf-ui-set-app-theme 'etaf-weread mode)
     (etaf-set-value etaf-weread--theme-mode mode)
     (etaf-weread--write app :theme (etaf-weread-theme-defaults mode))
     (etaf-weread--settings-write app)

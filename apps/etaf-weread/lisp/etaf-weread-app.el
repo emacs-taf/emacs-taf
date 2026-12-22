@@ -658,6 +658,7 @@ palette background."
          (buffer
           (etaf-app-open
            etaf-weread-buffer-name (etaf-weread-view model)
+           :app 'etaf-weread
            :state model
            :background (lambda () (plist-get (etaf-weread--read model :theme) :ui-bg))
            :on-fit (lambda (window)

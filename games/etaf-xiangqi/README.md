@@ -105,8 +105,8 @@ Red (bottom) moves first. `etaf-xiangqi-opponent` chooses who plays which side
 in new matches: `computer-black` (the default, with the human on red),
 `computer-red`, or `hot-seat`; `etaf-xiangqi-level` selects `easy`, `normal`
 (the default) or `hard`. Both are switchable at runtime from the opponent
-dialog. `etaf-xiangqi-appearance` selects the initial palette: `auto`, the
-default, follows the frame's background mode. Short windows remove vertical
+dialog. `etaf-xiangqi-theme` selects the theme (`paper` Warm Paper / Espresso by default;
+`inherit` follows global `etaf-ui-theme-family`). Short windows remove vertical
 gaps and keep the board scrolled rather than stretched, and closing makes no
 implicit save.
 

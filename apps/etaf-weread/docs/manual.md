@@ -116,7 +116,7 @@ account and the bundled backend owns the login.
 
 ## Theming
 
-`etaf-weread-theme-mode` seeds the mode a new Emacs session starts with; the
+`etaf-weread-theme` seeds the theme a new Emacs session starts with; the
 live mode is one reactive cell that selects the `dark`, `light` or `sepia`
 palette, and `auto` follows the appearance its host provides.  `T` writes that
 cell, and so does the title-bar switch of a panel framing the reader: the

@@ -88,7 +88,7 @@
     (&key label icon active accent-color soft width help on-press ref mode)
   "De-boxed Watch control with zero-jitter invariant geometry and strict hover."
   :render
-  (let* ((m (or mode etaf-youtube-theme-mode))
+  (let* ((m (or mode etaf-youtube-theme))
          (fg (cond (active (etaf-youtube-color :accent m))
                    (accent-color accent-color)
                    (t (etaf-youtube-color :muted m))))
@@ -1425,7 +1425,7 @@
 (etaf-define-component etaf-youtube--pip-view (&key model)
   "Adaptive floating Picture-in-Picture player for YouTube."
   :render
-  (let* ((mode (or (etaf-value (plist-get model :theme-mode)) etaf-youtube-theme-mode))
+  (let* ((mode (or (etaf-value (plist-get model :theme-mode)) etaf-youtube-theme))
          (bounds (or (etaf-pip-bounds etaf-youtube--pip-id)
                      '(:width-px 464 :height-px 288 :cols 58 :rows 18 :cell-w 8 :cell-h 16)))
          (px-w (plist-get bounds :width-px))

@@ -155,7 +155,7 @@
       (step "watch-theater-off" (lambda () (etaf-bili-watch-toggle-theater))
             (lambda () (and (in-watch) (string-match-p "选集" (etaf-bili-gui--text)))))
       (step "watch-wide-light" (lambda () (etaf-bili-toggle-theme))
-            (lambda () (and (in-watch) (eq etaf-bili-theme-mode 'light))) t)
+            (lambda () (and (in-watch) (eq etaf-bili-theme 'light))) t)
       (step "watch-narrow" (lambda () (resize 84 32))
             (lambda () (and (near-width 84) (in-watch)
                             (string-match-p "侧栏 (i)" (etaf-bili-gui--text))
@@ -172,14 +172,14 @@
             (lambda () (and (near-width 150) (ready))) t)
       (step "gallery-light-wide" #'ignore (lambda () (layout 150)) t)
       (step "gallery-dark-wide" (lambda () (etaf-bili-toggle-theme))
-            (lambda () (and (eq etaf-bili-theme-mode 'dark) (layout 150))) t)
+            (lambda () (and (eq etaf-bili-theme 'dark) (layout 150))) t)
       (unwind-protect
           (etaf-gui-verifier-run
            (etaf-gui-verifier-scenario-create
             :name "bili-gallery-and-watch"
             :claim "Real covers, live decoded video frames, mode-line preservation, Watch View split/theater/quality/narrow/short layouts and both palettes"
             :initialize (lambda (context)
-                          (setq etaf-bili-theme-mode 'dark)
+                          (setq etaf-bili-theme 'dark)
                           (resize 150 42)
                           (setf (etaf-gui-verifier-context-target-buffer context) (etaf-bili-open)))
             :actions (nreverse actions)

@@ -351,11 +351,9 @@
 ;; Function: etaf-telega-sender-color (name)
 ;; Return the active palette's stable accent color for sender NAME.
 ;; Variable: etaf-telega-theme
-;; Appearance a new client starts with: `auto' follows the frame, or the host
-;; that frames the client, `dark' and `light' pin a maintained palette, and
-;; `native' derives every color from the current Emacs theme.  An open client
-;; keeps the live mode cell that `T' and a panel's title-bar switch both write;
-;; this option only seeds it.
+;; Unified per-application theme configuration (`telegram' Sky Day / Night by
+;; default; accepts `inherit', `auto', `dark', `light', `native', any `etaf-ui'
+;; dual-theme family, or `(:family ... :appearance ...)').
 ;; Variable: etaf-telega-buffer-name
 ;; Buffer name of the mounted client.
 ;; Variable: etaf-telega-split-columns
@@ -611,6 +609,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :title "Telegram"
     :description "Telegram 客户端（复用 Telega 的 TDLib 后端）"
     :icon "G"
+    :theme 'telegram
     :category 'communication
     :feature 'etaf-telega
     :open 'etaf-telega-open

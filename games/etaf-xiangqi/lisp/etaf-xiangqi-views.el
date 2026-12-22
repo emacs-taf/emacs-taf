@@ -8,7 +8,6 @@
 (require 'etaf-xiangqi-presentation)
 (require 'etaf-xiangqi-board)
 (declare-function etaf-xiangqi-close "etaf-xiangqi" (&optional instance))
-(defvar etaf-xiangqi-appearance)
 (defvar etaf-xiangqi-opponent)
 (defvar etaf-xiangqi-level)
 
@@ -70,11 +69,21 @@
       :variant 'muted)))
 
 (etaf-define-component etaf-xiangqi--app (&key session)
-  :bindings ((appearance-override (etaf-ref (unless (eq etaf-xiangqi-appearance 'auto)
-                                              etaf-xiangqi-appearance)))
-             (appearance (etaf-appearance-mode appearance-override))
-             (theme (etaf-computed (lambda () (if (eq (etaf-value appearance) 'dark)
-                                                 etaf-xiangqi--dark-theme etaf-xiangqi--light-theme)) :test #'equal))
+  :bindings ((appearance-override (etaf-ref nil))
+             (appearance
+              (etaf-computed
+               (lambda ()
+                 (if (plist-get (etaf-ui-dual-theme-palette
+                                 :app 'etaf-xiangqi
+                                 :appearance (etaf-value appearance-override))
+                                :dark-p)
+                     'dark
+                   'light))))
+             (theme (etaf-computed
+                     (lambda ()
+                       (etaf-xiangqi--theme-tokens
+                        (if (eq (etaf-value appearance) 'dark) 'dark 'light)))
+                     :test #'equal))
              (metrics (etaf-xiangqi--board-metrics))
              (observation (etaf-computed (lambda () (etaf-gamekit-view session)) :test #'equal))
              (presentation (etaf-xiangqi--presentation-create session (plist-get metrics :graphic)))

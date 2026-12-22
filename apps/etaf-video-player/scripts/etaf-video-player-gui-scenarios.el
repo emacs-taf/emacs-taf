@@ -119,9 +119,9 @@ object width is the whole rule rather than the track."
             (lambda () (and (eq 'image (state :mode))
                             (eq 'image (state :render-mode)))))
       (step "light-theme" (lambda () (execute-kbd-macro (kbd "T")))
-            (lambda () (eq etaf-video-player-theme-mode 'light)) t)
+            (lambda () (eq etaf-video-player-theme 'light)) t)
       (step "dark-theme" (lambda () (execute-kbd-macro (kbd "T")))
-            (lambda () (eq etaf-video-player-theme-mode 'dark)) t)
+            (lambda () (eq etaf-video-player-theme 'dark)) t)
       (etaf-gui-verifier-run
        (etaf-gui-verifier-scenario-create
         :name "video-player-controls" :claim "Real media, native control activation, seek/volume drag and stable canvas"

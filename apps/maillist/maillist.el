@@ -402,6 +402,11 @@
 ;;
 ;; Variable: maillist-smtp-stream-type
 ;; Transport of the SMTP connection: `ssl', `starttls' or nil.
+;;
+;; Variable: maillist-theme
+;; Unified per-application theme configuration (`native' by default; accepts
+;; `inherit', `auto', `dark', `light', `native', any registered `etaf-ui'
+;; dual-theme family, or `(:family FAMILY :appearance APPEARANCE)').
 
 ;;; Code:
 
@@ -440,6 +445,7 @@
     :title "邮件列表"
     :icon "@"
     :category 'communication
+    :theme 'native
     :feature 'maillist
     :open 'maillist-open
     :hosts '(buffer)))

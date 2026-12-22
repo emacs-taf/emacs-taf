@@ -4,22 +4,28 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-doc)
+
+(etaf-ui-define-app-theme etaf-md
+  :default 'auto
+  :group 'etaf-md
+  :title "Markdown 文档")
 
 (defun etaf-md--hex-color (color)
   "Return COLOR as #rrggbb, or COLOR unchanged when it does not resolve."
-  (cond ((and (stringp color) (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" color)) color)
-        ((when-let* ((e (and (stringp color) (assoc-string color color-name-rgb-alist t))))
-           (apply #'format "#%02x%02x%02x" (mapcar (lambda (v) (ash v -8)) (cl-subseq (cdr e) 0 3)))))
-        (t color)))
+  (etaf-doc-theme-hex-color color))
 
 (defun etaf-md--mix-color (base overlay weight)
   "Return BASE mixed toward OVERLAY by WEIGHT (0 to 1) as #rrggbb."
-  (etaf-ui-color-mix (etaf-md--hex-color base) (etaf-md--hex-color overlay) weight))
+  (etaf-doc-theme-mix-color base overlay weight))
 
 (defun etaf-md--alist (p heading)
-  "Convert host-theme palette P and HEADING into an `etaf-md' palette alist."
-  (let ((bg (plist-get p :surface-0)) (ink (plist-get p :ink-1)) (bdr (plist-get p :border)))
-    (append (list (cons :heading heading) (cons :heading-rule bdr)
+  "Convert dual/host-theme palette P and HEADING into an `etaf-md' alist."
+  (let ((bg (plist-get p :surface-0))
+        (ink (plist-get p :ink-1))
+        (bdr (plist-get p :border)))
+    (append (list (cons :heading heading)
+                  (cons :heading-rule bdr)
                   (cons :quote-bar (etaf-ui-color-mix bg ink 0.22))
                   (cons :quote-bg (etaf-ui-color-mix bg ink 0.028))
                   (cons :table-header (etaf-ui-color-mix bg ink 0.08))
@@ -27,23 +33,33 @@
             (cl-loop for (k v) on p by #'cddr collect (cons k v)))))
 
 (defconst etaf-md-themes
-  (mapcar (lambda (s) (cons (car s) (etaf-md--alist (apply #'etaf-ui-host-theme-palette :curated t :aliases t (cdr s))
-                                                    (plist-get (cdr s) :fg))))
-          '((dark  :mode dark  :bg "#191a1c" :fg "#e6edf3" :ink-2 "#9198a1" :ink-3 "#6e7681" :accent "#4493f8"
-                   :accent-soft "#152c4d" :border "#303338" :surface-1 "#212328" :sunken "#121316" :surface-2 "#282b31")
-            (light :mode light :bg "#ffffff" :fg "#1f2328" :ink-2 "#59636e" :ink-3 "#818b98" :accent "#0969da"
-                   :accent-soft "#ddf4ff" :border "#d1d9e0" :surface-1 "#f6f8fa" :sunken "#eaeef2" :surface-2 "#e6ebf1")
-            (sepia :mode light :bg "#f5ecd9" :fg "#3b3024" :ink-2 "#7a6a53" :ink-3 "#9a8a72" :accent "#b3541e"
-                   :accent-soft "#efddc4" :border "#d8c9ab" :surface-1 "#fbf5e8" :sunken "#e6d8bc" :surface-2 "#e9dcc2"
-                   :ok "#3f6212" :warn "#92400e" :danger "#9f1239" :important "#6d28d9")))
+  (list
+   (cons 'dark
+         (etaf-md--alist
+          (etaf-ui-dual-theme-palette :family 'document :appearance 'dark)
+          "#e6edf3"))
+   (cons 'light
+         (etaf-md--alist
+          (etaf-ui-dual-theme-palette :family 'document :appearance 'light)
+          "#1f2328"))
+   (cons 'sepia
+         (etaf-md--alist
+          (etaf-ui-host-theme-palette
+           :curated t :aliases t :mode 'light
+           :bg "#f5ecd9" :fg "#3b3024" :ink-2 "#7a6a53" :ink-3 "#9a8a72"
+           :accent "#b3541e" :accent-soft "#efddc4" :border "#d8c9ab"
+           :surface-1 "#fbf5e8" :sunken "#e6d8bc" :surface-2 "#e9dcc2"
+           :ok "#3f6212" :warn "#92400e" :danger "#9f1239" :important "#6d28d9")
+          "#3b3024")))
   "Color palettes of the markdown previewer.")
 
-(defconst etaf-md--surface-modes '((light . "亮") (auto . "随") (dark . "暗") (sepia . "纸")) "Host switch modes.")
-(defcustom etaf-md-theme 'auto "Initial palette of `etaf-md-create'."
-  :type '(choice (const :tag "Follow the Emacs theme" auto) (const :tag "Dark page" dark)
-                 (const :tag "Light page" light) (const :tag "Sepia page" sepia)) :group 'etaf-md)
+(defconst etaf-md--surface-modes
+  '((light . "亮") (auto . "随") (dark . "暗") (sepia . "纸"))
+  "Host switch modes.")
 
-(defun etaf-md-auto-theme () "Return the palette matching the host appearance." (etaf-appearance))
+(defun etaf-md-auto-theme ()
+  "Return the palette matching the host appearance."
+  (etaf-appearance))
 
 (defun etaf-md--palette-from-faces (&optional frame)
   "Return a palette derived from FRAME's own faces via `etaf-ui-host-theme'."
@@ -54,14 +70,46 @@
                    (unless raw-bg (list :bg "#ffffff"))))
          (raw-h (let ((v (ignore-errors (face-attribute 'outline-1 :foreground frame t))))
                   (and (stringp v) (not (string-prefix-p "unspecified" v)) v))))
-    (etaf-md--alist p (if (and raw-h (>= (etaf-ui-color-contrast raw-h (plist-get p :ink-1)) 1.35))
-                          raw-h (etaf-md--mix-color (plist-get p :accent) (plist-get p :surface-0) 0.35)))))
+    (etaf-md--alist
+     p (if (and raw-h (>= (etaf-ui-color-contrast raw-h (plist-get p :ink-1)) 1.35))
+           raw-h
+         (etaf-md--mix-color (plist-get p :accent) (plist-get p :surface-0) 0.35)))))
+
+(defun etaf-md--resolve-palette (theme &optional frame)
+  "Resolve `etaf-md' palette alist for THEME and optional FRAME."
+  (let ((app-val (and (boundp 'etaf-md-theme) etaf-md-theme)))
+    (cond
+     ((listp theme) theme)
+     ((eq theme 'native) (etaf-md--palette-from-faces frame))
+     ((eq theme 'inherit)
+      (let ((p (etaf-ui-dual-theme-palette :app 'etaf-md :frame frame)))
+        (etaf-md--alist p (plist-get p :ink-1))))
+     ((eq theme 'auto)
+      (if (and app-val (not (memq app-val '(auto dark light sepia native))))
+          (let ((p (etaf-ui-dual-theme-palette :app 'etaf-md :frame frame)))
+            (etaf-md--alist p (plist-get p :ink-1)))
+        (etaf-md--palette-from-faces frame)))
+     ((assq theme etaf-md-themes)
+      (if (and app-val
+               (not (memq app-val '(auto inherit document dark light sepia native)))
+               (memq theme '(dark light)))
+          (let ((p (etaf-ui-dual-theme-palette
+                    :app 'etaf-md :appearance theme :frame frame)))
+            (etaf-md--alist p (plist-get p :ink-1)))
+        (cdr (assq theme etaf-md-themes))))
+     ((assq theme (etaf-ui-theme-families))
+      (let ((p (etaf-ui-dual-theme-palette :family theme :frame frame)))
+        (etaf-md--alist p (plist-get p :ink-1))))
+     (t
+      (signal 'etaf-md-error
+              (list (format "Unknown markdown preview theme: %S" theme)))))))
 
 (defun etaf-md-color (key theme)
   "Return THEME's color for semantic KEY, signaling `etaf-md-error' if unknown."
-  (let ((pal (or (cdr (assq theme etaf-md-themes))
-                 (signal 'etaf-md-error (list (format "Unknown markdown preview theme: %S" theme))))))
-    (or (cdr (assq key pal)) (signal 'etaf-md-error (list (format "Unknown markdown preview color: %S" key))))))
+  (let ((pal (etaf-md--resolve-palette theme)))
+    (or (cdr (assq key pal))
+        (signal 'etaf-md-error
+                (list (format "Unknown markdown preview color: %S" key))))))
 
 (defun etaf-md--cell-metrics ()
   "Return (CHAR-WIDTH . LINE-HEIGHT) in pixels of the page's own text."
@@ -76,8 +124,7 @@
 (defun etaf-md-theme-tokens (theme &optional palette)
   "Return the ETAF UI token plist for palette THEME or face PALETTE."
   (etaf-ui-host-theme-tokens
-   :palette (or palette (cdr (assq theme etaf-md-themes))
-                (signal 'etaf-md-error (list (format "Unknown markdown preview theme: %S" theme))))))
+   :palette (or palette (etaf-md--resolve-palette theme))))
 
 (provide 'etaf-md-theme)
 ;;; etaf-md-theme.el ends here

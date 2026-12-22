@@ -275,8 +275,10 @@
 ;; Variable: etaf-video-player-history-file
 ;; Database file holding saved playback positions and timestamp bookmarks.
 ;;
-;; Variable: etaf-video-player-theme-mode
-;; New-player appearance: `dark' (Obsidian Cinema) or `light' (Alabaster Studio).
+;; Variable: etaf-video-player-theme
+;; Unified per-application theme configuration (`(:family cinema :appearance dark)'
+;; Cinema Obsidian by default; accepts `inherit', `auto', `dark', `light',
+;; `native', any `etaf-ui' dual-theme family, or `(:family ... :appearance ...)').
 ;;
 ;; Variable: etaf-video-player-render-mode
 ;; Render mode of new players: `image' (default), `ascii' or `color'.
@@ -354,6 +356,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :title "视频播放器"
     :icon "V"
     :category 'media
+    :theme '(:family cinema :appearance dark)
     :feature 'etaf-video-player
     :open 'etaf-video-player-open
     :doctor 'etaf-video-player-doctor

@@ -104,7 +104,7 @@ restored after success or failure.  Confirmations are answered with y under
             :name "iron-tide" :claim "Stage select, battle, editor, dialogs, dual themes and resize"
             :initialize
             (lambda (context)
-              (let ((etaf-tanks-appearance 'light)) (setq session (etaf-tanks-open)))
+              (let ((etaf-tanks-theme 'light)) (setq session (etaf-tanks-open)))
               (setq runtime (etaf-runtime-for-buffer (etaf-gamekit-buffer session)))
               (etaf-gui-verifier-context-select-buffer context (etaf-gamekit-buffer session))
               (message nil))

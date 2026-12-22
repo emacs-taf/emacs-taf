@@ -494,7 +494,7 @@ The mode cell is the player's one appearance state: `T' writes the same cell
 switches, the player and the panel around it repaint together."
   (let* ((model (etaf-ncm--current-model))
          (mode (if (eq (etaf-ncm--effective-mode) 'dark) 'light 'dark)))
-    (setq etaf-ncm-theme-mode mode)
+    (etaf-ui-set-app-theme 'etaf-ncm mode)
     (etaf-set-value etaf-ncm--theme-mode mode)
     (etaf-ncm--write model :theme (etaf-ncm-theme-defaults mode))
     (etaf-ncm--write model :message
@@ -1270,6 +1270,7 @@ the backend.  A caller-provided MODEL keeps its library, queue and selection."
          ;; passes no geometry of its own.
          (buffer (etaf-app-open
                   etaf-ncm-buffer-name (etaf-ncm-view model)
+                  :app 'etaf-ncm
                   :state model
                   :renderer etaf-ncm-renderer
                   ;; The mode line stays: it is where a reader looks for the

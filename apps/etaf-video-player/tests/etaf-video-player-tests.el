@@ -701,7 +701,7 @@ position the way `q' does."
   (etaf-video-player-tests--cleanup)
   (let ((log (etaf-video-player-tests--log))
         (directory (make-temp-file "etaf-video-player-close-" t))
-        (etaf-video-player-theme-mode 'dark)
+        (etaf-video-player-theme 'dark)
         (canvas (lambda (buffer)
                   (with-current-buffer buffer
                     (plist-get (car (last (alist-get 'default face-remapping-alist)))
@@ -722,7 +722,7 @@ position the way `q' does."
                (should (equal (funcall canvas buffer) "#111216"))
                (with-current-buffer buffer
                  (execute-kbd-macro (kbd "T")))
-               (should (eq etaf-video-player-theme-mode 'light))
+               (should (eq etaf-video-player-theme 'light))
                (should (equal (funcall canvas buffer) "#F7F8FA"))
                (with-current-buffer buffer
                  (execute-kbd-macro (kbd "SPC"))
@@ -742,7 +742,7 @@ The player paints its own buffer canvas and buffer-local fringe in its
 palette so split windows and other buffers in the frame keep their theme."
   (etaf-video-player-tests--cleanup)
   (let* ((log (etaf-video-player-tests--log))
-         (etaf-video-player-theme-mode 'dark)
+         (etaf-video-player-theme 'dark)
          (frame (selected-frame))
          (original (frame-parameter frame 'background-color)))
     (unwind-protect

@@ -185,7 +185,7 @@ app at it:
 `M-x etaf-ncm-open` mounts the player in the selected window; `q` / `M-x
 etaf-ncm-close` closes the window and keeps the backend playing, while `Q` /
 `M-x etaf-ncm-quit` stops the backend player and closes.  Exiting Emacs stops
-a player the app started.  `etaf-ncm-theme-mode` (`auto` by default, `dark` or `light`) selects
+a player the app started.  `etaf-ncm-theme` (`ncm` by default, `inherit`, any `etaf-ui` family, `dark` or `light`) selects
 the palette, and `etaf-ncm-refresh` (or `g` in the player) reloads the
 library, playback truth, queue and account. `?` opens searchable keyboard
 help in the player buffer without splitting the window or changing playback.

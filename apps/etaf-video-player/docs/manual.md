@@ -103,7 +103,7 @@ Every playback control signals `user-error` outside a player buffer or while on 
 | `etaf-video-player-device-pixel-ratio` | image device pixel ratio; nil derives it from the frame |
 | `etaf-video-player-grid-presets` | character to canvas width, used by `M-1`–`M-4` |
 | `etaf-video-player-display-fps` | presentation cap for new players, default 24 |
-| `etaf-video-player-theme-mode` | `dark` (default, Obsidian Cinema) or `light` (Alabaster Studio); `T` switches live |
+| `etaf-video-player-theme` | `(:family cinema :appearance dark)` (default, Cinema Obsidian), `light`, `inherit` or any `etaf-ui` theme family; `T` switches live |
 | `etaf-video-player-subtitle-extensions` | file suffixes probed beside a local video |
 | `etaf-video-player-history-file` | SQLite database for watch history and bookmarks; nil uses user Emacs directory |
 | `etaf-video-engine` | backend selector: `auto` (default, prefers `libmpv`), `mpv` or `ffmpeg` (`etaf-media`) |

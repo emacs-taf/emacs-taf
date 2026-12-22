@@ -146,7 +146,7 @@ PARSER defaults to the `ebook-parse' backend; THEME defaults to
                   :note-window-config nil
                   :pane (etaf-ref nil :name 'etaf-reader-pane)
                   :search (etaf-ref nil :name 'etaf-reader-search)
-                  :theme (etaf-ref (or theme etaf-reader-theme)
+                  :theme (etaf-ref (or theme (etaf-reader-initial-mode))
                                    :name 'etaf-reader-theme)
                   :save-timer nil
                   :reading-start (float-time))))

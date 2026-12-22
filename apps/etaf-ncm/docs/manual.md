@@ -356,7 +356,7 @@ and shown with the line of the elapsed position emphasized. When the backend has
 a translation for the song, each line shows its translation next to it. The
 panel switches to the queue with `i`.
 
-The palette has a dark and a light variant. `etaf-ncm-theme-mode` seeds the
+The palette has a dark and a light variant. `etaf-ncm-theme` seeds the
 mode a new Emacs session starts with; the live mode is one reactive cell, and
 `etaf-ncm-color` resolves single colours from it while
 `etaf-ncm-theme-defaults` publishes the `:ui-*` tokens the mounted player hands

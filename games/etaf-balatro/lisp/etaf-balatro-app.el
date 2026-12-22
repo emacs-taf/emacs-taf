@@ -175,6 +175,7 @@ created by `etaf-balatro-new-run'.  Returns the mounted buffer."
                            (etaf-value (plist-get sess :appearance)))
                           :balatro-fg))))
     (etaf-app-open etaf-balatro--buffer-name view
+                   :app 'etaf-balatro
                    :state sess
                    :background bg
                    :foreground fg

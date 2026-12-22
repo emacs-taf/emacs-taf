@@ -221,9 +221,9 @@
 ;; Jump to the next search match, or the previous one when BACKWARD is non-nil.
 ;;
 ;; Variable: etaf-reader-theme
-;; Appearance of a new reader session: `dark', `light' or `sepia'.  The
-;; running choice is the session's mode cell, which the reader's own switch
-;; and a panel's title-bar switch both write; the option only seeds it.
+;; Unified per-application theme configuration (`bookshop' Ivory / Onyx by
+;; default; accepts `inherit', `dark', `light', `sepia', `auto', any `etaf-ui'
+;; dual-theme family, or `(:family ... :appearance ...)').
 ;;
 ;; Variable: etaf-reader-library-directories
 ;; Directories scanned for local ebooks by the shelf scan.
@@ -280,6 +280,7 @@
     :title "电子书阅读器"
     :icon "R"
     :category 'reading
+    :theme 'bookshop
     :feature 'etaf-reader
     :open 'etaf-reader-open
     :file-extensions '("epub" "txt" "fb2" "pdf")

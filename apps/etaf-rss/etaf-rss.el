@@ -296,7 +296,7 @@
 ;;
 ;; Function: etaf-rss-color (key &optional mode)
 ;; Return the palette color named KEY, optionally reading MODE instead of
-;; `etaf-rss-theme-mode'.
+;; `etaf-rss-theme'.
 ;; KEY is one of `:bg', `:panel', `:panel2', `:panel3', `:line',
 ;; `:line-soft', `:ink', `:muted', `:dim', `:accent', `:accent-soft',
 ;; `:gold', `:ok', `:warn', `:danger', `:danger-bg', `:info', `:selected',
@@ -417,10 +417,10 @@
 ;; Variable: etaf-rss-user-agent
 ;; User-Agent header sent with every feed request.
 ;;
-;; Variable: etaf-rss-theme-mode
-;; Appearance a new reader starts with: `dark' (default) or `light'.  The
-;; running choice is one live mode cell that `T' and a panel's title-bar
-;; switch both write; `etaf-rss-color' and `etaf-rss-theme-defaults' read it,
+;; Variable: etaf-rss-theme
+;; Unified per-application theme configuration (`dark' Editorial Amber by
+;; default; accepts `inherit', `auto', `dark', `light', `native', any
+;; registered `etaf-ui' dual-theme family, or `(:family ... :appearance ...)').
 ;; so every painted surface takes the new palette at once.  This option only
 ;; seeds that cell.
 ;;
@@ -503,6 +503,7 @@
     :title "RSS 阅读"
     :icon "R"
     :category 'reading
+    :theme 'amber
     :feature 'etaf-rss
     :open 'etaf-rss-open
     :hosts '(buffer desktop panel)

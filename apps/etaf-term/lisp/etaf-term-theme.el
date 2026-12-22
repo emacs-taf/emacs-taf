@@ -22,6 +22,11 @@
   :group 'applications
   :prefix "etaf-term-")
 
+(etaf-ui-define-app-theme etaf-term
+  :default 'tokyo-night
+  :group 'etaf-term
+  :title "终端")
+
 (defcustom etaf-term-ansi-palette-dark
   ["#282C34" "#E97067" "#4DB759" "#D29922"
    "#58A6FF" "#A883EB" "#56D4DD" "#CDD6DF"
@@ -114,15 +119,15 @@
 
 (defun etaf-term--palette (&optional appearance)
   "Return semantic theme plist for APPEARANCE (`auto', `dark', or `light')."
-  (let* ((mode (if (memq appearance '(dark light)) appearance (etaf-appearance)))
-         (def-bg (face-background 'default nil t))
-         (def-fg (face-foreground 'default nil t))
-         (cache-key (list mode def-bg def-fg)))
+  (let* ((base (etaf-ui-dual-theme-palette
+                :app 'etaf-term
+                :appearance (and (memq appearance '(dark light)) appearance)))
+         (mode (if (plist-get base :dark-p) 'dark 'light))
+         (cache-key base))
     (if (and etaf-term--palette-cache
-             (equal (car etaf-term--palette-cache) cache-key))
+             (eq (car etaf-term--palette-cache) cache-key))
         (cdr etaf-term--palette-cache)
-      (let* ((base (etaf-ui-host-theme-palette :mode mode))
-             (dark-p (plist-get base :dark-p))
+      (let* ((dark-p (plist-get base :dark-p))
              (ansi (if dark-p etaf-term-ansi-palette-dark etaf-term-ansi-palette-light))
              (term-bg (plist-get base :sunken))
              (accent (plist-get base :accent))
@@ -143,8 +148,10 @@
 
 (defun etaf-term--theme-tokens (&optional appearance)
   "Return catalog `etaf-ui' Theme token plist for APPEARANCE."
-  (let ((mode (if (memq appearance '(dark light)) appearance (etaf-appearance))))
-    (etaf-ui-host-theme-tokens :mode mode)))
+  (let ((base (etaf-ui-dual-theme-palette
+               :app 'etaf-term
+               :appearance (and (memq appearance '(dark light)) appearance))))
+    (etaf-ui-host-theme-tokens :palette base)))
 
 (defun etaf-term--resolve-color (code ansi)
   "Resolve encoded color CODE via ANSI 16-color vector, or nil for default."

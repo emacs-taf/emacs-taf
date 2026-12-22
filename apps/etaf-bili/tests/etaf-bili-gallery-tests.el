@@ -119,7 +119,7 @@
 
 (ert-deftest etaf-bili-gallery-tests-theme-preserves-frame-and-query ()
   "Switching palettes changes only the application and preserves search input."
-  (let ((previous etaf-bili-theme-mode)
+  (let ((previous etaf-bili-theme)
         (background (frame-parameter nil 'background-color))
         (decoration (frame-parameter nil 'undecorated)))
     (unwind-protect
@@ -131,7 +131,7 @@
                 (text (buffer-substring-no-properties (point-min) (point-max))))
             (should (string-match-p "创作者" text))
             (let ((gallery (etaf-host-ref-size runtime 'bili-gallery))) (should gallery))))
-      (setq etaf-bili-theme-mode previous))))
+      (setq etaf-bili-theme previous))))
 
 (ert-deftest etaf-bili-gallery-tests-cover-cache-and-transfer-failure ()
   "Cover downloads return local files, reuse cache and clean failed transfers."

@@ -240,7 +240,9 @@ cache and STORE to the SQLite store.  The account check starts immediately;
          (mode (or (let ((text (ignore-errors
                                  (etaf-youtube-store-setting store "theme"))))
                      (and (stringp text) (memq (intern text) '(dark light)) (intern text)))
-                   etaf-youtube-theme-mode))
+                   (if (memq etaf-youtube-theme '(dark light))
+                       etaf-youtube-theme
+                     (cdr (etaf-ui-app-theme-spec 'etaf-youtube)))))
          (handle (make-symbol (symbol-name (or etaf-youtube-player-handle 'etaf-youtube-player))))
          (app (list
                :service service

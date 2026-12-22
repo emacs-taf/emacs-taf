@@ -1121,7 +1121,8 @@ choice is remembered by the service, and it seeds the next session, so the
 reader keeps it after a restart."
   (unless (memq mode '(dark light))
     (signal 'etaf-rss-error (list (format "未知外观：%S" mode))))
-  (setq etaf-rss-theme-mode mode)
+  (etaf-ui-set-app-theme 'etaf-rss mode)
+  (etaf-set-value etaf-rss--theme-mode mode)
   (etaf-rss--write app :theme-mode mode)
   (etaf-rss--write app :theme (etaf-rss-theme-defaults mode))
   (etaf-rss--call app (list :op :set-theme :theme (symbol-name mode)))

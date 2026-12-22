@@ -24,13 +24,13 @@
           (etaf-bili-client-factory
            (lambda () (lambda (_request callback) (funcall callback (list :ok rows)))))
           (buffer (etaf-bili-open))
-          (expected etaf-bili-theme-mode))
+          (expected etaf-bili-theme))
      (list :buffer buffer
            :invoke (lambda (_sample)
                      (setq expected (if (eq expected 'dark) 'light 'dark))
                      (with-current-buffer buffer (etaf-bili-toggle-theme)))
            :verify (lambda ()
-                     (and (eq expected etaf-bili-theme-mode)
+                     (and (eq expected etaf-bili-theme)
                           (buffer-live-p buffer)
                           (with-current-buffer buffer
                             (and (string-match-p "创作者"

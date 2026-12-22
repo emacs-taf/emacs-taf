@@ -59,7 +59,7 @@ On a wide frame the reading pane always shows the selected article: it loads aft
 | `etaf-rss-search-limit` | 200 | most rows one search returns |
 | `etaf-rss-save-delay` | 1.5 | seconds of quiet before the store is written |
 | `etaf-rss-user-agent` | `etaf-rss/…` | User-Agent sent with feed requests |
-| `etaf-rss-theme-mode` | `dark` | palette of new sessions |
+| `etaf-rss-theme` | `amber` | unified per-app theme (`amber`, `inherit`, family symbol, `dark`/`light`) |
 | `etaf-rss-reading-measure` | 58 | preferred reading column width |
 | `etaf-rss-wide-columns` | 118 | frame width of the three-column layout |
 | `etaf-rss-medium-columns` | 72 | frame width of the narrow sidebar layout |

@@ -70,10 +70,10 @@ A rejected operation displays its error and does not trigger a retry loop; a
 new match or a valid manual operation can clear it. A failed connection requires
 closing and reopening the match. Online multiplayer is not implemented.
 
-`etaf-xiangqi-appearance` selects the initial palette: `auto` (the default)
-follows the frame's background mode, or set `light`/`dark` before calling
-`etaf-xiangqi-open`. Switching the palette at runtime repaints the board and
-never resets the match.
+`etaf-xiangqi-theme` configures the application theme (`paper` Warm Paper /
+Espresso by default, or set `inherit`, `light`, `dark`, a theme family symbol,
+or `(:family ... :appearance ...)`).
+Switching the palette at runtime repaints the board and never resets the match.
 
 ## Following the computer's move
 

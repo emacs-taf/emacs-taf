@@ -326,8 +326,10 @@
 ;; Variable: etaf-bili-external-player
 ;; External video player executable launched by `etaf-bili-open-external' (default "mpv").
 ;;
-;; Variable: etaf-bili-theme-mode
-;; New-session appearance: `dark' (default) or `light'.
+;; Variable: etaf-bili-theme
+;; Unified per-application theme configuration (`bili' Bilibili Rose Day /
+;; Night by default; accepts `inherit', `auto', `dark', `light', `native', any
+;; registered `etaf-ui' dual-theme family, or `(:family ... :appearance ...)').
 ;;
 ;; Variable: etaf-bili-node-program
 ;; Node.js executable that runs the bundled account backend ("node" by default).
@@ -377,6 +379,7 @@
     :title "哔哩哔哩"
     :icon "B"
     :category 'media
+    :theme 'bili
     :feature 'etaf-bili
     :open 'etaf-bili-open
     :doctor 'etaf-bili-doctor

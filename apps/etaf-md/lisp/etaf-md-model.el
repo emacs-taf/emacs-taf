@@ -1205,7 +1205,7 @@ while keeping heading links active and body links underlined."
                       (etaf-md--document-flavor contents)
                       etaf-md-flavor))
          (requested (or theme etaf-md-theme))
-         (auto (eq requested 'auto))
+         (auto (memq requested '(auto native)))
          (palette (if auto (etaf-md-auto-theme) requested))
          ;; Every field exists before the first parse, because a published
          ;; block call refers to this session and later writes must stay in
@@ -1834,20 +1834,20 @@ with the new palette without destroying Component instances."
 
 (defun etaf-md-set-theme (session theme)
   "Show SESSION with palette THEME; return SESSION.
-THEME is `auto', `dark', `light' or `sepia'; anything else signals
-`etaf-md-error'.  Selecting a palette also paints its page
-background, while `auto' returns to the face-derived surfaces."
-  (unless (or (eq theme 'auto) (assq theme etaf-md-themes))
+THEME is `auto', `dark', `light', `sepia', or a registered `etaf-ui' family;
+anything else signals `etaf-md-error'."
+  (unless (etaf-doc-theme-valid-p theme)
     (signal 'etaf-md-error
             (list (format "Unknown markdown preview theme: %S" theme))))
-  (etaf-batch
-    (etaf-md--write session :theme-mode theme)
-    (etaf-md--write session :theme
-                             (if (eq theme 'auto)
-                                 (etaf-md-auto-theme)
-                               theme))
-    (etaf-md--write session :theme-source
-                             (if (eq theme 'auto) 'frame 'palette)))
+  (let ((face-p (memq theme '(auto native))))
+    (etaf-batch
+      (etaf-md--write session :theme-mode theme)
+      (etaf-md--write session :theme
+                      (if (eq theme 'auto)
+                          (etaf-md-auto-theme)
+                        theme))
+      (etaf-md--write session :theme-source
+                      (if face-p 'frame 'palette))))
   (etaf-md--republish session)
   session)
 
@@ -2270,10 +2270,10 @@ the frame showing them, so panels, tables and code blocks match the user's own
 theme.  A session that has not selected a palette explicitly uses the
 face-derived palette; a named palette returns its own color alist so the shared
 renderer never needs a theme name."
-  (if (eq (etaf-md--read session :theme-source) 'palette)
-      (cdr (assq (etaf-md--read session :theme) etaf-md-themes))
-    (etaf-md--palette-from-faces
-     (etaf-md--display-frame session))))
+  (let ((frame (etaf-md--display-frame session)))
+    (if (eq (etaf-md--read session :theme-source) 'palette)
+        (etaf-md--resolve-palette (etaf-md--read session :theme) frame)
+      (etaf-md--resolve-palette 'auto frame))))
 
 (defun etaf-md--frame-surface (frame)
   "Return FRAME's default foreground and background.

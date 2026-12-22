@@ -275,14 +275,10 @@
 ;; 0.3.  Browsing faster than this never requests a book that was only passed
 ;; over.
 ;;
-;; Variable: etaf-weread-theme-mode
-;; Palette a new Emacs session starts with: `dark' (default), `light' or
-;; `sepia'.  The live mode is one reactive cell; the reader's T key and a
-;; panel's title-bar switch write it, and `etaf-weread-color' and
-;; `etaf-weread-theme-defaults' read it, so the reader and a panel framing it
-;; share one appearance state.  The cell may also hold `auto', which follows
-;; the appearance the host provides; a panel's standard 亮/随/暗 switch writes
-;; that value, while `T' keeps cycling the reader's own three palettes.
+;; Variable: etaf-weread-theme
+;; Unified per-application theme configuration (`dark' by default; accepts
+;; `inherit', `auto', `dark', `light', `sepia', `native', any registered
+;; `etaf-ui' dual-theme family, or `(:family FAMILY :appearance APPEARANCE)').
 ;;
 ;; Variable: etaf-weread-settings-file
 ;; File that stores the chosen appearance between sessions, default
@@ -434,6 +430,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :title "微信读书"
     :icon "W"
     :category 'reading
+    :theme 'bookshop
     :feature 'etaf-weread
     :open 'etaf-weread-open
     :doctor 'etaf-weread-doctor

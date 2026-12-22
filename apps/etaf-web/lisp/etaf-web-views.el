@@ -82,20 +82,49 @@
         (etaf-web--hex-color val)
       fallback)))
 
+(etaf-ui-define-app-theme etaf-web
+  :default 'auto
+  :group 'etaf-web
+  :title "网页阅读")
+
+(defun etaf-web--dual-to-web-palette (p)
+  "Convert `etaf-ui-dual-theme-palette' P into `etaf-web' role plist."
+  (list :bg (plist-get p :surface-0)
+        :fg (plist-get p :ink-1)
+        :panel (plist-get p :surface-0)
+        :track (plist-get p :surface-2)
+        :border (plist-get p :border)
+        :muted (plist-get p :ink-2)
+        :dim (plist-get p :ink-3)
+        :accent (plist-get p :accent)
+        :accent-fg (plist-get p :accent-fg)
+        :accent-soft (plist-get p :accent-soft)
+        :success (plist-get p :ok)
+        :success-bg (plist-get p :ok-soft)
+        :success-border (plist-get p :ok-border)
+        :warning (plist-get p :warn)
+        :warning-bg (plist-get p :warn-soft)
+        :warning-border (plist-get p :warn-border)
+        :danger (plist-get p :danger)
+        :danger-bg (plist-get p :danger-soft)
+        :danger-border (plist-get p :danger-border)
+        :info (plist-get p :info)
+        :info-bg (plist-get p :info-soft)
+        :info-border (plist-get p :info-border)))
+
 (defun etaf-web--palette (mode)
-  "Return semantic color plist for theme MODE (`auto', `dark', `light', `sepia').
-In `auto' mode, colors are derived directly from the active Emacs theme's faces
-so the shell blends seamlessly with the user's frame background."
-  (let ((dark-p (eq (etaf-appearance) 'dark)))
+  "Return semantic color plist for theme MODE (`auto', `dark', `light', `sepia')."
+  (let* ((dark-p (eq (etaf-appearance) 'dark))
+         (app-val (and (boundp 'etaf-web-theme) etaf-web-theme))
+         (custom-fam-p (and app-val
+                            (not (memq app-val '(auto dark light sepia native))))))
     (pcase mode
+      ((and (or 'light 'dark) (guard custom-fam-p))
+       (etaf-web--dual-to-web-palette
+        (etaf-ui-dual-theme-palette :app 'etaf-web :appearance mode)))
       ('light
-       '(:bg "#ffffff" :fg "#1f2328" :panel "#ffffff" :track "#eef1f4"
-         :border "#d1d9e0" :muted "#59636e" :dim "#818b98"
-         :accent "#0969da" :accent-fg "#ffffff" :accent-soft "#ddf4ff"
-         :success "#1a7f37" :success-bg "#dafbe1" :success-border "#aceebb"
-         :warning "#9a6700" :warning-bg "#fff8c5" :warning-border "#d4a72c"
-         :danger "#d1242f" :danger-bg "#ffebe9" :danger-border "#d1242f"
-         :info "#0969da" :info-bg "#ddf4ff" :info-border "#54aeff"))
+       (etaf-web--dual-to-web-palette
+        (etaf-ui-dual-theme-palette :family 'document :appearance 'light)))
       ('sepia
        '(:bg "#f5ecd9" :fg "#3b3024" :panel "#f5ecd9" :track "#e9dcc2"
          :border "#d8c9ab" :muted "#7a6a53" :dim "#9a8a72"
@@ -105,13 +134,11 @@ so the shell blends seamlessly with the user's frame background."
          :danger "#9f1239" :danger-bg "#f5d6cf" :danger-border "#9f1239"
          :info "#b3541e" :info-bg "#efddc4" :info-border "#d49c74"))
       ('dark
-       '(:bg "#191a1c" :fg "#e6edf3" :panel "#191a1c" :track "#25272b"
-         :border "#303338" :muted "#9198a1" :dim "#6e7681"
-         :accent "#4493f8" :accent-fg "#ffffff" :accent-soft "#152c4d"
-         :success "#3fb950" :success-bg "#12261e" :success-border "#2ea043"
-         :warning "#d29922" :warning-bg "#272115" :warning-border "#d29922"
-         :danger "#f85149" :danger-bg "#2a1518" :danger-border "#f85149"
-         :info "#4493f8" :info-bg "#152c4d" :info-border "#4493f8"))
+       (etaf-web--dual-to-web-palette
+        (etaf-ui-dual-theme-palette :family 'document :appearance 'dark)))
+      ((guard custom-fam-p)
+       (etaf-web--dual-to-web-palette
+        (etaf-ui-dual-theme-palette :app 'etaf-web)))
       (_
        (let* ((bg (etaf-web--face-color 'default :background
                                         (if dark-p "#232b30" "#ffffff")))

@@ -3165,6 +3165,7 @@ the initial split width."
          (etaf-app-open
           name
           (etaf-view (etaf-md-app :session session :keys etaf-md-keys))
+          :app 'etaf-md
           :state session
           :mode-line t
           :on-fit (lambda (window)

@@ -833,6 +833,7 @@ Reuses the active buffer when already open."
                                    "etaf-term://local/")))))
              (buf (etaf-app-open
                    buf-name view
+                   :app 'etaf-term
                    :state wb
                    :cursor nil
                    :mode-line t
@@ -886,6 +887,7 @@ Reuses the active buffer when already open."
              (view (etaf-term-view wb t))
              (buf (etaf-app-open
                    etaf-term--popup-buffer-name view
+                   :app 'etaf-term
                    :state wb
                    :cursor nil
                    :mode-line t

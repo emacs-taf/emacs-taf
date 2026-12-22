@@ -157,10 +157,16 @@ A provided appearance ref repaints the same mounted surface when it switches."
                          appearance (etaf-pomodoro-create))))
       (unwind-protect
           (with-current-buffer buffer
-            (let ((light (etaf-pomodoro-tests--face-at "25:00" :foreground)))
-              (should (equal "#383A42" light))
+            (let ((light (etaf-pomodoro-tests--face-at "25:00" :foreground))
+                  (exp-light (plist-get (etaf-ui-dual-theme-palette
+                                         :app 'etaf-pomodoro :appearance 'light)
+                                        :ink-1))
+                  (exp-dark (plist-get (etaf-ui-dual-theme-palette
+                                        :app 'etaf-pomodoro :appearance 'dark)
+                                       :ink-1)))
+              (should (equal exp-light light))
               (etaf-set-value appearance 'dark)
-              (should (equal "#E9F0F4"
+              (should (equal exp-dark
                              (etaf-pomodoro-tests--face-at "25:00" :foreground)))))
         (kill-buffer buffer)))))
 

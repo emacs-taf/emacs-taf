@@ -52,7 +52,7 @@ otherwise reads the strip image displays placed inside `tanks-board'."
 
 (defun etaf-tanks-benchmark--fixture (mode operation)
   "Create one independent live battle for MODE and measured OPERATION."
-  (let* ((etaf-tanks-appearance 'light) (session (etaf-tanks-open))
+  (let* ((etaf-tanks-theme 'light) (session (etaf-tanks-open))
          (runtime (etaf-runtime-for-buffer (etaf-gamekit-buffer session)))
          (counter (list 0)) before expected fitted)
     (list

@@ -53,7 +53,7 @@ focus. Dispose the owned match and restore frame geometry even after failure."
             :name "xiangqi-board" :claim "Vector appearance and native input across both themes and viewport sizes"
             :initialize
             (lambda (context)
-              (let ((etaf-xiangqi-appearance 'light)
+              (let ((etaf-xiangqi-theme 'light)
                     (etaf-xiangqi-opponent 'hot-seat))
                 (setq session (etaf-xiangqi-open 11)))
               (setq runtime (etaf-runtime-for-buffer (etaf-gamekit-buffer session)))

@@ -108,6 +108,10 @@
 ;;;###autoload (autoload 'etaf-island-mode "etaf-island" nil t)
 ;; Global minor mode connecting `etaf-island' to `etaf-notify-functions',
 ;; `etaf-activity-change-functions' and optional Emacs native sensors.
+;;
+;; Variable: etaf-island-theme
+;; Unified per-application theme configuration (`inherit' by default, following
+;; `etaf-ui-theme-family' and `etaf-ui-theme-appearance').
 
 ;;; Code:
 
@@ -144,6 +148,7 @@
     :title "灵动岛"
     :icon "I"
     :category 'system
+    :theme 'inherit
     :feature 'etaf-island
     :open 'etaf-island-open
     :hosts '(buffer desktop)

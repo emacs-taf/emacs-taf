@@ -503,6 +503,7 @@ client opens the one it opened last."
          (buffer (etaf-app-open
                   maillist-buffer-name
                   (maillist--view session)
+                  :app 'maillist
                   :state (list :session session)
                   ;; Keep the user's original Emacs theme mode-line.
                   :mode-line t

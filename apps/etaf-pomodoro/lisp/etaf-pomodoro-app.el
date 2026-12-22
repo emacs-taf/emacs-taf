@@ -42,6 +42,7 @@ selected instead of creating a second one."
     (let* ((session (etaf-pomodoro-create :minutes minutes))
            (view (etaf-pomodoro-view session t))
            (buffer (etaf-app-open etaf-pomodoro--buffer-name view
+                                  :app 'etaf-pomodoro
                                   :state session
                                   :background #'etaf-pomodoro--surface-background
                                   :foreground #'etaf-pomodoro--surface-foreground

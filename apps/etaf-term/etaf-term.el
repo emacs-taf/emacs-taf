@@ -178,6 +178,11 @@
 ;; Function: etaf-term-search-history (&optional query limit)
 ;;;###autoload (autoload 'etaf-term-search-history "etaf-term" nil nil)
 ;; Search persisted `etaf-db' command history by substring QUERY up to LIMIT.
+;;
+;; Variable: etaf-term-theme
+;; Unified per-application theme configuration (`tokyo-night' Day / Storm by
+;; default; accepts `inherit', any `etaf-ui' family, `light'/`dark'/`auto',
+;; or `(:family ... :appearance ...)').
 
 ;;; Code:
 
@@ -221,6 +226,7 @@
     :title "终端"
     :icon ">_"
     :category 'system
+    :theme 'tokyo-night
     :feature 'etaf-term
     :open 'etaf-term-open
     :hosts '(buffer desktop panel)

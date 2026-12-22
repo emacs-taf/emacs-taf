@@ -141,6 +141,11 @@
 ;; Function: etaf-balatro-open (&optional seed)
 ;;;###autoload (autoload 'etaf-balatro-open "etaf-balatro" nil t)
 ;; Open ETAF Balatro in its own buffer preserving Emacs's mode-line.
+;;
+;; Variable: etaf-balatro-theme
+;; Unified per-application theme configuration (`rose-pine' Dawn / Moon by
+;; default; accepts `inherit', any `etaf-ui' family, `light'/`dark'/`auto',
+;; or `(:family ... :appearance ...)').
 
 ;;; Code:
 
@@ -177,6 +182,7 @@
     :title "小丑牌 · Balatro"
     :icon "J"
     :category 'game
+    :theme 'rose-pine
     :feature 'etaf-balatro
     :open 'etaf-balatro-open
     :hosts '(buffer desktop panel)

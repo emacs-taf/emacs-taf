@@ -8,6 +8,11 @@
 (defvar etaf-desktop--themes nil "Registered desktop themes alist of NAME to plist.")
 (defconst etaf-desktop--surface-modes '((light . "亮") (system . "随") (dark . "暗")) "Host switch modes.")
 
+(etaf-ui-define-app-theme etaf-desktop
+  :default 'inherit
+  :group 'etaf-desktop
+  :title "ETAF 桌面")
+
 (defun etaf-desktop--theme-color-p (value)
   "Return non-nil when VALUE is a six-digit hexadecimal color string."
   (and (stringp value) (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" value)))
@@ -35,22 +40,71 @@
 (defun etaf-desktop-theme-tokens (name) "Return token plist of desktop theme NAME."
   (copy-sequence (plist-get (etaf-desktop--theme-entry name) :tokens)))
 
-(defun etaf-desktop--theme-name-p (name) "Return non-nil when NAME names a theme."
-  (or (memq name '(system light dark)) (and (assq name etaf-desktop--themes) t)))
+(defun etaf-desktop--theme-name-p (name)
+  "Return non-nil when NAME names a desktop or `etaf-ui' dual-theme."
+  (or (memq name '(system light dark))
+      (and (assq name etaf-desktop--themes) t)
+      (and (assq name (etaf-ui-theme-families)) t)))
+
+(defun etaf-desktop--tokens-from-dual (p)
+  "Project `etaf-ui-dual-theme-palette' P into desktop shell tokens."
+  (let* ((mode (if (plist-get p :dark-p) 'dark 'light))
+         (bg (plist-get p :surface-0))
+         (fg (plist-get p :ink-1))
+         (acc (plist-get p :accent))
+         (afg (plist-get p :accent-fg))
+         (shl (plist-get p :sidebar))
+         (cnv (plist-get p :sunken))
+         (ttl (plist-get p :surface-2))
+         (pnl (plist-get p :surface-1))
+         (bdr (plist-get p :border))
+         (soft (plist-get p :accent-soft)))
+    (etaf-desktop--shell-tokens mode bg fg acc afg shl cnv ttl pnl bdr soft)))
 
 (defun etaf-desktop--theme-default-for-mode (mode)
   (cl-find-if (lambda (e) (eq (plist-get (cdr e) :mode) mode)) etaf-desktop--themes))
 
 (defun etaf-desktop--theme-entry (name)
-  "Return registered theme plist selected by NAME, with fallbacks filled."
-  (let* ((mode (pcase name ('system (etaf-theme-current-mode)) ((or 'light 'dark) name)
-                      (_ (plist-get (cdr (assq name etaf-desktop--themes)) :mode))))
-         (entry (or (and (not (memq name '(system light dark))) (cdr (assq name etaf-desktop--themes)))
-                    (cdr (etaf-desktop--theme-default-for-mode (or mode 'light)))))
-         (base (cdr (etaf-desktop--theme-default-for-mode (plist-get entry :mode))))
-         (tokens (copy-sequence (plist-get base :tokens))))
-    (cl-loop for (k v) on (plist-get entry :tokens) by #'cddr do (setq tokens (plist-put tokens k v)))
-    (list :name (plist-get entry :name) :label (plist-get entry :label) :mode (plist-get entry :mode) :tokens tokens)))
+  "Return registered or dual-theme plist selected by NAME."
+  (let* ((app-val (and (boundp 'etaf-desktop-theme) etaf-desktop-theme))
+         (pinned-app-p (and app-val (not (eq app-val 'inherit)))))
+    (cond
+     ((and (symbolp name)
+           (not (memq name '(system light dark)))
+           (not (assq name etaf-desktop--themes))
+           (assq name (etaf-ui-theme-families)))
+      (let* ((p (etaf-ui-dual-theme-palette :family name))
+             (m (if (plist-get p :dark-p) 'dark 'light))
+             (fmeta (cdr (assq name (etaf-ui-theme-families)))))
+        (list :name name
+              :label (or (plist-get fmeta :label) (symbol-name name))
+              :mode m
+              :tokens (etaf-desktop--tokens-from-dual p))))
+     ((and pinned-app-p (memq name '(system light dark nil)))
+      (let* ((ap (and (memq name '(light dark)) name))
+             (p (etaf-ui-dual-theme-palette :app 'etaf-desktop :appearance ap))
+             (m (if (plist-get p :dark-p) 'dark 'light))
+             (fam (plist-get p :family)))
+        (list :name fam
+              :label (symbol-name fam)
+              :mode m
+              :tokens (etaf-desktop--tokens-from-dual p))))
+     (t
+      (let* ((mode (pcase name
+                     ('system (etaf-theme-current-mode))
+                     ((or 'light 'dark) name)
+                     (_ (plist-get (cdr (assq name etaf-desktop--themes)) :mode))))
+             (entry (or (and (not (memq name '(system light dark)))
+                             (cdr (assq name etaf-desktop--themes)))
+                        (cdr (etaf-desktop--theme-default-for-mode (or mode 'light)))))
+             (base (cdr (etaf-desktop--theme-default-for-mode (plist-get entry :mode))))
+             (tokens (copy-sequence (plist-get base :tokens))))
+        (cl-loop for (k v) on (plist-get entry :tokens) by #'cddr
+                 do (setq tokens (plist-put tokens k v)))
+        (list :name (plist-get entry :name)
+              :label (plist-get entry :label)
+              :mode (plist-get entry :mode)
+              :tokens tokens))))))
 
 (defun etaf-desktop--theme-for-settings (settings)
   "Return the ETAF Theme plist for SETTINGS."

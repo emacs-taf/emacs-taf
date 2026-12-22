@@ -770,7 +770,7 @@ no SMS sent and no code asked for."
   "The palette paints the canvas and `T' and `q' beat renderer bindings."
   (save-window-excursion
     (let* ((etaf-ncm-buffer-name " *etaf-ncm-tests-keys*")
-           (etaf-ncm-theme-mode 'dark)
+           (etaf-ncm-theme 'dark)
            (app (etaf-ncm-tests--session))
            (buffer (etaf-ncm-open app))
            (canvas (lambda ()

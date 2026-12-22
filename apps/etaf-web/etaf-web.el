@@ -164,6 +164,11 @@
 ;; Variable: etaf-web-node-program (default "node")
 ;; Node.js executable (version 22+) used to launch the Tier 3 CDP bridge.
 ;;
+;; Variable: etaf-web-theme
+;; Unified per-application theme configuration (`auto' by default; accepts
+;; `inherit', `auto', `light', `dark', `sepia', `native', any registered
+;; `etaf-ui' dual-theme family, or `(:family FAMILY :appearance APPEARANCE)').
+;;
 ;; Error: etaf-web-error
 ;; Invalid HTML input, missing libxml support, unreadable source file or HTTP
 ;; fetch failure.  Catch this condition with `condition-case'.
@@ -218,6 +223,7 @@
     :icon "W"
     :category 'reading
     :feature 'etaf-web
+    :theme 'auto
     :open 'etaf-web-open
     :hosts '(buffer)))
 

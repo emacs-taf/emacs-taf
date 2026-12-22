@@ -2044,8 +2044,11 @@ never read here, so interactive adjustments trigger zero root-shell re-renders."
 (defun etaf-video-player--toggle-theme ()
   "Switch the player between dark and light palettes."
   (let* ((player (etaf-video-player--current t))
-         (next (if (eq etaf-video-player-theme-mode 'dark) 'light 'dark)))
-    (setq etaf-video-player-theme-mode next)
+         (cur (if (memq etaf-video-player-theme '(dark light))
+                  etaf-video-player-theme
+                (cdr (etaf-ui-app-theme-spec 'etaf-video-player))))
+         (next (if (eq cur 'dark) 'light 'dark)))
+    (etaf-ui-set-app-theme 'etaf-video-player next)
     (etaf-set-value (etaf-video-player--player-theme-ref player)
                     (etaf-video-player-theme-defaults next))
     (etaf-video-player--fit-fringe player)
@@ -2084,6 +2087,7 @@ never read here, so interactive adjustments trigger zero root-shell re-renders."
          (buffer
           (etaf-app-open
            etaf-video-player--buffer-name (etaf-video-player--view player)
+           :app 'etaf-video-player
            :state player
            :mode-line t
            :background (lambda ()
@@ -2176,6 +2180,7 @@ Additional plist hints include `:columns', `:rows', `:speed', `:audio',
         (let ((buffer
                (etaf-app-open
                 etaf-video-player--buffer-name (etaf-video-player--view player)
+                :app 'etaf-video-player
                 :state player
                 :mode-line t
                 :background (lambda ()
@@ -3193,7 +3198,7 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
 
 (defun etaf-video-player--pip-theme-colors ()
   "Return `etaf-pip' theme color plist derived from the active palette."
-  (let ((mode etaf-video-player-theme-mode))
+  (let ((mode etaf-video-player-theme))
     (list :bg (etaf-video-player-color :bg)
           :stage (etaf-video-player-color :stage)
           :panel (etaf-video-player-color :panel2)

@@ -7,7 +7,7 @@
 
 (defun etaf-xiangqi-benchmark--fixture (mode operation)
   "Create one complete local board for MODE and OPERATION."
-  (let* ((etaf-xiangqi-appearance 'light)
+  (let* ((etaf-xiangqi-theme 'light)
          (etaf-xiangqi-opponent 'hot-seat)
          (session (etaf-xiangqi-open 11))
          (buffer (etaf-gamekit-buffer session))

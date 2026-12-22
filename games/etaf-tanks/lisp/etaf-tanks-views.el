@@ -19,7 +19,6 @@
 (require 'etaf-tanks-board)
 (require 'etaf-tanks-editor)
 (declare-function etaf-tanks-close "etaf-tanks" (&optional instance))
-(defvar etaf-tanks-appearance)
 (defvar etaf-tanks-difficulty)
 (defvar etaf-tanks-map-directory)
 
@@ -673,9 +672,16 @@ GRAPHIC shows native frames from a private directory the instance owns."
   :bindings ((app-ref (etaf-local-ref 'application))
              (metrics (etaf-computed (lambda () (etaf-tanks--metrics graphic)) :test #'equal))
              (directory (and graphic (make-temp-file "etaf-tanks-" t)))
-             (appearance-override (etaf-ref (unless (eq etaf-tanks-appearance 'auto)
-                                               etaf-tanks-appearance)))
-             (appearance (etaf-appearance-mode appearance-override))
+             (appearance-override (etaf-ref nil))
+             (appearance
+              (etaf-computed
+               (lambda ()
+                 (if (plist-get (etaf-ui-dual-theme-palette
+                                 :app 'etaf-tanks
+                                 :appearance (etaf-value appearance-override))
+                                :dark-p)
+                     'dark
+                   'light))))
              (builtin (etaf-tanks--builtin-stages))
              (progress (etaf-ref (etaf-tanks--progress-read)))
              (ui (etaf-tanks--ui-make
@@ -696,9 +702,11 @@ GRAPHIC shows native frames from a private directory the instance owns."
                   :draft (etaf-ref (list :name "新地图" :counts (list 20 6 3 1) :rows (etaf-tanks--blank-rows 40 30)))
                   :cursor (etaf-ref (cons 0 0)) :brush (etaf-ref ?#) :brush-size (etaf-ref 1) :pen (etaf-ref t)
                   :history (etaf-ref nil) :dirty (etaf-ref nil) :settings-open (etaf-ref nil)))
-             (theme (etaf-computed (lambda () (if (eq (etaf-value appearance) 'dark)
-                                                  etaf-tanks--dark-theme etaf-tanks--light-theme))
-                                   :test #'equal))
+             (theme (etaf-computed
+                     (lambda ()
+                       (etaf-tanks--theme-tokens
+                        (if (eq (etaf-value appearance) 'dark) 'dark 'light)))
+                     :test #'equal))
              (connected (etaf-computed (lambda () (and (memq (etaf-gamekit-status session) '(ready busy)) t))))
              (phase (etaf-computed (lambda () (etaf-gamekit-view session :phase)) :test #'equal))
              (screen (etaf-computed (lambda () (pcase (etaf-value phase)

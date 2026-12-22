@@ -16,11 +16,6 @@
 ;; independent match with red moving first. Override :seed in GameKit options
 ;; for a reproducible opening.
 ;;
-;; Variable: etaf-xiangqi-appearance
-;; Initial appearance for new instances: auto (default), light or dark. Auto
-;; follows the opening frame's background mode. Each instance can switch
-;; independently with the theme button or T without resetting the match.
-;;
 ;; Variable: etaf-xiangqi-opponent
 ;; Who plays which side in new instances: computer-black (the default, with the
 ;; human on red), computer-red or hot-seat. The application dialog switches a
@@ -70,6 +65,12 @@
 ;; No automatic save is performed; use the application's Save command first.
 ;; Closing also cancels pending reply presentation and its animation scope.
 ;;
+;; Variable: etaf-xiangqi-theme
+;; Unified per-application theme configuration (`paper' Warm Paper / Espresso
+;; by default; also accepts `inherit', `auto', `light', `dark', any `etaf-ui'
+;; family symbol, or `(:family ... :appearance ...)').  Each instance can
+;; switch independently with the theme button or T without resetting the match.
+;;
 ;;; Code:
 (require 'etaf-gamekit)
 
@@ -86,9 +87,6 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
 
 (require 'etaf-ui)
 (defgroup etaf-xiangqi nil "Chu He xiangqi." :group 'games)
-(defcustom etaf-xiangqi-appearance 'auto
-  "Initial appearance of new Xiangqi instances."
-  :type '(choice (const auto) (const light) (const dark)) :group 'etaf-xiangqi)
 (defcustom etaf-xiangqi-opponent 'computer-black
   "Who plays which side in new Xiangqi instances."
   :type '(choice (const computer-black) (const computer-red) (const hot-seat))
@@ -138,6 +136,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
     :title "中国象棋"
     :icon "X"
     :category 'game
+    :theme 'paper
     :feature 'etaf-xiangqi
     :open 'etaf-xiangqi-open
     :doctor 'etaf-xiangqi-doctor

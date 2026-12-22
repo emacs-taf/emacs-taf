@@ -149,7 +149,7 @@ git clone https://github.com/emacs-taf/etaf-weread.git
 
 `M-x etaf-weread-open` mounts the reader in the selected window; `M-x
 etaf-weread-close` closes it.  `etaf-weread-index-file` selects the local
-SQLite file and `etaf-weread-theme-mode` the palette.
+SQLite file and `etaf-weread-theme` the palette.
 
 ### Quick start for an agent
 
