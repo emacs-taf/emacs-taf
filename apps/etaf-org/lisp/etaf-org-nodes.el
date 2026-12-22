@@ -34,10 +34,16 @@
 (declare-function etaf-org--code-block-view "etaf-org-views" (block env &optional label opts))
 (declare-function etaf-org--quote-view "etaf-org-views" (block env &optional opts))
 (declare-function etaf-org--heading-view "etaf-org-views" (section state env))
-(declare-function etaf-org--planning-view "etaf-org-views" (planning env))
-(declare-function etaf-org--drawer-view "etaf-org-views" (drawer env hidden))
+(declare-function etaf-org--planning-view "etaf-org-views" (planning env &optional opts))
+(declare-function etaf-org--drawer-view "etaf-org-views" (drawer env hidden &optional opts))
+(declare-function etaf-org--math-view "etaf-org-views" (block env &optional opts))
+(declare-function etaf-org--inline-nodes "etaf-org-views" (inlines env &optional inherited))
 (declare-function etaf-org--read "etaf-org-model" (session key))
+(declare-function etaf-org--activate-media "etaf-org-model" (session kind path &optional caption loop-p start-position))
 (declare-function etaf-org-inline-plain-text "etaf-org-parse" (inlines))
+(declare-function etaf-org--parse-inlines "etaf-org-parse" (ctx string))
+(declare-function etaf-org--make-ctx "etaf-org-parse" (&rest args))
+(declare-function etaf-org--resolve-flavor "etaf-org-parse" (flavor))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Helpers shared by containers
@@ -224,7 +230,10 @@
            (etaf-org-env-block env)
            (etaf-org-env-legacy-env env)
            (list :background (etaf-org-attr env :background)
-                 :font-style (etaf-org-attr env :font-style)))))
+                 :border-left-width (etaf-org-attr env :border-left-width)
+                 :font-style (etaf-org-attr env :font-style)
+                 :margin-top (etaf-org-attr env :margin-top)
+                 :margin-bottom (etaf-org-attr env :margin-bottom)))))
 
 (etaf-org--define-shipped 'drawer
   :summary "Org 抽屉（:PROPERTIES: / :LOGBOOK: / 自定义抽屉）"
@@ -233,10 +242,13 @@
   :attrs '((open :type boolean :default nil :doc "默认展开")
            (surface :type surface :default raised :doc "抽屉底面"))
   :view (lambda (env)
-          (etaf-org--drawer-view
-           (etaf-org-env-block env)
-           (etaf-org-env-legacy-env env)
-           (etaf-org-attr env :open))))
+          (let ((leg (etaf-org-env-legacy-env env)))
+            (etaf-org--drawer-view
+             (etaf-org-env-block env)
+             leg
+             (or (etaf-org-attr env :open) (plist-get leg :hidden))
+             (list :surface (etaf-org-attr env :surface)
+                   :env env)))))
 
 (etaf-org--define-shipped 'planning
   :summary "Org 计划行（SCHEDULED / DEADLINE / CLOSED）"
@@ -249,7 +261,10 @@
   :view (lambda (env)
           (etaf-org--planning-view
            (etaf-org-env-block env)
-           (etaf-org-env-legacy-env env))))
+           (etaf-org-env-legacy-env env)
+           (list :relative-date (etaf-org-attr env :relative-date)
+                 :accent (etaf-org-attr env :accent)
+                 :env env))))
 
 (etaf-org--define-shipped 'math
   :summary "Org 块级数学公式"
@@ -258,47 +273,56 @@
   :attrs '((numbering :type enum :one-of (none decimal) :default decimal :doc "公式编号")
            (align :type align :default center :doc "对齐方式"))
   :view (lambda (env)
-          (etaf-org--block-view (etaf-org-env-block env)
-                                (etaf-org-env-legacy-env env))))
+          (etaf-org--math-view
+           (etaf-org-env-block env)
+           (etaf-org-env-legacy-env env)
+           (list :numbering (etaf-org-attr env :numbering)
+                 :align (etaf-org-attr env :align)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; 2. Callouts (note, info, tip, important, warning, caution, danger)
 ;;; ---------------------------------------------------------------------------
 
 (defconst etaf-org-nodes--callout-specs
-  '((note      . ("提示" primary "i"))
-    (info      . ("信息" primary "i"))
-    (tip       . ("要点" success "✔"))
+  '((note      . ("提示" primary "✎"))
+    (info      . ("信息" primary "ℹ"))
+    (tip       . ("要点" success "✓"))
     (important . ("重要" important "★"))
-    (warning   . ("警告" warning "⚠"))
-    (caution   . ("小心" danger "⊘"))
-    (danger    . ("危险" danger "⊘")))
+    (warning   . ("警告" warning "▲"))
+    (caution   . ("小心" warning "◆"))
+    (danger    . ("危险" danger "✕")))
   "Mapping from callout node type to `(DEFAULT-LABEL ACCENT ICON)'.
-Monochrome glyphs match `etaf-doc-markdown--alert-defaults' so no color
-emoji clashes with the editorial palette.")
+Each callout kind has a distinct monochrome glyph and semantic tone.")
+
+(defun etaf-org-nodes--border-width (length &optional default-px)
+  "Convert parsed LENGTH spec into a pixel border width spec."
+  (pcase (car-safe length)
+    ('px (list 'px (max 1 (min 8 (round (cadr length))))))
+    ('ch (list 'px (max 2 (min 8 (round (* 3 (cadr length)))))))
+    (_ (list 'px (or default-px 3)))))
 
 (defun etaf-org-nodes--paint-callout (env)
-  "Shared paint for all seven callout containers (`note'..`danger').
-Matches `etaf-doc-markdown--blockquote-node' alerts: compact 3px solid left
-accent bar, soft semantic tint, zero vertical slab padding, monochrome icon
-and bold title, and leaf-only disclosure toggle when collapsible."
+  "Shared paint for all seven callout containers (`note'..`danger')."
   (let* ((type (etaf-org-type env))
          (spec (or (assq type etaf-org-nodes--callout-specs)
-                   '(note "提示" primary "i")))
+                   '(note "提示" primary "✎")))
          (default-label (nth 1 spec))
          (default-accent (nth 2 spec))
-         (icon (or (nth 3 spec) "i"))
+         (icon (or (nth 3 spec) "✎"))
          (title (or (etaf-org-attr env :title) default-label))
          (accent (or (etaf-org-attr env :accent) default-accent))
+         (tone (if (and (eq type 'info) (eq accent 'primary)) 'info accent))
          (collapsible (etaf-org-attr env :collapsible))
          (default-open (let ((v (etaf-org-attr env :open)))
                          (if (null v) (not collapsible) v)))
          (open (if collapsible
                    (etaf-org-block-state env :open default-open)
                  t))
-         (fg (etaf-org-accent env accent))
+         (fg (etaf-org-accent env tone))
          (bg (or (etaf-org-surface env (etaf-org-attr env :background))
-                 (etaf-org-accent env accent t)))
+                 (etaf-org-accent env tone t)))
+         (blw (etaf-org-nodes--border-width (etaf-org-attr env :border-left-width) 3))
+         (id (etaf-org-attr env :id))
          (header (if collapsible
                      (etaf-org--leaf-button
                       env
@@ -310,11 +334,13 @@ and bold title, and leaf-only disclosure toggle when collapsible."
                               (list (format "%s %s" icon title)))))
          (body (when open (etaf-org-content env))))
     (etaf-node 'column
-               (list :width 'stretch
-                     :item-gap '(lh 0)
-                     :background-color bg
-                     :border-left (list '(px 3) 'solid fg)
-                     :padding '((lh 0) (ch 2)))
+               (append
+                (list :width 'stretch
+                      :item-gap '(lh 0)
+                      :background-color bg
+                      :border-left (list blw 'solid fg)
+                      :padding '((lh 1) (ch 2)))
+                (when id (list :id id)))
                (delq nil (list header body)))))
 
 (dolist (entry etaf-org-nodes--callout-specs)
@@ -645,25 +671,27 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                                (when (and divider (not first))
                                  (list (etaf-org-nodes--column-divider env)))
                                (list
-                                (etaf-node
-                                 'column
-                                 (append
-                                  (list :item-gap '(lh 0))
-                                  (cond
-                                   ((eq (car track) :width)
-                                    (list :width (cadr track)))
-                                   (shrink-for-justify
-                                    (list :width 'max-content
-                                          :max-width (list 'ch col-width)))
-                                   (t
-                                    (list :flex-basis '(ch 0)
-                                          :flex-grow (cadr track)
-                                          :width 'stretch
-                                          :min-width '(ch 0)))))
-                                 (when-let* ((rendered
-                                              (etaf-org--paint
-                                               c (etaf-org--env-with-width env col-width))))
-                                   (list rendered)))))))))
+                                (let ((align-it (or (etaf-org-attr env :align-items) 'stretch))
+                                      (rendered (etaf-org--paint
+                                                 c (etaf-org--env-with-width env col-width))))
+                                  (etaf-node
+                                   (if (eq align-it 'stretch) 'flex 'column)
+                                   (append
+                                    (if (eq align-it 'stretch)
+                                        (list :align-items 'stretch)
+                                      (list :item-gap '(lh 0)))
+                                    (cond
+                                     ((eq (car track) :width)
+                                      (list :width (cadr track)))
+                                     (shrink-for-justify
+                                      (list :width 'max-content
+                                            :max-width (list 'ch col-width)))
+                                     (t
+                                      (list :flex-basis '(ch 0)
+                                            :flex-grow (cadr track)
+                                            :width 'stretch
+                                            :min-width '(ch 0)))))
+                                   (when rendered (list rendered))))))))))
                         rows))))
                 (if-let* ((id (etaf-org-attr env :id)))
                     (etaf-node 'box (list :id id :width 'stretch) (list view))
@@ -678,8 +706,12 @@ Recognizes `2fr', `20ch', and `30%' tokens."
   :view (lambda (env)
           (let* ((title (or (etaf-org-attr env :title) "详情"))
                  (open (etaf-org-block-state env :open (etaf-org-attr env :open)))
-                 (slot-key (or (plist-get (etaf-org-env-slot env) :key)
+                 (base-key (or (plist-get (etaf-org-env-slot env) :key)
                                (sxhash title)))
+                 (scope (etaf-org-env-state-scope env))
+                 (slot-key (if scope
+                               (format "%s-%x" base-key (sxhash scope))
+                             base-key))
                  (has-body (and (etaf-org-children env) t))
                  (acc (etaf-node
                        'etaf-accordion
@@ -922,7 +954,10 @@ Recognizes `2fr', `20ch', and `30%' tokens."
   (let* ((count (length events))
          (avail (etaf-org-available-width env))
          (col-w (max 14 (floor (/ (- avail (* 2 (max 0 (1- count)))) count))))
-         (rule-color (or (etaf-org--env-color env :border) (etaf-org--muted env)))
+         (rule-color (or (etaf-org--mix-color
+                          (etaf-org--env-color env :bg)
+                          (etaf-org--env-color env :ink) 0.35)
+                         (etaf-org--muted env)))
          (surface (etaf-org-surface env 'raised)))
     (etaf-node
      'column (list :width 'stretch :item-gap '(lh 0))
@@ -1033,7 +1068,7 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                                                          (list :width 'stretch
                                                                :background-color (etaf-org-surface env 'raised)
                                                                :border (etaf-org--hairline env)
-                                                               :padding '((lh 0) (ch 2)))
+                                                               :padding '((lh 1) (ch 2)))
                                                          (list inner))
                                             inner)))))))
                nil))))))
@@ -1066,34 +1101,42 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                  (spark-color (etaf-org-accent env (or accent 'primary)))
                  (val-color (if accent
                                 (etaf-org-accent env accent)
-                              (etaf-org--env-color env :ink))))
-            ;; 4-quadrant equal-height card: Row 1 (title | trend), Row 2 (value | spark/note)
+                              (etaf-org--env-color env :ink)))
+                 (inner-w (max 12 (- (etaf-org-available-width env) 6)))
+                 (note-inline-p
+                  (and note (null spark)
+                       (<= (+ (string-width val) (string-width note) 2) inner-w))))
+            ;; 4-quadrant equal-height card: wraps long notes below value cleanly.
             (etaf-node
-             'column (list :width 'stretch
+             'column (list :width 'stretch :flex-grow 1
                            :background-color (etaf-org-surface env 'raised)
                            :border (etaf-org--hairline env)
                            :padding '((lh 1) (ch 2))
                            :item-gap '(lh 1))
-             (list
-              (etaf-node
-               'flex (list :width 'stretch :align-items 'center :column-gap '(ch 1))
-               (delq nil
-                     (list
-                      (etaf-node 'text (list :color muted) (list title))
-                      (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
-                      (when trend
-                        (etaf-node 'text (list :color trend-color :font-weight 'bold)
-                                   (list trend))))))
-              (etaf-node
-               'flex (list :width 'stretch :align-items 'center :column-gap '(ch 1))
-               (delq nil
-                     (list
-                      (etaf-node 'text (list :color val-color :font-weight 'bold)
-                                 (list val))
-                      (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
-                      (cond
-                       (spark (etaf-node 'text (list :color spark-color) (list spark)))
-                       (note (etaf-node 'text (list :color muted) (list note))))))))))))
+             (delq nil
+                   (list
+                    (etaf-node
+                     'flex (list :width 'stretch :align-items 'center :column-gap '(ch 1))
+                     (delq nil
+                           (list
+                            (etaf-node 'text (list :color muted) (list title))
+                            (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
+                            (when trend
+                              (etaf-node 'text (list :color trend-color :font-weight 'bold)
+                                         (list trend))))))
+                    (etaf-node
+                     'flex (list :width 'stretch :align-items 'center :column-gap '(ch 1))
+                     (delq nil
+                           (list
+                            (etaf-node 'text (list :color val-color :font-weight 'bold)
+                                       (list val))
+                            (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
+                            (cond
+                             (spark (etaf-node 'text (list :color spark-color) (list spark)))
+                             (note-inline-p (etaf-node 'text (list :color muted) (list note)))))))
+                    (when (and note (not spark) (not note-inline-p))
+                      (etaf-node 'box (list :width 'stretch :wrap-mode 'word)
+                                 (list (etaf-node 'text (list :color muted) (list note)))))))))))
 
 (etaf-org--define-shipped 'stats
   :name "stats"
@@ -1123,9 +1166,12 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                         (cl-remove-if-not (lambda (c) (and (etaf-org-node-p c)
                                                            (eq (etaf-org-node-type c) 'stat)))
                                           (etaf-org-children env)))))
+                 (avail (etaf-org-available-width env))
                  (cols (max 1 (min (or (etaf-org-attr env :columns) 3)
-                                   (max 1 (floor (/ (+ (etaf-org-available-width env) 2) 23))))))
-                 (cards (mapcar (lambda (sn) (etaf-org--paint sn env)) stat-nodes))
+                                   (max 1 (floor (/ (+ avail 2) 23))))))
+                 (card-w (max 16 (floor (/ (- avail (* 2 (max 0 (1- cols)))) cols))))
+                 (card-env (etaf-org--env-with-width env card-w))
+                 (cards (mapcar (lambda (sn) (etaf-org--paint sn card-env)) stat-nodes))
                  (rows nil)
                  (rest cards))
             (while rest
@@ -1134,8 +1180,9 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                 (push (etaf-node 'flex
                                  (list :width 'stretch :gap '((lh 1) (ch 2)) :align-items 'stretch)
                                  (mapcar (lambda (c)
-                                           (etaf-node 'column
-                                                      (list :flex-basis '(ch 0) :flex-grow 1
+                                           (etaf-node 'flex
+                                                      (list :align-items 'stretch
+                                                            :flex-basis '(ch 0) :flex-grow 1
                                                             :width 'stretch :min-width '(ch 0))
                                                       (list c)))
                                          chunk))
@@ -1320,9 +1367,11 @@ Recognizes `2fr', `20ch', and `30%' tokens."
             text (match-string 1 text)))
     (list text comment diff focus)))
 
-(defun etaf-org-nodes--file-tree-rows (env nodes prefix path-prefix collapsible clickable lines)
+(defun etaf-org-nodes--file-tree-rows
+    (env nodes prefix path-prefix collapsible clickable lines &optional root-level)
   "Paint file-tree NODES under PREFIX with true `├─'/`└─'/`│' guides."
   (let* ((count (length nodes))
+         (single-root (and root-level (= count 1) (cdr (car nodes))))
          (mono (etaf-org--mono-family))
          (ink-main (etaf-org--env-color env :ink))
          (muted (etaf-org--muted env))
@@ -1346,12 +1395,14 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                        (fold-key (cons 'tree-fold rel-path))
                        (collapsed (and collapsible dir-p
                                        (etaf-org-block-state env fold-key nil)))
-                       (guide (if lines
-                                  (concat prefix (if last "└─ " "├─ "))
-                                prefix))
-                       (next-prefix (if lines
-                                        (concat prefix (if last "   " "│  "))
-                                      (concat prefix "  ")))
+                       (guide (cond
+                               (single-root "")
+                               (lines (concat prefix (if last "└─ " "├─ ")))
+                               (t prefix)))
+                       (next-prefix (cond
+                                     (single-root "")
+                                     (lines (concat prefix (if last "   " "│  ")))
+                                     (t (concat prefix "  "))))
                        (diff-ink (pcase diff
                                    ('add (etaf-org-accent env 'success))
                                    ('remove (etaf-org-accent env 'danger))))
@@ -1426,9 +1477,10 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                  (raw (or (plist-get (etaf-org-env-block env) :raw-content) ""))
                  (forest (etaf-org-nodes--file-tree-parse raw))
                  (rows (etaf-org-nodes--file-tree-rows
-                        env forest "" "" collapsible clickable draw-lines)))
+                        env forest "" "" collapsible clickable draw-lines t)))
             (etaf-node 'box
                        (list :width 'stretch
+                             :translate 'no
                              :padding '((lh 1) (ch 2))
                              :background-color (etaf-org-surface env 'raised)
                              :border (etaf-org--hairline env))
@@ -1496,11 +1548,35 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                             (etaf-node 'box (list :width 'stretch :text-align 'center)
                                        (list (etaf-node 'text (list :color muted)
                                                         (list (plist-get it :text)))))
-                          (let ((name (plist-get it :name))
-                                (self (plist-get it :self))
-                                (msg (plist-get it :text)))
+                          (let* ((name (plist-get it :name))
+                                 (self (plist-get it :self))
+                                 (msg (plist-get it :text))
+                                 (leg (etaf-org-env-legacy-env env))
+                                 (doc (and leg (plist-get leg :document)))
+                                 (flavor (or (and doc (plist-get doc :flavor)) 'etaf))
+                                 (parse-ctx (and (fboundp 'etaf-org--make-ctx)
+                                                 (etaf-org--make-ctx
+                                                  :flavor flavor
+                                                  :features (etaf-org--resolve-flavor flavor)
+                                                  :options (and doc (plist-get doc :options)))))
+                                 (inlines (if (and leg parse-ctx
+                                                   (fboundp 'etaf-org--parse-inlines)
+                                                   (fboundp 'etaf-org--inline-nodes))
+                                              (etaf-org--inline-nodes
+                                               (etaf-org--parse-inlines parse-ctx msg) leg)
+                                            (list (etaf-node 'text nil (list msg)))))
+                                 (accent (etaf-org-accent env 'primary))
+                                 (border-col (or (etaf-org--env-color env :border) muted)))
                             (etaf-node
-                             'box (list :width 'stretch :text-align (if self 'right 'left))
+                             'box (append
+                                   (list :width 'stretch
+                                         :text-align (if self 'right 'left))
+                                   (if self
+                                       (list :background-color (etaf-org-surface env 'raised)
+                                             :border-right (list '(px 2) 'solid accent)
+                                             :padding '((lh 0) (ch 2)))
+                                     (list :border-left (list '(px 2) 'solid border-col)
+                                           :padding-left '(ch 2))))
                              (list
                               (etaf-node
                                'column (list :width 'stretch :item-gap '(lh 0))
@@ -1510,7 +1586,7 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                                         (etaf-node 'text (list :color muted :font-weight 'bold)
                                                    (list name)))
                                       (etaf-node 'box (list :width 'stretch :wrap-mode 'word)
-                                                 (list (etaf-node 'text nil (list msg))))))))))))
+                                                 inlines)))))))))
                       (nreverse items)))))))))
 
 ;;; ---------------------------------------------------------------------------
@@ -1850,7 +1926,6 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                       (etaf-node 'column
                                  (append
                                   (list :width 'stretch :item-gap '(lh 0)
-                                        :border (etaf-org--hairline env)
                                         :background-color (or (etaf-org--env-color env :code-bg)
                                                               (etaf-org-surface env 'raised)))
                                   (when total-h
@@ -1872,12 +1947,14 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                                   code-body-box))))
                 (if wide
                     (etaf-node 'flex
-                               (list :width 'stretch :column-gap '(ch 1) :align-items 'stretch)
+                               (list :width 'stretch :align-items 'stretch
+                                     :translate 'no
+                                     :border (etaf-org--hairline env))
                                (list
                                 (etaf-node 'box
                                            (append
                                             (list :width (list 'ch nav-w) :flex-shrink 0
-                                                  :border (etaf-org--hairline env)
+                                                  :border-right (etaf-org--hairline env)
                                                   :background-color (etaf-org-surface env 'raised)
                                                   :padding '((lh 1) (ch 1)))
                                             (when total-h
@@ -1887,10 +1964,12 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                                            (list (etaf-node 'column (list :width 'stretch :item-gap '(lh 0))
                                                             nav-views)))
                                 code-pane))
-                  (etaf-node 'column (list :width 'stretch :item-gap '(lh 1))
+                  (etaf-node 'column (list :width 'stretch :item-gap '(lh 0)
+                                           :translate 'no
+                                           :border (etaf-org--hairline env))
                              (list
                               (etaf-node 'box (list :width 'stretch
-                                                    :border (etaf-org--hairline env)
+                                                    :border-bottom (etaf-org--hairline env)
                                                     :background-color (etaf-org-surface env 'raised)
                                                     :padding '((lh 0) (ch 1)))
                                          (list (etaf-node 'column (list :width 'stretch :item-gap '(lh 0))
@@ -1901,18 +1980,38 @@ Recognizes `2fr', `20ch', and `30%' tokens."
 ;;; 6. Site & Showcase Cards: home-box, image-card, link-card, qrcode
 ;;; ---------------------------------------------------------------------------
 
+(defun etaf-org-nodes--format-cta (env href &optional cta)
+  "Return readable CTA text for HREF in ENV, honoring explicit CTA."
+  (cond
+   ((and (stringp cta) (not (string-empty-p cta)))
+    (format "→ %s" cta))
+   ((and (stringp href) (string-prefix-p "#" href))
+    (let* ((id (substring href 1))
+           (session (etaf-org-env-session env))
+           (doc (and session (etaf-org--read session :document)))
+           (hit (and doc (cl-find id (plist-get doc :outline)
+                                  :key (lambda (e) (nth 2 e)) :test #'equal))))
+      (format "→ %s" (if hit (nth 1 hit) id))))
+   ((and (stringp href) (string-prefix-p "file:" href))
+    (let* ((raw (substring href 5))
+           (base (car (split-string raw "::"))))
+      (format "→ %s" (file-name-nondirectory base))))
+   (t (format "→ %s" (or href "")))))
+
 (etaf-org--define-shipped 'home-box
   :name "home-box"
   :summary "首屏强调展示盒（对齐 etaf-md）"
   :attrs '((title :type string :required t :doc "主标题")
            (description :type string :doc "副标题摘要")
            (href :type string :doc "行动链接")
+           (cta :type string :doc "行动链接文字")
            (accent :type accent :default primary :doc "强调色")
            (background :type surface :default raised :doc "底色"))
   :view (lambda (env)
           (let* ((title (etaf-org-attr env :title))
                  (desc (etaf-org-attr env :description))
                  (href (etaf-org-attr env :href))
+                 (cta (etaf-org-attr env :cta))
                  (accent (or (etaf-org-attr env :accent) 'primary))
                  (surface (or (etaf-org-surface env (or (etaf-org-attr env :background) 'raised))
                               (etaf-org-surface env 'raised)))
@@ -1937,7 +2036,7 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                                                        (list desc)))
                                           (when href
                                             (etaf-org--leaf-button
-                                             env (format "→ %s" href)
+                                             env (etaf-org-nodes--format-cta env href cta)
                                              (lambda () (etaf-org-follow-link env href))
                                              :role 'link :color (etaf-org-accent env accent)
                                              :bold t :help href))
@@ -1950,11 +2049,13 @@ Recognizes `2fr', `20ch', and `30%' tokens."
   :summary "整块可点链接卡片（对齐 etaf-md）"
   :attrs '((href :type string :required t :doc "跳转地址")
            (title :type string :required t :doc "链接标题")
-           (description :type string :doc "摘要说明"))
+           (description :type string :doc "摘要说明")
+           (cta :type string :doc "自定义链接文字"))
   :view (lambda (env)
           (let ((href (etaf-org-attr env :href))
                 (title (etaf-org-attr env :title))
-                (desc (etaf-org-attr env :description)))
+                (desc (etaf-org-attr env :description))
+                (cta (etaf-org-attr env :cta)))
             (etaf-node 'column
                        (list :width 'stretch :item-gap '(lh 0)
                              :background-color (etaf-org-surface env 'raised)
@@ -1970,7 +2071,7 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                               (when desc
                                 (etaf-node 'text (list :color (etaf-org--muted env)) (list desc)))
                               (etaf-org--leaf-button
-                               env (format "→ %s" href)
+                               env (etaf-org-nodes--format-cta env href cta)
                                (lambda () (etaf-org-follow-link env href))
                                :role 'link :bold nil :help href)))))))
 
@@ -1983,16 +2084,26 @@ Recognizes `2fr', `20ch', and `30%' tokens."
            (href :type string :doc "点击链接")
            (width :type length :doc "卡片宽度"))
   :view (lambda (env)
-          (let* ((src (etaf-org-attr env :src))
+          (let* ((block (etaf-org-env-block env))
+                 (src (etaf-org-attr env :src))
                  (title (etaf-org-attr env :title))
                  (desc (etaf-org-attr env :description))
                  (href (etaf-org-attr env :href))
                  (session (etaf-org-env-session env))
-                 (dir (and session (plist-get session :dir)))
-                 (local (cond
-                         ((etaf-org-cache--http-url-p src) (etaf-org-cache-image-path src))
-                         (src (expand-file-name src (or dir default-directory)))))
-                 (avail (min 46 (max 20 (- (etaf-org-available-width env) 4)))))
+                 (media (plist-get block :image-card-media))
+                 (local (plist-get media :path))
+                 (exists (and media (plist-get media :exists) local))
+                 (px (and (plist-get media :width) (plist-get media :height)
+                          (cons (plist-get media :width) (plist-get media :height))))
+                 (avail (min 46 (max 20 (- (etaf-org-available-width env) 4))))
+                 (open-media
+                  (when exists
+                    (lambda ()
+                      (if href
+                          (etaf-org-follow-link env href)
+                        (when (and session (fboundp 'etaf-org--activate-media))
+                          (etaf-org--activate-media
+                           session 'image local (or title desc) nil)))))))
             (etaf-node 'column
                        (list :width (or (etaf-org-attr env :width) 'stretch)
                              :cross-align 'start
@@ -2005,10 +2116,19 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                              :on-press (when href (lambda () (etaf-org-follow-link env href))))
                        (delq nil
                              (list
-                              (if (and local (file-exists-p local))
-                                  (let* ((px (etaf-org-typeset--image-pixels local))
-                                         (grid (etaf-org-typeset--grid-for-pixels px avail 14)))
-                                    (etaf-node 'image (list :src local :columns (car grid) :rows (cdr grid) :adapter 'auto) nil))
+                              (if exists
+                                  (let ((grid (etaf-org-typeset--grid-for-pixels px avail 14)))
+                                    (etaf-node
+                                     'column (list :width 'stretch :cross-align 'center)
+                                     (list
+                                      (etaf-node 'image
+                                                 (list :src local
+                                                       :columns (car grid) :rows (cdr grid)
+                                                       :adapter 'auto
+                                                       :role 'button :tab-index 0 :pointer 'hand
+                                                       :on-press open-media
+                                                       :help-echo (if href href "点击放大查看"))
+                                                 nil))))
                                 (etaf-node 'text (list :color (etaf-org--muted env))
                                            (list (format "图片：%s" src))))
                               (when (or title desc) (etaf-node 'text nil '(" ")))
@@ -2031,17 +2151,26 @@ Recognizes `2fr', `20ch', and `30%' tokens."
                  (text (or (etaf-org-attr env :text)
                            (string-trim (or (plist-get block :raw-content) ""))))
                  (title (etaf-org-attr env :title))
-                 (qr-path (plist-get block :qr)))
+                 (qr-path (plist-get block :qr))
+                 (qr-px (plist-get block :qr-pixels))
+                 (avail-p (plist-get block :qr-avail)))
             (etaf-node 'column
                        (list :width 'stretch :cross-align 'center :item-gap '(lh 0))
                        (delq nil
                              (list
                               (when title
                                 (etaf-node 'text (list :color (etaf-org--muted env)) (list title)))
-                              (if (and qr-path (file-exists-p qr-path))
-                                  (etaf-node 'image (list :src qr-path :columns 20 :rows 10 :adapter 'auto) nil)
+                              (if qr-path
+                                  (let ((grid (if qr-px
+                                                  (etaf-org-typeset--grid-for-pixels qr-px 24 12)
+                                                '(20 . 10))))
+                                    (etaf-node 'image
+                                               (list :src qr-path
+                                                     :columns (car grid) :rows (cdr grid)
+                                                     :adapter 'auto)
+                                               nil))
                                 (etaf-node 'text (list :color (etaf-org--env-color env :faint))
-                                           (list (if (etaf-org-qrcode-available-p)
+                                           (list (if avail-p
                                                      (format "（二维码生成中：%s）" text)
                                                    (format "（需要 qrencode 绘制二维码：%s）" text)))))))))))
 

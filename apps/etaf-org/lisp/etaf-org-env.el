@@ -38,6 +38,7 @@
   node
   width
   state
+  state-scope
   palette
   theme
   block
@@ -45,40 +46,92 @@
   section
   legacy-env)
 
-(defun etaf-org--env-with-width (env width)
-  "Return a copy of ENV whose available column count is narrowed to WIDTH."
-  (let* ((legacy (etaf-org-env-legacy-env env))
-         (next-legacy (when legacy
-                        (plist-put (copy-sequence legacy) :width (max 1 width)))))
+(defvar etaf-org--render-child-index nil
+  "Dynamic 0-based index of the child node currently being painted.")
+
+(defun etaf-org--narrow-legacy-env (legacy width &optional scope narrowed)
+  "Return LEGACY with `:width' updated to WIDTH, optional SCOPE, and NARROWED."
+  (when legacy
+    (let ((is-narrow (and (or narrowed (plist-get legacy :narrowed)) t)))
+      (if (and (eql (plist-get legacy :width) width)
+               (eq (and (plist-get legacy :narrowed) t) is-narrow)
+               (equal (plist-get legacy :state-scope) scope))
+          legacy
+        (let ((copy (copy-sequence legacy)))
+          (setq copy (plist-put copy :width width))
+          (setq copy (plist-put copy :narrowed is-narrow))
+          (plist-put copy :state-scope scope))))))
+
+(defun etaf-org--env-with-scope (env scope)
+  "Return a copy of ENV whose `:state-scope' (and legacy-env) is SCOPE."
+  (let* ((w (or (etaf-org-env-width env) 88))
+         (legacy (etaf-org-env-legacy-env env)))
     (etaf-org-env-create
      :session (etaf-org-env-session env)
      :node (etaf-org-env-node env)
-     :width (max 1 width)
+     :width w
      :state (etaf-org-env-state env)
+     :state-scope scope
      :palette (etaf-org-env-palette env)
      :theme (etaf-org-env-theme env)
      :block (etaf-org-env-block env)
      :slot (etaf-org-env-slot env)
      :section (etaf-org-env-section env)
-     :legacy-env next-legacy)))
+     :legacy-env (etaf-org--narrow-legacy-env legacy w scope t))))
+
+(defun etaf-org--env-with-width (env width)
+  "Return a copy of ENV whose available column count is narrowed to WIDTH."
+  (let* ((w (max 1 width))
+         (scope (etaf-org-env-state-scope env))
+         (legacy (etaf-org-env-legacy-env env)))
+    (if (eql (etaf-org-env-width env) w)
+        env
+      (etaf-org-env-create
+       :session (etaf-org-env-session env)
+       :node (etaf-org-env-node env)
+       :width w
+       :state (etaf-org-env-state env)
+       :state-scope scope
+       :palette (etaf-org-env-palette env)
+       :theme (etaf-org-env-theme env)
+       :block (etaf-org-env-block env)
+       :slot (etaf-org-env-slot env)
+       :section (etaf-org-env-section env)
+       :legacy-env (etaf-org--narrow-legacy-env legacy w scope t)))))
 
 (defun etaf-org--env-for-node (env node &optional width)
-  "Return a child environment derived from ENV bound to NODE."
+  "Return a child environment derived from ENV bound to NODE.
+Isolates per-block state under a deterministic nested scope whenever NODE
+differs from ENV's current node so nested `details'/`tabs' never collide."
   (let* ((w (max 1 (or width (etaf-org-env-width env) 88)))
+         (cur-node (etaf-org-env-node env))
+         (same-node (eq node cur-node))
+         (cur-scope (etaf-org-env-state-scope env))
+         (child-idx (or (and (etaf-org-node-p cur-node)
+                             (cl-position node (etaf-org-node-children cur-node)
+                                          :test #'eq))
+                        etaf-org--render-child-index))
+         (next-scope
+          (if (or same-node (null cur-node))
+              cur-scope
+            (cons (list (and (etaf-org-node-p node) (etaf-org-node-type node))
+                        (and (etaf-org-node-p node) (etaf-org-node-line node))
+                        child-idx)
+                  cur-scope)))
          (legacy (etaf-org-env-legacy-env env))
-         (next-legacy (when legacy
-                        (plist-put (copy-sequence legacy) :width w))))
+         (narrowed (or width (not same-node))))
     (etaf-org-env-create
      :session (etaf-org-env-session env)
      :node node
      :width w
      :state (etaf-org-env-state env)
+     :state-scope next-scope
      :palette (etaf-org-env-palette env)
      :theme (etaf-org-env-theme env)
-     :block (etaf-org-node-block node)
+     :block (if (etaf-org-node-p node) (etaf-org-node-block node) node)
      :slot (etaf-org-env-slot env)
      :section (etaf-org-env-section env)
-     :legacy-env next-legacy)))
+     :legacy-env (etaf-org--narrow-legacy-env legacy w next-scope narrowed))))
 
 (defun etaf-org--palette-value (palette key)
   "Return KEY's color from PALETTE (alist or plist)."
@@ -277,7 +330,16 @@ and derived attributes come exclusively from parse/derive."
                          (not (keywordp (car nodes))))
                     nodes
                   (list nodes)))
-         (views (delq nil (mapcar (lambda (n) (etaf-org--paint n env)) items))))
+         (idx 0)
+         (views
+          (delq nil
+                (mapcar (lambda (n)
+                          (let* ((etaf-org--render-child-index idx)
+                                 (child-env (etaf-org--env-with-scope
+                                             env (cons idx (etaf-org-env-state-scope env)))))
+                            (cl-incf idx)
+                            (etaf-org--paint n child-env)))
+                        items))))
     (when views
       (if (= (length views) 1)
           (car views)
@@ -341,13 +403,20 @@ and derived attributes come exclusively from parse/derive."
         (progn (etaf-org--open-target session target) t)
       nil)))
 
+(defun etaf-org--scoped-state-key (env key)
+  "Return the storage key for KEY in ENV's block-state plist."
+  (if-let* ((scope (etaf-org-env-state-scope env)))
+      (cons scope key)
+    key))
+
 (defun etaf-org-block-state (env key &optional default)
   "Return per-block reactive state for KEY in ENV, or DEFAULT."
-  (let ((state-ref (etaf-org-env-state env)))
+  (let ((state-ref (etaf-org-env-state env))
+        (skey (etaf-org--scoped-state-key env key)))
     (if (etaf-ref-p state-ref)
         (let ((plist (etaf-value state-ref)))
-          (if (plist-member plist key #'equal)
-              (plist-get plist key #'equal)
+          (if (plist-member plist skey #'equal)
+              (plist-get plist skey #'equal)
             default))
       default)))
 
@@ -355,10 +424,11 @@ and derived attributes come exclusively from parse/derive."
   "Store VALUE under KEY in ENV's per-block reactive state and return VALUE.
 When ENV's node declares `:target', propagates `:selected' updates to that
 target block."
-  (let ((state-ref (etaf-org-env-state env)))
+  (let ((state-ref (etaf-org-env-state env))
+        (skey (etaf-org--scoped-state-key env key)))
     (when (etaf-ref-p state-ref)
       (let* ((old (copy-sequence (or (etaf-value state-ref) nil)))
-             (next (plist-put old key value #'equal)))
+             (next (plist-put old skey value #'equal)))
         (etaf-set-value state-ref next)))
     (when-let* ((node (etaf-org-env-node env))
                 ((etaf-org-node-p node))

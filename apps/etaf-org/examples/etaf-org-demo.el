@@ -10,8 +10,10 @@
 ;; code, quotes, callouts, verse, centering, fixed-width text, formulas,
 ;; footnotes and all eight headline levels.
 ;;
-;;   emacs -Q -L . -L lisp -L ../etaf -L ../etaf-ui -L ../ebox -L ../ecss \
-;;     -l examples/etaf-org-demo.el
+;;   emacs -Q -L . -L lisp -L ../../core/packages/etaf \
+;;     -L ../../core/packages/etaf-media -L ../../core/packages/etaf-ui \
+;;     -L ../../core/packages/etaf-doc -L ../../core/packages/ebox \
+;;     -L ../../core/packages/ecss -l examples/etaf-org-demo.el
 ;;
 ;; Interactively, `etaf-org-demo' opens it from a configured Emacs.
 

@@ -9,10 +9,11 @@
 ;; changes via `filenotify' and `after-save-hook'.
 ;;
 ;; When an edit stays inside a single section's body without introducing a
-;; headline, global `#+KEYWORD:' or footnote definition, `etaf-org-live'
-;; splice-parses only that section's body (`etaf-org--parse-body-slice') and,
-;; when a single block changed in place, updates only that block's reactive
-;; `:cell' ref — O(Δ) with zero full-document re-parse or parent repaint.
+;; headline, global `#+KEYWORD:', footnote, citation, target or named block,
+;; `etaf-org-live' splice-parses only that section's body
+;; (`etaf-org--parse-body-slice') and, when a single block changed in place,
+;; updates only that block's reactive `:cell' ref and re-keys `:published' —
+;; O(Δ) with zero full-document re-parse or parent repaint.
 ;; Structural edits automatically fall back to incremental keyed re-publish.
 
 ;;; Code:
@@ -50,11 +51,13 @@
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-org--structural-edit-p (slice)
-  "Return non-nil when SLICE introduces headlines, global directives or footnotes."
+  "Return non-nil when SLICE affects document structure or derived indices."
   (let ((case-fold-search t))
     (or (string-match-p "^\\*+[ \t]" slice)
-        (string-match-p "^[ \t]*#\\+\\(?:TITLE\\|SUBTITLE\\|AUTHOR\\|DATE\\|TODO\\|SEQ_TODO\\|TYP_TODO\\|OPTIONS\\|SETUPFILE\\|BIBLIOGRAPHY\\|ETAF_FLAVOR\\|MACRO\\|LINK\\|FILETAGS\\|KEYWORDS\\):" slice)
-        (string-match-p "^\\[fn:" slice)
+        (string-match-p "^[ \t]*#\\+\\(?:TITLE\\|SUBTITLE\\|AUTHOR\\|DATE\\|TODO\\|SEQ_TODO\\|TYP_TODO\\|OPTIONS\\|SETUPFILE\\|BIBLIOGRAPHY\\|ETAF_FLAVOR\\|MACRO\\|LINK\\|FILETAGS\\|KEYWORDS\\|NAME\\|CAPTION\\|TBLFM\\|RESULTS\\|CALL\\|EXCLUDE_TAGS\\|STARTUP\\|PRIORITIES\\):" slice)
+        (string-match-p "\\[fn:" slice)
+        (string-match-p "\\[cite\\(?:/[A-Za-z]+\\)?:" slice)
+        (string-match-p "<<" slice)
         (string-match-p "^[ \t]*:\\(?:PROPERTIES\\|LOGBOOK\\):[ \t]*$" slice))))
 
 (defun etaf-org--find-enclosing-section (sections line-a line-b)
@@ -85,6 +88,19 @@
         (when (<= start end)
           (cons start end))))))
 
+(defun etaf-org--doc-has-derived-query-p (doc)
+  "Return non-nil when DOC contains blocks depending on other sections' content."
+  (let ((found nil))
+    (etaf-org--walk-document-blocks
+     doc
+     (lambda (block)
+       (when (and (not found)
+                  (memq (plist-get block :type) '(special-block dynamic-block))
+                  (member (downcase (or (plist-get block :name) ""))
+                          '("org-query" "kanban" "clock-summary" "chart" "list-of-tables" "list-of-listings")))
+         (setq found t))))
+    found))
+
 (defun etaf-org--try-splice-edit (session buffer text)
   "Attempt an O(Δ) single-block reactive update for SESSION from BUFFER TEXT.
 Return non-nil when the splice succeeded and repainted in place; nil when a
@@ -94,9 +110,16 @@ full incremental publish is required."
          (dirty-end (plist-get session :dirty-end))
          (line-delta (or (plist-get session :dirty-line-delta) 0)))
     (when (and doc (zerop line-delta) (integerp dirty-beg) (integerp dirty-end)
-               (buffer-live-p buffer))
-      (let* ((line-a (with-current-buffer buffer (line-number-at-pos (min dirty-beg (point-max)))))
-             (line-b (with-current-buffer buffer (line-number-at-pos (min dirty-end (point-max)))))
+               (buffer-live-p buffer)
+               (not (etaf-org--doc-has-derived-query-p doc)))
+      (let* ((line-a (with-current-buffer buffer
+                       (save-restriction
+                         (widen)
+                         (line-number-at-pos (min dirty-beg (point-max))))))
+             (line-b (with-current-buffer buffer
+                       (save-restriction
+                         (widen)
+                         (line-number-at-pos (min dirty-end (point-max))))))
              (sec (etaf-org--find-enclosing-section (plist-get doc :sections) line-a line-b))
              (span (and sec (etaf-org--section-body-span sec))))
         (when (and sec span (>= line-a (car span)) (<= line-b (cdr span)))
@@ -106,7 +129,7 @@ full incremental publish is required."
                  (end-idx (min total (cdr span))))
             (when (< start-idx end-idx)
               (let ((slice (mapconcat #'identity
-                                      (cl-subseq (append all-lines nil) start-idx end-idx)
+                                      (cl-subseq all-lines start-idx end-idx)
                                       "\n")))
                 (unless (etaf-org--structural-edit-p slice)
                   (let* ((new-blocks
@@ -137,19 +160,46 @@ full incremental publish is required."
                                   (cell (plist-get slot :cell))
                                   (cur (etaf-value cell)))
                              (unless (equal attached cur)
-                               (push (list entry slot cell attached) diffs)))
+                               (push (list entry slot cell attached nb idx) diffs)))
                            (cl-incf idx))
                          new-blocks entries)
                         (when (= (length diffs) 1)
                           (let* ((d (car diffs))
                                  (entry (nth 0 d))
                                  (cell (nth 2 d))
-                                 (attached (nth 3 d)))
-                            (plist-put session :live-text text)
-                            (plist-put entry :block attached)
-                            (etaf-set-value cell attached)
-                            (etaf-org--request-async-assets session)
-                            t))))))))))))))
+                                 (attached (nth 3 d))
+                                 (raw-nb (nth 4 d))
+                                 (old-block (etaf-value cell))
+                                 (pub (plist-get session :published))
+                                 (old-key (plist-get entry :key))
+                                 (new-key (concat "b:" (etaf-org--digest attached))))
+                            ;; Bail to full publish if the old block carried derived numbers/ids.
+                            (unless (or (plist-get old-block :derived-number)
+                                        (plist-get old-block :block-name)
+                                        (plist-get (plist-get old-block :attrs) :id)
+                                        (memq (plist-get old-block :type) '(table display-math latex-environment)))
+                              (plist-put session :live-text text)
+                              ;; Re-key entry in `:published' so old digest never maps to mutated content.
+                              (when (hash-table-p pub)
+                                (when (and old-key (eq (gethash old-key pub) entry))
+                                  (remhash old-key pub))
+                                (unless (gethash new-key pub)
+                                  (plist-put entry :key new-key)
+                                  (puthash new-key entry pub)))
+                              (plist-put entry :block attached)
+                              ;; Keep `section-body' synchronized with spliced AST block.
+                              (let ((body (copy-sequence (etaf-org-section-body sec)))
+                                    (b-idx (nth 5 d))
+                                    (seen-non-fn 0))
+                                (cl-loop for cons-cell on body do
+                                         (unless (eq (plist-get (car cons-cell) :type) 'footnote-def)
+                                           (when (= seen-non-fn b-idx)
+                                             (setcar cons-cell raw-nb))
+                                           (cl-incf seen-non-fn)))
+                                (setf (etaf-org-section-body sec) body))
+                              (etaf-set-value cell attached)
+                              (etaf-org--request-async-assets session)
+                              t)))))))))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Coalesced 16 ms Frame Scheduler with input-pending-p Yield
@@ -159,21 +209,24 @@ full incremental publish is required."
   "Repaint SESSION from its source buffer (O(Δ) splice or incremental install)."
   (plist-put session :live-timer nil)
   (plist-put session :live-deadline nil)
-  (let* ((buffer (plist-get session :source-buffer))
-         (text (if (buffer-live-p buffer)
-                   (with-current-buffer buffer
-                     (buffer-substring-no-properties (point-min) (point-max)))
-                 (etaf-org--current-text session))))
-    (unless (equal text (plist-get session :live-text))
-      (condition-case err
-          (unless (etaf-org--try-splice-edit session buffer text)
-            (etaf-org--install session text nil t))
-        (error
-         (message "Org preview kept its last render: %s"
-                  (error-message-string err)))))
-    (plist-put session :dirty-beg nil)
-    (plist-put session :dirty-end nil)
-    (plist-put session :dirty-line-delta 0)))
+  (when (buffer-live-p (plist-get session :buffer))
+    (let* ((buffer (plist-get session :source-buffer))
+           (text (if (buffer-live-p buffer)
+                     (with-current-buffer buffer
+                       (save-restriction
+                         (widen)
+                         (buffer-substring-no-properties (point-min) (point-max))))
+                   (etaf-org--current-text session))))
+      (unless (equal text (plist-get session :live-text))
+        (condition-case err
+            (unless (etaf-org--try-splice-edit session buffer text)
+              (etaf-org--install session text nil t))
+          (error
+           (message "Org preview kept its last render: %s"
+                    (error-message-string err)))))))
+  (plist-put session :dirty-beg nil)
+  (plist-put session :dirty-end nil)
+  (plist-put session :dirty-line-delta 0))
 
 (defun etaf-org--live-tick (session)
   "Timer callback: yield while typing is active up to 60 ms deadline, else flush."
@@ -203,16 +256,18 @@ full incremental publish is required."
     (let* ((prev-beg (plist-get session :dirty-beg))
            (prev-end (plist-get session :dirty-end))
            (inserted (buffer-substring-no-properties beg end))
-           (new-nl (cl-count ?\n inserted))
-           (prev-delta (or (plist-get session :dirty-line-delta) 0)))
+           (new-nl (cl-count ?\n inserted)))
       (plist-put session :dirty-beg (if prev-beg (min prev-beg beg) beg))
       (plist-put session :dirty-end (if prev-end (max prev-end end) end))
-      ;; Conservative: mark non-zero line delta whenever newline count may differ.
+      ;; Compute exact line delta against the last installed document rather than
+      ;; adding cumulative deltas on every keystroke.
       (when (or (> new-nl 0) (> old-len 0))
         (let* ((doc (etaf-org--read session :document))
                (old-lines (or (plist-get doc :line-count) 0))
-               (cur-lines (line-number-at-pos (point-max))))
-          (plist-put session :dirty-line-delta (+ prev-delta (- cur-lines old-lines))))))
+               (cur-lines (save-restriction
+                            (widen)
+                            (line-number-at-pos (point-max)))))
+          (plist-put session :dirty-line-delta (- cur-lines old-lines)))))
     (etaf-org--live-schedule session)))
 
 (defun etaf-org--live-register (session buffer)
@@ -230,7 +285,9 @@ full incremental publish is required."
         (add-hook 'kill-buffer-hook kill-fn nil t))
       (plist-put session :live-text
                  (with-current-buffer buffer
-                   (buffer-substring-no-properties (point-min) (point-max)))))))
+                   (save-restriction
+                     (widen)
+                     (buffer-substring-no-properties (point-min) (point-max))))))))
 
 (defun etaf-org--live-unregister (session)
   "Stop SESSION from following its source buffer."
@@ -268,8 +325,8 @@ preview is currently open."
                     ((buffer-live-p (plist-get s :buffer))))
           s))))
 
-(defun etaf-org--sync-preview-scroll (session &optional force source-win)
-  "Align SESSION's preview window to the source buffer's visible line.
+(defun etaf-org--sync-preview-scroll (session &optional force source-win explicit-pos)
+  "Align SESSION's preview window proportionally to the source visible line.
 When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
   (let ((src (plist-get session :source-buffer))
         (prv (plist-get session :buffer)))
@@ -280,29 +337,52 @@ When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
         (let* ((swin (or (and (window-live-p source-win) source-win)
                          (get-buffer-window src t)))
                (src-line (with-current-buffer src
-                           (line-number-at-pos
-                            (if (and swin (eq (window-buffer swin) src))
-                                (window-point swin)
-                              (point))))))
-          (when-let* ((target-pos (etaf-org--position-for-source-line session src-line)))
-            (let ((bol (with-current-buffer prv
-                         (save-excursion
-                           (goto-char target-pos)
-                           (line-beginning-position)))))
-              (set-window-point pwin bol)
-              (with-selected-window pwin
-                (goto-char bol)
-                (recenter 2)))))))))
+                           (save-restriction
+                             (widen)
+                             (line-number-at-pos
+                              (or explicit-pos
+                                  (if (and swin (eq (window-buffer swin) src))
+                                      (window-point swin)
+                                    (point))))))))
+          (when (or force (not (eql src-line (plist-get session :follow-scroll-last-line))))
+            (plist-put session :follow-scroll-last-line src-line)
+            (when-let* ((target-pos (etaf-org--position-for-source-line session src-line)))
+              (with-current-buffer prv
+                (let* ((bol (save-excursion
+                              (goto-char (max (point-min) (min (point-max) target-pos)))
+                              (line-beginning-position)))
+                       (top (save-excursion
+                              (goto-char bol)
+                              (forward-line -2)
+                              (point))))
+                  (set-window-point pwin bol)
+                  (set-window-start pwin top t)
+                  (force-window-update pwin))))))))))
 
-(defun etaf-org--follow-scroll-hook (&rest _)
+(defun etaf-org--schedule-follow-scroll (session &optional win new-start)
+  "Coalesce follow-scroll sync for SESSION onto an idle/0s timer."
+  (when (and session (plist-get session :follow-scroll))
+    (when-let* ((old (plist-get session :follow-scroll-timer)))
+      (when (timerp old) (cancel-timer old)))
+    (plist-put session :follow-scroll-timer
+               (run-at-time 0 nil
+                            (lambda ()
+                              (plist-put session :follow-scroll-timer nil)
+                              (etaf-org--sync-preview-scroll session nil win new-start))))))
+
+(defun etaf-org--follow-scroll-hook (&optional win new-start)
   "Post-command / window-scroll hook syncing source scroll to preview."
   (when-let* ((session (etaf-org--follow-scroll-session)))
     (when (plist-get session :follow-scroll)
-      (etaf-org--sync-preview-scroll session))))
+      (etaf-org--schedule-follow-scroll session win new-start))))
 
 (defun etaf-org--set-follow-scroll (session enable)
   "Enable or disable proportional follow-scroll on SESSION's source buffer."
   (plist-put session :follow-scroll (and enable t))
+  (plist-put session :follow-scroll-last-line nil)
+  (when-let* ((old (plist-get session :follow-scroll-timer)))
+    (when (timerp old) (cancel-timer old))
+    (plist-put session :follow-scroll-timer nil))
   (when-let* ((src (plist-get session :source-buffer))
               ((buffer-live-p src)))
     (with-current-buffer src
@@ -337,7 +417,8 @@ When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
     (etaf-org--live-register session (current-buffer))))
 
 (defun etaf-org--follow-watch (file)
-  "Arm or re-arm FILE's change watch and return its descriptor."
+  "Arm or re-arm FILE's change watch and return its descriptor.
+Re-arms automatically after atomic save (`renamed' / `deleted') events."
   (when-let* ((old (gethash file etaf-org--follow-watches)))
     (ignore-errors (file-notify-rm-watch old))
     (remhash file etaf-org--follow-watches))
@@ -345,7 +426,15 @@ When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
                (condition-case nil
                    (file-notify-add-watch
                     file '(change)
-                    (lambda (_event) (etaf-org--follow-schedule file)))
+                    (lambda (event)
+                      (let ((action (nth 1 event)))
+                        (when (memq action '(renamed deleted))
+                          (run-at-time 0.1 nil
+                                       (lambda ()
+                                         (when (and (gethash file etaf-org--follow-sessions)
+                                                    (file-exists-p file))
+                                           (etaf-org--follow-watch file))))))
+                      (etaf-org--follow-schedule file)))
                  (file-error nil))))
     (puthash file watch etaf-org--follow-watches)
     watch))
@@ -358,19 +447,22 @@ When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
     (add-hook 'after-save-hook #'etaf-org--follow-saved t)
     (add-hook 'find-file-hook #'etaf-org--follow-visit)))
 
-(defun etaf-org--follow-unregister (file)
-  "Stop following FILE: drop its watch, pending repaint and session."
+(defun etaf-org--follow-unregister (file &optional session)
+  "Stop following FILE: drop its watch, pending repaint and session.
+When SESSION is supplied, only unregisters when SESSION still owns FILE."
   (when-let* ((key (etaf-org--canonical-file file)))
-    (when-let* ((watch (gethash key etaf-org--follow-watches)))
-      (ignore-errors (file-notify-rm-watch watch))
-      (remhash key etaf-org--follow-watches))
-    (when-let* ((timer (gethash key etaf-org--follow-timers)))
-      (cancel-timer timer)
-      (remhash key etaf-org--follow-timers))
-    (remhash key etaf-org--follow-sessions)
-    (when (zerop (hash-table-count etaf-org--follow-sessions))
-      (remove-hook 'after-save-hook #'etaf-org--follow-saved)
-      (remove-hook 'find-file-hook #'etaf-org--follow-visit))))
+    (when (or (null session)
+              (eq (gethash key etaf-org--follow-sessions) session))
+      (when-let* ((watch (gethash key etaf-org--follow-watches)))
+        (ignore-errors (file-notify-rm-watch watch))
+        (remhash key etaf-org--follow-watches))
+      (when-let* ((timer (gethash key etaf-org--follow-timers)))
+        (cancel-timer timer)
+        (remhash key etaf-org--follow-timers))
+      (remhash key etaf-org--follow-sessions)
+      (when (zerop (hash-table-count etaf-org--follow-sessions))
+        (remove-hook 'after-save-hook #'etaf-org--follow-saved)
+        (remove-hook 'find-file-hook #'etaf-org--follow-visit)))))
 
 (defun etaf-org--follow-schedule (file)
   "Repaint FILE's preview once the source changes settle."

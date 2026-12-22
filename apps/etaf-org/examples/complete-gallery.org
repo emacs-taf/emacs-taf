@@ -6,13 +6,15 @@
 #+FILETAGS: :etaf:org:gallery:
 #+TODO: TODO NEXT WAIT | DONE CANCELLED
 #+TODO: BUG FIXING | FIXED WONTFIX
-#+OPTIONS: toc:nil num:nil ^:{}
+#+PRIORITIES: A C B
+#+EXCLUDE_TAGS: noexport
+#+OPTIONS: toc:nil num:nil
 #+MACRO: version 0.4.0
 #+LINK: gh https://github.com/%s
 #+ABBR: ETAF Emacs Text Application Framework
 #+BIBLIOGRAPHY: references.bib
 
-这是一份覆盖 =etaf-org= {{{version}}} *原生 Org 语法* 与 *书刊活文档组件* 的分类总览文档。阅读时可按 [[kbd:v]] 切换单窗全宽与左右对照分屏，按 [[kbd:T]] 开关独立目录侧窗，按 [[kbd:t]] 切换深色 / 浅色 / 护眼 / 跟随主题，按 [[kbd:e]] 或 [[kbd:o]] 跳回对应 Org 源码行。
+这是一份覆盖 =etaf-org= {{{version}}} *原生 Org 语法* 与 *书刊活文档组件* 的分类总览文档。阅读时可按 [[kbd:v]] 切换单窗全宽与左右对照分屏，按 [[kbd:c]] 开关独立目录侧窗，按 [[kbd:T]] 切换深色 / 浅色 / 护眼 / 跟随主题，按 [[kbd:e]] 或 [[kbd:o]] 跳回对应 Org 源码行。
 
 * 一、原生 Org 标题、任务、计划与抽屉 :native:
 :PROPERTIES:
@@ -27,6 +29,18 @@
 *** 三级标题（H3 · 1.25x）
 **** 四级标题（H4 · 1.10x）
 ***** 五级标题（H5 · 1.00x 静音墨色，永不缩小正文字号）
+****** 六级标题（H6 · 最深层级示例）
+
+** 长标题与多标签自动换行示例 Long Mixed Headline With Many Tags :backend:frontend:architecture:urgent:
+:PROPERTIES:
+:UNNUMBERED: t
+:END:
+
+超长标签组自动落行而不把标题正文压成窄条；同时支持 =:UNNUMBERED: t=（在开启 =#+OPTIONS: num:t= 时跳过编号）与 =#+EXCLUDE_TAGS: noexport= 排除导出节。
+
+** 不导出草稿节（受 =#+EXCLUDE_TAGS: noexport= 排除，不入目录且默认折叠） :noexport:
+
+此节带有 =:noexport:= 标签，受文件头 =#+EXCLUDE_TAGS: noexport= 控制，不会进入目录且默认保持折叠，按 =z= 可单独展开查看。
 
 ** TODO [#A] 高优未逾期任务 [2/3] :backend:urgent:
 SCHEDULED: <2026-11-23 Mon 09:00-10:30> DEADLINE: <2026-12-05 Sat>
@@ -37,6 +51,7 @@ SCHEDULED: <2026-11-23 Mon 09:00-10:30> DEADLINE: <2026-12-05 Sat>
 :LOGBOOK:
 CLOCK: [2026-11-21 Sat 14:00]--[2026-11-21 Sat 15:30] =>  1:30
 - State "TODO"       from "NEXT"       [2026-11-21 Sat 15:30]
+- Note taken on [2026-11-21 Sat 15:40] \\ 完成初版解析器与三线表验收
 :END:
 
 点击下方复选框可直接写回源码并同步上方 =[2/3]= 统计饼干：
@@ -46,7 +61,10 @@ CLOCK: [2026-11-21 Sat 14:00]--[2026-11-21 Sat 15:30] =>  1:30
 - [ ] 在多主题与窄窗下检查完整展厅渲染效果
 
 :NOTES:
-这是一个自定义未知抽屉（=:NOTES:=）。默认收起为一个可点击芯片，点击该芯片即可局部展开，或按 =H= 全局切换显隐。
+这是一个自定义抽屉（=:NOTES:=），内部支持 *加粗*、=行内代码= 与嵌套列表：
+
+- 默认收起为可点击芯片，点击即可局部展开
+- 按 =H= 可全局切换 =PROPERTIES=、=LOGBOOK= 与自定义抽屉显隐
 :END:
 
 ** NEXT [#B] 正在推进的逾期示例任务 :frontend:
@@ -91,23 +109,25 @@ CLOCK: [2026-11-18 Wed 16:00]--[2026-11-18 Wed 17:45] =>  1:45
 
 支持 *粗体*、/斜体/、_下划线_、+删除线+、~行内代码~、=逐字文本=，以及嵌套组合 */粗斜体/*。
 
+中文紧贴强调（无需空格分隔）：中文*加粗*中文、中文/斜体/中文、中文_下划线_中文、中文+删除线+中文、中文~代码~中文、中文=逐字=中文，且 =代码里的*星号*与=等号= 保持原样。
+
 命名实体：\alpha + \beta \rightarrow \gamma，且 x \le y \approx \infty，版权 \copy，长破折号 \mdash。
 
-受 =#+OPTIONS: ^:{}= 保护：=foo_bar= 与 =snake_case_name= 保持原样，而带花括号的 H_{2}O、CO_{2}、x^{2} + y^{n} 转为 Unicode 上下标。
+智能上下标消歧：正文里的 foo_bar 与 snake_case_name 保持原样不误转，而无花括号数字上下标 H_2O、CO_2、10^-3 与花括号写法 H_{2}O、x^{2} + y^{n} 均转为 Unicode 上下标。
 
-** 货币消歧、行内公式、宏、行内源码与导出片段
+** 货币消歧、行内公式、宏、行内源码、行内调用与导出片段
 
 严格 Org 公式边界：预算在 $100 到 $200 之间绝不会被误判为数学公式；真正的行内公式 $E = mc^2$ 与 \(\sum_{i=1}^{n} i = \frac{n(n+1)}{2}\) 正常解析。
 
-宏展开结果：当前版本为 {{{version}}}；行内源码：src_elisp{(+ 1 2 3)}；导出片段（仅安全显示载荷，不求值）：@@html:<span class="tag">HTML</span>@@。
+宏展开结果：当前版本为 {{{version}}}；行内源码：src_elisp{(+ 1 2 3)}；行内调用：call_demo-sum(a=1, b=2)；导出片段（仅安全显示载荷，不求值）：@@html:<span class="tag">HTML</span>@@。
 
 ** 链接、锚点目标、时间戳与学术引用
 
-- 外部链接与缩写链接：[[https://orgmode.org][Org Mode 官网]]、[[gh:emacs-taf/etaf-org][GitHub 仓库（#+LINK 缩写）]]
+- 外部链接、裸链接、尖括号与括号 URL：[[https://orgmode.org][Org Mode 官网]]、[[gh:emacs-taf/etaf-org][GitHub 仓库（#+LINK 缩写）]]、https://etaf.top、<https://emacs.org>、[[https://en.wikipedia.org/wiki/Emacs_(text_editor)][Emacs (Wikipedia)]]、[[doi:10.5555/1102013]]
 - 文档内跳转：[[*一、原生 Org 标题、任务、计划与抽屉][按标题跳回第一节]]、[[#native-blocks][按 CUSTOM_ID 跳到第三节]]、[[file:widgets-showcase.org][打开同目录 widgets-showcase.org]]
-- 目标与无线电目标：定义 <<<无线电锚点>>>，并在正文引用 <<无线电锚点>>
-- 时间戳形态：活跃 <2026-11-23 Mon 14:30>、非活跃 [2026-11-23 Mon]、时间段 <2026-11-23 Mon 09:00-11:30>、日期范围 <2026-11-23 Mon>--<2026-11-26 Thu>、重复与提前提醒 <2026-11-23 Mon +1w -2d>
-- 学术引用（点击或按 =K= 可速览本地 BibTeX 元数据）：[cite:@knuth84; @lamport94] 与 [cite:@dominik2010]
+- 目标与无线电目标：定义 <<<无线电锚点>>>，正文直接提及 无线电锚点 会自动成链，也支持显式目标 <<显式锚点>>
+- 时间戳全形态：活跃 <2026-11-23 Mon 14:30>、非活跃 [2026-11-23 Mon]、时间段 <2026-11-23 Mon 09:00-11:30>、日期范围 <2026-11-23 Mon>--<2026-11-26 Thu>、重复提醒 <2026-11-23 Mon +1w -2d>、Habit 重复 <2026-11-23 Mon .+1d/3d>、Diary 表达式 <%%(diary-float t 4 1)>
+- 学术引用（含样式变体与前后缀，点击或按 =K= 速览 BibTeX）：[cite:@knuth84; @lamport94]、文本式 [cite/t:@knuth84]、省作者 [cite/n:@lamport94]、无括号 [cite/b:@lamport94]、带前后缀 [cite:参见;@dominik2010 第 3 章]
 - 脚注引用（点击跳至文末，点 =↩ 返回正文= 回到此处）：多段落脚注[fn:multi] 与内联匿名脚注[fn::这是一个直接写在正文里的内联脚注定义。]
 
 * 三、原生 Org 块级元素：列表、表格、代码、引用、公式与指令 :blocks:
@@ -128,7 +148,24 @@ CLOCK: [2026-11-18 Wed 16:00]--[2026-11-18 Wed 17:45] =>  1:45
 1. [@3] 通过 =[@3]= 从 3 开始计数的有序项
 4. 自动承接的下一项
 
+a. 字母有序列表第一项（=a.= 风格）
+b. 字母有序列表第二项
+
+- 复合列表项（含多段落、内嵌代码块与引用块，保持清晰悬挂缩进）：
+
+  这是同一列表项下的第二段文字，段间保持 1 行呼吸感，不会失去列表缩进。
+
+  #+begin_src python
+  def fib(n: int) -> int:
+      return n if n <= 1 else fib(n - 1) + fib(n - 2)
+  #+end_src
+
+  #+begin_quote
+  列表项内部嵌套的引用块同样完整解析并保持悬挂缩进。
+  #+end_quote
+
 - 术语定义 :: 描述列表把加粗术语放在独立行，并用柔和左竖线悬挂定义正文。
+- [X] 带复选框的术语 :: 描述列表项同样支持原生复选框状态。
 - 复选状态 :: 下面三行展示空、完成、进行中三种复选状态：
   - [ ] 待完成事项
   - [X] 已完成事项
@@ -155,6 +192,23 @@ CLOCK: [2026-11-18 Wed 16:00]--[2026-11-18 Wed 17:45] =>  1:45
 | Q3   |      260 | +33% |
 | Q4   |      340 | +31% |
 
+#+CAPTION[宽表对称破宽与中线汇总]: 6 列宽表在宽视口下自动对称突破 92ch 正文栏宽（上限 148ch），
+#+CAPTION: 并展示多行标题、表格中间 hline 汇总分隔线与底部公式
+| <l>              | <l>                                        | <c>    |  <r> | <l>                     | <l>          |
+| 模块名           | 核心职责说明                               | 状态   | 行数 | 关键公开接口            | 备注         |
+|------------------+--------------------------------------------+--------+------+-------------------------+--------------|
+| =etaf-org-parse= | 词法与块级解析，覆盖原生 Org 与扩展容器    | 完成   | 2960 | =etaf-org-parse=        | 纯函数       |
+| =etaf-org-views= | 视图组装、行内排版、三线表与代码块渲染     | 完成   | 3172 | =etaf-org-view=         | 含灯箱       |
+| =etaf-org-nodes= | 核心节点与 L0 布局、交互、展示容器定义     | 完成   | 2177 | =etaf-org-define-node=  | 统一引擎     |
+|------------------+--------------------------------------------+--------+------+-------------------------+--------------|
+| *合计*           | 三个核心模块代码规模汇总                   | 3 模块 | 8309 | —                       | 多 hline     |
+#+TBLFM: @6$4=vsum(@2$4..@4$4)
+
+#+CAPTION: 表格单元格内嵌图片（点击直接开启灯箱查看原图）
+| 类型     | 示意图                                    | 说明                       |
+|----------+-------------------------------------------+----------------------------|
+| PNG 图表 | [[file:../tests/fixtures/wifi-latency.png]] | 支持与文字混排并自动定列宽 |
+
 ** 源码块（行号、柔底差异行标、空白行、折叠、词高亮、配对 =#+RESULTS:=）
 
 #+attr_etaf: :title "核心渲染入口（含空行与柔底 diff 行标）" :collapsed-lines 8 :highlight "2" :word "etaf-org"
@@ -176,7 +230,8 @@ CLOCK: [2026-11-18 Wed 16:00]--[2026-11-18 Wed 17:45] =>  1:45
 
 带表格结果的源码块：
 
-#+begin_src elisp
+#+NAME: demo-sum
+#+begin_src elisp :var a=10 :var b=32
 '(("模块" "行数") ("parse" 2480) ("views" 1220))
 #+end_src
 #+RESULTS:
@@ -184,6 +239,27 @@ CLOCK: [2026-11-18 Wed 16:00]--[2026-11-18 Wed 17:45] =>  1:45
 |-------+------|
 | parse | 2480 |
 | views | 1220 |
+
+Org 源码块逗号反转义（源文本中的 =,*= 与 =,#+= 渲染时自动剥除前导逗号）：
+
+#+begin_src org
+,* 嵌套的一级 Org 标题
+,#+begin_src elisp
+(+ 1 2)
+,#+end_src
+#+end_src
+
+块级 =#+CALL:= 与 =:exports results=（仅展示计算结果，隐藏源码）：
+
+#+CALL: demo-sum(a=10, b=32)
+#+RESULTS:
+: 42
+
+#+begin_src elisp :exports results
+(+ 20 22)
+#+end_src
+#+RESULTS:
+: 仅展示结果（:exports results 自动隐藏源码块）
 
 ** Example、固定宽度、Export、Quote、Verse、Center 与水平线
 
@@ -255,11 +331,33 @@ flowchart LR
 </svg>
 #+end_src
 
-** 图片灯箱、原生 =#+INCLUDE:=、动态块与文内 =#+TOC:=
+#+CAPTION: Graphviz DOT 图表（本机有 dot 时自动渲染并适配深色主题，否则优雅回退源码）
+#+begin_src dot
+digraph G {
+  rankdir=LR;
+  Org -> Parse -> Derive -> View;
+}
+#+end_src
+
+#+CAPTION: PlantUML 图表（本机有 plantuml 时异步出图，否则优雅回退源码）
+#+begin_src plantuml
+@startuml
+User -> Reader : 打开 Org
+Reader -> Engine : 零 I/O 渲染
+@enduml
+#+end_src
+
+** 图片、GIF 动图、视频、原生 =#+INCLUDE:=、动态块与文内 =#+TOC:=
 
 #+CAPTION: 本地图片（按 RET 或点击开启 etaf-media-viewer 页内灯箱）
 #+ATTR_ORG: :width 460 :alt Wi-Fi 延迟测量图
 [[file:../tests/fixtures/wifi-latency.png]]
+
+#+CAPTION: 本地 GIF 动图
+[[file:../tests/fixtures/anim.gif]]
+
+#+CAPTION: 本地视频（显示视频海报与时长芯片，点击唤起播放器）
+[[file:../tests/fixtures/clip.mp4]]
 
 #+INCLUDE: "etaf-org-demo.el" src elisp :lines "1-12"
 
@@ -269,6 +367,7 @@ flowchart LR
 | 总计（动态块） | 4:30 |
 #+END:
 
+#+TOC: headlines 1
 #+TOC: tables
 #+TOC: listings
 
@@ -276,7 +375,7 @@ flowchart LR
 
 本节展示精炼保留的 9 种 Org 自定义链接微组件与 2 种行内语法糖（在 =:flavor standard= 或 =#+OPTIONS: etaf:nil= 下自动关闭）：
 
-- 按键徽章：按 [[kbd:v]] 切换分屏对照，按 [[kbd:T]] 开关独立目录侧窗，按 [[kbd:M-x etaf-org-preview]] 开启实时对照
+- 按键徽章：按 [[kbd:v]] 切换分屏对照，按 [[kbd:c]] 开关独立目录侧窗，按 [[kbd:M-x etaf-org-preview]] 开启实时对照
 - 状态徽章：[[badge:primary:v0.4.0]] [[badge:success:全部通过]] [[badge:warning:实验中]] [[badge:danger:破坏性变更]] [[badge:important:核心]] [[badge:neutral:只读]]
 - 符号速览（点击或按 =K= 查看文档）：[[sym:etaf-org-open]] 与 [[sym:etaf-org-define-node]]
 - 色块预览：主色 [[color:#0969da]]、成功色 [[color:#1a7f37]]、紫强调 [[color:#8250df]]
@@ -297,7 +396,7 @@ flowchart LR
 #+end_info
 
 #+begin_tip
-=tip= 要点块：按 =t= 可在 =dark= / =light= / =sepia= / =auto= 四种主题间循环切换。
+=tip= 要点块：按 =T= 可在 =dark= / =light= / =sepia= / =auto= 四种主题间循环切换。
 #+end_tip
 
 #+begin_important
@@ -463,8 +562,8 @@ flowchart LR
 
 目录文件树（=++= 标绿新增、=--= 标红移除、=*focus*= 粗体高亮、=#= 附说明，点击目录可折叠展开）：
 
-#+begin_file-tree :title "packages/etaf-org 目录结构" :lines t :collapsible t
-- packages/etaf-org/
+#+begin_file-tree :title "apps/etaf-org 目录结构" :lines t :collapsible t
+- apps/etaf-org/
   - *etaf-org.el* # 唯一公开入口与完整 API 声明
   - lisp/
     - ++ etaf-org-node.el # 新增：统一节点注册与样式规则
@@ -478,22 +577,30 @@ flowchart LR
 #+begin_chat :title "设计评审对话"
 {:今天 21:00}
 {架构师}
-扩展块在纯 Emacs org-mode 里打开会不会乱掉？
+扩展块在纯 Emacs =org-mode= 里打开会不会乱掉？
 {.}
-不会，所有容器都采用标准 #+begin_<name> :key val 写法，不依赖任何非标准围栏符号。
+不会，所有容器都采用标准 =#+begin_<name> :key val= 写法，*不依赖* 任何非标准围栏符号。
 {架构师}
-太棒了，这样既能用 etaf-org 渲染，也不破坏原有 Org 工具链。
+太棒了，这样既能用 =etaf-org= 渲染，也不破坏原有 Org 工具链。
 #+end_chat
 
 ** 交互容器（=tabs=、=code-tabs=、=accordion=、=swiper=、=code-tree=）
 
-用于收拢多视角内容与多语言代码示例；所有交互状态均局部保存在单个块内，切换时零全页重排：
+用于收拢多视角内容与多语言代码示例；所有交互状态均按嵌套路径隔离保存在单个块内，切换时零全页重排：
 
 #+begin_tabs :accent primary
 #+tab: 样式规则
 用 =etaf-org-set-attr= 统一控制内置 Org 节点与扩展容器的外观，无需修改源文档。
+
+#+begin_details :title "嵌套折叠一（独立状态，不影响其他标签页）"
+展开此块再切到「局部状态」标签页，那里的嵌套折叠仍保持收起，不会发生状态串扰。
+#+end_details
 #+tab: 局部状态
-每个块持有独立响应槽，切换标签、展开手风琴或排序表头只重绘当前块。
+每个块按嵌套作用域持有独立响应槽，切换标签、展开手风琴或排序表头只重绘当前块。
+
+#+begin_details :title "嵌套折叠二（与标签一状态隔离）"
+这里的展开状态与标签页一完全隔离。
+#+end_details
 #+tab: 安全降级
 任何非法属性名或类型越界都会在原位显示带行号的诊断卡片。
 #+end_tabs
@@ -507,7 +614,7 @@ flowchart LR
 #+end_src
 #+tab: Shell
 #+begin_src sh
-make -C packages/etaf-org check
+make -C apps/etaf-org check
 #+end_src
 #+end_code-tabs
 
@@ -605,11 +712,11 @@ make -C packages/etaf-org check
 - v : 一键切换「单窗全宽阅读 ↔ 左源码右预览」
 - e / o : 跳回 Org 源码对应行（单窗时原地切换）
 - g / r : 重载并重新渲染当前文档
-- T : 开关独立目录侧窗
+- c : 开关独立目录侧窗
 - / : 实时按 TODO / 标签 / 关键词筛选章节
 - K : 速览光标处链接、脚注、参考文献或符号
 - f : 切换比例跟随滚动
-- t : 循环切换 dark / light / sepia / auto 主题
+- T : 循环切换 dark / light / sepia / auto 主题
 #+end_keymap
 
 #+begin_breadcrumb :items "[[#native-headlines][首页]] > [[#native-blocks][原生块]] > 数据可视化与对比演示"
@@ -689,6 +796,12 @@ MathJax / Mermaid 矢量绘制由 =etaf-md-typeset-native= 原生模块驱动（
 充分利用 Org 原生任务状态、=LOGBOOK= 工时与跨文件锚点，把一篇普通笔记变成可交互的项目仪表盘：
 
 #+begin_org-query :title "未完成任务清单（按截止日期排序）" :todo "TODO,NEXT,BUG" :sort deadline
+#+end_org-query
+
+#+begin_org-query :title "排期时间线视图（:view timeline）" :todo "TODO,NEXT,BUG,DONE" :view timeline :sort deadline
+#+end_org-query
+
+#+begin_org-query :title "任务统计表视图（:view table）" :todo "TODO,NEXT,BUG,DONE" :view table :sort priority
 #+end_org-query
 
 #+begin_kanban :title "任务看板（点击卡片跳回原节）" :columns "TODO NEXT BUG DONE"

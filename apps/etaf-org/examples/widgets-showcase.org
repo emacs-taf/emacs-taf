@@ -6,7 +6,7 @@
 #+OPTIONS: toc:nil num:nil ^:{}
 #+FILETAGS: :etaf:org:showcase:
 
-这是一份展示 =etaf-org= 书刊排版与活文档组件的展厅文档：按 [[kbd:v]] 切换单窗全宽与左右对照分屏，按 [[kbd:T]] 开关独立目录侧窗，按 [[kbd:t]] 切换主题，按 [[kbd:e]] 跳回对应源码行。
+这是一份展示 =etaf-org= 书刊排版与活文档组件的展厅文档：按 [[kbd:v]] 切换单窗全宽与左右对照分屏，按 [[kbd:c]] 开关独立目录侧窗，按 [[kbd:T]] 切换主题，按 [[kbd:e]] 跳回对应源码行。
 
 状态：[[badge:success:就绪]]  强调色 [[color:#0969da]]  符号 [[sym:etaf-org-open]]  图标 [[icon:check]] 通过。
 
@@ -214,14 +214,14 @@ Mermaid 与 MathJax 矢量绘制由 =etaf-md-typeset-native= 预编译模块提�
 - v : 一键切换单窗全宽阅读与左右对照分屏
 - e / o : 跳回 Org 源码对应行（单窗时原地切换）
 - g / r : 重新解析并刷新当前预览
-- T : 开关独立目录侧窗
+- c : 开关独立目录侧窗
 - / : 按 TODO、标签或关键词筛选章节
 #+end_keymap
 
 #+begin_columns :columns 2 :gap "2ch"
 #+begin_col
 #+begin_file-tree :title "带连线文件树（含高亮项）" :lines t
-- packages/etaf-org/
+- apps/etaf-org/
   - *etaf-org.el* # 唯一公开入口
   - lisp/
     - ++ etaf-org-app.el # 单窗与侧边大纲
@@ -230,7 +230,7 @@ Mermaid 与 MathJax 矢量绘制由 =etaf-md-typeset-native= 预编译模块提�
 #+end_col
 #+begin_col
 #+begin_file-tree :title "无连线紧凑文件树（lines=false）" :lines nil
-- packages/etaf-org/
+- apps/etaf-org/
   - **README.md** # 包说明文档
   - native/
     - manifest.json # 预编译原生模块清单

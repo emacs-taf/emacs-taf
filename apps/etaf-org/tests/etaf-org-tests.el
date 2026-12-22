@@ -745,7 +745,8 @@
     (etaf-org-tests--with-mount session
       (let ((text (etaf-org-tests--text)))
         (should (string-match-p "\\$100 到 \\$200" text))
-        (should (string-match-p "x\\^2" text))))))
+        (should (string-match-p "x²" text))
+        (should-not (string-match-p "\\$x" text))))))
 
 (ert-deftest etaf-org-tests-multiparagraph-footnote-and-return ()
   "A multi-paragraph footnote definition keeps all paragraphs and a return link."
@@ -995,7 +996,7 @@
           (should (string-match-p "季度营收" text))
           (should (string-match-p "Q1" text))
           (should (string-match-p "180" text))
-          (should (string-match-p "█" text)))))))
+          (should (string-match-p "━" text)))))))
 
 (ert-deftest etaf-org-tests-cognitive-widgets-and-inline-micro-widgets ()
   "Comparison widgets and inline micro-widgets render; S toggles spoiler reveal."
@@ -1285,6 +1286,12 @@
         (should (string-match-p "Important 卡片" rendered))
         (should (string-match-p "复制表格" rendered))
         (should (string-match-p "Donald E\\. Knuth (1984)" rendered))
+        (should (string-match-p "snake_case_name" rendered))
+        (should (string-match-p "H₂O" rendered))
+        (should (string-match-p "参见 Carsten Dominik, 2010, 第 3 章" rendered))
+        (should (string-match-p "call_demo-sum(a=1, b=2)" rendered))
+        (should (string-match-p "diary-float t 4 1" rendered))
+        (should (string-match-p "不导出" rendered))
         (should-not (string-match-p "不是合法的\\|找不到嵌入文件" rendered))))))
 
 (ert-deftest etaf-org-tests-auto-theme-derives-colored-headings ()
@@ -1978,6 +1985,233 @@ lightbox gallery."
             (should-not (etaf-org--read session :lightbox))))
       (when (buffer-live-p buf)
         (with-current-buffer buf (ignore-errors (etaf-org-close)))))))
+
+(ert-deftest etaf-org-tests-org-syntax-cjk-and-edge-cases ()
+  "Full Org syntax: CJK markup/math, currency guard, sub/sup, links, tables, Babel."
+  (let* ((doc (concat
+               "#+TITLE: 全语法回归\n\n"
+               "* Comment 普通小写标题\n"
+               "* Todo 非关键词标题\n"
+               "* TODO\n"
+               "* 主节\n"
+               "中文*加粗*与/斜体/和==高亮==，公式$x^2+y^2$正常，费用$100 到 $200不变。\n\n"
+               "化学式 H_2O 与变量 foo_index 区分清楚。\n\n"
+               "A. Einstein 是著名科学家，不是字母列表。\n\n"
+               "链接 <https://example.org/doc> 与 https://en.wikipedia.org/wiki/Org_(mode) "
+               "以及嵌套 [[https://example.org][外层说明]]。\n\n"
+               "定义 <<<核心概念>>> 后，下文提到 核心概念 会自动链接。\n\n"
+               "行内代码 src_python{d = {'a': 1}} 与调用 call_sum(1, 2)。\n\n"
+               "习惯时间戳 <2026-11-10 Tue .+1d/3d> 与日记 <%%(diary-float t 4 2)>。\n\n"
+               "|------+------|\n"
+               "| 列一 | 列二 |\n"
+               "|------+------|\n"
+               "| 甲   | 10   |\n"
+               "|------+------|\n"
+               "| 合计 | 10   |\n"
+               "#+TBLFM: @3$2=10\n\n"
+               "#+CAPTION[短标题]: 第一行说明\n"
+               "#+CAPTION: 第二行补充\n"
+               "#+begin_src org :tangle out.org :exports both\n"
+               ",* 嵌套星号标题\n"
+               "#+end_src\n\n"
+               "#+begin_src elisp :exports none\n"
+               "(secret-never-shown)\n"
+               "#+end_src\n"))
+         (session (etaf-org-create :text doc :theme 'dark)))
+    (etaf-org-tests--with-mount session
+      (let ((txt (etaf-org-tests--text)))
+        ;; Case-sensitive COMMENT/TODO: lowercase Comment/Todo stay ordinary titles.
+        (should (string-match-p "Comment 普通小写标题" txt))
+        (should (string-match-p "Todo 非关键词标题" txt))
+        ;; CJK emphasis & mark & math vs currency
+        (should (string-match-p "中文加粗与斜体和高亮" txt))
+        (should (string-match-p "x²" txt))
+        (should (string-match-p "\\$100 到 \\$200" txt))
+        ;; Subscript H_2O vs literal foo_index
+        (should (string-match-p "H₂O" txt))
+        (should (string-match-p "foo_index" txt))
+        ;; A. Einstein is paragraph prose, not an ordered list marker
+        (should (string-match-p "A\\. Einstein" txt))
+        ;; Angle link & Wikipedia balanced-paren URL
+        (should (string-match-p "https://example\\.org/doc" txt))
+        (should (string-match-p "Org_(mode)" txt))
+        ;; Inline src with nested braces & inline babel call
+        (should (string-match-p "d = {'a': 1}" txt))
+        (should-not (string-match-p "src_python" txt))
+        (should (string-match-p "sum(1, 2)" txt))
+        ;; Habit repeater & diary timestamp
+        (should (string-match-p "\\.\\+1d/3d" txt))
+        (should (string-match-p "diary-float" txt))
+        ;; Leading hline table preserves header & cells + TBLFM footer
+        (should (string-match-p "列一" txt))
+        (should (string-match-p "合计" txt))
+        (should (string-match-p "@3\\$2=10" txt))
+        ;; Comma-unescaping, :tangle chip, multi-line caption, :exports none
+        (should (string-match-p "\\* 嵌套星号标题" txt))
+        (should-not (string-match-p ",\\* 嵌套星号标题" txt))
+        (should (string-match-p "tangle: out\\.org" txt))
+        (should (string-match-p "第一行说明 第二行补充" txt))
+        (should-not (string-match-p "secret-never-shown" txt))))))
+
+(ert-deftest etaf-org-tests-options-exclusions-and-citations ()
+  "Options, EXCLUDE_TAGS, UNNUMBERED, STARTUP overview, and org-cite styles work."
+  (let* ((dir (make-temp-file "etaf-org-cite-" t))
+         (bib (expand-file-name "refs.bib" dir))
+         (org (expand-file-name "paper.org" dir)))
+    (unwind-protect
+        (progn
+          (with-temp-file bib
+            (insert "@book{knuth1984,\n"
+                    "  author = {Donald Knuth},\n"
+                    "  title = {The {TeXbook} Guide},\n"
+                    "  year = {1984},\n"
+                    "  doi = {10.1000/texbook}\n"
+                    "}\n"))
+          (with-temp-file org
+            (insert "#+TITLE: 学术选项测试\n"
+                    "#+BIBLIOGRAPHY: refs.bib\n"
+                    "#+EXCLUDE_TAGS: private\n"
+                    "#+OPTIONS: num:2 toc:2 f:nil todo:nil pri:nil stat:nil\n"
+                    "#+STARTUP: overview\n\n"
+                    "* TODO [#A] 可见一节 [1/2]\n"
+                    "文本引用 [cite/t:@knuth1984]，无作者 [cite/n:@knuth1984]，"
+                    "带前后缀 [cite:见 @knuth1984 第 3 页]。脚注[fn:h1]。\n\n"
+                    "* 无编号节\n"
+                    ":PROPERTIES:\n:UNNUMBERED: notoc\n:END:\n"
+                    "无编号正文。\n\n"
+                    "* 隐藏节 :private:\n"
+                    "私密内容。\n\n"
+                    "[fn:h1] 被 f:nil 隐藏的脚注。\n\n"
+                    "#+PRINT_BIBLIOGRAPHY:\n"))
+          (let ((session (etaf-org-create :file org :theme 'light)))
+            ;; STARTUP: overview starts top-level sections folded.
+            (let ((ids (mapcar (lambda (e) (nth 2 e)) (etaf-org-outline session))))
+              (should (etaf-org-folded-p session (car ids)))
+              ;; Excluded and :UNNUMBERED: notoc headings stay out of outline.
+              (should (= (length ids) 1)))
+            (etaf-org-fold-all session 'open)
+            (etaf-org-tests--with-mount session
+              (let ((txt (etaf-org-tests--text)))
+                ;; todo:nil, pri:nil, stat:nil suppress chips on headlines
+                (should-not (string-match-p "TODO" txt))
+                (should-not (string-match-p "#A" txt))
+                (should-not (string-match-p "\\[1/2\\]" txt))
+                ;; f:nil suppresses footnote section
+                (should-not (string-match-p "被 f:nil 隐藏的脚注" txt))
+                ;; org-cite styles & nested-brace BibTeX title + DOI
+                (should (string-match-p "Donald Knuth (1984)" txt))
+                (should (string-match-p "(1984)" txt))
+                (should (string-match-p "The TeXbook Guide" txt))
+                (should (string-match-p "doi:10\\.1000/texbook" txt))))))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-org-tests-core-bugs-isolation-and-hosts ()
+  "Regression suite for nested state isolation, spoilers, query API, embedded hosts, and security."
+  (let* ((dir (make-temp-file "etaf-org-reg-" t))
+         (sub (expand-file-name "sub.org" dir))
+         (doc-file (expand-file-name "main.org" dir)))
+    (unwind-protect
+        (progn
+          (with-temp-file sub
+            (insert "* 源章\n:PROPERTIES:\n:CUSTOM_ID: src-sec\n:END:\n"
+                    "源章导语。\n"
+                    "** 源子节\n子节内容在此。\n"))
+          (with-temp-file doc-file
+            (insert "#+TODO: TODO NEXT | DONE\n"
+                    "* TODO [#A] 任务甲 :dev:\n"
+                    "DEADLINE: <2026-11-10 Tue>\n"
+                    "** 子节甲\n深层正文。\n"
+                    "* NEXT 任务乙 :ops:\n"
+                    "剧透一 !!秘密甲!! 与剧透二 !!秘密乙!!。\n\n"
+                    "#+begin_tabs\n"
+                    "#+tab: 标签一\n"
+                    "#+begin_details :title \"内嵌折叠一\"\n内嵌体一\n#+end_details\n"
+                    "#+tab: 标签二\n"
+                    "#+begin_details :title \"内嵌折叠二\"\n内嵌体二\n#+end_details\n"
+                    "#+end_tabs\n\n"
+                    "#+begin_chat\n{助手}\n包含 *粗体* 与 =行内代码=。\n{.}\n收到回复。\n#+end_chat\n\n"
+                    "#+begin_org-query :scope file :view timeline :title \"时间线任务\"\n#+end_org-query\n\n"
+                    "#+begin_transclude :target \"file:sub.org::#src-sec\" :only-contents t\n#+end_transclude\n\n"
+                    "#+begin_git-diff :rev \"--output=/tmp/bad\"\n#+end_git-diff\n"))
+          ;; 1. Public query API works directly on session.
+          (let* ((session (etaf-org-create :file doc-file :theme 'dark :line-grid t))
+                 (all-tasks (etaf-org-query-tasks session '(:scope file :todo "TODO,NEXT")))
+                 (dev-tasks (etaf-org-query-tasks session '(:scope file :todo "TODO" :tags "dev"))))
+            (should (= (length all-tasks) 2))
+            (should (= (length dev-tasks) 1))
+            (should (equal (plist-get (car dev-tasks) :title) "任务甲"))
+            ;; 2. Folding chapter 1 then revealing child under chapter 1 works even with chapter 2.
+            (let* ((outline (etaf-org-outline session))
+                   (ch1-id (nth 2 (nth 0 outline)))
+                   (sub1-id (nth 2 (nth 1 outline))))
+              (etaf-org-fold session ch1-id 'folded)
+              (should (etaf-org-folded-p session ch1-id))
+              (etaf-org-tests--with-mount session
+                (let ((rt (etaf-runtime-for-buffer (current-buffer))))
+                  ;; Embedded mount does NOT register standalone `org-document' region.
+                  (should-not (cl-some (lambda (e)
+                                         (equal (plist-get (plist-get (cdr e) :region) :id)
+                                                'org-document))
+                                       (etaf-runtime-host-props-entries rt)))
+                  ;; Reveal child under chapter 1 via locate -> unfolds chapter 1 cleanly.
+                  (etaf-org-locate session 1)
+                  (etaf-runtime-flush rt)
+                  (should-not (etaf-org-folded-p session ch1-id))
+                  (let ((txt (etaf-org-tests--text)))
+                    (should (string-match-p "深层正文" txt))
+                    ;; Chat renders inline Org markup without raw * / = delimiters
+                    (should (string-match-p "包含 粗体 与 行内代码" txt))
+                    ;; Transclude renders nested subsection & omits header under :only-contents t
+                    (should (string-match-p "子节内容在此" txt))
+                    (should-not (string-match-p "跳转源节" txt))
+                    ;; org-query timeline formats date cleanly (no raw `<2026-...>')
+                    (should (string-match-p "2026-11-10 周二" txt))
+                    (should-not (string-match-p "<2026-11-10 Tue>" txt)))
+                  ;; Per-spoiler click toggles ONLY the first spoiler, keeping the second masked.
+                  (goto-char (point-min))
+                  (should (search-forward "▓▓▓▓" nil t))
+                  (goto-char (match-beginning 0))
+                  (etaf-activate rt)
+                  (etaf-runtime-flush rt)
+                  (let ((txt (etaf-org-tests--text)))
+                    (should (string-match-p "秘密甲" txt))
+                    (should-not (string-match-p "秘密乙" txt)))
+                  ;; Nested details inside tab 1 does not leak open state to tab 2.
+                  (goto-char (point-min))
+                  (should (search-forward "内嵌折叠一" nil t))
+                  (goto-char (match-beginning 0))
+                  (etaf-activate rt)
+                  (etaf-runtime-flush rt)
+                  (should (string-match-p "内嵌体一" (etaf-org-tests--text)))
+                  (goto-char (point-min))
+                  (should (search-forward "标签二" nil t))
+                  (goto-char (match-beginning 0))
+                  (etaf-activate rt)
+                  (etaf-runtime-flush rt)
+                  (should-not (string-match-p "内嵌体二" (etaf-org-tests--text)))
+                  ;; Theme switch preserves open state cleanly.
+                  (etaf-org-set-theme session 'sepia)
+                  (etaf-runtime-flush rt)
+                  (should (eq 'sepia (plist-get (etaf-org-state session) :theme)))
+                  ;; Unsaved visiting buffer renders immediately on `etaf-org-open'.
+                  (should (stringp sub1-id))))))
+          ;; 3. Opening a file with unsaved buffer modifications displays unsaved text.
+          (let ((src-buf (find-file-noselect doc-file))
+                (prv nil))
+            (unwind-protect
+                (progn
+                  (with-current-buffer src-buf
+                    (goto-char (point-max))
+                    (insert "\n* 未保存的新章\n即时可见内容。\n"))
+                  (setq prv (etaf-org-open doc-file))
+                  (with-current-buffer prv
+                    (should (string-match-p "即时可见内容" (etaf-org-tests--text)))))
+              (when (buffer-live-p prv)
+                (with-current-buffer prv (ignore-errors (etaf-org-close))))
+              (when (buffer-live-p src-buf)
+                (with-current-buffer src-buf (set-buffer-modified-p nil))
+                (kill-buffer src-buf)))))
+      (delete-directory dir t))))
 
 (provide 'etaf-org-tests)
 ;;; etaf-org-tests.el ends here

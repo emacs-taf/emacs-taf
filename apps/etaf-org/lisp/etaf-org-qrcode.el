@@ -42,12 +42,34 @@
   (etaf-doc-qrcode-file text etaf-org-qrcode--cache-directory))
 
 (defun etaf-org-qrcode-attach (block)
-  "Attach `:qr' cached PNG path onto BLOCK when present on disk."
-  (if-let* ((text (etaf-org-qrcode--block-text block))
-            (file (etaf-org-qrcode--file text))
-            ((file-exists-p file)))
-      (plist-put (copy-sequence block) :qr file)
+  "Attach `:qr' cached PNG path, pixels and availability onto BLOCK."
+  (if-let* ((text (etaf-org-qrcode--block-text block)))
+      (let* ((file (etaf-org-qrcode--file text))
+             (exists (file-exists-p file))
+             (pixels (and exists (etaf-doc-typeset-image-pixels file)))
+             (copy (copy-sequence block)))
+        (setq copy (plist-put copy :qr-avail (and (etaf-doc-qrcode-available-p) t)))
+        (if exists
+            (progn
+              (setq copy (plist-put copy :qr file))
+              (plist-put copy :qr-pixels pixels))
+          copy))
     block))
+
+(defun etaf-org-qrcode--notify-session (session)
+  "Coalesce repaint of SESSION after QR PNGs become ready."
+  (when (and (buffer-live-p (plist-get session :buffer))
+             (not (plist-get session :qr-refresh-pending)))
+    (plist-put session :qr-refresh-pending t)
+    (let ((timer
+           (run-at-time 0.12 nil
+                        (lambda ()
+                          (plist-put session :qr-refresh-pending nil)
+                          (plist-put session :qr-refresh-timer nil)
+                          (when (and (buffer-live-p (plist-get session :buffer))
+                                     (fboundp 'etaf-org--refresh-block-assets))
+                            (etaf-org--refresh-block-assets session))))))
+      (plist-put session :qr-refresh-timer timer))))
 
 (defun etaf-org-qrcode-request (session)
   "Start asynchronous QR renderings needed by mounted SESSION."
@@ -63,10 +85,7 @@
       (when texts
         (etaf-doc-qrcode-request-texts
          (nreverse texts)
-         (lambda ()
-           (when (and (buffer-live-p (plist-get session :buffer))
-                      (fboundp 'etaf-org--refresh-block-assets))
-             (etaf-org--refresh-block-assets session)))
+         (lambda () (etaf-org-qrcode--notify-session session))
          etaf-org-qrcode--cache-directory)))))
 
 (provide 'etaf-org-qrcode)

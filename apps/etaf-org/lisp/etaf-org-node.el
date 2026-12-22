@@ -24,6 +24,9 @@
 (defvar etaf-org-styles nil
   "Ordered style rules, oldest first.")
 
+(defvar etaf-org--styles-revision 0
+  "Monotonic revision bumped whenever `etaf-org-styles' or node definitions change.")
+
 (defcustom etaf-org-node-directory
   (locate-user-emacs-file "etaf-org/nodes")
   "Directory holding one user node definition per `.el' file."
@@ -99,8 +102,10 @@
 
 (defun etaf-org-define-node (type &rest args)
   "Register a node TYPE, or extend or replace one."
-  (etaf-doc-protocol-define-node
-   etaf-org-node-definitions type args etaf-org-contract 'etaf-org-error nil t))
+  (prog1
+      (etaf-doc-protocol-define-node
+       etaf-org-node-definitions type args etaf-org-contract 'etaf-org-error nil t)
+    (cl-incf etaf-org--styles-revision)))
 
 (defun etaf-org--define-shipped (type &rest args)
   "Register TYPE as a shipped node definition, safe on reload."
@@ -111,6 +116,7 @@
   "Remove TYPE's user definition."
   (setq etaf-org-styles
         (etaf-doc-protocol-undefine-node etaf-org-node-definitions etaf-org-styles type))
+  (cl-incf etaf-org--styles-revision)
   nil)
 
 (defun etaf-org-set-view (type function &rest args)
@@ -132,7 +138,8 @@
                (append (list :view function)
                        (when style-keys (list :attrs style-keys))
                        (if replace '(:replace t)
-                         (list :extends (or extends t)))))))))
+                         (list :extends (or extends t)))))))
+    (cl-incf etaf-org--styles-revision)))
 
 ;;; Style rules & resolution
 
@@ -191,6 +198,7 @@
             (push (list key val) normalized)))
         (setq etaf-org-styles
               (append etaf-org-styles (list (cons selector (nreverse normalized)))))))
+    (cl-incf etaf-org--styles-revision)
     etaf-org-styles))
 
 (defun etaf-org--selector-matches-p (selector node)

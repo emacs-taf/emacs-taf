@@ -31,6 +31,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'etaf-doc)
 (require 'etaf-org-entities)
 (require 'etaf-org-node)
 
@@ -112,6 +113,9 @@ Org syntax only.  A feature plist toggles individual flags."
   (keywords nil)
   (description nil)
   (filetags nil)
+  (exclude-tags nil)
+  (file-properties nil)
+  (roam-aliases nil)
   (options nil)
   (startup 'content)
   (todo-keywords nil)
@@ -125,6 +129,7 @@ Org syntax only.  A feature plist toggles individual flags."
   (degraded (make-hash-table :test #'equal))
   (footnotes (etaf-org--make-footnotes))
   (targets (make-hash-table :test #'equal))
+  (radio-targets nil)
   (citations (cons nil nil))
   (current-section nil))
 
@@ -149,6 +154,8 @@ Org syntax only.  A feature plist toggles individual flags."
   (logbook-text nil)
   (archived nil)
   (commented nil)
+  (excluded nil)
+  (unnumbered nil)
   (line-start 1)
   (line-end 1)
   (children nil)
@@ -221,26 +228,30 @@ Org syntax only.  A feature plist toggles individual flags."
            (and (>= char #x20000) (<= char #x3FFFF)))))
 
 (defun etaf-org--join-lines (lines)
-  "Join paragraph LINES the way Org exports them."
-  (let ((result nil) (first t))
-    (dolist (line lines)
-      (unless first
-        (let* ((previous (car result))
-               (len (length previous))
-               (last-char (and (> len 0) (aref previous (1- len))))
-               (prev2 (and (> len 1) (aref previous (- len 2))))
-               (first-char (and (> (length line) 0) (aref line 0))))
-          (cond
-           ((and last-char (= last-char ?\\) prev2 (= prev2 ?\\))
-            (setcar result (concat (substring previous 0 -2) "\n")))
-           ((and (etaf-org--cjk-char-p last-char)
-                 (etaf-org--cjk-char-p first-char))
-            nil)
-           (t (setcar result (concat previous " "))))))
-      (if first
-          (progn (push line result) (setq first nil))
-        (setcar result (concat (car result) line))))
-    (nreverse result)))
+  "Join paragraph LINES the way Org exports them, in linear time."
+  (when lines
+    (let ((parts nil)
+          (prev nil))
+      (dolist (line lines)
+        (if (null prev)
+            (push line parts)
+          (let* ((len (length prev))
+                 (last-char (and (> len 0) (aref prev (1- len))))
+                 (prev2 (and (> len 1) (aref prev (- len 2))))
+                 (first-char (and (> (length line) 0) (aref line 0))))
+            (cond
+             ((and last-char (= last-char ?\\) prev2 (= prev2 ?\\))
+              (setcar parts (substring prev 0 -2))
+              (push "\n" parts)
+              (push line parts))
+             ((and (etaf-org--cjk-char-p last-char)
+                   (etaf-org--cjk-char-p first-char))
+              (push line parts))
+             (t
+              (push " " parts)
+              (push line parts)))))
+        (setq prev line))
+      (list (apply #'concat (nreverse parts))))))
 
 (defun etaf-org--paragraph-text (lines)
   "Return the joined text of paragraph LINES."
@@ -332,17 +343,21 @@ and DUPLICATES lists any attribute key written more than once."
   (split-string value "[ \t,]+" t))
 
 (defun etaf-org--parse-todo-keywords (value)
-  "Return the keyword alist described by TODO VALUE."
-  (let ((words (etaf-org--parse-value-list value))
-        (done nil)
-        (result nil))
+  "Return the keyword alist described by TODO VALUE.
+When no `|' separator is present, Org treats the last keyword as a done state."
+  (let* ((words (etaf-org--parse-value-list value))
+         (has-bar (member "|" words))
+         (last-word (car (last words)))
+         (done nil)
+         (result nil))
     (dolist (word words)
       (cond
        ((equal word "|") (setq done t))
-       (t (let ((name (if (string-match "\\`\\([^()]+\\)(" word)
-                          (match-string 1 word)
-                        word)))
-            (push (cons name (if done 'done 'active)) result)))))
+       (t (let* ((name (if (string-match "\\`\\([^()]+\\)(" word)
+                           (match-string 1 word)
+                         word))
+                 (is-done (or done (and (not has-bar) (equal word last-word)))))
+            (push (cons name (if is-done 'done 'active)) result)))))
     (nreverse result)))
 
 (defun etaf-org--merge-todo-keywords (existing added)
@@ -443,6 +458,14 @@ and DUPLICATES lists any attribute key written more than once."
                           (delete-dups
                            (append (etaf-org-ctx-filetags ctx)
                                    (etaf-org--parse-tag-string value)))))
+        ("EXCLUDE_TAGS" (setf (etaf-org-ctx-exclude-tags ctx)
+                              (delete-dups
+                               (append (etaf-org-ctx-exclude-tags ctx)
+                                       (etaf-org--parse-tag-string value)))))
+        ("ROAM_ALIASES" (setf (etaf-org-ctx-roam-aliases ctx)
+                              (delete-dups
+                               (append (etaf-org-ctx-roam-aliases ctx)
+                                       (etaf-org--parse-value-list value)))))
         ((or "TODO" "SEQ_TODO" "TYP_TODO")
          (setf (etaf-org-ctx-todo-keywords ctx)
                (etaf-org--merge-todo-keywords
@@ -478,21 +501,42 @@ and DUPLICATES lists any attribute key written more than once."
            (setf (etaf-org-ctx-contract ctx) (string-to-number value))))
         (_ nil)))))
 
+(defun etaf-org--scan-settings-lines (ctx seq)
+  "Apply `#+KEY:' lines in SEQ (list or vector) to CTX, skipping verbatim blocks."
+  (let ((in-verbatim nil)
+        (case-fold-search t))
+    (cl-labels
+        ((handle (line)
+           (cond
+            (in-verbatim
+             (when (string-match-p
+                    (format "\\`[ \t]*#\\+END_%s[ \t]*\\'" (regexp-quote in-verbatim))
+                    line)
+               (setq in-verbatim nil)))
+            ((string-match "\\`[ \t]*#\\+BEGIN_\\(SRC\\|EXAMPLE\\|COMMENT\\|EXPORT\\)\\(?:[ \t]\\|\\'\\)"
+                           line)
+             (setq in-verbatim (upcase (match-string 1 line))))
+            (t
+             (etaf-org--apply-setting-line ctx line)))))
+      (if (vectorp seq)
+          (dotimes (i (length seq))
+            (handle (aref seq i)))
+        (dolist (line seq)
+          (handle line))))))
+
 (defun etaf-org--scan-settings (ctx &optional setup-lines)
   "Read file-level keywords of CTX (preceded by optional SETUP-LINES)."
-  (dolist (line setup-lines)
-    (etaf-org--apply-setting-line ctx line))
-  (let ((lines (etaf-org-ctx-lines ctx))
-        (end (etaf-org-ctx-end ctx)))
-    (dotimes (index end)
-      (etaf-org--apply-setting-line ctx (aref lines index)))))
+  (when setup-lines
+    (etaf-org--scan-settings-lines ctx setup-lines))
+  (etaf-org--scan-settings-lines ctx (etaf-org-ctx-lines ctx)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Inline parsing
 ;;; ---------------------------------------------------------------------------
 
 (defconst etaf-org--inline-candidate
-  (concat "\\[\\[\\|\\[fn:\\|\\[cite\\|\\[@\\|<[0-9]\\|\\[[0-9]"
+  (concat "\\[\\[\\|\\[fn:\\|\\[cite\\|\\[@\\|<[0-9]\\|<%%(\\|\\[[0-9]"
+          "\\|<\\(?:https?\\|mailto\\|file\\):[^ \t\n>]+"
           "\\|<\\{2,3\\}\\|{{{\\|@@\\|==\\|!!"
           "\\|\\(?:src\\|call\\)_[A-Za-z0-9_+-]+"
           "\\|\\(?:https?\\|mailto\\):[^ \t\n]+"
@@ -500,15 +544,20 @@ and DUPLICATES lists any attribute key written more than once."
           "\\|[*_/+=~^$]")
   "Regexp matching the first character of any inline Org construct.")
 
-(defconst etaf-org--alnum-regexp "[[:alnum:]]"
-  "Characters that may not bound an Org emphasis run.")
+(defun etaf-org--ascii-alnum-p (char)
+  "Return non-nil when CHAR is an ASCII letter or digit."
+  (and (integerp char)
+       (or (and (>= char ?a) (<= char ?z))
+           (and (>= char ?A) (<= char ?Z))
+           (and (>= char ?0) (<= char ?9)))))
 
 (defun etaf-org--boundary-ok-p (string position)
-  "Return non-nil when emphasis may start or end at POSITION in STRING."
+  "Return non-nil when emphasis may start or end at POSITION in STRING.
+ASCII letters/digits block boundaries (so `foo_bar' stays literal), while
+CJK ideographs allow emphasis (`中文*粗体*中文')."
   (let ((char (and (>= position 0) (< position (length string))
                    (aref string position))))
-    (not (and char (string-match-p etaf-org--alnum-regexp
-                                   (char-to-string char))))))
+    (not (etaf-org--ascii-alnum-p char))))
 
 (defun etaf-org--text-node (text)
   "Return a text inline node for TEXT."
@@ -546,6 +595,7 @@ and DUPLICATES lists any attribute key written more than once."
 (defun etaf-org--inline-at-mark (ctx string start)
   "Parse `==highlight==' in `etaf' flavor at START in STRING."
   (when (and (etaf-org--feature-p ctx :inline-marks)
+             (etaf-org--boundary-ok-p string (1- start))
              (< (+ start 3) (length string))
              (eq (aref string start) ?=)
              (eq (aref string (1+ start)) ?=)
@@ -553,8 +603,9 @@ and DUPLICATES lists any attribute key written more than once."
     (when (string-match "==" string (+ start 2))
       (let* ((close (match-beginning 0))
              (content (substring string (+ start 2) close)))
-        (unless (or (string-empty-p content)
-                    (memq (aref content (1- (length content))) '(?\s ?\t)))
+        (when (and (not (string-empty-p content))
+                   (not (memq (aref content (1- (length content))) '(?\s ?\t)))
+                   (etaf-org--boundary-ok-p string (+ close 2)))
           (cons (list :type 'mark
                       :children (etaf-org--parse-inlines ctx content))
                 (+ close 2)))))))
@@ -562,6 +613,7 @@ and DUPLICATES lists any attribute key written more than once."
 (defun etaf-org--inline-at-spoiler (ctx string start)
   "Parse `!!spoiler!!' in `etaf' flavor at START in STRING."
   (when (and (etaf-org--feature-p ctx :spoilers)
+             (etaf-org--boundary-ok-p string (1- start))
              (< (+ start 3) (length string))
              (eq (aref string start) ?!)
              (eq (aref string (1+ start)) ?!)
@@ -569,8 +621,9 @@ and DUPLICATES lists any attribute key written more than once."
     (when (string-match "!!" string (+ start 2))
       (let* ((close (match-beginning 0))
              (content (substring string (+ start 2) close)))
-        (unless (or (string-empty-p content)
-                    (memq (aref content (1- (length content))) '(?\s ?\t)))
+        (when (and (not (string-empty-p content))
+                   (not (memq (aref content (1- (length content))) '(?\s ?\t)))
+                   (etaf-org--boundary-ok-p string (+ close 2)))
           (cons (list :type 'spoiler
                       :text content
                       :children (etaf-org--parse-inlines ctx content))
@@ -586,12 +639,20 @@ and DUPLICATES lists any attribute key written more than once."
     (when (and ok (not (string-empty-p string)))
       (apply #'concat (nreverse result)))))
 
+(defun etaf-org--match-at (regexp string pos)
+  "Return non-nil when REGEXP matches STRING starting exactly at POS."
+  (and (<= pos (length string))
+       (string-match regexp string pos)
+       (= (match-beginning 0) pos)))
+
 (defun etaf-org--inline-at-subsup (ctx string start)
   "Parse subscript or superscript at START in STRING, respecting `^:' option."
   (let* ((opt (plist-get (or (etaf-org-ctx-options ctx)
                              (etaf-org--default-options))
-                         :subsup)))
-    (when opt
+                         :subsup))
+         (prev (and (> start 0) (aref string (1- start)))))
+    (when (and opt prev
+               (not (memq prev '(?\s ?\t ?\n ?\( ?\[ ?\{ ?_ ?^ ?* ?/ ?= ?~ ?+))))
       (let* ((marker (aref string start))
              (table (if (eq marker ?_) etaf-org-subscripts etaf-org-superscripts))
              (end (length string)))
@@ -606,30 +667,58 @@ and DUPLICATES lists any attribute key written more than once."
                               :text mapped)
                         (1+ close)))))))
          ((and (not (eq opt 'brace)) (< (1+ start) end))
-          (let* ((tail (substring string (1+ start)))
-                 (index 0))
-            (while (and (< index (length tail))
-                        (cdr (assq (aref tail index) table)))
-              (cl-incf index))
-            (when (> index 0)
-              (let ((mapped (etaf-org--substitute-map
-                             (substring tail 0 index) table)))
+          (let ((next-pos (1+ start)))
+            (cond
+             ;; Signed or unsigned numeric script (e.g. H_2O, x^2, 10^-3).
+             ((etaf-org--match-at "[+-]?[0-9]+" string next-pos)
+              (let* ((mend (match-end 0))
+                     (mapped (etaf-org--substitute-map
+                              (substring string next-pos mend) table)))
                 (when mapped
                   (cons (list :type 'subsup :kind (if (eq marker ?_) 'sub 'sup)
                               :text mapped)
-                        (+ start 1 index)))))))
+                        mend))))
+             ;; Bare alphabetic script without `{...}': allow superscripts (e.g.
+             ;; `x^n') and single-letter math base subscripts (e.g. `x_i', `a_n'),
+             ;; while keeping multi-letter programming identifiers like
+             ;; `foo_bar' and `snake_case_name' completely literal.
+             ((and (or (eq marker ?^)
+                       (and (etaf-org--ascii-alnum-p prev)
+                            (not (and (>= start 2)
+                                      (let ((pp (aref string (- start 2))))
+                                        (or (etaf-org--ascii-alnum-p pp)
+                                            (eq pp ?_)))))))
+                   (etaf-org--match-at
+                    (if (eq marker ?_) "[A-Za-z0-9]\\b" "[A-Za-z][A-Za-z0-9]*")
+                    string next-pos))
+              (let* ((mend (match-end 0))
+                     (mapped (etaf-org--substitute-map
+                              (substring string next-pos mend) table)))
+                (when mapped
+                  (cons (list :type 'subsup :kind (if (eq marker ?_) 'sub 'sup)
+                              :text mapped)
+                        mend))))
+             (t nil))))
          (t nil))))))
 
 (defun etaf-org--tex-to-unicode (text)
-  "Replace known TeX command names in TEXT with their Unicode spelling."
-  (let ((case-fold-search nil))
+  "Convert TeX formula TEXT into crisp Unicode typography for inline display.
+Uses `etaf-doc-markdown-math-text' for fractions, roots, superscripts and
+subscripts, then resolves any remaining Org entity macros."
+  (let ((case-fold-search nil)
+        (cleaned (or text "")))
+    (setq cleaned (replace-regexp-in-string "\\\\\\(?:left\\|right\\)\\b" "" cleaned t t))
+    (setq cleaned (replace-regexp-in-string
+                   "\\\\\\(?:text\\|mathrm\\|mathbf\\|mathit\\|operatorname\\){\\([^{}]*\\)}"
+                   "\\1" cleaned t))
+    (setq cleaned (etaf-doc-markdown-math-text cleaned))
     (replace-regexp-in-string
      "\\\\\\([A-Za-z]+\\)"
      (lambda (match)
        (save-match-data
          (let ((name (match-string 1 match)))
            (or (cdr (assoc name etaf-org-entities)) match))))
-     text t t)))
+     cleaned t t)))
 
 (defun etaf-org--inline-at-entity (ctx string start)
   "Parse an entity, inline LaTeX fragment, or hard break at START."
@@ -657,21 +746,22 @@ and DUPLICATES lists any attribute key written more than once."
                           :text (etaf-org--tex-to-unicode raw))
                     (+ close 2))))))
        (t
-        (let ((rest (substring string (1+ start)))
+        (let ((next-pos (1+ start))
               (entities-on (plist-get (or (etaf-org-ctx-options ctx)
                                           (etaf-org--default-options))
                                       :entities)))
           (cond
            ((and entities-on
-                 (string-match "\\`\\([A-Za-z][A-Za-z0-9]*\\)\\(?:{}\\)?" rest))
-            (let* ((name (match-string 1 rest))
+                 (etaf-org--match-at "\\([A-Za-z][A-Za-z0-9]*\\)\\(?:{}\\)?" string next-pos))
+            (let* ((name (match-string 1 string))
+                   (mend (match-end 0))
                    (utf8 (cdr (assoc name etaf-org-entities))))
               (when utf8
                 (cons (list :type 'entity :name name :text utf8)
-                      (+ start 1 (match-end 0))))))
-           ((string-match "\\`\\([][{}()*+/_=~^$<>&#%!-]\\)" rest)
-            (cons (etaf-org--text-node (match-string 1 rest))
-                  (+ start 1 (match-end 0))))
+                      mend))))
+           ((etaf-org--match-at "\\([][{}()*+/_=~^$<>&#%!-]\\)" string next-pos)
+            (cons (etaf-org--text-node (match-string 1 string))
+                  (match-end 0)))
            (t nil))))))))
 
 (defun etaf-org--link-kind (target)
@@ -687,7 +777,9 @@ and DUPLICATES lists any attribute key written more than once."
    ((string-prefix-p "shell:" target) 'shell)
    ((string-prefix-p "info:" target) 'info)
    ((string-prefix-p "help:" target) 'help)
-   ((string-prefix-p "doi:" target) 'url)
+   ((string-prefix-p "doi:" target) 'doi)
+   ((string-prefix-p "roam:" target) 'roam)
+   ((string-prefix-p "denote:" target) 'denote)
    ((string-prefix-p "*" target) 'headline)
    ((string-prefix-p "#" target) 'custom-id)
    ((string-match "\\`\\([a-z][a-z0-9-]*\\):" target)
@@ -709,33 +801,94 @@ and DUPLICATES lists any attribute key written more than once."
           target))
     target))
 
+(defun etaf-org--unescape-org-brackets (text)
+  "Unescape `\\[' and `\\]' inside Org link targets."
+  (if (and (stringp text) (string-match-p "\\\\[][]" text))
+      (replace-regexp-in-string "\\\\\\([][]\\)" "\\1" text t)
+    text))
+
 (defun etaf-org--inline-at-link (ctx string start)
-  "Parse an Org `[[target][desc]]' link or custom micro-widget at START."
-  (when (and (< (+ start 1) (length string))
-             (eq (aref string (+ start 1)) ?\[))
-    (let ((close (string-match "\\]\\]" string (+ start 2))))
-      (when close
-        (let* ((inner (substring string (+ start 2) close))
-               (split (string-match "\\]\\[" inner))
-               (raw-target (if split (substring inner 0 split) inner))
-               (raw-desc (if split (substring inner (+ split 2)) nil))
-               (target (etaf-org--link-target raw-target ctx))
-               (kind (etaf-org--link-kind target)))
-          (if (and (eq kind 'custom-widget)
-                   (etaf-org--feature-p ctx :custom-links)
-                   (string-match "\\`\\([a-z][a-z0-9-]*\\):\\(.*\\)\\'" target))
-              (cons (list :type 'inline-widget
-                          :scheme (intern (match-string 1 target))
-                          :payload (match-string 2 target)
-                          :label raw-desc
-                          :target target)
-                    (+ close 2))
-            (cons (list :type 'link
-                        :target target
-                        :kind (if (eq kind 'custom-widget) 'other kind)
-                        :desc (when raw-desc
-                                (etaf-org--parse-inlines ctx raw-desc)))
-                  (+ close 2))))))))
+  "Parse an Org `[[target][desc]]' link or custom micro-widget at START.
+Supports balanced nested brackets such as `[[url][[[file:img.png]]]]'."
+  (let ((len (length string)))
+    (when (and (< (+ start 2) len)
+               (eq (aref string start) ?\[)
+               (eq (aref string (1+ start)) ?\[))
+      ;; Scan balanced target bracket `[...]'.
+      (let ((i (+ start 2))
+            (t-end nil))
+        (while (and (< i len) (null t-end))
+          (let ((c (aref string i)))
+            (cond
+             ((and (eq c ?\\) (< (1+ i) len)) (setq i (+ i 2)))
+             ((eq c ?\]) (setq t-end i))
+             (t (cl-incf i)))))
+        (when (and t-end (< (1+ t-end) len))
+          (let ((raw-target (etaf-org--unescape-org-brackets
+                             (substring string (+ start 2) t-end)))
+                (raw-desc nil)
+                (after nil))
+            (cond
+             ;; `[[target]]'
+             ((eq (aref string (1+ t-end)) ?\])
+              (setq after (+ t-end 2)))
+             ;; `[[target][desc]]' with balanced nested `[...]' inside desc
+             ((eq (aref string (1+ t-end)) ?\[)
+              (let ((j (+ t-end 2))
+                    (depth 1)
+                    (d-end nil))
+                (while (and (< j len) (null d-end))
+                  (let ((c (aref string j)))
+                    (cond
+                     ((and (eq c ?\\) (< (1+ j) len)) (setq j (+ j 2)))
+                     ((eq c ?\[) (cl-incf depth) (cl-incf j))
+                     ((eq c ?\])
+                      (cl-decf depth)
+                      (if (zerop depth)
+                          (setq d-end j)
+                        (cl-incf j)))
+                     (t (cl-incf j)))))
+                (when (and d-end (< (1+ d-end) len)
+                           (eq (aref string (1+ d-end)) ?\]))
+                  (setq raw-desc (substring string (+ t-end 2) d-end)
+                        after (+ d-end 2))))))
+            (when after
+              (let* ((target (etaf-org--link-target raw-target ctx))
+                     (kind (etaf-org--link-kind target))
+                     (scheme (when (string-match "\\`\\([a-z][a-z0-9-]*\\):\\(.*\\)\\'" target)
+                               (cons (match-string 1 target) (match-string 2 target)))))
+                (if (and scheme
+                         (member (car scheme) etaf-org--custom-inline-schemes)
+                         (etaf-org--feature-p ctx :custom-links))
+                    (cons (list :type 'inline-widget
+                                :scheme (intern (car scheme))
+                                :payload (cdr scheme)
+                                :label raw-desc
+                                :target target)
+                          after)
+                  (cons (list :type 'link
+                              :target target
+                              :kind (if (eq kind 'custom-widget) 'other kind)
+                              :desc (when raw-desc
+                                      (etaf-org--parse-inlines ctx raw-desc)))
+                        after))))))))))
+
+(defun etaf-org--inline-at-angle-link (ctx string start)
+  "Parse an Org angle link `<https://...>', `<mailto:...>' or `<file:...>'."
+  (when (and (eq (aref string start) ?<)
+             (etaf-org--match-at "<\\(\\(?:https?\\|mailto\\|file\\):[^ \t\n>]+\\)>" string start))
+    (let* ((raw (match-string 1 string))
+           (after (match-end 0))
+           (target (etaf-org--link-target raw ctx))
+           (kind (etaf-org--link-kind target)))
+      (cons (list :type 'link
+                  :target target
+                  :kind kind
+                  :desc (list (etaf-org--text-node
+                               (if (string-prefix-p "mailto:" target)
+                                   (substring target 7)
+                                 target))))
+            after))))
 
 (defun etaf-org--footnote-register (ctx label inlines &optional blocks)
   "Register footnote LABEL with INLINES or BLOCKS in CTX and return number."
@@ -755,26 +908,41 @@ and DUPLICATES lists any attribute key written more than once."
         number))))
 
 (defun etaf-org--inline-at-footnote (ctx string start)
-  "Parse a footnote reference `[fn:label]' or `[fn::inline def]' at START."
-  (when (and (<= (+ start 4) (length string))
-             (string-prefix-p "[fn:" (substring string start (+ start 4))))
-    (let* ((close (string-match "\\]" string (+ start 4)))
-           (body (and close (substring string (+ start 4) close))))
-      (when body
-        (let* ((colon (string-match ":" body))
-               (label (if colon (substring body 0 colon) body))
-               (definition (and colon (substring body (1+ colon))))
-               (label (if (string-empty-p label)
-                          (format "anon-%d"
-                                  (1+ (etaf-org-footnotes-counter
-                                       (etaf-org-ctx-footnotes ctx))))
-                        label))
-               (number (etaf-org--footnote-register
-                        ctx label
-                        (and definition
-                             (etaf-org--parse-inlines ctx definition)))))
-          (cons (list :type 'footnote-ref :label label :number number)
-                (1+ close)))))))
+  "Parse a footnote reference `[fn:label]' or `[fn::inline def]' at START.
+Tracks balanced nested brackets so inline links inside `[fn::...]' work."
+  (let ((len (length string)))
+    (when (and (<= (+ start 4) len)
+               (string-prefix-p "[fn:" (substring string start (+ start 4))))
+      (let ((i (+ start 4))
+            (depth 1)
+            (close nil))
+        (while (and (< i len) (null close))
+          (let ((c (aref string i)))
+            (cond
+             ((and (eq c ?\\) (< (1+ i) len)) (setq i (+ i 2)))
+             ((eq c ?\[) (cl-incf depth) (cl-incf i))
+             ((eq c ?\])
+              (cl-decf depth)
+              (if (zerop depth)
+                  (setq close i)
+                (cl-incf i)))
+             (t (cl-incf i)))))
+        (when close
+          (let* ((body (substring string (+ start 4) close))
+                 (colon (string-match ":" body))
+                 (label (if colon (substring body 0 colon) body))
+                 (definition (and colon (substring body (1+ colon))))
+                 (label (if (string-empty-p label)
+                            (format "anon-%d"
+                                    (1+ (etaf-org-footnotes-counter
+                                         (etaf-org-ctx-footnotes ctx))))
+                          label))
+                 (number (etaf-org--footnote-register
+                          ctx label
+                          (and definition
+                               (etaf-org--parse-inlines ctx definition)))))
+            (cons (list :type 'footnote-ref :label label :number number)
+                  (1+ close))))))))
 
 (defun etaf-org--inline-at-citation (ctx string start)
   "Parse Org-cite `[cite/style:prefix @key suffix; @key2]' or `[@key]'."
@@ -786,34 +954,63 @@ and DUPLICATES lists any attribute key written more than once."
                      (or (string-prefix-p "@" body)
                          (string-prefix-p "cite" body)))
             (let ((style nil)
+                  (rest-body body)
+                  (global-pre nil)
+                  (global-suf nil)
                   (keys nil)
-                  (refs nil))
+                  (items nil))
               (when (string-match "\\`cite\\(?:/\\([^:]+\\)\\)?:" body)
-                (setq style (match-string 1 body)))
-              (with-temp-buffer
-                (insert body)
-                (goto-char (point-min))
-                (while (re-search-forward "@\\([A-Za-z0-9_:.#$-]+\\)" nil t)
-                  (let ((k (match-string 1)))
-                    (push k keys)
-                    (push k refs)
-                    (cl-pushnew k (car (etaf-org-ctx-citations ctx)) :test #'equal))))
-              (cons (list :type 'citation
-                          :style style
-                          :keys (nreverse keys)
-                          :raw (concat "[" body "]"))
-                    (1+ close)))))))))
+                (setq style (match-string 1 body)
+                      rest-body (substring body (match-end 0))))
+              (let ((segs (split-string rest-body ";" t)))
+                (when (and segs (not (string-match-p "@" (car segs))))
+                  (let ((p (string-trim (pop segs))))
+                    (unless (string-empty-p p) (setq global-pre p))))
+                (when (and segs (not (string-match-p "@" (car (last segs)))))
+                  (let ((sf (string-trim (car (last segs)))))
+                    (setq segs (butlast segs))
+                    (unless (string-empty-p sf) (setq global-suf sf))))
+                (dolist (seg segs)
+                  (let ((s (string-trim seg)))
+                    (when (string-match "@\\([A-Za-z0-9_:.#$-]+\\)" s)
+                      (let ((k (match-string 1 s))
+                            (pre (string-trim (substring s 0 (match-beginning 0))))
+                            (suf (string-trim (substring s (match-end 0)))))
+                        (push k keys)
+                        (push (list :key k
+                                    :prefix (unless (string-empty-p pre) pre)
+                                    :suffix (unless (string-empty-p suf) suf))
+                              items)
+                        (cl-pushnew k (car (etaf-org-ctx-citations ctx)) :test #'equal))))))
+              (when keys
+                (cons (list :type 'citation
+                            :style style
+                            :prefix global-pre
+                            :suffix global-suf
+                            :keys (nreverse keys)
+                            :items (nreverse items)
+                            :raw (concat "[" body "]"))
+                      (1+ close))))))))))
 
 (defun etaf-org--parse-single-timestamp (string start)
-  "Parse one `<...>' or `[...]' Org timestamp at START in STRING."
+  "Parse one `<...>', `[...]' or diary `<%%(...)>' Org timestamp at START."
   (let* ((active (eq (aref string start) ?<))
          (close (and (< (1+ start) (length string))
                      (string-match (if active ">" "\\]") string (1+ start)))))
     (when close
       (let ((body (substring string (1+ start) close)))
-        (when (string-match
-               "\\`\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)\\(?:[ \t]+\\([^ \t0-9+-]+\\)\\)?\\(?:[ \t]+\\([0-9]\\{2\\}\\):\\([0-9]\\{2\\}\\)\\(?:-\\([0-9]\\{2\\}\\):\\([0-9]\\{2\\}\\)\\)?\\)?\\(?:[ \t]+\\(\\.[+]\\|[+][+]\\|[+]\\)[0-9]+[hdwmy]\\)?\\(?:[ \t]+\\(--\\|-\\)[0-9]+[hdwmy]\\)?"
-               body)
+        (cond
+         ;; Diary sexp timestamp `<%%(diary-float ...)>'
+         ((and active (string-prefix-p "%%(" body))
+          (cons (list :type 'timestamp
+                      :active t
+                      :diary t
+                      :raw (concat "<" body ">")
+                      :expr (substring body 2))
+                (1+ close)))
+         ((string-match
+           "\\`\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)\\(?:[ \t]+\\([^ \t0-9+.:-]+\\)\\)?\\(?:[ \t]+\\([0-9]\\{1,2\\}\\):\\([0-9]\\{2\\}\\)\\(?:-\\([0-9]\\{1,2\\}\\):\\([0-9]\\{2\\}\\)\\)?\\)?\\(?:[ \t]+\\(\\(?:\\.\\+\\|\\+\\+\\|\\+\\)[0-9]+[hdwmy]\\(?:/[0-9]+[hdwmy]\\)?\\)\\)?\\(?:[ \t]+\\(--?[0-9]+[hdwmy]\\)\\)?[ \t]*\\'"
+           body)
           (let* ((y (string-to-number (match-string 1 body)))
                  (m (string-to-number (match-string 2 body)))
                  (d (string-to-number (match-string 3 body)))
@@ -826,10 +1023,8 @@ and DUPLICATES lists any attribute key written more than once."
                               (string-to-number (match-string 7 body))))
                  (end-mm (and (match-string 8 body)
                               (string-to-number (match-string 8 body))))
-                 (repeater (when (string-match "\\(\\(?:\\.\\+\\|\\+\\+\\|\\+\\)[0-9]+[hdwmy]\\)" body)
-                             (match-string 1 body)))
-                 (warning (when (string-match "[ \t]+\\(--?[0-9]+[hdwmy]\\)" body)
-                            (match-string 1 body))))
+                 (repeater (match-string 9 body))
+                 (warning (match-string 10 body)))
             (cons (list :type 'timestamp
                         :active active
                         :raw (concat (if active "<" "[") body (if active ">" "]"))
@@ -838,7 +1033,7 @@ and DUPLICATES lists any attribute key written more than once."
                                      :end-hh end-hh :end-mm end-mm)
                         :repeater repeater
                         :warning warning)
-                  (1+ close))))))))
+                  (1+ close)))))))))
 
 (defun etaf-org--parse-timestamp (string start)
   "Parse an Org timestamp or timestamp range `<d1>--<d2>' at START."
@@ -861,11 +1056,13 @@ and DUPLICATES lists any attribute key written more than once."
         first))))
 
 (defun etaf-org--inline-at-timestamp (_ctx string start)
-  "Parse an inline timestamp at START in STRING."
+  "Parse an inline timestamp (including diary `<%%(...)>') at START in STRING."
   (and (memq (aref string start) '(?< ?\[))
        (< (1+ start) (length string))
-       (>= (aref string (1+ start)) ?0)
-       (<= (aref string (1+ start)) ?9)
+       (or (and (>= (aref string (1+ start)) ?0)
+                (<= (aref string (1+ start)) ?9))
+           (and (eq (aref string start) ?<)
+                (eq (aref string (1+ start)) ?%)))
        (etaf-org--parse-timestamp string start)))
 
 (defun etaf-org--inline-at-target (ctx string start)
@@ -878,6 +1075,8 @@ and DUPLICATES lists any attribute key written more than once."
            (name (substring string (+ start 3) close)))
       (puthash name (etaf-org-ctx-current-section ctx)
                (etaf-org-ctx-targets ctx))
+      (unless (string-blank-p name)
+        (cl-pushnew name (etaf-org-ctx-radio-targets ctx) :test #'equal))
       (cons (list :type 'target :name name :radio t) (+ close 3))))
    ((and (<= (+ start 2) (length string))
          (string-prefix-p "<<" (substring string start (+ start 2)))
@@ -932,23 +1131,52 @@ and DUPLICATES lists any attribute key written more than once."
         (cons (etaf-org--text-node (concat "{{{" body "}}}"))
               (+ close 3)))))))
 
+(defun etaf-org--find-balanced-close (string start open-ch close-ch)
+  "Find matching CLOSE-CH for OPEN-CH starting at START (depth 1), or nil."
+  (let ((i start)
+        (len (length string))
+        (depth 1)
+        (found nil))
+    (while (and (< i len) (null found))
+      (let ((c (aref string i)))
+        (cond
+         ((and (eq c ?\\) (< (1+ i) len)) (setq i (+ i 2)))
+         ((eq c open-ch) (cl-incf depth) (cl-incf i))
+         ((eq c close-ch)
+          (cl-decf depth)
+          (if (zerop depth)
+              (setq found i)
+            (cl-incf i)))
+         (t (cl-incf i)))))
+    found))
+
 (defun etaf-org--inline-at-inline-src (_ctx string start)
-  "Parse inline `src_lang{...}' or `call_name(...)' at START."
-  (let ((rest (substring string start)))
-    (when (string-match "\\`\\(src\\|call\\)_\\([A-Za-z0-9_+-]+\\)\\(?:\\[[^]]*\\]\\)?{" rest)
-      (let* ((source-p (equal (match-string 1 rest) "src"))
-             (language (downcase (match-string 2 rest)))
-             (name-end (+ start (match-end 0)))
-             (close (string-match "}" string name-end)))
-        (when close
-          (cons (if source-p
-                    (list :type 'inline-src
-                          :lang language
-                          :text (substring string name-end close))
-                  (list :type 'inline-src
-                        :lang nil
-                        :text (substring string start close)))
-                (1+ close)))))))
+  "Parse inline `src_lang[hdr]{...}' or `call_name[hdr](...)[end]' at START."
+  (cond
+   ((etaf-org--match-at "src_\\([A-Za-z0-9_+-]+\\)\\(?:\\[[^]]*\\]\\)?{" string start)
+    (let* ((language (downcase (match-string 1 string)))
+           (body-start (match-end 0))
+           (close (etaf-org--find-balanced-close string body-start ?{ ?})))
+      (when close
+        (cons (list :type 'inline-src
+                    :lang language
+                    :text (substring string body-start close))
+              (1+ close)))))
+   ((etaf-org--match-at "call_\\([A-Za-z0-9_+-]+\\)\\(?:\\[[^]]*\\]\\)?\\([({]\\)" string start)
+    (let* ((open-ch (aref (match-string 2 string) 0))
+           (close-ch (if (eq open-ch ?\() ?\) ?}))
+           (body-start (match-end 0))
+           (close (etaf-org--find-balanced-close string body-start open-ch close-ch)))
+      (when close
+        (let ((after (1+ close)))
+          (when (and (eq open-ch ?\()
+                     (etaf-org--match-at "\\[[^]]*\\]" string after))
+            (setq after (match-end 0)))
+          (cons (list :type 'inline-src
+                      :lang nil
+                      :call t
+                      :text (substring string start after))
+                after)))))))
 
 (defun etaf-org--inline-at-snippet (_ctx string start)
   "Parse an export snippet `@@backend:payload@@' at START."
@@ -964,18 +1192,26 @@ and DUPLICATES lists any attribute key written more than once."
             (+ close 2)))))
 
 (defun etaf-org--inline-at-url (_ctx string start)
-  "Parse a bare URL at START in STRING."
-  (let ((rest (substring string start)))
-    (when (string-match "\\`\\(?:https?\\|mailto\\):[^ \t\n<>]+" rest)
-      (let* ((raw (match-string 0 rest))
-             (url (replace-regexp-in-string "[.,;:!?)\"']+\\'" "" raw)))
+  "Parse a bare URL at START in STRING, preserving balanced Wikipedia parens."
+  (when (etaf-org--match-at "\\(?:https?\\|mailto\\):[^ \t\n<>]+" string start)
+    (let* ((raw (match-string 0 string))
+           (end (length raw)))
+      ;; Strip trailing punctuation while preserving balanced `(...)'.
+      (while (and (> end 0)
+                  (let ((ch (aref raw (1- end))))
+                    (or (memq ch '(?. ?, ?\; ?: ?! ?? ?\" ?\'))
+                        (and (eq ch ?\))
+                             (> (cl-count ?\) raw :end end)
+                                (cl-count ?\( raw :end end))))))
+        (cl-decf end))
+      (let ((url (substring raw 0 end)))
         (cons (list :type 'link :target url
                     :kind (if (string-prefix-p "mailto:" url) 'mail 'url)
                     :desc (list (etaf-org--text-node
                                  (if (string-prefix-p "mailto:" url)
                                      (substring url 7)
                                    url))))
-              (+ start (length url)))))))
+              (+ start end))))))
 
 (defun etaf-org--inline-at-cookie (_ctx string start)
   "Parse a statistics cookie `[2/5]' or `[50%]' at START."
@@ -989,16 +1225,17 @@ and DUPLICATES lists any attribute key written more than once."
 
 (defun etaf-org--inline-at-math (_ctx string start)
   "Parse an inline `$...$' LaTeX fragment obeying strict Org boundaries.
-Rejects currency forms like `$100 and $200' where `$' is preceded by a word
-character, followed by whitespace, or closed before a digit/word."
+Allows CJK neighbors (`公式$x^2$说明') and CJK inside `\\text{...}', while
+rejecting currency forms like `$100 and $200' or `$100 到 $200'."
   (let ((len (length string)))
     (when (and (eq (aref string start) ?$)
                (< (+ start 2) len)
                (not (eq (aref string (1+ start)) ?$))
-               ;; Left border: start of string or non-alnum / non-$.
+               ;; Left border: start of string, CJK, or non-ASCII-alnum / non-$.
                (or (= start 0)
-                   (not (string-match-p "[[:alnum:]$]"
-                                        (char-to-string (aref string (1- start))))))
+                   (let ((prev (aref string (1- start))))
+                     (and (not (eq prev ?$))
+                          (not (etaf-org--ascii-alnum-p prev)))))
                ;; Inner start: must not be whitespace or punctuation like ,.;?
                (not (memq (aref string (1+ start)) '(?\s ?\t ?\n ?, ?\; ?\. ?\?))))
       (let ((search (1+ start))
@@ -1019,10 +1256,11 @@ character, followed by whitespace, or closed before a digit/word."
                 (when (and (> close (1+ start))
                            (not (memq (aref string (1- close)) '(?\s ?\t ?\n ?, ?\.)))
                            (or (= (1+ close) len)
-                               (not (string-match-p "[[:alnum:]$]"
-                                                    (char-to-string (aref string (1+ close))))))
-                           (not (string-match-p "\\`[0-9]+\\(?:[.,][0-9]+\\)*[ \t]" inner))
-                           (not (string-match-p "\\cc" inner)))
+                               (let ((nxt (aref string (1+ close))))
+                                 (and (not (eq nxt ?$))
+                                      (not (etaf-org--ascii-alnum-p nxt)))))
+                           ;; Reject currency spans like `$100 and $200', `$100 到 $200'.
+                           (not (string-match-p "\\`[0-9]+\\(?:[.,][0-9]+\\)*\\(?:[ \t]\\|\\cc\\)" inner)))
                   (setq found close)))
               (setq stop t)))))
         (when found
@@ -1035,6 +1273,7 @@ character, followed by whitespace, or closed before a digit/word."
 (defun etaf-org--parse-inline-at (ctx string start)
   "Parse the inline Org construct at START in STRING."
   (or (etaf-org--inline-at-link ctx string start)
+      (etaf-org--inline-at-angle-link ctx string start)
       (etaf-org--inline-at-footnote ctx string start)
       (etaf-org--inline-at-citation ctx string start)
       (etaf-org--inline-at-timestamp ctx string start)
@@ -1121,31 +1360,44 @@ character, followed by whitespace, or closed before a digit/word."
   (if (string-match "\\`\\(\\*+\\)" line) (length (match-string 1 line)) 0))
 
 (defun etaf-org--parse-headline-title (ctx rest)
-  "Split headline REST into TODO, priority, tags, cookie, comment and title."
+  "Split headline REST into TODO, priority, tags, cookie, comment and title.
+Matches `COMMENT' and TODO keywords case-sensitively so `* Comment on design'
+or `* Todo list' stay normal titles."
   (let ((commented nil)
         (todo nil)
         (todo-state nil)
         (priority nil)
         (tags nil)
         (cookie nil)
-        (case-fold-search t))
+        (case-fold-search nil)
+        (keywords (or (etaf-org-ctx-todo-keywords ctx)
+                      etaf-org--default-todo-keywords))
+        (prio-bounds (etaf-org-ctx-priorities ctx)))
     (setq rest (string-trim rest))
-    (when (string-match "\\`COMMENT[ \t]+\\(.*\\)\\'" rest)
+    (when (string-match "\\`COMMENT\\(?:[ \t]+\\(.*\\)\\|\\'\\)" rest)
       (setq commented t
-            rest (match-string 1 rest)))
-    (let ((keywords (or (etaf-org-ctx-todo-keywords ctx)
-                        etaf-org--default-todo-keywords)))
-      (dolist (keyword keywords)
-        (when (and (not todo)
-                   (string-match (format "\\`%s[ \t]+\\(.*\\)\\'"
-                                         (regexp-quote (car keyword)))
-                                 rest))
-          (setq todo (car keyword)
-                todo-state (cdr keyword)
-                rest (match-string 1 rest)))))
-    (when (string-match "\\`\\[#\\([A-Za-z]\\)\\][ \t]*\\(.*\\)\\'" rest)
-      (setq priority (upcase (match-string 1 rest))
-            rest (match-string 2 rest)))
+            rest (or (match-string 1 rest) "")))
+    (dolist (keyword keywords)
+      (when (and (not todo)
+                 (string-match (format "\\`%s\\(?:[ \t]+\\(.*\\)\\|\\'\\)"
+                                       (regexp-quote (car keyword)))
+                               rest))
+        (setq todo (car keyword)
+              todo-state (cdr keyword)
+              rest (or (match-string 1 rest) ""))))
+    ;; Also allow `* TODO COMMENT Title' ordering.
+    (when (and (not commented)
+               (string-match "\\`COMMENT\\(?:[ \t]+\\(.*\\)\\|\\'\\)" rest))
+      (setq commented t
+            rest (or (match-string 1 rest) "")))
+    (when (string-match "\\`\\[#\\([A-Za-z0-9]\\)\\][ \t]*\\(.*\\)\\'" rest)
+      (let* ((pstr (upcase (match-string 1 rest)))
+             (pch (aref pstr 0))
+             (hi (nth 0 prio-bounds))
+             (lo (nth 1 prio-bounds)))
+        (when (or (null hi) (null lo) (and (>= pch hi) (<= pch lo)))
+          (setq priority pstr
+                rest (match-string 2 rest)))))
     (when (string-match "\\(?:[ \t]\\|\\`\\)\\(:[A-Za-z0-9_@#%:]+:\\)[ \t]*\\'" rest)
       (let ((tag-text (match-string 1 rest))
             (tag-start (match-beginning 0)))
@@ -1219,22 +1471,23 @@ character, followed by whitespace, or closed before a digit/word."
       (string-match-p "\\`[ \t]*:[ \t]" line)
       (string-match-p "\\`[ \t]*:\\'" line)
       (string-match-p "\\`[ \t]*:[A-Za-z0-9_-]+:[ \t]*\\'" line)
-      (string-match-p "\\`[ \t]*\\(?:[-+*]\\|[0-9]+[.)]\\|[A-Za-z][.)]\\)[ \t]+" line)
+      (etaf-org--list-item-p line)
       (string-match-p "\\`[ \t]*-\\{5,\\}[ \t]*\\'" line)
       (string-match-p "\\`[ \t]*\\\\begin{" line)
       (string-match-p "\\`[ \t]*\\(?:\\\\\\[\\|\\$\\$\\)" line)
-      (string-match-p "\\`[ \t]*\\[fn:[^]]+\\]" line)
-      (string-match-p "\\`[ \t]*#[ \t]" line)))
+      (string-match-p "\\`\\[fn:[^]: \t\n]+\\]\\(?:[ \t]\\|\\'\\)" line)
+      (string-match-p "\\`[ \t]*#\\(?:[ \t]\\|\\'\\)" line)))
 
 (defun etaf-org--parse-blocks (ctx)
   "Parse all blocks of CTX into a list of block plists."
   (let ((index 0)
         (end (etaf-org-ctx-end ctx))
+        (saw-blank nil)
         (blocks nil))
     (while (< index end)
       (let ((line (aref (etaf-org-ctx-lines ctx) index)))
         (if (etaf-org--blank-line-p line)
-            (cl-incf index)
+            (progn (setq saw-blank t) (cl-incf index))
           (let* ((result (etaf-org--read-block ctx index))
                  (block (car result))
                  (next (max (cdr result) (1+ index))))
@@ -1242,9 +1495,12 @@ character, followed by whitespace, or closed before a digit/word."
               (let ((ls (+ (etaf-org-ctx-line-offset ctx) index))
                     (le (+ (etaf-org-ctx-line-offset ctx) (1- next))))
                 (setq block (plist-put (plist-put block :line-start ls)
-                                       :line-end le)))
+                                       :line-end le))
+                (when saw-blank
+                  (setq block (plist-put block :blank-before t))))
               (push block blocks))
-            (setq index next)))))
+            (setq saw-blank nil
+                  index next)))))
     (nreverse blocks)))
 
 (defun etaf-org--read-block (ctx index)
@@ -1253,7 +1509,7 @@ character, followed by whitespace, or closed before a digit/word."
     (cond
      ((string-match-p "\\`[ \t]*#\\+" line)
       (etaf-org--read-directive ctx index))
-     ((string-match-p "\\`[ \t]*#[ \t]" line)
+     ((string-match-p "\\`[ \t]*#\\(?:[ \t]\\|\\'\\)" line)
       (etaf-org--read-comment ctx index))
      ((string-match-p "\\`[ \t]*:[A-Za-z0-9_-]+:[ \t]*\\'" line)
       (etaf-org--read-drawer ctx index))
@@ -1279,11 +1535,12 @@ character, followed by whitespace, or closed before a digit/word."
          (cursor index)
          (collected nil)
          (first-line (aref lines index)))
-    (if (string-match "\\`[ \t]*\\[fn:\\([^]]+\\)\\][ \t]*\\(.*\\)\\'" first-line)
-        ;; Multi-paragraph footnote definition: continues until next headline,
-        ;; next [fn:...] definition, or two consecutive blank lines.
+    (if (string-match "\\`\\[fn:\\([^]: \t\n]+\\)\\]\\(?:[ \t]+\\(.*\\)\\|\\'\\)\\'" first-line)
+        ;; Multi-paragraph footnote definition: starts at column 0 with a named
+        ;; label (never `[fn::inline]'), continuing until next headline, next
+        ;; footnote definition, or two consecutive blank lines.
         (let ((label (match-string 1 first-line))
-              (rest (match-string 2 first-line))
+              (rest (or (match-string 2 first-line) ""))
               (blank-run 0)
               (def-lines nil)
               (stop nil))
@@ -1293,7 +1550,11 @@ character, followed by whitespace, or closed before a digit/word."
             (let ((cur (aref lines cursor)))
               (cond
                ((etaf-org--headline-line-p cur) (setq stop t))
-               ((string-match-p "\\`[ \t]*\\[fn:[^]]+\\]" cur) (setq stop t))
+               ((string-match-p "\\`\\[fn:[^]: \t\n]+\\]\\(?:[ \t]\\|\\'\\)" cur) (setq stop t))
+               ((and (> blank-run 0)
+                     (let ((case-fold-search t))
+                       (string-match-p "\\`[ \t]*#\\+\\(?:PRINT_BIBLIOGRAPHY\\|TOC\\):" cur)))
+                (setq stop t))
                ((etaf-org--blank-line-p cur)
                 (cl-incf blank-run)
                 (if (>= blank-run 2)
@@ -1333,13 +1594,13 @@ character, followed by whitespace, or closed before a digit/word."
               cursor)))))
 
 (defun etaf-org--read-comment (ctx index)
-  "Read consecutive `# ' comment lines starting at INDEX."
+  "Read consecutive `# ' (or bare `#') comment lines starting at INDEX."
   (let* ((lines (etaf-org-ctx-lines ctx))
          (end (etaf-org-ctx-end ctx))
          (cursor index)
          (text nil))
     (while (and (< cursor end)
-                (string-match-p "\\`[ \t]*#[ \t]" (aref lines cursor)))
+                (string-match-p "\\`[ \t]*#\\(?:[ \t]\\|\\'\\)" (aref lines cursor)))
       (push (string-trim-left (aref lines cursor) "[ \t]*#[ \t]?") text)
       (cl-incf cursor))
     (cons (list :type 'comment :text (string-join (nreverse text) "\n"))
@@ -1391,9 +1652,19 @@ character, followed by whitespace, or closed before a digit/word."
                     :notes (plist-get parsed :notes))
               cursor)))
      (t
-      (cons (list :type 'drawer :name name
-                  :text (string-join content "\n"))
-            cursor)))))
+      (let* ((sub-ctx (copy-etaf-org-ctx ctx))
+             (vec (vconcat content))
+             (inner-blocks
+              (when content
+                (setf (etaf-org-ctx-lines sub-ctx) vec
+                      (etaf-org-ctx-end sub-ctx) (length vec)
+                      (etaf-org-ctx-line-offset sub-ctx)
+                      (+ (etaf-org-ctx-line-offset ctx) index 1))
+                (etaf-org--parse-blocks sub-ctx))))
+        (cons (list :type 'drawer :name name
+                    :text (string-join content "\n")
+                    :blocks inner-blocks)
+              cursor))))))
 
 (defun etaf-org--parse-properties (lines)
   "Return property `(KEY . VALUE)' pairs parsed from drawer LINES."
@@ -1455,24 +1726,52 @@ character, followed by whitespace, or closed before a digit/word."
 ;;; Lists
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-org--list-item-p (line)
-  "Return non-nil when LINE starts a plain-list item."
-  (or (string-match-p "\\`[ \t]+[-+*][ \t]+" line)
-      (string-match-p "\\`[ \t]*\\(?:[0-9]+[.)]\\|[A-Za-z][.)]\\)[ \t]+" line)
-      (string-match-p "\\`[-+][ \t]+" line)))
+(defun etaf-org--alpha-marker-ok-p (marker content &optional in-alpha)
+  "Return non-nil when alphabetical list MARKER with CONTENT is a real list item.
+Avoids misparsing author initials like `A. Einstein' as an ordered list while
+keeping explicit `a.'/`a)'/`A)' lists and continuing alpha sequences intact."
+  (let ((ch (aref marker 0))
+        (delim (aref marker 1)))
+    (or in-alpha
+        (and (>= ch ?a) (<= ch ?z))
+        (eq delim ?\))
+        (and (eq ch ?A)
+             (not (let ((case-fold-search nil))
+                    (string-match-p "\\`[A-Z][a-z]+\\(?:[ \t]\\|\\'\\)" content)))))))
 
-(defun etaf-org--item-match (line)
+(defun etaf-org--item-match (line &optional in-alpha)
   "Return `(INDENT MARKER CONTENT COLUMN)' for list item LINE, or nil."
   (when (string-match
-         "\\`\\([ \t]*\\)\\([-+*]\\|[0-9]+[.)]\\|[A-Za-z][.)]\\)[ \t]+\\(.*\\)\\'"
+         "\\`\\([ \t]*\\)\\([-+*]\\|[0-9]+[.)]\\|[A-Za-z][.)]\\)\\([ \t]+\\)\\(.*\\)\\'"
          line)
     (let* ((indent (etaf-org--indent-columns line))
            (marker (match-string 2 line))
-           (content (match-string 3 line))
+           (gap (match-string 3 line))
+           (content (match-string 4 line))
            (column (etaf-org--indent-columns
-                    (concat (match-string 1 line) marker))))
-      (unless (and (equal marker "*") (zerop indent))
-        (list indent marker content column)))))
+                    (concat (match-string 1 line) marker gap))))
+      (cond
+       ((and (equal marker "*") (zerop indent)) nil)
+       ((and (= (length marker) 2)
+             (string-match-p "\\`[A-Za-z][.)]\\'" marker)
+             (not (etaf-org--alpha-marker-ok-p marker content in-alpha)))
+        nil)
+       (t (list indent marker content column))))))
+
+(defun etaf-org--list-item-p (line)
+  "Return non-nil when LINE starts a plain-list item."
+  (and (etaf-org--item-match line) t))
+
+(defun etaf-org--list-marker-compatible-p (first-marker candidate-marker ordered style)
+  "Return non-nil when CANDIDATE-MARKER belongs to the same list as FIRST-MARKER."
+  (let ((cand-ord (and (string-match-p "[0-9A-Za-z][.)]\\'" candidate-marker) t)))
+    (if ordered
+        (and cand-ord
+             (eq (aref candidate-marker (1- (length candidate-marker))) style)
+             (equal (string-match-p "\\`[0-9]" first-marker)
+                    (string-match-p "\\`[0-9]" candidate-marker)))
+      (and (not cand-ord)
+           (equal first-marker candidate-marker)))))
 
 (defun etaf-org--read-list (ctx index)
   "Read a plain list starting at INDEX in CTX."
@@ -1480,62 +1779,81 @@ character, followed by whitespace, or closed before a digit/word."
          (end (etaf-org-ctx-end ctx))
          (first (etaf-org--item-match (aref lines index)))
          (base (nth 0 first))
-         (ordered (string-match-p "[0-9A-Za-z][.)]\\'" (nth 1 first)))
-         (style (and ordered (aref (nth 1 first) (1- (length (nth 1 first))))))
+         (first-marker (nth 1 first))
+         (ordered (and (string-match-p "[0-9A-Za-z][.)]\\'" first-marker) t))
+         (alpha-p (and ordered (string-match-p "\\`[A-Za-z]" first-marker) t))
+         (style (and ordered (aref first-marker (1- (length first-marker)))))
          (items nil)
-         (cursor index))
-    (while (and (< cursor end)
-                (let* ((line (aref lines cursor))
-                       (match (etaf-org--item-match line)))
-                  (cond
-                   ((and match (= (nth 0 match) base))
-                    (and (equal (and (string-match-p "[0-9A-Za-z][.)]\\'"
-                                                     (nth 1 match))
-                                     t)
-                                (and ordered t))
-                         (or (not ordered)
-                             (eq (aref (nth 1 match)
-                                       (1- (length (nth 1 match))))
-                                 style))))
-                   (match t)
-                   ((etaf-org--blank-line-p line)
-                    (let ((next cursor))
-                      (while (and (< next end)
-                                  (etaf-org--blank-line-p (aref lines next)))
-                        (cl-incf next))
-                      (and (< next end)
-                           (let ((next-line (aref lines next)))
-                             (or (etaf-org--item-match next-line)
-                                 (> (etaf-org--indent-columns next-line) base))))))
-                   (t nil))))
-      (let* ((item-start cursor)
-             (match (etaf-org--item-match (aref lines cursor)))
-             (marker (nth 1 match))
-             (content (nth 2 match))
-             (column (nth 3 match))
-             (item-lines (list content)))
-        (cl-incf cursor)
-        (while (and (< cursor end)
-                    (let ((line (aref lines cursor)))
-                      (or (etaf-org--blank-line-p line)
-                          (> (etaf-org--indent-columns line) base)))
-                    (not (and (etaf-org--item-match (aref lines cursor))
-                              (= (nth 0 (etaf-org--item-match
-                                         (aref lines cursor)))
-                                 base))))
-          (let ((line (aref lines cursor)))
-            (push (if (etaf-org--blank-line-p line)
-                      ""
-                    (etaf-org--strip-columns line column))
-                  item-lines))
-          (cl-incf cursor))
-        (setq item-lines (nreverse item-lines))
-        (push (etaf-org--list-item
-               ctx marker item-lines ordered
-               (and ordered (string-match "[0-9]+" marker)
-                    (string-to-number (match-string 0 marker)))
-               (+ (etaf-org-ctx-line-offset ctx) item-start))
-              items)))
+         (cursor index)
+         (stop-list nil))
+    (while (and (< cursor end) (not stop-list))
+      (let* ((line (aref lines cursor))
+             (match (etaf-org--item-match line alpha-p)))
+        (cond
+         ;; Skip single blank line between list items (2 blank lines terminate list).
+         ((etaf-org--blank-line-p line)
+          (let ((next cursor) (blanks 0))
+            (while (and (< next end) (etaf-org--blank-line-p (aref lines next)))
+              (cl-incf blanks)
+              (cl-incf next))
+            (let ((nm (and (< blanks 2) (< next end)
+                           (etaf-org--item-match (aref lines next) alpha-p))))
+              (if (and nm (= (nth 0 nm) base)
+                       (etaf-org--list-marker-compatible-p
+                        first-marker (nth 1 nm) ordered style))
+                  (setq cursor next)
+                (setq stop-list t)))))
+         ((and match (= (nth 0 match) base)
+               (etaf-org--list-marker-compatible-p
+                first-marker (nth 1 match) ordered style))
+          (let* ((item-start cursor)
+                 (marker (nth 1 match))
+                 (content (nth 2 match))
+                 (column (nth 3 match))
+                 (item-lines (list content))
+                 (in-fenced nil)
+                 (blank-run 0)
+                 (item-done nil)
+                 (case-fold-search t))
+            (cl-incf cursor)
+            (while (and (< cursor end) (not item-done))
+              (let ((cur (aref lines cursor)))
+                (cond
+                 (in-fenced
+                  (push (etaf-org--strip-columns cur column) item-lines)
+                  (when (string-match-p
+                         (format "\\`[ \t]*#\\+END_%s[ \t]*\\'" (regexp-quote in-fenced))
+                         cur)
+                    (setq in-fenced nil))
+                  (cl-incf cursor))
+                 ((etaf-org--blank-line-p cur)
+                  (cl-incf blank-run)
+                  (if (>= blank-run 2)
+                      (setq item-done t)
+                    (push "" item-lines)
+                    (cl-incf cursor)))
+                 ((let ((cm (etaf-org--item-match cur alpha-p)))
+                    (and cm (<= (nth 0 cm) base)))
+                  (setq item-done t))
+                 ((> (etaf-org--indent-columns cur) base)
+                  (setq blank-run 0)
+                  (when (string-match "\\`[ \t]*#\\+BEGIN_\\([A-Za-z0-9_-]+\\)\\(?:[ \t]\\|\\'\\)" cur)
+                    (setq in-fenced (upcase (match-string 1 cur))))
+                  (push (etaf-org--strip-columns cur column) item-lines)
+                  (cl-incf cursor))
+                 (t
+                  (setq item-done t)))))
+            ;; Trim trailing blank lines belonging between items.
+            (while (and (cdr item-lines) (string-blank-p (car item-lines)))
+              (pop item-lines))
+            (setq item-lines (nreverse item-lines))
+            (push (etaf-org--list-item
+                   ctx marker item-lines ordered
+                   (and ordered (string-match "[0-9]+" marker)
+                        (string-to-number (match-string 0 marker)))
+                   (+ (etaf-org-ctx-line-offset ctx) item-start))
+                  items)))
+         (t (setq stop-list t)))))
     (cons (list :type 'list
                 :ordered ordered
                 :items (nreverse items))
@@ -1643,9 +1961,10 @@ character, followed by whitespace, or closed before a digit/word."
           (unless aligns
             (setq aligns (mapcar (lambda (c) (car (etaf-org--table-cookie c))) cells)
                   widths (mapcar (lambda (c) (cdr (etaf-org--table-cookie c))) cells)))
-          (unless seen-rule
-            (setq header-count (length rows)))
-          (setq seen-rule t)
+          ;; Leading top hline (`|---+---|' before row 0) does not suppress header.
+          (when (and (not seen-rule) (> (length rows) 0))
+            (setq header-count (length rows)
+                  seen-rule t))
           (push (length rows) rules))
          (t
           (push (list :type 'table-row
@@ -1683,19 +2002,30 @@ character, followed by whitespace, or closed before a digit/word."
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-org--read-latex-environment (ctx index)
-  "Read a `\\begin{env} ... \\end{env}' block starting at INDEX."
+  "Read a `\\begin{env} ... \\end{env}' block starting at INDEX with depth tracking."
   (let* ((lines (etaf-org-ctx-lines ctx))
          (end (etaf-org-ctx-end ctx))
          (line (aref lines index))
          (name (progn (string-match "\\\\begin{\\([^}]+\\)}" line)
                       (match-string 1 line)))
+         (open-re (format "\\\\begin{%s}" (regexp-quote name)))
+         (close-re (format "\\\\end{%s}" (regexp-quote name)))
          (cursor index)
+         (depth 0)
          (text nil)
          (closed nil))
     (while (and (< cursor end) (not closed))
-      (let ((current (aref lines cursor)))
+      (let ((current (aref lines cursor))
+            (pos 0))
         (push current text)
-        (when (string-match-p (format "\\\\end{%s}" (regexp-quote name)) current)
+        (while (string-match open-re current pos)
+          (cl-incf depth)
+          (setq pos (match-end 0)))
+        (setq pos 0)
+        (while (string-match close-re current pos)
+          (cl-decf depth)
+          (setq pos (match-end 0)))
+        (when (<= depth 0)
           (setq closed t)))
       (cl-incf cursor))
     (cons (list :type 'latex-environment :name name
@@ -1710,21 +2040,27 @@ character, followed by whitespace, or closed before a digit/word."
          (double (string-prefix-p "$$" trimmed))
          (opener (if double "$$" "\\["))
          (closer (if double "$$" "\\]"))
+         (closer-re (concat (regexp-quote closer) "[ \t]*\\'"))
          (first-body (string-trim (substring trimmed (length opener))))
          (cursor (1+ index))
          (text nil)
          (closed nil))
     (cond
-     ((string-match (concat (regexp-quote closer) "[ \t]*\\'") first-body)
+     ((string-match closer-re first-body)
       (push (string-trim (substring first-body 0 (match-beginning 0))) text)
       (setq closed t))
      (t
       (unless (string-empty-p first-body) (push first-body text))
       (while (and (< cursor end) (not closed))
         (let ((current (aref lines cursor)))
-          (if (string-match-p (concat "\\`[ \t]*" (regexp-quote closer)) current)
-              (setq closed t)
-            (push current text)))
+          (cond
+           ((string-match-p (concat "\\`[ \t]*" closer-re) current)
+            (setq closed t))
+           ((string-match closer-re current)
+            (let ((before (string-trim-right (substring current 0 (match-beginning 0)))))
+              (unless (string-empty-p before) (push before text)))
+            (setq closed t))
+           (t (push current text))))
         (cl-incf cursor))))
     (let ((raw (string-join (nreverse text) "\n")))
       (cons (list :type 'display-math
@@ -1901,9 +2237,9 @@ Supports fixed-width, table, list, src/example, drawer and paragraph bodies."
                       :dup-attrs (cadr parsed-args)
                       :blocks inner-blocks
                       :text (string-join content "\n")
-                      :source (string-join (cl-subseq (append lines nil)
-                                                      index (min end cursor))
-                                           "\n"))
+                      :source (mapconcat #'identity
+                                         (cl-subseq lines index (min end cursor))
+                                         "\n"))
                 cursor))))
      ;; Inline TOC directive: #+TOC: headlines 2 | tables | listings
      ((string-match "\\`[ \t]*#\\+TOC:[ \t]*\\(.*\\)\\'" line)
@@ -1923,7 +2259,13 @@ Supports fixed-width, table, list, src/example, drawer and paragraph bodies."
      ((string-match "\\`[ \t]*#\\+TBLFM:[ \t]*\\(.*\\)\\'" line)
       (cons (list :type 'keyword :key "TBLFM" :value (match-string 1 line) :hidden t)
             (1+ index)))
-     ((string-match "\\`[ \t]*#\\+\\(CAPTION\\|NAME\\|ATTR_[A-Za-z0-9_]+\\):[ \t]*\\(.*\\)\\'"
+     ((string-match "\\`[ \t]*#\\+CAPTION\\(?:\\[\\([^]]*\\)\\]\\)?:[ \t]*\\(.*\\)\\'" line)
+      (cons (list :type 'keyword
+                  :key "CAPTION"
+                  :short (match-string 1 line)
+                  :value (match-string 2 line))
+            (1+ index)))
+     ((string-match "\\`[ \t]*#\\+\\(NAME\\|ATTR_[A-Za-z0-9_-]+\\):[ \t]*\\(.*\\)\\'"
                     line)
       (cons (list :type 'keyword
                   :key (upcase (match-string 1 line))
@@ -2046,6 +2388,14 @@ Returns `(CHILDREN . ERRORS)'."
       (flush-child))
     (cons (nreverse children) (nreverse errors))))
 
+(defun etaf-org--unescape-org-lines (lines)
+  "Strip Org comma escapes (`^[ \t]*,\\(\\*\\|#\\+\\)') from verbatim LINES."
+  (mapcar (lambda (ln)
+            (if (string-match "\\`\\([ \t]*\\),\\(\\*\\|#\\+\\)" ln)
+                (concat (match-string 1 ln) (substring ln (1+ (match-end 1))))
+              ln))
+          lines))
+
 (defun etaf-org--read-container (ctx index name argument)
   "Read `#+BEGIN_NAME ARGUMENT ... #+END_NAME' at INDEX in CTX."
   (let* ((lines (etaf-org-ctx-lines ctx))
@@ -2054,23 +2404,30 @@ Returns `(CHILDREN . ERRORS)'."
          (found (etaf-org--find-block-end ctx index name verbatim))
          (end-index (or found end))
          (begin-indent (etaf-org--indent-columns (aref lines index)))
-         (content (etaf-org--block-content ctx index end-index begin-indent))
+         (raw-content (etaf-org--block-content ctx index end-index begin-indent))
+         (content (if (member name '("SRC" "EXAMPLE" "EXPORT"))
+                      (etaf-org--unescape-org-lines raw-content)
+                    raw-content))
          (next (if found (1+ found) end))
          (text (string-join content "\n"))
          (lno (+ (etaf-org-ctx-line-offset ctx) index))
-         (raw-source (string-join (cl-subseq (append lines nil)
-                                             index (min end next))
-                                  "\n")))
+         (raw-source (mapconcat #'identity
+                                (cl-subseq lines index (min end next))
+                                "\n")))
     (unless (or found (etaf-org-ctx-live-p ctx))
       (etaf-org--degrade ctx 'unclosed-block))
     (cons
      (pcase name
        ("SRC"
-        (let ((hdr (etaf-org--parse-src-header argument)))
+        (let* ((hdr (etaf-org--parse-src-header argument))
+               (hargs (plist-get hdr :header-args))
+               (exports (let ((ex (plist-get hargs :exports)))
+                          (and (stringp ex) (downcase (string-trim ex))))))
           (list :type 'src-block
                 :lang (plist-get hdr :lang)
                 :switches (plist-get hdr :switches)
-                :header-args (plist-get hdr :header-args)
+                :header-args hargs
+                :exports exports
                 :text text
                 :unclosed (not found))))
        ("EXAMPLE" (list :type 'example-block :text text :unclosed (not found)))
@@ -2172,10 +2529,25 @@ Returns `(CHILDREN . ERRORS)'."
     out))
 
 (defun etaf-org--apply-nested-attachments (ctx block)
-  "Recursively apply attachments inside nested blocks of BLOCK."
+  "Recursively apply attachments inside nested blocks and `etaf-org-node' children."
   (when-let* ((children (plist-get block :blocks)))
     (setq block (plist-put block :blocks
                            (etaf-org--apply-attachments ctx children))))
+  (when-let* ((nodes (plist-get block :children)))
+    (setq block (plist-put block :children
+                           (mapcar
+                            (lambda (ch)
+                              (cond
+                               ((etaf-org-node-p ch)
+                                (let ((copy (etaf-org-node-copy ch)))
+                                  (when-let* ((kids (etaf-org-node-children copy)))
+                                    (setf (etaf-org-node-children copy)
+                                          (etaf-org--apply-attachments ctx kids)))
+                                  copy))
+                               ((and (listp ch) (keywordp (car ch)))
+                                (etaf-org--apply-nested-attachments ctx ch))
+                               (t ch)))
+                            nodes))))
   (when-let* ((items (plist-get block :items)))
     (setq block (plist-put block :items
                            (mapcar
@@ -2187,13 +2559,20 @@ Returns `(CHILDREN . ERRORS)'."
   block)
 
 (defun etaf-org--apply-attachments (ctx blocks)
-  "Attach CAPTION, NAME, ATTR_* keywords to next block and pair RESULTS to SRC."
+  "Attach CAPTION, NAME, ATTR_* to next block and pair RESULTS to SRC/CALL.
+A blank line clears pending affiliated keywords per Org grammar."
   (let ((pending nil)
         (result nil))
     (dolist (block blocks)
+      ;; A blank line before a non-keyword block breaks affiliation.
+      (when (and pending (plist-get block :blank-before)
+                 (not (eq (plist-get block :type) 'keyword)))
+        (setq pending nil))
       (if (eq (plist-get block :type) 'keyword)
           (let ((key (plist-get block :key))
                 (value (plist-get block :value)))
+            (when (and pending (plist-get block :blank-before))
+              (setq pending nil))
             (cond
              ((equal key "ATTR_ETAF")
               (push (cons :etaf-attrs (etaf-org--parse-attributes value)) pending)
@@ -2210,13 +2589,20 @@ Returns `(CHILDREN . ERRORS)'."
              (t (push block result))))
         (let ((block (copy-sequence block))
               (etaf-attrs nil)
-              (other-attrs nil))
+              (other-attrs nil)
+              (captions nil))
           (dolist (entry (nreverse pending))
             (pcase (car entry)
               (:etaf-attrs (setq etaf-attrs (etaf-org--merge-plists etaf-attrs (cdr entry))))
               (:attrs (setq other-attrs (etaf-org--merge-plists other-attrs (cdr entry))))
+              (:caption (push (cdr entry) captions))
               (:block-name (setq block (plist-put block :block-name (cdr entry))))
               (k (setq block (plist-put block k (cdr entry))))))
+          (when captions
+            (let ((full-cap (string-join (nreverse captions) " ")))
+              (setq block (plist-put block :caption full-cap))
+              (setq block (plist-put block :caption-inlines
+                                     (etaf-org--parse-inlines ctx full-cap)))))
           ;; Merge affiliated attributes: inline-attrs > attr_etaf > other attr_*
           (let* ((merged (etaf-org--merge-plists
                           (etaf-org--merge-plists other-attrs etaf-attrs)
@@ -2232,13 +2618,14 @@ Returns `(CHILDREN . ERRORS)'."
                      (etaf-org-ctx-targets ctx)))
           (setq pending nil)
           (setq block (etaf-org--apply-nested-attachments ctx block))
-          ;; Pair #+RESULTS: directly onto the preceding src-block when adjacent.
+          ;; Pair #+RESULTS: directly onto preceding src-block or babel-call.
           (if (and (eq (plist-get block :type) 'results)
                    result
-                   (eq (plist-get (car result) :type) 'src-block)
+                   (memq (plist-get (car result) :type) '(src-block babel-call))
                    (or (string-empty-p (or (plist-get block :name) ""))
                        (equal (plist-get block :name)
-                              (plist-get (car result) :block-name))))
+                              (or (plist-get (car result) :block-name)
+                                  (plist-get (car result) :name)))))
               (setcar result (plist-put (copy-sequence (car result)) :results block))
             (push block result)))))
     (nreverse result)))
@@ -2302,20 +2689,99 @@ In Org, a sequence without `|' treats its last string entry as a done state."
 
 (defun etaf-org--count-blocks (sections preamble)
   "Count PREAMBLE blocks and every block below SECTIONS."
-  (let ((count (length preamble)))
+  (let ((count 0))
     (cl-labels ((walk (blocks)
                   (dolist (block blocks)
-                    (cl-incf count)
-                    (when-let* ((children (plist-get block :blocks)))
-                      (walk children))
-                    (dolist (item (plist-get block :items))
-                      (walk (plist-get item :blocks)))))
+                    (cond
+                     ((etaf-org-node-p block)
+                      (when-let* ((kids (etaf-org-node-children block)))
+                        (walk kids)))
+                     ((and (listp block) (keywordp (car block)))
+                      (cl-incf count)
+                      (when-let* ((children (plist-get block :blocks)))
+                        (walk children))
+                      (when-let* ((children (plist-get block :children)))
+                        (walk children))
+                      (dolist (item (plist-get block :items))
+                        (walk (plist-get item :blocks)))))))
                 (walk-section (section)
                   (walk (etaf-org-section-body section))
                   (dolist (child (etaf-org-section-children section))
                     (walk-section child))))
+      (walk preamble)
       (dolist (section sections) (walk-section section)))
     count))
+
+(defun etaf-org--link-radio-inlines (inlines radio-re)
+  "Replace plain occurrences matching RADIO-RE inside INLINES with target links."
+  (let ((out nil)
+        (case-fold-search t))
+    (dolist (node inlines)
+      (cond
+       ((eq (plist-get node :type) 'text)
+        (let* ((txt (or (plist-get node :text) ""))
+               (pos 0)
+               (len (length txt)))
+          (while (and (< pos len) (string-match radio-re txt pos))
+            (let ((mb (match-beginning 0))
+                  (me (match-end 0))
+                  (hit (match-string 0 txt)))
+              (when (> mb pos)
+                (push (etaf-org--text-node (substring txt pos mb)) out))
+              (push (list :type 'link :kind 'other :target hit :radio-link t
+                          :desc (list (etaf-org--text-node hit)))
+                    out)
+              (setq pos me)))
+          (when (< pos len)
+            (push (etaf-org--text-node (substring txt pos)) out))))
+       ((memq (plist-get node :type) '(emphasis mark))
+        (push (plist-put (copy-sequence node) :children
+                         (etaf-org--link-radio-inlines (plist-get node :children) radio-re))
+              out))
+       (t (push node out))))
+    (nreverse out)))
+
+(defun etaf-org--apply-radio-targets (blocks radio-re)
+  "Auto-link `<<<radio>>>' target phrases inside BLOCKS."
+  (mapcar
+   (lambda (b)
+     (cond
+      ((etaf-org-node-p b)
+       (let ((c (etaf-org-node-copy b)))
+         (setf (etaf-org-node-children c)
+               (etaf-org--apply-radio-targets (etaf-org-node-children c) radio-re))
+         c))
+      ((and (listp b) (keywordp (car b)))
+       (let ((c (copy-sequence b)))
+         (when-let* ((inls (plist-get c :inlines)))
+           (setq c (plist-put c :inlines (etaf-org--link-radio-inlines inls radio-re))))
+         (when (eq (plist-get c :type) 'table)
+           (setq c (plist-put
+                    c :rows
+                    (mapcar (lambda (row)
+                              (plist-put
+                               (copy-sequence row) :cells
+                               (mapcar (lambda (cell)
+                                         (plist-put (copy-sequence cell) :inlines
+                                                    (etaf-org--link-radio-inlines
+                                                     (plist-get cell :inlines) radio-re)))
+                                       (plist-get row :cells))))
+                            (plist-get c :rows)))))
+         (when-let* ((kids (plist-get c :blocks)))
+           (setq c (plist-put c :blocks (etaf-org--apply-radio-targets kids radio-re))))
+         (when-let* ((kids (plist-get c :children)))
+           (setq c (plist-put c :children (etaf-org--apply-radio-targets kids radio-re))))
+         (when-let* ((items (plist-get c :items)))
+           (setq c (plist-put
+                    c :items
+                    (mapcar (lambda (it)
+                              (plist-put (copy-sequence it) :blocks
+                                         (etaf-org--apply-radio-targets
+                                          (plist-get it :blocks) radio-re)))
+                            items))))
+         c))
+      (t b)))
+   blocks))
 
 (defun etaf-org--degraded-total (ctx)
   "Return the total degraded construct count in CTX."
@@ -2393,15 +2859,19 @@ provisional closing of unclosed blocks while typing."
             (or (etaf-org--org-todo-keywords)
                 etaf-org--default-todo-keywords)))
     (let ((index 0)
-          (end (etaf-org-ctx-end ctx)))
+          (end (etaf-org-ctx-end ctx))
+          (saw-blank nil))
       (while (< index end)
         (let ((line (aref lines index)))
           (cond
            ((etaf-org--blank-line-p line)
+            (setq saw-blank t)
             (cl-incf index))
            ((etaf-org--headline-line-p line)
-            (let* ((level (etaf-org--headline-level line))
+            (let* ((headline-idx index)
+                   (level (etaf-org--headline-level line))
                    (section (etaf-org--parse-headline ctx index)))
+              (setq saw-blank nil)
               (cl-incf index)
               (while (and (< index end)
                           (etaf-org--planning-line-p (aref lines index)))
@@ -2412,7 +2882,10 @@ provisional closing of unclosed blocks while typing."
               (setf (etaf-org-ctx-current-section ctx) section)
               (while (and stack (>= (etaf-org-section-level (car stack)) level))
                 (let ((popped (pop stack)))
-                  (setf (etaf-org-section-line-end popped) index)))
+                  ;; `headline-idx' (0-based) equals the 1-based line immediately
+                  ;; preceding this new headline.
+                  (setf (etaf-org-section-line-end popped)
+                        (max (etaf-org-section-line-start popped) headline-idx))))
               (if stack
                   (push section (etaf-org-section-children (car stack)))
                 (push section sections))
@@ -2424,10 +2897,13 @@ provisional closing of unclosed blocks while typing."
               (when block
                 (setq block (plist-put (plist-put block :line-start (1+ index))
                                        :line-end next))
+                (when saw-blank
+                  (setq block (plist-put block :blank-before t)))
                 (if stack
                     (push block (etaf-org-section-body (car stack)))
                   (push block preamble)))
-              (setq index next))))))
+              (setq saw-blank nil
+                    index next))))))
       (while stack
         (setf (etaf-org-section-line-end (pop stack)) end)))
     (setq sections (nreverse sections))
@@ -2443,6 +2919,21 @@ provisional closing of unclosed blocks while typing."
     (etaf-org--lift-section-metadata sections)
     (etaf-org--apply-section-attachments ctx sections)
     (setq preamble (etaf-org--apply-attachments ctx (nreverse preamble)))
+    ;; Lift file-level `:PROPERTIES:' drawer (e.g. Org-roam `:ID:' / `:ROAM_ALIASES:').
+    (when (and preamble (eq (plist-get (car preamble) :type) 'property-drawer))
+      (setf (etaf-org-ctx-file-properties ctx)
+            (plist-get (car preamble) :properties))
+      (setq preamble (cdr preamble)))
+    ;; Auto-link `<<<radio>>>' targets when declared.
+    (when-let* ((radios (etaf-org-ctx-radio-targets ctx)))
+      (let ((re (regexp-opt radios)))
+        (setq preamble (etaf-org--apply-radio-targets preamble re))
+        (cl-labels ((walk-sec (secs)
+                      (dolist (s secs)
+                        (setf (etaf-org-section-body s)
+                              (etaf-org--apply-radio-targets (etaf-org-section-body s) re))
+                        (walk-sec (etaf-org-section-children s)))))
+          (walk-sec sections))))
     (let* ((footnotes (etaf-org--footnote-list ctx))
            (degraded (etaf-org--degraded-total ctx))
            (options (or (etaf-org-ctx-options ctx) (etaf-org--default-options)))
@@ -2457,6 +2948,9 @@ provisional closing of unclosed blocks while typing."
             :keywords (etaf-org-ctx-keywords ctx)
             :description (etaf-org-ctx-description ctx)
             :filetags (etaf-org-ctx-filetags ctx)
+            :exclude-tags (etaf-org-ctx-exclude-tags ctx)
+            :file-properties (etaf-org-ctx-file-properties ctx)
+            :roam-aliases (etaf-org-ctx-roam-aliases ctx)
             :options options
             :flavor (etaf-org-ctx-flavor ctx)
             :features (etaf-org-ctx-features ctx)

@@ -12,8 +12,9 @@
 ;; - Bounded pair highlight between matching `#+begin_...' and `#+end_...'
 ;; - `etaf-org-insert-block' skeleton helper (Lisp function)
 ;;
-;; Disabling `etaf-org-edit-mode' removes all overlays, hooks, CAPF entries
-;; and font-lock keywords cleanly while leaving `buffer-string' untouched.
+;; Disabling `etaf-org-edit-mode' (or changing major mode) removes all
+;; overlays, hooks, CAPF entries and font-lock keywords cleanly while leaving
+;; `buffer-string' untouched.
 
 ;;; Code:
 
@@ -22,14 +23,15 @@
 (require 'etaf-org-node)
 
 (defconst etaf-org-edit--font-lock-keywords
-  '(("^[ \t]*\\(#\\+attr_etaf:\\)\\(.*\\)$"
+  '(("^[ \t]*\\(#\\+attr_etaf:\\)"
      (1 font-lock-keyword-face t)
-     (2 font-lock-variable-name-face keep))
-    ("^[ \t]*\\(#\\+\\(?:begin\\|end\\)_[A-Za-z][A-Za-z0-9_-]*\\)\\([ \t]+.*\\)?$"
-     (1 font-lock-keyword-face keep))
-    ("\\(:[a-z][a-z0-9-]*\\)\\(?:[ \t]+\\|$\\)"
-     (1 font-lock-builtin-face keep))
-    ("\\[\\[\\(kbd\\|badge\\|sym\\|color\\|spoiler\\|icon\\|abbr\\|roam\\|denote\\):\\([^]]+\\)\\]\\]"
+     ("\\(:[a-z][a-z0-9-]*\\)\\(?:[ \t]+\\|$\\)" nil nil
+      (1 font-lock-builtin-face keep)))
+    ("^[ \t]*\\(#\\+\\(?:begin\\|end\\)_[A-Za-z][A-Za-z0-9_-]*\\)"
+     (1 font-lock-keyword-face keep)
+     ("\\(:[a-z][a-z0-9-]*\\)\\(?:[ \t]+\\|$\\)" nil nil
+      (1 font-lock-builtin-face keep)))
+    ("\\[\\[\\(kbd\\|badge\\|sym\\|color\\|spoiler\\|icon\\|abbr\\|roam\\|denote\\):\\([^]]+\\)\\]\\(?:\\[\\([^]]+\\)\\]\\)?\\]"
      (1 font-lock-keyword-face prepend)
      (2 font-lock-string-face prepend)))
   "Soft font-lock rules installed by `etaf-org-edit-mode'.")
@@ -37,10 +39,14 @@
 (defvar-local etaf-org-edit--pair-overlays nil
   "Active overlays highlighting matching `#+begin_' / `#+end_' lines.")
 
+(defvar-local etaf-org-edit--last-pair-line nil
+  "Last line number inspected by `etaf-org-edit--highlight-pair'.")
+
 (defun etaf-org-edit--clear-overlays ()
   "Delete all pair-highlight overlays in the current buffer."
   (mapc #'delete-overlay etaf-org-edit--pair-overlays)
-  (setq etaf-org-edit--pair-overlays nil))
+  (setq etaf-org-edit--pair-overlays nil
+        etaf-org-edit--last-pair-line nil))
 
 (defun etaf-org-edit--registered-block-names ()
   "Return sorted list of container document names from `etaf-org-node-definitions'."
@@ -59,6 +65,24 @@
                   (plist-get def :attrs))
           #'string<)))
 
+(defun etaf-org-edit--peek-affiliated-block ()
+  "Scan downward past affiliated `#+KEY:' lines to return the target block name."
+  (save-excursion
+    (let ((found nil)
+          (steps 0)
+          (case-fold-search t))
+      (while (and (null found) (< steps 12) (zerop (forward-line 1)))
+        (cl-incf steps)
+        (cond
+         ((looking-at "^[ \t]*#\\+begin_\\([A-Za-z][A-Za-z0-9_-]*\\)\\(?:[ \t]\\|$\\)")
+          (setq found (match-string-no-properties 1)))
+         ((looking-at "^[ \t]*|")
+          (setq found "table"))
+         ((looking-at "^[ \t]*#\\+\\(?:CAPTION\\|NAME\\|LABEL\\|ATTR_[A-Za-z0-9_-]+\\|HEADER\\|PLOT\\|RESULTS\\):")
+          nil)
+         (t (setq steps 12))))
+      found)))
+
 (defun etaf-org-edit--capf ()
   "Completion-at-point function for `#+begin_<name>' and `:attr' keys."
   (let ((line-beg (line-beginning-position))
@@ -67,7 +91,7 @@
     (save-excursion
       (cond
        ;; Completing block name right after `#+begin_'
-       ((and (looking-back "^[ \t]*#\\+begin_\\([A-Za-z0-9_-]*\\)" line-beg))
+       ((looking-back "^[ \t]*#\\+begin_\\([A-Za-z0-9_-]*\\)" line-beg)
         (list (match-beginning 1) pt (etaf-org-edit--registered-block-names)
               :exclusive 'no))
        ;; Completing `:attr' on a `#+begin_<name> ...' line
@@ -80,17 +104,11 @@
                    (list (match-beginning 1) pt
                          (etaf-org-edit--block-attr-names bname)
                          :exclusive 'no))))))
-       ;; Completing `:attr' on a `#+attr_etaf:' line (peeks at next block)
+       ;; Completing `:attr' on a `#+attr_etaf:' line (skips intervening affiliated keywords)
        ((save-excursion
           (goto-char line-beg)
           (and (looking-at "^[ \t]*#\\+attr_etaf:")
-               (let ((bname (save-excursion
-                              (forward-line 1)
-                              (cond
-                               ((looking-at "^[ \t]*#\\+begin_\\([A-Za-z][A-Za-z0-9_-]*\\)")
-                                (match-string-no-properties 1))
-                               ((looking-at "^[ \t]*|") "table")
-                               (t nil)))))
+               (let ((bname (etaf-org-edit--peek-affiliated-block)))
                  (goto-char pt)
                  (when (and bname (looking-back "\\(:[A-Za-z0-9_-]*\\)" line-beg))
                    (list (match-beginning 1) pt
@@ -98,52 +116,73 @@
                          :exclusive 'no))))))))))
 
 (defun etaf-org-edit--highlight-pair ()
-  "Highlight the matching `#+begin_<name>' / `#+end_<name>' within 400 lines."
-  (etaf-org-edit--clear-overlays)
-  (save-excursion
-    (beginning-of-line)
-    (let ((case-fold-search t))
-      (cond
-       ((looking-at "^[ \t]*#\\+begin_\\([A-Za-z][A-Za-z0-9_-]*\\)\\b")
-        (let* ((name (downcase (match-string-no-properties 1)))
-               (beg-ov-a (line-beginning-position))
-               (beg-ov-b (line-end-position))
-               (depth 1)
-               (limit (save-excursion (forward-line 400) (point)))
-               (open-re (format "^[ \t]*#\\+begin_%s\\b" (regexp-quote name)))
-               (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
-          (forward-line 1)
-          (while (and (> depth 0) (< (point) limit) (not (eobp)))
-            (cond
-             ((looking-at open-re) (cl-incf depth))
-             ((looking-at close-re)
-              (cl-decf depth)
-              (when (zerop depth)
-                (let ((ov1 (make-overlay beg-ov-a beg-ov-b))
-                      (ov2 (make-overlay (line-beginning-position) (line-end-position))))
-                  (overlay-put ov1 'face 'show-paren-match)
-                  (overlay-put ov2 'face 'show-paren-match)
-                  (setq etaf-org-edit--pair-overlays (list ov1 ov2))))))
-            (forward-line 1))))
-       ((looking-at "^[ \t]*#\\+end_\\([A-Za-z][A-Za-z0-9_-]*\\)[ \t]*$")
-        (let* ((name (downcase (match-string-no-properties 1)))
-               (end-ov-a (line-beginning-position))
-               (end-ov-b (line-end-position))
-               (depth 1)
-               (limit (save-excursion (forward-line -400) (point)))
-               (open-re (format "^[ \t]*#\\+begin_%s\\b" (regexp-quote name)))
-               (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
-          (while (and (> depth 0) (> (point) limit) (zerop (forward-line -1)))
-            (cond
-             ((looking-at close-re) (cl-incf depth))
-             ((looking-at open-re)
-              (cl-decf depth)
-              (when (zerop depth)
-                (let ((ov1 (make-overlay (line-beginning-position) (line-end-position)))
-                      (ov2 (make-overlay end-ov-a end-ov-b)))
-                  (overlay-put ov1 'face 'show-paren-match)
-                  (overlay-put ov2 'face 'show-paren-match)
-                  (setq etaf-org-edit--pair-overlays (list ov1 ov2)))))))))))))
+  "Highlight the matching `#+begin_<name>' / `#+end_<name>' within 400 lines.
+Throttled per line number and skips verbatim `src'/`example'/`comment' blocks."
+  (let ((cur-line (line-number-at-pos)))
+    (unless (eql cur-line etaf-org-edit--last-pair-line)
+      (etaf-org-edit--clear-overlays)
+      (setq etaf-org-edit--last-pair-line cur-line)
+      (save-excursion
+        (beginning-of-line)
+        (let ((case-fold-search t))
+          (cond
+           ((looking-at "^[ \t]*#\\+begin_\\([A-Za-z][A-Za-z0-9_-]*\\)\\(?:[ \t]\\|$\\)")
+            (let* ((name (downcase (match-string-no-properties 1)))
+                   (beg-ov-a (line-beginning-position))
+                   (beg-ov-b (line-end-position))
+                   (depth 1)
+                   (in-verbatim nil)
+                   (self-verbatim (member name '("src" "example" "comment" "export")))
+                   (limit (save-excursion (forward-line 400) (point)))
+                   (open-re (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)" (regexp-quote name)))
+                   (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
+              (forward-line 1)
+              (while (and (> depth 0) (< (point) limit) (not (eobp)))
+                (cond
+                 (in-verbatim
+                  (when (looking-at (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote in-verbatim)))
+                    (setq in-verbatim nil)))
+                 ((and (not self-verbatim)
+                       (looking-at "^[ \t]*#\\+begin_\\(src\\|example\\|comment\\|export\\)\\(?:[ \t]\\|$\\)"))
+                  (setq in-verbatim (downcase (match-string-no-properties 1))))
+                 ((looking-at open-re) (cl-incf depth))
+                 ((looking-at close-re)
+                  (cl-decf depth)
+                  (when (zerop depth)
+                    (let ((ov1 (make-overlay beg-ov-a beg-ov-b))
+                          (ov2 (make-overlay (line-beginning-position) (line-end-position))))
+                      (overlay-put ov1 'face 'show-paren-match)
+                      (overlay-put ov2 'face 'show-paren-match)
+                      (setq etaf-org-edit--pair-overlays (list ov1 ov2))))))
+                (forward-line 1))))
+           ((looking-at "^[ \t]*#\\+end_\\([A-Za-z][A-Za-z0-9_-]*\\)[ \t]*$")
+            (let* ((name (downcase (match-string-no-properties 1)))
+                   (end-ov-a (line-beginning-position))
+                   (end-ov-b (line-end-position))
+                   (depth 1)
+                   (in-verbatim nil)
+                   (self-verbatim (member name '("src" "example" "comment" "export")))
+                   (limit (save-excursion (forward-line -400) (point)))
+                   (open-re (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)" (regexp-quote name)))
+                   (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
+              (while (and (> depth 0) (> (point) limit) (zerop (forward-line -1)))
+                (cond
+                 (in-verbatim
+                  (when (looking-at (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)"
+                                            (regexp-quote in-verbatim)))
+                    (setq in-verbatim nil)))
+                 ((and (not self-verbatim)
+                       (looking-at "^[ \t]*#\\+end_\\(src\\|example\\|comment\\|export\\)[ \t]*$"))
+                  (setq in-verbatim (downcase (match-string-no-properties 1))))
+                 ((looking-at close-re) (cl-incf depth))
+                 ((looking-at open-re)
+                  (cl-decf depth)
+                  (when (zerop depth)
+                    (let ((ov1 (make-overlay (line-beginning-position) (line-end-position)))
+                          (ov2 (make-overlay end-ov-a end-ov-b)))
+                      (overlay-put ov1 'face 'show-paren-match)
+                      (overlay-put ov2 'face 'show-paren-match)
+                      (setq etaf-org-edit--pair-overlays (list ov1 ov2)))))))))))))))
 
 (defvar-local etaf-org-edit-mode nil
   "Non-nil when `etaf-org-edit-mode' authoring assistance is enabled.")
@@ -184,10 +223,14 @@ highlighting, CAPF completion from `etaf-org-node-definitions', and bounded
           (font-lock-add-keywords nil etaf-org-edit--font-lock-keywords 'append)
           (add-hook 'completion-at-point-functions #'etaf-org-edit--capf nil t)
           (add-hook 'post-command-hook #'etaf-org-edit--highlight-pair nil t)
+          (add-hook 'change-major-mode-hook #'etaf-org-edit--clear-overlays nil t)
+          (add-hook 'kill-buffer-hook #'etaf-org-edit--clear-overlays nil t)
           (when font-lock-mode (font-lock-flush)))
       (font-lock-remove-keywords nil etaf-org-edit--font-lock-keywords)
       (remove-hook 'completion-at-point-functions #'etaf-org-edit--capf t)
       (remove-hook 'post-command-hook #'etaf-org-edit--highlight-pair t)
+      (remove-hook 'change-major-mode-hook #'etaf-org-edit--clear-overlays t)
+      (remove-hook 'kill-buffer-hook #'etaf-org-edit--clear-overlays t)
       (etaf-org-edit--clear-overlays)
       (when font-lock-mode (font-lock-flush)))
     etaf-org-edit-mode))

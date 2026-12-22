@@ -79,7 +79,7 @@ Eighteen options cover keybindings, themes, layout, dialects, native typesetting
 
 ## Themes and appearance
 
-`etaf-org-theme` defaults to `auto`, which derives all surfaces and inks from the active Emacs frame's faces and paints no page background override. Fixed palettes are `dark`, `light`, and `sepia`. Switch interactively with `t` or programmatically with `(etaf-org-set-theme session 'sepia)`. Use `(etaf-org-theme-tokens theme)` to obtain the normalized 6-digit `#RRGGBB` ETAF UI token plist for any theme or palette.
+`etaf-org-theme` defaults to `auto`, which derives all surfaces and inks from the active Emacs frame's faces and paints no page background override. Fixed palettes are `dark`, `light`, and `sepia`. Switch interactively with `T` or programmatically with `(etaf-org-set-theme session 'sepia)`. Use `(etaf-org-theme-tokens theme)` to obtain the normalized 6-digit `#RRGGBB` ETAF UI token plist for any theme or palette.
 
 ## Trust policy and workspace sandbox
 

@@ -11,8 +11,7 @@
 ;; Verifies:
 ;; - Clean mount with zero errors across all themes and viewports
 ;; - Line width discipline (no unexpected horizontal overflow past measure)
-;; - Interactive filter, TOC toggle, fold, and spoiler reveal transitions
-;; - Optional PNG capture in graphical Emacs when ETAF_ORG_PROBE_OUT is set.
+;; - Interactive filter, TOC toggle, fold, and spoiler reveal transitions.
 
 ;;; Code:
 
@@ -48,7 +47,18 @@
           (etaf-runtime-flush (etaf-runtime-for-buffer buf))
           (let* ((max-w (etaf-org-probe--max-line-width buf))
                  (lines (with-current-buffer buf (count-lines (point-min) (point-max))))
-                 (state (etaf-org-state session)))
+                 (state (etaf-org-state session))
+                 (rt (etaf-runtime-for-buffer buf)))
+            (etaf-org-show-toc session nil)
+            (etaf-runtime-flush rt)
+            (etaf-org-set-filter session "TODO")
+            (etaf-runtime-flush rt)
+            (etaf-org-set-filter session "")
+            (etaf-runtime-flush rt)
+            (etaf-org-fold-all session 'overview)
+            (etaf-runtime-flush rt)
+            (etaf-org-fold-all session 'open)
+            (etaf-runtime-flush rt)
             (list :file (file-name-nondirectory file)
                   :theme theme
                   :viewport (format "%dx%d" width height)

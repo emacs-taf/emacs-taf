@@ -66,10 +66,19 @@ Clamped between 18 and 52 columns."
 (defconst etaf-org--toc-width-max 52
   "Widest width of the independent TOC side window, in character cells.")
 
+(defconst etaf-org--audio-extensions
+  '("mp3" "wav" "ogg" "flac" "m4a" "aac" "opus")
+  "Audio file extensions recognized as playable audio media cards.")
+
 (defun etaf-org--section-ref (id)
   "Return the deterministic host ref symbol for Org section ID."
   (when (and (stringp id) (not (string-empty-p id)))
     (intern (concat "etaf-org-section-" id))))
+
+(defun etaf-org--footnote-ref (label)
+  "Return the deterministic host ref symbol for Org footnote LABEL."
+  (when (and (stringp label) (not (string-empty-p label)))
+    (intern (concat "etaf-org-fn-" label))))
 
 (defun etaf-org--clamp-toc-width (width)
   "Clamp TOC WIDTH to valid side-window columns."
@@ -112,18 +121,22 @@ Clamped between 18 and 52 columns."
     (etaf-org--walk-sections (etaf-org-section-children section) function)))
 
 (defun etaf-org--walk-blocks (blocks function)
-  "Call FUNCTION on every block in BLOCKS recursively."
+  "Call FUNCTION recursively on every block and `etaf-org-node' in BLOCKS."
   (dolist (block blocks)
-    (funcall function block)
-    (when-let* ((children (plist-get block :blocks)))
-      (etaf-org--walk-blocks children function))
-    (dolist (ch (plist-get block :children))
-      (when (and (listp ch) (keywordp (car ch)))
-        (funcall function ch)
-        (when-let* ((kids (plist-get ch :blocks)))
-          (etaf-org--walk-blocks kids function))))
-    (dolist (item (plist-get block :items))
-      (etaf-org--walk-blocks (plist-get item :blocks) function))))
+    (cond
+     ((etaf-org-node-p block)
+      (when-let* ((inner (etaf-org-node-block block)))
+        (etaf-org--walk-blocks (list inner) function))
+      (when-let* ((kids (etaf-org-node-children block)))
+        (etaf-org--walk-blocks kids function)))
+     ((and (listp block) (keywordp (car block)))
+      (funcall function block)
+      (when-let* ((children (plist-get block :blocks)))
+        (etaf-org--walk-blocks children function))
+      (when-let* ((children (plist-get block :children)))
+        (etaf-org--walk-blocks children function))
+      (dolist (item (plist-get block :items))
+        (etaf-org--walk-blocks (plist-get item :blocks) function))))))
 
 (defun etaf-org--walk-document-blocks (document function)
   "Call FUNCTION on every block across DOCUMENT's preamble and sections."
@@ -219,13 +232,13 @@ Clamped between 18 and 52 columns."
            (eq (plist-get (car inlines) :type) 'link)
            (car inlines)))))
 
-(defun etaf-org--resolve-image-link (link session)
+(defun etaf-org--resolve-image-link (link session &optional allow-extensionless)
   "Return a `:media' image/animation descriptor for Org LINK in SESSION, or nil."
   (let ((kind (plist-get link :kind))
         (target (plist-get link :target))
         (desc (plist-get link :desc)))
     (cond
-     ((memq kind '(file other attachment))
+     ((memq kind '(file other fuzzy attachment))
       (let* ((path (etaf-org--link-file target (plist-get session :dir)))
              (ext (and path (downcase (or (file-name-extension path) ""))))
              (image (member ext etaf-org--image-extensions))
@@ -241,10 +254,7 @@ Clamped between 18 and 52 columns."
                 :alt (when desc (etaf-org-inline-plain-text desc))))))
      ((and (eq kind 'url)
            target
-           (member (downcase (or (file-name-extension
-                                  (car (split-string target "[?#]")))
-                                 ""))
-                   etaf-org--image-extensions))
+           (etaf-org-cache--image-url-p target allow-extensionless))
       (let* ((cached (etaf-org-cache-image-path target))
              (probe (and cached (etaf-media-probe cached)))
              (exists (and probe (plist-get probe :exists))))
@@ -256,6 +266,54 @@ Clamped between 18 and 52 columns."
               :height (and probe (plist-get probe :height))
               :playable (and probe (plist-get probe :playable))
               :alt (when desc (etaf-org-inline-plain-text desc))))))))
+
+(defun etaf-org--resolve-inline-media (inlines session)
+  "Attach `:media' descriptors onto bare image links inside INLINES."
+  (let ((changed nil))
+    (let ((mapped
+           (mapcar
+            (lambda (node)
+              (cond
+               ((and (eq (plist-get node :type) 'link)
+                     (null (plist-get node :desc)))
+                (if-let* ((media (etaf-org--resolve-image-link node session)))
+                    (if (equal media (plist-get node :media))
+                        node
+                      (setq changed t)
+                      (plist-put (copy-sequence node) :media media))
+                  node))
+               ((plist-get node :children)
+                (let ((sub (etaf-org--resolve-inline-media (plist-get node :children) session)))
+                  (if (eq sub (plist-get node :children))
+                      node
+                    (setq changed t)
+                    (plist-put (copy-sequence node) :children sub))))
+               (t node)))
+            inlines)))
+      (if changed mapped inlines))))
+
+(defun etaf-org--resolve-image-card-media (block session)
+  "Attach pre-probed `:image-card-media' onto `image-card' special BLOCK."
+  (if-let* ((src (plist-get (plist-get block :attrs) :src))
+            ((and (stringp src) (not (string-blank-p src)))))
+      (let* ((is-remote (etaf-doc-cache-http-url-p src))
+             (path (if is-remote
+                       (or (etaf-org-cache-image-path src) src)
+                     (etaf-org--link-file src (plist-get session :dir))))
+             (probe (and path (not (etaf-doc-cache-http-url-p path))
+                         (etaf-media-probe path)))
+             (media (list :path path
+                          :src src
+                          :remote-url (when is-remote src)
+                          :kind (or (and probe (plist-get probe :kind)) 'image)
+                          :exists (and probe (plist-get probe :exists) t)
+                          :width (and probe (plist-get probe :width))
+                          :height (and probe (plist-get probe :height))
+                          :playable (and probe (plist-get probe :playable) t))))
+        (if (equal media (plist-get block :image-card-media))
+            block
+          (plist-put (copy-sequence block) :image-card-media media)))
+    block))
 
 (defun etaf-org--resolve-table-media (block session)
   "Attach `:media' descriptors onto image links inside Org table BLOCK."
@@ -310,30 +368,40 @@ Clamped between 18 and 52 columns."
       block)))
 
 (defun etaf-org--resolve-media-block (block session)
-  "Attach `:media' descriptor onto BLOCK when it displays images or videos."
-  (if (eq (plist-get block :type) 'table)
-      (etaf-org--resolve-table-media block session)
+  "Attach `:media' descriptor onto BLOCK when it displays images, audio or videos."
+  (cond
+   ((eq (plist-get block :type) 'table)
+    (etaf-org--resolve-table-media block session))
+   ((and (eq (plist-get block :type) 'special-block)
+         (equal (downcase (or (plist-get block :name) "")) "image-card"))
+    (etaf-org--resolve-image-card-media block session))
+   (t
     (let ((link (etaf-org--lone-link block)))
       (cond
-       ((and link (memq (plist-get link :kind) '(file other attachment)))
+       ((and link (memq (plist-get link :kind) '(file other fuzzy attachment)))
         (let* ((target (plist-get link :target))
                (path (etaf-org--link-file target (plist-get session :dir)))
                (ext (and path (downcase (or (file-name-extension path) ""))))
                (image (member ext etaf-org--image-extensions))
-               (video (member ext etaf-org--video-extensions)))
-          (if (or image video)
-              (let ((probe (etaf-media-probe path :kind (when video 'video))))
+               (video (member ext etaf-org--video-extensions))
+               (audio (member ext etaf-org--audio-extensions)))
+          (if (or image video audio)
+              (let ((probe (etaf-media-probe path :kind (cond (video 'video) (audio 'audio)))))
                 (plist-put (copy-sequence block) :media
                            (list :path path
-                                 :kind (or (plist-get probe :kind)
-                                           (if video 'video 'image))
-                                 :exists (and (plist-get probe :exists) t)
+                                 :kind (or (and (not audio) (plist-get probe :kind))
+                                           (cond (video 'video) (audio 'audio) (t 'image)))
+                                 :exists (and (or (plist-get probe :exists)
+                                                  (and audio path (file-readable-p path)))
+                                              t)
                                  :width (plist-get probe :width)
                                  :height (plist-get probe :height)
                                  :duration (plist-get probe :duration)
-                                 :playable (and (plist-get probe :playable) t)
+                                 :playable (and (or (plist-get probe :playable) audio) t)
                                  :attrs (plist-get block :attrs)
-                                 :alt (plist-get (plist-get block :attrs) :alt))))
+                                 :alt (or (plist-get (plist-get block :attrs) :alt)
+                                          (when (plist-get link :desc)
+                                            (etaf-org-inline-plain-text (plist-get link :desc)))))))
             block)))
        ;; Remote HTTP(S) video URL streams directly without image cache.
        ((and link (eq (plist-get link :kind) 'url)
@@ -356,11 +424,7 @@ Clamped between 18 and 52 columns."
                                        (plist-get link :desc))))))))
        ;; Remote image/animation URL cached on disk (fetched asynchronously only when mounted).
        ((and link (eq (plist-get link :kind) 'url)
-             (let ((u (plist-get link :target)))
-               (and u (member (downcase (or (file-name-extension
-                                             (car (split-string u "[?#]")))
-                                            ""))
-                              etaf-org--image-extensions))))
+             (etaf-org-cache--image-url-p (plist-get link :target)))
         (let* ((url (plist-get link :target))
                (cached (etaf-org-cache-image-path url))
                (probe (and cached (etaf-media-probe cached))))
@@ -374,56 +438,88 @@ Clamped between 18 and 52 columns."
                            :playable (and probe (plist-get probe :playable))
                            :attrs (plist-get block :attrs)
                            :alt (plist-get (plist-get block :attrs) :alt)))))
-       (t block)))))
+       ;; Non-lone paragraph: attach inline media onto any bare image links.
+       ((and (eq (plist-get block :type) 'paragraph)
+             (plist-get block :inlines))
+        (let* ((old (plist-get block :inlines))
+               (next (etaf-org--resolve-inline-media old session)))
+          (if (eq next old) block (plist-put (copy-sequence block) :inlines next))))
+       (t block))))))
 
 (defun etaf-org--attach-block-assets (session document block env &optional section)
   "Attach media, L1 snapshots, cached typeset pictures and QR codes to BLOCK."
-  (let ((b (etaf-org--resolve-media-block block session)))
-    (setq b (etaf-org-assets-attach-block session document b section))
-    (setq b (etaf-org-typeset-attach b env))
-    (setq b (etaf-org-qrcode-attach b))
-    (when-let* ((kids (plist-get b :blocks)))
-      (setq b (plist-put (copy-sequence b) :blocks
-                         (mapcar (lambda (k)
-                                   (etaf-org--attach-block-assets
-                                    session document k env section))
-                                 kids))))
-    (when-let* ((children (plist-get b :children)))
-      (setq b (plist-put (copy-sequence b) :children
-                         (mapcar (lambda (ch)
-                                   (if (and (listp ch) (keywordp (car ch)))
-                                       (etaf-org--attach-block-assets
-                                        session document ch env section)
-                                     ch))
-                                 children))))
-    (when-let* ((items (plist-get b :items)))
-      (setq b (plist-put (copy-sequence b) :items
-                         (mapcar (lambda (it)
-                                   (plist-put (copy-sequence it) :blocks
-                                              (mapcar (lambda (k)
-                                                        (etaf-org--attach-block-assets
-                                                         session document k env section))
-                                                      (plist-get it :blocks))))
-                                 items))))
-    b))
+  (cond
+   ((etaf-org-node-p block)
+    (let ((copy (etaf-org-node-copy block)))
+      (when-let* ((inner (etaf-org-node-block copy)))
+        (setf (etaf-org-node-block copy)
+              (etaf-org--attach-block-assets session document inner env section)))
+      (when-let* ((kids (etaf-org-node-children copy)))
+        (setf (etaf-org-node-children copy)
+              (mapcar (lambda (ch)
+                        (etaf-org--attach-block-assets session document ch env section))
+                      kids)))
+      copy))
+   ((and (listp block) (keywordp (car block)))
+    (let ((b (etaf-org--resolve-media-block block session)))
+      (setq b (etaf-org-assets-attach-block session document b section))
+      (setq b (etaf-org-typeset-attach b env))
+      (setq b (etaf-org-qrcode-attach b))
+      (when-let* ((kids (plist-get b :blocks)))
+        (setq b (plist-put (copy-sequence b) :blocks
+                           (mapcar (lambda (k)
+                                     (etaf-org--attach-block-assets
+                                      session document k env section))
+                                   kids))))
+      (when-let* ((children (plist-get b :children)))
+        (setq b (plist-put (copy-sequence b) :children
+                           (mapcar (lambda (ch)
+                                     (if (or (etaf-org-node-p ch)
+                                             (and (listp ch) (keywordp (car ch))))
+                                         (etaf-org--attach-block-assets
+                                          session document ch env section)
+                                       ch))
+                                   children))))
+      (when-let* ((items (plist-get b :items)))
+        (setq b (plist-put (copy-sequence b) :items
+                           (mapcar (lambda (it)
+                                     (plist-put (copy-sequence it) :blocks
+                                                (mapcar (lambda (k)
+                                                          (etaf-org--attach-block-assets
+                                                           session document k env section))
+                                                        (plist-get it :blocks))))
+                                   items))))
+      b))
+   (t block)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Section fold cells & Filtering
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-org--build-section-cells (session document)
-  "Create or retain SESSION's per-section fold cells for DOCUMENT."
+  "Create or retain SESSION's per-section fold cells for DOCUMENT.
+Honors `#+STARTUP:' initial fold directives (`overview', `content',
+`show2levels', `show3levels', `showall', `showeverything', `nofold')."
   (let* ((existing (plist-get session :sections))
+         (startup (plist-get document :startup))
          (cells (make-hash-table :test #'equal)))
     (etaf-org--walk-sections
      (plist-get document :sections)
      (lambda (section)
        (let* ((id (etaf-org-section-id section))
+              (lv (etaf-org-section-level section))
               (old (and (hash-table-p existing) (gethash id existing)))
-              (state (if (or (etaf-org-section-commented section)
-                             (etaf-org-section-archived section))
-                         'folded
-                       'open)))
+              (state (cond
+                      ((or (etaf-org-section-commented section)
+                           (etaf-org-section-archived section)
+                           (etaf-org-section-excluded section))
+                       'folded)
+                      ((memq startup '(overview folded)) 'folded)
+                      ((eq startup 'show2levels)
+                       (if (< lv 2) 'open 'folded))
+                      ((eq startup 'show3levels)
+                       (if (< lv 3) 'open 'folded))
+                      (t 'open))))
          (puthash id
                   (list :fold (or (plist-get old :fold)
                                   (etaf-ref state :name 'org-fold)))
@@ -777,6 +873,7 @@ Passing nil for VIEW restores the block's normal rendering.  Signals
                                      (file-attribute-modification-time
                                       (file-attributes file)))))
     (plist-put session :env-cache nil)
+    (etaf-org-cache-warm-document document)
     (etaf-org--build-section-cells session document)
     (let ((keyed (etaf-org--keyed-document session document)))
       (etaf-batch
@@ -791,6 +888,7 @@ Passing nil for VIEW restores the block's normal rendering.  Signals
 
 (cl-defun etaf-org-create (&key file text title theme flavor toc today
                                 on-link on-media on-action
+                                line-grid code-link
                                 (link-hover t) (heading-underline t))
   "Create a headless Org session and return it.
 FILE names an Org document to read; TEXT supplies the document directly.
@@ -799,7 +897,8 @@ TITLE overrides the document title; THEME selects `auto', `dark', `light' or
 or a feature plist; TOC overrides `#+OPTIONS: toc' depth; TODAY injects
 `(Y M D)' or `YYYY-MM-DD' for deterministic deadline overdue computation;
 ON-LINK, ON-MEDIA and ON-ACTION intercept links, media and widget actions;
-LINK-HOVER and HEADING-UNDERLINE default to t."
+LINE-GRID controls line numbers/grid on code blocks; CODE-LINK intercepts
+file:line jumps from code widgets; LINK-HOVER and HEADING-UNDERLINE default t."
   (etaf-org--load-user-nodes)
   (let* ((file (and file (expand-file-name file)))
          (contents (cond (text text)
@@ -807,10 +906,10 @@ LINK-HOVER and HEADING-UNDERLINE default to t."
                          (t (signal 'etaf-org-error
                                     '("etaf-org-create needs :file or :text")))))
          (requested (or theme etaf-org-theme))
-         (_ (unless (or (eq requested 'auto) (assq requested etaf-org-themes))
+         (_ (unless (or (listp requested) (etaf-doc-theme-valid-p requested))
               (signal 'etaf-org-error
                       (list (format "Unknown org theme: %S" requested)))))
-         (auto (eq requested 'auto))
+         (auto (memq requested '(auto native)))
          (session (list :file file
                         :text (unless file contents)
                         :live-text contents
@@ -821,6 +920,8 @@ LINK-HOVER and HEADING-UNDERLINE default to t."
                         :on-link on-link
                         :on-media on-media
                         :on-action on-action
+                        :line-grid line-grid
+                        :code-link code-link
                         :link-hover (and link-hover t)
                         :heading-underline (and heading-underline t)
                         :document (etaf-ref nil :name 'org-document)
@@ -831,13 +932,14 @@ LINK-HOVER and HEADING-UNDERLINE default to t."
                         :theme (etaf-ref (if auto (etaf-appearance) requested)
                                          :name 'org-theme)
                         :width (etaf-ref 92 :name 'org-width)
-                        :viewport-width (etaf-ref 96 :name 'org-viewport-width)
+                        :viewport-width (etaf-ref nil :name 'org-viewport-width)
                         :hidden (etaf-ref nil :name 'org-hidden)
                         :toc-visible (etaf-ref t :name 'org-toc)
                         :toc-open (etaf-ref nil :name 'org-toc-open)
                         :toc-buffer nil
                         :active-section (etaf-ref nil :name 'org-active-section)
                         :spoilers-revealed (etaf-ref nil :name 'org-spoilers)
+                        :revealed-spoilers (etaf-ref nil :name 'org-revealed-spoilers)
                         :filter (etaf-ref nil :name 'org-filter)
                         :peek (etaf-ref nil :name 'org-peek)
                         :lightbox (etaf-ref nil :name 'org-lightbox)
@@ -850,6 +952,9 @@ LINK-HOVER and HEADING-UNDERLINE default to t."
                         :slots-by-section (make-hash-table :test #'equal)
                         :assets (make-hash-table :test #'equal)
                         :assets-running (make-hash-table :test #'equal)
+                        :active-jobs nil
+                        :active-timers nil
+                        :standalone nil
                         :buffer nil)))
     (etaf-org--install session contents title)
     session))
@@ -885,8 +990,16 @@ LINK-HOVER and HEADING-UNDERLINE default to t."
           :counts counts
           :error (etaf-org--read session :error))))
 
+(defun etaf-org--republish-theme (session)
+  "Refresh palette-dependent assets on SESSION without re-parsing its source."
+  (plist-put session :env-cache nil)
+  (etaf-org--refresh-block-assets session)
+  (when (buffer-live-p (plist-get session :buffer))
+    (etaf-org-typeset-request session))
+  session)
+
 (defun etaf-org--republish (session)
-  "Republish SESSION's current source (e.g. after theme or style change)."
+  "Republish SESSION's current source (e.g. after style-rule change)."
   (plist-put session :env-cache nil)
   (when (or (plist-get session :buffer)
             (plist-get session :file)
@@ -896,24 +1009,38 @@ LINK-HOVER and HEADING-UNDERLINE default to t."
 
 (defun etaf-org-refresh (session)
   "Re-read and re-parse SESSION's document and return SESSION.
-A read failure signals `etaf-org-error' and leaves the published document
-untouched."
+Clears cached async L1 snapshots and typeset failures so explicit reloads
+always pick up fresh VCS/backlinks/diagram output.  A read failure signals
+`etaf-org-error' and leaves the published document untouched."
+  (etaf-org-assets-clear-session session)
+  (etaf-org-typeset-clear-failed)
   (etaf-org--install session (etaf-org--current-text session))
   session)
 
 (defun etaf-org-set-theme (session theme)
-  "Show SESSION with palette THEME (`auto', `dark', `light', `sepia')."
-  (unless (or (eq theme 'auto) (assq theme etaf-org-themes))
+  "Show SESSION with palette THEME (`auto', `dark', `light', `sepia' or family)."
+  (unless (etaf-doc-theme-valid-p theme)
     (signal 'etaf-org-error
             (list (format "Unknown org theme: %S" theme))))
-  (etaf-batch
-    (etaf-org--write session :theme-mode theme)
-    (etaf-org--write session :theme
-                     (if (eq theme 'auto) (etaf-appearance) theme))
-    (etaf-org--write session :theme-source
-                     (if (eq theme 'auto) 'frame 'palette)))
-  (etaf-org--republish session)
+  (let ((face-p (memq theme '(auto native))))
+    (etaf-batch
+      (etaf-org--write session :theme-mode theme)
+      (etaf-org--write session :theme
+                       (if (eq theme 'auto) (etaf-appearance) theme))
+      (etaf-org--write session :theme-source
+                       (if face-p 'frame 'palette))))
+  (etaf-org--republish-theme session)
   session)
+
+(defun etaf-org-query-tasks (session &optional filter)
+  "Return structured task/section rows from SESSION matching optional FILTER plist.
+FILTER supports `:scope' (`file' or `workspace'), `:todo', `:tags', `:priority',
+`:where', `:sort' (`deadline', `scheduled', `priority', `title') and `:limit'."
+  (let* ((doc (etaf-org--read session :document))
+         (res (etaf-org-assets--compute-org-query session doc (or filter nil))))
+    (if (plist-get res :ok)
+        (copy-tree (plist-get res :rows))
+      nil)))
 
 (defun etaf-org-cycle-theme (&optional session)
   "Cycle SESSION (or current preview) through `dark', `light', `sepia' and `auto'.
@@ -1117,21 +1244,18 @@ Runs only when the outline side window is open unless FORCE is non-nil."
 (defun etaf-org--ancestor-path (session id)
   "Return the ids of ID's ancestors in SESSION, outermost first."
   (let* ((outline (etaf-org-outline session))
-         (target (cl-find id outline :key (lambda (entry) (nth 2 entry))
-                          :test #'equal))
-         (level (and target (nth 0 target)))
-         (result nil))
-    (when target
-      (let ((remaining outline))
-        (while (and remaining (> level 1))
-          (let ((previous (car (last remaining))))
-            (if (equal (nth 2 previous) id)
-                (setq remaining (butlast remaining))
-              (when (< (nth 0 previous) level)
-                (push (nth 2 previous) result)
-                (setq level (nth 0 previous)))
-              (setq remaining (butlast remaining)))))))
-    (nreverse result)))
+         (idx (cl-position id outline
+                           :key (lambda (entry) (nth 2 entry))
+                           :test #'equal)))
+    (when idx
+      (let ((level (nth 0 (nth idx outline)))
+            (before (nreverse (cl-subseq outline 0 idx)))
+            (result nil))
+        (dolist (entry before)
+          (when (and (> level 1) (< (nth 0 entry) level))
+            (push (nth 2 entry) result)
+            (setq level (nth 0 entry))))
+        result))))
 
 (defun etaf-org--reveal (id session)
   "Open every ancestor of section ID in SESSION."
@@ -1208,17 +1332,37 @@ Runs only when the outline side window is open unless FORCE is non-nil."
     best-line))
 
 (defun etaf-org--position-for-source-line (session target-line)
-  "Return preview buffer position closest to 1-based source TARGET-LINE."
+  "Return preview buffer position proportionally aligned to 1-based TARGET-LINE."
   (let ((runtime (etaf-org--runtime session))
-        (best-line -1)
-        (best-pos nil))
+        (buffer (etaf-org--buffer session))
+        (pairs nil))
     (when runtime
       (dolist (entry (etaf-runtime-host-props-entries runtime))
-        (when-let* ((lstart (etaf-org--host-source-line session (cdr entry))))
-          (when (and (<= lstart target-line) (> lstart best-line))
-            (when-let* ((pos (etaf-host-ref-position runtime (car entry))))
-              (setq best-line lstart best-pos pos))))))
-    best-pos))
+        (when-let* ((lstart (etaf-org--host-source-line session (cdr entry)))
+                    (pos (etaf-host-ref-position runtime (car entry))))
+          (push (cons lstart pos) pairs))))
+    (setq pairs (sort pairs (lambda (a b) (< (car a) (car b)))))
+    (cond
+     ((null pairs)
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer (point-min))))
+     ((<= target-line (caar pairs))
+      (if (and (<= target-line 1) (buffer-live-p buffer))
+          (with-current-buffer buffer (point-min))
+        (cdar pairs)))
+     (t
+      (let ((prev (car pairs))
+            (next nil))
+        (dolist (p (cdr pairs))
+          (cond
+           ((<= (car p) target-line) (setq prev p))
+           ((null next) (setq next p))))
+        (if (and next (> (car next) (car prev)) (> (cdr next) (cdr prev)))
+            (let* ((ratio (/ (float (- target-line (car prev)))
+                             (float (- (car next) (car prev)))))
+                   (interp (round (+ (cdr prev) (* ratio (- (cdr next) (cdr prev)))))))
+              (max (cdr prev) (min (cdr next) interp)))
+          (cdr prev)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Targets, Links, Lightbox & Peek Cards
@@ -1294,21 +1438,26 @@ Runs only when the outline side window is open unless FORCE is non-nil."
        (lambda (block)
          (when-let* ((media (plist-get block :media)))
            (add media (plist-get block :caption)))
+         (when-let* ((ic-media (plist-get block :image-card-media)))
+           (add ic-media (or (plist-get (plist-get block :attrs) :title)
+                             (plist-get (plist-get block :attrs) :caption))))
          (when (eq (plist-get block :type) 'table)
            (dolist (row (plist-get block :rows))
              (dolist (cell (plist-get row :cells))
                (dolist (node (plist-get cell :inlines))
                  (when-let* ((media (plist-get node :media)))
                    (add media (plist-get media :alt)))))))
-         (when-let* ((pic (plist-get block :picture))
-                     ((file-exists-p pic)))
+         (when-let* ((pic (plist-get block :picture)))
            (unless (gethash pic seen)
              (puthash pic t seen)
-             (push (list :kind 'image
-                         :src pic
-                         :caption (or (plist-get block :caption)
-                                      (file-name-nondirectory pic)))
-                   items))))))
+             (let ((px (plist-get block :picture-pixels)))
+               (push (append
+                      (list :kind 'image
+                            :src pic
+                            :caption (or (plist-get block :caption)
+                                         (file-name-nondirectory pic)))
+                      (when px (list :source-size px)))
+                     items)))))))
     (nreverse items)))
 
 (defun etaf-org--open-lightbox (session path &optional caption kind loop-p start-position)
@@ -1381,19 +1530,100 @@ Clears any active inline video before launching the floating viewer."
            return (nth 2 entry)))
 
 (defun etaf-org--find-id-in-workspace (session id)
-  "Search SESSION's current document and workspace `.org' files for `:ID: ID'."
+  "Search SESSION's current document, workspace `.org' files and `org-id' for ID."
   (let* ((doc (etaf-org--read session :document))
-         (local (cl-block found
-                  (etaf-org--walk-sections
-                   (plist-get doc :sections)
-                   (lambda (sec)
-                     (when (equal (cdr (assoc "ID" (etaf-org-section-properties sec))) id)
-                       (cl-return-from found (etaf-org-section-id sec))))))))
-    (if local
-        (cons 'local local)
-      (when (fboundp 'org-id-find)
-        (when-let* ((hit (ignore-errors (org-id-find id))))
-          (cons 'file (car hit)))))))
+         (file-id (cdr (assoc-string "ID" (plist-get doc :file-properties) t)))
+         (local (if (equal file-id id)
+                    'top
+                  (cl-block found
+                    (etaf-org--walk-sections
+                     (plist-get doc :sections)
+                     (lambda (sec)
+                       (when (equal (cdr (assoc-string "ID" (etaf-org-section-properties sec) t)) id)
+                         (cl-return-from found (etaf-org-section-id sec)))))))))
+    (cond
+     ((eq local 'top) (cons 'top nil))
+     (local (cons 'local local))
+     (t
+      (or (when (and etaf-org-allow-local-read (plist-get session :dir))
+            (let* ((root (etaf-org-assets--workspace-root session))
+                   (needle (format ":ID:[ \t]+%s[ \t]*$" (regexp-quote id)))
+                   (hit nil))
+              (cl-block ws
+                (dolist (f (etaf-org-assets--collect-org-files root 60))
+                  (when (file-readable-p f)
+                    (with-temp-buffer
+                      (insert-file-contents f nil 0 etaf-org-assets--max-file-bytes)
+                      (goto-char (point-min))
+                      (let ((case-fold-search t))
+                        (when (re-search-forward needle nil t)
+                          (setq hit (cons 'file (cons f (line-number-at-pos))))
+                          (cl-return-from ws hit)))))))
+              hit))
+          (when (fboundp 'org-id-find)
+            (when-let* ((hit (ignore-errors (org-id-find id))))
+              (cons 'file-pos hit))))))))
+
+(defun etaf-org--find-roam-or-denote (session kind target)
+  "Locate workspace Org file matching `roam:' title/alias or `denote:' ID."
+  (when etaf-org-allow-local-read
+    (let* ((root (etaf-org-assets--workspace-root session))
+           (key (string-trim (if (eq kind 'roam) (substring target 5) (substring target 7))))
+           (lkey (downcase key))
+           (files (etaf-org-assets--collect-org-files root 80)))
+      (if (eq kind 'denote)
+          (cl-find-if (lambda (f) (string-prefix-p key (file-name-nondirectory f))) files)
+        (or (cl-find-if (lambda (f) (equal (downcase (file-name-base f)) lkey)) files)
+            (cl-block roam-hit
+              (dolist (f files)
+                (when (file-readable-p f)
+                  (with-temp-buffer
+                    (insert-file-contents f nil 0 4096)
+                    (goto-char (point-min))
+                    (let ((case-fold-search t))
+                      (when (or (re-search-forward
+                                 (format "^#\\+TITLE:[ \t]*%s[ \t]*$" (regexp-quote key)) nil t)
+                                (re-search-forward
+                                 (format ":ROAM_ALIASES:.*%s" (regexp-quote key)) nil t))
+                        (cl-return-from roam-hit f))))))))))))
+
+(defun etaf-org--open-file-search (session path search)
+  "Open PATH and jump to optional SEARCH (`#id', `*Heading', line or text)."
+  (cond
+   ((and (string-match-p "\\.org\\'" path) (file-readable-p path))
+    (if (and search
+             (equal (ignore-errors (file-truename path))
+                    (ignore-errors (file-truename (or (plist-get session :file) "")))))
+        (cond
+         ((string-match-p "\\`[0-9]+\\'" search)
+          (when-let* ((pos (etaf-org--position-for-source-line session (string-to-number search)))
+                      (buf (etaf-org--buffer session)))
+            (with-current-buffer buf (goto-char pos))))
+         ((string-prefix-p "#" search)
+          (etaf-org--open-target session search))
+         ((string-prefix-p "*" search)
+          (etaf-org--open-target session search))
+         (t
+          (or (etaf-org--jump-target session search)
+              (etaf-org--open-target session (concat "*" search)))))
+      (if (fboundp 'etaf-org-open)
+          (let ((buf (etaf-org-open path)))
+            (when (and search (buffer-live-p buf))
+              (with-current-buffer buf
+                (when-let* ((s (etaf-app-state buf)))
+                  (etaf-org--open-file-search s path search)))))
+        (find-file-other-window path))))
+   (t
+    (let ((buf (find-file-other-window path)))
+      (when (and search (buffer-live-p buf))
+        (with-current-buffer buf
+          (cond
+           ((string-match-p "\\`[0-9]+\\'" search)
+            (goto-char (point-min))
+            (forward-line (max 0 (1- (string-to-number search)))))
+           (t
+            (goto-char (point-min))
+            (search-forward search nil t)))))))))
 
 (defun etaf-org--open-target (session target)
   "Act on link TARGET in SESSION."
@@ -1403,8 +1633,11 @@ Clears any active inline video before launching the floating viewer."
              (dir (plist-get session :dir)))
         (pcase kind
           ((or 'url 'mail) (etaf-org--open-url target))
+          ('doi
+           (let ((doi (string-trim (substring target 4))))
+             (etaf-org--open-url (concat "https://doi.org/" doi))))
           ('headline
-           (let ((title (substring target 1)))
+           (let ((title (string-trim (substring target 1))))
              (if-let* ((id (etaf-org--section-by-title session title)))
                  (progn (etaf-org--reveal id session)
                         (etaf-org--flush session)
@@ -1421,26 +1654,48 @@ Clears any active inline video before launching the floating viewer."
            (let* ((uid (substring target 3))
                   (hit (etaf-org--find-id-in-workspace session uid)))
              (pcase (car hit)
+               ('top
+                (when-let* ((buf (etaf-org--buffer session)))
+                  (with-current-buffer buf (goto-char (point-min)))))
                ('local
                 (etaf-org--reveal (cdr hit) session)
                 (etaf-org--flush session)
                 (etaf-org--locate-id session (cdr hit)))
-               ('file (find-file-other-window (cdr hit)))
+               ('file
+                (let ((fpath (car (cdr hit)))
+                      (lno (cdr (cdr hit))))
+                  (etaf-org--open-file-search session fpath (and lno (number-to-string lno)))))
+               ('file-pos
+                (let ((buf (find-file-other-window (car (cdr hit)))))
+                  (when (and (buffer-live-p buf) (integerp (cdr (cdr hit))))
+                    (with-current-buffer buf
+                      (goto-char (min (point-max) (cdr (cdr hit))))))))
                (_ (message "Unknown Org id: %s" target)))))
+          ((or 'roam 'denote)
+           (if-let* ((found (etaf-org--find-roam-or-denote session kind target)))
+               (if (fboundp 'etaf-org-open)
+                   (etaf-org-open found)
+                 (find-file-other-window found))
+             (if-let* ((local-id (and (eq kind 'roam)
+                                      (etaf-org--section-by-title session (substring target 5)))))
+                 (progn (etaf-org--reveal local-id session)
+                        (etaf-org--flush session)
+                        (etaf-org--locate-id session local-id))
+               (message "Target not found: %s" target))))
           ('info
            (let ((node (substring target 5)))
              (if (fboundp 'info) (info node) (message "info: %s" node))))
           ('help
            (let ((sym (intern-soft (substring target 5))))
              (if sym (describe-symbol sym) (message "Unknown symbol: %s" target))))
-          ((or 'file 'other 'attachment)
+          ((or 'file 'other 'fuzzy 'attachment)
            (let* ((raw (if (string-prefix-p "file:" target) (substring target 5) target))
                   (parts (split-string raw "::"))
                   (path (etaf-org--link-file target dir))
                   (search (cadr parts)))
              (cond
               ;; Fuzzy in-document target (`<<target>>', `#+NAME:', or heading title).
-              ((and (eq kind 'other) (not (and path (file-exists-p path))))
+              ((and (memq kind '(other fuzzy)) (not (and path (file-exists-p path))))
                (cond
                 ((etaf-org--jump-target session target) t)
                 ((when-let* ((id (etaf-org--section-by-title session target)))
@@ -1449,32 +1704,19 @@ Clears any active inline video before launching the floating viewer."
                    (etaf-org--locate-id session id)))
                 (t (message "Target not found: %s" target))))
               ((and path (string-match-p "\\.org\\'" path) (file-readable-p path))
-               (if (and search
-                        (equal (ignore-errors (file-truename path))
-                               (ignore-errors (file-truename (or (plist-get session :file) "")))))
-                   (etaf-org--open-target
-                    session
-                    (if (string-prefix-p "#" search)
-                        search
-                      (concat "*" (string-trim-left search "[*]"))))
-                 (if (fboundp 'etaf-org-open)
-                     (let ((buf (etaf-org-open path)))
-                       (when (and search (buffer-live-p buf))
-                         (with-current-buffer buf
-                           (when-let* ((s (etaf-app-state buf)))
-                             (etaf-org--open-target
-                              s (if (string-prefix-p "#" search)
-                                    search
-                                  (concat "*" (string-trim-left search "[*]"))))))))
-                   (find-file-other-window path))))
+               (etaf-org--open-file-search session path search))
               ((and path (file-exists-p path)
                     (member (downcase (or (file-name-extension path) ""))
                             etaf-org--image-extensions))
                (etaf-org--activate-media session 'image path))
+              ((and path (file-exists-p path)
+                    (member (downcase (or (file-name-extension path) ""))
+                            etaf-org--audio-extensions))
+               (etaf-org--activate-media session 'audio path))
               ((and path (file-exists-p path) (etaf-org--video-or-file-p path))
                (etaf-org--activate-media session 'video path))
               ((and path (file-exists-p path))
-               (find-file-other-window path))
+               (etaf-org--open-file-search session path search))
               ((and path (etaf-org--remote-url-p path))
                (browse-url path))
               (t (message "Target not found: %s" target)))))
@@ -1486,15 +1728,23 @@ Clears any active inline video before launching the floating viewer."
          (entry (cl-find label (plist-get document :footnotes)
                          :key (lambda (footnote) (plist-get footnote :label))
                          :test #'equal))
-         (buffer (etaf-org--buffer session)))
+         (buffer (etaf-org--buffer session))
+         (runtime (etaf-org--runtime session))
+         (ref (etaf-org--footnote-ref label)))
     (if (and entry (buffer-live-p buffer))
         (with-current-buffer buffer
           (plist-put session :footnote-return (point))
           (push-mark (point) t)
-          (goto-char (point-max))
-          (when (search-backward (format "[%d]" (plist-get entry :number)) nil t)
-            (beginning-of-line)
+          (let ((pos (and runtime ref (etaf-host-ref-position runtime ref))))
+            (if pos
+                (progn
+                  (goto-char pos)
+                  (beginning-of-line))
+              (goto-char (point-max))
+              (when (search-backward (format "[%d]" (plist-get entry :number)) nil t)
+                (beginning-of-line)))
             (when-let* ((window (get-buffer-window buffer t)))
+              (set-window-point window (point))
               (with-selected-window window (recenter 0)))))
       (message "Footnote %s not found" label))))
 
@@ -1551,6 +1801,24 @@ Clears any active inline video before launching the floating viewer."
                            :kind "符号" :title name :body body
                            :target (concat "help:" name)))))
 
+(defun etaf-org--section-excerpt (sec &optional max-chars)
+  "Return a plain-text excerpt of SECTION's body capped at MAX-CHARS."
+  (let ((cap (or max-chars 380))
+        (parts nil))
+    (dolist (b (etaf-org-section-body sec))
+      (let ((txt (cond
+                  ((plist-get b :inlines)
+                   (etaf-org-inline-plain-text (plist-get b :inlines)))
+                  ((stringp (plist-get b :text))
+                   (plist-get b :text))
+                  (t nil))))
+        (when (and (stringp txt) (not (string-blank-p txt)))
+          (push (string-trim txt) parts))))
+    (let ((joined (string-join (nreverse parts) "\n\n")))
+      (if (> (length joined) cap)
+          (concat (substring joined 0 cap) "…")
+        joined))))
+
 (defun etaf-org--peek-at-point (session)
   "Open or toggle floating peek dialog for link/footnote/citation at point."
   (let* ((buffer (etaf-org--buffer session))
@@ -1559,13 +1827,18 @@ Clears any active inline video before launching the floating viewer."
          (target nil))
     (when (and (buffer-live-p buffer) runtime)
       (with-current-buffer buffer
-        (let ((pt (point)))
+        (let ((pt (point))
+              (lbol (line-beginning-position))
+              (leol (line-end-position))
+              (best-dist most-positive-fixnum))
           (dolist (entry (etaf-runtime-host-props-entries runtime))
             (when-let* ((attrs (plist-get (cdr entry) :attributes))
                         (dt (cdr (assq 'target attrs)))
                         (pos (etaf-host-ref-position runtime (car entry))))
-              (when (and (<= pos pt) (<= (- pt pos) 60))
-                (setq target dt)))))))
+              (when (and (>= pos lbol) (<= pos leol) (<= pos pt))
+                (let ((dist (- pt pos)))
+                  (when (and (<= dist 48) (< dist best-dist))
+                    (setq best-dist dist target dt)))))))))
     (cond
      ((and target current (equal (plist-get current :key) target))
       (etaf-org--write session :peek nil))
@@ -1590,7 +1863,7 @@ Clears any active inline video before launching the floating viewer."
                                  (or (and (plist-get b :inlines)
                                           (etaf-org-inline-plain-text (plist-get b :inlines)))
                                      (plist-get b :text) ""))
-                               (plist-get fn :blocks) "\n"))
+                               (plist-get fn :blocks) "\n\n"))
                    (t "（无定义）"))))
         (etaf-org--write session :peek
                          (list :key target :kind "脚注" :title (format "[%s]" label) :body txt))))
@@ -1602,18 +1875,58 @@ Clears any active inline video before launching the floating viewer."
         (etaf-org--write session :peek
                          (list :key target :kind "目标" :title name
                                :body (if sec
-                                         (format "位于章节：%s" (etaf-org-section-title-plain sec))
+                                         (concat (format "位于章节：%s" (etaf-org-section-title-plain sec))
+                                                 (let ((ex (etaf-org--section-excerpt sec 280)))
+                                                   (if (string-empty-p ex) "" (concat "\n\n" ex))))
                                        "文档内锚点")
                                :target name))))
      (t
       (let* ((kind (etaf-org--link-kind target))
-             (body (pcase kind
-                     ('url (format "外部链接：%s" target))
-                     ('headline (format "文档标题跳转：%s" (substring target 1)))
-                     ('custom-id (format "CUSTOM_ID 锚点：%s" (substring target 1)))
-                     (_ (format "链接目标：%s" target)))))
+             (sec (pcase kind
+                    ('headline
+                     (when-let* ((id (etaf-org--section-by-title session (substring target 1))))
+                       (etaf-org--section-by-id session id)))
+                    ('custom-id
+                     (etaf-org--section-by-id session (substring target 1)))
+                    ('id
+                     (let ((hit (etaf-org--find-id-in-workspace session (substring target 3))))
+                       (when (eq (car hit) 'local)
+                         (etaf-org--section-by-id session (cdr hit)))))
+                    ((or 'other 'fuzzy)
+                     (or (when-let* ((id (etaf-org--section-by-title session target)))
+                           (etaf-org--section-by-id session id))
+                         (let ((doc (etaf-org--read session :document)))
+                           (and (hash-table-p (plist-get doc :targets))
+                                (gethash target (plist-get doc :targets))))))
+                    (_ nil)))
+             (file-excerpt
+              (when (and (null sec) etaf-org-allow-local-read
+                         (memq kind '(file other fuzzy attachment)))
+                (let* ((raw (if (string-prefix-p "file:" target) (substring target 5) target))
+                       (file-part (car (split-string raw "::")))
+                       (safe (etaf-org-assets--safe-path session file-part)))
+                  (when (and safe (file-readable-p safe) (not (file-directory-p safe)))
+                    (with-temp-buffer
+                      (insert-file-contents safe nil 0 1200)
+                      (let* ((lines (split-string (buffer-string) "\n"))
+                             (head (seq-take lines (min 12 (length lines)))))
+                        (concat (string-join head "\n")
+                                (when (> (length lines) 12) "\n…"))))))))
+             (body (cond
+                    (sec
+                     (let ((ex (etaf-org--section-excerpt sec 360)))
+                       (concat (format "章节：%s" (etaf-org-section-title-plain sec))
+                               (if (string-empty-p ex) "" (concat "\n\n" ex)))))
+                    (file-excerpt file-excerpt)
+                    ((eq kind 'url) (format "外部链接：%s" target))
+                    ((eq kind 'doi) (format "DOI：https://doi.org/%s" (substring target 4)))
+                    ((eq kind 'headline) (format "文档标题跳转：%s" (substring target 1)))
+                    ((eq kind 'custom-id) (format "CUSTOM_ID 锚点：%s" (substring target 1)))
+                    (t (format "链接目标：%s" target)))))
         (etaf-org--write session :peek
-                         (list :key target :kind "链接" :title target :body body :target target)))))))
+                         (list :key target :kind (if sec "章节速览" "链接")
+                               :title (if sec (etaf-org-section-title-plain sec) target)
+                               :body body :target target)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Rendering environment
@@ -1629,15 +1942,15 @@ Clears any active inline video before launching the floating viewer."
 (defun etaf-org--page-background (session)
   "Return the page background SESSION paints, or nil for frame-derived `auto'."
   (when (eq (etaf-org--read session :theme-source) 'palette)
-    (etaf-org-color :bg
-                    (cdr (assq (etaf-org--read session :theme)
-                               etaf-org-themes)))))
+    (etaf-org-color :bg (etaf-org--session-palette session))))
 
 (defun etaf-org--session-palette (session)
   "Return SESSION's palette alist."
-  (if (eq (etaf-org--read session :theme-source) 'palette)
-      (cdr (assq (etaf-org--read session :theme) etaf-org-themes))
-    (etaf-org--palette-from-faces (etaf-org--display-frame session))))
+  (let ((frame (etaf-org--display-frame session)))
+    (if (eq (etaf-org--read session :theme-source) 'palette)
+        (etaf-doc-theme-resolve
+         (etaf-org--read session :theme) 'etaf-org frame 'etaf-org-error)
+      (etaf-doc-theme-resolve 'auto 'etaf-org frame 'etaf-org-error))))
 
 (defun etaf-org--toc-depth (session)
   "Return SESSION's table of contents depth, or nil when hidden."
@@ -1656,6 +1969,7 @@ Clears any active inline video before launching the floating viewer."
         :hidden (etaf-org--read session :hidden)
         :toc-visible (etaf-org--read session :toc-visible)
         :spoilers-revealed (etaf-org--read session :spoilers-revealed)
+        :revealed-spoilers (etaf-org--read session :revealed-spoilers)
         :filter (etaf-org--read session :filter)
         :title (etaf-org--read session :title)
         :todo-keywords (plist-get session :todo-keywords)
@@ -1664,7 +1978,8 @@ Clears any active inline video before launching the floating viewer."
         :features (plist-get session :features)
         :modified (plist-get session :modified)
         :link-hover (plist-get session :link-hover)
-        :styles-count (length etaf-org-styles)))
+        :line-grid (plist-get session :line-grid)
+        :styles-revision etaf-org--styles-revision))
 
 (defun etaf-org--build-env (session)
   "Build SESSION's rendering environment from its current inputs."
@@ -1683,9 +1998,12 @@ Clears any active inline video before launching the floating viewer."
         :bibliography (plist-get session :bibliography)
         :abbreviations (plist-get session :abbreviations)
         :link-hover (plist-get session :link-hover)
+        :line-grid (plist-get session :line-grid)
+        :code-link (plist-get session :code-link)
         :heading-underline (plist-get session :heading-underline)
         :toc-depth (etaf-org--toc-depth session)
         :spoilers-revealed (etaf-org--read session :spoilers-revealed)
+        :revealed-spoilers (etaf-org--read session :revealed-spoilers)
         :filter (etaf-org--read session :filter)
         :video-active-ref (etaf-org--ref session :video-active)
         :video-handle (lambda (key) (etaf-org--video-handle session key))
@@ -1701,12 +2019,26 @@ Clears any active inline video before launching the floating viewer."
                                  (etaf-org--locate-id session id))
                        :open (lambda (target) (etaf-org--open-target session target))
                        :open-file (lambda (path) (etaf-org--open-file path))
+                       :open-code-link (lambda (path &optional line)
+                                         (let ((cb (plist-get session :code-link)))
+                                           (unless (and (functionp cb) (funcall cb path line))
+                                             (etaf-org--open-file-search
+                                              session path (and line (number-to-string line))))))
                        :footnote (lambda (label) (etaf-org--jump-footnote session label))
                        :target (lambda (name) (etaf-org--jump-target session name))
                        :toggle-spoilers (lambda ()
                                           (etaf-org--write
                                            session :spoilers-revealed
                                            (not (etaf-org--read session :spoilers-revealed))))
+                       :toggle-spoiler (lambda (skey)
+                                         (let ((cur (copy-sequence
+                                                     (or (etaf-org--read session :revealed-spoilers)
+                                                         nil))))
+                                           (etaf-org--write
+                                            session :revealed-spoilers
+                                            (if (member skey cur)
+                                                (delete skey cur)
+                                              (cons skey cur)))))
                        :hidden (lambda ()
                                  (etaf-org-show-hidden
                                   session

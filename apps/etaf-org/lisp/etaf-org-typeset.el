@@ -53,14 +53,42 @@ View, or nil to fall back to the built-in code/diagram renderer.")
 (defconst etaf-org-typeset--scale 2
   "Pixels per point used when sizing rendered SVGs.")
 
-(defconst etaf-org-typeset--picture-version 8
+(defconst etaf-org-typeset--picture-version 9
   "Cache-busting pipeline version.")
+
+(defconst etaf-org-typeset--failed-ttl 120
+  "Seconds before a failed typeset entry expires for retry.")
+
+(defconst etaf-org-typeset--math-environments
+  '("equation" "equation*" "align" "align*" "aligned" "gather" "gather*"
+    "gathered" "multline" "multline*" "flalign" "flalign*" "alignat" "alignat*"
+    "eqnarray" "eqnarray*" "displaymath" "math" "split" "cases" "dcases"
+    "matrix" "pmatrix" "bmatrix" "Bmatrix" "vmatrix" "Vmatrix" "smallmatrix"
+    "array" "subequations")
+  "LaTeX environment names routed to MathJax instead of highlighted source.")
 
 (defvar etaf-org-typeset--running (make-hash-table :test #'equal)
   "Render jobs currently in flight, keyed by cache key.")
 
 (defvar etaf-org-typeset--failed (make-hash-table :test #'equal)
-  "Fatal parse/render errors keyed by cache key so bad blocks are not retried.")
+  "Recent parse/render errors keyed by cache key as `(TIMESTAMP . MESSAGE)'.")
+
+(defun etaf-org-typeset-clear-failed ()
+  "Clear cached typeset failures so blocks retry on explicit reload."
+  (clrhash etaf-org-typeset--failed))
+
+(defun etaf-org-typeset--failed-p (key)
+  "Return non-nil when KEY failed within `etaf-org-typeset--failed-ttl' seconds."
+  (when-let* ((entry (gethash key etaf-org-typeset--failed)))
+    (if (and (consp entry)
+             (< (- (float-time) (car entry)) etaf-org-typeset--failed-ttl))
+        t
+      (remhash key etaf-org-typeset--failed)
+      nil)))
+
+(defun etaf-org-typeset--record-failure (key message)
+  "Record failure MESSAGE for KEY with current timestamp."
+  (puthash key (cons (float-time) message) etaf-org-typeset--failed))
 
 (defvar etaf-org-typeset--native-hinted nil
   "Non-nil after hinting once per session about prebuilt native rendering.")
@@ -130,17 +158,20 @@ View, or nil to fall back to the built-in code/diagram renderer.")
          :scale etaf-org-typeset--scale)))
 
 (defun etaf-org-typeset--page-cache (env)
-  "Return per-page cached `(COLORS CONFIG-JSON CONFIG-HASH)' for ENV."
+  "Return cached `(COLORS MERMAID-CFG MERMAID-HASH MATH-CFG MATH-HASH)' for ENV."
   (let* ((sig (list (plist-get env :background)
                     (etaf-org--env-color env :bg)
                     (etaf-org--env-color env :ink)
-                    (etaf-org--base-pixels)))
+                    (etaf-org--base-pixels)
+                    (cdr (etaf-org--cell-metrics))))
          (cached (plist-get env :typeset-page)))
     (if (and cached (equal (car cached) sig))
         (cdr cached)
       (let* ((colors (etaf-org-typeset--colors env))
              (cfg (etaf-org-typeset--native-mermaid-options-json env))
-             (entry (list colors cfg (secure-hash 'sha1 cfg))))
+             (mcfg (etaf-org-typeset--native-math-options-json env))
+             (entry (list colors cfg (secure-hash 'sha1 cfg)
+                          mcfg (secure-hash 'sha1 mcfg))))
         (plist-put env :typeset-page (cons sig entry))
         entry))))
 
@@ -149,17 +180,26 @@ View, or nil to fall back to the built-in code/diagram renderer.")
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-org-typeset--unwrap-latex (text)
-  "Unwrap outer LaTeX equation/align environments for MathJax."
+  "Unwrap outer LaTeX equation/align environments for MathJax linearly."
   (let ((trimmed (string-trim (or text ""))))
-    (cond
-     ((string-match "\\`\\\\begin{\\(?:equation\\|displaymath\\)\\*?}\\(\\(?:.\\|\n\\)*\\)\\\\end{\\(?:equation\\|displaymath\\)\\*?}\\'"
-                    trimmed)
-      (string-trim (match-string 1 trimmed)))
-     ((string-match "\\`\\\\begin{align\\*?}\\(\\(?:.\\|\n\\)*\\)\\\\end{align\\*?}\\'" trimmed)
-      (concat "\\begin{aligned}\n" (string-trim (match-string 1 trimmed)) "\n\\end{aligned}"))
-     ((string-match "\\`\\\\begin{gather\\*?}\\(\\(?:.\\|\n\\)*\\)\\\\end{gather\\*?}\\'" trimmed)
-      (concat "\\begin{gathered}\n" (string-trim (match-string 1 trimmed)) "\n\\end{gathered}"))
-     (t trimmed))))
+    (if (string-match "\\`\\\\begin{\\([A-Za-z]+\\*?\\)}" trimmed)
+        (let* ((env-name (match-string 1 trimmed))
+               (open-end (match-end 0))
+               (close-tag (format "\\end{%s}" env-name)))
+          (if (string-suffix-p close-tag trimmed)
+              (let ((inner (string-trim
+                            (substring trimmed open-end
+                                       (- (length trimmed) (length close-tag))))))
+                (cond
+                 ((member env-name '("equation" "equation*" "displaymath" "displaymath*"))
+                  inner)
+                 ((member env-name '("align" "align*"))
+                  (concat "\\begin{aligned}\n" inner "\n\\end{aligned}"))
+                 ((member env-name '("gather" "gather*"))
+                  (concat "\\begin{gathered}\n" inner "\n\\end{gathered}"))
+                 (t trimmed)))
+            trimmed))
+      trimmed)))
 
 (defun etaf-org-typeset--block-spec (block)
   "Return `(KIND . SOURCE)' for drawable BLOCK, or nil."
@@ -177,8 +217,10 @@ View, or nil to fall back to the built-in code/diagram renderer.")
      (let ((raw (or (plist-get block :raw) (plist-get block :text) "")))
        (unless (string-blank-p raw) (cons 'math raw))))
     ('latex-environment
-     (let ((text (or (plist-get block :text) "")))
-       (unless (string-blank-p text)
+     (let ((name (or (plist-get block :name) ""))
+           (text (or (plist-get block :text) "")))
+       (when (and (not (string-blank-p text))
+                  (member name etaf-org-typeset--math-environments))
          (cons 'math (etaf-org-typeset--unwrap-latex text)))))
     (_ nil)))
 
@@ -186,17 +228,13 @@ View, or nil to fall back to the built-in code/diagram renderer.")
   "Return deterministic cache key for KIND, SOURCE and ENV."
   (let* ((page (etaf-org-typeset--page-cache env))
          (colors (nth 0 page))
-         (cfg-hash (nth 2 page)))
+         (cfg-hash (nth 2 page))
+         (math-hash (nth 4 page)))
     (secure-hash 'sha1
                  (format "native\n%s\n%d\n%s\n%s\n%s\n%s"
                          kind etaf-org-typeset--picture-version source
                          (car colors) (cdr colors)
-                         (if (eq kind 'math)
-                             (format "%d/%d/%s"
-                                     (max 12 (round (etaf-org--base-pixels)))
-                                     (cdr (etaf-org--cell-metrics))
-                                     (etaf-org-typeset--native-math-options-json env))
-                           cfg-hash)))))
+                         (if (eq kind 'math) math-hash cfg-hash)))))
 
 (defun etaf-org-typeset--path (kind key)
   "Return primary SVG cache path for KIND and KEY."
@@ -210,7 +248,7 @@ View, or nil to fall back to the built-in code/diagram renderer.")
     (when (file-exists-p primary) primary)))
 
 (defun etaf-org-typeset-attach (block env)
-  "Attach cached `:picture' path onto BLOCK in ENV when already on disk."
+  "Attach cached `:picture' path and `:picture-pixels' onto BLOCK in ENV."
   (if (not etaf-org-typeset)
       block
     (if-let* ((spec (etaf-org-typeset--block-spec block))
@@ -220,13 +258,14 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                (path (etaf-org-typeset--picture kind key)))
           (when (and (null path) (eq kind 'svg)
                      (string-match-p "<svg\\b" source))
-            (make-directory etaf-org-typeset--diagram-directory t)
-            (let ((dest (etaf-org-typeset--path 'svg key)))
-              (with-temp-file dest (insert source))
-              (etaf-org-cache-prune-directory etaf-org-typeset--diagram-directory)
-              (setq path dest)))
+            (setq path (ignore-errors
+                         (etaf-doc-typeset-write-svg
+                          etaf-org-typeset--diagram-directory key source))))
           (if path
-              (plist-put (copy-sequence block) :picture path)
+              (let ((copy (copy-sequence block)))
+                (setq copy (plist-put copy :picture path))
+                (plist-put copy :picture-pixels
+                           (etaf-org-typeset--image-pixels path)))
             block))
       block)))
 
@@ -234,53 +273,86 @@ View, or nil to fall back to the built-in code/diagram renderer.")
 ;;; External diagram runners (dot / plantuml) & request dispatch
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-org-typeset--start-external-diagram (key kind source done)
-  "Run `dot -Tsvg' or `plantuml -tsvg -pipe' asynchronously for SOURCE."
-  (let ((cmd (pcase kind
-               ('dot (and (executable-find "dot") '("dot" "-Tsvg")))
-               ('plantuml (and (executable-find "plantuml") '("plantuml" "-tsvg" "-pipe")))
-               (_ nil))))
-    (when cmd
+(defun etaf-org-typeset--track-session-job (session job)
+  "Register running subprocess JOB on SESSION for clean cancellation on close."
+  (when (and session job)
+    (let ((jobs (plist-get session :active-jobs)))
+      (plist-put session :active-jobs (cons job jobs)))))
+
+(defun etaf-org-typeset--untrack-session-job (session job)
+  "Remove settled subprocess JOB from SESSION's active job list."
+  (when (and session job)
+    (plist-put session :active-jobs (delq job (plist-get session :active-jobs)))))
+
+(defun etaf-org-typeset--start-external-diagram (session key kind source env done)
+  "Run `dot -Tsvg' or `plantuml -tsvg' portably and asynchronously for SOURCE."
+  (let ((program (pcase kind
+                   ('dot (executable-find "dot"))
+                   ('plantuml (executable-find "plantuml"))
+                   (_ nil))))
+    (when program
       (make-directory etaf-org-typeset--diagram-directory t)
       (puthash key t etaf-org-typeset--running)
-      (let ((dest (etaf-org-typeset--path kind key))
-            (src-file (make-temp-file "etaf-org-diag-")))
+      (let* ((colors (etaf-org-typeset--page-colors env))
+             (ink (plist-get colors :ink))
+             (page-bg (plist-get colors :page))
+             (tmpdir (make-temp-file "etaf-org-diag-" t))
+             (src-file (expand-file-name
+                        (if (eq kind 'plantuml) "diagram.puml" "diagram.dot")
+                        tmpdir))
+             (args (if (eq kind 'dot)
+                       (list program "-Tsvg" src-file)
+                     (list program "-tsvg" "-o" tmpdir src-file)))
+             (job nil))
         (with-temp-file src-file (insert source))
-        (let ((args (if (eq kind 'dot)
-                        (list "dot" "-Tsvg" src-file)
-                      (list "sh" "-c"
-                            (format "plantuml -tsvg -pipe < %s"
-                                    (shell-quote-argument src-file))))))
-          (etaf-process-run
-           args
-           :name (format "etaf-org-%s" kind)
-           :timeout 20
-           :callback
-           (lambda (res)
-             (ignore-errors (delete-file src-file))
-             (remhash key etaf-org-typeset--running)
-             (let ((out (plist-get res :output)))
-               (if (and (eq (plist-get res :status) 'exit)
-                        (eql (plist-get res :exit) 0)
-                        (stringp out)
-                        (string-match-p "<svg\\b" out))
-                   (progn
-                     (with-temp-file dest (insert out))
-                     (etaf-org-cache-prune-directory etaf-org-typeset--diagram-directory)
-                     (run-at-time 0 nil done))
-                 (puthash key "external diagram failed" etaf-org-typeset--failed))))))))))
+        (setq job
+              (etaf-process-run
+               args
+               :name (format "etaf-org-%s" kind)
+               :timeout 20
+               :callback
+               (lambda (res)
+                 (etaf-org-typeset--untrack-session-job session job)
+                 (remhash key etaf-org-typeset--running)
+                 (unwind-protect
+                     (let* ((ok (and (eq (plist-get res :status) 'exit)
+                                     (eql (plist-get res :exit) 0)))
+                            (svg (when ok
+                                   (if (eq kind 'dot)
+                                       (plist-get res :output)
+                                     (let ((out-svg (expand-file-name "diagram.svg" tmpdir)))
+                                       (when (file-readable-p out-svg)
+                                         (with-temp-buffer
+                                           (insert-file-contents out-svg)
+                                           (buffer-string))))))))
+                       (if (and (stringp svg) (string-match-p "<svg\\b" svg))
+                           (condition-case err
+                               (let ((tinted (etaf-doc-typeset-tint-svg svg ink page-bg)))
+                                 (etaf-doc-typeset-write-svg
+                                  etaf-org-typeset--diagram-directory key tinted)
+                                 (run-at-time 0 nil done))
+                             (error
+                              (etaf-org-typeset--record-failure
+                               key (error-message-string err))))
+                         (etaf-org-typeset--record-failure
+                          key (or (plist-get res :message) "external diagram failed"))))
+                   (ignore-errors (delete-directory tmpdir t))))))
+        (etaf-org-typeset--track-session-job session job)))))
 
 (defun etaf-org-typeset--notify (session)
   "Coalesce repaint of SESSION after pictures arrive."
   (when (and (buffer-live-p (plist-get session :buffer))
              (not (plist-get session :typeset-pending)))
     (plist-put session :typeset-pending t)
-    (run-at-time 0.15 nil
-                 (lambda ()
-                   (plist-put session :typeset-pending nil)
-                   (when (and (buffer-live-p (plist-get session :buffer))
-                              (fboundp 'etaf-org--refresh-block-assets))
-                     (etaf-org--refresh-block-assets session))))))
+    (let ((timer
+           (run-at-time 0.15 nil
+                        (lambda ()
+                          (plist-put session :typeset-pending nil)
+                          (plist-put session :typeset-timer nil)
+                          (when (and (buffer-live-p (plist-get session :buffer))
+                                     (fboundp 'etaf-org--refresh-block-assets))
+                            (etaf-org--refresh-block-assets session))))))
+      (plist-put session :typeset-timer timer))))
 
 (defun etaf-org-typeset-request (session)
   "Queue async rendering for uncached formulas and diagrams in SESSION."
@@ -299,60 +371,68 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                      (key (etaf-org-typeset--key kind source env))
                      ((not (etaf-org-typeset--picture kind key)))
                      ((not (gethash key etaf-org-typeset--running)))
-                     ((not (gethash key etaf-org-typeset--failed))))
+                     ((not (etaf-org-typeset--failed-p key))))
            (push (list kind source key) wanted))))
       (when wanted
-        (run-at-time
-         0 nil
-         (lambda ()
-           (dolist (entry (nreverse wanted))
-             (let ((kind (nth 0 entry))
-                   (source (nth 1 entry))
-                   (key (nth 2 entry)))
-               (unless (or (etaf-org-typeset--picture kind key)
-                           (gethash key etaf-org-typeset--running)
-                           (gethash key etaf-org-typeset--failed))
-                 (cond
-                  ((memq kind '(mermaid math))
-                   (if (etaf-org-typeset-available-p)
-                       (progn
-                         (puthash key t etaf-org-typeset--running)
-                         (let ((opts-json (if (eq kind 'math)
-                                              (etaf-org-typeset--native-math-options-json env)
-                                            (etaf-org-typeset--native-mermaid-options-json env))))
-                           (etaf-doc-typeset-request
-                            key kind source opts-json etaf-org-typeset--cache-directory
-                            (lambda (_path)
-                              (remhash key etaf-org-typeset--running)
-                              (etaf-org-typeset--notify session))
-                            (lambda (msg fatal)
-                              (remhash key etaf-org-typeset--running)
-                              (when fatal
-                                (puthash key msg etaf-org-typeset--failed))))))
-                     (when (and (not noninteractive)
-                                (not etaf-org-typeset--native-hinted))
-                       (setq etaf-org-typeset--native-hinted t)
-                       (message "etaf-org: Mermaid/math kept as source; run M-x etaf-install-native to enable fast zero-browser SVG rendering."))))
-                  ((memq kind '(dot plantuml))
-                   (etaf-org-typeset--start-external-diagram
-                    key kind source
-                    (lambda () (etaf-org-typeset--notify session))))))))))))))
+        (let ((page (etaf-org-typeset--page-cache env)))
+          (run-at-time
+           0 nil
+           (lambda ()
+             (when (buffer-live-p (plist-get session :buffer))
+               (dolist (entry (nreverse wanted))
+                 (let ((kind (nth 0 entry))
+                       (source (nth 1 entry))
+                       (key (nth 2 entry)))
+                   (unless (or (etaf-org-typeset--picture kind key)
+                               (gethash key etaf-org-typeset--running)
+                               (etaf-org-typeset--failed-p key))
+                     (cond
+                      ((memq kind '(mermaid math))
+                       (if (etaf-org-typeset-available-p)
+                           (progn
+                             (puthash key t etaf-org-typeset--running)
+                             (let ((opts-json (if (eq kind 'math)
+                                                  (nth 3 page)
+                                                (nth 1 page))))
+                               (etaf-doc-typeset-request
+                                key kind source opts-json etaf-org-typeset--cache-directory
+                                (lambda (_path)
+                                  (remhash key etaf-org-typeset--running)
+                                  (etaf-org-typeset--notify session))
+                                (lambda (msg fatal)
+                                  (remhash key etaf-org-typeset--running)
+                                  (when fatal
+                                    (etaf-org-typeset--record-failure key msg))))))
+                         (when (and (not noninteractive)
+                                    (not etaf-org-typeset--native-hinted))
+                           (setq etaf-org-typeset--native-hinted t)
+                           (message "etaf-org: Mermaid/math kept as source; run M-x etaf-install-native to enable fast zero-browser SVG rendering."))))
+                      ((memq kind '(dot plantuml))
+                       (etaf-org-typeset--start-external-diagram
+                        session key kind source env
+                        (lambda () (etaf-org-typeset--notify session))))))))))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Rendering a cached figure
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-org--typeset-figure (kind path env &optional eq-number caption)
-  "Return the ETAF View for a cached formula or diagram PATH of KIND in ENV."
-  (let* ((width (max 24 (or (plist-get env :width) 88)))
-         (raw-px (etaf-org-typeset--image-pixels path))
+(defun etaf-org--typeset-figure (kind path env &optional eq-number caption cached-pixels)
+  "Return the ETAF View for a cached formula or diagram PATH of KIND in ENV.
+Uses CACHED-PIXELS (pre-attached outside `:render') to avoid render-time I/O,
+and expands wide diagrams into the viewport breakout width when available."
+  (let* ((measure (max 24 (or (plist-get env :width) 88)))
+         (vp (or (plist-get env :viewport-width) measure))
+         (max-w (if (eq kind 'math)
+                    measure
+                  (max measure (min 148 (- vp 4)))))
+         (raw-px (or cached-pixels (etaf-org-typeset--image-pixels path)))
          (pixels (when raw-px
                    (if (memq kind '(mermaid math))
                        (cons (/ (car raw-px) (float etaf-org-typeset--scale))
                              (/ (cdr raw-px) (float etaf-org-typeset--scale)))
                      raw-px)))
-         (grid (etaf-org-typeset--grid-for-pixels pixels (- width 2)
-                                                  (if (eq kind 'math) 12 28)))
+         (grid (etaf-org-typeset--grid-for-pixels pixels (- max-w 2)
+                                                  (if (eq kind 'math) 16 44)))
          (image (etaf-node 'image
                            (list :src path
                                  :columns (car grid)
@@ -372,12 +452,12 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                                                    (list eq-number))))
                      image)))
           (etaf-node 'column
-                     (list :width 'stretch :max-width (list 'ch width)
-                           :cross-align 'center)
+                     (list :width 'stretch :max-width (list 'ch measure)
+                           :cross-align 'center :translate 'no)
                      (list row)))
       (etaf-node 'column
-                 (list :width 'stretch :max-width (list 'ch width)
-                       :cross-align 'center :item-gap '(lh 0))
+                 (list :width 'stretch :max-width (list 'ch max-w)
+                       :cross-align 'center :item-gap '(lh 0) :translate 'no)
                  (list
                   (etaf-node 'box
                              (list :on-press

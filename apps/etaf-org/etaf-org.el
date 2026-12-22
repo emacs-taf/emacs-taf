@@ -79,15 +79,20 @@
 ;; `sepia', `auto', or a palette alist).  Every color value is normalized to a
 ;; valid 6-digit `#RRGGBB' hex string.
 ;;
-;; Function: etaf-org-create (&key file text title theme flavor toc today on-link on-media on-action (link-hover t) (heading-underline t))
+;; Function: etaf-org-create (&key file text title theme flavor toc today on-link on-media on-action line-grid code-link (link-hover t) (heading-underline t))
 ;; Return a new headless Org session.
 ;; Exactly one of FILE or TEXT is required; missing FILE signals
 ;; `etaf-org-error'.  TITLE overrides document title; THEME selects `auto',
 ;; `dark', `light' or `sepia'; FLAVOR selects `etaf' (default), `standard' or
 ;; a feature plist; TOC overrides `#+OPTIONS: toc' depth; TODAY injects a
 ;; reference date `(Y M D)' or `YYYY-MM-DD' for overdue checks; ON-LINK,
-;; ON-MEDIA and ON-ACTION intercept links, media and actions; LINK-HOVER and
-;; HEADING-UNDERLINE default to t.
+;; ON-MEDIA and ON-ACTION intercept links, media and actions; LINE-GRID
+;; toggles code block line grids; CODE-LINK intercepts file:line jumps;
+;; LINK-HOVER and HEADING-UNDERLINE default to t.
+;;
+;; Function: etaf-org-query-tasks (session &optional filter)
+;; Return structured task/section row plists from SESSION matching optional
+;; FILTER (`:scope', `:todo', `:tags', `:priority', `:where', `:sort', `:limit').
 ;;
 ;; Function: etaf-org-state (session)
 ;; Return SESSION's state as a detached plist snapshot.

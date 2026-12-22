@@ -22,7 +22,7 @@ SOURCES += benchmarks/performance-scenarios.el
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test benchmark
 
 compile:
-	rm -f *.elc lisp/*.elc tests/*.elc examples/*.elc scripts/*.elc
+	rm -f *.elc lisp/*.elc tests/*.elc examples/*.elc scripts/*.elc benchmarks/*.elc
 	$(EMACS) -Q --batch $(LOAD_PATH) \
 		--eval '(setq load-prefer-newer t byte-compile-error-on-warn t)' \
 		--eval '(require (quote cl-lib))' \
@@ -63,4 +63,4 @@ benchmark:
 	$(EMACS) -Q --batch $(LOAD_PATH) -l benchmarks/render-large-document.el
 
 clean:
-	rm -f *.elc lisp/*.elc tests/*.elc examples/*.elc scripts/*.elc
+	rm -f *.elc lisp/*.elc tests/*.elc examples/*.elc scripts/*.elc benchmarks/*.elc

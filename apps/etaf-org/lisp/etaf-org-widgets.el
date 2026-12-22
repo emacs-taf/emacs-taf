@@ -33,9 +33,19 @@
 
 (declare-function etaf-org--locate-id "etaf-org-model" (session id))
 (declare-function etaf-org--open-target "etaf-org-model" (session target))
+(declare-function etaf-org--act "etaf-org-views" (env key &rest args))
 (declare-function etaf-org--code-block-view "etaf-org-views" (block env &optional label opts))
+(declare-function etaf-org--code-runs "etaf-org-views" (language text env))
+(declare-function etaf-org--code-lines "etaf-org-views" (text runs))
 (declare-function etaf-org--block-views "etaf-org-views" (blocks env))
+(declare-function etaf-org--keyword-kind "etaf-org-views" (todo todo-keywords))
+(declare-function etaf-org--timestamp-text "etaf-org-views" (stamp))
+(declare-function etaf-org--parse-timestamp "etaf-org-parse" (string start))
 (declare-function etaf-org-inline-plain-text "etaf-org-parse" (inlines))
+(declare-function etaf-org-section-title-plain "etaf-org-parse" (section))
+(declare-function etaf-org-section-level "etaf-org-parse" (section))
+(declare-function etaf-org-section-body "etaf-org-parse" (section))
+(declare-function etaf-org-section-children "etaf-org-parse" (section))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Shared editorial helpers (matching `etaf-md-widgets')
@@ -70,29 +80,35 @@
 
 (defun etaf-org-widgets--source-frame-view (env title meta code-text lang start-line abs-path)
   "Paint a single-frame living-doc code card without double borders."
-  (etaf-doc-widget-source-card
-   (etaf-org-env-palette env) title meta
-   (etaf-org-widgets--code-view env code-text lang start-line)
-   (list :border (etaf-org--hairline env)
-         :background (etaf-org-surface env 'raised)
-         :actions
-         (delq nil
-               (list
-                (when abs-path
-                  (etaf-org--leaf-button
-                   env "跳源码"
-                   (lambda ()
-                     (find-file-other-window abs-path)
-                     (when (and (integerp start-line) (> start-line 0))
-                       (goto-char (point-min))
-                       (forward-line (1- start-line))))
-                   :role 'link :help (format "在 Emacs 中打开 %s" abs-path)))
-                (etaf-org--leaf-button
-                 env "复制"
-                 (lambda ()
-                   (kill-new (or code-text ""))
-                   (message "已复制源码片段"))
-                 :help "复制此源码片段"))))))
+  (let ((leg (etaf-org-env-legacy-env env)))
+    (etaf-node
+     'box (list :width 'stretch :translate 'no)
+     (list
+      (etaf-doc-widget-source-card
+       (etaf-org-env-palette env) title meta
+       (etaf-org-widgets--code-view env code-text lang start-line)
+       (list :border (etaf-org--hairline env)
+             :background (etaf-org-surface env 'raised)
+             :actions
+             (delq nil
+                   (list
+                    (when abs-path
+                      (etaf-org--leaf-button
+                       env "跳源码"
+                       (lambda ()
+                         (if (and leg (plist-get (plist-get leg :actions) :open-code-link))
+                             (etaf-org--act leg :open-code-link abs-path start-line)
+                           (find-file-other-window abs-path)
+                           (when (and (integerp start-line) (> start-line 0))
+                             (goto-char (point-min))
+                             (forward-line (1- start-line)))))
+                       :role 'link :help (format "在 Emacs 中打开 %s" abs-path)))
+                    (etaf-org--leaf-button
+                     env "复制"
+                     (lambda ()
+                       (kill-new (or code-text ""))
+                       (message "已复制源码片段"))
+                     :help "复制此源码片段")))))))))
 
 (defun etaf-org-widgets--first-src-block (env &optional node)
   "Return the first `src-block' plist inside NODE (or ENV), or nil."
@@ -219,10 +235,10 @@
                                        (delq nil
                                              (list
                                               (etaf-node 'text (list :color accent-col)
-                                                         (list (make-string filled ?█)))
+                                                         (list (make-string filled ?━)))
                                               (when (> empty 0)
                                                 (etaf-node 'text (list :color faint)
-                                                           (list (make-string empty ?░)))))))
+                                                           (list (make-string empty ?─)))))))
                             (etaf-node 'text (list :font-weight 'bold) (list val-str))))))
                       series)))))
                 ('stacked
@@ -245,7 +261,7 @@
                                                       (round (* bar-w (/ val total))))))
                             do (setq used (+ used seg-w))
                                (push (etaf-node 'text (list :color color)
-                                                (list (make-string seg-w ?█)))
+                                                (list (make-string seg-w ?━)))
                                      segs)
                                (push (etaf-node
                                       'flex (list :column-gap '(ch 1))
@@ -262,7 +278,7 @@
                                                                        (car pair) (cdr pair) unit pct)))))))
                                      legends))
                    (etaf-node
-                    'column (list :width 'stretch :item-gap '(lh 0))
+                    'column (list :width 'stretch :item-gap '(lh 1))
                     (delq nil
                           (list
                            (when label (etaf-node 'text (list :font-weight 'bold) (list label)))
@@ -274,12 +290,19 @@
                         (lo (apply #'min vals))
                         (hi (apply #'max vals))
                         (span (float (- hi lo)))
-                        (glyphs ["░" "▒" "▓" "█"])
+                        (bg (etaf-org--env-color env :bg))
+                        (shades (vector faint
+                                        (or (etaf-org--mix-color bg accent-col 0.40) accent-col)
+                                        (or (etaf-org--mix-color bg accent-col 0.72) accent-col)
+                                        accent-col))
+                        (glyphs ["▫" "▪" "▪" "■"])
                         (rows (seq-partition vals 7)))
                    (etaf-node
                     'column (list :width 'stretch :item-gap '(lh 0))
                     (append
-                     (when label (list (etaf-node 'text (list :font-weight 'bold) (list label))))
+                     (when label
+                       (list (etaf-node 'text (list :font-weight 'bold) (list label))
+                             (etaf-node 'box (list :width 'stretch :height '(lh 1)) nil)))
                      (mapcar
                       (lambda (row)
                         (etaf-node
@@ -288,16 +311,18 @@
                           (lambda (v)
                             (let* ((norm (if (<= span 0.0) 0.5 (/ (- v lo) span)))
                                    (idx (min 3 (max 0 (floor (* norm 3.99)))))
-                                   (col (if (zerop idx) faint accent-col)))
+                                   (col (aref shades idx)))
                               (etaf-node 'text (list :color col)
                                          (list (concat (aref glyphs idx) (aref glyphs idx))))))
                           row)))
                       rows)
                      (list
-                      (etaf-node 'flex (list :column-gap '(ch 1))
+                      (etaf-node 'flex (list :column-gap '(ch 1) :margin-top '(lh 1))
                                  (list (etaf-node 'text (list :color muted) '("少"))
-                                       (etaf-node 'text (list :color faint) '("░░"))
-                                       (etaf-node 'text (list :color accent-col) '("▒▒ ▓▓ ██"))
+                                       (etaf-node 'text (list :color (aref shades 0)) '("▫▫"))
+                                       (etaf-node 'text (list :color (aref shades 1)) '("▪▪"))
+                                       (etaf-node 'text (list :color (aref shades 2)) '("▪▪"))
+                                       (etaf-node 'text (list :color (aref shades 3)) '("■■"))
                                        (etaf-node 'text (list :color muted) '("多"))))))))))))))
 
 (defun etaf-org-widgets--progress-parse-row (line)
@@ -334,8 +359,6 @@
                                  (etaf-org-attr env :variant)
                                  'primary))
                  (accent-col (etaf-org-accent env accent-sym))
-                 (muted (etaf-org--muted env))
-                 (faint (or (etaf-org--env-color env :faint) muted))
                  (avail (etaf-org-available-width env))
                  (items (etaf-org-nodes--list-items-of env))
                  (rows
@@ -346,43 +369,11 @@
                                         items))
                     (when (numberp val)
                       (let ((pct (min 100 (max 0 (round (* 100.0 (/ (float val) mx)))))))
-                        (list (list (or title "进度") val mx pct (format "%d%%" pct)))))))
-                 (lbl-w (min 24 (max 8 (if rows
-                                           (apply #'max 8 (mapcar (lambda (r) (string-width (nth 0 r))) rows))
-                                         8))))
-                 (bar-w (max 12 (min 36 (- avail lbl-w 16)))))
-            (if (null rows)
-                (etaf-node 'text (list :color muted) '("（无进度项）"))
-              (etaf-node
-               'column (list :width 'stretch :item-gap '(lh 0))
-               (append
-                (when (and title items)
-                  (list (etaf-node 'text (list :font-weight 'bold) (list title))
-                        (etaf-node 'box (list :width 'stretch :height '(lh 1)) nil)))
-                (mapcar
-                 (lambda (r)
-                   (let* ((lbl (nth 0 r))
-                          (pct (nth 3 r))
-                          (disp (nth 4 r))
-                          (filled (min bar-w (max 0 (round (* bar-w (/ pct 100.0))))))
-                          (empty (- bar-w filled)))
-                     (etaf-node
-                      'flex (list :width 'stretch :align-items 'center :column-gap '(ch 2))
-                      (list
-                       (etaf-node 'box (list :width (list 'ch lbl-w) :flex-shrink 0)
-                                  (list (etaf-node 'text (list :color muted)
-                                                   (list (truncate-string-to-width lbl lbl-w)))))
-                       (etaf-node 'flex (list :align-items 'center)
-                                  (delq nil
-                                        (list
-                                         (when (> filled 0)
-                                           (etaf-node 'text (list :color accent-col)
-                                                      (list (make-string filled ?█))))
-                                         (when (> empty 0)
-                                           (etaf-node 'text (list :color faint)
-                                                      (list (make-string empty ?░)))))))
-                       (etaf-node 'text (list :color muted) (list disp))))))
-                 rows)))))))
+                        (list (list (or title "进度") val mx pct (format "%d%%" pct))))))))
+            (etaf-doc-widget-progress-bars
+             (etaf-org-env-palette env) rows avail
+             (list :title (when (and title items) title)
+                   :accent accent-col)))))
 
 (defun etaf-org-widgets--keymap-chord-nodes (env chord)
   "Render key CHORD into subtle filled keycaps, keeping `/' plain."
@@ -413,6 +404,19 @@
                               nodes))))
     (etaf-node 'flex (list :align-items 'center) (nreverse nodes))))
 
+(defun etaf-org-widgets--keymap-chord-width (chord)
+  "Return rendered cell width of key CHORD including keycap padding."
+  (let* ((trimmed (string-trim (or chord "")))
+         (alts (if (string-match-p "[^ \t][ \t]+/[ \t]+[^ \t]" trimmed)
+                   (split-string trimmed "[ \t]+/[ \t]+" t)
+                 (list trimmed)))
+         (w (* 3 (max 0 (1- (length alts))))))
+    (dolist (alt alts w)
+      (let ((tokens (split-string (string-trim alt) "[ \t]+" t)))
+        (setq w (+ w (max 0 (1- (length tokens)))))
+        (dolist (tok tokens)
+          (setq w (+ w 2 (string-width tok))))))))
+
 (etaf-org--define-shipped 'keymap
   :name "keymap"
   :summary "书刊无框定宽快捷键速查表（斜杠不画键帽，对齐 etaf-md）"
@@ -422,7 +426,8 @@
           (let* ((title (etaf-org-attr env :title))
                  (req-cols (or (etaf-org-attr env :columns) 2))
                  (avail (etaf-org-available-width env))
-                 (cols (if (< avail 56) 1 (min req-cols 2)))
+                 (cols (if (< avail 62) 1 (min req-cols 2)))
+                 (col-gap (if (< avail 80) '(ch 2) '(ch 3)))
                  (items (etaf-org-nodes--list-items-of env))
                  (pairs
                   (delq nil
@@ -433,11 +438,12 @@
                                               (string-trim (match-string 2 s)))
                                       (unless (string-empty-p s) (cons s "")))))
                                 items)))
-                 (key-w (min 18 (max 10 (if pairs
-                                            (+ 4 (apply #'max 6
-                                                        (mapcar (lambda (p) (string-width (car p)))
-                                                                pairs)))
-                                          10))))
+                 (key-w (min 18 (max 8 (if pairs
+                                           (apply #'max 8
+                                                  (mapcar (lambda (p)
+                                                            (etaf-org-widgets--keymap-chord-width (car p)))
+                                                          pairs))
+                                         8))))
                  (muted (etaf-org--muted env)))
             (if (null pairs)
                 (etaf-node 'text (list :color muted) '("（无快捷键项）"))
@@ -452,16 +458,17 @@
                          collect
                          (etaf-node
                           'flex
-                          (list :width 'stretch :column-gap '(ch 4)
+                          (list :width 'stretch :column-gap col-gap :align-items 'start
                                 :border-top (when (= row-idx 0) (etaf-org--hairline env))
                                 :border-bottom (etaf-org--hairline env))
                           (cl-loop for pair in row
                                    collect
                                    (etaf-node
                                     'flex (list :flex-basis '(ch 0) :flex-grow 1 :width 'stretch
-                                                :align-items 'center :column-gap '(ch 2))
+                                                :align-items 'start :column-gap '(ch 1))
                                     (list
-                                     (etaf-node 'box (list :width (list 'ch key-w) :flex-shrink 0)
+                                     (etaf-node 'box (list :width (list 'ch key-w) :flex-shrink 0
+                                                           :translate 'no)
                                                 (list (etaf-org-widgets--keymap-chord-nodes env (car pair))))
                                      (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1 :wrap-mode 'word)
                                                 (list (etaf-node 'text (list :color muted)
@@ -525,104 +532,74 @@
         (let ((joined (string-trim-right (string-join (nreverse lines) "\n") "\n")))
           (if (string-empty-p joined) nil (split-string joined "\n")))))))
 
-(defun etaf-org-widgets--diff-compute-ops (old-lines new-lines)
-  "Compute LCS diff ops between OLD-LINES and NEW-LINES.
-Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
-  (let* ((m (length old-lines))
-         (n (length new-lines))
-         (a (vconcat old-lines))
-         (b (vconcat new-lines))
-         (dp (make-vector (1+ m) nil)))
-    (dotimes (i (1+ m))
-      (aset dp i (make-vector (1+ n) 0)))
-    (cl-loop for i from (1- m) downto 0 do
-             (cl-loop for j from (1- n) downto 0 do
-                      (aset (aref dp i) j
-                            (if (equal (aref a i) (aref b j))
-                                (1+ (aref (aref dp (1+ i)) (1+ j)))
-                              (max (aref (aref dp (1+ i)) j)
-                                   (aref (aref dp i) (1+ j)))))))
-    (let ((i 0) (j 0) (ops nil))
-      (while (or (< i m) (< j n))
-        (cond
-         ((and (< i m) (< j n) (equal (aref a i) (aref b j)))
-          (push (list 'same (1+ i) (1+ j) (aref a i)) ops)
-          (setq i (1+ i) j (1+ j)))
-         ((and (< i m)
-               (or (= j n)
-                   (>= (aref (aref dp (1+ i)) j) (aref (aref dp i) (1+ j)))))
-          (push (list 'del (1+ i) nil (aref a i)) ops)
-          (setq i (1+ i)))
-         (t
-          (push (list 'add nil (1+ j) (aref b j)) ops)
-          (setq j (1+ j)))))
-      (nreverse ops))))
+(defun etaf-org-widgets--diff-line-runs (env lines lang)
+  "Return vector of per-line syntax-highlighted run lists for LINES in LANG."
+  (when (and lines (stringp lang) (not (string-empty-p lang))
+             (not (equal (downcase lang) "text")))
+    (let* ((leg (etaf-org-env-legacy-env env))
+           (joined (string-join lines "\n"))
+           (runs (and leg (etaf-org--code-runs lang joined leg))))
+      (when runs
+        (vconcat (etaf-org--code-lines joined runs))))))
 
-(defun etaf-org-widgets--diff-normalize-ops (ops)
-  "Order every contiguous change hunk in OPS so all `del' rows precede `add' rows."
-  (let ((out nil) (dels nil) (adds nil))
-    (cl-labels ((flush ()
-                  (dolist (d (nreverse dels)) (push d out))
-                  (dolist (a (nreverse adds)) (push a out))
-                  (setq dels nil adds nil)))
-      (dolist (op ops)
-        (pcase (car op)
-          ('same (flush) (push op out))
-          ('del (push op dels))
-          ('add (push op adds))))
-      (flush))
-    (nreverse out)))
+(defun etaf-org-widgets--diff-cell-bg (env op)
+  "Return background color for diff cell OP in ENV."
+  (cond
+   ((null op) (etaf-org-surface env 'sunken))
+   ((eq (nth 0 op) 'add) (or (etaf-org--env-color env :ok-soft) (etaf-org-surface env 'raised)))
+   ((eq (nth 0 op) 'del) (or (etaf-org--env-color env :danger-soft) (etaf-org-surface env 'raised)))
+   (t nil)))
 
-(defun etaf-org-widgets--diff-pair-rows (ops)
-  "Group LCS OPS into paired `(LEFT . RIGHT)' rows for aligned split view."
-  (let ((rows nil) (dels nil) (adds nil))
-    (cl-labels ((flush ()
-                  (when (or dels adds)
-                    (let* ((ds (nreverse dels))
-                           (as (nreverse adds))
-                           (len (max (length ds) (length as))))
-                      (dotimes (k len)
-                        (push (cons (nth k ds) (nth k as)) rows)))
-                    (setq dels nil adds nil))))
-      (dolist (op ops)
-        (pcase (car op)
-          ('same (flush) (push (cons op op) rows))
-          ('del (push op dels))
-          ('add (push op adds))))
-      (flush))
-    (nreverse rows)))
-
-(defun etaf-org-widgets--diff-cell-view (env op side)
-  "Return one static diff cell View for OP on SIDE."
+(defun etaf-org-widgets--diff-cell-view (env op side &optional old-runs new-runs omit-bg)
+  "Return one static diff cell View for OP on SIDE with optional syntax runs."
   (let* ((mono (etaf-org--mono-family))
          (ink (etaf-org--env-color env :ink))
          (muted (etaf-org--muted env))
          (faint (or (etaf-org--env-color env :faint) muted))
          (ok-fg (etaf-org-accent env 'success))
          (del-fg (etaf-org-accent env 'danger))
-         (ok-bg (or (etaf-org--env-color env :ok-soft) (etaf-org-surface env 'raised)))
-         (del-bg (or (etaf-org--env-color env :danger-soft) (etaf-org-surface env 'raised)))
-         (empty-bg (etaf-org-surface env 'sunken)))
+         (bg (unless omit-bg (etaf-org-widgets--diff-cell-bg env op))))
     (if (null op)
-        (etaf-node 'box (list :width 'stretch :background-color empty-bg
-                              :padding '((lh 0) (ch 1)))
+        (etaf-node 'box (append (list :width 'stretch :padding '((lh 0) (ch 1)))
+                                (when bg (list :background-color bg)))
                    (list (etaf-node 'text (list :font-family mono :color faint) '(" "))))
       (let* ((kind (nth 0 op))
-             (num (if (eq side 'right) (nth 2 op) (or (nth 1 op) (nth 2 op))))
+             (old-no (nth 1 op))
+             (new-no (nth 2 op))
+             (num (if (eq side 'right) new-no (or old-no new-no)))
              (txt (nth 3 op))
-             (bg (pcase kind ('add ok-bg) ('del del-bg) (_ nil)))
              (sig (pcase kind ('add "+") ('del "-") (_ " ")))
              (sig-col (pcase kind ('add ok-fg) ('del del-fg) (_ faint)))
-             (num-str (if num (format "%3d " num) "    ")))
+             (num-str (if num (format "%3d " num) "    "))
+             (line-runs
+              (cond
+               ((and (eq side 'right) new-no new-runs (<= new-no (length new-runs)))
+                (aref new-runs (1- new-no)))
+               ((and (eq kind 'add) new-no new-runs (<= new-no (length new-runs)))
+                (aref new-runs (1- new-no)))
+               ((and old-no old-runs (<= old-no (length old-runs)))
+                (aref old-runs (1- old-no)))
+               (t nil)))
+             (code-nodes
+              (if (and line-runs (not (string-empty-p txt)))
+                  (mapcar (lambda (seg)
+                            (let ((p (copy-sequence (plist-get seg :props))))
+                              (setq p (plist-put p :font-family mono))
+                              (unless (plist-get p :color)
+                                (setq p (plist-put p :color ink)))
+                              (etaf-node 'text p (list (or (plist-get seg :text) "")))))
+                          line-runs)
+                (list (etaf-node 'text (list :font-family mono :color ink)
+                                 (list (if (string-empty-p txt) " " txt)))))))
         (etaf-node
-         'flex (list :width 'stretch :background-color bg :padding '((lh 0) (ch 1)))
+         'flex (append (list :width 'stretch :padding '((lh 0) (ch 1)))
+                       (when bg (list :background-color bg)))
          (list
           (etaf-node 'text (list :font-family mono :color faint) (list num-str))
           (etaf-node 'text (list :font-family mono :color sig-col :font-weight 'bold)
                      (list (concat sig " ")))
           (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1 :wrap-mode 'word)
-                     (list (etaf-node 'text (list :font-family mono :color ink)
-                                      (list (if (string-empty-p txt) " " txt)))))))))))
+                     code-nodes)))))))
 
 (etaf-org--define-shipped 'diff
   :name "diff"
@@ -642,10 +619,15 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
               (let* ((title (or (etaf-org-attr env :title) "代码变更"))
                      (old-title (or (etaf-org-attr env :title before) "修改前"))
                      (new-title (or (etaf-org-attr env :title after) "修改后"))
+                     (old-src (etaf-org-widgets--first-src-block env before))
+                     (new-src (etaf-org-widgets--first-src-block env after))
+                     (old-lang (and old-src (plist-get old-src :lang)))
+                     (new-lang (or (and new-src (plist-get new-src :lang)) old-lang))
                      (old-lines (etaf-org-widgets--diff-extract-lines env before))
                      (new-lines (etaf-org-widgets--diff-extract-lines env after))
-                     (ops (etaf-org-widgets--diff-normalize-ops
-                           (etaf-org-widgets--diff-compute-ops old-lines new-lines)))
+                     (old-runs (etaf-org-widgets--diff-line-runs env old-lines old-lang))
+                     (new-runs (etaf-org-widgets--diff-line-runs env new-lines new-lang))
+                     (ops (etaf-doc-widget-diff-ops old-lines new-lines))
                      (adds (cl-count 'add ops :key #'car))
                      (dels (cl-count 'del ops :key #'car))
                      (avail (etaf-org-available-width env))
@@ -656,6 +638,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                      (muted (etaf-org--muted env)))
                 (etaf-node
                  'column (list :width 'stretch :item-gap '(lh 0)
+                               :translate 'no
                                :border (etaf-org--hairline env)
                                :background-color (etaf-org-surface env 'raised))
                  (list
@@ -680,7 +663,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                                         (lambda () (etaf-org-set-block-state env :mode 'unified))
                                                         "单列统一视图")))))
                   (if split-p
-                      (let ((paired (etaf-org-widgets--diff-pair-rows ops)))
+                      (let ((paired (etaf-doc-widget-diff-pair-rows ops)))
                         (etaf-node
                          'column (list :width 'stretch :item-gap '(lh 0))
                          (cons
@@ -696,14 +679,22 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                        (list (etaf-node 'text (list :color ok-fg) (list new-title))))))
                           (mapcar
                            (lambda (pair)
-                             (etaf-node
-                              'flex (list :width 'stretch :align-items 'stretch)
-                              (list
-                               (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1
-                                                     :border-right (etaf-org--hairline env))
-                                          (list (etaf-org-widgets--diff-cell-view env (car pair) 'left)))
-                               (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1)
-                                          (list (etaf-org-widgets--diff-cell-view env (cdr pair) 'right))))))
+                             (let ((lbg (etaf-org-widgets--diff-cell-bg env (car pair)))
+                                   (rbg (etaf-org-widgets--diff-cell-bg env (cdr pair))))
+                               (etaf-node
+                                'flex (list :width 'stretch :align-items 'stretch)
+                                (list
+                                 (etaf-node 'box (append
+                                                  (list :flex-basis '(ch 0) :flex-grow 1
+                                                        :border-right (etaf-org--hairline env))
+                                                  (when lbg (list :background-color lbg)))
+                                            (list (etaf-org-widgets--diff-cell-view
+                                                   env (car pair) 'left old-runs new-runs t)))
+                                 (etaf-node 'box (append
+                                                  (list :flex-basis '(ch 0) :flex-grow 1)
+                                                  (when rbg (list :background-color rbg)))
+                                            (list (etaf-org-widgets--diff-cell-view
+                                                   env (cdr pair) 'right old-runs new-runs t)))))))
                            paired))))
                     (etaf-node
                      'column (list :width 'stretch :item-gap '(lh 0))
@@ -713,7 +704,9 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                                     :border-bottom (etaf-org--hairline env))
                                          (list (etaf-node 'text (list :color muted)
                                                           '("窄窗自动切换为统一视图"))))))
-                      (mapcar (lambda (op) (etaf-org-widgets--diff-cell-view env op 'unified))
+                      (mapcar (lambda (op)
+                                (etaf-org-widgets--diff-cell-view
+                                 env op 'unified old-runs new-runs))
                               ops)))))))))))
 
 (etaf-org--define-shipped 'pros-cons
@@ -843,7 +836,9 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
   :name "include"
   :summary "L1 沙箱内嵌工作区真实源码片段（单框可跳源码，对齐 etaf-md）"
   :attrs '((src :type string :required t :doc "相对路径")
-           (lines :type string :doc "行号区间如 1-20")
+           (lines :type string :doc "行号区间如 1-20、-10、10-")
+           (region :type string :doc "标记区名（#region/#endregion）")
+           (section :type string :doc "标题节名")
            (lang :type string :doc "覆盖高亮语言")
            (title :type string :doc "卡片标题"))
   :view (lambda (env)
@@ -929,11 +924,15 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                          env "查看文档"
                                          (lambda () (describe-symbol sym-obj))
                                          :role 'link :help (format "打开 %s 的 *Help* 文档" name)))))
-                                  (when (and file (file-readable-p file))
-                                    (etaf-org--leaf-button
-                                     env "跳源码"
-                                     (lambda () (find-file-other-window file))
-                                     :role 'link :help file)))))
+                                  (when (and file (plist-get data :readable))
+                                    (let ((leg (etaf-org-env-legacy-env env)))
+                                      (etaf-org--leaf-button
+                                       env "跳源码"
+                                       (lambda ()
+                                         (if (and leg (plist-get (plist-get leg :actions) :open-code-link))
+                                             (etaf-org--act leg :open-code-link file 1)
+                                           (find-file-other-window file)))
+                                       :role 'link :help file))))))
                           (when (or sig val)
                             (etaf-node 'box (list :width 'stretch :margin-top '(lh 0))
                                        (list (etaf-node 'text (list :font-family mono :color accent)
@@ -1013,6 +1012,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
   :summary "L1 工作区实时目录树（点击目录折叠、点击文件直达，对齐 etaf-md）"
   :attrs '((path :type string :default "." :doc "相对目录")
            (depth :type number :integer t :default 2 :min 1 :max 5 :doc "扫描深度")
+           (ignore :type string :doc "额外忽略目录/文件名（逗号分隔）")
            (title :type string :doc "标题")
            (clickable :type boolean :default t :doc "文件是否可点击打开"))
   :view (lambda (env)
@@ -1024,6 +1024,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                        (clickable (etaf-org-attr env :clickable)))
                   (etaf-node
                    'column (list :width 'stretch :item-gap '(lh 0)
+                                 :translate 'no
                                  :border (etaf-org--hairline env)
                                  :background-color (etaf-org-surface env 'raised))
                    (list
@@ -1060,7 +1061,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
             (or (etaf-org-widgets--asset-error-view env data "正在读取提交历史…")
                 (let ((commits (plist-get data :commits)))
                   (etaf-node
-                   'column (list :width 'stretch :item-gap '(lh 0))
+                   'column (list :width 'stretch :item-gap '(lh 0) :translate 'no)
                    (append
                     (when title
                       (list (etaf-node 'text (list :font-weight 'bold) (list title))
@@ -1070,7 +1071,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                       (cl-loop for c in commits for idx from 0
                                collect
                                (etaf-node
-                                'flex (list :width 'stretch :align-items 'center :column-gap '(ch 2)
+                                'flex (list :width 'stretch :align-items 'start :column-gap '(ch 2)
                                             :border-top (when (= idx 0) (etaf-org--hairline env))
                                             :border-bottom (etaf-org--hairline env))
                                 (delq nil
@@ -1091,6 +1092,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
   :name "git-diff"
   :summary "L1 异步 Git/Jujutsu Diff 卡片（逐行增删着色，对齐 etaf-md）"
   :attrs '((rev :type string :doc "修订范围如 HEAD~1")
+           (range :type string :doc "修订区间别名如 HEAD~1..HEAD")
            (file :type string :doc "限定文件路径")
            (path :type string :doc "限定文件路径别名")
            (title :type string :default "Git 变更" :doc "标题"))
@@ -1110,6 +1112,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                        (lines (unless empty (split-string content "\n"))))
                   (etaf-node
                    'column (list :width 'stretch :item-gap '(lh 0)
+                                 :translate 'no
                                  :border (etaf-org--hairline env)
                                  :background-color (etaf-org-surface env 'raised))
                    (list
@@ -1254,6 +1257,129 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                              chunk)))
                               lane-rows))))))
 
+(defun etaf-org-widgets--format-date (raw)
+  "Format Org timestamp string RAW into clean readable text."
+  (when (and (stringp raw) (not (string-empty-p raw)))
+    (let ((parsed (and (fboundp 'etaf-org--parse-timestamp)
+                       (etaf-org--parse-timestamp raw 0))))
+      (if parsed
+          (etaf-org--timestamp-text (car parsed))
+        (string-trim raw "[<[]" "[>]]")))))
+
+(defun etaf-org-widgets--todo-variant (env row)
+  "Return semantic pill variant for query ROW's TODO keyword in ENV."
+  (let* ((todo (plist-get row :todo))
+         (leg (etaf-org-env-legacy-env env))
+         (kws (and leg (plist-get leg :todo-keywords)))
+         (kind (and todo (etaf-org--keyword-kind todo kws))))
+    (pcase kind
+      ('done 'success)
+      ('progress 'info)
+      ('hold 'neutral)
+      (_ (if (eq (plist-get row :todo-state) 'done) 'success 'warning)))))
+
+(defun etaf-org-widgets--todo-pill (env session row)
+  "Return interactive or static status pill for query ROW's TODO keyword."
+  (when-let* ((todo (plist-get row :todo)))
+    (let* ((variant (etaf-org-widgets--todo-variant env row))
+           (lno (plist-get row :line-start))
+           (file (plist-get row :file))
+           (self (and session (plist-get session :file)))
+           (can-cycle (and etaf-org-interactive-todo session lno
+                           (or (null file) (equal file self)))))
+      (if can-cycle
+          (let ((fg (etaf-org-accent env variant))
+                (bg (etaf-org-accent env variant t)))
+            (etaf-org--leaf-button
+             env (format " %s " todo)
+             (lambda () (etaf-org-assets-cycle-todo session lno todo))
+             :color fg :background bg :bold t
+             :help "点击切换 TODO 状态"))
+        (etaf-org-widgets--status-pill env todo variant)))))
+
+(defun etaf-org-widgets--query-row-view (env session row idx mode)
+  "Render one `org-query' ROW at IDX in MODE (`table', `list', or `timeline')."
+  (let* ((muted (etaf-org--muted env))
+         (faint (or (etaf-org--env-color env :faint) muted))
+         (pri (plist-get row :priority))
+         (dl (etaf-org-widgets--format-date (plist-get row :deadline)))
+         (sc (etaf-org-widgets--format-date (plist-get row :scheduled)))
+         (date-str (or dl sc))
+         (overdue (plist-get row :overdue))
+         (tags (plist-get row :own-tags))
+         (title-btn (etaf-org--leaf-button
+                     env (or (plist-get row :title) "")
+                     (lambda () (etaf-org-widgets--jump-query-row session row))
+                     :role 'link :color (etaf-org--env-color env :link)
+                     :help "跳到该节")))
+    (pcase mode
+      ('list
+       (etaf-node
+        'flex (list :width 'stretch :column-gap '(ch 1) :align-items 'start)
+        (delq nil
+              (list
+               (etaf-node 'text (list :color muted) '("•"))
+               (etaf-org-widgets--todo-pill env session row)
+               (when pri
+                 (etaf-org-widgets--status-pill
+                  env (format "#%s" pri)
+                  (cond ((equal pri "A") 'danger)
+                        ((equal pri "B") 'warning)
+                        (t 'neutral))))
+               (etaf-node 'box '(:flex-basis (ch 0) :flex-grow 1 :wrap-mode word)
+                          (list title-btn))
+               (when date-str
+                 (etaf-node 'text (list :color (if overdue (etaf-org-accent env 'danger) muted))
+                            (list (if overdue (concat "逾期 " date-str) date-str))))))))
+      ('timeline
+       (let ((bar-col (if overdue
+                          (etaf-org-accent env 'danger)
+                        (etaf-org-accent env 'primary))))
+         (etaf-node
+          'column (list :width 'stretch :item-gap '(lh 0)
+                        :border-left (list '(px 2) 'solid bar-col)
+                        :padding-left '(ch 2)
+                        :margin-bottom '(lh 1))
+          (delq nil
+                (list
+                 (etaf-node 'text (list :color bar-col :font-weight 'bold)
+                            (list (or (and overdue date-str (concat "逾期 · " date-str))
+                                      date-str "无排期")))
+                 (etaf-node
+                  'flex (list :width 'stretch :column-gap '(ch 1) :align-items 'center)
+                  (delq nil
+                        (list
+                         (etaf-org-widgets--todo-pill env session row)
+                         (etaf-node 'box '(:flex-basis (ch 0) :flex-grow 1 :wrap-mode word)
+                                    (list title-btn))
+                         (when tags
+                           (etaf-node 'text (list :color faint)
+                                      (list (concat ":" (string-join tags ":") ":"))))))))))))
+      (_
+       (etaf-node
+        'flex (list :width 'stretch :column-gap '(ch 1) :align-items 'center
+                    :border-top (when (= idx 0) (etaf-org--hairline env))
+                    :border-bottom (etaf-org--hairline env))
+        (delq nil
+              (list
+               (etaf-org-widgets--todo-pill env session row)
+               (when pri
+                 (etaf-org-widgets--status-pill
+                  env (format "#%s" pri)
+                  (cond ((equal pri "A") 'danger)
+                        ((equal pri "B") 'warning)
+                        (t 'neutral))))
+               (etaf-node 'box '(:flex-basis (ch 0) :flex-grow 1 :wrap-mode word)
+                          (list title-btn))
+               (when date-str
+                 (etaf-node 'text (list :color (if overdue
+                                                   (etaf-org-accent env 'danger)
+                                                 muted))
+                            (list (if overdue (concat "逾期 " date-str) date-str))))
+               (when tags
+                 (etaf-node 'text (list :color faint)
+                            (list (concat ":" (string-join tags ":") ":")))))))))))
+
 (etaf-org--define-shipped 'org-query
   :name "org-query"
   :summary "Org 原生活任务/笔记查询视图（书刊无框列表，支持 table/list/timeline/kanban）"
@@ -1272,8 +1398,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                  (session (etaf-org-env-session env))
                  (title (or (etaf-org-attr env :title) "Org 查询结果"))
                  (mode (or (etaf-org-attr env :view) 'table))
-                 (muted (etaf-org--muted env))
-                 (faint (or (etaf-org--env-color env :faint) muted)))
+                 (muted (etaf-org--muted env)))
             (or (etaf-org-widgets--asset-error-view env data "正在查询 Org 节点…")
                 (let ((rows (plist-get data :rows)))
                   (cond
@@ -1285,51 +1410,24 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                    ((null rows)
                     (etaf-node 'text (list :color muted) (list (format "%s：无匹配条目" title))))
                    (t
-                    (etaf-node
-                     'column (list :width 'stretch :item-gap '(lh 0))
-                     (append
-                      (list
-                       (etaf-node 'flex (list :width 'stretch :align-items 'center :padding-bottom '(lh 1))
-                                  (list (etaf-node 'text (list :font-weight 'bold) (list title))
-                                        (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
-                                        (etaf-node 'text (list :color muted) (list (format "共 %d 条" (length rows)))))))
-                      (cl-loop for r in rows for idx from 0
-                               collect
-                               (let ((row r)
-                                     (todo (plist-get r :todo))
-                                     (pri (plist-get r :priority))
-                                     (dl (plist-get r :deadline))
-                                     (tags (plist-get r :own-tags)))
-                                 (etaf-node
-                                  'flex (list :width 'stretch :column-gap '(ch 1) :align-items 'center
-                                              :border-top (when (= idx 0) (etaf-org--hairline env))
-                                              :border-bottom (etaf-org--hairline env))
-                                  (delq nil
-                                        (list
-                                         (when todo
-                                           (etaf-org-widgets--status-pill
-                                            env todo
-                                            (if (eq (plist-get row :todo-state) 'done) 'success 'warning)))
-                                         (when pri
-                                           (etaf-org-widgets--status-pill
-                                            env (format "#%s" pri)
-                                            (cond ((equal pri "A") 'danger)
-                                                  ((equal pri "B") 'warning)
-                                                  (t 'neutral))))
-                                         (etaf-node 'box '(:flex-basis (ch 0) :flex-grow 1 :wrap-mode word)
-                                                    (list (etaf-org--leaf-button
-                                                           env (or (plist-get row :title) "")
-                                                           (lambda () (etaf-org-widgets--jump-query-row session row))
-                                                           :role 'link :color (etaf-org--env-color env :link)
-                                                           :help "跳到该节")))
-                                         (when dl
-                                           (etaf-node 'text (list :color (if (plist-get row :overdue)
-                                                                             (etaf-org-accent env 'danger)
-                                                                           muted))
-                                                      (list dl)))
-                                         (when tags
-                                           (etaf-node 'text (list :color faint)
-                                                      (list (concat ":" (string-join tags ":") ":"))))))))))))))))))
+                    (let ((ordered (if (eq mode 'timeline)
+                                       (sort (copy-sequence rows)
+                                             (lambda (a b)
+                                               (string< (or (plist-get a :deadline)
+                                                            (plist-get a :scheduled) "9999")
+                                                        (or (plist-get b :deadline)
+                                                            (plist-get b :scheduled) "9999"))))
+                                     rows)))
+                      (etaf-node
+                       'column (list :width 'stretch :item-gap '(lh 0))
+                       (append
+                        (list
+                         (etaf-node 'flex (list :width 'stretch :align-items 'center :padding-bottom '(lh 1))
+                                    (list (etaf-node 'text (list :font-weight 'bold) (list title))
+                                          (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
+                                          (etaf-node 'text (list :color muted) (list (format "共 %d 条" (length ordered)))))))
+                        (cl-loop for r in ordered for idx from 0
+                                 collect (etaf-org-widgets--query-row-view env session r idx mode))))))))))))
 
 (etaf-org--define-shipped 'kanban
   :name "kanban"
@@ -1391,29 +1489,54 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                            (delq nil
                                                  (list
                                                   (etaf-node 'text (list :color accent)
-                                                             (list (make-string filled ?█)))
+                                                             (list (make-string filled ?━)))
                                                   (when (> empty 0)
                                                     (etaf-node 'text (list :color faint)
-                                                               (list (make-string empty ?░)))))))
+                                                               (list (make-string empty ?─)))))))
                                 (etaf-node 'text (list :font-weight 'bold)
                                            (list (format "%d:%02d (%d%%)" (/ mins 60) (% mins 60) pct)))))))
                           items))))))))
+
+(defun etaf-org-widgets--transclude-sections (sections leg)
+  "Render nested transcluded SECTIONS in LEG as compact heading + body views."
+  (let ((out nil))
+    (dolist (sec sections)
+      (let* ((title (etaf-org-section-title-plain sec))
+             (lvl (max 1 (etaf-org-section-level sec)))
+             (body (etaf-org--block-views (etaf-org-section-body sec) leg))
+             (kids (etaf-org-widgets--transclude-sections
+                    (etaf-org-section-children sec) leg)))
+        (push (etaf-node
+               'column (list :width 'stretch :item-gap '(lh 1))
+               (append
+                (list (etaf-node 'text
+                                 (list :color (etaf-org--env-color leg :heading)
+                                       :font-weight 'bold)
+                                 (list (concat (make-string (min 4 lvl) ?·) " " title))))
+                body kids))
+              out)))
+    (nreverse out)))
 
 (etaf-org--define-shipped 'transclude
   :name "transclude"
   :summary "L1 只读活嵌入另一篇 Org 文档的指定章节"
   :attrs '((target :type string :required t :doc "目标如 file:arch.org::#invariants")
            (only-contents :type boolean :default nil :doc "仅嵌入正文，不重复标题")
+           (minlevel :type number :integer t :min 1 :max 6 :doc "最低层级")
+           (lines :type string :doc "行号区间如 1-10")
            (title :type string :doc "覆盖标题"))
   :view (lambda (env)
           (let ((data (plist-get (etaf-org-env-block env) :asset-data))
                 (session (etaf-org-env-session env)))
             (or (etaf-org-widgets--asset-error-view env data "正在嵌入源节…")
-                (let* ((title (or (etaf-org-attr env :title) (plist-get data :title)))
+                (let* ((only-contents (etaf-org-attr env :only-contents))
+                       (title (or (etaf-org-attr env :title) (plist-get data :title)))
                        (target (plist-get data :target))
                        (blocks (plist-get data :blocks))
+                       (sections (plist-get data :sections))
                        (leg (etaf-org-env-legacy-env env))
-                       (body-views (etaf-org--block-views blocks leg))
+                       (body-views (append (etaf-org--block-views blocks leg)
+                                           (etaf-org-widgets--transclude-sections sections leg)))
                        (imp (etaf-org-accent env 'important)))
                   (etaf-node 'column
                              (list :width 'stretch :item-gap '(lh 1)
@@ -1422,17 +1545,18 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                    :padding '((lh 1) (ch 2)))
                              (delq nil
                                    (append
-                                    (list
-                                     (etaf-node 'flex (list :width 'stretch :align-items 'center :column-gap '(ch 2))
-                                                (list (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1 :min-width '(ch 12)
-                                                                            :wrap-mode 'word)
-                                                                 (list (etaf-node 'text (list :color imp :font-weight 'bold)
-                                                                                  (list (format "⇄ %s" (or title target))))))
-                                                      (etaf-node 'box (list :flex-shrink 0)
-                                                                 (list (etaf-org--leaf-button
-                                                                        env "跳转源节 ↗"
-                                                                        (lambda () (when session (etaf-org--open-target session target)))
-                                                                        :role 'link :color (etaf-org--muted env) :help target))))))
+                                    (unless only-contents
+                                      (list
+                                       (etaf-node 'flex (list :width 'stretch :align-items 'center :column-gap '(ch 2))
+                                                  (list (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1 :min-width '(ch 12)
+                                                                              :wrap-mode 'word)
+                                                                   (list (etaf-node 'text (list :color imp :font-weight 'bold)
+                                                                                    (list (format "⇄ %s" (or title target))))))
+                                                        (etaf-node 'box (list :flex-shrink 0)
+                                                                   (list (etaf-org--leaf-button
+                                                                          env "跳转源节 ↗"
+                                                                          (lambda () (when session (etaf-org--open-target session target)))
+                                                                          :role 'link :color (etaf-org--muted env) :help target)))))))
                                     body-views))))))))
 
 (etaf-org--define-shipped 'backlinks
@@ -1486,14 +1610,18 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
 (etaf-org--define-shipped 'run
   :name "run"
   :summary "L2 显式确认命令运行卡（绝不自动执行，对齐 etaf-md Runbook）"
-  :attrs '((title :type string :default "运行命令" :doc "卡片标题"))
+  :attrs '((title :type string :default "运行命令" :doc "卡片标题")
+           (cwd :type string :doc "相对工作目录"))
   :view (lambda (env)
           (let* ((title (or (etaf-org-attr env :title) "运行命令"))
+                 (cwd (etaf-org-attr env :cwd))
                  (first-src (etaf-org-widgets--first-src-block env))
                  (lang (or (and first-src (plist-get first-src :lang)) "sh"))
                  (cmd (string-trim (or (and first-src (plist-get first-src :text))
                                        (plist-get (etaf-org-env-block env) :raw-content) "")))
                  (status (etaf-org-block-state env :status))
+                 (exit-code (etaf-org-block-state env :exit))
+                 (dur (etaf-org-block-state env :duration))
                  (out (etaf-org-block-state env :output))
                  (mono (etaf-org--mono-family))
                  (muted (etaf-org--muted env))
@@ -1501,6 +1629,7 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                  (bad-fg (etaf-org-accent env 'danger)))
             (etaf-node
              'column (list :width 'stretch :item-gap '(lh 0)
+                           :translate 'no
                            :border (etaf-org--hairline env)
                            :background-color (etaf-org-surface env 'raised))
              (delq nil
@@ -1514,18 +1643,26 @@ Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add'."
                                             :wrap-mode 'word)
                                  (list (etaf-node 'text (list :font-weight 'bold)
                                                   (list (format "$ %s" title)))))
-                      (etaf-node 'box (list :flex-shrink 0)
-                                 (list
-                                  (cond
-                                   ((null etaf-org-allow-actions)
-                                    (etaf-node 'text (list :color muted) '("执行已禁用")))
-                                   ((eq status 'running)
-                                    (etaf-node 'text (list :color muted) '("执行中…")))
-                                   (t
-                                    (etaf-org--leaf-button
-                                     env (if out "▶ 重新运行" "▶ 运行")
-                                     (lambda () (etaf-org-assets-run-command env cmd))
-                                     :bold t :help (format "显式确认后执行：%s" cmd))))))))
+                      (etaf-node 'flex (list :flex-shrink 0 :align-items 'center :column-gap '(ch 1))
+                                 (delq nil
+                                       (list
+                                        (when (memq status '(ok error))
+                                          (etaf-org-widgets--status-pill
+                                           env
+                                           (format "exit %s%s"
+                                                   (or exit-code "?")
+                                                   (if (numberp dur) (format " · %.2fs" dur) ""))
+                                           (if (eq status 'ok) 'success 'danger)))
+                                        (cond
+                                         ((null etaf-org-allow-actions)
+                                          (etaf-node 'text (list :color muted) '("执行已禁用")))
+                                         ((eq status 'running)
+                                          (etaf-node 'text (list :color muted) '("执行中…")))
+                                         (t
+                                          (etaf-org--leaf-button
+                                           env (if out "▶ 重新运行" "▶ 运行")
+                                           (lambda () (etaf-org-assets-run-command env cmd cwd))
+                                           :bold t :help (format "显式确认后执行：%s" cmd)))))))))
                     (if (string-empty-p cmd)
                         (etaf-node 'box (list :width 'stretch :padding '((lh 1) (ch 2)))
                                    (list (etaf-node 'text (list :color muted) '("（空命令）"))))
