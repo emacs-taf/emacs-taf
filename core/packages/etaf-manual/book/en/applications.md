@@ -14,7 +14,7 @@ Opening is one transaction: the buffer is prepared as a canvas, displayed, fitte
 
 ## Opening and closing
 
-#### Function: etaf-app-open (name view &key state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
+#### Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
 
 Open VIEW as the application buffer NAME and return the buffer.
 
@@ -99,6 +99,14 @@ Return the buffer of the open application NAME, or nil.
 
 **Semantics.** An entry command that should return to an open application rather than reopen it checks this first and selects the buffer it returns.
 
+#### Function: etaf-app-id (&optional buffer-or-name)
+
+Return the application ID symbol of the open application in BUFFER-OR-NAME (default the current buffer), or nil when unbound.
+
+**Semantics.** Returns the `:app` symbol passed to `etaf-app-open` (or stored in Runtime `:meta`) so shared commands such as `etaf-ui-select-theme` can identify the active application without buffer-local conventions.
+
+**Returns.** Application ID symbol or nil.
+
 ## Application declarations and registry
 
 <!-- index: application registry; etaf-app-register -->
@@ -143,6 +151,12 @@ Return detached manifests of registered ETAF applications sorted by ID.
 **Arguments.** Optional HOST filters by `:hosts` (`buffer`, `desktop`, `panel` or `pip`); optional CATEGORY filters by `:category`.
 
 **Returns.** A list of detached manifest plists sorted alphabetically by ID.
+
+#### Hook: etaf-app-register-functions
+
+Abnormal hook run as `(FN ID MANIFEST)` whenever `etaf-app-register` registers or updates an application manifest.
+
+**Semantics.** Enables higher layers such as `etaf-ui` to provision per-application configuration (such as `<app>-theme` when `:theme` is declared) automatically without coupling core `etaf` to `etaf-ui`. Each function receives the registered ID symbol and a detached manifest copy; errors in one hook function are isolated.
 
 **Errors.** `error→ etaf-runtime-error` when HOST or CATEGORY is non-nil and unrecognized.
 

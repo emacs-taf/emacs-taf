@@ -42,11 +42,11 @@ Show controlled OPEN content on Ebox's root layer, anchored to a unique semantic
 
 <!-- index: etaf-dialog; modal panel; backdrop; fixed height -->
 
-#### Component: etaf-dialog (&key open title width height compact close-label on-close backdrop keys on-direction animated)
+#### Component: etaf-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
 
 Show a controlled modal panel using the same floating surface as Popover.
 
-**Arguments.** OPEN is a value, ref or computed. TITLE defaults to `"Dialog"`. WIDTH defaults to `(ch 48)`. HEIGHT is nil or `(lh N)` with positive N, bounding the panel to text rows within the visible window. COMPACT removes the body's vertical air so short forms stay dense. CLOSE-LABEL defaults to `"Close"`; nil omits the default footer button so the footer slot orders every action. BACKDROP defaults to t. ON-CLOSE is required. KEYS and ON-DIRECTION declare the panel Host's scoped `:keys` and `:on-direction`, never those of its backdrop. ANIMATED, when non-nil (default t), smoothly dims the modal backdrop over the shared animation clock on open.
+**Arguments.** OPEN is a value, ref or computed. TITLE defaults to `"Dialog"`. PLACEMENT is optional `center`, `right`, `left`, `top`, or `bottom` (default nil, inheriting `etaf-ui-modal-placement`). WIDTH defaults to `(ch 48)`. HEIGHT is nil or `(lh N)` with positive N, bounding the panel to text rows within the visible window. COMPACT removes the body's vertical air so short forms stay dense. CLOSE-LABEL defaults to `"Close"`; nil omits the default footer button so the footer slot orders every action. BACKDROP defaults to t. BACKDROP-BRIGHTNESS is an optional `0..1` brightness factor (default nil, inheriting `etaf-ui-modal-backdrop-brightness`). ON-CLOSE is required. KEYS and KEYMAP declare the panel Host's scoped `:keys` or static native Emacs `:keymap`, and ON-DIRECTION declares `:on-direction`. ANIMATED defaults to `'inherit` (`etaf-ui-modal-backdrop-animated`, default nil), dimming the backdrop smoothly over the shared animation clock when non-nil.
 
 **Semantics.** By default, the dialog renders in-buffer and centers itself both horizontally and vertically within the visible viewport without creating an OS child window, and it never moves the application's geometry or global focus policy. When `etaf-ui-modal-use-child-frame` is explicitly enabled and `etaf-ui-modal-host-function` is installed (for example automatically by `etaf-posframe`), centered dialogs project their card into a floating child frame on graphical displays over the uniformly dimmed parent canvas; batch and non-graphical displays always render in-buffer. The header shows TITLE and a pointer-only `x` that requests ON-CLOSE, and Escape does the same, so a modal always has a keyboard exit. With BACKDROP (the default) the backdrop dims the root canvas uniformly — including box border decorations, named faces and the surrounding buffer canvas — while keeping the covered application, text and images included, visible; covered controls and their focus targets stay blocked. A pointer press on the backdrop requests ON-CLOSE without clicking through to the background; a press inside the panel does not dismiss it. Nested modal backdrops dismiss their own topmost surface, not the covered parent. With BACKDROP nil no backdrop is painted at all and the caller owns any outside-click policy. A fixed HEIGHT needs the body rows plus five for the header, body air and footer; a too-short window clips the dialog body instead of overflowing the frame. Dialogs own no form data.
 
@@ -81,6 +81,26 @@ Boolean flag controlling whether centered `etaf-dialog` modals project through `
 **Semantics.** The default nil renders all modal dialogs inside the parent application buffer using single-pass viewport centering and incremental text updates for fast, uniform cross-platform behavior. Set this variable to non-nil when a child-frame modal host such as `etaf-posframe` is loaded to opt into floating child-frame modals on graphical displays. Batch and terminal displays always use in-buffer rendering regardless of this flag.
 
 **See also.** `etaf-ui-modal-host-function`, `etaf-dialog`.
+
+#### Variable: etaf-ui-modal-backdrop-brightness
+
+Default brightness factor (`0.0` to `1.0`, default `0.86`) applied to the modal backdrop scrim behind `etaf-dialog` and `etaf-drawer`.
+
+**Semantics.** Values below `1.0` gently dim the painted background while keeping underlying cards and text legible; `1.0` preserves full brightness while still blocking click-through.
+
+**See also.** `etaf-dialog`, `etaf-drawer`, `etaf-ui-modal-backdrop-animated`.
+
+#### Variable: etaf-ui-modal-placement
+
+Default placement symbol (`center`, `right`, `left`, `top`, or `bottom`; default `center`) used by `etaf-dialog` when `:placement` is omitted.
+
+**See also.** `etaf-dialog`, `etaf-drawer`.
+
+#### Variable: etaf-ui-modal-backdrop-animated
+
+When non-nil, fade modal backdrop brightness in over multiple timer ticks; default nil applies `etaf-ui-modal-backdrop-brightness` in one pass on open.
+
+**See also.** `etaf-ui-modal-backdrop-brightness`, `etaf-dialog`, `etaf-drawer`.
 
 ## Keyboard help
 
@@ -145,11 +165,11 @@ Show a controlled dismissible anchored notification. The caller owns its lifecyc
 
 <!-- index: etaf-drawer; side panel; modal side surface -->
 
-#### Component: etaf-drawer (&key open title placement width modal on-close)
+#### Component: etaf-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
 
-Show a controlled left or right side surface with default and footer slots.
+Show a controlled 5-way modal or non-modal surface (`right`, `left`, `top`, `bottom`, or `center`) with default and footer slots.
 
-**Arguments.** OPEN is a value, ref or computed. PLACEMENT is `left` or `right` (default `right`). WIDTH defaults to `(ch 42)` and is constrained to the root canvas. MODAL defaults to t. TITLE defaults to `"Drawer"`. ON-CLOSE is required.
+**Arguments.** OPEN is a value, ref or computed. PLACEMENT is `right` (default), `left`, `top`, `bottom`, or `center`. WIDTH defaults to `(ch 42)` on `left`/`right`, `(% 100)` on `top`/`bottom`, and `(ch 48)` on `center`. HEIGHT is nil (full height on `left`/`right`, content height on `top`/`bottom`/`center`) or `(lh N)`. COMPACT removes body vertical padding. CLOSE-LABEL is nil or an optional footer button label. MODAL defaults to t. BACKDROP-BRIGHTNESS defaults to nil (`etaf-ui-modal-backdrop-brightness`). KEYS, KEYMAP, and ON-DIRECTION scope drawer input. ANIMATED defaults to `'inherit` (`etaf-ui-modal-backdrop-animated`). TITLE defaults to `"Drawer"`. ON-CLOSE is required.
 
 **Semantics.** The drawer fills one edge of the canvas at full height, taking its width from the prop and leaving the rest of the application visible. Its focus, dismissal, return and disposal follow the Dialog contract: modal mode adds the backdrop and traps the keyboard scope, non-modal mode leaves the surrounding surface interactive while Escape still requests ON-CLOSE. Form data and the drawer's content remain caller-owned.
 

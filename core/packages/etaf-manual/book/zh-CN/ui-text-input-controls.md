@@ -16,11 +16,11 @@
 
 <!-- index: etaf-text-input; outlined field; text area; placeholder -->
 
-#### Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keys hide-label ref)
+#### Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus on-blur completion-functions keys hide-label ref)
 
 在应用布局内直接编辑文本。
 
-**参数。** VALUE 是受控字符串，或 BIND 一个替代 VALUE 与 ON-CHANGE 的可写 ref。LABEL 是说明与可访问名，默认 `"Text"`；HIDE-LABEL 为网格表单省略说明。PLACEHOLDER（默认 `""`）在值为空时显示，永不成为内容。ROWS（默认 1）设置最少可见行数，因此一个组件同时覆盖单行输入与文本区；字段随更长的值增长。WIDTH 是 Ebox 长度，默认 `stretch`。VARIANT 是 `outlined`（默认）或 `plain`。DISABLED 与 READ-ONLY 移除编辑；READ-ONLY 仍可聚焦。SUBMIT-ON-RETURN 覆盖单行的默认值。ON-SUBMIT 与 ON-CANCEL 接收会话文本；ON-FOCUS 在会话开始时运行一次。COMPLETION-FUNCTIONS 为会话配置 CAPF，KEYS 增加 `(KEY COMMAND [LABEL])` 字段局部绑定。REF 命名字段 Host。
+**参数。** VALUE 是受控字符串，或 BIND 一个替代 VALUE 与 ON-CHANGE 的可写 ref。LABEL 是说明与可访问名，默认 `"Text"`；HIDE-LABEL 为网格表单省略说明。PLACEHOLDER（默认 `""`）在值为空时显示，永不成为内容。ROWS（默认 1）设置最少可见行数，因此一个组件同时覆盖单行输入与文本区；字段随更长的值增长。WIDTH 是 Ebox 长度，默认 `stretch`。VARIANT 是 `outlined`（默认）或 `plain`。DISABLED 与 READ-ONLY 移除编辑；READ-ONLY 仍可聚焦。SUBMIT-ON-RETURN 覆盖单行的默认值。ON-SUBMIT 与 ON-CANCEL 接收会话文本；ON-FOCUS 在会话开始时运行一次；ON-BLUR 在编辑通过 blur（Escape、TAB、点击外部或切换缓冲区）离开时接收当前文本，卸载时不运行。COMPLETION-FUNCTIONS 为会话配置 CAPF，KEYS 增加 `(KEY COMMAND [LABEL])` 字段局部绑定。REF 命名字段 Host。
 
 **语义。** `outlined` 画出带细边框的面板，编辑时边框转为强调色，且不移动任何格子；`plain` 只画文本，用于已经在有样式表面里的输入框。值为空时占位绘制在光标之后，所以键入会替换它。激活经 `etaf-text-input-begin` 开始会话；在字段上按压或点击会开始，在外部按压会离开并保留文本。原生编辑只作用于值本身：不打开 minibuffer，编辑期间其他发布照常进行。单行字段按 Return 提交，多行字段则插入换行。
 

@@ -20,7 +20,7 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 1. 作用域链在 point 位于聚焦 Host 或其子树内时从聚焦 Host 开始；否则从 point 处的 Host 开始。指针事件（例如在 `:keys` 里绑定的滚轮或点击）改从指针下的 Host 开始。最内层可见模态作用域不包含该 Host 时，链改从模态 Host 开始。
 2. 从最近到最远搜索该 Host 及其祖先的 `:keys` 条目，遇到第一个 `:focus-scope modal` Host 后停止，因此打开的对话框外面的键不可达。禁用的 Host 不贡献任何东西。第一个匹配的条目获胜，只有一个例外：带按下处理器的最近可用 Host 比找到 RET 条目的 Host 更近时，RET 激活这个 Host。这样根上的 RET 条目可以作用于应用自己的选中项，又不会从聚焦的按钮手里抢走 RET。
-3. 没有 Host 条目时框架键生效：`M-g` 进入[区域选择](region-navigation.md#选择区域)，Escape 关闭最近的 `:on-dismiss` Host，方向键运行 `etaf-direction`，Tab 与 S-Tab 移动一个焦点停靠点，`?` 打开 `etaf-help`，Home/End 到达组或作用域的首末。
+3. 没有 Host 条目时框架键生效：Tab 与 S-Tab 循环[切换工作区面板](region-navigation.md#切换面板)或移动焦点停靠点，Escape 关闭最近的 `:on-dismiss` Host，方向键运行 `etaf-direction`，`?` 打开 `etaf-help`，Home/End 到达组或作用域的首末。
 4. 仍未绑定的键落回 buffer 的其他 keymap。原生输入会话编辑期间所有键都落回，让会话自己的编辑命令获胜。
 
 因此 Host 键会遮蔽 buffer 对同一个键的绑定，打开的模态作用域还会吞掉未绑定的打印键，不让它们到达它背后的应用。序列前缀是共享的：Host 可以绑定 `C-c C-u`，同时 buffer 的模式表保留 `C-c C-k`；而同一个 Runtime 里一个键不能既运行命令又开启序列。
@@ -83,39 +83,51 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **示例。** `(etaf-direction 'down runtime)`
 
-**参见。** `:on-direction`、`etaf-set-direction-scheme`、`etaf-drag-step`。
+**参见。** `:on-direction`、`etaf-direction-scheme`、`etaf-drag-step`。
 
 #### Variable: etaf-direction-scheme
 
 键层的方向方案：`arrows`（默认）或 `vim`。
 
-**语义。** `arrows` 下物理方向键运行 `etaf-direction`，`h`、`j`、`k`、`l` 仍是普通应用键。`vim` 下这四个字母在导航状态按 `etaf-key-vim-conflict-policy` 与 `etaf-key-direction-scheme-overrides` 分发为方向键。修改该选项会立即重编译所有已挂载 Runtime 的键表。
+**语义。** `arrows` 下物理方向键运行 `etaf-direction`，`h`、`j`、`k`、`l` 仍是普通应用键。`vim` 下这四个字母在导航状态作为低于应用与面板显式绑定的方向回退键。修改该选项会立即刷新已挂载 Runtime。
 
 **返回。** 不适用；变量保存当前方案符号。
 
-**参见。** `etaf-set-direction-scheme`、`etaf-key-vim-conflict-policy`、`etaf-key-direction-scheme-overrides`、`etaf-direction`。
+**参见。** `etaf-direction`、`:on-direction`。
 
-#### Variable: etaf-key-region-select
+#### Macro: etaf-define-keymap (name &rest body)
 
-进入 ETAF 区域选择的按键序列，nil 表示关闭（默认 `"M-g"`）。
+定义带单一真源帮助元数据的静态原生 Emacs keymap NAME。
 
-**语义。** 修改该选项会同步调整框架保留的区域选择入口键，并立即重编译活动 Runtime 键表；设为 nil 可保留 Emacs 原生 `M-g` 前缀。
+**参数。** 开头的 `:parent`、`:group` 与 `:doc` 关键字配置继承关系与 `etaf-help` 分组标题；其余 `(KEY COMMAND [LABEL])` 条目直接把具名交互命令绑定到 NAME 上。
 
-**参见。** `etaf-region-select`、`etaf-key-help-open`。
+**语义。** 生成标准原生 Emacs keymap，兼容 `C-h k` 与 `keymap-set`，同时记录编写顺序与可读标签供 `etaf-help` 与 `etaf-palette` 反射展示。
+
+**返回。** NAME。
+
+**参见。** `etaf-base-map`、`:keymap`、`etaf-help`。
+
+#### Variable: etaf-base-map
+
+ETAF 工作区 buffer 继承的最低优先级基础键表，不向应用或面板键表预占任何字母与数字。
+
+**语义。** 在模态、面板与应用键表之下提供框架级基础导航默认绑定（`Tab` / `S-Tab` 切换面板、方向键、`RET`、`Esc`、`?`、`:`、`M-f`、`C-c v`），保证应用可自由绑定任意打印键。
+
+**参见。** `etaf-define-keymap`、`:keymap`。
 
 #### Variable: etaf-key-help-open
 
 打开只读 buffer 内 `etaf-help` 的按键序列，nil 表示关闭（默认 `"?"`）。
 
-**语义。** 修改该选项会同步调整框架保留的帮助入口键，并立即重编译活动 Runtime 键表。
+**语义。** 修改该选项会同步调整框架保留的帮助入口键，并立即更新活动 Runtime 键表。
 
-**参见。** `etaf-help`、`etaf-key-region-select`。
+**参见。** `etaf-help`、`etaf-base-map`。
 
 #### Variable: etaf-key-standard-actions
 
 将标准语义动作槽位关键字（`:refresh`、`:theme`、`:search`、`:close`、`:palette`、`:actions`）映射到默认按键序列（或 nil 解绑）的关联表。
 
-**语义。** 应用可在 Host `:keys` 中直接声明语义槽位（例如 `(:refresh my-refresh "刷新")`），而不必各自硬编码键位。默认将 `:refresh` 映射到 `"g"`、`:theme` 映射到 `"T"`、`:search` 映射到 `"/"`、`:close` 映射到 `"q"`、`:palette` 映射到 `":"`、`:actions` 映射到 `"."`，省略标签时自动补齐中文标签。修改此选项会立即重编译已挂载 Runtime 键表；设为 nil 解绑后命令仍可通过 `etaf-palette` 调用。
+**语义。** 应用可在 Host `:keys` 中直接声明语义槽位（例如 `(:refresh my-refresh "刷新")`），而不必各自硬编码键位。默认将 `:refresh` 映射到 `"g"`、`:theme` 映射到 `"T"`、`:search` 映射到 `"/"`、`:close` 映射到 `"q"`、`:palette` 映射到 `":"`、`:actions` 映射到 `"."`，省略标签时自动补齐中文标签。修改此选项会立即更新已挂载 Runtime 键表；设为 nil 解绑后命令仍可通过 `etaf-palette` 调用。
 
 **参见。** `etaf-key-app-overrides`、`etaf-palette`、`:keys`。
 
@@ -127,22 +139,6 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **参见。** `etaf-key-standard-actions`、`etaf-palette`、`:keys`。
 
-#### Variable: etaf-key-direction-scheme-overrides
-
-按应用覆盖 `etaf-direction-scheme` 的 `(APP-ID . SCHEME)` 关联表。
-
-**语义。** APP-ID 对应 Runtime `:meta` 中声明的 `:app` 符号，SCHEME 为 `arrows` 或 `vim`，允许全局开启 `vim` 时为特定应用保留方向键（或反向覆盖）。
-
-**参见。** `etaf-direction-scheme`、`etaf-key-vim-conflict-policy`。
-
-#### Variable: etaf-key-vim-conflict-policy
-
-`vim` 方向字母与应用 `:keys` 或区域提示键冲突时的处理策略。
-
-**语义。** 支持 `app-wins`（默认：冲突字母留给应用并在帮助中注明，不冲突字母仍作 Vim 方向）、`fallback-arrows`（冲突的 Runtime 自动退回方向键）、`vim-wins`（Vim 方向优先于冲突应用键）或 `strict`（存在冲突时 `etaf-set-direction-scheme` 拒绝切换）。挂载应用绝不会因为开启 `vim` 而崩溃。
-
-**参见。** `etaf-direction-scheme`、`etaf-set-direction-scheme`。
-
 #### Variable: etaf-key-control-directions
 
 应用未绑定 `C-n`、`C-p`、`C-b`、`C-f` 时是否统一走 `etaf-direction`（默认 `t`）。
@@ -150,14 +146,6 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 **语义。** 让 Emacs 原生移动键在 `:focus-scope local` / `modal` 内外保持一致语义，同时仍允许 Host `:keys` 覆盖。
 
 **参见。** `etaf-direction`、`:on-direction`。
-
-#### Variable: etaf-key-boundary-policy
-
-方向焦点移动触及区域边缘时的策略：`release`（默认）或 `hold`。
-
-**语义。** `release` 自动跨入邻接区域；`hold` 停留在当前区域内，需用 `etaf-region-select`（`M-g`）主动跨区。
-
-**参见。** `etaf-direction`、`etaf-region-select`。
 
 #### Variable: etaf-key-edit-submit
 
@@ -183,101 +171,31 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **参见。** `etaf-palette`。
 
-#### Variable: etaf-key-cue-mode
+#### Function: etaf-action-menu (title actions &optional runtime target-ref)
 
-渐进式动态按键视觉提示的显示策略：`hold`（默认）、`contextual`、`flash`、`always` 或 `off`。
+以标题 TITLE 与动作列表 ACTIONS（`(KEY LABEL COMMAND [:danger BOOL])` 条目）打开紧凑的单键助记动作条。
 
-**语义。** `hold` 模式下，画面常态只保留极轻的第 1 层大区角标，区域内部不常驻 `1..9` 数字槽与底部大提示条；按住大区直达键时以零侵入浮层显示该区 `1..9` 与控件键帽，松手后（或执行下一个动作时）自动清空浮层，同时保持大区焦点与全部 `1..9` 快捷键持续可用。`contextual` 模式下，非活动大区保持安静低对比角标，状态切换时活动大区以高亮脉冲持续 `etaf-key-cue-flash-duration` 秒后落回安静活动态；`flash` 模式下仅在切换后显示 `etaf-key-cue-flash-hold` 秒随后隐藏；`always` 模式下活动提示持续高亮；`off` 模式下隐藏提示文本同时保持所有绑定生效。
+**参数。** TITLE 是标题字符串；ACTIONS 为 `(KEY LABEL COMMAND ...)` 列表，其中 KEY 为单字符助记键字符串、LABEL 为显示文本、COMMAND 为零参函数、可选 `:danger t` 标记危险操作。RUNTIME 默认为活动或当前 buffer 的 Runtime；TARGET-REF 可选记录持有该动作条的 Host 引用。
 
-**参见。** `etaf-key-cue-hold-initial`、`etaf-key-cue-hold-repeat`、`etaf-key-cue-flash-duration`、`etaf-key-cue-flash-hold`、`etaf-key-cues-snapshot`。
+**语义。** 显示紧凑动作条并挂载瞬态键表，按对应助记键立即执行并关闭，按 Escape 干净收起且不打扰外层模态框。
 
-#### Variable: etaf-key-cue-hold-initial
-
-`hold` 模式下按下大区直达键后的初始窥视时长秒数（默认 `0.45`），用于衔接系统初次连发延迟。
-
-#### Variable: etaf-key-cue-hold-repeat
-
-`hold` 模式下长按连发期间每次续期的松手判定秒数（默认 `0.15`）；松手停止连发后经该时长自动收起浮层，同时保持焦点与所有快捷键可用。
-
-#### Variable: etaf-key-cue-flash-duration
-
-`contextual` 模式下，大区跳转或第三层状态切换后角标高亮脉冲的持续秒数（默认 `0.5`）。
-
-**语义。** 每次大区切换、第三层开关或调用 `etaf-key-cues-flash` 都会刷新计时；仅当界面订阅了 `etaf-key-cues-ref` 时才创建定时器，静态界面零定时器开销。
-
-**参见。** `etaf-key-cue-mode`、`etaf-key-cues-flash`。
-
-#### Variable: etaf-key-cue-flash-hold
-
-`etaf-key-cue-mode` 为 `flash` 时，状态切换后角标保持可见的秒数（默认 `1.2`）。
-
-**语义。** 超时后角标隐藏，直到下一次大区切换、第三层变动或调用 `etaf-key-cues-flash`。
-
-**参见。** `etaf-key-cue-mode`、`etaf-key-cue-flash-duration`。
-
-#### Variable: etaf-key-region-direct
-
-是否允许声明了 `:direct t` 与单字符 `:key` 的区域在导航态单键直达而无需先按 `M-g`（默认 `t`）。
-
-**语义。** 非 nil 时，在非文本编辑态按该字母直接跳入对应区域的有效入口；若内层 Host 的 `:keys` 绑定了同一字母，局部键优先。设为 nil 则统一通过 `etaf-region-select`（`M-g`）选区。
-
-**参见。** `etaf-region-focus`、`etaf-region-select`、`:region`。
-
-#### Variable: etaf-key-number-reuse
-
-是否让数字键 `1` 到 `9` 动态复用给当前活动区域内视口可见的 `:number-item` 或第三层条目动作（默认 `t`）。
-
-**语义。** 非 nil 时，不同区域按各自的 `:number-mode`（`activate`、`select-actions` 或 `focus`）复用 `1` 到 `9`，且随滚动视口自动重绑；若 Host 显式用 `:keys` 绑定了数字键，局部绑定仍优先。
-
-**参见。** `:number-item`、`:item-actions`、`etaf-item-actions-open`。
-
-#### Function: etaf-key-cues-snapshot (&optional runtime)
-
-返回已挂载 RUNTIME 当前动态视觉提示状态的只读快照 plist。
-
-**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
-
-**语义。** 同步编译后的按键表并返回包含 `:mode`、`:visible-p`、`:flashing-p`、`:key-state`、`:active-region`、`:modal-p`、`:layer3-target`、`:layer3-actions`、`:regions`、`:numbers`（视口相对 `1..9` 列表）与 `:controls` 的快照。
-
-**返回。** plist。
+**返回。** 打开成功返回非 nil，ACTIONS 为空返回 nil。
 
 **错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
 
-**示例。** `(plist-get (etaf-key-cues-snapshot runtime) :active-region)`
+**参见。** `etaf-action-menu-close`、`etaf-item-actions-open`。
 
-**参见。** `etaf-key-cues-ref`、`etaf-key-cues-flash`。
+#### Function: etaf-action-menu-close (&optional runtime)
 
-#### Function: etaf-key-cues-ref (&optional runtime)
-
-返回推送 RUNTIME 动态提示快照的只读响应式 ref。
+关闭 RUNTIME 上当前活动的 `etaf-action-menu`。
 
 **参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
-**语义。** 调用后标记该 Runtime 的提示流已订阅，焦点、滚动、大区与第三层变化时自动发布新快照；未调用的静态视图零定时器和零响应式开销。
-
-**返回。** 值为快照 plist 的响应式 ref。
+**返回。** 关闭了活动动作条返回非 nil，否则返回 nil。
 
 **错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
 
-**示例。** `(etaf-value (etaf-key-cues-ref runtime))`
-
-**参见。** `etaf-key-cues-snapshot`、`etaf-ui-cue-state`。
-
-#### Function: etaf-key-cues-flash (&optional runtime)
-
-在已挂载 RUNTIME 上手动触发一次动态视觉提示脉冲。
-
-**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
-
-**语义。** 交互命令，按 `etaf-key-cue-mode`、`etaf-key-cue-flash-duration` 与 `etaf-key-cue-flash-hold` 刷新高亮脉冲；`etaf-key-cue-mode` 为 `off` 时不做任何操作。
-
-**返回。** nil。
-
-**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
-
-**示例。** `(etaf-key-cues-flash runtime)`
-
-**参见。** `etaf-key-cue-mode`、`etaf-key-cues-snapshot`。
+**参见。** `etaf-action-menu`。
 
 #### Function: etaf-item-actions-open (host-ref &optional runtime)
 
@@ -297,7 +215,7 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
-**语义。** 从当前焦点（或光标）向外沿活动键盘作用域链查找首个声明 `:item-actions` 的 Host，并委托给 `etaf-item-actions-open`。作为交互命令默认绑定在 `etaf-key-item-actions-open`（`"."`）。
+**语义。** 从当前焦点（或光标）向外沿活动键盘作用域链查找首个声明 `:item-actions` 的 Host，并委托给 `etaf-item-actions-open`。作为交互命令默认绑定在 `:actions` 标准槽位（默认 `"."`）。
 
 **返回。** 展开动作条的 Host 引用；无可用动作时返回 nil。
 
@@ -339,21 +257,21 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **参见。** `etaf-item-actions-open`、`etaf-action-strip`。
 
-#### Function: etaf-item-actions-trigger (digit &optional runtime)
+#### Function: etaf-item-actions-trigger (key-or-digit &optional runtime)
 
-触发 RUNTIME 当前展开的第三层条目动作条里第 DIGIT（从 1 开始）个动作。
+在 RUNTIME 当前展开的动作条里触发 KEY-OR-DIGIT 对应的动作。
 
-**参数。** DIGIT 为 1 到 9 的整数。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+**参数。** KEY-OR-DIGIT 为单键助记字符（如 `"x"`）或从 1 开始的整数序号。RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
-**语义。** 查找当前第三层目标的第 DIGIT 项动作，收起第三层，并在 batch 之外执行对应命令。
+**语义。** 查找当前活动动作条的匹配条目，关闭动作条并在 batch 之外执行对应命令。
 
 **返回。** 找到并执行了动作返回非 nil，否则返回 nil。
 
 **错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
 
-**示例。** `(etaf-item-actions-trigger 1 runtime)`
+**示例。** `(etaf-item-actions-trigger "x" runtime)`
 
-**参见。** `etaf-item-actions-open`、`etaf-item-actions-close`。
+**参见。** `etaf-action-menu`、`etaf-item-actions-open`、`etaf-item-actions-close`。
 
 #### Variable: etaf-key-quick-jump
 
@@ -383,12 +301,6 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **语义。** 作为非保留兜底绑定，优先级低于 Host `:keys` 与扩展键层。
 
-#### Variable: etaf-key-item-actions-open
-
-在当前聚焦 Host 展开第 3 层 `:item-actions` 动作条的按键序列（默认 `"."`，设为 nil 关闭）。
-
-**语义。** 作为非保留兜底绑定，优先级低于 Host `:keys` 与扩展键层；对应命令为 `etaf-item-actions-open-current`。
-
 #### Variable: etaf-key-focus-echo
 
 非 nil（默认 `t`）时，键盘焦点移到带有字符串 `:help-echo` 的 Host 上会在回显区静默提示说明文字，不写入 `*Messages*`。
@@ -405,11 +317,11 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **参见。** `etaf-key-auto-ascii-on-navigation`。
 
-#### Function: etaf-quick-jump (&optional region-only runtime)
+#### Function: etaf-quick-jump (&optional pane-only runtime)
 
 在已挂载 RUNTIME 的当前模态作用域内，为所有可见可交互 Host 叠绘无前缀冲突的快捷跳转标签。
 
-**参数。** REGION-ONLY（交互前缀参数 `C-u`）非 nil 且存在活动区域时仅标注当前区内的元素。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+**参数。** PANE-ONLY（交互前缀参数 `C-u`）非 nil 且存在活动面板时仅标注当前面板内的元素。RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
 **语义。** 生成无前缀冲突的主键行编码，用 `:ui-cue-flash-*` Theme token 绘制浮动角标并挂接瞬态键表，输入标签字母直达并激活目标，Backspace 退格，Escape 取消清理。
 
@@ -542,22 +454,6 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 **示例。** `(etaf-runtime-set-dismiss-handler runtime #'close-panel)`
 
 **参见。** `:on-dismiss`、`etaf-transient-begin`。
-
-#### Function: etaf-set-direction-scheme (scheme &optional runtime)
-
-在冲突检查之后选择方向 SCHEME：`arrows` 或 `vim`。
-
-**参数。** SCHEME 是 `arrows` 或 `vim`。RUNTIME 把冲突检查限制在一个已挂载 Runtime；nil 检查每个已挂载 Runtime。
-
-**语义。** 切到 `vim` 前会确认被检查的 Runtime 里没有 Host `:keys` 条目或区域提示字符使用 `h`、`j`、`k`、`l`，因为这些绑定会变得不可达或歧义。冲突会一起报告，旧方案保持生效，因此不会出现只应用了一半的切换。`arrows` 从不冲突；切回去立刻把字母还给应用。
-
-**返回。** SCHEME。
-
-**错误。** `vim` 冲突时 `error→ user-error` 列出冲突的绑定与提示；其他方案报 `error→ etaf-event-error`，消息 `"Unknown direction scheme %S"`；显式 RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
-
-**示例。** `(etaf-set-direction-scheme 'vim runtime)`
-
-**参见。** `etaf-direction-scheme`、`:on-direction`。
 
 ## 用 Escape 关闭
 
@@ -701,4 +597,4 @@ Ebox 让库作者创建原生 keymap，其交互形态与 ETAF 把 Host 回调�
 
 <!-- index: 键盘错误; 键校验 -->
 
-键盘问题按发现时机分开。格式错误或冲突的 `:keys` 值、绑定保留键、以打印键开头的序列都在 Host 提交时报 `error→ etaf-renderer-error`，消息点名条目。非函数的 `:on-direction` 在提交时失败；非法返回值在方向运行时失败，报 `error→ etaf-event-error`。`etaf-direction` 用 `etaf-event-error` 拒绝未知方向，`etaf-set-direction-scheme` 拒绝未知方案；Vim 冲突则是 `user-error`，列出每个冲突并保持旧方案生效，因此应用解决命名期间键盘仍然可用。`etaf-palette` 没有可达候选时是 `user-error`，而解析不到任何东西的键根本不是错误：它落回 buffer 的键表，挂载画布因此能与用户的编辑命令共存。
+键盘问题按发现时机分开。格式错误或冲突的 `:keys` 值、绑定保留键、以打印键开头的序列都在 Host 提交时报 `error→ etaf-renderer-error`，消息点名条目。非函数的 `:on-direction` 在提交时失败；非法返回值在方向运行时失败，报 `error→ etaf-event-error`。`etaf-direction` 用 `etaf-event-error` 拒绝未知方向。`etaf-palette` 没有可达候选时是 `user-error`，而解析不到任何东西的键根本不是错误：它落回 buffer 的键表，挂载画布因此能与用户的编辑命令共存。

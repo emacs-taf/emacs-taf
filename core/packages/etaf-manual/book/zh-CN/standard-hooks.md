@@ -20,6 +20,7 @@
 | [`etaf-runtime-meta-change-functions`](runtime.md#hook-etaf-runtime-meta-change-functions) | 已挂载 Runtime 的解析后元数据快照经由 `etaf-runtime-set-meta` 或响应式元数据来源发生变化时。 | Runtime 与独立的元数据 plist | 单个函数的错误被隔离。 |
 | [`etaf-runtime-focus-change-functions`](runtime.md#hook-etaf-runtime-focus-change-functions) | 已挂载 Runtime 内的逻辑 Host 焦点发生变化时。 | Runtime、前一个 Host ID（或 nil）与新 Host ID（或 nil） | 单个函数的错误被隔离。 |
 | [`etaf-activity-change-functions`](applications.md#hook-etaf-activity-change-functions) | 跨应用实时活动被发布、更新或移除时。 | EVENT（`publish` 或 `remove`）、活动 ID 与独立活动 plist（或 nil） | 单个函数的错误被隔离。 |
+| [`etaf-app-register-functions`](applications.md#hook-etaf-app-register-functions) | `etaf-app-register` 注册或更新应用清单时。 | 应用 ID 符号与独立清单 plist | 单个函数的错误被隔离。 |
 | [`etaf-notify-functions`](applications.md#hook-etaf-notify-functions) | `etaf-notify` 记录一条新通知或分组聚合通知时。 | 独立通知 plist | 单个函数的错误被隔离。 |
 | [`etaf-overlay-sync-functions`](applications.md#hook-etaf-overlay-sync-functions) | 全屏或悬浮画中画视口几何变化完成后。 | 无参数 | 单个函数的错误被隔离。 |
 | [`etaf-key-navigation-enter-hook`](keyboard.md#hook-etaf-key-navigation-enter-hook) | 键盘状态切换回 `navigation` 时（例如退出文本输入或原始按键直通）。 | Runtime | 单个函数的错误被隔离。 |

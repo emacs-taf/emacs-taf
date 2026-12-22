@@ -20,7 +20,7 @@ When a key is pressed in a Runtime buffer, the layer resolves it in a fixed orde
 
 1. The scope chain starts at the focused Host while point lies inside the focused Host or its subtree; otherwise it starts at the Host at point. A pointer event, such as a wheel turn or a click bound in `:keys`, starts at the Host under the pointer instead. When the innermost visible modal scope does not contain that Host, the chain starts at the modal Host instead.
 2. The Host and its ancestors are searched from nearest to farthest for a matching `:keys` entry, stopping after the first `:focus-scope modal` Host, so keys outside an open dialog are unreachable. Disabled Hosts contribute nothing. The first matching entry wins, with one exception: RET activates the nearest enabled Host with a press handler when that Host is nearer than the Host whose RET entry was found, so a root RET entry acts on the application's own selection without stealing RET from a focused button.
-3. Without a Host entry the framework keys apply: `M-g` enters [region selection](region-navigation.md#selecting-a-region), Escape dismisses the nearest `:on-dismiss` Host, the direction keys run `etaf-direction`, Tab and S-Tab move one focus stop, `?` opens `etaf-help`, and Home/End reach group or scope edges.
+3. Without a Host entry the framework keys apply: Tab and S-Tab cycle [workspace panes](region-navigation.md#cycling-panes) or focus stops, Escape dismisses the nearest `:on-dismiss` Host, the direction keys run `etaf-direction`, `?` opens `etaf-help`, and Home/End reach group or scope edges.
 4. Anything still unbound falls through to the buffer's other keymaps. While a native input session is editing, every key falls through so the session's own editing commands win.
 
 A Host key therefore shadows the buffer's binding of the same key, and an open modal scope also swallows unbound printing keys instead of letting them reach the application behind it. Sequence prefixes are shared: a Host may bind `C-c C-u` while the buffer's mode map keeps `C-c C-k`, and one key cannot both run a command and start a sequence anywhere in the same Runtime.
@@ -83,39 +83,51 @@ Move DIRECTION in mounted RUNTIME and return the focused Host reference.
 
 **Example.** `(etaf-direction 'down runtime)`
 
-**See also.** `:on-direction`, `etaf-set-direction-scheme`, `etaf-drag-step`.
+**See also.** `:on-direction`, `etaf-direction-scheme`, `etaf-drag-step`.
 
 #### Variable: etaf-direction-scheme
 
 Direction scheme of the key layer: `arrows` (default) or `vim`.
 
-**Semantics.** Under `arrows` the physical arrow keys run `etaf-direction` and `h`, `j`, `k` and `l` remain ordinary application keys. Under `vim` those four letters additionally dispatch as direction keys in navigation state according to `etaf-key-vim-conflict-policy` and `etaf-key-direction-scheme-overrides`. Customizing the option immediately recompiles keymaps across mounted Runtimes.
+**Semantics.** Under `arrows` the physical arrow keys run `etaf-direction` and `h`, `j`, `k` and `l` remain ordinary application keys. Under `vim` those four letters additionally act as directional fallbacks below explicit application and pane bindings in navigation state. Customizing the option immediately updates mounted Runtimes.
 
 **Returns.** Not applicable; the variable holds the current scheme symbol.
 
-**See also.** `etaf-set-direction-scheme`, `etaf-key-vim-conflict-policy`, `etaf-key-direction-scheme-overrides`, `etaf-direction`.
+**See also.** `etaf-direction`, `:on-direction`.
 
-#### Variable: etaf-key-region-select
+#### Macro: etaf-define-keymap (name &rest body)
 
-Key sequence entering ETAF region selection, or nil to disable (default `"M-g"`).
+Define static native Emacs keymap NAME with single-source help metadata.
 
-**Semantics.** Reconfiguring this user option moves the framework-reserved region-selector entry key and immediately recompiles active Runtime keymaps. Set to nil when you prefer to leave Emacs's stock `M-g` prefix untouched.
+**Arguments.** Leading `:parent`, `:group` and `:doc` keywords configure inheritance and the section heading shown in `etaf-help`; remaining `(KEY COMMAND [LABEL])` forms bind named interactive commands directly on NAME.
 
-**See also.** `etaf-region-select`, `etaf-key-help-open`.
+**Semantics.** Produces a standard native Emacs keymap compatible with `C-h k` and `keymap-set` while recording authoring order and readable labels for `etaf-help` and `etaf-palette`.
+
+**Returns.** NAME.
+
+**See also.** `etaf-base-map`, `:keymap`, `etaf-help`.
+
+#### Variable: etaf-base-map
+
+Lowest-priority base keymap inherited by ETAF workspace buffers. Reserves zero letters or digits against application or pane keymaps.
+
+**Semantics.** Supplies framework-level navigation defaults (`Tab` / `S-Tab` pane cycling, arrows, `RET`, `Esc`, `?`, `:`, `M-f`, `C-c v`) below modal, pane, and application keymaps so applications remain free to bind any printing key.
+
+**See also.** `etaf-define-keymap`, `:keymap`.
 
 #### Variable: etaf-key-help-open
 
 Key sequence opening read-only in-buffer `etaf-help`, or nil to disable (default `"?"`).
 
-**Semantics.** Reconfiguring this user option moves the framework-reserved help entry key and immediately recompiles active Runtime keymaps.
+**Semantics.** Reconfiguring this user option moves the framework-reserved help entry key and immediately updates active Runtime keymaps.
 
-**See also.** `etaf-help`, `etaf-key-region-select`.
+**See also.** `etaf-help`, `etaf-base-map`.
 
 #### Variable: etaf-key-standard-actions
 
 Alist mapping standard semantic action slot keywords (`:refresh`, `:theme`, `:search`, `:close`, `:palette`, `:actions`) to default key sequences, or nil to leave a slot unbound.
 
-**Semantics.** Applications may declare semantic slots such as `(:refresh my-refresh "Refresh")` inside Host `:keys` instead of hardcoding disparate key strings. Defaults bind `:refresh` to `"g"`, `:theme` to `"T"`, `:search` to `"/"`, `:close` to `"q"`, `:palette` to `":"`, and `:actions` to `"."`, and synthesize readable labels when omitted. Changing this option immediately recompiles mounted Runtime keymaps, while unbound slots remain reachable via `etaf-palette`.
+**Semantics.** Applications may declare semantic slots such as `(:refresh my-refresh "Refresh")` inside Host `:keys` instead of hardcoding disparate key strings. Defaults bind `:refresh` to `"g"`, `:theme` to `"T"`, `:search` to `"/"`, `:close` to `"q"`, `:palette` to `":"`, and `:actions` to `"."`, and synthesize readable labels when omitted. Changing this option immediately updates mounted Runtime keymaps, while unbound slots remain reachable via `etaf-palette`.
 
 **See also.** `etaf-key-app-overrides`, `etaf-palette`, `:keys`.
 
@@ -127,22 +139,6 @@ User key remapping alist of `(SCOPE . RULES)` applied across ETAF applications (
 
 **See also.** `etaf-key-standard-actions`, `etaf-palette`, `:keys`.
 
-#### Variable: etaf-key-direction-scheme-overrides
-
-Alist of `(APP-ID . SCHEME)` overriding `etaf-direction-scheme` per application.
-
-**Semantics.** APP-ID matches the `:app` symbol declared in Runtime `:meta`, and SCHEME is `arrows` or `vim`. Lets users enable `vim` globally while keeping specific applications on `arrows` (or vice versa).
-
-**See also.** `etaf-direction-scheme`, `etaf-key-vim-conflict-policy`.
-
-#### Variable: etaf-key-vim-conflict-policy
-
-Conflict resolution policy when `vim` direction letters collide with application `:keys` or region hints.
-
-**Semantics.** Accepts `app-wins` (default: conflicting letters stay with the application and are annotated in help, while non-conflicting letters act as Vim directions), `fallback-arrows` (automatically degrades the conflicting Runtime to `arrows`), `vim-wins` (Vim directions outrank conflicting application letters), or `strict` (`etaf-set-direction-scheme` refuses to switch while conflicts exist). Mounting an application never crashes under `vim`.
-
-**See also.** `etaf-direction-scheme`, `etaf-set-direction-scheme`.
-
 #### Variable: etaf-key-control-directions
 
 Whether `C-n`, `C-p`, `C-b` and `C-f` route through `etaf-direction` when unbound by the application (default `t`).
@@ -150,14 +146,6 @@ Whether `C-n`, `C-p`, `C-b` and `C-f` route through `etaf-direction` when unboun
 **Semantics.** Keeps Emacs-native cursor-motion chords consistent both inside and outside `:focus-scope local` and `modal` boundaries while still yielding to explicit Host `:keys`.
 
 **See also.** `etaf-direction`, `:on-direction`.
-
-#### Variable: etaf-key-boundary-policy
-
-Behavior when directional focus movement reaches the edge of a region: `release` (default) or `hold`.
-
-**Semantics.** Under `release`, reaching a region edge crosses into the declared neighbor region. Under `hold`, directional movement stays inside the current region and cross-region jumps require `etaf-region-select` (`M-g`).
-
-**See also.** `etaf-direction`, `etaf-region-select`.
 
 #### Variable: etaf-key-edit-submit
 
@@ -183,101 +171,31 @@ List of provider functions supplying extra command candidates to `etaf-palette`.
 
 **See also.** `etaf-palette`.
 
-#### Variable: etaf-key-cue-mode
+#### Function: etaf-action-menu (title actions &optional runtime target-ref)
 
-Display policy for progressive dynamic visual key cues: `hold` (default), `contextual`, `flash`, `always` or `off`.
+Open a compact single-key mnemonic action menu with TITLE and ACTIONS (`(KEY LABEL COMMAND [:danger BOOL])` entries).
 
-**Semantics.** Under `hold`, subtle Layer 1 region badges stay visible at rest while Layer 2 `1..9` gutters and bottom hint bars stay hidden; holding a direct region key displays floating Layer 2 overlay badges and releasing (or running the next command) clears them while preserving region focus and all `1..9` shortcuts. Under `contextual`, inactive regions keep calm low-contrast badges while the active region pulses brightly for `etaf-key-cue-flash-duration` seconds on transitions and then settles to calm active styling. Under `flash`, cues appear only during transitions for `etaf-key-cue-flash-hold` seconds and disappear while resting. Under `always`, active cues stay prominent continuously. Under `off`, visual cues stay hidden while all key bindings remain active.
+**Arguments.** TITLE is a header string. ACTIONS is a list of `(KEY LABEL COMMAND ...)` entries where KEY is a single mnemonic character string, LABEL is the display string, COMMAND is a zero-argument function, and optional `:danger t` marks destructive actions. RUNTIME defaults to the active or current-buffer Runtime; TARGET-REF optionally records the Host ref owning the menu.
 
-**See also.** `etaf-key-cue-hold-initial`, `etaf-key-cue-hold-repeat`, `etaf-key-cue-flash-duration`, `etaf-key-cue-flash-hold`, `etaf-key-cues-snapshot`.
+**Semantics.** Displays a compact transient action strip and installs a transient keymap that runs matching mnemonic keys immediately and dismisses cleanly on Escape without disturbing outer modals.
 
-#### Variable: etaf-key-cue-hold-initial
-
-Initial peek duration in seconds after pressing a direct region key in `hold` mode (default `0.45`), bridging the OS initial key-repeat delay.
-
-#### Variable: etaf-key-cue-hold-repeat
-
-Release timeout in seconds while key-repeating a region key in `hold` mode (default `0.15`); stopping repeat clears the floating overlay while keeping focus and active shortcuts ready.
-
-#### Variable: etaf-key-cue-flash-duration
-
-Seconds that dynamic cues pulse in highlight tone after a region jump or Layer 3 transition in `contextual` mode (default `0.5`).
-
-**Semantics.** Renewed automatically on each region transition, Layer 3 open/close, or explicit `etaf-key-cues-flash` call. Only arms a timer when a view subscribes to `etaf-key-cues-ref`, so static views create zero timers.
-
-**See also.** `etaf-key-cue-mode`, `etaf-key-cues-flash`.
-
-#### Variable: etaf-key-cue-flash-hold
-
-Seconds that dynamic cues stay visible after a transition when `etaf-key-cue-mode` is `flash` (default `1.2`).
-
-**Semantics.** After the hold expires, cues hide until the next region transition, Layer 3 change, or `etaf-key-cues-flash` call.
-
-**See also.** `etaf-key-cue-mode`, `etaf-key-cue-flash-duration`.
-
-#### Variable: etaf-key-region-direct
-
-Whether regions declaring `:direct t` and a single-character `:key` jump immediately without `M-g` in navigation state (default `t`).
-
-**Semantics.** When non-nil, pressing a direct region letter outside text-editing sessions jumps directly to that region's effective entry unless shadowed by a nearer Host `:keys` binding. Set to nil to restrict region jumps to `etaf-region-select` (`M-g`).
-
-**See also.** `etaf-region-focus`, `etaf-region-select`, `:region`.
-
-#### Variable: etaf-key-number-reuse
-
-Whether digits `1` through `9` dynamically target viewport-visible `:number-item` controls in the active region or Layer 3 actions (default `t`).
-
-**Semantics.** When non-nil, digits `1` through `9` are reused across regions according to `:number-mode` (`activate`, `select-actions`, or `focus`) and automatically rebind as scrollable viewports move. Explicit Host `:keys` on digits still take precedence when declared.
-
-**See also.** `:number-item`, `:item-actions`, `etaf-item-actions-open`.
-
-#### Function: etaf-key-cues-snapshot (&optional runtime)
-
-Return a read-only snapshot plist describing the current dynamic visual key-cue state of mounted RUNTIME.
-
-**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
-
-**Semantics.** Synchronizes the compiled key table and builds a snapshot containing `:mode`, `:visible-p`, `:flashing-p`, `:key-state`, `:active-region`, `:modal-p`, `:layer3-target`, `:layer3-actions`, `:regions`, `:numbers` (viewport-relative `1..9` list), and `:controls`.
-
-**Returns.** A plist.
+**Returns.** Non-nil when opened, nil when ACTIONS is empty.
 
 **Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
 
-**Example.** `(plist-get (etaf-key-cues-snapshot runtime) :active-region)`
+**See also.** `etaf-action-menu-close`, `etaf-item-actions-open`.
 
-**See also.** `etaf-key-cues-ref`, `etaf-key-cues-flash`.
+#### Function: etaf-action-menu-close (&optional runtime)
 
-#### Function: etaf-key-cues-ref (&optional runtime)
-
-Return the reactive read-only ref publishing `etaf-key-cues-snapshot` updates for RUNTIME.
+Close any active `etaf-action-menu` on RUNTIME.
 
 **Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
 
-**Semantics.** Calling this marks the Runtime's cue stream as watched so focus, scroll, region, and Layer 3 changes publish fresh snapshots reactively. Views that never call `etaf-key-cues-ref` incur zero timer or reactive publication overhead.
-
-**Returns.** A reactive ref whose value is a snapshot plist.
+**Returns.** Non-nil when an active action menu was closed, nil otherwise.
 
 **Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
 
-**Example.** `(etaf-value (etaf-key-cues-ref runtime))`
-
-**See also.** `etaf-key-cues-snapshot`, `etaf-ui-cue-state`.
-
-#### Function: etaf-key-cues-flash (&optional runtime)
-
-Manually trigger a dynamic key-cue highlight pulse on mounted RUNTIME.
-
-**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
-
-**Semantics.** Interactive command that renews the highlight pulse according to `etaf-key-cue-mode`, `etaf-key-cue-flash-duration`, and `etaf-key-cue-flash-hold`. Does nothing when `etaf-key-cue-mode` is `off`.
-
-**Returns.** Nil.
-
-**Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
-
-**Example.** `(etaf-key-cues-flash runtime)`
-
-**See also.** `etaf-key-cue-mode`, `etaf-key-cues-snapshot`.
+**See also.** `etaf-action-menu`.
 
 #### Function: etaf-item-actions-open (host-ref &optional runtime)
 
@@ -297,7 +215,7 @@ Open Layer 3 `:item-actions` on the nearest focused Host in RUNTIME.
 
 **Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
 
-**Semantics.** Walks the active keyboard scope chain from focus (or point) outward until a Host declaring `:item-actions` is found, then delegates to `etaf-item-actions-open`. Interactive command bound by default to `etaf-key-item-actions-open` (`"."`).
+**Semantics.** Walks the active keyboard scope chain from focus (or point) outward until a Host declaring `:item-actions` is found, then delegates to `etaf-item-actions-open`. Interactive command bound by the `:actions` standard slot (default `"."`).
 
 **Returns.** The Host ref whose actions opened, or nil when no ancestor declares `:item-actions`.
 
@@ -339,21 +257,21 @@ Return the Host reference currently owning Layer 3 item actions in RUNTIME, or n
 
 **See also.** `etaf-item-actions-open`, `etaf-action-strip`.
 
-#### Function: etaf-item-actions-trigger (digit &optional runtime)
+#### Function: etaf-item-actions-trigger (key-or-digit &optional runtime)
 
-Run the 1-based DIGIT action of the currently open Layer 3 item-action strip in RUNTIME.
+Trigger KEY-OR-DIGIT in RUNTIME's currently open action menu.
 
-**Arguments.** DIGIT is an integer from 1 to 9. RUNTIME defaults to the active or current-buffer Runtime.
+**Arguments.** KEY-OR-DIGIT is either a mnemonic key string (such as `"x"`) or a 1-based integer index. RUNTIME defaults to the active or current-buffer Runtime.
 
-**Semantics.** Looks up the DIGIT-th entry on the active Layer 3 target, closes Layer 3, and invokes the action command outside any batch.
+**Semantics.** Looks up the matching entry on the active action menu, closes the menu, and invokes the action command outside any batch.
 
 **Returns.** Non-nil when a matching action ran, nil otherwise.
 
 **Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
 
-**Example.** `(etaf-item-actions-trigger 1 runtime)`
+**Example.** `(etaf-item-actions-trigger "x" runtime)`
 
-**See also.** `etaf-item-actions-open`, `etaf-item-actions-close`.
+**See also.** `etaf-action-menu`, `etaf-item-actions-open`, `etaf-item-actions-close`.
 
 #### Variable: etaf-key-quick-jump
 
@@ -383,12 +301,6 @@ Key sequence opening the unified `etaf-palette` command palette (`":"` by defaul
 
 **Semantics.** Bound as a non-reserved navigation fallback below Host `:keys` and extension key layers.
 
-#### Variable: etaf-key-item-actions-open
-
-Key sequence opening the Layer 3 `:item-actions` strip on the currently focused Host (`"."` by default, or nil to disable).
-
-**Semantics.** Bound as a non-reserved navigation fallback below Host `:keys` and extension key layers; invokes `etaf-item-actions-open-current`.
-
 #### Variable: etaf-key-focus-echo
 
 When non-nil (default `t`), moving keyboard focus onto a Host with a string `:help-echo` displays that hint quietly in the echo area without appending to `*Messages*`.
@@ -405,11 +317,11 @@ Abnormal hook run with one argument, RUNTIME, whenever keyboard state transition
 
 **See also.** `etaf-key-auto-ascii-on-navigation`.
 
-#### Function: etaf-quick-jump (&optional region-only runtime)
+#### Function: etaf-quick-jump (&optional pane-only runtime)
 
 Overlay prefix-free quick-jump hint badges over every visible interactive Host inside RUNTIME's active modal scope.
 
-**Arguments.** When REGION-ONLY (prefix argument interactively) is non-nil and an active region exists, restrict labels to that region. RUNTIME defaults to the active or current-buffer Runtime.
+**Arguments.** When PANE-ONLY (prefix argument interactively) is non-nil and an active pane exists, restrict labels to that pane. RUNTIME defaults to the active or current-buffer Runtime.
 
 **Semantics.** Generates prefix-free home-row codes, renders floating badges using `:ui-cue-flash-*` Theme tokens, and installs a transient keymap that activates the matched control, supports Backspace prefix editing, and cancels cleanly on Escape.
 
@@ -542,22 +454,6 @@ Set or clear a fallback Escape dismiss HANDLER on mounted RUNTIME.
 **Example.** `(etaf-runtime-set-dismiss-handler runtime #'close-panel)`
 
 **See also.** `:on-dismiss`, `etaf-transient-begin`.
-
-#### Function: etaf-set-direction-scheme (scheme &optional runtime)
-
-Select the direction SCHEME, `arrows` or `vim`, after conflict checks.
-
-**Arguments.** SCHEME is `arrows` or `vim`. RUNTIME limits the conflict check to one mounted Runtime; nil checks every mounted Runtime.
-
-**Semantics.** Switching to `vim` verifies that no Host `:keys` entry and no region hint character uses `h`, `j`, `k` or `l` in the checked Runtimes, because those bindings would become unreachable or ambiguous. Conflicts are reported together and the previous scheme stays in effect, so a half-applied switch cannot happen. `arrows` never conflicts; switching back restores the letters to the application immediately.
-
-**Returns.** SCHEME.
-
-**Errors.** `error→ user-error` listing the conflicting bindings and hints when `vim` conflicts exist; `error→ etaf-event-error` with `"Unknown direction scheme %S"` for another scheme; `error→ etaf-runtime-error` when an explicit RUNTIME is not mounted.
-
-**Example.** `(etaf-set-direction-scheme 'vim runtime)`
-
-**See also.** `etaf-direction-scheme`, `:on-direction`.
 
 ## Dismissing with Escape
 
@@ -701,4 +597,4 @@ Sequence conflicts are structural rather than runtime: registering a sequence th
 
 <!-- index: keyboard errors; key validation -->
 
-Keyboard problems split by when they are detected. A malformed or conflicting `:keys` value, a binding of a reserved key, and a printing-key sequence all fail when the Host commits, with `error→ etaf-renderer-error` and a message naming the entry. A non-function `:on-direction` fails at commit; an invalid return value fails when the direction runs, with `error→ etaf-event-error`. `etaf-direction` rejects an unknown direction and `etaf-set-direction-scheme` an unknown scheme with `etaf-event-error`; a Vim conflict is a `user-error` that lists every conflict and leaves the previous scheme in effect, so the keyboard keeps working while the application resolves the names. `etaf-palette` with no reachable candidate is a `user-error`, and a key that resolves to nothing is not an error at all: it falls through to the buffer's maps, which is what lets a mounted canvas coexist with the user's editing commands.
+Keyboard problems split by when they are detected. A malformed or conflicting `:keys` value, a binding of a reserved key, and a printing-key sequence all fail when the Host commits, with `error→ etaf-renderer-error` and a message naming the entry. A non-function `:on-direction` fails at commit; an invalid return value fails when the direction runs, with `error→ etaf-event-error`. `etaf-direction` rejects an unknown direction with `etaf-event-error`. `etaf-palette` with no reachable candidate is a `user-error`, and a key that resolves to nothing is not an error at all: it falls through to the buffer's maps, which is what lets a mounted canvas coexist with the user's editing commands.

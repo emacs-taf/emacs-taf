@@ -22,21 +22,71 @@
 
 记忆按 Runtime、按区域 id 保存。每次焦点变化都把新聚焦的 Host 记到所有包含它的区域下，因此在列表里移动会更新区域将来返回的位置，离开也不会清除它。Runtime 被处置时释放该表。
 
-#### Function: etaf-region-focus (region-id &optional runtime)
+#### Function: etaf-active-pane (&optional runtime)
 
-聚焦已挂载 RUNTIME 中 REGION-ID 的有效入口。
+返回已挂载 RUNTIME 中当前活动 `:pane` 的 `:id` 符号，没有则返回 nil。
 
-**参数。** REGION-ID 是区域的 `:id` 符号。RUNTIME 默认为活动 Runtime。
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
-**语义。** 区域在 Runtime 的全部已提交区域里查找，而不只是当前作用域，因此应用的直达键或菜单项可以跨窗格。解析入口并聚焦它遵循上面的顺序：记忆、`:enter`、第一个合格停靠点。选择器使用同一解析，因此提示键与程序化跳转总是落在同一个地方。这次调用不打开选择器，也不读取按键。
+**返回。** 活动面板 ID 符号或 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**参见。** `etaf-pane-focus`、`etaf-pane-next`、`etaf-pane-previous`、`:pane`。
+
+#### Function: etaf-pane-focus (pane-id &optional runtime)
+
+聚焦已挂载 RUNTIME 中 PANE-ID 的有效入口并返回其 Host 引用。
+
+**参数。** PANE-ID 是已声明 `:pane`（或旧 `:region`）的 `:id` 符号。RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**语义。** 按固定顺序解析面板有效入口（上次记忆焦点、`:enter` Host 引用、首个合格焦点停靠点），切换焦点并在跨面板时运行 `:on-exit` / `:on-enter` 回调。
 
 **返回。** 聚焦的 Host 引用。
 
-**错误。** 没有已提交区域使用该 id 时报 `error→ etaf-event-error`，消息 `"No ETAF region named %S"`；记忆、`:enter` 与区域内停靠点全部失败时报 `"ETAF region %S has no focusable entry"`；Runtime 未挂载时报 `error→ etaf-runtime-error`。
+**错误。** 找不到匹配 PANE-ID 的已提交面板或无可用焦点入口时报 `error→ etaf-event-error`；RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**参见。** `etaf-active-pane`、`etaf-pane-next`、`etaf-pane-previous`、`:pane`。
+
+#### Function: etaf-pane-next (&optional runtime)
+
+把焦点循环切到已挂载 RUNTIME 的下一个可见工作区 `:pane`。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**返回。** 新聚焦的 Host 引用；可见面板少于两个时返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**参见。** `etaf-pane-previous`、`etaf-pane-focus`、`etaf-active-pane`。
+
+#### Function: etaf-pane-previous (&optional runtime)
+
+把焦点循环切到已挂载 RUNTIME 的上一个可见工作区 `:pane`。
+
+**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+
+**返回。** 新聚焦的 Host 引用；可见面板少于两个时返回 nil。
+
+**错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
+
+**参见。** `etaf-pane-next`、`etaf-pane-focus`、`etaf-active-pane`。
+
+#### Function: etaf-region-focus (pane-id &optional runtime)
+
+应用迁移期间 `etaf-pane-focus` 的兼容别名。
+
+**参数。** PANE-ID 是面板的 `:id` 符号。RUNTIME 默认为活动 Runtime。
+
+**语义。** 直接委托给 `etaf-pane-focus`，使现有应用从 `:region` 迁移到 `:pane` 期间保持可用。
+
+**返回。** 聚焦的 Host 引用。
+
+**错误。** 同 `etaf-pane-focus`。
 
 **示例。** `(etaf-region-focus 'results runtime)`
 
-**参见。** `etaf-region-select`、`:region`、`etaf-focus-within`。
+**参见。** `etaf-pane-focus`、`:pane`、`:region`、`etaf-focus-within`。
 
 ## 邻接
 
@@ -46,27 +96,11 @@
 
 当前层级没有候选时，搜索上溯到父级区域，在那里找它的兄弟，因此离开窗格边缘可以到达隔壁窗口。任何地方都没有候选的方向在区域层面什么都不做：`etaf-direction` 随后按[键盘](keyboard.md#方向)所述落到空间焦点移动或视口滚动。
 
-## 选择区域
+## 切换面板
 
-<!-- index: 区域选择器; 提示键; M-g -->
+<!-- index: 面板切换; Tab; S-Tab -->
 
-选择器是面向用户的入口，在 Runtime buffer 里绑定到 `M-g`，也可以从 Lisp 调用。它是叠在 echo area 上的模态单键交互，而不是一个 buffer，因此绝不打扰应用自己的窗口。
-
-#### Function: etaf-region-select (&optional runtime)
-
-从键盘选择已挂载 RUNTIME 的一个区域。
-
-**参数。** RUNTIME 默认为活动 Runtime。
-
-**语义。** 选择器按文档序列出当前焦点作用域里的区域声明，带提示键与祖先路径，并标出包含当前焦点的区域。随后它读一键。提示键聚焦该区域的有效入口，与 `etaf-region-focus` 完全一样。方向键按上面的几何规则移动到该方向相邻的区域，`vim` 方案下 `h`、`j`、`k`、`l` 同样如此。`?` 重复提示并给出说明。Escape 取消且不改变焦点，`C-g` 像任何原生 quit 一样中止，其他键什么都不改变：选择器保持打开，并在提示里显示该键的名字。跳转失败——区域没有合格入口，或该方向没有相邻区域——同样保持打开并提示，而不是结束交互或报错。框架保留 `M-g` 给这个选择器，因此 `:keys` 不能绑定它。
-
-**返回。** nil。
-
-**错误。** 当前作用域没有区域时报 `error→ user-error`，消息 `"No ETAF region is declared in this scope"`；两个区域共享 id 或提示键时报 `error→ etaf-renderer-error`；Runtime 未挂载时报 `error→ etaf-runtime-error`。
-
-**示例。** `(etaf-region-select runtime)`
-
-**参见。** `etaf-region-focus`、`etaf-help`、`:region`。
+`Tab` 与 `S-Tab` 在可见工作区面板之间循环切换（`etaf-pane-next` 与 `etaf-pane-previous`），`etaf-pane-focus` 按 `:id` 程序化直达，`etaf-quick-jump`（`M-f`）用 1~2 次主键行按键直达画布上任意可见控件。
 
 ## 选择如何工作
 

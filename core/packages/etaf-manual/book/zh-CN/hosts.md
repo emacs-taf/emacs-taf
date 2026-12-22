@@ -608,6 +608,46 @@ sticky 是原生滚动缓冲区里的轻量单行页眉镜像，受 Emacs header
 
 ### 键盘操作
 
+#### Property: :keymap
+
+把静态原生 Emacs keymap（或经 `etaf-define-keymap` 定义的键表符号）附加到 Host 作用域。
+
+**参数。** nil、keymap 对象，或值为 keymap 的符号。
+
+**语义。** 焦点或光标位于该 Host 内时，以 O(1) 组合进 Runtime 的原生 keymap 栈（`modal` → `pane` → `app` → `etaf-base-map`），原生兼容 `C-h k`、`keymap-set`、`etaf-help` 与 `etaf-palette`。
+
+**参见。** `etaf-define-keymap`、`etaf-base-map`、`:keys`、`:pane`。
+
+#### Property: :pane
+
+在 Host 上声明工作区面板，用于 `Tab` / `S-Tab` 面板切换与面板级键表作用域。
+
+**参数。** nil、面板 ID 符号，或包含必填 `:id`（符号）、可选 `:label`（字符串）、`:enter`（Host 引用）、`:keymap`（keymap 或符号）、`:on-enter`（零参函数）与 `:on-exit`（零参函数）的 plist。
+
+**语义。** 参与 `etaf-pane-next`、`etaf-pane-previous`、`etaf-pane-focus` 与 `etaf-active-pane`，自动记忆面板内上次聚焦的 Host 并在活动时启用其 `:keymap`。
+
+**参见。** `etaf-pane-focus`、`etaf-pane-next`、`etaf-pane-previous`、`etaf-active-pane`、`:on-enter`、`:on-exit`。
+
+#### Property: :on-enter
+
+`:pane` plist 中当焦点进入该面板时运行的回调关键字。
+
+**参数。** nil 或零参函数。
+
+**语义。** 当焦点从面板外部进入该面板时调用，方便应用按需把焦点落到具体条目上，而不让外层壳组件订阅选中状态。
+
+**参见。** `:pane`、`:on-exit`、`etaf-pane-focus`。
+
+#### Property: :on-exit
+
+`:pane` plist 中当焦点离开该面板时运行的回调关键字。
+
+**参数。** nil 或零参函数。
+
+**语义。** 当焦点离开该面板时调用，用于清理面板局部的瞬态界面状态。
+
+**参见。** `:pane`、`:on-enter`、`etaf-pane-focus`。
+
 #### Property: :keys
 
 声明在 Host 获得焦点或包含 point 时运行的 Host 键绑定。
@@ -640,13 +680,13 @@ sticky 是原生滚动缓冲区里的轻量单行页眉镜像，受 Emacs header
 
 **参数。** nil、`t`，或含可选 `:label`（字符串）与 `:action`（零参函数）的 plist。
 
-**语义。** 当 `etaf-key-number-reuse` 为非 nil 且外层区域声明了 `:number-mode`（`activate`、`select-actions` 或 `focus`）时，键盘层按从上到下、从左到右的可见几何顺序收集最多 9 个已提交、启用且在视口内的 `:number-item` Host，把数字键 `1` 到 `9` 动态绑定到它们。滚动视口时数字映射自动重算。提供 `:action` 时激活直接调用它，否则走 `etaf-activate`。
+**语义。** 把已提交、启用且在视口内可见的 Host 标记为所属作用域内的编号目标。提供 `:action` 时激活直接调用它，否则走 `etaf-activate`。
 
 **错误。** 值不是 nil、`t` 或合法 plist 时报 `error→ etaf-renderer-error`。
 
 **示例。** `(row :ref 'item-1 :number-item t :on-press #'open-item ...)`
 
-**参见。** `:item-actions`、`:region`、`etaf-key-number-reuse`。
+**参见。** `:item-actions`、`:pane`、`:region`。
 
 #### Property: :item-actions
 
@@ -668,13 +708,13 @@ sticky 是原生滚动缓冲区里的轻量单行页眉镜像，受 Emacs header
 
 **参数。** nil、字符串，或含 `:key`（字符串）与可选 `:priority`（符号）的 plist。
 
-**语义。** 通过 `etaf-key-cues-snapshot` 的 `:controls` 字段暴露，让视觉提示组件无需硬编码布局按键即可渲染控件角标。
+**语义。** 在 Host 上保存静态快捷键元信息，供帮助反射与显式按键角标组件读取，避免硬编码依赖布局的按键说明。
 
 **错误。** 值不是 nil、字符串或合法 plist 时报 `error→ etaf-renderer-error`。
 
 **示例。** `(etaf-button :label "搜索" :key-cue "/" :on-press #'start-search)`
 
-**参见。** `etaf-key-cues-snapshot`、`etaf-key-cue`。
+**参见。** `etaf-key-cue`、`etaf-help-data`。
 
 ## 选择器主体
 

@@ -40,28 +40,17 @@
 | --- | --- |
 | [`etaf-key-standard-actions`](keyboard.md#variable-etaf-key-standard-actions) | 标准语义动作槽位（`:refresh`、`:theme`、`:search`、`:close`）的默认键位表。 |
 | [`etaf-key-app-overrides`](keyboard.md#variable-etaf-key-app-overrides) | 全局（`t`）或按应用重映射、解绑 ETAF 快捷键的用户配置表。 |
+| [`etaf-base-map`](keyboard.md#variable-etaf-base-map) | ETAF 工作区 buffer 继承的最低优先级基础键表，不预占任何字母与数字。 |
 | [`etaf-direction-scheme`](keyboard.md#variable-etaf-direction-scheme) | 键层的方向方案：`arrows`（默认）或 `vim`。 |
-| [`etaf-key-region-select`](keyboard.md#variable-etaf-key-region-select) | 进入 ETAF 区域选择的按键序列（默认 `"M-g"`，nil 关闭）。 |
 | [`etaf-key-help-open`](keyboard.md#variable-etaf-key-help-open) | 打开只读 buffer 内 `etaf-help` 的按键序列（默认 `"?"`，nil 关闭）。 |
-| [`etaf-key-direction-scheme-overrides`](keyboard.md#variable-etaf-key-direction-scheme-overrides) | 按应用覆盖 `etaf-direction-scheme` 的 `(APP-ID . SCHEME)` 关联表。 |
-| [`etaf-key-vim-conflict-policy`](keyboard.md#variable-etaf-key-vim-conflict-policy) | `vim` 方向字母与应用 `:keys` 冲突时的策略（`app-wins`、`fallback-arrows`、`vim-wins` 或 `strict`）。 |
 | [`etaf-key-control-directions`](keyboard.md#variable-etaf-key-control-directions) | 应用未绑定 `C-n`/`C-p`/`C-b`/`C-f` 时是否走 `etaf-direction`（默认 `t`）。 |
-| [`etaf-key-boundary-policy`](keyboard.md#variable-etaf-key-boundary-policy) | 方向焦点到达区域边缘时的行为（`release` 或 `hold`）。 |
 | [`etaf-key-edit-submit`](keyboard.md#variable-etaf-key-edit-submit) | 提交当前 `etaf-text-input` 会话的按键序列（默认 `"C-c C-c"`）。 |
 | [`etaf-key-edit-cancel`](keyboard.md#variable-etaf-key-edit-cancel) | 取消当前 `etaf-text-input` 会话并恢复原值的按键序列（默认 `"C-c C-k"`）。 |
 | [`etaf-palette-providers`](keyboard.md#variable-etaf-palette-providers) | 向 `etaf-palette` 提供额外命令候选的函数列表。 |
-| [`etaf-key-cue-mode`](keyboard.md#variable-etaf-key-cue-mode) | 动态按键视觉提示模式：`hold`（默认）、`contextual`、`flash`、`always` 或 `off`。 |
-| [`etaf-key-cue-hold-initial`](keyboard.md#variable-etaf-key-cue-hold-initial) | `hold` 模式下按下直达区域键后第二层浮层提示的初始展示秒数（默认 `0.45`）。 |
-| [`etaf-key-cue-hold-repeat`](keyboard.md#variable-etaf-key-cue-hold-repeat) | `hold` 模式下长按区域键触发系统重复键时的短续期窗口秒数（默认 `0.15`）。 |
-| [`etaf-key-cue-flash-duration`](keyboard.md#variable-etaf-key-cue-flash-duration) | `contextual` 模式下大区跳转或第三层切换后的短脉冲高亮秒数（默认 `0.5`）。 |
-| [`etaf-key-cue-flash-hold`](keyboard.md#variable-etaf-key-cue-flash-hold) | `flash` 模式下状态切换后角标保持可见的秒数（默认 `1.2`）。 |
-| [`etaf-key-region-direct`](keyboard.md#variable-etaf-key-region-direct) | 是否启用 `:region (:direct t :key ...)` 单键直达大区（默认 `t`）。 |
-| [`etaf-key-number-reuse`](keyboard.md#variable-etaf-key-number-reuse) | 是否启用活动区域与第三层动作条的 `1..9` 视口数字复用（默认 `t`）。 |
 | [`etaf-key-quick-jump`](keyboard.md#variable-etaf-key-quick-jump) | 触发内建作用域快捷跳转标签的按键序列（默认 `"M-f"`，nil 关闭）。 |
 | [`etaf-key-quick-jump-alphabet`](keyboard.md#variable-etaf-key-quick-jump-alphabet) | 生成无前缀冲突快捷跳转标签的主键行字母表。 |
 | [`etaf-key-caret-toggle`](keyboard.md#variable-etaf-key-caret-toggle) | 开关纯键盘选字复制模式的按键序列（默认 `"C-c v"`，nil 关闭）。 |
 | [`etaf-key-palette-open`](keyboard.md#variable-etaf-key-palette-open) | 打开统一命令面板 `etaf-palette` 的按键序列（默认 `":"`，nil 关闭）。 |
-| [`etaf-key-item-actions-open`](keyboard.md#variable-etaf-key-item-actions-open) | 展开当前聚焦 Host 第三层 `:item-actions` 动作条的按键序列（默认 `"."`，nil 关闭）。 |
 | [`etaf-key-focus-echo`](keyboard.md#variable-etaf-key-focus-echo) | 键盘焦点移动时是否在回显区静默提示 `:help-echo`（不写入 `*Messages*`，默认 `t`）。 |
 | [`etaf-key-auto-ascii-on-navigation`](keyboard.md#variable-etaf-key-auto-ascii-on-navigation) | 回到导航态时是否自动关闭活动输入法以保证单键导航可用（默认 `t`）。 |
 | [`etaf-help-view-function`](keyboard.md#variable-etaf-help-view-function) | 可选的 buffer 内模态帮助呈现器；nil 使用核心呈现。 |
@@ -116,6 +105,12 @@
 | [`etaf-pip-frame-backend`](applications.md#variable-etaf-pip-frame-backend) | 供 `etaf-pip-open` 使用的可选子 frame 宿主后端 plist；加载 `etaf-posframe` 时自动安装统一池。 |
 | [`etaf-ui-modal-host-function`](ui-overlays.md#variable-etaf-ui-modal-host-function) | 可选的居中模态子 frame 宿主回调；加载 `etaf-posframe` 时自动安装。 |
 | [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | 图形显示下居中的 `etaf-dialog` 是否投射到真实浮动子 frame；默认 nil（buffer 内渲染）。 |
+| [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | `etaf-dialog` 与 `etaf-drawer` 背后模态遮罩的默认亮度系数（`0.0`..`1.0`，默认 `0.86`）。 |
+| [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | `etaf-dialog` 未指定 `:placement` 时的默认位置（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。 |
+| [`etaf-ui-modal-backdrop-animated`](ui-overlays.md#variable-etaf-ui-modal-backdrop-animated) | 模态打开时背景遮罩是否分帧渐暗动画（默认 nil，单次生效）。 |
+| [`etaf-ui-theme-family`](ui-overview.md#variable-etaf-ui-theme-family) | 全局默认的亮/暗成对双主题家族（默认 `paper`，内置 18 套家族、`native` 与自定义家族）。 |
+| [`etaf-ui-theme-appearance`](ui-overview.md#variable-etaf-ui-theme-appearance) | 全局亮/暗明暗策略（`auto`、`light` 或 `dark`；默认 `auto`）。 |
+| [`etaf-ui-custom-themes`](ui-overview.md#variable-etaf-ui-custom-themes) | 声明式用户自定义或覆盖的亮/暗双主题家族 alist。 |
 | [`etaf-ui-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-ui-media-use-posframe) | 图形显示下 `etaf-media-viewer` 与 `etaf-media-open` 是否在居中 `etaf-posframe` 子 frame 中展示；默认 t。 |
 | [`etaf-ui-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-ui-media-viewer-theme) | `etaf-media-viewer` 与 `etaf-media-open` 的配色模式（`auto` 随当前主题，或 `dark` / `light`）；默认 `auto`。 |
 | [`etaf-ui-media-card-frame-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-frame-padding) | `etaf-media-card` 中 1px 细框与视觉媒体画面之间的默认四边对称像素间隙；默认 2。 |

@@ -205,11 +205,11 @@ Return the current reactive dynamic key-cue snapshot for RUNTIME (or nil outside
 
 **Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
 
-**Semantics.** Reads `etaf-key-cues-ref` so calling Components subscribe reactively to region switches, scroll rebinding, Layer 3 open/close, and pulse expiration.
+**Semantics.** Reads the active pane and action-menu state from RUNTIME so calling Components stay in sync with pane switches and action menus without extra timers.
 
 **Returns.** Snapshot plist or nil.
 
-**See also.** `etaf-key-cues-ref`, `etaf-key-cues-snapshot`.
+**See also.** `etaf-active-pane`, `etaf-action-menu`.
 
 #### Function: etaf-ui-region-border-color (region-id &optional default-border)
 
@@ -241,7 +241,7 @@ Render a region direct-key badge tied reactively to REGION-ID.
 
 **Arguments.** REGION-ID is the region `:id` symbol. SHORTCUT is the single-letter region key string. LABEL is optional descriptive text appended beside the badge.
 
-**Semantics.** Watches `etaf-ui-cue-state` and shifts tone automatically between `inactive`, `active`, and `flash` as focus enters or leaves REGION-ID, honoring `etaf-key-cue-mode` while keeping constant width.
+**Semantics.** Watches `etaf-ui-cue-state` and shifts tone automatically between `inactive` and `active` as focus enters or leaves REGION-ID while keeping constant width.
 
 **Returns.** A View.
 
@@ -323,7 +323,7 @@ Border color of an active region badge or Layer 3 action digit pill.
 
 #### Token: :ui-cue-flash-bg
 
-High-contrast background color used during the transition highlight pulse (`etaf-key-cue-flash-duration`).
+High-contrast background color used for emphasized quick-jump and active cue badges.
 
 #### Token: :ui-cue-flash-fg
 

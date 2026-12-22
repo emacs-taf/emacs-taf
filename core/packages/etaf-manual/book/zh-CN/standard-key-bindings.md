@@ -56,6 +56,6 @@
 
 ## 说明
 
-- `etaf-direction-scheme` 取 `arrows`（默认）或 `vim`；`vim` 下这四个字母在导航状态下按方向键派发。用 `etaf-set-direction-scheme` 设置，它会在改方案之前报告 Host `:keys` 与区域提示键的冲突。
+- `etaf-direction-scheme` 取 `arrows`（默认）或 `vim`；`vim` 下 `h`、`j`、`k`、`l` 在导航态作为低于应用与面板显式绑定的方向回退键。
 - 命令面板刻意不占键：用 `M-x etaf-palette` 打开，运行带标签的命令或聚焦具名控件。
 - 原生输入会话编辑时，按键穿过框架层落到会话自己的编辑命令。

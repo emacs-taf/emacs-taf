@@ -56,6 +56,6 @@ While a session edits a field, ordinary Emacs editing commands run against the h
 
 ## Notes
 
-- `etaf-direction-scheme` is `arrows` (the default) or `vim`; under `vim` the four letters dispatch as direction keys in navigation state. Set it through `etaf-set-direction-scheme`, which reports Host `:keys` and region hint conflicts before changing the scheme.
+- `etaf-direction-scheme` is `arrows` (the default) or `vim`; under `vim` the four letters act as directional fallbacks below explicit application and pane bindings in navigation state.
 - The command palette is deliberately not a key: reach it with `M-x etaf-palette`, which runs a labelled command or focuses a named control.
 - While a native input session edits, keys fall through the framework layer to the session's own editing commands.

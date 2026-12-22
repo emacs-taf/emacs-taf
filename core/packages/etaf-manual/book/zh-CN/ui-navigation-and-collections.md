@@ -205,11 +205,11 @@
 
 **参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
 
-**语义。** 读取 `etaf-key-cues-ref`，使调用组件自动响应大区跳转、滚动重绑、第三层展开收起与脉冲结束。
+**语义。** 从 RUNTIME 读取当前活动面板与动作条状态，让调用组件与面板切换及动作条保持同步且不产生额外定时器。
 
 **返回。** 快照 plist 或 nil。
 
-**参见。** `etaf-key-cues-ref`、`etaf-key-cues-snapshot`。
+**参见。** `etaf-active-pane`、`etaf-action-menu`。
 
 #### Function: etaf-ui-region-border-color (region-id &optional default-border)
 
@@ -241,7 +241,7 @@
 
 **参数。** REGION-ID 是区域 `:id` 符号；SHORTCUT 是单字母大区键；LABEL 是可选的辅助标题文字。
 
-**语义。** 订阅 `etaf-ui-cue-state`，随焦点进出 REGION-ID 自动在 `inactive`、`active`、`flash` 三态间切换并遵守 `etaf-key-cue-mode`，宽度始终恒定。
+**语义。** 订阅 `etaf-ui-cue-state`，随焦点进出 REGION-ID 自动在 `inactive` 与 `active` 间切换，宽度始终恒定。
 
 **返回。** View。
 
@@ -323,7 +323,7 @@
 
 #### Token: :ui-cue-flash-bg
 
-切换高亮脉冲期（`etaf-key-cue-flash-duration`）使用的高对比背景色。
+快捷跳转与高强调按键角标使用的高对比背景色。
 
 #### Token: :ui-cue-flash-fg
 

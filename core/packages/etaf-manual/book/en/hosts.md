@@ -608,6 +608,46 @@ Declare a translation hint on a Host for page-translation extensions.
 
 ### Keyboard operation
 
+#### Property: :keymap
+
+Attach a static native Emacs keymap (or keymap symbol defined with `etaf-define-keymap`) to a Host scope.
+
+**Arguments.** Nil, a keymap object, or a symbol whose value is a keymap.
+
+**Semantics.** Composed in O(1) into the Runtime's native keymap stack (`modal` → `pane` → `app` → `etaf-base-map`) while focus or point lies inside the Host, compatible with `C-h k`, `keymap-set`, `etaf-help`, and `etaf-palette`.
+
+**See also.** `etaf-define-keymap`, `etaf-base-map`, `:keys`, `:pane`.
+
+#### Property: :pane
+
+Declare a workspace pane on a Host for `Tab` / `S-Tab` pane cycling and scoped keymaps.
+
+**Arguments.** Nil, a pane ID symbol, or a plist containing required `:id` (symbol), optional `:label` (string), `:enter` (Host reference), `:keymap` (keymap or symbol), `:on-enter` (zero-argument function), and `:on-exit` (zero-argument function).
+
+**Semantics.** Participates in `etaf-pane-next`, `etaf-pane-previous`, `etaf-pane-focus`, and `etaf-active-pane`, remembering the last focused Host inside the pane and scoping its `:keymap` while active.
+
+**See also.** `etaf-pane-focus`, `etaf-pane-next`, `etaf-pane-previous`, `etaf-active-pane`, `:on-enter`, `:on-exit`.
+
+#### Property: :on-enter
+
+Callback keyword inside a `:pane` plist run when focus enters that pane.
+
+**Arguments.** Nil or a zero-argument function.
+
+**Semantics.** Runs when focus transitions into the pane from outside it so applications can focus or reveal a specific item lazily without subscribing outer shells to selection state.
+
+**See also.** `:pane`, `:on-exit`, `etaf-pane-focus`.
+
+#### Property: :on-exit
+
+Callback keyword inside a `:pane` plist run when focus leaves that pane.
+
+**Arguments.** Nil or a zero-argument function.
+
+**Semantics.** Runs when focus transitions out of the pane so applications can clear transient pane-local UI state cleanly.
+
+**See also.** `:pane`, `:on-enter`, `etaf-pane-focus`.
+
 #### Property: :keys
 
 Declare Host key bindings that run while the Host has focus or contains point.
@@ -640,13 +680,13 @@ Mark a Host as an eligible viewport-relative `1..9` target inside its enclosing 
 
 **Arguments.** Nil, `t`, or a plist with optional `:label` (string) and `:action` (zero-argument function).
 
-**Semantics.** When `etaf-key-number-reuse` is non-nil and the enclosing region declares `:number-mode` (`activate`, `select-actions`, or `focus`), the keyboard layer collects up to nine committed, enabled, viewport-visible `:number-item` Hosts in top-to-bottom, left-to-right visual order and binds digits `1` through `9` to them. Scrolling automatically recomputes which items receive digits `1` through `9`. When `:action` is supplied it runs on activation; otherwise `etaf-activate` dispatches on the Host.
+**Semantics.** Marks a committed, enabled, viewport-visible Host as a numbered item target inside its enclosing scope. When `:action` is supplied it runs on activation; otherwise `etaf-activate` dispatches on the Host.
 
 **Errors.** `error→ etaf-renderer-error` when the value is neither nil, `t`, nor a valid plist with string `:label` and function `:action`.
 
 **Example.** `(row :ref 'item-1 :number-item t :on-press #'open-item ...)`
 
-**See also.** `:item-actions`, `:region`, `etaf-key-number-reuse`.
+**See also.** `:item-actions`, `:pane`, `:region`.
 
 #### Property: :item-actions
 
@@ -668,13 +708,13 @@ Attach a static or explicit visual shortcut cue label to a Host for dynamic cue 
 
 **Arguments.** Nil, a string, or a plist with `:key` (string) and optional `:priority` (symbol).
 
-**Semantics.** Exposed through `etaf-key-cues-snapshot` under `:controls` so visual cue components can render a control's direct shortcut without hardcoding layout-dependent keys.
+**Semantics.** Stores static shortcut metadata on the Host for help reflection and explicit shortcut badge components without hardcoding layout-dependent keys.
 
 **Errors.** `error→ etaf-renderer-error` when the value is neither nil, a string, nor a valid plist.
 
 **Example.** `(etaf-button :label "Search" :key-cue "/" :on-press #'start-search)`
 
-**See also.** `etaf-key-cues-snapshot`, `etaf-key-cue`.
+**See also.** `etaf-key-cue`, `etaf-help-data`.
 
 ## Selector subjects
 

@@ -22,21 +22,71 @@ A region's *effective entry* is resolved in a fixed order: the last accepted foc
 
 The memory is per Runtime and per region id. Every focus change records the newly focused Host under each region that encloses it, so moving through a list updates what the region will return to, and moving away does not clear it. Disposing the Runtime releases the table.
 
-#### Function: etaf-region-focus (region-id &optional runtime)
+#### Function: etaf-active-pane (&optional runtime)
 
-Focus REGION-ID's effective entry in mounted RUNTIME.
+Return the active `:pane` `:id` symbol in mounted RUNTIME, or nil.
 
-**Arguments.** REGION-ID is the region's `:id` symbol. RUNTIME defaults to the active Runtime.
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
 
-**Semantics.** The region is looked up among every committed region in the Runtime, not only the current scope, so an application's direct key or menu item can cross panes. Resolving the entry and focusing it follows the order above: memory, `:enter`, first eligible stop. The selector uses the same resolution, so a hint key and a programmatic jump always land in the same place. The call does not open the selector and does not read a key.
+**Returns.** Active pane ID symbol or nil.
+
+**Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
+
+**See also.** `etaf-pane-focus`, `etaf-pane-next`, `etaf-pane-previous`, `:pane`.
+
+#### Function: etaf-pane-focus (pane-id &optional runtime)
+
+Focus PANE-ID's effective entry in mounted RUNTIME and return its Host ref.
+
+**Arguments.** PANE-ID is a declared `:pane` (or legacy `:region`) `:id` symbol. RUNTIME defaults to the active or current-buffer Runtime.
+
+**Semantics.** Resolves the pane's effective entry in order (last remembered focus inside the pane, `:enter` Host ref, or first eligible focus stop), focuses it, and fires `:on-exit` / `:on-enter` callbacks when crossing panes.
+
+**Returns.** Focused Host reference.
+
+**Errors.** `error→ etaf-event-error` when no committed pane matches PANE-ID or no focusable entry exists; `error→ etaf-runtime-error` when RUNTIME is not mounted.
+
+**See also.** `etaf-active-pane`, `etaf-pane-next`, `etaf-pane-previous`, `:pane`.
+
+#### Function: etaf-pane-next (&optional runtime)
+
+Cycle focus to the next visible workspace `:pane` in mounted RUNTIME.
+
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
+
+**Returns.** Newly focused Host reference, or nil when fewer than two panes are visible.
+
+**Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
+
+**See also.** `etaf-pane-previous`, `etaf-pane-focus`, `etaf-active-pane`.
+
+#### Function: etaf-pane-previous (&optional runtime)
+
+Cycle focus to the previous visible workspace `:pane` in mounted RUNTIME.
+
+**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
+
+**Returns.** Newly focused Host reference, or nil when fewer than two panes are visible.
+
+**Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
+
+**See also.** `etaf-pane-next`, `etaf-pane-focus`, `etaf-active-pane`.
+
+#### Function: etaf-region-focus (pane-id &optional runtime)
+
+Compatibility alias for `etaf-pane-focus` during application migration.
+
+**Arguments.** PANE-ID is the pane's `:id` symbol. RUNTIME defaults to the active Runtime.
+
+**Semantics.** Delegates directly to `etaf-pane-focus` so existing applications keep working while migrating from `:region` to `:pane`.
 
 **Returns.** The focused Host reference.
 
-**Errors.** `error→ etaf-event-error` with `"No ETAF region named %S"` when no committed region has that id, and with `"ETAF region %S has no focusable entry"` when memory, `:enter` and the region's stops all fail; `error→ etaf-runtime-error` when the Runtime is not mounted.
+**Errors.** Same as `etaf-pane-focus`.
 
 **Example.** `(etaf-region-focus 'results runtime)`
 
-**See also.** `etaf-region-select`, `:region`, `etaf-focus-within`.
+**See also.** `etaf-pane-focus`, `:pane`, `:region`, `etaf-focus-within`.
 
 ## Adjacency
 
@@ -46,27 +96,11 @@ Arrow keys inside a region move focus within it; when the direction finds no sto
 
 When the current level has no candidate, the search climbs to the parent region and looks for a sibling there, so leaving a pane at the edge of its window can reach the next window over. A direction with no candidate anywhere does nothing at the region level: `etaf-direction` then falls through to spatial focus movement or viewport scrolling as [Keyboard](keyboard.md#direction) describes.
 
-## Selecting a region
+## Cycling panes
 
-<!-- index: region selector; hint key; M-g -->
+<!-- index: pane cycling; Tab; S-Tab -->
 
-The selector is the user-facing entry point, bound to `M-g` in Runtime buffers and also callable from Lisp. It is a modal one-key interaction layered on the echo area rather than a buffer, so it never disturbs the application's own windows.
-
-#### Function: etaf-region-select (&optional runtime)
-
-Select a region of mounted RUNTIME from the keyboard.
-
-**Arguments.** RUNTIME defaults to the active Runtime.
-
-**Semantics.** The selector lists the declared regions of the current focus scope, in document order, with their hint keys and ancestor paths, marking the region that contains the current focus. It then reads one key. A hint key focuses that region's effective entry, exactly as `etaf-region-focus` would. An arrow key moves to the adjacent region in that direction, using the geometric rule above, and under the `vim` scheme `h`, `j`, `k` and `l` do the same. `?` repeats the hint with an explanation. Escape cancels and leaves focus alone, `C-g` aborts like any native quit, and any other key changes nothing: the selector stays open and shows a notice naming the key. A jump that fails — a region with no eligible entry, or a direction with no neighbouring region — also stays open with a notice instead of ending the interaction or signalling. The framework reserves `M-g` for this selector, so `:keys` cannot bind it.
-
-**Returns.** nil.
-
-**Errors.** `error→ user-error` with the message `"No ETAF region is declared in this scope"` when the current scope has no region; `error→ etaf-renderer-error` when two regions share an id or a hint key; `error→ etaf-runtime-error` when the Runtime is not mounted.
-
-**Example.** `(etaf-region-select runtime)`
-
-**See also.** `etaf-region-focus`, `etaf-help`, `:region`.
+`Tab` and `S-Tab` cycle focus across visible workspace panes (`etaf-pane-next` and `etaf-pane-previous`), while `etaf-pane-focus` jumps programmatically by `:id` and `etaf-quick-jump` (`M-f`) reaches any visible control directly in one or two home-row keystrokes.
 
 ## How selection works
 

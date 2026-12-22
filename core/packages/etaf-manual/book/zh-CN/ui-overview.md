@@ -125,6 +125,98 @@ prop 就是普通 Component prop，[Component](components.md) 的调用规则原
   :view (etaf-panel (etaf-label :text "Follows Emacs theme")))
 ```
 
+### 统一双主题系统
+
+<!-- index: 双主题; etaf-ui-theme-family; etaf-ui-define-app-theme -->
+
+统一双主题引擎建立在 `etaf-ui-host-theme-palette` 之上，内置 18 套亮/暗成对双主题家族，支持 3 色种子声明式自定义、通过 `etaf-app-register` 自动为各应用配置 `<app>-theme` 选项，以及跨应用的实时响应式重绘。
+
+#### Variable: etaf-ui-theme-family
+
+全部 ETAF 应用共享的默认亮/暗成对双主题家族符号（默认为 `paper` Warm Paper / Espresso；内置 18 套家族：`paper`、`linear`、`github`、`catppuccin`、`rose-pine`、`everforest`、`nord`、`tokyo-night`、`gruvbox`、`solarized`、`document`、`bookshop`、`amber`、`bili`、`ncm`、`youtube`、`cinema`、`telegram`，另有跟随原生 face 的 `native` 及 `etaf-ui-custom-themes` 中的用户自定义符号）。
+
+**参见。** `etaf-ui-theme-appearance`、`etaf-ui-custom-themes`、`etaf-ui-dual-theme-set`。
+
+#### Variable: etaf-ui-theme-appearance
+
+亮/暗明暗外观策略（默认 `auto`，随活动宿主表面或 Emacs frame 深浅背景自动切换；`light` 或 `dark` 固定明暗）。
+
+**参见。** `etaf-ui-theme-family`、`etaf-ui-dual-theme-set`。
+
+#### Variable: etaf-ui-custom-themes
+
+声明式用户自定义（或覆盖内置）亮/暗双主题家族关联表 `(SYMBOL :label STR :light (:bg ... :fg ... :accent ...) :dark (...))`。
+
+**语义。** 每种明暗模式只需提供 `:bg`、`:fg` 与 `:accent` 三个核心色，其余 35+ 表面、正文、边框、状态、点缀与热力色阶自动按 WCAG AA 对比度推导。
+
+**参见。** `etaf-ui-register-theme`、`etaf-ui-theme-families`。
+
+#### Function: etaf-ui-theme-families ()
+
+返回全部可用双主题家族的有序关联表（18 套内置亮/暗对、用户 `etaf-ui-custom-themes` 与 `native`），每项附带显示元数据 `(:label :light-label :dark-label :custom-p)`。
+
+**返回。** 以家族符号为键的有序 alist。
+
+#### Function: etaf-ui-register-theme (family &rest spec)
+
+用规格 plist SPEC（`:label`、`:light`、`:dark`）注册或更新亮/暗双主题家族 FAMILY，校验颜色种子并实时重绘全部活动视图。
+
+**返回。** FAMILY 符号。
+
+#### Function: etaf-ui-dual-theme-set (&rest args)
+
+在单个响应式批次中更新 `:family`（`etaf-ui-theme-family`）和/或 `:appearance`（`etaf-ui-theme-appearance`），返回 `(FAMILY . APPEARANCE)`。
+
+**返回。** 点对 `(FAMILY . APPEARANCE)`。
+
+#### Function: etaf-ui-register-app-theme (app &rest props)
+
+为应用 APP 自动配置或更新统一的 `<app>-theme` 选项（支持 `:default`、`:group`、`:title`、`:derive`、`:variable`），默认挂接在 `etaf-app-register-functions` 上。
+
+**返回。** `<app>-theme` 变量符号。
+
+#### Macro: etaf-ui-define-app-theme (app &rest props)
+
+在编译期声明 `(defvar <app>-theme)`，并经 `etaf-ui-register-app-theme` 注册应用 APP 的统一主题选项与 `:derive` 业务色推导函数。
+
+**返回。** `<app>-theme`。
+
+#### Function: etaf-ui-app-theme-variable (app)
+
+返回应用 APP 的 Custom 主题变量符号，必要时自动创建。
+
+**返回。** 变量符号。
+
+#### Function: etaf-ui-app-theme-spec (app &optional override)
+
+结合应用 APP 的 `<app>-theme` 选项、可选运行时覆盖 OVERRIDE 与全局 `etaf-ui-theme-family` / `etaf-ui-theme-appearance`，解析出 `(FAMILY . APPEARANCE)`。
+
+**返回。** 点对 `(FAMILY . APPEARANCE)`。
+
+#### Function: etaf-ui-set-app-theme (app value)
+
+响应式更新应用 APP 的 `<app>-theme` 选项为 VALUE（`inherit`、家族符号、`auto`/`light`/`dark`/`sepia`，或 `(:family ... :appearance ...)`）。
+
+**返回。** VALUE。
+
+#### Function: etaf-ui-select-theme (&optional app)
+
+交互式切换全局 `etaf-ui-theme-family` / 明暗策略，或当前应用的 `<app>-theme`（经 `etaf-app-id` 自动识别）。
+
+**返回。** 所选主题配置值。
+
+#### Function: etaf-ui-dual-theme-palette (&rest options)
+
+返回 `:app` 或显式 `:family` / `:appearance` 的完整 35+ 角色语义调色板 plist，按「显式种子优先」合并双层 `:derive` 领域色，并响应式追踪宿主与 frame 深浅变化。
+
+**返回。** 语义调色板 plist。
+
+#### Function: etaf-ui-dual-theme-ref (&rest options)
+
+返回基于 `etaf-ui-dual-theme-palette` 的响应式 `etaf-computed` Theme token 源，接受 `:app`、`:derive`、`:family-ref`、`:appearance-ref`、`:family`、`:appearance`、`:frame`、`:overrides`、`:transform` 与 `:name`。
+
+**返回。** 可直接传给 `etaf-theme-provide` 的 `etaf-computed`。
+
 ### 派生状态色
 
 应用要从自己的调色板派生出悬停底色、选中底色或表面层级时，需要的是一套 `#RRGGBB` 上的算术，而不是第二份调色板。

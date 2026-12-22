@@ -14,7 +14,7 @@
 
 ## 打开与关闭
 
-#### Function: etaf-app-open (name view &key state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
+#### Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
 
 把 VIEW 作为应用缓冲区 NAME 打开，并返回该缓冲区。
 
@@ -99,6 +99,14 @@
 
 **语义。** 入口命令若应回到已打开的应用而不是重新打开，就先检查它，再选中它返回的缓冲区。
 
+#### Function: etaf-app-id (&optional buffer-or-name)
+
+返回 BUFFER-OR-NAME（默认当前缓冲区）里已打开应用的 ID 符号，未绑定则返回 nil。
+
+**语义。** 返回传给 `etaf-app-open` 的 `:app` 符号（或 Runtime `:meta` 中的 `:app`），让 `etaf-ui-select-theme` 等通用命令直接识别当前应用，无需额外的缓冲区局部约定。
+
+**返回。** 应用 ID 符号或 nil。
+
 ## 应用声明与注册表
 
 <!-- index: 应用注册表; etaf-app-register -->
@@ -143,6 +151,12 @@
 **参数。** 可选 HOST 按 `:hosts` 过滤（`buffer`、`desktop`、`panel` 或 `pip`）；可选 CATEGORY 按 `:category` 过滤。
 
 **返回。** 按 ID 字母序排列的独立清单 plist 列表。
+
+#### Hook: etaf-app-register-functions
+
+每当 `etaf-app-register` 注册或更新应用清单时按 `(FN ID MANIFEST)` 调用的 abnormal hook。
+
+**语义。** 让 `etaf-ui` 等上层在清单声明 `:theme` 时自动配置每个应用的 `<app>-theme` 选项，同时不让核心 `etaf` 反向依赖 `etaf-ui`。每个钩子函数接收已注册的 ID 符号和独立清单副本；单个函数出错会被隔离。
 
 **错误。** HOST 或 CATEGORY 非 nil 且不受支持时触发 `error→ etaf-runtime-error`。
 

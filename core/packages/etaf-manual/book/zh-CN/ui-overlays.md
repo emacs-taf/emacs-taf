@@ -42,11 +42,11 @@
 
 <!-- index: etaf-dialog; modal panel; backdrop; fixed height -->
 
-#### Component: etaf-dialog (&key open title width height compact close-label on-close backdrop keys on-direction animated)
+#### Component: etaf-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
 
 用与 Popover 相同的浮动表面显示受控模态面板。
 
-**参数。** OPEN 是值、ref 或 computed。TITLE 默认 `"Dialog"`。WIDTH 默认 `(ch 48)`。HEIGHT 为 nil 或 `(lh N)`（N 为正），把面板限制在可见窗口内的若干文本行。COMPACT 去掉正文的纵向留白，让短表单保持紧凑。CLOSE-LABEL 默认 `"Close"`；nil 时省略默认 footer 按钮，让 footer slot 决定全部动作。BACKDROP 默认 t。ON-CLOSE 必需。KEYS 与 ON-DIRECTION 声明面板 Host 的作用域 `:keys` 和 `:on-direction`，不绑定遮罩。ANIMATED 非 nil（默认 t）时，打开后经共享动画时钟平滑渐暗模态遮罩。
+**参数。** OPEN 是值、ref 或 computed。TITLE 默认 `"Dialog"`。PLACEMENT 为可选 `center`、`right`、`left`、`top` 或 `bottom`（默认 nil，继承 `etaf-ui-modal-placement`）。WIDTH 默认 `(ch 48)`。HEIGHT 为 nil 或 `(lh N)`（N 为正），把面板限制在可见窗口内的若干文本行。COMPACT 去掉正文的纵向留白，让短表单保持紧凑。CLOSE-LABEL 默认 `"Close"`；nil 时省略默认 footer 按钮，让 footer slot 决定全部动作。BACKDROP 默认 t。BACKDROP-BRIGHTNESS 为可选 `0..1` 亮度系数（默认 nil，继承 `etaf-ui-modal-backdrop-brightness`）。ON-CLOSE 必需。KEYS 与 KEYMAP 声明面板 Host 的作用域 `:keys` 或静态原生 Emacs `:keymap`，ON-DIRECTION 声明 `:on-direction`。ANIMATED 默认 `'inherit`（遵循 `etaf-ui-modal-backdrop-animated`，默认 nil），为非 nil 时经共享动画时钟平滑渐暗模态遮罩。
 
 **语义。** 对话框默认在父应用 buffer 内直接按可见视口垂直与水平居中渲染，不创建操作系统子窗口，且永不移动应用的几何或全局焦点策略。当显式启用 `etaf-ui-modal-use-child-frame` 且安装了 `etaf-ui-modal-host-function`（例如加载 `etaf-posframe` 时自动注册）时，居中对话框会在图形显示下把卡片投射到真正的浮动子 frame 中，同时在父画布保留统一压暗的渐暗遮罩；批处理或非图形终端始终使用 buffer 内渲染。header 显示 TITLE 与一个仅指针可用的 `x`，它请求 ON-CLOSE，Escape 同样如此，所以模态总有一条键盘出口。带 BACKDROP（默认）时，遮罩统一调暗 root 画布（含盒边框装饰、命名 face 与窗口余白画布背景），同时让被盖住的应用（包括文字与图片）保持可见；被覆盖的控件及其焦点目标仍被挡住。点击遮罩请求 ON-CLOSE，不会穿透并点击背景；点击面板内部不会关闭。嵌套模态遮罩只关闭自己所属的最上层界面，不关闭被覆盖的父界面。BACKDROP 为 nil 时完全不绘制遮罩，外部按压策略归调用方。固定 HEIGHT 需要正文行数再加五（header、正文留白与 footer）；窗口太矮时裁剪对话框正文，而不溢出 frame。对话框不拥有表单数据。
 
@@ -81,6 +81,26 @@
 **语义。** 默认值 nil 让所有模态对话框直接在父应用 buffer 内以纯文本增量更新渲染并按可见视口居中，跨平台响应快且无子窗口抖动。将其设为非 nil 且加载了 `etaf-posframe` 等子 frame 宿主时，图形显示下的居中模态框会投射到浮动子 frame；批处理与终端显示无论此开关取值如何都会使用 buffer 内渲染。
 
 **参见。** `etaf-ui-modal-host-function`、`etaf-dialog`。
+
+#### Variable: etaf-ui-modal-backdrop-brightness
+
+`etaf-dialog` 与 `etaf-drawer` 背后模态遮罩的默认亮度系数（`0.0` 到 `1.0`，默认 `0.86`）。
+
+**语义。** 小于 `1.0` 时柔和压暗背景同时保留底图与文字可读；`1.0` 保持原亮度且继续阻止点击穿透。
+
+**参见。** `etaf-dialog`、`etaf-drawer`、`etaf-ui-modal-backdrop-animated`。
+
+#### Variable: etaf-ui-modal-placement
+
+`etaf-dialog` 省略 `:placement` 时的默认位置符号（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。
+
+**参见。** `etaf-dialog`、`etaf-drawer`。
+
+#### Variable: etaf-ui-modal-backdrop-animated
+
+非 nil 时分多帧定时器渐暗模态背景遮罩；默认 nil 在打开时单次直接应用 `etaf-ui-modal-backdrop-brightness`。
+
+**参见。** `etaf-ui-modal-backdrop-brightness`、`etaf-dialog`、`etaf-drawer`。
 
 ## 快捷键帮助
 
@@ -145,11 +165,11 @@
 
 <!-- index: etaf-drawer; side panel; modal side surface -->
 
-#### Component: etaf-drawer (&key open title placement width modal on-close)
+#### Component: etaf-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
 
-显示受控的左右侧边表面，带 default 与 footer slot。
+显示受控的五向（`right`、`left`、`top`、`bottom` 或 `center`）模态或非模态抽屉表面，带 default 与 footer slot。
 
-**参数。** OPEN 是值、ref 或 computed。PLACEMENT 是 `left` 或 `right`（默认 `right`）。WIDTH 默认 `(ch 42)`，受 root 画布约束。MODAL 默认 t。TITLE 默认 `"Drawer"`。ON-CLOSE 必需。
+**参数。** OPEN 是值、ref 或 computed。PLACEMENT 为 `right`（默认）、`left`、`top`、`bottom` 或 `center`。WIDTH 在 `left`/`right` 默认 `(ch 42)`、在 `top`/`bottom` 默认 `(% 100)`、在 `center` 默认 `(ch 48)`。HEIGHT 为 nil（左右满高、上下与居中自适应内容高度）或 `(lh N)`。COMPACT 移除正文纵向留白。CLOSE-LABEL 为 nil 或可选底栏关闭按钮标签。MODAL 默认 t。BACKDROP-BRIGHTNESS 默认 nil（`etaf-ui-modal-backdrop-brightness`）。KEYS、KEYMAP 与 ON-DIRECTION 限定抽屉内输入作用域。ANIMATED 默认 `'inherit`（`etaf-ui-modal-backdrop-animated`）。TITLE 默认 `"Drawer"`。ON-CLOSE 必需。
 
 **语义。** 抽屉在画布的一条边上整高填充，宽度取自 prop，应用其余部分保持可见。它的焦点、关闭、返回与释放遵循 Dialog 契约：模态模式加遮罩并接管键盘作用域，非模态模式让周围表面保持可交互，而 Escape 仍请求 ON-CLOSE。表单数据与抽屉内容仍归调用方所有。
 
