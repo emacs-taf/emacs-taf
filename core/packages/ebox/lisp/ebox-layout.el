@@ -1830,10 +1830,10 @@ That is the nearest non-inline parent, or the root for `:layer root'."
          (y (or (ebox--lines (ebox--cv cs 'ebox/top) cs height) 0))
          (anchor (ebox--cv cs 'ebox/anchor)))
     (cond
-     ((and (not anchor) (eq placement 'center))
-      ;; Center an unanchored overlay using its already laid-out size.
-      ;; Root-layer overlays center within the visible viewport band starting
-      ;; at `:top', so dialogs stay centered even in scrolled buffers.
+     ((and (not anchor) (memq placement '(center top bottom left right)))
+      ;; Position an unanchored overlay using its already laid-out size.
+      ;; Root-layer overlays align within the visible viewport band starting
+      ;; at `:top', so dialogs and edge sheets stay in view in scrolled buffers.
       (let* ((lw (ebox-node-w node))
              (lh (ebox-node-h node))
              (root-layer (eq (ebox--cv cs 'ebox/layer) 'root))
@@ -1845,10 +1845,15 @@ That is the nearest non-inline parent, or the root for `:layer root'."
              (vis-h (if (and root-layer ebox--vh (> ebox--vh 0))
                         (min height ebox--vh)
                       height))
-             (cx (+ (if root-layer 0 (ebox-geo-bl hgeo))
-                    ox
-                    (max 0 (floor (/ (- avail-w lw) 2)))))
-             (cy (+ y (max 0 (floor (/ (- vis-h lh) 2))))))
+             (base-x (+ (if root-layer 0 (ebox-geo-bl hgeo)) ox))
+             (cx (pcase placement
+                   ('left base-x)
+                   ('right (+ base-x (max 0 (- avail-w lw))))
+                   (_ (+ base-x (max 0 (floor (/ (- avail-w lw) 2)))))))
+             (cy (pcase placement
+                   ('top y)
+                   ('bottom (+ y (max 0 (- vis-h lh))))
+                   (_ (+ y (max 0 (floor (/ (- vis-h lh) 2))))))))
         (cons (max 0 (min cx (max 0 (- width lw))))
               (max 0 (min cy (max 0 (- height lh)))))))
      ((and (not anchor) (eq (ebox--cv cs 'ebox/layer) 'root))
@@ -2757,6 +2762,44 @@ through the face width table, without consing per unit."
                       (setq px (+ px w) pos next))))))))))
     (or result (list len px))))
 
+(defun ebox--space-face-plist (plist)
+  "Return face PLIST without `:family' or `:height' attributes.
+Return PLIST unchanged when neither attribute is present."
+  (if (not (or (plist-member plist :family)
+               (plist-member plist :height)))
+      plist
+    (let (out)
+      (while plist
+        (let ((k (car plist))
+              (v (cadr plist)))
+          (unless (memq k '(:family :height))
+            (setq out (cons v (cons k out)))))
+        (setq plist (cddr plist)))
+      (nreverse out))))
+
+(defun ebox--space-face (face)
+  "Return FACE stripped of `:family' and `:height' for a blank pixel spacer.
+A `(space :width (W))' cell draws no glyph ink, yet Emacs sizes the row's
+ascent and descent from its face font; dropping pinned fallback families
+keeps partially occluded rows locked to the base line height."
+  (cond
+   ((null face) nil)
+   ((keywordp (car-safe face))
+    (ebox--space-face-plist face))
+   ((consp face)
+    (let ((changed nil)
+          (items nil))
+      (dolist (item face)
+        (let ((clean (if (and (consp item) (keywordp (car item)))
+                         (ebox--space-face-plist item)
+                       item)))
+          (unless (eq clean item)
+            (setq changed t))
+          (when clean
+            (push clean items))))
+      (if changed (nreverse items) face)))
+   (t face)))
+
 (defun ebox--unit-space (width string pos &optional offset)
   "Return WIDTH pixels of STRING's unit at POS, starting OFFSET pixels in.
 An image unit keeps the visible part as a slice, preserving display modifiers.
@@ -2788,15 +2831,18 @@ cut interactive or faced unit keeps its keymap, pointer and face."
                  (t (cons crop display)))
            part)
           part)
-      (if (null (cl-loop for (key) on props by #'cddr
-                         thereis (not (memq key '(display face)))))
-          (ebox--space width (plist-get props 'face))
-        (let ((space (copy-sequence (ebox--space width))))
-          (unless (equal space "")
-            (cl-loop for (key value) on props by #'cddr
-                     unless (eq key 'display)
-                     do (put-text-property 0 1 key value space)))
-          space)))))
+      (let ((sface (ebox--space-face (plist-get props 'face))))
+        (if (null (cl-loop for (key) on props by #'cddr
+                           thereis (not (memq key '(display face)))))
+            (ebox--space width sface)
+          (let ((space (copy-sequence (ebox--space width))))
+            (unless (equal space "")
+              (cl-loop for (key value) on props by #'cddr
+                       unless (memq key '(display face))
+                       do (put-text-property 0 1 key value space))
+              (when sface
+                (put-text-property 0 1 'face sface space)))
+            space))))))
 
 (defun ebox--cut-left (string x cut)
   "Return the part of STRING left of pixel X given its CUT at X."

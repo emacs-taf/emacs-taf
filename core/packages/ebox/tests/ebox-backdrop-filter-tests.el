@@ -594,6 +594,69 @@
           (should (= (plist-get geo2 :height) 4))
           (should (= (plist-get geo2 :y) (floor (/ (- 12 4) 2)))))))))
 
+(ert-deftest ebox-overlay-clipped-glyph-spacer-drops-foreign-family-and-height ()
+  "Partially occluded glyph spacers drop `:family' and `:height' so row height never jumps."
+  (let* ((glyph (propertize "⇄"
+                            'face '((:family "Arial Unicode MS" :height 1.2)
+                                    (:foreground "#666666" :background "#FAFAFA"))
+                            'display '(height 0.85)))
+         (veil (ebox-build '(box :position absolute :layer root
+                                 :left (px 0) :top (lh 0)
+                                 :width (% 100) :height (% 100)
+                                 :backdrop-filter (brightness 0.86))))
+         (drawer (ebox-build '(box :position absolute :layer root
+                                   :left (px 3) :top (lh 0)
+                                   :width (ch 10) :height (lh 2)
+                                   :background-color "#FFFFFF"
+                                   "Sheet"))))
+    (ebox-test-with-mounted
+        (buffer root `(column :width (ch 20) :height (lh 2)
+                              :background-color "#EAEBEB"
+                              (box :background-color "#FAFAFA" ,glyph)))
+      (ebox-node-insert root veil)
+      (ebox-node-insert root drawer)
+      (with-current-buffer buffer
+        (let ((p (point-min))
+              (found-space nil))
+          (while (< p (point-max))
+            (let ((disp (get-text-property p 'display))
+                  (face (get-text-property p 'face)))
+              (when (eq (car-safe disp) 'space)
+                (setq found-space t)
+                (should-not (string-match-p ":family\\|:height"
+                                            (format "%S" face)))))
+            (setq p (1+ p)))
+          (should found-space))))))
+
+(ert-deftest ebox-overlay-placement-edges-dock-to-top-bottom-left-and-right ()
+  "Unanchored overlays support `:placement' `top', `bottom', `left' and `right'."
+  (dolist (pl '(top bottom left right))
+    (let ((card (ebox-build `(column :position absolute :layer root :placement ,pl
+                                     :width (ch 10) :background-color "#202020"
+                                     (box "Row A") (box "Row B")))))
+      (ebox-test-with-mounted
+          (buffer root '(column :width (ch 30) :height (lh 12)
+                                :background-color "#000000"
+                                (box "Back")))
+        (ebox-node-insert root card)
+        (let* ((rw (plist-get (ebox-node-geometry root) :width))
+               (geo (ebox-node-geometry card))
+               (cw (plist-get geo :width))
+               (ch-h (plist-get geo :height)))
+          (pcase pl
+            ('top
+             (should (= (plist-get geo :x) (floor (/ (- rw cw) 2))))
+             (should (= (plist-get geo :y) 0)))
+            ('bottom
+             (should (= (plist-get geo :x) (floor (/ (- rw cw) 2))))
+             (should (= (plist-get geo :y) (- 12 ch-h))))
+            ('left
+             (should (= (plist-get geo :x) 0))
+             (should (= (plist-get geo :y) (floor (/ (- 12 ch-h) 2)))))
+            ('right
+             (should (= (plist-get geo :x) (- rw cw)))
+             (should (= (plist-get geo :y) (floor (/ (- 12 ch-h) 2)))))))))))
+
 (ert-deftest ebox-canvas-and-last-line-follow-backdrop-and-bottom-surface ()
   "Canvas, fringe and last-line extension stay unified across bottom bars and modals."
   (let ((buffer (get-buffer-create " *ebox-canvas-systemic*")))

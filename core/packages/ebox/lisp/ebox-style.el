@@ -771,7 +771,8 @@ Leave fractional and contextual lengths unresolved until used placement."
 
 (defun ebox-style--placement-p (value)
   "Return non-nil when VALUE is a supported overlay placement."
-  (memq value '(bottom-start bottom-end top-start top-end center)))
+  (memq value '(bottom-start bottom-end top-start top-end
+                center top bottom left right)))
 
 (defun ebox-style--font-family-p (value)
   "Return non-nil when VALUE is an Ebox font family."
