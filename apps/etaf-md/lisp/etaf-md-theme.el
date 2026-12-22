@@ -4,7 +4,6 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-doc)
 
 (etaf-ui-define-app-theme etaf-md
   :default 'auto
@@ -13,11 +12,14 @@
 
 (defun etaf-md--hex-color (color)
   "Return COLOR as #rrggbb, or COLOR unchanged when it does not resolve."
-  (etaf-doc-theme-hex-color color))
+  (cond ((and (stringp color) (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" color)) color)
+        ((when-let* ((e (and (stringp color) (assoc-string color color-name-rgb-alist t))))
+           (apply #'format "#%02x%02x%02x" (mapcar (lambda (v) (ash v -8)) (cl-subseq (cdr e) 0 3)))))
+        (t color)))
 
 (defun etaf-md--mix-color (base overlay weight)
   "Return BASE mixed toward OVERLAY by WEIGHT (0 to 1) as #rrggbb."
-  (etaf-doc-theme-mix-color base overlay weight))
+  (etaf-ui-color-mix (etaf-md--hex-color base) (etaf-md--hex-color overlay) weight))
 
 (defun etaf-md--alist (p heading)
   "Convert dual/host-theme palette P and HEADING into an `etaf-md' alist."

@@ -1836,7 +1836,9 @@ with the new palette without destroying Component instances."
   "Show SESSION with palette THEME; return SESSION.
 THEME is `auto', `dark', `light', `sepia', or a registered `etaf-ui' family;
 anything else signals `etaf-md-error'."
-  (unless (etaf-doc-theme-valid-p theme)
+  (unless (or (memq theme '(auto native inherit))
+              (assq theme etaf-md-themes)
+              (assq theme (etaf-ui-theme-families)))
     (signal 'etaf-md-error
             (list (format "Unknown markdown preview theme: %S" theme))))
   (let ((face-p (memq theme '(auto native))))
