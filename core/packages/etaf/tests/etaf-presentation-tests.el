@@ -522,6 +522,36 @@
         (ignore-errors (etaf-app-close buf))
         (when (buffer-live-p buf) (kill-buffer buf))))))
 
+(ert-deftest etaf-presentation-runtime-meta-preserves-fbound-symbols ()
+  "Static metadata symbols that also name functions are preserved, not called."
+  (let* ((called nil)
+         (title (etaf-ref "Page 1"))
+         (buf nil))
+    (cl-letf (((symbol-function 'etaf-test--fbound-app-id)
+               (lambda (&rest _)
+                 (setq called t)
+                 (error "App symbol must not be called"))))
+      (unwind-protect
+          (progn
+            (setq buf (etaf-app-open
+                       " *etaf-meta-fbound-test*"
+                       (etaf-view (text "Hello"))
+                       :app 'etaf-test--fbound-app-id
+                       :display nil
+                       :meta (list :kind 'list
+                                   :title (lambda () (etaf-value title)))))
+            (let* ((rt (etaf-runtime-for-buffer buf))
+                   (meta (etaf-runtime-meta rt)))
+              (should-not called)
+              (should (eq (plist-get meta :app) 'etaf-test--fbound-app-id))
+              (should (eq (plist-get meta :kind) 'list))
+              (should (equal (plist-get meta :title) "Page 1"))
+              (etaf-set-value title "Page 2")
+              (should (equal (plist-get (etaf-runtime-meta rt) :title) "Page 2"))))
+        (when (buffer-live-p buf)
+          (ignore-errors (etaf-app-close buf))
+          (when (buffer-live-p buf) (kill-buffer buf)))))))
+
 (ert-deftest etaf-presentation-semantic-actions-text-offset-and-key-layers ()
   "Semantic Host focus/scroll/text-offset and extension key layers honor priority and help."
   (let* ((focus-log nil)

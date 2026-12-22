@@ -356,6 +356,13 @@ not on a text Host."
                         (etaf--meta-copy (cdr value))))
    (t value)))
 
+(defun etaf--meta-callable-p (value)
+  "Return non-nil when VALUE is an executable metadata getter, not a symbol.
+Metadata values frequently hold identifier symbols such as `:app' or `:kind'
+that also name Emacs Lisp commands or functions (for example `tabella' or
+`list'); those symbols stay static values rather than being called."
+  (and (functionp value) (not (symbolp value))))
+
 (defun etaf--meta-resolve (spec)
   "Resolve metadata SPEC plist, reading any reactive values."
   (when spec
@@ -364,7 +371,7 @@ not on a text Host."
                do (let ((val (cond
                               ((or (etaf-ref-p v) (etaf-computed-p v))
                                (etaf-value v))
-                              ((functionp v) (funcall v))
+                              ((etaf--meta-callable-p v) (funcall v))
                               (t v))))
                     (setq out (plist-put out k (etaf--meta-copy val)))))
       out)))
@@ -372,7 +379,8 @@ not on a text Host."
 (defun etaf--meta-has-dynamic-p (spec)
   "Return non-nil when metadata SPEC contains reactive or callable values."
   (cl-loop for (_k v) on spec by #'cddr
-           thereis (or (etaf-ref-p v) (etaf-computed-p v) (functionp v))))
+           thereis (or (etaf-ref-p v) (etaf-computed-p v)
+                       (etaf--meta-callable-p v))))
 
 (defun etaf--runtime-install-meta (runtime meta silent)
   "Install META plist on mounted RUNTIME.
