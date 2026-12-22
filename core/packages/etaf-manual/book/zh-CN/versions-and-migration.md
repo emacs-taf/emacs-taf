@@ -18,7 +18,7 @@
 | `etaf-doc` | 0.1.4 | Emacs 29.1、`etaf 0.3.26`、`etaf-ui 0.3.22` |
 | `etaf-db` | 0.1.6 | Emacs 29.1、`etaf 0.3.26` |
 | `etaf-posframe` | 0.3.7 | Emacs 29.1、`etaf 0.3.26`、`etaf-ui 0.3.22`、Posframe 0.9.0 |
-| `etaf-manual` | 0.1.41 | Emacs 29.1、`etaf 0.3.26`、`etaf-ui 0.3.22`、`etaf-doc 0.1.4` |
+| `etaf-manual` | 0.1.42 | Emacs 29.1、`etaf 0.3.26`、`etaf-ui 0.3.22`、`etaf-doc 0.1.4` |
 <!-- END:GENERATED:manual-version-table-zh -->
 
 第三列是本版记录的版本组合。每个包在 `Package-Requires` 头里声明它能安装的最低版本，可能更低。
