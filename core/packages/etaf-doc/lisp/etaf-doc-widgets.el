@@ -181,17 +181,18 @@ Each element of ROWS is `(LABEL VALUE MAX PERCENT DISPLAY)'.  OPTIONS accepts
             'flex (list :width 'stretch :align-items 'center :column-gap '(ch 2)
                         :padding '((lh 0) (ch 0)))
             (list
-             (etaf-node 'box (list :width (list 'ch lbl-w))
-                        (list (etaf-node 'text (list :color muted) (list lbl))))
+             (etaf-node 'box (list :width (list 'ch lbl-w) :flex-shrink 0)
+                        (list (etaf-node 'text (list :color muted)
+                                         (list (truncate-string-to-width lbl lbl-w nil nil "…")))))
              (etaf-node 'flex (list :align-items 'center)
                         (delq nil
                               (list
                                (when (> filled 0)
-                                 (etaf-node 'text (list :color accent-col)
-                                            (list (make-string filled ?█))))
+                                 (etaf-node 'text (list :color accent-col :font-weight 'bold)
+                                            (list (make-string filled ?━))))
                                (when (> empty 0)
                                  (etaf-node 'text (list :color faint)
-                                            (list (make-string empty ?░)))))))
+                                            (list (make-string empty ?─)))))))
              (etaf-node 'text (list :color muted) (list disp))))))
        rows)))))
 
@@ -277,12 +278,135 @@ OPTIONS accepts `:label', `:unit', `:accent', `:width', `:height' and
                       (etaf-node 'text (append (list :color accent-col)
                                                (when mono (list :font-family mono)))
                                  (list curve)))))
-      (list
-       (etaf-node 'text (append (list :color faint)
-                                (when mono (list :font-family mono)))
-                  (list (concat (make-string axis-w ?\s)
-                                " └"
-                                (make-string (1+ plot-w) ?─)))))))))
+       (list
+        (etaf-node 'text (append (list :color faint)
+                                 (when mono (list :font-family mono)))
+                   (list (concat (make-string axis-w ?\s)
+                                 " └"
+                                 (make-string (1+ plot-w) ?─)))))
+       (let* ((raw-labels (mapcar #'car series))
+              (has-x-labels (cl-some (lambda (s)
+                                       (and (stringp s)
+                                            (not (string-empty-p s))
+                                            (not (string-match-p "\\`#[0-9]+\\'" s))))
+                                     raw-labels)))
+         (when (and has-x-labels (>= n 2))
+           (let* ((first-lbl (or (car raw-labels) ""))
+                  (last-lbl (or (car (last raw-labels)) ""))
+                  (mid-lbl (when (>= n 3) (nth (/ (1- n) 2) raw-labels)))
+                  (fw (string-width first-lbl))
+                  (lw (string-width last-lbl))
+                  (mw (if mid-lbl (string-width mid-lbl) 0))
+                  (inner-w (max (+ fw lw 2) plot-w))
+                  (line
+                   (cond
+                    ((and mid-lbl (> inner-w (+ fw mw lw 4)))
+                     (let* ((left-gap (max 1 (- (/ inner-w 2) fw (/ mw 2))))
+                            (right-gap (max 1 (- inner-w fw left-gap mw lw))))
+                       (concat first-lbl (make-string left-gap ?\s)
+                               mid-lbl (make-string right-gap ?\s)
+                               last-lbl)))
+                    (t
+                     (concat first-lbl
+                             (make-string (max 1 (- inner-w fw lw)) ?\s)
+                             last-lbl)))))
+             (list
+              (etaf-node 'text (append (list :color muted)
+                                       (when mono (list :font-family mono)))
+                         (list (concat (make-string (+ axis-w 3) ?\s) line)))))))))))
+
+(defvar etaf-doc-widget--diff-cache (make-hash-table :test #'equal)
+  "Bounded memoization cache for LCS diff operations.")
+
+(defun etaf-doc-widget-diff-ops (old-lines new-lines)
+  "Compute normalized LCS diff ops between OLD-LINES and NEW-LINES.
+Returns list of `(OP OLD-NO NEW-NO TEXT)' where OP is `same', `del' or `add',
+ordered with all `del' rows before `add' rows in each contiguous change hunk.
+Caps DP complexity for huge inputs (> 400 lines on either side) with a fast
+linear fallback so `:render' never stalls."
+  (let* ((key (cons old-lines new-lines))
+         (cached (gethash key etaf-doc-widget--diff-cache)))
+    (or cached
+        (let* ((m (length old-lines))
+               (n (length new-lines))
+               (raw-ops
+                (if (> (* m n) 160000)
+                    ;; Fast linear fallback for huge diffs
+                    (let ((i 0) (j 0) (ops nil))
+                      (while (and (< i m) (< j n)
+                                  (equal (nth i old-lines) (nth j new-lines)))
+                        (push (list 'same (1+ i) (1+ j) (nth i old-lines)) ops)
+                        (cl-incf i) (cl-incf j))
+                      (while (< i m)
+                        (push (list 'del (1+ i) nil (nth i old-lines)) ops)
+                        (cl-incf i))
+                      (while (< j n)
+                        (push (list 'add nil (1+ j) (nth j new-lines)) ops)
+                        (cl-incf j))
+                      (nreverse ops))
+                  (let* ((a (vconcat old-lines))
+                         (b (vconcat new-lines))
+                         (dp (make-vector (1+ m) nil)))
+                    (dotimes (i (1+ m))
+                      (aset dp i (make-vector (1+ n) 0)))
+                    (cl-loop for i from (1- m) downto 0 do
+                             (cl-loop for j from (1- n) downto 0 do
+                                      (aset (aref dp i) j
+                                            (if (equal (aref a i) (aref b j))
+                                                (1+ (aref (aref dp (1+ i)) (1+ j)))
+                                              (max (aref (aref dp (1+ i)) j)
+                                                   (aref (aref dp i) (1+ j)))))))
+                    (let ((i 0) (j 0) (ops nil))
+                      (while (or (< i m) (< j n))
+                        (cond
+                         ((and (< i m) (< j n) (equal (aref a i) (aref b j)))
+                          (push (list 'same (1+ i) (1+ j) (aref a i)) ops)
+                          (setq i (1+ i) j (1+ j)))
+                         ((and (< i m)
+                               (or (= j n)
+                                   (>= (aref (aref dp (1+ i)) j) (aref (aref dp i) (1+ j)))))
+                          (push (list 'del (1+ i) nil (aref a i)) ops)
+                          (setq i (1+ i)))
+                         (t
+                          (push (list 'add nil (1+ j) (aref b j)) ops)
+                          (setq j (1+ j)))))
+                      (nreverse ops)))))
+               ;; Normalize: del before add inside each hunk
+               (out nil) (dels nil) (adds nil))
+          (cl-labels ((flush ()
+                        (dolist (d (nreverse dels)) (push d out))
+                        (dolist (a (nreverse adds)) (push a out))
+                        (setq dels nil adds nil)))
+            (dolist (op raw-ops)
+              (pcase (car op)
+                ('same (flush) (push op out))
+                ('del (push op dels))
+                ('add (push op adds))))
+            (flush))
+          (let ((res (nreverse out)))
+            (when (> (hash-table-count etaf-doc-widget--diff-cache) 128)
+              (clrhash etaf-doc-widget--diff-cache))
+            (puthash key res etaf-doc-widget--diff-cache)
+            res)))))
+
+(defun etaf-doc-widget-diff-pair-rows (ops)
+  "Group normalized diff OPS into paired `(LEFT . RIGHT)' rows for split view."
+  (let ((rows nil) (dels nil) (adds nil))
+    (cl-labels ((flush ()
+                  (when (or dels adds)
+                    (let* ((ds (nreverse dels))
+                           (as (nreverse adds))
+                           (len (max (length ds) (length as))))
+                      (dotimes (k len)
+                        (push (cons (nth k ds) (nth k as)) rows)))
+                    (setq dels nil adds nil))))
+      (dolist (op ops)
+        (pcase (car op)
+          ('same (flush) (push (cons op op) rows))
+          ('del (push op dels))
+          ('add (push op adds))))
+      (flush))
+    (nreverse rows)))
 
 (defun etaf-doc-widget-source-card (palette title meta code-view &optional options)
   "Render a single-frame living-doc code card around CODE-VIEW from PALETTE.

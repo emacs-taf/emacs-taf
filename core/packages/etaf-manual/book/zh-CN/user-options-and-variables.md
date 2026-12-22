@@ -133,6 +133,7 @@
 | [`etaf-doc-markdown-inline-extensions`](ui-composite-components.md#variable-etaf-doc-markdown-inline-extensions) | 解析器新增的行内语法，按触发字符与识别器列出。 |
 | [`etaf-doc-markdown-emoji`](ui-composite-components.md#variable-etaf-doc-markdown-emoji) | 渲染器绘制的表情短代码表。 |
 | [`etaf-doc-markdown-subscript-table`](ui-composite-components.md#variable-etaf-doc-markdown-subscript-table) | `~subscript~` 可用的字符映射。 |
+| [`etaf-doc-theme-palettes`](ui-composite-components.md#variable-etaf-doc-theme-palettes) | 跨文档应用共享的精选阅读调色板（`dark`、`light`、`sepia`）。 |
 | [`etaf-doc-markdown-superscript-table`](ui-composite-components.md#variable-etaf-doc-markdown-superscript-table) | `^superscript^` 可用的字符映射。 |
 | [`etaf-doc-markdown-code-renderers`](ui-composite-components.md#variable-etaf-doc-markdown-code-renderers) | 按围栏语言登记的渲染器表。 |
 | [`etaf-doc-highlight-languages`](ui-composite-components.md#variable-etaf-doc-highlight-languages) | 用 Emacs 模式着色围栏代码的语言表。 |

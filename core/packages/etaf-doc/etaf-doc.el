@@ -270,6 +270,45 @@
 ;; Function: etaf-doc-typeset-grid-for-pixels (pixels max-columns &optional max-rows cell-metrics)
 ;; Return (COLUMNS . ROWS) fitting PIXELS inside MAX-COLUMNS and MAX-ROWS.
 ;;
+;; Function: etaf-doc-typeset-sanitize-svg (svg)
+;; Return sanitized UTF-8 SVG text with active elements and unsafe links stripped.
+;;
+;; Function: etaf-doc-typeset-tint-svg (svg ink &optional page-bg)
+;; Adapt monochrome black/white fills and strokes in SVG for INK on PAGE-BG.
+;;
+;; Function: etaf-doc-typeset-write-svg (cache-dir key svg)
+;; Sanitize and atomically write SVG to CACHE-DIR/KEY.svg, returning its path.
+;;
+;; Variable: etaf-doc-theme-palettes
+;; Curated reading palettes (dark, light, sepia) shared across document apps.
+;;
+;; Function: etaf-doc-theme-hex-color (color)
+;; Return COLOR as #rrggbb, or COLOR unchanged when it does not resolve.
+;;
+;; Function: etaf-doc-theme-mix-color (base overlay weight)
+;; Return BASE mixed toward OVERLAY by WEIGHT (0 to 1) as #rrggbb.
+;;
+;; Function: etaf-doc-theme-contrast-ratio (first second)
+;; Return the WCAG contrast ratio between FIRST and SECOND, or nil.
+;;
+;; Function: etaf-doc-theme-palette-from-faces (&optional frame)
+;; Return a semantic palette alist derived from FRAME's Emacs faces.
+;;
+;; Function: etaf-doc-theme-valid-p (theme)
+;; Return non-nil when THEME names a valid document or `etaf-ui' theme family.
+;;
+;; Function: etaf-doc-theme-resolve (theme &optional app frame error-symbol)
+;; Return the semantic document palette alist for THEME, optional APP and FRAME.
+;;
+;; Function: etaf-doc-theme-tokens (theme-or-palette &optional error-symbol)
+;; Return the ETAF UI theme token plist for THEME-OR-PALETTE.
+;;
+;; Function: etaf-doc-theme-cell-metrics ()
+;; Return (CELL-WIDTH . CELL-HEIGHT) in pixels from active display metrics.
+;;
+;; Function: etaf-doc-theme-pulse-line (&optional buffer)
+;; Momentarily highlight the current line in BUFFER (safe on TTY and GUI).
+;;
 ;; Function: etaf-doc-assets-workspace-root (dir)
 ;; Return the canonical workspace root directory containing DIR.
 ;;
@@ -334,6 +373,12 @@
 ;;
 ;; Function: etaf-doc-widget-source-card (palette title meta code-view &optional options)
 ;; Render a single-frame living-doc code card around CODE-VIEW from PALETTE.
+;;
+;; Function: etaf-doc-widget-diff-ops (old-lines new-lines)
+;; Compute memoized, size-capped normalized LCS diff ops between OLD-LINES and NEW-LINES.
+;;
+;; Function: etaf-doc-widget-diff-pair-rows (ops)
+;; Group normalized diff OPS into paired (LEFT . RIGHT) rows for split view.
 
 ;;; Code:
 
@@ -361,6 +406,7 @@
 (require 'etaf-doc-markdown-parse)
 (require 'etaf-doc-highlight)
 (require 'etaf-doc-markdown)
+(require 'etaf-doc-theme)
 (require 'etaf-doc-cache)
 (require 'etaf-doc-qrcode)
 (require 'etaf-doc-typeset)

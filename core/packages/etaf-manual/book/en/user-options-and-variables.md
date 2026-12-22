@@ -133,6 +133,7 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-doc-markdown-inline-extensions`](ui-composite-components.md#variable-etaf-doc-markdown-inline-extensions) | Inline syntax the parser adds, as trigger characters and recognizers. |
 | [`etaf-doc-markdown-emoji`](ui-composite-components.md#variable-etaf-doc-markdown-emoji) | Emoji shortcodes the renderer paints. |
 | [`etaf-doc-markdown-subscript-table`](ui-composite-components.md#variable-etaf-doc-markdown-subscript-table) | Characters a `~subscript~` run can use. |
+| [`etaf-doc-theme-palettes`](ui-composite-components.md#variable-etaf-doc-theme-palettes) | Curated reading palettes (`dark`, `light`, `sepia`) shared across document apps. |
 | [`etaf-doc-markdown-superscript-table`](ui-composite-components.md#variable-etaf-doc-markdown-superscript-table) | Characters a `^superscript^` run can use. |
 | [`etaf-doc-markdown-code-renderers`](ui-composite-components.md#variable-etaf-doc-markdown-code-renderers) | Renderers registered per fenced language. |
 | [`etaf-doc-highlight-languages`](ui-composite-components.md#variable-etaf-doc-highlight-languages) | Languages whose fenced code is colored with an Emacs mode. |

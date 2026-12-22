@@ -272,5 +272,102 @@
                           (string-match-p "\\bon[a-z]+=" svg)))))
       (delete-directory dir t))))
 
+(ert-deftest etaf-doc-tests-theme-palettes-and-tokens ()
+  "Theme palettes, contrast helpers, and 6-digit hex tokens hold across themes."
+  (let* ((sepia (cdr (assq 'sepia etaf-doc-theme-palettes)))
+         (dark (cdr (assq 'dark etaf-doc-theme-palettes))))
+    (should-not (equal (cdr (assq :accent sepia))
+                       (cdr (assq :warn sepia))))
+    (should (> (etaf-doc-theme-contrast-ratio
+                (cdr (assq :ink dark)) (cdr (assq :bg dark)))
+               7.0))
+    (should (string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'"
+                            (etaf-doc-theme-mix-color "#112233" "#ffffff" 0.3)))
+    (dolist (th '(dark light sepia))
+      (let ((toks (etaf-doc-theme-tokens th)))
+        (should (string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'"
+                                (plist-get toks :ui-fg)))))))
+
+(ert-deftest etaf-doc-tests-assets-security-and-slices ()
+  "Open-ended slices work; symlink escapes and flag revs are rejected."
+  (let* ((root (make-temp-file "etaf-doc-sec-" t))
+         (outside (make-temp-file "etaf-doc-out-" t))
+         (src (expand-file-name "sample.txt" root))
+         (secret (expand-file-name "secret.txt" outside))
+         (link (expand-file-name "escape" root))
+         (diff-err nil))
+    (unwind-protect
+        (progn
+          (with-temp-file src (insert "line1\nline2\nline3\nline4\n"))
+          (with-temp-file secret (insert "top-secret\n"))
+          (make-symbolic-link outside link)
+          ;; Open-ended line ranges `-2' and `3-'
+          (let ((head (etaf-doc-assets-read-slice root "sample.txt" '(:lines "-2")))
+                (tail (etaf-doc-assets-read-slice root "sample.txt" '(:lines "3-"))))
+            (should (equal (plist-get head :content) "line1\nline2"))
+            (should (equal (string-trim-right (plist-get tail :content) "\n")
+                           "line3\nline4")))
+          ;; Symlink pointing outside workspace is excluded from project-tree.
+          (let* ((tree (etaf-doc-assets-project-tree root "." 2))
+                 (names (mapcar (lambda (e) (plist-get e :name))
+                                (plist-get tree :entries))))
+            (should (member "sample.txt" names))
+            (should-not (member "escape" names)))
+          ;; Flag-like revision `--output=...' is rejected before spawning git.
+          (etaf-doc-assets-git-diff-async
+           root
+           (lambda (res) (setq diff-err (plist-get res :error)))
+           '(:rev "--output=/tmp/pwn"))
+          (should (stringp diff-err)))
+      (delete-directory root t)
+      (delete-directory outside t))))
+
+(ert-deftest etaf-doc-tests-typeset-sanitize-and-tint-svg ()
+  "SVG sanitizer strips active payloads and tinting adapts dark themes."
+  (let* ((dirty "<svg><polygon fill=\"white\"/><script>alert(1)</script><rect stroke=\"black\" onclick=\"x()\"/><a href=\"javascript:bad\"><text fill=\"#000000\">ok</text></a></svg>")
+         (clean (etaf-doc-typeset-sanitize-svg dirty))
+         (tinted (etaf-doc-typeset-tint-svg clean "#e6edf3" "#0d1117")))
+    (should-not (string-match-p "<script" clean))
+    (should-not (string-match-p "onclick=" clean))
+    (should-not (string-match-p "javascript:" clean))
+    (should (string-match-p "<rect" clean))
+    (should (string-match-p "fill=\"none\"" tinted))
+    (should (string-match-p "#e6edf3" tinted))))
+
+(ert-deftest etaf-doc-tests-widgets-diff-and-chart ()
+  "Diff ops normalize del-before-add, cap huge inputs, and charts show X labels."
+  (let* ((ops (etaf-doc-widget-diff-ops '("a" "old1" "old2" "b")
+                                        '("a" "new1" "b")))
+         (kinds (mapcar #'car ops))
+         (pairs (etaf-doc-widget-diff-pair-rows ops)))
+    (should (equal kinds '(same del del add same)))
+    (should (= (length pairs) 4)))
+  ;; Huge inputs (> 400 lines) use fast linear fallback without erroring.
+  (let* ((big-a (mapcar #'number-to-string (number-sequence 1 420)))
+         (big-b (cons "0" (cdr big-a)))
+         (ops (etaf-doc-widget-diff-ops big-a big-b)))
+    (should (> (length ops) 400)))
+  ;; Progress bar uses crisp horizontal bars and line chart renders X labels.
+  (let ((buf (generate-new-buffer " *etaf-doc-w*")))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (etaf-view
+            (column :width 'stretch :item-gap '(lh 1)
+              (expr (etaf-doc-widget-progress-bars
+                     etaf-doc-test--palette '(("Core" 75 100 75 "75%")) 70 nil))
+              (expr (etaf-doc-widget-line-chart
+                     etaf-doc-test--palette
+                     '(("Jan" . 10) ("Feb" . 20) ("Mar" . 15))
+                     64 '(:label "Series" :height 4))))))
+          (let ((txt (with-current-buffer buf
+                       (buffer-substring-no-properties (point-min) (point-max)))))
+            (should (string-match-p "━" txt))
+            (should (string-match-p "Jan" txt))
+            (should (string-match-p "Mar" txt))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
 (provide 'etaf-doc-tests)
 ;;; etaf-doc-tests.el ends here

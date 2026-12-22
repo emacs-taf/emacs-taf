@@ -126,24 +126,72 @@ Checks `etaf-doc/native', `~/.cache/emacs-taf/native/etaf-doc/1', and legacy
     (cancel-timer etaf-doc-typeset--timer)
     (setq etaf-doc-typeset--timer nil)))
 
+(defun etaf-doc-typeset--strip-tag-blocks (svg tag)
+  "Remove all `<TAG ...>...</TAG>' and self-closing `<TAG .../>' from SVG.
+Uses linear buffer search instead of backtracking regexps to avoid Emacs
+regex stack overflow on large SVGs."
+  (with-temp-buffer
+    (insert svg)
+    (let ((case-fold-search t)
+          (open-re (format "<%s\\b[^>]*>" tag))
+          (close-str (format "</%s>" tag)))
+      (goto-char (point-min))
+      (while (re-search-forward open-re nil t)
+        (let ((beg (match-beginning 0))
+              (end (match-end 0))
+              (self-closing (string-suffix-p "/>" (match-string 0))))
+          (if self-closing
+              (delete-region beg end)
+            (if (search-forward close-str nil t)
+                (delete-region beg (point))
+              (delete-region beg (point-max))))
+          (goto-char beg))))
+    (buffer-string)))
+
 (defun etaf-doc-typeset--sanitize-svg (svg)
   "Strip active elements, event handlers, and unsafe URI links from SVG.
 Guards MathJax's bundled `html' TeX extension (e.g. `\\href{javascript:...}')
 even when running against an earlier prebuilt native module."
   (let ((case-fold-search t)
-        (out svg))
-    (setq out (replace-regexp-in-string
-               "<\\(?:script\\|foreignObject\\)\\b[^>]*>\\(?:.\\|\n\\)*?</\\(?:script\\|foreignObject\\)>"
-               "" out t t))
-    (setq out (replace-regexp-in-string
-               "<\\(?:script\\|foreignObject\\)\\b[^>]*/>"
-               "" out t t))
+        (out (etaf-doc-typeset--strip-tag-blocks
+              (etaf-doc-typeset--strip-tag-blocks svg "script")
+              "foreignObject")))
     (setq out (replace-regexp-in-string
                "[ \t\r\n]+on[a-z]+[ \t\r\n]*=[ \t\r\n]*\\(?:\"[^\"]*\"\\|'[^']*'\\)"
                "" out t t))
     (setq out (replace-regexp-in-string
                "[ \t\r\n]+\\(?:xlink:\\)?href[ \t\r\n]*=[ \t\r\n]*\\(?:\"[ \t\r\n]*\\(?:javascript\\|vbscript\\|data\\):[^\"]*\"\\|'[ \t\r\n]*\\(?:javascript\\|vbscript\\|data\\):[^']*'\\)"
                "" out t t))
+    out))
+
+(defun etaf-doc-typeset-sanitize-svg (svg)
+  "Return sanitized UTF-8 SVG text with active elements and unsafe links stripped."
+  (etaf-doc-typeset--sanitize-svg (or svg "")))
+
+(defun etaf-doc-typeset-tint-svg (svg ink &optional page-bg)
+  "Adapt monochrome black/white fills and strokes in SVG for INK on PAGE-BG.
+Used for external diagram engines (`dot', `plantuml') that default to black
+lines and white backgrounds so diagrams remain legible in dark themes."
+  (let ((out (or svg ""))
+        (case-fold-search t))
+    (when (and (stringp ink) (not (string-empty-p ink)))
+      ;; Make explicit white/opaque diagram background polygons transparent.
+      (setq out (replace-regexp-in-string
+                 "\\(<polygon[^>]*fill=[\"']\\)\\(?:white\\|#ffffff\\|#fff\\)\\([\"']\\)"
+                 "\\1none\\2" out t))
+      (setq out (replace-regexp-in-string
+                 "\\(style=[\"'][^\"']*background:[ \t]*\\)\\(?:white\\|#ffffff\\|#fff\\)"
+                 "\\1transparent" out t))
+      ;; Retint pure black strokes/fills to page ink when page is dark.
+      (when (and (stringp page-bg)
+                 (> (or (etaf-ui-color-contrast page-bg "#ffffff") 0)
+                    (or (etaf-ui-color-contrast page-bg "#000000") 0)))
+        (setq out (replace-regexp-in-string
+                   "\\(\\(?:stroke\\|fill\\)=[\"']\\)\\(?:black\\|#000000\\|#000\\)\\([\"']\\)"
+                   (concat "\\1" ink "\\2") out t))
+        (setq out (replace-regexp-in-string
+                   "\\(\\(?:stroke\\|fill\\):[ \t]*\\)\\(?:black\\|#000000\\|#000\\)\\b"
+                   (concat "\\1" ink) out t))))
     out))
 
 (defun etaf-doc-typeset--write-svg (cache-dir key svg)
@@ -162,33 +210,42 @@ even when running against an earlier prebuilt native module."
       (when (file-exists-p tmp)
         (ignore-errors (delete-file tmp))))))
 
+(defun etaf-doc-typeset-write-svg (cache-dir key svg)
+  "Sanitize and atomically write SVG to CACHE-DIR/KEY.svg, returning its path."
+  (etaf-doc-typeset--write-svg cache-dir key svg))
+
 (defun etaf-doc-typeset--handle-result (id json-text)
   "Process one native worker completion for ID with JSON-TEXT."
   (when-let* ((req (gethash id etaf-doc-typeset--requests)))
     (remhash id etaf-doc-typeset--requests)
     (when (> etaf-doc-typeset--in-flight 0)
       (cl-decf etaf-doc-typeset--in-flight))
-    (let* ((key (plist-get req :key))
-           (cache-dir (plist-get req :cache-dir))
-           (on-done (plist-get req :on-done))
-           (on-error (plist-get req :on-error))
-           (parsed (ignore-errors
-                     (json-parse-string json-text
-                                        :object-type 'plist
-                                        :array-type 'list
-                                        :false-object nil
-                                        :null-object nil))))
-      (if (and (plist-get parsed :ok) (stringp (plist-get parsed :svg)))
-          (let ((path (etaf-doc-typeset--write-svg cache-dir key (plist-get parsed :svg))))
-            (when (functionp on-done)
-              (run-at-time 0 nil on-done path)))
-        (let* ((err (plist-get parsed :error))
-               (code (or (plist-get err :code) "render"))
-               (msg (or (plist-get err :message) "native renderer failed"))
-               (transient (member code '("timeout" "cancelled" "memory" "engine"))))
-          (when (functionp on-error)
-            (funcall on-error msg (not transient))))))
-    (etaf-doc-typeset--dispatch)))
+    (unwind-protect
+        (let* ((key (plist-get req :key))
+               (cache-dir (plist-get req :cache-dir))
+               (on-done (plist-get req :on-done))
+               (on-error (plist-get req :on-error))
+               (parsed (ignore-errors
+                         (json-parse-string json-text
+                                            :object-type 'plist
+                                            :array-type 'list
+                                            :false-object nil
+                                            :null-object nil))))
+          (if (and (plist-get parsed :ok) (stringp (plist-get parsed :svg)))
+              (condition-case err
+                  (let ((path (etaf-doc-typeset--write-svg cache-dir key (plist-get parsed :svg))))
+                    (when (functionp on-done)
+                      (run-at-time 0 nil on-done path)))
+                (error
+                 (when (functionp on-error)
+                   (funcall on-error (error-message-string err) nil))))
+            (let* ((err (plist-get parsed :error))
+                   (code (or (plist-get err :code) "render"))
+                   (msg (or (plist-get err :message) "native renderer failed"))
+                   (transient (member code '("timeout" "cancelled" "memory" "engine"))))
+              (when (functionp on-error)
+                (funcall on-error msg (not transient))))))
+      (etaf-doc-typeset--dispatch))))
 
 (defun etaf-doc-typeset--drain ()
   "Drain all completed jobs from the embedded QuickJS native worker."

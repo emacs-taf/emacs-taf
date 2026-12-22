@@ -35,15 +35,25 @@
 ;;; Workspace boundary and path helpers
 ;;; ---------------------------------------------------------------------------
 
+(defvar etaf-doc-assets--root-cache (make-hash-table :test #'equal)
+  "Bounded cache mapping expanded directory paths to canonical workspace roots.")
+
 (defun etaf-doc-assets-workspace-root (dir)
   "Return the canonical workspace root directory containing DIR.
 Searches upward for `.git' or `.jj', falling back to DIR itself."
   (let* ((base (expand-file-name (or dir default-directory)))
-         (vcs (or (locate-dominating-file base ".git")
-                  (locate-dominating-file base ".jj")))
-         (root (or vcs base)))
-    (file-name-as-directory
-     (if (file-exists-p root) (file-truename root) (expand-file-name root)))))
+         (cached (gethash base etaf-doc-assets--root-cache)))
+    (if (and cached (file-directory-p cached))
+        cached
+      (let* ((vcs (or (locate-dominating-file base ".git")
+                      (locate-dominating-file base ".jj")))
+             (root (or vcs base))
+             (resolved (file-name-as-directory
+                        (if (file-exists-p root) (file-truename root) (expand-file-name root)))))
+        (when (> (hash-table-count etaf-doc-assets--root-cache) 256)
+          (clrhash etaf-doc-assets--root-cache))
+        (puthash base resolved etaf-doc-assets--root-cache)
+        resolved))))
 
 (defun etaf-doc-assets-safe-path (dir relpath)
   "Resolve RELPATH relative to DIR strictly inside its workspace root.
@@ -99,17 +109,22 @@ nil when RELPATH escapes the workspace root."
     (split-string (buffer-string) "\n")))
 
 (defun etaf-doc-assets--parse-line-range (spec total max-lines)
-  "Parse SPEC (`12-40' or `12') clamped to 1..TOTAL -> `(BEG . END)'."
-  (cond
-   ((and (stringp spec)
-         (string-match "\\`\\([0-9]+\\)-\\([0-9]+\\)\\'" (string-trim spec)))
-    (let ((b (max 1 (string-to-number (match-string 1 spec))))
-          (e (min total (string-to-number (match-string 2 spec)))))
-      (cons (min b e) (max b e))))
-   ((and (stringp spec) (string-match "\\`\\([0-9]+\\)\\'" (string-trim spec)))
-    (let ((b (max 1 (min total (string-to-number (match-string 1 spec))))))
-      (cons b b)))
-   (t (cons 1 (min total max-lines)))))
+  "Parse SPEC (`12-40', `-10', `10-' or `12') clamped to 1..TOTAL -> `(BEG . END)'."
+  (let ((s (and (stringp spec) (string-trim spec))))
+    (cond
+     ((and s (string-match "\\`\\([0-9]+\\)-\\([0-9]+\\)\\'" s))
+      (let ((b (max 1 (string-to-number (match-string 1 s))))
+            (e (min total (string-to-number (match-string 2 s)))))
+        (cons (min b e) (max b e))))
+     ((and s (string-match "\\`-\\([0-9]+\\)\\'" s))
+      (cons 1 (max 1 (min total (string-to-number (match-string 1 s))))))
+     ((and s (string-match "\\`\\([0-9]+\\)-\\'" s))
+      (let ((b (max 1 (min total (string-to-number (match-string 1 s))))))
+        (cons b (min total (+ b max-lines -1)))))
+     ((and s (string-match "\\`\\([0-9]+\\)\\'" s))
+      (let ((b (max 1 (min total (string-to-number (match-string 1 s))))))
+        (cons b b)))
+     (t (cons 1 (min total max-lines))))))
 
 (defun etaf-doc-assets--slice-lines (lines beg end max-lines)
   "Return 1-based inclusive slice BEG..END of LINES capped at MAX-LINES."
@@ -363,52 +378,66 @@ OPTIONS accepts `:depth' (default 3, clamped 1..6), `:ignore' (extra names),
      ((not (file-directory-p root))
       (list :error (format "目录不存在：%s" rel)))
      (t
-      (cl-labels
-          ((ignored-p (name)
-             (or (member name '("." ".."))
-                 (member name ignore-list)
-                 (string-suffix-p ".elc" name)))
-           (scan (d depth)
-             (when (and (> remaining 0) (<= depth max-depth))
-               (let* ((raw (condition-case nil (directory-files d t nil t)
-                             (file-error nil)))
-                      (filtered (cl-remove-if
-                                 (lambda (p) (ignored-p (file-name-nondirectory p)))
-                                 raw))
-                      (sorted
-                       (sort filtered
-                             (lambda (a b)
-                               (let ((da (file-directory-p a))
-                                     (db (file-directory-p b)))
-                                 (if (eq da db)
-                                     (string< (file-name-nondirectory a)
-                                              (file-name-nondirectory b))
-                                   da)))))
-                      (items nil))
-                 (dolist (p sorted)
-                   (when (> remaining 0)
-                     (setq remaining (1- remaining))
-                     (let ((dir-p (file-directory-p p))
-                           (name (file-name-nondirectory p)))
-                       (push (list :name (if (and trailing-slash dir-p)
-                                             (concat name "/")
-                                           name)
-                                   :path p
-                                   :rel (file-relative-name p root)
-                                   :dir dir-p
-                                   :dir-p dir-p
-                                   :children (when (and dir-p (< depth max-depth))
-                                               (scan p (1+ depth))))
-                             items))))
-                 (nreverse items)))))
-        (let ((tree (scan root 1)))
-          (list :ok t
-                :root root
-                :path root
-                :rel rel
-                :truncated (<= remaining 0)
-                :items tree
-                :entries tree)))))))
+      (let ((ws-root (etaf-doc-assets-workspace-root dir))
+            (visited (make-hash-table :test #'equal)))
+        (cl-labels
+            ((contained-p (p)
+               (let ((tp (ignore-errors (file-truename p))))
+                 (and tp
+                      (or (equal (file-name-as-directory tp)
+                                 (file-name-as-directory ws-root))
+                          (file-in-directory-p tp ws-root)))))
+             (ignored-p (name)
+               (or (member name '("." ".."))
+                   (member name ignore-list)
+                   (string-suffix-p ".elc" name)))
+             (scan (d depth)
+               (let ((canon (ignore-errors (file-truename d))))
+                 (when (and canon (> remaining 0) (<= depth max-depth)
+                            (contained-p canon)
+                            (not (gethash canon visited)))
+                   (puthash canon t visited)
+                   (let* ((raw (condition-case nil (directory-files d t nil t)
+                                 (file-error nil)))
+                          (filtered (cl-remove-if-not
+                                     (lambda (p)
+                                       (and (not (ignored-p (file-name-nondirectory p)))
+                                            (contained-p p)))
+                                     raw))
+                          (sorted
+                           (sort filtered
+                                 (lambda (a b)
+                                   (let ((da (file-directory-p a))
+                                         (db (file-directory-p b)))
+                                     (if (eq da db)
+                                         (string< (file-name-nondirectory a)
+                                                  (file-name-nondirectory b))
+                                       da)))))
+                          (items nil))
+                     (dolist (p sorted)
+                       (when (> remaining 0)
+                         (setq remaining (1- remaining))
+                         (let ((dir-p (file-directory-p p))
+                               (name (file-name-nondirectory p)))
+                           (push (list :name (if (and trailing-slash dir-p)
+                                                 (concat name "/")
+                                               name)
+                                       :path p
+                                       :rel (file-relative-name p root)
+                                       :dir dir-p
+                                       :dir-p dir-p
+                                       :children (when (and dir-p (< depth max-depth))
+                                                   (scan p (1+ depth))))
+                                 items))))
+                     (nreverse items))))))
+          (let ((tree (scan root 1)))
+            (list :ok t
+                  :root root
+                  :path root
+                  :rel rel
+                  :truncated (<= remaining 0)
+                  :items tree
+                  :entries tree))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Asynchronous VCS log and diff (Git / Jujutsu)
@@ -441,7 +470,7 @@ OPTIONS accepts `:path' (relative filter), `:limit' (default 8, max 50)."
                       (list jj "--repository" (expand-file-name has-jj) "log" "--no-graph"
                             "-n" (number-to-string limit)
                             "-T" "commit_id.short(7) ++ \"\\x1f\" ++ committer.timestamp().format(\"%Y-%m-%d\") ++ \"\\x1f\" ++ author.name() ++ \"\\x1f\" ++ description.first_line() ++ \"\\n\"")
-                      (when rel (list (file-relative-name target (expand-file-name has-jj)))))
+                      (when rel (list "--" (file-relative-name target (expand-file-name has-jj)))))
                    (append
                     (list git "-C" root "log" (format "-n%d" limit)
                           "--date=short"
@@ -472,12 +501,24 @@ OPTIONS accepts `:path' (relative filter), `:limit' (default 8, max 50)."
              (funcall on-done
                       (list :error "当前目录不是 Git/Jujutsu 仓库或无提交历史"))))))))))
 
+(defun etaf-doc-assets--safe-rev-p (range)
+  "Return non-nil when RANGE is a safe Git/Jujutsu revision or range string.
+Rejects leading hyphens (which would be parsed as CLI flags such as `--output')
+and whitespace or control characters."
+  (and (stringp range)
+       (let ((s (string-trim range)))
+         (and (not (string-empty-p s))
+              (not (string-prefix-p "-" s))
+              (not (string-match-p "[ \t\r\n\0]" s))))))
+
 (defun etaf-doc-assets-git-diff-async (dir on-done &optional options)
   "Run Git or Jujutsu diff asynchronously for DIR's workspace; invoke ON-DONE.
 OPTIONS accepts `:path', `:range' (or `:rev') and `:max-lines' (default 400)."
   (let* ((root (etaf-doc-assets-workspace-root dir))
          (rel (plist-get options :path))
-         (range (or (plist-get options :range) (plist-get options :rev)))
+         (raw-range (or (plist-get options :range) (plist-get options :rev)))
+         (range (and (stringp raw-range) (not (string-blank-p raw-range))
+                     (string-trim raw-range)))
          (max-lines (or (plist-get options :max-lines) etaf-doc-assets--default-max-lines))
          (target (when rel (etaf-doc-assets-safe-path dir rel)))
          (git (executable-find "git"))
@@ -485,6 +526,8 @@ OPTIONS accepts `:path', `:range' (or `:rev') and `:max-lines' (default 400)."
          (has-jj (and (not has-git) (locate-dominating-file root ".jj")))
          (jj (and has-jj (or (executable-find "jjosh") (executable-find "jj")))))
     (cond
+     ((and range (not (etaf-doc-assets--safe-rev-p range)))
+      (funcall on-done (list :error (format "非法的修订范围：%s" range))))
      ((and rel (null target))
       (funcall on-done (list :error (format "路径超出工作区：%s" rel))))
      ((and (null jj) (null git))
@@ -493,12 +536,13 @@ OPTIONS accepts `:path', `:range' (or `:rev') and `:max-lines' (default 400)."
       (let ((cmd (if jj
                      (append
                       (list jj "--repository" (expand-file-name has-jj) "diff" "--git" "--color=never")
-                      (when (and (stringp range) (not (string-blank-p range))) (list "-r" range))
-                      (when target (list (file-relative-name target (expand-file-name has-jj)))))
+                      (when range (list "-r" range))
+                      (when target (list "--" (file-relative-name target (expand-file-name has-jj)))))
                    (append
                     (list git "-C" root "diff" "--no-color")
-                    (when (and (stringp range) (not (string-blank-p range))) (list range))
-                    (when target (list "--" (file-relative-name target root)))))))
+                    (when range (list range))
+                    (list "--")
+                    (when target (list (file-relative-name target root)))))))
         (etaf-process-run
          cmd
          :name "etaf-doc-git-diff"

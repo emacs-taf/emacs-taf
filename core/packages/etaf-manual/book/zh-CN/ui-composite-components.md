@@ -345,6 +345,60 @@ Markdown 文档操作被拒绝时的条件。
 
 在 MAX-COLUMNS 与可选 MAX-ROWS 范围内按 CELL-METRICS `(CHAR-WIDTH . LINE-HEIGHT)` 计算保持 PIXELS `(WIDTH . HEIGHT)` 纵横比的字符网格尺寸 `(COLUMNS . ROWS)`。
 
+#### Function: etaf-doc-typeset-sanitize-svg (svg)
+
+返回已剔除脚本元素与不安全链接的 UTF-8 SVG 文本。
+
+#### Function: etaf-doc-typeset-tint-svg (svg ink &optional page-bg)
+
+按 INK 与 PAGE-BG 调整 SVG 中的单色黑白填充与描边。
+
+#### Function: etaf-doc-typeset-write-svg (cache-dir key svg)
+
+清理并原子写出 SVG 至 `CACHE-DIR/KEY.svg`，返回写入路径。
+
+### 共享文档主题工具
+
+#### Variable: etaf-doc-theme-palettes
+
+跨文档应用共享的精选阅读调色板（`dark`、`light`、`sepia`）。
+
+#### Function: etaf-doc-theme-hex-color (color)
+
+把 COLOR 转为 `#rrggbb`，无法解析时原样返回 COLOR。
+
+#### Function: etaf-doc-theme-mix-color (base overlay weight)
+
+按权重 WEIGHT（0 到 1）把 BASE 向 OVERLAY 混合为 `#rrggbb`。
+
+#### Function: etaf-doc-theme-contrast-ratio (first second)
+
+返回 FIRST 与 SECOND 之间的 WCAG 对比度比值，无法解析时返回 nil。
+
+#### Function: etaf-doc-theme-palette-from-faces (&optional frame)
+
+返回从 FRAME 当前 Emacs face 推导的语义调色板 alist。
+
+#### Function: etaf-doc-theme-valid-p (theme)
+
+当 THEME 是合法文档主题或 `etaf-ui` 主题家族时返回非 nil。
+
+#### Function: etaf-doc-theme-resolve (theme &optional app frame error-symbol)
+
+按 THEME、可选 APP 与 FRAME 返回语义文档调色板 alist。
+
+#### Function: etaf-doc-theme-tokens (theme-or-palette &optional error-symbol)
+
+返回 THEME-OR-PALETTE 对应的 ETAF UI 主题 token plist。
+
+#### Function: etaf-doc-theme-cell-metrics ()
+
+从活动显示度量返回像素单位的 `(CELL-WIDTH . CELL-HEIGHT)`。
+
+#### Function: etaf-doc-theme-pulse-line (&optional buffer)
+
+短时高亮 BUFFER 的当前行（在 TTY 与 GUI 下均安全）。
+
 ### 工作区活文档资产
 
 #### Function: etaf-doc-assets-workspace-root (dir)
@@ -434,6 +488,14 @@ Markdown 文档操作被拒绝时的条件。
 #### Function: etaf-doc-widget-source-card (palette title meta code-view &optional options)
 
 按 PALETTE 渲染包裹 CODE-VIEW 的单框活文档源码卡片，展示 TITLE、META 元信息标签与可选动作 OPTIONS。
+
+#### Function: etaf-doc-widget-diff-ops (old-lines new-lines)
+
+计算 OLD-LINES 与 NEW-LINES 之间带缓存与规模上限的归一化 LCS 差异操作列表。
+
+#### Function: etaf-doc-widget-diff-pair-rows (ops)
+
+将归一化差异操作 OPS 分组为双栏视图的 `(LEFT . RIGHT)` 配对行。
 
 ## 错误与恢复
 
