@@ -104,7 +104,7 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui |
 | [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-ui, etaf-db |
 
-> **Archive status:** `etaf-agenda`, `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
+> **Archive status:** `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term` and `etaf-web` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 
 ### Games (`games/`)
 

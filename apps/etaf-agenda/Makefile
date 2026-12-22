@@ -6,8 +6,9 @@ EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-ui
 LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf-db
-SOURCES = lisp/etaf-agenda-theme.el lisp/etaf-agenda-layout.el lisp/etaf-agenda-parse.el
-SOURCES += lisp/etaf-agenda-store.el lisp/etaf-agenda-model.el lisp/etaf-agenda-keys.el
+SOURCES = lisp/etaf-agenda-i18n.el lisp/etaf-agenda-theme.el lisp/etaf-agenda-layout.el lisp/etaf-agenda-date.el
+SOURCES += lisp/etaf-agenda-parse.el lisp/etaf-agenda-store.el lisp/etaf-agenda-query.el
+SOURCES += lisp/etaf-agenda-model.el lisp/etaf-agenda-keys.el lisp/etaf-agenda-views-atoms.el
 SOURCES += lisp/etaf-agenda-views-pages.el lisp/etaf-agenda-views.el lisp/etaf-agenda-app.el
 SOURCES += etaf-agenda.el
 

@@ -170,6 +170,11 @@
       "resources": [
         "docs"
       ]
+    },
+    "etaf-agenda": {
+      "resources": [
+        "docs"
+      ]
     }
   },
   "targets": [
@@ -202,6 +207,7 @@
     "etaf-tanks",
     "etaf-pomodoro",
     "maillist",
-    "zettel"
+    "zettel",
+    "etaf-agenda"
   ]
 }

@@ -5,80 +5,75 @@
 ;;; Commentary:
 ;;
 ;; One pure function turns a captured line into structured fields.  Recognised
-;; tokens include dates (`今天', `明天', `周五', `下周一', `2026-11-02'), times
-;; (`15:00', `15:00-16:00'), priorities (`!1'..`!3'), tags (`#tag'), area
-;; (`@area'), project (`+project'), estimate (`~30m', `~1.5h', `~45分'),
-;; deadline (`截止:明天', `截止:2026-11-25'), habits (`每天', `工作日', `每周'),
-;; recurrence (`重复:每天|工作日|每周|每月') and leading `- ' (note) or `? '
-;; (question).  Unrecognised words always stay in the title, so capture never
-;; fails.
+;; tokens include dates anywhere as bounded words (`今天', `明天', `本周五',
+;; `周五', `下周一', `2026-11-02', `12-20', `12月20日'), times (`15:00',
+;; `15：00', `15:00-16:00', `14:00 - 15:00'), priorities (`!1'..`!3',
+;; `P1'..`P3'), tags (`#tag'), area (`@area'), project (`+project'), estimate
+;; (`~30m', `~1.5h', `~45分'), deadline (`截止:明天', `截止:2026-11-25'), habits
+;; (`每天', `工作日', `每周', `每周3次'), recurrence (`重复:每天|工作日|每周|每月')
+;; and leading `- ' (note) or `? ' (question).  Unrecognised words always stay
+;; in the title, so capture never fails.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 'time-date)
-(require 'calendar)
+(require 'etaf-agenda-date)
 
 (defconst etaf-agenda--date-words
-  '(("今天" . 0) ("今日" . 0) ("明天" . 1) ("明日" . 1)
-    ("后天" . 2) ("大后天" . 3) ("昨天" . -1) ("前天" . -2))
-  "Relative day words and their offset in days.")
+  '(("day-after-tomorrow" . 2)
+    ("tomorrow" . 1) ("tmrw" . 1) ("tmr" . 1)
+    ("today" . 0) ("tod" . 0)
+    ("yesterday" . -1)
+    ("大后天" . 3) ("今天" . 0) ("今日" . 0) ("明天" . 1) ("明日" . 1)
+    ("后天" . 2) ("昨天" . -1) ("前天" . -2))
+  "Relative day words (English & Chinese) and their offset in days.")
 
 (defconst etaf-agenda--weekday-words
   '(("一" . 1) ("二" . 2) ("三" . 3) ("四" . 4) ("五" . 5) ("六" . 6)
     ("日" . 0) ("天" . 0))
-  "Weekday names and their `calendar-day-of-week' value.")
+  "Chinese weekday names and their `calendar-day-of-week' value.")
+
+(defconst etaf-agenda--en-weekday-words
+  '(("monday" . 1) ("mon" . 1)
+    ("tuesday" . 2) ("tues" . 2) ("tue" . 2)
+    ("wednesday" . 3) ("wed" . 3)
+    ("thursday" . 4) ("thurs" . 4) ("thur" . 4) ("thu" . 4)
+    ("friday" . 5) ("fri" . 5)
+    ("saturday" . 6) ("sat" . 6)
+    ("sunday" . 0) ("sun" . 0))
+  "English weekday names and their `calendar-day-of-week' value.")
+
+(defconst etaf-agenda--en-month-words
+  '(("jan" . 1) ("january" . 1) ("feb" . 2) ("february" . 2)
+    ("mar" . 3) ("march" . 3) ("apr" . 4) ("april" . 4)
+    ("may" . 5) ("jun" . 6) ("june" . 6)
+    ("jul" . 7) ("july" . 7) ("aug" . 8) ("august" . 8)
+    ("sep" . 9) ("sept" . 9) ("september" . 9)
+    ("oct" . 10) ("october" . 10) ("nov" . 11) ("november" . 11)
+    ("dec" . 12) ("december" . 12))
+  "English month names and their 1..12 month index.")
 
 (defconst etaf-agenda--habit-words
-  '(("每天" . 7) ("每周" . 1) ("工作日" . 5))
+  '(("daily" . 7) ("weekdays" . 5) ("weekly" . 1)
+    ("每天" . 7) ("每周" . 1) ("工作日" . 5))
   "Habit prefixes and their weekly target days.")
 
 (defconst etaf-agenda--recurrence-words
-  '(("每天" . "daily") ("每日" . "daily")
+  '(("daily" . "daily") ("day" . "daily")
+    ("weekdays" . "weekdays") ("weekday" . "weekdays")
+    ("weekly" . "weekly") ("week" . "weekly")
+    ("monthly" . "monthly") ("month" . "monthly")
+    ("每天" . "daily") ("每日" . "daily")
     ("工作日" . "weekdays")
     ("每周" . "weekly") ("每星期" . "weekly")
     ("每月" . "monthly"))
   "Recurrence keywords mapped to stored recurrence tokens.")
 
-(defun etaf-agenda-ymd (time)
-  "Return TIME's local date as an integer YYYYMMDD."
-  (let ((parts (decode-time time)))
-    (+ (* 10000 (nth 5 parts)) (* 100 (nth 4 parts)) (nth 3 parts))))
-
-(defun etaf-agenda--ymd-string (ymd)
-  "Return YMD as an ISO date string."
-  (format "%04d-%02d-%02d" (/ ymd 10000) (% (/ ymd 100) 100) (% ymd 100)))
-
-(defun etaf-agenda--day-number (ymd)
-  "Return the absolute day number of YMD, an integer YYYYMMDD."
-  (date-to-day (etaf-agenda--ymd-string ymd)))
-
-(defun etaf-agenda--number->ymd (number)
-  "Return the YYYYMMDD integer of absolute day NUMBER."
-  (pcase-let ((`(,month ,day ,year) (calendar-gregorian-from-absolute number)))
-    (+ (* 10000 year) (* 100 month) day)))
-
-(defun etaf-agenda--weekday-of (ymd)
-  "Return the `calendar-day-of-week' value of YMD."
-  (calendar-day-of-week (list (% (/ ymd 100) 100) (% ymd 100) (/ ymd 10000))))
-
-(defun etaf-agenda--shift (ymd delta)
-  "Return YMD shifted by DELTA days."
-  (etaf-agenda--number->ymd (+ (etaf-agenda--day-number ymd) delta)))
-
-(defun etaf-agenda--next-weekday (today target next-week)
-  "Return TODAY moved forward to weekday TARGET.
-TODAY itself answers when it already is TARGET and NEXT-WEEK is nil."
-  (let* ((current (etaf-agenda--weekday-of today))
-         (delta (- target current)))
-    (when (or (< delta 0) (and next-week (= delta 0)))
-      (setq delta (+ delta 7)))
-    (etaf-agenda--shift today delta)))
-
 (defun etaf-agenda--take-bounded (regexp text)
   "Remove the first bounded match of REGEXP from TEXT and return (VALUE . REST).
-A match must start at the beginning of TEXT or after whitespace."
+A match must start at the beginning of TEXT or after whitespace and end at
+whitespace or end of TEXT."
   (let ((full (concat "\\(?:^\\|[ \t]\\)\\(" regexp "\\)\\(?:[ \t]\\|$\\)")))
     (if (not (string-match full text))
         (cons nil text)
@@ -89,43 +84,88 @@ A match must start at the beginning of TEXT or after whitespace."
         (cons value rest)))))
 
 (defun etaf-agenda--parse-date-token (token today)
-  "Parse a single date TOKEN relative to TODAY, returning YYYYMMDD or nil."
+  "Parse a single date TOKEN relative to TODAY, returning valid YYYYMMDD or nil."
   (when (and token (not (string-empty-p token)))
-    (let ((case-fold-search nil))
+    (let ((case-fold-search nil)
+          (base-year (/ today 10000)))
       (cond
+       ;; YYYY-MM-DD
        ((string-match "\\`\\([0-9]\\{4\\}\\)-\\([0-9]\\{1,2\\}\\)-\\([0-9]\\{1,2\\}\\)\\'" token)
         (let ((y (string-to-number (match-string 1 token)))
               (m (string-to-number (match-string 2 token)))
               (d (string-to-number (match-string 3 token))))
-          (when (and (<= 1 m 12) (<= 1 d 31))
+          (when (etaf-agenda--valid-ymd-p y m d)
             (+ (* 10000 y) (* 100 m) d))))
+       ;; MM-DD (current year; roll to next year only if explicitly invalid? keep current year)
+       ((string-match "\\`\\([0-9]\\{1,2\\}\\)-\\([0-9]\\{1,2\\}\\)\\'" token)
+        (let ((m (string-to-number (match-string 1 token)))
+              (d (string-to-number (match-string 2 token))))
+          (when (etaf-agenda--valid-ymd-p base-year m d)
+            (+ (* 10000 base-year) (* 100 m) d))))
+       ;; M月D日 / M月D号
+       ((string-match "\\`\\([0-9]\\{1,2\\}\\)月\\([0-9]\\{1,2\\}\\)[日号]\\'" token)
+        (let ((m (string-to-number (match-string 1 token)))
+              (d (string-to-number (match-string 2 token))))
+          (when (etaf-agenda--valid-ymd-p base-year m d)
+            (+ (* 10000 base-year) (* 100 m) d))))
+       ;; 下周X / 下个周X
        ((string-match "\\`下\\(?:个\\)?\\(?:周\\|星期\\|礼拜\\)\\([一二三四五六日天]\\)\\'" token)
         (etaf-agenda--next-weekday
          today (cdr (assoc (match-string 1 token) etaf-agenda--weekday-words)) t))
-       ((string-match "\\`\\(?:周\\|星期\\|礼拜\\)\\([一二三四五六日天]\\)\\'" token)
+       ;; 本周X / 这周X / 周X
+       ((string-match "\\`\\(?:[本这]\\)?\\(?:周\\|星期\\|礼拜\\)\\([一二三四五六日天]\\)\\'" token)
         (etaf-agenda--next-weekday
          today (cdr (assoc (match-string 1 token) etaf-agenda--weekday-words)) nil))
-       ((assoc token etaf-agenda--date-words)
-        (etaf-agenda--shift today (cdr (assoc token etaf-agenda--date-words))))
+       ;; Relative date words (case-insensitive for ASCII)
+       ((assoc (downcase token) etaf-agenda--date-words)
+        (etaf-agenda--shift today (cdr (assoc (downcase token) etaf-agenda--date-words))))
+       ;; English weekday names (`fri', `friday', `next-mon', `next-friday')
+       ((let ((low (downcase token)))
+          (cond
+           ((and (string-prefix-p "next-" low)
+                 (assoc (substring low 5) etaf-agenda--en-weekday-words))
+            (etaf-agenda--next-weekday
+             today (cdr (assoc (substring low 5) etaf-agenda--en-weekday-words)) t))
+           ((and (string-prefix-p "this-" low)
+                 (assoc (substring low 5) etaf-agenda--en-weekday-words))
+            (etaf-agenda--next-weekday
+             today (cdr (assoc (substring low 5) etaf-agenda--en-weekday-words)) nil))
+           ((assoc low etaf-agenda--en-weekday-words)
+            (etaf-agenda--next-weekday
+             today (cdr (assoc low etaf-agenda--en-weekday-words)) nil)))))
        (t nil)))))
 
-(defun etaf-agenda--parse-date (text today)
-  "Remove a leading date word or ISO date from TEXT and return (YMD . REST)."
+(defun etaf-agenda--parse-leading-date (text today)
+  "Remove a leading date word or ISO/CN date from TEXT and return (YMD . REST)."
   (let ((case-fold-search nil)
         (found nil))
     (cond
-     ((string-match "\\`[ \t]*\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)"
-                    text)
-      (setq found (+ (* 10000 (string-to-number (match-string 1 text)))
-                     (* 100 (string-to-number (match-string 2 text)))
-                     (string-to-number (match-string 3 text))))
-      (cons found (concat " " (substring text (match-end 0)))))
+     ;; Leading YYYY-MM-DD (requires boundary after date)
+     ((string-match "\\`[ \t]*\\([0-9]\\{4\\}-[0-9]\\{1,2\\}-[0-9]\\{1,2\\}\\)\\(?:[ \t]\\|$\\)" text)
+      (let* ((tok (match-string 1 text))
+             (end1 (match-end 1))
+             (parsed (etaf-agenda--parse-date-token tok today)))
+        (if parsed
+            (cons parsed (concat " " (substring text end1)))
+          (cons nil text))))
+     ;; Leading M月D日 / M月D号 / MM-DD
+     ((string-match "\\`[ \t]*\\([0-9]\\{1,2\\}月[0-9]\\{1,2\\}[日号]\\|[0-9]\\{1,2\\}-[0-9]\\{1,2\\}\\)\\(?:[ \t]\\|$\\)" text)
+      (let* ((tok (match-string 1 text))
+             (end1 (match-end 1))
+             (parsed (etaf-agenda--parse-date-token tok today)))
+        (if parsed
+            (cons parsed (concat " " (substring text end1)))
+          (cons nil text))))
      (t
       (let ((next-week nil)
             (probe text))
         (when (string-match "\\`[ \t]*下\\(?:个\\)?\\(周\\|星期\\|礼拜\\)" probe)
           (setq next-week t
                 probe (concat " " (match-string 1 probe)
+                              (substring probe (match-end 0)))))
+        (when (and (not next-week)
+                   (string-match "\\`[ \t]*[本这]\\(周\\|星期\\|礼拜\\)" probe))
+          (setq probe (concat " " (match-string 1 probe)
                               (substring probe (match-end 0)))))
         (if (and (string-match "\\`[ \t]*\\(?:周\\|星期\\|礼拜\\)\\([一二三四五六日天]\\)"
                                probe)
@@ -137,49 +177,142 @@ A match must start at the beginning of TEXT or after whitespace."
                   (rest (concat " " (substring probe (match-end 0)))))
               (cons (etaf-agenda--next-weekday today target next-week)
                     rest))
-          (let ((trimmed (string-trim-left text)))
-            (cl-loop for (word . offset) in etaf-agenda--date-words
-                     when (and (string-prefix-p word trimmed)
-                               (let ((tail (substring trimmed (length word))))
-                                 (or (string-empty-p tail)
-                                     (string-match-p "\\`[ \t0-9]" tail))))
-                     do (setq found (etaf-agenda--shift today offset))
-                        (setq text (concat " " (substring trimmed (length word))))
-                        (cl-return)))
-          (cons found text)))))))
+          (let* ((trimmed (string-trim-left text))
+                 (case-fold-search t))
+            (cond
+             ;; Leading `next Mon' / `this Fri'
+             ((and (string-match
+                    "\\`\\(next\\|this\\)[ \t]+\\([a-zA-Z]+\\)\\(?:[ \t]\\|$\\)"
+                    trimmed)
+                   (assoc (downcase (match-string 2 trimmed))
+                          etaf-agenda--en-weekday-words))
+              (let ((nxt (equal (downcase (match-string 1 trimmed)) "next"))
+                    (dow (cdr (assoc (downcase (match-string 2 trimmed))
+                                     etaf-agenda--en-weekday-words))))
+                (setq found (etaf-agenda--next-weekday today dow nxt)
+                      text (concat " " (substring trimmed (match-end 2))))))
+             ;; Leading `Dec 25' / `January 5'
+             ((and (string-match
+                    "\\`\\([a-zA-Z]+\\)[ \t]+\\([0-9]\\{1,2\\}\\)\\(?:[ \t]\\|$\\)"
+                    trimmed)
+                   (assoc (downcase (match-string 1 trimmed))
+                          etaf-agenda--en-month-words))
+              (let* ((base-year (/ today 10000))
+                     (m (cdr (assoc (downcase (match-string 1 trimmed))
+                                    etaf-agenda--en-month-words)))
+                     (d (string-to-number (match-string 2 trimmed))))
+                (when (etaf-agenda--valid-ymd-p base-year m d)
+                  (setq found (+ (* 10000 base-year) (* 100 m) d)
+                        text (concat " " (substring trimmed (match-end 2)))))))
+             (t
+              (cl-loop for (word . offset) in etaf-agenda--date-words
+                       for ascii-p = (string-match-p "\\`[a-zA-Z-]+\\'" word)
+                       when (and (if ascii-p
+                                     (string-prefix-p word (downcase trimmed))
+                                   (string-prefix-p word trimmed))
+                                 (let ((tail (substring trimmed (length word))))
+                                   (or (string-empty-p tail)
+                                       (if ascii-p
+                                           (string-match-p "\\`[ \t]" tail)
+                                         (string-match-p "\\`[ \t0-9]" tail)))))
+                       do (setq found (etaf-agenda--shift today offset))
+                          (setq text (concat " " (substring trimmed (length word))))
+                          (cl-return))))
+            (cons found text))))))))
+
+(defun etaf-agenda--parse-date (text today)
+  "Remove a date expression from TEXT (leading or bounded mid/trailing token).
+Return (YMD . REST).  Mid-sentence matches require whitespace boundaries so
+compound Chinese phrases like `明天见' remain untouched."
+  (let ((lead (etaf-agenda--parse-leading-date text today)))
+    (if (car lead)
+        lead
+      ;; Scan whitespace-bounded tokens for dates anywhere in TEXT
+      (let ((found nil)
+            (pos 0)
+            (out text))
+        (while (and (null found)
+                    (string-match "\\(?:^\\|[ \t]\\)\\([^ \t]+\\)\\(?:[ \t]\\|$\\)" out pos))
+          (let* ((tok (match-string 1 out))
+                 (beg (match-beginning 0))
+                 (end (match-end 0))
+                 (tok-end (match-end 1))
+                 (parsed (etaf-agenda--parse-date-token tok today)))
+            (if parsed
+                (setq found parsed
+                      out (concat (substring out 0 beg) " " (substring out end)))
+              (setq pos tok-end))))
+        (cons found out)))))
 
 (defun etaf-agenda--hhmm (string)
-  "Return the HHMM integer of STRING, a H:MM clock time, or nil."
+  "Return the HHMM integer of STRING (H:MM or H：MM), or nil."
   (when (and string
-             (string-match "\\`\\([0-9]\\{1,2\\}\\):\\([0-9]\\{2\\}\\)\\'" string))
+             (string-match "\\`\\([0-9]\\{1,2\\}\\)[:：]\\([0-9]\\{2\\}\\)\\'" string))
     (let ((hour (string-to-number (match-string 1 string)))
           (minute (string-to-number (match-string 2 string))))
       (and (< hour 24) (< minute 60) (+ (* hour 100) minute)))))
 
 (defun etaf-agenda--parse-time (text)
-  "Remove a clock time or range from TEXT.
+  "Remove a clock time or range from TEXT (supports `:'/`：' and spaced ranges).
 Return (AT END . REST); AT and END are HHMM integers or nil."
-  (let ((regexp "\\(?:^\\|[ \t]\\)\\([0-9]\\{1,2\\}:[0-9]\\{2\\}\\)\\(?:[-~–]\\([0-9]\\{1,2\\}:[0-9]\\{2\\}\\)\\)?\\(?:[ \t]\\|$\\)"))
+  (let ((regexp (concat "\\(?:^\\|[ \t]\\)"
+                        "\\([0-9]\\{1,2\\}[:：][0-9]\\{2\\}\\)"
+                        "\\(?:[ \t]*[-~–][ \t]*\\([0-9]\\{1,2\\}[:：][0-9]\\{2\\}\\)\\)?"
+                        "\\(?:[ \t]\\|$\\)")))
     (if (not (string-match regexp text))
         (list nil nil text)
-      (let ((first (match-string 1 text))
-            (second (match-string 2 text))
-            (beg (match-beginning 0))
-            (end (match-end 0)))
-        (list (etaf-agenda--hhmm first)
-              (etaf-agenda--hhmm second)
-              (concat (substring text 0 beg) " " (substring text end)))))))
+      (let* ((first (match-string 1 text))
+             (second (match-string 2 text))
+             (beg (match-beginning 0))
+             (end (match-end 0))
+             (at (etaf-agenda--hhmm first))
+             (end-at (etaf-agenda--hhmm second)))
+        (if (null at)
+            (list nil nil text)
+          (list at end-at
+                (concat (substring text 0 beg) " " (substring text end))))))))
 
 (defun etaf-agenda--parse-estimate (token)
   "Parse estimate TOKEN such as `~30m', `~1.5h', `~45分', returning minutes."
   (when (and token (string-prefix-p "~" token))
-    (let ((body (substring token 1)))
+    (let ((body (substring token 1))
+          (case-fold-search t))
       (cond
-       ((string-match "\\`\\([0-9]+\\(?:\\.[0-9]+\\)?\\)[hH小时]+\\'" body)
+       ((string-match "\\`\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\(?:hr?s?\\|小时\\)\\'" body)
         (round (* 60 (string-to-number (match-string 1 body)))))
-       ((string-match "\\`\\([0-9]+\\)\\(?:[mM]\\|分\\|分钟\\)\\'" body)
+       ((string-match "\\`\\([0-9]+\\)\\(?:m\\|mins?\\|分\\|分钟\\)\\'" body)
         (string-to-number (match-string 1 body)))
        (t nil)))))
+
+(defun etaf-agenda--parse-habit-prefix (text)
+  "Parse a leading habit frequency prefix from TEXT.
+Supports `3x/week', `every day', `daily', `weekdays', `weekly', `每周N次', `每天'.
+Return (TARGET . REST) where TARGET is 1..7 or nil."
+  (let ((trimmed (string-trim-left text))
+        (case-fold-search t))
+    (cond
+     ((string-match "\\`每周[ \t]*\\([1-7]\\)[ \t]*[次天][ \t]+" trimmed)
+      (cons (string-to-number (match-string 1 trimmed))
+            (concat " " (substring trimmed (match-end 0)))))
+     ((string-match "\\`\\([1-7]\\)x[ \t]*\\(?:/\\|a[ \t]+\\|per[ \t]+\\)\\(?:wk\\|week\\)[ \t]+"
+                    trimmed)
+      (cons (string-to-number (match-string 1 trimmed))
+            (concat " " (substring trimmed (match-end 0)))))
+     ((string-match "\\`every[ \t]+day[ \t]+" trimmed)
+      (cons 7 (concat " " (substring trimmed (match-end 0)))))
+     (t
+      (let ((found nil) (rest text) (low (downcase trimmed)))
+        (dolist (pair etaf-agenda--habit-words)
+          (let* ((word (car pair))
+                 (ascii-p (string-match-p "\\`[a-z]+\\'" word)))
+            (when (and (not found)
+                       (if ascii-p
+                           (string-prefix-p word low)
+                         (string-prefix-p word trimmed))
+                       (string-match-p "\\`[ \t]+" (substring trimmed (length word))))
+              (setq found (cdr pair)
+                    rest (concat " " (substring trimmed (length word)))))))
+        (cons found rest))))))
 
 (defun etaf-agenda--clean (text)
   "Collapse whitespace in TEXT and trim it."
@@ -190,7 +323,7 @@ Return (AT END . REST); AT and END are HHMM integers or nil."
 Result plist keys: `:title', `:kind', `:date', `:at', `:end', `:deadline',
 `:estimate', `:priority', `:tags', `:container' (area name), `:project'
 (project name), `:habit' and `:recurrence'."
-  (let* ((today (or today (etaf-agenda-ymd (current-time))))
+  (let* ((today (or today (etaf-agenda--today)))
          (rest text)
          (kind nil)
          (tags nil)
@@ -222,42 +355,43 @@ Result plist keys: `:title', `:kind', `:date', `:at', `:end', `:deadline',
     (let ((pair (etaf-agenda--take-bounded "\\+[^ \t]+" rest)))
       (setq project (and (car pair) (substring (car pair) 1))
             rest (cdr pair)))
-    ;; !1..!3 priority
-    (let ((pair (etaf-agenda--take-bounded "![123]" rest)))
+    ;; !1..!3 or P1..P3 / p1..p3 priority
+    (let ((pair (etaf-agenda--take-bounded "[!Pp][123]" rest)))
       (setq priority (and (car pair) (string-to-number (substring (car pair) 1)))
             rest (cdr pair)))
     ;; ~estimate
-    (let ((pair (etaf-agenda--take-bounded "~[0-9]+\\(?:\\.[0-9]+\\)?\\(?:[hHmM]\\|小时\\|分钟?\\)" rest)))
+    (let ((pair (etaf-agenda--take-bounded
+                 "~[0-9]+\\(?:\\.[0-9]+\\)?\\(?:[hHmM]\\|hrs?\\|mins?\\|小时\\|分钟?\\)"
+                 rest)))
       (when (car pair)
         (setq estimate (etaf-agenda--parse-estimate (car pair))
               rest (cdr pair))))
-    ;; 截止:DATE
-    (let ((pair (etaf-agenda--take-bounded "截止[:：][^ \t]+" rest)))
+    ;; due:DATE / deadline:DATE / 截止:DATE
+    (let* ((case-fold-search t)
+           (pair (etaf-agenda--take-bounded "\\(?:due\\|deadline\\|截止\\)[:：][^ \t]+" rest)))
       (when (car pair)
-        (let* ((raw (replace-regexp-in-string "\\`截止[:：]" "" (car pair)))
+        (let* ((raw (replace-regexp-in-string
+                     "\\`\\(?:due\\|deadline\\|截止\\)[:：]" "" (car pair)))
                (parsed (etaf-agenda--parse-date-token raw today)))
           (when parsed
             (setq deadline parsed
                   rest (cdr pair))))))
-    ;; 重复:FREQ
-    (let ((pair (etaf-agenda--take-bounded "重复[:：][^ \t]+" rest)))
+    ;; repeat:FREQ / every:FREQ / 重复:FREQ
+    (let* ((case-fold-search t)
+           (pair (etaf-agenda--take-bounded "\\(?:repeat\\|every\\|重复\\)[:：][^ \t]+" rest)))
       (when (car pair)
-        (let* ((raw (replace-regexp-in-string "\\`重复[:：]" "" (car pair)))
+        (let* ((raw (downcase (replace-regexp-in-string
+                               "\\`\\(?:repeat\\|every\\|重复\\)[:：]" "" (car pair))))
                (freq (cdr (assoc raw etaf-agenda--recurrence-words))))
           (when freq
             (setq recurrence freq
                   rest (cdr pair))))))
-    ;; Leading habit prefix (only when not explicit recurrence; require space after keyword)
+    ;; Leading habit prefix (only when not explicit recurrence)
     (unless recurrence
-      (dolist (pair etaf-agenda--habit-words)
-        (let ((word (car pair))
-              (trimmed (string-trim-left rest)))
-          (when (and (not habit)
-                     (string-prefix-p word trimmed)
-                     (let ((tail (substring trimmed (length word))))
-                       (string-match-p "\\`[ \t]+" tail)))
-            (setq habit (cdr pair)
-                  rest (concat " " (substring trimmed (length word))))))))
+      (let ((hpair (etaf-agenda--parse-habit-prefix rest)))
+        (when (car hpair)
+          (setq habit (car hpair)
+                rest (cdr hpair)))))
     ;; Time and date
     (let* ((time-pair (etaf-agenda--parse-time rest))
            (at (nth 0 time-pair))

@@ -23,9 +23,10 @@
   "Pinned canvas for batch tests: ~148 columns by 42 rows (wide desktop tier).")
 
 (defmacro etaf-agenda-tests--with-app (&rest body)
-  "Run BODY with a fresh agenda buffer over a temporary database."
+  "Run BODY with a fresh agenda buffer over a temporary database (zh-CN locale)."
   (declare (indent 0) (debug t))
-  `(let ((file (make-temp-file "etaf-agenda-test" nil ".sqlite3")))
+  `(let ((etaf-agenda-language "zh-CN")
+         (file (make-temp-file "etaf-agenda-test" nil ".sqlite3")))
      (unwind-protect
          (let ((buffer (etaf-agenda-open file etaf-agenda-tests--viewport)))
            (unwind-protect
@@ -762,10 +763,10 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
       (should cnt-x)
       (should step-x)
       (should (< cnt-x step-x)))
-    ;; 2. List header: 隐藏已完成 sits to the right of total count
+    ;; 2. List header: 显示已完成 toggle sits to the right of total count
     (etaf-agenda-view-list)
     (let ((cnt-x (etaf-agenda-tests--rendered-x-of buffer "2 条"))
-          (tog-x (etaf-agenda-tests--rendered-x-of buffer "隐藏已完成")))
+          (tog-x (etaf-agenda-tests--rendered-x-of buffer "显示已完成")))
       (should cnt-x)
       (should tog-x)
       (should (< cnt-x tog-x)))
@@ -775,10 +776,10 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
     (let ((m-year-btn (etaf-agenda-tests--rendered-x-of buffer "年视图"))
           (m-step (etaf-agenda-tests--rendered-x-of buffer "‹ 上月"))
           (m-mid (etaf-agenda-tests--rendered-x-of buffer "本月"))
-          (m-ev-before (etaf-agenda-tests--rendered-x-of buffer "10:00" 900)))
+          (m-ev-before (etaf-agenda-tests--rendered-x-of buffer "10:00" 1100)))
       ;; Move selection in Month view: 10:00 chip pixel X must not shift!
       (etaf-agenda-tests--keys buffer "l")
-      (let ((m-ev-after (etaf-agenda-tests--rendered-x-of buffer "10:00" 900)))
+      (let ((m-ev-after (etaf-agenda-tests--rendered-x-of buffer "10:00" 1100)))
         (should m-ev-before)
         (should (= m-ev-before m-ev-after)))
       (etaf-agenda-tests--keys buffer "h")
@@ -787,16 +788,18 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
       (let ((w-year-btn (etaf-agenda-tests--rendered-x-of buffer "年视图"))
             (w-step (etaf-agenda-tests--rendered-x-of buffer "‹ 上周"))
             (w-mid (etaf-agenda-tests--rendered-x-of buffer "本周"))
-            (w-ev-before (etaf-agenda-tests--rendered-x-of buffer "10:00" 900)))
+            (w-ev-before (etaf-agenda-tests--rendered-x-of buffer "10:00" 1100)))
         (should (= m-year-btn w-year-btn))
         (should (= m-step w-step))
         (should (= m-mid w-mid))
-        ;; Move selection by 1 day in Week view: 10:00 card pixel X must NOT jitter!
-        (etaf-agenda-tests--keys buffer "l")
-        (let ((w-ev-after (etaf-agenda-tests--rendered-x-of buffer "10:00" 900)))
-          (should w-ev-before)
-          (should (= w-ev-before w-ev-after)))
-        (etaf-agenda-tests--keys buffer "h"))
+        ;; Move selection by 1 day within the same Mon-Sun week: 10:00 card pixel X must NOT jitter!
+        (let ((step-in-week (if (= (nth 6 (decode-time)) 0) "h" "l"))
+              (step-back    (if (= (nth 6 (decode-time)) 0) "l" "h")))
+          (etaf-agenda-tests--keys buffer step-in-week)
+          (let ((w-ev-after (etaf-agenda-tests--rendered-x-of buffer "10:00" 1100)))
+            (should w-ev-before)
+            (should (= w-ev-before w-ev-after)))
+          (etaf-agenda-tests--keys buffer step-back)))
       ;; Switch to Year mode
       (etaf-agenda-tests--keys buffer "W")
       (let ((y-year-btn (etaf-agenda-tests--rendered-x-of buffer "年视图"))
@@ -819,9 +822,19 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
     (let ((today-short (format-time-string "%m-%d" (current-time))))
       (should (etaf-agenda-tests--has-p buffer (format "当前光标日 %s" today-short))))))
 
+(defun etaf-agenda-tests--hex-rgb (hex)
+  "Parse `#RRGGBB' HEX into exact 24-bit `(R G B)' floats in `[0.0, 1.0]'."
+  (if (and (stringp hex)
+           (string-match "\\`#\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\'"
+                         hex))
+      (list (/ (string-to-number (match-string 1 hex) 16) 255.0)
+            (/ (string-to-number (match-string 2 hex) 16) 255.0)
+            (/ (string-to-number (match-string 3 hex) 16) 255.0))
+    (color-name-to-rgb hex)))
+
 (defun etaf-agenda-tests--wcag-luminance (hex)
-  "Compute WCAG 2.1 relative luminance for colour HEX."
-  (pcase-let ((`(,r ,g ,b) (color-name-to-rgb hex)))
+  "Compute exact 24-bit WCAG 2.1 relative luminance for colour HEX."
+  (pcase-let ((`(,r ,g ,b) (etaf-agenda-tests--hex-rgb hex)))
     (cl-flet ((lin (c) (if (<= c 0.03928)
                            (/ c 12.92)
                          (expt (/ (+ c 0.055) 1.055) 2.4))))
@@ -888,8 +901,39 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
               (should (and done-fg (>= (etaf-agenda-tests--wcag-contrast done-fg "#fafafa") 4.5)))
               (should (and muted-fg (>= (etaf-agenda-tests--wcag-contrast muted-fg "#fafafa") 5.2)))
               ;; :info must not stay warm yellow/ochre (blue channel must stay cool/distinct)
-              (pcase-let ((`(,r ,g ,b) (color-name-to-rgb info-fg)))
-                (should-not (and (> r 0.40) (> g 0.30) (> (- (min r g) b) 0.16)))))))
+              (pcase-let ((`(,r ,g ,b) (etaf-agenda-tests--hex-rgb info-fg)))
+                (should-not (and (> r 0.40) (> g 0.30) (> (- (min r g) b) 0.16))))
+              ;; All 10 built-in Light/Dark dual-theme families + 3-seed custom theme pass WCAG AA
+              (let ((orig-fam etaf-ui-theme-family)
+                    (orig-app etaf-ui-theme-appearance)
+                    (orig-cus (copy-tree etaf-ui-custom-themes)))
+                (unwind-protect
+                    (progn
+                      (etaf-ui-register-theme
+                       'user-zen
+                       :label "User Zen"
+                       :light '(:bg "#FAF9F5" :fg "#252620" :accent "#B84D00")
+                       :dark  '(:bg "#21221D" :fg "#F5F5EE" :accent "#9EE028"))
+                      (dolist (fam '(linear paper github catppuccin rose-pine
+                                     everforest nord tokyo-night gruvbox solarized
+                                     user-zen))
+                        (dolist (mode '(light dark))
+                          (etaf-ui-dual-theme-set :family fam :appearance mode)
+                          (let* ((remap (car (last (alist-get 'default face-remapping-alist))))
+                                 (bg (plist-get remap :background))
+                                 (ink (plist-get remap :foreground))
+                                 (m-fg (etaf-agenda-tests--fg-at buffer "‹ 上年"))
+                                 (d-fg (etaf-agenda-tests--fg-at buffer "无排定日程")))
+                            (should (stringp bg))
+                            (should (>= (etaf-agenda-tests--wcag-contrast ink bg) 10.0))
+                            (should (>= (etaf-agenda-tests--wcag-contrast m-fg bg) 5.2))
+                            (should (>= (etaf-agenda-tests--wcag-contrast d-fg bg) 4.5))
+                            (when (eq mode 'dark)
+                              (pcase-let ((`(,r ,g ,b) (etaf-agenda-tests--hex-rgb bg)))
+                                (should (>= (* 255.0 (/ (+ r g b) 3.0)) 26.0))))))))
+                  (customize-set-variable 'etaf-ui-custom-themes orig-cus)
+                  (etaf-ui-dual-theme-set :family orig-fam :appearance orig-app)
+                  (etaf-ui-set-app-theme 'etaf-agenda 'inherit))))))
       (set-face-attribute 'default frame :background orig-bg :foreground orig-fg)
       (set-face-attribute 'shadow frame :foreground orig-shadow)
       (set-face-attribute 'font-lock-type-face frame :foreground orig-type)
@@ -924,9 +968,10 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
 
 (ert-deftest etaf-agenda-tests-tty-viewport-adapts-across-widths ()
   "Text-cell viewports fit wide, medium and narrow widths without right-edge clipping."
-  (dolist (case '((177 42 wide) (104 32 medium) (80 26 narrow)))
-    (pcase-let ((`(,vw ,vh ,tier) case))
-      (let ((file (make-temp-file "etaf-agenda-tty" nil ".sqlite3")))
+  (let ((etaf-agenda-language "zh-CN"))
+    (dolist (case '((177 42 wide) (104 32 medium) (80 26 narrow)))
+      (pcase-let ((`(,vw ,vh ,tier) case))
+        (let ((file (make-temp-file "etaf-agenda-tty" nil ".sqlite3")))
         (unwind-protect
             (let ((buffer (etaf-agenda-open file (list :viewport-width vw :viewport-height vh))))
               (unwind-protect
@@ -954,34 +999,787 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
                       (should (< (etaf-agenda-tests--rendered-x-of buffer "下年 ›") vw))))
                 (when (buffer-live-p buffer)
                   (with-current-buffer buffer (etaf-agenda-close)))))
-          (ignore-errors (delete-file file)))))))
+          (ignore-errors (delete-file file))))))))
 
 (ert-deftest etaf-agenda-tests-progressive-wtr-and-layer3-actions ()
-  "Unified w/t/r direct regions and 1-9 Layer 3 task action strip work cleanly."
+  "Pane focus switching and `.' mnemonic item action menu work cleanly."
   (etaf-agenda-tests--with-app
     (etaf-agenda-capture "校验动作条任务一")
     (etaf-agenda-capture "校验动作条任务二")
     (with-current-buffer buffer
       (let ((rt (etaf-runtime-for-buffer buffer)))
-        ;; `t' jumps directly to main region and exposes 1..9 task numbers.
-        (etaf-agenda-tests--keys buffer "t")
-        (let ((snap (etaf-key-cues-snapshot rt)))
-          (should (eq (plist-get snap :active-region) 'main))
-          (should (>= (length (plist-get snap :numbers)) 2)))
-        ;; Pressing `1' opens Layer 3 inline action strip under first task.
-        (etaf-agenda-tests--keys buffer "1")
+        ;; Focusing `main' pane exposes interactive task rows cleanly.
+        (should (etaf-pane-focus 'main rt))
+        ;; Pressing `.' opens the single-key mnemonic action menu for the selected task.
+        (etaf-agenda-tests--keys buffer ".")
         (should (etaf-item-actions-active-target rt))
-        (should (etaf-agenda-tests--has-p buffer "ESC 返回"))
+        (should (etaf-agenda-tests--has-p buffer "Esc"))
         (should (etaf-agenda-tests--has-p buffer "迁移"))
-        ;; Pressing `1' inside Layer 3 toggles completion and closes strip.
-        (etaf-agenda-tests--keys buffer "1")
+        ;; Triggering `x' inside the action menu completes the task and closes the bar.
+        (should (etaf-item-actions-trigger "x" rt))
         (should-not (etaf-item-actions-active-target rt))
         (should (etaf-agenda-tests--has-p buffer "已完成"))
-        ;; `w' switches directly to left sidebar and `r' switches to right rail.
-        (etaf-agenda-tests--keys buffer "w")
-        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'sidebar))
-        (etaf-agenda-tests--keys buffer "r")
-        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'rail))))))
+        ;; Switching panes reaches sidebar, main and on-demand detail rail cleanly.
+        (should (etaf-pane-focus 'sidebar rt))
+        (should (etaf-pane-focus 'main rt))
+        (etaf-agenda-tests--keys buffer (kbd "RET"))
+        (should (etaf-pane-focus 'rail rt))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Phase 1 & 2 Regression Tests (ergonomics, data integrity, parser, perf)
+;;; ---------------------------------------------------------------------------
+
+(ert-deftest etaf-agenda-tests-region-focus-w-j-ret-and-i-r-shortcuts ()
+  "Sidebar -> j -> RET opens Inspector cleanly; rail pane and `/' search work."
+  (etaf-agenda-tests--with-app
+    (etaf-agenda-capture "聚焦测试任务一")
+    (etaf-agenda-capture "聚焦测试任务二")
+    (etaf-agenda-capture "每天 聚焦测试习惯")
+    (with-current-buffer buffer
+      (let ((rt (etaf-runtime-for-buffer buffer)))
+        ;; Focus sidebar then `j' (moves main selection & syncs focus) then `RET':
+        ;; must NOT error with "No interactive ETAF Host at point"; must open Inspector.
+        (should (etaf-pane-focus 'sidebar rt))
+        (etaf-agenda-tests--keys buffer "j")
+        (etaf-agenda-tests--keys buffer (kbd "RET"))
+        (should (etaf-agenda-tests--has-p buffer "状态"))
+        (should (etaf-agenda-tests--has-p buffer "优先级"))
+        ;; Focusing rail pane enters the open Inspector cleanly.
+        (should (etaf-pane-focus 'rail rt))
+        ;; Close Detail Drawer with ESC -> returns to 2-column Today with inline habit check-in;
+        ;; on Calendar, rail pane focuses the selected-day schedule.
+        (etaf-agenda-tests--keys buffer [escape])
+        (should (etaf-agenda-tests--has-p buffer "聚焦测试习惯"))
+        (etaf-agenda-view-calendar)
+        (should (etaf-pane-focus 'rail rt))
+        (etaf-agenda-view-today)
+        ;; Pressing / jumps directly into live topbar search input
+        (etaf-agenda-tests--keys buffer "/")
+        (should (etaf-text-input-active-p rt))
+        (etaf-agenda-tests--keys buffer "聚焦测试任务一")
+        (etaf-agenda-tests--keys buffer [escape])
+        (should-not (etaf-text-input-active-p rt))
+        (should (etaf-agenda-tests--has-p buffer "聚焦测试任务一"))
+        (should-not (etaf-agenda-tests--has-p buffer "聚焦测试任务二"))))))
+
+(ert-deftest etaf-agenda-tests-narrow-inspector-top-capture-and-single-escape ()
+  "Narrow Inspector fits viewport; Today capture stays top-anchored; single ESC closes inputs."
+  ;; 1. Narrow viewport Inspector must never blow past viewport width
+  (let ((etaf-agenda-language "zh-CN")
+        (file (make-temp-file "etaf-agenda-narrow-insp" nil ".sqlite3")))
+    (unwind-protect
+        (let ((buffer (etaf-agenda-open file (list :viewport-width 77 :viewport-height 45))))
+          (unwind-protect
+              (with-current-buffer buffer
+                (etaf-agenda-capture "窄屏详情检测任务 !1 @工作")
+                (etaf-agenda-tests--keys buffer (kbd "RET"))
+                (should (<= (etaf-agenda-tests--max-rendered-line-width buffer) 77))
+                (should (etaf-agenda-tests--has-p buffer "待办"))
+                (should (etaf-agenda-tests--has-p buffer "日程"))
+                (should (etaf-agenda-tests--has-p buffer "记录"))
+                (should (etaf-agenda-tests--has-p buffer "编辑"))
+                (should (etaf-agenda-tests--has-p buffer "删除")))
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (etaf-agenda-close)))))
+      (ignore-errors (delete-file file))))
+  ;; 2. Today inline capture opens top-anchored above overdue rows and closes on single <escape>
+  (let ((etaf-agenda-language "zh-CN")
+        (file (make-temp-file "etaf-agenda-short" nil ".sqlite3")))
+    (unwind-protect
+        (let ((buffer (etaf-agenda-open file (list :viewport-width 1184 :viewport-height 336))))
+          (unwind-protect
+              (with-current-buffer buffer
+                (let ((yest (etaf-agenda-tests--yesterday-iso)))
+                  (dotimes (i 10)
+                    (etaf-agenda-capture (format "%s 逾期压屏条目%d" yest (1+ i)))))
+                (etaf-agenda-tests--keys buffer "a")
+                (let ((text (etaf-agenda-tests--text buffer)))
+                  (should (string-match-p "记一条待办" text))
+                  (should (< (string-match "记一条待办" text)
+                             (string-match "逾期压屏条目1" text))))
+                ;; Single <escape> must dismiss inline capture cleanly (no zombie draft)
+                (etaf-agenda-tests--keys buffer [escape])
+                (should-not (etaf-agenda-tests--has-p buffer "记一条待办"))
+                ;; Single <escape> must dismiss inline title edit cleanly
+                (etaf-agenda-tests--keys buffer "j")
+                (etaf-agenda-tests--keys buffer "e")
+                (etaf-agenda-tests--keys buffer [escape])
+                (should-not (etaf-text-input-active-p (etaf-runtime-for-buffer buffer)))
+                (should (etaf-agenda-tests--has-p buffer "逾期压屏条目")))
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (etaf-agenda-close)))))
+      (ignore-errors (delete-file file)))))
+
+(ert-deftest etaf-agenda-tests-data-integrity-overdue-recurrence-migrate-habits ()
+  "Overdue completion deduplicates Calendar, recurring double-toggle cleans up, and habits stay guarded."
+  (etaf-agenda-tests--with-app
+    (let ((yest (etaf-agenda-tests--yesterday-iso)))
+      ;; 1. Completing overdue task cleans stale old-day open instance (no 2-day Calendar ghost)
+      (etaf-agenda-capture (format "%s 逾期去重任务" yest))
+      (etaf-agenda-tests--keys buffer "x")
+      (etaf-agenda-view-calendar)
+      (should (etaf-agenda-tests--has-p buffer "逾期去重任务"))
+      ;; Step back to yesterday in Calendar: completed overdue task must NOT still linger there
+      (etaf-agenda-tests--keys buffer "h")
+      (should-not (etaf-agenda-tests--has-p buffer "逾期去重任务"))
+      ;; Return to today
+      (etaf-agenda-tests--keys buffer "T")
+      (etaf-agenda-view-today))
+    ;; 2. Recurring task double-toggle rolls back untouched next-day spawned instance
+    (etaf-agenda-capture "每日巡检重复测试 重复:每天")
+    (etaf-agenda-tests--keys buffer "x")
+    (etaf-agenda-tests--keys buffer "x")
+    ;; Verify in Calendar on tomorrow that no orphan spawned instance remains
+    (etaf-agenda-view-calendar)
+    (etaf-agenda-tests--keys buffer "l")
+    (should-not (etaf-agenda-tests--has-p buffer "每日巡检重复测试"))
+    (etaf-agenda-tests--keys buffer "T")
+    (etaf-agenda-view-today)
+    ;; 3. Future task `m' in List postpones to scheduled+1 (never backwards to tomorrow)
+    (etaf-agenda-capture "后天部署任务 后天")
+    (etaf-agenda-view-list)
+    (etaf-agenda-search "后天部署任务")
+    (etaf-agenda-tests--keys buffer "j")
+    (etaf-agenda-tests--keys buffer "m")
+    (let ((day-plus-3 (decode-time (time-add (current-time) (days-to-time 3)))))
+      (should (etaf-agenda-tests--has-p
+               buffer (format "%d 月 %d 日" (nth 4 day-plus-3) (nth 3 day-plus-3)))))
+    (etaf-agenda-search "")
+    ;; 4. Capture undo removes newly captured entry cleanly
+    (etaf-agenda-view-today)
+    (let ((before-n (plist-get (etaf-agenda-doctor) :entries)))
+      (etaf-agenda-tests--keys buffer "a误建待办测试")
+      (etaf-agenda-tests--keys buffer (kbd "RET"))
+      (should (etaf-agenda-tests--has-p buffer "误建待办测试"))
+      (should (= (plist-get (etaf-agenda-doctor) :entries) (1+ before-n)))
+      (etaf-agenda-tests--keys buffer "u")
+      (should (etaf-agenda-tests--has-p buffer "已撤销"))
+      (should (= (plist-get (etaf-agenda-doctor) :entries) before-n)))
+    ;; 5. Habits reject m/s cleanly, support inline e rename, and Habits draft works without "每天 "
+    (etaf-agenda-view-habits)
+    (etaf-agenda-tests--keys buffer "a")
+    (etaf-agenda-tests--keys buffer "无前缀习惯")
+    (etaf-agenda-tests--keys buffer (kbd "RET"))
+    (should (etaf-agenda-tests--has-p buffer "无前缀习惯"))
+    (should (etaf-agenda-tests--has-p buffer "0/7"))
+    (etaf-agenda-tests--keys buffer "m")
+    (should (etaf-agenda-tests--has-p buffer "习惯不支持迁移"))
+    (etaf-agenda-tests--keys buffer "s")
+    (should (etaf-agenda-tests--has-p buffer "习惯无需改状态"))
+    (etaf-agenda-tests--keys buffer "e")
+    (etaf-agenda-tests--keys buffer "加强版")
+    (etaf-agenda-tests--keys buffer (kbd "RET"))
+    (should (etaf-agenda-tests--has-p buffer "无前缀习惯加强版"))))
+
+(ert-deftest etaf-agenda-tests-inline-edit-rail-migrated-global-capture-reopen ()
+  "Inline edit works in Calendar rail & Migrated rows; global capture & reopen preserve state."
+  (let ((etaf-agenda-language "zh-CN")
+        (file (make-temp-file "etaf-agenda-global" nil ".sqlite3")))
+    (unwind-protect
+        (progn
+          ;; 1. Global capture works even when *Agenda* is NOT open
+          (let ((etaf-agenda-database-file file))
+            (with-temp-buffer
+              (should (equal (etaf-agenda-capture "全局捕捉测试") "全局捕捉测试"))))
+          ;; 2. Open agenda and verify global capture landed
+          (let ((buffer (etaf-agenda-open file etaf-agenda-tests--viewport)))
+            (unwind-protect
+                (with-current-buffer buffer
+                  (should (etaf-agenda-tests--has-p buffer "全局捕捉测试"))
+                  ;; Calendar rail inline edit `e'
+                  (etaf-agenda-capture "日历原名")
+                  (etaf-agenda-view-calendar)
+                  (etaf-agenda-tests--keys buffer "e")
+                  (etaf-agenda-tests--keys buffer "已改")
+                  (etaf-agenda-tests--keys buffer (kbd "RET"))
+                  (should (etaf-agenda-tests--has-p buffer "日历原名已改"))
+                  ;; Migrated row inline edit `e' on Today
+                  (etaf-agenda-view-today)
+                  (etaf-agenda-capture "迁移行原名")
+                  (etaf-agenda-tests--keys buffer "m")
+                  (etaf-agenda-tests--keys buffer "e")
+                  (etaf-agenda-tests--keys buffer "新标题")
+                  (etaf-agenda-tests--keys buffer (kbd "RET"))
+                  (should (etaf-agenda-tests--has-p buffer "迁移行原名新标题"))
+                  ;; Same-file re-entry preserves active view and search filter
+                  (etaf-agenda-view-list)
+                  (etaf-agenda-search "全局捕捉")
+                  (let ((same (etaf-agenda-open file)))
+                    (should (eq same buffer))
+                    (should (etaf-agenda-tests--has-p buffer "时间"))
+                    (should (etaf-agenda-tests--has-p buffer "全局捕捉测试"))
+                    (should-not (etaf-agenda-tests--has-p buffer "日历原名已改"))))
+              (when (buffer-live-p buffer)
+                (with-current-buffer buffer (etaf-agenda-close))))))
+      (ignore-errors (delete-file file)))))
+
+(ert-deftest etaf-agenda-tests-parser-search-and-entity-domain-boundaries ()
+  "Enhanced parser, #/@/+/P1 search, non-task overdue exclusion, project progress & area scoping."
+  (etaf-agenda-tests--with-app
+    ;; 1. Mid-sentence date, full-width colon, spaced time range, P1, 每周3次, invalid calendar date
+    (should (equal (etaf-agenda-capture "架构讨论 明天 15：00 P1 #架构 @工作") "架构讨论"))
+    (should (equal (etaf-agenda-capture "接口复盘 14:00 - 15:30 12月20日") "接口复盘"))
+    (should (equal (etaf-agenda-capture "每周3次 力量训练 @生活") "力量训练"))
+    ;; Invalid Feb 31 stays intact in title (never silently rolls into March)
+    (should (equal (etaf-agenda-capture "无效日期 2026-02-31 校验") "无效日期 2026-02-31 校验"))
+    ;; Verify tomorrow holds "架构讨论" with 15:00 & P1
+    (etaf-agenda-tests--keys buffer "l")
+    (should (etaf-agenda-tests--has-p buffer "架构讨论"))
+    (should (etaf-agenda-tests--has-p buffer "15:00"))
+    (should (etaf-agenda-tests--has-p buffer "P1"))
+    (etaf-agenda-tests--keys buffer "T")
+    ;; Verify Habits has "力量训练" with target /3
+    (etaf-agenda-view-habits)
+    (should (etaf-agenda-tests--has-p buffer "力量训练"))
+    (should (etaf-agenda-tests--has-p buffer "0/3"))
+    ;; 2. Search matches #tag, @area, +project, P1
+    (etaf-agenda-view-list)
+    (etaf-agenda-capture "网络排查 #网络 @技术 +底座 P1")
+    (etaf-agenda-search "#网络")
+    (should (etaf-agenda-tests--has-p buffer "网络排查"))
+    (should-not (etaf-agenda-tests--has-p buffer "架构讨论"))
+    (etaf-agenda-search "@技术")
+    (should (etaf-agenda-tests--has-p buffer "网络排查"))
+    (etaf-agenda-search "+底座")
+    (should (etaf-agenda-tests--has-p buffer "网络排查"))
+    (etaf-agenda-search "P1")
+    (should (etaf-agenda-tests--has-p buffer "网络排查"))
+    (should (etaf-agenda-tests--has-p buffer "架构讨论"))
+    (etaf-agenda-search "")
+    ;; 3. Past notes/events never pollute Overdue; Project progress ignores notes/questions
+    (let ((yest (etaf-agenda-tests--yesterday-iso)))
+      (etaf-agenda-capture (format "- %s 昨日纪要条目" yest))
+      (etaf-agenda-capture (format "%s 10:00 昨日评审会议" yest)))
+    (etaf-agenda-view-today)
+    (should-not (etaf-agenda-tests--has-p buffer "昨日纪要条目"))
+    (should-not (etaf-agenda-tests--has-p buffer "昨日评审会议"))
+    (etaf-agenda-view-list)
+    (should (etaf-agenda-tests--has-p buffer "历史记录"))
+    (should (etaf-agenda-tests--has-p buffer "昨日纪要条目"))
+    (should-not (etaf-agenda-tests--has-p buffer "逾期"))
+    ;; Project progress excludes notes/questions
+    (etaf-agenda-add-project "进项校验项目")
+    (etaf-agenda-capture "项目核心任务 +进项校验项目")
+    (etaf-agenda-capture "- 项目背景说明 +进项校验项目")
+    (etaf-agenda-capture "? 项目待决问题 +进项校验项目")
+    (etaf-agenda-view-project)
+    (should (etaf-agenda-tests--has-p buffer "0/1"))))
+
+;;; ---------------------------------------------------------------------------
+;;; Phase 3 & 4 Regression Tests (capture preview, 4-kind & habit inspector,
+;;; container CRUD, trash recovery, narrow calendar drawer, heatmap & keymap)
+;;; ---------------------------------------------------------------------------
+
+(defun etaf-agenda-tests--click (buffer needle &optional after-needle)
+  "Click the visible button containing NEEDLE in BUFFER via its mouse-1 map.
+When AFTER-NEEDLE is non-nil, search for NEEDLE after AFTER-NEEDLE."
+  (with-current-buffer buffer
+    (let ((pos
+           (save-excursion
+             (goto-char (point-min))
+             (when (or (null after-needle)
+                       (search-forward after-needle nil t))
+               (when (search-forward needle nil t)
+                 (match-beginning 0))))))
+      (should pos)
+      (let* ((map (get-text-property pos 'keymap))
+             (cmd (and (keymapp map) (lookup-key map [mouse-1])))
+             (last-input-event (list 'mouse-1 (list (selected-window) pos '(0 . 0) 0))))
+        (should (commandp cmd))
+        (command-execute cmd)))))
+
+(ert-deftest etaf-agenda-tests-live-capture-preview-and-4kind-inspector ()
+  "Inline capture renders live NL parse chips; Inspector supports 4 kinds and time-blocking."
+  (etaf-agenda-tests--with-app
+    ;; 1. Live NL parse preview strip updates while typing before RET
+    (etaf-agenda-tests--keys buffer "a")
+    (etaf-agenda-tests--keys buffer "明天 15:00-16:00 评审设计 P1 #UI @工作 +官网改版 ~45m")
+    (let ((preview (etaf-agenda-tests--plain buffer)))
+      (should (string-match-p "15:00–16:00" preview))
+      (should (string-match-p "P1" preview))
+      (should (string-match-p "@工作" preview))
+      (should (string-match-p "\\+官网改版" preview))
+      (should (string-match-p "#UI" preview))
+      (should (string-match-p "45分" preview))
+      (should (string-match-p "Tab选项" preview))
+      (should (string-match-p "RET创建" preview)))
+    ;; Commit capture, switch to tomorrow, open Inspector
+    (etaf-agenda-tests--keys buffer (kbd "RET"))
+    (etaf-agenda-tests--keys buffer "l")
+    (etaf-agenda-tests--keys buffer (kbd "RET"))
+    (let ((insp (etaf-agenda-tests--plain buffer)))
+      (should (string-match-p "条目详情" insp))
+      (should (string-match-p "待办" insp))
+      (should (string-match-p "日程" insp))
+      (should (string-match-p "记录" insp))
+      (should (string-match-p "问题" insp))
+      (should (string-match-p "在做" insp))
+      (should (string-match-p "等待" insp))
+      (should (string-match-p "P1" insp))
+      (should (string-match-p "P2" insp))
+      (should (string-match-p "P3" insp))
+      (should (string-match-p "时间段" insp))
+      (should (string-match-p "15:00–16:00" insp))
+      (should (string-match-p "迁移" insp))
+      (should (string-match-p "放弃" insp))
+      (should (string-match-p "删除" insp)))
+    ;; Direct-pick status pill ("在做") and priority pill ("P2") in Inspector
+    (etaf-agenda-tests--click buffer "在做" "条目详情")
+    (should (etaf-agenda-tests--has-p buffer "在做"))
+    (etaf-agenda-tests--click buffer "P2" "优先级")
+    (should (etaf-agenda-tests--has-p buffer "P2"))
+    ;; Switch kind to 问题 -> hides recurrence row; switch back to 待办 -> shows 时间段 & 重复
+    (etaf-agenda-tests--click buffer "问题" "条目详情")
+    (should-not (etaf-agenda-tests--has-p buffer "不重复"))
+    (etaf-agenda-tests--click buffer "待办" "条目详情")
+    (should (etaf-agenda-tests--has-p buffer "重复"))
+    (should (etaf-agenda-tests--has-p buffer "时间段"))
+    ;; Regular undated task also exposes 时间段 (+ 设置时间段) for time-blocking
+    (etaf-agenda-tests--keys buffer [escape])
+    (etaf-agenda-tests--keys buffer "T")
+    (etaf-agenda-capture "无时段任务排块测试")
+    (etaf-agenda-tests--keys buffer (kbd "RET"))
+    (should (etaf-agenda-tests--has-p buffer "时间段"))
+    (should (etaf-agenda-tests--has-p buffer "+设置时间段"))))
+
+(ert-deftest etaf-agenda-tests-dedicated-habit-inspector-and-target-stepper ()
+  "Opening Inspector on a habit shows the dedicated Habit Inspector with stepper and 28-day grid."
+  (etaf-agenda-tests--with-app
+    (etaf-agenda-capture "每天 冥想呼吸 @生活")
+    (etaf-agenda-view-habits)
+    (etaf-agenda-tests--keys buffer (kbd "RET"))
+    (let ((plain (etaf-agenda-tests--plain buffer)))
+      (should (string-match-p "习惯详情" plain))
+      (should (string-match-p "每周目标" plain))
+      (should (string-match-p "7天/周" plain))
+      (should (string-match-p "近30天坚持统计" plain))
+      (should (string-match-p "近28天打卡网格" plain))
+      (should (string-match-p "今日打卡" plain))
+      (should (string-match-p "删除习惯" plain)))
+    ;; Decrement weekly target via `−' button -> updates to 6 天 / 周; undo restores 7
+    (etaf-agenda-tests--click buffer "−" "每周目标")
+    (should (etaf-agenda-tests--has-p buffer "6天/周"))
+    (etaf-agenda-tests--keys buffer "u")
+    (should (etaf-agenda-tests--has-p buffer "7天/周"))
+    ;; Check in via `✓ 今日打卡' button -> flips to `撤销打卡' and increments streak
+    (etaf-agenda-tests--click buffer "今日打卡" "习惯详情")
+    (should (etaf-agenda-tests--has-p buffer "撤销打卡"))
+    (should (etaf-agenda-tests--has-p buffer "1天"))))
+
+(ert-deftest etaf-agenda-tests-container-crud-and-safe-entry-preservation ()
+  "In-place Project/Stage/Area editing, archiving and deletion preserve entries safely."
+  (etaf-agenda-tests--with-app
+    (etaf-agenda-add-area "客户服务")
+    (etaf-agenda-add-project "官网升级" "首期上线")
+    (etaf-agenda-add-stage "第一阶段")
+    (etaf-agenda-capture "首页改版任务 @客户服务 +官网升级")
+    (etaf-agenda-view-project)
+    ;; No alien "容器管理" box anywhere; Project header exposes quiet 编辑 / 归档 / 删除 / + 新阶段
+    (let ((proj-plain (etaf-agenda-tests--plain buffer)))
+      (should-not (string-match-p "容器管理" proj-plain))
+      (should (string-match-p "官网升级" proj-plain))
+      (should (string-match-p "首期上线" proj-plain))
+      (should (string-match-p "编辑" proj-plain))
+      (should (string-match-p "归档" proj-plain))
+      (should (string-match-p "\\+新阶段" proj-plain)))
+    ;; Edit project name and goal in place via Project header 编辑
+    (let ((answers '("官网二期" "Q4全量交付")))
+      (cl-letf (((symbol-function 'read-string)
+                 (lambda (&rest _) (pop answers))))
+        (etaf-agenda-tests--click buffer "编辑" "官网升级")))
+    (should (etaf-agenda-tests--has-p buffer "官网二期"))
+    (should (etaf-agenda-tests--has-p buffer "Q4全量交付"))
+    ;; Rename stage in place via stage header 改名
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "核心阶段")))
+      (etaf-agenda-tests--click buffer "改名" "第一阶段"))
+    (should (etaf-agenda-tests--has-p buffer "核心阶段"))
+    ;; Archive project and undo
+    (etaf-agenda-tests--click buffer "归档" "官网二期")
+    (etaf-agenda-tests--keys buffer "u")
+    (should (etaf-agenda-tests--has-p buffer "官网二期"))
+    ;; Delete project -> entries remain safely preserved in List; undo restores project
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+      (etaf-agenda-tests--click buffer "删除" "归档"))
+    (etaf-agenda-view-list)
+    (should (etaf-agenda-tests--has-p buffer "首页改版任务"))
+    (etaf-agenda-tests--keys buffer "u")
+    (should (etaf-agenda-tests--has-p buffer "官网二期"))))
+
+(ert-deftest etaf-agenda-tests-trash-recovery-and-permanent-purge ()
+  "Dropped and soft-deleted items appear in Trash, restore with R and purge permanently with d."
+  (etaf-agenda-tests--with-app
+    (etaf-agenda-capture "放弃候选事项")
+    (etaf-agenda-capture "软删候选事项")
+    ;; Drop first, soft-delete second
+    (etaf-agenda-tests--keys buffer "z")
+    (etaf-agenda-tests--keys buffer "d")
+    (should-not (etaf-agenda-tests--has-p buffer "放弃候选事项"))
+    (should-not (etaf-agenda-tests--has-p buffer "软删候选事项"))
+    ;; Click sidebar 回收站 entry
+    (etaf-agenda-tests--click buffer "回收站")
+    (let ((trash (etaf-agenda-tests--plain buffer)))
+      (should (string-match-p "回收站" trash))
+      (should (string-match-p "放弃候选事项" trash))
+      (should (string-match-p "软删候选事项" trash))
+      (should (string-match-p "放弃" trash))
+      (should (string-match-p "已删" trash)))
+    ;; Restore first trashed entry with R
+    (etaf-agenda-tests--keys buffer "R")
+    (should (etaf-agenda-tests--has-p buffer "共1条"))
+    ;; Permanently purge remaining entry with d
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+      (etaf-agenda-tests--keys buffer "d"))
+    (should (etaf-agenda-tests--has-p buffer "回收站为空"))
+    ;; Restored entry is back on Today
+    (etaf-agenda-view-today)
+    (should (or (etaf-agenda-tests--has-p buffer "放弃候选事项")
+                (etaf-agenda-tests--has-p buffer "软删候选事项")))))
+
+(ert-deftest etaf-agenda-tests-narrow-calendar-drawer-review-heatmap-and-cross-date-search ()
+  "Narrow Calendar shows inline Selected-Day Drawer; Review heatmap jumps day; Today shows cross-date search hits."
+  ;; 1. Narrow Calendar (77 cols) renders Selected-Day Drawer right under the month grid
+  (let ((etaf-agenda-language "zh-CN")
+        (file (make-temp-file "etaf-agenda-narrow-cal" nil ".sqlite3")))
+    (unwind-protect
+        (let ((buffer (etaf-agenda-open file (list :viewport-width 77 :viewport-height 46))))
+          (unwind-protect
+              (with-current-buffer buffer
+                (etaf-agenda-capture "10:00 窄屏站会")
+                (etaf-agenda-capture "窄屏抽屉任务")
+                (etaf-agenda-view-calendar)
+                (should (<= (etaf-agenda-tests--max-rendered-line-width buffer) 77))
+                (should (etaf-agenda-tests--has-p buffer "窄屏站会"))
+                (should (etaf-agenda-tests--has-p buffer "窄屏抽屉任务")))
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (etaf-agenda-close)))))
+      (ignore-errors (delete-file file))))
+  ;; 2. Review 7-col Mon-Sun aligned heatmap + Trash link + Today cross-date search banner
+  (etaf-agenda-tests--with-app
+    (etaf-agenda-capture "明天 明日独有搜索项 @工作")
+    (etaf-agenda-view-review)
+    (let ((rev (etaf-agenda-tests--plain buffer)))
+      (should (string-match-p "一二三四五六日" rev))
+      (should (string-match-p "回收站" rev)))
+    ;; Clicking day "1" on the Review heatmap jumps straight to Today on the 1st of this month
+    (etaf-agenda-tests--click buffer "1" "每日完成热力")
+    (should (etaf-agenda-tests--has-p buffer "月 1 日"))
+    (etaf-agenda-tests--keys buffer "T")
+    ;; Cross-date search on Today surfaces hit banner instead of silent blank page
+    (etaf-agenda-view-today)
+    (etaf-agenda-search "明日独有搜索项")
+    (let ((today-search (etaf-agenda-tests--plain buffer)))
+      (should (string-match-p "跨日期搜索" today-search))
+      (should (string-match-p "共匹配1条" today-search))
+      (should (string-match-p "查看全部" today-search)))
+    ;; Clicking 查看全部 switches straight to List with the matching item visible
+    (etaf-agenda-tests--click buffer "查看全部")
+    (should (etaf-agenda-tests--has-p buffer "明日独有搜索项"))))
+
+(ert-deftest etaf-agenda-tests-layer3-zero-jitter-and-custom-keybindings ()
+  "Opening `.' action menu keeps exact title X coordinate (0ch jitter) and `etaf-agenda-key-bindings' remaps keys."
+  (let ((etaf-agenda-key-bindings '((:toggle . "X"))))
+    (etaf-agenda-tests--with-app
+      (etaf-agenda-capture "零抖动基准任务")
+      (let ((x-idle (etaf-agenda-tests--rendered-x-of buffer "零抖动基准任务"))
+            (rt (etaf-runtime-for-buffer buffer)))
+        (should x-idle)
+        ;; Focus main pane and open `.' action menu -> title X must stay identical
+        (etaf-pane-focus 'main rt)
+        (should (= (etaf-agenda-tests--rendered-x-of buffer "零抖动基准任务") x-idle))
+        (etaf-agenda-tests--keys buffer ".")
+        (should (etaf-item-actions-active-target rt))
+        (should (= (etaf-agenda-tests--rendered-x-of buffer "零抖动基准任务") x-idle))
+        (etaf-item-actions-close rt t))
+      ;; Remapped `X' completes the selected task
+      (etaf-agenda-tests--keys buffer "X")
+      (should (etaf-agenda-tests--has-p buffer "已完成")))))
+
+(ert-deftest etaf-agenda-tests-help-modal-palette-and-action-menu ()
+  "Pressing `?' opens read-only help with zero duplicate Meta keys (`M-1'..`M-6')."
+  (etaf-agenda-tests--with-app
+    (etaf-agenda-capture "帮助弹窗实测任务")
+    (with-current-buffer buffer
+      (let* ((rt (etaf-runtime-for-buffer buffer))
+             (data (etaf-help-data rt))
+             (app-group (cl-find 'application (plist-get data :groups)
+                                 :key (lambda (g) (plist-get g :kind))))
+             (app-keys (mapcar (lambda (e) (plist-get e :key))
+                               (plist-get app-group :entries))))
+        ;; Meta bindings M-1..M-6 must appear once each (no ESC-prefix duplicates).
+        (dolist (mk '("M-1" "M-2" "M-3" "M-4" "M-5" "M-6"))
+          (should (= 1 (cl-count mk app-keys :test #'equal))))
+        ;; Pressing `?' renders the searchable `etaf-key-help' modal without error.
+        (etaf-agenda-tests--keys buffer "?")
+        (etaf-runtime-flush rt)
+        (should (etaf-agenda-tests--has-p buffer "快捷键"))
+        (should (etaf-agenda-tests--has-p buffer "M-6"))
+        ;; Closing help restores the live agenda cleanly.
+        (should (etaf-help-close rt))
+        (etaf-runtime-flush rt)
+        (should (etaf-agenda-tests--has-p buffer "帮助弹窗实测任务"))))))
+
+(ert-deftest etaf-agenda-tests-windowing-quick-jump-and-smart-capture-chips ()
+  "Progressive section windowing auto-expands, `;' quick-jump reaches >9 items, and persistent capture chips stay visible while typing."
+  (let ((etaf-agenda-section-limit 8))
+    (etaf-agenda-tests--with-app
+      (etaf-agenda-add-area "研发")
+      ;; 1. Zero-wireframe 1-line default capture, expanding progressive 2D rows on Down/Tab
+      (etaf-agenda-tests--keys buffer "a")
+      (etaf-agenda-tests--keys buffer "压测网关吞吐")
+      (let ((draft-plain (etaf-agenda-tests--plain buffer)))
+        (should (string-match-p "压测网关吞吐" draft-plain))
+        (should (string-match-p "Tab选项" draft-plain)))
+      ;; Press Down to reveal borderless 2D attribute rows, or C-c p shortcut
+      (etaf-agenda-tests--keys buffer (kbd "<down>"))
+      (let ((expanded-plain (etaf-agenda-tests--plain buffer)))
+        (should (string-match-p "待办" expanded-plain))
+        (should (string-match-p "优先级" expanded-plain))
+        (should (string-match-p "项目" expanded-plain))
+        (should (string-match-p "标签" expanded-plain)))
+      ;; Down -> Date, Down -> Priority, Right -> P1, RET submits directly!
+      (etaf-agenda-tests--keys buffer (kbd "<down>"))
+      (etaf-agenda-tests--keys buffer (kbd "<down>"))
+      (etaf-agenda-tests--keys buffer (kbd "<right>"))
+      (should (etaf-agenda-tests--has-p buffer "P1"))
+      (etaf-agenda-tests--keys buffer (kbd "RET"))
+      (should (etaf-agenda-tests--has-p buffer "压测网关吞吐"))
+      (should (etaf-agenda-tests--has-p buffer "P1"))
+      ;; 2. Progressive windowing on >8 items: caps mounted rows, shows `展开其余', and auto-expands on `J'
+      (dotimes (i 12)
+        (etaf-agenda-capture (format "批量窗口任务%02d" (1+ i))))
+      (should (etaf-agenda-tests--has-p buffer "展开其余"))
+      (should-not (etaf-agenda-tests--has-p buffer "批量窗口任务11"))
+      ;; `J' jumps 10 rows and automatically expands the section window so item 11 appears
+      (etaf-agenda-tests--keys buffer "J")
+      (should (etaf-agenda-tests--has-p buffer "批量窗口任务11"))
+      ;; 3. `;' invokes native prefix-free quick-jump badges covering >9 visible targets
+      (let* ((rt (etaf-runtime-for-buffer buffer))
+             (badges (progn
+                       (etaf-agenda-tests--keys buffer ";")
+                       (etaf-quick-jump-cancel rt))))
+        (ignore badges)
+        (let ((jump-alist (etaf-quick-jump t rt)))
+          (should (> (length jump-alist) 9))
+          (etaf-quick-jump-cancel rt))))))
+
+(ert-deftest etaf-agenda-tests-default-english-ui-capture-and-multilingual-switching ()
+  "Default UI language is English (`\"en\"'), parses English NL capture, and live-switches 6 major languages."
+  (should (equal (default-value 'etaf-agenda-language) "en"))
+  (let ((file (make-temp-file "etaf-agenda-en" nil ".sqlite3")))
+    (unwind-protect
+        (let ((buffer (etaf-agenda-open file etaf-agenda-tests--viewport)))
+          (unwind-protect
+              (with-current-buffer buffer
+                ;; 1. Out-of-the-box English UI chrome
+                (let ((plain (etaf-agenda-tests--plain buffer)))
+                  (should (string-match-p "Today" plain))
+                  (should (string-match-p "Calendar" plain))
+                  (should (string-match-p "List" plain))
+                  (should (string-match-p "Projects" plain))
+                  (should (string-match-p "Habits" plain))
+                  (should (string-match-p "Review" plain))
+                  (should (string-match-p "\\+New" plain))
+                  (should (string-match-p "Overview" plain))
+                  (should (string-match-p "Inbox" plain))
+                  (should (string-match-p "Trash" plain))
+                  (should (string-match-p "Noeventsscheduledtoday" plain)))
+                ;; 2. English natural-language capture grammar (dates, times, P1, #tag, @area, +project, ~45min, due:, repeat:, habits)
+                (should (equal (etaf-agenda-capture
+                                "API design review 15:00-16:00 P1 #backend @Engineering +Platform ~45min due:fri repeat:weekly")
+                               "API design review"))
+                (should (equal (etaf-agenda-capture "tomorrow 10:30 Release checklist @Engineering")
+                               "Release checklist"))
+                (should (equal (etaf-agenda-capture "3x/week Swim @Health") "Swim"))
+                (should (equal (etaf-agenda-capture "weekdays Morning run") "Morning run"))
+                (let ((today-plain (etaf-agenda-tests--plain buffer)))
+                  (should (string-match-p "APIdesignreview" today-plain))
+                  (should (string-match-p "15:00–16:00" today-plain))
+                  (should (string-match-p "Engineering" today-plain))
+                  (should (string-match-p "Today'sHabits" today-plain)))
+                ;; Step to tomorrow (`l') and back (`T')
+                (etaf-agenda-tests--keys buffer "l")
+                (should (etaf-agenda-tests--has-p buffer "Release checklist"))
+                (should (etaf-agenda-tests--has-p buffer "10:30"))
+                (etaf-agenda-tests--keys buffer "T")
+                ;; Open English Detail Drawer (`RET')
+                (etaf-agenda-tests--keys buffer "j")
+                (etaf-agenda-tests--keys buffer (kbd "RET"))
+                (let ((insp-plain (etaf-agenda-tests--plain buffer)))
+                  (should (string-match-p "ItemDetails" insp-plain))
+                  (should (string-match-p "Type" insp-plain))
+                  (should (string-match-p "Status" insp-plain))
+                  (should (string-match-p "Priority" insp-plain))
+                  (should (string-match-p "Scheduled" insp-plain))
+                  (should (string-match-p "Weekly" insp-plain)))
+                (etaf-agenda-tests--keys buffer [escape])
+                ;; Calendar Year view (`Jan' .. `Dec') & Review (`MoTuWeThFrSaSu')
+                (etaf-agenda-view-calendar)
+                (etaf-agenda-tests--keys buffer "W")
+                (etaf-agenda-tests--keys buffer "W")
+                (should (etaf-agenda-tests--has-p buffer "Jan"))
+                (should (etaf-agenda-tests--has-p buffer "Dec"))
+                (etaf-agenda-view-habits)
+                (should (etaf-agenda-tests--has-p buffer "Habit Tracker"))
+                (should (etaf-agenda-tests--has-p buffer "0/3"))
+                (should (etaf-agenda-tests--has-p buffer "0/5"))
+                (etaf-agenda-view-review)
+                (should (etaf-agenda-tests--has-p buffer "Monthly Review"))
+                (should (etaf-agenda-tests--has-p buffer "MoTuWeThFrSaSu"))
+                ;; 3. Live language switching across all 6 built-in languages via `L' and custom setter
+                (unwind-protect
+                    (progn
+                      (cl-letf (((symbol-function 'completing-read)
+                                 (lambda (&rest _) "简体中文 (zh-CN)")))
+                        (etaf-agenda-tests--keys buffer "L"))
+                      (should (etaf-agenda-tests--has-p buffer "月度回顾"))
+                      (should (etaf-agenda-tests--has-p buffer "一二三四五六日"))
+                      (dolist (spec '(("ja" "月次レビュー" "月火水木金土日")
+                                      ("es" "Resumen mensual" "LuMaMiJuViSáDo")
+                                      ("fr" "Bilan mensuel" "LuMaMeJeVeSaDi")
+                                      ("de" "Monatsrückblick" "MoDiMiDoFrSaSo")
+                                      ("en" "Monthly Review" "MoTuWeThFrSaSu")))
+                        (customize-set-variable 'etaf-agenda-language (nth 0 spec))
+                        (should (etaf-agenda-tests--has-p buffer (nth 1 spec)))
+                        (should (etaf-agenda-tests--has-p buffer (nth 2 spec)))))
+                  (customize-set-variable 'etaf-agenda-language "en")))
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (etaf-agenda-close)))))
+      (ignore-errors (delete-file file)))))
+
+(ert-deftest etaf-agenda-tests-quick-jump-zero-occlusion-in-agenda ()
+  "Both `;' (active region) and `F' (full screen) quick-jump overlays never occlude non-blank text or checkboxes."
+  (let ((file (make-temp-file "etaf-agenda-jump" nil ".sqlite3")))
+    (unwind-protect
+        (let ((buffer (etaf-agenda-open file etaf-agenda-tests--viewport)))
+          (unwind-protect
+              (with-current-buffer buffer
+                (dotimes (i 14)
+                  (etaf-agenda-capture
+                   (format "Zero occlusion verification item %02d P%d"
+                           (1+ i) (1+ (mod i 3)))))
+                (etaf-agenda-view-list)
+                (let ((rt (etaf-runtime-for-buffer buffer)))
+                  (dolist (region-only '(t nil))
+                    (let ((alist (etaf-quick-jump region-only rt))
+                          (jump-ovs nil))
+                      (should (>= (length alist) 12))
+                      (dolist (ov (overlays-in (point-min) (point-max)))
+                        (when (overlay-get ov 'etaf-jump-overlay)
+                          (push ov jump-ovs)
+                          (let ((under (buffer-substring-no-properties
+                                        (overlay-start ov) (overlay-end ov))))
+                            (should (string-blank-p under)))))
+                      (should (>= (length jump-ovs) 12))
+                      (etaf-quick-jump-cancel rt)))))
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (etaf-agenda-close)))))
+      (ignore-errors (delete-file file)))))
+
+(ert-deftest etaf-agenda-tests-pure-keyboard-minimal-capture-and-inline-picker ()
+  "Zero-wireframe 1-line capture + progressive 2D rows: Up/Down moves rows, Left/Right directly selects options, Space toggles tags, no-space CJK `@'/`+'/`#' + TAB completes, Tab never traps in a dead textbox, and C-RET batch-creates."
+  (let ((file (make-temp-file "etaf-agenda-kbdcap" nil ".sqlite3")))
+    (unwind-protect
+        (let ((buffer (etaf-agenda-open file etaf-agenda-tests--viewport)))
+          (unwind-protect
+              (with-current-buffer buffer
+                (etaf-agenda-add-area "Engineering")
+                (etaf-agenda-add-area "工作")
+                (etaf-agenda-add-project "ETAF 0.5 Release")
+                (etaf-agenda-add-stage "Core Architecture")
+                (etaf-agenda-add-stage "Release QA")
+                (etaf-agenda-capture "Seed tagged item #ux")
+                (etaf-agenda-view-today)
+                ;; 1. Default is 1 clean row; Down opens 2D rows; Up/Down switches row; Left/Right picks option!
+                (etaf-agenda-tests--keys buffer "a")
+                (etaf-agenda-tests--keys buffer "Zero memory task")
+                (should-not (etaf-agenda-tests--has-p buffer "Priority"))
+                ;; Down -> Row 1 (`Type')
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (should (etaf-agenda-tests--has-p buffer "Priority"))
+                ;; Down -> Row 2 (`Date'), Right -> `Tomorrow' (selected directly!)
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer (kbd "<right>"))
+                (should (etaf-agenda-tests--has-p buffer "Tomorrow"))
+                ;; Down -> Row 3 (`Priority'), Right -> `P1'
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer (kbd "<right>"))
+                (should (etaf-agenda-tests--has-p buffer "P1"))
+                ;; Down -> Row 4 (`Area'), Right -> `Engineering'
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer (kbd "<right>"))
+                ;; Down -> Row 5 (`Project'), Right -> `ETAF 0.5 Release', `s' -> stage
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer (kbd "<right>"))
+                (etaf-agenda-tests--keys buffer "s")
+                (should (etaf-agenda-tests--has-p buffer "Core Architecture"))
+                ;; Down -> Row 6 (`Tags'), Space -> toggles `#ux'
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer " ")
+                (should (etaf-agenda-tests--has-p buffer "#ux"))
+                ;; Down -> Row 7 (`More'), Space -> `Est: 15m'
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer " ")
+                (should (etaf-agenda-tests--has-p buffer "15m"))
+                ;; Tab x 10 wraps strictly across 2D rows (never lands on dead non-editing textbox!)
+                (dotimes (_ 10)
+                  (etaf-agenda-tests--keys buffer (kbd "TAB")))
+                ;; `i' (or Up from top row) returns to 1-line Title input while keeping summary pills!
+                (etaf-agenda-tests--keys buffer "i")
+                (should-not (etaf-agenda-tests--has-p buffer "Custom…"))
+                (etaf-agenda-tests--keys buffer " v2")
+                ;; Tab opens `Type', Up returns to Title, Down + RET submits directly from 2D row!
+                (etaf-agenda-tests--keys buffer (kbd "TAB"))
+                (should (etaf-agenda-tests--has-p buffer "Custom…"))
+                (etaf-agenda-tests--keys buffer (kbd "<up>"))
+                (should-not (etaf-agenda-tests--has-p buffer "Custom…"))
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer (kbd "RET"))
+                ;; Verify created task across List, Inspector, and Project stage
+                (etaf-agenda-view-list)
+                (should (etaf-agenda-tests--has-p buffer "Zero memory task v2"))
+                (should (etaf-agenda-tests--has-p buffer "P1"))
+                (etaf-agenda-tests--keys buffer (kbd "RET"))
+                (should (etaf-agenda-tests--has-p buffer "Engineering"))
+                (should (etaf-agenda-tests--has-p buffer "#ux"))
+                (should (etaf-agenda-tests--has-p buffer "15m"))
+                (etaf-agenda-tests--keys buffer (kbd "<escape>"))
+                (etaf-agenda-view-project)
+                (should (etaf-agenda-tests--has-p buffer "ETAF 0.5 Release"))
+                (should (etaf-agenda-tests--has-p buffer "Core Architecture"))
+                (should (etaf-agenda-tests--has-p buffer "Zero memory task v2"))
+                ;; 2. No-space Chinese `测试@' auto-opens 1-line Area popup; Down + Right + Tab picks `工作'!
+                (etaf-agenda-view-today)
+                (etaf-agenda-tests--keys buffer "a")
+                (etaf-agenda-tests--keys buffer "陕西去O测试@")
+                (should (etaf-agenda-tests--has-p buffer "工作"))
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer (kbd "<right>"))
+                (etaf-agenda-tests--keys buffer (kbd "RET"))
+                ;; Accepted `@工作' and returned to Title; now test `+ET' + TAB + C-RET batch!
+                (etaf-agenda-tests--keys buffer "+ET")
+                (should (etaf-agenda-tests--has-p buffer "ETAF 0.5 Release"))
+                (etaf-agenda-tests--keys buffer (kbd "TAB"))
+                (etaf-agenda-tests--keys buffer "一期")
+                (etaf-agenda-tests--keys buffer (kbd "C-<return>"))
+                (should (etaf-agenda-tests--has-p buffer "陕西去O测试 一期"))
+                (etaf-agenda-tests--keys buffer "陕西去O测试 二期")
+                (etaf-agenda-tests--keys buffer (kbd "RET"))
+                (should (etaf-agenda-tests--has-p buffer "陕西去O测试 二期"))
+                ;; 3. Escape from 2D row dismisses cleanly
+                (etaf-agenda-tests--keys buffer "a")
+                (etaf-agenda-tests--keys buffer "Abandoned draft")
+                (etaf-agenda-tests--keys buffer (kbd "<down>"))
+                (etaf-agenda-tests--keys buffer (kbd "<escape>"))
+                (should-not (etaf-agenda-tests--has-p buffer "Abandoned draft"))
+                ;; 4. Unnamed `(etaf-host ...)' focus never crashes `j', `e' or `RET'
+                (etaf-agenda-tests--keys buffer (kbd "TAB"))
+                (etaf-agenda-tests--keys buffer "j")
+                (etaf-agenda-tests--keys buffer (kbd "TAB"))
+                (etaf-agenda-tests--keys buffer "e")
+                (etaf-agenda-tests--keys buffer (kbd "<escape>")))
+            (when (buffer-live-p buffer)
+              (with-current-buffer buffer (etaf-agenda-close)))))
+      (ignore-errors (delete-file file)))))
 
 (provide 'etaf-agenda-tests)
 ;;; etaf-agenda-tests.el ends here

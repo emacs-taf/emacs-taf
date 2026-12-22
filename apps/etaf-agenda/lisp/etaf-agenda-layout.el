@@ -35,16 +35,21 @@
         ((>= columns etaf-agenda-medium-min-cols) 'medium)
         (t 'narrow)))
 
-(defun etaf-agenda-layout-metrics (columns rows sidebar-cols rail-cols inspector-open)
+(defun etaf-agenda-layout-metrics (columns rows sidebar-cols rail-cols inspector-open
+                                           &optional view)
   "Compute the resolved layout plist for viewport COLUMNS x ROWS.
 SIDEBAR-COLS and RAIL-COLS are user-preferred widths; INSPECTOR-OPEN is non-nil
-when the entry inspector is active."
+when the entry detail drawer is active; VIEW is the active page symbol.
+By default the workspace uses a calm two-column layout (sidebar + main stage),
+opening the right pane on demand for the Detail Drawer (`RET') and for
+Calendar's selected-day schedule."
   (let* ((cols (max 40 (or columns 128)))
          (rws (max 12 (or rows 36)))
          (tier (etaf-agenda-layout-tier cols))
          (short-p (<= rws etaf-agenda-short-max-rows))
          (show-sidebar (eq tier 'wide))
-         (show-rail (or (memq tier '(wide medium)) inspector-open))
+         (show-rail (or inspector-open
+                        (and (eq view 'calendar) (memq tier '(wide medium)))))
          (show-main (or (not (eq tier 'narrow)) (not inspector-open)))
          (sb-w (if show-sidebar
                    (max 18 (min 34 (or sidebar-cols etaf-agenda-default-sidebar-cols)))
@@ -53,30 +58,28 @@ when the entry inspector is active."
                 ((not show-rail) 0)
                 ((eq tier 'narrow) cols)
                 ((eq tier 'medium)
-                 (max 22 (min 28 (or rail-cols 28))))
-                (t (max 22 (min 40 (or rail-cols etaf-agenda-default-rail-cols))))))
+                 (max 24 (min 30 (or rail-cols 28))))
+                (t (max 26 (min 42 (or rail-cols 34))))))
          (dividers (+ (if show-sidebar 1 0)
                       (if (and show-rail show-main) 1 0)))
          (center-w (if show-main
                        (max 24 (- cols sb-w rl-w dividers))
                      0))
-         ;; Keep a cohesive reading measure on ultra-wide frames while giving
-         ;; the 7-column calendar full width.  Content (titles, hairlines,
-         ;; section heads and the selection bar `▎') all start flush at Col 0
-         ;; inside center-pad — zero overhang past titles on any viewport!
-         (center-pad (cond ((memq tier '(narrow medium)) 2)
-                           ((> center-w 114) (min 10 (+ 3 (/ (- center-w 106) 2))))
-                           (t 3)))
-         (cal-pad (if (eq tier 'narrow) 1 2))
+         ;; Maintain a serene, readable measure on wide 2-column canvases while
+         ;; letting the 7-column calendar expand cleanly.
+         (center-pad (cond ((eq tier 'narrow) 2)
+                           ((eq tier 'medium) 3)
+                           ((> center-w 104) (min 12 (+ 4 (/ (- center-w 96) 2))))
+                           (t 4)))
+         (cal-pad (if (eq tier 'narrow) 1 3))
          (inner-w (max 20 (- center-w (* 2 center-pad))))
          (cal-inner-w (max 28 (- center-w (* 2 cal-pad))))
-         (topbar-rows (if (eq tier 'narrow) (if short-p 3 4) (if short-p 2 3)))
+         (topbar-rows (if (eq tier 'narrow) (if short-p 2 3) 1))
          (footer-rows 1)
          (body-rows (max 6 (- rws topbar-rows footer-rows)))
          ;; Calendar: 7 equal columns inside cal-inner-w (minus 2 border cells)
          (cal-cell-w (max 6 (/ (max 42 (- cal-inner-w 2)) 7)))
          ;; Week rows height inside body-rows minus top/bottom pad(2), header(2), weekday-head(1).
-         ;; No artificial upper ceiling so tall windows fill down to 1 empty row above the footer.
          (cal-week-lines (max 3 (/ (max 18 (- body-rows 5)) 6))))
     (list :tier tier
           :short short-p

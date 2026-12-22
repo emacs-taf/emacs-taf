@@ -286,6 +286,11 @@ When FULL-YEAR is non-nil, loads all 12 month buckets of MONTH-YMD's year."
           :instances instances
           :containers (plist-get containers :items))))
 
+(defun etaf-agenda--store-instances-for-entry (store entry-id)
+  "Return all instance rows belonging to ENTRY-ID in STORE."
+  (plist-get (etaf-agenda--store-page store 'instances (list :entry entry-id))
+             :items))
+
 (defun etaf-agenda--store-logs-for-entry (store entry-id)
   "Return recent log rows for ENTRY-ID in STORE, newest first."
   (let ((items (plist-get (etaf-agenda--store-page

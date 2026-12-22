@@ -4,12 +4,10 @@
 
 ;;; Commentary:
 ;;
-;; Pure view projections for the six agenda pages (Today, Calendar, List,
-;; Project, Habits, Review) plus reusable row, tile, badge and progress bar
-;; components.  All colours come from `etaf-agenda-color', all dimensions follow
-;; `etaf-agenda-layout', and square habit/heatmap cells render via `etaf-ui-icon'
-;; (`tile-filled' / `tile-outline') for strict 1:1 aspect ratio without
-;; inflating line height.
+;; View projections for the six agenda pages (Today, Calendar, List, Project,
+;; Habits, Review).  Each page reads only its active view projection with
+;; transient selection/editing untracked, while keyed rows subscribe locally
+;; so `j'/`k' navigation dirties only the two affected rows.
 
 ;;; Code:
 
@@ -18,495 +16,175 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-agenda-i18n)
 (require 'etaf-agenda-theme)
 (require 'etaf-agenda-layout)
+(require 'etaf-agenda-date)
+(require 'etaf-agenda-query)
 (require 'etaf-agenda-model)
+(require 'etaf-agenda-views-atoms)
 
 ;;; ---------------------------------------------------------------------------
-;;; Shared visual atoms
+;;; 1. Today Page (top-anchored capture + fine-grained keyed rows)
 ;;; ---------------------------------------------------------------------------
 
-(defconst etaf-agenda-views--row-pad '((lh 0) (ch 1) (lh 0) (ch 0))
-  "Single source of truth for horizontal padding of banners, headers and rows.
-Left edge is always Col 0 (so `▎', page titles, section headers and hairlines
-share one exact left axis with zero leftward overhang); right edge reserves
-1ch inside the full-width hairline and `:select' band.")
-
-(defun etaf-agenda-views--border (role)
-  "Return a 1px solid border declaration using theme ROLE."
-  (list '(px 1) 'solid (etaf-agenda-color role)))
-
-(defun etaf-agenda-views--hover ()
-  "Return hover declarations for unselected interactive surfaces."
-  (list :background-color (etaf-agenda-color :hover)))
-
-(defun etaf-agenda-views--hover-text (&optional role)
-  "Return foreground-only hover declarations for lightweight inline text links."
-  (list :color (etaf-agenda-color (or role :accent))))
-
-(defun etaf-agenda-views--heat-color (count)
-  "Return 4-level heatmap colour for daily completion COUNT."
-  (cond ((or (null count) (<= count 0)) (etaf-agenda-color :heat0))
-        ((= count 1) (etaf-agenda-color :heat1))
-        ((= count 2) (etaf-agenda-color :heat2))
-        (t (etaf-agenda-color :heat3))))
-
-(etaf-define-component etaf-agenda-pill (&key text fg bg border bold trim)
-  "Render a compact 1-line semantic badge pill.
-When BG is filled without an outer BORDER, a 1px top/bottom TRIM matching the
-containing row background prevents pills on consecutive rows from welding."
+(etaf-define-component etaf-agenda-migrated-row
+    (&key model row index count inner-cols on-select on-open
+          on-edit-submit on-edit-cancel)
+  "Render one quiet migrated row on Today with selection and inline edit."
+  :bindings ((m-prop (etaf-prop :model))
+             (r-prop (etaf-prop :row))
+             (selected-c
+              (etaf-computed
+               (lambda ()
+                 (let ((m (etaf-value m-prop))
+                       (r (etaf-value r-prop)))
+                   (and m r (equal (etaf-value (plist-get m :selected))
+                                   (plist-get r :id)))))
+               :test #'eq :name 'etaf-agenda-mig-sel))
+             (editing-c
+              (etaf-computed
+               (lambda ()
+                 (let ((m (etaf-value m-prop))
+                       (r (etaf-value r-prop)))
+                   (and m r
+                        (equal (etaf-value (plist-get m :editing))
+                               (plist-get r :id))
+                        (not (equal (etaf-value (plist-get m :inspector))
+                                    (plist-get r :id))))))
+               :test #'eq :name 'etaf-agenda-mig-edit)))
   :render
-  (let ((trim-edge (when (and bg (not border))
-                     (list '(px 1) 'solid (or trim (etaf-agenda-color :bg))))))
-    (etaf-view
-     (box :flex-shrink 0 :height '(lh 1)
-          :padding '((lh 0) (ch 1))
-          :background-color bg
-          :border (when border (list '(px 1) 'solid border))
-          :border-top trim-edge
-          :border-bottom trim-edge
-          :font-weight (if bold 'bold 'normal)
-          :color fg
-       (text (expr (or text "")))))))
-
-(etaf-define-component etaf-agenda-square-tile
-    (&key filled color size cell-cols help on-press selected)
-  "Render a strict 1:1 square tile using `etaf-ui-icon'.
-FILLED non-nil paints `tile-filled'; nil paints `tile-outline'.
-CELL-COLS locks the horizontal stride in character columns.
-Colour-encoded micro-tiles use `:pointer' and `help-echo' instead of
-background hover fills so dense matrices stay calm and never corrupt
-tile colours."
-  :render
-  (etaf-view
-   (box :width (list 'ch (or cell-cols 2)) :flex-shrink 0 :height '(lh 1)
-        :background-color (when selected (etaf-agenda-color :accent-soft))
-        :pointer (when on-press 'hand)
-     (etaf-ui-icon :name (if filled 'tile-filled 'tile-outline)
-                   :size (or size 0.82)
-                   :color color
-                   :min-width 1
-                   :help-echo help
-                   :on-press on-press))))
-
-(etaf-define-component etaf-agenda-hrule (&key pad color)
-  "Render a single-line vertically centered horizontal hairline.
-Because `─' sits at 50% of the line box, it yields balanced breathing space
-above and below the rule in one line without hugging CJK baselines."
-  :render
-  (etaf-view
-   (box :width 'stretch :min-width '(ch 0) :height '(lh 1)
-        :padding (list '(lh 0) (list 'ch (or pad 0)))
-        :overflow 'hidden :wrap-mode 'none
-        :color (etaf-agenda-color (or color :line-soft))
-     (text (expr (make-string 240 ?─))))))
-
-(etaf-define-component etaf-agenda-segmented (&key value options on-change)
-  "Render a crisp unified 1px-bordered horizontal segmented selector."
-  :render
-  (etaf-view
-   (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-         :role 'tablist :focus-group 'horizontal
-         :border (etaf-agenda-views--border :line)
-     (expr
-      (cl-mapcar
-       (lambda (option idx)
-         (let* ((key (car option))
-                (caption (cdr option))
-                (selected (equal key value)))
-           (etaf-view
-            (box :flex-shrink 0 :height '(lh 1)
-                 :padding '((lh 0) (ch 1))
-                 :border-left (when (> idx 0) (etaf-agenda-views--border :line-soft))
-                 :background-color (when selected (etaf-agenda-color :accent-soft))
-                 :color (if selected (etaf-agenda-color :accent) (etaf-agenda-color :muted))
-                 :font-weight (if selected 'bold 'normal)
-                 :hover-style (unless selected (etaf-agenda-views--hover))
-                 :role 'tab :aria-selected (and selected t) :tab-index 0
-                 :pointer (unless selected 'hand)
-                 :on-press (lambda ()
-                             (when (and on-change (not selected))
-                               (funcall on-change key)))
-              (text (expr caption))))))
-       options
-       (number-sequence 0 (1- (length options))))))))
-
-(etaf-define-component etaf-agenda-hbar (&key ratio width color track)
-  "Render a crisp bold 1-line horizontal progress bar of WIDTH columns."
-  :render
-  (let* ((w (max 6 (or width 16)))
-         (r (max 0.0 (min 1.0 (or ratio 0.0))))
-         (filled (if (and (> r 0.0) (zerop (round (* w r))))
-                     1
-                   (round (* w r))))
-         (empty (max 0 (- w filled))))
-    (etaf-view
-     (flex :flex-direction 'row :align-items 'center
-           :width (list 'ch w) :height '(lh 1) :flex-shrink 0
-       (box :if (> filled 0) :width (list 'ch filled) :height '(lh 1)
-            :flex-shrink 0 :font-weight 'bold :color color
-         (text (expr (make-string filled ?━))))
-       (box :if (> empty 0) :width (list 'ch empty) :height '(lh 1)
-            :flex-shrink 0 :font-weight 'bold
-            :color (or track (etaf-agenda-color :bar-track))
-         (text (expr (make-string empty ?━))))))))
-
-(etaf-define-component etaf-agenda-section-head
-    (&key title count badge-text accent hint on-hint action-label on-action)
-  "Render a clean section header flush at Col 0 (aligned with page title and `▎')."
-  :render
-  (let* ((accent-col (etaf-agenda-color (or accent :accent)))
-         (soft-key (pcase accent
-                     (:danger :danger-soft)
-                     (:warning :warning-soft)
-                     (:ok :ok-soft)
-                     (:info :info-soft)
-                     (:accent :accent-soft)
-                     (_ :surface2)))
-         (badge-fg (if (memq accent '(:danger :warning :ok :info :accent))
-                       accent-col
-                     (etaf-agenda-color :muted))))
+  (let* ((rid (plist-get row :id))
+         (sel (etaf-value selected-c))
+         (editing (etaf-value editing-c))
+         (meta (or (plist-get row :meta) ""))
+         (prefix-str (etaf-agenda-tr "Migrated %d" count))
+         (budget (max 10 (- inner-cols
+                            (if (= index 0) (+ (string-width prefix-str) 8) 8)
+                            (string-width meta)))))
     (etaf-view
      (flex :flex-direction 'row :align-items 'center
            :width 'stretch :height '(lh 1)
            :padding '((lh 0) (ch 1) (lh 0) (ch 0))
-       ;; Flush at Col 0 — identical left edge to page title, hairline and `▎'
-       (box :flex-shrink 0 :font-weight 'bold
-            :color (if (eq accent :danger) accent-col (etaf-agenda-color :ink))
-         (text (expr title)))
+           :background-color (when sel (etaf-agenda-color :select))
+           :role 'button :tab-index 0 :pointer (unless editing 'hand)
+           :ref (intern (concat "agenda-row-" rid))
+           :number-item (list :label (or (plist-get row :title) ""))
+           :on-press (lambda ()
+                       (if sel
+                           (when on-open (funcall on-open rid))
+                         (when on-select (funcall on-select rid))))
+       (box :width '(ch 1) :flex-shrink 0 :color (etaf-agenda-color :accent)
+         (text (expr (if sel "▎" ""))))
+       (box :width '(ch 2) :flex-shrink 0 :color (etaf-agenda-color :warning)
+         (text "→"))
        (box :width '(ch 1) :flex-shrink 0 "")
-       (etaf-agenda-pill :text (or badge-text (number-to-string (or count 0)))
-                         :fg badge-fg
-                         :bg (etaf-agenda-color soft-key))
-       (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
-       (box :if hint :flex-shrink 0
-            :tab-index (when on-hint 0)
-            :color (etaf-agenda-color :dim)
-            :pointer (when on-hint 'hand)
-            :hover-style (when on-hint (etaf-agenda-views--hover-text :accent))
-            :on-press on-hint
-         (text (expr hint)))
-       (box :if action-label :flex-shrink 0
-            :padding (when hint '((lh 0) (ch 0) (lh 0) (ch 1)))
+       (box :if (= index 0) :flex-shrink 0
+            :padding '((lh 0) (ch 2) (lh 0) (ch 0))
             :color (etaf-agenda-color :muted)
-            :role 'button :tab-index 0 :pointer (when on-action 'hand)
-            :hover-style (when on-action (etaf-agenda-views--hover-text :accent))
-            :on-press on-action
-         (text (expr action-label)))))))
-
-;;; ---------------------------------------------------------------------------
-;;; Inline capture & inline edit rows
-;;; ---------------------------------------------------------------------------
-
-(etaf-define-component etaf-agenda-capture-row (&key model placeholder on-submit on-cancel)
-  "Render an aligned in-place capture input row inside Col 0..W."
-  :render
-  (etaf-view
-   (flex :flex-direction 'row :align-items 'center
-         :width 'stretch :height '(lh 1)
-         :padding etaf-agenda-views--row-pad
-         :border-bottom (etaf-agenda-views--border :accent)
-     (box :width '(ch 1) :flex-shrink 0 "")
-     (box :width '(ch 2) :flex-shrink 0 :color (etaf-agenda-color :accent)
-          :font-weight 'bold
-       (text "+"))
-     (box :width '(ch 1) :flex-shrink 0 "")
-     (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-       (etaf-text-input :bind (plist-get model :draft)
-                        :label "新建条目"
-                        :hide-label t
-                        :variant 'plain
-                        :width 'stretch
-                        :placeholder (or placeholder "记一条：明天 15:00 评审 !1 #标签 @工作 +项目 ~30m")
-                        :ref 'etaf-agenda-draft
-                        :on-submit on-submit
-                        :on-cancel on-cancel)))))
-
-(etaf-define-component etaf-agenda-entry-row
-    (&key model row plan show-context on-select on-toggle on-open
-          on-edit-submit on-edit-cancel)
-  "Render one entry row on a strict 2-axis grid so every title aligns cleanly.
-Col 0..1: flush selection bar on `:select' bg; Col 2..3: uniform 2ch icon
-directly beneath the section title; Col 4: 1ch gap; Col 5+: aligned title."
-  :render
-  (let* ((id (plist-get row :id))
-         (selected (equal (plist-get plan :selected) id))
-         (editing (and (equal (plist-get plan :editing) id)
-                       (not (equal (plist-get plan :inspector-id) id))))
-         (done (plist-get row :done))
-         (kind (plist-get row :kind))
-         (section (plist-get row :section))
-         (prio (plist-get row :priority))
-         (st-badge (plist-get row :status-badge))
-         (status (plist-get row :status))
-         (raw-time (plist-get row :time-label))
-         (trailing-time (when raw-time
-                          (let ((sched (plist-get row :scheduled))
-                                (day (plist-get plan :day)))
-                            (if (and sched day (not (equal sched day)))
-                                (format "%s %s" (etaf-agenda--short-date-label sched)
-                                        (substring raw-time 0 (min 5 (length raw-time))))
-                              raw-time))))
-         (meta (or (plist-get row :meta) ""))
-         (is-event (equal kind "event"))
-         (is-note (member kind '("note" "question")))
-         (layout (plist-get plan :layout))
-         (tier (plist-get layout :tier))
-         (narrow (eq tier 'narrow))
-         (inner-cols (plist-get layout :inner-cols))
-         (show-ctx-col (and show-context
-                            (eq (plist-get plan :area) 'all)
-                            (>= inner-cols 76)))
-         (show-status-col (not narrow))
-         (raw-ctx (or (plist-get row :project-name)
-                      (plist-get row :area-name)
-                      "收件箱"))
-         ;; Unified Time/Meta cell (<= 11ch, right-aligned in its own fixed rail)
-         (time-cell (cond
-                     ((and trailing-time (not done)) trailing-time)
-                     ((not (string-empty-p meta)) meta)
-                     (t "")))
-         (time-color (cond
-                      ((and trailing-time (not done)) (etaf-agenda-color :info))
-                      (done (etaf-agenda-color :ok))
-                      ((eq section 'overdue) (etaf-agenda-color :danger))
-                      ((string-match-p "今天截止\\|过期" meta) (etaf-agenda-color :warning))
-                      (t (etaf-agenda-color :muted))))
-         (show-trail (not (and is-note (null prio) (null st-badge)
-                               (string-empty-p time-cell))))
-         (mark (plist-get row :mark))
-         (mark-color (cond
-                      (done (etaf-agenda-color :ok))
-                      ((eq section 'overdue) (etaf-agenda-color :danger))
-                      ((eq section 'migrated) (etaf-agenda-color :warning))
-                      (is-event (etaf-agenda-color :info))
-                      ((equal kind "question") (etaf-agenda-color :warning))
-                      ((equal kind "note") (etaf-agenda-color :muted))
-                      (selected (etaf-agenda-color :accent))
-                      (t (etaf-agenda-color :muted))))
-         ;; Fixed tabular right-rail width so every P1/P2, Status, Time and
-         ;; Project/Area column stays locked on razor-straight vertical axes.
-         (trail-cols (if (not show-trail)
-                         0
-                       (+ 1
-                          (if show-status-col 7 0) ;; 6ch pill + 1ch gap
-                          5                         ;; 4ch prio + 1ch gap
-                          11                        ;; 11ch time/meta column
-                          (if show-ctx-col 15 0)))) ;; 2ch gap + 13ch context
-         (title-budget (max 12 (- inner-cols 7 trail-cols)))
-         (row-ref (intern (concat "agenda-row-" id)))
-         (item-actions
-          (list
-           (list (if done "撤销" "完成")
-                 (lambda () (when on-toggle (funcall on-toggle id))))
-           (list "详情"
-                 (lambda () (when on-open (funcall on-open id))))
-           (list "编辑"
-                 (lambda ()
-                   (when on-select (funcall on-select id))
-                   (etaf-agenda-begin-edit model id)))
-           (list "迁移"
-                 (lambda ()
-                   (etaf-agenda-migrate-entry model id)))
-           (list "删除"
-                 (lambda ()
-                   (etaf-agenda-delete-entry model id))
-                 :danger t))))
-    (etaf-view
-     (column :width 'stretch :item-gap '(lh 0)
-       (flex :flex-direction 'row :align-items 'center
-             :width 'stretch :height '(lh 1)
-             :padding '((lh 0) (ch 1) (lh 0) (ch 0))
-             :background-color (when selected (etaf-agenda-color :select))
-             :role 'button :tab-index 0 :pointer (unless editing 'hand)
-             :ref row-ref
-             :number-item t
-             :item-actions item-actions
-             :on-press (lambda ()
-                         (if selected
-                             (when on-open (funcall on-open id))
-                           (when on-select (funcall on-select id))))
-         ;; Col 0: flush selection bar `▎' (exact same X as page/section titles!)
-         ;; `▎' occupies only the leftmost ~25% of 1ch, leaving clean breathing space.
-         (box :width '(ch 1) :flex-shrink 0 :height '(lh 1)
-              :color (etaf-agenda-color :accent)
-           (text (expr (if selected "▎" ""))))
-         ;; Col 1..2: constant 2ch `1'..`9' number gutter (`▸' when Layer 3 is open)
-         (etaf-number-gutter :ref row-ref :width 2)
-       ;; Col 1..2: flush-left uniform 2ch icon slot (zero drift across icon types).
-       ;; Pass :min-width 1 to `etaf-ui-icon' so SVG icons share the exact same
-       ;; flush-left origin as `etaf-check-mark' (zero horizontal drift).
-       (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
-            :tab-index -1
-            :color mark-color
-            :pointer (when (eq (car mark) 'box) 'hand)
-            :help-echo (when (eq (car mark) 'box)
-                         (if done "撤销完成（x）" "标记完成（x）"))
-            :on-press (when (eq (car mark) 'box)
-                        (lambda () (when on-toggle (funcall on-toggle id))))
-         (expr
-          (cond
-           ((eq (car mark) 'box)
-            (etaf-view (etaf-check-mark :state (intern (cdr mark))
-                                        :color mark-color)))
-           (is-event
-            (etaf-view (etaf-ui-icon :name 'clock :set 'svg :size 0.94
-                                     :min-width 1 :color mark-color)))
-           ((equal kind "note")
-            (etaf-view (etaf-ui-icon :name 'minus :set 'svg :size 0.86
-                                     :min-width 1 :color mark-color)))
-           (t
-            (etaf-view (box :width '(ch 2) :text-align 'center
-                         (text (expr (cdr mark)))))))))
-       ;; Col 4: exact 1ch gap
-       (box :width '(ch 1) :flex-shrink 0 "")
-       ;; Col 5+: Title OR inline editor (100% straight vertical axis!)
-       ;; Scope hover to the homogeneous title box so native `mouse-face'
-       ;; preserves the title's own ink (e.g. :dim on done items) and never
-       ;; overwrites checkboxes, SVG icons, priority/status pills or dates.
+         (text (expr prefix-str)))
        (expr
         (if editing
             (etaf-view
              (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 8) :height '(lh 1)
                (etaf-text-input :bind (plist-get model :edit-draft)
-                                :label "编辑标题"
+                                :label (etaf-agenda-tr "Edit title")
                                 :hide-label t
                                 :variant 'plain
                                 :width 'stretch
                                 :ref 'etaf-agenda-edit
                                 :on-submit on-edit-submit
-                                :on-cancel on-edit-cancel)))
+                                :on-cancel on-edit-cancel
+                                :on-blur on-edit-cancel)))
           (etaf-view
            (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                 :height '(lh 1) :wrap-mode 'none :overflow 'hidden
-                :font-weight (if selected 'bold 'normal)
-                :color (cond (done (etaf-agenda-color :dim))
-                             (is-note (etaf-agenda-color :muted))
-                             (t (etaf-agenda-color :ink)))
-                :hover-style (unless selected (etaf-agenda-views--hover-text :accent))
-             (text (expr (etaf-agenda-clip-text (plist-get row :title) title-budget)))))))
-       ;; Fixed-width tabular right columns: [Status 6ch] [Prio 4ch] [Time/Meta 11ch] [Context 13ch]
-       (expr
-        (when (and (not editing) show-trail)
-          (let ((trim-col (if selected (etaf-agenda-color :select) (etaf-agenda-color :bg))))
-            (list
-             (etaf-view
-              (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-                    :padding '((lh 0) (ch 0) (lh 0) (ch 1))
-                ;; Col A: Status pill (6ch fixed)
-                (expr
-                 (when show-status-col
-                   (list
-                    (if st-badge
-                        (etaf-view
-                         (box :width '(ch 6) :flex-shrink 0 :height '(lh 1)
-                           (etaf-agenda-pill
-                            :text st-badge
-                            :trim trim-col
-                            :fg (etaf-agenda-color (if (equal status "doing") :info :warning))
-                            :bg (etaf-agenda-color (if (equal status "doing") :info-soft :warning-soft)))))
-                      (etaf-view (box :width '(ch 6) :flex-shrink 0 :height '(lh 1) "")))
-                    (etaf-view (box :width '(ch 1) :flex-shrink 0 "")))))
-                ;; Col B: Priority pill (4ch fixed)
-                (expr
-                 (if (and prio (not done))
-                     (etaf-view
-                      (box :width '(ch 4) :flex-shrink 0 :height '(lh 1)
-                        (etaf-agenda-pill
-                         :text (format "P%d" prio)
-                         :bold t
-                         :trim trim-col
-                         :fg (etaf-agenda-color (pcase prio (1 :danger) (2 :warning) (_ :muted)))
-                         :bg (etaf-agenda-color (pcase prio (1 :danger-soft) (2 :warning-soft) (_ :surface2))))))
-                   (etaf-view (box :width '(ch 4) :flex-shrink 0 :height '(lh 1) ""))))
-                (box :width '(ch 1) :flex-shrink 0 "")
-                ;; Col C: Time / Due / Estimate / Done (11ch fixed, right-aligned)
-                (box :width '(ch 11) :flex-shrink 0 :height '(lh 1)
-                     :text-align 'right :overflow 'hidden :wrap-mode 'none
-                     :color time-color
-                  (text (expr (etaf-agenda-clip-text time-cell 11))))
-                ;; Col D: Project / Area context (13ch fixed, right-aligned flush to W - 1ch)
-                (expr
-                 (when show-ctx-col
-                   (list
-                    (etaf-view (box :width '(ch 2) :flex-shrink 0 ""))
-                    (etaf-view
-                     (box :width '(ch 13) :flex-shrink 0 :height '(lh 1)
-                          :text-align 'right :overflow 'hidden :wrap-mode 'none
-                          :color (etaf-agenda-color :dim)
-                       (text (expr (etaf-agenda-clip-text raw-ctx 13)))))))))))))))
-       (etaf-action-strip :ref row-ref)))))
-
-;;; ---------------------------------------------------------------------------
-;;; 1. Today Page
-;;; ---------------------------------------------------------------------------
+                :color (if sel (etaf-agenda-color :ink) (etaf-agenda-color :muted))
+                :hover-style (unless sel (etaf-agenda-views--hover-text :accent))
+             (text (expr (etaf-agenda-clip-text (plist-get row :title) budget)))))))
+       (box :if (not editing) :flex-shrink 0 :padding '((lh 0) (ch 0) (lh 0) (ch 2))
+            :color (etaf-agenda-color :dim)
+         (text (expr meta)))))))
 
 (etaf-define-component etaf-agenda-today-page
-    (&key model plan on-select on-toggle on-open on-prev-day on-next-day on-today
-          on-migrate-overdue on-clear-area on-draft-submit on-draft-cancel
-          on-edit-submit on-edit-cancel)
-  "Render the Today page: clean day banner and flow sections."
+    (&key model draft-actions on-expand-group
+          on-select on-toggle on-toggle-habit on-open on-prev-day on-next-day on-today
+          on-migrate-overdue on-clear-area on-rename-area on-view-list
+          on-draft-submit on-draft-cancel on-edit-submit on-edit-cancel)
+  "Render the calm borderless Today page with inline habit check-ins."
   :render
-  (let* ((counts (plist-get plan :counts))
+  (let* ((plan (etaf-agenda-plan model t))
+         (expanded (plist-get plan :expanded-groups))
+         (counts (plist-get plan :counts))
          (open-n (plist-get counts :open))
          (done-n (plist-get counts :done))
          (total-n (+ open-n done-n))
          (ratio (if (zerop total-n) 0.0 (/ (float done-n) total-n)))
-         (is-today (equal (plist-get plan :day) (etaf-agenda--today)))
-         (narrow (eq (plist-get (plist-get plan :layout) :tier) 'narrow))
-         (short-p (plist-get (plist-get plan :layout) :short))
-         (inner-cols (plist-get (plist-get plan :layout) :inner-cols))
+         (day (plist-get plan :day))
+         (is-today (equal day (etaf-agenda--today)))
+         (layout (plist-get plan :layout))
+         (narrow (eq (plist-get layout :tier) 'narrow))
+         (short-p (plist-get layout :short))
+         (inner-cols (plist-get layout :inner-cols))
          (area (plist-get plan :area))
+         (habits (plist-get plan :habits))
+         (hstats (plist-get plan :habit-stats))
          (drafting (plist-get plan :drafting))
+         (draft-today (and drafting
+                           (memq (plist-get drafting :target) '(tasks events notes))))
          (sections (seq-filter
                     (lambda (sec)
                       (or (not (plist-get sec :hide-when-empty))
-                          (plist-get sec :rows)
-                          (and drafting (eq (plist-get drafting :target)
-                                            (plist-get sec :id)))))
+                          (plist-get sec :rows)))
                     (plist-get plan :day-sections))))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
-       ;; Day banner flush at Col 0 (exact same left edge as hairline, headers & `▎')
+       ;; Day banner with inline [t] badge and borderless quiet stepper
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1)
-             :padding '((lh 0) (ch 1) (lh 0) (ch 0))
              :gap '((lh 0) (ch 1))
+         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (plist-get plan :day-label))))
          (box :flex-shrink 0 :color (etaf-agenda-color :muted)
-           (text (expr (format "%s · 第 %d 周"
-                               (plist-get plan :weekday-label)
-                               (plist-get plan :week)))))
+           (text (expr (etaf-agenda-tr "%s · Week %d"
+                                       (plist-get plan :weekday-label)
+                                       (plist-get plan :week)))))
          (expr
-          (when (not (eq area 'all))
-            (etaf-view
-             (box :flex-shrink 0 :height '(lh 1)
-                  :role 'button :tab-index 0
-                  :padding '((lh 0) (ch 1))
-                  :background-color (etaf-agenda-color :accent-soft)
-                  :color (etaf-agenda-color :accent)
-                  :pointer 'hand
-                  :on-press on-clear-area
-               (text (expr (format "%s ×" (plist-get plan :area-label))))))))
+          (when (and area (not (eq area 'all)))
+            (list
+             (etaf-view
+              (box :flex-shrink 0 :height '(lh 1)
+                   :role 'button :tab-index 0
+                   :padding '((lh 0) (ch 1))
+                   :background-color (etaf-agenda-color :accent-soft)
+                   :color (etaf-agenda-color :accent)
+                   :pointer 'hand
+                   :on-press on-clear-area
+                (text (expr (format "%s ×" (plist-get plan :area-label))))))
+             (when (stringp area)
+               (etaf-view
+                (box :flex-shrink 0 :height '(lh 1)
+                     :color (etaf-agenda-color :dim)
+                     :hover-style (etaf-agenda-views--hover-text :accent)
+                     :role 'button :tab-index 0 :pointer 'hand
+                     :on-press (lambda () (when on-rename-area (funcall on-rename-area area)))
+                  (text (expr (etaf-agenda-tr "Rename")))))))))
          (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
-         ;; Progress bar & count sit to the left of the right-anchored stepper so
-         ;; changing digit widths (0/4 vs 12/20) never shift the ‹ / 今天 / › buttons.
          (expr
           (if (not narrow)
               (etaf-view
                (flex :flex-direction 'row :align-items 'center :flex-shrink 0
                      :gap '((lh 0) (ch 1))
-                 (etaf-agenda-hbar :ratio ratio :width 10
+                 (etaf-agenda-hbar :ratio ratio :width 8
                                    :color (etaf-agenda-color :ok))
                  (box :flex-shrink 0 :color (etaf-agenda-color :muted)
                    (text (expr (format "%d/%d" done-n total-n))))))
             (etaf-view
              (box :flex-shrink 0 :color (etaf-agenda-color :muted)
                (text (expr (format "%d/%d" done-n total-n)))))))
-         ;; Right-anchored compact date stepper
+         ;; Quiet borderless date stepper
          (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-               :border (unless narrow (etaf-agenda-views--border :line))
            (box :padding '((lh 0) (ch 1)) :color (etaf-agenda-color :muted)
                 :role 'button :tab-index 0 :pointer 'hand
                 :hover-style (etaf-agenda-views--hover)
@@ -514,19 +192,55 @@ directly beneath the section title; Col 4: 1ch gap; Col 5+: aligned title."
              (text "‹"))
            (box :padding '((lh 0) (ch 1))
                 :color (if is-today (etaf-agenda-color :dim) (etaf-agenda-color :ink))
-                :border-left (unless narrow (etaf-agenda-views--border :line-soft))
-                :border-right (unless narrow (etaf-agenda-views--border :line-soft))
                 :role 'button :tab-index (unless is-today 0)
                 :pointer (unless is-today 'hand)
                 :hover-style (unless is-today (etaf-agenda-views--hover))
                 :on-press (unless is-today on-today)
-             (text "今天"))
+             (text (expr (etaf-agenda-tr "Today"))))
            (box :padding '((lh 0) (ch 1)) :color (etaf-agenda-color :muted)
                 :role 'button :tab-index 0 :pointer 'hand
                 :hover-style (etaf-agenda-views--hover)
                 :on-press on-next-day
              (text "›"))))
-       (etaf-agenda-hrule :color :line)
+       (box :height '(lh 1))
+       ;; Cross-date search hits banner when searching on Today
+       (expr
+        (when-let* ((hits (plist-get plan :cross-date-hits))
+                    (total-hits (or (plist-get hits :total) 0))
+                    (other-hits (or (plist-get hits :other-days) 0)))
+          (when (> other-hits 0)
+            (etaf-view
+             (column :width 'stretch :item-gap '(lh 0)
+               (flex :flex-direction 'row :align-items 'center
+                     :width 'stretch :height '(lh 1)
+                     :padding '((lh 0) (ch 1))
+                     :background-color (etaf-agenda-color :accent-soft)
+                     :role 'button :tab-index 0 :pointer 'hand
+                     :on-press on-view-list
+                 (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                      :color (etaf-agenda-color :accent)
+                   (text (expr (etaf-agenda-tr
+                                "Cross-date search \"%s\" matched %d (%d on other dates)"
+                                (plist-get plan :query) total-hits other-hits))))
+                 (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :accent)
+                   (text (expr (etaf-agenda-tr "View all ›")))))
+               (box :height '(lh 1)))))))
+       ;; Top-anchored in-place capture row with live natural-language preview
+       (expr
+        (when draft-today
+          (etaf-view
+           (column :width 'stretch :item-gap '(lh 0)
+             (etaf-agenda-capture-row
+              :model model
+              :day day
+              :draft-actions draft-actions
+              :placeholder (pcase (plist-get drafting :target)
+                             ('events (etaf-agenda-tr "Add event: 15:00-16:00 Design review +project"))
+                             ('notes (etaf-agenda-tr "Jot a note, or prefix `? ' for a question..."))
+                             (_ (etaf-agenda-tr "Add task: type title, @area +project #tag or pick chips below")))
+              :on-submit on-draft-submit
+              :on-cancel on-draft-cancel)
+             (box :height '(lh 1))))))
        ;; Sections in natural flow rhythm
        (expr
         (apply
@@ -534,55 +248,24 @@ directly beneath the section title; Col 4: 1ch gap; Col 5+: aligned title."
          (cl-mapcar
           (lambda (sec idx)
             (let* ((sid (plist-get sec :id))
-                   (rows (plist-get sec :rows))
-                   (show-draft (and drafting (eq (plist-get drafting :target) sid))))
-              (if (and (eq sid 'migrated) rows (not show-draft))
-                  ;; Quiet bottom migrated strip aligned inside Col 0..W
+                   (rows (plist-get sec :rows)))
+              (if (and (eq sid 'migrated) rows)
                   (append
-                   (list (etaf-view (etaf-agenda-hrule :color :line-soft)))
+                   (list (etaf-view (box :height '(lh 1))))
                    (cl-mapcar
                     (lambda (row ridx)
-                      (let* ((rid (plist-get row :id))
-                             (sel (equal (plist-get plan :selected) rid))
-                             (meta (or (plist-get row :meta) ""))
-                             (prefix-str (format "已迁移 %d 项" (length rows)))
-                             (budget (max 10 (- inner-cols
-                                                (if (= ridx 0) (+ (string-width prefix-str) 8) 8)
-                                                (string-width meta)))))
-                        (etaf-view
-                         (flex :flex-direction 'row :align-items 'center
-                               :width 'stretch :height '(lh 1)
-                               :padding '((lh 0) (ch 1) (lh 0) (ch 0))
-                               :background-color (when sel (etaf-agenda-color :select))
-                               :role 'button :tab-index 0 :pointer 'hand
-                               :ref (intern (concat "agenda-row-" rid))
-                               :on-press (lambda ()
-                                           (if sel
-                                               (when on-open (funcall on-open rid))
-                                             (when on-select (funcall on-select rid))))
-                           (box :width '(ch 1) :flex-shrink 0 :color (etaf-agenda-color :accent)
-                             (text (expr (if sel "▎" ""))))
-                           (box :width '(ch 2) :flex-shrink 0
-                                :color (etaf-agenda-color :warning)
-                             (text "→"))
-                           (box :width '(ch 1) :flex-shrink 0 "")
-                           (box :if (= ridx 0) :flex-shrink 0
-                                :padding '((lh 0) (ch 2) (lh 0) (ch 0))
-                                :color (etaf-agenda-color :muted)
-                             (text (expr prefix-str)))
-                           (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                                :height '(lh 1) :wrap-mode 'none :overflow 'hidden
-                                :color (if sel (etaf-agenda-color :ink) (etaf-agenda-color :muted))
-                                :hover-style (unless sel (etaf-agenda-views--hover-text :accent))
-                             (text (expr (etaf-agenda-clip-text (plist-get row :title) budget))))
-                           (box :flex-shrink 0 :padding '((lh 0) (ch 0) (lh 0) (ch 2))
-                                :color (etaf-agenda-color :dim)
-                             (text (expr meta)))))))
+                      (etaf-view
+                       (etaf-agenda-migrated-row
+                        :key (plist-get row :id)
+                        :model model :row row :index ridx :count (length rows)
+                        :inner-cols inner-cols
+                        :on-select on-select :on-open on-open
+                        :on-edit-submit on-edit-submit
+                        :on-edit-cancel on-edit-cancel)))
                     rows
                     (number-sequence 0 (1- (length rows)))))
                 (delq nil
                       (list
-                       ;; True Gestalt proximity: 2lh between sections > 1lh below header
                        (when (> idx 0)
                          (etaf-view (box :height (if short-p '(lh 1) '(lh 2)))))
                        (etaf-view
@@ -592,57 +275,97 @@ directly beneath the section title; Col 4: 1ch gap; Col 5+: aligned title."
                          :accent (plist-get sec :accent)
                          :hint (when (and (eq sid 'overdue) rows) (plist-get sec :hint))
                          :on-hint (when (eq sid 'overdue) on-migrate-overdue)))
-                       (when (and (not short-p) (or rows show-draft (plist-get sec :empty)))
+                       (when (and (not short-p) (or rows (plist-get sec :empty)))
                          (etaf-view (box :height '(lh 1))))
-                       (when show-draft
-                         (etaf-view
-                          (etaf-agenda-capture-row
-                           :model model
-                           :placeholder (pcase sid
-                                          ('events "记一场日程：15:00-16:00 评审 +项目")
-                                          ('notes "记一笔想法或 ? 记一个问题…")
-                                          (_ "记一条待办：明天 15:00 评审 !1 #标签 @工作 +项目 ~30m"))
-                           :on-submit on-draft-submit
-                           :on-cancel on-draft-cancel)))
                        (if rows
-                           (etaf-view
-                            (column :width 'stretch :item-gap '(lh 0)
-                              (expr
-                               (mapcar
-                                (lambda (row)
-                                  (etaf-view
-                                   (etaf-agenda-entry-row
-                                    :model model :row row :plan plan
-                                    :show-context t
-                                    :on-select on-select
-                                    :on-toggle on-toggle
-                                    :on-open on-open
-                                    :on-edit-submit on-edit-submit
-                                    :on-edit-cancel on-edit-cancel)))
-                                rows))))
-                         (when (and (not show-draft) (plist-get sec :empty))
+                           (let* ((cap (etaf-agenda-group-limit
+                                        expanded sid (eq sid 'migrated)
+                                        (plist-get plan :group-caps)))
+                                  (shown (seq-take rows cap))
+                                  (hidden (- (length rows) (length shown))))
+                             (etaf-view
+                              (column :width 'stretch :item-gap '(lh 0)
+                                (expr
+                                 (mapcar
+                                  (lambda (row)
+                                    (etaf-view
+                                     (etaf-agenda-entry-row
+                                      :key (plist-get row :id)
+                                      :model model :row row
+                                      :layout layout :area area :day day
+                                      :show-context t
+                                      :on-select on-select
+                                      :on-toggle on-toggle
+                                      :on-open on-open
+                                      :on-edit-submit on-edit-submit
+                                      :on-edit-cancel on-edit-cancel)))
+                                  shown))
+                                (etaf-agenda-expand-row
+                                 :if (> hidden 0)
+                                 :group-key sid
+                                 :hidden hidden
+                                 :total (length rows)
+                                 :on-expand on-expand-group))))
+                         (when (plist-get sec :empty)
                            (etaf-view
                             (box :padding '((lh 0) (ch 1)) :height '(lh 1)
                                  :color (etaf-agenda-color :dim)
                               (text (expr (plist-get sec :empty))))))))))))
           sections
-          (number-sequence 0 (1- (length sections))))))))))
+          (number-sequence 0 (1- (length sections))))))
+       ;; Inline Today Habits check-in section (replaces cluttered permanent 3rd column)
+       (expr
+        (when habits
+          (etaf-view
+           (column :width 'stretch :item-gap '(lh 0)
+             (box :height (if short-p '(lh 1) '(lh 2)))
+             (etaf-agenda-section-head
+              :title (etaf-agenda-tr "Today's Habits")
+              :badge-text (etaf-agenda-tr "%d/%d checked in"
+                                          (or (plist-get hstats :today-done) 0)
+                                          (or (plist-get hstats :total) 0))
+              :accent :ok)
+             (box :if (not short-p) :height '(lh 1))
+             (expr
+              (mapcar
+               (lambda (h)
+                 (let ((hid (plist-get h :id))
+                       (tdone (plist-get h :today-done)))
+                   (etaf-view
+                    (flex :flex-direction 'row :align-items 'center
+                          :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+                          :padding etaf-agenda-views--row-pad
+                          :role 'button :tab-index 0 :pointer 'hand
+                          :on-press (lambda ()
+                                      (when on-toggle-habit
+                                        (funcall on-toggle-habit hid day)))
+                      (box :width '(ch 2) :flex-shrink 0 "")
+                      (box :width '(ch 2) :flex-shrink 0
+                        (etaf-check-mark :state (if tdone 'done 'empty)
+                                         :color (if tdone
+                                                    (etaf-agenda-color :ok)
+                                                  (etaf-agenda-color :accent))))
+                      (box :width '(ch 1) :flex-shrink 0 "")
+                      (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                           :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+                           :color (if tdone (etaf-agenda-color :dim) (etaf-agenda-color :ink))
+                           :hover-style (etaf-agenda-views--hover-text :accent)
+                        (text (expr (plist-get h :title))))
+                      (box :flex-shrink 0 :color (if tdone (etaf-agenda-color :ok)
+                                                   (etaf-agenda-color :muted))
+                        (text (expr (format "%d/%d"
+                                            (plist-get h :measured)
+                                            (plist-get h :target)))))))))
+               habits))))))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; 2. Calendar Page (Month + Week view, accurate 7-column budget)
+;;; 2. Calendar Page (Year, Month and 7-Column Week Grid)
 ;;; ---------------------------------------------------------------------------
-
-(defconst etaf-agenda-views--weekdays ["一" "二" "三" "四" "五" "六" "日"]
-  "Monday-first weekday labels.")
 
 (etaf-define-component etaf-agenda-calendar-cell
     (&key cell plan cell-cols week-lines first-col last-col last-row
           sel-row sel-col row-idx col-idx on-pick)
-  "Render one equal-width day cell of the month grid with zero-jitter borders.
-All 4 edges of the selected cell light up in `:accent' solely by swapping the
-colours of pre-allocated shared 1px grid borders (top owned by the row above,
-left owned by the column to the left or col 0's own left edge) with zero
-horizontal or vertical text jitter."
+  "Render one equal-width day cell of the month grid with zero-jitter borders."
   :render
   (let* ((cell-day (plist-get cell :day))
          (selected (equal cell-day (plist-get plan :day)))
@@ -700,7 +423,7 @@ horizontal or vertical text jitter."
                 :padding '((lh 0) (ch 0) (lh 0) (ch 1))
                 :font-weight 'bold
                 :color (etaf-agenda-color :accent)
-             (text "今"))
+             (text (expr (etaf-agenda-tr "Now"))))
            (box :flex-grow 1 :flex-basis '(px 0) "")
            (box :if (> extra 0) :flex-shrink 0
                 :color (if selected (etaf-agenda-color :accent) (etaf-agenda-color :muted))
@@ -733,9 +456,7 @@ horizontal or vertical text jitter."
 
 (etaf-define-component etaf-agenda-week-column
     (&key wd wd-short plan cell-cols body-lines col-idx sel-col on-pick)
-  "Render one full-height equal-width day column in the 7-column Week Grid.
-All 4 edges of the selected column light up in `:accent' solely by swapping
-colours on pre-allocated shared 1px column borders with zero text jitter."
+  "Render one full-height equal-width day column in the 7-column Week Grid."
   :render
   (let* ((cell-day (plist-get wd :day))
          (selected (equal cell-day (plist-get plan :day)))
@@ -749,8 +470,6 @@ colours on pre-allocated shared 1px column borders with zero text jitter."
          (card-bg (if selected (etaf-agenda-color :surface2) (etaf-agenda-color :info-soft)))
          (trim (list '(px 1) 'solid col-bg))
          (has-div (and (> ev-n 0) (> tk-n 0)))
-         ;; Use rich 2-line event cards whenever room permits; fall back to
-         ;; 1-line event strips on very short or meeting-heavy columns.
          (card-h (if (and (>= body-lines 10)
                           (or (<= (+ (* 2 ev-n) (if has-div 1 0) tk-n) body-lines)
                               (<= (* 2 ev-n) (max 4 (- body-lines 4)))))
@@ -788,7 +507,6 @@ colours on pre-allocated shared 1px column borders with zero text jitter."
            :border-right b-right
            :role 'button :tab-index 0 :pointer nil
            :on-press (lambda () (when on-pick (funcall on-pick cell-day)))
-       ;; Row 0: Weekday + Day number + optional 今 + total count
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :padding '((lh 0) (ch 1))
              :border-bottom (etaf-agenda-views--border (if selected :accent :line))
@@ -803,25 +521,23 @@ colours on pre-allocated shared 1px column borders with zero text jitter."
                          (etaf-agenda-color :accent)
                        (etaf-agenda-color :ink))
            (text (expr (number-to-string (% cell-day 100)))))
-         (box :if (and is-today (>= cell-cols 12)) :flex-shrink 0
+         (box :if (and is-today (>= cell-cols 13)) :flex-shrink 0
               :padding '((lh 0) (ch 0) (lh 0) (ch 1))
               :font-weight 'bold :color (etaf-agenda-color :accent)
-           (text "今"))
+           (text (expr (etaf-agenda-tr "Now"))))
          (box :flex-grow 1 :flex-basis '(px 0) "")
          (box :if (and (> total 0) (>= cell-cols 9)) :flex-shrink 0
               :color (if selected (etaf-agenda-color :accent) (etaf-agenda-color :dim))
            (text (expr (number-to-string total)))))
-       ;; Body: Events block + subtle divider + Tasks list
        (column :width 'stretch :height (list 'lh body-lines)
                :item-gap '(lh 0) :padding '((lh 0) (ch 1)) :overflow 'hidden
-         ;; Timed event cards
          (expr
           (mapcar
            (lambda (row)
              (let* ((tlabel (plist-get row :time-label))
                     (tshort (if (and tlabel (>= (length tlabel) 5))
                                 (substring tlabel 0 5)
-                              "全天"))
+                              (etaf-agenda-tr "All day")))
                     (title (or (plist-get row :title) "")))
                (if (= card-h 2)
                    (etaf-view
@@ -855,11 +571,9 @@ colours on pre-allocated shared 1px column borders with zero text jitter."
                       (text (expr (etaf-agenda-clip-text
                                    (format "%s %s" tshort title) card-budget)))))))))
            ev-show))
-         ;; Thin hairline separating events from tasks
          (expr
           (when show-div
             (list (etaf-view (etaf-agenda-hrule :color :line-soft)))))
-         ;; Tasks
          (expr
           (mapcar
            (lambda (row)
@@ -879,17 +593,13 @@ colours on pre-allocated shared 1px column borders with zero text jitter."
                     (text (expr (etaf-agenda-clip-text
                                  (or (plist-get row :title) "") text-budget))))))))
            tk-show))
-         ;; Overflow count when column exceeds viewport height
          (box :if (> hidden 0) :height '(lh 1) :wrap-mode 'none :overflow 'hidden
               :color (etaf-agenda-color :accent)
-           (text (expr (format "+%d 项" hidden)))))))))
+           (text (expr (etaf-agenda-tr "+%d more" hidden)))))))))
 
 (etaf-define-component etaf-agenda-year-month-card
     (&key month-data plan card-pad-v card-hrule card-inner-cols on-pick on-zoom-month)
-  "Render one floating borderless mini-month card in the 12-month Year Grid.
-Uses invariant card geometry (zero jitter): selected month gets a softly
-rounded `:surface' fill and `:accent' title rule, current month shows a padded
-`今' badge, and day cells align right across 7 `space-between' tabular columns."
+  "Render one floating mini-month card in the 12-month Year Grid."
   :render
   (let* ((m (plist-get month-data :month))
          (ym (plist-get month-data :ym))
@@ -920,45 +630,40 @@ rounded `:surface' fill and `:accent' title rule, current month shows a padded
                      (list 'px (+ (* 2 char-px) (* 2 pill-pad-px)))
                    '(ch 2)))
          (cell-pad (list '(lh 0) (list 'px pill-pad-px)))
-         (badge-pad (if gui-p '((lh 0) (px 4)) '((lh 0) (ch 0))))
+         (month-title (etaf-agenda-i18n-month-short m))
          (idle-fg (if dark-p (etaf-agenda-color :dim) (etaf-agenda-color :muted))))
     (etaf-view
      (column :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 16)
              :height (list 'lh card-lines) :item-gap '(lh 0)
              :padding (list (list 'lh pad-v) '(ch 1))
-             :border (etaf-agenda-views--border (if sel-month :accent :bg))
-             :border-radius (when gui-p '(px 5))
+             :border-radius (when (and gui-p sel-month) '(px 5))
              :box-sizing 'border-box
              :background-color (when sel-month (etaf-agenda-color :surface))
-       ;; Row 0: Month title (click zooms into Month view), padded 今 badge & count
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-             :border-bottom (unless use-hrule
-                              (etaf-agenda-views--border (if sel-month :accent :line-soft)))
          (box :flex-shrink 0 :font-weight 'bold
               :color (if (or sel-month curr-month)
                          (etaf-agenda-color :accent)
                        (etaf-agenda-color :ink))
               :role 'button :tab-index 0 :pointer 'hand
-              :help-echo (format "进入 %d 月月视图" m)
+              :help-echo (etaf-agenda-tr "Open %s month view" month-title)
               :hover-style (unless (or sel-month curr-month)
                              (etaf-agenda-views--hover-text :accent))
               :on-press (lambda () (when on-zoom-month (funcall on-zoom-month first-day)))
-           (text (expr (format "%d 月" m))))
+           (text (expr month-title)))
          (box :if curr-month :flex-shrink 0 :height '(lh 1)
-              :padding badge-pad
-              :background-color (etaf-agenda-color :accent-soft)
-              :color (etaf-agenda-color :accent) :font-weight 'bold
-              :border-top pill-trim :border-bottom pill-trim
-           (text "今"))
+              :color (etaf-agenda-color :accent)
+           (text (expr (if (>= inner-cols 20)
+                           (etaf-agenda-tr "· Current")
+                         "•"))))
          (box :flex-grow 1 :flex-basis '(px 0) "")
          (box :if (> m-count 0) :flex-shrink 0
               :color (if sel-month (etaf-agenda-color :accent) (etaf-agenda-color :muted))
-           (text (expr (format "%d 项" m-count)))))
-       ;; Optional centered horizontal hairline with natural half-line breathing room
+           (text (expr (if (>= inner-cols 20)
+                           (etaf-agenda-tr "%d items" m-count)
+                         (number-to-string m-count))))))
        (etaf-agenda-hrule :if use-hrule
                           :color (if sel-month :accent :line-soft))
-       ;; Weekday header aligned right over the 7 tabular day columns
        (flex :flex-direction 'row :justify-content 'space-between :align-items 'center
              :width 'stretch :height '(lh 1)
          (expr
@@ -967,8 +672,7 @@ rounded `:surface' fill and `:accent' title rule, current month shows a padded
                      (box :width cell-w :padding cell-pad :flex-shrink 0 :height '(lh 1)
                           :text-align 'right :color (etaf-agenda-color :dim)
                        (text (expr wl)))))
-                  (append etaf-agenda-views--weekdays nil))))
-       ;; 6 Monday-first week rows with cushioned heat tiles
+                  (etaf-agenda-i18n-grid-weekdays))))
        (expr
         (mapcar
          (lambda (wk)
@@ -986,6 +690,7 @@ rounded `:surface' fill and `:accent' title rule, current month shows a padded
                            (is-sel (equal d cur-day))
                            (is-today (plist-get cell :today))
                            (cnt (plist-get cell :count))
+                           (interactive-day (or sel-month is-today (> cnt 0)))
                            (bg (cond (is-sel (etaf-agenda-color :accent))
                                      (is-today (etaf-agenda-color :accent-soft))
                                      ((>= cnt 6) (etaf-agenda-color :warning-soft))
@@ -1005,26 +710,30 @@ rounded `:surface' fill and `:accent' title rule, current month shows a padded
                             :border-top (when bg pill-trim)
                             :border-bottom (when bg pill-trim)
                             :color fg :font-weight fw
-                            :role 'button :tab-index 0 :pointer 'hand
-                            :help-echo (format "%s · %d 项（点击查看，再点进月视图）"
-                                               (etaf-agenda--date-label d) cnt)
-                            :on-press (lambda ()
-                                        (if is-sel
-                                            (when on-zoom-month (funcall on-zoom-month d))
-                                          (when on-pick (funcall on-pick d))))
+                            :role (when interactive-day 'button)
+                            :tab-index (when interactive-day 0)
+                            :pointer (when interactive-day 'hand)
+                            :help-echo (when interactive-day
+                                         (etaf-agenda-tr
+                                          "%s · %d items (click to select, click again for month)"
+                                          (etaf-agenda--date-label d) cnt))
+                            :on-press (when interactive-day
+                                        (lambda ()
+                                          (if is-sel
+                                              (when on-zoom-month (funcall on-zoom-month d))
+                                            (when on-pick (funcall on-pick d)))))
                          (text (expr (number-to-string dom))))))))
                 wk)))))
          weeks))))))
 
 (etaf-define-component etaf-agenda-calendar-page
-    (&key model plan on-pick-day on-zoom-month on-prev-month on-next-month on-today
-          on-mode on-draft-submit on-draft-cancel)
-  "Render the Calendar page in Year, Month or 7-Column Week Grid mode.
-Anchors the mode switcher on the left and the equal-width period stepper on
-the right with the variable-width period title beside it so switching modes
-never shifts any clickable control."
+    (&key model draft-actions on-pick-day on-zoom-month on-prev-month on-next-month on-today
+          on-mode on-select on-toggle on-open on-new
+          on-draft-submit on-draft-cancel on-edit-submit on-edit-cancel)
+  "Render the Calendar page in Year, Month or 7-Column Week Grid mode."
   :render
-  (let* ((layout (plist-get plan :layout))
+  (let* ((plan (etaf-agenda-plan model t))
+         (layout (plist-get plan :layout))
          (tier (plist-get layout :tier))
          (narrow (eq tier 'narrow))
          (cell-cols (plist-get layout :cal-cell-cols))
@@ -1033,26 +742,20 @@ never shifts any clickable control."
          (mode (plist-get plan :calendar-mode))
          (year-p (eq mode 'year))
          (week-p (eq mode 'week))
+         (narrow-drawer-p (and narrow (not year-p)))
+         (day-rows (plist-get plan :day-rows))
          (weeks (plist-get plan :weeks))
          (nweeks (max 1 (length weeks)))
          (year-months (plist-get plan :year-months))
          (year-summary (plist-get plan :year-summary))
          (drafting (plist-get plan :drafting))
          (draft-cal (and drafting (eq (plist-get drafting :target) 'calendar)))
-         ;; Fill vertically down to the bottom of the stage, leaving exactly
-         ;; 1 empty row above the footer hairline (the stage's 1lh bottom pad).
-         ;; Fixed lines inside body-rows: top pad(1) + bottom pad(1) + header(1)
-         ;; + header gap(1) + weekday/column-header row(1, Month/Week only) + optional capture(2).
-         (avail-lines (- body-rows (+ 5 (if draft-cal 2 0))))
+         (avail-lines (- body-rows (+ 5 (if draft-cal 3 0) (if narrow-drawer-p 11 0))))
          (base-week-lines (max 3 (/ (max 0 avail-lines) nweeks)))
          (extra-week-lines (if (>= avail-lines (* 3 nweeks))
                                (% avail-lines nweeks)
                              0))
          (week-body-lines (max 8 avail-lines))
-         ;; Year floating grid: 4x3 (wide), 3x4 (medium), 2x6 (narrow).
-         ;; Distribute vertical breathing room across the full stage height so
-         ;; desktop frames fill cleanly without dead bottom voids while compact
-         ;; windows stay crisp and scroll smoothly.
          (year-cols (etaf-agenda-layout-year-columns
                      cal-inner-w
                      (etaf-agenda-plan-char-px plan (etaf-current-runtime))))
@@ -1061,16 +764,12 @@ never shifts any clickable control."
          (year-card-inner (max 14 (- (/ (max 32 (- cal-inner-w (* (1- year-cols) year-col-gap)))
                                         year-cols)
                                      2)))
-         ;; Stage overhead inside body-rows: stage pads(2) + header(1) + header hrule(1)
-         ;; + optional capture(2) + summary row(1) + optional summary hrule(0 or 1).
-         (yr-grid-avail (- body-rows (+ 6 (if draft-cal 2 0))))
-         (yr-tall-card (and (= year-rows 3) (>= yr-grid-avail 32)))
+         (yr-grid-avail (- body-rows (+ 7 (if draft-cal 2 0))))
+         (yr-tall-card (and (= year-rows 3) (>= yr-grid-avail 33)))
          (yr-card-pad-v (if yr-tall-card 1 0))
-         (yr-card-hrule (or yr-tall-card (>= yr-grid-avail 29) (> year-rows 3)))
-         (yr-card-lines (+ 8 (if yr-card-hrule 1 0) (if yr-tall-card 2 0)))
-         (yr-summary-hrule (cond
-                            (yr-tall-card (>= yr-grid-avail 33))
-                            (t (or yr-card-hrule (>= yr-grid-avail 27)))))
+         (yr-card-hrule nil)
+         (yr-card-lines (+ 8 (if yr-tall-card 2 0)))
+         (yr-summary-hrule nil)
          (yr-effective-avail (+ yr-grid-avail (if yr-summary-hrule 0 1)))
          (yr-slack (max 0 (- yr-effective-avail (* year-rows yr-card-lines))))
          (yr-row-gap
@@ -1089,14 +788,19 @@ never shifts any clickable control."
          (yr-total (or (plist-get year-summary :total) 0))
          (yr-active (or (plist-get year-summary :active-days) 0))
          (yr-busy-m (plist-get year-summary :busiest-month))
-         (yr-busy-c (or (plist-get year-summary :busiest-count) 0))
          (yr-summary-text
           (cond
-           ((<= yr-total 0) (format "%d 全年  暂无日程与待办" yr-num))
-           (narrow (format "%d 全年 · %d 项 · 活跃 %d 天" yr-num yr-total yr-active))
-           (t (format "%d 全年  %d 项日程与待办 · 活跃 %d 天 · 最忙 %d 月 (%d 项)"
-                      yr-num yr-total yr-active yr-busy-m yr-busy-c))))
+           ((<= yr-total 0)
+            (etaf-agenda-tr "%d Full Year  No events or tasks" yr-num))
+           ((or narrow (null yr-busy-m))
+            (etaf-agenda-tr "%d Full Year · %d items · %d active days"
+                            yr-num yr-total yr-active))
+           (t
+            (etaf-agenda-tr "%d Full Year · %d items · %d active days · Peak %s"
+                            yr-num yr-total yr-active
+                            (etaf-agenda-i18n-month-short yr-busy-m)))))
          (week-days (plist-get plan :week-days))
+         (grid-weekdays (etaf-agenda-i18n-grid-weekdays))
          (day (plist-get plan :day))
          (today (or (plist-get plan :today) (etaf-agenda--today)))
          (in-curr-period
@@ -1106,26 +810,41 @@ never shifts any clickable control."
             (_ (= (/ day 100) (/ today 100)))))
          (header-title
           (pcase mode
-            ('year (or (plist-get plan :year-label) (format "%d 年" (/ day 10000))))
-            ('week (format "%s · 第 %d 周"
-                           (plist-get plan :month-label)
-                           (plist-get plan :week)))
+            ('year (or (plist-get plan :year-label)
+                       (etaf-agenda-i18n-year-label (/ day 10000))))
+            ('week (etaf-agenda-tr "%s · Week %d"
+                                   (plist-get plan :month-label)
+                                   (plist-get plan :week)))
             (_ (plist-get plan :month-label))))
          (prev-label (if narrow "‹"
-                       (pcase mode ('year "‹ 上年") ('week "‹ 上周") (_ "‹ 上月"))))
-         (mid-label (pcase mode ('year "本年") ('week "本周") (_ "本月")))
+                       (etaf-agenda-tr
+                        (pcase mode
+                          ('year "‹ Prev Year")
+                          ('week "‹ Prev Week")
+                          (_ "‹ Prev Month")))))
+         (mid-label (etaf-agenda-tr
+                     (pcase mode
+                       ('year "This Year")
+                       ('week "This Week")
+                       (_ "This Month"))))
          (next-label (if narrow "›"
-                       (pcase mode ('year "下年 ›") ('week "下周 ›") (_ "下月 ›"))))
+                       (etaf-agenda-tr
+                        (pcase mode
+                          ('year "Next Year ›")
+                          ('week "Next Week ›")
+                          (_ "Next Month ›")))))
          (mode-options (if narrow
-                           '((year . "年") (month . "月") (week . "周"))
-                         '((year . "年视图") (month . "月视图") (week . "周视图")))))
+                           (list (cons 'year (etaf-agenda-tr "Y"))
+                                 (cons 'month (etaf-agenda-tr "M"))
+                                 (cons 'week (etaf-agenda-tr "W")))
+                         (list (cons 'year (etaf-agenda-tr "Year"))
+                               (cons 'month (etaf-agenda-tr "Month"))
+                               (cons 'week (etaf-agenda-tr "Week"))))))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
-       ;; Zero-jump Calendar header:
-       ;; Left: anchored [年视图 | 月视图 | 周视图]
-       ;; Right: variable-width period title + equal-width right-anchored stepper
        (flex :flex-direction 'row :align-items 'center
-             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
+             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0
            (etaf-agenda-segmented :value mode
                                   :options mode-options
@@ -1134,7 +853,6 @@ never shifts any clickable control."
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr header-title)))
          (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-               :border (etaf-agenda-views--border :line)
            (box :padding '((lh 0) (ch 1)) :color (etaf-agenda-color :muted)
                 :role 'button :tab-index 0 :pointer 'hand
                 :hover-style (etaf-agenda-views--hover)
@@ -1142,8 +860,6 @@ never shifts any clickable control."
              (text (expr prev-label)))
            (box :padding '((lh 0) (ch 1))
                 :color (if in-curr-period (etaf-agenda-color :dim) (etaf-agenda-color :ink))
-                :border-left (etaf-agenda-views--border :line-soft)
-                :border-right (etaf-agenda-views--border :line-soft)
                 :role 'button :tab-index (unless in-curr-period 0)
                 :pointer (unless in-curr-period 'hand)
                 :hover-style (unless in-curr-period (etaf-agenda-views--hover))
@@ -1154,23 +870,20 @@ never shifts any clickable control."
                 :hover-style (etaf-agenda-views--hover)
                 :on-press on-next-month
              (text (expr next-label)))))
-       (expr
-        (if year-p
-            (etaf-view (etaf-agenda-hrule :color :line-soft))
-          (etaf-view (box :height '(lh 1)))))
-       ;; Optional inline capture row for selected day
+       (box :height '(lh 1))
        (expr
         (when draft-cal
           (etaf-view
            (column :width 'stretch :item-gap '(lh 0)
              (etaf-agenda-capture-row
               :model model
-              :placeholder (format "记入 %s：14:00 评审 / 待办标题…"
-                                   (plist-get plan :day-label))
+              :day day
+              :draft-actions draft-actions
+              :placeholder (etaf-agenda-tr "Add on %s: 14:00 Review / task title..."
+                                           (plist-get plan :day-label))
               :on-submit on-draft-submit
               :on-cancel on-draft-cancel)
              (box :height '(lh 1))))))
-       ;; Floating Year Grid OR 7-Column Week Calendar Grid OR 7-Column Month Calendar Grid
        (expr
         (cond
          (year-p
@@ -1202,11 +915,10 @@ never shifts any clickable control."
                  (number-sequence 0 (1- year-rows)))))
              (box :if (> yr-pre-summary-gap 0)
                   :height (list 'lh yr-pre-summary-gap))
-             (etaf-agenda-hrule :if yr-summary-hrule :color :line-soft)
              (flex :flex-direction 'row :align-items 'center
                    :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
-                   :border-top (unless yr-summary-hrule
-                                 (etaf-agenda-views--border :line-soft))
+                   :padding '((lh 0) (ch 1))
+                   :background-color (etaf-agenda-color :surface)
                (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
                     :overflow 'hidden :wrap-mode 'none
                     :color (etaf-agenda-color :muted)
@@ -1223,11 +935,14 @@ never shifts any clickable control."
                                    :fg (etaf-agenda-color :warning)
                                    :bg (etaf-agenda-color :warning-soft)
                                    :bold t)
-                 (etaf-agenda-pill :text "今日"
+                 (etaf-agenda-pill :text (if (member (etaf-agenda-current-language)
+                                                     '("zh-CN" "ja"))
+                                             (etaf-agenda-tr "CalToday")
+                                           (etaf-agenda-tr "Today"))
                                    :fg (etaf-agenda-color :accent)
                                    :bg (etaf-agenda-color :accent-soft)
                                    :bold t)
-                 (etaf-agenda-pill :text "选中"
+                 (etaf-agenda-pill :text (etaf-agenda-tr "Selected")
                                    :fg (etaf-agenda-color :bg)
                                    :bg (etaf-agenda-color :accent)
                                    :bold t))))))
@@ -1244,7 +959,7 @@ never shifts any clickable control."
                    (etaf-view
                     (etaf-agenda-week-column
                      :wd wd
-                     :wd-short (aref etaf-agenda-views--weekdays cidx)
+                     :wd-short (nth cidx grid-weekdays)
                      :plan plan
                      :cell-cols cell-cols
                      :body-lines week-body-lines
@@ -1254,7 +969,6 @@ never shifts any clickable control."
                  week-days
                  (number-sequence 0 (1- (length week-days)))))))))
          (t
-          ;; Month grid with shared-edge 4-sided zero-jitter selection borders
           (let ((sel-row nil) (sel-col nil))
             (cl-loop for wk in weeks for r from 0 do
                      (cl-loop for cell in wk for c from 0 do
@@ -1262,7 +976,6 @@ never shifts any clickable control."
                                 (setq sel-row r sel-col c))))
             (etaf-view
              (column :width 'stretch :item-gap '(lh 0)
-               ;; Weekday header row (owns top outer frame & row-0 top shared edge)
                (flex :flex-direction 'row :width 'stretch :height '(lh 1)
                  (expr
                   (cl-mapcar
@@ -1282,9 +995,8 @@ never shifts any clickable control."
                                                :accent :line))
                            :font-weight 'bold :color (etaf-agenda-color :muted)
                         (text (expr wl)))))
-                   (append etaf-agenda-views--weekdays nil)
+                   grid-weekdays
                    (number-sequence 0 6))))
-               ;; Weeks
                (expr
                 (cl-mapcar
                  (lambda (week widx)
@@ -1312,107 +1024,212 @@ never shifts any clickable control."
                           week
                           (number-sequence 0 6)))))))
                  weeks
-                 (number-sequence 0 (1- nweeks))))))))))))))
+                 (number-sequence 0 (1- nweeks))))))))))
+       ;; Narrow Calendar inline Selected-Day Drawer (replaces hidden right rail)
+       (expr
+        (when narrow-drawer-p
+          (let* ((events (plist-get day-rows :events))
+                 (tasks (plist-get day-rows :tasks))
+                 (all-day-rows (append events tasks)))
+            (etaf-view
+             (column :width 'stretch :item-gap '(lh 0)
+                     :padding '((lh 1) (ch 0) (lh 0) (ch 0))
+               (column :width 'stretch :item-gap '(lh 0)
+                       :padding '((lh 0) (ch 1))
+                       :background-color (etaf-agenda-color :surface)
+                 (flex :flex-direction 'row :align-items 'center
+                       :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+                   (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
+                     (text (expr (format "%s %s"
+                                         (plist-get plan :day-label)
+                                         (plist-get plan :weekday-label)))))
+                   (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                        :overflow 'hidden :wrap-mode 'none :color (etaf-agenda-color :muted)
+                     (text (expr (etaf-agenda-tr "· %d events · %d tasks"
+                                                 (length events) (length tasks)))))
+                   (box :flex-shrink 0 :color (etaf-agenda-color :accent)
+                        :font-weight 'bold :role 'button :tab-index 0 :pointer 'hand
+                        :hover-style (etaf-agenda-views--hover-text :ink)
+                        :on-press on-new
+                     (text (expr (etaf-agenda-tr "+ Add")))))
+                 (expr
+                  (if (null all-day-rows)
+                      (list (etaf-view (box :height '(lh 1) :color (etaf-agenda-color :dim)
+                                         (text (expr (etaf-agenda-tr "Nothing scheduled on this day — press a to add"))))))
+                    (mapcar
+                     (lambda (row)
+                       (etaf-view
+                        (etaf-agenda-entry-row
+                         :key (plist-get row :id)
+                         :model model :row row :layout layout
+                         :area (plist-get plan :area) :day day
+                         :show-context nil
+                         :on-select on-select :on-toggle on-toggle :on-open on-open
+                         :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
+                     all-day-rows)))))))))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; 3. List Page
+;;; 3. List Page (keyed rows, clean overdue semantics)
 ;;; ---------------------------------------------------------------------------
 
 (etaf-define-component etaf-agenda-list-page
-    (&key model plan on-grouping on-toggle-completed on-select on-toggle on-open
+    (&key model draft-actions on-expand-group
+          on-grouping on-toggle-completed on-select on-toggle on-open
+          on-clear-area on-rename-area on-delete-area
           on-draft-submit on-draft-cancel on-edit-submit on-edit-cancel)
-  "Render the grouped List page with segmented grouping control."
+  "Render the calm borderless List page."
   :render
-  (let* ((groups (plist-get plan :list-groups))
+  (let* ((plan (etaf-agenda-plan model t))
+         (expanded (plist-get plan :expanded-groups))
+         (groups (plist-get plan :list-groups))
          (total (apply #'+ (mapcar (lambda (g) (plist-get g :count)) groups)))
          (show-done (plist-get plan :show-completed))
-         (short-p (plist-get (plist-get plan :layout) :short))
+         (layout (plist-get plan :layout))
+         (short-p (plist-get layout :short))
+         (area (plist-get plan :area))
+         (day (plist-get plan :day))
+         (grouping (plist-get plan :grouping))
          (drafting (plist-get plan :drafting)))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
        (flex :flex-direction 'row :align-items 'center
-             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
-             :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
-           (text "清单"))
+           (text (expr (etaf-agenda-tr "List"))))
+         (box :width '(ch 1) :flex-shrink 0 "")
          (box :flex-shrink 0
-           (etaf-agenda-segmented :value (plist-get plan :grouping)
-                                  :options '((time . "时间") (area . "领域")
-                                             (project . "项目") (status . "状态"))
+           (etaf-agenda-segmented :value grouping
+                                  :options (list (cons 'time (etaf-agenda-tr "Time"))
+                                                 (cons 'area (etaf-agenda-tr "Area"))
+                                                 (cons 'project (etaf-agenda-tr "Project"))
+                                                 (cons 'status (etaf-agenda-tr "Status")))
                                   :on-change on-grouping))
+         (expr
+          (when (and area (not (eq area 'all)))
+            (list
+             (etaf-view
+              (box :flex-shrink 0 :height '(lh 1) :padding '((lh 0) (ch 1))
+                   :background-color (etaf-agenda-color :accent-soft)
+                   :color (etaf-agenda-color :accent)
+                   :role 'button :tab-index 0 :pointer 'hand
+                   :on-press on-clear-area
+                (text (expr (format "%s ×" (plist-get plan :area-label))))))
+             (when (stringp area)
+               (etaf-view
+                (box :flex-shrink 0 :height '(lh 1)
+                     :color (etaf-agenda-color :dim)
+                     :hover-style (etaf-agenda-views--hover-text :accent)
+                     :role 'button :tab-index 0 :pointer 'hand
+                     :on-press (lambda () (when on-rename-area (funcall on-rename-area area)))
+                  (text (expr (etaf-agenda-tr "Rename"))))))
+             (when (stringp area)
+               (etaf-view
+                (box :flex-shrink 0 :height '(lh 1)
+                     :color (etaf-agenda-color :dim)
+                     :hover-style (etaf-agenda-views--hover-text :danger)
+                     :role 'button :tab-index 0 :pointer 'hand
+                     :on-press (lambda () (when on-delete-area (funcall on-delete-area area)))
+                  (text (expr (etaf-agenda-tr "Delete")))))))))
          (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
-         ;; Count sits left of the right-anchored equal-width toggle so clicking
-         ;; 隐藏已完成 <-> 显示已完成 never shifts the button horizontally.
          (box :flex-shrink 0 :color (etaf-agenda-color :dim)
-           (text (expr (format "%d 条" total))))
-         (box :flex-shrink 0 :color (etaf-agenda-color :muted)
+           (text (expr (etaf-agenda-tr "%d total" total))))
+         (box :flex-shrink 0 :padding '((lh 0) (ch 0) (lh 0) (ch 1))
+              :color (etaf-agenda-color :muted)
               :role 'button :tab-index 0 :pointer 'hand
               :hover-style (etaf-agenda-views--hover-text :ink)
               :on-press on-toggle-completed
-           (text (expr (if show-done "隐藏已完成" "显示已完成")))))
-       (etaf-agenda-hrule :color :line)
+           (text (expr (etaf-agenda-tr (if show-done "✓ Show Done" "○ Hide Done"))))))
+       (box :height '(lh 1))
        (expr
         (when (and drafting (eq (plist-get drafting :target) 'list))
           (etaf-view
            (column :width 'stretch :item-gap '(lh 0)
              (etaf-agenda-capture-row :model model
+                                      :draft-actions draft-actions
                                       :on-submit on-draft-submit
                                       :on-cancel on-draft-cancel)
              (box :height '(lh 1))))))
        (expr
         (if (null groups)
             (list (etaf-view
-                   (etaf-empty :title "没有符合条件的条目"
-                               :description "按 a 记一条新任务，或调整顶部的搜索与领域筛选。")))
+                   (etaf-empty :title (etaf-agenda-tr "No matching items")
+                               :description (etaf-agenda-tr "Press a to add a task, or adjust search and area filters."))))
           (apply
            #'append
            (cl-mapcar
             (lambda (grp idx)
-              (delq nil
-                    (list
-                     (when (> idx 0)
-                       (etaf-view (box :height (if short-p '(lh 1) '(lh 2)))))
-                     (etaf-view
-                      (etaf-agenda-section-head
-                       :title (plist-get grp :title)
-                       :count (plist-get grp :count)
-                       :accent (plist-get grp :accent)))
-                     (when (not short-p)
-                       (etaf-view (box :height '(lh 1))))
-                     (etaf-view
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (expr
-                         (mapcar
-                          (lambda (row)
-                            (etaf-view
-                             (etaf-agenda-entry-row
-                              :model model :row row :plan plan
-                              :show-context (not (memq (plist-get plan :grouping) '(area project)))
-                              :on-select on-select :on-toggle on-toggle :on-open on-open
-                              :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
-                          (plist-get grp :rows))))))))
+              (let* ((gid (plist-get grp :id))
+                     (gtitle (plist-get grp :title))
+                     (grows (plist-get grp :rows))
+                     (archive-p (or (plist-get grp :archive)
+                                    (memq (plist-get grp :key) '(done history))))
+                     (cap (etaf-agenda-group-limit
+                           expanded gid archive-p (plist-get plan :group-caps)))
+                     (shown (seq-take grows cap))
+                     (hidden (- (length grows) (length shown))))
+                (delq nil
+                      (list
+                       (when (> idx 0)
+                         (etaf-view (box :height (if short-p '(lh 1) '(lh 2)))))
+                       (etaf-view
+                        (etaf-agenda-section-head
+                         :title gtitle
+                         :count (plist-get grp :count)
+                         :accent (plist-get grp :accent)))
+                       (when (not short-p)
+                         (etaf-view (box :height '(lh 1))))
+                       (etaf-view
+                        (column :width 'stretch :item-gap '(lh 0)
+                          (expr
+                           (mapcar
+                            (lambda (row)
+                              (etaf-view
+                               (etaf-agenda-entry-row
+                                :key (plist-get row :id)
+                                :model model :row row
+                                :layout layout :area area :day day
+                                :show-context (not (memq grouping '(area project)))
+                                :on-select on-select :on-toggle on-toggle :on-open on-open
+                                :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
+                            shown))
+                          (etaf-agenda-expand-row
+                           :if (> hidden 0)
+                           :group-key gid
+                           :hidden hidden
+                           :total (length grows)
+                           :on-expand on-expand-group)))))))
             groups
             (number-sequence 0 (1- (length groups)))))))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; 4. Project Page (real progress bar + stages + stage/task creation)
+;;; 4. Project Page (keyed rows + actionable completion progress)
 ;;; ---------------------------------------------------------------------------
 
 (etaf-define-component etaf-agenda-project-page
-    (&key model plan on-select on-toggle on-open on-add-stage on-add-task-in-stage
-          on-add-project on-draft-submit on-draft-cancel on-edit-submit on-edit-cancel)
-  "Render the Project page with real completion progress bar and stages."
+    (&key model draft-actions on-expand-group
+          on-select on-toggle on-open on-add-stage on-add-task-in-stage
+          on-add-project on-edit-project on-archive-project on-delete-project
+          on-rename-stage on-delete-stage
+          on-draft-submit on-draft-cancel on-edit-submit on-edit-cancel)
+  "Render the calm borderless Project page with natural in-place editing."
   :render
-  (let* ((proj (plist-get plan :project-plan))
+  (let* ((plan (etaf-agenda-plan model t))
+         (expanded (plist-get plan :expanded-groups))
+         (proj (plist-get plan :project-plan))
          (pid (plist-get proj :id))
+         (goal (or (plist-get proj :goal) ""))
          (done (plist-get proj :done))
          (total (plist-get proj :total))
          (pct (plist-get proj :progress))
          (stages (plist-get proj :stages))
          (loose (plist-get proj :loose))
          (drafting (plist-get plan :drafting))
-         (short-p (plist-get (plist-get plan :layout) :short))
-         (inner-cols (plist-get (plist-get plan :layout) :inner-cols))
+         (layout (plist-get plan :layout))
+         (area (plist-get plan :area))
+         (day (plist-get plan :day))
+         (short-p (plist-get layout :short))
+         (inner-cols (plist-get layout :inner-cols))
          (pct-str (format "%d/%d · %d%%" done total pct))
          (bar-cols (max 14 (- inner-cols (string-width pct-str) 3))))
     (etaf-view
@@ -1421,52 +1238,77 @@ never shifts any clickable control."
         (if (null pid)
             (etaf-view
              (column :width 'stretch :item-gap '(lh 0)
+               (flex :flex-direction 'row :align-items 'center
+                     :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+                 (etaf-region-badge :region-id 'main :shortcut "t")
+                 (box :font-weight 'bold :color (etaf-agenda-color :ink)
+                   (text (expr (etaf-agenda-tr "Projects")))))
+               (box :height '(lh 1))
                (expr
                 (when (and drafting (eq (plist-get drafting :target) 'project))
                   (etaf-view
                    (column :width 'stretch :item-gap '(lh 0)
                      (etaf-agenda-capture-row
                       :model model
-                      :placeholder "记一条任务（可用 +项目名 自动建项目）…"
+                      :draft-actions draft-actions
+                      :placeholder (etaf-agenda-tr "Add task (use +Project to create one)...")
                       :on-submit on-draft-submit
                       :on-cancel on-draft-cancel)
                      (box :height '(lh 1))))))
-               (etaf-empty :title "还没有项目"
-                           :description "在左侧点击「项目 +」或按 P 创建第一个项目，也可以用「任务 +项目名」捕捉。"
-                           :action-label "+ 创建项目"
+               (etaf-empty :title (etaf-agenda-tr "No projects yet")
+                           :description (etaf-agenda-tr "Create your first project via `Projects +' or P, or capture `Task +Project'.")
+                           :action-label (etaf-agenda-tr "+ Create Project")
                            :on-action on-add-project)))
           (etaf-view
            (column :width 'stretch :item-gap '(lh 0)
-             ;; Project header flush at Col 0 (exact same left edge as stages & `▎')
              (flex :flex-direction 'row :align-items 'center
-                   :width 'stretch :height '(lh 1)
-                   :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+                   :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+               (etaf-region-badge :region-id 'main :shortcut "t")
                (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
                  (text (expr (plist-get proj :name))))
-               (box :width '(ch 2) :flex-shrink 0 "")
-               (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                    :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+               (box :flex-grow 1 :flex-basis '(px 0) "")
+               (box :flex-shrink 0 :padding '((lh 0) (ch 1))
                     :color (etaf-agenda-color :muted)
-                 (text (expr (plist-get proj :goal))))
-               (box :flex-shrink 0 :padding '((lh 0) (ch 0) (lh 0) (ch 2))
-                    :color (etaf-agenda-color :accent)
+                    :role 'button :tab-index 0 :pointer 'hand
+                    :hover-style (etaf-agenda-views--hover-text :ink)
+                    :help-echo (etaf-agenda-tr "Edit project name & goal")
+                    :on-press (lambda () (when on-edit-project (funcall on-edit-project pid)))
+                 (text (expr (etaf-agenda-tr "Edit"))))
+               (box :flex-shrink 0 :padding '((lh 0) (ch 1))
+                    :color (etaf-agenda-color :muted)
+                    :role 'button :tab-index 0 :pointer 'hand
+                    :hover-style (etaf-agenda-views--hover-text :ink)
+                    :help-echo (etaf-agenda-tr "Archive project (u to undo)")
+                    :on-press (lambda () (when on-archive-project (funcall on-archive-project pid nil)))
+                 (text (expr (etaf-agenda-tr "Archive"))))
+               (box :flex-shrink 0 :padding '((lh 0) (ch 1))
+                    :color (etaf-agenda-color :muted)
+                    :role 'button :tab-index 0 :pointer 'hand
+                    :hover-style (etaf-agenda-views--hover-text :danger)
+                    :help-echo (etaf-agenda-tr "Delete project (entries kept safely in Inbox)")
+                    :on-press (lambda () (when on-delete-project (funcall on-delete-project pid)))
+                 (text (expr (etaf-agenda-tr "Delete"))))
+               (box :flex-shrink 0 :padding '((lh 0) (ch 0) (lh 0) (ch 1))
+                    :color (etaf-agenda-color :accent) :font-weight 'bold
                     :role 'button :tab-index 0 :pointer 'hand
                     :hover-style (etaf-agenda-views--hover-text :ink)
                     :on-press on-add-stage
-                 (text "+ 新阶段")))
+                 (text (expr (etaf-agenda-tr "+ Stage")))))
+             (box :if (not (string-empty-p goal))
+                  :height '(lh 1) :padding '((lh 0) (ch 0) (lh 0) (ch 4))
+                  :wrap-mode 'none :overflow 'hidden
+                  :color (etaf-agenda-color :muted)
+               (text (expr goal)))
              (box :height '(lh 1))
-             ;; Full progress bar flush at Col 0 .. W - 1ch
              (flex :flex-direction 'row :align-items 'center
                    :width 'stretch :height '(lh 1)
-                   :padding '((lh 0) (ch 1) (lh 0) (ch 0))
                (etaf-agenda-hbar :ratio (if (zerop total) 0.0 (/ (float done) total))
                                  :width bar-cols
                                  :color (etaf-agenda-color :ok))
                (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
                (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ok)
                  (text (expr pct-str))))
-             (etaf-agenda-hrule :color :line)
-             ;; Unstaged inline draft
+             (box :height '(lh 1))
              (expr
               (when (and drafting (eq (plist-get drafting :target) 'project)
                          (null (plist-get drafting :stage)))
@@ -1474,11 +1316,11 @@ never shifts any clickable control."
                  (column :width 'stretch :item-gap '(lh 0)
                    (etaf-agenda-capture-row
                     :model model
-                    :placeholder (format "添加到项目「%s」…" (plist-get proj :name))
+                    :draft-actions draft-actions
+                    :placeholder (etaf-agenda-tr "Add to project \"%s\"..." (plist-get proj :name))
                     :on-submit on-draft-submit
                     :on-cancel on-draft-cancel)
                    (box :height '(lh 1))))))
-             ;; Stages
              (expr
               (apply
                #'append
@@ -1499,8 +1341,12 @@ never shifts any clickable control."
                              :badge-text (format "%d/%d"
                                                  (plist-get st :done)
                                                  (plist-get st :count))
-                             :accent :info
-                             :action-label "+ 添加"
+                             :accent :muted
+                             :hint (etaf-agenda-tr "Rename")
+                             :on-hint (lambda ()
+                                        (when on-rename-stage
+                                          (funcall on-rename-stage sid)))
+                             :action-label (etaf-agenda-tr "+ Task")
                              :on-action (lambda ()
                                           (when on-add-task-in-stage
                                             (funcall on-add-task-in-stage sid)))))
@@ -1510,75 +1356,239 @@ never shifts any clickable control."
                              (etaf-view
                               (etaf-agenda-capture-row
                                :model model
-                               :placeholder (format "添加到阶段「%s」…" (plist-get st :title))
+                               :draft-actions draft-actions
+                               :placeholder (etaf-agenda-tr "Add to stage \"%s\"..."
+                                                            (plist-get st :title))
                                :on-submit on-draft-submit
                                :on-cancel on-draft-cancel)))
                            (if srows
-                               (etaf-view
-                                (column :width 'stretch :item-gap '(lh 0)
-                                  (expr
-                                   (mapcar
-                                    (lambda (row)
-                                      (etaf-view
-                                       (etaf-agenda-entry-row
-                                        :model model :row row :plan plan
-                                        :show-context nil
-                                        :on-select on-select :on-toggle on-toggle :on-open on-open
-                                        :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
-                                    srows))))
+                               (let* ((cap (etaf-agenda-group-limit
+                                            expanded sid nil
+                                            (plist-get plan :group-caps)))
+                                      (shown (seq-take srows cap))
+                                      (hidden (- (length srows) (length shown))))
+                                 (etaf-view
+                                  (column :width 'stretch :item-gap '(lh 0)
+                                    (expr
+                                     (mapcar
+                                      (lambda (row)
+                                        (etaf-view
+                                         (etaf-agenda-entry-row
+                                          :key (plist-get row :id)
+                                          :model model :row row
+                                          :layout layout :area area :day day
+                                          :show-context nil
+                                          :on-select on-select :on-toggle on-toggle :on-open on-open
+                                          :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
+                                      shown))
+                                    (etaf-agenda-expand-row
+                                     :if (> hidden 0)
+                                     :group-key sid
+                                     :hidden hidden
+                                     :total (length srows)
+                                     :on-expand on-expand-group))))
                              (unless show-st-draft
                                (etaf-view
                                 (box :padding '((lh 0) (ch 1)) :height '(lh 1)
                                      :color (etaf-agenda-color :dim)
-                                  (text "该阶段暂无条目")))))))))
+                                  (text (expr (etaf-agenda-tr "No items in this stage")))))))))))
                 stages
                 (number-sequence 0 (1- (length stages))))))
-             ;; Loose unstaged rows
              (expr
               (when loose
-                (etaf-view
-                 (column :width 'stretch :item-gap '(lh 0)
-                   (box :height (if short-p '(lh 1) '(lh 2)))
-                   (etaf-agenda-section-head :title "未分阶段" :count (length loose) :accent :muted)
-                   (box :if (not short-p) :height '(lh 1))
-                   (expr
-                    (mapcar
-                     (lambda (row)
-                       (etaf-view
-                        (etaf-agenda-entry-row
-                         :model model :row row :plan plan :show-context nil
-                         :on-select on-select :on-toggle on-toggle :on-open on-open
-                         :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
-                     loose))))))
+                (let* ((cap (etaf-agenda-group-limit
+                             expanded 'project-loose nil
+                             (plist-get plan :group-caps)))
+                       (shown (seq-take loose cap))
+                       (hidden (- (length loose) (length shown))))
+                  (etaf-view
+                   (column :width 'stretch :item-gap '(lh 0)
+                     (box :height (if short-p '(lh 1) '(lh 2)))
+                     (etaf-agenda-section-head :title (etaf-agenda-tr "Unstaged")
+                                               :count (length loose) :accent :muted)
+                     (box :if (not short-p) :height '(lh 1))
+                     (expr
+                      (mapcar
+                       (lambda (row)
+                         (etaf-view
+                          (etaf-agenda-entry-row
+                           :key (plist-get row :id)
+                           :model model :row row
+                           :layout layout :area area :day day
+                           :show-context nil
+                           :on-select on-select :on-toggle on-toggle :on-open on-open
+                           :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
+                       shown))
+                     (etaf-agenda-expand-row
+                      :if (> hidden 0)
+                      :group-key 'project-loose
+                      :hidden hidden
+                      :total (length loose)
+                      :on-expand on-expand-group))))))
              (expr
               (when (and (null stages) (null loose))
                 (etaf-view
-                 (etaf-empty :title "这个项目还没有条目"
-                             :description "按 a 为该项目添加任务，或按 A 新建项目阶段。"))))))))))))
+                 (etaf-empty :title (etaf-agenda-tr "No items in this project yet")
+                             :description (etaf-agenda-tr "Press a to add a task, or A to add a stage.")))))))))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; 5. Habits Page (merged deduplicated 21-day 1:1 square matrix!)
+;;; 5. Habits Page (keyed rows with inline `e' edit + adaptive medium fit)
 ;;; ---------------------------------------------------------------------------
+
+(etaf-define-component etaf-agenda-habit-row
+    (&key model habit day habit-day span name-cols tile-cols tile-size wk-gap
+          on-select on-toggle-day on-open on-edit-submit on-edit-cancel)
+  "Render one keyed habit row with fine-grained selection and inline title edit."
+  :bindings ((m-prop (etaf-prop :model))
+             (h-prop (etaf-prop :habit))
+             (selected-c
+              (etaf-computed
+               (lambda ()
+                 (let ((m (etaf-value m-prop))
+                       (h (etaf-value h-prop)))
+                   (and m h (equal (etaf-value (plist-get m :selected))
+                                   (plist-get h :id)))))
+               :test #'eq :name 'etaf-agenda-hab-sel))
+             (editing-c
+              (etaf-computed
+               (lambda ()
+                 (let ((m (etaf-value m-prop))
+                       (h (etaf-value h-prop)))
+                   (and m h
+                        (equal (etaf-value (plist-get m :editing))
+                               (plist-get h :id))
+                        (not (equal (etaf-value (plist-get m :inspector))
+                                    (plist-get h :id))))))
+               :test #'eq :name 'etaf-agenda-hab-edit)))
+  :render
+  (let* ((hid (plist-get habit :id))
+         (selected (etaf-value selected-c))
+         (editing (etaf-value editing-c))
+         (measured (plist-get habit :measured))
+         (target (or (plist-get habit :target) 1))
+         (left (max 0 (- target measured)))
+         (streak (or (plist-get habit :streak) 0))
+         (cells (last (plist-get habit :cells) span))
+         (row-ref (intern (concat "agenda-row-" hid)))
+         (status-str (cond
+                      ((zerop left)
+                       (if (>= streak 2)
+                           (etaf-agenda-tr "Met · %dd streak" streak)
+                         (etaf-agenda-tr "Met")))
+                      ((>= streak 2)
+                       (etaf-agenda-tr "%d left · %dd streak" left streak))
+                      (t (etaf-agenda-tr "%d left" left)))))
+    (etaf-view
+     (column :width 'stretch :item-gap '(lh 0)
+       (flex :flex-direction 'row :align-items 'center
+             :width 'stretch :height '(lh 1)
+             :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+             :background-color (when selected (etaf-agenda-color :select))
+             :role 'button :tab-index 0 :pointer (unless editing 'hand)
+             :ref row-ref
+             :number-item (list :label (or (plist-get habit :title) ""))
+             :help-echo (etaf-agenda-tr "Click to select, click again or RET for details, x to check in")
+             :on-press (lambda ()
+                         (if selected
+                             (when on-open (funcall on-open hid))
+                           (when on-select (funcall on-select hid))))
+         (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
+              :color (etaf-agenda-color :accent)
+           (etaf-number-gutter :ref row-ref
+                               :fallback (if selected "▎" " ")
+                               :width 2))
+         (box :width (list 'ch (1+ name-cols)) :flex-shrink 0 :height '(lh 1)
+              :overflow 'hidden :wrap-mode 'none
+           (expr
+            (if editing
+                (etaf-view
+                 (box :width (list 'ch name-cols) :height '(lh 1)
+                   (etaf-text-input :bind (plist-get model :edit-draft)
+                                    :label (etaf-agenda-tr "Edit habit")
+                                    :hide-label t
+                                    :variant 'plain
+                                    :width 'stretch
+                                    :ref 'etaf-agenda-edit
+                                    :on-submit on-edit-submit
+                                    :on-cancel on-edit-cancel
+                                    :on-blur on-edit-cancel)))
+              (etaf-view
+               (box :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+                    :font-weight (if selected 'bold 'normal)
+                    :color (etaf-agenda-color :ink)
+                    :hover-style (unless selected (etaf-agenda-views--hover-text :accent))
+                 (text (expr (etaf-agenda-clip-text (plist-get habit :title) name-cols))))))))
+         (flex :flex-direction 'row :align-items 'center :flex-shrink 0
+           (expr
+            (apply
+             #'append
+             (cl-mapcar
+              (lambda (cell cidx)
+                (let* ((cday (plist-get cell :day))
+                       (cdone (plist-get cell :done))
+                       (is-cur-day (and selected (equal cday habit-day)))
+                       (is-today (equal cday day)))
+                  (delq nil
+                        (list
+                         (when (and (> cidx 0) (zerop (% cidx 7)))
+                           (etaf-view (box :width (list 'ch wk-gap) :flex-shrink 0 "")))
+                         (etaf-view
+                          (etaf-agenda-square-tile
+                           :filled (or cdone (not (or is-today is-cur-day)))
+                           :color (cond
+                                   (cdone (etaf-agenda-color :ok))
+                                   ((or is-today is-cur-day) (etaf-agenda-color :accent))
+                                   (selected (etaf-agenda-color :heat0-sel))
+                                   (t (etaf-agenda-color :heat0)))
+                           :size tile-size
+                           :cell-cols tile-cols
+                           :selected is-cur-day
+                           :help (etaf-agenda-tr "%s · %s (click to toggle)"
+                                                 (etaf-agenda--date-label cday)
+                                                 (etaf-agenda-tr
+                                                  (if cdone "Checked in" "Not checked")))
+                           :on-press (lambda ()
+                                       (when on-toggle-day
+                                         (funcall on-toggle-day hid cday)))))))))
+              cells
+              (number-sequence 0 (1- (length cells)))))))
+         (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
+         (box :flex-shrink 0 :height '(lh 1)
+              :color (cond ((zerop left) (etaf-agenda-color :ok))
+                           (selected (etaf-agenda-color :warning))
+                           (t (etaf-agenda-color :muted)))
+           (text (expr status-str)))
+         (box :width '(ch 5) :flex-shrink 0 :height '(lh 1) :text-align 'right
+              :font-weight 'bold
+              :color (if (zerop left)
+                         (etaf-agenda-color :ok)
+                       (etaf-agenda-color :ink))
+           (text (expr (format "%d/%d" measured target)))))
+       (box :height '(lh 1))))))
 
 (etaf-define-component etaf-agenda-habits-page
-    (&key model plan on-select on-toggle-day on-open on-draft-submit on-draft-cancel)
-  "Render the Habits page: single unified 21-day 1:1 square matrix."
+    (&key model draft-actions on-select on-toggle-day on-open
+          on-draft-submit on-draft-cancel on-edit-submit on-edit-cancel)
+  "Render the Habits page: adaptive 21-day/14-day 1:1 square matrix."
   :render
-  (let* ((habits (plist-get plan :habits))
+  (let* ((plan (etaf-agenda-plan model t))
+         (habits (plist-get plan :habits))
          (day (or (plist-get plan :habit-anchor) (etaf-agenda--today)))
          (habit-day (plist-get plan :habit-day))
          (drafting (plist-get plan :drafting))
          (layout (plist-get plan :layout))
-         (narrow (eq (plist-get layout :tier) 'narrow))
          (inner-cols (plist-get layout :inner-cols))
-         (span (if narrow 14 etaf-agenda-habit-days))
+         ;; Ensure right-side 0/5 & streak column (12ch) NEVER collides when drawer is open
+         (span (if (< inner-cols 96) 14 etaf-agenda-habit-days))
          (start-day (etaf-agenda--shift day (- (1- span))))
          (wk1-lbl (etaf-agenda--short-date-label start-day))
          (wk2-lbl (etaf-agenda--short-date-label (etaf-agenda--shift start-day 7)))
          (wk3-lbl (when (>= span 21)
                     (etaf-agenda--short-date-label (etaf-agenda--shift start-day 14))))
-         (name-cols (if narrow 16 20))
-         (tile-cols (if (and (not narrow) (>= (- inner-cols name-cols 18) 67)) 3 2))
+         (name-cols (cond ((>= inner-cols 108) 26)
+                          ((>= inner-cols 82) 20)
+                          (t 16)))
+         (tile-cols (if (and (>= span 21) (>= (- inner-cols name-cols 18) 67)) 3 2))
          (tile-size (if (= tile-cols 3) 0.86 0.80))
          (wk-gap 2)
          (wk-cols (* 7 tile-cols))
@@ -1586,42 +1596,43 @@ never shifts any clickable control."
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
        (flex :flex-direction 'row :align-items 'center
-             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
-             :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
-           (text "习惯打卡"))
+           (text (expr (etaf-agenda-tr "Habit Tracker"))))
+         (box :width '(ch 1) :flex-shrink 0 "")
          (box :flex-shrink 0 :color (etaf-agenda-color :muted)
-           (text (expr (format "近 %d 天 · 点击任意正方格即可补卡" span))))
+           (text (expr (etaf-agenda-tr "Last %d days · Click any square to toggle" span))))
          (box :flex-grow 1 :flex-basis '(px 0) "")
          (box :flex-shrink 0 :color (etaf-agenda-color :dim)
-           (text (expr (format "当前光标日 %s" (etaf-agenda--short-date-label habit-day))))))
-       (etaf-agenda-hrule :color :line)
-       ;; In-place habit capture row
+           (text (expr (etaf-agenda-tr "Cursor %s"
+                                       (etaf-agenda--short-date-label habit-day))))))
+       (box :height '(lh 1))
        (expr
         (when (and drafting (eq (plist-get drafting :target) 'habits))
           (etaf-view
            (column :width 'stretch :item-gap '(lh 0)
              (etaf-agenda-capture-row
               :model model
-              :placeholder "每天 睡前阅读 30 分钟 / 工作日 晨跑"
+              :draft-actions draft-actions
+              :placeholder (etaf-agenda-tr "daily Read 30m / weekdays Morning run / 3x/week Swim")
               :on-submit on-draft-submit
               :on-cancel on-draft-cancel)
              (box :height '(lh 1))))))
        (expr
         (if (null habits)
             (etaf-view
-             (etaf-empty :title "还没有习惯"
-                         :description "按 a 记一条，例如「每天 读书」或「工作日 晨跑」。"))
+             (etaf-empty :title (etaf-agenda-tr "No habits yet")
+                         :description (etaf-agenda-tr "Press a to add one, e.g. `daily Read', `weekdays Run' or `3x/week Swim'.")))
           (etaf-view
            (column :width 'stretch :item-gap '(lh 0)
-             ;; Date scale header aligned with habit titles at Col 1 inside Col 0..W
              (flex :flex-direction 'row :align-items 'center
                    :width 'stretch :height '(lh 1)
                    :padding '((lh 0) (ch 1) (lh 0) (ch 0))
-               (box :width '(ch 1) :flex-shrink 0 "")
-               (box :width (list 'ch (+ name-cols 2)) :flex-shrink 0
+               (box :width '(ch 2) :flex-shrink 0 "")
+               (box :width (list 'ch (1+ name-cols)) :flex-shrink 0
                     :color (etaf-agenda-color :dim)
-                 (text "习惯"))
+                 (text (expr (etaf-agenda-tr "Habit"))))
                (box :width (list 'ch wk-stride) :flex-shrink 0 :color (etaf-agenda-color :dim)
                  (text (expr wk1-lbl)))
                (expr
@@ -1636,9 +1647,9 @@ never shifts any clickable control."
                         (box :flex-shrink 0 :color (etaf-agenda-color :dim)
                           (text (expr wk3-lbl)))
                         (box :flex-grow 1 :flex-basis '(px 0) "")
-                        (box :width (list 'ch tile-cols) :flex-shrink 0 :font-weight 'bold
+                        (box :min-width (list 'ch tile-cols) :flex-shrink 0 :font-weight 'bold
                              :color (etaf-agenda-color :accent)
-                          (text "今")))))
+                          (text (expr (etaf-agenda-tr "Now")))))))
                   (list
                    (etaf-view
                     (flex :flex-direction 'row :align-items 'center
@@ -1646,136 +1657,60 @@ never shifts any clickable control."
                       (box :flex-shrink 0 :color (etaf-agenda-color :dim)
                         (text (expr wk2-lbl)))
                       (box :flex-grow 1 :flex-basis '(px 0) "")
-                      (box :width (list 'ch tile-cols) :flex-shrink 0 :font-weight 'bold
+                      (box :min-width (list 'ch tile-cols) :flex-shrink 0 :font-weight 'bold
                            :color (etaf-agenda-color :accent)
-                        (text "今")))))))
+                        (text (expr (etaf-agenda-tr "Now")))))))))
                (box :flex-grow 1 :flex-basis '(px 0) "")
                (box :flex-shrink 0 :color (etaf-agenda-color :dim)
-                 (text "达标 / 连击")))
-             (etaf-agenda-hrule :color :line-soft)
-             ;; Habit rows: `▎' flush at Col 0 (exact same left edge as `习惯打卡')
+                 (text (expr (etaf-agenda-tr "Goal / Streak")))))
+             (box :height '(lh 1))
              (expr
-              (apply
-               #'append
-               (mapcar
-                (lambda (h)
-                  (let* ((hid (plist-get h :id))
-                         (selected (equal (plist-get plan :selected) hid))
-                         (measured (plist-get h :measured))
-                         (target (or (plist-get h :target) 1))
-                         (left (max 0 (- target measured)))
-                         (streak (or (plist-get h :streak) 0))
-                         (cells (last (plist-get h :cells) span)))
-                    (list
-                     (etaf-view
-                      (flex :flex-direction 'row :align-items 'center
-                            :width 'stretch :height '(lh 2)
-                            :padding '((lh 0) (ch 1) (lh 0) (ch 0))
-                            :background-color (when selected (etaf-agenda-color :select))
-                        ;; Flush 2-row left cyan accent bar at Col 0 (aligned with `习惯打卡')
-                        (column :width '(ch 1) :height '(lh 2) :flex-shrink 0 :item-gap '(lh 0)
-                                :color (etaf-agenda-color :accent)
-                          (box :height '(lh 1) (text (expr (if selected "▎" ""))))
-                          (box :height '(lh 1) (text (expr (if selected "▎" "")))))
-                        ;; Name + remaining status (exact name-cols + 2ch matching header).
-                        ;; Keep outer matrix row calm without row-wide hover so
-                        ;; the 21 independent colour-coded day tiles never clash
-                        ;; or get blackened; only the single-line title hovers.
-                        (column :width (list 'ch (+ name-cols 2)) :flex-shrink 0 :item-gap '(lh 0)
-                          (box :height '(lh 1) :wrap-mode 'none :overflow 'hidden
-                               :font-weight (if selected 'bold 'normal)
-                               :color (etaf-agenda-color :ink)
-                               :role 'button :tab-index 0 :pointer 'hand
-                               :help-echo "点击选中习惯，再次点击打开详情"
-                               :hover-style (unless selected (etaf-agenda-views--hover-text :accent))
-                               :on-press (lambda ()
-                                           (if selected
-                                               (when on-open (funcall on-open hid))
-                                             (when on-select (funcall on-select hid))))
-                            (text (expr (etaf-agenda-clip-text (plist-get h :title) name-cols))))
-                          (box :height '(lh 1)
-                               :color (if (zerop left)
-                                          (etaf-agenda-color :ok)
-                                        (etaf-agenda-color :warning))
-                            (text (expr (if (zerop left) "已达成"
-                                          (format "差 %d 次" left))))))
-                        ;; 21 strict 1:1 square tiles grouped by week
-                        (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-                          (expr
-                           (apply
-                            #'append
-                            (cl-mapcar
-                             (lambda (cell cidx)
-                               (let* ((cday (plist-get cell :day))
-                                      (cdone (plist-get cell :done))
-                                      (is-cur-day (and selected (equal cday habit-day)))
-                                      (is-today (equal cday day)))
-                                 (delq nil
-                                       (list
-                                        (when (and (> cidx 0) (zerop (% cidx 7)))
-                                          (etaf-view (box :width (list 'ch wk-gap) :flex-shrink 0 "")))
-                                        (etaf-view
-                                         (etaf-agenda-square-tile
-                                          :filled (or cdone (not is-today))
-                                          :color (cond
-                                                  (cdone (etaf-agenda-color :ok))
-                                                  (is-today (etaf-agenda-color :accent))
-                                                  (t (etaf-agenda-color :heat0)))
-                                          :size tile-size
-                                          :cell-cols tile-cols
-                                          :selected is-cur-day
-                                          :help (format "%s · %s（点击切换）"
-                                                        (etaf-agenda--date-label cday)
-                                                        (if cdone "已打卡" "未打卡"))
-                                          :on-press (lambda ()
-                                                      (when on-toggle-day
-                                                        (funcall on-toggle-day hid cday)))))))))
-                             cells
-                             (number-sequence 0 (1- (length cells)))))))
-                        (box :flex-grow 1 :flex-basis '(px 0) "")
-                        ;; Weekly ratio + streak
-                        (column :flex-shrink 0 :item-gap '(lh 0) :cross-align 'end
-                          (box :height '(lh 1) :font-weight 'bold
-                               :color (if (zerop left)
-                                          (etaf-agenda-color :ok)
-                                        (etaf-agenda-color :ink))
-                            (text (expr (format "%d/%d" measured target))))
-                          (box :height '(lh 1)
-                               :color (if (>= streak 2)
-                                          (etaf-agenda-color :ok)
-                                        (etaf-agenda-color :dim))
-                            (text (expr (if (>= streak 2)
-                                            (format "连 %d 天" streak)
-                                          "—")))))))
-                     (etaf-view (box :height '(lh 1))))))
-                habits)))
-             ;; Crisp 1:1 square legend aligned at Col 1 directly under habit names
+              (mapcar
+               (lambda (h)
+                 (etaf-view
+                  (etaf-agenda-habit-row
+                   :key (plist-get h :id)
+                   :model model :habit h :day day :habit-day habit-day
+                   :span span :name-cols name-cols
+                   :tile-cols tile-cols :tile-size tile-size :wk-gap wk-gap
+                   :on-select on-select :on-toggle-day on-toggle-day :on-open on-open
+                   :on-edit-submit on-edit-submit :on-edit-cancel on-edit-cancel)))
+               habits))
              (flex :flex-direction 'row :align-items 'center :width 'stretch :height '(lh 1)
-                   :padding '((lh 0) (ch 1)) :gap '((lh 0) (ch 3))
+                   :padding '((lh 0) (ch 1) (lh 0) (ch 2)) :gap '((lh 0) (ch 3))
                (flex :flex-direction 'row :align-items 'center
                  (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :ok) :size 0.72 :cell-cols 2)
-                 (box :color (etaf-agenda-color :muted) (text "已完成")))
+                 (box :color (etaf-agenda-color :muted)
+                   (text (expr (etaf-agenda-tr "Completed")))))
                (flex :flex-direction 'row :align-items 'center
                  (etaf-agenda-square-tile :filled nil :color (etaf-agenda-color :accent) :size 0.72 :cell-cols 2)
-                 (box :color (etaf-agenda-color :muted) (text "今日待打卡")))
+                 (box :color (etaf-agenda-color :muted)
+                   (text (expr (etaf-agenda-tr "Open today")))))
                (flex :flex-direction 'row :align-items 'center
                  (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat0) :size 0.72 :cell-cols 2)
-                 (box :color (etaf-agenda-color :muted) (text "未打卡"))))))))))))
+                 (box :color (etaf-agenda-color :muted)
+                   (text (expr (etaf-agenda-tr "Missed"))))))))))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; 6. Review Page (KPI strip + dual bars + 4-level 1:1 square heatmap)
+;;; 6. Review Page (KPI strip + dual bars + 4-level heatmap + clickable alerts)
 ;;; ---------------------------------------------------------------------------
 
 (etaf-define-component etaf-agenda-review-page
-    (&key model plan on-prev-month on-next-month on-today on-draft-submit on-draft-cancel)
-  "Render the Monthly Review page without duplicating right-rail insights."
+    (&key model draft-actions on-prev-month on-next-month on-today on-open on-jump-day
+          on-view-trash on-draft-submit on-draft-cancel)
+  "Render the Monthly Review page with Mon-Sun interactive heatmap and alerts."
   :render
-  (let* ((rev (plist-get plan :review))
+  (let* ((plan (etaf-agenda-plan model t))
+         (rev (plist-get plan :review))
+         (sidebar (plist-get plan :sidebar))
+         (trash-count (or (plist-get sidebar :trash-count) 0))
          (drafting (plist-get plan :drafting))
          (areas (seq-take (plist-get rev :areas) 5))
          (projects (seq-take (plist-get rev :projects) 5))
          (moved (seq-take (plist-get rev :moved) 5))
          (daily (plist-get rev :daily))
+         (first-wd (or (plist-get rev :first-weekday) 0))
+         (today (or (plist-get plan :today) (etaf-agenda--today)))
          (max-area (max 1 (cl-reduce #'max areas :key #'cdr :initial-value 1)))
          (max-proj (max 1 (cl-reduce #'max projects :key #'cdr :initial-value 1)))
          (layout (plist-get plan :layout))
@@ -1783,95 +1718,100 @@ never shifts any clickable control."
          (short-p (plist-get layout :short))
          (inner-cols (plist-get layout :inner-cols))
          (half-cols (if narrow inner-cols (max 24 (/ (- inner-cols 4) 2))))
-         (area-bar-w (max 8 (- half-cols 14)))
+         (area-lbl-w (if (>= half-cols 28) 10 8))
+         (area-bar-w (max 8 (- half-cols (+ area-lbl-w 6))))
          (proj-bar-w (max 8 (- half-cols 20)))
-         (heat-tile-w (max 2 (min 4 (/ (max 1 (- inner-cols 5))
-                                       (max 1 (length daily))))))
-         (kpis (list (list "已完成" (plist-get rev :done) :ok)
-                     (list "新建" (plist-get rev :created) :info)
-                     (list "迁移" (plist-get rev :migrated) :warning)
-                     (list "放弃" (plist-get rev :dropped) :muted)))
+         (kpis (list (list (etaf-agenda-tr "Completed") (plist-get rev :done) :ok)
+                     (list (etaf-agenda-tr "Added") (plist-get rev :created) :info)
+                     (list (etaf-agenda-tr "Postponed") (plist-get rev :migrated) :warning)
+                     (list (etaf-agenda-tr "Dropped") (plist-get rev :dropped) :muted)))
          (is-curr-month (= (/ (plist-get plan :day) 100)
-                           (/ (etaf-agenda--today) 100))))
+                           (/ today 100)))
+         ;; Build 7-column Monday-Sunday aligned heatmap rows
+         (hm-weeks
+          (when daily
+            (let* ((padded (append (make-list first-wd nil) daily))
+                   (rem (% (length padded) 7))
+                   (full (if (zerop rem) padded (append padded (make-list (- 7 rem) nil))))
+                   (rows nil)
+                   (cur full))
+              (while cur
+                (push (seq-take cur 7) rows)
+                (setq cur (nthcdr 7 cur)))
+              (nreverse rows)))))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
-       ;; Header (mirrors Calendar header: fixed title left, period label + stepper right)
        (flex :flex-direction 'row :align-items 'center
-             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
+             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
-           (text "月度回顾"))
+           (text (expr (etaf-agenda-tr "Monthly Review"))))
          (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (plist-get plan :month-label))))
          (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-               :border (etaf-agenda-views--border :line)
            (box :padding '((lh 0) (ch 1)) :color (etaf-agenda-color :muted)
                 :role 'button :tab-index 0 :pointer 'hand
                 :hover-style (etaf-agenda-views--hover) :on-press on-prev-month
-             (text "‹ 上月"))
+             (text (expr (etaf-agenda-tr "‹ Prev Month"))))
            (box :padding '((lh 0) (ch 1))
                 :color (if is-curr-month (etaf-agenda-color :dim) (etaf-agenda-color :ink))
-                :border-left (etaf-agenda-views--border :line-soft)
-                :border-right (etaf-agenda-views--border :line-soft)
                 :role 'button :tab-index (unless is-curr-month 0)
                 :pointer (unless is-curr-month 'hand)
                 :hover-style (unless is-curr-month (etaf-agenda-views--hover))
                 :on-press (unless is-curr-month on-today)
-             (text "本月"))
+             (text (expr (etaf-agenda-tr "This Month"))))
            (box :padding '((lh 0) (ch 1)) :color (etaf-agenda-color :muted)
                 :role 'button :tab-index 0 :pointer 'hand
                 :hover-style (etaf-agenda-views--hover) :on-press on-next-month
-             (text "下月 ›"))))
+             (text (expr (etaf-agenda-tr "Next Month ›"))))))
        (box :height '(lh 1))
-       ;; Optional in-place capture row when user clicks '+ 新建' or presses 'a' on Review
        (expr
         (when (and drafting (eq (plist-get drafting :target) 'review))
           (etaf-view
            (column :width 'stretch :item-gap '(lh 0)
              (etaf-agenda-capture-row
               :model model
-              :placeholder "记一条待办或复盘行动项：明天 10:00 …"
+              :day (plist-get plan :day)
+              :draft-actions draft-actions
+              :placeholder (etaf-agenda-tr "Add follow-up action: tomorrow 10:00 ...")
               :on-submit on-draft-submit
               :on-cancel on-draft-cancel)
              (box :height '(lh 1))))))
-       ;; Airy 4-column KPI strip (generous vertical breathing inside 1px border)
        (flex :flex-direction 'row :width 'stretch
              :padding '((lh 1) (ch 1))
-             :border (etaf-agenda-views--border :line)
+             :background-color (etaf-agenda-color :surface)
          (expr
-          (cl-mapcar
-           (lambda (item idx)
+          (mapcar
+           (lambda (item)
              (etaf-view
               (column :flex-grow 1 :flex-basis '(px 0) :item-gap '(lh 0)
                       :padding '((lh 0) (ch 2))
-                      :border-left (when (> idx 0) (etaf-agenda-views--border :line-soft))
                 (box :height '(lh 1) :font-weight 'bold
                      :color (etaf-agenda-color (nth 2 item))
                   (text (expr (number-to-string (or (nth 1 item) 0)))))
                 (box :height '(lh 1) :color (etaf-agenda-color :muted)
                   (text (expr (nth 0 item)))))))
-           kpis
-           (number-sequence 0 3))))
+           kpis)))
        (box :height '(lh 1))
-       ;; Dual-column horizontal breakdown with clean heading breathing
        (flex :flex-direction (if narrow 'column 'row) :width 'stretch
              :gap '((lh 1) (ch 4))
          (column :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
                  :item-gap (if short-p '(lh 0) '(lh 1))
            (box :height '(lh 1) :font-weight 'bold :color (etaf-agenda-color :muted)
-             (text "按领域完成"))
+             (text (expr (etaf-agenda-tr "Completed by Area"))))
            (expr
             (if (null areas)
                 (list (etaf-view (box :height '(lh 1) :color (etaf-agenda-color :dim)
-                                   (text "本月暂无已完成条目"))))
+                                   (text (expr (etaf-agenda-tr "No completed items this month"))))))
               (cl-mapcar
                (lambda (pair idx)
                  (etaf-view
                   (flex :flex-direction 'row :align-items 'center
                         :width 'stretch :height '(lh 1)
-                    (box :width '(ch 8) :flex-shrink 0 :overflow 'hidden
+                    (box :width (list 'ch area-lbl-w) :flex-shrink 0 :overflow 'hidden
                          :color (etaf-agenda-color :ink)
-                      (text (expr (etaf-agenda-clip-text (car pair) 8))))
+                      (text (expr (etaf-agenda-clip-text (car pair) area-lbl-w))))
                     (box :width '(ch 1) :flex-shrink 0 "")
                     (etaf-agenda-hbar :ratio (/ (float (cdr pair)) max-area)
                                       :width area-bar-w
@@ -1885,11 +1825,11 @@ never shifts any clickable control."
          (column :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
                  :item-gap (if short-p '(lh 0) '(lh 1))
            (box :height '(lh 1) :font-weight 'bold :color (etaf-agenda-color :muted)
-             (text "按项目完成"))
+             (text (expr (etaf-agenda-tr "Completed by Project"))))
            (expr
             (if (null projects)
                 (list (etaf-view (box :height '(lh 1) :color (etaf-agenda-color :dim)
-                                   (text "本月暂无项目条目完成"))))
+                                   (text (expr (etaf-agenda-tr "No completed project items this month"))))))
               (cl-mapcar
                (lambda (pair idx)
                  (etaf-view
@@ -1908,70 +1848,204 @@ never shifts any clickable control."
                       (text (expr (number-to-string (cdr pair))))))))
                projects
                (number-sequence 0 (1- (length projects))))))))
-       (etaf-agenda-hrule :color :line-soft)
-       ;; 4-level 1:1 square daily heatmap spanning stage cleanly
-       (column :width 'stretch :item-gap '(lh 0)
-         (flex :flex-direction 'row :align-items 'center :width 'stretch :height '(lh 1)
-           (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :muted)
-             (text (expr (if daily
-                             (format "每日完成热力（%s – %s）"
-                                     (etaf-agenda--date-label (car (car daily)))
-                                     (etaf-agenda--date-label (car (car (last daily)))))
-                           "每日完成热力（未来月份暂无记录）"))))
-           (box :flex-grow 1 :flex-basis '(px 0) "")
-           (flex :flex-direction 'row :align-items 'center :flex-shrink 0
-             (box :color (etaf-agenda-color :dim) :padding '((lh 0) (ch 1) (lh 0) (ch 0)) (text "少"))
-             (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat0) :size 0.72 :cell-cols 2)
-             (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat1) :size 0.72 :cell-cols 2)
-             (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat2) :size 0.72 :cell-cols 2)
-             (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat3) :size 0.72 :cell-cols 2)
-             (box :color (etaf-agenda-color :dim) :padding '((lh 0) (ch 0) (lh 0) (ch 1)) (text "多"))))
-         (box :height '(lh 1))
-         (flex :flex-direction 'row :flex-wrap 'wrap :align-items 'center
-               :width 'stretch :min-height '(lh 1)
+       (box :height '(lh 1))
+       ;; Bottom split: Left = 7-col Mon-Sun Interactive Heatmap | Right = High-Migration + Trash
+       (flex :flex-direction (if narrow 'column 'row) :width 'stretch
+             :gap '((lh 1) (ch 4))
+         (column :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0) :item-gap '(lh 0)
+           (flex :flex-direction 'row :align-items 'center :width 'stretch :height '(lh 1)
+             (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :muted)
+               (text (expr (etaf-agenda-tr
+                            (if daily "Daily Completion Heatmap"
+                              "Daily Completion Heatmap (future month)")))))
+             (box :flex-grow 1 :flex-basis '(px 0) "")
+             (flex :flex-direction 'row :align-items 'center :flex-shrink 0
+               (box :color (etaf-agenda-color :dim) :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+                 (text (expr (etaf-agenda-tr "Less"))))
+               (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat0) :size 0.72 :cell-cols 2)
+               (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat1) :size 0.72 :cell-cols 2)
+               (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat2) :size 0.72 :cell-cols 2)
+               (etaf-agenda-square-tile :filled t :color (etaf-agenda-color :heat3) :size 0.72 :cell-cols 2)
+               (box :color (etaf-agenda-color :dim) :padding '((lh 0) (ch 0) (lh 0) (ch 1))
+                 (text (expr (etaf-agenda-tr "More"))))))
+           (box :height '(lh 1))
+           (flex :if hm-weeks :flex-direction 'row :align-items 'center
+                 :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+             (expr
+              (mapcar (lambda (wl)
+                        (etaf-view
+                         (box :width '(ch 3) :flex-shrink 0 :text-align 'center
+                              :color (etaf-agenda-color :dim)
+                           (text (expr wl)))))
+                      (etaf-agenda-i18n-grid-weekdays))))
            (expr
-            (apply
-             #'append
-             (cl-mapcar
-              (lambda (pair idx)
-                (delq nil
-                      (list
-                       (when (and (> idx 0) (zerop (% idx 7)))
-                         (etaf-view (box :width '(ch 1) :flex-shrink 0 "")))
-                       (etaf-view
-                        (etaf-agenda-square-tile
-                         :filled t
-                         :color (etaf-agenda-views--heat-color (cdr pair))
-                         :size 0.88
-                         :cell-cols heat-tile-w
-                         :help (format "%s：完成 %d 项"
-                                       (etaf-agenda--date-label (car pair))
-                                       (cdr pair)))))))
-              daily
-              (number-sequence 0 (1- (length daily))))))))
-       (etaf-agenda-hrule :color :line-soft)
-       ;; High-frequency migration procrastination alert
-       (column :width 'stretch :item-gap '(lh 0)
-         (box :height '(lh 1) :font-weight 'bold :color (etaf-agenda-color :warning)
-           (text "高频迁移警示"))
-         (box :height '(lh 1))
-         (expr
-          (if (null moved)
-              (list (etaf-view (box :height '(lh 1) :color (etaf-agenda-color :dim)
-                                 (text "本月没有被推迟的条目，执行节奏很稳。"))))
-            (mapcar
-             (lambda (pair)
-               (etaf-view
-                (flex :flex-direction 'row :align-items 'center
-                      :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
-                  (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                       :height '(lh 1) :wrap-mode 'none :overflow 'hidden
-                       :color (etaf-agenda-color :ink)
-                    (text (expr (car pair))))
-                  (etaf-agenda-pill :text (format "推过 %d 次" (cdr pair))
-                                    :fg (etaf-agenda-color :warning)
-                                    :bg (etaf-agenda-color :warning-soft)))))
-             moved))))))))
+            (let* ((gui-p (plist-get (etaf-display-capabilities) :graphic))
+                   (cell-trim (when gui-p
+                                (list '(px 1) 'solid (etaf-agenda-color :bg)))))
+              (mapcar
+               (lambda (wk)
+                 (etaf-view
+                  (flex :flex-direction 'row :align-items 'center
+                        :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+                    (expr
+                     (mapcar
+                      (lambda (pair)
+                        (if (null pair)
+                            (etaf-view (box :width '(ch 3) :flex-shrink 0 :height '(lh 1) ""))
+                          (let* ((d (car pair))
+                                 (cnt (cdr pair))
+                                 (dom (% d 100))
+                                 (is-today (equal d today))
+                                 (bg (cond
+                                      ((> cnt 0) (etaf-agenda-views--heat-color cnt))
+                                      (is-today (etaf-agenda-color :accent-soft))
+                                      (t (etaf-agenda-color :heat-empty))))
+                                 (fg (cond
+                                      ((>= cnt 2) (etaf-agenda-color :bg))
+                                      ((= cnt 1) (etaf-agenda-color :ok))
+                                      (is-today (etaf-agenda-color :accent))
+                                      (t (etaf-agenda-color :dim)))))
+                            (etaf-view
+                             (box :width '(ch 3) :flex-shrink 0 :height '(lh 1)
+                                  :text-align 'center
+                                  :background-color bg
+                                  :border-top cell-trim
+                                  :border-bottom cell-trim
+                                  :color fg :font-weight (if (or is-today (> cnt 0)) 'bold 'normal)
+                                  :role 'button :tab-index 0 :pointer 'hand
+                                  :help-echo (etaf-agenda-tr "%s: %d completed (click to jump)"
+                                                             (etaf-agenda--date-label d) cnt)
+                                  :on-press (lambda () (when on-jump-day (funcall on-jump-day d)))
+                               (text (expr (number-to-string dom))))))))
+                      wk)))))
+               hm-weeks))))
+         (column :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0) :item-gap '(lh 0)
+           (box :height '(lh 1) :font-weight 'bold :color (etaf-agenda-color :warning)
+             (text (expr (etaf-agenda-tr "Frequently Postponed (click to inspect)"))))
+           (box :height '(lh 1))
+           (expr
+            (if (null moved)
+                (list (etaf-view (box :height '(lh 1) :color (etaf-agenda-color :dim)
+                                   (text (expr (etaf-agenda-tr "No postponed items this month — steady pace."))))))
+              (mapcar
+               (lambda (item)
+                 (let ((eid (plist-get item :id))
+                       (title (plist-get item :title))
+                       (cnt (plist-get item :count)))
+                   (etaf-view
+                    (flex :flex-direction 'row :align-items 'center
+                          :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
+                          :role 'button :tab-index 0 :pointer 'hand
+                          :help-echo (etaf-agenda-tr "Click to inspect entry")
+                          :on-press (lambda () (when (and on-open eid) (funcall on-open eid)))
+                      (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                           :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+                           :color (etaf-agenda-color :ink)
+                           :hover-style (etaf-agenda-views--hover-text :accent)
+                        (text (expr title)))
+                      (etaf-agenda-pill :text (etaf-agenda-tr "Moved %dx ›" cnt)
+                                        :fg (etaf-agenda-color :warning)
+                                        :bg (etaf-agenda-color :warning-soft))))))
+               moved)))
+           (box :height '(lh 1))
+           (box :width 'stretch :height '(lh 1) :padding '((lh 0) (ch 1))
+                :background-color (etaf-agenda-color :surface)
+                :color (etaf-agenda-color :muted)
+                :role 'button :tab-index 0 :pointer 'hand
+                :hover-style (etaf-agenda-views--hover)
+                :on-press on-view-trash
+             (text (expr (etaf-agenda-tr "⌫ Trash (%d) ›"
+                                         trash-count))))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; 7. Trash / Dropped Recovery Page
+;;; ---------------------------------------------------------------------------
+
+(etaf-define-component etaf-agenda-trash-page
+    (&key model on-expand-group on-select on-restore on-purge on-back)
+  "Render dropped and soft-deleted entries with 1-click restore and purge."
+  :render
+  (let* ((plan (etaf-agenda-plan model t))
+         (expanded (plist-get plan :expanded-groups))
+         (rows (plist-get plan :trash-rows))
+         (cap (etaf-agenda-group-limit
+               expanded 'trash-all nil (plist-get plan :group-caps)))
+         (shown (seq-take rows cap))
+         (hidden (- (length rows) (length shown)))
+         (sel-id (etaf-value (plist-get model :selected))))
+    (etaf-view
+     (column :width 'stretch :item-gap '(lh 0)
+       (flex :flex-direction 'row :align-items 'center
+             :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+         (etaf-region-badge :region-id 'main :shortcut "t")
+         (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
+           (text (expr (etaf-agenda-tr "Trash"))))
+         (box :width '(ch 1) :flex-shrink 0 "")
+         (box :flex-shrink 0 :color (etaf-agenda-color :accent)
+              :role 'button :tab-index 0 :pointer 'hand
+              :hover-style (etaf-agenda-views--hover-text :ink)
+              :on-press on-back
+           (text (expr (etaf-agenda-tr "‹ Back to Today"))))
+         (box :flex-grow 1 :flex-basis '(px 0) "")
+         (box :flex-shrink 0 :color (etaf-agenda-color :dim)
+           (text (expr (etaf-agenda-tr "%d total · R restore · d purge" (length rows))))))
+       (box :height '(lh 1))
+       (expr
+        (if (null rows)
+            (list (etaf-view
+                   (etaf-empty :title (etaf-agenda-tr "Trash is empty")
+                               :description (etaf-agenda-tr "Dropped (z) or soft-deleted (d) items appear here for recovery."))))
+          (append
+           (mapcar
+            (lambda (r)
+              (let* ((rid (plist-get r :id))
+                     (sel (equal sel-id rid))
+                     (is-del (eq (plist-get r :trash-kind) 'deleted)))
+                (etaf-view
+                 (flex :flex-direction 'row :align-items 'center
+                       :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
+                       :padding '((lh 0) (ch 1) (lh 0) (ch 0))
+                       :background-color (when sel (etaf-agenda-color :select))
+                       :role 'button :tab-index 0 :pointer 'hand
+                       :ref (intern (concat "agenda-row-" rid))
+                       :number-item (list :label (or (plist-get r :title) ""))
+                       :on-press (lambda () (when on-select (funcall on-select rid)))
+                   (box :width '(ch 2) :flex-shrink 0 :color (etaf-agenda-color :accent)
+                     (etaf-number-gutter :ref (intern (concat "agenda-row-" rid))
+                                         :fallback (if sel "▎" " ")
+                                         :width 2))
+                   (etaf-agenda-pill :text (etaf-agenda-tr (if is-del "Deleted" "Dropped"))
+                                     :fg (etaf-agenda-color (if is-del :danger :warning))
+                                     :bg (etaf-agenda-color (if is-del :danger-soft :warning-soft))
+                                     :trim (if sel (etaf-agenda-color :select) (etaf-agenda-color :bg)))
+                   (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                        :height '(lh 1) :wrap-mode 'none :overflow 'hidden
+                        :color (if sel (etaf-agenda-color :ink) (etaf-agenda-color :muted))
+                     (text (expr (plist-get r :title))))
+                   (box :flex-shrink 0 :color (etaf-agenda-color :dim)
+                     (text (expr (or (plist-get r :project-name)
+                                     (plist-get r :area-name)
+                                     (etaf-agenda-tr "Inbox")))))
+                   (box :flex-shrink 0 :padding '((lh 0) (ch 1))
+                        :color (etaf-agenda-color :ok) :font-weight 'bold
+                        :role 'button :tab-index 0 :pointer 'hand
+                        :hover-style (etaf-agenda-views--hover-text :ink)
+                        :on-press (lambda () (when on-restore (funcall on-restore rid)))
+                     (text (expr (etaf-agenda-tr "Restore"))))
+                   (box :flex-shrink 0 :padding '((lh 0) (ch 1))
+                        :color (etaf-agenda-color :danger)
+                        :role 'button :tab-index 0 :pointer 'hand
+                        :hover-style (etaf-agenda-views--hover-text :ink)
+                        :on-press (lambda () (when on-purge (funcall on-purge rid)))
+                     (text (expr (etaf-agenda-tr "Purge"))))))))
+            shown)
+           (when (> hidden 0)
+             (list (etaf-view
+                    (etaf-agenda-expand-row
+                     :group-key 'trash-all
+                     :hidden hidden
+                     :total (length rows)
+                     :on-expand on-expand-group)))))))))))
 
 (provide 'etaf-agenda-views-pages)
 ;;; etaf-agenda-views-pages.el ends here

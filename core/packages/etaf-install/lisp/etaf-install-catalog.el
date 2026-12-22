@@ -59,6 +59,7 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (etaf-pomodoro "Focus timer" application etaf-pomodoro-open)
     (maillist "Mailing-list archive client" application maillist-open sqlite)
     (zettel "Spatial card-note wall and linked-note workspace" application zettel-open sqlite)
+    (etaf-agenda "Daily log, task list, calendar and habits" application etaf-agenda-open sqlite)
     (etaf-xiangqi "Xiangqi" game etaf-xiangqi-open)
     (etaf-tanks "Tank battle" game etaf-tanks-open)
     (etaf-hints "Quick jump hints extension" extension nil melpa)
