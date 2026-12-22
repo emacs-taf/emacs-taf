@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 39 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为三层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 1 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`apps/`（16 个应用及 2 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 40 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为三层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包及 1 个孵化包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`apps/`（17 个应用及 2 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -89,6 +89,7 @@
 | [etaf-weread](https://github.com/emacs-taf/etaf-weread) | 微信读书客户端：书架、笔记本、划线、书店搜索与统计 | etaf、etaf-ui、etaf-db |
 | [etaf-md](https://github.com/emacs-taf/etaf-md) | 原生 Markdown 全语法渲染器：居中版心、完整网格表格、35+ `:::` 拓展容器、内置 QuickJS 零浏览器 Mermaid/MathJax 矢量图、双栏实时对照预览 | etaf、etaf-media、etaf-ui、etaf-doc |
 | [etaf-org](https://github.com/emacs-taf/etaf-org) | Org 阅读视图与活文档引擎：完整 Org 语法、可扩展节点与样式规则、活文档组件、Mermaid/KaTeX 渲染、独立大纲侧窗与 O(Δ) 双栏实时预览 | etaf、etaf-media、etaf-ui、etaf-doc |
+| [zettel](https://github.com/emacs-taf/zettel) | 空间卡片笔记墙与双链工作台：双区卡片网格、多级 `#标签` 侧栏、五向无框纸面抽屉、`[[双向链接]]` 与 SQLite 反向链接索引 | etaf、etaf-ui、etaf-db、etaf-doc |
 | [etaf-rss](https://github.com/emacs-taf/etaf-rss) | RSS 阅读器：订阅、分组、未读与收藏、阅读栏、搜索与 OPML（本地 JSON 或 Miniflux） | etaf、etaf-ui |
 | [maillist](https://github.com/emacs-taf/maillist) | 邮件列表客户端：public-inbox 主题列表、未读与星标、固定顶栏阅读、本地状态与 smtpmail 回复 | etaf、etaf-ui、etaf-db |
 | [etaf-reader](https://github.com/emacs-taf/etaf-reader) | 本地电子书阅读器：EPUB/TXT/Markdown/HTML/FB2/PDF 导入、翻页阅读、标注与进度 | etaf、etaf-ui、etaf-db |
@@ -140,7 +141,7 @@
 ```text
 emacs-taf/
 ├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<18 个框架/扩展/手册包>
-├── apps/                     # 18 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
+├── apps/                     # 19 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
 ├── games/                    # 3 款游戏（已发布游戏各自投影 → emacs-taf/<game>）
 ├── scripts/                  # 共用构建、结构/API/文档门禁、影响面分析（refscope）、发布与媒体托管脚本
 ├── docs/                     # Monorepo 工具手册、生态架构规范与键盘导航契约

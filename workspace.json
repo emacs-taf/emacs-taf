@@ -280,6 +280,13 @@
       "branch": "main",
       "repo": "emacs-taf/maillist",
       "url": "https://github.com/emacs-taf/maillist.git"
+    },
+    "zettel": {
+      "path": "apps/zettel",
+      "role": "application",
+      "branch": "main",
+      "repo": "emacs-taf/zettel",
+      "url": "https://github.com/emacs-taf/zettel.git"
     }
   }
 }

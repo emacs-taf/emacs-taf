@@ -199,6 +199,10 @@
       "zh": "共享文档基础设施：Markdown 解析/高亮/渲染、LRU 图片与二维码缓存、QuickJS Mermaid/MathJax 排版引擎、工作区资产、节点协议与书刊组件",
       "core_en": "Shared document infrastructure (Markdown, QuickJS Mermaid/MathJax, LRU/QR cache, workspace assets, node protocol, editorial widgets)",
       "core_zh": "共享文档基础设施（Markdown、QuickJS Mermaid/MathJax、LRU/二维码缓存、工作区资产、节点协议与书刊组件）"
+    },
+    "zettel": {
+      "en": "Spatial card-note wall and linked-note workspace: two-zone card grid, `#multi/level` tag rail, 5-way borderless paper sheet, `[[wiki-links]]` and SQLite backlink index",
+      "zh": "空间卡片笔记墙与双链工作台：双区卡片网格、多级 `#标签` 侧栏、五向无框纸面抽屉、`[[双向链接]]` 与 SQLite 反向链接索引"
     }
   },
   "core_order": [
@@ -229,6 +233,7 @@
     "etaf-weread",
     "etaf-md",
     "etaf-org",
+    "zettel",
     "etaf-rss",
     "maillist",
     "etaf-reader",

@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 39 packages in the ecosystem. Packages are organized into three layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 1 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `apps/` (16 applications plus 2 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into three layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages plus 1 incubating, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `apps/` (17 applications plus 2 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -89,6 +89,7 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-weread](https://github.com/emacs-taf/etaf-weread) | WeChat Reading client: shelf, notebook, highlights, store search and statistics | etaf, etaf-ui, etaf-db |
 | [etaf-md](https://github.com/emacs-taf/etaf-md) | Native Markdown renderer and live previewer: centered measure, full-grid tables, 35+ `:::` containers, zero-browser QuickJS Mermaid/MathJax SVGs and lockstep split preview | etaf, etaf-media, etaf-ui, etaf-doc |
 | [etaf-org](https://github.com/emacs-taf/etaf-org) | Org reading view and living documents: native Org syntax, extensible node engine, live widgets, Mermaid/KaTeX diagrams, outline side window and O(Δ) live split preview | etaf, etaf-media, etaf-ui, etaf-doc |
+| [zettel](https://github.com/emacs-taf/zettel) | Spatial card-note wall and linked-note workspace: two-zone card grid, `#multi/level` tag rail, 5-way borderless paper sheet, `[[wiki-links]]` and SQLite backlink index | etaf, etaf-ui, etaf-db, etaf-doc |
 | [etaf-rss](https://github.com/emacs-taf/etaf-rss) | RSS reader: subscriptions, folders, unread/starred scopes, reading pane, search and OPML (local JSON or Miniflux) | etaf, etaf-ui |
 | [maillist](https://github.com/emacs-taf/maillist) | Mailing-list client: public-inbox thread list, unread/star marks, fixed-header reader and smtpmail replies | etaf, etaf-ui, etaf-db |
 | [etaf-reader](https://github.com/emacs-taf/etaf-reader) | Local ebook reader: EPUB/TXT/Markdown/HTML/FB2/PDF import, paged reading, annotations and progress | etaf, etaf-ui, etaf-db |
@@ -140,7 +141,7 @@ These companion repositories build on the ETAF framework through published packa
 ```text
 emacs-taf/
 ├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<18 core/ext/manual pkgs>
-├── apps/                     # 18 end-user applications (published apps project individually → emacs-taf/<app>)
+├── apps/                     # 19 end-user applications (published apps project individually → emacs-taf/<app>)
 ├── games/                    # 3 games (published games project individually → emacs-taf/<game>)
 ├── scripts/                  # Shared build, structure/API/doc checks, refscope, release and media publishing tools
 ├── docs/                     # Monorepo tool manual, ecosystem architecture and keyboard navigation contracts

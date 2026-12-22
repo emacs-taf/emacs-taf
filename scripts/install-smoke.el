@@ -248,7 +248,7 @@ matching `etaf-install-doctor')."
         (kill-buffer buffer))))
   (when (memq target '(etaf-md etaf-org etaf-video-player etaf-desktop
                    etaf-telega etaf-xiangqi etaf-tanks etaf-weread etaf-ncm
-                   etaf-bili etaf-youtube etaf-pomodoro maillist))
+                   etaf-bili etaf-youtube etaf-pomodoro maillist zettel))
     ;; Applications install and load like any package; their external tools are
     ;; runtime capabilities, so a missing ffmpeg must not fail the install gate.
     (require target)

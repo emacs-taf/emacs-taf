@@ -1,0 +1,389 @@
+;;; zettel-tests.el --- Public-API acceptance tests for zettel -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+;;
+;; Public-behavior ERT suite verifying `zettel' storage invariants, SQLite
+;; rebuild & self-healing, multi-store isolation, CRUD + lossless undo,
+;; Google Keep + Heptabase Card Wall (`PINNED' / `OTHERS' two-zone grid,
+;; collapsible left `#tag' sidebar, 1-click card open into configurable 5-way
+;; Note Sheet, 1-click `★/☆' pin toggle, clickable `#tag' chips, borderless
+;; paper `+ New n' composer, subtle backdrop dimming, and `C-g' / `Esc' dismiss).
+
+;;; Code:
+
+(require 'ert)
+(require 'cl-lib)
+(require 'seq)
+(require 'etaf)
+(require 'etaf-ui)
+(require 'zettel)
+
+(defmacro zettel-test--with-temp-dir (var &rest body)
+  "Bind VAR to a fresh temporary directory and delete it after BODY."
+  (declare (indent 1))
+  `(let ((,var (make-temp-file "zettel-test-" t)))
+     (unwind-protect
+         (progn ,@body)
+       (delete-directory ,var t))))
+
+(ert-deftest zettel-tests-seed-tags-and-scopes ()
+  "Empty store seeds starter cards, `#tags', pinned and untagged counts."
+  (zettel-test--with-temp-dir dir
+    (let ((session (zettel-create :directory dir :seed t)))
+      (unwind-protect
+          (let* ((st (zettel-state session))
+                 (tags (mapcar (lambda (r) (plist-get r :tag))
+                               (plist-get st :tags)))
+                 (doc (zettel-doctor dir)))
+            (should (= (plist-get st :total) 10))
+            (should (= (plist-get st :pinned) 2))
+            (should (= (plist-get st :untagged) 1))
+            (should (plist-get st :sidebar-open))
+            (should (member "#elisp" tags))
+            (should (member "#elisp/etaf" tags))
+            (should (= (plist-get doc :cards) 10))
+            (should (file-exists-p (plist-get doc :db-file))))
+        (zettel-destroy session)))))
+
+(ert-deftest zettel-tests-incompatible-sqlite-cache-rebuilds-from-markdown ()
+  "Broken or deleted `.zettel' SQLite cache rebuilds losslessly from `.md' files."
+  (zettel-test--with-temp-dir dir
+    (let ((s1 (zettel-create :directory dir :seed nil)))
+      (zettel-model-add s1 "# First Card\n\nBody with #storage/sqlite and [[Second Card]].")
+      (zettel-destroy s1))
+    (let* ((db-path (expand-file-name ".zettel/index.sqlite3" dir))
+           (_ (delete-file db-path))
+           (handle (sqlite-open db-path)))
+      (sqlite-execute handle "CREATE TABLE cards (legacy_col TEXT NOT NULL);")
+      (sqlite-close handle))
+    (let ((s2 (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (let* ((st (zettel-state s2))
+                 (backups (directory-files (expand-file-name ".zettel" dir)
+                                           nil "\\.rebuild-")))
+            (should backups)
+            (should (= (plist-get st :total) 1))
+            (should (equal (plist-get (car (plist-get st :cards)) :title)
+                           "First Card"))
+            ;; Deleting `.zettel' while a session is open self-heals on write/sync.
+            (delete-directory (expand-file-name ".zettel" dir) t)
+            (zettel-model-add s2 "Second card after live index removal #storage/sqlite")
+            (should (= (plist-get (zettel-state s2) :total) 2)))
+        (zettel-destroy s2)))))
+
+(ert-deftest zettel-tests-two-stores-stay-isolated ()
+  "Two sessions over separate directories never leak cards across stores."
+  (zettel-test--with-temp-dir dir-a
+    (zettel-test--with-temp-dir dir-b
+      (let ((sa (zettel-create :directory dir-a :seed nil))
+            (sb (zettel-create :directory dir-b :seed nil)))
+        (unwind-protect
+            (progn
+              (zettel-model-add sa "Note in store A #alpha")
+              (zettel-model-add sb "First note in store B #beta")
+              (zettel-model-add sb "Second note in store B #beta")
+              (should (= (plist-get (zettel-state sa) :total) 1))
+              (should (= (plist-get (zettel-state sb) :total) 2)))
+          (zettel-destroy sa)
+          (zettel-destroy sb))))))
+
+(ert-deftest zettel-tests-new-edit-pin-archive-restore-and-undo ()
+  "Inline composer, `# Title' parsing, edit, pin, trash, restore and undo."
+  (zettel-test--with-temp-dir dir
+    (let ((s (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (progn
+            (zettel-model-begin-new s)
+            (should (eq (plist-get (zettel-state s) :view) 'new))
+            (zettel-model-cancel-new s)
+            (should (eq (plist-get (zettel-state s) :view) 'wall))
+            (zettel-model-begin-new s)
+            (let ((id (zettel-model-add s "Initial quick thought #testing")))
+              (should (eq (plist-get (zettel-state s) :view) 'wall))
+              (should (= (plist-get (zettel-state s) :total) 1))
+              (zettel-model-update-body s id "# Clear Heading\n\nUpdated body #notes")
+              (zettel-model-toggle-pin s id)
+              (let ((card (car (plist-get (zettel-state s) :cards))))
+                (should (equal (plist-get card :title) "Clear Heading"))
+                (should (plist-get card :pinned)))
+              (zettel-model-archive s id)
+              (should (= (plist-get (zettel-state s) :total) 0))
+              (should (= (plist-get (zettel-state s) :trash) 1))
+              (zettel-model-undo s)
+              (should (= (plist-get (zettel-state s) :total) 1))
+              (should (= (plist-get (zettel-state s) :trash) 0))
+              (zettel-model-archive s id)
+              (zettel-model-restore s id)
+              (should (= (plist-get (zettel-state s) :total) 1))))
+        (zettel-destroy s)))))
+
+(ert-deftest zettel-tests-center-peek-links-and-breadcrumb-back ()
+  "Center Peek opens card, follows `[[links]]', creates targets, steps back."
+  (zettel-test--with-temp-dir dir
+    (let ((s (zettel-create :directory dir :seed nil)))
+      (unwind-protect
+          (let* ((id-a (zettel-model-add s "# Card Alpha\n\nPoints to [[Card Beta]]. #graph"))
+                 (id-b (zettel-model-add s "# Card Beta\n\nPoints to [[Card Gamma]]. #graph")))
+            (zettel-model-open-card s id-a)
+            (should (eq (plist-get (zettel-state s) :view) 'detail))
+            (should (equal (plist-get (zettel-state s) :detail-id) id-a))
+            ;; Follow existing link -> moves to Beta inside Center Peek and records Alpha.
+            (zettel-model-follow-link s "Card Beta")
+            (should (equal (plist-get (zettel-state s) :detail-id) id-b))
+            (should (equal (plist-get (zettel-state s) :trail) (list id-a)))
+            ;; Follow missing link -> creates Card Gamma on disk and appends Beta to trail.
+            (let ((id-g (zettel-model-follow-link s "Card Gamma")))
+              (should id-g)
+              (should (= (plist-get (zettel-state s) :total) 3))
+              (should (equal (plist-get (zettel-state s) :trail) (list id-a id-b)))
+              (zettel-model-link-two s id-g id-a))
+            ;; Step back twice -> Beta -> Alpha -> third step closes Center Peek to Wall!
+            (zettel-model-step-back s)
+            (should (equal (plist-get (zettel-state s) :detail-id) id-b))
+            (zettel-model-step-back s)
+            (should (equal (plist-get (zettel-state s) :detail-id) id-a))
+            (zettel-model-step-back s)
+            (should (eq (plist-get (zettel-state s) :view) 'wall)))
+        (zettel-destroy s)))))
+
+(ert-deftest zettel-tests-keep-wall-five-way-sheet-and-viewports ()
+  "Pure 3-column Wall, left sidebar, 5-way Note Sheet, and backdrop brightness."
+  (zettel-test--with-temp-dir dir
+    (let ((zettel-buffer-name "*Zettel-Test*")
+          (zettel-sheet-placement 'right)
+          (zettel-backdrop-brightness 0.88))
+      (unwind-protect
+          (dolist (vp '((144 . 34) (104 . 28) (74 . 22)))
+            (setq zettel-sheet-placement 'right)
+            (let ((buf (zettel-open dir (list :viewport-width (* (car vp) 8)
+                                              :viewport-height (cdr vp)))))
+              (should (buffer-live-p buf))
+              (with-current-buffer buf
+                (should mode-line-format)
+                (should-not cursor-type)
+                (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
+                  (should-not (string-match-p "[┌┐└┘]" txt))
+                  (should-not (string-match-p "Fleeting\\|Literature\\|Permanent" txt))
+                  (should-not (string-match-p "Take a note" txt))
+                  (should (string-match-p "\\+ New" txt))
+                  (should (string-match-p "PINNED" txt))
+                  (if (>= (cdr vp) 26)
+                      (should (string-match-p "OTHERS" txt))
+                    (zettel-next-row)
+                    (should (string-match-p "OTHERS"
+                                            (buffer-substring-no-properties
+                                             (point-min) (point-max))))
+                    (zettel-prev-row))
+                  (when (>= (car vp) 96)
+                    (should (string-match-p "TAGS" txt)))
+                  (when (= (car vp) 144)
+                    (should (string-match-p "save right onto the" txt))
+                    (should (string-match-p "card wall\\." txt))))
+                ;; Open right-docked Note Sheet -> Wall stays mounted underneath while LINKED NOTES renders!
+                (zettel-activate)
+                (let ((dtxt (buffer-substring-no-properties (point-min) (point-max))))
+                  (when (>= (cdr vp) 26)
+                    (should (string-match-p "LINKED NOTES" dtxt)))
+                  (when (>= (car vp) 104)
+                    (should (string-match-p "PINNED" dtxt)))
+                  (should (string-match-p "Close Esc" dtxt))
+                  (should (string-match-p "Emacs" dtxt)))
+                ;; Cycle all 5 sheet placements (`right' -> `bottom' -> `top' -> `left' -> `center' -> `right').
+                (when (= (car vp) 144)
+                  (dolist (expected '(bottom top left center right))
+                    (should (eq (zettel-cycle-placement) expected))
+                    (let ((ptxt (buffer-substring-no-properties (point-min) (point-max))))
+                      (should (string-match-p "Close Esc" ptxt)))))
+                ;; Open borderless paper New Note sheet via `zettel-new', then dismiss back to Wall.
+                (zettel-new)
+                (let ((ntxt (buffer-substring-no-properties (point-min) (point-max))))
+                  (should (string-match-p "New Note" ntxt))
+                  (should (string-match-p "Save C-c C-c" ntxt))
+                  (when (>= (car vp) 104)
+                    (should (string-match-p "PINNED" ntxt))))
+                (zettel-view-wall))))
+        (when (get-buffer "*Zettel-Test*")
+          (zettel-close)))))
+  (zettel-test--with-temp-dir dir
+    (let ((zettel-default-directory dir)
+          (panel-model (zettel-panel-create))
+          (buf (get-buffer-create " *zettel-panel-test*")))
+      (unwind-protect
+          (progn
+            (etaf-mount buf (zettel-view panel-model)
+                        '(:viewport-width 480 :viewport-height 15))
+            (with-current-buffer buf
+              (should (> (buffer-size) 20))))
+        (ignore-errors (etaf-unmount buf))
+        (kill-buffer buf)
+        (zettel-destroy panel-model)))))
+
+(ert-deftest zettel-tests-single-click-open-pin-tags-sidebar-and-inputs ()
+  "1-click card open, pin/tag chips, sidebar toggle, down arrow, and inputs."
+  (zettel-test--with-temp-dir dir
+    (let ((zettel-buffer-name "*Zettel-E2E*")
+          (zettel-sheet-placement 'right))
+      (unwind-protect
+          (let* ((buf (zettel-open dir '(:viewport-width 1152 :viewport-height 34)))
+                 (rt (etaf-runtime-for-buffer buf)))
+            (with-current-buffer buf
+              (cl-labels ((press (ref)
+                            (etaf-runtime-flush rt)
+                            (etaf-dispatch-event rt ref 'press)
+                            (etaf-runtime-flush rt))
+                          (snap ()
+                            (zettel-state (etaf-app-state)))
+                          (screen ()
+                            (buffer-substring-no-properties (point-min) (point-max))))
+                ;; 1. Single-clicking an UNFOCUSED card on the Wall opens Center Peek in 1 click!
+                (let* ((vis (plist-get (snap) :visible-ids))
+                       (first-id (nth 0 vis))
+                       (third-id (nth 2 vis)))
+                  (should (equal (plist-get (snap) :selected-id) first-id))
+                  (press (intern (concat "zettel-wall-" third-id)))
+                  (should (eq (plist-get (snap) :view) 'detail))
+                  (should (equal (plist-get (snap) :detail-id) third-id))
+                  ;; Pane `context' inside Note Sheet focuses `+ Link Note L` cleanly!
+                  (etaf-pane-focus 'context rt)
+                  (should (eq (etaf-focused-host-ref rt) 'zettel-btn-empty-link))
+                  ;; Close Center Peek via `Close Esc' button -> returns to exact card on Wall!
+                  (press 'zettel-btn-back)
+                  (should (eq (plist-get (snap) :view) 'wall))
+                  (should (equal (plist-get (snap) :selected-id) third-id))
+                  ;; 2. Column-preserving vertical grid movement across PINNED (2 cards) -> OTHERS (col 0)!
+                  (press 'zettel-nav-all)
+                  (etaf-set-value (plist-get (etaf-app-state) :selected-id) first-id)
+                  (zettel-next-row)
+                  ;; Pinned Row 0 Col 0 (`first-id') moving down 1 row must land on Others Row 0 Col 0 (`third-id')!
+                  (should (equal (plist-get (snap) :selected-id) third-id))
+                  ;; 3. 1-click `☆` Pin button right on the card header pins it without opening Center Peek!
+                  (press (intern (concat "zettel-card-pin-" third-id)))
+                  (should (eq (plist-get (snap) :view) 'wall))
+                  (should (= (plist-get (snap) :pinned) 3))
+                  ;; Unpin it back with 1 click on `★`:
+                  (press (intern (concat "zettel-card-pin-" third-id)))
+                  (should (= (plist-get (snap) :pinned) 2)))
+                ;; 4. Click `#architecture' directly in the left sidebar -> filters immediately!
+                (press (intern "zettel-nav-tag-#architecture"))
+                (should (equal (plist-get (snap) :filter) "#architecture"))
+                (should (= (length (plist-get (snap) :visible-ids)) 2))
+                ;; Click `All Notes' in left sidebar -> back to 10 notes.
+                (press 'zettel-nav-all)
+                (should (eq (plist-get (snap) :filter) 'all))
+                (should (= (length (plist-get (snap) :visible-ids)) 10))
+                ;; Toggle sidebar hide & show via `zettel-toggle-sidebar' (`\').
+                (zettel-toggle-sidebar)
+                (should-not (plist-get (snap) :sidebar-open))
+                (zettel-toggle-sidebar)
+                (should (plist-get (snap) :sidebar-open))
+                ;; 5. Click top-right `+ New  n' button -> opens borderless paper sheet, test placement pill, Cancel & Save!
+                (press 'zettel-btn-new)
+                (should (eq (plist-get (snap) :view) 'new))
+                (press 'zettel-btn-placement)
+                (should (eq (plist-get (snap) :placement) 'bottom))
+                (dotimes (_ 4)
+                  (press 'zettel-btn-placement))
+                (should (eq (plist-get (snap) :placement) 'right))
+                (etaf-text-input-begin rt 'zettel-new-input)
+                (should (etaf-text-input-active-p rt))
+                (execute-kbd-macro "discarded draft")
+                ;; Cycling placement (`P') or dismissing (`zettel-view-wall') while
+                ;; editing must NEVER prematurely submit the draft!
+                (zettel-cycle-placement)
+                (should (eq (plist-get (snap) :view) 'new))
+                (should (= (plist-get (snap) :total) 10))
+                (zettel-cycle-placement)
+                (zettel-cycle-placement)
+                (zettel-cycle-placement)
+                (zettel-cycle-placement)
+                (should (eq (plist-get (snap) :placement) 'right))
+                (press 'zettel-btn-cancel-new)
+                (should-not (etaf-text-input-active-p rt))
+                (should (eq (plist-get (snap) :view) 'wall))
+                (should (= (plist-get (snap) :total) 10))
+                (press 'zettel-btn-new)
+                (etaf-text-input-begin rt 'zettel-new-input)
+                (execute-kbd-macro "# Paper Sheet Note\n\nSaved from borderless New Note sheet #e2e")
+                (press 'zettel-btn-save-new)
+                (should-not (etaf-text-input-active-p rt))
+                (should (eq (plist-get (snap) :view) 'wall))
+                (should (= (plist-get (snap) :total) 11))
+                ;; 6. Open new note in Center Peek -> Edit inline -> Save -> Trash -> Restore from sidebar Trash!
+                (zettel-activate)
+                (press 'zettel-btn-edit)
+                (etaf-text-input-begin rt 'zettel-edit-input)
+                (should (etaf-text-input-active-p rt))
+                (execute-kbd-macro " + edited")
+                (press 'zettel-btn-save-edit)
+                (should-not (etaf-text-input-active-p rt))
+                (let ((trashed-id (plist-get (snap) :detail-id)))
+                  (press 'zettel-btn-trash)
+                  (should (eq (plist-get (snap) :view) 'wall))
+                  (should (= (plist-get (snap) :total) 10))
+                  (should (= (plist-get (snap) :trash) 1))
+                  (press 'zettel-nav-trash)
+                  (press (intern (concat "zettel-wall-" trashed-id)))
+                  (should (= (plist-get (snap) :total) 11))
+                  (should (= (plist-get (snap) :trash) 0)))
+                (press 'zettel-nav-all)
+                (zettel-undo))))
+        (when (get-buffer "*Zettel-E2E*")
+          (zettel-close))))))
+
+(ert-deftest zettel-tests-static-keymaps-liberated-keys-panes-and-action-menu ()
+  "Static `zettel-wall-map' exposes real commands (`t', `w', `r', `1..4', `.'), `Tab' cycles panes, and `C-g' pops layers."
+  (zettel-test--with-temp-dir dir
+    (let ((zettel-buffer-name "*Zettel-Keys*"))
+      (unwind-protect
+          (let* ((buf (zettel-open dir '(:viewport-width 1152 :viewport-height 34)))
+                 (rt (etaf-runtime-for-buffer buf)))
+            (with-current-buffer buf
+              ;; 1. `C-h k` / `key-binding` sees real named command symbols directly:
+              (should (eq (key-binding (kbd "t") t) #'zettel-filter))
+              (should (eq (key-binding (kbd "w") t) #'zettel-copy-wiki-link))
+              (should (eq (key-binding (kbd "r") t) #'zettel-sync))
+              (should (eq (key-binding (kbd "1") t) #'zettel-filter-all))
+              (should (eq (key-binding (kbd "2") t) #'zettel-filter-pinned))
+              (should (eq (key-binding (kbd "3") t) #'zettel-filter-untagged))
+              (should (eq (key-binding (kbd "4") t) #'zettel-filter-trash))
+              (should (eq (key-binding (kbd ".") t) #'zettel-actions))
+              ;; Resting root leaves `<escape>` unbound and `C-g` as native `keyboard-quit`:
+              (should-not (key-binding (kbd "<escape>")))
+              (should (eq (key-binding (kbd "C-g") t) #'keyboard-quit))
+              ;; 2. `w` copies `[[Note Title]]` wiki-link of focused card:
+              (let ((copied (call-interactively (key-binding (kbd "w") t))))
+                (should (string-prefix-p "[[" copied))
+                (should (equal copied (current-kill 0 t))))
+              ;; 3. `2` filters to Pinned (2 notes), `1` returns to All Notes (10 notes):
+              (call-interactively (key-binding (kbd "2") t))
+              (should (eq (plist-get (zettel-state (etaf-app-state)) :filter) 'pinned))
+              (should (= (length (plist-get (zettel-state (etaf-app-state)) :visible-ids)) 2))
+              (call-interactively (key-binding (kbd "1") t))
+              (should (eq (plist-get (zettel-state (etaf-app-state)) :filter) 'all))
+              (should (= (length (plist-get (zettel-state (etaf-app-state)) :visible-ids)) 10))
+              ;; 4. `Tab` cycles workspace `:pane` containers (`wall` <-> `sidebar`):
+              (should (eq (etaf-active-pane rt) 'wall))
+              (call-interactively (key-binding (kbd "TAB") t))
+              (should (eq (etaf-active-pane rt) 'sidebar))
+              (call-interactively (key-binding (kbd "TAB") t))
+              (should (eq (etaf-active-pane rt) 'wall))
+              ;; 5. `t` opens Filter Notes modal; interactive `C-g` (`pre-command-hook`) pops it:
+              (call-interactively (key-binding (kbd "t") t))
+              (should (eq (etaf-value (plist-get (etaf-app-state) :overlay)) 'tags))
+              (should (eq (key-binding (kbd "C-g") t) #'keyboard-quit))
+              (let ((this-command 'keyboard-quit))
+                (run-hooks 'pre-command-hook)
+                (call-interactively this-command))
+              (should-not (etaf-value (plist-get (etaf-app-state) :overlay)))
+              ;; 6. `.` opens mnemonic `etaf-action-menu` (`[e]`, `[w]`, `[p]`, `[d]`):
+              (call-interactively (key-binding (kbd ".") t))
+              (should (string-match-p "\\[w\\]"
+                                      (buffer-substring-no-properties (point-min) (point-max))))
+              (etaf-action-menu-close rt)))
+        (when (get-buffer "*Zettel-Keys*")
+          (zettel-close))))))
+
+(provide 'zettel-tests)
+;;; zettel-tests.el ends here

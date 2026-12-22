@@ -165,6 +165,11 @@
       "resources": [
         "docs"
       ]
+    },
+    "zettel": {
+      "resources": [
+        "docs"
+      ]
     }
   },
   "targets": [
@@ -196,6 +201,7 @@
     "etaf-youtube",
     "etaf-tanks",
     "etaf-pomodoro",
-    "maillist"
+    "maillist",
+    "zettel"
   ]
 }
