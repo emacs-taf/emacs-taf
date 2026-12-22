@@ -248,9 +248,11 @@
 ;; Invalid ETAF animation operation
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
-;; Function: etaf-app-open (name view &key state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
+;; Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
 ;;;###autoload (autoload 'etaf-app-open "etaf" nil nil)
 ;; Open VIEW as the application buffer NAME and return the buffer.
+;; Optional APP names the registered application symbol (stored for
+;; `etaf-app-id' and merged into `:meta' as `:app' when omitted there).
 ;; An application is one named buffer showing one mounted View; this is its
 ;; lifecycle entry, replacing per-application buffer setup, resize hooks and
 ;; face remapping.  An open application of the same NAME closes first.  The
@@ -306,6 +308,16 @@
 ;; that should reselect an open application instead of reopening it checks
 ;; this first.
 ;;
+;; Function: etaf-app-id (&optional buffer-or-name)
+;;;###autoload (autoload 'etaf-app-id "etaf" nil nil)
+;; Return the application ID symbol of the open application in BUFFER-OR-NAME
+;; (default the current buffer), or nil when unbound.
+;;
+;; Hook: etaf-app-register-functions
+;; Abnormal hook run as `(FN ID MANIFEST)' whenever `etaf-app-register'
+;; registers or updates an application manifest, enabling layers such as
+;; `etaf-ui' to provision per-application theme options automatically.
+;;
 ;; Function: etaf-app-register (id &rest spec)
 ;;;###autoload (autoload 'etaf-app-register "etaf" nil nil)
 ;; Register or update ETAF application manifest ID from keyword plist SPEC.
@@ -313,9 +325,10 @@
 ;; `:description', `:hosts' (subset of `buffer', `desktop', `panel', `pip'),
 ;; `:open', `:session' (`:create', `:view', optional `:close', `:keep-alive',
 ;; `:multiple-instances'), `:window', `:panel', `:file-extensions',
-;; `:capabilities' and `:doctor'.  Function entries accept unloaded symbols so
-;; autoloaded manifests register with zero startup cost.  Signals
-;; `etaf-runtime-error' on invalid specs; returns a detached manifest copy.
+;; `:capabilities', `:doctor' and `:theme' (default theme symbol or keyword
+;; plist).  Function entries accept unloaded symbols so autoloaded manifests
+;; register with zero startup cost.  Signals `etaf-runtime-error' on invalid
+;; specs; runs `etaf-app-register-functions' and returns a detached copy.
 ;;
 ;; Function: etaf-app-unregister (id)
 ;;;###autoload (autoload 'etaf-app-unregister "etaf" nil nil)
@@ -1035,170 +1048,96 @@
 ;; Invalid ETAF Event
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
+;; Macro: etaf-define-keymap (name &rest body)
+;;;###autoload (autoload 'etaf-define-keymap "etaf" nil nil 'macro)
+;; Define static native Emacs keymap NAME with single-source help metadata.
+;; Leading `:parent', `:group' and `:doc' keywords configure inheritance and the
+;; section heading shown in `etaf-help'; remaining `(KEY COMMAND [LABEL])'
+;; forms bind named interactive commands directly on NAME.
+;;
+;; Variable: etaf-base-map
+;; Lowest-priority base keymap inherited by ETAF workspace buffers.  Reserves
+;; zero letters or digits against application or pane keymaps.
+;;
 ;; Function: etaf-help (&optional runtime)
 ;;;###autoload (autoload 'etaf-help "etaf" nil t)
 ;; Open read-only keyboard help as a modal inside RUNTIME's existing buffer.
-;; RUNTIME defaults to the active/current-buffer Runtime.  The opening scope
-;; is captured before focus moves; repeated calls reuse that help.  No frame,
-;; window, help buffer or application Runtime is created.  Escape closes the
-;; help and restores a surviving opening focus and window position.  While
-;; open, native window scrolling starts at the canvas top so the modal stays
-;; visible; a rejected renderer restores the original position.  Return
-;; the application buffer.  A non-mounted Runtime signals etaf-runtime-error.
-;; `etaf-ui' supplies the searchable catalog presentation when loaded; core
-;; alone supplies a scrollable modal.  Neither executes listed commands.
-;; Calls inside an event or batch defer opening until its work is published.
-;; Before each new opening, finish editing, then dispatch :on-help-open on
-;; the nearest enabled Host in the current key scope, stopping at a modal
-;; boundary.  The zero-argument callback may pause application activity;
-;; its return value is ignored and its errors or quit abort opening.  Capture
-;; the snapshot after it succeeds.  Reusing or closing help does not run it
-;; or undo application changes.  Keep the Runtime mounted and do not open
-;; help recursively from this callback.
+;; Reflects the active composed keymap stack and restores focus and scroll
+;; position on `Escape' or `C-g'.
 ;;
 ;; Function: etaf-help-close (&optional runtime)
 ;;;###autoload (autoload 'etaf-help-close "etaf" nil t)
 ;; Close RUNTIME's help and restore its surviving focus and window start.
-;; Return non-nil when help was open, nil otherwise.  RUNTIME defaults to the
-;; active/current-buffer Runtime; an unmounted Runtime signals
-;; etaf-runtime-error.  Closing preserves application state and input; C-g
-;; remains Emacs's native interrupt, not a close command.  Inside an event or
-;; batch, restore focus and window position after modal removal is published;
-;; a newer help opening or Runtime unmount is never overridden.
 ;;
 ;; Function: etaf-help-data (&optional runtime)
 ;;;###autoload (autoload 'etaf-help-data "etaf" nil nil)
-;; Return a defensive read-only snapshot of RUNTIME's effective key scope.
-;; The plist contains :title and :scope strings, :groups, :notes and :controls.
-;; A group has :title, :source, :kind (application, framework or regions) and
-;; :entries.  An entry has :key, :label, :source and optional :events (a key
-;; vector).  Notes are scoped Host :help strings; controls are readable names.
-;; There are no executable callbacks in the data.  Nearer Host keys shadow
-;; outer keys even without a label; effective local maps supplement them.
-;; While help is open return its opening snapshot.  RUNTIME defaults to the
-;; active/current-buffer Runtime; an unmounted Runtime signals
-;; etaf-runtime-error.  Use this data to compose a read-only help renderer.
+;; Return a defensive read-only snapshot reflected from RUNTIME's keymap stack.
 ;;
 ;; Variable: etaf-help-view-function
 ;; Nil (default), or a function of DATA and CLOSE returning a root-layer
-;; modal help View.  DATA follows etaf-help-data; CLOSE is a zero-argument
-;; dismissal callback.
-;; The View inherits the opening Host's Context and mounted lifecycle, and
-;; must not create buffers/windows or execute listed business commands.
-;; Nil uses core's minimal scrollable modal; loading etaf-ui installs its
-;; catalog renderer only when this value is nil, preserving custom renderers
-;; without a reverse package dependency.
+;; modal help View.
 ;;
 ;; Function: etaf-palette (&optional runtime)
 ;;;###autoload (autoload 'etaf-palette "etaf" nil t)
-;; Choose and run a command, region jump, extension action or control of
-;; mounted RUNTIME by name.  Candidates include reachable :keys (with fallback
-;; labels for unlabelled entries and keeping user-unbound entries accessible),
-;; visible region jumps, built-in quick-jump and caret helpers, Close when an
-;; :on-dismiss Host is in scope, focusable controls, and registered
-;; `etaf-palette-providers' outside modal/local boundaries.  Choosing a key
-;; runs its command; choosing a control focuses it and dispatches its press.
-;; Reached via `M-x etaf-palette' or `P' from `etaf-help'.  An empty palette
-;; signals user-error.
+;; Choose and run an active keymap command, pane jump, extension action or
+;; control of mounted RUNTIME by name.
 ;;
-;; Function: etaf-region-focus (region-id &optional runtime)
-;;;###autoload (autoload 'etaf-region-focus "etaf" nil nil)
-;; Focus REGION-ID's effective entry in mounted RUNTIME.
-;; The entry is the last accepted focus position remembered inside the
-;; region, then its declared `:enter' Host, then its first eligible stop.
-;; RUNTIME defaults to the active Runtime.  Return the focused Host
-;; reference; signal `etaf-event-error' when the region is unknown or has
-;; no usable entry.
+;; Function: etaf-action-menu (title actions &optional runtime target-ref)
+;;;###autoload (autoload 'etaf-action-menu "etaf" nil nil)
+;; Open a compact single-key mnemonic action menu with TITLE and ACTIONS
+;; (`(KEY LABEL COMMAND [:danger BOOL])' entries).
 ;;
-;; Function: etaf-region-select (&optional runtime)
-;;;###autoload (autoload 'etaf-region-select "etaf" nil t)
-;; Select a region of mounted RUNTIME from the keyboard.
-;; Show the declared regions of the current focus scope with their hint
-;; keys, then read one key: a hint key focuses that region's effective
-;; entry, an arrow key moves to the sibling region in that direction, `?'
-;; repeats the hint and Escape cancels.  Other keys change nothing and keep
-;; the selector open.  This is the framework's default `M-g' binding in
-;; Runtime buffers.
+;; Function: etaf-action-menu-close (&optional runtime)
+;;;###autoload (autoload 'etaf-action-menu-close "etaf" nil t)
+;; Close any active `etaf-action-menu' on RUNTIME.
+;;
+;; Function: etaf-active-pane (&optional runtime)
+;;;###autoload (autoload 'etaf-active-pane "etaf" nil nil)
+;; Return the active `:pane' `:id' symbol in mounted RUNTIME, or nil.
+;;
+;; Function: etaf-pane-focus (pane-id &optional runtime)
+;;;###autoload (autoload 'etaf-pane-focus "etaf" nil t)
+;; Focus PANE-ID's effective entry in mounted RUNTIME and return its Host ref.
+;;
+;; Function: etaf-pane-next (&optional runtime)
+;;;###autoload (autoload 'etaf-pane-next "etaf" nil t)
+;; Cycle focus to the next visible workspace `:pane' in mounted RUNTIME.
+;;
+;; Function: etaf-pane-previous (&optional runtime)
+;;;###autoload (autoload 'etaf-pane-previous "etaf" nil t)
+;; Cycle focus to the previous visible workspace `:pane' in mounted RUNTIME.
+;;
+;; Function: etaf-region-focus (pane-id &optional runtime)
+;;;###autoload (autoload 'etaf-region-focus "etaf" nil t)
+;; Compatibility alias for `etaf-pane-focus' during application migration.
 ;;
 ;; Function: etaf-focus (&optional runtime host-ref)
 ;;;###autoload (autoload 'etaf-focus "etaf" nil t)
 ;; Move focus to HOST-REF in mounted RUNTIME and move point to its position.
 ;;
-;; Ebox owns mounted focus, navigation and publication, including :focus
-;; component rules and their paint/layout changes. Pure views carry no focus.
-;; Without HOST-REF, select its first eligible tab stop; an empty list leaves
-;; focus and point unchanged and signals user-error. Explicit invalid targets signal
-;; etaf-event-error. Negative or absent tab indexes still allow explicit focus.
-;; Removal, hiding and disabling clear focus; a tab-index change alone does not.
-;; Layout follows point only when it stayed at the target; manual point stays
-;; at its numeric position clamped to the accessible buffer. Rejection restores
-;; focus and point. No window is selected.
-;;
 ;; Function: etaf-keymap-reserved-events (keymap)
 ;;;###autoload (autoload 'etaf-keymap-reserved-events "etaf" nil nil)
-;; Return the framework-reserved events bound at the top level of KEYMAP.
-;; Escape, the region selector entry, native quit, `?', Tab and the direction
-;; keys are framework-owned and no application or component scope may
-;; override them; direction behavior uses `:on-direction' instead.  The
-;; result is a list of event vectors in binding order, or nil when KEYMAP is
-;; nil, not a keymap, or free of conflicts.  Component authors use this to
-;; reject a caller-supplied `:keymap' during validation.
+;; Return reserved interrupt events (`[escape]', `[?\C-g]') bound in KEYMAP.
 ;;
 ;; Function: etaf-direction (direction &optional runtime)
 ;;;###autoload (autoload 'etaf-direction "etaf" nil t)
-;; Move DIRECTION in mounted RUNTIME and return the focused Host reference.
-;; DIRECTION is `up', `down', `left' or `right'.  The nearest Host
-;; `:on-direction' handler runs first (returning `handled', `hold' or
-;; `release'); then a focused separator or slider steps; then focus moves
-;; inside the surrounding region, entering the adjacent region at its edge.
-;; Without a surrounding region the Ebox spatial movement applies and the
-;; viewport scrolls at its edge.  Return nil when nothing moves.
-;;
-;; Function: etaf-set-direction-scheme (scheme &optional runtime)
-;;;###autoload (autoload 'etaf-set-direction-scheme "etaf" nil t)
-;; Select the direction SCHEME, `arrows' or `vim', after conflict checks.
-;; Vim requires every mounted Runtime to be free of Host `:keys' and region
-;; hint letters using `h', `j', `k' or `l'; conflicts are reported and the
-;; previous scheme stays in effect.  RUNTIME limits the check and defaults
-;; to the active one.  Return SCHEME.
+;; Move DIRECTION (`up', `down', `left' or `right') in mounted RUNTIME.
 ;;
 ;; Variable: etaf-key-standard-actions
 ;; Alist mapping standard semantic action slot keywords (`:refresh', `:theme',
-;; `:search', `:close', `:palette', `:actions') to default key sequences (or
-;; nil to unbind).
+;; `:search', `:close', `:palette', `:actions') to default key sequences.
 ;;
 ;; Variable: etaf-key-app-overrides
-;; Alist of `(SCOPE . RULES)' letting users remap or unbind ETAF `:keys'
-;; globally (`t') or per `:meta :app' symbol by slot keyword, original key, or
-;; command symbol.
+;; Alist of `(SCOPE . RULES)' remapping semantic slots or legacy `:keys'.
 ;;
 ;; Variable: etaf-direction-scheme
-;; Direction scheme of the key layer: `arrows' (default) or `vim'.
-;; `arrows' leaves `h', `j', `k' and `l' to the application; `vim' dispatches
-;; them as direction keys according to `etaf-key-vim-conflict-policy' and
-;; `etaf-key-direction-scheme-overrides'.
-;;
-;; Variable: etaf-key-region-select
-;; Key sequence entering ETAF region selection (`"M-g"' by default, or nil).
+;; Base fallback direction scheme in `etaf-base-map': `arrows' or `vim'.
 ;;
 ;; Variable: etaf-key-help-open
-;; Key sequence opening ETAF's read-only in-buffer help (`"?"' by default, or nil).
-;;
-;; Variable: etaf-key-direction-scheme-overrides
-;; Alist of `(APP-ID . SCHEME)' overriding `etaf-direction-scheme' per app.
-;;
-;; Variable: etaf-key-vim-conflict-policy
-;; Conflict resolution policy when `vim' direction letters collide with app
-;; `:keys': `app-wins' (default), `fallback-arrows', `vim-wins', or `strict'.
+;; Fallback key sequence opening `etaf-help' (`"?"' by default, or nil).
 ;;
 ;; Variable: etaf-key-control-directions
-;; When non-nil (default t), unbound `C-n', `C-p', `C-b' and `C-f' dispatch
-;; through `etaf-direction' in both normal and modal/local scopes.  Host
-;; `:keys' still take precedence over these aliases.
-;;
-;; Variable: etaf-key-boundary-policy
-;; Region edge crossing policy: `release' (default, cross to neighbor) or
-;; `hold' (stay inside current region).
+;; When non-nil (default t), unbound `C-n/p/b/f' run `etaf-direction'.
 ;;
 ;; Variable: etaf-key-edit-submit
 ;; Default submission key sequence in in-place text inputs (`"C-c C-c"').
@@ -1206,90 +1145,51 @@
 ;; Variable: etaf-key-edit-cancel
 ;; Default cancel-and-restore key sequence in in-place text inputs (`"C-c C-k"').
 ;;
-;; Variable: etaf-key-cue-mode
-;; Dynamic visual key-cue mode: `hold' (default, subtle Layer 1 region badges
-;; with hold-to-peek floating Layer 2 overlays), `contextual' (calm + transition
-;; flash), `flash' (show briefly on switch only), `always' (learning), or `off'.
-;;
-;; Variable: etaf-key-cue-hold-initial
-;; Initial peek duration in seconds when pressing a region key in `hold' mode (0.45).
-;;
-;; Variable: etaf-key-cue-hold-repeat
-;; Release timeout in seconds while key-repeating a region key in `hold' mode (0.15).
-;;
-;; Variable: etaf-key-cue-flash-duration
-;; Seconds transition flash highlights stay active in `contextual' mode (0.5).
-;;
-;; Variable: etaf-key-cue-flash-hold
-;; Seconds cues stay visible after a switch in `flash' mode (1.2).
-;;
-;; Variable: etaf-key-region-direct
-;; When non-nil (default t), regions with `:direct t' bind `:key' directly.
-;;
-;; Variable: etaf-key-number-reuse
-;; When non-nil (default t), reuse `1'..`9' for visible items in active scope.
-;;
 ;; Variable: etaf-key-quick-jump
-;; Key sequence activating built-in scoped quick-jump hints (`"M-f"'), or nil.
+;; Fallback key sequence activating `etaf-quick-jump' (`"M-f"'), or nil.
 ;;
 ;; Variable: etaf-key-quick-jump-alphabet
 ;; Home-row-first alphabet used for prefix-free `etaf-quick-jump' hint codes.
 ;;
 ;; Variable: etaf-key-caret-toggle
-;; Key sequence toggling pure-keyboard caret reading and text-selection mode (`"C-c v"'), or nil.
+;; Fallback key sequence toggling `etaf-caret-toggle' (`"C-c v"'), or nil.
 ;;
 ;; Variable: etaf-key-palette-open
-;; Key sequence opening `etaf-palette' (`":"' by default, non-reserved), or nil.
-;;
-;; Variable: etaf-key-item-actions-open
-;; Key sequence opening Layer 3 `:item-actions' on the focused Host (`"."' by default, non-reserved), or nil.
+;; Fallback key sequence opening `etaf-palette' (`":"'), or nil.
 ;;
 ;; Variable: etaf-key-focus-echo
-;; When non-nil (default t), display a focused Host's `:help-echo' quietly in the echo area.
+;; When non-nil (default t), echo a focused Host's `:help-echo' quietly.
 ;;
 ;; Variable: etaf-key-auto-ascii-on-navigation
-;; When non-nil (default t), switch back to ASCII input when returning to `navigation' state.
+;; When non-nil (default t), switch back to ASCII input on entering navigation.
 ;;
 ;; Hook: etaf-key-navigation-enter-hook
-;; Abnormal hook run with `(RUNTIME)' when an ETAF Runtime transitions into `navigation' state.
+;; Abnormal hook run with `(RUNTIME)' when entering `navigation' state.
 ;;
 ;; Variable: etaf-palette-providers
-;; List of functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' contributing
-;; extra entries (such as extension commands) to `etaf-palette'.
-;;
-;; Function: etaf-key-cues-snapshot (&optional runtime)
-;;;###autoload (autoload 'etaf-key-cues-snapshot "etaf" nil nil)
-;; Return a read-only snapshot plist of dynamic visual key cues for RUNTIME.
-;;
-;; Function: etaf-key-cues-ref (&optional runtime)
-;;;###autoload (autoload 'etaf-key-cues-ref "etaf" nil nil)
-;; Return the reactive `etaf-ref' holding RUNTIME's live key-cue snapshot.
-;;
-;; Function: etaf-key-cues-flash (&optional runtime)
-;;;###autoload (autoload 'etaf-key-cues-flash "etaf" nil t)
-;; Briefly pulse or reveal dynamic visual key cues on mounted RUNTIME.
+;; Functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' extending `etaf-palette'.
 ;;
 ;; Function: etaf-item-actions-open (host-ref &optional runtime)
 ;;;###autoload (autoload 'etaf-item-actions-open "etaf" nil nil)
-;; Open Layer 3 `:item-actions' on HOST-REF in RUNTIME, rebinding `1'..`9'.
+;; Compatibility entry forwarding `:item-actions' on HOST-REF to `etaf-action-menu'.
 ;;
 ;; Function: etaf-item-actions-open-current (&optional runtime)
 ;;;###autoload (autoload 'etaf-item-actions-open-current "etaf" nil t)
-;; Open Layer 3 `:item-actions' on the nearest focused Host declaring them in RUNTIME.
+;; Compatibility entry opening `:item-actions' on the nearest focused Host.
 ;;
 ;; Function: etaf-item-actions-close (&optional runtime restore-focus)
 ;;;###autoload (autoload 'etaf-item-actions-close "etaf" nil nil)
-;; Close any open Layer 3 item-actions strip on RUNTIME.
+;; Compatibility entry closing any active item action menu on RUNTIME.
 ;;
 ;; Function: etaf-item-actions-active-target (&optional runtime)
 ;;;###autoload (autoload 'etaf-item-actions-active-target "etaf" nil nil)
-;; Return the Host ref owning an active Layer 3 action strip in RUNTIME, or nil.
+;; Compatibility entry returning the active action-menu target Host ref.
 ;;
-;; Function: etaf-item-actions-trigger (digit &optional runtime)
+;; Function: etaf-item-actions-trigger (key-or-digit &optional runtime)
 ;;;###autoload (autoload 'etaf-item-actions-trigger "etaf" nil nil)
-;; Execute action DIGIT (1..9) of RUNTIME's active Layer 3 action strip.
+;; Compatibility entry triggering KEY-OR-DIGIT in RUNTIME's active action menu.
 ;;
-;; Function: etaf-quick-jump (&optional region-only runtime)
+;; Function: etaf-quick-jump (&optional pane-only runtime)
 ;;;###autoload (autoload 'etaf-quick-jump "etaf" nil t)
 ;; Show prefix-free quick-jump hints on visible controls in mounted RUNTIME.
 ;;
@@ -1311,20 +1211,15 @@
 ;;
 ;; Function: etaf-keys-effective-bindings (&optional runtime)
 ;;;###autoload (autoload 'etaf-keys-effective-bindings "etaf" nil nil)
-;; Return the compiled effective binding table for mounted RUNTIME as a list
-;; of read-only plists (`:key', `:events', `:label', `:source', `:kind',
-;; `:shadowed-by', `:conflict-note').
+;; Return the reflected effective binding table for mounted RUNTIME.
 ;;
 ;; Function: etaf-keys-check-conflict (key &optional runtime)
 ;;;###autoload (autoload 'etaf-keys-check-conflict "etaf" nil nil)
-;; Check whether KEY conflicts with framework-reserved keys or RUNTIME's active
-;; bindings; return nil or a conflict plist `(:kind :key :owner :reason)'.
+;; Check whether KEY conflicts with reserved interrupts or RUNTIME's active maps.
 ;;
 ;; Function: etaf-transient-begin (bindings &key keep-pred on-exit on-cancel prompt)
 ;;;###autoload (autoload 'etaf-transient-begin "etaf" nil nil)
-;; Install a transient keymap obeying ETAF keyboard invariants.  Signals
-;; `etaf-runtime-error' if BINDINGS binds native `C-g'; Escape cancels via
-;; ON-CANCEL; returns a zero-argument exit function.
+;; Install a transient keymap with unified `Escape' and `C-g' cancellation.
 ;;
 ;; Function: etaf-focus-next (&optional runtime)
 ;;;###autoload (autoload 'etaf-focus-next "etaf" nil t)
@@ -1336,24 +1231,15 @@
 ;;
 ;; Function: etaf-focus-within (runtime host-ref &optional count)
 ;;;###autoload (autoload 'etaf-focus-within "etaf" nil nil)
-;; Navigate inside HOST-REF's committed subtree in RUNTIME (nil: current buffer).
-;; Nil COUNT selects its first eligible stop; integer COUNT moves with wrapping,
-;; negative moves backward and zero queries current focus membership. Ebox owns
-;; ordering, visibility and identity. Missing/inaccessible roots or stops signal
-;; user-error without changing focus or point. Focus changes require an accepted
-;; publication boundary. This installs no input bindings or persistent trap.
+;; Navigate inside HOST-REF's committed subtree in RUNTIME.
 ;;
 ;; Function: etaf-focusable (&rest attributes)
 ;;;###autoload (autoload 'etaf-focusable "etaf" nil nil)
 ;; Return a focusable Behavior from ATTRIBUTES.
 ;;
-;; When ATTRIBUTES does not specify `:tab-index', the Behavior supplies the
-;; standard first tab stop, zero.  An explicit nil excludes it from tab navigation.
-;;
 ;; Function: etaf-focused-host-ref (&optional runtime)
 ;;;###autoload (autoload 'etaf-focused-host-ref "etaf" nil nil)
 ;; Return Ebox's current focus Host reference in mounted RUNTIME.
-;; Direct Ebox focus operations and these APIs observe the same buffer owner.
 ;;
 ;;
 ;;
@@ -3131,10 +3017,9 @@
 (require 'etaf-actions)
 (require 'etaf-list-cache)
 (require 'etaf-events)
+(require 'etaf-pane)
 (require 'etaf-keys)
-(require 'etaf-keys-cues)
 (require 'etaf-keys-palette)
-(require 'etaf-regions)
 (require 'etaf-jump)
 (require 'etaf-help)
 (require 'etaf-performance)

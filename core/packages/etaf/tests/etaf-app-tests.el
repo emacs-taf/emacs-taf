@@ -260,18 +260,35 @@ restores immediately when modality tracking is disabled."
                       :type 'etaf-runtime-error)
         (should-error (etaf-app-register 'etaf-test-bad :title "Bad" :hosts '(desktop))
                       :type 'etaf-runtime-error)
-        ;; Register a buffer-only app.
-        (let ((a (etaf-app-register 'etaf-test-buf-app
-                                    :title "Buf App"
-                                    :category 'utility
-                                    :feature nil
-                                    :hosts '(buffer)
-                                    :open (lambda () 'opened-direct))))
+        ;; Register a buffer-only app with :theme and observe hook notification.
+        (let* ((notified nil)
+               (etaf-app-register-functions
+                (list (lambda (id entry) (push (cons id (plist-get entry :theme)) notified))))
+               (a (etaf-app-register 'etaf-test-buf-app
+                                     :title "Buf App"
+                                     :category 'utility
+                                     :feature nil
+                                     :theme 'paper
+                                     :hosts '(buffer)
+                                     :open (lambda () 'opened-direct))))
           (should (equal (plist-get a :title) "Buf App"))
+          (should (eq (plist-get a :theme) 'paper))
+          (should (equal notified '((etaf-test-buf-app . paper))))
           (should (equal (plist-get a :hosts) '(buffer)))
           ;; Mutating returned copy must not affect stored manifest.
           (plist-put a :title "Mutated")
           (should (equal (plist-get (etaf-app-get 'etaf-test-buf-app) :title) "Buf App")))
+        (let ((buf (etaf-app-open " *etaf-app-id-test*"
+                                  (etaf-view (text "hi"))
+                                  :app 'etaf-test-buf-app
+                                  :display nil)))
+          (unwind-protect
+              (progn
+                (should (eq (etaf-app-id buf) 'etaf-test-buf-app))
+                (should (eq (plist-get (etaf-runtime-meta (etaf-runtime-for-buffer buf))
+                                       :app)
+                            'etaf-test-buf-app)))
+            (when (buffer-live-p buf) (etaf-app-close buf))))
         ;; Register a session-backed multi-host app.
         (etaf-app-register 'etaf-test-sess-app
                            :title "Sess App"

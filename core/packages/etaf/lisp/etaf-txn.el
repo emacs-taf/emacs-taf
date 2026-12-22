@@ -41,10 +41,8 @@
   root wrapper mounted-root root-dirty surface overlay-entries
   (hosts (make-hash-table :test #'equal))
   (nodes (make-hash-table :test #'eq))
-  (region-hosts (make-hash-table :test #'equal))
+  (pane-hosts (make-hash-table :test #'equal))
   (key-hosts (make-hash-table :test #'equal))
-  (number-hosts (make-hash-table :test #'equal))
-  (cue-hosts (make-hash-table :test #'equal))
   host-ids presentations (pres-seq 0)
   meta-scope meta-snapshot key-layers
   (rev 0) dirty changed app-changed new-instances updated-instances retired-instances
@@ -53,9 +51,7 @@
   fixed-viewport (next-id 0) sticky viewport-ref display-ref
   keymap dismiss-handler renderer
   (key-state 'navigation) key-session-map key-table key-cache-sig (key-ext-rev 0)
-  cue-ref cue-ref-watched cue-flash-until cue-flash-timer cue-active-region (cue-rev 0)
-  cue-selecting-region-p cue-peek-region (cue-peek-seq 0) cue-overlay-spec
-  item-action-target item-action-return
+  active-pane action-menu-state
   quick-jump-state caret-state modal-cache)
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))

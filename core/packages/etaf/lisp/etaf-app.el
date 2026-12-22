@@ -154,10 +154,12 @@ the buffer alive."
              (buffer-name) (error-message-string failure))))
 
 ;;;###autoload
-(cl-defun etaf-app-open (name view &key state on-fit on-close background foreground
+(cl-defun etaf-app-open (name view &key app state on-fit on-close background foreground
                               (cursor 'inherit) mode-line (display t) mount-options meta
                               renderer)
   "Open VIEW as the application buffer NAME and return the buffer.
+Optional APP names the application ID symbol (returned by `etaf-app-id' and
+merged into `:meta' when omitted there).
 An open application of the same NAME closes first, running its ON-CLOSE.
 The buffer gets canvas display settings, then shows through DISPLAY: t
 selects it in the selected window, a function receives the buffer, and nil
@@ -185,17 +187,23 @@ If mounting fails the application closes, the buffer is killed and the error
 propagates."
   (unless (stringp name)
     (signal 'wrong-type-argument (list 'stringp name)))
-  (when-let* ((existing (get-buffer name)))
-    (when (etaf-app--live-record existing)
-      (etaf-app-close existing)))
-  (let ((buffer (get-buffer-create name))
-        (opened nil))
-    (unwind-protect
-        (progn
-          (with-current-buffer buffer
-            (etaf-app--prepare-canvas cursor mode-line)
-            (setq etaf-app--record (list :state state :fit on-fit
-                                         :close on-close))
+  (let* ((app-id (or app (and (listp meta) (plist-get meta :app))))
+         (meta (if (and app-id (not (and (listp meta) (plist-member meta :app))))
+                   (append (list :app app-id) meta)
+                 meta)))
+    (when (and app-id (not (etaf-app--symbol-id-p app-id)))
+      (signal 'wrong-type-argument (list 'symbolp app-id)))
+    (when-let* ((existing (get-buffer name)))
+      (when (etaf-app--live-record existing)
+        (etaf-app-close existing)))
+    (let ((buffer (get-buffer-create name))
+          (opened nil))
+      (unwind-protect
+          (progn
+            (with-current-buffer buffer
+              (etaf-app--prepare-canvas cursor mode-line)
+              (setq etaf-app--record (list :app app-id :state state :fit on-fit
+                                           :close on-close))
             (add-hook 'kill-buffer-hook #'etaf-app--buffer-killed -50 t)
             (when (or background foreground)
               (let ((scope (etaf-effect-scope :detached t :name 'etaf-app)))
@@ -243,7 +251,7 @@ propagates."
         (when (buffer-live-p buffer)
           (etaf-app--release buffer)
           (kill-buffer buffer))))
-    buffer))
+    buffer)))
 
 ;;;###autoload
 (defun etaf-app-close (&optional buffer-or-name)
@@ -277,7 +285,20 @@ sees the state."
   (when-let* ((buffer (get-buffer name)))
     (and (etaf-app--live-record buffer) buffer)))
 
+;;;###autoload
+(defun etaf-app-id (&optional buffer-or-name)
+  "Return the application ID symbol of BUFFER-OR-NAME, or nil."
+  (when-let* ((buffer (get-buffer (or buffer-or-name (current-buffer)))))
+    (or (when-let* ((record (etaf-app--live-record buffer t)))
+          (plist-get record :app))
+        (when-let* ((rt (etaf-runtime-for-buffer buffer))
+                    (meta (etaf-runtime-meta rt)))
+          (and (listp meta) (plist-get meta :app))))))
+
 ;;;; Application declarations and registry
+
+(defvar etaf-app-register-functions nil
+  "Abnormal hook run as `(FN ID MANIFEST)' when `etaf-app-register' runs.")
 
 (defconst etaf-app--valid-hosts '(buffer desktop panel pip)
   "Supported host identifiers for `etaf-app-register'.")
@@ -288,7 +309,7 @@ sees the state."
 
 (defconst etaf-app--valid-spec-keys
   '(:title :feature :icon :category :description :hosts :open :session
-    :window :panel :file-extensions :capabilities :doctor)
+    :window :panel :file-extensions :capabilities :doctor :theme)
   "Supported keyword keys in an `etaf-app-register' specification.")
 
 (defvar etaf-app--registry (make-hash-table :test #'eq)
@@ -313,7 +334,7 @@ sees the state."
   "Return a detached copy of application manifest ENTRY."
   (when entry
     (let ((copy (copy-sequence entry)))
-      (dolist (key '(:hosts :session :window :panel :file-extensions :capabilities))
+      (dolist (key '(:hosts :session :window :panel :file-extensions :capabilities :theme))
         (when-let* ((val (plist-get copy key)))
           (setq copy (plist-put copy key (copy-tree val)))))
       copy)))
@@ -373,7 +394,8 @@ sees the state."
          (window (plist-get spec :window))
          (panel (plist-get spec :panel))
          (exts (plist-get spec :file-extensions))
-         (caps (plist-get spec :capabilities)))
+         (caps (plist-get spec :capabilities))
+         (theme (plist-get spec :theme)))
     (unless (and (stringp title) (not (string-empty-p title)))
       (signal 'etaf-runtime-error
               (list (format "Application %s needs nonempty string :title" id) title)))
@@ -424,6 +446,11 @@ sees the state."
                               (cl-every #'symbolp caps))))
       (signal 'etaf-runtime-error
               (list (format "Application %s :capabilities must be symbols" id) caps)))
+    (when (and theme (not (or (etaf-app--symbol-id-p theme)
+                              (etaf-app--keyword-plist-p theme))))
+      (signal 'etaf-runtime-error
+              (list (format "Application %s :theme must be a symbol or plist" id)
+                    theme)))
     (list :id id
           :title (copy-sequence title)
           :feature feature
@@ -437,7 +464,8 @@ sees the state."
           :panel (and panel (copy-tree panel))
           :file-extensions (and exts (mapcar #'copy-sequence exts))
           :capabilities (and caps (copy-sequence caps))
-          :doctor doctor)))
+          :doctor doctor
+          :theme (and theme (copy-tree theme)))))
 
 ;;;###autoload
 (defun etaf-app-register (id &rest spec)
@@ -445,6 +473,8 @@ sees the state."
 Return a detached copy of the normalized manifest plist."
   (let ((entry (etaf-app--normalize-spec id spec)))
     (puthash id entry etaf-app--registry)
+    (run-hook-with-args 'etaf-app-register-functions
+                        id (etaf-app--copy-entry entry))
     (etaf-app--copy-entry entry)))
 
 ;;;###autoload

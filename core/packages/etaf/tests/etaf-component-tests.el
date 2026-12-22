@@ -649,9 +649,9 @@ builds its per-block repaint on this boundary."
                     (list
                      (etaf-node
                       'box
-                      '(:ref reg-a :region (:id main :label "Main" :key ?m :number-mode activate))
+                      '(:ref reg-a :pane (:id main :label "Main" :enter num-1))
                       (list
-                       (etaf-node 'box '(:ref num-1 :number-item (:label "One") :tab-index 0 :key-cue "o")
+                       (etaf-node 'box '(:ref num-1 :tab-index 0)
                                   (list (etaf-node 'text nil '("One"))))))))
                   (mapcar (lambda (entry)
                             (etaf-node 'box
@@ -697,18 +697,14 @@ builds its per-block repaint on this boundary."
               (should (commandp cmd))
               (call-interactively cmd)))
           (should (eq (car pressed) 'g))
-          ;; 3. Dynamically add and remove :region, :number-item, :key-cue; verify live index sync.
+          ;; 3. Dynamically add and remove :pane; verify live index sync.
           (let ((rt (etaf-runtime-for-buffer buf)))
-            (should (null (plist-get (etaf-key-cues-snapshot rt) :regions)))
+            (should (null (etaf-active-pane rt)))
             (etaf-set-value extras-ref t)
-            (should (= (length (plist-get (etaf-key-cues-snapshot rt) :regions)) 1))
-            (should (eq (etaf-region-focus 'main rt) 'num-1))
-            (should (cl-some (lambda (c) (equal (plist-get c :key) "o"))
-                             (plist-get (etaf-key-cues-snapshot rt) :controls)))
+            (should (eq (etaf-pane-focus 'main rt) 'num-1))
+            (should (eq (etaf-active-pane rt) 'main))
             (etaf-set-value extras-ref nil)
-            (should (null (plist-get (etaf-key-cues-snapshot rt) :regions)))
-            (should-not (cl-some (lambda (c) (equal (plist-get c :key) "o"))
-                                 (plist-get (etaf-key-cues-snapshot rt) :controls))))
+            (should-error (etaf-pane-focus 'main rt) :type 'etaf-event-error))
           ;; 4. Transactional rollback preserves exact prior buffer when a sibling update fails.
           (let ((before (with-current-buffer buf (buffer-string))))
             (should-error

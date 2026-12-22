@@ -32,7 +32,6 @@
 (declare-function etaf--keys-install "etaf-keys" (runtime))
 (declare-function etaf--keys-uninstall "etaf-keys" (runtime))
 (declare-function etaf--keys-sync "etaf-keys" (runtime &optional force))
-(declare-function etaf--regions-check-runtime "etaf-regions" (runtime))
 
 ;;;; Root
 
@@ -140,7 +139,6 @@
         (app-changed (etaf-runtime-app-changed runtime)))
     (setf (etaf-runtime-app-changed runtime) nil)
     (when (etaf-runtime-changed runtime)
-      (etaf--regions-check-runtime runtime)
       (setf (etaf-runtime-changed runtime) nil)
       (ebox-flush)
       (cl-incf (etaf-runtime-rev runtime))
@@ -148,13 +146,9 @@
       (etaf--keys-sync runtime)
       (setq did-commit t))
     (unless did-commit
-      ;; Semantic-only Host updates (e.g. reactive `:keys', `:on-dismiss',
-      ;; `:focus-scope' or `:region') do not change Ebox nodes, so refresh
-      ;; region invariants and the compiled keymap without repainting.
-      (unless (equal (etaf--keys-signature runtime)
-                     (etaf-runtime-key-cache-sig runtime))
-        (etaf--regions-check-runtime runtime)
-        (etaf--keys-sync runtime)))
+      ;; Semantic-only Host updates (e.g. `:keymap', `:pane', `:on-dismiss'
+      ;; or `:focus-scope') refresh the O(1) composed keymap without repainting.
+      (etaf--keys-sync runtime))
     (let ((mounted (etaf-runtime-new-instances runtime))
           (updated (etaf-runtime-updated-instances runtime))
           (retired (etaf-runtime-retired-instances runtime)))
@@ -306,8 +300,7 @@ select the optional `etaf-gpu' paint-target backend)."
                      :fixed-viewport (cons (plist-get options :viewport-width)
                                      (plist-get options :viewport-height))
                      :observer (plist-get options :observer)
-                     :renderer (plist-get options :renderer)
-                     :cue-ref (etaf-ref nil :name 'etaf-key-cues)))
+                     :renderer (plist-get options :renderer)))
            (root (etaf--seg-make :kind 'root :src view
                                  :ctx (etaf--root-ctx runtime))))
       (setf (etaf-runtime-root runtime) root)

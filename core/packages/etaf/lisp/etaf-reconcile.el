@@ -226,13 +226,7 @@ For a Host SEG, place its kids' nodes from the start of its node."
         (when (etaf--pres-pin-companion-inside phys parent)
           (setq changed t))
         (when changed
-          (etaf--runtime-changed runtime)
-          (when (and runtime
-                     (or (> (hash-table-count (etaf-runtime-region-hosts runtime)) 0)
-                         (> (hash-table-count (etaf-runtime-key-hosts runtime)) 0)
-                         (> (hash-table-count (etaf-runtime-number-hosts runtime)) 0)
-                         (> (hash-table-count (etaf-runtime-cue-hosts runtime)) 0)))
-            (cl-incf (etaf-runtime-key-ext-rev runtime))))))))
+          (etaf--runtime-changed runtime))))))
 
 (defun etaf--detach (seg node)
   "Remove disposed SEG's NODE from its live parent."
@@ -666,9 +660,9 @@ property computation: keys, metadata, Behaviors or the Theme changed."
                         (etaf--ctx-inner ctx)))))
 
 (defconst etaf--key-relevant-props
-  '(:keys :region :focus-scope :focus-group :disabled :on-dismiss
-    :on-direction :item-actions :number-item :key-cue :role :aria-label :help)
-  "Host properties that can change compiled navigation keymaps or cues.")
+  '(:keymap :keys :pane :region :focus-scope :focus-group :disabled
+    :on-dismiss :on-direction :role :aria-label :help)
+  "Host properties that can change composed navigation keymap scopes.")
 
 (defun etaf--key-relevant-props-p (props)
   "Return non-nil when PROPS carry any property affecting keymaps or cues."
@@ -691,10 +685,8 @@ property computation: keys, metadata, Behaviors or the Theme changed."
            (seg (gethash ref hosts)))
       (when (and seg (eq (etaf--seg-data seg) host))
         (etaf--jremhash ref hosts)
-        (dolist (table (list (etaf-runtime-region-hosts runtime)
-                             (etaf-runtime-key-hosts runtime)
-                             (etaf-runtime-number-hosts runtime)
-                             (etaf-runtime-cue-hosts runtime)))
+        (dolist (table (list (etaf-runtime-pane-hosts runtime)
+                             (etaf-runtime-key-hosts runtime)))
           (when (and (> (hash-table-count table) 0) (gethash ref table))
             (etaf--jremhash ref table)))))
     (when (etaf--host-key-rel host)
@@ -720,16 +712,14 @@ property computation: keys, metadata, Behaviors or the Theme changed."
                   (nodes (etaf-runtime-nodes runtime)))
               (unless (eq (gethash node nodes) seg)
                 (etaf--jputhash node seg nodes)))
-            (etaf--host-sync-index (etaf-runtime-region-hosts runtime)
-                                   ref seg (plist-get props :region))
+            (etaf--host-sync-index (etaf-runtime-pane-hosts runtime)
+                                   ref seg (or (plist-get props :pane)
+                                               (plist-get props :region)))
             (etaf--host-sync-index (etaf-runtime-key-hosts runtime)
-                                   ref seg (plist-get props :keys))
-            (etaf--host-sync-index (etaf-runtime-number-hosts runtime)
-                                   ref seg (plist-get props :number-item))
-            (etaf--host-sync-index (etaf-runtime-cue-hosts runtime)
-                                   ref seg (plist-get props :key-cue))
-            (when-let* ((keys (plist-get props :keys)))
-              (etaf--keys-register runtime keys)))
+                                   ref seg (or (plist-get props :keymap)
+                                               (plist-get props :keys)))
+            (when (or (plist-get props :keymap) (plist-get props :keys))
+              (etaf--keys-register runtime nil)))
         (when (etaf--host-reg host)
           (etaf--host-unregister runtime host)
           (etaf--jremhash (etaf--seg-node seg) (etaf-runtime-nodes runtime))))
@@ -1015,13 +1005,7 @@ stays proportional to the change."
         (when (etaf--pres-pin-companion-inside phys parent)
           (setq changed t))
         (when changed
-          (etaf--runtime-changed runtime)
-          (when (and runtime
-                     (or (> (hash-table-count (etaf-runtime-region-hosts runtime)) 0)
-                         (> (hash-table-count (etaf-runtime-key-hosts runtime)) 0)
-                         (> (hash-table-count (etaf-runtime-number-hosts runtime)) 0)
-                         (> (hash-table-count (etaf-runtime-cue-hosts runtime)) 0)))
-            (cl-incf (etaf-runtime-key-ext-rev runtime))))))))
+          (etaf--runtime-changed runtime))))))
 
 ;;;; Slots
 

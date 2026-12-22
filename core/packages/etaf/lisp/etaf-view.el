@@ -92,8 +92,8 @@ for its :src, :columns, :rows, :adapter and :inset properties.")
 (defconst etaf--semantic-props
   '(:class :id :role :disabled :tab-index :ref :use :translate
     :help-echo :pointer :hover-style :hover-content :drag-lock-modifier
-    :drag-edge :hover-group :sticky :keys :help :focus-group :focus-scope
-    :region :on-direction :number-item :item-actions :key-cue)
+    :drag-edge :hover-group :sticky :keymap :keys :help :focus-group
+    :focus-scope :pane :region :on-direction :number-item :item-actions :key-cue)
   "ETAF Host metadata outside the Ebox style schema.")
 
 (defun etaf--aria-property-p (property)

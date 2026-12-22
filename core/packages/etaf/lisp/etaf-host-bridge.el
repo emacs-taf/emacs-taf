@@ -23,8 +23,9 @@
 ;; The native predicate is absent from Emacs builds without image support.
 (declare-function imagep "image.c" (spec))
 (declare-function etaf--dispatch-activation "etaf-events" (runtime host-ref))
+(declare-function etaf--keymap-prop-validate "etaf-keys" (keymap))
 (declare-function etaf--keys-validate "etaf-keys" (keys))
-(declare-function etaf--region-validate "etaf-regions" (region))
+(declare-function etaf--pane-validate "etaf-pane" (pane))
 (declare-function etaf-dispatch-event "etaf-events" (runtime host-ref kind &optional payload payload-p))
 (declare-function etaf--sticky-refresh "etaf-runtime" (runtime))
 (declare-function etaf-runtime-require-mounted "etaf-runtime" (&optional runtime))
@@ -219,6 +220,8 @@ QUIET, each later run records an update of CTX's Component instance."
              (unless (memq value '(nil local modal))
                (signal 'etaf-renderer-error
                        (list ":focus-scope must be `local', `modal' or nil"))))
+            ((eq property :keymap)
+             (etaf--keymap-prop-validate value))
             ((eq property :keys)
              (etaf--keys-validate value))
             ((eq property :help)
@@ -230,8 +233,8 @@ QUIET, each later run records an update of CTX's Component instance."
              (unless (or (null value) (functionp value))
                (signal 'etaf-renderer-error
                        (list ":on-direction must be a function or nil"))))
-            ((eq property :region)
-             (etaf--region-validate value))
+            ((memq property '(:pane :region))
+             (etaf--pane-validate value))
             ((eq property :number-item)
              (unless (or (booleanp value)
                          (and (proper-list-p value) (cl-evenp (length value))))
@@ -664,6 +667,62 @@ RUNTIME defaults to the current mounted Runtime."
             (setq found (etaf--host-ref (etaf--seg-data seg)))
           (setq node (ebox-node-parent node)))))
     found))
+
+(defun etaf--seg-root-path (seg)
+  "Return list of segments from top root down to SEG."
+  (let (path)
+    (while seg
+      (push seg path)
+      (setq seg (etaf--seg-parent seg)))
+    path))
+
+(defun etaf--seg-before-p (roots a b)
+  "Return non-nil when segment A precedes segment B in ROOTS preorder."
+  (unless (eq a b)
+    (let* ((pa (etaf--seg-root-path a))
+           (pb (etaf--seg-root-path b))
+           (ra (car pa))
+           (rb (car pb)))
+      (if (not (eq ra rb))
+          (< (or (cl-position ra roots :test #'eq) most-positive-fixnum)
+             (or (cl-position rb roots :test #'eq) most-positive-fixnum))
+        (let (lca)
+          (while (and pa pb (eq (car pa) (car pb)))
+            (setq lca (car pa)
+                  pa (cdr pa)
+                  pb (cdr pb)))
+          (cond
+           ((null pa) t)
+           ((null pb) nil)
+           (t
+            (let ((ca (car pa))
+                  (cb (car pb))
+                  (kids (and lca (etaf--seg-kids lca)))
+                  (ans nil)
+                  (done nil))
+              (while (and kids (not done))
+                (let ((k (pop kids)))
+                  (cond ((eq k ca) (setq ans t done t))
+                        ((eq k cb) (setq ans nil done t)))))
+              ans))))))))
+
+(defun etaf--sorted-indexed-hosts (runtime table)
+  "Return live registered Host segments from index TABLE in document order."
+  (when (> (hash-table-count table) 0)
+    (let ((roots (append (delq nil (list (etaf-runtime-root runtime)
+                                         (etaf-runtime-surface runtime)))
+                         (mapcar #'cdr (etaf-runtime-overlay-entries runtime))))
+          segs)
+      (maphash
+       (lambda (_ref seg)
+         (when (and (eq (etaf--seg-kind seg) 'host)
+                    (etaf--host-reg (etaf--seg-data seg))
+                    (memq (car (etaf--seg-root-path seg)) roots))
+           (push seg segs)))
+       table)
+      (if (cdr segs)
+          (sort segs (lambda (a b) (etaf--seg-before-p roots a b)))
+        segs))))
 
 (defun etaf--walk-hosts (runtime function)
   "Call FUNCTION with each registered Host segment of RUNTIME in order."

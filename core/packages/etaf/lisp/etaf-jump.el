@@ -1,18 +1,13 @@
-;;; etaf-jump.el --- Native scoped quick-jump hints and keyboard caret selection -*- lexical-binding: t; -*-
+;;; etaf-jump.el --- On-demand Vimium quick-jump hints and caret copy mode -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 ;;
-;; Long-tail full-keyboard completion built directly on ETAF core primitives
-;; with zero extension dependencies:
-;;   - `etaf-quick-jump' overlays prefix-free home-row badges on every visible
-;;     interactive Host inside the active modal scope (or active region with
-;;     prefix argument), allowing 1-2 key reach for dense inline links and
-;;     scattered toolbar controls outside `1'..`9' reuse.
-;;   - `etaf-caret-toggle' enters a transient keyboard caret and visual text
-;;     selection mode on any ETAF canvas so users can select and copy arbitrary
-;;     substrings without a mouse.
+;; Single on-demand spatial escape hatch (`etaf-quick-jump', default `M-f') and
+;; pure-keyboard text selection/copy mode (`etaf-caret-toggle', default `C-c v').
+;; Runs zero background timers, zero scroll/flush hooks and zero permanent UI
+;; badges at rest.
 
 ;;; Code:
 
@@ -22,15 +17,35 @@
 (require 'etaf-txn)
 (require 'etaf-context)
 (require 'etaf-events)
-(require 'etaf-regions)
+(require 'etaf-pane)
 (require 'etaf-keys)
-(require 'etaf-keys-cues)
 
 (defvar etaf-key-quick-jump-alphabet)
 (defvar etaf-key-caret-toggle)
 (defvar ebox-allow-text-selection)
 
-;;;; Quick-jump prefix-free code generation & target collection
+;;;; Viewport visibility & prefix-free code generation
+
+(defun etaf--jump-node-visible-p (runtime ref node)
+  "Return NODE's geometry plist when Host REF/NODE is visible in RUNTIME."
+  (let ((props (etaf--keys-props runtime ref)))
+    (unless (plist-get props :disabled)
+      (when-let* ((geo (ebox-node-geometry node))
+                  (nh (plist-get geo :height))
+                  (nw (plist-get geo :width)))
+        (when (and (> nh 0) (> nw 0))
+          (let* ((first-beg (or (ebox-node-position node)
+                                (cadr (car (ebox-node-row-spans node)))))
+                 (ok (integerp first-beg)))
+            (when ok
+              (let* ((buf (etaf-runtime-buffer runtime))
+                     (win (and (buffer-live-p buf) (get-buffer-window buf t))))
+                (when (and (window-live-p win)
+                           (< (window-start win) (window-end win)))
+                  (unless (and (>= first-beg (window-start win))
+                               (< first-beg (window-end win)))
+                    (setq ok nil)))))
+            (when ok geo)))))))
 
 (defun etaf--jump-generate-codes (count)
   "Generate COUNT prefix-free hint strings from `etaf-key-quick-jump-alphabet'."
@@ -38,54 +53,41 @@
                          (>= (length etaf-key-quick-jump-alphabet) 4))
                     etaf-key-quick-jump-alphabet
                   "asdfghjklqwertyuiop"))
-         (chars (cl-loop for c across alpha
-                         collect (char-to-string (downcase c))))
-         (chars (cl-remove-duplicates chars :test #'equal :from-end t))
+         (chars (cl-remove-duplicates
+                 (cl-loop for c across alpha
+                          collect (char-to-string (downcase c)))
+                 :test #'equal :from-end t))
          (n (length chars)))
     (cond
      ((<= count 0) nil)
-     ((<= count n)
-      (cl-subseq chars 0 count))
+     ((<= count n) (cl-subseq chars 0 count))
      (t
-      ;; Reserve single-letter codes for high-priority first targets only when
-      ;; remaining targets fit in two-letter suffixes of unused lead letters.
       (let* ((two-needed (ceiling (/ (float (max 0 (- count n))) (max 1 (1- n)))))
              (lead-two (min n (max 1 two-needed)))
              (single-count (max 0 (- n lead-two)))
              (singles (cl-subseq chars 0 single-count))
-             (prefixes (cl-subseq chars single-count)))
-        (if (= single-count 0)
-            (let ((pairs nil))
-              (catch 'done-pairs
-                (dolist (a chars)
-                  (dolist (b chars)
-                    (push (concat a b) pairs)
-                    (when (>= (length pairs) count)
-                      (throw 'done-pairs nil)))))
-              (nreverse pairs))
-          (let ((pairs nil)
-                (rem (- count single-count)))
-            (catch 'done-mixed
-              (dolist (a prefixes)
-                (dolist (b chars)
-                  (push (concat a b) pairs)
-                  (when (>= (length pairs) rem)
-                    (throw 'done-mixed nil)))))
-            (append singles (nreverse pairs)))))))))
+             (prefixes (if (> single-count 0)
+                           (cl-subseq chars single-count)
+                         chars))
+             (rem (- count single-count))
+             (pairs nil))
+        (catch 'done
+          (dolist (a prefixes)
+            (dolist (b chars)
+              (push (concat a b) pairs)
+              (when (>= (length pairs) rem)
+                (throw 'done nil)))))
+        (append singles (nreverse pairs)))))))
 
-(defun etaf--jump-collect-targets (runtime &optional region-only)
-  "Collect visible interactive Host targets in RUNTIME's active scope.
-When REGION-ONLY is non-nil and an active region exists, restrict targets to
-that region.  Respects `:focus-scope' boundaries so embedded windows never
-leak hints across sibling windows.  Returns a list of plists
-`(:ref :x :y :press :focusable)'."
+(defun etaf--jump-collect-targets (runtime &optional pane-only)
+  "Collect visible interactive Host targets in RUNTIME's active scope."
   (let* ((chain (etaf--keys-chain runtime))
          (top-ref (car (last chain)))
          (cur-boundary (and top-ref (etaf--keys-boundary-p runtime top-ref) top-ref))
          (scope (etaf--keys-scope-root runtime))
-         (regions (and region-only (etaf--regions-in-scope runtime)))
-         (cur-reg (and regions (etaf--regions-current runtime regions)))
-         (reg-ref (and cur-reg (plist-get cur-reg :ref)))
+         (panes (and pane-only (etaf--panes-in-scope runtime)))
+         (cur-pane (and panes (etaf--pane-current runtime panes)))
+         (pane-ref (and cur-pane (plist-get cur-pane :ref)))
          (items nil)
          (doc 0))
     (dolist (entry (etaf-runtime-host-props-entries runtime))
@@ -100,19 +102,20 @@ leak hints across sibling windows.  Returns a list of plists
              (focusable (and (integerp tab) (>= tab 0))))
         (when (and (not disabled)
                    (not (eq role 'presentation))
+                   (not (and (eq role 'separator) (not has-press)))
                    (not neg-tab)
                    (or has-press focusable)
-                   (or (null reg-ref)
-                       (etaf--regions-contains-p runtime reg-ref ref))
+                   (or (null pane-ref)
+                       (etaf--pane-contains-p runtime pane-ref ref))
                    (or (null cur-boundary)
                        (equal ref cur-boundary)
-                       (equal (etaf--regions-ancestor-boundary runtime ref)
+                       (equal (etaf--pane-ancestor-boundary runtime ref)
                               cur-boundary)))
           (when-let* ((node (etaf-runtime-host-node runtime ref)))
             (when (or (null scope)
                       (eq node scope)
                       (ebox-node-ancestor-p scope node))
-              (when-let* ((geo (etaf--keys-node-visible-in-viewport-p runtime ref node)))
+              (when-let* ((geo (etaf--jump-node-visible-p runtime ref node)))
                 (push (list :ref ref
                             :x (max 0 (or (plist-get geo :x) 0))
                             :y (max 0 (or (plist-get geo :y) 0))
@@ -120,86 +123,309 @@ leak hints across sibling windows.  Returns a list of plists
                             :focusable focusable
                             :doc doc)
                       items)))))))
-    (setq items
-          (sort items
-                (lambda (a b)
-                  (let ((ya (plist-get a :y)) (yb (plist-get b :y))
-                        (xa (plist-get a :x)) (xb (plist-get b :x)))
-                    (cond
-                     ((/= ya yb) (< ya yb))
-                     ((/= xa xb) (< xa xb))
-                     (t (< (plist-get a :doc) (plist-get b :doc))))))))
-    items))
+    (sort items
+          (lambda (a b)
+            (let ((ya (plist-get a :y)) (yb (plist-get b :y))
+                  (xa (plist-get a :x)) (xb (plist-get b :x)))
+              (cond
+               ((/= ya yb) (< ya yb))
+               ((/= xa xb) (< xa xb))
+               (t (< (plist-get a :doc) (plist-get b :doc)))))))))
+
+;;;; On-demand zero-occlusion hint overlay placement
+
+(defun etaf--jump-delete-overlays (runtime)
+  "Remove all active quick-jump buffer overlays on RUNTIME."
+  (when runtime
+    (let ((buf (etaf-runtime-buffer runtime)))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (dolist (ov (overlays-in (point-min) (point-max)))
+            (when (overlay-get ov 'etaf-jump-overlay)
+              (delete-overlay ov))))))))
+
+(defun etaf--jump-spacer-cols (pos cw)
+  "Return blank column count if POS is a pure blank spacer, else nil."
+  (let ((disp (get-text-property pos 'display)))
+    (cond
+     ((and (consp disp) (eq (car disp) 'space))
+      (let ((w (plist-get (cdr disp) :width)))
+        (cond
+         ((and (consp w) (numberp (car w)) (> (car w) 0))
+          (max 1 (/ (round (car w)) (max 1 cw))))
+         ((and (numberp w) (> w 0)) (round w)))))
+     ((and (null disp) (eq (char-after pos) ?\s))
+      (let ((prev-sp (and (> pos (point-min))
+                          (null (get-text-property (1- pos) 'display))
+                          (eq (char-after (1- pos)) ?\s)))
+            (next-sp (and (< (1+ pos) (point-max))
+                          (null (get-text-property (1+ pos) 'display))
+                          (eq (char-after (1+ pos)) ?\s))))
+        (when (or prev-sp next-sp) 1))))))
+
+(defun etaf--jump-find-blank-run (beg end min-cols cw)
+  "Find the widest blank spacer run `(:start :stop :cols :face)' in [BEG, END)."
+  (let ((pos beg)
+        (limit (min end (point-max)))
+        (best nil))
+    (while (< pos limit)
+      (let ((sc (etaf--jump-spacer-cols pos cw)))
+        (if (not sc)
+            (setq pos (1+ pos))
+          (let ((p0 pos)
+                (cols sc)
+                (face (get-text-property pos 'face)))
+            (setq pos (1+ pos))
+            (while (and (< pos limit)
+                        (let ((nc (etaf--jump-spacer-cols pos cw)))
+                          (when nc
+                            (setq cols (+ cols nc)
+                                  pos (1+ pos))
+                            t))))
+            (when (and (>= cols min-cols)
+                       (or (null best) (> cols (plist-get best :cols))))
+              (setq best (list :start p0 :stop pos :cols cols :face face)))))))
+    best))
+
+(defun etaf--jump-display-free-span (spans min-cols)
+  "Find earliest display-free subspan `(START STOP COLS)' across Ebox SPANS."
+  (let ((best nil)
+        (fallback nil))
+    (dolist (span spans (or best fallback))
+      (unless best
+        (let ((pos (cadr span))
+              (limit (min (cddr span) (point-max))))
+          (while (and (< pos limit) (null best))
+            (while (and (< pos limit)
+                        (or (get-text-property pos 'display)
+                            (eq (char-after pos) ?\n)))
+              (setq pos (1+ pos)))
+            (let ((st pos) (cols 0))
+              (while (and (< pos limit)
+                          (< cols min-cols)
+                          (not (get-text-property pos 'display))
+                          (not (eq (char-after pos) ?\n)))
+                (setq cols (+ cols (max 1 (char-width (char-after pos))))
+                      pos (1+ pos)))
+              (when (> pos st)
+                (let ((cand (list st pos cols)))
+                  (if (>= cols min-cols)
+                      (setq best cand)
+                    (unless fallback (setq fallback cand))))))))))))
+
+(defun etaf--jump-primary-span (spans)
+  "Return the earliest row span `(ROW BEG . END)' containing visible text."
+  (or (cl-find-if
+       (lambda (span)
+         (let ((pos (cadr span))
+               (end (min (cddr span) (point-max)))
+               (found nil))
+           (while (and (< pos end) (not found))
+             (when (and (null (get-text-property pos 'display))
+                        (not (memq (char-after pos) '(?\s ?\n ?│ ?▎ ?▏ ?┃ ?║))))
+               (setq found t))
+             (setq pos (1+ pos)))
+           found))
+       spans)
+      (car spans)))
+
+(defun etaf--jump-badge-face ()
+  "Return high-legibility Theme face plist for quick-jump hint badges."
+  (let ((accent (or (etaf-theme-value :ui-accent) "#2563EB"))
+        (fg (or (etaf-theme-value :ui-accent-fg) "#FFFFFF")))
+    (list :background accent :foreground fg :weight 'bold :extend nil)))
+
+(defun etaf--jump-pad-badge (label cols badge-face bg-face)
+  "Format hint LABEL inside COLS columns using BADGE-FACE and BG-FACE."
+  (let* ((lw (string-width label))
+         (cap-cols (min cols (max lw (if (<= lw 1) (min cols 2) lw))))
+         (pad-l (max 0 (/ (- cap-cols lw) 2)))
+         (pad-r (max 0 (- cap-cols lw pad-l)))
+         (badge (propertize (concat (make-string pad-l ?\s)
+                                    label
+                                    (make-string pad-r ?\s))
+                            'face badge-face))
+         (rem (- cols cap-cols)))
+    (if (<= rem 0)
+        badge
+      (let* ((left (max 0 (- rem 1)))
+             (right (- rem left)))
+        (concat (if (> left 0) (propertize (make-string left ?\s) 'face bg-face) "")
+                badge
+                (if (> right 0) (propertize (make-string right ?\s) 'face bg-face) ""))))))
+
+(defun etaf--jump-line-blank-at (line-idx col-x min-cols cw)
+  "Find blank/spacer run on LINE-IDX overlapping COL-X with >= MIN-COLS width.
+Returns `(:start POS :stop POS :span-col C :cols N :offset OFF :face FACE)'."
+  (save-excursion
+    (goto-char (point-min))
+    (forward-line line-idx)
+    (let ((pos (line-beginning-position))
+          (eol (line-end-position))
+          (col 0)
+          (found nil))
+      (while (and (< pos eol) (null found))
+        (let* ((disp (get-text-property pos 'display))
+               (sc (or (etaf--jump-spacer-cols pos cw)
+                       (and (null disp) (eq (char-after pos) ?\s) 1))))
+          (if (not sc)
+              (setq col (+ col (max 1 (char-width (char-after pos))))
+                    pos (1+ pos))
+            (let ((p0 pos)
+                  (c0 col)
+                  (cols sc)
+                  (face (get-text-property pos 'face)))
+              (setq pos (1+ pos)
+                    col (+ col sc))
+              (while (and (< pos eol)
+                          (let* ((d2 (get-text-property pos 'display))
+                                 (nc (or (etaf--jump-spacer-cols pos cw)
+                                         (and (null d2) (eq (char-after pos) ?\s) 1))))
+                            (when nc
+                              (setq cols (+ cols nc)
+                                    pos (1+ pos)
+                                    col (+ col nc))
+                              t))))
+              (when (and (>= cols min-cols)
+                         (<= c0 (+ col-x min-cols))
+                         (>= (+ c0 cols) col-x))
+                (let ((off (max 0 (min (- cols min-cols) (- col-x c0)))))
+                  (setq found (list :start p0 :stop pos :span-col c0
+                                    :cols cols :offset off :face face))))))))
+      found)))
+
+(defun etaf--jump-render-spacer-group (buf start stop cols face placements bface)
+  "Paint multiple quick-jump PLACEMENTS `((OFF MIN-COLS REST) ...)' in one run."
+  (let* ((sorted (sort (copy-sequence placements)
+                       (lambda (a b) (< (nth 0 a) (nth 0 b)))))
+         (cursor 0)
+         (chunks nil)
+         (labels nil))
+    (dolist (pl sorted)
+      (let* ((want (nth 0 pl))
+             (mcols (nth 1 pl))
+             (rest (nth 2 pl))
+             (pos (max cursor want)))
+        (when (<= (+ pos mcols) cols)
+          (when (> pos cursor)
+            (push (propertize (make-string (- pos cursor) ?\s) 'face face) chunks))
+          (push (etaf--jump-pad-badge rest mcols bface face) chunks)
+          (push rest labels)
+          (setq cursor (+ pos mcols)))))
+    (when (< cursor cols)
+      (push (propertize (make-string (- cols cursor) ?\s) 'face face) chunks))
+    (when labels
+      (let ((ov (make-overlay start stop buf t nil)))
+        (overlay-put ov 'etaf-jump-overlay t)
+        (overlay-put ov 'etaf-cue-labels (nreverse labels))
+        (overlay-put ov 'priority 210)
+        (overlay-put ov 'evaporate t)
+        (overlay-put ov 'display (apply #'concat (nreverse chunks)))))))
 
 (defun etaf--jump-render-overlay (runtime state)
-  "Render floating quick-jump hint badges for STATE on RUNTIME."
-  (let* ((prefix (or (plist-get state :prefix) ""))
-         (items (plist-get state :items))
-         (matched (cl-remove-if-not
-                   (lambda (it)
-                     (string-prefix-p prefix (plist-get it :code)))
-                   items))
-         (bg (or (etaf-theme-value :ui-cue-flash-bg)
-                 (etaf-theme-value :ui-accent)
-                 "#3B82F6"))
-         (fg (or (etaf-theme-value :ui-cue-flash-fg)
-                 (etaf-theme-value :ui-accent-fg)
-                 "#FFFFFF"))
-         (border (or (etaf-theme-value :ui-cue-flash-border)
-                     (etaf-theme-value :ui-accent)
-                     "#60A5FA"))
-         (muted (or (etaf-theme-value :ui-muted-fg) "#94A3B8"))
-         (children
-          (mapcar
-           (lambda (it)
-             (let* ((code (plist-get it :code))
-                    (x (plist-get it :x))
-                    (y (plist-get it :y))
-                    (rest (substring code (length prefix))))
-               (etaf-node
-                'box
-                (list :key code
-                      :layer 'root
-                      :position 'absolute
-                      :left (list 'px x)
-                      :top (list 'lh y)
-                      :z-index 1050
-                      :background-color bg
-                      :border (list '(px 1) 'solid border)
-                      :padding '((lh 0) (ch 0)))
-                (list
-                 (etaf-node
-                  'flex (list :align-items 'center :gap '((lh 0) (ch 0)))
-                  (delq
-                   nil
-                   (list
-                    (unless (string-empty-p prefix)
-                      (etaf-node 'text (list :color muted :font-weight 'bold)
-                                 (list (upcase prefix))))
-                    (etaf-node 'text (list :color fg :font-weight 'bold)
-                               (list (format " %s " (upcase rest)))))))))))
-           matched)))
-    (if children
-        (etaf-runtime-set-overlay runtime 'etaf-quick-jump
-                                  (etaf-node 'fragment nil children))
-      (etaf-runtime-clear-overlay runtime 'etaf-quick-jump))))
+  "Render quick-jump hint badges for STATE on RUNTIME."
+  (etaf--jump-delete-overlays runtime)
+  (when (and runtime (etaf-runtime-mounted-p runtime))
+    (let* ((buf (etaf-runtime-buffer runtime))
+           (prefix (or (plist-get state :prefix) ""))
+           (items (plist-get state :items))
+           (matched (cl-remove-if-not
+                     (lambda (it) (string-prefix-p prefix (plist-get it :code)))
+                     items)))
+      (when (and matched (buffer-live-p buf))
+        (with-current-buffer buf
+          (let* ((metrics (ebox-display-metrics buf))
+                 (cw (max 1 (or (plist-get metrics :char-width) 1)))
+                 (bface (etaf--jump-badge-face))
+                 (total-lines (count-lines (point-min) (point-max)))
+                 (spacer-groups (make-hash-table :test #'equal)))
+            (dolist (it matched)
+              (let* ((ref (plist-get it :ref))
+                     (code (plist-get it :code))
+                     (rest (upcase (substring code (length prefix))))
+                     (min-cols (max 2 (string-width rest))))
+                (when (not (string-empty-p rest))
+                  (when-let* ((node (etaf-runtime-host-node runtime ref))
+                              (spans (ebox-node-row-spans node))
+                              (geo (ebox-node-geometry node))
+                              (prim (etaf--jump-primary-span spans)))
+                    (let* ((blank (etaf--jump-find-blank-run
+                                   (cadr prim) (cddr prim) min-cols cw))
+                           (adj-blank
+                            (when (null blank)
+                              (let* ((y (or (car-safe prim) (plist-get geo :y) 0))
+                                     (col-x (/ (max 0 (or (plist-get geo :x) 0)) cw)))
+                                (or (and (< (1+ y) total-lines)
+                                         (etaf--jump-line-blank-at (1+ y) col-x min-cols cw))
+                                    (and (> y 0)
+                                         (etaf--jump-line-blank-at (1- y) col-x min-cols cw)))))))
+                      (cond
+                       (blank
+                        (let* ((st (plist-get blank :start))
+                               (sp (plist-get blank :stop))
+                               (cols (plist-get blank :cols))
+                               (ov (make-overlay st sp buf t nil)))
+                          (overlay-put ov 'etaf-jump-overlay t)
+                          (overlay-put ov 'etaf-cue-labels (list rest))
+                          (overlay-put ov 'priority 210)
+                          (overlay-put ov 'evaporate t)
+                          (overlay-put ov 'display
+                                       (etaf--jump-pad-badge
+                                        rest cols bface (plist-get blank :face)))))
+                       (adj-blank
+                        (let* ((st (plist-get adj-blank :start))
+                               (sp (plist-get adj-blank :stop))
+                               (key (cons st sp))
+                               (entry (or (gethash key spacer-groups)
+                                          (puthash key
+                                                   (list :start st :stop sp
+                                                         :cols (plist-get adj-blank :cols)
+                                                         :face (plist-get adj-blank :face)
+                                                         :placements nil)
+                                                   spacer-groups))))
+                          (plist-put entry :placements
+                                     (cons (list (plist-get adj-blank :offset) min-cols rest)
+                                           (plist-get entry :placements)))))
+                       (t
+                        (when-let* ((fspan (etaf--jump-display-free-span spans min-cols)))
+                          (let* ((st (nth 0 fspan))
+                                 (sp (nth 1 fspan))
+                                 (cols (nth 2 fspan))
+                                 (ov (make-overlay st sp buf t nil)))
+                            (overlay-put ov 'etaf-jump-overlay t)
+                            (overlay-put ov 'etaf-cue-labels (list rest))
+                            (overlay-put ov 'priority 210)
+                            (overlay-put ov 'evaporate t)
+                            (overlay-put ov 'display
+                                         (etaf--jump-pad-badge
+                                          rest cols bface
+                                          (get-text-property st 'face))))))))))))
+            (maphash (lambda (_k entry)
+                       (etaf--jump-render-spacer-group
+                        buf
+                        (plist-get entry :start)
+                        (plist-get entry :stop)
+                        (plist-get entry :cols)
+                        (plist-get entry :face)
+                        (plist-get entry :placements)
+                        bface))
+                     spacer-groups)))))))
 
 (defun etaf--jump-stop (runtime &optional restore-focus)
-  "Tear down any active quick-jump overlay and transient map on RUNTIME.
-When RESTORE-FOCUS is non-nil, restore the Host focused before quick-jump
-opened so cancelling never loses `:focus-scope' ownership."
+  "Tear down any active quick-jump overlay and transient map on RUNTIME."
   (when runtime
+    (etaf--jump-delete-overlays runtime)
     (when-let* ((st (etaf-runtime-quick-jump-state runtime)))
       (let ((prev-focus (plist-get st :prev-focus)))
         (setf (etaf-runtime-quick-jump-state runtime) nil)
         (when-let* ((exit-fn (plist-get st :exit-map)))
           (when (functionp exit-fn)
             (funcall exit-fn)))
-        (when (etaf-runtime-mounted-p runtime)
-          (etaf-runtime-clear-overlay runtime 'etaf-quick-jump)
-          (when (and restore-focus prev-focus
-                     (etaf-host-ref-position runtime prev-focus))
-            (etaf-focus runtime prev-focus)))))))
+        (when (and restore-focus
+                   (etaf-runtime-mounted-p runtime)
+                   prev-focus
+                   (etaf-host-ref-position runtime prev-focus))
+          (etaf-focus runtime prev-focus))))))
 
 (defun etaf--jump-activate-target (runtime target)
   "Focus and activate quick-jump TARGET plist on RUNTIME."
@@ -214,7 +440,7 @@ opened so cancelling never loses `:focus-scope' ownership."
 
 (defun etaf--jump-handle-char (runtime ch)
   "Feed single hint character CH (or `:backspace') into RUNTIME's quick-jump."
-  (let* ((st (and runtime (etaf-runtime-quick-jump-state runtime))))
+  (let ((st (and runtime (etaf-runtime-quick-jump-state runtime))))
     (if (null st)
         :cancelled
       (let* ((items (plist-get st :items))
@@ -225,8 +451,7 @@ opened so cancelling never loses `:focus-scope' ownership."
                            "")
                        (concat old-prefix (downcase ch))))
              (matches (cl-remove-if-not
-                       (lambda (it)
-                         (string-prefix-p prefix (plist-get it :code)))
+                       (lambda (it) (string-prefix-p prefix (plist-get it :code)))
                        items)))
         (cond
          ((null matches)
@@ -266,41 +491,36 @@ opened so cancelling never loses `:focus-scope' ownership."
       (define-key map [escape]
         (lambda () (interactive) (etaf--jump-stop runtime t)))
       (let ((exit-fn
-             (etaf--transient-begin
+             (etaf-transient-begin
               map
-              (lambda ()
-                (and (etaf-runtime-mounted-p runtime)
-                     (etaf-runtime-quick-jump-state runtime)
-                     t))
-              (lambda ()
-                (when (etaf-runtime-quick-jump-state runtime)
-                  (etaf--jump-stop runtime t)))
-              nil
-              "快捷跳转：输入标签字母直达，Backspace 退格，Esc 取消")))
+              :keep-pred (lambda ()
+                           (and (etaf-runtime-mounted-p runtime)
+                                (etaf-runtime-quick-jump-state runtime)
+                                t))
+              :on-exit (lambda ()
+                         (when (etaf-runtime-quick-jump-state runtime)
+                           (etaf--jump-stop runtime t)))
+              :prompt "Quick Jump: type hint letters, Backspace undo, Esc/C-g cancel")))
         (when-let* ((st (etaf-runtime-quick-jump-state runtime)))
           (setf (etaf-runtime-quick-jump-state runtime)
                 (plist-put (copy-sequence st) :exit-map exit-fn)))))))
 
 ;;;###autoload
-(defun etaf-quick-jump (&optional region-only runtime)
+(defun etaf-quick-jump (&optional pane-only runtime)
   "Show prefix-free quick-jump hints on visible controls in mounted RUNTIME.
-With prefix argument REGION-ONLY, restrict labels to the active region;
-otherwise label every visible interactive control within the current modal
-scope.  Return the alist of `(CODE . REF)' badges displayed, or nil."
+With prefix argument PANE-ONLY, restrict labels to the active pane."
   (interactive "P")
   (setq runtime (etaf-runtime-require-mounted runtime))
   (if (etaf-runtime-quick-jump-state runtime)
       (progn
         (etaf--jump-stop runtime t)
         nil)
-    (when (fboundp 'etaf--keys-clear-cue-peek)
-      (etaf--keys-clear-cue-peek runtime))
-    (let ((targets (etaf--jump-collect-targets runtime region-only)))
+    (let ((targets (etaf--jump-collect-targets runtime pane-only)))
       (if (null targets)
           (progn
             (unless noninteractive
               (let ((message-log-max nil))
-                (message "当前范围没有可见可交互元素")))
+                (message "No visible interactive targets in scope")))
             nil)
         (let* ((codes (etaf--jump-generate-codes (length targets)))
                (items (cl-mapcar (lambda (tgt code)
@@ -308,7 +528,7 @@ scope.  Return the alist of `(CODE . REF)' badges displayed, or nil."
                                  targets codes))
                (state (list :prefix ""
                             :items items
-                            :region-only (and region-only t)
+                            :pane-only (and pane-only t)
                             :prev-focus (etaf-focused-host-ref runtime))))
           (setf (etaf-runtime-quick-jump-state runtime) state)
           (etaf--jump-render-overlay runtime state)
@@ -318,8 +538,7 @@ scope.  Return the alist of `(CODE . REF)' badges displayed, or nil."
 
 ;;;###autoload
 (defun etaf-quick-jump-input (keys &optional runtime)
-  "Feed hint letter string KEYS into RUNTIME's active quick-jump session.
-Return `:activated', `:prefix', or `:cancelled'."
+  "Feed hint letter string KEYS into RUNTIME's active quick-jump session."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (let ((result :cancelled))
     (when (stringp keys)
@@ -393,7 +612,7 @@ Return `:activated', `:prefix', or `:cancelled'."
     (when (and (stringp text) (not (string-empty-p text)))
       (kill-new text)
       (unless noninteractive
-        (message "已复制 %d 字符" (length text))))
+        (message "Copied %d chars" (length text))))
     text))
 
 (defun etaf--caret-make-map (runtime)
@@ -410,12 +629,9 @@ Return `:activated', `:prefix', or `:cancelled'."
                                 (point-max)))))
          (toggle-mark (lambda ()
                         (interactive)
-                        (if mark-active
-                            (deactivate-mark)
-                          (push-mark (point) t t))))
+                        (if mark-active (deactivate-mark) (push-mark (point) t t))))
          (copy-fn (lambda () (interactive) (etaf--caret-copy-and-exit runtime)))
          (stop-fn (lambda () (interactive) (etaf--caret-stop runtime))))
-    ;; Movement (arrows, Vim, Emacs standard)
     (dolist (pair (list (cons [left] #'backward-char)
                         (cons [right] #'forward-char)
                         (cons [up] #'previous-line)
@@ -443,13 +659,10 @@ Return `:activated', `:prefix', or `:cancelled'."
                         (cons [next] #'ebox-scroll-page-down)
                         (cons [prior] #'ebox-scroll-page-up)))
       (define-key map (car pair) (cdr pair)))
-    ;; Selection toggle
     (dolist (k (list (kbd "SPC") (kbd "v") (kbd "C-SPC") (kbd "C-@")))
       (define-key map k toggle-mark))
-    ;; Copy and exit
     (dolist (k (list (kbd "w") (kbd "M-w") (kbd "y") (kbd "RET") [return]))
       (define-key map k copy-fn))
-    ;; Cancel and exit
     (dolist (k (list [escape] (kbd "q")))
       (define-key map k stop-fn))
     (when (and (stringp etaf-key-caret-toggle)
@@ -459,18 +672,11 @@ Return `:activated', `:prefix', or `:cancelled'."
 
 ;;;###autoload
 (defun etaf-caret-toggle (&optional runtime)
-  "Toggle pure-keyboard caret reading and text-selection mode on RUNTIME.
-When active, shows a visible block cursor so arrows, `h/j/k/l' or Emacs
-movement keys navigate painted text, `SPC'/`v' toggles selection, `w'/`RET'
-copies to the kill ring and exits, and `Esc'/`q' cancels cleanly.
-Inside a `:focus-scope' (`local' or `modal') boundary, copying and top/bottom
-jumps stay confined to that active window."
+  "Toggle pure-keyboard caret reading and text-selection mode on RUNTIME."
   (interactive)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (if (etaf-runtime-caret-state runtime)
-      (progn
-        (etaf--caret-stop runtime)
-        nil)
+      (progn (etaf--caret-stop runtime) nil)
     (etaf--jump-stop runtime)
     (let ((buf (etaf-runtime-buffer runtime)))
       (with-current-buffer buf
@@ -493,17 +699,16 @@ jumps stay confined to that active window."
           (setf (etaf-runtime-caret-state runtime) state)
           (unless noninteractive
             (let ((exit-fn
-                   (etaf--transient-begin
+                   (etaf-transient-begin
                     (etaf--caret-make-map runtime)
-                    (lambda ()
-                      (and (etaf-runtime-mounted-p runtime)
-                           (etaf-runtime-caret-state runtime)
-                           t))
-                    (lambda ()
-                      (when (etaf-runtime-caret-state runtime)
-                        (etaf--caret-stop runtime)))
-                    nil
-                    "选字模式：方向/hjkl 移动 · SPC/v 选区 · w/RET 复制 · Esc 退出")))
+                    :keep-pred (lambda ()
+                                 (and (etaf-runtime-mounted-p runtime)
+                                      (etaf-runtime-caret-state runtime)
+                                      t))
+                    :on-exit (lambda ()
+                               (when (etaf-runtime-caret-state runtime)
+                                 (etaf--caret-stop runtime)))
+                    :prompt "Caret Mode: arrows/hjkl move · SPC/v mark · w/RET copy · Esc/C-g exit")))
               (setf (etaf-runtime-caret-state runtime)
                     (plist-put (copy-sequence state) :exit-map exit-fn))))
           t)))))

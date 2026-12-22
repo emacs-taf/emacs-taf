@@ -1,169 +1,126 @@
-;;; etaf-regions-tests.el --- Region selection, entries and adjacency -*- lexical-binding: t; -*-
+;;; etaf-regions-tests.el --- Workspace `:pane' cycling, memory and scoped keymaps -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
-;;; Commentary:
-
-;; Acceptance scenarios for `etaf-region-select' and `etaf-region-focus'.
-;; Keys go through the command loop after the Runtime buffer is selected,
-;; because key dispatch resolves Host bindings in the selected window's
-;; buffer.
-
 ;;; Code:
 
+(require 'ert)
+(require 'etaf)
 (require 'etaf-test-support)
 
-(defun etaf-regions-test-select (runtime keys)
-  "Type KEYS through the command loop in RUNTIME's buffer."
-  (with-current-buffer (etaf-runtime-buffer runtime)
-    (switch-to-buffer (current-buffer))
-    (execute-kbd-macro (kbd keys))))
+(defun etaf-pane-test--press (key)
+  "Invoke the command currently bound to KEY in `current-buffer'."
+  (let ((cmd (key-binding (kbd key) t)))
+    (unless (commandp cmd)
+      (ert-fail (format "Expected command on %s, got %S" key cmd)))
+    (call-interactively cmd)
+    cmd))
 
-(ert-deftest etaf-regions-select-focuses-hint-key-and-remembers-entry ()
-  "`M-g' plus a hint key focuses a region and later restores its entry."
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (row
-                                   (column :region '(:id sidebar :label "Sidebar" :key "s")
-                                           (box :ref 'side-a :tab-index 0 "A")
-                                           (box :ref 'side-b :tab-index 0 "B"))
-                                   (column :region '(:id main :label "Main" :key "m")
-                                           (box :ref 'main-a :tab-index 0 "M")))))
-    (should (eq (key-binding (kbd "M-g") t) 'etaf-region-select))
-    (etaf-focus runtime 'main-a)
-    (etaf-regions-test-select runtime "M-g s")
-    (should (eq (etaf-focused-host-ref runtime) 'side-a))
-    (etaf-focus runtime 'side-b)
-    (etaf-focus runtime 'main-a)
-    (etaf-regions-test-select runtime "M-g s")
-    (should (eq (etaf-focused-host-ref runtime) 'side-b))
-    (should (eq (etaf-region-focus 'sidebar runtime) 'side-b))))
+(defvar etaf-pane-test--log nil)
 
-(ert-deftest etaf-regions-arrows-cross-siblings-and-climb-parent-exits ()
-  "Arrow selection crosses regions and leaves nested regions upward."
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (column
-                                   (row
-                                    (column :region '(:id sidebar :key "s")
-                                            (box :ref 'side :tab-index 0 "S"))
-                                    (column :region '(:id main :key "m")
-                                            (column :region '(:id list :key "l")
-                                                    (box :ref 'item :tab-index 0 "I"))
-                                            (box :ref 'editor :tab-index 0 "E")))
-                                   (column :region '(:id composer :key "c")
-                                           (box :ref 'input :tab-index 0 ">")))))
-    (etaf-focus runtime 'item)
-    (etaf-regions-test-select runtime "M-g <left>")
-    (should (eq (etaf-focused-host-ref runtime) 'side))
-    (etaf-regions-test-select runtime "M-g <right>")
-    (should (eq (etaf-focused-host-ref runtime) 'item))
-    (etaf-focus runtime 'editor)
-    (etaf-regions-test-select runtime "M-g <down>")
-    (should (eq (etaf-focused-host-ref runtime) 'input))
-    (etaf-regions-test-select runtime "M-g <up>")
-    (should (eq (etaf-focused-host-ref runtime) 'editor))))
+(defun etaf-pane-test-sidebar-act ()
+  "Run sidebar pane action."
+  (interactive)
+  (push 'sidebar-act etaf-pane-test--log))
 
-(ert-deftest etaf-regions-declared-neighbor-overrides-geometry ()
-  "A `:neighbors' declaration picks its target even against geometry."
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (column
-                                   (column :region '(:id second :key "s")
-                                           (box :ref 'b :tab-index 0 "B"))
-                                   (column :region '(:id first :key "f"
-                                                           :neighbors (:right second))
-                                           (box :ref 'a :tab-index 0 "A")))))
-    (etaf-focus runtime 'a)
-    ;; `second' sits to the left, so only the declaration reaches it.
-    (etaf-regions-test-select runtime "M-g <right>")
-    (should (eq (etaf-focused-host-ref runtime) 'b))))
+(defun etaf-pane-test-main-act ()
+  "Run main pane action."
+  (interactive)
+  (push 'main-act etaf-pane-test--log))
 
-(ert-deftest etaf-regions-unknown-keys-keep-state-and-c-g-quits ()
-  "Unknown keys change nothing; Escape cancels and C-g quits natively."
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (row
-                                   (column :region '(:id sidebar :key "s")
-                                           (box :ref 'side :tab-index 0 "S"))
-                                   (column :region '(:id main :key "m")
-                                           (box :ref 'main :tab-index 0 "M")))))
-    (etaf-focus runtime 'side)
-    (etaf-regions-test-select runtime "M-g z <escape>")
-    (should (eq (etaf-focused-host-ref runtime) 'side))
-    (etaf-regions-test-select runtime "M-g z m")
-    (should (eq (etaf-focused-host-ref runtime) 'main))
-    (should (eq 'quit
-                (condition-case nil
-                    (progn (etaf-regions-test-select runtime "M-g C-g") nil)
-                  (quit 'quit))))))
+(etaf-define-keymap etaf-pane-test-sidebar-map
+  :group "Sidebar"
+  ("w" #'etaf-pane-test-sidebar-act "Sidebar action on w"))
 
-(ert-deftest etaf-regions-modal-scope-confines-the-selector ()
-  "An open modal scope reaches only its own regions."
-  (etaf-test-with-mount (runtime (etaf-view
-                                  (row
-                                   (column :region '(:id outside :key "o")
-                                           (box :ref 'out :tab-index 0 "O"))
-                                   (column :focus-scope 'modal
-                                           :region '(:id dialog :key "d")
-                                           (box :ref 'in-a :tab-index 0 "A")
-                                           (box :ref 'in-b :tab-index 0 "B")))))
-    (etaf-focus runtime 'in-b)
-    (etaf-regions-test-select runtime "M-g o <escape>")
-    (should (eq (etaf-focused-host-ref runtime) 'in-b))
-    (etaf-regions-test-select runtime "M-g d")
-    (should (eq (etaf-focused-host-ref runtime) 'in-b))))
+(etaf-define-keymap etaf-pane-test-main-map
+  :group "Main Wall"
+  ("w" #'etaf-pane-test-main-act "Main action on w"))
 
-(ert-deftest etaf-regions-disabled-entry-falls-back-to-declared-and-first-stop ()
-  "A disabled remembered entry falls back to `:enter', then the first stop."
-  (let ((disabled (etaf-ref nil)))
-    (etaf-test-with-mount (runtime (etaf-view
-                                    (row
-                                     (column :region '(:id side :key "s" :enter first)
-                                             (box :ref 'first :tab-index 0 "1")
-                                             (box :ref 'second :tab-index 0
-                                                  :disabled (etaf-value disabled) "2"))
-                                     (box :ref 'other :tab-index 0 "O"))))
-      (etaf-focus runtime 'second)
-      (etaf-set-value disabled t)
-      (etaf-runtime-flush runtime)
-      (etaf-focus runtime 'other)
-      (should (eq (etaf-region-focus 'side runtime) 'first))))
-  (let ((disabled (etaf-ref nil)))
-    (etaf-test-with-mount (runtime (etaf-view
-                                    (row
-                                     (column :region '(:id plain :key "p")
-                                             (box :ref 'first :tab-index 0 "1")
-                                             (box :ref 'second :tab-index 0
-                                                  :disabled (etaf-value disabled) "2"))
-                                     (box :ref 'other :tab-index 0 "O"))))
-      (etaf-focus runtime 'second)
-      (etaf-set-value disabled t)
-      (etaf-runtime-flush runtime)
-      (etaf-focus runtime 'other)
-      (should (eq (etaf-region-focus 'plain runtime) 'first)))))
+(ert-deftest etaf-pane-tab-cycles-panes-remembers-entry-and-switches-keymap ()
+  "`Tab' / `S-Tab' cycles `:pane' containers, restores remembered entry and switches `:keymap'."
+  (setq etaf-pane-test--log nil)
+  (let ((entered nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (row
+             (column :ref 'sb
+                     :pane (list :id 'sidebar :label "Sidebar"
+                                 :enter 'sb-2
+                                 :keymap 'etaf-pane-test-sidebar-map
+                                 :on-enter (lambda () (push 'enter-sb entered)))
+               (box :ref 'sb-1 :tab-index 0 "All")
+               (box :ref 'sb-2 :tab-index 0 "Pinned"))
+             (column :ref 'wall
+                     :pane (list :id 'main :label "Main Wall"
+                                 :enter 'card-1
+                                 :keymap 'etaf-pane-test-main-map
+                                 :on-enter (lambda () (push 'enter-main entered)))
+               (box :ref 'card-1 :tab-index 0 "Card 1")
+               (box :ref 'card-2 :tab-index 0 "Card 2")))))
+      (etaf-pane-focus 'sidebar runtime)
+      (should (eq (etaf-active-pane runtime) 'sidebar))
+      (should (eq (etaf-focused-host-ref runtime) 'sb-2))
+      ;; Direct named command visible to Emacs `key-binding' (`C-h k'):
+      (should (eq (key-binding (kbd "w") t) #'etaf-pane-test-sidebar-act))
+      (etaf-pane-test--press "w")
+      ;; Move inside sidebar to `sb-1' so pane memory records `sb-1':
+      (etaf-focus runtime 'sb-1)
+      ;; `Tab' cycles to `main' pane (`card-1') and activates `etaf-pane-test-main-map':
+      (etaf-pane-test--press "TAB")
+      (should (eq (etaf-active-pane runtime) 'main))
+      (should (eq (etaf-focused-host-ref runtime) 'card-1))
+      (should (eq (key-binding (kbd "w") t) #'etaf-pane-test-main-act))
+      (etaf-pane-test--press "w")
+      ;; `S-Tab' cycles back to `sidebar' and restores remembered `sb-1':
+      (etaf-pane-test--press "<backtab>")
+      (should (eq (etaf-active-pane runtime) 'sidebar))
+      (should (eq (etaf-focused-host-ref runtime) 'sb-1))
+      (should (equal (nreverse etaf-pane-test--log) '(sidebar-act main-act)))
+      (should (equal (nreverse entered) '(enter-sb enter-main enter-sb))))))
 
-(ert-deftest etaf-regions-reject-invalid-declarations-and-duplicates ()
-  "Malformed `:region' plists and ambiguous ids or keys are errors."
-  (dolist (region (list '(:label "x")
-                        '(:id x :key "ab")
-                        '(:id x :bogus 1)
-                        '(:id x :key "?")
-                        '(:id x :neighbors (:diagonal y))))
-    (should-error (etaf-test-with-mount
-                       (_runtime (etaf-node 'box (list :region region) (list "x"))))
-                  :type 'etaf-renderer-error))
+(ert-deftest etaf-pane-modal-scope-switches-tab-to-form-controls ()
+  "Inside a `:focus-scope modal' surface, `Tab' cycles modal form controls instead of background panes."
+  (let ((modal-open (etaf-ref t)))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column
+             (row
+               (box :ref 'p1 :pane '(:id left :label "Left") :tab-index 0 "Left")
+               (box :ref 'p2 :pane '(:id right :label "Right") :tab-index 0 "Right"))
+             (column :if (etaf-value modal-open)
+                     :ref 'dlg :focus-scope 'modal
+               (box :ref 'field-a :tab-index 0 "Field A")
+               (box :ref 'field-b :tab-index 0 "Field B")))))
+      (etaf-focus runtime 'field-a)
+      (etaf-pane-test--press "TAB")
+      (should (eq (etaf-focused-host-ref runtime) 'field-b))
+      (etaf-pane-test--press "TAB")
+      (should (eq (etaf-focused-host-ref runtime) 'field-a)))))
+
+(ert-deftest etaf-pane-disabled-entry-falls-back-and-validates-declarations ()
+  "Disabled remembered/declared `:enter' falls back to first live stop; invalid specs error."
+  (let ((dis (etaf-ref nil)))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+           (column :ref 'p :pane '(:id notes :label "Notes" :enter first)
+             (box :ref 'first :disabled (etaf-value dis) :tab-index 0 "First")
+             (box :ref 'second :tab-index 0 "Second"))))
+      (should (eq (etaf-pane-focus 'notes runtime) 'first))
+      (etaf-set-value dis t)
+      (should (eq (etaf-pane-focus 'notes runtime) 'second))
+      (should-error (etaf-pane-focus 'nonexistent runtime) :type 'etaf-event-error)))
   (should-error
-   (etaf-test-with-mount
-       (_runtime (etaf-view
-                  (row (box :region '(:id a :key "x") :tab-index 0 "A")
-                       (box :region '(:id b :key "x") :tab-index 0 "B")))))
+   (etaf-test-with-mount (_rt (etaf-view (box :pane '(:label "No ID") "x"))))
    :type 'etaf-renderer-error)
   (should-error
-   (etaf-test-with-mount
-       (_runtime (etaf-view
-                  (row (box :region '(:id a) :tab-index 0 "A")
-                       (box :region '(:id a) :tab-index 0 "B")))))
+   (etaf-test-with-mount (_rt (etaf-view (box :pane '(:id 123) "x"))))
    :type 'etaf-renderer-error)
-  (etaf-test-with-mount (runtime (etaf-view (column :region '(:id empty)
-                                                    (box :ref 'plain "P"))))
-    (should-error (etaf-region-focus 'missing runtime) :type 'etaf-event-error)
-    (should-error (etaf-region-focus 'empty runtime) :type 'etaf-event-error)))
+  (should-error
+   (etaf-test-with-mount (_rt (etaf-view (box :pane '(:id bad :unknown t) "x"))))
+   :type 'etaf-renderer-error))
 
+(provide 'etaf-regions-tests)
 ;;; etaf-regions-tests.el ends here

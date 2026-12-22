@@ -1,21 +1,23 @@
-;;; etaf-keys.el --- Scoped compiled keymaps, regions, transient keys and palette -*- lexical-binding: t; -*-
+;;; etaf-keys.el --- Static native keymap stack, scope isolation and transient maps -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 
-;; ETAF owns a single keyboard dispatch slot (`etaf--keys-alist') in each
-;; mounted Runtime buffer, operating as a 4-state machine:
-;;   - `navigation'  : compiled native Emacs keymap + structured binding table
-;;                     for the active focus chain and scope boundary.
+;; ETAF owns a single buffer-local keyboard emulation slot (`etaf--keys-alist')
+;; operating as a lightweight 4-state machine:
+;;   - `navigation'  : O(1) `make-composed-keymap' over static native Emacs
+;;                     keymaps (`[Modal] > [Active Pane] > [App Root] >
+;;                     [Extensions] > [etaf-base-map]').
 ;;   - `editing'     : yields the slot to the active native input session map.
 ;;   - `passthrough' : composes raw terminal keys over extension key layers.
-;;   - `transient'   : installed via `etaf-transient-begin' over the slot.
+;;   - `transient'   : one-shot overlays via `etaf-transient-begin'.
 ;;
-;; All framework entry keys and policies come from `defcustom' options under
-;; `etaf-keys'.  Text-property keymaps hold pointer events only; all keyboard
-;; dispatch, help snapshots (`etaf-help') and conflict checks consume the same
-;; compiled single source of truth.
+;; Applications declare named interactive commands on static keymaps via
+;; `etaf-define-keymap' and attach them with `:keymap' on the root Host,
+;; `:pane' containers, or modal surfaces.  DOM commits perform zero keymap
+;; recompilation and zero viewport scanning; `C-h k', `M-x', `keymap-set',
+;; Evil and Meow work natively.
 
 ;;; Code:
 
@@ -26,7 +28,7 @@
 (require 'etaf-runtime)
 (require 'etaf-error-boundary)
 (require 'etaf-events)
-(require 'etaf-regions)
+(require 'etaf-pane)
 
 (defvar etaf--current-runtime)
 (defvar etaf--current-event)
@@ -34,53 +36,24 @@
 (defvar etaf--help-state)
 (declare-function etaf-help "etaf-help" (&optional runtime))
 (declare-function etaf-palette "etaf-keys-palette" (&optional runtime))
-(declare-function etaf-quick-jump "etaf-jump" (&optional region-only runtime))
+(declare-function etaf-item-actions-open-current "etaf-keys-palette" (&optional runtime))
+(declare-function etaf-action-menu-close "etaf-keys-palette" (&optional runtime))
+(declare-function etaf-quick-jump "etaf-jump" (&optional pane-only runtime))
 (declare-function etaf-caret-toggle "etaf-jump" (&optional runtime))
 (declare-function etaf--jump-cleanup "etaf-jump" (runtime))
-(declare-function etaf--keys-normalize-item-actions "etaf-keys-cues" (runtime ref))
-(declare-function etaf--keys-active-layer3-target "etaf-keys-cues" (runtime))
-(declare-function etaf--keys-collect-number-targets "etaf-keys-cues" (runtime chain boundary-p))
-(declare-function etaf--keys-run-region-direct "etaf-keys-cues" (runtime region-id))
-(declare-function etaf--keys-run-number-item "etaf-keys-cues" (runtime ref mode))
-(declare-function etaf--keys-run-layer3-action "etaf-keys-cues" (runtime ref digit))
-(declare-function etaf--keys-cancel-flash-timer "etaf-keys-cues" (runtime))
-(declare-function etaf--keys-publish-cues "etaf-keys-cues" (runtime))
-(declare-function etaf--keys-clear-cue-flash "etaf-keys-cues" (runtime))
-(declare-function etaf--keys-clear-cue-peek "etaf-keys-cues" (runtime))
-(declare-function etaf--keys-delete-cue-overlays "etaf-keys-cues" (runtime))
-(declare-function etaf--keys-sync-cue-overlay "etaf-keys-cues" (runtime))
-(declare-function etaf--keys-trigger-cue-flash "etaf-keys-cues" (runtime &optional reason))
-(declare-function etaf-item-actions-open-current "etaf-keys-cues" (&optional runtime))
-(declare-function etaf-item-actions-close "etaf-keys-cues" (&optional runtime restore-focus))
-(defvar etaf--keys-in-scroll-hook nil
-  "Non-nil while `etaf--keys-after-flush' is running inside a scroll hook.")
+(declare-function etaf-app-close "etaf-app" (&optional buffer-or-name))
 
-;;;; Single-source user configuration
+;;;; User configuration
 
 (defgroup etaf-keys nil
-  "Everyday keyboard navigation, action slots and cue preferences for ETAF."
+  "Keyboard navigation, base fallback bindings and input preferences for ETAF."
   :group 'applications)
 
-(defgroup etaf-keys-advanced nil
-  "Low-frequency keyboard tuning parameters for ETAF."
-  :group 'etaf-keys)
-
 (defun etaf--keys-set-option (symbol value)
-  "Set custom option SYMBOL to VALUE and recompile mounted ETAF keymaps."
+  "Set custom option SYMBOL to VALUE and refresh mounted ETAF keymap stacks."
   (set-default symbol value)
-  (when (and (eq symbol 'etaf-key-cue-mode) (boundp 'etaf--runtimes))
-    (maphash (lambda (_ runtime)
-               (when (etaf-runtime-mounted-p runtime)
-                 (cond
-                  ((and (memq value '(off hold))
-                        (fboundp 'etaf--keys-clear-cue-flash))
-                   (etaf--keys-clear-cue-flash runtime))
-                  ((and (eq value 'flash)
-                        (fboundp 'etaf--keys-trigger-cue-flash))
-                   (etaf--keys-trigger-cue-flash runtime 'mode-change))
-                  ((fboundp 'etaf--keys-sync-cue-overlay)
-                   (etaf--keys-sync-cue-overlay runtime)))))
-             etaf--runtimes))
+  (when (fboundp 'etaf--keys-rebuild-base-maps)
+    (etaf--keys-rebuild-base-maps))
   (when (fboundp 'etaf--keys-sync-all)
     (etaf--keys-sync-all)))
 
@@ -91,30 +64,16 @@
     (:close   . "q")
     (:palette . ":")
     (:actions . "."))
-  "Default key sequences for standard semantic action slots in Host `:keys'.
-Applications may declare semantic slots such as `(:refresh my-refresh \"刷新\")'
-instead of hardcoding a key string.  Users can remap any slot globally here,
-or override per-application bindings via `etaf-key-app-overrides'.
-Setting a slot's value to nil disables its default key while keeping the
-command reachable through `etaf-palette'."
+  "Default key sequences for semantic action slots in `etaf-define-keymap'."
   :type '(alist :key-type symbol
                 :value-type (choice (const :tag "Unbound" nil) string))
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
 
 (defcustom etaf-key-app-overrides nil
-  "User key remapping rules applied across ETAF applications.
-Alist of `(SCOPE . RULES)' where SCOPE is an application `:meta' `:app'
-symbol (such as `etaf-ncm' or `etaf-rss') or `t' for all ETAF applications.
-App-specific entries take precedence over `t'.
-
-Each element of RULES is `(MATCH . NEW-KEY)' where:
-- MATCH is a standard action slot keyword (e.g. `:refresh'), an original
-  key sequence string (e.g. \"r\" or \"M-t\"), or a command symbol;
-- NEW-KEY is a replacement `kbd' string or vector, or nil to unbind the
-  entry while keeping it reachable via `etaf-palette'.
-
-Overrides colliding with framework-reserved keys are ignored."
+  "Optional user key remapping rules `((SCOPE . ((MATCH . NEW-KEY) ...)) ...)'.
+Standard Emacs `(keymap-set APP-MAP KEY COMMAND)' is preferred for static
+keymaps; this option additionally remaps semantic slots and legacy `:keys'."
   :type '(alist :key-type (choice (const :tag "All apps" t) symbol)
                 :value-type
                 (alist :key-type (choice symbol string)
@@ -122,144 +81,39 @@ Overrides colliding with framework-reserved keys are ignored."
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
 
-(defcustom etaf-key-region-select "M-g"
-  "Key sequence entering ETAF region selection, or nil to disable.
-Change this when you prefer to keep Emacs's stock `M-g' prefix untouched."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
 (defcustom etaf-key-help-open "?"
-  "Key sequence opening ETAF's read-only in-buffer key help, or nil."
+  "Fallback key sequence opening `etaf-help' in `etaf-base-map', or nil."
   :type '(choice (const :tag "Disabled" nil) string)
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
 
 (defcustom etaf-direction-scheme 'arrows
-  "Direction scheme of the key layer: `arrows' or `vim'.
-`arrows' uses physical arrow keys and leaves `h', `j', `k' and `l' to the
-application.  `vim' additionally dispatches those letters as direction keys
-according to `etaf-key-vim-conflict-policy' and
-`etaf-key-direction-scheme-overrides'."
+  "Base fallback direction scheme in `etaf-base-map': `arrows' or `vim'.
+Application keymaps sit above `etaf-base-map' and always win cleanly without
+conflict errors."
   :type '(choice (const :tag "Arrows" arrows)
-                 (const :tag "Vim (h/j/k/l)" vim))
+                 (const :tag "Vim (h/j/k/l fallback)" vim))
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
 
-(defcustom etaf-key-direction-scheme-overrides nil
-  "Per-application overrides for `etaf-direction-scheme'.
-Alist of `(APP-ID . SCHEME)' where APP-ID matches the Runtime's `:meta'
-`:app' symbol and SCHEME is `arrows' or `vim'."
-  :type '(alist :key-type symbol
-                :value-type (choice (const arrows) (const vim)))
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
-
-(defcustom etaf-key-vim-conflict-policy 'app-wins
-  "How `vim' direction letters (`h/j/k/l') resolve conflicts with app `:keys'.
-`app-wins' keeps conflicting application keys while non-conflicting letters
-act as Vim directions (conflicts are annotated in help).
-`fallback-arrows' degrades the whole conflicting Runtime back to `arrows'.
-`vim-wins' gives `h/j/k/l' to Vim while shadowed app commands stay reachable
-through `etaf-palette'.
-`strict' rejects switching to `vim' when any active Runtime conflicts."
-  :type '(choice (const :tag "App keys win per-key (default)" app-wins)
-                 (const :tag "Fallback whole app to arrows" fallback-arrows)
-                 (const :tag "Vim directions win" vim-wins)
-                 (const :tag "Strict (refuse conflicting switch)" strict))
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
-
 (defcustom etaf-key-control-directions t
-  "When non-nil, unbound `C-n', `C-p', `C-b' and `C-f' run `etaf-direction'.
-Host `:keys' still take precedence over these non-reserved aliases, and
-both modal and normal scopes route them through the same direction pipeline."
+  "When non-nil, unbound `C-n', `C-p', `C-b' and `C-f' run `etaf-direction'."
   :type 'boolean
   :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
-
-(defcustom etaf-key-boundary-policy 'release
-  "Boundary crossing policy when directional navigation hits a region edge.
-`release' (default) crosses into the adjacent region at a discrete control's
-edge; `hold' stays inside the current region (cross explicitly with `M-g' or
-`Tab')."
-  :type '(choice (const :tag "Cross into adjacent region" release)
-                 (const :tag "Hold inside current region" hold))
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
+  :group 'etaf-keys)
 
 (defcustom etaf-key-edit-submit "C-c C-c"
   "Default submission key sequence in ETAF in-place text inputs."
   :type 'string
-  :group 'etaf-keys-advanced)
+  :group 'etaf-keys)
 
 (defcustom etaf-key-edit-cancel "C-c C-k"
   "Default cancel-and-restore key sequence in ETAF in-place text inputs."
   :type 'string
-  :group 'etaf-keys-advanced)
-
-(defcustom etaf-key-cue-mode 'hold
-  "Visual key-cue presentation mode across ETAF applications.
-`hold' (default) keeps subtle Layer 1 region corner badges visible while hiding
-Layer 2 `1..9' numbers and control badges at rest; holding a region direct key
-reveals floating Layer 2 overlay cues and releasing hides them while keeping
-region focus and all `1..9' shortcuts active.
-`contextual' keeps subtle region cues and active-region interior cues visible,
-flashing briefly on transitions.  `flash' hides all cues at rest and reveals
-them briefly after switches.  `always' renders high-legibility cues
-continuously.  `off' hides visual cues while keeping all key bindings active."
-  :type '(choice (const :tag "Hold region key to peek (default, cleanest)" hold)
-                 (const :tag "Contextual calm + transition flash" contextual)
-                 (const :tag "Flash on switch only (expert)" flash)
-                 (const :tag "Always clear (learning)" always)
-                 (const :tag "Hidden (blind typing)" off))
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
-(defcustom etaf-key-cue-hold-initial 0.45
-  "Initial peek duration in seconds when pressing a region key in `hold' mode.
-Covers OS initial key-repeat delay so holding a region key transitions smoothly
-into continuous repeat renewal; releasing early clears cues automatically."
-  :type 'number
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
-
-(defcustom etaf-key-cue-hold-repeat 0.15
-  "Release timeout in seconds during region-key repeat in `hold' mode.
-Once key-repeat stops on key release, floating Layer 2 cues vanish after this
-interval while focus and all active shortcuts remain ready."
-  :type 'number
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
-
-(defcustom etaf-key-cue-flash-duration 0.5
-  "Seconds that transition flash highlights stay active in `contextual' mode."
-  :type 'number
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
-
-(defcustom etaf-key-cue-flash-hold 1.2
-  "Seconds that cues remain visible after a switch in `flash' mode."
-  :type 'number
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys-advanced)
-
-(defcustom etaf-key-region-direct t
-  "When non-nil, regions declaring `:direct t' bind their `:key' directly.
-Set to nil to restrict region jumping strictly to `etaf-key-region-select'."
-  :type 'boolean
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
-(defcustom etaf-key-number-reuse t
-  "When non-nil, reuse digits `1' through `9' for visible items in active scope."
-  :type 'boolean
-  :set #'etaf--keys-set-option
   :group 'etaf-keys)
 
 (defcustom etaf-key-quick-jump "M-f"
-  "Key sequence activating built-in scoped quick-jump hints, or nil to disable.
-Non-reserved so applications binding this sequence keep precedence."
+  "Fallback key sequence activating on-demand `etaf-quick-jump' hints, or nil."
   :type '(choice (const :tag "Disabled" nil) string)
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
@@ -267,25 +121,16 @@ Non-reserved so applications binding this sequence keep precedence."
 (defcustom etaf-key-quick-jump-alphabet "asdfghjklqwertyuiop"
   "Home-row-first alphabet used for prefix-free `etaf-quick-jump' hint codes."
   :type 'string
-  :group 'etaf-keys-advanced)
+  :group 'etaf-keys)
 
 (defcustom etaf-key-caret-toggle "C-c v"
-  "Key sequence toggling pure-keyboard caret reading and text-selection mode.
-Non-reserved so applications binding this sequence keep precedence."
+  "Fallback key sequence toggling `etaf-caret-toggle' copy mode, or nil."
   :type '(choice (const :tag "Disabled" nil) string)
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
 
 (defcustom etaf-key-palette-open ":"
-  "Key sequence opening `etaf-palette', or nil to disable.
-Non-reserved so applications binding this sequence keep precedence."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
-(defcustom etaf-key-item-actions-open "."
-  "Key sequence opening Layer 3 `:item-actions' on focus, or nil to disable.
-Non-reserved so applications binding this sequence keep precedence."
+  "Fallback key sequence opening `etaf-palette', or nil."
   :type '(choice (const :tag "Disabled" nil) string)
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
@@ -296,23 +141,17 @@ Non-reserved so applications binding this sequence keep precedence."
   :group 'etaf-keys)
 
 (defcustom etaf-key-auto-ascii-on-navigation t
-  "When non-nil, switch back to ASCII input when returning to navigation state.
-Deactivates Emacs's active input method and, when supported on macOS, asks the
-system input source to switch back to English so single-letter navigation keys
-are never swallowed by an active CJK IME.  Never switches OS input sources from
-child frames, minibuffers, background buffers, or `passthrough' key state."
+  "When non-nil, switch back to ASCII input when returning to `navigation' state."
   :type 'boolean
   :group 'etaf-keys)
 
 (defvar etaf-key-navigation-enter-hook nil
-  "Hook run with `(RUNTIME)' when an ETAF Runtime enters `navigation' key state.")
+  "Hook run with `(RUNTIME)' when an ETAF Runtime enters `navigation' state.")
 
 (defvar etaf-palette-providers nil
-  "List of functions contributing extra candidates to `etaf-palette'.
-Each function receives RUNTIME and returns a list of
-`(LABEL ANNOTATION FUNCTION)' candidate triples.")
+  "Functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' extending `etaf-palette'.")
 
-;;;; Key constants and dynamic reserved set
+;;;; Static keymap registry & `etaf-define-keymap'
 
 (defvar-local etaf--keys-alist nil
   "Single emulation keymap slot owning the Runtime buffer's keyboard state.")
@@ -320,84 +159,15 @@ Each function receives RUNTIME and returns a list of
 
 (add-to-list 'emulation-mode-map-alists 'etaf--keys-alist)
 
-(defconst etaf--keys-dismiss-events (list [escape])
-  "Events dismissing the nearest `:on-dismiss' Host; `C-g' is never bound.")
+(defvar etaf--keymap-doc-table (make-hash-table :test #'eq :weakness 'key)
+  "Weak metadata table mapping keymaps (and symbols) to `(:group :entries)'.")
 
-(defconst etaf--keys-direction-events
-  '(([left] . left) ([right] . right) ([up] . up) ([down] . down))
-  "Physical arrow events mapped to direction symbols for `etaf-direction'.")
-
-(defconst etaf--keys-control-direction-events
-  '(([?\C-b] . left) ([?\C-f] . right) ([?\C-p] . up) ([?\C-n] . down))
-  "Control direction aliases routed through `etaf-direction' when unbound.")
-
-(defconst etaf--keys-edge-events
-  '(([home] . nil) ([end] . t) ([?\M-<] . nil) ([?\M->] . t))
-  "Edge navigation events: cdr t selects last stop, nil selects first.")
-
-(defconst etaf--keys-vim-direction-events
-  '(([?h] . left) ([?j] . down) ([?k] . up) ([?l] . right))
-  "Optional Vim direction events mapped to direction symbols.")
-
-(defconst etaf--keys-tab-events
-  (list (vconcat (kbd "TAB")) (vconcat (kbd "<tab>"))
-        (vconcat (kbd "S-TAB")) (vconcat (kbd "<backtab>")))
-  "Events moving focus one tab stop in terminal or GUI encoding.")
-
-(defconst etaf--keys-backtab-events
-  (list (vconcat (kbd "S-TAB")) (vconcat (kbd "<backtab>")))
-  "Tab events moving focus backward.")
-
-(defconst etaf--keys-step-events
-  `(([left] . (-1 . 0)) ([right] . (1 . 0)) ([up] . (0 . -1)) ([down] . (0 . 1))
-    ([?\C-b] . (-1 . 0)) ([?\C-f] . (1 . 0)) ([?\C-p] . (0 . -1)) ([?\C-n] . (0 . 1)))
-  "Events stepping a focused separator or slider with (DX . DY) cells.")
-
-(defconst etaf--keys-toggle-roles
-  '("checkbox" "switch" "radio" "menuitemcheckbox" "menuitemradio")
-  "ARIA roles whose focused control toggles on unbound `SPC'.")
-
-(defconst etaf--keys-page-down-events
-  (list (vconcat (kbd "C-v")) (vconcat (kbd "<next>")) (vconcat (kbd "<kp-next>"))
-        (vconcat (kbd "M-n")))
-  "Default page-down events in non-boundary navigation state.")
-
-(defconst etaf--keys-page-up-events
-  (list (vconcat (kbd "M-v")) (vconcat (kbd "<prior>")) (vconcat (kbd "<kp-prior>"))
-        (vconcat (kbd "M-p")) (vconcat (kbd "S-SPC"))
-        (vconcat (kbd "<backspace>")) (vconcat (kbd "DEL")))
-  "Default page-up events in non-boundary navigation state.")
-
-(defconst etaf--keys-printing-events
-  (mapcar #'vector (number-sequence ?\s ?~))
-  "Single ASCII printing events.")
+(defvar etaf--legacy-keys-cache (make-hash-table :test #'equal)
+  "Compile-once cache for legacy Host `:keys' lists during app migration.")
 
 (defun etaf--keys-event (key)
   "Return the event vector of KEY, a `kbd' string or a key vector."
   (vconcat (if (stringp key) (kbd key) key)))
-
-(defun etaf--keys-selector-event ()
-  "Return the configured region selector event vector, or nil when disabled."
-  (when (and (stringp etaf-key-region-select)
-             (not (string-empty-p etaf-key-region-select)))
-    (etaf--keys-event etaf-key-region-select)))
-
-(defun etaf--keys-help-event ()
-  "Return the configured key-help event vector, or nil when disabled."
-  (when (and (stringp etaf-key-help-open)
-             (not (string-empty-p etaf-key-help-open)))
-    (etaf--keys-event etaf-key-help-open)))
-
-(defun etaf--keys-reserved-events ()
-  "Return the list of framework-reserved leading event vectors."
-  (let ((sel (etaf--keys-selector-event))
-        (hlp (etaf--keys-help-event)))
-    (delq nil
-          (append (list [escape] [?\C-g]
-                        (and sel (> (length sel) 0) (vector (aref sel 0)))
-                        (and hlp (> (length hlp) 0) (vector (aref hlp 0))))
-                  etaf--keys-tab-events
-                  (mapcar #'car etaf--keys-direction-events)))))
 
 (defun etaf--keys-pointer-event-p (events)
   "Return non-nil when event vector EVENTS starts with a pointer/wheel event."
@@ -417,211 +187,195 @@ Each function receives RUNTIME and returns a list of
       (etaf--keys-prefix-p a b)
       (etaf--keys-prefix-p b a)))
 
+(defun etaf--keys-reserved-events ()
+  "Return non-printable interrupt events reserved against extension/input maps.
+Ordinary letters, digits, punctuation, Tab and arrows are never reserved."
+  (list [escape] [?\C-g]))
+
 ;;;###autoload
 (defun etaf-keymap-reserved-events (keymap)
-  "Return the framework-reserved events bound at the top level of KEYMAP.
-Escape, native `C-g', `Tab', physical arrows and the configured region
-selector and help keys are framework-owned.  Return a list of event vectors
-in binding order, or nil when KEYMAP is nil, not a keymap, or clean."
+  "Return field/panel-reserved navigation events bound at top level of KEYMAP."
   (when (keymapp keymap)
-    (let ((reserved (etaf--keys-reserved-events))
+    (let ((reserved (append (etaf--keys-reserved-events)
+                            (list (vconcat (kbd "TAB"))
+                                  (vconcat (kbd "<tab>"))
+                                  (vconcat (kbd "S-TAB"))
+                                  (vconcat (kbd "<backtab>"))
+                                  [up] [down] [left] [right])))
           conflicts)
       (map-keymap
        (lambda (event _binding)
-         (let ((sequence (vector event)))
-           (when (member sequence reserved)
-             (push sequence conflicts))))
+         (let ((seq (vector event)))
+           (when (member seq reserved)
+             (push seq conflicts))))
        keymap)
       (nreverse conflicts))))
 
-;;;; Standard action slots, user overrides & validation
-
 (defun etaf--keys-standard-slot-label (slot)
-  "Return the default concise Chinese label for standard action SLOT, or nil."
+  "Return default readable label for standard semantic action SLOT."
   (pcase slot
-    (:refresh "刷新")
-    (:theme "切换主题")
-    (:search "搜索")
-    (:close "关闭")
-    (:palette "命令面板")
-    (:actions "条目动作")
+    (:refresh "Refresh")
+    (:theme   "Toggle theme")
+    (:search  "Search")
+    (:close   "Close")
+    (:palette "Command palette")
+    (:actions "Item actions")
     (_ (and (keywordp slot) (substring (symbol-name slot) 1)))))
 
-(defun etaf--keys-override-matches-p (match raw-key base-ev fn)
-  "Return non-nil when override MATCH targets entry (RAW-KEY BASE-EV FN)."
-  (cond
-   ((keywordp match) (eq raw-key match))
-   ((symbolp match) (and (symbolp fn) (eq fn match)))
-   ((or (stringp match) (vectorp match))
-    (and base-ev (equal (etaf--keys-event match) base-ev)))
-   (t nil)))
+(defun etaf--keys-ensure-interactive (fn)
+  "Return FN directly when a symbol or `commandp', else wrap once interactively."
+  (if (or (symbolp fn) (commandp fn))
+      fn
+    (lambda ()
+      (interactive)
+      (funcall fn))))
 
-(defun etaf--keys-find-override (runtime raw-key base-ev fn)
-  "Look up a user override `(FOUND . NEW-KEY)' for entry in RUNTIME.
-Checks app-specific rules under `etaf-key-app-overrides' before global `t'."
-  (when etaf-key-app-overrides
-    (let* ((meta (and runtime (etaf-runtime-meta-snapshot runtime)))
-           (app (plist-get meta :app))
-           (scopes (delq nil (list (and app (assq app etaf-key-app-overrides))
-                                   (assq t etaf-key-app-overrides))))
-           result)
-      (catch 'hit
-        (dolist (scope scopes)
-          (dolist (rule (cdr scope))
-            (when (and (consp rule)
-                       (etaf--keys-override-matches-p (car rule) raw-key base-ev fn))
-              (setq result (cons t (cdr rule)))
-              (throw 'hit nil)))))
-      result)))
+(defun etaf-keymap-define-entries (map name group parent entries)
+  "Populate sparse keymap MAP in place with ENTRIES and record help metadata.
+NAME is MAP's variable symbol (or nil), GROUP is a human section string,
+PARENT is an optional parent keymap, and ENTRIES is a list of
+`(KEY COMMAND [LABEL])' specs."
+  (unless (keymapp map)
+    (signal 'wrong-type-argument (list 'keymapp map)))
+  (setcdr map nil)
+  (let (doc-entries)
+    (dolist (entry entries)
+      (let* ((raw-key (nth 0 entry))
+             (fn (nth 1 entry))
+             (label (or (nth 2 entry)
+                        (and (keywordp raw-key)
+                             (etaf--keys-standard-slot-label raw-key))))
+             (key-spec (if (keywordp raw-key)
+                           (cdr (assq raw-key etaf-key-standard-actions))
+                         raw-key)))
+        (when fn
+          (let ((cmd (etaf--keys-ensure-interactive fn)))
+            (when (and (or (stringp key-spec) (vectorp key-spec))
+                       (> (length (etaf--keys-event key-spec)) 0))
+              (define-key map (etaf--keys-event key-spec) cmd))
+            (push (list :raw-key raw-key
+                        :command fn
+                        :bound-command cmd
+                        :label label)
+                  doc-entries)))))
+    (when (keymapp parent)
+      (set-keymap-parent map parent))
+    (let ((meta (list :name name :group group :entries (nreverse doc-entries))))
+      (puthash map meta etaf--keymap-doc-table)
+      (when (and name (symbolp name))
+        (puthash name meta etaf--keymap-doc-table))))
+  map)
 
-(defun etaf--keys-resolve-entry-key (runtime entry)
-  "Resolve effective key sequence string/vector for `:keys' ENTRY in RUNTIME.
-Resolves standard semantic keyword slots through `etaf-key-standard-actions'
-and applies matching rules from `etaf-key-app-overrides'.  Returns nil when
-the entry is explicitly unbound (still reachable via `etaf-palette')."
-  (let* ((raw-key (car entry))
-         (fn (nth 1 entry))
-         (base-key (if (keywordp raw-key)
-                       (cdr (assq raw-key etaf-key-standard-actions))
-                     raw-key))
-         (base-ev (and (or (stringp base-key) (vectorp base-key))
-                       (let ((ev (etaf--keys-event base-key)))
-                         (and (> (length ev) 0) ev))))
-         (override (etaf--keys-find-override runtime raw-key base-ev fn))
-         (reserved (etaf--keys-reserved-events)))
-    (if override
-        (let ((new-key (cdr override)))
-          (cond
-           ((null new-key) nil)
-           ((or (stringp new-key) (vectorp new-key))
-            (let ((ev (etaf--keys-event new-key)))
-              (if (and (> (length ev) 0)
-                       (not (member (vector (aref ev 0)) reserved)))
-                  new-key
-                base-key)))
-           (t base-key)))
-      (when (and base-ev (not (member (vector (aref base-ev 0)) reserved)))
-        base-key))))
+;;;###autoload
+(defmacro etaf-define-keymap (name &rest body)
+  "Define static native Emacs keymap NAME with single-source help metadata.
+Leading keyword options:
+  `:parent'  Optional parent keymap form.
+  `:group'   Human-readable group title shown in `etaf-help' (`?').
+  `:doc'     Variable docstring for NAME.
+Remaining forms are `(KEY COMMAND [LABEL])' triples where KEY is a `kbd'
+string, event vector, or standard slot keyword (`:refresh', `:theme',
+`:search', `:close', `:palette', `:actions'), and COMMAND is a named
+interactive command symbol (recommended) or zero-argument function."
+  (declare (indent 1))
+  (let ((parent nil)
+        (group nil)
+        (doc nil)
+        (rest body))
+    (when (stringp (car rest))
+      (setq doc (pop rest)))
+    (while (keywordp (car rest))
+      (let ((k (pop rest))
+            (v (pop rest)))
+        (pcase k
+          (:parent (setq parent v))
+          (:group (setq group v))
+          (:doc (setq doc v))
+          (_ (error "Unknown `etaf-define-keymap' keyword: %S" k)))))
+    (let ((entry-forms
+           (mapcar (lambda (spec)
+                     (unless (and (listp spec) (<= 2 (length spec) 3))
+                       (error "Invalid `etaf-define-keymap' entry: %S" spec))
+                     `(list ,(nth 0 spec) ,(nth 1 spec) ,(nth 2 spec)))
+                   rest)))
+      `(progn
+         (defvar ,name (make-sparse-keymap)
+           ,(or doc (format "Static ETAF keymap `%s'." name)))
+         (etaf-keymap-define-entries
+          ,name ',name ,group ,parent (list ,@entry-forms))))))
 
-(defun etaf--keys-validate (keys)
-  "Signal `etaf-renderer-error' unless KEYS is a valid `:keys' value.
-Allows multi-key sequences (including printing-key prefixes such as `g g')
-and standard semantic action slot keywords (e.g. `:refresh', `:theme',
-`:search', `:close') while rejecting malformed entries, reserved leading
-keys, duplicate keys and prefix collisions within the same `:keys' list."
-  (unless (proper-list-p keys)
+(defun etaf--keymap-single-p (value)
+  "Return non-nil when VALUE is a keymap or a symbol naming one."
+  (or (keymapp value)
+      (and (symbolp value) value
+           (or (not (boundp value))
+               (null (symbol-value value))
+               (keymapp (symbol-value value))))))
+
+(defun etaf--keymap-prop-validate (value)
+  "Validate Host `:keymap' property VALUE."
+  (unless (or (null value)
+              (etaf--keymap-single-p value)
+              (and (proper-list-p value)
+                   (not (keymapp value))
+                   (cl-every #'etaf--keymap-single-p value)))
     (signal 'etaf-renderer-error
-            (list ":keys must be a list of (KEY COMMAND [LABEL])")))
-  (let ((reserved (etaf--keys-reserved-events))
-        seen
-        seen-slots)
-    (dolist (entry keys)
-      (unless (and (proper-list-p entry) (<= 2 (length entry) 4)
-                   (or (stringp (car entry))
-                       (vectorp (car entry))
-                       (keywordp (car entry)))
-                   (functionp (nth 1 entry))
-                   (or (null (nth 2 entry)) (stringp (nth 2 entry)))
-                   (or (< (length entry) 4)
-                       (null (nth 3 entry))
-                       (symbolp (nth 3 entry))
-                       (stringp (nth 3 entry))))
-        (signal 'etaf-renderer-error
-                (list (format ":keys entry must be (KEY COMMAND [LABEL [TARGET-REF]]): %S" entry))))
-      (let* ((raw-key (car entry))
-             (eff-key (if (keywordp raw-key)
-                          (progn
-                            (when (memq raw-key seen-slots)
-                              (signal 'etaf-renderer-error
-                                      (list (format ":keys binds duplicate action slot %S in the same scope"
-                                                    raw-key))))
-                            (push raw-key seen-slots)
-                            (cdr (assq raw-key etaf-key-standard-actions)))
-                        raw-key)))
-        (when (or (not (keywordp raw-key)) eff-key)
-          (let ((events (etaf--keys-event eff-key)))
-            (when (= (length events) 0)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys entry binds no key: %S" entry))))
-            (when (member (vector (aref events 0)) reserved)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys sequence %s binds a framework-reserved key"
-                                    (key-description events)))))
-            (when (member events seen)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys binds duplicate key %s in the same scope"
-                                    (key-description events)))))
-            (when (cl-some (lambda (other)
-                             (or (etaf--keys-prefix-p other events)
-                                 (etaf--keys-prefix-p events other)))
-                           seen)
-              (signal 'etaf-renderer-error
-                      (list (format ":keys sequence %s conflicts with a prefix binding"
-                                    (key-description events)))))
-            (push events seen))))))
-  keys)
+            (list ":keymap must be a keymap, keymap symbol, list of them, or nil")))
+  value)
 
-(defun etaf--keys-register (runtime _keys)
-  "Invalidate RUNTIME's compiled keymap cache after a Host commits `:keys'."
-  (when runtime
-    (setf (etaf-runtime-key-cache-sig runtime) nil)))
-
-;;;; Shared parent fallback maps (O(1) boundary guard & canvas defaults)
-
-(defun etaf--keys-lower-buffer-binding (event)
-  "Return non-nil when a non-global buffer map below ETAF binds EVENT.
-Checks remaining `emulation-mode-map-alists', minor-mode maps and
-`current-local-map', while excluding `current-global-map'."
-  (let* ((emulation-mode-map-alists
-          (cdr (memq 'etaf--keys-alist emulation-mode-map-alists)))
-         (global (current-global-map)))
-    (cl-some (lambda (m)
-               (unless (eq m global)
-                 (let ((hit (lookup-key m event t)))
-                   (and hit (not (numberp hit))))))
-             (current-active-maps nil nil))))
-
-(defconst etaf--keys-boundary-guard-map
-  (let ((map (make-sparse-keymap)))
-    ;; Inside a modal or local scope boundary, any ASCII printing key not
-    ;; bound (nor used as a prefix) in the child map is swallowed cleanly.
-    (dolist (event etaf--keys-printing-events)
-      (define-key map event #'ignore))
-    map)
-  "Shared immutable parent map isolating unbound printing keys in scope walls.")
-
-(defun etaf--keys-make-fallback-item (event default-cmd)
-  "Return a menu-item running DEFAULT-CMD unless a lower buffer map binds EVENT."
-  (list 'menu-item "" nil
-        :filter (lambda (_binding)
-                  (unless (etaf--keys-lower-buffer-binding event)
-                    default-cmd))))
-
-(defun etaf--keys-canvas-default-command (event)
-  "Return the non-boundary canvas fallback command for EVENT, or nil."
+(defun etaf--resolve-keymap-prop (value)
+  "Resolve Host `:keymap' property VALUE into a list of `(MAP . SYM-OR-NIL)'."
   (cond
-   ((equal event [32]) #'ebox-scroll-page-down)
-   ((equal event [?n]) #'ebox-scroll-down)
-   ((equal event [?p]) #'ebox-scroll-up)
-   ((equal event [?q]) #'quit-window)
-   ((member event etaf--keys-page-down-events) #'ebox-scroll-page-down)
-   ((member event etaf--keys-page-up-events) #'ebox-scroll-page-up)
-   ((member event etaf--keys-printing-events) #'undefined)
-   (t nil)))
+   ((null value) nil)
+   ((keymapp value) (list (cons value nil)))
+   ((symbolp value)
+    (when (and (boundp value) (keymapp (symbol-value value)))
+      (list (cons (symbol-value value) value))))
+   ((proper-list-p value)
+    (let (out)
+      (dolist (item value (nreverse out))
+        (cond
+         ((keymapp item) (push (cons item nil) out))
+         ((and (symbolp item) item (boundp item) (keymapp (symbol-value item)))
+          (push (cons (symbol-value item) item) out))))))))
 
-(defconst etaf--keys-canvas-fallback-map
-  (let ((map (make-sparse-keymap)))
-    ;; Non-boundary canvas defaults stay strictly below Host `:keys',
-    ;; extension key layers and buffer-local major mode maps.
-    (dolist (event (append etaf--keys-printing-events
-                           etaf--keys-page-down-events
-                           etaf--keys-page-up-events))
-      (when-let* ((cmd (etaf--keys-canvas-default-command event)))
-        (define-key map event (etaf--keys-make-fallback-item event cmd))))
-    map)
-  "Shared immutable parent map supplying canvas defaults below local maps.")
+;;;; Base commands (`etaf-base-map' & modal core)
 
-;;;; Runtime scope & Host chain helpers
+(defconst etaf--keys-printing-events
+  (mapcar #'vector (number-sequence ?\s ?~))
+  "Single ASCII printing events.")
+
+(defconst etaf--keys-direction-events
+  '(([left] . left) ([right] . right) ([up] . up) ([down] . down))
+  "Physical arrow events mapped to direction symbols.")
+
+(defconst etaf--keys-control-direction-events
+  '(([?\C-b] . left) ([?\C-f] . right) ([?\C-p] . up) ([?\C-n] . down))
+  "Emacs control direction events mapped to direction symbols.")
+
+(defconst etaf--keys-vim-direction-events
+  '(([?h] . left) ([?j] . down) ([?k] . up) ([?l] . right))
+  "Vim direction events mapped to direction symbols.")
+
+(defconst etaf--keys-step-events
+  '(([left] . (-1 . 0)) ([right] . (1 . 0)) ([up] . (0 . -1)) ([down] . (0 . 1))
+    ([?\C-b] . (-1 . 0)) ([?\C-f] . (1 . 0)) ([?\C-p] . (0 . -1)) ([?\C-n] . (0 . 1)))
+  "Events stepping a focused separator or slider with `(DX . DY)' cells.")
+
+(defconst etaf--keys-toggle-roles
+  '("checkbox" "switch" "radio" "menuitemcheckbox" "menuitemradio")
+  "ARIA roles whose focused control toggles on unbound `SPC'.")
+
+(defconst etaf--keys-page-down-events
+  (list (vconcat (kbd "C-v")) (vconcat (kbd "<next>")) (vconcat (kbd "<kp-next>"))
+        (vconcat (kbd "M-n")))
+  "Default page-down events.")
+
+(defconst etaf--keys-page-up-events
+  (list (vconcat (kbd "M-v")) (vconcat (kbd "<prior>")) (vconcat (kbd "<kp-prior>"))
+        (vconcat (kbd "M-p")) (vconcat (kbd "S-SPC"))
+        (vconcat (kbd "<backspace>")) (vconcat (kbd "DEL")))
+  "Default page-up events.")
 
 (defun etaf--keys-props (runtime ref)
   "Return RUNTIME's committed semantic props of Host REF without copying."
@@ -634,10 +388,8 @@ Checks remaining `emulation-mode-map-alists', minor-mode maps and
     (memq (plist-get props :focus-scope) '(local modal))))
 
 (defun etaf--keys-chain (runtime &optional from)
-  "Return RUNTIME's active Host chain from FROM or its key entry outward.
-Local boundaries follow real focus even when point moves elsewhere.
-Outside one, focus answers while point lies inside it, else point answers.
-A visible `:focus-scope modal' Host not containing the start node replaces it."
+  "Return RUNTIME's active Host chain from FROM or focus/point outward.
+Stops at the nearest `:focus-scope' (`local' or `modal') boundary."
   (let* ((buffer (etaf-runtime-buffer runtime))
          (mount (and (buffer-live-p buffer) (ebox-buffer-mount buffer)))
          (scope (and mount (ebox-focus-scope buffer)))
@@ -673,7 +425,7 @@ A visible `:focus-scope modal' Host not containing the start node replaces it."
     (nreverse chain)))
 
 (defun etaf--keys-scope-root (runtime &optional from)
-  "Return the keyboard navigation root of RUNTIME from FROM or its key entry."
+  "Return the keyboard navigation root node of RUNTIME."
   (let ((buffer (etaf-runtime-buffer runtime)))
     (when (and (buffer-live-p buffer) (ebox-buffer-mount buffer))
       (with-current-buffer buffer
@@ -683,26 +435,12 @@ A visible `:focus-scope modal' Host not containing the start node replaces it."
             (ebox-focus-scope (current-buffer))))))))
 
 (defun etaf--keys-scope-stops (runtime)
-  "Return RUNTIME's engine-ordered stops within its keyboard scope."
+  "Return RUNTIME's engine-ordered focus stops within its keyboard scope."
   (let ((root (etaf--keys-scope-root runtime)))
     (when root
       (cl-remove-if-not
        (lambda (node) (or (eq root node) (ebox-node-ancestor-p root node)))
        (ebox-focus-stops (etaf-runtime-buffer runtime))))))
-
-(defun etaf--keys-entries (runtime chain)
-  "Return the effective ((REF . ENTRY) ...) of CHAIN in RUNTIME, nearest first."
-  (let (seen result)
-    (dolist (ref chain)
-      (let ((props (etaf--keys-props runtime ref)))
-        (unless (plist-get props :disabled)
-          (dolist (entry (plist-get props :keys))
-            (when-let* ((eff-key (etaf--keys-resolve-entry-key runtime entry))
-                        (event (etaf--keys-event eff-key)))
-              (unless (member event seen)
-                (push event seen)
-                (push (cons ref entry) result)))))))
-    (nreverse result)))
 
 (defun etaf--keys-dismiss-ref (runtime chain)
   "Return the nearest enabled Host in CHAIN with an `:on-dismiss' handler."
@@ -713,7 +451,7 @@ A visible `:focus-scope modal' Host not containing the start node replaces it."
               chain))
 
 (defun etaf--keys-activation-ref (runtime chain)
-  "Return the nearest Host in CHAIN that a RUNTIME activation would press."
+  "Return the nearest Host in CHAIN that `etaf-activate' would press."
   (catch 'found
     (dolist (ref chain)
       (let ((props (etaf--keys-props runtime ref)))
@@ -724,7 +462,7 @@ A visible `:focus-scope modal' Host not containing the start node replaces it."
     nil))
 
 (defun etaf--keys-toggle-activation-ref (runtime chain)
-  "Return the nearest toggle-role control in CHAIN that unbound SPC activates."
+  "Return the nearest toggle-role control in CHAIN that unbound `SPC' toggles."
   (when-let* ((ref (etaf--keys-activation-ref runtime chain))
               (props (etaf--keys-props runtime ref))
               (role (plist-get props :role)))
@@ -732,48 +470,376 @@ A visible `:focus-scope modal' Host not containing the start node replaces it."
       (when (member name etaf--keys-toggle-roles)
         ref))))
 
-(defun etaf--keys-step-ref (runtime event)
-  "Return the focused separator or slider that EVENT steps, or nil."
-  (when-let* ((step (cdr (assoc event etaf--keys-step-events)))
-              (node (ebox-focused-node (etaf-runtime-buffer runtime)))
-              (ref (etaf-runtime-node-host-ref runtime node))
-              (props (etaf--keys-props runtime ref)))
-    (let ((role (format "%s" (plist-get props :role)))
-          (orientation (format "%s" (plist-get props :aria-orientation))))
-      (and (member role '("separator" "slider"))
-           (functionp (plist-get props :on-drag))
-           (not (plist-get props :disabled))
-           (cond ((equal orientation "vertical") (/= (car step) 0))
-                 ((equal orientation "horizontal") (/= (cdr step) 0))
-                 (t t))
-           ref))))
+(defun etaf--keys-base-cmd (name fn)
+  "Create an uninterned interactive command symbol NAME calling FN (no `M-x' leak)."
+  (let ((sym (make-symbol (symbol-name name))))
+    (fset sym (lambda () (interactive) (funcall fn)))
+    sym))
 
-(defun etaf--keys-pointer-ref (runtime)
-  "Return the Host under the pointer event being looked up in RUNTIME, or nil."
-  (let ((event last-input-event))
-    (when (and (consp event) (consp (cdr event)) (consp (event-start event)))
-      (let* ((position (event-start event))
-             (window (posn-window position))
-             (point (posn-point position))
-             (buffer (etaf-runtime-buffer runtime)))
-        (when (and (windowp window) (eq (window-buffer window) buffer)
-                   (integer-or-marker-p point))
-          (when-let* ((node (ebox-node-at point buffer)))
-            (etaf-runtime-node-host-ref runtime node)))))))
+(defun etaf--keys-app-quit-or-close ()
+  "Close the current ETAF application buffer, or quit the window."
+  (if (and (fboundp 'etaf-app-state) (etaf-app-state (current-buffer)))
+      (etaf-app-close (current-buffer))
+    (quit-window)))
 
-(defun etaf--keys-source-name (runtime ref)
-  "Return REF's readable name in RUNTIME, or nil."
-  (when-let* ((props (etaf--keys-props runtime ref)))
-    (let ((label (plist-get props :aria-label)))
-      (cond ((and label (not (string-empty-p (format "%s" label))))
-             (format "%s" label))
-            ((symbolp ref) (format "%s" ref))))))
+(defun etaf--keys-interactive-runtime (&optional runtime)
+  "Return mounted RUNTIME or signal `user-error' when invoked interactively."
+  (let ((rt (or runtime etaf--current-runtime
+                (etaf-runtime-for-buffer (current-buffer)))))
+    (if (and (etaf-runtime-p rt) (etaf-runtime-mounted-p rt))
+        rt
+      (if runtime
+          (etaf-runtime-require-mounted runtime)
+        (user-error "The ETAF Runtime is no longer mounted")))))
 
-;;;; Weak-reference command wrappers (no Runtime retention in `this-command')
+(defun etaf--keys-dismiss-dwim (&optional from-quit-p)
+  "Pop one active modal, transient or dismissable layer on current Runtime.
+When FROM-QUIT-P is non-nil (`C-g') and no layer is open, run `keyboard-quit'."
+  (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
+    (if (not (and runtime (etaf-runtime-mounted-p runtime)))
+        (if from-quit-p
+            (keyboard-quit)
+          (user-error "The ETAF Runtime is no longer mounted"))
+      (let* ((chain (etaf--keys-chain runtime))
+             (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
+             (dismiss-ref (etaf--keys-dismiss-ref runtime chain))
+             (rt-dismiss (and (not boundary-p)
+                              (etaf-runtime-dismiss-handler runtime))))
+        (cond
+         ((etaf-runtime-action-menu-state runtime)
+          (when (fboundp 'etaf-action-menu-close)
+            (etaf-action-menu-close runtime)))
+         (dismiss-ref
+          (etaf-dispatch-event runtime dismiss-ref 'dismiss))
+         ((functionp rt-dismiss)
+          (etaf--keys-run runtime nil rt-dismiss))
+         (from-quit-p
+          (keyboard-quit))
+         (t nil))))))
+
+(defun etaf--keys-has-dismissable-layer-p (runtime)
+  "Return non-nil when RUNTIME currently has an active dismissable layer."
+  (let* ((chain (etaf--keys-chain runtime))
+         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain))))))
+    (and (or (etaf-runtime-action-menu-state runtime)
+             (buffer-local-value 'etaf--help-state (etaf-runtime-buffer runtime))
+             (etaf--keys-dismiss-ref runtime chain)
+             (and (not boundary-p)
+                  (functionp (etaf-runtime-dismiss-handler runtime))))
+         t)))
+
+(defun etaf--keys-tab-forward (&optional runtime)
+  "Cycle workspace `:pane' containers on `Tab', or step form/focus stops."
+  (setq runtime (etaf--keys-interactive-runtime runtime))
+  (let* ((chain (etaf--keys-chain runtime))
+         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
+         (native-panes
+          (and (not boundary-p)
+               (cl-remove-if-not
+                (lambda (p)
+                  (and (plist-get p :native-p) (null (plist-get p :parent))))
+                (etaf--panes-in-scope runtime)))))
+    (if (>= (length native-panes) 2)
+        (etaf-pane-next runtime)
+      (etaf-focus-next runtime))))
+
+(defun etaf--keys-tab-backward (&optional runtime)
+  "Cycle workspace `:pane' containers backward on `S-Tab', or step focus stops."
+  (setq runtime (etaf--keys-interactive-runtime runtime))
+  (let* ((chain (etaf--keys-chain runtime))
+         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
+         (native-panes
+          (and (not boundary-p)
+               (cl-remove-if-not
+                (lambda (p)
+                  (and (plist-get p :native-p) (null (plist-get p :parent))))
+                (etaf--panes-in-scope runtime)))))
+    (if (>= (length native-panes) 2)
+        (etaf-pane-previous runtime)
+      (etaf-focus-previous runtime))))
+
+(defun etaf--keys-focus-first-stop ()
+  "Focus the first stop in the current keyboard scope."
+  (let ((rt (etaf--keys-interactive-runtime)))
+    (ebox-focus-edge nil (etaf-runtime-buffer rt) (etaf--keys-scope-root rt))))
+
+(defun etaf--keys-focus-last-stop ()
+  "Focus the last stop in the current keyboard scope."
+  (let ((rt (etaf--keys-interactive-runtime)))
+    (ebox-focus-edge t (etaf-runtime-buffer rt) (etaf--keys-scope-root rt))))
+
+(defun etaf--keys-space-dwim ()
+  "Toggle a focused checkbox/switch/radio on `SPC', else scroll one page down."
+  (let* ((rt (etaf--keys-interactive-runtime))
+         (chain (etaf--keys-chain rt)))
+    (if (etaf--keys-toggle-activation-ref rt chain)
+        (etaf-activate rt)
+      (ebox-scroll-page-down))))
+
+(defun etaf--keys-search-focus ()
+  "Focus and activate the search input in the current ETAF Runtime, if any."
+  (let* ((rt (etaf--keys-interactive-runtime))
+         (panes (etaf--panes-in-scope rt))
+         (spane (cl-find 'search panes :key (lambda (p) (plist-get p :id))))
+         (target
+          (or (and spane (plist-get spane :enter))
+              (catch 'hit
+                (dolist (entry (etaf-runtime-host-props-entries rt))
+                  (let* ((ref (car entry))
+                         (props (cdr entry))
+                         (role (plist-get props :role)))
+                    (when (and (not (plist-get props :disabled))
+                               (or (eq role 'searchbox)
+                                   (equal role "searchbox")))
+                      (throw 'hit ref))))
+                nil))))
+    (unless (and target (etaf-runtime-host-node rt target))
+      (user-error "No search input in this view"))
+    (etaf-focus rt target)
+    (when (etaf--event-handler rt target 'press)
+      (etaf-dispatch-event rt target 'press))))
+
+(defun etaf--keys-lower-buffer-binding (event)
+  "Return non-nil when a non-global buffer map below ETAF binds EVENT."
+  (let* ((emulation-mode-map-alists
+          (cdr (memq 'etaf--keys-alist emulation-mode-map-alists)))
+         (global (current-global-map)))
+    (cl-some (lambda (m)
+               (unless (eq m global)
+                 (let ((hit (lookup-key m event t)))
+                   (and hit (not (numberp hit))))))
+             (current-active-maps nil nil))))
+
+(defconst etaf--keys-boundary-guard-map
+  (let ((map (make-sparse-keymap)))
+    (dolist (event etaf--keys-printing-events)
+      (define-key map event #'ignore))
+    map)
+  "Immutable parent map isolating unbound printing keys inside modal boundaries.")
+
+(defun etaf--keys-make-fallback-item (event default-cmd)
+  "Return a `menu-item' running DEFAULT-CMD unless a lower buffer map binds EVENT."
+  (list 'menu-item "" nil
+        :filter (lambda (_binding)
+                  (unless (etaf--keys-lower-buffer-binding event)
+                    default-cmd))))
+
+(defconst etaf--keys-canvas-fallback-map
+  (let ((map (make-sparse-keymap)))
+    (dolist (event etaf--keys-printing-events)
+      (let ((cmd (cond ((equal event [?n]) #'ebox-scroll-down)
+                       ((equal event [?p]) #'ebox-scroll-up)
+                       (t #'undefined))))
+        (define-key map event (etaf--keys-make-fallback-item event cmd))))
+    map)
+  "Canvas fallback map with lowest-priority `n'/`p' scroll defaults.")
+
+(defvar etaf-base-map (make-sparse-keymap)
+  "Lowest-priority base keymap inherited by ETAF workspace buffers.
+Reserves zero letters or digits against application keymaps: any key bound in
+an application or pane keymap naturally overrides `etaf-base-map'.")
+
+(defvar etaf--modal-base-map (make-sparse-keymap)
+  "Base fallback keymap inside `:focus-scope' (`modal' or `local') boundaries.")
+
+(defconst etaf--cmd-dismiss (etaf--keys-base-cmd 'etaf-dismiss #'etaf--keys-dismiss-dwim))
+(defconst etaf--cmd-app-close (etaf--keys-base-cmd 'etaf-close #'etaf--keys-app-quit-or-close))
+
+(defun etaf--keys-pre-command ()
+  "Intercept `keyboard-quit' (`C-g') to pop one dismissable ETAF layer first."
+  (when (eq this-command 'keyboard-quit)
+    (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+      (when (and (etaf-runtime-mounted-p runtime)
+                 (etaf--keys-has-dismissable-layer-p runtime))
+        (setq this-command etaf--cmd-dismiss)))))
+(defconst etaf--cmd-search (etaf--keys-base-cmd 'etaf-search #'etaf--keys-search-focus))
+(defconst etaf--cmd-tab-fwd (etaf--keys-base-cmd 'etaf-tab-forward #'etaf--keys-tab-forward))
+(defconst etaf--cmd-tab-bwd (etaf--keys-base-cmd 'etaf-tab-backward #'etaf--keys-tab-backward))
+(defconst etaf--cmd-dir-up (etaf--keys-base-cmd 'etaf-direction-up (lambda () (etaf-direction 'up (etaf--keys-interactive-runtime)))))
+(defconst etaf--cmd-dir-down (etaf--keys-base-cmd 'etaf-direction-down (lambda () (etaf-direction 'down (etaf--keys-interactive-runtime)))))
+(defconst etaf--cmd-dir-left (etaf--keys-base-cmd 'etaf-direction-left (lambda () (etaf-direction 'left (etaf--keys-interactive-runtime)))))
+(defconst etaf--cmd-dir-right (etaf--keys-base-cmd 'etaf-direction-right (lambda () (etaf-direction 'right (etaf--keys-interactive-runtime)))))
+(defconst etaf--cmd-edge-first (etaf--keys-base-cmd 'etaf-focus-first #'etaf--keys-focus-first-stop))
+(defconst etaf--cmd-edge-last (etaf--keys-base-cmd 'etaf-focus-last #'etaf--keys-focus-last-stop))
+(defconst etaf--cmd-space (etaf--keys-base-cmd 'etaf-space #'etaf--keys-space-dwim))
+
+(defun etaf--keys-bind-navigation-primitives (map modal-p)
+  "Populate shared navigation primitives on MAP (MODAL-P restricts workspace keys)."
+  (when modal-p
+    (define-key map [escape] etaf--cmd-dismiss))
+  (when (and (stringp etaf-key-help-open) (not (string-empty-p etaf-key-help-open)))
+    (define-key map (etaf--keys-event etaf-key-help-open) #'etaf-help))
+  (when (and (stringp etaf-key-quick-jump) (not (string-empty-p etaf-key-quick-jump)))
+    (define-key map (etaf--keys-event etaf-key-quick-jump) #'etaf-quick-jump))
+  (when (and (stringp etaf-key-caret-toggle) (not (string-empty-p etaf-key-caret-toggle)))
+    (define-key map (etaf--keys-event etaf-key-caret-toggle) #'etaf-caret-toggle))
+  (unless modal-p
+    (when (and (stringp etaf-key-palette-open) (not (string-empty-p etaf-key-palette-open)))
+      (define-key map (etaf--keys-event etaf-key-palette-open) #'etaf-palette))
+    (define-key map (kbd "q") (etaf--keys-make-fallback-item [?q] etaf--cmd-app-close))
+    (define-key map (kbd "/") (etaf--keys-make-fallback-item [?/] etaf--cmd-search))
+    (define-key map (kbd ".") (etaf--keys-make-fallback-item [?.] #'etaf-item-actions-open-current)))
+  (dolist (ev (list (vconcat (kbd "TAB")) (vconcat (kbd "<tab>"))))
+    (define-key map ev (if modal-p #'etaf-focus-next etaf--cmd-tab-fwd)))
+  (dolist (ev (list (vconcat (kbd "S-TAB")) (vconcat (kbd "<backtab>"))))
+    (define-key map ev (if modal-p #'etaf-focus-previous etaf--cmd-tab-bwd)))
+  (define-key map [up] etaf--cmd-dir-up)
+  (define-key map [down] etaf--cmd-dir-down)
+  (define-key map [left] etaf--cmd-dir-left)
+  (define-key map [right] etaf--cmd-dir-right)
+  (when etaf-key-control-directions
+    (define-key map [?\C-p] etaf--cmd-dir-up)
+    (define-key map [?\C-n] etaf--cmd-dir-down)
+    (define-key map [?\C-b] etaf--cmd-dir-left)
+    (define-key map [?\C-f] etaf--cmd-dir-right))
+  (when (eq etaf-direction-scheme 'vim)
+    (define-key map [?k] etaf--cmd-dir-up)
+    (define-key map [?j] etaf--cmd-dir-down)
+    (define-key map [?h] etaf--cmd-dir-left)
+    (define-key map [?l] etaf--cmd-dir-right))
+  (define-key map [home] etaf--cmd-edge-first)
+  (define-key map [?\M-<] etaf--cmd-edge-first)
+  (define-key map [end] etaf--cmd-edge-last)
+  (define-key map [?\M->] etaf--cmd-edge-last)
+  (define-key map [13] #'etaf-activate)
+  (define-key map [return] #'etaf-activate)
+  (define-key map [32] (if modal-p
+                           (lambda ()
+                             (interactive)
+                             (let* ((rt (etaf--keys-interactive-runtime))
+                                    (ch (etaf--keys-chain rt)))
+                               (when (etaf--keys-toggle-activation-ref rt ch)
+                                 (etaf-activate rt))))
+                         (etaf--keys-make-fallback-item [32] etaf--cmd-space)))
+  (unless modal-p
+    (dolist (ev etaf--keys-page-down-events)
+      (define-key map ev (etaf--keys-make-fallback-item ev #'ebox-scroll-page-down)))
+    (dolist (ev etaf--keys-page-up-events)
+      (define-key map ev (etaf--keys-make-fallback-item ev #'ebox-scroll-page-up)))))
+
+(defun etaf--keys-rebuild-base-maps ()
+  "Rebuild `etaf-base-map' and `etaf--modal-base-map' from user options."
+  (setcdr etaf-base-map nil)
+  (etaf--keys-bind-navigation-primitives etaf-base-map nil)
+  (set-keymap-parent etaf-base-map etaf--keys-canvas-fallback-map)
+  (setcdr etaf--modal-base-map nil)
+  (etaf--keys-bind-navigation-primitives etaf--modal-base-map t)
+  (set-keymap-parent etaf--modal-base-map etaf--keys-boundary-guard-map))
+
+(etaf--keys-rebuild-base-maps)
+
+;;;; Legacy `:keys' compile-once compatibility bridge & overrides
+
+(defun etaf--keys-override-matches-p (match raw-key base-ev fn)
+  "Return non-nil when override MATCH targets `(RAW-KEY BASE-EV FN)'."
+  (cond
+   ((keywordp match) (eq raw-key match))
+   ((symbolp match) (and (symbolp fn) (eq fn match)))
+   ((or (stringp match) (vectorp match))
+    (and base-ev (equal (etaf--keys-event match) base-ev)))
+   (t nil)))
+
+(defun etaf--keys-find-override (runtime raw-key base-ev fn)
+  "Look up a user override `(t . NEW-KEY)' for entry in RUNTIME, or nil."
+  (when etaf-key-app-overrides
+    (let* ((meta (and runtime (etaf-runtime-meta-snapshot runtime)))
+           (app (plist-get meta :app))
+           (scopes (delq nil (list (and app (assq app etaf-key-app-overrides))
+                                   (assq t etaf-key-app-overrides))))
+           result)
+      (catch 'hit
+        (dolist (scope scopes)
+          (dolist (rule (cdr scope))
+            (when (and (consp rule)
+                       (etaf--keys-override-matches-p (car rule) raw-key base-ev fn))
+              (setq result (cons t (cdr rule)))
+              (throw 'hit nil)))))
+      result)))
+
+(defun etaf--keys-resolve-entry-key (runtime entry)
+  "Resolve effective key string/vector for `:keys' ENTRY in RUNTIME, or nil."
+  (let* ((raw-key (car entry))
+         (fn (nth 1 entry))
+         (base-key (if (keywordp raw-key)
+                       (cdr (assq raw-key etaf-key-standard-actions))
+                     raw-key))
+         (base-ev (and (or (stringp base-key) (vectorp base-key))
+                       (let ((ev (etaf--keys-event base-key)))
+                         (and (> (length ev) 0) ev))))
+         (override (etaf--keys-find-override runtime raw-key base-ev fn))
+         (reserved (etaf--keys-reserved-events)))
+    (if override
+        (let ((new-key (cdr override)))
+          (when (or (stringp new-key) (vectorp new-key))
+            (let ((ev (etaf--keys-event new-key)))
+              (if (and (> (length ev) 0)
+                       (not (member (vector (aref ev 0)) reserved)))
+                  new-key
+                base-key))))
+      (when (and base-ev (not (member (vector (aref base-ev 0)) reserved)))
+        base-key))))
+
+(defun etaf--keys-validate (keys)
+  "Validate legacy Host `:keys' list KEYS."
+  (unless (proper-list-p keys)
+    (signal 'etaf-renderer-error
+            (list ":keys must be a list of (KEY COMMAND [LABEL])")))
+  (let ((reserved (etaf--keys-reserved-events))
+        seen
+        seen-slots)
+    (dolist (entry keys)
+      (unless (and (proper-list-p entry) (<= 2 (length entry) 4)
+                   (or (stringp (car entry))
+                       (vectorp (car entry))
+                       (keywordp (car entry)))
+                   (functionp (nth 1 entry))
+                   (or (null (nth 2 entry)) (stringp (nth 2 entry)))
+                   (or (< (length entry) 4)
+                       (null (nth 3 entry))
+                       (symbolp (nth 3 entry))
+                       (stringp (nth 3 entry))))
+        (signal 'etaf-renderer-error
+                (list (format ":keys entry must be (KEY COMMAND [LABEL [TARGET-REF]]): %S" entry))))
+      (let* ((raw-key (car entry))
+             (eff-key (if (keywordp raw-key)
+                          (progn
+                            (when (memq raw-key seen-slots)
+                              (signal 'etaf-renderer-error
+                                      (list (format ":keys binds duplicate action slot %S"
+                                                    raw-key))))
+                            (push raw-key seen-slots)
+                            (cdr (assq raw-key etaf-key-standard-actions)))
+                        raw-key)))
+        (when (or (not (keywordp raw-key)) eff-key)
+          (let ((events (etaf--keys-event eff-key)))
+            (when (= (length events) 0)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys entry binds no key: %S" entry))))
+            (when (member (vector (aref events 0)) reserved)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys sequence %s binds a reserved interrupt key"
+                                    (key-description events)))))
+            (when (member events seen)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys binds duplicate key %s in the same scope"
+                                    (key-description events)))))
+            (when (cl-some (lambda (other)
+                             (or (etaf--keys-prefix-p other events)
+                                 (etaf--keys-prefix-p events other)))
+                           seen)
+              (signal 'etaf-renderer-error
+                      (list (format ":keys sequence %s conflicts with a prefix binding"
+                                    (key-description events)))))
+            (push events seen))))))
+  keys)
+
+(defun etaf--keys-register (runtime _keys)
+  "Mark RUNTIME's keymap composition signature dirty after a key Host commits."
+  (when runtime
+    (setf (etaf-runtime-key-cache-sig runtime) nil)))
 
 (defun etaf--keys-run (runtime ref command)
-  "Run key COMMAND for Host REF in RUNTIME like a keymap binding.
-No batch surrounds COMMAND, so it sees each of its writes published."
+  "Execute COMMAND for Host REF in RUNTIME inside an event batch boundary."
   (unless (etaf-runtime-mounted-p runtime)
     (user-error "The ETAF Runtime is no longer mounted"))
   (when (symbolp command) (setq this-command command))
@@ -797,136 +863,116 @@ No batch surrounds COMMAND, so it sees each of its writes published."
               (funcall command))))
       (etaf-runtime-event-end runtime))))
 
-(defun etaf--keys-callable (references kind)
-  "Return a KIND command referring only weakly to its mounted owners."
-  (lambda ()
-    (interactive)
-    (let ((runtime (gethash 'runtime references))
-          (ref (gethash 'ref references))
-          (argument (gethash 'argument references)))
-      (unless (and runtime (etaf-runtime-mounted-p runtime))
-        (user-error "The ETAF Runtime is no longer mounted"))
-      (pcase kind
-        ('command
-         (unless (and ref argument)
-           (user-error "The ETAF key binding is no longer available"))
-         (etaf--keys-run runtime ref argument))
-        ('layer
-         (unless argument
-           (user-error "The ETAF extension key binding is no longer available"))
-         (etaf--keys-run runtime nil argument))
-        ('dismiss (etaf-dispatch-event runtime ref 'dismiss))
-        ('runtime-dismiss
-         (when-let* ((handler (etaf-runtime-dismiss-handler runtime)))
-           (etaf--keys-run runtime nil handler)))
-        ('direction (etaf-direction argument runtime))
-        ('tab (if argument (etaf-focus-previous runtime) (etaf-focus-next runtime)))
-        ('edge (ebox-focus-edge argument (etaf-runtime-buffer runtime)
-                                (etaf--keys-scope-root runtime)))
-        ('step (etaf-drag-step runtime ref (car argument) (cdr argument)))
-        ('region-direct
-         (etaf--keys-run-region-direct runtime argument))
-        ('number-item
-         (etaf--keys-run-number-item runtime ref argument))
-        ('layer3-action
-         (etaf--keys-run-layer3-action runtime ref argument))
-        ('layer3-close
-         (etaf-item-actions-close runtime t))))))
+(defun etaf--keys-weak-cmd (runtime ref fn)
+  "Return a named command symbol invoking FN for REF without retaining RUNTIME."
+  (let ((refs (make-hash-table :test #'eq :weakness 'value :size 3))
+        (sym (make-symbol (if (symbolp fn) (symbol-name fn) "etaf-key-command"))))
+    (puthash 'runtime runtime refs)
+    (puthash 'ref ref refs)
+    (puthash 'fn fn refs)
+    (fset sym
+          (lambda ()
+            (interactive)
+            (let ((rt (gethash 'runtime refs))
+                  (r (gethash 'ref refs))
+                  (f (gethash 'fn refs)))
+              (unless (and rt (etaf-runtime-mounted-p rt) f)
+                (user-error "The ETAF key binding is no longer available"))
+              (etaf--keys-run rt r f))))
+    sym))
 
-(defun etaf--keys-command (runtime kind &optional ref argument)
-  "Return a short named KIND command symbol without retaining RUNTIME."
-  (let ((references (make-hash-table :test 'eq :weakness 'value :size 3)))
-    (puthash 'runtime runtime references)
-    (puthash 'ref ref references)
-    (puthash 'argument argument references)
-    (let ((command (make-symbol (format "etaf-key-%s" kind))))
-      (fset command (etaf--keys-callable references kind))
-      (when (eq kind 'region-direct)
-        (put command 'etaf--region-direct-id argument))
-      command)))
+(defun etaf--keys-compile-legacy-host (runtime ref keys source)
+  "Compile legacy `:keys' list KEYS on Host REF once and return a keymap."
+  (let* ((host-seg (etaf--runtime-host-seg runtime ref))
+         (host (and host-seg (etaf--seg-data host-seg)))
+         (cached (and host (etaf--host-keymap host)))
+         (app (plist-get (etaf-runtime-meta-snapshot runtime) :app))
+         (cache-key (list keys source app etaf-key-standard-actions etaf-key-app-overrides)))
+    (if (and (consp cached) (equal (car cached) cache-key))
+        (cdr cached)
+      (let ((map (make-sparse-keymap))
+            doc-entries)
+        (dolist (entry keys)
+          (let* ((raw-key (car entry))
+                 (fn (nth 1 entry))
+                 (label (or (nth 2 entry)
+                            (and (keywordp raw-key)
+                                 (etaf--keys-standard-slot-label raw-key))))
+                 (eff-key (etaf--keys-resolve-entry-key runtime entry))
+                 (ev (and eff-key (etaf--keys-event eff-key)))
+                 (wcmd (and ev (not (etaf--keys-pointer-event-p ev))
+                            (etaf--keys-weak-cmd runtime ref fn))))
+            (when wcmd
+              (define-key map ev wcmd))
+            (push (list :raw-key raw-key
+                        :eff-key eff-key
+                        :events (and wcmd ev)
+                        :command fn
+                        :bound-command wcmd
+                        :label label
+                        :legacy-p t)
+                  doc-entries)))
+        (puthash map (list :group source :entries (nreverse doc-entries))
+                 etaf--keymap-doc-table)
+        (when host
+          (setf (etaf--host-keymap host) (cons cache-key map)))
+        map))))
 
-;;;; Direction scheme & Vim conflict resolution
+(defun etaf--keys-source-name (runtime ref)
+  "Return human-readable source name for Host REF in RUNTIME."
+  (or (when-let* ((props (etaf--keys-props runtime ref)))
+        (or (plist-get (plist-get props :pane) :label)
+            (plist-get (plist-get props :region) :label)
+            (let ((lbl (plist-get props :aria-label)))
+              (and lbl (not (string-empty-p (format "%s" lbl)))
+                   (format "%s" lbl)))))
+      (and (symbolp ref) (symbol-name ref))))
 
-(defun etaf--direction-vim-conflicts (runtime)
-  "Return Vim-scheme conflict plists in RUNTIME.
-Each plist carries `:char', `:event', `:kind' (`host-key' or `region-key'),
-`:owner' and `:reason'."
-  (let ((letters (mapcar (lambda (pair) (aref (car pair) 0))
-                         etaf--keys-vim-direction-events))
-        conflicts)
-    (when (> (hash-table-count (etaf-runtime-key-hosts runtime)) 0)
-      (etaf--walk-hosts
-       runtime
-       (lambda (seg)
-         (let* ((host (etaf--seg-data seg))
-                (href (etaf--host-ref host)))
-           (dolist (binding (plist-get (etaf--host-props host) :keys))
-             (when-let* ((eff (etaf--keys-resolve-entry-key runtime binding)))
-               (let ((events (etaf--keys-event eff)))
-                 (when (and (> (length events) 0)
-                            (memq (aref events 0) letters))
-                   (push (list :char (aref events 0)
-                               :event events
-                               :kind 'host-key
-                               :owner href
-                               :label (nth 2 binding)
-                               :reason (format "Host %s binds %s"
-                                               href (key-description events)))
-                         conflicts)))))))))
-    (dolist (region (etaf--regions-collect runtime))
-      (let ((char (etaf--regions-key-char (plist-get region :key))))
-        (when (and char (memq char letters))
-          (push (list :char char
-                      :event (vector char)
-                      :kind 'region-key
-                      :owner (plist-get region :id)
-                      :reason (format "region %s uses hint %c"
-                                      (plist-get region :id) char))
-                conflicts))))
-    (nreverse conflicts)))
+(defun etaf--keys-override-overlay-map (runtime maps)
+  "Build a thin override map if `etaf-key-app-overrides' remaps static MAPS."
+  (when (and etaf-key-app-overrides maps)
+    (let ((ov-map nil))
+      (dolist (pair maps)
+        (when-let* ((meta (or (and (cdr pair) (gethash (cdr pair) etaf--keymap-doc-table))
+                              (gethash (car pair) etaf--keymap-doc-table))))
+          (dolist (entry (plist-get meta :entries))
+            (let* ((raw-key (plist-get entry :raw-key))
+                   (fn (plist-get entry :command))
+                   (base-key (if (keywordp raw-key)
+                                 (cdr (assq raw-key etaf-key-standard-actions))
+                               raw-key))
+                   (base-ev (and (or (stringp base-key) (vectorp base-key))
+                                 (etaf--keys-event base-key)))
+                   (ov (etaf--keys-find-override runtime raw-key base-ev fn)))
+              (when ov
+                (unless ov-map (setq ov-map (make-sparse-keymap)))
+                (when base-ev (define-key ov-map base-ev #'undefined))
+                (when-let* ((new-k (cdr ov))
+                            (new-ev (and (or (stringp new-k) (vectorp new-k))
+                                         (etaf--keys-event new-k))))
+                  (unless (member (vector (aref new-ev 0)) (etaf--keys-reserved-events))
+                    (define-key ov-map new-ev
+                                (or (plist-get entry :bound-command)
+                                    (etaf--keys-ensure-interactive fn))))))))))
+      ov-map)))
 
-(defun etaf--runtime-requested-scheme (runtime)
-  "Return the configured direction scheme for RUNTIME before conflict fallback."
-  (let* ((meta (and runtime (etaf-runtime-meta-snapshot runtime)))
-         (app (plist-get meta :app))
-         (override (and app (assq app etaf-key-direction-scheme-overrides))))
-    (if (and override (memq (cdr override) '(arrows vim)))
-        (cdr override)
-      etaf-direction-scheme)))
-
-(defun etaf--runtime-direction-scheme (runtime)
-  "Return RUNTIME's effective direction scheme (`arrows' or `vim').
-Under `fallback-arrows' policy, a Runtime with Vim letter conflicts degrades
-cleanly to `arrows' instead of failing to mount."
-  (let ((requested (etaf--runtime-requested-scheme runtime)))
-    (if (and (eq requested 'vim)
-             (eq etaf-key-vim-conflict-policy 'fallback-arrows)
-             runtime (etaf-runtime-mounted-p runtime)
-             (etaf--direction-vim-conflicts runtime))
-        'arrows
-      requested)))
-
-;;;; Compiled effective keymap & structured binding table
-
-(defun etaf--keys-conflicts-in-set-p (event bound-set)
-  "Return non-nil when EVENT equals or prefix-conflicts with any key in BOUND-SET."
-  (cl-some (lambda (other) (etaf--keys-overlap-p event other)) bound-set))
+;;;; O(1) Scope Stack Composition
 
 (defun etaf--keys-compile-layers-map (runtime)
-  "Compile RUNTIME's extension key layers into a sparse keymap."
+  "Compile RUNTIME's registered extension key layers into a sparse keymap."
   (let ((map (make-sparse-keymap))
         (bound nil))
     (dolist (pair (etaf-runtime-key-layers runtime))
       (dolist (entry (plist-get (cdr pair) :entries))
-        (let ((event (car entry))
+        (let ((ev (car entry))
               (cmd (nth 1 entry)))
-          (unless (etaf--keys-conflicts-in-set-p event bound)
-            (push event bound)
-            (define-key map event (etaf--keys-command runtime 'layer nil cmd))))))
+          (unless (cl-some (lambda (other) (etaf--keys-overlap-p ev other)) bound)
+            (push ev bound)
+            (define-key map ev (etaf--keys-weak-cmd runtime nil cmd))))))
     map))
 
-(defun etaf--keys-collect-pointer-events (runtime)
-  "Return all distinct pointer/wheel events declared by Hosts in RUNTIME."
+(defun etaf--keys-collect-pointer-map (runtime)
+  "Return a dynamic pointer/wheel keymap if any Host in RUNTIME declares one."
   (let ((table (etaf-runtime-key-hosts runtime))
         events)
     (when (> (hash-table-count table) 0)
@@ -939,520 +985,253 @@ cleanly to `arrows' instead of failing to mount."
                           (not (member ev events)))
                  (push ev events))))))
        table))
-    (nreverse events)))
+    (when events
+      (let ((pmap (make-sparse-keymap)))
+        (dolist (ev (nreverse events))
+          (define-key pmap ev
+                      (list 'menu-item "" nil
+                            :filter
+                            (let ((e ev))
+                              (lambda (_b)
+                                (when (and (etaf-runtime-mounted-p runtime)
+                                           (eq (etaf-runtime-key-state runtime) 'navigation))
+                                  (let* ((event last-input-event)
+                                         (pos (and (consp event) (consp (cdr event))
+                                                   (event-start event)))
+                                         (pt (and pos (posn-point pos)))
+                                         (buf (etaf-runtime-buffer runtime))
+                                         (node (and (integer-or-marker-p pt)
+                                                    (ebox-node-at pt buf)))
+                                         (pref (and node (etaf-runtime-node-host-ref runtime node)))
+                                         (chain (etaf--keys-chain runtime pref)))
+                                    (catch 'hit
+                                      (dolist (r chain)
+                                        (let ((props (etaf--keys-props runtime r)))
+                                          (unless (plist-get props :disabled)
+                                            (dolist (b (plist-get props :keys))
+                                              (when-let* ((ek (etaf--keys-resolve-entry-key runtime b)))
+                                                (when (equal (etaf--keys-event ek) e)
+                                                  (throw 'hit
+                                                         (etaf--keys-weak-cmd
+                                                          runtime r (nth 1 b)))))))))
+                                      nil))))))))
+        pmap))))
 
-(defun etaf--keys-collect-subhost-events (runtime root-chain)
-  "Return keyboard events declared by Hosts outside ROOT-CHAIN in RUNTIME."
+(defun etaf--keys-collect-subhost-map (runtime root-ref)
+  "Return a point-aware `:filter' keymap when non-root Hosts bind keyboard keys."
   (let ((table (etaf-runtime-key-hosts runtime))
         events)
     (when (> (hash-table-count table) 0)
       (maphash
        (lambda (ref seg)
-         (unless (member ref root-chain)
-           (dolist (binding (plist-get (etaf--host-props (etaf--seg-data seg)) :keys))
-             (when-let* ((eff (etaf--keys-resolve-entry-key runtime binding)))
-               (let ((ev (etaf--keys-event eff)))
-                 (when (and (not (etaf--keys-pointer-event-p ev))
-                            (not (member ev events)))
-                   (push ev events)))))))
+         (unless (equal ref root-ref)
+           (let ((props (etaf--host-props (etaf--seg-data seg))))
+             (dolist (pair (etaf--resolve-keymap-prop (plist-get props :keymap)))
+               (map-keymap
+                (lambda (ev b)
+                  (let ((vec (vector ev)))
+                    (when (and b (not (eq ev t))
+                               (not (etaf--keys-pointer-event-p vec))
+                               (not (member vec events)))
+                      (push vec events))))
+                (car pair)))
+             (dolist (binding (plist-get props :keys))
+               (when-let* ((eff (etaf--keys-resolve-entry-key runtime binding)))
+                 (let ((ev (etaf--keys-event eff)))
+                   (when (and (not (etaf--keys-pointer-event-p ev))
+                              (not (member ev events)))
+                     (push ev events))))))))
        table))
-    (nreverse events)))
+    (when events
+      (let ((smap (make-sparse-keymap)))
+        (dolist (ev (nreverse events))
+          (define-key
+           smap ev
+           (list 'menu-item "" nil
+                 :filter
+                 (let ((e ev))
+                   (lambda (_b)
+                     (when (and (etaf-runtime-mounted-p runtime)
+                                (eq (etaf-runtime-key-state runtime) 'navigation))
+                       (let* ((live-chain (etaf--keys-chain runtime))
+                              (return-p (member e '([13] [return])))
+                              (pressed (and return-p
+                                            (etaf--keys-activation-ref runtime live-chain)))
+                              (p-pos (and pressed
+                                          (cl-position pressed live-chain :test #'equal))))
+                         (catch 'hit
+                           (let ((idx 0))
+                             (dolist (r live-chain)
+                               (when (and p-pos (<= p-pos idx))
+                                 (throw 'hit #'etaf-activate))
+                               (let ((props (etaf--keys-props runtime r)))
+                                 (unless (plist-get props :disabled)
+                                   (dolist (pair (etaf--resolve-keymap-prop
+                                                  (plist-get props :keymap)))
+                                     (let ((hit (lookup-key (car pair) e t)))
+                                       (when (and hit (not (numberp hit)) (not (keymapp hit)))
+                                         (throw 'hit hit))))
+                                   (when-let* ((lkeys (plist-get props :keys)))
+                                     (let* ((lmap (etaf--keys-compile-legacy-host
+                                                   runtime r lkeys
+                                                   (or (etaf--keys-source-name runtime r) "")))
+                                            (hit (lookup-key lmap e t)))
+                                       (when (and hit (not (numberp hit)) (not (keymapp hit)))
+                                         (throw 'hit hit))))))
+                               (setq idx (1+ idx))))
+                           (cond
+                            (return-p #'etaf-activate)
+                            ((equal e [32])
+                             (if (etaf--keys-toggle-activation-ref runtime live-chain)
+                                 #'etaf-activate
+                               (unless (etaf--keys-lower-buffer-binding [32])
+                                 etaf--cmd-space)))
+                            (t nil))))))))))
+        smap))))
 
-(defun etaf--keys-pointer-resolve (runtime event)
-  "Resolve pointer EVENT at pointer position in RUNTIME."
-  (when (and (etaf-runtime-mounted-p runtime)
-             (eq (etaf-runtime-key-state runtime) 'navigation))
-    (let* ((chain (etaf--keys-chain runtime (etaf--keys-pointer-ref runtime)))
-           (found (cl-find event (etaf--keys-entries runtime chain)
-                           :key (lambda (item)
-                                  (when-let* ((eff (etaf--keys-resolve-entry-key
-                                                    runtime (cdr item))))
-                                    (etaf--keys-event eff)))
-                           :test #'equal)))
-      (when found
-        (etaf--keys-command runtime 'command (car found) (nth 2 found))))))
-
-(defun etaf--keys-point-resolve (runtime event static-cmd)
-  "Resolve keyboard EVENT across non-boundary sibling panes in RUNTIME.
-STATIC-CMD is the pre-compiled command for the active focus chain, used
-immediately when point still lies within the focused node."
-  (when (and (etaf-runtime-mounted-p runtime)
-             (eq (etaf-runtime-key-state runtime) 'navigation))
-    (let* ((buffer (etaf-runtime-buffer runtime))
-           (mount (and (buffer-live-p buffer) (ebox-buffer-mount buffer)))
-           (focus (and mount (ebox-focused-node buffer)))
-           (here (and mount (with-current-buffer buffer (ebox-node-at (point) buffer))))
-           (on-focus (and focus (or (null here) (eq here focus)
-                                    (ebox-node-ancestor-p focus here)))))
-      (if on-focus
-          (or static-cmd
-              (unless (etaf--keys-lower-buffer-binding event)
-                (etaf--keys-canvas-default-command event)))
-        (let* ((chain (etaf--keys-chain runtime))
-               (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
-               (found (cl-find event (etaf--keys-entries runtime chain)
-                               :key (lambda (item)
-                                      (when-let* ((eff (etaf--keys-resolve-entry-key
-                                                        runtime (cdr item))))
-                                        (etaf--keys-event eff)))
-                               :test #'equal))
-               (return-p (member event '([13] [return])))
-               (pressed (and return-p (etaf--keys-activation-ref runtime chain))))
-          (cond
-           ((and found pressed
-                 (< (cl-position pressed chain) (cl-position (car found) chain)))
-            #'etaf-activate)
-           (found (etaf--keys-command runtime 'command (car found) (nth 2 found)))
-           (return-p #'etaf-activate)
-           ((and (equal event [32]) (etaf--keys-toggle-activation-ref runtime chain))
-            #'etaf-activate)
-           ((and boundary-p (member event etaf--keys-printing-events))
-            #'ignore)
-           (t (unless (etaf--keys-lower-buffer-binding event)
-                (etaf--keys-canvas-default-command event)))))))))
-
-(defun etaf--keys-framework-table-entries (runtime eff-scheme)
-  "Return structured framework navigation help entries derived from config."
-  (let* ((sel (and (stringp etaf-key-region-select)
-                   (not (string-empty-p etaf-key-region-select))
-                   etaf-key-region-select))
-         (hlp (and (stringp etaf-key-help-open)
-                   (not (string-empty-p etaf-key-help-open))
-                   etaf-key-help-open))
-         (qj (and (stringp etaf-key-quick-jump)
-                  (not (string-empty-p etaf-key-quick-jump))
-                  etaf-key-quick-jump))
-         (ct (and (stringp etaf-key-caret-toggle)
-                  (not (string-empty-p etaf-key-caret-toggle))
-                  etaf-key-caret-toggle))
-         (pal (and (stringp etaf-key-palette-open)
-                   (not (string-empty-p etaf-key-palette-open))
-                   etaf-key-palette-open))
-         (act (and (stringp etaf-key-item-actions-open)
-                   (not (string-empty-p etaf-key-item-actions-open))
-                   etaf-key-item-actions-open))
-         (requested (etaf--runtime-requested-scheme runtime))
-         (rows (append
-                '(("Tab" . "下一个控件")
-                  ("Shift+Tab" . "上一个控件")
-                  ("← ↑ ↓ →" . "方向导航"))
-                (when etaf-key-control-directions
-                  '(("C-n / C-p / C-b / C-f" . "方向导航（无业务键覆盖时）")))
-                (cond
-                 ((eq eff-scheme 'vim)
-                  (list (cons "h j k l"
-                              (pcase etaf-key-vim-conflict-policy
-                                ('app-wins "Vim 方向导航（冲突字母归应用）")
-                                ('vim-wins "Vim 方向导航（优先于应用）")
-                                (_ "Vim 方向导航")))))
-                 ((and (eq requested 'vim) (eq eff-scheme 'arrows))
-                  '(("h j k l" . "Vim 方向已自动回退为方向键（当前应用存在冲突）"))))
-                (when sel (list (cons sel "选择区域")))
-                (when act (list (cons act "展开当前条目动作")))
-                (when qj (list (cons qj "快捷跳转标签（C-u 仅当前区）")))
-                (when ct (list (cons ct "选字复制模式")))
-                '(("RET" . "激活当前控件")
-                  ("Esc" . "退出当前一层"))
-                (when hlp (list (cons hlp "查看快捷键")))
-                (when (eq etaf-key-boundary-policy 'hold)
-                  '(("边界策略" . "保守停留（不自动跨区）")))
-                (list (cons (if pal
-                                (format "%s / M-x etaf-palette" pal)
-                              "M-x etaf-palette")
-                            "命令面板（按名称执行）")))))
-    (mapcar (lambda (pair)
-              (list :key (car pair) :label (cdr pair)
-                    :source "ETAF" :kind 'framework))
-            rows)))
-
-(defun etaf--keys-compile-navigation (runtime)
-  "Compile RUNTIME's active navigation scope into (KEYMAP . TABLE-PLIST).
-KEYMAP is a native Emacs keymap for `etaf--keys-alist'; TABLE-PLIST is the
-single source of truth for `etaf-help', `etaf-keys-effective-bindings', and
-dynamic visual key cues."
-  (let* ((buffer (etaf-runtime-buffer runtime))
-         (chain (etaf--keys-chain runtime))
-         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
-         (map (make-sparse-keymap))
-         (bound nil)
-         (app-entries nil)
-         (ext-entries nil)
-         (region-direct-entries nil)
-         (number-entries nil)
-         (layer3-entries nil)
-         (vim-conflicts nil)
-         (eff-scheme (etaf--runtime-direction-scheme runtime))
-         (title (or (and chain (etaf--keys-source-name runtime (car (last chain))))
-                    (string-trim (buffer-name buffer) "[ *]+" "[ *]+")))
-         (pressed-ref (etaf--keys-activation-ref runtime chain))
-         (toggle-ref (etaf--keys-toggle-activation-ref runtime chain))
-         (layer3-ref (etaf--keys-active-layer3-target runtime))
-         (layer3-actions (and layer3-ref
-                              (etaf--keys-normalize-item-actions runtime layer3-ref)))
-         (sel-ev (etaf--keys-selector-event))
-         (hlp-ev (etaf--keys-help-event)))
+(defun etaf--keys-collect-scope-maps (runtime chain boundary-p)
+  "Collect `(MAP :source STR :kind SYM :sym SYM :ref REF)' in RUNTIME's scope."
+  (let* ((buf (etaf-runtime-buffer runtime))
+         (default-title (string-trim (buffer-name buf) "[ *]+" "[ *]+"))
+         (top-ref (car (last chain)))
+         (panes (etaf--panes-in-scope runtime))
+         (active-pane (etaf--pane-current runtime panes))
+         (seen-maps nil)
+         (records nil))
     (cl-labels
-        ((bind-key (ev cmd)
-           (unless (etaf--keys-conflicts-in-set-p ev bound)
-             (push ev bound)
-             (define-key map ev cmd)
-             t)))
-      ;; 1. Framework reserved entries (highest precedence).
-      (when sel-ev
-        (bind-key sel-ev #'etaf-region-select))
-      (when hlp-ev
-        (bind-key hlp-ev #'etaf-help))
-      (let ((dismiss-ref (etaf--keys-dismiss-ref runtime chain)))
-        (dolist (ev etaf--keys-dismiss-events)
-          (cond
-           (layer3-ref
-            (bind-key ev (etaf--keys-command runtime 'layer3-close)))
-           (dismiss-ref
-            (bind-key ev (etaf--keys-command runtime 'dismiss dismiss-ref)))
-           (boundary-p
-            (bind-key ev #'ignore))
-           ((functionp (etaf-runtime-dismiss-handler runtime))
-            (bind-key ev (etaf--keys-command runtime 'runtime-dismiss))))))
-      (dolist (pair etaf--keys-direction-events)
-        (bind-key (car pair)
-                  (etaf--keys-command runtime 'direction nil (cdr pair))))
-      (dolist (ev etaf--keys-tab-events)
-        (bind-key ev (etaf--keys-command
-                      runtime 'tab nil
-                      (and (member ev etaf--keys-backtab-events) t))))
+        ((push-map (map sym source kind ref)
+           (when (and (keymapp map) (not (memq map seen-maps)))
+             (push map seen-maps)
+             (push (list :map map :sym sym :source source :kind kind :ref ref)
+                   records))))
+      ;; 1. Active Pane `:keymap' (innermost scope above root app keymap).
+      (when-let* ((pmap-spec (and active-pane (plist-get active-pane :keymap)))
+                  (pmap (etaf--pane-resolve-keymap pmap-spec)))
+        (push-map pmap (and (symbolp pmap-spec) pmap-spec)
+                  (etaf--pane-label active-pane)
+                  'pane (plist-get active-pane :ref)))
+      ;; 2. Host chain `:keymap' and cached legacy `:keys' (nearest first).
+      (dolist (ref chain)
+        (let ((props (etaf--keys-props runtime ref)))
+          (unless (plist-get props :disabled)
+            (let ((src (or (etaf--keys-source-name runtime ref) default-title))
+                  (kind (if (equal ref top-ref) 'application 'pane)))
+              (dolist (pair (etaf--resolve-keymap-prop (plist-get props :keymap)))
+                (let* ((meta (or (and (cdr pair)
+                                      (gethash (cdr pair) etaf--keymap-doc-table))
+                                 (gethash (car pair) etaf--keymap-doc-table)))
+                       (grp (or (plist-get meta :group) src)))
+                  (push-map (car pair) (cdr pair) grp kind ref)))
+              (when-let* ((lkeys (plist-get props :keys)))
+                (push-map (etaf--keys-compile-legacy-host runtime ref lkeys src)
+                          nil src kind ref)))))))
+    (list :title (or (and top-ref (etaf--keys-source-name runtime top-ref))
+                     default-title)
+          :chain chain
+          :boundary-p boundary-p
+          :active-pane (and active-pane (plist-get active-pane :id))
+          :records (nreverse records))))
 
-      ;; 1.5. Active Layer 3 item-actions strip takes priority for 1-9 and its own keys.
-      (when (and layer3-ref layer3-actions)
-        (dolist (action layer3-actions)
-          (let* ((digit (plist-get action :digit))
-                 (d-ev (vector (+ ?0 digit)))
-                 (k-str (plist-get action :key))
-                 (k-ev (and k-str (etaf--keys-event k-str)))
-                 (cmd (etaf--keys-command runtime 'layer3-action layer3-ref digit)))
-            (when (bind-key d-ev cmd)
-              (push (list :key (number-to-string digit)
-                          :events d-ev
-                          :digit digit
-                          :label (plist-get action :label)
-                          :source "条目动作"
-                          :ref layer3-ref
-                          :kind 'layer3)
-                    layer3-entries))
-            (when (and k-ev (> (length k-ev) 0))
-              (bind-key k-ev cmd)))))
-
-      ;; 2. Under `vim-wins', bind Vim letters ahead of Host `:keys'.
-      (when (and (eq eff-scheme 'vim)
-                 (eq etaf-key-vim-conflict-policy 'vim-wins))
-        (dolist (pair etaf--keys-vim-direction-events)
-          (bind-key (car pair)
-                    (etaf--keys-command runtime 'direction nil (cdr pair)))))
-
-      ;; 3. Scoped Host `:keys' (nearest first; RET respects nearer `:on-press').
-      (let ((vim-events (mapcar #'car etaf--keys-vim-direction-events)))
-        (dolist (ref chain)
-          (let ((props (etaf--keys-props runtime ref))
-                (source (or (etaf--keys-source-name runtime ref) title)))
-            (unless (plist-get props :disabled)
-              (dolist (entry (plist-get props :keys))
-                (when-let* ((eff-key (etaf--keys-resolve-entry-key runtime entry)))
-                  (let* ((ev (etaf--keys-event eff-key))
-                         (fn (nth 1 entry))
-                         (label (or (nth 2 entry)
-                                    (and (keywordp (car entry))
-                                         (etaf--keys-standard-slot-label (car entry)))))
-                         (target-ref (nth 3 entry))
-                         (return-p (member ev '([13] [return])))
-                         (nearer-press (and return-p pressed-ref
-                                            (< (cl-position pressed-ref chain)
-                                               (cl-position ref chain)))))
-                    (cond
-                     ((etaf--keys-pointer-event-p ev)
-                      ;; Pointer/wheel bindings are wired dynamically below.
-                      nil)
-                     (nearer-press
-                      (bind-key ev #'etaf-activate))
-                     ((not (etaf--keys-conflicts-in-set-p ev bound))
-                      (bind-key ev (etaf--keys-command runtime 'command ref fn))
-                      (let ((vim-note (and (eq eff-scheme 'vim)
-                                           (> (length ev) 0)
-                                           (member (vector (aref ev 0)) vim-events)
-                                           "覆盖 Vim 方向")))
-                        (when vim-note (push (key-description ev) vim-conflicts))
-                        (push (list :key (key-description ev)
-                                    :events ev
-                                    :label label
-                                    :source source
-                                    :ref ref
-                                    :target target-ref
-                                    :kind (if (eq ref (car (last chain)))
-                                              'application 'region)
-                                    :conflict-note vim-note)
-                              app-entries)))
-                     (t
-                      ;; Record shadowed entry for introspection.
-                      (when label
-                        (push (list :key (key-description ev)
-                                    :events ev
-                                    :label label
-                                    :source source
-                                    :ref ref
-                                    :target target-ref
-                                    :kind (if (eq ref (car (last chain)))
-                                              'application 'region)
-                                    :shadowed-by
-                                    (if (and (eq eff-scheme 'vim)
-                                             (eq etaf-key-vim-conflict-policy 'vim-wins)
-                                             (member ev vim-events))
-                                        "Vim 方向"
-                                      "更近作用域"))
-                              app-entries)))))))))))
-
-      ;; 3.2. Direct single-letter region switching (`:region (:direct t :key ...)').
-      (when etaf-key-region-direct
-        (dolist (reg (etaf--regions-direct-in-scope runtime))
-          (when-let* ((ch (etaf--regions-key-char (plist-get reg :key))))
-            (let* ((ev (vector ch))
-                   (reg-id (plist-get reg :id))
-                   (label (etaf--regions-label reg)))
-              (if (bind-key ev (etaf--keys-command runtime 'region-direct nil reg-id))
-                  (push (list :key (char-to-string ch)
-                              :events ev
-                              :id reg-id
-                              :ref (plist-get reg :ref)
-                              :label (format "切换至「%s」" label)
-                              :region-label label
-                              :source title
-                              :kind 'region-direct)
-                        region-direct-entries)
-                (let* ((blocker (cl-find-if
-                                 (lambda (e)
-                                   (and (not (plist-get e :shadowed-by))
-                                        (let ((eev (plist-get e :events)))
-                                          (and eev (etaf--keys-overlap-p ev eev)))))
-                                 app-entries))
-                       (owner (or (and blocker
-                                       (or (plist-get blocker :label)
-                                           (plist-get blocker :source)))
-                                  "当前快捷键"))
-                       (fallback (and (stringp etaf-key-region-select)
-                                      (not (string-empty-p etaf-key-region-select))
-                                      (format "，可按 %s %c"
-                                              etaf-key-region-select ch))))
-                  (push (list :key (char-to-string ch)
-                              :events ev
-                              :id reg-id
-                              :ref (plist-get reg :ref)
-                              :label (format "切换至「%s」" label)
-                              :region-label label
-                              :source title
-                              :kind 'region-direct
-                              :shadowed-by owner
-                              :conflict-note (format "直达键 %c 被「%s」遮蔽%s"
-                                                     ch owner (or fallback "")))
-                        region-direct-entries)))))))
-
-      ;; 3.4. Viewport-relative 1-9 number reuse in active region or modal scope.
-      (when (and etaf-key-number-reuse (null layer3-ref))
-        (dolist (item (etaf--keys-collect-number-targets runtime chain boundary-p))
-          (let* ((digit (plist-get item :digit))
-                 (ev (vector (+ ?0 digit)))
-                 (href (plist-get item :ref))
-                 (mode (plist-get item :mode)))
-            (when (bind-key ev (etaf--keys-command runtime 'number-item href mode))
-              (push (list :key (number-to-string digit)
-                          :events ev
-                          :digit digit
-                          :ref href
-                          :label (plist-get item :label)
-                          :mode mode
-                          :source title
-                          :kind 'number)
-                    number-entries)))))
-
-      ;; 4. Activation (`RET' always; `SPC' only for unbound toggle roles).
-      (dolist (ev '([13] [return]))
-        (bind-key ev #'etaf-activate))
-      (when toggle-ref
-        (bind-key [32] #'etaf-activate))
-
-      ;; 5. Optional Vim directions under `app-wins' / `strict'.
-      (when (and (eq eff-scheme 'vim)
-                 (not (eq etaf-key-vim-conflict-policy 'vim-wins)))
-        (dolist (pair etaf--keys-vim-direction-events)
-          (bind-key (car pair)
-                    (etaf--keys-command runtime 'direction nil (cdr pair)))))
-
-      ;; 6. Control direction aliases & Home/End edges
-      ;;    (consistent inside and outside modal/local boundaries).
-      (when etaf-key-control-directions
-        (dolist (pair etaf--keys-control-direction-events)
-          (bind-key (car pair)
-                    (etaf--keys-command runtime 'direction nil (cdr pair)))))
-      (dolist (pair etaf--keys-edge-events)
-        (bind-key (car pair)
-                  (etaf--keys-command runtime 'edge nil (cdr pair))))
-
-      ;; 7. Extension key layers (strictly outside modal/local boundaries).
-      (unless boundary-p
-        (dolist (pair (etaf-runtime-key-layers runtime))
-          (let* ((lkey (car pair))
-                 (layer (cdr pair))
-                 (source (or (plist-get layer :label) (symbol-name lkey))))
-            (dolist (entry (plist-get layer :entries))
-              (let ((ev (car entry))
-                    (cmd (nth 1 entry))
-                    (label (nth 2 entry)))
-                (when (bind-key ev (etaf--keys-command runtime 'layer nil cmd))
-                  (when (and (stringp label) (not (string-empty-p label)))
-                    (push (list :key (key-description ev)
-                                :events ev
-                                :label label
-                                :source source
-                                :kind 'extension)
-                          ext-entries))))))))
-
-      ;; 7.5. Built-in quick-jump, caret, palette and item-actions helpers
-      ;;      (fallback below app & extension layers).
-      (when (and (stringp etaf-key-quick-jump)
-                 (not (string-empty-p etaf-key-quick-jump)))
-        (bind-key (etaf--keys-event etaf-key-quick-jump) #'etaf-quick-jump))
-      (when (and (stringp etaf-key-caret-toggle)
-                 (not (string-empty-p etaf-key-caret-toggle)))
-        (bind-key (etaf--keys-event etaf-key-caret-toggle) #'etaf-caret-toggle))
-      (when (and (not boundary-p)
-                 (stringp etaf-key-palette-open)
-                 (not (string-empty-p etaf-key-palette-open)))
-        (bind-key (etaf--keys-event etaf-key-palette-open) #'etaf-palette))
-      (when (and (null layer3-ref)
-                 (stringp etaf-key-item-actions-open)
-                 (not (string-empty-p etaf-key-item-actions-open)))
-        (bind-key (etaf--keys-event etaf-key-item-actions-open)
-                  #'etaf-item-actions-open-current))
-
-      ;; 8. Help-open local-map guard (block captured local chords inside help).
-      (when (and boundary-p
-                 (buffer-live-p buffer)
+(defun etaf--keys-compose-navigation (runtime scope-info)
+  "Compose RUNTIME's active navigation keymap in O(1) from SCOPE-INFO."
+  (let* ((buffer (etaf-runtime-buffer runtime))
+         (chain (plist-get scope-info :chain))
+         (boundary-p (plist-get scope-info :boundary-p))
+         (records (plist-get scope-info :records))
+         (raw-maps (mapcar (lambda (r) (cons (plist-get r :map) (plist-get r :sym)))
+                           records))
+         (ov-map (etaf--keys-override-overlay-map runtime raw-maps))
+         (pressed-ref (etaf--keys-activation-ref runtime chain))
+         (dismiss-ref (etaf--keys-dismiss-ref runtime chain))
+         (rt-dismiss (and (not boundary-p) (etaf-runtime-dismiss-handler runtime)))
+         (action-menu-p (and (etaf-runtime-action-menu-state runtime) t))
+         (sub-map (and (not boundary-p)
+                       (etaf--keys-collect-subhost-map runtime (car (last chain)))))
+         (guard-map nil)
+         (stack nil))
+    ;; Ensure nearer `:on-press' wins `RET' over an enclosing root map, and
+    ;; bind `<escape>' only when a dismissable layer is actually active.
+    (when (or (and pressed-ref chain (not (equal pressed-ref (car (last chain)))))
+              dismiss-ref
+              action-menu-p
+              (functionp rt-dismiss)
+              (and boundary-p (buffer-live-p buffer)
+                   (buffer-local-value 'etaf--help-state buffer)))
+      (setq guard-map (make-sparse-keymap))
+      (when (or dismiss-ref action-menu-p (functionp rt-dismiss))
+        (define-key guard-map [escape] etaf--cmd-dismiss))
+      (when (and pressed-ref chain
+                 (let ((p-pos (cl-position pressed-ref chain :test #'equal))
+                       (first-map-ref (plist-get (car records) :ref)))
+                   (and p-pos first-map-ref
+                        (< p-pos (or (cl-position first-map-ref chain :test #'equal)
+                                     most-positive-fixnum)))))
+        (define-key guard-map [13] #'etaf-activate)
+        (define-key guard-map [return] #'etaf-activate))
+      (when (and boundary-p (buffer-live-p buffer)
                  (buffer-local-value 'etaf--help-state buffer))
         (let ((hdata (plist-get (buffer-local-value 'etaf--help-state buffer) :data)))
           (dolist (group (plist-get hdata :groups))
             (dolist (entry (plist-get group :entries))
               (when-let* ((ev (plist-get entry :events)))
-                (bind-key ev #'ignore))))))
-
-      ;; 9. Pointer/wheel bindings resolve at the Host under the pointer.
-      (dolist (ev (etaf--keys-collect-pointer-events runtime))
-        (unless (etaf--keys-conflicts-in-set-p ev bound)
-          (push ev bound)
-          (define-key map ev
-                      (list 'menu-item "" nil
-                            :filter (let ((e ev))
-                                      (lambda (_b)
-                                        (etaf--keys-pointer-resolve runtime e)))))))
-
-      ;; 10. Outside modal/local boundaries, if sibling or descendant Hosts
-      ;;     outside CHAIN declare `:keys' (split panes, card galleries),
-      ;;     dispatch pane-scoped events dynamically when point moves off focus.
-      (when (not boundary-p)
-        (let ((subhost-events (etaf--keys-collect-subhost-events runtime chain)))
-          (when subhost-events
-            (let ((dynamic-events (copy-sequence subhost-events)))
-              (dolist (ref (butlast chain))
-                (dolist (binding (plist-get (etaf--keys-props runtime ref) :keys))
-                  (when-let* ((eff (etaf--keys-resolve-entry-key runtime binding)))
-                    (let ((ev (etaf--keys-event eff)))
-                      (unless (or (etaf--keys-pointer-event-p ev)
-                                  (member ev dynamic-events))
-                        (push ev dynamic-events))))))
-              (dolist (ev dynamic-events)
-                (let* ((existing (lookup-key map ev t))
-                       (static-cmd (and existing (not (numberp existing))
-                                        (not (keymapp existing)) existing))
-                       (conflict-prefix
-                        (cl-some (lambda (b)
-                                   (or (etaf--keys-prefix-p b ev)
-                                       (etaf--keys-prefix-p ev b)))
-                                 bound)))
-                  (unless conflict-prefix
-                    (define-key map ev
-                                (list 'menu-item "" nil
-                                      :filter (let ((e ev) (sc static-cmd))
-                                                (lambda (_b)
-                                                  (etaf--keys-point-resolve
-                                                   runtime e sc))))))))))))
-
-      ;; 11. Parent map: O(1) boundary isolation OR canvas defaults below local map.
-      (set-keymap-parent map (if boundary-p
-                                 etaf--keys-boundary-guard-map
-                               etaf--keys-canvas-fallback-map)))
-
-    (cons map
-          (list :title title
-                :chain chain
-                :boundary-p boundary-p
-                :scheme eff-scheme
-                :vim-conflicts (nreverse vim-conflicts)
-                :app-entries (nreverse app-entries)
-                :region-direct-entries (nreverse region-direct-entries)
-                :number-entries (nreverse number-entries)
-                :layer3-entries (nreverse layer3-entries)
-                :ext-entries (nreverse ext-entries)
-                :framework-entries (etaf--keys-framework-table-entries runtime eff-scheme)
-                :bound bound))))
-
-(defun etaf--keys-signature (runtime)
-  "Return a lightweight cache signature for RUNTIME's current key state."
-  (let* ((buffer (etaf-runtime-buffer runtime))
-         (live (and (buffer-live-p buffer) (ebox-buffer-mount buffer)))
-         (focus (and live (ebox-focused-node buffer)))
-         (scope (and live (ebox-focus-scope buffer)))
-         (chain (and live (etaf--keys-chain runtime)))
-         (entry-ref (car chain))
-         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
-         (pressed-ref (and live (etaf--keys-activation-ref runtime chain)))
-         (toggle-ref (and live (etaf--keys-toggle-activation-ref runtime chain)))
-         (layer3-ref (and live (etaf--keys-active-layer3-target runtime)))
-         (has-numbers (> (hash-table-count (etaf-runtime-number-hosts runtime)) 0))
-         (num-refs (and live has-numbers
-                        (eq (etaf-runtime-key-state runtime) 'navigation)
-                        (null layer3-ref) etaf-key-number-reuse
-                        (mapcar (lambda (it) (plist-get it :ref))
-                                (etaf--keys-collect-number-targets
-                                 runtime chain boundary-p))))
-         (help-p (and (buffer-live-p buffer)
-                      (and (buffer-local-value 'etaf--help-state buffer) t))))
-    (list (etaf-runtime-key-state runtime)
-          (and has-numbers (etaf-runtime-rev runtime))
-          (etaf-runtime-key-ext-rev runtime)
-          (etaf-runtime-cue-rev runtime)
-          focus scope entry-ref pressed-ref toggle-ref help-p layer3-ref num-refs
-          etaf-direction-scheme
-          etaf-key-vim-conflict-policy
-          etaf-key-direction-scheme-overrides
-          etaf-key-control-directions
-          etaf-key-region-select
-          etaf-key-help-open
-          etaf-key-boundary-policy
-          etaf-key-region-direct
-          etaf-key-number-reuse
-          etaf-key-cue-mode
-          etaf-key-quick-jump
-          etaf-key-caret-toggle
-          etaf-key-palette-open
-          etaf-key-item-actions-open
-          etaf-key-standard-actions
-          etaf-key-app-overrides)))
+                (let ((hit (lookup-key guard-map ev t)))
+                  (unless (and hit (not (numberp hit)))
+                    (define-key guard-map ev #'ignore)))))))))
+    (when guard-map (push guard-map stack))
+    (when ov-map (push ov-map stack))
+    (when sub-map (push sub-map stack))
+    (dolist (rec records)
+      (push (plist-get rec :map) stack))
+    (unless boundary-p
+      (when (etaf-runtime-key-layers runtime)
+        (push (etaf--keys-compile-layers-map runtime) stack)))
+    (when-let* ((pmap (etaf--keys-collect-pointer-map runtime)))
+      (push pmap stack))
+    (setq stack (nreverse stack))
+    (let ((base (if boundary-p etaf--modal-base-map etaf-base-map)))
+      (if stack
+          (make-composed-keymap stack base)
+        base))))
 
 (defun etaf--keys-sync (runtime &optional force)
-  "Compile (when dirty or FORCE) and install RUNTIME's single keymap slot."
+  "Synchronize RUNTIME's `etaf--keys-alist' slot in O(1) when scope changes."
   (when (and runtime (etaf-runtime-mounted-p runtime))
     (let ((buffer (etaf-runtime-buffer runtime)))
       (when (buffer-live-p buffer)
-        (let ((sig (etaf--keys-signature runtime)))
+        (let* ((live (ebox-buffer-mount buffer))
+               (state (etaf-runtime-key-state runtime))
+               (chain (and live (eq state 'navigation) (etaf--keys-chain runtime)))
+               (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
+               (scope-info (and live (eq state 'navigation)
+                                (etaf--keys-collect-scope-maps runtime chain boundary-p)))
+               (maps-id (mapcar (lambda (r) (plist-get r :map))
+                                (plist-get scope-info :records)))
+               (help-p (and (buffer-local-value 'etaf--help-state buffer) t))
+               (sig (list (and live t)
+                          state
+                          (etaf-runtime-key-session-map runtime)
+                          boundary-p
+                          (plist-get scope-info :active-pane)
+                          maps-id
+                          (and chain (etaf--keys-activation-ref runtime chain))
+                          (and chain (etaf--keys-dismiss-ref runtime chain))
+                          (and (etaf-runtime-action-menu-state runtime) t)
+                          (and (etaf-runtime-dismiss-handler runtime) t)
+                          (> (hash-table-count (etaf-runtime-key-hosts runtime)) 1)
+                          help-p
+                          (etaf-runtime-key-ext-rev runtime)
+                          etaf-direction-scheme
+                          etaf-key-control-directions
+                          etaf-key-help-open
+                          etaf-key-quick-jump
+                          etaf-key-caret-toggle
+                          etaf-key-palette-open
+                          etaf-key-standard-actions
+                          etaf-key-app-overrides)))
           (when (or force (not (equal sig (etaf-runtime-key-cache-sig runtime))))
             (setf (etaf-runtime-key-cache-sig runtime) sig)
             (let ((active-map
-                   (pcase (etaf-runtime-key-state runtime)
+                   (pcase state
                      ('editing
                       (etaf-runtime-key-session-map runtime))
                      ('passthrough
@@ -1462,16 +1241,16 @@ dynamic visual key cues."
                             (make-composed-keymap (list raw) layers)
                           layers)))
                      (_
-                      (let ((compiled (etaf--keys-compile-navigation runtime)))
-                        (setf (etaf-runtime-key-table runtime) (cdr compiled))
-                        (car compiled))))))
+                      (setf (etaf-runtime-key-table runtime) scope-info)
+                      (and scope-info
+                           (etaf--keys-compose-navigation runtime scope-info))))))
               (setf (etaf-runtime-keymap runtime) active-map)
               (with-current-buffer buffer
-                (setq etaf--keys-alist (when active-map (list (cons t active-map)))))
-              (etaf--keys-publish-cues runtime))))))))
+                (setq etaf--keys-alist
+                      (when active-map (list (cons t active-map))))))))))))
 
 (defun etaf--keys-sync-all ()
-  "Recompile keyboard maps across all mounted Runtimes."
+  "Refresh composed keymap stacks across all mounted Runtimes."
   (when (boundp 'etaf--runtimes)
     (maphash (lambda (_ runtime)
                (when (etaf-runtime-mounted-p runtime)
@@ -1479,10 +1258,7 @@ dynamic visual key cues."
              etaf--runtimes)))
 
 (defun etaf--keys-ensure-ascii-input (runtime)
-  "Switch back to ASCII input when RUNTIME enters `navigation' state.
-Guards against misfiring when RUNTIME is in `passthrough' (e.g. terminal)
-or any non-navigation state, when its buffer is not in the selected window,
-when a minibuffer is active, or when focus resides in a child frame."
+  "Switch back to ASCII input when RUNTIME returns to `navigation' state."
   (when (and runtime
              (etaf-runtime-mounted-p runtime)
              (eq (etaf-runtime-key-state runtime) 'navigation))
@@ -1491,18 +1267,14 @@ when a minibuffer is active, or when focus resides in a child frame."
         (when (buffer-live-p buf)
           (with-current-buffer buf
             (when current-input-method
-              (condition-case nil
-                  (deactivate-input-method)
-                (error nil))))
+              (condition-case nil (deactivate-input-method) (error nil))))
           (when (and (not noninteractive)
                      (eq (window-buffer (selected-window)) buf)
                      (not (minibufferp (current-buffer)))
                      (not (frame-parent (selected-frame))))
             (cond
              ((fboundp 'sis-set-english)
-              (condition-case nil
-                  (funcall 'sis-set-english)
-                (error nil)))
+              (condition-case nil (funcall 'sis-set-english) (error nil)))
              ((fboundp 'mac-select-input-source)
               (condition-case nil
                   (funcall 'mac-select-input-source "com.apple.keylayout.ABC")
@@ -1513,11 +1285,6 @@ when a minibuffer is active, or when focus resides in a child frame."
   "Transition RUNTIME's single keyboard slot to STATE with optional SESSION-MAP."
   (when (and runtime (etaf-runtime-mounted-p runtime))
     (let ((prev (etaf-runtime-key-state runtime)))
-      (unless (eq state 'navigation)
-        (setf (etaf-runtime-item-action-target runtime) nil
-              (etaf-runtime-item-action-return runtime) nil)
-        (when (fboundp 'etaf--keys-clear-cue-peek)
-          (etaf--keys-clear-cue-peek runtime)))
       (setf (etaf-runtime-key-state runtime) state
             (etaf-runtime-key-session-map runtime) session-map
             (etaf-runtime-key-cache-sig runtime) nil)
@@ -1525,78 +1292,20 @@ when a minibuffer is active, or when focus resides in a child frame."
       (when (and (eq state 'navigation) (not (eq prev 'navigation)))
         (etaf--keys-ensure-ascii-input runtime)))))
 
-(defun etaf--keys-pre-command ()
-  "Dismiss any active `hold' region-peek overlay when another command runs."
-  (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
-    (when-let* ((peek (and (etaf-runtime-mounted-p runtime)
-                           (etaf-runtime-cue-peek-region runtime))))
-      (let ((cmd-reg (and (symbolp this-command)
-                          (get this-command 'etaf--region-direct-id))))
-        (unless (eq cmd-reg peek)
-          (when (fboundp 'etaf--keys-clear-cue-peek)
-            (etaf--keys-clear-cue-peek runtime)))))))
-
 (defun etaf--keys-post-command ()
-  "Keep the current Runtime buffer's compiled keymap synchronized after commands."
+  "Keep the current Runtime buffer's keymap scope synchronized after commands."
   (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
     (when (etaf-runtime-mounted-p runtime)
       (etaf--keys-sync runtime))))
 
-(defun etaf--keys-after-flush (&optional buffer)
-  "Refresh viewport-relative 1-9 targets after Ebox flushes or scrolls.
-Triggers a subtle transition flash when scrolling rebinds which visible items
-occupy digits 1..9 inside the same active region."
-  (let ((buf (or buffer (current-buffer))))
-    (when (and (buffer-live-p buf)
-               (not etaf--render-phase-p)
-               (not etaf--draining)
-               (not etaf--keys-in-scroll-hook))
-      (let ((etaf--keys-in-scroll-hook t))
-        (when-let* ((runtime (etaf-runtime-for-buffer buf)))
-          (when (etaf-runtime-mounted-p runtime)
-            (let* ((prev-table (etaf-runtime-key-table runtime))
-                   (prev-reg (etaf-runtime-cue-active-region runtime))
-                   (prev-nums (and prev-table
-                                   (mapcar (lambda (it) (plist-get it :ref))
-                                           (plist-get prev-table :number-entries)))))
-              (etaf--keys-sync runtime)
-              (when (and (etaf-runtime-cue-ref-watched runtime)
-                         (eq (etaf-runtime-key-state runtime) 'navigation)
-                         (null (etaf--keys-active-layer3-target runtime)))
-                (let* ((new-table (etaf-runtime-key-table runtime))
-                       (new-nums (and new-table
-                                      (mapcar (lambda (it) (plist-get it :ref))
-                                              (plist-get new-table :number-entries))))
-                       (cur-reg (let ((regs (etaf--regions-in-scope runtime)))
-                                  (when-let* ((r (etaf--regions-current runtime regs)))
-                                    (plist-get r :id)))))
-                  (when (and prev-nums new-nums
-                             (eq prev-reg cur-reg)
-                             (not (equal prev-nums new-nums))
-                             (not (eq etaf-key-cue-mode 'hold)))
-                    (etaf--keys-trigger-cue-flash runtime 'scroll)))))))))))
-
-(defun etaf--keys-window-scroll (win _start)
-  "Synchronize viewport-relative 1-9 cues after Emacs window WIN scrolls."
-  (when (and (window-live-p win) (not etaf--keys-in-scroll-hook))
-    (let ((buf (window-buffer win)))
-      (when (buffer-live-p buf)
-        (when-let* ((runtime (etaf-runtime-for-buffer buf)))
-          (when (and (etaf-runtime-mounted-p runtime)
-                     (> (hash-table-count (etaf-runtime-number-hosts runtime)) 0))
-            (etaf--keys-after-flush buf)))))))
-
-;;;; Install / Uninstall / Focus observers
+;;;; Lifecycle & focus hooks (zero flush/scroll/timer hooks)
 
 (defun etaf--keys-install (runtime)
-  "Install RUNTIME's single keyboard emulation slot and hooks in its buffer."
+  "Install RUNTIME's single keyboard emulation slot and minimal hooks."
   (with-current-buffer (etaf-runtime-buffer runtime)
     (add-hook 'ebox-focus-change-functions #'etaf--keys-focus-change nil t)
-    (add-hook 'ebox-after-flush-functions #'etaf--keys-after-flush nil t)
-    (add-hook 'window-scroll-functions #'etaf--keys-window-scroll nil t)
     (add-hook 'pre-command-hook #'etaf--keys-pre-command nil t)
     (add-hook 'post-command-hook #'etaf--keys-post-command nil t)
-    (etaf--regions-install runtime)
     (setq etaf--keys-alist nil)
     (setq-local emulation-mode-map-alists
                 (cons 'etaf--keys-alist
@@ -1609,38 +1318,25 @@ occupy digits 1..9 inside the same active region."
       (progn
         (when (fboundp 'etaf--jump-cleanup)
           (etaf--jump-cleanup runtime))
-        (when (fboundp 'etaf--keys-delete-cue-overlays)
-          (etaf--keys-delete-cue-overlays runtime))
-        (if (fboundp 'etaf--keys-cancel-flash-timer)
-            (etaf--keys-cancel-flash-timer runtime)
-          (when-let* ((timer (etaf-runtime-cue-flash-timer runtime)))
-            (when (timerp timer)
-              (cancel-timer timer))
-            (setf (etaf-runtime-cue-flash-timer runtime) nil))))
+        (when (and (etaf-runtime-action-menu-state runtime)
+                   (fboundp 'etaf-action-menu-close))
+          (etaf-action-menu-close runtime)))
     (setf (etaf-runtime-keymap runtime) nil
           (etaf-runtime-key-table runtime) nil
           (etaf-runtime-key-cache-sig runtime) nil
-          (etaf-runtime-cue-flash-until runtime) nil
-          (etaf-runtime-cue-selecting-region-p runtime) nil
-          (etaf-runtime-cue-peek-region runtime) nil
-          (etaf-runtime-cue-peek-seq runtime) 0
-          (etaf-runtime-cue-overlay-spec runtime) nil
-          (etaf-runtime-item-action-target runtime) nil
-          (etaf-runtime-item-action-return runtime) nil)
+          (etaf-runtime-active-pane runtime) nil
+          (etaf-runtime-action-menu-state runtime) nil)
     (let ((buffer (etaf-runtime-buffer runtime)))
       (when (buffer-live-p buffer)
         (with-current-buffer buffer
           (remove-hook 'ebox-focus-change-functions #'etaf--keys-focus-change t)
-          (remove-hook 'ebox-after-flush-functions #'etaf--keys-after-flush t)
-          (remove-hook 'window-scroll-functions #'etaf--keys-window-scroll t)
           (remove-hook 'pre-command-hook #'etaf--keys-pre-command t)
           (remove-hook 'post-command-hook #'etaf--keys-post-command t)
-          (etaf--regions-uninstall runtime)
           (kill-local-variable 'etaf--keys-alist)
           (kill-local-variable 'etaf--help-state))))))
 
 (defun etaf--keys-focus-change (previous node)
-  "Notify Hosts left and entered moving PREVIOUS to NODE and recompile keys."
+  "Dispatch `:on-focus-leave'/`:on-focus-enter', update pane memory and sync keys."
   (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
     (let* ((old (and previous (etaf-runtime-node-host-ref runtime previous)))
            (ref (and node (etaf-runtime-node-host-ref runtime node)))
@@ -1653,11 +1349,8 @@ occupy digits 1..9 inside the same active region."
                         (etaf--host-id (etaf--seg-data old-seg))))
            (new-id (and new-seg (eq (etaf--seg-kind new-seg) 'host)
                         (etaf--host-id (etaf--seg-data new-seg)))))
-      ;; Moving focus away from an open Layer 3 item closes its action strip.
-      (when-let* ((l3 (etaf-runtime-item-action-target runtime)))
-        (unless (and ref (etaf--regions-contains-p runtime l3 ref))
-          (setf (etaf-runtime-item-action-target runtime) nil
-                (etaf-runtime-item-action-return runtime) nil)))
+      (when ref
+        (etaf--pane-note-focus runtime ref))
       (etaf-batch
         (dolist (phase (list (list 'focus-leave :on-focus-leave left entered)
                              (list 'focus-enter :on-focus-enter entered left)))
@@ -1670,15 +1363,7 @@ occupy digits 1..9 inside the same active region."
                            (not (plist-get props :disabled)))
                   (etaf-dispatch-event runtime each (car phase))))))))
       (when (etaf-runtime-mounted-p runtime)
-        (let* ((regions (etaf--regions-in-scope runtime))
-               (new-reg (etaf--regions-current runtime regions))
-               (new-reg-id (and new-reg (plist-get new-reg :id)))
-               (prev-reg-id (etaf-runtime-cue-active-region runtime)))
-          (setf (etaf-runtime-cue-active-region runtime) new-reg-id)
-          (etaf--keys-sync runtime)
-          (when (and prev-reg-id new-reg-id (not (eq prev-reg-id new-reg-id))
-                     (not (eq etaf-key-cue-mode 'hold)))
-            (etaf--keys-trigger-cue-flash runtime 'focus-region-switch)))
+        (etaf--keys-sync runtime)
         (unless (eql old-id new-id)
           (when (and etaf-key-focus-echo (not noninteractive) entered
                      (not (current-message)))
@@ -1692,7 +1377,7 @@ occupy digits 1..9 inside the same active region."
           (etaf--run-runtime-hooks 'etaf-runtime-focus-change-functions
                                    runtime old-id new-id))))))
 
-;;;; Transient keymaps
+;;;; Transient keymaps (`Escape' & `C-g' clean cancel)
 
 (defun etaf--transient-begin (bindings keep-pred on-exit on-cancel prompt)
   "Internal implementation of `etaf-transient-begin'."
@@ -1709,14 +1394,19 @@ occupy digits 1..9 inside the same active region."
                  (setq raw-exit nil)
                  (funcall fn)))
              (when (functionp on-exit)
-               (funcall on-exit)))))
+               (funcall on-exit))))
+         (cancel ()
+           (interactive)
+           (finish)
+           (when (functionp on-cancel)
+             (funcall on-cancel))))
       (cond
        ((keymapp bindings)
         (map-keymap
          (lambda (ev binding)
            (when (or (equal ev ?\C-g) (equal (vector ev) [?\C-g]))
              (signal 'etaf-runtime-error
-                     (list "Transient keymap cannot bind native C-g")))
+                     (list "Transient keymap cannot override C-g")))
            (when (or (eq ev 'escape) (equal (vector ev) [escape]))
              (setq has-escape t))
            (define-key map (vector ev) binding))
@@ -1729,7 +1419,7 @@ occupy digits 1..9 inside the same active region."
             (when (and (> (length ev) 0)
                        (equal (vector (aref ev 0)) [?\C-g]))
               (signal 'etaf-runtime-error
-                      (list "Transient keymap cannot bind native C-g")))
+                      (list "Transient keymap cannot override C-g")))
             (when (equal ev [escape])
               (setq has-escape t))
             (define-key map ev cmd))))
@@ -1737,12 +1427,8 @@ occupy digits 1..9 inside the same active region."
         (signal 'etaf-runtime-error
                 (list "Transient bindings must be a keymap or list" bindings))))
       (unless has-escape
-        (define-key map [escape]
-                    (lambda ()
-                      (interactive)
-                      (finish)
-                      (when (functionp on-cancel)
-                        (funcall on-cancel)))))
+        (define-key map [escape] #'cancel))
+      (define-key map [?\C-g] #'cancel)
       (when (stringp prompt)
         (message "%s" prompt))
       (setq raw-exit
@@ -1755,24 +1441,17 @@ occupy digits 1..9 inside the same active region."
 
 ;;;###autoload
 (cl-defun etaf-transient-begin (bindings &key keep-pred on-exit on-cancel prompt)
-  "Install a transient keymap obeying ETAF keyboard invariants.
-BINDINGS is a sparse keymap or an alist/list of `(KEY COMMAND)' pairs.
-Signals `etaf-runtime-error' if BINDINGS attempts to bind native `C-g'.
-Escape cancels through ON-CANCEL unless BINDINGS binds `[escape]' itself.
-KEEP-PRED is passed to `set-transient-map'; ON-EXIT runs at most once when
-the transient interaction finishes.  PROMPT, when a string, is shown via
-`message'.  Return a zero-argument exit function."
+  "Install a transient keymap with unified `Escape' and `C-g' cancellation.
+BINDINGS is a sparse keymap or list of `(KEY COMMAND)' pairs.  Signals
+`etaf-runtime-error' if BINDINGS attempts to override `C-g'.  Both `Escape'
+and `C-g' cancel cleanly via ON-CANCEL; ON-EXIT runs once when finished."
   (etaf--transient-begin bindings keep-pred on-exit on-cancel prompt))
 
 ;;;; Extension key layers & Runtime dismiss handler
 
 ;;;###autoload
 (defun etaf-runtime-set-key-layer (runtime key entries &optional label priority)
-  "Register or replace extension key layer KEY on mounted RUNTIME.
-KEY is a non-nil symbol.  ENTRIES is a list of `(KEY-DESC COMMAND [LABEL])'
-items; nil removes KEY.  Framework-reserved first events signal
-`etaf-runtime-error'.  LABEL names the source in keyboard help, and PRIORITY
-is an integer (default 50, lower wins).  Return the active key descriptions."
+  "Register or replace extension key layer KEY on mounted RUNTIME."
   (etaf--assert-not-rendering 'set-key-layer)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (unless (and (symbolp key) key)
@@ -1781,8 +1460,13 @@ is an integer (default 50, lower wins).  Return the active key descriptions."
     (signal 'etaf-runtime-error (list "Key layer entries must be a list" entries)))
   (when (and label (not (stringp label)))
     (signal 'etaf-runtime-error (list "Key layer label must be a string or nil" label)))
-  (let ((prio (or priority 50))
-        (reserved (etaf--keys-reserved-events)))
+  (let* ((prio (or priority 50))
+         (hlp-ev (and (stringp etaf-key-help-open)
+                      (not (string-empty-p etaf-key-help-open))
+                      (etaf--keys-event etaf-key-help-open)))
+         (reserved (append (etaf--keys-reserved-events)
+                           (when (and hlp-ev (> (length hlp-ev) 0))
+                             (list (vector (aref hlp-ev 0)))))))
     (unless (integerp prio)
       (signal 'etaf-runtime-error (list "Key layer priority must be an integer" prio)))
     (if (null entries)
@@ -1796,7 +1480,7 @@ is an integer (default 50, lower wins).  Return the active key descriptions."
             (normalized nil)
             (active nil))
         (dolist (item entries)
-          (unless (and (proper-list-p item) (>= (length item) 2) (<= (length item) 3))
+          (unless (and (proper-list-p item) (<= 2 (length item) 3))
             (signal 'etaf-runtime-error (list "Invalid key layer entry" item)))
           (let* ((raw-key (nth 0 item))
                  (cmd (nth 1 item))
@@ -1809,8 +1493,7 @@ is an integer (default 50, lower wins).  Return the active key descriptions."
               (signal 'etaf-runtime-error (list "Invalid key layer label" desc)))
             (let* ((event (etaf--keys-event raw-key))
                    (first-ev (and (> (length event) 0) (vector (aref event 0)))))
-              (when (or (= (length event) 0)
-                        (member first-ev reserved))
+              (when (or (= (length event) 0) (member first-ev reserved))
                 (signal 'etaf-runtime-error
                         (list "Extension key layer cannot bind reserved key"
                               (key-description event))))
@@ -1818,17 +1501,11 @@ is an integer (default 50, lower wins).  Return the active key descriptions."
         (let* ((others (assq-delete-all key (etaf-runtime-key-layers runtime)))
                (claimed (cl-loop for (_k . l) in others
                                  append (mapcar #'car (plist-get l :entries)))))
-          ;; Also avoid prefix conflicts with active Host keys in current chain.
-          (dolist (item (etaf--keys-entries runtime (etaf--keys-chain runtime)))
-            (when-let* ((eff (etaf--keys-resolve-entry-key runtime (cdr item))))
-              (push (etaf--keys-event eff) claimed)))
           (dolist (item (nreverse validated))
             (let ((event (nth 0 item))
                   (cmd (nth 1 item))
                   (desc (nth 2 item)))
-              (unless (cl-some (lambda (other)
-                                 (or (etaf--keys-prefix-p other event)
-                                     (etaf--keys-prefix-p event other)))
+              (unless (cl-some (lambda (other) (etaf--keys-overlap-p other event))
                                claimed)
                 (push event claimed)
                 (push (list event cmd desc) normalized)
@@ -1847,9 +1524,7 @@ is an integer (default 50, lower wins).  Return the active key descriptions."
 
 ;;;###autoload
 (defun etaf-runtime-set-dismiss-handler (runtime handler)
-  "Set RUNTIME's fallback Escape dismiss HANDLER (a zero-arg function or nil).
-Host `:on-dismiss' callbacks and local/modal scope boundaries still take
-precedence; native `C-g' is never bound."
+  "Set RUNTIME's fallback `Escape' / `C-g' dismiss HANDLER (or nil)."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (unless (or (null handler) (functionp handler))
     (signal 'etaf-runtime-error
@@ -1860,8 +1535,7 @@ precedence; native `C-g' is never bound."
 
 ;;;###autoload
 (defun etaf-runtime-clear-key-layer (runtime &optional key)
-  "Remove extension key layer KEY (or all when nil) from mounted RUNTIME.
-Return the number of layers removed."
+  "Remove extension key layer KEY (or all when nil) from mounted RUNTIME."
   (etaf--assert-not-rendering 'clear-key-layer)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (when (and key (not (symbolp key)))
@@ -1883,7 +1557,7 @@ Return the number of layers removed."
             1)
         0))))
 
-;;;; Keyboard drag & move/resize bindings
+;;;; Keyboard drag, slider step & directional movement
 
 ;;;###autoload
 (defun etaf-drag-step (runtime host-ref columns rows)
@@ -1913,7 +1587,7 @@ Return the number of layers removed."
     host-ref))
 
 (defun etaf--keys-current-step (columns rows)
-  "Drag the Host whose `:keys' entry is running by COLUMNS and ROWS."
+  "Drag the Host whose key callback is running by COLUMNS and ROWS."
   (let ((runtime (plist-get etaf--current-event :runtime))
         (ref (plist-get etaf--current-event :host-ref)))
     (unless (and runtime ref)
@@ -1921,7 +1595,7 @@ Return the number of layers removed."
     (etaf-drag-step runtime ref columns rows)))
 
 (defun etaf--keys-move-bindings (axis)
-  "Return the `:keys' moving a draggable Host along AXIS with M-arrows."
+  "Return bindings moving a draggable Host along AXIS with `M-arrows'."
   (let (keys)
     (when (memq axis '(nil x both))
       (push (list "M-<left>" (lambda () (etaf--keys-current-step -1 0)) "Move left") keys)
@@ -1932,24 +1606,36 @@ Return the number of layers removed."
     (nreverse keys)))
 
 (defun etaf--keys-resize-bindings (edges)
-  "Return the `:keys' resizing a Host with EDGES by M-S-arrows."
+  "Return bindings resizing a Host with EDGES via `M-S-arrows'."
   (let ((dx (cond ((memq 'right edges) 1) ((memq 'left edges) -1)))
         (dy (cond ((memq 'bottom edges) 1) ((memq 'top edges) -1)))
         keys)
     (when dx
       (push (list "M-S-<right>" (lambda () (etaf--keys-current-step dx 0)) "Wider") keys)
-      (push (list "M-S-<left>" (lambda () (etaf--keys-current-step (- dx) 0)) "Narrower")
-            keys))
+      (push (list "M-S-<left>" (lambda () (etaf--keys-current-step (- dx) 0)) "Narrower") keys))
     (when dy
       (push (list "M-S-<down>" (lambda () (etaf--keys-current-step 0 dy)) "Taller") keys)
-      (push (list "M-S-<up>" (lambda () (etaf--keys-current-step 0 (- dy))) "Shorter")
-            keys))
+      (push (list "M-S-<up>" (lambda () (etaf--keys-current-step 0 (- dy))) "Shorter") keys))
     (nreverse keys)))
 
-;;;; Region and direction navigation
+(defun etaf--keys-step-ref (runtime event)
+  "Return focused separator or slider Host ref that EVENT steps, or nil."
+  (when-let* ((step (cdr (assoc event etaf--keys-step-events)))
+              (node (ebox-focused-node (etaf-runtime-buffer runtime)))
+              (ref (etaf-runtime-node-host-ref runtime node))
+              (props (etaf--keys-props runtime ref)))
+    (let ((role (format "%s" (plist-get props :role)))
+          (orientation (format "%s" (plist-get props :aria-orientation))))
+      (and (member role '("separator" "slider"))
+           (functionp (plist-get props :on-drag))
+           (not (plist-get props :disabled))
+           (cond ((equal orientation "vertical") (/= (car step) 0))
+                 ((equal orientation "horizontal") (/= (cdr step) 0))
+                 (t t))
+           ref))))
 
 (defun etaf--direction-handler (runtime ref direction)
-  "Run the nearest enabled `:on-direction' from REF in RUNTIME's key scope."
+  "Run the nearest enabled `:on-direction' handler from REF in RUNTIME."
   (cl-loop for candidate in (etaf--keys-chain runtime ref)
            for props = (etaf--keys-props runtime candidate)
            for handler = (plist-get props :on-direction)
@@ -1961,44 +1647,9 @@ Return the number of layers removed."
                                             result))))
                     result)))
 
-(defun etaf--direction-step (runtime ref direction)
-  "Step a focused separator or slider REF in DIRECTION; return REF or nil."
-  (when ref
-    (let* ((event (car (rassoc direction etaf--keys-direction-events)))
-           (step (and event (cdr (assoc event etaf--keys-step-events)))))
-      (when (and step (eq (etaf--keys-step-ref runtime event) ref))
-        (etaf-drag-step runtime ref (car step) (cdr step))
-        ref))))
-
-(defun etaf--direction-move (runtime ref direction)
-  "Move focus from REF in DIRECTION, respecting `etaf-key-boundary-policy'."
-  (let* ((buffer (etaf-runtime-buffer runtime))
-         (regions (etaf--regions-in-scope runtime ref))
-         (region (etaf--regions-containing runtime regions ref))
-         (root (and region (etaf-runtime-host-node runtime (plist-get region :ref)))))
-    (if region
-        (if-let* ((node (and root (ebox-focus-direction direction buffer root))))
-            (etaf-runtime-node-host-ref runtime node)
-          (unless (eq etaf-key-boundary-policy 'hold)
-            (when-let* ((target (etaf--regions-neighbor runtime regions direction)))
-              (etaf--regions-focus runtime
-                                   (cl-find target regions
-                                            :key (lambda (item) (plist-get item :id)))))))
-      (if-let* ((node (ebox-focus-direction direction buffer
-                                              (etaf--keys-scope-root runtime ref))))
-          (etaf-runtime-node-host-ref runtime node)
-        (pcase direction
-          ('down (ebox-scroll-down 1))
-          ('up (ebox-scroll-up 1)))
-        nil))))
-
 ;;;###autoload
 (defun etaf-direction (direction &optional runtime)
-  "Move DIRECTION in mounted RUNTIME and return the focused Host reference.
-DIRECTION is `up', `down', `left' or `right'.  Order: nearest `:on-direction'
-handler (`handled'/`hold'/`release'); focused separator or slider step; focus
-movement inside the surrounding region, crossing into the adjacent region at
-its edge unless `etaf-key-boundary-policy' is `hold'."
+  "Move DIRECTION (`up', `down', `left' or `right') in mounted RUNTIME."
   (interactive
    (list (intern (completing-read "Direction: " '("up" "down" "left" "right")
                                   nil t nil nil "down"))))
@@ -2006,46 +1657,24 @@ its edge unless `etaf-key-boundary-policy' is `hold'."
   (unless (memq direction '(up down left right))
     (signal 'etaf-event-error (list (format "Unknown direction %S" direction))))
   (with-current-buffer (etaf-runtime-buffer runtime)
-    (let ((ref (car (etaf--keys-chain runtime (etaf-focused-host-ref runtime)))))
-      (if (memq (etaf--direction-handler runtime ref direction) '(handled hold))
-          (etaf-focused-host-ref runtime)
-        (or (etaf--direction-step runtime ref direction)
-            (etaf--direction-move runtime ref direction))))))
-
-;;;###autoload
-(defun etaf-set-direction-scheme (scheme &optional runtime)
-  "Select the direction SCHEME (`arrows' or `vim') and recompile keymaps.
-Under `strict' `etaf-key-vim-conflict-policy', signals `user-error' when a
-mounted Runtime conflicts with `h/j/k/l'; under `app-wins' (default),
-`fallback-arrows' or `vim-wins', switches cleanly without breaking apps.
-Return SCHEME."
-  (interactive
-   (list (intern (completing-read "Direction scheme: " '("arrows" "vim")
-                                  nil t nil nil (symbol-name etaf-direction-scheme)))))
-  (unless (memq scheme '(arrows vim))
-    (signal 'etaf-event-error (list (format "Unknown direction scheme %S" scheme))))
-  (when (and (eq scheme 'vim)
-             (eq etaf-key-vim-conflict-policy 'strict))
-    (let (conflicts)
-      (dolist (item (if runtime
-                        (list (etaf-runtime-require-mounted runtime))
-                      (let (runtimes)
-                        (maphash (lambda (_ item)
-                                   (when (etaf-runtime-mounted-p item)
-                                     (push item runtimes)))
-                                 etaf--runtimes)
-                        runtimes)))
-        (setq conflicts
-              (append conflicts
-                      (mapcar (lambda (c) (plist-get c :reason))
-                              (etaf--direction-vim-conflicts item)))))
-      (when conflicts
-        (user-error "Vim direction scheme conflicts: %s"
-                    (string-join conflicts "; ")))))
-  (setq etaf-direction-scheme scheme)
-  (etaf--keys-sync-all)
-  scheme)
+    (let* ((ref (car (etaf--keys-chain runtime (etaf-focused-host-ref runtime))))
+           (event (car (rassoc direction etaf--keys-direction-events)))
+           (step (and event (cdr (assoc event etaf--keys-step-events)))))
+      (cond
+       ((memq (etaf--direction-handler runtime ref direction) '(handled hold))
+        (etaf-focused-host-ref runtime))
+       ((and ref step (eq (etaf--keys-step-ref runtime event) ref))
+        (etaf-drag-step runtime ref (car step) (cdr step))
+        ref)
+       (t
+        (let ((buffer (etaf-runtime-buffer runtime))
+              (root (etaf--keys-scope-root runtime ref)))
+          (if-let* ((node (ebox-focus-direction direction buffer root)))
+              (etaf-runtime-node-host-ref runtime node)
+            (pcase direction
+              ('down (ebox-scroll-down 1))
+              ('up (ebox-scroll-up 1)))
+            nil)))))))
 
 (provide 'etaf-keys)
-
 ;;; etaf-keys.el ends here
