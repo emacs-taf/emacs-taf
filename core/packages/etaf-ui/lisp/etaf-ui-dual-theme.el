@@ -1055,20 +1055,16 @@ with `etaf-ui-register-app-theme'."
     value))
 
 (defun etaf-ui-dual-theme--on-app-register (id manifest)
-  "Hook function provisioning `<id>-theme' on `etaf-app-register'."
-  (let ((th (plist-get manifest :theme))
-        (title (plist-get manifest :title)))
-    (cond
-     ((and (listp th) th (keywordp (car th)))
-      (if (or (plist-member th :family) (plist-member th :appearance))
-          (etaf-ui-register-app-theme id :title title :default th)
-        (apply #'etaf-ui-register-app-theme id :title title th)))
-     ((symbolp th)
-      (if th
-          (etaf-ui-register-app-theme id :title title :default th)
-        (etaf-ui-register-app-theme id :title title)))
-     (t
-      (etaf-ui-register-app-theme id :title title)))))
+  "Hook function provisioning `<id>-theme' when MANIFEST declares `:theme'."
+  (when-let* ((th (plist-get manifest :theme)))
+    (let ((title (plist-get manifest :title)))
+      (cond
+       ((and (listp th) (keywordp (car th)))
+        (if (or (plist-member th :family) (plist-member th :appearance))
+            (etaf-ui-register-app-theme id :title title :default th)
+          (apply #'etaf-ui-register-app-theme id :title title th)))
+       ((symbolp th)
+        (etaf-ui-register-app-theme id :title title :default th))))))
 
 (add-hook 'etaf-app-register-functions #'etaf-ui-dual-theme--on-app-register)
 (when (fboundp 'etaf-app-list)
