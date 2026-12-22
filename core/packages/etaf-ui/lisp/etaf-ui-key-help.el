@@ -40,19 +40,24 @@
              (text :color accent :font-weight 'bold
                    (expr (concat title " · " source))))
            (expr
-            (mapcar
-             (lambda (entry)
-               (etaf-view
-                (flex :key (plist-get entry :key)
-                      :width 'stretch :flex-direction 'row :align-items 'center
-                      :justify-content 'space-between :column-gap '(ch 2)
-                  (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                    (text :color fg (expr (plist-get entry :label))))
-                  (box :class "etaf-kbd" :width 'max-content
-                       :padding '((lh 0) (ch 1)) :border-radius '(px 4)
-                       :background-color kbd-fill :color fg :border kbd-border
-                    (text (expr (plist-get entry :key)))))))
-             entries))))))))
+            (let ((idx -1))
+              (mapcar
+               (lambda (entry)
+                 (setq idx (1+ idx))
+                 (let ((row-key (format "%s#%d" (or (plist-get entry :key) "") idx))
+                       (lbl (plist-get entry :label))
+                       (kstr (plist-get entry :key)))
+                   (etaf-view
+                    (flex :key row-key
+                          :width 'stretch :flex-direction 'row :align-items 'center
+                          :justify-content 'space-between :column-gap '(ch 2)
+                      (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                        (text :color fg (expr lbl)))
+                      (box :class "etaf-kbd" :width 'max-content
+                           :padding '((lh 0) (ch 1)) :border-radius '(px 4)
+                           :background-color kbd-fill :color fg :border kbd-border
+                        (text (expr kstr)))))))
+               entries)))))))))
 
 (etaf-define-component etaf-ui--key-help-results (&key data query wide height content-ref)
   "Keep filtering separate from the live search field's editing span."

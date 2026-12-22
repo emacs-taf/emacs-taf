@@ -24,7 +24,7 @@
 
 (ert-deftest etaf-ui-drawer-composes-both-sides-and-restores-focus ()
   "Both modal drawer edges retain controlled values and restore their opener."
-  (dolist (side '(left right))
+  (dolist (side '(left right top bottom center))
     (with-temp-buffer
       (let ((open (etaf-ref nil)) (checked (etaf-ref nil)))
         (unwind-protect
@@ -36,6 +36,7 @@
                   (etaf-button :ref 'open :label "Inspect"
                                :on-press (lambda () (setf (etaf-value open) t)))
                   (etaf-drawer :open open :placement side :title "Inspector"
+                               :backdrop-brightness 0.88
                                :on-close (lambda () (setf (etaf-value open) nil))
                     (etaf-checkbox :bind checked :label "Reviewed")
                     (slot :name 'footer

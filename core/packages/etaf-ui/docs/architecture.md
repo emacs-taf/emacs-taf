@@ -37,7 +37,7 @@ State is controlled by the caller through refs and props, or kept in component l
 
 ## 3. Style and theme
 
-Every component reads its colors from Theme tokens.  Hover, selected and active fills are derived from the surface and text colors of the current palette; a component never carries a fixed light-only literal.  Text placed on a derived surface is mixed toward the readable extreme, and every derived state is at least as readable as its resting state.
+Every component reads its colors from Theme tokens.  Hover, selected and active fills are derived from the surface and text colors of the current palette; a component never carries a fixed light-only literal.  Text placed on a derived surface is mixed toward the readable extreme, and every derived state is at least as readable as its resting state.  All ETAF applications share `etaf-ui-dual-theme-palette` and `etaf-ui-dual-theme-ref`: `etaf-ui-theme-family` selects a paired Light/Dark family (18 built-in curated families covering general UI, editorial reading, and brand palettes, `native` Emacs-face sampling, or user-defined 3-seed families in `etaf-ui-custom-themes` / `etaf-ui-register-theme`), `etaf-ui-theme-appearance` (`auto`, `light`, `dark`) orthogonally selects the sub-palette, and every application registered via `etaf-app-register` or `etaf-ui-define-app-theme` automatically obtains a standardized `<app>-theme` user option (`inherit` global theme, pin any family or appearance, plus two-tier `:derive` domain token derivation and interactive `M-x etaf-ui-select-theme`).
 
 A selected or active control keeps its selected paint and does not add a hover fill.  Hover belongs to unselected targets only.  This is one rule shared by the catalog, not a per-component exception.
 

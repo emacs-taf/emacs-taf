@@ -90,7 +90,8 @@ WINDOW defaults to the selected window."
     (let ((runtime (etaf-ui--text-input-runtime field))
           (ref (etaf-ui--text-input-ref field)))
       (etaf-text-input-end 'blur)
-      (when (etaf-runtime-mounted-p runtime)
+      (when (and (etaf-runtime-mounted-p runtime)
+                 (etaf-ui--text-input-find runtime ref))
         (etaf-focus runtime ref)))))
 
 (defun etaf-ui-field--next ()
@@ -113,7 +114,8 @@ WINDOW defaults to the selected window."
     (let ((runtime (etaf-ui--text-input-runtime field))
           (ref (etaf-ui--text-input-ref field)))
       (etaf-text-input-end 'blur)
-      (when (etaf-runtime-mounted-p runtime)
+      (when (and (etaf-runtime-mounted-p runtime)
+                 (etaf-ui--text-input-find runtime ref))
         (etaf-focus runtime ref)
         (etaf-direction direction runtime)))))
 
@@ -250,7 +252,8 @@ editing meanwhile is left first, keeping its text."
           (etaf-ui--text-input-active field) t)
     (setq etaf-ui--active-text-input field)
     (with-current-buffer buffer
-      (setq etaf-ui--field-cursor (cons (local-variable-p 'cursor-type) cursor-type))
+      (unless etaf-ui--field-cursor
+        (setq etaf-ui--field-cursor (cons (local-variable-p 'cursor-type) cursor-type)))
       (setq-local cursor-type '(bar . 2))
       (add-hook 'post-command-hook #'etaf-ui--text-input-blur nil t)
       (add-hook 'window-selection-change-functions #'etaf-ui--text-input-blur nil t)
@@ -298,7 +301,10 @@ the session."
               (etaf-runtime-set-input-finisher runtime nil)
               (etaf-set-value (etaf-ui--text-input-focused field) nil))
             (cond
-             ((eq how 'blur))
+             ((eq how 'unmount))
+             ((eq how 'blur)
+              (when-let* ((callback (plist-get props :on-blur)))
+                (funcall callback text)))
              (how
               (when-let* ((callback (plist-get props :change-handler)))
                 (funcall callback (etaf-ui--text-input-snapshot field)))
@@ -325,7 +331,7 @@ any buffer."
     (&key (value etaf-ui--unsupplied) bind (on-change etaf-ui--unsupplied)
           (label "Text") (placeholder "") (rows 1) (width 'stretch)
           (variant 'outlined) disabled read-only (submit-on-return etaf-ui--unsupplied)
-          on-submit on-cancel on-focus completion-functions keys hide-label ref)
+          on-submit on-cancel on-focus on-blur completion-functions keys hide-label ref)
   "Edit text directly inside the application's layout.
 VALUE/ON-CHANGE or a writable BIND supplies the controlled string; ROWS sets
 the minimum visible lines (1 is a single-line input, more is a text area) and
@@ -367,7 +373,7 @@ in the application buffer."
                      "`outlined' or `plain'" 'etaf-text-input)
     (etaf-check-prop :width width
                      (or (symbolp width) (consp width)) "an Ebox length" 'etaf-text-input)
-    (dolist (callback (list on-submit on-cancel on-focus))
+    (dolist (callback (list on-submit on-cancel on-focus on-blur))
       (etaf-check-prop :callback callback (or (null callback) (functionp callback))
                        "a function or nil" 'etaf-text-input))
     (etaf-check-prop :completion-functions completion-functions
@@ -388,7 +394,7 @@ in the application buffer."
   (let ((sources (mapcar (lambda (name) (cons name (etaf-prop name)))
                          '(:value :bind :on-change :placeholder :rows :disabled
                            :read-only :submit-on-return :on-submit :on-cancel
-                           :on-focus :completion-functions :keys))))
+                           :on-focus :on-blur :completion-functions :keys))))
     (setf (etaf-ui--text-input-props-fn field)
           (lambda ()
             (let (props)
@@ -409,7 +415,7 @@ in the application buffer."
     (etaf-on-unmounted
      (lambda ()
        ;; Unmounting is not a submission: keep the user's text as the draft.
-       (when (etaf-ui--text-input-active field) (etaf-text-input-end 'blur))
+       (when (etaf-ui--text-input-active field) (etaf-text-input-end 'unmount))
        (let* ((runtime (etaf-ui--text-input-runtime field))
               (table (gethash runtime etaf-ui--text-inputs)))
          (when table

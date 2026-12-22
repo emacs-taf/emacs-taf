@@ -92,4 +92,100 @@
     (should-error (etaf-ui-host-theme-ref :transform 42)
                   :type 'wrong-type-argument)))
 
+(ert-deftest etaf-ui-dual-theme-exhaustive-builtin-and-custom-contract ()
+  "All 10 built-in Light/Dark families and 3-seed custom themes enforce WCAG AA."
+  (let ((orig-fam etaf-ui-theme-family)
+        (orig-app etaf-ui-theme-appearance)
+        (orig-cus (copy-tree etaf-ui-custom-themes)))
+    (unwind-protect
+        (progn
+          ;; 1. Exhaustively verify all 18 built-in families x (light, dark) = 36 palettes
+          (let ((fams (etaf-ui-theme-families)))
+            (dolist (id '(linear paper github catppuccin rose-pine
+                          everforest nord tokyo-night gruvbox solarized
+                          document bookshop amber bili ncm youtube
+                          cinema telegram))
+              (should (assq id fams))
+              (dolist (mode '(light dark))
+                (let* ((p (etaf-ui-dual-theme-palette :family id :appearance mode))
+                       (bg (plist-get p :bg))
+                       (sb (plist-get p :sidebar))
+                       (s1 (plist-get p :surface-1)))
+                  (should (eq (plist-get p :family) id))
+                  (should (eq (plist-get p :effective-mode) mode))
+                  (should-not (string-equal-ignore-case bg sb))
+                  (should-not (string-equal-ignore-case bg s1))
+                  (should (>= (etaf-ui-color-contrast (plist-get p :ink) bg) 10.0))
+                  (should (>= (etaf-ui-color-contrast (plist-get p :muted) bg) 5.2))
+                  (should (>= (etaf-ui-color-contrast (plist-get p :dim) bg) 4.5))
+                  (dolist (role '(:accent :ok :warning :danger :info :violet))
+                    (should (>= (etaf-ui-color-contrast (plist-get p role) bg) 4.5)))
+                  (should (>= (etaf-ui-color-contrast
+                               (plist-get p :accent-fg) (plist-get p :accent))
+                              4.5))))))
+          ;; 2. Automatic <app>-theme provisioning via `etaf-app-register' + two-tier `:derive'
+          (unwind-protect
+              (progn
+                (etaf-app-register 'etaf-test-auto-theme-app
+                                   :title "Auto Theme App"
+                                   :theme 'bili
+                                   :hosts '(buffer))
+                (should (custom-variable-p 'etaf-test-auto-theme-app-theme))
+                (should (eq (symbol-value 'etaf-test-auto-theme-app-theme) 'bili))
+                (etaf-ui-register-app-theme
+                 'etaf-test-auto-theme-app
+                 :derive (lambda (p)
+                           (list :custom-pill (plist-get p :accent-soft)
+                                 :gold (plist-get p :warn))))
+                (etaf-ui-dual-theme-set :family 'catppuccin :appearance 'dark)
+                ;; Defaults to its declared brand family (`bili') until set to `inherit'
+                (let ((p1 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
+                  (should (eq (plist-get p1 :family) 'bili))
+                  (should (equal (plist-get p1 :accent) "#FB7299"))
+                  (should (equal (plist-get p1 :custom-pill) "#341C28")))
+                ;; Switching `<app>-theme' to `inherit' immediately follows global `catppuccin'
+                (etaf-ui-set-app-theme 'etaf-test-auto-theme-app 'inherit)
+                (let ((p2 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
+                  (should (eq (plist-get p2 :family) 'catppuccin))
+                  (should (equal (plist-get p2 :bg) "#1E1E2E"))
+                  (should (equal (plist-get p2 :custom-pill) "#243252")))
+                ;; Explicit seed keys in a custom theme win over `:derive' fallbacks
+                (etaf-ui-register-theme
+                 'seed-priority-test
+                 :label "Seed Priority"
+                 :light '(:bg "#FAF9F5" :fg "#222222" :accent "#2255CC" :gold "#AA1122")
+                 :dark  '(:bg "#18191E" :fg "#ECEFF4" :accent "#77AAFF" :gold "#FFEE55"))
+                (etaf-ui-set-app-theme 'etaf-test-auto-theme-app 'seed-priority-test)
+                (let ((p3 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
+                  (should (equal (plist-get p3 :gold) "#FFEE55"))))
+            (ignore-errors (etaf-app-unregister 'etaf-test-auto-theme-app)))
+          ;; 2. User 3-seed custom theme auto-derives all 35+ roles & repaints reactively
+          (etaf-ui-register-theme
+           'monokai-zen
+           :label "Monokai Zen"
+           :light '(:bg "#FAF9F5" :fg "#272822" :accent "#C25200")
+           :dark  '(:bg "#22231E" :fg "#F8F8F2" :accent "#A6E22E"
+                    :sidebar "#191A16" :brand-tag "#FD971F"))
+          (should (plist-get (cdr (assq 'monokai-zen (etaf-ui-theme-families)))
+                             :custom-p))
+          (let ((tref (etaf-ui-dual-theme-ref)))
+            (etaf-ui-dual-theme-set :family 'monokai-zen :appearance 'dark)
+            (let ((p (etaf-ui-dual-theme-palette))
+                  (tok (etaf-value tref)))
+              (should (equal (plist-get p :bg) "#22231E"))
+              (should (equal (plist-get p :sidebar) "#191A16"))
+              (should (equal (plist-get p :brand-tag) "#FD971F"))
+              (should (equal (plist-get tok :ui-bg) "#22231E"))
+              (should (>= (etaf-ui-color-contrast (plist-get p :dim) "#22231E") 4.5)))
+            (etaf-ui-dual-theme-set :appearance 'light)
+            (let ((p (etaf-ui-dual-theme-palette))
+                  (tok (etaf-value tref)))
+              (should (equal (plist-get p :bg) "#FAF9F5"))
+              (should (equal (plist-get tok :ui-bg) "#FAF9F5"))
+              (should (>= (etaf-ui-color-contrast (plist-get p :dim) "#FAF9F5") 4.5))))
+          ;; Invalid hex color seed signals error cleanly
+          (should-error (etaf-ui-register-theme 'bad-seed :light '(:bg "not-a-color"))))
+      (customize-set-variable 'etaf-ui-custom-themes orig-cus)
+      (etaf-ui-dual-theme-set :family orig-fam :appearance orig-app))))
+
 ;;; etaf-ui-host-theme-tests.el ends here

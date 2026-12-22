@@ -128,27 +128,14 @@ consumed instead of wrapping or ringing."
                                            label)
                              :on-press (lambda () (funcall on-change key)))
                        (when tab-ref
-                         (list :ref tab-ref))
-                       (when numbered
-                         (list :number-item t)))
+                         (list :ref tab-ref)))
                       ;; A tab paints its own label: the box is the control
                       ;; the pointer and the keyboard address, and the text
                       ;; inside it is what the reader sees.
-                      (if numbered
-                          (list
-                           (etaf-node
-                            'row (list :item-gap '(ch 0)
-                                       :padding '((lh 0) (ch 1)))
-                            (list
-                             (etaf-node 'etaf-number-gutter
-                                        (list :ref tab-ref :width 2) nil)
-                             (if count
-                                 content
-                               (etaf-node 'text nil (list label))))))
-                        (if count
-                            (list content)
-                          (list (etaf-node 'text nil
-                                           (list (concat " " label " ")))))))))
+                      (if count
+                          (list content)
+                        (list (etaf-node 'text nil
+                                         (list (concat " " label " "))))))))
        items))))
 
 (etaf-define-component etaf-accordion

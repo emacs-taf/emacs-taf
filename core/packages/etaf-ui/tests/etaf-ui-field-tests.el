@@ -284,6 +284,38 @@ The buffer is selected so keyboard macros reach it."
     (should-not (etaf-text-input-active-p runtime))
     (should-not (etaf-runtime-input-finisher runtime))))
 
+(ert-deftest etaf-ui-text-input-on-blur-runs-on-escape-and-handles-unmount ()
+  "`:on-blur' runs on Escape blur and tolerates unmounting the input safely."
+  (let ((open (etaf-ref t))
+        (value (etaf-ref "草稿"))
+        (blurred nil)
+        (buffer (generate-new-buffer " *field-blur-test*")))
+    (unwind-protect
+        (progn
+          (etaf-mount buffer
+                      (lambda ()
+                        (etaf-view
+                         (box :width 'stretch
+                           (expr
+                            (when (etaf-value open)
+                              (etaf-view
+                               (etaf-text-input
+                                :bind value :ref 'inline-ed
+                                :on-blur (lambda (text)
+                                           (setq blurred text)
+                                           (etaf-set-value open nil)))))))))
+                      '(:viewport-width 400 :viewport-height 6))
+          (switch-to-buffer buffer)
+          (let ((runtime (etaf-runtime-for-buffer buffer)))
+            (etaf-text-input-begin runtime 'inline-ed)
+            (should (etaf-text-input-active-p runtime))
+            (etaf-ui-field-test--type (kbd "<escape>"))
+            (should (equal blurred "草稿"))
+            (should-not (etaf-value open))
+            (should-not (etaf-text-input-active-p runtime))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
+      (kill-buffer buffer))))
+
 (provide 'etaf-ui-field-tests)
 (ert-deftest etaf-ui-search-field-edits-clears-and-keeps-editing ()
   "A search field edits its query live and its clear control empties it."

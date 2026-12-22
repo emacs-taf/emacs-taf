@@ -100,6 +100,84 @@
 ;; `:transform' (function of `(palette tokens)' returning the final Theme
 ;; plist) and `:name', updating automatically on Emacs theme switches.
 ;;
+;; Variable: etaf-ui-theme-family
+;; Default paired Light/Dark dual-theme family symbol across ETAF applications
+;; (`paper' Warm Paper / Espresso by default; 18 built-in families: `paper',
+;; `linear', `github', `catppuccin', `rose-pine', `everforest', `nord',
+;; `tokyo-night', `gruvbox', `solarized', `document', `bookshop', `amber',
+;; `bili', `ncm', `youtube', `cinema', `telegram', plus `native' for raw Emacs
+;; faces and user-registered symbols in `etaf-ui-custom-themes').
+;;
+;; Variable: etaf-ui-theme-appearance
+;; Light/dark appearance policy (`auto' by default, matching the active host
+;; surface or Emacs frame light/dark background; `light' or `dark' pins it).
+;;
+;; Variable: etaf-ui-custom-themes
+;; Declarative alist of user-defined (or overridden) paired Light/Dark theme
+;; families `(SYMBOL :label STR :light (:bg ... :fg ... :accent ...) :dark (...))'.
+;; Only `:bg', `:fg' and `:accent' are required per mode; all 35+ semantic
+;; surface, ink, border, status, jewel and heatmap roles are derived with WCAG
+;; AA contrast guarantees.
+;;
+;; Function: etaf-ui-theme-families ()
+;;;###autoload (autoload 'etaf-ui-theme-families "etaf-ui" nil nil)
+;; Return the ordered alist of available dual-theme families (18 built-in
+;; Light/Dark pairs, user `etaf-ui-custom-themes', and `native') with display
+;; metadata `(:label :light-label :dark-label :custom-p)'.
+;;
+;; Function: etaf-ui-register-theme (family &rest spec)
+;;;###autoload (autoload 'etaf-ui-register-theme "etaf-ui" nil nil)
+;; Register or update a paired Light/Dark theme FAMILY with plist SPEC
+;; (`:label', `:light', `:dark'), validate color seeds, and repaint live views.
+;;
+;; Function: etaf-ui-dual-theme-set (&rest args)
+;;;###autoload (autoload 'etaf-ui-dual-theme-set "etaf-ui" nil nil)
+;; Update `:family' (`etaf-ui-theme-family') and/or `:appearance'
+;; (`etaf-ui-theme-appearance') in one reactive batch and return `(FAMILY . APPEARANCE)'.
+;;
+;; Function: etaf-ui-register-app-theme (app &rest props)
+;;;###autoload (autoload 'etaf-ui-register-app-theme "etaf-ui" nil nil)
+;; Provision or update unified per-application `<app>-theme' configuration for
+;; APP (`:default', `:group', `:title', `:derive', `:variable'), hooked
+;; automatically to `etaf-app-register-functions'.  Returns `<app>-theme'.
+;;
+;; Macro: etaf-ui-define-app-theme (app &rest props)
+;;;###autoload (autoload 'etaf-ui-define-app-theme "etaf-ui" nil nil 'macro)
+;; Declare compile-time `(defvar <app>-theme)' and register APP's unified
+;; per-application theme option and `:derive' hook via `etaf-ui-register-app-theme'.
+;;
+;; Function: etaf-ui-app-theme-variable (app)
+;;;###autoload (autoload 'etaf-ui-app-theme-variable "etaf-ui" nil nil)
+;; Return the Custom theme variable symbol for APP, provisioning it if needed.
+;;
+;; Function: etaf-ui-app-theme-spec (app &optional override)
+;;;###autoload (autoload 'etaf-ui-app-theme-spec "etaf-ui" nil nil)
+;; Resolve `(FAMILY . APPEARANCE)' for APP from its `<app>-theme' user option,
+;; optional runtime OVERRIDE, and global `etaf-ui-theme-family' / appearance.
+;;
+;; Function: etaf-ui-set-app-theme (app value)
+;;;###autoload (autoload 'etaf-ui-set-app-theme "etaf-ui" nil nil)
+;; Update APP's `<app>-theme' option to VALUE (`inherit', family symbol,
+;; `auto'/`light'/`dark'/`sepia', or `(:family ... :appearance ...)') reactively.
+;;
+;; Function: etaf-ui-select-theme (&optional app)
+;;;###autoload (autoload 'etaf-ui-select-theme "etaf-ui" nil t)
+;; Interactively switch global `etaf-ui-theme-family' / appearance or the
+;; current application's `<app>-theme' (detected automatically via `etaf-app-id').
+;;
+;; Function: etaf-ui-dual-theme-palette (&rest options)
+;;;###autoload (autoload 'etaf-ui-dual-theme-palette "etaf-ui" nil nil)
+;; Return the complete 35+ role semantic palette plist for `:app' or explicit
+;; `:family' / `:appearance', merging two-tier `:derive' domain tokens with
+;; explicit seed precedence and reactive host/frame appearance tracking.
+;;
+;; Function: etaf-ui-dual-theme-ref (&rest options)
+;;;###autoload (autoload 'etaf-ui-dual-theme-ref "etaf-ui" nil nil)
+;; Return a reactive `etaf-computed' holding catalog Theme tokens from
+;; `etaf-ui-dual-theme-palette', accepting `:app', `:derive', `:family-ref',
+;; `:appearance-ref', `:family', `:appearance', `:frame', `:overrides',
+;; `:transform' and `:name'.
+;;
 ;; Function: etaf-ui-cue-state (&optional runtime)
 ;;;###autoload (autoload 'etaf-ui-cue-state "etaf-ui" nil nil)
 ;; Return the live reactive dynamic key-cue snapshot for mounted RUNTIME, or nil.
@@ -596,7 +674,7 @@
 ;; Return the text input currently editing in RUNTIME, or nil. RUNTIME defaults
 ;; to the active field's Runtime, so the query works from any buffer.
 ;;
-;; Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus completion-functions keys hide-label ref)
+;; Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus on-blur completion-functions keys hide-label ref)
 ;; Parameters:
 ;; :value — String/nil or ref/computed; default nil (empty), unless :bind supplies it.
 ;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
@@ -609,6 +687,7 @@
 ;; :submit-on-return — Optional flag; omitted means t for one row, nil otherwise; explicit nil inserts newlines.
 ;; :on-submit, :on-cancel — Optional functions (text); default nil. Submitted or abandoned session text; cancel restores the activation value.
 ;; :on-focus — Optional function (); default nil. Runs once when editing starts.
+;; :on-blur — Optional function (text); default nil. Runs when editing leaves via blur (Escape, TAB, click outside or buffer switch), not on unmount.
 ;; :completion-functions — Optional list of CAPF functions (); default nil. Used by native completion.
 ;; :keys — Optional list of (KEY COMMAND [LABEL]); default nil. Field-local keys must not bind framework-reserved events.
 ;; :ref — Optional Host reference; nil uses an instance-local field reference.
@@ -1140,19 +1219,22 @@
 ;; The application root must reserve a canvas height for floating content.
 ;; Ebox owns clipping, flipping, occlusion and layout. No child frame is created.
 ;;
-;; Component: etaf-dialog (&key open title width height compact close-label on-close backdrop keys on-direction animated)
+;; Component: etaf-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller owns visibility and form state.
-;; :title — String; default "Dialog". Header caption.
+;; :title — String/nil; default "Dialog". Header caption; nil omits the header bar.
+;; :placement — Optional center/right/left/top/bottom; default nil (`etaf-ui-modal-placement').
 ;; :width — Host length; default (ch 48). Panel width.
 ;; :height — Optional (lh positive-integer); default nil (content height). Fixed rows include header/body/footer and are bounded by the window.
 ;; :compact — Boolean; default nil. Remove body vertical padding.
 ;; :close-label — String/nil; default "Close". Nil omits the default footer action, not Escape or header dismissal.
 ;; :on-close — Required function (), even while closed. Caller updates :open.
 ;; :backdrop — Optional flag; default t. Dim/block the background; nil leaves outside-click policy to the caller.
-;; :keys — Optional scoped ETAF key declarations; default nil. Entries (key callback label) follow the Host :keys contract.
+;; :backdrop-brightness — Optional number 0..1; default nil (`etaf-ui-modal-backdrop-brightness').
+;; :keys — Optional legacy scoped ETAF key declarations; default nil. Entries (key callback label) follow the Host :keys contract.
+;; :keymap — Optional static Emacs keymap or keymap symbol scoped to the open modal surface; default nil.
 ;; :on-direction — Optional function (direction); default nil. Return handled/release according to the Host direction contract.
-;; :animated — Optional flag; default t. Smoothly dim the modal backdrop on open via the shared animation clock.
+;; :animated — Optional flag; default `'inherit' (`etaf-ui-modal-backdrop-animated', default nil). Smoothly dim the modal backdrop on open when non-nil.
 ;;
 ;; Show a controlled modal panel using the same floating surface as Popover.
 ;; TITLE defaults to Dialog and WIDTH to (ch 48).  HEIGHT optionally fixes the
@@ -1700,19 +1782,40 @@
 ;; Compose a keyboard and mouse accessible context action trigger from the
 ;; DropdownMenu contract.
 ;;
-;; Component: etaf-drawer (&key open title placement width modal on-close)
+;; Component: etaf-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller owns visibility.
 ;; :title — String/nil; default "Drawer". Optional panel heading.
-;; :placement — left/right; default right. Side of the root canvas.
-;; :width — Host length; default (ch 42). Clamped to the root width.
+;; :placement — right/left/top/bottom/center; default right. Edge or center of the root canvas.
+;; :width — Optional Host length; default (ch 42) on left/right, (% 100) on top/bottom, (ch 48) on center.
+;; :height — Optional (lh positive-integer); default nil (full height on left/right, content height on top/bottom/center).
+;; :compact — Boolean; default nil. Remove body vertical padding.
+;; :close-label — String/nil; default nil. Optional secondary close button in the footer.
 ;; :modal — Boolean; default t. Block the background while open.
+;; :backdrop-brightness — Optional number 0..1; default nil (`etaf-ui-modal-backdrop-brightness').
+;; :keys — Optional legacy scoped ETAF key declarations; default nil.
+;; :keymap — Optional static Emacs keymap or keymap symbol scoped to the open drawer surface; default nil.
+;; :on-direction — Optional function (direction); default nil.
+;; :animated — Optional flag; default `'inherit' (`etaf-ui-modal-backdrop-animated', default nil).
 ;; :on-close — Required function (), even while closed. Caller updates :open.
 ;;
-;; Show a controlled left or right side surface with default and footer slots.
-;; PLACEMENT defaults to right, WIDTH to (ch 42), and MODAL to t. Width is
-;; constrained to the root canvas. OPEN accepts a value/ref/computed; ON-CLOSE
-;; must be a function. Focus, dismissal, return and disposal follow Dialog.
+;; Show a controlled edge (`right', `left', `top', `bottom') or `center' surface
+;; with default and footer slots.  OPEN accepts a value/ref/computed; ON-CLOSE
+;; must be a function.  Focus, dismissal, return and disposal follow Dialog.
+;;
+;; Variable: etaf-ui-modal-backdrop-brightness
+;; Default brightness factor (0.0 to 1.0, default 0.86) applied to the modal
+;; backdrop scrim behind `etaf-dialog' and `etaf-drawer'.  Values below 1.0
+;; gently dim the painted background while keeping underlying cards and text
+;; legible; 1.0 preserves full brightness while still blocking click-through.
+;;
+;; Variable: etaf-ui-modal-placement
+;; Default placement symbol (`center', `right', `left', `top' or `bottom';
+;; default `center') used by `etaf-dialog' when `:placement' is omitted.
+;;
+;; Variable: etaf-ui-modal-backdrop-animated
+;; When non-nil, fade modal backdrop brightness in over multiple timer ticks;
+;; default nil applies `etaf-ui-modal-backdrop-brightness' in one pass on open.
 ;;
 ;; Variable: etaf-ui-modal-host-function
 ;; Optional child-frame modal host callback, default nil.  When non-nil and
@@ -2041,6 +2144,7 @@ Native-compiled entries live in `eln-cache', so their location says
 nothing about where the package directory is.")
 
 (require 'etaf-ui-host-theme)
+(require 'etaf-ui-dual-theme)
 (require 'etaf-ui-cues)
 (require 'etaf-ui-basic)
 (require 'etaf-ui-drop)
