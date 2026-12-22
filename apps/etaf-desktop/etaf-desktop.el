@@ -2,8 +2,8 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.1.15
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.25") (etaf-ui "0.3.21"))
+;; Version: 0.1.16
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.26") (etaf-ui "0.3.22"))
 ;; Keywords: ui, desktop, tools
 ;; URL: https://github.com/emacs-taf/etaf-desktop
 

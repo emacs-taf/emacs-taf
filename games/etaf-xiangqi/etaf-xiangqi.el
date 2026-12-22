@@ -2,8 +2,8 @@
 ;;; etaf-xiangqi.el --- Chinese chess (Xiangqi), a standalone GameKit application
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
-;; Version: 0.1.14
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-gamekit "0.2.7") (etaf-ui "0.3.20"))
+;; Version: 0.1.15
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.26") (etaf-gamekit "0.2.7") (etaf-ui "0.3.22"))
 ;;; Commentary:
 ;; Chu He presents OpenSpiel's xiangqi rules on a native ETAF board with both
 ;; palettes and a computer opponent. Graphical displays use vector

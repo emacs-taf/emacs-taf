@@ -2,8 +2,8 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
-;; Version: 0.3.22
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.25") (etaf-media "0.1.6") (etaf-ui "0.3.21") (etaf-doc "0.1.2"))
+;; Version: 0.3.23
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.26") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-doc "0.1.4"))
 ;; Keywords: hypermedia, docs
 ;; URL: https://github.com/emacs-taf/etaf-md
 
