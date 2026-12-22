@@ -172,13 +172,19 @@ class ElispRulesTests(unittest.TestCase):
             p = Path(td) / "bad.el"
             p.write_text(
                 ";;; -*- lexical-binding: t; -*-\n"
-                "(defun v () (etaf-view (box :on-press #'ignore \"Go\")))\n",
+                "(defun v () (etaf-view (box :role 'checkbox :on-press #'ignore \"Go\")))\n",
                 encoding="utf-8",
             )
             self.assertEqual(1, len(A11Y.check_file(p)))
             p.write_text(
                 ";;; -*- lexical-binding: t; -*-\n"
-                "(defun v () (etaf-view (box :on-press #'ignore :tab-index 0 \"Go\")))\n",
+                "(defun v () (etaf-view (box :role 'checkbox :on-press #'ignore :tab-index 0 \"Go\")))\n",
+                encoding="utf-8",
+            )
+            self.assertEqual([], A11Y.check_file(p))
+            p.write_text(
+                ";;; -*- lexical-binding: t; -*-\n"
+                "(defun v () (etaf-view (box :on-press #'ignore \"Go\")))\n",
                 encoding="utf-8",
             )
             self.assertEqual([], A11Y.check_file(p))

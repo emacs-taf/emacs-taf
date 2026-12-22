@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -20,10 +21,18 @@ class ProjectReposTests(unittest.TestCase):
         self.assertNotIn("egfx-browser", ids)
         self.assertIn("etaf-md", ids)
         self.assertIn("etaf-xiangqi", ids)
+        self.assertIn("etaf-agenda", ids)
+        self.assertIn("zettel", ids)
         self.assertNotIn("ecss", ids)
         self.assertNotIn("etaf-manual", ids)
         self.assertNotIn("etaf-web", ids)
-        self.assertEqual(len(ids), 18)
+        ws = json.loads((ROOT / "workspace.json").read_text(encoding="utf-8"))
+        standalone = {
+            name
+            for name, meta in ws["packages"].items()
+            if meta.get("status") != "incubating" and meta.get("repo")
+        }
+        self.assertEqual(ids, {"etaf"} | standalone)
 
     def test_select_explicit_targets_rejects_unknown(self):
         with self.assertRaises(ValueError):
