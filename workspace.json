@@ -281,6 +281,13 @@
       "repo": "emacs-taf/maillist",
       "url": "https://github.com/emacs-taf/maillist.git"
     },
+    "tabella": {
+      "path": "apps/tabella",
+      "role": "application",
+      "status": "incubating",
+      "branch": "main",
+      "url": "https://github.com/emacs-taf/emacs-taf.git"
+    },
     "zettel": {
       "path": "apps/zettel",
       "role": "application",
