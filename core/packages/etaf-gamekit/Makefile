@@ -3,7 +3,7 @@
 EMACS ?= emacs
 GAMEKIT_CACHE ?= $(if $(XDG_CACHE_HOME),$(XDG_CACHE_HOME),$(HOME)/.cache)/emacs-taf/game-engines
 EGFX_DIR ?= $(firstword $(wildcard ../../../../emacs-gfx/packages/egfx ../egfx))
-LOAD_PATH = -L . -L lisp $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf-ui -L ../etaf-shell -L ../etaf-anim -L ../etaf-data -L ../etaf -L ../ebox -L ../etaf-text-metrics -L ../ecss
+LOAD_PATH = -L . -L lisp $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf-ui -L ../etaf-shell -L ../etaf-anim -L ../etaf-data -L ../etaf -L ../ebox -L ../ecss
 SOURCES = lisp/etaf-gamekit-session.el lisp/etaf-gamekit-backends.el lisp/etaf-gamekit-engines.el lisp/etaf-gamekit-game.el lisp/etaf-gamekit-frame.el lisp/etaf-gamekit-view.el lisp/etaf-gamekit-egfx.el lisp/etaf-playing-card.el etaf-gamekit.el benchmarks/performance-scenarios.el tests/etaf-gamekit-tests.el tests/etaf-gamekit-playing-card-tests.el
 
 .PHONY: compile test check clean structure-check setup-hooks acceptance api-check engine engine-check tool-test engine-all engine-boardgame-io engine-openspiel

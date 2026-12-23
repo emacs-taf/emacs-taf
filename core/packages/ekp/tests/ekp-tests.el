@@ -191,6 +191,94 @@ DP represents break-specific replacement widths."
         (should-not (string-match-p "\\`[。、,;:」』)》!?]" line))
         (should-not (string-match-p "[「『(《]\\'" line))))))
 
+(ert-deftest ekp-test-ideographic-zero-not-kinsoku ()
+  "U+3007 ideographic number zero and Suzhou numerals are not punctuation.
+In \"二〇二六年\" and \"二零〇年\", `〇' may begin a line, receives normal
+inter-CJK glue rather than punctuation attachment, and never protrudes."
+  (ekp-clear-caches)
+  (let* ((plan (ekp-layout-plan "二〇二六年" 4))
+         (lines (ekp-layout-plan-lines plan))
+         (line-texts (mapcar (lambda (line)
+                               (substring "二〇二六年"
+                                          (ekp-layout-line-source-start line)
+                                          (ekp-layout-line-source-end line)))
+                             (append lines nil))))
+    (should (equal line-texts '("二〇" "二六" "年"))))
+  ;; 〇 at exact line-start boundary (width 4 = 2 CJK chars): must allow break
+  ;; before 〇 instead of pulling 零 onto line 2 like punctuation 。 would.
+  (let* ((plan (ekp-layout-plan "二零〇年" 4))
+         (lines (ekp-layout-plan-lines plan))
+         (line-texts (mapcar (lambda (line)
+                               (substring "二零〇年"
+                                          (ekp-layout-line-source-start line)
+                                          (ekp-layout-line-source-end line)))
+                             (append lines nil))))
+    (should (equal line-texts '("二零" "〇年"))))
+  ;; Suzhou numeral U+3021 is also Nl (number), not punctuation.
+  (let* ((plan (ekp-layout-plan "二零〡年" 4))
+         (lines (ekp-layout-plan-lines plan))
+         (line-texts (mapcar (lambda (line)
+                               (substring "二零〡年"
+                                          (ekp-layout-line-source-start line)
+                                          (ekp-layout-line-source-end line)))
+                             (append lines nil))))
+    (should (equal line-texts '("二零" "〡年"))))
+  ;; Protrusion must never hang 〇 past the measure.
+  (let ((ekp-protrusion t))
+    (dolist (line (split-string (ekp-pixel-justify "二〇二六年二〇二六年" 10) "\n"))
+      (should (<= (string-pixel-width line) 10)))))
+
+(ert-deftest ekp-test-emoji-grapheme-clusters-atomic ()
+  "Emoji skin-tone and ZWJ sequences stay atomic and never split mid-cluster."
+  (ekp-clear-caches)
+  (let* ((thumbs (string #x1F44D #x1F3FD))
+         (family (string #x1F468 #x200D #x1F469 #x200D #x1F467))
+         (cjk-thumbs (concat "甲乙" thumbs "丙丁" thumbs "戊己"))
+         (mix-thumbs (concat "hello " thumbs " world " thumbs " end"))
+         (cjk-family (concat "甲乙" family "丙丁" family "戊己"))
+         (mix-family (concat "hello " family " world " family " end")))
+    (dolist (w '(6 8 10 12 16 20))
+      (dolist (text (list cjk-thumbs mix-thumbs))
+        (let* ((plan (ekp-layout-plan text w))
+               (parts (mapcar (lambda (line)
+                                (substring text
+                                           (ekp-layout-line-source-start line)
+                                           (ekp-layout-line-source-end line)))
+                              (append (ekp-layout-plan-lines plan) nil))))
+          (should (= 2 (cl-loop for p in parts
+                                sum (let ((pos 0) (cnt 0))
+                                      (while (setq pos (string-search thumbs p pos))
+                                        (setq cnt (1+ cnt)
+                                              pos (+ pos (length thumbs))))
+                                      cnt))))))
+      (dolist (text (list cjk-family mix-family))
+        (let* ((plan (ekp-layout-plan text w))
+               (parts (mapcar (lambda (line)
+                                (substring text
+                                           (ekp-layout-line-source-start line)
+                                           (ekp-layout-line-source-end line)))
+                              (append (ekp-layout-plan-lines plan) nil))))
+          (should (= 2 (cl-loop for p in parts
+                                sum (let ((pos 0) (cnt 0))
+                                      (while (setq pos (string-search family p pos))
+                                        (setq cnt (1+ cnt)
+                                              pos (+ pos (length family))))
+                                      cnt)))))))))
+
+(ert-deftest ekp-test-box-width-cache-isolates-display-context ()
+  "Display-context changes never reuse stale cached box pixel widths."
+  (ekp-clear-caches)
+  (let ((plan-default (ekp-layout-plan "a b" 4)))
+    (should (= 1 (length (ekp-layout-plan-lines plan-default)))))
+  ;; Without calling `ekp-clear-caches', a display table widening `a' to 5 cells
+  ;; must invalidate the box-width cache key and wrap `"a b"' across 2 lines.
+  (with-temp-buffer
+    (let ((dt (make-display-table)))
+      (aset dt ?a [?x ?x ?x ?x ?x])
+      (setq-local buffer-display-table dt)
+      (let ((plan-wide (ekp-layout-plan "a b" 4)))
+        (should (= 2 (length (ekp-layout-plan-lines plan-wide))))))))
+
 ;;;; Configurable break policy contracts
 
 (ert-deftest ekp-test-break-policy-public-defaults ()

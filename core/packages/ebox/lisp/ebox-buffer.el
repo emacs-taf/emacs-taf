@@ -7,14 +7,14 @@
 ;; Manages retained-tree mounts in Emacs buffers: display-local ownership,
 ;; canvas and fringe background synchronization, style/layout/paint flush
 ;; orchestration using `ebox--layout-ctx', observer reporting, one-shot
-;; rendering, viewport measurement via `etaf-text-metrics', and refit.
+;; rendering, viewport measurement via `ebox-text-metrics', and refit.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
 (require 'face-remap)
-(require 'etaf-text-metrics)
+(require 'ebox-text-metrics)
 (require 'ebox-measure)
 (require 'ebox-node)
 (require 'ebox-node-style)
@@ -487,7 +487,7 @@ are measured under the current buffer's faces, so its text scale applies."
 (defun ebox-viewport-window-width (window)
   "Return the pixel width WINDOW offers to a mounted tree, or nil when dead."
   (when (window-live-p window)
-    (etaf-text-metrics-window-usable-width window)))
+    (ebox--tm-window-usable-width window)))
 
 (defun ebox--display-window (buffer)
   "Return the window whose size defines BUFFER's viewport."

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fail, LOGIN_HINT } from './runtime.mjs';
+import { loginProfileDir } from './store.mjs';
 
 const HOME = os.homedir();
 const ALLOWED_DOMAINS = ['youtube.com', 'google.com'];
@@ -131,7 +132,7 @@ export function readFirefoxCookies({ profile = '' } = {}) {
   const cookieMeta = {};
   const now = Math.floor(Date.now() / 1000);
   for (const row of rows) {
-    if (!row.name || cookies[row.name] !== undefined) continue;
+    if (!row.name || !isAllowedHost(row.host) || cookies[row.name] !== undefined) continue;
     const expires = Number(row.expiry) || 0;
     if (expires > 0 && expires < now) continue;
     const domain = row.host.startsWith('.') ? row.host : `.${row.host}`;
@@ -142,24 +143,25 @@ export function readFirefoxCookies({ profile = '' } = {}) {
 }
 
 const MAC_CHROMIUM_BROWSERS = [
-  { id: 'chrome', label: 'Chrome', dir: path.join(HOME, 'Library/Application Support/Google/Chrome'), keychain: { service: 'Chrome Safe Storage', account: 'Chrome' } },
-  { id: 'edge', label: 'Edge', dir: path.join(HOME, 'Library/Application Support/Microsoft Edge'), keychain: { service: 'Microsoft Edge Safe Storage', account: 'Microsoft Edge' } },
-  { id: 'brave', label: 'Brave', dir: path.join(HOME, 'Library/Application Support/BraveSoftware/Brave-Browser'), keychain: { service: 'Brave Safe Storage', account: 'Brave' } },
-  { id: 'cdp', label: 'Chrome-CDP-Automation', dir: path.join(HOME, 'Library/Application Support/Chrome-CDP-Automation'), keychain: { service: 'Chrome Safe Storage', account: 'Chrome' } },
+  { id: 'chrome', label: 'Chrome', dir: () => path.join(HOME, 'Library/Application Support/Google/Chrome'), keychain: { service: 'Chrome Safe Storage', account: 'Chrome' } },
+  { id: 'edge', label: 'Edge', dir: () => path.join(HOME, 'Library/Application Support/Microsoft Edge'), keychain: { service: 'Microsoft Edge Safe Storage', account: 'Microsoft Edge' } },
+  { id: 'brave', label: 'Brave', dir: () => path.join(HOME, 'Library/Application Support/BraveSoftware/Brave-Browser'), keychain: { service: 'Brave Safe Storage', account: 'Brave' } },
+  { id: 'cdp', label: 'Chromium-CDP', dir: () => process.env.ETAF_CHROME_CDP_DIR || loginProfileDir(), keychain: { service: 'Chrome Safe Storage', account: 'Chrome' } },
 ];
 
 function chromiumProfiles(browserId) {
   const item = MAC_CHROMIUM_BROWSERS.find(x => x.id === browserId);
-  if (!item || !fs.existsSync(item.dir)) return [];
+  const dir = item ? item.dir() : '';
+  if (!item || !dir || !fs.existsSync(dir)) return [];
   let names = [];
   try {
-    const state = JSON.parse(fs.readFileSync(path.join(item.dir, 'Local State'), 'utf8'));
+    const state = JSON.parse(fs.readFileSync(path.join(dir, 'Local State'), 'utf8'));
     names = Object.keys(state?.profile?.info_cache ?? {});
   } catch {}
   if (!names.length) names = ['Default', 'Profile 1', 'Profile 2', 'Profile 3'];
   const out = [];
   for (const name of names) {
-    const dbPath = ['Network/Cookies', 'Cookies'].map(rel => path.join(item.dir, name, rel)).find(p => fs.existsSync(p));
+    const dbPath = ['Network/Cookies', 'Cookies'].map(rel => path.join(dir, name, rel)).find(p => fs.existsSync(p));
     if (dbPath) out.push({ item, profile: name, dbPath });
   }
   return out;
@@ -218,7 +220,7 @@ export function readChromiumCookies({ browser = 'chrome', profile = '' } = {}) {
   const cookieMeta = {};
   const failed = [];
   for (const row of rows) {
-    if (!row.name || cookies[row.name] !== undefined) continue;
+    if (!row.name || !isAllowedHost(row.host_key) || cookies[row.name] !== undefined) continue;
     let value = row.value || '';
     if (!value && row.enc) {
       try { value = decryptMacChromiumCookie(Buffer.from(row.enc, 'hex'), key); }

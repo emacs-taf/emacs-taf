@@ -23,13 +23,6 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
-    "etaf-text-metrics": {
-      "path": "core/packages/etaf-text-metrics",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
     "ekp": {
       "path": "core/packages/ekp",
       "role": "framework",
@@ -121,13 +114,6 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
-    "etaf-export": {
-      "path": "core/packages/etaf-export",
-      "role": "extension",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
     "etaf-ext": {
       "path": "core/packages/etaf-ext",
       "role": "framework",
@@ -138,13 +124,6 @@
     "etaf-gamekit": {
       "path": "core/packages/etaf-gamekit",
       "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
-    "etaf-highlight": {
-      "path": "core/packages/etaf-highlight",
-      "role": "extension",
       "projection": "etaf",
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"

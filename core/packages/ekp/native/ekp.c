@@ -38,17 +38,31 @@ static inline int32_t clamp32(intmax_t v)
     return (int32_t)v;
 }
 
+static inline bool ekp_has_exit(emacs_env *env)
+{
+    return env->non_local_exit_check(env) != emacs_funcall_exit_return;
+}
+
 static bool lisp_predicate(emacs_env *env, const char *name, emacs_value value)
 {
+    if (ekp_has_exit(env))
+        return false;
+    emacs_value fn = env->intern(env, name);
+    if (ekp_has_exit(env))
+        return false;
     emacs_value result = env->funcall(
-        env, env->intern(env, name), 1, (emacs_value[]){value});
+        env, fn, 1, (emacs_value[]){value});
+    if (ekp_has_exit(env))
+        return false;
     return env->is_not_nil(env, result);
 }
 
 static bool i32_value_p(emacs_env *env, emacs_value value)
 {
+    if (ekp_has_exit(env))
+        return false;
     intmax_t integer = env->extract_integer(env, value);
-    if (env->non_local_exit_check(env) != emacs_funcall_exit_return) {
+    if (ekp_has_exit(env)) {
         env->non_local_exit_clear(env);
         return false;
     }
@@ -57,26 +71,46 @@ static bool i32_value_p(emacs_env *env, emacs_value value)
 
 static bool finite_number_p(emacs_env *env, emacs_value value)
 {
-    if (lisp_predicate(env, "floatp", value))
-        return isfinite(env->extract_float(env, value));
+    if (lisp_predicate(env, "floatp", value)) {
+        double d = env->extract_float(env, value);
+        if (ekp_has_exit(env)) {
+            env->non_local_exit_clear(env);
+            return false;
+        }
+        return isfinite(d);
+    }
     return i32_value_p(env, value);
 }
 
 static emacs_value signal_invalid_input(emacs_env *env, const char *message)
 {
-    emacs_value text = env->make_string(env, message, strlen(message));
+    if (ekp_has_exit(env))
+        return NULL;
+    emacs_value text = env->make_string(env, message, (ptrdiff_t)strlen(message));
+    if (ekp_has_exit(env))
+        return NULL;
+    emacs_value Qlist = env->intern(env, "list");
+    if (ekp_has_exit(env))
+        return NULL;
     emacs_value data = env->funcall(
-        env, env->intern(env, "list"), 1, (emacs_value[]){text});
-    env->non_local_exit_signal(
-        env, env->intern(env, "ekp-c-invalid-input"), data);
-    return env->intern(env, "nil");
+        env, Qlist, 1, (emacs_value[]){text});
+    if (ekp_has_exit(env))
+        return NULL;
+    emacs_value Qsym = env->intern(env, "ekp-c-invalid-input");
+    if (ekp_has_exit(env))
+        return NULL;
+    env->non_local_exit_signal(env, Qsym, data);
+    return NULL;
 }
 
 static bool i32_vector_p(emacs_env *env, emacs_value vector)
 {
     ptrdiff_t length = env->vec_size(env, vector);
+    if (ekp_has_exit(env))
+        return false;
     for (ptrdiff_t i = 0; i < length; i++) {
-        if (!i32_value_p(env, env->vec_get(env, vector, i)))
+        emacs_value elem = env->vec_get(env, vector, i);
+        if (ekp_has_exit(env) || !i32_value_p(env, elem))
             return false;
     }
     return true;
@@ -98,11 +132,18 @@ static bool strictly_increasing_positions_p(emacs_env *env, emacs_value vector,
                                              int32_t minimum, int32_t maximum)
 {
     ptrdiff_t length = env->vec_size(env, vector);
+    if (ekp_has_exit(env))
+        return false;
     int32_t previous = minimum - 1;
 
     for (ptrdiff_t i = 0; i < length; i++) {
-        int32_t position = clamp32(env->extract_integer(
-            env, env->vec_get(env, vector, i)));
+        emacs_value elem = env->vec_get(env, vector, i);
+        if (ekp_has_exit(env))
+            return false;
+        intmax_t raw = env->extract_integer(env, elem);
+        if (ekp_has_exit(env))
+            return false;
+        int32_t position = clamp32(raw);
         if (position < minimum || position > maximum || position <= previous)
             return false;
         previous = position;
@@ -174,9 +215,19 @@ static emacs_value Fekp_c_init(emacs_env *env, ptrdiff_t nargs,
 
     if (ekp_init() != 0) {
         emacs_value signal = env->intern(env, "error");
+        if (ekp_has_exit(env))
+            return NULL;
         emacs_value msg = env->make_string(env, "Failed to initialize ekp-c", 26);
-        env->non_local_exit_signal(env, signal, msg);
-        return env->intern(env, "nil");
+        if (ekp_has_exit(env))
+            return NULL;
+        emacs_value Qlist = env->intern(env, "list");
+        if (ekp_has_exit(env))
+            return NULL;
+        emacs_value err_data = env->funcall(env, Qlist, 1, &msg);
+        if (ekp_has_exit(env))
+            return NULL;
+        env->non_local_exit_signal(env, signal, err_data);
+        return NULL;
     }
 
     return env->intern(env, "t");
@@ -339,6 +390,36 @@ static void free_extracted_paragraph(ekp_extracted_para_t *p)
     memset(p, 0, sizeof(*p));
 }
 
+static inline int32_t ekp_vec_get_i32(emacs_env *env, emacs_value vec,
+                                      ptrdiff_t idx, bool *ok)
+{
+    if (!*ok)
+        return 0;
+    emacs_value elem = env->vec_get(env, vec, idx);
+    if (ekp_has_exit(env)) {
+        *ok = false;
+        return 0;
+    }
+    intmax_t v = env->extract_integer(env, elem);
+    if (ekp_has_exit(env)) {
+        *ok = false;
+        return 0;
+    }
+    return clamp32(v);
+}
+
+static inline int32_t ekp_extract_i32(emacs_env *env, emacs_value val, bool *ok)
+{
+    if (!*ok)
+        return 0;
+    intmax_t v = env->extract_integer(env, val);
+    if (ekp_has_exit(env)) {
+        *ok = false;
+        return 0;
+    }
+    return clamp32(v);
+}
+
 /*
  * Helper to extract paragraph data from Elisp vectors.
  */
@@ -347,19 +428,20 @@ static bool extract_paragraph_data(emacs_env *env, emacs_value *args,
 {
     memset(out, 0, sizeof(*out));
     ptrdiff_t prefix_len = env->vec_size(env, args[0]);
-    if (prefix_len <= 1)
+    if (ekp_has_exit(env) || prefix_len <= 1 ||
+        (size_t)prefix_len > SIZE_MAX / sizeof(int32_t))
         return false;
 
     out->n = (size_t)(prefix_len - 1);
-    out->ideal_prefix = malloc(prefix_len * sizeof(int32_t));
-    out->min_prefix = malloc(prefix_len * sizeof(int32_t));
-    out->max_prefix = malloc(prefix_len * sizeof(int32_t));
+    out->ideal_prefix = malloc((size_t)prefix_len * sizeof(int32_t));
+    out->min_prefix = malloc((size_t)prefix_len * sizeof(int32_t));
+    out->max_prefix = malloc((size_t)prefix_len * sizeof(int32_t));
     out->glue_ideals = malloc(out->n * sizeof(int32_t));
     out->glue_shrinks = malloc(out->n * sizeof(int32_t));
     out->glue_stretches = malloc(out->n * sizeof(int32_t));
-    out->lead_spaces = malloc(prefix_len * sizeof(int32_t));
-    out->trail_spaces = malloc(prefix_len * sizeof(int32_t));
-    out->tail_pro = malloc(prefix_len * sizeof(int32_t));
+    out->lead_spaces = malloc((size_t)prefix_len * sizeof(int32_t));
+    out->trail_spaces = malloc((size_t)prefix_len * sizeof(int32_t));
+    out->tail_pro = malloc((size_t)prefix_len * sizeof(int32_t));
 
     if (!out->ideal_prefix || !out->min_prefix || !out->max_prefix ||
         !out->glue_ideals || !out->glue_shrinks || !out->glue_stretches ||
@@ -368,49 +450,76 @@ static bool extract_paragraph_data(emacs_env *env, emacs_value *args,
         return false;
     }
 
-    for (ptrdiff_t i = 0; i < prefix_len; i++) {
-        out->ideal_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[0], i)));
-        out->min_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[1], i)));
-        out->max_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[2], i)));
-        out->lead_spaces[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[9], i)));
-        out->trail_spaces[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[10], i)));
-        out->tail_pro[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[12], i)));
+    bool ok = true;
+    for (ptrdiff_t i = 0; i < prefix_len && ok; i++) {
+        out->ideal_prefix[i] = ekp_vec_get_i32(env, args[0], i, &ok);
+        out->min_prefix[i] = ekp_vec_get_i32(env, args[1], i, &ok);
+        out->max_prefix[i] = ekp_vec_get_i32(env, args[2], i, &ok);
+        out->lead_spaces[i] = ekp_vec_get_i32(env, args[9], i, &ok);
+        out->trail_spaces[i] = ekp_vec_get_i32(env, args[10], i, &ok);
+        out->tail_pro[i] = ekp_vec_get_i32(env, args[12], i, &ok);
+    }
+    if (!ok) {
+        free_extracted_paragraph(out);
+        return false;
     }
 
-    for (size_t i = 0; i < out->n; i++) {
-        out->glue_ideals[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[3], i)));
-        out->glue_shrinks[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[4], i)));
-        out->glue_stretches[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[5], i)));
+    for (size_t i = 0; i < out->n && ok; i++) {
+        out->glue_ideals[i] = ekp_vec_get_i32(env, args[3], (ptrdiff_t)i, &ok);
+        out->glue_shrinks[i] = ekp_vec_get_i32(env, args[4], (ptrdiff_t)i, &ok);
+        out->glue_stretches[i] = ekp_vec_get_i32(env, args[5], (ptrdiff_t)i, &ok);
+    }
+    if (!ok) {
+        free_extracted_paragraph(out);
+        return false;
     }
 
     out->hyph_count = env->vec_size(env, args[6]);
+    if (ekp_has_exit(env) || out->hyph_count < 0 ||
+        (size_t)out->hyph_count > SIZE_MAX / sizeof(int32_t)) {
+        free_extracted_paragraph(out);
+        return false;
+    }
     if (out->hyph_count > 0) {
-        out->hyph_pos = malloc(out->hyph_count * sizeof(int32_t));
-        if (out->hyph_pos) {
-            for (ptrdiff_t i = 0; i < out->hyph_count; i++)
-                out->hyph_pos[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[6], i)));
+        out->hyph_pos = malloc((size_t)out->hyph_count * sizeof(int32_t));
+        if (!out->hyph_pos) {
+            free_extracted_paragraph(out);
+            return false;
+        }
+        for (ptrdiff_t i = 0; i < out->hyph_count && ok; i++)
+            out->hyph_pos[i] = ekp_vec_get_i32(env, args[6], i, &ok);
+        if (!ok) {
+            free_extracted_paragraph(out);
+            return false;
         }
     }
 
     out->forb_count = env->vec_size(env, args[11]);
+    if (ekp_has_exit(env) || out->forb_count < 0 ||
+        (size_t)out->forb_count > SIZE_MAX / sizeof(int32_t)) {
+        free_extracted_paragraph(out);
+        return false;
+    }
     if (out->forb_count > 0) {
-        out->forb_pos = malloc(out->forb_count * sizeof(int32_t));
-        if (out->forb_pos) {
-            for (ptrdiff_t i = 0; i < out->forb_count; i++)
-                out->forb_pos[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[11], i)));
+        out->forb_pos = malloc((size_t)out->forb_count * sizeof(int32_t));
+        if (!out->forb_pos) {
+            free_extracted_paragraph(out);
+            return false;
+        }
+        for (ptrdiff_t i = 0; i < out->forb_count && ok; i++)
+            out->forb_pos[i] = ekp_vec_get_i32(env, args[11], i, &ok);
+        if (!ok) {
+            free_extracted_paragraph(out);
+            return false;
         }
     }
 
-    out->hyph_width = clamp32(env->extract_integer(env, args[7]));
-    out->line_width = clamp32(env->extract_integer(env, args[8]));
-    out->hyphen_protrude = clamp32(env->extract_integer(env, args[13]));
-    out->first_line_width = clamp32(env->extract_integer(env, args[14]));
+    out->hyph_width = ekp_extract_i32(env, args[7], &ok);
+    out->line_width = ekp_extract_i32(env, args[8], &ok);
+    out->hyphen_protrude = ekp_extract_i32(env, args[13], &ok);
+    out->first_line_width = ekp_extract_i32(env, args[14], &ok);
 
-    /* One consolidated gate: any partial allocation or pending Lisp signal
-     * fails the whole call so the Elisp engine remains the exact fallback. */
-    if ((out->hyph_count > 0 && !out->hyph_pos) ||
-        (out->forb_count > 0 && !out->forb_pos) ||
-        env->non_local_exit_check(env) != emacs_funcall_exit_return) {
+    if (!ok || ekp_has_exit(env)) {
         free_extracted_paragraph(out);
         return false;
     }
@@ -422,20 +531,41 @@ static emacs_value build_break_result(emacs_env *env, emacs_value cons_sym,
                                       ekp_result_t *r)
 {
     if (!r)
-        return env->intern(env, "nil");
+        return ekp_has_exit(env) ? NULL : env->intern(env, "nil");
+
+    if (ekp_has_exit(env)) {
+        ekp_result_destroy(r);
+        return NULL;
+    }
 
     emacs_value breaks_list = env->intern(env, "nil");
+    if (ekp_has_exit(env)) {
+        ekp_result_destroy(r);
+        return NULL;
+    }
     for (size_t i = r->break_count; i > 0; i--) {
         emacs_value brk = env->make_integer(env, r->breaks[i - 1]);
+        if (ekp_has_exit(env)) {
+            ekp_result_destroy(r);
+            return NULL;
+        }
         emacs_value args2[2] = {brk, breaks_list};
         breaks_list = env->funcall(env, cons_sym, 2, args2);
+        if (ekp_has_exit(env)) {
+            ekp_result_destroy(r);
+            return NULL;
+        }
     }
 
     emacs_value cost = env->make_float(env, r->total_cost);
+    if (ekp_has_exit(env)) {
+        ekp_result_destroy(r);
+        return NULL;
+    }
     emacs_value args2[2] = {breaks_list, cost};
     emacs_value pair = env->funcall(env, cons_sym, 2, args2);
     ekp_result_destroy(r);
-    return pair;
+    return ekp_has_exit(env) ? NULL : pair;
 }
 
 /*
@@ -457,12 +587,14 @@ static emacs_value Fekp_c_break_with_arrays(emacs_env *env, ptrdiff_t nargs,
         return env->intern(env, "nil");
 
     const char *validation_error = validate_paragraph(env, args);
+    if (ekp_has_exit(env))
+        return NULL;
     if (validation_error)
         return signal_invalid_input(env, validation_error);
 
     ekp_extracted_para_t para;
     if (!extract_paragraph_data(env, args, &para))
-        return env->intern(env, "nil");
+        return ekp_has_exit(env) ? NULL : env->intern(env, "nil");
 
     ekp_result_t *result = ekp_break_with_prefixes(
         para.ideal_prefix, para.min_prefix, para.max_prefix,
@@ -475,7 +607,12 @@ static emacs_value Fekp_c_break_with_arrays(emacs_env *env, ptrdiff_t nargs,
         para.tail_pro, para.hyphen_protrude, para.first_line_width);
 
     free_extracted_paragraph(&para);
-    return build_break_result(env, env->intern(env, "cons"), result);
+    emacs_value cons_sym = env->intern(env, "cons");
+    if (ekp_has_exit(env)) {
+        ekp_result_destroy(result);
+        return NULL;
+    }
+    return build_break_result(env, cons_sym, result);
 }
 
 /*
@@ -494,10 +631,13 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
         return env->intern(env, "nil");
 
     if (!lisp_predicate(env, "vectorp", args[0]))
-        return signal_invalid_input(
-            env, "EKP C batch input must be a vector");
+        return ekp_has_exit(env)
+            ? NULL
+            : signal_invalid_input(env, "EKP C batch input must be a vector");
 
     ptrdiff_t para_count = env->vec_size(env, args[0]);
+    if (ekp_has_exit(env))
+        return NULL;
     if (para_count <= 0)
         return env->intern(env, "nil");
 
@@ -505,21 +645,35 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
      * paragraph, so malformed input cannot leave a partial batch. */
     for (ptrdiff_t p = 0; p < para_count; p++) {
         emacs_value para_vec = env->vec_get(env, args[0], p);
-        if (!lisp_predicate(env, "vectorp", para_vec) ||
-            env->vec_size(env, para_vec) != 15)
+        if (ekp_has_exit(env))
+            return NULL;
+        if (!lisp_predicate(env, "vectorp", para_vec))
+            return ekp_has_exit(env)
+                ? NULL
+                : signal_invalid_input(
+                    env, "Each EKP C batch paragraph must contain 15 fields");
+        ptrdiff_t field_count = env->vec_size(env, para_vec);
+        if (ekp_has_exit(env))
+            return NULL;
+        if (field_count != 15)
             return signal_invalid_input(
                 env, "Each EKP C batch paragraph must contain 15 fields");
 
         emacs_value para_args[15];
-        for (int i = 0; i < 15; i++)
+        for (int i = 0; i < 15; i++) {
             para_args[i] = env->vec_get(env, para_vec, i);
+            if (ekp_has_exit(env))
+                return NULL;
+        }
         const char *validation_error = validate_paragraph(env, para_args);
+        if (ekp_has_exit(env))
+            return NULL;
         if (validation_error)
             return signal_invalid_input(env, validation_error);
     }
 
-    ekp_batch_input_t *inputs = calloc(para_count, sizeof(ekp_batch_input_t));
-    ekp_extracted_para_t *extracted = calloc(para_count, sizeof(ekp_extracted_para_t));
+    ekp_batch_input_t *inputs = calloc((size_t)para_count, sizeof(ekp_batch_input_t));
+    ekp_extracted_para_t *extracted = calloc((size_t)para_count, sizeof(ekp_extracted_para_t));
     if (!inputs || !extracted) {
         free(inputs);
         free(extracted);
@@ -529,15 +683,19 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
     for (ptrdiff_t p = 0; p < para_count; p++) {
         emacs_value para_vec = env->vec_get(env, args[0], p);
         emacs_value para_args[15];
-        for (int i = 0; i < 15; i++)
+        bool vec_ok = !ekp_has_exit(env);
+        for (int i = 0; i < 15 && vec_ok; i++) {
             para_args[i] = env->vec_get(env, para_vec, i);
+            if (ekp_has_exit(env))
+                vec_ok = false;
+        }
 
-        if (!extract_paragraph_data(env, para_args, &extracted[p])) {
+        if (!vec_ok || !extract_paragraph_data(env, para_args, &extracted[p])) {
             for (ptrdiff_t j = 0; j < p; j++)
                 free_extracted_paragraph(&extracted[j]);
             free(inputs);
             free(extracted);
-            return env->intern(env, "nil");
+            return ekp_has_exit(env) ? NULL : env->intern(env, "nil");
         }
 
         inputs[p].ideal_prefix = extracted[p].ideal_prefix;
@@ -572,18 +730,33 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
     if (!results)
         return env->intern(env, "nil");
 
-    emacs_value result_vec = env->funcall(
-        env, env->intern(env, "make-vector"), 2,
-        (emacs_value[]){env->make_integer(env, para_count),
-                        env->intern(env, "nil")});
-    emacs_value cons_sym = env->intern(env, "cons");
+    emacs_value make_vec_sym = env->intern(env, "make-vector");
+    emacs_value count_val = ekp_has_exit(env) ? NULL : env->make_integer(env, para_count);
+    emacs_value nil_val = ekp_has_exit(env) ? NULL : env->intern(env, "nil");
+    emacs_value result_vec = ekp_has_exit(env)
+        ? NULL
+        : env->funcall(env, make_vec_sym, 2, (emacs_value[]){count_val, nil_val});
+    emacs_value cons_sym = ekp_has_exit(env) ? NULL : env->intern(env, "cons");
+    if (ekp_has_exit(env)) {
+        for (ptrdiff_t p = 0; p < para_count; p++)
+            ekp_result_destroy(results[p]);
+        free(results);
+        return NULL;
+    }
 
-    for (ptrdiff_t p = 0; p < para_count; p++)
-        env->vec_set(env, result_vec, p,
-                     build_break_result(env, cons_sym, results[p]));
+    for (ptrdiff_t p = 0; p < para_count; p++) {
+        if (ekp_has_exit(env)) {
+            ekp_result_destroy(results[p]);
+            continue;
+        }
+        emacs_value entry = build_break_result(env, cons_sym, results[p]);
+        if (ekp_has_exit(env))
+            continue;
+        env->vec_set(env, result_vec, p, entry);
+    }
 
     free(results);
-    return result_vec;
+    return ekp_has_exit(env) ? NULL : result_vec;
 }
 
 /*
@@ -594,10 +767,19 @@ static void defun(emacs_env *env, const char *name,
                   emacs_value (*func)(emacs_env *, ptrdiff_t, emacs_value *, void *),
                   const char *doc)
 {
+    if (ekp_has_exit(env))
+        return;
     emacs_value fn = env->make_function(env, min_arity, max_arity, func, doc, NULL);
+    if (ekp_has_exit(env))
+        return;
     emacs_value sym = env->intern(env, name);
+    if (ekp_has_exit(env))
+        return;
+    emacs_value fset_sym = env->intern(env, "fset");
+    if (ekp_has_exit(env))
+        return;
     emacs_value args[2] = {sym, fn};
-    env->funcall(env, env->intern(env, "fset"), 2, args);
+    env->funcall(env, fset_sym, 2, args);
 }
 
 /*
@@ -677,8 +859,15 @@ This is the high-performance API for multi-paragraph processing.\n\n\
 (fn PARAGRAPHS)");
 
     /* Provide feature */
+    if (ekp_has_exit(env))
+        return 1;
+    emacs_value provide_sym = env->intern(env, "provide");
+    if (ekp_has_exit(env))
+        return 1;
     emacs_value provide_args[1] = {env->intern(env, "ekp-c")};
-    env->funcall(env, env->intern(env, "provide"), 1, provide_args);
+    if (ekp_has_exit(env))
+        return 1;
+    env->funcall(env, provide_sym, 1, provide_args);
 
-    return 0;
+    return ekp_has_exit(env) ? 1 : 0;
 }

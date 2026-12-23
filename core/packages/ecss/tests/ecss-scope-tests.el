@@ -242,5 +242,131 @@
                         (ecss-compute-style schemas root :scopes scopes)
                         'test/color)))))))
 
+(ert-deftest ecss-scope-distributes-anchoring-inside-is-and-where ()
+  "Branches inside `:is()' and `:where()' anchor independently in scopes."
+  (let* ((schemas (ecss-schema-set-compose
+                   (ecss-schema-package-create
+                    'test '((:id test/color :initial "default"
+                             :validator stringp :impacts (paint))
+                            (:id test/tag :initial "none"
+                             :validator stringp :impacts (paint))))))
+         (outside (ecss-subject-create :type "div" :classes '("a" "b" "x" "y")))
+         (root-a (ecss-subject-create :parent outside :type "div"
+                                      :classes '("a")))
+         (root-b (ecss-subject-create :parent outside :type "div"
+                                      :classes '("b" "x")))
+         (root-y (ecss-subject-create :parent outside :type "div"
+                                      :classes '("y")))
+         (child-a (ecss-subject-create :parent root-a :type "div"
+                                       :classes '("a")))
+         (child-b (ecss-subject-create :parent root-a :type "div"
+                                       :classes '("b")))
+         (child-x (ecss-subject-create :parent root-y :type "div"
+                                       :classes '("x")))
+         (child-y (ecss-subject-create :parent root-y :type "div"
+                                       :classes '("y")))
+         (child-c-from-a (ecss-subject-create :parent root-a :classes '("c")))
+         (child-c-from-b (ecss-subject-create :parent root-b :classes '("c")))
+         (grandchild-c (ecss-subject-create :parent child-b :classes '("c")))
+         (is-sheet (ecss-stylesheet-create))
+         (where-sheet (ecss-stylesheet-create))
+         (compound-sheet (ecss-stylesheet-create))
+         (combinator-sheet (ecss-stylesheet-create)))
+    (ecss-stylesheet-add-rule is-sheet schemas ":is(&.a, .b)"
+                              '(test/color "hit"))
+    (let ((scope-a (list (ecss-scope-create root-a is-sheet)))
+          (scope-b (list (ecss-scope-create root-b is-sheet))))
+      ;; Matches scope-root.a and descendant .b.
+      (should (equal "hit"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root-a :scopes scope-a)
+                      'test/color)))
+      (should (equal "hit"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-b :scopes scope-a)
+                      'test/color)))
+      ;; Never matches scope-root.b, descendant .a, or external .b.
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root-b :scopes scope-b)
+                      'test/color)))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-a :scopes scope-a)
+                      'test/color)))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas outside :scopes scope-a)
+                      'test/color))))
+    ;; `:where(.x, &.y)' distributes the same way and preserves zero specificity.
+    (ecss-stylesheet-add-rule where-sheet schemas ":where(.x, &.y)"
+                              '(test/color "where-hit"))
+    (let ((scope-y (list (ecss-scope-create root-y where-sheet)))
+          (scope-b (list (ecss-scope-create root-b where-sheet))))
+      (should (equal "where-hit"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root-y :scopes scope-y)
+                      'test/color)))
+      (should (equal "where-hit"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-x :scopes scope-y)
+                      'test/color)))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root-b :scopes scope-b)
+                      'test/color)))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-y :scopes scope-y)
+                      'test/color)))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas outside :scopes scope-y)
+                      'test/color))))
+    ;; Compound `div:is(&.a, .b)' and root-anchored `&:is(.a, .b)' both work.
+    (ecss-stylesheet-add-rule compound-sheet schemas "div:is(&.a, .b)"
+                              '(test/color "compound"))
+    (ecss-stylesheet-add-rule compound-sheet schemas "&:is(.a, .b)"
+                              '(test/tag "root-only"))
+    (let ((scope-a (list (ecss-scope-create root-a compound-sheet)))
+          (scope-b (list (ecss-scope-create root-b compound-sheet))))
+      (should (equal "compound"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root-a :scopes scope-a)
+                      'test/color)))
+      (should (equal "compound"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-b :scopes scope-a)
+                      'test/color)))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root-b :scopes scope-b)
+                      'test/color)))
+      (should (equal "root-only"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root-b :scopes scope-b)
+                      'test/tag)))
+      (should (equal "none"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-b :scopes scope-a)
+                      'test/tag))))
+    ;; Combinator `:is(&.a, .b) > .c' does not let scope-root.b satisfy `.b'.
+    (ecss-stylesheet-add-rule combinator-sheet schemas ":is(&.a, .b) > .c"
+                              '(test/color "comb"))
+    (let ((scope-a (list (ecss-scope-create root-a combinator-sheet)))
+          (scope-b (list (ecss-scope-create root-b combinator-sheet))))
+      (should (equal "comb"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-c-from-a :scopes scope-a)
+                      'test/color)))
+      (should (equal "comb"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas grandchild-c :scopes scope-a)
+                      'test/color)))
+      (should (equal "default"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child-c-from-b :scopes scope-b)
+                      'test/color))))))
+
 (provide 'ecss-scope-tests)
 ;;; ecss-scope-tests.el ends here

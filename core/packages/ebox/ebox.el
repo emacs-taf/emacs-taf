@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ebox contributors
 ;; Version: 3.1.20
-;; Package-Requires: ((emacs "29.1") (ecss "0.1.5") (etaf-text-metrics "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (ecss "0.1.5"))
 ;; Keywords: ui, graphics, convenience
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -847,6 +847,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
+(require 'ebox-text-metrics)
 (require 'ebox-size)
 (require 'ebox-style-schema)
 (require 'ebox-style)

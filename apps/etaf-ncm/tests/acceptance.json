@@ -9,7 +9,6 @@
     "../etaf-shell",
     "../etaf-ui",
     "../ebox",
-    "../etaf-text-metrics",
     "../ecss",
     "../etaf-db"
   ],

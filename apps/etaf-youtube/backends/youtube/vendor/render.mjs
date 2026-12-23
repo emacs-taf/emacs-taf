@@ -1,10 +1,5 @@
-// 输出与错误契约的唯一实现：首行结论 + 稳定 k=v（或 --json 等价 JSON），错误按封闭错误码。
-// 原先是 telegram / apple-apps / demo-publish / x-social 各一份同源副本，已提取到这里；
-// 各技能目录下的 lib/render.mjs 只是薄包装（负责自己的 source 默认值），调用方不用改。
-//
-// 退出码约定：2 = 用法错（调用方看 help 就能修），3 = 执行失败。
-// 注意：apple-apps 的错误模型不同（每个错误码一个退出码，见它的 osascript.mjs），
-// 所以它保留自己那份；这里的 EXIT 是其余技能的共同约定。
+// Shared output and error renderer: single-line conclusion + key=value (or --json)
+// with closed error codes and stable exit codes (2 = usage, 3 = runtime failure).
 import process from 'node:process';
 
 export const EXIT = { usage: 2, fail: 3 };

@@ -31,7 +31,6 @@
 (declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
 (declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
 (declare-function etaf-posframe-live-p "etaf-posframe" (panel))
-(declare-function etaf-ext-manage-popup "etaf-ext-ui" (&optional target-runtime))
 
 (defconst etaf-ext--dispatch-layer-key 'etaf-ext--dispatch
   "Key-layer owner symbol used for `etaf-ext-key-prefix' on mounted Runtimes.")
@@ -832,7 +831,8 @@ or `P' to toggle Pure Mode."
                          (interactive)
                          (cl-incf etaf-ext--dispatch-gen)
                          (etaf-ext--dispatch-hide)
-                         (etaf-ext-manage-popup rt)))
+                         (when (functionp etaf-ext--open-manager-popup-fn)
+                           (funcall etaf-ext--open-manager-popup-fn rt))))
             (pure-fn (lambda ()
                        (interactive)
                        (cl-incf etaf-ext--dispatch-gen)
@@ -882,6 +882,9 @@ or `P' to toggle Pure Mode."
       (nreverse items))))
 
 (add-hook 'etaf-palette-providers #'etaf-ext--palette-provider)
+
+(setq etaf-ext--sync-keys-fn #'etaf-ext--sync-keys-on-runtime
+      etaf-ext--clear-dispatch-keys-fn #'etaf-ext--clear-dispatch-key-layer)
 
 (provide 'etaf-ext-keys)
 ;;; etaf-ext-keys.el ends here

@@ -7,10 +7,6 @@
     "entry": "ecss",
     "url": "https://github.com/emacs-taf/etaf.git"
   },
-  "etaf-text-metrics": {
-    "entry": "etaf-text-metrics",
-    "url": "https://github.com/emacs-taf/etaf.git"
-  },
   "ekp": {
     "entry": "ekp",
     "url": "https://github.com/emacs-taf/etaf.git"
@@ -53,10 +49,6 @@
   },
   "etaf-gamekit": {
     "entry": "etaf-gamekit",
-    "url": "https://github.com/emacs-taf/etaf.git"
-  },
-  "etaf-highlight": {
-    "entry": "etaf-highlight",
     "url": "https://github.com/emacs-taf/etaf.git"
   },
   "etaf-manual": {

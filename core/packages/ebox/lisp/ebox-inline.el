@@ -6,12 +6,12 @@
 
 ;; Geometry and paragraph records (`ebox-geo', `ebox-para'), display-unit
 ;; measurement, inline piece construction, kinsoku line breaking via
-;; `etaf-text-metrics', and pixel-exact string/part slicing utilities.
+;; `ebox-text-metrics', and pixel-exact string/part slicing utilities.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-text-metrics)
+(require 'ebox-text-metrics)
 (require 'ebox-measure)
 (require 'ebox-emoji)
 (require 'ebox-node)
@@ -214,7 +214,7 @@ Return `(DONE POS PX &optional NEXT W)' where DONE is non-nil when hit."
     (while (and (not result) (< pos run-end))
       (if (>= px x)
           (setq result (list t pos px))
-        (let* ((next (etaf-text-metrics-cluster-end string pos len))
+        (let* ((next (ebox--tm-cluster-end string pos len))
                (w (if (= next (1+ pos))
                       (ebox--char-width (aref string pos) face)
                     (ebox--measure-raw (substring string pos next)))))
@@ -369,7 +369,7 @@ A unit straddling X is replaced by spaces of the two partial widths."
   (cond ((memq wrap '(none nowrap)) (+ word w))
         ((eq wrap 'char) w)
         ((memq ch '(?\s ?\t)) 0)
-        ((etaf-text-metrics-cjk-char-p ch) w)
+        ((ebox--tm-cjk-char-p ch) w)
         (t (+ word w))))
 
 (defun ebox--measure-runs (m text face wrap)
@@ -388,7 +388,7 @@ A unit straddling X is replaced by spaces of the two partial widths."
              (next (if (and (< ch 128)
                             (or (= (1+ pos) len) (< (aref text (1+ pos)) 128)))
                        (1+ pos)
-                     (etaf-text-metrics-cluster-end text pos len)))
+                     (ebox--tm-cluster-end text pos len)))
              (w (if (= next (1+ pos))
                     (or (if (< ch 128) (aref ascii ch) (gethash ch wide))
                         (ebox--char-width ch run-face))
@@ -426,7 +426,7 @@ A unit straddling X is replaced by spaces of the two partial widths."
       (let ((ch (aref string (car unit))))
         (cond ((eq ch ?\n) 'newline)
               ((memq ch '(?\s ?\t)) 'space)
-              ((etaf-text-metrics-cjk-char-p ch) 'cjk)
+              ((ebox--tm-cjk-char-p ch) 'cjk)
               (t 'word)))))
 
 (defun ebox--unit-vector (text face)
@@ -459,10 +459,10 @@ A unit straddling X is replaced by spaces of the two partial widths."
     (while (and (< pos len)
                 (setq pos (ebox--next-fit-candidate text pos)))
       (let* ((start (if (and (> pos 0)
-                             (etaf-text-metrics-extension-char-p (aref text pos)))
+                             (ebox--tm-extension-char-p (aref text pos)))
                         (1- pos)
                       pos))
-             (end (etaf-text-metrics-cluster-end text start len))
+             (end (ebox--tm-cluster-end text start len))
              (own (get-text-property start 'display text)))
         (if own
             (setq last own)
@@ -626,12 +626,12 @@ SOURCE is the text node a string displays, or a pad's pixel width."
           (if (= j (aref pbase p)) 0 (aref uv (* 3 (1- j)))))))
 
 (defun ebox--break-soft (pstr pbase uv ls n b)
-  "Return the soft break index <= B obeying `etaf-text-metrics' kinsoku rules."
+  "Return the soft break index <= B obeying `ebox-text-metrics' kinsoku rules."
   (let ((tries 3) (orig b))
     (while (and (> tries 0) (> b ls) (< b n)
-                (or (etaf-text-metrics-kinsoku-no-start-p
+                (or (ebox--tm-kinsoku-no-start-p
                      (ebox--break-char-at pstr pbase uv b))
-                    (etaf-text-metrics-kinsoku-no-end-p
+                    (ebox--tm-kinsoku-no-end-p
                      (ebox--break-char-at pstr pbase uv (1- b)))))
       (setq b (1- b) tries (1- tries))
       (while (and (> b ls)
@@ -662,7 +662,7 @@ SOURCE is the text node a string displays, or a pad's pixel width."
 
 (defun ebox--break-lines (pieces width wrap clip)
   "Break PIECES into lines no wider than WIDTH under WRAP mode.
-Return a list of (STRING . PIXELS).  Uses `etaf-text-metrics' kinsoku rules
+Return a list of (STRING . PIXELS).  Uses `ebox-text-metrics' kinsoku rules
 to avoid prohibited line-start and line-end punctuation on soft breaks."
   (let* ((np (length pieces))
          (pstr (make-vector np nil))

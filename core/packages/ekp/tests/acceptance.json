@@ -2,8 +2,7 @@
   "schema": 1,
   "load_path": [
     ".",
-    "tests",
-    "../etaf-text-metrics"
+    "tests"
   ],
   "support": []
 }

@@ -8,7 +8,6 @@
     "../etaf-data",
     "../etaf-shell",
     "../ebox",
-    "../etaf-text-metrics",
     "../ecss",
     "../etaf"
   ],

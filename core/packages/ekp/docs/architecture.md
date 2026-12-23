@@ -12,9 +12,9 @@ A justification call flows through five stages:
  string
    │
    ▼
- ① Tokenize          ekp--split-to-boxes          (lisp/ekp-utils.el + etaf-text-metrics)
-   │                 Latin words / CJK chars / space runs → boxes,
-   │                 zero-width attachment via etaf-text-metrics
+ ① Tokenize          ekp--split-to-boxes          (lisp/ekp-utils.el + lisp/ekp-text-metrics.el)
+   │                 Latin words / CJK chars / emoji clusters / space runs → boxes,
+   │                 grapheme clustering and zero-width attachment via lisp/ekp-text-metrics.el
    ▼
  ② Hyphenate         ekp--split-with-hyphen       (lisp/ekp-para.el + lisp/ekp-hyphen.el)
    │                 Latin word boxes → syllable boxes (Liang patterns)

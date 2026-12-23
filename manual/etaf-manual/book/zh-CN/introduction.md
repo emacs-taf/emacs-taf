@@ -31,9 +31,6 @@
 | 包 | 提供 | 依赖 |
 | --- | --- | --- |
 | `ecss` | CSS 层叠引擎：选择器、优先级、层叠、继承、变量与计算样式 | — |
-| `etaf-text-metrics` | 共享底层文本像素测量、CJK 与避头尾分类、Unicode 字符簇切分、窗口可用宽度与防抖显示监听 | — |
-| `ekp` | Knuth–Plass 段落断行，支持 CJK | `etaf-text-metrics` |
-| `ebox` | 渲染成 buffer 文本的保留盒树：测量、盒/flex/grid 布局、样式投影、滚动、增量 buffer 更新与输入原语 | `ecss`、`etaf-text-metrics` |
 | `etaf` | 应用框架微内核：View、Host、Component、响应式状态、Context、Theme、Runtime、Portal、错误边界、事件、Behavior、作用域键层与扩展端口 | `ebox`、`ecss` |
 | `etaf-anim` | 共享动画时钟、缓动曲线、弹簧物理、色彩空间插值与时间驱动的响应式 ref | `etaf` |
 | `etaf-data` | 路径级响应式仓库、异步操作、子进程运行器、Data Source、Data Controller、提交和解与 stale-while-revalidate 列表缓存 | `etaf` |
@@ -208,7 +205,7 @@
 ## 版本
 
 <!-- BEGIN:GENERATED:manual-versions-zh -->
-本版描述 `ecss 0.1.5`、`etaf-text-metrics 0.1.0`、`ekp 1.0.11`、`ebox 3.1.20`、`etaf 0.3.27`、`etaf-anim 0.1.0`、`etaf-data 0.1.0`、`etaf-db 0.1.6`、`etaf-ui 0.3.22`、`etaf-shell 0.1.0`、`etaf-media 0.1.6`、`etaf-doc 0.1.5`、`etaf-gpu 0.1.0` 和 `etaf-posframe 0.3.7`。本书与代码一同维护：本书已覆盖的包有公共接口缺少条目、签名与代码不符、正文点名了非公共符号，或上面的版本与包不符时，构建检查都会失败。
+本版描述 `ecss 0.1.5`、`ekp 1.0.11`、`ebox 3.1.20`、`etaf 0.3.27`、`etaf-anim 0.1.0`、`etaf-data 0.1.0`、`etaf-db 0.1.6`、`etaf-ui 0.3.22`、`etaf-shell 0.1.0`、`etaf-media 0.1.6`、`etaf-doc 0.1.5`、`etaf-gpu 0.1.0` 和 `etaf-posframe 0.3.7`。本书与代码一同维护：本书已覆盖的包有公共接口缺少条目、签名与代码不符、正文点名了非公共符号，或上面的版本与包不符时，构建检查都会失败。
 <!-- END:GENERATED:manual-versions-zh -->
 
 ## 在 Emacs 中阅读本手册

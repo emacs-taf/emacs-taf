@@ -10,7 +10,6 @@
     "../etaf-ui",
     "../etaf-db",
     "../ebox",
-    "../etaf-text-metrics",
     "../ecss",
     "../etaf-posframe",
     "../etaf-ext",

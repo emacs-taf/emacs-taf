@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 45 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为五层：`core/packages/`（19 个核心框架、通用扩展与安装器包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`manual/`（1 个独立参考手册与官网包）、`apps/`（18 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 42 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为五层：`core/packages/`（16 个核心框架、通用扩展与安装器包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`manual/`（1 个独立参考手册与官网包）、`apps/`（18 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -55,9 +55,8 @@
 | 包名 | 职责 | 本 Monorepo 依赖 |
 | --- | --- | --- |
 | [ecss](core/packages/ecss) | 选择器与样式层叠引擎 | 无 |
-| [etaf-text-metrics](core/packages/etaf-text-metrics) | 共享文本像素测量、CJK/禁则标点、字素簇切分与显示变更去抖监听 | 无 |
-| [ekp](core/packages/ekp) | Knuth–Plass 段落排版 | etaf-text-metrics |
-| [ebox](core/packages/ebox) | Box 布局、渲染与增量发布 | ecss、etaf-text-metrics |
+| [ekp](core/packages/ekp) | Knuth–Plass 段落排版 | 无 |
+| [ebox](core/packages/ebox) | Box 布局、渲染与增量发布 | ecss |
 | [etaf](core/packages/etaf) | 组件、响应式状态与应用运行时 | ebox、ecss |
 | [etaf-anim](core/packages/etaf-anim) | 响应式动画过渡、弹簧物理、时间轴、帧循环与 OKLab 混色 | etaf |
 | [etaf-data](core/packages/etaf-data) | 响应式数据控制器、异步适配器、路径隔离 Store、子进程辅助与列表缓存 | etaf |
@@ -68,7 +67,7 @@
 | [etaf-media](core/packages/etaf-media) | 原生视频播放引擎（libmpv / GPU 硬件层、ffmpeg、Kitty / 图像 / ASCII）与 `etaf-video` 组件 | etaf、etaf-anim、ebox、etaf-ui |
 | [etaf-doc](core/packages/etaf-doc) | 共享文档基础设施：Markdown 解析/高亮/渲染、LRU 图片与二维码缓存、QuickJS Mermaid/MathJax 排版引擎、工作区资产、节点协议与书刊组件 | etaf、etaf-data、etaf-ui |
 | [etaf-gpu](core/packages/etaf-gpu) | GPU 矢量渲染器后端与共享内联 `egfx` 宿主几何辅助 | etaf、ebox |
-| [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 | etaf、etaf-ui、etaf-shell、etaf-posframe、etaf-db |
+| [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理、宿主钩子、内置划线高亮与矢量 SVG/PDF 导出 | etaf、etaf-ui、etaf-shell、etaf-posframe、etaf-db |
 | [etaf-gamekit](core/packages/etaf-gamekit) | 游戏定义、独立实例、动作与后端适配器 | etaf、etaf-ui、etaf-shell |
 | [etaf-install](core/packages/etaf-install) | 官方 `package.el` 安装入口、能力诊断、预编译原生模块下载与包管理界面 | 无 |
 
@@ -78,8 +77,6 @@
 
 | 扩展 | 职责 | 框架依赖 |
 | --- | --- | --- |
-| [etaf-highlight](core/packages/etaf-highlight) | 跨 ETAF 视图的高亮与批注笔记 | etaf、etaf-ui、etaf-ext |
-| [etaf-export](core/packages/etaf-export) | 将 ETAF 渲染页面导出为矢量 SVG 与 PDF | etaf、etaf-ui、etaf-shell、etaf-ext |
 
 ### 参考手册与官网（`manual/`）
 
@@ -155,7 +152,7 @@
 <!-- BEGIN:GENERATED:root-layout-zh -->
 ```text
 emacs-taf/
-├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<19 个框架/扩展/安装器包>
+├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<16 个框架/扩展/安装器包>
 ├── incubating/               # 1 个仅保留在 Monorepo 的孵化包（不进入核心投影）
 ├── manual/                   # 1 个独立中英双语参考手册与官网包（→ emacs-taf/etaf-manual）
 ├── apps/                     # 21 个终端应用（已发布应用各自投影 → emacs-taf/<app>）

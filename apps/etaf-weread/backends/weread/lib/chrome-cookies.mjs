@@ -1,6 +1,5 @@
 // 从本机浏览器（Chrome / Edge / Brave，macOS）读出某个域的 cookie。
-// 解密方案与 x-social/scripts/lib/chrome-cookies.mjs 同源（D10：这是第二次出现，先按原样拷贝，
-// 第三次再提取到共享库）：
+// 解密方案：
 //   AES-128-CBC，key = PBKDF2-HMAC-SHA1(钥匙串「<浏览器> Safe Storage」口令, "saltysalt", 1003, 16)，
 //   IV = 16 个空格，密文去掉 "v10" 前缀，明文去掉开头 32 字节（Chromium 的域哈希）。
 // 钥匙串口令由 /usr/bin/security 读取：第一次会弹一次授权，选「始终允许」后不再弹。
@@ -13,6 +12,11 @@ import { fail } from './render.mjs';
 import { cliCommand } from './cli.mjs';
 
 const HOME = os.homedir();
+const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const STATIC_ALL_COOKIES_SQL = 'SELECT name, host_key, value, hex(encrypted_value) AS enc FROM cookies ORDER BY length(host_key) DESC;';
+const PARAMETERIZED_COOKIES_SQL = 'SELECT name, host_key, value, hex(encrypted_value) AS enc FROM cookies '
+  + 'WHERE lower(host_key) = ? OR lower(host_key) = ? OR lower(host_key) LIKE ? '
+  + 'ORDER BY length(host_key) DESC';
 export const AUTO_LOGIN_PLATFORM = 'darwin';
 /** 测试钩子：把平台当成别的（验证非 macOS 时给的是可执行提示，不是堆栈）。 */
 export const currentPlatform = () => process.env.WEREAD_TEST_PLATFORM || process.platform;
@@ -26,6 +30,46 @@ export const BROWSERS = [
 ];
 
 export const browserById = (id) => BROWSERS.find(item => item.id === id);
+
+/** 严格校验并规范化 Cookie 域名，拒绝任何非法字符或 SQL 注入负载。 */
+export function normalizeCookieDomain(domain) {
+  const cleaned = String(domain ?? '').trim().toLowerCase().replace(/^\.+/, '');
+  if (!cleaned || cleaned.length > 253 || !DOMAIN_RE.test(cleaned)) {
+    fail('usage', `非法 Cookie 域名：${String(domain ?? '')}`, `${cliCommand()} login`);
+  }
+  return cleaned;
+}
+
+/** 仅允许目标域及其子域，拒绝前缀/后缀伪造（如 evil-weread.qq.com）。 */
+export function hostMatchesDomain(hostKey, domain) {
+  const host = String(hostKey ?? '').trim().toLowerCase().replace(/^\.+/, '');
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
+/**
+ * 以参数化查询（或无插值静态 SQL + JS 域名过滤）读取指定域的 cookie 行。
+ * @param {string} dbPath
+ * @param {string} domain
+ * @param {{useCli?: boolean}} [options]
+ */
+export function queryCookieRows(dbPath, domain, { useCli = false } = {}) {
+  const normalized = normalizeCookieDomain(domain);
+  const sqliteMod = useCli ? null : process.getBuiltinModule?.('node:sqlite');
+  if (sqliteMod?.DatabaseSync) {
+    const db = new sqliteMod.DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const rows = db.prepare(PARAMETERIZED_COOKIES_SQL)
+        .all(normalized, `.${normalized}`, `%.${normalized}`);
+      return rows.filter(row => hostMatchesDomain(row.host_key, normalized));
+    } finally {
+      db.close();
+    }
+  }
+  const raw = execFileSync('sqlite3', ['-json', dbPath, STATIC_ALL_COOKIES_SQL],
+    { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+  const rows = JSON.parse(raw || '[]');
+  return rows.filter(row => hostMatchesDomain(row.host_key, normalized));
+}
 
 /** 列出有 cookie 库的 profile（按 Local State 顺序，Default 在前）。 */
 export function listProfiles({ browser } = {}) {
@@ -52,6 +96,11 @@ function copyToTemp(dbPath) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'weread-ck-'));
   const tmp = path.join(dir, 'Cookies');
   copyFileSync(dbPath, tmp);
+  for (const suffix of ['-wal', '-shm']) {
+    if (existsSync(dbPath + suffix)) {
+      try { copyFileSync(dbPath + suffix, tmp + suffix); } catch { /* ignore auxiliary lock copy failure */ }
+    }
+  }
   return tmp;
 }
 
@@ -98,6 +147,7 @@ export function decryptCookieValue(buf, key) {
  * @returns {{cookies: Record<string,string>, count: number, profile: string, failed: string[]}|null} 没有 Cookie 库时 null
  */
 export function readChromeCookies({ domain, browser = 'chrome', profile = '' }) {
+  const normalizedDomain = normalizeCookieDomain(domain);
   const target = listProfiles({ browser }).find(item => (profile ? item.profile === profile : true));
   if (!target) return null;
   const item = browserById(target.browser) ?? BROWSERS[0];
@@ -106,10 +156,7 @@ export function readChromeCookies({ domain, browser = 'chrome', profile = '' }) 
   const tmp = copyToTemp(target.dbPath);
   let rows;
   try {
-    const raw = execFileSync('sqlite3', ['-json', tmp,
-      `select name, host_key, value, hex(encrypted_value) as enc from cookies where host_key like '%${domain}%' order by length(host_key) desc;`],
-      { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-    rows = JSON.parse(raw || '[]');
+    rows = queryCookieRows(tmp, normalizedDomain);
   } catch (error) {
     fail('deps', `读 cookie 库失败：${String(error.stderr ?? error.message).trim().slice(0, 200)}`, '确认 sqlite3 可用：which sqlite3');
   } finally {

@@ -6,11 +6,6 @@
         "docs"
       ]
     },
-    "etaf-text-metrics": {
-      "resources": [
-        "docs"
-      ]
-    },
     "ebox": {
       "resources": [
         "docs",
@@ -78,17 +73,7 @@
         "docs"
       ]
     },
-    "etaf-highlight": {
-      "resources": [
-        "docs"
-      ]
-    },
     "etaf-translate": {
-      "resources": [
-        "docs"
-      ]
-    },
-    "etaf-export": {
       "resources": [
         "docs"
       ]
@@ -215,12 +200,9 @@
     "etaf-db",
     "ekp",
     "ebox",
-    "etaf-text-metrics",
     "ecss",
     "etaf-gamekit",
-    "etaf-highlight",
     "etaf-translate",
-    "etaf-export",
     "etaf-md",
     "etaf-org",
     "etaf-video-player",

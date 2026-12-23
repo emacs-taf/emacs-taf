@@ -602,7 +602,6 @@ def check_requires(graph, check_mod, root):
 
 CANONICAL_RINGS = {
     'ecss': 0,
-    'etaf-text-metrics': 0,
     'ekp': 0,
     'ebox': 0,
     'etaf': 1,
@@ -618,8 +617,6 @@ CANONICAL_RINGS = {
     'etaf-ext': 3,
     'etaf-gamekit': 3,
     'etaf-devtools': 3,
-    'etaf-highlight': 4,
-    'etaf-export': 4,
     'etaf-install': 4,
     'etaf-manual': 4,
 }

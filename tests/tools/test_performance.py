@@ -464,7 +464,7 @@ class PerformanceTool(unittest.TestCase):
 '''.replace("FAILURE", failure).replace("REPORT", json.dumps(str(report))))
         process = subprocess.run(
             [sys.executable, str(COMMAND), "run", "--root", str(self.workspace),
-             "--load-path", str(code_root("ecss")), "--load-path", str(code_root("etaf-text-metrics")), "--load-path", str(code_root("ebox")),
+             "--load-path", str(code_root("ecss")), "--load-path", str(code_root("ebox")),
              "--scenario-file", str(scenario), "--scenario", "fixture.journal",
              "--mode", "batch", "--sets", "1", "--samples", "4", "--warmups", "0",
              "--output-dir", str(output)], capture_output=True, text=True, timeout=25)
@@ -584,7 +584,7 @@ class PerformanceTool(unittest.TestCase):
                .replace("CONFIG", json.dumps(str(config)))
                .replace("REPORT", json.dumps(str(output))))
         process = subprocess.run(
-            ["emacs", "-Q", "--batch", "-L", str(code_root("ecss")), "-L", str(code_root("etaf-text-metrics")), "-L", str(code_root("ebox")),
+            ["emacs", "-Q", "--batch", "-L", str(code_root("ecss")), "-L", str(code_root("ebox")),
              "--eval", "(setq load-prefer-newer t)",
              "-l", str(ROOT / "benchmarks/performance-driver.el"), "-l", str(FIXTURE), "-l", str(script)],
             capture_output=True, text=True, timeout=10)
@@ -697,7 +697,7 @@ class PerformanceTool(unittest.TestCase):
 """.replace("CONFIGURATIONS",
                       "(list " + " ".join(json.dumps(path) for path in configurations) + ")"))
         process = subprocess.run(
-            ["emacs", "-Q", "--batch", "-L", str(code_root("ecss")), "-L", str(code_root("etaf-text-metrics")), "-L", str(code_root("ebox")),
+            ["emacs", "-Q", "--batch", "-L", str(code_root("ecss")), "-L", str(code_root("ebox")),
              "--eval", "(setq load-prefer-newer t)",
              "-l", str(ROOT / "benchmarks/performance-driver.el"), "-l", str(script)],
             capture_output=True, text=True, timeout=15)

@@ -429,7 +429,46 @@ void ekp_result_destroy(ekp_result_t *r)
  * both strict and final passes, including final-pass active-path preservation.
  */
 
-ekp_result_t *ekp_break_with_prefixes(
+typedef struct {
+    int line_penalty;
+    int hyphen_penalty;
+    int fitness_penalty;
+    double last_line_ratio;
+    int consec_hyphen_penalty;
+    double last_line_short_penalty;
+    int32_t extra_stretch;
+    int32_t emergency_stretch;
+} ekp_params_t;
+
+static inline ekp_params_t ekp_snapshot_params(void)
+{
+    if (!ekp_global) {
+        ekp_params_t defaults = {
+            .line_penalty = 10,
+            .hyphen_penalty = 50,
+            .fitness_penalty = 100,
+            .last_line_ratio = 0.5,
+            .consec_hyphen_penalty = 100,
+            .last_line_short_penalty = 50.0,
+            .extra_stretch = 0,
+            .emergency_stretch = 0
+        };
+        return defaults;
+    }
+    ekp_params_t snap = {
+        .line_penalty = ekp_global->line_penalty,
+        .hyphen_penalty = ekp_global->hyphen_penalty,
+        .fitness_penalty = ekp_global->fitness_penalty,
+        .last_line_ratio = ekp_global->last_line_ratio,
+        .consec_hyphen_penalty = ekp_global->consec_hyphen_penalty,
+        .last_line_short_penalty = ekp_global->last_line_short_penalty,
+        .extra_stretch = ekp_global->extra_stretch,
+        .emergency_stretch = ekp_global->emergency_stretch
+    };
+    return snap;
+}
+
+static ekp_result_t *ekp_break_with_prefixes_params(
     const int32_t *ideal_prefix,
     const int32_t *min_prefix,
     const int32_t *max_prefix,
@@ -447,10 +486,15 @@ ekp_result_t *ekp_break_with_prefixes(
     size_t forbidden_count,
     const int32_t *tail_protrudes,
     int32_t hyphen_protrude,
-    int32_t first_line_width)
+    int32_t first_line_width,
+    const ekp_params_t *params)
 {
-    if (!ideal_prefix || !min_prefix || !max_prefix || n == 0 ||
+    if (!ideal_prefix || !min_prefix || !max_prefix || !params || n == 0 ||
         n > INT32_MAX || line_width <= 0)
+        return NULL;
+    if (n > SIZE_MAX / sizeof(double) - 1 ||
+        n > SIZE_MAX / sizeof(int64_t) - 1 ||
+        n > SIZE_MAX / sizeof(dp_artificial_candidate_t) - 1)
         return NULL;
     if (first_line_width <= 0)
         first_line_width = line_width;
@@ -485,17 +529,7 @@ ekp_result_t *ekp_break_with_prefixes(
     }
     demerits[0] = 0.0;
 
-    /* Get K-P parameters */
-    int lp = ekp_global ? ekp_global->line_penalty : 10;
-    int hp = ekp_global ? ekp_global->hyphen_penalty : 50;
-    int fp = ekp_global ? ekp_global->fitness_penalty : 100;
-    double last_ratio = ekp_global ? ekp_global->last_line_ratio : 0.5;
-    int chp = ekp_global ? ekp_global->consec_hyphen_penalty : 100;
-    double llsp = ekp_global ? ekp_global->last_line_short_penalty : 50.0;
-    int32_t xstretch = ekp_global ? ekp_global->extra_stretch : 0;
-    int32_t estretch = ekp_global ? ekp_global->emergency_stretch : 0;
-
-    /* Create unified input structure */
+    /* Create unified input structure from snapshotted K-P parameters */
     dp_input_t in = {
         .ideal_prefix = ideal_prefix,
         .min_prefix = min_prefix,
@@ -515,14 +549,14 @@ ekp_result_t *ekp_break_with_prefixes(
         .n = n,
         .line_width = line_width,
         .first_line_width = first_line_width,
-        .line_penalty = lp,
-        .hyphen_penalty = hp,
-        .fitness_penalty = fp,
-        .last_line_ratio = last_ratio,
-        .consec_hyphen_penalty = chp,
-        .last_line_short_penalty = llsp,
-        .extra_stretch = xstretch,
-        .emergency_stretch = estretch,
+        .line_penalty = params->line_penalty,
+        .hyphen_penalty = params->hyphen_penalty,
+        .fitness_penalty = params->fitness_penalty,
+        .last_line_ratio = params->last_line_ratio,
+        .consec_hyphen_penalty = params->consec_hyphen_penalty,
+        .last_line_short_penalty = params->last_line_short_penalty,
+        .extra_stretch = params->extra_stretch,
+        .emergency_stretch = params->emergency_stretch,
         .allow_emergency = false
     };
 
@@ -600,11 +634,19 @@ ekp_result_t *ekp_break_with_prefixes(
 
     /* Count breaks */
     size_t break_count = 0;
-    int32_t idx = n;
-    while (idx > 0) {
+    int32_t idx = (int32_t)n;
+    while (idx > 0 && break_count < n) {
         break_count++;
         idx = backptrs[idx];
         if (idx < 0) break;
+    }
+
+    if (break_count == 0 || break_count > SIZE_MAX / sizeof(int64_t)) {
+        ekp_result_destroy(result);
+        free(demerits); free(backptrs); free(rest_pixels);
+        free(fitness); free(hyph_counts); free(line_counts);
+        free(surviving_candidates); free(artificial_candidates);
+        return NULL;
     }
 
     result->breaks = malloc(break_count * sizeof(int32_t));
@@ -621,7 +663,7 @@ ekp_result_t *ekp_break_with_prefixes(
     result->total_cost = demerits[n];
 
     /* Fill in reverse order */
-    idx = n;
+    idx = (int32_t)n;
     for (size_t i = break_count; i > 0; i--) {
         result->breaks[i - 1] = idx;
         result->rest_pixels[i - 1] = rest_pixels[idx];
@@ -635,20 +677,53 @@ ekp_result_t *ekp_break_with_prefixes(
     return result;
 }
 
+ekp_result_t *ekp_break_with_prefixes(
+    const int32_t *ideal_prefix,
+    const int32_t *min_prefix,
+    const int32_t *max_prefix,
+    const int32_t *glue_ideals,
+    const int32_t *glue_shrinks,
+    const int32_t *glue_stretches,
+    size_t n,
+    const int32_t *hyphen_positions,
+    size_t hyphen_count,
+    int32_t hyphen_width,
+    int32_t line_width,
+    const int32_t *lead_spaces,
+    const int32_t *trail_spaces,
+    const int32_t *forbidden_positions,
+    size_t forbidden_count,
+    const int32_t *tail_protrudes,
+    int32_t hyphen_protrude,
+    int32_t first_line_width)
+{
+    ekp_params_t params = ekp_snapshot_params();
+    return ekp_break_with_prefixes_params(
+        ideal_prefix, min_prefix, max_prefix,
+        glue_ideals, glue_shrinks, glue_stretches,
+        n, hyphen_positions, hyphen_count,
+        hyphen_width, line_width,
+        lead_spaces, trail_spaces,
+        forbidden_positions, forbidden_count,
+        tail_protrudes, hyphen_protrude,
+        first_line_width, &params);
+}
+
 /*
  * Work item for batch processing
  */
 typedef struct {
-    ekp_batch_input_t *input;
+    const ekp_batch_input_t *input;
+    ekp_params_t params;
     ekp_result_t *result;
 } batch_work_t;
 
 static void batch_worker(void *arg)
 {
     batch_work_t *work = (batch_work_t *)arg;
-    ekp_batch_input_t *in = work->input;
+    const ekp_batch_input_t *in = work->input;
 
-    work->result = ekp_break_with_prefixes(
+    work->result = ekp_break_with_prefixes_params(
         in->ideal_prefix, in->min_prefix, in->max_prefix,
         in->glue_ideals, in->glue_shrinks, in->glue_stretches,
         in->n,
@@ -657,7 +732,7 @@ static void batch_worker(void *arg)
         in->lead_spaces, in->trail_spaces,
         in->forbidden_positions, in->forbidden_count,
         in->tail_protrudes, in->hyphen_protrude,
-        in->first_line_width);
+        in->first_line_width, &work->params);
 }
 
 /*
@@ -675,6 +750,10 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
     if (!results)
         return NULL;
 
+    /* Snapshot global K-P parameters once on the main thread before any
+     * worker dispatch so worker threads never read ekp_global concurrently. */
+    ekp_params_t params = ekp_snapshot_params();
+
     /* Create the worker pool on first parallel use */
     if (count > 1 && ekp_global && !ekp_global->pool)
         ekp_global->pool = ekp_pool_create(0);
@@ -682,8 +761,8 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
     /* Single paragraph: no point using threads */
     if (count == 1 || !ekp_global || !ekp_global->pool) {
         for (size_t i = 0; i < count; i++) {
-            ekp_batch_input_t *in = &inputs[i];
-            results[i] = ekp_break_with_prefixes(
+            const ekp_batch_input_t *in = &inputs[i];
+            results[i] = ekp_break_with_prefixes_params(
                 in->ideal_prefix, in->min_prefix, in->max_prefix,
                 in->glue_ideals, in->glue_shrinks, in->glue_stretches,
                 in->n,
@@ -692,18 +771,20 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
                 in->lead_spaces, in->trail_spaces,
                 in->forbidden_positions, in->forbidden_count,
                 in->tail_protrudes, in->hyphen_protrude,
-                in->first_line_width);
+                in->first_line_width, &params);
         }
         return results;
     }
 
     /* Multiple paragraphs: parallel processing */
-    batch_work_t *works = malloc(count * sizeof(batch_work_t));
+    batch_work_t *works = (count <= SIZE_MAX / sizeof(batch_work_t))
+        ? malloc(count * sizeof(batch_work_t))
+        : NULL;
     if (!works) {
         /* Fallback to sequential */
         for (size_t i = 0; i < count; i++) {
-            ekp_batch_input_t *in = &inputs[i];
-            results[i] = ekp_break_with_prefixes(
+            const ekp_batch_input_t *in = &inputs[i];
+            results[i] = ekp_break_with_prefixes_params(
                 in->ideal_prefix, in->min_prefix, in->max_prefix,
                 in->glue_ideals, in->glue_shrinks, in->glue_stretches,
                 in->n,
@@ -712,14 +793,15 @@ ekp_result_t **ekp_break_batch(ekp_batch_input_t *inputs, size_t count)
                 in->lead_spaces, in->trail_spaces,
                 in->forbidden_positions, in->forbidden_count,
                 in->tail_protrudes, in->hyphen_protrude,
-                in->first_line_width);
+                in->first_line_width, &params);
         }
         return results;
     }
 
-    /* Submit all work items */
+    /* Submit all work items with by-value snapshotted parameters */
     for (size_t i = 0; i < count; i++) {
         works[i].input = &inputs[i];
+        works[i].params = params;
         works[i].result = NULL;
         ekp_pool_submit(ekp_global->pool, batch_worker, &works[i]);
     }

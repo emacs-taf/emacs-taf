@@ -31,9 +31,6 @@ The manual covers fourteen packages:
 | Package | Provides | Depends on |
 | --- | --- | --- |
 | `ecss` | A CSS cascade engine: selectors, specificity, cascade, inheritance, variables and computed styles | — |
-| `etaf-text-metrics` | Shared low-level text pixel measurement, CJK and kinsoku classification, Unicode grapheme clustering, usable window width and debounced display-change watching | — |
-| `ekp` | Knuth–Plass paragraph line breaking, with CJK support | `etaf-text-metrics` |
-| `ebox` | A retained box tree rendered into buffer text: measurement, box, flex and grid layout, style projection, scrolling, incremental buffer updates and input primitives | `ecss`, `etaf-text-metrics` |
 | `etaf` | The core application microkernel: Views, Hosts, Components, reactive state, Context, Themes, Runtimes, Portals, error boundaries, events, Behaviors, scoped keys and extension ports | `ebox`, `ecss` |
 | `etaf-anim` | Shared animation clock, easing curves, spring physics, color interpolation and frame-driven reactive refs | `etaf` |
 | `etaf-data` | Path-level reactive stores, asynchronous operations, subprocess runners, Data Sources, Data Controllers, commit reconciliation and stale-while-revalidate list caches | `etaf` |
@@ -208,7 +205,7 @@ Every entry is public: it is part of its package's supported interface, and an i
 ## Versions
 
 <!-- BEGIN:GENERATED:manual-versions-en -->
-This edition describes `ecss 0.1.5`, `etaf-text-metrics 0.1.0`, `ekp 1.0.11`, `ebox 3.1.20`, `etaf 0.3.27`, `etaf-anim 0.1.0`, `etaf-data 0.1.0`, `etaf-db 0.1.6`, `etaf-ui 0.3.22`, `etaf-shell 0.1.0`, `etaf-media 0.1.6`, `etaf-doc 0.1.5`, `etaf-gpu 0.1.0` and `etaf-posframe 0.3.7`. The manual is maintained together with the code: a build check fails when a public interface of a package the manual covers has no entry, when a signature differs from the code, when the text names a symbol that is not public, or when a version above differs from the package.
+This edition describes `ecss 0.1.5`, `ekp 1.0.11`, `ebox 3.1.20`, `etaf 0.3.27`, `etaf-anim 0.1.0`, `etaf-data 0.1.0`, `etaf-db 0.1.6`, `etaf-ui 0.3.22`, `etaf-shell 0.1.0`, `etaf-media 0.1.6`, `etaf-doc 0.1.5`, `etaf-gpu 0.1.0` and `etaf-posframe 0.3.7`. The manual is maintained together with the code: a build check fails when a public interface of a package the manual covers has no entry, when a signature differs from the code, when the text names a symbol that is not public, or when a version above differs from the package.
 <!-- END:GENERATED:manual-versions-en -->
 
 ## Reading this manual in Emacs

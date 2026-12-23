@@ -10,9 +10,8 @@ The manual documents the version combination in the table below. Except for EKP 
 | Package | Version | Documented with |
 | --- | --- | --- |
 | `ecss` | 0.1.5 | Emacs 28.1 |
-| `etaf-text-metrics` | 0.1.0 | Emacs 29.1 |
-| `ekp` | 1.0.11 | Emacs 29.1, `etaf-text-metrics 0.1.0` |
-| `ebox` | 3.1.20 | Emacs 29.1, `ecss 0.1.5`, `etaf-text-metrics 0.1.0` |
+| `ekp` | 1.0.11 | Emacs 29.1 |
+| `ebox` | 3.1.20 | Emacs 29.1, `ecss 0.1.5` |
 | `etaf` | 0.3.27 | Emacs 29.1, `ebox 3.1.20`, `ecss 0.1.5` |
 | `etaf-anim` | 0.1.0 | Emacs 29.1, `etaf 0.3.27` |
 | `etaf-data` | 0.1.0 | Emacs 29.1, `etaf 0.3.27` |

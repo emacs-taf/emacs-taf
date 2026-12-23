@@ -8,7 +8,7 @@
 ;; (`etaf-term--row') emitting genuine ETAF `box' and `text' nodes (with native
 ;; colors, weights, decorations, clickable links, and `:translate' semantics) so
 ;; dirty terminal rows patch in O(dirty) while universal `etaf-ext' extensions
-;; (`etaf-translate', `etaf-highlight', `etaf-export') work
+;; (`etaf-translate', `etaf-ext-highlight', `etaf-ext-export') work
 ;; naturally without any application-specific hacks.
 
 ;;; Code:

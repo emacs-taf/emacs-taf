@@ -59,7 +59,6 @@
                           nil (current-buffer) nil "-Q" "--batch"
                           (append
                            (cl-loop for directory in '("." "../ebox"
-                                                       "../etaf-text-metrics"
                                                        "../ecss")
                                     append (list "-L" (expand-file-name
                                                        directory

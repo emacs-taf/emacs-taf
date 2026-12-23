@@ -107,7 +107,7 @@ Excludes prebuilt native dynamic modules (auto-downloaded via
 tarballs, and ETAF-managed game engines (`etaf-gamekit-install-*').")
 
 (defconst etaf-install--system-tools
-  '((etaf-export       :required (rsvg-convert))
+  '((etaf-ext          :optional (rsvg-convert))
     (etaf-translate    :optional (curl))
     (etaf-md           :optional (ffmpeg qrencode git))
     (etaf-org          :optional (ffmpeg qrencode git rg dot plantuml))

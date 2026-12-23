@@ -68,7 +68,7 @@ git clone https://github.com/emacs-taf/etaf-md.git
 ```
 
 ```elisp
-(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui" "etaf-shell" "etaf-media" "etaf-doc"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui" "etaf-shell" "etaf-media" "etaf-doc"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (add-to-list 'load-path "/path/to/etaf-md")
 (require 'etaf-md)

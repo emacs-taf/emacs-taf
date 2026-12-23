@@ -65,8 +65,9 @@ binding (commands remain reachable via `etaf-palette',
   :set (lambda (sym val)
          (set-default sym val)
          (when (and (bound-and-true-p etaf-ext-mode)
-                    (fboundp 'etaf-ext-sync))
-           (ignore-errors (etaf-ext-sync))))
+                    (fboundp 'etaf-ext-sync)
+                    (not (autoloadp (symbol-function 'etaf-ext-sync))))
+           (etaf-ext-sync)))
   :group 'etaf-ext)
 
 (defcustom etaf-ext-keybinding-policy 'safe
@@ -84,8 +85,9 @@ binding (commands remain reachable via `etaf-palette',
   :set (lambda (sym val)
          (set-default sym val)
          (when (and (bound-and-true-p etaf-ext-mode)
-                    (fboundp 'etaf-ext-sync))
-           (ignore-errors (etaf-ext-sync))))
+                    (fboundp 'etaf-ext-sync)
+                    (not (autoloadp (symbol-function 'etaf-ext-sync))))
+           (etaf-ext-sync)))
   :group 'etaf-ext)
 
 ;;;; Extension specification struct & registry
@@ -106,6 +108,18 @@ binding (commands remain reachable via `etaf-palette',
 
 (defvar etaf-ext-change-functions nil
   "Hook run with `(EVENT EXT-ID)' when extension registry or state changes.")
+
+(defvar etaf-ext--sync-keys-fn nil
+  "Callback `(RUNTIME)' registered by `etaf-ext-keys' to sync key layers.")
+
+(defvar etaf-ext--clear-dispatch-keys-fn nil
+  "Callback `(RUNTIME)' registered by `etaf-ext-keys' to clear dispatch keys.")
+
+(defvar etaf-ext--open-manager-fn nil
+  "Callback `(RUNTIME)' registered by `etaf-ext-ui' to open the Manager.")
+
+(defvar etaf-ext--open-manager-popup-fn nil
+  "Callback `(RUNTIME)' registered by `etaf-ext-ui' to open the Manager popup.")
 
 (defun etaf-ext--emit-change (event &optional ext-id)
   "Notify `etaf-ext-change-functions' with EVENT and EXT-ID safely."

@@ -1384,10 +1384,7 @@ per-page Pure Mode, attach/detach and per-app policies apply to that page."
 Falls back to `etaf-ext-manage' on non-graphic displays or when `etaf-posframe'
 is unavailable."
   (interactive)
-  (if (not (and etaf-ext-use-posframe
-                (display-graphic-p)
-                (require 'etaf-posframe nil t)
-                (fboundp 'etaf-posframe-show)))
+  (if (not (etaf-ext--posframe-ready-p))
       (etaf-ext-manage target-runtime)
     (let ((existing (plist-get etaf-ext--manage-popup-state :panel)))
       (if (and existing
@@ -1420,6 +1417,9 @@ is unavailable."
           (setq etaf-ext--manage-popup-state
                 (list :panel panel :cleanup (plist-get sess :cleanup)))
           panel)))))
+
+(setq etaf-ext--open-manager-fn #'etaf-ext-manage
+      etaf-ext--open-manager-popup-fn #'etaf-ext-manage-popup)
 
 (provide 'etaf-ext-ui)
 ;;; etaf-ext-ui.el ends here

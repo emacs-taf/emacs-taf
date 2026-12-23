@@ -62,6 +62,30 @@ out with a seam across it."
                  "你好 
 （是 ")))
 
+(ert-deftest ebox-render-does-not-treat-ideographic-zero-as-kinsoku ()
+  "U+3007 ideographic number zero and Suzhou numerals may start wrapped lines."
+  (should (equal (ebox-test-render-text '(box :width (ch 4) "二零〇年"))
+                 "二零
+〇年"))
+  (should (equal (ebox-test-render-text '(box :width (ch 4) "二〇二六年"))
+                 "二〇
+二六
+年 "))
+  (should (equal (ebox-test-render-text '(box :width (ch 4) "二零〡年"))
+                 "二零
+〡年")))
+
+(ert-deftest ebox-render-keeps-emoji-grapheme-clusters-intact ()
+  "Skin-tone and ZWJ emoji clusters never split mid-cluster when wrapping."
+  (let* ((thumbs (concat (string #x1F44D #x1F3FD)))
+         (family (concat (string #x1F468 #x200D #x1F469 #x200D #x1F467)))
+         (wrapped-thumbs (ebox-test-render-text
+                          (list 'box :width '(ch 4) (concat "你好" thumbs "好"))))
+         (wrapped-family (ebox-test-render-text
+                          (list 'box :width '(ch 6) (concat "你好" family "好")))))
+    (should (string-search thumbs wrapped-thumbs))
+    (should (string-search family wrapped-family))))
+
 (ert-deftest ebox-render-paints-face-and-display-spaces ()
   (let* ((rendered (ebox-render
                     '(box :width (px 10) :height (lh 1)

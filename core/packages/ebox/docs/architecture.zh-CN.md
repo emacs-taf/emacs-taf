@@ -14,16 +14,17 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 
 | 模块 | 职责 |
 | --- | --- |
+| `ebox-text-metrics.el` | 像素宽度测量、CJK/禁则判定、Unicode 字素簇切分、窗口可用宽度计算与防抖显示变更监听。 |
 | `ebox-size.el` | 纯验证与解析 `(unit number)` 长度和尺寸函数。 |
 | `ebox-style-schema.el` | 样式属性定义、别名、简写拆分/展开与规范化表。 |
 | `ebox-style.el` | 值校验器、ECSS 包注册、共享 scope 与样式编译。 |
-| `ebox-measure.el` | `ebox--layout-ctx` 上下文、基于 `etaf-text-metrics` 的像素测量、字形宽度缓存、display space/twin 与行首 strut。 |
+| `ebox-measure.el` | `ebox--layout-ctx` 上下文、基于 `ebox-text-metrics` 的像素测量、字形宽度缓存、display space/twin 与行首 strut。 |
 | `ebox-emoji.el` | 超高回退字形检测缩放、回退字体族固定与非阻塞异步 macOS emoji 辅助程序编译。 |
 | `ebox-kitty.el` | Kitty 终端图形协议探测、Unicode placeholder 栅格与终端实时视频帧流。 |
 | `ebox-image.el` | 图片准备、converter 协议、不可变 raster cache 与亮度合成。 |
 | `ebox-node.el` | Retained node record、分块子序列、O(1) ECSS 结构/兄弟适配器、dirty 失效、批处理与公开 DOM 变更。 |
 | `ebox-node-style.el` | Hash-consed computed-style 级联、face interning、author DSL 构建（`ebox-build`）与样式检查。 |
-| `ebox-inline.el` | `ebox-geo`/`ebox-para` 记录、行内片段构建、基于 `etaf-text-metrics` 的禁则折行与像素级文本切分。 |
+| `ebox-inline.el` | `ebox-geo`/`ebox-para` 记录、行内片段构建、基于 `ebox-text-metrics` 的禁则折行与像素级文本切分。 |
 | `ebox-damage.el` | 浮层宿主登记、锚定定位、行缓存失效与 root-line edit 规划。 |
 | `ebox-layout.el` | 固有尺寸、布局缓存、block/flow/column/row/image 布局与容器分发钩子。 |
 | `ebox-relayout.el` | 局部重排、堆叠容器增量插删与静止浮层内部 damage 保留。 |
@@ -34,7 +35,7 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 | `ebox-writer.el` | `ebox-mount` 记录、稀疏行锚点、位置跟踪与片段级增量 buffer 差分写入。 |
 | `ebox-buffer.el` | Mount 生命周期、显示本地变量所有权、画布/fringe 背景同步、`ebox--layout-ctx` flush 编排、viewport 测量与 refit。 |
 | `ebox-query.el` | 几何、盒模型度量、行区间、边界、绘制快照、预排序浮层遮挡缓存、命中测试与 ECSS 选择器查询。 |
-| `ebox-viewport.el` | 基于 `etaf-text-metrics-watch-display` 的窗口尺寸、文本缩放、主题与字体变更桥接（随存活 mount 启停）。 |
+| `ebox-viewport.el` | 基于 `ebox--tm-watch-display` 的窗口尺寸、文本缩放、主题与字体变更桥接（随存活 mount 启停）。 |
 | `ebox-scroll.el` | 交互派生选择器状态、节点存活判定、容器滚动、滚轮分发与双指横向滑动手势。 |
 | `ebox-focus.el` | 焦点组、原生 `:focus-scope`（`local` 与 `modal`）、Tab 顺序、方向焦点与 `ebox-call-with-input`。 |
 | `ebox-drag.el` | 主键按下/拖动跟踪、边缘区域意图上报与终端 `xterm-mouse-mode` 鼠标解码。 |
@@ -161,7 +162,7 @@ mount 尚无任何行时跳过位置跟踪，因此首次写入空 buffer 的内
 
 mount 记录一个 viewport。`ebox-viewport.el` 监听 frame/window-size notification，等待安静间隔，然后对已显示 mount 调用 `ebox-refit`。临时 minibuffer、completion 或 echo-area 高度变化不会强制更小 viewport，除非 frame 自身改变。
 
-Buffer 文本缩放是另一种 viewport intent。`ebox-viewport.el` 在存在存活 mount 时订阅 `etaf-text-metrics-watch-display`，最后一个 mount 卸载时自动退订并清空挂起任务。flush 期间通过 `ebox--layout-ctx` 传递挂载 buffer，经 `etaf-text-metrics` 按该 buffer 的 face 计算字形宽度、原始尺寸与行高。Emacs 会就地修改 remapping alist，缓存键因此使用不可变快照；computed style 复用上下文字形缓存，不再自行跨 buffer 缓存字符宽度。窗口尺寸、文本缩放、主题与字体变更共享同一防抖结算任务，中断时保留未开始的工作。刷新后 `ebox-display-change-functions` 发布有效度量，外部图像提供者读取 `ebox-display-metrics` 重新切分固定像素内容。
+Buffer 文本缩放是另一种 viewport intent。`ebox-viewport.el` 在存在存活 mount 时订阅 `ebox--tm-watch-display`，最后一个 mount 卸载时自动退订并清空挂起任务。flush 期间通过 `ebox--layout-ctx` 传递挂载 buffer，经 `ebox-text-metrics` 按该 buffer 的 face 计算字形宽度、原始尺寸与行高。Emacs 会就地修改 remapping alist，缓存键因此使用不可变快照；computed style 复用上下文字形缓存，不再自行跨 buffer 缓存字符宽度。窗口尺寸、文本缩放、主题与字体变更共享同一防抖结算任务，中断时保留未开始的工作。刷新后 `ebox-display-change-functions` 发布有效度量，外部图像提供者读取 `ebox-display-metrics` 重新切分固定像素内容。
 
 scroll offset 存在 node 上。scroll mutation 改变可见 content lines，而非 layout constraints，因此 clean scrollable node 可直接为自身 visible height 入队 line damage。
 

@@ -9,7 +9,6 @@
     "../etaf-data",
     "../etaf-gpu",
     "../ebox",
-    "../etaf-text-metrics",
     "../ecss"
   ],
   "support": []

@@ -13,7 +13,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-text-metrics)
+(require 'ebox-text-metrics)
 (require 'ebox-measure)
 
 (defsubst ebox--fit-range-p (char)
@@ -62,7 +62,7 @@ Only graphical frames have fonts; elsewhere every row is one text line."
                   (tall (and base box (or (> (car box) (car base))
                                           (> (cdr box) (cdr base)))))
                   (foreign (and font base-family
-                                (not (etaf-text-metrics-cjk-char-p char))
+                                (not (ebox--tm-cjk-char-p char))
                                 (not (equal (let ((f (font-get font :family)))
                                               (and f (format "%s" f)))
                                             base-family))))
@@ -305,7 +305,7 @@ faces paint the exact same fallback font."
       (if cached
           (and (consp cached) cached)
         (let* ((line (ebox--face-line-height face))
-               (cjk (etaf-text-metrics-cjk-char-p (aref cluster 0)))
+               (cjk (ebox--tm-cjk-char-p (aref cluster 0)))
                (family (unless cjk (ebox--foreign-family cluster face)))
                (glyph-face (if family
                                (ebox--merge-face (ebox--family-face family) face)

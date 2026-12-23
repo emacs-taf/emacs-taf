@@ -32,7 +32,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'easymenu)
-(require 'etaf-text-metrics)
+(require 'ekp-text-metrics)
 (require 'ekp-params)
 (require 'ekp-para)
 (require 'ekp-layout)
@@ -537,7 +537,7 @@ ANNOUNCE requests interactive feedback."
 (defun ekp-buffer--on-display-change (buffer reasons)
   "Handle debounced display-change REASONS for BUFFER."
   (if (not (buffer-live-p buffer))
-      (etaf-text-metrics-unwatch-display (ekp-buffer--watch-key buffer))
+      (ekp--tm-unwatch-display (ekp-buffer--watch-key buffer))
     (with-current-buffer buffer
       (when ekp-auto-justify-mode
         (if (or (memq 'theme reasons)
@@ -656,15 +656,15 @@ ANNOUNCE requests interactive feedback."
       (remove-hook (car entry) (cdr entry) t)))
   (let ((buf (current-buffer)))
     (if enable
-        (etaf-text-metrics-watch-display
+        (ekp--tm-watch-display
          (ekp-buffer--watch-key buf)
          (lambda (reasons) (ekp-buffer--on-display-change buf reasons))
          ekp-auto-justify-resize-delay)
-      (etaf-text-metrics-unwatch-display (ekp-buffer--watch-key buf)))))
+      (ekp--tm-unwatch-display (ekp-buffer--watch-key buf)))))
 
 (defun ekp-buffer--teardown ()
   "Cancel asynchronous work and remove every EKP projection."
-  (etaf-text-metrics-unwatch-display
+  (ekp--tm-unwatch-display
    (ekp-buffer--watch-key (current-buffer)))
   (when (timerp ekp-buffer--composition-timer)
     (cancel-timer ekp-buffer--composition-timer))

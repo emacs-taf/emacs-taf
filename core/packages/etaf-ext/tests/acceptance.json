@@ -2,9 +2,9 @@
   "schema": 1,
   "load_path": [
     ".",
+    "lisp",
     "tests",
     "../ebox",
-    "../etaf-text-metrics",
     "../ecss",
     "../etaf",
     "../etaf-anim",
@@ -12,7 +12,8 @@
     "../etaf-db",
     "../etaf-ui",
     "../etaf-shell",
-    "../etaf-posframe"
+    "../etaf-posframe",
+    "../../../apps/etaf-translate"
   ],
   "support": []
 }

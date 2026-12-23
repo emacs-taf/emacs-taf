@@ -28,7 +28,7 @@
 
 (require 'cl-lib)
 (require 'seq)
-(require 'etaf-text-metrics)
+(require 'ekp-text-metrics)
 (require 'ekp-hyphen)
 (require 'ekp-params)
 
@@ -126,7 +126,7 @@ Returns nil (unknown) when font information is unavailable."
     (while (and (< i len) (not found))
       (let ((char (aref string i)))
         (when (and (> (char-width char) 1)
-                   (etaf-text-metrics-cjk-char-p char))
+                   (ekp--tm-cjk-char-p char))
           (setq found (substring string i (1+ i)))))
       (setq i (1+ i)))
     found))
@@ -187,10 +187,10 @@ Does not mark parameters as explicit; each paragraph gets fresh defaults."
 (defun ekp--flush-spaces (parts boxes prev-state next-width)
   "Join reversed space PARTS and push them to BOXES based on context.
 PREV-STATE: 1=latin, 2=CJK (previous content type).
-NEXT-WIDTH: width of next character (1=latin, 2=CJK)."
+NEXT-WIDTH: width class of next unit (1=latin, >=2=CJK/wide)."
   (when parts
     (let ((spaces (apply #'concat (nreverse parts)))
-          (cjk-involved (or (= prev-state 2) (= next-width 2))))
+          (cjk-involved (or (= prev-state 2) (>= next-width 2))))
       (cond
        ((null boxes)
         (setq boxes (cons spaces boxes)))
@@ -228,27 +228,46 @@ accumulators.  Return (new-state new-latin-word new-cjk-char new-boxes)."
       (list 2 nil (list str) (ekp--flush-latin-word latin-word boxes))
     (list 2 nil (list str) (ekp--flush-cjk-char cjk-char boxes))))
 
+(defun ekp--cluster-step (string idx len)
+  "Return exclusive end index of the token unit at IDX in STRING before LEN.
+Steps by grapheme cluster for visible non-whitespace characters so
+multi-codepoint emoji sequences stay atomic."
+  (let ((char (aref string idx)))
+    (if (or (memq char '(?\s ?\t ?\n ?\r ?\f))
+            (= (char-width char) 0)
+            (string-blank-p (substring string idx (1+ idx))))
+        (1+ idx)
+      (ekp--tm-cluster-end string idx len))))
+
+(defun ekp--cluster-state (char)
+  "Return box state (1=latin, 2=wide/CJK/emoji) for cluster head CHAR."
+  (if (or (> (char-width char) 1)
+          (ekp--tm-regional-indicator-p char))
+      2
+    1))
+
 (defun ekp--split-to-boxes (string)
   "Split STRING into typographic boxes.
-Latin words become single boxes; CJK chars — punctuation included —
-are individual boxes.  Whitespace runs are preserved as separate
-boxes.  Kinsoku is enforced later via per-gap break permissions, not
-by merging boxes."
+Latin words become single boxes; CJK chars and multi-codepoint emoji
+clusters are individual atomic boxes.  Whitespace runs are preserved
+as separate boxes.  Kinsoku is enforced later via per-gap break
+permissions, not by merging boxes."
   (if (string-blank-p string)
       (vector string)
     (let ((len (length string))
           (idx 0)
-          (state (char-width (aref string 0)))
+          (state (ekp--cluster-state (aref string 0)))
           (prev-state 1)
           latin-word cjk-char spaces boxes)
       (while (< idx len)
-        (let* ((str (substring string idx (1+ idx)))
+        (let* ((next (ekp--cluster-step string idx len))
+               (str (substring string idx next))
                (char (aref string idx))
                (width (string-width str)))
           (cond
            ((and (= 0 width)
                  (not (string-blank-p str))
-                 (etaf-text-metrics-zero-width-attaching-p char))
+                 (ekp--tm-zero-width-attaching-p char))
             (cond
              (latin-word (push str latin-word))
              (cjk-char (push str cjk-char))
@@ -269,16 +288,17 @@ by merging boxes."
                     latin-word nil))
             (push str spaces))
            (t
-            (setq boxes (ekp--flush-spaces spaces boxes prev-state width)
-                  spaces nil)
-            (pcase-let ((`(,s ,lw ,cc ,bx)
-                         (if (= 1 width)
-                             (ekp--handle-latin-char
-                              str state latin-word cjk-char boxes)
-                           (ekp--handle-cjk-char
-                            str state latin-word cjk-char boxes))))
-              (setq state s latin-word lw cjk-char cc boxes bx)))))
-        (setq idx (1+ idx)))
+            (let ((unit-state (ekp--cluster-state char)))
+              (setq boxes (ekp--flush-spaces spaces boxes prev-state unit-state)
+                    spaces nil)
+              (pcase-let ((`(,s ,lw ,cc ,bx)
+                           (if (= 1 unit-state)
+                               (ekp--handle-latin-char
+                                str state latin-word cjk-char boxes)
+                             (ekp--handle-cjk-char
+                              str state latin-word cjk-char boxes))))
+                (setq state s latin-word lw cjk-char cc boxes bx)))))
+          (setq idx next)))
       (setq boxes (ekp--flush-cjk-char cjk-char boxes))
       (setq boxes (ekp--flush-latin-word latin-word boxes))
       (setq boxes (ekp--flush-trailing-spaces spaces boxes))
@@ -299,6 +319,7 @@ by merging boxes."
 
 ;; Defined by the dynamic module (native/ekp.dylib | .so | .dll)
 (declare-function ekp-c-init "ext:ekp")
+(declare-function ekp-c-cleanup "ext:ekp")
 (declare-function ekp-c-version "ext:ekp")
 (declare-function ekp-c-thread-count "ext:ekp")
 
@@ -310,6 +331,8 @@ by merging boxes."
 
 (defun ekp--module-reload (module)
   "Load MODULE, copying to a cleaned temp file only when reloading live."
+  (when (fboundp 'ekp-c-cleanup)
+    (ekp-c-cleanup))
   (if (not ekp-c-module-loaded)
       (module-load module)
     (ekp--cleanup-temp-module)

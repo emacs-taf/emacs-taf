@@ -9,7 +9,6 @@ body:
       label: Target package or layer
       options:
         - "Core framework (ecss / ekp / ebox / etaf / etaf-ui)"
-        - "Extensions (etaf-ext / etaf-hints / etaf-highlight / etaf-translate / etaf-export)"
         - "Installer / archive (etaf-install / etaf.top)"
         - "Reference manual (etaf-manual)"
         - "Application (specify name below)"

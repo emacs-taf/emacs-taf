@@ -29,7 +29,7 @@
 
 (require 'cl-lib)
 (require 'seq)
-(require 'etaf-text-metrics)
+(require 'ekp-text-metrics)
 (require 'ekp-params)
 
 (cl-defstruct (ekp--policy-interval (:constructor ekp--policy-interval-create))
@@ -63,8 +63,8 @@ Returns one of `space', `latin', `cjk', `cjk-open', `cjk-close'.
      ((or (string-blank-p str) (= (string-width str) 0)) 'space)
      ((or (string= "“" str) (string= "”" str)) 'cjk)
      ((= (string-width str) 1) 'latin)
-     ((etaf-text-metrics-kinsoku-no-end-p char) 'cjk-open)
-     ((etaf-text-metrics-cjk-fullwidth-punct-p char) 'cjk-close)
+     ((ekp--tm-kinsoku-no-end-p char) 'cjk-open)
+     ((ekp--tm-cjk-fullwidth-punct-p char) 'cjk-close)
      (t 'cjk))))
 
 (defun ekp--box-edge-char (box from-end)
@@ -151,7 +151,7 @@ the deprecated ZWNBSP.")
 BOX-TYPE is BOX's (start . end) type pair from `ekp--box-type'."
   (and (not (eq ekp-kinsoku-profile 'off))
        (or (eq (car box-type) 'cjk-close)
-           (ekp--box-all-pred-p box #'etaf-text-metrics-kinsoku-no-start-p)
+           (ekp--box-all-pred-p box #'ekp--tm-kinsoku-no-start-p)
            (and (> (length box) 0)
                 (eq ekp-kinsoku-profile 'ja)
                 (ekp--char-in-string-p
@@ -166,7 +166,7 @@ BOX-TYPE is BOX's (start . end) type pair from `ekp--box-type'."
 BOX-TYPE is BOX's (start . end) type pair from `ekp--box-type'."
   (and (not (eq ekp-kinsoku-profile 'off))
        (or (eq (cdr box-type) 'cjk-open)
-           (ekp--box-all-pred-p box #'etaf-text-metrics-kinsoku-no-end-p)
+           (ekp--box-all-pred-p box #'ekp--tm-kinsoku-no-end-p)
            (and (> (length box) 0)
                 (eq ekp-kinsoku-profile 'custom)
                 (ekp--char-in-string-p

@@ -12,7 +12,6 @@
     "../etaf-shell",
     "../etaf-doc",
     "../ebox",
-    "../etaf-text-metrics",
     "../ecss",
     "../etaf-posframe",
     "../etaf-db",

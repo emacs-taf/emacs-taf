@@ -5,14 +5,14 @@
 ;;; Commentary:
 
 ;; Bridges Emacs window, text-scale, theme, and font change events to mounted
-;; Ebox trees via `etaf-text-metrics-watch-display'.  Hooks and timers stay
+;; Ebox trees via `ebox--tm-watch-display'.  Hooks and timers stay
 ;; registered only while at least one mounted buffer is live, so unmounting
 ;; leaves no lingering watchers or timers.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-text-metrics)
+(require 'ebox-text-metrics)
 (require 'ebox-measure)
 (require 'ebox-writer)
 (require 'ebox-buffer)
@@ -21,7 +21,7 @@
   "Live mounted buffers currently tracked by the viewport bridge.")
 
 (defvar ebox--viewport-watch-delay nil
-  "Debounce delay currently registered with `etaf-text-metrics-watch-display'.")
+  "Debounce delay currently registered with `ebox--tm-watch-display'.")
 
 (defvar ebox--window-size-change-in-progress nil
   "Non-nil while Ebox is draining one batch of viewport notifications.")
@@ -157,7 +157,7 @@ the hook last ran for BUFFER.")
       (when first-error (signal (car first-error) (cdr first-error))))))
 
 (defun ebox--viewport-on-display (reasons)
-  "Handle settled `etaf-text-metrics-watch-display' notification REASONS."
+  "Handle settled `ebox--tm-watch-display' notification REASONS."
   (when (or (memq 'theme reasons) (memq 'font reasons))
     (maphash (lambda (buf _)
                (when (and (buffer-live-p buf) (ebox-buffer-mount buf)
@@ -174,7 +174,7 @@ the hook last ran for BUFFER.")
       (push frame ebox--window-size-change-pending-frames))
     (unless (eql ebox--viewport-watch-delay ebox-viewport-settle-delay)
       (setq ebox--viewport-watch-delay ebox-viewport-settle-delay)
-      (etaf-text-metrics-watch-display
+      (ebox--tm-watch-display
        'ebox-viewport #'ebox--viewport-on-display ebox-viewport-settle-delay))))
 
 (defun ebox--window-buffer-change (frame)
@@ -201,7 +201,7 @@ the hook last ran for BUFFER.")
       (push (current-buffer) ebox--text-scale-pending))
     (unless (eql ebox--viewport-watch-delay ebox-viewport-settle-delay)
       (setq ebox--viewport-watch-delay ebox-viewport-settle-delay)
-      (etaf-text-metrics-watch-display
+      (ebox--tm-watch-display
        'ebox-viewport #'ebox--viewport-on-display ebox-viewport-settle-delay))))
 
 (defun ebox--viewport-prune-mounts ()
@@ -214,9 +214,9 @@ the hook last ran for BUFFER.")
     (dolist (buf stale) (remhash buf ebox--viewport-mounts))))
 
 (defun ebox--viewport-install-bridge ()
-  "Install `etaf-text-metrics' display watcher and intent hooks."
+  "Install `ebox-text-metrics' display watcher and intent hooks."
   (setq ebox--viewport-watch-delay ebox-viewport-settle-delay)
-  (etaf-text-metrics-watch-display
+  (ebox--tm-watch-display
    'ebox-viewport #'ebox--viewport-on-display ebox-viewport-settle-delay)
   (when (boundp 'window-size-change-functions)
     (add-hook 'window-size-change-functions #'ebox--window-size-change))
@@ -228,7 +228,7 @@ the hook last ran for BUFFER.")
 
 (defun ebox--viewport-uninstall-bridge ()
   "Unregister display watcher, remove intent hooks, and clear pending state."
-  (etaf-text-metrics-unwatch-display 'ebox-viewport)
+  (ebox--tm-unwatch-display 'ebox-viewport)
   (setq ebox--viewport-watch-delay nil)
   (when (boundp 'window-size-change-functions)
     (remove-hook 'window-size-change-functions #'ebox--window-size-change))

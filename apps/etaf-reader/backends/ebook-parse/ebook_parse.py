@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""ebook-parse CLI — the single model-visible entry of the skill.
+"""ebook-parse CLI — parse local ebooks into structured JSON.
 
-    pi-skill ebook-parse <command> [arguments]
+    ebook_parse.py <command> [arguments]
 
 Every content command prints one stable JSON object (plus a machine readable
 `error=`/`hint=` pair on stderr when it fails) so callers never parse prose.
@@ -32,7 +32,7 @@ VALUE_NAMES = {"--out", "--timeout", "--limit", "--media-dir", "--media-prefix",
 def usage(rc=0):
     text = """ebook-parse — 把本地电子书解析成统一结构（元数据/目录/章节/纯文本/搜索）
 
-用法: pi-skill ebook-parse <命令> [参数...]
+用法: ebook_parse.py <命令> [参数...]
 
 命令:
   check                        自检：Python、poppler、内置解析用例
@@ -108,7 +108,7 @@ def read_int(flags, name, default=None):
         return int(flags[name])
     except (TypeError, ValueError):
         fail("usage", "--%s 需要整数，收到 %s" % (name, flags[name]),
-             "见 pi-skill ebook-parse help", rc=2)
+             "见 ebook_parse.py help", rc=2)
 
 
 def timeout_of(flags):
@@ -117,7 +117,7 @@ def timeout_of(flags):
 
 def require_file(positionals, position=0, label="文件"):
     if len(positionals) <= position:
-        fail("usage", "缺少%s参数" % label, "见 pi-skill ebook-parse help", rc=2)
+        fail("usage", "缺少%s参数" % label, "见 ebook_parse.py help", rc=2)
     path = positionals[position]
     if not os.path.isfile(path):
         fail("notfound", "文件不存在: %s" % path,
@@ -160,19 +160,19 @@ def cmd_toc(positionals, flags):
 def cmd_chapter(positionals, flags):
     path = require_file(positionals)
     if len(positionals) < 2:
-        fail("usage", "缺少章节序号", "先跑 pi-skill ebook-parse toc <文件>", rc=2)
+        fail("usage", "缺少章节序号", "先跑 ebook_parse.py toc <文件>", rc=2)
     try:
         index = int(positionals[1])
     except ValueError:
         fail("usage", "章节序号需要整数，收到 %s" % positionals[1],
-             "见 pi-skill ebook-parse help", rc=2)
+             "见 ebook_parse.py help", rc=2)
     media_dir = flags.get("media-dir")
     prefix = flags.get("media-prefix", "images/")
     book = load(path, timeout=timeout_of(flags), media_dir=media_dir,
                 media_prefix=prefix)
     if index < 0 or index >= len(book.chapters):
         fail("notfound", "第 %d 章不存在（共 %d 章）" % (index, len(book.chapters)),
-             "用 pi-skill ebook-parse toc %s 看目录" % path)
+             "用 ebook_parse.py toc %s 看目录" % path)
     chapter = book.chapters[index]
     if flags.get("out"):
         out = write_json(flags["out"], chapter.to_dict())
@@ -196,7 +196,7 @@ def cmd_text(positionals, flags):
         if chapter_index < 0 or chapter_index >= len(book.chapters):
             fail("notfound", "第 %d 章不存在（共 %d 章）"
                  % (chapter_index, len(book.chapters)),
-                 "用 pi-skill ebook-parse toc %s 看目录" % path)
+                 "用 ebook_parse.py toc %s 看目录" % path)
         text = book.chapters[chapter_index].text
     else:
         text = "\n\n".join(chapter.text for chapter in book.chapters)
@@ -223,7 +223,7 @@ def cmd_text(positionals, flags):
 def cmd_search(positionals, flags):
     path = require_file(positionals)
     if len(positionals) < 2:
-        fail("usage", "缺少搜索关键词", "见 pi-skill ebook-parse help", rc=2)
+        fail("usage", "缺少搜索关键词", "见 ebook_parse.py help", rc=2)
     query = " ".join(positionals[1:])
     limit = read_int(flags, "limit", DEFAULT_LIMIT) or DEFAULT_LIMIT
     book = load(path, timeout=timeout_of(flags))
@@ -235,7 +235,7 @@ def cmd_search(positionals, flags):
 
 def cmd_scan(positionals, flags):
     if not positionals:
-        fail("usage", "缺少目录参数", "见 pi-skill ebook-parse help", rc=2)
+        fail("usage", "缺少目录参数", "见 ebook_parse.py help", rc=2)
     directory = positionals[0]
     if not os.path.isdir(directory):
         fail("notfound", "目录不存在: %s" % directory, "检查路径")
@@ -281,7 +281,7 @@ def cmd_extract(positionals, flags):
     path = require_file(positionals)
     out = flags.get("out")
     if not out:
-        fail("usage", "extract 需要 --out <目录>", "见 pi-skill ebook-parse help",
+        fail("usage", "extract 需要 --out <目录>", "见 ebook_parse.py help",
              rc=2)
     out = os.path.abspath(os.path.expanduser(out))
     exists = os.path.isdir(out) and os.listdir(out)

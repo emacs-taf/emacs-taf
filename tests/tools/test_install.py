@@ -810,9 +810,9 @@ class InstallTests(unittest.TestCase):
         (let ((md-cell (substring-no-properties (aref (funcall find-row 'etaf-md) cli-idx))))
           (unless (string-prefix-p "opt: ffmpeg, qrencode" md-cell)
             (error "Wrong etaf-md System CLI cell: %S" md-cell)))
-        (let ((exp-cell (substring-no-properties (aref (funcall find-row 'etaf-export) cli-idx))))
+        (let ((exp-cell (substring-no-properties (aref (funcall find-row 'etaf-ext) cli-idx))))
           (unless (string-match-p "rsvg-convert" exp-cell)
-            (error "Wrong etaf-export System CLI cell: %S" exp-cell)))))))
+            (error "Wrong etaf-ext System CLI cell: %S" exp-cell)))))))
 """)
 
     def test_platform_package_manager_commands_combine_missing_tools(self):

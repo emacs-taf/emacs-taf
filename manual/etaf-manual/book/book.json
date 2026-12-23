@@ -1,7 +1,7 @@
 {
   "title": {
     "en": "ETAF Reference Manual",
-    "zh-CN": "ETAF \u53c2\u8003\u624b\u518c"
+    "zh-CN": "ETAF 参考手册"
   },
   "languages": [
     "en",
@@ -9,7 +9,6 @@
   ],
   "packages": [
     "ecss",
-    "etaf-text-metrics",
     "ekp",
     "ebox",
     "etaf",
@@ -32,7 +31,6 @@
     "styles",
     "tokens",
     "ecss",
-    "etaf-text-metrics",
     "ekp",
     "ebox",
     "etaf",
@@ -51,7 +49,7 @@
       "id": "overview",
       "title": {
         "en": "Overview",
-        "zh-CN": "\u603b\u8bba"
+        "zh-CN": "总论"
       },
       "chapters": [
         "introduction",
@@ -63,7 +61,7 @@
       "id": "programming-model",
       "title": {
         "en": "The ETAF Programming Model",
-        "zh-CN": "ETAF \u7f16\u7a0b\u6a21\u578b"
+        "zh-CN": "ETAF 编程模型"
       },
       "chapters": [
         "views",
@@ -80,7 +78,7 @@
       "id": "styles",
       "title": {
         "en": "Styles",
-        "zh-CN": "\u6837\u5f0f"
+        "zh-CN": "样式"
       },
       "chapters": [
         "style-system",
@@ -95,7 +93,7 @@
       "id": "layout-and-rendering",
       "title": {
         "en": "Layout and Rendering",
-        "zh-CN": "\u5e03\u5c40\u4e0e\u6e32\u67d3"
+        "zh-CN": "布局与渲染"
       },
       "chapters": [
         "rendering-model",
@@ -104,7 +102,6 @@
         "grid-layout",
         "positioning-layers-and-overlays",
         "text",
-        "text-metrics",
         "images",
         "viewport",
         "scrolling",
@@ -115,7 +112,7 @@
       "id": "interaction",
       "title": {
         "en": "Interaction",
-        "zh-CN": "\u4ea4\u4e92"
+        "zh-CN": "交互"
       },
       "chapters": [
         "interaction-overview",
@@ -131,7 +128,7 @@
       "id": "data-and-async",
       "title": {
         "en": "Data and Asynchrony",
-        "zh-CN": "\u6570\u636e\u4e0e\u5f02\u6b65"
+        "zh-CN": "数据与异步"
       },
       "chapters": [
         "async",
@@ -147,7 +144,7 @@
       "id": "animation-and-media",
       "title": {
         "en": "Animation and Media",
-        "zh-CN": "\u52a8\u753b\u4e0e\u5a92\u4f53"
+        "zh-CN": "动画与媒体"
       },
       "chapters": [
         "animation",
@@ -159,7 +156,7 @@
       "id": "ui-components",
       "title": {
         "en": "The UI Component Library",
-        "zh-CN": "UI \u7ec4\u4ef6\u5e93"
+        "zh-CN": "UI 组件库"
       },
       "chapters": [
         "ui-overview",
@@ -185,7 +182,7 @@
       "id": "panels",
       "title": {
         "en": "Floating Panels",
-        "zh-CN": "\u6d6e\u52a8\u9762\u677f"
+        "zh-CN": "浮动面板"
       },
       "chapters": [
         "posframe-panels",
@@ -196,7 +193,7 @@
       "id": "standalone-ebox",
       "title": {
         "en": "Using Ebox Standalone",
-        "zh-CN": "\u72ec\u7acb\u4f7f\u7528 Ebox"
+        "zh-CN": "独立使用 Ebox"
       },
       "chapters": [
         "ebox-node-construction",
@@ -210,7 +207,7 @@
       "id": "standalone-ecss",
       "title": {
         "en": "ECSS as a General Library",
-        "zh-CN": "ECSS \u4f5c\u4e3a\u901a\u7528\u5e93"
+        "zh-CN": "ECSS 作为通用库"
       },
       "chapters": [
         "ecss-schema-packages",
@@ -226,7 +223,7 @@
       "id": "standalone-ekp",
       "title": {
         "en": "EKP Paragraph Typesetting",
-        "zh-CN": "EKP \u6bb5\u843d\u6392\u7248"
+        "zh-CN": "EKP 段落排版"
       },
       "chapters": [
         "ekp-principles",
@@ -243,7 +240,7 @@
       "id": "framework-internals",
       "title": {
         "en": "Framework Internals and Extension",
-        "zh-CN": "\u6846\u67b6\u5185\u90e8\u4e0e\u6269\u5c55"
+        "zh-CN": "框架内部与扩展"
       },
       "chapters": [
         "module-map",
@@ -261,28 +258,28 @@
       "id": "standard-errors",
       "title": {
         "en": "Standard Errors",
-        "zh-CN": "\u6807\u51c6\u9519\u8bef"
+        "zh-CN": "标准错误"
       }
     },
     {
       "id": "standard-hooks",
       "title": {
         "en": "Standard Hooks",
-        "zh-CN": "\u6807\u51c6\u94a9\u5b50"
+        "zh-CN": "标准钩子"
       }
     },
     {
       "id": "standard-key-bindings",
       "title": {
         "en": "Standard Key Bindings",
-        "zh-CN": "\u6807\u51c6\u952e\u4f4d"
+        "zh-CN": "标准键位"
       }
     },
     {
       "id": "user-options-and-variables",
       "title": {
         "en": "User Options and Variables",
-        "zh-CN": "\u7528\u6237\u9009\u9879\u4e0e\u53d8\u91cf"
+        "zh-CN": "用户选项与变量"
       }
     },
     {
@@ -290,7 +287,7 @@
       "generate": "token-table",
       "title": {
         "en": "Theme Token Table",
-        "zh-CN": "\u4e3b\u9898 token \u8868"
+        "zh-CN": "主题 token 表"
       }
     },
     {
@@ -298,7 +295,7 @@
       "generate": "style-quick-reference",
       "title": {
         "en": "Style Property Quick Reference",
-        "zh-CN": "\u6837\u5f0f\u5c5e\u6027\u901f\u67e5"
+        "zh-CN": "样式属性速查"
       }
     },
     {
@@ -306,7 +303,7 @@
       "generate": "host-and-property-quick-reference",
       "title": {
         "en": "Host and Semantic Property Quick Reference",
-        "zh-CN": "Host \u4e0e\u8bed\u4e49\u5c5e\u6027\u901f\u67e5"
+        "zh-CN": "Host 与语义属性速查"
       }
     },
     {
@@ -314,28 +311,28 @@
       "generate": "component-quick-reference",
       "title": {
         "en": "Component Quick Reference",
-        "zh-CN": "\u7ec4\u4ef6\u901f\u67e5"
+        "zh-CN": "组件速查"
       }
     },
     {
       "id": "glossary",
       "title": {
         "en": "Glossary",
-        "zh-CN": "\u672f\u8bed\u8868"
+        "zh-CN": "术语表"
       }
     },
     {
       "id": "versions-and-migration",
       "title": {
         "en": "Versions and Migration",
-        "zh-CN": "\u7248\u672c\u4e0e\u8fc1\u79fb"
+        "zh-CN": "版本与迁移"
       }
     },
     {
       "id": "license",
       "title": {
         "en": "License",
-        "zh-CN": "\u8bb8\u53ef"
+        "zh-CN": "许可"
       }
     }
   ],
@@ -345,7 +342,7 @@
       "generate": "concept-index",
       "title": {
         "en": "Concept Index",
-        "zh-CN": "\u6982\u5ff5\u7d22\u5f15"
+        "zh-CN": "概念索引"
       }
     },
     {
@@ -353,7 +350,7 @@
       "generate": "symbol-index",
       "title": {
         "en": "Symbol Index",
-        "zh-CN": "\u7b26\u53f7\u7d22\u5f15"
+        "zh-CN": "符号索引"
       }
     }
   ]

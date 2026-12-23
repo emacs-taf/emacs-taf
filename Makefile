@@ -96,7 +96,7 @@ perf-check:
 perf-compare:
 	python3 scripts/performance.py compare "$(BASELINE)" "$(RESULT)"
 
-CORE_AUDIT_PKGS ?= core/packages/ecss core/packages/etaf-text-metrics core/packages/ekp core/packages/ebox core/packages/etaf
+CORE_AUDIT_PKGS ?= core/packages/ecss core/packages/ekp core/packages/ebox core/packages/etaf
 TEST_AUDIT_ROUNDS ?= 3
 .PHONY: declare-audit test-audit core-audit
 declare-audit:

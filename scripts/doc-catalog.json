@@ -7,27 +7,19 @@
       "core_en": "CSS cascade engine: selectors, specificity, custom properties and computed styles",
       "core_zh": "CSS 级联样式引擎：选择器、优先级、自定义属性与计算样式"
     },
-    "etaf-text-metrics": {
-      "en": "Shared text pixel measurement, CJK/kinsoku rules, grapheme clustering and display invalidation",
-      "zh": "共享文本像素测量、CJK/禁则标点、字素簇切分与显示变更去抖监听",
-      "core_en": "Shared Ring 0 text metrics: pixel width measurement, CJK/kinsoku predicates, grapheme clusters, usable window width and display-change watchers",
-      "core_zh": "共享 Ring 0 文本度量底座：像素宽度测量、CJK/禁则判定、字素簇切分、窗口可用宽度与显示失效监听"
-    },
     "ekp": {
       "en": "Knuth–Plass paragraph layout",
       "zh": "Knuth–Plass 段落排版",
       "core_en": "Knuth–Plass paragraph line breaking, with optional prebuilt C module",
-      "core_zh": "Knuth–Plass 段落断行引擎，支持可选预编译 C 动态模块",
-      "deps_en": "etaf-text-metrics",
-      "deps_zh": "etaf-text-metrics"
+      "core_zh": "Knuth–Plass 段落断行引擎，支持可选预编译 C 动态模块"
     },
     "ebox": {
       "en": "Box layout, rendering and incremental publication",
       "zh": "Box 布局、渲染与增量发布",
       "core_en": "Box/Flex/Grid layout, rendering and incremental buffer publication",
       "core_zh": "Box / Flex / Grid 布局、渲染与增量 buffer 发布引擎",
-      "deps_en": "ecss, etaf-text-metrics",
-      "deps_zh": "ecss、etaf-text-metrics"
+      "deps_en": "ecss",
+      "deps_zh": "ecss"
     },
     "etaf": {
       "en": "Components, state and application runtime",
@@ -54,8 +46,8 @@
       "core_zh": "任意 ETAF View 的浮动子 frame 面板宿主"
     },
     "etaf-ext": {
-      "en": "Universal extension engine, lifecycle manager and host hooks for ETAF apps",
-      "zh": "通用扩展引擎、生命周期管理与宿主钩子",
+      "en": "Universal extension engine, lifecycle manager, host hooks, built-in highlighter and vector SVG/PDF export",
+      "zh": "通用扩展引擎、生命周期管理、宿主钩子、内置划线高亮与矢量 SVG/PDF 导出",
       "core_en": "Universal extension engine, lifecycle manager and host hooks",
       "core_zh": "通用扩展引擎、生命周期管理与宿主钩子"
     },
@@ -109,23 +101,11 @@
       "core_en": "Live inspector, box overlay and target picker for ETAF buffers (incubating)",
       "core_zh": "ETAF buffer 实时检查器、盒模型浮层与目标拾取工具（孵化中）"
     },
-    "etaf-highlight": {
-      "en": "Text highlighting and anchored notes across ETAF views",
-      "zh": "跨 ETAF 视图的高亮与批注笔记",
-      "core_en": "Persistent text highlighting and anchored notes across ETAF views",
-      "core_zh": "跨 ETAF 视图的持久化高亮与锚定批注"
-    },
     "etaf-translate": {
       "en": "Immersive inline and side-by-side translation for ETAF views",
       "zh": "面向 ETAF 视图的沉浸式双语对照翻译",
       "core_en": "Immersive inline and side-by-side translation for ETAF views",
       "core_zh": "沉浸式行内与对照翻译扩展"
-    },
-    "etaf-export": {
-      "en": "Vector SVG and PDF export for ETAF rendered pages",
-      "zh": "将 ETAF 渲染页面导出为矢量 SVG 与 PDF",
-      "core_en": "Zero-browser vector SVG and PDF export for rendered ETAF pages",
-      "core_zh": "无浏览器矢量 SVG 与 PDF 导出扩展"
     },
     "etaf-desktop": {
       "en": "Desktop window-management application built from ETAF and ETAF UI",
@@ -237,7 +217,6 @@
   },
   "core_order": [
     "ecss",
-    "etaf-text-metrics",
     "ekp",
     "ebox",
     "etaf",
@@ -256,10 +235,7 @@
     "etaf-manual",
     "etaf-devtools"
   ],
-  "extension_order": [
-    "etaf-highlight",
-    "etaf-export"
-  ],
+  "extension_order": [],
   "app_order": [
     "etaf-desktop",
     "etaf-ncm",

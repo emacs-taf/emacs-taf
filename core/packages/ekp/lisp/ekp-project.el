@@ -28,7 +28,7 @@
 
 (require 'cl-lib)
 (require 'seq)
-(require 'etaf-text-metrics)
+(require 'ekp-text-metrics)
 (require 'ekp-params)
 (require 'ekp-policy)
 (require 'ekp-para)
@@ -372,7 +372,7 @@ caps the narrowest live window at N pixels."
 
 (defun ekp-buffer--window-pixel (&optional window)
   "Return usable text width in pixels for WINDOW."
-  (max 1 (- (or (etaf-text-metrics-window-usable-width window) 0)
+  (max 1 (- (or (ekp--tm-window-usable-width window) 0)
             ekp-buffer-margin-pixel
             (ekp-buffer--protrusion-reserve))))
 

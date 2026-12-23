@@ -63,9 +63,7 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (etaf-agenda "Daily log, task list, calendar and habits" application etaf-agenda-open sqlite)
     (etaf-xiangqi "Xiangqi" game etaf-xiangqi-open)
     (etaf-tanks "Tank battle" game etaf-tanks-open)
-    (etaf-highlight "Highlighter and notes extension" extension nil melpa)
     (etaf-translate "Immersive page translation extension" extension nil melpa)
-    (etaf-export "Vector PDF and SVG export extension" extension nil melpa)
     (etaf-install "Install ETAF" framework etaf-install)
     (etaf "ETAF core microkernel" framework nil)
     (etaf-anim "Reactive animation and color transitions" framework nil)
@@ -83,7 +81,6 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (etaf-gamekit "Game runtime for Godot battles" framework nil)
     (ebox "Box model renderer" framework nil)
     (ecss "CSS cascade engine" framework nil)
-    (etaf-text-metrics "Shared text metrics and Unicode primitives" framework nil)
     (ekp "Knuth-Plass paragraph layout" framework nil))
   "Installable targets as (PACKAGE LABEL GROUP OPEN &rest CAPABILITIES).
 GROUP groups the menu: `application', `game', `extension' or `framework'.

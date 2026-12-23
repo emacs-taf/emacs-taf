@@ -4,8 +4,8 @@
 
 ;;; Commentary:
 
-;; Automated real-GUI verification runner exercising the pure `etaf-ext' engine
-;; together with native extension packages (`etaf-translate', `etaf-highlight')
+;; Automated real-GUI verification runner exercising `etaf-ext' (including its
+;; built-in `etaf-ext-highlight' extension) together with `etaf-translate'
 ;; and standalone `etaf-devtools' across light/dark themes
 ;; and wide/narrow viewports, capturing real macOS screenshots.
 
@@ -18,7 +18,6 @@
 (require 'etaf-ui)
 (require 'etaf-posframe)
 (require 'etaf-ext)
-(require 'etaf-highlight)
 (require 'etaf-translate)
 (require 'etaf-devtools)
 
@@ -184,7 +183,7 @@ var b = w.kCGWindowBounds;
           (etaf-node 'text (list :id "lead-para" :class "prose-lead" :color fg)
                      '("A pure extension engine keeps zero bundled plugins while independent packages compose seamlessly over the same ETAF Host tree."))
           (etaf-node 'text (list :id "second-para" :class "prose-body" :color fg)
-                     '("Here etaf-translate, etaf-highlight, and etaf-devtools run together on one document without coupling to each other."))))
+                     '("Here etaf-translate, etaf-ext-highlight, and etaf-devtools run together on one document without coupling to each other."))))
         (etaf-node
          'flex (list :width 'stretch :gap '((lh 0) (ch 2)) :align-items 'center)
          (list
@@ -234,8 +233,8 @@ var b = w.kCGWindowBounds;
             (cond
              ((string-search "pure extension engine" text)
               "纯粹的扩展引擎不内置任何业务插件，所有独立扩展包在同一棵 ETAF Host 树上无缝叠加组合。")
-             ((string-search "etaf-translate, etaf-highlight" text)
-              "这里 etaf-translate、etaf-highlight 与 etaf-devtools 三个独立包同时运行且彼此零耦合。")
+             ((string-search "etaf-translate, etaf-ext-highlight" text)
+              "这里 etaf-translate、etaf-ext-highlight 与 etaf-devtools 三个扩展同时运行且彼此零耦合。")
              (t (concat "【译】" text)))))
          (clicks-ref (etaf-ref nil))
          (theme-ref nil)
@@ -269,12 +268,12 @@ var b = w.kCGWindowBounds;
           ;; Activate independent packages: translate + highlight + built-in quick-jump
           (let* ((tree (etaf-runtime-host-tree art-rt))
                  (p1 (etaf-ext-gui--find-text-host tree "pure extension engine"))
-                 (p2 (etaf-ext-gui--find-text-host tree "etaf-translate, etaf-highlight")))
+                 (p2 (etaf-ext-gui--find-text-host tree "etaf-translate, etaf-ext-highlight")))
             (etaf-translate-enable art-rt :engine 'function :mode 'bilingual-stacked
                                    :style 'left-bar :source-lang "en" :target-lang "zh-CN")
-            (etaf-highlight-apply art-rt p1 2 23 :color 'yellow
-                                  :note "独立包架构：零内置插件，按需组合")
-            (etaf-highlight-apply art-rt p2 5 66 :color 'green)
+            (etaf-ext-highlight-apply art-rt p1 2 23 :color 'yellow
+                                      :note "独立包架构：按需组合")
+            (etaf-ext-highlight-apply art-rt p2 5 66 :color 'green)
             (let ((codes (etaf-quick-jump art-rt)))
               (etaf-ext-gui--settle 0.35)
               (let* ((ov (etaf-ext-gui--check-overflow art-buf))

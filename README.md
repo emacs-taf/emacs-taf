@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 45 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (19 core framework, extension and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `manual/` (1 standalone reference-manual package), `apps/` (18 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 42 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (16 core framework, extension and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `manual/` (1 standalone reference-manual package), `apps/` (18 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -55,9 +55,8 @@ Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` a
 | Package | Responsibility | Monorepo dependencies |
 | --- | --- | --- |
 | [ecss](core/packages/ecss) | Selector and cascade semantics | None |
-| [etaf-text-metrics](core/packages/etaf-text-metrics) | Shared text pixel measurement, CJK/kinsoku rules, grapheme clustering and display invalidation | None |
-| [ekp](core/packages/ekp) | Knuth–Plass paragraph layout | etaf-text-metrics |
-| [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss, etaf-text-metrics |
+| [ekp](core/packages/ekp) | Knuth–Plass paragraph layout | None |
+| [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss |
 | [etaf](core/packages/etaf) | Components, state and application runtime | ebox, ecss |
 | [etaf-anim](core/packages/etaf-anim) | Reactive animation transitions, springs, timelines, frame loops and OKLab color mixing | etaf |
 | [etaf-data](core/packages/etaf-data) | Reactive data controllers, async adapters, path-isolated stores, process helpers and list caches | etaf |
@@ -68,7 +67,7 @@ Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` a
 | [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, etaf-anim, ebox, etaf-ui |
 | [etaf-doc](core/packages/etaf-doc) | Shared document engine: Markdown parsing/highlighting/rendering, LRU image & QR caches, QuickJS Mermaid/MathJax worker, workspace assets, node protocol and editorial widgets | etaf, etaf-data, etaf-ui |
 | [etaf-gpu](core/packages/etaf-gpu) | GPU vector renderer backend and shared inline `egfx` host geometry helpers | etaf, ebox |
-| [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager and host hooks for ETAF apps | etaf, etaf-ui, etaf-shell, etaf-posframe, etaf-db |
+| [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager, host hooks, built-in highlighter and vector SVG/PDF export | etaf, etaf-ui, etaf-shell, etaf-posframe, etaf-db |
 | [etaf-gamekit](core/packages/etaf-gamekit) | Game definitions, independent instances, actions and backend adapters | etaf, etaf-ui, etaf-shell |
 | [etaf-install](core/packages/etaf-install) | Official `package.el` installer, capability doctor, native module downloader and package manager | None |
 
@@ -78,8 +77,6 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 
 | Extension | Responsibility | Framework dependencies |
 | --- | --- | --- |
-| [etaf-highlight](core/packages/etaf-highlight) | Text highlighting and anchored notes across ETAF views | etaf, etaf-ui, etaf-ext |
-| [etaf-export](core/packages/etaf-export) | Vector SVG and PDF export for ETAF rendered pages | etaf, etaf-ui, etaf-shell, etaf-ext |
 
 ### Reference Manual & Site (`manual/`)
 
@@ -155,7 +152,7 @@ These companion repositories build on the ETAF framework through published packa
 <!-- BEGIN:GENERATED:root-layout-en -->
 ```text
 emacs-taf/
-├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<19 core/ext/installer pkgs>
+├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<16 core/ext/installer pkgs>
 ├── incubating/               # 1 monorepo-only incubating package(s) (excluded from core projection)
 ├── manual/                   # 1 standalone reference manual & site package (→ emacs-taf/etaf-manual)
 ├── apps/                     # 21 end-user applications (published apps project individually → emacs-taf/<app>)

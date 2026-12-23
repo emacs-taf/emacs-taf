@@ -6,13 +6,13 @@
 
 ;; Owns `ebox--layout-ctx' for threading layout/paint pass state without deep
 ;; dynamic variable stacks, delegates raw pixel measurement and Unicode
-;; clustering to `etaf-text-metrics', caches per-face glyph advances, builds
+;; clustering to `ebox-text-metrics', caches per-face glyph advances, builds
 ;; interned pixel spaces and display twins, and computes row strut heights.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-text-metrics)
+(require 'ebox-text-metrics)
 
 ;; The graphical branch is not entered on builds without native fonts.
 (declare-function font-info "font.c" (name &optional frame))
@@ -191,7 +191,7 @@ face, and a list of faces drops such members.  `:overline' stays: it adds
 (defun ebox--compute-metric-key ()
   "Return an immutable key for the measuring buffer's metric context.
 Covers frame, font, default face height, measurement epoch, face remapping,
-and canonical display locals from `etaf-text-metrics-buffer-locals'."
+and canonical display locals from `ebox--tm-buffer-locals'."
   (with-current-buffer (or (ebox--ctx-measure-buffer) (current-buffer))
     (let* ((raw-frame (window-frame (ebox--measuring-window)))
            (ws (window-system raw-frame))
@@ -200,7 +200,7 @@ and canonical display locals from `etaf-text-metrics-buffer-locals'."
            (frame (ebox--effective-metric-frame raw-frame ws font height))
            (locals (mapcar (lambda (var)
                              (and (boundp var) (symbol-value var)))
-                           (etaf-text-metrics-buffer-locals)))
+                           (ebox--tm-buffer-locals)))
            (now (list ebox--width-epoch frame font height locals)))
       (unless (equal now ebox--metric-snapshot)
         (setq ebox--metric-snapshot (copy-tree now)
@@ -250,7 +250,7 @@ into a line set by another script."
       (let* ((box (ebox--line-box face frame))
              (height (car box))
              (ascent (cdr box)))
-        (list :char-width (max 1 (etaf-text-metrics-string-pixel-width "0" buffer))
+        (list :char-width (max 1 (ebox--tm-string-pixel-width "0" buffer))
               :line-height height
               :ascent (min 100 (max 1 (ceiling (* 100.0 ascent) height))))))))
 
@@ -351,7 +351,7 @@ redisplay per flush."
         (redisplay t)))))
 
 (defun ebox--measure-raw (string)
-  "Measure STRING with active paint-target override or `etaf-text-metrics'."
+  "Measure STRING with active paint-target override or `ebox-text-metrics'."
   (let ((override (ebox--ctx-measure-override)))
     (if (and (functionp override)
              (or (zerop (length string))
@@ -361,12 +361,12 @@ redisplay per flush."
                                    (and (> (length string) 0)
                                         (get-text-property 0 'face string)))
                           0)))
-      (etaf-text-metrics-string-pixel-width
+      (ebox--tm-string-pixel-width
        string (or (ebox--ctx-measure-buffer) (current-buffer))))))
 
 (defun ebox--measure-raw-size (string)
   "Return STRING's (WIDTH . HEIGHT) in pixels in the measuring context."
-  (etaf-text-metrics-string-pixel-size
+  (ebox--tm-string-pixel-size
    string (or (ebox--ctx-measure-buffer) (current-buffer))))
 
 (defun ebox--char-width (char face)
@@ -598,7 +598,7 @@ fixed display spaces are one unit each.  FACE is the node's font face."
   (let ((pos 0) (len (length string)) units)
     (if (ebox--plain-string-p string)
         (while (< pos len)
-          (let ((next (etaf-text-metrics-cluster-end string pos len)))
+          (let ((next (ebox--tm-cluster-end string pos len)))
             (push (list pos next (ebox--cluster-width string pos next face))
                   units)
             (setq pos next)))
@@ -608,7 +608,7 @@ fixed display spaces are one unit each.  FACE is the node's font face."
                (next (if display
                          (or (next-single-property-change pos 'display string len)
                              len)
-                       (etaf-text-metrics-cluster-end string pos len)))
+                       (ebox--tm-cluster-end string pos len)))
                (width
                 (cond (space space)
                       (display (ebox--display-width string pos next face))
@@ -633,7 +633,7 @@ fixed display spaces are one unit each.  FACE is the node's font face."
                        (or (>= next len) (< (aref string next) 128))))
                 (setq total (+ total (ebox--char-width char face))
                       pos (1+ pos))
-              (let ((next (etaf-text-metrics-cluster-end string pos len)))
+              (let ((next (ebox--tm-cluster-end string pos len)))
                 (setq total (+ total (ebox--cluster-width string pos next face))
                       pos next)))))
         total)

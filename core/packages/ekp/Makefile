@@ -1,10 +1,10 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-PROVIDERS := -L ../etaf-text-metrics
-API_PROVIDER_PATH := -L ../etaf-text-metrics
-SOURCES := lisp/ekp-hyphen.el lisp/ekp-params.el lisp/ekp-utils.el \
-	lisp/ekp-policy.el lisp/ekp-para.el lisp/ekp-dp.el \
+PROVIDERS :=
+API_PROVIDER_PATH :=
+SOURCES := lisp/ekp-text-metrics.el lisp/ekp-hyphen.el lisp/ekp-params.el \
+	lisp/ekp-utils.el lisp/ekp-policy.el lisp/ekp-para.el lisp/ekp-dp.el \
 	lisp/ekp-layout.el lisp/ekp-project.el lisp/ekp-live.el \
 	lisp/ekp-buffer.el ekp.el
 .PHONY: compile check clean native-build

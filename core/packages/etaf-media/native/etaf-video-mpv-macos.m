@@ -25,6 +25,7 @@
 #import <IOSurface/IOSurface.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -99,38 +100,48 @@ typedef struct {
 } etaf_cgl_api_t;
 
 static etaf_cgl_api_t g_cgl;
+static dispatch_once_t g_cgl_once;
+
+static inline void
+etaf_macos_on_main (dispatch_block_t block)
+{
+	if ([NSThread isMainThread])
+		block();
+	else
+		dispatch_async(dispatch_get_main_queue(), block);
+}
 
 static bool
 etaf_cgl_ensure_loaded (void)
 {
-	if (g_cgl.loaded)
-		return g_cgl.ready;
-	g_cgl.loaded = true;
-	g_cgl.lib = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL",
-	                   RTLD_LAZY | RTLD_LOCAL);
-	if (!g_cgl.lib)
-		return false;
-#define SYM(f) do { *(void **) (&g_cgl.f) = dlsym(g_cgl.lib, #f); if (!g_cgl.f) return false; } while (0)
-	SYM(CGLChoosePixelFormat);
-	SYM(CGLDestroyPixelFormat);
-	SYM(CGLCreateContext);
-	SYM(CGLDestroyContext);
-	SYM(CGLSetCurrentContext);
-	SYM(CGLGetCurrentContext);
-	SYM(CGLTexImageIOSurface2D);
-	SYM(glGenTextures);
-	SYM(glDeleteTextures);
-	SYM(glBindTexture);
-	SYM(glTexParameteri);
-	SYM(glGenFramebuffers);
-	SYM(glDeleteFramebuffers);
-	SYM(glBindFramebuffer);
-	SYM(glFramebufferTexture2D);
-	SYM(glCheckFramebufferStatus);
-	SYM(glFlush);
+	dispatch_once(&g_cgl_once, ^{
+		g_cgl.loaded = true;
+		g_cgl.lib = dlopen("/System/Library/Frameworks/OpenGL.framework/OpenGL",
+		                   RTLD_LAZY | RTLD_LOCAL);
+		if (!g_cgl.lib)
+			return;
+#define SYM(f) do { *(void **) (&g_cgl.f) = dlsym(g_cgl.lib, #f); if (!g_cgl.f) return; } while (0)
+		SYM(CGLChoosePixelFormat);
+		SYM(CGLDestroyPixelFormat);
+		SYM(CGLCreateContext);
+		SYM(CGLDestroyContext);
+		SYM(CGLSetCurrentContext);
+		SYM(CGLGetCurrentContext);
+		SYM(CGLTexImageIOSurface2D);
+		SYM(glGenTextures);
+		SYM(glDeleteTextures);
+		SYM(glBindTexture);
+		SYM(glTexParameteri);
+		SYM(glGenFramebuffers);
+		SYM(glDeleteFramebuffers);
+		SYM(glBindFramebuffer);
+		SYM(glFramebufferTexture2D);
+		SYM(glCheckFramebufferStatus);
+		SYM(glFlush);
 #undef SYM
-	g_cgl.ready = true;
-	return true;
+		g_cgl.ready = true;
+	});
+	return g_cgl.ready;
 }
 
 static void *
@@ -168,10 +179,12 @@ etaf_mpv_macos_release_surfaces (etaf_mpv_macos_gpu_t *g)
 		return;
 	if (g->video_layer_ref) {
 		CALayer *vl = (__bridge CALayer *) g->video_layer_ref;
-		[CATransaction begin];
-		[CATransaction setDisableActions:YES];
-		vl.contents = nil;
-		[CATransaction commit];
+		etaf_macos_on_main(^{
+			[CATransaction begin];
+			[CATransaction setDisableActions:YES];
+			vl.contents = nil;
+			[CATransaction commit];
+		});
 	}
 	if (g->cgl) {
 		etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();
@@ -334,21 +347,23 @@ etaf_mpv_macos_gpu_create (const etaf_mpv_api *api,
 		g->host_layer_ref = CFBridgingRetain(host_layer);
 
 		CALayer *vl = [CALayer layer];
-		vl.opaque = YES;
-		vl.contentsGravity = kCAGravityResize;
-		vl.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
-		vl.frame = host_layer.bounds;
-		vl.actions = @{
-			@"contents": [NSNull null],
-			@"bounds":   [NSNull null],
-			@"position": [NSNull null],
-			@"frame":    [NSNull null],
-		};
-		[CATransaction begin];
-		[CATransaction setDisableActions:YES];
-		[host_layer addSublayer:vl];
-		[CATransaction commit];
 		g->video_layer_ref = CFBridgingRetain(vl);
+		etaf_macos_on_main(^{
+			[CATransaction begin];
+			[CATransaction setDisableActions:YES];
+			vl.opaque = YES;
+			vl.contentsGravity = kCAGravityResize;
+			vl.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+			vl.frame = host_layer.bounds;
+			vl.actions = @{
+				@"contents": [NSNull null],
+				@"bounds":   [NSNull null],
+				@"position": [NSNull null],
+				@"frame":    [NSNull null],
+			};
+			[host_layer addSublayer:vl];
+			[CATransaction commit];
+		});
 
 		etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();
 		g_cgl.CGLSetCurrentContext(cgl);
@@ -408,23 +423,26 @@ etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
 		CALayer *host_layer = (__bridge CALayer *) g->host_layer_ref;
 		CALayer *vl = (__bridge CALayer *) g->video_layer_ref;
 		bool resized = (g->surf_w != phys_w || g->surf_h != phys_h);
-		if (host_layer && vl) {
-			CGRect hb = host_layer.bounds;
-			CGRect vf = vl.frame;
-			if (vf.origin.x != hb.origin.x || vf.origin.y != hb.origin.y
-			    || vf.size.width != hb.size.width || vf.size.height != hb.size.height) {
-				[CATransaction begin];
-				[CATransaction setDisableActions:YES];
-				vl.frame = hb;
-				[CATransaction commit];
-			}
-		}
 
 		/* Do ZERO GPU work when libmpv has no new video frame and size is unchanged. */
 		bool need_render = (flags & ETAF_MPV_RENDER_UPDATE_FRAME) != 0
 			|| !g->has_frame || resized;
-		if (!need_render)
+		if (!need_render) {
+			if (host_layer && vl) {
+				etaf_macos_on_main(^{
+					CGRect hb = host_layer.bounds;
+					CGRect vf = vl.frame;
+					if (vf.origin.x != hb.origin.x || vf.origin.y != hb.origin.y
+					    || vf.size.width != hb.size.width || vf.size.height != hb.size.height) {
+						[CATransaction begin];
+						[CATransaction setDisableActions:YES];
+						vl.frame = hb;
+						[CATransaction commit];
+					}
+				});
+			}
 			return false;
+		}
 
 		if (!etaf_mpv_macos_ensure_surfaces(g, phys_w, phys_h))
 			return false;
@@ -460,10 +478,23 @@ etaf_mpv_macos_gpu_render (etaf_mpv_macos_gpu_t *g, int phys_w, int phys_h,
 		g_cgl.CGLSetCurrentContext(prev);
 
 		if (rc >= 0 && vl && g->iosurf[g->cur_slot]) {
-			[CATransaction begin];
-			[CATransaction setDisableActions:YES];
-			vl.contents = (__bridge id) g->iosurf[g->cur_slot];
-			[CATransaction commit];
+			IOSurfaceRef surf = g->iosurf[g->cur_slot];
+			CFRetain(surf);
+			etaf_macos_on_main(^{
+				[CATransaction begin];
+				[CATransaction setDisableActions:YES];
+				if (host_layer) {
+					CGRect hb = host_layer.bounds;
+					CGRect vf = vl.frame;
+					if (vf.origin.x != hb.origin.x || vf.origin.y != hb.origin.y
+					    || vf.size.width != hb.size.width || vf.size.height != hb.size.height) {
+						vl.frame = hb;
+					}
+				}
+				vl.contents = (__bridge id) surf;
+				[CATransaction commit];
+				CFRelease(surf);
+			});
 			return true;
 		}
 		return false;
@@ -523,17 +554,22 @@ etaf_mpv_macos_gpu_destroy (etaf_mpv_macos_gpu_t *g)
 		}
 		etaf_mpv_macos_release_surfaces(g);
 		if (g->video_layer_ref) {
-			CALayer *vl = (__bridge CALayer *) g->video_layer_ref;
-			[CATransaction begin];
-			[CATransaction setDisableActions:YES];
-			[vl removeFromSuperlayer];
-			[CATransaction commit];
-			CFRelease(g->video_layer_ref);
+			CALayer *vl = (__bridge_transfer CALayer *) g->video_layer_ref;
 			g->video_layer_ref = NULL;
+			etaf_macos_on_main(^{
+				[CATransaction begin];
+				[CATransaction setDisableActions:YES];
+				vl.contents = nil;
+				[vl removeFromSuperlayer];
+				[CATransaction commit];
+			});
 		}
 		if (g->host_layer_ref) {
-			CFRelease(g->host_layer_ref);
+			CALayer *hl = (__bridge_transfer CALayer *) g->host_layer_ref;
 			g->host_layer_ref = NULL;
+			etaf_macos_on_main(^{
+				(void) hl;
+			});
 		}
 		if (g->cgl) {
 			etaf_cgl_ctx_t prev = g_cgl.CGLGetCurrentContext();

@@ -6,7 +6,7 @@
 
 <!-- index: 入口文件; 模块; load-path; 内部 feature -->
 
-每个包在仓库根有一个入口文件，以包名命名：`ecss.el`、`etaf-text-metrics.el`、`ekp.el`、`ebox.el`、`etaf.el`、`etaf-anim.el`、`etaf-data.el`、`etaf-db.el`、`etaf-ui.el`、`etaf-shell.el`、`etaf-media.el`、`etaf-doc.el`、`etaf-gpu.el` 和 `etaf-posframe.el`。入口把包的 `lisp/` 目录加进 `load-path`，按固定顺序加载实现模块，并持有权威的 Commentary。程序把仓库根加进 `load-path` 并 require 入口；它从不 require `lisp/` 下的文件。[生态与分层](ecosystem-and-layers.md#公共接口)一节给出这条规则及其推论：入口 Commentary 没有列出的 feature 与符号都是内部的，即使名字里没有双减号。
+每个包在仓库根有一个入口文件，以包名命名：`ecss.el`、`ebox.el`、`ekp.el`、`ebox.el`、`etaf.el`、`etaf-anim.el`、`etaf-data.el`、`etaf-db.el`、`etaf-ui.el`、`etaf-shell.el`、`etaf-media.el`、`etaf-doc.el`、`etaf-gpu.el` 和 `etaf-posframe.el`。入口把包的 `lisp/` 目录加进 `load-path`，按固定顺序加载实现模块，并持有权威的 Commentary。程序把仓库根加进 `load-path` 并 require 入口；它从不 require `lisp/` 下的文件。[生态与分层](ecosystem-and-layers.md#公共接口)一节给出这条规则及其推论：入口 Commentary 没有列出的 feature 与符号都是内部的，即使名字里没有双减号。
 
 `lisp/` 下的模块是私有实现文件。本章描述它们负责什么，而不是它们里面有什么：它们的符号、数据结构与内部函数都在手册之外，表里也不给出任何调用方式。模块名可能在任何一次发布中变化，因此包以外的任何东西都不该依赖这种划分。
 
@@ -28,17 +28,15 @@
 
 选择器解析器位于最底层，对样式与规则一无所知。选择器匹配与属性 schema 直接建在它之上；样式表与计算样式存储位于两者之上；层叠模块汇合各层完成样式计算；文件模块在顶层把静态规则文本解析为已校验规则。
 
-## `etaf-text-metrics` 的模块
 
-<!-- index: etaf-text-metrics-measure.el; etaf-text-metrics-unicode.el; etaf-text-metrics-watch.el -->
+<!-- index: ebox-measure.el; ebox-unicode.el; ebox-watch.el -->
 
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
-| `lisp/etaf-text-metrics-measure.el` | 带 buffer 上下文的像素宽/高测量、规范显示局部变量与可用窗口宽度 | — |
-| `lisp/etaf-text-metrics-unicode.el` | CJK 区间、全角标点、避头尾规则、字符簇切分与零宽附着谓词 | — |
-| `lisp/etaf-text-metrics-watch.el` | 按键防抖的显示变化监听注册表（窗口尺寸、文字缩放、主题与字体） | — |
+| `lisp/ebox-measure.el` | 带 buffer 上下文的像素宽/高测量、规范显示局部变量与可用窗口宽度 | — |
+| `lisp/ebox-unicode.el` | CJK 区间、全角标点、避头尾规则、字符簇切分与零宽附着谓词 | — |
+| `lisp/ebox-watch.el` | 按键防抖的显示变化监听注册表（窗口尺寸、文字缩放、主题与字体） | — |
 
-`etaf-text-metrics` 的三个模块彼此独立且无外部包依赖，为 `ekp` 与 `ebox` 提供共享的文本度量与显示监听底座。
 
 ## Ebox 的模块
 
@@ -49,13 +47,10 @@
 | `lisp/ebox-size.el` | `(unit number)` 长度与尺寸函数的纯校验和解析 | — |
 | `lisp/ebox-style-schema.el` | 样式属性定义、别名、简写展开器与归一化表 | `lisp/ebox-size.el` |
 | `lisp/ebox-style.el` | 值校验器、ECSS schema 注册、共享 scope 与样式编译 | `lisp/ebox-size.el`、`lisp/ebox-style-schema.el`、ECSS |
-| `lisp/ebox-measure.el` | 布局 pass 上下文、基于 `etaf-text-metrics` 的像素测量、字形宽度缓存、显示空格/孪生与行撑杆 | `etaf-text-metrics` |
-| `lisp/ebox-emoji.el` | 超高回退字形缩放、回退字体族锁定与非阻塞 macOS emoji 辅助程序编译 | `etaf-text-metrics`、`lisp/ebox-measure.el` |
 | `lisp/ebox-kitty.el` | Kitty 终端图形协议探测、Unicode placeholder 栅格与终端实时帧流 | — |
 | `lisp/ebox-image.el` | 图片准备、转换器协议、不可变光栅缓存与亮度合成 | `lisp/ebox-measure.el`、`lisp/ebox-kitty.el` |
 | `lisp/ebox-node.el` | 保留节点记录、分块子序列、O(1) ECSS 结构与兄弟适配器、脏失效、批处理与树变更 | `lisp/ebox-size.el`、`lisp/ebox-style-schema.el`、`lisp/ebox-style.el`、`lisp/ebox-measure.el`、ECSS |
 | `lisp/ebox-node-style.el` | 哈希共享的计算样式层叠、face 驻留、作者构建器（`ebox-build`）与样式检查 | `lisp/ebox-node.el`、ECSS |
-| `lisp/ebox-inline.el` | 行内片段构建、经 `etaf-text-metrics` 的避头尾断行与像素精确文本切片 | `etaf-text-metrics`、`lisp/ebox-measure.el`、`lisp/ebox-emoji.el`、`lisp/ebox-node.el`、`lisp/ebox-node-style.el` |
 | `lisp/ebox-damage.el` | 浮层宿主注册、锚定落位、行缓存失效与根行编辑规划 | `lisp/ebox-node.el`、`lisp/ebox-node-style.el`、`lisp/ebox-inline.el` |
 | `lisp/ebox-layout.el` | 固有尺寸、布局缓存、block/flow/column/row/image 布局与容器分发钩子 | `lisp/ebox-image.el`、`lisp/ebox-node.el`、`lisp/ebox-node-style.el`、`lisp/ebox-inline.el`、`lisp/ebox-damage.el` |
 | `lisp/ebox-relayout.el` | 局部重排、堆叠容器增量增删操作与静止浮层损坏保留 | `lisp/ebox-layout.el` |
@@ -64,9 +59,7 @@
 | `lisp/ebox-paint-backdrop.el` | 片段拼接、终端与图形边框线、圆角/次像素 SVG 形状与 `:backdrop-filter` 压暗 | `lisp/ebox-image.el`、`lisp/ebox-node.el`、`lisp/ebox-node-style.el`、`lisp/ebox-inline.el` |
 | `lisp/ebox-paint.el` | 行合成、图片背景合成、按 z 序拼接浮层与行首撑杆 | `lisp/ebox-layout.el`、`lisp/ebox-paint-backdrop.el` |
 | `lisp/ebox-writer.el` | 挂载记录、稀疏行锚点、位置追踪与片段级增量 buffer 差异写入 | `lisp/ebox-paint.el` |
-| `lisp/ebox-buffer.el` | 挂载生命周期、显示局部变量管理、画布/fringe 背景同步、flush 编排、视口尺寸与 refit | `etaf-text-metrics`、`lisp/ebox-relayout.el`、`lisp/ebox-grid.el`、`lisp/ebox-writer.el` |
 | `lisp/ebox-query.el` | 几何、盒度量、行跨度、边界、绘制快照、浮层遮挡缓存、命中测试与 ECSS 选择器查询 | `lisp/ebox-buffer.el`、ECSS |
-| `lisp/ebox-viewport.el` | 经 `etaf-text-metrics-watch-display` 将窗口尺寸、文字缩放、主题与字体变化桥接到存活挂载的 refit | `etaf-text-metrics`、`lisp/ebox-buffer.el` |
 | `lisp/ebox-scroll.el` | 派生交互选择器状态、节点存活判定、容器滚动、滚轮分发与双指滑动 | `lisp/ebox-query.el` |
 | `lisp/ebox-focus.el` | 焦点组、原生 `:focus-scope`（`local` 与 `modal`）、Tab 顺序、方向焦点与 `ebox-call-with-input` | `lisp/ebox-scroll.el` |
 | `lisp/ebox-drag.el` | 主键按下与拖拽追踪、边缘意图上报与终端鼠标解码 | `lisp/ebox-focus.el` |
@@ -177,18 +170,11 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
-| `lisp/ekp-params.el` | 参数、缓存与共享显示度量辅助 | `etaf-text-metrics` |
 | `lisp/ekp-hyphen.el` | Liang 断字模式与字典 | — |
-| `lisp/ekp-utils.el` | 字体处理、度量辅助与原生模块构建和加载 | `etaf-text-metrics`、`lisp/ekp-hyphen.el`、`lisp/ekp-params.el` |
-| `lisp/ekp-policy.el` | 断行策略、词元分类器与避头尾规则 | `etaf-text-metrics`、`lisp/ekp-params.el` |
-| `lisp/ekp-para.el` | 段落预处理、切分、缓存与前缀和行度量 | `etaf-text-metrics`、`lisp/ekp-hyphen.el`、`lisp/ekp-params.el`、`lisp/ekp-utils.el`、`lisp/ekp-policy.el` |
 | `lisp/ekp-dp.el` | Knuth–Plass 动态规划与 C 动态模块桥 | `lisp/ekp-params.el`、`lisp/ekp-utils.el`、`lisp/ekp-para.el` |
 | `lisp/ekp-layout.el` | 语义布局方案与字符串两端对齐渲染 | `lisp/ekp-params.el`、`lisp/ekp-policy.el`、`lisp/ekp-para.el`、`lisp/ekp-dp.el` |
-| `lisp/ekp-project.el` | buffer 策略、窗口几何与文本属性投影 | `etaf-text-metrics`、`lisp/ekp-params.el`、`lisp/ekp-policy.el`、`lisp/ekp-para.el`、`lisp/ekp-layout.el` |
 | `lisp/ekp-live.el` | 实时编辑增量事务与局部投影 | `lisp/ekp-params.el`、`lisp/ekp-utils.el`、`lisp/ekp-policy.el`、`lisp/ekp-dp.el`、`lisp/ekp-layout.el`、`lisp/ekp-project.el` |
-| `lisp/ekp-buffer.el` | 非破坏性 region/buffer 交互排版命令与自动排版模式 | `etaf-text-metrics`、`lisp/ekp-params.el`、`lisp/ekp-para.el`、`lisp/ekp-layout.el`、`lisp/ekp-project.el`、`lisp/ekp-live.el` |
 
-EKP 只依赖 `etaf-text-metrics`，独立于 ECSS、Ebox 与 ETAF：底层模块负责参数、断字、字体、断行策略、段落预处理与 Knuth–Plass 动态规划；`lisp/ekp-layout.el` 生成语义方案与两端对齐字符串；`lisp/ekp-project.el`、`lisp/ekp-live.el` 与 `lisp/ekp-buffer.el` 在其上分层提供非破坏性 buffer 投影、实时编辑岛与交互命令。[实现](ekp-implementation.md)一章讲这些模块实现的流水线。
 
 ## 组件目录与存储包
 

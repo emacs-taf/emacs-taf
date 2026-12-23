@@ -69,7 +69,7 @@ git clone https://github.com/emacs-taf/etaf-xiangqi.git
 ```
 
 ```elisp
-(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui" "etaf-shell" "etaf-gamekit"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui" "etaf-shell" "etaf-gamekit"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (add-to-list 'load-path "/path/to/etaf-xiangqi")
 (require 'etaf-xiangqi)

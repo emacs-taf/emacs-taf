@@ -24,9 +24,6 @@
 
 (declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
 (declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-ext--sync-keys-on-runtime "etaf-ext-keys" (runtime))
-(declare-function etaf-ext--clear-dispatch-key-layer "etaf-ext-keys" (runtime))
-(declare-function etaf-ext-manage "etaf-ext-ui" (&optional target-runtime))
 
 (defcustom etaf-ext-notify-function nil
   "Optional sink called with `(TITLE &rest ARGS)' by `etaf-ext-notify'.
@@ -91,8 +88,8 @@ When nil (default), falls back to `message'."
         (interactive "e")
         (with-selected-window (posn-window (event-start ev))
           (let ((rt (etaf-runtime-for-buffer (current-buffer))))
-            (if (fboundp 'etaf-ext-manage)
-                (etaf-ext-manage rt)
+            (if (functionp etaf-ext--open-manager-fn)
+                (funcall etaf-ext--open-manager-fn rt)
               (message "ETAF Extensions active"))))))
     (define-key map [mode-line mouse-2]
       (lambda (ev)
@@ -177,8 +174,8 @@ When nil (default), falls back to `message'."
          :ttl 8.0
          :actions (list (list :id 'open :label "打开扩展中心" :primary t
                               :fn (lambda ()
-                                    (when (fboundp 'etaf-ext-manage)
-                                      (etaf-ext-manage)))))))
+                                    (when (functionp etaf-ext--open-manager-fn)
+                                      (funcall etaf-ext--open-manager-fn nil)))))))
       (message "ETAF 扩展 %s 连续异常 %d 次，已自动暂停并清理" ext-id streak))
     (etaf-ext--emit-change 'error ext-id)))
 
@@ -701,8 +698,8 @@ Requires `notify' permission."
 
 (defun etaf-ext--install-keys (_spec runtime)
   "Reconcile all extension key layers on RUNTIME through `etaf-ext-keys'."
-  (when (fboundp 'etaf-ext--sync-keys-on-runtime)
-    (etaf-ext--sync-keys-on-runtime runtime)))
+  (when (functionp etaf-ext--sync-keys-fn)
+    (funcall etaf-ext--sync-keys-fn runtime)))
 
 (defun etaf-ext--cancel-ctx-timers (ctx)
   "Cancel any pending debounce timers on CTX."
@@ -845,8 +842,8 @@ Return non-nil when an attachment or key layer was removed."
               (let ((etaf-ext--attach-trigger 'auto))
                 (etaf-ext-attach id runtime)))
           (etaf-ext-detach id runtime))))
-    (when (fboundp 'etaf-ext--sync-keys-on-runtime)
-      (etaf-ext--sync-keys-on-runtime runtime))
+    (when (functionp etaf-ext--sync-keys-fn)
+      (funcall etaf-ext--sync-keys-fn runtime))
     (etaf-ext--update-indicator runtime)))
 
 (defun etaf-ext--sync-ext-on-all (id)
@@ -859,8 +856,8 @@ Return non-nil when an attachment or key layer was removed."
             (let ((etaf-ext--attach-trigger 'auto))
               (etaf-ext-attach id rt)))
         (etaf-ext-detach id rt))
-      (when (fboundp 'etaf-ext--sync-keys-on-runtime)
-        (etaf-ext--sync-keys-on-runtime rt)))))
+      (when (functionp etaf-ext--sync-keys-fn)
+        (funcall etaf-ext--sync-keys-fn rt)))))
 
 (defun etaf-ext-sync (&optional runtime)
   "Ensure lifecycle hooks are installed and reconcile extensions on RUNTIME.
@@ -990,8 +987,8 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
       (puthash rt t etaf-ext--pure-runtimes)
       (dolist (id (copy-sequence etaf-ext--order))
         (ignore-errors (etaf-ext-detach id rt)))
-      (when (fboundp 'etaf-ext--clear-dispatch-key-layer)
-        (etaf-ext--clear-dispatch-key-layer rt))
+      (when (functionp etaf-ext--clear-dispatch-keys-fn)
+        (funcall etaf-ext--clear-dispatch-keys-fn rt))
       (etaf-ext--update-indicator rt)
       (etaf-ext--emit-change 'pure-mode-on nil)
       t)))
@@ -1178,8 +1175,8 @@ When RUNTIME is nil, reconciles all live mounted Runtimes.  Does nothing when
           (etaf-ext--sync-runtime rt)))
     (setq etaf-ext--explicitly-disabled t)
     (dolist (rt (etaf-runtime-list))
-      (when (fboundp 'etaf-ext--clear-dispatch-key-layer)
-        (etaf-ext--clear-dispatch-key-layer rt))
+      (when (functionp etaf-ext--clear-dispatch-keys-fn)
+        (funcall etaf-ext--clear-dispatch-keys-fn rt))
       (dolist (id (copy-sequence etaf-ext--order))
         (ignore-errors (etaf-ext-detach id rt))))
     (etaf-ext--remove-hooks)))

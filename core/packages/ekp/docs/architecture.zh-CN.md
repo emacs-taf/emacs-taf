@@ -10,9 +10,9 @@
  字符串
    │
    ▼
- ① 分词          ekp--split-to-boxes          (lisp/ekp-utils.el + etaf-text-metrics)
-   │             拉丁词 / CJK 单字 / 空格串 → 盒子(box);
-   │             零宽附着规则由 etaf-text-metrics 提供
+ ① 分词          ekp--split-to-boxes          (lisp/ekp-utils.el + lisp/ekp-text-metrics.el)
+   │             拉丁词 / CJK 单字 / emoji 簇 / 空格串 → 盒子(box);
+   │             字素簇切分与零宽附着规则由 lisp/ekp-text-metrics.el 提供
    ▼
  ② 断词          ekp--split-with-hyphen       (lisp/ekp-para.el + lisp/ekp-hyphen.el)
    │             拉丁词盒子 → 音节盒子(Liang 模式)

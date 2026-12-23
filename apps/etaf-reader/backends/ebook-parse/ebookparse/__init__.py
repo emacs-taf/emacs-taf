@@ -6,8 +6,8 @@ Public entry points:
          media_prefix="images/", cover_dir=None) -> Book
     search(book, query, limit=50, case_sensitive=False) -> list of matches
 
-The CLI in ``scripts/ebook_parse.py`` is the supported interface for the Pi
-skill and for the etaf-reader application.
+The CLI in ``ebook_parse.py`` is the supported interface for command-line
+use and for the etaf-reader application.
 """
 
 from .detect import detect, stat_file  # noqa: F401

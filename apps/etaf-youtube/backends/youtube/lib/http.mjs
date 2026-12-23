@@ -272,12 +272,13 @@ export async function chooseRoute(exclude = undefined) {
   }
   const candidates = [...new Set([
     '',
+    process.env.ETAF_YOUTUBE_PROXY,
     process.env.HTTPS_PROXY,
     process.env.https_proxy,
+    process.env.HTTP_PROXY,
+    process.env.http_proxy,
     process.env.ALL_PROXY,
     process.env.all_proxy,
-    'http://127.0.0.1:7890',
-    'http://127.0.0.1:1080',
   ].filter(x => x !== undefined && x !== exclude))];
 
   for (const proxy of candidates) {

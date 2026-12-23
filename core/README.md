@@ -3,7 +3,7 @@
 [中文说明](README.zh-CN.md) · [Documentation](https://etaf.top) · [Monorepo](https://github.com/emacs-taf/emacs-taf) · [Package Archive](https://etaf.top/packages/) · [Sponsor](https://etaf.top/sponsor/)
 
 <!-- BEGIN:GENERATED:core-overview-en -->
-> **Read-only core projection.** This repository aggregates all 19 published ETAF core framework packages, universal extensions, the official installer and the bilingual reference manual from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
+> **Read-only core projection.** This repository aggregates all 16 published ETAF core framework packages, universal extensions, the official installer and the bilingual reference manual from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
 >
 > Please submit all pull requests to **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**.
 <!-- END:GENERATED:core-overview-en -->
@@ -38,7 +38,6 @@ Or add the subdirectories under `packages/` of this checkout directly to `load-p
 | Package | Role |
 | --- | --- |
 | [`ecss`](packages/ecss) | CSS cascade engine: selectors, specificity, custom properties and computed styles |
-| [`etaf-text-metrics`](packages/etaf-text-metrics) | Shared Ring 0 text metrics: pixel width measurement, CJK/kinsoku predicates, grapheme clusters, usable window width and display-change watchers |
 | [`ekp`](packages/ekp) | Knuth–Plass paragraph line breaking, with optional prebuilt C module |
 | [`ebox`](packages/ebox) | Box/Flex/Grid layout, rendering and incremental buffer publication |
 | [`etaf`](packages/etaf) | Declarative components, reactive state, hosts and application lifecycle |
@@ -59,8 +58,6 @@ Or add the subdirectories under `packages/` of this checkout directly to `load-p
 
 | Extension | Description |
 | --- | --- |
-| [`etaf-highlight`](packages/etaf-highlight) | Persistent text highlighting and anchored notes across ETAF views |
-| [`etaf-export`](packages/etaf-export) | Zero-browser vector SVG and PDF export for rendered ETAF pages |
 <!-- END:GENERATED:core-packages-en -->
 
 ## Contributing

@@ -29,7 +29,7 @@
   "Workspace checkout that owns this file.")
 
 (defconst etaf-ecosystem--order
-  '(ecss etaf-text-metrics ekp ebox etaf etaf-anim etaf-data etaf-db
+  '(ecss ekp ebox etaf etaf-anim etaf-data etaf-db
     etaf-ui etaf-shell etaf-posframe etaf-media etaf-doc etaf-gpu
     etaf-gamekit etaf-ext etaf-install etaf-manual etaf-desktop)
   "Workspace packages in dependency order; unlisted packages load last.")

@@ -74,15 +74,9 @@
 "pkg:etaf-hints":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-hints/**"]
-"pkg:etaf-highlight":
-  - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-highlight/**"]
 "pkg:etaf-translate":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-translate/**"]
-"pkg:etaf-export":
-  - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-export/**"]
 "pkg:etaf-manual":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-manual/**"]

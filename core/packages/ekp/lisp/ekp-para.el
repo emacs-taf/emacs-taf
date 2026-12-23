@@ -29,7 +29,7 @@
 
 (require 'cl-lib)
 (require 'seq)
-(require 'etaf-text-metrics)
+(require 'ekp-text-metrics)
 (require 'ekp-hyphen)
 (require 'ekp-params)
 (require 'ekp-utils)
@@ -257,7 +257,7 @@ BOX-TYPE is BOX's (start . end) type pair from `ekp--box-type'."
            (ratio (cond
                    ((eq tail-type 'cjk-close)
                     (alist-get 'cjk-close ekp-protrusion-ratios 0))
-                   ((etaf-text-metrics-kinsoku-no-start-p last-char)
+                   ((ekp--tm-kinsoku-no-start-p last-char)
                     (alist-get 'latin-close ekp-protrusion-ratios 0))
                    (t 0))))
       (if (> ratio 0)

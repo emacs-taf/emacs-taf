@@ -1,8 +1,5 @@
 {
-  "backend_leaks": {
-    "apps/etaf-reader/backends/ebook-parse/ebook_parse.py": 11,
-    "apps/etaf-youtube/backends/youtube/lib/http.mjs": 1
-  },
+  "backend_leaks": {},
   "defaults": {
     "backend_leaks": 0,
     "file_loc": 800,
@@ -308,29 +305,8 @@
       "max_def_loc": 118,
       "max_depth": 18
     },
-    "core/packages/etaf-export/etaf-export.el": {
-      "swallowers": 3
-    },
-    "core/packages/etaf-export/lisp/etaf-export-pdf.el": {
-      "swallowers": 1
-    },
-    "core/packages/etaf-export/lisp/etaf-export-snapshot.el": {
-      "file_loc": 1037,
-      "max_def_loc": 125,
-      "max_depth": 20,
-      "swallowers": 4
-    },
-    "core/packages/etaf-export/lisp/etaf-export-svg.el": {
-      "max_def_loc": 187,
-      "max_depth": 21
-    },
-    "core/packages/etaf-export/lisp/etaf-export-ui.el": {
-      "file_loc": 957,
-      "max_def_loc": 183,
-      "swallowers": 5
-    },
     "core/packages/etaf-ext/lisp/etaf-ext-core.el": {
-      "swallowers": 4
+      "swallowers": 2
     },
     "core/packages/etaf-ext/lisp/etaf-ext-keys.el": {
       "max_def_loc": 141,
@@ -338,11 +314,11 @@
       "swallowers": 7
     },
     "core/packages/etaf-ext/lisp/etaf-ext-runtime.el": {
-      "file_loc": 1047,
+      "file_loc": 1044,
       "swallowers": 8
     },
     "core/packages/etaf-ext/lisp/etaf-ext-ui.el": {
-      "file_loc": 1324,
+      "file_loc": 1323,
       "max_def_loc": 395,
       "max_depth": 28,
       "swallowers": 5
@@ -360,10 +336,6 @@
       "max_def_loc": 256,
       "max_depth": 25,
       "swallowers": 3
-    },
-    "core/packages/etaf-highlight/etaf-highlight.el": {
-      "max_depth": 22,
-      "swallowers": 1
     },
     "core/packages/etaf-install/lisp/etaf-install-catalog.el": {
       "max_depth": 18,
@@ -602,7 +574,6 @@
     "apps/etaf-translate": 2,
     "apps/zettel": 3,
     "core/packages/etaf": 9,
-    "core/packages/etaf-ext": 3,
     "core/packages/etaf-gamekit": 4,
     "core/packages/etaf-install": 2,
     "incubating/etaf-devtools": 4,

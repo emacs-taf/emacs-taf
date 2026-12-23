@@ -28,7 +28,7 @@
 
 (require 'cl-lib)
 (require 'seq)
-(require 'etaf-text-metrics)
+(require 'ekp-text-metrics)
 
 (defgroup ekp nil
   "Knuth-Plass optimal line breaking with CJK support."
@@ -466,24 +466,57 @@ left with no properties are dropped entirely."
               (push (list start end props) out))))))
     (nreverse out)))
 
+(defun ekp--display-frame ()
+  "Return the frame whose metrics govern the current buffer."
+  (let ((win (if (eq (window-buffer (selected-window)) (current-buffer))
+                 (selected-window)
+               (or (get-buffer-window (current-buffer) t)
+                   (selected-window)))))
+    (if (window-live-p win)
+        (window-frame win)
+      (selected-frame))))
+
+(defun ekp--effective-metric-frame (raw-frame ws font height)
+  "Return parent frame when child RAW-FRAME shares WS, FONT, and HEIGHT."
+  (let ((parent (and ws (frame-parent raw-frame))))
+    (if (and parent
+             (frame-live-p parent)
+             (eq (window-system parent) ws)
+             (equal (frame-parameter parent 'font) font)
+             (equal (face-attribute 'default :height parent) height))
+        parent
+      raw-frame)))
+
 (defun ekp--width-context ()
-  "Return the display context that box measurement depends on."
-  face-remapping-alist)
+  "Return an immutable display-metric fingerprint for box measurement.
+Captures frame, window-system, font, default face height, cell width,
+text-scale amount, face remapping, tab width, and display table so
+scaled or multi-frame buffers never receive stale cached pixel widths."
+  (let* ((raw-frame (ekp--display-frame))
+         (ws (window-system raw-frame))
+         (font (and ws (frame-parameter raw-frame 'font)))
+         (height (and ws (face-attribute 'default :height raw-frame)))
+         (frame (ekp--effective-metric-frame raw-frame ws font height))
+         (char-w (frame-char-width frame)) ; frame metric
+         (scale (and (boundp 'text-scale-mode-amount)
+                     text-scale-mode-amount))
+         (remap (and face-remapping-alist
+                     (copy-tree face-remapping-alist))))
+    (list frame ws font height char-w scale remap
+          tab-width buffer-display-table)))
 
 (defun ekp--measured-width (str)
   "Return pixel width of STR in the current display context, cached."
   (let* ((source (ekp--clean-private-policy-source str))
          (ivs (ekp--key-intervals source))
          (ctx (ekp--width-context))
-         (key (cond ((and (null ivs) (null ctx)) source)
-                    ((null ctx) (cons source ivs))
-                    (t (list source ivs ctx)))))
+         (key (list source ivs ctx)))
     (or (gethash key ekp--box-width-cache)
         (progn
           (when (>= (hash-table-count ekp--box-width-cache)
                     ekp--box-width-cache-limit)
             (clrhash ekp--box-width-cache))
-          (puthash key (etaf-text-metrics-string-pixel-width source)
+          (puthash key (ekp--tm-string-pixel-width source)
                    ekp--box-width-cache)))))
 
 (defun ekp--resolved-emergency-stretch-pixel ()

@@ -7,7 +7,7 @@
 ;; Version: 1.0.11
 ;; URL: https://github.com/emacs-taf/etaf
 ;; Keywords: wp, text, typesetting, CJK
-;; Package-Requires: ((emacs "29.1") (etaf-text-metrics "0.1.0"))
+;; Package-Requires: ((emacs "29.1"))
 
 ;; This file is NOT part of GNU Emacs.
 
@@ -435,7 +435,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(require 'etaf-text-metrics)
+(require 'ekp-text-metrics)
 (require 'ekp-layout)
 (require 'ekp-buffer)
 

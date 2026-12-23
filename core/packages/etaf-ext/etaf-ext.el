@@ -9,13 +9,12 @@
 
 ;;; Commentary:
 
-;; Universal Chrome/VS Code-style extension engine and manager for any mounted
-;; ETAF View.  `etaf-ext' contains only the extension engine, permission-checked
-;; context runtime, isolated SQLite storage and Extension Manager UI
-;; (`etaf-ext-manage'); concrete extensions live in their own independent
-;; packages (such as `etaf-highlight', `etaf-translate',
-;; `etaf-export' or user config scripts) and register declaratively via
-;; `etaf-ext-define'.
+;; Universal Chrome/VS Code-style extension engine, Extension Manager UI
+;; (`etaf-ext-manage'), and built-in universal extensions (`etaf-ext-highlight'
+;; for span highlights & companion notes, `etaf-ext-export' for zero-browser
+;; live vector preview and PDF / SVG export) for any mounted ETAF View.
+;; Additional standalone extensions (such as `etaf-translate' or user config
+;; scripts) register declaratively via `etaf-ext-define'.
 ;;
 ;; Public API
 ;;
@@ -375,10 +374,85 @@
 ;;;###autoload (autoload 'etaf-ext-manage-popup "etaf-ext" nil t)
 ;; Toggle the interactive ETAF Extension Manager in a centered floating posframe,
 ;; falling back to `etaf-ext-manage' on non-graphic frames or without posframe.
+;;
+;; Function: etaf-ext-highlight-register ()
+;;;###autoload (autoload 'etaf-ext-highlight-register "etaf-ext" nil nil)
+;; Register or re-register the built-in `etaf-ext-highlight' extension inside `etaf-ext'.
+;;
+;; Function: etaf-ext-highlight-add (&optional color note runtime)
+;;;###autoload (autoload 'etaf-ext-highlight-add "etaf-ext" nil t)
+;; Interactive command highlighting the active region or text paragraph at point
+;; on RUNTIME with optional COLOR (`yellow', `green', `blue', `pink') and NOTE.
+;;
+;; Function: etaf-ext-highlight-apply (runtime host-id beg end &key (color 'yellow) note)
+;;;###autoload (autoload 'etaf-ext-highlight-apply "etaf-ext" nil nil)
+;; Programmatically persist and render a highlight on HOST-ID [BEG, END) of
+;; mounted RUNTIME, returning the saved highlight record plist.
+;;
+;; Function: etaf-ext-highlight-remove (&optional highlight-id runtime)
+;;;###autoload (autoload 'etaf-ext-highlight-remove "etaf-ext" nil t)
+;; Interactive command removing HIGHLIGHT-ID (or highlights on the paragraph at
+;; point) from RUNTIME.
+;;
+;; Function: etaf-ext-highlight-list (&optional runtime)
+;;;###autoload (autoload 'etaf-ext-highlight-list "etaf-ext" nil t)
+;; Interactive command opening the floating highlights list popup for RUNTIME.
+;;
+;; Function: etaf-ext-highlight-entries (&optional runtime)
+;;;###autoload (autoload 'etaf-ext-highlight-entries "etaf-ext" nil nil)
+;; Return list of persisted highlight record plists for RUNTIME's current page.
+;;
+;; Error: etaf-ext-export-error
+;; Raised when exporting fails due to missing runtime, missing `rsvg-convert',
+;; invalid export options or output validation failure.
+;;
+;; Variable: etaf-ext-export-default-page-layout
+;; Default pagination mode symbol: `a4' (ISO A4), `letter' (US Letter) or
+;; `single' (continuous single-page vector PDF).
+;;
+;; Variable: etaf-ext-export-default-theme
+;; Default export color mode: `current' (keep live page palette) or `light'
+;; (remap dark pages onto white paper for printing).
+;;
+;; Variable: etaf-ext-export-page-numbers
+;; When non-nil, render subtle centered `N / M' footers on multi-page exports.
+;;
+;; Variable: etaf-ext-export-margin
+;; Default page margin in PDF points (1 pt = 1/72 inch).
+;;
+;; Variable: etaf-ext-export-font-family
+;; Optional SVG font-family override string; nil inherits the frame's default
+;; Latin and CJK fonts with monospace fallbacks.
+;;
+;; Variable: etaf-ext-export-rsvg-convert-program
+;; Executable name or path for `rsvg-convert' used to generate vector PDFs.
+;;
+;; Function: etaf-ext-export (&optional runtime)
+;;;###autoload (autoload 'etaf-ext-export "etaf-ext" nil t)
+;; Interactive command opening the live vector Export Preview workspace for
+;; mounted RUNTIME (defaulting to the current buffer's ETAF Runtime).
+;;
+;; Function: etaf-ext-export-pdf (&optional output-file &key runtime (page-mode etaf-ext-export-default-page-layout) (theme etaf-ext-export-default-theme) (page-numbers etaf-ext-export-page-numbers) (margin etaf-ext-export-margin) (font-family etaf-ext-export-font-family))
+;;;###autoload (autoload 'etaf-ext-export-pdf "etaf-ext" nil t)
+;; Export mounted RUNTIME (or the current buffer's runtime) to a zero-browser
+;; vector PDF at OUTPUT-FILE via `rsvg-convert -f pdf' and return a result plist.
+;;
+;; Function: etaf-ext-export-svg (&optional output-file &key runtime (page-mode etaf-ext-export-default-page-layout) (theme etaf-ext-export-default-theme) (page-numbers etaf-ext-export-page-numbers) (margin etaf-ext-export-margin) (font-family etaf-ext-export-font-family))
+;;;###autoload (autoload 'etaf-ext-export-svg "etaf-ext" nil t)
+;; Export mounted RUNTIME (or the current buffer's runtime) as standalone vector
+;; SVG file(s) at OUTPUT-FILE and return a result plist.
+;;
+;; Function: etaf-ext-export-register ()
+;;;###autoload (autoload 'etaf-ext-export-register "etaf-ext" nil nil)
+;; Register or re-register the built-in `etaf-ext-export' extension inside `etaf-ext'.
+;;
+;; Function: etaf-ext-export-doctor ()
+;;;###autoload (autoload 'etaf-ext-export-doctor "etaf-ext" nil nil)
+;; Return capability report plist matching `etaf-install-doctor', verifying
+;; whether `rsvg-convert' is available for PDF generation.
 
 ;;; Code:
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -405,6 +479,13 @@
 (require 'etaf-ext-runtime)
 (require 'etaf-ext-keys)
 (require 'etaf-ext-ui)
+(require 'etaf-ext-highlight)
+(require 'etaf-ext-export-color)
+(require 'etaf-ext-export-snapshot)
+(require 'etaf-ext-export-svg)
+(require 'etaf-ext-export-pdf)
+(require 'etaf-ext-export-preview)
+(require 'etaf-ext-export-ui)
 
 (provide 'etaf-ext)
 ;;; etaf-ext.el ends here

@@ -6,7 +6,11 @@
  * directly inspired by LuciusChen/pele.el (https://github.com/LuciusChen/pele.el,
  * MIT License).
  */
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#  define _DARWIN_C_SOURCE
+#endif
 #include <emacs-module.h>
+#include <limits.h>
 #include <quickjs.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -162,8 +166,14 @@ typedef struct result {
 static struct {
     etaf_mutex_t mutex;
     etaf_cond_t condition;
+    etaf_cond_t exit_cond;
     etaf_thread_t thread;
     bool running;
+    bool exited;
+#if !defined(_WIN32) && !defined(__APPLE__)
+    bool exit_cond_inited;
+    bool exit_cond_monotonic;
+#endif
     atomic_bool stopping;
     job *head;
     job *tail;
@@ -177,6 +187,7 @@ static struct {
 } engine = {
     .mutex = ETAF_MUTEX_INIT,
     .condition = ETAF_COND_INIT,
+    .exit_cond = ETAF_COND_INIT,
     .notify_fd = -1
 };
 
@@ -194,16 +205,33 @@ static double milliseconds(void) {
 }
 
 static char *failure(const char *code, const char *message) {
-    size_t size = strlen(message) * 6 + strlen(code) + 80;
+    if (!code) code = "engine";
+    if (!message) message = "unknown native typeset error";
+    size_t code_len = strlen(code);
+    size_t msg_len = strlen(message);
+    if (code_len > SIZE_MAX - 80u || msg_len > (SIZE_MAX - 80u - code_len) / 6u) {
+        return NULL;
+    }
+    size_t size = msg_len * 6u + code_len + 80u;
     char *json = malloc(size);
     if (!json) return NULL;
-    size_t at = (size_t)snprintf(json, size, "{\"ok\":false,\"error\":{\"code\":\"%s\",\"message\":\"", code);
+    int prefix = snprintf(json, size, "{\"ok\":false,\"error\":{\"code\":\"%s\",\"message\":\"", code);
+    if (prefix < 0 || (size_t)prefix >= size) {
+        free(json);
+        return NULL;
+    }
+    size_t at = (size_t)prefix;
     for (const unsigned char *p = (const unsigned char *)message; *p; p++) {
         if (*p == '"' || *p == '\\') {
             json[at++] = '\\';
             json[at++] = (char)*p;
         } else if (*p < 32) {
-            at += (size_t)snprintf(json + at, size - at, "\\u%04x", *p);
+            int n = snprintf(json + at, size - at, "\\u%04x", *p);
+            if (n < 0 || (size_t)n >= size - at) {
+                free(json);
+                return NULL;
+            }
+            at += (size_t)n;
         } else {
             json[at++] = (char)*p;
         }
@@ -224,8 +252,8 @@ static char *exception_message(JSContext *context) {
 static int interrupted(JSRuntime *runtime, void *opaque) {
     (void)runtime;
     (void)opaque;
-    if (atomic_load(&engine.stopping)) return 1;
-    if (engine.active && atomic_load(&engine.active->cancelled)) return 1;
+    if (atomic_load_explicit(&engine.stopping, memory_order_acquire)) return 1;
+    if (engine.active && atomic_load_explicit(&engine.active->cancelled, memory_order_acquire)) return 1;
     if (milliseconds() >= engine.deadline) {
         engine.timed_out = true;
         return 1;
@@ -456,54 +484,68 @@ static void configure_fonts(PangoFontMap *fonts) {
 #ifdef ETAF_DOC_USE_CORETEXT
 /* Preserve CSS font-family order for both the primary face and CJK fallbacks. */
 static CTFontRef find_font(const char *family, double size, int32_t style) {
+    if (!family) family = "sans-serif";
     CFStringRef names = CFStringCreateWithCString(NULL, family, kCFStringEncodingUTF8);
     if (!names) return NULL;
     CFArrayRef families = CFStringCreateArrayBySeparatingStrings(NULL, names, CFSTR(","));
     CFRelease(names);
+    if (!families) return NULL;
     const void *key = kCTFontFamilyNameAttribute;
     CFSetRef mandatory = CFSetCreate(NULL, &key, 1, &kCFTypeSetCallBacks);
     CFMutableArrayRef cascade = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
     CTFontSymbolicTraits traits =
         (style & 1 ? kCTFontBoldTrait : 0) | (style & 2 ? kCTFontItalicTrait : 0);
     CFNumberRef trait_number = CFNumberCreate(NULL, kCFNumberSInt32Type, &traits);
-    const void *trait_key = kCTFontSymbolicTrait;
-    const void *trait_value = trait_number;
-    CFDictionaryRef font_traits = CFDictionaryCreate(
-        NULL, &trait_key, &trait_value, 1,
-        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CTFontRef font = NULL;
-    for (CFIndex i = 0; i < CFArrayGetCount(families); i++) {
-        CFMutableStringRef name =
-            CFStringCreateMutableCopy(NULL, 0, CFArrayGetValueAtIndex(families, i));
-        CFStringTrimWhitespace(name);
-        CFStringRef resolved = name;
-        if (CFStringCompare(name, CFSTR("sans-serif"), kCFCompareCaseInsensitive) == 0) {
-            resolved = CFSTR("Helvetica");
-        } else if (CFStringCompare(name, CFSTR("serif"), kCFCompareCaseInsensitive) == 0) {
-            resolved = CFSTR("Times");
-        } else if (CFStringCompare(name, CFSTR("monospace"), kCFCompareCaseInsensitive) == 0) {
-            resolved = CFSTR("Menlo");
-        }
-        const void *keys[] = {kCTFontFamilyNameAttribute, kCTFontTraitsAttribute};
-        const void *values[] = {resolved, font_traits};
-        CFDictionaryRef attributes = CFDictionaryCreate(
-            NULL, keys, values, 2,
+    CFDictionaryRef font_traits = NULL;
+    if (trait_number) {
+        const void *trait_key = kCTFontSymbolicTrait;
+        const void *trait_value = trait_number;
+        font_traits = CFDictionaryCreate(
+            NULL, &trait_key, &trait_value, 1,
             &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-        CTFontDescriptorRef request = CTFontDescriptorCreateWithAttributes(attributes);
-        CTFontDescriptorRef match = CTFontDescriptorCreateMatchingFontDescriptor(request, mandatory);
-        if (match) {
-            if (!font) font = CTFontCreateWithFontDescriptor(match, size, NULL);
-            CFArrayAppendValue(cascade, match);
-            CFRelease(match);
-        }
-        CFRelease(request);
-        CFRelease(attributes);
-        CFRelease(name);
     }
-    CFRelease(mandatory);
-    CFRelease(families);
-    CFRelease(font_traits);
-    CFRelease(trait_number);
+    CTFontRef font = NULL;
+    if (mandatory && font_traits) {
+        for (CFIndex i = 0; i < CFArrayGetCount(families); i++) {
+            CFStringRef entry = (CFStringRef)CFArrayGetValueAtIndex(families, i);
+            if (!entry) continue;
+            CFMutableStringRef name = CFStringCreateMutableCopy(NULL, 0, entry);
+            if (!name) continue;
+            CFStringTrimWhitespace(name);
+            CFStringRef resolved = name;
+            if (CFStringCompare(name, CFSTR("sans-serif"), kCFCompareCaseInsensitive) == 0) {
+                resolved = CFSTR("Helvetica");
+            } else if (CFStringCompare(name, CFSTR("serif"), kCFCompareCaseInsensitive) == 0) {
+                resolved = CFSTR("Times");
+            } else if (CFStringCompare(name, CFSTR("monospace"), kCFCompareCaseInsensitive) == 0) {
+                resolved = CFSTR("Menlo");
+            }
+            const void *keys[] = {kCTFontFamilyNameAttribute, kCTFontTraitsAttribute};
+            const void *values[] = {resolved, font_traits};
+            CFDictionaryRef attributes = CFDictionaryCreate(
+                NULL, keys, values, 2,
+                &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+            if (attributes) {
+                CTFontDescriptorRef request = CTFontDescriptorCreateWithAttributes(attributes);
+                if (request) {
+                    CTFontDescriptorRef match =
+                        CTFontDescriptorCreateMatchingFontDescriptor(request, mandatory);
+                    if (match) {
+                        if (!font) font = CTFontCreateWithFontDescriptor(match, size, NULL);
+                        if (cascade) CFArrayAppendValue(cascade, match);
+                        CFRelease(match);
+                    }
+                    CFRelease(request);
+                }
+                CFRelease(attributes);
+            }
+            CFRelease(name);
+        }
+    }
+    if (mandatory) CFRelease(mandatory);
+    if (families) CFRelease(families);
+    if (font_traits) CFRelease(font_traits);
+    if (trait_number) CFRelease(trait_number);
     if (!font) font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL);
     if (font && traits) {
         CTFontRef variant = CTFontCreateCopyWithSymbolicTraits(font, size, NULL, traits, traits);
@@ -512,22 +554,26 @@ static CTFontRef find_font(const char *family, double size, int32_t style) {
             font = variant;
         }
     }
-    if (font && CFArrayGetCount(cascade)) {
+    if (font && cascade && CFArrayGetCount(cascade) > 0) {
         const void *cascade_key = kCTFontCascadeListAttribute;
         const void *value = cascade;
         CFDictionaryRef attributes = CFDictionaryCreate(
             NULL, &cascade_key, &value, 1,
             &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-        CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes(attributes);
-        CTFontRef combined = CTFontCreateCopyWithAttributes(font, size, NULL, descriptor);
-        if (combined) {
-            CFRelease(font);
-            font = combined;
+        if (attributes) {
+            CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes(attributes);
+            if (descriptor) {
+                CTFontRef combined = CTFontCreateCopyWithAttributes(font, size, NULL, descriptor);
+                if (combined) {
+                    CFRelease(font);
+                    font = combined;
+                }
+                CFRelease(descriptor);
+            }
+            CFRelease(attributes);
         }
-        CFRelease(descriptor);
-        CFRelease(attributes);
     }
-    CFRelease(cascade);
+    if (cascade) CFRelease(cascade);
     return font;
 }
 #endif
@@ -624,38 +670,48 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
     }
 #ifdef ETAF_DOC_USE_PANGO_DLOPEN
     text_engine *text = JS_GetContextOpaque(context);
-    void *font = text->pango_font_description_new();
-    text->pango_font_description_set_family(font, family);
-    text->pango_font_description_set_absolute_size(font, size * ETAF_PANGO_SCALE);
-    text->pango_font_description_set_weight(
-        font, style & 1 ? ETAF_PANGO_WEIGHT_BOLD : ETAF_PANGO_WEIGHT_NORMAL);
-    text->pango_font_description_set_style(
-        font, style & 2 ? ETAF_PANGO_STYLE_ITALIC : ETAF_PANGO_STYLE_NORMAL);
-    text->pango_layout_set_font_description(text->layout, font);
-    text->pango_layout_set_text(text->layout, label, (int)length);
-    etaf_pango_rect logical = {0, 0, 0, 0};
-    text->pango_layout_get_extents(text->layout, NULL, &logical);
-    text->pango_font_description_free(font);
-    double width = (double)logical.width / ETAF_PANGO_SCALE;
+    double width = -1.0;
+    if (text && text->layout && length <= (size_t)INT_MAX) {
+        void *font = text->pango_font_description_new();
+        if (font) {
+            text->pango_font_description_set_family(font, family);
+            text->pango_font_description_set_absolute_size(font, size * ETAF_PANGO_SCALE);
+            text->pango_font_description_set_weight(
+                font, style & 1 ? ETAF_PANGO_WEIGHT_BOLD : ETAF_PANGO_WEIGHT_NORMAL);
+            text->pango_font_description_set_style(
+                font, style & 2 ? ETAF_PANGO_STYLE_ITALIC : ETAF_PANGO_STYLE_NORMAL);
+            text->pango_layout_set_font_description(text->layout, font);
+            text->pango_layout_set_text(text->layout, label, (int)length);
+            etaf_pango_rect logical = {0, 0, 0, 0};
+            text->pango_layout_get_extents(text->layout, NULL, &logical);
+            text->pango_font_description_free(font);
+            width = (double)logical.width / ETAF_PANGO_SCALE;
+        }
+    }
 #elif defined(ETAF_DOC_USE_PANGO)
     text_engine *text = JS_GetContextOpaque(context);
-    PangoFontDescription *font = pango_font_description_new();
-    pango_font_description_set_family(font, family);
-    pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
-    pango_font_description_set_weight(font, style & 1 ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
-    pango_font_description_set_style(font, style & 2 ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
-    pango_layout_set_font_description(text->layout, font);
-    pango_layout_set_text(text->layout, label, (int)length);
-    PangoRectangle logical;
-    pango_layout_get_extents(text->layout, NULL, &logical);
-    pango_font_description_free(font);
-    double width = (double)logical.width / PANGO_SCALE;
+    double width = -1.0;
+    if (text && text->layout && length <= (size_t)INT_MAX) {
+        PangoFontDescription *font = pango_font_description_new();
+        if (font) {
+            pango_font_description_set_family(font, family);
+            pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
+            pango_font_description_set_weight(font, style & 1 ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+            pango_font_description_set_style(font, style & 2 ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
+            pango_layout_set_font_description(text->layout, font);
+            pango_layout_set_text(text->layout, label, (int)length);
+            PangoRectangle logical = {0, 0, 0, 0};
+            pango_layout_get_extents(text->layout, NULL, &logical);
+            pango_font_description_free(font);
+            width = (double)logical.width / PANGO_SCALE;
+        }
+    }
 #elif defined(ETAF_DOC_USE_WIN32_GDI)
     text_engine *text = JS_GetContextOpaque(context);
     double width = -1.0;
     if (length == 0) {
         width = 0.0;
-    } else if (text && text->hdc) {
+    } else if (text && text->hdc && length <= (size_t)INT_MAX) {
         int scale = (size <= 512.0) ? 16 : 1;
         LOGFONTW lf;
         memset(&lf, 0, sizeof(lf));
@@ -700,12 +756,18 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
         CFDictionaryRef attributes = CFDictionaryCreate(
             NULL, &key, &value, 1,
             &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-        CFAttributedStringRef attributed = CFAttributedStringCreate(NULL, string, attributes);
-        CTLineRef line = CTLineCreateWithAttributedString(attributed);
-        width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
-        CFRelease(line);
-        CFRelease(attributed);
-        CFRelease(attributes);
+        CFAttributedStringRef attributed = attributes
+            ? CFAttributedStringCreate(NULL, string, attributes)
+            : NULL;
+        CTLineRef line = attributed
+            ? CTLineCreateWithAttributedString(attributed)
+            : NULL;
+        if (line) {
+            width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+            CFRelease(line);
+        }
+        if (attributed) CFRelease(attributed);
+        if (attributes) CFRelease(attributes);
     }
     if (font) CFRelease(font);
     if (string) CFRelease(string);
@@ -737,7 +799,7 @@ static void complete(job *item, char *json) {
     if (engine.done_tail) engine.done_tail->next = output;
     else engine.done_head = output;
     engine.done_tail = output;
-    if (engine.notify_fd >= 0) {
+    if (engine.notify_fd >= 0 && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
         ptrdiff_t written = (ptrdiff_t)etaf_write_fd(engine.notify_fd, ".", 1);
         (void)written;
     }
@@ -784,18 +846,31 @@ static void run_worker(void) {
         }
 #elif defined(ETAF_DOC_USE_PANGO)
         text.fonts = pango_cairo_font_map_new();
+        if (text.fonts) {
 #ifdef ETAF_DOC_USE_FONTCONFIG
-        configure_fonts(text.fonts);
+            configure_fonts(text.fonts);
 #endif
-        text.context = pango_font_map_create_context(text.fonts);
-        pango_cairo_context_set_resolution(text.context, 96.0);
-        cairo_font_options_t *font_options = cairo_font_options_create();
-        cairo_font_options_set_hint_metrics(font_options, CAIRO_HINT_METRICS_OFF);
-        pango_cairo_context_set_font_options(text.context, font_options);
-        cairo_font_options_destroy(font_options);
-        pango_context_set_round_glyph_positions(text.context, false);
-        text.layout = pango_layout_new(text.context);
-        JS_SetContextOpaque(context, &text);
+            text.context = pango_font_map_create_context(text.fonts);
+        }
+        if (text.context) {
+            pango_cairo_context_set_resolution(text.context, 96.0);
+            cairo_font_options_t *font_options = cairo_font_options_create();
+            if (font_options) {
+                cairo_font_options_set_hint_metrics(font_options, CAIRO_HINT_METRICS_OFF);
+                pango_cairo_context_set_font_options(text.context, font_options);
+                cairo_font_options_destroy(font_options);
+            }
+            pango_context_set_round_glyph_positions(text.context, false);
+            text.layout = pango_layout_new(text.context);
+        }
+        if (text.layout) {
+            JS_SetContextOpaque(context, &text);
+            JSValue global = JS_GetGlobalObject(context);
+            JS_SetPropertyStr(
+                context, global, "__etafDocMeasureText",
+                JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
+            JS_FreeValue(context, global);
+        }
 #elif defined(ETAF_DOC_USE_WIN32_GDI)
         text.hdc = CreateCompatibleDC(NULL);
         if (text.hdc) {
@@ -806,28 +881,29 @@ static void run_worker(void) {
                 JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
             JS_FreeValue(context, global);
         }
-#endif
-#if defined(ETAF_DOC_USE_PANGO) || defined(ETAF_DOC_USE_CORETEXT)
+#elif defined(ETAF_DOC_USE_CORETEXT)
         JSValue global = JS_GetGlobalObject(context);
         JS_SetPropertyStr(
             context, global, "__etafDocMeasureText",
             JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
         JS_FreeValue(context, global);
 #endif
-        JSValue value = JS_Eval(
-            context, (const char *)etaf_doc_pele_bundle, etaf_doc_pele_bundle_len,
-            "pele.global.js", JS_EVAL_TYPE_GLOBAL);
-        if (JS_IsException(value)) initialization_error = exception_message(context);
-        JS_FreeValue(context, value);
+        if (!atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
+            JSValue value = JS_Eval(
+                context, (const char *)etaf_doc_pele_bundle, etaf_doc_pele_bundle_len,
+                "pele.global.js", JS_EVAL_TYPE_GLOBAL);
+            if (JS_IsException(value)) initialization_error = exception_message(context);
+            JS_FreeValue(context, value);
+        }
 
-        if (!initialization_error) {
-            value = JS_Eval(
+        if (!initialization_error && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
+            JSValue value = JS_Eval(
                 context, (const char *)etaf_doc_bridge_bundle, etaf_doc_bridge_bundle_len,
                 "bridge.js", JS_EVAL_TYPE_GLOBAL);
             if (JS_IsException(value)) initialization_error = exception_message(context);
             JS_FreeValue(context, value);
         }
-        if (!initialization_error) {
+        if (!initialization_error && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
             JSValue global = JS_GetGlobalObject(context);
             render = JS_GetPropertyStr(context, global, "__etafDocRender");
             JS_FreeValue(context, global);
@@ -839,10 +915,10 @@ static void run_worker(void) {
 
     for (;;) {
         etaf_mutex_lock(&engine.mutex);
-        while (!engine.head && !atomic_load(&engine.stopping)) {
+        while (!engine.head && !atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
             etaf_cond_wait(&engine.condition, &engine.mutex);
         }
-        if (atomic_load(&engine.stopping)) {
+        if (atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
             etaf_mutex_unlock(&engine.mutex);
             break;
         }
@@ -853,7 +929,8 @@ static void run_worker(void) {
         etaf_mutex_unlock(&engine.mutex);
 
         char *json = NULL;
-        if (atomic_load(&item->cancelled)) {
+        if (atomic_load_explicit(&engine.stopping, memory_order_acquire)
+            || atomic_load_explicit(&item->cancelled, memory_order_acquire)) {
             json = failure("cancelled", "Rendering was cancelled");
         } else if (initialization_error) {
             json = failure("engine", initialization_error);
@@ -866,11 +943,23 @@ static void run_worker(void) {
                 JSValue mj = JS_Eval(
                     context, (const char *)etaf_doc_mathjax_bundle, etaf_doc_mathjax_bundle_len,
                     "mathjax-tex-svg.global.js", JS_EVAL_TYPE_GLOBAL);
-                if (JS_IsException(mj)) mathjax_error = exception_message(context);
-                else mathjax_loaded = true;
+                if (JS_IsException(mj)) {
+                    if (!atomic_load_explicit(&engine.stopping, memory_order_acquire)
+                        && !atomic_load_explicit(&item->cancelled, memory_order_acquire)) {
+                        mathjax_error = exception_message(context);
+                    } else {
+                        JSValue ignored = JS_GetException(context);
+                        JS_FreeValue(context, ignored);
+                    }
+                } else {
+                    mathjax_loaded = true;
+                }
                 JS_FreeValue(context, mj);
             }
-            if (strcmp(item->kind, "math") == 0 && mathjax_error) {
+            if (atomic_load_explicit(&engine.stopping, memory_order_acquire)
+                || atomic_load_explicit(&item->cancelled, memory_order_acquire)) {
+                json = failure("cancelled", "Rendering was cancelled");
+            } else if (strcmp(item->kind, "math") == 0 && mathjax_error) {
                 json = failure("engine", mathjax_error);
             } else {
                 engine.timed_out = false;
@@ -889,21 +978,24 @@ static void run_worker(void) {
                 JS_FreeValue(context, args[2]);
                 if (JS_IsException(value)) {
                     char *message = exception_message(context);
-                    const char *code = atomic_load(&item->cancelled)
+                    bool was_cancelled =
+                        atomic_load_explicit(&engine.stopping, memory_order_acquire)
+                        || atomic_load_explicit(&item->cancelled, memory_order_acquire);
+                    const char *code = was_cancelled
                         ? "cancelled"
                         : (engine.timed_out ? "timeout" : "engine");
-                    const char *text = atomic_load(&item->cancelled)
+                    const char *err_text = was_cancelled
                         ? "Rendering was cancelled"
                         : (engine.timed_out
                            ? "Rendering exceeded its time limit"
                            : (message ? message : "JavaScript engine failed"));
-                    json = failure(code, text);
+                    json = failure(code, err_text);
                     free(message);
                 } else {
-                    const char *text = JS_ToCString(context, value);
-                    if (text) {
-                        json = strdup(text);
-                        JS_FreeCString(context, text);
+                    const char *res_text = JS_ToCString(context, value);
+                    if (res_text) {
+                        json = strdup(res_text);
+                        JS_FreeCString(context, res_text);
                     } else {
                         char *message = exception_message(context);
                         json = failure("engine", message ? message : "Could not read the result");
@@ -911,8 +1003,10 @@ static void run_worker(void) {
                     }
                 }
                 JS_FreeValue(context, value);
-                engine.deadline = milliseconds() + 10000;
-                JS_RunGC(runtime);
+                if (!atomic_load_explicit(&engine.stopping, memory_order_acquire)) {
+                    engine.deadline = milliseconds() + 10000;
+                    JS_RunGC(runtime);
+                }
             }
         }
         complete(item, json);
@@ -934,6 +1028,11 @@ static void run_worker(void) {
     if (runtime) JS_FreeRuntime(runtime);
     free(initialization_error);
     free(mathjax_error);
+
+    etaf_mutex_lock(&engine.mutex);
+    engine.exited = true;
+    etaf_cond_signal(&engine.exit_cond);
+    etaf_mutex_unlock(&engine.mutex);
 }
 
 #ifdef _WIN32
@@ -955,15 +1054,22 @@ static bool pending_exit(emacs_env *env) {
 }
 
 static emacs_value signal_error(emacs_env *env, const char *message) {
+    if (pending_exit(env)) return NULL;
     emacs_value text = env->make_string(env, message, (ptrdiff_t)strlen(message));
-    emacs_value data = env->funcall(env, env->intern(env, "list"), 1, &text);
-    env->non_local_exit_signal(env, env->intern(env, "error"), data);
-    return env->intern(env, "nil");
+    if (pending_exit(env)) return NULL;
+    emacs_value list_sym = env->intern(env, "list");
+    if (pending_exit(env)) return NULL;
+    emacs_value data = env->funcall(env, list_sym, 1, &text);
+    if (pending_exit(env)) return NULL;
+    emacs_value err_sym = env->intern(env, "error");
+    if (pending_exit(env)) return NULL;
+    env->non_local_exit_signal(env, err_sym, data);
+    return NULL;
 }
 
 static char *copy_string(emacs_env *env, emacs_value value, size_t limit, size_t *length) {
     ptrdiff_t size = 0;
-    if (!env->copy_string_contents(env, value, NULL, &size)) return NULL;
+    if (!env->copy_string_contents(env, value, NULL, &size) || pending_exit(env)) return NULL;
     if (size < 1 || (size_t)size > limit + 1) {
         signal_error(env, "etaf-doc typeset input exceeds its size limit");
         return NULL;
@@ -973,7 +1079,7 @@ static char *copy_string(emacs_env *env, emacs_value value, size_t limit, size_t
         signal_error(env, "Not enough memory for the typeset request");
         return NULL;
     }
-    if (!env->copy_string_contents(env, value, text, &size)) {
+    if (!env->copy_string_contents(env, value, text, &size) || pending_exit(env)) {
         free(text);
         return NULL;
     }
@@ -983,7 +1089,25 @@ static char *copy_string(emacs_env *env, emacs_value value, size_t limit, size_t
 
 static int start_worker(void) {
     if (engine.running) return 0;
-    atomic_store(&engine.stopping, false);
+#if !defined(_WIN32) && !defined(__APPLE__)
+    if (!engine.exit_cond_inited) {
+        pthread_condattr_t attr;
+        if (pthread_condattr_init(&attr) == 0) {
+#ifdef CLOCK_MONOTONIC
+            engine.exit_cond_monotonic =
+                (pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) == 0);
+#endif
+            if (pthread_cond_init(&engine.exit_cond, &attr) == 0) {
+                engine.exit_cond_inited = true;
+            }
+            pthread_condattr_destroy(&attr);
+        }
+    }
+#endif
+    etaf_mutex_lock(&engine.mutex);
+    engine.exited = false;
+    atomic_store_explicit(&engine.stopping, false, memory_order_release);
+    etaf_mutex_unlock(&engine.mutex);
 #ifdef _WIN32
     uintptr_t handle = _beginthreadex(NULL, 8u * 1024u * 1024u, worker_entry, NULL, 0, NULL);
     if (!handle) return 1;
@@ -1005,9 +1129,9 @@ static emacs_value submit(emacs_env *env, ptrdiff_t nargs, emacs_value *args, vo
     (void)nargs;
     (void)data;
     intmax_t id = env->extract_integer(env, args[0]);
-    if (pending_exit(env)) return env->intern(env, "nil");
+    if (pending_exit(env)) return NULL;
     intmax_t timeout = env->extract_integer(env, args[4]);
-    if (pending_exit(env)) return env->intern(env, "nil");
+    if (pending_exit(env)) return NULL;
     if (id < 1 || timeout < 1 || timeout > 60000) {
         return signal_error(env, "Invalid etaf-doc typeset request id or timeout");
     }
@@ -1027,7 +1151,7 @@ static emacs_value submit(emacs_env *env, ptrdiff_t nargs, emacs_value *args, vo
     if (item->source) item->options = copy_string(env, args[3], OPTIONS_LIMIT, &item->options_len);
     if (!item->kind || !item->source || !item->options) {
         free_job(item);
-        return env->intern(env, "nil");
+        return pending_exit(env) ? NULL : env->intern(env, "nil");
     }
     if (start_worker()) {
         free_job(item);
@@ -1065,26 +1189,32 @@ static emacs_value poll_result(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
     const char *json = item->json
         ? item->json
         : "{\"ok\":false,\"error\":{\"code\":\"memory\",\"message\":\"Not enough memory\"}}";
-    emacs_value values[] = {
-        env->make_integer(env, item->id),
-        env->make_string(env, json, (ptrdiff_t)strlen(json))
-    };
+    emacs_value id_val = env->make_integer(env, item->id);
+    emacs_value json_val = pending_exit(env)
+        ? NULL
+        : env->make_string(env, json, (ptrdiff_t)strlen(json));
     free(item->json);
     free(item);
-    return env->funcall(env, env->intern(env, "list"), 2, values);
+    if (pending_exit(env)) return NULL;
+    emacs_value list_sym = env->intern(env, "list");
+    if (pending_exit(env)) return NULL;
+    emacs_value values[] = { id_val, json_val };
+    return env->funcall(env, list_sym, 2, values);
 }
 
 static emacs_value cancel(emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data) {
     (void)nargs;
     (void)data;
     intmax_t id = env->extract_integer(env, args[0]);
-    if (pending_exit(env)) return env->intern(env, "nil");
+    if (pending_exit(env)) return NULL;
     etaf_mutex_lock(&engine.mutex);
     if (engine.active && engine.active->id == id) {
-        atomic_store(&engine.active->cancelled, true);
+        atomic_store_explicit(&engine.active->cancelled, true, memory_order_release);
     }
     for (job *item = engine.head; item; item = item->next) {
-        if (item->id == id) atomic_store(&item->cancelled, true);
+        if (item->id == id) {
+            atomic_store_explicit(&item->cancelled, true, memory_order_release);
+        }
     }
     etaf_mutex_unlock(&engine.mutex);
     return env->intern(env, "nil");
@@ -1094,7 +1224,7 @@ static emacs_value set_channel(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
     (void)nargs;
     (void)data;
     int fd = env->open_channel(env, args[0]);
-    if (pending_exit(env)) return env->intern(env, "nil");
+    if (pending_exit(env)) return NULL;
     if (fd < 0) return signal_error(env, "Could not open the etaf-doc completion channel");
 #ifndef _WIN32
     int flags = fcntl(fd, F_GETFL);
@@ -1112,8 +1242,11 @@ static emacs_value set_channel(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
 
 static void stop_worker_impl(bool bounded) {
     if (!engine.running) return;
-    atomic_store(&engine.stopping, true);
     etaf_mutex_lock(&engine.mutex);
+    atomic_store_explicit(&engine.stopping, true, memory_order_release);
+    if (engine.active) {
+        atomic_store_explicit(&engine.active->cancelled, true, memory_order_release);
+    }
     etaf_cond_signal(&engine.condition);
     etaf_mutex_unlock(&engine.mutex);
 #ifdef _WIN32
@@ -1125,7 +1258,41 @@ static void stop_worker_impl(bool bounded) {
         return;
     }
 #else
-    (void)bounded;
+    if (bounded) {
+        etaf_mutex_lock(&engine.mutex);
+        double limit_ms = milliseconds() + 1000.0;
+        while (!engine.exited) {
+            double rem_ms = limit_ms - milliseconds();
+            if (rem_ms <= 0.0) break;
+            int64_t rem_ns = (int64_t)(rem_ms * 1000000.0);
+            if (rem_ns < 1000000LL) rem_ns = 1000000LL;
+#ifdef __APPLE__
+            struct timespec rel;
+            rel.tv_sec = (time_t)(rem_ns / 1000000000LL);
+            rel.tv_nsec = (long)(rem_ns % 1000000000LL);
+            pthread_cond_timedwait_relative_np(&engine.exit_cond, &engine.mutex, &rel);
+#else
+            struct timespec until;
+            clockid_t clk = engine.exit_cond_monotonic ? CLOCK_MONOTONIC : CLOCK_REALTIME;
+            clock_gettime(clk, &until);
+            until.tv_sec += (time_t)(rem_ns / 1000000000LL);
+            until.tv_nsec += (long)(rem_ns % 1000000000LL);
+            if (until.tv_nsec >= 1000000000L) {
+                until.tv_sec += 1;
+                until.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&engine.exit_cond, &engine.mutex, &until);
+#endif
+        }
+        bool joined = engine.exited;
+        etaf_mutex_unlock(&engine.mutex);
+        if (!joined) {
+            /* Do not hang process teardown if an OS/font call blocks past the budget. */
+            pthread_detach(engine.thread);
+            engine.running = false;
+            return;
+        }
+    }
     pthread_join(engine.thread, NULL);
 #endif
     while (engine.head) {
@@ -1177,28 +1344,40 @@ static emacs_value engine_info(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
 #else
     const char *backend = "estimate";
 #endif
-    emacs_value items[] = {
-        env->intern(env, ":engine"), env->make_string(env, "quickjs", 7),
-        env->intern(env, ":pele"), env->make_string(env, "1.13.0", 6),
-        env->intern(env, ":mathjax"), env->make_string(env, "3.2.2", 5),
-        env->intern(env, ":text-backend"), env->make_string(env, backend, (ptrdiff_t)strlen(backend))
+    static const char *const keys[4] = {
+        ":engine", ":pele", ":mathjax", ":text-backend"
     };
-    return env->funcall(env, env->intern(env, "list"), 8, items);
+    const char *vals[4] = { "quickjs", "1.13.0", "3.2.2", backend };
+    emacs_value items[8];
+    for (int i = 0; i < 4; i++) {
+        items[i * 2] = env->intern(env, keys[i]);
+        if (pending_exit(env)) return NULL;
+        items[i * 2 + 1] = env->make_string(env, vals[i], (ptrdiff_t)strlen(vals[i]));
+        if (pending_exit(env)) return NULL;
+    }
+    emacs_value list_sym = env->intern(env, "list");
+    if (pending_exit(env)) return NULL;
+    return env->funcall(env, list_sym, 8, items);
 }
 
 static void bind_function(emacs_env *env, const char *name, ptrdiff_t arity,
                           emacs_value (*function)(emacs_env *, ptrdiff_t, emacs_value *, void *),
                           const char *doc) {
-    emacs_value args[] = {
-        env->intern(env, name),
-        env->make_function(env, arity, arity, function, doc, NULL)
-    };
-    env->funcall(env, env->intern(env, "fset"), 2, args);
+    if (pending_exit(env)) return;
+    emacs_value sym = env->intern(env, name);
+    if (pending_exit(env)) return;
+    emacs_value fn = env->make_function(env, arity, arity, function, doc, NULL);
+    if (pending_exit(env)) return;
+    emacs_value fset_sym = env->intern(env, "fset");
+    if (pending_exit(env)) return;
+    emacs_value args[] = { sym, fn };
+    env->funcall(env, fset_sym, 2, args);
 }
 
 EXPORT int emacs_module_init(struct emacs_runtime *runtime) {
     if (runtime->size < (ptrdiff_t)sizeof(*runtime)) return 1;
     emacs_env *env = runtime->get_environment(runtime);
+    if ((size_t)env->size < sizeof(*env)) return 2;
     bind_function(
         env, "etaf-doc--native-submit", 5, submit,
         "Submit ID, KIND (\"mermaid\" or \"math\"), SOURCE, OPTIONS-JSON and TIMEOUT-MS.");
@@ -1217,8 +1396,13 @@ EXPORT int emacs_module_init(struct emacs_runtime *runtime) {
     bind_function(
         env, "etaf-doc--native-info", 0, engine_info,
         "Return metadata plist describing the loaded native typesetting engine.");
+    if (pending_exit(env)) return 1;
     emacs_value feature = env->intern(env, "etaf-doc-typeset-native");
-    env->funcall(env, env->intern(env, "provide"), 1, &feature);
+    if (pending_exit(env)) return 1;
+    emacs_value provide_sym = env->intern(env, "provide");
+    if (pending_exit(env)) return 1;
+    env->funcall(env, provide_sym, 1, &feature);
+    if (pending_exit(env)) return 1;
     atexit(stop_worker_atexit);
-    return pending_exit(env) ? 1 : 0;
+    return 0;
 }

@@ -1,46 +1,57 @@
-// 推手机的唯一实现：调共享通知扩展（Telegram），收 {sent, reason, via}，从不抛异常。
-// 使用者：page-change-watch、x-social、weread、feishu 的巡检与摘要。
-//
-// 为什么这里要自己挑路（2026-10-02 本机实测，两次踩坑换来的）：
-//   1. pi 常处于直连模式（`NO_PROXY=*`，境内模型时就这样），而 Telegram 必须走代理；
-//      把「继承来的代理变量」当准的，结果就是直连 Telegram 干等超时。
-//   2. 环境里**同时**存在 `NO_PROXY` 与 `no_proxy`（小写）两份，只覆盖其中一份，
-//      程序照样绕过代理——必须先都清干净再按路线设置。
-// 所以：每次调用自己决定路线（直连 / 代理），记住上次成功的那条（15 分钟），
-// 失败就换另一条重试；两条都试过才算失败，并把原因带回去。
-//
-// 约定：**只在异常时推**，正常静默——所以这里不做去重/限流，调用方负责只在有事时调它。
+// Optional external notification helper: invokes a user-configured CLI
+// (ETAF_NOTIFY_CLI) over direct or standard HTTP(S)_PROXY routes and returns
+// {sent, reason, via} without throwing.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 
-/** 本机常见代理端口；可用 PI_NOTIFY_PROXY 覆盖。 */
-export const DEFAULT_PROXY = 'http://127.0.0.1:7890';
+export const DEFAULT_PROXY = '';
 const PROXY_KEYS = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
 const NO_PROXY_KEYS = ['NO_PROXY', 'no_proxy'];
 const ROUTE_TTL_MS = 15 * 60 * 1000;
 
-export function agentDirOf() {
-  return process.env.PI_CODING_AGENT_DIR || path.join(process.env.HOME, '.pi', 'agent');
+export function configDirOf() {
+  if (process.env.ETAF_CONFIG_HOME) return process.env.ETAF_CONFIG_HOME;
+  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(base, 'etaf');
 }
 
-export function notifyCliPath(agentDir = agentDirOf()) {
-  return path.join(agentDir, 'shared', 'extensions', 'notifications', 'cli.mjs');
+export function stateDirOf() {
+  if (process.env.ETAF_STATE_HOME) return process.env.ETAF_STATE_HOME;
+  if (process.env.ETAF_DATA_HOME) return process.env.ETAF_DATA_HOME;
+  const base = process.env.XDG_STATE_HOME
+    || process.env.XDG_DATA_HOME
+    || path.join(os.homedir(), '.local', 'state');
+  return path.join(base, 'etaf');
+}
+
+export function notifyCliPath(configDir = configDirOf()) {
+  if (process.env.ETAF_NOTIFY_CLI) return process.env.ETAF_NOTIFY_CLI;
+  return path.join(configDir, 'notify-cli.mjs');
 }
 
 export function proxyOf(explicit = '') {
-  return explicit || process.env.PI_NOTIFY_PROXY || process.env.PI_FEISHU_NOTIFY_PROXY || DEFAULT_PROXY;
+  return explicit
+    || process.env.ETAF_NOTIFY_PROXY
+    || process.env.HTTPS_PROXY
+    || process.env.https_proxy
+    || process.env.HTTP_PROXY
+    || process.env.http_proxy
+    || process.env.ALL_PROXY
+    || process.env.all_proxy
+    || DEFAULT_PROXY;
 }
 
 /** 路线缓存：上次哪条路推成功了，下次先试它。文件坏了就当没有。 */
-function routeCacheFile(agentDir) {
-  return path.join(agentDir, 'local', 'skills', 'skill-interface', 'notify-route.json');
+function routeCacheFile(stateDir) {
+  return path.join(stateDir, 'notify-route.json');
 }
 
-function readCachedRoute(agentDir) {
+function readCachedRoute(stateDir) {
   try {
-    const raw = JSON.parse(readFileSync(routeCacheFile(agentDir), 'utf8'));
+    const raw = JSON.parse(readFileSync(routeCacheFile(stateDir), 'utf8'));
     if (!raw?.route || !raw?.at) return null;
     if (Date.now() - Date.parse(raw.at) > ROUTE_TTL_MS) return null;
     return raw.route;
@@ -49,9 +60,9 @@ function readCachedRoute(agentDir) {
   }
 }
 
-function writeCachedRoute(agentDir, route, proxy) {
+function writeCachedRoute(stateDir, route, proxy) {
   try {
-    const file = routeCacheFile(agentDir);
+    const file = routeCacheFile(stateDir);
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, `${JSON.stringify({ route, proxy, at: new Date().toISOString() })}\n`, { mode: 0o600 });
   } catch { /* 缓存写不进去不影响推送 */ }
@@ -64,7 +75,7 @@ function writeCachedRoute(agentDir, route, proxy) {
 export function envForRoute(route, proxy) {
   const env = { ...process.env };
   for (const key of [...PROXY_KEYS, ...NO_PROXY_KEYS]) delete env[key];
-  if (route === 'proxy') {
+  if (route === 'proxy' && proxy) {
     env.HTTP_PROXY = proxy;
     env.http_proxy = proxy;
     env.HTTPS_PROXY = proxy;
@@ -79,25 +90,38 @@ export function envForRoute(route, proxy) {
 }
 
 /**
- * @param {{title: string, body: string, group?: string, agentDir?: string, cli?: string,
+ * @param {{title: string, body: string, group?: string, stateDir?: string, configDir?: string, cli?: string,
  *          timeoutMs?: number, proxy?: string, routes?: string[]}} message
  * @returns {{sent: boolean, via?: string, reason?: string}}
  */
-export function notify({ title, body, group = '', agentDir = agentDirOf(), cli = '', timeoutMs = 30000, proxy = '', routes } = {}) {
-  const target = cli || notifyCliPath(agentDir);
+export function notify({
+  title,
+  body,
+  group = '',
+  stateDir = stateDirOf(),
+  configDir = configDirOf(),
+  cli = '',
+  timeoutMs = 30000,
+  proxy = '',
+  routes,
+} = {}) {
+  const target = cli || notifyCliPath(configDir);
   if (!existsSync(target)) return { sent: false, reason: `推送入口不存在: ${target}` };
   const resolvedProxy = proxyOf(proxy);
-  const cached = routes ? null : readCachedRoute(agentDir);
-  const order = routes ?? (cached === 'proxy' ? ['proxy', 'direct'] : cached === 'direct' ? ['direct', 'proxy'] : ['direct', 'proxy']);
+  const cached = routes ? null : readCachedRoute(stateDir);
+  const defaultOrder = resolvedProxy
+    ? (cached === 'proxy' ? ['proxy', 'direct'] : ['direct', 'proxy'])
+    : ['direct'];
+  const order = routes ?? defaultOrder;
 
   let last = { sent: false, reason: '未尝试' };
   for (const [index, route] of order.entries()) {
     if (!['direct', 'proxy'].includes(route)) return { sent: false, reason: `未知路线 ${route}` };
-    // 第一次给短一点的预算：路走错时不该让调用方白等一整个超时
+    if (route === 'proxy' && !resolvedProxy) continue;
     const budget = index === 0 && !cached ? Math.min(timeoutMs, 15000) : timeoutMs;
     const result = runNotify(target, { title, body, group, timeoutMs: budget, env: envForRoute(route, resolvedProxy) });
     if (result.sent) {
-      if (!routes) writeCachedRoute(agentDir, route, route === 'proxy' ? resolvedProxy : '');
+      if (!routes) writeCachedRoute(stateDir, route, route === 'proxy' ? resolvedProxy : '');
       return { ...result, via: route === 'proxy' ? `proxy ${resolvedProxy}` : 'direct' };
     }
     last = { ...result, via: route };

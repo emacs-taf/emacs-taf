@@ -275,14 +275,20 @@ typedef struct {
 	uint8_t *out_buf;
 	size_t out_cap;
 	atomic_int async_active;
+	bool sync_inited;
 #ifdef _WIN32
 	HANDLE render_thread;
+	CRITICAL_SECTION sw_mu;
 	CRITICAL_SECTION render_mu;
 	CONDITION_VARIABLE render_cv;
 #else
 	pthread_t render_thread;
+	pthread_mutex_t sw_mu;
 	pthread_mutex_t render_mu;
 	pthread_cond_t render_cv;
+#  ifndef __APPLE__
+	bool cond_monotonic;
+#  endif
 #endif
 	int async_stop;
 	int async_dirty;
@@ -301,13 +307,108 @@ typedef struct {
 } etaf_mpv_ctx;
 
 #ifdef _WIN32
+static inline void etaf_sw_lock (etaf_mpv_ctx *c) { EnterCriticalSection(&c->sw_mu); }
+static inline void etaf_sw_unlock (etaf_mpv_ctx *c) { LeaveCriticalSection(&c->sw_mu); }
 static inline void etaf_mu_lock (etaf_mpv_ctx *c) { EnterCriticalSection(&c->render_mu); }
 static inline void etaf_mu_unlock (etaf_mpv_ctx *c) { LeaveCriticalSection(&c->render_mu); }
 static inline void etaf_cv_signal (etaf_mpv_ctx *c) { WakeConditionVariable(&c->render_cv); }
 #else
+static inline void etaf_sw_lock (etaf_mpv_ctx *c) { pthread_mutex_lock(&c->sw_mu); }
+static inline void etaf_sw_unlock (etaf_mpv_ctx *c) { pthread_mutex_unlock(&c->sw_mu); }
 static inline void etaf_mu_lock (etaf_mpv_ctx *c) { pthread_mutex_lock(&c->render_mu); }
 static inline void etaf_mu_unlock (etaf_mpv_ctx *c) { pthread_mutex_unlock(&c->render_mu); }
 static inline void etaf_cv_signal (etaf_mpv_ctx *c) { pthread_cond_signal(&c->render_cv); }
+#endif
+
+static bool
+etaf_mpv_ctx_init_sync (etaf_mpv_ctx *ctx)
+{
+#ifdef _WIN32
+	InitializeCriticalSection(&ctx->sw_mu);
+	InitializeCriticalSection(&ctx->render_mu);
+	InitializeConditionVariable(&ctx->render_cv);
+	ctx->sync_inited = true;
+	return true;
+#else
+	if (pthread_mutex_init(&ctx->sw_mu, NULL) != 0)
+		return false;
+	if (pthread_mutex_init(&ctx->render_mu, NULL) != 0) {
+		pthread_mutex_destroy(&ctx->sw_mu);
+		return false;
+	}
+	pthread_condattr_t attr;
+	if (pthread_condattr_init(&attr) != 0) {
+		pthread_mutex_destroy(&ctx->render_mu);
+		pthread_mutex_destroy(&ctx->sw_mu);
+		return false;
+	}
+#  if defined(CLOCK_MONOTONIC) && !defined(__APPLE__)
+	ctx->cond_monotonic = (pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) == 0);
+#  endif
+	int rc = pthread_cond_init(&ctx->render_cv, &attr);
+	pthread_condattr_destroy(&attr);
+	if (rc != 0) {
+		pthread_mutex_destroy(&ctx->render_mu);
+		pthread_mutex_destroy(&ctx->sw_mu);
+		return false;
+	}
+	ctx->sync_inited = true;
+	return true;
+#endif
+}
+
+static void
+etaf_mpv_ctx_destroy_sync (etaf_mpv_ctx *ctx)
+{
+	if (!ctx || !ctx->sync_inited)
+		return;
+	ctx->sync_inited = false;
+#ifdef _WIN32
+	DeleteCriticalSection(&ctx->render_mu);
+	DeleteCriticalSection(&ctx->sw_mu);
+#else
+	pthread_cond_destroy(&ctx->render_cv);
+	pthread_mutex_destroy(&ctx->render_mu);
+	pthread_mutex_destroy(&ctx->sw_mu);
+#endif
+}
+
+#ifdef _WIN32
+static INIT_ONCE g_locale_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK
+etaf_mpv_init_locale_cb (PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	(void) once;
+	(void) param;
+	(void) ctx;
+	const char *cur = setlocale(LC_NUMERIC, NULL);
+	if (!cur || (strcmp(cur, "C") != 0 && strcmp(cur, "POSIX") != 0))
+		setlocale(LC_NUMERIC, "C");
+	return TRUE;
+}
+
+static void
+etaf_mpv_ensure_c_numeric_locale (void)
+{
+	InitOnceExecuteOnce(&g_locale_once, etaf_mpv_init_locale_cb, NULL, NULL);
+}
+#else
+static pthread_once_t g_locale_once = PTHREAD_ONCE_INIT;
+
+static void
+etaf_mpv_init_locale_once (void)
+{
+	const char *cur = setlocale(LC_NUMERIC, NULL);
+	if (!cur || (strcmp(cur, "C") != 0 && strcmp(cur, "POSIX") != 0))
+		setlocale(LC_NUMERIC, "C");
+}
+
+static void
+etaf_mpv_ensure_c_numeric_locale (void)
+{
+	pthread_once(&g_locale_once, etaf_mpv_init_locale_once);
+}
 #endif
 
 static void *
@@ -408,8 +509,10 @@ etaf_mpv_drop_struct_ref (etaf_mpv_ctx *ctx)
 {
 	if (!ctx)
 		return;
-	if (atomic_fetch_sub_explicit(&ctx->struct_refs, 1, memory_order_acq_rel) == 1)
+	if (atomic_fetch_sub_explicit(&ctx->struct_refs, 1, memory_order_acq_rel) == 1) {
+		etaf_mpv_ctx_destroy_sync(ctx);
 		free(ctx);
+	}
 }
 
 #ifdef ETAF_HAS_EGFX_ABI
@@ -853,11 +956,8 @@ etaf_mpv_teardown (etaf_mpv_ctx *ctx)
 			CloseHandle(ctx->render_thread);
 			ctx->render_thread = NULL;
 		}
-		DeleteCriticalSection(&ctx->render_mu);
 #else
 		pthread_join(ctx->render_thread, NULL);
-		pthread_cond_destroy(&ctx->render_cv);
-		pthread_mutex_destroy(&ctx->render_mu);
 #endif
 		for (int i = 0; i < ETAF_MPV_RING_SLOTS; i++) {
 			char path[560];
@@ -888,16 +988,36 @@ etaf_mpv_finalize (void *ptr)
    Emacs value conversion helpers
    ------------------------------------------------------------------------- */
 
+static inline bool
+etaf_env_exit_p (emacs_env *env)
+{
+	return env->non_local_exit_check(env) != emacs_funcall_exit_return;
+}
+
+#define ETAF_RET_ON_EXIT(env, ret)                \
+	do {                                      \
+		if (etaf_env_exit_p(env))         \
+			return (ret);             \
+	} while (0)
+
+#define ETAF_GOTO_ON_EXIT(env, label)             \
+	do {                                      \
+		if (etaf_env_exit_p(env))         \
+			goto label;               \
+	} while (0)
+
 static char *
 etaf_copy_lisp_string (emacs_env *env, emacs_value val)
 {
 	ptrdiff_t size = 0;
-	if (!env->copy_string_contents(env, val, NULL, &size) || size <= 0)
+	if (!env->copy_string_contents(env, val, NULL, &size)
+	    || etaf_env_exit_p(env) || size <= 0)
 		return NULL;
 	char *buf = malloc((size_t) size);
 	if (!buf)
 		return NULL;
-	if (!env->copy_string_contents(env, val, buf, &size)) {
+	if (!env->copy_string_contents(env, val, buf, &size)
+	    || etaf_env_exit_p(env)) {
 		free(buf);
 		return NULL;
 	}
@@ -907,28 +1027,49 @@ etaf_copy_lisp_string (emacs_env *env, emacs_value val)
 static emacs_value
 etaf_intern (emacs_env *env, const char *name)
 {
+	if (etaf_env_exit_p(env))
+		return NULL;
 	return env->intern(env, name);
 }
 
 static emacs_value
 etaf_cons (emacs_env *env, emacs_value car, emacs_value cdr)
 {
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value Fcons = etaf_intern(env, "cons");
+	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value args[2] = { car, cdr };
-	return env->funcall(env, etaf_intern(env, "cons"), 2, args);
+	return env->funcall(env, Fcons, 2, args);
 }
 
 static emacs_value
 etaf_make_str (emacs_env *env, const char *s)
 {
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!s)
 		return etaf_intern(env, "nil");
 	return env->make_string(env, s, (ptrdiff_t) strlen(s));
 }
 
+static emacs_value
+etaf_make_err_pair (emacs_env *env, intmax_t code, const char *msg)
+{
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value code_val = env->make_integer(env, code);
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value msg_val = etaf_make_str(env, msg);
+	ETAF_RET_ON_EXIT(env, NULL);
+	return etaf_cons(env, code_val, msg_val);
+}
+
 static etaf_mpv_ctx *
 etaf_extract_ctx (emacs_env *env, emacs_value arg)
 {
+	if (etaf_env_exit_p(env))
+		return NULL;
 	etaf_mpv_ctx *ctx = (etaf_mpv_ctx *) env->get_user_ptr(env, arg);
+	if (etaf_env_exit_p(env))
+		return NULL;
 	if (!ctx || atomic_load_explicit(&ctx->destroyed, memory_order_acquire) || !ctx->mpv)
 		return NULL;
 	return ctx;
@@ -937,8 +1078,11 @@ etaf_extract_ctx (emacs_env *env, emacs_value arg)
 static emacs_value
 etaf_mpv_node_to_lisp (emacs_env *env, const etaf_mpv_node *node)
 {
+	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value Qt = etaf_intern(env, "t");
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!node)
 		return Qnil;
 	switch (node->format) {
@@ -960,7 +1104,9 @@ etaf_mpv_node_to_lisp (emacs_env *env, const etaf_mpv_node *node)
 			return Qnil;
 		for (int i = list->num - 1; i >= 0; i--) {
 			emacs_value item = etaf_mpv_node_to_lisp(env, &list->values[i]);
+			ETAF_RET_ON_EXIT(env, NULL);
 			acc = etaf_cons(env, item, acc);
+			ETAF_RET_ON_EXIT(env, NULL);
 		}
 		return acc;
 	}
@@ -971,8 +1117,13 @@ etaf_mpv_node_to_lisp (emacs_env *env, const etaf_mpv_node *node)
 			return Qnil;
 		for (int i = list->num - 1; i >= 0; i--) {
 			emacs_value k = etaf_make_str(env, list->keys[i]);
+			ETAF_RET_ON_EXIT(env, NULL);
 			emacs_value v = etaf_mpv_node_to_lisp(env, &list->values[i]);
-			acc = etaf_cons(env, etaf_cons(env, k, v), acc);
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value pair = etaf_cons(env, k, v);
+			ETAF_RET_ON_EXIT(env, NULL);
+			acc = etaf_cons(env, pair, acc);
+			ETAF_RET_ON_EXIT(env, NULL);
 		}
 		return acc;
 	}
@@ -996,8 +1147,17 @@ f_available_p (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) data;
 	char *path = NULL;
-	if (nargs >= 1 && env->is_not_nil(env, args[0]))
-		path = etaf_copy_lisp_string(env, args[0]);
+	if (nargs >= 1) {
+		bool not_nil = env->is_not_nil(env, args[0]);
+		ETAF_RET_ON_EXIT(env, NULL);
+		if (not_nil) {
+			path = etaf_copy_lisp_string(env, args[0]);
+			if (etaf_env_exit_p(env)) {
+				free(path);
+				return NULL;
+			}
+		}
+	}
 	bool ok = etaf_mpv_ensure_loaded(path);
 	free(path);
 	return etaf_intern(env, ok ? "t" : "nil");
@@ -1017,7 +1177,7 @@ etaf_mpv_init_handle (emacs_env *env, ptrdiff_t nargs, emacs_value *args,
                       const char *default_hwdec)
 {
 	/* libmpv requires LC_NUMERIC="C" before mpv_initialize.  */
-	setlocale(LC_NUMERIC, "C");
+	etaf_mpv_ensure_c_numeric_locale();
 
 	mpv_handle *mpv = g_mpv.create();
 	if (!mpv)
@@ -1048,21 +1208,53 @@ etaf_mpv_init_handle (emacs_env *env, ptrdiff_t nargs, emacs_value *args,
 	g_mpv.set_option_string(mpv, "audio-client-name", "ETAF Video Player");
 
 	/* Apply caller-provided (KEY . VALUE) string options before init.  */
-	if (nargs >= 1 && env->is_not_nil(env, args[0])) {
-		emacs_value cur = args[0];
-		emacs_value Fcar = etaf_intern(env, "car");
-		emacs_value Fcdr = etaf_intern(env, "cdr");
-		emacs_value Fconsp = etaf_intern(env, "consp");
-		while (env->is_not_nil(env, env->funcall(env, Fconsp, 1, &cur))) {
-			emacs_value pair = env->funcall(env, Fcar, 1, &cur);
-			cur = env->funcall(env, Fcdr, 1, &cur);
-			if (env->is_not_nil(env, env->funcall(env, Fconsp, 1, &pair))) {
-				char *k = etaf_copy_lisp_string(env, env->funcall(env, Fcar, 1, &pair));
-				char *v = etaf_copy_lisp_string(env, env->funcall(env, Fcdr, 1, &pair));
-				if (k && v)
-					g_mpv.set_option_string(mpv, k, v);
-				free(k);
-				free(v);
+	if (nargs >= 1) {
+		bool has_opts = env->is_not_nil(env, args[0]);
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
+		if (has_opts) {
+			emacs_value cur = args[0];
+			emacs_value Fcar = etaf_intern(env, "car");
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
+			emacs_value Fcdr = etaf_intern(env, "cdr");
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
+			emacs_value Fconsp = etaf_intern(env, "consp");
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
+			for (;;) {
+				emacs_value is_cell = env->funcall(env, Fconsp, 1, &cur);
+				ETAF_GOTO_ON_EXIT(env, fail_exit);
+				bool cell_t = env->is_not_nil(env, is_cell);
+				ETAF_GOTO_ON_EXIT(env, fail_exit);
+				if (!cell_t)
+					break;
+				emacs_value pair = env->funcall(env, Fcar, 1, &cur);
+				ETAF_GOTO_ON_EXIT(env, fail_exit);
+				cur = env->funcall(env, Fcdr, 1, &cur);
+				ETAF_GOTO_ON_EXIT(env, fail_exit);
+				emacs_value pair_is_cell = env->funcall(env, Fconsp, 1, &pair);
+				ETAF_GOTO_ON_EXIT(env, fail_exit);
+				bool pair_t = env->is_not_nil(env, pair_is_cell);
+				ETAF_GOTO_ON_EXIT(env, fail_exit);
+				if (pair_t) {
+					emacs_value k_val = env->funcall(env, Fcar, 1, &pair);
+					ETAF_GOTO_ON_EXIT(env, fail_exit);
+					emacs_value v_val = env->funcall(env, Fcdr, 1, &pair);
+					ETAF_GOTO_ON_EXIT(env, fail_exit);
+					char *k = etaf_copy_lisp_string(env, k_val);
+					if (etaf_env_exit_p(env)) {
+						free(k);
+						goto fail_exit;
+					}
+					char *v = etaf_copy_lisp_string(env, v_val);
+					if (etaf_env_exit_p(env)) {
+						free(k);
+						free(v);
+						goto fail_exit;
+					}
+					if (k && v)
+						g_mpv.set_option_string(mpv, k, v);
+					free(k);
+					free(v);
+				}
 			}
 		}
 	}
@@ -1072,6 +1264,10 @@ etaf_mpv_init_handle (emacs_env *env, ptrdiff_t nargs, emacs_value *args,
 		return NULL;
 	}
 	return mpv;
+
+fail_exit:
+	g_mpv.terminate_destroy(mpv);
+	return NULL;
 }
 
 static emacs_value
@@ -1079,15 +1275,22 @@ f_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!etaf_mpv_ensure_loaded(NULL))
 		return Qnil;
 
 	mpv_handle *mpv = etaf_mpv_init_handle(env, nargs, args, "auto-copy");
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!mpv)
 		return Qnil;
 
 	etaf_mpv_ctx *ctx = calloc(1, sizeof *ctx);
 	if (!ctx) {
+		g_mpv.terminate_destroy(mpv);
+		return Qnil;
+	}
+	if (!etaf_mpv_ctx_init_sync(ctx)) {
+		free(ctx);
 		g_mpv.terminate_destroy(mpv);
 		return Qnil;
 	}
@@ -1110,7 +1313,13 @@ f_create (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	g_mpv.render_context_set_update_callback(
 		ctx->render, etaf_mpv_on_render_update, ctx);
 
-	return env->make_user_ptr(env, etaf_mpv_finalize, ctx);
+	emacs_value ptr = env->make_user_ptr(env, etaf_mpv_finalize, ctx);
+	if (etaf_env_exit_p(env)) {
+		etaf_mpv_teardown(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
+		return NULL;
+	}
+	return ptr;
 }
 
 static emacs_value
@@ -1118,16 +1327,21 @@ f_register_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 #ifdef ETAF_HAS_EGFX_ABI
+	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!etaf_mpv_ensure_loaded(NULL))
-		return etaf_intern(env, "nil");
-	if (!env->is_not_nil(env, args[0]))
-		return etaf_intern(env, "nil");
+		return Qnil;
+	bool not_nil = env->is_not_nil(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
+	if (!not_nil)
+		return Qnil;
 	const egfx_host_api_t *api =
 		(const egfx_host_api_t *) env->get_user_ptr(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!api || api->abi_version != EGFX_ABI_VERSION
 	    || api->struct_size < sizeof(egfx_host_api_t)
 	    || !api->register_provider)
-		return etaf_intern(env, "nil");
+		return Qnil;
 	bool ok = api->register_provider(&g_etaf_mpv_vtable);
 	return etaf_intern(env, ok ? "t" : "nil");
 #else
@@ -1141,6 +1355,7 @@ f_create_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 #ifdef ETAF_HAS_EGFX_ABI
 	if (!etaf_mpv_ensure_loaded(NULL))
 		return Qnil;
@@ -1151,11 +1366,17 @@ f_create_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	const char *default_hwdec = "auto-copy";
 #endif
 	mpv_handle *mpv = etaf_mpv_init_handle(env, nargs, args, default_hwdec);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!mpv)
 		return Qnil;
 
 	etaf_mpv_ctx *ctx = calloc(1, sizeof *ctx);
 	if (!ctx) {
+		g_mpv.terminate_destroy(mpv);
+		return Qnil;
+	}
+	if (!etaf_mpv_ctx_init_sync(ctx)) {
+		free(ctx);
 		g_mpv.terminate_destroy(mpv);
 		return Qnil;
 	}
@@ -1175,7 +1396,14 @@ f_create_egfx (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	char tok_buf[32];
 	snprintf(tok_buf, sizeof tok_buf, "%llu", (unsigned long long) token);
 	emacs_value ptr = env->make_user_ptr(env, etaf_mpv_finalize, ctx);
-	return etaf_cons(env, ptr, etaf_make_str(env, tok_buf));
+	if (etaf_env_exit_p(env)) {
+		etaf_mpv_teardown(ctx);
+		etaf_mpv_drop_struct_ref(ctx);
+		return NULL;
+	}
+	emacs_value tok_str = etaf_make_str(env, tok_buf);
+	ETAF_RET_ON_EXIT(env, NULL);
+	return etaf_cons(env, ptr, tok_str);
 #else
 	(void) nargs; (void) args;
 	return Qnil;
@@ -1187,6 +1415,7 @@ f_destroy (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	etaf_mpv_ctx *ctx = (etaf_mpv_ctx *) env->get_user_ptr(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (ctx)
 		etaf_mpv_teardown(ctx);
 	return etaf_intern(env, "t");
@@ -1197,35 +1426,51 @@ f_command (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx)
-		return etaf_cons(env, env->make_integer(env, -3),
-		                 etaf_make_str(env, "uninitialized"));
+		return etaf_make_err_pair(env, -3, "uninitialized");
 
 	emacs_value Flength = etaf_intern(env, "length");
+	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value Fcar = etaf_intern(env, "car");
+	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value Fcdr = etaf_intern(env, "cdr");
+	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value list = args[1];
-	intmax_t len = env->extract_integer(env, env->funcall(env, Flength, 1, &list));
+	emacs_value len_val = env->funcall(env, Flength, 1, &list);
+	ETAF_RET_ON_EXIT(env, NULL);
+	intmax_t len = env->extract_integer(env, len_val);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (len <= 0 || len > 64)
-		return etaf_cons(env, env->make_integer(env, -4),
-		                 etaf_make_str(env, "invalid command length"));
+		return etaf_make_err_pair(env, -4, "invalid command length");
 
 	char **cargs = calloc((size_t) len + 1, sizeof(char *));
 	if (!cargs)
-		return etaf_cons(env, env->make_integer(env, -2),
-		                 etaf_make_str(env, "out of memory"));
+		return etaf_make_err_pair(env, -2, "out of memory");
 
 	emacs_value cur = list;
 	for (intmax_t i = 0; i < len; i++) {
 		emacs_value item = env->funcall(env, Fcar, 1, &cur);
+		if (etaf_env_exit_p(env)) {
+			for (intmax_t j = 0; j < i; j++)
+				free(cargs[j]);
+			free(cargs);
+			return NULL;
+		}
 		cur = env->funcall(env, Fcdr, 1, &cur);
+		if (etaf_env_exit_p(env)) {
+			for (intmax_t j = 0; j < i; j++)
+				free(cargs[j]);
+			free(cargs);
+			return NULL;
+		}
 		cargs[i] = etaf_copy_lisp_string(env, item);
 		if (!cargs[i]) {
 			for (intmax_t j = 0; j < i; j++)
 				free(cargs[j]);
 			free(cargs);
-			return etaf_cons(env, env->make_integer(env, -4),
-			                 etaf_make_str(env, "command args must be strings"));
+			ETAF_RET_ON_EXIT(env, NULL);
+			return etaf_make_err_pair(env, -4, "command args must be strings");
 		}
 	}
 
@@ -1236,50 +1481,71 @@ f_command (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 
 	if (rc >= 0)
 		return env->make_integer(env, 0);
-	return etaf_cons(env, env->make_integer(env, rc),
-	                 etaf_make_str(env, g_mpv.error_string(rc)));
+	return etaf_make_err_pair(env, rc, g_mpv.error_string(rc));
 }
 
 static emacs_value
 f_set_property (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
+	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx)
-		return etaf_intern(env, "nil");
+		return Qnil;
 	char *name = etaf_copy_lisp_string(env, args[1]);
 	if (!name)
-		return etaf_intern(env, "nil");
+		return etaf_env_exit_p(env) ? NULL : Qnil;
 
 	emacs_value val = args[2];
 	emacs_value type = env->type_of(env, val);
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+	bool val_not_nil = env->is_not_nil(env, val);
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+	emacs_value Qt = etaf_intern(env, "t");
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+	emacs_value Qinteger = etaf_intern(env, "integer");
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+	emacs_value Qfloat = etaf_intern(env, "float");
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+
 	int rc;
-	if (!env->is_not_nil(env, val)) {
+	if (!val_not_nil) {
 		int flag = 0;
 		rc = g_mpv.set_property(ctx->mpv, name, ETAF_MPV_FORMAT_FLAG, &flag);
-	} else if (env->eq(env, val, etaf_intern(env, "t"))) {
+	} else if (env->eq(env, val, Qt)) {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		int flag = 1;
 		rc = g_mpv.set_property(ctx->mpv, name, ETAF_MPV_FORMAT_FLAG, &flag);
-	} else if (env->eq(env, type, etaf_intern(env, "integer"))) {
+	} else if (env->eq(env, type, Qinteger)) {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		int64_t n = (int64_t) env->extract_integer(env, val);
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		rc = g_mpv.set_property(ctx->mpv, name, ETAF_MPV_FORMAT_INT64, &n);
-	} else if (env->eq(env, type, etaf_intern(env, "float"))) {
+	} else if (env->eq(env, type, Qfloat)) {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		double d = env->extract_float(env, val);
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		rc = g_mpv.set_property(ctx->mpv, name, ETAF_MPV_FORMAT_DOUBLE, &d);
 	} else {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		char *s = etaf_copy_lisp_string(env, val);
 		if (!s) {
 			free(name);
-			return etaf_intern(env, "nil");
+			return etaf_env_exit_p(env) ? NULL : Qnil;
 		}
 		rc = g_mpv.set_property_string(ctx->mpv, name, s);
 		free(s);
 	}
 	free(name);
 	if (rc >= 0)
-		return etaf_intern(env, "t");
-	return etaf_cons(env, env->make_integer(env, rc),
-	                 etaf_make_str(env, g_mpv.error_string(rc)));
+		return Qt;
+	return etaf_make_err_pair(env, rc, g_mpv.error_string(rc));
+
+fail_exit:
+	free(name);
+	return NULL;
 }
 
 static emacs_value
@@ -1287,45 +1553,82 @@ f_get_property (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx)
 		return Qnil;
 	char *name = etaf_copy_lisp_string(env, args[1]);
 	if (!name)
-		return Qnil;
+		return etaf_env_exit_p(env) ? NULL : Qnil;
 
-	emacs_value kind = (nargs >= 3 && env->is_not_nil(env, args[2]))
-		? args[2] : etaf_intern(env, "node");
+	emacs_value kind = NULL;
+	if (nargs >= 3) {
+		bool has_kind = env->is_not_nil(env, args[2]);
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
+		if (has_kind)
+			kind = args[2];
+	}
+	if (!kind) {
+		kind = etaf_intern(env, "node");
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
+	}
+
+	emacs_value Qstring = etaf_intern(env, "string");
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+	emacs_value Qbool = etaf_intern(env, "bool");
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+	emacs_value Qint = etaf_intern(env, "int");
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
+	emacs_value Qfloat = etaf_intern(env, "float");
+	ETAF_GOTO_ON_EXIT(env, fail_exit);
 	emacs_value out = Qnil;
 
-	if (env->eq(env, kind, etaf_intern(env, "string"))) {
+	if (env->eq(env, kind, Qstring)) {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		char *s = g_mpv.get_property_string(ctx->mpv, name);
 		if (s) {
 			out = etaf_make_str(env, s);
 			g_mpv.free_fn(s);
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
 		}
-	} else if (env->eq(env, kind, etaf_intern(env, "bool"))) {
+	} else if (env->eq(env, kind, Qbool)) {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		int flag = 0;
-		if (g_mpv.get_property(ctx->mpv, name, ETAF_MPV_FORMAT_FLAG, &flag) >= 0)
+		if (g_mpv.get_property(ctx->mpv, name, ETAF_MPV_FORMAT_FLAG, &flag) >= 0) {
 			out = etaf_intern(env, flag ? "t" : "nil");
-	} else if (env->eq(env, kind, etaf_intern(env, "int"))) {
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
+		}
+	} else if (env->eq(env, kind, Qint)) {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		int64_t n = 0;
-		if (g_mpv.get_property(ctx->mpv, name, ETAF_MPV_FORMAT_INT64, &n) >= 0)
+		if (g_mpv.get_property(ctx->mpv, name, ETAF_MPV_FORMAT_INT64, &n) >= 0) {
 			out = env->make_integer(env, (intmax_t) n);
-	} else if (env->eq(env, kind, etaf_intern(env, "float"))) {
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
+		}
+	} else if (env->eq(env, kind, Qfloat)) {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		double d = 0.0;
-		if (g_mpv.get_property(ctx->mpv, name, ETAF_MPV_FORMAT_DOUBLE, &d) >= 0)
+		if (g_mpv.get_property(ctx->mpv, name, ETAF_MPV_FORMAT_DOUBLE, &d) >= 0) {
 			out = env->make_float(env, d);
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
+		}
 	} else {
+		ETAF_GOTO_ON_EXIT(env, fail_exit);
 		etaf_mpv_node node;
 		memset(&node, 0, sizeof node);
 		if (g_mpv.get_property(ctx->mpv, name, ETAF_MPV_FORMAT_NODE, &node) >= 0) {
 			out = etaf_mpv_node_to_lisp(env, &node);
 			g_mpv.free_node_contents(&node);
+			ETAF_GOTO_ON_EXIT(env, fail_exit);
 		}
 	}
 	free(name);
 	return out;
+
+fail_exit:
+	free(name);
+	return NULL;
 }
 
 static emacs_value
@@ -1333,11 +1636,16 @@ f_poll_events (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx)
 		return Qnil;
 
 	emacs_value Flist = etaf_intern(env, "list");
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value Kevent = etaf_intern(env, ":event");
+	ETAF_RET_ON_EXIT(env, NULL);
 	emacs_value acc = Qnil;
 	for (int guard = 0; guard < 128; guard++) {
 		etaf_mpv_event *ev = g_mpv.wait_event(ctx->mpv, 0.0);
@@ -1346,33 +1654,43 @@ f_poll_events (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		emacs_value entry = Qnil;
 		switch (ev->event_id) {
 		case ETAF_MPV_EVENT_START_FILE: {
-			emacs_value a[2] = { etaf_intern(env, ":event"),
-			                     etaf_intern(env, "start-file") };
+			emacs_value sym = etaf_intern(env, "start-file");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value a[2] = { Kevent, sym };
 			entry = env->funcall(env, Flist, 2, a);
+			ETAF_RET_ON_EXIT(env, NULL);
 			break;
 		}
 		case ETAF_MPV_EVENT_FILE_LOADED: {
-			emacs_value a[2] = { etaf_intern(env, ":event"),
-			                     etaf_intern(env, "file-loaded") };
+			emacs_value sym = etaf_intern(env, "file-loaded");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value a[2] = { Kevent, sym };
 			entry = env->funcall(env, Flist, 2, a);
+			ETAF_RET_ON_EXIT(env, NULL);
 			break;
 		}
 		case ETAF_MPV_EVENT_VIDEO_RECONFIG: {
-			emacs_value a[2] = { etaf_intern(env, ":event"),
-			                     etaf_intern(env, "video-reconfig") };
+			emacs_value sym = etaf_intern(env, "video-reconfig");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value a[2] = { Kevent, sym };
 			entry = env->funcall(env, Flist, 2, a);
+			ETAF_RET_ON_EXIT(env, NULL);
 			break;
 		}
 		case ETAF_MPV_EVENT_SEEK: {
-			emacs_value a[2] = { etaf_intern(env, ":event"),
-			                     etaf_intern(env, "seek") };
+			emacs_value sym = etaf_intern(env, "seek");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value a[2] = { Kevent, sym };
 			entry = env->funcall(env, Flist, 2, a);
+			ETAF_RET_ON_EXIT(env, NULL);
 			break;
 		}
 		case ETAF_MPV_EVENT_PLAYBACK_RESTART: {
-			emacs_value a[2] = { etaf_intern(env, ":event"),
-			                     etaf_intern(env, "playback-restart") };
+			emacs_value sym = etaf_intern(env, "playback-restart");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value a[2] = { Kevent, sym };
 			entry = env->funcall(env, Flist, 2, a);
+			ETAF_RET_ON_EXIT(env, NULL);
 			break;
 		}
 		case ETAF_MPV_EVENT_END_FILE: {
@@ -1386,49 +1704,80 @@ f_poll_events (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 				case ETAF_MPV_END_QUIT: reason = "quit"; break;
 				case ETAF_MPV_END_ERROR:
 					reason = "error";
-					if (ef->error < 0)
+					if (ef->error < 0) {
 						err_val = etaf_make_str(
 							env, g_mpv.error_string(ef->error));
+						ETAF_RET_ON_EXIT(env, NULL);
+					}
 					break;
 				case ETAF_MPV_END_REDIRECT: reason = "redirect"; break;
 				}
 			}
+			emacs_value sym_end = etaf_intern(env, "end-file");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value k_reason = etaf_intern(env, ":reason");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value sym_reason = etaf_intern(env, reason);
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value k_error = etaf_intern(env, ":error");
+			ETAF_RET_ON_EXIT(env, NULL);
 			emacs_value a[6] = {
-				etaf_intern(env, ":event"), etaf_intern(env, "end-file"),
-				etaf_intern(env, ":reason"), etaf_intern(env, reason),
-				etaf_intern(env, ":error"), err_val
+				Kevent, sym_end,
+				k_reason, sym_reason,
+				k_error, err_val
 			};
 			entry = env->funcall(env, Flist, 6, a);
+			ETAF_RET_ON_EXIT(env, NULL);
 			break;
 		}
 		case ETAF_MPV_EVENT_SHUTDOWN: {
-			emacs_value a[2] = { etaf_intern(env, ":event"),
-			                     etaf_intern(env, "shutdown") };
+			emacs_value sym = etaf_intern(env, "shutdown");
+			ETAF_RET_ON_EXIT(env, NULL);
+			emacs_value a[2] = { Kevent, sym };
 			entry = env->funcall(env, Flist, 2, a);
+			ETAF_RET_ON_EXIT(env, NULL);
 			break;
 		}
 		default:
 			break;
 		}
-		if (env->is_not_nil(env, entry))
+		bool has_entry = env->is_not_nil(env, entry);
+		ETAF_RET_ON_EXIT(env, NULL);
+		if (has_entry) {
 			acc = etaf_cons(env, entry, acc);
+			ETAF_RET_ON_EXIT(env, NULL);
+		}
 	}
-	return env->funcall(env, etaf_intern(env, "nreverse"), 1, &acc);
+	emacs_value Fnreverse = etaf_intern(env, "nreverse");
+	ETAF_RET_ON_EXIT(env, NULL);
+	return env->funcall(env, Fnreverse, 1, &acc);
 }
 
 static emacs_value
 f_frame_ready_p (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
+	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !ctx->render)
-		return etaf_intern(env, "nil");
-	if (atomic_exchange_explicit(&ctx->needs_render, 0, memory_order_acq_rel)) {
-		uint64_t flags = g_mpv.render_context_update(ctx->render);
-		if (flags & ETAF_MPV_RENDER_UPDATE_FRAME)
-			return etaf_intern(env, "t");
+		return Qnil;
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
+		return Qnil;
+	bool ready = false;
+	etaf_sw_lock(ctx);
+	if (!atomic_load_explicit(&ctx->async_active, memory_order_acquire)
+	    && !atomic_load_explicit(&ctx->destroyed, memory_order_acquire)
+	    && ctx->render) {
+		if (atomic_exchange_explicit(&ctx->needs_render, 0, memory_order_acq_rel)) {
+			uint64_t flags = g_mpv.render_context_update(ctx->render);
+			if (flags & ETAF_MPV_RENDER_UPDATE_FRAME)
+				ready = true;
+		}
 	}
-	return etaf_intern(env, "nil");
+	etaf_sw_unlock(ctx);
+	return ready ? etaf_intern(env, "t") : Qnil;
 }
 
 static bool
@@ -1463,26 +1812,45 @@ f_render_ppm (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !ctx->render)
 		return Qnil;
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
+		return Qnil;
 	int width = (int) env->extract_integer(env, args[1]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	int height = (int) env->extract_integer(env, args[2]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
 		return Qnil;
 
-	size_t stride = 0;
-	if (!etaf_mpv_render_sw(ctx, width, height, "rgb0", &stride))
+	etaf_sw_lock(ctx);
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)
+	    || atomic_load_explicit(&ctx->destroyed, memory_order_acquire)
+	    || !ctx->render) {
+		etaf_sw_unlock(ctx);
 		return Qnil;
+	}
+	size_t stride = 0;
+	if (!etaf_mpv_render_sw(ctx, width, height, "rgb0", &stride)) {
+		etaf_sw_unlock(ctx);
+		return Qnil;
+	}
 
 	char header[48];
 	int hlen = snprintf(header, sizeof header, "P6\n%d %d\n255\n", width, height);
-	if (hlen <= 0)
+	if (hlen <= 0) {
+		etaf_sw_unlock(ctx);
 		return Qnil;
+	}
 
 	size_t total = (size_t) hlen + (size_t) width * (size_t) height * 3u;
-	if (!etaf_mpv_ensure_out_buf(ctx, total))
+	if (!etaf_mpv_ensure_out_buf(ctx, total)) {
+		etaf_sw_unlock(ctx);
 		return Qnil;
+	}
 
 	memcpy(ctx->out_buf, header, (size_t) hlen);
 	uint8_t *dst = ctx->out_buf + hlen;
@@ -1496,8 +1864,10 @@ f_render_ppm (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 			src += 4;
 		}
 	}
-	return env->make_unibyte_string(env, (const char *) ctx->out_buf,
-	                                (ptrdiff_t) total);
+	emacs_value out = env->make_unibyte_string(env, (const char *) ctx->out_buf,
+	                                           (ptrdiff_t) total);
+	etaf_sw_unlock(ctx);
+	return etaf_env_exit_p(env) ? NULL : out;
 }
 
 static inline void
@@ -1600,21 +1970,36 @@ f_render_tiff (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !ctx->render)
 		return Qnil;
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
 	int width = (int) env->extract_integer(env, args[1]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	int height = (int) env->extract_integer(env, args[2]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
 		return Qnil;
 
-	size_t total = 0;
-	if (!etaf_mpv_encode_tiff(ctx, width, height, &total))
+	etaf_sw_lock(ctx);
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)
+	    || atomic_load_explicit(&ctx->destroyed, memory_order_acquire)
+	    || !ctx->render) {
+		etaf_sw_unlock(ctx);
 		return Qnil;
-	return env->make_unibyte_string(env, (const char *) ctx->out_buf,
-	                                (ptrdiff_t) total);
+	}
+	size_t total = 0;
+	if (!etaf_mpv_encode_tiff(ctx, width, height, &total)) {
+		etaf_sw_unlock(ctx);
+		return Qnil;
+	}
+	emacs_value out = env->make_unibyte_string(env, (const char *) ctx->out_buf,
+	                                           (ptrdiff_t) total);
+	etaf_sw_unlock(ctx);
+	return etaf_env_exit_p(env) ? NULL : out;
 }
 
 static bool
@@ -1652,21 +2037,42 @@ f_render_tiff_file (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *da
 {
 	(void) nargs; (void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !ctx->render)
 		return Qnil;
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
 	char *path = etaf_copy_lisp_string(env, args[1]);
+	if (etaf_env_exit_p(env)) {
+		free(path);
+		return NULL;
+	}
 	int width = (int) env->extract_integer(env, args[2]);
+	if (etaf_env_exit_p(env)) {
+		free(path);
+		return NULL;
+	}
 	int height = (int) env->extract_integer(env, args[3]);
+	if (etaf_env_exit_p(env)) {
+		free(path);
+		return NULL;
+	}
 	if (!path || width <= 0 || height <= 0 || width > 8192 || height > 8192) {
 		free(path);
 		return Qnil;
 	}
-	size_t total = 0;
-	bool ok = etaf_mpv_encode_tiff(ctx, width, height, &total)
-		&& etaf_mpv_write_all_file(path, ctx->out_buf, total);
+	bool ok = false;
+	etaf_sw_lock(ctx);
+	if (!atomic_load_explicit(&ctx->async_active, memory_order_acquire)
+	    && !atomic_load_explicit(&ctx->destroyed, memory_order_acquire)
+	    && ctx->render) {
+		size_t total = 0;
+		ok = etaf_mpv_encode_tiff(ctx, width, height, &total)
+			&& etaf_mpv_write_all_file(path, ctx->out_buf, total);
+	}
+	etaf_sw_unlock(ctx);
 	free(path);
 	return ok ? etaf_intern(env, "t") : Qnil;
 }
@@ -1715,9 +2121,15 @@ etaf_mpv_render_worker_body (etaf_mpv_ctx *ctx)
 				DWORD ms = (DWORD) ((rem_ns + 999999LL) / 1000000LL);
 				if (ms == 0) ms = 1;
 				SleepConditionVariableCS(&ctx->render_cv, &ctx->render_mu, ms);
+#elif defined(__APPLE__)
+				struct timespec rel;
+				rel.tv_sec = (time_t) (rem_ns / 1000000000LL);
+				rel.tv_nsec = (long) (rem_ns % 1000000000LL);
+				pthread_cond_timedwait_relative_np(&ctx->render_cv, &ctx->render_mu, &rel);
 #else
 				struct timespec until;
-				clock_gettime(CLOCK_REALTIME, &until);
+				clockid_t clk = ctx->cond_monotonic ? CLOCK_MONOTONIC : CLOCK_REALTIME;
+				clock_gettime(clk, &until);
 				until.tv_sec += (time_t) (rem_ns / 1000000000LL);
 				until.tv_nsec += (long) (rem_ns % 1000000000LL);
 				if (until.tv_nsec >= 1000000000L) {
@@ -1749,20 +2161,30 @@ etaf_mpv_render_worker_body (etaf_mpv_ctx *ctx)
 		ctx->async_write_slot = (slot + 1) % ETAF_MPV_RING_SLOTS;
 		etaf_mu_unlock(ctx);
 
-		uint64_t flags = g_mpv.render_context_update(ctx->render);
-		if ((flags & ETAF_MPV_RENDER_UPDATE_FRAME) || force) {
-			int64_t start_ns = etaf_monotonic_ns();
-			char path[560];
-			snprintf(path, sizeof path, "%s-%d.tif", ctx->async_prefix, slot);
-			size_t total = 0;
-			if (etaf_mpv_encode_tiff(ctx, w, h, &total)
-			    && etaf_mpv_write_all_file(path, ctx->out_buf, total)) {
-				etaf_mu_lock(ctx);
-				ctx->async_ready_slot = slot;
-				ctx->async_ready_seq++;
-				ctx->async_last_render_ns = start_ns;
-				etaf_mu_unlock(ctx);
+		bool rendered = false;
+		int64_t start_ns = 0;
+		etaf_sw_lock(ctx);
+		if (ctx->render) {
+			uint64_t flags = g_mpv.render_context_update(ctx->render);
+			if ((flags & ETAF_MPV_RENDER_UPDATE_FRAME) || force) {
+				start_ns = etaf_monotonic_ns();
+				char path[560];
+				snprintf(path, sizeof path, "%s-%d.tif", ctx->async_prefix, slot);
+				size_t total = 0;
+				if (etaf_mpv_encode_tiff(ctx, w, h, &total)
+				    && etaf_mpv_write_all_file(path, ctx->out_buf, total)) {
+					rendered = true;
+				}
 			}
+		}
+		etaf_sw_unlock(ctx);
+
+		if (rendered) {
+			etaf_mu_lock(ctx);
+			ctx->async_ready_slot = slot;
+			ctx->async_ready_seq++;
+			ctx->async_last_render_ns = start_ns;
+			etaf_mu_unlock(ctx);
 		}
 	}
 }
@@ -1788,36 +2210,56 @@ f_async_start (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
-	if (!ctx || !ctx->render)
+	ETAF_RET_ON_EXIT(env, NULL);
+	if (!ctx || !ctx->render || !ctx->sync_inited)
 		return Qnil;
 	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return etaf_intern(env, "t");
 	char *prefix = etaf_copy_lisp_string(env, args[1]);
+	if (etaf_env_exit_p(env)) {
+		free(prefix);
+		return NULL;
+	}
 	int width = (int) env->extract_integer(env, args[2]);
+	if (etaf_env_exit_p(env)) {
+		free(prefix);
+		return NULL;
+	}
 	int height = (int) env->extract_integer(env, args[3]);
+	if (etaf_env_exit_p(env)) {
+		free(prefix);
+		return NULL;
+	}
 	int max_fps = 0;
-	if (nargs >= 5 && env->is_not_nil(env, args[4]))
-		max_fps = (int) env->extract_integer(env, args[4]);
+	if (nargs >= 5) {
+		bool has_fps = env->is_not_nil(env, args[4]);
+		if (etaf_env_exit_p(env)) {
+			free(prefix);
+			return NULL;
+		}
+		if (has_fps) {
+			max_fps = (int) env->extract_integer(env, args[4]);
+			if (etaf_env_exit_p(env)) {
+				free(prefix);
+				return NULL;
+			}
+		}
+	}
 	if (!prefix || strlen(prefix) >= sizeof ctx->async_prefix - 16
 	    || width <= 0 || height <= 0 || width > 8192 || height > 8192) {
 		free(prefix);
 		return Qnil;
 	}
-#ifdef _WIN32
-	InitializeCriticalSection(&ctx->render_mu);
-	InitializeConditionVariable(&ctx->render_cv);
-#else
-	if (pthread_mutex_init(&ctx->render_mu, NULL) != 0) {
+
+	etaf_sw_lock(ctx);
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)) {
+		etaf_sw_unlock(ctx);
 		free(prefix);
-		return Qnil;
+		return etaf_intern(env, "t");
 	}
-	if (pthread_cond_init(&ctx->render_cv, NULL) != 0) {
-		pthread_mutex_destroy(&ctx->render_mu);
-		free(prefix);
-		return Qnil;
-	}
-#endif
+	etaf_mu_lock(ctx);
 	snprintf(ctx->async_prefix, sizeof ctx->async_prefix, "%s", prefix);
 	free(prefix);
 	ctx->async_stop = 0;
@@ -1835,21 +2277,22 @@ f_async_start (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 		? (1000000000LL / (int64_t) max_fps) : 0;
 	ctx->async_last_render_ns = 0;
 	atomic_store_explicit(&ctx->async_active, 1, memory_order_release);
+	etaf_mu_unlock(ctx);
 #ifdef _WIN32
 	ctx->render_thread = CreateThread(NULL, 0, etaf_mpv_render_worker_win32, ctx, 0, NULL);
 	if (!ctx->render_thread) {
 		atomic_store_explicit(&ctx->async_active, 0, memory_order_release);
-		DeleteCriticalSection(&ctx->render_mu);
+		etaf_sw_unlock(ctx);
 		return Qnil;
 	}
 #else
 	if (pthread_create(&ctx->render_thread, NULL, etaf_mpv_render_worker, ctx) != 0) {
 		atomic_store_explicit(&ctx->async_active, 0, memory_order_release);
-		pthread_cond_destroy(&ctx->render_cv);
-		pthread_mutex_destroy(&ctx->render_mu);
+		etaf_sw_unlock(ctx);
 		return Qnil;
 	}
 #endif
+	etaf_sw_unlock(ctx);
 	return etaf_intern(env, "t");
 }
 
@@ -1858,11 +2301,15 @@ f_async_resize (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
 	int width = (int) env->extract_integer(env, args[1]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	int height = (int) env->extract_integer(env, args[2]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
 		return Qnil;
 	etaf_mu_lock(ctx);
@@ -1879,7 +2326,9 @@ f_async_take (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !atomic_load_explicit(&ctx->async_active, memory_order_acquire))
 		return Qnil;
 	int slot = -1;
@@ -1900,11 +2349,14 @@ f_async_take (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 	char path[560];
 	snprintf(path, sizeof path, "%s-%d.tif", ctx->async_prefix, slot);
 	emacs_value Flist = etaf_intern(env, "list");
-	emacs_value out[3] = {
-		env->make_integer(env, (intmax_t) slot),
-		etaf_make_str(env, path),
-		env->make_integer(env, (intmax_t) seq)
-	};
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value v_slot = env->make_integer(env, (intmax_t) slot);
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value v_path = etaf_make_str(env, path);
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value v_seq = env->make_integer(env, (intmax_t) seq);
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value out[3] = { v_slot, v_path, v_seq };
 	return env->funcall(env, Flist, 3, out);
 }
 
@@ -1913,23 +2365,41 @@ f_render_canvas (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 #ifdef ETAF_EMACS_HAS_CANVAS
+	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !ctx->render)
-		return etaf_intern(env, "nil");
+		return Qnil;
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
+		return Qnil;
 	int width = (int) env->extract_integer(env, args[2]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	int height = (int) env->extract_integer(env, args[3]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	uint32_t *pixels = env->canvas_data(env, args[1]);
-	if (!pixels || width <= 0 || height <= 0)
-		return etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
+	if (!pixels || width <= 0 || height <= 0 || width > 8192 || height > 8192)
+		return Qnil;
+	etaf_sw_lock(ctx);
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)
+	    || atomic_load_explicit(&ctx->destroyed, memory_order_acquire)
+	    || !ctx->render) {
+		etaf_sw_unlock(ctx);
+		return Qnil;
+	}
 	size_t stride = 0;
-	if (!etaf_mpv_render_sw(ctx, width, height, "bgr0", &stride))
-		return etaf_intern(env, "nil");
+	if (!etaf_mpv_render_sw(ctx, width, height, "bgr0", &stride)) {
+		etaf_sw_unlock(ctx);
+		return Qnil;
+	}
 	for (int y = 0; y < height; y++) {
 		const uint32_t *src = (const uint32_t *) (ctx->sw_buf + (size_t) y * stride);
 		uint32_t *dst = pixels + (size_t) y * (size_t) width;
 		for (int x = 0; x < width; x++)
 			dst[x] = src[x] | 0xFF000000u;
 	}
+	etaf_sw_unlock(ctx);
 	return etaf_intern(env, "t");
 #else
 	(void) args;
@@ -1942,22 +2412,42 @@ f_render_raw (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 {
 	(void) nargs; (void) data;
 	emacs_value Qnil = etaf_intern(env, "nil");
+	ETAF_RET_ON_EXIT(env, NULL);
 	etaf_mpv_ctx *ctx = etaf_extract_ctx(env, args[0]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (!ctx || !ctx->render)
 		return Qnil;
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire))
+		return Qnil;
 	int width = (int) env->extract_integer(env, args[1]);
+	ETAF_RET_ON_EXIT(env, NULL);
 	int height = (int) env->extract_integer(env, args[2]);
-	bool gray = env->eq(env, args[3], etaf_intern(env, "gray"));
+	ETAF_RET_ON_EXIT(env, NULL);
+	emacs_value Qgray = etaf_intern(env, "gray");
+	ETAF_RET_ON_EXIT(env, NULL);
+	bool gray = env->eq(env, args[3], Qgray);
+	ETAF_RET_ON_EXIT(env, NULL);
 	if (width <= 0 || height <= 0 || width > 2048 || height > 2048)
 		return Qnil;
 
-	size_t stride = 0;
-	if (!etaf_mpv_render_sw(ctx, width, height, "rgb0", &stride))
+	etaf_sw_lock(ctx);
+	if (atomic_load_explicit(&ctx->async_active, memory_order_acquire)
+	    || atomic_load_explicit(&ctx->destroyed, memory_order_acquire)
+	    || !ctx->render) {
+		etaf_sw_unlock(ctx);
 		return Qnil;
+	}
+	size_t stride = 0;
+	if (!etaf_mpv_render_sw(ctx, width, height, "rgb0", &stride)) {
+		etaf_sw_unlock(ctx);
+		return Qnil;
+	}
 
 	size_t total = (size_t) width * (size_t) height * (gray ? 1u : 3u);
-	if (!etaf_mpv_ensure_out_buf(ctx, total))
+	if (!etaf_mpv_ensure_out_buf(ctx, total)) {
+		etaf_sw_unlock(ctx);
 		return Qnil;
+	}
 
 	uint8_t *dst = ctx->out_buf;
 	if (gray) {
@@ -1980,15 +2470,23 @@ f_render_raw (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
 			}
 		}
 	}
-	return env->make_unibyte_string(env, (const char *) ctx->out_buf,
-	                                (ptrdiff_t) total);
+	emacs_value out = env->make_unibyte_string(env, (const char *) ctx->out_buf,
+	                                           (ptrdiff_t) total);
+	etaf_sw_unlock(ctx);
+	return etaf_env_exit_p(env) ? NULL : out;
 }
 
 int
 emacs_module_init (struct emacs_runtime *runtime)
 {
+	if ((size_t) runtime->size < sizeof(*runtime))
+		return 1;
 	emacs_env *env = runtime->get_environment(runtime);
+	if ((size_t) env->size < sizeof(*env))
+		return 2;
 	emacs_value defalias = etaf_intern(env, "defalias");
+	if (etaf_env_exit_p(env))
+		return 1;
 	struct {
 		const char *name;
 		ptrdiff_t min, max;
@@ -2017,8 +2515,15 @@ emacs_module_init (struct emacs_runtime *runtime)
 	for (size_t i = 0; i < sizeof fns / sizeof fns[0]; i++) {
 		emacs_value fn = env->make_function(
 			env, fns[i].min, fns[i].max, fns[i].fn, "", NULL);
-		emacs_value a[2] = { etaf_intern(env, fns[i].name), fn };
+		if (etaf_env_exit_p(env))
+			return 1;
+		emacs_value sym = etaf_intern(env, fns[i].name);
+		if (etaf_env_exit_p(env))
+			return 1;
+		emacs_value a[2] = { sym, fn };
 		env->funcall(env, defalias, 2, a);
+		if (etaf_env_exit_p(env))
+			return 1;
 	}
 	return 0;
 }

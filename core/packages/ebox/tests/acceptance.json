@@ -3,8 +3,7 @@
   "load_path": [
     ".",
     "tests",
-    "../ecss",
-    "../etaf-text-metrics"
+    "../ecss"
   ],
   "support": [
     "tests/ebox-test-support.el"

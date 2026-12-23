@@ -14,16 +14,17 @@ Implementation modules are organized by responsibility:
 
 | Module | Responsibility |
 | --- | --- |
+| `ebox-text-metrics.el` | Pixel measurement, CJK/kinsoku predicates, Unicode grapheme clustering, window usable width, and debounced display watching. |
 | `ebox-size.el` | Pure validation and resolution of `(unit number)` lengths and size functions. |
 | `ebox-style-schema.el` | Property definitions, aliases, shorthand splitters/expanders, and normalizer tables. |
 | `ebox-style.el` | Value validators, ECSS package registration, shared scopes, and style compilation. |
-| `ebox-measure.el` | `ebox--layout-ctx` pass context, `etaf-text-metrics`-backed pixel measurement, glyph width caches, display spaces/twins, and row struts. |
+| `ebox-measure.el` | `ebox--layout-ctx` pass context, `ebox-text-metrics`-backed pixel measurement, glyph width caches, display spaces/twins, and row struts. |
 | `ebox-emoji.el` | Tall fallback glyph detection/scaling, fallback family pinning, and non-blocking macOS emoji helper compilation. |
 | `ebox-kitty.el` | Kitty terminal graphics protocol probing, Unicode placeholder grids, and live TTY frame streaming. |
 | `ebox-image.el` | Image preparation, converter protocol, immutable raster cache, and brightness compositing. |
 | `ebox-node.el` | Retained node records, chunked child sequences, O(1) ECSS structural/sibling adapter, dirty invalidation, batching, and public DOM mutations. |
 | `ebox-node-style.el` | Hash-consed computed-style cascade, face interning, author DSL builder (`ebox-build`), and style inspection. |
-| `ebox-inline.el` | `ebox-geo`/`ebox-para` records, inline piece construction, `etaf-text-metrics` kinsoku line breaking, and pixel-exact text slicing. |
+| `ebox-inline.el` | `ebox-geo`/`ebox-para` records, inline piece construction, `ebox-text-metrics` kinsoku line breaking, and pixel-exact text slicing. |
 | `ebox-damage.el` | Overlay host registration, anchoring/placement, line cache invalidation, and root-line edit planning. |
 | `ebox-layout.el` | Intrinsic sizing, layout caching, block/flow/column/row/image layout, and container dispatch hooks. |
 | `ebox-relayout.el` | Partial relayout, incremental stacked insert/remove ops, and stationary overlay damage preservation. |
@@ -34,7 +35,7 @@ Implementation modules are organized by responsibility:
 | `ebox-writer.el` | `ebox-mount` records, sparse line anchors, position tracking, and part-level incremental buffer diff writing. |
 | `ebox-buffer.el` | Mount lifecycle, display-local ownership, canvas/fringe background sync, `ebox--layout-ctx` flush orchestration, viewport sizing, and refit. |
 | `ebox-query.el` | Geometry, box-metrics, row-span, bounds, paint-snapshot, pre-sorted overlay occlusion cache, hit-testing, and ECSS selector queries. |
-| `ebox-viewport.el` | `etaf-text-metrics-watch-display` bridge for window-size, text-scale, theme, and font refits tied to live mounts. |
+| `ebox-viewport.el` | `ebox--tm-watch-display` bridge for window-size, text-scale, theme, and font refits tied to live mounts. |
 | `ebox-scroll.el` | Derived interaction selector states, node liveness, container scrolling, wheel dispatch, and two-finger swipes. |
 | `ebox-focus.el` | Focus groups, native `:focus-scope` (`local` and `modal`), tab order, directional focus, and `ebox-call-with-input`. |
 | `ebox-drag.el` | Primary-button press/drag tracking, edge-band intent reporting, and TTY `xterm-mouse-mode` decoding. |
@@ -163,7 +164,7 @@ Position tracking is skipped when the mount has no lines yet, so the first conte
 
 A mount records one viewport.  `ebox-viewport.el` watches frame/window-size notifications, waits for a quiet interval and calls `ebox-refit` for displayed mounts.  Temporary minibuffer, completion or echo-area height changes do not force a smaller viewport unless the frame itself changed.
 
-Buffer text scaling is another viewport intent.  `ebox-viewport.el` subscribes to `etaf-text-metrics-watch-display` while at least one mount is live and unsubscribes once the last mount leaves.  Flush measurement threads the mounting buffer through `ebox--layout-ctx`, so glyph widths, raw sizes and line heights all read that buffer's faces via `etaf-text-metrics`. Remapping keys are immutable snapshots because Emacs mutates the live alist; computed styles share the contextual glyph cache rather than caching their own character width across buffers.  Window, text-scale, theme and font events share one trailing settle pass and preserve unstarted work on quit.  After refresh, `ebox-display-change-functions` publishes the effective metrics; external image producers use `ebox-display-metrics` to repartition fixed pixel content.
+Buffer text scaling is another viewport intent.  `ebox-viewport.el` subscribes to `ebox--tm-watch-display` while at least one mount is live and unsubscribes once the last mount leaves.  Flush measurement threads the mounting buffer through `ebox--layout-ctx`, so glyph widths, raw sizes and line heights all read that buffer's faces via `ebox-text-metrics`. Remapping keys are immutable snapshots because Emacs mutates the live alist; computed styles share the contextual glyph cache rather than caching their own character width across buffers.  Window, text-scale, theme and font events share one trailing settle pass and preserve unstarted work on quit.  After refresh, `ebox-display-change-functions` publishes the effective metrics; external image producers use `ebox-display-metrics` to repartition fixed pixel content.
 
 Scroll offsets live on nodes.  A scroll mutation changes visible content lines, not layout constraints, so a clean scrollable node can enqueue direct line damage for its own visible height.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# standalone 安装：把本技能目录当纯 CLI 用（不需要 Pi）。
+# standalone 安装：把本目录链接为独立的 netease-music CLI。
 # 用法：scripts/install-cli.sh [--prefix DIR]；默认 ~/.local。
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"

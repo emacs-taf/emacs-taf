@@ -40,20 +40,54 @@
   "One validated stylesheet rule."
   selector declarations origin layer layer-rank scope source-order)
 
-(defun ecss--scope-reference-p (selector)
-  "Return whether SELECTOR contains a scope root reference."
+(defun ecss--scope-direct-reference-p (selector)
+  "Return non-nil when SELECTOR directly names the scope root."
   (and (consp selector)
        (or (eq (car selector) :scope-root)
            (and (eq (car selector) :state)
-                (equal (nth 1 selector) "scope"))
+                (equal (nth 1 selector) "scope")))))
+
+(defun ecss--scope-reference-p (selector)
+  "Return whether SELECTOR contains a scope root reference."
+  (and (consp selector)
+       (or (ecss--scope-direct-reference-p selector)
            (cl-some #'ecss--scope-reference-p (cdr selector)))))
 
 (defun ecss--scope-selector (selector)
   "Anchor ordinary SELECTOR branches inside a mounted scope."
-  (cond ((eq (car selector) :list)
-         (cons :list (mapcar #'ecss--scope-selector (cdr selector))))
-        ((ecss--scope-reference-p selector) selector)
-        (t (list :descendant '(:scope-root) selector))))
+  (pcase (car selector)
+    (:list
+     (cons :list (mapcar #'ecss--scope-selector (cdr selector))))
+    ((or :is :where)
+     (if (ecss--scope-reference-p selector)
+         (cons (car selector) (mapcar #'ecss--scope-selector (cdr selector)))
+       (list :descendant '(:scope-root) selector)))
+    (:and
+     (cond
+      ((cl-some #'ecss--scope-direct-reference-p (cdr selector)) selector)
+      ((ecss--scope-reference-p selector)
+       (cons :and
+             (mapcar (lambda (item)
+                       (if (and (memq (car-safe item) '(:is :where))
+                                (ecss--scope-reference-p item))
+                           (ecss--scope-selector item)
+                         item))
+                     (cdr selector))))
+      (t (list :descendant '(:scope-root) selector))))
+    ((or :descendant :child :adjacent :sibling)
+     (if (ecss--scope-reference-p selector)
+         (list (car selector)
+               (if (ecss--scope-reference-p (nth 1 selector))
+                   (ecss--scope-selector (nth 1 selector))
+                 (nth 1 selector))
+               (if (ecss--scope-reference-p (nth 2 selector))
+                   (ecss--scope-selector (nth 2 selector))
+                 (nth 2 selector)))
+       (list :descendant '(:scope-root) selector)))
+    (_
+     (if (ecss--scope-reference-p selector)
+         selector
+       (list :descendant '(:scope-root) selector)))))
 
 (defun ecss--target-key-rank (key)
   "Return selectivity priority rank for bucket KEY (lower is narrower)."

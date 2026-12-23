@@ -4,7 +4,6 @@
     ".",
     "tests",
     "../ebox",
-    "../etaf-text-metrics",
     "../ecss",
     "../etaf",
     "../etaf-anim",

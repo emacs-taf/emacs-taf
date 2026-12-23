@@ -52,10 +52,10 @@
 (declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
 (declare-function etaf-ext-mode "etaf-ext" (&optional arg))
 (declare-function etaf-ext-list "etaf-ext" ())
-(declare-function etaf-highlight-entries "etaf-highlight" (&optional runtime))
-(declare-function etaf-highlight-list "etaf-highlight" (&optional runtime))
+(declare-function etaf-ext-highlight-entries "etaf-ext" (&optional runtime))
+(declare-function etaf-ext-highlight-list "etaf-ext" (&optional runtime))
 (declare-function etaf-translate-panel "etaf-translate" (&optional runtime))
-(declare-function etaf-export-svg "etaf-export" (&optional output-file &rest args))
+(declare-function etaf-ext-export-svg "etaf-ext" (&optional output-file &rest args))
 
 (defvar etaf-verify--config nil
   "Decoded verification configuration hash table for this Emacs process.")
@@ -78,10 +78,10 @@
   '((etaf-install       etaf-install etaf-install-manage etaf-install-doctor etaf-install-update etaf-install-native)
     (etaf-ui            etaf-ui-gallery-open)
     (etaf-posframe      etaf-posframe-show etaf-posframe-hide etaf-posframe-app)
-    (etaf-ext           etaf-ext-mode etaf-ext-manage etaf-ext-dispatch)
-    (etaf-highlight     etaf-highlight-add etaf-highlight-list)
+    (etaf-ext           etaf-ext-mode etaf-ext-manage etaf-ext-dispatch
+                        etaf-ext-highlight-add etaf-ext-highlight-list
+                        etaf-ext-export etaf-ext-export-svg etaf-ext-export-pdf)
     (etaf-translate     etaf-translate-toggle etaf-translate-panel)
-    (etaf-export        etaf-export etaf-export-svg etaf-export-pdf)
     (etaf-manual        etaf-manual-open)
     (etaf-md            etaf-md-open)
     (etaf-org           etaf-org-open)
@@ -1023,13 +1023,15 @@ Returns a JSON object describing status, checks, provenance and diagnostics."
           ('etaf-ext
            (require 'etaf-ext)
            (funcall 'etaf-ext-mode 1)
-           (dolist (ext '(etaf-highlight etaf-translate etaf-export))
-             (when (package-installed-p ext)
-               (require ext)))
+           (when (package-installed-p 'etaf-translate)
+             (require 'etaf-translate))
            (let ((registered (funcall 'etaf-ext-list)))
-             (dolist (ext '(etaf-highlight etaf-translate etaf-export))
-               (when (and (package-installed-p ext) (not (memq ext registered)))
-                 (error "Installed extension %s did not register in etaf-ext-list" ext)))
+             (dolist (ext '(etaf-ext-highlight etaf-ext-export))
+               (unless (memq ext registered)
+                 (error "Built-in extension %s did not register in etaf-ext-list" ext)))
+             (when (and (package-installed-p 'etaf-translate)
+                        (not (memq 'etaf-translate registered)))
+               (error "Installed extension etaf-translate did not register in etaf-ext-list"))
              (push (format "registered extensions=%S" registered) notes))
            (setq target-buf (call-interactively 'etaf-ext-manage))
            (etaf-verify--track-buffer target-buf)
@@ -1037,23 +1039,6 @@ Returns a JSON object describing status, checks, provenance and diagnostics."
            (etaf-verify--settle
             (lambda () (and (buffer-live-p target-buf) (> (buffer-size target-buf) 80)))
             3.0))
-
-          ('etaf-highlight
-           (require 'etaf-ext)
-           (funcall 'etaf-ext-mode 1)
-           (require 'etaf-highlight)
-           (unless (memq 'etaf-highlight (funcall 'etaf-ext-list))
-             (error "etaf-highlight not registered in etaf-ext"))
-           (setq target-buf (etaf-verify--open-extension-host-page))
-           (etaf-verify--settle
-            (lambda () (and (buffer-live-p target-buf) (> (buffer-size target-buf) 20)))
-            4.0)
-           (with-current-buffer target-buf
-             (let ((entries (funcall 'etaf-highlight-entries)))
-               (push (format "highlight registered (entries=%d)" (length entries)) notes))
-             (ignore-errors (funcall 'etaf-highlight-list))
-             (redisplay t)
-             (sit-for 0.25)))
 
           ('etaf-translate
            (require 'etaf-ext)
@@ -1077,27 +1062,6 @@ Returns a JSON object describing status, checks, provenance and diagnostics."
                          (with-current-buffer b
                            (ignore-errors (funcall 'etaf-translate-panel)))))))
              (push (format "translate panel opened (child-frame=%S)" has-child-frame) notes)))
-
-          ('etaf-export
-           (require 'etaf-ext)
-           (funcall 'etaf-ext-mode 1)
-           (require 'etaf-export)
-           (unless (memq 'etaf-export (funcall 'etaf-ext-list))
-             (error "etaf-export not registered in etaf-ext"))
-           (setq target-buf (etaf-verify--open-extension-host-page))
-           (etaf-verify--settle
-            (lambda () (and (buffer-live-p target-buf) (> (buffer-size target-buf) 20)))
-            4.0)
-           (let* ((svg-out (expand-file-name "etaf-export-smoke.svg" etaf-verify--state-dir))
-                  (res (with-current-buffer target-buf
-                         (funcall 'etaf-export-svg svg-out))))
-             (unless (and (file-readable-p svg-out)
-                          (> (file-attribute-size (file-attributes svg-out)) 200))
-               (error "etaf-export-svg did not produce a valid SVG: %S" res))
-             (push (format "exported SVG (%d bytes, pages=%s)"
-                           (file-attribute-size (file-attributes svg-out))
-                           (plist-get res :pages))
-                   notes)))
 
           (_
            (require pkg)

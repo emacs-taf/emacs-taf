@@ -3,9 +3,6 @@
   "useWhen": "用户要看 YouTube 推荐、搜索视频、查订阅和播放列表、读评论、取播放源，或明确要求点赞、订阅、保存和评论时使用。ETAF YouTube 客户端也使用此数据接口。",
   "dryRun": true,
   "probeUnknownCommand": true,
-  "dependsOn": [
-    {"skill": "skill-interface", "note": "参数、输出、状态和通知原语"}
-  ],
   "requires": [
     {"kind": "runtime", "name": "node", "min": "22", "check": "node --version"},
     {"kind": "binary", "name": "yt-dlp", "check": "yt-dlp --version", "install": "brew install yt-dlp", "note": "仅 source 需要"},
