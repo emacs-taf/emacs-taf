@@ -330,7 +330,7 @@
 (require 'etaf-manual-reader)
 
 ;;;###autoload
-(with-eval-after-load 'etaf
+(with-eval-after-load 'etaf-shell
   (etaf-app-register 'etaf-manual
     :title "ETAF 手册"
     :icon "?"
