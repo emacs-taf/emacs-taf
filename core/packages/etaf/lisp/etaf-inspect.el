@@ -17,12 +17,21 @@
 (require 'etaf-component)
 (require 'etaf-reactive)
 (require 'etaf-context)
-(require 'etaf-data)
 (require 'etaf-runtime)
 (require 'etaf-events)
 (require 'etaf-keys)
-(require 'etaf-pane)
-(require 'etaf-help)
+
+(defvar etaf-inspect-value-preview-functions nil
+  "Abnormal hook of functions `(VALUE)' returning a preview string or nil.
+Higher layers (such as `etaf-data') register formatters for their own types.")
+
+(defvar etaf-inspect-binding-format-functions nil
+  "Abnormal hook of functions `(NAME VALUE)' returning a binding plist or nil.
+Higher layers (such as `etaf-data') register formatters for their own types.")
+
+(defvar etaf-inspect-help-data-function nil
+  "Optional function `(RUNTIME)' returning a keyboard help snapshot, or nil.
+Installed by `etaf-shell' when loaded.")
 
 (defun etaf--inspect-preview (value &optional max-chars)
   "Return a cyclic-safe, property-free string preview of VALUE."
@@ -52,11 +61,9 @@
                     (if (etaf-computed-evaluated value)
                         (etaf--inspect-preview (etaf-computed-value value) 48)
                       "unevaluated")))
-           ((etaf-data-controller-p value)
-            (format "#<etaf-data %s>"
-                    (condition-case nil
-                        (etaf-untracked (etaf-value (etaf-data-status value)))
-                      (etaf-data-stopped-error 'stopped))))
+           ((cl-some (lambda (fn)
+                       (and (functionp fn) (ignore-errors (funcall fn value))))
+                     etaf-inspect-value-preview-functions))
            ((hash-table-p value)
             (format "#<hash-table %d>" (hash-table-count value)))
            ((keymapp value) "#<keymap>")
@@ -78,7 +85,6 @@
      ((or (functionp value) (bufferp value) (windowp value) (framep value)
           (hash-table-p value) (keymapp value) (etaf-runtime-p value)
           (etaf-ref-p value) (etaf-computed-p value)
-          (etaf-data-controller-p value)
           (recordp value))
       (etaf--inspect-preview value 80))
      ((proper-list-p value)
@@ -172,7 +178,6 @@
   (when (and seg (etaf--seg-live seg))
     (pcase (etaf--seg-kind seg)
       ('pres nil)
-      ('surface nil)
       ('overlay nil)
       ('comp
        (let* ((inst (etaf--seg-data seg))
@@ -264,9 +269,7 @@ RUNTIME defaults to the active or current-buffer Runtime.  Each node plist has
 `:kind' (`component' or `host'), `:id', metadata and `:children'.  Transient
 surfaces and presentation companions are excluded."
   (let* ((runtime (etaf-runtime-require-mounted runtime))
-         (table (or (etaf-runtime-host-ids runtime)
-                    (setf (etaf-runtime-host-ids runtime)
-                          (make-hash-table :test #'eql))))
+         (table (etaf--runtime-ext-table runtime 'host-ids #'eql))
          (buf (etaf-runtime-buffer runtime))
          (focused (and (buffer-live-p buf) (ebox-focused-node buf))))
     (clrhash table)
@@ -475,20 +478,9 @@ row spans without modifying the buffer or caches."
             :deps (etaf--inspect-computed-deps val)
             :subs (etaf--inspect-source-subs val)
             :editable-p nil)))
-   ((etaf-data-controller-p val)
-    (let ((status (etaf-untracked (etaf-value (etaf-data-status val))))
-          (total (etaf-untracked (etaf-value (etaf-data-total val))))
-          (page (etaf-untracked (etaf-value (etaf-data-page val))))
-          (page-size (etaf-untracked (etaf-value (etaf-data-page-size val)))))
-      (list :name name
-            :kind 'data-controller
-            :status (etaf--inspect-safe-value status)
-            :total (etaf--inspect-safe-value total)
-            :page (etaf--inspect-safe-value page)
-            :page-size (etaf--inspect-safe-value page-size)
-            :value-preview (format "page %s · total %s · %s"
-                                   page total status)
-            :editable-p nil)))
+   ((cl-some (lambda (fn)
+               (and (functionp fn) (ignore-errors (funcall fn name val))))
+             etaf-inspect-binding-format-functions))
    (t
     (list :name name
           :kind 'value
@@ -616,6 +608,8 @@ writable `etaf-ref'.  Forbidden during rendering."
          (raw-stops (and (buffer-live-p buf) (ebox-focus-stops buf)))
          (stops nil)
          (hosts (etaf-runtime-hosts runtime))
+         (pane-info (and (functionp etaf-keys-pane-provider-function)
+                         (funcall etaf-keys-pane-provider-function runtime)))
          (regions
           (mapcar (lambda (pane)
                     (let* ((pref (plist-get pane :ref))
@@ -626,7 +620,8 @@ writable `etaf-ref'.  Forbidden during rendering."
                             :label (plist-get pane :label)
                             :host-id hid
                             :enter (etaf--inspect-safe-value (plist-get pane :enter)))))
-                  (etaf--panes-collect runtime))))
+                  (or (plist-get pane-info :all-panes)
+                      (plist-get pane-info :panes)))))
     (dolist (node raw-stops)
       (when-let* ((seg (gethash node nodes))
                   ((eq (etaf--seg-kind seg) 'host))
@@ -653,7 +648,8 @@ writable `etaf-ref'.  Forbidden during rendering."
           :direction-scheme etaf-direction-scheme
           :stops (nreverse stops)
           :regions regions
-          :help (etaf-help-data runtime))))
+          :help (when (functionp etaf-inspect-help-data-function)
+                  (funcall etaf-inspect-help-data-function runtime)))))
 
 ;;;###autoload
 (defun etaf-runtime-commit-summary (runtime)
@@ -661,11 +657,12 @@ writable `etaf-ref'.  Forbidden during rendering."
 Includes `:rev', `:new-instances', `:updated-instances', `:retired-instances'
 and `:update-report' without walking the tree."
   (setq runtime (etaf-runtime-require-mounted runtime))
-  (list :rev (etaf-runtime-rev runtime)
-        :new-instances (etaf-runtime-last-new-count runtime)
-        :updated-instances (etaf-runtime-last-updated-count runtime)
-        :retired-instances (etaf-runtime-last-retired-count runtime)
-        :update-report (etaf-runtime-update-report runtime)))
+  (let ((counts (etaf-runtime-ext-get runtime 'commit-counts)))
+    (list :rev (etaf-runtime-rev runtime)
+          :new-instances (or (plist-get counts :new) 0)
+          :updated-instances (or (plist-get counts :updated) 0)
+          :retired-instances (or (plist-get counts :retired) 0)
+          :update-report (etaf-runtime-update-report runtime))))
 
 (provide 'etaf-inspect)
 ;;; etaf-inspect.el ends here

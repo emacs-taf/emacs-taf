@@ -9,27 +9,8 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-ui-basic)
-
-(defun etaf-ui--selection-options (options component)
-  "Validate alist OPTIONS for COMPONENT and return it unchanged."
-  (etaf-check-prop :options options (and (proper-list-p options) options)
-                   "a nonempty alist of scalar values and labels" component)
-  (let (values labels)
-    (dolist (option options)
-      (etaf-check-prop :options option
-                       (and (consp option)
-                            (or (symbolp (car option))
-                                (numberp (car option))
-                                (stringp (car option)))
-                            (stringp (cdr option))
-                            (not (string-empty-p (cdr option)))
-                            (not (member (car option) values))
-                            (not (member (cdr option) labels)))
-                       "an alist with unique scalar values and labels" component)
-      (push (car option) values)
-      (push (cdr option) labels)))
-  options)
+(require 'etaf-ui-primitives)
+(require 'etaf-ui-button)
 
 (defun etaf-ui--selection-colors (selected disabled)
   "Return (FG BG BORDER) for SELECTED and DISABLED selection controls.
@@ -82,54 +63,110 @@ the writable BIND ref owns the selected value; the Component owns no state."
                                 (lambda () (funcall callback key)))))))
            options)))))))
 
+(defun etaf-ui--checkbox-variant-values (disabled)
+  "Return semantic Theme presentation for a DISABLED Checkbox.
+The row inherits its surface; only the mark carries the accent, so a
+checkbox reads as a labelled control rather than a boxed field."
+  (let* ((prefix (if disabled "disabled" "enabled"))
+         (fg (intern (format ":ui-checkbox-%s-fg" prefix)))
+         (mark (if disabled :ui-disabled-fg :ui-button-secondary-fg))
+         (theme (etaf-ui--style-tokens fg mark)))
+    (list :color (plist-get theme fg)
+          :mark-color (plist-get theme mark)
+          :bgcolor nil
+          :border nil)))
+
+(defun etaf-ui--toggle-control
+    (component style checked label on-change disabled bind)
+  "Render a controlled binary toggle for COMPONENT in STYLE.
+STYLE is `checkbox' or `switch'.  CHECKED/ON-CHANGE or writable ref BIND is
+resolved through `etaf-ui--controlled-input'.  Each style preserves its own
+visual treatment and ARIA role (`checkbox' vs `switch')."
+  (let* ((input (etaf-ui--controlled-input component :checked bind checked on-change))
+         (source (car input))
+         (callback (cdr input))
+         (toggle (and (not disabled) callback
+                      (lambda ()
+                        (funcall callback
+                                 (not (etaf-ui--reactive-value source)))))))
+    (if (eq style 'switch)
+        (let* ((current (etaf-ui--reactive-value source))
+               (colors (etaf-ui--selection-colors current disabled))
+               (bg (nth 1 colors))
+               (hover-fallback (etaf-ui--style-token
+                                (if current :ui-button-secondary-hover-bg
+                                  :ui-button-ghost-hover-bg)))
+               (hover-bg (etaf-ui--button-hover-bg
+                          'ghost (etaf-ui--reactive-value bg)
+                          hover-fallback disabled nil)))
+          (etaf-check-prop :checked current (booleanp current)
+                           "a boolean" component)
+          (etaf-check-prop :label label (stringp label) "a string" component)
+          (etaf-node
+           'row
+           (list :class (etaf-ui--class-value
+                         "etaf-switch" (if disabled "disabled" "enabled") nil)
+                 :role 'switch :disabled disabled
+                 :aria-label label :aria-checked (and current t)
+                 :tab-index (unless disabled 0)
+                 :pointer (and (not disabled) 'arrow)
+                 :color (nth 0 colors) :background-color bg
+                 :hover-style (when hover-bg (list :background-color hover-bg))
+                 :border (or (nth 2 colors)
+                             (etaf-theme-token :ui-button-border nil))
+                 :border-radius (etaf-theme-token :ui-button-radius '(px 0))
+                 :padding (etaf-theme-token :ui-button-padding '((lh 0) (ch 1)))
+                 :width 'max-content :flex-shrink 0
+                 :on-press toggle)
+           (list (etaf-node 'text nil
+                            (list (format "%s %s" (if current "[x]" "[ ]") label))))))
+      (let ((vals (etaf-ui--checkbox-variant-values disabled)))
+        (etaf-view
+         (row
+          :class (etaf-ui--class-value
+                  "etaf-checkbox" (if disabled "disabled" "enabled") nil)
+          :role 'checkbox :disabled disabled
+          :aria-label (etaf-ui--text-value label)
+          :aria-checked (and (etaf-ui--reactive-value source) t)
+          :tab-index (unless disabled 0)
+          :color (plist-get vals :color)
+          :background-color (plist-get vals :bgcolor)
+          :border (plist-get vals :border)
+          :on-press toggle
+          (box :class "etaf-checkbox-mark"
+               :color (plist-get vals :mark-color)
+               (text (expr (if (etaf-ui--reactive-value source) "[x]" "[ ]"))))
+          (text (expr
+                 (let ((value (etaf-ui--text-value label)))
+                   (if (string-empty-p value) "" (concat " " value)))))))))))
+
+(etaf-define-component etaf-checkbox
+    (&key (checked etaf-ui--unsupplied) label
+          (on-change etaf-ui--unsupplied) disabled bind)
+  "Render a controlled Checkbox using CHECKED/ON-CHANGE or writable ref BIND.
+Non-nil BIND cannot be combined with explicit CHECKED or ON-CHANGE, even nil."
+  :render
+  (etaf-ui--toggle-control
+   'etaf-checkbox 'checkbox checked label on-change disabled bind)
+  :styles
+  (("&" :width max-content)
+   ("&.disabled" :padding ((lh 0) (ch 0)))
+   ("&.enabled" :padding ((lh 0) (ch 0)))
+   (".etaf-checkbox-mark" :font-weight bold :width (ch 3))))
+
 (etaf-define-component etaf-switch
     (&key (checked etaf-ui--unsupplied) (label "Switch")
           (on-change etaf-ui--unsupplied) disabled bind)
   "Render a controlled binary SWITCH using CHECKED/ON-CHANGE or BIND."
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-switch :checked bind checked on-change))
-         (current (etaf-ui--reactive-value (car input)))
-         (callback (cdr input))
-         (colors (etaf-ui--selection-colors current disabled)))
-    (etaf-check-prop :checked current (booleanp current) "a boolean" 'etaf-switch)
-    (etaf-check-prop :label label (stringp label) "a string" 'etaf-switch)
-    (etaf-view
-     (etaf-button
-      :label (format "%s %s" (if current "[x]" "[ ]") label)
-      :aria-label label :variant 'ghost :disabled disabled
-      :color (nth 0 colors) :bgcolor (nth 1 colors) :border (nth 2 colors)
-      :on-press (and (not disabled) callback
-                     (lambda () (funcall callback (not current))))))))
-
-(etaf-define-component etaf-segmented
-    (&key (value etaf-ui--unsupplied) options (on-change etaf-ui--unsupplied)
-          disabled bind)
-  "Render a compact controlled SEGMENTED selector from OPTIONS."
-  :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-segmented :value bind value on-change))
-         (current (etaf-ui--reactive-value (car input)))
-         (callback (cdr input)))
-    (etaf-ui--selection-options options 'etaf-segmented)
-    (etaf-check-prop :value current
-                     (or (null current) (assoc current options))
-                     "nil or a value in :options" 'etaf-segmented)
-    (etaf-view
-     (row :class "etaf-segmented" :role 'tablist :item-gap '(ch 2)
-          :focus-group 'horizontal
-       (expr
-        (mapcar
-         (lambda (option)
-           (let* ((key (car option)) (caption (cdr option))
-                  (selected (equal key current)))
-             (etaf-view
-              ;; Selection changes the ghost's paint, not its padding or font.
-              (etaf-button :label caption
-                           :aria-label caption :aria-selected selected
-                           :variant 'ghost
-                           :disabled disabled
-                           :on-press (and (not disabled) callback
-                                          (lambda () (funcall callback key)))))))
-         options))))))
+  (etaf-ui--toggle-control
+   'etaf-switch 'switch checked label on-change disabled bind)
+  :styles
+  (("&:focus"
+    :background-color (etaf-theme-token
+                       :ui-button-ghost-hover-bg
+                       (etaf-theme-token :ui-bg "#FFFDF8"
+                                         etaf-ui--state-hover-shift)))))
 
 (etaf-define-component etaf-slider
     (&key (value etaf-ui--unsupplied) (min 0) (max 100) (step 1)

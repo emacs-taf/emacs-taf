@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.3.23
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.26") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-doc "0.1.4"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-data "0.1.0") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-shell "0.1.0") (etaf-doc "0.1.5"))
 ;; Keywords: hypermedia, docs
 ;; URL: https://github.com/emacs-taf/etaf-md
 
@@ -445,6 +445,7 @@
 
 (require 'etaf-media)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-doc)
 (require 'etaf-md-cache)
 (require 'etaf-md-theme)
@@ -485,7 +486,7 @@ tells which block keeps its source text without it."
 
 
 ;;;###autoload
-(with-eval-after-load 'etaf
+(with-eval-after-load 'etaf-shell
   (etaf-app-register 'etaf-md
     :title "Markdown 预览"
     :icon "MD"

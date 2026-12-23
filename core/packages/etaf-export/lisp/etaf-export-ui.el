@@ -21,6 +21,7 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-ext)
 (require 'etaf-export-snapshot)
 (require 'etaf-export-svg)

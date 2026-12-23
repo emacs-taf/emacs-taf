@@ -26,56 +26,6 @@
 ;; This Commentary is the authoritative export list; implementations and precise
 ;; docstrings remain beside their definitions.  The ETAF Reference Manual contains workflows.
 ;;
-;; Error: etaf-async-error
-;; Invalid asynchronous adapter or timeout; parent is etaf-reactive-error.
-;; Error: etaf-async-timeout
-;; Asynchronous wait exceeded its timeout; parent is etaf-async-error.
-;; Error: etaf-async-cancelled
-;; Pending work was cancelled; parent is etaf-async-error.
-;; These conditions are recorded in Data error state. Cancellation or
-;; timeout never certifies rollback of external writes.
-;;
-;; Function: etaf-async (start)
-;;;###autoload (autoload 'etaf-async "etaf" nil nil)
-;; Describe a lazy asynchronous loader using START.
-;; Return this value from a Data source operation.  START receives RESOLVE and
-;; REJECT functions and may return a zero-argument cancel function.  It starts
-;; work without blocking and completes once: RESOLVE takes the ordinary loader
-;; result; REJECT takes Emacs condition data.  Returning nil means the work
-;; cannot be cancelled, but obsolete completion is still ignored.
-;; The owning Data Controller starts and releases the operation; this is
-;; not a standalone promise.  Native timers and processes may call completion
-;; functions later on the Emacs thread.
-;;
-;; Function: etaf-process-run (command &key callback timeout environment directory (output 'string) (coding 'utf-8-unix) name)
-;;;###autoload (autoload 'etaf-process-run "etaf" nil nil)
-;; Run COMMAND, a list of a program and its arguments, without blocking and
-;; return a job.  CALLBACK receives one result plist when the job settles:
-;; :status is `exit', `signal', `timeout' or `failed' (the program could not
-;; start), :exit the exit code or signal number, :output stdout as a string
-;; or, with OUTPUT `json', its parsed value (objects as plists, arrays as
-;; lists, null as nil, false as :false; nil when empty or invalid), :stderr
-;; the complete standard error text and :message a description for timeouts
-;; and failures.  Both streams are read completely after exit.  The callback
-;; never runs before this function returns, runs at most once and never
-;; after `etaf-process-cancel'.  TIMEOUT seconds stops the process and
-;; settles the job as `timeout'.  ENVIRONMENT is a list of "NAME=VALUE"
-;; strings overriding `process-environment', DIRECTORY the working
-;; directory, CODING the decoding of both streams and NAME the process label.
-;; What an exit code or output field means stays with the caller.  To load
-;; a Data source, return (etaf-async (lambda (resolve reject)
-;; ...)) whose START runs the job and returns a canceller calling
-;; `etaf-process-cancel'.  Long-lived interactive processes are out of scope.
-;;
-;; Function: etaf-process-cancel (job)
-;;;###autoload (autoload 'etaf-process-cancel "etaf" nil nil)
-;; Stop JOB from `etaf-process-run' without running its callback; return
-;; non-nil when JOB had not settled yet.  Its process is deleted.
-;;
-;; Function: etaf-process-live-p (job)
-;;;###autoload (autoload 'etaf-process-live-p "etaf" nil nil)
-;; Return non-nil while JOB has neither settled nor been cancelled.
-;;
 ;; Function: etaf-activate (&optional runtime)
 ;;;###autoload (autoload 'etaf-activate "etaf" nil t)
 ;; Dispatch `press' for the focused Host, or the interaction boundary at point.
@@ -87,245 +37,6 @@
 ;; clicked target. Enabled press handlers are
 ;; native activation/navigation targets; disabled or callbackless controls block
 ;; ancestor activation. Ebox remains the focus and native keymap authority.
-;;
-;; Function: etaf-transition (source &key (duration 0.2) (easing 'ease-out) (delay 0) name on-complete)
-;;;###autoload (autoload 'etaf-transition "etaf" nil nil)
-;; Return a ref that follows reactive SOURCE over DURATION seconds.
-;; SOURCE is a ref, computed or zero-argument function as in `etaf-watch'; the
-;; returned ref starts at SOURCE's current value.  Every later SOURCE change
-;; restarts the interpolation from the value currently shown, so interruption
-;; never jumps.  DURATION of zero with zero DELAY applies the target at once.
-;; DELAY waits that many seconds on the shared clock before interpolating.
-;; EASING is a name from `etaf-animation-easings' or a function.  ON-COMPLETE
-;; runs after a run reaches SOURCE.  Read the returned ref with `etaf-value'
-;; wherever the display follows it.  Created during Component setup or
-;; `:bindings', the animation belongs to its Scope and stops on disposal;
-;; otherwise call `etaf-animation-stop'.  NAME labels diagnostics, and invalid
-;; inputs signal `etaf-animation-error'.
-;;
-;; Function: etaf-spring (source &key stiffness damping mass (precision 0.01) preset name on-complete)
-;;;###autoload (autoload 'etaf-spring "etaf" nil nil)
-;; Return a ref that follows reactive SOURCE with damped spring physics.
-;; Unlike `etaf-transition', changing SOURCE mid-flight preserves the current
-;; velocity so rapid retargeting carries natural momentum.  PRESET names a
-;; bundle in `etaf-animation-spring-presets'; explicit STIFFNESS, DAMPING or
-;; MASS override the preset (or defaults 180, 22, 1).  PRECISION is the
-;; positive settling threshold.  Supports numbers, color strings and equal-shape
-;; lists or vectors containing them.  Scope ownership, ON-COMPLETE and
-;; `etaf-animation-error' validation follow `etaf-transition'.
-;;
-;; Function: etaf-animation-frames (frames &key (interval 0.1) (loop t) name on-complete)
-;;;###autoload (autoload 'etaf-animation-frames "etaf" nil nil)
-;; Return a ref cycling through FRAMES every INTERVAL seconds.
-;; FRAMES is a nonempty list or vector shown in order; LOOP nil stops on the
-;; last frame and runs ON-COMPLETE.  Read the returned ref with `etaf-value'
-;; wherever the display follows it.  Scope ownership and `etaf-animation-error'
-;; validation follow `etaf-transition'.
-;;
-;; Function: etaf-animation-tick (callback &key (interval 0) name)
-;;;###autoload (autoload 'etaf-animation-tick "etaf" nil nil)
-;; Subscribe CALLBACK (DT ELAPSED) to the shared clock and return an elapsed
-;; ref.  INTERVAL is a nonnegative minimum spacing in animation seconds between
-;; invocations; zero runs on every tick.  The returned ref holds elapsed
-;; animation seconds and accepts `etaf-animation-stop', `etaf-animation-finish'
-;; and `etaf-animation-active-p'.  Scope ownership follows `etaf-transition'.
-;;
-;; Function: etaf-animation-timeline (steps &key loop name on-complete)
-;;;###autoload (autoload 'etaf-animation-timeline "etaf" nil nil)
-;; Run declarative STEPS on the shared clock and return its step-index ref.
-;; STEPS is a nonempty list of step plists: `(:delay SECONDS)', `(:call FN)',
-;; `(:run FN :duration SECONDS [:easing EASING])' and `(:parallel STEP-LIST)'.
-;; LOOP non-nil repeats from the first step; otherwise ON-COMPLETE runs after
-;; the final step.  `etaf-animation-finish' completes remaining steps in order
-;; and runs ON-COMPLETE; when `etaf-animation-enabled' is nil, a non-looping
-;; timeline resolves its steps immediately.  Scope ownership follows
-;; `etaf-transition'.
-;;
-;; Function: etaf-animation-stop (source)
-;;;###autoload (autoload 'etaf-animation-stop "etaf" nil nil)
-;; Stop animating SOURCE, a ref returned by `etaf-transition', `etaf-spring',
-;; `etaf-animation-frames', `etaf-animation-tick' or `etaf-animation-timeline', and keep
-;; its value where it is.  Later writes to a transition or spring target no
-;; longer animate it.  A non-animated SOURCE signals `etaf-animation-error'.
-;;
-;; Function: etaf-animation-finish (source)
-;;;###autoload (autoload 'etaf-animation-finish "etaf" nil nil)
-;; Stop animating SOURCE by applying its final value now.
-;; A transition or spring applies its current target and runs its completion
-;; callback when running; a running timeline finishes its remaining steps in
-;; order and runs its completion callback; a frame sequence or tick keeps its
-;; current value.
-;;
-;; Function: etaf-animation-active-p (source)
-;;;###autoload (autoload 'etaf-animation-active-p "etaf" nil nil)
-;; Return non-nil while SOURCE's animation is subscribed to the shared clock.
-;; A resting transition or spring and an unknown source return nil.
-;;
-;; Function: etaf-animation-interpolate (from to progress)
-;;;###autoload (autoload 'etaf-animation-interpolate "etaf" nil nil)
-;; Return the value at PROGRESS (0 to 1) between FROM and TO.
-;; PROGRESS 1 returns TO unchanged.  Numbers convert arithmetically, color
-;; strings blend in `etaf-animation-color-space', and equal-length lists or
-;; vectors convert element-wise while equal non-numbers stand still, so Ebox
-;; length values such as `(lh 2)' interpolate in place.  Entries in
-;; `etaf-animation-interpolators' run first.
-;;
-;; Function: etaf-animation-quantize (value step)
-;;;###autoload (autoload 'etaf-animation-quantize "etaf" nil nil)
-;; Snap numeric elements of VALUE to multiples of positive STEP.
-;; Lists and vectors quantize element-wise while non-numbers stay unchanged,
-;; preventing fine-grained face or image cache churn.  Non-positive STEP
-;; signals `etaf-animation-error'.
-;;
-;; Variable: etaf-animation-enabled
-;; Whether animations interpolate over time.  When nil, new transitions and
-;; springs apply their target immediately, running transitions and springs snap
-;; to their target, non-looping timelines finish immediately, and frame
-;; sequences or ticks hold their current value.  Setting it back to t does not
-;; restart stopped runs.
-;;
-;; Variable: etaf-animation-frame-rate
-;; Display clock rate in frames per second for running animations.
-;; A positive upper bound; one clock serves every running animation.  Changing it
-;; applies to the running clock.
-;;
-;; Each publication yields a full period before the next sample.  Keyboard input
-;; does not suppress sampling; elapsed time advances without catch-up frames.
-;; Lisp and redisplay still share Emacs's main thread, so expensive scenes must
-;; use a lower rate and bounded per-frame work.
-;;
-;; Variable: etaf-animation-paused
-;; While non-nil the shared clock stops advancing: running animations hold
-;; their displayed value and keep their progress, and clearing it resumes
-;; exactly where they stopped.  Unlike `etaf-animation-enabled', pausing does
-;; not resolve or stop a run.
-;;
-;; Variable: etaf-animation-speed
-;; Animation speed multiplier, a positive number.  2 advances every animation
-;; twice as fast and 0.5 half as fast; a change applies from the next tick
-;; without moving a run's progress.
-;;
-;; Variable: etaf-animation-color-space
-;; Color space used by `etaf-animation-interpolate': `rgb' (default) or `oklab'.
-;;
-;; Variable: etaf-animation-pause-hidden
-;; When non-nil, animations owned by a mounted Runtime hold their progress
-;; while that Runtime's buffer has no visible window, resuming seamlessly once
-;; shown again.  Default nil.
-;;
-;; Variable: etaf-animation-spring-presets
-;; Alist of (NAME . PLIST) spring presets (`snappy', `gentle', `bouncy',
-;; `stiff') supplying `:stiffness', `:damping' and `:mass' for `etaf-spring'.
-;;
-;; Variable: etaf-animation-easings
-;; Alist of (NAME . FUNCTION) easing curves mapping progress 0..1 to eased
-;; progress.  `etaf-transition' accepts a name from this alist or a function.
-;;
-;; Variable: etaf-animation-interpolators
-;; Ordered ((PREDICATE . FUNCTION) ...) consulted before built-in conversion.
-;; PREDICATE takes FROM and TO; FUNCTION takes FROM, TO and PROGRESS.
-;;
-;; Error: etaf-animation-error
-;; Invalid ETAF animation operation
-;; Catch this condition with condition-case; failed calls do not return a value.
-;;
-;; Function: etaf-app-open (name view &key app state on-fit on-close background foreground (cursor 'inherit) mode-line (display t) mount-options meta renderer)
-;;;###autoload (autoload 'etaf-app-open "etaf" nil nil)
-;; Open VIEW as the application buffer NAME and return the buffer.
-;; Optional APP names the registered application symbol (stored for
-;; `etaf-app-id' and merged into `:meta' as `:app' when omitted there).
-;; An application is one named buffer showing one mounted View; this is its
-;; lifecycle entry, replacing per-application buffer setup, resize hooks and
-;; face remapping.  An open application of the same NAME closes first.  The
-;; buffer gets canvas settings (truncated lines without hscroll or a
-;; truncation glyph, zero scroll margins, no line numbers) and shows through
-;; DISPLAY: t selects it in the selected window regardless of the user's
-;; `display-buffer' rules, a function receives the buffer, nil leaves it
-;; undisplayed (useful in tests).
-;; ON-FIT, a function of the display window, runs in the buffer before VIEW
-;; mounts and again, in one reactive batch, after each settled change of
-;; that window's size or identity and after text scaling, including under a
-;; fixed viewport; transient UI borrowing lines does not run it.  Fit page
-;; sizes, row budgets or a fixed canvas there instead of in a resize hook.
-;; ON-CLOSE, a function of no arguments, runs once in the buffer when the
-;; buffer is killed, `etaf-app-close' closes it or a reopen replaces it,
-;; while VIEW is still mounted; Emacs exit is not covered, so persist state
-;; that must survive it from `kill-emacs-hook'.  BACKGROUND and FOREGROUND,
-;; each a colour string, ref, computed or zero-argument function, remap the
-;; default face so cells the View does not paint match it; reactive sources
-;; repaint when they change.  CURSOR, unless `inherit' (the default), sets
-;; `cursor-type' before mounting, which is the cursor the Runtime restores.
-;; MODE-LINE nil (the default) hides the mode line, t keeps it and another
-;; value becomes `mode-line-format'.  STATE is what `etaf-app-state' returns.
-;; MOUNT-OPTIONS, a plist or a function of the display window (nil when
-;; undisplayed) returning one, go to `etaf-mount'; a function runs in the
-;; buffer after ON-FIT, so a fixed viewport height can come from the fitted
-;; state.  META, when non-nil, supplies a Runtime metadata plist (identifying
-;; `:app', `:kind', `:uri', `:title' or reactive sources) merged into `:meta'
-;; mount options.  RENDERER, when non-nil, selects the rendering backend
-;; (`text', `auto', `gpu', or `gpu-mock') and is merged into `:renderer' mount
-;; options unless MOUNT-OPTIONS already specifies one.  When mounting fails
-;; the application closes, the buffer is killed and the error propagates.
-;; Declare keys with the root Host's `:keys'.
-;;
-;; Function: etaf-app-close (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-app-close "etaf" nil t)
-;; Close the application in BUFFER-OR-NAME, by default the current buffer.
-;; Run its close function, unmount its View and kill the buffer; return t.
-;; A buffer without an open application signals `user-error'.  A close
-;; function error propagates after the buffer is gone; killing the buffer
-;; directly reports that error as a message instead.
-;;
-;; Function: etaf-app-state (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-app-state "etaf" nil nil)
-;; Return the STATE given to `etaf-app-open' for the open application in
-;; BUFFER-OR-NAME (default the current buffer), or nil.  Commands use it to
-;; find their application from the buffer they run in; the close function
-;; still sees it.
-;;
-;; Function: etaf-app-buffer (name)
-;;;###autoload (autoload 'etaf-app-buffer "etaf" nil nil)
-;; Return the buffer of the open application NAME, or nil.  An entry command
-;; that should reselect an open application instead of reopening it checks
-;; this first.
-;;
-;; Function: etaf-app-id (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-app-id "etaf" nil nil)
-;; Return the application ID symbol of the open application in BUFFER-OR-NAME
-;; (default the current buffer), or nil when unbound.
-;;
-;; Hook: etaf-app-register-functions
-;; Abnormal hook run as `(FN ID MANIFEST)' whenever `etaf-app-register'
-;; registers or updates an application manifest, enabling layers such as
-;; `etaf-ui' to provision per-application theme options automatically.
-;;
-;; Function: etaf-app-register (id &rest spec)
-;;;###autoload (autoload 'etaf-app-register "etaf" nil nil)
-;; Register or update ETAF application manifest ID from keyword plist SPEC.
-;; Validates `:title' (required), optional `:feature', `:icon', `:category',
-;; `:description', `:hosts' (subset of `buffer', `desktop', `panel', `pip'),
-;; `:open', `:session' (`:create', `:view', optional `:close', `:keep-alive',
-;; `:multiple-instances'), `:window', `:panel', `:file-extensions',
-;; `:capabilities', `:doctor' and `:theme' (default theme symbol or keyword
-;; plist).  Function entries accept unloaded symbols so autoloaded manifests
-;; register with zero startup cost.  Signals `etaf-runtime-error' on invalid
-;; specs; runs `etaf-app-register-functions' and returns a detached copy.
-;;
-;; Function: etaf-app-unregister (id)
-;;;###autoload (autoload 'etaf-app-unregister "etaf" nil nil)
-;; Remove registered ETAF application ID from the registry and return t if it
-;; existed, or nil otherwise.
-;;
-;; Function: etaf-app-get (id)
-;;;###autoload (autoload 'etaf-app-get "etaf" nil nil)
-;; Return a detached manifest plist for registered application ID, or nil.
-;;
-;; Function: etaf-app-list (&optional host category)
-;;;###autoload (autoload 'etaf-app-list "etaf" nil nil)
-;; Return detached manifests of registered ETAF applications sorted by ID,
-;; optionally filtered by HOST (`buffer', `desktop', `panel' or `pip') and/or
-;; CATEGORY (`media', `reading', `productivity', `communication', `game',
-;; `system', `utility' or `other').
 ;;
 ;; Function: etaf-appearance ()
 ;;;###autoload (autoload 'etaf-appearance "etaf" nil nil)
@@ -497,261 +208,6 @@
 ;;;###autoload (autoload 'etaf-current-slots "etaf" nil nil)
 ;; Return the current Component's slot alist of opaque composable children.
 ;; Values follow etaf-current-slot ownership and lifecycle constraints.
-;;
-;; Function: etaf-data-cancel (controller)
-;;;###autoload (autoload 'etaf-data-cancel "etaf" nil nil)
-;; Cancel CONTROLLER's pending request without stopping it; return CONTROLLER.
-;; Loaded items remain available.  A cancelled write has unknown external
-;; certainty unless its provider already reported a committed result; cancelling
-;; its subsequent refresh never changes that known result.
-;;
-;; Function: etaf-data-controller (source &key query (page 1) (page-size 20) selection auto-load name item-key owner-scope initial-result timeout)
-;;;###autoload (autoload 'etaf-data-controller "etaf" nil nil)
-;; Create a reactive Data Controller for SOURCE.
-;;
-;; QUERY, PAGE, PAGE-SIZE, result ITEMS, TOTAL, STATUS, ERROR, and SELECTION are
-;; stored in refs.  When AUTO-LOAD is non-nil, the controller loads immediately
-;; and reloads after query or pagination refs change.  NAME optionally labels the
-;; controller for diagnostics.  ITEM-KEY identifies selection and selected-item
-;; state; it defaults to the source's `:item-key' capability when available.
-;; When OWNER-SCOPE is supplied, or when a current ETAF Scope exists, the
-;; controller's own child Scope is disposed with that owner; otherwise it keeps
-;; the detached Scope behavior.  INITIAL-RESULT may be a normalized source result
-;; for QUERY/PAGE/PAGE-SIZE; it seeds a successful Controller without another
-;; load.  INITIAL-RESULT and AUTO-LOAD are mutually exclusive.
-;; TIMEOUT is nil or positive seconds for each asynchronous operation.
-;; Loads retain previously accepted items while refreshing, after error and after
-;; cancellation.  Stopping the Controller cancels pending work and ignores late
-;; completion without undoing external writes.
-;;
-;; Function: etaf-data-error (controller)
-;;;###autoload (autoload 'etaf-data-error "etaf" nil nil)
-;; Return CONTROLLER's observable error ref; read its value with `etaf-value`.
-;; The value is nil without a captured failure, otherwise condition data.
-;; The controller owns this ref; consumers observe it and do not write it.
-;;
-;; Error: etaf-data-error
-;; Invalid ETAF data operation; parent condition for Data contract failures.
-;; Catch with condition-case. This condition is distinct from calling the
-;; same-named reader function to inspect a controller's captured failure.
-;;
-;; Function: etaf-data-item-identity (controller item)
-;;;###autoload (autoload 'etaf-data-item-identity "etaf" nil nil)
-;; Return ITEM's stable selection identity in CONTROLLER.
-;;
-;; The identity comes from the Controller's explicit `:item-key', then from its
-;; source capability, and otherwise is ITEM itself.
-;;
-;; Function: etaf-data-items (controller)
-;;;###autoload (autoload 'etaf-data-items "etaf" nil nil)
-;; Return CONTROLLER's loaded items ref.
-;;
-;; Function: etaf-data-load (controller)
-;;;###autoload (autoload 'etaf-data-load "etaf" nil nil)
-;; Start CONTROLLER's source load; return the synchronous result or nil pending.
-;; Loading before first success uses `loading'; later reads use `refreshing' and
-;; retain items.  Completion publishes `success', `error' or `cancelled'.
-;; Synchronous source errors are recorded and re-signaled.  Asynchronous source
-;; errors are recorded; rendering errors still signal from completion.
-;; A new load cancels the old request.  Superseding a pending write records unknown
-;; external certainty; it does not imply rollback.
-;;
-;; Function: etaf-data-memory-source (items &key id-key name)
-;;;###autoload (autoload 'etaf-data-memory-source "etaf" nil nil)
-;; Create an in-memory Data source over ITEMS.
-;;
-;; ID-KEY identifies records for `replace', `update', and `delete' mutations,
-;; and is exposed to Data Controllers as the source's stable item identity.
-;; NAME optionally labels the source for diagnostics.
-;; Queries may be nil, a predicate, a search string, a plist, an alist, or an
-;; exact value.  Supported mutations are `insert', `replace', `update', `delete',
-;; and `reset'.
-;;
-;; Function: etaf-data-mutate (controller operation payload)
-;;;###autoload (autoload 'etaf-data-mutate "etaf" nil nil)
-;; Run source OPERATION with PAYLOAD and then reconcile its result.
-;; Synchronous writes return their result.  An asynchronous write returns nil
-;; while pending; inspect status and mutation outcome after completion.  A second
-;; write is rejected while the first write is pending.  Cancellation, timeout or
-;; an unclassified external failure never implies that the write was rolled back.
-;;
-;; Function: etaf-data-mutate-many (controller operations)
-;;;###autoload (autoload 'etaf-data-mutate-many "etaf" nil nil)
-;; Apply OPERATIONS to CONTROLLER's source and reconcile once.
-;; OPERATIONS is a non-empty list of (OPERATION PAYLOAD) pairs applied in order.
-;; A source with the optional `:mutate-batch' capability applies the whole list
-;; atomically; any other source runs the v1 `:mutate' callback for each pair.
-;; The committed result is a plist whose `:operation' is `mutate-many' with
-;; `:results' in order and `:changes' when the results report it.  Signals
-;; `etaf-data-error' for an empty or malformed list or an asynchronous source
-;; result.  A signaled operation stops the batch, publishes an external-unknown
-;; failure outcome carrying the completed results under `:results', and is
-;; re-signaled after publication.
-;;
-;; Function: etaf-data-mutation-outcome (controller)
-;;;###autoload (autoload 'etaf-data-mutation-outcome "etaf" nil nil)
-;; Return a copy of CONTROLLER's latest mutation outcome envelope.
-;;
-;; The envelope contains `:certainty' (`committed', `rolled-back', or
-;; `external-unknown'), the raw mutation result, and an opaque reconciliation
-;; token.  A batch failure additionally carries the completed prefix under
-;; `:results'.  While an asynchronous write is outstanding, :pending-p is non-nil and
-;; certainty is external-unknown.  After completion :pending-p is nil or absent.
-;; The reader tracks mutation changes in reactive Views and effects; callers
-;; do not write its state.  Treat the token as opaque.  No outcome means
-;; no mutation has started.  Stopped Controllers reject access.
-;;
-;; Function: etaf-data-next-page (controller)
-;;;###autoload (autoload 'etaf-data-next-page "etaf" nil nil)
-;; Move CONTROLLER to the next page and return the new page.
-;;
-;; Function: etaf-data-page (controller)
-;;;###autoload (autoload 'etaf-data-page "etaf" nil nil)
-;; Return CONTROLLER's page ref.
-;;
-;; Function: etaf-data-page-size (controller)
-;;;###autoload (autoload 'etaf-data-page-size "etaf" nil nil)
-;; Return CONTROLLER's page-size ref.
-;;
-;; Function: etaf-data-previous-page (controller)
-;;;###autoload (autoload 'etaf-data-previous-page "etaf" nil nil)
-;; Move CONTROLLER to the previous page and return the new page.
-;;
-;; Function: etaf-data-query (controller)
-;;;###autoload (autoload 'etaf-data-query "etaf" nil nil)
-;; Return CONTROLLER's query ref.
-;;
-;; Function: etaf-data-reconciliation-state (controller)
-;;;###autoload (autoload 'etaf-data-reconciliation-state "etaf" nil nil)
-;; Return CONTROLLER's current reconciliation state symbol, if any.
-;; A committed mutation starts `reconciliation-pending'; its refresh ends in
-;; `reconciled' or `reconciliation-error'.  Other outcomes report
-;; `rolled-back' or `external-unknown'.  No mutation yet returns nil.
-;;
-;; Function: etaf-data-retry-reconciliation (controller)
-;;;###autoload (autoload 'etaf-data-retry-reconciliation "etaf" nil nil)
-;; Reload a committed mutation without replaying its source mutation.
-;;
-;; The operation is allowed only for a committed outcome whose reconciliation
-;; token is pending or failed; unknown and rolled-back outcomes are deliberately
-;; not retried.
-;; Return the synchronous loaded page, or nil when asynchronous work is pending
-;; or no retry is eligible.  Observe status and `etaf-data-reconciliation-state'
-;; to distinguish completion.  No automatic write retry is performed.
-;;
-;; Function: etaf-data-reload (controller)
-;;;###autoload (autoload 'etaf-data-reload "etaf" nil nil)
-;; Reload CONTROLLER; return the synchronous result or nil while pending.
-;;
-;; Function: etaf-data-select (controller identity &optional (selected-p t))
-;;;###autoload (autoload 'etaf-data-select "etaf" nil nil)
-;; Select or deselect IDENTITY in CONTROLLER.
-;;
-;; When SELECTED-P is nil, remove IDENTITY from the selection.
-;;
-;; Function: etaf-data-select-one (controller identity)
-;;;###autoload (autoload 'etaf-data-select-one "etaf" nil nil)
-;; Replace CONTROLLER selection with the single IDENTITY.
-;;
-;; Use this explicit single-selection operation for tables and list views.  The
-;; existing `etaf-data-select' API remains additive for multi-select controls.
-;;
-;; Function: etaf-data-selected-item (controller &optional item-key)
-;;;###autoload (autoload 'etaf-data-selected-item "etaf" nil nil)
-;; Return the loaded item matching CONTROLLER's first selected identity.
-;;
-;; ITEM-KEY overrides the function supplied to `etaf-data-controller'.  When no
-;; key function is available, item identity is compared directly.  Return nil
-;; when the selection or current page has no matching item.
-;;
-;; Function: etaf-data-selected-ref (controller identity)
-;;;###autoload (autoload 'etaf-data-selected-ref "etaf" nil nil)
-;; Return CONTROLLER's stable boolean selection ref for IDENTITY.
-;;
-;; The returned ref changes only when IDENTITY enters or leaves the controller's
-;; selection.  Repeated calls for the same identity return the same ref for the
-;; controller lifetime.  Updates made through the selection APIs or by writing
-;; the public `etaf-data-selection' ref directly are both reflected.
-;;
-;; Function: etaf-data-selection (controller)
-;;;###autoload (autoload 'etaf-data-selection "etaf" nil nil)
-;; Return CONTROLLER's selected identity list ref.
-;;
-;; Function: etaf-data-set-page (controller page)
-;;;###autoload (autoload 'etaf-data-set-page "etaf" nil nil)
-;; Set CONTROLLER page to PAGE and return PAGE.
-;;
-;; Function: etaf-data-set-page-size (controller page-size)
-;;;###autoload (autoload 'etaf-data-set-page-size "etaf" nil nil)
-;; Set CONTROLLER page size to PAGE-SIZE and return PAGE-SIZE.
-;;
-;; Function: etaf-data-set-query (controller query)
-;;;###autoload (autoload 'etaf-data-set-query "etaf" nil nil)
-;; Set CONTROLLER query to QUERY and return QUERY.
-;;
-;; Function: etaf-data-source (&rest capabilities)
-;;;###autoload (autoload 'etaf-data-source "etaf" nil nil)
-;; Create a Data source from callable CAPABILITIES.
-;;
-;; CAPABILITIES is a plist.  `:load' is required and receives QUERY, PAGE, and
-;; PAGE-SIZE.  It must return a plist containing at least `:items', and may return
-;; `:total', `:page', and `:page-size'.  `:mutate' is optional and receives
-;; OPERATION and PAYLOAD; it may return either a plain result (treated as
-;; committed) or a tagged commit-certainty outcome plist carrying `:certainty'
-;; (`committed', `rolled-back' or `external-unknown'), `:result' for committed
-;; writes, and `:error' condition data for rolled-back writes.  An optional
-;; `:mutate-batch' capability receives a list of (OPERATION PAYLOAD) pairs and
-;; returns one result per pair; a transactional backend turns the list into one
-;; atomic write and `etaf-data-mutate-many' reconciles the Controller once for
-;; the batch.  `:dispose' is optional and runs when the owning controller stops.
-;; `:item-key' optionally returns stable selection identity for one item.
-;; `:provider' may name the source in observation reports and defaults to `data'.
-;; Load and mutation callbacks may instead return `etaf-async'; resolve with the
-;; ordinary result or certainty outcome and reject with condition data.
-;; A rejection, cancellation or timeout leaves external write certainty unknown.
-;; Each Controller owns its source disposal; use separate source lifecycles for
-;; independent Controllers.
-;;
-;; Function: etaf-data-source-capabilities (source)
-;;;###autoload (autoload 'etaf-data-source-capabilities "etaf" nil nil)
-;; Return a fresh plist of SOURCE's supported :load, :mutate, :mutate-batch,
-;; :dispose, :item-key, :provider and :name entries when present.
-;; Callbacks
-;; and metadata retain identity; replacing entries leaves SOURCE unchanged.
-;; Use to compose an adapter with etaf-data-source without inspecting private
-;; representation. Preserve callback inputs/results and forward disposal.
-;; The adapted source has one owning Controller; do not give its underlying
-;; source another owner. Reading capabilities starts no work and transfers
-;; no ownership. Invalid sources signal wrong-type-argument.
-;;
-;; Function: etaf-data-source-load-page (source &optional query page page-size)
-;;;###autoload (autoload 'etaf-data-source-load-page "etaf" nil nil)
-;; Load and normalize one SOURCE page without creating a Controller.
-;; QUERY is passed through unchanged.  PAGE and PAGE-SIZE default to 1 and 20.
-;; This public preparation boundary performs no reactive publication; callers may
-;; use its result as `:initial-result' for `etaf-data-controller'.
-;; Only synchronous sources are supported; an asynchronous descriptor signals
-;; `etaf-async-error' without starting its work.
-;;
-;; Function: etaf-data-status (controller)
-;;;###autoload (autoload 'etaf-data-status "etaf" nil nil)
-;; Return CONTROLLER's status ref.
-;;
-;; The status is idle, loading, refreshing, success, error or cancelled.
-;; Read-only reloads use refreshing after an accepted result; writes use loading.
-;; Previous items remain readable until a successful load replaces them.
-;;
-;; Function: etaf-data-stop (controller)
-;;;###autoload (autoload 'etaf-data-stop "etaf" nil nil)
-;; Stop CONTROLLER, dispose its Scope, and return cleanup errors.
-;;
-;; Error: etaf-data-stopped-error
-;; ETAF data controller has been stopped
-;; Catch this condition with condition-case; failed calls do not return a value.
-;;
-;; Function: etaf-data-total (controller)
-;;;###autoload (autoload 'etaf-data-total "etaf" nil nil)
-;; Return CONTROLLER's total matching item count ref.
 ;;
 ;; Macro: etaf-define-behavior (name arguments &rest body)
 ;;;###autoload (autoload 'etaf-define-behavior "etaf" nil nil 'macro)
@@ -963,54 +419,6 @@
 ;; Lowest-priority base keymap inherited by ETAF workspace buffers.  Reserves
 ;; zero letters or digits against application or pane keymaps.
 ;;
-;; Function: etaf-help (&optional runtime)
-;;;###autoload (autoload 'etaf-help "etaf" nil t)
-;; Open read-only keyboard help as a modal inside RUNTIME's existing buffer.
-;; Reflects the active composed keymap stack and restores focus and scroll
-;; position on `Escape' or `C-g'.
-;;
-;; Function: etaf-help-close (&optional runtime)
-;;;###autoload (autoload 'etaf-help-close "etaf" nil t)
-;; Close RUNTIME's help and restore its surviving focus and window start.
-;;
-;; Function: etaf-help-data (&optional runtime)
-;;;###autoload (autoload 'etaf-help-data "etaf" nil nil)
-;; Return a defensive read-only snapshot reflected from RUNTIME's keymap stack.
-;;
-;; Variable: etaf-help-view-function
-;; Nil (default), or a function of DATA and CLOSE returning a root-layer
-;; modal help View.
-;;
-;; Function: etaf-palette (&optional runtime)
-;;;###autoload (autoload 'etaf-palette "etaf" nil t)
-;; Choose and run an active keymap command, pane jump, extension action or
-;; control of mounted RUNTIME by name.
-;;
-;; Function: etaf-action-menu (title actions &optional runtime target-ref)
-;;;###autoload (autoload 'etaf-action-menu "etaf" nil nil)
-;; Open a compact single-key mnemonic action menu with TITLE and ACTIONS
-;; (`(KEY LABEL COMMAND [:danger BOOL])' entries).
-;;
-;; Function: etaf-action-menu-close (&optional runtime)
-;;;###autoload (autoload 'etaf-action-menu-close "etaf" nil t)
-;; Close any active `etaf-action-menu' on RUNTIME.
-;;
-;; Function: etaf-active-pane (&optional runtime)
-;;;###autoload (autoload 'etaf-active-pane "etaf" nil nil)
-;; Return the active `:pane' `:id' symbol in mounted RUNTIME, or nil.
-;;
-;; Function: etaf-pane-focus (pane-id &optional runtime)
-;;;###autoload (autoload 'etaf-pane-focus "etaf" nil t)
-;; Focus PANE-ID's effective entry in mounted RUNTIME and return its Host ref.
-;;
-;; Function: etaf-pane-next (&optional runtime)
-;;;###autoload (autoload 'etaf-pane-next "etaf" nil t)
-;; Cycle focus to the next visible workspace `:pane' in mounted RUNTIME.
-;;
-;; Function: etaf-pane-previous (&optional runtime)
-;;;###autoload (autoload 'etaf-pane-previous "etaf" nil t)
-;; Cycle focus to the previous visible workspace `:pane' in mounted RUNTIME.
-;;
 ;; Function: etaf-focus (&optional runtime host-ref)
 ;;;###autoload (autoload 'etaf-focus "etaf" nil t)
 ;; Move focus to HOST-REF in mounted RUNTIME and move point to its position.
@@ -1033,9 +441,6 @@
 ;; Variable: etaf-direction-scheme
 ;; Base fallback direction scheme in `etaf-base-map': `arrows' or `vim'.
 ;;
-;; Variable: etaf-key-help-open
-;; Fallback key sequence opening `etaf-help' (`"?"' by default, or nil).
-;;
 ;; Variable: etaf-key-control-directions
 ;; When non-nil (default t), unbound `C-n/p/b/f' run `etaf-direction'.
 ;;
@@ -1045,18 +450,6 @@
 ;; Variable: etaf-key-edit-cancel
 ;; Default cancel-and-restore key sequence in in-place text inputs (`"C-c C-k"').
 ;;
-;; Variable: etaf-key-quick-jump
-;; Fallback key sequence activating `etaf-quick-jump' (`"M-f"'), or nil.
-;;
-;; Variable: etaf-key-quick-jump-alphabet
-;; Home-row-first alphabet used for prefix-free `etaf-quick-jump' hint codes.
-;;
-;; Variable: etaf-key-caret-toggle
-;; Fallback key sequence toggling `etaf-caret-toggle' (`"C-c v"'), or nil.
-;;
-;; Variable: etaf-key-palette-open
-;; Fallback key sequence opening `etaf-palette' (`":"'), or nil.
-;;
 ;; Variable: etaf-key-focus-echo
 ;; When non-nil (default t), echo a focused Host's `:help-echo' quietly.
 ;;
@@ -1065,57 +458,6 @@
 ;;
 ;; Hook: etaf-key-navigation-enter-hook
 ;; Abnormal hook run with `(RUNTIME)' when entering `navigation' state.
-;;
-;; Variable: etaf-palette-providers
-;; Functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' extending `etaf-palette'.
-;;
-;; Function: etaf-item-actions-open (host-ref &optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-open "etaf" nil nil)
-;; Compatibility entry forwarding `:item-actions' on HOST-REF to `etaf-action-menu'.
-;;
-;; Function: etaf-item-actions-open-current (&optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-open-current "etaf" nil t)
-;; Compatibility entry opening `:item-actions' on the nearest focused Host.
-;;
-;; Function: etaf-item-actions-close (&optional runtime restore-focus)
-;;;###autoload (autoload 'etaf-item-actions-close "etaf" nil nil)
-;; Compatibility entry closing any active item action menu on RUNTIME.
-;;
-;; Function: etaf-item-actions-active-target (&optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-active-target "etaf" nil nil)
-;; Compatibility entry returning the active action-menu target Host ref.
-;;
-;; Function: etaf-item-actions-trigger (key-or-digit &optional runtime)
-;;;###autoload (autoload 'etaf-item-actions-trigger "etaf" nil nil)
-;; Compatibility entry triggering KEY-OR-DIGIT in RUNTIME's active action menu.
-;;
-;; Function: etaf-quick-jump (&optional pane-only runtime)
-;;;###autoload (autoload 'etaf-quick-jump "etaf" nil t)
-;; Show prefix-free quick-jump hints on visible controls in mounted RUNTIME.
-;;
-;; Function: etaf-quick-jump-input (keys &optional runtime)
-;;;###autoload (autoload 'etaf-quick-jump-input "etaf" nil nil)
-;; Feed hint letter string KEYS into RUNTIME's active quick-jump session.
-;;
-;; Function: etaf-quick-jump-cancel (&optional runtime)
-;;;###autoload (autoload 'etaf-quick-jump-cancel "etaf" nil t)
-;; Cancel any active quick-jump hint overlay on mounted RUNTIME.
-;;
-;; Function: etaf-caret-toggle (&optional runtime)
-;;;###autoload (autoload 'etaf-caret-toggle "etaf" nil t)
-;; Toggle pure-keyboard caret reading and text-selection mode on RUNTIME.
-;;
-;; Function: etaf-caret-active-p (&optional runtime)
-;;;###autoload (autoload 'etaf-caret-active-p "etaf" nil nil)
-;; Return non-nil while keyboard caret selection mode is active on RUNTIME.
-;;
-;; Function: etaf-keys-effective-bindings (&optional runtime)
-;;;###autoload (autoload 'etaf-keys-effective-bindings "etaf" nil nil)
-;; Return the reflected effective binding table for mounted RUNTIME.
-;;
-;; Function: etaf-keys-check-conflict (key &optional runtime)
-;;;###autoload (autoload 'etaf-keys-check-conflict "etaf" nil nil)
-;; Check whether KEY conflicts with reserved interrupts or RUNTIME's active maps.
 ;;
 ;; Function: etaf-transient-begin (bindings &key keep-pred on-exit on-cancel prompt)
 ;;;###autoload (autoload 'etaf-transient-begin "etaf" nil nil)
@@ -2465,244 +1807,6 @@
 ;; working after the first run.
 ;;
 
-;; Function: etaf-animation-example-open ()
-;;;###autoload (autoload 'etaf-animation-example-open "etaf" nil t)
-;; Mount the twenty-panel animation theatre and return its buffer; display it
-;; when called interactively.  Includes pause, speed, frame-rate, theme and
-;; native editing controls.  Cards reflow from four columns to one, controls
-;; wrap, and content scrolls vertically.  Use at least 28 columns by 12 lines;
-;; smaller windows clip the minimum canvas.  Only one theatre
-;; owns the shared clock controls; unmount restores the previous clock settings.
-;;
-;; Function: etaf-list-cache-create (&key interval grace max-backoff stop-codes)
-;;;###autoload (autoload 'etaf-list-cache-create "etaf" nil nil)
-;; Return a list cache with INTERVAL seconds of freshness and GRACE seconds.
-;; A session keeps one cache and stores each list under its own key together
-;; with the time it arrived, so a list can be shown at once and compared with a
-;; fresh reply in the background (stale-while-revalidate).  INTERVAL defaults
-;; to 120 and GRACE to 3: no background refresh starts in the first GRACE
-;; seconds after the cache is started or armed.  Failed refreshes back off
-;; (doubling up to MAX-BACKOFF seconds, default 1800) and one that fails with
-;; a STOP-CODE (auth and blocked by default) pauses them until a load
-;; succeeds.
-;;
-;; Function: etaf-list-cache-put (cache key rows total &key version at)
-;;;###autoload (autoload 'etaf-list-cache-put "etaf" nil nil)
-;; Cache ROWS and TOTAL under KEY and return the stored entry.
-;; The entry records its arrival time, which is what the staleness rule and the
-;; background refresh order read; the backend reply stays the source of truth.
-;; VERSION, when the backend offers a version token, is stored so a caller can
-;; send it with the next request. AT optionally supplies a persisted observation
-;; time (nonnegative seconds since epoch); future times are clamped to now.
-;; Omitting AT records the current time. Invalid AT leaves the cache unchanged.
-;;
-;; Function: etaf-list-cache-version (cache key)
-;;;###autoload (autoload 'etaf-list-cache-version "etaf" nil nil)
-;; Return KEY's stored version token, or nil.
-;;
-;; Function: etaf-list-cache-touch (cache key &optional version)
-;;;###autoload (autoload 'etaf-list-cache-touch "etaf" nil nil)
-;; Mark KEY's entry as just checked without replacing its rows.
-;; A backend that answers that nothing changed for a conditional request
-;; reports it here, so the entry is fresh again and no repaint happens.
-;;
-;; Function: etaf-list-cache-note-success (cache)
-;;;###autoload (autoload 'etaf-list-cache-note-success "etaf" nil nil)
-;; Record that a load succeeded: clear the failure backoff and any pause.
-;;
-;; Function: etaf-list-cache-note-failure (cache &optional code)
-;;;###autoload (autoload 'etaf-list-cache-note-failure "etaf" nil nil)
-;; Record that a load failed with error CODE and throttle the retries.
-;; An unknown CODE backs the next attempt off; a stop-code (auth, blocked)
-;; pauses background refreshes until a load succeeds.
-;;
-;; Function: etaf-list-cache-blocked-p (cache)
-;;;###autoload (autoload 'etaf-list-cache-blocked-p "etaf" nil nil)
-;; Return non-nil when CACHE paused background refreshes until a load succeeds.
-;;
-;; Function: etaf-list-cache-retry-at (cache)
-;;;###autoload (autoload 'etaf-list-cache-retry-at "etaf" nil nil)
-;; Return the time before which CACHE starts no background refresh, or nil.
-;;
-;; Function: etaf-list-cache-entry (cache key)
-;;;###autoload (autoload 'etaf-list-cache-entry "etaf" nil nil)
-;; Return KEY's cached entry (:rows :total :at), or nil.
-;;
-;; Function: etaf-list-cache-rows (cache key)
-;;;###autoload (autoload 'etaf-list-cache-rows "etaf" nil nil)
-;; Return KEY's cached rows, or nil.
-;;
-;; Function: etaf-list-cache-total (cache key)
-;;;###autoload (autoload 'etaf-list-cache-total "etaf" nil nil)
-;; Return KEY's cached total, or 0.
-;;
-;; Function: etaf-list-cache-stale-p (cache key &optional now interval)
-;;;###autoload (autoload 'etaf-list-cache-stale-p "etaf" nil nil)
-;; Return non-nil when KEY's entry is older than INTERVAL seconds.
-;; NOW defaults to the current time and INTERVAL to the cache's own interval;
-;; a key without an entry is missing rather than stale.
-;;
-;; Function: etaf-list-cache-unchanged-p (cache key rows total)
-;;;###autoload (autoload 'etaf-list-cache-unchanged-p "etaf" nil nil)
-;; Return non-nil when ROWS and TOTAL equal what KEY already holds.
-;; A caller uses this to leave the page untouched when a background reply did
-;; not change anything.
-;;
-;; Function: etaf-list-cache-next (cache keys &optional now interval)
-;;;###autoload (autoload 'etaf-list-cache-next "etaf" nil nil)
-;; Return the KEY that a background refresh should load next, or nil.
-;; KEYS is the caller's ordered list of candidates; the stalest stale entry
-;; comes first, and when every entry is fresh the first KEY without an entry is
-;; warmed.  Nil while the cache is busy, inside its grace period, or when every
-;; KEY is fresh and cached, so one refresh runs at a time.
-;;
-;; Function: etaf-list-cache-start (cache)
-;;;###autoload (autoload 'etaf-list-cache-start "etaf" nil nil)
-;; Start CACHE: begin its grace period and allow background refreshes.
-;; A caller that already runs its own timer starts the cache once and then asks
-;; `etaf-list-cache-next' what to load.
-;;
-;; Function: etaf-list-cache-arm (cache function &key interval)
-;;;###autoload (autoload 'etaf-list-cache-arm "etaf" nil nil)
-;; Arm CACHE to call FUNCTION every INTERVAL seconds until disarmed.
-;; Uses INTERVAL, or the cache's own interval.  Arming again replaces the
-;; previous timer and restarts the grace period; FUNCTION takes no arguments
-;; and usually loads the key `etaf-list-cache-next' returns.
-;;
-;; Function: etaf-list-cache-armed-p (cache)
-;;;###autoload (autoload 'etaf-list-cache-armed-p "etaf" nil nil)
-;; Return non-nil when CACHE has a background refresh timer armed.
-;;
-;; Function: etaf-list-cache-busy-p (cache)
-;;;###autoload (autoload 'etaf-list-cache-busy-p "etaf" nil nil)
-;; Return non-nil when CACHE has a background refresh in flight.
-;;
-;; Function: etaf-list-cache-set-busy (cache busy)
-;;;###autoload (autoload 'etaf-list-cache-set-busy "etaf" nil nil)
-;; Record that CACHE has, or has not, a background refresh in flight.
-;;
-;; Function: etaf-list-cache-disarm (cache)
-;;;###autoload (autoload 'etaf-list-cache-disarm "etaf" nil nil)
-;; Stop CACHE's background refresh and clear its busy marker.
-;; Call it when the owning session is disposed; a disarmed cache reports no
-;; background work even after its entries grow old.
-;;
-;; Function: etaf-activity-publish (id plist)
-;;;###autoload (autoload 'etaf-activity-publish "etaf" nil nil)
-;; Publish or update live cross-application activity ID from PLIST.
-;; ID is a non-nil symbol, nonempty string or cons cell compared with `equal'.
-;; PLIST carries `:title' (required nonempty string) and optional `:app',
-;; `:kind' (`media', `timer', `task', `inbox', `schedule' or `status'),
-;; `:state' (`active', `paused' or `idle'), `:priority' (number, default 50),
-;; `:subtitle', `:compact', `:icon', `:tone', `:progress', `:meter',
-;; `:actions', `:open' and `:owner-runtime' (auto-removes on unmount).
-;; Returns a detached copy of the stored activity plist.  Signals
-;; `etaf-runtime-error' on invalid arguments.
-;;
-;; Function: etaf-activity-remove (id)
-;;;###autoload (autoload 'etaf-activity-remove "etaf" nil nil)
-;; Remove live cross-application activity ID and return non-nil if it existed.
-;;
-;; Function: etaf-activity-get (id)
-;;;###autoload (autoload 'etaf-activity-get "etaf" nil nil)
-;; Return a detached copy of live cross-application activity ID, or nil.
-;;
-;; Function: etaf-activity-list (&optional kind)
-;;;###autoload (autoload 'etaf-activity-list "etaf" nil nil)
-;; Return ordered detached snapshots of live activities, optionally for KIND.
-;; Active activities precede paused and idle ones; ties break by descending
-;; `:priority' and newest `:updated-at'.  Signals `etaf-runtime-error' on an
-;; unknown KIND.
-;;
-;; Function: etaf-activity-ref ()
-;;;###autoload (autoload 'etaf-activity-ref "etaf" nil nil)
-;; Return the shared reactive ref holding ordered live activity snapshots.
-;; Shells subscribe to this ref instead of polling applications.
-;;
-;; Function: etaf-activity-invoke (id action-id)
-;;;###autoload (autoload 'etaf-activity-invoke "etaf" nil nil)
-;; Invoke ACTION-ID (or `open') declared on live activity ID.
-;; Signals `etaf-runtime-error' when ID or ACTION-ID is not registered.
-;;
-;; Hook: etaf-activity-change-functions
-;; Hook run with `(EVENT ID ENTRY)' when live activities change.
-;; EVENT is `publish' or `remove'; ENTRY is a detached plist or nil.
-;; Individual observer errors are isolated.
-;;
-;; Function: etaf-notify (title &key id app detail (variant 'info) (ttl 5.0) group actions)
-;;;###autoload (autoload 'etaf-notify "etaf" nil nil)
-;; Publish notification TITLE to ETAF shell consumers and return a detached entry.
-;; VARIANT is `info', `success', `warning' or `danger'; TTL is nonnegative
-;; seconds (0 disables auto-collapse).  When GROUP matches an existing entry,
-;; replaces it in place with an incremented `:count'.  Falls back to `message'
-;; when `etaf-notify-functions' has no observers.
-;;
-;; Function: etaf-notify-dismiss (&optional id)
-;;;###autoload (autoload 'etaf-notify-dismiss "etaf" nil nil)
-;; Dismiss notification ID (or the newest entry when nil) and return remaining list.
-;;
-;; Function: etaf-notify-clear ()
-;;;###autoload (autoload 'etaf-notify-clear "etaf" nil nil)
-;; Clear all stored ETAF notifications and return nil.
-;;
-;; Function: etaf-notify-list ()
-;;;###autoload (autoload 'etaf-notify-list "etaf" nil nil)
-;; Return detached list of stored ETAF notifications, newest first.
-;;
-;; Function: etaf-notify-ref ()
-;;;###autoload (autoload 'etaf-notify-ref "etaf" nil nil)
-;; Return the shared reactive ref holding stored ETAF notifications.
-;;
-;; Hook: etaf-notify-functions
-;; Hook run with `(ENTRY)' when `etaf-notify' records a notification.
-;; Individual observer errors are isolated.  Presence of an observer suppresses
-;; the fallback echo-area message.
-;;
-;; Error: etaf-store-error
-;; Invalid ETAF Store operation; parent is `etaf-reactive-error'.
-;;
-;; Function: etaf-store-create (initial-state &key name)
-;;;###autoload (autoload 'etaf-store-create "etaf" nil nil)
-;; Create a path-level fine-grained reactive store from keyword plist INITIAL-STATE.
-;; NAME optionally labels diagnostics.  Updating one nested path notifies only
-;; observers of that path, its ancestors, and its descendants.
-;;
-;; Function: etaf-store-p (x)
-;;;###autoload (autoload 'etaf-store-p "etaf" nil nil)
-;; Return non-nil when X is an `etaf-store'.
-;;
-;; Function: etaf-store-get (store &rest path)
-;;;###autoload (autoload 'etaf-store-get "etaf" nil nil)
-;; Read value at keyword PATH in STORE and subscribe only to that path.
-;; PATH may be keyword arguments (`:user :name') or a keyword list (`(:user :name)').
-;;
-;; Function: etaf-store-set (store path value)
-;;;###autoload (autoload 'etaf-store-set "etaf" nil nil)
-;; Set keyword PATH in STORE to VALUE, notifying only affected path subscribers.
-;; Unchanged values under `equal' perform no notifications.  Return VALUE.
-;;
-;; Function: etaf-store-update (store path function &rest arguments)
-;;;###autoload (autoload 'etaf-store-update "etaf" nil nil)
-;; Replace PATH in STORE with FUNCTION applied to its current value and ARGUMENTS.
-;;
-;; Function: etaf-store-patch (store &rest pairs)
-;;;###autoload (autoload 'etaf-store-patch "etaf" nil nil)
-;; Apply alternating PATH VALUE PAIRS to STORE inside one reactive batch.
-;;
-;; Function: etaf-store-select (store path &optional projector)
-;;;###autoload (autoload 'etaf-store-select "etaf" nil nil)
-;; Return a scoped `etaf-computed' reading PATH in STORE (optionally mapped
-;; through PROJECTOR) comparing results with `equal'.
-;;
-;; Function: etaf-store-snapshot (store)
-;;;###autoload (autoload 'etaf-store-snapshot "etaf" nil nil)
-;; Return an untracked deep copy of STORE's current root plist.
-;;
-;; Function: etaf-store-reset (store &optional new-state)
-;;;###autoload (autoload 'etaf-store-reset "etaf" nil nil)
-;; Reset STORE to NEW-STATE (or its initial state) inside one reactive batch,
-;; notifying only paths whose values actually changed.
-;;
 ;; Function: etaf-start-transition (function &key pending on-complete)
 ;;;###autoload (autoload 'etaf-start-transition "etaf" nil nil)
 ;; Schedule non-urgent state update FUNCTION on the next event-loop turn inside
@@ -2723,14 +1827,6 @@
 ;;;###autoload (autoload 'etaf-portal-host "etaf" nil nil)
 ;; Return the registered Portal host adapter for symbol TARGET, or nil.
 ;;
-;; Function: etaf-gpu-available-p (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-gpu-available-p "etaf" nil nil)
-;; Return non-nil when hardware GPU rendering is available for BUFFER-OR-NAME.
-;;
-;; Function: etaf-gpu-info (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-gpu-info "etaf" nil nil)
-;; Return a diagnostic plist for BUFFER-OR-NAME's active GPU renderer, or nil.
-;;
 ;; Component: etaf-portal (&key (target 'in-buffer) (open t) name title width height max-height (z-index 1000) backdrop on-close header-format)
 ;; Project default slot children into TARGET (`in-buffer', `child-frame',
 ;; `header-line', or a registered host target) while OPEN is non-nil.
@@ -2739,8 +1835,191 @@
 ;; `header-line' projects into buffer-local `header-line-format' and restores it
 ;; on close or unmount.
 ;;
+;; Function: etaf-render-phase-p ()
+;;;###autoload (autoload 'etaf-render-phase-p "etaf" nil nil)
+;; Return non-nil while an ETAF View render pass is active.
+;;
+;; Function: etaf-reactive-tracking-p ()
+;;;###autoload (autoload 'etaf-reactive-tracking-p "etaf" nil nil)
+;; Return non-nil while a reactive computed or effect is tracking reads.
+;;
+;; Function: etaf-assert-not-rendering (operation)
+;;;###autoload (autoload 'etaf-assert-not-rendering "etaf" nil nil)
+;; Signal `etaf-render-side-effect-error' for OPERATION during a render pass.
+;;
+;; Function: etaf-lazy-ref (initial-value &key test name)
+;;;###autoload (autoload 'etaf-lazy-ref "etaf" nil nil)
+;; Create a writable shallow ref without checking the render-phase guard.
+;; Intended for keyed stores and selection tables that allocate per-key cells
+;; lazily on first read during View rendering.
+;;
+;; Function: etaf-current-effect-scope ()
+;;;###autoload (autoload 'etaf-current-effect-scope "etaf" nil nil)
+;; Return the currently active Effect Scope, or nil outside scoped execution.
+;;
+;; Macro: etaf-observer-with-stage ((provider stage &rest metadata) &rest body)
+;;;###autoload (autoload 'etaf-observer-with-stage "etaf" nil nil 'macro)
+;; Execute BODY as an observed PROVIDER STAGE with optional METADATA plist.
+;; Zero-overhead direct execution when no Runtime observer is active.
+;;
+;; Function: etaf-theme-value (key &optional default)
+;;;###autoload (autoload 'etaf-theme-value "etaf" nil nil)
+;; Return Theme property KEY from inherited defaults, or DEFAULT.
+;;
+;; Function: etaf-runtime-ext-get (runtime key)
+;;;###autoload (autoload 'etaf-runtime-ext-get "etaf" nil nil)
+;; Return the extension value stored under symbol KEY on RUNTIME, or nil.
+;;
+;; Function: etaf-runtime-ext-put (runtime key value)
+;;;###autoload (autoload 'etaf-runtime-ext-put "etaf" nil nil)
+;; Store extension VALUE under symbol KEY on RUNTIME and return VALUE.
+;;
+;; Function: etaf-runtime-ext-rem (runtime key)
+;;;###autoload (autoload 'etaf-runtime-ext-rem "etaf" nil nil)
+;; Remove extension entry KEY from RUNTIME and return nil.
+;;
+;; Function: etaf-register-renderer (name driver)
+;;;###autoload (autoload 'etaf-register-renderer "etaf" nil nil)
+;; Register or unregister renderer DRIVER plist under symbol NAME.
+;; DRIVER keys: `:available-p', `:auto-p', `:init', `:commit', `:flush',
+;; `:unmount'.  Pass nil DRIVER to unregister.
+;;
+;; Function: etaf-renderer (name)
+;;;###autoload (autoload 'etaf-renderer "etaf" nil nil)
+;; Return the registered renderer driver plist for symbol NAME, or nil.
+;;
+;; Function: etaf-runtime-set-header-line (runtime owner priority format)
+;;;###autoload (autoload 'etaf-runtime-set-header-line "etaf" nil nil)
+;; Claim RUNTIME's `header-line-format' for symbol OWNER at integer PRIORITY.
+;; Higher priority wins (`sticky' = 10, `portal' = 50, `pip' = 90).  Restores
+;; lower layers or the original buffer `header-line-format' when released.
+;;
+;; Function: etaf-runtime-clear-header-line (runtime owner)
+;;;###autoload (autoload 'etaf-runtime-clear-header-line "etaf" nil nil)
+;; Release symbol OWNER's header-line claim on RUNTIME and restore lower layers.
+;;
+;; Function: etaf-runtime-require-mounted (&optional runtime)
+;;;###autoload (autoload 'etaf-runtime-require-mounted "etaf" nil nil)
+;; Return mounted RUNTIME, the active Runtime or the current buffer's Runtime.
+;; Signals `etaf-runtime-error' when none is mounted.
+;;
+;; Function: etaf-runtime-host-node (runtime ref)
+;;;###autoload (autoload 'etaf-runtime-host-node "etaf" nil nil)
+;; Return the committed Ebox node of RUNTIME's Host REF, or nil.
+;;
+;; Function: etaf-runtime-node-host-ref (runtime node)
+;;;###autoload (autoload 'etaf-runtime-node-host-ref "etaf" nil nil)
+;; Return the reference of RUNTIME's nearest registered Host at or above NODE.
+;;
+;; Function: etaf-runtime-handler-for (runtime host-ref)
+;;;###autoload (autoload 'etaf-runtime-handler-for "etaf" nil nil)
+;; Return HOST-REF's event handlers in RUNTIME as ((KIND . FUNCTION) ...).
+;;
+;; Function: etaf-runtime-host-ancestor-refs (runtime host-ref)
+;;;###autoload (autoload 'etaf-runtime-host-ancestor-refs "etaf" nil nil)
+;; Return the semantic Host references above HOST-REF in RUNTIME, nearest first.
+;;
+;; Function: etaf-runtime-sorted-host-refs (runtime table)
+;;;###autoload (autoload 'etaf-runtime-sorted-host-refs "etaf" nil nil)
+;; Return committed Host refs from index hash TABLE in RUNTIME document order.
+;;
+;; Hook: etaf-keys-base-binding-functions
+;; Abnormal hook run with `(MAP MODAL-P)' when rebuilding `etaf-base-map'.
+;;
+;; Variable: etaf-keys-pane-provider-function
+;; Optional function `(RUNTIME)' returning pane scope plist `(:panes :all-panes :active-pane)'.
+;;
+;; Hook: etaf-keys-pane-focus-hook
+;; Hook run with `(RUNTIME REF)' when keyboard focus moves to Host REF.
+;;
+;; Variable: etaf-keys-pane-cycle-function
+;; Optional function `(RUNTIME DELTA)' cycling workspace panes on Tab/S-Tab.
+;;
+;; Hook: etaf-keys-modal-guard-functions
+;; Abnormal hook `(RUNTIME BOUNDARY-P)' returning guard keymap(s) below modal keys.
+;;
+;; Hook: etaf-keys-dismiss-functions
+;; Abnormal hook `(RUNTIME &optional QUERY-ONLY)' for dismissing extension layers.
+;;
+;; Variable: etaf-keys-help-active-function
+;; Optional function `(RUNTIME)' returning non-nil while key help is active.
+;;
+;; Variable: etaf-keys-close-function
+;; Optional zero-argument function invoked by fallback `q' when unbound.
+;;
+;; Hook: etaf-keys-reserved-event-functions
+;; Abnormal hook returning extra reserved event vectors blocked from extension layers.
+;;
+;; Function: etaf-keys-rebuild-base-maps ()
+;;;###autoload (autoload 'etaf-keys-rebuild-base-maps "etaf" nil nil)
+;; Rebuild `etaf-base-map' and refresh keymap stacks across mounted Runtimes.
+;;
+;; Function: etaf-keys-sync (runtime &optional force)
+;;;###autoload (autoload 'etaf-keys-sync "etaf" nil nil)
+;; Synchronize mounted RUNTIME's composed keymap stack.
+;;
+;; Function: etaf-keys-bind-fallback (map key command)
+;;;###autoload (autoload 'etaf-keys-bind-fallback "etaf" nil nil)
+;; Bind KEY in MAP to COMMAND only when no lower buffer map claims KEY.
+;;
+;; Function: etaf-keys-chain (runtime &optional from)
+;;;###autoload (autoload 'etaf-keys-chain "etaf" nil nil)
+;; Return RUNTIME's active Host ref chain from FROM (or focus/point) outward.
+;;
+;; Function: etaf-keys-boundary-p (runtime ref)
+;;;###autoload (autoload 'etaf-keys-boundary-p "etaf" nil nil)
+;; Return non-nil when Host REF is a `:focus-scope' boundary in RUNTIME.
+;;
+;; Function: etaf-keys-scope-root (runtime &optional from)
+;;;###autoload (autoload 'etaf-keys-scope-root "etaf" nil nil)
+;; Return the Ebox root node of RUNTIME's active keyboard scope from FROM.
+;;
+;; Function: etaf-keys-scope-stops (runtime)
+;;;###autoload (autoload 'etaf-keys-scope-stops "etaf" nil nil)
+;; Return engine-ordered Ebox focus stop nodes inside RUNTIME's active scope.
+;;
+;; Function: etaf-keys-dismiss-ref (runtime chain)
+;;;###autoload (autoload 'etaf-keys-dismiss-ref "etaf" nil nil)
+;; Return the nearest enabled Host ref in CHAIN with `:on-dismiss' in RUNTIME.
+;;
+;; Function: etaf-keys-run (runtime ref command)
+;;;###autoload (autoload 'etaf-keys-run "etaf" nil nil)
+;; Execute COMMAND for Host REF in mounted RUNTIME inside an event batch.
+;;
+;; Function: etaf-keys-scope-info (runtime)
+;;;###autoload (autoload 'etaf-keys-scope-info "etaf" nil nil)
+;; Return RUNTIME's active composed keymap scope info plist.
+;;
+;; Function: etaf-keys-keymap-metadata (map &optional sym)
+;;;###autoload (autoload 'etaf-keys-keymap-metadata "etaf" nil nil)
+;; Return recorded help metadata plist `(:name :group :entries)' for MAP or SYM.
+;;
+;; Function: etaf-keys-resolve-binding-key (runtime entry)
+;;;###autoload (autoload 'etaf-keys-resolve-binding-key "etaf" nil nil)
+;; Resolve effective key string or vector for key ENTRY in RUNTIME, or nil.
+;;
+;; Function: etaf-keys-reserved-events ()
+;;;###autoload (autoload 'etaf-keys-reserved-events "etaf" nil nil)
+;; Return event vectors reserved against extension key layers and input maps.
+;;
+;; Function: etaf-runtime-key-layers (runtime)
+;;;###autoload (autoload 'etaf-runtime-key-layers "etaf" nil nil)
+;; Return registered extension key layers alist on RUNTIME.
+;;
+;; Function: etaf-runtime-active-keymap (runtime)
+;;;###autoload (autoload 'etaf-runtime-active-keymap "etaf" nil nil)
+;; Return RUNTIME's currently composed active keymap, or nil.
+;;
+;; Hook: etaf-inspect-value-preview-functions
+;; Abnormal hook `(VALUE)' returning a preview string for custom runtime types.
+;;
+;; Hook: etaf-inspect-binding-format-functions
+;; Abnormal hook `(NAME VALUE)' returning an inspection plist for custom bindings.
+;;
+;; Variable: etaf-inspect-help-data-function
+;; Optional function `(RUNTIME)' supplying keyboard help data for focus inspection.
+;;
 ;;; Code:
-
 ;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
@@ -2762,68 +2041,23 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(defconst etaf--root
-  (or (catch 'found
-        (dolist (file (list (and load-file-name
-                                 (not (string-suffix-p ".eln" load-file-name))
-                                 load-file-name)
-                            (locate-library "etaf")
-                            buffer-file-name))
-          (when (stringp file)
-            (let ((dir (file-name-directory file)))
-              (when (and dir
-                         (or (file-exists-p (expand-file-name "etaf.el" dir))
-                             (file-exists-p (expand-file-name "etaf.elc" dir))))
-                (throw 'found dir))))))
-      default-directory)
-  "Directory of this package entry, resolved when it is loaded.")
-
 (require 'etaf-view)
 (require 'etaf-measure)
 (require 'etaf-compiler)
 (require 'etaf-component)
 (require 'etaf-reactive)
-(require 'etaf-store)
-(require 'etaf-animation)
 (require 'etaf-observer)
 (require 'etaf-context)
-(require 'etaf-data)
 (require 'etaf-runtime)
-(require 'etaf-gpu)
 (require 'etaf-error-boundary)
 (require 'etaf-portal)
 (require 'etaf-behavior)
 (require 'etaf-controlled-behavior)
-(require 'etaf-list-cache)
 (require 'etaf-events)
-(require 'etaf-pane)
 (require 'etaf-keys)
-(require 'etaf-keys-palette)
-(require 'etaf-jump)
-(require 'etaf-help)
 (require 'etaf-performance)
 (require 'etaf-viewport)
-(require 'etaf-app)
-(require 'etaf-process)
 (require 'etaf-inspect)
-(require 'etaf-activity)
-
-;; Lazy-loading wrappers instead of nested `autoload' forms so cold-start
-;; `M-x' invocations from package.el autoloads never hit chained autoloads.
-(defun etaf--load-example (rel-path sym)
-  "Load example REL-PATH under `etaf--root' and verify SYM is redefined."
-  (let ((before (symbol-function sym)))
-    (load (expand-file-name rel-path etaf--root) nil t)
-    (when (eq (symbol-function sym) before)
-      (error "%s did not redefine %s" rel-path sym))))
-
-(defun etaf-animation-example-open ()
-  "Mount the animation theatre and return its buffer."
-  (interactive)
-  (etaf--load-example "examples/etaf-animation-example" #'etaf-animation-example-open)
-  (if (called-interactively-p 'interactive)
-      (call-interactively #'etaf-animation-example-open)
-    (etaf-animation-example-open)))
 
 (provide 'etaf)
 ;;; etaf.el ends here

@@ -3,6 +3,7 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
+(require 'etaf-shell)
 (require 'etaf-gamekit-game)
 
 (etaf-define-component etaf-gamekit--root (&key session)

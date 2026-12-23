@@ -3,6 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.18
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-anim "0.1.0") (etaf-data "0.1.0") (etaf-shell "0.1.0") (etaf-ui "0.3.22") (etaf-db "0.1.6"))
 ;; Keywords: multimedia, ui
 ;; URL: https://github.com/emacs-taf/etaf-ncm
 
@@ -475,7 +476,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
                       "Sign in once with the bundled backend's login --sms command.")))))
 
 ;;;###autoload
-(with-eval-after-load 'etaf
+(with-eval-after-load 'etaf-shell
   (etaf-app-register 'etaf-ncm
     :title "网易云音乐"
     :icon "M"

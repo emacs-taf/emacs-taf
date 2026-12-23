@@ -20,6 +20,8 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
+(require 'etaf-shell)
 (require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-video-player-theme)

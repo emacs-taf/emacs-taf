@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.0
-;; Package-Requires: ((emacs "29.1") (etaf "0.2.2") (etaf-ui "0.3.4"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-anim "0.1.0") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
 ;; Keywords: convenience, frames, ui
 ;; URL: https://github.com/emacs-taf/etaf-island
 
@@ -136,6 +136,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
+(require 'etaf-shell)
 (require 'etaf-island-theme)
 (require 'etaf-island-sensors)
 (require 'etaf-island-model)
@@ -143,7 +144,7 @@
 (require 'etaf-island-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf
+(with-eval-after-load 'etaf-shell
   (etaf-app-register 'etaf-island
     :title "灵动岛"
     :icon "I"

@@ -1,0 +1,10 @@
+*.elc
+lisp/*.elc
+tests/*.elc
+native/build/
+native/*.dylib
+native/*.so
+native/*.dll
+native/vendor/quickjs/
+native/vendor/pele/
+native/vendor/mathjax/

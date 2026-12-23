@@ -14,7 +14,6 @@
 (require 'subr-x)
 (require 'ebox)
 (require 'etaf-reactive)
-(require 'etaf-animation)
 (require 'etaf-context)
 (require 'etaf-view)
 (require 'etaf-component)
@@ -25,7 +24,6 @@
 (declare-function etaf--dispatch-activation "etaf-events" (runtime host-ref))
 (declare-function etaf--keymap-prop-validate "etaf-keys" (keymap))
 (declare-function etaf--keys-validate "etaf-keys" (keys))
-(declare-function etaf--pane-validate "etaf-pane" (pane))
 (declare-function etaf-dispatch-event "etaf-events" (runtime host-ref kind &optional payload payload-p))
 (declare-function etaf--sticky-refresh "etaf-runtime" (runtime))
 (declare-function etaf-runtime-require-mounted "etaf-runtime" (&optional runtime))
@@ -107,13 +105,7 @@ because watcher callbacks receive the new and old values."
 ;; Name the hook with a function of its own.  `etaf-reactive' owns
 ;; `etaf--effect-environment' and delegates through this hook, so pointing the
 ;; hook at that wrapper would call it again from inside itself.
-(defun etaf-runtime--animation-owner-buffer ()
-  "Return the buffer of the currently active Runtime, or nil."
-  (when-let* ((runtime (etaf-current-runtime)))
-    (etaf-runtime-buffer runtime)))
-
 (setq etaf--effect-environment-function #'etaf--wrap-component-environment)
-(setq etaf-animation--owner-buffer-function #'etaf-runtime--animation-owner-buffer)
 
 (defun etaf--note-update (ctx)
   "Record that an effect owned by CTX's instance re-ran."
@@ -170,6 +162,53 @@ QUIET, each later run records an update of CTX's Component instance."
            (cl-every (lambda (entry)
                        (or (symbolp entry) (etaf-behavior-spec-p entry)))
                      value))))
+
+(defconst etaf--pane-prop-allowed-keys
+  '(:id :label :keymap :enter :on-enter
+    :key :direct :number-mode :neighbors :auto-edit)
+  "Allowed properties of a Host `:pane' (or legacy `:region') plist.")
+
+(defun etaf--pane-prop-validate (pane)
+  "Validate Host `:pane' (or legacy `:region') plist PANE and return PANE."
+  (when pane
+    (unless (and (proper-list-p pane) (cl-evenp (length pane)))
+      (signal 'etaf-renderer-error
+              (list ":pane must be a property plist with an :id")))
+    (let ((rest pane))
+      (while rest
+        (let ((prop (pop rest))
+              (val (pop rest)))
+          (unless (memq prop etaf--pane-prop-allowed-keys)
+            (signal 'etaf-renderer-error
+                    (list (format "Unknown :pane property %S" prop))))
+          (pcase prop
+            (:id
+             (unless (and (symbolp val) val)
+               (signal 'etaf-renderer-error
+                       (list ":pane :id must be a non-nil symbol"))))
+            (:label
+             (unless (or (null val) (stringp val))
+               (signal 'etaf-renderer-error
+                       (list ":pane :label must be a string or nil"))))
+            (:keymap
+             (unless (or (null val) (keymapp val)
+                         (and (symbolp val)
+                              (or (not (boundp val))
+                                  (null (symbol-value val))
+                                  (keymapp (symbol-value val)))))
+               (signal 'etaf-renderer-error
+                       (list ":pane :keymap must be a keymap, keymap symbol or nil"))))
+            (:enter
+             (unless (or (null val) (symbolp val) (stringp val))
+               (signal 'etaf-renderer-error
+                       (list ":pane :enter must be a Host reference or nil"))))
+            (:on-enter
+             (unless (or (null val) (functionp val))
+               (signal 'etaf-renderer-error
+                       (list ":pane :on-enter must be a function or nil"))))))))
+    (unless (plist-get pane :id)
+      (signal 'etaf-renderer-error (list ":pane requires a non-nil :id"))))
+  pane)
 
 (defun etaf--validate-semantic-properties (props)
   "Return PROPS after validating ETAF Runtime-owned metadata values."
@@ -234,7 +273,7 @@ QUIET, each later run records an update of CTX's Component instance."
                (signal 'etaf-renderer-error
                        (list ":on-direction must be a function or nil"))))
             ((memq property '(:pane :region))
-             (etaf--pane-validate value))
+             (etaf--pane-prop-validate value))
             ((eq property :number-item)
              (unless (or (booleanp value)
                          (and (proper-list-p value) (cl-evenp (length value))))
@@ -634,12 +673,11 @@ geometry, returns its enclosing parent box's geometry."
           (ebox-node-geometry parent)))))
 
 (defun etaf-runtime-overlay-active-p (&optional runtime)
-  "Return non-nil when RUNTIME has an active overlay, surface or modal backdrop.
+  "Return non-nil when RUNTIME has an active overlay or modal backdrop.
 RUNTIME defaults to the current mounted Runtime."
   (let ((rt (etaf-runtime-require-mounted runtime)))
-    (and (or (etaf-runtime-surface rt)
-             (etaf-runtime-overlay-entries rt)
-             (let ((cached (etaf-runtime-modal-cache rt)))
+    (and (or (etaf-runtime-overlay-entries rt)
+             (let ((cached (etaf-runtime-ext-get rt 'modal-cache)))
                (if cached
                    (eq cached 'yes)
                  (let ((found
@@ -654,7 +692,7 @@ RUNTIME defaults to the current mounted Runtime."
                                          (eq (plist-get props :focus-scope) 'modal))
                                  (throw 'modal-overlay t)))))
                           nil)))
-                   (setf (etaf-runtime-modal-cache rt) (if found 'yes 'no))
+                   (etaf-runtime-ext-put rt 'modal-cache (if found 'yes 'no))
                    found))))
          t)))
 
@@ -708,9 +746,8 @@ RUNTIME defaults to the current mounted Runtime."
 
 (defun etaf--sorted-indexed-hosts (runtime table)
   "Return live registered Host segments from index TABLE in document order."
-  (when (> (hash-table-count table) 0)
-    (let ((roots (append (delq nil (list (etaf-runtime-root runtime)
-                                         (etaf-runtime-surface runtime)))
+  (when (and table (> (hash-table-count table) 0))
+    (let ((roots (append (delq nil (list (etaf-runtime-root runtime)))
                          (mapcar #'cdr (etaf-runtime-overlay-entries runtime))))
           segs)
       (maphash
@@ -724,11 +761,17 @@ RUNTIME defaults to the current mounted Runtime."
           (sort segs (lambda (a b) (etaf--seg-before-p roots a b)))
         segs))))
 
+;;;###autoload
+(defun etaf-runtime-sorted-host-refs (runtime table)
+  "Return committed Host refs from index hash TABLE in RUNTIME document order."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (mapcar (lambda (seg) (etaf--host-ref (etaf--seg-data seg)))
+          (etaf--sorted-indexed-hosts runtime table)))
+
 (defun etaf--walk-hosts (runtime function)
   "Call FUNCTION with each registered Host segment of RUNTIME in order."
   (when (> (hash-table-count (etaf-runtime-hosts runtime)) 0)
-    (let ((stack (append (delq nil (list (etaf-runtime-root runtime)
-                                         (etaf-runtime-surface runtime)))
+    (let ((stack (append (delq nil (list (etaf-runtime-root runtime)))
                          (mapcar #'cdr (etaf-runtime-overlay-entries runtime)))))
       (while stack
         (let ((seg (pop stack)))
@@ -834,7 +877,7 @@ change; invalid content signals `etaf-runtime-error'.  Return t."
                    node (if (stringp (cdr entry)) (cdr entry)
                           (propertize " " 'display (cdr entry))))))
     (cl-incf (etaf-runtime-rev runtime))
-    (when (etaf-runtime-sticky runtime)
+    (when (etaf-runtime-ext-get runtime 'sticky)
       (etaf--sticky-refresh runtime))
     t))
 
@@ -861,9 +904,9 @@ Each PLIST holds Ebox position, size or layer properties.  Return t."
                                do (ebox-node-put node key value))))
       (error (signal 'etaf-runtime-error
                      (list "Host geometry update rejected" (mapcar #'car updates) err))))
-    (setf (etaf-runtime-modal-cache runtime) nil)
+    (etaf-runtime-ext-rem runtime 'modal-cache)
     (cl-incf (etaf-runtime-rev runtime))
-    (when (etaf-runtime-sticky runtime)
+    (when (etaf-runtime-ext-get runtime 'sticky)
       (etaf--sticky-refresh runtime))
     t))
 

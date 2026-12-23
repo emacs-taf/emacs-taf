@@ -1,0 +1,184 @@
+;;; etaf-ui-status.el --- Status, progress and loading ETAF Components -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+
+;; Status and feedback Components: Alert, Progress, Spinner, Skeleton and
+;; Empty state.  All values remain caller-owned; animated variants ride the
+;; shared `etaf-anim' clock.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'etaf-anim)
+(require 'etaf-ui-primitives)
+(require 'etaf-ui-button)
+
+(defun etaf-ui--progress-percent (value max)
+  "Validate reactive VALUE and MAX and return percentage in [0.0, 100.0]."
+  (let ((current (etaf-ui--reactive-value value))
+        (limit (etaf-ui--reactive-value max)))
+    (etaf-check-prop :max limit (and (numberp limit) (> limit 0))
+                     "a positive number" 'etaf-progress)
+    (etaf-check-prop :value current (and (numberp current) (<= 0 current limit))
+                     "a number from zero through :max" 'etaf-progress)
+    (/ (* 100.0 current) limit)))
+
+(etaf-define-component etaf-ui--animated-progress (&key value max label variant)
+  "Render a progress bar whose fill follows VALUE smoothly on the shared clock."
+  :bindings
+  ((value-prop (etaf-prop :value))
+   (max-prop (etaf-prop :max))
+   (shown (etaf-transition
+           (lambda ()
+             (etaf-ui--progress-percent (etaf-value value-prop)
+                                        (etaf-value max-prop)))
+           :duration 0.22 :easing 'ease-out
+           :name 'etaf-progress)))
+  :render
+  (let* ((theme (etaf-ui--feedback-theme variant))
+         (percent (max 0.0 (min 100.0 (etaf-animation-quantize
+                                       (etaf-value shown) 0.5))))
+         (rounded (round percent)))
+    (ignore value max)
+    (etaf-view
+     (column :class "etaf-progress" :width 'stretch
+       (row :item-gap '(ch 1)
+         (etaf-label :text label :variant 'strong)
+         (etaf-label :text (format "%d%%" rounded) :variant 'muted))
+       (box :width 'stretch :height '(lh 1)
+            :background-color (etaf-theme-token :ui-progress-track "#E2E8F0")
+         (box :width (list '% percent) :height '(lh 1)
+              :background-color (nth 0 theme)))))))
+
+(etaf-define-component etaf-progress
+    (&key value (max 100) label (variant 'success) animated)
+  "Render VALUE out of positive MAX; both accept numbers or reactive values."
+  :render
+  (if animated
+      (progn
+        (etaf-ui--progress-percent value max)
+        (etaf-view
+         (etaf-ui--animated-progress
+          :value value :max max :label label :variant variant)))
+    (let* ((percent (round (etaf-ui--progress-percent value max)))
+           (theme (etaf-ui--feedback-theme variant)))
+      (etaf-view
+       (column :class "etaf-progress" :width 'stretch
+         (row :item-gap '(ch 1)
+           (etaf-label :text label :variant 'strong)
+           (etaf-label :text (format "%d%%" percent) :variant 'muted))
+         (box :width 'stretch :height '(lh 1)
+              :background-color (etaf-theme-token :ui-progress-track "#E2E8F0")
+           (box :width (list '% percent) :height '(lh 1)
+                :background-color (nth 0 theme))))))))
+
+(etaf-define-component etaf-alert
+    (&key title message (variant 'info) dismissible on-dismiss)
+  "Render status text; DISMISSIBLE invokes caller-owned ON-DISMISS."
+  :validate
+  (progn
+    (etaf-check-prop :title title (or (null title) (stringp title))
+                     "a string or nil" 'etaf-alert)
+    (etaf-check-prop :on-dismiss on-dismiss
+                     (or (not dismissible) (functionp on-dismiss))
+                     "a function when dismissible" 'etaf-alert))
+  :render
+  (let ((theme (etaf-ui--feedback-theme variant)))
+    (etaf-view
+     (flex :class "etaf-alert" :width 'stretch :role 'alert
+           :padding '((lh 1) (ch 2)) :column-gap '(ch 1)
+           :color (nth 0 theme) :background-color (nth 1 theme)
+       (column :flex-grow 1 :min-width '(px 0)
+         (etaf-label :text title :variant 'strong :color (nth 0 theme))
+         (etaf-label :text message :color (nth 0 theme) :wrap-mode 'word))
+       (expr
+        (when dismissible
+          (etaf-view
+           (etaf-button :label "×" :variant 'ghost :aria-label "Dismiss"
+                        :on-press on-dismiss))))))))
+
+(etaf-define-component etaf-empty
+    (&key (title "Nothing here") description action-label on-action)
+  "Render an empty state with optional description and action."
+  :validate
+  (etaf-check-prop :on-action on-action
+                   (or (null action-label) (functionp on-action))
+                   "a function when :action-label is supplied" 'etaf-empty)
+  :view
+  (column :class "etaf-empty" :width 'stretch :padding '((lh 1) (ch 2))
+          :cross-align 'center :item-gap '(lh 1)
+    (etaf-label :text title :variant 'strong)
+    (etaf-label :text description :variant 'muted)
+    (expr (when action-label
+            (etaf-view (etaf-button :label action-label :on-press on-action))))))
+
+(etaf-define-component etaf-ui--animated-skeleton (&key width height)
+  "Render a subtly pulsing loading placeholder on the shared clock."
+  :bindings
+  ((pulse (etaf-animation-frames '(0.0 0.35 0.7 1.0 0.7 0.35)
+                                 :interval 0.18 :name 'etaf-skeleton)))
+  :render
+  (let ((alpha (etaf-value pulse)))
+    (etaf-view
+     (box :class "etaf-skeleton is-animated" :width width :height height
+          :background-color
+          (etaf-theme-token
+           :ui-progress-track "#E2E8F0"
+           (lambda (base)
+             (let ((peak (etaf-ui--state-hover-shift base)))
+               (if (and (stringp base) (stringp peak))
+                   (etaf-ui-color-mix base peak alpha)
+                 base))))))))
+
+(etaf-define-component etaf-skeleton (&key (width 'stretch) (height '(lh 1)) animated)
+  "Render a loading placeholder with WIDTH and HEIGHT."
+  :render
+  (if animated
+      (etaf-view (etaf-ui--animated-skeleton :width width :height height))
+    (etaf-view
+     (box :class "etaf-skeleton" :width width :height height
+          :background-color (etaf-theme-token :ui-progress-track "#E2E8F0")))))
+
+(defconst etaf-ui--spinner-styles
+  '((braille . (2 ("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")))
+    (dots    . (3 ("·  " "·· " "···" "·· ")))
+    (line    . (1 ("|" "/" "-" "\\")))
+    (meter   . (1 ("▁" "▂" "▃" "▄" "▅" "▆" "▇" "█" "▇" "▆" "▅" "▄" "▃" "▂"))))
+  "Spinner styles as (NAME . (CELL-WIDTH FRAME-LIST)).")
+
+(etaf-define-component etaf-spinner
+    (&key (style 'braille) label (variant 'info) (interval 0.09))
+  "Render a shared-clock loading indicator with fixed width and optional LABEL."
+  :validate
+  (progn
+    (etaf-check-prop :style style (and (symbolp style)
+                                       (assq style etaf-ui--spinner-styles))
+                     "braille, dots, line or meter" 'etaf-spinner)
+    (etaf-check-prop :label label (or (null label) (stringp label))
+                     "a string or nil" 'etaf-spinner)
+    (etaf-check-prop :interval interval (and (numberp interval) (> interval 0))
+                     "a positive number" 'etaf-spinner))
+  :bindings
+  ((spec (or (cdr (assq style etaf-ui--spinner-styles))
+             (cdr (assq 'braille etaf-ui--spinner-styles))))
+   (frame (etaf-animation-frames
+           (cadr spec)
+           :interval (if (and (numberp interval) (> interval 0))
+                         interval 0.09)
+           :name 'etaf-spinner)))
+  :render
+  (let ((theme (etaf-ui--feedback-theme variant))
+        (glyph-width (car spec)))
+    (etaf-view
+     (row :class (format "etaf-spinner %s" style) :role 'status
+          :item-gap '(ch 1) :cross-align 'center
+       (box :width (list 'ch glyph-width) :height '(lh 1)
+            :flex-shrink 0 :color (nth 0 theme)
+         (text (expr (etaf-value frame))))
+       (expr (when label
+               (etaf-view (etaf-label :text label :variant 'muted))))))))
+
+(provide 'etaf-ui-status)
+;;; etaf-ui-status.el ends here

@@ -26,6 +26,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-shell)
 
 (declare-function etaf-telega-open "etaf-telega" ())
 

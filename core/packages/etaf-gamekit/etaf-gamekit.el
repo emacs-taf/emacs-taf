@@ -3,7 +3,7 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Version: 0.2.7
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-ui "0.3.20"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
 ;; Keywords: games
 
 ;;; Commentary:
@@ -216,6 +216,7 @@
 ;;;
 ;;; Code:
 (require 'etaf)
+(require 'etaf-shell)
 (defconst etaf-gamekit--directory
   (or (catch 'found
         (dolist (file (list (bound-and-true-p byte-compile-current-file)

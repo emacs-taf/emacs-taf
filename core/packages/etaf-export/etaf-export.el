@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.5
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-ui "0.3.20") (etaf-ext "0.1.5"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0") (etaf-ext "0.1.5"))
 ;; Keywords: convenience, docs, extensions, ui
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -109,6 +109,7 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-ext)
 (require 'etaf-export-snapshot)
 (require 'etaf-export-svg)

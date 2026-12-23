@@ -22,6 +22,7 @@
 (require 'etaf)
 (require 'etaf-media)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-org-cache)
 (require 'etaf-org-theme)
 (require 'etaf-org-node)

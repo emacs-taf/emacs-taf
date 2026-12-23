@@ -14,7 +14,6 @@
 (require 'subr-x)
 (require 'ebox)
 (require 'etaf-reactive)
-(require 'etaf-animation)
 (require 'etaf-context)
 (require 'etaf-observer)
 (require 'etaf-behavior)
@@ -38,21 +37,46 @@
   "One mounted ETAF application over one Ebox buffer mount."
   buffer mounted-p input-finisher
   (instances (make-hash-table :test #'eql))
-  root wrapper mounted-root root-dirty surface overlay-entries
+  (extensions (make-hash-table :test #'eq))
+  root wrapper mounted-root root-dirty overlay-entries
   (hosts (make-hash-table :test #'equal))
   (nodes (make-hash-table :test #'eq))
-  (pane-hosts (make-hash-table :test #'equal))
-  (key-hosts (make-hash-table :test #'equal))
-  host-ids presentations (pres-seq 0)
-  meta-scope meta-snapshot key-layers
-  (rev 0) dirty changed app-changed new-instances updated-instances retired-instances
-  (last-new-count 0) (last-updated-count 0) (last-retired-count 0)
-  errors observer (event-depth 0) (next-operation-id 0) mount-id
-  fixed-viewport (next-id 0) sticky viewport-ref display-ref
-  keymap dismiss-handler renderer
-  (key-state 'navigation) key-session-map key-table key-cache-sig (key-ext-rev 0)
-  active-pane action-menu-state
-  quick-jump-state caret-state modal-cache)
+  (rev 0) dirty changed app-changed
+  new-instances updated-instances retired-instances
+  errors observer mount-id (next-id 0))
+
+;;;###autoload
+(defun etaf-runtime-ext-get (runtime key)
+  "Return the extension value stored under symbol KEY on RUNTIME, or nil."
+  (unless (etaf-runtime-p runtime)
+    (signal 'wrong-type-argument (list 'etaf-runtime-p runtime)))
+  (unless (and (symbolp key) key)
+    (signal 'wrong-type-argument (list 'symbolp key)))
+  (gethash key (etaf-runtime-extensions runtime)))
+
+;;;###autoload
+(defun etaf-runtime-ext-put (runtime key value)
+  "Store extension VALUE under symbol KEY on RUNTIME and return VALUE."
+  (unless (etaf-runtime-p runtime)
+    (signal 'wrong-type-argument (list 'etaf-runtime-p runtime)))
+  (unless (and (symbolp key) key)
+    (signal 'wrong-type-argument (list 'symbolp key)))
+  (puthash key value (etaf-runtime-extensions runtime)))
+
+;;;###autoload
+(defun etaf-runtime-ext-rem (runtime key)
+  "Remove extension entry KEY from RUNTIME and return nil."
+  (unless (etaf-runtime-p runtime)
+    (signal 'wrong-type-argument (list 'etaf-runtime-p runtime)))
+  (unless (and (symbolp key) key)
+    (signal 'wrong-type-argument (list 'symbolp key)))
+  (remhash key (etaf-runtime-extensions runtime)))
+
+(defun etaf--runtime-ext-table (runtime key &optional test)
+  "Return or lazily allocate hash table KEY in RUNTIME's extensions."
+  (let ((exts (etaf-runtime-extensions runtime)))
+    (or (gethash key exts)
+        (puthash key (make-hash-table :test (or test #'equal)) exts))))
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))
   "Evaluation context of one Component instance: owner, Context and theme."
@@ -301,7 +325,7 @@ STAMP names the slot holding an object's creating transaction, or nil."
 (etaf--journal-setters etaf--instance txn)
 (etaf--journal-setters etaf-runtime nil
                        new-instances updated-instances retired-instances
-                       root-dirty changed app-changed surface)
+                       root-dirty changed app-changed)
 
 (defun etaf--journal (function)
   "Record FUNCTION to undo a change when the transaction rolls back."

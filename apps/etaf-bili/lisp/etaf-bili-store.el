@@ -19,11 +19,11 @@
 (require 'etaf-bili-service)
 (require 'etaf-db nil t)
 
-(declare-function etaf-sqlite-table "etaf-db" (id columns &optional primary-key))
-(declare-function etaf-sqlite-column "etaf-db" (id sql-name &rest options))
-(declare-function etaf-sqlite-database "etaf-db" (file table))
-(declare-function etaf-sqlite-source "etaf-db" (database))
-(declare-function etaf-sqlite-initialize "etaf-db" (database))
+(declare-function etaf-db-table "etaf-db" (id columns &optional primary-key))
+(declare-function etaf-db-column "etaf-db" (id sql-name &rest options))
+(declare-function etaf-db-database "etaf-db" (file table))
+(declare-function etaf-db-source "etaf-db" (database))
+(declare-function etaf-db-initialize "etaf-db" (database))
 
 (defcustom etaf-bili-store-file nil
   "SQLite database file for `etaf-bili' watch progress and preferences.
@@ -38,26 +38,26 @@ Nil places `state.sqlite3' under `etaf-bili-state-directory'."
   "Positions within this margin of the end are treated as finished.")
 
 (defconst etaf-bili-store--progress-table
-  (when (fboundp 'etaf-sqlite-table)
-    (etaf-sqlite-table
+  (when (fboundp 'etaf-db-table)
+    (etaf-db-table
      'bili_progress
-     (list (etaf-sqlite-column :key "key" :type 'text :primary t)
-           (etaf-sqlite-column :bvid "bvid" :type 'text)
-           (etaf-sqlite-column :cid "cid" :type 'integer)
-           (etaf-sqlite-column :position "position" :type 'real)
-           (etaf-sqlite-column :duration "duration" :type 'real)
-           (etaf-sqlite-column :title "title" :type 'text :nullable t)
-           (etaf-sqlite-column :updated "updated" :type 'real))
+     (list (etaf-db-column :key "key" :type 'text :primary t)
+           (etaf-db-column :bvid "bvid" :type 'text)
+           (etaf-db-column :cid "cid" :type 'integer)
+           (etaf-db-column :position "position" :type 'real)
+           (etaf-db-column :duration "duration" :type 'real)
+           (etaf-db-column :title "title" :type 'text :nullable t)
+           (etaf-db-column :updated "updated" :type 'real))
      :key))
   "SQLite table storing watch resume positions keyed by `bvid:cid'.")
 
 (defconst etaf-bili-store--prefs-table
-  (when (fboundp 'etaf-sqlite-table)
-    (etaf-sqlite-table
+  (when (fboundp 'etaf-db-table)
+    (etaf-db-table
      'bili_prefs
-     (list (etaf-sqlite-column :key "key" :type 'text :primary t)
-           (etaf-sqlite-column :value "value" :type 'text)
-           (etaf-sqlite-column :updated "updated" :type 'real))
+     (list (etaf-db-column :key "key" :type 'text :primary t)
+           (etaf-db-column :value "value" :type 'text)
+           (etaf-db-column :updated "updated" :type 'real))
      :key))
   "SQLite table storing user viewing preferences as JSON values.")
 
@@ -80,9 +80,9 @@ Nil places `state.sqlite3' under `etaf-bili-state-directory'."
   "Initialize TABLE in FILE and return (:load FN :mutate FN), or nil."
   (when table
     (condition-case nil
-        (let* ((db (etaf-sqlite-database file table))
-               (src (etaf-sqlite-source db)))
-          (etaf-sqlite-initialize db)
+        (let* ((db (etaf-db-database file table))
+               (src (etaf-db-source db)))
+          (etaf-db-initialize db)
           (list :load (plist-get src :load)
                 :mutate (plist-get src :mutate)))
       (error nil))))

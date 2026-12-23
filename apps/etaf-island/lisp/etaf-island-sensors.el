@@ -11,6 +11,7 @@
 
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-shell)
 
 (declare-function org-clocking-p "org-clock" ())
 (declare-function org-clock-out "org-clock" (&optional switch-to-state fail-quietly at-time))

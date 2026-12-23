@@ -4,7 +4,7 @@
 ;; Author: ETAF contributors
 ;; Version: 0.3.22
 ;; Keywords: ui, convenience
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.26"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-anim "0.1.0") (etaf-data "0.1.0"))
 ;; URL: https://github.com/emacs-taf/etaf
 
 ;;; Commentary:
@@ -1207,24 +1207,6 @@
 ;; direction handler; they never bind the backdrop or background controls.
 ;; Dialogs own no form data.
 ;;
-;; Component: etaf-key-help (&key data on-close)
-;; Parameters:
-;; :data — Required snapshot plist returned by etaf-help-data, including string :title and scope/groups. Read-only descriptions, not executable commands.
-;; :on-close — Required function (). Caller removes its controlled help View; normal etaf-help owns this automatically.
-;;
-;; Show DATA from etaf-help-data as a read-only searchable keyboard dialog.
-;; ON-CLOSE is a zero-argument dismissal callback.  Descriptions are grouped
-;; by source; wide windows use two columns, compact windows one scrolling
-;; column.  `/` activates a native search field; descriptions never execute
-;; commands.  Escape exits an edit first, then closes the dialog and restores
-;; its opener.  Clicking the backdrop also closes help without activating the
-;; background.  The minimum useful viewport is 48 columns by 18 rows; smaller
-;; viewports clip deliberately without shrinking the font.  Loading etaf-ui
-;; supplies this presentation for etaf-help automatically unless the caller
-;; has already set etaf-help-view-function.  Applications need no help state
-;; or extra mount.  Compose directly as (etaf-key-help :data snapshot
-;; :on-close close) when owning a separate controlled dialog lifecycle.
-;;
 ;; Component: etaf-reactions (&key items on-toggle choices add-label)
 ;; Parameters:
 ;; :items — List/ref/computed; default nil. Plists with unique non-nil scalar :key, nonempty :label, optional natural :count and boolean :chosen.
@@ -1980,23 +1962,28 @@
 Native-compiled entries live in `eln-cache', so their location says
 nothing about where the package directory is.")
 
+(require 'etaf)
+(require 'etaf-anim)
+(require 'etaf-data)
 (require 'etaf-ui-host-theme)
 (require 'etaf-ui-dual-theme)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
+(require 'etaf-ui-button)
+(require 'etaf-ui-containers)
 (require 'etaf-ui-drop)
 (require 'etaf-ui-edge)
-(require 'etaf-ui-pane)
+(require 'etaf-ui-workspace-bars)
 (require 'etaf-ui-icon)
 (require 'etaf-ui-svg)
 (require 'etaf-ui-input)
 (require 'etaf-ui-field)
 (require 'etaf-ui-editor)
 (require 'etaf-ui-selection)
-(require 'etaf-ui-feedback)
+(require 'etaf-ui-status)
+(require 'etaf-ui-data-display)
 (require 'etaf-ui-navigation)
 (require 'etaf-ui-virtual-list)
 (require 'etaf-ui-surface)
-(require 'etaf-ui-key-help)
 (require 'etaf-ui-reactions)
 (require 'etaf-ui-table)
 (require 'etaf-ui-data)
@@ -2005,9 +1992,12 @@ nothing about where the package directory is.")
 (require 'etaf-ui-text-grid)
 (require 'etaf-ui-cell-line)
 (require 'etaf-ui-sheet)
-(require 'etaf-ui-advanced)
+(require 'etaf-ui-date)
+(require 'etaf-ui-tree)
+(require 'etaf-ui-qr)
 (require 'etaf-ui-window)
 (require 'etaf-ui-egfx)
+(require 'etaf-ui-chart)
 
 ;; Lazy-loading wrappers instead of nested `autoload' forms: package.el already
 ;; registers single-hop autoloads pointing at "etaf-ui", and `call-interactively'

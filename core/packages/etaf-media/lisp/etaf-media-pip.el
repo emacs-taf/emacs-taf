@@ -278,6 +278,17 @@
                              'help-echo "按住标题栏拖动窗口；拖拽四边或四角可自由缩放")))
     (concat grip title-part spacer right)))
 
+(defun etaf-pip--set-header (entry)
+  "Apply ENTRY's adaptive header bar via ETAF's priority header-line arbiter."
+  (let ((buf (etaf-pip--entry-buffer entry)))
+    (when (and buf (buffer-live-p buf))
+      (let ((fmt (etaf-pip--header-format entry)))
+        (if-let* ((rt (etaf-runtime-for-buffer buf))
+                  ((etaf-runtime-mounted-p rt)))
+            (etaf-runtime-set-header-line rt 'pip 90 fmt)
+          (with-current-buffer buf
+            (setq-local header-line-format fmt)))))))
+
 (defun etaf-pip--sync-overlays ()
   "Invoke every function in `etaf-overlay-sync-functions', isolating errors."
   (dolist (fn etaf-overlay-sync-functions)
@@ -364,8 +375,7 @@
                                  :size (etaf-pip--entry-size-key entry)
                                  :corner (etaf-pip--entry-corner entry))))
               (etaf-set-value (etaf-pip--entry-bounds-ref entry) bounds)
-              (with-current-buffer buf
-                (setq-local header-line-format (etaf-pip--header-format entry)))
+              (etaf-pip--set-header entry)
               (when-let* ((rt (etaf-runtime-for-buffer buf)))
                 (ignore-errors (etaf-refit rt win))
                 (ignore-errors (etaf-runtime-flush rt)))
@@ -548,8 +558,7 @@ with the new preset symbol when cycled via `etaf-pip-cycle-size' or
                   (let ((tbl (copy-sequence (or standard-display-table
                                                 (make-display-table)))))
                     (set-display-table-slot tbl 'truncation ?\s)
-                    tbl)
-                  header-line-format (etaf-pip--header-format entry))
+                    tbl))
       (when (bound-and-true-p display-line-numbers-mode)
         (display-line-numbers-mode -1))
       (face-remap-set-base 'default (list :background (plist-get colors :stage)
@@ -563,6 +572,7 @@ with the new preset symbol when cycled via `etaf-pip-cycle-size' or
                 -50 t))
     ;; Mount WITHOUT pinning viewport dimensions so Ebox tracks every drag natively.
     (etaf-mount buf view)
+    (etaf-pip--set-header entry)
     (when graphic
       (etaf-pip--paint-border entry)
       ;; Re-snap height once with the real rendered header-line pixel height so
@@ -654,6 +664,7 @@ With RESTORE-FOCUS non-nil, return input focus to the parent frame."
               (ignore-errors (make-frame-invisible fr t)))))
         (when (and buf (buffer-live-p buf))
           (when-let* ((rt (etaf-runtime-for-buffer buf)))
+            (ignore-errors (etaf-runtime-clear-header-line rt 'pip))
             (ignore-errors (etaf-unmount rt)))
           (ignore-errors (kill-buffer buf)))
         (when (and fr (frame-live-p fr) (not parked))
@@ -768,8 +779,8 @@ that Component to every drag-resize and preset switch automatically."
         (face-remap-set-base 'default (list :background (plist-get colors :stage)
                                             :foreground fg))
         (face-remap-set-base 'header-line (list :background bg :foreground fg
-                                                :box nil :inherit nil))
-        (setq-local header-line-format (etaf-pip--header-format entry))))
+                                                :box nil :inherit nil)))
+      (etaf-pip--set-header entry))
     t))
 
 (provide 'etaf-media-pip)

@@ -18,6 +18,7 @@
 (require 'subr-x)
 (require 'url-parse)
 (require 'etaf)
+(require 'etaf-data)
 
 (defun etaf-youtube--package-root ()
   "Return the root directory of the `etaf-youtube' package.

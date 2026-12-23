@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "load_path": [
+    ".",
+    "tests",
+    "../etaf",
+    "../ebox",
+    "../ecss",
+    "../../../../emacs-gfx/packages/egfx"
+  ],
+  "support": []
+}

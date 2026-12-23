@@ -13,6 +13,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-db)
 
 (defcustom etaf-term-db-file
@@ -43,28 +44,28 @@ Set to nil to keep history in memory only."
 (defvar etaf-term--store-seq 0)
 
 (defun etaf-term--store-tables ()
-  "Return plist of `etaf-sqlite-table' descriptors for `etaf-term'."
+  "Return plist of `etaf-db-table' descriptors for `etaf-term'."
   (list
    :commands
-   (etaf-sqlite-table
+   (etaf-db-table
     'term-commands
-    (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-          (etaf-sqlite-column :session_id "session_id" :type 'text)
-          (etaf-sqlite-column :project_dir "project_dir" :type 'text :nullable t)
-          (etaf-sqlite-column :cwd "cwd" :type 'text)
-          (etaf-sqlite-column :host "host" :type 'text)
-          (etaf-sqlite-column :command "command" :type 'text)
-          (etaf-sqlite-column :exit_code "exit_code" :type 'integer :nullable t)
-          (etaf-sqlite-column :started_at "started_at" :type 'integer)
-          (etaf-sqlite-column :duration_ms "duration_ms" :type 'integer :nullable t)
-          (etaf-sqlite-column :line_count "line_count" :type 'integer)
-          (etaf-sqlite-column :pinned "pinned" :type 'integer))
+    (list (etaf-db-column :id "id" :type 'text :primary t)
+          (etaf-db-column :session_id "session_id" :type 'text)
+          (etaf-db-column :project_dir "project_dir" :type 'text :nullable t)
+          (etaf-db-column :cwd "cwd" :type 'text)
+          (etaf-db-column :host "host" :type 'text)
+          (etaf-db-column :command "command" :type 'text)
+          (etaf-db-column :exit_code "exit_code" :type 'integer :nullable t)
+          (etaf-db-column :started_at "started_at" :type 'integer)
+          (etaf-db-column :duration_ms "duration_ms" :type 'integer :nullable t)
+          (etaf-db-column :line_count "line_count" :type 'integer)
+          (etaf-db-column :pinned "pinned" :type 'integer))
     :id)
    :outputs
-   (etaf-sqlite-table
+   (etaf-db-table
     'term-command-outputs
-    (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-          (etaf-sqlite-column :plain_text "plain_text" :type 'text))
+    (list (etaf-db-column :id "id" :type 'text :primary t)
+          (etaf-db-column :plain_text "plain_text" :type 'text))
     :id)))
 
 (defun etaf-term--store-ensure ()
@@ -79,14 +80,14 @@ Set to nil to keep history in memory only."
         (let* ((dir (file-name-directory etaf-term-db-file))
                (tables (etaf-term--store-tables)))
           (when dir (make-directory dir t))
-          (let ((cmd-db (etaf-sqlite-initialize
-                         (etaf-sqlite-database etaf-term-db-file (plist-get tables :commands))))
-                (out-db (etaf-sqlite-initialize
-                         (etaf-sqlite-database etaf-term-db-file (plist-get tables :outputs)))))
-            (setq etaf-term--store-cmd-source (etaf-sqlite-source cmd-db)
-                  etaf-term--store-out-source (etaf-sqlite-source out-db))))
-      (etaf-sqlite-unavailable nil)
-      (etaf-sqlite-error nil))))
+          (let ((cmd-db (etaf-db-initialize
+                         (etaf-db-database etaf-term-db-file (plist-get tables :commands))))
+                (out-db (etaf-db-initialize
+                         (etaf-db-database etaf-term-db-file (plist-get tables :outputs)))))
+            (setq etaf-term--store-cmd-source (etaf-db-source cmd-db)
+                  etaf-term--store-out-source (etaf-db-source out-db))))
+      (etaf-db-unavailable nil)
+      (etaf-db-error nil))))
 
 (defun etaf-term--store-ignored-p (command)
   "Return non-nil when COMMAND matches `etaf-term-history-ignore-patterns'."

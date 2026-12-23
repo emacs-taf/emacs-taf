@@ -16,6 +16,7 @@
 (require 'json)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-media)
 (require 'etaf-video-player-subtitle)
 

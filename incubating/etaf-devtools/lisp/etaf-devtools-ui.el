@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-devtools-core)
 (require 'etaf-devtools-overlay)
 (require 'etaf-devtools-target)

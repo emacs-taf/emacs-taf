@@ -13,6 +13,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-anim)
 (require 'etaf-balatro-engine)
 
 (defcustom etaf-balatro-default-speed 1.0

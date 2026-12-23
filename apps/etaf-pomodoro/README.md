@@ -46,7 +46,7 @@ git clone https://github.com/emacs-taf/etaf-pomodoro.git
 ```
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui" "etaf-shell"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (add-to-list 'load-path "/path/to/etaf-pomodoro")
 (require 'etaf-pomodoro)

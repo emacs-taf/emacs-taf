@@ -134,8 +134,14 @@ SHARED_FLAGS := -shared
 THREAD_LIBS := -pthread
 endif
 
-.PHONY: all clean info
+.PHONY: all clean info vendor
 all: $(MODULE)
+
+vendor:
+	$(PYTHON) fetch-vendor.py
+
+vendor/pele/pele.global.js vendor/mathjax/mathjax-tex-svg.global.js $(addprefix vendor/quickjs/,$(addsuffix .c,$(CORE))): vendor-lock.json fetch-vendor.py
+	$(PYTHON) fetch-vendor.py
 
 build:
 	mkdir -p build
@@ -143,7 +149,7 @@ build:
 build/bundles.h build/bundles.c: vendor/pele/pele.global.js vendor/mathjax/mathjax-tex-svg.global.js bridge.js embed.py | build
 	$(PYTHON) embed.py build/bundles.h build/bundles.c vendor/pele/pele.global.js vendor/mathjax/mathjax-tex-svg.global.js bridge.js
 
-build/%.o: vendor/quickjs/%.c $(wildcard vendor/quickjs/*.h) | build
+build/%.o: vendor/quickjs/%.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 build/bundles.o: build/bundles.c build/bundles.h | build

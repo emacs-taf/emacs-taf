@@ -14,6 +14,12 @@
 (require 'ebox)
 (require 'etaf-retained-resize)
 (declare-function taf-benchmark-register "performance-driver" (id &rest properties))
+(declare-function etaf-data-memory-source "etaf-data" (items &rest plist))
+(declare-function etaf-data-controller "etaf-data" (source &rest plist))
+(declare-function etaf-data-items "etaf-data" (controller))
+(declare-function etaf-data-mutate "etaf-data" (controller operation &rest args))
+(declare-function etaf-data-stop "etaf-data" (controller))
+(declare-function etaf-animation-example-open "etaf-animation-example" ())
 
 (defun etaf-resize-benchmark--view (width height)
   "Build the same native scene with dynamic WIDTH and HEIGHT."
@@ -642,6 +648,7 @@ plain buffer."
 
 (defun etaf-gate-benchmark--data-fixture (rows)
   "Mount a ROWS Data-backed list and insert one item per sample."
+  (require 'etaf-data)
   (let* ((source (etaf-data-memory-source (number-sequence 1 rows)))
          (controller (etaf-data-controller source :page-size 1000000 :auto-load t))
          (mounted (etaf-gate-benchmark--mount
@@ -789,6 +796,7 @@ plain buffer."
   "Type in the theatre with its clock running or PAUSED.
 SUSTAINED omits inter-key waits and checks visible animation continuity.
 The shared driver owns timing, redisplay and diagnostics."
+  (require 'etaf-animation-example)
   (let* ((buffer (etaf-animation-example-open))
          (runtime (etaf-runtime-for-buffer buffer))
          (last-change (float-time)) (longest-gap 0.0) (changes 0)

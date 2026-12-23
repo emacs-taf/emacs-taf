@@ -74,6 +74,44 @@
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
           (etaf-unmount runtime))))))
 
+(ert-deftest etaf-ui-edge-tabs-navigate-as-a-horizontal-focus-group ()
+  "Edge tabs act as one Tab stop entered at the active tab; arrows move inside."
+  (with-temp-buffer
+    (let ((active (etaf-ref 'notes))
+          (after-pressed nil))
+      (unwind-protect
+          (progn
+            (etaf-mount
+             (current-buffer)
+             (etaf-view
+              (column :width '(ch 60)
+                (etaf-edge-tabs
+                 :items '((:key notes :label "notes.md")
+                          (:key todo :label "todo.md")
+                          (:key log :label "log.md"))
+                 :active (etaf-value active)
+                 :on-change (lambda (key) (etaf-set-value active key))
+                 (expr (etaf-node 'text nil (list "正文"))))
+                (etaf-button :ref 'after :label "After"
+                             :on-press (lambda () (setq after-pressed t)))))
+             '(:viewport-width 700 :viewport-height 100))
+            (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
+              (etaf-focus runtime)
+              (let ((first (etaf-focused-host-ref runtime)))
+                (should (equal "notes.md"
+                               (plist-get (etaf-runtime-host-props-for runtime first)
+                                          :aria-label)))
+                (etaf-direction 'right runtime)
+                (etaf-activate runtime)
+                (should (eq (etaf-value active) 'todo))
+                ;; Tab leaves the tablist in one step to the following control.
+                (etaf-focus-next runtime)
+                (should (eq (etaf-focused-host-ref runtime) 'after))
+                (etaf-activate runtime)
+                (should after-pressed))))
+        (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
+          (etaf-unmount runtime))))))
+
 (ert-deftest etaf-ui-underline-field-shows-placeholder-until-it-has-a-value ()
   "An empty field paints its placeholder; a filled one paints the value."
   (with-temp-buffer

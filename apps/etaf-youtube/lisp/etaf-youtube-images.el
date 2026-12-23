@@ -22,6 +22,7 @@
 (require 'json)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 
 (defcustom etaf-youtube-images-directory
   (locate-user-emacs-file "etaf-youtube/thumbnails/")

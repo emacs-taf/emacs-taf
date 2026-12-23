@@ -1,9 +1,9 @@
 # ETAF — Emacs 文本应用框架（核心仓）
 
-[English](README.md) · [在线文档](https://etaf.top/zh-cn/) · [Monorepo 主仓](https://github.com/emacs-taf/emacs-taf) · [官方包源](https://etaf.top/packages/)
+[English](README.md) · [在线文档](https://etaf.top/zh-cn/) · [Monorepo 主仓](https://github.com/emacs-taf/emacs-taf) · [官方包源](https://etaf.top/packages/) · [赞助支持](https://etaf.top/zh-cn/sponsor/)
 
 <!-- BEGIN:GENERATED:core-overview-zh -->
-> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 15 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
+> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 18 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
 >
 > 提交代码与 Pull Request 请统一前往 **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**。
 <!-- END:GENERATED:core-overview-zh -->
@@ -41,13 +41,17 @@
 | [`ekp`](packages/ekp) | Knuth–Plass 段落断行引擎，支持可选预编译 C 动态模块 |
 | [`ebox`](packages/ebox) | Box / Flex / Grid 布局、渲染与增量 buffer 发布引擎 |
 | [`etaf`](packages/etaf) | 声明式组件、响应式状态、宿主与应用生命周期 |
-| [`etaf-media`](packages/etaf-media) | 原生视频播放引擎（`etaf-video`、libmpv 硬件 GPU 层、ffmpeg 与音频伴随） |
-| [`etaf-ui`](packages/etaf-ui) | 通用 UI 组件库：按钮、表单、面板、表格、导航与窗口壳 |
-| [`etaf-doc`](packages/etaf-doc) | 共享文档基础设施（Markdown、QuickJS Mermaid/MathJax、LRU/二维码缓存、工作区资产、节点协议与书刊组件） |
-| [`etaf-gamekit`](packages/etaf-gamekit) | 游戏定义、多实例与 Godot / OpenSpiel 桥接 |
-| [`etaf-posframe`](packages/etaf-posframe) | 任意 ETAF View 的浮动子 frame 面板宿主 |
-| [`etaf-ext`](packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 |
+| [`etaf-anim`](packages/etaf-anim) | 响应式过渡、弹簧、时间轴与 OKLab 混色 |
+| [`etaf-data`](packages/etaf-data) | 响应式数据控制器、异步适配器、Store、子进程与列表缓存 |
 | [`etaf-db`](packages/etaf-db) | ETAF 应用数据存储后端（SQLite） |
+| [`etaf-ui`](packages/etaf-ui) | 通用 UI 组件库：按钮、表单、面板、表格、导航与窗口壳 |
+| [`etaf-shell`](packages/etaf-shell) | 应用外壳、区域导航、命令面板、快速跳转、帮助与实时活动总线 |
+| [`etaf-posframe`](packages/etaf-posframe) | 任意 ETAF View 的浮动子 frame 面板宿主 |
+| [`etaf-media`](packages/etaf-media) | 原生视频播放引擎（`etaf-video`、libmpv 硬件 GPU 层、ffmpeg 与音频伴随） |
+| [`etaf-doc`](packages/etaf-doc) | 共享文档基础设施（Markdown、QuickJS Mermaid/MathJax、LRU/二维码缓存、工作区资产、节点协议与书刊组件） |
+| [`etaf-gpu`](packages/etaf-gpu) | GPU 矢量渲染器后端与共享内联 `egfx` 宿主辅助 |
+| [`etaf-ext`](packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 |
+| [`etaf-gamekit`](packages/etaf-gamekit) | 游戏定义、多实例与 Godot / OpenSpiel 桥接 |
 | [`etaf-install`](packages/etaf-install) | 官方 `package.el` 安装器、环境体检、预编译原生模块与包管理 |
 
 ### 通用扩展
@@ -56,12 +60,6 @@
 | --- | --- |
 | [`etaf-highlight`](packages/etaf-highlight) | 跨 ETAF 视图的持久化高亮与锚定批注 |
 | [`etaf-export`](packages/etaf-export) | 无浏览器矢量 SVG 与 PDF 导出扩展 |
-
-### 文档与参考手册
-
-| 包名 | 说明 |
-| --- | --- |
-| [`etaf-manual`](packages/etaf-manual) | 中英双语 ETAF 参考手册（`M-x etaf-manual-open`）与 `https://etaf.top` 官网源码 |
 <!-- END:GENERATED:core-packages-zh -->
 
 ## 参与贡献

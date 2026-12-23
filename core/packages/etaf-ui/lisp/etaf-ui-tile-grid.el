@@ -8,7 +8,7 @@
 ;; cells.  This component owns layout and activation, not board state or timers.
 
 ;;; Code:
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 
 (defun etaf-ui--tile-projector ()
   "Capture one set of reactive coordinate callbacks for a retained grid."

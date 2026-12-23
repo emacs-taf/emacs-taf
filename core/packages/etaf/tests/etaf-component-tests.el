@@ -697,14 +697,19 @@ builds its per-block repaint on this boundary."
               (should (commandp cmd))
               (call-interactively cmd)))
           (should (eq (car pressed) 'g))
-          ;; 3. Dynamically add and remove :pane; verify live index sync.
+          ;; 3. Dynamically add and remove :pane; verify live pane-hosts index sync.
           (let ((rt (etaf-runtime-for-buffer buf)))
-            (should (null (etaf-active-pane rt)))
+            (should (null (etaf-runtime-sorted-host-refs
+                           rt (etaf-runtime-ext-get rt 'pane-hosts))))
             (etaf-set-value extras-ref t)
-            (should (eq (etaf-pane-focus 'main rt) 'num-1))
-            (should (eq (etaf-active-pane rt) 'main))
+            (let ((hosts (etaf-runtime-sorted-host-refs
+                          rt (etaf-runtime-ext-get rt 'pane-hosts))))
+              (should (= (length hosts) 1))
+              (should (eq (plist-get (plist-get (etaf-runtime-host-props-for rt (car hosts)) :pane) :id)
+                          'main)))
             (etaf-set-value extras-ref nil)
-            (should-error (etaf-pane-focus 'main rt) :type 'etaf-event-error))
+            (should (null (etaf-runtime-sorted-host-refs
+                           rt (etaf-runtime-ext-get rt 'pane-hosts)))))
           ;; 4. Transactional rollback preserves exact prior buffer when a sibling update fails.
           (let ((before (with-current-buffer buf (buffer-string))))
             (should-error

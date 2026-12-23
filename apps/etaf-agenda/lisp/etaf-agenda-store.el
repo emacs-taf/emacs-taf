@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-db)
 
 (defcustom etaf-agenda-database-file
@@ -29,82 +30,82 @@
 
 (defun etaf-agenda--entries-table ()
   "Return the `entries' table metadata."
-  (etaf-sqlite-table
+  (etaf-db-table
    'entries
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :kind "kind" :type 'text)
-         (etaf-sqlite-column :status "status" :type 'text)
-         (etaf-sqlite-column :title "title" :type 'text :nullable t)
-         (etaf-sqlite-column :body "body" :type 'text :nullable t)
-         (etaf-sqlite-column :priority "priority" :type 'integer :nullable t)
-         (etaf-sqlite-column :scheduled "scheduled" :type 'integer :nullable t)
-         (etaf-sqlite-column :at "at" :type 'integer :nullable t)
-         (etaf-sqlite-column :end_at "end_at" :type 'integer :nullable t)
-         (etaf-sqlite-column :deadline "deadline" :type 'integer :nullable t)
-         (etaf-sqlite-column :estimate "estimate" :type 'integer :nullable t)
-         (etaf-sqlite-column :recurrence "recurrence" :type 'text :nullable t)
-         (etaf-sqlite-column :area "area" :type 'text :nullable t)
-         (etaf-sqlite-column :project "project" :type 'text :nullable t)
-         (etaf-sqlite-column :stage "stage" :type 'text :nullable t)
-         (etaf-sqlite-column :milestone "milestone" :type 'integer :nullable t)
-         (etaf-sqlite-column :deleted "deleted" :type 'integer :nullable t)
-         (etaf-sqlite-column :habit_target "habit_target" :type 'integer :nullable t)
-         (etaf-sqlite-column :habit_period "habit_period" :type 'text :nullable t)
-         (etaf-sqlite-column :habit_measure "habit_measure" :type 'text :nullable t)
-         (etaf-sqlite-column :ref "ref" :type 'text :nullable t)
-         (etaf-sqlite-column :container "container" :type 'text :nullable t)
-         (etaf-sqlite-column :tags "tags" :type 'text :nullable t)
-         (etaf-sqlite-column :created "created" :type 'integer :nullable t)
-         (etaf-sqlite-column :updated "updated" :type 'integer :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :kind "kind" :type 'text)
+         (etaf-db-column :status "status" :type 'text)
+         (etaf-db-column :title "title" :type 'text :nullable t)
+         (etaf-db-column :body "body" :type 'text :nullable t)
+         (etaf-db-column :priority "priority" :type 'integer :nullable t)
+         (etaf-db-column :scheduled "scheduled" :type 'integer :nullable t)
+         (etaf-db-column :at "at" :type 'integer :nullable t)
+         (etaf-db-column :end_at "end_at" :type 'integer :nullable t)
+         (etaf-db-column :deadline "deadline" :type 'integer :nullable t)
+         (etaf-db-column :estimate "estimate" :type 'integer :nullable t)
+         (etaf-db-column :recurrence "recurrence" :type 'text :nullable t)
+         (etaf-db-column :area "area" :type 'text :nullable t)
+         (etaf-db-column :project "project" :type 'text :nullable t)
+         (etaf-db-column :stage "stage" :type 'text :nullable t)
+         (etaf-db-column :milestone "milestone" :type 'integer :nullable t)
+         (etaf-db-column :deleted "deleted" :type 'integer :nullable t)
+         (etaf-db-column :habit_target "habit_target" :type 'integer :nullable t)
+         (etaf-db-column :habit_period "habit_period" :type 'text :nullable t)
+         (etaf-db-column :habit_measure "habit_measure" :type 'text :nullable t)
+         (etaf-db-column :ref "ref" :type 'text :nullable t)
+         (etaf-db-column :container "container" :type 'text :nullable t)
+         (etaf-db-column :tags "tags" :type 'text :nullable t)
+         (etaf-db-column :created "created" :type 'integer :nullable t)
+         (etaf-db-column :updated "updated" :type 'integer :nullable t))
    :id))
 
 (defun etaf-agenda--instances-table ()
   "Return the `instances' table metadata."
-  (etaf-sqlite-table
+  (etaf-db-table
    'instances
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :entry "entry" :type 'text)
-         (etaf-sqlite-column :day "day" :type 'integer)
-         (etaf-sqlite-column :bucket "bucket" :type 'integer)
-         (etaf-sqlite-column :state "state" :type 'text)
-         (etaf-sqlite-column :value "value" :type 'integer :nullable t)
-         (etaf-sqlite-column :at "at" :type 'integer :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :entry "entry" :type 'text)
+         (etaf-db-column :day "day" :type 'integer)
+         (etaf-db-column :bucket "bucket" :type 'integer)
+         (etaf-db-column :state "state" :type 'text)
+         (etaf-db-column :value "value" :type 'integer :nullable t)
+         (etaf-db-column :at "at" :type 'integer :nullable t))
    :id))
 
 (defun etaf-agenda--logs-table ()
   "Return the `logs' table metadata."
-  (etaf-sqlite-table
+  (etaf-db-table
    'logs
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :entry "entry" :type 'text)
-         (etaf-sqlite-column :day "day" :type 'integer :nullable t)
-         (etaf-sqlite-column :at "at" :type 'integer :nullable t)
-         (etaf-sqlite-column :event "event" :type 'text)
-         (etaf-sqlite-column :note "note" :type 'text :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :entry "entry" :type 'text)
+         (etaf-db-column :day "day" :type 'integer :nullable t)
+         (etaf-db-column :at "at" :type 'integer :nullable t)
+         (etaf-db-column :event "event" :type 'text)
+         (etaf-db-column :note "note" :type 'text :nullable t))
    :id))
 
 (defun etaf-agenda--containers-table ()
   "Return the `containers' table metadata."
-  (etaf-sqlite-table
+  (etaf-db-table
    'containers
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :name "name" :type 'text)
-         (etaf-sqlite-column :kind "kind" :type 'text :nullable t)
-         (etaf-sqlite-column :parent "parent" :type 'text :nullable t)
-         (etaf-sqlite-column :goal "goal" :type 'text :nullable t)
-         (etaf-sqlite-column :start "start" :type 'integer :nullable t)
-         (etaf-sqlite-column :due "due" :type 'integer :nullable t)
-         (etaf-sqlite-column :status "status" :type 'text :nullable t)
-         (etaf-sqlite-column :deleted "deleted" :type 'integer :nullable t)
-         (etaf-sqlite-column :sort "sort" :type 'integer :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :name "name" :type 'text)
+         (etaf-db-column :kind "kind" :type 'text :nullable t)
+         (etaf-db-column :parent "parent" :type 'text :nullable t)
+         (etaf-db-column :goal "goal" :type 'text :nullable t)
+         (etaf-db-column :start "start" :type 'integer :nullable t)
+         (etaf-db-column :due "due" :type 'integer :nullable t)
+         (etaf-db-column :status "status" :type 'text :nullable t)
+         (etaf-db-column :deleted "deleted" :type 'integer :nullable t)
+         (etaf-db-column :sort "sort" :type 'integer :nullable t))
    :id))
 
 (defun etaf-agenda--meta-table ()
   "Return the `meta' table metadata: schema version and workspace settings."
-  (etaf-sqlite-table
+  (etaf-db-table
    'meta
-   (list (etaf-sqlite-column :key "key" :type 'text :primary t)
-         (etaf-sqlite-column :value "value" :type 'text :nullable t))
+   (list (etaf-db-column :key "key" :type 'text :primary t)
+         (etaf-db-column :value "value" :type 'text :nullable t))
    :key))
 
 (defconst etaf-agenda--tables
@@ -205,9 +206,9 @@
 
 (defun etaf-agenda--store-source (file table)
   "Return a Data Source over FILE for TABLE, creating the table if needed."
-  (let ((database (etaf-sqlite-database file (funcall table))))
-    (etaf-sqlite-initialize database)
-    (etaf-sqlite-source database)))
+  (let ((database (etaf-db-database file (funcall table))))
+    (etaf-db-initialize database)
+    (etaf-db-source database)))
 
 (defun etaf-agenda--store-open (&optional file)
   "Open the store at FILE and return it."

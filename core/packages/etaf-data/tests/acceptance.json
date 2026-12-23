@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "load_path": [
+    ".",
+    "tests",
+    "../etaf",
+    "../ebox",
+    "../ecss"
+  ],
+  "support": []
+}

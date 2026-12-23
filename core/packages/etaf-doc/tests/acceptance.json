@@ -4,6 +4,8 @@
     ".",
     "tests",
     "../etaf",
+    "../etaf-anim",
+    "../etaf-data",
     "../etaf-ui",
     "../ebox",
     "../ecss"

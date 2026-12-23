@@ -441,7 +441,7 @@ class PackageReleaseStageTests(unittest.TestCase):
     def test_publisher_refuses_partial_evidence_before_building_or_connecting(self):
         self.report["installations"].pop()
         (self.archive / "installation.json").write_text(json.dumps(self.report))
-        publisher = ROOT / "core/packages/etaf-manual/site/scripts/publish.py"
+        publisher = ROOT / "manual/etaf-manual/site/scripts/publish.py"
         if not publisher.is_file():
             publisher = ROOT / "etaf-manual/site/scripts/publish.py"
         if not publisher.is_file():

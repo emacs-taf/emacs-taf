@@ -44,8 +44,8 @@ WORKFLOW_BADGE_RE = re.compile(
 )
 RETIRED_CORE_CLONE_RE = re.compile(
     r"git\s+clone\s+https://github\.com/emacs-taf/"
-    r"(?:ecss|ekp|ebox|etaf-media|etaf-ui|etaf-doc|etaf-db|etaf-posframe|etaf-ext|etaf-gamekit|"
-    r"etaf-highlight|etaf-export|etaf-install|etaf-manual)(?:\.git)?\b"
+    r"(?:ecss|ekp|ebox|etaf-anim|etaf-data|etaf-gpu|etaf-shell|etaf-media|etaf-ui|etaf-doc|etaf-db|etaf-posframe|etaf-ext|etaf-gamekit|"
+    r"etaf-highlight|etaf-export|etaf-install)(?:\.git)?\b"
 )
 RETIRED_MONO_SCRIPTS_RE = re.compile(
     r"(?<!core/)packages/(?:ecss|ekp|ebox|etaf|etaf-media|etaf-ui|etaf-doc|etaf-db|etaf-posframe|etaf-ext|etaf-gamekit)/scripts/"
@@ -259,7 +259,7 @@ def check_docs(root: Path) -> list[str]:
     errors: list[str] = []
     workflows_dir = root / ".github" / "workflows"
     anchor_cache: dict[Path, set[str]] = {}
-    manuscript = root / "core" / "packages" / "etaf-manual"
+    manuscript = root / "manual" / "etaf-manual"
     generated_book = set()
     book_json = manuscript / "book" / "book.json"
     if book_json.is_file():
@@ -339,7 +339,7 @@ def check_docs(root: Path) -> list[str]:
 
         # 5. Layer-2 elisp code block checks (skip etaf-manual/book/ which check-book.el evaluates,
         # and skip CHANGELOG/architecture design notes)
-        in_book = rel.startswith("core/packages/etaf-manual/book/")
+        in_book = rel.startswith("manual/etaf-manual/book/")
         check_elisp = (
             not in_book
             and (

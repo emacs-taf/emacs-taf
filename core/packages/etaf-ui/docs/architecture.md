@@ -24,14 +24,16 @@ ecss → ebox → etaf → etaf-ui → applications
 
 Components are declared with `etaf-define-component` and registered under their exact public names (`etaf-button`, `etaf-panel`, `etaf-data-grid`, ...).  They compose each other:
 
-| Layer | Examples | Owns |
+| Layer | Modules / Examples | Owns |
 | --- | --- | --- |
-| Primitives | `etaf-ui-cell-line`, `etaf-ui-text-grid`, `etaf-ui-table` | cell geometry, rows, columns, identity keys |
-| Controls | button, checkbox, field, editor, number input, selection | one interactive surface and its keyboard behavior |
-| Composites | data grid, sheet, calendar, tree, tabs, steps | state presentation over primitives |
-| Surfaces | popover, dropdown menu, dialog, drawer, window | modal scope, placement request, dismissal |
-| Window chrome | window shell, window chrome, window controls, resizable panel | presentation of window frames owned by the application |
-| Content | icons, SVG, tile/text grids, GPU canvases & charts (`etaf-ui-egfx.el`) | rendering of content that is not a control (soft-requiring `egfx` for `etaf-canvas` and `etaf-chart`) |
+| Theme & tokens | `etaf-ui-style.el`, `etaf-ui-host-theme.el`, `etaf-ui-dual-theme.el` | semantic color tokens, contrast math, host-adaptive and paired dual themes |
+| Primitives & containers | `etaf-ui-primitives.el`, `etaf-ui-containers.el`, `etaf-ui-cell-line.el`, `etaf-ui-text-grid.el`, `etaf-ui-table.el` | atomic display primitives (`label`, `badge`, `tag`, `divider`, `kbd`, `keycap`, `check-mark`), titled surfaces (`panel`, `card`), cell geometry, rows and identity keys |
+| Controls | `etaf-ui-button.el`, `etaf-ui-selection.el`, `etaf-ui-input.el`, `etaf-ui-field.el`, `etaf-ui-editor.el`, `etaf-ui-edge.el` | buttons and segmented bars, unified toggle (`checkbox`/`switch`), selection/range, fields, editor, rule-embedded panels and tabs |
+| Status & display | `etaf-ui-status.el`, `etaf-ui-data-display.el`, `etaf-ui-workspace-bars.el`, `etaf-ui-reactions.el` | alerts, progress, spinner, skeleton, empty state, metrics, avatars, timelines, workspace log/status bars and reaction chips |
+| Composites | `etaf-ui-data.el`, `etaf-ui-sheet.el`, `etaf-ui-date.el`, `etaf-ui-tree.el`, `etaf-ui-navigation.el`, `etaf-ui-virtual-list.el`, `etaf-ui-qr.el` | data grid, sheet, date picker/calendar, tree/command palette, tabs/accordion/steps, virtual list and QR sign-in overlay |
+| Surfaces | `etaf-ui-surface.el`, `etaf-ui-drop.el` | popover, dropdown/context menu, unified modal dialog/drawer surface, tooltip, toast and drop preview |
+| Window chrome | `etaf-ui-window.el` | window shell, window chrome, window controls, resizable panel and pane resizer |
+| Content & GPU | `etaf-ui-icon.el`, `etaf-ui-svg.el`, `etaf-ui-tile-grid.el`, `etaf-ui-svg-stage.el`, `etaf-ui-egfx.el`, `etaf-ui-chart.el` | icon registry, SVG scenes, tile/sprite stages, `egfx` GPU canvas bridge (`etaf-canvas`) and vector charts (`etaf-chart`) |
 
 State is controlled by the caller through refs and props, or kept in component local refs when it is presentation state.  A composite does not copy a row, selection or controller into a second authoritative store; it reads the ETAF Data Controller, refs or props it was given.
 

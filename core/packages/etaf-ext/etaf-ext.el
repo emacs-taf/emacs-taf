@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.1.5
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-ui "0.3.20") (etaf-posframe "0.3.7"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0") (etaf-posframe "0.3.7"))
 ;; Keywords: extensions, ui, convenience
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -399,6 +399,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
+(require 'etaf-shell)
 (require 'etaf-ext-core)
 (require 'etaf-ext-store)
 (require 'etaf-ext-runtime)

@@ -12,6 +12,7 @@
 ;;; Code:
 (require 'cl-lib)
 (require 'maillist)
+(require 'etaf-shell)
 (declare-function taf-benchmark-register "performance-driver" (id &rest properties))
 
 (defun maillist-benchmarks--threads (count)

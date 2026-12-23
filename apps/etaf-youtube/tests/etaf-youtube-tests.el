@@ -16,6 +16,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-youtube)
 
 (defconst etaf-youtube-tests--fixtures

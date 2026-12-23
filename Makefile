@@ -11,13 +11,14 @@ sync-docs:
 	python3 scripts/sync-generated-docs.py --write
 structure-check:
 	python3 scripts/sync-generated-docs.py --check
-	python3 scripts/check-repository.py --exclude core/packages/ --exclude incubating/ --exclude apps/ --exclude games/
+	python3 scripts/check-repository.py --exclude core/packages/ --exclude incubating/ --exclude manual/ --exclude apps/ --exclude games/
 	@set -e; for pkg in $$(python3 scripts/workspace_layout.py list-paths); do python3 scripts/check-repository.py --root "$$pkg" --skip-api; done
 	python3 scripts/check-api.py --workspace .
 	python3 scripts/check-docs.py
 	python3 scripts/check-elisp-rules.py --workspace .
 	python3 scripts/check-keyboard-a11y.py --workspace . --active-only
 	python3 scripts/refscope.py check-requires
+	python3 scripts/refscope.py check-rings
 setup-hooks:
 	@if [ -d .git ]; then \
 		git config --local core.hooksPath .githooks; \

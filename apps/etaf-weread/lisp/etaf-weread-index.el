@@ -25,6 +25,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-db)
 (require 'etaf-weread-theme)
 
@@ -46,17 +47,17 @@ untouched until `etaf-weread-index-notebook' is called explicitly."
 (defun etaf-weread-index-database ()
   "Return the SQLite database descriptor of the local notes index.
 The descriptor declares the `highlights' table used by the reader's index."
-  (etaf-sqlite-database
+  (etaf-db-database
    etaf-weread-index-file
-   (etaf-sqlite-table
+   (etaf-db-table
     'highlights
-    (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-          (etaf-sqlite-column :book "book" :type 'text)
-          (etaf-sqlite-column :book-title "book_title" :type 'text)
-          (etaf-sqlite-column :chapter "chapter" :type 'text)
-          (etaf-sqlite-column :text "text" :type 'text)
-          (etaf-sqlite-column :thought "thought" :type 'text)
-          (etaf-sqlite-column :created "created" :type 'integer))
+    (list (etaf-db-column :id "id" :type 'text :primary t)
+          (etaf-db-column :book "book" :type 'text)
+          (etaf-db-column :book-title "book_title" :type 'text)
+          (etaf-db-column :chapter "chapter" :type 'text)
+          (etaf-db-column :text "text" :type 'text)
+          (etaf-db-column :thought "thought" :type 'text)
+          (etaf-db-column :created "created" :type 'integer))
     :id)))
 
 (defun etaf-weread--index-controller (app)
@@ -66,9 +67,9 @@ created when missing; the source supplies the primary key as the item
 identity, so no extra callback is needed."
   (or (plist-get app :index-controller)
       (let* ((database (etaf-weread-index-database))
-             (_ (etaf-sqlite-initialize database))
+             (_ (etaf-db-initialize database))
              (controller (etaf-data-controller
-                          (etaf-sqlite-source database)
+                          (etaf-db-source database)
                           :page-size 5000
                           :auto-load nil
                           :name 'etaf-weread-index)))

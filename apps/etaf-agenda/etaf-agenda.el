@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.0
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.26") (etaf-ui "0.3.22") (etaf-db "0.1.6"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-data "0.1.0") (etaf-shell "0.1.0") (etaf-ui "0.3.22") (etaf-db "0.1.6"))
 ;; Keywords: convenience, calendar
 ;; URL: https://github.com/emacs-taf/etaf-agenda
 
@@ -177,7 +177,7 @@
 (require 'etaf-agenda-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf
+(with-eval-after-load 'etaf-shell
   (etaf-app-register 'etaf-agenda
     :title "Agenda"
     :icon "A"

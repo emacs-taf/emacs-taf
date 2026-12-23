@@ -22,6 +22,7 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-rss-theme)
 (require 'etaf-rss-service)
 (require 'etaf-rss-model)

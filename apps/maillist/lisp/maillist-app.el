@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'maillist-theme)
 (require 'maillist-model)

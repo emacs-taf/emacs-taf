@@ -11,7 +11,8 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
+(require 'etaf-ui-button)
 
 (defvar etaf-ui--window-icon-cache (make-hash-table :test #'equal)
   "Cached text-property SVG glyphs used by traffic-light hover labels.")

@@ -14,7 +14,7 @@
 
 ;;; Code:
 (require 'cl-lib)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 (require 'etaf-ui-input)
 (require 'etaf-ui-icon)
 

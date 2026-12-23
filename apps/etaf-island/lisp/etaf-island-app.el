@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-island-theme)
 (require 'etaf-island-sensors)
 (require 'etaf-island-model)

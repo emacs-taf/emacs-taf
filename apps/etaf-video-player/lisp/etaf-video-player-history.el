@@ -47,23 +47,23 @@ Nil uses `etaf-video-player/history.sqlite3' under `user-emacs-directory'."
 
 (defun etaf-video-player--history-table ()
   "Return the `etaf-db' table descriptor for playback positions."
-  (etaf-sqlite-table
+  (etaf-db-table
    'playback_history
-   (list (etaf-sqlite-column :path "path" :type 'text :primary t)
-         (etaf-sqlite-column :position "position" :type 'real)
-         (etaf-sqlite-column :duration "duration" :type 'real :nullable t)
-         (etaf-sqlite-column :updated "updated" :type 'real))
+   (list (etaf-db-column :path "path" :type 'text :primary t)
+         (etaf-db-column :position "position" :type 'real)
+         (etaf-db-column :duration "duration" :type 'real :nullable t)
+         (etaf-db-column :updated "updated" :type 'real))
    :path))
 
 (defun etaf-video-player--bookmarks-table ()
   "Return the `etaf-db' table descriptor for timestamp bookmarks."
-  (etaf-sqlite-table
+  (etaf-db-table
    'bookmarks
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :path "path" :type 'text)
-         (etaf-sqlite-column :position "position" :type 'real)
-         (etaf-sqlite-column :note "note" :type 'text)
-         (etaf-sqlite-column :created "created" :type 'real))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :path "path" :type 'text)
+         (etaf-db-column :position "position" :type 'real)
+         (etaf-db-column :note "note" :type 'text)
+         (etaf-db-column :created "created" :type 'real))
    :id))
 
 (defun etaf-video-player--history-store ()
@@ -80,20 +80,20 @@ Nil uses `etaf-video-player/history.sqlite3' under `user-emacs-directory'."
       (condition-case nil
           (let ((dir (file-name-directory file)))
             (when dir (make-directory dir t))
-            (let* ((hdb (etaf-sqlite-initialize
-                         (etaf-sqlite-database file (etaf-video-player--history-table))))
-                   (bdb (etaf-sqlite-initialize
-                         (etaf-sqlite-database file (etaf-video-player--bookmarks-table))))
+            (let* ((hdb (etaf-db-initialize
+                         (etaf-db-database file (etaf-video-player--history-table))))
+                   (bdb (etaf-db-initialize
+                         (etaf-db-database file (etaf-video-player--bookmarks-table))))
                    (store (list :file file
-                                :history (etaf-sqlite-source hdb)
-                                :bookmarks (etaf-sqlite-source bdb))))
+                                :history (etaf-db-source hdb)
+                                :bookmarks (etaf-db-source bdb))))
               (setq etaf-video-player--history-store store)))
         (error
          (setq etaf-video-player--history-store (list :file file :failed t))
          nil))))))
 
 (defun etaf-video-player--source-load (source query limit)
-  "Load up to LIMIT items matching QUERY from `etaf-sqlite-source' SOURCE."
+  "Load up to LIMIT items matching QUERY from `etaf-db-source' SOURCE."
   (plist-get (funcall (plist-get source :load) query 1 limit) :items))
 
 (defun etaf-video-player-history-record (path position &optional duration)

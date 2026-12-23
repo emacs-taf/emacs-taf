@@ -14,6 +14,7 @@
 
 (require 'cl-lib)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-pomodoro-theme)
 (require 'etaf-pomodoro-session)
 (require 'etaf-pomodoro-views)

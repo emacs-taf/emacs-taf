@@ -228,9 +228,9 @@
 (defun etaf-ui-gpu-demo-open ()
   "Open the interactive pure-Elisp ETAF UI GPU chart, canvas & posframe demo."
   (interactive)
-  (etaf-app-open "*ETAF UI GPU Demo*"
-                 (etaf-view (etaf-ui-gpu-demo-view))
-                 :mode-line t))
+  (let ((buffer (get-buffer-create "*ETAF UI GPU Demo*")))
+    (etaf-mount buffer (etaf-view (etaf-ui-gpu-demo-view)))
+    (pop-to-buffer buffer)))
 
 (provide 'etaf-ui-gpu-demo)
 ;;; etaf-ui-gpu-demo.el ends here

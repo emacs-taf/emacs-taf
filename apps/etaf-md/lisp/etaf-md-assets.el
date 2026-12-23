@@ -14,6 +14,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-doc)
 
 (declare-function etaf-md--open-url "etaf-md-model" (session url))

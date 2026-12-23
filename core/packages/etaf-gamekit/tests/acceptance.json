@@ -6,7 +6,10 @@
     "../ebox",
     "../../../../emacs-gfx/packages/egfx",
     "../etaf",
-    "../etaf-ui"
+    "../etaf-anim",
+    "../etaf-data",
+    "../etaf-ui",
+    "../etaf-shell"
   ],
   "support": []
 }

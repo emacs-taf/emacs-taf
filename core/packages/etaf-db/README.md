@@ -4,29 +4,29 @@
 
 `etaf-db` provides database backends for the ETAF framework. SQLite is the only
 currently implemented backend. It adapts Emacs' built-in SQLite support to
-`etaf-data-source`; ETAF core continues to own Data Controllers and reactive state.
+`etaf-data-source`; `etaf-data` owns Data Controllers and reactive data state.
 
 ## Installation and use
 
-Requires Emacs 29.1 or later with SQLite support and ETAF 0.3.20 or later.
+Requires Emacs 29.1 or later with SQLite support, `etaf` 0.3.27+, and
+`etaf-data` 0.1.0+.
 For a checkout, add the repository root and ETAF's dependency roots to `load-path`,
 then use `(require 'etaf-db)`. Package archives include the root entry and `lisp/`.
-[`etaf-db.el`](etaf-db.el) documents the supported API. SQLite-specific
-constructors retain the `etaf-sqlite-*` prefix because their schema and storage
-arguments describe that backend.
+[`etaf-db.el`](etaf-db.el) documents the supported API under the `etaf-db-*`
+prefix.
 
 ```elisp
 (require 'etaf-db)
 
-(let* ((table (etaf-sqlite-table
+(let* ((table (etaf-db-table
                'items
-               (list (etaf-sqlite-column :id "id" :type 'integer :primary t)
-                     (etaf-sqlite-column :name "name" :type 'text))
+               (list (etaf-db-column :id "id" :type 'integer :primary t)
+                     (etaf-db-column :name "name" :type 'text))
                :id))
-       (database (etaf-sqlite-database "~/items.sqlite" table)))
-  (etaf-sqlite-initialize database)
+       (database (etaf-db-database "~/items.sqlite" table)))
+  (etaf-db-initialize database)
   (let ((controller (etaf-data-controller
-                     (etaf-sqlite-source database) :auto-load t)))
+                     (etaf-db-source database) :auto-load t)))
     (unwind-protect
         (message "%S" (etaf-value (etaf-data-items controller)))
       (etaf-data-stop controller))))

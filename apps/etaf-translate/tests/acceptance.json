@@ -7,7 +7,10 @@
     "../../core/packages/ecss",
     "../../core/packages/ekp",
     "../../core/packages/etaf",
+    "../../core/packages/etaf-anim",
+    "../../core/packages/etaf-data",
     "../../core/packages/etaf-ui",
+    "../../core/packages/etaf-shell",
     "../../core/packages/etaf-posframe",
     "../../core/packages/etaf-doc",
     "../../core/packages/etaf-ext"

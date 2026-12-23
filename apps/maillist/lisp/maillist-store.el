@@ -24,6 +24,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-db)
 
 (defgroup maillist nil
@@ -111,58 +112,58 @@ a caller holding a store opened over another file must still query that file."
 
 (defun maillist--thread-database ()
   "Return the database descriptor of the thread table."
-  (etaf-sqlite-database
+  (etaf-db-database
    maillist-store-file
-   (etaf-sqlite-table
+   (etaf-db-table
     'threads
-    (list (etaf-sqlite-column :row-key "row_key" :type 'text :primary t)
-          (etaf-sqlite-column :id "id" :type 'text :nullable t)
-          (etaf-sqlite-column :subject "subject" :type 'text :nullable t)
-          (etaf-sqlite-column :date "date" :type 'text :nullable t)
-          (etaf-sqlite-column :count "thread_count" :type 'integer :nullable t)
-          (etaf-sqlite-column :author "author" :type 'text :nullable t)
-          (etaf-sqlite-column :depth "depth" :type 'integer :nullable t)
-          (etaf-sqlite-column :list "list_name" :type 'text :nullable t)
-          (etaf-sqlite-column :participants "participants" :type 'integer :nullable t))
+    (list (etaf-db-column :row-key "row_key" :type 'text :primary t)
+          (etaf-db-column :id "id" :type 'text :nullable t)
+          (etaf-db-column :subject "subject" :type 'text :nullable t)
+          (etaf-db-column :date "date" :type 'text :nullable t)
+          (etaf-db-column :count "thread_count" :type 'integer :nullable t)
+          (etaf-db-column :author "author" :type 'text :nullable t)
+          (etaf-db-column :depth "depth" :type 'integer :nullable t)
+          (etaf-db-column :list "list_name" :type 'text :nullable t)
+          (etaf-db-column :participants "participants" :type 'integer :nullable t))
     :row-key)))
 
 (defun maillist--mark-database ()
   "Return the database descriptor of the mark table.
 A mark is the reader's own state, so it survives every refresh of the archive
 cache and is written only when the reader changes it."
-  (etaf-sqlite-database
+  (etaf-db-database
    maillist-store-file
-   (etaf-sqlite-table
+   (etaf-db-table
     'marks
-    (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-          (etaf-sqlite-column :read "read" :type 'integer :nullable t)
-          (etaf-sqlite-column :starred "starred" :type 'integer :nullable t)
-          (etaf-sqlite-column :read-date "read_date" :type 'text :nullable t)
-          (etaf-sqlite-column :read-count "read_count" :type 'integer :nullable t))
+    (list (etaf-db-column :id "id" :type 'text :primary t)
+          (etaf-db-column :read "read" :type 'integer :nullable t)
+          (etaf-db-column :starred "starred" :type 'integer :nullable t)
+          (etaf-db-column :read-date "read_date" :type 'text :nullable t)
+          (etaf-db-column :read-count "read_count" :type 'integer :nullable t))
     :id)))
 
 (defun maillist--message-database ()
   "Return the database descriptor of the message table."
-  (etaf-sqlite-database
+  (etaf-db-database
    maillist-store-file
-   (etaf-sqlite-table
+   (etaf-db-table
     'messages
-    (list (etaf-sqlite-column :row-key "row_key" :type 'text :primary t)
-          (etaf-sqlite-column :id "id" :type 'text :nullable t)
-          (etaf-sqlite-column :thread "thread" :type 'text :nullable t)
-          (etaf-sqlite-column :author "author" :type 'text :nullable t)
-          (etaf-sqlite-column :email "email" :type 'text :nullable t)
-          (etaf-sqlite-column :date "date" :type 'text :nullable t)
-          (etaf-sqlite-column :parent "parent" :type 'text :nullable t)
-          (etaf-sqlite-column :depth "depth" :type 'integer :nullable t)
-          (etaf-sqlite-column :position "position" :type 'integer :nullable t)
-          (etaf-sqlite-column :text "body" :type 'text :nullable t)
-          (etaf-sqlite-column :subject "subject" :type 'text :nullable t))
+    (list (etaf-db-column :row-key "row_key" :type 'text :primary t)
+          (etaf-db-column :id "id" :type 'text :nullable t)
+          (etaf-db-column :thread "thread" :type 'text :nullable t)
+          (etaf-db-column :author "author" :type 'text :nullable t)
+          (etaf-db-column :email "email" :type 'text :nullable t)
+          (etaf-db-column :date "date" :type 'text :nullable t)
+          (etaf-db-column :parent "parent" :type 'text :nullable t)
+          (etaf-db-column :depth "depth" :type 'integer :nullable t)
+          (etaf-db-column :position "position" :type 'integer :nullable t)
+          (etaf-db-column :text "body" :type 'text :nullable t)
+          (etaf-db-column :subject "subject" :type 'text :nullable t))
     :row-key)))
 
 (defun maillist--controller (database name)
   "Return a Data Controller over DATABASE named NAME."
-  (etaf-data-controller (etaf-sqlite-source database)
+  (etaf-data-controller (etaf-db-source database)
                         :page-size 2000
                         :auto-load nil
                         :name name))
@@ -175,7 +176,7 @@ cache and is written only when the reader changes it."
 (defun maillist--migrate-v3-tables (connection)
   "Upgrade valid v0.3.0 `threads' and `messages' tables in place on CONNECTION.
 Only well-formed legacy tables are migrated; broken or incompatible schemas
-are left untouched so `etaf-sqlite-initialize' triggers a clean backup and
+are left untouched so `etaf-db-initialize' triggers a clean backup and
 rebuild."
   (let ((tcols (maillist--table-columns connection "threads"))
         (mcols (maillist--table-columns connection "messages")))
@@ -281,9 +282,9 @@ rebuild."
   (let* ((threads (maillist--thread-database))
          (messages (maillist--message-database))
          (marks (maillist--mark-database)))
-    (etaf-sqlite-initialize threads)
-    (etaf-sqlite-initialize messages)
-    (etaf-sqlite-initialize marks)
+    (etaf-db-initialize threads)
+    (etaf-db-initialize messages)
+    (etaf-db-initialize marks)
     (maillist--ensure-indexes)
     (maillist--store-create
      :file maillist-store-file
@@ -328,7 +329,7 @@ one."
           (make-directory directory t))
         (maillist--prepare-file)
         (maillist--open-tables nil))
-    (etaf-sqlite-schema-error (maillist--reopen))
+    (etaf-db-schema-error (maillist--reopen))
     (error (when (maillist--unreadable-file-p error)
              (maillist--reopen)))))
 

@@ -23,6 +23,8 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-anim)
+(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-ncm-theme)
 (require 'etaf-ncm-service)
@@ -32,6 +34,7 @@
 (require 'etaf-ncm-views)
 
 (declare-function etaf-ncm-doctor "etaf-ncm" ())
+(declare-function etaf-gpu-info "etaf-gpu" (&optional buffer-or-name))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Buffer state and wheel bindings

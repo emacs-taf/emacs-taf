@@ -16,6 +16,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-db)
 (require 'zettel-theme)
 (require 'zettel-parse)
@@ -31,19 +32,19 @@
   :group 'zettel)
 
 (defconst zettel--table-columns
-  (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-        (etaf-sqlite-column :relpath "relpath" :type 'text)
-        (etaf-sqlite-column :mtime "mtime" :type 'integer :nullable t)
-        (etaf-sqlite-column :size "size" :type 'integer :nullable t)
-        (etaf-sqlite-column :title "title" :type 'text :nullable t)
-        (etaf-sqlite-column :source "source" :type 'text :nullable t)
-        (etaf-sqlite-column :tags "tags" :type 'text :nullable t)
-        (etaf-sqlite-column :links "links" :type 'text :nullable t)
-        (etaf-sqlite-column :excerpt "excerpt" :type 'text :nullable t)
-        (etaf-sqlite-column :pinned "pinned" :type 'integer :nullable t)
-        (etaf-sqlite-column :archived "archived" :type 'integer :nullable t)
-        (etaf-sqlite-column :created "created" :type 'text :nullable t)
-        (etaf-sqlite-column :updated "updated" :type 'text :nullable t))
+  (list (etaf-db-column :id "id" :type 'text :primary t)
+        (etaf-db-column :relpath "relpath" :type 'text)
+        (etaf-db-column :mtime "mtime" :type 'integer :nullable t)
+        (etaf-db-column :size "size" :type 'integer :nullable t)
+        (etaf-db-column :title "title" :type 'text :nullable t)
+        (etaf-db-column :source "source" :type 'text :nullable t)
+        (etaf-db-column :tags "tags" :type 'text :nullable t)
+        (etaf-db-column :links "links" :type 'text :nullable t)
+        (etaf-db-column :excerpt "excerpt" :type 'text :nullable t)
+        (etaf-db-column :pinned "pinned" :type 'integer :nullable t)
+        (etaf-db-column :archived "archived" :type 'integer :nullable t)
+        (etaf-db-column :created "created" :type 'text :nullable t)
+        (etaf-db-column :updated "updated" :type 'text :nullable t))
   "Typed `etaf-db' columns of the rebuildable card index.")
 
 (defun zettel--now-string (&optional time)
@@ -58,9 +59,9 @@
 
 (defun zettel--database (db-file)
   "Construct the `etaf-db' database descriptor for DB-FILE."
-  (etaf-sqlite-database
+  (etaf-db-database
    db-file
-   (etaf-sqlite-table 'cards zettel--table-columns :id)))
+   (etaf-db-table 'cards zettel--table-columns :id)))
 
 (defun zettel--backup-incompatible-db (db-file)
   "Rename incompatible DB-FILE (plus `-wal' / `-shm') to `.rebuild-<timestamp>'."
@@ -79,12 +80,12 @@
   (let ((backup nil)
         (db (zettel--database db-file)))
     (condition-case nil
-        (etaf-sqlite-initialize db)
-      (etaf-sqlite-schema-error
+        (etaf-db-initialize db)
+      (etaf-db-schema-error
        (setq backup (zettel--backup-incompatible-db db-file))
        (setq db (zettel--database db-file))
-       (etaf-sqlite-initialize db)))
-    (cons (etaf-sqlite-source db) backup)))
+       (etaf-db-initialize db)))
+    (cons (etaf-db-source db) backup)))
 
 (defun zettel--disk-card-files (root)
   "Return sorted list of relative `.md' card filenames directly inside ROOT."

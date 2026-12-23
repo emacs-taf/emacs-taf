@@ -184,8 +184,7 @@ and restores the previous header line on close or unmount."
   (let ((mounted-p nil)
         (overlay-active-p nil)
         (frame-handle nil)
-        (saved-header-p nil)
-        (saved-header nil))
+        (header-active-p nil))
     (letrec
         ((teardown-targets
           (lambda ()
@@ -200,11 +199,12 @@ and restores the previous header line on close or unmount."
                 (setq frame-handle nil)
                 (when (functionp close-fn)
                   (ignore-errors (funcall close-fn)))))
-            (when saved-header-p
-              (setq saved-header-p nil)
-              (when (buffer-live-p owner-buffer)
-                (with-current-buffer owner-buffer
-                  (setq-local header-line-format saved-header))))))
+            (when header-active-p
+              (setq header-active-p nil)
+              (when-let* ((rt (and (buffer-live-p owner-buffer)
+                                   (etaf-runtime-for-buffer owner-buffer)))
+                          ((etaf-runtime-mounted-p rt)))
+                (ignore-errors (etaf-runtime-clear-header-line rt overlay-key))))))
          (sync-portal
           (lambda ()
             (when mounted-p
@@ -218,13 +218,12 @@ and restores the previous header line on close or unmount."
                     ('header-line
                      (when (or overlay-active-p frame-handle)
                        (funcall teardown-targets))
-                     (when (buffer-live-p owner-buffer)
-                       (with-current-buffer owner-buffer
-                         (unless saved-header-p
-                           (setq saved-header header-line-format
-                                 saved-header-p t))
-                         (setq-local header-line-format
-                                     (plist-get spec :header-value)))))
+                     (when-let* ((rt (and (buffer-live-p owner-buffer)
+                                          (etaf-runtime-for-buffer owner-buffer)))
+                                 ((etaf-runtime-mounted-p rt)))
+                       (etaf-runtime-set-header-line
+                        rt overlay-key 50 (plist-get spec :header-value))
+                       (setq header-active-p t)))
                     (_
                      (let* ((host-fn (and (not (eq tgt 'in-buffer))
                                           (not noninteractive)
@@ -234,7 +233,7 @@ and restores the previous header line on close or unmount."
                                       (get-buffer-window owner-buffer t))))
                        (if (and host-fn (window-live-p win))
                            (progn
-                             (when (or overlay-active-p saved-header-p)
+                             (when (or overlay-active-p header-active-p)
                                (funcall teardown-targets))
                              (setf (etaf-value portal-children) kids)
                              (when (plist-get spec :theme)
@@ -276,7 +275,7 @@ and restores the previous header line on close or unmount."
                                        (plist-get spec :height)))
                                      (setq overlay-active-p t))))))
                          ;; Default / fallback: mount in owning Runtime root overlay.
-                         (when (or frame-handle saved-header-p)
+                         (when (or frame-handle header-active-p)
                            (funcall teardown-targets))
                          (when-let* ((rt (and (buffer-live-p owner-buffer)
                                               (etaf-runtime-for-buffer owner-buffer)))

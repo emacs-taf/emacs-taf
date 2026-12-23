@@ -93,7 +93,7 @@ there).
 
 `etaf-weread-index.el` owns one SQLite table (`highlights`) described by
 `etaf-weread-index-database` and served by an `etaf-data-controller` over
-`etaf-sqlite-source`. Storing a book's highlights issues one `upsert` per row,
+`etaf-db-source`. Storing a book's highlights issues one `upsert` per row,
 which inserts new rows and updates changed thoughts in place; the notebook walk
 never duplicates a row. The model owns the orchestration (which book to fetch
 next, how the rows appear in the list) and the index module owns the storage,

@@ -16,6 +16,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'zettel-theme)
 (require 'zettel-parse)
@@ -25,8 +26,6 @@
 (require 'zettel-keys)
 (require 'zettel-views-cards)
 (require 'zettel-views)
-
-(declare-function etaf-help "etaf" (&optional runtime))
 
 (defcustom zettel-buffer-name "*Zettel*"
   "Buffer name of the mounted `zettel' workspace."

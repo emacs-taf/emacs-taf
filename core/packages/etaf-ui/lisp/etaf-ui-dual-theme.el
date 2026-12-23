@@ -6,9 +6,9 @@
 ;;
 ;; Unified two-axis Light/Dark dual-theme architecture for ETAF applications:
 ;;   1. Theme Family (`etaf-ui-theme-family'): paired `(:light ... :dark ...)'
-;;      design systems (18 curated built-in families covering general UI,
-;;      editorial reading, and brand palettes, `native' Emacs face sampling,
-;;      plus user-defined families in `etaf-ui-custom-themes').
+;;      design systems (14 curated built-in families covering general UI and
+;;      editorial reading palettes, `native' Emacs face sampling, plus
+;;      app-registered and user-defined families in `etaf-ui-custom-themes').
 ;;   2. Appearance (`etaf-ui-theme-appearance'): `auto' (match host surface or
 ;;      Emacs frame light/dark background), `light', or `dark'.
 ;;   3. Automatic Per-App Theme Provisioning (`etaf-ui-define-app-theme',
@@ -443,93 +443,6 @@
              :info "#6FB4E8" :info-soft "#172B3C"
              :violet "#B392F0" :violet-soft "#261F3A"))
 
-    (bili
-     :label "Bilibili Rose (Day / Night)"
-     :light-label "Rose Day"
-     :dark-label "Rose Night"
-     :light (:bg "#F1F3F7" :fg "#181C24"
-             :sidebar "#E6E9F0" :surface-1 "#FFFFFF" :surface-2 "#F7F8FB" :surface-3 "#E9ECF2"
-             :sunken "#E6E9F0" :track "#E9ECF2"
-             :ink-2 "#4A5262" :ink-3 "#5F687A"
-             :border "#D8DEE8" :border-subtle "#E3E8F0" :border-strong "#C0C8D6"
-             :select "#FCE8F0" :hover "#E8ECF3"
-             :accent "#B52B5C" :accent-fg "#FFFFFF" :accent-soft "#FCE8F0"
-             :ok "#1D7548" :ok-soft "#DFF2E7"
-             :warn "#945E06" :warn-soft "#FAF0DA"
-             :danger "#BA2630" :danger-soft "#FCE6E8"
-             :info "#1B649B" :info-soft "#E0EEF8"
-             :violet "#6B3EC4" :violet-soft "#EDE5FC")
-     :dark  (:bg "#0B0E14" :fg "#ECF0F6"
-             :sidebar "#080A0F" :surface-1 "#131720" :surface-2 "#191E29" :surface-3 "#212836"
-             :sunken "#080A0F" :track "#212836"
-             :ink-2 "#A4AEBF" :ink-3 "#828D9F"
-             :border "#242C3B" :border-subtle "#1B212D" :border-strong "#364156"
-             :select "#2B1B27" :hover "#161B26"
-             :accent "#FB7299" :accent-fg "#1A080E" :accent-soft "#341C28"
-             :ok "#4FB477" :ok-soft "#162E22"
-             :warn "#E8B45C" :warn-soft "#332818"
-             :danger "#FF7A7A" :danger-soft "#381C20"
-             :info "#6FB4E8" :info-soft "#182B3C"
-             :violet "#B695F8" :violet-soft "#27203D"))
-
-    (ncm
-     :label "NetEase Crimson (Day / Night)"
-     :light-label "Crimson Day"
-     :dark-label "Crimson Night"
-     :light (:bg "#FFFFFF" :fg "#1B1F24"
-             :sidebar "#F3F4F7" :surface-1 "#F6F7F9" :surface-2 "#EFF1F4" :surface-3 "#E4E7EB"
-             :sunken "#F3F4F7" :track "#E4E7EB"
-             :ink-2 "#4E5560" :ink-3 "#666E7A"
-             :border "#DCE0E6" :border-subtle "#E7EAEE" :border-strong "#C5CBD4"
-             :select "#FBE9EA" :hover "#F1F3F6"
-             :accent "#C81E24" :accent-fg "#FFFFFF" :accent-soft "#FBE9EA"
-             :ok "#1F7848" :ok-soft "#E0F3E8"
-             :warn "#9E6408" :warn-soft "#FBF0DA"
-             :danger "#C0292B" :danger-soft "#FCE7E7"
-             :info "#1B68A1" :info-soft "#E1EFFA"
-             :violet "#7042C9" :violet-soft "#EEE6FC")
-     :dark  (:bg "#121315" :fg "#E9ECF1"
-             :sidebar "#0D0E10" :surface-1 "#202225" :surface-2 "#25272B" :surface-3 "#2B2E33"
-             :sunken "#0D0E10" :track "#2B2E33"
-             :ink-2 "#A4ABB6" :ink-3 "#858C97"
-             :border "#2F3238" :border-subtle "#24272C" :border-strong "#434850"
-             :select "#2E1C1F" :hover "#1E2024"
-             :accent "#EC4141" :accent-fg "#0F0607" :accent-soft "#2A1619"
-             :ok "#4FB477" :ok-soft "#1A3325"
-             :warn "#E8B45C" :warn-soft "#362C1B"
-             :danger "#FF7A7A" :danger-soft "#3B2023"
-             :info "#6FB4E8" :info-soft "#1C2E3D"
-             :violet "#B594F6" :violet-soft "#2B233D"))
-
-    (youtube
-     :label "YouTube Cinema (Studio / Theater)"
-     :light-label "Studio"
-     :dark-label "Theater"
-     :light (:bg "#F2F3F7" :fg "#11141B"
-             :sidebar "#E8EBF1" :surface-1 "#FFFFFF" :surface-2 "#F7F8FB" :surface-3 "#E8EBF1"
-             :sunken "#E8EBF1" :track "#E8EBF1"
-             :ink-2 "#49505E" :ink-3 "#5F6777"
-             :border "#D8DCE5" :border-subtle "#E3E6EE" :border-strong "#BFC6D4"
-             :select "#FDEAEB" :hover "#E9ECF2"
-             :accent "#C81B16" :accent-fg "#FFFFFF" :accent-soft "#FDEAEB"
-             :ok "#1D7548" :ok-soft "#DFF2E7"
-             :warn "#945D06" :warn-soft "#FAF0DA"
-             :danger "#C22026" :danger-soft "#FCE7E8"
-             :info "#0969DA" :info-soft "#DDF4FF"
-             :violet "#6B3EC4" :violet-soft "#EDE5FC")
-     :dark  (:bg "#0B0C0F" :fg "#ECEFF4"
-             :sidebar "#08090B" :surface-1 "#12141A" :surface-2 "#181B23" :surface-3 "#222632"
-             :sunken "#08090B" :track "#222632"
-             :ink-2 "#A3ABB8" :ink-3 "#828B9A"
-             :border "#232834" :border-subtle "#1A1E27" :border-strong "#363D4E"
-             :select "#2D181C" :hover "#161922"
-             :accent "#FF5C5C" :accent-fg "#180606" :accent-soft "#31161A"
-             :ok "#4CC38A" :ok-soft "#162F24"
-             :warn "#F0A43C" :warn-soft "#332718"
-             :danger "#FF6B72" :danger-soft "#381B1E"
-             :info "#58A6FF" :info-soft "#162A42"
-             :violet "#B494F8" :violet-soft "#27203C"))
-
     (cinema
      :label "Cinema Obsidian (Alabaster / Obsidian)"
      :light-label "Alabaster"
@@ -559,36 +472,7 @@
              :danger "#FF6B72" :danger-soft "#3A1C20"
              :info "#5CC2E8" :info-soft "#172E3B"
              :violet "#B295FA" :violet-soft "#27213E"
-             :stage "#08090C"))
-
-    (telegram
-     :label "Telegram Sky (Day / Night)"
-     :light-label "Sky Day"
-     :dark-label "Sky Night"
-     :light (:bg "#ffffff" :fg "#111827"
-             :sidebar "#eff2f6" :surface-1 "#f3f5f8" :surface-2 "#e9eef4" :surface-3 "#dde4ed"
-             :sunken "#e9eef4" :track "#dde4ed"
-             :ink-2 "#4b5563" :ink-3 "#646e7d"
-             :border "#e3e8ee" :border-subtle "#eef2f6" :border-strong "#c7d0dc"
-             :select "#d9ecfb" :hover "#edf1f6"
-             :accent "#196fb3" :accent-fg "#ffffff" :accent-soft "#dbeafe"
-             :ok "#167c42" :ok-soft "#dcfce7"
-             :warn "#9c6008" :warn-soft "#fef3c7"
-             :danger "#c8232c" :danger-soft "#fee2e2"
-             :info "#196fb3" :info-soft "#dbeafe"
-             :violet "#6d41c7" :violet-soft "#ede9fe")
-     :dark  (:bg "#191a1c" :fg "#e9eef4"
-             :sidebar "#141517" :surface-1 "#202225" :surface-2 "#26292e" :surface-3 "#2f3339"
-             :sunken "#17181a" :track "#2f3339"
-             :ink-2 "#9aa8b8" :ink-3 "#8492a2"
-             :border "#303338" :border-subtle "#26282b" :border-strong "#444950"
-             :select "#2b5278" :hover "#23262a"
-             :accent "#5eacef" :accent-fg "#0b1622" :accent-soft "#2b5278"
-             :ok "#4fbf67" :ok-soft "#193322"
-             :warn "#f0ae46" :warn-soft "#382c19"
-             :danger "#ff7373" :danger-soft "#3b1e20"
-             :info "#5eacef" :info-soft "#1c3146"
-             :violet "#b896f7" :violet-soft "#2b233d")))
+             :stage "#08090C")))
   "Built-in curated Light/Dark dual-theme family specifications.")
 
 (defun etaf-ui-dual-theme--emit-ref (ref value)
@@ -688,13 +572,9 @@ user-defined family symbol registered in `etaf-ui-custom-themes'."
                  (const :tag "Editorial Document (Page / Slate)" document)
                  (const :tag "Bookshop Sand (Ivory / Onyx)" bookshop)
                  (const :tag "Editorial Amber (Day / Night)" amber)
-                 (const :tag "Bilibili Rose (Day / Night)" bili)
-                 (const :tag "NetEase Crimson (Day / Night)" ncm)
-                 (const :tag "YouTube Cinema (Studio / Theater)" youtube)
                  (const :tag "Cinema Obsidian (Alabaster / Obsidian)" cinema)
-                 (const :tag "Telegram Sky (Day / Night)" telegram)
                  (const :tag "Emacs Native Theme" native)
-                 (symbol :tag "Custom theme family symbol"))
+                 (symbol :tag "Registered / custom theme family symbol"))
   :set #'etaf-ui-dual-theme--set-family-custom
   :group 'etaf)
 
@@ -857,13 +737,9 @@ Returns `(FAMILY . APPEARANCE)'."
            (const :tag "Editorial Document (Page / Slate)" document)
            (const :tag "Bookshop Sand (Ivory / Onyx)" bookshop)
            (const :tag "Editorial Amber (Day / Night)" amber)
-           (const :tag "Bilibili Rose (Day / Night)" bili)
-           (const :tag "NetEase Crimson (Day / Night)" ncm)
-           (const :tag "YouTube Cinema (Studio / Theater)" youtube)
            (const :tag "Cinema Obsidian (Alabaster / Obsidian)" cinema)
-           (const :tag "Telegram Sky (Day / Night)" telegram)
            (const :tag "Emacs Native Theme" native)
-           (symbol :tag "Custom theme family symbol")
+           (symbol :tag "Registered / custom theme family symbol")
            (plist :tag "Explicit (:family FAMILY :appearance APPEARANCE)"
                   :options ((:family symbol)
                             (:appearance (choice (const auto)
@@ -928,9 +804,9 @@ PROPS accepts `:default' (initial theme spec, default `inherit'), `:group'
 Set to `inherit' to follow `etaf-ui-theme-family' and
 `etaf-ui-theme-appearance', a paired Light/Dark family symbol (`linear',
 `paper', `github', `catppuccin', `rose-pine', `everforest', `nord',
-`tokyo-night', `gruvbox', `solarized', `bili', `ncm', `youtube', `amber',
-`cinema', `telegram', `document', `bookshop', `native', or a custom family
-in `etaf-ui-custom-themes'), `auto'/`light'/`dark'/`sepia', or a plist
+`tokyo-night', `gruvbox', `solarized', `amber', `cinema', `document',
+`bookshop', `native', or a registered/custom family in
+`etaf-ui-custom-themes'), `auto'/`light'/`dark'/`sepia', or a plist
 `(:family FAMILY :appearance APPEARANCE)'."
                       app title)))
     (when (and derive (not (functionp derive)))
@@ -1311,7 +1187,10 @@ Inside an open ETAF application buffer, detects APP via `etaf-app-id' so
 you can switch either `<app>-theme' (including `inherit') or global
 `etaf-ui-theme-family' and `etaf-ui-theme-appearance'."
   (interactive)
-  (let* ((target-app (or app (and (fboundp 'etaf-app-id) (etaf-app-id))))
+  (let* ((target-app (or app
+                         (and (fboundp 'etaf-app-id) (etaf-app-id))
+                         (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+                           (plist-get (etaf-runtime-meta rt) :app))))
          (fams (etaf-ui-theme-families))
          (choices nil))
     (when target-app

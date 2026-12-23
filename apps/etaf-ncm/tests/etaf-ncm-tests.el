@@ -15,6 +15,8 @@
 (require 'json)
 (require 'cl-lib)
 (require 'etaf)
+(require 'etaf-anim)
+(require 'etaf-shell)
 (require 'etaf-ncm)
 
 ;;; ---------------------------------------------------------------------------

@@ -26,9 +26,7 @@
 
 (defun etaf--runtime-index-host-ids (runtime)
   "Refresh and return RUNTIME's host-id -> segment table."
-  (let ((table (or (etaf-runtime-host-ids runtime)
-                   (setf (etaf-runtime-host-ids runtime)
-                         (make-hash-table :test #'eql)))))
+  (let ((table (etaf--runtime-ext-table runtime 'host-ids #'eql)))
     (clrhash table)
     (cl-labels ((walk (seg)
                   (when seg
@@ -43,7 +41,7 @@
 (defun etaf--runtime-seg-by-id (runtime host-id)
   "Return the live Host segment for integer HOST-ID in RUNTIME, or nil."
   (when (integerp host-id)
-    (let* ((table (etaf-runtime-host-ids runtime))
+    (let* ((table (etaf-runtime-ext-get runtime 'host-ids))
            (seg (and table (gethash host-id table))))
       (unless (and seg (etaf--seg-live seg))
         (setq table (etaf--runtime-index-host-ids runtime)
@@ -105,9 +103,7 @@ RUNTIME defaults to the active or current-buffer Runtime.  Transient surfaces
 and attached presentation companions are excluded; `:text' holds the
 application's authoritative text even when a presentation overrides it."
   (let* ((runtime (etaf-runtime-require-mounted runtime))
-         (table (or (etaf-runtime-host-ids runtime)
-                    (setf (etaf-runtime-host-ids runtime)
-                          (make-hash-table :test #'eql)))))
+         (table (etaf--runtime-ext-table runtime 'host-ids #'eql)))
     (clrhash table)
     (etaf--host-tree-collect (etaf-runtime-root runtime) table)))
 
@@ -386,15 +382,15 @@ that also name Emacs Lisp commands or functions (for example `tabella' or
   "Install META plist on mounted RUNTIME.
 When SILENT is nil and the resolved snapshot changed, run
 `etaf-runtime-meta-change-functions'."
-  (when-let* ((old-scope (etaf-runtime-meta-scope runtime)))
-    (setf (etaf-runtime-meta-scope runtime) nil)
+  (when-let* ((old-scope (etaf-runtime-ext-get runtime 'meta-scope)))
+    (etaf-runtime-ext-rem runtime 'meta-scope)
     (etaf-scope-stop old-scope))
-  (let* ((prev (etaf-runtime-meta-snapshot runtime))
+  (let* ((prev (etaf-runtime-ext-get runtime 'meta-snapshot))
          (initial nil))
     (if (etaf--meta-has-dynamic-p meta)
         (let ((scope (etaf-effect-scope :detached t :name 'etaf-runtime-meta))
               (first-run t))
-          (setf (etaf-runtime-meta-scope runtime) scope)
+          (etaf-runtime-ext-put runtime 'meta-scope scope)
           (etaf-scope-run
            scope
            (lambda ()
@@ -404,16 +400,16 @@ When SILENT is nil and the resolved snapshot changed, run
                   (if first-run
                       (progn
                         (setq first-run nil initial resolved)
-                        (setf (etaf-runtime-meta-snapshot runtime) resolved))
-                    (unless (equal resolved (etaf-runtime-meta-snapshot runtime))
-                      (setf (etaf-runtime-meta-snapshot runtime) resolved)
+                        (etaf-runtime-ext-put runtime 'meta-snapshot resolved))
+                    (unless (equal resolved (etaf-runtime-ext-get runtime 'meta-snapshot))
+                      (etaf-runtime-ext-put runtime 'meta-snapshot resolved)
                       (when (etaf-runtime-mounted-p runtime)
                         (etaf--run-runtime-hooks
                          'etaf-runtime-meta-change-functions
                          runtime (etaf--meta-copy resolved)))))))
               :name 'etaf-runtime-meta))))
       (setq initial (etaf--meta-resolve meta))
-      (setf (etaf-runtime-meta-snapshot runtime) initial))
+      (etaf-runtime-ext-put runtime 'meta-snapshot initial))
     (when (and (not silent) (not (equal initial prev)))
       (etaf--run-runtime-hooks
        'etaf-runtime-meta-change-functions
@@ -425,7 +421,7 @@ When SILENT is nil and the resolved snapshot changed, run
   "Return a detached copy of mounted RUNTIME's metadata plist, or nil.
 RUNTIME defaults to the active or current-buffer Runtime."
   (setq runtime (etaf-runtime-require-mounted runtime))
-  (etaf--meta-copy (etaf-runtime-meta-snapshot runtime)))
+  (etaf--meta-copy (etaf-runtime-ext-get runtime 'meta-snapshot)))
 
 ;;;###autoload
 (defun etaf-runtime-set-meta (runtime meta)
@@ -473,8 +469,12 @@ clearing focus or triggering layout reflow."
                (setq changed t))
            (if existing
                (let ((oseg (cdr existing)))
-                 (setf (etaf--seg-src oseg) view)
-                 (etaf--patch-kids oseg (etaf--flatten view) (etaf--seg-ctx oseg))
+                 (etaf--stop (etaf--seg-effect oseg))
+                 (setf (etaf--seg-effect oseg) nil
+                       (etaf--seg-src oseg) view)
+                 (if (functionp view)
+                     (etaf--root-init oseg)
+                   (etaf--patch-kids oseg (etaf--flatten view) (etaf--seg-ctx oseg)))
                  (etaf--root-dirty runtime)
                  (setq changed t))
              (let* ((source (or (and origin (etaf--runtime-host-seg runtime origin))
@@ -909,8 +909,8 @@ When KEY is non-nil, remove only KEY; otherwise remove all overlays."
   "Release BUCKET from Host SEG when empty."
   (when (etaf--pb-empty-p bucket)
     (setf (etaf--host-presentation (etaf--seg-data seg)) nil)
-    (when (etaf-runtime-presentations runtime)
-      (remhash seg (etaf-runtime-presentations runtime)))))
+    (when-let* ((table (etaf-runtime-ext-get runtime 'presentations)))
+      (remhash seg table))))
 
 (defun etaf--pres-detach-key (runtime seg key)
   "Remove presentations owned by KEY (or all when KEY is nil) on SEG.
@@ -936,14 +936,18 @@ Must run inside `ebox-call-with-batch'.  Return non-nil when anything changed."
   "Return or create the presentation bucket for Host SEG in RUNTIME."
   (let* ((host (etaf--seg-data seg))
          (bucket (etaf--host-presentation host))
-         (table (or (etaf-runtime-presentations runtime)
-                    (setf (etaf-runtime-presentations runtime)
-                          (make-hash-table :test #'eq)))))
+         (table (etaf--runtime-ext-table runtime 'presentations #'eq)))
     (unless bucket
       (setq bucket (etaf--pb-make))
       (setf (etaf--host-presentation host) bucket))
     (puthash seg t table)
     bucket))
+
+(defun etaf--pres-next-seq (runtime)
+  "Increment and return RUNTIME's presentation tie-break sequence."
+  (let ((n (1+ (or (etaf-runtime-ext-get runtime 'pres-seq) 0))))
+    (etaf-runtime-ext-put runtime 'pres-seq n)
+    n))
 
 (defun etaf--pres-apply-1 (runtime seg key spec)
   "Apply presentation SPEC owned by KEY onto Host SEG in RUNTIME.
@@ -997,7 +1001,7 @@ Must run inside `ebox-call-with-batch'.  Return non-nil when changed."
                            changed t))
                  (let ((entry (etaf--pres-make
                                :key key :mode 'decorate :priority priority
-                               :seq (cl-incf (etaf-runtime-pres-seq runtime))
+                               :seq (etaf--pres-next-seq runtime)
                                :face (copy-tree face)
                                :spans (copy-tree spans))))
                    (setf (etaf--pb-decorations bucket)
@@ -1050,7 +1054,7 @@ Must run inside `ebox-call-with-batch'.  Return non-nil when changed."
                  (etaf--pb-remove-structural runtime seg bucket key))
                (let ((entry (etaf--pres-make
                              :key key :mode 'override :priority priority
-                             :seq (cl-incf (etaf-runtime-pres-seq runtime))
+                             :seq (etaf--pres-next-seq runtime)
                              :text-override text :view view)))
                  (setf (etaf--pb-overrides bucket)
                        (etaf--pb-sort (cons entry (etaf--pb-overrides bucket)) t))
@@ -1094,7 +1098,7 @@ Must run inside `ebox-call-with-batch'.  Return non-nil when changed."
                       (pseg (etaf--pres-build-pseg runtime seg slot view))
                       (entry (etaf--pres-make
                               :key key :mode mode :priority priority
-                              :seq (cl-incf (etaf-runtime-pres-seq runtime))
+                              :seq (etaf--pres-next-seq runtime)
                               :slot slot :seg pseg :view view)))
                  (setf (etaf--pb-companions bucket)
                        (etaf--pb-sort (cons entry (etaf--pb-companions bucket))))
@@ -1154,7 +1158,7 @@ updated."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (when (and key (not (symbolp key)))
     (signal 'etaf-runtime-error (list "Presentation key must be a symbol or nil" key)))
-  (let ((table (etaf-runtime-presentations runtime))
+  (let ((table (etaf-runtime-ext-get runtime 'presentations))
         (count 0)
         (etaf--in-presentation-mutation t))
     (when (and table (> (hash-table-count table) 0))

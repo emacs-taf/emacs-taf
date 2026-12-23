@@ -17,6 +17,7 @@
 
 (require 'cl-lib)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-youtube-service)
 
 (defcustom etaf-youtube-login-timeout 180

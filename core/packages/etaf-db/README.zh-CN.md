@@ -3,29 +3,28 @@
 [English](README.md)
 
 `etaf-db` 为 ETAF 框架提供数据库后端，目前只实现 SQLite。它将 Emacs 内置
-SQLite 能力适配为 `etaf-data-source`；Data Controller 和响应式状态仍由 ETAF
-核心管理。
+SQLite 能力适配为 `etaf-data-source`；Data Controller 与响应式数据状态由
+`etaf-data` 管理。
 
 ## 安装与使用
 
-需要支持 SQLite 的 Emacs 29.1 或更高版本与 ETAF 0.3.20 或更高版本。
+需要支持 SQLite 的 Emacs 29.1 或更高版本、`etaf` 0.3.27+ 与 `etaf-data` 0.1.0+。
 使用源码 checkout 时，将本仓库根目录和 ETAF 依赖的根目录加入 `load-path`，
 然后使用 `(require 'etaf-db)`。安装归档应同时包含根入口与 `lisp/`。
-[`etaf-db.el`](etaf-db.el) 维护支持的公共 API。SQLite 专用构造函数保留
-`etaf-sqlite-*` 前缀，因为其 schema 和存储参数描述的是该后端。
+[`etaf-db.el`](etaf-db.el) 维护 `etaf-db-*` 前缀下的公共 API。
 
 ```elisp
 (require 'etaf-db)
 
-(let* ((table (etaf-sqlite-table
+(let* ((table (etaf-db-table
                'items
-               (list (etaf-sqlite-column :id "id" :type 'integer :primary t)
-                     (etaf-sqlite-column :name "name" :type 'text))
+               (list (etaf-db-column :id "id" :type 'integer :primary t)
+                     (etaf-db-column :name "name" :type 'text))
                :id))
-       (database (etaf-sqlite-database "~/items.sqlite" table)))
-  (etaf-sqlite-initialize database)
+       (database (etaf-db-database "~/items.sqlite" table)))
+  (etaf-db-initialize database)
   (let ((controller (etaf-data-controller
-                     (etaf-sqlite-source database) :auto-load t)))
+                     (etaf-db-source database) :auto-load t)))
     (unwind-protect
         (message "%S" (etaf-value (etaf-data-items controller)))
       (etaf-data-stop controller))))

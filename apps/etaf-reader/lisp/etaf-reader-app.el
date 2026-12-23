@@ -20,6 +20,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-reader-theme)
 (require 'etaf-reader-model)

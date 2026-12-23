@@ -496,50 +496,52 @@
           (list (lambda (rt) (setq mount-meta (etaf-runtime-meta rt)))))
          (etaf-runtime-meta-change-functions
           (list (lambda (_rt meta) (push meta meta-events))))
-         (buf (etaf-app-open " *etaf-meta-test*"
-                             (etaf-view (text "Article"))
-                             :display nil
-                             :meta (list :app 'etaf-web :kind 'document :uri uri))))
+         (buf (generate-new-buffer " *etaf-meta-test*")))
     (unwind-protect
-        (let ((rt (etaf-runtime-for-buffer buf)))
-          (should (eq (plist-get mount-meta :app) 'etaf-web))
-          (should (equal (plist-get mount-meta :uri) "https://example.org/a"))
-          (should (null meta-events))
-          ;; Reactive ref write fires meta-change hook once.
-          (etaf-set-value uri "https://example.org/b")
-          (should (= 1 (length meta-events)))
-          (should (equal (plist-get (car meta-events) :uri) "https://example.org/b"))
-          (should (equal (plist-get (etaf-runtime-meta rt) :uri) "https://example.org/b"))
-          ;; Explicit etaf-runtime-set-meta replaces metadata and fires hook.
-          (etaf-runtime-set-meta rt (list :app 'etaf-web :uri "https://example.org/c"))
-          (should (= 2 (length meta-events)))
-          (should (equal (plist-get (etaf-runtime-meta rt) :uri) "https://example.org/c"))
-          (etaf-app-close buf)
-          ;; Updates after unmount do not fire stale watchers.
-          (etaf-set-value uri "https://example.org/d")
-          (should (= 2 (length meta-events))))
+        (progn
+          (etaf-mount buf (etaf-view (text "Article"))
+                      (list :viewport-width 480 :viewport-height 12
+                            :meta (list :app 'etaf-web :kind 'document :uri uri)))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (should (eq (plist-get mount-meta :app) 'etaf-web))
+            (should (equal (plist-get mount-meta :uri) "https://example.org/a"))
+            (should (null meta-events))
+            ;; Reactive ref write fires meta-change hook once.
+            (etaf-set-value uri "https://example.org/b")
+            (should (= 1 (length meta-events)))
+            (should (equal (plist-get (car meta-events) :uri) "https://example.org/b"))
+            (should (equal (plist-get (etaf-runtime-meta rt) :uri) "https://example.org/b"))
+            ;; Explicit etaf-runtime-set-meta replaces metadata and fires hook.
+            (etaf-runtime-set-meta rt (list :app 'etaf-web :uri "https://example.org/c"))
+            (should (= 2 (length meta-events)))
+            (should (equal (plist-get (etaf-runtime-meta rt) :uri) "https://example.org/c"))
+            (etaf-unmount rt)
+            ;; Updates after unmount do not fire stale watchers.
+            (etaf-set-value uri "https://example.org/d")
+            (should (= 2 (length meta-events)))))
       (when (buffer-live-p buf)
-        (ignore-errors (etaf-app-close buf))
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
         (when (buffer-live-p buf) (kill-buffer buf))))))
 
 (ert-deftest etaf-presentation-runtime-meta-preserves-fbound-symbols ()
   "Static metadata symbols that also name functions are preserved, not called."
   (let* ((called nil)
          (title (etaf-ref "Page 1"))
-         (buf nil))
+         (buf (generate-new-buffer " *etaf-meta-fbound-test*")))
     (cl-letf (((symbol-function 'etaf-test--fbound-app-id)
                (lambda (&rest _)
                  (setq called t)
                  (error "App symbol must not be called"))))
       (unwind-protect
           (progn
-            (setq buf (etaf-app-open
-                       " *etaf-meta-fbound-test*"
-                       (etaf-view (text "Hello"))
-                       :app 'etaf-test--fbound-app-id
-                       :display nil
-                       :meta (list :kind 'list
-                                   :title (lambda () (etaf-value title)))))
+            (etaf-mount
+             buf
+             (etaf-view (text "Hello"))
+             (list :viewport-width 480 :viewport-height 12
+                   :meta (list :app 'etaf-test--fbound-app-id
+                               :kind 'list
+                               :title (lambda () (etaf-value title)))))
             (let* ((rt (etaf-runtime-for-buffer buf))
                    (meta (etaf-runtime-meta rt)))
               (should-not called)
@@ -549,7 +551,8 @@
               (etaf-set-value title "Page 2")
               (should (equal (plist-get (etaf-runtime-meta rt) :title) "Page 2"))))
         (when (buffer-live-p buf)
-          (ignore-errors (etaf-app-close buf))
+          (when-let* ((rt (etaf-runtime-for-buffer buf)))
+            (ignore-errors (etaf-unmount rt)))
           (when (buffer-live-p buf) (kill-buffer buf)))))))
 
 (ert-deftest etaf-presentation-semantic-actions-text-offset-and-key-layers ()
@@ -596,9 +599,9 @@
             (let ((rinfo (etaf-runtime-host-text-offset-at runtime)))
               (should (equal (plist-get rinfo :region) '(6 . 11)))))
           (deactivate-mark))
-        ;; Extension key layers reject reserved keys, yield to App keys and show in help.
+        ;; Extension key layers reject reserved keys, yield to App keys and record layer metadata.
         (should-error
-         (etaf-runtime-set-key-layer runtime 'bad (list (list "?" #'ignore "Bad")))
+         (etaf-runtime-set-key-layer runtime 'bad (list (list "C-g" #'ignore "Bad")))
          :type 'etaf-runtime-error)
         (should (etaf-runtime-set-key-layer
                  runtime 'demo-ext
@@ -613,14 +616,10 @@
             (should (= 0 ext-hit))
             (execute-kbd-macro (kbd "C-c y"))
             (should (= 1 ext-hit))))
-        (let* ((hdata (etaf-help-data runtime))
-               (ext-group (cl-find 'extension (plist-get hdata :groups)
-                                   :key (lambda (g) (plist-get g :kind)))))
-          (should ext-group)
-          (should (cl-some (lambda (e) (equal (plist-get e :label) "Ext Y"))
-                           (plist-get ext-group :entries)))
-          (should-not (cl-some (lambda (e) (equal (plist-get e :label) "Shadowed Ext Z"))
-                               (plist-get ext-group :entries))))
+        (let* ((layers (etaf-runtime-key-layers runtime))
+               (layer (assq 'demo-ext layers)))
+          (should layer)
+          (should (equal (plist-get (cdr layer) :label) "Demo Ext")))
         (should (= 1 (etaf-runtime-clear-key-layer runtime 'demo-ext)))
         ;; Clearing a multi-key layer prunes its prefix stub so rebinding a
         ;; shorter key on the same prefix succeeds cleanly.

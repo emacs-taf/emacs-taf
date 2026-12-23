@@ -23,6 +23,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-rss-theme)
 (require 'etaf-rss-parse)
 (require 'etaf-rss-service)

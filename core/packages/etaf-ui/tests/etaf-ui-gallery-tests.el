@@ -41,7 +41,7 @@
                      ("导航与结构" etaf-panel etaf-card etaf-tabs etaf-accordion etaf-breadcrumb etaf-steps etaf-pane-resizer)
                      ("数据与集合" etaf-table etaf-data-grid etaf-pagination etaf-list etaf-tree etaf-calendar etaf-timeline)
                      ("状态与反馈" etaf-badge etaf-tag etaf-progress etaf-alert etaf-statistic etaf-empty etaf-skeleton etaf-reactions)
-                     ("菜单与浮层" etaf-menu etaf-dropdown-menu etaf-context-menu etaf-popover etaf-dialog etaf-key-help etaf-tooltip etaf-toast etaf-drawer etaf-command-palette)
+                     ("菜单与浮层" etaf-menu etaf-dropdown-menu etaf-context-menu etaf-popover etaf-dialog etaf-tooltip etaf-toast etaf-drawer etaf-command-palette)
                      ("窗口与工作区" etaf-resizable-panel etaf-window-controls etaf-window-chrome etaf-window)
                      ("媒体与网格" etaf-tile-grid etaf-text-grid)))
       (ert-info ((car group))
@@ -108,7 +108,7 @@
   "The compact category picker reaches the same live specimens as the sidebar."
   (etaf-ui-gallery-test--with (buffer runtime)
     (etaf-runtime-refit runtime (* 80 (frame-char-width)) 30)
-    (dolist (choice '(("菜单与浮层" . "查看用法：etaf-key-help")
+    (dolist (choice '(("菜单与浮层" . "查看用法：etaf-dialog")
                       ("基础与操作" . "查看用法：etaf-button")))
       (etaf-ui-gallery-test--activate runtime "组件分类")
       (etaf-ui-gallery-test--activate runtime (car choice))

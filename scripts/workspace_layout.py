@@ -18,7 +18,7 @@ import re
 ERT_DEFTEST_RE = re.compile(r'^\(ert-deftest\s+([^\s()]+)', re.M)
 ERT_NAME_RE = re.compile(r'[a-zA-Z][a-zA-Z0-9-]+')
 
-LAYERED_CONTAINERS = ("core/packages", "incubating", "apps", "games")
+LAYERED_CONTAINERS = ("core/packages", "incubating", "manual", "apps", "games")
 LEGACY_CONTAINER = "packages"
 
 
@@ -106,7 +106,7 @@ def container_root(pkg_root: Path) -> Path | None:
       - <monorepo>/packages/<pkg>
     """
     pkg = Path(pkg_root).resolve()
-    if (pkg.parent.name in ("incubating", "apps", "games", LEGACY_CONTAINER)
+    if (pkg.parent.name in ("incubating", "manual", "apps", "games", LEGACY_CONTAINER)
             and (pkg.parent.parent / "workspace.json").is_file()):
         return pkg.parent.parent
     if (pkg.parent.name == "packages"

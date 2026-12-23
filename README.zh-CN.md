@@ -8,12 +8,12 @@
 [![Affected package tests](https://github.com/emacs-taf/emacs-taf/actions/workflows/affected-tests.yml/badge.svg)](https://github.com/emacs-taf/emacs-taf/actions/workflows/affected-tests.yml)
 <!-- END:GENERATED:root-badges-zh -->
 
-[官网与参考手册](https://etaf.top/zh-cn/) · [包归档](https://etaf.top/packages/) · [预编译原生模块](https://etaf.top/native/) · [媒体图库](https://etaf.top/media/) · [许可证](LICENSE)
+[官网与参考手册](https://etaf.top/zh-cn/) · [包归档](https://etaf.top/packages/) · [预编译原生模块](https://etaf.top/native/) · [媒体图库](https://etaf.top/media/) · [赞助支持](https://etaf.top/zh-cn/sponsor/) · [许可证](LICENSE)
 
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 40 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为四层：`core/packages/`（15 个核心框架、通用扩展、安装器与参考手册包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`apps/`（18 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 44 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为五层：`core/packages/`（18 个核心框架、通用扩展与安装器包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`manual/`（1 个独立参考手册与官网包）、`apps/`（18 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -58,15 +58,18 @@
 | [ekp](core/packages/ekp) | Knuth–Plass 段落排版 | 无 |
 | [ebox](core/packages/ebox) | Box 布局、渲染与增量发布 | ecss；可选 ekp |
 | [etaf](core/packages/etaf) | 组件、响应式状态与应用运行时 | ebox、ecss |
-| [etaf-media](core/packages/etaf-media) | 原生视频播放引擎（libmpv / GPU 硬件层、ffmpeg、Kitty / 图像 / ASCII）与 `etaf-video` 组件 | etaf、ebox、etaf-ui |
-| [etaf-ui](core/packages/etaf-ui) | 通用 UI 组件库与主题 token | etaf |
-| [etaf-doc](core/packages/etaf-doc) | 共享文档基础设施：Markdown 解析/高亮/渲染、LRU 图片与二维码缓存、QuickJS Mermaid/MathJax 排版引擎、工作区资产、节点协议与书刊组件 | etaf、etaf-ui |
-| [etaf-gamekit](core/packages/etaf-gamekit) | 游戏定义、独立实例、动作与后端适配器 | etaf、etaf-ui |
-| [etaf-posframe](core/packages/etaf-posframe) | 任意 ETAF View 的浮动子框面板 | etaf、etaf-ui |
-| [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 | etaf、etaf-ui、etaf-posframe |
-| [etaf-db](core/packages/etaf-db) | ETAF 数据库后端（目前支持 SQLite） | etaf |
+| [etaf-anim](core/packages/etaf-anim) | 响应式动画过渡、弹簧物理、时间轴、帧循环与 OKLab 混色 | etaf |
+| [etaf-data](core/packages/etaf-data) | 响应式数据控制器、异步适配器、路径隔离 Store、子进程辅助与列表缓存 | etaf |
+| [etaf-db](core/packages/etaf-db) | ETAF 数据库后端（目前支持 SQLite） | etaf、etaf-data |
+| [etaf-ui](core/packages/etaf-ui) | 通用 UI 组件库与主题 token | etaf、etaf-anim、etaf-data |
+| [etaf-shell](core/packages/etaf-shell) | 应用外壳生命周期、区域导航、命令面板、快速跳转、快捷键帮助与实时活动总线 | ebox、etaf、etaf-ui |
+| [etaf-posframe](core/packages/etaf-posframe) | 任意 ETAF View 的浮动子框面板 | etaf、etaf-ui、etaf-shell |
+| [etaf-media](core/packages/etaf-media) | 原生视频播放引擎（libmpv / GPU 硬件层、ffmpeg、Kitty / 图像 / ASCII）与 `etaf-video` 组件 | etaf、etaf-anim、ebox、etaf-ui |
+| [etaf-doc](core/packages/etaf-doc) | 共享文档基础设施：Markdown 解析/高亮/渲染、LRU 图片与二维码缓存、QuickJS Mermaid/MathJax 排版引擎、工作区资产、节点协议与书刊组件 | etaf、etaf-data、etaf-ui |
+| [etaf-gpu](core/packages/etaf-gpu) | GPU 矢量渲染器后端与共享内联 `egfx` 宿主几何辅助 | etaf、ebox |
+| [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 | etaf、etaf-ui、etaf-shell、etaf-posframe |
+| [etaf-gamekit](core/packages/etaf-gamekit) | 游戏定义、独立实例、动作与后端适配器 | etaf、etaf-ui、etaf-shell |
 | [etaf-install](core/packages/etaf-install) | 官方 `package.el` 安装入口、能力诊断、预编译原生模块下载与包管理界面 | 无 |
-| [etaf-manual](core/packages/etaf-manual) | 核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top> | etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-db、etaf-posframe |
 
 ### 通用扩展（`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）
 
@@ -75,39 +78,45 @@
 | 扩展 | 职责 | 框架依赖 |
 | --- | --- | --- |
 | [etaf-highlight](core/packages/etaf-highlight) | 跨 ETAF 视图的高亮与批注笔记 | etaf、etaf-ui、etaf-ext |
-| [etaf-export](core/packages/etaf-export) | 将 ETAF 渲染页面导出为矢量 SVG 与 PDF | etaf、etaf-ui、etaf-ext |
+| [etaf-export](core/packages/etaf-export) | 将 ETAF 渲染页面导出为矢量 SVG 与 PDF | etaf、etaf-ui、etaf-shell、etaf-ext |
+
+### 参考手册与官网（`manual/`）
+
+| 包名 | 职责 | 框架依赖 |
+| --- | --- | --- |
+| [etaf-manual](https://github.com/emacs-taf/etaf-manual) | 核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top> | etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-db、etaf-posframe |
 
 ### 孵化包（`incubating/`，仅保留在 Monorepo）
 
 | 包名 | 职责 | 框架依赖 |
 | --- | --- | --- |
-| [etaf-devtools](incubating/etaf-devtools) | ETAF buffer 实时盒树检查器、悬浮拾取器与诊断浮层（孵化中） | etaf、etaf-ui、etaf-posframe |
+| [etaf-devtools](incubating/etaf-devtools) | ETAF buffer 实时盒树检查器、悬浮拾取器与诊断浮层（孵化中） | etaf、etaf-ui、etaf-shell、etaf-posframe |
 
 ### 应用（`apps/`）
 
 | 应用 | 职责 | 框架依赖 |
 | --- | --- | --- |
-| [etaf-desktop](https://github.com/emacs-taf/etaf-desktop) | 基于 ETAF 与 ETAF UI 的 Emacs 桌面窗口管理应用 | etaf、etaf-ui |
-| [etaf-ncm](https://github.com/emacs-taf/etaf-ncm) | 网易云音乐播放器：曲库浏览、播放控制、歌词与队列 | etaf、etaf-ui、etaf-db |
-| [etaf-weread](https://github.com/emacs-taf/etaf-weread) | 微信读书客户端：书架、笔记本、划线、书店搜索与统计 | etaf、etaf-ui、etaf-db |
-| [etaf-md](https://github.com/emacs-taf/etaf-md) | 原生 Markdown 全语法渲染器：居中版心、完整网格表格、35+ `:::` 拓展容器、内置 QuickJS 零浏览器 Mermaid/MathJax 矢量图、双栏实时对照预览 | etaf、etaf-media、etaf-ui、etaf-doc |
-| [etaf-org](https://github.com/emacs-taf/etaf-org) | Org 阅读视图与活文档引擎：完整 Org 语法、可扩展节点与样式规则、活文档组件、Mermaid/KaTeX 渲染、独立大纲侧窗与 O(Δ) 双栏实时预览 | etaf、etaf-media、etaf-ui、etaf-doc |
-| [zettel](https://github.com/emacs-taf/zettel) | 空间卡片笔记墙与双链工作台：双区卡片网格、多级 `#标签` 侧栏、五向无框纸面抽屉、`[[双向链接]]` 与 SQLite 反向链接索引 | etaf、etaf-ui、etaf-db、etaf-doc |
-| [etaf-rss](https://github.com/emacs-taf/etaf-rss) | RSS 阅读器：订阅、分组、未读与收藏、阅读栏、搜索与 OPML（本地 JSON 或 Miniflux） | etaf、etaf-ui |
-| [maillist](https://github.com/emacs-taf/maillist) | 邮件列表客户端：public-inbox 主题列表、未读与星标、固定顶栏阅读、本地状态与 smtpmail 回复 | etaf、etaf-ui、etaf-db |
-| [etaf-reader](https://github.com/emacs-taf/etaf-reader) | 本地电子书阅读器：EPUB/TXT/Markdown/HTML/FB2/PDF 导入、翻页阅读、标注与进度 | etaf、etaf-ui、etaf-db |
-| [etaf-pomodoro](https://github.com/emacs-taf/etaf-pomodoro) | 专注计时器（独立应用与浮动面板）：响应式倒计时、三种样式与跟随宿主调色板 | etaf、etaf-ui |
-| [etaf-telega](https://github.com/emacs-taf/etaf-telega) | 基于 Telega TDLib 的 Telegram 客户端：会话、实时消息、就地编辑与消息操作 | etaf、etaf-media、etaf-ui |
-| [etaf-video-player](https://github.com/emacs-taf/etaf-video-player) | 在 Emacs 内播放本地视频与流：图像帧、密度字符或真彩半块，带同步声音 | etaf、etaf-media、etaf-ui、etaf-db |
-| [etaf-bili](https://github.com/emacs-taf/etaf-bili) | B 站客户端：热门、排行榜与搜索，支持 buffer 内直接播放 | etaf、etaf-media、etaf-ui、etaf-db |
-| [etaf-youtube](https://github.com/emacs-taf/etaf-youtube) | YouTube 客户端：账号订阅流、搜索、频道、播放列表与画布内播放 | etaf、etaf-media、etaf-ui、etaf-db |
-| [etaf-screensaver](https://github.com/emacs-taf/etaf-screensaver) | 空闲屏保：纯画布动画、输入唤回、组合播放与录制动画适配 | etaf |
-| [etaf-web](apps/etaf-web) | 网页文章阅读器：将 HTML 编译为 `etaf-md` 中间语言并做本地缓存 | etaf、etaf-ui、etaf-doc、etaf-md |
-| [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | 个人日程与任务工作台：今日、日历（年 / 月 / 周）、清单、项目、习惯与月度回顾（SQLite） | etaf、etaf-ui、etaf-db |
-| [etaf-translate](https://github.com/emacs-taf/etaf-translate) | 面向 ETAF 视图的沉浸式双语对照翻译 | etaf、etaf-ui、etaf-posframe、etaf-ext |
-| [etaf-island](apps/etaf-island) | 纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中） | etaf、etaf-ui |
-| [etaf-term](apps/etaf-term) | 基于 libghostty-vt 的极简原生体验终端模拟器，无缝接入 ETAF 生态（孵化中） | etaf、etaf-ui、etaf-db |
-| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf、etaf-ui、etaf-db、etaf-doc |
+| [etaf-desktop](https://github.com/emacs-taf/etaf-desktop) | 基于 ETAF 与 ETAF UI 的 Emacs 桌面窗口管理应用 | etaf、etaf-ui、etaf-shell |
+| [etaf-ncm](https://github.com/emacs-taf/etaf-ncm) | 网易云音乐播放器：曲库浏览、播放控制、歌词与队列 | etaf、etaf-anim、etaf-data、etaf-shell、etaf-ui、etaf-db |
+| [etaf-weread](https://github.com/emacs-taf/etaf-weread) | 微信读书客户端：书架、笔记本、划线、书店搜索与统计 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
+| [etaf-md](https://github.com/emacs-taf/etaf-md) | 原生 Markdown 全语法渲染器：居中版心、完整网格表格、35+ `:::` 拓展容器、内置 QuickJS 零浏览器 Mermaid/MathJax 矢量图、双栏实时对照预览 | etaf、etaf-data、etaf-media、etaf-ui、etaf-shell、etaf-doc |
+| [etaf-org](https://github.com/emacs-taf/etaf-org) | Org 阅读视图与活文档引擎：完整 Org 语法、可扩展节点与样式规则、活文档组件、Mermaid/KaTeX 渲染、独立大纲侧窗与 O(Δ) 双栏实时预览 | etaf、etaf-data、etaf-media、etaf-ui、etaf-shell、etaf-doc |
+| [zettel](https://github.com/emacs-taf/zettel) | 空间卡片笔记墙与双链工作台：双区卡片网格、多级 `#标签` 侧栏、五向无框纸面抽屉、`[[双向链接]]` 与 SQLite 反向链接索引 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db、etaf-doc |
+| [etaf-rss](https://github.com/emacs-taf/etaf-rss) | RSS 阅读器：订阅、分组、未读与收藏、阅读栏、搜索与 OPML（本地 JSON 或 Miniflux） | etaf、etaf-ui、etaf-shell |
+| [maillist](https://github.com/emacs-taf/maillist) | 邮件列表客户端：public-inbox 主题列表、未读与星标、固定顶栏阅读、本地状态与 smtpmail 回复 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
+| [etaf-reader](https://github.com/emacs-taf/etaf-reader) | 本地电子书阅读器：EPUB/TXT/Markdown/HTML/FB2/PDF 导入、翻页阅读、标注与进度 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
+| [etaf-pomodoro](https://github.com/emacs-taf/etaf-pomodoro) | 专注计时器（独立应用与浮动面板）：响应式倒计时、三种样式与跟随宿主调色板 | etaf、etaf-ui、etaf-shell |
+| [etaf-telega](https://github.com/emacs-taf/etaf-telega) | 基于 Telega TDLib 的 Telegram 客户端：会话、实时消息、就地编辑与消息操作 | etaf、etaf-media、etaf-ui、etaf-shell |
+| [etaf-video-player](https://github.com/emacs-taf/etaf-video-player) | 在 Emacs 内播放本地视频与流：图像帧、密度字符或真彩半块，带同步声音 | etaf、etaf-data、etaf-shell、etaf-media、etaf-ui、etaf-db |
+| [etaf-bili](https://github.com/emacs-taf/etaf-bili) | B 站客户端：热门、排行榜与搜索，支持 buffer 内直接播放 | etaf、etaf-anim、etaf-data、etaf-shell、etaf-media、etaf-ui、etaf-db |
+| [etaf-youtube](https://github.com/emacs-taf/etaf-youtube) | YouTube 客户端：账号订阅流、搜索、频道、播放列表与画布内播放 | etaf、etaf-data、etaf-shell、etaf-media、etaf-ui、etaf-db |
+| [etaf-screensaver](https://github.com/emacs-taf/etaf-screensaver) | 空闲屏保：纯画布动画、输入唤回、组合播放与录制动画适配 | etaf、etaf-shell |
+| [etaf-web](apps/etaf-web) | 网页文章阅读器：将 HTML 编译为 `etaf-md` 中间语言并做本地缓存 | etaf、etaf-data、etaf-ui、etaf-shell、etaf-doc、etaf-md |
+| [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | 个人日程与任务工作台：今日、日历（年 / 月 / 周）、清单、项目、习惯与月度回顾（SQLite） | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
+| [etaf-translate](https://github.com/emacs-taf/etaf-translate) | 面向 ETAF 视图的沉浸式双语对照翻译 | etaf、etaf-data、etaf-ui、etaf-posframe、etaf-ext |
+| [etaf-island](apps/etaf-island) | 纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中） | etaf、etaf-anim、etaf-ui、etaf-shell |
+| [etaf-term](apps/etaf-term) | 基于 libghostty-vt 的极简原生体验终端模拟器，无缝接入 ETAF 生态（孵化中） | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
+| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db、etaf-doc |
 
 > **归档状态**：`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-term`、`etaf-web`、`tabella` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
 
@@ -145,8 +154,9 @@
 <!-- BEGIN:GENERATED:root-layout-zh -->
 ```text
 emacs-taf/
-├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<15 个框架/扩展/手册包>
+├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<18 个框架/扩展/安装器包>
 ├── incubating/               # 1 个仅保留在 Monorepo 的孵化包（不进入核心投影）
+├── manual/                   # 1 个独立中英双语参考手册与官网包（→ emacs-taf/etaf-manual）
 ├── apps/                     # 21 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
 ├── games/                    # 3 款游戏（已发布游戏各自投影 → emacs-taf/<game>）
 ├── scripts/                  # 共用构建、结构/API/文档门禁、影响面分析（refscope）、发布与媒体托管脚本
@@ -200,6 +210,10 @@ make setup-hooks              # 配置本地 Git pre-commit / commit-msg 钩子
 - **ETAF 参考手册**：<https://etaf.top/zh-cn/>（[简体中文](https://etaf.top/zh-cn/introduction/) · [English](https://etaf.top/introduction/)）
 - **工作区开发指引**：[AGENTS.md](AGENTS.md)
 - **变更记录**：[CHANGELOG.md](CHANGELOG.md)
+
+## 赞助支持
+
+ETAF 与本 Monorepo 内的全部包均按 GPL-3.0-or-later 完全开源。如果 ETAF 帮到了你，欢迎在 [etaf.top/zh-cn/sponsor](https://etaf.top/zh-cn/sponsor/) 或 [爱发电](https://afdian.com/a/emacs-taf) 支持域名服务器与持续维护。
 
 ## 许可证
 

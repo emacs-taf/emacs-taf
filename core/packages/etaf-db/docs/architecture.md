@@ -17,7 +17,7 @@ only implemented backend.  The package owns:
 - transaction results, including the ambiguity of an unknown commit.
 
 It does not own Data Controllers, reactive state, list caches or application
-storage policy.  Those stay in ETAF core and in the application.  There is no
+storage policy.  Those stay in `etaf-data`, `etaf` and the application.  There is no
 second controller, no ORM and no backend dispatch protocol: a non-database
 integration implements the same `etaf-data-source` contract on its own.
 
@@ -29,9 +29,9 @@ sqlite (Emacs built-in)
                                                    application
 ```
 
-`etaf-db` depends only on Emacs with SQLite support and on ETAF for the public
-Data Source contract.  ETAF does not depend on `etaf-db`; an application that
-does not use SQLite never loads it.
+`etaf-db` depends only on Emacs with SQLite support and on `etaf-data` (over
+`etaf`) for the public Data Source contract.  `etaf` and `etaf-data` do not
+depend on `etaf-db`; an application that does not use SQLite never loads it.
 
 ## 2. Descriptor model
 
@@ -54,12 +54,12 @@ an undeclared column is not written.
 
 ## 3. Schema lifecycle
 
-`etaf-sqlite-initialize` creates the table when it is absent and returns the
+`etaf-db-initialize` creates the table when it is absent and returns the
 database.  When the table exists, column reconciliation checks physical column
 presence by name (it does not inspect or reject changed column types) in
 descriptor order: missing nullable columns are added in place via
 `ALTER TABLE ... ADD COLUMN`, while a missing primary column or a missing
-declared non-nullable column signals `etaf-sqlite-schema-error`.  Each additive
+declared non-nullable column signals `etaf-db-schema-error`.  Each additive
 `ALTER TABLE` runs as its column is visited outside a surrounding transaction,
 so a later non-nullable mismatch does not roll back earlier added nullable
 columns.
@@ -75,7 +75,7 @@ One mutation runs in one transaction.  A batch runs all its operations in one
 transaction and returns one result per operation; a signaled operation rolls the
 whole batch back.  When the transaction body fails, the rollback is attempted
 and the original condition is re-signaled.  When the outcome cannot be known
-(commit or rollback fails), the call signals `etaf-sqlite-commit-unknown` with
+(commit or rollback fails), the call signals `etaf-db-commit-unknown` with
 the failure phase instead of claiming success or failure.  A cleanup failure
 after a committed mutation also reports the unknown outcome; a cleanup failure
 after a failed body keeps the body's condition.
@@ -107,10 +107,10 @@ the identity when applicable.
 
 ## 7. Failure semantics
 
-`etaf-sqlite-error` is the base condition.  `etaf-sqlite-schema-error` reports a
-schema mismatch, `etaf-sqlite-unavailable` reports an Emacs without SQLite, and
-`etaf-sqlite-commit-unknown` reports a transaction whose outcome could not be
-determined.  `:load`, `:mutate-batch` and `etaf-sqlite-initialize` signal on
+`etaf-db-error` is the base condition.  `etaf-db-schema-error` reports a
+schema mismatch, `etaf-db-unavailable` reports an Emacs without SQLite, and
+`etaf-db-commit-unknown` reports a transaction whose outcome could not be
+determined.  `:load`, `:mutate-batch` and `etaf-db-initialize` signal on
 failure instead of returning partial data, while single `:mutate` calls catch
 errors and return a commit-certainty outcome envelope (`rolled-back` or
 `external-unknown`) carrying `:error`; the caller decides whether to retry,

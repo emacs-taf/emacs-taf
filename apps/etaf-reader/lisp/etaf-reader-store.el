@@ -22,6 +22,7 @@
 (require 'subr-x)
 (require 'json)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-db)
 (require 'etaf-reader-theme)
 
@@ -40,90 +41,90 @@
 
 (defun etaf-reader--books-table ()
   "Return the `books' table metadata."
-  (etaf-sqlite-table
+  (etaf-db-table
    'books
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :title "title" :type 'text :nullable t)
-         (etaf-sqlite-column :author "author" :type 'text :nullable t)
-         (etaf-sqlite-column :format "format" :type 'text :nullable t)
-         (etaf-sqlite-column :path "path" :type 'text :nullable t)
-         (etaf-sqlite-column :cover "cover" :type 'text :nullable t)
-         (etaf-sqlite-column :chapters "chapters" :type 'integer :nullable t)
-         (etaf-sqlite-column :chars "chars" :type 'integer :nullable t)
-         (etaf-sqlite-column :pages "pages" :type 'integer :nullable t)
-         (etaf-sqlite-column :size "size" :type 'integer :nullable t)
-         (etaf-sqlite-column :mtime "mtime" :type 'real :nullable t)
-         (etaf-sqlite-column :added "added" :type 'integer :nullable t)
-         (etaf-sqlite-column :opened "opened" :type 'integer :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :title "title" :type 'text :nullable t)
+         (etaf-db-column :author "author" :type 'text :nullable t)
+         (etaf-db-column :format "format" :type 'text :nullable t)
+         (etaf-db-column :path "path" :type 'text :nullable t)
+         (etaf-db-column :cover "cover" :type 'text :nullable t)
+         (etaf-db-column :chapters "chapters" :type 'integer :nullable t)
+         (etaf-db-column :chars "chars" :type 'integer :nullable t)
+         (etaf-db-column :pages "pages" :type 'integer :nullable t)
+         (etaf-db-column :size "size" :type 'integer :nullable t)
+         (etaf-db-column :mtime "mtime" :type 'real :nullable t)
+         (etaf-db-column :added "added" :type 'integer :nullable t)
+         (etaf-db-column :opened "opened" :type 'integer :nullable t))
    :id))
 
 (defun etaf-reader--chapters-table ()
   "Return the `chapters' table metadata (metadata only)."
-  (etaf-sqlite-table
+  (etaf-db-table
    'chapters
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :book "book" :type 'text :nullable t)
-         (etaf-sqlite-column :idx "idx" :type 'integer :nullable t)
-         (etaf-sqlite-column :title "title" :type 'text :nullable t)
-         (etaf-sqlite-column :chars "chars" :type 'integer :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :book "book" :type 'text :nullable t)
+         (etaf-db-column :idx "idx" :type 'integer :nullable t)
+         (etaf-db-column :title "title" :type 'text :nullable t)
+         (etaf-db-column :chars "chars" :type 'integer :nullable t))
    :id))
 
 (defun etaf-reader--contents-table ()
   "Return the `contents' table metadata (chapter text and blocks)."
-  (etaf-sqlite-table
+  (etaf-db-table
    'contents
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :text "text" :type 'text :nullable t)
-         (etaf-sqlite-column :blocks "blocks" :type 'text :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :text "text" :type 'text :nullable t)
+         (etaf-db-column :blocks "blocks" :type 'text :nullable t))
    :id))
 
 (defun etaf-reader--annotations-table ()
   "Return the `annotations' table metadata."
-  (etaf-sqlite-table
+  (etaf-db-table
    'annotations
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :book "book" :type 'text :nullable t)
-         (etaf-sqlite-column :chapter "chapter" :type 'integer :nullable t)
-         (etaf-sqlite-column :start "start" :type 'integer :nullable t)
-         (etaf-sqlite-column :end "end" :type 'integer :nullable t)
-         (etaf-sqlite-column :kind "kind" :type 'text :nullable t)
-         (etaf-sqlite-column :color "color" :type 'text :nullable t)
-         (etaf-sqlite-column :quote "quote" :type 'text :nullable t)
-         (etaf-sqlite-column :note "note" :type 'text :nullable t)
-         (etaf-sqlite-column :created "created" :type 'integer :nullable t)
-         (etaf-sqlite-column :updated "updated" :type 'integer :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :book "book" :type 'text :nullable t)
+         (etaf-db-column :chapter "chapter" :type 'integer :nullable t)
+         (etaf-db-column :start "start" :type 'integer :nullable t)
+         (etaf-db-column :end "end" :type 'integer :nullable t)
+         (etaf-db-column :kind "kind" :type 'text :nullable t)
+         (etaf-db-column :color "color" :type 'text :nullable t)
+         (etaf-db-column :quote "quote" :type 'text :nullable t)
+         (etaf-db-column :note "note" :type 'text :nullable t)
+         (etaf-db-column :created "created" :type 'integer :nullable t)
+         (etaf-db-column :updated "updated" :type 'integer :nullable t))
    :id))
 
 (defun etaf-reader--states-table ()
   "Return the `states' table metadata (reading progress)."
-  (etaf-sqlite-table
+  (etaf-db-table
    'states
-   (list (etaf-sqlite-column :book "book" :type 'text :primary t)
-         (etaf-sqlite-column :chapter "chapter" :type 'integer :nullable t)
-         (etaf-sqlite-column :offset "offset" :type 'integer :nullable t)
-         (etaf-sqlite-column :percent "percent" :type 'real :nullable t)
-         (etaf-sqlite-column :seconds "seconds" :type 'integer :nullable t)
-         (etaf-sqlite-column :last_read "last_read" :type 'integer :nullable t))
+   (list (etaf-db-column :book "book" :type 'text :primary t)
+         (etaf-db-column :chapter "chapter" :type 'integer :nullable t)
+         (etaf-db-column :offset "offset" :type 'integer :nullable t)
+         (etaf-db-column :percent "percent" :type 'real :nullable t)
+         (etaf-db-column :seconds "seconds" :type 'integer :nullable t)
+         (etaf-db-column :last_read "last_read" :type 'integer :nullable t))
    :book))
 
 (defun etaf-reader--bookmarks-table ()
   "Return the `bookmarks' table metadata."
-  (etaf-sqlite-table
+  (etaf-db-table
    'bookmarks
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :book "book" :type 'text :nullable t)
-         (etaf-sqlite-column :chapter "chapter" :type 'integer :nullable t)
-         (etaf-sqlite-column :offset "offset" :type 'integer :nullable t)
-         (etaf-sqlite-column :label "label" :type 'text :nullable t)
-         (etaf-sqlite-column :created "created" :type 'integer :nullable t))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :book "book" :type 'text :nullable t)
+         (etaf-db-column :chapter "chapter" :type 'integer :nullable t)
+         (etaf-db-column :offset "offset" :type 'integer :nullable t)
+         (etaf-db-column :label "label" :type 'text :nullable t)
+         (etaf-db-column :created "created" :type 'integer :nullable t))
    :id))
 
 (defun etaf-reader--preferences-table ()
   "Return persisted application reading preferences."
-  (etaf-sqlite-table
+  (etaf-db-table
    'preferences
-   (list (etaf-sqlite-column :id "id" :type 'text :primary t)
-         (etaf-sqlite-column :value "value" :type 'text))
+   (list (etaf-db-column :id "id" :type 'text :primary t)
+         (etaf-db-column :value "value" :type 'text))
    :id))
 
 (defun etaf-reader-store-preferences ()
@@ -169,11 +170,11 @@ FILE defaults to `etaf-reader-store-file'."
   (let ((store (list :file file)))
     (dolist (entry etaf-reader--table-builders)
       (let* ((keyword (car entry))
-             (database (etaf-sqlite-database file (funcall (cdr entry)))))
-        (etaf-sqlite-initialize database)
+             (database (etaf-db-database file (funcall (cdr entry)))))
+        (etaf-db-initialize database)
         (setq store (plist-put store keyword
                                (etaf-data-controller
-                                (etaf-sqlite-source database)
+                                (etaf-db-source database)
                                 :page-size 10000 :auto-load nil
                                 :name (intern (format "etaf-reader-%s" keyword)))))))
     store))

@@ -26,6 +26,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-weread-theme)
 
 (defcustom etaf-weread-backend-directory

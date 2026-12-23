@@ -36,7 +36,7 @@
 (declare-function egfx-configure "egfx" (canvas &rest options))
 (declare-function egfx-refresh "egfx" (&optional target))
 (declare-function egfx-close "egfx" (canvas))
-(declare-function etaf-gpu-info "etaf" (&optional buffer))
+(declare-function etaf-gpu-info "etaf-gpu" (&optional buffer))
 
 (defconst etaf-gamekit--frame-canvas-flush-batch 10
   "Frames shown before replaced strip images leave Emacs's image cache.

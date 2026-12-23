@@ -3,6 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-xiangqi-theme)
 (require 'etaf-xiangqi-model)
 (require 'etaf-xiangqi-presentation)

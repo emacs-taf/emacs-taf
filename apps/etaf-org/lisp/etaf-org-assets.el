@@ -26,6 +26,7 @@
 (require 'subr-x)
 (require 'json)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-doc)
 (require 'etaf-org-cache)
 (require 'etaf-org-parse)

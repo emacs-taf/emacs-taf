@@ -20,7 +20,7 @@
 
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 
 (cl-defstruct (etaf-ui--vlist-state (:constructor etaf-ui--vlist-state-make)
                                     (:copier nil))

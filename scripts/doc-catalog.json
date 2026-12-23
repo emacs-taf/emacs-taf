@@ -63,6 +63,30 @@
       "core_en": "Official `package.el` installer, capability doctor, native module manager and package manager",
       "core_zh": "官方 `package.el` 安装器、环境体检、预编译原生模块与包管理"
     },
+    "etaf-anim": {
+      "en": "Reactive animation transitions, springs, timelines, frame loops and OKLab color mixing",
+      "zh": "响应式动画过渡、弹簧物理、时间轴、帧循环与 OKLab 混色",
+      "core_en": "Reactive transitions, springs, timelines and OKLab color mixing",
+      "core_zh": "响应式过渡、弹簧、时间轴与 OKLab 混色"
+    },
+    "etaf-data": {
+      "en": "Reactive data controllers, async adapters, path-isolated stores, process helpers and list caches",
+      "zh": "响应式数据控制器、异步适配器、路径隔离 Store、子进程辅助与列表缓存",
+      "core_en": "Reactive data controllers, async adapters, stores, process and list caches",
+      "core_zh": "响应式数据控制器、异步适配器、Store、子进程与列表缓存"
+    },
+    "etaf-gpu": {
+      "en": "GPU vector renderer backend and shared inline `egfx` host geometry helpers",
+      "zh": "GPU 矢量渲染器后端与共享内联 `egfx` 宿主几何辅助",
+      "core_en": "GPU vector renderer backend and shared inline `egfx` host helpers",
+      "core_zh": "GPU 矢量渲染器后端与共享内联 `egfx` 宿主辅助"
+    },
+    "etaf-shell": {
+      "en": "Application lifecycle shell, pane navigation, command palette, quick-jump, help overlay and live activities",
+      "zh": "应用外壳生命周期、区域导航、命令面板、快速跳转、快捷键帮助与实时活动总线",
+      "core_en": "Application shell, pane navigation, palette, quick-jump, help and live activities",
+      "core_zh": "应用外壳、区域导航、命令面板、快速跳转、帮助与实时活动总线"
+    },
     "etaf-manual": {
       "en": "Bilingual ETAF Reference Manual for the core packages, checked against public interfaces and published at <https://etaf.top>",
       "zh": "核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top>",
@@ -204,13 +228,17 @@
     "ekp",
     "ebox",
     "etaf",
-    "etaf-media",
-    "etaf-ui",
-    "etaf-doc",
-    "etaf-gamekit",
-    "etaf-posframe",
-    "etaf-ext",
+    "etaf-anim",
+    "etaf-data",
     "etaf-db",
+    "etaf-ui",
+    "etaf-shell",
+    "etaf-posframe",
+    "etaf-media",
+    "etaf-doc",
+    "etaf-gpu",
+    "etaf-ext",
+    "etaf-gamekit",
     "etaf-install",
     "etaf-manual",
     "etaf-devtools"

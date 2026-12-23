@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.3.3
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.26") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-db "0.1.6"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-data "0.1.0") (etaf-shell "0.1.0") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-db "0.1.6"))
 ;; Keywords: multimedia, ui
 ;; URL: https://github.com/emacs-taf/etaf-video-player
 
@@ -346,12 +346,12 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
                       (and (executable-find "yt-dlp") t)
                       "Optional: install yt-dlp to play web video URLs directly on libmpv.")
                 (list "Playback history and bookmarks (etaf-db with SQLite)"
-                      (and (fboundp 'etaf-sqlite-database)
+                      (and (fboundp 'etaf-db-database)
                            (fboundp 'sqlite-available-p) (sqlite-available-p))
                       "Optional: install etaf-db and use an Emacs build with SQLite for history and bookmarks.")))))
 
 ;;;###autoload
-(with-eval-after-load 'etaf
+(with-eval-after-load 'etaf-shell
   (etaf-app-register 'etaf-video-player
     :title "视频播放器"
     :icon "V"

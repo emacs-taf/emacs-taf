@@ -5,7 +5,10 @@
     "lisp",
     "tests",
     "../etaf",
+    "../etaf-anim",
+    "../etaf-data",
     "../etaf-ui",
+    "../etaf-shell",
     "../ebox",
     "../ecss"
   ],

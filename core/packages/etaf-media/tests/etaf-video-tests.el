@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'etaf)
+(require 'etaf-anim)
 (require 'etaf-media)
 (require 'egfx nil t)
 

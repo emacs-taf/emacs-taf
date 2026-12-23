@@ -4,6 +4,7 @@
 
 (require 'cl-lib)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-desktop-runtime)
 
 (declare-function etaf-desktop-layout-floating-windows "etaf-desktop-layout"

@@ -17,7 +17,6 @@
 (require 'subr-x)
 (require 'ebox)
 (require 'etaf-reactive)
-(require 'etaf-animation)
 (require 'etaf-context)
 (require 'etaf-observer)
 (require 'etaf-behavior)
@@ -27,11 +26,63 @@
 (require 'etaf-host-bridge)
 (require 'etaf-reconcile)
 (require 'etaf-presentation)
-(require 'etaf-gpu)
 
 (declare-function etaf--keys-install "etaf-keys" (runtime))
 (declare-function etaf--keys-uninstall "etaf-keys" (runtime))
 (declare-function etaf--keys-sync "etaf-keys" (runtime &optional force))
+
+;;;; Renderer registration port
+
+(defvar etaf--renderers (make-hash-table :test #'eq)
+  "Registered renderer drivers keyed by symbol name.")
+
+;;;###autoload
+(defun etaf-register-renderer (name driver)
+  "Register or unregister renderer DRIVER plist under symbol NAME.
+When DRIVER is nil, remove NAME from the registry.  Supported plist keys are
+`:available-p' (BUFFER -> bool), `:auto-p' (bool, eligible for `auto'),
+`:init' (RUNTIME BUFFER -> Ebox paint-target plist or nil), `:commit'
+\(RUNTIME), `:flush' (RUNTIME) and `:unmount' (RUNTIME BUFFER).
+Return DRIVER."
+  (unless (and (symbolp name) name (not (eq name t)) (not (keywordp name)))
+    (signal 'wrong-type-argument (list 'symbolp name)))
+  (when (and driver
+             (not (and (proper-list-p driver) (zerop (% (length driver) 2)))))
+    (signal 'wrong-type-argument (list 'plistp driver)))
+  (if driver
+      (puthash name (copy-sequence driver) etaf--renderers)
+    (remhash name etaf--renderers))
+  driver)
+
+;;;###autoload
+(defun etaf-renderer (name)
+  "Return the registered renderer driver plist for symbol NAME, or nil."
+  (and (symbolp name) (gethash name etaf--renderers)))
+
+(defun etaf--resolve-renderer-driver (renderer buffer)
+  "Resolve mount RENDERER option for BUFFER to an available driver plist, or nil."
+  (pcase renderer
+    ((or 'nil 'text) nil)
+    ('auto
+     (let ((gpu (etaf-renderer 'gpu)))
+       (or (and gpu
+                (let ((avail (plist-get gpu :available-p)))
+                  (or (null avail) (funcall avail buffer)))
+                gpu)
+           (catch 'found
+             (maphash
+              (lambda (_k drv)
+                (when (plist-get drv :auto-p)
+                  (let ((avail (plist-get drv :available-p)))
+                    (when (or (null avail) (funcall avail buffer))
+                      (throw 'found drv)))))
+              etaf--renderers)
+             nil))))
+    (_
+     (when-let* ((drv (etaf-renderer renderer)))
+       (let ((avail (plist-get drv :available-p)))
+         (when (or (null avail) (funcall avail buffer))
+           drv))))))
 
 ;;;; Root
 
@@ -57,7 +108,7 @@
     (setf (etaf-runtime-root-dirty runtime) nil)
     (let* ((nodes (etaf--kids-nodes (etaf-runtime-root runtime)))
            (overlays (etaf-runtime-overlay-entries runtime))
-           (has-floating (or (etaf-runtime-surface runtime) overlays))
+           (has-floating (not (null overlays)))
            (desired
             (if (and nodes (null (cdr nodes))
                      (not has-floating))
@@ -77,22 +128,17 @@
                          :height (if (cdr (etaf-runtime-viewport runtime))
                                      '(vh 100)
                                    '(lh 32)))))
-                ;; Include retained surface and overlay nodes in the
-                ;; replacement itself.  Detaching and reattaching them would
-                ;; discard Ebox's mounted projection while the outer canvas
-                ;; identity stays unchanged.
+                ;; Include retained overlay nodes in the replacement itself.
+                ;; Detaching and reattaching them would discard Ebox's mounted
+                ;; projection while the outer canvas identity stays unchanged.
                 (ebox-node-replace-children
                  wrapper (append nodes
-                                 (when-let* ((surface (etaf-runtime-surface runtime)))
-                                   (etaf--kids-nodes surface))
                                  (cl-loop for (_k . oseg) in overlays
                                           append (etaf--kids-nodes oseg))))
                 wrapper)))
            (buffer (etaf-runtime-buffer runtime)))
-      ;; Managed transient and overlay content share the mounted tree, not
-      ;; another buffer or Ebox mount.  Move them with a replaced root.
-      (when-let* ((surface (etaf-runtime-surface runtime)))
-        (setf (etaf--seg-node surface) desired))
+      ;; Managed named overlays share the mounted tree, not another buffer or
+      ;; Ebox mount.  Move them with a replaced root.
       (dolist (entry overlays)
         (setf (etaf--seg-node (cdr entry)) desired))
       (unless (eq desired (etaf-runtime-mounted-root runtime))
@@ -100,20 +146,26 @@
                    (eq (ebox-node-parent desired) (etaf-runtime-wrapper runtime)))
           (ebox-node-remove desired))
         (when (buffer-live-p buffer)
-          (let* ((viewport (etaf-runtime-fixed-viewport runtime))
-                 (backend (etaf--gpu-resolve-backend (etaf-runtime-renderer runtime)
-                                                     buffer))
-                 (pt (and backend (etaf--gpu-acquire-paint-target buffer backend)))
-                 (etaf--gpu-preserving-surface (and pt buffer)))
+          (let* ((viewport (etaf-runtime-ext-get runtime 'fixed-viewport))
+                 (driver (etaf--resolve-renderer-driver
+                          (etaf-runtime-ext-get runtime 'renderer) buffer))
+                 (init-fn (and driver (plist-get driver :init)))
+                 (pt (and (functionp init-fn) (funcall init-fn runtime buffer))))
+            (etaf-runtime-ext-put runtime 'active-renderer (and pt driver))
             ;; Root replacement preserves this Runtime's observation lifetime
-            ;; and live GPU surface (avoiding NSView/GL context recreation when
-            ;; opening or closing modals/overlays).  ETAF owns all keyboard
-            ;; dispatch for its buffers; Ebox keeps pointer/wheel maps.
-            (ebox-mount buffer desired :width (car viewport) :height (cdr viewport)
-                        :keyboard-owner 'host
-                        :paint-target pt
-                        :observer (and (etaf-runtime-observer runtime)
-                                       #'etaf--runtime-forward-ebox-report))))
+            ;; and live renderer surface (avoiding native surface recreation
+            ;; when opening or closing modals/overlays).  ETAF owns all
+            ;; keyboard dispatch for its buffers; Ebox keeps pointer/wheel maps.
+            (when pt
+              (etaf-runtime-ext-put runtime 'preserving-surface t))
+            (unwind-protect
+                (ebox-mount buffer desired :width (car viewport) :height (cdr viewport)
+                            :keyboard-owner 'host
+                            :paint-target pt
+                            :observer (and (etaf-runtime-observer runtime)
+                                           #'etaf--runtime-forward-ebox-report))
+              (when pt
+                (etaf-runtime-ext-rem runtime 'preserving-surface)))))
         (setf (etaf-runtime-mounted-root runtime) desired
               (etaf-runtime-changed runtime) t)))))
 
@@ -134,13 +186,17 @@
 (defun etaf--runtime-commit (runtime)
   "Bring RUNTIME's buffer up to date and run its lifecycle hooks."
   (etaf--root-sync runtime)
-  (setf (etaf-runtime-modal-cache runtime) nil)
+  (etaf-runtime-ext-rem runtime 'modal-cache)
   (let ((did-commit nil)
         (app-changed (etaf-runtime-app-changed runtime)))
     (setf (etaf-runtime-app-changed runtime) nil)
     (when (etaf-runtime-changed runtime)
       (setf (etaf-runtime-changed runtime) nil)
       (ebox-flush)
+      (when-let* ((drv (etaf-runtime-ext-get runtime 'active-renderer))
+                  (commit-fn (plist-get drv :commit)))
+        (when (functionp commit-fn)
+          (funcall commit-fn runtime)))
       (cl-incf (etaf-runtime-rev runtime))
       (etaf--sticky-refresh runtime)
       (etaf--keys-sync runtime)
@@ -154,9 +210,10 @@
           (retired (etaf-runtime-retired-instances runtime)))
       (when (and (not did-commit) (or mounted updated))
         (ebox-flush))
-      (setf (etaf-runtime-last-new-count runtime) (length mounted)
-            (etaf-runtime-last-updated-count runtime) (length updated)
-            (etaf-runtime-last-retired-count runtime) (length retired))
+      (etaf-runtime-ext-put runtime 'commit-counts
+                            (list :new (length mounted)
+                                  :updated (length updated)
+                                  :retired (length retired)))
       (setf (etaf-runtime-new-instances runtime) nil
             (etaf-runtime-updated-instances runtime) nil
             (etaf-runtime-retired-instances runtime) nil)
@@ -259,7 +316,8 @@ only work committed before it remains."
                              (and (proper-list-p value) (zerop (% (length value) 2))))
                    (signal 'etaf-runtime-error (list "Invalid :meta" value))))
                 (:renderer
-                 (unless (memq value '(nil text auto gpu gpu-mock))
+                 (unless (or (memq value '(nil text auto gpu gpu-mock))
+                             (and (symbolp value) (etaf-renderer value)))
                    (signal 'etaf-runtime-error (list "Invalid :renderer" value))))
                 (_ (signal 'etaf-runtime-error (list "Unknown mount option" key)))))
   options)
@@ -297,12 +355,14 @@ select the optional `etaf-gpu' paint-target backend)."
     (let* ((runtime (etaf--runtime-make
                      :buffer buffer :mounted-p t
                      :mount-id (cl-incf etaf--mount-counter)
-                     :fixed-viewport (cons (plist-get options :viewport-width)
-                                     (plist-get options :viewport-height))
-                     :observer (plist-get options :observer)
-                     :renderer (plist-get options :renderer)))
+                     :observer (plist-get options :observer)))
            (root (etaf--seg-make :kind 'root :src view
                                  :ctx (etaf--root-ctx runtime))))
+      (etaf-runtime-ext-put runtime 'fixed-viewport
+                            (cons (plist-get options :viewport-width)
+                                  (plist-get options :viewport-height)))
+      (when-let* ((rend (plist-get options :renderer)))
+        (etaf-runtime-ext-put runtime 'renderer rend))
       (setf (etaf-runtime-root runtime) root)
       (puthash buffer runtime etaf--runtimes)
       (with-current-buffer buffer
@@ -359,40 +419,6 @@ select the optional `etaf-gpu' paint-target backend)."
 See `etaf-runtime-mount'."
   (etaf-runtime-mount buffer-or-name view options))
 
-(defun etaf--runtime-set-surface (runtime view origin)
-  "Present transient VIEW in RUNTIME, inheriting ORIGIN's Context.
-Nil VIEW disposes the surface.  The retained application nodes share a
-viewport canvas with its absolute root-layer Hosts.  Application Components
-are not remounted and their state, subscriptions and node scroll offsets
-are retained."
-  (etaf--assert-not-rendering 'present-surface)
-  (etaf-call-with-batch
-   (lambda ()
-     (if (null view)
-         (when-let* ((surface (etaf-runtime-surface runtime)))
-           (setf (etaf-runtime-surface runtime) nil)
-           (etaf--dispose surface t)
-           (etaf--runtime-changed runtime))
-       (when (etaf-runtime-surface runtime)
-         (signal 'etaf-runtime-error (list "A transient surface is already open")))
-       (let* ((source (or (etaf--runtime-host-seg runtime origin)
-                          (etaf-runtime-root runtime)))
-              (ctx (etaf--ictx-make
-                    :runtime runtime
-                    :context (etaf--ictx-context (etaf--seg-ctx source))))
-              (surface (etaf--seg-make
-                        :kind 'surface :src view :ctx ctx
-                        :node (etaf-runtime-mounted-root runtime))))
-         (condition-case err
-             (progn
-               (etaf--root-init surface)
-               (setf (etaf--seg-live surface) t
-                     (etaf-runtime-surface runtime) surface)
-               (etaf--root-dirty runtime))
-           ((error quit)
-            (etaf--dispose surface nil)
-            (signal (car err) (cdr err)))))))))
-
 (defun etaf--runtime-unmount-now (runtime)
   "Dispose RUNTIME's segments and release its buffer, idempotently."
   (when (etaf-runtime-mounted-p runtime)
@@ -400,23 +426,21 @@ are retained."
     (setf (etaf-runtime-mounted-p runtime) nil)
     (let ((buffer (etaf-runtime-buffer runtime))
           (root (etaf-runtime-root runtime))
+          (driver (etaf-runtime-ext-get runtime 'active-renderer))
           (etaf--render-phase-p nil)
           (etaf--txn nil)
           (etaf--run-log nil))
       (when (eq (gethash buffer etaf--runtimes) runtime)
         (remhash buffer etaf--runtimes))
-      (when-let* ((surface (etaf-runtime-surface runtime)))
-        (setf (etaf-runtime-surface runtime) nil)
-        (etaf--dispose surface nil))
       (when-let* ((overlays (etaf-runtime-overlay-entries runtime)))
         (setf (etaf-runtime-overlay-entries runtime) nil)
         (dolist (entry overlays)
           (etaf--dispose (cdr entry) nil)))
-      (when-let* ((mscope (etaf-runtime-meta-scope runtime)))
-        (setf (etaf-runtime-meta-scope runtime) nil)
+      (when-let* ((mscope (etaf-runtime-ext-get runtime 'meta-scope)))
+        (etaf-runtime-ext-rem runtime 'meta-scope)
         (etaf-scope-stop mscope))
-      (setf (etaf-runtime-meta-snapshot runtime) nil
-            (etaf-runtime-key-layers runtime) nil)
+      (etaf-runtime-ext-rem runtime 'meta-snapshot)
+      (etaf-runtime-ext-rem runtime 'key-layers)
       (when root (etaf--dispose root nil))
       (setq etaf--dirty-runtimes (delq runtime etaf--dirty-runtimes))
       (setf (etaf-runtime-dirty runtime) nil)
@@ -430,14 +454,15 @@ are retained."
             (etaf-runtime-updated-instances runtime) nil)
       (clrhash (etaf-runtime-hosts runtime))
       (clrhash (etaf-runtime-nodes runtime))
-      (when (etaf-runtime-host-ids runtime)
-        (clrhash (etaf-runtime-host-ids runtime)))
-      (when (etaf-runtime-presentations runtime)
-        (clrhash (etaf-runtime-presentations runtime)))
-      (setf (etaf-runtime-sticky runtime) nil)
+      (when-let* ((hids (etaf-runtime-ext-get runtime 'host-ids)))
+        (clrhash hids))
+      (when-let* ((pres (etaf-runtime-ext-get runtime 'presentations)))
+        (clrhash pres))
+      (etaf-runtime-ext-rem runtime 'sticky)
       (when (buffer-live-p buffer)
         (with-current-buffer buffer
-          (etaf--sticky-clear)
+          (etaf--sticky-clear runtime)
+          (etaf--header-line-reset runtime)
           (remove-hook 'kill-buffer-hook #'etaf--runtime-buffer-killed t)
           (remove-hook 'pre-command-hook #'etaf--cursor-input-modality t)
           (setq etaf--cursor-hidden nil)
@@ -454,7 +479,11 @@ are retained."
           (etaf--keys-uninstall runtime)
           (when (etaf-runtime-observer runtime)
             (ebox-buffer-set-observer buffer nil))
-          (ebox-unmount-buffer buffer)))))
+          (ebox-unmount-buffer buffer)
+          (when-let* ((unmount-fn (and driver (plist-get driver :unmount))))
+            (when (functionp unmount-fn)
+              (ignore-errors (funcall unmount-fn runtime buffer))))))
+      (clrhash (etaf-runtime-extensions runtime))))
   runtime)
 
 ;;;###autoload
@@ -506,6 +535,10 @@ Signal `etaf-runtime-error' when none is mounted."
     (unless (or etaf--draining (> etaf--batch-depth 0) etaf--render-phase-p)
       (let ((etaf--retry-parked t))
         (etaf--drain)))
+    (when-let* ((drv (etaf-runtime-ext-get runtime 'active-renderer))
+                (flush-fn (plist-get drv :flush)))
+      (when (functionp flush-fn)
+        (funcall flush-fn runtime)))
     (etaf-runtime-rev runtime)))
 
 ;;;###autoload
@@ -517,6 +550,80 @@ RUNTIME defaults to the Runtime of the current buffer; a non-mounted
 Runtime signals `etaf-runtime-error'."
   (let* ((runtime (etaf-runtime-require-mounted runtime)))
     (ebox-buffer-update-report (etaf-runtime-buffer runtime))))
+
+;;;; Priority Header-Line Arbiter
+
+(defun etaf--header-line-apply (runtime)
+  "Apply the top-priority header-line entry of RUNTIME, or restore original."
+  (let ((buf (etaf-runtime-buffer runtime))
+        (stack (etaf-runtime-ext-get runtime 'header-line-stack)))
+    (when (and (buffer-live-p buf) stack)
+      (with-current-buffer buf
+        (let ((entries (plist-get stack :entries)))
+          (if entries
+              (let ((top-owner (nth 0 (car entries)))
+                    (top-format (nth 2 (car entries))))
+                (setq-local header-line-format top-format)
+                (unless (eq top-owner 'sticky)
+                  (dolist (win (get-buffer-window-list buf nil t))
+                    (when (eq (window-parameter win 'header-line-format) 'none)
+                      (set-window-parameter win 'header-line-format nil))))
+                (force-mode-line-update))
+            (etaf--header-line-reset runtime)))))))
+
+(defun etaf--header-line-reset (runtime)
+  "Restore RUNTIME's buffer to its pre-arbiter `header-line-format' state."
+  (when-let* ((stack (etaf-runtime-ext-get runtime 'header-line-stack)))
+    (etaf-runtime-ext-rem runtime 'header-line-stack)
+    (let ((buf (etaf-runtime-buffer runtime)))
+      (when (buffer-live-p buf)
+        (with-current-buffer buf
+          (if (plist-get stack :saved-local-p)
+              (setq-local header-line-format (plist-get stack :saved-value))
+            (kill-local-variable 'header-line-format))
+          (force-mode-line-update))))))
+
+;;;###autoload
+(defun etaf-runtime-set-header-line (runtime owner priority format)
+  "Claim RUNTIME's `header-line-format' for symbol OWNER at integer PRIORITY.
+Higher PRIORITY wins (conventions: `sticky' = 10, `portal' = 50, `pip' = 90).
+FORMAT is any Emacs `header-line-format' value.  When OWNER releases its claim
+via `etaf-runtime-clear-header-line', the next-highest claim takes over, or the
+original buffer `header-line-format' is restored when empty.  Return FORMAT."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (unless (and (symbolp owner) owner)
+    (signal 'etaf-runtime-error (list "Header-line owner must be a non-nil symbol" owner)))
+  (unless (integerp priority)
+    (signal 'etaf-runtime-error (list "Header-line priority must be an integer" priority)))
+  (let* ((buf (etaf-runtime-buffer runtime))
+         (stack (or (etaf-runtime-ext-get runtime 'header-line-stack)
+                    (let ((init (with-current-buffer buf
+                                  (list :saved-local-p (local-variable-p 'header-line-format)
+                                        :saved-value header-line-format
+                                        :entries nil))))
+                      (etaf-runtime-ext-put runtime 'header-line-stack init)
+                      init)))
+         (others (cl-remove owner (plist-get stack :entries) :key #'car :test #'eq))
+         (merged (sort (cons (list owner priority format) others)
+                       (lambda (a b) (> (nth 1 a) (nth 1 b))))))
+    (plist-put stack :entries merged)
+    (etaf--header-line-apply runtime)
+    format))
+
+;;;###autoload
+(defun etaf-runtime-clear-header-line (runtime owner)
+  "Release symbol OWNER's header-line claim on RUNTIME and restore lower layers.
+Return non-nil when OWNER had an active claim."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (unless (and (symbolp owner) owner)
+    (signal 'etaf-runtime-error (list "Header-line owner must be a non-nil symbol" owner)))
+  (when-let* ((stack (etaf-runtime-ext-get runtime 'header-line-stack))
+              (entries (plist-get stack :entries)))
+    (let ((remaining (cl-remove owner entries :key #'car :test #'eq)))
+      (unless (= (length remaining) (length entries))
+        (plist-put stack :entries remaining)
+        (etaf--header-line-apply runtime)
+        t))))
 
 ;;;; Sticky Host
 ;;
@@ -545,7 +652,7 @@ Runtime signals `etaf-runtime-error'."
 
 (defun etaf--sticky-span-of (runtime)
   "Return (START . NEXT) of RUNTIME's sticky Host lines, or nil."
-  (when-let* ((ref (etaf-runtime-sticky runtime))
+  (when-let* ((ref (etaf-runtime-ext-get runtime 'sticky))
               (seg (gethash ref (etaf-runtime-hosts runtime)))
               ((plist-get (etaf--host-props (etaf--seg-data seg)) :sticky))
               (node (etaf--seg-node seg))
@@ -590,17 +697,26 @@ Runtime signals `etaf-runtime-error'."
         (setq position next)))
     text))
 
+(defun etaf--sticky-owns-header-p (buffer)
+  "Return non-nil when `sticky' is currently the active header-line owner."
+  (when-let* ((rt (etaf-runtime-for-buffer buffer))
+              (stack (etaf-runtime-ext-get rt 'header-line-stack))
+              (entries (plist-get stack :entries)))
+    (eq (caar entries) 'sticky)))
+
 (defun etaf--sticky-window-update (window &optional start)
   "Show or hide WINDOW's sticky header line without moving `window-start'."
   (when (window-live-p window)
-    (with-current-buffer (window-buffer window)
-      (let* ((span etaf--sticky-span)
-             (pos (or start (window-start window)))
-             (shown (and span (>= pos (cdr span))))
-             (hidden (eq (window-parameter window 'header-line-format) 'none)))
-        (unless (eq (not shown) hidden)
-          (set-window-parameter window 'header-line-format (unless shown 'none))
-          (force-mode-line-update))))))
+    (let ((buf (window-buffer window)))
+      (with-current-buffer buf
+        (when (etaf--sticky-owns-header-p buf)
+          (let* ((span etaf--sticky-span)
+                 (pos (or start (window-start window)))
+                 (shown (and span (>= pos (cdr span))))
+                 (hidden (eq (window-parameter window 'header-line-format) 'none)))
+            (unless (eq (not shown) hidden)
+              (set-window-parameter window 'header-line-format (unless shown 'none))
+              (force-mode-line-update))))))))
 
 (defun etaf--sticky-scroll (window start)
   "Update WINDOW's sticky header visibility after scrolling to START."
@@ -611,16 +727,14 @@ Runtime signals `etaf-runtime-error'."
   (dolist (window (get-buffer-window-list nil nil t))
     (etaf--sticky-window-update window)))
 
-(defun etaf--sticky-clear ()
+(defun etaf--sticky-clear (&optional runtime)
   "Remove sticky header state, face remap and hooks from the current buffer."
-  (when (or etaf--sticky-remap etaf--sticky-span etaf--sticky-string
-            (and (local-variable-p 'header-line-format)
-                 (eq header-line-format etaf--sticky-header-format)))
+  (when (or etaf--sticky-remap etaf--sticky-span etaf--sticky-string)
     (when etaf--sticky-remap
       (face-remap-remove-relative etaf--sticky-remap)
       (setq etaf--sticky-remap nil))
-    (when (local-variable-p 'header-line-format)
-      (kill-local-variable 'header-line-format))
+    (when (and runtime (etaf-runtime-mounted-p runtime))
+      (etaf-runtime-clear-header-line runtime 'sticky))
     (remove-hook 'window-scroll-functions #'etaf--sticky-scroll t)
     (remove-hook 'window-configuration-change-hook #'etaf--sticky-windows t)
     (setq etaf--sticky-span nil
@@ -642,16 +756,16 @@ Runtime signals `etaf-runtime-error'."
                     (face-remap-add-relative
                      'header-line '(:inherit default :box nil :underline nil
                                     :overline nil :inverse-video nil)))
-              (setq-local header-line-format etaf--sticky-header-format)
               (add-hook 'window-scroll-functions #'etaf--sticky-scroll nil t)
               (add-hook 'window-configuration-change-hook
                         #'etaf--sticky-windows nil t))
             (setq etaf--sticky-span span
                   etaf--sticky-string (etaf--sticky-header span))
+            (etaf-runtime-set-header-line runtime 'sticky 10 etaf--sticky-header-format)
             (etaf--sticky-windows))
            (t
-            (setf (etaf-runtime-sticky runtime) nil)
-            (etaf--sticky-clear))))))))
+            (etaf-runtime-ext-rem runtime 'sticky)
+            (etaf--sticky-clear runtime))))))))
 
 ;;;; Observation and operations
 
@@ -690,7 +804,9 @@ Runtime signals `etaf-runtime-error'."
             (and current (eql (etaf-runtime-mount-id runtime)
                               (etaf--observer-context-runtime-id current))))
         (funcall function)
-      (let* ((operation-id (cl-incf (etaf-runtime-next-operation-id runtime)))
+      (let* ((operation-id (let ((n (1+ (or (etaf-runtime-ext-get runtime 'next-operation-id) 0))))
+                             (etaf-runtime-ext-put runtime 'next-operation-id n)
+                             n))
              (revision (etaf-runtime-rev runtime))
              (started (float-time))
              (gc-count gcs-done)
@@ -740,15 +856,16 @@ result and re-signal its error."
 (defun etaf-runtime-event-begin (runtime)
   "Enter one logical event batch for mounted RUNTIME."
   (setq runtime (etaf-runtime-require-mounted runtime))
-  (cl-incf (etaf-runtime-event-depth runtime))
+  (etaf-runtime-ext-put runtime 'event-depth
+                        (1+ (or (etaf-runtime-ext-get runtime 'event-depth) 0)))
   runtime)
 
 ;;;###autoload
 (defun etaf-runtime-event-end (runtime)
   "Leave RUNTIME's logical event batch."
   (when (etaf-runtime-p runtime)
-    (setf (etaf-runtime-event-depth runtime)
-          (max 0 (1- (etaf-runtime-event-depth runtime)))))
+    (etaf-runtime-ext-put runtime 'event-depth
+                          (max 0 (1- (or (etaf-runtime-ext-get runtime 'event-depth) 0)))))
   runtime)
 
 ;;;###autoload
@@ -772,12 +889,12 @@ reruns after it changes."
          ;; The first render runs before its tree is mounted, so it reads
          ;; the viewport the mount is about to take.
          (viewport (or (ebox-mount-viewport buffer)
-                       (let ((fixed (etaf-runtime-fixed-viewport runtime)))
+                       (let ((fixed (etaf-runtime-ext-get runtime 'fixed-viewport)))
                          (ebox-viewport-measure buffer (car fixed) (cdr fixed)))))
-         (cell (or (etaf-runtime-viewport-ref runtime)
-                   (setf (etaf-runtime-viewport-ref runtime)
-                         (etaf--ref-create :value viewport :test #'equal
-                                           :name "viewport")))))
+         (cell (or (etaf-runtime-ext-get runtime 'viewport-ref)
+                   (etaf-runtime-ext-put runtime 'viewport-ref
+                                         (etaf--ref-create :value viewport :test #'equal
+                                                           :name "viewport")))))
     (etaf-value cell)
     viewport))
 
@@ -799,7 +916,7 @@ Runtime signals `etaf-runtime-error'."
 (defun etaf--runtime-viewport-changed (buffer)
   "Publish BUFFER's new viewport to readers of its Runtime's viewport."
   (when-let* ((runtime (etaf-runtime-for-buffer buffer))
-              (cell (etaf-runtime-viewport-ref runtime)))
+              (cell (etaf-runtime-ext-get runtime 'viewport-ref)))
     (let ((etaf--in-viewport-prepare t))
       (etaf-set-value cell (ebox-mount-viewport buffer)))))
 
@@ -883,13 +1000,11 @@ Returned keys:
          (metrics (when runtime (etaf-display-metrics runtime)))
          (graphic (and (frame-live-p frame) (display-graphic-p frame) t))
          (gpu (and graphic
-                   (let ((orig-buf (and buffer (buffer-live-p buffer) buffer)))
+                   (let ((orig-buf (and buffer (buffer-live-p buffer) buffer))
+                         (drv (etaf-renderer 'gpu)))
                      (cond
-                      ((and orig-buf (fboundp 'etaf-gpu-available-p))
-                       (etaf-gpu-available-p orig-buf))
-                      ((and (eq frame (selected-frame))
-                            (fboundp 'etaf-gpu-available-p))
-                       (etaf-gpu-available-p))
+                      ((and drv (functionp (plist-get drv :available-p)))
+                       (funcall (plist-get drv :available-p) orig-buf))
                       (t
                        (and (or (featurep 'egfx) (require 'egfx nil t))
                             (fboundp 'egfx-available-p)
@@ -957,10 +1072,10 @@ A reactive read reruns after settled buffer text scaling, even with a fixed
 viewport.  Image producers can repartition rows without remounting state."
   (let* ((runtime (etaf-runtime-require-mounted runtime))
          (metrics (ebox-display-metrics (etaf-runtime-buffer runtime)))
-         (cell (or (etaf-runtime-display-ref runtime)
-                   (setf (etaf-runtime-display-ref runtime)
-                         (etaf--ref-create :value metrics :test #'equal
-                                           :name "display-metrics")))))
+         (cell (or (etaf-runtime-ext-get runtime 'display-ref)
+                   (etaf-runtime-ext-put runtime 'display-ref
+                                         (etaf--ref-create :value metrics :test #'equal
+                                                           :name "display-metrics")))))
     (etaf-value cell)
     (copy-sequence metrics)))
 
@@ -968,7 +1083,7 @@ viewport.  Image producers can repartition rows without remounting state."
   "Publish BUFFER's settled display metrics and viewport in one batch."
   (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
     (etaf-batch
-      (when-let* ((cell (etaf-runtime-display-ref runtime)))
+      (when-let* ((cell (etaf-runtime-ext-get runtime 'display-ref)))
         (etaf-set-value cell (ebox-display-metrics buffer)))
       (etaf--runtime-viewport-changed buffer))))
 
@@ -988,7 +1103,7 @@ immediately like any other refit."
                (not (and (numberp viewport-height) (> viewport-height 0))))
       (signal 'wrong-type-argument (list 'numberp viewport-height)))
     (etaf--assert-not-rendering 'runtime-refit)
-    (setf (etaf-runtime-fixed-viewport runtime) (cons viewport-width viewport-height))
+    (etaf-runtime-ext-put runtime 'fixed-viewport (cons viewport-width viewport-height))
     (etaf--runtime-relayout runtime viewport-width viewport-height)))
 
 (defun etaf--runtime-relayout (runtime width height)
@@ -1000,7 +1115,7 @@ layout changed, which advances the revision."
    (lambda ()
      (when (ebox-mount-set-viewport (etaf-runtime-buffer runtime) width height)
        (cl-incf (etaf-runtime-rev runtime))
-       (when (etaf-runtime-sticky runtime)
+       (when (etaf-runtime-ext-get runtime 'sticky)
          (etaf--sticky-refresh runtime))
        t))))
 
@@ -1014,7 +1129,7 @@ showing it.  Mounted Runtimes follow window resizes automatically."
          (window (or window (and (buffer-live-p buffer) (get-buffer-window buffer t)))))
     (when (and (etaf-runtime-p runtime) (etaf-runtime-mounted-p runtime)
                (window-live-p window))
-      (setf (etaf-runtime-fixed-viewport runtime) (cons nil nil))
+      (etaf-runtime-ext-put runtime 'fixed-viewport (cons nil nil))
       (etaf--runtime-relayout runtime nil nil)
       (ebox-mount-viewport buffer))))
 

@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-db)
 
 (defcustom etaf-youtube-store-file
@@ -31,13 +32,13 @@
 
 (defun etaf-youtube--store-database ()
   "Return the SQLite database descriptor of the store."
-  (etaf-sqlite-database
+  (etaf-db-database
    etaf-youtube-store-file
-   (etaf-sqlite-table
+   (etaf-db-table
     'entries
-    (list (etaf-sqlite-column :key "key" :type 'text :primary t)
-          (etaf-sqlite-column :value "value" :type 'text :nullable t)
-          (etaf-sqlite-column :updated "updated" :type 'integer :nullable t))
+    (list (etaf-db-column :key "key" :type 'text :primary t)
+          (etaf-db-column :value "value" :type 'text :nullable t)
+          (etaf-db-column :updated "updated" :type 'integer :nullable t))
     :key)))
 
 (defun etaf-youtube--store-preload-resumes (controller cache)
@@ -65,8 +66,8 @@ A failure to open is reported once by the caller; the application continues
 without persistence."
   (condition-case _error
       (let* ((database (etaf-youtube--store-database))
-             (_ (etaf-sqlite-initialize database))
-             (controller (etaf-data-controller (etaf-sqlite-source database)
+             (_ (etaf-db-initialize database))
+             (controller (etaf-data-controller (etaf-db-source database)
                                                :page-size 200 :auto-load nil))
              (cache (make-hash-table :test #'equal)))
         (etaf-youtube--store-preload-resumes controller cache)

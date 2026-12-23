@@ -4,7 +4,7 @@
 
 ;; Author: ETAF contributors
 ;; Version: 0.1.6
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (ebox "3.1.19") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-anim "0.1.0") (ebox "3.1.20") (etaf-ui "0.3.22"))
 ;; Keywords: multimedia, ui, tools
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -465,6 +465,7 @@
       (add-to-list 'load-path lisp-dir))))
 
 (require 'etaf)
+(require 'etaf-anim)
 (require 'ebox)
 (require 'etaf-ui)
 (require 'etaf-media-source)

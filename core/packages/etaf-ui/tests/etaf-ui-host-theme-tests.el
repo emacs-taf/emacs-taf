@@ -93,18 +93,17 @@
                   :type 'wrong-type-argument)))
 
 (ert-deftest etaf-ui-dual-theme-exhaustive-builtin-and-custom-contract ()
-  "All 10 built-in Light/Dark families and 3-seed custom themes enforce WCAG AA."
+  "All 14 built-in Light/Dark families and 3-seed custom themes enforce WCAG AA."
   (let ((orig-fam etaf-ui-theme-family)
         (orig-app etaf-ui-theme-appearance)
         (orig-cus (copy-tree etaf-ui-custom-themes)))
     (unwind-protect
         (progn
-          ;; 1. Exhaustively verify all 18 built-in families x (light, dark) = 36 palettes
+          ;; 1. Exhaustively verify all 14 built-in families x (light, dark) = 28 palettes
           (let ((fams (etaf-ui-theme-families)))
             (dolist (id '(linear paper github catppuccin rose-pine
                           everforest nord tokyo-night gruvbox solarized
-                          document bookshop amber bili ncm youtube
-                          cinema telegram))
+                          document bookshop amber cinema))
               (should (assq id fams))
               (dolist (mode '(light dark))
                 (let* ((p (etaf-ui-dual-theme-palette :family id :appearance mode))
@@ -123,42 +122,42 @@
                   (should (>= (etaf-ui-color-contrast
                                (plist-get p :accent-fg) (plist-get p :accent))
                               4.5))))))
-          ;; 2. Automatic <app>-theme provisioning via `etaf-app-register' + two-tier `:derive'
-          (unwind-protect
-              (progn
-                (etaf-app-register 'etaf-test-auto-theme-app
-                                   :title "Auto Theme App"
-                                   :theme 'bili
-                                   :hosts '(buffer))
-                (should (custom-variable-p 'etaf-test-auto-theme-app-theme))
-                (should (eq (symbol-value 'etaf-test-auto-theme-app-theme) 'bili))
-                (etaf-ui-register-app-theme
-                 'etaf-test-auto-theme-app
-                 :derive (lambda (p)
-                           (list :custom-pill (plist-get p :accent-soft)
-                                 :gold (plist-get p :warn))))
-                (etaf-ui-dual-theme-set :family 'catppuccin :appearance 'dark)
-                ;; Defaults to its declared brand family (`bili') until set to `inherit'
-                (let ((p1 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
-                  (should (eq (plist-get p1 :family) 'bili))
-                  (should (equal (plist-get p1 :accent) "#FB7299"))
-                  (should (equal (plist-get p1 :custom-pill) "#341C28")))
-                ;; Switching `<app>-theme' to `inherit' immediately follows global `catppuccin'
-                (etaf-ui-set-app-theme 'etaf-test-auto-theme-app 'inherit)
-                (let ((p2 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
-                  (should (eq (plist-get p2 :family) 'catppuccin))
-                  (should (equal (plist-get p2 :bg) "#1E1E2E"))
-                  (should (equal (plist-get p2 :custom-pill) "#243252")))
-                ;; Explicit seed keys in a custom theme win over `:derive' fallbacks
-                (etaf-ui-register-theme
-                 'seed-priority-test
-                 :label "Seed Priority"
-                 :light '(:bg "#FAF9F5" :fg "#222222" :accent "#2255CC" :gold "#AA1122")
-                 :dark  '(:bg "#18191E" :fg "#ECEFF4" :accent "#77AAFF" :gold "#FFEE55"))
-                (etaf-ui-set-app-theme 'etaf-test-auto-theme-app 'seed-priority-test)
-                (let ((p3 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
-                  (should (equal (plist-get p3 :gold) "#FFEE55"))))
-            (ignore-errors (etaf-app-unregister 'etaf-test-auto-theme-app)))
+          ;; 2. Automatic <app>-theme provisioning via `etaf-app-register-functions' + two-tier `:derive'
+          (run-hook-with-args
+           'etaf-app-register-functions
+           'etaf-test-auto-theme-app
+           (list :id 'etaf-test-auto-theme-app
+                 :title "Auto Theme App"
+                 :theme 'amber
+                 :hosts '(buffer)))
+          (should (custom-variable-p 'etaf-test-auto-theme-app-theme))
+          (should (eq (symbol-value 'etaf-test-auto-theme-app-theme) 'amber))
+          (etaf-ui-register-app-theme
+           'etaf-test-auto-theme-app
+           :derive (lambda (p)
+                     (list :custom-pill (plist-get p :accent-soft)
+                           :gold (plist-get p :warn))))
+          (etaf-ui-dual-theme-set :family 'catppuccin :appearance 'dark)
+          ;; Defaults to its declared family (`amber') until set to `inherit'
+          (let ((p1 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
+            (should (eq (plist-get p1 :family) 'amber))
+            (should (equal (plist-get p1 :accent) "#E8A33D"))
+            (should (equal (plist-get p1 :custom-pill) "#2B2317")))
+          ;; Switching `<app>-theme' to `inherit' immediately follows global `catppuccin'
+          (etaf-ui-set-app-theme 'etaf-test-auto-theme-app 'inherit)
+          (let ((p2 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
+            (should (eq (plist-get p2 :family) 'catppuccin))
+            (should (equal (plist-get p2 :bg) "#1E1E2E"))
+            (should (equal (plist-get p2 :custom-pill) "#243252")))
+          ;; Explicit seed keys in a custom theme win over `:derive' fallbacks
+          (etaf-ui-register-theme
+           'seed-priority-test
+           :label "Seed Priority"
+           :light '(:bg "#FAF9F5" :fg "#222222" :accent "#2255CC" :gold "#AA1122")
+           :dark  '(:bg "#18191E" :fg "#ECEFF4" :accent "#77AAFF" :gold "#FFEE55"))
+          (etaf-ui-set-app-theme 'etaf-test-auto-theme-app 'seed-priority-test)
+          (let ((p3 (etaf-ui-dual-theme-palette :app 'etaf-test-auto-theme-app)))
+            (should (equal (plist-get p3 :gold) "#FFEE55")))
           ;; 2. User 3-seed custom theme auto-derives all 35+ roles & repaints reactively
           (etaf-ui-register-theme
            'monokai-zen

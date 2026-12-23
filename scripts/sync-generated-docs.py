@@ -46,11 +46,15 @@ CORE_LOAD_ORDER = (
     "ekp",
     "ebox",
     "etaf",
-    "etaf-media",
-    "etaf-ui",
-    "etaf-doc",
+    "etaf-anim",
+    "etaf-data",
     "etaf-db",
+    "etaf-ui",
+    "etaf-shell",
     "etaf-posframe",
+    "etaf-media",
+    "etaf-doc",
+    "etaf-gpu",
     "etaf-ext",
     "etaf-gamekit",
 )
@@ -84,7 +88,7 @@ def collect_workspace_facts(root: Path) -> dict:
     ws = workspace_layout.load_workspace(root)
     rel_sel = load_json(root / "release-dependencies.json")
     catalog = load_json(root / "scripts" / "doc-catalog.json")
-    book = load_json(root / "core" / "packages" / "etaf-manual" / "book" / "book.json")
+    book = load_json(root / "manual" / "etaf-manual" / "book" / "book.json")
     packages_ws = ws.get("packages") or {}
     pkg_meta: dict[str, dict] = {}
     for name, meta in sorted(packages_ws.items()):
@@ -196,6 +200,7 @@ def _layer_buckets(facts: dict) -> dict[str, list[str]]:
         if m["path"].startswith("core/packages/") and m.get("role") == "extension"
     ]
     incubating_fw = [n for n, m in pkgs.items() if m["path"].startswith("incubating/")]
+    manual_pkgs = [n for n, m in pkgs.items() if m["path"].startswith("manual/")]
     libs = [n for n, m in pkgs.items() if m["path"].startswith("libs/")]
     apps = [n for n, m in pkgs.items() if m["path"].startswith("apps/")]
     games = [n for n, m in pkgs.items() if m["path"].startswith("games/")]
@@ -203,6 +208,7 @@ def _layer_buckets(facts: dict) -> dict[str, list[str]]:
         "core_fw": ordered_names(core_fw, cat.get("core_order", [])),
         "core_ext": ordered_names(core_ext, cat.get("extension_order", [])),
         "incubating": ordered_names(incubating_fw, cat.get("core_order", [])),
+        "manual": ordered_names(manual_pkgs, cat.get("core_order", [])),
         "libs": ordered_names(libs, cat.get("lib_order", [])),
         "apps": ordered_names(apps, cat.get("app_order", [])),
         "games": ordered_names(games, cat.get("game_order", [])),
@@ -224,8 +230,9 @@ def render_root_overview(facts: dict, lang: str) -> str:
     total = len(pkgs)
 
     if lang == "en":
-        core_part = f"{len(core_active)} core framework, extension, installer and reference-manual packages"
+        core_part = f"{len(core_active)} core framework, extension and installer packages"
         inc_clause = f", `incubating/` ({len(core_inc)} monorepo-only incubating)" if core_inc else ""
+        manual_clause = f", `manual/` ({len(b['manual'])} standalone reference-manual package)" if b["manual"] else ""
         libs_part = (
             f"{len(libs_active)} standalone {'library' if len(libs_active) == 1 else 'libraries'}"
             + (f" plus {len(libs_inc)} incubating" if libs_inc else "")
@@ -235,18 +242,19 @@ def render_root_overview(facts: dict, lang: str) -> str:
         apps_part = f"{len(apps_active)} applications" + (f" plus {len(apps_inc)} incubating" if apps_inc else "")
         games_part = f"{len(games_active)} games" + (f" plus {len(games_inc)} incubating" if games_inc else "")
         libs_clause = f", `libs/` ({libs_part}, independent of ETAF)" if b["libs"] else ""
-        n_layers = 3 + (1 if core_inc else 0) + (1 if b["libs"] else 0)
-        layers_word = {3: "three", 4: "four", 5: "five"}[n_layers]
+        n_layers = 3 + (1 if core_inc else 0) + (1 if b["manual"] else 0) + (1 if b["libs"] else 0)
+        layers_word = {3: "three", 4: "four", 5: "five", 6: "six"}[n_layers]
         return (
             "This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** "
             f"and canonical home for development, pull requests and CI across all {total} packages in the ecosystem. "
             f"Packages are organized into {layers_word} layers: `core/packages/` ({core_part}, projected together to "
-            f"[emacs-taf/etaf](https://github.com/emacs-taf/etaf)){inc_clause}{libs_clause}, "
+            f"[emacs-taf/etaf](https://github.com/emacs-taf/etaf)){inc_clause}{manual_clause}{libs_clause}, "
             f"`apps/` ({apps_part}) and `games/` ({games_part}), where published standalone packages project individually to "
             "`https://github.com/emacs-taf/<package>`."
         )
-    core_part = f"{len(core_active)} 个核心框架、通用扩展、安装器与参考手册包"
+    core_part = f"{len(core_active)} 个核心框架、通用扩展与安装器包"
     inc_clause = f"、`incubating/`（{len(core_inc)} 个仅在 Monorepo 孵化的基础包）" if core_inc else ""
+    manual_clause = f"、`manual/`（{len(b['manual'])} 个独立参考手册与官网包）" if b["manual"] else ""
     libs_part = (
         f"{len(libs_active)} 个独立基础库" + (f"及 {len(libs_inc)} 个孵化基础库" if libs_inc else "")
         if libs_active else f"{len(libs_inc)} 个孵化独立基础库"
@@ -254,15 +262,15 @@ def render_root_overview(facts: dict, lang: str) -> str:
     apps_part = f"{len(apps_active)} 个应用" + (f"及 {len(apps_inc)} 个孵化应用" if apps_inc else "")
     games_part = f"{len(games_active)} 款游戏" + (f"及 {len(games_inc)} 款孵化游戏" if games_inc else "")
     libs_clause = f"、`libs/`（{libs_part}，不依赖 ETAF）" if b["libs"] else ""
-    n_layers = 3 + (1 if core_inc else 0) + (1 if b["libs"] else 0)
-    layers_word = {3: "三", 4: "四", 5: "五"}[n_layers]
+    n_layers = 3 + (1 if core_inc else 0) + (1 if b["manual"] else 0) + (1 if b["libs"] else 0)
+    layers_word = {3: "三", 4: "四", 5: "五", 6: "六"}[n_layers]
     return (
         "本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，"
         f"也是整个生态全部 {total} 个包统一的源码、Pull Request 与 CI 入口。"
         f"各包按产品边界分为{layers_word}层：`core/packages/`（{core_part}，整目录自动投影到 "
-        f"[emacs-taf/etaf](https://github.com/emacs-taf/etaf)）{inc_clause}{libs_clause}、"
+        f"[emacs-taf/etaf](https://github.com/emacs-taf/etaf)）{inc_clause}{manual_clause}{libs_clause}、"
         f"`apps/`（{apps_part}）与 `games/`（{games_part}），"
-        "已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。"
+        "已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。"
     )
 
 
@@ -303,6 +311,16 @@ def render_root_packages(facts: dict, lang: str) -> str:
         ]
         for n in b["core_ext"]:
             lines.append(f"| [{n}]({pkgs[n]['path']}) | {describe(facts, n, 'en')} | {format_deps(facts, n, 'en')} |")
+        if b["manual"]:
+            lines += [
+                "",
+                "### Reference Manual & Site (`manual/`)",
+                "",
+                "| Package | Responsibility | Framework dependencies |",
+                "| --- | --- | --- |",
+            ]
+            for n in b["manual"]:
+                lines.append(f"| {_pkg_link(pkgs[n])} | {describe(facts, n, 'en')} | {format_deps(facts, n, 'en')} |")
         if b["incubating"]:
             lines += [
                 "",
@@ -380,6 +398,16 @@ def render_root_packages(facts: dict, lang: str) -> str:
     ]
     for n in b["core_ext"]:
         lines.append(f"| [{n}]({pkgs[n]['path']}) | {describe(facts, n, 'zh')} | {format_deps(facts, n, 'zh')} |")
+    if b["manual"]:
+        lines += [
+            "",
+            "### 参考手册与官网（`manual/`）",
+            "",
+            "| 包名 | 职责 | 框架依赖 |",
+            "| --- | --- | --- |",
+        ]
+        for n in b["manual"]:
+            lines.append(f"| {_pkg_link(pkgs[n])} | {describe(facts, n, 'zh')} | {format_deps(facts, n, 'zh')} |")
     if b["incubating"]:
         lines += [
             "",
@@ -443,6 +471,7 @@ def render_root_layout(facts: dict, lang: str) -> str:
     b = _layer_buckets(facts)
     core_n = len(b["core_fw"]) + len(b["core_ext"])
     inc_n = len(b["incubating"])
+    manual_n = len(b["manual"])
     libs_n = len(b["libs"])
     apps_n = len(b["apps"])
     games_n = len(b["games"])
@@ -451,10 +480,12 @@ def render_root_layout(facts: dict, lang: str) -> str:
         out = [
             "```text",
             "emacs-taf/",
-            f"├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<{core_n} core/ext/manual pkgs>",
+            f"├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<{core_n} core/ext/installer pkgs>",
         ]
         if inc_n:
             out.append(f"├── incubating/               # {inc_n} monorepo-only incubating package(s) (excluded from core projection)")
+        if manual_n:
+            out.append(f"├── manual/                   # {manual_n} standalone reference manual & site package (→ emacs-taf/etaf-manual)")
         if libs_n:
             out.append(f"├── libs/                     # {libs_n} standalone general-purpose libraries (independent of ETAF)")
         out += [
@@ -476,10 +507,12 @@ def render_root_layout(facts: dict, lang: str) -> str:
     out = [
         "```text",
         "emacs-taf/",
-        f"├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<{core_n} 个框架/扩展/手册包>",
+        f"├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<{core_n} 个框架/扩展/安装器包>",
     ]
     if inc_n:
         out.append(f"├── incubating/               # {inc_n} 个仅保留在 Monorepo 的孵化包（不进入核心投影）")
+    if manual_n:
+        out.append(f"├── manual/                   # {manual_n} 个独立中英双语参考手册与官网包（→ emacs-taf/etaf-manual）")
     if libs_n:
         out.append(f"├── libs/                     # {libs_n} 个独立通用基础库（不依赖 ETAF，各自独立投影）")
     out += [
@@ -551,15 +584,16 @@ def render_core_packages(facts: dict, lang: str) -> str:
         ]
         for n in ext_only:
             lines.append(f"| [`{n}`](packages/{n}) | {describe(facts, n, 'en', core=True)} |")
-        lines += [
-            "",
-            "### Documentation & Reference Manual",
-            "",
-            "| Package | Description |",
-            "| --- | --- |",
-        ]
-        for n in manual_only:
-            lines.append(f"| [`{n}`](packages/{n}) | {describe(facts, n, 'en', core=True)} |")
+        if manual_only:
+            lines += [
+                "",
+                "### Documentation & Reference Manual",
+                "",
+                "| Package | Description |",
+                "| --- | --- |",
+            ]
+            for n in manual_only:
+                lines.append(f"| [`{n}`](packages/{n}) | {describe(facts, n, 'en', core=True)} |")
         if inc_core:
             lines += [
                 "",
@@ -589,15 +623,16 @@ def render_core_packages(facts: dict, lang: str) -> str:
     ]
     for n in ext_only:
         lines.append(f"| [`{n}`](packages/{n}) | {describe(facts, n, 'zh', core=True)} |")
-    lines += [
-        "",
-        "### 文档与参考手册",
-        "",
-        "| 包名 | 说明 |",
-        "| --- | --- |",
-    ]
-    for n in manual_only:
-        lines.append(f"| [`{n}`](packages/{n}) | {describe(facts, n, 'zh', core=True)} |")
+    if manual_only:
+        lines += [
+            "",
+            "### 文档与参考手册",
+            "",
+            "| 包名 | 说明 |",
+            "| --- | --- |",
+        ]
+        for n in manual_only:
+            lines.append(f"| [`{n}`](packages/{n}) | {describe(facts, n, 'zh', core=True)} |")
     if inc_core:
         lines += [
             "",
@@ -857,10 +892,10 @@ def target_files(root: Path, facts: dict) -> list[Path]:
         root / "README.zh-CN.md",
         root / "core" / "README.md",
         root / "core" / "README.zh-CN.md",
-        root / "core" / "packages" / "etaf-manual" / "book" / "en" / "introduction.md",
-        root / "core" / "packages" / "etaf-manual" / "book" / "zh-CN" / "introduction.md",
-        root / "core" / "packages" / "etaf-manual" / "book" / "en" / "versions-and-migration.md",
-        root / "core" / "packages" / "etaf-manual" / "book" / "zh-CN" / "versions-and-migration.md",
+        root / "manual" / "etaf-manual" / "book" / "en" / "introduction.md",
+        root / "manual" / "etaf-manual" / "book" / "zh-CN" / "introduction.md",
+        root / "manual" / "etaf-manual" / "book" / "en" / "versions-and-migration.md",
+        root / "manual" / "etaf-manual" / "book" / "zh-CN" / "versions-and-migration.md",
     ]
     for name, meta in sorted(facts["packages"].items()):
         if meta["path"].startswith(("apps/", "games/")):
@@ -877,10 +912,10 @@ def required_blocks(root: Path, facts: dict) -> dict[Path, list[str]]:
         root / "README.zh-CN.md": ["root-badges-zh", "root-overview-zh", "root-packages-zh", "root-layout-zh"],
         root / "core" / "README.md": ["core-overview-en", "core-packages-en"],
         root / "core" / "README.zh-CN.md": ["core-overview-zh", "core-packages-zh"],
-        root / "core" / "packages" / "etaf-manual" / "book" / "en" / "introduction.md": ["manual-versions-en"],
-        root / "core" / "packages" / "etaf-manual" / "book" / "zh-CN" / "introduction.md": ["manual-versions-zh"],
-        root / "core" / "packages" / "etaf-manual" / "book" / "en" / "versions-and-migration.md": ["manual-version-table-en"],
-        root / "core" / "packages" / "etaf-manual" / "book" / "zh-CN" / "versions-and-migration.md": ["manual-version-table-zh"],
+        root / "manual" / "etaf-manual" / "book" / "en" / "introduction.md": ["manual-versions-en"],
+        root / "manual" / "etaf-manual" / "book" / "zh-CN" / "introduction.md": ["manual-versions-zh"],
+        root / "manual" / "etaf-manual" / "book" / "en" / "versions-and-migration.md": ["manual-version-table-en"],
+        root / "manual" / "etaf-manual" / "book" / "zh-CN" / "versions-and-migration.md": ["manual-version-table-zh"],
     }
     return {p: ids for p, ids in req.items() if p.is_file()}
 

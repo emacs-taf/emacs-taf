@@ -22,6 +22,7 @@
 (require 'subr-x)
 (require 'filenotify)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-org-parse)
 (require 'etaf-org-model)
 

@@ -13,6 +13,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-bili-theme)
 (require 'etaf-bili-service)
 (require 'etaf-bili-store)

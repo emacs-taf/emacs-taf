@@ -12,6 +12,7 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'posframe)
 (require 'etaf-posframe-pool)
 (require 'etaf-posframe-panel)

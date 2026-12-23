@@ -24,6 +24,7 @@
 (require 'filenotify)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-md-theme)
 (require 'etaf-md-model)
 (require 'etaf-md-views)

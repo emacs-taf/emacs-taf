@@ -28,20 +28,49 @@
 (require 'etaf-runtime)
 (require 'etaf-error-boundary)
 (require 'etaf-events)
-(require 'etaf-pane)
 
 (defvar etaf--current-runtime)
 (defvar etaf--current-event)
 (defvar etaf--runtimes)
-(defvar etaf--help-state)
-(declare-function etaf-help "etaf-help" (&optional runtime))
-(declare-function etaf-palette "etaf-keys-palette" (&optional runtime))
-(declare-function etaf-item-actions-open-current "etaf-keys-palette" (&optional runtime))
-(declare-function etaf-action-menu-close "etaf-keys-palette" (&optional runtime))
-(declare-function etaf-quick-jump "etaf-jump" (&optional pane-only runtime))
-(declare-function etaf-caret-toggle "etaf-jump" (&optional runtime))
-(declare-function etaf--jump-cleanup "etaf-jump" (runtime))
-(declare-function etaf-app-close "etaf-app" (&optional buffer-or-name))
+
+;;;; Extension hooks (installed by higher layers such as `etaf-shell')
+
+(defvar etaf-keys-base-binding-functions nil
+  "Abnormal hook run with `(MAP MODAL-P)' when rebuilding `etaf-base-map'.
+Higher layers such as `etaf-shell' register fallback workspace bindings here.")
+
+(defvar etaf-keys-pane-provider-function nil
+  "Optional function `(RUNTIME)' returning pane scope info plist, or nil.
+Expected keys: `:panes' (visible panes in scope), `:all-panes' (all panes in
+RUNTIME) and `:active-pane' (current pane plist with `:id', `:label', `:ref'
+and optional `:keymap').")
+
+(defvar etaf-keys-pane-focus-hook nil
+  "Hook run with `(RUNTIME REF)' when keyboard focus moves to Host REF.")
+
+(defvar etaf-keys-pane-cycle-function nil
+  "Optional function `(RUNTIME DELTA)' cycling workspace panes on Tab/S-Tab.
+DELTA is `1' (forward) or `-1' (backward).  Return non-nil when handled.")
+
+(defvar etaf-keys-modal-guard-functions nil
+  "Abnormal hook run with `(RUNTIME BOUNDARY-P)' returning guard keymap(s).
+Each function returns nil, a keymap, or a list of keymaps inserted below the
+active scope's own keymaps during navigation composition.")
+
+(defvar etaf-keys-dismiss-functions nil
+  "Abnormal hook run with `(RUNTIME &optional QUERY-ONLY)' for layer dismissal.
+When QUERY-ONLY is non-nil, return non-nil if an extension layer is currently
+dismissable.  Otherwise dismiss the layer and return non-nil if handled.")
+
+(defvar etaf-keys-help-active-function nil
+  "Optional function `(RUNTIME)' returning non-nil while key help is open.")
+
+(defvar etaf-keys-close-function nil
+  "Optional zero-argument function run by fallback `q' when unbound by the app.")
+
+(defvar etaf-keys-reserved-event-functions nil
+  "Abnormal hook of zero-argument functions returning extra reserved event vectors
+that extension key layers cannot bind.")
 
 ;;;; User configuration
 
@@ -52,10 +81,8 @@
 (defun etaf--keys-set-option (symbol value)
   "Set custom option SYMBOL to VALUE and refresh mounted ETAF keymap stacks."
   (set-default symbol value)
-  (when (fboundp 'etaf--keys-rebuild-base-maps)
-    (etaf--keys-rebuild-base-maps))
-  (when (fboundp 'etaf--keys-sync-all)
-    (etaf--keys-sync-all)))
+  (when (fboundp 'etaf-keys-rebuild-base-maps)
+    (etaf-keys-rebuild-base-maps)))
 
 (defcustom etaf-key-standard-actions
   '((:refresh . "g")
@@ -78,12 +105,6 @@ keymaps; this option additionally remaps semantic slots and legacy `:keys'."
                 :value-type
                 (alist :key-type (choice symbol string)
                        :value-type (choice (const :tag "Unbound" nil) string)))
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
-(defcustom etaf-key-help-open "?"
-  "Fallback key sequence opening `etaf-help' in `etaf-base-map', or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
   :set #'etaf--keys-set-option
   :group 'etaf-keys)
 
@@ -112,29 +133,6 @@ conflict errors."
   :type 'string
   :group 'etaf-keys)
 
-(defcustom etaf-key-quick-jump "M-f"
-  "Fallback key sequence activating on-demand `etaf-quick-jump' hints, or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
-(defcustom etaf-key-quick-jump-alphabet "asdfghjklqwertyuiop"
-  "Home-row-first alphabet used for prefix-free `etaf-quick-jump' hint codes."
-  :type 'string
-  :group 'etaf-keys)
-
-(defcustom etaf-key-caret-toggle "C-c v"
-  "Fallback key sequence toggling `etaf-caret-toggle' copy mode, or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
-(defcustom etaf-key-palette-open ":"
-  "Fallback key sequence opening `etaf-palette', or nil."
-  :type '(choice (const :tag "Disabled" nil) string)
-  :set #'etaf--keys-set-option
-  :group 'etaf-keys)
-
 (defcustom etaf-key-focus-echo t
   "When non-nil, show a focused Host's `:help-echo' quietly in the echo area."
   :type 'boolean
@@ -147,9 +145,6 @@ conflict errors."
 
 (defvar etaf-key-navigation-enter-hook nil
   "Hook run with `(RUNTIME)' when an ETAF Runtime enters `navigation' state.")
-
-(defvar etaf-palette-providers nil
-  "Functions `(RUNTIME -> ((LABEL ANNOTATION FN) ...))' extending `etaf-palette'.")
 
 ;;;; Static keymap registry & `etaf-define-keymap'
 
@@ -188,6 +183,23 @@ conflict errors."
   "Return non-printable interrupt events reserved against extension/input maps.
 Ordinary letters, digits, punctuation, Tab and arrows are never reserved."
   (list [escape] [?\C-g]))
+
+;;;###autoload
+(defun etaf-keys-reserved-events ()
+  "Return event vectors reserved against extension key layers and input maps."
+  (let ((events (copy-sequence (etaf--keys-reserved-events))))
+    (dolist (fn etaf-keys-reserved-event-functions)
+      (when (functionp fn)
+        (dolist (ev (ignore-errors (funcall fn)))
+          (when (and (vectorp ev) (> (length ev) 0))
+            (push ev events)))))
+    events))
+
+;;;###autoload
+(defun etaf-keys-keymap-metadata (map &optional sym)
+  "Return recorded help metadata plist `(:name :group :entries)' for MAP or SYM."
+  (or (and sym (gethash sym etaf--keymap-doc-table))
+      (and map (gethash map etaf--keymap-doc-table))))
 
 ;;;###autoload
 (defun etaf-keymap-reserved-events (keymap)
@@ -475,8 +487,8 @@ Stops at the nearest `:focus-scope' (`local' or `modal') boundary."
 
 (defun etaf--keys-app-quit-or-close ()
   "Close the current ETAF application buffer, or quit the window."
-  (if (and (fboundp 'etaf-app-state) (etaf-app-state (current-buffer)))
-      (etaf-app-close (current-buffer))
+  (if (functionp etaf-keys-close-function)
+      (funcall etaf-keys-close-function)
     (quit-window)))
 
 (defun etaf--keys-interactive-runtime (&optional runtime)
@@ -501,11 +513,12 @@ When FROM-QUIT-P is non-nil (`C-g') and no layer is open, run `keyboard-quit'."
              (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
              (dismiss-ref (etaf--keys-dismiss-ref runtime chain))
              (rt-dismiss (and (not boundary-p)
-                              (etaf-runtime-dismiss-handler runtime))))
+                              (etaf-runtime-ext-get runtime 'dismiss-handler))))
         (cond
-         ((etaf-runtime-action-menu-state runtime)
-          (when (fboundp 'etaf-action-menu-close)
-            (etaf-action-menu-close runtime)))
+         ((cl-some (lambda (fn)
+                     (and (functionp fn) (funcall fn runtime nil)))
+                   etaf-keys-dismiss-functions)
+          t)
          (dismiss-ref
           (etaf-dispatch-event runtime dismiss-ref 'dismiss))
          ((functionp rt-dismiss)
@@ -518,41 +531,34 @@ When FROM-QUIT-P is non-nil (`C-g') and no layer is open, run `keyboard-quit'."
   "Return non-nil when RUNTIME currently has an active dismissable layer."
   (let* ((chain (etaf--keys-chain runtime))
          (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain))))))
-    (and (or (etaf-runtime-action-menu-state runtime)
-             (buffer-local-value 'etaf--help-state (etaf-runtime-buffer runtime))
+    (and (or (cl-some (lambda (fn)
+                        (and (functionp fn) (funcall fn runtime t)))
+                      etaf-keys-dismiss-functions)
+             (and (functionp etaf-keys-help-active-function)
+                  (funcall etaf-keys-help-active-function runtime))
              (etaf--keys-dismiss-ref runtime chain)
              (and (not boundary-p)
-                  (functionp (etaf-runtime-dismiss-handler runtime))))
+                  (functionp (etaf-runtime-ext-get runtime 'dismiss-handler))))
          t)))
 
 (defun etaf--keys-tab-forward (&optional runtime)
   "Cycle workspace `:pane' containers on `Tab', or step form/focus stops."
   (setq runtime (etaf--keys-interactive-runtime runtime))
   (let* ((chain (etaf--keys-chain runtime))
-         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
-         (native-panes
-          (and (not boundary-p)
-               (cl-remove-if-not
-                (lambda (p)
-                  (and (plist-get p :native-p) (null (plist-get p :parent))))
-                (etaf--panes-in-scope runtime)))))
-    (if (>= (length native-panes) 2)
-        (etaf-pane-next runtime)
+         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain))))))
+    (unless (and (not boundary-p)
+                 (functionp etaf-keys-pane-cycle-function)
+                 (funcall etaf-keys-pane-cycle-function runtime 1))
       (etaf-focus-next runtime))))
 
 (defun etaf--keys-tab-backward (&optional runtime)
   "Cycle workspace `:pane' containers backward on `S-Tab', or step focus stops."
   (setq runtime (etaf--keys-interactive-runtime runtime))
   (let* ((chain (etaf--keys-chain runtime))
-         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
-         (native-panes
-          (and (not boundary-p)
-               (cl-remove-if-not
-                (lambda (p)
-                  (and (plist-get p :native-p) (null (plist-get p :parent))))
-                (etaf--panes-in-scope runtime)))))
-    (if (>= (length native-panes) 2)
-        (etaf-pane-previous runtime)
+         (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain))))))
+    (unless (and (not boundary-p)
+                 (functionp etaf-keys-pane-cycle-function)
+                 (funcall etaf-keys-pane-cycle-function runtime -1))
       (etaf-focus-previous runtime))))
 
 (defun etaf--keys-focus-first-stop ()
@@ -576,7 +582,9 @@ When FROM-QUIT-P is non-nil (`C-g') and no layer is open, run `keyboard-quit'."
 (defun etaf--keys-search-focus ()
   "Focus and activate the search input in the current ETAF Runtime, if any."
   (let* ((rt (etaf--keys-interactive-runtime))
-         (panes (etaf--panes-in-scope rt))
+         (pane-info (and (functionp etaf-keys-pane-provider-function)
+                         (funcall etaf-keys-pane-provider-function rt)))
+         (panes (plist-get pane-info :panes))
          (spane (cl-find 'search panes :key (lambda (p) (plist-get p :id))))
          (target
           (or (and spane (plist-get spane :enter))
@@ -660,22 +668,23 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 (defconst etaf--cmd-edge-last (etaf--keys-base-cmd 'etaf-focus-last #'etaf--keys-focus-last-stop))
 (defconst etaf--cmd-space (etaf--keys-base-cmd 'etaf-space #'etaf--keys-space-dwim))
 
+;;;###autoload
+(defun etaf-keys-bind-fallback (map key command)
+  "Bind KEY in MAP to COMMAND only when no lower buffer map claims KEY."
+  (let ((ev (etaf--keys-event key)))
+    (when (> (length ev) 0)
+      (define-key map ev (etaf--keys-make-fallback-item ev command)))))
+
 (defun etaf--keys-bind-navigation-primitives (map modal-p)
   "Populate shared navigation primitives on MAP (MODAL-P restricts workspace keys)."
   (when modal-p
     (define-key map [escape] etaf--cmd-dismiss))
-  (when (and (stringp etaf-key-help-open) (not (string-empty-p etaf-key-help-open)))
-    (define-key map (etaf--keys-event etaf-key-help-open) #'etaf-help))
-  (when (and (stringp etaf-key-quick-jump) (not (string-empty-p etaf-key-quick-jump)))
-    (define-key map (etaf--keys-event etaf-key-quick-jump) #'etaf-quick-jump))
-  (when (and (stringp etaf-key-caret-toggle) (not (string-empty-p etaf-key-caret-toggle)))
-    (define-key map (etaf--keys-event etaf-key-caret-toggle) #'etaf-caret-toggle))
   (unless modal-p
-    (when (and (stringp etaf-key-palette-open) (not (string-empty-p etaf-key-palette-open)))
-      (define-key map (etaf--keys-event etaf-key-palette-open) #'etaf-palette))
     (define-key map (kbd "q") (etaf--keys-make-fallback-item [?q] etaf--cmd-app-close))
-    (define-key map (kbd "/") (etaf--keys-make-fallback-item [?/] etaf--cmd-search))
-    (define-key map (kbd ".") (etaf--keys-make-fallback-item [?.] #'etaf-item-actions-open-current)))
+    (define-key map (kbd "/") (etaf--keys-make-fallback-item [?/] etaf--cmd-search)))
+  (dolist (fn etaf-keys-base-binding-functions)
+    (when (functionp fn)
+      (funcall fn map modal-p)))
   (dolist (ev (list (vconcat (kbd "TAB")) (vconcat (kbd "<tab>"))))
     (define-key map ev (if modal-p #'etaf-focus-next etaf--cmd-tab-fwd)))
   (dolist (ev (list (vconcat (kbd "S-TAB")) (vconcat (kbd "<backtab>"))))
@@ -715,13 +724,20 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
       (define-key map ev (etaf--keys-make-fallback-item ev #'ebox-scroll-page-up)))))
 
 (defun etaf--keys-rebuild-base-maps ()
-  "Rebuild `etaf-base-map' and `etaf--modal-base-map' from user options."
+  "Rebuild `etaf-base-map' and `etaf--modal-base-map' from user options and hooks."
   (setcdr etaf-base-map nil)
   (etaf--keys-bind-navigation-primitives etaf-base-map nil)
   (set-keymap-parent etaf-base-map etaf--keys-canvas-fallback-map)
   (setcdr etaf--modal-base-map nil)
   (etaf--keys-bind-navigation-primitives etaf--modal-base-map t)
   (set-keymap-parent etaf--modal-base-map etaf--keys-boundary-guard-map))
+
+;;;###autoload
+(defun etaf-keys-rebuild-base-maps ()
+  "Rebuild `etaf-base-map' and refresh keymap stacks across mounted Runtimes."
+  (etaf--keys-rebuild-base-maps)
+  (when (fboundp 'etaf--keys-sync-all)
+    (etaf--keys-sync-all)))
 
 (etaf--keys-rebuild-base-maps)
 
@@ -739,7 +755,7 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 (defun etaf--keys-find-override (runtime raw-key base-ev fn)
   "Look up a user override `(t . NEW-KEY)' for entry in RUNTIME, or nil."
   (when etaf-key-app-overrides
-    (let* ((meta (and runtime (etaf-runtime-meta-snapshot runtime)))
+    (let* ((meta (and runtime (etaf-runtime-ext-get runtime 'meta-snapshot)))
            (app (plist-get meta :app))
            (scopes (delq nil (list (and app (assq app etaf-key-app-overrides))
                                    (assq t etaf-key-app-overrides))))
@@ -833,7 +849,7 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 (defun etaf--keys-register (runtime _keys)
   "Mark RUNTIME's keymap composition signature dirty after a key Host commits."
   (when runtime
-    (setf (etaf-runtime-key-cache-sig runtime) nil)))
+    (etaf-runtime-ext-rem runtime 'key-cache-sig)))
 
 (defun etaf--keys-run (runtime ref command)
   "Execute COMMAND for Host REF in RUNTIME inside an event batch boundary."
@@ -883,7 +899,7 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
   (let* ((host-seg (etaf--runtime-host-seg runtime ref))
          (host (and host-seg (etaf--seg-data host-seg)))
          (cached (and host (etaf--host-legacy-keymap host)))
-         (app (plist-get (etaf-runtime-meta-snapshot runtime) :app))
+         (app (plist-get (etaf-runtime-ext-get runtime 'meta-snapshot) :app))
          (cache-key (list keys source app etaf-key-standard-actions etaf-key-app-overrides)))
     (if (and (consp cached) (equal (car cached) cache-key))
         (cdr cached)
@@ -959,7 +975,7 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
   "Compile RUNTIME's registered extension key layers into a sparse keymap."
   (let ((map (make-sparse-keymap))
         (bound nil))
-    (dolist (pair (etaf-runtime-key-layers runtime))
+    (dolist (pair (etaf-runtime-ext-get runtime 'key-layers))
       (dolist (entry (plist-get (cdr pair) :entries))
         (let ((ev (car entry))
               (cmd (nth 1 entry)))
@@ -970,9 +986,9 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 
 (defun etaf--keys-collect-pointer-map (runtime)
   "Return a dynamic pointer/wheel keymap if any Host in RUNTIME declares one."
-  (let ((table (etaf-runtime-key-hosts runtime))
+  (let ((table (etaf-runtime-ext-get runtime 'key-hosts))
         events)
-    (when (> (hash-table-count table) 0)
+    (when (and table (> (hash-table-count table) 0))
       (maphash
        (lambda (_ref seg)
          (dolist (binding (plist-get (etaf--host-props (etaf--seg-data seg)) :keys))
@@ -991,7 +1007,9 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
                             (let ((e ev))
                               (lambda (_b)
                                 (when (and (etaf-runtime-mounted-p runtime)
-                                           (eq (etaf-runtime-key-state runtime) 'navigation))
+                                           (eq (or (etaf-runtime-ext-get runtime 'key-state)
+                                                   'navigation)
+                                               'navigation))
                                   (let* ((event last-input-event)
                                          (pos (and (consp event) (consp (cdr event))
                                                    (event-start event)))
@@ -1016,9 +1034,9 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 
 (defun etaf--keys-collect-subhost-map (runtime root-ref)
   "Return a point-aware `:filter' keymap when non-root Hosts bind keyboard keys."
-  (let ((table (etaf-runtime-key-hosts runtime))
+  (let ((table (etaf-runtime-ext-get runtime 'key-hosts))
         events)
-    (when (> (hash-table-count table) 0)
+    (when (and table (> (hash-table-count table) 0))
       (maphash
        (lambda (ref seg)
          (unless (equal ref root-ref)
@@ -1049,7 +1067,9 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
                  (let ((e ev))
                    (lambda (_b)
                      (when (and (etaf-runtime-mounted-p runtime)
-                                (eq (etaf-runtime-key-state runtime) 'navigation))
+                                (eq (or (etaf-runtime-ext-get runtime 'key-state)
+                                        'navigation)
+                                    'navigation))
                        (let* ((live-chain (etaf--keys-chain runtime))
                               (return-p (member e '([13] [return])))
                               (pressed (and return-p
@@ -1091,8 +1111,9 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
   (let* ((buf (etaf-runtime-buffer runtime))
          (default-title (string-trim (buffer-name buf) "[ *]+" "[ *]+"))
          (top-ref (car (last chain)))
-         (panes (etaf--panes-in-scope runtime))
-         (active-pane (etaf--pane-current runtime panes))
+         (pane-info (and (functionp etaf-keys-pane-provider-function)
+                         (funcall etaf-keys-pane-provider-function runtime)))
+         (active-pane (plist-get pane-info :active-pane))
          (seen-maps nil)
          (records nil))
     (cl-labels
@@ -1103,10 +1124,15 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
                    records))))
       ;; 1. Active Pane `:keymap' (innermost scope above root app keymap).
       (when-let* ((pmap-spec (and active-pane (plist-get active-pane :keymap)))
-                  (pmap (etaf--pane-resolve-keymap pmap-spec)))
-        (push-map pmap (and (symbolp pmap-spec) pmap-spec)
-                  (etaf--pane-label active-pane)
-                  'pane (plist-get active-pane :ref)))
+                  (resolved (car (etaf--resolve-keymap-prop pmap-spec)))
+                  (pmap (car resolved)))
+        (let ((plabel (let ((lbl (plist-get active-pane :label)))
+                        (if (and (stringp lbl) (not (string-empty-p lbl)))
+                            lbl
+                          (symbol-name (plist-get active-pane :id))))))
+          (push-map pmap (and (symbolp pmap-spec) pmap-spec)
+                    plabel
+                    'pane (plist-get active-pane :ref))))
       ;; 2. Host chain `:keymap' and cached legacy `:keys' (nearest first).
       (dolist (ref chain)
         (let ((props (etaf--keys-props runtime ref)))
@@ -1131,8 +1157,7 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 
 (defun etaf--keys-compose-navigation (runtime scope-info)
   "Compose RUNTIME's active navigation keymap in O(1) from SCOPE-INFO."
-  (let* ((buffer (etaf-runtime-buffer runtime))
-         (chain (plist-get scope-info :chain))
+  (let* ((chain (plist-get scope-info :chain))
          (boundary-p (plist-get scope-info :boundary-p))
          (records (plist-get scope-info :records))
          (raw-maps (mapcar (lambda (r) (cons (plist-get r :map) (plist-get r :sym)))
@@ -1140,8 +1165,13 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
          (ov-map (etaf--keys-override-overlay-map runtime raw-maps))
          (pressed-ref (etaf--keys-activation-ref runtime chain))
          (dismiss-ref (etaf--keys-dismiss-ref runtime chain))
-         (rt-dismiss (and (not boundary-p) (etaf-runtime-dismiss-handler runtime)))
-         (action-menu-p (and (etaf-runtime-action-menu-state runtime) t))
+         (rt-dismiss (and (not boundary-p)
+                          (etaf-runtime-ext-get runtime 'dismiss-handler)))
+         (ext-dismiss-p (and (cl-some (lambda (fn)
+                                        (and (functionp fn)
+                                             (funcall fn runtime t)))
+                                      etaf-keys-dismiss-functions)
+                             t))
          (sub-map (and (not boundary-p)
                        (etaf--keys-collect-subhost-map runtime (car (last chain)))))
          (guard-map nil)
@@ -1150,10 +1180,10 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
     ;; bind `<escape>' only when a dismissable layer is actually active.
     (when (or (and pressed-ref chain (not (equal pressed-ref (car (last chain)))))
               dismiss-ref
-              action-menu-p
+              ext-dismiss-p
               (functionp rt-dismiss))
       (setq guard-map (make-sparse-keymap))
-      (when (or dismiss-ref action-menu-p (functionp rt-dismiss))
+      (when (or dismiss-ref ext-dismiss-p (functionp rt-dismiss))
         (define-key guard-map [escape] etaf--cmd-dismiss))
       (when (and pressed-ref chain
                  (let ((p-pos (cl-position pressed-ref chain :test #'equal))
@@ -1168,21 +1198,18 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
     (when sub-map (push sub-map stack))
     (dolist (rec records)
       (push (plist-get rec :map) stack))
-    ;; Mask underlying app keys while the help overlay is active, placed BELOW
-    ;; the help dialog's own `:keys' records so help search/paging keys work.
-    (when (and boundary-p (buffer-live-p buffer)
-               (buffer-local-value 'etaf--help-state buffer))
-      (let ((help-guard (make-sparse-keymap))
-            (hdata (plist-get (buffer-local-value 'etaf--help-state buffer) :data)))
-        (dolist (group (plist-get hdata :groups))
-          (dolist (entry (plist-get group :entries))
-            (when-let* ((ev (plist-get entry :events)))
-              (let ((hit (lookup-key help-guard ev t)))
-                (unless (and hit (not (numberp hit)))
-                  (define-key help-guard ev #'ignore))))))
-        (push help-guard stack)))
+    ;; Extension modal guard maps (e.g. masking app keys while key help is open)
+    ;; sit BELOW the modal's own `:keys' records so modal controls stay active.
+    (dolist (fn etaf-keys-modal-guard-functions)
+      (when (functionp fn)
+        (let ((res (funcall fn runtime boundary-p)))
+          (cond
+           ((keymapp res) (push res stack))
+           ((proper-list-p res)
+            (dolist (m res)
+              (when (keymapp m) (push m stack))))))))
     (unless boundary-p
-      (when (etaf-runtime-key-layers runtime)
+      (when (etaf-runtime-ext-get runtime 'key-layers)
         (push (etaf--keys-compile-layers-map runtime) stack)))
     (when-let* ((pmap (etaf--keys-collect-pointer-map runtime)))
       (push pmap stack))
@@ -1198,55 +1225,128 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
     (let ((buffer (etaf-runtime-buffer runtime)))
       (when (buffer-live-p buffer)
         (let* ((live (ebox-buffer-mount buffer))
-               (state (etaf-runtime-key-state runtime))
+               (state (or (etaf-runtime-ext-get runtime 'key-state) 'navigation))
+               (session-map (etaf-runtime-ext-get runtime 'key-session-map))
                (chain (and live (eq state 'navigation) (etaf--keys-chain runtime)))
                (boundary-p (and chain (etaf--keys-boundary-p runtime (car (last chain)))))
                (scope-info (and live (eq state 'navigation)
                                 (etaf--keys-collect-scope-maps runtime chain boundary-p)))
                (maps-id (mapcar (lambda (r) (plist-get r :map))
                                 (plist-get scope-info :records)))
-               (help-p (and (buffer-local-value 'etaf--help-state buffer) t))
+               (help-p (and (functionp etaf-keys-help-active-function)
+                            (funcall etaf-keys-help-active-function runtime)
+                            t))
+               (ext-dismiss-p (and (cl-some (lambda (fn)
+                                              (and (functionp fn)
+                                                   (funcall fn runtime t)))
+                                            etaf-keys-dismiss-functions)
+                                   t))
+               (khosts (etaf-runtime-ext-get runtime 'key-hosts))
                (sig (list (and live t)
                           state
-                          (etaf-runtime-key-session-map runtime)
+                          session-map
                           boundary-p
                           (plist-get scope-info :active-pane)
                           maps-id
                           (and chain (etaf--keys-activation-ref runtime chain))
                           (and chain (etaf--keys-dismiss-ref runtime chain))
-                          (and (etaf-runtime-action-menu-state runtime) t)
-                          (and (etaf-runtime-dismiss-handler runtime) t)
-                          (> (hash-table-count (etaf-runtime-key-hosts runtime)) 1)
+                          ext-dismiss-p
+                          (and (etaf-runtime-ext-get runtime 'dismiss-handler) t)
+                          (and khosts (> (hash-table-count khosts) 1))
                           help-p
-                          (etaf-runtime-key-ext-rev runtime)
+                          (or (etaf-runtime-ext-get runtime 'key-ext-rev) 0)
                           etaf-direction-scheme
                           etaf-key-control-directions
-                          etaf-key-help-open
-                          etaf-key-quick-jump
-                          etaf-key-caret-toggle
-                          etaf-key-palette-open
                           etaf-key-standard-actions
                           etaf-key-app-overrides)))
-          (when (or force (not (equal sig (etaf-runtime-key-cache-sig runtime))))
-            (setf (etaf-runtime-key-cache-sig runtime) sig)
+          (when (or force (not (equal sig (etaf-runtime-ext-get runtime 'key-cache-sig))))
+            (etaf-runtime-ext-put runtime 'key-cache-sig sig)
             (let ((active-map
                    (pcase state
-                     ('editing
-                      (etaf-runtime-key-session-map runtime))
+                     ('editing session-map)
                      ('passthrough
-                      (let ((raw (etaf-runtime-key-session-map runtime))
-                            (layers (etaf--keys-compile-layers-map runtime)))
-                        (if raw
-                            (make-composed-keymap (list raw) layers)
+                      (let ((layers (etaf--keys-compile-layers-map runtime)))
+                        (if session-map
+                            (make-composed-keymap (list session-map) layers)
                           layers)))
                      (_
-                      (setf (etaf-runtime-key-table runtime) scope-info)
+                      (etaf-runtime-ext-put runtime 'key-table scope-info)
                       (and scope-info
                            (etaf--keys-compose-navigation runtime scope-info))))))
-              (setf (etaf-runtime-keymap runtime) active-map)
+              (etaf-runtime-ext-put runtime 'keymap active-map)
               (with-current-buffer buffer
                 (setq etaf--keys-alist
                       (when active-map (list (cons t active-map))))))))))))
+
+;;;###autoload
+(defun etaf-keys-sync (runtime &optional force)
+  "Synchronize mounted RUNTIME's composed keymap stack.
+When FORCE is non-nil, bypass the scope cache signature."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-sync runtime force))
+
+;;;###autoload
+(defun etaf-keys-chain (runtime &optional from)
+  "Return RUNTIME's active Host ref chain from FROM (or focus/point) outward."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-chain runtime from))
+
+;;;###autoload
+(defun etaf-keys-boundary-p (runtime ref)
+  "Return non-nil when Host REF is a `:focus-scope' boundary in RUNTIME."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-boundary-p runtime ref))
+
+;;;###autoload
+(defun etaf-keys-scope-root (runtime &optional from)
+  "Return the Ebox root node of RUNTIME's active keyboard scope from FROM."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-scope-root runtime from))
+
+;;;###autoload
+(defun etaf-keys-scope-stops (runtime)
+  "Return engine-ordered Ebox focus stop nodes inside RUNTIME's active scope."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-scope-stops runtime))
+
+;;;###autoload
+(defun etaf-keys-dismiss-ref (runtime chain)
+  "Return the nearest enabled Host ref in CHAIN with `:on-dismiss' in RUNTIME."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-dismiss-ref runtime chain))
+
+;;;###autoload
+(defun etaf-keys-run (runtime ref command)
+  "Execute COMMAND for Host REF in mounted RUNTIME inside an event batch."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-run runtime ref command))
+
+;;;###autoload
+(defun etaf-keys-scope-info (runtime)
+  "Return RUNTIME's active composed keymap scope info plist."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf--keys-sync runtime)
+  (or (etaf-runtime-ext-get runtime 'key-table)
+      (let* ((ch (etaf--keys-chain runtime))
+             (bp (and ch (etaf--keys-boundary-p runtime (car (last ch))))))
+        (etaf--keys-collect-scope-maps runtime ch bp))))
+
+;;;###autoload
+(defun etaf-keys-resolve-binding-key (runtime entry)
+  "Resolve effective key string or vector for key ENTRY in RUNTIME, or nil."
+  (etaf--keys-resolve-entry-key runtime entry))
+
+;;;###autoload
+(defun etaf-runtime-key-layers (runtime)
+  "Return registered extension key layers alist on RUNTIME."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf-runtime-ext-get runtime 'key-layers))
+
+;;;###autoload
+(defun etaf-runtime-active-keymap (runtime)
+  "Return RUNTIME's currently composed active keymap, or nil."
+  (setq runtime (etaf-runtime-require-mounted runtime))
+  (etaf-runtime-ext-get runtime 'keymap))
 
 (defun etaf--keys-sync-all ()
   "Refresh composed keymap stacks across all mounted Runtimes."
@@ -1260,7 +1360,8 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
   "Switch back to ASCII input when RUNTIME returns to `navigation' state."
   (when (and runtime
              (etaf-runtime-mounted-p runtime)
-             (eq (etaf-runtime-key-state runtime) 'navigation))
+             (eq (or (etaf-runtime-ext-get runtime 'key-state) 'navigation)
+                 'navigation))
     (when etaf-key-auto-ascii-on-navigation
       (let ((buf (etaf-runtime-buffer runtime)))
         (when (buffer-live-p buf)
@@ -1283,10 +1384,10 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 (defun etaf--keys-set-state (runtime state &optional session-map)
   "Transition RUNTIME's single keyboard slot to STATE with optional SESSION-MAP."
   (when (and runtime (etaf-runtime-mounted-p runtime))
-    (let ((prev (etaf-runtime-key-state runtime)))
-      (setf (etaf-runtime-key-state runtime) state
-            (etaf-runtime-key-session-map runtime) session-map
-            (etaf-runtime-key-cache-sig runtime) nil)
+    (let ((prev (or (etaf-runtime-ext-get runtime 'key-state) 'navigation)))
+      (etaf-runtime-ext-put runtime 'key-state state)
+      (etaf-runtime-ext-put runtime 'key-session-map session-map)
+      (etaf-runtime-ext-rem runtime 'key-cache-sig)
       (etaf--keys-sync runtime t)
       (when (and (eq state 'navigation) (not (eq prev 'navigation)))
         (etaf--keys-ensure-ascii-input runtime)))))
@@ -1313,29 +1414,19 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
 
 (defun etaf--keys-uninstall (runtime)
   "Remove RUNTIME's keyboard slot and hooks from its buffer."
-  (unwind-protect
-      (progn
-        (when (fboundp 'etaf--jump-cleanup)
-          (etaf--jump-cleanup runtime))
-        (when (and (etaf-runtime-action-menu-state runtime)
-                   (fboundp 'etaf-action-menu-close))
-          (etaf-action-menu-close runtime)))
-    (setf (etaf-runtime-keymap runtime) nil
-          (etaf-runtime-key-table runtime) nil
-          (etaf-runtime-key-cache-sig runtime) nil
-          (etaf-runtime-active-pane runtime) nil
-          (etaf-runtime-action-menu-state runtime) nil)
-    (let ((buffer (etaf-runtime-buffer runtime)))
-      (when (buffer-live-p buffer)
-        (with-current-buffer buffer
-          (remove-hook 'ebox-focus-change-functions #'etaf--keys-focus-change t)
-          (remove-hook 'pre-command-hook #'etaf--keys-pre-command t)
-          (remove-hook 'post-command-hook #'etaf--keys-post-command t)
-          (kill-local-variable 'etaf--keys-alist)
-          (kill-local-variable 'etaf--help-state))))))
+  (etaf-runtime-ext-rem runtime 'keymap)
+  (etaf-runtime-ext-rem runtime 'key-table)
+  (etaf-runtime-ext-rem runtime 'key-cache-sig)
+  (let ((buffer (etaf-runtime-buffer runtime)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (remove-hook 'ebox-focus-change-functions #'etaf--keys-focus-change t)
+        (remove-hook 'pre-command-hook #'etaf--keys-pre-command t)
+        (remove-hook 'post-command-hook #'etaf--keys-post-command t)
+        (kill-local-variable 'etaf--keys-alist)))))
 
 (defun etaf--keys-focus-change (previous node)
-  "Dispatch `:on-focus-leave'/`:on-focus-enter', update pane memory and sync keys."
+  "Dispatch `:on-focus-leave'/`:on-focus-enter', notify pane hooks and sync keys."
   (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
     (let* ((old (and previous (etaf-runtime-node-host-ref runtime previous)))
            (ref (and node (etaf-runtime-node-host-ref runtime node)))
@@ -1349,7 +1440,7 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
            (new-id (and new-seg (eq (etaf--seg-kind new-seg) 'host)
                         (etaf--host-id (etaf--seg-data new-seg)))))
       (when ref
-        (etaf--pane-note-focus runtime ref))
+        (run-hook-with-args 'etaf-keys-pane-focus-hook runtime ref))
       (etaf-batch
         (dolist (phase (list (list 'focus-leave :on-focus-leave left entered)
                              (list 'focus-enter :on-focus-enter entered left)))
@@ -1460,19 +1551,16 @@ and `C-g' cancel cleanly via ON-CANCEL; ON-EXIT runs once when finished."
   (when (and label (not (stringp label)))
     (signal 'etaf-runtime-error (list "Key layer label must be a string or nil" label)))
   (let* ((prio (or priority 50))
-         (hlp-ev (and (stringp etaf-key-help-open)
-                      (not (string-empty-p etaf-key-help-open))
-                      (etaf--keys-event etaf-key-help-open)))
-         (reserved (append (etaf--keys-reserved-events)
-                           (when (and hlp-ev (> (length hlp-ev) 0))
-                             (list (vector (aref hlp-ev 0)))))))
+         (reserved (mapcar (lambda (ev) (vector (aref ev 0)))
+                           (etaf-keys-reserved-events))))
     (unless (integerp prio)
       (signal 'etaf-runtime-error (list "Key layer priority must be an integer" prio)))
     (if (null entries)
         (progn
-          (setf (etaf-runtime-key-layers runtime)
-                (assq-delete-all key (etaf-runtime-key-layers runtime)))
-          (cl-incf (etaf-runtime-key-ext-rev runtime))
+          (etaf-runtime-ext-put runtime 'key-layers
+                                (assq-delete-all key (etaf-runtime-ext-get runtime 'key-layers)))
+          (etaf-runtime-ext-put runtime 'key-ext-rev
+                                (1+ (or (etaf-runtime-ext-get runtime 'key-ext-rev) 0)))
           (etaf--keys-sync runtime)
           nil)
       (let ((validated nil)
@@ -1497,7 +1585,7 @@ and `C-g' cancel cleanly via ON-CANCEL; ON-EXIT runs once when finished."
                         (list "Extension key layer cannot bind reserved key"
                               (key-description event))))
               (push (list event cmd desc) validated))))
-        (let* ((others (assq-delete-all key (etaf-runtime-key-layers runtime)))
+        (let* ((others (assq-delete-all key (etaf-runtime-ext-get runtime 'key-layers)))
                (claimed (cl-loop for (_k . l) in others
                                  append (mapcar #'car (plist-get l :entries)))))
           (dolist (item (nreverse validated))
@@ -1516,8 +1604,9 @@ and `C-g' cancel cleanly via ON-CANCEL; ON-EXIT runs once when finished."
                                (lambda (a b)
                                  (< (plist-get (cdr a) :priority)
                                     (plist-get (cdr b) :priority))))))
-            (setf (etaf-runtime-key-layers runtime) merged)
-            (cl-incf (etaf-runtime-key-ext-rev runtime))
+            (etaf-runtime-ext-put runtime 'key-layers merged)
+            (etaf-runtime-ext-put runtime 'key-ext-rev
+                                  (1+ (or (etaf-runtime-ext-get runtime 'key-ext-rev) 0)))
             (etaf--keys-sync runtime)))
         (nreverse active)))))
 
@@ -1528,8 +1617,9 @@ and `C-g' cancel cleanly via ON-CANCEL; ON-EXIT runs once when finished."
   (unless (or (null handler) (functionp handler))
     (signal 'etaf-runtime-error
             (list "Dismiss handler must be a function or nil" handler)))
-  (setf (etaf-runtime-dismiss-handler runtime) handler)
-  (cl-incf (etaf-runtime-key-ext-rev runtime))
+  (etaf-runtime-ext-put runtime 'dismiss-handler handler)
+  (etaf-runtime-ext-put runtime 'key-ext-rev
+                        (1+ (or (etaf-runtime-ext-get runtime 'key-ext-rev) 0)))
   (etaf--keys-sync runtime))
 
 ;;;###autoload
@@ -1539,19 +1629,21 @@ and `C-g' cancel cleanly via ON-CANCEL; ON-EXIT runs once when finished."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (when (and key (not (symbolp key)))
     (signal 'etaf-runtime-error (list "Key layer key must be a symbol or nil" key)))
-  (let ((layers (etaf-runtime-key-layers runtime)))
+  (let ((layers (etaf-runtime-ext-get runtime 'key-layers)))
     (if (null key)
         (let ((n (length layers)))
-          (setf (etaf-runtime-key-layers runtime) nil)
+          (etaf-runtime-ext-rem runtime 'key-layers)
           (when (> n 0)
-            (cl-incf (etaf-runtime-key-ext-rev runtime))
+            (etaf-runtime-ext-put runtime 'key-ext-rev
+                                  (1+ (or (etaf-runtime-ext-get runtime 'key-ext-rev) 0)))
             (etaf--keys-sync runtime))
           n)
       (if (assq key layers)
           (progn
-            (setf (etaf-runtime-key-layers runtime)
-                  (assq-delete-all key layers))
-            (cl-incf (etaf-runtime-key-ext-rev runtime))
+            (etaf-runtime-ext-put runtime 'key-layers
+                                  (assq-delete-all key layers))
+            (etaf-runtime-ext-put runtime 'key-ext-rev
+                                  (1+ (or (etaf-runtime-ext-get runtime 'key-ext-rev) 0)))
             (etaf--keys-sync runtime)
             1)
         0))))

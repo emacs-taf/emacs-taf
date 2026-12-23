@@ -599,6 +599,138 @@ def check_requires(graph, check_mod, root):
     return errors
 
 
+CANONICAL_RINGS = {
+    'ecss': 0,
+    'ekp': 0,
+    'ebox': 0,
+    'etaf': 1,
+    'etaf-anim': 2,
+    'etaf-data': 2,
+    'etaf-db': 2,
+    'etaf-ui': 2,
+    'etaf-posframe': 3,
+    'etaf-shell': 3,
+    'etaf-media': 3,
+    'etaf-doc': 3,
+    'etaf-gpu': 3,
+    'etaf-ext': 3,
+    'etaf-gamekit': 3,
+    'etaf-devtools': 3,
+    'etaf-highlight': 4,
+    'etaf-export': 4,
+    'etaf-install': 4,
+    'etaf-manual': 4,
+}
+
+
+def _ring_metadata(root, units):
+    """Return ({pkg: ring_int}, {pkg: status_str}) for all packages in UNITS."""
+    import json
+    rings = {}
+    statuses = {}
+    ws_path = root / 'workspace.json'
+    ws_pkgs = {}
+    if ws_path.is_file():
+        try:
+            ws_pkgs = (json.loads(ws_path.read_text(encoding='utf-8')).get('packages') or {})
+        except (OSError, ValueError):
+            ws_pkgs = {}
+    for name, unit in units.items():
+        meta = ws_pkgs.get(name) or {}
+        statuses[name] = meta.get('status') or 'active'
+        if isinstance(meta.get('ring'), int):
+            rings[name] = meta['ring']
+        elif name in CANONICAL_RINGS:
+            rings[name] = CANONICAL_RINGS[name]
+        else:
+            rel = unit.root.resolve().relative_to(root).as_posix()
+            if rel.startswith(('apps/', 'games/', 'manual/')):
+                rings[name] = 4
+            elif rel.startswith('incubating/'):
+                rings[name] = 3
+            else:
+                rings[name] = 4
+    return rings, statuses
+
+
+def check_rings(graph, check_mod, root):
+    """Enforce the 5-Ring unidirectional dependency boundary across all packages.
+
+    Rejects:
+      - Any runtime require, Package-Requires, declare-function, load, or
+        locate-library from an inner ring pointing to a higher-numbered ring.
+      - Any non-incubating package depending on an incubating package.
+      - Any runtime `(load "other-pkg")` or `(locate-library "other-pkg")`
+        dynamic bypass inside Ring 0..3 packages.
+    """
+    rings, statuses = _ring_metadata(root, graph.units)
+    feature_owners = {}
+    for name, unit in graph.units.items():
+        feature_owners[name] = name
+        for f in unit.files:
+            src = f.read_text(encoding='utf-8', errors='replace')
+            for feat in re.findall(r"\(provide\s+'([^\s()]+)", src):
+                feature_owners[feat] = name
+
+    req_re = re.compile(r"\(require\s+'([^\s()]+)")
+    decl_re = re.compile(r'\(declare-function\s+[^\s()]+\s+"([^"]+)"')
+    dyn_load_re = re.compile(r'\((?:load|locate-library)\s+"([^"]+)"')
+    errors = []
+
+    for name, unit in sorted(graph.units.items()):
+        my_ring = rings[name]
+        my_status = statuses[name]
+        rel_entry = unit.entry.resolve().relative_to(root).as_posix()
+
+        declared = set(check_mod.required(unit.entry) or ()) - {'emacs'}
+        for dep in sorted(declared):
+            if dep in rings and dep != name:
+                if rings[dep] > my_ring:
+                    errors.append(
+                        f'{rel_entry}: Ring {my_ring} package `{name}` Package-Requires '
+                        f'outer Ring {rings[dep]} package `{dep}`'
+                    )
+                if statuses[dep] == 'incubating' and my_status != 'incubating':
+                    errors.append(
+                        f'{rel_entry}: active package `{name}` Package-Requires incubating `{dep}`'
+                    )
+
+        for f in unit.files:
+            raw = f.read_text(encoding='utf-8', errors='replace')
+            src = mask(raw)
+            rel_f = f.resolve().relative_to(root).as_posix()
+            seen_targets = set()
+            for m in req_re.finditer(src):
+                target = feature_owners.get(m.group(1))
+                if target and target != name:
+                    seen_targets.add(('require', target))
+            for m in decl_re.finditer(raw):
+                target = feature_owners.get(m.group(1))
+                if target and target != name:
+                    seen_targets.add(('declare-function', target))
+            for m in dyn_load_re.finditer(raw):
+                lib = Path(m.group(1)).stem
+                target = feature_owners.get(lib)
+                if target and target != name:
+                    seen_targets.add(('dynamic load/locate-library', target))
+                    if my_ring <= 3:
+                        errors.append(
+                            f'{rel_f}: Ring {my_ring} package `{name}` uses dynamic '
+                            f'load/locate-library on `{target}`'
+                        )
+            for kind, target in sorted(seen_targets):
+                if rings[target] > my_ring:
+                    errors.append(
+                        f'{rel_f}: Ring {my_ring} package `{name}` has upward {kind} '
+                        f'to Ring {rings[target]} package `{target}`'
+                    )
+                if statuses[target] == 'incubating' and my_status != 'incubating':
+                    errors.append(
+                        f'{rel_f}: active package `{name}` references incubating `{target}` via {kind}'
+                    )
+    return errors
+
+
 def match_doc_coupling(root, changed_paths):
     """Return list of triggered doc-coupling rules from root/doc-coupling.json."""
     import fnmatch
@@ -679,6 +811,7 @@ def main():
                      help="parallel workers within each dependency layer (default: 1)")
 
     sub.add_parser("check-requires", help="verify Package-Requires matches cross-package references across all units")
+    sub.add_parser("check-rings", help="verify 5-Ring unidirectional dependency boundaries across all units")
 
     doc_imp = sub.add_parser("doc-impact", help="show documentation coupled to changed files via doc-coupling.json")
     doc_src = doc_imp.add_mutually_exclusive_group(required=True)
@@ -739,6 +872,15 @@ def main():
                 print(e, file=sys.stderr)
             return 1
         print(f"Package-Requires OK across {len(graph.units)} packages.")
+        return 0
+
+    if args.command == "check-rings":
+        errs = check_rings(graph, check, root)
+        if errs:
+            for e in errs:
+                print(e, file=sys.stderr)
+            return 1
+        print(f"5-Ring dependency boundaries OK across {len(graph.units)} packages.")
         return 0
 
     if args.command == "stats":

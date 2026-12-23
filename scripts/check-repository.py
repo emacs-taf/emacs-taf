@@ -29,7 +29,7 @@ DOC_NAMES = {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md
 WORKSPACE_DOC_NAMES = {'docs/keyboard-navigation.zh-CN.md',
                        'core/README.md', 'core/README.zh-CN.md'}
 DIRS = {'lisp', 'tests', 'examples', 'media', 'benchmarks', 'scripts', 'docs', 'native', 'packages',
-        'core', 'incubating', 'apps', 'games',
+        'core', 'incubating', 'manual', 'apps', 'games',
         'dictionaries', 'design', 'book', 'site', 'backends', '.github', '.gitea', '.githooks'}
 # A reference book is product content rendered by its package: one Markdown
 # chapter per file under book/<language>/, with the same link checks as docs.
@@ -625,7 +625,7 @@ def install_selection_errors(root):
 
 
 README_PKG_LINK = re.compile(
-    r'\|\s*\[`?([a-z][a-z0-9-]*)`?\]\((?:https://github\.com/emacs-taf/[a-z0-9./-]+|(?:core/packages|incubating|libs|apps|games|packages)/[a-z0-9-]+)\)'
+    r'\|\s*\[`?([a-z][a-z0-9-]*)`?\]\((?:https://github\.com/emacs-taf/[a-z0-9./-]+|(?:core/packages|incubating|manual|libs|apps|games|packages)/[a-z0-9-]+)\)'
 )
 OUTSIDE_HEADING = re.compile(
     r'^## (?:Outside this (?:checkout|monorepo)|不在本检出中的仓库|独立仓库（不在本 Monorepo 中）)\s*$',

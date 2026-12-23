@@ -9,6 +9,7 @@
 
 ;;; Code:
 
+(require 'etaf-data)
 (require 'etaf-ui-table)
 
 (defun etaf-ui--data-grid-row-selected-p (controller row row-selected-p)

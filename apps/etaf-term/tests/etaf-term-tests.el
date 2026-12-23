@@ -15,6 +15,7 @@
 (require 'cl-lib)
 (require 'ert)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-term)
 (require 'etaf-translate)

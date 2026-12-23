@@ -3,14 +3,14 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.1.6
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.24"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-data "0.1.0"))
 ;; URL: https://github.com/emacs-taf/etaf
 
 ;;; Commentary:
 
 ;; ETAF DB provides database backends for the ETAF Data Source contract.
-;; SQLite is the only implemented backend.  Its etaf-sqlite-* constructors
-;; describe SQLite storage explicitly; Data Controllers remain in ETAF core.
+;; SQLite is the only implemented backend.  Its `etaf-db-*' constructors
+;; describe SQLite storage; Data Controllers remain in `etaf-data'.
 ;;
 ;; Public API
 ;;
@@ -22,8 +22,8 @@
 ;; This Commentary is the authoritative export list; implementations and precise
 ;; docstrings remain beside their definitions. The ETAF Reference Manual contains workflows.
 ;;
-;; Function: etaf-sqlite-column (id sql-name &key (type 'any) nullable primary)
-;;;###autoload (autoload 'etaf-sqlite-column "etaf-db" nil nil)
+;; Function: etaf-db-column (id sql-name &key (type 'any) nullable primary)
+;;;###autoload (autoload 'etaf-db-column "etaf-db" nil nil)
 ;; Declare a SQLite column with semantic ID and physical SQL-NAME.
 ;;
 ;; TYPE is one of `integer', `real', `text', `blob', or `any'.  NULLABLE allows
@@ -31,31 +31,31 @@
 ;; semantic ID as the table's PRIMARY-KEY so the source knows it.  SQL-NAME is
 ;; validated once and never comes from a runtime query.
 ;;
-;; Error: etaf-sqlite-commit-unknown
+;; Error: etaf-db-commit-unknown
 ;; SQLite commit outcome is unknown
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
-;; Function: etaf-sqlite-database (file table)
-;;;###autoload (autoload 'etaf-sqlite-database "etaf-db" nil nil)
+;; Function: etaf-db-database (file table)
+;;;###autoload (autoload 'etaf-db-database "etaf-db" nil nil)
 ;; Describe SQLite FILE using typed TABLE metadata.
 ;;
-;; Error: etaf-sqlite-error
-;; Invalid ETAF SQLite operation
+;; Error: etaf-db-error
+;; Invalid ETAF DB operation
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
-;; Function: etaf-sqlite-initialize (database)
-;;;###autoload (autoload 'etaf-sqlite-initialize "etaf-db" nil nil)
+;; Function: etaf-db-initialize (database)
+;;;###autoload (autoload 'etaf-db-initialize "etaf-db" nil nil)
 ;; Create DATABASE's table if it does not exist and return DATABASE.
 ;; When the table already exists, columns the descriptor has gained are added
 ;; in place as long as they are nullable; a missing primary or declared
-;; non-nullable column signals `etaf-sqlite-schema-error'.
+;; non-nullable column signals `etaf-db-schema-error'.
 ;;
-;; Error: etaf-sqlite-schema-error
-;; Invalid ETAF SQLite schema
+;; Error: etaf-db-schema-error
+;; Invalid ETAF DB schema
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
-;; Function: etaf-sqlite-source (database)
-;;;###autoload (autoload 'etaf-sqlite-source "etaf-db" nil nil)
+;; Function: etaf-db-source (database)
+;;;###autoload (autoload 'etaf-db-source "etaf-db" nil nil)
 ;; Return an `etaf-data-source' backed by DATABASE.
 ;;
 ;; The source accepts equality plist/alist queries and supports `insert',
@@ -73,12 +73,12 @@
 ;; back.  Every operation uses a short connection; controllers remain the owner
 ;; of reactive state and lifecycle.
 ;;
-;; Function: etaf-sqlite-table (id columns &optional primary-key)
-;;;###autoload (autoload 'etaf-sqlite-table "etaf-db" nil nil)
+;; Function: etaf-db-table (id columns &optional primary-key)
+;;;###autoload (autoload 'etaf-db-table "etaf-db" nil nil)
 ;; Declare table ID from COLUMNS and optional PRIMARY-KEY semantic ID; without
 ;; it the table has no identity, and the mutations that need one are rejected.
 ;;
-;; Error: etaf-sqlite-unavailable
+;; Error: etaf-db-unavailable
 ;; SQLite is unavailable
 ;; Catch this condition with condition-case; failed calls do not return a value.
 ;;
@@ -106,7 +106,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(require 'etaf-sqlite-store)
+(require 'etaf-db-store)
 
 (provide 'etaf-db)
 ;;; etaf-db.el ends here

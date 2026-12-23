@@ -15,6 +15,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'etaf-video-player)
+(require 'etaf-shell)
 
 (defvar etaf-video-player-tests--history-file
   (expand-file-name "etaf-video-player-history-tests.sqlite3"

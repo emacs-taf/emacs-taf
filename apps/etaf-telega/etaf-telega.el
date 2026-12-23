@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.1.17
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.26") (etaf-media "0.1.6") (etaf-ui "0.3.22") (telega "0.8.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-shell "0.1.0") (telega "0.8.0"))
 ;; Keywords: convenience
 ;; URL: https://github.com/emacs-taf/etaf-telega
 
@@ -567,6 +567,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 (require 'etaf-media)
+(require 'etaf-shell)
 (require 'etaf-telega-account)
 (require 'etaf-telega-backend)
 (require 'etaf-telega-backend-ext)
@@ -604,7 +605,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
 
 
 ;;;###autoload
-(with-eval-after-load 'etaf
+(with-eval-after-load 'etaf-shell
   (etaf-app-register 'etaf-telega
     :title "Telegram"
     :description "Telegram 客户端（复用 Telega 的 TDLib 后端）"

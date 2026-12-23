@@ -6,7 +6,8 @@
 ;; Native Emacs owns editing; Button owns activation; the caller owns the value.
 
 ;;; Code:
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
+(require 'etaf-ui-button)
 
 ;;;###autoload
 (defun etaf-confirm-dialog (prompt)

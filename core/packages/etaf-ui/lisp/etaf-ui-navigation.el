@@ -10,7 +10,8 @@
 ;;; Code:
 
 (require 'subr-x)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
+(require 'etaf-ui-button)
 
 (defun etaf-ui--navigation-items (items component)
   "Validate navigation ITEMS for COMPONENT and return them unchanged.
@@ -386,12 +387,21 @@ and ON-CHANGE."
         (when (and (stringp k) (stringp l))
           (push (etaf-ui--hint-bar-item k l muted) parts))))
     (when show-core
-      (when (and (boundp 'etaf-key-quick-jump) (stringp etaf-key-quick-jump))
-        (push (etaf-ui--hint-bar-item etaf-key-quick-jump "Jump" muted) parts))
-      (when (and (boundp 'etaf-key-palette-open) (stringp etaf-key-palette-open))
-        (push (etaf-ui--hint-bar-item etaf-key-palette-open "Commands" muted) parts))
-      (when (and (boundp 'etaf-key-help-open) (stringp etaf-key-help-open))
-        (push (etaf-ui--hint-bar-item etaf-key-help-open "Help" muted) parts)))
+      (let ((qj (if (boundp 'etaf-key-quick-jump)
+                    (symbol-value 'etaf-key-quick-jump)
+                  "M-f"))
+            (pal (if (boundp 'etaf-key-palette-open)
+                     (symbol-value 'etaf-key-palette-open)
+                   ":"))
+            (hlp (if (boundp 'etaf-key-help-open)
+                     (symbol-value 'etaf-key-help-open)
+                   "?")))
+        (when (stringp qj)
+          (push (etaf-ui--hint-bar-item qj "Jump" muted) parts))
+        (when (stringp pal)
+          (push (etaf-ui--hint-bar-item pal "Commands" muted) parts))
+        (when (stringp hlp)
+          (push (etaf-ui--hint-bar-item hlp "Help" muted) parts))))
     (etaf-node 'flex
                (list :class "etaf-key-hint-bar"
                      :width 'stretch :align-items 'center

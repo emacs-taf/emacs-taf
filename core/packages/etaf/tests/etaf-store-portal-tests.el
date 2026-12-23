@@ -1,4 +1,4 @@
-;;; etaf-store-portal-tests.el --- Tests for Store, Transition and Portal -*- lexical-binding: t; -*-
+;;; etaf-store-portal-tests.el --- Tests for Transition, Portal and Microkernel Ports -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -6,64 +6,93 @@
 
 (require 'etaf-test-support)
 
-(ert-deftest etaf-store-path-isolation-and-updates ()
-  "Updating one store path notifies only that branch and ancestors, never siblings."
-  (let* ((store (etaf-store-create
-                 '(:user (:name "Alice" :role "dev")
-                   :filter (:query "" :limit 20))
-                 :name 'test-store))
-         (name-runs 0)
-         (query-runs 0)
-         (user-runs 0)
-         (upper-name (etaf-store-select store '(:user :name) #'upcase))
-         (stop-name (etaf-watch-effect
-                     (lambda ()
-                       (etaf-store-get store :user :name)
-                       (cl-incf name-runs))))
-         (stop-query (etaf-watch-effect
-                      (lambda ()
-                        (etaf-store-get store :filter :query)
-                        (cl-incf query-runs))))
-         (stop-user (etaf-watch-effect
-                     (lambda ()
-                       (etaf-store-get store :user)
-                       (cl-incf user-runs)))))
+(ert-deftest etaf-microkernel-extension-table-port ()
+  "Runtime extension table stores, reads, removes and cleans up per-runtime slots."
+  (etaf-test-with-mount (runtime (etaf-view (box (text "Ext Port"))))
+    (should-not (etaf-runtime-ext-get runtime 'demo-ext))
+    (should (equal (etaf-runtime-ext-put runtime 'demo-ext '(:count 1))
+                   '(:count 1)))
+    (should (equal (etaf-runtime-ext-get runtime 'demo-ext) '(:count 1)))
+    (etaf-runtime-ext-rem runtime 'demo-ext)
+    (should-not (etaf-runtime-ext-get runtime 'demo-ext))
+    (etaf-runtime-ext-put runtime 'persist-until-unmount 'alive)
+    (etaf-unmount runtime)
+    (should-not (etaf-runtime-ext-get runtime 'persist-until-unmount))))
+
+(ert-deftest etaf-microkernel-renderer-registration-port ()
+  "Registered renderers receive :init, :commit, :flush and :unmount lifecycle callbacks."
+  (let ((events nil)
+        (prev (etaf-renderer 'test-mock)))
     (unwind-protect
         (progn
-          (should (etaf-store-p store))
-          (should (equal (etaf-value upper-name) "ALICE"))
-          (should (= name-runs 1))
-          (should (= query-runs 1))
-          (should (= user-runs 1))
-          ;; Writing :filter :query must NOT wake :user or :user :name subscribers.
-          (etaf-store-set store '(:filter :query) "etaf")
-          (should (= query-runs 2))
-          (should (= name-runs 1))
-          (should (= user-runs 1))
-          ;; Writing identical value is a no-op.
-          (etaf-store-set store '(:filter :query) "etaf")
-          (should (= query-runs 2))
-          ;; Writing :user :name wakes :user :name and ancestor :user, not :filter :query.
-          (etaf-store-update store '(:user :name) (lambda (s) (concat s "!")))
-          (should (equal (etaf-value upper-name) "ALICE!"))
-          (should (= name-runs 2))
-          (should (= user-runs 2))
-          (should (= query-runs 2))
-          ;; Atomic patch updates both branches in one batch.
-          (etaf-store-patch store
-                            '(:user :role) "lead"
-                            '(:filter :limit) 50)
-          (should (equal (etaf-store-get store :user :role) "lead"))
-          (should (= (etaf-store-get store :filter :limit) 50))
-          ;; Snapshot is detached; reset restores initial values cleanly.
-          (let ((snap (etaf-store-snapshot store)))
-            (should (equal (plist-get (plist-get snap :user) :name) "Alice!")))
-          (etaf-store-reset store)
-          (should (equal (etaf-store-get store :user :name) "Alice"))
-          (should (equal (etaf-store-get store :filter :query) "")))
-      (funcall stop-name)
-      (funcall stop-query)
-      (funcall stop-user))))
+          (etaf-register-renderer
+           'test-mock
+           (list :available-p (lambda (&optional _buf) t)
+                 :init (lambda (_rt _buf)
+                         (push 'init events)
+                         (list :mode 'exclusive
+                               :metric-tag 'test-mock
+                               :on-flush #'ignore
+                               :on-unmount #'ignore))
+                 :commit (lambda (_rt) (push 'commit events))
+                 :flush (lambda (_rt) (push 'flush events))
+                 :unmount (lambda (_rt _buf) (push 'unmount events))))
+          (should (plist-get (etaf-renderer 'test-mock) :init))
+          (let ((label (etaf-ref "v1")))
+            (etaf-test-with-mount
+                (runtime (lambda () (etaf-view (text (expr (etaf-value label)))))
+                         (list :viewport-width 400 :viewport-height 16
+                               :renderer 'test-mock))
+              (should (memq 'init events))
+              (should (memq 'commit events))
+              (etaf-runtime-flush runtime)
+              (should (memq 'flush events))
+              (let ((before (length events)))
+                (etaf-set-value label "v2")
+                (should (> (length events) before)))
+              (etaf-unmount runtime)
+              (should (eq (car events) 'unmount)))))
+      (etaf-register-renderer 'test-mock prev))))
+
+(ert-deftest etaf-microkernel-header-line-arbiter-priority-and-restore ()
+  "Header-line arbiter picks highest priority owner and restores original format."
+  (let ((buf (generate-new-buffer " *etaf-hl-arbiter*")))
+    (unwind-protect
+        (progn
+          (with-current-buffer buf
+            (setq-local header-line-format "Original Header"))
+          (etaf-mount buf (etaf-view (box (text "Body")))
+                      '(:viewport-width 400 :viewport-height 12))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (with-current-buffer buf
+              (should (equal header-line-format "Original Header"))
+              (etaf-runtime-set-header-line rt 'sticky 10 "Sticky 10")
+              (should (equal header-line-format "Sticky 10"))
+              (etaf-runtime-set-header-line rt 'portal 50 "Portal 50")
+              (should (equal header-line-format "Portal 50"))
+              (etaf-runtime-set-header-line rt 'pip 90 "PiP 90")
+              (should (equal header-line-format "PiP 90"))
+              ;; Lower-priority update does not preempt PiP 90.
+              (etaf-runtime-set-header-line rt 'sticky 10 "Sticky Updated")
+              (should (equal header-line-format "PiP 90"))
+              ;; Clearing PiP falls back to Portal 50.
+              (etaf-runtime-clear-header-line rt 'pip)
+              (should (equal header-line-format "Portal 50"))
+              ;; Clearing Portal falls back to Sticky Updated.
+              (etaf-runtime-clear-header-line rt 'portal)
+              (should (equal header-line-format "Sticky Updated"))
+              ;; Clearing Sticky restores original pre-mount header-line-format.
+              (etaf-runtime-clear-header-line rt 'sticky)
+              (should (equal header-line-format "Original Header"))
+              ;; Active entries also restore cleanly on unmount.
+              (etaf-runtime-set-header-line rt 'pip 90 "PiP Active")
+              (should (equal header-line-format "PiP Active"))
+              (etaf-unmount rt)
+              (should (equal header-line-format "Original Header")))))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
 
 (ert-deftest etaf-start-transition-defers-updates-and-tracks-pending ()
   "Deferred transitions track pending state and settle cleanly on the next turn."

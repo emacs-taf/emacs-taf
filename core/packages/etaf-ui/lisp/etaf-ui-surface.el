@@ -10,8 +10,11 @@
 ;; Ebox's backdrop filter instead of covering it with an opaque color.
 
 ;;; Code:
+(require 'cl-lib)
+(require 'etaf-anim)
+(require 'etaf-ui-primitives)
+(require 'etaf-ui-button)
 (require 'etaf-ui-input)
-(require 'etaf-ui-feedback)
 (require 'etaf-ui-icon)
 
 (defvaralias 'etaf-ui--modal-backdrop-brightness 'etaf-ui-modal-backdrop-brightness)
@@ -64,9 +67,6 @@ and Linux.  Set non-nil together with a registered `child-frame' Portal host
 (installed via `etaf-portal-register-host', for example by `etaf-posframe')
 to opt into native child-frame modals on graphical displays; batch and
 terminal displays always render in-buffer.")
-
-(defvar-local etaf-ui--help-portal-buffer nil
-  "Non-nil in a modal child-frame buffer currently presenting `etaf-key-help'.")
 
 (defvar-local etaf-ui--surface-return-stack nil
   "Saved return routes for open surfaces, newest first; not current focus.")
@@ -183,8 +183,7 @@ around the frame."
       (etaf-appearance-provide appearance-ref))
     (when (plist-get (etaf-value state) :help-p)
       (when-let* ((rt (etaf-current-runtime)))
-        (with-current-buffer (etaf-runtime-buffer rt)
-          (setq-local etaf-ui--help-portal-buffer t)))))
+        (etaf-runtime-ext-put rt 'etaf-help-portal t))))
   :render
   (let* ((spec (etaf-value state))
          (panel (plist-get spec :panel))
@@ -360,7 +359,7 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
    (portal-state (etaf-ref nil :name 'etaf-modal-portal-state))
    (portal-theme (etaf-ref nil :name 'etaf-modal-portal-theme))
    (portal-appearance (etaf-ref 'light :name 'etaf-modal-portal-appearance))
-   (help-modal-p (etaf-inject 'etaf-ui--help-modal nil))
+   (help-modal-p (etaf-inject 'etaf-help-modal nil))
    (portal-spec-box (list nil)))
   :setup
   (let ((portal-handle nil)
@@ -692,6 +691,66 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
                (etaf-current-slot 'default)
                (list (cons 'footer (etaf-current-slot 'footer))))))
 
+(defun etaf-ui--validate-modal-surface
+    (component placement modal backdrop-brightness height compact close-label
+               title on-close)
+  "Validate shared modal surface props for COMPONENT."
+  (let ((bb (etaf-ui--reactive-value backdrop-brightness)))
+    (etaf-check-prop :on-close on-close (functionp on-close)
+                     "a function" component)
+    (etaf-check-prop :title title (or (null title) (stringp title))
+                     "a string or nil" component)
+    (etaf-check-prop :placement placement
+                     (memq placement '(center left right top bottom))
+                     "center, left, right, top or bottom" component)
+    (etaf-check-prop :modal modal (booleanp modal) "a boolean" component)
+    (etaf-check-prop :backdrop-brightness bb
+                     (or (null bb) (and (numberp bb) (<= 0.0 bb) (<= bb 1.0)))
+                     "nil or a number between 0.0 and 1.0" component)
+    (etaf-check-prop :height height
+                     (or (null height)
+                         (and (proper-list-p height)
+                              (= (length height) 2)
+                              (eq (car height) 'lh)
+                              (integerp (cadr height))
+                              (> (cadr height) 0)))
+                     "nil or (lh POSITIVE-INTEGER)" component)
+    (etaf-check-prop :compact compact (booleanp compact) "a boolean" component)
+    (etaf-check-prop :close-label close-label
+                     (or (null close-label) (stringp close-label))
+                     "a string or nil" component)))
+
+(cl-defun etaf-ui--render-modal-surface
+    (&key open placement modal (backdrop t) width side height compact title
+          close-label backdrop-brightness keys keymap on-direction animated
+          on-close)
+  "Render a controlled modal surface shared by `etaf-dialog' and `etaf-drawer'."
+  (when (etaf-ui--reactive-value open)
+    (etaf-node
+     'etaf-ui--open-surface
+     (list :modal modal
+           :center (eq placement 'center)
+           :placement placement
+           :side side
+           :backdrop backdrop
+           :backdrop-brightness backdrop-brightness
+           :title title
+           :width width :height height :compact compact
+           :on-close on-close :keys keys :keymap keymap
+           :on-direction on-direction
+           :animated (if (eq animated 'inherit)
+                         etaf-ui-modal-backdrop-animated
+                       animated))
+     (etaf-current-slot 'default)
+     (list (cons 'footer
+                 (append (etaf-current-slot 'footer)
+                         (when close-label
+                           (list (etaf-node 'etaf-button
+                                            (list :label close-label
+                                                  :variant 'secondary
+                                                  :on-press on-close)
+                                            nil)))))))))
+
 (etaf-define-component etaf-dialog
     (&key open (title "Dialog") placement (width '(ch 48)) height compact
           (close-label "Close") on-close (backdrop t) backdrop-brightness
@@ -701,52 +760,18 @@ PLACEMENT defaults to `etaf-ui-modal-placement' (`center', `right', `left',
 `top' or `bottom').  BACKDROP-BRIGHTNESS optionally overrides
 `etaf-ui-modal-backdrop-brightness' (`0.0' to `1.0')."
   :validate
-  (let ((pl (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement))
-        (bb (etaf-ui--reactive-value backdrop-brightness)))
-    (etaf-check-prop :on-close on-close (functionp on-close) "a function")
-    (etaf-check-prop :title title (or (null title) (stringp title))
-                     "a string or nil")
-    (etaf-check-prop :placement pl (memq pl '(center left right top bottom))
-                     "center, left, right, top or bottom" 'etaf-dialog)
-    (etaf-check-prop :backdrop-brightness bb
-                     (or (null bb) (and (numberp bb) (<= 0.0 bb) (<= bb 1.0)))
-                     "nil or a number between 0.0 and 1.0" 'etaf-dialog)
-    (etaf-check-prop :height height
-                     (or (null height)
-                         (and (proper-list-p height)
-                              (= (length height) 2)
-                              (eq (car height) 'lh)
-                              (integerp (cadr height))
-                              (> (cadr height) 0)))
-                     "nil or (lh POSITIVE-INTEGER)" 'etaf-dialog)
-    (etaf-check-prop :compact compact (booleanp compact) "a boolean" 'etaf-dialog)
-    (etaf-check-prop :close-label close-label
-                     (or (null close-label) (stringp close-label))
-                     "a string or nil"))
+  (etaf-ui--validate-modal-surface
+   'etaf-dialog
+   (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement)
+   t backdrop-brightness height compact close-label title on-close)
   :render
-  (when (etaf-ui--reactive-value open)
-    (let ((pl (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement)))
-      (etaf-node 'etaf-ui--open-surface
-                 (list :modal t
-                       :center (eq pl 'center)
-                       :placement pl
-                       :backdrop backdrop
-                       :backdrop-brightness backdrop-brightness
-                       :title title
-                       :width width :height height :compact compact
-                       :on-close on-close :keys keys :keymap keymap
-                       :on-direction on-direction
-                       :animated (if (eq animated 'inherit)
-                                     etaf-ui-modal-backdrop-animated
-                                   animated))
-                 (etaf-current-slot 'default)
-                 (list (cons 'footer
-                             (append (etaf-current-slot 'footer)
-                                     (when close-label
-                                       (list (etaf-node 'etaf-button
-                                                        (list :label close-label :variant 'secondary
-                                                              :on-press on-close)
-                                                        nil))))))))))
+  (etaf-ui--render-modal-surface
+   :open open :modal t :backdrop backdrop
+   :placement (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement)
+   :width width :height height :compact compact :title title
+   :close-label close-label :backdrop-brightness backdrop-brightness
+   :keys keys :keymap keymap :on-direction on-direction
+   :animated animated :on-close on-close))
 
 (etaf-define-component etaf-tooltip
     (&key open anchor text (placement 'top-start) on-close)
@@ -885,66 +910,22 @@ remain shared with DropdownMenu; applications may place it beside any target."
   "Show a controlled edge or centered sheet with default content and footer.
 PLACEMENT is `right', `left', `top', `bottom' or `center'."
   :validate
-  (let ((pl (etaf-ui--reactive-value placement))
-        (bb (etaf-ui--reactive-value backdrop-brightness)))
-    (etaf-check-prop :placement pl (memq pl '(left right top bottom center))
-                     "left, right, top, bottom or center" 'etaf-drawer)
-    (etaf-check-prop :modal modal (booleanp modal) "a boolean" 'etaf-drawer)
-    (etaf-check-prop :backdrop-brightness bb
-                     (or (null bb) (and (numberp bb) (<= 0.0 bb) (<= bb 1.0)))
-                     "nil or a number between 0.0 and 1.0" 'etaf-drawer)
-    (etaf-check-prop :height height
-                     (or (null height)
-                         (and (proper-list-p height)
-                              (= (length height) 2)
-                              (eq (car height) 'lh)
-                              (integerp (cadr height))
-                              (> (cadr height) 0)))
-                     "nil or (lh POSITIVE-INTEGER)" 'etaf-drawer)
-    (etaf-check-prop :compact compact (booleanp compact) "a boolean" 'etaf-drawer)
-    (etaf-check-prop :close-label close-label
-                     (or (null close-label) (stringp close-label))
-                     "a string or nil" 'etaf-drawer)
-    (etaf-check-prop :title title (or (null title) (stringp title))
-                     "a string or nil" 'etaf-drawer)
-    (etaf-check-prop :on-close on-close (functionp on-close)
-                     "a function" 'etaf-drawer))
+  (etaf-ui--validate-modal-surface
+   'etaf-drawer (etaf-ui--reactive-value placement) modal
+   backdrop-brightness height compact close-label title on-close)
   :render
-  (when (etaf-ui--reactive-value open)
-    (let* ((pl (etaf-ui--reactive-value placement))
-           (eff-width (cond
-                       (width width)
-                       ((memq pl '(top bottom)) '(% 100))
-                       ((eq pl 'center) '(ch 48))
-                       (t '(ch 42)))))
-      (etaf-node 'etaf-ui--open-surface
-                 (list :modal modal
-                       :center (eq pl 'center)
-                       :placement pl
-                       :side (unless (eq pl 'center) pl)
-                       :width (if (eq pl 'center)
-                                  eff-width
-                                (list 'min eff-width '(% 100)))
-                       :height height
-                       :compact compact
-                       :backdrop-brightness backdrop-brightness
-                       :keys keys
-                       :keymap keymap
-                       :on-direction on-direction
-                       :animated (if (eq animated 'inherit)
-                                     etaf-ui-modal-backdrop-animated
-                                   animated)
-                       :title title
-                       :on-close on-close)
-                 (etaf-current-slot 'default)
-                 (list (cons 'footer
-                             (append (etaf-current-slot 'footer)
-                                     (when close-label
-                                       (list (etaf-node 'etaf-button
-                                                        (list :label close-label
-                                                              :variant 'secondary
-                                                              :on-press on-close)
-                                                        nil))))))))))
+  (let* ((pl (etaf-ui--reactive-value placement))
+         (eff-width (cond
+                     (width width)
+                     ((memq pl '(top bottom)) '(% 100))
+                     ((eq pl 'center) '(ch 48))
+                     (t '(ch 42)))))
+    (etaf-ui--render-modal-surface
+     :open open :placement pl :modal modal :side (unless (eq pl 'center) pl)
+     :width (if (eq pl 'center) eff-width (list 'min eff-width '(% 100)))
+     :height height :compact compact :title title :close-label close-label
+     :backdrop-brightness backdrop-brightness :keys keys :keymap keymap
+     :on-direction on-direction :animated animated :on-close on-close)))
 
 (provide 'etaf-ui-surface)
 ;;; etaf-ui-surface.el ends here

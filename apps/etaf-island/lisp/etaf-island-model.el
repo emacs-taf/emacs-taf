@@ -13,6 +13,7 @@
 
 (require 'cl-lib)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-island-theme)
 (require 'etaf-island-sensors)
 

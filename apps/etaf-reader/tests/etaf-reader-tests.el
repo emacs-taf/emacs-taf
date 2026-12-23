@@ -17,6 +17,7 @@
 (require 'json)
 (require 'ert)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-reader)
 (require 'etaf-translate)
 

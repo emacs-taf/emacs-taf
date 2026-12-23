@@ -17,6 +17,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'etaf-agenda)
+(require 'etaf-shell)
 
 (defconst etaf-agenda-tests--viewport
   (list :viewport-width 1184 :viewport-height 672)

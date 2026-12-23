@@ -5,9 +5,7 @@
     "tests",
     "../ebox",
     "../ecss",
-    "../ekp",
-    "../etaf-db",
-    "../etaf-ui"
+    "../ekp"
   ],
   "support": []
 }

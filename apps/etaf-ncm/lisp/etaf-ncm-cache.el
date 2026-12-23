@@ -22,12 +22,12 @@
 (require 'etaf-db)
 
 (defconst etaf-ncm-cache--table
-  (etaf-sqlite-table
+  (etaf-db-table
    'media_cache
-   (list (etaf-sqlite-column :key "cache_key" :type 'text :primary t)
-         (etaf-sqlite-column :payload "payload" :type 'text)
-         (etaf-sqlite-column :detail "detail" :type 'text)
-         (etaf-sqlite-column :at "cached_at" :type 'text))
+   (list (etaf-db-column :key "cache_key" :type 'text :primary t)
+         (etaf-db-column :payload "payload" :type 'text)
+         (etaf-db-column :detail "detail" :type 'text)
+         (etaf-db-column :at "cached_at" :type 'text))
    :key)
   "The media cache table: one row per `KIND:ID' entry.")
 
@@ -38,9 +38,9 @@ returns nil so the caller keeps working without a cache."
   (condition-case nil
       (let ((file (expand-file-name file)))
         (make-directory (file-name-directory file) t)
-        (let* ((database (etaf-sqlite-database file etaf-ncm-cache--table))
-               (source (etaf-sqlite-source database)))
-          (etaf-sqlite-initialize database)
+        (let* ((database (etaf-db-database file etaf-ncm-cache--table))
+               (source (etaf-db-source database)))
+          (etaf-db-initialize database)
           ;; Keep the two capability functions: every operation uses its own
           ;; short-lived connection, so the handle holds no database resource.
           (list :database database

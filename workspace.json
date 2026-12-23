@@ -37,6 +37,34 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
+    "etaf-anim": {
+      "path": "core/packages/etaf-anim",
+      "role": "framework",
+      "projection": "etaf",
+      "url": "https://github.com/emacs-taf/etaf.git",
+      "branch": "main"
+    },
+    "etaf-data": {
+      "path": "core/packages/etaf-data",
+      "role": "framework",
+      "projection": "etaf",
+      "url": "https://github.com/emacs-taf/etaf.git",
+      "branch": "main"
+    },
+    "etaf-gpu": {
+      "path": "core/packages/etaf-gpu",
+      "role": "framework",
+      "projection": "etaf",
+      "url": "https://github.com/emacs-taf/etaf.git",
+      "branch": "main"
+    },
+    "etaf-shell": {
+      "path": "core/packages/etaf-shell",
+      "role": "framework",
+      "projection": "etaf",
+      "url": "https://github.com/emacs-taf/etaf.git",
+      "branch": "main"
+    },
     "etaf-agenda": {
       "path": "apps/etaf-agenda",
       "role": "application",
@@ -129,11 +157,11 @@
       "url": "https://github.com/emacs-taf/emacs-taf.git"
     },
     "etaf-manual": {
-      "path": "core/packages/etaf-manual",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
+      "path": "manual/etaf-manual",
+      "role": "manual",
+      "branch": "main",
+      "repo": "emacs-taf/etaf-manual",
+      "url": "https://github.com/emacs-taf/etaf-manual.git"
     },
     "etaf-md": {
       "path": "apps/etaf-md",

@@ -10,7 +10,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 (require 'xml)
 
 ;; These native primitives are used only on graphical frames. Text-only

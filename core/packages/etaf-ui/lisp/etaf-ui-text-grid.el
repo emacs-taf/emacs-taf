@@ -10,7 +10,7 @@
 ;; replacing visible text cost the same for any number of rows.
 
 ;;; Code:
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 
 (defconst etaf-ui--text-grid-overscan 8
   "Rows built beyond each edge of a scrolling text grid's viewport.")

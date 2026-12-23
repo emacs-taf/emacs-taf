@@ -13,7 +13,7 @@
 
 ;;; Code:
 (require 'cl-lib)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 (require 'etaf-ui-svg)
 (require 'etaf-ui-tile-grid)
 

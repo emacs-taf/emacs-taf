@@ -15,6 +15,7 @@
 (require 'project)
 (require 'subr-x)
 (require 'etaf)
+(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-term-theme)
 (require 'etaf-term-backend)

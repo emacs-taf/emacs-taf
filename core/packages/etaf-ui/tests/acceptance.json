@@ -8,6 +8,8 @@
     "../../../../emacs-gfx/packages/egfx",
     "../ekp",
     "../etaf",
+    "../etaf-anim",
+    "../etaf-data",
     "../etaf-db"
   ],
   "support": []

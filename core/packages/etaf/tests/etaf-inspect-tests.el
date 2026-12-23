@@ -138,12 +138,11 @@
         (ignore-errors (etaf-unmount (etaf-runtime-for-buffer buf)))
         (kill-buffer buf)))))
 
-(ert-deftest etaf-inspect-focus-reports-stops-regions-and-help ()
-  "`etaf-runtime-inspect-focus' summarizes focus state, Tab stops, regions and keys."
+(ert-deftest etaf-inspect-focus-reports-stops ()
+  "`etaf-runtime-inspect-focus' summarizes focus state and Tab stops."
   (let* ((buf (generate-new-buffer " *etaf-inspect-focus*"))
          (view (etaf-view
                 (column :width '(ch 40)
-                        :region '(:id main :label "Main" :key ?m :enter card-box)
                         :keys `(("x" ,(lambda () nil) "Custom action"))
                         (etaf-inspect-test-card :title "Focus")))))
     (unwind-protect
@@ -152,73 +151,11 @@
           (let ((rt (etaf-runtime-for-buffer buf)))
             (etaf-focus rt 'card-box)
             (let* ((finfo (etaf-runtime-inspect-focus rt))
-                   (stops (plist-get finfo :stops))
-                   (regions (plist-get finfo :regions))
-                   (help (plist-get finfo :help)))
+                   (stops (plist-get finfo :stops)))
               (should (integerp (plist-get finfo :focused-host-id)))
               (should (eq (plist-get finfo :focused-host-ref) 'card-box))
               (should (= (length stops) 1))
-              (should (plist-get (car stops) :focused-p))
-              (should (= (length regions) 1))
-              (should (eq (plist-get (car regions) :id) 'main))
-              (should (plist-get help :groups)))))
-      (when (buffer-live-p buf)
-        (ignore-errors (etaf-unmount (etaf-runtime-for-buffer buf)))
-        (kill-buffer buf)))))
-
-(etaf-define-component etaf-inspect-test-data-child (&key controller)
-  :view (text (expr (format "child:%s" (etaf-value (etaf-data-status controller))))))
-
-(etaf-define-component etaf-inspect-test-data-owner ()
-  :bindings ((ctrl (etaf-data-controller
-                    (etaf-data-memory-source
-                     '((:id 1 :name "Ada") (:id 2 :name "Grace"))
-                     :id-key :id)
-                    :page-size 10
-                    :auto-load t)))
-  :view (column
-          (text (expr (format "count:%d status:%s"
-                              (length (etaf-value (etaf-data-items ctrl)))
-                              (etaf-value (etaf-data-status ctrl)))))
-          (etaf-inspect-test-data-child :controller ctrl)))
-
-(ert-deftest etaf-inspect-component-data-controller-binding-returns-clean-status ()
-  "Inspecting a Component with a live `etaf-data-controller' never loops or leaks refs."
-  (let* ((buf (generate-new-buffer " *etaf-inspect-data*"))
-         (view (etaf-view (column :width '(ch 40)
-                                  (etaf-inspect-test-data-owner)))))
-    (unwind-protect
-        (progn
-          (etaf-mount buf view '(:viewport-width 320 :viewport-height 20))
-          (let* ((rt (etaf-runtime-for-buffer buf))
-                 (tree (etaf-runtime-inspect-tree rt))
-                 (owner (etaf-inspect-test--find
-                         tree (lambda (n) (and (eq (plist-get n :kind) 'component)
-                                               (eq (plist-get n :name) 'etaf-inspect-test-data-owner)))))
-                 (child (etaf-inspect-test--find
-                         tree (lambda (n) (and (eq (plist-get n :kind) 'component)
-                                               (eq (plist-get n :name) 'etaf-inspect-test-data-child)))))
-                 (owner-snap (etaf-runtime-inspect-component rt (plist-get owner :id)))
-                 (child-snap (etaf-runtime-inspect-component rt (plist-get child :id)))
-                 (ctrl-b (cl-find 'ctrl (plist-get owner-snap :bindings)
-                                  :key (lambda (b) (plist-get b :name))))
-                 (ctrl-p (cl-find 'controller (plist-get child-snap :props)
-                                  :key (lambda (p) (plist-get p :name)))))
-            (should ctrl-b)
-            (should (eq (plist-get ctrl-b :kind) 'data-controller))
-            (should (eq (plist-get ctrl-b :status) 'success))
-            (should (= (plist-get ctrl-b :total) 2))
-            (should (= (plist-get ctrl-b :page) 1))
-            (should (= (plist-get ctrl-b :page-size) 10))
-            (should (equal (plist-get ctrl-b :value-preview)
-                           "page 1 · total 2 · success"))
-            (should-not (plist-get ctrl-b :editable-p))
-            (should ctrl-p)
-            (should (equal (plist-get ctrl-p :value-preview) "#<etaf-data success>"))
-            ;; Snapshot must serialize cleanly even without `print-circle'.
-            (let ((print-circle nil))
-              (should (stringp (prin1-to-string owner-snap)))
-              (should (stringp (prin1-to-string child-snap))))))
+              (should (plist-get (car stops) :focused-p)))))
       (when (buffer-live-p buf)
         (ignore-errors (etaf-unmount (etaf-runtime-for-buffer buf)))
         (kill-buffer buf)))))

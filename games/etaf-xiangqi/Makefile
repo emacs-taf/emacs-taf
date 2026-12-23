@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
-LOAD_PATH = -L . -L lisp -L $(PROVIDER_ROOT)/etaf-gamekit -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts
+LOAD_PATH = -L . -L lisp -L $(PROVIDER_ROOT)/etaf-gamekit -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts
 SOURCES = lisp/etaf-xiangqi-theme.el lisp/etaf-xiangqi-model.el lisp/etaf-xiangqi-presentation.el lisp/etaf-xiangqi-board.el lisp/etaf-xiangqi-views.el lisp/etaf-xiangqi-app.el etaf-xiangqi.el tests/etaf-xiangqi-tests.el benchmarks/performance-scenarios.el scripts/etaf-xiangqi-gui-scenarios.el
 
 .PHONY: compile test check clean structure-check setup-hooks acceptance api-check

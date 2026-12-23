@@ -143,5 +143,34 @@
                 (should (string-match-p "received .*expected" message))))))
       (etaf-scope-stop scope))))
 
+(ert-deftest etaf-ui-checkbox-and-switch-preserve-distinct-roles ()
+  "Checkbox and Switch share toggle binding while keeping distinct ARIA roles."
+  (let ((cb (etaf-ref nil))
+        (sw (etaf-ref nil))
+        (buffer (generate-new-buffer " *toggle-roles*")))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buffer
+           (etaf-view
+            (column
+             (etaf-checkbox :bind cb :ref 'cb :label "Check")
+             (etaf-switch :bind sw :ref 'sw :label "Toggle"))))
+          (let* ((runtime (etaf-runtime-for-buffer buffer))
+                 (cb-props (etaf-runtime-host-props-for runtime 'cb))
+                 (sw-props (etaf-runtime-host-props-for runtime 'sw)))
+            (should (eq (plist-get cb-props :role) 'checkbox))
+            (should (eq (plist-get sw-props :role) 'switch))
+            (etaf-dispatch-event runtime 'cb 'press)
+            (etaf-dispatch-event runtime 'sw 'press)
+            (should (eq t (etaf-value cb)))
+            (should (eq t (etaf-value sw)))
+            (should (eq t (plist-get (etaf-runtime-host-props-for runtime 'cb)
+                                     :aria-checked)))
+            (should (eq t (plist-get (etaf-runtime-host-props-for runtime 'sw)
+                                     :aria-checked)))))
+      (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
+      (kill-buffer buffer))))
+
 (provide 'etaf-ui-binding-tests)
 ;;; etaf-ui-binding-tests.el ends here

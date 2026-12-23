@@ -11,7 +11,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 
 (defun etaf-ui--column-value (column key)
   "Return KEY from COLUMN, accepting a plist or alist descriptor."

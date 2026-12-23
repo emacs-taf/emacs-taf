@@ -7,7 +7,11 @@
     "../ecss",
     "../ekp",
     "../etaf",
+    "../etaf-anim",
+    "../etaf-data",
     "../etaf-ui",
+    "../etaf-shell",
+    "../etaf-posframe",
     "../etaf-ext",
     "../../../apps/etaf-translate"
   ],

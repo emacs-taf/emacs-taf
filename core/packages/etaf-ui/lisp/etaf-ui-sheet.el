@@ -18,7 +18,7 @@
 
 ;;; Code:
 (require 'cl-lib)
-(require 'etaf-ui-basic)
+(require 'etaf-ui-primitives)
 (require 'etaf-ui-cell-line)
 (require 'etaf-ui-field)
 

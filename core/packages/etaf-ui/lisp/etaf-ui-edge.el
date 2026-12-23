@@ -102,7 +102,8 @@ caller's default slot is the pane under the rule."
        (expr
         (etaf-node
          'flex
-         (list :class "etaf-edge-tabs-bar" :width 'stretch :role 'tablist)
+         (list :class "etaf-edge-tabs-bar" :width 'stretch :role 'tablist
+               :focus-group 'horizontal)
          (seq-map
           (lambda (item)
             (let ((selected (equal active (plist-get item :key))))

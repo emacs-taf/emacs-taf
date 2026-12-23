@@ -15,6 +15,7 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
+(require 'etaf-shell)
 (require 'etaf-ext)
 (require 'etaf-highlight)
 (require 'etaf-translate)

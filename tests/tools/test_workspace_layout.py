@@ -13,7 +13,7 @@ class WorkspaceLayoutTests(unittest.TestCase):
         dirs = workspace_layout.package_dirs(ROOT)
         self.assertEqual(set(dirs), set(ws["packages"]))
         self.assertEqual(workspace_layout.package_relpath(ROOT, "etaf"), "core/packages/etaf")
-        self.assertEqual(workspace_layout.package_relpath(ROOT, "etaf-manual"), "core/packages/etaf-manual")
+        self.assertEqual(workspace_layout.package_relpath(ROOT, "etaf-manual"), "manual/etaf-manual")
         self.assertEqual(workspace_layout.package_relpath(ROOT, "etaf-md"), "apps/etaf-md")
         self.assertEqual(workspace_layout.package_relpath(ROOT, "etaf-xiangqi"), "games/etaf-xiangqi")
 

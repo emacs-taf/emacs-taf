@@ -250,6 +250,23 @@ class PlanningTests(Fixture):
         self.assertEqual('theme', hits[0]['id'])
         self.assertEqual(['docs/theme.md'], hits[0]['untouched_docs'])
 
+    def test_check_rings_blocks_upward_and_dynamic_load_bypasses(self):
+        import json
+        self.package('ebox')
+        self.package('etaf-ui', requires=['ebox'])
+        self.package('etaf', requires=['ebox'], body='(defun etaf-bad () (load "etaf-ui" t t))')
+        self.write(self.root / 'workspace.json', json.dumps({
+            'schema': 2,
+            'packages': {
+                'ebox': {'path': 'ebox', 'role': 'framework', 'ring': 0},
+                'etaf': {'path': 'etaf', 'role': 'framework', 'ring': 1},
+                'etaf-ui': {'path': 'etaf-ui', 'role': 'framework', 'ring': 2},
+            },
+        }))
+        result = self.cli('check-rings')
+        self.assertEqual(1, result.returncode)
+        self.assertIn('upward dynamic load/locate-library', result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

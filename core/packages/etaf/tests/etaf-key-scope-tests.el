@@ -106,46 +106,14 @@
     (etaf-focus runtime 'outside)
     (should (eq (etaf-focused-host-ref runtime) 'outside))))
 
-(ert-deftest etaf-key-scope-help-and-palette-expose-only-local-controls ()
-  "Help and execution use the same boundary as keyboard dispatch."
-  (let (offered)
-    (etaf-test-with-mount (runtime
-                          (etaf-view
-                           (column :aria-label "Outer"
-                                   :help "Outer notes"
-                                   :keys (list (list "q" #'ignore "Outer quit"))
-                                   (box :ref 'outside :tab-index 0 "Outside control")
-                                   (column :focus-scope 'local :aria-label "Inner"
-                                           :help "Inner notes"
-                                           :keys (list (list "a" #'ignore "Inner action"))
-                                           (box :ref 'inside :tab-index 0 "Inside control")))))
-      (etaf-focus runtime 'inside)
-      (let ((data (etaf-help-data runtime)))
-        (should (equal (plist-get data :title) "Inner"))
-        (should (equal (plist-get data :notes) '("Inner notes")))
-        (should (equal (plist-get data :controls) '("Inside control")))
-        (should-not (string-match-p "Outer quit" (prin1-to-string data))))
-      (cl-letf (((symbol-function 'completing-read)
-                 (lambda (_prompt collection &rest _)
-                   (setq offered (all-completions "" collection))
-                   "Inside control")))
-        (etaf-palette runtime))
-      (should (member "Inner action" offered))
-      (should (member "Inside control" offered))
-      (should-not (member "Outer quit" offered))
-      (should-not (member "Outside control" offered))
-      (etaf-help runtime)
-      (etaf-key-scope-test-press "<escape>")
-      (should (eq (etaf-focused-host-ref runtime) 'inside)))))
-
-(ert-deftest etaf-key-scope-dismisses-one-layer-and-restores-region-entry ()
-  "Inner selection, modal, local return and remembered entry stay distinct."
+(ert-deftest etaf-key-scope-dismisses-one-layer-cleanly ()
+  "Inner selection, modal, and local return stay distinct."
   (let ((selection (etaf-ref t)) (dialog (etaf-ref nil)) log)
     (etaf-test-with-mount (runtime
                           (etaf-view
                            (column :on-dismiss (lambda () (push 'outer log))
                                    (box :ref 'outside :tab-index 0 "Outside")
-                                   (column :focus-scope 'local :region '(:id app)
+                                   (column :focus-scope 'local
                                            :on-dismiss (lambda ()
                                                          (push 'return log)
                                                          (etaf-focus runtime 'outside))
@@ -169,8 +137,6 @@
       (etaf-key-scope-test-press "<escape>")
       (should (equal log '(return selection)))
       (should (eq (etaf-focused-host-ref runtime) 'outside))
-      (let ((entry (etaf-pane-focus 'app runtime)))
-        (should (eq entry 'second)))
       (etaf-set-value dialog t)
       (etaf-focus runtime 'dialog)
       (etaf-key-scope-test-press "<escape>")
@@ -234,21 +200,17 @@
         (should dismissed)))))
 
 (ert-deftest etaf-key-scope-nearest-boundary-stops-unhandled-dismissal ()
-  "An inner local boundary cannot invoke an enclosing dismiss or help hook."
-  (let (outer-help outer-dismiss)
+  "An inner local boundary cannot invoke an enclosing dismiss hook."
+  (let (outer-dismiss)
     (etaf-test-with-mount (runtime
                           (etaf-view
                            (column :focus-scope 'local
-                                   :on-help-open (lambda () (setq outer-help t))
                                    :on-dismiss (lambda () (setq outer-dismiss t))
                                    (column :focus-scope 'local
                                            (box :ref 'inside :tab-index 0 "Inside")))))
       (etaf-focus runtime 'inside)
       (etaf-key-scope-test-press "<escape>")
       (should-not outer-dismiss)
-      (etaf-help runtime)
-      (should-not outer-help)
-      (etaf-help-close runtime)
       (should (eq (etaf-focused-host-ref runtime) 'inside)))))
 
 (ert-deftest etaf-key-scope-rejects-unsupported-values ()

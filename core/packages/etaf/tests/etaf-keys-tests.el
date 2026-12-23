@@ -69,18 +69,11 @@
         (etaf-keys-test-press "1")
         (should (equal (nreverse etaf-keys-test--events)
                        '(tag refresh copy-link tab-1)))
-        ;; Native Emacs `keymap-set' works immediately and reflects into `etaf-help-data':
+        ;; Native Emacs `keymap-set' works immediately:
         (keymap-set etaf-keys-test-static-map "x" #'etaf-keys-test-cmd-user-extra)
         (should (eq (key-binding (kbd "x") t) #'etaf-keys-test-cmd-user-extra))
         (etaf-keys-test-press "x")
-        (should (eq (car etaf-keys-test--events) 'user-extra))
-        (let* ((hdata (etaf-help-data runtime))
-               (labels (mapcan (lambda (g)
-                                 (mapcar (lambda (e) (plist-get e :label))
-                                         (plist-get g :entries)))
-                               (plist-get hdata :groups))))
-          (should (member "Tag filter" labels))
-          (should (member "User custom command via keymap-set." labels))))
+        (should (eq (car etaf-keys-test--events) 'user-extra)))
     (keymap-unset etaf-keys-test-static-map "x" t)))
 
 (ert-deftest etaf-keys-return-uses-live-focus-instead-of-displaced-point ()
@@ -102,32 +95,6 @@
       (should (= inside 3))
       (should (= outside 0))
       (should (= host 0)))))
-
-(ert-deftest etaf-keys-help-lists-effective-bindings ()
-  "`?' keeps read-only key help inside the application's window and buffer."
-  (etaf-test-with-mount
-      (runtime
-       (etaf-view
-         (column :height '(lh 40)
-                 :keys (list (list "r" (lambda () (interactive)) "Reload"))
-           (box :ref 'save :tab-index 0 :aria-label "Save file" "S")
-           (box :ref 'plain :tab-index 0 "Plain control"))))
-    (let ((buffers (buffer-list)) (windows (window-list))
-          (before (buffer-substring-no-properties (point-min) (point-max))))
-      (should (eq (key-binding (kbd "?") t) 'etaf-help))
-      (etaf-focus runtime 'save)
-      (let ((shown (etaf-help runtime))
-            (data (etaf-help-data runtime))
-            (text (buffer-substring-no-properties (point-min) (point-max))))
-        (should (eq shown (current-buffer)))
-        (should (equal buffers (buffer-list)))
-        (should (equal windows (window-list)))
-        (should (string-match-p "Reload" text))
-        (should (string-match-p "M-f" text))
-        (should (equal (plist-get data :controls) '("Save file" "Plain control"))))
-      (etaf-help-close runtime)
-      (should (eq (etaf-focused-host-ref runtime) 'save))
-      (should (equal before (buffer-substring-no-properties (point-min) (point-max)))))))
 
 (ert-deftest etaf-keys-resolve-from-focus-outward-and-nearest-wins ()
   "Inner keymaps / `:keys' take precedence over outer ones."
@@ -253,39 +220,8 @@
       (etaf-keys-test-press "<right>")
       (should (> split 20)))))
 
-(ert-deftest etaf-keys-mnemonic-action-menu-and-palette ()
-  "`etaf-action-menu' executes single-key mnemonic actions; `etaf-palette' runs commands by name."
-  (let ((ran nil))
-    (etaf-test-with-mount
-        (runtime
-         (etaf-view
-           (column :ref 'root :keymap 'etaf-keys-test-static-map
-             (box :ref 'c1 :tab-index 0 :aria-label "First Note"
-                  :on-press (lambda () (push 'pressed ran))
-               "First Note"))))
-      (etaf-focus runtime 'c1)
-      (let ((items (etaf-action-menu
-                    "Note Actions"
-                    (list (list "e" "Edit note" (lambda () (push 'edit ran)))
-                          (list "d" "Delete note" (lambda () (push 'delete ran)) :danger t))
-                    runtime 'c1)))
-        (should (= (length items) 2))
-        (should (string-match-p "\\[e\\]" (etaf-test-text)))
-        (should (etaf-item-actions-trigger "e" runtime))
-        (should (equal ran '(edit)))
-        (should-not (string-match-p "\\[e\\]" (etaf-test-text))))
-      ;; Palette executes named command via `completing-read':
-      (setq etaf-keys-test--events nil)
-      (cl-letf (((symbol-function 'completing-read)
-                 (lambda (_prompt coll &rest _)
-                   (let ((all (all-completions "" coll)))
-                     (should (member "Tag filter" all))
-                     "Tag filter"))))
-        (etaf-palette runtime))
-      (should (equal etaf-keys-test--events '(tag))))))
-
-(ert-deftest etaf-keys-quick-jump-caret-passthrough-and-overrides ()
-  "`etaf-quick-jump' (`M-f'), `etaf-caret-toggle' (`C-c v'), passthrough and slot overrides work cleanly."
+(ert-deftest etaf-keys-passthrough-and-overrides ()
+  "Passthrough sessions and per-app slot overrides work cleanly."
   (let ((clicked nil)
         (raw-hit 0)
         (etaf-key-app-overrides '((demo-app . ((:refresh . "R"))))))
@@ -293,31 +229,16 @@
         (runtime
          (etaf-view
            (column :width '(ch 48) :height '(lh 8)
-                   :pane '(:id main :label "Main")
                    :keys (list (list :refresh (lambda () (push 'refreshed clicked))))
              (flex :ref 'row1 :justify-content 'space-between :width 'stretch
                    :on-press (lambda () (push 'row1 clicked))
                (text "Alpha note")
-               (text "12-22"))
-             (box :ref 'hidden-stop :tab-index -1
-                  :on-press (lambda () (push 'neg clicked))
-               (text "Skip me"))))
+               (text "12-22"))))
          '(:viewport-width 400 :viewport-height 16 :meta (:app demo-app)))
       ;; 1. App override remapped `:refresh' from `g' to `R':
       (etaf-keys-test-press "R")
       (should (equal clicked '(refreshed)))
-      ;; 2. Quick-jump hints (`M-f') skip `:tab-index -1' and place overlays without error:
-      (let ((codes (etaf-quick-jump t runtime)))
-        (should (= (length codes) 1))
-        (should (eq (cdar codes) 'row1))
-        (should (eq (etaf-quick-jump-input (caar codes) runtime) :activated))
-        (should (equal clicked '(row1 refreshed))))
-      ;; 3. Caret selection mode toggles cleanly and copies line text:
-      (etaf-caret-toggle runtime)
-      (should (etaf-caret-active-p runtime))
-      (etaf-caret-toggle runtime)
-      (should-not (etaf-caret-active-p runtime))
-      ;; 4. Raw passthrough yields keys to session map:
+      ;; 2. Raw passthrough yields keys to session map:
       (let* ((pmap (let ((m (make-sparse-keymap)))
                      (define-key m (kbd "R") (lambda () (interactive) (cl-incf raw-hit)))
                      m))
@@ -326,7 +247,7 @@
         (should (= raw-hit 1))
         (etaf-passthrough-end sess)
         (etaf-keys-test-press "R")
-        (should (equal clicked '(refreshed row1 refreshed)))))))
+        (should (equal clicked '(refreshed refreshed)))))))
 
 (provide 'etaf-keys-tests)
 ;;; etaf-keys-tests.el ends here

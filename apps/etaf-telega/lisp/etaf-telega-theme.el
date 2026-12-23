@@ -5,6 +5,37 @@
 (require 'etaf)
 (require 'etaf-ui)
 
+(unless (assq 'telegram etaf-ui-custom-themes)
+  (etaf-ui-register-theme
+   'telegram
+   :label "Telegram Sky (Day / Night)"
+   :light-label "Sky Day"
+   :dark-label "Sky Night"
+   :light '(:bg "#ffffff" :fg "#111827"
+            :sidebar "#eff2f6" :surface-1 "#f3f5f8" :surface-2 "#e9eef4" :surface-3 "#dde4ed"
+            :sunken "#e9eef4" :track "#dde4ed"
+            :ink-2 "#4b5563" :ink-3 "#646e7d"
+            :border "#e3e8ee" :border-subtle "#eef2f6" :border-strong "#c7d0dc"
+            :select "#d9ecfb" :hover "#edf1f6"
+            :accent "#196fb3" :accent-fg "#ffffff" :accent-soft "#dbeafe"
+            :ok "#167c42" :ok-soft "#dcfce7"
+            :warn "#9c6008" :warn-soft "#fef3c7"
+            :danger "#c8232c" :danger-soft "#fee2e2"
+            :info "#196fb3" :info-soft "#dbeafe"
+            :violet "#6d41c7" :violet-soft "#ede9fe")
+   :dark  '(:bg "#191a1c" :fg "#e9eef4"
+            :sidebar "#141517" :surface-1 "#202225" :surface-2 "#26292e" :surface-3 "#2f3339"
+            :sunken "#17181a" :track "#2f3339"
+            :ink-2 "#9aa8b8" :ink-3 "#8492a2"
+            :border "#303338" :border-subtle "#26282b" :border-strong "#444950"
+            :select "#2b5278" :hover "#23262a"
+            :accent "#5eacef" :accent-fg "#0b1622" :accent-soft "#2b5278"
+            :ok "#4fbf67" :ok-soft "#193322"
+            :warn "#f0ae46" :warn-soft "#382c19"
+            :danger "#ff7373" :danger-soft "#3b1e20"
+            :info "#5eacef" :info-soft "#1c3146"
+            :violet "#b896f7" :violet-soft "#2b233d")))
+
 (etaf-ui-define-app-theme etaf-telega
   :default 'telegram
   :group 'etaf-telega

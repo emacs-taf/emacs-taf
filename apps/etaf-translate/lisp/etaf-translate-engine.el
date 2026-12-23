@@ -23,6 +23,7 @@
 (require 'subr-x)
 (require 'json)
 (require 'etaf)
+(require 'etaf-data)
 (require 'etaf-translate-core)
 
 ;;;; Customization for built-in engines

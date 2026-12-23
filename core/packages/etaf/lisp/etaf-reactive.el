@@ -125,6 +125,21 @@ The commit function reads and clears it to discard that work.")
   (when etaf--render-phase-p
     (signal 'etaf-render-side-effect-error (list operation))))
 
+;;;###autoload
+(defun etaf-render-phase-p ()
+  "Return non-nil while an ETAF View render pass is active."
+  (and etaf--render-phase-p t))
+
+;;;###autoload
+(defun etaf-reactive-tracking-p ()
+  "Return non-nil while a reactive computed or effect is tracking reads."
+  (and etaf--observer etaf--tracking-enabled-p t))
+
+;;;###autoload
+(defun etaf-assert-not-rendering (operation)
+  "Signal `etaf-render-side-effect-error' for OPERATION during a render pass."
+  (etaf--assert-not-rendering operation))
+
 (defun etaf--reactive-same-p (left right)
   "Return non-nil when LEFT and RIGHT are reactively unchanged.
 Conses, vectors, records, hash tables, functions and editor handles compare
@@ -512,6 +527,15 @@ identity; other values use equal.  Replacing an object notifies dependents
 even when its contents match.
 TEST optionally compares old and new values.  NAME is used in diagnostics."
   (etaf--assert-not-rendering 'create-ref)
+  (when (and test (not (functionp test)))
+    (signal 'wrong-type-argument (list 'functionp test)))
+  (etaf--ref-create :value initial-value :test test :name name))
+
+;;;###autoload
+(cl-defun etaf-lazy-ref (initial-value &key test name)
+  "Create a writable shallow ref without checking the render-phase guard.
+Intended for keyed stores and selection tables that allocate per-key cells
+lazily on first read during View rendering."
   (when (and test (not (functionp test)))
     (signal 'wrong-type-argument (list 'functionp test)))
   (etaf--ref-create :value initial-value :test test :name name))
