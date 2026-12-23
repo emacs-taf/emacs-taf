@@ -3,7 +3,7 @@
 EMACS ?= emacs
 POSFRAME_DIR ?= $(lastword $(sort $(wildcard $(HOME)/.emacs.d/elpa/posframe-*)))
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
-LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts $(if $(POSFRAME_DIR),-L $(POSFRAME_DIR))
+LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts $(if $(POSFRAME_DIR),-L $(POSFRAME_DIR))
 SOURCES = lisp/etaf-island-theme.el lisp/etaf-island-sensors.el lisp/etaf-island-model.el lisp/etaf-island-views.el lisp/etaf-island-app.el etaf-island.el scripts/etaf-island-gui-scenarios.el
 
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test

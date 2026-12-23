@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
-LOAD_PATH = -L . -L lisp -L tests $(foreach package,etaf etaf-anim etaf-data etaf-shell etaf-ui etaf-db ebox etaf-text-metrics ecss,-L $(PROVIDER_ROOT)/$(package))
+LOAD_PATH = -L . -L lisp -L tests $(foreach package,etaf etaf-ui ebox ecss,-L $(PROVIDER_ROOT)/$(package))
 SOURCES = lisp/etaf-reader-theme.el lisp/etaf-reader-store.el
 SOURCES += lisp/etaf-reader-library.el lisp/etaf-reader-model.el
 SOURCES += lisp/etaf-reader-navigation.el lisp/etaf-reader-views.el

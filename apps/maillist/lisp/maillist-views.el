@@ -244,7 +244,7 @@
 
 (etaf-define-component maillist-thread-list
     (&key groups selected scope searching compact-author on-press)
-  "Render GROUPS of thread rows, each labelled by its date via `etaf-ui-virtual-list'."
+  "Render GROUPS of thread rows by date via `etaf-ui-virtual-list'."
   :render
   (let ((flat (maillist--flatten-thread-groups groups))
         (empty-view
