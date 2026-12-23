@@ -14,7 +14,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
+(require 'etaf-doc-components)
 (require 'etaf-doc-ctx)
 
 (defconst etaf-doc-nodes--callout-titles
@@ -78,6 +78,49 @@ OPTS accepts `:pushed-view', `:empty', `:id', `:use-padding-spec', `:accent'."
       (empty (list (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
                               (list empty))))))))
 
+(defun etaf-doc-nodes--card-fallback (ctx props children)
+  "Render headless `card' View in CTX from PROPS and CHILDREN."
+  (let* ((title (plist-get props :title))
+         (icon (plist-get props :icon))
+         (desc (plist-get props :description))
+         (variant (or (plist-get props :variant) 'neutral))
+         (accent-p (not (memq variant '(neutral default nil))))
+         (accent-col (when accent-p (etaf-doc-ctx-accent ctx variant)))
+         (width (or (plist-get props :width) 'stretch))
+         (align (or (plist-get props :text-align) 'start))
+         (on-press (plist-get props :on-press))
+         (line (etaf-doc-ctx-hairline ctx))
+         (glyph (and icon (etaf-doc-components-icon-text icon ctx)))
+         (title-text (if (and glyph (not (string-empty-p glyph)) title)
+                         (format "%s %s" glyph title)
+                       (or title glyph)))
+         (body-align (pcase align ('center 'center) ('end 'right) (_ 'left))))
+    (etaf-node
+     'column
+     (append
+      (list :width width :cross-align align :item-gap '(lh 1)
+            :color (etaf-doc-ctx-ink ctx)
+            :background-color (etaf-doc-ctx-surface ctx 'raised)
+            :padding '((lh 1) (ch 2)))
+      (if accent-col
+          (list :border-top line :border-right line :border-bottom line
+                :border-left (list '(px 3) 'solid accent-col))
+        (list :border line))
+      (when on-press (list :role 'link :tab-index 0 :pointer 'hand :on-press on-press)))
+     (append
+      (when title-text
+        (list (etaf-node 'text
+                         (list :color (or accent-col (etaf-doc-ctx-ink ctx))
+                               :font-weight 'bold)
+                         (list title-text))))
+      (when desc
+        (list (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx)) (list desc))))
+      (when children
+        (if (eq align 'start)
+            children
+          (list (etaf-node 'box (list :width 'stretch :text-align body-align)
+                           children))))))))
+
 (defun etaf-doc-node-card-view (ctx &optional opts)
   "Render a `card' container View in CTX with optional OPTS.
 OPTS accepts `:href-arrow' (append arrow when clickable) and `:id'."
@@ -91,9 +134,7 @@ OPTS accepts `:href-arrow' (append arrow when clickable) and `:id'."
          (inner-ctx (etaf-doc-ctx-narrow-by ctx 6 declared-width))
          (align (or (etaf-doc-ctx-attr ctx :text-align) 'start))
          (body (etaf-doc-ctx-content inner-ctx))
-         (card (etaf-node
-                'etaf-card
-                (list :title title
+         (props (list :title title
                       :icon (etaf-doc-ctx-attr ctx :icon)
                       :description (etaf-doc-ctx-attr ctx :description)
                       :variant (or (etaf-doc-ctx-attr ctx :accent) 'neutral)
@@ -103,8 +144,10 @@ OPTS accepts `:href-arrow' (append arrow when clickable) and `:id'."
                                     ('end 'end)
                                     (_ 'start))
                       :on-press (when href
-                                  (lambda () (etaf-doc-ctx-follow-link ctx href))))
-                (when body (list body))))
+                                  (lambda () (etaf-doc-ctx-follow-link ctx href)))))
+         (children (when body (list body)))
+         (card (or (etaf-doc-ctx-component ctx 'card props children)
+                   (etaf-doc-nodes--card-fallback ctx props children)))
          (id (plist-get opts :id)))
     (if id (etaf-node 'box (list :id id :width 'stretch) (list card)) card)))
 
@@ -365,19 +408,19 @@ OPTS accepts `:ref-prefix', `:has-body-fn', `:inset', `:id'."
                      (and (etaf-doc-ctx-children ctx) t)))
          (inset (or (plist-get opts :inset) 6))
          (inner-ctx (etaf-doc-ctx-narrow-by ctx inset))
-         (acc (etaf-node
-               'etaf-accordion
-               (list :items (list (list :key 0
-                                        :ref (intern (format "%s-%s" prefix ident))
-                                        :label title
-                                        :content (if has-body
-                                                     (lambda () (etaf-doc-ctx-content inner-ctx))
-                                                   "")))
-                     :open (when open '(0))
-                     :multiple t
-                     :on-toggle (lambda (opened)
-                                  (etaf-doc-ctx-set-state ctx :open (and opened t))))
-               nil))
+         (props (list :items (list (list :key 0
+                                         :ref (intern (format "%s-%s" prefix ident))
+                                         :label title
+                                         :content (if has-body
+                                                      (lambda () (etaf-doc-ctx-content inner-ctx))
+                                                    "")))
+                      :open (when open '(0))
+                      :multiple t
+                      :on-toggle (lambda (opened)
+                                   (etaf-doc-ctx-set-state ctx :open (and opened t)))))
+         (acc (or (etaf-doc-ctx-component ctx 'accordion props)
+                  (etaf-doc-components-accordion-fallback
+                   props (etaf-doc-ctx-palette ctx) (etaf-doc-ctx-hover-p ctx))))
          (id (plist-get opts :id)))
     (if id (etaf-node 'box (list :id id :width 'stretch) (list acc)) acc)))
 
@@ -393,6 +436,24 @@ OPTS accepts `:ref-prefix', `:has-body-fn', `:inset', `:id'."
 ;;; Chrome & Pane Furniture: window, panel, form, log, statusbar
 ;;; ---------------------------------------------------------------------------
 
+(defun etaf-doc-nodes--window-chrome-fallback (ctx props)
+  "Render headless `window-chrome' title bar in CTX from PROPS."
+  (let ((title (or (plist-get props :title) ""))
+        (line (etaf-doc-ctx-hairline ctx)))
+    (etaf-node
+     'flex
+     (list :role 'heading :width 'stretch :height '(lh 1)
+           :align-items 'center :padding '((lh 0) (ch 2))
+           :background-color (etaf-doc-ctx-surface ctx 'raised)
+           :border-bottom line)
+     (list
+      (etaf-node 'text (list :color (etaf-doc-ctx-faint ctx)) (list "● ● ●"))
+      (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1 :text-align 'center)
+                 (list (etaf-node 'text (list :color (etaf-doc-ctx-ink ctx)
+                                              :font-weight 'bold)
+                                  (list title))))
+      (etaf-node 'box (list :width '(ch 5) :flex-shrink 0) nil)))))
+
 (defun etaf-doc-node-window-view (ctx &optional opts)
   "Render a framed `window' chrome View in CTX with optional OPTS."
   (let* ((title (or (etaf-doc-ctx-attr ctx :title) (plist-get opts :default-title) ""))
@@ -401,17 +462,18 @@ OPTS accepts `:ref-prefix', `:has-body-fn', `:inset', `:id'."
          (pad-h (if padded (or (plist-get opts :pad-h) 2) 0))
          (gap (plist-get opts :gap))
          (inner-ctx (etaf-doc-ctx-narrow-by ctx (etaf-doc-ctx-chrome-inset pad-h)))
-         (body (etaf-doc-ctx-content inner-ctx)))
+         (body (etaf-doc-ctx-content inner-ctx))
+         (chrome-props (list :title title :active t
+                             :show-minimize t :show-maximize t :show-close t))
+         (chrome (or (etaf-doc-ctx-component ctx 'window-chrome chrome-props)
+                     (etaf-doc-nodes--window-chrome-fallback ctx chrome-props))))
     (etaf-node
      'column
      (list :width 'stretch :item-gap '(lh 0)
            :border (etaf-doc-ctx-hairline ctx)
            :overflow 'hidden)
      (list
-      (etaf-node 'etaf-window-chrome
-                 (list :title title :active t
-                       :show-minimize t :show-maximize t :show-close t)
-                 nil)
+      chrome
       (etaf-node 'box
                  (append (list :width 'stretch)
                          (when gap (list :margin-top gap))
@@ -419,26 +481,90 @@ OPTS accepts `:ref-prefix', `:has-body-fn', `:inset', `:id'."
                          (when height (list :height height :overflow 'hidden)))
                  (when body (list body)))))))
 
+(defun etaf-doc-nodes--edge-panel-fallback (ctx props children)
+  "Render headless `edge-panel' View in CTX from PROPS and CHILDREN."
+  (let* ((title (plist-get props :title))
+         (status (plist-get props :status))
+         (variant (plist-get props :variant))
+         (focus (plist-get props :focus))
+         (accent (plist-get props :accent))
+         (border-col (cond (focus (etaf-doc-ctx-accent ctx 'primary))
+                           (accent accent)
+                           (t (etaf-doc-ctx-color ctx :border "#d1d9e0"))))
+         (surface (unless (eq variant 'flat)
+                    (or (plist-get props :background)
+                        (etaf-doc-ctx-surface ctx 'raised))))
+         (mtop (plist-get props :margin-top)))
+    (etaf-node
+     'box
+     (append
+      (list :width (or (plist-get props :width) 'stretch)
+            :border (list '(px 1) 'solid border-col)
+            :padding '((lh 0) (ch 1)))
+      (when surface (list :background-color surface))
+      (when mtop (list :margin-top mtop)))
+     (delq
+      nil
+      (list
+       (when (or title status)
+         (etaf-node
+          'flex (list :width 'stretch :align-items 'center)
+          (list
+           (etaf-node 'text
+                      (list :color (or accent (etaf-doc-ctx-ink ctx))
+                            :font-weight 'bold)
+                      (list (or title "")))
+           (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
+           (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                      (list (or status ""))))))
+       (etaf-node 'box (list :width 'stretch :padding '((lh 1) (ch 0)))
+                  children))))))
+
 (defun etaf-doc-node-panel-view (ctx &optional opts)
-  "Render an `etaf-edge-panel' View in CTX with optional OPTS."
+  "Render an `edge-panel' View in CTX with optional OPTS."
   (let* ((declared-width (etaf-doc-ctx-attr ctx :width))
          (inner-ctx (etaf-doc-ctx-narrow-by ctx 4 declared-width))
          (accent (etaf-doc-ctx-attr ctx :accent))
          (accent-color (unless (or (null accent) (eq accent 'neutral))
                          (etaf-doc-ctx-accent ctx accent)))
          (mtop (plist-get opts :margin-top))
-         (body (etaf-doc-ctx-content inner-ctx)))
-    (etaf-node 'etaf-edge-panel
-               (append
-                (list :title (etaf-doc-ctx-attr ctx :title)
-                      :status (etaf-doc-ctx-attr ctx :status)
-                      :variant (etaf-doc-ctx-attr ctx :variant)
-                      :focus (etaf-doc-ctx-attr ctx :focus)
-                      :accent accent-color
-                      :background (etaf-doc-ctx-surface ctx 'raised)
-                      :width (or declared-width 'stretch))
-                (when mtop (list :margin-top mtop)))
-               (when body (list body)))))
+         (body (etaf-doc-ctx-content inner-ctx))
+         (props (append
+                 (list :title (etaf-doc-ctx-attr ctx :title)
+                       :status (etaf-doc-ctx-attr ctx :status)
+                       :variant (etaf-doc-ctx-attr ctx :variant)
+                       :focus (etaf-doc-ctx-attr ctx :focus)
+                       :accent accent-color
+                       :background (etaf-doc-ctx-surface ctx 'raised)
+                       :width (or declared-width 'stretch))
+                 (when mtop (list :margin-top mtop))))
+         (children (when body (list body))))
+    (or (etaf-doc-ctx-component ctx 'edge-panel props children)
+        (etaf-doc-nodes--edge-panel-fallback ctx props children))))
+
+(defun etaf-doc-nodes--underline-field-fallback (ctx props)
+  "Render headless `underline-field' View in CTX from PROPS."
+  (let* ((label (or (plist-get props :label) ""))
+         (value (or (plist-get props :value) ""))
+         (placeholder (or (plist-get props :placeholder) ""))
+         (focus (plist-get props :focus))
+         (width (or (plist-get props :width) 'stretch))
+         (empty (string-empty-p value))
+         (rule-col (if focus (etaf-doc-ctx-accent ctx 'primary)
+                     (etaf-doc-ctx-color ctx :border "#d1d9e0"))))
+    (etaf-node
+     'column (list :width width :cross-align 'stretch :item-gap '(lh 0))
+     (list
+      (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx)) (list label))
+      (etaf-node 'box
+                 (list :width 'stretch
+                       :border-bottom (list '(px 1) 'solid rule-col)
+                       :padding '((lh 0) (ch 1)))
+                 (list (etaf-node 'text
+                                  (list :color (if empty
+                                                   (etaf-doc-ctx-muted ctx)
+                                                 (etaf-doc-ctx-ink ctx)))
+                                  (list (if empty placeholder value)))))))))
 
 (defun etaf-doc-node-form-view (ctx rows &optional opts)
   "Render underlined form ROWS `((LABEL . VALUE) ...)' in CTX."
@@ -447,16 +573,55 @@ OPTS accepts `:ref-prefix', `:has-body-fn', `:inset', `:id'."
     (etaf-node
      'column (list :width width :item-gap '(lh 1))
      (or (mapcar (lambda (row)
-                   (etaf-node 'etaf-underline-field
-                              (list :label (car row) :value (cdr row) :width width)
-                              nil))
+                   (let ((props (list :label (car row) :value (cdr row) :width width)))
+                     (or (etaf-doc-ctx-component ctx 'underline-field props)
+                         (etaf-doc-nodes--underline-field-fallback ctx props))))
                  rows)
          (when fallback (list fallback))))))
 
+(defun etaf-doc-nodes--log-level-color (ctx level)
+  "Return semantic accent color for log LEVEL string in CTX."
+  (pcase (downcase (string-trim (or level "")))
+    ((or "error" "err" "fatal" "crit" "danger") (etaf-doc-ctx-accent ctx 'danger))
+    ((or "warn" "warning") (etaf-doc-ctx-accent ctx 'warning))
+    ((or "ok" "done" "success") (etaf-doc-ctx-accent ctx 'success))
+    ((or "info" "note") (etaf-doc-ctx-accent ctx 'primary))
+    (_ (etaf-doc-ctx-muted ctx))))
+
+(defun etaf-doc-nodes--log-fallback (ctx props)
+  "Render headless structured `log' View in CTX from PROPS."
+  (let ((rows (plist-get props :rows))
+        (width (or (plist-get props :width) 'stretch))
+        (mono (or (etaf-doc-ctx-mono ctx) "monospace"))
+        (ink (etaf-doc-ctx-ink ctx))
+        (muted (etaf-doc-ctx-muted ctx)))
+    (etaf-node
+     'column (list :width width :item-gap '(lh 0))
+     (mapcar
+      (lambda (row)
+        (let ((time (or (plist-get row :time) ""))
+              (level (or (plist-get row :level) ""))
+              (msg (or (plist-get row :message) "")))
+          (etaf-node
+           'flex (list :width 'stretch :column-gap '(ch 1))
+           (list
+            (etaf-node 'text (list :font-family mono :color muted)
+                       (list (format "%8s" time)))
+            (etaf-node 'text (list :font-family mono
+                                   :color (etaf-doc-nodes--log-level-color ctx level)
+                                   :font-weight 'bold)
+                       (list (format "%-5s" level)))
+            (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1 :wrap-mode 'char)
+                       (list (etaf-node 'text (list :font-family mono :color ink)
+                                        (list msg))))))))
+      rows))))
+
 (defun etaf-doc-node-log-view (ctx rows &optional opts)
-  "Render structured `etaf-log' ROWS in CTX with optional `:title'."
-  (let ((title (plist-get opts :title))
-        (log-view (etaf-node 'etaf-log (list :rows rows :width 'stretch) nil)))
+  "Render structured `log' ROWS in CTX with optional `:title'."
+  (let* ((title (plist-get opts :title))
+         (props (list :rows rows :width 'stretch))
+         (log-view (or (etaf-doc-ctx-component ctx 'log props)
+                       (etaf-doc-nodes--log-fallback ctx props))))
     (if title
         (etaf-node 'column (list :width 'stretch :item-gap '(lh 0))
                    (list (etaf-node 'box (list :width 'stretch :padding-bottom '(lh 1))
@@ -467,14 +632,49 @@ OPTS accepts `:ref-prefix', `:has-body-fn', `:inset', `:id'."
                          log-view))
       log-view)))
 
+(defun etaf-doc-nodes--statusbar-fallback (ctx props)
+  "Render headless `status-bar' View in CTX from PROPS."
+  (let* ((mode (plist-get props :mode))
+         (keys (plist-get props :keys))
+         (note (plist-get props :note))
+         (width (or (plist-get props :width) 'stretch))
+         (mono (or (etaf-doc-ctx-mono ctx) "monospace"))
+         (surface (or (etaf-doc-ctx-surface ctx 'raised) "#f6f8fa"))
+         (muted (etaf-doc-ctx-muted ctx))
+         (accent (etaf-doc-ctx-accent ctx 'primary)))
+    (etaf-node
+     'flex (list :width width :align-items 'center
+                 :background-color surface
+                 :border-top (etaf-doc-ctx-hairline ctx)
+                 :padding '((lh 0) (ch 1)))
+     (append
+      (when mode
+        (list (etaf-node
+               'box (list :background-color accent
+                          :color (etaf-color-legible surface accent)
+                          :padding-inline '(ch 1))
+               (list (etaf-node 'text (list :font-family mono :font-weight 'bold)
+                                (list (upcase mode)))))))
+      (cl-loop for (k . lbl) in keys
+               append
+               (list (etaf-node 'text (list :font-family mono :color muted)
+                                (list (format " %s " k)))
+                     (etaf-node 'text (list :color muted)
+                                (list (format "%s  " lbl)))))
+      (list (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil))
+      (when note
+        (list (etaf-node 'text (list :color muted) (list note))))))))
+
 (defun etaf-doc-node-statusbar-view (ctx keys &optional opts)
-  "Render `etaf-status-bar' for KEYS `((KEY . LABEL) ...)' in CTX."
-  (etaf-node 'etaf-status-bar
-             (list :mode (or (etaf-doc-ctx-attr ctx :mode) (plist-get opts :default-mode))
-                   :keys keys
-                   :note (or (etaf-doc-ctx-attr ctx :note) (plist-get opts :default-note))
-                   :width 'stretch)
-             nil))
+  "Render `status-bar' for KEYS `((KEY . LABEL) ...)' in CTX."
+  (let ((props (list :mode (or (etaf-doc-ctx-attr ctx :mode)
+                               (plist-get opts :default-mode))
+                     :keys keys
+                     :note (or (etaf-doc-ctx-attr ctx :note)
+                               (plist-get opts :default-note))
+                     :width 'stretch)))
+    (or (etaf-doc-ctx-component ctx 'status-bar props)
+        (etaf-doc-nodes--statusbar-fallback ctx props))))
 
 (provide 'etaf-doc-nodes-layout)
 ;;; etaf-doc-nodes-layout.el ends here

@@ -15,8 +15,8 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-doc-ctx)
+(require 'etaf-doc-widgets)
 
 ;;; ---------------------------------------------------------------------------
 ;;; Sparkline & Steps
@@ -41,18 +41,59 @@
                    (min 7 (max 0 (round (* 7.0 (/ (- v lo) span))))))))
          nums "")))))
 
+(defun etaf-doc-nodes--steps-fallback (ctx props)
+  "Render headless vertical `steps' View in CTX from PROPS."
+  (let ((items (plist-get props :items))
+        (start (or (plist-get props :start) 1))
+        (list-style (or (plist-get props :list-style) 'decimal))
+        (accent (etaf-doc-ctx-accent ctx 'primary))
+        (muted (etaf-doc-ctx-muted ctx))
+        (ink (etaf-doc-ctx-ink ctx)))
+    (etaf-node
+     'column (list :width 'stretch :item-gap '(lh 1))
+     (cl-loop
+      for item in items
+      for idx from start
+      for label = (or (plist-get item :label) "")
+      for content = (plist-get item :content)
+      for marker = (pcase list-style
+                     ('decimal (etaf-node 'text (list :color accent :font-weight 'bold)
+                                          (list (format "%d." idx))))
+                     ('bullet (etaf-node 'text (list :color accent :font-weight 'bold)
+                                         (list "•")))
+                     (_ nil))
+      for body = (cond
+                  ((functionp content) (funcall content))
+                  ((and (stringp content) (not (string-blank-p content)))
+                   (etaf-node 'text (list :color muted) (list content))))
+      collect
+      (etaf-node
+       'column (list :width 'stretch :item-gap '(lh 0))
+       (delq nil
+             (list
+              (etaf-node 'flex (list :width 'stretch :column-gap '(ch 1)
+                                     :align-items 'center)
+                         (delq nil
+                               (list marker
+                                     (etaf-node 'text (list :color ink :font-weight 'bold)
+                                                (list label)))))
+              (when body
+                (etaf-node 'box (list :width 'stretch
+                                      :padding-left (if (eq list-style 'none) '(ch 0) '(ch 3)))
+                           (list body))))))))))
+
 (defun etaf-doc-node-steps-view (ctx items &optional opts)
-  "Render `etaf-steps' View for ITEMS in CTX."
+  "Render vertical `steps' View for ITEMS in CTX."
   (if (and (null items) (plist-get opts :empty-text))
       (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
                  (list (plist-get opts :empty-text)))
-    (etaf-node 'etaf-steps
-               (list :orientation 'vertical
-                     :start (max 0 (or (etaf-doc-ctx-attr ctx :start) 1))
-                     :list-style (or (etaf-doc-ctx-attr ctx :list-style) 'decimal)
-                     :current 0
-                     :items items)
-               nil)))
+    (let ((props (list :orientation 'vertical
+                       :start (max 0 (or (etaf-doc-ctx-attr ctx :start) 1))
+                       :list-style (or (etaf-doc-ctx-attr ctx :list-style) 'decimal)
+                       :current 0
+                       :items items)))
+      (or (etaf-doc-ctx-component ctx 'steps props)
+          (etaf-doc-nodes--steps-fallback ctx props)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Timeline (vertical & horizontal)
@@ -128,6 +169,90 @@
                           (etaf-node 'box (list :margin-top '(lh 1) :width 'stretch)
                                      (list body))))))))))))
 
+(defun etaf-doc-nodes--timeline-vertical-item (ctx item index list-style line)
+  "Render one vertical timeline ITEM at INDEX under LIST-STYLE in CTX."
+  (let* ((title (or (plist-get item :title) ""))
+         (time (plist-get item :time))
+         (status (plist-get item :status))
+         (status-variant (if (and (consp status) (plist-get status :variant))
+                             (plist-get status :variant)
+                           status))
+         (status-text (if (consp status) (plist-get status :text)
+                        (and status (symbol-name status))))
+         (content (plist-get item :content))
+         (body (cond
+                ((functionp content) (funcall content))
+                ((and (stringp content) (not (string-blank-p content)))
+                 (etaf-node 'text (list :color (etaf-doc-ctx-ink ctx)) (list content)))))
+         (indent (if (eq list-style 'none) '(ch 0) '(ch 2)))
+         (marker
+          (pcase list-style
+            ('decimal (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                                 (list (format "%d." index))))
+            ('bullet (etaf-node 'text
+                                (list :color (etaf-doc-nodes--timeline-status-color
+                                              ctx status-variant)
+                                      :font-weight 'bold)
+                                (list "●")))
+            (_ nil))))
+    (etaf-node
+     'column (list :width 'stretch :item-gap '(lh 0)
+                   :border-left line :padding '((lh 0) (ch 2) (lh 1) (ch 2)))
+     (delq nil
+           (list
+            (etaf-node
+             'flex (list :width 'stretch :gap '((lh 0) (ch 1)) :align-items 'center)
+             (delq nil
+                   (list marker
+                         (etaf-node 'text (list :font-weight 'bold) (list title))
+                         (when status-text
+                           (etaf-doc-widget-status-badge
+                            (etaf-doc-ctx-palette ctx) status-text
+                            (if (memq status-variant '(success warning danger info))
+                                status-variant
+                              'info))))))
+            (when body
+              (etaf-node 'box (list :width 'stretch :padding-left indent)
+                         (list body)))
+            (when time
+              (etaf-node 'box (list :width 'stretch :padding-left indent)
+                         (list (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                                          (list time))))))))))
+
+(defun etaf-doc-nodes--timeline-fallback (ctx props)
+  "Render headless vertical `timeline' View in CTX from PROPS."
+  (let ((items (plist-get props :items))
+        (list-style (or (plist-get props :list-style) 'bullet))
+        (start (or (plist-get props :start) 1))
+        (line (etaf-doc-ctx-hairline ctx)))
+    (etaf-node
+     'column (list :width 'stretch :item-gap '(lh 0))
+     (cl-loop for item in items
+              for index from start
+              collect (etaf-doc-nodes--timeline-vertical-item
+                       ctx item index list-style line)))))
+
+(defun etaf-doc-nodes--timeline-vertical-items (ctx inner-ctx events card-p body-fn)
+  "Build vertical timeline item plists for EVENTS in CTX."
+  (cl-loop for ev in events
+           for idx from 0
+           collect
+           (let* ((event ev)
+                  (status (etaf-doc-ctx-attr ctx :status event))
+                  (badge (when (memq status '(success warning danger info))
+                           (list :text (pcase status
+                                         ('success "成功")
+                                         ('warning "警告")
+                                         ('danger "错误")
+                                         (_ "说明"))
+                                 :variant status))))
+             (list :key idx
+                   :title (or (etaf-doc-ctx-attr ctx :title event) "")
+                   :time (etaf-doc-ctx-attr ctx :time event)
+                   :status badge
+                   :content (lambda ()
+                              (funcall body-fn inner-ctx event nil card-p))))))
+
 (defun etaf-doc-node-timeline-view (ctx events &optional opts)
   "Render vertical or horizontal `timeline' View for EVENTS in CTX.
 OPTS accepts `:event-body-fn' `(fn CTX EVENT WIDTH-OR-NIL CARD-P)',
@@ -161,30 +286,14 @@ OPTS accepts `:event-body-fn' `(fn CTX EVENT WIDTH-OR-NIL CARD-P)',
      (t
       (let* ((list-style (or (etaf-doc-ctx-attr ctx :list-style) 'bullet))
              (inset (if (eq list-style 'none) 5 7))
-             (inner-ctx (etaf-doc-ctx-narrow-by ctx inset)))
-        (etaf-node
-         'etaf-timeline
-         (list :list-style list-style
-               :start (max 0 (or (etaf-doc-ctx-attr ctx :start) 1))
-               :items
-               (cl-loop for ev in events for idx from 0
-                        collect
-                        (let* ((event ev)
-                               (status (etaf-doc-ctx-attr ctx :status event))
-                               (badge (when (memq status '(success warning danger info))
-                                        (list :text (pcase status
-                                                      ('success "成功")
-                                                      ('warning "警告")
-                                                      ('danger "错误")
-                                                      (_ "说明"))
-                                              :variant status))))
-                          (list :key idx
-                                :title (or (etaf-doc-ctx-attr ctx :title event) "")
-                                :time (etaf-doc-ctx-attr ctx :time event)
-                                :status badge
-                                :content (lambda ()
-                                           (funcall body-fn inner-ctx event nil card-p))))))
-         nil))))))
+             (inner-ctx (etaf-doc-ctx-narrow-by ctx inset))
+             (props
+              (list :list-style list-style
+                    :start (max 0 (or (etaf-doc-ctx-attr ctx :start) 1))
+                    :items (etaf-doc-nodes--timeline-vertical-items
+                            ctx inner-ctx events card-p body-fn))))
+        (or (etaf-doc-ctx-component ctx 'timeline props)
+            (etaf-doc-nodes--timeline-fallback ctx props)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Stats & Stat Card
@@ -192,7 +301,7 @@ OPTS accepts `:event-body-fn' `(fn CTX EVENT WIDTH-OR-NIL CARD-P)',
 
 (defun etaf-doc-node-stat-card-view (ctx stat &optional opts)
   "Render one 4-quadrant metric card for STAT node in CTX.
-OPTS accepts `:simple-when-plain' to render plain metrics with `etaf-stat'."
+OPTS accepts `:simple-when-plain' to render plain metrics via `stat'."
   (let* ((title (or (etaf-doc-ctx-attr ctx :title stat) ""))
          (value (or (etaf-doc-ctx-attr ctx :value stat) ""))
          (trend (etaf-doc-ctx-attr ctx :trend stat))
@@ -202,7 +311,18 @@ OPTS accepts `:simple-when-plain' to render plain metrics with `etaf-stat'."
          (muted (etaf-doc-ctx-muted ctx)))
     (if (and (plist-get opts :simple-when-plain)
              (not (or trend spark accent note)))
-        (etaf-node 'etaf-stat (list :label title :value value :width 'stretch) nil)
+        (let ((props (list :label title :value value :width 'stretch)))
+          (or (etaf-doc-ctx-component ctx 'stat props)
+              (etaf-node
+               'column (list :flex-basis '(ch 0) :flex-grow 1 :width 'stretch
+                             :background-color (etaf-doc-ctx-surface ctx 'raised)
+                             :border (etaf-doc-ctx-hairline ctx)
+                             :padding '((lh 1) (ch 2))
+                             :item-gap '(lh 1))
+               (list (etaf-node 'text (list :color muted) (list title))
+                     (etaf-node 'text (list :color (etaf-doc-ctx-ink ctx)
+                                            :font-weight 'bold)
+                                (list value))))))
       (let* ((trend-color
               (cond
                ((and trend (string-match-p "\\`[+↑]" (string-trim trend)))

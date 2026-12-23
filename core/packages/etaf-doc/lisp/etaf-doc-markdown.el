@@ -15,7 +15,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-doc-markdown-parse)
 (require 'etaf-doc-highlight)
 (require 'etaf-doc-span)
@@ -402,9 +401,9 @@
 ;;; Lists, footnotes, definition lists & math
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-doc-markdown--thematic-break-node ()
-  "Return the thematic break View."
-  (etaf-doc-markdown--divider))
+(defun etaf-doc-markdown--thematic-break-node (&optional env)
+  "Return the thematic break View in ENV."
+  (etaf-doc-markdown--divider nil env))
 
 (defun etaf-doc-markdown--list-item-marker (block item index ordered start marks env)
   "Return marker View for list ITEM at 1-based INDEX in BLOCK."
@@ -577,7 +576,7 @@
     ('blockquote (list (etaf-doc-markdown--blockquote-node block env)))
     ('list (list (etaf-doc-markdown--list-node block env)))
     ('table (list (etaf-doc-markdown--table-node block env)))
-    ('thematic-break (list (etaf-doc-markdown--thematic-break-node)))
+    ('thematic-break (list (etaf-doc-markdown--thematic-break-node env)))
     ('html-block
      (when-let* ((node (etaf-doc-markdown--html-block-node block env)))
        (list node)))

@@ -5,7 +5,6 @@
 ;;; Code:
 (require 'ert)
 (require 'etaf-gamekit)
-(require 'etaf-ui)
 
 (defconst etaf-gamekit-test--directory
   (file-name-directory (or load-file-name buffer-file-name)))
@@ -85,7 +84,7 @@
             (column
               (etaf-text-grid :columns 8 :rows 1
                 :row-text (lambda (row) (or (nth row (etaf-gamekit-view session :rows)) "")))
-              (etaf-label :text (or (etaf-gamekit-last-error session) "Ready"))))))
+              (text (expr (or (etaf-gamekit-last-error session) "Ready")))))))
   (etaf-gamekit-start etaf-gamekit-test--peer-game :options (list :mode mode)))
 
 (etaf-gamekit-define-game etaf-gamekit-test--tabletop

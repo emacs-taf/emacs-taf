@@ -393,7 +393,7 @@ while editing inside a fenced code block."
       (when (buffer-live-p existing)
         (remhash mode etaf-doc-highlight--buffers)
         (kill-buffer existing))
-      (let ((buf (generate-new-buffer (format " *etaf-ui-md-hl-%s*" mode)))
+      (let ((buf (generate-new-buffer (format " *etaf-doc-md-hl-%s*" mode)))
             (inhibit-message t)
             (message-log-max nil)
             (warning-minimum-level :emergency))

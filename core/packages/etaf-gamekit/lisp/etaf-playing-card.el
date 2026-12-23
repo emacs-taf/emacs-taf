@@ -5,13 +5,11 @@
 ;;; Commentary:
 ;;
 ;; Present one caller-owned playing card or empty pile placeholder without game
-;; rules.  Lives in `etaf-gamekit' so `etaf-ui' stays focused on general UI
-;; controls.
+;; rules.  Headless over `etaf' primitives with no catalog dependency.
 
 ;;; Code:
 
 (require 'etaf)
-(require 'etaf-ui)
 
 (defconst etaf-gamekit--playing-card-defaults
   '(:ui-playing-card-bg "#F7F4EC"
@@ -26,16 +24,17 @@
 
 (defun etaf-gamekit--playing-card-color (token)
   "Resolve playing-card color TOKEN from the active Theme or defaults."
-  (or (etaf-theme-token token)
+  (or (etaf-theme-value token)
       (plist-get etaf-gamekit--playing-card-defaults token)))
 
 (defun etaf-gamekit--playing-card-hover (background)
   "Derive a subtle hover background from BACKGROUND."
-  (let* ((rgb (and (stringp background) (ignore-errors (color-name-to-rgb background))))
-         (luma (if rgb (+ (* 0.2126 (nth 0 rgb)) (* 0.7152 (nth 1 rgb)) (* 0.0722 (nth 2 rgb))) 0.5))
-         (target (if (< luma 0.35) "#FFFFFF" "#000000")))
+  (let* ((luma (or (and (stringp background) (etaf-color-luminance background))
+                   0.5))
+         (dark-p (< luma 0.35))
+         (target (if dark-p "#FFFFFF" "#000000")))
     (if (stringp background)
-        (etaf-color-mix background target (if (< luma 0.35) 0.14 0.08))
+        (etaf-color-mix background target (if dark-p 0.14 0.08))
       "#EAE4D5")))
 
 (etaf-define-component etaf-playing-card
@@ -68,8 +67,10 @@
                             (empty :ui-playing-card-empty-bg)
                             (t :ui-playing-card-bg))))
          (hover-bg (or (and (not (or face-down empty))
-                            (etaf-theme-token :ui-playing-card-hover-bg))
+                            (etaf-theme-value :ui-playing-card-hover-bg))
                        (etaf-gamekit--playing-card-hover background)))
+         (interactive-p (and (not disabled) (functionp on-press)))
+         (accessible (or label caption))
          (content (make-list lines "")))
     (unless empty (setcar content (concat " " corner)))
     (when (or empty (> lines 2))
@@ -80,14 +81,17 @@
       (setf (nth (1- lines) content)
             (concat (make-string (max 1 (- columns (string-width corner) 1)) ?\s) corner)))
     (etaf-view
-     (etaf-button :label (or label caption) :aria-label (or label caption)
-       :ref ref :disabled (or disabled (null on-press)) :on-press on-press
-       :variant 'ghost :padding '((lh 0) (ch 0)) :width (list 'ch columns)
-       :height (list 'lh lines) :box-sizing 'border-box :font-weight 'normal
-       :bgcolor background :color ink
-       :help-echo (or label caption)
-       :hover-style (unless (or selected disabled (null on-press))
-                      (list :background-color hover-bg))
+     (box :ref ref :role 'button :disabled (not interactive-p)
+          :tab-index (when interactive-p 0)
+          :aria-label accessible :help-echo accessible
+          :pointer (when interactive-p 'arrow)
+          :on-press (when interactive-p on-press)
+          :padding '((lh 0) (ch 0)) :width (list 'ch columns)
+          :height (list 'lh lines) :box-sizing 'border-box
+          :flex-shrink 0 :font-weight 'normal
+          :background-color background :color ink
+          :hover-style (when (and interactive-p (not selected))
+                         (list :background-color hover-bg))
        (column :width 'stretch
          (text :for (index (number-sequence 0 (1- lines))) :key index (expr (nth index content))))))))
 

@@ -234,8 +234,7 @@
      :group geometry :dirty-kind geometry :signature layout)
     (:name :overflow :id ebox/overflow :initial scroll
      :contexts (box row column flex grid) :group structure
-     :dirty-kind geometry :signature layout
-     :impacts (geometry paint) :projections (layout paint))
+     :dirty-kind geometry :signature layout)
     (:name :scroll-anchor :id ebox/scroll-anchor :initial start
      :contexts (box row column flex grid) :group structure
      :dirty-kind geometry :signature layout
@@ -254,8 +253,7 @@
     (:name :outer :id ebox/outer :initial block
      :contexts (box row column flex grid)
      :group structure :dirty-kind structure :signature structure
-     :validator outer :impacts (structure geometry)
-     :projections (structure layout))
+     :validator outer)
     (:name :item-gap :id ebox/item-gap :initial (px 0) :contexts (row column)
      :group geometry :dirty-kind geometry :signature layout
      :size-axis main :validator nonnegative-size)
@@ -331,42 +329,30 @@
      :shorthand grid-row-span :validator positive-integer
      :contexts (item) :group geometry :dirty-kind geometry :signature layout)
     (:name :padding :id ebox/padding :shorthand padding
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :padding-inline :id ebox/padding-inline :shorthand padding-inline
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :padding-block :id ebox/padding-block :shorthand padding-block
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :margin :id ebox/margin :shorthand margin
-     :contexts (box row column flex grid)
-     :impacts (geometry) :projections (layout))
+     :contexts (box row column flex grid))
     (:name :margin-inline :id ebox/margin-inline :shorthand margin-inline
-     :contexts (box row column flex grid)
-     :impacts (geometry) :projections (layout))
+     :contexts (box row column flex grid))
     (:name :margin-block :id ebox/margin-block :shorthand margin-block
-     :contexts (box row column flex grid)
-     :impacts (geometry) :projections (layout))
+     :contexts (box row column flex grid))
     (:name :border :id ebox/border :shorthand border
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :border-top :id ebox/border-top :shorthand border-top
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :border-right :id ebox/border-right :shorthand border-right
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :border-bottom :id ebox/border-bottom :shorthand border-bottom
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :border-left :id ebox/border-left :shorthand border-left
-     :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint))
+     :contexts (box row column flex grid))
     (:name :border-top-p :id ebox/border-top-p
      :shorthand border-top-present :validator boolean
      :contexts (box row column flex grid)
-     :impacts (geometry paint) :projections (layout paint)
      :group structure :dirty-kind structure :signature layout)
     (:name :border-width :id ebox/border-width :shorthand border-width
      :contexts (box row column flex grid)

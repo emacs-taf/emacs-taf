@@ -3,7 +3,7 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Version: 0.2.7
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27"))
 ;; Keywords: games
 
 ;;; Commentary:
@@ -278,9 +278,9 @@
   (require 'etaf-gamekit-session)
   (require 'etaf-gamekit-backends)
   (require 'etaf-gamekit-engines)
+  (require 'etaf-gamekit-view)
   (require 'etaf-gamekit-game)
   (require 'etaf-gamekit-frame)
-  (require 'etaf-gamekit-view)
   (require 'etaf-gamekit-egfx)
   (require 'etaf-playing-card))
 (provide 'etaf-gamekit)

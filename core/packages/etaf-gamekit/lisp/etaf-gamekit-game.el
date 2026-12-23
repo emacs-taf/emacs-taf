@@ -3,7 +3,9 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
+(require 'etaf-gamekit-session)
 (require 'etaf-gamekit-backends)
+(require 'etaf-gamekit-view)
 
 (cl-defstruct (etaf-gamekit--game (:constructor etaf-gamekit--game-create))
   name title backend options view validate)
@@ -36,10 +38,6 @@
   (declare (indent 1))
   `(defconst ,name (etaf-gamekit--define-game ',name ,@properties)
      "Game definition consumed by `etaf-gamekit-start'."))
-
-(defun etaf-gamekit-game-info (session)
-  "Return detached name, title and backend metadata for running game SESSION."
-  (etaf-gamekit--copy (etaf-gamekit--session-game-info session)))
 
 (cl-defun etaf-gamekit-start (game &key buffer options (display t))
   "Start an independent instance of GAME in BUFFER, overriding its OPTIONS.

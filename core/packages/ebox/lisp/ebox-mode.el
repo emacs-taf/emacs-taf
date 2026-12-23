@@ -200,8 +200,10 @@
 
 ;;;; Buffer mode and keymaps
 
-(defvar ebox-allow-text-selection nil
-  "Whether a mounted canvas allows native Emacs mark and pointer selection.")
+(defcustom ebox-allow-text-selection nil
+  "Whether a mounted canvas allows native Emacs mark and pointer selection."
+  :type 'boolean
+  :group 'ebox)
 
 (defvar ebox--buffer-pointer-mode-map
   (let ((map (make-sparse-keymap)))

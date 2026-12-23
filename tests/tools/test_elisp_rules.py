@@ -322,6 +322,16 @@ class ElispRulesTests(unittest.TestCase):
             self.assertIn("view-purity-ratchet", hit)
             self.assertIn("intra-pkg-module-dag-ratchet", hit)
 
+    def test_rule_23_rejects_autoload_load_path_pollution(self):
+        bad = (
+            ";;; demo.el --- Demo -*- lexical-binding: t; -*-\n"
+            ";;;###autoload\n"
+            "(eval-and-compile (add-to-list 'load-path \"lisp\"))\n"
+            "(provide 'demo)\n"
+        )
+        errs = RULES.check_runtime_ast("apps/demo/demo.el", bad, is_app_or_game=True)
+        self.assertTrue(any("no-autoload-load-path-pollution" in msg for _, _, msg in errs))
+
 
 if __name__ == "__main__":
     unittest.main()

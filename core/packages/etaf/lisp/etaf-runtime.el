@@ -27,10 +27,6 @@
 (require 'etaf-reconcile)
 (require 'etaf-presentation)
 
-(declare-function etaf--keys-install "etaf-keys" (runtime))
-(declare-function etaf--keys-uninstall "etaf-keys" (runtime))
-(declare-function etaf--keys-sync "etaf-keys" (runtime &optional force))
-
 ;;;; Renderer registration port
 
 (defvar etaf--renderers (make-hash-table :test #'eq)
@@ -85,17 +81,6 @@ Return DRIVER."
            drv))))))
 
 ;;;; Root
-
-(defun etaf--root-init (seg)
-  "Bind root SEG, whose source is a View or a zero-argument function."
-  (let ((ctx (etaf--seg-ctx seg))
-        (src (etaf--seg-src seg)))
-    (setf (etaf--seg-effect seg)
-          (etaf--effect ctx seg
-                        (lambda ()
-                          (let ((value (if (functionp src) (funcall src) src)))
-                            (etaf-untracked
-                              (etaf--patch-kids seg (etaf--flatten value) ctx))))))))
 
 (defun etaf--root-ctx (runtime)
   "Return a root evaluation context for RUNTIME, which may be nil."
@@ -173,14 +158,30 @@ Return DRIVER."
 
 (defun etaf--run-hooks (runtime hooks &optional inst)
   "Run lifecycle HOOKS in RUNTIME, collecting failures in the drain."
-  (dolist (hook (reverse hooks))
-    (condition-case err
-        (etaf--with-runtime-frame runtime
-          (funcall hook))
-      ((error quit)
-       (unless (and inst etaf--boundary-hook-error-function
-                    (funcall etaf--boundary-hook-error-function inst err))
-         (push err etaf--drain-errors))))))
+  (let ((ctx (and inst (etaf--instance-ctx inst)))
+        (scope (and inst (or (etaf--instance-scope inst)
+                             (and (etaf--instance-ctx inst)
+                                  (etaf--ictx-scope (etaf--instance-ctx inst)))))))
+    (dolist (hook (reverse hooks))
+      (condition-case err
+          (if ctx
+              (let ((etaf--active-scope (or scope etaf--active-scope)))
+                (etaf--with-ctx ctx 'lifecycle (funcall hook)))
+            (etaf--with-runtime-frame runtime (funcall hook)))
+        ((error quit)
+         (unless (and inst etaf--boundary-hook-error-function
+                      (funcall etaf--boundary-hook-error-function inst err))
+           (push err etaf--drain-errors)))))))
+
+(defun etaf--runtime-commit-initial (runtime)
+  "Synchronously commit RUNTIME's initial mount inside an active batch or drain."
+  (setq etaf--dirty-runtimes (delq runtime etaf--dirty-runtimes))
+  (setf (etaf-runtime-dirty runtime) nil)
+  (let ((etaf--drain-errors nil))
+    (etaf--runtime-commit runtime)
+    (when etaf--drain-errors
+      (let ((first (car (last etaf--drain-errors))))
+        (signal (car first) (cdr first))))))
 
 (defun etaf--runtime-commit (runtime)
   "Bring RUNTIME's buffer up to date and run its lifecycle hooks."
@@ -198,12 +199,12 @@ Return DRIVER."
           (funcall commit-fn runtime)))
       (cl-incf (etaf-runtime-rev runtime))
       (etaf--sticky-refresh runtime)
-      (etaf--keys-sync runtime)
+      (when etaf--keys-sync-function (funcall etaf--keys-sync-function runtime))
       (setq did-commit t))
     (unless did-commit
       ;; Semantic-only Host updates (e.g. `:keymap', `:pane', `:on-dismiss'
       ;; or `:focus-scope') refresh the O(1) composed keymap without repainting.
-      (etaf--keys-sync runtime))
+      (when etaf--keys-sync-function (funcall etaf--keys-sync-function runtime)))
     (let ((mounted (etaf-runtime-new-instances runtime))
           (updated (etaf-runtime-updated-instances runtime))
           (retired (etaf-runtime-retired-instances runtime)))
@@ -386,7 +387,8 @@ select the optional `etaf-gpu' paint-target backend)."
         (setq buffer-read-only t))
       (condition-case err
           (progn
-            (etaf--keys-install runtime)
+            (when etaf--keys-install-function
+              (funcall etaf--keys-install-function runtime))
             (etaf--runtime-run-operation
              runtime 'mount "mount"
              (lambda ()
@@ -400,12 +402,15 @@ select the optional `etaf-gpu' paint-target backend)."
                   (with-current-buffer buffer
                     (etaf--root-init root)
                     (setf (etaf--seg-live root) t)
-                    (etaf--root-dirty runtime))))))
+                    (etaf--root-dirty runtime))))
+               (when (= (etaf-runtime-rev runtime) 0)
+                 (etaf--runtime-commit-initial runtime))))
             (when (etaf-runtime-observer runtime)
               (ebox-buffer-set-observer buffer #'etaf--runtime-forward-ebox-report))
             (when (plist-member options :meta)
               (etaf--runtime-install-meta runtime (plist-get options :meta) t)
-              (etaf--keys-sync runtime t)))
+              (when etaf--keys-sync-function
+                (funcall etaf--keys-sync-function runtime t))))
         ((error quit)
          (etaf--runtime-unmount-now runtime)
          (signal (car err) (cdr err))))
@@ -475,7 +480,8 @@ See `etaf-runtime-mount'."
                   (setq-local ebox-allow-text-selection (cdr etaf--mount-text-selection))
                 (kill-local-variable 'ebox-allow-text-selection))
               (setq etaf--mount-text-selection nil))
-            (etaf--keys-uninstall runtime)
+            (when etaf--keys-uninstall-function
+              (funcall etaf--keys-uninstall-function runtime))
             (when (etaf-runtime-observer runtime)
               (ebox-buffer-set-observer buffer nil))
             (ebox-unmount-buffer buffer)
@@ -509,23 +515,6 @@ Stateless Components are supported; stateful Components need `etaf-mount'."
           (ebox-node-create 'column nil nodes))))))
 
 ;;;; Runtime lookup
-
-;;;###autoload
-(defun etaf-runtime-for-buffer (buffer-or-name)
-  "Return the live Runtime mounted in BUFFER-OR-NAME, or nil."
-  (let* ((buffer (and buffer-or-name (get-buffer buffer-or-name)))
-         (runtime (and buffer (gethash buffer etaf--runtimes))))
-    (and runtime (etaf-runtime-mounted-p runtime) runtime)))
-
-;;;###autoload
-(defun etaf-runtime-require-mounted (&optional runtime)
-  "Return mounted RUNTIME, the active Runtime or the current buffer's Runtime.
-Signal `etaf-runtime-error' when none is mounted."
-  (let ((runtime (or runtime (etaf-current-runtime)
-                     (etaf-runtime-for-buffer (current-buffer)))))
-    (unless (and (etaf-runtime-p runtime) (etaf-runtime-mounted-p runtime))
-      (signal 'etaf-runtime-error (list "ETAF runtime is not mounted")))
-    runtime))
 
 ;;;###autoload
 (defun etaf-runtime-flush (&optional runtime)
@@ -1150,6 +1139,8 @@ the window."
               (minibuffer (and (frame-live-p frame) (minibuffer-window frame))))
          (and (window-live-p minibuffer)
               (> (window-body-height minibuffer) 1)))))
+
+(setq etaf--sticky-refresh-function #'etaf--sticky-refresh)
 
 (provide 'etaf-runtime)
 ;;; etaf-runtime.el ends here

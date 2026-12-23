@@ -4,7 +4,7 @@
 
 ;; Author: ETAF contributors
 ;; Version: 0.1.5
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27"))
 ;; Keywords: text, tools, ui
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -260,9 +260,14 @@
 ;; Return the JSON options string for KIND (mermaid or math) from PALETTE.
 ;; OPTIONS accepts :font-size, :pixels, :cell-height, :scale, :font-family and :mono-family.
 ;;
-;; Function: etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error)
+;; Function: etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error live-p)
 ;; Queue SOURCE of KIND (mermaid or math) for KEY on the shared QuickJS worker.
 ;; Writes CACHE-DIR/KEY.svg and invokes (ON-DONE PATH) or (ON-ERROR MESSAGE FATAL-P).
+;; Optional LIVE-P predicate cancels stale jobs via `etaf-doc--native-cancel'.
+;;
+;; Function: etaf-doc-typeset-cancel (target)
+;; Cancel queued or in-flight native typeset jobs matching TARGET (request id,
+;; string cache key, predicate function, or `all').
 ;;
 ;; Function: etaf-doc-typeset-image-pixels (path)
 ;; Return (WIDTH . HEIGHT) in pixels for PATH via fast header inspection.
@@ -295,7 +300,7 @@
 ;; Return a semantic palette alist derived from FRAME's Emacs faces.
 ;;
 ;; Function: etaf-doc-theme-valid-p (theme)
-;; Return non-nil when THEME names a valid document or `etaf-ui' theme family.
+;; Return non-nil when THEME names a valid document or ETAF theme family.
 ;;
 ;; Function: etaf-doc-theme-resolve (theme &optional app frame error-symbol)
 ;; Return the semantic document palette alist for THEME, optional APP and FRAME.
@@ -352,6 +357,17 @@
 ;;
 ;; Function: etaf-doc-protocol-load-directory (directory &optional label)
 ;; Load every .el file in DIRECTORY in sorted filename order.
+;;
+;; Variable: etaf-doc-widget-components
+;; Alist mapping symbolic widget component names (`tabs', `edge-tabs',
+;; `accordion', `steps', `timeline', `card', `edge-panel', `underline-field',
+;; `log', `status-bar', `window-chrome', `braille-chart', `divider', `stat',
+;; `icon') to custom renderer functions `(PROPS CHILDREN CTX)' or ETAF component
+;; symbols.  Per-context `:components' alists override this global table.
+;;
+;; Function: etaf-doc-register-widget-component (name renderer)
+;; Register RENDERER (function, ETAF component symbol, or nil to unregister)
+;; for symbolic document widget component NAME in `etaf-doc-widget-components'.
 ;;
 ;; Function: etaf-doc-widget-leaf-button (palette label on-press &rest opts)
 ;; Return a single-face interactive leaf control styled from PALETTE.
@@ -674,9 +690,9 @@
       (add-to-list 'load-path lisp-dir))))
 
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-doc-frontmatter)
 (require 'etaf-doc-span)
+(require 'etaf-doc-components)
 (require 'etaf-doc-markdown-syntax)
 (require 'etaf-doc-markdown-inline)
 (require 'etaf-doc-markdown-parse)

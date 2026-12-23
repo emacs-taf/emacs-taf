@@ -88,5 +88,64 @@
           (should unmounted))
       (when (buffer-live-p buf) (kill-buffer buf)))))
 
+(ert-deftest ebox-paint-target-metric-tag-survives-gc ()
+  "B-15: tagged width tables survive GC instead of thrashing `:measure-fn'."
+  (let* ((calls 0)
+         (buf (generate-new-buffer " *ebox-b15-gc*")))
+    (unwind-protect
+        (let* ((txt (ebox-text-create "ABCD"))
+               (root (ebox-node-create 'box '(:width (px 200)) (list txt))))
+          (ebox-mount
+           buf root
+           :width 200 :height 8
+           :paint-target
+           (list :mode 'exclusive
+                 :metric-tag (list 'gpu-tag 14)
+                 :measure-fn (lambda (s _face)
+                               (cl-incf calls)
+                               (* (length s) 8))
+                 :on-flush #'ignore))
+          (should (> calls 0))
+          (let ((after-first calls))
+            (garbage-collect)
+            (garbage-collect)
+            ;; Reordering already-measured ASCII glyphs must hit the retained
+            ;; width table rather than invoking `:measure-fn' again.
+            (ebox-node-set-text txt "DCBA")
+            (ebox-flush)
+            (should (= calls after-first))))
+      (when (buffer-live-p buf)
+        (ignore-errors (ebox-unmount-buffer buf))
+        (kill-buffer buf)))))
+
+(ert-deftest ebox-dynamic-rgb-faces-and-defcustom-options ()
+  "B-15: dynamic RGB faces render cleanly and public options are `defcustom's."
+  (let* ((items (cl-loop for i from 1 to 1200
+                         collect
+                         (ebox-node-create
+                          'box
+                          (list :width '(px 24)
+                                :color (format "#%06x" i)
+                                :background-color (format "#%06x" (+ i 4096)))
+                          (list (ebox-text-create "a\u0301")))))
+         (root (ebox-node-create 'column '(:width (px 24)) items))
+         (out (ebox-render root)))
+    (should (stringp out))
+    (should (> (length out) 1200)))
+  (dolist (opt '(ebox-drag-edge-band
+                 ebox-drag-edge-interval
+                 ebox-viewport-settle-delay
+                 ebox-viewport-width
+                 ebox-viewport-height
+                 ebox-input-edit-commands
+                 ebox-allow-text-selection
+                 ebox-image-kitty-protocol
+                 ebox-scroll-step
+                 ebox-swipe-distance
+                 ebox-swipe-quiet
+                 ebox-image-converters))
+    (should (custom-variable-p opt))
+    (should-not (string-suffix-p "-mode" (symbol-name opt)))))
+
 (provide 'ebox-paint-target-tests)
 ;;; ebox-paint-target-tests.el ends here

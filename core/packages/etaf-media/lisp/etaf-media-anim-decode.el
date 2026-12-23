@@ -239,11 +239,15 @@ A Component passing `:autoplay t' or `:autoplay nil' overrides this default;
           :top top :bottom bottom :w w :h h :full-h full-h
           :ascent ascent :bg (plist-get applied :background))))
 
-(defun etaf-animated-image--placeholder-text (instance)
-  "Return lightweight blank rows preserving canvas geometry before activation."
+(defun etaf-animated-image--placeholder-text (instance &optional full-width)
+  "Return blank rows preserving canvas geometry before activation.
+When FULL-WIDTH is non-nil, pad each row to INSTANCE's full column width so
+every cell in the bounding box carries `etaf-anim-owner' for occlusion checks."
   (let* ((applied (etaf-animated-image--instance-applied instance))
+         (cols (if full-width (max 1 (or (plist-get applied :columns) 1)) 1))
          (rows (max 1 (or (plist-get applied :rows) 1)))
-         (text (mapconcat #'identity (make-list rows " ") "\n")))
+         (line (make-string cols ?\s))
+         (text (mapconcat #'identity (make-list rows line) "\n")))
     (put-text-property 0 (length text) 'etaf-anim-owner instance text)
     text))
 

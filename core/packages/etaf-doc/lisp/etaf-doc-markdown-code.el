@@ -14,7 +14,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-doc-highlight)
 (require 'etaf-doc-span)
 (require 'etaf-doc-markdown-inline-view)

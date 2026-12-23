@@ -5,8 +5,7 @@
     "../ecss",
     "../ebox",
     "../../../../emacs-gfx/packages/egfx",
-    "../etaf",
-    "../etaf-ui"
+    "../etaf"
   ],
   "support": []
 }

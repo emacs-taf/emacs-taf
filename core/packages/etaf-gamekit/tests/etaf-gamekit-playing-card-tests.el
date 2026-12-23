@@ -1,13 +1,12 @@
 ;;; -*- lexical-binding: t; -*-
-;;; etaf-ui-playing-card-tests.el --- Public card presentation contracts
+;;; etaf-gamekit-playing-card-tests.el --- Public card presentation contracts
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
 (require 'ert)
-(require 'etaf-ui)
 (require 'etaf-gamekit)
 
-(ert-deftest etaf-ui-playing-card-preserves-metrics-and-controlled-activation ()
+(ert-deftest etaf-gamekit-playing-card-preserves-metrics-and-controlled-activation ()
   "Face, selection and container width keep fixed card geometry and callbacks."
   (let ((buffer (generate-new-buffer " *playing-card-test*"))
         (selected (etaf-ref nil)) (hidden (etaf-ref nil)) (presses 0))
@@ -49,7 +48,7 @@
       (when-let* ((runtime (etaf-runtime-for-buffer buffer))) (etaf-unmount runtime))
       (kill-buffer buffer))))
 
-(ert-deftest etaf-ui-playing-card-corners-placeholders-and-validation ()
+(ert-deftest etaf-gamekit-playing-card-corners-placeholders-and-validation ()
   "Short corners and empty piles remain readable without leaking hidden cards."
   (let ((buffer (generate-new-buffer " *playing-card-variants*")))
     (unwind-protect
@@ -75,4 +74,4 @@
       (kill-buffer buffer))))
 
 (provide 'etaf-gamekit-playing-card-tests)
-;;; etaf-ui-playing-card-tests.el ends here
+;;; etaf-gamekit-playing-card-tests.el ends here

@@ -447,54 +447,17 @@ Grid track wrappers are traversed after their structural validator succeeds."
       (setq options (plist-put options :shorthand shorthand)))
     options))
 
-(defun ebox-style--schema-impacts (property)
-  "Return immutable impact classes for PROPERTY metadata."
-  (let ((name (plist-get property :name))
-        (group (plist-get property :group)))
-    (or (plist-get property :impacts)
-        (and (eq group 'typography) '(geometry paint))
-        (and (or (string-prefix-p ":padding" (symbol-name name))
-                 (and (string-prefix-p ":border" (symbol-name name))
-                      (not (string-suffix-p "-color" (symbol-name name)))
-                      (not (eq name :border-color))))
-             '(geometry paint))
-        (list (plist-get property :dirty-kind)))))
-
-(defun ebox-style--schema-projections (property)
-  "Return immutable projection owners for PROPERTY metadata."
-  (let ((name (plist-get property :name))
-        (group (plist-get property :group))
-        (contexts (plist-get property :contexts)))
-    (or (plist-get property :projections)
-        (cond
-         ((eq group 'typography) '(measurement paint))
-         ((memq 'item contexts) '(parent-participation))
-         ((or (string-prefix-p ":padding" (symbol-name name))
-              (and (string-prefix-p ":border" (symbol-name name))
-                   (not (string-suffix-p "-color" (symbol-name name)))
-                   (not (eq name :border-color))))
-          '(layout paint))
-         ((eq group 'paint) '(paint))
-         ((eq group 'structure) '(structure layout))
-         (t '(layout))))))
-
 (defun ebox-style--schema-metadata (property)
   "Return detached, complete registry metadata for PROPERTY."
   (let ((metadata (copy-tree property)))
-    (setq metadata
-          (plist-put metadata :namespace
-                     (if (memq (plist-get property :name)
-                               '(:wrap-mode :item-gap :cross-align
-                                 :border-top-p :grid-column-span
-                                 :grid-row-span :layer :anchor :placement
-                                 :backdrop-filter))
-                         'ebox
-                       'css)))
-    (setq metadata
-          (plist-put metadata :impacts
-                     (ebox-style--schema-impacts property)))
-    (plist-put metadata :projections
-               (ebox-style--schema-projections property))))
+    (plist-put metadata :namespace
+               (if (memq (plist-get property :name)
+                         '(:wrap-mode :item-gap :cross-align
+                           :border-top-p :grid-column-span
+                           :grid-row-span :layer :anchor :placement
+                           :backdrop-filter))
+                   'ebox
+                 'css))))
 
 (defun ebox-style--schema-definition (property)
   "Return one ECSS package definition for Ebox PROPERTY metadata."
@@ -503,8 +466,7 @@ Grid track wrappers are traversed after their structural validator succeeds."
          :aliases
          (cons (plist-get property :name)
                (copy-sequence (plist-get property :aliases)))
-         :impacts (ebox-style--schema-impacts property)
-         :projections (ebox-style--schema-projections property)
+         :impacts (list (or (plist-get property :dirty-kind) 'geometry))
          :metadata (ebox-style--schema-metadata property))
    (ebox-style--schema-options property)))
 

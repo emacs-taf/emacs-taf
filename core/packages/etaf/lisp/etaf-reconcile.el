@@ -22,9 +22,6 @@
 (require 'etaf-txn)
 (require 'etaf-host-bridge)
 
-(declare-function etaf--pb-effective-text "etaf-presentation" (host bucket))
-(declare-function etaf--pb-empty-p "etaf-presentation" (bucket))
-
 ;;;; View items
 
 (defun etaf--flatten-into (value acc)
@@ -730,7 +727,7 @@ property computation: keys, metadata, Behaviors or the Theme changed."
                 (etaf--host-sync-index (etaf--runtime-ext-table runtime 'key-hosts)
                                        ref seg has-keys))
               (when has-keys
-                (etaf--keys-register runtime nil))))
+                (etaf-runtime-ext-rem runtime 'key-cache-sig))))
         (when (etaf--host-reg host)
           (etaf--host-unregister runtime host)
           (etaf--jremhash (etaf--seg-node seg) (etaf-runtime-nodes runtime))))
@@ -1152,7 +1149,8 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
     (etaf--with-ctx ctx 'lifecycle
       (let ((scope (etaf-effect-scope :detached t
                                       :name (etaf--component-spec-name spec))))
-        (setf (etaf--instance-scope inst) scope)
+        (setf (etaf--instance-scope inst) scope
+              (etaf--ictx-scope ctx) scope)
         (when-let* ((seg (etaf--instance-seg inst)))
           (puthash scope seg etaf--scope-segments))
         (let ((state (etaf-untracked
@@ -1247,6 +1245,7 @@ SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
                         (etaf--context-create :parent (etaf--ictx-context pctx)
                                               :owner-id id)
                       (etaf--ictx-context pctx))
+           :scope (unless setup (etaf--ictx-scope pctx))
            :theme (if setup 'unset (etaf--ictx-theme pctx))))
     (when runtime
       (etaf--jputhash id inst (etaf-runtime-instances runtime))

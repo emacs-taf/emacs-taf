@@ -1,6 +1,6 @@
 # etaf-doc Architecture
 
-`etaf-doc` is the shared document engine layer for ETAF document applications (`etaf-md`, `etaf-org`, `etaf-web`, `etaf-manual`, `etaf-translate`), keeping `etaf-ui` focused on general-purpose UI controls and eliminating duplicated infrastructure between Markdown and Org readers.
+`etaf-doc` is the shared document engine layer for ETAF document applications (`etaf-md`, `etaf-org`, `etaf-web`, `etaf-manual`, `etaf-translate`), depending only on `etaf` and eliminating duplicated infrastructure between Markdown and Org readers.  Optional UI libraries can plug styled renderers into interactive document directives through the MDX-style `etaf-doc-widget-components` registry while built-in headless `etaf` fallbacks work out of the box.
 
 ## Module Layers
 
@@ -14,4 +14,5 @@
 | `lisp/etaf-doc-typeset.el` | Shared QuickJS (`etaf-doc-typeset-native`) worker for Mermaid and MathJax SVGs |
 | `lisp/etaf-doc-assets.el` | Workspace confinement, language inference, bounded source slicing, Emacs symbol introspection, directory tree walking, async Git/Jujutsu log and diff |
 | `lisp/etaf-doc-protocol.el` | Unified document node schema declarations, attribute type conversion/validation, `:extends`/`:replace`/`:shipped` registration, sorted directory loading |
+| `lisp/etaf-doc-components.el` | MDX-style `:components` widget block registry (`etaf-doc-widget-components`, `etaf-doc-register-widget-component`), icon glyph table and shared headless fallbacks |
 | `lisp/etaf-doc-widgets.el` | Shared editorial widgets (`leaf-button`, `pill`, `status-badge`, `notice`, `progress-bars`, `line-chart`, `source-card`) |

@@ -14,7 +14,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
+(require 'etaf-doc-components)
 (require 'etaf-doc-span)
 (require 'etaf-doc-widgets)
 
@@ -24,6 +24,7 @@
   palette
   (hover-p t)
   mono-family
+  components
   node
   type
   identity
@@ -157,6 +158,11 @@
   "Return a compact toggle pill styled from CTX."
   (etaf-doc-widget-pill (etaf-doc-ctx-palette ctx) label active-p on-press help
                         (etaf-doc-ctx-hover-p ctx)))
+
+(defun etaf-doc-ctx-component (ctx name props &optional children)
+  "Render registered widget component NAME for CTX, or nil for fallback."
+  (etaf-doc-components-render
+   name props children ctx (etaf-doc-ctx-components ctx)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Node & state dispatch helpers

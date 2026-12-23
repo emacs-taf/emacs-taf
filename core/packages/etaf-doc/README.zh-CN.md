@@ -7,14 +7,14 @@
 ## 前置条件
 
 - Emacs 29.1 或更高版本
-- `etaf`、`etaf-ui`、`ebox`、`ecss`
+- `etaf`、`ebox`、`ecss`
 
 ## 安装
 
 通过 `M-x etaf-install` 安装 `etaf-doc`，或从 [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf) 源码检出加载：
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui" "etaf-doc"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-doc"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf-doc)
 ```

@@ -12,7 +12,7 @@
 
 (require 'cl-lib)
 (require 'ert)
-(require 'etaf-ui)
+(require 'etaf)
 (require 'etaf-doc)
 
 (defconst etaf-doc-markdown-test--palette
@@ -1124,7 +1124,7 @@ its columns need."
   "`:footnote-ref', `:footnote-back' and `:on-copy' wire host refs and notifications."
   (let* ((backed nil)
          (copied nil)
-         (fn-ref 'etaf-ui-test-fn-1)
+         (fn-ref 'etaf-doc-test-fn-1)
          (doc (etaf-doc-markdown-parse
                "Body[^1].\n\n```elisp\n(message \"hi\")\n(message \"bye\")\n```\n\n[^1]: Note text.\n"))
          (env (etaf-doc-markdown-test--env
@@ -1134,7 +1134,7 @@ its columns need."
                :on-copy (lambda (kind text lines) (push (list kind text lines) copied))))
          (views (append (etaf-doc-markdown-view-blocks (plist-get doc :children) env)
                         (etaf-doc-markdown-view-blocks (plist-get doc :footnotes) env)))
-         (buffer-name (format " *etaf-ui-md-fn-%s*" (cl-gensym))))
+         (buffer-name (format " *etaf-doc-md-fn-%s*" (cl-gensym))))
     (unwind-protect
         (progn
           (etaf-mount buffer-name (etaf-node 'column (list :width '(ch 60)) views))
@@ -1170,7 +1170,7 @@ its columns need."
          (state (etaf-ref nil))
          (opened-wiki nil)
          (opened-sym nil)
-         (buffer-name (format " *etaf-ui-md-ext-%s*" (cl-gensym))))
+         (buffer-name (format " *etaf-doc-md-ext-%s*" (cl-gensym))))
     (should (assoc "term" (plist-get doc :annotations)))
     (should (equal "!!raw!! :color[#4493f8] [[raw]]"
                    (mapconcat (lambda (n) (or (plist-get n :text) ""))
@@ -1255,7 +1255,7 @@ its columns need."
                   "```\n"))
          (doc (etaf-doc-markdown-parse source))
          (state (etaf-ref nil))
-         (buffer-name (format " *etaf-ui-md-code-adv-%s*" (cl-gensym))))
+         (buffer-name (format " *etaf-doc-md-code-adv-%s*" (cl-gensym))))
     (unwind-protect
         (progn
           (etaf-mount
@@ -1308,7 +1308,7 @@ its columns need."
          (doc (etaf-doc-markdown-parse source))
          (state (etaf-ref nil))
          (toggled nil)
-         (buffer-name (format " *etaf-ui-md-alert-task-%s*" (cl-gensym))))
+         (buffer-name (format " *etaf-doc-md-alert-task-%s*" (cl-gensym))))
     (unwind-protect
         (progn
           (etaf-mount
@@ -1372,17 +1372,24 @@ its columns need."
                :open-link #'ignore
                :open-symbol #'ignore
                :on-toggle-task #'ignore))
-         (buffer-name (format " *etaf-ui-md-hover-%s*" (cl-gensym))))
+         (buffer-name (format " *etaf-doc-md-hover-%s*" (cl-gensym)))
+         (tabs-ctx (etaf-doc-ctx-make
+                    :palette etaf-doc-markdown-test--palette
+                    :width 72
+                    :attr-fn (lambda (k &optional child) (plist-get child k))
+                    :child-view-fn (lambda (_c _child) (etaf-node 'text nil '("Tab body")))
+                    :state-get-fn (lambda (_k &optional d) d)
+                    :state-set-fn #'ignore)))
     (unwind-protect
         (progn
           (etaf-mount
            buffer-name
            (etaf-view
             (column :width '(ch 72) :item-gap '(lh 1)
-              (etaf-tabs :active 'first
-                         :items '((:key first :label "ActiveTab")
-                                  (:key second :label "IdleTab"))
-                         :on-change #'ignore)
+              (expr (etaf-doc-node-tabs-view
+                     tabs-ctx
+                     '((:title "ActiveTab" :selected t)
+                       (:title "IdleTab"))))
               (expr (etaf-doc-markdown-view-blocks (plist-get doc :children) env)))))
           (with-current-buffer buffer-name
             (let ((plain (buffer-substring-no-properties (point-min) (point-max))))
@@ -1681,7 +1688,7 @@ surfaces maintain at least 4.5:1 contrast."
                  (match (cl-find-if (lambda (r) (equal (plist-get r :text) "MAGIC_STR")) runs)))
             (should match)
             (should (eq (plist-get (plist-get match :props) :role) 'string))))
-      (when-let* ((tmp (get-buffer (format " *etaf-ui-md-hl-%s*" mode-sym))))
+      (when-let* ((tmp (get-buffer (format " *etaf-doc-md-hl-%s*" mode-sym))))
         (kill-buffer tmp))
       (fmakunbound mode-sym)))
   ;; 2. Verify rendered token colors meet WCAG AA (>= 4.5:1) on light, sepia and dark panels.
@@ -1770,7 +1777,7 @@ input properties do not leak, and concatenated run texts equal the source."
             (should (eq (plist-get (plist-get anon :props) :font-weight) 'bold))
             (should legacy)
             (should (equal (plist-get (plist-get legacy :props) :color) "#b22222"))))
-      (when-let* ((tmp (get-buffer (format " *etaf-ui-md-hl-%s*" mode-sym))))
+      (when-let* ((tmp (get-buffer (format " *etaf-doc-md-hl-%s*" mode-sym))))
         (kill-buffer tmp))
       (fmakunbound mode-sym)))
   ;; 2. Classic mode remapped to a parser-less `*-ts-mode' falls back to built-in lexer.
@@ -1794,7 +1801,7 @@ input properties do not leak, and concatenated run texts equal the source."
                                (and (equal (plist-get r :text) "fn")
                                     (eq (plist-get (plist-get r :props) :role) 'keyword)))
                              runs))))
-      (when-let* ((tmp (get-buffer (format " *etaf-ui-md-hl-%s*" fake-classic))))
+      (when-let* ((tmp (get-buffer (format " *etaf-doc-md-hl-%s*" fake-classic))))
         (kill-buffer tmp))
       (fmakunbound fake-classic))))
 

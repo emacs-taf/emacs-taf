@@ -290,7 +290,7 @@
     },
     "core/packages/etaf-doc/lisp/etaf-doc-typeset.el": {
       "max_depth": 20,
-      "swallowers": 7
+      "swallowers": 5
     },
     "core/packages/etaf-doc/lisp/etaf-doc-widgets.el": {
       "max_def_loc": 118,
@@ -349,7 +349,7 @@
       "swallowers": 1
     },
     "core/packages/etaf-media/lisp/etaf-media-card.el": {
-      "max_def_loc": 774,
+      "max_def_loc": 727,
       "max_depth": 21
     },
     "core/packages/etaf-media/lisp/etaf-media-fullscreen.el": {
@@ -377,7 +377,7 @@
       "max_depth": 17
     },
     "core/packages/etaf-media/lisp/etaf-media-viewer.el": {
-      "max_def_loc": 737,
+      "max_def_loc": 691,
       "max_depth": 20
     },
     "core/packages/etaf-ui/lisp/etaf-ui-input.el": {
@@ -497,7 +497,7 @@
       "max_depth": 17
     },
     "core/packages/etaf/lisp/etaf-presentation.el": {
-      "file_loc": 1089,
+      "file_loc": 1066,
       "max_def_loc": 151,
       "max_depth": 18
     },
@@ -511,7 +511,7 @@
       "file_loc": 1231
     },
     "core/packages/etaf/lisp/etaf-runtime.el": {
-      "file_loc": 978,
+      "file_loc": 973,
       "max_def_loc": 102,
       "swallowers": 2
     },
@@ -574,8 +574,6 @@
     "apps/etaf-reader": 4,
     "apps/etaf-translate": 2,
     "apps/zettel": 3,
-    "core/packages/etaf": 9,
-    "core/packages/etaf-gamekit": 4,
     "core/packages/etaf-install": 2,
     "incubating/etaf-devtools": 4,
     "manual/etaf-manual": 6

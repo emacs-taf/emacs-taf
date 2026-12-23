@@ -38,8 +38,10 @@
 (defvar ebox--window-size-change-timer nil
   "Fallback timer for buffer-change and minibuffer-exit viewport events.")
 
-(defvar ebox-viewport-settle-delay 0.12
-  "Seconds of quiet after the last size change before Ebox reflows.")
+(defcustom ebox-viewport-settle-delay 0.12
+  "Seconds of quiet after the last size change before Ebox reflows."
+  :type 'number
+  :group 'ebox)
 
 (defvar ebox-display-window-change-functions nil
   "Abnormal hook run in a mounted BUFFER with BUFFER and its display WINDOW.

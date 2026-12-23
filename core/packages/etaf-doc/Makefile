@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-LOAD_PATH = -L . -L lisp -L tests -L ../etaf -L ../etaf-ui -L ../ebox -L ../ecss
-SOURCES = lisp/etaf-doc-frontmatter.el lisp/etaf-doc-span.el
+LOAD_PATH = -L . -L lisp -L tests -L ../etaf -L ../ebox -L ../ecss
+SOURCES = lisp/etaf-doc-frontmatter.el lisp/etaf-doc-span.el lisp/etaf-doc-components.el
 SOURCES += lisp/etaf-doc-markdown-syntax.el lisp/etaf-doc-markdown-inline.el lisp/etaf-doc-markdown-parse.el
 SOURCES += lisp/etaf-doc-highlight-lex.el lisp/etaf-doc-highlight.el
 SOURCES += lisp/etaf-doc-markdown-inline-view.el lisp/etaf-doc-markdown-code.el lisp/etaf-doc-markdown-table.el lisp/etaf-doc-markdown.el
@@ -55,7 +55,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-ui
+API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf
 
 check: structure-check compile acceptance api-check
 

@@ -13,7 +13,7 @@ replaceable providers beneath that application contract.
 | Game instance | Process ownership, ordered actions, state publication, errors and mounted-view lifetime |
 | Backend adapter | Translate game configuration and native kernel operations into the common wire contract |
 | Native kernel | Authoritative rules, simulation or turns, legal actions and saved-state semantics |
-| ETAF and etaf-ui | General rendering/reactivity/input and optional catalog components used by the application |
+| ETAF | General rendering/reactivity/input and canvas primitives; applications add any UI component catalog they choose |
 
 ```mermaid
 flowchart LR
@@ -26,7 +26,7 @@ flowchart LR
 ```
 
 The framework has no application launcher, game menu, theme or game-specific
-view. Requiring its entry loads `etaf`, `etaf-ui`, and the generic framework
+view. Requiring its entry loads `etaf` and the generic framework
 modules only; it contains and loads no game application. Games live in
 independent repositories beside the framework packages and
 consume only the framework's declared public APIs.
@@ -72,7 +72,7 @@ the observation. GameKit also provides `etaf-gamekit-canvas` for pure-Elisp
 Godot frame/strip publisher; the application owns its geometry, artwork and
 the mapping from its world to the canvas.
 Applications compose ETAF image/video facilities and optional
-etaf-ui media components. GameKit currently supplies no asset downloader,
+`etaf-media` components. GameKit currently supplies no asset downloader,
 audio mixer or network synchronization service.
 
 Intrinsic world/tile dimensions belong to the game's presentation design.

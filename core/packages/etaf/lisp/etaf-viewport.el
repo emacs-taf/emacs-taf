@@ -33,7 +33,7 @@ functions here so viewport hosts stay decoupled from media packages.")
 (defvar etaf--viewport-region-cells (make-hash-table :test #'eq :weakness 'key)
   "Reactive viewport cell of each region, keyed by its Component instance.")
 
-(defvar etaf--viewport-region-hosts (make-hash-table :test #'eq)
+(defvar etaf--viewport-region-hosts (make-hash-table :test #'eq :weakness 'key)
   "Viewport regions of each Runtime as HOST-REF -> CELL.")
 
 (defun etaf--viewport-region-cell ()
@@ -93,10 +93,12 @@ Called from `etaf-viewport-region' setup, which guarantees a mounted Runtime."
   "Publish the committed size of every viewport region in BUFFER."
   (when-let* ((runtime (etaf-runtime-for-buffer buffer))
               (table (gethash runtime etaf--viewport-region-hosts)))
-    (maphash (lambda (ref cell)
-               (when-let* ((size (etaf-host-ref-size runtime ref)))
-                 (etaf-set-value cell size)))
-             table)))
+    (when (> (hash-table-count table) 0)
+      (etaf-batch
+        (maphash (lambda (ref cell)
+                   (when-let* ((size (etaf-host-ref-size runtime ref)))
+                     (etaf-set-value cell size)))
+                 table)))))
 
 (add-hook 'ebox-after-flush-functions #'etaf--viewport-region-refresh)
 
@@ -148,12 +150,17 @@ answers from the frame's face, the only measurement left before a mount."
 
 ;;;###autoload
 (defun etaf-canvas-columns (&optional runtime)
-  "Return how many whole cells wide RUNTIME's canvas viewport is.
-A reactive read: a render that fits its layout this way reruns when the
-viewport or the cell changes."
+  "Return how many whole cells wide the active viewport is.
+Honors an enclosing `etaf-viewport-region' when RUNTIME is omitted or
+matches the active Runtime, falling back to `etaf-runtime-viewport' before
+a region commits its first layout.  A reactive read: a render that fits its
+layout this way reruns when the viewport or cell changes."
   (let* ((cell (etaf-canvas-cell runtime))
          (ahead (car cell))
-         (pixels (car-safe (etaf-runtime-viewport runtime))))
+         (vp (if (or (null runtime) (eq runtime (etaf-current-runtime)))
+                 (or (etaf-viewport) (etaf-runtime-viewport runtime))
+               (etaf-runtime-viewport runtime)))
+         (pixels (car-safe vp)))
     (max 1 (floor (if (and (numberp pixels) (> pixels 0)) pixels ahead)
                   ahead))))
 

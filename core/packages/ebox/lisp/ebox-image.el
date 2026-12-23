@@ -35,7 +35,7 @@ otherwise compare equal and an update to the other one would be skipped."
 Layout records it; preparation decodes new graphics for it, so images on one
 background decode once instead of once more for a background variant.")
 
-(defvar ebox-image-converters
+(defcustom ebox-image-converters
   '((chafa . ebox-image--chafa) (ffmpeg . ebox-image--ffmpeg))
   "Ordered (NAME . FUNCTION) image converters, called only by preparation.
 FUNCTION receives SOURCE, COLUMNS, ROWS.  SOURCE is a local absolute file name
@@ -46,7 +46,9 @@ No trailing newline.
 Errors and malformed results decline to the next converter.  Functions must
 not mutate SOURCE.  Change NAME or clear the image cache when behavior changes.
 The defaults try chafa's truecolor symbols, then ffmpeg's scaled raw RGB.
-Neither executable is a package dependency; nil selects the placeholder.")
+Neither executable is a package dependency; nil selects the placeholder."
+  :type '(alist :key-type symbol :value-type function)
+  :group 'ebox)
 
 (defvar ebox-image--cache (make-hash-table :test #'equal)
   "Bounded cache of prepared image rasters, independent of mounted buffers.

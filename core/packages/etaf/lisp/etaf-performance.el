@@ -445,24 +445,72 @@ BATTERY-OUTPUT identifies the active source; CUSTOM-OUTPUT contains settings."
                             'on 'off)))))
     (list :source source :low-power-mode (or low-power 'unknown))))
 
-(defun etaf-performance--command-output (program &rest arguments)
-  "Return PROGRAM output for ARGUMENTS, or nil on failure."
-  (when program
-    (with-temp-buffer
-      (let ((default-directory temporary-file-directory))
-        (when (eq 0 (apply #'call-process program nil t nil arguments))
-          (buffer-string))))))
+(defconst etaf-performance--power-state-ttl 15.0
+  "Seconds to cache macOS `pmset' power-state snapshots.")
+
+(defvar etaf-performance--power-state-cache nil
+  "Cached `(TIMESTAMP . PLIST)' from asynchronous `pmset' probe.")
+
+(defvar etaf-performance--power-state-process nil
+  "In-flight asynchronous `pmset' process, or nil.")
+
+(defun etaf-performance--run-pmset-async (pmset args callback)
+  "Run PMSET with ARGS asynchronously and pass output string to CALLBACK."
+  (let ((buf (generate-new-buffer " *etaf-pmset*"))
+        (default-directory temporary-file-directory))
+    (condition-case nil
+        (make-process
+         :name "etaf-pmset"
+         :buffer buf
+         :command (cons pmset args)
+         :connection-type 'pipe
+         :noquery t
+         :sentinel
+         (lambda (proc _event)
+           (when (memq (process-status proc) '(exit signal))
+             (let ((out (and (buffer-live-p buf)
+                             (eq (process-exit-status proc) 0)
+                             (with-current-buffer buf (buffer-string)))))
+               (when (buffer-live-p buf) (kill-buffer buf))
+               (funcall callback out)))))
+      (error
+       (when (buffer-live-p buf) (kill-buffer buf))
+       (funcall callback nil)
+       nil))))
+
+(defun etaf-performance--refresh-power-state-async (pmset)
+  "Kick off one deduplicated asynchronous `pmset' probe using PMSET."
+  (unless (and (processp etaf-performance--power-state-process)
+               (process-live-p etaf-performance--power-state-process))
+    (setq etaf-performance--power-state-process
+          (etaf-performance--run-pmset-async
+           pmset '("-g" "batt")
+           (lambda (batt)
+             (setq etaf-performance--power-state-process
+                   (etaf-performance--run-pmset-async
+                    pmset '("-g" "custom")
+                    (lambda (custom)
+                      (setq etaf-performance--power-state-process nil
+                            etaf-performance--power-state-cache
+                            (cons (float-time)
+                                  (etaf-performance--parse-darwin-power-state
+                                   batt custom)))))))))))
 
 (defun etaf-performance--power-state ()
-  "Return a portable local power-state snapshot."
+  "Return a cached local power-state snapshot without blocking."
   (if (not (eq system-type 'darwin))
       (list :source 'unknown :low-power-mode 'unknown)
-    (let ((pmset (executable-find "pmset")))
-      (if (not pmset)
-          (list :source 'unknown :low-power-mode 'unknown)
-        (etaf-performance--parse-darwin-power-state
-         (etaf-performance--command-output pmset "-g" "batt")
-         (etaf-performance--command-output pmset "-g" "custom"))))))
+    (let* ((now (float-time))
+           (cached etaf-performance--power-state-cache)
+           (fresh (and cached
+                       (< (- now (car cached))
+                          etaf-performance--power-state-ttl))))
+      (unless fresh
+        (when-let* ((pmset (executable-find "pmset")))
+          (etaf-performance--refresh-power-state-async pmset)))
+      (if cached
+          (copy-sequence (cdr cached))
+        (list :source 'unknown :low-power-mode 'unknown)))))
 
 (defun etaf-performance-environment-data ()
   "Return the environment snapshot used to interpret latency records."

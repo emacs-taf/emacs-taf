@@ -207,5 +207,29 @@
         (ignore-errors (etaf-unmount target-rt))
         (kill-buffer target-buf)))))
 
+(ert-deftest etaf-devtools-b13-perf-refresh-never-blocks-on-sync-pmset ()
+  "B-13: Perf tab refresh filters operations without calling `call-process'."
+  (let* ((etaf-devtools-use-posframe nil)
+         (target-rt (etaf-dt-test--mount-target " *dt-target-b13*"))
+         (target-buf (etaf-runtime-buffer target-rt))
+         (sync-calls 0))
+    (unwind-protect
+        (cl-letf (((symbol-function 'call-process)
+                   (lambda (&rest _) (cl-incf sync-calls) 0)))
+          (etaf-devtools-open target-rt)
+          (let ((dt-buf (get-buffer "*etaf-devtools*")))
+            (with-current-buffer dt-buf
+              (execute-kbd-macro "4"))
+            (dotimes (_ 3)
+              (etaf-dispatch-event target-rt 'demo-card 'press))
+            (should (= sync-calls 0))
+            ;; Linearized WCAG luminance distinguishes dark from light accurately.
+            (should (< (etaf-color-luminance "#263238") 0.18))
+            (should (> (etaf-color-luminance "#ffffff") 0.99))))
+      (etaf-devtools-close)
+      (when (buffer-live-p target-buf)
+        (ignore-errors (etaf-unmount target-rt))
+        (kill-buffer target-buf)))))
+
 (provide 'etaf-devtools-tests)
 ;;; etaf-devtools-tests.el ends here

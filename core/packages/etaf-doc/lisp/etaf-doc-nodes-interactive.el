@@ -14,12 +14,102 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
+(require 'etaf-doc-components)
 (require 'etaf-doc-ctx)
 
 ;;; ---------------------------------------------------------------------------
 ;;; Tabs, Code-Tabs & Tab-Panel
 ;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-nodes--tabs-strip-fallback (ctx props)
+  "Render headless horizontal `tabs' strip View in CTX from PROPS."
+  (let* ((items (plist-get props :items))
+         (active (plist-get props :active))
+         (on-change (plist-get props :on-change))
+         (ink (etaf-doc-ctx-ink ctx))
+         (muted (etaf-doc-ctx-muted ctx))
+         (accent-soft (or (etaf-doc-ctx-color ctx :accent-soft)
+                          (etaf-doc-ctx-surface ctx 'raised)))
+         (hover (etaf-doc-ctx-hover-fill ctx 'soft))
+         (line (etaf-doc-ctx-hairline ctx))
+         (total (length items)))
+    (etaf-node
+     'flex (list :width 'stretch :role 'tablist :focus-group 'horizontal)
+     (cl-loop
+      for item in items
+      for idx from 0
+      for key = (plist-get item :key)
+      for label = (or (plist-get item :label) "")
+      for ref = (plist-get item :ref)
+      for selected = (equal key active)
+      collect
+      (etaf-node
+       'box
+       (append
+        (list :role 'tab :tab-index 0
+              :aria-selected (when selected t)
+              :aria-label label
+              :color (if selected ink muted)
+              :background-color (when selected accent-soft)
+              :font-weight (when selected 'bold)
+              :padding '((lh 0) (ch 2))
+              :border-right (when (< idx (1- total)) line)
+              :pointer (unless selected 'hand)
+              :on-press (lambda ()
+                          (when (functionp on-change)
+                            (funcall on-change key))))
+        (when ref (list :ref ref))
+        (when (and (not selected) hover)
+          (list :hover-style (list :background-color hover))))
+       (list (etaf-node 'text nil (list label))))))))
+
+(defun etaf-doc-nodes--edge-tabs-fallback (ctx props children)
+  "Render headless `edge-tabs' View in CTX from PROPS and CHILDREN."
+  (let* ((items (plist-get props :items))
+         (active (plist-get props :active))
+         (on-change (plist-get props :on-change))
+         (accent (or (plist-get props :accent) (etaf-doc-ctx-accent ctx 'primary)))
+         (border-col (or (plist-get props :accent)
+                         (etaf-doc-ctx-color ctx :border "#d1d9e0")))
+         (surface (or (etaf-doc-ctx-surface ctx 'raised) "#f6f8fa"))
+         (muted (etaf-doc-ctx-muted ctx))
+         (hover (etaf-doc-ctx-hover-fill ctx 'soft))
+         (mtop (plist-get props :margin-top)))
+    (etaf-node
+     'box
+     (append
+      (list :width (or (plist-get props :width) 'stretch)
+            :border (list '(px 1) 'solid border-col)
+            :background-color surface)
+      (when mtop (list :margin-top mtop)))
+     (list
+      (etaf-node
+       'flex (list :width 'stretch :role 'tablist :focus-group 'horizontal)
+       (mapcar
+        (lambda (item)
+          (let* ((key (plist-get item :key))
+                 (label (or (plist-get item :label) ""))
+                 (selected (equal key active)))
+            (etaf-node
+             'box
+             (append
+              (list :role 'tab :tab-index 0
+                    :aria-selected (when selected t)
+                    :aria-label label
+                    :color (if selected (etaf-color-legible surface accent) muted)
+                    :background-color (when selected accent)
+                    :font-weight (when selected 'bold)
+                    :padding-inline '(ch 1)
+                    :pointer (unless selected 'hand)
+                    :on-press (lambda ()
+                                (when (functionp on-change)
+                                  (funcall on-change key))))
+              (when (and (not selected) hover)
+                (list :hover-style (list :background-color hover))))
+             (list (etaf-node 'text nil (list label))))))
+        items))
+      (etaf-node 'box (list :width 'stretch :padding '((lh 1) (ch 0)))
+                 children)))))
 
 (defun etaf-doc-node-tabs-view (ctx tabs &optional opts)
   "Render `tabs', `code-tabs' or `tab-panel' View for TABS in CTX.
@@ -62,44 +152,49 @@ OPTS accepts `:state-key' (default `:active'), `:label-fn', `:body-fn',
             (let* ((accent (etaf-doc-ctx-attr ctx :accent))
                    (accent-col (unless (or (null accent) (eq accent 'neutral))
                                  (etaf-doc-ctx-accent ctx accent)))
-                   (mtop (plist-get opts :margin-top)))
-              (etaf-node
-               'etaf-edge-tabs
-               (append
-                (list :items items :active active :accent accent-col
-                      :width (or declared-width 'stretch)
-                      :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key)))
-                (when mtop (list :margin-top mtop)))
-               (when body
-                 (list (etaf-node 'box
-                                  (append (list :key (format "tab-panel-page-%d" active)
-                                                :width 'stretch)
-                                          (when (plist-get opts :edge-body-pad)
-                                            (list :padding (plist-get opts :edge-body-pad))))
-                                  (list body))))))
-          (etaf-node
-           'column
-           (list :width 'stretch :item-gap '(lh 0)
-                 :border (etaf-doc-ctx-hairline ctx)
-                 :background-color (when flush-body (etaf-doc-ctx-surface ctx 'raised)))
-           (list
-            (etaf-node 'etaf-tabs
-                       (list :items items :active active :framed nil
-                             :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key)))
-                       nil)
-            (etaf-node 'box
-                       (list :key (format "tab-page-%d" active)
-                             :width 'stretch
-                             :padding (list (list 'lh (if flush-body 0 1)) (list 'ch pad-h))
-                             :border-top (etaf-doc-ctx-hairline ctx))
-                       (when body (list body))))))))))
+                   (mtop (plist-get opts :margin-top))
+                   (edge-props
+                    (append
+                     (list :items items :active active :accent accent-col
+                           :width (or declared-width 'stretch)
+                           :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key)))
+                     (when mtop (list :margin-top mtop))))
+                   (edge-children
+                    (when body
+                      (list (etaf-node 'box
+                                       (append (list :key (format "tab-panel-page-%d" active)
+                                                     :width 'stretch)
+                                               (when (plist-get opts :edge-body-pad)
+                                                 (list :padding (plist-get opts :edge-body-pad))))
+                                       (list body))))))
+              (or (etaf-doc-ctx-component ctx 'edge-tabs edge-props edge-children)
+                  (etaf-doc-nodes--edge-tabs-fallback ctx edge-props edge-children)))
+          (let* ((tab-props
+                  (list :items items :active active :framed nil
+                        :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key))))
+                 (tab-strip
+                  (or (etaf-doc-ctx-component ctx 'tabs tab-props)
+                      (etaf-doc-nodes--tabs-strip-fallback ctx tab-props))))
+            (etaf-node
+             'column
+             (list :width 'stretch :item-gap '(lh 0)
+                   :border (etaf-doc-ctx-hairline ctx)
+                   :background-color (when flush-body (etaf-doc-ctx-surface ctx 'raised)))
+             (list
+              tab-strip
+              (etaf-node 'box
+                         (list :key (format "tab-page-%d" active)
+                               :width 'stretch
+                               :padding (list (list 'lh (if flush-body 0 1)) (list 'ch pad-h))
+                               :border-top (etaf-doc-ctx-hairline ctx))
+                         (when body (list body)))))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Accordion & Swiper
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-doc-node-accordion-view (ctx raw-items &optional opts)
-  "Render `etaf-accordion' View for RAW-ITEMS in CTX.
+  "Render `accordion' View for RAW-ITEMS in CTX.
 OPTS accepts `:ref-prefix', `:has-body-fn', `:body-fn', `:inset'."
   (let* ((items (seq-sort-by
                  (lambda (c) (or (etaf-doc-ctx-attr ctx :index c) most-positive-fixnum))
@@ -126,30 +221,31 @@ OPTS accepts `:ref-prefix', `:has-body-fn', `:body-fn', `:inset'."
              (ident (or (etaf-doc-ctx-identity ctx) (sxhash items)))
              (inner-ctx (etaf-doc-ctx-narrow-by ctx (or (plist-get opts :inset) 6)))
              (has-body-fn (plist-get opts :has-body-fn))
-             (body-fn (plist-get opts :body-fn)))
-        (etaf-node
-         'etaf-accordion
-         (list :items
-               (cl-loop for item in items for idx from 0
-                        collect
-                        (let* ((it item)
-                               (has-body (if (functionp has-body-fn)
-                                             (funcall has-body-fn it)
-                                           (and (etaf-doc-ctx-children ctx it) t))))
-                          (list :key idx
-                                :ref (intern (format "%s-%s-%d" prefix ident idx))
-                                :label (or (etaf-doc-ctx-attr ctx :title it)
-                                           (format "项目 %d" (1+ idx)))
-                                :content (if has-body
-                                             (lambda ()
-                                               (if (functionp body-fn)
-                                                   (funcall body-fn inner-ctx it)
-                                                 (etaf-doc-ctx-child-view inner-ctx it)))
-                                           ""))))
-               :open open
-               :multiple multiple
-               :on-toggle (lambda (next) (etaf-doc-ctx-set-state ctx :open next)))
-         nil)))))
+             (body-fn (plist-get opts :body-fn))
+             (props
+              (list :items
+                    (cl-loop for item in items for idx from 0
+                             collect
+                             (let* ((it item)
+                                    (has-body (if (functionp has-body-fn)
+                                                  (funcall has-body-fn it)
+                                                (and (etaf-doc-ctx-children ctx it) t))))
+                               (list :key idx
+                                     :ref (intern (format "%s-%s-%d" prefix ident idx))
+                                     :label (or (etaf-doc-ctx-attr ctx :title it)
+                                                (format "项目 %d" (1+ idx)))
+                                     :content (if has-body
+                                                  (lambda ()
+                                                    (if (functionp body-fn)
+                                                        (funcall body-fn inner-ctx it)
+                                                      (etaf-doc-ctx-child-view inner-ctx it)))
+                                                ""))))
+                    :open open
+                    :multiple multiple
+                    :on-toggle (lambda (next) (etaf-doc-ctx-set-state ctx :open next)))))
+        (or (etaf-doc-ctx-component ctx 'accordion props)
+            (etaf-doc-components-accordion-fallback
+             props (etaf-doc-ctx-palette ctx) (etaf-doc-ctx-hover-p ctx)))))))
 
 (defun etaf-doc-node-swiper-view (ctx slides &optional opts)
   "Render `swiper' carousel View for SLIDES in CTX.
@@ -172,27 +268,29 @@ OPTS accepts `:state-key' (default `:active'), `:slide-body-fn', `:empty-text'."
                      (if (functionp body-fn)
                          (funcall body-fn inner-ctx slide)
                        (etaf-doc-ctx-child-view inner-ctx slide)))))
-        (etaf-node
-         'column (list :width 'stretch :item-gap '(lh 0)
-                       :border (etaf-doc-ctx-hairline ctx))
-         (list
-          (etaf-node 'etaf-tabs
-                     (list :items
-                           (cl-loop for s in slides for i from 0
-                                    collect (list :key i
-                                                  :label (or (etaf-doc-ctx-attr ctx :title s)
-                                                             (format "%d/%d" (1+ i) count))))
-                           :active active
-                           :framed nil
-                           :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key)))
-                     nil)
-          (etaf-node 'box
-                     (list :key (format "swiper-slide-%d" active)
-                           :width 'stretch
-                           :background-color (etaf-doc-ctx-surface ctx 'sunken)
-                           :border-top (etaf-doc-ctx-hairline ctx)
-                           :padding '((lh 1) (ch 2)))
-                     (when body (list body)))))))))
+        (let* ((tab-props
+                (list :items
+                      (cl-loop for s in slides for i from 0
+                               collect (list :key i
+                                             :label (or (etaf-doc-ctx-attr ctx :title s)
+                                                        (format "%d/%d" (1+ i) count))))
+                      :active active
+                      :framed nil
+                      :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key))))
+               (tab-strip (or (etaf-doc-ctx-component ctx 'tabs tab-props)
+                              (etaf-doc-nodes--tabs-strip-fallback ctx tab-props))))
+          (etaf-node
+           'column (list :width 'stretch :item-gap '(lh 0)
+                         :border (etaf-doc-ctx-hairline ctx))
+           (list
+            tab-strip
+            (etaf-node 'box
+                       (list :key (format "swiper-slide-%d" active)
+                             :width 'stretch
+                             :background-color (etaf-doc-ctx-surface ctx 'sunken)
+                             :border-top (etaf-doc-ctx-hairline ctx)
+                             :padding '((lh 1) (ch 2)))
+                       (when body (list body))))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Code Tree

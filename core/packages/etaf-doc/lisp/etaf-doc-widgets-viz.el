@@ -14,7 +14,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-doc-ctx)
 (require 'etaf-doc-widgets)
 
@@ -190,6 +189,70 @@
                 (etaf-node 'text (list :color accent-color) '("▒▒ ▓▓ ██"))
                 (etaf-node 'text (list :color muted) '("多"))))))))))
 
+(defconst etaf-doc-widgets--braille-bits
+  [[#x01 #x02 #x04 #x40]
+   [#x08 #x10 #x20 #x80]]
+  "Unicode Braille dot bitmasks indexed by `[DX][DY]'.")
+
+(defun etaf-doc-widgets--braille-rows (values width height)
+  "Rasterize numeric VALUES into HEIGHT braille strings of WIDTH cells."
+  (let* ((w (max 2 width))
+         (h (max 1 height))
+         (pw (* 2 w))
+         (ph (* 4 h))
+         (n (length values))
+         (lo (float (apply #'min values)))
+         (hi (float (apply #'max values)))
+         (span (if (= hi lo) 1.0 (- hi lo)))
+         (cells (make-hash-table :test #'equal))
+         (pts (cl-loop for v in values for i from 0
+                       collect
+                       (cons (if (<= n 1) 0
+                               (round (* (1- pw) (/ (float i) (1- n)))))
+                             (round (* (1- ph) (- 1.0 (/ (- (float v) lo) span))))))))
+    (cl-flet ((plot (x y)
+                (let* ((cx (min (1- w) (max 0 (/ x 2))))
+                       (cy (min (1- h) (max 0 (/ y 4))))
+                       (bit (aref (aref etaf-doc-widgets--braille-bits (mod x 2))
+                                  (mod y 4)))
+                       (cell (cons cx cy)))
+                  (puthash cell (logior (gethash cell cells 0) bit) cells))))
+      (if (= (length pts) 1)
+          (plot (caar pts) (cdar pts))
+        (cl-loop for (p0 . rest) on pts while rest do
+                 (let* ((p1 (car rest))
+                        (x0 (car p0)) (y0 (cdr p0))
+                        (x1 (car p1)) (y1 (cdr p1))
+                        (steps (max 1 (abs (- x1 x0)) (abs (- y1 y0)))))
+                   (dotimes (s (1+ steps))
+                     (let ((frac (/ (float s) steps)))
+                       (plot (round (+ x0 (* (- x1 x0) frac)))
+                             (round (+ y0 (* (- y1 y0) frac))))))))))
+    (cl-loop for row below h
+             collect
+             (apply #'string
+                    (cl-loop for col below w
+                             collect (+ #x2800 (gethash (cons col row) cells 0)))))))
+
+(defun etaf-doc-widgets--braille-chart-fallback (ctx props accent-col)
+  "Render headless `braille-chart' View in CTX from PROPS and ACCENT-COL."
+  (let* ((vals (plist-get props :values))
+         (w (max 2 (or (plist-get props :width) 40)))
+         (h (max 1 (or (plist-get props :height) 6)))
+         (label (plist-get props :label))
+         (mono (or (etaf-doc-ctx-mono ctx) "monospace"))
+         (rows (and vals (etaf-doc-widgets--braille-rows vals w h))))
+    (etaf-node
+     'column (list :width (list 'ch w) :item-gap '(lh 0))
+     (append
+      (when label
+        (list (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                         (list label))))
+      (mapcar (lambda (row)
+                (etaf-node 'text (list :font-family mono :color accent-col)
+                           (list row)))
+              rows)))))
+
 (defun etaf-doc-widget-chart-view (ctx kind series &optional opts)
   "Render chart of KIND (`line', `bar', `stacked', `heatmap') for SERIES in CTX.
 SERIES is `((LABEL . NUMBER) ...)'.  OPTS accepts `:label', `:unit', `:accent',
@@ -208,10 +271,10 @@ SERIES is `((LABEL . NUMBER) ...)'.  OPTS accepts `:label', `:unit', `:accent',
                  (plist-get opts :shaded-heatmap)))
       (_
        (if (eq (plist-get opts :line-style) 'braille)
-           (etaf-node 'etaf-braille-chart
-                      (list :values (mapcar #'cdr series)
-                            :width req-w :height req-h :label label)
-                      nil)
+           (let ((props (list :values (mapcar #'cdr series)
+                              :width req-w :height req-h :label label)))
+             (or (etaf-doc-ctx-component ctx 'braille-chart props)
+                 (etaf-doc-widgets--braille-chart-fallback ctx props accent-col)))
          (etaf-doc-widget-line-chart
           (etaf-doc-ctx-palette ctx) series (etaf-doc-ctx-available-width ctx)
           (list :label label :unit unit :accent accent-col

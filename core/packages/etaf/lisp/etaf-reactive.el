@@ -391,28 +391,30 @@ refreshes that overwrite `mark' never produce duplicate subscriptions."
   "Run queued EFFECT if a dependency really changed."
   (when (and (etaf-effect-active effect) (= (etaf-effect-state effect) 1))
     (let ((deps (etaf-effect-deps effect)))
-      (while (and deps (= (etaf-effect-state effect) 1))
-        (let ((s (car deps)))
-          (when (etaf-computed-p s) (etaf--computed-refresh s)))
-        (setq deps (cdr deps))))
-    (when (= (etaf-effect-state effect) 1)
-      (setf (etaf-effect-state effect) 0)))
+      (etaf--with-render-phase (or (= (etaf-effect-phase effect) 1) (etaf--frame-render-p))
+        (while (and deps (= (etaf-effect-state effect) 1))
+          (when (etaf-computed-p (car deps)) (etaf--computed-refresh (car deps)))
+          (setq deps (cdr deps)))))
+    (when (= (etaf-effect-state effect) 1) (setf (etaf-effect-state effect) 0)))
   (when (and (etaf-effect-active effect) (= (etaf-effect-state effect) 2))
     (etaf--effect-run effect)))
+
+(defun etaf--check-scope (scope)
+  "Signal `etaf-reactive-error' when non-nil SCOPE is inactive."
+  (when (and scope (not (etaf-effect-scope-active-p scope)))
+    (signal 'etaf-reactive-error (list "Inactive Scope" scope))))
 
 (cl-defun etaf-reactive-effect-create (function &key (phase 0) owner data name
                                                 (scope etaf--active-scope))
   "Create an effect running FUNCTION and return it without running it.
 PHASE is 0 (pre), 1 (render) or 2 (post).  OWNER and DATA are opaque values
 for the caller.  SCOPE owns the effect; nil leaves disposal to the caller."
+  (etaf--check-scope scope)
   (let ((effect (etaf--effect-create :fn function :phase phase :owner owner
                                      :data data :name name
                                      :id (cl-incf etaf--effect-counter)
                                      :home scope)))
-    (when scope
-      (unless (etaf-effect-scope-active-p scope)
-        (signal 'etaf-reactive-error (list "Inactive Scope" scope)))
-      (push effect (etaf-effect-scope-effects scope)))
+    (when scope (push effect (etaf-effect-scope-effects scope)))
     effect))
 
 (defun etaf-reactive-effect-run (effect)
@@ -586,10 +588,11 @@ Component's environment on every later run, so Context, Runtime and
     (signal 'wrong-type-argument (list 'functionp getter)))
   (when (and test (not (functionp test)))
     (signal 'wrong-type-argument (list 'functionp test)))
+  (etaf--check-scope etaf--active-scope)
   (let ((computed (etaf--computed-create
                    :getter (etaf--effect-environment getter)
                    :test test :name name)))
-    (when (and etaf--active-scope (etaf-effect-scope-active-p etaf--active-scope))
+    (when etaf--active-scope
       (push computed (etaf-effect-scope-effects etaf--active-scope)))
     computed))
 
@@ -928,26 +931,25 @@ zero-argument ON-COMPLETE.  Return a zero-argument cancel function."
     (signal 'wrong-type-argument (list 'etaf-ref-p pending)))
   (when (and on-complete (not (functionp on-complete)))
     (signal 'wrong-type-argument (list 'functionp on-complete)))
-  (let* ((wrapped-fn (etaf--effect-environment function))
+  (etaf--check-scope etaf--active-scope)
+  (let* ((owner-scope etaf--active-scope)
+         (wrapped-fn (etaf--effect-environment function))
          (wrapped-done (and on-complete (etaf--effect-environment on-complete)))
          (cell (etaf--transition-pending-cell))
-         (done nil)
-         (timer nil)
+         (done nil) (timer nil) (cancel nil)
          (finish
           (lambda ()
             (unless done
               (setq done t)
+              (when (and owner-scope cancel)
+                (setf (etaf-effect-scope-cleanups owner-scope)
+                      (delq cancel (etaf-effect-scope-cleanups owner-scope))))
               (setq etaf--transition-count (max 0 (1- etaf--transition-count)))
               (etaf-batch
-                (when pending
-                  (etaf-set-value pending nil))
-                (when (= etaf--transition-count 0)
-                  (etaf-set-value cell nil)))))))
+                (when pending (etaf-set-value pending nil))
+                (when (= etaf--transition-count 0) (etaf-set-value cell nil)))))))
     (cl-incf etaf--transition-count)
-    (etaf-batch
-      (etaf-set-value cell t)
-      (when pending
-        (etaf-set-value pending t)))
+    (etaf-batch (etaf-set-value cell t) (when pending (etaf-set-value pending t)))
     (setq timer
           (run-with-timer
            0 nil
@@ -955,18 +957,14 @@ zero-argument ON-COMPLETE.  Return a zero-argument cancel function."
              (unless done
                (setq timer nil)
                (let ((ok nil))
-                 (unwind-protect
-                     (progn
-                       (etaf-call-with-batch wrapped-fn)
-                       (setq ok t))
+                 (unwind-protect (progn (etaf-call-with-batch wrapped-fn) (setq ok t))
                    (funcall finish))
-                 (when (and ok wrapped-done)
-                   (funcall wrapped-done)))))))
-    (lambda ()
-      (when (timerp timer)
-        (cancel-timer timer)
-        (setq timer nil))
-      (funcall finish))))
+                 (when (and ok wrapped-done) (funcall wrapped-done)))))))
+    (setq cancel (lambda ()
+                   (when (timerp timer) (cancel-timer timer) (setq timer nil))
+                   (funcall finish)))
+    (when owner-scope (etaf-on-scope-dispose cancel))
+    cancel))
 
 (provide 'etaf-reactive)
 

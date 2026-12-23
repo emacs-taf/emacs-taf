@@ -75,8 +75,10 @@ A text node has no box of its own; it is live when its parent is."
 
 ;;;; Scrolling
 
-(defvar ebox-scroll-step 3
-  "Lines scrolled by one wheel step or `ebox-scroll-down'.")
+(defcustom ebox-scroll-step 3
+  "Lines scrolled by one wheel step or `ebox-scroll-down'."
+  :type 'integer
+  :group 'ebox)
 
 (defun ebox--scrollable-p (node)
   "Return non-nil when NODE clips scrollable content."
@@ -273,11 +275,15 @@ Return the signed number of lines consumed by nested scrollable containers."
 
 ;;;; Swipe gestures
 
-(defvar ebox-swipe-distance 60
-  "Horizontal pixels a two-finger gesture travels before it counts as a swipe.")
+(defcustom ebox-swipe-distance 60
+  "Horizontal pixels a two-finger gesture travels before it counts as a swipe."
+  :type 'number
+  :group 'ebox)
 
-(defvar ebox-swipe-quiet 0.35
-  "Seconds without horizontal wheel events that end a swipe gesture.")
+(defcustom ebox-swipe-quiet 0.35
+  "Seconds without horizontal wheel events that end a swipe gesture."
+  :type 'number
+  :group 'ebox)
 
 (defvar ebox--swipe-state nil
   "Current gesture as (TIME DIRECTION DISTANCE FIRED).")

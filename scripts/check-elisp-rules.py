@@ -649,6 +649,12 @@ def check_runtime_ast(
             add(idx, "no-personal-path-leak",
                 f"runtime source contains personal/private path token `{m.group(0)}`")
 
+    # Rule 23 (G-19): zero ;;;###autoload startup load-path pollution.
+    for m in re.finditer(r"^;;;###autoload\s*\n\s*\(eval-and-compile\b", text, re.M):
+        line_no = text[:m.start()].count("\n") + 1
+        add(line_no, "no-autoload-load-path-pollution",
+            "never tag `(eval-and-compile ... load-path ...)` with `;;;###autoload`; keep it load-time only")
+
     for form in forms:
         walk(form, in_view=False)
 

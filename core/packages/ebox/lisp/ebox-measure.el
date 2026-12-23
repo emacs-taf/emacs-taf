@@ -94,11 +94,36 @@
 
 ;;;; Metric caches and extension hooks
 
-(defvar ebox--width-tables (make-hash-table :test 'equal :weakness 'key)
-  "Map of immutable metric contexts to per-face tables.")
+(defconst ebox--face-table-max-entries 512
+  "Maximum cached metric-face tables per context before eviction.")
+
+(defconst ebox--face-alias-max-entries 1024
+  "Maximum cached raw-face aliases per context before eviction.")
+
+(defconst ebox--cluster-width-cache-max-entries 4096
+  "Maximum cached multi-character cluster widths before eviction.")
+
+(defconst ebox--space-cache-max-entries 4096
+  "Maximum cached pixel spaces before eviction.")
+
+(defvar ebox--width-tables (make-hash-table :test 'eq :weakness 'key)
+  "Weak map from buffer metric contexts to per-tag cache entries.")
+
+(defun ebox--width-table-entry (base tag)
+  "Return `(KEY METRIC-TABLES . ALIAS-TABLES)' for metric BASE and TAG."
+  (let* ((by-tag (or (gethash base ebox--width-tables)
+                     (puthash base (make-hash-table :test 'equal)
+                              ebox--width-tables)))
+         (entry (gethash tag by-tag)))
+    (or entry
+        (puthash tag
+                 (cons (cons base tag)
+                       (cons (make-hash-table :test 'equal)
+                             (make-hash-table :test 'equal)))
+                 by-tag))))
 
 (defvar ebox--cluster-width-cache (make-hash-table :test 'equal)
-  "Width cache for multi-character clusters keyed by (FACE . STRING).")
+  "Bounded width cache for multi-character clusters keyed by metric and text.")
 
 (defvar ebox--width-epoch 0
   "Counter incremented whenever measurement caches are cleared.")
@@ -212,9 +237,8 @@ and canonical display locals from `ebox--tm-buffer-locals'."
                     (and (boundp 'buffer-display-table) buffer-display-table)
                     tab-width
                     (ebox--normalize-remap-metrics face-remapping-alist))))
-      (if-let* ((tag (ebox--ctx-measure-tag)))
-          (cons tag ebox--metric-context)
-        ebox--metric-context))))
+      (car (ebox--width-table-entry ebox--metric-context
+                                    (ebox--ctx-measure-tag))))))
 
 (defvar-local ebox--display-metrics-cache nil
   "Last font context and effective default-face metrics for this buffer.")
@@ -317,19 +341,28 @@ face plists, which must not re-measure every character."
         (memo ebox--face-memo))
     (if (and (aref memo 2) (eq face (aref memo 1)) (eq key (aref memo 0)))
         (aref memo 2)
-      (let* ((tables (or (gethash key ebox--width-tables)
-                         (puthash key (make-hash-table :test 'equal)
-                                  ebox--width-tables)))
+      (let* ((pair (cdr (ebox--width-table-entry (car key) (cdr key))))
+             (metrics (car pair))
+             (aliases (cdr pair))
              (table
-              (or (gethash face tables)
-                  (puthash face
-                           (let ((metric (ebox--metric-face face)))
-                             (or (gethash metric tables)
-                                 (puthash metric
-                                          (cons (make-vector 128 nil)
-                                                (make-hash-table :test 'eq))
-                                          tables)))
-                           tables))))
+              (or (gethash face aliases)
+                  (let* ((metric (ebox--metric-face face))
+                         (shared
+                          (or (gethash metric metrics)
+                              (progn
+                                (when (>= (hash-table-count metrics)
+                                          ebox--face-table-max-entries)
+                                  (clrhash metrics)
+                                  (clrhash aliases))
+                                (puthash metric
+                                         (cons (make-vector 128 nil)
+                                               (make-hash-table :test 'eq))
+                                         metrics)))))
+                    (when (>= (hash-table-count aliases)
+                              ebox--face-alias-max-entries)
+                      (clrhash aliases))
+                    (puthash face shared aliases)
+                    shared))))
         (aset memo 0 key)
         (aset memo 1 face)
         (aset memo 2 table)
@@ -582,14 +615,19 @@ and the measuring context stay the same."
   (if (= next (1+ start))
       (ebox--char-width (aref string start) face)
     (let* ((text (substring-no-properties string start next))
-           (key (cons face text)))
+           (metric (ebox--metric-face face))
+           (key (list (ebox--metric-key) metric text)))
       (or (gethash key ebox--cluster-width-cache)
-          (puthash key (if (and ebox--fit-candidate-string-fn
-                                (funcall ebox--fit-candidate-string-fn text))
-                           (funcall ebox--fitted-width-fn text face)
-                         (ebox--measure-raw
-                          (if face (propertize text 'face face) text)))
-                   ebox--cluster-width-cache)))))
+          (progn
+            (when (>= (hash-table-count ebox--cluster-width-cache)
+                      ebox--cluster-width-cache-max-entries)
+              (clrhash ebox--cluster-width-cache))
+            (puthash key (if (and ebox--fit-candidate-string-fn
+                                  (funcall ebox--fit-candidate-string-fn text))
+                             (funcall ebox--fitted-width-fn text face)
+                           (ebox--measure-raw
+                            (if face (propertize text 'face face) text)))
+                     ebox--cluster-width-cache))))))
 
 (defun ebox--units (string face)
   "Return STRING's display units as a list of (START END WIDTH).
@@ -674,12 +712,16 @@ Return the empty string when WIDTH is not positive."
       ""
     (let ((key (cons width face)))
       (or (gethash key ebox--space-cache)
-          (puthash key
-                   (let* ((display (list 'space :width (list width)))
-                          (string (propertize " " 'display display)))
-                     (when face (put-text-property 0 1 'face face string))
-                     string)
-                   ebox--space-cache)))))
+          (progn
+            (when (>= (hash-table-count ebox--space-cache)
+                      ebox--space-cache-max-entries)
+              (clrhash ebox--space-cache))
+            (puthash key
+                     (let* ((display (list 'space :width (list width)))
+                            (string (propertize " " 'display display)))
+                       (when face (put-text-property 0 1 'face face string))
+                       string)
+                     ebox--space-cache))))))
 
 (defun ebox--props-same-p (a b)
   "Return non-nil when text property lists A and B paint alike.
@@ -782,6 +824,7 @@ See `ebox--join'."
   (clrhash ebox--space-cache)
   (clrhash ebox--image-widths)
   (fillarray ebox--face-memo nil)
+  (setq ebox--default-height-cache nil)
   (dolist (fn ebox--cache-clear-hooks)
     (funcall fn))
   (cl-incf ebox--width-epoch))

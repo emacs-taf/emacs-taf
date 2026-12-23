@@ -13,7 +13,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-media-probe)
 (require 'etaf-media-artwork)
 (require 'etaf-media-viewer-theme)
@@ -51,6 +50,7 @@
              :volume (plist-get spec :volume)
              :start-position (plist-get spec :start-position)
              :host-theme (plist-get spec :host-theme)
+             :controls (plist-get spec :controls)
              :in-portal t)
        (plist-get spec :slots)))))
 
@@ -146,7 +146,7 @@
 (etaf-define-component etaf-media--viewer-portal
     (&key kind src source-size title subtitle caption duration on-close
           on-previous on-next on-ended on-open-player autoplay (loop :default)
-          audio volume start-position)
+          audio volume start-position controls)
   "Project `etaf-media-viewer' into a centered child-frame portal."
   :bindings
   ((buffer (if-let* ((rt (etaf-current-runtime)))
@@ -206,6 +206,7 @@
                   :on-ended on-ended :on-open-player on-open-player
                   :autoplay autoplay :loop loop :audio audio
                   :volume volume :start-position start-position
+                  :controls controls
                   :slots (etaf-current-slot 'default)
                   :host-theme inherited
                   :theme viewer-theme
@@ -215,7 +216,7 @@
 (etaf-define-component etaf-media-viewer
     (&key open (kind 'image) src source-size title subtitle caption duration on-close
           on-previous on-next on-ended on-open-player (autoplay t) (loop :default)
-          (audio :default) volume start-position)
+          (audio :default) volume start-position controls)
   "Show SRC of KIND in a controlled floating viewer over the application."
   :validate
   (progn
@@ -259,7 +260,7 @@
                        :on-close on-close :on-previous on-previous :on-next on-next
                        :on-ended on-ended :on-open-player on-open-player
                        :autoplay autoplay :loop loop :audio audio :volume volume
-                       :start-position start-position)
+                       :start-position start-position :controls controls)
                  (etaf-current-slot 'default)))))
 
 (defun etaf-media--browser-discover (target &optional gallery)
@@ -329,6 +330,26 @@
           (select-frame frame))))
     (funcall etaf-media-open-video-function (etaf-media--with-start src pos))))
 
+(defun etaf-media--browser-sync-item
+    (items idx total items-ref index-ref current-item-ref mounted-box buffer)
+  "Probe gallery item IDX and prefetch next item outside `:render'."
+  (let* ((raw (nth idx items))
+         (on-ready
+          (lambda (_full)
+            (when (and (car mounted-box) (buffer-live-p buffer))
+              (let* ((now-items (etaf-value items-ref))
+                     (now-total (length now-items))
+                     (now-idx (max 0 (min (max 0 (1- now-total))
+                                          (or (etaf-value index-ref) 0)))))
+                (when (equal (nth now-idx now-items) raw)
+                  (etaf-set-value current-item-ref
+                                  (etaf-media--browser-probe-item raw)))))))
+         (item (and raw (etaf-media--browser-probe-item raw on-ready))))
+    (unless (equal item (etaf-value current-item-ref))
+      (etaf-set-value current-item-ref item))
+    (when (> total 1)
+      (etaf-media--browser-prefetch (nth (mod (1+ idx) total) items)))))
+
 (etaf-define-component etaf-media--browser-app (&key items-ref index-ref on-close)
   "Standalone gallery shell wrapping `etaf-media--viewer-open'."
   :bindings
@@ -336,7 +357,7 @@
                (etaf-runtime-buffer rt)
              (current-buffer)))
    (mounted-box (list t))
-   (probe-rev (etaf-ref 0 :name 'etaf-media-browser-probe-rev))
+   (current-item-ref (etaf-ref nil :name 'etaf-media-browser-item))
    (host-pal (let ((bg (etaf-media--color-hex (face-background 'default nil t)))
                    (fg (etaf-media--color-hex (face-foreground 'default nil t))))
                (when (and bg fg) (list :ui-bg bg :ui-fg fg))))
@@ -347,22 +368,24 @@
   (progn
     (etaf-theme-provide viewer-theme)
     (etaf-appearance-provide viewer-appearance)
+    (etaf-watch
+     (lambda ()
+       (let* ((items (etaf-value items-ref))
+              (total (length items))
+              (idx (max 0 (min (max 0 (1- total)) (or (etaf-value index-ref) 0)))))
+         (list items idx total)))
+     (lambda (cur _old)
+       (etaf-media--browser-sync-item
+        (nth 0 cur) (nth 1 cur) (nth 2 cur)
+        items-ref index-ref current-item-ref mounted-box buffer))
+     :immediate t :flush 'pre :test #'equal)
     (etaf-on-unmounted (lambda () (setcar mounted-box nil))))
   :render
-  (let* ((_ (etaf-value probe-rev))
-         (items (etaf-value items-ref))
+  (let* ((items (etaf-value items-ref))
          (total (length items))
          (idx (max 0 (min (max 0 (1- total)) (or (etaf-value index-ref) 0))))
-         (raw (nth idx items))
-         (item (and raw
-                    (etaf-media--browser-probe-item
-                     raw
-                     (lambda (_full)
-                       (when (and (car mounted-box) (buffer-live-p buffer))
-                         (etaf-update-value probe-rev #'1+))))))
+         (item (etaf-value current-item-ref))
          (can-player (functionp etaf-media-open-video-function)))
-    (when (> total 1)
-      (etaf-media--browser-prefetch (nth (mod (1+ idx) total) items)))
     (when item
       (etaf-node
        'etaf-media--viewer-open

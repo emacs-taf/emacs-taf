@@ -13,7 +13,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
+(require 'etaf-doc-components)
 (require 'etaf-doc-markdown-parse)
 (require 'etaf-doc-span)
 
@@ -51,9 +51,9 @@
     (4 1.1)
     (_ 1.0)))
 
-(defun etaf-doc-markdown--divider (&optional label)
+(defun etaf-doc-markdown--divider (&optional label env)
   "Return a horizontal divider View, optionally labeled."
-  (etaf-node 'etaf-divider (list :orientation 'horizontal :label label) nil))
+  (etaf-doc-components-divider label env))
 
 (defun etaf-doc-markdown--spacer (&optional lines)
   "Return an empty spacer Box LINES lines tall."
@@ -542,7 +542,7 @@
       env))
     ('icon
      (list (list :text (etaf-doc-markdown--stamp-text
-                        (or (car (etaf-ui-icon-lines (plist-get node :name))) "")
+                        (etaf-doc-components-icon-text (plist-get node :name) env)
                         node)
                  :props inherited)))
     ('kbd
@@ -673,7 +673,7 @@ INHERITED is the style attribute plist of the enclosing inline element."
     ('emoji (or (plist-get node :char) (plist-get node :text) ""))
     ((or 'subscript 'superscript)
      (or (plist-get node :rendered) (plist-get node :text) ""))
-    ('icon (or (car (etaf-ui-icon-lines (plist-get node :name))) ""))
+    ('icon (etaf-doc-components-icon-text (plist-get node :name)))
     ('math (etaf-doc-markdown-math-text (or (plist-get node :text) "")))
     ('footnote-ref (format "[%s]" (or (plist-get node :number)
                                       (plist-get node :label)

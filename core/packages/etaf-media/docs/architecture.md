@@ -1,6 +1,6 @@
 # etaf-media Architecture
 
-`etaf-media` owns native video/audio playback, multimedia probing, hardware GPU video hosting (`libmpv` + `egfx`), floating Picture-in-Picture (`etaf-pip-*`), two-tier fullscreen (`etaf-fullscreen-*`), the floating media viewer/browser (`etaf-media-viewer`, `etaf-media-open`), and inline media cards (`etaf-media-card`), keeping `etaf` and `etaf-ui` free of media engines and subprocess logic.
+`etaf-media` owns native video/audio playback, multimedia probing, hardware GPU video hosting (`libmpv` + `egfx`), floating Picture-in-Picture (`etaf-pip-*`), two-tier fullscreen (`etaf-fullscreen-*`), the floating media viewer/browser (`etaf-media-viewer`, `etaf-media-open`), and inline media cards (`etaf-media-card`), keeping `etaf` free of media engines and subprocess logic while remaining decoupled from higher-level UI catalogs.
 
 ## Module Layers
 
@@ -15,8 +15,9 @@
 | `lisp/etaf-media-video.el` | `etaf-video` Component, handle registry, Kitty/GPU/image/ASCII presentation, and overlay sync hook registration | `etaf`, `ebox`, `etaf-media-session`, `etaf-media-mpv`, `etaf-media-audio`, `etaf-media-source`, `etaf-media-probe`, `etaf-media-animation` |
 | `lisp/etaf-media-pip.el` | Floating Picture-in-Picture host (`etaf-pip-*`) delegating graphical child frames to the `pip-frame` Portal host | `etaf`, `ebox` |
 | `lisp/etaf-media-fullscreen.el` | Two-tier reactive buffer/frame fullscreen lifecycle (`etaf-fullscreen-*`) with mode-line and window-configuration restore | `etaf`, `ebox` |
-| `lisp/etaf-media-viewer.el` | Floating media viewer Component (`etaf-media-viewer`) and standalone folder/file browser (`etaf-media-open`) delegating child frames to the `child-frame` Portal host | `etaf`, `etaf-ui`, `etaf-media-probe`, `etaf-media-audio`, `etaf-media-animation`, `etaf-media-video` |
-| `lisp/etaf-media-card.el` | Inline media player and gallery card Component (`etaf-media-card`) for images, GIF/WebP, inline video and audio | `etaf`, `etaf-ui`, `etaf-media-probe`, `etaf-media-audio`, `etaf-media-animation`, `etaf-media-video`, `etaf-media-viewer` |
+| `lisp/etaf-media-controls.el` | Self-contained headless interactive scrub slider (`etaf-media--scrubber`) and Unicode icon helpers (`etaf-media--icon`, `etaf-media--toggle-icon`) with optional `:controls` renderer hooks | `etaf` |
+| `lisp/etaf-media-viewer.el` | Floating media viewer Component (`etaf-media-viewer`) and standalone folder/file browser (`etaf-media-open`) delegating child frames to the `child-frame` Portal host | `etaf`, `etaf-media-controls`, `etaf-media-probe`, `etaf-media-audio`, `etaf-media-animation`, `etaf-media-video` |
+| `lisp/etaf-media-card.el` | Inline media player and gallery card Component (`etaf-media-card`) for images, GIF/WebP, inline video and audio | `etaf`, `etaf-media-controls`, `etaf-media-probe`, `etaf-media-audio`, `etaf-media-animation`, `etaf-media-video`, `etaf-media-viewer` |
 
 ## Integration Boundaries
 

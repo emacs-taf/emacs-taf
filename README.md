@@ -59,10 +59,10 @@ Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` a
 | [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss |
 | [etaf](core/packages/etaf) | Declarative components, reactive state, color/theme engine, in-place text inputs, SVG/canvas/grid primitives, application shell, floating child-frame panels, animations, data controllers, SQLite persistence, GPU renderer and runtime | ebox, ecss |
 | [etaf-ui](core/packages/etaf-ui) | Reusable UI components and theme tokens | etaf |
-| [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, ebox, etaf-ui |
-| [etaf-doc](core/packages/etaf-doc) | Shared document engine: Markdown parsing/highlighting/rendering, LRU image & QR caches, QuickJS Mermaid/MathJax worker, workspace assets, node protocol and editorial widgets | etaf, etaf-ui |
+| [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, ebox |
+| [etaf-doc](core/packages/etaf-doc) | Shared document engine: Markdown parsing/highlighting/rendering, LRU image & QR caches, QuickJS Mermaid/MathJax worker, workspace assets, node protocol and editorial widgets | etaf |
 | [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager, host hooks, built-in highlighter and vector SVG/PDF export | etaf, etaf-ui |
-| [etaf-gamekit](core/packages/etaf-gamekit) | Game definitions, independent instances, actions and backend adapters | etaf, etaf-ui |
+| [etaf-gamekit](core/packages/etaf-gamekit) | Game definitions, independent instances, actions and backend adapters | etaf |
 | [etaf-install](core/packages/etaf-install) | Official `package.el` installer, capability doctor, native module downloader and package manager | None |
 
 ### Extensions (`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf))

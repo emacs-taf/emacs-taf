@@ -336,11 +336,15 @@ plist containing `:values', `:specified', `:custom-properties', `:provenance',
 
 ;;;; Faces and lengths
 
-(defvar ebox-viewport-width nil
-  "Viewport width in pixels for rendering outside a mount, or nil.")
+(defcustom ebox-viewport-width nil
+  "Viewport width in pixels for rendering outside a mount, or nil."
+  :type '(choice (const :tag "Auto" nil) integer)
+  :group 'ebox)
 
-(defvar ebox-viewport-height nil
-  "Viewport height in lines for rendering outside a mount, or nil.")
+(defcustom ebox-viewport-height nil
+  "Viewport height in lines for rendering outside a mount, or nil."
+  :type '(choice (const :tag "Auto" nil) integer)
+  :group 'ebox)
 
 (defun ebox--default-viewport-width ()
   "Return the fallback viewport width in pixels."

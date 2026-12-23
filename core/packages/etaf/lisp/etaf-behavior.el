@@ -13,8 +13,11 @@
 (require 'cl-lib)
 (require 'etaf-reactive)
 
-(declare-function etaf--keys-move-bindings "etaf-keys" (axis))
-(declare-function etaf--keys-resize-bindings "etaf-keys" (edges))
+(defvar etaf-behavior--move-bindings-function nil
+  "Function `(AXIS)' registered by `etaf-keys' returning drag move bindings.")
+
+(defvar etaf-behavior--resize-bindings-function nil
+  "Function `(EDGES)' registered by `etaf-keys' returning resize bindings.")
 
 (define-error 'etaf-behavior-error "Invalid ETAF Behavior")
 
@@ -229,7 +232,8 @@ ref for the selected axis is an error."
     (let (origin)
       (apply #'etaf-behavior-create
              'draggable
-             (list :keys (etaf--keys-move-bindings axis)
+             (list :keys (and etaf-behavior--move-bindings-function
+                              (funcall etaf-behavior--move-bindings-function axis))
                    :on-drag
                    (lambda (gesture)
                      (pcase (plist-get gesture :phase)
@@ -321,7 +325,7 @@ unchanged."
     (let (origin)
       (apply #'etaf-behavior-create
              'resizable
-             (list :keys (etaf--keys-resize-bindings edges)
+             (list :keys (and etaf-behavior--resize-bindings-function (funcall etaf-behavior--resize-bindings-function edges))
                    :on-drag
                    (lambda (gesture)
                      (pcase (plist-get gesture :phase)

@@ -15,12 +15,12 @@
 (require 'subr-x)
 (require 'json)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-doc-cache)
 
 (declare-function image-size "image.c" (spec &optional pixels frame))
 (declare-function etaf-doc--native-submit "ext:etaf-doc-typeset-native" (id kind source options timeout))
 (declare-function etaf-doc--native-poll "ext:etaf-doc-typeset-native" ())
+(declare-function etaf-doc--native-cancel "ext:etaf-doc-typeset-native" (id))
 (declare-function etaf-doc--native-channel "ext:etaf-doc-typeset-native" (process))
 (declare-function etaf-doc--native-shutdown "ext:etaf-doc-typeset-native" ())
 (declare-function etaf-doc--native-info "ext:etaf-doc-typeset-native" ())
@@ -54,6 +54,9 @@
 
 (defvar etaf-doc-typeset--requests (make-hash-table :test #'eql)
   "Active or queued native typeset requests keyed by integer request id.")
+
+(defvar etaf-doc-typeset--submitted (make-hash-table :test #'eql)
+  "Request ids currently submitted to the native worker and not yet polled.")
 
 (defvar etaf-doc-typeset--waiting nil
   "FIFO queue of native typeset entries awaiting a worker slot.")
@@ -115,6 +118,38 @@ Checks `etaf-doc/native/', `etaf-doc/', and
   (when (timerp etaf-doc-typeset--timer)
     (cancel-timer etaf-doc-typeset--timer)
     (setq etaf-doc-typeset--timer nil)))
+
+(defun etaf-doc-typeset--sync-timer ()
+  "Run the drain timer only while active in-flight jobs exist."
+  (if (and (> etaf-doc-typeset--in-flight 0)
+           (> (hash-table-count etaf-doc-typeset--requests) 0))
+      (unless (timerp etaf-doc-typeset--timer)
+        (setq etaf-doc-typeset--timer
+              (run-at-time 0.02 0.04 #'etaf-doc-typeset--drain)))
+    (etaf-doc-typeset--stop-timer)))
+
+(defun etaf-doc-typeset--cancel-id (id)
+  "Cancel queued or in-flight request ID, forwarding to the native worker."
+  (let ((known (or (gethash id etaf-doc-typeset--requests)
+                   (gethash id etaf-doc-typeset--submitted))))
+    (remhash id etaf-doc-typeset--requests)
+    (setq etaf-doc-typeset--waiting
+          (cl-delete id etaf-doc-typeset--waiting :key #'car :test #'eql))
+    (when (and (gethash id etaf-doc-typeset--submitted)
+               (fboundp 'etaf-doc--native-cancel))
+      (etaf-doc--native-cancel id))
+    (and known t)))
+
+(defun etaf-doc-typeset--sweep-stale ()
+  "Cancel any queued or in-flight requests whose `:live-p' now returns nil."
+  (let ((stale nil))
+    (maphash (lambda (id req)
+               (when-let* ((live-p (plist-get req :live-p)))
+                 (unless (funcall live-p)
+                   (push id stale))))
+             etaf-doc-typeset--requests)
+    (dolist (id stale)
+      (etaf-doc-typeset--cancel-id id))))
 
 (defun etaf-doc-typeset--strip-tag-blocks (svg tag)
   "Remove all `<TAG ...>...</TAG>' and self-closing `<TAG .../>' from SVG.
@@ -206,24 +241,27 @@ lines and white backgrounds so diagrams remain legible in dark themes."
 
 (defun etaf-doc-typeset--handle-result (id json-text)
   "Process one native worker completion for ID with JSON-TEXT."
+  (remhash id etaf-doc-typeset--submitted)
+  (setq etaf-doc-typeset--in-flight
+        (hash-table-count etaf-doc-typeset--submitted))
   (when-let* ((req (gethash id etaf-doc-typeset--requests)))
     (remhash id etaf-doc-typeset--requests)
-    (when (> etaf-doc-typeset--in-flight 0)
-      (cl-decf etaf-doc-typeset--in-flight))
-    (unwind-protect
-        (let* ((key (plist-get req :key))
-               (cache-dir (plist-get req :cache-dir))
-               (on-done (plist-get req :on-done))
-               (on-error (plist-get req :on-error))
-               (parsed (ignore-errors
-                         (json-parse-string json-text
-                                            :object-type 'plist
-                                            :array-type 'list
-                                            :false-object nil
-                                            :null-object nil))))
+    (let* ((live-p (plist-get req :live-p))
+           (key (plist-get req :key))
+           (cache-dir (plist-get req :cache-dir))
+           (on-done (plist-get req :on-done))
+           (on-error (plist-get req :on-error)))
+      (when (or (null live-p) (funcall live-p))
+        (let ((parsed (ignore-errors
+                        (json-parse-string json-text
+                                           :object-type 'plist
+                                           :array-type 'list
+                                           :false-object nil
+                                           :null-object nil))))
           (if (and (plist-get parsed :ok) (stringp (plist-get parsed :svg)))
               (condition-case err
-                  (let ((path (etaf-doc-typeset--write-svg cache-dir key (plist-get parsed :svg))))
+                  (let ((path (etaf-doc-typeset--write-svg
+                               cache-dir key (plist-get parsed :svg))))
                     (when (functionp on-done)
                       (run-at-time 0 nil on-done path)))
                 (error
@@ -234,21 +272,20 @@ lines and white backgrounds so diagrams remain legible in dark themes."
                    (msg (or (plist-get err :message) "native renderer failed"))
                    (transient (member code '("timeout" "cancelled" "memory" "engine"))))
               (when (functionp on-error)
-                (funcall on-error msg (not transient))))))
-      (etaf-doc-typeset--dispatch))))
+                (funcall on-error msg (not transient))))))))))
 
 (defun etaf-doc-typeset--drain ()
   "Drain all completed jobs from the embedded QuickJS native worker."
-  (when (featurep 'etaf-doc-typeset-native)
+  (etaf-doc-typeset--sweep-stale)
+  (when (or (featurep 'etaf-doc-typeset-native)
+            (fboundp 'etaf-doc--native-poll))
     (let ((limit 64)
           entry)
       (while (and (> limit 0) (setq entry (etaf-doc--native-poll)))
         (cl-decf limit)
-        (etaf-doc-typeset--handle-result (car entry) (cadr entry)))
-      (when (and (zerop (hash-table-count etaf-doc-typeset--requests))
-                 (null etaf-doc-typeset--waiting))
-        (etaf-doc-typeset--stop-timer))))
-  (etaf-doc-typeset--dispatch))
+        (etaf-doc-typeset--handle-result (car entry) (cadr entry)))))
+  (etaf-doc-typeset--dispatch)
+  (etaf-doc-typeset--sync-timer))
 
 (defun etaf-doc-typeset--dispatch ()
   "Submit queued native jobs up to `etaf-doc-typeset--max-in-flight'."
@@ -259,17 +296,24 @@ lines and white backgrounds so diagrams remain legible in dark themes."
            (kind-str (nth 1 entry))
            (source (nth 2 entry))
            (options-json (nth 3 entry))
-           (req (gethash id etaf-doc-typeset--requests)))
-      (when req
+           (req (gethash id etaf-doc-typeset--requests))
+           (live-p (and req (plist-get req :live-p))))
+      (cond
+       ((null req) nil)
+       ((and live-p (not (funcall live-p)))
+        (remhash id etaf-doc-typeset--requests))
+       (t
         (condition-case err
             (progn
               (etaf-doc--native-submit
                id kind-str source options-json etaf-doc-typeset--timeout-ms)
-              (cl-incf etaf-doc-typeset--in-flight))
+              (puthash id t etaf-doc-typeset--submitted)
+              (setq etaf-doc-typeset--in-flight
+                    (hash-table-count etaf-doc-typeset--submitted)))
           (error
            (remhash id etaf-doc-typeset--requests)
            (when-let* ((on-error (plist-get req :on-error)))
-             (funcall on-error (error-message-string err) nil))))))))
+             (funcall on-error (error-message-string err) nil)))))))))
 
 (defun etaf-doc-typeset--ensure-native ()
   "Ensure the native QuickJS module is loaded and its wakeup pipe is live."
@@ -307,9 +351,13 @@ lines and white backgrounds so diagrams remain legible in dark themes."
 (defun etaf-doc-typeset--shutdown ()
   "Cleanly shut down the shared native QuickJS worker before Emacs exits."
   (etaf-doc-typeset--stop-timer)
+  (when (fboundp 'etaf-doc--native-cancel)
+    (maphash (lambda (id _) (etaf-doc--native-cancel id))
+             etaf-doc-typeset--submitted))
   (setq etaf-doc-typeset--waiting nil
         etaf-doc-typeset--in-flight 0)
   (clrhash etaf-doc-typeset--requests)
+  (clrhash etaf-doc-typeset--submitted)
   (when (and (featurep 'etaf-doc-typeset-native)
              (fboundp 'etaf-doc--native-shutdown))
     (etaf-doc--native-shutdown))
@@ -329,27 +377,65 @@ lines and white backgrounds so diagrams remain legible in dark themes."
              (fboundp 'etaf-doc--native-info))
     (etaf-doc--native-info)))
 
-(defun etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error)
+(defun etaf-doc-typeset-cancel (target)
+  "Cancel queued or in-flight native typeset jobs matching TARGET.
+TARGET may be an integer request id, a string cache key, a predicate function
+called with each request plist, or `all'.  Forwards cancellation to
+`etaf-doc--native-cancel' for in-flight jobs and stops the drain timer when
+no active jobs remain.  Return the number of cancelled requests."
+  (let ((ids nil))
+    (cond
+     ((integerp target)
+      (when (or (gethash target etaf-doc-typeset--requests)
+                (gethash target etaf-doc-typeset--submitted))
+        (push target ids)))
+     (t
+      (maphash
+       (lambda (id req)
+         (when (cond
+                ((eq target 'all) t)
+                ((stringp target) (equal (plist-get req :key) target))
+                ((functionp target) (funcall target req))
+                (t nil))
+           (push id ids)))
+       etaf-doc-typeset--requests)))
+    (let ((cancelled 0))
+      (dolist (id ids)
+        (when (etaf-doc-typeset--cancel-id id)
+          (cl-incf cancelled)))
+      (etaf-doc-typeset--dispatch)
+      (etaf-doc-typeset--sync-timer)
+      cancelled)))
+
+(defun etaf-doc-typeset-request (key kind source options-json cache-dir on-done
+                                     &optional on-error live-p)
   "Queue SOURCE of KIND (`mermaid' or `math') for KEY on the QuickJS worker.
 Writes the rendered SVG to CACHE-DIR/KEY.svg and invokes `(ON-DONE PATH)' on
-success, or `(ON-ERROR MESSAGE FATAL-P)' on failure."
+success, or `(ON-ERROR MESSAGE FATAL-P)' on failure.  Optional LIVE-P is a
+zero-argument predicate checked before dispatch, during drain, and before
+delivering results; jobs whose LIVE-P returns nil are cancelled via
+`etaf-doc--native-cancel'.  Return the positive integer request id, or nil."
   (when (etaf-doc-typeset--ensure-native)
-    (let ((id (cl-incf etaf-doc-typeset--serial))
-          (kind-str (if (symbolp kind) (symbol-name kind) (format "%s" kind))))
-      (puthash id (list :key key
-                        :kind kind
-                        :cache-dir cache-dir
-                        :on-done on-done
-                        :on-error on-error)
-               etaf-doc-typeset--requests)
-      (setq etaf-doc-typeset--waiting
-            (nconc etaf-doc-typeset--waiting
-                   (list (list id kind-str source options-json))))
-      (etaf-doc-typeset--dispatch)
-      (unless (timerp etaf-doc-typeset--timer)
-        (setq etaf-doc-typeset--timer
-              (run-at-time 0.02 0.04 #'etaf-doc-typeset--drain)))
-      t)))
+    (etaf-doc-typeset--sweep-stale)
+    (if (and live-p (not (funcall live-p)))
+        (progn
+          (etaf-doc-typeset--sync-timer)
+          nil)
+      (let ((id (cl-incf etaf-doc-typeset--serial))
+            (kind-str (if (symbolp kind) (symbol-name kind) (format "%s" kind))))
+        (puthash id (list :key key
+                          :kind kind
+                          :cache-dir cache-dir
+                          :on-done on-done
+                          :on-error on-error
+                          :live-p live-p)
+                 etaf-doc-typeset--requests)
+        (setq etaf-doc-typeset--waiting
+              (nconc etaf-doc-typeset--waiting
+                     (list (list id kind-str source options-json))))
+        (etaf-doc-typeset--dispatch)
+        (etaf-doc-typeset--sync-timer)
+        id))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Shared typography and Pele/MathJax theme option builder
@@ -521,7 +607,10 @@ percentage values, and falls back to `viewBox' when attributes are omitted."
                        (w (1+ (logand bits #x3fff)))
                        (h (1+ (logand (ash bits -14) #x3fff))))
                   (when (and (> w 0) (> h 0)) (cons w h))))
-               ((equal chunk "VP8 ")
+               ((and (equal chunk "VP8 ")
+                     (= (char-after 24) #x9d)
+                     (= (char-after 25) #x01)
+                     (= (char-after 26) #x2a))
                 (let ((w (logand (+ (char-after 27) (ash (char-after 28) 8)) #x3fff))
                       (h (logand (+ (char-after 29) (ash (char-after 30) 8)) #x3fff)))
                   (when (and (> w 0) (> h 0)) (cons w h)))))))
@@ -553,16 +642,14 @@ percentage values, and falls back to `viewBox' when attributes are omitted."
 
 (defun etaf-doc-typeset-image-pixels (path)
   "Return `(WIDTH . HEIGHT)' in pixels for PATH via fast header inspection."
-  (let ((ext (downcase (or (file-name-extension (or path "")) ""))))
-    (or (pcase ext
-          ("svg" (etaf-doc-typeset--svg-pixels path))
-          ((or "png" "gif" "webp" "jpg" "jpeg")
-           (or (and (plist-get (etaf-display-capabilities) :graphic)
-                    (file-readable-p path)
-                    (ignore-errors (image-size (create-image path) t)))
-               (etaf-doc-typeset--raster-pixels path)))
-          (_ nil))
-        (when (and path (file-readable-p path))
+  (when (and (stringp path) (file-readable-p path))
+    (let ((ext (downcase (or (file-name-extension path) ""))))
+      (or (pcase ext
+            ("svg" (etaf-doc-typeset--svg-pixels path))
+            ((or "png" "gif" "webp" "jpg" "jpeg")
+             (etaf-doc-typeset--raster-pixels path))
+            (_ (or (etaf-doc-typeset--raster-pixels path)
+                   (etaf-doc-typeset--svg-pixels path))))
           (ignore-errors (image-size (create-image path) t))))))
 
 (defun etaf-doc-typeset-grid-for-pixels (pixels max-columns &optional max-rows cell-metrics)

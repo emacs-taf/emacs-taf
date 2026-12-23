@@ -736,6 +736,66 @@ def check_rings(graph, check_mod, root):
                     errors.append(
                         f'{rel_f}: active package `{name}` references incubating `{target}` via {kind}'
                     )
+    # G-12: Zero-privilege replaceable `etaf-ui` gate.
+    # Core engines, core framework, and domain SDKs must stay 100% independent of
+    # `etaf-ui`, and `etaf-ui` itself may only depend on `emacs` + `etaf`.
+    ui_independent_pkgs = frozenset({
+        'ecss', 'ebox', 'ekp', 'etaf', 'etaf-media', 'etaf-doc', 'etaf-gamekit',
+    })
+    if 'etaf-ui' in graph.units:
+        ui_unit = graph.units['etaf-ui']
+        ui_rel_entry = ui_unit.entry.resolve().relative_to(root).as_posix()
+        ui_declared = set(check_mod.required(ui_unit.entry) or ()) - {'emacs'}
+        extra_ui_deps = sorted(ui_declared - {'etaf'})
+        if extra_ui_deps:
+            errors.append(
+                f'{ui_rel_entry}: [G-12 zero-privilege etaf-ui] Package-Requires must only '
+                f'declare emacs and etaf, found extra: {", ".join(extra_ui_deps)}'
+            )
+        for pkg in sorted(ui_independent_pkgs & set(graph.units)):
+            p_unit = graph.units[pkg]
+            p_rel_entry = p_unit.entry.resolve().relative_to(root).as_posix()
+            p_declared = set(check_mod.required(p_unit.entry) or ())
+            if 'etaf-ui' in p_declared:
+                errors.append(
+                    f'{p_rel_entry}: [G-12 zero-privilege etaf-ui] `{pkg}` must stay decoupled '
+                    f'from `etaf-ui` (remove etaf-ui from Package-Requires)'
+                )
+            for f in p_unit.files:
+                raw = f.read_text(encoding='utf-8', errors='replace')
+                src = mask(raw)
+                rel_f = f.resolve().relative_to(root).as_posix()
+                for m in req_re.finditer(src):
+                    if feature_owners.get(m.group(1)) == 'etaf-ui':
+                        errors.append(
+                            f'{rel_f}: [G-12 zero-privilege etaf-ui] `{pkg}` requires `etaf-ui` feature `{m.group(1)}`'
+                        )
+                for m in decl_re.finditer(raw):
+                    if feature_owners.get(m.group(1)) == 'etaf-ui':
+                        errors.append(
+                            f'{rel_f}: [G-12 zero-privilege etaf-ui] `{pkg}` declares from `etaf-ui` library `{m.group(1)}`'
+                        )
+                for sym in _unquoted_call_heads(raw, check_mod):
+                    if graph.owners.get(sym) == 'etaf-ui':
+                        errors.append(
+                            f'{rel_f}: [G-12 zero-privilege etaf-ui] `{pkg}` calls `etaf-ui` symbol `{sym}`'
+                        )
+
+    # G-11: Macro core-package boundary gate (lock core/packages/ to the 10 macro packages).
+    core_dir = root / 'core' / 'packages'
+    if core_dir.is_dir():
+        allowed_core = frozenset({
+            'ecss', 'ebox', 'ekp', 'etaf', 'etaf-ui',
+            'etaf-doc', 'etaf-media', 'etaf-ext', 'etaf-gamekit', 'etaf-install',
+        })
+        actual_core = {p.name for p in core_dir.iterdir() if p.is_dir() and not p.name.startswith('.')}
+        unexpected_core = sorted(actual_core - allowed_core)
+        if unexpected_core:
+            errors.append(
+                f'core/packages: [G-11 macro-package gate] unexpected core micro-package(s): '
+                f'{", ".join(unexpected_core)} (prefer lazy intra-package sub-features over micro-packages)'
+            )
+
     return errors
 
 

@@ -13,10 +13,10 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-media-probe)
 (require 'etaf-media-artwork)
 (require 'etaf-media-video)
+(require 'etaf-media-controls)
 
 (declare-function image-size "image.c" (spec &optional pixels frame))
 
@@ -83,35 +83,11 @@ playback without depending upward on an application package.")
 
 (defun etaf-media--color-hex (color)
   "Return COLOR as `#RRGGBB', or nil when Emacs cannot resolve it."
-  (when (stringp color)
-    (cond
-     ((string-match "\\`#[0-9a-fA-F]\\{6\\}\\'" color) (upcase color))
-     (t (when-let* ((channels (condition-case _err
-                                  (color-name-to-rgb color)
-                                (error nil))))
-          (when (cl-every #'numberp channels)
-            (apply #'format "#%02X%02X%02X"
-                   (mapcar (lambda (channel)
-                             (let ((scaled (if (> channel 1.0)
-                                               (/ channel 65535.0)
-                                             channel)))
-                               (max 0 (min 255 (round (* scaled 255))))))
-                           channels))))))))
+  (etaf-color-hex color))
 
 (defun etaf-media--color-luminance (color)
   "Return the WCAG relative luminance of COLOR, or nil."
-  (when-let* ((hex (etaf-media--color-hex color)))
-    (let ((r (string-to-number (substring hex 1 3) 16))
-          (g (string-to-number (substring hex 3 5) 16))
-          (b (string-to-number (substring hex 5 7) 16))
-          (lin (lambda (v)
-                 (let ((s (/ v 255.0)))
-                   (if (<= s 0.04045)
-                       (/ s 12.92)
-                     (expt (/ (+ s 0.055) 1.055) 2.4))))))
-      (+ (* 0.2126 (funcall lin r))
-         (* 0.7152 (funcall lin g))
-         (* 0.0722 (funcall lin b))))))
+  (etaf-color-luminance color))
 
 (defun etaf-media--current-theme-plist ()
   "Return the currently injected Theme plist, or nil when absent."
@@ -289,11 +265,12 @@ playback without depending upward on an application package.")
                        :flex-shrink 0 :background-color art-bg
                        :border (list '(px 1) 'solid border-col))
                  (delq nil
-                       (list (etaf-node 'etaf-ui-icon
+                       (list (etaf-node 'etaf-media--icon
                                         (list :name 'music :set 'svg
                                               :size (if (>= art-rows 8) 2.2 1.6)
                                               :lines (if (>= art-rows 8) 2 1)
-                                              :min-width 6 :color accent)
+                                              :min-width 6 :color accent
+                                              :controls (plist-get ctx :controls))
                                         nil)
                              (when codec
                                (etaf-node 'text (list :color muted :font-weight 'bold)
@@ -388,9 +365,10 @@ playback without depending upward on an application package.")
                 (list
                  (if show-art
                      (etaf-media--audio-stage-art ctx art-cols art-rows)
-                   (etaf-node 'etaf-ui-icon
+                   (etaf-node 'etaf-media--icon
                               (list :name 'music :set 'svg :size 1.6
-                                    :min-width 4 :color (plist-get ctx :accent))
+                                    :min-width 4 :color (plist-get ctx :accent)
+                                    :controls (plist-get ctx :controls))
                               nil))
                  (etaf-node 'box (list :width 'stretch :text-align 'center :wrap-mode 'word)
                             (list (etaf-node 'text (list :color (plist-get ctx :fg)
@@ -429,10 +407,10 @@ playback without depending upward on an application package.")
 
 (defun etaf-media--audio-stage
     (stage-ref src title caption palette accent playing-p stage-px stage-rows cw lh toggle
-               &optional on-meta-ready)
-  "Render a balanced, padded editorial Now Playing card for audio SRC."
-  (let* ((meta (etaf-media-probe--audio-metadata src on-meta-ready))
-         (stage-cols (max 24 (floor (/ (float stage-px) (max 1 cw)))))
+               &optional meta controls)
+  "Render a balanced, padded editorial Now Playing card for audio SRC.
+META is pre-probed audio metadata from `:setup' watchers (never in render)."
+  (let* ((stage-cols (max 24 (floor (/ (float stage-px) (max 1 cw)))))
          (wide-p (and (>= stage-cols 64) (>= stage-rows 12)))
          (dark-p (eq (plist-get palette :appearance) 'dark))
          (card-bg (or (plist-get palette :card) (plist-get palette :track)))
@@ -449,6 +427,7 @@ playback without depending upward on an application package.")
          (descent (or (plist-get (etaf-media--display-metrics) :descent) 3))
          (ctx (list :stage-ref stage-ref :toggle toggle :playing-p playing-p
                     :accent accent :card-bg card-bg
+                    :controls controls
                     :border-col (plist-get palette :border)
                     :fg (plist-get palette :fg)
                     :ctrl (plist-get palette :control)
@@ -548,7 +527,7 @@ playback without depending upward on an application package.")
           (car etaf-media--zoom-steps)))))
 
 (etaf-define-component etaf-media--control
-    (&key icon label help on-press (width 4) ref palette)
+    (&key icon label help on-press (width 4) ref palette controls)
   "Render one fixed-width transport control: an icon or a short LABEL."
   :render
   (let* ((pal (or palette (etaf-media--resolve-palette)))
@@ -563,9 +542,9 @@ playback without depending upward on an application package.")
            :hover-style (list :color fg :background-color hover)
            :on-press on-press)
      (list (if icon
-               (etaf-node 'etaf-ui-icon
+               (etaf-node 'etaf-media--icon
                           (list :name icon :set 'svg :size 0.9 :min-width width
-                                :color ctrl)
+                                :color ctrl :controls controls)
                           nil)
              (etaf-node 'text nil (list label)))))))
 

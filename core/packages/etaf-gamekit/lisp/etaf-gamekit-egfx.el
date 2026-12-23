@@ -12,7 +12,6 @@
 
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-ui)
 
 (declare-function egfx-available-p "egfx" (&optional backend frame))
 

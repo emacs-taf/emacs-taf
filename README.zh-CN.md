@@ -59,10 +59,10 @@
 | [ebox](core/packages/ebox) | Box 布局、渲染与增量发布 | ecss |
 | [etaf](core/packages/etaf) | 声明式组件、响应式状态、色彩与双主题引擎、原位文本输入、SVG/画布/网格原语、应用外壳、浮动子框面板、动画、数据控制器、SQLite 持久化、GPU 渲染后端与运行时 | ebox、ecss |
 | [etaf-ui](core/packages/etaf-ui) | 通用 UI 组件库与主题 token | etaf |
-| [etaf-media](core/packages/etaf-media) | 原生视频播放引擎（libmpv / GPU 硬件层、ffmpeg、Kitty / 图像 / ASCII）与 `etaf-video` 组件 | etaf、ebox、etaf-ui |
-| [etaf-doc](core/packages/etaf-doc) | 共享文档基础设施：Markdown 解析/高亮/渲染、LRU 图片与二维码缓存、QuickJS Mermaid/MathJax 排版引擎、工作区资产、节点协议与书刊组件 | etaf、etaf-ui |
+| [etaf-media](core/packages/etaf-media) | 原生视频播放引擎（libmpv / GPU 硬件层、ffmpeg、Kitty / 图像 / ASCII）与 `etaf-video` 组件 | etaf、ebox |
+| [etaf-doc](core/packages/etaf-doc) | 共享文档基础设施：Markdown 解析/高亮/渲染、LRU 图片与二维码缓存、QuickJS Mermaid/MathJax 排版引擎、工作区资产、节点协议与书刊组件 | etaf |
 | [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理、宿主钩子、内置划线高亮与矢量 SVG/PDF 导出 | etaf、etaf-ui |
-| [etaf-gamekit](core/packages/etaf-gamekit) | 游戏定义、独立实例、动作与后端适配器 | etaf、etaf-ui |
+| [etaf-gamekit](core/packages/etaf-gamekit) | 游戏定义、独立实例、动作与后端适配器 | etaf |
 | [etaf-install](core/packages/etaf-install) | 官方 `package.el` 安装入口、能力诊断、预编译原生模块下载与包管理界面 | 无 |
 
 ### 通用扩展（`core/packages/` → [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）

@@ -18,7 +18,7 @@
 
 (defvar etaf--observer-context)
 
-(declare-function etaf-runtime-require-mounted "etaf-runtime" (&optional runtime))
+(declare-function etaf-runtime-require-mounted "etaf-txn" (&optional runtime))
 (declare-function etaf-runtime-mounted-p "etaf-txn" (runtime))
 (declare-function etaf-runtime-buffer "etaf-txn" (runtime))
 (declare-function etaf-runtime-handler-for "etaf-host-bridge" (runtime host-ref))
@@ -30,16 +30,17 @@
 (declare-function etaf-runtime-call-operation "etaf-runtime" (runtime kind label function))
 (declare-function etaf-runtime-host-node "etaf-host-bridge" (runtime ref))
 (declare-function etaf-runtime-node-host-ref "etaf-host-bridge" (runtime node))
-(declare-function etaf--keys-scope-root "etaf-keys" (runtime &optional from))
-(declare-function etaf--keys-set-state "etaf-keys" (runtime state &optional session-map))
+
+(defvar etaf--keys-scope-root-function nil
+  "Function `(RUNTIME &optional FROM)' registered by `etaf-keys'.")
+
+(defvar etaf--keys-set-state-function nil
+  "Function `(RUNTIME STATE &optional SESSION-MAP)' registered by `etaf-keys'.")
 
 (define-error 'etaf-event-error "Invalid ETAF Event")
 
 (defvar etaf--current-event nil
   "Event context active while one Runtime callback runs.")
-
-(defvar etaf--drag-cancel-p nil
-  "Non-nil while Ebox delivers the terminal cancellation of an active drag.")
 
 (defvar etaf--event-bubbling nil
   "Non-nil while dispatching one event's ancestor capture callbacks.")
@@ -232,8 +233,9 @@ second session on the same buffer are errors."
                    (copy-sequence options)
                    :on-end
                    (lambda ()
-                     (when (etaf-runtime-mounted-p runtime)
-                       (etaf--keys-set-state runtime 'navigation))
+                     (when (and (etaf-runtime-mounted-p runtime)
+                                etaf--keys-set-state-function)
+                       (funcall etaf--keys-set-state-function runtime 'navigation))
                      (when (functionp user-on-end)
                        (funcall user-on-end)))))
          (session (apply #'ebox-input-begin (etaf-runtime-buffer runtime)
@@ -241,7 +243,8 @@ second session on the same buffer are errors."
                              (signal 'etaf-event-error
                                      (list "No committed Host reference" host-ref)))
                          wrapped)))
-    (etaf--keys-set-state runtime 'editing keymap)
+    (when etaf--keys-set-state-function
+      (funcall etaf--keys-set-state-function runtime 'editing keymap))
     session))
 
 (defun etaf-input-text (session)
@@ -287,8 +290,9 @@ invalid options or a conflicting session."
                    (copy-sequence options)
                    :on-end
                    (lambda (reason)
-                     (when (etaf-runtime-mounted-p runtime)
-                       (etaf--keys-set-state runtime 'navigation))
+                     (when (and (etaf-runtime-mounted-p runtime)
+                                etaf--keys-set-state-function)
+                       (funcall etaf--keys-set-state-function runtime 'navigation))
                      (when (functionp user-on-end)
                        (funcall user-on-end reason)))))
          (session (apply #'ebox-passthrough-begin (etaf-runtime-buffer runtime)
@@ -296,7 +300,8 @@ invalid options or a conflicting session."
                              (signal 'etaf-event-error
                                      (list "No committed Host reference" host-ref)))
                          wrapped)))
-    (etaf--keys-set-state runtime 'passthrough keymap)
+    (when etaf--keys-set-state-function
+      (funcall etaf--keys-set-state-function runtime 'passthrough keymap))
     session))
 
 (defun etaf-passthrough-end (session)
@@ -519,7 +524,8 @@ navigation; a negative or absent index permits explicit focus."
   (interactive)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (let* ((buffer (etaf-runtime-buffer runtime))
-         (root (etaf--keys-scope-root runtime)))
+         (root (and etaf--keys-scope-root-function
+                    (funcall etaf--keys-scope-root-function runtime))))
     (if (eq root (ebox-focus-scope buffer))
         (ebox-focus-next 1 t buffer)
       (ebox-focus-within root 1 t buffer))))
@@ -530,7 +536,8 @@ navigation; a negative or absent index permits explicit focus."
   (interactive)
   (setq runtime (etaf-runtime-require-mounted runtime))
   (let* ((buffer (etaf-runtime-buffer runtime))
-         (root (etaf--keys-scope-root runtime)))
+         (root (and etaf--keys-scope-root-function
+                    (funcall etaf--keys-scope-root-function runtime))))
     (if (eq root (ebox-focus-scope buffer))
         (ebox-focus-previous 1 t buffer)
       (ebox-focus-within root -1 t buffer))))
@@ -545,6 +552,9 @@ This creates no persistent focus restriction or additional input bindings."
   (setq runtime (etaf-runtime-require-mounted runtime))
   (ebox-focus-within (etaf--event-host-node runtime host-ref) count t
                      (etaf-runtime-buffer runtime)))
+
+(setq etaf--dispatch-activation-function #'etaf--dispatch-activation
+      etaf--dispatch-event-function #'etaf-dispatch-event)
 
 (provide 'etaf-events)
 

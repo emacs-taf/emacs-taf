@@ -13,8 +13,8 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-media-video)
+(require 'etaf-media-controls)
 (require 'etaf-media-viewer-theme)
 (require 'etaf-media-workbench)
 
@@ -39,7 +39,7 @@
     (intern (format "%s-%s" prefix suffix))))
 
 (cl-defun etaf-media-watch--hud-chip
-    (palette &key label icon active soft accent-color help on-press ref id)
+    (palette &key label icon active soft accent-color help on-press ref id controls)
   "Build one de-boxed watch transport chip node."
   (let* ((fg (cond (active (etaf-media-watch--pal palette :accent-text))
                    (accent-color accent-color)
@@ -63,14 +63,14 @@
     (etaf-node
      'box attrs
      (list (if icon
-               (etaf-node 'etaf-ui-icon
+               (etaf-node 'etaf-media--icon
                           (list :name icon :set 'svg :size 0.85
-                                :min-width 2 :color fg)
+                                :min-width 2 :color fg :controls controls)
                           nil)
              (etaf-node 'text nil (list (or label ""))))))))
 
 (defun etaf-media-watch--hud-play-cluster
-    (palette playing on-toggle on-prev on-next ref-prefix)
+    (palette playing on-toggle on-prev on-next ref-prefix &optional controls)
   "Build the left prev/play/next control cluster for `etaf-media-watch-hud'."
   (let ((play-ref (etaf-media-watch--ref-sym ref-prefix "play"))
         (prev-ref (etaf-media-watch--ref-sym ref-prefix "prev"))
@@ -85,7 +85,8 @@
        (when on-prev
          (etaf-media-watch--hud-chip
           palette :ref prev-ref :id (and prev-ref (symbol-name prev-ref))
-          :icon 'previous :help "上一条 (P / <)" :on-press on-prev))
+          :icon 'previous :help "上一条 (P / <)" :on-press on-prev
+          :controls controls))
        (etaf-node
         'box (append
               (list :width '(ch 3) :height '(lh 1) :flex-shrink 0
@@ -95,15 +96,16 @@
                     :on-press on-toggle)
               (when play-ref
                 (list :ref play-ref :id (symbol-name play-ref))))
-        (list (etaf-node 'etaf-ui-icon
+        (list (etaf-node 'etaf-media--icon
                          (list :name (if playing 'pause 'play)
                                :set 'svg :size 0.85 :min-width 3
-                               :color "#FFFFFF")
+                               :color "#FFFFFF" :controls controls)
                          nil)))
        (when on-next
          (etaf-media-watch--hud-chip
           palette :ref next-ref :id (and next-ref (symbol-name next-ref))
-          :icon 'next :help "下一条 (N / >)" :on-press on-next)))))))
+          :icon 'next :help "下一条 (N / >)" :on-press on-next
+          :controls controls)))))))
 
 (defun etaf-media-watch--hud-volume-control
     (palette cols audio-on vol on-toggle-audio on-vol-delta vol-step ref-prefix)
@@ -215,7 +217,7 @@
           progress-ref progress-fill-ref progress-id time-ref time-text
           on-seek on-toggle on-prev on-next
           on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc
-          extra-right ref-prefix position left top width height)
+          extra-right ref-prefix position left top width height controls)
   "Render a 4-tier responsive retained-HUD transport deck for video playback."
   :render
   (let* ((st (etaf-media-watch--hud-resolve-state
@@ -239,7 +241,7 @@
             (etaf-node
              'box (list :width (list 'px (max 60 (- px-w (* 2 hpad-cols cw))))
                         :height '(lh 1))
-             (list (etaf-node 'etaf-range
+             (list (etaf-node 'etaf-media--scrubber
                               (list :min 0 :max 100 :bar-height 22
                                     :value (plist-get st :progress-ref)
                                     :fill-ref progress-fill-ref
@@ -249,6 +251,7 @@
                                     :color (etaf-media-watch--pal palette :accent)
                                     :track-color (etaf-media-watch--pal palette :chip)
                                     :label "拖动或点击进度条跳转"
+                                    :controls controls
                                     :on-commit (plist-get st :on-seek))
                               nil))))))
          (ctrl-row
@@ -264,7 +267,7 @@
              (list
               (etaf-media-watch--hud-play-cluster
                palette (plist-get st :playing)
-               (plist-get st :on-toggle) on-prev on-next ref-prefix)
+               (plist-get st :on-toggle) on-prev on-next ref-prefix controls)
               (etaf-media-watch--hud-volume-control
                palette cols (plist-get st :audio-on) (plist-get st :volume)
                (plist-get st :on-toggle-audio) (plist-get st :on-vol-delta)

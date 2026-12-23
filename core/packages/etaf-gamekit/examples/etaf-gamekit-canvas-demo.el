@@ -12,7 +12,6 @@
 
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-gamekit)
 
 (declare-function egfx-canvas-size "egfx" (canvas))
@@ -203,8 +202,8 @@
   (column :width 'stretch :padding '((lh 1) (ch 2)) :item-gap '(lh 1)
           :background-color (etaf-theme-token :ui-bg)
           :color (etaf-theme-token :ui-fg)
-    (etaf-label :text "ETAF GameKit 纯 Elisp 60 FPS GPU 街机演示（零 Python / 零 C）"
-                :variant 'heading)
+    (text :font-weight 'bold
+          "ETAF GameKit 纯 Elisp 60 FPS GPU 街机演示（零 Python / 零 C）")
     (etaf-gamekit-canvas
      :columns 76 :rows 22
      :fps 60
@@ -226,8 +225,8 @@
      :on-frame (lambda (cv elapsed dt)
                  (etaf-gamekit-canvas-demo--step state cv elapsed dt))
      :fallback-text "[GPU 画布不可用：请确认在图形 Emacs 下已加载 egfx]")
-    (etaf-label :text "提示：移动鼠标或按 A / D 控制挡板，点击画布重新开局。"
-                :variant 'muted)))
+    (text :color (etaf-theme-token :ui-muted-fg)
+          "提示：移动鼠标或按 A / D 控制挡板，点击画布重新开局。")))
 
 ;;;###autoload
 (defun etaf-gamekit-canvas-demo-open ()

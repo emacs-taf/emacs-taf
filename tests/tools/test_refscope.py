@@ -250,6 +250,14 @@ class PlanningTests(Fixture):
         self.assertEqual('theme', hits[0]['id'])
         self.assertEqual(['docs/theme.md'], hits[0]['untouched_docs'])
 
+    def test_check_rings_enforces_zero_privilege_etaf_ui_gate(self):
+        self.package('etaf')
+        self.package('etaf-ui', requires=['etaf'])
+        self.package('etaf-media', requires=['etaf', 'etaf-ui'], body='(defun etaf-media-go () (etaf-ui-open))')
+        result = self.cli('check-rings')
+        self.assertEqual(1, result.returncode)
+        self.assertIn('G-12 zero-privilege etaf-ui', result.stderr)
+
     def test_check_rings_blocks_upward_and_dynamic_load_bypasses(self):
         import json
         self.package('ebox')

@@ -11,7 +11,6 @@
 (require 'cl-lib)
 (require 'ert)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-media)
 
 (defun etaf-media-viewer-test--control (runtime label)
@@ -54,8 +53,10 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 24)
-                (etaf-button :ref 'thumb :label "Photo"
-                             :on-press (lambda () (setf (etaf-value open) t)))
+                (box :ref 'thumb :role 'button :tab-index 0
+                     :aria-label "Photo"
+                     :on-press (lambda () (setf (etaf-value open) t))
+                  (text "Photo"))
                 (etaf-media-viewer
                  :open open :src "missing.png" :source-size '(400 . 300)
                  :title (format "Photo %d" (etaf-value index))
@@ -92,16 +93,17 @@
 (ert-deftest etaf-media-viewer-closes-on-backdrop-and-close-control ()
   "Clicking the preview, canvas, or outside never closes; Close button and Escape do."
   (with-temp-buffer
-    (let ((open (etaf-ref t)) (closed 0) (dismissed nil))
+    (let ((open (etaf-ref t)) (closed 0) (outer-presses 0))
       (unwind-protect
           (progn
             (etaf-mount
              (current-buffer)
              (etaf-view
               (column :ref 'root :width '(ch 80) :height '(lh 24)
-                      :on-press-capture
-                      (lambda () (push (etaf-ui-dismiss-outside-press) dismissed))
-                (etaf-button :ref 'bg-btn :label "Outer" :on-press #'ignore)
+                (box :ref 'bg-btn :role 'button :tab-index 0
+                     :aria-label "Outer"
+                     :on-press (lambda () (cl-incf outer-presses))
+                  (text "Outer"))
                 (etaf-media-viewer
                  :open open :src "missing.png" :source-size '(400 . 300)
                  :title "Album"
@@ -121,10 +123,10 @@
                                      'press))
               (should (= closed 0))
               (should (etaf-value open))
-              ;; Outside press capture calling `etaf-ui-dismiss-outside-press' does NOT close.
+              ;; Outside press on background control does NOT close the viewer.
               (let ((last-input-event click))
                 (etaf-dispatch-event runtime 'bg-btn 'press))
-              (should (equal dismissed '(0 0 0)))
+              (should (= outer-presses 1))
               (should (= closed 0))
               (should (etaf-value open))
               ;; Top-right close button DOES close.
@@ -852,6 +854,136 @@
       (when (buffer-live-p portal-buf) (kill-buffer portal-buf))
       (when (buffer-live-p parent-buf) (kill-buffer parent-buf))
       (when (buffer-live-p saved-buf) (set-buffer saved-buf)))))
+
+(ert-deftest etaf-media-probe-webp-vp8-validates-start-code ()
+  "Lossy WebP `VP8 ' probing requires a keyframe and the 0x9d 0x01 0x2a start code."
+  (let* ((dir (make-temp-file "etaf-webp-vp8-" t))
+         (valid (expand-file-name "valid.webp" dir))
+         (bad-code (expand-file-name "bad-code.webp" dir))
+         (interframe (expand-file-name "interframe.webp" dir))
+         (write-vp8
+          (lambda (path tag0 s0 s1 s2 w h)
+            (let ((coding-system-for-write 'no-conversion))
+              (with-temp-file path
+                (set-buffer-multibyte nil)
+                (insert "RIFF" (unibyte-string 22 0 0 0) "WEBP" "VP8 "
+                        (unibyte-string 10 0 0 0)
+                        (unibyte-string tag0 0 0 s0 s1 s2
+                                        (logand w #xff) (ash w -8)
+                                        (logand h #xff) (ash h -8))))))))
+    (unwind-protect
+        (progn
+          (funcall write-vp8 valid 0 #x9d #x01 #x2a 320 240)
+          (funcall write-vp8 bad-code 0 #x00 #x01 #x2a 320 240)
+          (funcall write-vp8 interframe 1 #x9d #x01 #x2a 320 240)
+          (let ((ok (etaf-media-probe valid))
+                (bad (etaf-media-probe bad-code))
+                (non-kf (etaf-media-probe interframe)))
+            (should (eq (plist-get ok :kind) 'image))
+            (should (= (plist-get ok :width) 320))
+            (should (= (plist-get ok :height) 240))
+            (should-not (plist-get bad :width))
+            (should-not (plist-get bad :height))
+            (should-not (plist-get non-kf :width))
+            (should-not (plist-get non-kf :height))))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-media-headless-scrubber-and-controls-hook ()
+  "Headless scrubber responds to keyboard navigation and honors `:controls' hooks."
+  (with-temp-buffer
+    (let ((open (etaf-ref t)))
+      (unwind-protect
+          (progn
+            (etaf-mount
+             (current-buffer)
+             (etaf-view
+              (column :width '(ch 80) :height '(lh 24)
+                (etaf-media-viewer
+                 :open open :kind 'audio :src "missing.ogg" :duration 100
+                 :title "Track" :autoplay nil
+                 :on-close (lambda () (setf (etaf-value open) nil))))))
+            (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
+                   (slider (etaf-media-viewer-test--control rt "定位")))
+              (should slider)
+              (etaf-focus rt slider)
+              (etaf-media-viewer-test--key "<right>")
+              (should (string-match-p "0:05 / 1:40" (buffer-string)))
+              (etaf-media-viewer-test--key "<end>")
+              (should (string-match-p "1:40 / 1:40" (buffer-string)))
+              (etaf-media-viewer-test--key "<home>")
+              (should (string-match-p "0:00 / 1:40" (buffer-string)))))
+        (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+          (etaf-unmount rt)))))
+  (with-temp-buffer
+    (let ((open (etaf-ref t)))
+      (unwind-protect
+          (progn
+            (etaf-mount
+             (current-buffer)
+             (etaf-view
+              (column :width '(ch 80) :height '(lh 24)
+                (etaf-media-viewer
+                 :open open :kind 'audio :src "missing.ogg" :duration 60
+                 :title "Custom" :autoplay nil
+                 :controls (list :icon (lambda (_p) (etaf-view (text "HK-I")))
+                                 :scrubber (lambda (_p) (etaf-view (text "HK-S"))))
+                 :on-close (lambda () (setf (etaf-value open) nil))))))
+            (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p "HK-I" txt))
+              (should (string-match-p "HK-S" txt))))
+        (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+          (etaf-unmount rt))))))
+
+(ert-deftest etaf-media-card-and-viewer-probe-only-outside-render ()
+  "Re-rendering `etaf-media-card' or `etaf-media-viewer' does not re-probe media."
+  (let* ((dir (make-temp-file "etaf-purity-" t))
+         (img (expand-file-name "sample.png" dir))
+         (probe-calls 0)
+         (caption-ref (etaf-ref "Initial")))
+    (unwind-protect
+        (progn
+          (write-region "fake-png" nil img nil 'silent)
+          (cl-letf (((symbol-function 'etaf-media-probe)
+                     (lambda (src &rest _args)
+                       (cl-incf probe-calls)
+                       (list :kind 'image :source src :exists t
+                             :width 200 :height 100 :animated nil :playable nil))))
+            (with-temp-buffer
+              (unwind-protect
+                  (progn
+                    (etaf-mount
+                     (current-buffer)
+                     (etaf-view
+                      (column :width '(ch 80)
+                        (etaf-media-card :src img :caption (etaf-value caption-ref)))))
+                    (should (= probe-calls 1))
+                    ;; Changing an unrelated prop triggers :render, NOT probing.
+                    (setf (etaf-value caption-ref) "Updated")
+                    (should (= probe-calls 1))
+                    (should (string-match-p "Updated" (buffer-string))))
+                (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+                  (etaf-unmount rt))))
+            (setq probe-calls 0)
+            (with-temp-buffer
+              (let ((open (etaf-ref t)))
+                (unwind-protect
+                    (progn
+                      (etaf-mount
+                       (current-buffer)
+                       (etaf-view
+                        (column :width '(ch 80) :height '(lh 24)
+                          (etaf-media-viewer
+                           :open open :kind 'image :src img :title "Purity"
+                           :on-close (lambda () (setf (etaf-value open) nil))))))
+                      (should (= probe-calls 1))
+                      ;; Toggling theme or zooming re-renders without re-probing.
+                      (etaf-media-viewer-test--key "t")
+                      (etaf-media-viewer-test--key "1")
+                      (etaf-media-viewer-test--key "0")
+                      (should (= probe-calls 1)))
+                  (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
+                    (etaf-unmount rt)))))))
+      (delete-directory dir t))))
 
 (provide 'etaf-media-viewer-tests)
 ;;; etaf-media-viewer-tests.el ends here

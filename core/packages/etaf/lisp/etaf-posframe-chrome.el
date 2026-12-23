@@ -425,20 +425,32 @@ Return non-nil when the frame size changed."
                          (eq (etaf-posframe--panel-frame panel) frame)))
                   etaf-posframe--panels))))
 
+(defun etaf-posframe--hover-active-p ()
+  "Return non-nil when any graphical visible focusable panel is active."
+  (and (display-graphic-p)
+       (cl-some (lambda (panel)
+                  (let ((frame (etaf-posframe--panel-frame panel)))
+                    (and (frame-live-p frame)
+                         (frame-visible-p frame)
+                         (plist-get (etaf-posframe--panel-options panel)
+                                    :focusable)
+                         (etaf-posframe--panel-should-be-visible-p panel))))
+                etaf-posframe--panels)))
+
 (defun etaf-posframe--refresh-hover ()
   "Point the hover hint at the panel under the pointer.
 Return that panel, and paint only when the hint moved."
-  (let ((panel (etaf-posframe--pointer-panel)))
-    (unless (eq panel etaf-posframe--hover-panel)
-      (setq etaf-posframe--hover-panel panel)
-      (etaf-posframe--paint-borders))
-    panel))
+  (if (not (etaf-posframe--hover-active-p))
+      (progn (etaf-posframe--watch-hover) nil)
+    (let ((panel (etaf-posframe--pointer-panel)))
+      (unless (eq panel etaf-posframe--hover-panel)
+        (setq etaf-posframe--hover-panel panel)
+        (etaf-posframe--paint-borders))
+      panel)))
 
 (defun etaf-posframe--watch-hover ()
-  "Keep one pointer timer exactly while a panel frame is on screen."
-  (if (cl-some (lambda (panel)
-                 (frame-live-p (etaf-posframe--panel-frame panel)))
-               etaf-posframe--panels)
+  "Keep one pointer timer exactly while a visible focusable panel is on screen."
+  (if (etaf-posframe--hover-active-p)
       (unless (timerp etaf-posframe--hover-timer)
         (setq etaf-posframe--hover-timer
               (run-with-timer etaf-posframe--hover-interval
@@ -446,8 +458,10 @@ Return that panel, and paint only when the hint moved."
                               #'etaf-posframe--refresh-hover)))
     (when (timerp etaf-posframe--hover-timer)
       (cancel-timer etaf-posframe--hover-timer)
-      (setq etaf-posframe--hover-timer nil)
-      (setq etaf-posframe--hover-panel nil))))
+      (setq etaf-posframe--hover-timer nil))
+    (when etaf-posframe--hover-panel
+      (setq etaf-posframe--hover-panel nil)
+      (etaf-posframe--paint-borders))))
 
 (defun etaf-posframe--focus-pointer-panel ()
   "Give the keyboard to the panel the pointer rests on."
@@ -476,14 +490,16 @@ Return that panel, and paint only when the hint moved."
                        etaf-posframe--recenter-modal-fn)
               (funcall etaf-posframe--recenter-modal-fn panel))
             (make-frame-visible frame)
-            (etaf-posframe--sync-egfx))
+            (etaf-posframe--sync-egfx)
+            (etaf-posframe--watch-hover))
         (when (frame-parameter frame 'visibility)
           (when (eq (selected-frame) frame)
             (let ((parent (etaf-posframe--panel-parent-frame panel)))
               (when (etaf-posframe--frame-active-p parent)
                 (select-frame parent))))
           (make-frame-invisible frame t)
-          (etaf-posframe--sync-egfx))))))
+          (etaf-posframe--sync-egfx)
+          (etaf-posframe--watch-hover))))))
 
 (defun etaf-posframe--emacs-active-p ()
   "Return non-nil when any live non-pooled Emacs frame reports OS focus."

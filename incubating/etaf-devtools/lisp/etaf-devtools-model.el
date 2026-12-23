@@ -175,17 +175,10 @@ Prefers the first Component so Styles and State both populate immediately."
          (buf (and rt (etaf-runtime-buffer rt)))
          (bname (and (buffer-live-p buf) (buffer-name buf)))
          (all (etaf-performance-records))
-         (matching-ids
-          (when (and bname all)
-            (let ((tbl (make-hash-table :test #'eql)))
-              (dolist (row (plist-get (etaf-performance-report-data all) :operations))
-                (when (equal (plist-get row :buffer-name) bname)
-                  (puthash (plist-get row :id) t tbl)))
-              tbl)))
-         (filtered (if matching-ids
+         (filtered (if (and bname all)
                        (cl-remove-if-not
                         (lambda (op)
-                          (gethash (etaf-performance-operation-id op) matching-ids))
+                          (equal (etaf-performance-operation-buffer-name op) bname))
                         all)
                      all)))
     (etaf-set-value (etaf-devtools-session-perf-ops-ref session)

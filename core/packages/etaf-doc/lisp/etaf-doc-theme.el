@@ -13,7 +13,6 @@
 (require 'cl-lib)
 (require 'color)
 (require 'etaf)
-(require 'etaf-ui)
 
 (defun etaf-doc-theme-hex-color (color)
   "Return COLOR as `#rrggbb', or COLOR unchanged when it does not resolve."
@@ -87,10 +86,10 @@
            :surface-1 "#fbf5e8" :sunken "#e6d8bc" :surface-2 "#e9dcc2"
            :ok "#3f6212" :warn "#b45309" :danger "#9f1239" :important "#6d28d9")
           "#3b3024" "#7c4a1e")))
-  "Curated reading palettes (`dark', `light', `sepia') backed by `etaf-ui'.")
+  "Curated reading palettes (`dark', `light', `sepia') backed by `etaf'.")
 
 (defun etaf-doc-theme-valid-p (theme)
-  "Return non-nil when THEME names a valid document or `etaf-ui' theme."
+  "Return non-nil when THEME names a valid document or ETAF theme."
   (and (symbolp theme)
        (or (memq theme '(auto inherit dark light sepia native))
            (assq theme etaf-doc-theme-palettes)
@@ -164,6 +163,10 @@ Signals ERROR-SYMBOL (default `user-error') for unknown theme symbols."
     (cons (max 1 (if (and (numberp cw) (> cw 1)) cw 8))
           (max 1 (if (and (numberp ch) (> ch 1)) ch 16)))))
 
+(defun etaf-doc-theme--rgb-hex (rgb)
+  "Format normalized `(R G B)' triplet RGB as 6-digit `#rrggbb'."
+  (color-rgb-to-hex (nth 0 rgb) (nth 1 rgb) (nth 2 rgb) 2))
+
 (defun etaf-doc-theme-pulse-line (&optional buffer)
   "Momentarily highlight the current line in BUFFER (safe on TTY and GUI)."
   (with-current-buffer (or buffer (current-buffer))
@@ -183,7 +186,7 @@ Signals ERROR-SYMBOL (default `user-error') for unknown theme symbols."
             (let* ((grad (append (color-gradient hi-rgb bg-rgb steps) (list bg-rgb)))
                    (idx 0)
                    (timer nil))
-              (overlay-put ov 'face (list :background (apply #'color-rgb-to-hex (car grad))))
+              (overlay-put ov 'face (list :background (etaf-doc-theme--rgb-hex (car grad))))
               (setq timer
                     (run-with-timer
                      0.06 0.06
@@ -195,7 +198,7 @@ Signals ERROR-SYMBOL (default `user-error') for unknown theme symbols."
                              (delete-overlay ov))
                          (overlay-put ov 'face
                                       (list :background
-                                            (apply #'color-rgb-to-hex (nth idx grad)))))))))
+                                            (etaf-doc-theme--rgb-hex (nth idx grad)))))))))
           (overlay-put ov 'face 'highlight)
           (run-with-timer 0.35 nil
                           (lambda () (when (overlay-buffer ov) (delete-overlay ov)))))))))

@@ -801,6 +801,10 @@
 ;; The mode's hook is called both when the mode is enabled and when it is
 ;; disabled.
 ;;
+;; Function: etaf-performance-operation-buffer-name (x)
+;;;###autoload (autoload 'etaf-performance-operation-buffer-name "etaf" nil nil)
+;; Return the buffer name recorded for performance operation X.
+;;
 ;; Function: etaf-performance-operation-elapsed (x)
 ;;;###autoload (autoload 'etaf-performance-operation-elapsed "etaf" nil nil)
 ;; Access slot "elapsed" of `etaf-performance-operation' struct X.

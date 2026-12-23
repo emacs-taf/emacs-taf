@@ -4,7 +4,6 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-doc)
 
 (defconst etaf-doc-test--palette
@@ -490,6 +489,353 @@
                                               :source-span)))))))
       (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
       (when (buffer-live-p buf) (kill-buffer buf)))))
+
+(defun etaf-doc-test--make-ctx (&optional state-ref components)
+  "Construct a public `etaf-doc-ctx' backed by optional STATE-REF and COMPONENTS."
+  (let ((store (or state-ref (etaf-ref nil))))
+    (etaf-doc-ctx-make
+     :palette etaf-doc-test--palette
+     :width 72
+     :components components
+     :attr-fn (lambda (k &optional child)
+                (plist-get (or child '(:title "Demo" :mode "normal" :note "ready"
+                                       :description "Card summary" :icon "check"
+                                       :status "ok" :accent primary))
+                           k))
+     :children-fn (lambda (&optional child)
+                    (plist-get child :children))
+     :content-fn (lambda (_c) (etaf-node 'text nil '("Body content")))
+     :child-view-fn (lambda (_c child)
+                      (etaf-node 'text nil (list (or (plist-get child :body) "Item body"))))
+     :state-get-fn (lambda (k &optional default)
+                     (let ((cell (assq k (etaf-value store))))
+                       (if cell (cdr cell) default)))
+     :state-set-fn (lambda (k v)
+                     (let ((next (copy-alist (etaf-value store))))
+                       (if-let* ((cell (assq k next)))
+                           (setcdr cell v)
+                         (push (cons k v) next))
+                       (etaf-set-value store next))))))
+
+(ert-deftest etaf-doc-tests-headless-directives-without-etaf-ui ()
+  "All document directives mount and interact cleanly with zero `etaf-ui' loaded."
+  (should-not (featurep 'etaf-ui))
+  (let* ((state (etaf-ref nil))
+         (acc-state (etaf-ref nil))
+         (ctx (etaf-doc-test--make-ctx))
+         (tab-ctx (etaf-doc-test--make-ctx state))
+         (acc-ctx (etaf-doc-test--make-ctx acc-state))
+         (md-doc (etaf-doc-markdown-parse "Before\n\n---\n\nDone ::check::\n"))
+         (md-env (list :palette etaf-doc-test--palette
+                       :features (plist-get md-doc :features)))
+         (buf (generate-new-buffer " *etaf-doc-headless*")))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (etaf-view
+            (column :width '(ch 76) :item-gap '(lh 1)
+              (expr (etaf-doc-markdown-view-blocks (plist-get md-doc :children) md-env))
+              (expr (etaf-doc-node-card-view ctx))
+              (expr (etaf-doc-node-window-view ctx))
+              (expr (etaf-doc-node-panel-view ctx))
+              (expr (etaf-doc-node-form-view ctx
+                                             '(("Host" . "localhost") ("Port" . "8080"))))
+              (expr (etaf-doc-node-log-view ctx
+                                            '((:time "10:00" :level "INFO" :message "Booted")
+                                              (:time "10:01" :level "ERROR" :message "Fault"))
+                                            '(:title "Events")))
+              (expr (etaf-doc-node-statusbar-view ctx
+                                                  '(("q" . "quit") ("r" . "reload"))))
+              (expr (etaf-doc-node-steps-view ctx
+                                              '((:key 0 :label "Step One" :content "Install")
+                                                (:key 1 :label "Step Two" :content "Run"))))
+              (expr (etaf-doc-node-timeline-view ctx
+                                                 '((:title "Release" :time "2026-01"
+                                                    :status success :body "Shipped"))))
+              (expr (etaf-doc-node-stat-card-view ctx
+                                                  '(:title "Latency" :value "12ms")
+                                                  '(:simple-when-plain t)))
+              (expr (etaf-doc-node-tabs-view tab-ctx
+                                             '((:title "Alpha" :body "First pane")
+                                               (:title "Beta" :body "Second pane"))))
+              (expr (etaf-doc-node-tabs-view ctx
+                                             '((:title "EdgeA" :body "Edge content"))
+                                             '(:edge-p t)))
+              (expr (etaf-doc-node-accordion-view acc-ctx
+                                                  '((:title "FAQ-1" :body "Answer-1" :open t)
+                                                    (:title "FAQ-2" :body "Answer-2"))
+                                                  '(:has-body-fn (lambda (_) t))))
+              (expr (etaf-doc-node-details-view ctx
+                                                '(:has-body-fn (lambda () t))))
+              (expr (etaf-doc-node-swiper-view ctx
+                                               '((:title "Slide 1" :body "Carousel body"))))
+              (expr (etaf-doc-widget-chart-view ctx
+                                                'line '(("a" . 1) ("b" . 4) ("c" . 2))
+                                                '(:line-style braille :label "Spark"
+                                                  :width 20 :height 3))))))
+          (let ((txt (with-current-buffer buf
+                       (buffer-substring-no-properties (point-min) (point-max)))))
+            (should (string-match-p "✓" txt))
+            (should (string-match-p "Card summary" txt))
+            (should (string-match-p "localhost" txt))
+            (should (string-match-p "Booted" txt))
+            (should (string-match-p "NORMAL" txt))
+            (should (string-match-p "Step One" txt))
+            (should (string-match-p "Release" txt))
+            (should (string-match-p "12ms" txt))
+            (should (string-match-p "First pane" txt))
+            (should (string-match-p "Edge content" txt))
+            (should (string-match-p "Answer-1" txt))
+            (should-not (string-match-p "Answer-2" txt))
+            (should (string-match-p "Carousel body" txt))
+            (should (string-match-p "Spark" txt))
+            (should (string-match-p "[⠀-⣿]" txt))
+            ;; Activate second tab and second accordion header interactively.
+            (with-current-buffer buf
+              (set-window-buffer (selected-window) (current-buffer))
+              (goto-char (1+ (string-match "Beta" txt)))
+              (execute-kbd-macro (kbd "RET"))
+              (let ((after-tab (buffer-substring-no-properties (point-min) (point-max))))
+                (should (string-match-p "Second pane" after-tab))
+                (goto-char (1+ (string-match "FAQ-2" after-tab)))
+                (execute-kbd-macro (kbd "RET"))
+                (should (string-match-p
+                         "Answer-2"
+                         (buffer-substring-no-properties (point-min) (point-max))))))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
+(etaf-define-component etaf-doc-test--custom-card
+    (&key title status variant focus accent background width margin-top)
+  "Test component verifying symbol registration in `etaf-doc-widget-components'."
+  :render
+  (progn
+    (ignore status variant focus accent background width margin-top)
+    (etaf-node 'text nil (list (format "SYM-CARD:%s" (or title ""))))))
+
+(ert-deftest etaf-doc-tests-mdx-widget-component-registry ()
+  "Global and per-context `:components' registries override and restore fallbacks."
+  (let ((etaf-doc-widget-components nil)
+        (buf (generate-new-buffer " *etaf-doc-mdx*")))
+    (unwind-protect
+        (progn
+          ;; 1. Global function renderer + per-ctx override precedence + nil fallback.
+          (should (eq 'card (etaf-doc-register-widget-component
+                             'card (lambda (props _kids _ctx)
+                                     (etaf-node 'text nil
+                                                (list (format "GLOBAL-CARD:%s"
+                                                              (plist-get props :title))))))))
+          (should (assq 'card etaf-doc-widget-components))
+          (etaf-doc-register-widget-component
+           'log (lambda (_props _kids _ctx) nil))
+          (etaf-doc-register-widget-component
+           'status-bar (lambda (props _kids _ctx)
+                         (etaf-node 'text nil
+                                    (list (format "GLOBAL-STATUS:%s"
+                                                  (plist-get props :mode))))))
+          (let ((global-ctx (etaf-doc-test--make-ctx))
+                (local-ctx (etaf-doc-test--make-ctx
+                            nil
+                            (list (cons 'card
+                                        (lambda (props _kids _ctx)
+                                          (etaf-node 'text nil
+                                                     (list (format "LOCAL-CARD:%s"
+                                                                   (plist-get props :title))))))
+                                  (cons 'edge-panel 'etaf-doc-test--custom-card)))))
+            (etaf-mount
+             buf
+             (etaf-view
+              (column :width '(ch 64) :item-gap '(lh 0)
+                (expr (etaf-doc-node-card-view global-ctx))
+                (expr (etaf-doc-node-card-view local-ctx))
+                (expr (etaf-doc-node-panel-view local-ctx))
+                (expr (etaf-doc-node-log-view global-ctx
+                                              '((:time "09:00" :level "INFO" :message "FallbackLog"))))
+                (expr (etaf-doc-node-statusbar-view global-ctx nil)))))
+            (let ((txt (with-current-buffer buf
+                         (buffer-substring-no-properties (point-min) (point-max)))))
+              (should (string-match-p "GLOBAL-CARD:Demo" txt))
+              (should (string-match-p "LOCAL-CARD:Demo" txt))
+              (should (string-match-p "SYM-CARD:Demo" txt))
+              (should (string-match-p "FallbackLog" txt))
+              (should (string-match-p "GLOBAL-STATUS:normal" txt))))
+          ;; 2. Unregistering with nil restores built-in headless renderer.
+          (etaf-doc-register-widget-component 'card nil)
+          (should-not (assq 'card etaf-doc-widget-components))
+          (let ((view (etaf-doc-node-card-view (etaf-doc-test--make-ctx))))
+            (should-not (string-match-p "GLOBAL-CARD" (format "%S" view)))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
+(ert-deftest etaf-doc-tests-theme-pulse-line-six-digit-hex ()
+  "B-12: `etaf-doc-theme-pulse-line' emits 6-digit `#rrggbb', never 12-digit hex."
+  (let ((buf (generate-new-buffer " *etaf-doc-pulse*"))
+        (captured-timers nil))
+    (unwind-protect
+        (with-current-buffer buf
+          (insert "line one\nline two\n")
+          (goto-char (point-min))
+          (let ((noninteractive nil))
+            (cl-letf (((symbol-function 'face-background)
+                       (lambda (face &rest _)
+                         (if (eq face 'highlight) "#336699" "#ffffff")))
+                      ((symbol-function 'run-with-timer)
+                       (lambda (_sec _rep fn &rest args)
+                         (let ((tm (cons fn args)))
+                           (push tm captured-timers)
+                           tm))))
+              (etaf-doc-theme-pulse-line buf)))
+          (let* ((ov (car (overlays-in (point-min) (point-max))))
+                 (face (and ov (overlay-get ov 'face)))
+                 (bg (plist-get face :background)))
+            (should ov)
+            (should (stringp bg))
+            (should (string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'" bg))
+            ;; Step the gradient callback and verify subsequent colors stay 6-digit hex.
+            (should captured-timers)
+            (funcall (caar captured-timers))
+            (let ((next-bg (plist-get (overlay-get ov 'face) :background)))
+              (should (stringp next-bg))
+              (should (string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'" next-bg)))))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
+(ert-deftest etaf-doc-tests-typeset-webp-vp8-and-fast-header-first ()
+  "P2: WebP `VP8 ' validates `#x9d #x01 #x2a' and header parser runs before `image-size'."
+  (let* ((dir (make-temp-file "etaf-doc-hdr-" t))
+         (png (expand-file-name "sample.png" dir))
+         (vp8-ok (expand-file-name "good.webp" dir))
+         (vp8-bad (expand-file-name "bad.webp" dir))
+         (decode-calls 0))
+    (unwind-protect
+        (progn
+          ;; Minimal 24-byte PNG header (width=320, height=200)
+          (let ((coding-system-for-write 'no-conversion))
+            (with-temp-file png
+              (set-buffer-multibyte nil)
+              (insert (unibyte-string
+                       #x89 ?P ?N ?G #x0d #x0a #x1a #x0a
+                       0 0 0 13 ?I ?H ?D ?R
+                       0 0 1 64 0 0 0 200)))
+            ;; Valid lossy WebP VP8 header with start code #x9d #x01 #x2a (w=640, h=480)
+            (with-temp-file vp8-ok
+              (set-buffer-multibyte nil)
+              (insert (unibyte-string
+                       ?R ?I ?F ?F 22 0 0 0 ?W ?E ?B ?P
+                       ?V ?P ?8 ?\s 10 0 0 0
+                       0 0 0
+                       #x9d #x01 #x2a
+                       #x80 #x02 #xe0 #x01)))
+            ;; Corrupt/non-keyframe WebP VP8 lacking #x9d #x01 #x2a start code
+            (with-temp-file vp8-bad
+              (set-buffer-multibyte nil)
+              (insert (unibyte-string
+                       ?R ?I ?F ?F 22 0 0 0 ?W ?E ?B ?P
+                       ?V ?P ?8 ?\s 10 0 0 0
+                       0 0 0
+                       #x00 #x00 #x00
+                       #x80 #x02 #xe0 #x01))))
+          (cl-letf (((symbol-function 'etaf-display-capabilities)
+                     (lambda (&rest _) '(:graphic t :cell-width 8 :cell-height 16)))
+                    ((symbol-function 'create-image)
+                     (lambda (&rest _)
+                       (cl-incf decode-calls)
+                       (error "create-image must not run when header parses")))
+                    ((symbol-function 'image-size)
+                     (lambda (&rest _)
+                       (cl-incf decode-calls)
+                       (error "image-size must not run when header parses"))))
+            (should (equal (etaf-doc-typeset-image-pixels png) '(320 . 200)))
+            (should (equal (etaf-doc-typeset-image-pixels vp8-ok) '(640 . 480)))
+            (should (= decode-calls 0))
+            ;; Invalid VP8 start code fails fast header parsing and falls back.
+            (should-not (etaf-doc-typeset-image-pixels vp8-bad))
+            (should (= decode-calls 1))))
+      (delete-directory dir t))))
+
+(ert-deftest etaf-doc-tests-typeset-drain-timer-and-native-cancel ()
+  "P2: Drain timer stops when idle and `etaf-doc-typeset-cancel' wires native cancel."
+  (let* ((before-timers (copy-sequence timer-list))
+         (orig-featurep (symbol-function 'featurep))
+         (submitted nil)
+         (cancelled nil)
+         (poll-queue nil)
+         (module-file-suffix ".so")
+         (dir (make-temp-file "etaf-doc-ts-cancel-" t)))
+    (cl-flet ((drain-timers ()
+                (cl-remove-if-not #'timer--repeat-delay
+                                  (cl-set-difference timer-list before-timers))))
+      (unwind-protect
+          (cl-letf (((symbol-function 'featurep)
+                     (lambda (feat &optional sub)
+                       (if (eq feat 'etaf-doc-typeset-native) t
+                         (funcall orig-featurep feat sub))))
+                    ((symbol-function 'etaf-doc--native-channel) #'ignore)
+                    ((symbol-function 'etaf-doc--native-submit)
+                     (lambda (id kind _src _opts _to)
+                       (when (equal kind "fail")
+                         (error "simulated submit failure"))
+                       (push id submitted)
+                       t))
+                    ((symbol-function 'etaf-doc--native-poll)
+                     (lambda () (pop poll-queue)))
+                    ((symbol-function 'etaf-doc--native-cancel)
+                     (lambda (id)
+                       (push id cancelled)
+                       (setq poll-queue
+                             (nconc poll-queue
+                                    (list (list id "{\"ok\":false,\"error\":{\"code\":\"cancelled\",\"message\":\"cancelled\"}}"))))
+                       nil)))
+            ;; 1. Failed submit must NOT start an idle drain timer.
+            (let ((err-seen nil))
+              (etaf-doc-typeset-request
+               "fail-k" 'fail "x" "{}" dir #'ignore
+               (lambda (msg _fatal) (setq err-seen msg)))
+              (should (stringp err-seen))
+              (should-not (drain-timers)))
+            ;; 2. Active in-flight job runs drain timer; cancelling invokes native cancel
+            ;;    and stops the drain timer immediately (zero idle polling).
+            (let ((id1 (etaf-doc-typeset-request "k1" 'math "x" "{}" dir #'ignore)))
+              (should (integerp id1))
+              (should (member id1 submitted))
+              (should (= 1 (length (drain-timers))))
+              (should (= 1 (etaf-doc-typeset-cancel id1)))
+              (should (member id1 cancelled))
+              (should-not (drain-timers)))
+            ;; 3. Stale `:live-p' job auto-cancels via `etaf-doc--native-cancel' and
+            ;;    clears the drain timer on the next drain cycle.
+            (let* ((alive t)
+                   (id2 (etaf-doc-typeset-request
+                         "k2" 'math "y" "{}" dir #'ignore nil (lambda () alive))))
+              (should (integerp id2))
+              (should (= 1 (length (drain-timers))))
+              (setq alive nil)
+              (let ((tm (car (drain-timers))))
+                (apply (timer--function tm) (timer--args tm)))
+              (should (member id2 cancelled))
+              (should-not (drain-timers)))
+            ;; 4. Normal completion drains queue and cancels drain timer immediately.
+            (let* ((done-path nil)
+                   (id3 (etaf-doc-typeset-request
+                         "k3" 'math "z" "{}" dir
+                         (lambda (p) (setq done-path p)))))
+              (should (integerp id3))
+              (should (= 1 (length (drain-timers))))
+              (setq poll-queue
+                    (nconc poll-queue
+                           (list (list id3 "{\"ok\":true,\"svg\":\"<svg viewBox='0 0 10 10'></svg>\"}"))))
+              (let ((tm (car (drain-timers))))
+                (apply (timer--function tm) (timer--args tm)))
+              (should-not (drain-timers))
+              (let ((deadline (+ (float-time) 1.0)))
+                (while (and (null done-path) (< (float-time) deadline))
+                  (sleep-for 0.01)))
+              (should (and done-path (file-exists-p done-path)))
+              (should-not (drain-timers))))
+        (etaf-doc-typeset-cancel 'all)
+        (dolist (tm (drain-timers))
+          (when (timerp tm) (cancel-timer tm)))
+        (delete-directory dir t)))))
 
 (provide 'etaf-doc-tests)
 ;;; etaf-doc-tests.el ends here

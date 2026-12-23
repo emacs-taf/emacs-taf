@@ -8,7 +8,8 @@
 (require 'json)
 (require 'etaf)
 (defvar etaf-gamekit-request-timeout)
-(declare-function etaf-gamekit--mount "etaf-gamekit-view" (session))
+(defvar etaf-gamekit--mount-function nil
+  "Mount callback registered by `etaf-gamekit-view' for `:display t' starts.")
 
 (cl-defstruct (etaf-gamekit--session (:constructor etaf-gamekit--make-session))
   process buffer stderr timer deadline reaper presentation validator game-info (input "") (next-id 0) pending
@@ -25,6 +26,10 @@
 (defun etaf-gamekit-buffer (session)
   "Return SESSION's application buffer."
   (etaf-gamekit--session-buffer session))
+
+(defun etaf-gamekit-game-info (session)
+  "Return detached name, title and backend metadata for running game SESSION."
+  (etaf-gamekit--copy (etaf-gamekit--session-game-info session)))
 
 (defun etaf-gamekit-last-error (session)
   "Return SESSION's latest rejection or transport error."
@@ -269,7 +274,13 @@ nil and lets its one host render the same session instead."
     (condition-case failure
         (progn
           (setf (etaf-gamekit--session-stderr session) (generate-new-buffer " *Game engine stderr*"))
-          (when display (etaf-gamekit--mount session))
+          (when display
+            (let ((mounter (if (functionp display)
+                               display
+                             etaf-gamekit--mount-function)))
+              (unless (functionp mounter)
+                (signal 'etaf-gamekit-error '("Game view mounter is not registered")))
+              (funcall mounter session)))
           (setf (etaf-gamekit--session-displayed session) (and display t))
           (setf (etaf-gamekit--session-process session)
                 (make-process

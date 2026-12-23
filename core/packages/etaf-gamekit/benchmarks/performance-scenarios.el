@@ -7,7 +7,6 @@
 
 ;;; Code:
 (require 'etaf-gamekit)
-(require 'etaf-ui)
 (declare-function taf-benchmark-register "performance-driver" (id &rest properties))
 (defconst etaf-gamekit-benchmark--directory
   (file-name-directory (or load-file-name buffer-file-name)))
@@ -28,7 +27,7 @@
              (status (etaf-computed (lambda () (etaf-gamekit-view session :status)) :test #'equal)))
   :view
   (column
-    (etaf-label :text (or (etaf-value status) "Starting"))
+    (text (expr (or (etaf-value status) "Starting")))
     (etaf-text-grid :columns 80 :rows 24
       :row-text (lambda (row) (or (nth row (etaf-value rows)) "")))))
 

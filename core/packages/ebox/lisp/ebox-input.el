@@ -37,10 +37,12 @@
 (defvar ebox--input-shadow-cache (make-hash-table :test #'eq :weakness 'key)
   "Last editing buffer of each text node, keeping point and undo history.")
 
-(defvar ebox-input-edit-commands
+(defcustom ebox-input-edit-commands
   '(newline open-line newline-and-indent electric-newline-and-maybe-indent
     completion-at-point indent-for-tab-command yank)
-  "Commands that edit the session text when bound in a session keymap.")
+  "Commands that edit the session text when bound in a session keymap."
+  :type '(repeat function)
+  :group 'ebox)
 
 (defconst ebox--input-passthrough-regexp
   (concat "\\`\\(?:mouse-\\|mwheel-\\|pixel-scroll-\\|scroll-\\|recenter\\|"

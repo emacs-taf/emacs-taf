@@ -19,8 +19,18 @@
 (require 'etaf-host-bridge)
 (require 'etaf-reconcile)
 
-(declare-function etaf--root-init "etaf-runtime" (seg))
-(declare-function etaf-runtime-require-mounted "etaf-runtime" (&optional runtime))
+;;;; Root binding
+
+(defun etaf--root-init (seg)
+  "Bind root SEG, whose source is a View or a zero-argument function."
+  (let ((ctx (etaf--seg-ctx seg))
+        (src (etaf--seg-src seg)))
+    (setf (etaf--seg-effect seg)
+          (etaf--effect ctx seg
+                        (lambda ()
+                          (let ((value (if (functionp src) (funcall src) src)))
+                            (etaf-untracked
+                              (etaf--patch-kids seg (etaf--flatten value) ctx))))))))
 
 ;;;; Host presentation and tree inspection
 
@@ -223,7 +233,7 @@ enabled `:on-press' handler."
            (props (etaf--host-props host)))
       (when (and (not (plist-get props :disabled))
                  (functionp (plist-get props :on-press)))
-        (etaf-dispatch-event runtime (etaf--host-ref host) 'press)
+        (funcall etaf--dispatch-event-function runtime (etaf--host-ref host) 'press)
         t))))
 
 ;;;###autoload
@@ -525,12 +535,6 @@ When KEY is non-nil, remove only KEY; otherwise remove all overlays."
 
 ;;;; Multi-owner Host presentations
 
-(defun etaf--pb-empty-p (bucket)
-  "Return non-nil when presentation BUCKET has no active entries."
-  (and (null (etaf--pb-decorations bucket))
-       (null (etaf--pb-companions bucket))
-       (null (etaf--pb-overrides bucket))))
-
 (defun etaf--pb-all-entries (bucket)
   "Return all active `etaf--pres' entries in BUCKET."
   (when bucket
@@ -549,33 +553,6 @@ When KEY is non-nil, remove only KEY; otherwise remove all overlays."
               (if latest-first
                   (> (etaf--pres-seq a) (etaf--pres-seq b))
                 (< (etaf--pres-seq a) (etaf--pres-seq b))))))))
-
-(defun etaf--pb-effective-text (host bucket)
-  "Return rendered display string for text HOST under presentation BUCKET."
-  (let* ((active-ov (and bucket (etaf--pb-active-override bucket)))
-         (base (or (and active-ov (etaf--pres-text-override active-ov))
-                   (etaf--host-text host)
-                   ""))
-         (decs (and bucket (etaf--pb-decorations bucket))))
-    (if (null decs)
-        base
-      (let ((copy (copy-sequence base))
-            (len (length base)))
-        (dolist (dec decs copy)
-          (when-let* ((wface (etaf--pres-face dec)))
-            (when (> len 0)
-              (add-face-text-property 0 len wface nil copy)))
-          (dolist (span (etaf--pres-spans dec))
-            (let* ((range (car span))
-                   (raw (cdr span))
-                   (face (if (and (consp raw) (keywordp (car raw))
-                                  (plist-member raw :face))
-                             (plist-get raw :face)
-                           raw))
-                   (beg (max 0 (min len (car range))))
-                   (end (max beg (min len (cdr range)))))
-              (when (and face (< beg end))
-                (add-face-text-property beg end face nil copy)))))))))
 
 (defun etaf--pres-validate-spans (spans)
   "Validate SPANS list for a `decorate' presentation spec."

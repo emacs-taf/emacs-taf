@@ -5,7 +5,7 @@ its rules, assets, presentation and launch command. GameKit provides game
 definitions, independent running instances, state publication, actions,
 lifecycle management and backend adapters.
 
-`etaf-gamekit` depends on `etaf` and `etaf-ui`. It contains no game application
+`etaf-gamekit` depends on `etaf`. It contains no game application
 and does not load any game application. Applications choose their own catalog
 components.
 

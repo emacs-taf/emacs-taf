@@ -4,7 +4,7 @@
 
 ;; Author: ETAF contributors
 ;; Version: 0.1.6
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (ebox "3.1.20") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (ebox "3.1.20"))
 ;; Keywords: multimedia, ui, tools
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -362,7 +362,7 @@
 ;; `etaf-media-viewer' and document viewers can hand off playback without
 ;; depending upward on an application package.
 ;;
-;; Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended on-open-player autoplay loop audio volume start-position)
+;; Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended on-open-player autoplay loop audio volume start-position controls)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller controls lifetime.
 ;; :kind — image/animation/video/audio; default image.
@@ -414,7 +414,7 @@
 ;; cards rendered by `etaf-media-card'.  Inner column width derives from its
 ;; horizontal padding automatically.
 ;;
-;; Component: etaf-media-card (&key src kind alt caption poster max-columns max-rows width height source-size duration exists playable autoplay loop muted playing handle compact bordered frame-padding on-press on-toggle-play on-open-viewer on-open-viewer-at on-open-external)
+;; Component: etaf-media-card (&key src kind alt caption poster max-columns max-rows width height source-size duration exists playable autoplay loop muted playing handle compact bordered frame-padding on-press on-toggle-play on-open-viewer on-open-viewer-at on-open-external controls)
 ;; Parameters:
 ;; :src — Local path, file:// URI, HTTP(S) URL or image descriptor.
 ;; :kind — auto (default), image, animation, video or audio.
@@ -519,7 +519,7 @@
 ;; Compute `(COLUMNS . ROWS)' tightly fitting ASPECT-OR-SIZE inside
 ;; STAGE-COLS by STAGE-ROWS for CELL-W by CELL-H pixel cells.
 ;;
-;; Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height)
+;; Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height controls)
 ;; Render a 4-tier responsive retained-HUD transport deck for Fullscreen and
 ;; Picture-in-Picture video views.
 ;;
@@ -554,7 +554,6 @@
 
 (require 'etaf)
 (require 'ebox)
-(require 'etaf-ui)
 (require 'etaf-media-source)
 (require 'etaf-media-mpv-gpu)
 (require 'etaf-media-probe)
@@ -569,6 +568,7 @@
 (require 'etaf-media-video)
 (require 'etaf-media-pip)
 (require 'etaf-media-fullscreen)
+(require 'etaf-media-controls)
 (require 'etaf-media-viewer-theme)
 (require 'etaf-media-viewer)
 (require 'etaf-media-browser)

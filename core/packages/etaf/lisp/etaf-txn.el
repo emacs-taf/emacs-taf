@@ -23,8 +23,34 @@
 (define-error 'etaf-runtime-error "ETAF runtime error")
 (define-error 'etaf-renderer-error "ETAF rendering error")
 
-(declare-function etaf-runtime-for-buffer "etaf-runtime" (buffer-or-name))
 (defvar cl--optimize-safety)
+
+(defvar etaf--drag-cancel-p nil
+  "Non-nil while Ebox delivers the terminal cancellation of an active drag.")
+
+(defvar etaf--sticky-refresh-function nil
+  "Function `(RUNTIME)' registered by `etaf-runtime' to refresh sticky Hosts.")
+
+(defvar etaf--dispatch-activation-function nil
+  "Function `(RUNTIME HOST-REF)' registered by `etaf-events' for activation.")
+
+(defvar etaf--dispatch-event-function nil
+  "Function `(RUNTIME HOST-REF KIND &optional PAYLOAD PAYLOAD-P)' for events.")
+
+(defvar etaf--keymap-prop-validate-function nil
+  "Function `(KEYMAP)' registered by `etaf-keys' to validate `:keymap' props.")
+
+(defvar etaf--keys-validate-function nil
+  "Function `(KEYS)' registered by `etaf-keys' to validate `:keys' props.")
+
+(defvar etaf--keys-install-function nil
+  "Function `(RUNTIME)' registered by `etaf-keys' to install keymap hooks.")
+
+(defvar etaf--keys-uninstall-function nil
+  "Function `(RUNTIME)' registered by `etaf-keys' to uninstall keymap hooks.")
+
+(defvar etaf--keys-sync-function nil
+  "Function `(RUNTIME &optional FORCE)' registered by `etaf-keys' to sync keys.")
 
 (defmacro etaf--defstruct (&rest args)
   "Define an internal record from ARGS whose compiled accessors skip type checks."
@@ -80,7 +106,8 @@
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))
   "Evaluation context of one Component instance: owner, Context and theme."
-  runtime owner root-p inner context (theme 'unset) render-frame lifecycle-frame)
+  runtime owner root-p inner context scope (theme 'unset)
+  render-frame lifecycle-frame)
 
 (etaf--defstruct (etaf--seg (:constructor etaf--seg-make) (:copier nil))
   "One retained View segment.
@@ -118,6 +145,39 @@ structural wrappers managed idempotently across all active owners."
   mounted-hooks updated-hooks unmounted-hooks input-effect defaults
   dead mounted-p updated-p (render-count 1) view txn)
 
+(defun etaf--pb-empty-p (bucket)
+  "Return non-nil when presentation BUCKET has no active entries."
+  (and (null (etaf--pb-decorations bucket))
+       (null (etaf--pb-companions bucket))
+       (null (etaf--pb-overrides bucket))))
+
+(defun etaf--pb-effective-text (host bucket)
+  "Return rendered display string for text HOST under presentation BUCKET."
+  (let* ((active-ov (and bucket (etaf--pb-active-override bucket)))
+         (base (or (and active-ov (etaf--pres-text-override active-ov))
+                   (etaf--host-text host)
+                   ""))
+         (decs (and bucket (etaf--pb-decorations bucket))))
+    (if (null decs)
+        base
+      (let ((copy (copy-sequence base))
+            (len (length base)))
+        (dolist (dec decs copy)
+          (when-let* ((wface (etaf--pres-face dec)))
+            (when (> len 0)
+              (add-face-text-property 0 len wface nil copy)))
+          (dolist (span (etaf--pres-spans dec))
+            (let* ((range (car span))
+                   (raw (cdr span))
+                   (face (if (and (consp raw) (keywordp (car raw))
+                                  (plist-member raw :face))
+                             (plist-get raw :face)
+                           raw))
+                   (beg (max 0 (min len (car range))))
+                   (end (max beg (min len (cdr range)))))
+              (when (and face (< beg end))
+                (add-face-text-property beg end face nil copy)))))))))
+
 ;;;; Dynamic state
 
 (defun etaf--ctx-frame (ctx phase)
@@ -133,6 +193,7 @@ structural wrappers managed idempotently across all active owners."
                      (etaf--instance-setup-p inst))))
         cached
       (let* ((spec (and inst (etaf--instance-spec inst)))
+             (setup-done (and inst (etaf--instance-setup-p inst)))
              (frame
               (etaf--frame-create
                :ictx ctx
@@ -140,12 +201,16 @@ structural wrappers managed idempotently across all active owners."
                :context (etaf--ictx-context ctx)
                :instance inst
                :props (and inst (etaf--instance-cells inst))
+               :slots (and inst (etaf--component-call-slots
+                                 (etaf--instance-call inst)))
                :slots-ref (and inst (etaf--instance-slots-ref inst))
                :state (and inst (etaf--instance-state inst))
                :setup-defined-p (and spec (etaf--component-spec-setup spec) t)
-               :setup-complete-p (and inst (etaf--instance-setup-p inst))
+               :setup-complete-p setup-done
                :parent-style-owners (and inst (etaf--instance-pctx inst))
-               :component-phase (and inst (if lifecycle-p 'setup 'render))
+               :component-phase (and inst (cond ((not lifecycle-p) 'render)
+                                                (setup-done 'lifecycle)
+                                                (t 'setup)))
                :render-phase-p (not lifecycle-p))))
         (if lifecycle-p
             (setf (etaf--ictx-lifecycle-frame ctx) frame)
@@ -153,16 +218,18 @@ structural wrappers managed idempotently across all active owners."
         frame))))
 
 (defun etaf--frame-set-runtime (runtime)
-  "Return an `etaf--frame' with RUNTIME bound and render phase disabled."
+  "Return a clean root `etaf--frame' for RUNTIME outside render phase."
   (let ((cur etaf--current-frame))
     (if (and cur
              (eq (etaf--frame-runtime cur) runtime)
+             (null (etaf--frame-ictx cur))
+             (null (etaf--frame-context cur))
+             (null (etaf--frame-instance cur))
+             (null (etaf--frame-props cur))
+             (null (etaf--frame-component-phase cur))
              (not (etaf--frame-render-phase-p cur)))
         cur
-      (let ((copy (if cur (etaf--frame-copy cur) (etaf--frame-create))))
-        (setf (etaf--frame-runtime copy) runtime
-              (etaf--frame-render-phase-p copy) nil)
-        copy))))
+      (etaf--frame-create :runtime runtime))))
 
 (defmacro etaf--with-runtime-frame (runtime &rest body)
   "Evaluate BODY with RUNTIME active in `etaf--current-frame' outside render."
@@ -248,6 +315,23 @@ cursor previously hidden by modality tracking."
 
 (defvar etaf--runtimes (make-hash-table :test #'eq :weakness 'key)
   "Mounted Runtime of each buffer.")
+
+;;;###autoload
+(defun etaf-runtime-for-buffer (buffer-or-name)
+  "Return the live Runtime mounted in BUFFER-OR-NAME, or nil."
+  (let* ((buffer (and buffer-or-name (get-buffer buffer-or-name)))
+         (runtime (and buffer (gethash buffer etaf--runtimes))))
+    (and runtime (etaf-runtime-mounted-p runtime) runtime)))
+
+;;;###autoload
+(defun etaf-runtime-require-mounted (&optional runtime)
+  "Return mounted RUNTIME, the active Runtime or the current buffer's Runtime.
+Signal `etaf-runtime-error' when none is mounted."
+  (let ((runtime (or runtime (etaf-current-runtime)
+                     (etaf-runtime-for-buffer (current-buffer)))))
+    (unless (and (etaf-runtime-p runtime) (etaf-runtime-mounted-p runtime))
+      (signal 'etaf-runtime-error (list "ETAF runtime is not mounted")))
+    runtime))
 
 (defvar etaf--mount-counter 0
   "Last allocated Runtime mount id.")

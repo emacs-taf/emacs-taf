@@ -32,16 +32,74 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-media-probe)
 (require 'etaf-media-artwork)
 (require 'etaf-media-audio)
 (require 'etaf-media-animation)
 (require 'etaf-media-video)
+(require 'etaf-media-controls)
 (require 'etaf-media-viewer-theme)
 (require 'etaf-media-viewer)
 (require 'etaf-media-browser)
 (require 'etaf-media-card-parts)
+
+(defun etaf-media-card--validate-props
+    (kind max-columns max-rows alt caption poster source-size width height
+          duration handle frame-padding on-press on-toggle-play
+          on-open-viewer on-open-viewer-at on-open-external)
+  "Validate public `etaf-media-card' properties."
+  (etaf-check-prop :kind kind (memq kind '(auto image animation video audio))
+                   "auto, image, animation, video or audio")
+  (etaf-check-prop :max-columns max-columns
+                   (and (integerp max-columns) (> max-columns 0))
+                   "a positive integer")
+  (etaf-check-prop :max-rows max-rows
+                   (and (integerp max-rows) (> max-rows 0))
+                   "a positive integer")
+  (etaf-check-prop :alt alt (or (null alt) (stringp alt)) "a string or nil")
+  (etaf-check-prop :caption caption (or (null caption) (stringp caption))
+                   "a string or nil")
+  (etaf-check-prop :poster poster (or (null poster) (stringp poster))
+                   "a string or nil")
+  (etaf-check-prop :source-size source-size
+                   (or (null source-size)
+                       (and (consp source-size)
+                            (numberp (car source-size))
+                            (numberp (cdr source-size))
+                            (> (car source-size) 0)
+                            (> (cdr source-size) 0)))
+                   "nil or (WIDTH . HEIGHT)")
+  (etaf-check-prop :width width
+                   (or (null width) (and (numberp width) (> width 0)))
+                   "nil or a positive number")
+  (etaf-check-prop :height height
+                   (or (null height) (and (numberp height) (> height 0)))
+                   "nil or a positive number")
+  (etaf-check-prop :duration duration
+                   (or (null duration) (and (numberp duration) (>= duration 0)))
+                   "nil or non-negative seconds")
+  (etaf-check-prop :handle handle
+                   (or (null handle) (symbolp handle))
+                   "nil or a symbol")
+  (etaf-check-prop :frame-padding frame-padding
+                   (or (null frame-padding)
+                       (and (integerp frame-padding) (>= frame-padding 0)))
+                   "nil or a non-negative integer")
+  (etaf-check-prop :on-press on-press
+                   (or (null on-press) (functionp on-press))
+                   "a function or nil")
+  (etaf-check-prop :on-toggle-play on-toggle-play
+                   (or (null on-toggle-play) (functionp on-toggle-play))
+                   "a function or nil")
+  (etaf-check-prop :on-open-viewer on-open-viewer
+                   (or (null on-open-viewer) (functionp on-open-viewer))
+                   "a function or nil")
+  (etaf-check-prop :on-open-viewer-at on-open-viewer-at
+                   (or (null on-open-viewer-at) (functionp on-open-viewer-at))
+                   "a function or nil")
+  (etaf-check-prop :on-open-external on-open-external
+                   (or (null on-open-external) (functionp on-open-external))
+                   "a function or nil"))
 
 ;;;; Public Component
 
@@ -54,7 +112,7 @@
           (autoplay :default) (loop :default) muted
           (playing :uncontrolled) handle compact (bordered t) frame-padding
           on-press on-toggle-play on-open-viewer on-open-viewer-at
-          on-open-external)
+          on-open-external controls)
   "Render a modern inline media player or frame with zero-lag hover controls.
 Supports `image', `animation' (GIF/WebP), `video' (local & remote HTTP(S)),
 `audio' and missing placeholders.
@@ -67,67 +125,24 @@ Mainstream 1A interaction:
 - `audio': inline card player backed by `etaf-media-audio' with scrubbing
   and mute."
   :validate
-  (progn
-    (etaf-check-prop :kind kind (memq kind '(auto image animation video audio))
-                     "auto, image, animation, video or audio")
-    (etaf-check-prop :max-columns max-columns
-                     (and (integerp max-columns) (> max-columns 0))
-                     "a positive integer")
-    (etaf-check-prop :max-rows max-rows
-                     (and (integerp max-rows) (> max-rows 0))
-                     "a positive integer")
-    (etaf-check-prop :alt alt (or (null alt) (stringp alt)) "a string or nil")
-    (etaf-check-prop :caption caption (or (null caption) (stringp caption))
-                     "a string or nil")
-    (etaf-check-prop :poster poster (or (null poster) (stringp poster))
-                     "a string or nil")
-    (etaf-check-prop :source-size source-size
-                     (or (null source-size)
-                         (and (consp source-size)
-                              (numberp (car source-size))
-                              (numberp (cdr source-size))
-                              (> (car source-size) 0)
-                              (> (cdr source-size) 0)))
-                     "nil or (WIDTH . HEIGHT)")
-    (etaf-check-prop :width width
-                     (or (null width) (and (numberp width) (> width 0)))
-                     "nil or a positive number")
-    (etaf-check-prop :height height
-                     (or (null height) (and (numberp height) (> height 0)))
-                     "nil or a positive number")
-    (etaf-check-prop :duration duration
-                     (or (null duration) (and (numberp duration) (>= duration 0)))
-                     "nil or non-negative seconds")
-    (etaf-check-prop :handle handle
-                     (or (null handle) (symbolp handle))
-                     "nil or a symbol")
-    (etaf-check-prop :frame-padding frame-padding
-                     (or (null frame-padding)
-                         (and (integerp frame-padding) (>= frame-padding 0)))
-                     "nil or a non-negative integer")
-    (etaf-check-prop :on-press on-press
-                     (or (null on-press) (functionp on-press))
-                     "a function or nil")
-    (etaf-check-prop :on-toggle-play on-toggle-play
-                     (or (null on-toggle-play) (functionp on-toggle-play))
-                     "a function or nil")
-    (etaf-check-prop :on-open-viewer on-open-viewer
-                     (or (null on-open-viewer) (functionp on-open-viewer))
-                     "a function or nil")
-    (etaf-check-prop :on-open-viewer-at on-open-viewer-at
-                     (or (null on-open-viewer-at) (functionp on-open-viewer-at))
-                     "a function or nil")
-    (etaf-check-prop :on-open-external on-open-external
-                     (or (null on-open-external) (functionp on-open-external))
-                     "a function or nil"))
+  (etaf-media-card--validate-props
+   kind max-columns max-rows alt caption poster source-size width height
+   duration handle frame-padding on-press on-toggle-play
+   on-open-viewer on-open-viewer-at on-open-external)
   :bindings
   ((buffer (if-let* ((rt (etaf-current-runtime)))
                (etaf-runtime-buffer rt)
              (current-buffer)))
    (hovered (etaf-ref nil :name "etaf-media-card-hovered"))
    (focused (etaf-ref nil :name "etaf-media-card-focused"))
-   (poster-rev (etaf-ref 0 :name "etaf-media-card-poster-rev"))
-   (probe-rev (etaf-ref 0 :name "etaf-media-card-probe-rev"))
+   (src-prop (etaf-prop 'src))
+   (kind-prop (etaf-prop 'kind))
+   (exists-prop (etaf-prop 'exists))
+   (playable-prop (etaf-prop 'playable))
+   (source-size-prop (etaf-prop 'source-size))
+   (poster-prop (etaf-prop 'poster))
+   (probe-ref (etaf-ref nil :name "etaf-media-card-probe"))
+   (poster-path-ref (etaf-ref nil :name "etaf-media-card-poster-path"))
    (local-playing
     (etaf-ref
      (cond
@@ -274,6 +289,16 @@ Mainstream 1A interaction:
                     (funcall stop-timer))))))))
     (setcar stop-timer-box stop-timer)
     (setcar ensure-timer-box ensure-timer)
+    (etaf-watch
+     (lambda ()
+       (list (etaf-value src-prop) (etaf-value kind-prop)
+             (etaf-value exists-prop) (etaf-value playable-prop)
+             (etaf-value source-size-prop) (etaf-value poster-prop)))
+     (lambda (cur _old)
+       (etaf-media-card--sync-probe
+        (nth 0 cur) (nth 1 cur) (nth 2 cur) (nth 3 cur) (nth 4 cur) (nth 5 cur)
+        probe-ref poster-path-ref mounted-box buffer))
+     :immediate t :flush 'pre :test #'equal)
     (etaf-on-mounted sync-lifecycle)
     (etaf-on-updated sync-lifecycle)
     (etaf-on-unmounted
@@ -284,19 +309,8 @@ Mainstream 1A interaction:
          (setcar audio-player-box nil)
          (when plr (etaf-media-audio--destroy plr))))))
   :render
-  (let* ((_ (etaf-value probe-rev))
-         (own-handle (or handle default-handle))
-         (probe (if (and (memq kind '(image animation video audio))
-                         (not (eq exists :auto))
-                         (not (eq playable :auto))
-                         (or source-size (memq kind '(audio))))
-                    nil
-                  (when (stringp src)
-                    (etaf-media--probe-async
-                     src (unless (eq kind 'auto) kind)
-                     (lambda (_full)
-                       (when (and (car mounted-box) (buffer-live-p buffer))
-                         (etaf-update-value probe-rev #'1+)))))))
+  (let* ((own-handle (or handle default-handle))
+         (probe (etaf-value probe-ref))
          (eff-kind (cond
                     ((memq kind '(image animation video audio)) kind)
                     (probe (plist-get probe :kind))
@@ -602,7 +616,8 @@ Mainstream 1A interaction:
                               :is-compact is-compact
                               :caption display-caption
                               :dim-label dim-label
-                              :open-viewer open-viewer)
+                              :open-viewer open-viewer
+                              :controls controls)
                         nil)))))))
 
      ;; 2. Animated image (GIF / animated WebP).
@@ -656,7 +671,8 @@ Mainstream 1A interaction:
                            :is-playing is-playing
                            :anim-comp anim-comp
                            :toggle-play toggle-play
-                           :open-viewer open-viewer)
+                           :open-viewer open-viewer
+                           :controls controls)
                      nil)))))
 
      ;; 3. Video (local file or remote HTTP(S) stream).
@@ -725,7 +741,8 @@ Mainstream 1A interaction:
                                     :seek-to-pct video-seek-to-pct
                                     :toggle-mute video-toggle-mute
                                     :cycle-speed video-cycle-speed
-                                    :open-viewer open-viewer-with-pos)
+                                    :open-viewer open-viewer-with-pos
+                                    :controls controls)
                               nil)))))
             (etaf-node
              'column
@@ -739,15 +756,7 @@ Mainstream 1A interaction:
 
          ;; 3b. Resting video poster (custom poster, async first-frame JPEG, or cinema card).
          (t
-          (let* ((_ (etaf-value poster-rev))
-                 (resolved-poster
-                  (or poster-path
-                      (and eff-exists local-path
-                           (etaf-media-probe--video-poster
-                            local-path
-                            (lambda (_out)
-                              (when (and (car mounted-box) (buffer-live-p buffer))
-                                (etaf-update-value poster-rev #'1+)))))))
+          (let* ((resolved-poster (or poster-path (etaf-value poster-path-ref)))
                  (svg-poster (and can-inline
                                   (etaf-media-card--poster-svg
                                    resolved-poster cols rows eff-duration remote)))
@@ -790,7 +799,8 @@ Mainstream 1A interaction:
                                :can-inline can-inline
                                :toggle-play toggle-play
                                :open-viewer open-viewer-with-pos
-                               :open-external open-external)
+                               :open-external open-external
+                               :controls controls)
                          nil))))))))
 
      ;; 4. Audio (compact square-bordered inline card player with isolated reactive leaf).
@@ -826,13 +836,14 @@ Mainstream 1A interaction:
                            :audio-seek-pct audio-seek-pct
                            :audio-toggle-mute audio-toggle-mute
                            :open-viewer open-viewer-with-pos
-                           :open-external open-external)
+                           :open-external open-external
+                           :controls controls)
                      nil)))))
 
      ;; 5. Missing local file or uncached remote media placeholder.
      (t
       (etaf-media-card--missing-view
-       src eff-kind label max-columns card-metrics open-external)))))
+       src eff-kind label max-columns card-metrics open-external controls)))))
 
 (provide 'etaf-media-card)
 ;;; etaf-media-card.el ends here

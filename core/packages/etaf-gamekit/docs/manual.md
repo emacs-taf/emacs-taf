@@ -7,25 +7,26 @@ assets in its own repository. The framework does not need to know the
 application's name or add a launcher for it.
 
 Add the GameKit and ETAF repository roots to `load-path`, or install them as
-packages. Add etaf-ui when the game uses catalog components. A minimal game
-entry `my-poker.el` can contain:
+packages. Add a component catalog only if the game wants catalog widgets. A
+minimal game entry `my-poker.el` can contain:
 
 ```elisp
 ;;; -*- lexical-binding: t; -*-
 (require 'etaf-gamekit)
-(require 'etaf-ui)
 
 (defun my-poker-view (instance)
   (etaf-view
-   (etaf-panel :title "My Poker"
-     (etaf-label :text (or (etaf-gamekit-view instance :information_state)
-                          "Starting game…"))
-     (etaf-button :for (action (etaf-gamekit-view instance :legal_actions))
+   (column :role 'region :aria-label "My Poker"
+     (text (expr (or (etaf-gamekit-view instance :information_state)
+                     "Starting game…")))
+     (box :for (action (etaf-gamekit-view instance :legal_actions))
        :key (plist-get action :id)
-       :label (plist-get action :label)
+       :role 'button :tab-index 0
+       :aria-label (plist-get action :label)
        :on-press (lambda ()
                    (etaf-gamekit-action instance "act"
-                                        (list :action (plist-get action :id))))))))
+                                        (list :action (plist-get action :id))))
+       (text (expr (plist-get action :label)))))))
 
 (etaf-gamekit-define-game my-poker-game
   :title "My Poker" :backend 'openspiel
@@ -157,7 +158,7 @@ failed/closed instance is a failure, not a reason to keep waiting or retry it.
 GameKit does not prescribe boards, stories or widget trees. Observations may
 contain entities, cards, inventories, timelines and asset IDs. Resolve asset
 IDs through the game's own content manifest. Compose ETAF image/video and
-etaf-ui media components as needed. Binary assets do not belong in state
+`etaf-media` components as needed. Binary assets do not belong in state
 messages; a rendered canvas is published out of band and described by a small
 frame object, as the next section explains.
 

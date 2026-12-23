@@ -13,9 +13,9 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 (require 'etaf-media-probe)
 (require 'etaf-media-artwork)
+(require 'etaf-media-controls)
 (require 'etaf-media-viewer-theme)
 
 (defcustom etaf-media-card-frame-padding 2
@@ -161,8 +161,60 @@ Inner card column width is derived automatically from its horizontal padding."
                token)))
     (if (and (stringp val) (string-prefix-p "#" val)) val fallback)))
 
-(defun etaf-media-card--icon-btn (icon help on-press &optional color hover-bg width)
-  "Render one compact single-row SVG icon control button."
+(defun etaf-media-card--sync-probe
+    (src kind exists playable source-size poster
+         probe-ref poster-path-ref mounted-box buffer)
+  "Probe media metadata and trigger async video poster extraction outside render."
+  (let* ((skip-probe
+          (and (memq kind '(image animation video audio))
+               (not (eq exists :auto))
+               (not (eq playable :auto))
+               (or source-size (memq kind '(audio)))))
+         (res (if (or skip-probe (not (stringp src)))
+                  nil
+                (etaf-media--probe-async
+                 src (unless (eq kind 'auto) kind)
+                 (lambda (full)
+                   (when (and (car mounted-box) (buffer-live-p buffer))
+                     (etaf-set-value probe-ref full)))))))
+    (unless (equal res (etaf-value probe-ref))
+      (etaf-set-value probe-ref res))
+    (let* ((eff-kind
+            (cond
+             ((memq kind '(image animation video audio)) kind)
+             (res (plist-get res :kind))
+             (t (let ((ext (etaf-media--source-extension src)))
+                  (cond
+                   ((member ext etaf-media-video-extensions) 'video)
+                   ((member ext etaf-media-audio-extensions) 'audio)
+                   (t 'image))))))
+           (remote (if res (plist-get res :remote)
+                     (etaf-media--remote-url-p src)))
+           (local-path (unless remote (etaf-media--local-path src)))
+           (eff-exists
+            (cond
+             ((not (eq exists :auto)) (and exists t))
+             ((consp src) t)
+             (res (and (plist-get res :exists) t))
+             (t (and local-path (file-readable-p local-path)
+                     (not (file-directory-p local-path))))))
+           (explicit-poster
+            (and (stringp poster) (not (string-empty-p poster))
+                 (let ((lp (etaf-media--local-path poster)))
+                   (and lp (file-readable-p lp) lp))))
+           (p-path
+            (or explicit-poster
+                (when (and (eq eff-kind 'video) eff-exists local-path)
+                  (etaf-media-probe--video-poster
+                   local-path
+                   (lambda (out)
+                     (when (and (car mounted-box) (buffer-live-p buffer))
+                       (etaf-set-value poster-path-ref out))))))))
+      (unless (equal p-path (etaf-value poster-path-ref))
+        (etaf-set-value poster-path-ref p-path)))))
+
+(defun etaf-media-card--icon-btn (icon help on-press &optional color hover-bg width controls)
+  "Render one compact single-row icon control button."
   (let* ((w (or width 3))
          (fg (or color (etaf-media--style-token :ui-muted-fg)))
          (icon-fg (etaf-media-card--resolve-hex fg "#9CA3AF"))
@@ -174,12 +226,12 @@ Inner card column width is derived automatically from its horizontal padding."
            :color fg :hover-style (list :background-color hbg)
            :role 'button :tab-index 0 :pointer 'hand
            :aria-label help :help-echo help :on-press on-press)
-     (list (etaf-node 'etaf-ui-icon
+     (list (etaf-node 'etaf-media--icon
                       (list :name icon :set 'svg :size 0.88 :min-width w
-                            :color icon-fg)
+                            :color icon-fg :controls controls)
                       nil)))))
 
-(defun etaf-media-card--dock-btn (icon help on-press &optional width)
+(defun etaf-media-card--dock-btn (icon help on-press &optional width controls)
   "Render one dark-dock icon control with subtle hover highlight."
   (let ((w (or width 3))
         (fg (etaf-media-card--dock-color :control))
@@ -191,9 +243,9 @@ Inner card column width is derived automatically from its horizontal padding."
            :color fg :hover-style (list :background-color hbg)
            :role 'button :tab-index 0 :pointer 'hand
            :aria-label help :help-echo help :on-press on-press)
-     (list (etaf-node 'etaf-ui-icon
+     (list (etaf-node 'etaf-media--icon
                       (list :name icon :set 'svg :size 0.88 :min-width w
-                            :color fg)
+                            :color fg :controls controls)
                       nil)))))
 
 (defun etaf-media-card--dock-text-btn (label help on-press &optional width)
@@ -320,7 +372,8 @@ Inner card column width is derived automatically from its horizontal padding."
            (if (etaf-media--remote-url-p src) src (file-name-nondirectory src)))
       "媒体"))
 
-(defun etaf-media-card--missing-view (src eff-kind label max-columns card-metrics open-external)
+(defun etaf-media-card--missing-view
+    (src eff-kind label max-columns card-metrics open-external &optional controls)
   "Render missing or uncached placeholder card node."
   (let* ((muted-fg (etaf-media--style-token :ui-muted-fg))
          (short-src (when (stringp src)
@@ -337,13 +390,14 @@ Inner card column width is derived automatically from its horizontal padding."
                  :align-items 'center :column-gap '(ch 1))
            (delq nil
                  (list
-                  (etaf-node 'etaf-ui-icon
+                  (etaf-node 'etaf-media--icon
                              (list :name (pcase eff-kind
                                            ('video 'video)
                                            ('audio 'music)
                                            (_ 'image))
                                    :set 'svg :size 0.85 :min-width 2
-                                   :color (etaf-media-card--resolve-hex muted-fg "#9CA3AF"))
+                                   :color (etaf-media-card--resolve-hex muted-fg "#9CA3AF")
+                                   :controls controls)
                              nil)
                   (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)
                                         :min-width '(ch 0) :height '(lh 1)
@@ -367,7 +421,7 @@ Inner card column width is derived automatically from its horizontal padding."
 ;;;; Isolated hover/control leaf Components
 
 (etaf-define-component etaf-media-card--image-footer
-    (&key hovered-ref focused-ref width is-compact caption dim-label open-viewer)
+    (&key hovered-ref focused-ref width is-compact caption dim-label open-viewer controls)
   "Isolated 1-row image caption bar that reveals dimensions and expand on hover."
   :render
   (let* ((show (or (and hovered-ref (etaf-value hovered-ref))
@@ -392,11 +446,12 @@ Inner card column width is derived automatically from its horizontal padding."
                          (list (etaf-node 'text (list :color muted-fg)
                                           (list dim-label)))))
             (when (and show open-viewer)
-              (etaf-media-card--icon-btn 'expand "放大查看 (RET)" open-viewer)))))))
+              (etaf-media-card--icon-btn
+               'expand "放大查看 (RET)" open-viewer nil nil nil controls)))))))
 
 (etaf-define-component etaf-media-card--anim-footer
     (&key hovered-ref focused-ref playing-ref width caption is-playing anim-comp
-          toggle-play open-viewer)
+          toggle-play open-viewer controls)
   "Isolated 1-row GIF footer revealing play/pause and expand icons on hover."
   :render
   (let* ((cur-playing (if playing-ref (and (etaf-value playing-ref) t)
@@ -438,13 +493,14 @@ Inner card column width is derived automatically from its horizontal padding."
               (etaf-media-card--icon-btn
                (if cur-playing 'pause 'play)
                (if cur-playing "暂停动图 (SPC)" "播放动图 (SPC)")
-               toggle-play))
+               toggle-play nil nil nil controls))
             (when (and show open-viewer)
-              (etaf-media-card--icon-btn 'expand "放大查看 (RET)" open-viewer)))))))
+              (etaf-media-card--icon-btn
+               'expand "放大查看 (RET)" open-viewer nil nil nil controls)))))))
 
 (etaf-define-component etaf-media-card--video-idle-footer
     (&key hovered-ref focused-ref width caption can-inline
-          toggle-play open-viewer open-external)
+          toggle-play open-viewer open-external controls)
   "Isolated 1-row resting video caption bar (no duplicate play or duration)."
   :render
   (let* ((show (or (and hovered-ref (etaf-value hovered-ref))
@@ -465,17 +521,19 @@ Inner card column width is derived automatically from its horizontal padding."
                        (list (etaf-node 'text (list :color muted-fg)
                                         (list (or caption "")))))
             (when (and show can-inline toggle-play)
-              (etaf-media-card--icon-btn 'play "页内播放 (SPC)" toggle-play))
+              (etaf-media-card--icon-btn
+               'play "页内播放 (SPC)" toggle-play nil nil nil controls))
             (when (and show can-inline open-viewer)
-              (etaf-media-card--icon-btn 'expand "弹窗放大播放 (RET / f)" open-viewer))
+              (etaf-media-card--icon-btn
+               'expand "弹窗放大播放 (RET / f)" open-viewer nil nil nil controls))
             (when (and show (not can-inline) open-external)
               (etaf-media-card--icon-btn
-               'external-link "外部播放器打开 (RET)" open-external)))))))
+               'external-link "外部播放器打开 (RET)" open-external nil nil nil controls)))))))
 
 (etaf-define-component etaf-media-card--video-dock
     (&key hovered-ref focused-ref paused-ref buffering-ref audio-ref speed-ref
           progress-ref clock-ref width
-          toggle-play seek-to-pct toggle-mute cycle-speed open-viewer)
+          toggle-play seek-to-pct toggle-mute cycle-speed open-viewer controls)
   "Isolated 1-row dark cinema control dock for an inline playing video."
   :render
   (let* ((is-paused (and paused-ref (etaf-value paused-ref) t))
@@ -500,15 +558,16 @@ Inner card column width is derived automatically from its horizontal padding."
                 (etaf-media-card--dock-btn
                  (if is-paused 'play 'pause)
                  (if is-paused "继续播放 (SPC)" "暂停 (SPC)")
-                 toggle-play 3)
+                 toggle-play 3 controls)
                 (etaf-node
                  'flex
                  (list :flex-grow 1 :flex-basis '(ch 0)
                        :min-width '(ch 6) :height '(lh 1))
-                 (list (etaf-node 'etaf-range
+                 (list (etaf-node 'etaf-media--scrubber
                                   (list :min 0 :max 100 :bar-height 32
                                         :value progress-ref :color accent-tok
                                         :track-color dock-track :label "视频进度"
+                                        :controls controls
                                         :on-commit seek-to-pct)
                                   nil)))
                 (etaf-node 'box
@@ -517,27 +576,29 @@ Inner card column width is derived automatically from its horizontal padding."
                            (list (etaf-view (text (expr (etaf-value clock-ref))))))
                 (etaf-media-card--dock-btn
                  (if (and audio-ref (etaf-value audio-ref)) 'volume 'volume-mute)
-                 "静音/声音 (m)" toggle-mute 3)
+                 "静音/声音 (m)" toggle-mute 3 controls)
                 (etaf-media-card--dock-text-btn
                  (format "%gx" (if speed-ref (etaf-value speed-ref) 1))
                  "切换倍速" cycle-speed 5)
                 (when open-viewer
                   (etaf-media-card--dock-btn
-                   'expand "弹窗放大播放 (RET / f)" open-viewer 3)))))
+                   'expand "弹窗放大播放 (RET / f)" open-viewer 3 controls)))))
       (etaf-node
        'flex
        (list :width width :height '(lh 1) :background-color dock-bg
              :padding '((lh 0) (ch 1)) :align-items 'center)
-       (list (etaf-node 'etaf-range
+       (list (etaf-node 'etaf-media--scrubber
                         (list :min 0 :max 100 :bar-height 18
                               :value progress-ref :color accent-tok
-                              :track-color dock-track :disabled t :label "视频进度")
+                              :track-color dock-track :disabled t
+                              :controls controls :label "视频进度")
                         nil))))))
 
 (etaf-define-component etaf-media-card--audio-player
     (&key hovered-ref focused-ref playing-ref audio-on-ref progress-ref clock-ref
           inner-cols padding label eff-playable audio-keys
-          audio-toggle audio-seek-pct audio-toggle-mute open-viewer open-external)
+          audio-toggle audio-seek-pct audio-toggle-mute open-viewer open-external
+          controls)
   "Compact square-bordered inline audio card with live playback controls."
   :render
   (let* ((show (or (and hovered-ref (etaf-value hovered-ref))
@@ -556,9 +617,9 @@ Inner card column width is derived automatically from its horizontal padding."
                  :align-items 'center :column-gap '(ch 1))
            (delq nil
                  (list
-                  (etaf-node 'etaf-ui-icon
+                  (etaf-node 'etaf-media--icon
                              (list :name 'music :set 'svg :size 0.9 :min-width 2
-                                   :color accent-hex)
+                                   :color accent-hex :controls controls)
                              nil)
                   (etaf-node 'box
                              (list :flex-grow 1 :flex-basis '(ch 0)
@@ -572,7 +633,7 @@ Inner card column width is derived automatically from its horizontal padding."
                              (list (etaf-view (text (expr (etaf-value clock-ref))))))
                   (when (and show open-viewer)
                     (etaf-media-card--icon-btn
-                     'expand "弹窗打开播放器 (RET)" open-viewer))))))
+                     'expand "弹窗打开播放器 (RET)" open-viewer nil nil nil controls))))))
          (row2
           (etaf-node
            'flex
@@ -584,22 +645,23 @@ Inner card column width is derived automatically from its horizontal padding."
                    (if a-playing 'pause 'play)
                    (if a-playing "暂停音频 (SPC)" "播放音频 (SPC)")
                    (if eff-playable audio-toggle (or open-viewer open-external))
-                   accent-tok)
+                   accent-tok nil nil controls)
                   (etaf-node
                    'flex
                    (list :flex-grow 1 :flex-basis '(ch 0)
                          :min-width '(ch 8) :height '(lh 1))
-                   (list (etaf-node 'etaf-range
+                   (list (etaf-node 'etaf-media--scrubber
                                     (list :min 0 :max 100 :bar-height 32
                                           :value progress-ref :color accent-tok
                                           :track-color (etaf-media--style-token :ui-border)
-                                          :disabled (not eff-playable) :label "音频进度"
+                                          :disabled (not eff-playable)
+                                          :controls controls :label "音频进度"
                                           :on-commit audio-seek-pct)
                                     nil)))
                   (when eff-playable
                     (etaf-media-card--icon-btn
                      (if a-on 'volume 'volume-mute)
-                     "静音/声音 (m)" audio-toggle-mute))))))
+                     "静音/声音 (m)" audio-toggle-mute nil nil nil controls))))))
          (body (etaf-node 'column (list :width (list 'ch cols) :item-gap '(lh 0))
                           (list row1 row2))))
     (etaf-media-card--wrap-frame

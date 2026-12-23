@@ -85,19 +85,18 @@ window) and `posframe' (floating child frame via `etaf-posframe')."
     (or (etaf-devtools--valid-color val) fallback)))
 
 (defun etaf-devtools--luminance (hex)
-  "Return perceived luminance (0..1) of HEX."
-  (pcase-let ((`(,r ,g ,b) (or (color-name-to-rgb hex) '(0.5 0.5 0.5))))
-    (+ (* 0.2126 r) (* 0.7152 g) (* 0.0722 b))))
+  "Return WCAG relative luminance (0..1) of HEX via `etaf-color-luminance'."
+  (or (etaf-color-luminance hex) 0.5))
 
 (defun etaf-devtools--dark-bg-p (hex)
   "Return non-nil when background colour HEX is dark."
-  (< (etaf-devtools--luminance hex) 0.45))
+  (< (etaf-devtools--luminance hex) 0.18))
 
 (defun etaf-devtools--calm-accent (bg raw dark-p)
   "Return calm, legible accent derived from RAW against BG."
   (let* ((base (or (etaf-devtools--valid-color raw)
                    (if dark-p "#4dd0e1" "#005e8b")))
-         (calmed (if (and dark-p (> (etaf-devtools--luminance base) 0.72))
+         (calmed (if (and dark-p (> (etaf-devtools--luminance base) 0.50))
                      (etaf-color-mix bg base 0.72)
                    base)))
     (etaf-color-legible calmed bg 3.5)))

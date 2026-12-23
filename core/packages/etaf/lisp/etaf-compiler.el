@@ -207,7 +207,7 @@ All keyword attributes must precede the first non-keyword child."
         :hole (etaf-compiler--add-hole lambda-form)
         :static-p nil))
 
-(defun etaf-compiler--compile-branch-chain (first rest path slot-mode)
+(defun etaf-compiler--compile-branch-chain (first rest path _slot-mode)
   "Compile `:if' FIRST and adjacent `:else-if'/`:else' arms from REST.
 Return `(BLOCK . REMAINING)'."
   (let ((arms nil)
@@ -222,7 +222,7 @@ Return `(BLOCK . REMAINING)'."
              (push (list kind condition
                          (etaf-compiler-expand-view
                           (etaf-compiler--view-without-directives form)
-                          slot-mode))
+                          :projection))
                    arms))))
       (let ((directives (etaf-compiler--view-directive-properties
                          (nth 1 (etaf-compiler--view-form-parts first)))))
@@ -270,8 +270,8 @@ Return `(BLOCK . REMAINING)'."
         path)
        remaining))))
 
-(defun etaf-compiler--compile-for (form path slot-mode)
-  "Compile one keyed `:for' View FORM at PATH under SLOT-MODE."
+(defun etaf-compiler--compile-for (form path _slot-mode)
+  "Compile one keyed `:for' View FORM at PATH."
   (pcase-let* ((`(,_tag ,props ,_children) (etaf-compiler--view-form-parts form))
                (directives (etaf-compiler--validate-directive-set
                             (etaf-compiler--view-directive-properties props)))
@@ -297,7 +297,7 @@ Return `(BLOCK . REMAINING)'."
            (items-sym (make-symbol "items"))
            (body-code (etaf-compiler-expand-view
                        (etaf-compiler--view-without-directives form)
-                       slot-mode)))
+                       :projection)))
       (etaf-compiler--program-block
        'keyed-list
        `(lambda (,tok)
@@ -318,13 +318,13 @@ Return `(BLOCK . REMAINING)'."
                ,body-code))))
        path))))
 
-(defun etaf-compiler--compile-when (head items path slot-mode)
+(defun etaf-compiler--compile-when (head items path _slot-mode)
   "Compile declarative `(when COND BODY...)' or `(unless ...)' at PATH."
   (unless (>= (length items) 2)
     (etaf--syntax-error "%S requires a condition and at least one View body" head))
   (let* ((condition (car items))
          (test (if (eq head 'unless) `(not ,condition) condition))
-         (body-code (etaf-compiler--expand-body (cdr items) slot-mode))
+         (body-code (etaf-compiler--expand-body (cdr items) :projection))
          (tok (make-symbol "token"))
          (arm-var (make-symbol "arm")))
     (etaf-compiler--program-block
@@ -338,7 +338,7 @@ Return `(BLOCK . REMAINING)'."
          :thunk nil))
      path)))
 
-(defun etaf-compiler--compile-cond (clauses path slot-mode)
+(defun etaf-compiler--compile-cond (clauses path _slot-mode)
   "Compile declarative `(cond (TEST BODY...) ...)' at PATH."
   (unless (proper-list-p clauses)
     (etaf--syntax-error "cond requires a list of (TEST BODY...) clauses"))
@@ -349,7 +349,7 @@ Return `(BLOCK . REMAINING)'."
       (unless (and (proper-list-p clause) (>= (length clause) 2))
         (etaf--syntax-error "cond clause must be (TEST BODY...): %S" clause))
       (push `(,(car clause) ,index) snapshot-clauses)
-      (push `(,index ,(etaf-compiler--expand-body (cdr clause) slot-mode))
+      (push `(,index ,(etaf-compiler--expand-body (cdr clause) :projection))
             compiled-arms)
       (cl-incf index))
     (let ((tok (make-symbol "token"))
@@ -365,14 +365,14 @@ Return `(BLOCK . REMAINING)'."
            :thunk nil))
        path))))
 
-(defun etaf-compiler--compile-let (head items path slot-mode)
+(defun etaf-compiler--compile-let (head items path _slot-mode)
   "Compile declarative `(let (BINDINGS...) BODY...)' or `let*' at PATH."
   (unless (>= (length items) 2)
     (etaf--syntax-error "%S requires bindings and at least one View body" head))
   (let ((bindings (car items))
         (body (cdr items)))
     (etaf-compiler--validate-let-bindings head bindings)
-    (let ((body-code (etaf-compiler--expand-body body slot-mode)))
+    (let ((body-code (etaf-compiler--expand-body body :projection)))
       (etaf-compiler--program-block
        'expr `(lambda () (,head ,bindings ,body-code)) path))))
 
@@ -388,16 +388,18 @@ Return `(BLOCK . REMAINING)'."
     (unless (or (null props)
                 (and (= (length props) 2) (eq (car props) :name)))
       (etaf--syntax-error "Slot accepts only the optional :name attribute"))
-    (when (and (eq slot-mode :input) (not name-supplied-p))
-      (etaf--syntax-error
-       "A named slot input requires :name; ordinary children fill default"))
-    (let* ((compiled (etaf-compiler--compile-children children path slot-mode))
+    (let* ((effective-mode (if (and (eq slot-mode :input)
+                                    name-supplied-p
+                                    children)
+                               :input
+                             :projection))
+           (compiled (etaf-compiler--compile-children children path :projection))
            (all-static (cl-every (lambda (b) (plist-get b :static-p)) compiled)))
-      (list :kind 'slot :name name :slot-mode slot-mode :path path
+      (list :kind 'slot :name name :slot-mode effective-mode :path path
             :children compiled :static-p all-static))))
 
-(defun etaf-compiler--compile-node (form path slot-mode)
-  "Compile Host or Component node FORM at PATH under SLOT-MODE."
+(defun etaf-compiler--compile-node (form path _slot-mode)
+  "Compile Host or Component node FORM at PATH."
   (let* ((parts (etaf-compiler--parse-attributes-and-children (cdr form)))
          (props (car parts))
          (raw-children (cdr parts))
@@ -415,7 +417,7 @@ Return `(BLOCK . REMAINING)'."
             raw-children))
          (host-view-p (eq (gethash (car form) etaf--view-registry)
                           etaf--host-marker))
-         (child-slot-mode (if host-view-p slot-mode :input))
+         (child-slot-mode (if host-view-p :projection :input))
          (compiled-props nil)
          (all-static t))
     (while props

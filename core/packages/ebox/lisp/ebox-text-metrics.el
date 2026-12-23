@@ -12,6 +12,10 @@
 
 (require 'cl-lib)
 
+(defgroup ebox nil
+  "Pixel-perfect box model renderer."
+  :group 'applications)
+
 ;;;; CJK, Kinsoku, and Grapheme Clustering
 
 (defsubst ebox--tm-cjk-char-p (char)

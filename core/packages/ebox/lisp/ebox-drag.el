@@ -65,11 +65,15 @@
 (defvar ebox--drag-active nil
   "Non-nil inside the primary-button tracking loop.")
 
-(defvar ebox-drag-edge-band 1
-  "Lines and columns from a window edge where a drag reports edge intent.")
+(defcustom ebox-drag-edge-band 1
+  "Lines and columns from a window edge where a drag reports edge intent."
+  :type 'number
+  :group 'ebox)
 
-(defvar ebox-drag-edge-interval 0.12
-  "Seconds between `edge' gestures while a drag rests in or past the edge band.")
+(defcustom ebox-drag-edge-interval 0.12
+  "Seconds between `edge' gestures while a drag rests in or past the edge band."
+  :type 'number
+  :group 'ebox)
 
 (defun ebox--drag-edge-band ()
   "Return the configured drag edge band in lines or columns."

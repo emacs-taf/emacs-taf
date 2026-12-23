@@ -4,7 +4,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
 (require 'etaf)
-(require 'etaf-gamekit-game)
+(require 'etaf-gamekit-session)
 
 (etaf-define-component etaf-gamekit--root (&key session)
   :setup (progn (etaf-on-unmounted (lambda () (etaf-gamekit-close session))) nil)
@@ -40,6 +40,8 @@ to `etaf-gamekit-start' and is rendered by exactly one host window instead."
     (setf (etaf-gamekit--session-displayed session) t)
     (etaf-gamekit--mount session))
   (etaf-gamekit-buffer session))
+
+(setq etaf-gamekit--mount-function #'etaf-gamekit--mount)
 
 (provide 'etaf-gamekit-view)
 ;;; etaf-gamekit-view.el ends here

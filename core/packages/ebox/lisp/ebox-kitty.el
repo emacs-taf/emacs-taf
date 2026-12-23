@@ -18,13 +18,17 @@
 (require 'cl-lib)
 (require 'subr-x)
 
-(defvar ebox-image-kitty-protocol 'auto
+(defcustom ebox-image-kitty-protocol 'auto
   "Control Kitty terminal graphics protocol use on text frames.
 `auto' probes the terminal once and enables Unicode placeholder graphics
 on compliant 24-bit terminals (such as Kitty 0.28+, Ghostty, Ghostel and
 iTerm2 3.6+).  t enables transmission on any 24-bit text terminal that
 acknowledges the Kitty graphics query.  nil disables the protocol so text
-frames always fall back to `ebox-image-converters' or placeholders.")
+frames always fall back to `ebox-image-converters' or placeholders."
+  :type '(choice (const :tag "Auto" auto)
+                 (const :tag "Enabled" t)
+                 (const :tag "Disabled" nil))
+  :group 'ebox)
 
 (defconst ebox-kitty--placeholder #x10EEEE
   "Private-use Unicode codepoint used for Kitty image placeholder cells.")

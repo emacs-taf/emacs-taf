@@ -763,18 +763,19 @@
                      '("HDR" "tag=hi" "render-flag-off"))))))
 
 (ert-deftest etaf-view-frame-environment-isolation-in-watchers-and-computed ()
-  "Single-frame context preserves lifecycle phase and rejects render writes."
+  "Single-frame context preserves monotonic render phase and watcher lifecycle."
   (let* ((source (etaf-ref 1))
          (log (list nil)))
     (should-error (etaf-provide 'k 1))
     (etaf-test-with-mount
         (_runtime (etaf-view (etaf-view-test-frame-host :source source :log log)))
-      (should (equal (etaf-test-lines) '("d=(1 ok t nil)")))
+      ;; Computed evaluated during :view preserves monotonic render-phase-p = t.
+      (should (equal (etaf-test-lines) '("d=(1 ok t t)")))
       (should (equal (car log) '((watch 1 ok t nil))))
       ;; External buffer write still restores component context & lifecycle phase.
       (with-temp-buffer
         (etaf-set-value source 2))
-      (should (equal (etaf-test-lines) '("d=(2 ok t nil)")))
+      (should (equal (etaf-test-lines) '("d=(2 ok t t)")))
       (should (equal (caar log) '(watch 2 ok t nil))))
     ;; Writing a reactive ref inside render still signals side-effect error.
     (let ((bad (etaf-ref 0)))

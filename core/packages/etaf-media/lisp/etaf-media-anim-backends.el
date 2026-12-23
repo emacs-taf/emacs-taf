@@ -12,6 +12,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'ebox)
 (require 'etaf)
 (require 'etaf-media-mpv)
 (require 'etaf-media-anim-decode)
@@ -278,10 +279,10 @@
         (etaf-animated-image--instance-gpu-snap-seq instance) nil))
 
 (defun etaf-animated-image--gpu-set-placeholder (instance)
-  "Restore lightweight owner-tagged blank rows under GPU INSTANCE."
+  "Restore full-width owner-tagged blank rows under GPU INSTANCE."
   (setf (etaf-animated-image--instance-host-synced instance) nil)
   (etaf-animated-image--publish-host
-   instance (etaf-animated-image--placeholder-text instance)))
+   instance (etaf-animated-image--placeholder-text instance t)))
 
 (defun etaf-animated-image--gpu-enter-occluded (instance frame)
   "Hide GPU layer and paint a zero-disk GPU snapshot underneath overlays."
@@ -372,6 +373,94 @@
     (setf (etaf-animated-image--instance-gpu-paused-for-vis instance) t)
     (etaf-video-mpv--native-set-property ctx "pause" t)))
 
+(defun etaf-animated-image--node-in-root-overlay-p (buf spans)
+  "Return non-nil when the animation in BUF lives inside a root overlay."
+  (when-let* ((first-beg (cadr (car spans)))
+              ((buffer-live-p buf))
+              (node (with-current-buffer buf
+                      (and (< first-beg (point-max))
+                           (get-text-property first-beg 'ebox-node)))))
+    (let ((cur node) (found nil))
+      (while (and cur (not found))
+        (let ((props (ebox-node-props cur)))
+          (when (and (eq (plist-get props :layer) 'root)
+                     (numberp (plist-get props :z-index))
+                     (>= (plist-get props :z-index) 1000))
+            (setq found t)))
+        (setq cur (ebox-node-parent cur)))
+      found)))
+
+(defun etaf-animated-image--span-has-overlay-p (beg end)
+  "Return non-nil when an Emacs buffer overlay covers any char in BEG..END."
+  (cl-some
+   (lambda (ov)
+     (or (overlay-get ov 'display)
+         (overlay-get ov 'invisible)
+         (overlay-get ov 'before-string)
+         (overlay-get ov 'after-string)
+         (overlay-get ov 'face)))
+   (overlays-in beg end)))
+
+(defun etaf-animated-image--spans-occluded-p (instance buf spans)
+  "Return non-nil when any row or char of SPANS in BUF is occluded."
+  (or (null spans)
+      (not (buffer-live-p buf))
+      (let ((prev nil) (gap nil))
+        (dolist (sp spans)
+          (let ((row (car sp)))
+            (when (and prev (integerp prev) (integerp row)
+                       (/= row (1+ prev)))
+              (setq gap t))
+            (setq prev row)))
+        gap)
+      (with-current-buffer buf
+        (let ((pmax (point-max)))
+          (cl-some
+           (lambda (sp)
+             (let ((beg (cadr sp)) (end (cddr sp)))
+               (or (not (integerp beg)) (not (integerp end))
+                   (<= end beg) (< beg (point-min)) (> end pmax)
+                   (not (eq (get-text-property beg 'etaf-anim-owner) instance))
+                   (< (or (next-single-property-change
+                           beg 'etaf-anim-owner nil end)
+                          end)
+                      end)
+                   (etaf-animated-image--span-has-overlay-p beg end))))
+           spans)))))
+
+(defun etaf-animated-image--child-frame-occludes-p (frame rect)
+  "Return non-nil when a visible child frame of FRAME intersects RECT."
+  (when (and frame (frame-live-p frame) rect)
+    (let* ((ax1 (nth 0 rect))
+           (ay1 (nth 1 rect))
+           (ax2 (+ ax1 (nth 2 rect)))
+           (ay2 (+ ay1 (nth 3 rect))))
+      (cl-some
+       (lambda (child)
+         (when (and (frame-live-p child)
+                    (not (eq child frame))
+                    (eq (frame-parent child) frame)
+                    (eq (frame-visible-p child) t))
+           (let* ((pos (frame-position child))
+                  (bx1 (car pos))
+                  (by1 (cdr pos))
+                  (bx2 (+ bx1 (frame-pixel-width child)))
+                  (by2 (+ by1 (frame-pixel-height child))))
+             (and (< ax1 bx2) (> ax2 bx1)
+                  (< ay1 by2) (> ay2 by1)))))
+       (frame-list)))))
+
+(defun etaf-animated-image--gpu-occluded-p (instance rt buf spans rect frame)
+  "Return non-nil when any overlay, modal, or child frame intersects INSTANCE."
+  (when rect
+    (let ((is-child (and frame (frame-live-p frame) (frame-parent frame) t)))
+      (or (and (not is-child)
+               (fboundp 'etaf-runtime-overlay-active-p)
+               (etaf-runtime-overlay-active-p rt)
+               (not (etaf-animated-image--node-in-root-overlay-p buf spans)))
+          (etaf-animated-image--spans-occluded-p instance buf spans)
+          (etaf-animated-image--child-frame-occludes-p frame rect)))))
+
 (defun etaf-animated-image--gpu-sync (instance &optional known-win)
   "Synchronize INSTANCE's native GPU overlay rect, clip box and occlusion."
   (when-let* ((ctx (etaf-animated-image--instance-gpu-ctx instance)))
@@ -396,18 +485,8 @@
                            win buf spans (plist-get geom :w) (plist-get geom :full-h)
                            (plist-get geom :ch) (plist-get geom :top)
                            (plist-get geom :bottom))))
-               (is-child (and (frame-parent frame) t))
-               (anchor-beg (and rect (nth 8 rect)))
-               (occluded
-                (and rect
-                     (or (and (not is-child)
-                              (fboundp 'etaf-runtime-overlay-active-p)
-                              (etaf-runtime-overlay-active-p rt))
-                         (and (integerp anchor-beg)
-                              (with-current-buffer buf
-                                (and (< anchor-beg (point-max))
-                                     (not (eq (get-text-property anchor-beg 'etaf-anim-owner)
-                                              instance)))))))))
+               (occluded (etaf-animated-image--gpu-occluded-p
+                          instance rt buf spans rect frame)))
           (cond
            ((null rect)
             (etaf-animated-image--gpu-hide instance)

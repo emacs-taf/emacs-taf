@@ -21,13 +21,6 @@
 
 ;; The native predicate is absent from Emacs builds without image support.
 (declare-function imagep "image.c" (spec))
-(declare-function etaf--dispatch-activation "etaf-events" (runtime host-ref))
-(declare-function etaf--keymap-prop-validate "etaf-keys" (keymap))
-(declare-function etaf--keys-validate "etaf-keys" (keys))
-(declare-function etaf-dispatch-event "etaf-events" (runtime host-ref kind &optional payload payload-p))
-(declare-function etaf--sticky-refresh "etaf-runtime" (runtime))
-(declare-function etaf-runtime-require-mounted "etaf-runtime" (&optional runtime))
-(defvar etaf--drag-cancel-p)
 
 ;;;; Evaluation contexts
 
@@ -41,6 +34,7 @@
                                :owner (etaf--ictx-owner ctx)
                                :root-p nil
                                :context (etaf--ictx-context ctx)
+                               :scope (etaf--ictx-scope ctx)
                                :theme (etaf--ictx-theme ctx))))))
 
 (defun etaf--ctx-theme (ctx)
@@ -72,15 +66,23 @@ must run outside the pure render phase."
 (defun etaf--wrap-component-environment (function)
   "Return FUNCTION wrapped to run in the current Component environment.
 A watcher, effect or computed getter created during Component setup or a
-Runtime operation keeps that operation's Context, Runtime and lifecycle
-phase on every later reactive run.  The wrapper forwards any arguments,
-because watcher callbacks receive the new and old values."
+Runtime operation keeps that operation's Context, Runtime, active Scope
+and monotonic render-phase guard on every later reactive run.  The wrapper
+forwards any arguments, because watcher callbacks receive the new and old
+values."
   (let ((ctx (and etaf--current-frame
-                  (etaf--frame-ictx etaf--current-frame))))
+                  (etaf--frame-ictx etaf--current-frame)))
+        (scope etaf--active-scope))
     (if (null ctx)
         function
-      (lambda (&rest arguments)
-        (etaf--ctx-call ctx (lambda () (apply function arguments)) 'lifecycle)))))
+      (let ((owner (etaf--ictx-owner ctx)))
+        (lambda (&rest arguments)
+          (let ((etaf--active-scope
+                 (or scope (etaf--ictx-scope ctx)
+                     (and owner (etaf--instance-scope owner))
+                     etaf--active-scope)))
+            (etaf--ctx-call ctx (lambda () (apply function arguments))
+                            (if (etaf--frame-render-p) 'render 'lifecycle))))))))
 
 ;; Name the hook with a function of its own.  `etaf-reactive' owns
 ;; `etaf--effect-environment' and delegates through this hook, so pointing the
@@ -240,9 +242,11 @@ QUIET, each later run records an update of CTX's Component instance."
                (signal 'etaf-renderer-error
                        (list ":focus-scope must be `local', `modal' or nil"))))
             ((eq property :keymap)
-             (etaf--keymap-prop-validate value))
+             (when etaf--keymap-prop-validate-function
+               (funcall etaf--keymap-prop-validate-function value)))
             ((eq property :keys)
-             (etaf--keys-validate value))
+             (when etaf--keys-validate-function
+               (funcall etaf--keys-validate-function value)))
             ((eq property :help)
              (unless (or (null value) (stringp value)
                          (and (proper-list-p value) (cl-every #'stringp value)))
@@ -381,7 +385,7 @@ text-property keymaps never outrank scoped `:keys' or input sessions."
                   :keyboard nil
                   :activate
                   (when press
-                    (lambda () (etaf--dispatch-activation runtime ref)))
+                    (lambda () (funcall etaf--dispatch-activation-function runtime ref)))
                   :drag
                   (when drag
                     (lambda (gesture)
@@ -389,7 +393,7 @@ text-property keymaps never outrank scoped `:keys' or input sessions."
                                  (cdr (assq 'drag (etaf-runtime-handler-for runtime ref))))
                         (let ((etaf--drag-cancel-p
                                (eq (plist-get gesture :phase) 'cancel)))
-                          (etaf-dispatch-event runtime ref 'drag gesture t)))))
+                          (funcall etaf--dispatch-event-function runtime ref 'drag gesture t)))))
                   :drag-lock-modifier lock
                   :drag-edge edge)))
         (setf (etaf--host-keymap host) (cons key map))
@@ -405,7 +409,7 @@ across renders so a re-rendered callback does not invalidate layout."
       (let ((fn (lambda (value)
                   (when (and (etaf-runtime-mounted-p runtime)
                              (cdr (assq kind (etaf-runtime-handler-for runtime ref))))
-                    (etaf-dispatch-event runtime ref kind value t)))))
+                    (funcall etaf--dispatch-event-function runtime ref kind value t)))))
         (setf (etaf--host-relays host)
               (cons (cons kind (cons ref fn))
                     (assq-delete-all kind (etaf--host-relays host))))
@@ -857,8 +861,8 @@ change; invalid content signals `etaf-runtime-error'.  Return t."
                    node (if (stringp (cdr entry)) (cdr entry)
                           (propertize " " 'display (cdr entry))))))
     (cl-incf (etaf-runtime-rev runtime))
-    (when (etaf-runtime-ext-get runtime 'sticky)
-      (etaf--sticky-refresh runtime))
+    (when (and etaf--sticky-refresh-function (etaf-runtime-ext-get runtime 'sticky))
+      (funcall etaf--sticky-refresh-function runtime))
     t))
 
 ;;;###autoload
@@ -886,8 +890,8 @@ Each PLIST holds Ebox position, size or layer properties.  Return t."
                      (list "Host geometry update rejected" (mapcar #'car updates) err))))
     (etaf-runtime-ext-rem runtime 'modal-cache)
     (cl-incf (etaf-runtime-rev runtime))
-    (when (etaf-runtime-ext-get runtime 'sticky)
-      (etaf--sticky-refresh runtime))
+    (when (and etaf--sticky-refresh-function (etaf-runtime-ext-get runtime 'sticky))
+      (funcall etaf--sticky-refresh-function runtime))
     t))
 
 ;;;###autoload

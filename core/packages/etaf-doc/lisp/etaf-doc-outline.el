@@ -14,7 +14,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-ui)
 
 (defun etaf-doc-outline-clamp-width (width &optional min-w max-w default-w)
   "Clamp TOC side-window WIDTH to `[MIN-W..MAX-W]', defaulting to DEFAULT-W."

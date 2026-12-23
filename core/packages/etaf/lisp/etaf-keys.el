@@ -845,11 +845,6 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
             (push events seen))))))
   keys)
 
-(defun etaf--keys-register (runtime _keys)
-  "Mark RUNTIME's keymap composition signature dirty after a key Host commits."
-  (when runtime
-    (etaf-runtime-ext-rem runtime 'key-cache-sig)))
-
 (defun etaf--keys-run (runtime ref command)
   "Execute COMMAND for Host REF in RUNTIME inside an event batch boundary."
   (unless (etaf-runtime-mounted-p runtime)
@@ -1765,6 +1760,11 @@ and `C-g' cancel cleanly via ON-CANCEL; ON-EXIT runs once when finished."
               ('down (ebox-scroll-down 1))
               ('up (ebox-scroll-up 1)))
             nil)))))))
+
+(setq etaf-behavior--move-bindings-function #'etaf--keys-move-bindings etaf-behavior--resize-bindings-function #'etaf--keys-resize-bindings
+      etaf--keymap-prop-validate-function #'etaf--keymap-prop-validate etaf--keys-validate-function #'etaf--keys-validate
+      etaf--keys-install-function #'etaf--keys-install etaf--keys-uninstall-function #'etaf--keys-uninstall
+      etaf--keys-sync-function #'etaf--keys-sync etaf--keys-scope-root-function #'etaf--keys-scope-root etaf--keys-set-state-function #'etaf--keys-set-state)
 
 (provide 'etaf-keys)
 ;;; etaf-keys.el ends here
