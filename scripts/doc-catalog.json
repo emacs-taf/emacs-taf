@@ -229,6 +229,10 @@
     "zettel": {
       "en": "Spatial card-note wall and linked-note workspace: two-zone card grid, `#multi/level` tag rail, 5-way borderless paper sheet, `[[wiki-links]]` and SQLite backlink index",
       "zh": "空间卡片笔记墙与双链工作台：双区卡片网格、多级 `#标签` 侧栏、五向无框纸面抽屉、`[[双向链接]]` 与 SQLite 反向链接索引"
+    },
+    "tabella": {
+      "en": "Local-first pages and structured relational bases workspace with SQLite FTS5 indexing (incubating)",
+      "zh": "本地优先文档页与结构化数据库工作台（SQLite FTS5 索引，孵化中）"
     }
   },
   "core_order": [
@@ -276,7 +280,8 @@
     "etaf-agenda",
     "etaf-translate",
     "etaf-island",
-    "etaf-term"
+    "etaf-term",
+    "tabella"
   ],
   "game_order": [
     "etaf-tanks",

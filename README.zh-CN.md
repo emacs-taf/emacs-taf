@@ -117,7 +117,7 @@
 | [etaf-translate](https://github.com/emacs-taf/etaf-translate) | 面向 ETAF 视图的沉浸式双语对照翻译 | etaf、etaf-data、etaf-ui、etaf-posframe、etaf-ext |
 | [etaf-island](apps/etaf-island) | 纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中） | etaf、etaf-anim、etaf-ui、etaf-shell |
 | [etaf-term](apps/etaf-term) | 基于 libghostty-vt 的极简原生体验终端模拟器，无缝接入 ETAF 生态（孵化中） | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
-| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf、etaf-shell、etaf-ui、etaf-db、etaf-doc |
+| [tabella](apps/tabella) | 本地优先文档页与结构化数据库工作台（SQLite FTS5 索引，孵化中） | etaf、etaf-shell、etaf-ui、etaf-db、etaf-doc |
 
 > **归档状态**：`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-term`、`etaf-web`、`tabella` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
 

@@ -572,33 +572,41 @@ def check(packages, selected=None, known_providers=()):
         example_roots = [example['root'] for example in pkg['examples'].values()]
         files = pkg['files'] + [p for p in sorted((pkg['root']/'examples').rglob('*.el'))
                                if not any(p.is_relative_to(root) for root in example_roots)] + tests
+        unit_tests = {p for p in tests if 'unit' in p.relative_to(pkg['root']/'tests').parts}
         for file in files:
+            is_unit = file in unit_tests
             source = file.read_text()
             for symbol in set(tokens(source)):
                 provider = owners.get(symbol)
-                if provider and (provider != name or file in tests) and symbol not in packages[provider]['api']:
-                    errors.append(f'{file}: {symbol} is internal to {provider}; use its root entry API')
+                if provider and symbol not in packages[provider]['api']:
+                    if provider != name:
+                        errors.append(f'{file}: {symbol} is internal to {provider}; use its root entry API')
+                    elif file in tests and (not is_unit or '--' in symbol):
+                        errors.append(f'{file}: {symbol} is internal to {provider}; use its root entry API')
             for literal in re.findall(r'\(intern(?:-soft)?\s+"([^"\\]+)"', source):
                 provider = owners.get(literal)
-                if provider and (provider != name or file in tests) and literal not in packages[provider]['api']:
-                    errors.append(f'{file}: reflective reference to internal {provider} symbol {literal}')
+                if provider and literal not in packages[provider]['api']:
+                    if provider != name or (file in tests and (not is_unit or '--' in literal)):
+                        errors.append(f'{file}: reflective reference to internal {provider} symbol {literal}')
             for library in re.findall(r'\((?:load|load-file)\s+"([^"\\]+)"', source):
                 for provider, contract in packages.items():
-                    if provider == name and file not in tests: continue
+                    if provider == name and (file not in tests or is_unit): continue
                     internal = contract['features'] - {contract['entry'].stem}
                     if Path(library).stem in internal:
                         errors.append(f'{file}: direct load of internal {provider} library {library}')
             for feature in re.findall(r"\(require\s+'([^\s()]+)", source):
                 provider = feature_owners.get(feature)
-                if provider and (provider != name or file in tests) and feature != packages[provider]['entry'].stem:
-                    errors.append(f'{file}: require {packages[provider]["entry"].stem}, not internal feature {feature}')
+                if provider and feature != packages[provider]['entry'].stem:
+                    if provider != name or (file in tests and not is_unit):
+                        errors.append(f'{file}: require {packages[provider]["entry"].stem}, not internal feature {feature}')
             uncommented = re.sub(r'("(?:\\.|[^"\\])*")|;[^\n]*', lambda m: m[1] or '', source)
             for library in re.findall(r'\(declare-function\s+[^\s()]+\s+"([^"\\]+)"', uncommented):
                 lib = library[4:] if library.startswith('ext:') else library
                 feat = Path(lib).stem
                 provider = feature_owners.get(feat)
-                if provider and (provider != name or file in tests) and feat != packages[provider]['entry'].stem:
-                    errors.append(f'{file}: declare-function from {packages[provider]["entry"].stem}, not internal library {library}')
+                if provider and feat != packages[provider]['entry'].stem:
+                    if provider != name or (file in tests and not is_unit):
+                        errors.append(f'{file}: declare-function from {packages[provider]["entry"].stem}, not internal library {library}')
         # A declared dependency names what the package itself consumes: the
         # archive resolves the closure, so a transitive provider stays out and a
         # declaration no source uses goes away.
@@ -698,6 +706,10 @@ def main():
                         path = alt
                 if args.fetch_providers and not path.exists():
                     clone_provider(registry[dependency]['url'], path)
+                for nested in (path / 'core/packages' / dependency, path / 'packages' / dependency):
+                    if nested.is_dir() and (nested / f'{dependency}.el').is_file():
+                        path = nested
+                        break
                 if not path.is_dir():
                     parser.error(f'missing provider {dependency}; clone it beside this repository or use --fetch-providers --providers-dir PATH')
                 packages[dependency] = package(path)

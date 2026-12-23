@@ -1061,6 +1061,9 @@ def main():
     parser.add_argument('--skip-api', action='store_true',
                         help='check repository structure only; the API boundary is '
                              'checked once for the whole container')
+    parser.add_argument('--skip-elisp-rules', action='store_true',
+                        help='skip per-package check-elisp-rules.py (used when the '
+                             'container runs check-elisp-rules.py once across all units)')
     parser.add_argument('--exclude', action='append', default=[], metavar='PREFIX',
                         help='skip maintained files whose path starts with PREFIX; '
                              'a container such as packages/ is checked per unit instead')
@@ -1114,6 +1117,17 @@ def main():
         kept = [f for f in inventory(args.root)
                 if not any(f.startswith(prefix) for prefix in args.exclude)]
         errors = check(args.root, files=kept, notices=notices)
+        if not errors and not args.skip_elisp_rules:
+            resolved_root = args.root.resolve()
+            monorepo = workspace_layout.container_root(resolved_root)
+            rules_script = (monorepo / 'scripts/check-elisp-rules.py') if monorepo else None
+            if monorepo and resolved_root != monorepo and rules_script and rules_script.is_file():
+                res_rules = subprocess.run(
+                    [sys.executable, str(rules_script), '--workspace', str(monorepo), str(resolved_root)],
+                    capture_output=True, text=True,
+                )
+                if res_rules.returncode:
+                    errors.append((res_rules.stderr or res_rules.stdout).strip())
         if not errors and not args.skip_api:
             mode = '--workspace' if (args.root/'workspace.json').exists() else '--root'
             api_root = args.root.resolve()

@@ -140,8 +140,14 @@ all: $(MODULE)
 vendor:
 	$(PYTHON) fetch-vendor.py
 
-vendor/pele/pele.global.js vendor/mathjax/mathjax-tex-svg.global.js $(addprefix vendor/quickjs/,$(addsuffix .c,$(CORE))): vendor-lock.json fetch-vendor.py
+VENDOR_STAMP := build/.vendor-stamp
+
+$(VENDOR_STAMP): vendor-lock.json fetch-vendor.py | build
 	$(PYTHON) fetch-vendor.py
+	@touch $@
+
+vendor/pele/pele.global.js vendor/mathjax/mathjax-tex-svg.global.js $(addprefix vendor/quickjs/,$(addsuffix .c,$(CORE))): $(VENDOR_STAMP)
+	@test -f $@ || $(PYTHON) fetch-vendor.py
 
 build:
 	mkdir -p build

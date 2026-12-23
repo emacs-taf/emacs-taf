@@ -52,6 +52,18 @@ class BoundaryTests(unittest.TestCase):
             "(ert-deftest public-case () (test-helper))\n")
         self.assertIn('provider-helper', self.check('(provider-open)'))
 
+    def test_opt_in_unit_tests_may_call_own_single_dash_modules_but_not_private_or_cross_pkg(self):
+        unit = self.root/'provider/tests/unit'
+        unit.mkdir(parents=True)
+        (unit/'core-unit-tests.el').write_text(
+            "(require 'provider-core)\n"
+            "(ert-deftest unit-ok () (provider-helper))\n")
+        self.assertEqual('', self.check('(provider-open)'))
+        (unit/'core-unit-tests.el').write_text(
+            "(require 'provider-core)\n"
+            "(ert-deftest unit-bad () (provider--private))\n")
+        self.assertIn('provider--private', self.check('(provider-open)'))
+
     def test_unlisted_nonprivate_name_is_not_an_export(self):
         self.assertIn('internal to provider', self.check('(provider-helper)'))
 

@@ -215,7 +215,7 @@ def discover_files(root: pathlib.Path, paths: list[str], active_only: bool = Fal
                 pass
 
     files: list[pathlib.Path] = []
-    for pat in ("core/packages/*/lisp/*.el", "apps/*/lisp/*.el", "games/*/lisp/*.el"):
+    for pat in ("core/packages/*/lisp/*.el", "incubating/*/lisp/*.el", "manual/*/lisp/*.el", "apps/*/lisp/*.el", "games/*/lisp/*.el"):
         for candidate in sorted(root.glob(pat)):
             rel = candidate.relative_to(root).as_posix()
             if incubating_paths and any(rel.startswith(prefix) for prefix in incubating_paths):

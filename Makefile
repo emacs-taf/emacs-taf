@@ -12,7 +12,7 @@ sync-docs:
 structure-check:
 	python3 scripts/sync-generated-docs.py --check
 	python3 scripts/check-repository.py --exclude core/packages/ --exclude incubating/ --exclude manual/ --exclude apps/ --exclude games/
-	@set -e; for pkg in $$(python3 scripts/workspace_layout.py list-paths); do python3 scripts/check-repository.py --root "$$pkg" --skip-api; done
+	@set -e; for pkg in $$(python3 scripts/workspace_layout.py list-paths); do python3 scripts/check-repository.py --root "$$pkg" --skip-api --skip-elisp-rules; done
 	python3 scripts/check-api.py --workspace .
 	python3 scripts/check-docs.py
 	python3 scripts/check-elisp-rules.py --workspace .
@@ -103,7 +103,7 @@ declare-audit:
 	$(EMACS) -Q --batch -l scripts/declare-audit.el $(CORE_AUDIT_PKGS)
 test-audit:
 	@set -e; for pkg in $(CORE_AUDIT_PKGS); do \
-		python3 scripts/test-audit.py leaks --pkg "$$pkg" --emacs "$(EMACS)"; \
-		python3 scripts/test-audit.py isolation --pkg "$$pkg" --rounds "$(TEST_AUDIT_ROUNDS)" --emacs "$(EMACS)"; \
+		python3 scripts/test-audit.py leaks --root "$$pkg" --emacs "$(EMACS)"; \
+		python3 scripts/test-audit.py isolation --root "$$pkg" --rounds "$(TEST_AUDIT_ROUNDS)" --emacs "$(EMACS)"; \
 	done
 core-audit: declare-audit test-audit

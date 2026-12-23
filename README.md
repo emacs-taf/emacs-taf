@@ -117,7 +117,7 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-translate](https://github.com/emacs-taf/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-data, etaf-ui, etaf-posframe, etaf-ext |
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-anim, etaf-ui, etaf-shell |
 | [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
-| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf, etaf-shell, etaf-ui, etaf-db, etaf-doc |
+| [tabella](apps/tabella) | Local-first pages and structured relational bases workspace with SQLite FTS5 indexing (incubating) | etaf, etaf-shell, etaf-ui, etaf-db, etaf-doc |
 
 > **Archive status:** `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term`, `etaf-web` and `tabella` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 

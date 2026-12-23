@@ -141,13 +141,16 @@ def materialize_quickjs(entry: dict, cache: Path) -> None:
 
 def materialize_mathjax(entry: dict, cache: Path) -> None:
     target = ROOT / "vendor/mathjax/mathjax-tex-svg.global.js"
-    if target.is_file():
+    expected = (entry.get("outputs_sha256") or {}).get("vendor/mathjax/mathjax-tex-svg.global.js")
+    if target.is_file() and (not expected or sha256_file(target) == expected):
         return
-    archive = download(entry["url"], cache / f"mathjax-full-{entry['version']}.tgz")
+    archive = download(entry["url"], cache / f"mathjax-full-{entry['version']}.tgz",
+                       entry.get("archive_sha256"))
     esbuild = shutil.which("esbuild") or shutil.which("npx")
     if not esbuild:
         raise RuntimeError(
             "Building vendor/mathjax/mathjax-tex-svg.global.js requires `esbuild` or `npx` on PATH")
+    esbuild_ver = entry.get("esbuild_version", "0.25.0")
     with tempfile.TemporaryDirectory(prefix="etaf-mathjax-") as tmp:
         work = Path(tmp)
         with tarfile.open(archive, "r:gz") as tf:
@@ -160,7 +163,7 @@ def materialize_mathjax(entry: dict, cache: Path) -> None:
             src = pkg_dir / meta
             if src.is_file():
                 shutil.copy2(src, target.parent / meta)
-        cmd = (["esbuild"] if shutil.which("esbuild") else ["npx", "--yes", "esbuild"]) + [
+        cmd = (["esbuild"] if shutil.which("esbuild") else ["npx", "--yes", f"esbuild@{esbuild_ver}"]) + [
             str(entry_file),
             "--bundle",
             "--format=iife",
@@ -170,6 +173,12 @@ def materialize_mathjax(entry: dict, cache: Path) -> None:
             f"--outfile={target}",
         ]
         subprocess.run(cmd, cwd=pkg_dir, check=True)
+    if expected:
+        actual = sha256_file(target)
+        if actual != expected:
+            raise RuntimeError(
+                f"mathjax-tex-svg.global.js SHA-256 mismatch: got {actual}, expected {expected}"
+            )
 
 
 def main() -> int:

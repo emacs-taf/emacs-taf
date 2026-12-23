@@ -943,8 +943,7 @@ with `etaf-ui-register-app-theme'."
         (etaf-ui-register-app-theme id :title title :default th))))))
 
 (add-hook 'etaf-app-register-functions #'etaf-ui-dual-theme--on-app-register)
-(when (and (fboundp 'etaf-app-list)
-           (not (autoloadp (symbol-function 'etaf-app-list))))
+(when (and (fboundp 'etaf-app-list) (not (autoloadp (symbol-function 'etaf-app-list))))
   (dolist (manifest (etaf-app-list))
     (when-let* ((id (plist-get manifest :id)))
       (etaf-ui-dual-theme--on-app-register id manifest))))

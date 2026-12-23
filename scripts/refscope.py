@@ -538,12 +538,13 @@ def check_requires(graph, check_mod, root):
         declared = set(declared_raw) - {'emacs'}
         hard_deps = set()
         soft_providers = set()
-        guarded_syms = set()
-        runtime_calls = {}
 
         for f in unit.files:
             raw = f.read_text(encoding='utf-8', errors='replace')
             src = mask(raw)
+            file_soft_providers = set()
+            file_guarded_syms = set()
+            file_runtime_calls = {}
             for m in hard_req_re.finditer(src):
                 p = feature_owners.get(m.group(1))
                 if p and p != name:
@@ -551,31 +552,31 @@ def check_requires(graph, check_mod, root):
             for m in soft_req_re.finditer(src):
                 p = feature_owners.get(m.group(1))
                 if p and p != name:
-                    soft_providers.add(p)
+                    file_soft_providers.add(p)
             for m in featurep_re.finditer(src):
                 p = feature_owners.get(m.group(1))
                 if p and p != name:
-                    soft_providers.add(p)
+                    file_soft_providers.add(p)
             for m in fboundp_re.finditer(src):
-                guarded_syms.add(m.group(1))
+                file_guarded_syms.add(m.group(1))
             for m in decl_fn_re.finditer(raw):
-                guarded_syms.add(m.group(1))
+                file_guarded_syms.add(m.group(1))
                 p = feature_owners.get(m.group(2))
                 if p and p != name:
-                    soft_providers.add(p)
+                    file_soft_providers.add(p)
             for sym in _unquoted_call_heads(raw, check_mod):
-                if sym in guarded_syms:
+                if sym in file_guarded_syms:
                     continue
                 p = graph.owners.get(sym)
                 if p and p != name:
-                    runtime_calls.setdefault(p, set()).add(sym)
-
-        for provider, syms in runtime_calls.items():
-            if provider in soft_providers:
-                continue
-            unguarded = syms - guarded_syms
-            if unguarded:
-                hard_deps.add(provider)
+                    file_runtime_calls.setdefault(p, set()).add(sym)
+            soft_providers.update(file_soft_providers)
+            for provider, syms in file_runtime_calls.items():
+                if provider in file_soft_providers:
+                    continue
+                unguarded = syms - file_guarded_syms
+                if unguarded:
+                    hard_deps.add(provider)
 
         anywhere = set(hard_deps) | set(soft_providers)
         extra_files = []
@@ -678,6 +679,17 @@ def check_rings(graph, check_mod, root):
     dyn_load_re = re.compile(r'\((?:load|locate-library)\s+"([^"]+)"')
     errors = []
 
+    # Shrink-only allowlist of pre-Wave-6 symbol-level upward ring leaks.
+    # Waves 6-7 burn every entry here down to empty.
+    legacy_upward_symbol_leaks = frozenset({
+        ('ekp', 'etaf-install'),
+        ('etaf-doc', 'etaf-install'),
+        ('etaf-media', 'etaf-install'),
+        ('etaf-ui', 'etaf-shell'),
+        ('etaf-ui', 'etaf-gpu'),
+        ('etaf-ui', 'etaf-posframe'),
+    })
+
     for name, unit in sorted(graph.units.items()):
         my_ring = rings[name]
         my_status = statuses[name]
@@ -719,6 +731,13 @@ def check_rings(graph, check_mod, root):
                             f'{rel_f}: Ring {my_ring} package `{name}` uses dynamic '
                             f'load/locate-library on `{target}`'
                         )
+            for sym in _unquoted_call_heads(raw, check_mod):
+                target = graph.owners.get(sym)
+                if target and target != name and target in rings:
+                    if rings[target] > my_ring and (name, target) not in legacy_upward_symbol_leaks:
+                        seen_targets.add((f'symbol call `{sym}`', target))
+                    elif statuses[target] == 'incubating' and my_status != 'incubating':
+                        seen_targets.add((f'symbol call `{sym}`', target))
             for kind, target in sorted(seen_targets):
                 if rings[target] > my_ring:
                     errors.append(

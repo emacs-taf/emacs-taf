@@ -80,8 +80,7 @@ that extension key layers cannot bind.")
 (defun etaf--keys-set-option (symbol value)
   "Set custom option SYMBOL to VALUE and refresh mounted ETAF keymap stacks."
   (set-default symbol value)
-  (when (and (fboundp 'etaf-keys-rebuild-base-maps)
-             (not (autoloadp (symbol-function 'etaf-keys-rebuild-base-maps))))
+  (when (and (fboundp 'etaf-keys-rebuild-base-maps) (not (autoloadp (symbol-function 'etaf-keys-rebuild-base-maps))))
     (etaf-keys-rebuild-base-maps)))
 
 (defcustom etaf-key-standard-actions

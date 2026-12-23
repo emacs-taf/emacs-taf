@@ -108,6 +108,9 @@ VIEW_IMPURE_CALLS = frozenset({
     "run-at-time", "run-with-timer", "sqlite-open", "create-image",
 })
 PERSONAL_LEAK_RE = re.compile(r"(?:~/\.pi/|PI_CODING_AGENT_DIR|\bpi-skill\b|vhkd\.top)")
+BACKEND_LEAK_RE = re.compile(r"(?:~/\.pi/|PI_CODING_AGENT_DIR|\bpi-skill\b|vhkd\.top|127\.0\.0\.1:7890)")
+BACKEND_SCAN_EXTS = frozenset({".mjs", ".js", ".py", ".sh"})
+TRIVIAL_CONST_ATOMS = frozenset({"nil", "t", "0"})
 DEFAULT_MAX_FILE_LOC = 800
 DEFAULT_MAX_DEF_LOC = 100
 DEFAULT_MAX_NESTING = 16
@@ -159,13 +162,47 @@ def _node_end_line(node) -> int:
     return 0
 
 
+def _is_trivial_constant(node) -> bool:
+    if isinstance(node, Atom):
+        if node.kind == "str" and node.value == '""':
+            return True
+        if node.value in TRIVIAL_CONST_ATOMS:
+            return True
+        return False
+    if isinstance(node, SexpList) and node.kind == "quote" and len(node.items) == 2:
+        inner = node.items[1]
+        return atom_name(inner) == "nil" or (isinstance(inner, SexpList) and not inner.items)
+    return False
+
+
+def _is_silent_handler(handler: SexpList) -> bool:
+    """Return True if a condition-case (error/t ...) handler silently swallows errors."""
+    if not isinstance(handler, SexpList) or len(handler.items) < 2:
+        return False
+    if atom_name(handler.items[0]) not in ("error", "t"):
+        return False
+    body = handler.items[1:]
+    if len(body) == 1 and _is_trivial_constant(body[0]):
+        return True
+    # Also catch (error (ignore err) nil) or (error (display-warning ... :debug) nil)
+    if len(body) == 2 and _is_trivial_constant(body[1]) and isinstance(body[0], SexpList) and body[0].items:
+        h0 = atom_name(body[0].items[0])
+        if h0 == "ignore":
+            return True
+        if h0 == "display-warning" and any(atom_name(it) == ":debug" for it in body[0].items[1:]):
+            return True
+    return False
+
+
 def _collect_file_quality_metrics(rel: str, text: str, forms: list) -> dict:
     """Measure error-swallowers, size, max def LOC, nesting depth, and view impurities."""
     swallowers = 0
     view_impure = 0
-    is_views_file = rel.endswith("-views.el") or "/views/" in rel
+    is_views_file = bool(
+        re.search(r"-views?(?:-[^/]+)?\.el$", rel) or "/views/" in rel
+    )
 
-    def scan(node):
+    def scan(node, in_view_body: bool = False):
         nonlocal swallowers, view_impure
         if not isinstance(node, SexpList) or not node.items:
             return
@@ -173,23 +210,42 @@ def _collect_file_quality_metrics(rel: str, text: str, forms: list) -> dict:
         if head in ("ignore-errors", "with-demoted-errors"):
             swallowers += 1
         elif head == "condition-case" and len(node.items) >= 4:
-            var_name = atom_name(node.items[1])
             for handler in node.items[3:]:
-                if (isinstance(handler, SexpList) and len(handler.items) >= 2
-                        and atom_name(handler.items[0]) in ("error", "t")
-                        and var_name == "nil"
-                        and len(handler.items) == 2 and atom_name(handler.items[1]) == "nil"):
+                if _is_silent_handler(handler):
                     swallowers += 1
-        if is_views_file and head in VIEW_IMPURE_CALLS:
+        # Check view-body impurity lexically across ALL runtime files (skipping
+        # deferred lambda callbacks like :on-click / :on-native-event), while also
+        # keeping the legacy whole-file check on *-views.el / /views/ files.
+        if (in_view_body or (rel.endswith("-views.el") or "/views/" in rel)) and head in VIEW_IMPURE_CALLS:
             view_impure += 1
+        if head == "etaf-view":
+            for child in node.items[1:]:
+                scan(child, in_view_body=True)
+            return
+        if head == "etaf-define-component":
+            i = 1
+            while i < len(node.items):
+                kw = atom_name(node.items[i])
+                if kw in (":view", ":render") and i + 1 < len(node.items):
+                    scan(node.items[i + 1], in_view_body=True)
+                    i += 2
+                else:
+                    scan(node.items[i], in_view_body=False)
+                    i += 1
+            return
+        if head == "lambda":
+            # Lambdas are callbacks (event handlers, timers), not synchronous render calls.
+            for child in node.items[1:]:
+                scan(child, in_view_body=False)
+            return
         for child in node.items[1:]:
-            scan(child)
+            scan(child, in_view_body=in_view_body)
 
     max_def_loc = 0
     max_depth = 0
     lines = text.splitlines()
     for form in forms:
-        scan(form)
+        scan(form, in_view_body=False)
         d = _max_sexp_depth(form)
         if d > max_depth:
             max_depth = d
@@ -210,8 +266,48 @@ def _collect_file_quality_metrics(rel: str, text: str, forms: list) -> dict:
     }
 
 
+def _tarjan_sccs(edges: dict[str, set[str]]) -> list[list[str]]:
+    """Compute strongly connected components via Tarjan's algorithm."""
+    index = 0
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    sccs: list[list[str]] = []
+
+    def strongconnect(v: str) -> None:
+        nonlocal index
+        indices[v] = index
+        lowlink[v] = index
+        index += 1
+        stack.append(v)
+        on_stack.add(v)
+        for w in sorted(edges.get(v, ())):
+            if w not in indices:
+                strongconnect(w)
+                if lowlink[w] < lowlink[v]:
+                    lowlink[v] = lowlink[w]
+            elif w in on_stack:
+                if indices[w] < lowlink[v]:
+                    lowlink[v] = indices[w]
+        if lowlink[v] == indices[v]:
+            comp: list[str] = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                comp.append(w)
+                if w == v:
+                    break
+            sccs.append(comp)
+
+    for v in sorted(edges):
+        if v not in indices:
+            strongconnect(v)
+    return sccs
+
+
 def _collect_pkg_cycles(root: pathlib.Path) -> dict[str, int]:
-    """Return {pkg_relpath: mutual_cycle_count} across lisp/*.el."""
+    """Return {pkg_relpath: cyclic_node_count} via Tarjan SCC across lisp/*.el."""
     import workspace_layout
     req_re = re.compile(r"\(require\s+'([^\s()]+)")
     decl_re = re.compile(r'\(declare-function\s+[^\s()]+\s+"([^"\\]+)"')
@@ -231,13 +327,29 @@ def _collect_pkg_cycles(root: pathlib.Path) -> dict[str, int]:
                 target = pathlib.Path(m.group(1)).stem
                 if target in files and target != stem:
                     edges[stem].add(target)
-        cycles = 0
-        for a in sorted(files):
-            for b in sorted(edges[a]):
-                if a < b and a in edges.get(b, set()):
-                    cycles += 1
-        if cycles:
-            out[pkg_dir.relative_to(root).as_posix()] = cycles
+        sccs = _tarjan_sccs(edges)
+        cyclic_nodes = sum(len(comp) for comp in sccs if len(comp) >= 2)
+        if cyclic_nodes:
+            out[pkg_dir.relative_to(root).as_posix()] = cyclic_nodes
+    return out
+
+
+def _collect_backend_leaks(root: pathlib.Path) -> dict[str, int]:
+    """Return {rel_path: leak_count} for personal paths/proxy leaks in backends/."""
+    out: dict[str, int] = {}
+    for layer in ("core/packages", "apps", "games", "incubating", "manual"):
+        base = root / layer
+        if not base.is_dir():
+            continue
+        for p in sorted(base.glob("*/backends/**/*")):
+            if not p.is_file() or p.suffix not in BACKEND_SCAN_EXTS:
+                continue
+            if set(p.relative_to(root).parts) & SKIP_PARTS:
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+            hits = sum(1 for ln in text.splitlines() if BACKEND_LEAK_RE.search(ln))
+            if hits:
+                out[p.relative_to(root).as_posix()] = hits
     return out
 
 
@@ -588,6 +700,7 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
     ratchet = _load_ratchet(root)
     ratchet_files = ratchet.get("files") if isinstance(ratchet.get("files"), dict) else {}
     ratchet_cycles = ratchet.get("pkg_cycles") if isinstance(ratchet.get("pkg_cycles"), dict) else {}
+    ratchet_backend_leaks = ratchet.get("backend_leaks") if isinstance(ratchet.get("backend_leaks"), dict) else {}
     measured_files: dict[str, dict] = {}
     violations: list[tuple[str, int, str]] = []
 
@@ -615,7 +728,7 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
         parts = pathlib.PurePosixPath(rel).parts
         is_runtime = (
             (len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages" and (len(parts) == 4 or parts[3] == "lisp"))
-            or (len(parts) >= 3 and parts[0] in ("incubating", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
+            or (len(parts) >= 3 and parts[0] in ("incubating", "manual", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
         )
         if is_runtime:
             is_app_or_game = parts[0] in ("apps", "games")
@@ -632,7 +745,7 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
             )
             is_pkg_entry = (
                 (len(parts) == 4 and parts[0] == "core" and parts[1] == "packages")
-                or (len(parts) == 3 and parts[0] in ("incubating", "libs", "apps", "games"))
+                or (len(parts) == 3 and parts[0] in ("incubating", "manual", "libs", "apps", "games"))
             )
             if is_pkg_entry:
                 violations.extend(check_autoload_interactive(root, p))
@@ -689,16 +802,17 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
                             f"[view-purity-ratchet] {m['view_impure']} impure side-effect call(s) in view file exceeds ceiling {max_vi}",
                         ))
 
-    # Rule 22: intra-package module cycle ratchet (only on full workspace scan).
+    # Rule 22 (Tarjan SCC) & Rule 18 (backends/ personal leaks): full workspace scan.
     if not paths and (ratchet or write_ratchet):
         cycles = _collect_pkg_cycles(root)
+        backend_leaks = _collect_backend_leaks(root)
         if write_ratchet:
             out_path = root / RATCHET_RELPATH
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(
                 json.dumps(
                     {
-                        "schema": 1,
+                        "schema": 2,
                         "defaults": {
                             "file_loc": DEFAULT_MAX_FILE_LOC,
                             "max_def_loc": DEFAULT_MAX_DEF_LOC,
@@ -706,9 +820,11 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
                             "swallowers": 0,
                             "view_impure": 0,
                             "pkg_cycles": 0,
+                            "backend_leaks": 0,
                         },
                         "files": dict(sorted(measured_files.items())),
                         "pkg_cycles": dict(sorted(cycles.items())),
+                        "backend_leaks": dict(sorted(backend_leaks.items())),
                     },
                     indent=2,
                     sort_keys=True,
@@ -721,7 +837,14 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
                 if count > lim:
                     violations.append((
                         pkg_rel, 1,
-                        f"[intra-pkg-module-dag-ratchet] {count} mutual lisp/ module cycle(s) exceeds ceiling {lim}",
+                        f"[intra-pkg-module-dag-ratchet] {count} lisp/ module(s) trapped in Tarjan SCC cycle(s) exceeds ceiling {lim}",
+                    ))
+            for b_rel, count in sorted(backend_leaks.items()):
+                lim = ratchet_backend_leaks.get(b_rel, 0)
+                if count > lim:
+                    violations.append((
+                        b_rel, 1,
+                        f"[no-personal-path-leak] {count} personal/private path or local proxy leak(s) in backend exceeds ceiling {lim}",
                     ))
 
     return violations, len(files)

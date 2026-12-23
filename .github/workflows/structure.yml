@@ -33,7 +33,9 @@ jobs:
           fi
       - name: Verify ETAF Reference Manual book-check
         run: |
-          if [ -d core/packages/etaf-manual ]; then
+          if [ -d manual/etaf-manual ]; then
+            make -C manual/etaf-manual book-check
+          elif [ -d core/packages/etaf-manual ]; then
             make -C core/packages/etaf-manual book-check
           fi
       - name: Policy regression tests (workspace)

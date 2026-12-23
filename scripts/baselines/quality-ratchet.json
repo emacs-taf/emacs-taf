@@ -1,5 +1,10 @@
 {
+  "backend_leaks": {
+    "apps/etaf-reader/backends/ebook-parse/ebook_parse.py": 11,
+    "apps/etaf-youtube/backends/youtube/lib/http.mjs": 1
+  },
   "defaults": {
+    "backend_leaks": 0,
     "file_loc": 800,
     "max_def_loc": 100,
     "max_depth": 16,
@@ -24,7 +29,8 @@
       "max_depth": 25
     },
     "apps/etaf-md/lisp/etaf-md-app.el": {
-      "max_depth": 17
+      "max_depth": 17,
+      "swallowers": 1
     },
     "apps/etaf-md/lisp/etaf-md-assets.el": {
       "max_depth": 17
@@ -210,6 +216,9 @@
       "max_depth": 21,
       "swallowers": 7
     },
+    "apps/maillist/lisp/maillist-rows.el": {
+      "swallowers": 1
+    },
     "apps/maillist/lisp/maillist-service.el": {
       "file_loc": 1016,
       "swallowers": 4
@@ -258,6 +267,9 @@
     },
     "apps/zettel/lisp/zettel-views.el": {
       "max_def_loc": 131
+    },
+    "core/packages/ebox/lisp/ebox-image.el": {
+      "swallowers": 2
     },
     "core/packages/etaf-anim/lisp/etaf-animation.el": {
       "file_loc": 954
@@ -337,7 +349,8 @@
     },
     "core/packages/etaf-gamekit/lisp/etaf-gamekit-frame.el": {
       "max_def_loc": 101,
-      "max_depth": 22
+      "max_depth": 22,
+      "swallowers": 1
     },
     "core/packages/etaf-gamekit/lisp/etaf-gamekit-session.el": {
       "max_depth": 17
@@ -368,16 +381,29 @@
     "core/packages/etaf-install/lisp/etaf-install-native.el": {
       "swallowers": 8
     },
+    "core/packages/etaf-media/lisp/etaf-media-anim-decode.el": {
+      "swallowers": 1
+    },
     "core/packages/etaf-media/lisp/etaf-media-animation.el": {
       "max_depth": 18,
+      "swallowers": 1
+    },
+    "core/packages/etaf-media/lisp/etaf-media-artwork.el": {
       "swallowers": 1
     },
     "core/packages/etaf-media/lisp/etaf-media-card.el": {
       "max_def_loc": 774,
       "max_depth": 21
     },
+    "core/packages/etaf-media/lisp/etaf-media-fullscreen.el": {
+      "swallowers": 1
+    },
+    "core/packages/etaf-media/lisp/etaf-media-mpv-gpu.el": {
+      "swallowers": 1
+    },
     "core/packages/etaf-media/lisp/etaf-media-pip.el": {
-      "max_def_loc": 133
+      "max_def_loc": 133,
+      "swallowers": 1
     },
     "core/packages/etaf-media/lisp/etaf-media-probe.el": {
       "max_def_loc": 114,
@@ -403,6 +429,9 @@
     "core/packages/etaf-posframe/lisp/etaf-posframe-modal.el": {
       "max_def_loc": 169,
       "max_depth": 19
+    },
+    "core/packages/etaf-posframe/lisp/etaf-posframe-options.el": {
+      "swallowers": 1
     },
     "core/packages/etaf-posframe/lisp/etaf-posframe-panel.el": {
       "max_def_loc": 136,
@@ -551,18 +580,33 @@
       "max_def_loc": 158,
       "max_depth": 27,
       "swallowers": 4
+    },
+    "manual/etaf-manual/lisp/etaf-manual-reader-article.el": {
+      "max_def_loc": 139
+    },
+    "manual/etaf-manual/lisp/etaf-manual-reader-model.el": {
+      "file_loc": 830,
+      "swallowers": 2
+    },
+    "manual/etaf-manual/lisp/etaf-manual-reader-views.el": {
+      "swallowers": 5,
+      "view_impure": 2
+    },
+    "manual/etaf-manual/lisp/etaf-manual-reader.el": {
+      "swallowers": 2
     }
   },
   "pkg_cycles": {
-    "apps/etaf-pomodoro": 1,
-    "apps/etaf-reader": 3,
-    "apps/etaf-translate": 1,
-    "apps/zettel": 1,
-    "core/packages/etaf": 7,
+    "apps/etaf-pomodoro": 2,
+    "apps/etaf-reader": 4,
+    "apps/etaf-translate": 2,
+    "apps/zettel": 3,
+    "core/packages/etaf": 9,
     "core/packages/etaf-ext": 3,
-    "core/packages/etaf-install": 1,
-    "incubating/etaf-devtools": 2,
-    "manual/etaf-manual": 3
+    "core/packages/etaf-gamekit": 4,
+    "core/packages/etaf-install": 2,
+    "incubating/etaf-devtools": 4,
+    "manual/etaf-manual": 6
   },
-  "schema": 1
+  "schema": 2
 }

@@ -129,7 +129,7 @@ def rank(path: Path, root: Path) -> tuple[int, str]:
     parts = path.relative_to(root).parts
     if len(parts) >= 3 and parts[:2] == ("core", "packages"):
         pkg_parts = parts[3:]
-    elif len(parts) >= 2 and parts[0] in ("libs", "apps", "games", "packages"):
+    elif len(parts) >= 2 and parts[0] in ("incubating", "manual", "libs", "apps", "games", "packages"):
         pkg_parts = parts[2:]
     elif parts and parts[0] in ("tests", "benchmarks", "examples"):
         pkg_parts = parts

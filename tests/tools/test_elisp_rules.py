@@ -275,6 +275,53 @@ class ElispRulesTests(unittest.TestCase):
             self.assertIn("view-purity-ratchet", hit)
             self.assertIn("intra-pkg-module-dag-ratchet", hit)
 
+    def test_upgraded_tarjan_scc_named_swallower_and_lexical_view_purity(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "scripts/baselines").mkdir(parents=True)
+            (root / "scripts/baselines/quality-ratchet.json").write_text(
+                '{"schema": 2, "files": {}, "pkg_cycles": {}, "backend_leaks": {}}\n', encoding="utf-8"
+            )
+            (root / "workspace.json").write_text(
+                '{"schema": 3, "packages": {"demo": {"path": "apps/demo", "role": "application"}}}\n',
+                encoding="utf-8",
+            )
+            pkg = root / "apps/demo"
+            (pkg / "lisp").mkdir(parents=True)
+            (pkg / "demo.el").write_text(
+                ";;; demo.el --- Demo -*- lexical-binding: t; -*-\n(provide 'demo)\n",
+                encoding="utf-8",
+            )
+            # 3-node directed cycle (a -> b -> c -> a) caught by Tarjan SCC, plus named _err swallower
+            # and lexical etaf-view run-at-time in a non-`-views.el` file.
+            (pkg / "lisp/demo-a.el").write_text(
+                ";;; demo-a.el --- A -*- lexical-binding: t; -*-\n"
+                "(require 'demo-b)\n"
+                "(defun demo-a () (condition-case _err (demo-b) (error nil)))\n"
+                "(defun demo-side () (etaf-view (box (run-at-time 0 nil #'ignore))))\n"
+                "(provide 'demo-a)\n",
+                encoding="utf-8",
+            )
+            (pkg / "lisp/demo-b.el").write_text(
+                ";;; demo-b.el --- B -*- lexical-binding: t; -*-\n"
+                "(require 'demo-c)\n"
+                "(defun demo-b () (demo-c))\n"
+                "(provide 'demo-b)\n",
+                encoding="utf-8",
+            )
+            (pkg / "lisp/demo-c.el").write_text(
+                ";;; demo-c.el --- C -*- lexical-binding: t; -*-\n"
+                "(require 'demo-a)\n"
+                "(defun demo-c () t)\n"
+                "(provide 'demo-c)\n",
+                encoding="utf-8",
+            )
+            v_errs, _ = RULES.check_workspace(root)
+            hit = {msg.split("]")[0].lstrip("[") for _, _, msg in v_errs}
+            self.assertIn("no-silent-error-swallowing", hit)
+            self.assertIn("view-purity-ratchet", hit)
+            self.assertIn("intra-pkg-module-dag-ratchet", hit)
+
 
 if __name__ == "__main__":
     unittest.main()
