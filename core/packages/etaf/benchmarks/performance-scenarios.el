@@ -12,6 +12,7 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'ebox)
+(require 'etaf-retained-resize)
 (declare-function taf-benchmark-register "performance-driver" (id &rest properties))
 
 (defun etaf-resize-benchmark--view (width height)

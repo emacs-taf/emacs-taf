@@ -1,8 +1,9 @@
 ;;; etaf-async.el --- Shared loader completion lifecycle -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Resource and Data share one request lifecycle.  Adapters return a lazy
-;; asynchronous operation; consumers retain their own value/publication model.
+;; Shared asynchronous request lifecycle for Data sources and Controllers.
+;; Adapters return a lazy asynchronous operation; controllers retain their own
+;; value and publication model.
 
 ;;; Code:
 (require 'cl-lib)
@@ -17,14 +18,14 @@
 ;;;###autoload
 (defun etaf-async (start)
   "Describe a lazy asynchronous loader using START.
-Return this value from a Resource loader or Data source operation.  START
-receives RESOLVE and REJECT functions and may return a zero-argument cancel
-function.  It starts work without blocking and completes once: RESOLVE takes
-the ordinary loader result; REJECT takes Emacs condition data.  Returning nil
-means the work cannot be cancelled, but obsolete completion is still ignored.
-The owning Resource or Controller starts and releases the operation; this is
-not a standalone promise.  Native timers and processes may call completion
-functions later on the Emacs thread."
+Return this value from a Data source operation.  START receives RESOLVE and
+REJECT functions and may return a zero-argument cancel function.  It starts
+work without blocking and completes once: RESOLVE takes the ordinary loader
+result; REJECT takes Emacs condition data.  Returning nil means the work
+cannot be cancelled, but obsolete completion is still ignored.
+The owning Data Controller starts and releases the operation; this is not a
+standalone promise.  Native timers and processes may call completion functions
+later on the Emacs thread."
   (unless (functionp start)
     (signal 'wrong-type-argument (list 'functionp start)))
   (etaf--async-create :start start))

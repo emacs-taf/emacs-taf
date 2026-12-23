@@ -19,13 +19,11 @@ The error conditions are part of the public API: a program that calls the framew
 | [`etaf-runtime-error`](runtime.md#error-etaf-runtime-error) | `error` | A Runtime operation cannot complete: use without a mount, malformed mount options or a failed retained update. |
 | [`etaf-observer-error`](incremental-updates-and-publication.md#error-etaf-observer-error) | `error` | Observer context state is built or used with an invalid value, such as a non-function sink. |
 | [`etaf-context-error`](context.md#error-etaf-context-error) | `error` | A Context operation is malformed or a required dependency is missing. |
-| [`etaf-action-error`](actions-behaviors-and-error-boundaries.md#error-etaf-action-error) | `error` | An Action cannot be defined, registered or dispatched. |
 | [`etaf-behavior-error`](actions-behaviors-and-error-boundaries.md#error-etaf-behavior-error) | `error` | A Behavior spec, source, installer or controlled geometry input is invalid. |
 | [`etaf-event-error`](events.md#error-etaf-event-error) | `error` | An event operation has an invalid event context or target. |
 | [`etaf-async-error`](async.md#error-etaf-async-error) | `etaf-reactive-error` | An asynchronous adapter or timeout is invalid. |
 | [`etaf-async-timeout`](async.md#error-etaf-async-timeout) | `etaf-async-error` | An asynchronous wait exceeded its timeout. |
 | [`etaf-async-cancelled`](async.md#error-etaf-async-cancelled) | `etaf-async-error` | Pending asynchronous work was cancelled. |
-| [`etaf-resource-error`](resources.md#error-etaf-resource-error) | `etaf-reactive-error` | A Resource operation is invalid. |
 | [`etaf-data-error`](data-controllers.md#error-etaf-data-error) | `error` | A Data contract is violated: a mutation is already pending, a batch is malformed, a capability is missing or an outcome is not committed. |
 | [`etaf-data-stopped-error`](data-controllers.md#error-etaf-data-stopped-error) | `etaf-data-error` | An operation was attempted on a stopped Data Controller. |
 | [`etaf-animation-error`](animation.md#error-etaf-animation-error) | `error` | An animation operation is invalid. |

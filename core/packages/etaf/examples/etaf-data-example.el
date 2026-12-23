@@ -22,9 +22,8 @@
     (:id 5 :title "Run the complete gate" :owner "Edsger" :status done))
   "Initial records used by the Data Controller example.")
 
-(etaf-action-define etaf-data-example-add (runtime controller next-id)
-  "Insert one task into CONTROLLER using NEXT-ID inside RUNTIME."
-  (ignore runtime)
+(defun etaf-data-example--add (controller next-id)
+  "Insert one task into CONTROLLER using NEXT-ID."
   (let ((identity (etaf-value next-id)))
     (etaf-data-mutate
      controller 'insert
@@ -34,9 +33,8 @@
            :status 'open))
     (etaf-set-value next-id (1+ identity))))
 
-(etaf-action-define etaf-data-example-toggle (runtime controller identity)
-  "Toggle IDENTITY selection in CONTROLLER inside RUNTIME."
-  (ignore runtime)
+(defun etaf-data-example--toggle (controller identity)
+  "Toggle IDENTITY selection in CONTROLLER."
   (etaf-data-select controller identity
                     (not (etaf-data-selected-p controller identity))))
 
@@ -57,7 +55,7 @@
         :role 'button :use (list (etaf-focusable))
         :on-press
         (lambda ()
-          (etaf-dispatch 'etaf-data-example-toggle controller (plist-get task :id)))
+          (etaf-data-example--toggle controller (plist-get task :id)))
     (box :width '(px 36) :font-weight 'bold
          :color
          (if (etaf-value
@@ -140,7 +138,7 @@
                      :use (list (etaf-focusable))
                      :on-press
                      (lambda ()
-                       (etaf-dispatch 'etaf-data-example-add controller next-id))
+                       (etaf-data-example--add controller next-id))
                      (text "+ ADD TASK")))
           (box :height '(lh 1))
           (column :width '(px 720)

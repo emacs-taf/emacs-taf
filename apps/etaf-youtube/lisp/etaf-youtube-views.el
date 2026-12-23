@@ -641,8 +641,7 @@ alters which video an activation opens."
            :if active
        (flex :flex-direction 'row :align-items 'center :justify-content 'space-between
              :flex-shrink 0 :padding '((lh 0) (ch 1))
-         (text :color (plist-get colors :dim) :font-weight 'bold "导航")
-         (etaf-region-badge :region-id etaf-youtube-region-sidebar :shortcut "w"))
+         (text :color (plist-get colors :dim) :font-weight 'bold "导航"))
        (etaf-youtube-sidebar-items :model model :colors colors
                                    :current current :entries etaf-youtube--primary-nav)
        (box :height '(lh 1) :flex-shrink 0)
@@ -670,7 +669,6 @@ alters which video an activation opens."
                       :direct t :number-mode 'activate
                       :neighbors (list :right etaf-youtube-region-content))
         :if active
-    (etaf-region-badge :region-id etaf-youtube-region-sidebar :shortcut "w")
     (etaf-youtube-rail-button
      :for (entry (append etaf-youtube--primary-nav etaf-youtube--personal-nav))
      :key (nth 1 entry)
@@ -688,7 +686,7 @@ alters which video an activation opens."
          (fg (plist-get colors (if active :accent :muted))))
     (etaf-view
      (box :role 'button :tab-index 0 :aria-label label :aria-selected active
-          :ref rail-ref :number-item t
+          :ref rail-ref
           :help-echo (format "%s" label)
           :width '(ch 5) :padding '((lh 0.5) (ch 1)) :flex-shrink 0
           :background-color (when active (plist-get colors :accent-soft))
@@ -727,7 +725,7 @@ alters which video an activation opens."
          (fg (plist-get colors (if active :accent :muted))))
     (etaf-view
      (box :role 'button :tab-index 0 :aria-label label :aria-selected active
-          :ref nav-ref :number-item t
+          :ref nav-ref
           :width 'stretch :flex-shrink 0
           :padding '((lh 0.5) (ch 1))
           :background-color (when active (plist-get colors :accent-soft))
@@ -742,7 +740,6 @@ alters which video an activation opens."
        (flex :flex-direction 'row :align-items 'center :justify-content 'space-between
              :column-gap '(ch 1)
          (flex :flex-direction 'row :align-items 'center :column-gap '(ch 1)
-           (etaf-number-gutter :ref nav-ref)
            (etaf-ui-icon :name view :set 'etaf-youtube-brand
                          :color fg :min-width 2)
            (text (expr label))))))))
@@ -953,7 +950,6 @@ toasts never trigger native GPU occlusion fallbacks."
      (flex :flex-direction 'column :row-gap '(lh 1)
        (flex :flex-direction 'row :align-items 'center :justify-content 'space-between
              :column-gap '(ch 2)
-         (etaf-region-badge :region-id etaf-youtube-region-content :shortcut "t")
          ;; Left: search filter chips, topic chips, or route heading
          (flex :if (eq view 'search) :flex-direction 'row :flex-wrap 'wrap
                :column-gap '(ch 1) :row-gap '(lh 0) :flex-grow 1
@@ -1102,7 +1098,7 @@ affected cards, and image arrival repaints only the card whose thumbnail loaded.
     (etaf-view
      (box :role 'button :tab-index 0 :aria-label (or (plist-get item :title) "")
           :aria-selected active
-          :ref card-ref :number-item t
+          :ref card-ref
           :width (list 'ch columns) :box-sizing 'border-box :overflow 'hidden
           :background-color (plist-get colors (if active :accent-soft :surface))
           :border (etaf-youtube--border (plist-get colors (if active :accent :line)))
@@ -1154,7 +1150,6 @@ affected cards, and image arrival repaints only the card whose thumbnail loaded.
            (flex :flex-direction 'row :align-items 'center
                  :justify-content 'space-between :column-gap '(ch 1)
                  :height '(lh 1) :overflow 'hidden :wrap-mode 'none
-             (etaf-number-gutter :ref card-ref)
              (box :if (and has-author (not portrait))
                   :flex-shrink 1 :height '(lh 1) :overflow 'hidden :wrap-mode 'none
                   :role (when channel-id 'button) :tab-index (when channel-id 0)

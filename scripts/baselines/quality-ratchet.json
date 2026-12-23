@@ -27,24 +27,24 @@
       "max_def_loc": 102
     },
     "apps/etaf-agenda/lisp/etaf-agenda-views-atoms.el": {
-      "max_def_loc": 231,
+      "max_def_loc": 227,
       "max_depth": 23
     },
     "apps/etaf-agenda/lisp/etaf-agenda-views-pages.el": {
-      "file_loc": 1986,
-      "max_def_loc": 340,
+      "file_loc": 1971,
+      "max_def_loc": 339,
       "max_depth": 25
     },
     "apps/etaf-agenda/lisp/etaf-agenda-views.el": {
-      "file_loc": 1593,
-      "max_def_loc": 587,
+      "file_loc": 1586,
+      "max_def_loc": 585,
       "max_depth": 21
     },
     "apps/etaf-bili/lisp/etaf-bili-account.el": {
       "swallowers": 2
     },
     "apps/etaf-bili/lisp/etaf-bili-app.el": {
-      "file_loc": 2368,
+      "file_loc": 2367,
       "max_def_loc": 251,
       "max_depth": 18,
       "swallowers": 24
@@ -92,7 +92,7 @@
       "max_depth": 25
     },
     "apps/etaf-md/lisp/etaf-md-app.el": {
-      "file_loc": 2988,
+      "file_loc": 2984,
       "max_def_loc": 193,
       "max_depth": 25,
       "swallowers": 10
@@ -151,7 +151,7 @@
       "swallowers": 4
     },
     "apps/etaf-ncm/lisp/etaf-ncm-views.el": {
-      "file_loc": 1617,
+      "file_loc": 1577,
       "max_def_loc": 125,
       "swallowers": 1
     },
@@ -221,7 +221,7 @@
       "swallowers": 1
     },
     "apps/etaf-reader/lisp/etaf-reader-views.el": {
-      "file_loc": 1643,
+      "file_loc": 1628,
       "max_def_loc": 143,
       "max_depth": 19,
       "swallowers": 3,
@@ -270,8 +270,8 @@
       "swallowers": 28
     },
     "apps/etaf-telega/lisp/etaf-telega-views.el": {
-      "file_loc": 2205,
-      "max_def_loc": 125,
+      "file_loc": 2171,
+      "max_def_loc": 123,
       "max_depth": 21
     },
     "apps/etaf-term/lisp/etaf-term-app.el": {
@@ -311,18 +311,18 @@
       "swallowers": 1
     },
     "apps/etaf-video-player/lisp/etaf-video-player-views.el": {
-      "file_loc": 1600,
-      "max_def_loc": 161,
+      "file_loc": 1581,
+      "max_def_loc": 157,
       "max_depth": 20
     },
     "apps/etaf-web/lisp/etaf-web-adapter-discourse.el": {
-      "file_loc": 1622,
-      "max_def_loc": 246,
+      "file_loc": 1615,
+      "max_def_loc": 244,
       "max_depth": 25,
       "swallowers": 6
     },
     "apps/etaf-web/lisp/etaf-web-adapter-docs.el": {
-      "file_loc": 1137,
+      "file_loc": 1131,
       "max_def_loc": 178,
       "max_depth": 24,
       "swallowers": 3
@@ -375,7 +375,7 @@
       "swallowers": 1
     },
     "apps/etaf-weread/lisp/etaf-weread-views.el": {
-      "max_def_loc": 108
+      "max_def_loc": 107
     },
     "apps/etaf-youtube/lisp/etaf-youtube-app.el": {
       "swallowers": 6
@@ -399,13 +399,13 @@
       "swallowers": 2
     },
     "apps/etaf-youtube/lisp/etaf-youtube-views.el": {
-      "file_loc": 1071,
-      "max_def_loc": 131,
+      "file_loc": 1066,
+      "max_def_loc": 130,
       "max_depth": 20
     },
     "apps/etaf-youtube/lisp/etaf-youtube-watch.el": {
-      "file_loc": 1456,
-      "max_def_loc": 503,
+      "file_loc": 1452,
+      "max_def_loc": 502,
       "max_depth": 26
     },
     "apps/maillist/lisp/maillist-app.el": {
@@ -431,7 +431,7 @@
       "swallowers": 10
     },
     "apps/tabella/lisp/tabella-app.el": {
-      "file_loc": 884,
+      "file_loc": 882,
       "max_def_loc": 278,
       "max_depth": 18,
       "swallowers": 19
@@ -452,7 +452,7 @@
       "swallowers": 1
     },
     "apps/tabella/lisp/tabella-views-shell.el": {
-      "file_loc": 1159,
+      "file_loc": 1154,
       "max_def_loc": 294,
       "max_depth": 26
     },
@@ -478,7 +478,7 @@
       "max_def_loc": 131
     },
     "core/packages/ebox/lisp/ebox-buffer.el": {
-      "file_loc": 1842,
+      "file_loc": 1853,
       "max_def_loc": 111,
       "max_depth": 18,
       "swallowers": 1
@@ -501,7 +501,7 @@
       "swallowers": 2
     },
     "core/packages/ebox/lisp/ebox-layout.el": {
-      "file_loc": 3295,
+      "file_loc": 3294,
       "max_def_loc": 110,
       "max_depth": 21
     },
@@ -510,13 +510,13 @@
       "max_depth": 18
     },
     "core/packages/ebox/lisp/ebox-node.el": {
-      "file_loc": 1121
+      "file_loc": 1149
     },
     "core/packages/ebox/lisp/ebox-size.el": {
       "swallowers": 1
     },
     "core/packages/ebox/lisp/ebox-style.el": {
-      "file_loc": 1379
+      "file_loc": 1387
     },
     "core/packages/ecss/lisp/ecss-cascade.el": {
       "file_loc": 1256
@@ -631,7 +631,7 @@
       "swallowers": 1
     },
     "core/packages/etaf-install/lisp/etaf-install-catalog.el": {
-      "file_loc": 890,
+      "file_loc": 889,
       "max_depth": 18,
       "swallowers": 4
     },
@@ -772,7 +772,7 @@
       "swallowers": 2
     },
     "core/packages/etaf-ui/lisp/etaf-ui-input.el": {
-      "max_def_loc": 106
+      "max_def_loc": 105
     },
     "core/packages/etaf-ui/lisp/etaf-ui-key-help.el": {
       "max_depth": 17
@@ -789,7 +789,6 @@
       "swallowers": 1
     },
     "core/packages/etaf-ui/lisp/etaf-ui-navigation.el": {
-      "max_def_loc": 105,
       "max_depth": 17
     },
     "core/packages/etaf-ui/lisp/etaf-ui-reactions.el": {
@@ -803,7 +802,7 @@
       "swallowers": 1
     },
     "core/packages/etaf-ui/lisp/etaf-ui-surface.el": {
-      "file_loc": 905,
+      "file_loc": 904,
       "max_def_loc": 332,
       "max_depth": 22,
       "swallowers": 9
@@ -833,14 +832,14 @@
       "max_depth": 17
     },
     "core/packages/etaf/lisp/etaf-component.el": {
-      "max_def_loc": 212,
+      "max_def_loc": 208,
       "max_depth": 21
     },
     "core/packages/etaf/lisp/etaf-controlled-behavior.el": {
       "max_depth": 17
     },
     "core/packages/etaf/lisp/etaf-data.el": {
-      "file_loc": 870,
+      "file_loc": 846,
       "max_def_loc": 107
     },
     "core/packages/etaf/lisp/etaf-events.el": {
@@ -870,7 +869,7 @@
       "swallowers": 3
     },
     "core/packages/etaf/lisp/etaf-keys.el": {
-      "file_loc": 1517,
+      "file_loc": 1515,
       "max_depth": 23,
       "swallowers": 3
     },
@@ -890,9 +889,6 @@
     },
     "core/packages/etaf/lisp/etaf-process.el": {
       "swallowers": 1
-    },
-    "core/packages/etaf/lisp/etaf-projection.el": {
-      "max_depth": 17
     },
     "core/packages/etaf/lisp/etaf-reactive.el": {
       "swallowers": 1

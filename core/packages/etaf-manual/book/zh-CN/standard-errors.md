@@ -19,13 +19,11 @@
 | [`etaf-runtime-error`](runtime.md#error-etaf-runtime-error) | `error` | Runtime 操作无法完成：未挂载就使用、挂载选项畸形或保留更新失败。 |
 | [`etaf-observer-error`](incremental-updates-and-publication.md#error-etaf-observer-error) | `error` | 观察者上下文状态以非法值构造或使用，例如不是函数的 sink。 |
 | [`etaf-context-error`](context.md#error-etaf-context-error) | `error` | Context 操作格式错误，或必需依赖缺失。 |
-| [`etaf-action-error`](actions-behaviors-and-error-boundaries.md#error-etaf-action-error) | `error` | Action 无法定义、登记或派发。 |
 | [`etaf-behavior-error`](actions-behaviors-and-error-boundaries.md#error-etaf-behavior-error) | `error` | Behavior 规格、来源、安装函数或受控几何输入非法。 |
 | [`etaf-event-error`](events.md#error-etaf-event-error) | `error` | 事件操作的上下文或目标非法。 |
 | [`etaf-async-error`](async.md#error-etaf-async-error) | `etaf-reactive-error` | 异步适配器或超时无效。 |
 | [`etaf-async-timeout`](async.md#error-etaf-async-timeout) | `etaf-async-error` | 异步等待超过其超时。 |
 | [`etaf-async-cancelled`](async.md#error-etaf-async-cancelled) | `etaf-async-error` | 待决的异步工作被取消。 |
-| [`etaf-resource-error`](resources.md#error-etaf-resource-error) | `etaf-reactive-error` | Resource 操作无效。 |
 | [`etaf-data-error`](data-controllers.md#error-etaf-data-error) | `error` | Data 契约被违反：已有待决变更、批操作畸形、缺少能力或结果未提交。 |
 | [`etaf-data-stopped-error`](data-controllers.md#error-etaf-data-stopped-error) | `etaf-data-error` | 对已停止的 Data Controller 执行了操作。 |
 | [`etaf-animation-error`](animation.md#error-etaf-animation-error) | `error` | 动画操作无效。 |

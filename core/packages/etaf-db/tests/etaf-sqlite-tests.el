@@ -108,7 +108,11 @@
       (should (plist-get outcome :reconciliation-token))
       (should (equal (plist-get (plist-get outcome :result) :operation)
                      'insert))
-      (should (= (plist-get (plist-get outcome :result) :id) 3)))))
+      (should (= (plist-get (plist-get outcome :result) :id) 3))
+      (should-not (plist-member outcome :external-commit-certainty))
+      (should-not (plist-member outcome :mutation-result))
+      (should-error (etaf-sqlite-source 'not-a-database)
+                    :type 'wrong-type-argument))))
 
 (ert-deftest etaf-sqlite-mutation-outcome-reports-rollback ()
   "A failed SQLite mutation reports rollback and preserves the original error."
@@ -121,6 +125,8 @@
       (should (eq (plist-get outcome :certainty) 'rolled-back))
       (should (consp (plist-get outcome :error)))
       (should (plist-get outcome :reconciliation-token))
+      (should-not (plist-member outcome :external-commit-certainty))
+      (should-not (plist-member outcome :mutation-result))
       (should (= (plist-get loaded :total) 2)))))
 
 (ert-deftest etaf-sqlite-post-commit-signal-reports-unknown ()

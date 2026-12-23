@@ -170,7 +170,6 @@ clickable author name."
              :border (etaf-bili--border (etaf-bili-color (if is-sel :accent :line)))
              :background-color bg :overflow 'hidden
              :ref card-ref
-             :number-item t
              :role 'button :tab-index 0
              :aria-label (plist-get row :title)
              :aria-selected is-sel
@@ -201,7 +200,6 @@ clickable author name."
            (text (expr (plist-get row :title))))
          (flex :height '(lh 1) :width 'stretch :align-items 'center
                :justify-content 'space-between :gap '((lh 0) (ch 1))
-           (etaf-number-gutter :ref card-ref)
            (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :overflow 'hidden
                 :wrap-mode 'none
                 :tab-index (when (and mid (> mid 0) on-author) 0)
@@ -292,7 +290,6 @@ clickable author name."
            :region '(:id navigation :label "频道" :key "w" :direct t
                          :number-mode activate :enter bili-popular))
      (list
-      (etaf-node 'etaf-region-badge (list :region-id 'navigation :shortcut "w") nil)
       (etaf-node
        'row (list :role 'tablist :focus-group 'horizontal :item-gap '(ch 1))
        (mapcar
@@ -306,7 +303,6 @@ clickable author name."
              (append
               (list :role 'tab :tab-index 0 :height '(lh 1)
                     :padding '((lh 0) (ch 1))
-                    :number-item t
                     :color (etaf-bili-color (if sel :accent :muted))
                     :font-weight (if sel 'bold 'normal)
                     :background-color (when sel (etaf-bili-color :accent-soft))
@@ -318,12 +314,7 @@ clickable author name."
                     :aria-label lbl
                     :on-press (lambda () (funcall on-mode key)))
               (when ref (list :ref ref)))
-             (list (if (and ref (not compact))
-                       (etaf-node
-                        'row (list :item-gap '(ch 0) :cross-align 'center)
-                        (list (etaf-node 'etaf-number-gutter (list :ref ref) nil)
-                              (etaf-node 'text nil (list lbl))))
-                     (etaf-node 'text nil (list lbl)))))))
+             (list (etaf-node 'text nil (list lbl))))))
         items))
       (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)) nil)
       (when busy (etaf-node 'etaf-bili--loading-indicator nil nil))

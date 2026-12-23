@@ -17,7 +17,6 @@
 (require 'etaf-component)
 (require 'etaf-reactive)
 (require 'etaf-context)
-(require 'etaf-resource)
 (require 'etaf-data)
 (require 'etaf-runtime)
 (require 'etaf-events)
@@ -53,10 +52,11 @@
                     (if (etaf-computed-evaluated value)
                         (etaf--inspect-preview (etaf-computed-value value) 48)
                       "unevaluated")))
-           ((etaf-resource-p value)
-            (format "#<etaf-resource %s>" (etaf-resource-status value)))
            ((etaf-data-controller-p value)
-            (format "#<etaf-data %s>" (etaf-data-status value)))
+            (format "#<etaf-data %s>"
+                    (condition-case nil
+                        (etaf-untracked (etaf-value (etaf-data-status value)))
+                      (etaf-data-stopped-error 'stopped))))
            ((hash-table-p value)
             (format "#<hash-table %d>" (hash-table-count value)))
            ((keymapp value) "#<keymap>")
@@ -78,7 +78,7 @@
      ((or (functionp value) (bufferp value) (windowp value) (framep value)
           (hash-table-p value) (keymapp value) (etaf-runtime-p value)
           (etaf-ref-p value) (etaf-computed-p value)
-          (etaf-resource-p value) (etaf-data-controller-p value)
+          (etaf-data-controller-p value)
           (recordp value))
       (etaf--inspect-preview value 80))
      ((proper-list-p value)
@@ -475,28 +475,20 @@ row spans without modifying the buffer or caches."
             :deps (etaf--inspect-computed-deps val)
             :subs (etaf--inspect-source-subs val)
             :editable-p nil)))
-   ((etaf-resource-p val)
-    (let ((st (etaf-resource-status val)))
-      (list :name name
-            :kind 'resource
-            :status st
-            :value (etaf--inspect-safe-value (etaf-resource-value val))
-            :value-preview (etaf--inspect-preview (etaf-resource-value val) 80)
-            :error-preview (when-let* ((err (etaf-resource-error val)))
-                             (etaf--inspect-preview err 80))
-            :editable-p nil)))
    ((etaf-data-controller-p val)
-    (list :name name
-          :kind 'data-controller
-          :status (etaf-data-status val)
-          :total (etaf-data-total val)
-          :page (etaf-data-page val)
-          :page-size (etaf-data-page-size val)
-          :value-preview (format "page %s · total %s · %s"
-                                 (etaf-data-page val)
-                                 (etaf-data-total val)
-                                 (etaf-data-status val))
-          :editable-p nil))
+    (let ((status (etaf-untracked (etaf-value (etaf-data-status val))))
+          (total (etaf-untracked (etaf-value (etaf-data-total val))))
+          (page (etaf-untracked (etaf-value (etaf-data-page val))))
+          (page-size (etaf-untracked (etaf-value (etaf-data-page-size val)))))
+      (list :name name
+            :kind 'data-controller
+            :status (etaf--inspect-safe-value status)
+            :total (etaf--inspect-safe-value total)
+            :page (etaf--inspect-safe-value page)
+            :page-size (etaf--inspect-safe-value page-size)
+            :value-preview (format "page %s · total %s · %s"
+                                   page total status)
+            :editable-p nil)))
    (t
     (list :name name
           :kind 'value

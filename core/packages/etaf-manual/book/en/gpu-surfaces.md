@@ -75,7 +75,7 @@ Render a theme-adaptive GPU-accelerated vector chart (`line`, `area`, `bar`, or 
 
 ## Exclusive GPU renderer and paint-target bridge
 
-<!-- index: etaf-gpu-available-p; etaf-gpu-info; etaf-gpu-mvp-open; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
+<!-- index: etaf-gpu-available-p; etaf-gpu-info; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
 
 Any ETAF application can render its entire view tree directly onto an `egfx` hardware compositor surface by passing `:renderer 'gpu` (or `:renderer 'auto`) to `etaf-app-open` or `etaf-mount`. Ebox owns CSS cascade, flex/grid layout, scrolling, focus, and input editing, while skipping text buffer painting (`buffer-size` stays 0), measuring text with Emacs's active Latin and CJK font stack via the platform text engine (CoreText on macOS, runtime `dlopen` Pango/Cairo on Linux, DirectWrite/Direct2D on Windows), preserving the live GPU surface across modal and overlay root swaps, and pushing minimal scene deltas to `egfx`.
 
@@ -86,14 +86,6 @@ Return non-nil when hardware GPU rendering via `egfx` is available for BUFFER-OR
 #### Function: etaf-gpu-info (&optional buffer-or-name)
 
 Return a diagnostic plist (`:active`, `:backend`, `:flush-count`, `:last-ops`, `:last-mode` as `'full`, `'incremental`, or `'reconcile`, `:surface-reuses`, `:scroll-y`, `:doc-height`, `:line-height`, `:font-size`, `:font-family`, `:stats`) for BUFFER-OR-NAME's active GPU renderer, or nil when rendering in text mode.
-
-#### Function: etaf-gpu-mvp-open (&optional renderer)
-
-Open the pure-ETAF GPU example buffer with RENDERER (default `gpu`).
-
-#### Function: etaf-gpu-mvp-open-text ()
-
-Open the pure-ETAF GPU example buffer with the standard text buffer renderer for side-by-side comparison.
 
 #### Function: ebox-paint-node-info (node &optional buffer-or-name)
 

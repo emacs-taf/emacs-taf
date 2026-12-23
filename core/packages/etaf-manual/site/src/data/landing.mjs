@@ -9,7 +9,6 @@ const media = 'https://etaf.top/media';
 const repoOverrides = {
   'etaf-manual': `${github}/etaf/tree/main/packages/etaf-manual`,
   'etaf-translate': `${github}/etaf/tree/main/packages/etaf-translate`,
-  'etaf-hints': `${github}/etaf/tree/main/packages/etaf-hints`,
   'etaf-web': `${github}/emacs-taf/tree/main/apps/etaf-web`,
   'etaf-balatro': `${github}/emacs-taf/tree/main/games/etaf-balatro`,
 };
@@ -134,11 +133,6 @@ const extensions = [
    'Immersive English-to-Chinese paragraph translation overlay in Emacs',
    '跨 ETAF 应用的沉浸式逐段双语对照翻译',
    'Emacs 里的 ETAF 沉浸式双语对照翻译扩展'],
-  ['etaf-hints', 'site/shots-2026/etaf-hints.webp', 1600, 915,
-   'Vimium-style quick-jump labels for every interactive element',
-   'Keyboard quick-jump hint labels overlaid on a mailing-list view in Emacs',
-   '覆盖交互控件的 Vimium 风格键盘快跳标签',
-   'Emacs 里的 ETAF 键盘快跳提示扩展'],
 ];
 
 // [name, mediaPath, width, height, enCaption, enAlt, zhCaption, zhAlt]

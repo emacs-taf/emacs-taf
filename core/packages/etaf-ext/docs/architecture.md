@@ -2,14 +2,14 @@
 
 ## Purpose and Layering
 
-`etaf-ext` sits above `etaf`, `etaf-ui`, and `etaf-posframe` and consumes only their declared public APIs. It never calls `ebox-` primitives or internal `etaf--` / `etaf-ui--` symbols, and it bundles zero concrete business plugins. Independent extension packages (`etaf-translate`, `etaf-hints`, `etaf-highlight`, third-party extensions, and user scripts) depend unidirectionally on `etaf-ext`, while standalone developer tools such as `etaf-devtools` remain completely independent.
+`etaf-ext` sits above `etaf`, `etaf-ui`, and `etaf-posframe` and consumes only their declared public APIs. It never calls `ebox-` primitives or internal `etaf--` / `etaf-ui--` symbols, and it bundles zero concrete business plugins. Independent extension packages (`etaf-translate`, `etaf-highlight`, `etaf-export`, third-party extensions, and user scripts) depend unidirectionally on `etaf-ext`, while standalone developer tools such as `etaf-devtools` remain completely independent.
 
 ```
 ecss -> ekp -> ebox -> etaf -> etaf-ui -> etaf-posframe -> etaf-ext
                                                              ^
                +--------------------+------------------+-----+------------+
                |                    |                  |                  |
-        etaf-translate          etaf-hints       etaf-highlight      user scripts
+        etaf-translate        etaf-highlight      etaf-export       user scripts
 ```
 
 ## Module Responsibilities

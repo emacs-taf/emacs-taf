@@ -37,7 +37,7 @@
 
 (cl-defstruct (etaf--source (:constructor nil) (:copier nil))
   "Common reactive source state."
-  value test (version 0) subs (nsubs 0) (dead 0) (mark 0) name)
+  value test (version 0) subs (nsubs 0) (dead 0) (mark 0) (dmark 0) name)
 
 (cl-defstruct (etaf-ref (:include etaf--source)
                         (:constructor etaf--ref-create)
@@ -186,29 +186,38 @@ by identity; other values use `equal'."
   (cl-incf (etaf--source-nsubs source)))
 
 (defun etaf--set-deps (node new failed)
-  "Install NEW as NODE's dependencies.
-When FAILED is non-nil the run did not complete: keep old dependencies too."
+  "Install deduplicated NEW as NODE's dependencies.
+When FAILED is non-nil the run did not complete: keep old dependencies too.
+Uses `dmark' separately from `mark' and deduplicates NEW so nested computed
+refreshes that overwrite `mark' never produce duplicate subscriptions."
   (let ((old (etaf--node-deps node)))
-    ;; Fast path: the same reads in the same order.
+    ;; Fast path: identical reads in the same order with no duplicates.
     (let ((a old) (b new))
       (while (and a b (eq (car a) (car b)))
         (setq a (cdr a) b (cdr b)))
       (unless (and (null a) (null b))
-        (let ((stamp (cl-incf etaf--stamp)))
-          (dolist (s new) (setf (etaf--source-mark s) stamp))
-          (dolist (s old)
-            (if (eq (etaf--source-mark s) stamp)
-                (setf (etaf--source-mark s) 0)
-              (if failed
-                  (push s new)
-                (etaf--unsubscribe s node))))
+        (let ((stamp (cl-incf etaf--stamp))
+              (dedup nil))
           (dolist (s new)
-            (when (eq (etaf--source-mark s) stamp)
-              (setf (etaf--source-mark s) 0)
-              (etaf--subscribe s node))))
-        (if (etaf-effect-p node)
-            (setf (etaf-effect-deps node) new)
-          (setf (etaf-computed-deps node) new))))))
+            (unless (eq (etaf--source-dmark s) stamp)
+              (setf (etaf--source-dmark s) stamp)
+              (push s dedup)))
+          (setq dedup (nreverse dedup))
+          (dolist (s old)
+            (if (eq (etaf--source-dmark s) stamp)
+                (setf (etaf--source-dmark s) 0)
+              (if failed
+                  (unless (eq (etaf--source-dmark s) stamp)
+                    (setf (etaf--source-dmark s) 0)
+                    (push s dedup))
+                (etaf--unsubscribe s node))))
+          (dolist (s dedup)
+            (when (eq (etaf--source-dmark s) stamp)
+              (setf (etaf--source-dmark s) 0)
+              (etaf--subscribe s node)))
+          (if (etaf-effect-p node)
+              (setf (etaf-effect-deps node) dedup)
+            (setf (etaf-computed-deps node) dedup)))))))
 
 (defun etaf--release-deps (node)
   "Unsubscribe NODE from all its dependencies."
@@ -305,7 +314,10 @@ When FAILED is non-nil the run did not complete: keep old dependencies too."
           (when changed
             (cl-incf (etaf-computed-version computed))
             (dolist (node (etaf-computed-subs computed))
-              (when (etaf--node-live-p node computed)
+              (when (and (not (eq node etaf--observer))
+                         (not (and (etaf-effect-p node)
+                                   (etaf-effect-running node)))
+                         (etaf--node-live-p node computed))
                 (etaf--stale node 2)))))
       (setf (etaf-computed-evaluating computed) nil))))
 

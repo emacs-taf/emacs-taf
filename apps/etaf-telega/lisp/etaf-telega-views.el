@@ -614,9 +614,7 @@ state instead of its prompt."
                             ((string-empty-p status) "搜索")
                             (t (etaf-telega--one-line status 18)))))
     (etaf-telega--bar
-     (list (etaf-node 'etaf-region-badge
-                      (list :region-id 'telega-list :shortcut "w") nil)
-           (if (etaf-value (plist-get model :searching))
+     (list (if (etaf-value (plist-get model :searching))
                (etaf-telega--bar-button 'chevron-left "退出搜索 (ESC)"
                                         #'etaf-telega-search-exit)
              (etaf-telega--bar-menu 'menu "菜单" (etaf-telega--list-menu-items me)
@@ -673,8 +671,6 @@ the details pane switch and the more menu end the band."
          t)
       (etaf-telega--bar
        (list back
-             (etaf-node 'etaf-region-badge
-                        (list :region-id 'telega-chat :shortcut "t") nil)
              (etaf-node 'box (list :flex-shrink 1 :flex-grow 1 :flex-basis '(ch 0)
                                    :min-width '(ch 0) :padding-inline '(ch 1))
                         (list (etaf-telega--bar-title
@@ -709,9 +705,7 @@ In a row it takes the free width.  PROPS add text style such as
              (list (etaf-telega--count-label unread))))
 
 (defun etaf-telega--strip-capacity (columns)
-  "Return max Layer 3 action items that fit cleanly inside COLUMNS.
-`etaf-action-strip' renders a single nowrap row; keeping item count within
-the pane's width prevents flex-shrink from collapsing labels."
+  "Return max item-action entries that fit cleanly inside COLUMNS."
   (max 2 (min 6 (/ (max 20 (- (or columns 60) 13)) 10))))
 
 (defun etaf-telega--chat-item-actions (chat &optional max-items)
@@ -757,7 +751,6 @@ ACTION carries a live typing/uploading indicator for CHAT when active."
          (muted-color (if current (etaf-telega-color :ink) (etaf-telega-color :muted))))
     (etaf-node
      'flex (list :ref row-ref
-                 :number-item t
                  :item-actions (etaf-telega--chat-item-actions chat max-actions)
                  :flex-direction 'column :width 'stretch
                  :background-color (if current (etaf-telega-color :selected)
@@ -771,7 +764,6 @@ ACTION carries a live typing/uploading indicator for CHAT when active."
        'flex (list :flex-direction 'row :align-items 'flex-start :width 'stretch
                    :padding-inline '(ch 1) :column-gap '(ch 1))
        (list
-        (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
         (etaf-node 'etaf-avatar
                    (list :name title :initials (etaf-telega--initial title)
                          :src (plist-get chat :photo) :size '(ch 6) :lines 4
@@ -840,8 +832,7 @@ ACTION carries a live typing/uploading indicator for CHAT when active."
                                                :background-color (etaf-telega-color :accent))
                                     (list "●")))
                         ((plist-get chat :pinned)
-                         (etaf-ui-icon 'pin :min-width 1 :color muted-color))))))))))
-      (etaf-node 'etaf-action-strip (list :ref row-ref) nil)))))
+                         (etaf-ui-icon 'pin :min-width 1 :color muted-color))))))))))))))
 
 (defun etaf-telega--scroll-body (ref &rest props)
   "Return the style of a scrolling screen body with REF and extra PROPS.
@@ -963,7 +954,6 @@ A two-line avatar sits beside the title over its member count or presence."
          (current (funcall selected id)))
     (etaf-node
      'flex (list :ref row-ref
-                 :number-item t
                  :flex-direction 'row :align-items 'center :width 'stretch
                  :padding-inline '(ch 2) :column-gap '(ch 2)
                  :background-color (if current (etaf-telega-color :selected)
@@ -972,8 +962,7 @@ A two-line avatar sits beside the title over its member count or presence."
                                 (list :background-color (etaf-telega-color :surface-2)))
                  :role 'button :tab-index 0 :aria-selected (and current t)
                  :on-press (lambda () (etaf-telega-open-chat id)))
-     (list (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
-           (etaf-node 'etaf-avatar
+     (list (etaf-node 'etaf-avatar
                       (list :name title :initials (etaf-telega--initial title)
                             :src (plist-get chat :photo) :size '(ch 4) :lines 2
                             :background (etaf-telega-sender-color title))
@@ -1002,7 +991,7 @@ A two-line avatar sits beside the title over its member count or presence."
          (snippet (etaf-telega--one-line (or (plist-get msg :text) "") 48))
          (row-ref (etaf-telega--ref 'gmsg (format "%s:%s:%d" cid mid idx))))
     (etaf-node
-     'flex (list :ref row-ref :number-item t
+     'flex (list :ref row-ref
                  :flex-direction 'row :align-items 'flex-start :width 'stretch
                  :padding '((lh 0) (ch 2)) :column-gap '(ch 1)
                  :border-bottom (list '(px 1) 'solid (etaf-telega-color :hairline))
@@ -1012,8 +1001,7 @@ A two-line avatar sits beside the title over its member count or presence."
                  :on-press (lambda ()
                              (etaf-telega-open-chat cid)
                              (when mid (etaf-telega-show-message mid))))
-     (list (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
-           (etaf-node 'flex (list :flex-direction 'column :flex-grow 1
+     (list (etaf-node 'flex (list :flex-direction 'column :flex-grow 1
                                   :flex-basis '(ch 0) :min-width '(ch 0))
                       (list (etaf-node 'flex (list :flex-direction 'row :width 'stretch
                                                    :column-gap '(ch 1))
@@ -1433,7 +1421,6 @@ translated entry, and IN-THREAD hides duplicate comment chips."
          'flex (list :ref msg-ref
                      ;; Reading commands focus rows without adding Tab stops.
                      :tab-index -1
-                     :number-item t
                      :item-actions (etaf-telega--message-item-actions message max-actions)
                      :flex-direction 'column :width 'stretch
                      :padding-top (if (or separator unread-sep (and gap (not bubble)))
@@ -1462,8 +1449,7 @@ translated entry, and IN-THREAD hides duplicate comment chips."
                             :padding-inline '(ch 2) :column-gap '(ch 1)
                             :border-left (list '(px 2) 'solid rule))
                 (delq nil
-                      (list (etaf-node 'etaf-number-gutter (list :ref msg-ref :width 2) nil)
-                            (when marked
+                      (list (when marked
                               (etaf-node 'text (list :color (etaf-telega-color :ok)
                                                      :font-weight 'bold)
                                          (list "✓")))
@@ -1489,8 +1475,7 @@ translated entry, and IN-THREAD hides duplicate comment chips."
               'flex (list :flex-direction 'row :align-items 'flex-start :width 'stretch
                           :padding-inline '(ch 1) :column-gap '(ch 1))
               (delq nil
-                    (list (etaf-node 'etaf-number-gutter (list :ref msg-ref :width 2) nil)
-                          (when marked
+                    (list (when marked
                             (etaf-node 'text (list :color (etaf-telega-color :ok)
                                                    :font-weight 'bold)
                                        (list "✓")))
@@ -1499,8 +1484,7 @@ translated entry, and IN-THREAD hides duplicate comment chips."
                                                  :flex-basis '(ch 0) :min-width '(ch 0)
                                                  :padding-left '(ch 1)
                                                  :border-left (list '(px 2) 'solid rule))
-                                     parts)))))
-           (etaf-node 'etaf-action-strip (list :ref msg-ref) nil))))))))
+                                     parts))))))))))))
 
 (defun etaf-telega--message-rows
     (messages selected posts bubble &optional model in-thread max-actions)
@@ -1861,7 +1845,6 @@ Respects both the search query and active media filter."
                     (etaf-view
                      (flex :flex-direction 'row :align-items 'center :width 'stretch
                            :column-gap '(ch 1)
-                       (etaf-region-badge :region-id 'telega-input :shortcut "b")
                        (expr (etaf-telega--composer-attach))
                        (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                          (etaf-text-input
@@ -1918,10 +1901,10 @@ Respects both the search query and active media filter."
                    children)))
 
 (defun etaf-telega--details-action-row (key label status action)
-  "Return a numbered clickable action row for the details pane."
+  "Return a clickable action row for the details pane."
   (let ((ref (etaf-telega--ref 'detail-act key)))
     (etaf-node
-     'flex (list :ref ref :number-item t
+     'flex (list :ref ref
                  :flex-direction 'row :align-items 'center :width 'stretch
                  :padding '((lh 0) (ch 1)) :column-gap '(ch 1)
                  :pointer 'hand :role 'button :tab-index 0
@@ -1929,15 +1912,14 @@ Respects both the search query and active media filter."
                  :hover-style (list :background-color (etaf-telega-color :surface-2))
                  :on-press action)
      (delq nil
-           (list (etaf-node 'etaf-number-gutter (list :ref ref :width 2) nil)
-                 (etaf-node 'text (list :color (etaf-telega-color :ink)) (list label))
+           (list (etaf-node 'text (list :color (etaf-telega-color :ink)) (list label))
                  (etaf-telega--spacer)
                  (when status
                    (etaf-node 'text (list :color (etaf-telega-color :muted))
                               (list status))))))))
 
 (defun etaf-telega--details-media (messages)
-  "Return numbered thumbnail or media list rows for MESSAGES."
+  "Return thumbnail or media list rows for MESSAGES."
   (let* ((cell (etaf-telega--cell))
          (cw (car cell))
          (lh (cdr cell))
@@ -1957,15 +1939,13 @@ Respects both the search query and active media filter."
                        (let* ((id (plist-get message :id))
                               (ref (etaf-telega--ref 'detail-media id))
                               (src (plist-get (plist-get message :media) :src)))
-                         (etaf-node 'flex (list :ref ref :number-item t
+                         (etaf-node 'flex (list :ref ref
                                                 :flex-direction 'row :align-items 'center
                                                 :overflow 'hidden :pointer 'hand
                                                 :role 'button :tab-index 0 :help-echo "预览"
                                                 :aria-label "预览媒体"
                                                 :on-press (lambda () (etaf-telega-open-media id)))
-                                    (list (etaf-node 'etaf-number-gutter
-                                                     (list :ref ref :width 2) nil)
-                                          (if src
+                                    (list (if src
                                               (etaf-node 'image
                                                          (list :src src
                                                                :columns columns :rows rows)
@@ -1979,7 +1959,7 @@ Respects both the search query and active media filter."
     (nreverse lines)))
 
 (defun etaf-telega--details-files (messages)
-  "Return numbered file rows from MESSAGES."
+  "Return file rows from MESSAGES."
   (mapcar (lambda (message)
             (let* ((id (plist-get message :id))
                    (file (plist-get message :file))
@@ -1995,14 +1975,14 @@ Respects both the search query and active media filter."
                     9)))
 
 (defun etaf-telega--details-links (messages)
-  "Return numbered rows of the newest web pages shared among MESSAGES."
+  "Return rows of the newest web pages shared among MESSAGES."
   (mapcar (lambda (message)
             (let* ((link (plist-get message :link))
                    (id (plist-get message :id))
                    (ref (etaf-telega--ref 'detail-link id))
                    (title (or (and link (plist-get link :title)) ""))
                    (site (or (and link (plist-get link :site)) "")))
-              (etaf-node 'flex (list :ref ref :number-item t
+              (etaf-node 'flex (list :ref ref
                                      :flex-direction 'row :align-items 'flex-start :width 'stretch
                                      :padding-top '(lh 0) :column-gap '(ch 1)
                                      :pointer 'hand :role 'button :tab-index 0
@@ -2010,8 +1990,7 @@ Respects both the search query and active media filter."
                                      :hover-style (list :background-color
                                                         (etaf-telega-color :surface-2))
                                      :on-press (lambda () (etaf-telega-show-message id)))
-                         (list (etaf-node 'etaf-number-gutter (list :ref ref :width 2) nil)
-                               (etaf-node 'flex (list :flex-direction 'column :flex-grow 1
+                         (list (etaf-node 'flex (list :flex-direction 'column :flex-grow 1
                                                       :flex-basis '(ch 0) :min-width '(ch 0))
                                           (list (etaf-node 'box (list :overflow 'hidden :wrap-mode 'none)
                                                            (list (etaf-node 'text (list :color (etaf-telega-color :accent))
@@ -2071,9 +2050,7 @@ Respects both the search query and active media filter."
                         (list :border-left (list '(px 1) 'solid
                                                  (etaf-telega-color :border)))))
      (list
-      (etaf-telega--bar (list (etaf-node 'etaf-region-badge
-                                         (list :region-id 'telega-details :shortcut "r") nil)
-                              (etaf-node 'box (list :padding-inline '(ch 1))
+      (etaf-telega--bar (list (etaf-node 'box (list :padding-inline '(ch 1))
                                          (list (etaf-telega--bar-title "对话信息" nil)))
                               (etaf-telega--spacer)
                               (etaf-telega--bar-button 'close "关闭 (q / C-c i)"
@@ -2192,34 +2169,23 @@ Respects both the search query and active media filter."
                      ((and (not (string-empty-p status))
                            (not (equal status "就绪")))
                       status)
-                     (t nil)))
-         (snap (etaf-ui-cue-state))
-         (hint-shown (or (null snap)
-                         (plist-get snap :layer3-target)
-                         (plist-get snap :modal-p)
-                         (plist-get snap :selecting-region-p)
-                         (not (memq (plist-get snap :mode) '(hold flash off))))))
-    (if (and (null lead) (not hint-shown))
-        (etaf-node 'fragment nil nil)
-      (etaf-node
-       'flex (list :flex-shrink 0 :flex-direction 'row :align-items 'center
-                   :width 'stretch :padding '((lh 0) (ch 2)) :column-gap '(ch 2)
-                   :background-color (etaf-telega-color :surface)
-                   :border-top (list '(px 1) 'solid (etaf-telega-color :border)))
-       (delq nil
-             (list (when lead
-                     (etaf-node 'box (list :flex-shrink 0 :max-width '(ch 26)
-                                           :overflow 'hidden :wrap-mode 'none)
-                                (list (etaf-node 'text (list :color (etaf-telega-color :accent))
-                                                 (list (etaf-telega--one-line lead 24))))))
-                   (when hint-shown
-                     (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                                           :overflow 'hidden)
-                                (list (etaf-view (etaf-key-hint-bar
-                                                  :items items
-                                                  :show-regions t
-                                                  :show-numbers t
-                                                  :show-core t)))))))))))
+                     (t nil))))
+    (etaf-node
+     'flex (list :flex-shrink 0 :flex-direction 'row :align-items 'center
+                 :width 'stretch :padding '((lh 0) (ch 2)) :column-gap '(ch 2)
+                 :background-color (etaf-telega-color :surface)
+                 :border-top (list '(px 1) 'solid (etaf-telega-color :border)))
+     (delq nil
+           (list (when lead
+                   (etaf-node 'box (list :flex-shrink 0 :max-width '(ch 26)
+                                         :overflow 'hidden :wrap-mode 'none)
+                              (list (etaf-node 'text (list :color (etaf-telega-color :accent))
+                                               (list (etaf-telega--one-line lead 24))))))
+                 (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                                       :overflow 'hidden)
+                            (list (etaf-view (etaf-key-hint-bar
+                                              :items items
+                                              :show-core t)))))))))
 
 (etaf-define-component etaf-telega-viewer (&key model)
   "Show MODEL's open photo, video or audio in the in-buffer media viewer."

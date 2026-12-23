@@ -22,7 +22,7 @@ The same buffer works in graphical and in terminal frames. A terminal frame draw
 | --- | --- | --- |
 | `ecss` | Selectors and specificity, stylesheets, origins and importance, cascade layers, CSS-wide values, custom properties and `var()`, inheritance, computed styles and the provenance of each computed value | Text properties, layout, reactive updates and buffers |
 | `ebox` | The retained tree of text, box, row, column, flex, grid and image nodes; computed styles through ECSS; text measurement; box, flex and grid layout; scrolling and the viewport; line composition and direct buffer updates; focus, pointer targets, keymaps, dragging and text input sessions | Components, application state and reactivity |
-| `etaf` | View and Component syntax, reactive state and bindings, the lifetime of Runtimes, Context, Themes, Behaviors, Actions, Data and Resources, the scoped keyboard layer, and queries about committed Hosts | Layout, hit testing, focus order and buffer writes, which it delegates to Ebox |
+| `etaf` | View and Component syntax, reactive state and bindings, the lifetime of Runtimes, Context, Themes, Behaviors and Data, the scoped keyboard layer, and queries about committed Hosts | Layout, hit testing, focus order and buffer writes, which it delegates to Ebox |
 | `etaf-media` | Native video playback: `etaf-video` Component, source metadata probing, `libmpv` / `ffmpeg` playback sessions, hardware GPU overlays and audio sidecars | General UI controls, which live in `etaf-ui`; non-media applications stay free of native video modules |
 | `etaf-ui` | The official component catalog: reusable components with their keyboard behavior, and the theme tokens they read | Layout, focus and hit testing: its components are ordinary ETAF components |
 | `etaf-doc` | Shared document infrastructure: Markdown parsing, syntax highlighting, block Views, bounded LRU asset caches, async QR/Mermaid/MathJax typesetting, workspace living-doc assets, node protocol and editorial widgets | Application session orchestration and custom document extensions |
@@ -84,7 +84,7 @@ Each kind of fact has one owner. Other packages ask the owner through its public
 | --- | --- |
 | The winning declaration and the computed value of a style property, including inherited values and variables | `ecss` |
 | The node tree, geometry, line composition, which buffer text belongs to which node, focus order, the target of a pointer event, dragging, scrolling and text input sessions | `ebox` |
-| Application state, component instances and their Scopes, Context, Themes, Actions, Data and Resources | `etaf` |
+| Application state, component instances and their Scopes, Context, Themes and Data | `etaf` |
 | Native video playback sessions, hardware GPU overlays and media metadata probing | `etaf-media` |
 | The meaning of each control, such as what activating a button or a checkbox does | `etaf-ui` |
 | Shared Markdown and document parsing, rendering, asset caches and diagram/math typesetting | `etaf-doc` |
@@ -107,12 +107,12 @@ Every change to a mounted interface takes the same path, from a write to the buf
 
 ```text
 write             drain                  node updates           flush                buffer
-ref, Action,  ─▶  dirty effects     ─▶   properties, text  ─▶   style, layout,  ─▶   changed lines
-Data              run                    and child lists        line composition     rewritten
+ref, Data     ─▶  dirty effects     ─▶   properties, text  ─▶   style, layout,  ─▶   changed lines
+                  run                    and child lists        line composition     rewritten
 ```
 
 1. **Mounting.** `etaf-mount` instantiates the View once. It creates a retained tree that keeps the identity of each part of the View and an Ebox node for each Host, and the first flush writes the whole buffer. The static parts of the View are built once and never computed again. Each dynamic part, such as a property value computed by Lisp, a text written as `(expr FORM)`, a conditional or a list, becomes a binding: an effect tied to the part of the tree it updates.
-2. **Writing.** Application code changes state: it writes a ref, dispatches an Action that writes one, or receives new Data. The bindings that read the changed state become dirty, and no others.
+2. **Writing.** Application code changes state: it writes a ref or receives new Data. The bindings that read the changed state become dirty, and no others.
 3. **Draining.** ETAF runs the dirty effects in phase order, as [the path of a write](reactivity.md#the-path-of-a-write) describes. A property binding sets the properties of its Ebox node, a text binding sets its text, and a conditional or a list patches only its own children; keyed children keep their nodes and move. When a component's props change, only the bindings that read them run again. A component written with a render function computes its whole output again, and that output is patched into the same retained tree.
 4. **Flushing.** Each Runtime whose nodes changed commits once. Ebox computes the styles of the changed nodes through ECSS and lays out the tree for the current viewport, recomputing only the boxes whose content or constraints changed; a box of fixed size stops a change from propagating to its ancestors. It then composes the lines, turns the changed regions into line edits and rewrites only those lines.
 5. **Settling.** Post effects run, and then the functions scheduled with `etaf-next-tick`.

@@ -216,13 +216,28 @@ Each plist carries `:ref', `:native-p' (non-nil when declared with `:pane'),
       (puthash runtime (make-hash-table :test #'eq) etaf--pane-memory)))
 
 (defun etaf--pane-note-focus (runtime ref)
-  "Record Host REF inside its enclosing pane for RUNTIME."
+  "Record Host REF inside every enclosing pane in RUNTIME's memory.
+Sets RUNTIME's active pane to the innermost enclosing pane in scope."
   (when (and runtime ref (etaf-runtime-mounted-p runtime))
-    (when-let* ((panes (etaf--panes-in-scope runtime ref))
-                (pane (etaf--pane-containing runtime panes ref))
-                (id (plist-get pane :id)))
-      (puthash id ref (etaf--pane-memory-table runtime))
-      (setf (etaf-runtime-active-pane runtime) id))))
+    (let* ((mem (etaf--pane-memory-table runtime))
+           (lineage (cons ref (etaf-runtime-host-ancestor-refs runtime ref)))
+           (table (etaf-runtime-pane-hosts runtime)))
+      (when (> (hash-table-count table) 0)
+        (dolist (anc lineage)
+          (when-let* ((seg (gethash anc table))
+                      ((eq (etaf--seg-kind seg) 'host))
+                      ((etaf--seg-live seg))
+                      (props (etaf--host-props (etaf--seg-data seg)))
+                      ((not (plist-get props :disabled)))
+                      (decl (or (plist-get props :pane)
+                                (plist-get props :region)))
+                      (id (plist-get decl :id)))
+            (puthash id ref mem))))
+      (when-let* ((panes (etaf--panes-in-scope runtime ref))
+                  (pane (etaf--pane-containing runtime panes ref))
+                  (id (plist-get pane :id)))
+        (puthash id ref mem)
+        (setf (etaf-runtime-active-pane runtime) id)))))
 
 (defun etaf--pane-usable-ref-p (runtime pane ref)
   "Return non-nil when Host REF is live, enabled, and inside PANE."
@@ -288,9 +303,6 @@ Each plist carries `:ref', `:native-p' (non-nil when declared with `:pane'),
     (unless (and pane (etaf--pane-visible-p runtime pane))
       (signal 'etaf-event-error (list (format "Unknown or hidden pane %S" pane-id))))
     (etaf--pane-focus-record runtime pane)))
-
-;;;###autoload
-(defalias 'etaf-region-focus #'etaf-pane-focus)
 
 (defun etaf--pane-cycle (runtime delta)
   "Step DELTA (`1' or `-1') across visible panes in RUNTIME's current scope."

@@ -306,11 +306,11 @@ FIXTURES-SYM is bound to the fixture table and LOG-SYM to the call log."
                         (list :viewport-width 1200 :viewport-height 40))
             (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
             (let ((runtime (etaf-runtime-for-buffer buffer)))
-              (should (etaf-region-focus etaf-youtube-region-shell runtime))
-              (should (etaf-region-focus etaf-youtube-region-content runtime))
-              (should (etaf-region-focus etaf-youtube-region-sidebar runtime))
+              (should (etaf-pane-focus etaf-youtube-region-shell runtime))
+              (should (etaf-pane-focus etaf-youtube-region-content runtime))
+              (should (etaf-pane-focus etaf-youtube-region-sidebar runtime))
               ;; The comment region belongs to the watch page only.
-              (should-error (etaf-region-focus etaf-youtube-region-comments runtime)
+              (should-error (etaf-pane-focus etaf-youtube-region-comments runtime)
                             :type 'etaf-event-error)))
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
@@ -1089,8 +1089,8 @@ instead of deleting the target it just found."
                         (list :viewport-width 1200 :viewport-height 40))
             (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
             (let ((runtime (etaf-runtime-for-buffer buffer)))
-              (should (etaf-region-focus etaf-youtube-region-content runtime))
-              (should (etaf-region-focus etaf-youtube-region-comments runtime)))
+              (should (etaf-pane-focus etaf-youtube-region-content runtime))
+              (should (etaf-pane-focus etaf-youtube-region-comments runtime)))
             (with-current-buffer buffer
               (let ((text (buffer-substring-no-properties (point-min) (point-max))))
                 (should (string-match-p "测试视频一" text))

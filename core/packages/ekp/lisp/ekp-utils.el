@@ -334,12 +334,26 @@ by merging boxes."
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(defvar ekp--loaded-temp-module nil
+  "Temp dynamic module copy loaded by `ekp--module-reload', cleaned on exit.")
+
+(defun ekp--cleanup-temp-module ()
+  "Delete any temporary dynamic module copy left by `ekp--module-reload'."
+  (when (and ekp--loaded-temp-module (file-exists-p ekp--loaded-temp-module))
+    (condition-case nil (delete-file ekp--loaded-temp-module) (file-error nil))
+    (setq ekp--loaded-temp-module nil)))
+
+(add-hook 'kill-emacs-hook #'ekp--cleanup-temp-module)
+
 (defun ekp--module-reload (module)
-  "Load MODULE from a temp copy to allow rebuilding."
-  (let ((tmpfile (make-temp-file
-                  (file-name-nondirectory module))))
-    (copy-file module tmpfile t)
-    (module-load tmpfile)))
+  "Load MODULE, copying to a cleaned temp file only when reloading live."
+  (if (not (bound-and-true-p ekp-c-module-loaded))
+      (module-load module)
+    (ekp--cleanup-temp-module)
+    (let ((tmpfile (make-temp-file (file-name-nondirectory module))))
+      (copy-file module tmpfile t)
+      (setq ekp--loaded-temp-module tmpfile)
+      (module-load tmpfile))))
 
 ;;; C Module Support
 ;; Parallel C implementation using pthreads

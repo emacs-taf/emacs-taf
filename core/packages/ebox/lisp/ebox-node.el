@@ -704,19 +704,39 @@ BG, DECO and HIDDEN are the derived paint state children inherit too."
             (ebox-node-id node) (ebox-node-classes node)
             (ebox-node-attributes node) (ebox--node-all-states node)))))
 
+(defconst ebox--edge-pairs
+  '((ebox/padding-top    . ebox/padding-block-start)
+    (ebox/padding-right  . ebox/padding-inline-end)
+    (ebox/padding-bottom . ebox/padding-block-end)
+    (ebox/padding-left   . ebox/padding-inline-start)
+    (ebox/margin-top     . ebox/margin-block-start)
+    (ebox/margin-right   . ebox/margin-inline-end)
+    (ebox/margin-bottom  . ebox/margin-block-end)
+    (ebox/margin-left    . ebox/margin-inline-start))
+  "Physical/logical edge pairs arbitrated by ECSS cascade precedence.")
+
 (defun ebox--compute-values (node parent-cs scopes)
-  "Run the ECSS cascade for NODE with PARENT-CS and SCOPES."
-  (ecss-computed-style-values
-   (ecss-compute-style
-    ebox-style-schemas node
-    :declarations (ebox-node-decls node)
-    :parent-style (and parent-cs (ebox-cs-vals parent-cs))
-    :adapter ebox--ecss-adapter
-    :scopes (mapcar (lambda (entry)
-                      (ecss-scope-create (nth 1 entry)
-                                         (ebox-style-scope-stylesheet (car entry))
-                                         :subjects t))
-                    scopes))))
+  "Run the ECSS cascade for NODE with PARENT-CS and SCOPES.
+Resolves physical vs logical edge conflicts using ECSS cascade precedence."
+  (let* ((computed
+          (ecss-compute-style
+           ebox-style-schemas node
+           :declarations (ebox-node-decls node)
+           :parent-style (and parent-cs (ebox-cs-vals parent-cs))
+           :adapter ebox--ecss-adapter
+           :scopes (mapcar (lambda (entry)
+                             (ecss-scope-create (nth 1 entry)
+                                                (ebox-style-scope-stylesheet (car entry))
+                                                :subjects t))
+                           scopes)))
+         (vals (ecss-computed-style-values computed)))
+    (dolist (pair ebox--edge-pairs)
+      (let* ((phys (car pair))
+             (log (cdr pair))
+             (winner (ecss-computed-style-precedence-winner computed (list phys log))))
+        (when (eq winner log)
+          (setq vals (plist-put vals phys (plist-get vals log))))))
+    vals))
 
 (defconst ebox--hover-properties
   '(:color :background-color :font-weight :font-style :text-decoration-line
@@ -745,6 +765,14 @@ unsupported property signals `ebox-error'."
            do (setq vals (plist-put vals id value)))
   vals)
 
+(defun ebox--node-uses-explicit-inherit-p (node scopes)
+  "Return non-nil when NODE's declarations or SCOPES use explicit `inherit'."
+  (or (ebox-style--decls-explicit-inherit-p (ebox-node-decls node))
+      (cl-some (lambda (entry)
+                 (ebox-style--stylesheet-explicit-inherit-p
+                  (ebox-style-scope-stylesheet (car entry))))
+               scopes)))
+
 (defun ebox--node-style (node parent-cs)
   "Return the shared computed style of NODE under PARENT-CS.
 A node painting transient pointer hover bypasses the shared style cache and
@@ -755,14 +783,17 @@ merges its :hover-style declarations into the computed paint."
          (scopes (and env (ebox--applicable-scopes node env)))
          (hover (ebox-node-hover node))
          (key (ebox--style-key node scopes))
+         (uses-inherit (ebox--node-uses-explicit-inherit-p node scopes))
          (pkey (and parent-cs
-                    (if ebox-style--explicit-inherit parent-cs
+                    (if uses-inherit parent-cs
                       (ebox-cs-ikey parent-cs))))
          (table (if pkey
                     (or (gethash pkey ebox--cs-cache)
                         (puthash pkey (make-hash-table :test 'equal)
                                  ebox--cs-cache))
                   ebox--root-cs-table)))
+    (when (and uses-inherit ebox--current-mount)
+      (setf (ebox-mount-explicit-inherit ebox--current-mount) t))
     (or (and (not hover) key (gethash key table))
         (let* ((vals (ebox--compute-values node parent-cs scopes))
                (vals (if hover (ebox--hover-values node vals) vals))
@@ -1130,11 +1161,10 @@ the normal font-weight cascade.  Graphical frames return VALS unchanged."
                              (list (plist-get vals 'ebox/height)
                                    (plist-get vals 'ebox/min-height)
                                    (plist-get vals 'ebox/max-height))))))
-    (cl-flet ((edge (physical logical)
-                (let ((p (plist-get vals physical)) (l (plist-get vals logical)))
-                  ;; The later declaration wins; computed values keep both, so
-                  ;; prefer a non-initial logical value.
-                  (if (and l (not (member l '((px 0) (lh 0))))) l p)))
+    (cl-flet ((edge (physical _logical)
+                ;; Physical key already holds the true ECSS cascade winner
+                ;; resolved in `ebox--compute-values'.
+                (plist-get vals physical))
               (border-px (side)
                 (let ((style (plist-get vals (intern (format "ebox/border-%s-style" side))))
                       (width (plist-get vals (intern (format "ebox/border-%s-width" side)))))

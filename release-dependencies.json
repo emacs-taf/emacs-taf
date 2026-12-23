@@ -50,11 +50,6 @@
         "docs"
       ]
     },
-    "etaf-hints": {
-      "resources": [
-        "docs"
-      ]
-    },
     "etaf-highlight": {
       "resources": [
         "docs"
@@ -190,7 +185,6 @@
     "ebox",
     "ecss",
     "etaf-gamekit",
-    "etaf-hints",
     "etaf-highlight",
     "etaf-translate",
     "etaf-export",

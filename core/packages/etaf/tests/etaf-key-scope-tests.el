@@ -169,7 +169,7 @@
       (etaf-key-scope-test-press "<escape>")
       (should (equal log '(return selection)))
       (should (eq (etaf-focused-host-ref runtime) 'outside))
-      (let ((entry (etaf-region-focus 'app runtime)))
+      (let ((entry (etaf-pane-focus 'app runtime)))
         (should (eq entry 'second)))
       (etaf-set-value dialog t)
       (etaf-focus runtime 'dialog)
@@ -300,6 +300,54 @@
     (dolist (command commands)
       (should (commandp command))
       (should-error (call-interactively command) :type 'user-error))))
+
+(ert-deftest etaf-key-scope-host-with-press-and-keys-survives-rerenders ()
+  "A Host declaring both `:on-press' and `:keys' keeps pointer activation and scoped keys across re-renders."
+  (let ((version (etaf-ref 1))
+        (press-log nil)
+        (key-log nil))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+          (column
+            (box :ref 'combo
+                 :tab-index 0
+                 :class (format "v-%d" (etaf-value version))
+                 :on-press (lambda () (push (etaf-value version) press-log))
+                 :keys (list (list "a"
+                                   (lambda () (push (etaf-value version) key-log))
+                                   "Combo action"))
+              (text (expr (format "Combo v%d" (etaf-value version))))))))
+      (save-window-excursion
+        (switch-to-buffer (current-buffer))
+        (etaf-focus runtime 'combo)
+        (cl-flet ((click-combo ()
+                    (let* ((pos (etaf-host-ref-position runtime 'combo))
+                           (map (get-text-property pos 'keymap))
+                           (posn (list (selected-window) pos '(2 . 2) 0))
+                           (overriding-local-map map))
+                      (should (keymapp map))
+                      (should (lookup-key map [down-mouse-1]))
+                      (execute-kbd-macro (vector (list 'down-mouse-1 posn)
+                                                 (list 'mouse-1 posn))))))
+          ;; Initial render: both scoped `:keys' and pointer `:on-press' work.
+          (etaf-key-scope-test-press "a")
+          (click-combo)
+          (should (equal (reverse key-log) '(1)))
+          (should (equal (reverse press-log) '(1)))
+          ;; First re-render updating props on the same Host: both still work.
+          (etaf-set-value version 2)
+          (etaf-key-scope-test-press "a")
+          (click-combo)
+          (should (equal (reverse key-log) '(1 2)))
+          (should (equal (reverse press-log) '(1 2)))
+          ;; Second re-render + keyboard activation + pointer click + scoped key.
+          (etaf-set-value version 3)
+          (etaf-activate runtime)
+          (click-combo)
+          (etaf-key-scope-test-press "a")
+          (should (equal (reverse press-log) '(1 2 3 3)))
+          (should (equal (reverse key-log) '(1 2 3))))))))
 
 (provide 'etaf-key-scope-tests)
 ;;; etaf-key-scope-tests.el ends here

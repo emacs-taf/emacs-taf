@@ -13,7 +13,7 @@
 ;; ETAF View.  `etaf-ext' contains only the extension engine, permission-checked
 ;; context runtime, isolated SQLite storage and Extension Manager UI
 ;; (`etaf-ext-manage'); concrete extensions live in their own independent
-;; packages (such as `etaf-hints', `etaf-highlight', `etaf-translate',
+;; packages (such as `etaf-highlight', `etaf-translate',
 ;; `etaf-export' or user config scripts) and register declaratively via
 ;; `etaf-ext-define'.
 ;;

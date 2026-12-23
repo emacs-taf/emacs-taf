@@ -77,21 +77,7 @@
       (kill-buffer buffer)))
   (unless (string-match-p "first" (ebox-render '(box :width (ch 10) "first")))
     (error "Installed string rendering failed"))
-  (if (assoc "ekp" (mapcar (lambda (entry) (cons (alist-get 'name entry) entry)) packages))
-      (let ((calls 0))
-        (require 'ekp)
-        (let ((probe (lambda (&rest _) (cl-incf calls))))
-          (unwind-protect
-              (progn
-                (advice-add 'ekp-pixel-justify :before probe)
-                (ebox-render (ebox-build '(box :width (ch 12) :wrap-mode kp
-                                              "one two three four five six seven")))
-                (unless (> calls 0)
-                  (error "KP installation did not invoke the real EKP provider")))
-            (advice-remove 'ekp-pixel-justify probe))))
-    (when (locate-library "ekp")
-      (error "Default installation unexpectedly found optional EKP")))
-  (princ (format "Clean installation OK: Emacs %s; render, update, selector; EKP %s\n"
-                 emacs-version (if (featurep 'ekp) "verified" "absent"))))
+  (princ (format "Clean installation OK: Emacs %s; render, update, selector\n"
+                 emacs-version)))
 
 ;;; ebox-release-smoke.el ends here

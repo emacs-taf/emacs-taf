@@ -21,7 +21,7 @@
 | 绑定所有权：每个细粒度绑定恰好拥有一个 Host 属性集、一个文本载荷或一个动态子区域，并且只能补丁那个目标。 | Runtime 按站点编译绑定；没有重跑的副作用不碰它的目标。 | 两个绑定互相覆盖输出，或一次更新重建了没有发生改变的子树。 | *etaf-selector-notifies-only-the-changed-keys*、*etaf-component-tracked-props-update-without-setup* |
 | keyed 身份：种类与 key 稳定时保留段、它的 Component 实例、它的 Host 引用与节点；key 缺失或改变会释放旧拥有者。 | 和解在保留任何东西之前比较种类与 key。 | 重排时状态重置，或被移除的 keyed 项继续运行。 | *etaf-view-keyed-list-appends-and-clears*、*etaf-view-component-props-update-retained-instance* |
 | Scope 所有权：副作用与清理属于它们的 Scope，释放先停掉响应式工作、再放掉外部资源。 | Scope 按顺序停掉子级与副作用；已停的 Scope 不接受新工作。 | 已释放的拥有者继续发布，或清理与仍在运行的副作用撞车。 | *etaf-scope-stop-releases-effects-and-owned-children*、*etaf-data-owner-scope-disposes-controller*、*etaf-async-mounted-owner-unmount-invalidates-late-work* |
-| 无渲染副作用：渲染与绑定求值不得写应用状态。 | 写入属于事件、Action、侦听器、副作用、异步完成与显式批处理；Runtime 拒绝渲染期间的 ref 写入。 | 重渲染循环，或出现无人能解释的值。 | Runtime 用 `etaf-render-side-effect-error` 拒绝；其余靠评审 |
+| 无渲染副作用：渲染与绑定求值不得写应用状态。 | 写入属于事件、侦听器、副作用、异步完成与显式批处理；Runtime 拒绝渲染期间的 ref 写入。 | 重渲染循环，或出现无人能解释的值。 | Runtime 用 `etaf-render-side-effect-error` 拒绝；其余靠评审 |
 | Ebox 权威：布局、焦点、原生输入与缓冲区文本都从 Ebox 查询，ETAF 不保留并行拷贝。 | Host 查询读已提交的 Ebox 事实；ETAF 只存索引与语义属性。 | 查询从陈旧的 ETAF 状态回答，或焦点与布局不一致。 | *etaf-events-host-queries*、*etaf-events-retained-host-updates* |
 | 公共边界：应用与目录组件只用 ETAF 公共 API；Ebox 前缀的调用留在 ETAF 或 Ebox 自己的包里。 | 工作区的结构门禁与 API 门禁读取源码；手册自己的门禁拒绝正文里的私有名字。 | 门禁失败；行为也许仍然能用，但接口契约已破。 | `make api-check`、各包的 `check` 目标 |
 

@@ -980,4 +980,20 @@ do not change, removed children must not stay ghost-painted in the buffer."
           (should (= (plist-get (ebox-node-geometry root) :width) 80))
           (assert-parity root buffer))))))
 
+(ert-deftest ebox-long-document-preserves-part-diff-past-512-lines ()
+  "Incremental edits past line 512 keep accurate line diffs and buffer parity."
+  (let* ((items (cl-loop for i from 1 to 540
+                         collect `(box :id ,(format "row-%d" i)
+                                       (text :id ,(format "txt-%d" i)
+                                             ,(format "Row %03d" i)))))
+         (tree `(column :width (ch 30) ,@items)))
+    (ebox-test-with-mounted (buffer root tree)
+      (let ((tail (car (ebox-selector-query root "#txt-535"))))
+        (ebox-node-set-text tail "Row 535 UPDATED")
+        (should (string-match-p "Row 535 UPDATED" (ebox-test-buffer-text buffer)))
+        (should (ebox-test-buffer-matches-render-p root buffer))
+        (let ((report (ebox-buffer-update-report buffer)))
+          (should (eq (plist-get report :strategy) 'lines))
+          (should (= (plist-get report :edits) 1)))))))
+
 ;;; ebox-update-tests.el ends here

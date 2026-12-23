@@ -495,23 +495,20 @@ published props and callbacks; it does not undo the caller's business ref write.
                  ,(let ((etaf--compiling-component-props (append props binding-names)))
                     ;; Expand every embedded View inside its Component prop
                     ;; grammar, including Views produced by lexical macros.
-                    ;; A `:view' runs once per instance, so each prop name
-                    ;; reads its reactive cell wherever the View evaluates
-                    ;; it; a `:render' re-runs and snapshots tracked values.
-                    ;; Nested let/lambda bindings retain normal Elisp shadowing.
+                    ;; Both `:view' and `:render' read each prop lazily from
+                    ;; its reactive cell only when evaluated, so untouched
+                    ;; branches and callback-only props do not create spurious
+                    ;; render subscriptions.  Nested let/lambda bindings retain
+                    ;; normal Elisp shadowing.
                     (macroexpand-all
-                     (if saw-view
-                         `(cl-symbol-macrolet
-                              ,(cl-loop for prop in props for index from 1
-                                        collect `(,prop (etaf-value (aref ,cells ,index))))
-                            (let* ,render-bindings
-                              (ignore ,@binding-names)
-                              ,(etaf-compiler-expand-view view-form :projection)))
-                       `(let ,(etaf--component-prop-bindings props)
-                          (ignore ,@props)
-                          (let* ,render-bindings
-                            (ignore ,@binding-names)
-                            ,render-form)))
+                     `(cl-symbol-macrolet
+                          ,(cl-loop for prop in props for index from 1
+                                    collect `(,prop (etaf-value (aref ,cells ,index))))
+                        (let* ,render-bindings
+                          (ignore ,@binding-names)
+                          ,(if saw-view
+                               (etaf-compiler-expand-view view-form :projection)
+                             render-form)))
                      macroexpand-all-environment)))))
            (setup-lambda
             (when (or saw-setup binding-names)

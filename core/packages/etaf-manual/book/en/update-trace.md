@@ -16,7 +16,7 @@ A ref compares by its shallow rule: lists, vectors, hash tables, records, functi
 
 Outside a batch, the write drains the queued work synchronously before it returns, so a single `etaf-set-value` is already visible when it returns. Inside `etaf-batch` or `etaf-call-with-batch`, delivery is deferred to the outermost batch; nested batches join it, and several writes publish together. Ref reads are not deferred — only observers and Runtime updates are.
 
-Events and Actions run their callbacks inside the same boundary, so an explicit batch composed around an event callback does not create a second publication. The boundary is synchronous: a later asynchronous callback must establish its own batch. If the batch body errors or quits, pending work still drains before the original condition is re-signaled; written refs stay written, and the batch provides neither rollback nor atomic publication across several Runtimes.
+Events run their callbacks inside the same boundary, so an explicit batch composed around an event callback does not create a second publication. The boundary is synchronous: a later asynchronous callback must establish its own batch. If the batch body errors or quits, pending work still drains before the original condition is re-signaled; written refs stay written, and the batch provides neither rollback nor atomic publication across several Runtimes.
 
 ## From marking to retained edits
 
@@ -24,7 +24,7 @@ Events and Actions run their callbacks inside the same boundary, so an explicit 
 
 A write colors its direct observers dirty and their transitive observers for checking, so the drain runs an effect only if the values it actually read have changed. Two kinds of effects matter here. Watchers registered with the default `pre` flush of `etaf-watch` or `etaf-watch-effect` run before any mounted Runtime writes its buffer: they see the new values and the old buffer. Render bindings run in the same phase and turn the new values into retained edits: a property binding patches its own Host's property set, a text binding its own text payload, a structural region its own child list. Each binding owns exactly one target; it may read many reactive sources but may patch only that target.
 
-That ownership is what keeps the update small: the retained tree is the single authority, there is no candidate tree or whole-tree diff, and a binding that did not rerun leaves its nodes untouched. Rendering and binding evaluation must not write application state; writes belong to events, Actions, watchers, effects, async completions and explicit batches.
+That ownership is what keeps the update small: the retained tree is the single authority, there is no candidate tree or whole-tree diff, and a binding that did not rerun leaves its nodes untouched. Rendering and binding evaluation must not write application state; writes belong to events, watchers, effects, async completions and explicit batches.
 
 ## The commit and the buffer write
 
@@ -48,7 +48,7 @@ The order is observable and stable: for one `etaf-set-value` outside a batch, a 
 
 An ordinary reactive binding is the common way into this path, but not the only one. `etaf-runtime-update-host-content` and `etaf-runtime-update-host-contents` replace Host content directly — the retained boundary for high-frequency surfaces such as a video frame — validating every target before the first replacement and publishing once per call, with one revision increment. `etaf-runtime-update-host-geometry` and `etaf-runtime-update-host-geometries` do the same for position, size and layer facts; the caller stays responsible for keeping its own state consistent with the display. `etaf-runtime-refit` and `etaf-refit` republish a changed viewport through the same revision.
 
-Events and Actions enter through the batch boundary, so their callbacks publish exactly like a state write. Animation frames are ordinary refs whose values move over time, so one tick is one commit. Resource and Data completions write one reactive state cell and then follow the same path. In every case the update ends at the same single commit: one flush, one set of line replacements, one revision.
+Events enter through the batch boundary, so their callbacks publish exactly like a state write. Animation frames are ordinary refs whose values move over time, so one tick is one commit. Data completions write one reactive state cell and then follow the same path. In every case the update ends at the same single commit: one flush, one set of line replacements, one revision.
 
 ## Failure and recovery
 

@@ -3,7 +3,7 @@
 [中文说明](README.zh-CN.md) · [Documentation](https://etaf.top) · [Monorepo](https://github.com/emacs-taf/emacs-taf) · [Package Archive](https://etaf.top/packages/)
 
 <!-- BEGIN:GENERATED:core-overview-en -->
-> **Read-only core projection.** This repository aggregates all 17 published ETAF core framework packages, universal extensions, the official installer and the bilingual reference manual from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
+> **Read-only core projection.** This repository aggregates all 16 published ETAF core framework packages, universal extensions, the official installer and the bilingual reference manual from [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) in the **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)**.
 >
 > Please submit all pull requests to **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**.
 <!-- END:GENERATED:core-overview-en -->
@@ -54,7 +54,6 @@ Or add the subdirectories under `packages/` of this checkout directly to `load-p
 
 | Extension | Description |
 | --- | --- |
-| [`etaf-hints`](packages/etaf-hints) | Vimium-style quick keyboard jump hints for interactive targets |
 | [`etaf-highlight`](packages/etaf-highlight) | Persistent text highlighting and anchored notes across ETAF views |
 | [`etaf-translate`](packages/etaf-translate) | Immersive inline and side-by-side translation for ETAF views |
 | [`etaf-export`](packages/etaf-export) | Zero-browser vector SVG and PDF export for rendered ETAF pages |

@@ -768,7 +768,7 @@ PLACEMENT defaults to `etaf-ui-modal-placement' (`center', `right', `left',
                                      (when close-label
                                        (list (etaf-node 'etaf-button
                                                         (list :label close-label :variant 'secondary
-                                                              :number-item t :on-press on-close)
+                                                              :on-press on-close)
                                                         nil))))))))))
 
 (etaf-define-component etaf-tooltip
@@ -817,20 +817,20 @@ the message's semantic color. Anchored placement follows Popover."
 (defun etaf-ui--menu-entry (item iconic close on-select &optional menu-id)
   "Return the popover row selecting ITEM after CLOSE runs.
 ICONIC rows reserve an icon cell so labels align when ITEM has no :icon.
-MENU-ID namespaces each item's `:ref' for modal 1-9 number reuse."
+MENU-ID namespaces each item's `:ref'."
   (let* ((key (plist-get item :key))
          (disabled (plist-get item :disabled))
          (item-ref (intern (format "%s-item-%s" (or menu-id "etaf-menu") key)))
          (press (lambda () (funcall close) (funcall on-select key))))
     (if (not iconic)
         (etaf-node 'etaf-button
-                   (list :key key :ref item-ref :number-item (not disabled)
+                   (list :key key :ref item-ref
                          :label (plist-get item :label)
                          :variant 'ghost :disabled disabled :on-press press)
                    nil)
       (etaf-node
        'flex
-       (list :key key :ref item-ref :number-item (not disabled)
+       (list :key key :ref item-ref
              :flex-direction 'row :align-items 'center :width 'stretch
              :column-gap '(ch 1) :padding-inline '(ch 1)
              :role 'menuitem :aria-label (plist-get item :label)
@@ -966,7 +966,6 @@ PLACEMENT is `right', `left', `top', `bottom' or `center'."
                                        (list (etaf-node 'etaf-button
                                                         (list :label close-label
                                                               :variant 'secondary
-                                                              :number-item t
                                                               :on-press on-close)
                                                         nil))))))))))
 

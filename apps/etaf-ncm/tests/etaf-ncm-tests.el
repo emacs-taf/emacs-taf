@@ -2387,7 +2387,7 @@ precedence over it, so the real command loop finds the player command."
                 (call-interactively (key-binding (kbd "a") t))
                 (should (= host-actions 1))
                 (should-not etaf-ncm-tests--requests)
-                (etaf-region-focus 'ncm-test-content runtime)
+                (etaf-pane-focus 'ncm-test-content runtime)
                 (should (eq (etaf-focused-host-ref runtime) 'ncm-list))
                 (let* ((after (etaf-ncm-state app))
                        (selection (plist-get after :selection))
@@ -3305,32 +3305,29 @@ batch there; private FM answers with new songs, so it keeps the word."
       (should (plist-get (etaf-ncm-state app) :section)))))
 
 (ert-deftest etaf-ncm-tests-progressive-region-direct-and-layer3 ()
-  "Direct region keys (`w'/`t'/`b'), 1-9 reuse and Layer 3 item actions work in 1-3 keys."
+  "Pane switching (`etaf-pane-focus') and item action menu work cleanly."
   (let ((app (etaf-ncm-tests--session)))
     (etaf-ncm-refresh app)
     (etaf-ncm-tests--with-player app
       (let ((rt (etaf-runtime-for-buffer (current-buffer))))
-        ;; 2 keys: `w' -> sidebar, `2' -> switch to 2nd library section.
-        (etaf-ncm-tests--key "w")
-        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'ncm-sidebar))
-        (etaf-ncm-tests--key "2")
-        (should-not (eq (plist-get (etaf-ncm-state app) :section) :daily))
-        ;; Return to daily recommendations and jump to tracks with `t'.
+        ;; Focus sidebar pane.
+        (should (etaf-pane-focus 'ncm-sidebar rt))
+        (should (eq (etaf-active-pane rt) 'ncm-sidebar))
+        ;; Focus tracks pane and open item actions on 2nd visible row.
         (etaf-ncm-locate app :daily)
-        (etaf-ncm-tests--key "t")
-        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'ncm-tracks))
-        ;; 3 keys: `t' -> `2' opens Layer 3 action strip on 2nd visible row, `2' adds to queue!
-        (etaf-ncm-tests--key "2")
+        (should (etaf-pane-focus 'ncm-tracks rt))
+        (should (eq (etaf-active-pane rt) 'ncm-tracks))
+        (etaf-item-actions-open 'ncm-row-1 rt)
         (should (eq (etaf-item-actions-active-target rt) 'ncm-row-1))
         (etaf-ncm-tests--key "<escape>")
         (should (null (etaf-item-actions-active-target rt)))
         (setq etaf-ncm-tests--requests nil)
-        (etaf-ncm-tests--key "2")
-        (etaf-ncm-tests--key "1")
+        (etaf-item-actions-open 'ncm-row-1 rt)
+        (should (etaf-item-actions-trigger "1" rt))
         (should (etaf-ncm-tests--request :play))
-        ;; Direct jump to player bar `b'.
-        (etaf-ncm-tests--key "b")
-        (should (eq (plist-get (etaf-key-cues-snapshot rt) :active-region) 'ncm-player))))))
+        ;; Focus player bar pane.
+        (should (etaf-pane-focus 'ncm-player rt))
+        (should (eq (etaf-active-pane rt) 'ncm-player))))))
 
 (provide 'etaf-ncm-tests)
 

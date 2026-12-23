@@ -6,12 +6,5 @@
       "revision": "52012990a260a901bacd0b8d5c6f9aad9acb982b",
       "subdir": "packages/ecss"
     }
-  },
-  "optional": {
-    "ekp": {
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "revision": "52012990a260a901bacd0b8d5c6f9aad9acb982b",
-      "subdir": "packages/ekp"
-    }
   }
 }

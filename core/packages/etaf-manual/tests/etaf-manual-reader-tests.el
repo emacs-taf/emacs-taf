@@ -189,8 +189,7 @@ a renderer bug."
 
 (ert-deftest etaf-manual-reader-view-renders-chapter-and-example ()
   "The mounted reader shows the article, chrome and a runnable example."
-  (let ((etaf-key-cue-mode 'contextual)
-        (session (etaf-manual-reader-create :language "zh-CN" :chapter 'introduction)))
+  (let ((session (etaf-manual-reader-create :language "zh-CN" :chapter 'introduction)))
     (etaf-manual-reader-test--with-reader session
       (let ((text (etaf-manual-reader-test--text)))
         (should (string-match-p "手册" text))

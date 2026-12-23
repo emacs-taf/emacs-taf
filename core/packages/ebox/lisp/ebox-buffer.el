@@ -30,7 +30,7 @@
   focus-anchor (focus-memory (make-hash-table :test #'eq :weakness 'key))
   (written (make-hash-table)) tick canvas canvas-cookie
   fringe-canvas fringe-cookie canvas-dimmed last-line-overlay
-  (keyboard-owner 'ebox) paint-target scope-cache)
+  (keyboard-owner 'ebox) paint-target scope-cache explicit-inherit)
 
 (defvar ebox--current-mount nil
   "The mount being flushed, which supplies interaction-derived states.")
@@ -664,10 +664,13 @@ geometry inputs only marks it for repainting."
     (let ((cs (ebox-node-cs node)))
       (cond
        ;; Children read their parent's scope environment and, unless an
-       ;; explicit `inherit' exists, only its inherited values; when neither
-       ;; changed their styles stay valid.
-       ((or (and changed (not (and old-cs (not ebox-style--explicit-inherit)
-                                   (eq (ebox-cs-ikey old-cs) (ebox-cs-ikey cs)))))
+       ;; explicit `inherit' exists in this mount, only its inherited values;
+       ;; when neither changed their styles stay valid.
+       ((or (and changed
+                 (not (and old-cs
+                           (not (and ebox--current-mount
+                                     (ebox-mount-explicit-inherit ebox--current-mount)))
+                           (eq (ebox-cs-ikey old-cs) (ebox-cs-ikey cs)))))
             (not (eq old-env (ebox-node-env node))))
         (ebox--do-kids (child node) (ebox--style-pass child cs t)))
        ((/= 0 (logand (ebox-node-dirty node) ebox--d-desc))
@@ -981,8 +984,18 @@ and properties, keeping its unchanged text.  Leave point at the line end."
     (if old
         (ebox--rewrite-parts old parts)
       (ebox--rewrite-span (apply #'concat parts) (line-end-position)))
-    (when (or old (< (hash-table-count written) ebox--written-max))
-      (puthash line parts written))))
+    (when (and (not old) (>= (hash-table-count written) ebox--written-max))
+      ;; Evict the cached line farthest from LINE so scrollable buffers keep
+      ;; part-level incremental diffing past line 512.
+      (let (far-key (far-dist -1))
+        (maphash (lambda (k _v)
+                   (let ((d (abs (- k line))))
+                     (when (> d far-dist)
+                       (setq far-dist d far-key k))))
+                 written)
+        (when far-key
+          (remhash far-key written))))
+    (puthash line parts written)))
 
 (defun ebox--forget-written (mount from)
   "Forget the strings MOUNT wrote to root lines FROM and later."

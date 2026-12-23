@@ -1,6 +1,6 @@
 # Region Navigation
 
-A *region* gives a functional area of the interface a stable name and a keyboard path to it: the sidebar, the result list, the editor pane or the detail view. A Host declares its region with the `:region` property, and the application or the user can then jump to the region's current entry position — where the user last was, or a declared default — instead of tabbing through everything between. `M-g` opens the selector, which shows every region in scope with a hint key and reads one key to jump; `etaf-region-focus` performs the same jump by region id for an application's own keys. This chapter describes the declaration, how the entry is resolved and remembered, how adjacency decides where an arrow goes, and the selector. [Hosts](hosts.md#property-region) defines the `:region` property itself; [Keyboard](keyboard.md) defines the key layer the selector lives in, and [Focus](focus.md) the focus movement it performs.
+A *region* gives a functional area of the interface a stable name and a keyboard path to it: the sidebar, the result list, the editor pane or the detail view. A Host declares its region with the `:region` property, and the application or the user can then jump to the region's current entry position — where the user last was, or a declared default — instead of tabbing through everything between. `M-g` opens the selector, which shows every region in scope with a hint key and reads one key to jump; `etaf-pane-focus` performs the same jump by id for an application's own keys. This chapter describes the declaration, how the entry is resolved and remembered, how adjacency decides where an arrow goes, and the selector. [Hosts](hosts.md#property-region) defines the `:region` property itself; [Keyboard](keyboard.md) defines the key layer the selector lives in, and [Focus](focus.md) the focus movement it performs.
 
 ## Declaring a region
 
@@ -71,22 +71,6 @@ Cycle focus to the previous visible workspace `:pane` in mounted RUNTIME.
 **Errors.** `error→ etaf-runtime-error` when RUNTIME is not mounted.
 
 **See also.** `etaf-pane-next`, `etaf-pane-focus`, `etaf-active-pane`.
-
-#### Function: etaf-region-focus (pane-id &optional runtime)
-
-Compatibility alias for `etaf-pane-focus` during application migration.
-
-**Arguments.** PANE-ID is the pane's `:id` symbol. RUNTIME defaults to the active Runtime.
-
-**Semantics.** Delegates directly to `etaf-pane-focus` so existing applications keep working while migrating from `:region` to `:pane`.
-
-**Returns.** The focused Host reference.
-
-**Errors.** Same as `etaf-pane-focus`.
-
-**Example.** `(etaf-region-focus 'results runtime)`
-
-**See also.** `etaf-pane-focus`, `:pane`, `:region`, `etaf-focus-within`.
 
 ## Adjacency
 

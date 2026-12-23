@@ -2,7 +2,7 @@
 
 [中文说明](README.zh-CN.md)
 
-`etaf-ext` is a pure, universal Chrome/VS Code-style extension engine and manager for any mounted ETAF View. It contains only the engine runtime, permission gating, isolated storage, circuit-breaker isolation, Pure Mode, and the responsive Extension Manager (`M-x etaf-ext-manage`); concrete extensions live in their own independent packages (such as `etaf-translate`, `etaf-hints`, `etaf-highlight`, and `etaf-export`) or in a user's personal Emacs configuration.
+`etaf-ext` is a pure, universal Chrome/VS Code-style extension engine and manager for any mounted ETAF View. It contains only the engine runtime, permission gating, isolated storage, circuit-breaker isolation, Pure Mode, and the responsive Extension Manager (`M-x etaf-ext-manage`); concrete extensions live in their own independent packages (such as `etaf-translate`, `etaf-highlight`, and `etaf-export`) or in a user's personal Emacs configuration.
 
 ## Capabilities
 
@@ -17,7 +17,6 @@
 ## Ecosystem Extensions
 
 - [etaf-translate](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-translate): universal zero-invasion immersive page translation and quick popup built natively on `etaf-ext`.
-- [etaf-hints](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-hints): standalone Vimium-style quick-jump badges for any mounted ETAF page.
 - [etaf-highlight](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-highlight): standalone universal span highlighter and persisted companion note cards.
 - [etaf-export](https://github.com/emacs-taf/etaf/tree/main/packages/etaf-export): zero-browser live vector preview and PDF / SVG exporter for any mounted ETAF page.
 
@@ -32,7 +31,6 @@ Enable the engine and load whichever independent extension packages you want:
 
 ```elisp
 (require 'etaf-ext)
-(require 'etaf-hints)
 (require 'etaf-highlight)
 (etaf-ext-mode 1)
 ```

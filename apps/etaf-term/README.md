@@ -23,7 +23,7 @@ Fast, minimalist, native-feel terminal emulator for Emacs built on
     windows, `etaf-posframe` panels, and the reusable `<etaf-term-surface>`
     component.
   - Zero-patch `etaf-ext` compatibility (`C-c C-e` for `etaf-translate`,
-    `etaf-highlight`, `etaf-hints`, `etaf-export`).
+    `etaf-highlight`, `etaf-export`).
   - Live `etaf-island` progress & status alerts (OSC 9;4, OSC 7501, OSC 9/777).
   - Persistent SQLite command history via `etaf-db` (`C-c C-r`, automatic
     secret filtering) and on-demand multi-line IME Composer (`C-c C-i`).

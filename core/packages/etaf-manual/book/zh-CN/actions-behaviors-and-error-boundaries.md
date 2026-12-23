@@ -1,16 +1,12 @@
-# Action、Behavior 与错误边界
+# Behavior 与错误边界
 
-有三样东西承载应用行为，却不新增 View 节点：*Action* 是通过 Runtime 派发的具名业务变更；*Behavior* 是可复用的非视觉 Host 属性集合，可选带安装函数；*错误边界* 是把某个抛出的错误变成一个值的显式位置。本章定义两个定义宏与构造函数、Action 如何派发与重定义、Behavior 如何安装、保留或替换自己、用于焦点、开关、拖拽与缩放的内置 Behavior，以及它们抛出的两个条件。
+有两类机制承载应用行为，却不新增 View 节点：*Behavior* 是可复用的非视觉 Host 属性集合，可选带安装函数；*错误边界* 是把某个抛出的错误变成一个值的显式位置。本章定义 Behavior 构造函数、Behavior 如何安装、保留或替换自己、用于焦点、开关、拖拽与缩放的内置 Behavior、错误边界，以及 Behavior 抛出的错误条件。
 
-三者都不是 View 节点，也都不渲染：Action 改变应用状态、让响应式系统去发布；Behavior 通过 `:use` 贡献 Host 属性，并在它挂上的 Host 旁边安装代码；错误边界只决定处理哪个条件。Host 属性（包括 `:use`）属于 [Host](hosts.md#property-use)；Action 的写入所发布的树属于[响应式系统](reactivity.md)；透传与重定义的组件一侧属于[组件](components.md)。
+两者都不是 View 节点，也都不渲染：Behavior 通过 `:use` 贡献 Host 属性，并在它挂上的 Host 旁边安装代码；错误边界只决定处理哪个条件。Host 属性（包括 `:use`）属于 [Host](hosts.md#property-use)；回调写入所发布的响应式更新属于[响应式系统](reactivity.md)；透传与重定义的组件一侧属于[组件](components.md)。
 
-<!-- index: Action; Behavior; 错误边界; :use; 安装函数; 清理 -->
+<!-- index: Behavior; 错误边界; :use; 安装函数; 清理 -->
 
 ## 模型
-
-### Action
-
-Action 是一个业务变更的具名、可测试入口。它以普通符号登记在进程级的表里，并且通过 Runtime 而不是直接调用来触发：`etaf-dispatch` 解析出 Runtime，在一次响应式批处理里把该 Runtime 作为第一个参数调用 Action 的函数，并返回函数返回的东西。由于调用是一次批处理，Action 的每次写入都在它返回时一起发布。Action 既不是节点也不是按键绑定；Host 的 `:on-press` 回调或某个键命令想用它时才调用 `etaf-dispatch`。
 
 ### Behavior
 
@@ -19,74 +15,6 @@ Behavior 是规格，不是节点：一个名字、一组语义属性，以及�
 ### 错误边界
 
 错误边界回答一个问题：这次调用抛出的错误该怎么办。`etaf-error-boundary-run` 调用一个函数，在它抛出时把原始条件交给处理函数，处理函数的返回值就是边界的结果。这是在一个显式选定点上的收容，不是错误策略：被包裹调用之外抛出的、以及处理函数自己抛出的，都不被捕获。
-
-## Action
-
-#### Macro: etaf-action-define (name arguments &rest body)
-
-用 NAME、ARGUMENTS 和 BODY 定义并登记具名 Action。
-
-**参数。** NAME 是普通符号：非 nil、非 keyword、且尚未登记。ARGUMENTS 是普通函数参数表；Action 被派发时，它的第一个参数是 Runtime。BODY 是 Action 的函数体，可以以 docstring 开头。
-
-**语义。** 宏为 Action 定义一个函数、把它以 NAME 登记进进程级 Action 表，并展开为引用的 NAME。已登记的 NAME 会被拒绝，除非定义发生在 `etaf-action-redefine-run` 里。Action 的函数只经 `etaf-dispatch` 调用，由后者补上 Runtime 作为第一个参数并在一个批处理里运行。渲染期定义 Action 会被拒绝：登记是副作用。
-
-**返回。** NAME，引用后的符号，所以定义形式求值为 NAME。
-
-**错误。** NAME 已登记时 `error→ etaf-action-error`，消息 `"Duplicate ETAF Action: %S"`；NAME 是 keyword 或不是普通符号时消息 `"Invalid Action registration: %S"`。定义发生在渲染期时 `error→ etaf-render-side-effect-error`，数据为 `(register-action)`。
-
-**示例。** 往调用方自己的列表 ref 里加一项的 Action。
-
-```elisp
-(etaf-action-define demo-add (runtime tasks title)
-  (ignore runtime)
-  (etaf-set-value tasks (cons title (etaf-value tasks))))
-```
-
-**参见。** `etaf-dispatch`、`etaf-action-redefine-run`，以及[组件](components.md)关于回调内批处理的说明。
-
-#### Function: etaf-dispatch (action &rest arguments)
-
-通过活动 Runtime 派发具名 ACTION，参数为 ARGUMENTS。
-
-**参数。** ACTION 是已登记的 Action 名；也可以把 Runtime 显式作为第一个参数传入：`(etaf-dispatch RUNTIME ACTION ...)`。ARGUMENTS 在 Runtime 之后传给 Action 的函数，而 Runtime 永远是第一个参数。
-
-**语义。** 调用解析出 Runtime--显式传入的那个,或动态活动的那个(事件回调与生命周期代码里可用)--并在一次 `etaf-call-with-batch` 里以 `(RUNTIME ARGUMENTS...)` 运行 Action 的函数。Action 的写入在调用返回时一起发布;返回值就是函数的返回值。重定义之后,未来的派发用新函数,因为表是在派发时查的。Runtime 装了 observer 时,这次派发会作为一次被观测的操作上报,见[增量更新与发布](incremental-updates-and-publication.md)章。
-
-**返回。** Action 函数的返回值。
-
-**错误。** ACTION 没有对应的已登记 Action 时 `error→ etaf-action-error`，消息 `"Unknown ETAF Action: %S"`；ACTION 不是符号时消息 `"Action name must be a symbol"`。既没有显式 Runtime、也没有活动且已挂载的 Runtime 时 `error→ etaf-runtime-error`，消息 `"ETAF runtime is not mounted"`。渲染期调用 `error→ etaf-render-side-effect-error`，数据为 `(dispatch-action)`。Action 函数体抛出的错误在批处理排空之后传播；出错之前做出的写入保留。
-
-**示例。** 按钮回调按名派发；也可以带显式 Runtime 直接派发。
-
-```elisp
-(etaf-dispatch 'demo-add tasks "Write tests")
-(etaf-dispatch runtime 'demo-add tasks "Review diff")
-```
-
-**参见。** `etaf-action-define`、`etaf-action-redefine-run` 与[响应式系统](reactivity.md#批处理与-tick)。
-
-#### Function: etaf-action-redefine-run (function)
-
-在允许有意重定义 Action 的前提下运行 FUNCTION。
-
-**参数。** FUNCTION 是零参函数。其它值 `wrong-type-argument`，数据为 `(functionp FUNCTION)`。
-
-**语义。** 调用期间，`etaf-action-define` 可以替换已登记的 Action 而不是报错。替换只改变未来 `etaf-dispatch` 调用所用的进程级名字绑定：它不 flush、不重渲染、也不重启已挂载的 Runtime，而且已经开始的调用继续用它解析到的那个函数。作者工具与测试工具刻意重定义 Action 时用它。
-
-**返回。** FUNCTION 的返回值。
-
-**错误。** FUNCTION 不是函数时 `error→ wrong-type-argument`。FUNCTION 内部的错误原样传播，表停在失败发生时的状态。
-
-**示例。** 测试工具重定义一个 Action 来观察一次调用。
-
-```elisp
-(etaf-action-redefine-run
- (lambda () (etaf-action-define demo-add (runtime tasks title)
-              (ignore runtime tasks title)
-              'observed)))
-```
-
-**参见。** `etaf-action-define` 与[组件](components.md)的 `etaf-component-redefine-run`。
 
 ## Behavior
 
@@ -467,19 +395,6 @@ Behavior 未变化时，每次 Host 属性解析的代价是一次规格比较�
 
 ## 错误与恢复
 
-#### Error: etaf-action-error
-
-消息为 "Invalid ETAF Action"。Action 无法定义、登记或派发时抛出。用 `condition-case` 捕获；失败的调用不返回值。父条件是 `error`，数据是含一个格式化消息字符串的列表。
-
-| 消息 | 起因 |
-| --- | --- |
-| `"Duplicate ETAF Action: %S"` | 在 `etaf-action-redefine-run` 之外对已登记名字调用 `etaf-action-define` |
-| `"Invalid Action registration: %S"` | Action 名是 keyword，或不是普通符号 |
-| `"Action name must be a symbol"` | `etaf-dispatch` 的 ACTION 不是符号 |
-| `"Unknown ETAF Action: %S"` | `etaf-dispatch` 的名字没有登记 |
-
-**参见。** `etaf-action-define`、`etaf-dispatch` 与[响应式系统](reactivity.md#错误与恢复)关于批处理失败契约的说明。
-
 #### Error: etaf-behavior-error
 
 消息为 "Invalid ETAF Behavior"。Behavior 规格、来源、安装函数或受控几何输入非法时抛出。用 `condition-case` 捕获；失败的调用不返回值。父条件是 `error`，数据是含一个格式化消息字符串的列表。
@@ -510,8 +425,6 @@ Behavior 未变化时，每次 Host 属性解析的代价是一次规格比较�
 
 | 失败 | 留下什么 |
 | --- | --- |
-| 重复定义 Action | 已登记的 Action 保留；要刻意替换就用 `etaf-action-redefine-run` |
-| 派发的 Action 函数体抛错 | 出错之前的写入保留并已发布；错误在批处理排空之后传播 |
 | 非法的 Behavior 规格或来源 | 该次提交的 Host 属性解析失败；失败的来源没有安装 Behavior |
 | 安装函数失败 | 提交像其它失败的提交一样回滚，本次提交中做出的安装会被清理；Host 保留它上一次提交的 Behavior |
 | 清理函数失败 | Runtime 收集该错误；其余收尾照常运行 |
@@ -519,6 +432,6 @@ Behavior 未变化时，每次 Host 属性解析的代价是一次规格比较�
 | 错误边界函数内部出错 | HANDLER 收到原始条件；边界返回它的值 |
 | 边界之外或处理函数出错 | 原样传播，带着自己的栈 |
 
-Action 名、Behavior 构造函数与 `:use` 来源是编程契约：失败就在定义处修。Behavior 处理的手势是数据：位移被拒、或受控 READ 给不出几何时，错误从事件回调抛出，事件回调的失败走 Runtime 的普通错误收集。
+Behavior 构造函数与 `:use` 来源是编程契约：失败就在定义处修。Behavior 处理的手势是数据：位移被拒、或受控 READ 给不出几何时，错误从事件回调抛出，事件回调的失败走 Runtime 的普通错误收集。
 
-**参见。** `etaf-dispatch`、`etaf-behavior-create` 与 `etaf-error-boundary-run`。
+**参见。** `etaf-behavior-create` 与 `etaf-error-boundary-run`。

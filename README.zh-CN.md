@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 41 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为四层：`core/packages/`（17 个核心框架、通用扩展、安装器与参考手册包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`apps/`（17 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 40 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为四层：`core/packages/`（16 个核心框架、通用扩展、安装器与参考手册包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`apps/`（17 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立基础库、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -74,7 +74,6 @@
 
 | 扩展 | 职责 | 框架依赖 |
 | --- | --- | --- |
-| [etaf-hints](core/packages/etaf-hints) | 交互元素的快速键盘跳转提示 | etaf、etaf-ui、etaf-ext |
 | [etaf-highlight](core/packages/etaf-highlight) | 跨 ETAF 视图的高亮与批注笔记 | etaf、etaf-ui、etaf-ext |
 | [etaf-translate](core/packages/etaf-translate) | 面向 ETAF 视图的沉浸式双语对照翻译 | etaf、etaf-ui、etaf-posframe、etaf-ext |
 | [etaf-export](core/packages/etaf-export) | 将 ETAF 渲染页面导出为矢量 SVG 与 PDF | etaf、etaf-ui、etaf-ext |
@@ -146,7 +145,7 @@
 <!-- BEGIN:GENERATED:root-layout-zh -->
 ```text
 emacs-taf/
-├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<17 个框架/扩展/手册包>
+├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<16 个框架/扩展/手册包>
 ├── incubating/               # 1 个仅保留在 Monorepo 的孵化包（不进入核心投影）
 ├── apps/                     # 20 个终端应用（已发布应用各自投影 → emacs-taf/<app>）
 ├── games/                    # 3 款游戏（已发布游戏各自投影 → emacs-taf/<game>）

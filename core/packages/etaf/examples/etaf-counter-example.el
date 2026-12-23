@@ -5,7 +5,7 @@
 ;;; Commentary:
 
 ;; This example keeps state inside one retained Component, derives display
-;; values with `etaf-computed', and routes named mutations through an Action.
+;; values with `etaf-computed', and updates state directly in event callbacks.
 
 ;;; Code:
 
@@ -14,9 +14,8 @@
 (defconst etaf-counter-example-buffer-name "*ETAF Counter Example*"
   "Buffer opened by `etaf-counter-example-open'.")
 
-(etaf-action-define etaf-counter-example-update (runtime count operation)
-  "Apply OPERATION to COUNT inside RUNTIME."
-  (ignore runtime)
+(defun etaf-counter-example--update (count operation)
+  "Apply OPERATION to COUNT."
   (etaf-update-value
    count
    (lambda (value)
@@ -32,7 +31,7 @@
   :view
   (box :class "action" :role 'button :use (list (etaf-focusable))
        :on-press
-       (lambda () (etaf-dispatch 'etaf-counter-example-update count operation))
+       (lambda () (etaf-counter-example--update count operation))
     (text (expr label)))
   :styles
   (("&" :flex-grow 1 :flex-shrink 1 :flex-basis (px 160)
@@ -88,7 +87,7 @@
           :label "+  INCREMENT" :operation 'increment))
    (box :height '(lh 1))
    (box :class "note"
-        (text "Public path: Event → Action → Ref → Computed → Runtime commit")))
+        (text "Public path: Event → Ref → Computed → Runtime commit")))
   :styles
   (("&" :width (px 680) :color "#252A2E" :bgcolor "#F8F5EE")
    (".hero" :width (px 680) :padding ((lh 1) (px 18)) :border "#8F432F"

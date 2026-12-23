@@ -16,7 +16,7 @@ Columns with fixed positive character widths take a fast path: each header and r
 
 <!-- index: etaf-table; presentational table -->
 
-#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p numbered)
+#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
 
 Render ordinary ROWS as a presentational Table.
 

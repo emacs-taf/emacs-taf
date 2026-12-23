@@ -10,7 +10,7 @@
   extra status strips. Multi-tab strip appears only when 2+ tabs exist; split
   panes use a 1px hairline divider.
 - **Full ETAF ecosystem behind the scenes**: Integrates silently with
-  `etaf-ext` (`etaf-translate`, `etaf-highlight`, `etaf-hints`, `etaf-export`),
+  `etaf-ext` (`etaf-translate`, `etaf-highlight`, `etaf-export`),
   `etaf-island` (`etaf-activity` / `etaf-notify`), `etaf-db` (SQLite history),
   `etaf-desktop`, and `etaf-posframe`.
 

@@ -33,7 +33,7 @@
 | `ecss` | CSS 层叠引擎：选择器、优先级、层叠、继承、变量与计算样式 | — |
 | `ekp` | Knuth–Plass 段落断行，支持 CJK | — |
 | `ebox` | 渲染成 buffer 文本的保留盒树：测量、盒/flex/grid 布局、样式投影、滚动、增量 buffer 更新与输入原语 | `ecss` |
-| `etaf` | 应用框架：View、Host、Component、响应式状态、Context、Runtime、事件、Behavior、Action、Resource 与 Data | `ebox`、`ecss` |
+| `etaf` | 应用框架：View、Host、Component、响应式状态、Context、Runtime、事件、Behavior 与 Data | `ebox`、`ecss` |
 | `etaf-media` | 原生视频播放：`etaf-video` 组件、源探测、libmpv 与 ffmpeg 播放会话、硬件 GPU 层与音频侧车 | `etaf`、`ebox` |
 | `etaf-ui` | 官方组件库及其主题 token | `etaf` |
 | `etaf-doc` | 共享文档基础设施：Markdown 解析、代码高亮与渲染、有界资产缓存、异步二维码与原生 QuickJS Mermaid/MathJax 排版、工作区资产、节点协议与书刊组件 | `etaf`、`etaf-ui` |
@@ -85,9 +85,7 @@
 
 **Context。** 祖先用 `etaf-provide` 提供、后代用 `etaf-inject` 读取的值。见 [Context](context.md)。
 
-**Action。** 用 `etaf-action-define` 定义、用 `etaf-dispatch` 调用的具名命令。Action 的第一个参数是 Runtime。见 [Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)。
-
-**Behavior。** 一组可复用的非视觉 Host 属性，外加一个可选的、返回清理函数的安装函数。用 `etaf-define-behavior` 定义，经 Host 的 `:use` 属性挂上。见 [Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)。
+**Behavior。** 一组可复用的非视觉 Host 属性，外加一个可选的、返回清理函数的安装函数。用 `etaf-define-behavior` 定义，经 Host 的 `:use` 属性挂上。见 [Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)。
 
 **Theme 与 token。** Theme 把具名的值（称为 *token*）映射到颜色和其他样式值。组件库的 token 名字形如 `:ui-fg`、`:ui-panel-bg`。
 

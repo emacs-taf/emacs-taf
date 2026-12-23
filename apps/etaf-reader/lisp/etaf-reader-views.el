@@ -486,7 +486,6 @@ the retained fast-path page-turn updater."
     (etaf-view
      (etaf-button :key offset
                   :ref ch-ref
-                  :number-item t
                   :variant 'ghost :width 'stretch :height '(lh 1)
                   :padding '((lh 0) (ch 0))
                   :label label
@@ -498,7 +497,6 @@ the retained fast-path page-turn updater."
               :background-color (if current
                                     (etaf-reader-color :accent theme)
                                   (etaf-reader-color :sidebar theme)))
-         (etaf-number-gutter :ref ch-ref :width 1)
          (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
               :overflow 'hidden :wrap-mode 'none
               (text :font-weight (if current 'bold 'normal)
@@ -541,7 +539,6 @@ the retained fast-path page-turn updater."
        ;; TOC heading (pinned)
        (flex :width 'stretch :height '(lh 1) :flex-shrink 0
              :align-items 'center :gap '((lh 0) (ch 1)) :padding '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'reader-sidebar :shortcut "w")
          (text :font-weight 'bold :color (etaf-reader-color :dim theme) "目录")
          (box :flex-grow 1)
          (text :color (etaf-reader-color :dim theme)
@@ -621,7 +618,6 @@ the retained fast-path page-turn updater."
                :padding '((lh 1) (ch 2) (lh 0) (ch 2))
                :align-items 'flex-start :gap '((lh 0) (ch 1))
                :border-bottom (etaf-reader--line theme :line)
-           (etaf-region-badge :region-id 'reader-main :shortcut "t")
            (etaf-button :label "书库" :variant 'ghost
                         :on-press (lambda () (etaf-reader-show-shelf session)))
            (flex :flex-direction 'column :flex-grow 1 :flex-basis '(ch 0)
@@ -784,7 +780,7 @@ placeholder, not a render-time disk check."
   "Return one sidebar row: KEY, LABEL, COUNT, optional ICON or BADGE-COLORS."
   (let ((item-ref (intern (format "shelf-side-%s" key))))
     (etaf-view
-     (etaf-button :key key :ref item-ref :number-item t
+     (etaf-button :key key :ref item-ref
                   :variant 'ghost :width 'stretch :height '(lh 1)
                   :padding '((lh 0) (ch 1))
                   :label label :aria-selected (and selected t)
@@ -795,7 +791,6 @@ placeholder, not a render-time disk check."
               :background-color (if selected
                                     (etaf-reader-color :accent theme)
                                   (etaf-reader-color :sidebar theme)))
-         (etaf-number-gutter :ref item-ref :width 1)
          (expr (when icon
                  (etaf-ui-icon icon :min-width 1
                                :color (if selected
@@ -867,7 +862,6 @@ placeholder, not a render-time disk check."
              :padding '((lh 0) (ch 1)) :gap '((lh 0) (ch 0))
              :border-bottom (etaf-reader--line theme :line)
          (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
-           (etaf-region-badge :region-id 'shelf-sidebar :shortcut "w")
            (text :font-weight 'bold "本地书库"))
          (box :height '(lh 1) :overflow 'hidden :wrap-mode 'none
               (text :color (etaf-reader-color :muted theme) (expr subtitle))))
@@ -1017,7 +1011,6 @@ placeholder, not a render-time disk check."
      (flex :height '(lh 3) :width 'stretch :flex-shrink 0 :align-items 'center
            :padding (if narrow '((lh 0) (ch 1)) '((lh 0) (ch 2)))
            :gap '((lh 0) (ch 1))
-       (etaf-region-badge :region-id 'shelf-main :shortcut "t")
        (box :overflow 'hidden :wrap-mode 'none :flex-shrink 1 :min-width '(ch 4)
          (text :font-weight 'bold
                (expr (etaf-reader--clip (etaf-reader--shelf-title session)
@@ -1058,7 +1051,7 @@ placeholder, not a render-time disk check."
          (slot-rows (1+ cover-rows))
          (book-ref (intern (format "shelf-book-%s" (plist-get book :id)))))
     (etaf-view
-     (etaf-button :key (plist-get book :id) :ref book-ref :number-item t
+     (etaf-button :key (plist-get book :id) :ref book-ref
                   :item-actions (list
                                  (list "打开阅读"
                                        (lambda ()
@@ -1131,14 +1124,12 @@ placeholder, not a render-time disk check."
 (defun etaf-reader--view-shelf-label (session theme book)
   "Return BOOK's title and author under the shelf board."
   (let* ((selected (equal (plist-get book :id) (etaf-reader--read session :shelf-cursor)))
-         (book-ref (intern (format "shelf-book-%s" (plist-get book :id))))
          (title (or (plist-get book :title) "未命名"))
          (author (etaf-reader--book-author book)))
     (etaf-view
      (column :width (list 'ch etaf-reader--cover-columns) :height '(lh 2)
              :item-gap '(lh 0) :overflow 'hidden
        (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1)) :overflow 'hidden
-         (etaf-number-gutter :ref book-ref :width 1)
          (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
               :height '(lh 1) :overflow 'hidden :wrap-mode 'none
            (text :font-weight (if selected 'bold 'normal)
@@ -1243,7 +1234,7 @@ placeholder, not a render-time disk check."
          (opened (plist-get state :last_read))
          (book-ref (intern (format "shelf-book-%s" id))))
     (etaf-view
-     (etaf-button :key id :ref book-ref :number-item t
+     (etaf-button :key id :ref book-ref
                   :item-actions (list
                                  (list "打开阅读"
                                        (lambda ()
@@ -1268,7 +1259,6 @@ placeholder, not a render-time disk check."
                                         session (lambda () (etaf-reader--press-book session book))))
        (flex :width 'stretch :height '(lh 1) :align-items 'center
              :gap '((lh 0) (ch 1)) :padding '((lh 0) (px 2) (lh 0) (px 2))
-         (etaf-number-gutter :ref book-ref :width 1)
          (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
               :overflow 'hidden :wrap-mode 'none
               (text :font-weight (if selected 'bold 'normal)
@@ -1443,7 +1433,6 @@ placeholder, not a render-time disk check."
            (column :width 'stretch :item-gap '(lh 0)
              (flex :width 'stretch :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
                    :border-top (etaf-reader--line theme :line)
-               (etaf-region-badge :region-id 'shelf-detail :shortcut "r")
                (text :font-weight 'bold :color (etaf-reader-color :dim theme) "详情"))
              (expr (etaf-reader--view-detail-row theme "格式" format))
              (expr (when (and chapters (> chapters 0))
@@ -1475,24 +1464,22 @@ placeholder, not a render-time disk check."
              :gap '((lh 0) (ch 0))
          (box :width 'stretch :height '(lh 1)
               :border-bottom (etaf-reader--line theme :line))
-         (etaf-button :ref 'shelf-detail-open :number-item t
+         (etaf-button :ref 'shelf-detail-open
                       :label (if (> percent 0) "继续阅读" "开始阅读") :variant 'primary
                       :width 'stretch
                       :on-press (lambda () (etaf-reader-guard
                                             session (lambda () (etaf-reader-open-book session book))))
            (flex :width 'stretch :justify-content 'center :align-items 'center :gap '((lh 0) (ch 1))
-             (etaf-number-gutter :ref 'shelf-detail-open :width 1)
              (text :font-weight 'bold (expr (if (> percent 0) "继续阅读" "开始阅读")))))
-         (etaf-button :ref 'shelf-detail-restart :number-item t
+         (etaf-button :ref 'shelf-detail-restart
                       :label "从头开始" :variant 'secondary :width 'stretch
                       :on-press (lambda () (etaf-reader-guard
                                             session (lambda ()
                                                       (etaf-reader-open-book session book)
                                                       (etaf-reader-goto-percent session 0))))
            (flex :width 'stretch :justify-content 'center :align-items 'center :gap '((lh 0) (ch 1))
-             (etaf-number-gutter :ref 'shelf-detail-restart :width 1)
              (text "从头开始")))
-         (etaf-button :ref 'shelf-detail-export :number-item t
+         (etaf-button :ref 'shelf-detail-export
                       :label (if notes
                                  (format "导出笔记（%d 条）" (length notes))
                                "导出笔记")
@@ -1503,7 +1490,6 @@ placeholder, not a render-time disk check."
                                    (lambda ()
                                      (etaf-reader--export-book-interactive session book))))
            (flex :width 'stretch :justify-content 'center :align-items 'center :gap '((lh 0) (ch 1))
-             (etaf-number-gutter :ref 'shelf-detail-export :width 1)
              (text (expr (if notes
                              (format "导出笔记（%d 条）" (length notes))
                            "导出笔记"))))))))))
@@ -1639,7 +1625,6 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
                               for row-idx from 0
                               collect (etaf-reader--view-shelf-row
                                        session theme row cover-rows row-idx))))))
-         (etaf-action-strip)
          (expr (etaf-reader--view-shelf-footer session theme page book width)))
        (expr (when (and detail book)
                (etaf-reader--view-detail session theme book)))))))

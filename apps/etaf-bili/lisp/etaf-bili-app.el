@@ -255,7 +255,6 @@
       (etaf-view
        (flex :height '(lh 3) :align-items 'center :gap '((lh 0) (ch 2))
              :width (list 'ch footer-w)
-         (etaf-region-badge :region-id 'gallery :shortcut "t")
          (etaf-label :text (cond
                             (more (format "%d 个视频 · 正在加载下一页…" count))
                             ((> count 0) (format "%d 个视频 · 1~9 直达播放" count))

@@ -62,7 +62,6 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (etaf-agenda "Daily log, task list, calendar and habits" application etaf-agenda-open sqlite)
     (etaf-xiangqi "Xiangqi" game etaf-xiangqi-open)
     (etaf-tanks "Tank battle" game etaf-tanks-open)
-    (etaf-hints "Quick jump hints extension" extension nil melpa)
     (etaf-highlight "Highlighter and notes extension" extension nil melpa)
     (etaf-translate "Immersive page translation extension" extension nil melpa)
     (etaf-export "Vector PDF and SVG export extension" extension nil melpa)

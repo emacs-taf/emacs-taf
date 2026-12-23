@@ -178,61 +178,14 @@
 ;; `:appearance-ref', `:family', `:appearance', `:frame', `:overrides',
 ;; `:transform' and `:name'.
 ;;
-;; Function: etaf-ui-cue-state (&optional runtime)
-;;;###autoload (autoload 'etaf-ui-cue-state "etaf-ui" nil nil)
-;; Return the live reactive dynamic key-cue snapshot for mounted RUNTIME, or nil.
-;;
-;; Function: etaf-ui-region-border-color (region-id &optional default-border)
-;;;###autoload (autoload 'etaf-ui-region-border-color "etaf-ui" nil nil)
-;; Return the Theme-derived border color for REGION-ID (`flash', `active' or rest).
-;;
-;; Component: etaf-key-cue (&key shortcut tone width fallback visible-p)
+;; Component: etaf-key-hint-bar (&key items show-core)
 ;; Parameters:
-;; :shortcut — Optional display string/ref naming the key (for example "g" or "1"); default nil.
-;; :tone — Optional visual tone: `inactive', `calm' (default), `active', `flash' or `hidden'.
-;; :width — Optional integer column width; default auto-fits with minimum 3 cells.
-;; :fallback — Optional display string shown inside the same width when hidden; default nil.
-;; :visible-p — Optional boolean (default t); nil hides the key while keeping invariant width.
-;;
-;; Render a constant-width visual keycap badge with `inactive', `calm', `active',
-;; `flash' or `hidden' tone, keeping invariant geometry when hidden.
-;;
-;; Component: etaf-region-badge (&key region-id shortcut label)
-;; Parameters:
-;; :region-id — Required region `:id' symbol to track reactively.
-;; :shortcut — Optional override key string; nil reads the region's committed `:key'.
-;; :label — Optional region title displayed beside the badge; default nil.
-;;
-;; Render a reactive region corner key badge and optional LABEL for REGION-ID.
-;;
-;; Component: etaf-number-gutter (&key ref fallback width)
-;; Parameters:
-;; :ref — Required Host reference of the numbered list or menu item.
-;; :fallback — Optional string shown in the gutter when inactive; default nil (blanks).
-;; :width — Optional integer column width (minimum 2); default 2.
-;;
-;; Render a constant-width (default 2ch) viewport-relative `1'..`9' number gutter
-;; (or Layer 3 `▸' marker) for list or menu item REF without shifting text.
-;;
-;; Component: etaf-action-strip (&key ref)
-;; Parameters:
-;; :ref — Optional Host reference whose Layer 3 `:item-actions' strip is rendered when active; nil renders for whichever target currently owns Layer 3.
-;;
-;; Render the Layer 3 inline item-actions strip beneath REF when active, reusing
-;; `1'..`9' exclusively with pointer click support and an `ESC 返回' hint.
-;;
-;; Component: etaf-key-hint-bar (&key items show-regions show-numbers show-core)
-;; Parameters:
-;; :items — Optional list of `(KEY . LABEL)' pairs or `(:key K :label L)' plists appended as secondary context hints; default nil.
-;; :show-regions — Optional boolean (default t); display live region badges highlighting the active region.
-;; :show-numbers — Optional boolean (default t); display live active `1~N' quick-reach status.
+;; :items — Optional list of `(KEY . LABEL)' pairs or `(:key K :label L)' plists rendered as compact keyboard hints; default nil.
 ;; :show-core — Optional boolean (default t); append compact core shortcuts (`M-f', `C-c v', `?').
 ;;
-;; Render a single-line reactive bottom keyboard hint bar derived from
-;; `etaf-ui-cue-state', automatically adapting across Layer 3 action mode,
-;; modal scopes and normal navigation.
+;; Render a compact single-line bottom keyboard hint bar.
 ;;
-;; Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant number-item key-cue cue-fallback)
+;; Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
 ;; Parameters:
 ;; :label — Display value/ref/computed; default nil (empty). Supply a useful name.
 ;; :on-press — Optional function (); default nil. Called on activation.
@@ -248,9 +201,6 @@
 ;; :help-echo, :hover-content, :hover-group — Optional Host help/hover capabilities; default nil.
 ;; :pointer — Optional Host pointer; nil uses arrow when enabled.
 ;; :use — Optional ETAF Behavior composition; default nil.
-;; :number-item — Optional boolean/plist opting the button into active-region `1'..`9' reuse; default nil.
-;; :key-cue — Optional shortcut string displayed in the button's invariant leading cue slot; default nil.
-;; :cue-fallback — Optional resting icon/glyph occupying the leading cue slot when inactive; default nil.
 ;;
 ;; Render a standard pressable Button with a committed callback.
 ;;
@@ -835,14 +785,13 @@
 ;;
 ;; Render a controlled binary switch with Checkbox's ownership contract.
 ;;
-;; Component: etaf-segmented (&key value options on-change disabled bind numbered)
+;; Component: etaf-segmented (&key value options on-change disabled bind)
 ;; Parameters:
 ;; :value — Scalar/ref/computed; default nil. Nil or a key in :options.
 ;; :options — Required nonempty alist (value . label); unique scalar keys and unique nonempty string labels.
 ;; :on-change — Optional function (chosen-value); default nil. Caller stores the selection.
 ;; :disabled — Optional flag; default nil. Disable every segment.
 ;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
-;; :numbered — Optional boolean; default nil. Opt each option into active-region `1'..`9' reuse.
 ;;
 ;; Render a compact mutually-exclusive selector from an options alist.
 ;;
@@ -920,12 +869,10 @@
 ;; together with the visible control after a successful render.
 ;; Use inside (etaf-view (etaf-pagination ...)); keyword arguments are component props.
 ;;
-;; Component: etaf-panel (&key title variant region-id region-key)
+;; Component: etaf-panel (&key title variant)
 ;; Parameters:
 ;; :title — Optional display value/ref/computed; default nil (no title row).
 ;; :variant — Optional style symbol; nil uses default; flat omits background and border. Other names add a class only.
-;; :region-id — Optional region `:id' symbol enabling reactive region badge and active/flash border; default nil.
-;; :region-key — Optional override key string for the region badge; default nil.
 ;;
 ;; Render a titled Panel with named header and default slots.
 ;; Panel supplies a header slot; Card instead supplies a description prop.
@@ -947,7 +894,7 @@
 ;; names LABEL on its dashed rule and keeps the pane's own text inside it,
 ;; so nothing moves again when the pointer lets go.
 
-;; Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref region-id region-key)
+;; Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref)
 ;; Parameters:
 ;; :title — Optional string; default nil. Painted in the first row, on the rule.
 ;; :status — Optional string; default nil. Painted at the right end of that rule.
@@ -958,8 +905,6 @@
 ;; :width — Host length; default `stretch'.
 ;; :margin-top — Optional Host length; default nil. Top margin above the panel.
 ;; :ref — Optional Host reference; default nil.
-;; :region-id — Optional region `:id' symbol enabling reactive region badge and active/flash rule color; default nil.
-;; :region-key — Optional override key string for the region badge; default nil.
 ;;
 ;; Render a panel whose title sits on its top rule, so the frame spends no row
 ;; on a header. The default slot is the body under the title row.
@@ -1166,7 +1111,7 @@
 ;; rendered divider so callers can focus or address it.
 ;; Use (etaf-view (etaf-pane-resizer :size width :on-change #'set-width)).
 ;;
-;; Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p numbered)
+;; Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
 ;; Parameters:
 ;; :columns — Column plist list; default nil (no columns). Unique non-nil symbol/integer/string :key, optional :label, :width and pure :cell (row) returning View content. Width defaults to max-content; integers count columns and (fr N) shares remaining space.
 ;; :rows — List of caller-owned rows; default nil (empty). Fields use column keys when :cell is absent.
@@ -1174,7 +1119,6 @@
 ;; :row-ref — Optional pure function (row) returning a distinct Host reference; default nil (instance-local).
 ;; :on-row-press — Optional function (row); default nil (no row activation).
 ;; :row-selected-p — Optional pure function (row) returning a selection flag; default nil (unselected).
-;; :numbered — Optional boolean; default nil. Opt interactive rows into active-region `1'..`9' reuse with aligned gutters.
 ;;
 ;; Render ordinary ROWS as a presentational Table.
 ;;
@@ -1652,14 +1596,13 @@
 ;; last accepted value and submitting rejects an invalid date with a readable
 ;; error instead of writing it.
 ;;
-;; Component: etaf-tree (&key items expanded on-toggle on-select lines numbered)
+;; Component: etaf-tree (&key items expanded on-toggle on-select lines)
 ;; Parameters:
 ;; :items — Required nonempty list of nested plists with unique :key, nonempty string :label and optional :children lists.
 ;; :expanded — List/ref/computed; default nil (all branches closed). Contains expanded keys.
 ;; :on-toggle — Optional function (next-expanded-keys); default nil. Receives the whole next list, not just the branch key.
 ;; :on-select — Optional function (leaf-key); default nil. Branch activation requests expansion instead of selection.
 ;; :lines — Optional boolean; default nil. Draw box-drawing tree guides.
-;; :numbered — Optional boolean; default nil. Opt interactive rows into active-region `1'..`9' reuse.
 ;;
 ;; Render nested items with caller-owned expanded keys and selection callbacks.
 ;; Right opens and Left closes the focused branch through ON-TOGGLE.
@@ -1713,14 +1656,13 @@
 ;; button request ON-CLOSE.  The component sends no request and asks for no
 ;; credentials; mount it as the application shell's last child.
 ;;
-;; Component: etaf-tabs (&key items active on-change variant framed numbered)
+;; Component: etaf-tabs (&key items active on-change variant framed)
 ;; Parameters:
 ;; :items — Required nonempty plist list; unique scalar :key and nonempty unique :label; optional scalar :count and symbol :ref.
 ;; :active — Required key/ref/computed present in :items. Selected tab.
 ;; :on-change — Required function (key). Caller updates selection and content.
 ;; :variant — Optional style name; default underline. Adds a class; selection paint is shared across variants.
 ;; :framed — Optional boolean; default t. The strip draws its own outer frame; nil leaves every outer edge to a surrounding panel and keeps only the dividers.
-;; :numbered — Optional boolean; default nil. Opt each tab into active-region `1'..`9' reuse with a constant-width gutter.
 ;;
 ;; The strip is one Tab stop, entered at the selected tab; Left/Right move focus inside it and RET selects.  At either end the key is consumed.
 ;;
@@ -1729,13 +1671,12 @@
 ;; name.  ON-CHANGE receives the selected key; content can be composed with
 ;; ordinary conditional Views.
 ;;
-;; Component: etaf-accordion (&key items open on-toggle multiple numbered)
+;; Component: etaf-accordion (&key items open on-toggle multiple)
 ;; Parameters:
 ;; :items — Plist list; default nil (empty). Unique non-nil :key and unique nonempty :label; :content is a string or pure function () returning a View. An optional symbol :ref gives that row a stable Host ref, so a repaint around the accordion updates the row in place.
 ;; :open — List of item keys/ref/computed; default nil (all closed). At most one key when :multiple is nil.
 ;; :on-toggle — Required function (next-open-keys), not (key). Caller stores the complete next list.
 ;; :multiple — Boolean; default t. Allow several expanded sections.
-;; :numbered — Optional boolean; default nil. Opt each disclosure header into active-region `1'..`9' reuse.
 ;;
 ;; Render controlled disclosure sections. Items contain :key, :label and
 ;; string or zero-argument function :content. OPEN is a list of expanded keys.
@@ -2089,9 +2030,9 @@
 ;; :labels — Optional X-axis category label list or reactive source; default nil.
 ;; :columns, :rows — Optional positive integers; nil uses 60 x 16 character cells.
 ;; :title — Optional chart heading string or reactive source; default nil.
-;; :show-grid — Optional flag (`none' hides horizontal gridlines); default enabled.
-;; :show-axes — Optional flag (`none' hides axis tick labels); default enabled.
-;; :interactive — Optional flag (`none' disables hover crosshair and tooltip); default enabled.
+;; :show-grid — Optional flag (nil or `none' hides horizontal gridlines); default t.
+;; :show-axes — Optional flag (nil or `none' hides axis tick labels); default t.
+;; :interactive — Optional flag (nil or `none' disables hover crosshair and tooltip); default t.
 ;; :on-select — Optional click callback `(plist)' receiving `(:index :label :datum)'; default nil.
 ;; :background — Optional color string or reactive source; nil uses Theme `:ui-panel-bg'.
 ;; :palette — Optional list of series color strings; nil derives colors from the active Theme.
@@ -2145,7 +2086,6 @@ nothing about where the package directory is.")
 
 (require 'etaf-ui-host-theme)
 (require 'etaf-ui-dual-theme)
-(require 'etaf-ui-cues)
 (require 'etaf-ui-basic)
 (require 'etaf-ui-drop)
 (require 'etaf-ui-edge)

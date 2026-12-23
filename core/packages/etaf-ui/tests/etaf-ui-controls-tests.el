@@ -792,5 +792,38 @@ across palettes."
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
           (etaf-unmount runtime))))))
 
+(ert-deftest etaf-ui-key-hint-bar-renders-items-and-core-shortcuts ()
+  "Key hint bar renders caller items and honors `:show-core'."
+  (let ((buf (generate-new-buffer " *etaf-ui-key-hint-bar*")))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (etaf-view
+            (column :width '(ch 80)
+              (etaf-key-hint-bar :items '(("n" . "New") (:key "[g]" :label "Refresh"))))))
+          (with-current-buffer buf
+            (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p "\\[n\\]" txt))
+              (should (string-match-p "New" txt))
+              (should (string-match-p "\\[g\\]" txt))
+              (should (string-match-p "Refresh" txt))
+              (should (string-match-p "Help" txt))))
+          (etaf-unmount (etaf-runtime-for-buffer buf))
+          (etaf-mount
+           buf
+           (etaf-view
+            (column :width '(ch 80)
+              (etaf-key-hint-bar :items '(("q" . "Quit")) :show-core nil))))
+          (with-current-buffer buf
+            (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p "\\[q\\]" txt))
+              (should (string-match-p "Quit" txt))
+              (should-not (string-match-p "Help" txt)))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf)))
+        (etaf-unmount rt))
+      (when (buffer-live-p buf)
+        (kill-buffer buf)))))
+
 (provide 'etaf-ui-controls-tests)
 ;;; etaf-ui-controls-tests.el ends here

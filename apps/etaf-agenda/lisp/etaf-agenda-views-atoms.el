@@ -103,13 +103,12 @@ asymmetric outer cell background so selected habit rows stay crisp."
            :padding '((lh 0) (ch 1) (lh 0) (ch 0))
            :role 'button :tab-index 0 :pointer 'hand
            :ref btn-ref
-           :number-item (list :label (etaf-agenda-tr "Expand %d more" hidden))
            :help-echo (etaf-agenda-tr "Click or press RET / ; to show more items")
            :on-press (lambda ()
                        (when on-expand
                          (funcall on-expand group-key total)))
        (box :width '(ch 2) :flex-shrink 0 :color (etaf-agenda-color :dim)
-         (etaf-number-gutter :ref btn-ref :fallback " " :width 2))
+         (text " "))
        (box :flex-shrink 0 :color (etaf-agenda-color :accent)
             :hover-style (etaf-agenda-views--hover-text :ink)
          (text (expr (etaf-agenda-tr "▸ Show %d more" hidden))))
@@ -658,7 +657,6 @@ re-renders the two affected rows instead of the whole page."
              :background-color (when selected (etaf-agenda-color :select))
              :role 'button :tab-index 0 :pointer (unless editing 'hand)
              :ref row-ref
-             :number-item (list :label (or (plist-get row :title) ""))
              :item-actions item-actions
              :on-press (lambda ()
                          (if selected
@@ -666,9 +664,7 @@ re-renders the two affected rows instead of the whole page."
                            (when on-select (funcall on-select id))))
          (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
               :color (etaf-agenda-color :accent)
-           (etaf-number-gutter :ref row-ref
-                               :fallback (if selected "▎" " ")
-                               :width 2))
+           (text (expr (if selected "▎" " "))))
          (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
               :tab-index -1
               :color mark-color
@@ -764,8 +760,7 @@ re-renders the two affected rows instead of the whole page."
                        (box :width (list 'ch ctx-cols) :flex-shrink 0 :height '(lh 1)
                             :text-align 'right :overflow 'hidden :wrap-mode 'none
                             :color (etaf-agenda-color :dim)
-                         (text (expr (etaf-agenda-clip-text raw-ctx ctx-cols)))))))))))))))
-       (etaf-action-strip :ref row-ref)))))
+                         (text (expr (etaf-agenda-clip-text raw-ctx ctx-cols)))))))))))))))))))
 
 (provide 'etaf-agenda-views-atoms)
 ;;; etaf-agenda-views-atoms.el ends here

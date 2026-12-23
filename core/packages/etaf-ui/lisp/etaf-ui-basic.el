@@ -11,7 +11,6 @@
 
 (require 'cl-lib)
 (require 'etaf-ui-style)
-(require 'etaf-ui-cues)
 
 (declare-function etaf-ui-icon-lines "etaf-ui" (name &rest options))
 
@@ -147,9 +146,7 @@ derives its own fill instead of repeating that token."
           :bgcolor (and bg (plist-get theme bg))
           :hover-bg (and hover (plist-get theme hover))
           :border nil
-          :padding (if (memq variant '(primary secondary))
-                       '((lh 0) (ch 1))
-                     '((lh 0) (ch 1)))
+          :padding '((lh 0) (ch 1))
           :font-weight (if (or disabled (eq variant 'ghost)) 'normal 'bold))))
 
 (defun etaf-ui--button-hover-bg (variant surface fallback disabled selected)
@@ -169,17 +166,14 @@ surface in another color spelling falls back to the variant token."
 (etaf-define-component etaf-button
     (&key label on-press disabled id ref class color bgcolor border padding
           font-size font-weight tab-index aria-label aria-selected help-echo
-          hover-content pointer hover-group use variant
-          number-item key-cue cue-fallback)
+          hover-content pointer hover-group use variant)
   "Render a standard pressable Button with a committed callback.
 
 DISABLED removes the callback and default focus tab index.  Presentation props
 remain caller-overridable.  ID reaches the rendered Host so anchor-based
 surfaces can reference the Button by identity.  Runtime publishes ON-PRESS with
 the visible Button, so a failed render keeps the previous callback and its
-captured values.  NUMBER-ITEM and KEY-CUE integrate the button with dynamic
-progressive key cues using a constant-width leading slot (showing CUE-FALLBACK
-when inactive)."
+captured values."
   :render
   (let* ((label (etaf-ui--text-value label))
          (variant-values (etaf-ui--button-variant-values variant disabled aria-selected))
@@ -188,7 +182,6 @@ when inactive)."
                     variant surface (plist-get variant-values :hover-bg)
                     disabled (and aria-selected t)))
          (slot-children (etaf-current-slot 'default)))
-    (ignore number-item key-cue cue-fallback)
     (etaf-node
      'box
      (append
@@ -287,33 +280,31 @@ Non-nil BIND cannot be combined with explicit CHECKED or ON-CHANGE, even nil."
    ("&.enabled" :padding ((lh 0) (ch 0)))
    (".etaf-checkbox-mark" :font-weight bold :width (ch 3))))
 
-(etaf-define-component etaf-panel (&key title variant region-id region-key)
+(etaf-define-component etaf-panel (&key title variant)
   "Render a titled Panel with named header and default slots."
   :render
-  (progn
-    (ignore region-id region-key)
-    (let* ((theme (etaf-ui--style-tokens
-                   :ui-panel-fg :ui-panel-bg :ui-panel-border))
-           (border-color (plist-get theme :ui-panel-border)))
-      (etaf-node
-       'column
-       (list :class (etaf-ui--class-value
-                     "etaf-panel" (symbol-name (or variant 'default)) nil)
-             :color (plist-get theme :ui-panel-fg)
-             :background-color
-             (unless (eq variant 'flat) (plist-get theme :ui-panel-bg))
-             :border
-             (unless (eq variant 'flat)
-               (etaf-ui--style-border border-color))
-             :item-gap '(lh 1))
-       (append
-        (when title
-          (list (etaf-node
-                 'etaf-label
-                 (list :class "etaf-panel-title" :text title :variant 'strong)
-                 nil)))
-        (etaf-current-slot 'header)
-        (etaf-current-slot 'default)))))
+  (let* ((theme (etaf-ui--style-tokens
+                 :ui-panel-fg :ui-panel-bg :ui-panel-border))
+         (border-color (plist-get theme :ui-panel-border)))
+    (etaf-node
+     'column
+     (list :class (etaf-ui--class-value
+                   "etaf-panel" (symbol-name (or variant 'default)) nil)
+           :color (plist-get theme :ui-panel-fg)
+           :background-color
+           (unless (eq variant 'flat) (plist-get theme :ui-panel-bg))
+           :border
+           (unless (eq variant 'flat)
+             (etaf-ui--style-border border-color))
+           :item-gap '(lh 1))
+     (append
+      (when title
+        (list (etaf-node
+               'etaf-label
+               (list :class "etaf-panel-title" :text title :variant 'strong)
+               nil)))
+      (etaf-current-slot 'header)
+      (etaf-current-slot 'default))))
   :styles
   (("&" :padding ((lh 1) (ch 2)))
    (".etaf-panel-title" :font-weight bold)))

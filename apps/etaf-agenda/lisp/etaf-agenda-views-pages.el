@@ -69,7 +69,6 @@
            :background-color (when sel (etaf-agenda-color :select))
            :role 'button :tab-index 0 :pointer (unless editing 'hand)
            :ref (intern (concat "agenda-row-" rid))
-           :number-item (list :label (or (plist-get row :title) ""))
            :on-press (lambda ()
                        (if sel
                            (when on-open (funcall on-open rid))
@@ -139,11 +138,10 @@
                     (plist-get plan :day-sections))))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 0)
-       ;; Day banner with inline [t] badge and borderless quiet stepper
+       ;; Day banner with borderless quiet stepper
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1)
              :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (plist-get plan :day-label))))
          (box :flex-shrink 0 :color (etaf-agenda-color :muted)
@@ -844,7 +842,6 @@
      (column :width 'stretch :item-gap '(lh 0)
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0
            (etaf-agenda-segmented :value mode
                                   :options mode-options
@@ -1094,7 +1091,6 @@
      (column :width 'stretch :item-gap '(lh 0)
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (etaf-agenda-tr "List"))))
          (box :width '(ch 1) :flex-shrink 0 "")
@@ -1240,7 +1236,6 @@
              (column :width 'stretch :item-gap '(lh 0)
                (flex :flex-direction 'row :align-items 'center
                      :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-                 (etaf-region-badge :region-id 'main :shortcut "t")
                  (box :font-weight 'bold :color (etaf-agenda-color :ink)
                    (text (expr (etaf-agenda-tr "Projects")))))
                (box :height '(lh 1))
@@ -1263,7 +1258,6 @@
            (column :width 'stretch :item-gap '(lh 0)
              (flex :flex-direction 'row :align-items 'center
                    :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-               (etaf-region-badge :region-id 'main :shortcut "t")
                (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
                  (text (expr (plist-get proj :name))))
                (box :flex-grow 1 :flex-basis '(px 0) "")
@@ -1486,7 +1480,6 @@
              :background-color (when selected (etaf-agenda-color :select))
              :role 'button :tab-index 0 :pointer (unless editing 'hand)
              :ref row-ref
-             :number-item (list :label (or (plist-get habit :title) ""))
              :help-echo (etaf-agenda-tr "Click to select, click again or RET for details, x to check in")
              :on-press (lambda ()
                          (if selected
@@ -1494,9 +1487,7 @@
                            (when on-select (funcall on-select hid))))
          (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
               :color (etaf-agenda-color :accent)
-           (etaf-number-gutter :ref row-ref
-                               :fallback (if selected "▎" " ")
-                               :width 2))
+           (text (expr (if selected "▎" " "))))
          (box :width (list 'ch (1+ name-cols)) :flex-shrink 0 :height '(lh 1)
               :overflow 'hidden :wrap-mode 'none
            (expr
@@ -1597,7 +1588,6 @@
      (column :width 'stretch :item-gap '(lh 0)
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (etaf-agenda-tr "Habit Tracker"))))
          (box :width '(ch 1) :flex-shrink 0 "")
@@ -1743,7 +1733,6 @@
      (column :width 'stretch :item-gap '(lh 0)
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (etaf-agenda-tr "Monthly Review"))))
          (box :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 1) "")
@@ -1977,7 +1966,6 @@
      (column :width 'stretch :item-gap '(lh 0)
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'main :shortcut "t")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (etaf-agenda-tr "Trash"))))
          (box :width '(ch 1) :flex-shrink 0 "")
@@ -2008,12 +1996,9 @@
                        :background-color (when sel (etaf-agenda-color :select))
                        :role 'button :tab-index 0 :pointer 'hand
                        :ref (intern (concat "agenda-row-" rid))
-                       :number-item (list :label (or (plist-get r :title) ""))
                        :on-press (lambda () (when on-select (funcall on-select rid)))
                    (box :width '(ch 2) :flex-shrink 0 :color (etaf-agenda-color :accent)
-                     (etaf-number-gutter :ref (intern (concat "agenda-row-" rid))
-                                         :fallback (if sel "▎" " ")
-                                         :width 2))
+                     (text (expr (if sel "▎" " "))))
                    (etaf-agenda-pill :text (etaf-agenda-tr (if is-del "Deleted" "Dropped"))
                                      :fg (etaf-agenda-color (if is-del :danger :warning))
                                      :bg (etaf-agenda-color (if is-del :danger-soft :warning-soft))

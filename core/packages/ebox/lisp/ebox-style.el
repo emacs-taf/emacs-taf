@@ -947,7 +947,7 @@ ALLOW-REPEAT permits a top-level repeat expression."
 
 (defun ebox-style--wrap-mode-p (value)
   "Return non-nil when VALUE is a public Box wrapping mode."
-  (memq value '(word char kp none)))
+  (memq value '(word char none)))
 
 (defun ebox-style--opacity-p (value)
   "Return non-nil when VALUE is nil or an opacity number in [0, 1]."
@@ -1196,13 +1196,18 @@ Stylesheets are immutable once built, so equal rules reuse one object and
 the computed-style cache hits by identity."
   (let ((key (cons origin rules)))
     (or (gethash key ebox-style--stylesheets)
-        (let ((sheet (ecss-stylesheet-create)))
+        (let ((sheet (ecss-stylesheet-create))
+              (has-inherit nil))
           (ecss-stylesheet-declare-layers sheet nil origin)
           (dolist (rule (ebox-style-compile-rules rules))
+            (when (and (not has-inherit)
+                       (ebox-style--decls-explicit-inherit-p (cdr rule)))
+              (setq has-inherit t))
             (ecss-stylesheet-add-rule sheet ebox-style-schemas (car rule)
                                       (cdr rule) :origin origin))
           (when (> (hash-table-count ebox-style--stylesheets) 512)
             (clrhash ebox-style--stylesheets))
+          (puthash sheet has-inherit ebox-style--stylesheet-inherit-cache)
           (puthash (copy-tree key) sheet ebox-style--stylesheets)))))
 
 (cl-defun ebox-style-scope-with-rules (scope rules &key (origin 'author))
@@ -1392,22 +1397,27 @@ pair reproduces the per-declaration closure without allocating it again.")
              and do (puthash target property seen)))
   declarations)
 
-(defvar ebox-style--explicit-inherit nil
-  "Non-nil once compiled declarations contained an explicit `inherit'.
-Such a value can copy a non-inherited parent value, so computed styles then
-depend on the whole parent style rather than only its inherited values.")
-
 (defconst ebox-style--inherit-values
   (list (ecss-wide-value 'inherit) (ecss-important (ecss-wide-value 'inherit)))
   "Declaration values that copy a parent value explicitly.")
 
-(defun ebox-style--note-explicit-inherit (declarations)
-  "Record whether compiled DECLARATIONS contain an explicit `inherit'."
-  (unless ebox-style--explicit-inherit
-    (cl-loop for (_property value) on declarations by #'cddr
-             when (and (ecss-declaration-value-tagged-p value)
-                       (member value ebox-style--inherit-values))
-             do (setq ebox-style--explicit-inherit t))))
+(defvar ebox-style--stylesheet-inherit-cache (make-hash-table :test #'eq :weakness 'key)
+  "Weak cache mapping compiled `ecss-stylesheet' objects to explicit-inherit flag.")
+
+(defun ebox-style--decls-explicit-inherit-p (declarations)
+  "Return non-nil when canonical DECLARATIONS contain an explicit `inherit'."
+  (cl-loop for (_property value) on declarations by #'cddr
+           thereis (and (ecss-declaration-value-tagged-p value)
+                        (member value ebox-style--inherit-values))))
+
+(defun ebox-style--stylesheet-explicit-inherit-p (stylesheet)
+  "Return non-nil when STYLESHEET contains any rule with explicit `inherit'."
+  (and stylesheet
+       (gethash stylesheet ebox-style--stylesheet-inherit-cache)))
+
+(defun ebox-style--note-explicit-inherit (_declarations)
+  "No-op retained for callers; explicit `inherit' is tracked per scope/node."
+  nil)
 
 (defun ebox-style-compile-declarations (plist &optional strict)
   "Compile Ebox PLIST aliases to ECSS schema declarations.

@@ -12,7 +12,6 @@
 
 (require 'cl-lib)
 (require 'etaf-ui-basic)
-(require 'etaf-ui-cues)
 
 (defun etaf-ui--column-value (column key)
   "Return KEY from COLUMN, accepting a plist or alist descriptor."
@@ -121,9 +120,8 @@
                  (make-string (max 0 (- width (string-width value))) ?\s))))
      columns " ")))
 
-(defun etaf-ui--table-header (columns &optional numbered)
-  "Return a Table header row for COLUMNS.
-When NUMBERED is non-nil, prepend a 2ch spacer matching row number gutters."
+(defun etaf-ui--table-header (columns)
+  "Return a Table header row for COLUMNS."
   (etaf-ui--table-validate-columns columns)
   (let ((theme (etaf-ui--style-tokens :ui-table-border))
         (fixed-text (etaf-ui--table-fixed-header-text columns)))
@@ -134,14 +132,10 @@ When NUMBERED is non-nil, prepend a 2ch spacer matching row number gutters."
       (list :class "etaf-table-header"
             :border-bottom-width '(px 1) :border-bottom-style 'solid
             :border-bottom-color (plist-get theme :ui-table-border)))
-     (append
-      (when numbered
-        (list (etaf-node 'box '(:width (ch 2) :flex-shrink 0)
-                         (list (etaf-node 'text nil (list "  "))))))
-      (if fixed-text
-          (list (etaf-node 'text nil (list fixed-text)))
-        (list (etaf-ui--table-grid
-               columns (mapcar #'etaf-ui--table-header-cell columns))))))))
+     (if fixed-text
+         (list (etaf-node 'text nil (list fixed-text)))
+       (list (etaf-ui--table-grid
+              columns (mapcar #'etaf-ui--table-header-cell columns)))))))
 
 (defun etaf-ui--table-cell (row column)
   "Return COLUMN's ordinary View cell for ROW inside its allocated track.
@@ -203,15 +197,13 @@ ETAF validates the collection, keys and uniqueness."
   rows)
 
 (defun etaf-ui--table-row-node
-    (row columns row-ref on-row-press row-selected-p &optional numbered row-k)
+    (row columns row-ref on-row-press row-selected-p)
   "Return one canonical row Host for ROW.
 
 Table and DataGrid compose the same retained row Component and its cells.
 COLUMNS define the visible cells;
 ROW-REF, ON-ROW-PRESS, and ROW-SELECTED-P define optional interaction.
-Without ROW-REF the Host receives ETAF's usual instance-local reference.
-When NUMBERED is non-nil on interactive rows, attach `:number-item t' and
-prepend a constant-width `etaf-number-gutter'."
+Without ROW-REF the Host receives ETAF's usual instance-local reference."
   (let* ((callback on-row-press)
          (row-value row)
          (interactive-p (not (null callback)))
@@ -232,9 +224,7 @@ prepend a constant-width `etaf-number-gutter'."
       (when row-ref
         (setq host-ref (funcall row-ref row))
         (unless host-ref
-          (error "ETAF Table :row-ref must return a non-nil stable ref")))
-      (when (and numbered (null host-ref))
-        (setq host-ref (intern (format "etaf-table-row-%s" row-k)))))
+          (error "ETAF Table :row-ref must return a non-nil stable ref"))))
     (etaf-node
      'row
      (append
@@ -251,32 +241,27 @@ prepend a constant-width `etaf-number-gutter'."
             :border-bottom-color (plist-get theme :ui-table-border)
             :on-press
             (when interactive-p
-              (lambda () (funcall callback row-value))))
-      (when (and numbered interactive-p)
-        (list :number-item t)))
-     (append
-      (when (and numbered interactive-p)
-        (list (etaf-node 'etaf-number-gutter (list :ref host-ref :width 2) nil)))
-      (etaf-ui--table-row-children row columns)))))
+              (lambda () (funcall callback row-value)))))
+     (etaf-ui--table-row-children row columns))))
 
-(etaf-define-component etaf-ui--table-header (&key columns numbered)
+(etaf-define-component etaf-ui--table-header (&key columns)
   "Render one retained Table header."
-  :render (etaf-ui--table-header columns numbered)
+  :render (etaf-ui--table-header columns)
   :styles
   (("&.etaf-table-header" :font-weight bold :padding ((lh 0) (ch 1)))
    (".etaf-table-header-cell" :font-weight bold)))
 
 (etaf-define-component etaf-ui--table-row
-    (&key row columns row-ref on-row-press row-selected-p numbered row-k)
+    (&key row columns row-ref on-row-press row-selected-p)
   "Render one retained Table ROW."
   :render
   (etaf-ui--table-row-node
-   row columns row-ref on-row-press row-selected-p numbered row-k)
+   row columns row-ref on-row-press row-selected-p)
   :styles
   (("&.etaf-table-row" :padding ((lh 0) (ch 1)))))
 
 (etaf-define-component etaf-table
-    (&key columns rows row-key row-ref on-row-press row-selected-p numbered)
+    (&key columns rows row-key row-ref on-row-press row-selected-p)
   "Render ordinary ROWS as a presentational Table.
 
 COLUMNS contain a unique non-nil `:key', optional `:label', `:width',
@@ -289,23 +274,20 @@ ROW-KEY supplies stable identity.  ROW-REF is only needed for caller-owned
 addresses; interactive rows otherwise receive instance-local references.
 Interaction and selection are controlled optional inputs; Table never owns
 application or Data Controller state.
-NUMBERED non-nil opts interactive rows into active-region `1'..`9' reuse with
-a constant-width `etaf-number-gutter' aligned under the header.
 Rows retain their application object identity. A replacement row updates
 callbacks even with equal contents; its stable key preserves cell state."
   :view
   (column
    :class "etaf-table"
    :color (plist-get (etaf-ui--style-tokens :ui-fg) :ui-fg)
-   (etaf-ui--table-header :columns columns :numbered (and numbered on-row-press t))
+   (etaf-ui--table-header :columns columns)
    (column :class "etaf-table-body" :focus-group 'vertical
      (etaf-ui--table-row
       :for (item (etaf-ui--table-rows rows row-key))
       :key (funcall row-key item)
       :row item :columns columns
       :row-ref row-ref :on-row-press on-row-press
-      :row-selected-p row-selected-p
-      :numbered numbered :row-k (funcall row-key item)))))
+      :row-selected-p row-selected-p))))
 
 (etaf-define-component etaf-list (&key items on-select checkbox selected)
   "Render a list of item plists with :title and optional :description."

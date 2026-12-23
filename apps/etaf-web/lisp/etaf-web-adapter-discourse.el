@@ -402,7 +402,6 @@
           (append
            (list :key (format "topic-%S-%d" (plist-get topic :id) idx)
                  :ref row-ref
-                 :number-item t
                  :width 'stretch
                  :padding-top '(lh 0.5)
                  :padding-bottom '(lh 0.5)
@@ -450,7 +449,6 @@
       (etaf-node
        'flex (append row-props (list :align-items 'center :column-gap '(ch 2)))
        (list
-        (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
         (etaf-node
          'column (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 26)
                        :item-gap '(lh 0))
@@ -595,7 +593,7 @@ align along one vertical axis."
             :aria-label label
             :help-echo label
             :on-press on-press)
-      (when ref (list :ref ref :number-item t))
+      (when ref (list :ref ref))
       (if active-p
           (list :background-color sel-bg
                 :border-left accent-bar
@@ -604,7 +602,6 @@ align along one vertical axis."
      (delq
       nil
       (list
-       (when ref (etaf-node 'etaf-number-gutter (list :ref ref :width 2) nil))
        (etaf-node 'box (list :width '(ch 2) :flex-shrink 0)
                   (list (etaf-ui-icon icon-name :set 'svg :min-width 2
                                       :color glyph-color)))
@@ -658,9 +655,7 @@ align along one vertical axis."
                                     :padding-right '(ch 1)
                                     :padding-bottom '(lh 0))
                         (list (etaf-node 'text (list :font-weight 'bold :color dim-tok)
-                                         (list "发现"))
-                              (etaf-node 'etaf-region-badge
-                                         (list :region-id 'discourse-sidebar :shortcut "w") nil)))
+                                         (list "发现"))))
              (etaf-web-discourse--render-nav-item
               'nav-latest 'discourse-tab-latest "最新话题"
               (and (eq tab 'latest) (null cat-id))
@@ -898,8 +893,6 @@ align along one vertical axis."
                                       :on-press on-toggle-sidebar)))
                       (unless dock-sidebar
                         (etaf-node 'text (list :color dim-tok) (list "│")))
-                      (etaf-node 'etaf-region-badge
-                                 (list :region-id 'discourse-feed :shortcut "t") nil)
                       (etaf-node 'text (list :font-weight 'bold :color fg-tok)
                                  (list heading))
                       (unless (eq tab 'categories)

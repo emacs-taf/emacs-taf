@@ -12,7 +12,7 @@ ecss → ebox → etaf → etaf-ui → applications
 
 - **ECSS** owns selector matching, cascade and normalized style values.
 - **Ebox** owns retained nodes, computed styles, layout, focus, native input sessions, line composition and direct Emacs buffer updates.
-- **ETAF** owns View and Component syntax, reactive bindings, Runtime lifetime, Context, Theme, Behavior, Actions, Data, Resource and public Host queries.
+- **ETAF** owns View and Component syntax, reactive bindings, Runtime lifetime, Context, Theme, Behavior, Data and public Host queries.
 - **etaf-ui** owns reusable ETAF Components.  It depends only on ETAF public APIs.
 - **Applications** compose Components and own business state.  They do not call Ebox directly; missing lower-level capability is exposed through ETAF first.
 
@@ -101,10 +101,6 @@ Ebox provides:
 
 A text Host contains one text payload.  ETAF validates the payload and stores the semantic Host props; Ebox owns the display string, image display property, geometry and interaction facts.  Grid and flex Hosts map to Ebox layout nodes; ETAF does not duplicate layout algorithms.
 
-Some applications paint a document that lives elsewhere, and editing it in place needs the way back from painted cells to that source.  `etaf-projection` answers that as a query: given a Runtime and one `(REF . (SOURCE-START . SOURCE-END))` entry per Host, it returns runs of `(DISPLAY-BEG DISPLAY-END SOURCE-BEG SOURCE-END)` computed from the current paint.  It is not a rendering mode, so a rendering without source ranges pays nothing, and no answer can describe an older frame.
-
-A run maps one painted cell to one source character.  A range that still holds a block's trailing line break, or a heading's folded marker, spreads itself over cells that stand for no character, and every caret after it lands one character off.  The entries therefore measure a Host's text leaves, not its outer box, whose bounds also cover padding, borders and the trailing break.  Runs are half-open: a source offset at a run's end is that run's end position on the line, and a painted position in the gap between two runs names the start of the next one, so an edit on a blank line never reaches back into the block above.
-
 ### GPU paint-target backend
 
 `etaf-gpu` is an optional exclusive Ebox `:paint-target` backend (`:mode 'exclusive`) that bridges laid-out Ebox nodes to soft-loaded public `egfx` scene APIs.  It preserves zero hard `Package-Requires` coupling to `egfx`: `egfx` is discovered lazily at mount time via `(require 'egfx nil t)` and invoked solely through public `egfx` interfaces (`egfx-available-p`, `egfx-canvas`, `egfx-configure`, `egfx-close`, `egfx-measure-text`, `egfx-scene-apply`, `egfx-scene-stats`, `egfx-set-cursor`).
@@ -129,11 +125,11 @@ Keyboard input is a single-slot four-state compiled keymap (`navigation`, `editi
 
 A local keyboard boundary (`:focus-scope 'local`) is derived from the same focus ancestry as key dispatch, not a parallel application-mode state.  It bounds dismissal, direction handlers, region adjacency, help and palette controls as well as commands, while only `:focus-scope 'modal` is forwarded to Ebox focus trapping.  Tab, direction aliases and edge keys delegate to Ebox navigation with that subtree root; no second ordering or focus algorithm is maintained.  Unbound printing keys and unhandled Escape stop at the boundary via a shared O(1) parent guard keymap.  Native editing keeps its bindings, and pointer or explicit focus/region jumps can leave a local boundary.  A visible modal still bounds entry from outside it.
 
-Region navigation adds one layer above the scoped keys.  `etaf-regions` validates unique `:id` across the Runtime and unique hint `:key` per scope boundary at commit/mount time, derives Host ancestry from committed `:region` declarations (stable id, label, hint key, `:direct`, `:number-mode`, `:auto-edit`, default entry and declared neighbors), remembers the last accepted focus position of each region (falling back to the first visible `:number-item` or programmatic `:tab-index -1` stop for non-Tab list regions) and resolves arrow adjacency from committed geometry when no declared neighbor applies.  `etaf-region-select` (`etaf-key-region-select`, default `M-g`) reads the selection, `etaf-region-focus` performs the same jump for application keys, and `:direct t` regions promote their hint letter directly into navigation mode (rejecting digit keys so `1`–`9` stay reserved for reuse); Ebox still owns the focus it moves.  Over the same compiled key table, `etaf-keys` implements viewport-relative `1`–`9` numbering over committed visible `:number-item` Hosts (re-synced automatically on Ebox scroll flushes), Layer 3 item actions (`:item-actions`, `etaf-item-actions-*`, exclusive `1`–`9` ownership and top-priority Escape dismissal), and a lazy reactive visual cue snapshot stream (`etaf-key-cues-snapshot`, `etaf-key-cues-ref`, `etaf-key-cues-flash`) guarded by subscriber presence so static views create zero timers.
+Pane navigation adds one layer above the scoped keys.  `etaf-pane` collects committed `:pane` (and legacy `:region`) declarations in document order, remembers the last accepted focus position per pane, activates each pane's `:keymap` while focus stays inside it, and cycles visible top-level panes with `etaf-pane-next` / `etaf-pane-previous` and direct jumps through `etaf-pane-focus`; Ebox still owns the focus it moves.
 
-## 8. Data, Resource and reconciliation
+## 8. Data and reconciliation
 
-Data is a core ETAF capability.  A Data Source supplies `:load`, optional `:mutate` and optional `:dispose`.  Data and Resource share async start, completion, cancellation, timeout and late-result protection.
+Data is a core ETAF capability.  A Data Source supplies `:load`, optional `:mutate`, optional `:mutate-batch` and optional `:dispose`, using `etaf-async` for asynchronous start, completion, cancellation, timeout and late-result protection.
 
 A Data Controller owns query, pagination, item collection, selection, status, error and mutation outcome.  Reconciliation states are:
 
@@ -170,7 +166,7 @@ The Runtime and the application are deliberately separate: a Runtime is per buff
 3. **Binding ownership.**  Each fine-grained binding owns exactly one Host node property set, one text payload or one dynamic child region.  It may read many reactive sources but may patch only its own target.
 4. **Keyed identity.**  A stable key preserves the segment, Component Scope, Host ref and Ebox node.  A missing or changed key disposes the old owner.
 5. **Scope ownership.**  Effects and cleanups belong to their Scope.  Disposal stops reactive work before releasing external resources.
-6. **No rendering side effects.**  Rendering and binding evaluation must not write application state.  Writes belong in events, Actions, watches, Effects, Data/Resource completions or explicit batches.
+6. **No rendering side effects.**  Rendering and binding evaluation must not write application state.  Writes belong in events, watches, Effects, Data completions or explicit batches.
 7. **Ebox authority.**  Layout, focus, native input and buffer text are queried from Ebox.  ETAF exposes public adapters but does not maintain parallel copies of those facts.
 8. **Public boundary.**  Applications and catalog Components use ETAF public APIs only.  Ebox-prefixed calls stay inside ETAF or Ebox-owned packages.
 9. **Exclusive GPU boundary and degradation.**  An exclusive `etaf-gpu` mount skips buffer text writing (`buffer-size == 0`), measures text against Emacs's active font stack through the platform native text engine during Ebox layout, preserves the live GPU surface across root swaps via in-place scene reconciliation, emits incremental subtree deltas and O(1) Transform Group scrolls over soft-loaded public `egfx` APIs with zero hard `Package-Requires` coupling, and degrades cleanly to the standard buffer text renderer when `egfx` or a graphical frame is unavailable.
@@ -179,6 +175,6 @@ The Runtime and the application are deliberately separate: a Runtime is per buff
 
 The retained design records dependencies when structure is created.  A state write follows the dependency edge to the binding that owns the affected node, then Ebox updates only the damaged layout and buffer lines.  This removes whole-tree recomputation from ordinary text, style and geometry changes while preserving the declarative View syntax.
 
-Keeping Ebox as the only layout and buffer engine prevents duplicate geometry, focus and input state.  Keeping Components as the only reusable ETAF UI unit prevents parallel widget/control models.  Keeping Data and Resource above the same reactive batch boundary lets async completions, event callbacks and local state writes publish through one visible commit path.
+Keeping Ebox as the only layout and buffer engine prevents duplicate geometry, focus and input state.  Keeping Components as the only reusable ETAF UI unit prevents parallel widget/control models.  Keeping Data above the same reactive batch boundary lets async completions, event callbacks and local state writes publish through one visible commit path.
 
-When a new capability is needed, extend the smallest owner that already owns the relevant facts: Ebox for layout and native input, ETAF Runtime for public Host lifetime, reactive Scopes for dependencies, Data/Resource for requests, or Components for reusable composition.
+When a new capability is needed, extend the smallest owner that already owns the relevant facts: Ebox for layout and native input, ETAF Runtime for public Host lifetime, reactive Scopes for dependencies, Data for requests, or Components for reusable composition.

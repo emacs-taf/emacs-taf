@@ -8,7 +8,6 @@ Enable `etaf-ext-mode` and load whichever standalone extension packages you want
 
 ```elisp
 (require 'etaf-ext)
-(require 'etaf-hints)
 (require 'etaf-highlight)
 (etaf-ext-mode 1)
 ```
@@ -20,7 +19,7 @@ To temporarily hide all extensions on the current ETAF page without changing glo
 ## Organizing Extensions
 
 - Keep `etaf-ext` strictly for the engine and manager UI.
-- Package reusable extensions as independent packages (`core/packages/etaf-<name>` in the monorepo, `packages/etaf-<name>` in `emacs-taf/etaf`) depending on `etaf-ext` (for example `etaf-hints` and `etaf-highlight`).
+- Package reusable extensions as independent packages (`core/packages/etaf-<name>` in the monorepo, `packages/etaf-<name>` in `emacs-taf/etaf`) depending on `etaf-ext` (for example `etaf-highlight` and `etaf-export`).
 - Write small personal tweaks directly in your Emacs init file via `etaf-ext-define`.
 
 ## Authoring an Extension

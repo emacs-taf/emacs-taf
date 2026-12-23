@@ -316,10 +316,7 @@
              :gap '((lh 0) (ch 1)) :padding '((lh 0) (ch 1))
              :background-color (etaf-youtube-color :surface mode)
              :border-bottom (etaf-youtube--watch-border (etaf-youtube-color :line mode)))
-       (cons
-        (etaf-node 'etaf-region-badge
-                   (list :region-id etaf-youtube-region-comments :shortcut "r") nil)
-        (mapcar
+       (mapcar
         (lambda (pair)
           (let ((key (car pair)) (lbl (cdr pair)) (active (eq (car pair) tab)))
             (etaf-node
@@ -335,7 +332,7 @@
                                         :background-color (etaf-youtube-color :hover mode)))
                    :on-press (lambda () (etaf-youtube--write model :watch-tab key)))
              (list (etaf-node 'text nil (list lbl))))))
-        tabs)))
+        tabs))
       ;; Scrollable Tab Body
       (etaf-node
        'box
@@ -1011,7 +1008,6 @@
                  :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 1))
                  :background-color (etaf-youtube-color :surface mode)
                  :border-bottom (etaf-youtube--watch-border (etaf-youtube-color :line mode))
-             (etaf-region-badge :region-id etaf-youtube-region-content :shortcut "t")
              (etaf-avatar :if (not (string-empty-p author)) :name author
                           :initials author-init :size '(ch 3) :lines 1
                           :background (etaf-youtube-color :accent mode))

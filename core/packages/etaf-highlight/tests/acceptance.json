@@ -9,7 +9,6 @@
     "../etaf",
     "../etaf-ui",
     "../etaf-ext",
-    "../etaf-hints",
     "../etaf-translate"
   ],
   "support": []

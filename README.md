@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 41 packages in the ecosystem. Packages are organized into four layers: `core/packages/` (17 core framework, extension, installer and reference-manual packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `apps/` (17 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into four layers: `core/packages/` (16 core framework, extension, installer and reference-manual packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `apps/` (17 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -74,7 +74,6 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 
 | Extension | Responsibility | Framework dependencies |
 | --- | --- | --- |
-| [etaf-hints](core/packages/etaf-hints) | Quick keyboard jump hints for interactive targets | etaf, etaf-ui, etaf-ext |
 | [etaf-highlight](core/packages/etaf-highlight) | Text highlighting and anchored notes across ETAF views | etaf, etaf-ui, etaf-ext |
 | [etaf-translate](core/packages/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-ui, etaf-posframe, etaf-ext |
 | [etaf-export](core/packages/etaf-export) | Vector SVG and PDF export for ETAF rendered pages | etaf, etaf-ui, etaf-ext |
@@ -146,7 +145,7 @@ These companion repositories build on the ETAF framework through published packa
 <!-- BEGIN:GENERATED:root-layout-en -->
 ```text
 emacs-taf/
-├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<17 core/ext/manual pkgs>
+├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<16 core/ext/manual pkgs>
 ├── incubating/               # 1 monorepo-only incubating package(s) (excluded from core projection)
 ├── apps/                     # 20 end-user applications (published apps project individually → emacs-taf/<app>)
 ├── games/                    # 3 games (published games project individually → emacs-taf/<game>)

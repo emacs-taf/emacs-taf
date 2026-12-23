@@ -188,10 +188,8 @@
            :hover-style (unless selected (maillist--hover))
            :role 'button :tab-index 0 :pointer 'hand
            :ref row-ref
-           :number-item t
            :help-echo (plist-get thread :subject)
            :on-press on-press
-       (etaf-number-gutter :ref row-ref)
        ;; Dedicated two-cell status indicator (`*' starred, `+' unread) in one
        ;; node so both marks show simultaneously without adding per-row nodes.
        (box :width '(ch 2) :flex-shrink 0 :height '(lh 1)
@@ -278,7 +276,7 @@
       :label "线程列表"
       :empty-view empty-view
       :render-item
-      (lambda (entry idx sel-p)
+      (lambda (entry _idx sel-p)
         (pcase (plist-get entry :kind)
           ('spacer (etaf-node 'box (list :height '(lh 1) :width 'stretch) nil))
           ('header
@@ -286,7 +284,6 @@
             (flex :align-items 'center :height '(lh 1)
                   :padding (list (list 'lh 0) (list 'ch 1))
                   :gap (list (list 'lh 0) (list 'ch 1))
-              (etaf-region-badge :if (zerop idx) :region-id 'threads :shortcut "t")
               (box :flex-shrink 0 :height '(lh 1) :color (maillist-color :muted)
                 (text (expr (plist-get entry :label))))
               (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
@@ -440,7 +437,6 @@ remain readable on ordinary viewports."
       (flex :if narrow :height '(lh 1) :align-items 'center
         (etaf-button :label "← 列表" :variant 'ghost :on-press on-back))
       (flex :width 'stretch :align-items 'center :gap '((lh 0) (ch 1))
-        (etaf-region-badge :region-id 'reader :shortcut "r")
         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
           (etaf-label :text (plist-get thread :subject)
                       :variant 'heading :width 'stretch :wrap-mode 'word)))
@@ -524,8 +520,6 @@ remain readable on ordinary viewports."
               :region '(:id reader :label "邮件正文" :key "r" :direct t
                             :enter maillist-reader :neighbors (:up search :left threads))
               :padding (list (list 'lh 3) (list 'ch 2))
-        (flex :width 'stretch :justify-content 'flex-end :height '(lh 1)
-          (etaf-region-badge :region-id 'reader :shortcut "r"))
         (etaf-empty :title "没有打开的线程"
                     :description "在左侧列表里选择一个线程，或按 1~9 / j / k 直达。"))
       (maillist-reader :if thread :thread thread

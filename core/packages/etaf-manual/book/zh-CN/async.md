@@ -1,12 +1,12 @@
 # 异步模型
 
-不是每个 loader 都能在启动它的那一次调用里结束：一次文件读取、一次 SQLite 查询或一个子进程可能稍后完成，来自定时器或进程过滤器。Resource 与 Data Controller 用同一套加载生命周期承载这类工作。loader 返回一个*异步适配器*，描述如何启动工作；收到它的所有者启动工作、施加可选的超时、记录恰好一个结果，并丢弃已作废的完成。本章描述这个适配器，以及每个所有者都遵守的规则。[Resource](resources.md)、[Data Source](data-sources.md)、[Data Controller](data-controllers.md)、[和解](reconciliation.md) 与 [List Cache](list-cache.md) 各章定义各个所有者本身；工作由哪个 Scope 承载见[响应式系统](reactivity.md#scope)，下文错误的父条件见[响应式系统](reactivity.md#错误与恢复)。
+不是每个 loader 都能在启动它的那一次调用里结束：一次文件读取、一次 SQLite 查询或一个子进程可能稍后完成，来自定时器或进程过滤器。Data Controller 用同一套加载生命周期承载这类工作。loader 返回一个*异步适配器*，描述如何启动工作；收到它的所有者启动工作、施加可选的超时、记录恰好一个结果，并丢弃已作废的完成。本章描述这个适配器，以及每个所有者都遵守的规则。[Data Source](data-sources.md)、[Data Controller](data-controllers.md)、[和解](reconciliation.md) 与 [List Cache](list-cache.md) 各章定义各个所有者本身；工作由哪个 Scope 承载见[响应式系统](reactivity.md#scope)，下文错误的父条件见[响应式系统](reactivity.md#错误与恢复)。
 
 ## 加载生命周期
 
 <!-- index: 异步适配器; 加载请求; 待决请求; 作废请求 -->
 
-loader 或 Data source 操作可以返回普通值、结果包装或异步适配器。前两者在同一次调用里完成请求。适配器是惰性的：构造它不启动任何东西。所有者发起请求时，在自己的 Scope 里调用 loader，然后驱动返回的东西；因此适配器没有自己的状态，也没有自己的生命周期——它不是可以等待的 promise，把它从 loader 或 source 操作以外的地方返回也不会启动任何东西。
+Data source 操作可以返回普通值或异步适配器。普通值在同一次调用里完成请求。适配器是惰性的：构造它不启动任何东西。所有者发起请求时，在自己的 Scope 里调用 loader，然后驱动返回的东西；因此适配器没有自己的状态，也没有自己的生命周期：它不是可以等待的 promise，把它从 loader 或 source 操作以外的地方返回也不会启动任何东西。
 
 每个请求最多产生一个结果。适配器的 RESOLVE 交付普通结果，REJECT 交付条件数据；两者中先调用的一方完成请求，之后交付的任何东西都到不了所有者的状态。请求待决期间，所有者把它和超时、取消句柄放在一起持有；新的加载会在开始前把上一个请求变为作废。
 
@@ -26,7 +26,7 @@ loader 失败会成为可观察状态，而不是抛给调用方的错误：同�
 
 **参数。** START 是一个函数，接收两个参数 RESOLVE 与 REJECT，二者都是函数。它必须不阻塞地启动工作，并可以返回一个零参取消函数或 nil。
 
-**语义。** 返回值是描述符，不是运行中的操作：它捕获 START，等待拥有它的 Resource 或 Data Controller 启动。所有者启动请求时，用一对只完成该请求的 RESOLVE 与 REJECT 调用 START 一次。RESOLVE 收普通 loader 结果；REJECT 收 Emacs 条件数据。两者中先调用的一方完成请求，之后的完成被忽略。返回 nil 而不是取消函数，只表示所有者没有可停止的外部工作；请求在被替换、取消或释放时照样变为作废，它的迟到完成照样被丢弃。
+**语义。** 返回值是描述符，不是运行中的操作：它捕获 START，等待拥有它的 Data Controller 启动。所有者启动请求时，用一对只完成该请求的 RESOLVE 与 REJECT 调用 START 一次。RESOLVE 收普通 loader 结果；REJECT 收 Emacs 条件数据。两者中先调用的一方完成请求，之后的完成被忽略。返回 nil 而不是取消函数，只表示所有者没有可停止的外部工作；请求在被替换、取消或释放时照样变为作废，它的迟到完成照样被丢弃。
 
 **返回。** 异步描述符。
 
@@ -35,17 +35,19 @@ loader 失败会成为可观察状态，而不是抛给调用方的错误：同�
 **示例。**
 
 ```elisp
-(let ((resource (etaf-resource
-                 (lambda ()
-                   (etaf-async (lambda (resolve _reject)
-                                 (funcall resolve 'rows)
-                                 nil))))))
-  (list (etaf-resource-status resource)
-        (etaf-resource-value resource)))
-;; ⇒ (success rows)
+(let* ((source (etaf-data-source
+                :load (lambda (_query _page _page-size)
+                        (etaf-async (lambda (resolve _reject)
+                                      (funcall resolve '(:items (row-1 row-2)))
+                                      nil)))))
+       (controller (etaf-data-controller source :auto-load t)))
+  (prog1 (list (etaf-value (etaf-data-status controller))
+               (etaf-value (etaf-data-items controller)))
+    (etaf-data-stop controller)))
+;; ⇒ (success (row-1 row-2))
 ```
 
-**参见。** `etaf-resource`、`etaf-resource-result`、`etaf-data-source`。
+**参见。** `etaf-data-source`、`etaf-data-controller`。
 
 ```elisp :figure load 只结算一次；取消与超时走同一条路径
 (etaf-view
@@ -65,7 +67,7 @@ loader 失败会成为可观察状态，而不是抛给调用方的错误：同�
 
 <!-- index: resolve; reject; 条件数据; 首个完成 -->
 
-RESOLVE 收普通 loader 结果，即 loader 同步返回时会给出的同一个值；所有者定义了 `etaf-resource-result` 这样的结果包装时，RESOLVE 收到的是包装，从而让结果带上清理函数。REJECT 收 Emacs 条件数据，即 car 为符号的 proper 列表。由于数据会被记录，也可能被重新抛出为条件，它会被校验：不合形的数据被替换为 `etaf-async-error`，数据为 `("Rejection must be condition data" VALUE)`，这样所有者记录到的失败总是良构的。
+RESOLVE 收普通 loader 结果，即 source 操作同步返回时会给出的同一个值。REJECT 收 Emacs 条件数据，即 car 为符号的 proper 列表。由于数据会被记录，也可能被重新抛出为条件，它会被校验：不合形的数据被替换为 `etaf-async-error`，数据为 `("Rejection must be condition data" VALUE)`，这样所有者记录到的失败总是良构的。
 
 对任一函数的重复调用，或在请求变为作废之后才到达的调用，都被静默忽略。正因如此，即使事件源很吵，一次性适配器也是安全的：定时器可能触发，进程过滤器可能运行，但请求结束之后交付的完成就是到不了所有者。
 
@@ -87,7 +89,7 @@ START 可以返回一个零参取消函数，请求被取消、替换、释放�
 
 <!-- index: 迟到结果; 丢弃; 丢弃时清理 -->
 
-请求一旦有结果，之后的结果被忽略。请求一旦被替换、取消、超时或释放，它的第一个迟到完成被丢弃：普通值直接丢掉，结果包装的清理函数则在那一刻运行而不是发布，因此 loader 打开的 resource 不会泄漏。第一个被丢弃的完成之后的完成被忽略。
+请求一旦有结果，之后的结果被忽略。请求一旦被替换、取消、超时或释放，它的迟到完成直接丢弃而不发布，后续完成同样被忽略。
 
 请求因替换或释放而作废时，丢弃是静默的；因取消或超时而作废时，对应的条件被记录为结果；每个所有者章说明各自的接口报告哪些状态。无论哪种情况，作废的完成都不碰所有者已发布的状态。
 
@@ -126,7 +128,7 @@ START 可以返回一个零参取消函数，请求被取消、替换、释放�
 
 **错误。** COMMAND 不是非空字符串列表、TIMEOUT 不是正数，或 OUTPUT 既不是 `string` 也不是 `json` 时 `error→ wrong-type-argument`。程序本身的问题是结果，不是错误。
 
-**示例。** 一个 Resource 通过命令行客户端加载订阅源，替换或释放该 Resource 会停止进程。
+**示例。** 一个 Data Controller 通过命令行客户端加载订阅源，替换或停止该 Controller 会停止进程。
 
 ```elisp
 (etaf-async

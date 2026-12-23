@@ -502,13 +502,24 @@ Accepts either `(KEY LABEL COMMAND [:danger BOOL])' mnemonic entries or legacy
   (setq runtime (or runtime (etaf-current-runtime)
                     (etaf-runtime-for-buffer (current-buffer))))
   (when (and runtime (etaf-runtime-action-menu-state runtime))
-    (let ((st (etaf-runtime-action-menu-state runtime)))
+    (let* ((st (etaf-runtime-action-menu-state runtime))
+           (saved-focus (plist-get st :focus))
+           (saved-point (plist-get st :point)))
       (setf (etaf-runtime-action-menu-state runtime) nil)
       (when-let* ((exit-fn (plist-get st :exit-fn)))
         (when (functionp exit-fn)
           (funcall exit-fn)))
       (when (etaf-runtime-mounted-p runtime)
-        (etaf-runtime-clear-overlay runtime 'etaf-action-menu))
+        (etaf-runtime-clear-overlay runtime 'etaf-action-menu)
+        (let ((buf (etaf-runtime-buffer runtime)))
+          (when (buffer-live-p buf)
+            (when-let* ((node (and saved-focus
+                                   (etaf-runtime-host-node runtime saved-focus))))
+              (ebox-focus node buf))
+            (when (integerp saved-point)
+              (with-current-buffer buf
+                (goto-char (min (max saved-point (point-min)) (point-max)))))))
+        (etaf--keys-sync runtime t))
       t)))
 
 ;;;###autoload
@@ -521,7 +532,11 @@ runs COMMAND and closes the bar; `Escape' and `C-g' cancel cleanly."
   (let ((items (etaf--action-menu-normalize
                 (if (functionp actions) (funcall actions) actions))))
     (when items
-      (let ((bindings nil))
+      (let* ((buf (etaf-runtime-buffer runtime))
+             (saved-focus (or (etaf-focused-host-ref runtime) target-ref))
+             (saved-point (and (buffer-live-p buf)
+                               (with-current-buffer buf (point))))
+             (bindings nil))
         (dolist (it items)
           (let ((k (plist-get it :key))
                 (fn (plist-get it :command)))
@@ -545,7 +560,8 @@ runs COMMAND and closes the bar; `Escape' and `C-g' cancel cleanly."
                              (when (etaf-runtime-action-menu-state runtime)
                                (etaf-action-menu-close runtime)))))))
           (setf (etaf-runtime-action-menu-state runtime)
-                (list :target target-ref :items items :exit-fn exit-fn)))
+                (list :target target-ref :items items :exit-fn exit-fn
+                      :focus saved-focus :point saved-point)))
         items))))
 
 ;;;; Thin compatibility aliases for un-migrated `:item-actions' callers

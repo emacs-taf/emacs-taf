@@ -18,8 +18,8 @@ class ReleaseTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.root = self.base / "ebox"
         self.dependencies = self.base / "deps"
-        self.lock = {"schema": 1, "dependencies": {}, "optional": {}}
-        for name, version in (("ebox", "3.0.0"), ("ecss", "0.1.0"), ("ekp", "1.0.0")):
+        self.lock = {"schema": 1, "dependencies": {}}
+        for name, version in (("ebox", "3.0.0"), ("ecss", "0.1.0")):
             source = self.root if name == "ebox" else self.dependencies / name
             source.mkdir(parents=True)
             (source / f"{name}.el").write_text(
@@ -32,18 +32,13 @@ class ReleaseTests(unittest.TestCase):
                 (source / "docs/architecture.md").write_text("# Architecture\n")
                 (source / "native/emoji").mkdir(parents=True)
                 (source / "native/emoji/emoji-render.swift").write_text("// fixture\n")
-            if name == "ekp":
-                for directory in ("native", "dictionaries"):
-                    (source / directory).mkdir()
-                    (source / directory / "COPYING").write_text("Fixture license\n")
             subprocess.run(["git", "init", "-q", str(source)], check=True)
             subprocess.run(["git", "add", "."], cwd=source, check=True)
             subprocess.run(["git", "-c", "user.name=Release Test", "-c", "user.email=release@example.invalid",
                             "commit", "-qm", "fixture"], cwd=source, check=True)
             revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
             if name != "ebox":
-                section = "optional" if name == "ekp" else "dependencies"
-                self.lock[section][name] = {"url": f"https://example.invalid/{name}.git", "revision": revision}
+                self.lock["dependencies"][name] = {"url": f"https://example.invalid/{name}.git", "revision": revision}
         (self.root / "release-dependencies.json").write_text(json.dumps(self.lock))
         (self.root / "scripts").mkdir()
         # The release script is this package's own; the archive primitives come
@@ -106,13 +101,6 @@ class ReleaseTests(unittest.TestCase):
         self.call("build", "--directory", output, "--dependencies", self.base / "monorepo-deps")
         with tarfile.open(output / "ecss-0.1.4.tar") as archive:
             self.assertIn("ecss-0.1.4/ecss.el", archive.getnames())
-
-    def test_optional_ekp_includes_its_runtime_resources_only_when_selected(self):
-        output = self.base / "optional"
-        self.build(output, "--with-ekp")
-        with tarfile.open(output / "ekp-1.0.0.tar") as archive:
-            self.assertIn("ekp-1.0.0/dictionaries/COPYING", archive.getnames())
-            self.assertIn("ekp-1.0.0/native/COPYING", archive.getnames())
 
     def test_modified_or_wrong_revision_dependency_is_rejected_before_build(self):
         output = self.base / "archive"

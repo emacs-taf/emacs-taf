@@ -137,7 +137,7 @@ so switching scopes never shifts the label."
         :align-items 'center
         :padding (list (list 'lh 0) (list 'ch (or indent (if compact 0 1))))
         :flex-shrink 0
-        :ref item-ref :number-item (and item-ref t)
+        :ref item-ref
         :role 'button :tab-index 0 :pointer 'hand
         :hover-style (unless active (etaf-rss--hover-surface))
         :background-color (and active (etaf-rss-color :accent-soft))
@@ -145,7 +145,6 @@ so switching scopes never shifts the label."
         :font-weight (if active 'bold 'normal)
         :help-echo (or label "订阅")
         :on-press on-press
-    (etaf-number-gutter :if item-ref :ref item-ref :width 1)
     (etaf-ui-icon :name (or icon 'rss) :set etaf-rss--icon-set :size 1.0 :min-width 2 :color (if active (etaf-rss-color :accent) (etaf-rss-color :muted)))
     (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
          :height '(lh 1) :overflow 'hidden
@@ -224,7 +223,6 @@ import and export one press away on every layout."
         :border-right (etaf-rss--border 'right (etaf-rss-color :line))
     (flex :width 'stretch :height '(lh 2) :gap '((lh 0) (ch 1))
           :align-items 'center :padding '((lh 0) (ch 1))
-      (etaf-region-badge :region-id 'rss-sidebar :shortcut "w")
       (etaf-ui-icon :name 'rss :set etaf-rss--icon-set :size 1.1 :min-width 2 :color (etaf-rss-color :accent))
       (flex :if (not compact) :flex-direction 'column :flex-grow 1 :flex-basis '(ch 0)
             :min-width '(ch 0) :gap '((lh 0) (ch 0))
@@ -303,7 +301,6 @@ layout; the subtitle carries the counts of the current scope."
         :keys (when on-scroll (etaf-rss--wheel-keys on-scroll))
     (column :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :item-gap '(lh 0)
       (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
-        (etaf-region-badge :region-id 'rss-list :shortcut "t")
         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
              :height '(lh 1) :overflow 'hidden :font-weight 'bold
           (text (expr (or title "")))))
@@ -330,7 +327,7 @@ states never change the text's width."
   (let ((row-ref (intern (format "rss-row-%s" index))))
     (etaf-view
      (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
-           :ref row-ref :number-item t
+           :ref row-ref
            :item-actions (when on-action
                            (list (list "阅读" (lambda () (funcall on-action index 'read)))
                                  (list (if (plist-get row :starred) "取消收藏" "收藏")
@@ -348,7 +345,6 @@ states never change the text's width."
            :help-echo (or (plist-get row :title) "打开文章")
            :on-press (lambda () (funcall press index))
        (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 0))
-         (etaf-number-gutter :ref row-ref :width 1)
          (etaf-ui-icon :name (if (plist-get row :read) 'radio-empty 'radio) :set etaf-rss--icon-set :size 0.75 :min-width 2 :color (if (plist-get row :read)
                                     (etaf-rss-color :panel3)
                                   (etaf-rss-color :accent))))
@@ -403,7 +399,6 @@ the list never scrolls the article."
                       :pane pane
                       :press on-press
                       :on-action on-action))))
-    (etaf-action-strip)
     (flex :if (> total 0) :width 'stretch :height '(lh 1)
           :align-items 'center :padding '((lh 0) (ch 1)) :flex-shrink 0
           :border-top (etaf-rss--border 'top (etaf-rss-color :line-soft))
@@ -485,7 +480,6 @@ wheel turn over the article."
           :flex-direction 'column :width 'stretch :height 'stretch :gap '((lh 0) (ch 0))
       (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
             :align-items 'center :flex-shrink 0
-        (etaf-region-badge :region-id 'rss-reader :shortcut "r")
         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
              :height '(lh 1) :overflow 'hidden :font-weight 'bold
           (text (expr (or title ""))))
@@ -549,8 +543,6 @@ A failure is painted in the danger color; HINT is an optional alist of
        :items (if (consp hint) hint
                 (if compact '(("g" . "刷新"))
                   '(("g" . "刷新") ("s" . "收藏") ("m" . "已读") ("o" . "原文"))))
-       :show-regions (not compact)
-       :show-numbers t
        :show-core (not compact)))))
 
 (provide 'etaf-rss-views)

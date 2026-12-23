@@ -638,19 +638,13 @@ rollback succeeds; commit, rollback, or close uncertainty is returned as
     (condition-case err
         (let ((result (etaf-sqlite--mutate database operation payload)))
           (list :certainty 'committed
-                :external-commit-certainty 'committed
                 :operation operation
                 :result result
-                :mutation-result result
                 :reconciliation-token token))
       ((error quit)
        (list :certainty (if (eq (car err) 'etaf-sqlite-commit-unknown)
                             'external-unknown
                           'rolled-back)
-             :external-commit-certainty
-             (if (eq (car err) 'etaf-sqlite-commit-unknown)
-                 'external-unknown
-               'rolled-back)
              :operation operation
              :error err
              :reconciliation-token token)))))
@@ -677,7 +671,7 @@ the whole batch back and commit uncertainty signals
 controllers remain the owner of reactive state and lifecycle."
   (unless (etaf-sqlite--database-p database)
     (signal 'wrong-type-argument
-            (list 'etaf-sqlite-database-p database)))
+            (list 'etaf-sqlite--database-p database)))
   (let* ((table (etaf-sqlite--database-table database))
          (primary (etaf-sqlite--table-primary-key table)))
     (etaf-data-source

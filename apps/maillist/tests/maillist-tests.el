@@ -1873,7 +1873,7 @@ the quiet queries must read that file, not the default one."
       (ignore-errors (delete-file file)))))
 
 (ert-deftest maillist-tests-mounted-regions-and-help ()
-  "The mounted client declares ETAF regions (`search', `threads', `reader') and help notes."
+  "The mounted client declares ETAF panes (`search', `threads', `reader') and help notes."
   (let* ((file (maillist-tests--store))
          (maillist-store-file file)
          (maillist-narrow-width 40)
@@ -1884,16 +1884,17 @@ the quiet queries must read that file, not the default one."
                  (help (etaf-help-data rt))
                  (notes (plist-get help :notes))
                  (groups (plist-get help :groups))
-                 (region-group (cl-find 'regions groups
-                                        :key (lambda (g) (plist-get g :kind))))
-                 (search-target (etaf-region-focus 'search rt))
-                 (threads-target (etaf-region-focus 'threads rt))
-                 (reader-target (etaf-region-focus 'reader rt)))
+                 (app-group (cl-find 'application groups
+                                     :key (lambda (g) (plist-get g :kind))))
+                 (search-target (etaf-pane-focus 'search rt))
+                 (threads-target (etaf-pane-focus 'threads rt))
+                 (reader-target (etaf-pane-focus 'reader rt)))
             (should (consp notes))
-            (should region-group)
+            (should app-group)
             (should search-target)
             (should threads-target)
-            (should reader-target)))
+            (should reader-target)
+            (should (eq (etaf-active-pane rt) 'reader))))
       (when (buffer-live-p buffer)
         (with-current-buffer buffer (maillist-close)))
       (ignore-errors (delete-file file)))))

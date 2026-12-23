@@ -6,7 +6,7 @@
 
 ;; Acceptance tests verifying `etaf-highlight' persistence, theme-adapted span
 ;; decorations, companion notes, and multi-package coexistence alongside
-;; `etaf-hints' and `etaf-translate' through `etaf-ext'.
+;; `etaf-translate' and built-in `etaf-quick-jump' through `etaf-ext'.
 
 ;;; Code:
 
@@ -16,7 +16,6 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'etaf-ext)
-(require 'etaf-hints)
 (require 'etaf-highlight)
 (require 'etaf-translate)
 
@@ -131,7 +130,7 @@
             (etaf-translate-enable rt :engine 'function :mode 'bilingual-stacked
                                    :style 'left-bar :source-lang "en" :target-lang "zh-CN")
             (etaf-highlight-apply rt hid 0 21 :color 'yellow :note "独立包共存批注")
-            (let ((codes (etaf-hints-start rt)))
+            (let ((codes (etaf-quick-jump nil rt)))
               (should (= (length codes) 1))
               (let ((pres-keys (mapcar (lambda (p) (plist-get p :key))
                                        (plist-get (etaf-runtime-inspect-host rt hid) :presentations)))
@@ -140,8 +139,8 @@
                 (should (memq 'etaf-highlight pres-keys))
                 (should (string-search "译文: Independent extension" txt))
                 (should (string-search "独立包共存批注" txt)))
-              ;; Hint clicks button without disturbing translate or highlight
-              (should (eq (etaf-hints-input (caar codes) rt) :activated))
+              ;; Quick jump clicks button without disturbing translate or highlight
+              (should (eq (etaf-quick-jump-input (caar codes) rt) :activated))
               (should pressed)
               (let ((txt (etaf-highlight-test--buf-text rt)))
                 (should (string-search "译文: Independent extension" txt))

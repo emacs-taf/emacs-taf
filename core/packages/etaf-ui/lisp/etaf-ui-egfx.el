@@ -689,16 +689,16 @@
                 (length nums))))))
 
 (etaf-define-component etaf-chart
-    (&key type series labels columns rows title show-grid show-axes
-          interactive on-select background palette corner-radius id ref class)
+    (&key type series labels columns rows title (show-grid t) (show-axes t)
+          (interactive t) on-select background palette corner-radius id ref class)
   "Render a theme-adaptive GPU vector chart (`line', `area', `bar', `candlestick')."
   :bindings
   ((eff-type (or type 'line))
    (eff-cols (or columns 60))
    (eff-rows (or rows 16))
-   (eff-grid (not (eq show-grid 'none)))
-   (eff-axes (not (eq show-axes 'none)))
-   (eff-inter (not (eq interactive 'none)))
+   (eff-grid (and show-grid (not (eq show-grid 'none))))
+   (eff-axes (and show-axes (not (eq show-axes 'none))))
+   (eff-inter (and interactive (not (eq interactive 'none))))
    (eff-corner (or corner-radius 6))
    (hover-x (etaf-ref nil))
    (last-w (list (* (or columns 60) 8.0))))

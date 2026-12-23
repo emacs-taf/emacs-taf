@@ -1,6 +1,6 @@
 # 焦点
 
-挂载树里的键盘焦点同一时刻只属于一个 Host，由用户的导航选择，而不是由光标位置决定。它活在挂载上，不在 buffer 文本里：Ebox 记录哪个节点聚焦并为它派生 `focus` 选择器状态，point 则跟随焦点服务于编辑与鼠标语义。本章描述焦点状态、Tab 顺序、焦点组及其位置记忆、限制导航的模态作用域、空间移动、point 与焦点的关系、ETAF 与 Ebox 两层接口，以及焦点变化钩子。[Host](hosts.md#无障碍与焦点)定义 `:tab-index`、`:disabled`、`:focus-group` 与 `:focus-scope` 属性本身；[Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)定义 `etaf-focusable`。
+挂载树里的键盘焦点同一时刻只属于一个 Host，由用户的导航选择，而不是由光标位置决定。它活在挂载上，不在 buffer 文本里：Ebox 记录哪个节点聚焦并为它派生 `focus` 选择器状态，point 则跟随焦点服务于编辑与鼠标语义。本章描述焦点状态、Tab 顺序、焦点组及其位置记忆、限制导航的模态作用域、空间移动、point 与焦点的关系、ETAF 与 Ebox 两层接口，以及焦点变化钩子。[Host](hosts.md#无障碍与焦点)定义 `:tab-index`、`:disabled`、`:focus-group` 与 `:focus-scope` 属性本身；[Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)定义 `etaf-focusable`。
 
 ## 焦点属于挂载状态
 

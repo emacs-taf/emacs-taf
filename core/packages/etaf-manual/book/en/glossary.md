@@ -4,10 +4,9 @@ These terms are used throughout the manual. Each entry gives the working meaning
 
 <!-- index: glossary; terminology -->
 
-- **Action** — A named command defined with `etaf-action-define` and invoked with `etaf-dispatch`; it receives the Runtime as its first argument. [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md)
 - **animation** — A timed interpolation of View or Host values driven by the Runtime's clock. [Animation](animation.md)
 - **batch** — A form that groups reactive writes so the Runtime commits once when it ends. [Reactivity](reactivity.md)
-- **Behavior** — A reusable set of non-visual Host properties plus an optional installer that returns a cleanup function. [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md)
+- **Behavior** — A reusable set of non-visual Host properties plus an optional installer that returns a cleanup function. [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md)
 - **Box** — The Host that establishes a block formatting context and lays its children out in normal flow. [Boxes and Normal Flow](boxes-and-normal-flow.md)
 - **cascade** — The ordered resolution of declarations from different origins, layers and selectors into one computed value. [Style System](style-system.md)
 - **commit** — One publication of a Runtime's changed output into its buffer during a drain. [Reactivity](reactivity.md)
@@ -23,8 +22,8 @@ These terms are used throughout the manual. Each entry gives the working meaning
 - **ecss** — The cascade engine behind ETAF styles, usable as a general library. [Selectors](selectors.md)
 - **effect** — A reactive computation that reacts to the state it reads; a Scope owns it. [Reactivity](reactivity.md)
 - **ekp** — Knuth–Plass paragraph line breaking with CJK support, usable standalone. [Principles](ekp-principles.md)
-- **error boundary** — A Component clause that renders a fallback when its subtree fails. [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md)
-- **ETAF** — The application framework this manual documents: Views, Hosts, Components, reactive state, Context, Runtimes, events, Behaviors, Actions, Resources and Data. [Ecosystem and Layers](ecosystem-and-layers.md)
+- **error boundary** — A Component clause that renders a fallback when its subtree fails. [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md)
+- **ETAF** — The application framework this manual documents: Views, Hosts, Components, reactive state, Context, Runtimes, events, Behaviors and Data. [Ecosystem and Layers](ecosystem-and-layers.md)
 - **Event** — An interaction delivered to a Host event property such as `:on-press` or `:on-drag`. [Events](events.md)
 - **focus** — The Host that receives framework keys, activation and the direction keys. [Focus](focus.md)
 - **Host** — A node kind ETAF renders directly through Ebox: `text`, `box`, `fragment`, `row`, `column`, `flex`, `grid` and `image`. [Hosts](hosts.md)
@@ -46,7 +45,6 @@ These terms are used throughout the manual. Each entry gives the working meaning
 - **reconciliation** — The Data Controller policy that keeps optimistic writes and provider results convergent. [Reconciliation](reconciliation.md)
 - **ref** — The reactive cell that holds state and notifies its readers. [Reactivity](reactivity.md)
 - **region** — A declared navigation area with an entry point, used by region navigation and the selector. [Region Navigation](region-navigation.md)
-- **Resource** — A value loaded asynchronously with status, reload and disposal. [Resources](resources.md)
 - **retained update** — A publication path that writes content or geometry to committed Hosts by reference. [Incremental Updates and Publication](incremental-updates-and-publication.md)
 - **Runtime** — The object that `etaf-mount` creates for a buffer: it renders the View, owns the instance tree and commits changes. [Runtime](runtime.md)
 - **Scope (ECSS)** — The attachment point that binds a stylesheet to a subject tree. [Stylesheets and Scopes](ecss-stylesheets-and-scopes.md)

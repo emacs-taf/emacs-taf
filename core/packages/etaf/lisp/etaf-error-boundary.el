@@ -239,5 +239,23 @@ User interrupts (`quit') are never caught."
        (fragment :key attempt
          (slot))))))
 
+;;;###autoload
+(cl-defun etaf-error-boundary-run (function handler &key name)
+  "Run FUNCTION and handle its signaled error with HANDLER.
+
+HANDLER receives the raw condition object and its return value becomes the
+boundary result.  NAME is accepted for caller diagnostics and does not change
+control flow.  Errors signaled outside FUNCTION, or by HANDLER itself, are not
+swallowed by this boundary."
+  (ignore name)
+  (unless (functionp function)
+    (signal 'wrong-type-argument (list 'functionp function)))
+  (unless (functionp handler)
+    (signal 'wrong-type-argument (list 'functionp handler)))
+  (condition-case err
+      (funcall function)
+    (error
+     (funcall handler err))))
+
 (provide 'etaf-error-boundary)
 ;;; etaf-error-boundary.el ends here

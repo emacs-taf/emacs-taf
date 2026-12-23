@@ -114,13 +114,6 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
-    "etaf-hints": {
-      "path": "core/packages/etaf-hints",
-      "role": "extension",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
     "etaf-install": {
       "path": "core/packages/etaf-install",
       "role": "framework",

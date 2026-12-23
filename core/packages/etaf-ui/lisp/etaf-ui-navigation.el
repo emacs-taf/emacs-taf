@@ -9,8 +9,8 @@
 
 ;;; Code:
 
+(require 'subr-x)
 (require 'etaf-ui-basic)
-(require 'etaf-ui-cues)
 
 (defun etaf-ui--navigation-items (items component)
   "Validate navigation ITEMS for COMPONENT and return them unchanged.
@@ -38,14 +38,12 @@ optional symbol `:ref' a caller can address the tab control by."
     items))
 
 (etaf-define-component etaf-tabs
-    (&key items active on-change (variant 'underline) (framed t) numbered)
+    (&key items active on-change (variant 'underline) (framed t))
   "Render controlled navigation TABS.
 ITEMS are plists with unique scalar :key and nonempty string :label; an
 optional scalar :count renders after the label in the muted token color, and
 an optional symbol :ref lets a caller address the tab control by name.
 ACTIVE may be a value or ref; ON-CHANGE receives the selected key.
-NUMBERED non-nil opts each tab into active-region `1'..`9' reuse with a
-constant-width number gutter.
 
 The default strip is one segmented bar: every tab carries the same hairline
 frame, the chosen tab is filled with the panel surface, and its label uses
@@ -72,8 +70,6 @@ consumed instead of wrapping or ringing."
                      "a function" 'etaf-tabs)
     (etaf-check-prop :framed framed (booleanp framed)
                      "a boolean" 'etaf-tabs)
-    (etaf-check-prop :numbered numbered (booleanp numbered)
-                     "a boolean" 'etaf-tabs)
     (etaf-node 'row
                (list :class (format "etaf-tabs %s" variant) :role 'tablist
                      :focus-group 'horizontal
@@ -84,9 +80,7 @@ consumed instead of wrapping or ringing."
                 (label (plist-get item :label))
                 (count (plist-get item :count))
                 (selected (equal key active))
-                (tab-ref (or (plist-get item :ref)
-                             (when numbered
-                               (intern (format "etaf-tab-%s" key)))))
+                (tab-ref (plist-get item :ref))
                 (content (when count
                            (etaf-view
                             (row :item-gap '(ch 0)
@@ -139,12 +133,11 @@ consumed instead of wrapping or ringing."
        items))))
 
 (etaf-define-component etaf-accordion
-    (&key items open on-toggle (multiple t) numbered)
+    (&key items open on-toggle (multiple t))
   "Render disclosure ITEMS controlled by OPEN keys.
 Each item has :key, :label and :content. Content may be a string or a
 zero-argument function returning a View. MULTIPLE permits more than one open
 section; ON-TOGGLE receives the next list of keys.
-NUMBERED non-nil opts each section header into active-region `1'..`9' reuse.
 
 The headers share one bordered panel: each title is a compact full-width row
 tinted with the panel surface and crisp primary ink, separated from its open
@@ -153,7 +146,6 @@ body and neighbouring rows by consistent hairlines."
   (progn
     (etaf-ui--navigation-items items 'etaf-accordion)
     (etaf-check-prop :multiple multiple (booleanp multiple) "a boolean" 'etaf-accordion)
-    (etaf-check-prop :numbered numbered (booleanp numbered) "a boolean" 'etaf-accordion)
     (etaf-check-prop :on-toggle on-toggle (functionp on-toggle)
                      "a function" 'etaf-accordion))
   :render
@@ -229,13 +221,8 @@ body and neighbouring rows by consistent hairlines."
                                           (if multiple
                                               (cons key (copy-sequence open))
                                             (list key))))))
-                       (let ((acc-ref (or (plist-get item :ref)
-                                          (when numbered
-                                            (intern (format "etaf-acc-%s" key))))))
-                         (when acc-ref
-                           (list :ref acc-ref)))
-                       (when numbered
-                         (list :number-item t)))
+                       (when-let* ((acc-ref (plist-get item :ref)))
+                         (list :ref acc-ref)))
                       nil)
            (when has-body
              (etaf-node
@@ -373,6 +360,44 @@ and ON-CHANGE."
     (if (eq orientation 'vertical)
         (etaf-ui--steps-vertical items start list-style)
       (etaf-ui--steps-horizontal items current on-change))))
+
+(defun etaf-ui--hint-bar-item (key label muted)
+  "Build one compact `[KEY] LABEL' pair for `etaf-key-hint-bar'."
+  (let ((cap (if (and (> (length key) 1)
+                      (string-prefix-p "[" key)
+                      (string-suffix-p "]" key))
+                 key
+               (format "[%s]" key))))
+    (etaf-node
+     'flex (list :align-items 'center :flex-shrink 0 :gap '((lh 0) (ch 1)))
+     (list (etaf-node 'text (list :color muted) (list cap))
+           (etaf-node 'text (list :color muted) (list label))))))
+
+(etaf-define-component etaf-key-hint-bar
+    (&key items (show-core t))
+  "Render a compact single-line bottom keyboard hint bar."
+  :render
+  (let* ((tokens (etaf-ui--style-tokens :ui-muted-fg))
+         (muted (or (plist-get tokens :ui-muted-fg) "#687386"))
+         (parts nil))
+    (dolist (it items)
+      (let ((k (and (consp it) (if (keywordp (car it)) (plist-get it :key) (car it))))
+            (l (and (consp it) (if (keywordp (car it)) (plist-get it :label) (cdr it)))))
+        (when (and (stringp k) (stringp l))
+          (push (etaf-ui--hint-bar-item k l muted) parts))))
+    (when show-core
+      (when (and (boundp 'etaf-key-quick-jump) (stringp etaf-key-quick-jump))
+        (push (etaf-ui--hint-bar-item etaf-key-quick-jump "Jump" muted) parts))
+      (when (and (boundp 'etaf-key-palette-open) (stringp etaf-key-palette-open))
+        (push (etaf-ui--hint-bar-item etaf-key-palette-open "Commands" muted) parts))
+      (when (and (boundp 'etaf-key-help-open) (stringp etaf-key-help-open))
+        (push (etaf-ui--hint-bar-item etaf-key-help-open "Help" muted) parts)))
+    (etaf-node 'flex
+               (list :class "etaf-key-hint-bar"
+                     :width 'stretch :align-items 'center
+                     :flex-wrap 'nowrap :overflow 'hidden
+                     :gap '((lh 0) (ch 2)) :color muted)
+               (nreverse parts))))
 
 (provide 'etaf-ui-navigation)
 ;;; etaf-ui-navigation.el ends here

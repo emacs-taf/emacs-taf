@@ -105,7 +105,21 @@ Host 用 `:keys` 声明键盘命令，它是 `(KEY COMMAND [LABEL])` 条目的�
 
 **返回。** NAME。
 
-**参见。** `etaf-base-map`、`:keymap`、`etaf-help`。
+**参见。** `etaf-keymap-define-entries`、`etaf-base-map`、`:keymap`、`etaf-help`。
+
+#### Function: etaf-keymap-define-entries (map name group parent entries)
+
+就地用 ENTRIES 填充稀疏键表 MAP，并在 NAME 与 GROUP 下记录帮助元数据，可选继承 PARENT。
+
+**参数。** MAP 是待就地填充的 keymap。NAME 是 MAP 对应的变量符号（或 nil）。GROUP 是用于帮助展示的分组标题字符串。PARENT 是可选的父键表。ENTRIES 是 `(KEY COMMAND [LABEL])` 规格列表，KEY 可以是按键字符串、向量或标准动作槽位关键字。
+
+**语义。** 清空 MAP 的既有条目，把每条命令作为交互命令绑定进去，在 PARENT 为 keymap 时设置父键表，并按顺序记录条目元数据供 `etaf-help` 与 `etaf-palette` 反射展示。
+
+**返回。** MAP。
+
+**错误。** MAP 不是 keymap 时报 `error→ wrong-type-argument`。
+
+**参见。** `etaf-define-keymap`、`etaf-base-map`、`etaf-help`。
 
 #### Variable: etaf-base-map
 
@@ -255,7 +269,7 @@ ETAF 工作区 buffer 继承的最低优先级基础键表，不向应用或面�
 
 **示例。** `(etaf-item-actions-active-target runtime)`
 
-**参见。** `etaf-item-actions-open`、`etaf-action-strip`。
+**参见。** `etaf-item-actions-open`、`etaf-item-actions-close`。
 
 #### Function: etaf-item-actions-trigger (key-or-digit &optional runtime)
 

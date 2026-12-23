@@ -186,7 +186,10 @@
           (should (equal '(:id 2) (etaf-data-mutate controller 'replace '(:id 2))))
           (let ((outcome (etaf-data-mutation-outcome controller)))
             (should (eq 'committed (plist-get outcome :certainty)))
-            (should (plist-get outcome :reconciliation-token)))
+            (should (equal '(:id 2) (plist-get outcome :result)))
+            (should (plist-get outcome :reconciliation-token))
+            (should-not (plist-member outcome :external-commit-certainty))
+            (should-not (plist-member outcome :mutation-result)))
           (should (eq 'reconciled (etaf-data-reconciliation-state controller))))
       (etaf-data-stop controller)))
   (let* ((rolled (etaf-data-source

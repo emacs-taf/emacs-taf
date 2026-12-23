@@ -34,12 +34,6 @@ Soft breaks respect punctuation rules. A closing bracket or sentence mark (`。`
 
 **Example.** With a 4-pixel width and the default `word` mode, `中文。汉字` breaks as `中` / `文。` / `汉字`: the `。` may not start a line, so it is pulled onto the line above and `中` stays alone. A 3-pixel width gives one character per line and lets `。` start a line, because the required move back would empty the line. `ab（cd）` breaks as `ab` / `（cd` / `）` for the same reason, with the opening bracket kept off the line end.
 
-## The kp wrap mode
-
-<!-- index: kp wrap mode; Knuth-Plass -->
-
-`kp` is accepted as a `:wrap-mode` value, but Ebox does not implement Knuth–Plass breaking yet: the layout falls through to the `word` rules, so a paragraph under `kp` breaks exactly like one under `word`, including its split of over-wide words. The mode is reserved for the paragraph-optimal breaking that the [EKP typesetting package](ekp-principles.md) implements separately; Ebox does not link EKP, and no Ebox build turns `kp` into the optimal algorithm. Applications that need that behavior today typeset the paragraph with EKP and mount the result elsewhere.
-
 ## CJK, clusters and emoji
 
 <!-- index: CJK; grapheme cluster; emoji; regional indicator -->

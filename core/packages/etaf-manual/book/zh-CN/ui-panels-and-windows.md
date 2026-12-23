@@ -136,11 +136,11 @@
 
 **语义。** 标题表面在保留 Host 属性里读取活动或非活动键，因此焦点变化只重绘标题色而不重渲染标题栏。
 
-#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref region-id region-key)
+#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref)
 
 画一块面板，TITLE 落在面板的上边线上。
 
-**参数。** TITLE 是可选字符串，画在首行边线上（默认 nil）；STATUS 给定时画在同一条线的右端；VARIANT 默认 `default`，`flat` 去掉表面只留边线；FOCUS 为可选布尔值，用强调色绘制边线；ACCENT 是可选颜色字符串，用同一种颜色绘制边线与标题（默认 nil）；BACKGROUND 是可选颜色字符串，在 `:variant` 不是 `flat` 时覆盖面板底色（默认 nil）；WIDTH 为 Host 长度（默认 `stretch`）；MARGIN-TOP 为可选 Host 长度，设置面板上方的外边距（默认 nil）；REF 为可选 Host 引用（默认 nil）；REGION-ID 与 REGION-KEY 可选地把顶边线绑定到已声明的 `:region`，渲染响应式大区角标并在区域激活或脉冲时高亮边线。
+**参数。** TITLE 是可选字符串，画在首行边线上（默认 nil）；STATUS 给定时画在同一条线的右端；VARIANT 默认 `default`，`flat` 去掉表面只留边线；FOCUS 为可选布尔值，用强调色绘制边线；ACCENT 是可选颜色字符串，用同一种颜色绘制边线与标题（默认 nil）；BACKGROUND 是可选颜色字符串，在 `:variant` 不是 `flat` 时覆盖面板底色（默认 nil）；WIDTH 为 Host 长度（默认 `stretch`）；MARGIN-TOP 为可选 Host 长度，设置面板上方的外边距（默认 nil）；REF 为可选 Host 引用（默认 nil）。
 
 **返回。** 一个 ETAF Component。
 

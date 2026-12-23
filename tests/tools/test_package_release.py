@@ -254,7 +254,7 @@ class PackageReleaseBuildTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.root = self.base / "workspace"
         (self.root / "scripts").mkdir(parents=True)
-        for name in ("package-release.py", "package_archive.py", "workspace_layout.py"):
+        for name in ("package-release.py", "package_archive.py", "workspace_layout.py", "_vcs.py"):
             shutil.copyfile(ROOT / "scripts" / name, self.root / "scripts" / name)
         (self.root / ".gitignore").write_text("ecss/\n__pycache__/\n")
         (self.root / "etaf-install.el").write_text(
@@ -332,7 +332,7 @@ class PackageReleaseStageTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.root = self.base / "workspace"
         (self.root / "scripts").mkdir(parents=True)
-        for name in ("package-release.py", "package_archive.py", "workspace_layout.py", "install-smoke.el"):
+        for name in ("package-release.py", "package_archive.py", "workspace_layout.py", "_vcs.py", "install-smoke.el"):
             shutil.copyfile(ROOT / "scripts" / name, self.root / "scripts" / name)
         shutil.copytree(ROOT / "core/packages/etaf-install", self.root / "packages/etaf-install",
                         ignore=shutil.ignore_patterns("*.elc"))
@@ -634,7 +634,7 @@ class PackageReleaseRequiresSyncTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.root = self.base / "workspace"
         (self.root / "scripts").mkdir(parents=True)
-        for name in ("package-release.py", "package_archive.py", "workspace_layout.py"):
+        for name in ("package-release.py", "package_archive.py", "workspace_layout.py", "_vcs.py"):
             shutil.copyfile(ROOT / "scripts" / name, self.root / "scripts" / name)
         self.write_pkg("core/packages/etaf-install", "etaf-install", "0.2.0", '((emacs "29.1"))')
         self.write_pkg("core/packages/ecss", "ecss", "0.1.4", '((emacs "29.1"))')

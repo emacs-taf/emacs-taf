@@ -1,6 +1,6 @@
 # 事件
 
-交互以事件的形式到达应用。Ebox 决定位置或按键归哪个 Host 所有，并触发 ETAF 为它降级出的 keymap 入口；Runtime 随后在一次响应式事件批里运行一个应用回调。本章定义 Host 事件属性、指针与键盘的激活、显式派发、回调组合与祖先 capture 钩子的顺序、描述进行中事件的查询、派生的 `active` 状态、悬停反馈，以及禁用 Host 在命中测试中的行为。[交互总论](interaction-overview.md)描述各章共用的路径；[Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)定义内置 Behavior 的拖拽与缩放回调，它们不是 Host 事件属性。
+交互以事件的形式到达应用。Ebox 决定位置或按键归哪个 Host 所有，并触发 ETAF 为它降级出的 keymap 入口；Runtime 随后在一次响应式事件批里运行一个应用回调。本章定义 Host 事件属性、指针与键盘的激活、显式派发、回调组合与祖先 capture 钩子的顺序、描述进行中事件的查询、派生的 `active` 状态、悬停反馈，以及禁用 Host 在命中测试中的行为。[交互总论](interaction-overview.md)描述各章共用的路径；[Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)定义内置 Behavior 的拖拽与缩放回调，它们不是 Host 事件属性。
 
 ## 事件属性
 
@@ -8,7 +8,7 @@
 
 Host 为每种事件种类声明一个回调，属性名为 `:on-KIND`，其中 KIND 是小写词以连字符连接，例如 `:on-press` 里的 `press`。值必须是函数或 nil；其他值在 Host 提交时报 `error→ etaf-renderer-error`。值为 nil 表示声明了该属性却不处理事件，在下面的合并规则里这仍算一次声明。
 
-有一种回调没有 Host 属性：拖拽手势以 `:on-start`、`:on-move`、`:on-end`、`:on-cancel`、`:on-resize`、`:on-change` 六种属性到达拖拽与缩放 Behavior，见 [Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)。`:on-direction` 是键盘属性，属于[键盘](keyboard.md)；`:on-leave` 是[文本输入](text-input.md)章的输入会话选项。下面的属性是 ETAF Runtime 的事件回调。
+有一种回调没有 Host 属性：拖拽手势以 `:on-start`、`:on-move`、`:on-end`、`:on-cancel`、`:on-resize`、`:on-change` 六种属性到达拖拽与缩放 Behavior，见 [Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)。`:on-direction` 是键盘属性，属于[键盘](keyboard.md)；`:on-leave` 是[文本输入](text-input.md)章的输入会话选项。下面的属性是 ETAF Runtime 的事件回调。
 
 #### Property: :on-press
 
@@ -289,7 +289,7 @@ Host 为每种事件种类声明一个回调，属性名为 `:on-KIND`，其中 
   (etaf-dispatch-event runtime 'save 'press))
 ```
 
-**参见。** `etaf-activate`、`etaf-dispatch`、`etaf-current-runtime`。
+**参见。** `etaf-activate`、`etaf-current-runtime`。
 
 ## 回调顺序
 

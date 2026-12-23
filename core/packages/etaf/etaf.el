@@ -26,35 +26,24 @@
 ;; This Commentary is the authoritative export list; implementations and precise
 ;; docstrings remain beside their definitions.  The ETAF Reference Manual contains workflows.
 ;;
-;; Macro: etaf-action-define (name arguments &rest body)
-;;;###autoload (autoload 'etaf-action-define "etaf" nil nil 'macro)
-;; Define and register named Action NAME with ARGUMENTS and BODY.
-;;
-;; The generated function receives RUNTIME as its first argument when called
-;; through `etaf-dispatch'.
-;;
-;; Error: etaf-action-error
-;; Invalid ETAF Action
-;; Catch this condition with condition-case; failed calls do not return a value.
-;;
 ;; Error: etaf-async-error
 ;; Invalid asynchronous adapter or timeout; parent is etaf-reactive-error.
 ;; Error: etaf-async-timeout
 ;; Asynchronous wait exceeded its timeout; parent is etaf-async-error.
 ;; Error: etaf-async-cancelled
 ;; Pending work was cancelled; parent is etaf-async-error.
-;; These conditions are recorded in Resource/Data error state. Cancellation or
+;; These conditions are recorded in Data error state. Cancellation or
 ;; timeout never certifies rollback of external writes.
 ;;
 ;; Function: etaf-async (start)
 ;;;###autoload (autoload 'etaf-async "etaf" nil nil)
 ;; Describe a lazy asynchronous loader using START.
-;; Return this value from a Resource loader or Data source operation.  START
-;; receives RESOLVE and REJECT functions and may return a zero-argument cancel
-;; function.  It starts work without blocking and completes once: RESOLVE takes
-;; the ordinary loader result; REJECT takes Emacs condition data.  Returning nil
-;; means the work cannot be cancelled, but obsolete completion is still ignored.
-;; The owning Resource or Controller starts and releases the operation; this is
+;; Return this value from a Data source operation.  START receives RESOLVE and
+;; REJECT functions and may return a zero-argument cancel function.  It starts
+;; work without blocking and completes once: RESOLVE takes the ordinary loader
+;; result; REJECT takes Emacs condition data.  Returning nil means the work
+;; cannot be cancelled, but obsolete completion is still ignored.
+;; The owning Data Controller starts and releases the operation; this is
 ;; not a standalone promise.  Native timers and processes may call completion
 ;; functions later on the Emacs thread.
 ;;
@@ -74,7 +63,7 @@
 ;; strings overriding `process-environment', DIRECTORY the working
 ;; directory, CODING the decoding of both streams and NAME the process label.
 ;; What an exit code or output field means stays with the caller.  To load
-;; a Resource or Data source, return (etaf-async (lambda (resolve reject)
+;; a Data source, return (etaf-async (lambda (resolve reject)
 ;; ...)) whose START runs the job and returns a canceller calling
 ;; `etaf-process-cancel'.  Long-lived interactive processes are out of scope.
 ;;
@@ -86,14 +75,6 @@
 ;; Function: etaf-process-live-p (job)
 ;;;###autoload (autoload 'etaf-process-live-p "etaf" nil nil)
 ;; Return non-nil while JOB has neither settled nor been cancelled.
-;;
-;; Function: etaf-action-redefine-run (function)
-;;;###autoload (autoload 'etaf-action-redefine-run "etaf" nil nil)
-;; Run FUNCTION while allowing intentional Action redefinition.
-;;
-;; Normal duplicate registrations remain errors.  This dynamic authoring
-;; boundary replaces only the process-global name binding used by future
-;; `etaf-dispatch' calls; it does not flush or rerender mounted Runtimes.
 ;;
 ;; Function: etaf-activate (&optional runtime)
 ;;;###autoload (autoload 'etaf-activate "etaf" nil t)
@@ -483,7 +464,7 @@
 ;;;###autoload (autoload 'etaf-call-with-batch "etaf" nil nil)
 ;; Call zero-argument FUNCTION and return its result after pending reactive
 ;; work finishes. Ref writes are immediately readable; existing observers and
-;; Runtime updates wait for the outermost batch. Events and Actions use this
+;; Runtime updates wait for the outermost batch. Events use this
 ;; same boundary, so explicit batches compose with their callbacks.
 ;; If FUNCTION errors or quits, pending work still drains before its original
 ;; condition is re-signaled. Written refs remain changed; the batch provides
@@ -933,13 +914,6 @@
 ;; selectors match owned descendants. Slots retain caller ownership and fallback
 ;; retains the consumer's scope. Inline declarations remain separate cascade input.
 ;;
-;; Function: etaf-dispatch (action &rest arguments)
-;;;###autoload (autoload 'etaf-dispatch "etaf" nil nil)
-;; Dispatch named ACTION through the active Runtime with ARGUMENTS.
-;;
-;; An explicit Runtime may be supplied as the first argument: `(etaf-dispatch
-;; RUNTIME ACTION ...)'.  Action functions receive Runtime first.
-;;
 ;; Function: etaf-call-with-input (reader)
 ;;;###autoload (autoload 'etaf-call-with-input "etaf" nil nil)
 ;; Run zero-argument native input READER from the current Host event callback.
@@ -1106,10 +1080,6 @@
 ;; Function: etaf-pane-previous (&optional runtime)
 ;;;###autoload (autoload 'etaf-pane-previous "etaf" nil t)
 ;; Cycle focus to the previous visible workspace `:pane' in mounted RUNTIME.
-;;
-;; Function: etaf-region-focus (pane-id &optional runtime)
-;;;###autoload (autoload 'etaf-region-focus "etaf" nil t)
-;; Compatibility alias for `etaf-pane-focus' during application migration.
 ;;
 ;; Function: etaf-focus (&optional runtime host-ref)
 ;;;###autoload (autoload 'etaf-focus "etaf" nil t)
@@ -1324,32 +1294,6 @@
 ;; a pointer click until the next keyboard command; applications that want no
 ;; cursor at all should pass `:cursor nil' to `etaf-app-open'.
 ;;
-;; Function: etaf-projection (runtime entries &optional source)
-;;;###autoload (autoload 'etaf-projection "etaf" nil nil)
-;; Return the source projection of RUNTIME's painted cells.
-;; ENTRIES is an alist of (REF . (SOURCE-START . SOURCE-END)), one per Host
-;; whose painted cells stand for a range of an application's source document.
-;; The result is a vector of runs (DISPLAY-BEG DISPLAY-END SOURCE-BEG
-;; SOURCE-END) ordered by display position, so an editor can translate a
-;; painted position into a source offset and back.  Nothing is computed until
-;; an application asks: renderings without source ranges pay no cost.  A Host
-;; whose text wraps contributes one run per painted line, its range split in
-;; proportion to the cells each line owns.  When optional SOURCE string is
-;; supplied, a Host whose text leaves do not declare explicit `:source' ranges
-;; aligns each painted leaf by locating its text inside SOURCE within the
-;; entry's range before falling back to proportional cell splitting.
-;;
-;; Function: etaf-projection-source-offset (projection position)
-;;;###autoload (autoload 'etaf-projection-source-offset "etaf" nil nil)
-;; Return the source offset that painted POSITION stands for.
-;; A position outside every run reports the nearest run edge.
-;;
-;; Function: etaf-projection-position (projection offset)
-;;;###autoload (autoload 'etaf-projection-position "etaf" nil nil)
-;; Return the painted position where source OFFSET lives, or nil.
-;; An offset the paint skipped, such as a folded marker, maps to the start of
-;; the next run; the end of the source maps after the last painted cell.
-;;
 ;; Function: etaf-host-ref-size (runtime host-ref)
 ;;;###autoload (autoload 'etaf-host-ref-size "etaf" nil nil)
 ;; Return the committed painted border-box size as (WIDTH-PIXELS . HEIGHT-ROWS).
@@ -1484,7 +1428,7 @@
 ;; and `:neighbors' a plist mapping `:left'/`:right'/`:up'/`:down' to
 ;; region ids.  Regions nest by Host ancestry.  `M-g' opens region
 ;; selection in a Runtime buffer: a hint key focuses the region's effective
-;; entry and an arrow key moves to the adjacent region; `etaf-region-focus'
+;; entry and an arrow key moves to the adjacent region; `etaf-pane-focus'
 ;; performs the same jump for application direct keys.  The selector entry
 ;; is framework-reserved and cannot be rebound through `:keys'.  Arrows and,
 ;; under the optional `vim' scheme, `h'/`j'/`k'/`l' run `etaf-direction': a
@@ -1790,62 +1734,6 @@
 ;; Error: etaf-renderer-error
 ;; ETAF rendering error
 ;; Catch this condition with condition-case; failed calls do not return a value.
-;;
-;; Function: etaf-resource (loader &key (immediate t) scope name timeout keep-value)
-;;;###autoload (autoload 'etaf-resource "etaf" nil nil)
-;; Create a Scope-owned Resource backed by LOADER.
-;; LOADER returns a value, `etaf-resource-result', or a lazy `etaf-async' operation.
-;; IMMEDIATE starts loading before returning; otherwise status starts as `idle'.
-;; TIMEOUT is nil or positive seconds, applied to asynchronous waiting only.
-;; With KEEP-VALUE non-nil, reload reports `refreshing' and retains the last
-;; successful value until a replacement succeeds.  Failure or cancellation also
-;; retains it.  Otherwise reload clears and cleans up the old value immediately.
-;; The Resource owns a child Scope under SCOPE or the current Scope; without a
-;; parent it is detached and the caller must dispose it.
-;;
-;; Function: etaf-resource-cancel (resource)
-;;;###autoload (autoload 'etaf-resource-cancel "etaf" nil nil)
-;; Cancel RESOURCE's pending load without disposing it, and return RESOURCE.
-;; The first late completion is discarded, even when external work cannot be
-;; cancelled.  The Resource may be loaded again.  No pending request is a no-op.
-;;
-;; Function: etaf-resource-dispose (resource)
-;;;###autoload (autoload 'etaf-resource-dispose "etaf" nil nil)
-;; Dispose RESOURCE and return cleanup errors collected by its Scope.
-;;
-;; Function: etaf-resource-error (resource)
-;;;###autoload (autoload 'etaf-resource-error "etaf" nil nil)
-;; Return RESOURCE's current loader failure or cancellation condition, or nil.
-;;
-;; Error: etaf-resource-error
-;; Invalid ETAF Resource operation, such as reloading a disposed Resource.
-;; Catch with condition-case. Loader failures are instead captured as Resource
-;; state and inspected with the same-named reader function.
-;;
-;; Function: etaf-resource-load (resource)
-;;;###autoload (autoload 'etaf-resource-load "etaf" nil nil)
-;; Reload RESOURCE and return it, without waiting for asynchronous completion.
-;; Cancel the previous request before starting the next.  Only the current
-;; request can publish a result.  Loader failures become observable state;
-;; cleanup and rendering failures still signal normally.  Reload after error,
-;; timeout or cancellation retries the loader; no automatic retry is performed.
-;;
-;; Function: etaf-resource-result (value &key cleanup)
-;;;###autoload (autoload 'etaf-resource-result "etaf" nil nil)
-;; Return a Resource loader result containing VALUE and optional CLEANUP.
-;;
-;; CLEANUP must be nil or a zero-argument function.  The Resource runs it when
-;; clearing or replacing the value and on disposal.  A first completion arriving
-;; after cancellation is discarded and cleaned up; duplicate completions are
-;; ignored.  A loader must transfer each result to only one Resource.
-;;
-;; Function: etaf-resource-status (resource)
-;;;###autoload (autoload 'etaf-resource-status "etaf" nil nil)
-;; Return RESOURCE status: idle, loading, refreshing, success, error or cancelled.
-;;
-;; Function: etaf-resource-value (resource)
-;;;###autoload (autoload 'etaf-resource-value "etaf" nil nil)
-;; Return RESOURCE's successful value, or nil before success.
 ;;
 ;; Function: etaf-runtime-buffer (x)
 ;;;###autoload (autoload 'etaf-runtime-buffer "etaf" nil nil)
@@ -2657,16 +2545,6 @@
 ;; working after the first run.
 ;;
 
-;; Function: etaf-retained-resize-open (&optional buffer-or-name)
-;;;###autoload (autoload 'etaf-retained-resize-open "etaf" nil t)
-;; Mount a fixed-text resize example, returning BUFFER-OR-NAME (default
-;; *ETAF Retained Resize*). Interactive calls display it. Native drag and
-;; Shift-locked drag resize a clipped panel through controlled state and the
-;; ordinary mounted Runtime; Escape restores its starting dimensions.
-;; This example does not implement catalog window chrome or paragraph reflow.
-;; Reopening replaces its existing mount; unrelated nonempty buffers are refused.
-;; Unmount or kill the buffer to release it.
-;;
 ;; Function: etaf-animation-example-open ()
 ;;;###autoload (autoload 'etaf-animation-example-open "etaf" nil t)
 ;; Mount the twenty-panel animation theatre and return its buffer; display it
@@ -2675,25 +2553,6 @@
 ;; wrap, and content scrolls vertically.  Use at least 28 columns by 12 lines;
 ;; smaller windows clip the minimum canvas.  Only one theatre
 ;; owns the shared clock controls; unmount restores the previous clock settings.
-;;
-;; Function: etaf-resource-example-open ()
-;;;###autoload (autoload 'etaf-resource-example-open "etaf" nil t)
-;; Mount the asynchronous Resource example in *ETAF Resource Example* and
-;; return that buffer. Interactive calls display it. Reloading, simulated
-;; failure and cancellation use the displayed buttons. Repeated opens replace
-;; the previous mount, releasing its pending work and loaded value.
-;;
-;; Function: etaf-resource-example-close ()
-;;;###autoload (autoload 'etaf-resource-example-close "etaf" nil t)
-;; Unmount and kill *ETAF Resource Example*. Repeated closing is harmless.
-;;
-;; Function: etaf-gpu-mvp-open (&optional renderer)
-;;;###autoload (autoload 'etaf-gpu-mvp-open "etaf" nil t)
-;; Open the pure-ETAF GPU example with RENDERER (default `gpu').
-;;
-;; Function: etaf-gpu-mvp-open-text ()
-;;;###autoload (autoload 'etaf-gpu-mvp-open-text "etaf" nil t)
-;; Open the pure-ETAF GPU example with the standard Emacs text renderer.
 ;;
 ;; Function: etaf-list-cache-create (&key interval grace max-backoff stop-codes)
 ;;;###autoload (autoload 'etaf-list-cache-create "etaf" nil nil)
@@ -2960,12 +2819,6 @@
 ;; `header-line' projects into buffer-local `header-line-format' and restores it
 ;; on close or unmount.
 ;;
-;; Component: etaf-suspense (&key resources fallback (delay 0) error-fallback)
-;; Declarative async boundary aggregating one or more `etaf-resource' or
-;; `etaf-data-controller' sources.  Renders FALLBACK while any source is loading
-;; (after optional anti-flicker DELAY seconds), ERROR-FALLBACK when supplied and
-;; a source fails, and projects default slot children once settled.
-;;
 ;;; Code:
 
 ;;;###autoload
@@ -3014,16 +2867,13 @@
 (require 'etaf-animation)
 (require 'etaf-observer)
 (require 'etaf-context)
-(require 'etaf-resource)
 (require 'etaf-data)
 (require 'etaf-runtime)
 (require 'etaf-gpu)
 (require 'etaf-error-boundary)
 (require 'etaf-portal)
-(require 'etaf-suspense)
 (require 'etaf-behavior)
 (require 'etaf-controlled-behavior)
-(require 'etaf-actions)
 (require 'etaf-list-cache)
 (require 'etaf-events)
 (require 'etaf-pane)
@@ -3037,7 +2887,6 @@
 (require 'etaf-fullscreen)
 (require 'etaf-pip)
 (require 'etaf-process)
-(require 'etaf-projection)
 (require 'etaf-inspect)
 (require 'etaf-activity)
 
@@ -3057,46 +2906,6 @@
   (if (called-interactively-p 'interactive)
       (call-interactively #'etaf-animation-example-open)
     (etaf-animation-example-open)))
-
-(defun etaf-retained-resize-open (&optional buffer-or-name)
-  "Mount a native fixed-text resize example in BUFFER-OR-NAME."
-  (interactive)
-  (etaf--load-example "examples/etaf-retained-resize" #'etaf-retained-resize-open)
-  (if (called-interactively-p 'interactive)
-      (call-interactively #'etaf-retained-resize-open)
-    (etaf-retained-resize-open buffer-or-name)))
-
-(defun etaf-resource-example-open ()
-  "Mount the Resource lifecycle example and return its buffer."
-  (interactive)
-  (etaf--load-example "examples/etaf-resource-example" #'etaf-resource-example-open)
-  (if (called-interactively-p 'interactive)
-      (call-interactively #'etaf-resource-example-open)
-    (etaf-resource-example-open)))
-
-(defun etaf-resource-example-close ()
-  "Unmount and kill the Resource lifecycle example buffer."
-  (interactive)
-  (etaf--load-example "examples/etaf-resource-example" #'etaf-resource-example-close)
-  (if (called-interactively-p 'interactive)
-      (call-interactively #'etaf-resource-example-close)
-    (etaf-resource-example-close)))
-
-(defun etaf-gpu-mvp-open (&optional renderer)
-  "Open the Pure-ETAF GPU Fusion MVP with RENDERER."
-  (interactive)
-  (etaf--load-example "examples/etaf-gpu-mvp-example" #'etaf-gpu-mvp-open)
-  (if (called-interactively-p 'interactive)
-      (call-interactively #'etaf-gpu-mvp-open)
-    (etaf-gpu-mvp-open renderer)))
-
-(defun etaf-gpu-mvp-open-text ()
-  "Open the MVP View with the classic Emacs text renderer."
-  (interactive)
-  (etaf--load-example "examples/etaf-gpu-mvp-example" #'etaf-gpu-mvp-open-text)
-  (if (called-interactively-p 'interactive)
-      (call-interactively #'etaf-gpu-mvp-open-text)
-    (etaf-gpu-mvp-open-text)))
 
 (provide 'etaf)
 ;;; etaf.el ends here

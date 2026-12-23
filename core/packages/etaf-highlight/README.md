@@ -10,7 +10,7 @@
 - Optional companion note cards (`etaf-ext-companion`) rendered below highlighted paragraphs with inline `[删除]` actions.
 - Automatic SQLite persistence keyed by page `:uri` (or buffer name) with text-anchor re-attachment across remounts and page navigation.
 - Floating highlights overview popup (`etaf-highlight-list`) with one-click jump (`etaf-ext-scroll-to`) and delete.
-- Seamless multi-owner coexistence on the exact same paragraph with `etaf-translate`, `etaf-hints`, and `etaf-devtools`.
+- Seamless multi-owner coexistence on the exact same paragraph with `etaf-translate` and `etaf-devtools`.
 
 ## Quick Start
 

@@ -73,7 +73,7 @@
     "--:--"))
 
 (etaf-define-component etaf-video-player--pill
-    (&key label active selected tone ref help on-press width number-item)
+    (&key label active selected tone ref help on-press width)
   "Render a crisp single-row interactive pill with hover discipline.
 ACTIVE marks a no-op/already-selected option (suppresses hover and hand
 pointer); SELECTED marks an active toggle that can still be clicked off.
@@ -101,7 +101,6 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                      (etaf-video-player-color :ink))))
     (etaf-view
      (box :ref ref :role 'button :tab-index 0
-          :number-item number-item
           :aria-selected (and (or active selected) t)
           :height '(lh 1) :width (or width 'max-content) :flex-shrink 0
           :padding '((lh 0) (ch 1)) :text-align 'center
@@ -159,7 +158,6 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                            :number-mode activate :enter video-welcome-open)
              :background-color (etaf-video-player-color :panel2)
              :border-bottom (etaf-video-player--border (etaf-video-player-color :line))
-         (etaf-region-badge :region-id 'header :shortcut "t")
          (etaf-ui-icon :name 'video :set 'svg :size 0.9 :min-width 2
                        :color (etaf-video-player-color :accent))
          (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
@@ -171,15 +169,12 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
               :color (etaf-video-player-color (if mpv-available :ok :muted))
            (text (expr engine-label)))
          (etaf-video-player--pill :ref 'video-open :label "+ 打开" :tone 'surface
-                                  :number-item t
                                   :help "打开视频文件、目录或 .m3u 列表 (o)"
                                   :on-press on-open-file)
          (etaf-video-player--pill :if wide :ref 'video-open-url :label "网络流" :tone 'surface
-                                  :number-item t
                                   :help "打开 HTTP(S) / B 站 / YouTube 网址 (u)"
                                   :on-press on-open-url)
          (etaf-video-player--pill :ref 'video-theme :label "明暗" :tone 'ghost
-                                  :number-item t
                                   :help "切换深浅主题 (T)" :on-press on-toggle-theme)
          (etaf-video-player--pill :ref 'video-help :label "?" :tone 'ghost
                                   :help "列出全部键位 (?)" :on-press on-help))
@@ -378,7 +373,6 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                          :number-mode activate :enter video-theme)
            :background-color (etaf-video-player-color :panel2)
            :border-bottom (etaf-video-player--border (etaf-video-player-color :line))
-       (etaf-region-badge :region-id 'header :shortcut "t")
        (etaf-ui-icon :name 'video :set 'svg :size 0.9 :min-width 2
                      :color (etaf-video-player-color :accent))
        (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
@@ -391,32 +385,28 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
        (etaf-video-player--pill
         :if (and (not compact) can-sidebar) :ref 'video-media-toggle
         :label "媒体" :selected left-open :tone (if left-open 'accent 'ghost)
-        :number-item t
         :help "开关左侧媒体栏 (p)" :on-press on-toggle-left)
        (etaf-video-player--pill
         :if (and (not compact) can-aside) :ref 'video-inspector-toggle
         :label "控制" :selected right-open :tone (if right-open 'accent 'ghost)
-        :number-item t
         :help "开关右侧控制、轨道与画面栏 (i)" :on-press on-toggle-right)
        (etaf-video-player--pill
         :if (and (not compact) (or can-sidebar can-aside)) :ref 'video-theater-toggle
         :label "剧场" :selected theater :tone (if theater 'accent 'ghost)
-        :number-item t
         :help "切换剧场模式 (W)" :on-press on-toggle-theater)
        (etaf-video-player--pill
         :if on-toggle-fullscreen :ref 'video-fullscreen-toggle
-        :label "全屏" :tone 'ghost :number-item t
+        :label "全屏" :tone 'ghost
         :help "纯净全屏 (f 网页全屏 / F 系统真全屏)" :on-press on-toggle-fullscreen)
        (etaf-video-player--pill
         :if (and (not compact) on-toggle-pip) :ref 'video-pip-toggle
         :label "PiP" :selected pip-active :tone (if pip-active 'accent 'ghost)
-        :number-item t
         :help "悬浮画中画 (v)" :on-press on-toggle-pip)
        (etaf-video-player--pill
-        :if wide :ref 'video-open :label "+ 打开" :tone 'surface :number-item t
+        :if wide :ref 'video-open :label "+ 打开" :tone 'surface
         :help "打开视频文件、目录或 .m3u 列表 (o)" :on-press on-open-file)
        (etaf-video-player--pill
-        :ref 'video-theme :label "明暗" :tone 'ghost :number-item t
+        :ref 'video-theme :label "明暗" :tone 'ghost
         :help "切换明暗主题 (T)" :on-press on-toggle-theme)
        (etaf-video-player--pill
         :ref 'video-help :label "?" :tone 'ghost
@@ -606,15 +596,12 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
            :role 'button :tab-index 0 :aria-selected (and active t)
            :pointer (unless active 'hand)
            :ref row-ref
-           :number-item t
            :help-echo (format "播放第 %d 个：%s" (1+ position) title)
            :on-press on-press
            :background-color (etaf-video-player-color (if active :accent-soft :surface))
            :border-left (list '(px 2) 'solid
                               (etaf-video-player-color (if active :accent :surface)))
-       (etaf-number-gutter :ref row-ref
-                           :fallback (number-to-string (1+ position))
-                           :width 3)
+       (text (expr (number-to-string (1+ position))))
        (flex :flex-direction 'column :height '(lh 2) :min-width '(ch 0)
              :flex-grow 1 :flex-basis '(ch 0)
          (box :height '(lh 1) :overflow 'hidden :font-weight (if active 'bold 'normal)
@@ -706,7 +693,6 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
          (flex :flex-direction 'column :width 'stretch
            (flex :for (ch chapters) :key (plist-get ch :index)
                  :ref (intern (format "video-chapter-%d" (plist-get ch :index)))
-                 :number-item t
                  :width 'stretch :height '(lh 2) :align-items 'center
                  :gap '((lh 0) (ch 1)) :padding '((lh 0) (ch 1))
                  :role 'button :tab-index 0
@@ -721,9 +707,7 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                                          :accent :surface)))
                  :help-echo (format "跳转到章节：%s" (plist-get ch :title))
                  :on-press (lambda () (funcall on-seek (plist-get ch :start)))
-             (etaf-number-gutter :ref (intern (format "video-chapter-%d" (plist-get ch :index)))
-                                 :fallback (format "%02d" (1+ (plist-get ch :index)))
-                                 :width 2)
+             (text (expr (format "%02d" (1+ (plist-get ch :index)))))
              (flex :flex-direction 'column :height '(lh 2) :flex-grow 1 :min-width '(ch 0)
                (box :height '(lh 1) :overflow 'hidden
                     :font-weight (if (eql (plist-get ch :index) active-idx) 'bold 'normal)
@@ -873,7 +857,6 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
            :border-right (etaf-video-player--border (etaf-video-player-color :line))
        (flex :height '(lh 2) :flex-shrink 0 :align-items 'center
              :border-bottom (etaf-video-player--border (etaf-video-player-color :line))
-         (etaf-region-badge :region-id 'media :shortcut "w")
          (etaf-video-player--tab-item
           :ref 'video-tab-queue :label (format "队列 %d" count)
           :active (eq tab 'queue) :help "播放队列"
@@ -1421,7 +1404,6 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
            :border-left (etaf-video-player--border (etaf-video-player-color :line))
        (flex :height '(lh 2) :flex-shrink 0 :align-items 'center
              :border-bottom (etaf-video-player--border (etaf-video-player-color :line))
-         (etaf-region-badge :region-id 'inspector :shortcut "r")
          (etaf-video-player--tab-item
           :ref 'video-tab-controls :label "播放"
           :active (eq tab 'controls) :help "倍速、A-B 循环与步进策略"
@@ -1655,7 +1637,6 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                :justify-content (if compact 'space-between 'start)
            (flex :if (not compact) :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                  :align-items 'center :gap '((lh 0) (ch 1))
-             (etaf-region-badge :region-id 'transport :shortcut "b")
              (etaf-video-player--pill :ref 'video-bookmark :label "书签" :tone 'surface
                                       :help "添加当前时间书签 (m)" :on-press on-bookmark)
              (etaf-video-player--view-ab-pill :ab-ref ab-ref :on-press on-ab-cycle)

@@ -60,7 +60,7 @@ ETAF 可通过可选的 `etaf-gpu` 后端，把任意普通 View 直接渲染到
 
 ## 纯 ETAF GPU 示例
 
-ETAF 自带零 `egfx` 调用的纯 ETAF 示例（`examples/etaf-gpu-mvp-example.el`），涵盖渐变、投影、透明度、变换、GPU 图像、裁剪滚动列表、悬停反馈与实时遥测：
+ETAF 自带零 `egfx` 调用的纯 ETAF 示例（`examples/etaf-gpu-mvp-example.el`），涵盖渐变、投影、透明度、变换、GPU 图像、裁剪滚动列表、悬停反馈与实时遥测。加载 `examples/etaf-gpu-mvp-example.el` 后可执行：
 
 - `M-x etaf-gpu-mvp-open`（`(etaf-gpu-mvp-open &optional renderer)`）：默认以 `:renderer 'gpu`（或指定 `RENDERER`）打开纯 ETAF GPU 示例缓冲区。
 - `M-x etaf-gpu-mvp-open-text`：用 `:renderer 'text` 打开完全相同的 View，方便对照比较。

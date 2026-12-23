@@ -347,7 +347,7 @@ matching `etaf-install-doctor')."
         (error "Installed etaf-ext does not provide %s" sym)))
     (unless (fboundp 'etaf-palette)
       (error "Installed etaf dependency does not provide etaf-palette")))
-  (when (memq target '(etaf-hints etaf-highlight etaf-translate etaf-export))
+  (when (memq target '(etaf-highlight etaf-translate etaf-export))
     (require target)
     (unless (memq target (funcall (intern "etaf-ext-list")))
       (error "Installed extension %s did not register in etaf-ext" target)))

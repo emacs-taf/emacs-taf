@@ -1,4 +1,4 @@
-;;; etaf-store-portal-tests.el --- Tests for Store, Transition, Portal and Suspense -*- lexical-binding: t; -*-
+;;; etaf-store-portal-tests.el --- Tests for Store, Transition and Portal -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -154,69 +154,6 @@
         (should (etaf-runtime-overlay-active-p runtime))
         (etaf-set-value modal-open nil)
         (should-not (etaf-runtime-overlay-active-p runtime))))))
-
-(ert-deftest etaf-suspense-aggregates-resources-delay-and-errors ()
-  "Suspense waits for multiple Resources, honors anti-flicker delay and error fallback."
-  (let* ((resolve-a nil)
-         (resolve-b nil)
-         (reject-b nil)
-         (res-a (etaf-resource
-                 (lambda ()
-                   (etaf-async (lambda (res _rej) (setq resolve-a res) nil)))))
-         (res-b (etaf-resource
-                 (lambda ()
-                   (etaf-async (lambda (res rej)
-                                 (setq resolve-b res reject-b rej)
-                                 nil))))))
-    (unwind-protect
-        (progn
-          (etaf-test-with-mount
-              (_runtime
-               (etaf-view
-                (etaf-suspense
-                 :resources (list res-a res-b)
-                 :fallback (etaf-view (text "loading-both"))
-                 :error-fallback (lambda (errs)
-                                   (etaf-node 'text nil
-                                              (list (format "err:%d" (length errs)))))
-                 (text (format "ready:%s+%s"
-                               (etaf-resource-value res-a)
-                               (etaf-resource-value res-b))))))
-            (should (equal (etaf-test-lines) '("loading-both")))
-            ;; Resolving only A keeps fallback visible while B is still loading.
-            (funcall resolve-a "A")
-            (should (equal (etaf-test-lines) '("loading-both")))
-            ;; Resolving B flips to settled slot content.
-            (funcall resolve-b "B")
-            (should (equal (etaf-test-lines) '("ready:A+B")))
-            ;; Reloading B and failing triggers :error-fallback.
-            (etaf-resource-load res-b)
-            (should (equal (etaf-test-lines) '("loading-both")))
-            (funcall reject-b '(error "boom"))
-            (should (equal (etaf-test-lines) '("err:1"))))
-          ;; Anti-flicker delay suppresses immediate fallback until timer fires.
-          (let* ((resolve-c nil)
-                 (res-c (etaf-resource
-                         (lambda ()
-                           (etaf-async (lambda (res _rej) (setq resolve-c res) nil))))))
-            (unwind-protect
-                (etaf-test-with-mount
-                    (_runtime
-                     (etaf-view
-                      (etaf-suspense
-                       :resources res-c
-                       :delay 0.03
-                       :fallback (etaf-view (text "delayed-fallback"))
-                       (text (format "got:%s" (etaf-resource-value res-c))))))
-                  (should-not (cl-some (lambda (l) (string-match-p "delayed-fallback" l))
-                                       (etaf-test-lines)))
-                  (accept-process-output nil 0.06)
-                  (should (equal (etaf-test-lines) '("delayed-fallback")))
-                  (funcall resolve-c "fast")
-                  (should (equal (etaf-test-lines) '("got:fast"))))
-              (etaf-resource-dispose res-c))))
-      (etaf-resource-dispose res-a)
-      (etaf-resource-dispose res-b))))
 
 (provide 'etaf-store-portal-tests)
 ;;; etaf-store-portal-tests.el ends here

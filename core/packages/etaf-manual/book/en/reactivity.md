@@ -68,7 +68,7 @@ Within a phase, effects run in creation order.
 
 <!-- index: drain; delivery -->
 
-*Draining* runs the queued effects until the graph is settled. A write outside any batch drains before the writing function returns. Inside a batch, effects wait until the outermost batch ends. Event callbacks and Action handlers run inside a batch, so writes they make are delivered together when the callback returns.
+*Draining* runs the queued effects until the graph is settled. A write outside any batch drains before the writing function returns. Inside a batch, effects wait until the outermost batch ends. Event callbacks run inside a batch, so writes they make are delivered together when the callback returns.
 
 A drain repeats these steps while any of them finds work:
 
@@ -295,6 +295,31 @@ When a source the effect already depends on changes while the effect is running,
 
 **Errors.** `error→ etaf-render-side-effect-error` with data `(watch-effect)` during rendering. `error→ wrong-type-argument` with data `(functionp FUNCTION)`. `error→ etaf-reactive-error` for an invalid FLUSH or an inactive Scope, as for `etaf-watch`. An error from the first run propagates from `etaf-watch-effect`; the effect stays registered with the dependencies it read before the error.
 
+#### Macro: etaf-untracked (&rest body)
+
+Evaluate BODY without collecting reactive dependencies on the active observer.
+
+**Arguments.** BODY is a sequence of Emacs Lisp forms evaluated sequentially.
+
+**Semantics.** Temporarily clears the active reactive observer around BODY so reading refs or computeds inside BODY returns their current values without subscribing the enclosing computed, effect or render binding. Useful when an observer needs a snapshot of a secondary ref without re-running whenever that ref changes.
+
+**Returns.** The value of the last form in BODY, or nil when BODY is empty.
+
+**Example.**
+
+```elisp
+(let* ((a (etaf-ref 1))
+       (b (etaf-ref 10))
+       (sum (etaf-computed (lambda ()
+                             (+ (etaf-value a)
+                                (etaf-untracked (etaf-value b)))))))
+  (list (etaf-value sum)
+        (progn (etaf-set-value b 20) (etaf-value sum))))
+;; ⇒ (11 11)
+```
+
+**See also.** `etaf-watch-effect`, `etaf-computed`, `etaf-value`.
+
 ### Cleanup functions
 
 <!-- index: cleanup function -->
@@ -390,7 +415,7 @@ Call the zero-argument FUNCTION as one reactive batch and return its result afte
 **Semantics.**
 
 - Ref writes inside FUNCTION take effect immediately and are readable at once. Effects of existing observers, and Runtime updates, wait until the outermost batch ends.
-- A nested batch joins the outermost one. Event callbacks and Action handlers already run inside a batch, so an explicit batch inside them adds nothing.
+- A nested batch joins the outermost one. Event callbacks already run inside a batch, so an explicit batch inside them adds nothing.
 - When the outermost batch ends, the drain runs and `etaf-call-with-batch` returns after it, including the `etaf-next-tick` functions.
 - A batch provides no rollback. Writes stay when FUNCTION fails, and there is no atomic publication across Runtimes; each Runtime's commit follows its own failure contract.
 - The batch is synchronous. Use it on the main Emacs event loop. A timer, process filter or other asynchronous callback that runs later is not part of the batch; it needs its own batch.

@@ -697,14 +697,13 @@ columns they are painted in, so no layout cuts the summary off."
         (progn
           ;; Headless (wide): when `etaf-key-hint-bar' is shown, the status bar
           ;; carries the whole summary without clipping.
-          (let ((etaf-key-cue-mode 'contextual))
-            (etaf-mount headless (etaf-weread-view app)
-                        (list :viewport-width 1200 :viewport-height 40))
-            (with-current-buffer headless
-              (let ((text (buffer-substring-no-properties (point-min) (point-max))))
-                (should (string-match-p (regexp-quote "[g] 刷新") text))
-                (should (string-match-p (regexp-quote "[v] 笔记") text))
-                (should (string-match-p (regexp-quote "[?] 帮助") text)))))
+          (etaf-mount headless (etaf-weread-view app)
+                      (list :viewport-width 1200 :viewport-height 40))
+          (with-current-buffer headless
+            (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+              (should (string-match-p (regexp-quote "[g] 刷新") text))
+              (should (string-match-p (regexp-quote "[v] 笔记") text))
+              (should (string-match-p (regexp-quote "[?] Help") text))))
           (kill-buffer headless)
           ;; A medium frame (the batch window is 80 columns): the compact tab
           ;; row still fits the whole summary next to the switch.

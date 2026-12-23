@@ -14,7 +14,7 @@
 
 <!-- index: etaf-tabs; etaf-breadcrumb; etaf-steps -->
 
-#### Component: etaf-tabs (&key items active on-change variant framed numbered)
+#### Component: etaf-tabs (&key items active on-change variant framed)
 
 从唯一标量键与标签渲染受控 tabs。
 
@@ -82,7 +82,7 @@
 
 <!-- index: etaf-accordion; etaf-tree; etaf-list -->
 
-#### Component: etaf-accordion (&key items open on-toggle multiple numbered)
+#### Component: etaf-accordion (&key items open on-toggle multiple)
 
 渲染受控的披露分节。item 含 `:key`、`:label` 与字符串或零参函数 `:content`。OPEN 是展开键的列表。
 
@@ -101,7 +101,7 @@
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
-#### Component: etaf-tree (&key items expanded on-toggle on-select lines numbered)
+#### Component: etaf-tree (&key items expanded on-toggle on-select lines)
 
 渲染嵌套 item，展开键与选择回调归调用方所有。
 
@@ -193,95 +193,23 @@
 
 **参见。** `etaf-data-next-page`、`:ui-pagination-muted-fg`。
 
-## 渐进式按键视觉提示组件
+## 键位提示栏与提示 token
 
-<!-- index: etaf-key-cue; etaf-region-badge; etaf-number-gutter; etaf-action-strip; etaf-ui-cue-state; etaf-ui-region-border-color -->
+<!-- index: etaf-key-hint-bar; 键位提示栏; 提示 token -->
 
-目录提供四个恒宽视觉提示组件与两个辅助函数，直接按 Theme token 绘制大区直达、视口 `1..9` 复用与第三层条目动作条，状态切换零位移。
+目录提供紧凑的底部按键提示栏，以及供快捷跳转角标与焦点提示读取的主题 token。
 
-#### Function: etaf-ui-cue-state (&optional runtime)
+#### Component: etaf-key-hint-bar (&key items show-core)
 
-返回 RUNTIME 当前的响应式动态提示快照（未挂载时返回 nil）。
+渲染紧凑的单行底部按键提示栏。
 
-**参数。** RUNTIME 默认为活动或当前 buffer 的 Runtime。
+**参数。** ITEMS 为可选的 `(KEY . LABEL)` 点对或 `(:key K :label L)` plist 列表，渲染为紧凑的 `[KEY] LABEL` 提示项（默认 nil）。SHOW-CORE 为可选布尔值（默认 `t`），在尾部追加全局核心快捷键提示（`M-f` Jump、`C-c v` Commands、`?` Help）。
 
-**语义。** 从 RUNTIME 读取当前活动面板与动作条状态，让调用组件与面板切换及动作条保持同步且不产生额外定时器。
-
-**返回。** 快照 plist 或 nil。
-
-**参见。** `etaf-active-pane`、`etaf-action-menu`。
-
-#### Function: etaf-ui-region-border-color (region-id &optional default-border)
-
-按 REGION-ID 是否处于活动或脉冲状态返回对应的响应式边框色。
-
-**参数。** REGION-ID 是已声明的区域 id 符号；DEFAULT-BORDER 是非活动时的回退颜色（默认 `:ui-panel-border`）。
-
-**语义。** 切换脉冲期间返回 `:ui-region-flash-border`，安静活动态返回 `:ui-region-active-border`，其余返回 DEFAULT-BORDER。
-
-**返回。** 颜色字符串或延迟主题 token 值。
-
-**参见。** `etaf-panel`、`etaf-edge-panel`、`:ui-region-active-border`、`:ui-region-flash-border`。
-
-#### Component: etaf-key-cue (&key shortcut tone width fallback visible-p)
-
-渲染固定宽度的快捷键角标，跨状态尺寸恒定不变。
-
-**参数。** SHORTCUT 是快捷键文本（或响应式源）；TONE 为 `inactive`（默认）、`calm`、`active` 或 `flash`；WIDTH 为固定列宽；FALLBACK 为 VISIBLE-P 为 nil 时的占位文本（默认等宽空格）；VISIBLE-P 控制显示 SHORTCUT 还是 FALLBACK。
-
-**语义。** 前景、背景与细边全部来自 `:ui-cue-*` Theme token，显隐与色调切换均不改变几何尺寸。
+**语义。** 以次要墨色（`:ui-muted-fg`）渲染单行不折行的水平 flex 条，各项之间保持固定间距，在窄窗口下安静裁剪且不改变高度。
 
 **返回。** View。
 
-**参见。** `etaf-region-badge`、`etaf-number-gutter`、`:ui-cue-active-bg`。
-
-#### Component: etaf-region-badge (&key region-id shortcut label)
-
-渲染绑定到 REGION-ID 的大区直达角标。
-
-**参数。** REGION-ID 是区域 `:id` 符号；SHORTCUT 是单字母大区键；LABEL 是可选的辅助标题文字。
-
-**语义。** 订阅 `etaf-ui-cue-state`，随焦点进出 REGION-ID 自动在 `inactive` 与 `active` 间切换，宽度始终恒定。
-
-**返回。** View。
-
-**参见。** `etaf-key-cue`、`etaf-panel`、`etaf-edge-panel`。
-
-#### Component: etaf-number-gutter (&key ref fallback width)
-
-渲染恒宽前缀数字槽，动态显示分配给 REF 的视口 `1..9` 序号。
-
-**参数。** REF 是 `:number-item` 目标的 Host 引用；FALLBACK 是无活动数字时显示的静态占位文本（默认等宽空格）；WIDTH 默认 2 列。
-
-**语义。** 订阅 `etaf-ui-cue-state`：当 REF 在当前活动区域内获得 `1..9` 编号时显示对应数字并应用 `calm`/`flash` 配色；当 REF 展开了第三层动作条时显示选中标记；否则以完全相同列宽绘制 FALLBACK，避免列表行水平抖动。
-
-**返回。** View。
-
-**参见。** `:number-item`、`etaf-key-cue`、`etaf-action-strip`。
-
-#### Component: etaf-action-strip (&key ref)
-
-当 REF 持有第三层动作条（或 REF 为 nil 且任意条目展开了第三层）时，内联渲染条目动作条。
-
-**参数。** REF 为可选 Host 引用，指定时仅在该行展开，为 nil 时作为区域底栏跟随当前活动条目渲染。
-
-**语义。** 以 `:ui-cue-active-*` / `:ui-cue-flash-*` 绘制带 `1..9` 编号的动作胶囊与 `ESC 返回` 提示；点击胶囊或按对应数字立即执行并收起，按 Escape 收起动作条且不退出当前页面。
-
-**返回。** View（未展开时为空）。
-
-**参见。** `:item-actions`、`etaf-item-actions-open`、`etaf-item-actions-close`。
-
-#### Component: etaf-key-hint-bar (&key items show-regions show-numbers show-core)
-
-基于 `etaf-ui-cue-state` 渲染单行响应式底部按键提示栏。
-
-**参数。** ITEMS 为可选的 `(KEY . LABEL)` 点对或 `(:key K :label L)` plist 列表，用于追加场景提示。SHOW-REGIONS（默认 `t`）显示实时大区角标并高亮当前区；SHOW-NUMBERS（默认 `t`）显示当前 `1..9` 直达范围；SHOW-CORE（默认 `t`）在尾部附上 `M-f`、`C-c v`、`?` 等全局提示。
-
-**语义。** 在第三层动作条、模态浮层与常规导航之间自动切换提示内容，且不引起布局抖动。
-
-**返回。** View。
-
-**参见。** `etaf-ui-cue-state`、`etaf-region-badge`、`etaf-action-strip`。
+**参见。** `etaf-key-help`、`etaf-quick-jump`、`etaf-palette`。
 
 ### 按键提示与区域边框 Theme token
 

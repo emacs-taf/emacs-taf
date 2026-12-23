@@ -75,7 +75,7 @@
 
 ## 独占 GPU 渲染器与绘制目标桥接
 
-<!-- index: etaf-gpu-available-p; etaf-gpu-info; etaf-gpu-mvp-open; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
+<!-- index: etaf-gpu-available-p; etaf-gpu-info; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
 
 任何 ETAF 应用只需向 `etaf-app-open` 或 `etaf-mount` 传入 `:renderer 'gpu`（或 `:renderer 'auto`），即可将整棵视图树直接渲染到 `egfx` 硬件合成表面。Ebox 负责 CSS 级联、flex/grid 布局、滚动、焦点与输入会话，跳过文本缓冲区写入（`buffer-size` 保持为 0），按当前 Emacs 中英文字体栈经平台原生文字引擎（macOS CoreText、Linux 运行期 `dlopen` Pango/Cairo、Windows DirectWrite/Direct2D）测量宽度，在模态弹窗与浮层切换时复用同一块活跃 GPU 表面并仅同步场景增量 delta 至 `egfx`。
 
@@ -86,14 +86,6 @@
 #### Function: etaf-gpu-info (&optional buffer-or-name)
 
 返回 BUFFER-OR-NAME 当前 GPU 渲染器的诊断 plist（含 `:active`、`:backend`、`:flush-count`、`:last-ops`、`:last-mode` 取 `'full`/`'incremental`/`'reconcile`、`:surface-reuses`、`:scroll-y`、`:doc-height`、`:line-height`、`:font-size`、`:font-family`、`:stats`）；处于文本模式时返回 nil。
-
-#### Function: etaf-gpu-mvp-open (&optional renderer)
-
-使用指定 RENDERER（默认 `gpu`）打开纯 ETAF GPU 示例缓冲区。
-
-#### Function: etaf-gpu-mvp-open-text ()
-
-使用标准文本缓冲区渲染器打开纯 ETAF GPU 示例，便于并排对照。
 
 #### Function: ebox-paint-node-info (node &optional buffer-or-name)
 

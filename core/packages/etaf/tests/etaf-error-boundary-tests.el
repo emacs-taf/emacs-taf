@@ -213,5 +213,34 @@
       (ignore-errors (etaf-unmount buf))
       (when (buffer-live-p buf) (kill-buffer buf)))))
 
+(ert-deftest etaf-error-boundary-run-handles-body-error ()
+  "Convert an explicitly wrapped body error into a handler result."
+  (let ((seen nil))
+    (should
+     (equal "handled"
+            (etaf-error-boundary-run
+             (lambda () (error "render failed"))
+             (lambda (condition)
+               (setq seen condition)
+               "handled")
+             :name 'boundary-test)))
+    (should (eq 'error (car seen)))
+    (should (string-match-p "render failed" (cadr seen)))))
+
+(ert-deftest etaf-error-boundary-run-preserves-unhandled-errors ()
+  "Do not swallow errors outside the wrapped body or inside the handler."
+  (should-error
+   (progn
+     (etaf-error-boundary-run
+      (lambda () "ok")
+      (lambda (_condition) "unused"))
+     (error "outside"))
+   :type 'error)
+  (should-error
+   (etaf-error-boundary-run
+    (lambda () (error "body"))
+    (lambda (_condition) (error "handler")))
+   :type 'error))
+
 (provide 'etaf-error-boundary-tests)
 ;;; etaf-error-boundary-tests.el ends here

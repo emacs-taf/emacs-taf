@@ -53,13 +53,11 @@ def run(args, cwd=None, env=None, timeout=180):
     return stdout
 
 
-def lock_entries(lock, with_ekp=False):
-    """Validate and select required dependencies and the optional KP provider."""
+def lock_entries(lock):
+    """Validate and select required dependencies."""
     if lock.get("schema") != 1 or set(lock.get("dependencies", {})) != {"ecss"}:
         raise ValueError("Expected schema 1 with pinned ecss dependencies")
     entries = dict(lock["dependencies"])
-    if with_ekp:
-        entries["ekp"] = lock["optional"]["ekp"]
     for name, entry in entries.items():
         if not re.fullmatch(r"[0-9a-f]{40}", entry["revision"]):
             raise ValueError(f"{name}: revision must be a full commit hash")
@@ -132,8 +130,7 @@ def build(output, root, dependencies, entries):
         stage = Path(work) / "archive"
         stage.mkdir()
         packages = [package_archive.write_package(
-            stage, package_source(dependencies, name, entry), name,
-            ("dictionaries", "native") if name == "ekp" else ())
+            stage, package_source(dependencies, name, entry), name)
             for name, entry in entries.items()]
         packages.append(package_archive.write_package(stage, root, "ebox", ("docs", "native")))
         manifest = package_archive.write_index(stage, packages)
@@ -163,7 +160,6 @@ def main():
     parser.add_argument("--directory", type=Path, required=True,
                         help="New deps/build output directory, or archive to verify")
     parser.add_argument("--dependencies", type=Path, help="Explicit pinned dependency checkout directory")
-    parser.add_argument("--with-ekp", action="store_true", help="Include optional Knuth-Plass provider")
     parser.add_argument("--emacs", default="emacs", help="Emacs executable for verify")
     arguments = sys.argv[1:]
     if not arguments or arguments[0] == "help":
@@ -171,7 +167,7 @@ def main():
         return
     args = parser.parse_args(arguments)
     directory = args.directory.resolve()
-    entries = lock_entries(json.loads((ROOT / "release-dependencies.json").read_text()), args.with_ekp)
+    entries = lock_entries(json.loads((ROOT / "release-dependencies.json").read_text()))
     if args.command == "deps":
         checkout_dependencies(directory, entries)
         print(f"Pinned dependencies ready: {directory}")

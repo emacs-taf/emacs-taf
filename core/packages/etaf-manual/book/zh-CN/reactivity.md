@@ -68,7 +68,7 @@
 
 <!-- index: 排空; 投递 -->
 
-*排空*（drain）指运行排队的副作用，直到图稳定下来。批处理之外的写入，在写入函数返回之前就会排空。批处理之内，副作用要等最外层批处理结束。事件回调和 Action 处理函数本身就运行在批处理里，所以它们里面的多次写入，会在回调返回时一起投递。
+*排空*（drain）指运行排队的副作用，直到图稳定下来。批处理之外的写入，在写入函数返回之前就会排空。批处理之内，副作用要等最外层批处理结束。事件回调本身就运行在批处理里，所以它们里面的多次写入，会在回调返回时一起投递。
 
 一次排空反复执行下面几步，直到每一步都没有活可干：
 
@@ -295,6 +295,31 @@ X 是 `etaf-computed` 创建的计算值时返回非 nil。
 
 **错误。** 渲染期间 `error→ etaf-render-side-effect-error`，数据为 `(watch-effect)`。FUNCTION 不是函数时 `error→ wrong-type-argument`，数据为 `(functionp FUNCTION)`。FLUSH 无效或活动 Scope 已停止时 `error→ etaf-reactive-error`，与 `etaf-watch` 相同。第一次运行的错误从 `etaf-watch-effect` 传出；副作用仍然登记着，依赖为报错前读过的源。
 
+#### Macro: etaf-untracked (&rest body)
+
+在不向当前活动观察者收集响应式依赖的前提下求值 BODY。
+
+**参数。** BODY 是按顺序求值的 Emacs Lisp 形式序列。
+
+**语义。** 在求值 BODY 期间临时清空活动观察者，使内部对 ref 或计算值的读取照常返回当前值，却不让外层的计算值、副作用或渲染绑定订阅它们。适合在观察者里读取辅助状态的快照，同时避免辅助状态变化触发重跑。
+
+**返回。** BODY 最后一个形式的值；BODY 为空时返回 nil。
+
+**示例。**
+
+```elisp
+(let* ((a (etaf-ref 1))
+       (b (etaf-ref 10))
+       (sum (etaf-computed (lambda ()
+                             (+ (etaf-value a)
+                                (etaf-untracked (etaf-value b)))))))
+  (list (etaf-value sum)
+        (progn (etaf-set-value b 20) (etaf-value sum))))
+;; ⇒ (11 11)
+```
+
+**参见。** `etaf-watch-effect`、`etaf-computed`、`etaf-value`。
+
 ### 清理函数
 
 <!-- index: 清理函数 -->
@@ -390,7 +415,7 @@ X 是 `etaf-computed` 创建的计算值时返回非 nil。
 **语义。**
 
 - FUNCTION 内的 ref 写入立即生效，立即可读。已有观察者的副作用和 Runtime 更新，要等最外层批处理结束。
-- 嵌套批处理并入最外层。事件回调和 Action 处理函数已经运行在批处理里，在其中再显式开批处理没有作用。
+- 嵌套批处理并入最外层。事件回调已经运行在批处理里，在其中再显式开批处理没有作用。
 - 最外层批处理结束时执行排空，`etaf-call-with-batch` 在排空之后返回，包括 `etaf-next-tick` 的函数。
 - 批处理不提供回滚。FUNCTION 失败时写入照样保留，也没有跨 Runtime 的原子发布；每个 Runtime 的提交遵循它自己的失败约定。
 - 批处理是同步的，要在 Emacs 主事件循环里使用。之后才运行的定时器、进程过滤器等异步回调不属于这次批处理，需要自己开批处理。

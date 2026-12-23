@@ -122,5 +122,28 @@
    (etaf-test-with-mount (_rt (etaf-view (box :pane '(:id bad :unknown t) "x"))))
    :type 'etaf-renderer-error))
 
+(ert-deftest etaf-pane-nested-pane-updates-all-enclosing-pane-memories ()
+  "Focusing inside an inner pane records focus memory for every enclosing pane."
+  (etaf-test-with-mount
+      (runtime
+       (etaf-view
+        (column
+          (box :ref 'host-shell :tab-index 0 "Shell")
+          (column :ref 'outer-pane :focus-scope 'local
+                  :pane '(:id outer :label "Outer" :enter track-1)
+            (column :ref 'inner-pane
+                    :pane '(:id inner :label "Inner" :enter track-1)
+              (box :ref 'track-1 :tab-index 0 "Track 1")
+              (box :ref 'track-2 :tab-index 0 "Track 2"))))))
+    (etaf-focus runtime 'track-2)
+    ;; Innermost pane in scope is active while both inner and outer remember `track-2'.
+    (should (eq (etaf-active-pane runtime) 'inner))
+    (etaf-focus runtime 'host-shell)
+    (should (eq (etaf-focused-host-ref runtime) 'host-shell))
+    ;; Returning via outer pane restores remembered `track-2' instead of default `track-1'.
+    (should (eq (etaf-pane-focus 'outer runtime) 'track-2))
+    (should (eq (etaf-focused-host-ref runtime) 'track-2))
+    (should (eq (etaf-active-pane runtime) 'inner))))
+
 (provide 'etaf-regions-tests)
 ;;; etaf-regions-tests.el ends here

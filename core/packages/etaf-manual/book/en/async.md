@@ -1,12 +1,12 @@
 # Asynchronous Model
 
-Not every loader finishes in the call that starts it: a file read, a SQLite query or a subprocess may complete later, from a timer or a process filter. Resources and Data Controllers run such work through one shared lifecycle. The loader returns an *asynchronous adapter* describing how to start the work; the owner that received it starts the work, applies an optional timeout, records exactly one outcome, and discards obsolete completions. This chapter describes the adapter and the rules every owner applies. The [Resource](resources.md), [Data Sources](data-sources.md) and [Data Controllers](data-controllers.md) chapters, together with the [Reconciliation](reconciliation.md) and [List Cache](list-cache.md) chapters, define the owners themselves; [Reactivity](reactivity.md#scopes) defines the Scope that owns the work and [Reactivity](reactivity.md#errors-and-recovery) the parent condition of the errors below.
+Not every loader finishes in the call that starts it: a file read, a SQLite query or a subprocess may complete later, from a timer or a process filter. Data Controllers run such work through one shared lifecycle. The loader returns an *asynchronous adapter* describing how to start the work; the owner that received it starts the work, applies an optional timeout, records exactly one outcome, and discards obsolete completions. This chapter describes the adapter and the rules every owner applies. The [Data Sources](data-sources.md) and [Data Controllers](data-controllers.md) chapters, together with the [Reconciliation](reconciliation.md) and [List Cache](list-cache.md) chapters, define the owners themselves; [Reactivity](reactivity.md#scopes) defines the Scope that owns the work and [Reactivity](reactivity.md#errors-and-recovery) the parent condition of the errors below.
 
 ## The load lifecycle
 
 <!-- index: async adapter; load request; pending request; obsolete request -->
 
-A loader or a Data source operation may return an ordinary value, a result wrapper, or an asynchronous adapter. The first two complete their request in the same call. The adapter is lazy: constructing it starts nothing. The owner begins a request by calling the loader with its own Scope active and then driving what came back, so the adapter has no state and no lifecycle of its own — it is not a promise that can be awaited, and returning it from somewhere other than a loader or source operation starts nothing.
+A Data source operation may return an ordinary value or an asynchronous adapter. An ordinary value completes the request in the same call. The adapter is lazy: constructing it starts nothing. The owner begins a request by calling the loader with its own Scope active and then driving what came back, so the adapter has no state and no lifecycle of its own — it is not a promise that can be awaited, and returning it from somewhere other than a loader or source operation starts nothing.
 
 Each request produces at most one outcome. The adapter's RESOLVE delivers an ordinary result and its REJECT delivers condition data; the first of the two completes the request, and anything delivered afterwards cannot reach the owner's state. While the request is pending the owner holds it together with the timeout and the cancel handle, and a new load makes the previous request obsolete before it starts.
 
@@ -26,7 +26,7 @@ Describe a lazy asynchronous loader using START.
 
 **Arguments.** START is a function called with two arguments, RESOLVE and REJECT, both functions. It starts the work without blocking and may return a zero-argument cancel function or nil.
 
-**Semantics.** The return value is a descriptor, not a running operation: it captures START and expects an owning Resource or Data Controller to start it. When the owner starts the request it calls START once with a RESOLVE and a REJECT that complete that one request. RESOLVE takes the ordinary loader result; REJECT takes Emacs condition data. The first of the two completes the request, and later completions are ignored. Returning nil instead of a cancel function means only that the owner has no external work to stop; the request still becomes obsolete when it is replaced, cancelled or disposed, and its late completion is discarded.
+**Semantics.** The return value is a descriptor, not a running operation: it captures START and expects an owning Data Controller to start it. When the owner starts the request it calls START once with a RESOLVE and a REJECT that complete that one request. RESOLVE takes the ordinary loader result; REJECT takes Emacs condition data. The first of the two completes the request, and later completions are ignored. Returning nil instead of a cancel function means only that the owner has no external work to stop; the request still becomes obsolete when it is replaced, cancelled or disposed, and its late completion is discarded.
 
 **Returns.** The asynchronous descriptor.
 
@@ -35,17 +35,19 @@ Describe a lazy asynchronous loader using START.
 **Example.**
 
 ```elisp
-(let ((resource (etaf-resource
-                 (lambda ()
-                   (etaf-async (lambda (resolve _reject)
-                                 (funcall resolve 'rows)
-                                 nil))))))
-  (list (etaf-resource-status resource)
-        (etaf-resource-value resource)))
-;; ⇒ (success rows)
+(let* ((source (etaf-data-source
+                :load (lambda (_query _page _page-size)
+                        (etaf-async (lambda (resolve _reject)
+                                      (funcall resolve '(:items (row-1 row-2)))
+                                      nil)))))
+       (controller (etaf-data-controller source :auto-load t)))
+  (prog1 (list (etaf-value (etaf-data-status controller))
+               (etaf-value (etaf-data-items controller)))
+    (etaf-data-stop controller)))
+;; ⇒ (success (row-1 row-2))
 ```
 
-**See also.** `etaf-resource`, `etaf-resource-result`, `etaf-data-source`.
+**See also.** `etaf-data-source`, `etaf-data-controller`.
 
 ```elisp :figure Load settles once; cancel and timeout share the same path
 (etaf-view
@@ -65,7 +67,7 @@ Describe a lazy asynchronous loader using START.
 
 <!-- index: resolve; reject; condition data; first completion -->
 
-RESOLVE receives the ordinary loader result, the same value the loader would have returned synchronously; when the owner defines a result wrapper such as `etaf-resource-result`, RESOLVE receives that wrapper instead, so a result can carry cleanup. REJECT receives Emacs condition data, a proper list whose first element is a symbol. Because the data is recorded and can be re-signaled as a condition, it is validated: malformed data is replaced by `etaf-async-error` data `("Rejection must be condition data" VALUE)`, so the owner always records a well-formed failure.
+RESOLVE receives the ordinary loader result, the same value the source operation would have returned synchronously. REJECT receives Emacs condition data, a proper list whose first element is a symbol. Because the data is recorded and can be re-signaled as a condition, it is validated: malformed data is replaced by `etaf-async-error` data `("Rejection must be condition data" VALUE)`, so the owner always records a well-formed failure.
 
 A repeated call to either function, or a call that arrives after the request became obsolete, is ignored silently. That is what makes a one-shot adapter safe even when its event source is noisy: timers may fire and process filters may run, and a completion delivered after the request ended simply does not reach the owner.
 
@@ -87,7 +89,7 @@ An owner may give a request a timeout in seconds, nil or a positive number, appl
 
 <!-- index: late result; discard; cleanup on discard -->
 
-Once a request has an outcome its later results are ignored. Once a request has been replaced, cancelled, timed out or released, its first later completion is discarded: a plain value is dropped, while a result wrapper's cleanup runs at that moment instead of being published, so a resource a loader opened does not leak. Completions after the first discarded one are ignored.
+Once a request has an outcome its later results are ignored. Once a request has been replaced, cancelled, timed out or released, its late completion is discarded without publishing, and any further completions are ignored.
 
 Discarding is silent when the request was replaced or released, and records the cancellation or timeout condition when it became obsolete for that reason; each owner chapter states the statuses its surface reports. In every case an obsolete completion leaves the owner's published state untouched.
 
@@ -126,7 +128,7 @@ CALLBACK never runs before `etaf-process-run` returns, even when the program can
 
 **Errors.** `error→ wrong-type-argument` when COMMAND is not a non-empty list of strings, when TIMEOUT is not a positive number, or when OUTPUT is neither `string` nor `json`. Problems of the program itself are results, not errors.
 
-**Example.** A Resource loads a feed through a command-line client, and replacing or releasing the Resource stops the process.
+**Example.** A Data Controller loads a feed through a command-line client, and replacing or stopping the Controller stops the process.
 
 ```elisp
 (etaf-async

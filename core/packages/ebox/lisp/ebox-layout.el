@@ -2153,7 +2153,6 @@ that encodes the Kitty image ID."
                (put-text-property 0 (length copy) 'face new-face copy)
                copy))))))
      (t
-      (when (and image bg) (setq ebox-image--background bg))
       (let* ((face (and (> (length line) 0) (get-text-property 0 'face line)))
              (face-bg (and (consp face) (plist-get face :background))))
         (if (or (not image)

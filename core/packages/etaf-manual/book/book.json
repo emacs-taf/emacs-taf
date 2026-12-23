@@ -124,7 +124,6 @@
       },
       "chapters": [
         "async",
-        "resources",
         "data-sources",
         "data-controllers",
         "reconciliation",

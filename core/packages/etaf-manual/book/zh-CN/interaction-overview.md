@@ -1,12 +1,12 @@
 # 交互总论
 
-文本应用通过两个协作的层接收输入。Ebox 拥有原生原语：保留在节点上的交互能力、把这些能力画成 Emacs 文本属性、命中测试、焦点、指针状态与原生输入会话。ETAF 拥有回调：Host 的 `:on-*` 属性是按 Host 引用寻址的应用代码，在响应式批处理里运行。本章把这条路径从头到尾画出来——输入如何到达回调、命中测试如何选择目标、交互属性如何继承——随后各章分别展开每一部分：[事件](events.md)、[焦点](focus.md)、[键盘](keyboard.md)、[区域导航](region-navigation.md)、[拖拽与手势](dragging-and-gestures.md)与[文本输入](text-input.md)。[Host](hosts.md)定义语义属性与事件属性本身，[Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)定义回调如何变成具名业务变更或可复用的 Behavior。
+文本应用通过两个协作的层接收输入。Ebox 拥有原生原语：保留在节点上的交互能力、把这些能力画成 Emacs 文本属性、命中测试、焦点、指针状态与原生输入会话。ETAF 拥有回调：Host 的 `:on-*` 属性是按 Host 引用寻址的应用代码，在响应式批处理里运行。本章把这条路径从头到尾画出来（输入如何到达回调、命中测试如何选择目标、交互属性如何继承），随后各章分别展开每一部分：[事件](events.md)、[焦点](focus.md)、[键盘](keyboard.md)、[区域导航](region-navigation.md)、[拖拽与手势](dragging-and-gestures.md)与[文本输入](text-input.md)。[Host](hosts.md)定义语义属性与事件属性本身，[Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)定义回调与 Host 属性如何组装为可复用的 Behavior。
 
 ## 交互路径
 
 <!-- index: 交互路径; 降级; 交互边界; 事件批处理 -->
 
-分工是有意为之：Ebox 不知道 Component、Action 或响应式值，ETAF 也从不读 buffer 去判断点了什么。Ebox 回答指针下面是什么、某个键归谁；ETAF 回答运行哪段应用代码。
+分工是有意为之：Ebox 不知道 Component 或响应式值，ETAF 也从不读 buffer 去判断点了什么。Ebox 回答指针下面是什么、某个键归谁；ETAF 回答运行哪段应用代码。
 
 Host 提交时，Runtime 把它的属性降级到代表它的 Ebox 节点上。`:on-press` 与 `:on-drag` 变成一个用 `ebox-keymap-create` 创建的 Ebox keymap：它的激活入口分发该 Host 的 press，拖拽入口转发每个手势阶段。`:on-swipe` 与 `:on-scroll` 变成稳定的中继函数，装为节点自己的交互回调。指针 affordance `:help-echo`、`:pointer`、`:hover-style`、`:hover-content` 与 `:drag-lock-modifier` 按作者写的值到达节点，`:disabled` 与 `:tab-index` 加入节点的交互状态。键盘声明走另一条路：`:keys`、`:region` 与 `:on-direction` 留在 Runtime 的键盘层，不落到节点上。
 
@@ -16,7 +16,7 @@ Host 提交时，Runtime 把它的属性降级到代表它的 Ebox 节点上。`
 
 最后一段是 Runtime。包装调用 `etaf-dispatch-event`，它按 Host 引用在已挂载的 Runtime 里查处理器，建立事件上下文（`etaf-current-runtime` 以及事件的种类、Host 与目标），并在一次响应式批处理里运行回调，因此回调的写入在批边界一起发布。press 的回调成功后，祖先的 `:on-press-capture` 回调从最近的已提交祖先向外运行，外壳因此能观察嵌套的按压，而不必让每个叶子都知道它。拖拽、swipe 与 scroll 回调经由同一条路径收到载荷。
 
-应用通过五个面接触这条路径。局部 `:on-*` 回调最直接，适合一次性交互。当交互是一次业务变更时，`etaf-dispatch` 运行具名 Action。经 `:use` 安装的 Behavior 把同一批属性以及它们需要的资源打包复用。`etaf-dispatch-event` 显式派发，测试与集成用它代替指针。`etaf-activate` 对焦点或 point 解析出的目标做键盘激活，与 RET 和 SPC 完全一致。
+应用通过四个面接触这条路径。局部 `:on-*` 回调最直接，适合一次性交互。经 `:use` 安装的 Behavior 把同一批属性和它们需要的资源打包复用。`etaf-dispatch-event` 显式派发，测试与集成用它代替指针。`etaf-activate` 对焦点或 point 解析出的目标做键盘激活，与 RET 和 SPC 完全一致。
 
 两层所有权划分清楚。Ebox 拥有目标选择、焦点、输入会话生命周期、`:active` 与 `:disabled` 这类指针状态、手势识别与 keymap 执行。ETAF 拥有回调身份、在重渲染后仍然存活的登记表、响应式批处理与公共 Lisp API。由于降级出的 keymap 按回调身份缓存、中继函数身份稳定，用同一批处理器重渲染 Host 不会让它失效重排；被移除或卸载的 Host 不再收到应用回调。
 

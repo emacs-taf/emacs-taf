@@ -77,12 +77,6 @@
       "core_en": "Live inspector, box overlay and target picker for ETAF buffers (incubating)",
       "core_zh": "ETAF buffer 实时检查器、盒模型浮层与目标拾取工具（孵化中）"
     },
-    "etaf-hints": {
-      "en": "Quick keyboard jump hints for interactive targets",
-      "zh": "交互元素的快速键盘跳转提示",
-      "core_en": "Vimium-style quick keyboard jump hints for interactive targets",
-      "core_zh": "Vimium 风格交互目标快速键盘跳转提示"
-    },
     "etaf-highlight": {
       "en": "Text highlighting and anchored notes across ETAF views",
       "zh": "跨 ETAF 视图的高亮与批注笔记",
@@ -222,7 +216,6 @@
     "etaf-devtools"
   ],
   "extension_order": [
-    "etaf-hints",
     "etaf-highlight",
     "etaf-translate",
     "etaf-export"

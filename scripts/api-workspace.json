@@ -39,10 +39,6 @@
     "entry": "etaf-highlight",
     "url": "https://github.com/emacs-taf/etaf.git"
   },
-  "etaf-hints": {
-    "entry": "etaf-hints",
-    "url": "https://github.com/emacs-taf/etaf.git"
-  },
   "etaf-manual": {
     "entry": "etaf-manual",
     "url": "https://github.com/emacs-taf/etaf.git"

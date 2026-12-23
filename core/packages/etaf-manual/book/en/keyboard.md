@@ -105,7 +105,21 @@ Define static native Emacs keymap NAME with single-source help metadata.
 
 **Returns.** NAME.
 
-**See also.** `etaf-base-map`, `:keymap`, `etaf-help`.
+**See also.** `etaf-keymap-define-entries`, `etaf-base-map`, `:keymap`, `etaf-help`.
+
+#### Function: etaf-keymap-define-entries (map name group parent entries)
+
+Populate sparse keymap MAP in place with ENTRIES and record help metadata under NAME and GROUP, optionally inheriting from PARENT.
+
+**Arguments.** MAP is a keymap to populate in place. NAME is MAP's variable symbol (or nil). GROUP is a section heading string for help reflection. PARENT is an optional parent keymap. ENTRIES is a list of `(KEY COMMAND [LABEL])` specs where KEY is a key string, vector, or standard action slot keyword.
+
+**Semantics.** Clears existing entries in MAP, binds each command interactively, sets PARENT when it is a keymap, and records the ordered entry metadata for `etaf-help` and `etaf-palette`.
+
+**Returns.** MAP.
+
+**Errors.** `error→ wrong-type-argument` when MAP is not a keymap.
+
+**See also.** `etaf-define-keymap`, `etaf-base-map`, `etaf-help`.
 
 #### Variable: etaf-base-map
 
@@ -255,7 +269,7 @@ Return the Host reference currently owning Layer 3 item actions in RUNTIME, or n
 
 **Example.** `(etaf-item-actions-active-target runtime)`
 
-**See also.** `etaf-item-actions-open`, `etaf-action-strip`.
+**See also.** `etaf-item-actions-open`, `etaf-item-actions-close`.
 
 #### Function: etaf-item-actions-trigger (key-or-digit &optional runtime)
 

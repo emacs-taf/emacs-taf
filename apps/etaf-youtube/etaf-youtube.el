@@ -58,8 +58,8 @@
 ;; Buffer name of the mounted application, `"*YouTube*'" by default.
 ;;
 ;; Variable: etaf-youtube-region-shell
-;; Region id of the whole application shell, for `etaf-region-focus' and
-;; the `M-g' region selector.
+;; Region id of the whole application shell, for `etaf-pane-focus' and
+;; pane navigation.
 ;;
 ;; Variable: etaf-youtube-region-sidebar
 ;; Region id of the navigation sidebar, expanded or as the icon rail.

@@ -87,4 +87,37 @@ B "))
                    (ebox-selector-query-buffer buffer "#disabled:disabled")))
     (should-not (ebox-selector-query root "#enabled:disabled"))))
 
+(ert-deftest ebox-physical-and-logical-edge-precedence-follows-cascade ()
+  "Higher-specificity physical/logical edge declarations override lower ones, including zero."
+  (let* ((rendered1
+          (substring-no-properties
+           (ebox-render
+            '(column :ecss ((".padded" :padding ((lh 0) (ch 4))))
+                     (box :id "a" :class "padded" :padding-left (ch 1) "X")))))
+         (rendered2
+          (substring-no-properties
+           (ebox-render
+            '(column :ecss ((".left" :padding-left (ch 4)))
+                     (box :id "b" :class "left" :padding ((lh 0) (ch 0)) "Y"))))))
+    (should (string-prefix-p " X" rendered1))
+    (should-not (string-prefix-p "    X" rendered1))
+    (should (string-prefix-p "Y" rendered2))))
+
+(ert-deftest ebox-explicit-inherit-remains-local-to-its-mount ()
+  "An explicit `inherit' rule in one mount does not poison other mounts."
+  (let* ((inh-val (ecss-wide-value 'inherit))
+         (with-inherit
+          (ebox-render
+           `(column :ecss ((".inh" :background-color ,inh-val))
+                    :background-color "#112233"
+                    (box :class "inh" "A"))))
+         (plain
+          (ebox-render
+           '(column :color "#222222"
+                    (box "B")
+                    (box "C")))))
+    (should (equal (plist-get (get-text-property 0 'face with-inherit) :background)
+                   "#112233"))
+    (should (equal (get-text-property 0 'face plain) '(:foreground "#222222")))))
+
 ;;; ebox-selector-style-tests.el ends here

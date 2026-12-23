@@ -1253,44 +1253,41 @@ its commands act on the mounted session, and unmounting stops the backend."
       (kill-buffer buffer))))
 
 (ert-deftest etaf-telega-tests-progressive-region-direct-layer3-and-auto-edit ()
-  "Direct region keys, 1..9 reuse, Layer 3 message actions and auto-edit work."
+  "Pane switching (`etaf-pane-focus'), `.' item actions and composer editing work."
   (let ((etaf-telega-split-columns 40))
     (etaf-telega-test--with-client buffer (etaf-telega-test--backend)
       (let ((runtime (etaf-runtime-for-buffer buffer)))
-        ;; Jump to chat list via `w' and open chat 1 via `1'.
-        (etaf-telega-test--keys "w")
-        (should (eq (plist-get (etaf-key-cues-snapshot runtime) :active-region)
-                    'telega-list))
-        (etaf-telega-test--keys "1")
+        ;; Focus chat list pane and open chat 1.
+        (should (etaf-pane-focus 'telega-list runtime))
+        (should (eq (etaf-active-pane runtime) 'telega-list))
+        (etaf-telega-open-chat 1)
         (should (= 1 (etaf-telega-test--info :chat)))
-        ;; Jump to messages via `m'; `1' opens Layer 3 strip on visible message 1.
-        (etaf-telega-test--keys "t")
-        (should (eq (plist-get (etaf-key-cues-snapshot runtime) :active-region)
-                    'telega-chat))
-        (etaf-telega-test--keys "1")
+        ;; Focus messages pane; `.' opens item actions on the selected message.
+        (should (etaf-pane-focus 'telega-chat runtime))
+        (should (eq (etaf-active-pane runtime) 'telega-chat))
+        (etaf-telega-test--keys ".")
         (should (etaf-item-actions-active-target runtime))
         (should (string-search "回复" (etaf-telega-test--text)))
-        ;; Escape closes Layer 3 without leaving the chat.
+        ;; Escape closes item actions without leaving the chat.
         (etaf-telega-test--keys "<escape>")
         (should-not (etaf-item-actions-active-target runtime))
         (should (= 1 (etaf-telega-test--info :chat)))
-        ;; Open Layer 3 again and press `1' to trigger reply.
-        (etaf-telega-test--keys "1")
+        ;; Open item actions again and trigger `1' (reply).
+        (etaf-telega-test--keys ".")
         (should (etaf-item-actions-active-target runtime))
-        (etaf-telega-test--keys "1")
+        (should (etaf-item-actions-trigger "1" runtime))
         (should-not (etaf-item-actions-active-target runtime))
         (should (etaf-telega-test--info :editing))
         (etaf-telega-test--keys "C-c C-k")
         (should-not (etaf-telega-test--info :editing))
-        ;; Direct jump to composer via `b' auto-enters text editing.
-        (etaf-telega-test--keys "t")
-        (should-not (etaf-telega-test--info :editing))
-        (etaf-telega-test--keys "b")
+        ;; Focus composer pane and enter editing via `i'.
+        (should (etaf-pane-focus 'telega-input runtime))
+        (etaf-telega-test--keys "i")
         (should (etaf-telega-test--info :editing))
         (etaf-telega-test--keys "C-c C-k")
-        ;; Jump back to list via `w' and pick chat 2 via `2'.
-        (etaf-telega-test--keys "w")
-        (etaf-telega-test--keys "2")
+        ;; Switch back to list pane and open chat 2.
+        (should (etaf-pane-focus 'telega-list runtime))
+        (etaf-telega-open-chat 2)
         (should (= 2 (etaf-telega-test--info :chat)))))))
 
 (ert-deftest etaf-telega-tests-standards-manifest-keys-hint-bar-and-ext-free ()
@@ -1306,15 +1303,9 @@ its commands act on the mounted session, and unmounting stops the backend."
          (etaf-telega-keys
           (list (cons "Z" (lambda () (interactive) (setq custom-ran t))))))
     (etaf-telega-test--with-client buffer (etaf-telega-test--backend)
-      ;; In default `hold' mode, footer hint bar stays hidden at rest for a clean UI,
-      ;; while Layer 1 region badges (`w') remain visible and `:' opens `etaf-palette'.
-      (should-not (string-search "跳转" (etaf-telega-test--text)))
+      ;; `:' opens `etaf-palette' and the footer renders `etaf-key-hint-bar'.
       (should (eq (key-binding (kbd ":") t) #'etaf-palette))
-      ;; Switching to `contextual' mode surfaces the full bottom hint bar.
-      (let ((etaf-key-cue-mode 'contextual))
-        (etaf-key-cues-snapshot (etaf-runtime-for-buffer buffer))
-        (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
-        (should (string-search "帮助" (etaf-telega-test--text))))
+      (should (string-search "Help" (etaf-telega-test--text)))
       ;; `etaf-telega-keys' override fires.
       (etaf-telega-test--keys "Z")
       (should custom-ran)

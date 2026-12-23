@@ -1,6 +1,6 @@
 # 区域导航
 
-*区域* 给界面的一个功能范围一个稳定的名字和一条键盘路径：侧栏、结果列表、编辑窗格或详情视图。Host 用 `:region` 属性声明自己的区域，之后应用或用户就能跳到区域的当前位置——用户上次所在之处，或声明的默认入口——而不必 Tab 穿过中间的一切。`M-g` 打开选择器，它显示当前作用域里的每个区域与提示键，并读一键完成跳转；`etaf-region-focus` 为应用自己的按键按区域 id 执行同样的跳转。本章描述声明、入口如何解析与记忆、邻接如何决定方向键去哪里，以及选择器。[Host](hosts.md#property-region)定义 `:region` 属性本身；[键盘](keyboard.md)定义选择器所在的键层，[焦点](focus.md)定义它执行的焦点移动。
+*区域* 给界面的一个功能范围一个稳定的名字和一条键盘路径：侧栏、结果列表、编辑窗格或详情视图。Host 用 `:region` 属性声明自己的区域，之后应用或用户就能跳到区域的当前位置（用户上次所在之处，或声明的默认入口），不必 Tab 穿过中间的一切。`M-g` 打开选择器，它显示当前作用域里的每个区域与提示键，并读一键完成跳转；`etaf-pane-focus` 为应用自己的按键按 id 执行同样的跳转。本章描述声明、入口如何解析与记忆、邻接如何决定方向键去哪里，以及选择器。[Host](hosts.md#property-region)定义 `:region` 属性本身；[键盘](keyboard.md)定义选择器所在的键层，[焦点](focus.md)定义它执行的焦点移动。
 
 ## 声明区域
 
@@ -71,22 +71,6 @@
 **错误。** RUNTIME 未挂载时报 `error→ etaf-runtime-error`。
 
 **参见。** `etaf-pane-next`、`etaf-pane-focus`、`etaf-active-pane`。
-
-#### Function: etaf-region-focus (pane-id &optional runtime)
-
-应用迁移期间 `etaf-pane-focus` 的兼容别名。
-
-**参数。** PANE-ID 是面板的 `:id` 符号。RUNTIME 默认为活动 Runtime。
-
-**语义。** 直接委托给 `etaf-pane-focus`，使现有应用从 `:region` 迁移到 `:pane` 期间保持可用。
-
-**返回。** 聚焦的 Host 引用。
-
-**错误。** 同 `etaf-pane-focus`。
-
-**示例。** `(etaf-region-focus 'results runtime)`
-
-**参见。** `etaf-pane-focus`、`:pane`、`:region`、`etaf-focus-within`。
 
 ## 邻接
 

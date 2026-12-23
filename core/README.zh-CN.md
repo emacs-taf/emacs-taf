@@ -3,7 +3,7 @@
 [English](README.md) · [在线文档](https://etaf.top/zh-cn/) · [Monorepo 主仓](https://github.com/emacs-taf/emacs-taf) · [官方包源](https://etaf.top/packages/)
 
 <!-- BEGIN:GENERATED:core-overview-zh -->
-> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 17 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
+> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 16 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
 >
 > 提交代码与 Pull Request 请统一前往 **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**。
 <!-- END:GENERATED:core-overview-zh -->
@@ -54,7 +54,6 @@
 
 | 扩展名 | 说明 |
 | --- | --- |
-| [`etaf-hints`](packages/etaf-hints) | Vimium 风格交互目标快速键盘跳转提示 |
 | [`etaf-highlight`](packages/etaf-highlight) | 跨 ETAF 视图的持久化高亮与锚定批注 |
 | [`etaf-translate`](packages/etaf-translate) | 沉浸式行内与对照翻译扩展 |
 | [`etaf-export`](packages/etaf-export) | 无浏览器矢量 SVG 与 PDF 导出扩展 |

@@ -14,7 +14,7 @@ State stays caller-owned. Tabs take an active key, the accordion an open key lis
 
 <!-- index: etaf-tabs; etaf-breadcrumb; etaf-steps -->
 
-#### Component: etaf-tabs (&key items active on-change variant framed numbered)
+#### Component: etaf-tabs (&key items active on-change variant framed)
 
 Render controlled tabs from unique scalar keys and labels.
 
@@ -82,7 +82,7 @@ Render ordered steps as a horizontal interactive stepper strip or a static verti
 
 <!-- index: etaf-accordion; etaf-tree; etaf-list -->
 
-#### Component: etaf-accordion (&key items open on-toggle multiple numbered)
+#### Component: etaf-accordion (&key items open on-toggle multiple)
 
 Render controlled disclosure sections. Items contain `:key`, `:label` and string or zero-argument function `:content`. OPEN is a list of expanded keys.
 
@@ -101,7 +101,7 @@ Render controlled disclosure sections. Items contain `:key`, `:label` and string
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
-#### Component: etaf-tree (&key items expanded on-toggle on-select lines numbered)
+#### Component: etaf-tree (&key items expanded on-toggle on-select lines)
 
 Render nested items with caller-owned expanded keys and selection callbacks.
 
@@ -193,95 +193,23 @@ Render a controlled pager whose callbacks follow its committed CONTROLLER.
 
 **See also.** `etaf-data-next-page`, `:ui-pagination-muted-fg`.
 
-## Progressive keyboard cue components
+## Keyboard hint bar and cue tokens
 
-<!-- index: etaf-key-cue; etaf-region-badge; etaf-number-gutter; etaf-action-strip; etaf-ui-cue-state; etaf-ui-region-border-color -->
+<!-- index: etaf-key-hint-bar; keyboard hint bar; cue tokens -->
 
-The catalog provides four invariant-width cue components and two helper functions that render ETAF's progressive region-direct, viewport `1..9` reuse, and Layer 3 item-action states from Theme tokens without shifting layout.
+The catalog provides a compact bottom keyboard hint bar along with cue and region border Theme tokens used by quick-jump badges and focus cues.
 
-#### Function: etaf-ui-cue-state (&optional runtime)
+#### Component: etaf-key-hint-bar (&key items show-core)
 
-Return the current reactive dynamic key-cue snapshot for RUNTIME (or nil outside a mounted Runtime).
+Render a compact single-line bottom keyboard hint bar.
 
-**Arguments.** RUNTIME defaults to the active or current-buffer Runtime.
+**Arguments.** ITEMS is an optional list of `(KEY . LABEL)` cons cells or `(:key K :label L)` plists rendered as compact `[KEY] LABEL` hint pairs (default nil). SHOW-CORE is an optional boolean (default `t`) that appends compact core shortcuts (`M-f` Jump, `C-c v` Commands, `?` Help).
 
-**Semantics.** Reads the active pane and action-menu state from RUNTIME so calling Components stay in sync with pane switches and action menus without extra timers.
-
-**Returns.** Snapshot plist or nil.
-
-**See also.** `etaf-active-pane`, `etaf-action-menu`.
-
-#### Function: etaf-ui-region-border-color (region-id &optional default-border)
-
-Return the reactive border color for REGION-ID based on whether that region is active or flashing.
-
-**Arguments.** REGION-ID is a declared region id symbol. DEFAULT-BORDER is the fallback color when REGION-ID is inactive (defaults to `:ui-panel-border`).
-
-**Semantics.** Returns `:ui-region-flash-border` during a transition pulse, `:ui-region-active-border` while REGION-ID is active and calm, and DEFAULT-BORDER otherwise.
-
-**Returns.** A color string or deferred theme token value.
-
-**See also.** `etaf-panel`, `etaf-edge-panel`, `:ui-region-active-border`, `:ui-region-flash-border`.
-
-#### Component: etaf-key-cue (&key shortcut tone width fallback visible-p)
-
-Render a fixed-width keyboard shortcut cue badge whose footprint never changes across states.
-
-**Arguments.** SHORTCUT is the shortcut string (or reactive source). TONE is `inactive` (default), `calm`, `active`, or `flash`. WIDTH is the fixed display width in columns. FALLBACK is the placeholder text shown when VISIBLE-P is nil (defaults to spaces of width WIDTH). VISIBLE-P controls whether SHORTCUT or FALLBACK is painted.
-
-**Semantics.** Paints foreground, background, and subtle border strictly from the `:ui-cue-*` Theme tokens. Toggling visibility or tone never alters box width or height.
+**Semantics.** Renders one non-wrapping horizontal flex row in muted ink (`:ui-muted-fg`) with fixed spacing between pairs, clipping cleanly on narrow windows without reflowing height.
 
 **Returns.** A View.
 
-**See also.** `etaf-region-badge`, `etaf-number-gutter`, `:ui-cue-active-bg`.
-
-#### Component: etaf-region-badge (&key region-id shortcut label)
-
-Render a region direct-key badge tied reactively to REGION-ID.
-
-**Arguments.** REGION-ID is the region `:id` symbol. SHORTCUT is the single-letter region key string. LABEL is optional descriptive text appended beside the badge.
-
-**Semantics.** Watches `etaf-ui-cue-state` and shifts tone automatically between `inactive` and `active` as focus enters or leaves REGION-ID while keeping constant width.
-
-**Returns.** A View.
-
-**See also.** `etaf-key-cue`, `etaf-panel`, `etaf-edge-panel`.
-
-#### Component: etaf-number-gutter (&key ref fallback width)
-
-Render a constant-width leading gutter cell showing the viewport-relative `1..9` digit assigned to REF.
-
-**Arguments.** REF is the Host reference of a `:number-item` target. FALLBACK is the static text painted when REF has no active digit (defaults to spaces of width WIDTH). WIDTH defaults to 2 columns.
-
-**Semantics.** Watches `etaf-ui-cue-state`: when REF is currently bound to a digit `1..9` in the active region, renders that digit with `calm`/`flash` cue styling; when REF owns Layer 3 actions, paints the active selection marker; otherwise paints FALLBACK in the exact same column width so rows never jitter horizontally.
-
-**Returns.** A View.
-
-**See also.** `:number-item`, `etaf-key-cue`, `etaf-action-strip`.
-
-#### Component: etaf-action-strip (&key ref)
-
-Render the inline Layer 3 item-action bar when REF is the active Layer 3 target (or when REF is nil and any target is active).
-
-**Arguments.** REF is an optional Host reference restricting the strip to one item row, or nil to render a region-footer strip for whichever item inside the Runtime currently owns Layer 3.
-
-**Semantics.** Displays numbered `1..9` action pills with `:ui-cue-active-*` / `:ui-cue-flash-*` badges and an `ESC 返回` hint. Clicking a pill or pressing its digit triggers the action and closes Layer 3; pressing Escape closes Layer 3 without leaving the enclosing view.
-
-**Returns.** A View (empty when inactive).
-
-**See also.** `:item-actions`, `etaf-item-actions-open`, `etaf-item-actions-close`.
-
-#### Component: etaf-key-hint-bar (&key items show-regions show-numbers show-core)
-
-Render a single-line reactive bottom keyboard hint bar derived from `etaf-ui-cue-state`.
-
-**Arguments.** ITEMS is an optional list of `(KEY . LABEL)` cons cells or `(:key K :label L)` plists appended as secondary context hints. SHOW-REGIONS (default `t`) displays live region badges highlighting the active region; SHOW-NUMBERS (default `t`) reports active `1..9` quick-reach availability; SHOW-CORE (default `t`) appends compact core shortcuts (`M-f`, `C-c v`, `?`).
-
-**Semantics.** Automatically adapts between Layer 3 action mode, modal scopes, and normal navigation with zero layout shift.
-
-**Returns.** A View.
-
-**See also.** `etaf-ui-cue-state`, `etaf-region-badge`, `etaf-action-strip`.
+**See also.** `etaf-key-help`, `etaf-quick-jump`, `etaf-palette`.
 
 ### Cue and region Theme tokens
 

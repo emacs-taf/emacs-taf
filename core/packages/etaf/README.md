@@ -78,13 +78,13 @@ Use `:bindings` to initialize named state once per retained instance. The View a
 (etaf-mount "*etaf-counter*" (etaf-view (demo-counter)))
 ```
 
-Keep `etaf-value` reads inside the property or `expr` that should update. Event callbacks capture the named handles and the current render's lexical props. Use a lexical-binding `.el` file for reusable application code. `etaf-node` is available for programmatic View builders. Context, Data, Behavior, and named Actions are optional capabilities; simple callbacks need no Action registration.
+Keep `etaf-value` reads inside the property or `expr` that should update. Event callbacks capture the named handles and the current render's lexical props. Use a lexical-binding `.el` file for reusable application code. `etaf-node` is available for programmatic View builders. Context, Data, and Behavior are optional capabilities.
 
 Use exact catalog names such as `etaf-button` after `(require 'etaf-ui)`. Core does not load `.etaf` files: Playground treats them as inert structure, with its explicit companion registration handling executable Elisp.
 
 ## Performance records
 
-ETAF provides an independent, opt-in, application-neutral timing recorder.  It consumes public Runtime observer reports without advice or private cross-package probes.  Runtime operations such as Event, Action, mount, and refit are recorded automatically; Ebox flushes, Data, Resource, and SQLite stages inside the same operation are correlated by sequence.
+ETAF provides an independent, opt-in, application-neutral timing recorder.  It consumes public Runtime observer reports without advice or private cross-package probes.  Runtime operations such as Event, mount, and refit are recorded automatically; Ebox flushes, Data, and SQLite stages inside the same operation are correlated by sequence.
 
 ```elisp
 (require 'etaf)
@@ -102,7 +102,7 @@ Use `etaf-performance-call-operation` or `etaf-performance-with-operation` to tr
 
 ## Executable examples
 
-The [`examples/`](examples/) directory contains six core-only runnable applications: retained state and Actions, Data Controller ownership, Resource error/cleanup lifecycle, time-driven animation, controlled retained-layout resizing, and pure-ETAF GPU rendering. They are byte-compiled by `make check`.
+The [`examples/`](examples/) directory contains five core-only runnable applications: retained state, Data Controller ownership, time-driven animation, controlled retained-layout resizing, and pure-ETAF GPU rendering. They are byte-compiled by `make check`.
 
 ```elisp
 (add-to-list 'load-path "/path/to/etaf/packages/etaf/examples")
@@ -150,7 +150,7 @@ Run the complete local gate:
 make check EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs
 ```
 
-The core gate byte-compiles the implementation, runs the core/Data/Resource tests, and checks documentation/API boundaries. Run `make check` in the sibling `etaf-ui` and `etaf-db` package directories for their independent gates; none is loaded by the core facade.
+The core gate byte-compiles the implementation, runs the core and Data tests, and checks documentation/API boundaries. Run `make check` in the sibling `etaf-ui` and `etaf-db` package directories for their independent gates; none is loaded by the core facade.
 
 
 

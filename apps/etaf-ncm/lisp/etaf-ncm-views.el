@@ -80,7 +80,6 @@ spacer line so a height-constrained sidebar shows every entry."
         :height (if (or chip tight) '(lh 1) '(lh 2)) :flex-direction 'column
         :ref nav-ref
         :role 'button :tab-index 0
-        :number-item (and (not chip) (not (null on-press)))
         :aria-current (etaf-value active)
         :aria-label (or help label "音乐库")
         :help-echo (or help label "音乐库")
@@ -101,7 +100,6 @@ spacer line so a height-constrained sidebar shows every entry."
                               (etaf-ncm-color :panel))
           :color (if (etaf-value active) (etaf-ncm-color :ink) (etaf-ncm-color :muted))
           :font-weight 'normal
-      (etaf-number-gutter :if (and (not chip) (not compact) nav-ref) :ref nav-ref :width 2)
       (let ((svg-p (plist-get (etaf-display-capabilities) :svg)))
         (etaf-ui-toggle-icon :value active :off (or icon 'music) :on (or icon 'music)
                              :set (if svg-p 'svg 'ncm-nav)
@@ -118,22 +116,9 @@ spacer line so a height-constrained sidebar shows every entry."
         (text (expr badge))))
     (box :if (not (or chip compact tight)) :height '(lh 1))))
 
-(defun etaf-ncm--row-cue-label (row-ref active play-glyph number)
-  "Return the invariant-width leading index/cue string for ROW-REF."
-  (let* ((snap (etaf-ui-cue-state))
-         (vis (and snap (plist-get snap :visible-p)
-                   (not (plist-get snap :overlay-p))))
-         (l3 (and snap (plist-get snap :layer3-target)))
-         (num (and vis (not l3)
-                   (cl-find row-ref (plist-get snap :numbers)
-                            :key (lambda (it) (plist-get it :ref))
-                            :test #'equal))))
-    (cond
-     ((and l3 (equal row-ref l3)) " ▸")
-     (active play-glyph)
-     ((and num (plist-get num :digit))
-      (format "%2d" (plist-get num :digit)))
-     (t (format "%2s" number)))))
+(defun etaf-ncm--row-cue-label (active play-glyph number)
+  "Return the invariant-width leading index or play indicator string."
+  (if active play-glyph (format "%2s" number)))
 
 (etaf-define-component etaf-ncm--view-row
     (&key offset row playing selection variant press on-action row-ref)
@@ -160,11 +145,6 @@ key (`download' or `queue') of the inline action the reader pressed."
         :ref row-ref
         :width 'stretch :height '(lh 1) :role 'option
         :disabled (null (etaf-ncm--reactive-text row))
-        :number-item (and (etaf-ncm--reactive-text row)
-                          (list :action (lambda ()
-                                          (when (etaf-ncm--reactive-text row)
-                                            (funcall press (etaf-ncm--active-value index))))
-                                :label (or (plist-get (etaf-ncm--reactive-text row) :name) "曲目")))
         :item-actions (when (etaf-ncm--reactive-text row)
                         (list
                          (list "播放" (lambda ()
@@ -196,7 +176,6 @@ key (`download' or `queue') of the inline action the reader pressed."
       ;; Both states belong to the same retained text Host. A hidden absolute
       ;; overlay has no initial composition target and poisons the fast cohort.
       (text (expr (etaf-ncm--row-cue-label
-                   row-ref
                    (etaf-ncm--active-value playing)
                    play-glyph
                    (etaf-ncm--active-value index)))))
@@ -348,7 +327,6 @@ application."
           :align-items 'center
           :justify-content (if compact 'center 'start)
           :padding (if compact '((lh 0) (ch 0)) '((lh 0) (ch 1)))
-      (etaf-region-badge :if (not compact) :region-id 'ncm-sidebar :shortcut "w")
       (etaf-ui-icon :if compact :name 'music :set 'svg :size 1.0 :min-width 2
                     :color (etaf-ncm-color :accent))
       (box :if (not compact) :height '(lh 1)
@@ -483,7 +461,6 @@ private FM, where the backend answers with a new batch, and `刷新` elsewhere."
     (column :if (not compact) :width 'stretch :height '(lh 2) :item-gap '(lh 0)
       (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
             :align-items 'center
-        (etaf-region-badge :region-id 'ncm-tracks :shortcut "t")
         (box :height '(lh 1) :flex-shrink 1 :min-width title-min :overflow 'hidden
              :font-weight 'bold
           (text (expr (or (etaf-value title) ""))))
@@ -669,9 +646,7 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
              :width 'stretch :height (list 'lh footer-rows)
              :flex-shrink 0 :gap '((lh 0) (px 0))
              :color (etaf-ncm-color :dim) :font-size etaf-ncm-font-meta
-         (etaf-action-strip :ref (plist-get (etaf-ui-cue-state) :layer3-target))
-         (flex :if (null (plist-get (etaf-ui-cue-state) :layer3-target))
-               :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
+         (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
            (box :height '(lh 1) :flex-shrink 0
              ;; The row stays painted and each label reads its own sources
              ;; inside its Host binding: gating the whole row on a
@@ -683,7 +658,7 @@ are its `:keys', and ON-FOCUS runs when focus enters it."
            (box :if hint :height '(lh 1) :overflow 'hidden
                 :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
              (text (expr (or hint "")))))
-         (box :if (and (not short) (null (plist-get (etaf-ui-cue-state) :layer3-target)))
+         (box :if (not short)
               :height '(lh 1)
            (text (expr (if (and (etaf-value footer-visible)
                                 (etaf-value more-visible))
@@ -750,10 +725,6 @@ static tab row."
   (flex :width 'stretch :height '(lh 2) :gap '((lh 0) (ch 1))
         :align-items 'center :focus-group 'horizontal
         :border-bottom (etaf-ncm--view-border 'bottom (etaf-ncm-color :line))
-    (etaf-region-badge :region-id (if (eq kind 'lyrics)
-                                      'ncm-aside-lyrics
-                                    'ncm-aside-queue)
-                       :shortcut "r")
     (box :height '(lh 1) :padding '((lh 0) (ch 2)) :role 'tab :tab-index 0
          :aria-selected (eq kind 'lyrics)
          :hover-style (unless (eq kind 'lyrics) (etaf-ncm--hover-surface))
@@ -899,7 +870,6 @@ ALIGN centres the line in a small-size card and keeps it left in the panel."
         :font-weight (if (plist-get (etaf-value entry) :current) 'bold 'normal)
         :on-press (lambda () (when-let* ((row (etaf-value entry))) (funcall on-jump (plist-get row :index))))
         :disabled (null (etaf-value entry))
-        :number-item (and (etaf-value entry) t)
         ;; The cell is a keyboard stop of the queue's focus group; RET jumps to
         ;; the entry the focused cell shows, as a click does.
         :keys (list (list "RET" (lambda ()
@@ -1021,7 +991,7 @@ component.  A computed object is truthy on its own, so failing to read it
 would mark every row as playing."
   (if (or (etaf-ref-p active) (etaf-computed-p active)) (etaf-value active) active))
 
-(etaf-define-component etaf-ncm--view-control (&key icon icons glyph label help on-press active value ref number-item)
+(etaf-define-component etaf-ncm--view-control (&key icon icons glyph label help on-press active value ref)
   "Render one compact player action.
 ICON names an `etaf-ui-icon' in the SVG style, so the control keeps one
 optical size and never changes the row height.  ICONS, when given, is an
@@ -1033,10 +1003,6 @@ pictures.  LABEL appends a small count or state next to the icon."
   :view
   (flex :width 'max-content :height '(lh 1) :align-items 'center :flex-shrink 0
         :gap '((lh 0) (ch 1))
-        :ref (and number-item ref (intern (format "%s-cue-slot" ref)))
-        :number-item (and number-item on-press (list :action on-press :label help))
-    (etaf-number-gutter :if (and number-item ref)
-                        :ref (intern (format "%s-cue-slot" ref)) :width 1)
     (etaf-ui-toggle-icon :if icons :value (or value active)
                          :off (car icons) :on (cdr icons)
                          :set 'svg :size 1.0
@@ -1087,7 +1053,6 @@ Pressing the cover opens the full-page view of the playing song."
       (flex :if (not compact) :height '(lh 1) :width 'stretch
             :min-width '(ch 0)
             :gap '((lh 0) (ch 1)) :align-items 'center
-        (etaf-region-badge :region-id 'ncm-player :shortcut "b")
         (box :height '(lh 1) :flex-grow 1 :flex-basis '(px 0)
              :min-width '(ch 0) :overflow 'hidden :font-weight 'bold
           (text :ref 'ncm-track-title (expr (etaf-ncm--track-label title artist vip)))))
@@ -1129,22 +1094,19 @@ its keyboard shortcut."
       ;; Single unified control order across GUI and terminals:
       ;; like, previous, play/pause, next, repeat.
       (etaf-ncm--view-control :if on-like :ref 'ncm-like
-                              :number-item t
                               :icons (when svg-p '(heart . heart-filled))
                               :glyph (unless svg-p "喜欢")
                               :value liked
                               :help "喜欢 / 取消喜欢 (f / F)" :on-press on-like)
       (etaf-ncm--view-control :ref 'ncm-previous
-                              :number-item t
                               :icon (when svg-p 'previous)
                               :glyph (unless svg-p "上一首")
                               :help "上一首 (p)" :on-press on-previous)
       (flex :if svg-p :width 'max-content :height '(lh 1)
             :align-items 'center :flex-shrink 0 :gap '((lh 0) (ch 1))
-        (etaf-number-gutter :ref 'ncm-play :width 1)
         (box :id "ncm-play" :ref 'ncm-play :width '(ch 3)
              :height '(lh 1) :flex-shrink 0
-             :role 'button :tab-index 0 :number-item t :aria-label "播放 / 暂停"
+             :role 'button :tab-index 0 :aria-label "播放 / 暂停"
              :help-echo "播放 / 暂停 (SPC)" :on-press on-toggle
              :background-color (etaf-ncm-color :accent)
           (etaf-ui-toggle-icon :value playing :off 'play :on 'pause :set 'svg :size 1.0
@@ -1155,7 +1117,7 @@ its keyboard shortcut."
                                :min-width 3
                                :help-echo "播放 / 暂停 (SPC)" :tab-index -1
                                :on-press on-toggle)))
-      (box :if (not svg-p) :id "ncm-play" :ref 'ncm-play :number-item t
+      (box :if (not svg-p) :id "ncm-play" :ref 'ncm-play
            :height '(lh 1) :flex-shrink 0
            :role 'button :tab-index 0 :aria-label "播放 / 暂停"
            :color (etaf-ncm-color :accent)
@@ -1163,12 +1125,10 @@ its keyboard shortcut."
            :help-echo "播放 / 暂停 (SPC)" :on-press on-toggle
         (text (expr (if (etaf-ncm--active-value playing) "暂停" "播放"))))
       (etaf-ncm--view-control :ref 'ncm-next
-                              :number-item t
                               :icon (when svg-p 'next)
                               :glyph (unless svg-p "下一首")
                               :help "下一首 (n)" :on-press on-next)
       (etaf-ncm--view-control :if repeat-control :ref 'ncm-repeat
-                              :number-item t
                               :icons '(repeat . repeat) :value repeat
                               :help "列表循环 (R)" :on-press on-repeat))))
 

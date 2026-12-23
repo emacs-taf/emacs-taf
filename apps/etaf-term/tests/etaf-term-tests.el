@@ -76,7 +76,7 @@
                                     (equal (plist-get n :text) "Hello")
                                     (equal (plist-get (plist-get n :props) :color) "#FF783C")))
                              all-nodes))
-            ;; URL is a genuine clickable ETAF link text node (for clicks & etaf-hints).
+            ;; URL is a genuine clickable ETAF link text node (for clicks & quick-jump).
             (should (cl-some (lambda (n)
                                (and (eq (plist-get n :tag) 'text)
                                     (equal (plist-get n :text) "https://etaf.top/manual")

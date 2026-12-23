@@ -141,7 +141,6 @@
         (list :flex-direction 'row :align-items 'center :width 'stretch :height '(lh 1)
               :padding '((lh 0) (ch 1)) :gap '((lh 0) (ch 1)) :flex-shrink 0)
         (list
-         (etaf-view (etaf-region-badge :region-id 'sidebar :shortcut "w"))
          (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                                :font-weight 'bold :color (tabella-color :ink-1 mode)
                                :wrap-mode 'none :overflow 'hidden)
@@ -350,7 +349,6 @@
                           :role 'button :tab-index 0 :pointer 'hand
                           :on-press (lambda () (when on-toggle-sb (funcall on-toggle-sb))))
                     (list (etaf-node 'text nil (list "≡"))))))
-      (list (etaf-view (etaf-region-badge :region-id 'main :shortcut "t")))
       (apply
        #'append
        (cl-mapcar
@@ -436,7 +434,6 @@
              :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 2)) :flex-shrink 0
              :border-bottom (tabella-views-border :line-soft mode))
        (list
-        (etaf-view (etaf-region-badge :region-id 'peek :shortcut "r"))
         (etaf-node 'box (list :flex-shrink 0 :color (tabella-color :ink-2 mode)
                               :hover-style (list :color (tabella-color :accent mode))
                               :help-echo "关闭侧栏详情（Esc）"
@@ -1225,8 +1222,6 @@
                            :height '(lh 1) :overflow 'hidden)
                      (list (etaf-view
                             (etaf-key-hint-bar :items hint-items
-                                               :show-regions wide-footer
-                                               :show-numbers t
                                                :show-core wide-footer))))
           (when wide-footer
             (etaf-node 'box

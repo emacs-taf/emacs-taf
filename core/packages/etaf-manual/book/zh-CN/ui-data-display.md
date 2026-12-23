@@ -16,7 +16,7 @@
 
 <!-- index: etaf-table; presentational table -->
 
-#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p numbered)
+#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
 
 把普通 ROWS 渲染为表现式表格。
 

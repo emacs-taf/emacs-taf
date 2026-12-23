@@ -6,11 +6,6 @@
 
 (require 'etaf-test-support)
 
-(etaf-action-define etaf-events-test-add (runtime count amount)
-  "Add AMOUNT to COUNT inside RUNTIME."
-  (ignore runtime)
-  (etaf-update-value count #'+ amount))
-
 (etaf-define-component etaf-events-test-toggle (&key on)
   "Render a toggle bound to ref ON."
   :bindings ((behavior (etaf-toggleable :value on
@@ -108,22 +103,6 @@
         (etaf-dispatch-event runtime 'surface 'press))
       (should (equal (reverse log) '(nil t)))
       (should-error (etaf-event-pointer-p) :type 'etaf-event-error))))
-
-(ert-deftest etaf-events-actions-dispatch-through-runtime ()
-  "Named Actions receive the Runtime and run in an event batch."
-  (let ((count (etaf-ref 1)))
-    (etaf-test-with-mount (runtime (etaf-view (column
-                                                (text (expr (format "n=%d" (etaf-value count))))
-                                                (box :ref 'go
-                                                     :on-press (lambda ()
-                                                                 (etaf-dispatch 'etaf-events-test-add
-                                                                                count 2))
-                                                     "go"))))
-      (etaf-dispatch-event runtime 'go 'press)
-      (should (equal (car (etaf-test-lines)) "n=3"))
-      (etaf-dispatch runtime 'etaf-events-test-add count 10)
-      (should (equal (car (etaf-test-lines)) "n=13"))
-      (should-error (etaf-dispatch runtime 'etaf-events-test-unknown) :type 'etaf-action-error))))
 
 (ert-deftest etaf-events-focus-navigation ()
   "Focus moves among tab stops and reports committed Host references."

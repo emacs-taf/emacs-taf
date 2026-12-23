@@ -645,7 +645,6 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                (append
                 (list :key key
                       :ref item-ref
-                      :number-item t
                       :width 'stretch
                       :height '(lh 1)
                       :align-items 'center
@@ -662,7 +661,6 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                           :aria-selected t)
                   (list :hover-style (list :background-color hover-bg))))
                (list
-                (etaf-node 'etaf-number-gutter (list :ref item-ref :width 2) nil)
                 (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0)
                                       :min-width '(ch 0) :overflow 'hidden)
                            (list (etaf-node 'text
@@ -729,8 +727,6 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
              (list
               (etaf-node 'flex (list :align-items 'center :column-gap '(ch 1))
                          (list
-                          (etaf-node 'etaf-region-badge
-                                     (list :region-id 'docs-sidebar :shortcut "w") nil)
                           (etaf-node 'text (list :font-weight 'bold :color fg-tok)
                                      (list "目录"))))
               (etaf-node 'box (list :flex-shrink 0
@@ -920,8 +916,6 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
               (delq
                nil
                (list
-                (etaf-node 'etaf-region-badge
-                           (list :region-id 'docs-body :shortcut "t") nil)
                 (unless dock-sidebar
                   (etaf-view
                    (etaf-button

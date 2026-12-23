@@ -795,6 +795,51 @@ builds its per-block repaint on this boundary."
       (ignore runtime)
       (should (string-match-p "replacement" (buffer-substring-no-properties (point-min) (point-max)))))))
 
+(etaf-define-component etaf-component-test-lazy-render
+    (&key flag active-val inactive-val on-render)
+  :render
+  (progn
+    (when on-render (funcall on-render))
+    (let ((chosen (if flag (concat "A:" active-val) (concat "B:" inactive-val))))
+      (etaf-view (text chosen)))))
+
+(ert-deftest etaf-component-render-tracks-only-evaluated-props ()
+  "A `:render' component subscribes lazily only to props actually read."
+  (let* ((flag (etaf-ref t))
+         (a (etaf-ref "A1"))
+         (b (etaf-ref "B1"))
+         (renders 0)
+         (count-fn (lambda () (cl-incf renders))))
+    (etaf-test-with-mount
+        (runtime
+         (etaf-view
+          (etaf-component-test-lazy-render
+           :flag (expr (etaf-value flag))
+           :active-val (expr (etaf-value a))
+           :inactive-val (expr (etaf-value b))
+           :on-render count-fn)))
+      (ignore runtime)
+      (should (= renders 1))
+      (should (string-match-p "A:A1" (buffer-substring-no-properties (point-min) (point-max))))
+      ;; Mutating unread `b' must NOT re-render the `:render' component.
+      (setf (etaf-value b) "B2")
+      (etaf-runtime-flush)
+      (should (= renders 1))
+      ;; Mutating read `a' DOES re-render.
+      (setf (etaf-value a) "A2")
+      (etaf-runtime-flush)
+      (should (= renders 2))
+      (should (string-match-p "A:A2" (buffer-substring-no-properties (point-min) (point-max))))
+      ;; Flipping `flag' switches dependency to `b'.
+      (setf (etaf-value flag) nil)
+      (etaf-runtime-flush)
+      (should (= renders 3))
+      (should (string-match-p "B:B2" (buffer-substring-no-properties (point-min) (point-max))))
+      ;; Now `a' is unread and mutating it must NOT re-render.
+      (setf (etaf-value a) "A3")
+      (etaf-runtime-flush)
+      (should (= renders 3)))))
+
 (provide 'etaf-component-tests)
 
 ;;; etaf-component-tests.el ends here

@@ -4,8 +4,7 @@
 
 <!-- index: 术语; 术语表 -->
 
-- **Action** — 用 `etaf-action-define` 定义、用 `etaf-dispatch` 调用的具名命令；第一个参数是 Runtime。[Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)
-- **Behavior** — 可复用的非视觉 Host 属性集合，外加一个可选的、返回清理函数的安装函数。[Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)
+- **Behavior** — 可复用的非视觉 Host 属性集合，外加一个可选的、返回清理函数的安装函数。[Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)
 - **Component** — 带 props 的具名可复用 View 单元，用 `etaf-define-component` 定义；每一处使用都是一个实例。[Component](components.md)
 - **Context** — 祖先用 `etaf-provide` 提供、后代用 `etaf-inject` 读取的值。[Context](context.md)
 - **Data Controller** — 驱动 Data Source、持有条目与状态并响应式发布它们的对象。[Data Controller](data-controllers.md)
@@ -14,12 +13,11 @@
 - **Ebox 节点** — 布局树的保留单元；在已挂载 Runtime 里每个 Host 拥有一个。[节点构造](ebox-node-construction.md)
 - **ecss** — ETAF 样式背后的层叠引擎，也可作为通用库单独使用。[选择器](selectors.md)
 - **ekp** — 支持 CJK 的 Knuth–Plass 段落断行，也可单独使用。[断行原理](ekp-principles.md)
-- **ETAF** — 本手册记录的应用程序框架：View、Host、Component、响应式状态、Context、Runtime、事件、Behavior、Action、Resource 与 Data。[生态与分层](ecosystem-and-layers.md)
+- **ETAF** — 本手册记录的应用程序框架：View、Host、Component、响应式状态、Context、Runtime、事件、Behavior 与 Data。[生态与分层](ecosystem-and-layers.md)
 - **Event** — 派发到 Host 事件属性（如 `:on-press`、`:on-drag`）的交互。[事件](events.md)
 - **Host** — ETAF 直接经 Ebox 渲染的节点种类：`text`、`box`、`fragment`、`row`、`column`、`flex`、`grid` 与 `image`。[Host](hosts.md)
 - **Host 引用** — 已挂载 Runtime 用来寻址某个已提交 Host 的稳定句柄。[Host](hosts.md)
 - **ref** — 保存状态并通知读取者的响应式单元。[响应式系统](reactivity.md)
-- **Resource** — 带状态、重载与释放的异步加载值。[Resource](resources.md)
 - **Runtime** — `etaf-mount` 为 buffer 创建的对象：渲染 View、拥有实例树并提交变化。[Runtime](runtime.md)
 - **Scope（ECSS）** — 把 stylesheet 绑定到 subject 树的挂接点。[stylesheet、scope 与作者所有权](ecss-stylesheets-and-scopes.md)
 - **Scope（响应式）** — 统一释放其副作用的拥有者。[响应式系统](reactivity.md)
@@ -59,5 +57,5 @@
 - **槽位** — Component 的具名子节点位置。[Component](components.md)
 - **焦点** — 接收框架键、激活与方向键的 Host。[焦点](focus.md)
 - **性能记录器** — `etaf-performance-*` 接口背后的公共测量子系统。[性能工程](performance-engineering.md)
-- **错误边界** — 子树失败时渲染回退内容的 Component 子句。[Action、Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)
+- **错误边界** — 子树失败时渲染回退内容的 Component 子句。[Behavior 与错误边界](actions-behaviors-and-error-boundaries.md)
 - **键作用域** — 其 `:keys` 条目能应答当前按键的 Host 及其祖先。[键盘](keyboard.md)

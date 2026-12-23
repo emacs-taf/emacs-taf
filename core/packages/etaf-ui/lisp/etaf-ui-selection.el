@@ -103,9 +103,8 @@ the writable BIND ref owns the selected value; the Component owns no state."
 
 (etaf-define-component etaf-segmented
     (&key (value etaf-ui--unsupplied) options (on-change etaf-ui--unsupplied)
-          disabled bind numbered)
-  "Render a compact controlled SEGMENTED selector from OPTIONS.
-NUMBERED non-nil opts each option into active-region `1'..`9' reuse."
+          disabled bind)
+  "Render a compact controlled SEGMENTED selector from OPTIONS."
   :render
   (let* ((input (etaf-ui--controlled-input 'etaf-segmented :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
@@ -114,8 +113,6 @@ NUMBERED non-nil opts each option into active-region `1'..`9' reuse."
     (etaf-check-prop :value current
                      (or (null current) (assoc current options))
                      "nil or a value in :options" 'etaf-segmented)
-    (etaf-check-prop :numbered numbered (booleanp numbered)
-                     "a boolean" 'etaf-segmented)
     (etaf-view
      (row :class "etaf-segmented" :role 'tablist :item-gap '(ch 2)
           :focus-group 'horizontal
@@ -127,8 +124,6 @@ NUMBERED non-nil opts each option into active-region `1'..`9' reuse."
              (etaf-view
               ;; Selection changes the ghost's paint, not its padding or font.
               (etaf-button :label caption
-                           :ref (when numbered (intern (format "etaf-seg-%s" key)))
-                           :number-item (and numbered t)
                            :aria-label caption :aria-selected selected
                            :variant 'ghost
                            :disabled disabled

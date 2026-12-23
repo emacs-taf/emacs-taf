@@ -58,11 +58,11 @@ Events, focus and key dispatch all operate on committed Host references. Ebox ow
 
 Routing through committed references means a callback runs against the Host the user actually sees, and a reference that no longer resolves fails loudly instead of acting on a stale node. The scoped key layer is built on the same rule: a key is owned by the innermost committed Host that declares it, and the framework's defaults fill in only where nothing claims the key. [Events](events.md) and [Keyboard](keyboard.md) define the details.
 
-## Data, Resource and async share one boundary
+## Data and async share one boundary
 
 <!-- index: source controller split; certainty -->
 
-A Data Source is a plist of capabilities and a Controller owns the reactive state over it; both Data and Resource use one asynchronous lifecycle. The displaced alternative is a store with built-in loads and mutations, or a promise library separate from the reactive graph.
+A Data Source is a plist of capabilities and a Controller owns the reactive state over it; asynchronous source operations use one shared lifecycle. The displaced alternative is a store with built-in loads and mutations, or a promise library separate from the reactive graph.
 
 The split lets a backend be reused by different controllers and lets a controller's query, page, selection and status stay in ETAF where the rest of the reactive state lives. It also forces certainty to be explicit: a committed external write is never replayed by a refresh, and an unknown outcome stays unknown rather than being reported as rolled back. [Data Controllers](data-controllers.md) and [Reconciliation](reconciliation.md) define the rules.
 

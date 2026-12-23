@@ -1,16 +1,12 @@
-# Actions, Behaviors and Error Boundaries
+# Behaviors and Error Boundaries
 
-Three facilities carry application behavior without adding View nodes: an *Action* is a named business mutation dispatched through a Runtime, a *Behavior* is a reusable bundle of non-visual Host attributes with optional installation, and an *error boundary* is an explicit place where a signaled error becomes a value. This chapter defines the definition macros and constructors, how Actions are dispatched and redefined, how Behaviors install, keep or replace themselves, the built-in Behaviors for focus, toggling, dragging and resizing, and the two conditions they signal.
+Two facilities carry application behavior without adding View nodes: a *Behavior* is a reusable bundle of non-visual Host attributes with optional installation, and an *error boundary* is an explicit place where a signaled error becomes a value. This chapter defines Behavior constructors, how Behaviors install, keep or replace themselves, the built-in Behaviors for focus, toggling, dragging and resizing, error boundaries, and the condition Behaviors signal.
 
-None of the three is a View node and none of them renders: an Action mutates application state and lets the reactive system publish it, a Behavior contributes Host properties through `:use` and installs code beside the Host it is attached to, and an error boundary only decides which condition is handled. Host properties, including `:use`, belong to [Hosts](hosts.md#property-use); the tree that an Action's writes publish belongs to [Reactivity](reactivity.md); the Component side of fallthrough and redefinition belongs to [Components](components.md).
+Neither is a View node and neither renders: a Behavior contributes Host properties through `:use` and installs code beside the Host it is attached to, and an error boundary only decides which condition is handled. Host properties, including `:use`, belong to [Hosts](hosts.md#property-use); the reactive updates that callbacks publish belong to [Reactivity](reactivity.md); the Component side of fallthrough and redefinition belongs to [Components](components.md).
 
-<!-- index: Action; Behavior; error boundary; :use; installer; cleanup -->
+<!-- index: Behavior; error boundary; :use; installer; cleanup -->
 
 ## Model
-
-### Actions
-
-An Action is one named, testable entry for a business mutation. It is registered under an ordinary symbol in a process-global table, and it is invoked through a Runtime rather than called directly: `etaf-dispatch` resolves the Runtime, calls the Action's function with that Runtime as its first argument inside one reactive batch, and returns what the function returns. Because the call is a batch, every write the Action makes is published together when it returns. An Action is neither a node nor a key binding; a Host's `:on-press` callback or a key command calls `etaf-dispatch` when it wants one.
 
 ### Behaviors
 
@@ -19,74 +15,6 @@ A Behavior is a specification, not a node: a name, a bundle of semantic attribut
 ### Error boundaries
 
 An error boundary answers one question: what should happen to an error signaled by this call. `etaf-error-boundary-run` calls a function and, when it signals, hands the raw condition to a handler whose return value becomes the boundary's result. It is containment at an explicitly chosen point, not an error policy: nothing outside the wrapped call and nothing the handler itself signals is caught.
-
-## Actions
-
-#### Macro: etaf-action-define (name arguments &rest body)
-
-Define and register named Action NAME with ARGUMENTS and BODY.
-
-**Arguments.** NAME is an ordinary symbol: a non-nil, non-keyword symbol that is not already registered. ARGUMENTS is an ordinary function lambda list; when the Action is dispatched, its first argument is the Runtime. BODY is the Action's body, optionally beginning with a docstring.
-
-**Semantics.** The macro defines a function for the Action, registers it under NAME in the process-global Action table, and expands to the quoted NAME. Registration refuses a name that is already registered, unless the definition runs inside `etaf-action-redefine-run`. The Action's function is called only through `etaf-dispatch`, which supplies the Runtime as the first argument and runs the call in one batch. Defining an Action inside rendering is rejected: registering is a side effect.
-
-**Returns.** NAME, as a quoted symbol, so a definition form evaluates to NAME.
-
-**Errors.** `error→ etaf-action-error` with `"Duplicate ETAF Action: %S"` when NAME is already registered, and with `"Invalid Action registration: %S"` when NAME is a keyword or otherwise not an ordinary symbol. `error→ etaf-render-side-effect-error` with data `(register-action)` when the definition runs during rendering.
-
-**Example.** An Action that adds an item to a caller-owned list ref.
-
-```elisp
-(etaf-action-define demo-add (runtime tasks title)
-  (ignore runtime)
-  (etaf-set-value tasks (cons title (etaf-value tasks))))
-```
-
-**See also.** `etaf-dispatch`, `etaf-action-redefine-run` and [Components](components.md) for batching inside callbacks.
-
-#### Function: etaf-dispatch (action &rest arguments)
-
-Dispatch named ACTION through the active Runtime with ARGUMENTS.
-
-**Arguments.** ACTION is the registered Action name, or a Runtime when the Runtime is passed explicitly as the first argument: `(etaf-dispatch RUNTIME ACTION ...)`. ARGUMENTS are passed to the Action's function after the Runtime, which is always the first argument.
-
-**Semantics.** The call resolves the Runtime — the explicit one or the dynamically active one, which is available inside event callbacks and lifecycle code — and runs the Action's function with `(RUNTIME ARGUMENTS...)` inside one `etaf-call-with-batch`. Writes the Action makes are published together when the call returns; the return value is the function's return value. After a redefinition, future dispatches use the new function, because the table is consulted at dispatch time. When the Runtime has an observer, the dispatch is reported as an observed operation, as [Incremental Updates and Publication](incremental-updates-and-publication.md) describes.
-
-**Returns.** The Action function's return value.
-
-**Errors.** `error→ etaf-action-error` with `"Unknown ETAF Action: %S"` when ACTION names no registered Action, and with `"Action name must be a symbol"` when ACTION is not a symbol. `error→ etaf-runtime-error` with the message `"ETAF runtime is not mounted"` when neither an explicit nor an active Runtime is mounted. `error→ etaf-render-side-effect-error` with data `(dispatch-action)` during rendering. An error the Action's body signals propagates after the batch has drained; writes the Action made before the error stay.
-
-**Example.** A button callback that dispatches by name, and direct dispatch with an explicit Runtime.
-
-```elisp
-(etaf-dispatch 'demo-add tasks "Write tests")
-(etaf-dispatch runtime 'demo-add tasks "Review diff")
-```
-
-**See also.** `etaf-action-define`, `etaf-action-redefine-run` and [Reactivity](reactivity.md#batches-and-ticks).
-
-#### Function: etaf-action-redefine-run (function)
-
-Run FUNCTION while allowing intentional Action redefinition.
-
-**Arguments.** FUNCTION is a function of no arguments. Any other value signals `wrong-type-argument` with data `(functionp FUNCTION)`.
-
-**Semantics.** Inside the call, `etaf-action-define` may replace an already registered Action instead of signaling. The replacement changes only the process-global name binding used by future `etaf-dispatch` calls: it does not flush, rerender or restart mounted Runtimes, and a call already in progress keeps the function it resolved. Use it in authoring and test tools that redefine an Action deliberately.
-
-**Returns.** FUNCTION's return value.
-
-**Errors.** `error→ wrong-type-argument` when FUNCTION is not a function. Errors inside FUNCTION propagate and leave the table as it was at the point of failure.
-
-**Example.** A test tool redefines an Action to observe one call.
-
-```elisp
-(etaf-action-redefine-run
- (lambda () (etaf-action-define demo-add (runtime tasks title)
-              (ignore runtime tasks title)
-              'observed)))
-```
-
-**See also.** `etaf-action-define` and [Components](components.md) for `etaf-component-redefine-run`.
 
 ## Behaviors
 
@@ -467,19 +395,6 @@ A Behavior costs one spec comparison per Host property resolution while it is un
 
 ## Errors and recovery
 
-#### Error: etaf-action-error
-
-Invalid ETAF Action. It is signaled when an Action cannot be defined, registered or dispatched. Catch this condition with `condition-case`; failed calls do not return a value. Its parent condition is `error`, and its data is a list holding one formatted message string.
-
-| Message | Cause |
-| --- | --- |
-| `"Duplicate ETAF Action: %S"` | `etaf-action-define` for a name already registered outside `etaf-action-redefine-run` |
-| `"Invalid Action registration: %S"` | An Action name that is a keyword or otherwise not an ordinary symbol |
-| `"Action name must be a symbol"` | `etaf-dispatch` with a non-symbol ACTION |
-| `"Unknown ETAF Action: %S"` | `etaf-dispatch` with a name that is not registered |
-
-**See also.** `etaf-action-define`, `etaf-dispatch` and [Reactivity](reactivity.md#errors-and-recovery) for the batch failure contract.
-
 #### Error: etaf-behavior-error
 
 Invalid ETAF Behavior. It is signaled when a Behavior spec, source, installer or controlled geometry input is invalid. Catch this condition with `condition-case`; failed calls do not return a value. Its parent condition is `error`, and its data is a list holding one formatted message string.
@@ -510,8 +425,6 @@ Invalid ETAF Behavior. It is signaled when a Behavior spec, source, installer or
 
 | Failure | What remains |
 | --- | --- |
-| A duplicate Action definition | The registered Action stays; use `etaf-action-redefine-run` to replace it deliberately |
-| A dispatched Action whose body signals | Writes made before the error stay and are published; the error propagates after the batch drains |
 | An invalid Behavior spec or source | The Host's property resolution fails for that commit; no Behavior was installed for the failing source |
 | A failing installer | The commit is rolled back like any other failing commit, and installs made in it are cleaned up; the Host keeps its previously committed Behaviors |
 | A failing cleanup | The error is collected by the Runtime; the remaining teardown still runs |
@@ -519,6 +432,6 @@ Invalid ETAF Behavior. It is signaled when a Behavior spec, source, installer or
 | An error inside an error boundary's function | HANDLER receives the raw condition; the boundary returns its value |
 | An error outside a boundary or in its handler | Propagates unchanged, with its own backtrace |
 
-An Action name, a Behavior constructor and a `:use` source are programming contracts: a failure is fixed in the definition. A gesture that a Behavior handles is data: a rejected delta or a controlled READ that cannot supply geometry signals from the event callback, and the event callback failure follows the Runtime's ordinary error collection.
+A Behavior constructor and a `:use` source are programming contracts: a failure is fixed in the definition. A gesture that a Behavior handles is data: a rejected delta or a controlled READ that cannot supply geometry signals from the event callback, and the event callback failure follows the Runtime's ordinary error collection.
 
-**See also.** `etaf-dispatch`, `etaf-behavior-create` and `etaf-error-boundary-run`.
+**See also.** `etaf-behavior-create` and `etaf-error-boundary-run`.

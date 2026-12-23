@@ -58,11 +58,11 @@ ref、computed 与 effect 构成一张图。写入把直接观察者标为 dirty
 
 经已提交引用路由，意味着回调作用在用户真正看到的 Host 上，而不再解析的引用会大声失败，而不是作用在陈旧的节点上。作用域键层建立在同一条规则上：一个键由声明它的最内层已提交 Host 拥有，框架默认只在没有东西认领该键的地方补位。[事件](events.md)与[键盘](keyboard.md)两章定义细节。
 
-## Data、Resource 与异步共享一个边界
+## Data 与异步共享一个边界
 
 <!-- index: source 与 controller 分离; 确定性 -->
 
-Data Source 是一份能力 plist，Controller 拥有它之上的响应式状态；Data 与 Resource 共用一套异步生命周期。它取代的替代方案是内建加载与写入的 store，或者一个与响应式图分离的 promise 库。
+Data Source 是一份能力 plist，Controller 拥有它之上的响应式状态；异步数据源操作共用一套生命周期。它取代的替代方案是内建加载与写入的 store，或者一个与响应式图分离的 promise 库。
 
 这种分离让一个后端可以被不同的控制器复用，也让控制器的查询、分页、选择与状态留在 ETAF，与其余响应式状态在一起。它同时强制把确定性说清楚：已提交的外部写入绝不被刷新重放，未知的结果保持未知，而不是被报告成已回滚。[数据控制器](data-controllers.md)与[和解](reconciliation.md)两章定义这些规则。
 

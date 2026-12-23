@@ -60,7 +60,7 @@ Two public helpers inspect GPU availability and live mount telemetry:
 
 ## Pure-ETAF GPU example
 
-ETAF ships a pure-ETAF example (`examples/etaf-gpu-mvp-example.el`) containing zero `egfx` calls that exercises gradients, shadows, opacity, transforms, GPU images, clipped scroll lists, hover feedback, and live telemetry:
+ETAF ships a pure-ETAF example (`examples/etaf-gpu-mvp-example.el`) containing zero `egfx` calls that exercises gradients, shadows, opacity, transforms, GPU images, clipped scroll lists, hover feedback, and live telemetry.  After loading `examples/etaf-gpu-mvp-example.el`:
 
 - `M-x etaf-gpu-mvp-open` (`(etaf-gpu-mvp-open &optional renderer)`) — opens the pure-ETAF GPU example buffer with `:renderer 'gpu` by default (or the supplied `RENDERER` symbol).
 - `M-x etaf-gpu-mvp-open-text` — opens the exact same View with `:renderer 'text` for side-by-side comparison.

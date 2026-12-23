@@ -371,7 +371,7 @@ battle's published play phase from passing for the new one."
               (should (eq (etaf-focused-host-ref runtime) 'tanks-test-shell))
               (let ((before (etaf-tanks-test--stable session)))
                 (accept-process-output nil 0.12)
-                (etaf-region-focus 'tanks-test-content runtime)
+                (etaf-pane-focus 'tanks-test-content runtime)
                 (should (eq (etaf-focused-host-ref runtime) 'tanks-board))
                 (execute-kbd-macro (kbd "s"))
                 (let ((settings-focus (etaf-focused-host-ref runtime)))

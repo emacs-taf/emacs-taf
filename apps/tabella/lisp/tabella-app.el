@@ -258,8 +258,7 @@
 Returns nil when Sidebar, Peek, or a Popover owns region focus so ETAF handles
 native widget navigation there."
   (let* ((rt (tabella--runtime))
-         (cue (and rt (ignore-errors (etaf-ui-cue-state rt))))
-         (reg (and cue (plist-get cue :active-region))))
+         (reg (and rt (ignore-errors (etaf-active-pane rt)))))
     (cond
      ((etaf-value (plist-get model :palette-open))
       (when (memq dir '(up down))
@@ -682,8 +681,7 @@ native widget navigation there."
       (t
        (let* ((rt (tabella--runtime))
               (focused (and rt (ignore-errors (etaf-focused-host-ref rt))))
-              (cue (and rt (ignore-errors (etaf-ui-cue-state rt))))
-              (reg (and cue (plist-get cue :active-region)))
+              (reg (and rt (ignore-errors (etaf-active-pane rt))))
               (proj (tabella-model-base-projection model)))
          (cond
           ;; Respect explicit widget focus in Sidebar, Peek, or toolbar buttons

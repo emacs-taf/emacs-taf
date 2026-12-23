@@ -20,7 +20,6 @@
 
 (require 'cl-lib)
 (require 'etaf-ui-style)
-(require 'etaf-ui-cues)
 
 (defun etaf-ui--edge-colors ()
   "Return the panel colours these components paint with."
@@ -29,15 +28,13 @@
 
 (etaf-define-component etaf-edge-panel
     (&key title status (variant 'default) focus accent background
-          (width 'stretch) margin-top ref region-id region-key)
+          (width 'stretch) margin-top ref)
   "Render a panel whose TITLE sits on the panel's top rule.
 STATUS, when given, is painted at the right end of the same rule, so a panel
 names itself and reports without spending a row.  VARIANT `flat' drops the
 surface and keeps the rule; ACCENT paints the rule and the title in one
 colour, which is how a workspace tells its panes apart; FOCUS paints the rule
-in the accent colour.  When REGION-ID is given, the rule tracks active and
-flash border tones and prefixes TITLE with a reactive `etaf-region-badge'.
-The caller's default slot is the body, under the title."
+in the accent colour.  The caller's default slot is the body, under the title."
   :validate
   (progn
     (etaf-check-prop :variant variant (memq variant '(default flat))
@@ -45,36 +42,34 @@ The caller's default slot is the body, under the title."
     (etaf-check-prop :accent accent (or (null accent) (stringp accent))
                      "a colour string or nil" 'etaf-edge-panel))
   :render
-  (progn
-    (ignore region-id region-key)
-    (let* ((colours (etaf-ui--edge-colors))
-           (line (cond (focus (plist-get colours :ui-accent))
-                       (accent accent)
-                       (t (plist-get colours :ui-panel-border))))
-           (surface (unless (eq variant 'flat)
-                      (or background (plist-get colours :ui-panel-bg)))))
-      (etaf-view
-       (box :class (format "etaf-edge-panel %s%s"
-                           (symbol-name variant) (if focus " focus" ""))
-         :width width :ref ref :margin-top margin-top
-         :border (etaf-ui--style-border line)
-         :background-color surface
-         :padding '((lh 0) (ch 1))
-         (expr (when (or title status)
-                 (etaf-view
-                  (flex :class "etaf-edge-panel-title" :width 'stretch
-                        :align-items 'center
-                    (text :color (or accent (plist-get colours :ui-panel-fg))
-                          :font-weight 'bold
-                      (expr (or title "")))
-                    (box :flex-basis '(ch 0) :flex-grow 1)
-                    (text :class "etaf-edge-panel-status"
-                          :color (plist-get colours :ui-muted-fg)
-                      (expr (or status "")))))))
-         ;; The body never touches the rule: one blank row above and below is
-         ;; what makes a pane read as a page rather than as a boxed paragraph.
-         (box :width 'stretch :padding '((lh 1) (ch 0))
-           (expr (etaf-current-slot 'default))))))))
+  (let* ((colours (etaf-ui--edge-colors))
+         (line (cond (focus (plist-get colours :ui-accent))
+                     (accent accent)
+                     (t (plist-get colours :ui-panel-border))))
+         (surface (unless (eq variant 'flat)
+                    (or background (plist-get colours :ui-panel-bg)))))
+    (etaf-view
+     (box :class (format "etaf-edge-panel %s%s"
+                         (symbol-name variant) (if focus " focus" ""))
+       :width width :ref ref :margin-top margin-top
+       :border (etaf-ui--style-border line)
+       :background-color surface
+       :padding '((lh 0) (ch 1))
+       (expr (when (or title status)
+               (etaf-view
+                (flex :class "etaf-edge-panel-title" :width 'stretch
+                      :align-items 'center
+                  (text :color (or accent (plist-get colours :ui-panel-fg))
+                        :font-weight 'bold
+                    (expr (or title "")))
+                  (box :flex-basis '(ch 0) :flex-grow 1)
+                  (text :class "etaf-edge-panel-status"
+                        :color (plist-get colours :ui-muted-fg)
+                    (expr (or status "")))))))
+       ;; The body never touches the rule: one blank row above and below is
+       ;; what makes a pane read as a page rather than as a boxed paragraph.
+       (box :width 'stretch :padding '((lh 1) (ch 0))
+         (expr (etaf-current-slot 'default)))))))
 
 (etaf-define-component etaf-edge-tabs
     (&key items active on-change accent (width 'stretch) margin-top ref)

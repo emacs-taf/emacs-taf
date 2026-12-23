@@ -2046,8 +2046,6 @@ active Emacs theme background stays intact."
               :border-bottom (list '(px 1) 'solid border))
         (delq nil
               (list
-               (etaf-node 'etaf-region-badge
-                          (list :region-id 'md-outline :shortcut "w") nil)
                (etaf-node 'box (list :width '(ch 1) :flex-shrink 0) nil)
                (etaf-node 'text (list :font-weight 'bold :color ink) (list "目录"))
                (when (> count 0)
@@ -2079,7 +2077,6 @@ active Emacs theme background stays intact."
                     (append
                      (list :key target-idx
                            :ref row-ref
-                           :number-item t
                            :width 'stretch
                            :item-gap '(ch 1)
                            :box-sizing 'border-box
@@ -2100,8 +2097,7 @@ active Emacs theme background stays intact."
                      (when is-active (list :background-color accent-soft))
                      (when (and hover (not is-active))
                        (list :hover-style (list :background-color hover))))
-                    (list (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
-                          (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)
+                    (list (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)
                                                 :min-width '(px 0) :wrap-mode 'word)
                                      (list (etaf-node 'text nil (list text)))))))))))))
 

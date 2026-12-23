@@ -417,7 +417,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
              (column :height '(lh 12) :overflow 'auto
                (flex :for (m shown) :key (car m)
                      :column-gap '(ch 1) :height '(lh 1)
-                     :role 'listitem :tab-index 0 :number-item t
+                     :role 'listitem :tab-index 0
                      :pointer 'hand
                      :hover-style (list :background-color hover-bg)
                      :on-press (lambda ()
@@ -468,7 +468,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
                            :column-gap '(ch 1)
                            :height '(lh 1)
                            :border-bottom (list '(px 1) 'solid border)
-                           :role 'listitem :tab-index 0 :number-item t
+                           :role 'listitem :tab-index 0
                            :pointer 'hand
                            :hover-style (list :background-color hover-bg)
                            :on-press (lambda ()

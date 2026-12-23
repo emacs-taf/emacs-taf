@@ -1,6 +1,6 @@
 # Events
 
-An interaction reaches an application as an event. Ebox decides which Host owns the position or the key and triggers the keymap entry ETAF lowered for it; the Runtime then runs one application callback inside a reactive event batch. This chapter defines the Host event properties, activation from the pointer and the keyboard, explicit dispatch, the order in which callbacks compose and how ancestor capture hooks work, the queries that describe the event in progress, the derived `active` state, hover feedback, and how disabled Hosts behave in hit testing. [Interaction Overview](interaction-overview.md) describes the path the chapters share; [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) defines the drag and resize callbacks of the built-in Behaviors, which are not Host event properties.
+An interaction reaches an application as an event. Ebox decides which Host owns the position or the key and triggers the keymap entry ETAF lowered for it; the Runtime then runs one application callback inside a reactive event batch. This chapter defines the Host event properties, activation from the pointer and the keyboard, explicit dispatch, the order in which callbacks compose and how ancestor capture hooks work, the queries that describe the event in progress, the derived `active` state, hover feedback, and how disabled Hosts behave in hit testing. [Interaction Overview](interaction-overview.md) describes the path the chapters share; [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) defines the drag and resize callbacks of the built-in Behaviors, which are not Host event properties.
 
 ## Event properties
 
@@ -8,7 +8,7 @@ An interaction reaches an application as an event. Ebox decides which Host owns 
 
 A Host declares one callback per event kind as a property named `:on-KIND`, where KIND uses lowercase words joined by hyphens, for example `press` in `:on-press`. The value must be a function or nil; any other value is rejected when the Host commits with `error→ etaf-renderer-error`. A nil callback declares the property without handling the event, which still counts as a declaration for the merge rules below.
 
-One kind has no Host property: drag gestures reach drag and resize Behaviors as the `:on-start`, `:on-move`, `:on-end`, `:on-cancel`, `:on-resize` and `:on-change` attributes described in [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md). `:on-direction` is a keyboard property and belongs to [Keyboard](keyboard.md); `:on-leave` is an input-session option of the [Text Input](text-input.md) chapter. The properties below are the ETAF Runtime's event callbacks.
+One kind has no Host property: drag gestures reach drag and resize Behaviors as the `:on-start`, `:on-move`, `:on-end`, `:on-cancel`, `:on-resize` and `:on-change` attributes described in [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md). `:on-direction` is a keyboard property and belongs to [Keyboard](keyboard.md); `:on-leave` is an input-session option of the [Text Input](text-input.md) chapter. The properties below are the ETAF Runtime's event callbacks.
 
 #### Property: :on-press
 
@@ -289,7 +289,7 @@ Dispatch KIND for HOST-REF through mounted RUNTIME.
   (etaf-dispatch-event runtime 'save 'press))
 ```
 
-**See also.** `etaf-activate`, `etaf-dispatch`, `etaf-current-runtime`.
+**See also.** `etaf-activate`, `etaf-current-runtime`.
 
 ## Callback order
 

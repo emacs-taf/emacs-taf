@@ -136,11 +136,11 @@ The title color of the active window.
 
 **Semantics.** The title surface reads the active or inactive key from a retained Host property, so a focus change repaints the title's tone without re-rendering the bar.
 
-#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref region-id region-key)
+#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref)
 
 Render a panel whose TITLE sits on the panel's top rule.
 
-**Parameters.** TITLE is an optional string painted on the top rule (default nil); STATUS, when given, is painted at the right end of the same rule; VARIANT defaults to `default`, and `flat` drops the surface while keeping the rule; FOCUS is an optional boolean painting the rule in the accent colour; ACCENT is an optional colour string painting both the rule and the title in one colour (default nil); BACKGROUND is an optional colour string overriding the panel surface when `:variant` is not `flat` (default nil); WIDTH is a Host length defaulting to `stretch`; MARGIN-TOP is an optional Host length giving the top margin above the panel (default nil); REF is an optional Host reference (default nil); REGION-ID and REGION-KEY optionally bind the top rule to a declared `:region`, rendering its reactive region badge and active/flash rule colour.
+**Parameters.** TITLE is an optional string painted on the top rule (default nil); STATUS, when given, is painted at the right end of the same rule; VARIANT defaults to `default`, and `flat` drops the surface while keeping the rule; FOCUS is an optional boolean painting the rule in the accent colour; ACCENT is an optional colour string painting both the rule and the title in one colour (default nil); BACKGROUND is an optional colour string overriding the panel surface when `:variant` is not `flat` (default nil); WIDTH is a Host length defaulting to `stretch`; MARGIN-TOP is an optional Host length giving the top margin above the panel (default nil); REF is an optional Host reference (default nil).
 
 **Returns.** An ETAF Component.
 

@@ -10,7 +10,7 @@
 - 支持为高亮段落挂载伴生批注卡片（`etaf-ext-companion`），内联提供删除按钮。
 - 按页面 `:uri`（或缓冲区名）自动存入 `etaf-ext` 独立 SQLite 空间，重开页面自动按文本锚点还原。
 - 浮窗高亮列表（`etaf-highlight-list`），支持一键滚动定位与删除。
-- 与 `etaf-translate` 双语译文、`etaf-hints` 快捷跳转和 `etaf-devtools` 在同一段落和平共存。
+- 与 `etaf-translate` 双语译文和 `etaf-devtools` 在同一段落和平共存。
 
 ## 快速上手
 

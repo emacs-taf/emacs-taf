@@ -5,8 +5,8 @@
 ;;; Commentary:
 
 ;; Automated real-GUI verification runner exercising the pure `etaf-ext' engine
-;; together with native extension packages (`etaf-translate', `etaf-hints',
-;; `etaf-highlight') and standalone `etaf-devtools' across light/dark themes
+;; together with native extension packages (`etaf-translate', `etaf-highlight')
+;; and standalone `etaf-devtools' across light/dark themes
 ;; and wide/narrow viewports, capturing real macOS screenshots.
 
 ;;; Code:
@@ -18,7 +18,6 @@
 (require 'etaf-ui)
 (require 'etaf-posframe)
 (require 'etaf-ext)
-(require 'etaf-hints)
 (require 'etaf-highlight)
 (require 'etaf-translate)
 (require 'etaf-devtools)
@@ -185,7 +184,7 @@ var b = w.kCGWindowBounds;
           (etaf-node 'text (list :id "lead-para" :class "prose-lead" :color fg)
                      '("A pure extension engine keeps zero bundled plugins while independent packages compose seamlessly over the same ETAF Host tree."))
           (etaf-node 'text (list :id "second-para" :class "prose-body" :color fg)
-                     '("Here etaf-translate, etaf-highlight, etaf-hints, and etaf-devtools run together on one document without coupling to each other."))))
+                     '("Here etaf-translate, etaf-highlight, and etaf-devtools run together on one document without coupling to each other."))))
         (etaf-node
          'flex (list :width 'stretch :gap '((lh 0) (ch 2)) :align-items 'center)
          (list
@@ -236,7 +235,7 @@ var b = w.kCGWindowBounds;
              ((string-search "pure extension engine" text)
               "纯粹的扩展引擎不内置任何业务插件，所有独立扩展包在同一棵 ETAF Host 树上无缝叠加组合。")
              ((string-search "etaf-translate, etaf-highlight" text)
-              "这里 etaf-translate、etaf-highlight、etaf-hints 与 etaf-devtools 四个独立包同时运行且彼此零耦合。")
+              "这里 etaf-translate、etaf-highlight 与 etaf-devtools 三个独立包同时运行且彼此零耦合。")
              (t (concat "【译】" text)))))
          (clicks-ref (etaf-ref nil))
          (theme-ref nil)
@@ -267,7 +266,7 @@ var b = w.kCGWindowBounds;
           (setq art-rt (etaf-runtime-for-buffer art-buf))
           (etaf-ext-gui--settle 0.35)
 
-          ;; Activate independent packages: translate + highlight + hints
+          ;; Activate independent packages: translate + highlight + built-in quick-jump
           (let* ((tree (etaf-runtime-host-tree art-rt))
                  (p1 (etaf-ext-gui--find-text-host tree "pure extension engine"))
                  (p2 (etaf-ext-gui--find-text-host tree "etaf-translate, etaf-highlight")))
@@ -276,7 +275,7 @@ var b = w.kCGWindowBounds;
             (etaf-highlight-apply art-rt p1 2 23 :color 'yellow
                                   :note "独立包架构：零内置插件，按需组合")
             (etaf-highlight-apply art-rt p2 5 66 :color 'green)
-            (let ((codes (etaf-hints-start art-rt)))
+            (let ((codes (etaf-quick-jump art-rt)))
               (etaf-ext-gui--settle 0.35)
               (let* ((ov (etaf-ext-gui--check-overflow art-buf))
                      (shot (etaf-ext-gui--capture "01-coexist-light.png")))
@@ -288,6 +287,7 @@ var b = w.kCGWindowBounds;
                  :screenshot shot :codes-count (length codes) :overflow ov))
 
               ;; Dark mode
+              (etaf-ext-gui--settle 0.1)
               (etaf-ext-gui--set-theme 'dark)
               (let ((shot (etaf-ext-gui--capture "02-coexist-dark.png")))
                 (etaf-ext-gui--record
@@ -295,14 +295,14 @@ var b = w.kCGWindowBounds;
                  (eq (etaf-appearance) 'dark)
                  :screenshot shot))
 
-              ;; Activate 2nd hint ("加入书签")
-              (let ((res (etaf-hints-input (car (nth 1 codes)) art-rt)))
+              ;; Activate 2nd quick-jump target ("加入书签")
+              (let ((res (etaf-quick-jump-input (car (nth 1 codes)) art-rt)))
                 (etaf-ext-gui--settle 0.25)
                 (etaf-ext-gui--record
-                 "hints-activate-button"
+                 "quick-jump-activate-button"
                  (and (eq res :activated)
                       (equal (etaf-value clicks-ref) "已加入书签")
-                      (null (etaf-hints-active-codes art-rt)))
+                      (null (etaf-quick-jump-active-codes art-rt)))
                  :clicked (etaf-value clicks-ref)))
 
               ;; Open standalone etaf-devtools alongside all active extensions!

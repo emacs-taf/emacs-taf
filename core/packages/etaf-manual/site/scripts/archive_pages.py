@@ -43,7 +43,7 @@ CORE_REPO = "emacs-taf/etaf"
 CORE_PACKAGES = {
     "ecss", "ekp", "ebox", "etaf", "etaf-media", "etaf-ui", "etaf-doc", "etaf-posframe", "etaf-ext",
     "etaf-db", "etaf-gamekit", "etaf-install", "etaf-manual", "etaf-devtools",
-    "etaf-translate", "etaf-highlight", "etaf-hints", "etaf-export",
+    "etaf-translate", "etaf-highlight", "etaf-export",
 }
 LIB_PACKAGES = {
     "egfx",
@@ -60,7 +60,7 @@ REPOSITORIES = {"etaf-web": MONOREPO}
 GROUPS = (
     ("Framework", {"etaf-install", "etaf-ui", "etaf-doc", "etaf-media", "etaf", "ebox", "ecss", "ekp", "etaf-db",
                    "etaf-posframe", "etaf-ext", "etaf-gamekit", "etaf-devtools", "etaf-manual"}),
-    ("Extensions", {"etaf-translate", "etaf-highlight", "etaf-hints", "etaf-export"}),
+    ("Extensions", {"etaf-translate", "etaf-highlight", "etaf-export"}),
     ("Applications", {"etaf-md", "etaf-org", "etaf-rss", "etaf-reader", "etaf-algo-lab",
                       "etaf-screensaver", "etaf-desktop", "etaf-ncm",
                       "etaf-weread", "etaf-bili", "etaf-youtube", "etaf-pi", "etaf-telega",

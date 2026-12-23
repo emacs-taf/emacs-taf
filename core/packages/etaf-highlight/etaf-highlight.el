@@ -14,7 +14,7 @@
 ;; span highlights via `etaf-ext-decorate', renders optional `etaf-ext-companion'
 ;; note cards below highlighted paragraphs, persists entries by page URI inside
 ;; isolated SQLite storage, auto-restores highlights on remount or navigation,
-;; and coexists seamlessly with `etaf-translate', `etaf-hints' and `etaf-devtools'.
+;; and coexists seamlessly with `etaf-translate' and `etaf-devtools'.
 ;;
 ;; Public API
 ;;

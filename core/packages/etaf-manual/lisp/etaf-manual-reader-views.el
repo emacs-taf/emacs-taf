@@ -166,8 +166,6 @@ COMPACT keeps only the chapter and section."
                   env
                   (list
                    (etaf-manual-reader--brand env (if compact "手册" "ETAF 手册"))
-                   (etaf-node 'etaf-region-badge
-                              (list :region-id 'manual-article :shortcut "t") nil)
                    (etaf-manual-reader--breadcrumb session env compact)
                    (etaf-node 'box
                               (list :flex-grow 1 :flex-basis '(px 0)
@@ -227,7 +225,6 @@ level-3 section widens the gutter and marks it with a dot."
                       (t (etaf-manual-reader--color env :muted)))))
     (etaf-node 'row
                (list :ref row-ref
-                     :number-item t
                      :width 'stretch
                      :box-sizing 'border-box
                      :padding '((lh 0) (ch 1))
@@ -260,11 +257,7 @@ level-3 section widens the gutter and marks it with a dot."
                                       :color (if (or selected (and chapter-row current))
                                                  (etaf-manual-reader--color env :accent)
                                                (etaf-manual-reader--color env :faint)))
-                                (list (etaf-node 'etaf-number-gutter
-                                                 (list :ref row-ref
-                                                       :fallback gutter-fallback
-                                                       :width (if (eql level 3) 5 3))
-                                                 nil)))
+                                (list (etaf-node 'text nil (list gutter-fallback))))
                      (etaf-node 'box
                                 (list :flex-grow 1 :flex-basis '(px 0)
                                       :min-width '(px 0) :wrap-mode 'word)
@@ -338,9 +331,7 @@ leaves page navigation to that column."
                          (list (etaf-node 'text
                                           (list :font-weight 'bold
                                                 :color (etaf-manual-reader--color env :faint))
-                                          (list "目录"))
-                               (etaf-node 'etaf-region-badge
-                                          (list :region-id 'manual-nav :shortcut "w") nil)))
+                                          (list "目录"))))
               (etaf-manual-reader--sidebar-rows session env))))
 
 (defun etaf-manual-reader--overview (session env)
@@ -366,9 +357,7 @@ sections too, so page navigation stays reachable on a narrow frame."
                          (list (etaf-node 'text
                                           (list :font-weight 'bold
                                                 :color (etaf-manual-reader--color env :faint))
-                                          (list "目录"))
-                               (etaf-node 'etaf-region-badge
-                                          (list :region-id 'manual-nav :shortcut "w") nil)))
+                                          (list "目录"))))
               (etaf-manual-reader--sidebar-rows session env t))))
 
 ;;;; On-this-page column
@@ -419,7 +408,6 @@ carries the accent color, a tinted surface and an accent bar."
          (row-ref (intern (format "etaf-manual-outline-%d" index))))
     (etaf-node 'row
                (list :ref row-ref
-                     :number-item t
                      :width 'stretch
                      :item-gap '(ch 1)
                      :box-sizing 'border-box
@@ -448,8 +436,7 @@ carries the accent color, a tinted surface and an accent bar."
                                                           (etaf-manual-reader--read session :chapter)
                                                           index)
                                  (etaf-manual-reader--after-navigation session)))
-               (list (etaf-node 'etaf-number-gutter (list :ref row-ref :width 2) nil)
-                     (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)
+               (list (etaf-node 'box (list :flex-grow 1 :flex-basis '(px 0)
                                            :min-width '(px 0) :wrap-mode 'word)
                                 (list (etaf-node 'text nil (list title))))))))
 
@@ -482,9 +469,7 @@ carries the accent color, a tinted surface and an accent bar."
                                  (list (etaf-node 'text
                                                   (list :font-weight 'bold
                                                         :color (etaf-manual-reader--color env :faint))
-                                                  (list "本页"))
-                                       (etaf-node 'etaf-region-badge
-                                                  (list :region-id 'manual-outline :shortcut "r") nil)))
+                                                  (list "本页"))))
                       (etaf-manual-reader--spacer))
                 (cl-loop for node in (etaf-manual-reader--nodes session)
                          for index from 0
@@ -627,8 +612,6 @@ latest message on the left, and ETAF's live reactive key-hint bar on the right."
                               (etaf-node
                                'etaf-key-hint-bar
                                (list :items (etaf-manual-reader--footer-items env)
-                                     :show-regions t
-                                     :show-numbers (not compact)
                                      :show-core (not compact))
                                nil)))))))))
 

@@ -307,9 +307,7 @@ Refs for other loaded items are created when a row first asks for them."
                        :controller-id (etaf-data--controller-id controller)
                        :operation-id operation-id
                        :certainty certainty
-                       :external-commit-certainty certainty
                        :result result
-                       :mutation-result result
                        :state (pcase certainty
                                 ('committed 'reconciliation-pending)
                                 ('rolled-back 'rolled-back)
@@ -325,34 +323,22 @@ Refs for other loaded items are created when a row first asks for them."
   (and (proper-list-p raw)
        (zerop (% (length raw) 2))
        (cl-loop for (key _value) on raw by #'cddr always (keywordp key))
-       (or (plist-member raw :certainty)
-           (plist-member raw :external-commit-certainty))))
+       (plist-member raw :certainty)))
 
 (defun etaf-data--normalize-mutation-outcome (raw)
   "Normalize RAW mutation result into a public outcome envelope.
-A keyword plist carrying `:certainty' or `:external-commit-certainty' is
-validated as an explicit outcome envelope; any other return value is
-wrapped as a committed outcome."
+A keyword plist carrying `:certainty' is validated as an explicit outcome
+envelope; any other return value is wrapped as a committed outcome."
   (if (not (etaf-data--certainty-envelope-p raw))
       (list :certainty 'committed
-            :external-commit-certainty 'committed
-            :result raw
-            :mutation-result raw)
-    (let* ((certainty (or (plist-get raw :certainty)
-                          (plist-get raw :external-commit-certainty)))
-           (external (or (plist-get raw :external-commit-certainty) certainty))
+            :result raw)
+    (let* ((certainty (plist-get raw :certainty))
            (has-result (plist-member raw :result))
-           (has-mutation-result (plist-member raw :mutation-result))
            (result (and has-result (plist-get raw :result)))
-           (mutation-result (and has-mutation-result (plist-get raw :mutation-result)))
            (error-data (and (plist-member raw :error) (plist-get raw :error))))
-      (unless (eq certainty external)
-        (error "ETAF Data mutation outcome has conflicting certainty: %S" raw))
       (unless (memq certainty '(committed rolled-back external-unknown))
         (error "ETAF Data mutation outcome has invalid certainty: %S" certainty))
-      (when (and has-result has-mutation-result (not (equal result mutation-result)))
-        (error "ETAF Data mutation outcome has conflicting results: %S" raw))
-      (when (and (eq certainty 'committed) (not (or has-result has-mutation-result)))
+      (when (and (eq certainty 'committed) (not has-result))
         (error "ETAF Data committed outcome lacks a mutation result: %S" raw))
       (when (and (eq certainty 'committed) error-data)
         (error "ETAF Data committed outcome cannot carry :error: %S" raw))
@@ -362,9 +348,7 @@ wrapped as a committed outcome."
                  (not (etaf-data--condition-object-p error-data)))
         (error "ETAF Data rolled-back outcome lacks a condition: %S" raw))
       (list :certainty certainty
-            :external-commit-certainty certainty
-            :result (if has-result result mutation-result)
-            :mutation-result (if has-mutation-result mutation-result result)
+            :result result
             :reconciliation-token (plist-get raw :reconciliation-token)
             :error error-data
             :raw raw))))
@@ -616,8 +600,7 @@ wrapped as a committed outcome."
 
 (defun etaf-data--finalize-outcome (controller operation-id outcome)
   "Attach a Data reconciliation token to OUTCOME."
-  (let* ((result (or (plist-get outcome :mutation-result)
-                     (plist-get outcome :result)))
+  (let* ((result (plist-get outcome :result))
          (token (etaf-data--make-reconciliation-token
                  controller operation-id (plist-get outcome :certainty) result
                  (plist-get outcome :reconciliation-token))))
@@ -632,15 +615,13 @@ wrapped as a committed outcome."
     (setq outcome
           (if condition
               (list :certainty 'external-unknown
-                    :external-commit-certainty 'external-unknown
-                    :result nil :mutation-result nil
+                    :result nil
                     :error condition)
             (let ((normalized (etaf-data--capture-condition
                                (lambda () (etaf-data--normalize-mutation-outcome raw)))))
               (if-let* ((normalization-error (plist-get normalized :condition)))
                   (list :certainty 'external-unknown
-                        :external-commit-certainty 'external-unknown
-                        :result nil :mutation-result nil
+                        :result nil
                         :error normalization-error
                         :raw raw)
                 (plist-get normalized :value)))))
@@ -651,7 +632,7 @@ wrapped as a committed outcome."
     (if (eq (plist-get outcome :certainty) 'committed)
         (let ((request (etaf-data--load-request controller outcome
                                                 (plist-get outcome :reconciliation-token))))
-          (plist-put request :result (plist-get outcome :mutation-result)))
+          (plist-put request :result (plist-get outcome :result)))
       (let ((failure (or (plist-get outcome :error)
                          (list 'etaf-data-error
                                (format "ETAF Data mutation %S was %s"
@@ -694,7 +675,6 @@ wrapped as a committed outcome."
     (etaf-data--publish-loading
      controller request-id
      (list :certainty 'external-unknown
-           :external-commit-certainty 'external-unknown
            :pending-p t
            :operation operation
            :operation-id operation-id))
@@ -708,7 +688,6 @@ wrapped as a committed outcome."
        (etaf--load-abort task)
        (let* ((certainty (if invoked 'external-unknown 'rolled-back))
               (outcome (list :certainty certainty
-                             :external-commit-certainty certainty
                              :pending-p nil
                              :operation operation
                              :operation-id operation-id
@@ -753,7 +732,6 @@ wrapped as a committed outcome."
     (etaf-data--publish-loading
      controller request-id
      (list :certainty 'external-unknown
-           :external-commit-certainty 'external-unknown
            :pending-p t
            :operation 'mutate-many
            :operation-id operation-id))
@@ -784,7 +762,7 @@ wrapped as a committed outcome."
                       (if (etaf-data--certainty-envelope-p raw)
                           (let ((norm (etaf-data--normalize-mutation-outcome raw)))
                             (if (eq (plist-get norm :certainty) 'committed)
-                                (push (plist-get norm :mutation-result) completed)
+                                (push (plist-get norm :result) completed)
                               (etaf-data--signal-condition
                                (or (plist-get norm :error)
                                    (list 'etaf-data-error
@@ -800,16 +778,14 @@ wrapped as a committed outcome."
                                   (list :changes changes)))))
            (outcome (if condition
                         (list :certainty 'external-unknown
-                              :external-commit-certainty 'external-unknown
-                              :result nil :mutation-result nil
+                              :result nil
                               :error condition
                               :results (nreverse completed)
                               :operation 'mutate-many
                               :operation-id operation-id
                               :pending-p nil)
                       (list :certainty 'committed
-                            :external-commit-certainty 'committed
-                            :result result :mutation-result result
+                            :result result
                             :operation 'mutate-many
                             :operation-id operation-id
                             :pending-p nil))))

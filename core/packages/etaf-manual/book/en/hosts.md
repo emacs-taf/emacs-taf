@@ -270,7 +270,7 @@ Destroy Kitty STREAM and release its image data on its terminal.
 
 Semantic properties are ETAF's own Host metadata: identity, accessibility, references, behaviors, pointer feedback, keyboard operation and layout persistence. They do not change a node's visual style; they reach the runtime, the Ebox node, or both, and this chapter defines them all.
 
-A semantic property is validated when its Host commits. A successful commit keeps the previous state; a failing one publishes nothing for that Host, so a Host never carries a half-applied property set. Event properties (`:on-*`) are the third domain; [Events](events.md) defines them, and [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) defines how they compose. `:on-direction` is a keyboard property and is defined in the [Keyboard](keyboard.md) chapter.
+A semantic property is validated when its Host commits. A successful commit keeps the previous state; a failing one publishes nothing for that Host, so a Host never carries a half-applied property set. Event properties (`:on-*`) are the third domain; [Events](events.md) defines them, and [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) defines how they compose. `:on-direction` is a keyboard property and is defined in the [Keyboard](keyboard.md) chapter.
 
 ### Values and conflicts
 
@@ -294,7 +294,7 @@ A conflict between owned semantics is an error rather than a silent override, be
 
 **Errors.** `error→ etaf-component-call-error` when a fallthrough or Behavior value conflicts with an owned semantic property of the root Host; the message names the Component or Behavior, the Host kind and the property.
 
-**See also.** the [Component chapter](components.md) for fallthrough attributes, and [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) for `:use`.
+**See also.** the [Component chapter](components.md) for fallthrough attributes, and [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) for `:use`.
 
 ### Roles and ARIA
 
@@ -461,13 +461,13 @@ Attach one or more Behaviors to a Host.
 
 **Arguments.** A Behavior source: a symbol naming a zero-argument constructor, a Behavior spec created with `etaf-behavior-create`, or a proper list of such sources. nil is accepted and attaches nothing.
 
-**Semantics.** Each source resolves to a Behavior whose attributes are merged into the Host as [Values and conflicts](#values-and-conflicts) describes: event callbacks and `:disabled` compose, style values fill only where the Host is silent, and owned semantic properties conflict rather than override. A disabled Host installs no Behaviors. [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) defines constructors, the optional installer and cleanup.
+**Semantics.** Each source resolves to a Behavior whose attributes are merged into the Host as [Values and conflicts](#values-and-conflicts) describes: event callbacks and `:disabled` compose, style values fill only where the Host is silent, and owned semantic properties conflict rather than override. A disabled Host installs no Behaviors. [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md) defines constructors, the optional installer and cleanup.
 
 **Example.** `(text :use 'etaf-focusable "Open")`
 
 **Errors.** `error→ etaf-renderer-error` when the value is not a Behavior source or a proper list of them; `error→ etaf-behavior-error` for an unknown constructor, a constructor that returns something else, or two Behaviors with the same name on one Host.
 
-**See also.** [Actions, Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md).
+**See also.** [Behaviors and Error Boundaries](actions-behaviors-and-error-boundaries.md).
 
 ### Presentation and pointer feedback
 
@@ -700,21 +700,21 @@ Declare Layer 3 item actions opened when a numbered item is selected in a `:numb
 
 **Example.** `(row :ref 'song-1 :number-item t :item-actions (list (list "Play" #'play-song) (list "Queue" #'queue-song)) ...)`
 
-**See also.** `etaf-item-actions-open`, `etaf-item-actions-close`, `etaf-action-strip`.
+**See also.** `etaf-item-actions-open`, `etaf-item-actions-close`.
 
 #### Property: :key-cue
 
-Attach a static or explicit visual shortcut cue label to a Host for dynamic cue inspection.
+Attach a static or explicit visual shortcut cue label to a Host for cue inspection.
 
 **Arguments.** Nil, a string, or a plist with `:key` (string) and optional `:priority` (symbol).
 
-**Semantics.** Stores static shortcut metadata on the Host for help reflection and explicit shortcut badge components without hardcoding layout-dependent keys.
+**Semantics.** Stores static shortcut metadata on the Host for help reflection without hardcoding layout-dependent keys.
 
 **Errors.** `error→ etaf-renderer-error` when the value is neither nil, a string, nor a valid plist.
 
-**Example.** `(etaf-button :label "Search" :key-cue "/" :on-press #'start-search)`
+**Example.** `(box :ref 'search-btn :key-cue "/" :on-press #'start-search (text "Search"))`
 
-**See also.** `etaf-key-cue`, `etaf-help-data`.
+**See also.** `etaf-help-data`.
 
 ## Selector subjects
 
@@ -877,42 +877,6 @@ The cost of a Host update is therefore proportional to that Host's own propertie
 ### Sticky Hosts
 
 The sticky mechanism is owned by the Runtime, not by the layout. When a Host with `:sticky` `top` commits, the Runtime records it and prepares a single-row mirror string with primary mouse clicks forwarded to each cell's buffer position. The buffer's `header-line-format` uses a zero-allocation integer check against the window's start so the mirror appears only after the Host's rows have scrolled completely off screen and hides automatically once any part of the Host returns into view, without calling `set-window-start`. Because the header line belongs to the window, each window showing the buffer decides independently whether to show the mirror, though all windows share the buffer's rendered width. The mirror and its line span refresh on commits, retained Host updates and refits, and are removed completely when the Host clears `:sticky` or the Runtime unmounts.
-
-#### Function: etaf-projection (runtime entries &optional source)
-
-Return the projection of RUNTIME described by ENTRIES.
-
-**Parameters.** ENTRIES is an alist of (REF . (SOURCE-START . SOURCE-END)), one per Host whose painted cells stand for a source range. Optional SOURCE is a source document string; when supplied, a Host whose text leaves do not declare explicit `:source` ranges aligns each painted leaf by locating its text inside SOURCE within the entry's range before falling back to proportional cell splitting.
-
-**Returns.** A vector of runs (DISPLAY-BEG DISPLAY-END SOURCE-BEG SOURCE-END) ordered by display position.
-
-**Semantics.** It connects "where it is painted" with "which part of the source it comes from": an entry that paints nothing, and a source range of zero length, are skipped, and a Host whose text wraps contributes one run per painted line. The projection is plain data, so click mapping and caret placement both read it instead of walking the Host tree again.
-
-**See also.** `etaf-projection-position`, `etaf-projection-source-offset`, [Text input](text-input.md).
-
-#### Function: etaf-projection-source-offset (projection position)
-
-Return the source offset that painted POSITION stands for.
-
-**Parameters.** PROJECTION is what `etaf-projection` returned; POSITION is a buffer position.
-
-**Returns.** A source offset.
-
-**Semantics.** A position just after a run is the end of that run's source, which is where a caret sits when it is on the line's break. Any other position outside a run reports the nearest run's edge, and a position before the first run names the start of the source, so every position has an answer.
-
-**See also.** `etaf-projection`, `etaf-projection-position`.
-
-#### Function: etaf-projection-position (projection offset)
-
-Return the painted position where source OFFSET lives, or nil.
-
-**Parameters.** PROJECTION is what `etaf-projection` returned; OFFSET is a source offset.
-
-**Returns.** A buffer position, or nil.
-
-**Semantics.** An offset inside a run maps to its cell; an offset the paint skipped — such as a marker the render folded away — maps to the start of the next run, so placing a caret on folded content does not lose its place.
-
-**See also.** `etaf-projection`, `etaf-projection-source-offset`.
 
 ## Errors and recovery
 

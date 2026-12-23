@@ -12,7 +12,7 @@ ecss → ebox → etaf → etaf-ui → applications
 
 - **ECSS** 负责 selector 匹配、cascade 与规范化样式值。
 - **Ebox** 负责保留节点、计算后样式、布局、焦点、原生输入会话、行合成以及直接修改 Emacs buffer。
-- **ETAF** 负责 View 与 Component 语法、响应式绑定、Runtime 生命周期、Context、Theme、Behavior、Action、Data、Resource 和公共 Host 查询。
+- **ETAF** 负责 View 与 Component 语法、响应式绑定、Runtime 生命周期、Context、Theme、Behavior、Data 和公共 Host 查询。
 - **etaf-ui** 负责可复用 ETAF Component，只依赖 ETAF 公共 API。
 - **应用** 组合 Component 并持有业务状态。应用不直接调用 Ebox；缺少的底层能力先通过 ETAF 暴露。
 
@@ -101,10 +101,6 @@ Ebox 提供：
 
 text Host 只包含一个文本 payload。ETAF 校验 payload 并保存语义 Host props；Ebox 负责 display string、image display property、几何和交互事实。Grid 与 flex Host 映射为 Ebox layout node；ETAF 不复制布局算法。
 
-有些应用绘制的文档存在别处，就地编辑需要从画布格子回到源文本。`etaf-projection` 以查询回应这个需求：给出 Runtime 与每个 Host 的 `(REF . (SOURCE-START . SOURCE-END))`，它从当前绘制返回若干 run `(DISPLAY-BEG DISPLAY-END SOURCE-BEG SOURCE-END)`。它是查询而非渲染模式，没有源区间的渲染不付出成本，答案也不会描述更早的一帧。
-
-一个 run 里一格画布对应一个源字符。区间若还带着块尾换行，或带着标题中被折叠掉的前缀，范围就摊到不代表任何字符的格子上，此后每个光标位置都偏一个字符。因此条目测量 Host 的 text 叶子，不测量外层 box，因为 box bounds 还包含 padding、border 与行尾换行。run 区间是半开的：源偏移正好落在某个 run 的末端时，它是该 run 在本行的末尾位置；两段之间的画布位置则指向下一段的开头，这样在空行上编辑不会回退到上一块。
-
 ### GPU 绘制目标后端
 
 `etaf-gpu` 是可选的独占式 Ebox `:paint-target` 后端（`:mode 'exclusive`），把排版完成的 Ebox 节点桥接到软加载的公开 `egfx` 场景接口。它保持对 `egfx` 的零 `Package-Requires` 硬依赖：挂载时按需通过 `(require 'egfx nil t)` 发现 `egfx`，且仅调用公开接口（`egfx-available-p`、`egfx-canvas`、`egfx-configure`、`egfx-close`、`egfx-measure-text`、`egfx-scene-apply`、`egfx-scene-stats`、`egfx-set-cursor`）。
@@ -129,11 +125,11 @@ Ebox 负责原生定位、point 保持、焦点顺序、drag 跟踪、纯指针�
 
 局部键盘边界（`:focus-scope 'local`）从同一焦点祖先链派生，不维护另一份应用模式状态；仅 `:focus-scope 'modal` 透传给 Ebox 做焦点锁定。局部边界同时限制关闭、方向处理器、区域邻接、帮助和命令面板控件；Tab、方向别名与首末键把该子树根交给 Ebox 导航，不复制排序或焦点算法。未绑定的打印键和无人处理的 Escape 通过共享的 O(1) 父级隔离 keymap 在边界处停止。原生编辑保留自己的绑定，指针及显式焦点／区域跳转仍可离开局部边界；可见模态范围仍限制来自其外部的入口。
 
-区域导航是在作用域按键之上加的一层。`etaf-regions` 在挂载与提交阶段校验全 Runtime 唯一 `:id` 与各作用域边界内唯一提示 `:key`，推导已提交 `:region` 声明（稳定 id、名称、提示键、`:direct`、`:number-mode`、`:auto-edit`、默认入口和声明的邻接关系）的 Host 祖先，记住每个区域最后被接受的焦点位置（对于不含 Tab 停靠点的 `:tab-index -1` 列表区域回退到视口内第一个可见 `:number-item`），并在没有声明邻接关系时用已提交几何解算方向邻接。`etaf-region-select`（`etaf-key-region-select`，默认 `M-g`）读取选择，`etaf-region-focus` 为应用键执行同样的跳转，声明 `:direct t` 的区域把单字母提示直接升格为导航态单键入口（拒绝数字键以把 `1`–`9` 留给复用）；焦点仍由 Ebox 拥有。在同一份编译键表上，`etaf-keys` 提供视口相对 `1`–`9` 数字复用（基于可见 `:number-item` 并在 Ebox 滚动 flush 后自动重绑）、第三层条目动作条（`:item-actions`、`etaf-item-actions-*`，独占 `1`–`9` 并让 Escape 最高优先收起）及按需订阅的响应式动态提示流（`etaf-key-cues-snapshot`、`etaf-key-cues-ref`、`etaf-key-cues-flash`，无订阅者的静态视图零定时器开销）。
+窗格导航是在作用域按键之上加的一层。`etaf-pane` 按文档顺序收集已提交的 `:pane`（及兼容期的 `:region`）声明，记住每个窗格最后一次焦点位置，焦点停留在窗格内时激活其 `:keymap`，并通过 `etaf-pane-next` / `etaf-pane-previous` 轮转顶层可见窗格或由 `etaf-pane-focus` 直跳；焦点仍由 Ebox 拥有。
 
-## 8. Data、Resource 与 reconciliation
+## 8. Data 与 reconciliation
 
-Data 是 ETAF 核心能力。Data Source 提供 `:load`、可选 `:mutate` 和可选 `:dispose`。Data 与 Resource 共用异步 start、completion、cancellation、timeout 与 late-result protection。
+Data 是 ETAF 核心能力。Data Source 提供 `:load`、可选 `:mutate`、可选 `:mutate-batch` 和可选 `:dispose`，并通过 `etaf-async` 实现异步 start、completion、cancellation、timeout 与 late-result protection。
 
 Data Controller 拥有 query、pagination、item collection、selection、status、error 和 mutation outcome。Reconciliation 状态包括：
 
@@ -170,7 +166,7 @@ Runtime 与应用有意分层：Runtime 以 buffer 为单位、由 buffer 展示
 3. **绑定所有权。** 每个细粒度绑定只拥有一个 Host node 属性集、一个文本 payload 或一个动态子区域。它可以读取多个响应式 source，但只能 patch 自己的目标。
 4. **Keyed identity。** 稳定 key 保留 segment、Component Scope、Host ref 与 Ebox node。key 缺失或变化时释放旧 owner。
 5. **Scope 所有权。** Effects 与 cleanups 属于其 Scope。释放时先停止响应式工作，再释放外部资源。
-6. **渲染无副作用。** 渲染和绑定求值不能写应用状态。写入属于事件、Action、watch、Effect、Data/Resource completion 或显式 batch。
+6. **渲染无副作用。** 渲染和绑定求值不能写应用状态。写入属于事件、watch、Effect、Data completion 或显式 batch。
 7. **Ebox 权威。** 布局、焦点、原生输入和 buffer 文本从 Ebox 查询。ETAF 暴露公共适配器，但不维护这些事实的平行副本。
 8. **公共边界。** 应用与目录 Component 只使用 ETAF 公共 API。`ebox-` 前缀调用保留在 ETAF 或 Ebox 拥有的包内。
 9. **独占 GPU 边界与平滑降级。** 独占 `etaf-gpu` 挂载跳过 buffer 文本写入（`buffer-size == 0`），在 Ebox 布局阶段按当前 Emacs 字体栈经平台原生文字引擎测量宽度，在根节点切换时保留活跃 GPU 表面并执行原地场景对账，通过软加载公开 `egfx` API 输出增量子树 delta 与 O(1) Transform Group 滚动并保持零 `Package-Requires` 硬依赖；当 `egfx` 或图形 frame 不可用时，平滑降级为标准 buffer 文本渲染器。
@@ -179,6 +175,6 @@ Runtime 与应用有意分层：Runtime 以 buffer 为单位、由 buffer 展示
 
 保留式设计在结构创建时记录依赖。状态写入沿依赖边到达拥有受影响节点的绑定，然后 Ebox 只更新受损布局与 buffer 行。这让普通文本、样式和几何变化不再重新计算整棵树，同时保留声明式 View 语法。
 
-让 Ebox 成为唯一布局与 buffer 引擎，可以避免重复几何、焦点和输入状态。让 Component 成为唯一可复用 ETAF UI 单元，可以避免平行的 widget/control 模型。让 Data 与 Resource 位于同一个响应式 batch 边界之上，可以让异步 completion、事件回调和本地状态写入都通过同一条可见 commit 路径发布。
+让 Ebox 成为唯一布局与 buffer 引擎，可以避免重复几何、焦点和输入状态。让 Component 成为唯一可复用 ETAF UI 单元，可以避免平行的 widget/control 模型。让 Data 位于同一个响应式 batch 边界之上，可以让异步 completion、事件回调和本地状态写入都通过同一条可见 commit 路径发布。
 
-需要新能力时，扩展已经拥有相关事实的最小 owner：布局与原生输入属于 Ebox，公共 Host 生命周期属于 ETAF Runtime，依赖属于 reactive Scopes，请求属于 Data/Resource，可复用组合属于 Component。
+需要新能力时，扩展已经拥有相关事实的最小 owner：布局与原生输入属于 Ebox，公共 Host 生命周期属于 ETAF Runtime，依赖属于 reactive Scopes，请求属于 Data，可复用组合属于 Component。

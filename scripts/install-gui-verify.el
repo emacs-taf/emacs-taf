@@ -52,9 +52,6 @@
 (declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
 (declare-function etaf-ext-mode "etaf-ext" (&optional arg))
 (declare-function etaf-ext-list "etaf-ext" ())
-(declare-function etaf-hints-start "etaf-hints" (&optional runtime))
-(declare-function etaf-hints-active-codes "etaf-hints" (&optional runtime))
-(declare-function etaf-hints-cancel "etaf-hints" (&optional runtime))
 (declare-function etaf-highlight-entries "etaf-highlight" (&optional runtime))
 (declare-function etaf-highlight-list "etaf-highlight" (&optional runtime))
 (declare-function etaf-translate-panel "etaf-translate" (&optional runtime))
@@ -82,7 +79,6 @@
     (etaf-ui            etaf-ui-gallery-open)
     (etaf-posframe      etaf-posframe-show etaf-posframe-hide etaf-posframe-app)
     (etaf-ext           etaf-ext-mode etaf-ext-manage etaf-ext-dispatch)
-    (etaf-hints         etaf-hints-start etaf-hints-cancel)
     (etaf-highlight     etaf-highlight-add etaf-highlight-list)
     (etaf-translate     etaf-translate-toggle etaf-translate-panel)
     (etaf-export        etaf-export etaf-export-svg etaf-export-pdf)
@@ -1027,11 +1023,11 @@ Returns a JSON object describing status, checks, provenance and diagnostics."
           ('etaf-ext
            (require 'etaf-ext)
            (funcall 'etaf-ext-mode 1)
-           (dolist (ext '(etaf-hints etaf-highlight etaf-translate etaf-export))
+           (dolist (ext '(etaf-highlight etaf-translate etaf-export))
              (when (package-installed-p ext)
                (require ext)))
            (let ((registered (funcall 'etaf-ext-list)))
-             (dolist (ext '(etaf-hints etaf-highlight etaf-translate etaf-export))
+             (dolist (ext '(etaf-highlight etaf-translate etaf-export))
                (when (and (package-installed-p ext) (not (memq ext registered)))
                  (error "Installed extension %s did not register in etaf-ext-list" ext)))
              (push (format "registered extensions=%S" registered) notes))
@@ -1041,29 +1037,6 @@ Returns a JSON object describing status, checks, provenance and diagnostics."
            (etaf-verify--settle
             (lambda () (and (buffer-live-p target-buf) (> (buffer-size target-buf) 80)))
             3.0))
-
-          ('etaf-hints
-           (require 'etaf-ext)
-           (funcall 'etaf-ext-mode 1)
-           (require 'etaf-hints)
-           (unless (memq 'etaf-hints (funcall 'etaf-ext-list))
-             (error "etaf-hints not registered in etaf-ext"))
-           (setq target-buf (etaf-verify--open-extension-host-page))
-           (etaf-verify--settle
-            (lambda () (and (buffer-live-p target-buf) (> (buffer-size target-buf) 20)))
-            4.0)
-           (with-current-buffer target-buf
-             (funcall 'etaf-hints-start)
-             (redisplay t)
-             (sit-for 0.25)
-             (let ((codes (funcall 'etaf-hints-active-codes)))
-               (push (format "hints activated (codes=%d)" (length codes)) notes))
-             (setq etaf-verify--active-cleanup
-                   (let ((b target-buf))
-                     (lambda ()
-                       (when (buffer-live-p b)
-                         (with-current-buffer b
-                           (ignore-errors (funcall 'etaf-hints-cancel)))))))))
 
           ('etaf-highlight
            (require 'etaf-ext)

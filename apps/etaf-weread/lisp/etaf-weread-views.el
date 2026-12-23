@@ -90,7 +90,7 @@ the click target, but only the text row is painted, so a selected entry reads
 as one highlighted line."
   :view
   (flex :width 'stretch :height '(lh 2) :flex-direction 'column
-        :ref item-ref :number-item (and item-ref t)
+        :ref item-ref
         :role 'button :tab-index 0
         :pointer (etaf-weread--item-pointer)
         :help-echo (or label "书架")
@@ -104,7 +104,6 @@ as one highlighted line."
           :font-weight (if active 'bold 'normal)
           :border-left (and active
                             (etaf-weread--view-border 'left (etaf-weread-color :accent)))
-      (etaf-number-gutter :if item-ref :ref item-ref :width 1)
       ;; Icons are measured against the row, so a bold variant would only
       ;; shift their metrics; the active color already carries the state.
       (etaf-ui-icon :name (or icon 'list) :set 'svg :size 1.0 :min-width 3
@@ -124,7 +123,7 @@ called with INDEX when the row is clicked."
   (let ((row-ref (intern (format "weread-row-%s" index))))
     (etaf-view
      (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
-           :ref row-ref :number-item t
+           :ref row-ref
            :item-actions (when on-action
                            (list (list "详情" (lambda () (funcall on-action index row 'detail)))
                                  (list "划线笔记" (lambda () (funcall on-action index row 'notes)))
@@ -143,7 +142,7 @@ called with INDEX when the row is clicked."
            :on-press (lambda () (funcall press index))
        (box :height '(lh 1) :justify-self 'end
             :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
-         (etaf-number-gutter :ref row-ref :fallback (format "%2s" index) :width 2))
+         (text (expr (format "%2s" index))))
        (box :height '(lh 1) :overflow 'hidden
          (text (expr (or (plist-get row :title) ""))))
        (box :if (not compact) :height '(lh 1) :overflow 'hidden :font-weight 'normal
@@ -171,7 +170,7 @@ index scan reads like a page of excerpts."
   (let ((row-ref (intern (format "weread-hi-%s" index))))
     (etaf-view
      (grid :width 'stretch :height '(lh 1) :role 'button :tab-index 0
-           :ref row-ref :number-item t
+           :ref row-ref
            :grid-template-columns etaf-weread--hi-columns
            :gap '((lh 0) (ch 1)) :align-items 'center :padding '((lh 0) (ch 1))
            :background-color (and selected (etaf-weread-color :panel2))
@@ -189,7 +188,7 @@ index scan reads like a page of excerpts."
            :on-press (lambda () (funcall press index))
        (box :height '(lh 1) :justify-self 'end
             :color (if selected (etaf-weread-color :accent) (etaf-weread-color :dim))
-         (etaf-number-gutter :ref row-ref :fallback (format "%2s" index) :width 2))
+         (text (expr (format "%2s" index))))
        (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
 
          (text (expr (etaf-weread--clip (plist-get row :title) 12))))
@@ -235,7 +234,6 @@ does not jump while a load is pending."
          :color (etaf-weread-color :dim)
       (text (expr (or empty-note "这里还没有内容"))))
     (box :flex-grow 1 :flex-basis 'auto :min-height '(lh 0))
-    (etaf-action-strip)
     (flex :if (> total 0) :width 'stretch :height '(lh 1)
           :align-items 'center :padding '((lh 0) (ch 1))
           :border-top (etaf-weread--view-border 'top (etaf-weread-color :line))
@@ -268,7 +266,6 @@ sections instead of repeating the name."
         :border-right (etaf-weread--view-border 'right (etaf-weread-color :line))
     (flex :width 'stretch :height '(lh 2) :gap '((lh 0) (ch 1))
           :align-items 'center :padding '((lh 0) (ch 1))
-      (etaf-region-badge :region-id 'weread-sidebar :shortcut "w")
       (text :font-weight 'bold :color (etaf-weread-color :accent) "读")
       (column :if (not compact) :flex-grow 1 :flex-basis 'auto :min-width '(ch 0)
               :item-gap '(lh 0)
@@ -339,7 +336,6 @@ needs.  MODE `stats' hides the search field, which has no meaning there."
           :gap '((lh 0) (ch 1)) :align-items 'center
       (column :flex-grow 1 :flex-basis 'auto :min-width '(ch 0) :item-gap '(lh 0)
         (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
-          (etaf-region-badge :region-id 'weread-list :shortcut "t")
           (text :font-weight 'bold (expr (or title ""))))
         (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
 
@@ -427,7 +423,6 @@ actions the card offers."
                         "书"))))
         (column :flex-grow 1 :flex-basis 'auto :min-width '(ch 0) :item-gap '(lh 0)
           (flex :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
-            (etaf-region-badge :region-id 'weread-detail :shortcut "r")
             (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                  :height '(lh 1) :overflow 'hidden :font-weight 'bold
               (text (expr (or (plist-get detail :title) "")))))
@@ -463,11 +458,11 @@ actions the card offers."
                      " · "))))
       (flex :width 'stretch :height '(lh 3) :gap '((lh 0) (ch 1))
             :align-items 'center
-        (etaf-button :ref 'weread-detail-open :number-item t
+        (etaf-button :ref 'weread-detail-open
                      :label "继续阅读" :variant 'primary :pointer 'hand
                      :help-echo "在浏览器里打开这本书"
                      :on-press on-open)
-        (etaf-button :ref 'weread-detail-export :number-item t
+        (etaf-button :ref 'weread-detail-export
                      :label "导出笔记" :variant 'secondary :pointer 'hand
                      :help-echo "把划线和想法导出成 Markdown"
                      :on-press on-export))
@@ -527,7 +522,6 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
             :width 'stretch :item-gap '(lh 0)
       (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 1))
             :align-items 'center
-        (etaf-region-badge :region-id 'weread-notes :shortcut "r")
         (box :flex-grow 1 :flex-basis 'auto :min-width '(ch 0) :height '(lh 1)
              :overflow 'hidden :font-weight 'bold
           (text (expr (or (plist-get notes :title) ""))))
@@ -544,7 +538,7 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
                      :active pane
                      :on-change (lambda (key) (funcall on-pane key))))
         (box :flex-grow 1 :flex-basis 'auto :min-width '(ch 0))
-        (etaf-button :ref 'weread-notes-open :number-item t
+        (etaf-button :ref 'weread-notes-open
                      :label "继续阅读" :variant 'ghost :pointer 'hand
                      :help-echo "在浏览器里打开这本书" :on-press on-open))
       (column :width 'stretch :item-gap '(lh 0)
@@ -656,8 +650,6 @@ shortens itself instead of clipping the binding summary."
       (etaf-key-hint-bar
        :items (if (listp hint) hint
                 '(("g" . "刷新") ("v" . "笔记") ("o" . "浏览器") ("E" . "导出")))
-       :show-regions t
-       :show-numbers t
        :show-core t))
     (box :if compact :width 'stretch :height '(lh 1) :overflow 'hidden
          :color (etaf-weread-color (if error :danger :dim))

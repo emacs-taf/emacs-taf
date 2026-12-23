@@ -104,5 +104,42 @@
     (setf (etaf-value cursor) 'a)
     (should (equal (gethash 'a runs) '(nil t)))))
 
+(ert-deftest etaf-reactive-nested-computed-refresh-deduplicates-deps ()
+  "Reading a ref before and after a dirty computed keeps deps deduplicated."
+  (let ((scope (etaf-effect-scope :detached t))
+        (a (etaf-ref 1))
+        (b (etaf-ref 10))
+        (runs 0)
+        seen)
+    (unwind-protect
+        (etaf-scope-run
+         scope
+         (lambda ()
+           (let ((c (etaf-computed (lambda () (+ (etaf-value a) (etaf-value b))))))
+             (etaf-watch-effect
+              (lambda ()
+                (cl-incf runs)
+                ;; Read `a', trigger dirty `c' refresh (which also reads `a'),
+                ;; then read `a' again inside the same outer observer.
+                (let ((x (etaf-value a))
+                      (y (etaf-value c))
+                      (z (etaf-value a)))
+                  (push (list x y z) seen))))
+             (should (= runs 1))
+             (should (equal (car seen) '(1 11 1)))
+             (etaf-batch
+               (setf (etaf-value a) 2)
+               (setf (etaf-value b) 20))
+             (should (= runs 2))
+             (should (equal (car seen) '(2 22 2)))
+             (setf (etaf-value a) 3)
+             (should (= runs 3))
+             (should (equal (car seen) '(3 23 3))))))
+      (etaf-scope-stop scope))
+    ;; After scope stop, mutating `a' or `b' must not re-run the stopped effect.
+    (setf (etaf-value a) 4)
+    (setf (etaf-value b) 30)
+    (should (= runs 3))))
+
 (provide 'etaf-scope-tests)
 ;;; etaf-scope-tests.el ends here

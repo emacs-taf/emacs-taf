@@ -235,14 +235,13 @@
            :role 'button :tab-index 0 :pointer (unless active 'hand)
            :help-echo help
            :ref nav-ref
-           :number-item (list :label (or title ""))
            :on-press (unless active on-press)
        (box :width '(ch 1) :flex-shrink 0 :color (etaf-agenda-color :accent)
          (text (expr (if active "▎" ""))))
        (box :width '(ch 2) :flex-shrink 0
             :color (or icon-color (if active (etaf-agenda-color :accent)
                                     (etaf-agenda-color :muted)))
-         (etaf-number-gutter :ref nav-ref :fallback icon :width 2))
+         (text (expr (or icon ""))))
        (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
             :height '(lh 1) :wrap-mode 'none :overflow 'hidden
             :font-weight (if active 'bold 'normal)
@@ -281,11 +280,9 @@
              :padding '((lh 1) (ch 1) (lh 1) (ch 1))
              :pane (list :id 'sidebar :label (etaf-agenda-tr "Sidebar"))
              :focus-group 'vertical
-       ;; Row 1: inline [w] badge aligned on exact same baseline as [t] and [r]
        (flex :flex-direction 'row :align-items 'center
              :width 'stretch :height '(lh 1) :flex-shrink 0
              :padding '((lh 0) (ch 1)) :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'sidebar :shortcut "w")
          (box :font-weight 'bold :color (etaf-agenda-color :dim)
            (text (expr (etaf-agenda-tr "Overview")))))
        (box :height '(lh 1))
@@ -432,7 +429,6 @@
            :background-color (when sel (etaf-agenda-color :select))
            :role 'button :tab-index 0 :pointer (unless editing 'hand)
            :ref (intern (concat "agenda-row-" rid))
-           :number-item (list :label (or (plist-get row :title) ""))
            :on-press (lambda ()
                        (if sel
                            (when on-open (funcall on-open rid))
@@ -491,7 +487,6 @@
      (column :width 'stretch :item-gap '(lh 0) :padding '((lh 1) (ch 2) (lh 1) (ch 2))
        (flex :flex-direction 'row :align-items 'center :width 'stretch :height '(lh 1)
              :gap '((lh 0) (ch 1))
-         (etaf-region-badge :region-id 'rail :shortcut "r")
          (box :flex-shrink 0 :font-weight 'bold :color (etaf-agenda-color :ink)
            (text (expr (format "%s %s" (plist-get plan :day-label)
                                (plist-get plan :weekday-label)))))
@@ -594,7 +589,6 @@
            :role (when on-press 'button) :tab-index (when on-press 0)
            :pointer (when on-press 'hand)
            :ref ref
-           :number-item (when on-press (list :label (or label "")))
            :on-press on-press
        (box :width (list 'ch lbl-w) :flex-shrink 0 :overflow 'hidden :wrap-mode 'none
             :color (etaf-agenda-color :muted)
@@ -673,7 +667,6 @@
                    :padding '((lh 1) (ch 2) (lh 1) (ch 2))
              (flex :flex-direction 'row :align-items 'center :width 'stretch :height '(lh 1)
                    :gap '((lh 0) (ch 1))
-               (etaf-region-badge :region-id 'rail :shortcut "r")
                (box :flex-shrink 0 :color (etaf-agenda-color :ink) :font-weight 'bold
                  (text (expr (etaf-agenda-tr "Habit Details"))))
                (box :flex-grow 1 :flex-basis '(px 0) "")
@@ -892,7 +885,6 @@
                :padding '((lh 1) (ch 1) (lh 1) (ch 1))
          (flex :flex-direction 'row :align-items 'center :width 'stretch :height '(lh 1)
                :gap '((lh 0) (ch 1))
-           (etaf-region-badge :region-id 'rail :shortcut "r")
            (box :flex-shrink 0 :color (etaf-agenda-color :ink) :font-weight 'bold
              (text (expr (etaf-agenda-tr "Item Details"))))
            (box :flex-grow 1 :flex-basis '(px 0) "")

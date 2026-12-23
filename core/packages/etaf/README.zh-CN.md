@@ -78,13 +78,13 @@ Component 通过声明的 props 接收业务输入，通过 slot 接收内容。
 (etaf-mount "*etaf-counter*" (etaf-view (demo-counter)))
 ```
 
-把 `etaf-value` 放在需要更新的属性或 `expr` 内，保留局部更新边界。事件回调直接捕获命名句柄和该次渲染的词法 props。可复用应用代码放进启用 lexical-binding 的 `.el` 文件。程序化构造 View 时也可使用 `etaf-node`。Context、Data、Behavior 和命名 Action 按需学习，简单回调不需要注册 Action。
+把 `etaf-value` 放在需要更新的属性或 `expr` 内，保留局部更新边界。事件回调直接捕获命名句柄和该次渲染的词法 props。可复用应用代码放进启用 lexical-binding 的 `.el` 文件。程序化构造 View 时也可使用 `etaf-node`。Context、Data 和 Behavior 按需使用。
 
 加载 `(require 'etaf-ui)` 后，使用 `etaf-button` 等准确目录名称。Core 不加载 `.etaf` 文件；Playground 将它们作为 inert 结构，由其显式的 companion 注册入口管理可执行 Elisp。
 
 ## 性能记录面板
 
-ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器。它消费 Runtime 公共 observer 报告，不使用 advice 或私有跨包探针。Event、Action、mount、flush 和 unmount 等 Runtime operation 会自动记录；同一 operation 内的 Ebox layout 与 buffer 发布、Data、Resource 和 SQLite 等 provider 阶段按 sequence 关联到同一条记录。
+ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器。它消费 Runtime 公共 observer 报告，不使用 advice 或私有跨包探针。Event、mount、flush 和 unmount 等 Runtime operation 会自动记录；同一 operation 内的 Ebox layout 与 buffer 发布、Data 和 SQLite 等 provider 阶段按 sequence 关联到同一条记录。
 
 ```elisp
 (require 'etaf)
@@ -102,7 +102,7 @@ ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器
 
 ## 可执行示例
 
-[`examples/`](examples/) 目录包含六个只依赖 core 的可执行应用：保留式状态与 Action、Data Controller 所有权、Resource 错误/清理 lifecycle、时间驱动的动画、受控保留布局缩放，与纯 ETAF GPU 渲染。`make check` 会编译它们。
+[`examples/`](examples/) 目录包含五个只依赖 core 的可执行应用：保留式状态、Data Controller 所有权、时间驱动的动画、受控保留布局缩放，与纯 ETAF GPU 渲染。`make check` 会编译它们。
 
 ```elisp
 (add-to-list 'load-path "/path/to/etaf/packages/etaf/examples")
@@ -150,7 +150,7 @@ ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器
 make check EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs
 ```
 
-核心门禁会编译实现、运行 core/Data/Resource 测试，并检查文档和 API 边界。还应在同级 `etaf-ui` 与 `etaf-db` 包目录分别运行 `make check`；它们都不会被 core facade 自动加载。
+核心门禁会编译实现、运行 core 与 Data 测试，并检查文档和 API 边界。还应在同级 `etaf-ui` 与 `etaf-db` 包目录分别运行 `make check`；它们都不会被 core facade 自动加载。
 
 
 

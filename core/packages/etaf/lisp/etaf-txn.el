@@ -67,8 +67,8 @@ their KIDS."
 
 (etaf--defstruct (etaf--host (:constructor etaf--host-make) (:copier nil))
   "Mounted state of one Host segment."
-  id ref gref reg props eprops rprops theme behaviors keymap relays payload text
-  presentation key-rel txn)
+  id ref gref reg props eprops rprops theme behaviors keymap legacy-keymap
+  relays payload text presentation key-rel txn)
 
 (etaf--defstruct (etaf--pres (:constructor etaf--pres-make) (:copier nil))
   "One keyed presentation entry owned by KEY on a Host segment.
