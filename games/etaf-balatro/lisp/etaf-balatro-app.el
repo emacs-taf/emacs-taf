@@ -18,6 +18,8 @@
 (require 'etaf-balatro-theme)
 (require 'etaf-balatro-engine)
 (require 'etaf-balatro-model)
+(require 'etaf-balatro-actions)
+(require 'etaf-balatro-views-common)
 (require 'etaf-balatro-views)
 
 (defconst etaf-balatro--buffer-name "*ETAF Balatro*"

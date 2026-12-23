@@ -13,8 +13,6 @@
 (require 'subr-x)
 (require 'etaf-doc)
 
-(declare-function etaf-md-env-node "etaf-md-env" (env))
-
 (defconst etaf-md-contract 1
   "Version of the document-side attribute table this build accepts.")
 
@@ -192,24 +190,24 @@ Its files load after the shipped definitions, in file-name order."
           (setq result (list (cadr rule))))))
     result))
 
-(defun etaf-md--parent-declaration (parent node key)
-  "Return KEY's declaration for NODE among PARENT's accepted children."
+(defun etaf-md--parent-declaration (parent-node node key)
+  "Return KEY's declaration for NODE among PARENT-NODE's accepted children."
   (let* ((definition (etaf-md-node-definition
-                      (etaf-md-node-type (etaf-md-env-node parent))))
+                      (etaf-md-node-type parent-node)))
          (accepts (plist-get definition :accepts))
          (entry (and accepts (assq (etaf-md-node-type node) accepts)))
          (decls (and (consp (cdr-safe entry))
                      (etaf-md--declarations (plist-get (cdr entry) :attrs)))))
     (and decls (etaf-md--declaration decls key))))
 
-(defun etaf-md--value (node key &optional parent)
+(defun etaf-md--value (node key &optional parent-node)
   "Return KEY's final value on NODE."
   (let* ((type (etaf-md-node-type node))
          (definition (etaf-md-node-definition type))
          (derived (etaf-md--declaration (plist-get definition :derived) key))
          (child-decl
-          (when (and parent (not (eq node (etaf-md-env-node parent))))
-            (etaf-md--parent-declaration parent node key)))
+          (when (and parent-node (not (eq node parent-node)))
+            (etaf-md--parent-declaration parent-node node key)))
          (decl (or derived child-decl
                    (etaf-md--declaration (plist-get definition :attrs) key)))
          (rule (etaf-md--rule-value node key))

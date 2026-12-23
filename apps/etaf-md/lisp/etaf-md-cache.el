@@ -13,9 +13,7 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-doc)
-
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--refresh-block-assets "etaf-md-model" (session))
+(require 'etaf-md-session)
 
 (defcustom etaf-md-remote-images t
   "Whether displayed previews asynchronously download remote HTTP(S) images.
@@ -115,8 +113,8 @@ the image cache."
                  (lambda ()
                    (plist-put session :image-refresh-pending nil)
                    (when (and (buffer-live-p (plist-get session :buffer))
-                              (fboundp 'etaf-md--refresh-block-assets))
-                     (etaf-md--refresh-block-assets session))))))
+                              etaf-md--refresh-assets-fn)
+                     (funcall etaf-md--refresh-assets-fn session))))))
 
 (defun etaf-md-cache-warm-block (block)
   "Populate in-memory image cache from disk for any remote image URLs in BLOCK.

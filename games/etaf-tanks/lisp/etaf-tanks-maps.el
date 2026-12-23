@@ -99,6 +99,14 @@ has no map section."
   (cl-loop for count in (plist-get entry :counts) for index from 0
            when (> count 0) collect (cons index (format "%s %d" (aref etaf-tanks--kind-names index) count))))
 
+(defun etaf-tanks--read-map-file (file)
+  "Read and parse map FILE, returning a draft plist or nil."
+  (when (and (stringp file) (file-regular-p file))
+    (etaf-tanks--map-parse
+     (with-temp-buffer
+       (insert-file-contents file nil 0 65536)
+       (buffer-string)))))
+
 (defun etaf-tanks--write-file (file text)
   "Write TEXT to FILE atomically, creating its directory."
   (make-directory (file-name-directory file) t)

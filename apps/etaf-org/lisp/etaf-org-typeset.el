@@ -18,13 +18,7 @@
 (require 'etaf-doc)
 (require 'etaf-org-cache)
 (require 'etaf-org-theme)
-(require 'etaf-org-env)
-
-(declare-function etaf-org--env "etaf-org-model" (session))
-(declare-function etaf-org--read "etaf-org-model" (session key))
-(declare-function etaf-org--refresh-block-assets "etaf-org-model" (session))
-(declare-function etaf-org--walk-document-blocks "etaf-org-model" (document fn))
-(declare-function etaf-org--activate-media "etaf-org-model" (session kind path))
+(require 'etaf-org-state)
 
 (defgroup etaf-org-typeset nil
   "Formulas and diagrams drawn asynchronously."
@@ -259,9 +253,13 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                (path (etaf-org-typeset--picture kind key)))
           (when (and (null path) (eq kind 'svg)
                      (string-match-p "<svg\\b" source))
-            (setq path (ignore-errors
-                         (etaf-doc-typeset-write-svg
-                          etaf-org-typeset--diagram-directory key source))))
+            (setq path (condition-case err
+                           (etaf-doc-typeset-write-svg
+                            etaf-org-typeset--diagram-directory key source)
+                         (file-error
+                          (message "etaf-org-typeset: write svg failed: %s"
+                                   (error-message-string err))
+                          nil))))
           (if path
               (let ((copy (copy-sequence block)))
                 (setq copy (plist-put copy :picture path))
@@ -285,60 +283,66 @@ View, or nil to fall back to the built-in code/diagram renderer.")
   (when (and session job)
     (plist-put session :active-jobs (delq job (plist-get session :active-jobs)))))
 
+(defun etaf-org-typeset--finish-external-diagram (key kind tmpdir ink page-bg done res)
+  "Handle process result RES for external diagram KEY of KIND in TMPDIR."
+  (unwind-protect
+      (let* ((ok (and (eq (plist-get res :status) 'exit)
+                      (eql (plist-get res :exit) 0)))
+             (svg (when ok
+                    (if (eq kind 'dot)
+                        (plist-get res :output)
+                      (let ((out-svg (expand-file-name "diagram.svg" tmpdir)))
+                        (when (file-readable-p out-svg)
+                          (with-temp-buffer
+                            (insert-file-contents out-svg)
+                            (buffer-string))))))))
+        (if (and (stringp svg) (string-match-p "<svg\\b" svg))
+            (condition-case err
+                (let ((tinted (etaf-doc-typeset-tint-svg svg ink page-bg)))
+                  (etaf-doc-typeset-write-svg
+                   etaf-org-typeset--diagram-directory key tinted)
+                  (run-at-time 0 nil done))
+              (error
+               (etaf-org-typeset--record-failure key (error-message-string err))))
+          (etaf-org-typeset--record-failure
+           key (or (plist-get res :message) "external diagram failed"))))
+    (when (file-directory-p tmpdir)
+      (condition-case _err
+          (delete-directory tmpdir t)
+        (file-error nil)))))
+
 (defun etaf-org-typeset--start-external-diagram (session key kind source env done)
   "Run `dot -Tsvg' or `plantuml -tsvg' portably and asynchronously for SOURCE."
-  (let ((program (pcase kind
-                   ('dot (executable-find "dot"))
-                   ('plantuml (executable-find "plantuml"))
-                   (_ nil))))
-    (when program
-      (make-directory etaf-org-typeset--diagram-directory t)
-      (puthash key t etaf-org-typeset--running)
-      (let* ((colors (etaf-org-typeset--page-colors env))
-             (ink (plist-get colors :ink))
-             (page-bg (plist-get colors :page))
-             (tmpdir (make-temp-file "etaf-org-diag-" t))
-             (src-file (expand-file-name
-                        (if (eq kind 'plantuml) "diagram.puml" "diagram.dot")
-                        tmpdir))
-             (args (if (eq kind 'dot)
-                       (list program "-Tsvg" src-file)
-                     (list program "-tsvg" "-o" tmpdir src-file)))
-             (job nil))
-        (with-temp-file src-file (insert source))
-        (setq job
-              (etaf-process-run
-               args
-               :name (format "etaf-org-%s" kind)
-               :timeout 20
-               :callback
-               (lambda (res)
-                 (etaf-org-typeset--untrack-session-job session job)
-                 (remhash key etaf-org-typeset--running)
-                 (unwind-protect
-                     (let* ((ok (and (eq (plist-get res :status) 'exit)
-                                     (eql (plist-get res :exit) 0)))
-                            (svg (when ok
-                                   (if (eq kind 'dot)
-                                       (plist-get res :output)
-                                     (let ((out-svg (expand-file-name "diagram.svg" tmpdir)))
-                                       (when (file-readable-p out-svg)
-                                         (with-temp-buffer
-                                           (insert-file-contents out-svg)
-                                           (buffer-string))))))))
-                       (if (and (stringp svg) (string-match-p "<svg\\b" svg))
-                           (condition-case err
-                               (let ((tinted (etaf-doc-typeset-tint-svg svg ink page-bg)))
-                                 (etaf-doc-typeset-write-svg
-                                  etaf-org-typeset--diagram-directory key tinted)
-                                 (run-at-time 0 nil done))
-                             (error
-                              (etaf-org-typeset--record-failure
-                               key (error-message-string err))))
-                         (etaf-org-typeset--record-failure
-                          key (or (plist-get res :message) "external diagram failed"))))
-                   (ignore-errors (delete-directory tmpdir t))))))
-        (etaf-org-typeset--track-session-job session job)))))
+  (when-let* ((program (pcase kind
+                         ('dot (executable-find "dot"))
+                         ('plantuml (executable-find "plantuml"))
+                         (_ nil))))
+    (make-directory etaf-org-typeset--diagram-directory t)
+    (puthash key t etaf-org-typeset--running)
+    (let* ((colors (etaf-org-typeset--page-colors env))
+           (ink (plist-get colors :ink))
+           (page-bg (plist-get colors :page))
+           (tmpdir (make-temp-file "etaf-org-diag-" t))
+           (src-file (expand-file-name
+                      (if (eq kind 'plantuml) "diagram.puml" "diagram.dot")
+                      tmpdir))
+           (args (if (eq kind 'dot)
+                     (list program "-Tsvg" src-file)
+                   (list program "-tsvg" "-o" tmpdir src-file)))
+           (job nil))
+      (with-temp-file src-file (insert source))
+      (setq job
+            (etaf-process-run
+             args
+             :name (format "etaf-org-%s" kind)
+             :timeout 20
+             :callback
+             (lambda (res)
+               (etaf-org-typeset--untrack-session-job session job)
+               (remhash key etaf-org-typeset--running)
+               (etaf-org-typeset--finish-external-diagram
+                key kind tmpdir ink page-bg done res))))
+      (etaf-org-typeset--track-session-job session job))))
 
 (defun etaf-org-typeset--notify (session)
   "Coalesce repaint of SESSION after pictures arrive."
@@ -351,16 +355,47 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                           (plist-put session :typeset-pending nil)
                           (plist-put session :typeset-timer nil)
                           (when (and (buffer-live-p (plist-get session :buffer))
-                                     (fboundp 'etaf-org--refresh-block-assets))
-                            (etaf-org--refresh-block-assets session))))))
+                                     (functionp etaf-org--refresh-block-assets-fn))
+                            (funcall etaf-org--refresh-block-assets-fn session))))))
       (plist-put session :typeset-timer timer))))
+
+(defun etaf-org-typeset--dispatch-entry (session env page entry)
+  "Dispatch async rendering for one `(KIND SOURCE KEY)' ENTRY in SESSION."
+  (let ((kind (nth 0 entry))
+        (source (nth 1 entry))
+        (key (nth 2 entry)))
+    (unless (or (etaf-org-typeset--picture kind key)
+                (gethash key etaf-org-typeset--running)
+                (etaf-org-typeset--failed-p key))
+      (cond
+       ((memq kind '(mermaid math))
+        (if (etaf-org-typeset-available-p)
+            (let ((opts-json (if (eq kind 'math) (nth 3 page) (nth 1 page))))
+              (puthash key t etaf-org-typeset--running)
+              (etaf-doc-typeset-request
+               key kind source opts-json etaf-org-typeset--cache-directory
+               (lambda (_path)
+                 (remhash key etaf-org-typeset--running)
+                 (etaf-org-typeset--notify session))
+               (lambda (msg fatal)
+                 (remhash key etaf-org-typeset--running)
+                 (when fatal
+                   (etaf-org-typeset--record-failure key msg)))))
+          (when (and (not noninteractive)
+                     (not etaf-org-typeset--native-hinted))
+            (setq etaf-org-typeset--native-hinted t)
+            (message "etaf-org: Mermaid/math kept as source; run M-x etaf-install-native to enable fast zero-browser SVG rendering."))))
+       ((memq kind '(dot plantuml))
+        (etaf-org-typeset--start-external-diagram
+         session key kind source env
+         (lambda () (etaf-org-typeset--notify session))))))))
 
 (defun etaf-org-typeset-request (session)
   "Queue async rendering for uncached formulas and diagrams in SESSION."
   (when (and etaf-org-typeset
              (buffer-live-p (plist-get session :buffer))
-             (fboundp 'etaf-org--walk-document-blocks))
-    (let ((env (etaf-org--env session))
+             (functionp etaf-org--env-fn))
+    (let ((env (funcall etaf-org--env-fn session))
           (wanted nil))
       (etaf-org--walk-document-blocks
        (etaf-org--read session :document)
@@ -375,43 +410,14 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                      ((not (etaf-org-typeset--failed-p key))))
            (push (list kind source key) wanted))))
       (when wanted
-        (let ((page (etaf-org-typeset--page-cache env)))
+        (let ((page (etaf-org-typeset--page-cache env))
+              (entries (nreverse wanted)))
           (run-at-time
            0 nil
            (lambda ()
              (when (buffer-live-p (plist-get session :buffer))
-               (dolist (entry (nreverse wanted))
-                 (let ((kind (nth 0 entry))
-                       (source (nth 1 entry))
-                       (key (nth 2 entry)))
-                   (unless (or (etaf-org-typeset--picture kind key)
-                               (gethash key etaf-org-typeset--running)
-                               (etaf-org-typeset--failed-p key))
-                     (cond
-                      ((memq kind '(mermaid math))
-                       (if (etaf-org-typeset-available-p)
-                           (progn
-                             (puthash key t etaf-org-typeset--running)
-                             (let ((opts-json (if (eq kind 'math)
-                                                  (nth 3 page)
-                                                (nth 1 page))))
-                               (etaf-doc-typeset-request
-                                key kind source opts-json etaf-org-typeset--cache-directory
-                                (lambda (_path)
-                                  (remhash key etaf-org-typeset--running)
-                                  (etaf-org-typeset--notify session))
-                                (lambda (msg fatal)
-                                  (remhash key etaf-org-typeset--running)
-                                  (when fatal
-                                    (etaf-org-typeset--record-failure key msg))))))
-                         (when (and (not noninteractive)
-                                    (not etaf-org-typeset--native-hinted))
-                           (setq etaf-org-typeset--native-hinted t)
-                           (message "etaf-org: Mermaid/math kept as source; run M-x etaf-install-native to enable fast zero-browser SVG rendering."))))
-                      ((memq kind '(dot plantuml))
-                       (etaf-org-typeset--start-external-diagram
-                        session key kind source env
-                        (lambda () (etaf-org-typeset--notify session))))))))))))))))
+               (dolist (entry entries)
+                 (etaf-org-typeset--dispatch-entry session env page entry))))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Rendering a cached figure
@@ -463,8 +469,8 @@ and expands wide diagrams into the viewport breakout width when available."
                   (etaf-node 'box
                              (list :on-press
                                    (lambda ()
-                                     (when (and session (fboundp 'etaf-org--activate-media))
-                                       (etaf-org--activate-media session 'image path)))
+                                     (when (and session (functionp etaf-org--activate-media-fn))
+                                       (funcall etaf-org--activate-media-fn session 'image path)))
                                    :role 'button :tab-index 0 :pointer 'hand
                                    :help-echo (format "%s（RET 预览/打开）"
                                                       (file-name-nondirectory path)))

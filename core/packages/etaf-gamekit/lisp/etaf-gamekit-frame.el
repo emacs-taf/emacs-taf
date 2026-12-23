@@ -159,6 +159,17 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
 
 ;;; Direct GPU (`egfx') pixel streaming
 
+(defun etaf-gamekit--frame-egfx-call (op fn &rest args)
+  "Call external GPU backend FN with ARGS, logging any OP failure at debug."
+  (condition-case err
+      (apply fn args)
+    (error
+     (display-warning 'etaf-gamekit
+                      (format "Frame canvas GPU %s failed: %s"
+                              op (error-message-string err))
+                      :debug)
+     nil)))
+
 (defun etaf-gamekit--frame-egfx-after-flush (runtime)
   "Sync mounted GPU frame canvases belonging to flushed RUNTIME."
   (when (fboundp 'egfx-refresh)
@@ -173,8 +184,8 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                          (not (equal bg (etaf-gamekit--frame-canvas-applied-bg canvas)))
                          (fboundp 'egfx-configure))
                 (setf (etaf-gamekit--frame-canvas-applied-bg canvas) bg)
-                (ignore-errors (egfx-configure cv :background bg))))
-            (ignore-errors (egfx-refresh cv))))))))
+                (etaf-gamekit--frame-egfx-call 'configure #'egfx-configure cv :background bg)))
+            (etaf-gamekit--frame-egfx-call 'refresh #'egfx-refresh cv)))))))
 
 (defun etaf-gamekit--frame-egfx-register (canvas)
   "Track GPU-backed CANVAS for after-flush geometry and occlusion sync."
@@ -233,8 +244,8 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                           :x fx :y fy :w fw :h fh
                           :clip (list wl wt clip-w clip-h)
                           :visible (and in-view t))))
-              (let* ((spans (ignore-errors (etaf-host-ref-row-spans runtime ref)))
-                     (geo (ignore-errors (etaf-host-ref-geometry runtime ref)))
+              (let* ((spans (etaf-host-ref-row-spans runtime ref))
+                     (geo (etaf-host-ref-geometry runtime ref))
                      (ch (max 1 (or (plist-get geometry :line-height)
                                     (frame-char-height frame) 16)))
                      (wstart (window-start win))
@@ -306,9 +317,8 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
           (let* ((buf (etaf-runtime-buffer runtime))
                  (gpu-info (and buf (fboundp 'etaf-gpu-info) (etaf-gpu-info buf))))
             (unless (and gpu-info (plist-get gpu-info :active))
-              (let ((spans (ignore-errors
-                             (etaf-host-ref-row-spans
-                              runtime (etaf-gamekit--frame-canvas-ref canvas)))))
+              (let ((spans (etaf-host-ref-row-spans
+                            runtime (etaf-gamekit--frame-canvas-ref canvas))))
                 (or (null spans)
                     (let ((prev nil) (gap nil))
                       (dolist (sp spans)
@@ -362,7 +372,8 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
 (defun etaf-gamekit--frame-canvas-clear-occluded-img (canvas)
   "Flush and drop any temporary occlusion snapshot held by CANVAS."
   (when-let* ((old (etaf-gamekit--frame-canvas-occluded-img canvas)))
-    (ignore-errors (image-flush old))
+    (when (and (consp old) (eq (car old) 'image))
+      (image-flush old))
     (setf (etaf-gamekit--frame-canvas-occluded-img canvas) nil)))
 
 (defun etaf-gamekit--frame-canvas-placeholder (canvas img)
@@ -382,7 +393,7 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                    (etaf-gamekit--frame-canvas-clear-occluded-img canvas)
                    (etaf-gamekit--frame-canvas-blank canvas t))))
             (setcar (etaf-gamekit--frame-canvas-cell canvas) content)
-            (ignore-errors
+            (when (etaf-runtime-mounted-p runtime)
               (etaf-runtime-update-host-content
                runtime (etaf-gamekit--frame-canvas-ref canvas) content)))
         (setf (etaf-gamekit--frame-canvas-syncing canvas) nil)))))
@@ -413,22 +424,23 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                  (ph (max 1 (or (plist-get geometry :pixel-height) 64)))
                  (bg (etaf-gamekit--frame-canvas-resolve-bg canvas))
                  (new-cv
-                  (ignore-errors
-                    (egfx-canvas
-                     :in (list :buffer (etaf-runtime-buffer runtime)
-                               :rect-fn (lambda () (etaf-gamekit--frame-canvas-rect canvas))
-                               :occluded-fn (lambda () (etaf-gamekit--frame-canvas-occluded-p canvas))
-                               :placeholder-fn (lambda (img) (etaf-gamekit--frame-canvas-placeholder canvas img)))
-                     :backend 'gpu
-                     :native-renderer 'pixels
-                     :key-mode 'emacs
-                     :background bg
-                     :z-index (if (and (fboundp 'etaf-gpu-info)
-                                       (plist-get (etaf-gpu-info (etaf-runtime-buffer runtime)) :active))
-                                  10
-                                0)
-                     :width pw
-                     :height ph))))
+                  (etaf-gamekit--frame-egfx-call
+                   'create
+                   #'egfx-canvas
+                   :in (list :buffer (etaf-runtime-buffer runtime)
+                             :rect-fn (lambda () (etaf-gamekit--frame-canvas-rect canvas))
+                             :occluded-fn (lambda () (etaf-gamekit--frame-canvas-occluded-p canvas))
+                             :placeholder-fn (lambda (img) (etaf-gamekit--frame-canvas-placeholder canvas img)))
+                   :backend 'gpu
+                   :native-renderer 'pixels
+                   :key-mode 'emacs
+                   :background bg
+                   :z-index (if (and (fboundp 'etaf-gpu-info)
+                                     (plist-get (etaf-gpu-info (etaf-runtime-buffer runtime)) :active))
+                                10
+                              0)
+                   :width pw
+                   :height ph)))
             (when (and new-cv (egfx-live-p new-cv))
               (setf (etaf-gamekit--frame-canvas-egfx-cv canvas) new-cv
                     (etaf-gamekit--frame-canvas-applied-bg canvas) bg)
@@ -440,8 +452,9 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
   (etaf-gamekit--frame-egfx-unregister canvas)
   (when-let* ((cv (etaf-gamekit--frame-canvas-egfx-cv canvas)))
     (setf (etaf-gamekit--frame-canvas-egfx-cv canvas) nil)
-    (when (fboundp 'egfx-close)
-      (ignore-errors (egfx-close cv))))
+    (when (and (fboundp 'egfx-close)
+               (or (not (fboundp 'egfx-live-p)) (egfx-live-p cv)))
+      (etaf-gamekit--frame-egfx-call 'close #'egfx-close cv)))
   (etaf-gamekit--frame-canvas-clear-occluded-img canvas)
   (when-let* ((buf (etaf-gamekit--frame-canvas-raw-buffer canvas)))
     (setf (etaf-gamekit--frame-canvas-raw-buffer canvas) nil)
@@ -465,7 +478,9 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
               (coding-system-for-read 'no-conversion)
               (file-name-handler-alist nil))
           (erase-buffer)
-          (ignore-errors (insert-file-contents-literally file))
+          (condition-case nil
+              (insert-file-contents-literally file)
+            (file-error nil))
           (buffer-string))))))
 
 (defun etaf-gamekit--frame-canvas-present-raw (canvas)
@@ -503,7 +518,7 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
                     (setf (etaf-gamekit--frame-canvas-raw-id canvas) id
                           (etaf-gamekit--frame-canvas-raw-shape canvas) shape)
                     (when (and (not had-cv) (fboundp 'egfx-refresh))
-                      (ignore-errors (egfx-refresh cv)))
+                      (etaf-gamekit--frame-egfx-call 'refresh #'egfx-refresh cv))
                     t))))))))))
 
 ;;; Kitty terminal pixel streaming (T1: Kitty / Ghostty / iTerm2 3.6+)
@@ -514,7 +529,7 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
     (setf (etaf-gamekit--frame-canvas-kitty-stream canvas) nil
           (etaf-gamekit--frame-canvas-kitty-size canvas) nil)
     (when (fboundp 'etaf-image-kitty-stream-destroy)
-      (ignore-errors (etaf-image-kitty-stream-destroy stream))))
+      (etaf-image-kitty-stream-destroy stream)))
   (setf (etaf-gamekit--frame-canvas-raw-id canvas) nil
         (etaf-gamekit--frame-canvas-raw-shape canvas) nil))
 
@@ -534,7 +549,8 @@ character with `etaf-gamekit-frame-owner' for GPU occlusion tracking."
           (let* ((buf (etaf-runtime-buffer runtime))
                  (win (and buf (buffer-live-p buf) (get-buffer-window buf t)))
                  (frame (if (and win (window-live-p win)) (window-frame win) (selected-frame)))
-                 (stream (ignore-errors (etaf-image-kitty-stream-create cols rows frame))))
+                 (stream (and (frame-live-p frame)
+                              (etaf-image-kitty-stream-create cols rows frame))))
             (when stream
               (let ((grid (etaf-image-kitty-stream-grid stream)))
                 (setf (etaf-gamekit--frame-canvas-kitty-stream canvas) stream
@@ -675,7 +691,7 @@ only after writing newer versions, which a later frame then names."
       (etaf-gamekit--frame-canvas-present-raw canvas)
       (when-let* ((cv (and geometry-changed (etaf-gamekit--frame-canvas-egfx-cv canvas))))
         (when (and (fboundp 'egfx-live-p) (egfx-live-p cv) (fboundp 'egfx-refresh))
-          (ignore-errors (egfx-refresh cv)))))
+          (etaf-gamekit--frame-egfx-call 'refresh #'egfx-refresh cv))))
      ((and (etaf-gamekit--frame-raw-p frame)
            (etaf-gamekit--frame-kitty-available-p runtime))
       (when (etaf-gamekit--frame-canvas-egfx-cv canvas)

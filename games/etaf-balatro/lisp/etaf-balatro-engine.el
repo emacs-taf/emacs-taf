@@ -358,6 +358,106 @@ HAND-LEVELS is an optional alist of (HAND-TYPE . LEVEL)."
   (let ((r (/ (round (* mult 100.0)) 100.0)))
     (if (= r (round r)) (round r) r)))
 
+(defun etaf-balatro--score-card-step (card retrigger-p jokers boss-trait rng emit-fn)
+  "Evaluate one scoring CARD (or retrigger) and return shattered card id or nil."
+  (let* ((cid (plist-get card :id))
+         (clabel (etaf-balatro--card-label card))
+         (rank (plist-get card :rank))
+         (suit (plist-get card :suit))
+         (enh (or (plist-get card :enhancement) 'none)))
+    (if (etaf-balatro--card-debuffed-p card boss-trait)
+        (progn
+          (funcall emit-fn 'card cid clabel
+                   (format "%s 被 Boss 封锁" clabel) "已封锁" 0 0 1.0)
+          nil)
+      (let* ((base-c (etaf-balatro--rank-chips rank))
+             (c-add (+ base-c (pcase enh ('bonus 30) ('foil 50) (_ 0))))
+             (m-add (if (eq enh 'mult) 4 0))
+             (m-fac (if (eq enh 'glass) 2.0 1.0))
+             (enh-tag (pcase enh
+                        ('glass "玻璃 ×2!")
+                        ('bonus (format "+%d 筹" c-add))
+                        ('foil (format "金箔 +%d" c-add))
+                        ('mult (format "+%d 筹 +4 倍" base-c))
+                        (_ (format "+%d 筹" base-c))))
+             (prefix (if retrigger-p "宏复播 · " "")))
+        (funcall emit-fn 'card cid clabel
+                 (format "%s%s → +%d 筹%s%s"
+                         prefix clabel c-add
+                         (if (> m-add 0) (format " +%d 倍" m-add) "")
+                         (if (> m-fac 1.0) (format " ×%.1f 倍" m-fac) ""))
+                 (if retrigger-p (concat "复播 " enh-tag) enh-tag)
+                 c-add m-add m-fac)
+        (dolist (joker jokers)
+          (let ((jid (plist-get joker :id))
+                (juid (plist-get joker :uid))
+                (jname (plist-get joker :name)))
+            (cond
+             ((and (eq jid 'greedy-heart) (eq suit 'hearts))
+              (funcall emit-fn 'joker juid jname
+                       (format "%s (%s) → +4 倍" jname clabel) "+4 倍!" 0 4 1.0))
+             ((and (eq jid 'even-steven) (member rank '(2 4 6 8 10)))
+              (funcall emit-fn 'joker juid jname
+                       (format "%s (%s) → +4 倍" jname clabel) "+4 倍!" 0 4 1.0))
+             ((and (eq jid 'odd-todd) (member rank '(14 3 5 7 9)))
+              (funcall emit-fn 'joker juid jname
+                       (format "%s (%s) → +30 筹" jname clabel) "+30 筹" 30 0 1.0))
+             ((and (eq jid 'royal-crown) (member rank '(11 12 13)))
+              (funcall emit-fn 'joker juid jname
+                       (format "%s (%s) → +5 倍" jname clabel) "+5 倍!" 0 5 1.0)))))
+        (when (and (eq enh 'glass) (not retrigger-p)
+                   (= (etaf-balatro--rng-int rng 4) 0))
+          cid)))))
+
+(defun etaf-balatro--score-independent-jokers
+    (jokers hand-type played-cards held-cards hands-left discards-left money emit-fn)
+  "Trigger post-card independent JOKERS in left-to-right order via EMIT-FN."
+  (dolist (joker jokers)
+    (let ((jid (plist-get joker :id))
+          (juid (plist-get joker :uid))
+          (jname (plist-get joker :name)))
+      (pcase jid
+        ('chip-miner
+         (when (memq hand-type '(flush straight-flush))
+           (funcall emit-fn 'joker juid jname
+                    (format "%s → +60 筹" jname) "+60 筹" 60 0 1.0)))
+        ('gc-collector
+         (let ((bonus (or (plist-get joker :bonus-chips) 0)))
+           (when (> bonus 0)
+             (funcall emit-fn 'joker juid jname
+                      (format "%s → +%d 筹" jname bonus)
+                      (format "+%d 筹" bonus) bonus 0 1.0))))
+        ('paren-pair
+         (when (memq hand-type '(one-pair two-pair three-of-a-kind full-house four-of-a-kind))
+           (funcall emit-fn 'joker juid jname
+                    (format "%s → +8 倍" jname) "+8 倍!" 0 8 1.0)))
+        ('steel-foundry
+         (when (>= (length held-cards) 3)
+           (funcall emit-fn 'joker juid jname
+                    (format "%s → +12 倍" jname) "+12 倍!" 0 12 1.0)))
+        ('golden-interest
+         (let ((bonus (* 3 (/ (max 0 money) 5))))
+           (when (> bonus 0)
+             (funcall emit-fn 'joker juid jname
+                      (format "%s → +%d 倍" jname bonus)
+                      (format "+%d 倍!" bonus) 0 bonus 1.0))))
+        ('mult-prism
+         (when (<= discards-left 2)
+           (funcall emit-fn 'joker juid jname
+                    (format "%s → ×2.0 倍" jname) "×2.0 倍!" 0 0 2.0)))
+        ('neon-flush
+         (when (memq hand-type '(flush straight-flush))
+           (funcall emit-fn 'joker juid jname
+                    (format "%s → ×2.5 倍" jname) "×2.5 倍!" 0 0 2.5)))
+        ('last-stand
+         (when (<= hands-left 1)
+           (funcall emit-fn 'joker juid jname
+                    (format "%s → ×3.0 倍" jname) "×3.0 倍!" 0 0 3.0)))
+        ('emacs-lambda
+         (when (= (length played-cards) 4)
+           (funcall emit-fn 'joker juid jname
+                    (format "%s → ×2.2 倍" jname) "×2.2 倍!" 0 0 2.2)))))))
+
 ;;;###autoload
 (cl-defun etaf-balatro-simulate-score
     (played-cards held-cards jokers hand-levels
@@ -368,8 +468,6 @@ Returns a plist with final chips, mult, total score, ordered `:events' trace
 for cascade animation, and `:shattered-ids' for broken Glass cards."
   (let* ((eval (etaf-balatro-evaluate-hand played-cards hand-levels))
          (hand-type (plist-get eval :hand-type))
-         (hand-name (plist-get eval :hand-name))
-         (level (plist-get eval :level))
          (scoring-ids (plist-get eval :scoring-ids))
          (boss-id (and boss-trait (plist-get boss-trait :id)))
          (ban-high (and (eq boss-id 'ban-high-card) (eq hand-type 'high-card)))
@@ -379,151 +477,50 @@ for cascade animation, and `:shattered-ids' for broken Glass cards."
          (has-macro (cl-some (lambda (j) (eq (plist-get j :id) 'macro-recorder)) jokers))
          (events nil)
          (shattered-ids nil)
-         (first-scoring-id (car scoring-ids)))
-    (cl-labels
-        ((emit (kind id label detail tag c-delta m-delta m-factor)
-           (when (/= c-delta 0) (setq chips (+ chips c-delta)))
-           (when (/= m-delta 0) (setq mult (+ mult m-delta)))
-           (when (/= m-factor 1.0) (setq mult (* mult m-factor)))
-           (push (list :kind kind
-                       :id id
-                       :label label
-                       :detail detail
-                       :tag tag
-                       :chips-delta c-delta
-                       :mult-delta m-delta
-                       :mult-factor m-factor
-                       :chips-after chips
-                       :mult-after (etaf-balatro--round-mult mult))
-                 events))
-         (score-one-card (card retrigger-p)
-           (let* ((cid (plist-get card :id))
-                  (clabel (etaf-balatro--card-label card))
-                  (rank (plist-get card :rank))
-                  (suit (plist-get card :suit))
-                  (enh (or (plist-get card :enhancement) 'none))
-                  (debuffed (etaf-balatro--card-debuffed-p card boss-trait)))
-             (if debuffed
-                 (emit 'card cid clabel
-                       (format "%s 被 Boss 封锁" clabel)
-                       "已封锁" 0 0 1.0)
-               (let* ((base-c (etaf-balatro--rank-chips rank))
-                      (c-add (+ base-c
-                                (pcase enh ('bonus 30) ('foil 50) (_ 0))))
-                      (m-add (if (eq enh 'mult) 4 0))
-                      (m-fac (if (eq enh 'glass) 2.0 1.0))
-                      (enh-tag (pcase enh
-                                 ('glass "玻璃 ×2!")
-                                 ('bonus (format "+%d 筹" c-add))
-                                 ('foil (format "金箔 +%d" c-add))
-                                 ('mult (format "+%d 筹 +4 倍" base-c))
-                                 (_ (format "+%d 筹" base-c))))
-                      (prefix (if retrigger-p "宏复播 · " "")))
-                 (emit 'card cid clabel
-                       (format "%s%s → +%d 筹%s%s"
-                               prefix clabel c-add
-                               (if (> m-add 0) (format " +%d 倍" m-add) "")
-                               (if (> m-fac 1.0) (format " ×%.1f 倍" m-fac) ""))
-                       (if retrigger-p (concat "复播 " enh-tag) enh-tag)
-                       c-add m-add m-fac)
-                 (dolist (joker jokers)
-                   (let ((jid (plist-get joker :id))
-                         (juid (plist-get joker :uid))
-                         (jname (plist-get joker :name)))
-                     (cond
-                      ((and (eq jid 'greedy-heart) (eq suit 'hearts))
-                       (emit 'joker juid jname
-                             (format "%s (%s) → +4 倍" jname clabel)
-                             "+4 倍!" 0 4 1.0))
-                      ((and (eq jid 'even-steven) (member rank '(2 4 6 8 10)))
-                       (emit 'joker juid jname
-                             (format "%s (%s) → +4 倍" jname clabel)
-                             "+4 倍!" 0 4 1.0))
-                      ((and (eq jid 'odd-todd) (member rank '(14 3 5 7 9)))
-                       (emit 'joker juid jname
-                             (format "%s (%s) → +30 筹" jname clabel)
-                             "+30 筹" 30 0 1.0))
-                      ((and (eq jid 'royal-crown) (member rank '(11 12 13)))
-                       (emit 'joker juid jname
-                             (format "%s (%s) → +5 倍" jname clabel)
-                             "+5 倍!" 0 5 1.0)))))
-                 (when (and (eq enh 'glass) (not retrigger-p)
-                            (= (etaf-balatro--rng-int rng 4) 0))
-                   (push cid shattered-ids)))))))
-      (when ban-high
-        (emit 'boss 'boss-ban "高牌禁用"
-              "Boss 词条：高牌基础分归零" "禁用!" 0 0 1.0))
-      (unless ban-high
-        (dolist (card played-cards)
-          (when (memq (plist-get card :id) scoring-ids)
-            (score-one-card card nil)
-            (when (and has-macro (equal (plist-get card :id) first-scoring-id))
-              (score-one-card card t))))
-        (dolist (card held-cards)
-          (when (and (eq (plist-get card :enhancement) 'steel)
-                     (not (etaf-balatro--card-debuffed-p card boss-trait)))
-            (let ((clabel (etaf-balatro--card-label card)))
-              (emit 'held (plist-get card :id) clabel
-                    (format "留手 %s 钢铁 → ×1.5 倍" clabel)
-                    "钢铁 ×1.5" 0 0 1.5))))
-        (dolist (joker jokers)
-          (let ((jid (plist-get joker :id))
-                (juid (plist-get joker :uid))
-                (jname (plist-get joker :name)))
-            (pcase jid
-              ('chip-miner
-               (when (memq hand-type '(flush straight-flush))
-                 (emit 'joker juid jname
-                       (format "%s → +60 筹" jname) "+60 筹" 60 0 1.0)))
-              ('gc-collector
-               (let ((bonus (or (plist-get joker :bonus-chips) 0)))
-                 (when (> bonus 0)
-                   (emit 'joker juid jname
-                         (format "%s → +%d 筹" jname bonus)
-                         (format "+%d 筹" bonus) bonus 0 1.0))))
-              ('paren-pair
-               (when (memq hand-type '(one-pair two-pair three-of-a-kind full-house four-of-a-kind))
-                 (emit 'joker juid jname
-                       (format "%s → +8 倍" jname) "+8 倍!" 0 8 1.0)))
-              ('steel-foundry
-               (when (>= (length held-cards) 3)
-                 (emit 'joker juid jname
-                       (format "%s → +12 倍" jname) "+12 倍!" 0 12 1.0)))
-              ('golden-interest
-               (let ((bonus (* 3 (/ (max 0 money) 5))))
-                 (when (> bonus 0)
-                   (emit 'joker juid jname
-                         (format "%s → +%d 倍" jname bonus)
-                         (format "+%d 倍!" bonus) 0 bonus 1.0))))
-              ('mult-prism
-               (when (<= discards-left 2)
-                 (emit 'joker juid jname
-                       (format "%s → ×2.0 倍" jname) "×2.0 倍!" 0 0 2.0)))
-              ('neon-flush
-               (when (memq hand-type '(flush straight-flush))
-                 (emit 'joker juid jname
-                       (format "%s → ×2.5 倍" jname) "×2.5 倍!" 0 0 2.5)))
-              ('last-stand
-               (when (<= hands-left 1)
-                 (emit 'joker juid jname
-                       (format "%s → ×3.0 倍" jname) "×3.0 倍!" 0 0 3.0)))
-              ('emacs-lambda
-               (when (= (length played-cards) 4)
-                 (emit 'joker juid jname
-                       (format "%s → ×2.2 倍" jname) "×2.2 倍!" 0 0 2.2)))))))
-      (let* ((final-mult (etaf-balatro--round-mult mult))
-             (total (max 0 (round (* chips final-mult)))))
-        (list :hand-type hand-type
-              :hand-name hand-name
-              :level level
-              :base-chips (plist-get eval :base-chips)
-              :base-mult (plist-get eval :base-mult)
-              :scoring-ids scoring-ids
-              :final-chips chips
-              :final-mult final-mult
-              :total-score total
-              :events (nreverse events)
-              :shattered-ids (nreverse shattered-ids))))))
+         (first-scoring-id (car scoring-ids))
+         (emit-fn
+          (lambda (kind id label detail tag c-delta m-delta m-factor)
+            (when (/= c-delta 0) (setq chips (+ chips c-delta)))
+            (when (/= m-delta 0) (setq mult (+ mult m-delta)))
+            (when (/= m-factor 1.0) (setq mult (* mult m-factor)))
+            (push (list :kind kind :id id :label label :detail detail :tag tag
+                        :chips-delta c-delta :mult-delta m-delta :mult-factor m-factor
+                        :chips-after chips
+                        :mult-after (etaf-balatro--round-mult mult))
+                  events))))
+    (when ban-high
+      (funcall emit-fn 'boss 'boss-ban "高牌禁用"
+               "Boss 词条：高牌基础分归零" "禁用!" 0 0 1.0))
+    (unless ban-high
+      (dolist (card played-cards)
+        (when (memq (plist-get card :id) scoring-ids)
+          (when-let* ((shat (etaf-balatro--score-card-step
+                             card nil jokers boss-trait rng emit-fn)))
+            (push shat shattered-ids))
+          (when (and has-macro (equal (plist-get card :id) first-scoring-id))
+            (etaf-balatro--score-card-step card t jokers boss-trait rng emit-fn))))
+      (dolist (card held-cards)
+        (when (and (eq (plist-get card :enhancement) 'steel)
+                   (not (etaf-balatro--card-debuffed-p card boss-trait)))
+          (let ((clabel (etaf-balatro--card-label card)))
+            (funcall emit-fn 'held (plist-get card :id) clabel
+                     (format "留手 %s 钢铁 → ×1.5 倍" clabel)
+                     "钢铁 ×1.5" 0 0 1.5))))
+      (etaf-balatro--score-independent-jokers
+       jokers hand-type played-cards held-cards hands-left discards-left money emit-fn))
+    (let* ((final-mult (etaf-balatro--round-mult mult))
+           (total (max 0 (round (* chips final-mult)))))
+      (list :hand-type hand-type
+            :hand-name (plist-get eval :hand-name)
+            :level (plist-get eval :level)
+            :base-chips (plist-get eval :base-chips)
+            :base-mult (plist-get eval :base-mult)
+            :scoring-ids scoring-ids
+            :final-chips chips
+            :final-mult final-mult
+            :total-score total
+            :events (nreverse events)
+            :shattered-ids (nreverse shattered-ids)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Smart In-Game Coach Analyzer (Pure)

@@ -17,10 +17,7 @@
 (require 'etaf-doc)
 (require 'etaf-md-cache)
 (require 'etaf-md-theme)
-
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--write "etaf-md-model" (session key value))
-(declare-function etaf-md--page-widths "etaf-md-views" (session width))
+(require 'etaf-md-session)
 
 (defcustom etaf-md-media-max-rows 34
   "Maximum character-row height for a standalone media card.

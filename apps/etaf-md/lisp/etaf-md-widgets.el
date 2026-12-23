@@ -20,8 +20,6 @@
 (require 'etaf-md-env)
 (require 'etaf-md-assets)
 
-(declare-function etaf-md--child-view "etaf-md-nodes" (env child))
-
 (defun etaf-md--widget-asset (env)
   "Return the pre-attached `:asset-data' plist on ENV's container node, or nil."
   (let* ((node (etaf-md-env-node env))

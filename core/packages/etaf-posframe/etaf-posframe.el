@@ -393,9 +393,11 @@
 (require 'etaf-ui)
 (require 'etaf-shell)
 (require 'posframe)
+(require 'etaf-posframe-options)
 (require 'etaf-posframe-pool)
-(require 'etaf-posframe-panel)
+(require 'etaf-posframe-chrome)
 (require 'etaf-posframe-layout)
+(require 'etaf-posframe-panel)
 (require 'etaf-posframe-app)
 (require 'etaf-posframe-modal)
 

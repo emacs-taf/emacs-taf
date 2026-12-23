@@ -3,7 +3,10 @@
 EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts
-SOURCES = lisp/etaf-balatro-theme.el lisp/etaf-balatro-engine.el lisp/etaf-balatro-model.el lisp/etaf-balatro-views.el lisp/etaf-balatro-app.el etaf-balatro.el scripts/etaf-balatro-gui-scenarios.el
+SOURCES = lisp/etaf-balatro-theme.el lisp/etaf-balatro-engine.el lisp/etaf-balatro-model.el lisp/etaf-balatro-actions.el
+SOURCES += lisp/etaf-balatro-views-common.el lisp/etaf-balatro-views-play.el lisp/etaf-balatro-views-shop.el
+SOURCES += lisp/etaf-balatro-views-modals.el lisp/etaf-balatro-views.el lisp/etaf-balatro-app.el
+SOURCES += etaf-balatro.el scripts/etaf-balatro-gui-scenarios.el
 
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test
 

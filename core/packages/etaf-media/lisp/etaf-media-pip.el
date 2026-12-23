@@ -65,12 +65,23 @@
   (or (cdr (assq size-key etaf-pip--presets))
       (cdr (assq 'medium etaf-pip--presets))))
 
+(defun etaf-pip--safe-call (label fn &rest args)
+  "Call external hook or callback FN with ARGS, logging LABEL failures."
+  (condition-case err
+      (apply fn args)
+    (error
+     (display-warning 'etaf-media
+                      (format "PiP %s failed: %s"
+                              label (error-message-string err))
+                      :debug)
+     nil)))
+
 (defun etaf-pip--resolve (source &optional fallback)
   "Resolve string/plist/ref/computed/function SOURCE, or FALLBACK."
   (let ((val (cond ((null source) nil)
                    ((or (etaf-ref-p source) (etaf-computed-p source))
                     (etaf-value source))
-                   ((functionp source) (ignore-errors (funcall source)))
+                   ((functionp source) (etaf-pip--safe-call "source resolver" source))
                    (t source))))
     (if val val fallback)))
 
@@ -111,7 +122,7 @@
          (fr (etaf-pip--entry-frame entry))
          (parent (etaf-pip--entry-parent-frame entry))
          (rt (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf)))
-         (metrics (and rt (ignore-errors (etaf-display-metrics rt))))
+         (metrics (and rt (etaf-runtime-mounted-p rt) (etaf-display-metrics rt)))
          (ref-fr (cond ((and fr (frame-live-p fr)) fr)
                        ((and parent (frame-live-p parent)) parent)
                        (t (selected-frame))))
@@ -130,7 +141,7 @@
         (list (/ (float (string-to-number (match-string 1 color) 16)) 255.0)
               (/ (float (string-to-number (match-string 2 color) 16)) 255.0)
               (/ (float (string-to-number (match-string 3 color) 16)) 255.0))
-      (ignore-errors (color-name-to-rgb color)))))
+      (color-name-to-rgb color))))
 
 (defun etaf-pip--mix-color (base accent strength)
   "Blend hex colors BASE and ACCENT with ACCENT weight STRENGTH (0.0..1.0)."
@@ -292,7 +303,8 @@
 (defun etaf-pip--sync-overlays ()
   "Invoke every function in `etaf-overlay-sync-functions', isolating errors."
   (dolist (fn etaf-overlay-sync-functions)
-    (ignore-errors (funcall fn))))
+    (when (functionp fn)
+      (etaf-pip--safe-call "overlay sync" fn))))
 
 (defun etaf-pip--paint-border (entry)
   "Update ENTRY's 1px child-frame hairline border for focused vs resting state."
@@ -308,7 +320,7 @@
                   (plist-get colors :border-inactive)))
            (painter (plist-get (etaf-pip--entry-host-handle entry) :paint-border)))
       (if (functionp painter)
-          (ignore-errors (funcall painter col))
+          (etaf-pip--safe-call "paint-border" painter col)
         (let ((face (if (facep 'child-frame-border) 'child-frame-border 'internal-border)))
           (unless (equal col (face-attribute face :background fr))
             (set-face-background face col fr)))))))
@@ -376,12 +388,14 @@
                                  :corner (etaf-pip--entry-corner entry))))
               (etaf-set-value (etaf-pip--entry-bounds-ref entry) bounds)
               (etaf-pip--set-header entry)
-              (when-let* ((rt (etaf-runtime-for-buffer buf)))
-                (ignore-errors (etaf-refit rt win))
-                (ignore-errors (etaf-runtime-flush rt)))
+              (when-let* ((rt (etaf-runtime-for-buffer buf))
+                          ((etaf-runtime-mounted-p rt)))
+                (etaf-refit rt win)
+                (etaf-runtime-flush rt))
               (etaf-pip--schedule-gpu-sync)
-              (when-let* ((cb (etaf-pip--entry-resize-fn entry)))
-                (ignore-errors (funcall cb bounds))))))))))
+              (when-let* ((cb (etaf-pip--entry-resize-fn entry))
+                          ((functionp cb)))
+                (etaf-pip--safe-call "on-resize" cb bounds)))))))))
 
 (defun etaf-pip--on-resize-event (entry _arg)
   "Coalesced resize handler for ENTRY across window/frame change hooks."
@@ -638,8 +652,9 @@ With RESTORE-FOCUS non-nil, return input focus to the parent frame."
         (remove-function after-focus-change-function hk)
         (remove-hook 'window-configuration-change-hook hk)
         (setf (etaf-pip--entry-focus-hook entry) nil))
-      (when-let* ((cb (etaf-pip--entry-close-fn entry)))
-        (ignore-errors (funcall cb)))
+      (when-let* ((cb (etaf-pip--entry-close-fn entry))
+                  ((functionp cb)))
+        (etaf-pip--safe-call "on-close" cb))
       (let* ((fr (etaf-pip--entry-frame entry))
              (parent (etaf-pip--entry-parent-frame entry))
              (buf (etaf-pip--entry-buffer entry))
@@ -654,21 +669,24 @@ With RESTORE-FOCUS non-nil, return input focus to the parent frame."
                          (and restore-focus (not (eq (selected-frame) parent))))
                      parent (frame-live-p parent))
             (if (functionp focus-fn)
-                (ignore-errors (funcall focus-fn parent))
-              (ignore-errors (select-frame-set-input-focus parent))))
+                (etaf-pip--safe-call "focus-parent" focus-fn parent)
+              (unless noninteractive
+                (select-frame-set-input-focus parent))))
           (when (functionp park-fn)
-            (setq parked (ignore-errors
-                           (funcall park-fn parent (or restore-focus had-focus)))))
+            (setq parked (etaf-pip--safe-call
+                          "park-frame" park-fn parent (or restore-focus had-focus))))
           (unless parked
-            (when (frame-visible-p fr)
-              (ignore-errors (make-frame-invisible fr t)))))
+            (when (and (frame-live-p fr) (frame-visible-p fr))
+              (make-frame-invisible fr t))))
         (when (and buf (buffer-live-p buf))
-          (when-let* ((rt (etaf-runtime-for-buffer buf)))
-            (ignore-errors (etaf-runtime-clear-header-line rt 'pip))
-            (ignore-errors (etaf-unmount rt)))
-          (ignore-errors (kill-buffer buf)))
-        (when (and fr (frame-live-p fr) (not parked))
-          (ignore-errors (delete-frame fr)))))
+          (when-let* ((rt (etaf-runtime-for-buffer buf))
+                      ((etaf-runtime-mounted-p rt)))
+            (etaf-runtime-clear-header-line rt 'pip)
+            (etaf-unmount rt))
+          (when (buffer-live-p buf)
+            (kill-buffer buf)))
+        (when (and fr (frame-live-p fr) (not parked) (> (length (frame-list)) 1))
+          (delete-frame fr))))
     t))
 
 ;;;###autoload
@@ -739,8 +757,9 @@ that Component to every drag-resize and preset switch automatically."
                :size next
                :corner (etaf-pip--entry-corner entry)))
         (etaf-pip-refresh-chrome id))
-      (when-let* ((cb (etaf-pip--entry-size-change-fn entry)))
-        (ignore-errors (funcall cb next)))
+      (when-let* ((cb (etaf-pip--entry-size-change-fn entry))
+                  ((functionp cb)))
+        (etaf-pip--safe-call "on-size-change" cb next))
       next)))
 
 ;;;###autoload
@@ -756,8 +775,9 @@ that Component to every drag-resize and preset switch automatically."
                         (plist-put (copy-sequence cur) :corner next)))
       (etaf-pip--reposition entry)
       (etaf-pip-refresh-chrome id)
-      (when-let* ((cb (etaf-pip--entry-corner-change-fn entry)))
-        (ignore-errors (funcall cb next)))
+      (when-let* ((cb (etaf-pip--entry-corner-change-fn entry))
+                  ((functionp cb)))
+        (etaf-pip--safe-call "on-corner-change" cb next))
       next)))
 
 ;;;###autoload

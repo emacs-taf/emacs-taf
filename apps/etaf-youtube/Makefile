@@ -7,10 +7,11 @@ EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui
 LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf-db
-SOURCES = lisp/etaf-youtube-theme.el lisp/etaf-youtube-service.el lisp/etaf-youtube-login.el
-SOURCES += lisp/etaf-youtube-images.el lisp/etaf-youtube-store.el
-SOURCES += lisp/etaf-youtube-model.el lisp/etaf-youtube-watch.el
-SOURCES += lisp/etaf-youtube-views.el lisp/etaf-youtube-app.el
+SOURCES = lisp/etaf-youtube-theme.el lisp/etaf-youtube-store.el lisp/etaf-youtube-service.el
+SOURCES += lisp/etaf-youtube-images.el lisp/etaf-youtube-state.el lisp/etaf-youtube-player.el
+SOURCES += lisp/etaf-youtube-model.el lisp/etaf-youtube-login.el
+SOURCES += lisp/etaf-youtube-watch-side.el lisp/etaf-youtube-pip.el lisp/etaf-youtube-watch.el
+SOURCES += lisp/etaf-youtube-cards.el lisp/etaf-youtube-views.el lisp/etaf-youtube-app.el
 SOURCES += etaf-youtube.el benchmarks/performance-scenarios.el
 
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test

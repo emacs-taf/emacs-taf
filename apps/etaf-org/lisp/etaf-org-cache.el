@@ -14,10 +14,7 @@
 (require 'etaf)
 (require 'etaf-doc)
 (require 'etaf-org-node)
-
-(declare-function etaf-org--read "etaf-org-model" (session key))
-(declare-function etaf-org--refresh-block-assets "etaf-org-model" (session))
-(declare-function etaf-org--walk-document-blocks "etaf-org-model" (document fn))
+(require 'etaf-org-state)
 
 (defcustom etaf-org-remote-images t
   "Whether displayed previews asynchronously download remote HTTP(S) images.
@@ -128,7 +125,7 @@ classified `:remote-url'), accepts any non-video HTTP(S) URL."
 
 (defun etaf-org-cache-warm-document (document)
   "Warm in-memory remote image cache from disk for DOCUMENT without network I/O."
-  (when (and document (fboundp 'etaf-org--walk-document-blocks))
+  (when document
     (let ((urls nil))
       (etaf-org--walk-document-blocks
        document
@@ -149,16 +146,15 @@ classified `:remote-url'), accepts any non-video HTTP(S) URL."
                           (plist-put session :image-refresh-pending nil)
                           (plist-put session :image-refresh-timer nil)
                           (when (and (buffer-live-p (plist-get session :buffer))
-                                     (fboundp 'etaf-org--refresh-block-assets))
-                            (etaf-org--refresh-block-assets session))))))
+                                     (functionp etaf-org--refresh-block-assets-fn))
+                            (funcall etaf-org--refresh-block-assets-fn session))))))
       (plist-put session :image-refresh-timer timer))))
 
 (defun etaf-org-cache-request-images (session)
   "Queue asynchronous downloads for uncached remote images in mounted SESSION.
 Does nothing when `etaf-org-remote-images' is nil or SESSION has no live buffer."
   (when (and etaf-org-remote-images
-             (buffer-live-p (plist-get session :buffer))
-             (fboundp 'etaf-org--walk-document-blocks))
+             (buffer-live-p (plist-get session :buffer)))
     (let ((urls nil))
       (etaf-org--walk-document-blocks
        (etaf-org--read session :document)

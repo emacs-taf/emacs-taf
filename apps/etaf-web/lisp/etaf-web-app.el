@@ -1,14 +1,13 @@
-;;; etaf-web-app.el --- Interactive browser shell for etaf-web -*- lexical-binding: t; -*-
+;;; etaf-web-app.el --- Interactive browser shell commands for etaf-web -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 ;;
-;; Browser application shell built on `etaf-app-open' and `etaf-md-view'.
-;; Each opened page owns its own buffer (`*Web: <host>*'), history stack with
-;; scroll-position restore, non-blocking asynchronous loading with retained-Host
-;; progress bar animation, editable address bar with history completion, error
-;; recovery card, and keyboard shortcuts bound through the root Host's `:keys'.
+;; Public browser commands (`etaf-web-open', `etaf-web-back', `etaf-web-forward',
+;; `etaf-web-reload', `etaf-web-stop', `etaf-web-focus-address',
+;; `etaf-web-goto-heading', `etaf-web-set-mode', `etaf-web-close',
+;; `etaf-web-state') and keybindings for the `etaf-web' shell.
 
 ;;; Code:
 
@@ -20,24 +19,9 @@
 (require 'etaf-md)
 (require 'etaf-web-cache)
 (require 'etaf-web-adapter)
-(require 'etaf-web-router)
-(require 'etaf-web-cdp)
-(require 'etaf-web-live)
 (require 'etaf-web-views)
-
-(defcustom etaf-web-external-browser-function nil
-  "Function called with URL when handing a page off to a pixel browser.
-When nil, falls back to `browse-url'.  Set this to a function such as
-`chromel' to open external or canvas-heavy pages inside an embedded browser."
-  :type '(choice (const :tag "Use browse-url" nil)
-                 function)
-  :group 'etaf-web)
-
-(defvar etaf-web--url-history nil
-  "Global MRU list of visited URLs used for address-bar completion.")
-
-(defconst etaf-web--anim-interval 0.06
-  "Seconds between smooth progress-bar easing frames (retained span patch).")
+(require 'etaf-web-nav)
+(require 'etaf-web-session)
 
 (defconst etaf-web--keys
   '(("RET"       etaf-web--activate-at-point "激活当前链接或控件")
@@ -79,1168 +63,20 @@ When nil, falls back to `browse-url'.  Set this to a function such as
     (:close      etaf-web-close "关闭页面"))
   "Root Host key bindings for an `etaf-web' browser buffer.")
 
-(defvar-local etaf-web--goal-column nil
-  "Preserved visual column across consecutive vertical cursor steps.")
-
-(defconst etaf-web--toolbar-focus-refs
-  '(web-back web-forward web-reload web-stop web-address
-    web-address-input web-mode-button)
-  "Toolbar Host references whose logical focus should not outlive navigation.")
-
-;;; ---------------------------------------------------------------------------
-;;; Session helpers
-;;; ---------------------------------------------------------------------------
-
-(defun etaf-web--current-session (&optional buffer)
-  "Return the `etaf-web' browser session of BUFFER (default current), or error."
-  (or (with-current-buffer (or buffer (current-buffer))
-        (let ((st (ignore-errors (etaf-app-state))))
-          (and (listp st) (eq (plist-get st :app) 'etaf-web) st)))
-      (user-error "Not an ETAF Web browser buffer")))
-
-(defun etaf-web--record-url-history (url)
-  "Push URL to the front of `etaf-web--url-history', capped at 100 entries."
-  (when (and (stringp url) (not (string-empty-p url)))
-    (setq etaf-web--url-history
-          (seq-take (cons url (delete url etaf-web--url-history)) 100))))
-
-(defun etaf-web--buffer-name-for-source (canonical)
-  "Generate a fresh unique buffer name `*Web: <host>*' for CANONICAL."
-  (let* ((parts (etaf-web--url-parts canonical))
-         (host (car parts))
-         (path (cdr parts))
-         (label (cond
-                 ((and (not (string-empty-p host))
-                       (not (equal host "file")))
-                  host)
-                 ((not (string-empty-p path))
-                  (file-name-nondirectory path))
-                 (t "page"))))
-    (generate-new-buffer-name (format "*Web: %s*" label))))
-
-(defun etaf-web--select-other-window ()
-  "Select another window for `other-window' display, splitting if needed."
-  (let ((target (if (one-window-p t)
-                    (or (split-window-sensibly)
-                        (ignore-errors (split-window-right))
-                        (selected-window))
-                  (next-window))))
-    (when (window-live-p target)
-      (select-window target))))
-
-(defun etaf-web--current-scroll-offset (rt)
-  "Return the current line scroll offset of `web-scroll' in RT, or 0."
-  (if (and rt (etaf-runtime-mounted-p rt)
-           (etaf-runtime-host-props-for rt 'web-scroll))
-      (etaf-scroll-offset rt 'web-scroll)
-    0))
-
-(defun etaf-web--save-scroll-position (session)
-  "Record viewport scroll offset and point on SESSION's active history item."
-  (let* ((buf (plist-get session :buffer))
-         (idx (plist-get session :history-index))
-         (hist (plist-get session :history)))
-    (when (and (buffer-live-p buf) (integerp idx) (>= idx 0) (< idx (length hist)))
-      (let* ((entry (nth idx hist))
-             (rt (etaf-runtime-for-buffer buf)))
-        (with-current-buffer buf
-          (plist-put entry :point (point))
-          (plist-put entry :scroll-offset
-                     (etaf-web--current-scroll-offset rt)))))))
-
-(defun etaf-web--scroll-host-p (rt ref)
-  "Return non-nil when Host REF in RT is an `:overflow scroll' viewport."
-  (and rt ref
-       (eq (plist-get (etaf-runtime-host-props-for rt ref) :overflow) 'scroll)))
-
-(defun etaf-web--active-scroll-ref (rt &optional pos)
-  "Return the scrollable Host ref at POS (default point) in RT, or `web-scroll'."
-  (when (and rt (etaf-runtime-mounted-p rt))
-    (or (etaf-host-ref-at rt (or pos (point))
-                          (lambda (ref) (etaf-web--scroll-host-p rt ref)))
-        (and (etaf-runtime-host-props-for rt 'web-scroll) 'web-scroll))))
-
-(defun etaf-web--scroll-line-range (rt ref)
-  "Return `(TOP-LINE . BOT-LINE)' painted line numbers of scroll Host REF in RT."
-  (when-let* ((bounds (and rt ref (etaf-host-ref-bounds rt ref)))
-              (beg (car bounds))
-              (end (cdr bounds)))
-    (cons (line-number-at-pos beg)
-          (line-number-at-pos (max beg (1- end))))))
-
-(defun etaf-web--pane-line-span (rt ref)
-  "Return `(BEG . END)' on current line belonging to scroll Host REF in RT."
-  (let ((bol (line-beginning-position))
-        (eol (line-end-position)))
-    (if (not (and rt ref (etaf-runtime-mounted-p rt)))
-        (cons bol eol)
-      (let* ((here (min (max (point) bol) (max bol (1- eol))))
-             (pred (lambda (r) (eq r ref))))
-        (if (not (eq (etaf-host-ref-at rt here pred) ref))
-            (cons bol eol)
-          (let ((left here)
-                (right here))
-            (while (and (> left bol)
-                        (eq (etaf-host-ref-at rt (1- left) pred) ref))
-              (setq left (1- left)))
-            (while (and (< right eol)
-                        (eq (etaf-host-ref-at rt right pred) ref))
-              (setq right (1+ right)))
-            (cons left right)))))))
-
-(defun etaf-web--first-content-pos-in-pane (rt ref &optional from-end)
-  "Return first (or last when FROM-END) non-blank position inside REF in RT."
-  (when-let* ((bounds (and rt ref (etaf-host-ref-bounds rt ref)))
-              (beg (car bounds))
-              (end (cdr bounds)))
-    (let ((pred (lambda (r) (eq r ref)))
-          (found nil))
-      (save-excursion
-        (if from-end
-            (let ((line-pos (save-excursion
-                              (goto-char (max beg (1- end)))
-                              (line-beginning-position))))
-              (while (and (not found) (>= line-pos beg))
-                (goto-char line-pos)
-                (let ((p (line-beginning-position))
-                      (leol (min end (line-end-position)))
-                      (line-hit nil))
-                  (while (< p leol)
-                    (let ((ch (char-after p)))
-                      (when (and ch (not (memq ch '(?\s ?\t ?\n)))
-                                 (eq (etaf-host-ref-at rt p pred) ref))
-                        (setq line-hit p p leol)))
-                    (setq p (1+ p)))
-                  (when line-hit (setq found line-hit)))
-                (if (= line-pos (point-min))
-                    (setq line-pos -1)
-                  (goto-char line-pos)
-                  (forward-line -1)
-                  (setq line-pos (point)))))
-          (let ((p beg))
-            (while (and (not found) (< p end))
-              (let ((ch (char-after p)))
-                (when (and ch (not (memq ch '(?\s ?\t ?\n)))
-                           (eq (etaf-host-ref-at rt p pred) ref))
-                  (setq found p)))
-              (setq p (1+ p))))))
-      (or found beg))))
-
-(defun etaf-web--body-initial-point (session)
-  "Return initial body cursor position for SESSION's rendered page."
-  (let* ((buf (plist-get session :buffer))
-         (rt (and (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-    (if (buffer-live-p buf)
-        (with-current-buffer buf
-          (or (and rt (etaf-runtime-mounted-p rt)
-                   (etaf-runtime-host-props-for rt 'web-scroll)
-                   (etaf-web--first-content-pos-in-pane rt 'web-scroll nil))
-              (save-excursion
-                (goto-char (point-min))
-                (if (zerop (forward-line 1)) (point) (point-min)))))
-      1)))
-
-(defun etaf-web--sync-window-point (&optional pos)
-  "Keep displaying window point synced to POS (default point) with fixed top."
-  (let ((pt (or pos (point))))
-    (when-let* ((win (get-buffer-window (current-buffer) t)))
-      (set-window-point win pt)
-      (set-window-start win (point-min) t))))
-
-(defun etaf-web--filter-buffer-substring (beg end &optional _delete)
-  "Return property-free text from BEG..END, stripping Ebox layout margin padding."
-  (let ((text (buffer-substring-no-properties beg end)))
-    (if (not (string-match-p "\n" text))
-        text
-      (let* ((lines (split-string text "\n"))
-             (trimmed (mapcar (lambda (ln)
-                                (replace-regexp-in-string "[ \t]+\\'" "" ln))
-                              lines))
-             (non-empty (cl-remove-if #'string-empty-p trimmed))
-             (at-bol (save-excursion (goto-char beg) (bolp)))
-             (min-indent
-              (when (and non-empty
-                         (or at-bol
-                             (string-prefix-p " " (car trimmed))))
-                (cl-loop for ln in non-empty
-                         minimize (if (string-match "\\` +" ln)
-                                      (match-end 0)
-                                    0)))))
-        (mapconcat (lambda (ln)
-                     (if (and min-indent (> min-indent 0)
-                              (>= (length ln) min-indent))
-                         (substring ln min-indent)
-                       ln))
-                   trimmed "\n")))))
-
-(defun etaf-web--restore-scroll-position (session scroll-offset saved-point)
-  "Restore viewport SCROLL-OFFSET and SAVED-POINT in SESSION's live buffer."
-  (let* ((buf (plist-get session :buffer))
-         (rt (and (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-    (when (buffer-live-p buf)
-      (with-current-buffer buf
-        (when (and rt (etaf-runtime-mounted-p rt)
-                   (etaf-runtime-host-props-for rt 'web-scroll))
-          (etaf-scroll-to rt 'web-scroll
-                          (if (integerp scroll-offset)
-                              (max 0 scroll-offset)
-                            0)))
-        (let* ((target (or saved-point (etaf-web--body-initial-point session)))
-               (pt (max (point-min) (min (point-max) target))))
-          (goto-char pt)
-          (etaf-web--sync-window-point pt))))))
-
-(defun etaf-web--bump-chrome-if-focused (session)
-  "Bump SESSION's `:chrome-gen' when a toolbar Host holds stale logical focus.
-Replacing the toolbar action group's `:key' releases stale toolbar focus via
-ETAF's own lifecycle so subsequent `point + RET' on body links is never
-redirected back to the toolbar."
-  (let* ((buf (plist-get session :buffer))
-         (rt (and (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-    (when (and rt (etaf-runtime-mounted-p rt)
-               (memq (etaf-focused-host-ref rt) etaf-web--toolbar-focus-refs))
-      (etaf-set-value (plist-get session :chrome-gen)
-                      (1+ (or (etaf-value (plist-get session :chrome-gen)) 0))))))
-
-(defun etaf-web--pressable-at-p (pos)
-  "Return non-nil when POS carries a pointer-activatable Host keymap."
-  (when (and (integer-or-marker-p pos)
-             (<= (point-min) pos) (< pos (point-max))
-             (not (eq (char-after pos) ?\n)))
-    (let* ((km (get-text-property pos 'keymap))
-           (cmd (and (keymapp km) (lookup-key km [mouse-1]))))
-      (and (commandp cmd) t))))
-
-(defun etaf-web--trigger-at (rt pos)
-  "Trigger the innermost enabled `:on-press' Host at POS in RT.
-Return non-nil when a Host handler fired."
-  (when (and rt (etaf-runtime-mounted-p rt)
-             (integer-or-marker-p pos)
-             (<= (point-min) pos) (< pos (point-max))
-             (not (eq (char-after pos) ?\n)))
-    (let ((last-input-event ?\r))
-      (cl-some (lambda (hid)
-                 (etaf-runtime-trigger-host-press rt hid))
-               (etaf-runtime-host-id-at rt pos)))))
-
-(defun etaf-web--line-link-position ()
-  "Return the nearest position on the current body line with a pressable Host.
-Skips row 1 (the fixed toolbar) so padding spaces on the toolbar never trigger
-accidental button activation, while leading/trailing padding on centered heading
-links in the reading column resolves cleanly to the link run."
-  (when (> (line-number-at-pos) 1)
-    (let* ((here (point))
-           (bol (line-beginning-position))
-           (eol (line-end-position))
-           (best nil)
-           (best-dist most-positive-fixnum)
-           (p bol))
-      (while (< p eol)
-        (let ((next (next-single-property-change p 'keymap nil eol)))
-          (when (etaf-web--pressable-at-p p)
-            (let ((dist (cond ((< here p) (- p here))
-                              ((>= here next) (1+ (- here next)))
-                              (t 0))))
-              (when (< dist best-dist)
-                (setq best p best-dist dist))))
-          (setq p next)))
-      best)))
-
-(defun etaf-web--activate-at-point ()
-  "Activate the link or control at point, or the link on the current body line.
-When point rests on leading or trailing padding of a centered heading link
-\(where the inner link run's hit box does not paint padding cells), resolves to
-that line's link run instead of failing."
-  (let* ((session (etaf-web--current-session))
-         (buf (plist-get session :buffer))
-         (rt (and (buffer-live-p buf) (etaf-runtime-for-buffer buf)))
-         (focused (and rt (etaf-runtime-mounted-p rt) (etaf-focused-host-ref rt)))
-         (at-focused (and focused
-                          (eql (point) (etaf-host-ref-position rt focused)))))
-    (cond
-     (at-focused
-      (etaf-activate rt))
-     ((etaf-web--pressable-at-p (point))
-      (when (memq focused etaf-web--toolbar-focus-refs)
-        (etaf-web--bump-chrome-if-focused session)
-        (when rt (etaf-runtime-flush rt)))
-      (unless (etaf-web--trigger-at rt (point))
-        (etaf-activate rt)))
-     (t
-      (if-let* ((target (etaf-web--line-link-position)))
-          (progn
-            (when (memq focused etaf-web--toolbar-focus-refs)
-              (etaf-web--bump-chrome-if-focused session)
-              (when rt (etaf-runtime-flush rt)))
-            (goto-char target)
-            (unless (etaf-web--trigger-at rt target)
-              (etaf-activate rt)))
-        (message "当前位置没有可激活的链接或控件"))))))
-
-(defun etaf-web--vertical-command-p (cmd)
-  "Return non-nil when CMD is a vertical cursor-movement command."
-  (or (memq cmd '(etaf-web--cursor-next-line
-                  etaf-web--cursor-previous-line
-                  next-line previous-line))
-      (and (symbolp cmd)
-           (equal (symbol-name cmd) "etaf-key-direction"))))
-
-(defun etaf-web--cursor-move-char (delta)
-  "Move cursor horizontally by DELTA characters, clamping within buffer bounds."
-  (setq etaf-web--goal-column nil)
-  (let ((target (max (point-min) (min (point-max) (+ (point) delta)))))
-    (goto-char target)
-    (etaf-web--sync-window-point target)))
-
-(defun etaf-web--cursor-step-line (delta)
-  "Move cursor vertically by DELTA lines, auto-scrolling enclosing viewport."
-  (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
-         (col (or goal-column
-                  (and (etaf-web--vertical-command-p last-command)
-                       etaf-web--goal-column)
-                  (current-column)))
-         (step (if (< delta 0) -1 1))
-         (count (abs delta)))
-    (setq etaf-web--goal-column col)
-    (dotimes (_ count)
-      (let* ((sref (and rt (etaf-runtime-mounted-p rt)
-                        (etaf-host-ref-at
-                         rt (point)
-                         (lambda (r) (etaf-web--scroll-host-p rt r)))))
-             (range (and sref (etaf-web--scroll-line-range rt sref)))
-             (top-line (car range))
-             (bot-line (cdr range))
-             (cur-line (line-number-at-pos (point))))
-        (cond
-         ;; At bottom edge of scrollable pane: scroll pane down 1 row.
-         ((and (> step 0) sref bot-line (>= cur-line bot-line))
-          (ignore-errors (etaf-scroll-by rt sref 1))
-          (goto-char (point-min))
-          (forward-line (max 0 (1- bot-line)))
-          (move-to-column col))
-         ;; Normal move down inside buffer.
-         ((> step 0)
-          (when (< (line-end-position) (point-max))
-            (forward-line 1)
-            (move-to-column col)))
-         ;; At top edge of scrollable pane with scroll offset > 0: scroll up 1 row.
-         ((and (< step 0) sref top-line (<= cur-line top-line)
-               (> (or (ignore-errors (etaf-scroll-offset rt sref)) 0) 0))
-          (ignore-errors (etaf-scroll-by rt sref -1))
-          (goto-char (point-min))
-          (forward-line (max 0 (1- top-line)))
-          (move-to-column col))
-         ;; Normal move up inside buffer.
-         ((< step 0)
-          (when (> cur-line 1)
-            (forward-line -1)
-            (move-to-column col))))))
-    (etaf-web--sync-window-point (point))))
-
-(defun etaf-web--cursor-next-line (&optional arg)
-  "Move cursor down ARG lines (default 1), scrolling the viewport at bottom."
-  (handle-shift-selection)
-  (etaf-web--cursor-step-line (or arg (prefix-numeric-value current-prefix-arg))))
-
-(defun etaf-web--cursor-previous-line (&optional arg)
-  "Move cursor up ARG lines (default 1), scrolling the viewport at top."
-  (handle-shift-selection)
-  (etaf-web--cursor-step-line (- (or arg (prefix-numeric-value current-prefix-arg)))))
-
-(defun etaf-web--cursor-forward-char (&optional arg)
-  "Move cursor forward ARG characters (default 1)."
-  (handle-shift-selection)
-  (etaf-web--cursor-move-char (or arg (prefix-numeric-value current-prefix-arg))))
-
-(defun etaf-web--cursor-backward-char (&optional arg)
-  "Move cursor backward ARG characters (default 1)."
-  (handle-shift-selection)
-  (etaf-web--cursor-move-char (- (or arg (prefix-numeric-value current-prefix-arg)))))
-
-(defun etaf-web--cursor-beginning-of-line ()
-  "Move cursor to first non-space char in current pane line, or line start."
-  (handle-shift-selection)
-  (setq etaf-web--goal-column nil)
-  (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
-         (sref (and rt (etaf-runtime-mounted-p rt)
-                    (etaf-host-ref-at
-                     rt (point)
-                     (lambda (r) (etaf-web--scroll-host-p rt r)))))
-         (span (etaf-web--pane-line-span rt sref))
-         (beg (car span))
-         (end (cdr span))
-         (first-nonws
-          (save-excursion
-            (goto-char beg)
-            (skip-chars-forward " \t" end)
-            (if (< (point) end) (point) beg)))
-         (bol (line-beginning-position))
-         (target (cond
-                  ((not (= (point) first-nonws)) first-nonws)
-                  ((not (= (point) beg)) beg)
-                  (t bol))))
-    (goto-char target)
-    (etaf-web--sync-window-point target)))
-
-(defun etaf-web--cursor-end-of-line ()
-  "Move cursor after last non-space char in current pane line, or line end."
-  (handle-shift-selection)
-  (setq etaf-web--goal-column nil)
-  (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
-         (sref (and rt (etaf-runtime-mounted-p rt)
-                    (etaf-host-ref-at
-                     rt (point)
-                     (lambda (r) (etaf-web--scroll-host-p rt r)))))
-         (span (etaf-web--pane-line-span rt sref))
-         (beg (car span))
-         (end (cdr span))
-         (last-nonws
-          (save-excursion
-            (goto-char end)
-            (skip-chars-backward " \t" beg)
-            (if (> (point) beg) (point) end)))
-         (eol (line-end-position))
-         (target (cond
-                  ((not (= (point) last-nonws)) last-nonws)
-                  ((not (= (point) end)) end)
-                  (t eol))))
-    (goto-char target)
-    (etaf-web--sync-window-point target)))
-
-(defun etaf-web--beginning-of-page ()
-  "Scroll active pane to the top and place cursor on its first content line."
-  (handle-shift-selection)
-  (setq etaf-web--goal-column nil)
-  (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
-         (sref (etaf-web--active-scroll-ref rt)))
-    (when sref
-      (ignore-errors (etaf-scroll-to rt sref 'start)))
-    (let ((pt (or (and sref (etaf-web--first-content-pos-in-pane rt sref nil))
-                  (point-min))))
-      (goto-char pt)
-      (etaf-web--sync-window-point pt))))
-
-(defun etaf-web--end-of-page ()
-  "Scroll active pane to the bottom and place cursor on its last content line."
-  (handle-shift-selection)
-  (setq etaf-web--goal-column nil)
-  (let* ((rt (etaf-runtime-for-buffer (current-buffer)))
-         (sref (etaf-web--active-scroll-ref rt)))
-    (when sref
-      (ignore-errors (etaf-scroll-to rt sref 'end)))
-    (let ((pt (or (and sref (etaf-web--first-content-pos-in-pane rt sref t))
-                  (point-max))))
-      (goto-char pt)
-      (etaf-web--sync-window-point pt))))
-
-(defun etaf-web--handle-direction (session direction)
-  "Handle arrow DIRECTION in SESSION as normal Emacs cursor movement.
-Releases control when a text input is active or a splitter/slider holds focus."
-  (let* ((buf (plist-get session :buffer))
-         (rt (and (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-    (if (or (not (and rt (etaf-runtime-mounted-p rt)))
-            (etaf-text-input-active-p rt))
-        'release
-      (with-current-buffer buf
-        (let* ((focused (etaf-focused-host-ref rt))
-               (focused-props (and focused (etaf-runtime-host-props-for rt focused)))
-               (focused-role (and focused-props (plist-get focused-props :role))))
-          (if (and focused
-                   (memq focused-role '(separator slider))
-                   (eql (point) (etaf-host-ref-position rt focused)))
-              'release
-            (handle-shift-selection)
-            (pcase direction
-              ('right (etaf-web--cursor-move-char 1))
-              ('left  (etaf-web--cursor-move-char -1))
-              ('down  (etaf-web--cursor-step-line 1))
-              ('up    (etaf-web--cursor-step-line -1)))
-            'handled))))))
-
-(defun etaf-web--copy-url-at-point ()
-  "Copy link URL at point (if any) or the current page URL to the kill ring."
-  (let* ((session (etaf-web--current-session))
-         (help (get-text-property (point) 'help-echo))
-         (link-url
-          (when (stringp help)
-            (cond
-             ((string-match "https?://[^ \t\n\r\"'<>()（）]+" help)
-              (match-string 0 help))
-             ((string-match "file://[^ \t\n\r\"'<>()（）]+" help)
-              (match-string 0 help)))))
-         (url (or link-url (etaf-value (plist-get session :url)) "")))
-    (if (string-empty-p url)
-        (message "当前页面没有可复制的地址")
-      (kill-new url)
-      (message "已复制地址: %s" url))))
-
-(defun etaf-web--scroll-page (step)
-  "Scroll the active page viewport STEP screens in the current browser buffer."
-  (when-let* ((buf (and (derived-mode-p 'fundamental-mode) (current-buffer)))
-              (rt (and (etaf-app-state buf) (etaf-runtime-for-buffer buf)))
-              (sref (etaf-web--active-scroll-ref rt)))
-    (let* ((win (get-buffer-window buf t))
-           (rows (if (window-live-p win) (window-body-height win) 24))
-           (delta (* step (max 3 (- rows 3)))))
-      (with-current-buffer buf
-        (let ((pt (point)))
-          (condition-case nil
-              (etaf-scroll-by rt sref delta)
-            (etaf-runtime-error nil))
-          (goto-char (max (point-min) (min (point-max) pt)))
-          (etaf-web--sync-window-point (point)))))))
-
-(defun etaf-web-scroll-page-down ()
-  "Scroll the page down by one screen."
-  (etaf-web--scroll-page 1))
-
-(defun etaf-web-scroll-page-up ()
-  "Scroll the page up by one screen."
-  (etaf-web--scroll-page -1))
-
-(defun etaf-web--sync-history-refs (session)
-  "Update reactive `:can-back' and `:can-forward' refs on SESSION."
-  (let ((idx (or (plist-get session :history-index) -1))
-        (len (length (plist-get session :history))))
-    (etaf-batch
-      (etaf-set-value (plist-get session :can-back) (> idx 0))
-      (etaf-set-value (plist-get session :can-forward) (and (>= idx 0) (< idx (1- len)))))))
-
-;;; ---------------------------------------------------------------------------
-;;; Retained-Host smooth progress bar animation (zero full-view rerender)
-;;; ---------------------------------------------------------------------------
-
-(defun etaf-web--stop-anim (session)
-  "Cancel any running inline progress easing timer on SESSION."
-  (when-let* ((tm (plist-get session :anim-timer)))
-    (when (timerp tm) (cancel-timer tm))
-    (plist-put session :anim-timer nil)))
-
-(defun etaf-web--patch-progress-hosts (session)
-  "Update retained inline text-progress Host in-place without rerendering."
-  (let* ((buf (plist-get session :buffer))
-         (rt (and (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-    (when (and rt (etaf-runtime-mounted-p rt)
-               (not (etaf-value (plist-get session :address-editing)))
-               (etaf-runtime-host-props-for rt 'web-status))
-      (let* ((vw (max 44 (or (etaf-value (plist-get session :viewport-width)) 96)))
-             (narrow (< vw etaf-web--narrow-breakpoint))
-             (prog (or (plist-get session :progress-display) 0.0))
-             (phase (etaf-value (plist-get session :phase)))
-             (stage (etaf-value (plist-get session :stage-label)))
-             (elapsed (if (plist-get session :started-at)
-                          (- (float-time) (plist-get session :started-at))
-                        0.0))
-             (page (etaf-value (plist-get session :page)))
-             (mode-label (and (listp page) (plist-get page :mode-label)))
-             (status-str (etaf-web--status-text
-                          phase stage elapsed prog
-                          (etaf-value (plist-get session :cached))
-                          narrow mode-label)))
-        (etaf-runtime-update-host-contents
-         rt (list (cons 'web-status status-str)))))))
-
-(defun etaf-web--anim-tick (session)
-  "Advance inline text-progress easing via retained Host span-patch."
-  (let ((buf (plist-get session :buffer)))
-    (if (or (not (buffer-live-p buf))
-            (not (eq (etaf-value (plist-get session :phase)) 'loading)))
-        (etaf-web--stop-anim session)
-      (let* ((cur (or (plist-get session :progress-display) 0.0))
-             (target (or (plist-get session :progress-target) 0.15))
-             ;; Ease smoothly toward target, with gentle creep up to 0.90 while waiting.
-             (ceiling (max target (min 0.90 (+ target 0.35))))
-             (step (if (< cur target)
-                       (max 0.015 (* 0.22 (- target cur)))
-                     (* 0.018 (- ceiling cur))))
-             (next (min 0.96 (+ cur step))))
-        (plist-put session :progress-display next)
-        (etaf-web--patch-progress-hosts session)))))
-
-(defun etaf-web--start-anim (session)
-  "Start 60 ms retained-Host progress easing timer for SESSION."
-  (etaf-web--stop-anim session)
-  (plist-put session :started-at (float-time))
-  (plist-put session :anim-timer
-             (run-with-timer etaf-web--anim-interval etaf-web--anim-interval
-                             #'etaf-web--anim-tick session)))
-
-(defun etaf-web--finish-progress-bar (session)
-  "Stop progress animation cleanly; idle header shows minimal status only."
-  (etaf-web--stop-anim session)
-  (plist-put session :progress-target 1.0)
-  (plist-put session :progress-display 1.0))
-
-;;; ---------------------------------------------------------------------------
-;;; Navigation, `#anchor' jump & `etaf-md' session creation
-;;; ---------------------------------------------------------------------------
-
-(defun etaf-web--session-outline (session)
-  "Return outline `(LEVEL TEXT ID)' list for SESSION from `etaf-md' or page."
-  (let ((md (etaf-value (plist-get session :md-session)))
-        (page (etaf-value (plist-get session :page))))
-    (cond
-     (md (etaf-md-outline md))
-     ((listp page) (plist-get page :outline))
-     (t nil))))
-
-(defun etaf-web--locate-heading (session index)
-  "Scroll SESSION's page viewport to outline heading INDEX and return position."
-  (let ((buf (plist-get session :buffer))
-        (md (etaf-value (plist-get session :md-session))))
-    (when (buffer-live-p buf)
-      (let ((pos
-             (cond
-              (md (etaf-md-locate md index))
-              (t
-               (when-let* ((outline (etaf-web--session-outline session))
-                           (entry (nth index outline))
-                           (id (nth 2 entry))
-                           (ref (and (stringp id) (not (string-empty-p id))
-                                     (intern (format "etaf-md-heading-%s" id))))
-                           (rt (etaf-runtime-for-buffer buf)))
-                 (when (and (etaf-runtime-mounted-p rt)
-                            (etaf-runtime-host-props-for rt ref))
-                   (etaf-scroll-into-view rt ref 'start)
-                   (when-let* ((p (etaf-host-ref-position rt ref)))
-                     (with-current-buffer buf
-                       (goto-char p)
-                       p))))))))
-        (when pos
-          (with-current-buffer buf
-            (when-let* ((win (get-buffer-window buf t)))
-              (set-window-point win pos)
-              (set-window-start win (point-min) t)))
-          (plist-put session :heading-index index))
-        pos))))
-
-(defun etaf-web--jump-anchor (session fragment)
-  "Scroll SESSION's page viewport to the heading matching FRAGMENT."
-  (let ((buf (plist-get session :buffer))
-        (outline (etaf-web--session-outline session)))
-    (when (and (buffer-live-p buf) outline fragment (not (string-empty-p fragment)))
-      (let* ((decoded (or (ignore-errors (url-unhex-string fragment)) fragment))
-             (norm (downcase decoded))
-             (norm-raw (downcase fragment))
-             (idx (cl-position-if
-                   (lambda (entry)
-                     (let ((text (downcase (or (nth 1 entry) "")))
-                           (id (downcase (or (nth 2 entry) ""))))
-                       (or (equal id norm)
-                           (equal id norm-raw)
-                           (equal text norm)
-                           (string-match-p (regexp-quote norm) id))))
-                   outline)))
-        (when idx
-          (etaf-web--locate-heading session idx))))))
-
-(defun etaf-web--open-in-external-browser (url)
-  "Open URL via `etaf-web-external-browser-function' or `browse-url'."
-  (when (and (stringp url) (not (string-empty-p url)))
-    (if (functionp etaf-web-external-browser-function)
-        (funcall etaf-web-external-browser-function url)
-      (browse-url url))))
-
-(defun etaf-web--make-md-session-from-text (session text title)
-  "Build an `etaf-md-create' session from Markdown TEXT inside browser SESSION."
-  (let ((theme-mode (etaf-value (plist-get session :theme-mode))))
-    (etaf-md-create
-     :text (or text "")
-     :title title
-     :theme (if (eq theme-mode 'auto) 'auto theme-mode)
-     :link-hover nil
-     :heading-underline nil
-     :on-link
-     (lambda (url)
-       (cond
-        ((string-prefix-p "browser:" url)
-         (etaf-web--open-in-external-browser
-          (substring url (length "browser:")))
-         t)
-        ((string-prefix-p "#" url)
-         (etaf-web--jump-anchor session (substring url 1))
-         t)
-        ((etaf-web--http-url-p url)
-         (let* ((frag (and (string-match "#\\(.+\\)\\'" url)
-                           (match-string 1 url))))
-           (etaf-web--navigate session url :push t :fragment frag))
-         t)
-        (t nil))))))
-
-(defun etaf-web--make-md-session (session index-file title)
-  "Build an `etaf-md-create' session for INDEX-FILE inside browser SESSION."
-  (let* ((theme-mode (etaf-value (plist-get session :theme-mode)))
-         (md (etaf-md-create
-              :file index-file
-              :title title
-              :theme (if (eq theme-mode 'auto) 'auto theme-mode)
-              :link-hover nil
-              :heading-underline nil
-              :on-link
-              (lambda (url)
-                (cond
-                 ((string-prefix-p "browser:" url)
-                  (etaf-web--open-in-external-browser
-                   (substring url (length "browser:")))
-                  t)
-                 ((string-prefix-p "#" url)
-                  (etaf-web--jump-anchor session (substring url 1))
-                  t)
-                 ((etaf-web--http-url-p url)
-                  (let* ((frag (and (string-match "#\\(.+\\)\\'" url)
-                                    (match-string 1 url))))
-                    (etaf-web--navigate session url :push t :fragment frag))
-                  t)
-                 (t nil))))))
-    md))
-
-(defun etaf-web--make-reader-page (canonical title md)
-  "Wrap Tier 1 `etaf-md' session MD in a uniform Page Controller."
-  (etaf-web--make-page-controller
-   :tier 't1
-   :adapter nil
-   :mode-label nil
-   :url canonical
-   :title title
-   :md-session md
-   :render (lambda (_ctx) (etaf-md-view md))
-   :on-theme (lambda (next) (etaf-md-set-theme md next))
-   :on-width (lambda (delta) (etaf-md-adjust-width md delta))))
-
-(defun etaf-web--install-page (session gen canonical page cached restore-scroll fragment)
-  "Commit ready PAGE controller onto SESSION if generation GEN is still current."
-  (when (and (eql gen (plist-get session :generation))
-             (buffer-live-p (plist-get session :buffer)))
-    (let* ((old-page (etaf-value (plist-get session :page)))
-           (page-url (or (plist-get page :url) canonical))
-           (title (or (plist-get page :title)
-                      (car (etaf-web--url-parts page-url))))
-           (md (plist-get page :md-session))
-           (idx (plist-get session :history-index))
-           (hist (plist-get session :history)))
-      (unless (eq old-page page)
-        (etaf-web--dispose-page-controller old-page))
-      (when (and (integerp idx) (>= idx 0) (< idx (length hist)))
-        (plist-put (nth idx hist) :title title))
-      (etaf-web--finish-progress-bar session)
-      (etaf-batch
-        (etaf-set-value (plist-get session :url) page-url)
-        (etaf-set-value (plist-get session :title) title)
-        (etaf-set-value (plist-get session :cached) cached)
-        (etaf-set-value (plist-get session :page) page)
-        (etaf-set-value (plist-get session :md-session) md)
-        (etaf-set-value (plist-get session :md-gen)
-                        (1+ (or (etaf-value (plist-get session :md-gen)) 0)))
-        (etaf-set-value (plist-get session :stage-label)
-                        (or (plist-get page :mode-label)
-                            (if cached "缓存" "完成")))
-        (etaf-set-value (plist-get session :phase) 'ready)
-        (etaf-web--bump-chrome-if-focused session))
-      (let ((buf (plist-get session :buffer)))
-        (when (buffer-live-p buf)
-          (let ((new-host (car (etaf-web--url-parts page-url))))
-            (when (and (stringp new-host)
-                       (not (string-empty-p new-host))
-                       (not (equal new-host (plist-get session :buffer-host))))
-              (plist-put session :buffer-host new-host)
-              (with-current-buffer buf
-                (rename-buffer (etaf-web--buffer-name-for-source page-url) t))))
-          (when-let* ((rt (etaf-runtime-for-buffer buf)))
-            (etaf-runtime-flush rt))
-          (cond
-           (restore-scroll
-            (etaf-web--restore-scroll-position
-             session (car restore-scroll) (cdr restore-scroll)))
-           (fragment
-            (unless (etaf-web--jump-anchor session fragment)
-              (etaf-web--restore-scroll-position session 0 nil)))
-           (t
-            (etaf-web--restore-scroll-position session 0 nil))))))))
-
-(defun etaf-web--commit-error (session gen err-info)
-  "Commit error card ERR-INFO onto SESSION if generation GEN is still current."
-  (when (and (eql gen (plist-get session :generation))
-             (buffer-live-p (plist-get session :buffer)))
-    (etaf-web--stop-anim session)
-    (plist-put session :progress-display 0.0)
-    (etaf-batch
-      (etaf-set-value (plist-get session :error-info) err-info)
-      (etaf-set-value (plist-get session :stage-label) "失败")
-      (etaf-set-value (plist-get session :phase) 'error)
-      (etaf-web--bump-chrome-if-focused session))
-    (when-let* ((rt (etaf-runtime-for-buffer (plist-get session :buffer))))
-      (etaf-runtime-flush rt))))
-
-(defun etaf-web--make-link-handler (session)
-  "Return standard link activation callback for browser SESSION."
-  (lambda (url)
-    (cond
-     ((string-prefix-p "browser:" url)
-      (etaf-web--open-in-external-browser
-       (substring url (length "browser:")))
-      t)
-     ((string-prefix-p "#" url)
-      (etaf-web--jump-anchor session (substring url 1))
-      t)
-     ((etaf-web--http-url-p url)
-      (let* ((frag (and (string-match "#\\(.+\\)\\'" url)
-                        (match-string 1 url))))
-        (etaf-web--navigate session url :push t :fragment frag))
-      t)
-     (t nil))))
-
-(defun etaf-web--start-adapter (session job gen adapter canonical headers html dom
-                                        force restore-scroll fragment on-stage)
-  "Launch Tier 2 ADAPTER for SESSION under JOB and generation GEN.
-Returns non-nil when ADAPTER claimed the load, or nil to fall back to Tier 1."
-  (let* ((adapter-name (plist-get adapter :name))
-         (adapter-label (plist-get adapter :label))
-         (open-fn (plist-get adapter :open))
-         (ctx (list :url canonical
-                    :headers headers
-                    :html html
-                    :dom dom
-                    :force force
-                    :buffer (plist-get session :buffer)
-                    :theme-mode (plist-get session :theme-mode)
-                    :sidebar-width-px (plist-get session :sidebar-width-px)
-                    :docs-measure (plist-get session :docs-measure)
-                    :open-link (etaf-web--make-link-handler session)
-                    :make-md (lambda (text title &optional index-file)
-                               (if (and index-file (file-readable-p index-file))
-                                   (etaf-web--make-md-session session index-file title)
-                                 (etaf-web--make-md-session-from-text session text title)))
-                    :focus-input (lambda (ref)
-                                   (when-let* ((buf (plist-get session :buffer))
-                                               (rt (and (buffer-live-p buf)
-                                                        (etaf-runtime-for-buffer buf))))
-                                     (etaf-runtime-flush rt)
-                                     (etaf-text-input-begin rt ref)))
-                    :navigate (lambda (target &rest opts)
-                                (apply #'etaf-web--navigate session target
-                                       :push (if (plist-member opts :push)
-                                                 (plist-get opts :push)
-                                               t)
-                                       opts))
-                    :open-external #'etaf-web--open-in-external-browser
-                    :on-stage on-stage
-                    :on-ready
-                    (lambda (spec)
-                      (let ((page (if (and (listp spec) (plist-get spec :tier))
-                                      spec
-                                    (etaf-web--make-page-controller
-                                     :tier 't2
-                                     :adapter adapter-name
-                                     :mode-label (or (plist-get spec :mode-label)
-                                                     adapter-label)
-                                     :url (or (plist-get spec :url) canonical)
-                                     :title (plist-get spec :title)
-                                     :render (plist-get spec :render)
-                                     :keys (plist-get spec :keys)
-                                     :own-scroll (plist-get spec :own-scroll)
-                                     :outline (plist-get spec :outline)
-                                     :on-reload (plist-get spec :on-reload)
-                                     :on-theme (plist-get spec :on-theme)
-                                     :on-width (plist-get spec :on-width)
-                                     :on-headings (plist-get spec :on-headings)
-                                     :dispose (plist-get spec :dispose)
-                                     :md-session (plist-get spec :md-session)))))
-                        (etaf-web--install-page
-                         session gen canonical page
-                         (plist-get spec :cached) restore-scroll fragment)))
-                    :on-error
-                    (lambda (err-info)
-                      (etaf-web--commit-error
-                       session gen
-                       (if (stringp err-info)
-                           (list :kind 'adapter :message err-info
-                                 :url canonical :has-cache nil)
-                         err-info))))))
-    (when on-stage
-      (funcall on-stage 'adapter adapter-label 0.45))
-    (condition-case err
-        (let ((result (funcall open-fn ctx)))
-          (if (eq result 'fallback)
-              nil
-            (when (functionp result)
-              (etaf-web--job-add-cancel job result))
-            t))
-      (error
-       (etaf-web--commit-error
-        session gen
-        (list :kind 'adapter
-              :message (format "站型适配器 %s 失败: %s"
-                               adapter-label (error-message-string err))
-              :url canonical
-              :has-cache nil))
-       t))))
-
-(defconst etaf-web--content-ssg-regexp
-  (concat
-   "vuepress\\|vitepress\\|hexo\\|hugo\\|astro\\|jekyll\\|ghost\\|"
-   "wordpress\\|docusaurus\\|nextra\\|gatsby\\|eleventy\\|pelican\\|"
-   "zola\\|mkdocs\\|sphinx\\|starlight\\|gitbook\\|antora\\|fumadocs")
-  "Generator metadata pattern identifying content/blog/documentation SSGs.")
-
-(defun etaf-web--content-ssg-p (dom)
-  "Return non-nil when DOM `<meta name=\"generator\">' names a content SSG."
-  (cl-some (lambda (g)
-             (string-match-p etaf-web--content-ssg-regexp (downcase g)))
-           (etaf-web--meta-generators dom)))
-
-(defun etaf-web--classify-hydrated-page
-    (session job gen canonical html ir force restore-scroll fragment
-             on-stage on-ready on-images)
-  "Classify post-hydration HTML + IR in `auto' mode; return non-nil if claimed.
-Routes hydrated pages with a matching Tier 2 archetype (e.g. SPA docs) to that
-adapter, and routes hydrated content/blog/article pages (substantive prose with
-no dominant interactive app controls in `<main>') to Tier 1 `etaf-md' reading
-view with disk caching and async image backfill.  Returns nil for true
-interactive web apps or canvas/challenge pages so Tier 3 Live CDP keeps them."
-  (when (eql gen (plist-get session :generation))
-    (let* ((canvas-ratio (or (and (listp ir) (plist-get ir :canvasRatio)) 0))
-           (challenge (and (listp ir) (plist-get ir :challenge))))
-      (unless (or (>= canvas-ratio 0.45) challenge)
-        (let* ((route1 (etaf-web--route-html canonical nil html 'auto))
-               (adapter (plist-get route1 :adapter))
-               (dom (plist-get route1 :dom)))
-          (or
-           ;; 1. Post-hydration Tier 2 site-archetype match (e.g. JS-rendered docs).
-           (and adapter
-                (etaf-web--start-adapter
-                 session job gen adapter canonical nil html dom
-                 force restore-scroll fragment on-stage))
-           ;; 2. Content/blog/article page vs interactive web application.
-           (let* ((metrics (and (listp ir) (plist-get ir :appMetrics)))
-                  (main-inputs (or (plist-get metrics :mainInputs) 0))
-                  (main-widgets (or (plist-get metrics :mainWidgets) 0))
-                  (main-buttons (or (plist-get metrics :mainButtons) 0))
-                  (main-forms (or (plist-get metrics :mainForms) 0))
-                  (interactive-score (+ main-inputs
-                                        (* 2 main-widgets)
-                                        main-forms
-                                        (if (>= main-buttons 2) main-buttons 0)))
-                  (page-dir (etaf-web--page-dir canonical))
-                  (rewriter (etaf-web--make-local-image-rewriter page-dir))
-                  (compiled (etaf-web--compile html :base-url canonical
-                                               :image-rewriter rewriter))
-                  (md (plist-get compiled :markdown))
-                  (title (or (plist-get compiled :title)
-                             (and (listp ir) (plist-get ir :title))
-                             (car (etaf-web--url-parts canonical))))
-                  (thin (etaf-web--markdown-thin-p md))
-                  (prose-len (length (etaf-web--prose-text md)))
-                  (ssg-p (etaf-web--content-ssg-p
-                          (or dom (etaf-web--parse-html html)))))
-             (when (and (not thin)
-                        (or (zerop interactive-score)
-                            (and ssg-p
-                                 (zerop main-inputs)
-                                 (zerop main-widgets)
-                                 (>= prose-len 300))))
-               (etaf-web--write-and-finish
-                job canonical page-dir html md title nil
-                on-stage on-ready on-images)
-               t))))))))
-
-(defun etaf-web--start-live (session job gen canonical restore-scroll fragment on-stage
-                                     &optional on-hydrated)
-  "Launch Tier 3 Live CDP view for SESSION under JOB and generation GEN.
-When ON-HYDRATED is non-nil (in `auto' mode), invokes it with `(HTML IR)' after
-initial hydration so content/docs pages can route to Tier 1/2."
-  (let ((cancel
-         (etaf-web-live--open
-          (list :url canonical
-                :buffer (plist-get session :buffer)
-                :sidebar-width-px (plist-get session :sidebar-width-px)
-                :open-external #'etaf-web--open-in-external-browser
-                :on-hydrated on-hydrated
-                :on-reader (lambda ()
-                             (etaf-web--navigate session canonical
-                                                 :push nil :force t :mode 'reader))
-                :on-url-change (lambda (next-url next-title)
-                                 (when (and (eql gen (plist-get session :generation))
-                                            (buffer-live-p (plist-get session :buffer)))
-                                   (etaf-batch
-                                     (etaf-set-value (plist-get session :url) next-url)
-                                     (when next-title
-                                       (etaf-set-value (plist-get session :title) next-title)))))
-                :on-stage on-stage
-                :on-ready (lambda (page)
-                            (etaf-web--install-page
-                             session gen canonical page nil restore-scroll fragment))
-                :on-error (lambda (err-info)
-                            (etaf-web--commit-error session gen err-info))))))
-    (when (functionp cancel)
-      (etaf-web--job-add-cancel job cancel))
-    t))
-
-(cl-defun etaf-web--navigate (session source &key push force restore-scroll fragment mode)
-  "Load SOURCE inside browser SESSION asynchronously.
-When PUSH is non-nil, records a new history entry (truncating forward stack).
-When FORCE is non-nil, bypasses cache.  RESTORE-SCROLL is `(SCROLL . POINT)'.
-Optional FRAGMENT jumps to the matching heading after the page renders.
-Optional MODE overrides rendering mode (`auto', `reader', `adapter', `live')."
-  (let* ((validated (etaf-web--validate-source source))
-         (canonical (plist-get validated :canonical))
-         (route0 (etaf-web--route-url canonical mode))
-         (eff-mode (plist-get route0 :mode))
-         (url-adapter (plist-get route0 :adapter)))
-    (when push
-      (etaf-web--save-scroll-position session))
-    (when-let* ((old-job (plist-get session :active-job)))
-      (etaf-web--cancel-job old-job)
-      (plist-put session :active-job nil))
-    (when push
-      (let* ((hist (plist-get session :history))
-             (idx (or (plist-get session :history-index) -1))
-             (prefix (if (>= idx 0) (seq-take hist (1+ idx)) nil))
-             (entry (list :url canonical :title nil :scroll-offset 0 :point nil)))
-        (plist-put session :history (append prefix (list entry)))
-        (plist-put session :history-index (length prefix))))
-    (etaf-web--record-url-history canonical)
-    (plist-put session :heading-index nil)
-    (plist-put session :progress-target 0.15)
-    (plist-put session :progress-display 0.08)
-    (etaf-batch
-      (etaf-set-value (plist-get session :url) canonical)
-      (etaf-set-value (plist-get session :render-mode) eff-mode)
-      (etaf-set-value (plist-get session :address-editing) nil)
-      (etaf-set-value (plist-get session :address-draft) canonical)
-      (etaf-set-value (plist-get session :error-info) nil)
-      (etaf-set-value (plist-get session :phase) 'loading)
-      (etaf-set-value (plist-get session :stage-label) "抓取中")
-      (etaf-set-value (plist-get session :cached) nil))
-    (etaf-web--sync-history-refs session)
-    (etaf-web--start-anim session)
-    (let* ((gen (1+ (or (plist-get session :generation) 0)))
-           (on-stage
-            (lambda (_stage label prog)
-              (when (and (eql gen (plist-get session :generation))
-                         (buffer-live-p (plist-get session :buffer)))
-                (plist-put session :progress-target prog)
-                (unless (equal (etaf-value (plist-get session :stage-label)) label)
-                  (etaf-set-value (plist-get session :stage-label) label))
-                ;; Skip out-of-band span patch for synchronous cache hits:
-                ;; `:on-ready' immediately follows in the same turn and
-                ;; commits the clean ready header.
-                (when (and (eq (etaf-value (plist-get session :phase)) 'loading)
-                           (not (equal label "缓存")))
-                  (etaf-web--patch-progress-hosts session)))))
-           (job nil))
-      (plist-put session :generation gen)
-      (cond
-       ((and (eq eff-mode 'live) (etaf-web--http-url-p canonical))
-        (let ((ljob (etaf-web--load-job-create)))
-          (etaf-web--start-live
-           session ljob gen canonical restore-scroll fragment on-stage)
-          (setq job ljob)))
-       (url-adapter
-        (let ((ajob (etaf-web--load-job-create)))
-          (when (etaf-web--start-adapter
-                 session ajob gen url-adapter canonical nil nil nil
-                 force restore-scroll fragment on-stage)
-            (setq job ajob)))))
-      (unless job
-        (let ((on-reader-ready
-               (lambda (info)
-                 (when (and (eql gen (plist-get session :generation))
-                            (buffer-live-p (plist-get session :buffer)))
-                   (let* ((index-file (plist-get info :index-file))
-                          (title (or (plist-get info :title)
-                                     (car (etaf-web--url-parts canonical))))
-                          (cached (plist-get info :cached))
-                          (md (etaf-web--make-md-session session index-file title))
-                          (page (etaf-web--make-reader-page canonical title md)))
-                     (etaf-web--install-page
-                      session gen canonical page cached restore-scroll fragment)))))
-              (on-reader-images
-               (lambda (_index-file)
-                 (when (and (eql gen (plist-get session :generation))
-                            (buffer-live-p (plist-get session :buffer))
-                            (eq (etaf-value (plist-get session :phase)) 'ready))
-                   (let* ((buf (plist-get session :buffer))
-                          (rt (etaf-runtime-for-buffer buf))
-                          (pt (with-current-buffer buf (point)))
-                          (off (etaf-web--current-scroll-offset rt)))
-                     (when-let* ((md (etaf-value (plist-get session :md-session))))
-                       (ignore-errors (etaf-md-refresh md))
-                       (when rt
-                         (ignore-errors (etaf-runtime-flush rt)))
-                       (etaf-web--restore-scroll-position session off pt)))))))
-          (setq job
-                (etaf-web--load-page-async
-                 source
-                 :force force
-                 :on-html
-                 (unless (eq eff-mode 'reader)
-                   (lambda (headers html url load-job)
-                     (when (eql gen (plist-get session :generation))
-                       (let* ((route1 (etaf-web--route-html url headers html eff-mode))
-                              (adapter (plist-get route1 :adapter)))
-                         (when adapter
-                           (etaf-web--start-adapter
-                            session load-job gen adapter url headers html
-                            (plist-get route1 :dom)
-                            force restore-scroll fragment on-stage))))))
-                 :on-script-shell
-                 (when (and (eq eff-mode 'auto)
-                            (null etaf-web-render-command)
-                            (etaf-web-cdp-available-p))
-                   (lambda (url load-job)
-                     (when (eql gen (plist-get session :generation))
-                       (etaf-web--start-live
-                        session load-job gen url restore-scroll fragment on-stage
-                        (lambda (hyd-html hyd-ir)
-                          (etaf-web--classify-hydrated-page
-                           session load-job gen url hyd-html hyd-ir
-                           force restore-scroll fragment on-stage
-                           on-reader-ready on-reader-images))))))
-                 :on-stage on-stage
-                 :on-ready on-reader-ready
-                 :on-images on-reader-images
-                 :on-error
-                 (lambda (err-info)
-                   (etaf-web--commit-error session gen err-info))))))
-      (plist-put session :active-job job)
-      job)))
-
-;;; ---------------------------------------------------------------------------
-;;; Address bar completion
-;;; ---------------------------------------------------------------------------
-
-(defun etaf-web--address-capf ()
-  "Completion-at-point function offering visited URL history in address bar."
-  (let ((bounds (cons (line-beginning-position) (line-end-position))))
-    (list (car bounds) (cdr bounds) etaf-web--url-history :exclusive 'no)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Public browser commands
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-web-open (source &optional other-window)
-  "Open web page or local HTML file SOURCE in its own ETAF Web browser buffer.
-SOURCE is either a local HTML file path (or `file://' URL) or an `http://' /
-`https://' URL.  Returns the newly created browser buffer (`*Web: <host>*')
-immediately while HTTP fetching, optional headless rendering, and background
-image caching run asynchronously without blocking Emacs.
-With OTHER-WINDOW non-nil, displays the buffer in another window.
-Signals `etaf-web-error' synchronously on invalid SOURCE or unreadable local
-HTML files; network and HTTP errors render inside the page's error card."
-  (interactive
-   (list (read-string "Web URL or HTML file: " nil nil (car etaf-web--url-history))
-         current-prefix-arg))
-  (let* ((normalized (etaf-web--normalize-user-input source))
-         (validated (etaf-web--validate-source normalized))
-         (canonical (plist-get validated :canonical))
-         (buf-name (etaf-web--buffer-name-for-source canonical))
-         (session nil))
-    (setq session
+(defun etaf-web--make-session (canonical)
+  "Create initial browser session plist for CANONICAL URL."
+  (let* ((host (car (etaf-web--url-parts canonical)))
+         (session
           (list :app 'etaf-web
                 :buffer nil
-                :buffer-host (car (etaf-web--url-parts canonical))
+                :buffer-host host
                 :url (etaf-ref canonical :name 'web-url)
-                :title (etaf-ref (car (etaf-web--url-parts canonical)) :name 'web-title)
+                :title (etaf-ref host :name 'web-title)
                 :phase (etaf-ref 'loading :name 'web-phase)
                 :stage-label (etaf-ref "抓取中" :name 'web-stage)
                 :progress-target 0.15
@@ -1272,7 +108,7 @@ HTML files; network and HTTP errors render inside the page's error card."
                 :pre-edit-pos nil
                 :heading-index nil
                 :started-at (float-time)
-                :generation 0))
+                :generation 0)))
     (plist-put
      session :callbacks
      (list
@@ -1299,14 +135,73 @@ HTML files; network and HTTP errors render inside the page's error card."
                                 (etaf-web--navigate session target :push t)
                               (etaf-web-error
                                (message "%s" (error-message-string err)))))))
-      :address-cancel (lambda (_text)
-                        (etaf-web--exit-address-editing session t))
-      :address-focus-return (lambda ()
-                              (etaf-web--maybe-exit-address-editing session))
-      :address-dismiss (lambda ()
-                         (etaf-web--exit-address-editing session t))
-      :direction (lambda (dir)
-                   (etaf-web--handle-direction session dir))))
+      :address-cancel (lambda (_text) (etaf-web--exit-address-editing session t))
+      :address-focus-return (lambda () (etaf-web--maybe-exit-address-editing session))
+      :address-dismiss (lambda () (etaf-web--exit-address-editing session t))
+      :direction (lambda (dir) (etaf-web--handle-direction session dir))))
+    session))
+
+(defun etaf-web--fit-session-window (session win)
+  "Update reactive viewport refs on SESSION from window WIN."
+  (let* ((live (window-live-p win))
+         (w (if live (window-body-width win) 96))
+         (h (if live (window-body-height win) 24))
+         (cell-w (car (etaf-web--cell-metrics)))
+         (px (if live (window-body-width win t) (* w cell-w)))
+         (cw (if (and live (> w 0) (> px 0))
+                 (/ (float px) w)
+               (float cell-w))))
+    (etaf-batch
+      (etaf-set-value (plist-get session :viewport-width) w)
+      (etaf-set-value (plist-get session :viewport-height) h)
+      (etaf-set-value (plist-get session :viewport-px) px)
+      (etaf-set-value (plist-get session :char-width) cw))))
+
+(defun etaf-web--teardown-session (session)
+  "Stop timers, remove theme hooks, cancel active jobs and dispose page."
+  (etaf-web--stop-anim session)
+  (when-let* ((thook (plist-get session :theme-hook)))
+    (when (boundp 'enable-theme-functions)
+      (remove-hook 'enable-theme-functions thook))
+    (when (boundp 'disable-theme-functions)
+      (remove-hook 'disable-theme-functions thook))
+    (plist-put session :theme-hook nil))
+  (when-let* ((job (plist-get session :active-job)))
+    (etaf-web--cancel-job job)
+    (plist-put session :active-job nil))
+  (etaf-web--dispose-page-controller (etaf-value (plist-get session :page)))
+  (plist-put session :buffer nil))
+
+(defun etaf-web--attach-theme-hook (session)
+  "Attach Emacs theme-change hooks to bump `:theme-rev' on SESSION."
+  (let ((thook (lambda (_theme)
+                 (let ((b (plist-get session :buffer)))
+                   (when (buffer-live-p b)
+                     (when-let* ((rev (plist-get session :theme-rev)))
+                       (etaf-set-value rev (1+ (or (etaf-value rev) 0)))))))))
+    (plist-put session :theme-hook thook)
+    (when (boundp 'enable-theme-functions)
+      (add-hook 'enable-theme-functions thook))
+    (when (boundp 'disable-theme-functions)
+      (add-hook 'disable-theme-functions thook))))
+
+(defun etaf-web-open (source &optional other-window)
+  "Open web page or local HTML file SOURCE in its own ETAF Web browser buffer.
+SOURCE is either a local HTML file path (or `file://' URL) or an `http://' /
+`https://' URL.  Returns the newly created browser buffer (`*Web: <host>*')
+immediately while HTTP fetching, optional headless rendering, and background
+image caching run asynchronously without blocking Emacs.
+With OTHER-WINDOW non-nil, displays the buffer in another window.
+Signals `etaf-web-error' synchronously on invalid SOURCE or unreadable local
+HTML files; network and HTTP errors render inside the page's error card."
+  (interactive
+   (list (read-string "Web URL or HTML file: " nil nil (car etaf-web--url-history))
+         current-prefix-arg))
+  (let* ((normalized (etaf-web--normalize-user-input source))
+         (validated (etaf-web--validate-source normalized))
+         (canonical (plist-get validated :canonical))
+         (buf-name (etaf-web--buffer-name-for-source canonical))
+         (session (etaf-web--make-session canonical)))
     (when other-window
       (etaf-web--select-other-window))
     (let ((buffer
@@ -1321,53 +216,16 @@ HTML files; network and HTTP errors render inside the page's error card."
                           (let ((m (etaf-value (plist-get session :theme-mode))))
                             (unless (eq m 'auto)
                               (plist-get (etaf-web--palette m) :bg))))
-            :on-fit (lambda (win)
-                      (let* ((live (window-live-p win))
-                             (w (if live (window-body-width win) 96))
-                             (h (if live (window-body-height win) 24))
-                             (cell-w (car (etaf-web--cell-metrics)))
-                             (px (if live (window-body-width win t) (* w cell-w)))
-                             (cw (if (and live (> w 0) (> px 0))
-                                     (/ (float px) w)
-                                   (float cell-w))))
-                        (etaf-batch
-                          (etaf-set-value (plist-get session :viewport-width) w)
-                          (etaf-set-value (plist-get session :viewport-height) h)
-                          (etaf-set-value (plist-get session :viewport-px) px)
-                          (etaf-set-value (plist-get session :char-width) cw))))
-            :on-close (lambda ()
-                        (etaf-web--stop-anim session)
-                        (when-let* ((thook (plist-get session :theme-hook)))
-                          (when (boundp 'enable-theme-functions)
-                            (remove-hook 'enable-theme-functions thook))
-                          (when (boundp 'disable-theme-functions)
-                            (remove-hook 'disable-theme-functions thook))
-                          (plist-put session :theme-hook nil))
-                        (when-let* ((job (plist-get session :active-job)))
-                          (etaf-web--cancel-job job)
-                          (plist-put session :active-job nil))
-                        (etaf-web--dispose-page-controller
-                         (etaf-value (plist-get session :page)))
-                        (plist-put session :buffer nil)))))
+            :on-fit (lambda (win) (etaf-web--fit-session-window session win))
+            :on-close (lambda () (etaf-web--teardown-session session)))))
       (with-current-buffer buffer
         (setq-local etaf-cursor-follows-input-modality nil)
         (when (null cursor-type)
           (setq-local cursor-type (or (default-value 'cursor-type) t)))
         (setq-local filter-buffer-substring-function
                     #'etaf-web--filter-buffer-substring))
-      (let ((thook (lambda (_theme)
-                     (let ((b (plist-get session :buffer)))
-                       (when (buffer-live-p b)
-                         (let ((rev (plist-get session :theme-rev)))
-                           (when rev
-                             (etaf-set-value rev (1+ (or (etaf-value rev) 0))))))))))
-        (plist-put session :theme-hook thook)
-        (when (boundp 'enable-theme-functions)
-          (add-hook 'enable-theme-functions thook))
-        (when (boundp 'disable-theme-functions)
-          (add-hook 'disable-theme-functions thook)))
+      (etaf-web--attach-theme-hook session)
       (plist-put session :buffer buffer)
-      ;; Start loading AFTER mount so zero I/O occurs inside render/mount.
       (etaf-web--navigate session normalized :push t)
       buffer)))
 
@@ -1597,7 +455,11 @@ Signals `etaf-web-error' on an unsupported mode."
   (let ((win (selected-window)))
     (etaf-app-close)
     (when (and (window-live-p win) (not (one-window-p t)))
-      (ignore-errors (delete-window win)))))
+      (condition-case err
+          (delete-window win)
+        (error
+         (message "etaf-web: could not delete window: %s"
+                  (error-message-string err)))))))
 
 (defun etaf-web-state (&optional buffer)
   "Return a detached state plist snapshot for ETAF Web BUFFER (default current).

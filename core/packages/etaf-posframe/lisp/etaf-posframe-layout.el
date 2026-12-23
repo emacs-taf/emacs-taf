@@ -13,11 +13,9 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'posframe)
+(require 'etaf-posframe-options)
 (require 'etaf-posframe-pool)
-(require 'etaf-posframe-panel)
-
-(declare-function etaf-posframe--fit-modal "etaf-posframe-modal" (panel window))
-(declare-function etaf-posframe--pin-position "etaf-posframe-app" (panel x y))
+(require 'etaf-posframe-chrome)
 
 (defun etaf-posframe--resize-permitted (panel)
   "Return the (WIDTH-OK . HEIGHT-OK) PANEL's `:resizable' option allows.
@@ -171,7 +169,8 @@ run away with the CPU."
                (window (get-buffer-window buffer t)))
           (when (window-live-p window)
             (if (etaf-posframe--panel-modal-p panel)
-                (etaf-posframe--fit-modal panel window)
+                (when etaf-posframe--fit-modal-fn
+                  (funcall etaf-posframe--fit-modal-fn panel window))
               ;; A frame resized from outside re-lays the View out at its new
               ;; width and rows; a content change needs no re-layout, because
               ;; ETAF already rendered it and a second layout writer duplicates
@@ -206,7 +205,8 @@ non-nil when PANEL is live."
             (run-at-time 0 nil
                          (lambda ()
                            (setf (etaf-posframe--panel-fit-timer panel) nil)
-                           (ignore-errors (etaf-posframe--fit-now panel)))))
+                           (when (etaf-posframe-live-p panel)
+                             (etaf-posframe--fit-now panel)))))
       t)))
 
 (defun etaf-posframe--terminal-refit (panel)
@@ -241,55 +241,6 @@ panel on screen at the anchor it was opened with."
         (etaf-posframe--fit-height panel window)
         (etaf-posframe--remember-size panel window)))))
 
-(defun etaf-posframe--frame-geometry (frame)
-  "Return (PIXEL-WIDTH PIXEL-HEIGHT CHAR-WIDTH CHAR-HEIGHT) of FRAME, or nil."
-  (when (frame-live-p frame)
-    (list (frame-pixel-width frame)
-          (frame-pixel-height frame)
-          (max 1 (frame-char-width frame))
-          (max 1 (frame-char-height frame)))))
-
-(defun etaf-posframe--anchor-window (parent &optional preferred)
-  "Return the non-minibuffer window on PARENT to anchor against.
-Uses PREFERRED when it is live on PARENT and not a minibuffer, otherwise
-PARENT's selected window (stepping back from the minibuffer when active)."
-  (cond
-   ((and (window-live-p preferred)
-         (eq (window-frame preferred) parent)
-         (not (window-minibuffer-p preferred)))
-    preferred)
-   ((frame-live-p parent)
-    (let ((selected (frame-selected-window parent)))
-      (if (and (window-live-p selected) (not (window-minibuffer-p selected)))
-          selected
-        (let ((mini-owner (minibuffer-selected-window)))
-          (if (and (window-live-p mini-owner)
-                   (eq (window-frame mini-owner) parent)
-                   (not (window-minibuffer-p mini-owner)))
-              mini-owner
-            (frame-first-window parent))))))))
-
-(defun etaf-posframe--placement-stacked-p (placement options)
-  "Return non-nil when PLACEMENT with OPTIONS participates in anchor stacking."
-  (and (plist-get options :stack)
-       (memq (car placement) '(anchor anchor+offset))))
-
-(defun etaf-posframe--placement-window-relative-p (placement)
-  "Return non-nil when PLACEMENT depends on a parent window's pixel edges."
-  (pcase (car placement)
-    ('cells t)
-    ('anchor (string-prefix-p "window-" (symbol-name (cdr placement))))
-    ('anchor+offset (string-prefix-p "window-" (symbol-name (nth 1 placement))))
-    (_ nil)))
-
-(defun etaf-posframe--placement-point-p (placement)
-  "Return non-nil when PLACEMENT anchors to buffer point."
-  (and (memq (car placement) '(anchor anchor+offset))
-       (memq (if (eq (car placement) 'anchor)
-                 (cdr placement)
-               (nth 1 placement))
-             '(point point-top))))
-
 (defun etaf-posframe--sync-external-move (panel)
   "Pin PANEL's position when the user dragged it via native title-bar drag.
 Emacs's `drag-with-header-line' moves the child frame directly without calling
@@ -319,7 +270,7 @@ place so later theme switches, fits or resizes never snap it back."
               (on-move (plist-get (etaf-posframe--panel-options panel) :on-move)))
           (etaf-posframe--pin-position panel x y)
           (when (functionp on-move)
-            (ignore-errors (funcall on-move x y panel)))
+            (etaf-posframe--safe-call "on-move" on-move x y panel))
           t)))))
 
 (defun etaf-posframe--position-info (panel)
@@ -384,9 +335,11 @@ Point-anchored panels are left alone unless FORCE is non-nil."
                (bevel (etaf-posframe--terminal-bevel frame))
                (fw (+ (plist-get info :posframe-width) bevel))
                (fh (+ (plist-get info :posframe-height) bevel))
-               (pos (condition-case nil
-                        (funcall (etaf-posframe--placement-poshandler placement options) info)
-                      (error (frame-position frame))))
+               (pos (or (etaf-posframe--safe-call
+                         "poshandler"
+                         (etaf-posframe--placement-poshandler placement options)
+                         info)
+                        (frame-position frame)))
                (raw-x (or (car-safe pos) 0))
                (raw-y (or (cdr-safe pos) 0))
                ;; Standard Posframe poshandlers encode right/bottom offsets as
@@ -512,79 +465,6 @@ Point-anchored panels are left alone unless FORCE is non-nil."
           pos)))))
 
 ;;;###autoload
-(defun etaf-posframe-reshape (panel &rest options)
-  "Update live PANEL in place without recreating its frame or unmounting its View.
-OPTIONS accepts `:width', `:height', `:at', `:theme', `:border',
-`:fill-height' and `:focus-on-open'."
-  (when (etaf-posframe-live-p panel)
-    (let* ((cur-opts (copy-sequence (etaf-posframe--panel-options panel)))
-           (parent (etaf-posframe--panel-parent-frame panel))
-           (frame (etaf-posframe--panel-frame panel))
-           (buffer (etaf-posframe--panel-buffer panel))
-           (window (get-buffer-window buffer t))
-           (char-w (max 1 (frame-char-width parent)))
-           (char-h (max 1 (frame-char-height parent)))
-           (pw (frame-pixel-width parent))
-           (ph (frame-pixel-height parent))
-           (avail (max 20 (- (/ pw char-w) (* 2 etaf-posframe--margin))))
-           (cap (max 4 (floor (- ph (* 2 char-h)) (float char-h)))))
-      (etaf-posframe--validate (copy-sequence options))
-      (when (plist-member options :at)
-        (let ((new-at (plist-get options :at)))
-          (setq cur-opts (plist-put cur-opts :at new-at))
-          (unless (memq (car (etaf-posframe--placement new-at))
-                        '(anchor anchor+offset))
-            (setq cur-opts (plist-put cur-opts :stack nil)))))
-      (when (plist-member options :fill-height)
-        (setq cur-opts (plist-put cur-opts :fill-height (plist-get options :fill-height))))
-      (when (plist-member options :border)
-        (setq cur-opts (plist-put cur-opts :border (plist-get options :border))))
-      (when (plist-member options :width)
-        (let* ((wspec (plist-get options :width))
-               (cols (max 1 (min (if (numberp wspec)
-                                     wspec
-                                   (round (/ (* pw (nth 1 wspec)) char-w)))
-                                 avail))))
-          (setq cur-opts (plist-put cur-opts :width cols)
-                cur-opts (plist-put cur-opts :pixel-width (* cols char-w)))))
-      (when (plist-member options :height)
-        (let* ((hspec (plist-get options :height))
-               (budget (if (numberp hspec)
-                           hspec
-                         (round (/ (* ph (nth 1 hspec)) char-h)))))
-          (setq cur-opts (plist-put cur-opts :height (min budget cap)))))
-      (when (plist-member options :theme)
-        (let* ((tspec (plist-get options :theme))
-               (theme (if (memq tspec '(auto light dark))
-                          (etaf-posframe-theme parent (and (not (eq tspec 'auto)) tspec))
-                        tspec))
-               (tref (etaf-posframe--panel-theme panel)))
-          (setq cur-opts (plist-put cur-opts :theme tspec))
-          (when (and (etaf-ref-p tref) (not (etaf-ref-p theme)))
-            (setf (etaf-value tref) theme))
-          (let ((pal (if (or (etaf-ref-p theme) (etaf-computed-p theme))
-                         (etaf-value theme)
-                       theme)))
-            (etaf-posframe--set-frame-palette frame pal))))
-      (setf (etaf-posframe--panel-options panel) cur-opts)
-      (when (window-live-p window)
-        (let ((etaf-posframe--dismissing t))
-          (setf (etaf-posframe--panel-settled panel) nil)
-          (unwind-protect
-              (progn
-                (etaf-posframe--fit-height panel window)
-                (etaf-posframe--reposition panel t)
-                (etaf-posframe--lock-scroll panel window)
-                (etaf-posframe--remember-size panel window))
-            (setf (etaf-posframe--panel-settled panel) t))))
-      (ignore-errors (etaf-posframe--paint-border panel))
-      (when (plist-member options :focus-on-open)
-        (if (plist-get options :focus-on-open)
-            (etaf-posframe-focus panel)
-          (etaf-posframe-unfocus panel)))
-      panel)))
-
-;;;###autoload
 (defun etaf-posframe-drag (panel &optional on-done)
   "Drag live PANEL smoothly with the mouse pointer inside its parent frame.
 Works on headerless panels without `:title'.  When the pointer moves more than
@@ -628,7 +508,8 @@ Works on headerless panels without `:title'.  When the pointer moves more than
                       (etaf-posframe--sync-egfx))))
                  ((and (eq (car-safe ev) 'switch-frame)
                        (eq (cadr ev) frame))
-                  (ignore-errors (handle-switch-frame ev)))
+                  (when (and (frame-live-p frame) (fboundp 'handle-switch-frame))
+                    (handle-switch-frame ev)))
                  ((memq (car-safe ev) '(focus-in focus-out help-echo))
                   nil)
                  (t
@@ -641,7 +522,7 @@ Works on headerless panels without `:title'.  When the pointer moves more than
           (when-let* ((win (get-buffer-window (etaf-posframe--panel-buffer panel) t)))
             (etaf-posframe--remember-size panel win))
           (when (functionp on-done)
-            (ignore-errors (funcall on-done cur-x cur-y panel))))
+            (etaf-posframe--safe-call "on-done" on-done cur-x cur-y panel)))
         moved))))
 
 (defun etaf-posframe--window-size-changed (frame)
@@ -728,20 +609,8 @@ Works on headerless panels without `:title'.  When the pointer moves more than
   (when (etaf-posframe-live-p panel)
     (etaf-posframe--panel-frame panel)))
 
-(defun etaf-posframe-live-p (panel)
-  "Return non-nil while PANEL's frame exists and its Runtime is mounted."
-  (and (etaf-posframe--panel-p panel)
-       (frame-live-p (etaf-posframe--panel-frame panel))
-       (etaf-runtime-mounted-p (etaf-posframe--panel-runtime panel))))
-
-(defun etaf-posframe-panels ()
-  "Return the live panels, most recent first."
-  ;; Always return a fresh list so callers may mutate or hide panels while
-  ;; walking it (`cl-remove-if-not' can return the original list when every
-  ;; element matches).
-  (cl-loop for panel in etaf-posframe--panels
-           when (etaf-posframe-live-p panel)
-           collect panel))
+(setq etaf-posframe--drag-fn 'etaf-posframe-drag)
+(add-hook 'window-size-change-functions #'etaf-posframe--window-size-changed)
 
 (provide 'etaf-posframe-layout)
 ;;; etaf-posframe-layout.el ends here

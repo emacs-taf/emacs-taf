@@ -21,7 +21,9 @@
   (when (and (buffer-live-p buffer)
              (fboundp 'etaf-web-state)
              (fboundp 'etaf-translate-extract-host-from-url))
-    (when-let* ((st (ignore-errors (etaf-web-state buffer)))
+    (when-let* ((st (condition-case _err
+                        (etaf-web-state buffer)
+                      (etaf-web-error nil)))
                 (url (and (listp st) (plist-get st :url))))
       (etaf-translate-extract-host-from-url url))))
 

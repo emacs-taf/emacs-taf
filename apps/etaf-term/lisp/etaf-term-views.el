@@ -498,10 +498,27 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
     (etaf-computed
      (lambda ()
        (let ((ov (etaf-value (etaf-term--workbench-appearance-ref wb))))
-         (etaf-term--theme-tokens (if (memq ov '(dark light)) ov (etaf-appearance))))))))
+         (etaf-term--theme-tokens (if (memq ov '(dark light)) ov (etaf-appearance)))))))
+   (embedded-vp
+    (etaf-computed
+     (lambda ()
+       (when (etaf-term--workbench-embedded-p wb)
+         (let ((host-vp (etaf-viewport)))
+           (when (and (consp host-vp) (numberp (car host-vp)) (numberp (cdr host-vp)))
+             (let* ((cm (or (etaf-value (etaf-term--workbench-cell-metrics-ref wb)) '(9 . 18)))
+                    (cw (max 1 (car cm)))
+                    (cols (max 20 (/ (car host-vp) cw)))
+                    (rows (max 6 (cdr host-vp))))
+               (cons cols rows)))))))))
   :setup
   (progn
     (etaf-theme-provide theme-tokens)
+    (etaf-watch embedded-vp
+                (lambda (vp _old)
+                  (when (and vp (not (etaf-term--workbench-closed-p wb)))
+                    (unless (equal (etaf-value (etaf-term--workbench-viewport-ref wb)) vp)
+                      (etaf-term--call-action wb :sync-embedded-viewport (car vp) (cdr vp)))))
+                :immediate t :flush 'post)
     (etaf-on-mounted
      (lambda ()
        (etaf-term--call-action wb :on-mounted (etaf-current-runtime))))
@@ -514,20 +531,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
                         app-override
                       (etaf-appearance)))
          (palette (etaf-term--palette host-mode))
-         (host-vp (when (etaf-term--workbench-embedded-p wb) (etaf-viewport)))
-         (effective-vp
-          (when (and (consp host-vp) (numberp (car host-vp)) (numberp (cdr host-vp)))
-            (let* ((cm (or (etaf-value (etaf-term--workbench-cell-metrics-ref wb)) '(9 . 18)))
-                   (cw (max 1 (car cm)))
-                   (cols (max 20 (/ (car host-vp) cw)))
-                   (rows (max 6 (cdr host-vp)))
-                   (cur (etaf-value (etaf-term--workbench-viewport-ref wb))))
-              (unless (equal cur (cons cols rows))
-                (run-at-time 0 nil
-                             (lambda ()
-                               (unless (etaf-term--workbench-closed-p wb)
-                                 (etaf-term--call-action wb :sync-embedded-viewport cols rows)))))
-              (cons cols rows))))
+         (effective-vp (etaf-value embedded-vp))
          (layout (etaf-term--compute-layout wb effective-vp))
          (show-tabs (plist-get layout :show-tabs))
          (split-dir (plist-get layout :split-dir))

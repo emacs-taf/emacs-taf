@@ -608,9 +608,14 @@
 (require 'etaf-shell)
 (require 'etaf-desktop-theme)
 (require 'etaf-desktop-shell)
-(require 'etaf-desktop-runtime)
+(require 'etaf-desktop-state)
+(require 'etaf-desktop-windows)
+(require 'etaf-desktop-layout-tree)
 (require 'etaf-desktop-layout)
 (require 'etaf-desktop-apps)
+(require 'etaf-desktop-session)
+(require 'etaf-desktop-views)
+(require 'etaf-desktop-runtime)
 
 (defun etaf-desktop-demo-open (&optional buffer-or-name)
   "Mount the demo desktop in BUFFER-OR-NAME and return the controller."

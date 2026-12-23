@@ -40,10 +40,22 @@
 (defvar-local etaf-fullscreen--buffer-state nil
   "Buffer-local `etaf-fullscreen--state' record for the current buffer.")
 
+(defun etaf-fullscreen--safe-hook (label fn &rest args)
+  "Run hook/callback FN with ARGS, recording any LABEL error at debug level."
+  (condition-case err
+      (apply fn args)
+    (error
+     (display-warning 'etaf-media
+                      (format "Fullscreen %s failed: %s"
+                              label (error-message-string err))
+                      :debug)
+     nil)))
+
 (defun etaf-fullscreen--sync-overlays ()
   "Invoke every function in `etaf-overlay-sync-functions', isolating errors."
   (dolist (fn etaf-overlay-sync-functions)
-    (ignore-errors (funcall fn))))
+    (when (functionp fn)
+      (etaf-fullscreen--safe-hook "overlay sync" fn))))
 
 (defun etaf-fullscreen--resolve-buffer (&optional buffer)
   "Return live buffer designated by BUFFER, defaulting to `current-buffer'."
@@ -66,14 +78,15 @@
 (defun etaf-fullscreen--cancel-timers (state)
   "Cancel any pending refit timers owned by STATE."
   (dolist (tm (etaf-fullscreen--state-timers state))
-    (when (timerp tm) (ignore-errors (cancel-timer tm))))
+    (when (timerp tm) (cancel-timer tm)))
   (setf (etaf-fullscreen--state-timers state) nil))
 
 (defun etaf-fullscreen--notify-fit (buffer win)
   "Notify application fit hooks for BUFFER and WIN via `ebox' window hook."
   (when (and (buffer-live-p buffer) (window-live-p win))
-    (ignore-errors
-      (run-hook-with-args 'ebox-display-window-change-functions buffer win))))
+    (etaf-fullscreen--safe-hook
+     "fit hook"
+     #'run-hook-with-args 'ebox-display-window-change-functions buffer win)))
 
 (defun etaf-fullscreen--sync-now (buffer &optional force-fit)
   "Refit BUFFER's ETAF Runtime, application fit hook and native GPU layers.
@@ -85,7 +98,7 @@ unchanged viewport, avoiding spurious layout churn on settled timers."
            (changed nil))
       (when (and rt (etaf-runtime-mounted-p rt) win (window-live-p win))
         (let ((before (etaf-runtime-viewport rt))
-              (after (ignore-errors (etaf-refit rt win))))
+              (after (etaf-refit rt win)))
           (setq changed (not (equal before after)))
           (when (or force-fit changed)
             (etaf-fullscreen--notify-fit buffer win))))
@@ -103,7 +116,7 @@ the final post-mode-line row count with zero intermediate 1-row bounce."
          (mounted (and rt (etaf-runtime-mounted-p rt) win (window-live-p win))))
     (etaf-batch
       (when mounted
-        (ignore-errors (etaf-refit rt win)))
+        (etaf-refit rt win))
       (etaf-set-value (etaf-fullscreen--state-mode-ref state) target)
       (unless (eq prev target)
         (etaf-fullscreen--notify state target))
@@ -151,10 +164,12 @@ Returns non-nil when an OS fullscreen change was reverted."
           (etaf-fullscreen--state-saved-os-fullscreen state) nil
           (etaf-fullscreen--state-changed-os-fullscreen state) nil)
     (when (and changed-os fr (frame-live-p fr))
-      (ignore-errors (set-frame-parameter fr 'fullscreen saved-fs)))
-    (when (and wconf fr (frame-live-p fr))
+      (etaf-fullscreen--safe-hook
+       "restore frame fullscreen" #'set-frame-parameter fr 'fullscreen saved-fs))
+    (when (and (window-configuration-p wconf) fr (frame-live-p fr))
       (with-selected-frame fr
-        (ignore-errors (set-window-configuration wconf))
+        (etaf-fullscreen--safe-hook
+         "restore window configuration" #'set-window-configuration wconf)
         (when-let* (((buffer-live-p buffer))
                     (bwin (get-buffer-window buffer fr)))
           (when (window-live-p bwin)
@@ -177,21 +192,23 @@ Returns non-nil when OS fullscreen parameter changed."
               (etaf-fullscreen--state-saved-wconf state) wconf
               (etaf-fullscreen--state-saved-os-fullscreen state) cur-fs
               (etaf-fullscreen--state-changed-os-fullscreen state) nil)
-        (when (and had-splits (window-live-p win))
+        (when (and had-splits (window-live-p win) (not (one-window-p t fr)))
           (with-selected-frame fr
-            (ignore-errors (delete-other-windows win))))
+            (delete-other-windows win)))
         (when need-os
-          (condition-case nil
-              (progn
-                (set-frame-parameter fr 'fullscreen 'fullboth)
-                (setf (etaf-fullscreen--state-changed-os-fullscreen state) t))
-            (error nil)))
+          (when (etaf-fullscreen--safe-hook
+                 "enter OS fullscreen"
+                 (lambda ()
+                   (set-frame-parameter fr 'fullscreen 'fullboth)
+                   t))
+            (setf (etaf-fullscreen--state-changed-os-fullscreen state) t)))
         (etaf-fullscreen--state-changed-os-fullscreen state)))))
 
 (defun etaf-fullscreen--notify (state mode)
   "Invoke STATE's `:on-change' callback with MODE, isolating errors."
-  (when-let* ((fn (etaf-fullscreen--state-on-change state)))
-    (ignore-errors (funcall fn mode))))
+  (when-let* ((fn (etaf-fullscreen--state-on-change state))
+              ((functionp fn)))
+    (etaf-fullscreen--safe-hook "on-change callback" fn mode)))
 
 (defun etaf-fullscreen--buffer-killed ()
   "Restore frame and mode-line state if a fullscreen buffer is killed."

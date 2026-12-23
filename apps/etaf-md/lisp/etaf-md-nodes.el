@@ -14,57 +14,13 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf-doc)
+(require 'etaf-md-session)
 (require 'etaf-md-env)
-
-(declare-function etaf-md--inline-text "etaf-md-model" (runs))
-(declare-function etaf-md-assets--safe-path "etaf-md-assets" (session relpath))
-(declare-function etaf-md-assets-jump-file "etaf-md-assets" (session abs-path &optional line))
+(require 'etaf-md-assets)
 
 ;;; ---------------------------------------------------------------------------
 ;;; Shared validation & geometry helpers
 ;;; ---------------------------------------------------------------------------
-
-(defun etaf-md--accepts (env child)
-  "Return ENV's declaration of CHILD's type, or nil when it accepts it open."
-  (let* ((definition (etaf-md-node-definition (etaf-md-type env)))
-         (accepts (plist-get definition :accepts))
-         (entry (and accepts (assq (etaf-md-node-type child) accepts))))
-    (when accepts (or entry 'rejected))))
-
-(defun etaf-md--child-problems (env child)
-  "Return messages for CHILD's attributes that break ENV's declaration."
-  (let* ((entry (etaf-md--accepts env child))
-         (attrs (etaf-md-node-attrs child))
-         (decls (etaf-md--declarations
-                 (plist-get (and (consp (cdr-safe entry)) (cdr entry)) :attrs)))
-         (problems nil))
-    (cond
-     ((null entry) nil)
-     ((eq entry 'rejected)
-      (list (format "%s is not a child of %s"
-                    (etaf-md-node-type child) (etaf-md-type env))))
-     (t
-      (dolist (decl decls (nreverse problems))
-        (let* ((key (car decl))
-               (value (plist-get attrs key))
-               (problem (and value
-                             (etaf-md--value-problem
-                              key (cdr decl) value 'document))))
-          (cond ((and (plist-get (cdr decl) :required) (null value))
-                 (push (format "%s is required"
-                               (substring (symbol-name key) 1))
-                       problems))
-                (problem (push problem problems)))))))))
-
-(defun etaf-md--child-view (env child)
-  "Return CHILD's own body painted under ENV, or its failure line."
-  (let ((problems (etaf-md--child-problems env child)))
-    (if problems
-        (etaf-md--failure-view
-         env (or (etaf-md-attr env :title child)
-                 (format "%s" (etaf-md-node-type child)))
-         (car problems))
-      (etaf-md-render env (etaf-md-children env child)))))
 
 (defun etaf-md--non-blank-children-p (nodes)
   "Return non-nil when NODES contains at least one non-blank block."

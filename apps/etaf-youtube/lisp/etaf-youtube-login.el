@@ -19,14 +19,12 @@
 (require 'etaf)
 (require 'etaf-shell)
 (require 'etaf-youtube-service)
+(require 'etaf-youtube-model)
 
 (defcustom etaf-youtube-login-timeout 180
   "Seconds `etaf-youtube-login' waits for interactive sign-in to finish."
   :type 'number
   :group 'etaf-youtube)
-
-(declare-function etaf-youtube-refresh "etaf-youtube-model" (app))
-(declare-function etaf-youtube-check "etaf-youtube-model" (app))
 
 (defvar etaf-youtube-login--service nil
   "Service used by the account commands outside a mounted application.")
@@ -51,24 +49,31 @@
        (plist-get state :route)
        (plist-get state :images)))
 
+(defun etaf-youtube--reload-session-model (model)
+  "Re-check account and refresh MODEL after sign-in or sign-out."
+  (when (etaf-youtube--model-p model)
+    (condition-case err
+        (progn
+          (etaf-youtube-check model)
+          (etaf-youtube-refresh model))
+      (etaf-youtube-error
+       (message "etaf-youtube: refresh after account change failed: %s"
+                (error-message-string err))))))
+
 (defun etaf-youtube--refresh-open-sessions ()
   "Reload every mounted YouTube session so new permissions apply."
   (dolist (buffer (buffer-list))
     (when (buffer-live-p buffer)
       (with-current-buffer buffer
-        (let ((model (ignore-errors (etaf-app-state))))
-          (when (etaf-youtube--model-p model)
-            (condition-case nil (etaf-youtube-check model) (error nil))
-            (condition-case nil (etaf-youtube-refresh model) (error nil))))))))
+        (let ((model (and (fboundp 'etaf-app-state) (etaf-app-state))))
+          (etaf-youtube--reload-session-model model))))))
 
 (defun etaf-youtube--login-report (model value)
   "Report VALUE as the signed-in account and refresh MODEL's session."
   (message "已登录 YouTube：%s（日常运行无需保留浏览器）"
            (or (plist-get value :name) "当前账号"))
   (if model
-      (progn
-        (condition-case nil (etaf-youtube-check model) (error nil))
-        (condition-case nil (etaf-youtube-refresh model) (error nil)))
+      (etaf-youtube--reload-session-model model)
     (etaf-youtube--refresh-open-sessions)))
 
 (defun etaf-youtube--login-with-args (model args status-msg)
@@ -130,7 +135,7 @@
          "正在验证并导入 cookies.txt…"))))))
 
 (defun etaf-youtube--login-switch (model)
-  "Open a one-time account chooser window for MODEL and auto-close after sign-in."
+  "Open a one-time account chooser window for MODEL and auto-close after login."
   (etaf-youtube--login-with-args
    model '("login" "--switch")
    "正在打开一次性登录窗口切换账号（登录完成后自动关闭浏览器）…"))
@@ -167,11 +172,10 @@ open sessions into guest mode."
            (progn
              (message "已退出 YouTube 登录，当前为免登录游客模式")
              (if model
-                 (progn
-                   (condition-case nil (etaf-youtube-check model) (error nil))
-                   (condition-case nil (etaf-youtube-refresh model) (error nil)))
+                 (etaf-youtube--reload-session-model model)
                (etaf-youtube--refresh-open-sessions)))
-         (message "退出失败：%s" (or (plist-get result :message) "后端没有返回原因"))))
+         (message "退出失败：%s"
+                  (or (plist-get result :message) "后端没有返回原因"))))
      'etaf-youtube-logout))
   nil)
 

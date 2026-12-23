@@ -16,10 +16,9 @@
 (require 'etaf)
 (require 'etaf-doc)
 (require 'etaf-shell)
+(require 'etaf-md-session)
 (require 'etaf-md-model)
 (require 'etaf-md-views)
-
-(declare-function etaf-md--follow-command-p "etaf-md-app" (symbol buffer))
 
 (defvar etaf-md--live-sources (make-hash-table :test #'equal)
   "Visiting buffers followed for unsaved edits by canonical source file name.")
@@ -280,6 +279,12 @@
       (and buffer-file-name
            (gethash (etaf-md--canonical-file buffer-file-name)
                     etaf-md--follow-sessions))))
+
+(defun etaf-md--follow-command-p (_symbol buffer)
+  "Enable `etaf-md-follow-scroll' in preview or linked source buffers."
+  (and (buffer-live-p buffer)
+       (with-current-buffer buffer
+         (and (etaf-md--follow-scroll-session) t))))
 
 (defun etaf-md-follow-scroll (&optional arg)
   "Toggle scrolling the preview along with its source buffer."

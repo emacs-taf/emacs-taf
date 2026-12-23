@@ -10,7 +10,7 @@
 ;; a cache directory keyed by a URL digest, so reopening the application
 ;; reuses them without another request.
 ;;
-;; Downloads use curl.  When the youtube skill has recorded a working proxy
+;; Downloads use curl.  When the youtube backend has recorded a working proxy
 ;; route, that proxy is tried first (with `no_proxy' removed, because an
 ;; inherited `no_proxy=*' would otherwise defeat an explicit -x); a direct
 ;; attempt follows.  The fetch boundary is injectable for offline tests.
@@ -44,6 +44,20 @@
   "Thumbnail cache with bounded asynchronous downloads."
   directory fetcher proxy-fn cache queue active cancels version-ref)
 
+(defun etaf-youtube--delete-file-quietly (path)
+  "Delete PATH when it exists, ignoring filesystem races."
+  (when (and (stringp path) (file-exists-p path))
+    (condition-case nil
+        (delete-file path)
+      (file-error nil))))
+
+(defun etaf-youtube--cancel-fn-quietly (fn)
+  "Invoke cancel callback FN when callable, ignoring already-closed errors."
+  (when (functionp fn)
+    (condition-case nil
+        (funcall fn)
+      ((file-error user-error) nil))))
+
 (defun etaf-youtube--fetch-url (url)
   "Return URL as it should be downloaded.
 YouTube signs thumbnail URLs with a query token that makes its CDN answer
@@ -57,9 +71,8 @@ JPEG thumbnail, so the token is dropped for i.ytimg.com images."
 
 (defun etaf-youtube--route-proxy ()
   "Return the proxy URL the backend recorded, or nil for a direct route.
-Checks the shared `etaf-youtube' XDG data directory first (`route.json'
-schema 1), falling back to the legacy Pi skill route path.  An empty
-string is normalized to nil so direct routes never pass an empty `--proxy'."
+Checks the shared `etaf-youtube' XDG data directory (`route.json' schema 1).
+An empty string is normalized to nil so direct routes never pass `--proxy'."
   (let* ((home-override (or (getenv "ETAF_YOUTUBE_HOME")
                             (getenv "YOUTUBE_HOME")))
          (xdg-dir (cond
@@ -82,7 +95,7 @@ string is normalized to nil so direct routes never pass an empty `--proxy'."
             (insert-file-contents file)
             (let ((proxy (plist-get (json-parse-buffer :object-type 'plist) :proxy)))
               (and (stringp proxy) (not (string-empty-p proxy)) proxy)))
-        (error nil)))))
+        ((file-error json-parse-error json-error) nil)))))
 
 (defconst etaf-youtube--proxy-variables
   '("http_proxy" "https_proxy" "all_proxy" "no_proxy"
@@ -103,7 +116,6 @@ on transport failure.  Return a cancel function."
                (list "--write-out" "%{http_code}"
                      "-o" file url))
               :name "etaf-youtube-image"
-              ;; An entry without `=' removes the variable for the child.
               :environment etaf-youtube--proxy-variables
               :callback
               (lambda (result)
@@ -133,10 +145,14 @@ The configured route is tried first; transport failures may try direct.
 A missing YouTube thumbnail variant falls back once to its standard JPEG
 on the same working route.  HTTP errors never trigger pointless route probes.
 Return a cancel function."
-  (let* ((proxy (ignore-errors (funcall (etaf-youtube-images-proxy-fn images))))
+  (let* ((proxy-fn (etaf-youtube-images-proxy-fn images))
+         (proxy (when (functionp proxy-fn)
+                  (condition-case nil
+                      (funcall proxy-fn)
+                    ((file-error json-parse-error json-error) nil))))
          (fallback (when (and (string-match
-                              "\\`https://i\\.ytimg\\.com/vi/\\([A-Za-z0-9_-]+\\)/" url)
-                             (not (string-suffix-p "/hqdefault.jpg" url)))
+                               "\\`https://i\\.ytimg\\.com/vi/\\([A-Za-z0-9_-]+\\)/" url)
+                              (not (string-suffix-p "/hqdefault.jpg" url)))
                      (format "https://i.ytimg.com/vi/%s/hqdefault.jpg"
                              (match-string 1 url))))
          (cancelled nil)
@@ -148,25 +164,25 @@ Return a cancel function."
             (setq cancel
                   (etaf-youtube--curl-attempt
                    target file (car routes)
-                   (lambda (error &optional status)
+                   (lambda (err &optional status)
                      (cond
                       (cancelled nil)
-                      ((null error) (funcall callback nil))
+                      ((null err) (funcall callback nil))
                       ((and (eq status 404) fallback-url)
                        (attempt fallback-url routes nil))
                       ((and (or (null status) (zerop status)) (cdr routes))
                        (attempt target (cdr routes) fallback-url))
-                      (t (funcall callback error)))))))))
+                      (t (funcall callback err)))))))))
       (attempt url (if proxy (list proxy nil) (list nil)) fallback))
     (lambda ()
       (setq cancelled t)
-      (when (and cancel (functionp cancel)) (ignore-errors (funcall cancel))))))
+      (etaf-youtube--cancel-fn-quietly cancel))))
 
 (cl-defun etaf-youtube-images-create (&key directory fetcher proxy-fn)
   "Create a thumbnail cache.
 DIRECTORY defaults to `etaf-youtube-images-directory'; FETCHER defaults to
 the curl-based downloader and receives (IMAGES URL FILE CALLBACK); PROXY-FN
-returns an optional proxy URL and defaults to the skill route state."
+returns an optional proxy URL and defaults to the route state."
   (etaf-youtube--images--make
    :directory (file-name-as-directory
                (or directory etaf-youtube-images-directory))
@@ -215,6 +231,42 @@ non-nil when the request is new."
       (etaf-youtube--images-pump images)
       t)))
 
+(defun etaf-youtube--images-start-download (images url)
+  "Start one asynchronous thumbnail download for URL inside IMAGES."
+  (puthash url (list :status 'loading) (etaf-youtube-images-cache images))
+  (let* ((directory (etaf-youtube-images-directory images))
+         (fetcher (etaf-youtube-images-fetcher images))
+         (target (expand-file-name (concat (secure-hash 'sha1 url) ".part")
+                                   directory)))
+    (condition-case err
+        (progn
+          (unless (file-directory-p directory)
+            (make-directory directory t))
+          (cl-incf (etaf-youtube-images-active images))
+          (let ((cancel
+                 (funcall
+                  fetcher images (etaf-youtube--fetch-url url) target
+                  (lambda (problem)
+                    (cl-decf (etaf-youtube-images-active images))
+                    (remhash url (etaf-youtube-images-cancels images))
+                    (if problem
+                        (progn
+                          (etaf-youtube--delete-file-quietly target)
+                          (puthash url (list :status 'error :message problem)
+                                   (etaf-youtube-images-cache images))
+                          (etaf-youtube--images-bump images))
+                      (etaf-youtube--images-finish images url target nil))
+                    (etaf-youtube--images-pump images)))))
+            (when (eq (plist-get (gethash url (etaf-youtube-images-cache images))
+                                 :status)
+                      'loading)
+              (puthash url cancel (etaf-youtube-images-cancels images)))))
+      (error
+       (cl-decf (etaf-youtube-images-active images))
+       (puthash url (list :status 'error :message (error-message-string err))
+                (etaf-youtube-images-cache images))
+       (etaf-youtube--images-bump images)))))
+
 (defun etaf-youtube--images-pump (images)
   "Start queued IMAGES downloads while workers are available."
   (while (and (etaf-youtube-images-queue images)
@@ -230,44 +282,7 @@ non-nil when the request is new."
             'loading)
         nil)
        (t
-        (puthash url (list :status 'loading) (etaf-youtube-images-cache images))
-        (let* ((directory (etaf-youtube-images-directory images))
-               (fetcher (etaf-youtube-images-fetcher images)))
-          (condition-case error
-              (progn
-                (ignore-errors (make-directory directory t))
-                (cl-incf (etaf-youtube-images-active images))
-                (let ((target (expand-file-name (concat (secure-hash 'sha1 url)
-                                                        ".part")
-                                                directory))
-                      (cancel nil))
-                  (setq cancel
-                        (funcall fetcher images (etaf-youtube--fetch-url url) target
-                                 (lambda (problem)
-                                   (cl-decf (etaf-youtube-images-active images))
-                                   (remhash url (etaf-youtube-images-cancels images))
-                                   (if problem
-                                       (progn
-                                         (ignore-errors (delete-file target))
-                                         (puthash url (list :status 'error
-                                                            :message problem)
-                                                  (etaf-youtube-images-cache images))
-                                         (etaf-youtube--images-bump images))
-                                     (etaf-youtube--images-finish
-                                      images url target nil))
-                                   (etaf-youtube--images-pump images))))
-                  (when (eq (plist-get (gethash url
-                                                (etaf-youtube-images-cache images))
-                                       :status)
-                            'loading)
-                    (puthash url cancel
-                             (etaf-youtube-images-cancels images)))))
-            (error
-             (cl-decf (etaf-youtube-images-active images))
-             (puthash url (list :status 'error
-                                :message (error-message-string error))
-                      (etaf-youtube-images-cache images))
-             (etaf-youtube--images-bump images)))))))))
+        (etaf-youtube--images-start-download images url))))))
 
 (defun etaf-youtube--images-finish (images url file error)
   "Record URL's downloaded FILE in IMAGES, or its ERROR.
@@ -278,32 +293,29 @@ is created, so the descriptor never points at the removed temporary path."
           (let ((type (image-type-from-file-header file)))
             (if (null type)
                 (progn
-                  (ignore-errors (delete-file file))
+                  (etaf-youtube--delete-file-quietly file)
                   (puthash url (list :status 'error
                                      :message "not a recognized image")
                            (etaf-youtube-images-cache images)))
               (let* ((target (concat (file-name-sans-extension file)
                                      "." (symbol-name type)))
                      (final (cond
-                             ;; An already-cached file is used as it is;
-                             ;; deleting the target here would delete the
-                             ;; cache entry itself.
                              ((equal file target) file)
                              ((file-exists-p target)
-                              (ignore-errors (delete-file file))
+                              (etaf-youtube--delete-file-quietly file)
                               target)
                              (t (rename-file file target t) target)))
                      (image (create-image final type nil)))
                 (if (null image)
                     (progn
-                      (ignore-errors (delete-file final))
+                      (etaf-youtube--delete-file-quietly final)
                       (puthash url (list :status 'error
                                          :message "cannot decode the image")
                                (etaf-youtube-images-cache images)))
                   (puthash url (list :status 'ready :file final :image image)
                            (etaf-youtube-images-cache images))))))
         (error
-         (ignore-errors (delete-file file))
+         (etaf-youtube--delete-file-quietly file)
          (puthash url (list :status 'error
                             :message (error-message-string problem))
                   (etaf-youtube-images-cache images))))
@@ -321,7 +333,7 @@ is created, so the descriptor never points at the removed temporary path."
 (defun etaf-youtube-images-cancel (images)
   "Cancel IMAGES's queued and in-flight downloads."
   (dolist (cancel (hash-table-values (etaf-youtube-images-cancels images)))
-    (when (functionp cancel) (ignore-errors (funcall cancel))))
+    (etaf-youtube--cancel-fn-quietly cancel))
   (clrhash (etaf-youtube-images-cancels images))
   (dolist (url (etaf-youtube-images-queue images))
     (remhash url (etaf-youtube-images-cache images)))

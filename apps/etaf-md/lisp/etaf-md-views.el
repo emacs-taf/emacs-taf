@@ -17,16 +17,9 @@
 (require 'etaf-ui)
 (require 'etaf-doc)
 (require 'etaf-md-theme)
+(require 'etaf-md-session)
 (require 'etaf-md-env)
 (require 'etaf-md-media)
-
-(declare-function etaf-md--base-env "etaf-md-model" (session))
-(declare-function etaf-md--env "etaf-md-model" (session))
-(declare-function etaf-md--block-marker "etaf-md-splice" (block))
-(declare-function etaf-md--block-empty-p "etaf-md-splice" (block &optional text))
-(declare-function etaf-md--card-env "etaf-md-model" (session env scope))
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--write "etaf-md-model" (session key value))
 
 (defconst etaf-md--alert-labels
   '((note . "笔记") (tip . "提示") (important . "重要")
@@ -37,9 +30,6 @@
   '(("author" . "作者") ("date" . "日期") ("version" . "版本")
     ("license" . "许可") ("status" . "状态"))
   "Front matter keys shown in the document header, with their labels.")
-
-(defconst etaf-md--measure-gutter 2
-  "Character cells kept blank on each side of the reading measure.")
 
 (defun etaf-md--meta-tags (meta)
   "Return the tag list of front matter META."
@@ -207,37 +197,6 @@ Stamps front-matter title and label values with `:source-span' provenance."
       :block block))
     (_ (etaf-md-node-create :type (plist-get block :type) :block block))))
 
-(defun etaf-md--figure-block-p (block)
-  "Return non-nil when BLOCK is drawn as its own picture."
-  (pcase (plist-get block :type)
-    ('code-block (equal (plist-get block :lang) "mermaid"))
-    ('math (and (plist-get block :display) t))))
-
-(defun etaf-md--block-needs-width-p (block)
-  "Return non-nil when BLOCK's own VDOM depends on available column width."
-  (when (listp block)
-    (let ((type (plist-get block :type)))
-      (cond
-       ((memq type '(table html-block)) t)
-       ((eq type 'paragraph)
-        (cl-some (lambda (child)
-                   (let ((ctype (plist-get child :type)))
-                     (or (memq ctype '(image html))
-                         (and (eq ctype 'link)
-                              (cl-some (lambda (sub)
-                                         (memq (plist-get sub :type) '(image html)))
-                                       (plist-get child :children))))))
-                 (plist-get block :children)))
-       ((etaf-md--figure-block-p block) t)
-       ((eq type 'blockquote)
-        (cl-some #'etaf-md--block-needs-width-p (plist-get block :children)))
-       ((eq type 'list)
-        (cl-some (lambda (item)
-                   (cl-some #'etaf-md--block-needs-width-p
-                            (plist-get item :children)))
-                 (plist-get block :items)))
-       (t nil)))))
-
 ;;; ---------------------------------------------------------------------------
 ;;; Block component & measured layout
 ;;; ---------------------------------------------------------------------------
@@ -255,20 +214,6 @@ Stamps front-matter title and label values with `:source-span' provenance."
                      :slot slot
                      :root-begin (plist-get block :begin))))
     (etaf-md--paint node paint-env)))
-
-(defun etaf-md--heading-ref (id)
-  "Return the host ref symbol naming the heading box with anchor ID."
-  (when (and (stringp id) (not (string-empty-p id)))
-    (intern (format "etaf-md-heading-%s" id))))
-
-(defun etaf-md--wrap-heading (block view)
-  "Attach a host ref to VIEW when BLOCK is a heading with an anchor id."
-  (let ((ref (and view
-                  (eq (plist-get block :type) 'heading)
-                  (etaf-md--heading-ref (plist-get block :id)))))
-    (if ref
-        (etaf-node 'box (list :ref ref :width 'stretch) (list view))
-      view)))
 
 (defun etaf-md--char-width ()
   "Return the active frame/display cell width in pixels."
@@ -318,9 +263,11 @@ Stamps front-matter title and label values with `:source-span' provenance."
   (let* ((block (etaf-value cell))
          (need-w (etaf-md--block-needs-width-p block))
          (raw-env (if need-w
-                      (etaf-md--env session)
-                    (etaf-md--base-env session)))
-         (env (etaf-md--card-env session raw-env slot))
+                      (and etaf-md--env-fn (funcall etaf-md--env-fn session))
+                    (and etaf-md--base-env-fn (funcall etaf-md--base-env-fn session))))
+         (env (if etaf-md--card-env-fn
+                  (funcall etaf-md--card-env-fn session raw-env slot)
+                raw-env))
          (rendered
           (cond
            ((null block) nil)
@@ -343,29 +290,6 @@ Stamps front-matter title and label values with `:source-span' provenance."
            (t (etaf-md--wrap-heading
                block (etaf-doc-markdown-view-block block env))))))
     (etaf-md--wrap-block-width block rendered session env)))
-
-(defun etaf-md--raw-viewport-columns (session)
-  "Return SESSION's current canvas/window width in columns, or nil."
-  (let* ((buffer (plist-get session :buffer))
-         (window (and (buffer-live-p buffer) (get-buffer-window buffer t)))
-         (rt (or (etaf-current-runtime)
-                 (and (buffer-live-p buffer)
-                      (etaf-runtime-for-buffer buffer))))
-         (canvas-cols (when (and rt (etaf-runtime-mounted-p rt))
-                        (let ((cols (etaf-canvas-columns rt)))
-                          (and (integerp cols) (> cols 0) cols)))))
-    (or canvas-cols
-        (and (window-live-p window) (window-body-width window))
-        (etaf-md--read session :viewport-width))))
-
-(defun etaf-md--page-widths (session width)
-  "Return `(MEASURE . FIGURE)' columns for SESSION's page, capped at WIDTH."
-  (let* ((raw-cols (etaf-md--raw-viewport-columns session))
-         (gutter etaf-md--measure-gutter)
-         (available (if (and (integerp raw-cols) (> raw-cols 0))
-                        (max 24 (- raw-cols (* 2 gutter)))
-                      width)))
-    (cons (min width available) available)))
 
 (defun etaf-md--block-view (session slot ref cell block trailing widths)
   "Return the keyed outer box + Component call for BLOCK under stable SLOT."
@@ -405,7 +329,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
                               (cl-some #'etaf-md--block-needs-width-p
                                        (plist-get fn :children)))
                             footnotes))
-              (etaf-md--env session)
+              (if etaf-md--env-fn (funcall etaf-md--env-fn session) env)
             env))
          (cached (plist-get session :footnotes-cache)))
     (if (and cached (equal (car cached) footnotes) (eq (cadr cached) fn-env))
@@ -419,8 +343,10 @@ Stamps front-matter title and label values with `:source-span' provenance."
                                       (etaf-md--divider "脚注")
                                       (etaf-md--spacer))
                                 (etaf-doc-markdown-view-blocks
-                                 footnotes (etaf-md--card-env
-                                            session fn-env 'footnotes)))))))
+                                 footnotes (if etaf-md--card-env-fn
+                                               (funcall etaf-md--card-env-fn
+                                                        session fn-env 'footnotes)
+                                             fn-env)))))))
         (plist-put session :footnotes-cache (cons footnotes (cons fn-env node)))
         node))))
 

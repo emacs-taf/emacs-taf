@@ -115,6 +115,67 @@
                          (etaf-org-edit--block-attr-names bname)
                          :exclusive 'no))))))))))
 
+(defun etaf-org-edit--set-pair-overlays (a1 b1 a2 b2)
+  "Install `show-paren-match' overlays on ranges A1..B1 and A2..B2."
+  (let ((ov1 (make-overlay a1 b1))
+        (ov2 (make-overlay a2 b2)))
+    (overlay-put ov1 'face 'show-paren-match)
+    (overlay-put ov2 'face 'show-paren-match)
+    (setq etaf-org-edit--pair-overlays (list ov1 ov2))))
+
+(defun etaf-org-edit--scan-pair-forward (name)
+  "Highlight matching `#+end_NAME' within 400 lines forward from current line."
+  (let* ((beg-ov-a (line-beginning-position))
+         (beg-ov-b (line-end-position))
+         (depth 1)
+         (in-verbatim nil)
+         (self-verbatim (member name '("src" "example" "comment" "export")))
+         (limit (save-excursion (forward-line 400) (point)))
+         (open-re (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)" (regexp-quote name)))
+         (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
+    (forward-line 1)
+    (while (and (> depth 0) (< (point) limit) (not (eobp)))
+      (cond
+       (in-verbatim
+        (when (looking-at (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote in-verbatim)))
+          (setq in-verbatim nil)))
+       ((and (not self-verbatim)
+             (looking-at "^[ \t]*#\\+begin_\\(src\\|example\\|comment\\|export\\)\\(?:[ \t]\\|$\\)"))
+        (setq in-verbatim (downcase (match-string-no-properties 1))))
+       ((looking-at open-re) (cl-incf depth))
+       ((looking-at close-re)
+        (cl-decf depth)
+        (when (zerop depth)
+          (etaf-org-edit--set-pair-overlays
+           beg-ov-a beg-ov-b (line-beginning-position) (line-end-position)))))
+      (forward-line 1))))
+
+(defun etaf-org-edit--scan-pair-backward (name)
+  "Highlight matching `#+begin_NAME' within 400 lines backward from current line."
+  (let* ((end-ov-a (line-beginning-position))
+         (end-ov-b (line-end-position))
+         (depth 1)
+         (in-verbatim nil)
+         (self-verbatim (member name '("src" "example" "comment" "export")))
+         (limit (save-excursion (forward-line -400) (point)))
+         (open-re (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)" (regexp-quote name)))
+         (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
+    (while (and (> depth 0) (> (point) limit) (zerop (forward-line -1)))
+      (cond
+       (in-verbatim
+        (when (looking-at (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)"
+                                  (regexp-quote in-verbatim)))
+          (setq in-verbatim nil)))
+       ((and (not self-verbatim)
+             (looking-at "^[ \t]*#\\+end_\\(src\\|example\\|comment\\|export\\)[ \t]*$"))
+        (setq in-verbatim (downcase (match-string-no-properties 1))))
+       ((looking-at close-re) (cl-incf depth))
+       ((looking-at open-re)
+        (cl-decf depth)
+        (when (zerop depth)
+          (etaf-org-edit--set-pair-overlays
+           (line-beginning-position) (line-end-position) end-ov-a end-ov-b)))))))
+
 (defun etaf-org-edit--highlight-pair ()
   "Highlight the matching `#+begin_<name>' / `#+end_<name>' within 400 lines.
 Throttled per line number and skips verbatim `src'/`example'/`comment' blocks."
@@ -127,62 +188,9 @@ Throttled per line number and skips verbatim `src'/`example'/`comment' blocks."
         (let ((case-fold-search t))
           (cond
            ((looking-at "^[ \t]*#\\+begin_\\([A-Za-z][A-Za-z0-9_-]*\\)\\(?:[ \t]\\|$\\)")
-            (let* ((name (downcase (match-string-no-properties 1)))
-                   (beg-ov-a (line-beginning-position))
-                   (beg-ov-b (line-end-position))
-                   (depth 1)
-                   (in-verbatim nil)
-                   (self-verbatim (member name '("src" "example" "comment" "export")))
-                   (limit (save-excursion (forward-line 400) (point)))
-                   (open-re (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)" (regexp-quote name)))
-                   (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
-              (forward-line 1)
-              (while (and (> depth 0) (< (point) limit) (not (eobp)))
-                (cond
-                 (in-verbatim
-                  (when (looking-at (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote in-verbatim)))
-                    (setq in-verbatim nil)))
-                 ((and (not self-verbatim)
-                       (looking-at "^[ \t]*#\\+begin_\\(src\\|example\\|comment\\|export\\)\\(?:[ \t]\\|$\\)"))
-                  (setq in-verbatim (downcase (match-string-no-properties 1))))
-                 ((looking-at open-re) (cl-incf depth))
-                 ((looking-at close-re)
-                  (cl-decf depth)
-                  (when (zerop depth)
-                    (let ((ov1 (make-overlay beg-ov-a beg-ov-b))
-                          (ov2 (make-overlay (line-beginning-position) (line-end-position))))
-                      (overlay-put ov1 'face 'show-paren-match)
-                      (overlay-put ov2 'face 'show-paren-match)
-                      (setq etaf-org-edit--pair-overlays (list ov1 ov2))))))
-                (forward-line 1))))
+            (etaf-org-edit--scan-pair-forward (downcase (match-string-no-properties 1))))
            ((looking-at "^[ \t]*#\\+end_\\([A-Za-z][A-Za-z0-9_-]*\\)[ \t]*$")
-            (let* ((name (downcase (match-string-no-properties 1)))
-                   (end-ov-a (line-beginning-position))
-                   (end-ov-b (line-end-position))
-                   (depth 1)
-                   (in-verbatim nil)
-                   (self-verbatim (member name '("src" "example" "comment" "export")))
-                   (limit (save-excursion (forward-line -400) (point)))
-                   (open-re (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)" (regexp-quote name)))
-                   (close-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote name))))
-              (while (and (> depth 0) (> (point) limit) (zerop (forward-line -1)))
-                (cond
-                 (in-verbatim
-                  (when (looking-at (format "^[ \t]*#\\+begin_%s\\(?:[ \t]\\|$\\)"
-                                            (regexp-quote in-verbatim)))
-                    (setq in-verbatim nil)))
-                 ((and (not self-verbatim)
-                       (looking-at "^[ \t]*#\\+end_\\(src\\|example\\|comment\\|export\\)[ \t]*$"))
-                  (setq in-verbatim (downcase (match-string-no-properties 1))))
-                 ((looking-at close-re) (cl-incf depth))
-                 ((looking-at open-re)
-                  (cl-decf depth)
-                  (when (zerop depth)
-                    (let ((ov1 (make-overlay (line-beginning-position) (line-end-position)))
-                          (ov2 (make-overlay end-ov-a end-ov-b)))
-                      (overlay-put ov1 'face 'show-paren-match)
-                      (overlay-put ov2 'face 'show-paren-match)
-                      (setq etaf-org-edit--pair-overlays (list ov1 ov2)))))))))))))))
+            (etaf-org-edit--scan-pair-backward (downcase (match-string-no-properties 1))))))))))
 
 (defvar-local etaf-org-edit-mode nil
   "Non-nil when `etaf-org-edit-mode' authoring assistance is enabled.")

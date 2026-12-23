@@ -1,12 +1,12 @@
-;;; etaf-posframe-pool.el --- Shared child-frame pool, theme and options for etaf-posframe -*- lexical-binding: t; -*-
+;;; etaf-posframe-pool.el --- Shared child-frame pool and placement poshandlers -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 ;;
-;; Customization options, panel record definition, macOS-safe graphical
-;; child-frame reuse pool (shared with `etaf-pip'), panel Theme derivation,
-;; surface wrapper and placement option normalization.
+;; macOS-safe graphical child-frame reuse pool (shared with `etaf-pip'),
+;; frame geometry predicates, placement poshandlers and the unified `pip-frame'
+;; Portal host.
 
 ;;; Code:
 
@@ -14,263 +14,9 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'posframe)
+(require 'etaf-posframe-options)
 
-(declare-function etaf-posframe--current-panel "etaf-posframe-panel" ())
-(declare-function etaf-posframe-hide "etaf-posframe-panel" (&optional panel))
-(declare-function etaf-posframe-panels "etaf-posframe-layout" ())
-(declare-function etaf-posframe--restore-input-focus "etaf-posframe-panel" (frame))
-
-(defgroup etaf-posframe nil
-  "Floating ETAF panels in child frames."
-  :group 'etaf
-  :prefix "etaf-posframe-")
-
-(defcustom etaf-posframe-default-width 56
-  "Content columns of a panel without :width."
-  :type 'integer
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-default-max-height 30
-  "Maximum content lines of a panel without :height."
-  :type 'integer
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-move-step 3
-  "Cells a panel moves per `etaf-posframe-move' without an explicit count.
-One cell is one character: a graphical frame moves by the frame's character
-width and height, a terminal by its single cell.  The default moves a panel
-far enough to see one press and still lets a held arrow key stop where the
-user means."
-  :type 'integer
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-resize-step 1
-  "Columns or rows a panel changes per `etaf-posframe-resize'.
-The default changes one cell, which keeps a narrow panel from overshooting
-its frame; raise it to reach a wanted width in fewer presses."
-  :type 'integer
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-dark-shade 0.5
-  "How far a dark theme's panel surface sinks toward `etaf-posframe-dark-surface'.
-Dark applications such as the NetEase player paint a flat near-black surface;
-sinking the panel by half keeps the panel in that family instead of lifting the
-theme colour into a grey card."
-  :type 'number
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-dark-surface "#101214"
-  "Neutral near-black a dark panel surface sinks toward.
-This is the surface family dark applications use, so a panel and such an
-application read as one design."
-  :type 'color
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-surface-lift 0.03
-  "How far a light theme's panel surface sinks toward black, 0 to 0.5.
-A light panel keeps a faint grey so it still reads as a surface."
-  :type 'number
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-focus-follows-mouse nil
-  "Move the input focus to a panel the mouse pointer enters.
-The panel under the pointer takes the keyboard as soon as the pointer is on it,
-so hovering shows the focused border and a click does not change the panel.
-Only panels that accept the keyboard are focused; nil keeps the focus on what
-you click, which is the default because a resting pointer should not move the
-keyboard away from another window."
-  :type 'boolean
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-hide-inactive (not (eq system-type 'windows-nt))
-  "Hide panels while Emacs is not the active application.
-A child frame is a window of its own, so a window manager can list it beside the
-real windows (for example macOS Mission Control), where clicking one activates
-Emacs instead of the intended application.  Hiding the panels while Emacs is
-inactive keeps them out of that list; they come back when Emacs is active again.
-On Windows, child frames are native `WS_CHILD' windows clipped to their parent
-frame and never appear in the taskbar or window switcher, so this defaults to
-nil there.  Nil keeps panels visible while another application is focused."
-  :type 'boolean
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-border-width 1
-  "Border drawn around a panel, in pixels, unless `:border' sets a width.
-A one pixel border in the theme's border colour is what separates the panel
-from the buffer behind it and makes it read as a floating surface."
-  :type 'integer
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-border-focus-strength 0.60
-  "How much of the Theme accent a focused border shows, 0 to 1.
-The border is the panel surface tinted toward the Theme's `link' colour: 0
-keeps the surface and 1 paints the accent itself.  A per-panel `:border'
-`:focus' colour replaces the tint entirely."
-  :type 'number
-  :group 'etaf-posframe)
-
-(defcustom etaf-posframe-border-hover-strength 0.30
-  "How much of the Theme accent a hovered border shows, 0 to 1.
-A hovered panel does not hold the keyboard, so it hints at the accent more
-weakly than a focused one.  Keep it below `etaf-posframe-border-focus-strength'
-so the two states stay distinct; a per-panel `:border' `:hover' colour
-replaces the tint entirely."
-  :type 'number
-  :group 'etaf-posframe)
-
-(defconst etaf-posframe--stack-gap 6
-  "Pixels left between panels stacked at the same place.")
-
-(defconst etaf-posframe--margin 2
-  "Free columns kept between a panel and its parent frame edge.")
-
-(define-error 'etaf-posframe-error "ETAF panel error")
-
-(defvar etaf-posframe--panels nil
-  "Live panels, most recent first.")
-
-(defconst etaf-posframe--park-buffer-name " *ETAF Panel Park*"
-  "Hidden live buffer displayed in parked graphical child frames.")
-
-(defvar etaf-posframe--frame-pool nil
-  "Parked graphical child frames awaiting reuse.
-Recycling graphical child frames avoids both repeated native window
-creation and macOS NS `NSTextInputContext' crashes when `delete-frame'
-runs `ns_free_frame_resources' on a child frame.")
-
-(defvar etaf-posframe--counter 0
-  "Panel sequence number used for buffer names.")
-
-(defvar-local etaf-posframe--panel nil
-  "Panel shown in this buffer, or nil.")
-
-(defvar etaf-posframe--dismissing nil
-  "Non-nil while a dismissal pass runs, to avoid re-entrant hooks.")
-
-(defvar etaf-posframe--dragging nil
-  "Non-nil while `etaf-posframe-drag' actively tracks mouse movement.")
-
-(defvar etaf-posframe--positioning nil
-  "Non-nil while `etaf-posframe' itself moves a child frame.")
-
-(defvar etaf-posframe--stack-obstacles :auto
-  "Obstacle rects for `etaf-posframe--stacking-poshandler', or `:auto'.
-When `:auto', the poshandler reads live non-modal panels on the same parent
-frame, excluding the frame being placed.  During a multi-panel stack reflow,
-this binds to the already-placed rectangles in oldest-first order.")
-
-(defvar etaf-posframe--hover-panel nil
-  "Panel whose surface the mouse pointer is on, or nil.")
-
-(defconst etaf-posframe--hover-interval 0.2
-  "Seconds between pointer readings while panels exist.")
-
-(defvar etaf-posframe--hover-timer nil
-  "Timer that reads the pointer while panels exist.")
-
-(defvar etaf-posframe--theme-timer nil
-  "Pending coalesced theme pass for the live panels.")
-
-(defconst etaf-posframe--inactive-delay 0.08
-  "Seconds Emacs must stay unfocused before hiding panels for inactivity.
-Moving focus between two Emacs frames (especially parent and child frames on
-Windows and X11) briefly reports every frame unfocused between FocusOut and
-FocusIn; debouncing avoids hiding a child frame mid-focus or mid-click.")
-
-(defvar etaf-posframe--inactive-timer nil
-  "Pending timer checking whether Emacs remained inactive.")
-
-(defun etaf-posframe--parent-killed ()
-  "Hide every panel anchored to the buffer being killed."
-  (let ((buffer (current-buffer)))
-    (dolist (panel (copy-sequence (etaf-posframe-panels)))
-      (when (eq (etaf-posframe--panel-parent panel) buffer)
-        (etaf-posframe-hide panel)))))
-
-(defun etaf-posframe--panel-for-frame (frame)
-  "Return the live panel displayed by FRAME, or nil."
-  (cl-find-if (lambda (panel) (eq (etaf-posframe--panel-frame panel) frame))
-              etaf-posframe--panels))
-
-(defun etaf-posframe--anchor-frame (frame)
-  "Return the frame a panel opened from FRAME belongs to.
-A panel frame is itself a child: a new panel belongs to the frame underneath,
-so closing the covering panel cannot delete the new one with it."
-  (if-let* ((panel (etaf-posframe--panel-for-frame frame))
-            (parent (etaf-posframe--panel-parent-frame panel))
-            ((frame-live-p parent)))
-      (etaf-posframe--anchor-frame parent)
-    frame))
-
-(defun etaf-posframe--anchor-buffer (buffer)
-  "Return the buffer a panel opened in BUFFER belongs to.
-A panel whose buffer is current is another panel's surface, possibly shown on
-top of a third; the new panel belongs to the first plain buffer, so closing the
-covering panel cannot take the new panel with it."
-  (let ((panel (and (buffer-live-p buffer)
-                    (buffer-local-value 'etaf-posframe--panel buffer))))
-    (if (and (etaf-posframe--panel-p panel)
-             (buffer-live-p (etaf-posframe--panel-parent panel)))
-        (etaf-posframe--anchor-buffer (etaf-posframe--panel-parent panel))
-      buffer)))
-
-(defvar etaf-posframe--fitting nil
-  "Non-nil while a panel fit pass is re-rendering its buffer.")
-
-(defun etaf-posframe--escape-command ()
-  "Handle `ESC' inside a focused panel.
-Calls the panel's `:on-escape' callback when configured, else hides it.
-Native `C-g' stays unbound so Emacs `keyboard-quit' works normally."
-  (when-let* ((panel (etaf-posframe--current-panel)))
-    (let ((cb (plist-get (etaf-posframe--panel-options panel) :on-escape)))
-      (if (functionp cb)
-          (condition-case err
-              (funcall cb panel)
-            (error (message "ETAF panel escape callback failed: %s"
-                            (error-message-string err))))
-        (etaf-posframe-hide panel)))))
-
-(defvar etaf-posframe-panel-keys
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "q") #'etaf-posframe-hide)
-    map)
-  "Fallback keys installed into focused panel Runtimes via ETAF's key layer.
-`q' hides the panel when the panel's View does not claim it; `ESC' is
-handled through `etaf-runtime-set-dismiss-handler' and `C-g' stays native.")
-
-(defun etaf-posframe--install-panel-keys (runtime)
-  "Install panel dismiss and fallback keys onto RUNTIME through ETAF."
-  (when (and runtime (etaf-runtime-mounted-p runtime))
-    (etaf-runtime-set-dismiss-handler runtime #'etaf-posframe--escape-command)
-    (let ((entries nil)
-          (reserved (and (keymapp etaf-posframe-panel-keys)
-                         (etaf-keymap-reserved-events etaf-posframe-panel-keys))))
-      (when (keymapp etaf-posframe-panel-keys)
-        (map-keymap
-         (lambda (event binding)
-           (let ((seq (vector event)))
-             (when (and (commandp binding)
-                        (not (member seq reserved)))
-               (push (list seq binding
-                           (if (eq binding #'etaf-posframe-hide)
-                               "关闭面板"
-                             (symbol-name binding)))
-                     entries))))
-         etaf-posframe-panel-keys))
-      (etaf-runtime-set-key-layer runtime 'etaf-posframe-panel
-                                  (nreverse entries) "面板" 90))))
-
-(cl-defstruct (etaf-posframe--panel (:constructor etaf-posframe--make-panel))
-  buffer frame parent parent-frame parent-window parent-geometry
-  parent-window-edges options timer restore-frame restore-window
-  focused fit-timer settled fit-window fit-count fit-muted-until
-  close-callback size position pin-applied modal-p modal-window help-p
-  closed-p inactive-hidden owner-hidden)
-
-(defun etaf-posframe--frame-active-p (frame)
-  "Return non-nil when FRAME is live and not parked in the reuse pool."
-  (and (frame-live-p frame)
-       (not (frame-parameter frame 'etaf-posframe-pooled))))
+;;; Child-frame reuse pool
 
 (defun etaf-posframe--park-buffer ()
   "Return the hidden live buffer kept in parked graphical child frames.
@@ -293,26 +39,26 @@ Return non-nil when FRAME was parked."
              (display-graphic-p frame)
              (frame-parent frame))
     (when (frame-visible-p frame)
-      (ignore-errors (make-frame-invisible frame t)))
+      (make-frame-invisible frame t))
     (let ((win (frame-root-window frame))
           (park (etaf-posframe--park-buffer)))
-      (when (window-live-p win)
-        (ignore-errors (set-window-dedicated-p win nil))
-        (ignore-errors (set-window-buffer win park))
-        (ignore-errors (set-window-hscroll win 0))
-        (ignore-errors (set-window-start win (point-min) t))
-        (ignore-errors (set-window-point win (point-min)))))
-    (ignore-errors
-      (modify-frame-parameters
-       frame
-       `((posframe-buffer . nil)
-         (posframe-hidehandler . nil)
-         (posframe-parent-buffer . nil)
-         (no-accept-focus . t)
-         (etaf-posframe-pooled . t)
-         ,@(when (and (frame-live-p parent-frame)
-                      (not (eq (frame-parent frame) parent-frame)))
-             (list (cons 'parent-frame parent-frame))))))
+      (when (and (window-live-p win) (buffer-live-p park))
+        (set-window-dedicated-p win nil)
+        (set-window-buffer win park)
+        (set-window-hscroll win 0)
+        (with-current-buffer park
+          (set-window-start win (point-min) t)
+          (set-window-point win (point-min)))))
+    (modify-frame-parameters
+     frame
+     `((posframe-buffer . nil)
+       (posframe-hidehandler . nil)
+       (posframe-parent-buffer . nil)
+       (no-accept-focus . t)
+       (etaf-posframe-pooled . t)
+       ,@(when (and (frame-live-p parent-frame)
+                    (not (eq (frame-parent frame) parent-frame)))
+           (list (cons 'parent-frame parent-frame)))))
     (setq etaf-posframe--frame-pool
           (cons frame
                 (cl-remove-if (lambda (f)
@@ -369,8 +115,8 @@ Leaves FRAME invisible so callers can fit and place it without flashing."
                       (* (or (plist-get options :width) 1) char-w)))
          (pixel-h (* (max 1 (+ lines (if title 1 0))) char-h))
          (win (frame-root-window frame)))
-    (when (frame-visible-p frame)
-      (ignore-errors (make-frame-invisible frame t)))
+    (when (and (frame-live-p frame) (frame-visible-p frame))
+      (make-frame-invisible frame t))
     (with-current-buffer buffer
       (setq-local posframe--frame frame
                   posframe--accept-focus focusable))
@@ -425,413 +171,88 @@ Leaves FRAME invisible so callers can fit and place it without flashing."
       (set-window-dedicated-p win t)
       (set-window-scroll-bars win 0 nil nil)
       (set-window-hscroll win 0)
-      (set-window-start win (point-min) t)
-      (set-window-point win (point-min)))
+      (with-current-buffer buffer
+        (set-window-start win (point-min) t)
+        (set-window-point win (point-min))))
     (let ((frame-resize-pixelwise t))
       (set-frame-size frame pixel-w pixel-h t))
     frame))
 
-;; A panel is returned to callers, so it must print: the Runtime and the Theme
-;; ref are cyclic (refs, keymaps, closures), and `prin1' on them loops until
-;; Emacs runs out of memory.  Both live beside the panel buffer instead and are
-;; looked up here; the panel itself only keeps printable slots (buffers,
-;; frames, a data plist, timers).
+(defun etaf-posframe--release-buffer-frame (buffer &optional frame parent-frame)
+  "Release the child frame associated with BUFFER safely.
+On graphical displays, parks the child frame for reuse instead of calling
+`delete-frame', avoiding macOS NS `NSTextInputContext' crashes inside
+`ns_free_frame_resources'.  On text terminals, deletes the frame."
+  (let ((target (or (and (frame-live-p frame) frame)
+                    (and (buffer-live-p buffer)
+                         (fboundp 'posframe--find-existing-posframe)
+                         (posframe--find-existing-posframe buffer)))))
+    (cond
+     ((and (frame-live-p target) (display-graphic-p target) (frame-parent target))
+      (etaf-posframe--park-frame target parent-frame))
+     ((buffer-live-p buffer)
+      (when (fboundp 'posframe-hide)
+        (etaf-posframe--safe-call "posframe-hide" #'posframe-hide buffer))
+      (when (fboundp 'posframe-delete-frame)
+        (etaf-posframe--safe-call "posframe-delete-frame"
+                                  #'posframe-delete-frame buffer)))
+     ((frame-live-p target)
+      (when (frame-visible-p target)
+        (make-frame-invisible target t))
+      (when (and (not (display-graphic-p target)) (> (length (frame-list)) 1))
+        (let ((delete-frame-functions nil))
+          (delete-frame target)))))))
 
-(defvar-local etaf-posframe--theme-ref nil
-  "Theme ref of the panel mounted in this buffer.")
+;;; Geometry & placement poshandlers
 
-(defvar-local etaf-posframe--surface nil
-  "Surface declaration the panel provides to its content, or nil.")
+(defun etaf-posframe--frame-geometry (frame)
+  "Return (PIXEL-WIDTH PIXEL-HEIGHT CHAR-WIDTH CHAR-HEIGHT) of FRAME, or nil."
+  (when (frame-live-p frame)
+    (list (frame-pixel-width frame)
+          (frame-pixel-height frame)
+          (max 1 (frame-char-width frame))
+          (max 1 (frame-char-height frame)))))
 
-(defvar-local etaf-posframe--appearance-ref nil
-  "Appearance ref the panel provides to the View mounted in this buffer.")
-
-(defvar-local etaf-posframe--surface-scope nil
-  "Effect scope watching the surface the panel's content declared.")
-
-(defun etaf-posframe--panel-surface (panel)
-  "Return the surface declaration PANEL provides to its content, or nil."
-  (let ((buffer (etaf-posframe--panel-buffer panel)))
-    (and (buffer-live-p buffer)
-         (buffer-local-value 'etaf-posframe--surface buffer))))
-
-(defun etaf-posframe--panel-appearance (panel)
-  "Return the appearance ref PANEL provides to its content, or nil."
-  (let ((buffer (etaf-posframe--panel-buffer panel)))
-    (and (buffer-live-p buffer)
-         (buffer-local-value 'etaf-posframe--appearance-ref buffer))))
-
-(defun etaf-posframe--panel-runtime (panel)
-  "Return PANEL's mounted Runtime.
-It is looked up from the panel buffer, so the panel struct stays printable."
-  (let ((buffer (etaf-posframe--panel-buffer panel)))
-    (and (buffer-live-p buffer) (etaf-runtime-for-buffer buffer))))
-
-(defun etaf-posframe--panel-theme (panel)
-  "Return PANEL's Theme ref, or nil when the panel is not live."
-  (let ((buffer (etaf-posframe--panel-buffer panel)))
-    (and (buffer-live-p buffer)
-         (buffer-local-value 'etaf-posframe--theme-ref buffer))))
-
-(defconst etaf-posframe--fit-limit 20
-  "Fits a panel allows within one second before it backs off.")
-
-(defconst etaf-posframe--fit-backoff 2
-  "Seconds a panel stops fitting after it exceeded `etaf-posframe--fit-limit'.")
-
-;;; Theme
-
-(defun etaf-posframe--color (color)
-  "Return COLOR as an #RRGGBB string, or nil when it is not a color."
-  (when (and (stringp color)
-             (ignore-errors (color-name-to-rgb color)))
-    (apply #'color-rgb-to-hex
-           (append (color-name-to-rgb color) '(2)))))
-
-(defun etaf-posframe--mix (from to amount)
-  "Mix hex colors FROM and TO by AMOUNT toward TO."
-  (let ((start (color-name-to-rgb from))
-        (end (color-name-to-rgb to)))
-    (apply #'color-rgb-to-hex
-           (append (cl-mapcar (lambda (a b) (+ a (* (- b a) amount))) start end)
-                   '(2)))))
-
-(defun etaf-posframe--dark-color-p (color)
-  "Return non-nil when COLOR is a dark surface."
-  (let ((rgb (ignore-errors (color-name-to-rgb color))))
-    (and rgb (< (+ (* 0.2126 (nth 0 rgb))
-                   (* 0.7152 (nth 1 rgb))
-                   (* 0.0722 (nth 2 rgb)))
-                0.5))))
-
-(defun etaf-posframe--ink-on (color)
-  "Return readable ink for text on a fill of COLOR.
-The ink follows the fill's luminance, not the palette's mode: a dark theme may
-carry a pale accent and a light theme a deep one, and the label has to stay
-readable on the accent either way."
-  (let ((rgb (ignore-errors (color-name-to-rgb color))))
-    (if (and rgb (> (+ (* 0.2126 (nth 0 rgb))
-                       (* 0.7152 (nth 1 rgb))
-                       (* 0.0722 (nth 2 rgb)))
-                    0.55))
-        "#101418"
-      "#FFFFFF")))
-
-(defconst etaf-posframe--light-base '("#F7F8FA" . "#1F2328")
-  "Background and foreground of a panel pinned to the light mode.")
-
-(defconst etaf-posframe--dark-base '("#16191D" . "#D8DEE6")
-  "Background and foreground of a panel pinned to the dark mode.")
-
-(defun etaf-posframe-theme (&optional frame mode)
-  "Return an ETAF UI Theme plist for FRAME, pinned to MODE when given.
-MODE is `light' or `dark' to keep the panel on that mode whoever the Emacs
-theme is, which is what a game with a fixed board needs; nil derives the mode
-from FRAME.  A pinned panel keeps the frame's accent, so its controls still
-follow the user's palette.  Every value is an #RRGGBB color, so the result is a
-literal token plist accepted by `etaf-theme-provide'."
-  (let* ((frame (or frame (selected-frame)))
-         (pinned (memq mode '(light dark)))
-         ;; Ask FRAME itself.  An explicit nil INHERIT answers for the selected
-         ;; frame instead, and signals on an inherited face such as `link', so
-         ;; a panel that held the keyboard derived its palette from its own
-         ;; frame.
-         (frame-bg (etaf-posframe--color
-                    (face-attribute 'default :background frame)))
-         (frame-fg (etaf-posframe--color
-                    (face-attribute 'default :foreground frame)))
-         (frame-base (and frame-bg frame-fg (cons frame-bg frame-fg)))
-         ;; The frame's own surface decides the mode: a theme may leave the
-         ;; `background-mode' parameter stale after the colors change.
-         (frame-dark (and frame-base (etaf-posframe--dark-color-p frame-bg)))
-         (dark (cond (pinned (eq mode 'dark))
-                     (frame-base frame-dark)
-                     (t (eq (frame-parameter frame 'background-mode) 'dark))))
-         ;; A pin that agrees with the frame keeps the frame's own surface, so
-         ;; following the theme and pinning to its mode paint the same panel.
-         ;; A pin that disagrees, or a frame without resolved colours such as a
-         ;; batch frame, needs a base of the pinned polarity.
-         (base (if (or (and pinned (not (eq dark frame-dark)))
-                       (null frame-base))
-                   (if dark etaf-posframe--dark-base etaf-posframe--light-base)
-                 frame-base))
-         (bg (car base))
-         (fg (cdr base))
-         ;; The panel must read as a distinct surface over the buffer: sink
-         ;; dark panels toward `etaf-posframe-dark-surface' and sink light
-         ;; panels slightly toward black.
-         (panel (if dark
-                    (etaf-posframe--mix bg etaf-posframe-dark-surface
-                                        etaf-posframe-dark-shade)
-                  (etaf-posframe--mix bg "#000000"
-                                      etaf-posframe-surface-lift)))
-         ;; A hairline, not a frame: enough to separate the surface from the
-         ;; buffer, light enough not to read as a drawn box.
-         (border (etaf-posframe--mix panel fg 0.16))
-         (muted (etaf-posframe--mix fg panel 0.42))
-         (accent (or (etaf-posframe--color
-                      (ignore-errors (face-attribute 'link :foreground frame)))
-                     (if dark "#6CB6FF" "#2F6FE4")))
-         (tint (lambda (color amount)
-                 (etaf-posframe--mix panel color amount))))
-    (list :ui-mode (if dark 'dark 'light)
-          :ui-bg bg
-          :ui-fg fg
-          :ui-muted-fg muted
-          :ui-border border
-          :ui-panel-bg panel
-          :ui-panel-fg fg
-          :ui-panel-border border
-          :ui-accent accent
-          :ui-accent-fg (etaf-posframe--ink-on accent)
-          :ui-accent-soft-bg (funcall tint accent 0.12)
-          :ui-disabled-fg (etaf-posframe--mix fg panel 0.6)
-          :ui-disabled-bg (etaf-posframe--mix panel border 0.12)
-          :ui-disabled-border border
-          :ui-button-primary-fg (etaf-posframe--ink-on accent)
-          :ui-button-primary-bg accent
-          :ui-button-secondary-fg (etaf-posframe--mix fg accent 0.35)
-          :ui-button-secondary-bg (funcall tint accent 0.18)
-          :ui-button-ghost-fg fg
-          :ui-info-bg (funcall tint "#6CB6FF" 0.20)
-          :ui-info-fg (etaf-posframe--mix fg "#6CB6FF" 0.55)
-          :ui-info-border (etaf-posframe--mix panel "#6CB6FF" 0.40)
-          :ui-success-bg (funcall tint "#4FB477" 0.20)
-          :ui-success-fg (etaf-posframe--mix fg "#4FB477" 0.50)
-          :ui-success-border (etaf-posframe--mix panel "#4FB477" 0.40)
-          :ui-warning-bg (funcall tint "#E8B45C" 0.20)
-          :ui-warning-fg (etaf-posframe--mix fg "#E8B45C" 0.55)
-          :ui-warning-border (etaf-posframe--mix panel "#E8B45C" 0.40)
-          :ui-danger-bg (funcall tint "#FF7A7A" 0.20)
-          :ui-danger-fg (etaf-posframe--mix fg "#FF7A7A" 0.55)
-          :ui-danger-border (etaf-posframe--mix panel "#FF7A7A" 0.40))))
-
-;;; Themed surface
-
-(etaf-define-component etaf-posframe--surface (&key theme appearance surface content)
-  "Provide THEME, APPEARANCE and the SURFACE slot to CONTENT.
-CONTENT is a function returning the View, so the View is built inside this
-component's context and inherits all three.  SURFACE lets an application that
-owns its palette declare it to the panel instead of taking the panel's; see
-`etaf-surface-declare'."
-  :setup (progn
-           (etaf-theme-provide theme)
-           (etaf-appearance-provide appearance)
-           (etaf-surface-provide surface)
-           nil)
-  :render (etaf-view (expr (funcall content))))
-
-;;; Options
-
-(defconst etaf-posframe--anchor-places
-  '(top-left top-center top-right
-    center-left center center-right
-    bottom-left bottom-center bottom-right)
-  "Nine places an anchor can name inside its rectangle.")
-
-(defconst etaf-posframe--anchors
-  (append '(point point-top)
-          (cl-loop for kind in '(frame window)
-                   append (cl-loop for place in etaf-posframe--anchor-places
-                                   collect (intern (format "%s-%s" kind place)))))
-  "Anchors accepted by `etaf-posframe-show' :at.
-`frame-*' names the whole parent frame, `window-*' the parent window's text
-area, and every place is one of `etaf-posframe--anchor-places'.  `point' and
-`point-top' place the panel at point.")
-
-(defconst etaf-posframe--show-keys
-  '(:at :stack :width :height :fill-height :focusable :focus-on-open
-    :auto-hide :theme :border :draggable :title :key :resizable
-    :scrollable :on-escape :on-blur :on-move)
-  "Options accepted by `etaf-posframe-show'.")
-
-(defconst etaf-posframe--app-keys
-  '(:create :view :require :shortcut :keep-alive :on-stop)
-  "Options accepted by `etaf-posframe-register-app'.")
-
-(defconst etaf-posframe--resize-sides '(left right top bottom)
-  "Sides a panel may be resized from, as `:resizable' lists them.
-`left' and `right' allow a width change from that edge, `top' and `bottom' a
-height change from that edge.")
-
-(defconst etaf-posframe--border-keys '(:width :color :focus :hover)
-  "Fields of the `:border' option plist.")
-
-(defun etaf-posframe--placement (value)
-  "Return the placement VALUE as (KIND . DATA).
-KIND is `anchor', `anchor+offset', `cells', `pixels' or `function'."
+(defun etaf-posframe--anchor-window (parent &optional preferred)
+  "Return the non-minibuffer window on PARENT to anchor against.
+Uses PREFERRED when it is live on PARENT and not a minibuffer, otherwise
+PARENT's selected window (stepping back from the minibuffer when active)."
   (cond
-   ((memq value etaf-posframe--anchors) (cons 'anchor value))
-   ((functionp value) (cons 'function value))
-   ((and (consp value) (eq (car value) 'cells) (= 3 (length value))
-         (wholenump (nth 1 value)) (wholenump (nth 2 value)))
-    (cons 'cells (cons (nth 1 value) (nth 2 value))))
-   ((and (consp value) (eq (car value) 'pixels) (consp (cdr value))
-         (numberp (nth 1 value)) (numberp (cddr value)))
-    (cons 'pixels (cdr value)))
-   ((and (consp value) (memq (car value) etaf-posframe--anchors)
-         (= 3 (length value))
-         (integerp (nth 1 value)) (integerp (nth 2 value)))
-    (list 'anchor+offset (car value) (nth 1 value) (nth 2 value)))
-   (t (signal 'etaf-posframe-error
-              (list (format "Unsupported panel :at: %S" value))))))
+   ((and (window-live-p preferred)
+         (eq (window-frame preferred) parent)
+         (not (window-minibuffer-p preferred)))
+    preferred)
+   ((frame-live-p parent)
+    (let ((selected (frame-selected-window parent)))
+      (if (and (window-live-p selected) (not (window-minibuffer-p selected)))
+          selected
+        (let ((mini-owner (minibuffer-selected-window)))
+          (if (and (window-live-p mini-owner)
+                   (eq (window-frame mini-owner) parent)
+                   (not (window-minibuffer-p mini-owner)))
+              mini-owner
+            (frame-first-window parent))))))))
 
-(defun etaf-posframe--validate (options &optional app)
-  "Return OPTIONS after checking every key and value.
-With APP non-nil the registration keys are accepted as well."
-  (unless (proper-list-p options)
-    (signal 'etaf-posframe-error (list "Panel options must be a plist" options)))
-  (let (result)
-    (while options
-      (let ((key (pop options))
-            (value (pop options)))
-        (unless (or (memq key etaf-posframe--show-keys)
-                    (and app (memq key etaf-posframe--app-keys)))
-          (signal 'etaf-posframe-error
-                  (list (format "Unknown panel option: %S" key))))
-        (pcase key
-          (:at (etaf-posframe--placement value))
-          (:resizable
-           (unless (or (memq value '(t nil))
-                       (and (proper-list-p value)
-                            (cl-every (lambda (side)
-                                        (memq side etaf-posframe--resize-sides))
-                                      value)))
-             (signal 'etaf-posframe-error
-                     (list (format "Panel :resizable must be t, nil or a list of %s: %S"
-                                   etaf-posframe--resize-sides value)))))
-          ((or :stack :fill-height :focusable :focus-on-open :draggable
-               :keep-alive :scrollable)
-           (unless (memq value '(t nil))
-             (signal 'etaf-posframe-error
-                     (list (format "Panel %s must be t or nil: %S" key value)))))
-          ((or :on-escape :on-blur :on-move)
-           (unless (or (null value) (functionp value))
-             (signal 'etaf-posframe-error
-                     (list (format "Panel %s must be a function or nil: %S" key value)))))
-          ((or :width :height)
-           (unless (or (and (wholenump value) (> value 0))
-                       (and (consp value) (eq (car value) 'fraction)
-                            (= 2 (length value))
-                            (numberp (nth 1 value)) (> (nth 1 value) 0)
-                            (<= (nth 1 value) 1)))
-             (signal 'etaf-posframe-error
-                     (list (format "Panel %s must be a positive cells count or (fraction F): %S"
-                                   key value)))))
-          (:auto-hide
-           (unless (or (memq value '(t nil))
-                       (and (numberp value) (> value 0)))
-             (signal 'etaf-posframe-error
-                     (list (format "Panel :auto-hide must be t, nil or positive seconds: %S"
-                                   value)))))
-          (:theme
-           (unless (or (memq value '(auto light dark))
-                       (proper-list-p value)
-                       (etaf-ref-p value) (etaf-computed-p value))
-             (signal 'etaf-posframe-error
-                     (list "Panel :theme must be auto, light, dark, a plist, ref or computed"
-                           value))))
-          (:border
-           (unless (and (proper-list-p value)
-                        (zerop (% (length value) 2)))
-             (signal 'etaf-posframe-error
-                     (list "Panel :border must be a plist" value)))
-           (let ((plist value))
-             (while plist
-               (let ((field (pop plist))
-                     (field-value (pop plist)))
-                 (unless (memq field etaf-posframe--border-keys)
-                   (signal 'etaf-posframe-error
-                           (list (format "Unknown :border key: %S" field))))
-                 (if (eq field :width)
-                     (unless (and (wholenump field-value) (< field-value 20))
-                       (signal 'etaf-posframe-error
-                               (list (format "Panel :border :width must be 0..19 pixels: %S"
-                                             field-value))))
-                   (unless (or (null field-value) (stringp field-value))
-                     (signal 'etaf-posframe-error
-                             (list (format "Panel :border %s must be a color or nil: %S"
-                                           field field-value)))))))))
-          (:title
-           (unless (or (null value) (stringp value))
-             (signal 'etaf-posframe-error
-                     (list "Panel :title must be a string or nil" value))))
-          (:key
-           (unless (or (null value) (symbolp value))
-             (signal 'etaf-posframe-error
-                     (list "Panel :key must be a symbol identity" value))))
-          (:create
-           (unless (functionp value)
-             (signal 'etaf-posframe-error
-                     (list "Application :create must be a function" value))))
-          (:view
-           (unless (functionp value)
-             (signal 'etaf-posframe-error
-                     (list "Application :view must be a function" value))))
-          (:require
-           (unless (symbolp value)
-             (signal 'etaf-posframe-error
-                     (list "Application :require must be a feature symbol" value))))
-          (:shortcut
-           (unless (and (stringp value) (> (length value) 0))
-             (signal 'etaf-posframe-error
-                     (list "Application :shortcut must be a key string" value))))
-          (:on-stop
-           (unless (or (null value) (functionp value))
-             (signal 'etaf-posframe-error
-                     (list "Application :on-stop must be a function or nil" value)))))
-        (setq result (plist-put result key value))))
-    (when (and (plist-get result :stack)
-               (not (memq (car (etaf-posframe--placement
-                                (or (plist-get result :at) 'point)))
-                          '(anchor anchor+offset))))
-      (signal 'etaf-posframe-error
-              (list "Panel :stack needs an anchored :at")))
-    result))
+(defun etaf-posframe--placement-stacked-p (placement options)
+  "Return non-nil when PLACEMENT with OPTIONS participates in anchor stacking."
+  (and (plist-get options :stack)
+       (memq (car placement) '(anchor anchor+offset))))
 
-(defun etaf-posframe--defaults (options)
-  "Return OPTIONS with the panel defaults applied once."
-  (let ((options (copy-sequence options)))
-    (dolist (pair (list (cons :at 'point)
-                        (cons :width etaf-posframe-default-width)
-                        (cons :height etaf-posframe-default-max-height)
-                        (cons :stack nil)
-                        (cons :fill-height nil)
-                        (cons :focusable nil)
-                        (cons :draggable nil)
-                        (cons :scrollable t)
-                        (cons :title nil)
-                        (cons :resizable t)
-                        (cons :theme 'auto)))
-      (unless (plist-member options (car pair))
-        (setq options (plist-put options (car pair) (cdr pair)))))
-    (unless (plist-member options :focus-on-open)
-      (setq options (plist-put options :focus-on-open
-                               (plist-get options :focusable))))
-    (unless (plist-member options :auto-hide)
-      (setq options (plist-put options :auto-hide
-                               (if (plist-get options :focusable) nil t))))
-    options))
+(defun etaf-posframe--placement-window-relative-p (placement)
+  "Return non-nil when PLACEMENT depends on a parent window's pixel edges."
+  (pcase (car placement)
+    ('cells t)
+    ('anchor (string-prefix-p "window-" (symbol-name (cdr placement))))
+    ('anchor+offset (string-prefix-p "window-" (symbol-name (nth 1 placement))))
+    (_ nil)))
 
-(defun etaf-posframe--display-supported-p ()
-  "Return non-nil when this display can show a child frame.
-A graphical frame always can.  A text terminal can when Emacs was built with
-the TTY child frame implementation, which Emacs 31 provides as the feature
-`tty-child-frames'."
-  (or (display-graphic-p) (featurep 'tty-child-frames)))
-
-(defun etaf-posframe--terminal-bevel (frame)
-  "Return the cells a terminal child frame border adds around FRAME.
-A graphical frame paints its border outside the pixels `frame-pixel-width'
-reports, while a terminal draws it in cells that the frame size does not count.
-Anchoring a panel with the bare frame size would therefore cut its bottom and
-left border off the screen edge."
-  (let ((parent (and (frame-live-p frame) (frame-parent frame))))
-    (if (and parent
-             (not (display-graphic-p parent))
-             (> etaf-posframe-border-width 0))
-        2
-      0)))
+(defun etaf-posframe--placement-point-p (placement)
+  "Return non-nil when PLACEMENT anchors to buffer point."
+  (and (memq (car placement) '(anchor anchor+offset))
+       (memq (if (eq (car placement) 'anchor)
+                 (cdr placement)
+               (nth 1 placement))
+             '(point point-top))))
 
 (defun etaf-posframe--rect (info kind)
   "Return (LEFT TOP RIGHT BOTTOM) pixels for anchor KIND.
@@ -843,8 +264,6 @@ text area."
                          (window-inside-pixel-edges window))))
         (or edges (list 0 0 0 0)))
     (let* ((frame (plist-get info :parent-frame))
-           ;; A terminal border sits outside the frame's own cells, so inset
-           ;; the anchors by it and let the frame size grow by the same amount.
            (bevel (etaf-posframe--terminal-bevel (plist-get info :posframe)))
            (width (or (plist-get info :parent-frame-width)
                       (and (frame-live-p frame) (frame-pixel-width frame))
@@ -866,9 +285,6 @@ parent's scroll bar or window border."
          (bevel (etaf-posframe--terminal-bevel (plist-get info :posframe)))
          (width (+ (or (plist-get info :posframe-width) 0) bevel))
          (height (+ (or (plist-get info :posframe-height) 0) bevel))
-         ;; The margin is one character against a frame's edge and half of one
-         ;; against a window's text area.  A TTY reports one pixel per cell, so
-         ;; a literal pixel count would push a panel eight cells off the edge.
          (cell (or (plist-get info :font-width) 8))
          (margin (if (eq kind 'window) (max 1 (/ cell 2)) cell))
          (right-edge (max left (- right width margin)))
@@ -1042,10 +458,45 @@ start at zero, so (0 . 0) is its first cell."
     (_ (or (cdr (assq at etaf-posframe--anchor-handlers))
            (signal 'etaf-posframe-error (list "Unsupported panel :at" at))))))
 
-(defun etaf-posframe--draggable-p (options)
-  "Return non-nil when OPTIONS make the panel draggable."
-  (and (plist-get options :title)
-       (plist-get options :draggable)))
+(defun etaf-posframe--clamp-terminal-poshandler (handler)
+  "Return HANDLER with its result kept inside a terminal frame.
+A terminal border takes a cell outside the frame size, so a poshandler that
+puts the frame origin at a screen edge (`point' at the first column, for
+example) would lose its left or top border."
+  (lambda (info)
+    (let ((position (funcall handler info))
+          (bevel (etaf-posframe--terminal-bevel (plist-get info :posframe))))
+      (if (zerop bevel)
+          position
+        (let ((width (+ (or (plist-get info :posframe-width) 0) bevel))
+              (height (+ (or (plist-get info :posframe-height) 0) bevel))
+              (parent-width (or (plist-get info :parent-frame-width) 0))
+              (parent-height (or (plist-get info :parent-frame-height) 0)))
+          (cons (max 1 (min (car position)
+                            (max 1 (- parent-width width 1))))
+                (max 1 (min (cdr position)
+                            (max 1 (- parent-height height 1))))))))))
+
+(defun etaf-posframe--placement-poshandler (placement options)
+  "Return the poshandler for PLACEMENT with OPTIONS."
+  (etaf-posframe--clamp-terminal-poshandler
+   (let ((stack (plist-get options :stack)))
+     (pcase (car placement)
+       ('cells (etaf-posframe--cell-poshandler (cdr placement)))
+       ('pixels (lambda (_info) (cdr placement)))
+       ('function (cdr placement))
+       ('anchor
+        (if stack
+            (etaf-posframe--stacking-poshandler (cdr placement))
+          (etaf-posframe--poshandler (cdr placement))))
+       ('anchor+offset
+        (let* ((anchor (nth 1 placement))
+               (offset (cons (nth 2 placement) (nth 3 placement)))
+               (base (etaf-posframe--offset-poshandler
+                      (etaf-posframe--poshandler anchor) offset)))
+          (if stack
+              (etaf-posframe--stacking-poshandler anchor base)
+            base)))))))
 
 ;;; Unified child-frame backend for `etaf-pip'
 
@@ -1128,7 +579,6 @@ with `:frame', `:paint-border', `:focus' and `:park' callbacks."
 
 (unless (etaf-portal-host 'pip-frame)
   (etaf-portal-register-host 'pip-frame #'etaf-posframe--open-pip-frame))
-
 
 (provide 'etaf-posframe-pool)
 ;;; etaf-posframe-pool.el ends here

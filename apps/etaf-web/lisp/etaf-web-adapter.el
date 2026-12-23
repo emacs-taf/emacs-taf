@@ -87,9 +87,12 @@ ordered by ascending priority."
   (cl-find-if
    (lambda (adapter)
      (when-let* ((pred (plist-get adapter :match-url)))
-       (condition-case nil
+       (condition-case err
            (funcall pred url)
-         (error nil))))
+         (error
+          (message "etaf-web: adapter %s :match-url failed: %s"
+                   (plist-get adapter :name) (error-message-string err))
+          nil))))
    etaf-web--adapter-registry))
 
 (defun etaf-web--adapter-find-html (url headers html dom)
@@ -97,9 +100,12 @@ ordered by ascending priority."
   (cl-find-if
    (lambda (adapter)
      (when-let* ((pred (plist-get adapter :match-html)))
-       (condition-case nil
+       (condition-case err
            (funcall pred url headers html dom)
-         (error nil))))
+         (error
+          (message "etaf-web: adapter %s :match-html failed: %s"
+                   (plist-get adapter :name) (error-message-string err))
+          nil))))
    etaf-web--adapter-registry))
 
 ;;; ---------------------------------------------------------------------------

@@ -16,13 +16,10 @@
 (require 'etaf)
 (require 'etaf-data)
 (require 'etaf-doc)
+(require 'etaf-md-session)
+(require 'etaf-md-nav)
+(require 'etaf-md-env)
 
-(declare-function etaf-md--open-url "etaf-md-model" (session url))
-(declare-function etaf-md--publish "etaf-md-model" (session contents &optional dirty-span live-p))
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--refresh-block-assets "etaf-md-model" (session))
-(declare-function etaf-md--session-text "etaf-md-model" (session))
-(declare-function etaf-md-set-block-state "etaf-md-env" (env key value))
 (defvar pulse-flag)
 (defvar pulse-delay)
 (defvar pulse-iterations)
@@ -238,8 +235,8 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
   (when session
     (puthash key value (etaf-md-assets--cache session))
     (when (and (buffer-live-p (plist-get session :buffer))
-               (fboundp 'etaf-md--refresh-block-assets))
-      (etaf-md--refresh-block-assets session))))
+               etaf-md--refresh-assets-fn)
+      (funcall etaf-md--refresh-assets-fn session))))
 
 (defun etaf-md-assets-request (session)
   "Kick off missing async workspace assets for SESSION."
@@ -373,17 +370,20 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
                 (let ((next (if (equal (match-string 2) " ") "x" " ")))
                   (replace-match (concat "\\1" next "\\3") t nil)))))))
        ((and file (file-writable-p file))
-        (let* ((old (etaf-md--session-text session))
+        (let* ((old (when etaf-md--session-text-fn
+                      (funcall etaf-md--session-text-fn session)))
                (updated (etaf-md-assets--toggle-checkbox-in-string old begin line-offset)))
           (when updated
             (with-temp-file file (insert updated))
-            (etaf-md--publish session updated))))
+            (when etaf-md--publish-fn
+              (funcall etaf-md--publish-fn session updated)))))
        ((plist-get session :text)
         (let* ((old (plist-get session :text))
                (updated (etaf-md-assets--toggle-checkbox-in-string old begin line-offset)))
           (when updated
             (plist-put session :text updated)
-            (etaf-md--publish session updated))))))))
+            (when etaf-md--publish-fn
+              (funcall etaf-md--publish-fn session updated)))))))))
 
 (defun etaf-md-assets-open-wiki-link (session target anchor _label)
   "Resolve and open wiki-link `[[TARGET#ANCHOR]]' for SESSION."
@@ -432,6 +432,14 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
           (recenter)
           (etaf-md--pulse-line (point))))
     (message "无法打开文件：%s" abs-path)))
+
+(setq etaf-md--jump-file-fn 'etaf-md-assets-jump-file
+      etaf-md--open-symbol-fn 'etaf-md-assets-open-symbol
+      etaf-md--run-command-fn 'etaf-md-assets-run-command)
+(etaf-md--register-asset-attacher
+ 'assets (lambda (block _env session)
+           (if session (etaf-md-assets-attach block session) block)))
+(etaf-md--register-asset-requester 'assets 'etaf-md-assets-request)
 
 (provide 'etaf-md-assets)
 ;;; etaf-md-assets.el ends here

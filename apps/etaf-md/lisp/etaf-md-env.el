@@ -21,19 +21,8 @@
 (require 'etaf-doc)
 (require 'etaf-md-node)
 (require 'etaf-md-theme)
-
-(declare-function etaf-md--base-env "etaf-md-model" (session))
-(declare-function etaf-md--env "etaf-md-model" (session))
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--open-url "etaf-md-model" (session url))
-(declare-function etaf-md--video-card "etaf-md-model" (session url occurrence))
-(declare-function etaf-md--page-widths "etaf-md-views" (session width))
-(declare-function etaf-md--block-needs-width-p "etaf-md-views" (block))
-(declare-function etaf-md--wrap-heading "etaf-md-views" (block view))
-(declare-function etaf-md--child-view "etaf-md-nodes" (env child))
-(declare-function etaf-md-assets-jump-file "etaf-md-assets" (session abs-path &optional line))
-(declare-function etaf-md-assets-open-symbol "etaf-md-assets" (session name))
-(declare-function etaf-md-assets-run-command "etaf-md-assets" (session env cmd &optional cwd))
+(require 'etaf-md-session)
+(require 'etaf-md-nav)
 
 (cl-defstruct (etaf-md-env (:constructor etaf-md-env-create)
                            (:copier nil))
@@ -93,10 +82,10 @@ when ENV carries an explicit narrowed width or BLOCK actually requires width."
          (need-w (or explicit-w
                      (and block (etaf-md--block-needs-width-p block))))
          (base (cond
-                ((and session need-w)
-                 (copy-sequence (etaf-md--env session)))
-                (session
-                 (copy-sequence (etaf-md--base-env session)))
+                ((and session need-w etaf-md--env-fn)
+                 (copy-sequence (funcall etaf-md--env-fn session)))
+                ((and session etaf-md--base-env-fn)
+                 (copy-sequence (funcall etaf-md--base-env-fn session)))
                 (t
                  (list :theme (etaf-md-env-theme env)
                        :palette (etaf-md-env-palette env))))))
@@ -116,9 +105,10 @@ when ENV carries an explicit narrowed width or BLOCK actually requires width."
              (occurrences (make-hash-table :test #'equal)))
         (setq base (plist-put base :video-card
                               (lambda (url)
-                                (etaf-md--video-card
-                                 session url
-                                 (list scope (cl-incf (gethash url occurrences 0))))))))
+                                (when etaf-md--video-card-fn
+                                  (funcall etaf-md--video-card-fn
+                                           session url
+                                           (list scope (cl-incf (gethash url occurrences 0)))))))))
       (setq base (plist-put base :block-state
                             (lambda (key &optional default)
                               (etaf-md-block-state env key default))))
@@ -233,7 +223,7 @@ edge.  The palette supplies the fallback for a page mounted without a Theme."
 A style rule wins over the document, the document over the declaration's
 default, and a derived attribute has only the value the parser or the derive
 step wrote."
-  (etaf-md--value (or node (etaf-md-env-node env)) key env))
+  (etaf-md--value (or node (etaf-md-env-node env)) key (etaf-md-env-node env)))
 
 (defun etaf-md-type (env)
   "Return the type name of ENV's node."
@@ -331,23 +321,64 @@ editing lines above the container never resets its interactive state."
       (list slot (etaf-md-node-type node) (- begin root-begin)))
      (t (or begin 0)))))
 
-(defun etaf-md--block-state-ref (session identity)
-  "Return the pre-allocated reactive ref storing state for IDENTITY.
-Each top-level block owns its own `etaf-ref' in SESSION's `:block-states'
-table (allocated when its entry is created, never during `:render'), so
-toggling one control repaints only that block.  Falls back to SESSION's
-`:block-state' ref when IDENTITY is not associated with a block slot."
-  (when session
-    (let ((table (plist-get session :block-states))
-          (slot (if (consp identity) (car identity) identity)))
-      (or (and (hash-table-p table) (gethash slot table))
-          (plist-get session :block-state)))))
+(defun etaf-md--accepts (env child)
+  "Return ENV's declaration of CHILD's type, or nil when it accepts it open."
+  (let* ((definition (etaf-md-node-definition (etaf-md-type env)))
+         (accepts (plist-get definition :accepts))
+         (entry (and accepts (assq (etaf-md-node-type child) accepts))))
+    (when accepts (or entry 'rejected))))
 
-(defun etaf-md--block-state-prune (session slot)
-  "Remove interactive container state belonging to retired SLOT in SESSION."
-  (when-let* ((table (and session (plist-get session :block-states)))
-              ((hash-table-p table)))
-    (remhash slot table)))
+(defun etaf-md--child-problems (env child)
+  "Return messages for CHILD's attributes that break ENV's declaration."
+  (let* ((entry (etaf-md--accepts env child))
+         (attrs (etaf-md-node-attrs child))
+         (decls (etaf-md--declarations
+                 (plist-get (and (consp (cdr-safe entry)) (cdr entry)) :attrs)))
+         (problems nil))
+    (cond
+     ((null entry) nil)
+     ((eq entry 'rejected)
+      (list (format "%s is not a child of %s"
+                    (etaf-md-node-type child) (etaf-md-type env))))
+     (t
+      (dolist (decl decls (nreverse problems))
+        (let* ((key (car decl))
+               (value (plist-get attrs key))
+               (problem (and value
+                             (etaf-md--value-problem
+                              key (cdr decl) value 'document))))
+          (cond ((and (plist-get (cdr decl) :required) (null value))
+                 (push (format "%s is required"
+                               (substring (symbol-name key) 1))
+                       problems))
+                (problem (push problem problems)))))))))
+
+(defun etaf-md--child-view (env child)
+  "Return CHILD's own body painted under ENV, or its failure line."
+  (let ((problems (etaf-md--child-problems env child)))
+    (if problems
+        (etaf-md--failure-view
+         env (or (etaf-md-attr env :title child)
+                 (format "%s" (etaf-md-node-type child)))
+         (car problems))
+      (etaf-md-render env (etaf-md-children env child)))))
+
+(defun etaf-md--component-view-env (env)
+  "Return the plist view helpers read, built from paint ENV."
+  (let ((session (etaf-md-env-session env)))
+    (list :session session
+          :theme (etaf-md-env-theme env)
+          :palette (etaf-md-env-palette env)
+          :width (etaf-md-env-width env)
+          :dir (plist-get session :dir)
+          :open-url (lambda (url) (etaf-md-follow-link env url))
+          :open-media (when session
+                        (lambda (kind path) (etaf-md--open-media session kind path)))
+          :open-lightbox (when session
+                           (lambda (path &optional caption kind loop-p start-position)
+                             (etaf-md--open-lightbox
+                              session path caption kind loop-p start-position)))
+          :open-file #'etaf-md--open-file)))
 
 (defun etaf-md-block-state (env key &optional default)
   "Return KEY's state for ENV's block, or DEFAULT.
@@ -463,10 +494,14 @@ set, applying any deferred container inset only when a descendant asks."
                                                       (or lang "text") start-line))))
                        (etaf-doc-markdown-view-block blk (etaf-md--markdown-env env))))
      :open-file-fn (lambda (abs-path &optional line)
-                     (etaf-md-assets-jump-file session abs-path line))
-     :open-symbol-fn (lambda (name) (etaf-md-assets-open-symbol session name))
+                     (when etaf-md--jump-file-fn
+                       (funcall etaf-md--jump-file-fn session abs-path line)))
+     :open-symbol-fn (lambda (name)
+                       (when etaf-md--open-symbol-fn
+                         (funcall etaf-md--open-symbol-fn session name)))
      :run-command-fn (lambda (cmd &optional cwd)
-                       (etaf-md-assets-run-command session env cmd cwd)))))
+                       (when etaf-md--run-command-fn
+                         (funcall etaf-md--run-command-fn session env cmd cwd))))))
 
 (provide 'etaf-md-env)
 ;;; etaf-md-env.el ends here

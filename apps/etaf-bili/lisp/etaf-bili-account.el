@@ -52,8 +52,6 @@ Works in source checkouts, ELPA archive installs and native-compiled loads."
   :type 'number
   :group 'etaf-bili)
 
-(declare-function etaf-bili-open "etaf-bili-app" ())
-
 ;;; Backend transport
 
 (defun etaf-bili--backend-command ()
@@ -77,11 +75,12 @@ Works in source checkouts, ELPA archive installs and native-compiled loads."
   "Run ARGS through the account backend and deliver CALLBACK a parsed plist.
 Passes `ETAF_BILI_STATE_DIRECTORY' and `ETAF_BILI_COOKIE_FILE' so the backend
 and curl always share the same cookie jar."
-  (let* ((state-dir (expand-file-name
-                     (or (and session
-                              (listp (etaf-bili--session-client session))
-                              (plist-get (etaf-bili--session-client session) :state-directory))
-                         etaf-bili-state-directory)))
+  (let* ((state-dir
+          (expand-file-name
+           (or (and session
+                    (listp (etaf-bili--session-client session))
+                    (plist-get (etaf-bili--session-client session) :state-directory))
+               etaf-bili-state-directory)))
          (cookie-file (expand-file-name "cookies.txt" state-dir))
          (process-environment
           (append (list (format "ETAF_BILI_STATE_DIRECTORY=%s" state-dir)
@@ -99,12 +98,13 @@ and curl always share the same cookie jar."
          (funcall callback
                   (or data
                       (list :ok nil :error "internal"
-                            :message (cond
-                                      ((not (string-empty-p failure)) failure)
-                                      ((and (stringp (plist-get err :message))
-                                            (not (string-empty-p (plist-get err :message))))
-                                       (plist-get err :message))
-                                      (t "Bilibili 后端没有返回结果")))))))))
+                            :message
+                            (cond
+                             ((not (string-empty-p failure)) failure)
+                             ((and (stringp (plist-get err :message))
+                                   (not (string-empty-p (plist-get err :message))))
+                              (plist-get err :message))
+                             (t "Bilibili 后端没有返回结果")))))))))
   nil)
 
 ;;; Session state
@@ -112,24 +112,22 @@ and curl always share the same cookie jar."
 (defun etaf-bili--session ()
   "Return the client session of the current buffer, if it has one."
   (or (and (bound-and-true-p etaf-bili--session) etaf-bili--session)
-      (let ((st (ignore-errors (etaf-app-state))))
+      (let ((st (and (fboundp 'etaf-app-state) (etaf-app-state))))
         (and (etaf-bili--session-p st) st))))
-
-(defun etaf-bili--open-session ()
-  "Return the current session, opening the client when none is mounted."
-  (or (etaf-bili--session)
-      (progn (etaf-bili-open) (etaf-bili--session))))
 
 (defun etaf-bili--reload-sessions ()
   "Invalidate stream caches and reload every mounted Bilibili session."
   (dolist (buffer (buffer-list))
-    (with-current-buffer buffer
-      (when-let* ((session (etaf-bili--session)))
-        (unless (etaf-bili--session-disposed session)
-          (etaf-bili--invalidate-play-cache session)
-          (condition-case nil
-              (etaf-bili-reload session)
-            (error nil)))))))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when-let* ((session (etaf-bili--session)))
+          (unless (etaf-bili--session-disposed session)
+            (etaf-bili--invalidate-play-cache session)
+            (condition-case err
+                (etaf-bili-reload session)
+              (etaf-bili-error
+               (message "etaf-bili: reload failed: %s"
+                        (error-message-string err))))))))))
 
 (defun etaf-bili--account-set (session name &optional mid vip)
   "Publish account NAME, MID and VIP flag on SESSION; nil means signed out."
@@ -227,7 +225,8 @@ When QUIET is non-nil, failures stay silent instead of spamming the minibuffer."
             (etaf-bili--login-stop session)
             (etaf-bili--login-status session "二维码已过期，请重新登录"))
            ('nil
-            (etaf-bili--login-status session (or (plist-get reply :message) "登录查询失败"))
+            (etaf-bili--login-status
+             session (or (plist-get reply :message) "登录查询失败"))
             (etaf-bili--login-schedule-poll session key deadline))
            (_
             (etaf-bili--login-status
@@ -248,7 +247,8 @@ When QUIET is non-nil, failures stay silent instead of spamming the minibuffer."
      (when (and (not (etaf-bili--session-disposed session))
                 (plist-get (etaf-value (etaf-bili--session-login-ref session)) :open))
        (if (or (not (plist-get reply :ok)) (null (plist-get reply :rows)))
-           (etaf-bili--login-status session (or (plist-get reply :message) "无法获取二维码"))
+           (etaf-bili--login-status
+            session (or (plist-get reply :message) "无法获取二维码"))
          (let ((deadline (+ (float-time) etaf-bili-login-timeout))
                (key (plist-get reply :key)))
            (etaf-bili--login-state
@@ -258,19 +258,15 @@ When QUIET is non-nil, failures stay silent instead of spamming the minibuffer."
            (etaf-bili--login-schedule-poll session key deadline)))))
    session))
 
-;;; Public commands
+(defun etaf-bili--login-begin (session)
+  "Open the QR sign-in overlay and begin polling on SESSION."
+  (etaf-set-value (etaf-bili--session-account-menu-ref session) nil)
+  (when (plist-get (etaf-value (etaf-bili--session-login-ref session)) :open)
+    (etaf-bili--login-close session))
+  (etaf-bili--login-state session :open t :qr nil :status "正在获取二维码…")
+  (etaf-bili--login-start session))
 
-;;;###autoload
-(defun etaf-bili-login (&optional session)
-  "Show the Bilibili sign-in code over the running client.
-SESSION defaults to the current buffer's session."
-  (interactive)
-  (when-let* ((session (or session (etaf-bili--open-session))))
-    (etaf-set-value (etaf-bili--session-account-menu-ref session) nil)
-    (when (plist-get (etaf-value (etaf-bili--session-login-ref session)) :open)
-      (etaf-bili--login-close session))
-    (etaf-bili--login-state session :open t :qr nil :status "正在获取二维码…")
-    (etaf-bili--login-start session)))
+;;; Public commands
 
 ;;;###autoload
 (defun etaf-bili-account-cancel (session)

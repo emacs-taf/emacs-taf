@@ -19,20 +19,7 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'etaf-telega-theme)
-
-(declare-function etaf-telega--plain-text "etaf-telega-views" (text))
-(declare-function etaf-telega--one-line "etaf-telega-views" (text &optional limit))
-(declare-function etaf-telega--duration-label "etaf-telega-views" (seconds))
-(declare-function etaf-telega-open-link "etaf-telega-actions" (url))
-(declare-function etaf-telega-toggle-spoiler "etaf-telega-actions" (&optional message-id))
-(declare-function etaf-telega-vote-poll "etaf-telega-actions" (message-id option-ids))
-(declare-function etaf-telega-stop-poll "etaf-telega-actions" (&optional message-id))
-(declare-function etaf-telega-press-markup "etaf-telega-actions" (message-id button))
-(declare-function etaf-telega-open-thread "etaf-telega-actions" (&optional message-id))
-(declare-function etaf-telega-translate-message "etaf-telega-actions"
-                  (&optional message-id language))
-(declare-function etaf-telega-open-media "etaf-telega-app" (id))
-(declare-function etaf-telega--chat-search-changed "etaf-telega-app" (query))
+(require 'etaf-telega-format)
 
 ;;;; Forward & via-bot headers
 
@@ -83,8 +70,9 @@
         (setq points (cdr points)))
       (nreverse segments))))
 
-(defun etaf-telega--entity-node (message-id slice types url lang revealed-p)
-  "Return an ETAF node for text SLICE styled by entity TYPES."
+(defun etaf-telega--entity-node (message-id slice types url lang revealed-p actions)
+  "Return an ETAF node for text SLICE styled by entity TYPES.
+ACTIONS is the view callback plist."
   (let* ((ink (etaf-telega-color :ink))
          (accent (etaf-telega-color :accent))
          (muted (etaf-telega-color :muted))
@@ -97,7 +85,8 @@
                              :aria-label "显示剧透内容"
                              :help-echo "点击或按 S 查看剧透内容"
                              :on-press (lambda ()
-                                         (etaf-telega-toggle-spoiler message-id)))
+                                         (etaf-telega--dispatch
+                                          actions :toggle-spoiler message-id)))
                  (list " ▓▓▓ 剧透内容 ")))
      ((memq 'pre types)
       (etaf-node 'flex (list :flex-direction 'column :width 'stretch
@@ -128,7 +117,8 @@
                           :pointer 'hand :role 'link :tab-index 0
                           :aria-label (format "打开链接 %s" target)
                           :help-echo target
-                          :on-press (lambda () (etaf-telega-open-link target)))))
+                          :on-press (lambda ()
+                                      (etaf-telega--dispatch actions :open-link target)))))
         (when (memq 'bold types) (setq props (append props '(:font-weight bold))))
         (when (memq 'italic types) (setq props (append props '(:font-style italic))))
         (etaf-node 'text props (list slice))))
@@ -137,14 +127,15 @@
                              :pointer 'hand :role 'button :tab-index 0
                              :aria-label (format "搜索标签 %s" slice)
                              :help-echo (format "在当前对话搜索 %s" slice)
-                             :on-press (lambda () (etaf-telega--chat-search-changed slice)))
+                             :on-press (lambda ()
+                                         (etaf-telega--dispatch
+                                          actions :chat-search-changed slice)))
                  (list slice)))
      (t
-      (let ((props (list :color (cond ((or (memq 'code types)
-                                           (memq 'mention types)
-                                           (memq 'bot-command types))
-                                       accent)
-                                      (t ink)))))
+      (let ((props (list :color (if (or (memq 'code types)
+                                        (memq 'mention types)
+                                        (memq 'bot-command types))
+                                    accent ink))))
         (when (memq 'bold types) (setq props (append props '(:font-weight bold))))
         (when (memq 'italic types) (setq props (append props '(:font-style italic))))
         (let ((decos (delq nil (list (when (memq 'underline types) 'underline)
@@ -157,9 +148,7 @@
         (etaf-node 'text props (list slice)))))))
 
 (defun etaf-telega--segment-lines (text segments)
-  "Group entity SEGMENTS over TEXT into line paragraphs and block segments.
-Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
-`blockquote' or `(:line LIST-OF-INLINE-ARGS)' for one visual paragraph line."
+  "Group entity SEGMENTS over TEXT into line paragraphs and block segments."
   (let (items cur-line)
     (cl-labels ((flush-line ()
                   (when cur-line
@@ -179,7 +168,6 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
                       (push (list piece types url lang) cur-line)))
                   (when (cdr parts)
                     (flush-line)
-                    ;; Preserve intentional blank lines inside a message.
                     (when (and (string-empty-p (car parts))
                                (or (null (cadr parts))
                                    (string-empty-p (cadr parts))))
@@ -188,7 +176,7 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
       (flush-line))
     (nreverse items)))
 
-(defun etaf-telega--rich-text-view (message revealed-p)
+(defun etaf-telega--rich-text-view (message revealed-p actions)
   "Return MESSAGE's body View with rich entity formatting when present."
   (let ((text (or (plist-get message :text) ""))
         (entities (plist-get message :entities))
@@ -205,7 +193,7 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
                (render-part (lambda (part)
                               (pcase-let ((`(,slice ,types ,url ,lang) part))
                                 (etaf-telega--entity-node
-                                 id slice types url lang revealed-p)))))
+                                 id slice types url lang revealed-p actions)))))
           (if (and (= (length grouped) 1)
                    (eq (car (car grouped)) :line))
               (etaf-node 'box (list :flex-grow 1 :flex-basis 'auto
@@ -231,7 +219,48 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
          (empty (max 0 (- width filled))))
     (concat (make-string filled ?█) (make-string empty ?░))))
 
-(defun etaf-telega--poll-view (message)
+(defun etaf-telega--poll-option-row (id opt opt-idx chosen-indices multiple closed voted-p actions)
+  "Return one poll option row View for OPT at OPT-IDX on message ID."
+  (let* ((chosen (plist-get opt :chosen))
+         (pct (or (plist-get opt :percent) 0))
+         (votes (or (plist-get opt :voters) (plist-get opt :votes) 0))
+         (opt-text (etaf-telega--plain-text (or (plist-get opt :text) "")))
+         (mark (if chosen "●" "○"))
+         (accent (etaf-telega-color :accent))
+         (muted (etaf-telega-color :muted))
+         (ink (etaf-telega-color :ink))
+         (next-ids (cond
+                    (multiple
+                     (if chosen (remove opt-idx chosen-indices)
+                       (append chosen-indices (list opt-idx))))
+                    (chosen nil)
+                    (t (list opt-idx))))
+         (row-props
+          (append
+           (list :flex-direction 'row :align-items 'center
+                 :column-gap '(ch 1) :width 'stretch
+                 :padding-inline '(ch 1))
+           (when chosen (list :border-left (list '(px 2) 'solid accent)))
+           (unless closed
+             (list :pointer 'hand :role 'button :tab-index 0
+                   :aria-label (format "投票：%s" opt-text)
+                   :hover-style (unless chosen
+                                  (list :background-color (etaf-telega-color :selected)))
+                   :on-press (lambda ()
+                               (etaf-telega--dispatch actions :vote-poll id next-ids)))))))
+    (etaf-node
+     'flex row-props
+     (delq nil
+           (list (etaf-node 'text (list :color (if chosen accent muted)) (list mark))
+                 (etaf-node 'text (list :color ink :font-weight (if chosen 'bold 'normal))
+                            (list opt-text))
+                 (when voted-p
+                   (etaf-node 'text (list :color (if chosen accent muted))
+                              (list (format "%s %d%% (%d)"
+                                            (etaf-telega--poll-bar pct)
+                                            pct votes)))))))))
+
+(defun etaf-telega--poll-view (message actions)
   "Return interactive poll card View for MESSAGE, or nil."
   (when-let* ((poll (plist-get message :poll)))
     (let* ((id (plist-get message :id))
@@ -239,76 +268,31 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
            (options (plist-get poll :options))
            (total (or (plist-get poll :total) 0))
            (closed (plist-get poll :closed))
-           (anonymous (plist-get poll :anonymous))
            (multiple (plist-get poll :multiple))
-           (quiz (eq (plist-get poll :type) 'quiz))
            (chosen-indices
             (cl-loop for o in options for i from 0
                      when (plist-get o :chosen) collect i))
            (voted-p (or closed (not (null chosen-indices))))
            (kind-label (string-join
-                        (delq nil (list (if quiz "测验" "投票")
-                                        (when anonymous "匿名")
+                        (delq nil (list (if (eq (plist-get poll :type) 'quiz) "测验" "投票")
+                                        (when (plist-get poll :anonymous) "匿名")
                                         (when multiple "多选")
                                         (when closed "已结束")))
                         " · "))
            (accent (etaf-telega-color :accent))
-           (muted (etaf-telega-color :muted))
-           (ink (etaf-telega-color :ink))
-           (surface2 (etaf-telega-color :surface-2))
-           (border (etaf-telega-color :border)))
+           (muted (etaf-telega-color :muted)))
       (etaf-node
        'flex (list :flex-direction 'column :width 'stretch
                    :padding '((lh 0) (ch 1))
-                   :border (list '(px 1) 'solid border)
-                   :background-color surface2)
+                   :border (list '(px 1) 'solid (etaf-telega-color :border))
+                   :background-color (etaf-telega-color :surface-2))
        (append
         (list (etaf-node 'text (list :color muted) (list kind-label))
-              (etaf-node 'text (list :font-weight 'bold :color ink) (list question)))
-        (cl-loop
-         for opt in options
-         for idx from 0
-         collect
-         (let* ((opt-idx idx)
-                (chosen (plist-get opt :chosen))
-                (pct (or (plist-get opt :percent) 0))
-                (votes (or (plist-get opt :voters) (plist-get opt :votes) 0))
-                (opt-text (etaf-telega--plain-text (or (plist-get opt :text) "")))
-                (mark (cond (chosen "●") (closed "○") (t "○")))
-                (next-ids
-                 (cond
-                  (multiple
-                   (if chosen (remove opt-idx chosen-indices)
-                     (append chosen-indices (list opt-idx))))
-                  (chosen nil)
-                  (t (list opt-idx))))
-                (row-props
-                 (append
-                  (list :flex-direction 'row :align-items 'center
-                        :column-gap '(ch 1) :width 'stretch
-                        :padding-inline '(ch 1))
-                  (when chosen
-                    (list :border-left (list '(px 2) 'solid accent)))
-                  (unless closed
-                    (list :pointer 'hand :role 'button :tab-index 0
-                          :aria-label (format "投票：%s" opt-text)
-                          :hover-style
-                          (unless chosen
-                            (list :background-color (etaf-telega-color :selected)))
-                          :on-press (lambda () (etaf-telega-vote-poll id next-ids)))))))
-           (etaf-node
-            'flex row-props
-            (delq nil
-                  (list (etaf-node 'text (list :color (if chosen accent muted))
-                                   (list mark))
-                        (etaf-node 'text (list :color ink
-                                               :font-weight (if chosen 'bold 'normal))
-                                   (list opt-text))
-                        (when voted-p
-                          (etaf-node 'text (list :color (if chosen accent muted))
-                                     (list (format "%s %d%% (%d)"
-                                                   (etaf-telega--poll-bar pct)
-                                                   pct votes)))))))))
+              (etaf-node 'text (list :font-weight 'bold :color (etaf-telega-color :ink))
+                         (list question)))
+        (cl-loop for opt in options for idx from 0
+                 collect (etaf-telega--poll-option-row
+                          id opt idx chosen-indices multiple closed voted-p actions))
         (list
          (etaf-node
           'flex (list :flex-direction 'row :align-items 'center
@@ -320,15 +304,36 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
                         (etaf-node 'box (list :color accent :pointer 'hand
                                               :role 'button :tab-index 0
                                               :aria-label "结束投票"
-                                              :on-press (lambda () (etaf-telega-stop-poll id)))
+                                              :on-press (lambda ()
+                                                          (etaf-telega--dispatch
+                                                           actions :stop-poll id)))
                                    (list "结束投票"))))))))))))
 
 ;;;; Inline & reply keyboards
 
-(defun etaf-telega--inline-keyboard-view (message)
+(defun etaf-telega--keyboard-button (id btn color suffix actions)
+  "Return one keyboard button box for BTN on message ID."
+  (let* ((button btn)
+         (label (concat (etaf-telega--plain-text (or (plist-get button :text) ""))
+                        (or suffix ""))))
+    (etaf-node
+     'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
+                :text-align 'center :padding-inline '(ch 1)
+                :color color
+                :background-color (etaf-telega-color :surface-2)
+                :border (list '(px 1) 'solid (etaf-telega-color :border))
+                :pointer 'hand :role 'button :tab-index 0
+                :aria-label label
+                :hover-style (list :background-color (etaf-telega-color :selected))
+                :on-press (lambda ()
+                            (etaf-telega--dispatch actions :press-markup id button)))
+     (list label))))
+
+(defun etaf-telega--inline-keyboard-view (message actions)
   "Return inline keyboard button rows for MESSAGE, or nil."
   (let ((markup (plist-get message :markup))
-        (id (plist-get message :id)))
+        (id (plist-get message :id))
+        (accent (etaf-telega-color :accent)))
     (when (and markup (eq (plist-get markup :kind) 'inline)
                (plist-get markup :rows))
       (etaf-node
@@ -337,26 +342,14 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
         (lambda (row)
           (etaf-node
            'flex (list :flex-direction 'row :width 'stretch :column-gap '(ch 1))
-           (mapcar
-            (lambda (btn)
-              (let* ((button btn)
-                     (label (concat (etaf-telega--plain-text (or (plist-get button :text) ""))
-                                    (if (eq (plist-get button :kind) 'url) " ↗" ""))))
-                (etaf-node
-                 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                            :text-align 'center :padding-inline '(ch 1)
-                            :color (etaf-telega-color :accent)
-                            :background-color (etaf-telega-color :surface-2)
-                            :border (list '(px 1) 'solid (etaf-telega-color :border))
-                            :pointer 'hand :role 'button :tab-index 0
-                            :aria-label label
-                            :hover-style (list :background-color (etaf-telega-color :selected))
-                            :on-press (lambda () (etaf-telega-press-markup id button)))
-                 (list label))))
-            row)))
+           (mapcar (lambda (btn)
+                     (etaf-telega--keyboard-button
+                      id btn accent (when (eq (plist-get btn :kind) 'url) " ↗")
+                      actions))
+                   row)))
         (plist-get markup :rows))))))
 
-(defun etaf-telega--reply-keyboard-strip (messages)
+(defun etaf-telega--reply-keyboard-strip (messages actions)
   "Return a reply keyboard strip from the latest message carrying one, or nil."
   (let* ((holder (cl-find-if
                   (lambda (m)
@@ -365,7 +358,8 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
                            (plist-get mk :rows))))
                   (reverse messages)))
          (id (and holder (plist-get holder :id)))
-         (rows (and holder (plist-get (plist-get holder :markup) :rows))))
+         (rows (and holder (plist-get (plist-get holder :markup) :rows)))
+         (ink (etaf-telega-color :ink)))
     (when rows
       (etaf-node
        'flex (list :flex-direction 'column :width 'stretch
@@ -374,27 +368,14 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
         (lambda (row)
           (etaf-node
            'flex (list :flex-direction 'row :width 'stretch :column-gap '(ch 1))
-           (mapcar
-            (lambda (btn)
-              (let* ((button btn)
-                     (label (etaf-telega--plain-text (or (plist-get button :text) ""))))
-                (etaf-node
-                 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-                            :text-align 'center :padding-inline '(ch 1)
-                            :color (etaf-telega-color :ink)
-                            :background-color (etaf-telega-color :surface-2)
-                            :border (list '(px 1) 'solid (etaf-telega-color :border))
-                            :pointer 'hand :role 'button :tab-index 0
-                            :aria-label label
-                            :hover-style (list :background-color (etaf-telega-color :selected))
-                            :on-press (lambda () (etaf-telega-press-markup id button)))
-                 (list label))))
-            row)))
+           (mapcar (lambda (btn)
+                     (etaf-telega--keyboard-button id btn ink nil actions))
+                   row)))
         (seq-take rows 3))))))
 
 ;;;; Special message cards, translation, thread chip, service pill
 
-(defun etaf-telega--special-content-view (message)
+(defun etaf-telega--special-content-view (message actions)
   "Return special card Views (video-note, location, contact, call, dice) or nil."
   (let ((id (plist-get message :id))
         (kind (plist-get message :kind))
@@ -407,21 +388,21 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
              'box (list :padding-inline '(ch 1) :background-color surface2
                         :color accent :pointer 'hand :role 'button :tab-index 0
                         :aria-label "播放圆形视频消息"
-                        :on-press (lambda () (etaf-telega-open-media id)))
+                        :on-press (lambda ()
+                                    (etaf-telega--dispatch actions :open-media id)))
              (list (format "◉ 视频消息 (%s)"
                            (etaf-telega--duration-label (plist-get message :duration)))))
             cards))
     (when-let* ((loc (plist-get message :location)))
       (let ((title (or (plist-get loc :title) "位置"))
-            (addr (or (plist-get loc :address) ""))
-            (lat (plist-get loc :lat))
-            (lon (plist-get loc :lon)))
+            (addr (or (plist-get loc :address) "")))
         (push (etaf-node
                'text (list :color accent)
                (list (format "位置：%s%s (%.4f, %.4f)"
                              (etaf-telega--plain-text title)
                              (if (string-empty-p addr) "" (concat " · " addr))
-                             (or lat 0) (or lon 0))))
+                             (or (plist-get loc :lat) 0)
+                             (or (plist-get loc :lon) 0))))
               cards)))
     (when-let* ((c (plist-get message :contact)))
       (push (etaf-node
@@ -458,7 +439,7 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
             cards))
     (nreverse cards)))
 
-(defun etaf-telega--translation-view (message-id translation)
+(defun etaf-telega--translation-view (message-id translation actions)
   "Return inline TRANSLATION box for MESSAGE-ID when shown, else nil."
   (when (and translation (plist-get translation :shown)
              (stringp (plist-get translation :text)))
@@ -477,10 +458,11 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
                                  :pointer 'hand :role 'button :tab-index 0
                                  :aria-label "收起译文"
                                  :on-press (lambda ()
-                                             (etaf-telega-translate-message message-id)))
+                                             (etaf-telega--dispatch
+                                              actions :translate-message message-id)))
                       (list "收起"))))))
 
-(defun etaf-telega--thread-chip (message in-thread)
+(defun etaf-telega--thread-chip (message in-thread actions)
   "Return clickable comments chip for MESSAGE when it has replies."
   (let ((count (or (plist-get message :reply-count) 0))
         (id (plist-get message :id)))
@@ -492,7 +474,8 @@ Returns a list of items, each either `(:block SEG-NODE-ARGS)' for `pre' /
                             :aria-label (format "打开 %d 条评论" count)
                             :help-echo "查看评论串 (C)"
                             :hover-style (list :background-color (etaf-telega-color :selected))
-                            :on-press (lambda () (etaf-telega-open-thread id)))
+                            :on-press (lambda ()
+                                        (etaf-telega--dispatch actions :open-thread id)))
                  (list (format "%d 条评论 →" count))))))
 
 (defun etaf-telega--service-message-view (msg-ref message separator)

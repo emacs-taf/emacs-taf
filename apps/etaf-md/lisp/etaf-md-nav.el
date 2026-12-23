@@ -15,15 +15,11 @@
 (require 'etaf-media)
 (require 'etaf-doc)
 (require 'etaf-shell)
+(require 'etaf-md-session)
 (require 'etaf-md-cache)
 (require 'etaf-md-parse)
+(require 'etaf-md-media)
 
-(declare-function etaf-md--ref "etaf-md-model" (session key))
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--write "etaf-md-model" (session key value))
-(declare-function etaf-md--heading-ref "etaf-md-views" (id))
-(declare-function etaf-md--remote-url-p "etaf-md-media" (url))
-(declare-function etaf-md-open "etaf-md-app" (&optional source))
 (declare-function url-unhex-string "url-util" (string))
 
 (defvar etaf-md-media-lightbox)
@@ -215,7 +211,8 @@
             (cond
              ((and (string-match-p etaf-md--markdown-file-regexp path)
                    (file-readable-p path))
-              (let ((buffer (etaf-md-open path)))
+              (let ((buffer (when etaf-md--open-doc-fn
+                              (funcall etaf-md--open-doc-fn path))))
                 (when (and fragment (buffer-live-p buffer))
                   (run-at-time 0 nil #'etaf-md--locate-pending buffer fragment))))
              ((file-exists-p path)

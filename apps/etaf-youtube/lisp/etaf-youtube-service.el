@@ -20,6 +20,8 @@
 (require 'etaf)
 (require 'etaf-data)
 
+(define-error 'etaf-youtube-error "YouTube client error")
+
 (defun etaf-youtube--package-root ()
   "Return the root directory of the `etaf-youtube' package.
 Works in source checkouts, ELPA archive installs and native-compiled loads."
@@ -76,6 +78,39 @@ stand-in script."
           (+ (* 3600 h) (* 60 m) s))))
      (t nil))))
 
+(defun etaf-youtube--parse-url-target (trimmed)
+  "Parse YouTube/youtu.be URL TRIMMED into a target plist, or nil."
+  (let* ((parsed (url-generic-parse-url trimmed))
+         (host (downcase (or (url-host parsed) "")))
+         (path-query (or (url-filename parsed) ""))
+         (parts (split-string path-query "?" t))
+         (path (or (car parts) ""))
+         (query (cadr parts))
+         (params (and query (url-parse-query-string query)))
+         (qval (lambda (k) (cadr (assoc k params))))
+         (t-sec (etaf-youtube--parse-time-param (funcall qval "t"))))
+    (cond
+     ((string= host "youtu.be")
+      (let ((seg (car (split-string path "/" t))))
+        (when (and seg (string-match-p "\\`[A-Za-z0-9_-]\\{11\\}\\'" seg))
+          (list :kind 'video :id seg :start t-sec))))
+     ((string-prefix-p "/watch" path)
+      (let ((vid (funcall qval "v")))
+        (when (and vid (string-match-p "\\`[A-Za-z0-9_-]\\{11\\}\\'" vid))
+          (list :kind 'video :id vid :start t-sec))))
+     ((string-match "\\`/\\(?:shorts\\|live\\|embed\\)/\\([A-Za-z0-9_-]\\{11\\}\\)" path)
+      (list :kind 'video :id (match-string 1 path) :start t-sec))
+     ((string-prefix-p "/playlist" path)
+      (let ((pl (funcall qval "list")))
+        (when (and pl (string-match-p
+                       "\\`\\(?:PL\\|UU\\|VL\\|WL\\|LL\\)[A-Za-z0-9_-]*\\'" pl))
+          (list :kind 'playlist :id pl))))
+     ((string-match "\\`/channel/\\(UC[A-Za-z0-9_-]\\{22\\}\\)" path)
+      (list :kind 'channel :id (match-string 1 path)))
+     ((string-match "\\`/\\(@[A-Za-z0-9_.-]+\\)" path)
+      (list :kind 'channel :id (match-string 1 path)))
+     (t nil))))
+
 (defun etaf-youtube--parse-target (input)
   "Parse INPUT as a direct YouTube video/channel/playlist target, or nil.
 Returns a plist `(:kind video :id ID :start SECONDS)', `(:kind channel :id ID)',
@@ -83,47 +118,16 @@ or `(:kind playlist :id ID)', or nil when INPUT is an ordinary search query."
   (let ((trimmed (string-trim (or input ""))))
     (cond
      ((string-empty-p trimmed) nil)
-     ;; Direct YouTube / youtu.be URL
-     ((string-match-p "\\`https?://\\(?:www\\.\\|m\\.\\|music\\.\\)?\\(?:youtube\\.com\\|youtu\\.be\\)/" trimmed)
-      (let* ((parsed (url-generic-parse-url trimmed))
-             (host (downcase (or (url-host parsed) "")))
-             (path-query (or (url-filename parsed) ""))
-             (parts (split-string path-query "?" t))
-             (path (or (car parts) ""))
-             (query (cadr parts))
-             (params (and query (url-parse-query-string query)))
-             (qval (lambda (k) (cadr (assoc k params))))
-             (t-sec (etaf-youtube--parse-time-param (funcall qval "t"))))
-        (cond
-         ((string= host "youtu.be")
-          (let ((seg (car (split-string path "/" t))))
-            (when (and seg (string-match-p "\\`[A-Za-z0-9_-]\\{11\\}\\'" seg))
-              (list :kind 'video :id seg :start t-sec))))
-         ((string-prefix-p "/watch" path)
-          (let ((vid (funcall qval "v")))
-            (when (and vid (string-match-p "\\`[A-Za-z0-9_-]\\{11\\}\\'" vid))
-              (list :kind 'video :id vid :start t-sec))))
-         ((string-match "\\`/\\(?:shorts\\|live\\|embed\\)/\\([A-Za-z0-9_-]\\{11\\}\\)" path)
-          (list :kind 'video :id (match-string 1 path) :start t-sec))
-         ((string-prefix-p "/playlist" path)
-          (let ((pl (funcall qval "list")))
-            (when (and pl (string-match-p "\\`\\(?:PL\\|UU\\|VL\\|WL\\|LL\\)[A-Za-z0-9_-]*\\'" pl))
-              (list :kind 'playlist :id pl))))
-         ((string-match "\\`/channel/\\(UC[A-Za-z0-9_-]\\{22\\}\\)" path)
-          (list :kind 'channel :id (match-string 1 path)))
-         ((string-match "\\`/\\(@[A-Za-z0-9_.-]+\\)" path)
-          (list :kind 'channel :id (match-string 1 path)))
-         (t nil))))
-     ;; Bare UC channel ID
+     ((string-match-p
+       "\\`https?://\\(?:www\\.\\|m\\.\\|music\\.\\)?\\(?:youtube\\.com\\|youtu\\.be\\)/"
+       trimmed)
+      (etaf-youtube--parse-url-target trimmed))
      ((string-match-p "\\`UC[A-Za-z0-9_-]\\{22\\}\\'" trimmed)
       (list :kind 'channel :id trimmed))
-     ;; Bare @handle (no whitespace)
      ((string-match-p "\\`@[A-Za-z0-9_.-]\\{2,\\}\\'" trimmed)
       (list :kind 'channel :id trimmed))
-     ;; Bare PL playlist ID
      ((string-match-p "\\`PL[A-Za-z0-9_-]\\{12,\\}\\'" trimmed)
       (list :kind 'playlist :id trimmed))
-     ;; Bare 11-char YouTube video ID (must contain at least one digit or -/_ so plain words stay search)
      ((and (string-match-p "\\`[A-Za-z0-9_-]\\{11\\}\\'" trimmed)
            (string-match-p "[0-9_-]" trimmed))
       (list :kind 'video :id trimmed :start nil))
@@ -143,16 +147,26 @@ or `(:kind playlist :id ID)', or nil when INPUT is an ordinary search query."
   "Transport that runs protocol 1 backend commands."
   runner cli-service timeout calls counter)
 
+(defun etaf-youtube--invoke-cancel (fn)
+  "Invoke cancel callback FN when callable, ignoring already-closed failures."
+  (when (functionp fn)
+    (condition-case nil
+        (funcall fn)
+      ((file-error user-error) nil))))
+
 (defun etaf-youtube--decode-json (text)
-  "Return TEXT as a protocol payload plist, or signal an error."
-  (let ((trimmed (string-trim text)))
+  "Return TEXT as a protocol payload plist, or signal `etaf-youtube-error'."
+  (let ((trimmed (string-trim (or text ""))))
     (when (string-empty-p trimmed)
-      (error "Empty response"))
-    (json-parse-string trimmed
-                       :object-type 'plist
-                       :array-type 'list
-                       :null-object nil
-                       :false-object nil)))
+      (signal 'etaf-youtube-error (list "Empty response")))
+    (condition-case err
+        (json-parse-string trimmed
+                           :object-type 'plist
+                           :array-type 'list
+                           :null-object nil
+                           :false-object nil)
+      ((json-parse-error json-error)
+       (signal 'etaf-youtube-error (list (error-message-string err)))))))
 
 (defun etaf-youtube--failure (payload message hint)
   "Build the service failure result from PAYLOAD, MESSAGE and HINT."
@@ -179,16 +193,16 @@ RESULT is the raw runner plist `:exit', `:stdout' and `:stderr'."
         (condition-case nil
             (setq payload (etaf-youtube--decode-json stdout)
                   decoded t)
-          (error nil)))
+          (etaf-youtube-error nil)))
       (cond
        (transport
         (funcall (etaf-youtube--call-callback call)
-                 (etaf-youtube--failure nil (format "Transport failed: %s" transport)
-                                        nil)))
+                 (etaf-youtube--failure
+                  nil (format "Transport failed: %s" transport) nil)))
        ((not decoded)
         (funcall (etaf-youtube--call-callback call)
-                 (etaf-youtube--failure nil (string-trim stderr)
-                                        "The backend did not return JSON")))
+                 (etaf-youtube--failure
+                  nil (string-trim stderr) "The backend did not return JSON")))
        ((and (eq exit 0) (plist-get payload :ok))
         (funcall (etaf-youtube--call-callback call)
                  (list :status 'ok :value payload)))
@@ -274,7 +288,7 @@ Return the opaque call id."
              (argv (append (etaf-youtube--command) args (list "--json"))))
         (puthash id call (etaf-youtube-service-calls service))
         (setf (etaf-youtube--call-cancel call)
-              (condition-case error
+              (condition-case err
                   (funcall runner argv
                            (lambda (result)
                              (etaf-youtube--settle service id result)))
@@ -282,18 +296,19 @@ Return the opaque call id."
                  (etaf-youtube--settle
                   service id
                   (list :exit 1 :stdout ""
-                        :error (error-message-string error))))))
+                        :error (error-message-string err))))))
         (when-let* ((cancel (etaf-youtube--call-cancel call)))
           (setf (etaf-youtube--call-timer call)
-                (run-at-time (etaf-youtube-service-timeout service) nil
-                             (lambda ()
-                               (when (gethash id (etaf-youtube-service-calls service))
-                                 (ignore-errors (funcall cancel))
-                                 (remhash id (etaf-youtube-service-calls service))
-                                 (funcall callback
-                                          (etaf-youtube--failure
-                                           nil "YouTube request timed out"
-                                           "Retry when the connection recovers")))))))
+                (run-at-time
+                 (etaf-youtube-service-timeout service) nil
+                 (lambda ()
+                   (when (gethash id (etaf-youtube-service-calls service))
+                     (etaf-youtube--invoke-cancel cancel)
+                     (remhash id (etaf-youtube-service-calls service))
+                     (funcall callback
+                              (etaf-youtube--failure
+                               nil "YouTube request timed out"
+                               "Retry when the connection recovers")))))))
         id))))
 
 (defun etaf-youtube-service-cancel (service &optional key)
@@ -306,8 +321,7 @@ Return the opaque call id."
          (when (or (null key) (equal key (etaf-youtube--call-key call)))
            (when-let* ((timer (etaf-youtube--call-timer call)))
              (cancel-timer timer))
-           (when-let* ((cancel (etaf-youtube--call-cancel call)))
-             (ignore-errors (funcall cancel)))
+           (etaf-youtube--invoke-cancel (etaf-youtube--call-cancel call))
            (remhash id ids)))
        (copy-hash-table ids)))))
 

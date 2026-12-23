@@ -16,7 +16,7 @@
 
 (require 'cl-lib)
 (require 'json)
-(require 'etaf-bili-service)
+(require 'etaf-bili-parse)
 (require 'etaf-db nil t)
 
 (declare-function etaf-db-table "etaf-db" (id columns &optional primary-key))
@@ -76,16 +76,24 @@ Nil places `state.sqlite3' under `etaf-bili-state-directory'."
    (or etaf-bili-store-file
        (expand-file-name "state.sqlite3" etaf-bili-state-directory))))
 
+(defun etaf-bili-store--sqlite-ready-p ()
+  "Return non-nil when SQLite and `etaf-db' primitives are available."
+  (and (fboundp 'sqlite-available-p)
+       (sqlite-available-p)
+       (fboundp 'etaf-db-database)
+       (fboundp 'etaf-db-source)
+       (fboundp 'etaf-db-initialize)))
+
 (defun etaf-bili-store--open-table (file table)
   "Initialize TABLE in FILE and return (:load FN :mutate FN), or nil."
-  (when table
+  (when (and table (etaf-bili-store--sqlite-ready-p))
     (condition-case nil
         (let* ((db (etaf-db-database file table))
                (src (etaf-db-source db)))
           (etaf-db-initialize db)
           (list :load (plist-get src :load)
                 :mutate (plist-get src :mutate)))
-      (error nil))))
+      ((etaf-db-error sqlite-error file-error) nil))))
 
 (defun etaf-bili-store--handles ()
   "Return the active SQLite handles plist, opening lazily."
@@ -100,9 +108,11 @@ Nil places `state.sqlite3' under `etaf-bili-state-directory'."
             (make-directory (file-name-directory file) t)
             (setq etaf-bili-store--handles
                   (list :file file
-                        :progress (etaf-bili-store--open-table file etaf-bili-store--progress-table)
-                        :prefs (etaf-bili-store--open-table file etaf-bili-store--prefs-table))))
-        (error nil)))))
+                        :progress (etaf-bili-store--open-table
+                                   file etaf-bili-store--progress-table)
+                        :prefs (etaf-bili-store--open-table
+                                file etaf-bili-store--prefs-table))))
+        ((etaf-db-error sqlite-error file-error) nil)))))
 
 (defun etaf-bili-store--progress-key (bvid cid)
   "Build the primary key string for BVID and CID."
@@ -123,13 +133,15 @@ Nil places `state.sqlite3' under `etaf-bili-state-directory'."
       (puthash key (cons pos dur) etaf-bili-store--mem-progress)
       (puthash (etaf-bili-store--progress-key bvid 0) (cons pos dur)
                etaf-bili-store--mem-progress)
-      (when h
-        (ignore-errors
-          (funcall (plist-get h :mutate) 'upsert row)
-          (when (> cid-num 0)
-            (funcall (plist-get h :mutate) 'upsert
-                     (plist-put (copy-sequence row)
-                                :key (etaf-bili-store--progress-key bvid 0))))))
+      (when (and h (functionp (plist-get h :mutate)))
+        (condition-case nil
+            (progn
+              (funcall (plist-get h :mutate) 'upsert row)
+              (when (> cid-num 0)
+                (funcall (plist-get h :mutate) 'upsert
+                         (plist-put (copy-sequence row)
+                                    :key (etaf-bili-store--progress-key bvid 0)))))
+          ((etaf-db-error sqlite-error file-error) nil)))
       pos)))
 
 (defun etaf-bili-store-progress-get (bvid &optional cid)
@@ -138,13 +150,14 @@ Nil places `state.sqlite3' under `etaf-bili-state-directory'."
     (let* ((cid-num (if (numberp cid) cid 0))
            (key (etaf-bili-store--progress-key bvid cid-num))
            (h (plist-get (etaf-bili-store--handles) :progress)))
-      (if h
+      (if (and h (functionp (plist-get h :load)))
           (condition-case nil
               (when-let* ((row (car (plist-get (funcall (plist-get h :load)
                                                         (list :key key) 1 1)
                                                :items))))
                 (cons (plist-get row :position) (plist-get row :duration)))
-            (error (gethash key etaf-bili-store--mem-progress)))
+            ((etaf-db-error sqlite-error file-error)
+             (gethash key etaf-bili-store--mem-progress)))
         (gethash key etaf-bili-store--mem-progress)))))
 
 (defun etaf-bili-store-resume-seconds (bvid &optional cid cloud-seconds duration)
@@ -173,17 +186,18 @@ Compares local progress and CLOUD-SECONDS, picking the further valid point."
          (encoded (json-serialize (list :v json-val)))
          (h (plist-get (etaf-bili-store--handles) :prefs)))
     (puthash k value etaf-bili-store--mem-prefs)
-    (when h
-      (ignore-errors
-        (funcall (plist-get h :mutate) 'upsert
-                 (list :key k :value encoded :updated (float-time)))))
+    (when (and h (functionp (plist-get h :mutate)))
+      (condition-case nil
+          (funcall (plist-get h :mutate) 'upsert
+                   (list :key k :value encoded :updated (float-time)))
+        ((etaf-db-error sqlite-error file-error) nil)))
     value))
 
 (defun etaf-bili-store-pref-get (key &optional default)
   "Return persisted preference for KEY, or DEFAULT when absent."
   (let* ((k (format "%s" key))
          (h (plist-get (etaf-bili-store--handles) :prefs)))
-    (if h
+    (if (and h (functionp (plist-get h :load)))
         (condition-case nil
             (if-let* ((row (car (plist-get (funcall (plist-get h :load)
                                                     (list :key k) 1 1)
@@ -196,7 +210,8 @@ Compares local progress and CLOUD-SECONDS, picking the further valid point."
                 (let ((v (plist-get parsed :v)))
                   (if (eq v :false) nil v))
               default)
-          (error default))
+          ((etaf-db-error sqlite-error file-error json-parse-error json-error)
+           default))
       (let ((m (gethash k etaf-bili-store--mem-prefs :missing)))
         (if (eq m :missing) default m)))))
 

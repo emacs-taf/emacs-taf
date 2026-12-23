@@ -14,9 +14,11 @@
 (require 'etaf-ui)
 (require 'etaf-shell)
 (require 'posframe)
+(require 'etaf-posframe-options)
 (require 'etaf-posframe-pool)
-(require 'etaf-posframe-panel)
+(require 'etaf-posframe-chrome)
 (require 'etaf-posframe-layout)
+(require 'etaf-posframe-panel)
 
 ;;; Panel input
 
@@ -27,24 +29,6 @@ prefix command can nudge a panel while the keyboard sits in an ordinary buffer:
 a text terminal cannot give a child frame the keyboard or the mouse."
   (or (etaf-posframe--panel-for-frame (selected-frame))
       (car (etaf-posframe-panels))))
-
-(defun etaf-posframe--pin-position (panel x y)
-  "Make (X . Y) PANEL's anchor, so a later refresh keeps that place."
-  (let ((options (copy-sequence (etaf-posframe--panel-options panel))))
-    (setq options (plist-put options :at (cons 'pixels (cons x y)))
-          options (plist-put options :stack nil))
-    (setf (etaf-posframe--panel-options panel) options
-          (etaf-posframe--panel-position panel) (cons x y))))
-
-(defun etaf-posframe--pin-size (panel width height)
-  "Record WIDTH by HEIGHT as PANEL's size, so later refreshes keep it.
-The height becomes the panel's row budget, which is why it is kept through
-`:fill-height'."
-  (setf (etaf-posframe--panel-options panel)
-        (plist-put (plist-put (plist-put (copy-sequence (etaf-posframe--panel-options panel))
-                                         :width width)
-                              :height height)
-                   :fill-height t)))
 
 ;;;###autoload
 (defun etaf-posframe-move (direction &optional steps panel)
@@ -399,7 +383,7 @@ and the next open resumes it.  Return the panel, or nil when it hid one."
 (defun etaf-posframe--app-stop (id session)
   "Release SESSION of application ID and forget it."
   (remhash id etaf-posframe--app-sessions)
-  (when-let* ((record (ignore-errors (etaf-posframe-app-record id)))
+  (when-let* ((record (cdr (assq id etaf-posframe-apps)))
               (stop (plist-get record :on-stop)))
     (condition-case error
         (funcall stop session)

@@ -163,10 +163,12 @@ Native video and audio playback, media probing, floating Picture-in-Picture, two
 | `etaf-media/lisp/etaf-media-card.el` | Unified inline media card (`etaf-media-card`) for images, GIF/WebP, inline video and audio | ETAF, ETAF UI, `etaf-media-probe.el`, `etaf-media-artwork.el`, `etaf-media-audio.el`, `etaf-media-animation.el`, `etaf-media-video.el`, `etaf-media-viewer-theme.el`, `etaf-media-viewer.el`, `etaf-media-browser.el`, `etaf-media-card-parts.el` |
 | `etaf-media/lisp/etaf-media-workbench.el` | Reusable 4 Hz retained-HUD video watch controller (`etaf-media-watch-*`), transport actions, fullscreen/PiP orchestration and canonical keybindings | ETAF, `etaf-media-video.el`, `etaf-media-pip.el`, `etaf-media-fullscreen.el`, `etaf-media-viewer-theme.el` |
 | `etaf-media/lisp/etaf-media-workbench-views.el` | Responsive watch HUD (`etaf-media-watch-hud`), fullscreen cinema top bar (`etaf-media-watch-topbar`) and stage (`etaf-media-watch-stage`) | ETAF, ETAF UI, `etaf-media-video.el`, `etaf-media-viewer-theme.el`, `etaf-media-workbench.el` |
-| `etaf-posframe/lisp/etaf-posframe-pool.el` | Shared graphical child-frame reuse pool (registering the `pip-frame` Portal host via `etaf-portal-register-host`), Theme derivation and options | ETAF, ETAF UI, Posframe |
-| `etaf-posframe/lisp/etaf-posframe-panel.el` | Panel rendering, borders, hover/focus tracking and lifecycle | `etaf-posframe-pool.el` |
-| `etaf-posframe/lisp/etaf-posframe-layout.el` | Live resize, anchor/offset placement, stacking and dragging | `etaf-posframe-pool.el`, `etaf-posframe-panel.el` |
-| `etaf-posframe/lisp/etaf-posframe-app.el` | Key forwarding, focus cycling and floating application registry | `etaf-posframe-layout.el` |
+| `etaf-posframe/lisp/etaf-posframe-options.el` | Customization options, defaults and geometry helpers | ETAF, ETAF UI, Posframe |
+| `etaf-posframe/lisp/etaf-posframe-pool.el` | Shared graphical child-frame reuse pool (registering the `pip-frame` Portal host via `etaf-portal-register-host`) and Theme derivation | `etaf-posframe-options.el` |
+| `etaf-posframe/lisp/etaf-posframe-chrome.el` | Panel chrome, border rendering and focus/hover styling | `etaf-posframe-pool.el` |
+| `etaf-posframe/lisp/etaf-posframe-layout.el` | Live resize, anchor/offset placement, stacking and dragging | `etaf-posframe-chrome.el` |
+| `etaf-posframe/lisp/etaf-posframe-panel.el` | Panel lifecycle, mounting and refresh coordination | `etaf-posframe-layout.el` |
+| `etaf-posframe/lisp/etaf-posframe-app.el` | Key forwarding, focus cycling and floating application registry | `etaf-posframe-panel.el` |
 | `etaf-posframe/lisp/etaf-posframe-modal.el` | Centered child-frame modal host registered under `child-frame` via `etaf-portal-register-host` | `etaf-posframe-app.el` |
 
 ## The EKP modules

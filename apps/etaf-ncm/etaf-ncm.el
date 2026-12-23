@@ -446,8 +446,13 @@
 (require 'etaf-ncm-layout)
 (require 'etaf-ncm-egfx)
 (require 'etaf-ncm-service)
+(require 'etaf-ncm-state)
+(require 'etaf-ncm-library)
 (require 'etaf-ncm-model)
 (require 'etaf-ncm-views)
+(require 'etaf-ncm-views-player)
+(require 'etaf-ncm-views-now)
+(require 'etaf-ncm-commands)
 (require 'etaf-ncm-app)
 
 (defun etaf-ncm-doctor ()

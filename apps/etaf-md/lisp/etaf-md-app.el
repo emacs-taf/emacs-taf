@@ -17,16 +17,14 @@
 (require 'etaf-shell)
 (require 'etaf-doc)
 (require 'etaf-md-theme)
+(require 'etaf-md-session)
+(require 'etaf-md-assets)
 (require 'etaf-md-model)
 (require 'etaf-md-views)
 (require 'etaf-md-live)
 
 (defvar isearch-string)
 (defvar isearch-case-fold-search)
-(declare-function etaf-md-assets--compute-symbol "etaf-md-assets" (attrs &optional session))
-(declare-function etaf-md-assets--safe-path "etaf-md-assets" (session relpath))
-(declare-function etaf-md-assets-open-symbol "etaf-md-assets" (session name))
-(declare-function etaf-md--pulse-line "etaf-md-assets" (pos))
 
 (defcustom etaf-md-keys
   '(("n" etaf-md-next-heading "下一个标题")
@@ -109,34 +107,6 @@
 (when (boundp 'ns-system-appearance-change-functions)
   (add-hook 'ns-system-appearance-change-functions
             #'etaf-md--republish-appearance))
-
-(defun etaf-md--preview-buffer-p (&optional buffer)
-  "Return non-nil when BUFFER (defaulting to current) is an active preview."
-  (let ((buf (or buffer (current-buffer))))
-    (when (buffer-live-p buf)
-      (with-current-buffer buf
-        (let ((state (etaf-app-state)))
-          (and (listp state)
-               (etaf-ref-p (plist-get state :document))
-               t))))))
-
-(defun etaf-md--preview-command-p (_symbol buffer)
-  "Completion predicate limiting preview commands to active preview buffers."
-  (etaf-md--preview-buffer-p buffer))
-
-(defun etaf-md--follow-command-p (_symbol buffer)
-  "Enable `etaf-md-follow-scroll' in preview or linked source buffers."
-  (and (buffer-live-p buffer)
-       (with-current-buffer buffer
-         (and (etaf-md--follow-scroll-session) t))))
-
-(defun etaf-md--current-session ()
-  "Return the preview session of the current buffer."
-  (let ((state (etaf-app-state)))
-    (if (and (listp state)
-             (etaf-ref-p (plist-get state :document)))
-        state
-      (user-error "Not an ETAF markdown preview buffer"))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Navigation & display commands
@@ -859,6 +829,8 @@ bounds proportional line estimation when POS sits on unspanned chrome."
                               (etaf-md--heading-positions session))))))
     (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
     buffer))
+
+(setq etaf-md--open-doc-fn 'etaf-md-open)
 
 (provide 'etaf-md-app)
 ;;; etaf-md-app.el ends here

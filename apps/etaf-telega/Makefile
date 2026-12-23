@@ -10,7 +10,16 @@ PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-shell \
             -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss
 
-SOURCES = $(wildcard lisp/*.el) etaf-telega.el
+SOURCES = lisp/etaf-telega-theme.el lisp/etaf-telega-account.el lisp/etaf-telega-model.el \
+          lisp/etaf-telega-backend-proto.el lisp/etaf-telega-backend-extract.el \
+          lisp/etaf-telega-backend-fake.el lisp/etaf-telega-backend-telega.el \
+          lisp/etaf-telega-backend-telega-ops.el lisp/etaf-telega-backend-telega-ext.el \
+          lisp/etaf-telega-backend.el lisp/etaf-telega-format.el lisp/etaf-telega-rich.el \
+          lisp/etaf-telega-views-list.el lisp/etaf-telega-views-chat.el \
+          lisp/etaf-telega-views-details.el lisp/etaf-telega-views.el \
+          lisp/etaf-telega-runtime.el lisp/etaf-telega-compose.el \
+          lisp/etaf-telega-nav.el lisp/etaf-telega-actions.el lisp/etaf-telega-app.el \
+          etaf-telega.el
 
 .PHONY: compile load test check structure-check clean acceptance api-check setup-hooks
 

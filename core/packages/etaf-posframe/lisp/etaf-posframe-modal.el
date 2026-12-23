@@ -13,9 +13,11 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'posframe)
+(require 'etaf-posframe-options)
 (require 'etaf-posframe-pool)
-(require 'etaf-posframe-panel)
+(require 'etaf-posframe-chrome)
 (require 'etaf-posframe-layout)
+(require 'etaf-posframe-panel)
 (require 'etaf-posframe-app)
 
 ;;; Modal child-frame host for `etaf-ui'
@@ -261,8 +263,8 @@ flashes or triggers `delete-frame' churn."
            (panel-ref (plist-get spec :panel))
            (runtime (etaf-posframe--panel-runtime panel)))
       (when (and palette (frame-live-p frame))
-        (ignore-errors (etaf-posframe--set-frame-palette frame palette))
-        (ignore-errors (etaf-posframe--paint-border panel)))
+        (etaf-posframe--set-frame-palette frame palette)
+        (etaf-posframe--paint-border panel))
       (unless (and (equal req-w (plist-get options :requested-width-px))
                    (equal req-h (plist-get options :requested-height-rows))
                    (equal req-max (plist-get options :requested-max-height-rows)))
@@ -271,8 +273,11 @@ flashes or triggers `delete-frame' churn."
           (setq updated (plist-put updated :requested-height-rows req-h))
           (setq updated (plist-put updated :requested-max-height-rows req-max))
           (setf (etaf-posframe--panel-options panel) updated)))
-      (when (and runtime panel-ref (null (etaf-focused-host-ref runtime)))
-        (ignore-errors (etaf-focus-within runtime panel-ref)))
+      (when (and runtime (etaf-runtime-mounted-p runtime)
+                 panel-ref (null (etaf-focused-host-ref runtime)))
+        (condition-case nil
+            (etaf-focus-within runtime panel-ref)
+          (user-error nil)))
       (etaf-posframe-refresh panel))))
 
 (defun etaf-posframe--open-modal (spec)
@@ -330,8 +335,10 @@ portals render in native child frames above their owning window."
                   ;; Focus the initial control BEFORE creating/selecting the new
                   ;; child frame so Ebox flushes against the already-settled
                   ;; parent window without forcing a 60-110ms full redisplay.
-                  (when panel-ref
-                    (ignore-errors (etaf-focus-within runtime panel-ref)))
+                  (when (and panel-ref (etaf-runtime-mounted-p runtime))
+                    (condition-case nil
+                        (etaf-focus-within runtime panel-ref)
+                      (user-error nil)))
                   (with-current-buffer buffer
                     (setq etaf-posframe--theme-ref theme-ref
                           etaf-posframe--appearance-ref appearance-ref)
@@ -386,7 +393,7 @@ portals render in native child frames above their owning window."
                                  (etaf-next-tick
                                   (lambda ()
                                     (when (buffer-live-p parent-buffer)
-                                      (ignore-errors (funcall on-close))))))))
+                                      (etaf-posframe--safe-call "modal on-close" on-close)))))))
                            :modal-p t
                            :modal-window anchor-window
                            :help-p (and help-p t)))
@@ -422,7 +429,7 @@ portals render in native child frames above their owning window."
                                   #'etaf-posframe--parent-killed nil t))
                       (push created etaf-posframe--panels)
                       (etaf-posframe--recenter-modal created)
-                      (ignore-errors (etaf-posframe--paint-border created))
+                      (etaf-posframe--paint-border created)
                       ;; Flush the parent buffer's already-dimmed frame-0 backdrop
                       ;; to the window system immediately before showing the child
                       ;; frame so the modal never pops over an undimmed canvas.
@@ -449,11 +456,11 @@ portals render in native child frames above their owning window."
                                    (when (etaf-posframe-live-p created)
                                      (etaf-posframe-hide created)))))))
             (unless panel
-              (etaf-posframe--release-buffer-frame buffer nil top-frame)
-              (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
-                (ignore-errors (etaf-unmount runtime)))
-              (when (buffer-live-p buffer)
-                (ignore-errors (kill-buffer buffer))))))))))
+              (etaf-posframe--cleanup-failed-mount buffer top-frame))))))))
+
+(setq etaf-posframe--fit-modal-fn 'etaf-posframe--fit-modal
+      etaf-posframe--recenter-modal-fn 'etaf-posframe--recenter-modal
+      etaf-posframe--sync-modal-visibility-fn 'etaf-posframe--sync-modal-visibility)
 
 (unless (etaf-portal-host 'child-frame)
   (etaf-portal-register-host 'child-frame #'etaf-posframe--open-modal))

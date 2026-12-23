@@ -58,21 +58,22 @@
                     (num (string-to-number val)))
                 (when (> num 0)
                   (puthash vid num cache)))))))
-    (error nil)))
+    ((etaf-db-error sqlite-error file-error) nil)))
 
 (defun etaf-youtube-store-open ()
   "Open the store and return it, or nil when SQLite is unavailable.
 A failure to open is reported once by the caller; the application continues
 without persistence."
-  (condition-case _error
-      (let* ((database (etaf-youtube--store-database))
-             (_ (etaf-db-initialize database))
-             (controller (etaf-data-controller (etaf-db-source database)
-                                               :page-size 200 :auto-load nil))
-             (cache (make-hash-table :test #'equal)))
-        (etaf-youtube--store-preload-resumes controller cache)
-        (list :database database :controller controller :resume-cache cache))
-    (error nil)))
+  (when (and (fboundp 'sqlite-available-p) (sqlite-available-p))
+    (condition-case nil
+        (let* ((database (etaf-youtube--store-database))
+               (_ (etaf-db-initialize database))
+               (controller (etaf-data-controller (etaf-db-source database)
+                                                 :page-size 200 :auto-load nil))
+               (cache (make-hash-table :test #'equal)))
+          (etaf-youtube--store-preload-resumes controller cache)
+          (list :database database :controller controller :resume-cache cache))
+      ((etaf-db-error sqlite-error file-error) nil))))
 
 (defun etaf-youtube--store-entry (store key)
   "Return STORE's raw entry string for KEY, or nil."
@@ -89,9 +90,10 @@ without persistence."
   (when store
     (etaf-data-mutate-many
      (plist-get store :controller)
-     (list (list 'upsert (list :key key
-                               :value (if (stringp value) value (format "%s" value))
-                               :updated (floor (float-time))))))))
+     (list (list 'upsert
+                 (list :key key
+                       :value (if (stringp value) value (format "%s" value))
+                       :updated (floor (float-time))))))))
 
 (defun etaf-youtube-store-setting (store name)
   "Return STORE's setting NAME as a string, or nil."
@@ -135,7 +137,9 @@ Safe to call inside `:render'."
   "Release STORE's Data Controller."
   (when store
     (when-let* ((controller (plist-get store :controller)))
-      (ignore-errors (etaf-data-stop controller)))))
+      (condition-case nil
+          (etaf-data-stop controller)
+        (wrong-type-argument nil)))))
 
 (provide 'etaf-youtube-store)
 ;;; etaf-youtube-store.el ends here

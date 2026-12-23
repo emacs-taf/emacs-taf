@@ -280,6 +280,54 @@ the inherited Theme's `:ui-shell-*' and `:ui-accent*' tokens."
                         (list :color (plist-get shell :ui-shell-muted-fg))
                         (list "No windows"))))))))
 
+(defun etaf-desktop-shell--validate-workspace-bar
+    (workspaces on-select on-add on-close add-label brand status
+                layout-label layout-action settings-label settings-action
+                ref-prefix)
+  "Validate props for `etaf-workspace-bar'."
+  (etaf-check-prop :workspaces workspaces (proper-list-p workspaces)
+                   "a list of workspace keys or item plists"
+                   'etaf-workspace-bar)
+  (dolist (workspace workspaces)
+    (if (listp workspace)
+        (etaf-desktop-shell--items (list workspace) 'etaf-workspace-bar)
+      (etaf-check-prop :workspace workspace
+                       (etaf-desktop-shell--scalar-key-p workspace)
+                       "a scalar key or item plist" 'etaf-workspace-bar)))
+  (etaf-check-prop :on-select on-select
+                   (or (null on-select) (functionp on-select))
+                   "a function or nil" 'etaf-workspace-bar)
+  (etaf-check-prop :on-add on-add (or (null on-add) (functionp on-add))
+                   "a function or nil" 'etaf-workspace-bar)
+  (etaf-check-prop :on-close on-close
+                   (or (null on-close) (functionp on-close))
+                   "a function or nil" 'etaf-workspace-bar)
+  (etaf-check-prop :add-label add-label (stringp add-label)
+                   "a string" 'etaf-workspace-bar)
+  (etaf-check-prop :brand brand (or (null brand) (stringp brand))
+                   "a string or nil" 'etaf-workspace-bar)
+  (etaf-check-prop :status status
+                   (or (null status) (stringp status)
+                       (etaf-ref-p status) (etaf-computed-p status))
+                   "a string, nil, ref or computed" 'etaf-workspace-bar)
+  (etaf-check-prop :layout-label layout-label
+                   (or (null layout-label) (stringp layout-label)
+                       (etaf-ref-p layout-label)
+                       (etaf-computed-p layout-label))
+                   "a string, nil, ref or computed" 'etaf-workspace-bar)
+  (etaf-check-prop :layout-action layout-action
+                   (or (null layout-action) (functionp layout-action))
+                   "a function or nil" 'etaf-workspace-bar)
+  (etaf-check-prop :settings-label settings-label
+                   (or (null settings-label) (stringp settings-label))
+                   "a string or nil" 'etaf-workspace-bar)
+  (etaf-check-prop :settings-action settings-action
+                   (or (null settings-action) (functionp settings-action))
+                   "a function or nil" 'etaf-workspace-bar)
+  (etaf-check-prop :ref-prefix ref-prefix
+                   (or (null ref-prefix) (stringp ref-prefix))
+                   "a string or nil" 'etaf-workspace-bar))
+
 (etaf-define-component etaf-workspace-bar
     (&key workspaces active on-select on-add on-close (add-label "New workspace")
           brand status layout-label layout-action settings-label settings-action
@@ -303,50 +351,9 @@ bars in one ETAF Runtime without their tabs and trailing controls shadowing
 each other.  Colors come from the inherited Theme's `:ui-shell-*' and
 `:ui-accent*' tokens."
   :validate
-  (progn
-    (etaf-check-prop :workspaces workspaces (proper-list-p workspaces)
-                     "a list of workspace keys or item plists"
-                     'etaf-workspace-bar)
-    (dolist (workspace workspaces)
-      (when (listp workspace)
-        (etaf-desktop-shell--items (list workspace) 'etaf-workspace-bar))
-      (when (not (listp workspace))
-        (etaf-check-prop :workspace workspace
-                         (etaf-desktop-shell--scalar-key-p workspace)
-                         "a scalar key or item plist" 'etaf-workspace-bar)))
-    (etaf-check-prop :on-select on-select
-                     (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-workspace-bar)
-    (etaf-check-prop :on-add on-add (or (null on-add) (functionp on-add))
-                     "a function or nil" 'etaf-workspace-bar)
-    (etaf-check-prop :on-close on-close
-                     (or (null on-close) (functionp on-close))
-                     "a function or nil" 'etaf-workspace-bar)
-    (etaf-check-prop :add-label add-label (stringp add-label)
-                     "a string" 'etaf-workspace-bar)
-    (etaf-check-prop :brand brand (or (null brand) (stringp brand))
-                     "a string or nil" 'etaf-workspace-bar)
-    (etaf-check-prop :status status
-                     (or (null status) (stringp status)
-                         (etaf-ref-p status) (etaf-computed-p status))
-                     "a string, nil, ref or computed" 'etaf-workspace-bar)
-    (etaf-check-prop :layout-label layout-label
-                     (or (null layout-label) (stringp layout-label)
-                         (etaf-ref-p layout-label)
-                         (etaf-computed-p layout-label))
-                     "a string, nil, ref or computed" 'etaf-workspace-bar)
-    (etaf-check-prop :layout-action layout-action
-                     (or (null layout-action) (functionp layout-action))
-                     "a function or nil" 'etaf-workspace-bar)
-    (etaf-check-prop :settings-label settings-label
-                     (or (null settings-label) (stringp settings-label))
-                     "a string or nil" 'etaf-workspace-bar)
-    (etaf-check-prop :settings-action settings-action
-                     (or (null settings-action) (functionp settings-action))
-                     "a function or nil" 'etaf-workspace-bar)
-    (etaf-check-prop :ref-prefix ref-prefix
-                     (or (null ref-prefix) (stringp ref-prefix))
-                     "a string or nil" 'etaf-workspace-bar))
+  (etaf-desktop-shell--validate-workspace-bar
+   workspaces on-select on-add on-close add-label brand status
+   layout-label layout-action settings-label settings-action ref-prefix)
   :render
   (let ((items
          (mapcar
@@ -616,6 +623,43 @@ layout policy updates the divider through its retained bindings."
        :height (etaf-desktop-shell--reactive-value (plist-get rect :height))
        (text (expr (etaf-desktop-shell--text-value divider-content)))))
 
+(defun etaf-desktop-shell--validate-splitter
+    (orientation ratio min-ratio max-ratio on-change overlay z-index
+                 divider-content visible overlay-rect)
+  "Validate props for `etaf-splitter'."
+  (etaf-check-prop :orientation orientation (memq orientation '(horizontal vertical))
+                   "horizontal or vertical" 'etaf-splitter)
+  (etaf-check-prop :ratio ratio
+                   (and (numberp (etaf-desktop-shell--reactive-value ratio))
+                        (<= min-ratio (etaf-desktop-shell--reactive-value ratio) max-ratio))
+                   "a ratio within the configured bounds" 'etaf-splitter)
+  (etaf-check-prop :min-ratio min-ratio (and (numberp min-ratio) (> min-ratio 0) (< min-ratio 1))
+                   "a fraction between zero and one" 'etaf-splitter)
+  (etaf-check-prop :max-ratio max-ratio (and (numberp max-ratio) (> max-ratio 0) (< max-ratio 1)
+                                             (<= min-ratio max-ratio))
+                   "a fraction no smaller than min-ratio" 'etaf-splitter)
+  (etaf-check-prop :on-change on-change (or (null on-change) (functionp on-change))
+                   "a function or nil" 'etaf-splitter)
+  (etaf-check-prop :overlay overlay (booleanp overlay)
+                   "a boolean" 'etaf-splitter)
+  (etaf-check-prop :z-index z-index
+                   (or (null z-index) (integerp z-index)
+                       (etaf-desktop-shell--reactive-source-p z-index))
+                   "nil, an integer, a ref or a computed" 'etaf-splitter)
+  (etaf-check-prop :divider-content divider-content
+                   (or (null divider-content) (stringp divider-content)
+                       (etaf-desktop-shell--reactive-source-p divider-content))
+                   "nil, a string, a ref or a computed" 'etaf-splitter)
+  (etaf-check-prop :visible visible
+                   (or (booleanp visible) (etaf-desktop-shell--reactive-source-p visible))
+                   "a boolean, a ref or a computed" 'etaf-splitter)
+  (etaf-check-prop :overlay-rect overlay-rect
+                   (or (null overlay-rect)
+                       (and overlay
+                            (etaf-desktop-shell--splitter-overlay-rect-p overlay-rect)))
+                   "nil or an overlay (:left (px N) :top (lh N) :width (px N) :height (lh N)) rectangle"
+                   'etaf-splitter))
+
 (etaf-define-component etaf-splitter
     (&key (orientation 'horizontal) (ratio 0.5) (min-ratio 0.1)
           (max-ratio 0.9) on-change use class overlay z-index divider-content
@@ -639,39 +683,9 @@ policy can move, hide or show a divider without re-rendering it.  VISIBLE
 defaults to t and applies to allocated overlays.  The Component never stores
 a ratio or window/layout policy."
   :validate
-  (progn
-    (etaf-check-prop :orientation orientation (memq orientation '(horizontal vertical))
-                     "horizontal or vertical" 'etaf-splitter)
-    (etaf-check-prop :ratio ratio
-                     (and (numberp (etaf-desktop-shell--reactive-value ratio))
-                          (<= min-ratio (etaf-desktop-shell--reactive-value ratio) max-ratio))
-                     "a ratio within the configured bounds" 'etaf-splitter)
-    (etaf-check-prop :min-ratio min-ratio (and (numberp min-ratio) (> min-ratio 0) (< min-ratio 1))
-                     "a fraction between zero and one" 'etaf-splitter)
-    (etaf-check-prop :max-ratio max-ratio (and (numberp max-ratio) (> max-ratio 0) (< max-ratio 1)
-                                               (<= min-ratio max-ratio))
-                     "a fraction no smaller than min-ratio" 'etaf-splitter)
-    (etaf-check-prop :on-change on-change (or (null on-change) (functionp on-change))
-                     "a function or nil" 'etaf-splitter)
-    (etaf-check-prop :overlay overlay (booleanp overlay)
-                     "a boolean" 'etaf-splitter)
-    (etaf-check-prop :z-index z-index
-                     (or (null z-index) (integerp z-index)
-                         (etaf-desktop-shell--reactive-source-p z-index))
-                     "nil, an integer, a ref or a computed" 'etaf-splitter)
-    (etaf-check-prop :divider-content divider-content
-                     (or (null divider-content) (stringp divider-content)
-                         (etaf-desktop-shell--reactive-source-p divider-content))
-                     "nil, a string, a ref or a computed" 'etaf-splitter)
-    (etaf-check-prop :visible visible
-                     (or (booleanp visible) (etaf-desktop-shell--reactive-source-p visible))
-                     "a boolean, a ref or a computed" 'etaf-splitter)
-    (etaf-check-prop :overlay-rect overlay-rect
-                     (or (null overlay-rect)
-                         (and overlay
-                              (etaf-desktop-shell--splitter-overlay-rect-p overlay-rect)))
-                     "nil or an overlay (:left (px N) :top (lh N) :width (px N) :height (lh N)) rectangle"
-                     'etaf-splitter))
+  (etaf-desktop-shell--validate-splitter
+   orientation ratio min-ratio max-ratio on-change overlay z-index
+   divider-content visible overlay-rect)
   :render
   (if (and overlay overlay-rect)
       ;; The allocated overlay never reads RATIO: its rectangle and content

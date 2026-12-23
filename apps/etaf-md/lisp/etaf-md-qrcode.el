@@ -14,14 +14,10 @@
 (require 'etaf-ui)
 (require 'etaf-doc)
 (require 'etaf-md-node)
-(require 'etaf-md-env)
+(require 'etaf-md-session)
 (require 'etaf-md-cache)
-
-(declare-function etaf-md--typeset-changed "etaf-md-typeset" (session))
-(declare-function etaf-md--refresh-block-assets "etaf-md-model" (session))
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--media-picture "etaf-md-views" (url env max-columns max-rows))
-(declare-function etaf-md--component-view-env "etaf-md-components" (env))
+(require 'etaf-md-media)
+(require 'etaf-md-env)
 
 (defconst etaf-md-qrcode--cache-directory
   (expand-file-name "qrcode/" etaf-md-cache--root-directory)
@@ -75,11 +71,15 @@
          (nreverse texts)
          (lambda ()
            (cond
-            ((fboundp 'etaf-md--typeset-changed)
-             (etaf-md--typeset-changed session))
-            ((fboundp 'etaf-md--refresh-block-assets)
-             (etaf-md--refresh-block-assets session))))
+            (etaf-md--typeset-changed-fn
+             (funcall etaf-md--typeset-changed-fn session))
+            (etaf-md--refresh-assets-fn
+             (funcall etaf-md--refresh-assets-fn session))))
          etaf-md-qrcode--cache-directory)))))
+
+(etaf-md--register-asset-attacher
+ 'qrcode (lambda (block _env _session) (etaf-md-qrcode-attach block)))
+(etaf-md--register-asset-requester 'qrcode 'etaf-md-qrcode-request)
 
 (provide 'etaf-md-qrcode)
 ;;; etaf-md-qrcode.el ends here

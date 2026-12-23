@@ -570,9 +570,6 @@
 (require 'etaf-shell)
 (require 'etaf-telega-account)
 (require 'etaf-telega-backend)
-(require 'etaf-telega-backend-ext)
-(require 'etaf-telega-actions)
-(require 'etaf-telega-rich)
 (require 'etaf-telega-app)
 
 (defun etaf-telega--find-server ()

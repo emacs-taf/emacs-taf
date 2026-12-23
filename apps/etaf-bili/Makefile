@@ -11,9 +11,12 @@ LOAD_PATH = -L . -L lisp -L tests \
             -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui \
             -L $(PROVIDER_ROOT)/etaf-db -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss
 
-SOURCES = lisp/etaf-bili-theme.el lisp/etaf-bili-service.el lisp/etaf-bili-store.el \
-          lisp/etaf-bili-model.el lisp/etaf-bili-account.el \
-          lisp/etaf-bili-views.el lisp/etaf-bili-watch.el lisp/etaf-bili-app.el
+SOURCES = lisp/etaf-bili-theme.el lisp/etaf-bili-parse.el lisp/etaf-bili-danmaku.el \
+          lisp/etaf-bili-service.el lisp/etaf-bili-store.el lisp/etaf-bili-model.el \
+          lisp/etaf-bili-account.el lisp/etaf-bili-views.el \
+          lisp/etaf-bili-watch-side.el lisp/etaf-bili-watch.el \
+          lisp/etaf-bili-gallery.el lisp/etaf-bili-pip.el \
+          lisp/etaf-bili-playback.el lisp/etaf-bili-app.el
 SOURCES += etaf-bili.el
 
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test

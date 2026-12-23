@@ -174,6 +174,11 @@
 (require 'etaf-balatro-theme)
 (require 'etaf-balatro-engine)
 (require 'etaf-balatro-model)
+(require 'etaf-balatro-actions)
+(require 'etaf-balatro-views-common)
+(require 'etaf-balatro-views-play)
+(require 'etaf-balatro-views-shop)
+(require 'etaf-balatro-views-modals)
 (require 'etaf-balatro-views)
 (require 'etaf-balatro-app)
 

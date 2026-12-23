@@ -15,11 +15,7 @@
 (require 'etaf-doc)
 (require 'etaf-org-cache)
 (require 'etaf-org-node)
-(require 'etaf-org-env)
-
-(declare-function etaf-org--read "etaf-org-model" (session key))
-(declare-function etaf-org--refresh-block-assets "etaf-org-model" (session))
-(declare-function etaf-org--walk-document-blocks "etaf-org-model" (document fn))
+(require 'etaf-org-state)
 
 (defconst etaf-org-qrcode--cache-directory
   (expand-file-name "qrcode/" etaf-org-cache--root-directory)
@@ -67,15 +63,14 @@
                           (plist-put session :qr-refresh-pending nil)
                           (plist-put session :qr-refresh-timer nil)
                           (when (and (buffer-live-p (plist-get session :buffer))
-                                     (fboundp 'etaf-org--refresh-block-assets))
-                            (etaf-org--refresh-block-assets session))))))
+                                     (functionp etaf-org--refresh-block-assets-fn))
+                            (funcall etaf-org--refresh-block-assets-fn session))))))
       (plist-put session :qr-refresh-timer timer))))
 
 (defun etaf-org-qrcode-request (session)
   "Start asynchronous QR renderings needed by mounted SESSION."
   (when (and (etaf-doc-qrcode-available-p)
-             (buffer-live-p (plist-get session :buffer))
-             (fboundp 'etaf-org--walk-document-blocks))
+             (buffer-live-p (plist-get session :buffer)))
     (let ((texts nil))
       (etaf-org--walk-document-blocks
        (etaf-org--read session :document)

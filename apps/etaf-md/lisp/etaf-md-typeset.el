@@ -13,6 +13,7 @@
 (require 'subr-x)
 (require 'etaf-ui)
 (require 'etaf-doc)
+(require 'etaf-md-session)
 (require 'etaf-md-cache)
 (require 'etaf-md-model)
 (require 'etaf-md-views)
@@ -158,12 +159,6 @@ not cached yet appears on the repaint that follows its completion."
   "Return the cached SVG path for KEY, or nil when it is not drawn yet."
   (let ((vector (etaf-md--typeset-svg-path key)))
     (when (file-exists-p vector) vector)))
-
-(defun etaf-md--typeset-block-kind (block)
-  "Return `mermaid', `math' or nil for AST BLOCK."
-  (pcase (plist-get block :type)
-    ('code-block (and (equal (plist-get block :lang) "mermaid") 'mermaid))
-    ('math (and (plist-get block :display) 'math))))
 
 (defun etaf-md-typeset-attach (block env)
   "Return BLOCK carrying the picture already rendered for it in ENV."
@@ -327,6 +322,15 @@ not cached yet appears on the repaint that follows its completion."
   (when-let* ((path (and (plist-get block :display)
                          (plist-get block :picture))))
     (etaf-md--typeset-figure 'math path env)))
+
+(setq etaf-md--typeset-available-fn 'etaf-md-typeset-available-p
+      etaf-md--typeset-changed-fn 'etaf-md--typeset-changed
+      etaf-md--render-code-block-fn 'etaf-md--render-code-block
+      etaf-md--render-math-fn 'etaf-md--render-math)
+(etaf-md--register-asset-attacher
+ 'typeset (lambda (block env _session)
+            (if env (etaf-md-typeset-attach block env) block)))
+(etaf-md--register-asset-requester 'typeset 'etaf-md-typeset-request)
 
 (provide 'etaf-md-typeset)
 ;;; etaf-md-typeset.el ends here

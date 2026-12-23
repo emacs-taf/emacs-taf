@@ -6,10 +6,16 @@ EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/etaf-ui
 LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf-db
-SOURCES = lisp/etaf-agenda-i18n.el lisp/etaf-agenda-theme.el lisp/etaf-agenda-layout.el lisp/etaf-agenda-date.el
-SOURCES += lisp/etaf-agenda-parse.el lisp/etaf-agenda-store.el lisp/etaf-agenda-query.el
-SOURCES += lisp/etaf-agenda-model.el lisp/etaf-agenda-keys.el lisp/etaf-agenda-views-atoms.el
-SOURCES += lisp/etaf-agenda-views-pages.el lisp/etaf-agenda-views.el lisp/etaf-agenda-app.el
+SOURCES = lisp/etaf-agenda-i18n-locales.el lisp/etaf-agenda-i18n.el lisp/etaf-agenda-theme.el lisp/etaf-agenda-layout.el
+SOURCES += lisp/etaf-agenda-date.el lisp/etaf-agenda-parse.el lisp/etaf-agenda-store.el
+SOURCES += lisp/etaf-agenda-query.el lisp/etaf-agenda-query-views.el
+SOURCES += lisp/etaf-agenda-model.el lisp/etaf-agenda-model-nav.el lisp/etaf-agenda-model-ops.el
+SOURCES += lisp/etaf-agenda-model-capture.el lisp/etaf-agenda-model-draft.el
+SOURCES += lisp/etaf-agenda-keys.el lisp/etaf-agenda-views-atoms.el lisp/etaf-agenda-views-capture.el
+SOURCES += lisp/etaf-agenda-views-today.el lisp/etaf-agenda-views-cal-cells.el lisp/etaf-agenda-views-calendar.el
+SOURCES += lisp/etaf-agenda-views-list.el lisp/etaf-agenda-views-habits.el
+SOURCES += lisp/etaf-agenda-views-chrome.el lisp/etaf-agenda-views-inspector.el lisp/etaf-agenda-views.el
+SOURCES += lisp/etaf-agenda-prompts.el lisp/etaf-agenda-commands.el lisp/etaf-agenda-app.el
 SOURCES += etaf-agenda.el
 
 .PHONY: compile load check clean structure-check setup-hooks acceptance api-check test

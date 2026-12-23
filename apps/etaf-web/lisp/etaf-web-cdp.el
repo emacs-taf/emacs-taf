@@ -78,13 +78,13 @@
     (let* ((exe (and (stringp etaf-web-node-program)
                      (executable-find etaf-web-node-program)))
            (ok (when exe
-                 (condition-case nil
+                 (condition-case _err
                      (with-temp-buffer
                        (when (eql 0 (call-process exe nil t nil "-v"))
                          (let ((ver (string-trim (buffer-string))))
                            (and (string-match "\\`v\\([0-9]+\\)" ver)
                                 (>= (string-to-number (match-string 1 ver)) 22)))))
-                   (error nil)))))
+                   (file-error nil)))))
       (setq etaf-web-cdp--node-ok-cache (and ok t)))))
 
 (defun etaf-web-cdp-available-p ()
@@ -112,35 +112,39 @@
     (maphash (lambda (_k cb) (push cb callbacks)) etaf-web-cdp--pending)
     (clrhash etaf-web-cdp--pending)
     (dolist (cb callbacks)
-      (ignore-errors (funcall cb nil reason)))))
+      (condition-case err
+          (funcall cb nil reason)
+        (error
+         (message "etaf-web-cdp: pending callback error: %s"
+                  (error-message-string err)))))))
 
 (defun etaf-web-cdp--dispatch-line (line)
   "Parse one NDJSON LINE from the bridge and dispatch to pending/event handlers."
   (let ((trimmed (string-trim line)))
     (unless (string-empty-p trimmed)
-      (condition-case nil
-          (let* ((msg (json-parse-string trimmed
-                                         :object-type 'plist
-                                         :array-type 'list
-                                         :null-object nil
-                                         :false-object nil))
-                 (id (plist-get msg :id))
-                 (event (plist-get msg :event)))
-            (cond
-             ((integerp id)
-              (when-let* ((cb (gethash id etaf-web-cdp--pending)))
-                (remhash id etaf-web-cdp--pending)
-                (if (plist-get msg :ok)
-                    (funcall cb (plist-get msg :result) nil)
-                  (funcall cb nil (or (plist-get msg :error) "CDP bridge error")))))
-             ((equal event "snapshot")
-              (when-let* ((tab (plist-get msg :tab))
-                          (handler (gethash tab etaf-web-cdp--tab-handlers)))
-                (funcall handler msg)))
-             ((equal event "bridge_closed")
-              (etaf-web-cdp--fail-all-pending
-               (or (plist-get msg :reason) "Chromium bridge closed")))))
-        (error nil)))))
+      (when-let* ((msg (condition-case _err
+                           (json-parse-string trimmed
+                                              :object-type 'plist
+                                              :array-type 'list
+                                              :null-object nil
+                                              :false-object nil)
+                         (json-parse-error nil))))
+        (let ((id (plist-get msg :id))
+              (event (plist-get msg :event)))
+          (cond
+           ((integerp id)
+            (when-let* ((cb (gethash id etaf-web-cdp--pending)))
+              (remhash id etaf-web-cdp--pending)
+              (if (plist-get msg :ok)
+                  (funcall cb (plist-get msg :result) nil)
+                (funcall cb nil (or (plist-get msg :error) "CDP bridge error")))))
+           ((equal event "snapshot")
+            (when-let* ((tab (plist-get msg :tab))
+                        (handler (gethash tab etaf-web-cdp--tab-handlers)))
+              (funcall handler msg)))
+           ((equal event "bridge_closed")
+            (etaf-web-cdp--fail-all-pending
+             (or (plist-get msg :reason) "Chromium bridge closed")))))))))
 
 (defun etaf-web-cdp--filter (_proc chunk)
   "Process filter assembling NDJSON lines from CHUNK."
@@ -277,14 +281,16 @@ When INCLUDE-HTML is non-nil, requests the post-hydration DOM HTML alongside IR.
           (deadline (+ (float-time) 1.5)))
       (setq etaf-web-cdp--proc nil
             etaf-web-cdp--line-buf "")
-      (ignore-errors
-        (process-send-string proc "{\"id\":0,\"op\":\"shutdown\"}\n"))
+      (when (process-live-p proc)
+        (condition-case _err
+            (process-send-string proc "{\"id\":0,\"op\":\"shutdown\"}\n")
+          (file-error nil)))
       (while (and (process-live-p proc) (< (float-time) deadline))
         (accept-process-output proc 0.05))
       (when (process-live-p proc)
-        (ignore-errors (delete-process proc)))))
+        (delete-process proc))))
   (when (buffer-live-p etaf-web-cdp--stderr-buf)
-    (ignore-errors (kill-buffer etaf-web-cdp--stderr-buf))
+    (kill-buffer etaf-web-cdp--stderr-buf)
     (setq etaf-web-cdp--stderr-buf nil)))
 
 (add-hook 'kill-emacs-hook #'etaf-web-cdp-shutdown)

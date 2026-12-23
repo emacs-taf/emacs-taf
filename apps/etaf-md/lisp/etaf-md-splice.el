@@ -15,20 +15,10 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-doc)
+(require 'etaf-md-session)
 (require 'etaf-md-cache)
 (require 'etaf-md-parse)
-
-(declare-function etaf-md--block-state-prune "etaf-md-env" (session slot))
-(declare-function etaf-md--env "etaf-md-model" (session))
-(declare-function etaf-md--read "etaf-md-model" (session key))
-(declare-function etaf-md--page-widths "etaf-md-views" (session width))
-(declare-function etaf-md--figure-block-p "etaf-md-views" (block))
-(declare-function etaf-md--block-view "etaf-md-views" (session slot ref cell block trailing widths))
-(declare-function etaf-md-typeset-attach "etaf-md-typeset" (block env))
-(declare-function etaf-md-typeset-available-p "etaf-md-typeset" ())
-(declare-function etaf-md--typeset-block-kind "etaf-md-typeset" (block))
-(declare-function etaf-md-qrcode-attach "etaf-md-qrcode" (block))
-(declare-function etaf-md-assets-attach "etaf-md-assets" (block session))
+(require 'etaf-md-views)
 
 (defconst etaf-md--block-ref-prefix "etaf-md-block-"
   "Prefix of the symbol naming a block's box for point-to-block lookup.")
@@ -53,77 +43,6 @@
         (end (plist-get block :end)))
     (and (integerp begin) (integerp end) (<= 0 begin end (length text))
          (substring text begin end))))
-
-(defun etaf-md--table-skeleton (block)
-  "Return BLOCK's table as the pipe-and-dashes source that defines it."
-  (let* ((columns (max 1 (length (or (plist-get block :aligns)
-                                     (plist-get block :header)))))
-         (cells (number-sequence 1 columns))
-         (bar (concat "|" (mapconcat (lambda (_) "     |") cells "")))
-         (rule (concat "|" (mapconcat (lambda (_) "-----|") cells ""))))
-    (concat bar "\n" rule "\n" bar)))
-
-(defun etaf-md--block-marker (block)
-  "Return the source skeleton BLOCK paints when its render has no content."
-  (pcase (plist-get block :type)
-    ('heading (concat (make-string (max 1 (or (plist-get block :level) 1)) ?#) " "))
-    ('list-item (if-let* ((start (plist-get block :start)))
-                    (format "%s. " start)
-                  "- "))
-    ('blockquote "> ")
-    ('code-block (let ((info (or (plist-get block :info)
-                                 (plist-get block :lang) "")))
-                   (if (string-empty-p info) "```" (concat "```" info))))
-    ('table (etaf-md--table-skeleton block))
-    (_ nil)))
-
-(defun etaf-md--blank-p (value)
-  "Return non-nil when VALUE holds no text."
-  (string-empty-p (string-trim (or value ""))))
-
-(defun etaf-md--block-content (block text)
-  "Return BLOCK's own text in TEXT without its marker and line break."
-  (when-let* ((begin (plist-get block :begin))
-              (end (plist-get block :end))
-              ((integerp begin))
-              ((integerp end))
-              ((<= 0 begin end (length text))))
-    (let* ((slice (substring text begin end))
-           (marker (etaf-md--block-marker block)))
-      (when (and marker (string-prefix-p marker slice))
-        (setq slice (substring slice (length marker))))
-      (string-trim slice))))
-
-(defun etaf-md--inline-text (node)
-  "Return the text NODE paints across any block/inline shape."
-  (cond ((stringp node) node)
-        ((null node) "")
-        ((and (consp node) (keywordp (car node)))
-         (or (plist-get node :text)
-             (and (eq (plist-get node :type) 'image)
-                  (or (plist-get node :alt) (plist-get node :url) ""))
-             (mapconcat #'etaf-md--inline-text (plist-get node :children) "")))
-        ((listp node)
-         (mapconcat #'etaf-md--inline-text node ""))
-        (t "")))
-
-(defun etaf-md--table-blank-p (block)
-  "Return non-nil when BLOCK's table holds no cell text."
-  (cl-every (lambda (row)
-              (cl-every (lambda (cell)
-                          (etaf-md--blank-p (etaf-md--inline-text cell)))
-                        (if (listp row) row nil)))
-            (remq nil (cons (plist-get block :header) (plist-get block :rows)))))
-
-(defun etaf-md--block-empty-p (block &optional text)
-  "Return non-nil when BLOCK paints no content, so the page shows its marker."
-  (and (etaf-md--block-marker block)
-       (pcase (plist-get block :type)
-         ('table (etaf-md--table-blank-p block))
-         ((or 'heading 'list-item 'blockquote 'code-block)
-          (etaf-md--blank-p (etaf-md--inline-text block)))
-         (_ (when text
-              (etaf-md--blank-p (etaf-md--block-content block text)))))))
 
 (defun etaf-md--rendered-block (node)
   "Return NODE without source offsets/spans recursively for equality checks.
@@ -200,12 +119,8 @@ them so O(Δ) reconciliation never repaints untouched siblings."
 
 (defun etaf-md--attach-block-assets (block env &optional session)
   "Attach cached diagram, QR, image and workspace assets onto BLOCK."
-  (when (and env (fboundp 'etaf-md-typeset-attach))
-    (setq block (etaf-md-typeset-attach block env)))
-  (when (fboundp 'etaf-md-qrcode-attach)
-    (setq block (etaf-md-qrcode-attach block)))
-  (when (and session (fboundp 'etaf-md-assets-attach))
-    (setq block (etaf-md-assets-attach block session)))
+  (dolist (entry etaf-md--asset-attach-fns)
+    (setq block (funcall (cdr entry) block env session)))
   (when (fboundp 'etaf-md-cache-warm-block)
     (etaf-md-cache-warm-block block)
     (let* ((urls (etaf-md-cache--extract-block-urls block))
@@ -288,9 +203,8 @@ shifted unchanged blocks stay zero-repaint and adjust `:source-span' in O(1)."
   "Carry forward previous rendered picture on REUSE during live edits of BLK."
   (if (and reuse
            (bound-and-true-p etaf-md-typeset)
-           (fboundp 'etaf-md-typeset-available-p)
-           (etaf-md-typeset-available-p)
-           (fboundp 'etaf-md--typeset-block-kind)
+           etaf-md--typeset-available-fn
+           (funcall etaf-md--typeset-available-fn)
            (not (plist-get blk :picture)))
       (let* ((old-blk (plist-get reuse :block))
              (old-pic (plist-get old-blk :picture))
@@ -425,7 +339,7 @@ shifted unchanged blocks stay zero-repaint and adjust `:source-span' in O(1)."
   (let* ((blocks (plist-get document :children))
          (old-entries (plist-get session :entries))
          (widths (etaf-md--page-widths session (etaf-md--read session :width)))
-         (env (etaf-md--env session))
+         (env (when etaf-md--env-fn (funcall etaf-md--env-fn session)))
          (front (etaf-md--front-matter-end text))
          (first-begin (if blocks
                           (or (plist-get (car blocks) :begin) (length text))

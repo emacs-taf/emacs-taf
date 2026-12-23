@@ -6,10 +6,9 @@
 ;;
 ;; Opens the application through `etaf-app-open' with `:mode-line t' so the
 ;; user's original Emacs mode-line is preserved.  Declares all interactive
-;; commands bound by the shell View, smart `RET' activation (preferring the
-;; focused Host before falling back to the selected card), floating PiP
-;; playback, external `mpv' handoff, Org timestamp links, and `etaf-youtube-doctor'
-;; for `etaf-install-doctor'.
+;; commands bound by the shell View, smart `RET' activation, floating PiP
+;; command entry, external `mpv' handoff, Org timestamp links, and
+;; `etaf-youtube-doctor' for `etaf-install-doctor'.
 
 ;;; Code:
 
@@ -20,7 +19,10 @@
 (require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-youtube-service)
+(require 'etaf-youtube-state)
+(require 'etaf-youtube-player)
 (require 'etaf-youtube-model)
+(require 'etaf-youtube-pip)
 (require 'etaf-youtube-views)
 
 (defcustom etaf-youtube-buffer-name "*YouTube*"
@@ -68,17 +70,7 @@
 
 (defun etaf-youtube-return-to-watch-command ()
   "Return to the active watch video, if one is loaded."
-  (let* ((model (etaf-youtube--current-model))
-         (video (etaf-youtube--read model :video))
-         (media (etaf-youtube--read model :media))
-         (id (or (plist-get video :id) (plist-get media :id))))
-    (if id
-        (progn
-          (when (etaf-youtube--read model :audio-only)
-            (etaf-youtube--toggle-audio-only model))
-          (etaf-youtube--write model :route (list :view 'watch :args (list :id id)))
-          (etaf-youtube--start-player-timer model))
-      (etaf-youtube--note model "当前还没有正在观看的视频" 'info))))
+  (etaf-youtube--return-to-watch (etaf-youtube--current-model)))
 
 (defun etaf-youtube-open-author-channel-command ()
   "Open the current video author's channel page."
@@ -135,12 +127,12 @@
 (defun etaf-youtube-step-forward-command ()
   "Step one frame forward when the player is mounted."
   (let ((model (etaf-youtube--current-model)))
-    (ignore-errors (etaf-video-step (etaf-youtube--active-handle model)))))
+    (etaf-youtube--video-call (etaf-youtube--active-handle model) #'etaf-video-step)))
 
 (defun etaf-youtube-step-back-command ()
   "Step one frame backward when the player is mounted."
   (let ((model (etaf-youtube--current-model)))
-    (ignore-errors (etaf-video-step-back (etaf-youtube--active-handle model)))))
+    (etaf-youtube--video-call (etaf-youtube--active-handle model) #'etaf-video-step-back)))
 
 (defun etaf-youtube-speed-up-command ()
   "Increase playback speed by one preset step."
@@ -153,12 +145,14 @@
 (defun etaf-youtube-volume-up-command ()
   "Raise the volume by five."
   (let ((model (etaf-youtube--current-model)))
-    (etaf-youtube-set-volume model (+ (or (plist-get (etaf-youtube-state model) :volume) 100) 5))))
+    (etaf-youtube-set-volume
+     model (+ (or (plist-get (etaf-youtube-state model) :volume) 100) 5))))
 
 (defun etaf-youtube-volume-down-command ()
   "Lower the volume by five."
   (let ((model (etaf-youtube--current-model)))
-    (etaf-youtube-set-volume model (- (or (plist-get (etaf-youtube-state model) :volume) 100) 5))))
+    (etaf-youtube-set-volume
+     model (- (or (plist-get (etaf-youtube-state model) :volume) 100) 5))))
 
 (defun etaf-youtube-mute-command ()
   "Toggle mute on the current session."
@@ -201,7 +195,8 @@
   (let* ((model (etaf-youtube--current-model))
          (chapters (etaf-youtube--read model :chapters))
          (pos (or (plist-get model :live-position) 0))
-         (next (seq-find (lambda (ch) (> (or (plist-get ch :start) 0) (+ pos 1))) chapters)))
+         (next (seq-find (lambda (ch) (> (or (plist-get ch :start) 0) (+ pos 1)))
+                         chapters)))
     (if next
         (progn
           (etaf-youtube-seek model (float (plist-get next :start)))
@@ -213,7 +208,8 @@
   (let* ((model (etaf-youtube--current-model))
          (chapters (reverse (etaf-youtube--read model :chapters)))
          (pos (or (plist-get model :live-position) 0))
-         (prev (seq-find (lambda (ch) (< (or (plist-get ch :start) 0) (- pos 3))) chapters)))
+         (prev (seq-find (lambda (ch) (< (or (plist-get ch :start) 0) (- pos 3)))
+                         chapters)))
     (if prev
         (progn
           (etaf-youtube-seek model (float (plist-get prev :start)))
@@ -238,15 +234,7 @@
 
 (defun etaf-youtube-escape-command ()
   "Dismiss topmost Watch overlay or exit fullscreen first, otherwise go back."
-  (let ((model (etaf-youtube--current-model)))
-    (cond
-     ((etaf-youtube--read model :quality-menu)
-      (etaf-youtube--write model :quality-menu nil))
-     ((etaf-youtube--read model :watch-drawer)
-      (etaf-youtube--write model :watch-drawer nil))
-     ((etaf-youtube--read model :fullscreen)
-      (etaf-youtube-exit-fullscreen model))
-     (t (etaf-youtube-back model)))))
+  (etaf-youtube--escape (etaf-youtube--current-model)))
 
 (defun etaf-youtube-theme-command ()
   "Switch the appearance."
@@ -267,54 +255,12 @@
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-youtube-open-external ()
-  "Launch external `mpv' at the exact current second with audio, headers and proxy."
-  (let* ((model (etaf-youtube--current-model))
-         (src (etaf-youtube-media-src model))
-         (mpv (executable-find "mpv")))
-    (cond
-     ((null mpv)
-      (etaf-youtube--note model "未找到外部 mpv 命令，请先安装 mpv" 'danger))
-     ((null src)
-      (etaf-youtube--note model "视频流尚未解析完成" 'info))
-     (t
-      (let* ((url (plist-get src :url))
-             (audio (plist-get src :audio-url))
-             (proxy (plist-get src :proxy))
-             (ua (cdr (assoc "User-Agent" (plist-get src :headers))))
-             (pos (float (max 0 (or (plist-get model :live-position) 0))))
-             (args (append
-                    (list mpv "--no-terminal" "--ytdl=no"
-                          (format "--start=%.2f" pos)
-                          "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
-                    (when audio (list (format "--audio-file=%s" audio)))
-                    (when proxy (list (format "--http-proxy=%s" proxy)))
-                    (when ua (list (format "--user-agent=%s" ua)))
-                    (list url))))
-        (etaf-youtube-exit-fullscreen model)
-        (when (etaf-youtube--read model :playing)
-          (etaf-youtube-toggle-playback model))
-        (make-process :name "etaf-youtube-external-mpv"
-                      :command args
-                      :connection-type 'pipe
-                      :noquery t)
-        (etaf-youtube--note model
-                            (format "已在外部 mpv 打开（从 %s 续播）"
-                                    (etaf-youtube--clock pos))
-                            'info))))))
+  "Launch external `mpv' at the current second with audio, headers and proxy."
+  (etaf-youtube--open-external (etaf-youtube--current-model)))
 
 (defun etaf-youtube-open-in-browser ()
   "Open the current YouTube video in the default system web browser."
-  (let* ((model (etaf-youtube--current-model))
-         (video (etaf-youtube--read model :video))
-         (id (or (plist-get video :id)
-                 (plist-get (plist-get (etaf-youtube--read model :route) :args) :id)))
-         (pos (round (or (plist-get model :live-position) 0))))
-    (if (not id)
-        (etaf-youtube--note model "当前页面没有可打开的视频链接" 'info)
-      (browse-url (if (> pos 5)
-                      (format "https://www.youtube.com/watch?v=%s&t=%ds" id pos)
-                    (format "https://www.youtube.com/watch?v=%s" id)))
-      (etaf-youtube--note model "已在默认浏览器中打开视频" 'info))))
+  (etaf-youtube--open-in-browser (etaf-youtube--current-model)))
 
 (defun etaf-youtube--open-video-link (id &optional seconds)
   "Open YouTube video ID at optional SECONDS inside `*YouTube*'."
@@ -325,126 +271,11 @@
 
 (defun etaf-youtube-copy-org-link ()
   "Copy a clickable Org timestamp link for the current video to the kill ring."
-  (let* ((model (etaf-youtube--current-model))
-         (video (etaf-youtube--read model :video))
-         (id (or (plist-get video :id)
-                 (plist-get (plist-get (etaf-youtube--read model :route) :args) :id)))
-         (title (replace-regexp-in-string
-                 "[][]" "" (or (plist-get video :title) id "YouTube")))
-         (sec (round (or (plist-get model :live-position) 0)))
-         (link (format "[[elisp:(etaf-youtube--open-video-link %S %d)][%s (%s)]]"
-                       id sec title (etaf-youtube--clock sec))))
-    (if (not id)
-        (etaf-youtube--note model "请先打开一个视频" 'info)
-      (kill-new link)
-      (etaf-youtube--note model (format "已复制 Org 链接：%s" (etaf-youtube--clock sec)) 'success))))
-
-(defun etaf-youtube--pip-theme-colors (model)
-  "Return `etaf-pip' theme color plist derived from MODEL's active palette."
-  (let ((mode (or (etaf-youtube--read model :theme-mode) etaf-youtube-theme)))
-    (list :bg (etaf-youtube-color :bg mode)
-          :panel (etaf-youtube-color :panel2 mode)
-          :chip (etaf-youtube-color :panel3 mode)
-          :hover (etaf-youtube-color :hover mode)
-          :ink (etaf-youtube-color :ink mode)
-          :muted (etaf-youtube-color :muted mode)
-          :accent (etaf-youtube-color :accent mode)
-          :accent-soft (etaf-youtube-color :accent-soft mode)
-          :border-inactive (if (eq mode 'light) "#CBD3E0" "#2D364A"))))
-
-(defun etaf-youtube--pip-on-close (model)
-  "Save final PiP progress and clear MODEL's active PiP state."
-  (when-let* ((st (ignore-errors (etaf-video-state (plist-get model :pip-handle))))
-              (pos (plist-get st :position)))
-    (when (and (numberp pos) (> pos 0.0))
-      (etaf-youtube--set model :live-position (float pos))
-      (ignore-errors (etaf-youtube--record-resume model t pos))))
-  (etaf-youtube--write model :pip-active nil))
-
-(defun etaf-youtube--pip-close (model &optional restore-focus)
-  "Close YouTube's floating Picture-in-Picture window cleanly."
-  (if (etaf-pip-active-p etaf-youtube--pip-id)
-      (etaf-pip-close etaf-youtube--pip-id restore-focus)
-    (when (etaf-youtube--read model :pip-active)
-      (etaf-youtube--pip-on-close model))))
-
-(defun etaf-youtube--pip-return (model)
-  "Close YouTube PiP and seamlessly resume playback inside `*YouTube*' Watch."
-  (let* ((fr (etaf-pip-frame etaf-youtube--pip-id))
-         (parent (and fr (frame-live-p fr) (frame-parent fr)))
-         (st (ignore-errors (etaf-video-state (plist-get model :pip-handle))))
-         (pos (float (or (and st (plist-get st :position))
-                         (plist-get model :live-position)
-                         0.0)))
-         (buf (plist-get model :buffer)))
-    (etaf-youtube--pip-close model t)
-    (when-let* ((media (etaf-youtube--read model :media)))
-      (etaf-youtube--set model :live-position pos)
-      (etaf-youtube--set model :loading-reason 'first-frame)
-      (etaf-batch
-        (etaf-youtube--write model :has-frame nil)
-        (etaf-youtube--write model :buffering t)
-        (etaf-youtube--write model :media
-                             (plist-put (copy-sequence media) :start-offset pos))
-        (etaf-youtube--write model :pip-active nil))
-      (let* ((video (etaf-youtube--read model :video))
-             (vid (or (plist-get video :id) (plist-get media :id))))
-        (when (and vid (not (eq (plist-get (etaf-youtube--read model :route) :view) 'watch)))
-          (etaf-youtube--write model :route (list :view 'watch :args (list :id vid)))))
-      (etaf-youtube--start-player-timer model))
-    (when (and parent (frame-live-p parent))
-      (ignore-errors (select-frame-set-input-focus parent)))
-    (when (and buf (buffer-live-p buf))
-      (switch-to-buffer buf))))
+  (etaf-youtube--copy-org-link (etaf-youtube--current-model)))
 
 (defun etaf-youtube-toggle-pip-command ()
   "Toggle an adaptive floating Picture-in-Picture window for the current video."
-  (let ((model (etaf-youtube--current-model)))
-    (if (etaf-pip-active-p etaf-youtube--pip-id)
-        (progn
-          (etaf-youtube--pip-close model t)
-          (etaf-youtube--note model "已关闭画中画窗口" 'info))
-      (cond
-       ((not (plist-get (etaf-display-capabilities) :child-frame))
-        (etaf-youtube--note model "终端模式不支持悬浮画中画窗口" 'info))
-       ((not (or (etaf-youtube-media-src model) (etaf-youtube--read model :video)))
-        (etaf-youtube--note model "请先打开一个视频再开启画中画" 'info))
-       (t
-        (let* ((pos (float (or (plist-get model :live-position)
-                               (etaf-youtube--read model :position) 0.0)))
-               (media (etaf-youtube--read model :media))
-               (buf (plist-get model :buffer)))
-          (etaf-youtube-exit-fullscreen model)
-          (etaf-youtube--bg-audio-stop model)
-          (etaf-youtube--set model :loading-reason 'first-frame)
-          (etaf-batch
-            (etaf-youtube--write model :audio-only nil)
-            (etaf-youtube--write model :has-frame nil)
-            (etaf-youtube--write model :buffering t)
-            (etaf-youtube--write model :pip-cc (and (etaf-youtube--read model :captions-on) t))
-            (when media
-              (etaf-youtube--write model :media
-                                   (plist-put (copy-sequence media) :start-offset pos)))
-            (etaf-youtube--write model :pip-active t))
-          ;; Flush main buffer first so Watch's libmpv releases audio & GPU cleanly.
-          (when-let* ((rt (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf))))
-            (ignore-errors (etaf-runtime-flush rt)))
-          (etaf-pip-open
-           etaf-youtube--pip-id
-           (etaf-view (etaf-youtube--pip-view :model model))
-           :title (lambda ()
-                    (or (plist-get (etaf-youtube--read model :video) :title)
-                        (plist-get (etaf-youtube--read model :media) :title)
-                        "YouTube 画中画"))
-           :size (or (plist-get model :pip-size) 'medium)
-           :corner (or (plist-get model :pip-corner) 'bottom-right)
-           :theme (lambda () (etaf-youtube--pip-theme-colors model))
-           :on-return (lambda () (etaf-youtube--pip-return model))
-           :on-close (lambda () (etaf-youtube--pip-on-close model))
-           :on-size-change (lambda (sz) (etaf-youtube--set model :pip-size sz))
-           :on-corner-change (lambda (cr) (etaf-youtube--set model :pip-corner cr)))
-          (etaf-youtube--start-player-timer model)
-          (etaf-youtube--note model "画中画已开启（拖标题栏移动 · 拖边框自由缩放 · ↩ 主）" 'info)))))))
+  (etaf-youtube--toggle-pip (etaf-youtube--current-model)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Region focus helpers
@@ -460,7 +291,8 @@
       (user-error "The YouTube session is not mounted"))
     (condition-case nil
         (etaf-pane-focus region-id runtime)
-      (error (user-error "当前页面没有%s" label)))))
+      ((etaf-event-error etaf-runtime-error)
+       (user-error "当前页面没有%s" label)))))
 
 (defun etaf-youtube-focus-sidebar-command ()
   "Move focus to the navigation sidebar."

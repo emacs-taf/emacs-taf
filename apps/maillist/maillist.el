@@ -435,6 +435,8 @@
 
 (require 'maillist-app)
 (require 'maillist-mail)
+(require 'maillist-rows)
+(require 'maillist-threads)
 (require 'maillist-model)
 (require 'maillist-nntp)
 (require 'maillist-service)

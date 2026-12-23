@@ -16,35 +16,11 @@
 (require 'etaf-ui)
 (require 'etaf-doc)
 (require 'etaf-md-node)
+(require 'etaf-md-session)
+(require 'etaf-md-media)
+(require 'etaf-md-nav)
 (require 'etaf-md-env)
-
-(declare-function etaf-md--child-view "etaf-md-nodes" (env child))
-(declare-function etaf-md--media-picture "etaf-md-views" (url env width height &optional alt))
-(declare-function etaf-md--media-picture-size "etaf-md-views" (url env width height))
-(declare-function etaf-md--media-kind "etaf-md-views" (path &optional declared-kind))
-(declare-function etaf-md-qrcode-view "etaf-md-qrcode" (env))
-(declare-function etaf-md-qrcode-cached-p "etaf-md-qrcode" (env))
-(declare-function etaf-md-qrcode-available-p "etaf-md-qrcode" ())
-(declare-function etaf-md--open-file "etaf-md-model" (path))
-(declare-function etaf-md--open-media "etaf-md-model" (session kind path))
-(declare-function etaf-md--open-lightbox "etaf-md-model" (session path &optional caption kind loop-p start-position))
-
-(defun etaf-md--component-view-env (env)
-  "Return the plist view helpers read, built from paint ENV."
-  (let ((session (etaf-md-env-session env)))
-    (list :session session
-          :theme (etaf-md-env-theme env)
-          :palette (etaf-md-env-palette env)
-          :width (etaf-md-env-width env)
-          :dir (plist-get session :dir)
-          :open-url (lambda (url) (etaf-md-follow-link env url))
-          :open-media (when session
-                        (lambda (kind path) (etaf-md--open-media session kind path)))
-          :open-lightbox (when session
-                           (lambda (path &optional caption kind loop-p start-position)
-                             (etaf-md--open-lightbox
-                              session path caption kind loop-p start-position)))
-          :open-file #'etaf-md--open-file)))
+(require 'etaf-md-qrcode)
 
 (defun etaf-md--component-ink (env key)
   "Return the theme ink for KEY on ENV's page."

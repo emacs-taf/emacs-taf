@@ -163,10 +163,12 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 | `etaf-media/lisp/etaf-media-card.el` | 统一行内媒体卡片（`etaf-media-card`），覆盖静图、GIF/WebP、行内视频与音频 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-artwork.el`、`etaf-media-audio.el`、`etaf-media-animation.el`、`etaf-media-video.el`、`etaf-media-viewer-theme.el`、`etaf-media-viewer.el`、`etaf-media-browser.el`、`etaf-media-card-parts.el` |
 | `etaf-media/lisp/etaf-media-workbench.el` | 可复用 4 Hz Retained-HUD 视频观看控制器（`etaf-media-watch-*`）、播控动作、全屏/画中画编排与标准键位 | ETAF、`etaf-media-video.el`、`etaf-media-pip.el`、`etaf-media-fullscreen.el`、`etaf-media-viewer-theme.el` |
 | `etaf-media/lisp/etaf-media-workbench-views.el` | 响应式观看播控栏（`etaf-media-watch-hud`）、全屏影院顶栏（`etaf-media-watch-topbar`）与视频舞台（`etaf-media-watch-stage`） | ETAF、ETAF UI、`etaf-media-video.el`、`etaf-media-viewer-theme.el`、`etaf-media-workbench.el` |
-| `etaf-posframe/lisp/etaf-posframe-pool.el` | 共享图形子 frame 复用池（经 `etaf-portal-register-host` 注册 `pip-frame` Portal 宿主）、主题派生与选项 | ETAF、ETAF UI、Posframe |
-| `etaf-posframe/lisp/etaf-posframe-panel.el` | 面板渲染、边框、悬停/焦点追踪与生命周期 | `etaf-posframe-pool.el` |
-| `etaf-posframe/lisp/etaf-posframe-layout.el` | 实时缩放、锚点与偏移落位、堆叠与拖拽 | `etaf-posframe-pool.el`、`etaf-posframe-panel.el` |
-| `etaf-posframe/lisp/etaf-posframe-app.el` | 按键转发、焦点循环与浮动应用注册表 | `etaf-posframe-layout.el` |
+| `etaf-posframe/lisp/etaf-posframe-options.el` | 配置选项、默认值与几何辅助函数 | ETAF、ETAF UI、Posframe |
+| `etaf-posframe/lisp/etaf-posframe-pool.el` | 共享图形子 frame 复用池（经 `etaf-portal-register-host` 注册 `pip-frame` Portal 宿主）与主题派生 | `etaf-posframe-options.el` |
+| `etaf-posframe/lisp/etaf-posframe-chrome.el` | 面板外框、边框绘制与焦点/悬停样式 | `etaf-posframe-pool.el` |
+| `etaf-posframe/lisp/etaf-posframe-layout.el` | 实时缩放、锚点与偏移落位、堆叠与拖拽 | `etaf-posframe-chrome.el` |
+| `etaf-posframe/lisp/etaf-posframe-panel.el` | 面板生命周期、挂载与刷新协调 | `etaf-posframe-layout.el` |
+| `etaf-posframe/lisp/etaf-posframe-app.el` | 按键转发、焦点循环与浮动应用注册表 | `etaf-posframe-panel.el` |
 | `etaf-posframe/lisp/etaf-posframe-modal.el` | 经 `etaf-portal-register-host` 注册到 `child-frame` 的居中模态子 frame 宿主 | `etaf-posframe-app.el` |
 
 ## EKP 的模块
