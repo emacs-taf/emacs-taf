@@ -1341,7 +1341,11 @@ page background, and nil when it leaves the Emacs theme's background."
                                           'blank)))
                                (plist-get document :children))
           :footnotes (mapcar (lambda (footnote) (plist-get footnote :label))
-                             (plist-get document :footnotes)))))
+                             (plist-get document :footnotes))
+          :video-active (not (null (etaf-md--read session :video-active)))
+          :lightbox (when-let* ((lb (etaf-md--read session :lightbox)))
+                      (list :index (plist-get lb :index)
+                            :count (length (plist-get lb :items)))))))
 
 (defconst etaf-md--reparse-neighbours 1
   "Unchanged blocks parsed again on each side of an edit.

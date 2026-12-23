@@ -46,5 +46,5 @@ Interactive runtime inspector and developer tools for any mounted [ETAF](https:/
 ## Validation
 
 ```sh
-make -C core/packages/etaf-devtools check
+make -C incubating/etaf-devtools check
 ```

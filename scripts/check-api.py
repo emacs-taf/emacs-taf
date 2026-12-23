@@ -473,6 +473,76 @@ def required(entry):
     return REQUIREMENT.findall(header[1]) if header else None
 
 
+def _runtime_provider_refs(source):
+    """Return (hard_symbols, soft_symbols) referenced at runtime by SOURCE.
+
+    Skips quoted data literals (`'foo`, `'(a b)`) so package catalogs or symbol
+    tables do not trigger false Package-Requires omissions, while keeping
+    unquoted calls, variable reads, `#'fn`, and hard `(require 'feat)`.
+    """
+    hard = set()
+    soft = set()
+
+    def walk(node):
+        if isinstance(node, elisp_sexp.Atom):
+            if elisp_sexp.is_symbol(node):
+                hard.add(node.value)
+            return
+        if not isinstance(node, elisp_sexp.SexpList) or not node.items:
+            return
+        if node.kind == 'quote':
+            q = elisp_sexp.atom_name(node.items[0])
+            if q == "#'" and len(node.items) == 2:
+                if elisp_sexp.is_symbol(node.items[1]):
+                    hard.add(node.items[1].value)
+                else:
+                    walk(node.items[1])
+            return
+        head = elisp_sexp.atom_name(node.items[0])
+        if head in ('quote', 'declare-function', 'defvar'):
+            if head == 'declare-function' and len(node.items) >= 2 and elisp_sexp.is_symbol(node.items[1]):
+                soft.add(node.items[1].value)
+            elif head == 'defvar' and len(node.items) == 2 and elisp_sexp.is_symbol(node.items[1]):
+                soft.add(node.items[1].value)
+            elif head == 'defvar':
+                for sub in node.items[2:]:
+                    walk(sub)
+            return
+        if head == 'function' and len(node.items) == 2:
+            if elisp_sexp.is_symbol(node.items[1]):
+                hard.add(node.items[1].value)
+            else:
+                walk(node.items[1])
+            return
+        if head == 'require' and len(node.items) >= 2:
+            feat = elisp_sexp.quoted_symbol(node.items[1])
+            if feat:
+                noerror = len(node.items) >= 4 and not elisp_sexp.is_symbol(node.items[3], 'nil')
+                if noerror:
+                    soft.add(feat)
+                else:
+                    hard.add(feat)
+            return
+        if head in ('fboundp', 'boundp', 'bound-and-true-p', 'featurep'):
+            if len(node.items) >= 2:
+                sym = (node.items[1].value if head == 'bound-and-true-p' and elisp_sexp.is_symbol(node.items[1])
+                       else elisp_sexp.quoted_symbol(node.items[1]))
+                if sym:
+                    soft.add(sym)
+            return
+        if head == 'with-eval-after-load' and len(node.items) >= 2:
+            feat = elisp_sexp.quoted_symbol(node.items[1])
+            if feat:
+                soft.add(feat)
+            return
+        for sub in node.items:
+            walk(sub)
+
+    for form in elisp_sexp.parse(source):
+        walk(form)
+    return hard - soft, soft
+
+
 def check(packages, selected=None, known_providers=()):
     packages = dict(packages)
     selected = set(selected) if selected is not None else None
@@ -537,15 +607,26 @@ def check(packages, selected=None, known_providers=()):
         known = ({owner for owner in owner_of.values() if '/examples/' not in owner}
                  | set(known_providers))
         runtime, anywhere = set(), set()
+        soft_providers = set()
         for file in pkg['files'] + files:
+            text = file.read_text()
             consumed = set()
-            for symbol in set(tokens(file.read_text())):
+            for symbol in set(tokens(text)):
                 provider = owner_of.get(symbol)
                 if provider and provider != name and '/examples/' not in provider:
                     consumed.add(provider)
             anywhere.update(consumed)
             if file in pkg['files']:
-                runtime.update(consumed)
+                hard_syms, soft_syms = _runtime_provider_refs(text)
+                for sym in soft_syms:
+                    provider = owner_of.get(sym)
+                    if provider and provider != name and '/examples/' not in provider:
+                        soft_providers.add(provider)
+                for sym in hard_syms:
+                    provider = owner_of.get(sym)
+                    if provider and provider != name and '/examples/' not in provider:
+                        runtime.add(provider)
+        runtime -= soft_providers
         if declared is not None:
             declared = set(declared) - {'emacs'}
             for missing in sorted(runtime - declared):
@@ -577,18 +658,19 @@ def main():
             for name, entry in registry.items():
                 if not workspace_layout.package_path(workspace, name).is_dir():
                     clone_provider(entry['url'], workspace / name)
-        # Discover packages across core/packages/, apps/, games/ (or legacy
-        # packages/, or direct children when a caller passes packages/ itself).
+        # Discover ALL packages across core/packages/, incubating/, apps/, games/
+        # (no longer restricted to the legacy subset in api-workspace.json).
         discovered = workspace_layout.package_dirs(workspace)
         if not discovered:
             discovered = {
                 p.name: p for p in sorted(workspace.iterdir())
                 if p.is_dir() and not p.name.startswith('.')
             }
-        # A workspace checkout holds only the packages it registered;
-        # a name in the registry with no directory there is not a defect.
-        packages = {name: package(discovered[name]) for name in registry
-                    if name in discovered}
+        packages = {
+            name: package(pkg_dir)
+            for name, pkg_dir in sorted(discovered.items())
+            if (pkg_dir / (pkg_dir.name + '.el')).is_file()
+        }
         selected = None
     else:
         own = package(root)

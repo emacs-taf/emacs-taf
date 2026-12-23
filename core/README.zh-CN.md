@@ -3,7 +3,7 @@
 [English](README.md) · [在线文档](https://etaf.top/zh-cn/) · [Monorepo 主仓](https://github.com/emacs-taf/emacs-taf) · [官方包源](https://etaf.top/packages/)
 
 <!-- BEGIN:GENERATED:core-overview-zh -->
-> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 17 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册（另含 1 个孵化包）。
+> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 17 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
 >
 > 提交代码与 Pull Request 请统一前往 **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**。
 <!-- END:GENERATED:core-overview-zh -->
@@ -64,12 +64,6 @@
 | 包名 | 说明 |
 | --- | --- |
 | [`etaf-manual`](packages/etaf-manual) | 中英双语 ETAF 参考手册（`M-x etaf-manual-open`）与 `https://etaf.top` 官网源码 |
-
-### 孵化包
-
-| 包名 | 说明 |
-| --- | --- |
-| [`etaf-devtools`](packages/etaf-devtools) | ETAF buffer 实时检查器、盒模型浮层与目标拾取工具（孵化中） |
 <!-- END:GENERATED:core-packages-zh -->
 
 ## 参与贡献

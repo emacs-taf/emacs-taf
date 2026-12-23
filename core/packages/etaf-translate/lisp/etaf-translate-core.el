@@ -34,7 +34,7 @@
   :type '(choice (const :tag "Auto" auto) string)
   :group 'etaf-translate)
 
-(defcustom etaf-translate-default-mode 'bilingual-stacked
+(defcustom etaf-translate-default-layout 'bilingual-stacked
   "Default presentation mode when enabling page translation.
 One of `bilingual-stacked' or `replace'."
   :type '(choice (const :tag "Bilingual stacked" bilingual-stacked)

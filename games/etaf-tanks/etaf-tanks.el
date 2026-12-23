@@ -50,7 +50,7 @@
 ;; derives it from the system key repeat on macOS and otherwise uses
 ;; standard; sensitive stops sooner; smooth bridges slower repeats.
 ;;
-;; Variable: etaf-tanks-drive-mode
+;; Variable: etaf-tanks-drive-style
 ;; hold (default) drives while an arrow is held; latch keeps driving after
 ;; one press, follows later arrows and stops only with X or Shift+arrow.
 ;;
@@ -129,7 +129,7 @@
 (defcustom etaf-tanks-sensitivity 'auto
   "How long one arrow key event keeps the tank driving."
   :type '(choice (const auto) (const sensitive) (const standard) (const smooth)) :group 'etaf-tanks)
-(defcustom etaf-tanks-drive-mode 'hold
+(defcustom etaf-tanks-drive-style 'hold
   "Whether the tank drives while an arrow is held or keeps driving after a press."
   :type '(choice (const hold) (const latch)) :group 'etaf-tanks)
 (defcustom etaf-tanks-frame-rate 'auto

@@ -52,7 +52,7 @@
 ;; Variable: etaf-translate-source-lang
 ;; Default source language code, or `auto' for automatic detection.
 ;;
-;; Variable: etaf-translate-default-mode
+;; Variable: etaf-translate-default-layout
 ;; Default presentation mode: `bilingual-stacked' or `replace'.
 ;;
 ;; Variable: etaf-translate-default-style

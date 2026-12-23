@@ -1,6 +1,6 @@
 # Workspace development instructions
 
-Four-layer colocated Git + `jj` monorepo (`core/packages/`, `libs/`, `apps/`, `games/`; registered in `workspace.json`). Automated gates (`make structure-check`, `make -C <layer>/<pkg> check`) enforce directory layout, public API Commentary boundaries, interactive command exports, lexical-binding cookies, Emacs 29 portability, keyboard a11y (`:tab-index`), and Elisp AST rules.
+Four-layer colocated Git + `jjosh` monorepo (`core/packages/`, `incubating/`, `apps/`, `games/`; registered in `workspace.json`). Automated gates (`make structure-check`, `make -C <layer>/<pkg> check`) enforce directory layout, public API Commentary boundaries, interactive command exports, lexical-binding cookies, Emacs 29 portability, keyboard a11y (`:tab-index`), and Elisp AST rules.
 
 ## Workflow and commands
 
@@ -9,7 +9,7 @@ Four-layer colocated Git + `jj` monorepo (`core/packages/`, `libs/`, `apps/`, `g
 - Validate edited packages with `make -C <layer>/<pkg> check` and `make structure-check` (plus `make check-affected JOBS=4` when editing shared providers like `ebox`, `etaf`, `etaf-ui`, `etaf-doc`).
 - Consumers and tests require only root `<pkg>.el` public APIs—never internal `lisp/` libraries or private `--` helpers. Write public-behavior-only ERT tests.
 - Fix warnings, lint errors, and test failures at the source; never silence them with `ignore-errors`, wider `condition-case`, or weakened checks.
-- Keep `docs/` and `<pkg>.el` Commentaries present-tense and aligned with implemented behavior (no process narration or stage codenames).
+- Keep package `docs/` and `<pkg>.el` Commentaries present-tense and aligned with implemented behavior (no process narration or stage codenames).
 
 ## Real GUI verification
 

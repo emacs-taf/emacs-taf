@@ -189,19 +189,20 @@
          (save-window-excursion
            (switch-to-buffer buffer)
            (etaf-runtime-refit runtime 960 28)
-           (etaf-island-mode 1)
-           (should (memq 'etaf-island--on-protocol-notify etaf-notify-functions))
-           ;; Active activity with `:meter' drives demand tick.
-           (etaf-activity-publish
-            'meter-test
-            (list :app 'etaf-ncm :kind 'media :state 'active
-                  :title "频谱实测"
-                  :meter (lambda (n)
-                           (cl-incf samples)
-                           (make-list n 0.7))))
-           (etaf-island-test--wait (lambda () (>= samples 2)))
-           (etaf-island-mode -1)
-           (should-not (memq 'etaf-island--on-protocol-notify etaf-notify-functions))
+           (let ((hooks-before (length etaf-notify-functions)))
+             (etaf-island-mode 1)
+             (should (> (length etaf-notify-functions) hooks-before))
+             ;; Active activity with `:meter' drives demand tick.
+             (etaf-activity-publish
+              'meter-test
+              (list :app 'etaf-ncm :kind 'media :state 'active
+                    :title "频谱实测"
+                    :meter (lambda (n)
+                             (cl-incf samples)
+                             (make-list n 0.7))))
+             (etaf-island-test--wait (lambda () (>= samples 2)))
+             (etaf-island-mode -1)
+             (should (= (length etaf-notify-functions) hooks-before)))
            (etaf-app-close buffer)
            (should-not (buffer-live-p buffer)))
        (when (buffer-live-p buffer)

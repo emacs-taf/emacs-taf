@@ -721,7 +721,7 @@
                 (rt2 (etaf-view (column (box :width 'stretch (text "Second fresh page.")))))
               (let ((st (etaf-translate-status rt2)))
                 (should (eq (plist-get st :style) 'muted))
-                (should (eq (plist-get st :mode) etaf-translate-default-mode)))))
+                (should (eq (plist-get st :mode) etaf-translate-default-layout)))))
           (etaf-translate-forget-site "docs.example.org")
           (etaf-translate-remove-glossary-term "RetainedTree" t)
           (should-not (assoc "RetainedTree" etaf-translate-glossary)))

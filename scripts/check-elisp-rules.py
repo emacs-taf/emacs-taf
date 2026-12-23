@@ -28,6 +28,17 @@ Replaces unstructured prose rules with executable checks over Emacs Lisp source:
      cookies must match genuinely interactive definitions (shrink-only ratchet).
  16. docstring-width-80: runtime defun/defmacro docstrings stay <= 80 columns
      so `byte-compile-error-on-warn` passes cleanly (shrink-only ratchet).
+ 17. defcustom-no-mode-suffix: non-mode `defcustom` must never end in `-mode`.
+ 18. no-personal-path-leak: runtime source never embeds `~/.pi/`, `PI_CODING_AGENT_DIR`,
+     `pi-skill`, or private hostnames (`vhkd.top`).
+ 19. no-silent-error-swallowing: shrink-only ratchet per file for `ignore-errors`,
+     `with-demoted-errors`, and `(condition-case nil ... (error nil))` (0 on new files).
+ 20. size-and-nesting-ratchet: shrink-only ratchet per `lisp/*.el` file for code LOC
+     (<= 800), max single def/component LOC (<= 100), and max S-exp depth (<= 16).
+ 21. view-purity-ratchet: `*-views.el` avoids process/file/timer/sqlite/create-image
+     side effects (0 on new files; shrink-only ratchet on legacy files).
+ 22. intra-pkg-module-dag-ratchet: `lisp/*.el` avoids mutual require/declare-function
+     cycles (0 on new packages; shrink-only ratchet on legacy packages).
 """
 from __future__ import annotations
 
@@ -90,6 +101,144 @@ AUTOLOAD_COOKIE_RE = re.compile(
     re.M,
 )
 DEFUN_LIKE_FORMS = frozenset({"defun", "cl-defun", "defmacro", "cl-defmacro", "defsubst"})
+SIZE_CHECK_FORMS = DEFUN_LIKE_FORMS | frozenset({"etaf-define-component", "etaf-ui--define-component"})
+VIEW_IMPURE_CALLS = frozenset({
+    "make-process", "call-process", "start-process", "start-file-process",
+    "insert-file-contents", "insert-file-contents-literally", "write-region",
+    "run-at-time", "run-with-timer", "sqlite-open", "create-image",
+})
+PERSONAL_LEAK_RE = re.compile(r"(?:~/\.pi/|PI_CODING_AGENT_DIR|\bpi-skill\b|vhkd\.top)")
+DEFAULT_MAX_FILE_LOC = 800
+DEFAULT_MAX_DEF_LOC = 100
+DEFAULT_MAX_NESTING = 16
+RATCHET_RELPATH = pathlib.Path("scripts/baselines/quality-ratchet.json")
+
+
+def _load_ratchet(root: pathlib.Path) -> dict:
+    p = root / RATCHET_RELPATH
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _code_lines_count(text: str) -> int:
+    count = 0
+    for line in text.splitlines():
+        s = line.strip()
+        if s and not s.startswith(";"):
+            count += 1
+    return count
+
+
+def _max_sexp_depth(node, depth: int = 1) -> int:
+    if not isinstance(node, SexpList):
+        return depth
+    best = depth
+    for child in node.items:
+        if isinstance(child, SexpList):
+            d = _max_sexp_depth(child, depth + 1)
+            if d > best:
+                best = d
+    return best
+
+
+def _node_end_line(node) -> int:
+    if isinstance(node, Atom):
+        return node.line + (node.value.count("\n") if node.kind == "str" else 0)
+    if isinstance(node, SexpList):
+        best = node.line
+        for child in node.items:
+            end = _node_end_line(child)
+            if end > best:
+                best = end
+        return best
+    return 0
+
+
+def _collect_file_quality_metrics(rel: str, text: str, forms: list) -> dict:
+    """Measure error-swallowers, size, max def LOC, nesting depth, and view impurities."""
+    swallowers = 0
+    view_impure = 0
+    is_views_file = rel.endswith("-views.el") or "/views/" in rel
+
+    def scan(node):
+        nonlocal swallowers, view_impure
+        if not isinstance(node, SexpList) or not node.items:
+            return
+        head = atom_name(node.items[0])
+        if head in ("ignore-errors", "with-demoted-errors"):
+            swallowers += 1
+        elif head == "condition-case" and len(node.items) >= 4:
+            var_name = atom_name(node.items[1])
+            for handler in node.items[3:]:
+                if (isinstance(handler, SexpList) and len(handler.items) >= 2
+                        and atom_name(handler.items[0]) in ("error", "t")
+                        and var_name == "nil"
+                        and len(handler.items) == 2 and atom_name(handler.items[1]) == "nil"):
+                    swallowers += 1
+        if is_views_file and head in VIEW_IMPURE_CALLS:
+            view_impure += 1
+        for child in node.items[1:]:
+            scan(child)
+
+    max_def_loc = 0
+    max_depth = 0
+    lines = text.splitlines()
+    for form in forms:
+        scan(form)
+        d = _max_sexp_depth(form)
+        if d > max_depth:
+            max_depth = d
+        if isinstance(form, SexpList) and len(form.items) >= 3 and atom_name(form.items[0]) in SIZE_CHECK_FORMS:
+            start = form.line
+            end = _node_end_line(form)
+            span_lines = lines[max(0, start - 1):min(len(lines), end)]
+            code_span = sum(1 for ln in span_lines if ln.strip() and not ln.strip().startswith(";"))
+            if code_span > max_def_loc:
+                max_def_loc = code_span
+
+    return {
+        "file_loc": _code_lines_count(text),
+        "max_def_loc": max_def_loc,
+        "max_depth": max_depth,
+        "swallowers": swallowers,
+        "view_impure": view_impure,
+    }
+
+
+def _collect_pkg_cycles(root: pathlib.Path) -> dict[str, int]:
+    """Return {pkg_relpath: mutual_cycle_count} across lisp/*.el."""
+    import workspace_layout
+    req_re = re.compile(r"\(require\s+'([^\s()]+)")
+    decl_re = re.compile(r'\(declare-function\s+[^\s()]+\s+"([^"\\]+)"')
+    out: dict[str, int] = {}
+    for _name, pkg_dir in sorted(workspace_layout.package_dirs(root).items()):
+        lisp_dir = pkg_dir / "lisp"
+        if not lisp_dir.is_dir():
+            continue
+        files = {f.stem: f for f in lisp_dir.glob("*.el")}
+        edges = {k: set() for k in files}
+        for stem, f in files.items():
+            t = f.read_text(encoding="utf-8", errors="replace")
+            for m in req_re.finditer(t):
+                if m.group(1) in files and m.group(1) != stem:
+                    edges[stem].add(m.group(1))
+            for m in decl_re.finditer(t):
+                target = pathlib.Path(m.group(1)).stem
+                if target in files and target != stem:
+                    edges[stem].add(target)
+        cycles = 0
+        for a in sorted(files):
+            for b in sorted(edges[a]):
+                if a < b and a in edges.get(b, set()):
+                    cycles += 1
+        if cycles:
+            out[pkg_dir.relative_to(root).as_posix()] = cycles
+    return out
 
 
 def _has_inline_opt_out(lines: list[str], line_no: int, marker: str) -> bool:
@@ -373,6 +522,22 @@ def check_runtime_ast(
                                 f"docstring line for `{atom_name(form.items[1])}` is {len(dline)} chars (> 80); wrap for `byte-compile-error-on-warn`")
                             break
 
+    # Rule 17: non-mode `defcustom` must never end in `-mode`.
+    for form in forms:
+        if (isinstance(form, SexpList) and len(form.items) >= 3
+                and atom_name(form.items[0]) == "defcustom"):
+            cname = atom_name(form.items[1])
+            if cname and cname.endswith("-mode"):
+                add(form.line, "defcustom-no-mode-suffix",
+                    f"`defcustom` `{cname}` ends in `-mode` (reserved for major/minor modes); rename to `-style`/`-layout`")
+
+    # Rule 18: no author-personal paths or private domain leaks in runtime source.
+    for idx, line in enumerate(lines, 1):
+        m = PERSONAL_LEAK_RE.search(line)
+        if m:
+            add(idx, "no-personal-path-leak",
+                f"runtime source contains personal/private path token `{m.group(0)}`")
+
     for form in forms:
         walk(form, in_view=False)
 
@@ -416,9 +581,14 @@ def check_autoload_interactive(root: pathlib.Path, entry: pathlib.Path) -> list[
     return out
 
 
-def check_workspace(root: pathlib.Path, paths: list[str] | None = None) -> tuple[list[tuple[str, int, str]], int]:
+def check_workspace(root: pathlib.Path, paths: list[str] | None = None, *,
+                    write_ratchet: bool = False) -> tuple[list[tuple[str, int, str]], int]:
     root = root.resolve()
     incubating, non_etaf_apps = _load_workspace_meta(root)
+    ratchet = _load_ratchet(root)
+    ratchet_files = ratchet.get("files") if isinstance(ratchet.get("files"), dict) else {}
+    ratchet_cycles = ratchet.get("pkg_cycles") if isinstance(ratchet.get("pkg_cycles"), dict) else {}
+    measured_files: dict[str, dict] = {}
     violations: list[tuple[str, int, str]] = []
 
     if paths:
@@ -445,7 +615,7 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None) -> tuple
         parts = pathlib.PurePosixPath(rel).parts
         is_runtime = (
             (len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages" and (len(parts) == 4 or parts[3] == "lisp"))
-            or (len(parts) >= 3 and parts[0] in ("libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
+            or (len(parts) >= 3 and parts[0] in ("incubating", "libs", "apps", "games") and (len(parts) == 3 or parts[2] == "lisp"))
         )
         if is_runtime:
             is_app_or_game = parts[0] in ("apps", "games")
@@ -462,10 +632,97 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None) -> tuple
             )
             is_pkg_entry = (
                 (len(parts) == 4 and parts[0] == "core" and parts[1] == "packages")
-                or (len(parts) == 3 and parts[0] in ("libs", "apps", "games"))
+                or (len(parts) == 3 and parts[0] in ("incubating", "libs", "apps", "games"))
             )
             if is_pkg_entry:
                 violations.extend(check_autoload_interactive(root, p))
+
+            # Rules 19-21: shrink-only ratchets when workspace has a baseline file.
+            if ratchet or write_ratchet:
+                forms = parse(tokenize(text))
+                m = _collect_file_quality_metrics(rel, text, forms)
+                is_lisp_mod = not is_pkg_entry
+                if write_ratchet:
+                    entry_rec = {}
+                    if m["swallowers"] > 0:
+                        entry_rec["swallowers"] = m["swallowers"]
+                    if is_lisp_mod and m["file_loc"] > DEFAULT_MAX_FILE_LOC:
+                        entry_rec["file_loc"] = m["file_loc"]
+                    if m["max_def_loc"] > DEFAULT_MAX_DEF_LOC:
+                        entry_rec["max_def_loc"] = m["max_def_loc"]
+                    if m["max_depth"] > DEFAULT_MAX_NESTING:
+                        entry_rec["max_depth"] = m["max_depth"]
+                    if m["view_impure"] > 0:
+                        entry_rec["view_impure"] = m["view_impure"]
+                    if entry_rec:
+                        measured_files[rel] = entry_rec
+                else:
+                    lim = ratchet_files.get(rel) or {}
+                    max_swallow = lim.get("swallowers", 0)
+                    if m["swallowers"] > max_swallow:
+                        violations.append((
+                            rel, 1,
+                            f"[no-silent-error-swallowing] {m['swallowers']} ignore-errors/silent catch exceeds ratchet ceiling {max_swallow}",
+                        ))
+                    max_floc = lim.get("file_loc", DEFAULT_MAX_FILE_LOC)
+                    if is_lisp_mod and m["file_loc"] > max_floc:
+                        violations.append((
+                            rel, 1,
+                            f"[size-and-nesting-ratchet] file code LOC {m['file_loc']} exceeds ceiling {max_floc}; split module instead of growing it",
+                        ))
+                    max_dloc = lim.get("max_def_loc", DEFAULT_MAX_DEF_LOC)
+                    if m["max_def_loc"] > max_dloc:
+                        violations.append((
+                            rel, 1,
+                            f"[size-and-nesting-ratchet] max def/component LOC {m['max_def_loc']} exceeds ceiling {max_dloc}; decompose helper functions",
+                        ))
+                    max_dep = lim.get("max_depth", DEFAULT_MAX_NESTING)
+                    if m["max_depth"] > max_dep:
+                        violations.append((
+                            rel, 1,
+                            f"[size-and-nesting-ratchet] max S-exp nesting depth {m['max_depth']} exceeds ceiling {max_dep}",
+                        ))
+                    max_vi = lim.get("view_impure", 0)
+                    if m["view_impure"] > max_vi:
+                        violations.append((
+                            rel, 1,
+                            f"[view-purity-ratchet] {m['view_impure']} impure side-effect call(s) in view file exceeds ceiling {max_vi}",
+                        ))
+
+    # Rule 22: intra-package module cycle ratchet (only on full workspace scan).
+    if not paths and (ratchet or write_ratchet):
+        cycles = _collect_pkg_cycles(root)
+        if write_ratchet:
+            out_path = root / RATCHET_RELPATH
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "defaults": {
+                            "file_loc": DEFAULT_MAX_FILE_LOC,
+                            "max_def_loc": DEFAULT_MAX_DEF_LOC,
+                            "max_depth": DEFAULT_MAX_NESTING,
+                            "swallowers": 0,
+                            "view_impure": 0,
+                            "pkg_cycles": 0,
+                        },
+                        "files": dict(sorted(measured_files.items())),
+                        "pkg_cycles": dict(sorted(cycles.items())),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                ) + "\n",
+                encoding="utf-8",
+            )
+        else:
+            for pkg_rel, count in sorted(cycles.items()):
+                lim = ratchet_cycles.get(pkg_rel, 0)
+                if count > lim:
+                    violations.append((
+                        pkg_rel, 1,
+                        f"[intra-pkg-module-dag-ratchet] {count} mutual lisp/ module cycle(s) exceeds ceiling {lim}",
+                    ))
 
     return violations, len(files)
 
@@ -473,9 +730,13 @@ def check_workspace(root: pathlib.Path, paths: list[str] | None = None) -> tuple
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", default=".", help="Workspace root directory.")
+    parser.add_argument("--write-ratchet", action="store_true",
+                        help="Record or shrink scripts/baselines/quality-ratchet.json from current metrics.")
     parser.add_argument("paths", nargs="*", help="Optional files or directories to check.")
     args = parser.parse_args(argv)
-    violations, count = check_workspace(pathlib.Path(args.workspace), args.paths or None)
+    violations, count = check_workspace(
+        pathlib.Path(args.workspace), args.paths or None, write_ratchet=args.write_ratchet
+    )
     if violations:
         for rel, line, msg in violations:
             print(f"{rel}:{line}: {msg}", file=sys.stderr)

@@ -54,6 +54,19 @@ class ProjectReposTests(unittest.TestCase):
         self.assertNotIn("SECRET123", str(ctx.exception))
         self.assertIn("***", str(ctx.exception))
 
+    def test_split_prefix_rejects_incubating_package_under_prefix(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            r = Path(td)
+            (r / "workspace.json").write_text(json.dumps({
+                "schema": 3,
+                "projections": {"etaf": {"prefix": "core", "repo": "emacs-taf/etaf"}},
+                "packages": {"etaf-x": {"path": "core/packages/etaf-x", "status": "incubating"}},
+            }), encoding="utf-8")
+            with self.assertRaises(RuntimeError) as ctx:
+                MOD.split_prefix(r, "core")
+            self.assertIn("incubating package 'etaf-x'", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

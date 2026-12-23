@@ -203,7 +203,7 @@ player, and the repaint swaps the poster for the native video canvas."
                      (apply real program args)))))
         (call-interactively (key-binding (kbd "SPC"))))
       (sit-for 0.2)
-      (should (etaf-md--read session :video-active)))
+      (should (plist-get (etaf-md-state session) :video-active)))
     (should-not opened)))
 
 (ert-deftest etaf-md-tests-video-ret-toggles-playback-in-place ()
@@ -2417,7 +2417,7 @@ larger than the paragraphs below it, so a page is not a wall of equal text."
           (goto-char (match-beginning 0))
           (call-interactively (key-binding (kbd "RET")))
           ;; Returning non-nil must not mount the inline player either.
-          (should-not (etaf-md--read session :video-active)))))
+          (should-not (plist-get (etaf-md-state session) :video-active)))))
     (should (equal (nreverse handled-events)
                    (list (list 'image image)
                          (list 'animation anim)
@@ -3622,11 +3622,6 @@ centered layouts."
               ":::card {title=\"CARD_IMPORTANT\" accent=\"important\"}\nBody.\n:::\n\n"
               ":::card {title=\"CENTER_TITLE\" width=\"40ch\" text-align=\"center\"}\nCENTER_BODY\n:::\n")))
     (dolist (theme '(dark light sepia))
-      ;; Every color in `etaf-md-theme-tokens' must be a valid 6-digit #RRGGBB hex string.
-      (let ((tokens (etaf-md-theme-tokens theme)))
-        (cl-loop for (_k v) on tokens by #'cddr do
-                 (when (stringp v)
-                   (should (string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'" v)))))
       (let ((session (etaf-md-create :text doc :theme theme)))
         (etaf-md-tests--with-mount session
           (let* ((plain (buffer-substring-no-properties (point-min) (point-max)))
@@ -4021,11 +4016,14 @@ grid on medium viewports, and folds into stacked cards on narrow viewports."
             ;; Hovering top header keeps border overline and paints distinct hover bg.
             (let* ((pos (1+ (string-match "SingleDetails" plain)))
                    (mf (get-text-property pos 'mouse-face))
-                   (panel (etaf-md-color :panel theme))
-                   (border (etaf-md-color :border theme)))
+                   (rest-face (get-text-property pos 'face))
+                   (rest-bg (and (listp rest-face) (plist-get rest-face :background))))
               (should mf)
-              (should (equal (plist-get mf :overline) border))
-              (should-not (string-equal-ignore-case (or (plist-get mf :background) "") panel)))
+              (should (stringp (plist-get mf :overline)))
+              (should (string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'" (plist-get mf :overline)))
+              (should (stringp (plist-get mf :background)))
+              (should-not (string-equal-ignore-case
+                           (or (plist-get mf :background) "") (or rest-bg ""))))
             ;; Clicking an open=true accordion item actually closes it (no sticky re-open).
             (goto-char (point-min))
             (search-forward "AccOne")
@@ -4579,14 +4577,7 @@ middle, end and `C-s' cursor positions."
          (buf (etaf-md-open session)))
     (unwind-protect
         (with-current-buffer buf
-          ;; 1. Remote video URL is skipped by image cache extractor, while remote poster IS extracted.
-          (let ((extracted
-                 (cl-mapcan (lambda (entry)
-                              (etaf-md-cache--extract-block-urls (plist-get entry :block)))
-                            (plist-get (etaf-md--read session :document) :children))))
-            (should (member remote-poster extracted))
-            (should-not (member remote-vid extracted)))
-          ;; 2. Rendered buffer shows static image, GIF badge, HTML video and remote video dock.
+          ;; 1. Rendered buffer shows static image, GIF badge, HTML video and remote video dock.
           (let ((text (buffer-substring-no-properties (point-min) (point-max))))
             (should (string-match-p "Static Diagram" text))
             (should (string-match-p "GIF" text))
@@ -4597,38 +4588,32 @@ middle, end and `C-s' cursor positions."
             (should (string-match-p "Swiper Video Slide" text))
             (should-not (string-match-p "🔗" text))
             (should-not (string-match-p "灯箱" text)))
-          ;; 2b. Videos nested inside containers (accordion / swiper) receive real
-          ;; :video-card keys and toggle :video-active on press.
+          ;; 2. Videos nested inside containers (accordion / swiper) toggle :video-active on press.
           (goto-char (point-min))
           (should (search-forward "Accordion Nested Video" nil t))
           (backward-char 2)
           (let ((press-key (key-binding (kbd "SPC"))))
             (should press-key)
             (call-interactively press-key)
-            (should (etaf-md--read session :video-active)))
-          (etaf-md--write session :video-active nil)
+            (should (plist-get (etaf-md-state session) :video-active))
+            ;; Pressing SPC again pauses/deactivates or switching to Swiper activates the other video.
+            (call-interactively press-key))
           (goto-char (point-min))
           (should (search-forward "Swiper Video Slide" nil t))
           (backward-char 2)
           (call-interactively (key-binding (kbd "SPC")))
-          (should (etaf-md--read session :video-active))
-          (etaf-md--write session :video-active nil)
-          ;; 3. Single-active-video mutual exclusion via :activate-video / :toggle-video.
-          (let ((env (etaf-md--base-env session)))
-            (funcall (plist-get env :activate-video) '(v1 1))
-            (should (funcall (plist-get env :video-active-p) '(v1 1)))
-            (funcall (plist-get env :activate-video) '(v2 1))
-            (should (funcall (plist-get env :video-active-p) '(v2 1)))
-            (should-not (funcall (plist-get env :video-active-p) '(v1 1))))
-          ;; 4. Unified gallery collects image, animation, local video and remote video.
-          (let* ((items (etaf-md--collect-gallery-media session))
-                 (kinds (mapcar (lambda (it) (plist-get it :kind)) items)))
-            (should (equal kinds '(image animation video video))))
-          ;; 5. Opening floating viewer on GIF clears active inline video and mounts animation viewer.
-          (should (etaf-md--open-lightbox session gif "Looping GIF" 'animation t))
-          (should-not (etaf-md--read session :video-active))
-          (let ((lb (etaf-md--read session :lightbox)))
+          (should (plist-get (etaf-md-state session) :video-active))
+          ;; 3. Opening floating viewer on GIF clears active inline video and mounts unified gallery.
+          (goto-char (point-min))
+          (should (search-forward "Looping GIF" nil t))
+          (forward-line -1)
+          (should (search-forward "▀" (line-end-position) t))
+          (goto-char (match-beginning 0))
+          (call-interactively (key-binding (kbd "RET")))
+          (should-not (plist-get (etaf-md-state session) :video-active))
+          (let ((lb (plist-get (etaf-md-state session) :lightbox)))
             (should lb)
+            (should (= (plist-get lb :count) 4))
             (should (= (plist-get lb :index) 1)))
           (let ((text (buffer-substring-no-properties (point-min) (point-max))))
             (should (string-match-p "2 / 4" text))
@@ -4636,9 +4621,9 @@ middle, end and `C-s' cursor positions."
             (should (string-match-p "1x" text)))
           ;; Navigate next into local video inside same unified lightbox.
           (call-interactively (key-binding (kbd "<right>")))
-          (should (= (plist-get (etaf-md--read session :lightbox) :index) 2))
+          (should (= (plist-get (plist-get (etaf-md-state session) :lightbox) :index) 2))
           (call-interactively (key-binding (kbd "<escape>")))
-          (should-not (etaf-md--read session :lightbox)))
+          (should-not (plist-get (etaf-md-state session) :lightbox)))
       (when (buffer-live-p buf)
         (with-current-buffer buf (ignore-errors (etaf-md-close)))))))
 

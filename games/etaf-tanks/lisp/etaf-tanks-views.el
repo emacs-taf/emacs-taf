@@ -185,7 +185,7 @@
     (customize-save-variable 'etaf-tanks-game-speed (plist-get settings :speed))
     (customize-save-variable 'etaf-tanks-tank-speed (plist-get settings :tank-speed))
     (customize-save-variable 'etaf-tanks-sensitivity (plist-get settings :sensitivity))
-    (customize-save-variable 'etaf-tanks-drive-mode (plist-get settings :drive))
+    (customize-save-variable 'etaf-tanks-drive-style (plist-get settings :drive))
     (customize-save-variable 'etaf-tanks-frame-rate (plist-get settings :frame-rate))
     (customize-save-variable 'etaf-tanks-board-size (plist-get settings :board))
     (customize-save-variable 'etaf-tanks-difficulty (etaf-value (etaf-tanks--ui-difficulty ui)))

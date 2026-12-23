@@ -280,7 +280,7 @@
 ;; Cinema Obsidian by default; accepts `inherit', `auto', `dark', `light',
 ;; `native', any `etaf-ui' dual-theme family, or `(:family ... :appearance ...)').
 ;;
-;; Variable: etaf-video-player-render-mode
+;; Variable: etaf-video-player-render-style
 ;; Render mode of new players: `image' (default), `ascii' or `color'.
 ;;
 ;; Variable: etaf-video-player-color-columns

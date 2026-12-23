@@ -9,7 +9,7 @@ Customize the default layout, color strategy, page numbers, margin, font stack a
 ```elisp
 (require 'etaf-ext)
 (require 'etaf-export)
-(setq etaf-export-default-page-mode 'a4
+(setq etaf-export-default-page-layout 'a4
       etaf-export-default-theme 'current
       etaf-export-page-numbers t
       etaf-export-margin 28)

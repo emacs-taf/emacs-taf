@@ -96,7 +96,7 @@ both drawers whenever the viewport fits."
   :type '(alist :key-type character :value-type integer)
   :group 'etaf-video-player)
 
-(defcustom etaf-video-player-render-mode 'image
+(defcustom etaf-video-player-render-style 'image
   "Render mode of new players: `image', `ascii' or `color'."
   :type '(choice (const :tag "Image frames" image)
                  (const :tag "ASCII density ramp" ascii)
@@ -1209,7 +1209,7 @@ once populated and refreshed immediately on track switches."
   "Create a player for QUEUE, or the Welcome screen when WELCOME is non-nil."
   (let* ((idx (or index 0))
          (spec (unless welcome (or initial-spec (nth idx queue))))
-         (mode (or mode etaf-video-player-render-mode))
+         (mode (or mode etaf-video-player-render-style))
          (init-engine (if (and (not welcome)
                                (not (eq (plist-get spec :kind) 'demo))
                                (eq mode 'image)
@@ -2121,7 +2121,7 @@ Additional plist hints include `:columns', `:rows', `:speed', `:audio',
                       (plist-get hints :audio)
                     etaf-video-player-audio))
            (volume (or (plist-get hints :volume) etaf-video-player-volume))
-           (mode (or (plist-get hints :mode) etaf-video-player-render-mode))
+           (mode (or (plist-get hints :mode) etaf-video-player-render-style))
            (loop (or (plist-get hints :loop) 'none))
            (shuffle (and (plist-get hints :shuffle) t))
            (layout-hint (plist-get hints :layout))
@@ -2603,7 +2603,7 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
   (interactive
    (list (intern (completing-read "Render mode: " '("image" "ascii" "color")
                                   nil t nil nil
-                                  (symbol-name etaf-video-player-render-mode)))))
+                                  (symbol-name etaf-video-player-render-style)))))
   (let ((player (etaf-video-player--current)))
     (etaf-video-player--player-set-mode player mode)
     (etaf-video-player--player-render player))

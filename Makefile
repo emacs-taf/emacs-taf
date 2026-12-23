@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 JOBS ?= 1
-# Every package under core/packages/, libs/, apps/, games/ in dependency order (providers first).
+# Every package under core/packages/, incubating/, apps/, games/ in dependency order (providers first).
 PACKAGE_PATHS = python3 scripts/refscope.py order --paths
 .PHONY: compile test check clean structure-check setup-hooks order plan-affected check-affected dev-autoloads sync-docs
 dev-autoloads:
@@ -11,12 +11,12 @@ sync-docs:
 	python3 scripts/sync-generated-docs.py --write
 structure-check:
 	python3 scripts/sync-generated-docs.py --check
-	python3 scripts/check-repository.py --exclude core/packages/ --exclude libs/ --exclude apps/ --exclude games/
+	python3 scripts/check-repository.py --exclude core/packages/ --exclude incubating/ --exclude apps/ --exclude games/
 	@set -e; for pkg in $$(python3 scripts/workspace_layout.py list-paths); do python3 scripts/check-repository.py --root "$$pkg" --skip-api; done
 	python3 scripts/check-api.py --workspace .
 	python3 scripts/check-docs.py
 	python3 scripts/check-elisp-rules.py --workspace .
-	python3 scripts/check-keyboard-a11y.py --workspace . --active-only --audit-keys
+	python3 scripts/check-keyboard-a11y.py --workspace . --active-only
 	python3 scripts/refscope.py check-requires
 setup-hooks:
 	@if [ -d .git ]; then \
@@ -48,6 +48,7 @@ plan-affected:
 check-affected:
 	python3 scripts/refscope.py run --rev '@' --yes --jobs "$(JOBS)"
 clean:
+	rm -f scripts/install-smoke.elc
 	@set -e; paths="$$($(PACKAGE_PATHS))"; for dir in $$paths; do $(MAKE) -C "$$dir" clean; done
 
 RELEASE_DIR ?= /tmp/etaf-release

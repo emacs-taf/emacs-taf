@@ -16,6 +16,10 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _vcs
 import platform
 import subprocess
 import sys
@@ -134,9 +138,10 @@ def source_snapshot(packages):
 
 
 def jj_source_snapshot(package):
-    """Describe an index-less jj workspace like its colocated Git HEAD view."""
+    """Describe an index-less jj/jjosh workspace like its colocated Git HEAD view."""
+    binary = _vcs.owner_binary(package)
     def jj(*arguments):
-        return subprocess.check_output(["jj", "--no-pager", *arguments], cwd=package,
+        return subprocess.check_output([binary, "--no-pager", *arguments], cwd=package,
                                        stderr=subprocess.DEVNULL)
     try:
         if not (package / ".jj").is_dir():

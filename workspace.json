@@ -73,8 +73,8 @@
       "url": "https://github.com/emacs-taf/etaf-desktop.git"
     },
     "etaf-devtools": {
-      "path": "core/packages/etaf-devtools",
-      "role": "framework",
+      "path": "incubating/etaf-devtools",
+      "role": "devtools",
       "status": "incubating",
       "branch": "main",
       "url": "https://github.com/emacs-taf/emacs-taf.git"

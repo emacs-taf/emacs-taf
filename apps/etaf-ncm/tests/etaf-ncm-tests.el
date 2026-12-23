@@ -1782,21 +1782,19 @@ label in `ebox-help-echo'; the selected one keeps the plain label in
 (defun etaf-ncm-tests--sidebar-spacer-position (position)
   "Return the sidebar cell below its label at POSITION, or nil.
 Stretch spaces occupy one character regardless of their display width, so
-locate the cell by the node that owns it instead of by a character offset.
-`help-echo' cannot identify it: an unselected entry carries Ebox's hover
-handler there while the selected one keeps the plain label, and the list row
-to the right carries the handler too."
+locate the cell directly below POSITION sharing the same interactive keymap."
   (save-excursion
     (goto-char position)
-    (let ((owner (ebox--event-owner position))
+    (let ((km (get-text-property position 'keymap))
           (found nil))
-      (forward-line 1)
-      (let ((end (line-end-position))
-            (point (point)))
-        (while (and (not found) (< point end))
-          (when (eq (ebox--event-owner point) owner)
-            (setq found point))
-          (setq point (1+ point))))
+      (when km
+        (forward-line 1)
+        (let ((end (line-end-position))
+              (point (point)))
+          (while (and (not found) (< point end))
+            (when (eq (get-text-property point 'keymap) km)
+              (setq found point))
+            (setq point (1+ point)))))
       found)))
 
 (ert-deftest etaf-ncm-tests-sidebar-selection-highlights-one-line ()
@@ -1862,13 +1860,15 @@ made the page draw narrower than the region it measured and left the right
 side of a wide window empty."
   (let ((app (etaf-ncm-tests--session)))
     (etaf-ncm-tests--with-player app
-      (cl-letf (((symbol-function 'etaf-display-metrics)
-                 (lambda (&optional _runtime)
-                   (list :char-width 8 :line-height 16)))
-                ((symbol-function 'frame-char-width)
-                 (lambda (&optional _frame) 10)))
-        ;; 800 pixels are 100 canvas cells, not the 80 the frame face gives.
-        (should (= (etaf-ncm--viewport-columns 800 app) 100))))))
+      (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
+        (cl-letf (((symbol-function 'etaf-display-metrics)
+                   (lambda (&optional _runtime)
+                     (list :char-width 8 :line-height 16)))
+                  ((symbol-function 'frame-char-width)
+                   (lambda (&optional _frame) 10)))
+          ;; 800 pixels are 100 canvas cells, not the 80 the frame face gives.
+          (etaf-runtime-refit runtime 800 30)
+          (should (= (etaf-canvas-columns runtime) 100)))))))
 
 
 (ert-deftest etaf-ncm-tests-sidebar-entry-click-switches-library ()

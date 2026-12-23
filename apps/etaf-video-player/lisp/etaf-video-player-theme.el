@@ -35,7 +35,6 @@
 
 (defun etaf-video-player-color (key &optional mode)
   "Return the palette color named KEY for MODE."
-  (unless mode (ignore-errors (etaf-theme-defaults)))
   (or (and (keywordp key) (plist-get (etaf-video-player--palette mode) key))
       (error "Unknown etaf-video-player color: %S" key)))
 

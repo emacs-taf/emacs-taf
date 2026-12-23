@@ -30,7 +30,7 @@
 ;; Raised when exporting fails due to missing runtime, missing `rsvg-convert',
 ;; invalid export options or output validation failure.
 ;;
-;; Variable: etaf-export-default-page-mode
+;; Variable: etaf-export-default-page-layout
 ;; Default pagination mode symbol: `a4' (ISO A4), `letter' (US Letter) or
 ;; `single' (continuous single-page vector PDF).
 ;;
@@ -56,7 +56,7 @@
 ;; Interactive command opening the live vector Export Preview workspace for
 ;; mounted RUNTIME (defaulting to the current buffer's ETAF Runtime).
 ;;
-;; Function: etaf-export-pdf (&optional output-file &key runtime (page-mode etaf-export-default-page-mode) (theme etaf-export-default-theme) (page-numbers etaf-export-page-numbers) (margin etaf-export-margin) (font-family etaf-export-font-family))
+;; Function: etaf-export-pdf (&optional output-file &key runtime (page-mode etaf-export-default-page-layout) (theme etaf-export-default-theme) (page-numbers etaf-export-page-numbers) (margin etaf-export-margin) (font-family etaf-export-font-family))
 ;;;###autoload (autoload 'etaf-export-pdf "etaf-export" nil t)
 ;; Export mounted RUNTIME (or the current buffer's runtime) to a zero-browser
 ;; vector PDF at OUTPUT-FILE via `rsvg-convert -f pdf' and return a result plist
@@ -66,7 +66,7 @@
 ;; on completion; callers may wrap it with custom keyword arguments to define
 ;; personal presets.
 ;;
-;; Function: etaf-export-svg (&optional output-file &key runtime (page-mode etaf-export-default-page-mode) (theme etaf-export-default-theme) (page-numbers etaf-export-page-numbers) (margin etaf-export-margin) (font-family etaf-export-font-family))
+;; Function: etaf-export-svg (&optional output-file &key runtime (page-mode etaf-export-default-page-layout) (theme etaf-export-default-theme) (page-numbers etaf-export-page-numbers) (margin etaf-export-margin) (font-family etaf-export-font-family))
 ;;;###autoload (autoload 'etaf-export-svg "etaf-export" nil t)
 ;; Export mounted RUNTIME (or the current buffer's runtime) as vector SVG
 ;; file(s) at OUTPUT-FILE and return a result plist with `:file', `:files',
@@ -120,7 +120,7 @@
   :group 'etaf-ext
   :prefix "etaf-export-")
 
-(defcustom etaf-export-default-page-mode 'a4
+(defcustom etaf-export-default-page-layout 'a4
   "Default page layout mode when exporting an ETAF page."
   :type '(choice (const :tag "A4 paginated" a4)
                  (const :tag "US Letter paginated" letter)
@@ -206,7 +206,7 @@ its underlying source runtime."
 ;;;###autoload
 (cl-defun etaf-export-svg (&optional output-file
                            &key runtime
-                                (page-mode etaf-export-default-page-mode)
+                                (page-mode etaf-export-default-page-layout)
                                 (theme etaf-export-default-theme)
                                 (page-numbers etaf-export-page-numbers)
                                 (margin etaf-export-margin)
@@ -240,7 +240,7 @@ its underlying source runtime."
 ;;;###autoload
 (cl-defun etaf-export-pdf (&optional output-file
                            &key runtime
-                                (page-mode etaf-export-default-page-mode)
+                                (page-mode etaf-export-default-page-layout)
                                 (theme etaf-export-default-theme)
                                 (page-numbers etaf-export-page-numbers)
                                 (margin etaf-export-margin)

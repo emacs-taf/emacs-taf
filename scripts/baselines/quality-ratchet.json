@@ -1,0 +1,986 @@
+{
+  "defaults": {
+    "file_loc": 800,
+    "max_def_loc": 100,
+    "max_depth": 16,
+    "pkg_cycles": 0,
+    "swallowers": 0,
+    "view_impure": 0
+  },
+  "files": {
+    "apps/etaf-agenda/lisp/etaf-agenda-app.el": {
+      "file_loc": 1421,
+      "max_def_loc": 168,
+      "max_depth": 19,
+      "swallowers": 11
+    },
+    "apps/etaf-agenda/lisp/etaf-agenda-i18n.el": {
+      "file_loc": 1011
+    },
+    "apps/etaf-agenda/lisp/etaf-agenda-model.el": {
+      "file_loc": 2615,
+      "max_def_loc": 214,
+      "max_depth": 19
+    },
+    "apps/etaf-agenda/lisp/etaf-agenda-query.el": {
+      "file_loc": 1215,
+      "max_def_loc": 102
+    },
+    "apps/etaf-agenda/lisp/etaf-agenda-views-atoms.el": {
+      "max_def_loc": 231,
+      "max_depth": 23
+    },
+    "apps/etaf-agenda/lisp/etaf-agenda-views-pages.el": {
+      "file_loc": 1986,
+      "max_def_loc": 340,
+      "max_depth": 25
+    },
+    "apps/etaf-agenda/lisp/etaf-agenda-views.el": {
+      "file_loc": 1593,
+      "max_def_loc": 587,
+      "max_depth": 21
+    },
+    "apps/etaf-bili/lisp/etaf-bili-account.el": {
+      "swallowers": 2
+    },
+    "apps/etaf-bili/lisp/etaf-bili-app.el": {
+      "file_loc": 2368,
+      "max_def_loc": 251,
+      "max_depth": 18,
+      "swallowers": 24
+    },
+    "apps/etaf-bili/lisp/etaf-bili-service.el": {
+      "file_loc": 1384,
+      "max_def_loc": 382,
+      "max_depth": 22,
+      "swallowers": 4
+    },
+    "apps/etaf-bili/lisp/etaf-bili-store.el": {
+      "swallowers": 4
+    },
+    "apps/etaf-bili/lisp/etaf-bili-watch.el": {
+      "file_loc": 1189,
+      "max_def_loc": 432,
+      "max_depth": 27,
+      "swallowers": 3
+    },
+    "apps/etaf-desktop/lisp/etaf-desktop-apps.el": {
+      "max_def_loc": 109,
+      "swallowers": 7
+    },
+    "apps/etaf-desktop/lisp/etaf-desktop-layout.el": {
+      "file_loc": 976,
+      "swallowers": 2
+    },
+    "apps/etaf-desktop/lisp/etaf-desktop-runtime.el": {
+      "file_loc": 2503,
+      "swallowers": 4
+    },
+    "apps/etaf-desktop/lisp/etaf-desktop-shell.el": {
+      "max_def_loc": 138
+    },
+    "apps/etaf-island/lisp/etaf-island-app.el": {
+      "max_depth": 19,
+      "swallowers": 5
+    },
+    "apps/etaf-island/lisp/etaf-island-sensors.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-island/lisp/etaf-island-views.el": {
+      "file_loc": 1198,
+      "max_def_loc": 167,
+      "max_depth": 25
+    },
+    "apps/etaf-md/lisp/etaf-md-app.el": {
+      "file_loc": 2988,
+      "max_def_loc": 193,
+      "max_depth": 25,
+      "swallowers": 10
+    },
+    "apps/etaf-md/lisp/etaf-md-assets.el": {
+      "max_depth": 17
+    },
+    "apps/etaf-md/lisp/etaf-md-components.el": {
+      "max_def_loc": 123,
+      "max_depth": 18
+    },
+    "apps/etaf-md/lisp/etaf-md-model.el": {
+      "file_loc": 2402,
+      "max_def_loc": 152,
+      "max_depth": 19,
+      "swallowers": 1
+    },
+    "apps/etaf-md/lisp/etaf-md-nodes.el": {
+      "file_loc": 1993,
+      "max_def_loc": 176,
+      "max_depth": 20
+    },
+    "apps/etaf-md/lisp/etaf-md-views.el": {
+      "file_loc": 1001,
+      "max_def_loc": 113,
+      "max_depth": 18,
+      "swallowers": 3
+    },
+    "apps/etaf-md/lisp/etaf-md-widgets.el": {
+      "file_loc": 948,
+      "max_depth": 19
+    },
+    "apps/etaf-ncm/etaf-ncm.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-ncm/lisp/etaf-ncm-app.el": {
+      "file_loc": 1082,
+      "max_def_loc": 401,
+      "swallowers": 10
+    },
+    "apps/etaf-ncm/lisp/etaf-ncm-cache.el": {
+      "swallowers": 2
+    },
+    "apps/etaf-ncm/lisp/etaf-ncm-hero.el": {
+      "swallowers": 2
+    },
+    "apps/etaf-ncm/lisp/etaf-ncm-meter.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-ncm/lisp/etaf-ncm-model.el": {
+      "file_loc": 1835,
+      "max_def_loc": 111,
+      "swallowers": 3
+    },
+    "apps/etaf-ncm/lisp/etaf-ncm-service.el": {
+      "swallowers": 4
+    },
+    "apps/etaf-ncm/lisp/etaf-ncm-views.el": {
+      "file_loc": 1617,
+      "max_def_loc": 125,
+      "swallowers": 1
+    },
+    "apps/etaf-org/lisp/etaf-org-app.el": {
+      "file_loc": 1070,
+      "max_def_loc": 107,
+      "max_depth": 17,
+      "swallowers": 7
+    },
+    "apps/etaf-org/lisp/etaf-org-assets.el": {
+      "file_loc": 1222,
+      "max_def_loc": 105,
+      "max_depth": 22,
+      "swallowers": 7
+    },
+    "apps/etaf-org/lisp/etaf-org-derive.el": {
+      "max_def_loc": 176,
+      "max_depth": 17,
+      "swallowers": 1
+    },
+    "apps/etaf-org/lisp/etaf-org-edit.el": {
+      "max_depth": 17
+    },
+    "apps/etaf-org/lisp/etaf-org-live.el": {
+      "max_depth": 21,
+      "swallowers": 3
+    },
+    "apps/etaf-org/lisp/etaf-org-model.el": {
+      "file_loc": 1887,
+      "max_def_loc": 108,
+      "max_depth": 21,
+      "swallowers": 4
+    },
+    "apps/etaf-org/lisp/etaf-org-nodes.el": {
+      "file_loc": 2052,
+      "max_depth": 23
+    },
+    "apps/etaf-org/lisp/etaf-org-parse.el": {
+      "file_loc": 2731,
+      "max_def_loc": 142,
+      "max_depth": 20
+    },
+    "apps/etaf-org/lisp/etaf-org-typeset.el": {
+      "max_depth": 21,
+      "swallowers": 2
+    },
+    "apps/etaf-org/lisp/etaf-org-views.el": {
+      "file_loc": 3014,
+      "max_def_loc": 263,
+      "max_depth": 21
+    },
+    "apps/etaf-org/lisp/etaf-org-widgets.el": {
+      "file_loc": 1589,
+      "max_depth": 27
+    },
+    "apps/etaf-reader/lisp/etaf-reader-app.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-reader/lisp/etaf-reader-library.el": {
+      "swallowers": 3
+    },
+    "apps/etaf-reader/lisp/etaf-reader-model.el": {
+      "file_loc": 1377,
+      "swallowers": 4
+    },
+    "apps/etaf-reader/lisp/etaf-reader-store.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-reader/lisp/etaf-reader-views.el": {
+      "file_loc": 1643,
+      "max_def_loc": 143,
+      "max_depth": 19,
+      "swallowers": 3,
+      "view_impure": 1
+    },
+    "apps/etaf-rss/lisp/etaf-rss-miniflux.el": {
+      "max_depth": 18,
+      "swallowers": 5
+    },
+    "apps/etaf-rss/lisp/etaf-rss-model.el": {
+      "file_loc": 1238
+    },
+    "apps/etaf-rss/lisp/etaf-rss-parse.el": {
+      "max_depth": 20,
+      "swallowers": 6
+    },
+    "apps/etaf-rss/lisp/etaf-rss-service.el": {
+      "file_loc": 940,
+      "swallowers": 4
+    },
+    "apps/etaf-rss/lisp/etaf-rss-store.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-screensaver/lisp/etaf-screensaver-app.el": {
+      "max_def_loc": 120,
+      "max_depth": 17
+    },
+    "apps/etaf-screensaver/lisp/etaf-screensaver-egfx.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-screensaver/lisp/etaf-screensaver-scene.el": {
+      "max_def_loc": 163,
+      "max_depth": 20
+    },
+    "apps/etaf-telega/lisp/etaf-telega-app.el": {
+      "file_loc": 2052,
+      "swallowers": 4
+    },
+    "apps/etaf-telega/lisp/etaf-telega-backend-ext.el": {
+      "file_loc": 1220,
+      "max_depth": 17,
+      "swallowers": 16
+    },
+    "apps/etaf-telega/lisp/etaf-telega-backend.el": {
+      "file_loc": 1792,
+      "swallowers": 28
+    },
+    "apps/etaf-telega/lisp/etaf-telega-views.el": {
+      "file_loc": 2205,
+      "max_def_loc": 125,
+      "max_depth": 21
+    },
+    "apps/etaf-term/lisp/etaf-term-app.el": {
+      "file_loc": 980,
+      "max_def_loc": 125,
+      "swallowers": 8
+    },
+    "apps/etaf-term/lisp/etaf-term-backend.el": {
+      "max_def_loc": 102,
+      "max_depth": 18,
+      "swallowers": 8
+    },
+    "apps/etaf-term/lisp/etaf-term-bridge.el": {
+      "swallowers": 6
+    },
+    "apps/etaf-term/lisp/etaf-term-keys.el": {
+      "max_def_loc": 147,
+      "swallowers": 1
+    },
+    "apps/etaf-term/lisp/etaf-term-store.el": {
+      "swallowers": 2
+    },
+    "apps/etaf-term/lisp/etaf-term-views.el": {
+      "max_def_loc": 134,
+      "max_depth": 22,
+      "view_impure": 1
+    },
+    "apps/etaf-video-player/lisp/etaf-video-player-app.el": {
+      "file_loc": 3143,
+      "max_def_loc": 404,
+      "swallowers": 30
+    },
+    "apps/etaf-video-player/lisp/etaf-video-player-history.el": {
+      "swallowers": 4
+    },
+    "apps/etaf-video-player/lisp/etaf-video-player-media.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-video-player/lisp/etaf-video-player-views.el": {
+      "file_loc": 1600,
+      "max_def_loc": 161,
+      "max_depth": 20
+    },
+    "apps/etaf-web/lisp/etaf-web-adapter-discourse.el": {
+      "file_loc": 1622,
+      "max_def_loc": 246,
+      "max_depth": 25,
+      "swallowers": 6
+    },
+    "apps/etaf-web/lisp/etaf-web-adapter-docs.el": {
+      "file_loc": 1137,
+      "max_def_loc": 178,
+      "max_depth": 24,
+      "swallowers": 3
+    },
+    "apps/etaf-web/lisp/etaf-web-adapter.el": {
+      "swallowers": 2
+    },
+    "apps/etaf-web/lisp/etaf-web-app.el": {
+      "file_loc": 1647,
+      "max_def_loc": 151,
+      "swallowers": 7
+    },
+    "apps/etaf-web/lisp/etaf-web-cache.el": {
+      "file_loc": 1035,
+      "max_def_loc": 134,
+      "max_depth": 29,
+      "swallowers": 7
+    },
+    "apps/etaf-web/lisp/etaf-web-cdp.el": {
+      "swallowers": 6
+    },
+    "apps/etaf-web/lisp/etaf-web-compile.el": {
+      "file_loc": 4087,
+      "max_def_loc": 132,
+      "max_depth": 22
+    },
+    "apps/etaf-web/lisp/etaf-web-lang.el": {
+      "file_loc": 812,
+      "max_def_loc": 204,
+      "swallowers": 1
+    },
+    "apps/etaf-web/lisp/etaf-web-live.el": {
+      "max_def_loc": 225,
+      "max_depth": 20
+    },
+    "apps/etaf-web/lisp/etaf-web-views.el": {
+      "file_loc": 1093,
+      "max_def_loc": 179,
+      "max_depth": 19,
+      "swallowers": 1
+    },
+    "apps/etaf-weread/lisp/etaf-weread-app.el": {
+      "max_def_loc": 168
+    },
+    "apps/etaf-weread/lisp/etaf-weread-index.el": {
+      "swallowers": 1
+    },
+    "apps/etaf-weread/lisp/etaf-weread-model.el": {
+      "file_loc": 1395,
+      "swallowers": 1
+    },
+    "apps/etaf-weread/lisp/etaf-weread-views.el": {
+      "max_def_loc": 108
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-app.el": {
+      "swallowers": 6
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-images.el": {
+      "max_depth": 17,
+      "swallowers": 9
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-login.el": {
+      "swallowers": 6
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-model.el": {
+      "file_loc": 1891,
+      "max_def_loc": 118,
+      "swallowers": 27
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-service.el": {
+      "swallowers": 3
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-store.el": {
+      "swallowers": 2
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-views.el": {
+      "file_loc": 1071,
+      "max_def_loc": 131,
+      "max_depth": 20
+    },
+    "apps/etaf-youtube/lisp/etaf-youtube-watch.el": {
+      "file_loc": 1456,
+      "max_def_loc": 503,
+      "max_depth": 26
+    },
+    "apps/maillist/lisp/maillist-app.el": {
+      "swallowers": 6
+    },
+    "apps/maillist/lisp/maillist-mail.el": {
+      "swallowers": 1
+    },
+    "apps/maillist/lisp/maillist-model.el": {
+      "file_loc": 1929,
+      "swallowers": 18
+    },
+    "apps/maillist/lisp/maillist-nntp.el": {
+      "max_depth": 21,
+      "swallowers": 7
+    },
+    "apps/maillist/lisp/maillist-service.el": {
+      "file_loc": 1016,
+      "swallowers": 4
+    },
+    "apps/maillist/lisp/maillist-store.el": {
+      "file_loc": 890,
+      "swallowers": 10
+    },
+    "apps/tabella/lisp/tabella-app.el": {
+      "file_loc": 884,
+      "max_def_loc": 278,
+      "max_depth": 18,
+      "swallowers": 19
+    },
+    "apps/tabella/lisp/tabella-store.el": {
+      "file_loc": 1083,
+      "max_def_loc": 250,
+      "max_depth": 21,
+      "swallowers": 7
+    },
+    "apps/tabella/lisp/tabella-views-board.el": {
+      "max_def_loc": 117,
+      "max_depth": 20
+    },
+    "apps/tabella/lisp/tabella-views-page.el": {
+      "max_def_loc": 169,
+      "max_depth": 17,
+      "swallowers": 1
+    },
+    "apps/tabella/lisp/tabella-views-shell.el": {
+      "file_loc": 1159,
+      "max_def_loc": 294,
+      "max_depth": 26
+    },
+    "apps/tabella/lisp/tabella-views-table.el": {
+      "max_def_loc": 201,
+      "max_depth": 20
+    },
+    "apps/zettel/lisp/zettel-app.el": {
+      "file_loc": 903,
+      "max_def_loc": 198,
+      "swallowers": 8
+    },
+    "apps/zettel/lisp/zettel-model.el": {
+      "max_depth": 17
+    },
+    "apps/zettel/lisp/zettel-views-cards.el": {
+      "file_loc": 814,
+      "max_def_loc": 349,
+      "max_depth": 21,
+      "swallowers": 1
+    },
+    "apps/zettel/lisp/zettel-views.el": {
+      "max_def_loc": 131
+    },
+    "core/packages/ebox/lisp/ebox-buffer.el": {
+      "file_loc": 1842,
+      "max_def_loc": 111,
+      "max_depth": 18,
+      "swallowers": 1
+    },
+    "core/packages/ebox/lisp/ebox-flex.el": {
+      "max_depth": 17
+    },
+    "core/packages/ebox/lisp/ebox-image.el": {
+      "max_depth": 17,
+      "swallowers": 2
+    },
+    "core/packages/ebox/lisp/ebox-interaction.el": {
+      "file_loc": 2964,
+      "max_def_loc": 166,
+      "max_depth": 25,
+      "swallowers": 6
+    },
+    "core/packages/ebox/lisp/ebox-kitty.el": {
+      "max_depth": 17,
+      "swallowers": 2
+    },
+    "core/packages/ebox/lisp/ebox-layout.el": {
+      "file_loc": 3295,
+      "max_def_loc": 110,
+      "max_depth": 21
+    },
+    "core/packages/ebox/lisp/ebox-measure.el": {
+      "file_loc": 940,
+      "max_depth": 18
+    },
+    "core/packages/ebox/lisp/ebox-node.el": {
+      "file_loc": 1121
+    },
+    "core/packages/ebox/lisp/ebox-size.el": {
+      "swallowers": 1
+    },
+    "core/packages/ebox/lisp/ebox-style.el": {
+      "file_loc": 1379
+    },
+    "core/packages/ecss/lisp/ecss-cascade.el": {
+      "file_loc": 1256
+    },
+    "core/packages/ecss/lisp/ecss-selector.el": {
+      "file_loc": 840
+    },
+    "core/packages/ekp/lisp/ekp-buffer.el": {
+      "file_loc": 2155
+    },
+    "core/packages/ekp/lisp/ekp-layout.el": {
+      "file_loc": 3324,
+      "max_def_loc": 220,
+      "max_depth": 24
+    },
+    "core/packages/etaf-db/lisp/etaf-sqlite-store.el": {
+      "max_def_loc": 149,
+      "max_depth": 19
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-assets.el": {
+      "max_depth": 20,
+      "swallowers": 7
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-cache.el": {
+      "max_depth": 19,
+      "swallowers": 2
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-highlight.el": {
+      "file_loc": 898,
+      "max_def_loc": 157,
+      "max_depth": 19,
+      "swallowers": 1
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-markdown-parse.el": {
+      "file_loc": 1947,
+      "max_def_loc": 203,
+      "max_depth": 17,
+      "swallowers": 2
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-markdown.el": {
+      "file_loc": 2180,
+      "max_def_loc": 174,
+      "max_depth": 19
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-qrcode.el": {
+      "swallowers": 1
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-theme.el": {
+      "swallowers": 2
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-typeset.el": {
+      "max_depth": 20,
+      "swallowers": 9
+    },
+    "core/packages/etaf-doc/lisp/etaf-doc-widgets.el": {
+      "max_def_loc": 118,
+      "max_depth": 18
+    },
+    "core/packages/etaf-export/etaf-export.el": {
+      "swallowers": 3
+    },
+    "core/packages/etaf-export/lisp/etaf-export-pdf.el": {
+      "swallowers": 1
+    },
+    "core/packages/etaf-export/lisp/etaf-export-snapshot.el": {
+      "file_loc": 1037,
+      "max_def_loc": 125,
+      "max_depth": 20,
+      "swallowers": 4
+    },
+    "core/packages/etaf-export/lisp/etaf-export-svg.el": {
+      "max_def_loc": 187,
+      "max_depth": 21
+    },
+    "core/packages/etaf-export/lisp/etaf-export-ui.el": {
+      "file_loc": 956,
+      "max_def_loc": 183,
+      "swallowers": 5
+    },
+    "core/packages/etaf-ext/lisp/etaf-ext-core.el": {
+      "swallowers": 4
+    },
+    "core/packages/etaf-ext/lisp/etaf-ext-keys.el": {
+      "max_def_loc": 141,
+      "max_depth": 21,
+      "swallowers": 7
+    },
+    "core/packages/etaf-ext/lisp/etaf-ext-runtime.el": {
+      "file_loc": 1126,
+      "max_def_loc": 107,
+      "swallowers": 10
+    },
+    "core/packages/etaf-ext/lisp/etaf-ext-store.el": {
+      "swallowers": 5
+    },
+    "core/packages/etaf-ext/lisp/etaf-ext-ui.el": {
+      "file_loc": 1323,
+      "max_def_loc": 395,
+      "max_depth": 28,
+      "swallowers": 5
+    },
+    "core/packages/etaf-gamekit/lisp/etaf-gamekit-frame.el": {
+      "max_def_loc": 101,
+      "max_depth": 22,
+      "swallowers": 12
+    },
+    "core/packages/etaf-gamekit/lisp/etaf-gamekit-session.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf-highlight/etaf-highlight.el": {
+      "max_depth": 22,
+      "swallowers": 1
+    },
+    "core/packages/etaf-install/lisp/etaf-install-catalog.el": {
+      "file_loc": 890,
+      "max_depth": 18,
+      "swallowers": 4
+    },
+    "core/packages/etaf-install/lisp/etaf-install-doctor.el": {
+      "max_def_loc": 110,
+      "swallowers": 1
+    },
+    "core/packages/etaf-install/lisp/etaf-install-manage.el": {
+      "file_loc": 1277,
+      "max_def_loc": 129,
+      "max_depth": 17
+    },
+    "core/packages/etaf-install/lisp/etaf-install-native.el": {
+      "swallowers": 8
+    },
+    "core/packages/etaf-manual/lisp/etaf-manual-reader-article.el": {
+      "max_def_loc": 139
+    },
+    "core/packages/etaf-manual/lisp/etaf-manual-reader-model.el": {
+      "file_loc": 830,
+      "swallowers": 2
+    },
+    "core/packages/etaf-manual/lisp/etaf-manual-reader-views.el": {
+      "swallowers": 5,
+      "view_impure": 2
+    },
+    "core/packages/etaf-manual/lisp/etaf-manual-reader.el": {
+      "swallowers": 2
+    },
+    "core/packages/etaf-media/lisp/etaf-media-animation.el": {
+      "file_loc": 1986,
+      "max_def_loc": 177,
+      "max_depth": 24,
+      "swallowers": 2
+    },
+    "core/packages/etaf-media/lisp/etaf-media-mpv.el": {
+      "file_loc": 903,
+      "swallowers": 2
+    },
+    "core/packages/etaf-media/lisp/etaf-media-probe.el": {
+      "max_def_loc": 114,
+      "max_depth": 23
+    },
+    "core/packages/etaf-media/lisp/etaf-media-session.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf-media/lisp/etaf-media-source.el": {
+      "max_def_loc": 122
+    },
+    "core/packages/etaf-media/lisp/etaf-media-video.el": {
+      "file_loc": 1270,
+      "max_def_loc": 110,
+      "max_depth": 17
+    },
+    "core/packages/etaf-posframe/lisp/etaf-posframe-layout.el": {
+      "max_depth": 17,
+      "swallowers": 5
+    },
+    "core/packages/etaf-posframe/lisp/etaf-posframe-modal.el": {
+      "max_def_loc": 172,
+      "max_depth": 20,
+      "swallowers": 8
+    },
+    "core/packages/etaf-posframe/lisp/etaf-posframe-panel.el": {
+      "file_loc": 1235,
+      "max_def_loc": 140,
+      "max_depth": 17,
+      "swallowers": 27
+    },
+    "core/packages/etaf-posframe/lisp/etaf-posframe-pool.el": {
+      "file_loc": 979,
+      "max_def_loc": 112,
+      "swallowers": 10
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-cache.el": {
+      "swallowers": 6
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-core.el": {
+      "max_depth": 18
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-engine.el": {
+      "file_loc": 954,
+      "max_def_loc": 160,
+      "max_depth": 20,
+      "swallowers": 4
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-extract.el": {
+      "max_def_loc": 112,
+      "max_depth": 19
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-integrations.el": {
+      "file_loc": 807,
+      "max_def_loc": 105
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-render.el": {
+      "max_depth": 19
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-rules.el": {
+      "swallowers": 3
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-scheduler.el": {
+      "max_def_loc": 154,
+      "swallowers": 2
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-session.el": {
+      "file_loc": 971,
+      "max_def_loc": 136,
+      "swallowers": 5
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-store.el": {
+      "max_def_loc": 132,
+      "max_depth": 19,
+      "swallowers": 9
+    },
+    "core/packages/etaf-translate/lisp/etaf-translate-ui.el": {
+      "max_def_loc": 247,
+      "max_depth": 20,
+      "swallowers": 10
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-advanced.el": {
+      "max_depth": 18
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-dual-theme.el": {
+      "file_loc": 1267,
+      "max_depth": 19,
+      "swallowers": 1
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-egfx.el": {
+      "max_def_loc": 181,
+      "max_depth": 20,
+      "swallowers": 9
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-field.el": {
+      "max_def_loc": 135
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-host-theme.el": {
+      "max_def_loc": 191,
+      "swallowers": 2
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-input.el": {
+      "max_def_loc": 106
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-key-help.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-media-card.el": {
+      "file_loc": 1688,
+      "max_def_loc": 930,
+      "max_depth": 22
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-media.el": {
+      "file_loc": 2101,
+      "max_def_loc": 860,
+      "max_depth": 28,
+      "swallowers": 1
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-navigation.el": {
+      "max_def_loc": 105,
+      "max_depth": 17
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-reactions.el": {
+      "max_depth": 20
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-selection.el": {
+      "max_def_loc": 144,
+      "max_depth": 17
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-sheet.el": {
+      "swallowers": 1
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-surface.el": {
+      "file_loc": 905,
+      "max_def_loc": 332,
+      "max_depth": 22,
+      "swallowers": 9
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-table.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-virtual-list.el": {
+      "max_def_loc": 222,
+      "swallowers": 4
+    },
+    "core/packages/etaf-ui/lisp/etaf-ui-window.el": {
+      "max_def_loc": 162,
+      "max_depth": 19
+    },
+    "core/packages/etaf/lisp/etaf-activity.el": {
+      "swallowers": 1
+    },
+    "core/packages/etaf/lisp/etaf-animation.el": {
+      "file_loc": 943
+    },
+    "core/packages/etaf/lisp/etaf-behavior.el": {
+      "max_def_loc": 121,
+      "max_depth": 17
+    },
+    "core/packages/etaf/lisp/etaf-compiler.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf/lisp/etaf-component.el": {
+      "max_def_loc": 212,
+      "max_depth": 21
+    },
+    "core/packages/etaf/lisp/etaf-controlled-behavior.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf/lisp/etaf-data.el": {
+      "file_loc": 870,
+      "max_def_loc": 107
+    },
+    "core/packages/etaf/lisp/etaf-events.el": {
+      "max_depth": 19
+    },
+    "core/packages/etaf/lisp/etaf-fullscreen.el": {
+      "swallowers": 10
+    },
+    "core/packages/etaf/lisp/etaf-gpu.el": {
+      "file_loc": 1446,
+      "max_def_loc": 256,
+      "max_depth": 25,
+      "swallowers": 2
+    },
+    "core/packages/etaf/lisp/etaf-help.el": {
+      "max_depth": 18,
+      "swallowers": 1
+    },
+    "core/packages/etaf/lisp/etaf-host-bridge.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf/lisp/etaf-jump.el": {
+      "max_depth": 21
+    },
+    "core/packages/etaf/lisp/etaf-keys-palette.el": {
+      "max_depth": 17,
+      "swallowers": 3
+    },
+    "core/packages/etaf/lisp/etaf-keys.el": {
+      "file_loc": 1517,
+      "max_depth": 23,
+      "swallowers": 3
+    },
+    "core/packages/etaf/lisp/etaf-pip.el": {
+      "max_def_loc": 132,
+      "swallowers": 17
+    },
+    "core/packages/etaf/lisp/etaf-portal.el": {
+      "max_def_loc": 186,
+      "max_depth": 21,
+      "swallowers": 3
+    },
+    "core/packages/etaf/lisp/etaf-presentation.el": {
+      "file_loc": 1086,
+      "max_def_loc": 151,
+      "max_depth": 18
+    },
+    "core/packages/etaf/lisp/etaf-process.el": {
+      "swallowers": 1
+    },
+    "core/packages/etaf/lisp/etaf-projection.el": {
+      "max_depth": 17
+    },
+    "core/packages/etaf/lisp/etaf-reactive.el": {
+      "swallowers": 1
+    },
+    "core/packages/etaf/lisp/etaf-reconcile.el": {
+      "file_loc": 1251
+    },
+    "core/packages/etaf/lisp/etaf-runtime.el": {
+      "file_loc": 880,
+      "max_def_loc": 105,
+      "swallowers": 4
+    },
+    "core/packages/etaf/lisp/etaf-txn.el": {
+      "swallowers": 2
+    },
+    "core/packages/etaf/lisp/etaf-view.el": {
+      "file_loc": 1050,
+      "max_depth": 18
+    },
+    "core/packages/etaf/lisp/etaf-viewport.el": {
+      "swallowers": 1
+    },
+    "games/etaf-balatro/lisp/etaf-balatro-engine.el": {
+      "max_def_loc": 165
+    },
+    "games/etaf-balatro/lisp/etaf-balatro-model.el": {
+      "file_loc": 989,
+      "max_def_loc": 107,
+      "max_depth": 18,
+      "swallowers": 2
+    },
+    "games/etaf-balatro/lisp/etaf-balatro-views.el": {
+      "file_loc": 1904,
+      "max_def_loc": 300,
+      "max_depth": 29,
+      "swallowers": 1
+    },
+    "games/etaf-tanks/lisp/etaf-tanks-views.el": {
+      "file_loc": 819,
+      "max_def_loc": 219,
+      "max_depth": 18
+    },
+    "games/etaf-xiangqi/lisp/etaf-xiangqi-views.el": {
+      "max_def_loc": 264,
+      "swallowers": 1
+    },
+    "incubating/etaf-devtools/lisp/etaf-devtools-model.el": {
+      "max_depth": 21,
+      "swallowers": 3
+    },
+    "incubating/etaf-devtools/lisp/etaf-devtools-overlay.el": {
+      "max_depth": 18,
+      "swallowers": 4
+    },
+    "incubating/etaf-devtools/lisp/etaf-devtools-picker.el": {
+      "swallowers": 1
+    },
+    "incubating/etaf-devtools/lisp/etaf-devtools-target.el": {
+      "swallowers": 1
+    },
+    "incubating/etaf-devtools/lisp/etaf-devtools-ui.el": {
+      "swallowers": 4
+    },
+    "incubating/etaf-devtools/lisp/etaf-devtools-view.el": {
+      "file_loc": 1323,
+      "max_def_loc": 158,
+      "max_depth": 27,
+      "swallowers": 4
+    }
+  },
+  "pkg_cycles": {
+    "apps/etaf-bili": 1,
+    "apps/etaf-desktop": 2,
+    "apps/etaf-md": 13,
+    "apps/etaf-org": 10,
+    "apps/etaf-pomodoro": 1,
+    "apps/etaf-reader": 3,
+    "apps/etaf-telega": 5,
+    "apps/etaf-youtube": 1,
+    "apps/zettel": 1,
+    "core/packages/ebox": 3,
+    "core/packages/etaf": 12,
+    "core/packages/etaf-ext": 3,
+    "core/packages/etaf-install": 1,
+    "core/packages/etaf-manual": 3,
+    "core/packages/etaf-posframe": 6,
+    "core/packages/etaf-translate": 1,
+    "incubating/etaf-devtools": 2
+  },
+  "schema": 1
+}

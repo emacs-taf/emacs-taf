@@ -14,7 +14,7 @@
 (defvar etaf-tanks-game-speed)
 (defvar etaf-tanks-tank-speed)
 (defvar etaf-tanks-sensitivity)
-(defvar etaf-tanks-drive-mode)
+(defvar etaf-tanks-drive-style)
 (defvar etaf-tanks-frame-rate)
 (defvar etaf-tanks-board-size)
 
@@ -135,7 +135,7 @@ stutters between the press and the first repeat."
                   (if (plist-get caps :gpu) 60 30)
                 etaf-tanks-frame-rate)))
     (list :speed etaf-tanks-game-speed :tank-speed etaf-tanks-tank-speed
-          :sensitivity etaf-tanks-sensitivity :drive etaf-tanks-drive-mode
+          :sensitivity etaf-tanks-sensitivity :drive etaf-tanks-drive-style
           :frame-rate fps :board etaf-tanks-board-size)))
 
 (defun etaf-tanks--native-settings (settings)

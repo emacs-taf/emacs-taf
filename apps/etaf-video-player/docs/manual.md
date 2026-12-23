@@ -49,7 +49,7 @@ On `libmpv`, embedded soft subtitles (ASS/SSA/SRT/PGS/VobSub) and external `.srt
 
 ## Render modes and Retina frames
 
-`etaf-video-player-render-mode` sets the default mode (`image`, `ascii` or `color`); `C` switches modes without losing position or rate. `image` decodes at the frame's device pixel ratio (`etaf-video-player-device-pixel-ratio`, 2x on Retina) and draws one display slice per character row. `color` draws two true-color pixels per `▀` half-block cell capped at `etaf-video-player-color-columns` (32 by default). Terminals fall back automatically from `image` to `ascii`.
+`etaf-video-player-render-style` sets the default mode (`image`, `ascii` or `color`); `C` switches modes without losing position or rate. `image` decodes at the frame's device pixel ratio (`etaf-video-player-device-pixel-ratio`, 2x on Retina) and draws one display slice per character row. `color` draws two true-color pixels per `▀` half-block cell capped at `etaf-video-player-color-columns` (32 by default). Terminals fall back automatically from `image` to `ascii`.
 
 ## Keys
 

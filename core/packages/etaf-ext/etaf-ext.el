@@ -131,6 +131,10 @@
 ;;;###autoload (autoload 'etaf-ext-detach "etaf-ext" nil nil)
 ;; Detach extension ID from RUNTIME, wiping presentations, overlays, popups and keys.
 ;;
+;; Function: etaf-ext-context-p (obj)
+;;;###autoload (autoload 'etaf-ext-context-p "etaf-ext" nil nil)
+;; Return non-nil when OBJ is an `etaf-ext-context' attachment handle.
+;;
 ;; Function: etaf-ext-context (id &optional runtime)
 ;;;###autoload (autoload 'etaf-ext-context "etaf-ext" nil nil)
 ;; Return active `etaf-ext-context' for extension ID on RUNTIME without attaching,

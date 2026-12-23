@@ -71,27 +71,13 @@ etaf-reader-open-file` imports and opens one file. Point
 `etaf-reader-theme` and `etaf-reader-parser-command` at your own setup.
 
 The parser is found automatically: `etaf-reader-parser-command` first, then
-`PI_READER_PARSER`, the installed `ebook-parse` command (a Pi setup installs
-that shim too), then a shared skill checkout under
-`~/.pi/agent/skills/ebook-parse`.
+`ETAF_READER_PARSER`, an `ebook-parse` command on `PATH`, then the bundled
+`backends/ebook-parse/ebook_parse.py` script (requires Python 3).
 
-Install it once, either as a standalone CLI or as a Pi skill package:
-
-```sh
-# standalone CLI (no Pi; the app then finds `ebook-parse` on PATH)
-git clone https://forgejo.vhkd.top/pi-hub/ebook-parse-cli.git
-cd ebook-parse-cli && ./scripts/install-cli.sh   # links ~/.local/bin/ebook-parse
-
-# or with Pi
-pi install git:forgejo.vhkd.top/pi-hub/ebook-parse@v0.1.0
-```
-
-If the app cannot find a `pi install`ed parser, point it at the script:
+To point at a custom parser implementation instead:
 
 ```elisp
-(setq etaf-reader-parser-command
-      (list (expand-file-name
-             "~/.pi/agent/git/forgejo.vhkd.top/pi-hub/ebook-parse/skills/ebook-parse/scripts/ebook_parse.py")))
+(setq etaf-reader-parser-command '("/path/to/ebook-parse"))
 ```
 
 ## Minimal example

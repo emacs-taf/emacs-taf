@@ -13,6 +13,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _vcs
 DEFAULT_SCENARIOS = (
     'row-update.*',
     'list-append.*',
@@ -27,8 +29,9 @@ def snapshot(root):
     games/, so the whole tree shares a single revision.
     """
     if (root / '.jj').is_dir():
+        binary = _vcs.owner_binary(root)
         def jj(*args):
-            return subprocess.check_output(['jj', '--no-pager', *args], cwd=root,
+            return subprocess.check_output([binary, '--no-pager', *args], cwd=root,
                                            stderr=subprocess.DEVNULL)
         return {'.': {'revision': jj('log', '--no-graph', '-r', '@-', '-T', 'commit_id').decode().strip(),
                       'status': jj('diff', '-r', '@', '--summary').decode(),

@@ -3,7 +3,7 @@
 
 Supports both the layered monorepo layout:
   - core/packages/<pkg>  (core framework, extensions, installer, manual)
-  - libs/<pkg>           (standalone general-purpose libraries independent of ETAF)
+  - incubating/<pkg>     (monorepo-only incubating framework/tooling packages)
   - apps/<pkg>           (end-user applications)
   - games/<pkg>          (games)
 
@@ -18,7 +18,7 @@ import re
 ERT_DEFTEST_RE = re.compile(r'^\(ert-deftest\s+([^\s()]+)', re.M)
 ERT_NAME_RE = re.compile(r'[a-zA-Z][a-zA-Z0-9-]+')
 
-LAYERED_CONTAINERS = ("core/packages", "libs", "apps", "games")
+LAYERED_CONTAINERS = ("core/packages", "incubating", "apps", "games")
 LEGACY_CONTAINER = "packages"
 
 
@@ -100,13 +100,13 @@ def container_root(pkg_root: Path) -> Path | None:
 
     Matches:
       - <monorepo>/core/packages/<pkg>
-      - <monorepo>/libs/<pkg>
+      - <monorepo>/incubating/<pkg>
       - <monorepo>/apps/<pkg>
       - <monorepo>/games/<pkg>
       - <monorepo>/packages/<pkg>
     """
     pkg = Path(pkg_root).resolve()
-    if (pkg.parent.name in ("libs", "apps", "games", LEGACY_CONTAINER)
+    if (pkg.parent.name in ("incubating", "apps", "games", LEGACY_CONTAINER)
             and (pkg.parent.parent / "workspace.json").is_file()):
         return pkg.parent.parent
     if (pkg.parent.name == "packages"

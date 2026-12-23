@@ -58,7 +58,7 @@
       - any-glob-to-any-file: ["core/packages/etaf-db/**"]
 "pkg:etaf-devtools":
   - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-devtools/**"]
+      - any-glob-to-any-file: ["incubating/etaf-devtools/**"]
 "pkg:etaf-doc":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-doc/**"]

@@ -29,6 +29,7 @@ import tempfile
 import threading
 import time
 
+import _vcs
 import package_archive
 import workspace_layout
 
@@ -380,17 +381,7 @@ def change_graph_binary(root):
     jjosh and jj write incompatible repository metadata; never fall back to
     the wrong binary when the owner is missing from PATH.
     """
-    if not (root / ".jj").is_dir():
-        return None
-    repository = root / ".jj" / "repo"
-    # A secondary workspace stores a path to the owning repository here.
-    if repository.is_file():
-        target = Path(repository.read_text(encoding="utf-8").strip())
-        repository = target if target.is_absolute() else (repository.parent / target).resolve()
-    binary = "jjosh" if repository.is_dir() and (repository / "store" / "git").is_dir() else "jj"
-    if not shutil.which(binary):
-        raise ValueError(f"{root}: {binary} is not on PATH; it owns this checkout")
-    return binary
+    return _vcs.require_owner_binary(root)
 
 
 def package_directory(name):

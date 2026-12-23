@@ -22,7 +22,6 @@
 (declare-function image-size "image.c" (spec &optional pixels frame))
 (require 'etaf)
 (require 'etaf-ui)
-(require 'ebox)
 (require 'etaf-ncm-theme)
 (require 'etaf-ncm-model)
 (require 'etaf-ncm-egfx)

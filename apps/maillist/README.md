@@ -9,7 +9,6 @@ sync, SQLite caching, unified diff highlighting and automatic GNU Debbugs
 reply routing, while preserving your Emacs theme and mode-line.
 
 [Demo Video (1080p, 2 min)](https://www.bilibili.com/video/BV1oCyLzPEu8) ·
-[Direct MP4](https://vhkd.top/share/maillist-demo-v0.4.2.mp4) ·
 [ETAF Package Page](https://etaf.top/packages/maillist/) ·
 [User Manual](docs/manual.md) ·
 [Changelog](CHANGELOG.md)

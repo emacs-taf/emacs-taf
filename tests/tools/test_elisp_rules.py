@@ -229,6 +229,52 @@ class ElispRulesTests(unittest.TestCase):
             self.assertEqual(1, len(al_errs))
             self.assertIn("autoload-interactive-mismatch", al_errs[0][2])
 
+    def test_rules_17_to_22_anti_corruption_gates(self):
+        bad = (
+            ";;; -*- lexical-binding: t; -*-\n"
+            "(defcustom demo-render-mode 'fast \"Bad suffix.\" :type 'symbol)\n"
+            "(defun demo-leak () \"Read private dir.\" \"~/.pi/agent/foo\")\n"
+        )
+        errs = RULES.check_runtime_ast("apps/demo/lisp/demo.el", bad, is_app_or_game=True)
+        rules_hit = {msg.split("]")[0].lstrip("[") for _, _, msg in errs}
+        self.assertIn("defcustom-no-mode-suffix", rules_hit)
+        self.assertIn("no-personal-path-leak", rules_hit)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "scripts/baselines").mkdir(parents=True)
+            (root / "scripts/baselines/quality-ratchet.json").write_text(
+                '{"schema": 1, "files": {}, "pkg_cycles": {}}\n', encoding="utf-8"
+            )
+            (root / "workspace.json").write_text(
+                '{"schema": 3, "packages": {"demo": {"path": "apps/demo", "role": "application"}}}\n',
+                encoding="utf-8",
+            )
+            pkg = root / "apps/demo"
+            (pkg / "lisp").mkdir(parents=True)
+            (pkg / "demo.el").write_text(
+                ";;; demo.el --- Demo -*- lexical-binding: t; -*-\n(provide 'demo)\n",
+                encoding="utf-8",
+            )
+            (pkg / "lisp/demo-views.el").write_text(
+                ";;; demo-views.el --- Views -*- lexical-binding: t; -*-\n"
+                "(require 'demo-app)\n"
+                "(defun demo-v () (ignore-errors (run-at-time 0 nil #'ignore)))\n"
+                "(provide 'demo-views)\n",
+                encoding="utf-8",
+            )
+            (pkg / "lisp/demo-app.el").write_text(
+                ";;; demo-app.el --- App -*- lexical-binding: t; -*-\n"
+                "(declare-function demo-v \"demo-views\" ())\n"
+                "(provide 'demo-app)\n",
+                encoding="utf-8",
+            )
+            v_errs, _ = RULES.check_workspace(root)
+            hit = {msg.split("]")[0].lstrip("[") for _, _, msg in v_errs}
+            self.assertIn("no-silent-error-swallowing", hit)
+            self.assertIn("view-purity-ratchet", hit)
+            self.assertIn("intra-pkg-module-dag-ratchet", hit)
+
 
 if __name__ == "__main__":
     unittest.main()

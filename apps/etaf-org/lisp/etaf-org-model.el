@@ -988,6 +988,10 @@ file:line jumps from code widgets; LINK-HOVER and HEADING-UNDERLINE default t."
           :spoilers-revealed (etaf-org--read session :spoilers-revealed)
           :degraded (or (plist-get document :degraded) 0)
           :counts counts
+          :video-active (not (null (etaf-org--read session :video-active)))
+          :lightbox (when-let* ((lb (etaf-org--read session :lightbox)))
+                      (list :index (plist-get lb :index)
+                            :count (length (plist-get lb :items))))
           :error (etaf-org--read session :error))))
 
 (defun etaf-org--republish-theme (session)

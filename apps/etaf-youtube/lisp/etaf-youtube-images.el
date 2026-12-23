@@ -73,13 +73,8 @@ string is normalized to nil so direct routes never pass an empty `--proxy'."
                      "etaf-youtube"
                      (or (getenv "XDG_DATA_HOME")
                          (expand-file-name "~/.local/share"))))))
-         (candidates
-          (list (expand-file-name "route.json" xdg-dir)
-                (expand-file-name
-                 "local/skills/youtube/route.json"
-                 (or (getenv "PI_CODING_AGENT_DIR")
-                     (expand-file-name "~/.pi/agent")))))
-         (file (cl-find-if #'file-readable-p candidates)))
+         (file (let ((candidate (expand-file-name "route.json" xdg-dir)))
+                 (and (file-readable-p candidate) candidate))))
     (when file
       (condition-case nil
           (with-temp-buffer

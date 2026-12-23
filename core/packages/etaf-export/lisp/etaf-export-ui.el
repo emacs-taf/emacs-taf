@@ -26,7 +26,7 @@
 (require 'etaf-export-svg)
 (require 'etaf-export-pdf)
 
-(defvar etaf-export-default-page-mode)
+(defvar etaf-export-default-page-layout)
 (defvar etaf-export-default-theme)
 (defvar etaf-export-page-numbers)
 (defvar etaf-export-margin)
@@ -57,8 +57,8 @@
 
 (defun etaf-export--default-prefs ()
   "Return fresh export preferences plist derived from `defcustom' defaults."
-  (list :page-mode (if (memq etaf-export-default-page-mode etaf-export--page-mode-ring)
-                       etaf-export-default-page-mode
+  (list :page-mode (if (memq etaf-export-default-page-layout etaf-export--page-mode-ring)
+                       etaf-export-default-page-layout
                      'a4)
         :theme (if (memq etaf-export-default-theme '(current light))
                    etaf-export-default-theme

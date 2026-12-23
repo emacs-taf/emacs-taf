@@ -2623,6 +2623,15 @@
 ;; the Scope owns its watcher.  Read it inside the View property or render it
 ;; updates, for example :background-color (if (funcall selected id) ...).
 ;;
+;; Macro: etaf-untracked (&rest body)
+;;;###autoload (autoload 'etaf-untracked "etaf" nil nil 'macro)
+;; Evaluate BODY without collecting reactive dependencies on the active observer.
+;;
+;; Function: etaf-keymap-define-entries (map name group parent entries)
+;;;###autoload (autoload 'etaf-keymap-define-entries "etaf" nil nil)
+;; Populate sparse keymap MAP in place with ENTRIES and record help metadata
+;; under NAME and GROUP, optionally inheriting from PARENT.
+;;
 ;; Function: etaf-watch (source callback &key immediate (flush 'pre) test name)
 ;;;###autoload (autoload 'etaf-watch "etaf" nil nil)
 ;; Watch SOURCE and call CALLBACK with NEW and OLD values.

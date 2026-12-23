@@ -313,7 +313,7 @@ preferences > global defaults.  Multiple matching rules merge in priority order.
                     etaf-translate-glossary)))
       (list :site site
             :mode (etaf-translate--check-mode
-                   (funcall pick :mode etaf-translate-default-mode))
+                   (funcall pick :mode etaf-translate-default-layout))
             :style (etaf-translate--check-style
                     (funcall pick :style etaf-translate-default-style))
             :scope (etaf-translate--check-scope

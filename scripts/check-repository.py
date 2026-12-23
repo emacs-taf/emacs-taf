@@ -15,6 +15,7 @@ from urllib.parse import unquote
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _vcs
 import workspace_layout
 
 POLICY_VERSION = 17
@@ -28,7 +29,7 @@ DOC_NAMES = {'README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'CHANGELOG.zh-CN.md
 WORKSPACE_DOC_NAMES = {'docs/keyboard-navigation.zh-CN.md',
                        'core/README.md', 'core/README.zh-CN.md'}
 DIRS = {'lisp', 'tests', 'examples', 'media', 'benchmarks', 'scripts', 'docs', 'native', 'packages',
-        'core', 'libs', 'apps', 'games',
+        'core', 'incubating', 'apps', 'games',
         'dictionaries', 'design', 'book', 'site', 'backends', '.github', '.gitea', '.githooks'}
 # A reference book is product content rendered by its package: one Markdown
 # chapter per file under book/<language>/, with the same link checks as docs.
@@ -37,7 +38,7 @@ BOOK_CHAPTER = re.compile(r'book/[a-z]{2}(?:-[A-Z][A-Za-z]+)?/[a-z0-9]+(?:-[a-z0
 # licenses belong to their own projects.
 SKIP = {'.git', '.jj', '__pycache__', 'target', '.omx', '.worktrees', '.claude',
         'node_modules'}
-SHARED = ('scripts/elisp_sexp.py', 'scripts/check-api.py', 'scripts/check-api.el', 'scripts/api-workspace.json', 'scripts/workspace_layout.py', '.editorconfig', 'scripts/check-repository.py', 'scripts/run-acceptance.py', '.githooks/pre-commit', '.githooks/commit-msg', 'scripts/check-commit-message.py',
+SHARED = ('scripts/_vcs.py', 'scripts/elisp_sexp.py', 'scripts/check-api.py', 'scripts/check-api.el', 'scripts/api-workspace.json', 'scripts/workspace_layout.py', '.editorconfig', 'scripts/check-repository.py', 'scripts/run-acceptance.py', '.githooks/pre-commit', '.githooks/commit-msg', 'scripts/check-commit-message.py',
           '.github/workflows/structure.yml', 'scripts/package_archive.py')
 
 # A length the canvas draws is measured with the canvas's own face: `ch' and
@@ -158,22 +159,8 @@ def git_worktree_p(root):
 
 
 def owner_binary(root):
-    """Return the change graph binary that owns ROOT's checkout.
-
-    jjosh keeps a private object store under the repository, while a jj
-    checkout reaches one through a Git directory.  Both write metadata the
-    other refuses to read, so asking the wrong one leaves the checkout unusable
-    for its owner.
-    """
-    repository = root / '.jj' / 'repo'
-    # A secondary workspace stores a path to the owning repository here, so
-    # read through it instead of treating the workspace as a Git-backed jj.
-    if repository.is_file():
-        target = Path(repository.read_text(encoding='utf-8').strip())
-        repository = target if target.is_absolute() else (repository.parent / target).resolve()
-    if repository.is_dir() and (repository / 'store' / 'git').is_dir():
-        return 'jjosh'
-    return 'jj'
+    """Return the change graph binary that owns ROOT's checkout."""
+    return _vcs.owner_binary(root)
 
 
 def package_of_container(root):
@@ -280,8 +267,14 @@ def check(root, files=None, notices=None):
                     if (pkg_dir / vcs).exists():
                         fail(f'{rel_pkg}/{vcs}',
                              'nested VCS directory inside package container; keep one shared checkout')
-            valid_roles = {'framework', 'extension', 'library', 'application', 'game'}
+            valid_roles = {'engine', 'framework', 'extension', 'library', 'installer',
+                           'manual', 'devtools', 'application', 'game'}
             valid_statuses = {None, 'active', 'incubating'}
+            proj_prefixes = [
+                str(pmeta.get('prefix') or '').strip('/')
+                for pmeta in (registry.get('projections') or {}).values()
+                if isinstance(pmeta, dict) and pmeta.get('prefix')
+            ]
             release_pkg_set = set()
             release_target_set = set()
             rel_sel_path = root / 'release-dependencies.json'
@@ -306,6 +299,11 @@ def check(root, files=None, notices=None):
                     if meta.get('repo') or meta.get('projection'):
                         fail('workspace.json',
                              f'{name}: incubating package must not declare standalone repo or projection')
+                    pkg_rel = str(meta.get('path') or '').strip('/')
+                    for pfx in proj_prefixes:
+                        if pfx and (pkg_rel == pfx or pkg_rel.startswith(pfx + '/')):
+                            fail('workspace.json',
+                                 f'{name}: incubating package must not live under projection prefix {pfx!r}; move under incubating/')
                 if isinstance(meta.get('path'), str):
                     expected_dir = (root / meta['path']).resolve()
                     if name in actual_map and actual_map[name].resolve() != expected_dir:
@@ -627,7 +625,7 @@ def install_selection_errors(root):
 
 
 README_PKG_LINK = re.compile(
-    r'\|\s*\[`?([a-z][a-z0-9-]*)`?\]\((?:https://github\.com/emacs-taf/[a-z0-9./-]+|(?:core/packages|libs|apps|games|packages)/[a-z0-9-]+)\)'
+    r'\|\s*\[`?([a-z][a-z0-9-]*)`?\]\((?:https://github\.com/emacs-taf/[a-z0-9./-]+|(?:core/packages|incubating|libs|apps|games|packages)/[a-z0-9-]+)\)'
 )
 OUTSIDE_HEADING = re.compile(
     r'^## (?:Outside this (?:checkout|monorepo)|不在本检出中的仓库|独立仓库（不在本 Monorepo 中）)\s*$',

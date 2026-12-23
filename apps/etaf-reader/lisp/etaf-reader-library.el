@@ -46,22 +46,37 @@ directly.  The parser must implement the `ebook-parse' CLI contract."
 ;;; Default parser (ebook-parse CLI)
 ;;; ---------------------------------------------------------------------------
 
+(defun etaf-reader--package-root ()
+  "Return the root directory containing `etaf-reader.el'."
+  (or (catch 'found
+        (dolist (file (list (and load-file-name
+                                 (not (string-suffix-p ".eln" load-file-name))
+                                 load-file-name)
+                            (locate-library "etaf-reader")))
+          (when (stringp file)
+            (let* ((dir (file-name-directory file))
+                   (parent (and dir (file-name-directory (directory-file-name dir)))))
+              (dolist (cand (list dir parent))
+                (when (and cand
+                           (file-exists-p (expand-file-name "backends/ebook-parse/ebook_parse.py" cand)))
+                  (throw 'found cand)))))))
+      default-directory))
+
 (defun etaf-reader--discover-parser ()
   "Return the command prefix for the ebook parser.
-Discovery order: `etaf-reader-parser-command', the `PI_READER_PARSER'
-environment variable, the installed `ebook-parse' command, then the shared
-skill checkout."
+Discovery order: `etaf-reader-parser-command', the `ETAF_READER_PARSER'
+environment variable, an installed `ebook-parse' command on PATH, then the
+bundled `backends/ebook-parse/ebook_parse.py' script."
   (let ((configured (or etaf-reader-parser-command
-                        (let ((env (getenv "PI_READER_PARSER")))
-                          (and env (list env))))))
+                        (let ((env (getenv "ETAF_READER_PARSER")))
+                          (and env (not (string-empty-p env)) (list env))))))
     (cond
      (configured configured)
      ((executable-find "ebook-parse") (list (executable-find "ebook-parse")))
      (t
       (let ((script (expand-file-name
-                     "skills/ebook-parse/scripts/ebook_parse.py"
-                     (or (getenv "PI_CODING_AGENT_DIR")
-                         (expand-file-name "~/.pi/agent")))))
+                     "backends/ebook-parse/ebook_parse.py"
+                     (etaf-reader--package-root))))
         (when (file-readable-p script) (list "python3" script)))))))
 
 (defun etaf-reader--run-parser (arguments)

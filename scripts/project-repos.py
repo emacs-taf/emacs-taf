@@ -55,6 +55,15 @@ def select_targets(root: Path, *, targets: list[str] | None = None,
 def split_prefix(root: Path, prefix: str, *, rev: str = "HEAD",
                  engine: str = "auto") -> str:
     """Split PREFIX at REV into a standalone commit SHA and return it."""
+    ws = workspace_layout.load_workspace(root)
+    pfx = prefix.strip("/")
+    for name, meta in (ws.get("packages") or {}).items():
+        if workspace_layout.is_incubating(meta):
+            rel = str(meta.get("path") or "").strip("/")
+            if rel == pfx or rel.startswith(pfx + "/"):
+                raise RuntimeError(
+                    f"Refusing to project {prefix!r}: incubating package {name!r} resides at {rel!r}"
+                )
     use_splitsh = (engine == "splitsh") or (engine == "auto" and shutil.which("splitsh-lite"))
     if use_splitsh:
         if rev != "HEAD":
