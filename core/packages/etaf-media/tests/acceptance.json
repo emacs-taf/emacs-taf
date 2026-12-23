@@ -5,8 +5,6 @@
     "tests",
     "../../../../emacs-gfx/packages/egfx",
     "../etaf-ui",
-    "../etaf-anim",
-    "../etaf-data",
     "../etaf",
     "../ebox",
     "../ecss"

@@ -66,9 +66,6 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (etaf-translate "Immersive page translation extension" extension nil melpa)
     (etaf-install "Install ETAF" framework etaf-install)
     (etaf "ETAF core microkernel" framework nil)
-    (etaf-anim "Reactive animation and color transitions" framework nil)
-    (etaf-data "Reactive data controllers, async, store and processes" framework nil)
-    (etaf-gpu "GPU vector renderer and egfx host bridge" framework nil)
     (etaf-shell "Application shell, pane navigation, palette and help" framework nil)
     (etaf-ui "ETAF components and gallery" framework etaf-ui-gallery-open)
     (etaf-doc "Shared document parsing, typesetting and widgets" framework nil)
@@ -76,7 +73,6 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     ;; The window manager itself comes from MELPA, which the installer only
     ;; registers when a target asks for it.
     (etaf-posframe "Floating panel host" framework nil melpa)
-    (etaf-db "ETAF SQLite backend" framework nil sqlite)
     (etaf-media "Native video playback (libmpv/ffmpeg)" framework nil)
     (etaf-gamekit "Game runtime for Godot battles" framework nil)
     (ebox "Box model renderer" framework nil)

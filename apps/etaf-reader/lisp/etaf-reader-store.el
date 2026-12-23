@@ -22,8 +22,6 @@
 (require 'subr-x)
 (require 'json)
 (require 'etaf)
-(require 'etaf-data)
-(require 'etaf-db)
 (require 'etaf-reader-theme)
 
 (defcustom etaf-reader-store-file

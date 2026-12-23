@@ -10,7 +10,7 @@
 
 (require 'cl-lib)
 (require 'xml)
-(require 'etaf-anim)
+(require 'etaf)
 (require 'etaf-ui-primitives)
 
 (defun etaf-ui--statistic-format (current target)

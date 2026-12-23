@@ -205,7 +205,7 @@
 ## 版本
 
 <!-- BEGIN:GENERATED:manual-versions-zh -->
-本版描述 `ecss 0.1.5`、`ekp 1.0.11`、`ebox 3.1.20`、`etaf 0.3.27`、`etaf-anim 0.1.0`、`etaf-data 0.1.0`、`etaf-db 0.1.6`、`etaf-ui 0.3.22`、`etaf-shell 0.1.0`、`etaf-media 0.1.6`、`etaf-doc 0.1.5`、`etaf-gpu 0.1.0` 和 `etaf-posframe 0.3.7`。本书与代码一同维护：本书已覆盖的包有公共接口缺少条目、签名与代码不符、正文点名了非公共符号，或上面的版本与包不符时，构建检查都会失败。
+本版描述 `ecss 0.1.5`、`ekp 1.0.11`、`ebox 3.1.20`、`etaf 0.3.27`、`etaf-ui 0.3.22`、`etaf-shell 0.1.0`、`etaf-media 0.1.6`、`etaf-doc 0.1.5` 和 `etaf-posframe 0.3.7`。本书与代码一同维护：本书已覆盖的包有公共接口缺少条目、签名与代码不符、正文点名了非公共符号，或上面的版本与包不符时，构建检查都会失败。
 <!-- END:GENERATED:manual-versions-zh -->
 
 ## 在 Emacs 中阅读本手册

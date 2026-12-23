@@ -14,7 +14,6 @@
 (require 'subr-x)
 (require 'image)
 (require 'etaf)
-(require 'etaf-anim)
 (require 'etaf-media-probe)
 (require 'etaf-media-mpv)
 

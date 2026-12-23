@@ -605,15 +605,11 @@ CANONICAL_RINGS = {
     'ekp': 0,
     'ebox': 0,
     'etaf': 1,
-    'etaf-anim': 2,
-    'etaf-data': 2,
-    'etaf-db': 2,
     'etaf-ui': 2,
     'etaf-posframe': 3,
     'etaf-shell': 3,
     'etaf-media': 3,
     'etaf-doc': 3,
-    'etaf-gpu': 3,
     'etaf-ext': 3,
     'etaf-gamekit': 3,
     'etaf-devtools': 3,
@@ -683,7 +679,6 @@ def check_rings(graph, check_mod, root):
         ('etaf-doc', 'etaf-install'),
         ('etaf-media', 'etaf-install'),
         ('etaf-ui', 'etaf-shell'),
-        ('etaf-ui', 'etaf-gpu'),
         ('etaf-ui', 'etaf-posframe'),
     })
 

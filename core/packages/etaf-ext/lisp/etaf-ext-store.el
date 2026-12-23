@@ -13,7 +13,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 'etaf-db)
+(require 'etaf)
 (require 'etaf-ext-core)
 
 (defconst etaf-ext--store-schema

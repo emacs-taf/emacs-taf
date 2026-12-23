@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-shell)
 (require 'etaf-ncm-cache)
 (require 'etaf-ncm-service)

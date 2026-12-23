@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-anim)
 (require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-ncm-theme)
@@ -28,7 +27,7 @@
 (require 'etaf-ncm-views-now)
 (require 'etaf-ncm-commands)
 
-(declare-function etaf-gpu-info "etaf-gpu" (&optional buffer-or-name))
+(declare-function etaf-gpu-info "etaf" (&optional buffer-or-name))
 
 ;;; Application Component and entry points
 ;;; ---------------------------------------------------------------------------

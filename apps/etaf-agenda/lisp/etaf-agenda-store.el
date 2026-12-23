@@ -15,7 +15,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-db)
 
 (defcustom etaf-agenda-database-file
   (locate-user-emacs-file "etaf-agenda/agenda.sqlite3")

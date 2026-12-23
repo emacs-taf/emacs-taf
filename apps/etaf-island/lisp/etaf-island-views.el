@@ -15,7 +15,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-anim)
 (require 'etaf-ui)
 (require 'etaf-shell)
 (require 'etaf-island-theme)

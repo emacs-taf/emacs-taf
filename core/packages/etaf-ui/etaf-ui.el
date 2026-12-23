@@ -4,7 +4,7 @@
 ;; Author: ETAF contributors
 ;; Version: 0.3.22
 ;; Keywords: ui, convenience
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-anim "0.1.0") (etaf-data "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27"))
 ;; URL: https://github.com/emacs-taf/etaf
 
 ;;; Commentary:
@@ -1963,8 +1963,6 @@ Native-compiled entries live in `eln-cache', so their location says
 nothing about where the package directory is.")
 
 (require 'etaf)
-(require 'etaf-anim)
-(require 'etaf-data)
 (require 'etaf-ui-host-theme)
 (require 'etaf-ui-dual-theme)
 (require 'etaf-ui-primitives)

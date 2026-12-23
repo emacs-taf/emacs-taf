@@ -36,7 +36,7 @@ git clone https://github.com/emacs-taf/etaf-desktop.git
 ```
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui" "etaf-shell"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui" "etaf-shell"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (add-to-list 'load-path "/path/to/etaf-desktop")
 (require 'etaf-desktop)

@@ -336,7 +336,7 @@ class PackageReleaseStageTests(unittest.TestCase):
             shutil.copyfile(ROOT / "scripts" / name, self.root / "scripts" / name)
         shutil.copytree(ROOT / "core/packages/etaf-install", self.root / "packages/etaf-install",
                         ignore=shutil.ignore_patterns("*.elc"))
-        targets = ("etaf-ui", "etaf", "etaf-manual", "ekp", "etaf-db")
+        targets = ("etaf-ui", "etaf", "etaf-manual", "ekp", "etaf-ext")
         (self.root / ".gitignore").write_text("__pycache__/\n")
         packages = {}
         for name in targets:

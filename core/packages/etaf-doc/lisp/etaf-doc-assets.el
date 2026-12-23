@@ -17,7 +17,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 
 (declare-function find-lisp-object-file-name "find-func" (object type))
 (declare-function help-function-arglist "help-fns" (def &optional preserve-names))

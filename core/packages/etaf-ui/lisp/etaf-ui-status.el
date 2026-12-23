@@ -11,7 +11,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-anim)
+(require 'etaf)
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-button)
 

@@ -247,9 +247,9 @@ class InstallTests(unittest.TestCase):
     def test_missing_sqlite_capability_is_reported_before_installation(self):
         self.run_lisp("""
 (cl-letf (((symbol-function 'sqlite-available-p) (lambda () nil)))
-  (let ((facts (etaf-install-doctor 'etaf-db)) failed)
+  (let ((facts (etaf-install-doctor 'etaf-agenda)) failed)
     (when (plist-get facts :ready) (error "Missing capability reported ready"))
-    (condition-case condition (etaf-install 'etaf-db t)
+    (condition-case condition (etaf-install 'etaf-agenda t)
       (user-error (setq failed (string-match-p "sqlite3" (error-message-string condition)))))
     (unless failed (error "Capability failure has no actionable explanation"))))
 (when (file-exists-p package-user-dir) (error "Preflight failure modified packages"))
@@ -766,7 +766,7 @@ class InstallTests(unittest.TestCase):
                  (concat "/usr/local/bin/" prog)))))
     ;; Zero-CLI targets (including prebuilt-native `ekp' and managed-engine `etaf-tanks')
     ;; must have nil :system-cli and show "—" in System CLI.
-    (dolist (pkg '(etaf-ui ekp etaf-tanks etaf-db))
+    (dolist (pkg '(etaf-ui ekp etaf-tanks etaf))
       (when (plist-get (etaf-install-status pkg) :system-cli)
         (error "Expected no manual System CLI for %s: %S" pkg (etaf-install-status pkg))))
     ;; `etaf-ncm' lists only manual OS CLIs (node/python3/mpv + optional qrencode),

@@ -3,7 +3,6 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
 (require 'etaf)
-(require 'etaf-anim)
 (require 'etaf-gamekit)
 (require 'etaf-xiangqi-model)
 

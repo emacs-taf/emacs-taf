@@ -22,8 +22,8 @@
       "deps_zh": "ecss"
     },
     "etaf": {
-      "en": "Components, state and application runtime",
-      "zh": "组件、响应式状态与应用运行时",
+      "en": "Declarative components, reactive state, animations, data controllers, SQLite persistence, GPU renderer and application runtime",
+      "zh": "声明式组件、响应式状态、动画、数据控制器、SQLite 持久化、GPU 渲染后端与应用运行时",
       "core_en": "Declarative components, reactive state, hosts and application lifecycle",
       "core_zh": "声明式组件、响应式状态、宿主与应用生命周期"
     },
@@ -51,35 +51,11 @@
       "core_en": "Universal extension engine, lifecycle manager and host hooks",
       "core_zh": "通用扩展引擎、生命周期管理与宿主钩子"
     },
-    "etaf-db": {
-      "en": "Database backends for ETAF; currently SQLite",
-      "zh": "ETAF 数据库后端（目前支持 SQLite）",
-      "core_en": "Data storage backends for ETAF applications (SQLite)",
-      "core_zh": "ETAF 应用数据存储后端（SQLite）"
-    },
     "etaf-install": {
       "en": "Official `package.el` installer, capability doctor, native module downloader and package manager",
       "zh": "官方 `package.el` 安装入口、能力诊断、预编译原生模块下载与包管理界面",
       "core_en": "Official `package.el` installer, capability doctor, native module manager and package manager",
       "core_zh": "官方 `package.el` 安装器、环境体检、预编译原生模块与包管理"
-    },
-    "etaf-anim": {
-      "en": "Reactive animation transitions, springs, timelines, frame loops and OKLab color mixing",
-      "zh": "响应式动画过渡、弹簧物理、时间轴、帧循环与 OKLab 混色",
-      "core_en": "Reactive transitions, springs, timelines and OKLab color mixing",
-      "core_zh": "响应式过渡、弹簧、时间轴与 OKLab 混色"
-    },
-    "etaf-data": {
-      "en": "Reactive data controllers, async adapters, path-isolated stores, process helpers and list caches",
-      "zh": "响应式数据控制器、异步适配器、路径隔离 Store、子进程辅助与列表缓存",
-      "core_en": "Reactive data controllers, async adapters, stores, process and list caches",
-      "core_zh": "响应式数据控制器、异步适配器、Store、子进程与列表缓存"
-    },
-    "etaf-gpu": {
-      "en": "GPU vector renderer backend and shared inline `egfx` host geometry helpers",
-      "zh": "GPU 矢量渲染器后端与共享内联 `egfx` 宿主几何辅助",
-      "core_en": "GPU vector renderer backend and shared inline `egfx` host helpers",
-      "core_zh": "GPU 矢量渲染器后端与共享内联 `egfx` 宿主辅助"
     },
     "etaf-shell": {
       "en": "Application lifecycle shell, pane navigation, command palette, quick-jump, help overlay and live activities",
@@ -92,8 +68,8 @@
       "zh": "核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top>",
       "core_en": "Bilingual ETAF Reference Manual (`M-x etaf-manual-open`) and `https://etaf.top` site source",
       "core_zh": "中英双语 ETAF 参考手册（`M-x etaf-manual-open`）与 `https://etaf.top` 官网源码",
-      "deps_en": "etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-db, etaf-posframe",
-      "deps_zh": "etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-db、etaf-posframe"
+      "deps_en": "etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-posframe",
+      "deps_zh": "etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-posframe"
     },
     "etaf-devtools": {
       "en": "Live DOM/box-tree inspector, hover picker and diagnostic overlay for ETAF buffers (incubating)",
@@ -220,15 +196,11 @@
     "ekp",
     "ebox",
     "etaf",
-    "etaf-anim",
-    "etaf-data",
-    "etaf-db",
     "etaf-ui",
     "etaf-shell",
     "etaf-posframe",
     "etaf-media",
     "etaf-doc",
-    "etaf-gpu",
     "etaf-ext",
     "etaf-gamekit",
     "etaf-install",

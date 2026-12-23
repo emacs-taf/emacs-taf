@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 POSFRAME_DIR ?= $(lastword $(sort $(wildcard $(HOME)/.emacs.d/elpa/posframe-*)))
-PROVIDERS = -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui -L ../etaf-shell -L ../ebox -L ../ecss
+PROVIDERS = -L ../etaf -L ../etaf-ui -L ../etaf-shell -L ../ebox -L ../ecss
 LOAD_PATH = -L . -L lisp -L tests $(PROVIDERS) $(if $(POSFRAME_DIR),-L $(POSFRAME_DIR))
 SOURCES = lisp/etaf-posframe-options.el lisp/etaf-posframe-pool.el lisp/etaf-posframe-chrome.el lisp/etaf-posframe-layout.el lisp/etaf-posframe-panel.el lisp/etaf-posframe-app.el lisp/etaf-posframe-modal.el etaf-posframe.el examples/etaf-symbol-card.el tests/etaf-posframe-tests.el
 

@@ -7,9 +7,6 @@
     "../../core/packages/ecss",
     "../../core/packages/ekp",
     "../../core/packages/etaf",
-    "../../core/packages/etaf-anim",
-    "../../core/packages/etaf-data",
-    "../../core/packages/etaf-gpu",
     "../../core/packages/etaf-shell",
     "../../core/packages/etaf-ui",
     "../../core/packages/etaf-doc"

@@ -13,8 +13,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
-(require 'etaf-db)
 
 (defcustom etaf-term-db-file
   (expand-file-name

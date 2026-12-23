@@ -23,7 +23,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-db)
 (require 'tabella-theme)
 (require 'tabella-frontmatter)
 (require 'tabella-schema)

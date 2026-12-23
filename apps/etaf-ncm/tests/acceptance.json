@@ -4,13 +4,10 @@
     ".",
     "tests",
     "../etaf",
-    "../etaf-anim",
-    "../etaf-data",
     "../etaf-shell",
     "../etaf-ui",
     "../ebox",
-    "../ecss",
-    "../etaf-db"
+    "../ecss"
   ],
   "support": []
 }

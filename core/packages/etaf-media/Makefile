@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 EGFX_DIR ?= $(firstword $(wildcard ../../../../emacs-gfx/packages/egfx ../egfx))
-LOAD_PATH = -L . -L lisp -L tests $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf-ui -L ../etaf-anim -L ../etaf-data -L ../etaf -L ../ebox -L ../ecss
+LOAD_PATH = -L . -L lisp -L tests $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf-ui -L ../etaf -L ../ebox -L ../ecss
 SOURCES = \
 	lisp/etaf-media-source.el \
 	lisp/etaf-media-mpv-gpu.el \
@@ -63,7 +63,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui $(if $(EGFX_DIR),-L $(EGFX_DIR))
+API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-ui $(if $(EGFX_DIR),-L $(EGFX_DIR))
 
 check: structure-check compile acceptance api-check
 

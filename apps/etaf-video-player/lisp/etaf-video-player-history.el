@@ -16,7 +16,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-(require 'etaf-db)
+(require 'etaf)
 (require 'etaf-video-player-theme)
 
 (defcustom etaf-video-player-history-file nil

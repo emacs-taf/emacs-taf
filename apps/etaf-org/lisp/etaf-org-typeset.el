@@ -13,7 +13,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-ui)
 (require 'etaf-doc)
 (require 'etaf-org-cache)

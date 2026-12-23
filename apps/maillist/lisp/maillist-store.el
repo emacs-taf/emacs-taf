@@ -22,7 +22,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-db)
 
 (defgroup maillist nil
   "Mailing-list archive client."

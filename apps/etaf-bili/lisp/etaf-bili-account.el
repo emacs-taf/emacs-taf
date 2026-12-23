@@ -15,7 +15,6 @@
 (require 'json)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-bili-theme)

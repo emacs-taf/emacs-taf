@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-PROVIDERS = -L ../etaf -L ../etaf-ui -L ../etaf-anim -L ../etaf-data -L ../ebox -L ../ecss
+PROVIDERS = -L ../etaf -L ../etaf-ui -L ../ebox -L ../ecss
 LOAD_PATH = -L . -L lisp -L tests $(PROVIDERS)
 SOURCES = \
 	lisp/etaf-app.el \
@@ -53,7 +53,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui
+API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-ui
 
 check: structure-check compile acceptance api-check
 

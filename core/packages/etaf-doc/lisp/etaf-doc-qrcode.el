@@ -13,7 +13,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-doc-cache)
 
 (defconst etaf-doc-qrcode--default-directory

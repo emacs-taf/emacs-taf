@@ -18,24 +18,6 @@
         "examples"
       ]
     },
-    "etaf-anim": {
-      "resources": [
-        "docs",
-        "examples"
-      ]
-    },
-    "etaf-data": {
-      "resources": [
-        "docs",
-        "examples"
-      ]
-    },
-    "etaf-gpu": {
-      "resources": [
-        "docs",
-        "examples"
-      ]
-    },
     "etaf-shell": {
       "resources": [
         "docs"
@@ -74,11 +56,6 @@
       ]
     },
     "etaf-translate": {
-      "resources": [
-        "docs"
-      ]
-    },
-    "etaf-db": {
       "resources": [
         "docs"
       ]
@@ -191,13 +168,9 @@
     "etaf-posframe",
     "etaf-ext",
     "etaf",
-    "etaf-anim",
-    "etaf-data",
-    "etaf-gpu",
     "etaf-shell",
     "etaf-media",
     "etaf-manual",
-    "etaf-db",
     "ekp",
     "ebox",
     "ecss",

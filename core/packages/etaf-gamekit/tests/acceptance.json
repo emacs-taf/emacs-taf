@@ -6,8 +6,6 @@
     "../ebox",
     "../../../../emacs-gfx/packages/egfx",
     "../etaf",
-    "../etaf-anim",
-    "../etaf-data",
     "../etaf-ui",
     "../etaf-shell"
   ],

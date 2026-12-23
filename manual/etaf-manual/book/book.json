@@ -12,14 +12,10 @@
     "ekp",
     "ebox",
     "etaf",
-    "etaf-anim",
-    "etaf-data",
-    "etaf-db",
     "etaf-ui",
     "etaf-shell",
     "etaf-media",
     "etaf-doc",
-    "etaf-gpu",
     "etaf-posframe"
   ],
   "references": [
@@ -34,14 +30,10 @@
     "ekp",
     "ebox",
     "etaf",
-    "etaf-anim",
-    "etaf-data",
-    "etaf-db",
     "etaf-ui",
     "etaf-shell",
     "etaf-media",
     "etaf-doc",
-    "etaf-gpu",
     "etaf-posframe"
   ],
   "parts": [

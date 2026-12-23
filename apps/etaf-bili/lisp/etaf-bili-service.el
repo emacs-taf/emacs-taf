@@ -23,7 +23,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-media)
 (require 'etaf-bili-parse)
 (require 'etaf-bili-danmaku)

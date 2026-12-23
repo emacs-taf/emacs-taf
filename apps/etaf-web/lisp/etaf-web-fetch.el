@@ -15,7 +15,7 @@
 (require 'url)
 (require 'url-parse)
 (require 'url-util)
-(require 'etaf-data)
+(require 'etaf)
 (require 'etaf-web-compile)
 
 (defcustom etaf-web-cache-directory "~/.cache/etaf-web/"

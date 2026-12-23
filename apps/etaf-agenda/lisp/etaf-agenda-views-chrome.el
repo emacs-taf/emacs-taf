@@ -14,7 +14,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-ui)
 (require 'etaf-agenda-i18n)
 (require 'etaf-agenda-theme)

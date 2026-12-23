@@ -19,7 +19,6 @@
 (require 'url)
 (require 'url-parse)
 (require 'etaf)
-(require 'etaf-data)
 
 (defconst etaf-doc-cache--default-root
   (expand-file-name "etaf-doc/"

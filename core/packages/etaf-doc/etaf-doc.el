@@ -4,7 +4,7 @@
 
 ;; Author: ETAF contributors
 ;; Version: 0.1.5
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-data "0.1.0") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: text, tools, ui
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -674,7 +674,6 @@
       (add-to-list 'load-path lisp-dir))))
 
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-ui)
 (require 'etaf-doc-frontmatter)
 (require 'etaf-doc-span)

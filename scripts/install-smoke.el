@@ -123,10 +123,10 @@ matching `etaf-install-doctor')."
 (declare-function etaf-focus "etaf" (&optional runtime host-ref))
 (declare-function etaf-activate "etaf" (&optional runtime))
 (declare-function ekp-hyphen-create "ekp" (&optional lang file left right))
-(declare-function etaf-sqlite-column "etaf-db" (id sql-name &rest options))
-(declare-function etaf-sqlite-table "etaf-db" (id columns &optional primary-key))
-(declare-function etaf-sqlite-database "etaf-db" (file table))
-(declare-function etaf-sqlite-initialize "etaf-db" (database))
+(declare-function etaf-db-column "etaf" (id sql-name &rest options))
+(declare-function etaf-db-table "etaf" (id columns &optional primary-key))
+(declare-function etaf-db-database "etaf" (file table))
+(declare-function etaf-db-initialize "etaf" (database))
 (declare-function etaf-posframe-theme "etaf-posframe" (frame))
 
 (let* ((archive (getenv "ETAF_INSTALL_ARCHIVE"))
@@ -176,7 +176,7 @@ matching `etaf-install-doctor')."
                  target status))))
     ;; Framework targets must be usable immediately. An application's external
     ;; tools are runtime capabilities: the package installs, opening waits.
-    (when (memq target '(etaf-ui etaf-doc etaf etaf-media etaf-manual ekp etaf-db))
+    (when (memq target '(etaf-ui etaf-doc etaf etaf-media etaf-manual ekp))
       (unless (plist-get (etaf-install-doctor target) :ready)
         (error "Installed target is missing required capabilities"))))
   (dolist (entry package-alist)
@@ -352,12 +352,12 @@ matching `etaf-install-doctor')."
     (require target)
     (unless (memq target (funcall (intern "etaf-ext-list")))
       (error "Installed extension %s did not register in etaf-ext" target)))
-  (when (eq target 'etaf-db)
+  (when (and (eq target 'etaf) (fboundp 'etaf-db-available-p) (etaf-db-available-p))
     (let* ((file (expand-file-name "installation.sqlite" profile))
-           (table (etaf-sqlite-table
+           (table (etaf-db-table
                    'installation
-                   (list (etaf-sqlite-column 'id "id" :type 'integer)) 'id)))
-      (etaf-sqlite-initialize (etaf-sqlite-database file table))
+                   (list (etaf-db-column 'id "id" :type 'integer)) 'id)))
+      (etaf-db-initialize (etaf-db-database file table))
       (unless (file-regular-p file) (error "Installed SQLite backend did not initialize"))))
   ;; Verify that installed first-party ETAF tarballs (both generated autoloads
   ;; and loaded bytecode) leak zero private (`--') interactive commands into M-x.

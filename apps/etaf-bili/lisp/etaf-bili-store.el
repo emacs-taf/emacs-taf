@@ -17,13 +17,13 @@
 (require 'cl-lib)
 (require 'json)
 (require 'etaf-bili-parse)
-(require 'etaf-db nil t)
+(require 'etaf)
 
-(declare-function etaf-db-table "etaf-db" (id columns &optional primary-key))
-(declare-function etaf-db-column "etaf-db" (id sql-name &rest options))
-(declare-function etaf-db-database "etaf-db" (file table))
-(declare-function etaf-db-source "etaf-db" (database))
-(declare-function etaf-db-initialize "etaf-db" (database))
+(declare-function etaf-db-table "etaf" (id columns &optional primary-key))
+(declare-function etaf-db-column "etaf" (id sql-name &rest options))
+(declare-function etaf-db-database "etaf" (file table))
+(declare-function etaf-db-source "etaf" (database))
+(declare-function etaf-db-initialize "etaf" (database))
 
 (defcustom etaf-bili-store-file nil
   "SQLite database file for `etaf-bili' watch progress and preferences.

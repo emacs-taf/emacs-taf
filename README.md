@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 42 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (16 core framework, extension and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `manual/` (1 standalone reference-manual package), `apps/` (18 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 38 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (12 core framework, extension and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `manual/` (1 standalone reference-manual package), `apps/` (18 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -57,17 +57,13 @@ Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` a
 | [ecss](core/packages/ecss) | Selector and cascade semantics | None |
 | [ekp](core/packages/ekp) | Knuth–Plass paragraph layout | None |
 | [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss |
-| [etaf](core/packages/etaf) | Components, state and application runtime | ebox, ecss |
-| [etaf-anim](core/packages/etaf-anim) | Reactive animation transitions, springs, timelines, frame loops and OKLab color mixing | etaf |
-| [etaf-data](core/packages/etaf-data) | Reactive data controllers, async adapters, path-isolated stores, process helpers and list caches | etaf |
-| [etaf-db](core/packages/etaf-db) | Database backends for ETAF; currently SQLite | etaf, etaf-data |
-| [etaf-ui](core/packages/etaf-ui) | Reusable UI components and theme tokens | etaf, etaf-anim, etaf-data |
+| [etaf](core/packages/etaf) | Declarative components, reactive state, animations, data controllers, SQLite persistence, GPU renderer and application runtime | ebox, ecss |
+| [etaf-ui](core/packages/etaf-ui) | Reusable UI components and theme tokens | etaf |
 | [etaf-shell](core/packages/etaf-shell) | Application lifecycle shell, pane navigation, command palette, quick-jump, help overlay and live activities | ebox, etaf, etaf-ui |
 | [etaf-posframe](core/packages/etaf-posframe) | Floating child-frame panels for any ETAF View | etaf, etaf-ui, etaf-shell |
-| [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, etaf-anim, ebox, etaf-ui |
-| [etaf-doc](core/packages/etaf-doc) | Shared document engine: Markdown parsing/highlighting/rendering, LRU image & QR caches, QuickJS Mermaid/MathJax worker, workspace assets, node protocol and editorial widgets | etaf, etaf-data, etaf-ui |
-| [etaf-gpu](core/packages/etaf-gpu) | GPU vector renderer backend and shared inline `egfx` host geometry helpers | etaf, ebox |
-| [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager, host hooks, built-in highlighter and vector SVG/PDF export | etaf, etaf-ui, etaf-shell, etaf-posframe, etaf-db |
+| [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, ebox, etaf-ui |
+| [etaf-doc](core/packages/etaf-doc) | Shared document engine: Markdown parsing/highlighting/rendering, LRU image & QR caches, QuickJS Mermaid/MathJax worker, workspace assets, node protocol and editorial widgets | etaf, etaf-ui |
+| [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager, host hooks, built-in highlighter and vector SVG/PDF export | etaf, etaf-ui, etaf-shell, etaf-posframe |
 | [etaf-gamekit](core/packages/etaf-gamekit) | Game definitions, independent instances, actions and backend adapters | etaf, etaf-ui, etaf-shell |
 | [etaf-install](core/packages/etaf-install) | Official `package.el` installer, capability doctor, native module downloader and package manager | None |
 
@@ -82,7 +78,7 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 
 | Package | Responsibility | Framework dependencies |
 | --- | --- | --- |
-| [etaf-manual](https://github.com/emacs-taf/etaf-manual) | Bilingual ETAF Reference Manual for the core packages, checked against public interfaces and published at <https://etaf.top> | etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-db, etaf-posframe |
+| [etaf-manual](https://github.com/emacs-taf/etaf-manual) | Bilingual ETAF Reference Manual for the core packages, checked against public interfaces and published at <https://etaf.top> | etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-posframe |
 
 ### Incubating (`incubating/`, monorepo-only)
 
@@ -95,26 +91,26 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | Application | Responsibility | Framework dependencies |
 | --- | --- | --- |
 | [etaf-desktop](https://github.com/emacs-taf/etaf-desktop) | Desktop window-management application built from ETAF and ETAF UI | etaf, etaf-ui, etaf-shell |
-| [etaf-ncm](https://github.com/emacs-taf/etaf-ncm) | NetEase Cloud Music player: library browsing, playback control, lyrics and queue | etaf, etaf-anim, etaf-data, etaf-shell, etaf-ui, etaf-db |
-| [etaf-weread](https://github.com/emacs-taf/etaf-weread) | WeChat Reading client: shelf, notebook, highlights, store search and statistics | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
-| [etaf-md](https://github.com/emacs-taf/etaf-md) | Native Markdown renderer and live previewer: centered measure, full-grid tables, 35+ `:::` containers, zero-browser QuickJS Mermaid/MathJax SVGs and lockstep split preview | etaf, etaf-data, etaf-media, etaf-ui, etaf-shell, etaf-doc |
-| [etaf-org](https://github.com/emacs-taf/etaf-org) | Org reading view and living documents: native Org syntax, extensible node engine, live widgets, Mermaid/KaTeX diagrams, outline side window and O(Δ) live split preview | etaf, etaf-data, etaf-media, etaf-ui, etaf-shell, etaf-doc |
-| [zettel](https://github.com/emacs-taf/zettel) | Spatial card-note wall and linked-note workspace: two-zone card grid, `#multi/level` tag rail, 5-way borderless paper sheet, `[[wiki-links]]` and SQLite backlink index | etaf, etaf-shell, etaf-ui, etaf-db, etaf-doc |
+| [etaf-ncm](https://github.com/emacs-taf/etaf-ncm) | NetEase Cloud Music player: library browsing, playback control, lyrics and queue | etaf, etaf-shell, etaf-ui |
+| [etaf-weread](https://github.com/emacs-taf/etaf-weread) | WeChat Reading client: shelf, notebook, highlights, store search and statistics | etaf, etaf-shell, etaf-ui |
+| [etaf-md](https://github.com/emacs-taf/etaf-md) | Native Markdown renderer and live previewer: centered measure, full-grid tables, 35+ `:::` containers, zero-browser QuickJS Mermaid/MathJax SVGs and lockstep split preview | etaf, etaf-media, etaf-ui, etaf-shell, etaf-doc |
+| [etaf-org](https://github.com/emacs-taf/etaf-org) | Org reading view and living documents: native Org syntax, extensible node engine, live widgets, Mermaid/KaTeX diagrams, outline side window and O(Δ) live split preview | etaf, etaf-media, etaf-ui, etaf-shell, etaf-doc |
+| [zettel](https://github.com/emacs-taf/zettel) | Spatial card-note wall and linked-note workspace: two-zone card grid, `#multi/level` tag rail, 5-way borderless paper sheet, `[[wiki-links]]` and SQLite backlink index | etaf, etaf-shell, etaf-ui, etaf-doc |
 | [etaf-rss](https://github.com/emacs-taf/etaf-rss) | RSS reader: subscriptions, folders, unread/starred scopes, reading pane, search and OPML (local JSON or Miniflux) | etaf, etaf-ui, etaf-shell |
-| [maillist](https://github.com/emacs-taf/maillist) | Mailing-list client: public-inbox thread list, unread/star marks, fixed-header reader and smtpmail replies | etaf, etaf-shell, etaf-ui, etaf-db |
-| [etaf-reader](https://github.com/emacs-taf/etaf-reader) | Local ebook reader: EPUB/TXT/Markdown/HTML/FB2/PDF import, paged reading, annotations and progress | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
+| [maillist](https://github.com/emacs-taf/maillist) | Mailing-list client: public-inbox thread list, unread/star marks, fixed-header reader and smtpmail replies | etaf, etaf-shell, etaf-ui |
+| [etaf-reader](https://github.com/emacs-taf/etaf-reader) | Local ebook reader: EPUB/TXT/Markdown/HTML/FB2/PDF import, paged reading, annotations and progress | etaf, etaf-shell, etaf-ui |
 | [etaf-pomodoro](https://github.com/emacs-taf/etaf-pomodoro) | Focus timer as an application or floating panel: reactive countdown, three styles and host-following palette | etaf, etaf-ui, etaf-shell |
 | [etaf-telega](https://github.com/emacs-taf/etaf-telega) | Telegram client on Telega's TDLib backend: chats, live message stream, composer and message actions | etaf, etaf-media, etaf-ui, etaf-shell |
-| [etaf-video-player](https://github.com/emacs-taf/etaf-video-player) | Local video and streams as image frames, density characters or true-color half blocks, with sound | etaf, etaf-data, etaf-shell, etaf-media, etaf-ui, etaf-db |
-| [etaf-bili](https://github.com/emacs-taf/etaf-bili) | Bilibili client: popular feed, ranking and search with in-buffer playback | etaf, etaf-anim, etaf-data, etaf-shell, etaf-media, etaf-ui, etaf-db |
-| [etaf-youtube](https://github.com/emacs-taf/etaf-youtube) | YouTube client: account feeds, search, channels, playlists and in-canvas video playback | etaf, etaf-data, etaf-shell, etaf-media, etaf-ui, etaf-db |
+| [etaf-video-player](https://github.com/emacs-taf/etaf-video-player) | Local video and streams as image frames, density characters or true-color half blocks, with sound | etaf, etaf-shell, etaf-media, etaf-ui |
+| [etaf-bili](https://github.com/emacs-taf/etaf-bili) | Bilibili client: popular feed, ranking and search with in-buffer playback | etaf, etaf-shell, etaf-media, etaf-ui |
+| [etaf-youtube](https://github.com/emacs-taf/etaf-youtube) | YouTube client: account feeds, search, channels, playlists and in-canvas video playback | etaf, etaf-shell, etaf-media, etaf-ui |
 | [etaf-screensaver](https://github.com/emacs-taf/etaf-screensaver) | Idle screensavers: canvas-only animation, input dismissal, grouped playback and recorded animations | etaf, etaf-shell |
-| [etaf-web](apps/etaf-web) | Web article reader: compiles HTML to `etaf-md` intermediate language with local caching | etaf, etaf-data, etaf-ui, etaf-shell, etaf-doc, etaf-md |
-| [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | Personal agenda: daily log, year/month/week calendar, tasks, projects, habits and monthly review on SQLite | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
-| [etaf-translate](https://github.com/emacs-taf/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-data, etaf-ui, etaf-posframe, etaf-ext |
-| [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-anim, etaf-ui, etaf-shell |
-| [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
-| [tabella](apps/tabella) | Local-first pages and structured relational bases workspace with SQLite FTS5 indexing (incubating) | etaf, etaf-shell, etaf-ui, etaf-db, etaf-doc |
+| [etaf-web](apps/etaf-web) | Web article reader: compiles HTML to `etaf-md` intermediate language with local caching | etaf, etaf-ui, etaf-shell, etaf-doc, etaf-md |
+| [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | Personal agenda: daily log, year/month/week calendar, tasks, projects, habits and monthly review on SQLite | etaf, etaf-shell, etaf-ui |
+| [etaf-translate](https://github.com/emacs-taf/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-ui, etaf-posframe, etaf-ext |
+| [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui, etaf-shell |
+| [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-shell, etaf-ui |
+| [tabella](apps/tabella) | Local-first pages and structured relational bases workspace with SQLite FTS5 indexing (incubating) | etaf, etaf-shell, etaf-ui, etaf-doc |
 
 > **Archive status:** `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term`, `etaf-web` and `tabella` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 
@@ -152,7 +148,7 @@ These companion repositories build on the ETAF framework through published packa
 <!-- BEGIN:GENERATED:root-layout-en -->
 ```text
 emacs-taf/
-├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<16 core/ext/installer pkgs>
+├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<12 core/ext/installer pkgs>
 ├── incubating/               # 1 monorepo-only incubating package(s) (excluded from core projection)
 ├── manual/                   # 1 standalone reference manual & site package (→ emacs-taf/etaf-manual)
 ├── apps/                     # 21 end-user applications (published apps project individually → emacs-taf/<app>)

@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-anim)
 (require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-ncm-theme)

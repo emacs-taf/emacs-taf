@@ -27,7 +27,7 @@
 (require 'json)
 (require 'seq)
 (require 'subr-x)
-(require 'etaf-data)
+(require 'etaf)
 
 (define-error 'etaf-ncm-error "NetEase Cloud Music player error")
 

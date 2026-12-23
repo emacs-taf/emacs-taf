@@ -22,7 +22,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-weread-service)
 (require 'etaf-weread-index)
 (require 'etaf-weread-theme)

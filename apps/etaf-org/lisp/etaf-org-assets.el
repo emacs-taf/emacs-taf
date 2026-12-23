@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-doc)
 (require 'etaf-org-cache)
 (require 'etaf-org-parse)

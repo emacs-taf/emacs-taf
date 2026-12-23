@@ -25,8 +25,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
-(require 'etaf-db)
 (require 'etaf-weread-theme)
 
 (defcustom etaf-weread-index-file

@@ -37,27 +37,6 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
-    "etaf-anim": {
-      "path": "core/packages/etaf-anim",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
-    "etaf-data": {
-      "path": "core/packages/etaf-data",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
-    "etaf-gpu": {
-      "path": "core/packages/etaf-gpu",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
     "etaf-shell": {
       "path": "core/packages/etaf-shell",
       "role": "framework",
@@ -85,13 +64,6 @@
       "branch": "main",
       "repo": "emacs-taf/etaf-bili",
       "url": "https://github.com/emacs-taf/etaf-bili.git"
-    },
-    "etaf-db": {
-      "path": "core/packages/etaf-db",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
     },
     "etaf-desktop": {
       "path": "apps/etaf-desktop",

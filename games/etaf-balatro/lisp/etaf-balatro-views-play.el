@@ -11,7 +11,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-anim)
 (require 'etaf-ui)
 (require 'etaf-balatro-theme)
 (require 'etaf-balatro-engine)

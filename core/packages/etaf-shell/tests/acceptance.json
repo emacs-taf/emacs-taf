@@ -5,9 +5,6 @@
     "tests",
     "../etaf",
     "../etaf-ui",
-    "../etaf-anim",
-    "../etaf-data",
-    "../etaf-gpu",
     "../ebox",
     "../ecss"
   ],

@@ -18,7 +18,6 @@
 (require 'subr-x)
 (require 'url-parse)
 (require 'etaf)
-(require 'etaf-data)
 
 (define-error 'etaf-youtube-error "YouTube client error")
 

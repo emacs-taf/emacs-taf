@@ -5,8 +5,6 @@
     "tests",
     "../etaf-md",
     "../etaf",
-    "../etaf-anim",
-    "../etaf-data",
     "../etaf-media",
     "../etaf-ui",
     "../etaf-shell",
@@ -14,7 +12,6 @@
     "../ebox",
     "../ecss",
     "../etaf-posframe",
-    "../etaf-db",
     "../etaf-ext",
     "../etaf-translate"
   ],

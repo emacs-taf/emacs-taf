@@ -2,9 +2,9 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 LOAD_PATH = -L . -L lisp -L examples -L scripts -L benchmarks -L ../ebox -L ../ecss
-SOURCES = lisp/etaf-view.el lisp/etaf-compiler.el lisp/etaf-component.el lisp/etaf-reactive.el lisp/etaf-observer.el lisp/etaf-context.el lisp/etaf-txn.el lisp/etaf-host-bridge.el lisp/etaf-reconcile.el lisp/etaf-presentation.el lisp/etaf-runtime.el lisp/etaf-error-boundary.el lisp/etaf-portal.el lisp/etaf-behavior.el lisp/etaf-controlled-behavior.el lisp/etaf-events.el lisp/etaf-keys.el lisp/etaf-viewport.el lisp/etaf-performance.el lisp/etaf-measure.el lisp/etaf-inspect.el etaf.el scripts/emacs-gui-verifier.el
+SOURCES = lisp/etaf-view.el lisp/etaf-compiler.el lisp/etaf-component.el lisp/etaf-reactive.el lisp/etaf-observer.el lisp/etaf-context.el lisp/etaf-txn.el lisp/etaf-host-bridge.el lisp/etaf-reconcile.el lisp/etaf-presentation.el lisp/etaf-runtime.el lisp/etaf-error-boundary.el lisp/etaf-portal.el lisp/etaf-behavior.el lisp/etaf-controlled-behavior.el lisp/etaf-events.el lisp/etaf-keys.el lisp/etaf-viewport.el lisp/etaf-performance.el lisp/etaf-measure.el lisp/etaf-inspect.el lisp/etaf-animation.el lisp/etaf-async.el lisp/etaf-data-source.el lisp/etaf-data-controller.el lisp/etaf-store.el lisp/etaf-process.el lisp/etaf-cli-service.el lisp/etaf-list-cache.el lisp/etaf-db-conn.el lisp/etaf-db-schema.el lisp/etaf-db-query.el lisp/etaf-db-store.el lisp/etaf-gpu-backend.el etaf.el scripts/emacs-gui-verifier.el
 SOURCES += benchmarks/performance-scenarios.el
-EXAMPLES = examples/etaf-counter-example.el examples/etaf-retained-resize.el
+EXAMPLES = examples/etaf-counter-example.el examples/etaf-retained-resize.el examples/etaf-animation-example.el examples/etaf-data-example.el examples/etaf-gpu-mvp-example.el
 
 .PHONY: compile native load checkdoc docs-check metadata-check check clean
 

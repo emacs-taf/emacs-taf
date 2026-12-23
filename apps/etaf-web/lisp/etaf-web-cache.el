@@ -17,7 +17,6 @@
 (require 'url-parse)
 (require 'url-util)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-web-compile)
 (require 'etaf-web-fetch)
 

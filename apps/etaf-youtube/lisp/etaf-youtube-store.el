@@ -15,8 +15,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
-(require 'etaf-db)
 
 (defcustom etaf-youtube-store-file
   (locate-user-emacs-file "etaf-youtube/store.sqlite3")

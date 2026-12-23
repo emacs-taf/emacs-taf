@@ -19,7 +19,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-db)
+(require 'etaf)
 
 (defconst etaf-ncm-cache--table
   (etaf-db-table

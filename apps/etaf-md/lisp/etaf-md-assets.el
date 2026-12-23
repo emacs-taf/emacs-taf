@@ -14,7 +14,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-doc)
 (require 'etaf-md-session)
 (require 'etaf-md-nav)

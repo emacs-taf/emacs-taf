@@ -14,11 +14,11 @@
 (require 'ebox)
 (require 'etaf-retained-resize)
 (declare-function taf-benchmark-register "performance-driver" (id &rest properties))
-(declare-function etaf-data-memory-source "etaf-data" (items &rest plist))
-(declare-function etaf-data-controller "etaf-data" (source &rest plist))
-(declare-function etaf-data-items "etaf-data" (controller))
-(declare-function etaf-data-mutate "etaf-data" (controller operation &rest args))
-(declare-function etaf-data-stop "etaf-data" (controller))
+(declare-function etaf-data-memory-source "etaf" (items &rest plist))
+(declare-function etaf-data-controller "etaf" (source &rest plist))
+(declare-function etaf-data-items "etaf" (controller))
+(declare-function etaf-data-mutate "etaf" (controller operation &rest args))
+(declare-function etaf-data-stop "etaf" (controller))
 (declare-function etaf-animation-example-open "etaf-animation-example" ())
 
 (defun etaf-resize-benchmark--view (width height)
@@ -648,7 +648,7 @@ plain buffer."
 
 (defun etaf-gate-benchmark--data-fixture (rows)
   "Mount a ROWS Data-backed list and insert one item per sample."
-  (require 'etaf-data)
+  (require 'etaf)
   (let* ((source (etaf-data-memory-source (number-sequence 1 rows)))
          (controller (etaf-data-controller source :page-size 1000000 :auto-load t))
          (mounted (etaf-gate-benchmark--mount

@@ -13,14 +13,10 @@
 | `ekp` | 1.0.11 | Emacs 29.1 |
 | `ebox` | 3.1.20 | Emacs 29.1、`ecss 0.1.5` |
 | `etaf` | 0.3.27 | Emacs 29.1、`ebox 3.1.20`、`ecss 0.1.5` |
-| `etaf-anim` | 0.1.0 | Emacs 29.1、`etaf 0.3.27` |
-| `etaf-data` | 0.1.0 | Emacs 29.1、`etaf 0.3.27` |
-| `etaf-db` | 0.1.6 | Emacs 29.1、`etaf 0.3.27`、`etaf-data 0.1.0` |
-| `etaf-ui` | 0.3.22 | Emacs 29.1、`etaf 0.3.27`、`etaf-anim 0.1.0`、`etaf-data 0.1.0` |
+| `etaf-ui` | 0.3.22 | Emacs 29.1、`etaf 0.3.27` |
 | `etaf-shell` | 0.1.0 | Emacs 29.1、`ebox 3.1.20`、`etaf 0.3.27`、`etaf-ui 0.3.22` |
-| `etaf-media` | 0.1.6 | Emacs 29.1、`etaf 0.3.27`、`etaf-anim 0.1.0`、`ebox 3.1.20`、`etaf-ui 0.3.22` |
-| `etaf-doc` | 0.1.5 | Emacs 29.1、`etaf 0.3.27`、`etaf-data 0.1.0`、`etaf-ui 0.3.22` |
-| `etaf-gpu` | 0.1.0 | Emacs 29.1、`etaf 0.3.27`、`ebox 3.1.20` |
+| `etaf-media` | 0.1.6 | Emacs 29.1、`etaf 0.3.27`、`ebox 3.1.20`、`etaf-ui 0.3.22` |
+| `etaf-doc` | 0.1.5 | Emacs 29.1、`etaf 0.3.27`、`etaf-ui 0.3.22` |
 | `etaf-posframe` | 0.3.7 | Emacs 29.1、`etaf 0.3.27`、`etaf-ui 0.3.22`、`etaf-shell 0.1.0`、Posframe 0.9.0 |
 | `etaf-manual` | 0.1.43 | Emacs 29.1、`etaf 0.3.27`、`etaf-ui 0.3.22`、`etaf-shell 0.1.0`、`etaf-doc 0.1.5` |
 <!-- END:GENERATED:manual-version-table-zh -->

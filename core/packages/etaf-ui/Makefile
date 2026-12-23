@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 EGFX_DIR ?= $(firstword $(wildcard ../../../../emacs-gfx/packages/egfx ../egfx))
-LOAD_PATH = -L . -L lisp $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../ebox -L ../ecss
+LOAD_PATH = -L . -L lisp $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf -L ../ebox -L ../ecss
 SOURCES = lisp/etaf-ui-style.el lisp/etaf-ui-host-theme.el lisp/etaf-ui-dual-theme.el lisp/etaf-ui-primitives.el lisp/etaf-ui-button.el lisp/etaf-ui-containers.el lisp/etaf-ui-drop.el lisp/etaf-ui-edge.el lisp/etaf-ui-workspace-bars.el lisp/etaf-ui-icon.el lisp/etaf-ui-svg.el lisp/etaf-ui-input.el lisp/etaf-ui-field.el lisp/etaf-ui-editor.el lisp/etaf-ui-selection.el lisp/etaf-ui-status.el lisp/etaf-ui-data-display.el lisp/etaf-ui-navigation.el lisp/etaf-ui-virtual-list.el lisp/etaf-ui-surface.el lisp/etaf-ui-reactions.el lisp/etaf-ui-table.el lisp/etaf-ui-data.el lisp/etaf-ui-tile-grid.el lisp/etaf-ui-svg-stage.el lisp/etaf-ui-text-grid.el lisp/etaf-ui-cell-line.el lisp/etaf-ui-sheet.el lisp/etaf-ui-date.el lisp/etaf-ui-tree.el lisp/etaf-ui-qr.el lisp/etaf-ui-window.el lisp/etaf-ui-egfx.el lisp/etaf-ui-chart.el etaf-ui.el
 
 TEST_FILES := $(wildcard tests/*-tests.el)
@@ -69,7 +69,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-db
+API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf
 
 .PHONY: test
 test: acceptance

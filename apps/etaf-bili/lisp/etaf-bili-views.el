@@ -18,8 +18,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-anim)
-(require 'etaf-data)
 (require 'etaf-ui)
 (require 'etaf-bili-theme)
 (require 'etaf-bili-service)
