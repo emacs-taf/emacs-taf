@@ -2,15 +2,15 @@
 """Layer-0 deterministic documentation generator and drift checker.
 
 Reads authoritative workspace metadata (`workspace.json`, `release-dependencies.json`,
-`<pkg>/<pkg>.el` headers, `core/packages/etaf-manual/book/book.json`,
+`<pkg>/<pkg>.el` headers, `manual/etaf-manual/book/book.json`,
 `.github/workflows/*.yml`, and `scripts/doc-catalog.json`) and synchronizes
 fenced `<!-- BEGIN:GENERATED:<id> -->` ... `<!-- END:GENERATED:<id> -->` regions
 across:
 
   - README.md and README.zh-CN.md
   - core/README.md and core/README.zh-CN.md
-  - core/packages/etaf-manual/book/{en,zh-CN}/introduction.md
-  - core/packages/etaf-manual/book/{en,zh-CN}/versions-and-migration.md
+  - manual/etaf-manual/book/{en,zh-CN}/introduction.md
+  - manual/etaf-manual/book/{en,zh-CN}/versions-and-migration.md
   - apps/*/README*.md and games/*/README*.md (standard install snippets)
 """
 from __future__ import annotations

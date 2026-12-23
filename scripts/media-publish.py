@@ -5,7 +5,7 @@ All documentation screenshots, website showcase images and demo videos live on
 https://etaf.top/media/ instead of bloating Git history.  This tool converts
 PNG/JPEG inputs to crisp WebP (via cwebp by default), writes a checksummed
 schema-1 manifest.json and delegates atomic publication to
-core/packages/etaf-manual/site/scripts/publish.py --media-only.
+manual/etaf-manual/site/scripts/publish.py --media-only.
 """
 from __future__ import annotations
 

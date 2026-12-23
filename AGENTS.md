@@ -1,6 +1,6 @@
 # Workspace development instructions
 
-Four-layer colocated Git + `jjosh` monorepo (`core/packages/`, `incubating/`, `apps/`, `games/`; registered in `workspace.json`). Automated gates (`make structure-check`, `make -C <layer>/<pkg> check`) enforce directory layout, public API Commentary boundaries, interactive command exports, lexical-binding cookies, Emacs 29 portability, keyboard a11y (`:tab-index`), and Elisp AST rules.
+Four-layer colocated Git + `jj` monorepo (`core/packages/`, `incubating/`, `apps/`, `games/`; registered in `workspace.json`, with GitHub Actions `project.yml` projecting packages to standalone repos). Automated gates (`make structure-check`, `make -C <layer>/<pkg> check`) enforce directory layout, public API Commentary boundaries, interactive command exports, lexical-binding cookies, Emacs 29 portability, keyboard a11y (`:tab-index`), and Elisp AST rules.
 
 ## Workflow and commands
 

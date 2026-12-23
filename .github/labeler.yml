@@ -3,6 +3,16 @@
       - any-glob-to-any-file:
           - "core/**"
 
+"layer:manual":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "manual/**"
+
+"layer:incubating":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "incubating/**"
+
 "layer:apps":
   - changed-files:
       - any-glob-to-any-file:
@@ -47,15 +57,9 @@
 "pkg:etaf-ui":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-ui/**"]
-"pkg:etaf-posframe":
-  - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-posframe/**"]
 "pkg:etaf-ext":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-ext/**"]
-"pkg:etaf-db":
-  - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-db/**"]
 "pkg:etaf-devtools":
   - changed-files:
       - any-glob-to-any-file: ["incubating/etaf-devtools/**"]
@@ -71,15 +75,12 @@
 "pkg:etaf-install":
   - changed-files:
       - any-glob-to-any-file: ["core/packages/etaf-install/**"]
-"pkg:etaf-hints":
-  - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-hints/**"]
 "pkg:etaf-translate":
   - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-translate/**"]
+      - any-glob-to-any-file: ["apps/etaf-translate/**"]
 "pkg:etaf-manual":
   - changed-files:
-      - any-glob-to-any-file: ["core/packages/etaf-manual/**"]
+      - any-glob-to-any-file: ["manual/etaf-manual/**"]
 "pkg:etaf-md":
   - changed-files:
       - any-glob-to-any-file: ["apps/etaf-md/**"]
@@ -134,6 +135,12 @@
 "pkg:etaf-term":
   - changed-files:
       - any-glob-to-any-file: ["apps/etaf-term/**"]
+"pkg:tabella":
+  - changed-files:
+      - any-glob-to-any-file: ["apps/tabella/**"]
+"pkg:zettel":
+  - changed-files:
+      - any-glob-to-any-file: ["apps/zettel/**"]
 "pkg:etaf-balatro":
   - changed-files:
       - any-glob-to-any-file: ["games/etaf-balatro/**"]

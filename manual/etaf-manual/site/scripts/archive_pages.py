@@ -67,7 +67,7 @@ GROUPS = (
                       "etaf-screensaver", "etaf-desktop", "etaf-ncm",
                       "etaf-weread", "etaf-bili", "etaf-youtube", "etaf-pi", "etaf-telega",
                       "etaf-video-player", "etaf-video-studio", "etaf-slides",
-                      "etaf-pomodoro", "etaf-web", "etaf-agenda", "etaf-island", "etaf-term", "maillist", "zettel"}),
+                      "etaf-pomodoro", "etaf-web", "etaf-agenda", "etaf-island", "etaf-term", "maillist", "tabella", "zettel"}),
     ("Games", {"etaf-balatro", "etaf-solitaire", "etaf-xiangqi", "etaf-tanks", "etaf-salvage"}),
 )
 

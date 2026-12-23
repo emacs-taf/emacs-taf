@@ -6,7 +6,7 @@ Checks:
   2. Relative Markdown links and `#heading-anchor` targets across maintained docs
      (including same-file anchors and `core/README*.md` projection-root links).
   3. External `https://etaf.top/...` manual chapter & anchor links via
-     `core/packages/etaf-manual/scripts/check-references.py`.
+     `manual/etaf-manual/scripts/check-references.py`.
   4. Banned retired documentation patterns (legacy per-core-package `git clone`
      URLs, stale `packages/<core>/scripts/` paths, legacy flat `-L ../<core>`
      flags in apps/games).

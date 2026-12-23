@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y emacs-nox
-          if [ -d core/packages/etaf-posframe ] || [ -d packages/etaf-posframe ]; then
+          if [ -d core/packages/etaf ] || [ -d core/packages/etaf-posframe ] || [ -d packages/etaf-posframe ]; then
             mkdir -p "$HOME/.emacs.d/elpa"
             git clone --depth=1 https://github.com/tumashu/posframe.git "$HOME/.emacs.d/elpa/posframe-ci"
           fi
