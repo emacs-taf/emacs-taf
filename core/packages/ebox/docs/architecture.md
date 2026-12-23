@@ -15,19 +15,35 @@ Implementation modules are organized by responsibility:
 | Module | Responsibility |
 | --- | --- |
 | `ebox-size.el` | Pure validation and resolution of `(unit number)` lengths and size functions. |
-| `ebox-style.el` | Ebox style schema, aliases, validators, shorthand expansion, ECSS scope creation and style compilation. |
-| `ebox-measure.el` | Pixel measurement, text-unit segmentation, display-space construction, property comparison and display twins. |
-| `ebox-node.el` | Retained node records, child sequences, author property parsing, author DSL, selector adapter and computed-style records. |
-| `ebox-layout.el` | Text, box, row, column and positioned layout; line composition; damage ranges; root-line edit planning. |
-| `ebox-flex.el` | Flex and grid algorithms used by `ebox-layout.el`. |
-| `ebox-buffer.el` | Mounts, dirty queue, batching, flush orchestration, viewport measurement, buffer diff writing and geometry queries. |
-| `ebox-interaction.el` | Keymaps, help/pointer/hover decoration, focus, activation, drag tracking, input sessions, scrolling and selector queries. |
-| `ebox-viewport.el` | Window-size event bridge and settled viewport refit scheduling. |
-| `ebox-image.el` | Image preparation, converter protocol, immutable raster cache and image content access. |
-| `ebox-kitty.el` | Kitty terminal graphics protocol probing, Unicode placeholder grids and live TTY frame streaming. |
-| `ebox-file.el` | `.ebox` source reading, companion loading, preview mode and package byte compilation helper. |
+| `ebox-style-schema.el` | Property definitions, aliases, shorthand splitters/expanders, and normalizer tables. |
+| `ebox-style.el` | Value validators, ECSS package registration, shared scopes, and style compilation. |
+| `ebox-measure.el` | `ebox--layout-ctx` pass context, `etaf-text-metrics`-backed pixel measurement, glyph width caches, display spaces/twins, and row struts. |
+| `ebox-emoji.el` | Tall fallback glyph detection/scaling, fallback family pinning, and non-blocking macOS emoji helper compilation. |
+| `ebox-kitty.el` | Kitty terminal graphics protocol probing, Unicode placeholder grids, and live TTY frame streaming. |
+| `ebox-image.el` | Image preparation, converter protocol, immutable raster cache, and brightness compositing. |
+| `ebox-node.el` | Retained node records, chunked child sequences, O(1) ECSS structural/sibling adapter, dirty invalidation, batching, and public DOM mutations. |
+| `ebox-node-style.el` | Hash-consed computed-style cascade, face interning, author DSL builder (`ebox-build`), and style inspection. |
+| `ebox-inline.el` | `ebox-geo`/`ebox-para` records, inline piece construction, `etaf-text-metrics` kinsoku line breaking, and pixel-exact text slicing. |
+| `ebox-damage.el` | Overlay host registration, anchoring/placement, line cache invalidation, and root-line edit planning. |
+| `ebox-layout.el` | Intrinsic sizing, layout caching, block/flow/column/row/image layout, and container dispatch hooks. |
+| `ebox-relayout.el` | Partial relayout, incremental stacked insert/remove ops, and stationary overlay damage preservation. |
+| `ebox-flex.el` | Flex container layout and shared flow-child ordering, distribution, and alignment helpers. |
+| `ebox-grid.el` | CSS Grid track expansion, auto-placement, track sizing, and grid container layout. |
+| `ebox-paint-backdrop.el` | Part splicing, terminal/graphical border rules, rounded/sub-line SVG shapes, and `:backdrop-filter` dimming. |
+| `ebox-paint.el` | Line composition, image background compositing, z-ordered overlay splicing, and leading row struts. |
+| `ebox-writer.el` | `ebox-mount` records, sparse line anchors, position tracking, and part-level incremental buffer diff writing. |
+| `ebox-buffer.el` | Mount lifecycle, display-local ownership, canvas/fringe background sync, `ebox--layout-ctx` flush orchestration, viewport sizing, and refit. |
+| `ebox-query.el` | Geometry, box-metrics, row-span, bounds, paint-snapshot, pre-sorted overlay occlusion cache, hit-testing, and ECSS selector queries. |
+| `ebox-viewport.el` | `etaf-text-metrics-watch-display` bridge for window-size, text-scale, theme, and font refits tied to live mounts. |
+| `ebox-scroll.el` | Derived interaction selector states, node liveness, container scrolling, wheel dispatch, and two-finger swipes. |
+| `ebox-focus.el` | Focus groups, native `:focus-scope` (`local` and `modal`), tab order, directional focus, and `ebox-call-with-input`. |
+| `ebox-drag.el` | Primary-button press/drag tracking, edge-band intent reporting, and TTY `xterm-mouse-mode` decoding. |
+| `ebox-pointer.el` | Interactive text-property decoration, keymap/help builders, purely visual `:hover-content`, hover guards, activation, and pixel-pointer APIs. |
+| `ebox-input.el` | Native shadow-buffer text input sessions, preedit special events, caret/region sync, and shadow cleanup on unmount. |
+| `ebox-mode.el` | `ebox-buffer-mode`, pointer-only vs full keymap installation for `:keyboard-owner`, wide-graphic cursor suppression, and raw key passthrough sessions. |
+| `ebox-file.el` | `.ebox` source reading, companion loading, preview mode, and package byte compilation helper. |
 
-Low-level pure modules do not know about mounts.  Nodes depend on size, style and measurement.  Layout depends on retained nodes and calls flex/grid through private functions.  Buffer flushing depends on node and layout.  Interaction is layered above mounted buffers.  Viewport delivery refits size changes and refreshes metric changes without remounting. Images are prepared outside layout and become node content.
+Modules form a strict acyclic dependency DAG from pure primitives (`ebox-size`, `ebox-style-schema`, `ebox-measure`) through retained nodes and layout (`ebox-node`, `ebox-inline`, `ebox-layout`, `ebox-flex`, `ebox-grid`, `ebox-paint`), mounted buffer writing and queries (`ebox-writer`, `ebox-buffer`, `ebox-query`, `ebox-viewport`), up to interaction and buffer mode (`ebox-scroll`, `ebox-focus`, `ebox-drag`, `ebox-pointer`, `ebox-input`, `ebox-mode`, `ebox-file`).  Upper layers register callbacks into lower-layer hook slots rather than creating mutual requires.
 
 ## Core records
 
@@ -78,11 +94,11 @@ Dirty bits are:
 
 `ebox--flush-mount` is the central retained-engine pass:
 
-1. Bind the mount viewport and current mount.
+1. Bind an `ebox--layout-ctx` carrying viewport, mount, measurement buffer, metrics, row strut, and damage state.
 2. Run the style pass over dirty paths.
 3. Run layout on the root with the current viewport.
 4. Place anchored absolute boxes until stable.
-5. Prune superseded damage records.
+5. Prune superseded damage records and invalidate cached overlay occlusion intervals.
 6. Convert damage to ordered root-line edits.
 7. Rewrite the whole buffer on the first flush, or rewrite only edit ranges.
 8. Store and deliver the update report.
@@ -147,15 +163,15 @@ Position tracking is skipped when the mount has no lines yet, so the first conte
 
 A mount records one viewport.  `ebox-viewport.el` watches frame/window-size notifications, waits for a quiet interval and calls `ebox-refit` for displayed mounts.  Temporary minibuffer, completion or echo-area height changes do not force a smaller viewport unless the frame itself changed.
 
-Buffer text scaling is another viewport intent.  It changes the metrics every measured glyph used without producing a window-size notification, so the bridge records scaled mounted buffers from `text-scale-mode-hook`, clears the shared glyph caches once the scale goes quiet and lays the whole tree out again.  Flush measurement binds `ebox--measure-buffer` to the mounting buffer, so glyph widths, raw sizes and line heights all read that buffer's faces. Remapping keys are immutable snapshots because Emacs mutates the live alist; computed styles share the contextual glyph cache rather than caching their own character width across buffers.  Both event kinds use the same trailing task and preserve unstarted work on quit.  After refresh, `ebox-display-change-functions` publishes the effective metrics; external image producers use `ebox-display-metrics` to repartition fixed pixel content.
+Buffer text scaling is another viewport intent.  `ebox-viewport.el` subscribes to `etaf-text-metrics-watch-display` while at least one mount is live and unsubscribes once the last mount leaves.  Flush measurement threads the mounting buffer through `ebox--layout-ctx`, so glyph widths, raw sizes and line heights all read that buffer's faces via `etaf-text-metrics`. Remapping keys are immutable snapshots because Emacs mutates the live alist; computed styles share the contextual glyph cache rather than caching their own character width across buffers.  Window, text-scale, theme and font events share one trailing settle pass and preserve unstarted work on quit.  After refresh, `ebox-display-change-functions` publishes the effective metrics; external image producers use `ebox-display-metrics` to repartition fixed pixel content.
 
 Scroll offsets live on nodes.  A scroll mutation changes visible content lines, not layout constraints, so a clean scrollable node can enqueue direct line damage for its own visible height.
 
 An input session edits one text node's value in a hidden editing buffer.  The mounted buffer is never edited directly: a buffer-local pre-command hook routes each key to its binding in the editing buffer, so native commands, undo, the kill ring and input methods act on the value.  After each command the value becomes the node's text through an ordinary layout mutation; while the node is edited its pieces carry every character's value offset (`ebox-offset`), which maps point, clicks, row motion and the region between both buffers.  Input method preedit text is shown at the caret as an underlined part of the node; because platform preedit events bypass the command loop, the session routes them through `special-event-map` while any session is live.  A primary press inside the node's box is tracked by the session itself, which consumes the release, so clicks, drags and multi-clicks never reach the canvas press command.  Flushes and refits never wait for a session.
 
-Focus eligibility combines liveness, visibility, the disabled flag and a cover check against overlays.  A stop scrolled out of its scroller is eligible even when the line its layout would occupy is painted by an unrelated fixed region; revealing the stop decides its real position.  A stop genuinely covered by an overlay still refuses focus, so modal backdrops keep input out.
+Focus eligibility combines liveness, visibility, the disabled flag and a cover check against pre-sorted overlay occlusion intervals cached once per flush on the mount.  A stop scrolled out of its scroller is eligible even when the line its layout would occupy is painted by an unrelated fixed region; revealing the stop decides its real position.  A stop genuinely covered by an overlay still refuses focus, so modal backdrops keep input out.
 
-Keyboard focus is mount state, not text position.  Tab order, directional movement and edges are derived on demand from the live tree: the innermost visible `:focus-scope modal` node bounds the search, stops follow ascending `:tab-index` and then tree order (so side-by-side regions are finished one at a time rather than interleaved by screen row), each `:focus-group` contributes one entry (the member it remembers in a weak per-mount table, a member marked selected or current, or its first member) and directional moves compare border boxes with lines converted to pixels.  The mount also keeps the last focused box as an anchor so navigation continues near a removed node. Focus reveals a node through `ebox-node-scroll-into-view` before point moves, so the cursor never lands in clipped content.
+Keyboard focus is mount state, not text position.  Tab order, directional movement and edges are derived on demand from the live tree: an open `:focus-scope modal` node traps navigation across the mount, while a visible `:focus-scope local` subtree cycles Tab, arrows and edge navigation inside that subtree once focus enters it (still permitting explicit `ebox-focus` elsewhere).  Stops follow ascending `:tab-index` and then tree order (so side-by-side regions are finished one at a time rather than interleaved by screen row), each `:focus-group` contributes one entry (the member it remembers in a weak per-mount table, a member marked selected or current, or its first member) and directional moves compare border boxes with lines converted to pixels.  The mount also keeps the last focused box as an anchor so navigation continues near a removed node. Focus reveals a node through `ebox-node-scroll-into-view` before point moves, so the cursor never lands in clipped content.
 
 ## Invariants
 

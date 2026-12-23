@@ -7,19 +7,27 @@
       "core_en": "CSS cascade engine: selectors, specificity, custom properties and computed styles",
       "core_zh": "CSS 级联样式引擎：选择器、优先级、自定义属性与计算样式"
     },
+    "etaf-text-metrics": {
+      "en": "Shared text pixel measurement, CJK/kinsoku rules, grapheme clustering and display invalidation",
+      "zh": "共享文本像素测量、CJK/禁则标点、字素簇切分与显示变更去抖监听",
+      "core_en": "Shared Ring 0 text metrics: pixel width measurement, CJK/kinsoku predicates, grapheme clusters, usable window width and display-change watchers",
+      "core_zh": "共享 Ring 0 文本度量底座：像素宽度测量、CJK/禁则判定、字素簇切分、窗口可用宽度与显示失效监听"
+    },
     "ekp": {
       "en": "Knuth–Plass paragraph layout",
       "zh": "Knuth–Plass 段落排版",
       "core_en": "Knuth–Plass paragraph line breaking, with optional prebuilt C module",
-      "core_zh": "Knuth–Plass 段落断行引擎，支持可选预编译 C 动态模块"
+      "core_zh": "Knuth–Plass 段落断行引擎，支持可选预编译 C 动态模块",
+      "deps_en": "etaf-text-metrics",
+      "deps_zh": "etaf-text-metrics"
     },
     "ebox": {
       "en": "Box layout, rendering and incremental publication",
       "zh": "Box 布局、渲染与增量发布",
       "core_en": "Box/Flex/Grid layout, rendering and incremental buffer publication",
       "core_zh": "Box / Flex / Grid 布局、渲染与增量 buffer 发布引擎",
-      "deps_en": "ecss; optional ekp",
-      "deps_zh": "ecss；可选 ekp"
+      "deps_en": "ecss, etaf-text-metrics",
+      "deps_zh": "ecss、etaf-text-metrics"
     },
     "etaf": {
       "en": "Components, state and application runtime",
@@ -225,6 +233,7 @@
   },
   "core_order": [
     "ecss",
+    "etaf-text-metrics",
     "ekp",
     "ebox",
     "etaf",

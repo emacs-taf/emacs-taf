@@ -4,6 +4,7 @@
     ".",
     "../ecss",
     "../ebox",
+    "../etaf-text-metrics",
     "../../../../emacs-gfx/packages/egfx",
     "../etaf",
     "../etaf-anim",

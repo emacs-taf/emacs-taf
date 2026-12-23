@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ebox contributors
 ;; Version: 3.1.20
-;; Package-Requires: ((emacs "29.1") (ecss "0.1.5"))
+;; Package-Requires: ((emacs "29.1") (ecss "0.1.5") (etaf-text-metrics "0.1.0"))
 ;; Keywords: ui, graphics, convenience
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -515,7 +515,9 @@
 ;; member whose `aria-selected', `aria-current' or `aria-checked' attribute
 ;; is true, else the first member; arrows move inside it.  A stop belongs to
 ;; its nearest group.  `:focus-scope modal' confines Tab, arrows and
-;; `ebox-focus-first' to the innermost visible modal node.
+;; `ebox-focus-first' to the innermost visible modal node; `:focus-scope local'
+;; cycles Tab, arrows and `ebox-focus-edge' inside its subtree once focus is
+;; within it while still allowing explicit `ebox-focus' outside.
 ;;
 ;; Function: ebox-focused-node (&optional buffer-or-name)
 ;;;###autoload (autoload 'ebox-focused-node "ebox" nil nil)
@@ -558,9 +560,10 @@
 ;;
 ;; Function: ebox-focus-scope (&optional buffer-or-name)
 ;;;###autoload (autoload 'ebox-focus-scope "ebox" nil nil)
-;; Return the innermost visible `:focus-scope modal' node, or the mount
-;; root.  Key dispatch and command palettes use it to stay inside an open
-;; dialog.
+;; Return the active focus scope of BUFFER-OR-NAME: the innermost visible
+;; `:focus-scope local' subtree containing focus, else the innermost visible
+;; `:focus-scope modal' node, else the mount root.  Key dispatch and command
+;; palettes use it to stay inside an open dialog or local pane.
 ;;
 ;; Function: ebox-focus-stops (&optional buffer-or-name)
 ;;;###autoload (autoload 'ebox-focus-stops "ebox" nil nil)
@@ -844,13 +847,33 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(require 'ebox-node)
-(require 'ebox-layout)
-(require 'ebox-flex)
-(require 'ebox-buffer)
-(require 'ebox-interaction)
-(require 'ebox-viewport)
+(require 'ebox-size)
+(require 'ebox-style-schema)
+(require 'ebox-style)
+(require 'ebox-measure)
+(require 'ebox-emoji)
+(require 'ebox-kitty)
 (require 'ebox-image)
+(require 'ebox-node)
+(require 'ebox-node-style)
+(require 'ebox-inline)
+(require 'ebox-damage)
+(require 'ebox-layout)
+(require 'ebox-relayout)
+(require 'ebox-flex)
+(require 'ebox-grid)
+(require 'ebox-paint-backdrop)
+(require 'ebox-paint)
+(require 'ebox-writer)
+(require 'ebox-buffer)
+(require 'ebox-query)
+(require 'ebox-viewport)
+(require 'ebox-scroll)
+(require 'ebox-focus)
+(require 'ebox-drag)
+(require 'ebox-pointer)
+(require 'ebox-input)
+(require 'ebox-mode)
 (require 'ebox-file)
 
 (provide 'ebox)

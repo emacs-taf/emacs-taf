@@ -166,7 +166,7 @@ in the expression, for properties such as border widths."
                  (>= (cadr value) 0))
              (or allow-percent (not (memq 'percent (caddr result))))
              t))
-    (error nil)))
+    (ebox-size-error nil)))
 
 (defun ebox-size-validate-for-axis (value property axis)
   "Return length VALUE after validating PROPERTY's size AXIS.

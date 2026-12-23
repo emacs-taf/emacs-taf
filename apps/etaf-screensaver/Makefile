@@ -12,7 +12,7 @@ EGFX_DIR ?= $(firstword $(wildcard ../../../emacs-gfx/packages/egfx ../egfx $(PR
 
 LOAD_PATH = -L . -L lisp -L tests $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L $(PROVIDER_ROOT)/etaf \
             -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-shell \
-            -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts
+            -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf/scripts
 
 SOURCES = $(wildcard lisp/*.el) etaf-screensaver.el
 SOURCES += scripts/etaf-screensaver-gui-scenarios.el

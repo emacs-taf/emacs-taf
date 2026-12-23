@@ -601,6 +601,7 @@ def check_requires(graph, check_mod, root):
 
 CANONICAL_RINGS = {
     'ecss': 0,
+    'etaf-text-metrics': 0,
     'ekp': 0,
     'ebox': 0,
     'etaf': 1,

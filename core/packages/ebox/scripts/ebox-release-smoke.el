@@ -41,9 +41,7 @@
     (unwind-protect
         (progn
           (advice-add 'byte-compile-log-warning :before capture-warning)
-          (package-install 'ebox)
-          (when (seq-some (lambda (entry) (equal (alist-get 'name entry) "ekp")) packages)
-            (package-install 'ekp)))
+          (package-install 'ebox))
       (advice-remove 'byte-compile-log-warning capture-warning))
     (when compile-issues
       (error "Installed Ebox compilation diagnostics:\n%s"

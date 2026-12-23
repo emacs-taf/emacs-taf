@@ -31,17 +31,20 @@
   "Instance-owned lexical values."
   values)
 
-(defvar etaf--component-phase nil
-  "Dynamic Component phase, either `setup', `render', or nil.")
-
-(defvar etaf--current-component-state nil
-  "Opaque setup result supplied by the current Runtime Component context.")
-
-(defvar etaf--current-component-setup-defined-p nil
-  "Whether the current Component definition declares setup.")
-
-(defvar etaf--current-component-setup-complete-p nil
-  "Whether the current Component instance completed setup.")
+(defun etaf--frame-for-component (props slots phase)
+  "Return an `etaf--frame' with component PROPS, SLOTS and PHASE bound."
+  (let ((cur etaf--current-frame))
+    (if (and cur
+             (eq (etaf--frame-props cur) props)
+             (eq (etaf--frame-component-phase cur) phase)
+             (or (etaf--frame-slots-ref cur)
+                 (eq (etaf--frame-slots cur) slots)))
+        cur
+      (let ((copy (if cur (etaf--frame-copy cur) (etaf--frame-create))))
+        (setf (etaf--frame-props copy) props
+              (etaf--frame-slots copy) slots
+              (etaf--frame-component-phase copy) phase)
+        copy))))
 
 (defconst etaf--component-reserved-props
   '(key if else-if else for)
@@ -90,7 +93,8 @@ NAME is normally an ordinary symbol used by the `:setup' lexical shorthand.
 The function is also useful to code that deliberately avoids that shorthand.
 During view/render the read is reactive: the calling binding re-runs when
 the caller later supplies a different value."
-  (let ((props etaf--current-component-props))
+  (let ((props (and etaf--current-frame
+                    (etaf--frame-props etaf--current-frame))))
     (if (vectorp props)
         (let ((index (cl-position
                       (if (keywordp name)
@@ -106,20 +110,23 @@ the caller later supplies a different value."
 The accessor is valid only while rendering a Component that declares setup.
 A defined setup may return nil; setup presence is tracked independently.
 Components using named bindings must refer to those values directly."
-  (unless (and (eq etaf--component-phase 'render)
-               etaf--current-component-instance)
-    (etaf--component-definition-error
-     "ETAF state is available only during Component view/render"))
-  (unless etaf--current-component-setup-defined-p
-    (etaf--component-definition-error
-     "Current Component does not declare :setup"))
-  (unless etaf--current-component-setup-complete-p
-    (etaf--component-definition-error
-     "Current Component setup has not completed"))
-  (if (etaf--component-bindings-p etaf--current-component-state)
+  (let ((frame etaf--current-frame))
+    (unless (and frame
+                 (eq (etaf--frame-component-phase frame) 'render)
+                 (etaf--frame-instance frame))
       (etaf--component-definition-error
-       "Current Component uses :bindings; refer to its named values directly")
-    etaf--current-component-state))
+       "ETAF state is available only during Component view/render"))
+    (unless (etaf--frame-setup-defined-p frame)
+      (etaf--component-definition-error
+       "Current Component does not declare :setup"))
+    (unless (etaf--frame-setup-complete-p frame)
+      (etaf--component-definition-error
+       "Current Component setup has not completed"))
+    (let ((state (etaf--frame-state frame)))
+      (if (etaf--component-bindings-p state)
+          (etaf--component-definition-error
+           "Current Component uses :bindings; refer to its named values directly")
+        state))))
 
 ;;;###autoload
 (defun etaf-component-set-styles (name styles)
@@ -153,9 +160,6 @@ or refresh its captured values, even when its source text is unchanged."
   (let ((etaf--allow-component-redefinition t))
     (funcall function)))
 
-(defvar etaf--render-parent-style-owners nil
-  "Style owners of the Component whose View is being rendered.")
-
 (declare-function etaf-theme-token-p "etaf-context" (value))
 
 (defun etaf--slot-composable-children (name content)
@@ -163,24 +167,28 @@ or refresh its captured values, even when its source text is unchanged."
   (let ((children (if (etaf--slot-content-p content)
                       (etaf--slot-content-children content) content))
         (owner-id (and (etaf--slot-content-p content)
-                       (etaf--slot-content-owner-component-id content))))
+                       (etaf--slot-content-owner-component-id content)))
+        (style-owners (and etaf--current-frame
+                           (etaf--frame-parent-style-owners etaf--current-frame))))
     (mapcar (lambda (child)
               (etaf--slot-projection-create
                :name name :captured-p t
                :content (etaf--slot-content-create :owner-component-id owner-id
                                                    :children (list child))
-               :style-owners etaf--render-parent-style-owners))
+               :style-owners style-owners))
             children)))
 
 (defun etaf--current-slot-entries ()
   "Return the current Component's slot alist, tracking a mounted slot cell."
-  (if etaf--current-component-slots-ref
-      (etaf-value etaf--current-component-slots-ref)
-    etaf--current-component-slots))
+  (when-let* ((frame etaf--current-frame))
+    (if-let* ((slots-ref (etaf--frame-slots-ref frame)))
+        (etaf-value slots-ref)
+      (etaf--frame-slots frame))))
 
 (defun etaf-current-slots ()
   "Return the current Component's slot alist of opaque composable children."
-  (unless (eq etaf--component-phase 'render)
+  (unless (and etaf--current-frame
+               (eq (etaf--frame-component-phase etaf--current-frame) 'render))
     (etaf--component-definition-error
      "Slots are available only during Component view/render"))
   (mapcar (lambda (entry)
@@ -190,7 +198,8 @@ or refresh its captured values, even when its source text is unchanged."
 
 (defun etaf-current-slot (name &optional fallback)
   "Return caller-owned composable children for NAME, or FALLBACK when absent."
-  (unless (eq etaf--component-phase 'render)
+  (unless (and etaf--current-frame
+               (eq (etaf--frame-component-phase etaf--current-frame) 'render))
     (etaf--component-definition-error
      "Slots are available only during Component view/render"))
   (let ((entry (assq name (etaf--current-slot-entries))))
@@ -480,7 +489,8 @@ published props and callbacks; it does not undo the caller's business ref write.
            (render-bindings
             (and binding-names
                  `((,binding-values
-                    (etaf--component-bindings-values etaf--current-component-state))
+                    (etaf--component-bindings-values
+                     (etaf--frame-state etaf--current-frame)))
                    ,@(cl-loop for binding in binding-names for index from 0
                               collect `(,binding (aref ,binding-values ,index))))))
            (styles-form (etaf--validate-styles-form styles-form name))
@@ -489,9 +499,7 @@ published props and callbacks; it does not undo the caller's business ref write.
            (cells (make-symbol "cells"))
            (render-lambda
             `(lambda (,cells etaf--component-slots)
-               (let ((etaf--current-component-props ,cells)
-                     (etaf--current-component-slots etaf--component-slots)
-                     (etaf--component-phase 'render))
+               (let ((etaf--current-frame (etaf--frame-for-component ,cells etaf--component-slots 'render)))
                  ,(let ((etaf--compiling-component-props (append props binding-names)))
                     ;; Expand every embedded View inside its Component prop
                     ;; grammar, including Views produced by lexical macros.
@@ -513,9 +521,7 @@ published props and callbacks; it does not undo the caller's business ref write.
            (setup-lambda
             (when (or saw-setup binding-names)
               `(lambda (etaf--component-props _etaf--component-slots)
-                 (let ((etaf--current-component-props etaf--component-props)
-                       (etaf--current-component-slots nil)
-                       (etaf--component-phase 'setup))
+                 (let ((etaf--current-frame (etaf--frame-for-component etaf--component-props nil 'setup)))
                    (let ,(etaf--component-prop-bindings props)
                      (ignore ,@props)
                      ,(if binding-names

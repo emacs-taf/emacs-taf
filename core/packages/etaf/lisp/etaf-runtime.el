@@ -175,8 +175,7 @@ Return DRIVER."
   "Run lifecycle HOOKS in RUNTIME, collecting failures in the drain."
   (dolist (hook (reverse hooks))
     (condition-case err
-        (let ((etaf--current-runtime runtime)
-              (etaf--render-phase-p nil))
+        (etaf--with-runtime-frame runtime
           (funcall hook))
       ((error quit)
        (unless (and inst etaf--boundary-hook-error-function
@@ -427,63 +426,63 @@ See `etaf-runtime-mount'."
     (let ((buffer (etaf-runtime-buffer runtime))
           (root (etaf-runtime-root runtime))
           (driver (etaf-runtime-ext-get runtime 'active-renderer))
-          (etaf--render-phase-p nil)
           (etaf--txn nil)
           (etaf--run-log nil))
-      (when (eq (gethash buffer etaf--runtimes) runtime)
-        (remhash buffer etaf--runtimes))
-      (when-let* ((overlays (etaf-runtime-overlay-entries runtime)))
-        (setf (etaf-runtime-overlay-entries runtime) nil)
-        (dolist (entry overlays)
-          (etaf--dispose (cdr entry) nil)))
-      (when-let* ((mscope (etaf-runtime-ext-get runtime 'meta-scope)))
-        (etaf-runtime-ext-rem runtime 'meta-scope)
-        (etaf-scope-stop mscope))
-      (etaf-runtime-ext-rem runtime 'meta-snapshot)
-      (etaf-runtime-ext-rem runtime 'key-layers)
-      (when root (etaf--dispose root nil))
-      (setq etaf--dirty-runtimes (delq runtime etaf--dirty-runtimes))
-      (setf (etaf-runtime-dirty runtime) nil)
-      (dolist (inst (etaf-runtime-retired-instances runtime))
-        (dolist (hook (reverse (etaf--instance-unmounted-hooks inst)))
-          (condition-case err
-              (let ((etaf--current-runtime runtime)) (funcall hook))
-            ((error quit) (push err (etaf-runtime-errors runtime))))))
-      (setf (etaf-runtime-retired-instances runtime) nil
-            (etaf-runtime-new-instances runtime) nil
-            (etaf-runtime-updated-instances runtime) nil)
-      (clrhash (etaf-runtime-hosts runtime))
-      (clrhash (etaf-runtime-nodes runtime))
-      (when-let* ((hids (etaf-runtime-ext-get runtime 'host-ids)))
-        (clrhash hids))
-      (when-let* ((pres (etaf-runtime-ext-get runtime 'presentations)))
-        (clrhash pres))
-      (etaf-runtime-ext-rem runtime 'sticky)
-      (when (buffer-live-p buffer)
-        (with-current-buffer buffer
-          (etaf--sticky-clear runtime)
-          (etaf--header-line-reset runtime)
-          (remove-hook 'kill-buffer-hook #'etaf--runtime-buffer-killed t)
-          (remove-hook 'pre-command-hook #'etaf--cursor-input-modality t)
-          (setq etaf--cursor-hidden nil)
-          (when etaf--mount-cursor
-            (if (car etaf--mount-cursor)
-                (setq-local cursor-type (cdr etaf--mount-cursor))
-              (kill-local-variable 'cursor-type))
-            (setq etaf--mount-cursor nil))
-          (when etaf--mount-text-selection
-            (if (car etaf--mount-text-selection)
-                (setq-local ebox-allow-text-selection (cdr etaf--mount-text-selection))
-              (kill-local-variable 'ebox-allow-text-selection))
-            (setq etaf--mount-text-selection nil))
-          (etaf--keys-uninstall runtime)
-          (when (etaf-runtime-observer runtime)
-            (ebox-buffer-set-observer buffer nil))
-          (ebox-unmount-buffer buffer)
-          (when-let* ((unmount-fn (and driver (plist-get driver :unmount))))
-            (when (functionp unmount-fn)
-              (ignore-errors (funcall unmount-fn runtime buffer))))))
-      (clrhash (etaf-runtime-extensions runtime))))
+      (etaf--with-render-phase nil
+        (when (eq (gethash buffer etaf--runtimes) runtime)
+          (remhash buffer etaf--runtimes))
+        (when-let* ((overlays (etaf-runtime-overlay-entries runtime)))
+          (setf (etaf-runtime-overlay-entries runtime) nil)
+          (dolist (entry overlays)
+            (etaf--dispose (cdr entry) nil)))
+        (when-let* ((mscope (etaf-runtime-ext-get runtime 'meta-scope)))
+          (etaf-runtime-ext-rem runtime 'meta-scope)
+          (etaf-scope-stop mscope))
+        (etaf-runtime-ext-rem runtime 'meta-snapshot)
+        (etaf-runtime-ext-rem runtime 'key-layers)
+        (when root (etaf--dispose root nil))
+        (setq etaf--dirty-runtimes (delq runtime etaf--dirty-runtimes))
+        (setf (etaf-runtime-dirty runtime) nil)
+        (dolist (inst (etaf-runtime-retired-instances runtime))
+          (dolist (hook (reverse (etaf--instance-unmounted-hooks inst)))
+            (condition-case err
+                (etaf--with-runtime-frame runtime (funcall hook))
+              ((error quit) (push err (etaf-runtime-errors runtime))))))
+        (setf (etaf-runtime-retired-instances runtime) nil
+              (etaf-runtime-new-instances runtime) nil
+              (etaf-runtime-updated-instances runtime) nil)
+        (clrhash (etaf-runtime-hosts runtime))
+        (clrhash (etaf-runtime-nodes runtime))
+        (when-let* ((hids (etaf-runtime-ext-get runtime 'host-ids)))
+          (clrhash hids))
+        (when-let* ((pres (etaf-runtime-ext-get runtime 'presentations)))
+          (clrhash pres))
+        (etaf-runtime-ext-rem runtime 'sticky)
+        (when (buffer-live-p buffer)
+          (with-current-buffer buffer
+            (etaf--sticky-clear runtime)
+            (etaf--header-line-reset runtime)
+            (remove-hook 'kill-buffer-hook #'etaf--runtime-buffer-killed t)
+            (remove-hook 'pre-command-hook #'etaf--cursor-input-modality t)
+            (setq etaf--cursor-hidden nil)
+            (when etaf--mount-cursor
+              (if (car etaf--mount-cursor)
+                  (setq-local cursor-type (cdr etaf--mount-cursor))
+                (kill-local-variable 'cursor-type))
+              (setq etaf--mount-cursor nil))
+            (when etaf--mount-text-selection
+              (if (car etaf--mount-text-selection)
+                  (setq-local ebox-allow-text-selection (cdr etaf--mount-text-selection))
+                (kill-local-variable 'ebox-allow-text-selection))
+              (setq etaf--mount-text-selection nil))
+            (etaf--keys-uninstall runtime)
+            (when (etaf-runtime-observer runtime)
+              (ebox-buffer-set-observer buffer nil))
+            (ebox-unmount-buffer buffer)
+            (when-let* ((unmount-fn (and driver (plist-get driver :unmount))))
+              (when (functionp unmount-fn)
+                (ignore-errors (funcall unmount-fn runtime buffer))))))
+        (clrhash (etaf-runtime-extensions runtime)))))
   runtime)
 
 ;;;###autoload
@@ -501,13 +500,13 @@ See `etaf-runtime-mount'."
 (defun etaf-render (view)
   "Render VIEW without a Runtime and return a detached Ebox root node.
 Stateless Components are supported; stateful Components need `etaf-mount'."
-  (let* ((root (etaf--seg-make :kind 'root :src view :ctx (etaf--root-ctx nil)))
-         (etaf--render-phase-p t))
-    (etaf--root-init root)
-    (let ((nodes (etaf--kids-nodes root)))
-      (if (and nodes (null (cdr nodes)))
-          (car nodes)
-        (ebox-node-create 'column nil nodes)))))
+  (let ((root (etaf--seg-make :kind 'root :src view :ctx (etaf--root-ctx nil))))
+    (etaf--with-render-phase t
+      (etaf--root-init root)
+      (let ((nodes (etaf--kids-nodes root)))
+        (if (and nodes (null (cdr nodes)))
+            (car nodes)
+          (ebox-node-create 'column nil nodes))))))
 
 ;;;; Runtime lookup
 
@@ -522,7 +521,7 @@ Stateless Components are supported; stateful Components need `etaf-mount'."
 (defun etaf-runtime-require-mounted (&optional runtime)
   "Return mounted RUNTIME, the active Runtime or the current buffer's Runtime.
 Signal `etaf-runtime-error' when none is mounted."
-  (let ((runtime (or runtime etaf--current-runtime
+  (let ((runtime (or runtime (etaf-current-runtime)
                      (etaf-runtime-for-buffer (current-buffer)))))
     (unless (and (etaf-runtime-p runtime) (etaf-runtime-mounted-p runtime))
       (signal 'etaf-runtime-error (list "ETAF runtime is not mounted")))
@@ -532,7 +531,7 @@ Signal `etaf-runtime-error' when none is mounted."
 (defun etaf-runtime-flush (&optional runtime)
   "Settle mounted RUNTIME's pending work and return its revision."
   (let ((runtime (etaf-runtime-require-mounted runtime)))
-    (unless (or etaf--draining (> etaf--batch-depth 0) etaf--render-phase-p)
+    (unless (or etaf--draining (> etaf--batch-depth 0) (etaf--frame-render-p))
       (let ((etaf--retry-parked t))
         (etaf--drain)))
     (when-let* ((drv (etaf-runtime-ext-get runtime 'active-renderer))
@@ -984,8 +983,7 @@ Returned keys:
                    ((etaf-runtime-p frame-or-runtime)
                     (etaf-runtime-require-mounted frame-or-runtime))
                    ((framep frame-or-runtime) nil)
-                   (t (let ((rt (or (and (boundp 'etaf--current-runtime)
-                                         etaf--current-runtime)
+                   (t (let ((rt (or (etaf-current-runtime)
                                     (etaf-runtime-for-buffer (current-buffer)))))
                         (and rt (etaf-runtime-mounted-p rt) rt)))))
          (buffer (and runtime (etaf-runtime-buffer runtime)))
@@ -1020,7 +1018,7 @@ Returned keys:
          (cell-w (cond
                   (graphic
                    (max 1 (or (and metrics (plist-get metrics :char-width))
-                              (ignore-errors (frame-char-width frame))
+                              (frame-char-width frame)
                               8)))
                   (kitty
                    (max 1 (or (plist-get kitty :cell-width) 9)))
@@ -1028,7 +1026,7 @@ Returned keys:
          (cell-h (cond
                   (graphic
                    (max 1 (or (and metrics (plist-get metrics :line-height))
-                              (ignore-errors (frame-char-height frame))
+                              (frame-char-height frame)
                               16)))
                   (kitty
                    (max 1 (or (plist-get kitty :cell-height) 18)))
@@ -1039,7 +1037,7 @@ Returned keys:
          (density (cond
                    (graphic
                     (if (fboundp 'frame-scale-factor)
-                        (max 1 (round (or (ignore-errors (frame-scale-factor frame)) 1)))
+                        (max 1 (round (or (frame-scale-factor frame) 1)))
                       1))
                    (kitty
                     ;; Terminals reporting logical points (e.g. iTerm2 CSI 14t)

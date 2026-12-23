@@ -54,9 +54,9 @@ The selector grammar or a selector AST is invalid.
 
 A subject adapter cannot be built.
 
-**Semantics.** `ecss-subject-adapter-create` requires all seven callbacks — type, id, classes, attributes, states, parent and children — to be functions. The data is the list of the seven callback values as received, so a caller can see exactly which position is missing or wrong. An omitted keyword is nil, and nil is not a function, so a partial adapter is never created.
+**Semantics.** `ecss-subject-adapter-create` requires all seven core callbacks (type, id, classes, attributes, states, parent and children) to be functions, and requires any non-nil optional callback (child-index, child-count or prev-sibling) to be a function. The data is the list of all ten callback values as received (the seven required followed by the three optional), so a caller can see exactly which position is missing or wrong. An omitted required keyword is nil, and nil is not a function, so a partial adapter is never created.
 
-**Recovery.** Supply all seven callbacks and create the adapter again. No adapter exists until the call succeeds, and the host tree was not touched.
+**Recovery.** Supply all seven required callbacks and ensure every non-nil optional callback is a function, then create the adapter again. No adapter exists until the call succeeds, and the host tree was not touched.
 
 **See also.** `ecss-subject-adapter-create`, `ecss-compute-style`.
 
@@ -99,7 +99,7 @@ Each layer owns one condition, and that makes the condition name a quick way to 
 | Trigger | Condition | Raised by |
 | --- | --- | --- |
 | Selector text or AST that the grammar rejects | `ecss-invalid-selector` | `ecss-selector-parse`, `ecss-selector-normalize`, `ecss-selector-match-p`, `ecss-selector-subject-local-p`, selector use in rules |
-| Fewer than seven functions in an adapter | `ecss-invalid-subject-adapter` | `ecss-subject-adapter-create` |
+| Missing required callback or non-function callback in an adapter | `ecss-invalid-subject-adapter` | `ecss-subject-adapter-create` |
 | Bad package identity, definition, collision or duplicate | `ecss-invalid-property-schema` | `ecss-schema-package-create`, `ecss-schema-set-compose` |
 | Unknown property, malformed list, duplicate canonical, bad wide value or variable name | `ecss-invalid-declaration` | `ecss-expand-declarations`, `ecss-merge-declarations`, `ecss-wide-value`, `ecss-var`, inline declarations |
 | Bad origin, bad layer list, non-rule in a rule list, both sources supplied | `ecss-invalid-rule` | `ecss-stylesheet-add-rule`, `ecss-stylesheet-declare-layers`, `ecss-compute-style` |

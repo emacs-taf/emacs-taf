@@ -83,8 +83,38 @@
 (defvar etaf--active-scope nil
   "The Scope that owns newly created effects and cleanups.")
 
-(defvar etaf--render-phase-p nil
-  "Whether the current call is producing a View tree.")
+(cl-defstruct (etaf--frame (:constructor etaf--frame-create)
+                           (:copier etaf--frame-copy))
+  "Active execution frame for Runtime and Component evaluation."
+  ictx runtime context instance props slots slots-ref state
+  setup-defined-p setup-complete-p parent-style-owners
+  component-phase render-phase-p)
+
+(defvar etaf--current-frame nil
+  "Active `etaf--frame' for the current Runtime or Component evaluation.")
+
+(defsubst etaf--frame-render-p ()
+  "Return non-nil when the active execution frame is in render phase."
+  (and etaf--current-frame (etaf--frame-render-phase-p etaf--current-frame)))
+
+(defun etaf--frame-set-render-phase (phase-p)
+  "Return an `etaf--frame' matching the current frame with render PHASE-P."
+  (let ((cur etaf--current-frame))
+    (cond
+     ((and cur (eq (not (null (etaf--frame-render-phase-p cur)))
+                   (not (null phase-p))))
+      cur)
+     ((and (null cur) (not phase-p)) nil)
+     (t
+      (let ((copy (if cur (etaf--frame-copy cur) (etaf--frame-create))))
+        (setf (etaf--frame-render-phase-p copy) (and phase-p t))
+        copy)))))
+
+(defmacro etaf--with-render-phase (phase-p &rest body)
+  "Evaluate BODY with the current frame's render phase set to PHASE-P."
+  (declare (indent 1))
+  `(let ((etaf--current-frame (etaf--frame-set-render-phase ,phase-p)))
+     ,@body))
 
 (defvar etaf--batch-depth 0
   "Nesting depth of active batches.")
@@ -122,13 +152,13 @@ The commit function reads and clears it to discard that work.")
 
 (defun etaf--assert-not-rendering (operation)
   "Reject detectable side-effect OPERATION during pure render."
-  (when etaf--render-phase-p
+  (when (etaf--frame-render-p)
     (signal 'etaf-render-side-effect-error (list operation))))
 
 ;;;###autoload
 (defun etaf-render-phase-p ()
   "Return non-nil while an ETAF View render pass is active."
-  (and etaf--render-phase-p t))
+  (and (etaf--frame-render-p) t))
 
 ;;;###autoload
 (defun etaf-reactive-tracking-p ()
@@ -586,7 +616,7 @@ Component's environment on every later run, so Context, Runtime and
 
 (defun etaf--check-value-write (source)
   "Require writable SOURCE outside View rendering."
-  (when etaf--render-phase-p
+  (when (etaf--frame-render-p)
     (signal 'etaf-render-side-effect-error
             (list 'write (and (etaf-ref-p source) (etaf-ref-name source)))))
   (unless (etaf-ref-p source)

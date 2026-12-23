@@ -1,6 +1,6 @@
 # Ecosystem and Layers
 
-ETAF consists of thirteen documented core packages, layered so that each kind of fact has exactly one owner. This chapter describes what a text application is, what each package provides, how the packages depend on each other, where the public interface of each package ends, which package owns which facts, and the path that a change of state takes to the buffer. Later chapters describe each of these subjects in detail.
+ETAF consists of fourteen documented core packages, layered so that each kind of fact has exactly one owner. This chapter describes what a text application is, what each package provides, how the packages depend on each other, where the public interface of each package ends, which package owns which facts, and the path that a change of state takes to the buffer. Later chapters describe each of these subjects in detail.
 
 ## Text applications
 
@@ -16,11 +16,12 @@ The same buffer works in graphical and in terminal frames. A terminal frame draw
 
 ## The packages
 
-<!-- index: package responsibilities; ecss; ekp; ebox; etaf; etaf-anim; etaf-data; etaf-db; etaf-ui; etaf-shell; etaf-media; etaf-doc; etaf-gpu; etaf-posframe -->
+<!-- index: package responsibilities; ecss; etaf-text-metrics; ekp; ebox; etaf; etaf-anim; etaf-data; etaf-db; etaf-ui; etaf-shell; etaf-media; etaf-doc; etaf-gpu; etaf-posframe -->
 
 | Package | Owns | Leaves to other packages |
 | --- | --- | --- |
 | `ecss` | Selectors and specificity, stylesheets, origins and importance, cascade layers, CSS-wide values, custom properties and `var()`, inheritance, computed styles and the provenance of each computed value | Text properties, layout, reactive updates and buffers |
+| `etaf-text-metrics` | Buffer-context pixel width and size measurement, canonical display-metric locals, CJK and kinsoku character classification, Unicode grapheme clustering, usable window width and debounced display-change watching | Box layout (`ebox`), paragraph breaking (`ekp`) and reactive state (`etaf`) |
 | `ebox` | The retained tree of text, box, row, column, flex, grid and image nodes; computed styles through ECSS; text measurement; box, flex and grid layout; scrolling and the viewport; line composition and direct buffer updates; focus, pointer targets, keymaps, dragging and text input sessions | Components, application state and reactivity |
 | `etaf` | The core microkernel: View and Component syntax, reactive state and bindings, the lifetime of Runtimes, Context, Themes, Portals, error boundaries, Behaviors, the scoped keyboard layer, Runtime introspection, queries about committed Hosts and extension ports | Layout, hit testing, focus order and buffer writes (`ebox`); animation (`etaf-anim`), data controllers (`etaf-data`), workspace shell (`etaf-shell`) and GPU rendering (`etaf-gpu`) |
 | `etaf-anim` | Shared frame clock, easing curves, spring physics, color interpolation (`rgb` and `oklab`), time-driven transition refs and frame streams | Component rendering and UI styling |
@@ -45,13 +46,12 @@ Each package declares its requirements in the `Package-Requires` header of its e
 The dependencies point in one direction. In the following figure, an arrow points from a package to the packages that require it:
 
 ```text
-ecss ──▶ ebox ──▶ etaf ──┬──▶ etaf-anim ──┬──▶ etaf-ui ──┬──▶ etaf-shell ──▶ etaf-posframe
-                         │                │              ├──▶ etaf-doc
-                         │                │              └──▶ etaf-media
-                         ├──▶ etaf-data ──┼──▶ etaf-db
-                         │                └──▶ (etaf-ui, etaf-doc)
-                         └──▶ etaf-gpu
-ekp
+ecss ───────────────▶ ebox ──▶ etaf ──┬──▶ etaf-anim ──┬──▶ etaf-ui ──┬──▶ etaf-shell ──▶ etaf-posframe
+                       ▲              │                │              ├──▶ etaf-doc
+etaf-text-metrics ─────┼──▶ ekp       │                │              └──▶ etaf-media
+                       │              ├──▶ etaf-data ──┼──▶ etaf-db
+                       │              │                └──▶ (etaf-ui, etaf-doc)
+                       │              └──▶ etaf-gpu
 ```
 
 No package requires a package above it, and applications sit above `etaf-ui`, `etaf-shell`, `etaf-doc`, `etaf-media`, `etaf-db`, `etaf-gpu` and `etaf-posframe`. ETAF also requires ECSS directly, so that resolving Theme tokens can keep values whose computation ECSS defers to the cascade.
@@ -89,6 +89,7 @@ Each kind of fact has one owner. Other packages ask the owner through its public
 | Fact | Owner |
 | --- | --- |
 | The winning declaration and the computed value of a style property, including inherited values and variables | `ecss` |
+| Buffer-context text pixel measurement, canonical display locals, CJK/kinsoku and grapheme-cluster predicates, usable window width and debounced display watching | `etaf-text-metrics` |
 | The node tree, geometry, line composition, which buffer text belongs to which node, focus order, the target of a pointer event, dragging, scrolling and text input sessions | `ebox` |
 | Component instances and their Scopes, reactive cells, Context, Themes, Portals, scoped keymaps, Runtime lifecycle and extension ports | `etaf` |
 | Animation clock, springs, easings and interpolated reactive refs | `etaf-anim` |

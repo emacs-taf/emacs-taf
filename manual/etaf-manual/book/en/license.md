@@ -9,6 +9,7 @@ The framework packages are free software: you can redistribute and modify them u
 | Package | License | Where the terms are stated |
 | --- | --- | --- |
 | `ecss` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
+| `etaf-text-metrics` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 | `ekp` | `GPL-3.0-or-later` | the entry's copyright notice and `COPYING` |
 | `ebox` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 | `etaf` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |

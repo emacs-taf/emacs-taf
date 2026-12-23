@@ -38,7 +38,8 @@ functions here so viewport hosts stay decoupled from media packages.")
 
 (defun etaf--viewport-region-cell ()
   "Return the cell of the nearest enclosing viewport region, or nil."
-  (let ((seg (let ((instance etaf--current-component-instance))
+  (let ((seg (let ((instance (and etaf--current-frame
+                                  (etaf--frame-instance etaf--current-frame))))
                (and (etaf--instance-p instance)
                     (etaf--instance-seg instance))))
         cell)
@@ -66,8 +67,10 @@ after the region or Runtime viewport changes."
 (defun etaf--viewport-region-install (ref cell)
   "Register the current Component's region Host REF as publishing CELL.
 Called from `etaf-viewport-region' setup, which guarantees a mounted Runtime."
-  (let ((runtime etaf--current-runtime)
-        (instance etaf--current-component-instance))
+  (let ((runtime (and etaf--current-frame
+                      (etaf--frame-runtime etaf--current-frame)))
+        (instance (and etaf--current-frame
+                       (etaf--frame-instance etaf--current-frame))))
     (unless (and runtime (etaf--instance-p instance))
       (error "Viewport region requires a mounted Component setup"))
     (puthash instance cell etaf--viewport-region-cells)
@@ -133,7 +136,13 @@ viewport, so inset the content inside the region instead."
   "Return the cell the canvas draws as (CHAR-WIDTH . LINE-HEIGHT) pixels.
 RUNTIME defaults to the canvas in the current buffer.  An unmounted canvas
 answers from the frame's face, the only measurement left before a mount."
-  (let ((metrics (ignore-errors (etaf-display-metrics runtime))))
+  (let* ((rt (or runtime
+                 (and etaf--current-frame
+                      (etaf--frame-runtime etaf--current-frame))
+                 (etaf-runtime-for-buffer (current-buffer))))
+         (metrics (and (etaf-runtime-p rt)
+                       (etaf-runtime-mounted-p rt)
+                       (etaf-display-metrics rt))))
     (cons (max 1 (or (plist-get metrics :char-width) (frame-char-width)))
           (max 1 (or (plist-get metrics :line-height) (frame-char-height))))))
 

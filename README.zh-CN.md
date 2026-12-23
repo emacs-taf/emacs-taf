@@ -13,7 +13,7 @@
 **Emacs TAF（ETAF）** 是面向 Emacs 的声明式文本应用框架，提供 CSS 风格选择器与层叠、盒模型 / Flex / Grid 布局、响应式组件与增量 buffer 渲染能力。
 
 <!-- BEGIN:GENERATED:root-overview-zh -->
-本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 44 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为五层：`core/packages/`（18 个核心框架、通用扩展与安装器包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`manual/`（1 个独立参考手册与官网包）、`apps/`（18 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
+本仓库（`https://github.com/emacs-taf/emacs-taf`）是 **Emacs TAF 官方 Monorepo**，也是整个生态全部 45 个包统一的源码、Pull Request 与 CI 入口。各包按产品边界分为五层：`core/packages/`（19 个核心框架、通用扩展与安装器包，整目录自动投影到 [emacs-taf/etaf](https://github.com/emacs-taf/etaf)）、`incubating/`（1 个仅在 Monorepo 孵化的基础包）、`manual/`（1 个独立参考手册与官网包）、`apps/`（18 个应用及 3 个孵化应用）与 `games/`（2 款游戏及 1 款孵化游戏），已对外发布的独立包、应用与游戏各自自动投影到 `https://github.com/emacs-taf/<包名>`。
 <!-- END:GENERATED:root-overview-zh -->
 
 ![Emacs 中的 ETAF 应用界面](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -55,8 +55,9 @@
 | 包名 | 职责 | 本 Monorepo 依赖 |
 | --- | --- | --- |
 | [ecss](core/packages/ecss) | 选择器与样式层叠引擎 | 无 |
-| [ekp](core/packages/ekp) | Knuth–Plass 段落排版 | 无 |
-| [ebox](core/packages/ebox) | Box 布局、渲染与增量发布 | ecss；可选 ekp |
+| [etaf-text-metrics](core/packages/etaf-text-metrics) | 共享文本像素测量、CJK/禁则标点、字素簇切分与显示变更去抖监听 | 无 |
+| [ekp](core/packages/ekp) | Knuth–Plass 段落排版 | etaf-text-metrics |
+| [ebox](core/packages/ebox) | Box 布局、渲染与增量发布 | ecss、etaf-text-metrics |
 | [etaf](core/packages/etaf) | 组件、响应式状态与应用运行时 | ebox、ecss |
 | [etaf-anim](core/packages/etaf-anim) | 响应式动画过渡、弹簧物理、时间轴、帧循环与 OKLab 混色 | etaf |
 | [etaf-data](core/packages/etaf-data) | 响应式数据控制器、异步适配器、路径隔离 Store、子进程辅助与列表缓存 | etaf |
@@ -154,7 +155,7 @@
 <!-- BEGIN:GENERATED:root-layout-zh -->
 ```text
 emacs-taf/
-├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<18 个框架/扩展/安装器包>
+├── core/                     # 核心投影目录（→ emacs-taf/etaf）：README + packages/<19 个框架/扩展/安装器包>
 ├── incubating/               # 1 个仅保留在 Monorepo 的孵化包（不进入核心投影）
 ├── manual/                   # 1 个独立中英双语参考手册与官网包（→ emacs-taf/etaf-manual）
 ├── apps/                     # 21 个终端应用（已发布应用各自投影 → emacs-taf/<app>）

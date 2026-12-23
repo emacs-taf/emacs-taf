@@ -12,18 +12,18 @@ A justification call flows through five stages:
  string
    │
    ▼
- ① Tokenize          ekp-split-to-boxes           (lisp/ekp-utils.el)
+ ① Tokenize          ekp--split-to-boxes          (lisp/ekp-utils.el + etaf-text-metrics)
    │                 Latin words / CJK chars / space runs → boxes,
-   │                 kinsoku attachment of CJK punctuation
+   │                 zero-width attachment via etaf-text-metrics
    ▼
- ② Hyphenate         ekp--split-with-hyphen       (lisp/ekp-layout.el + lisp/ekp-hyphen.el)
+ ② Hyphenate         ekp--split-with-hyphen       (lisp/ekp-para.el + lisp/ekp-hyphen.el)
    │                 Latin word boxes → syllable boxes (Liang patterns)
    ▼
- ③ Measure & index   ekp--make-para               (lisp/ekp-layout.el)
-   │                 pixel widths, glue types, prefix-sum arrays
+ ③ Measure & index   ekp--make-para               (lisp/ekp-para.el + lisp/ekp-policy.el)
+   │                 pixel widths, glue types, kinsoku, prefix-sum arrays
    │                 → cached `ekp-para` struct
    ▼
- ④ Break (DP)        ekp--dp-run-1d / C module    (lisp/ekp-layout.el / native/)
+ ④ Break (DP)        ekp--dp-run-1d / C module    (lisp/ekp-dp.el / native/)
    │                 Knuth-Plass dynamic program → break positions
    ▼
  ⑤ Render            ekp--line-glues-from-data, ekp--pixel-justify (lisp/ekp-layout.el)
@@ -508,7 +508,7 @@ make info              # includes the selected profile and final flags
 with a direct argv plus `default-directory`; whitespace and shell
 metacharacters in the checkout path are not interpreted.
 
-## API (as used by lisp/ekp-layout.el)
+## API (as used by lisp/ekp-dp.el)
 
 ```elisp
 (ekp-c-init)             ; init global state
@@ -516,7 +516,7 @@ metacharacters in the checkout path are not interpreted.
 (ekp-c-thread-count)     ; worker count (created lazily on first batch)
 (ekp-c-cleanup)
 
-;; Synced automatically by lisp/ekp-layout.el before every call:
+;; Synced automatically by lisp/ekp-dp.el before every call:
 (ekp-c-set-penalties LINE HYPHEN FITNESS LAST-RATIO
                      &optional CONSEC-HYPHEN LAST-SHORT EXTRA-STRETCH
                      EMERGENCY-STRETCH)
@@ -558,7 +558,7 @@ ordinary underfull choices remain global K-P decisions. Badness saturates at
 
 Failure behavior: the full schema is checked before extraction. Malformed
 direct API arguments signal `ekp-c-invalid-input`; allocation failure or an
-unavailable DP result returns nil. `lisp/ekp-layout.el` falls back only for nil. A module
+unavailable DP result returns nil. `lisp/ekp-dp.el` falls back only for nil. A module
 signal propagates because it means the enabled backend contract is broken;
 the dispatcher never hides it or silently produces a different layout.
 

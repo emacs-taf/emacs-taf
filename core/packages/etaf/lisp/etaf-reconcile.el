@@ -177,6 +177,17 @@ Return non-nil when any slot moved."
         (setq child parent parent (etaf--seg-parent parent))))
     found))
 
+(defun etaf--seg-next-node (seg)
+  "Return the physical node just after SEG's region in its parent, or nil."
+  (let ((child seg) (parent (etaf--seg-parent seg)) found)
+    (while parent
+      (let ((after (cdr (memq child (etaf--seg-kids parent)))))
+        (setq found (cl-some #'etaf--seg-first-node after)))
+      (if (or found (memq (etaf--seg-kind parent) '(host root overlay pres)))
+          (setq parent nil)
+        (setq child parent parent (etaf--seg-parent parent))))
+    found))
+
 (defun etaf--seg-anchor-prev (seg)
   "Return the node before live region SEG, read before SEG changes.
 SEG must not be a Host: a Host's own kids start its node list."
@@ -762,25 +773,23 @@ states are cleaned when the transaction commits."
   (dolist (state states)
     (when-let* ((cleanup (cddr state)))
       (condition-case err
-          (let ((etaf--render-phase-p nil)
-                (etaf--current-runtime runtime))
+          (etaf--with-runtime-frame runtime
             (etaf-untracked (funcall cleanup)))
         ((error quit) (push err (etaf-runtime-errors runtime)))))))
 
 (defun etaf--behavior-install (runtime spec props ref)
   "Install Behavior SPEC for Host PROPS with REF; return its cleanup."
   (when-let* ((install (etaf-behavior-spec-install spec)))
-    (let* ((etaf--render-phase-p nil)
-           (etaf--current-runtime runtime)
-           (etaf--current-behavior-context
-            (etaf--behavior-context-create
-             :runtime runtime :host-props (etaf--plist-set props :ref ref)))
-           (cleanup (etaf-untracked (funcall install))))
-      (unless (or (null cleanup) (functionp cleanup))
-        (signal 'etaf-behavior-error
-                (list (format "Behavior %S installer must return cleanup"
-                              (etaf-behavior-spec-name spec)))))
-      cleanup)))
+    (etaf--with-runtime-frame runtime
+      (let* ((etaf--current-behavior-context
+              (etaf--behavior-context-create
+               :runtime runtime :host-props (etaf--plist-set props :ref ref)))
+             (cleanup (etaf-untracked (funcall install))))
+        (unless (or (null cleanup) (functionp cleanup))
+          (signal 'etaf-behavior-error
+                  (list (format "Behavior %S installer must return cleanup"
+                                (etaf-behavior-spec-name spec)))))
+        cleanup))))
 
 (defun etaf--host-sync-behaviors (seg)
   "Install, keep or clean up Host SEG's Behaviors."
@@ -978,31 +987,73 @@ stays proportional to the change."
           (unless (memq row fresh)
             (etaf--row-repatch row itemfn))))
       (when (and live mid-rows)
-        (etaf--place-rows seg mid-rows prev)))))
+        (when itemfn-changed
+          (setq prev (or (and (> plen 0)
+                              (cl-some #'etaf--seg-last-node
+                                       (nreverse (take plen (etaf--seg-kids seg)))))
+                         (etaf--seg-prev-node seg))))
+        (etaf--place-rows seg mid-rows prev suffix)))))
 
-(defun etaf--place-rows (seg rows prev)
-  "Place live list SEG's ROWS contiguously after node PREV."
+(defun etaf--place-rows-tail-anchor (seg suffix phys parent)
+  "Return the first physical node in PARENT after SEG's mid-rows, or nil."
+  (let ((node (or (and suffix (cl-some #'etaf--seg-first-node suffix))
+                  (etaf--seg-next-node seg))))
+    (if (and node (eq (ebox-node-parent node) parent))
+        node
+      (when-let* ((host (and (eq (etaf--seg-kind phys) 'host) (etaf--seg-data phys)))
+                  (bucket (etaf--host-presentation host)))
+        (let (first-slot first-idx)
+          (dolist (entry (etaf--pb-companions bucket) first-slot)
+            (when-let* (((eq (etaf--pres-mode entry) 'companion-inside))
+                        (slot (etaf--pres-slot entry))
+                        ((eq (ebox-node-parent slot) parent)))
+              (let ((idx (ebox-node-index slot)))
+                (when (or (null first-idx) (< idx first-idx))
+                  (setq first-slot slot first-idx idx))))))))))
+
+(defun etaf--place-rows-range (parent targets prev anchor-after)
+  "Place TARGETS in PARENT between PREV and ANCHOR-AFTER with minimal LIS moves.
+Iterates forward so Ebox incremental stack ops always see each inserted or
+moved node's final predecessor already placed.  Return non-nil if changed."
+  (let* ((m (length targets))
+         (start-idx (if prev (1+ (ebox-node-index prev)) 0))
+         (end-idx (if anchor-after
+                      (ebox-node-index anchor-after)
+                    (ebox-node-child-count parent)))
+         (lis (etaf--lis-mark targets parent start-idx end-idx))
+         (in-lis (car lis))
+         (lis-len (cdr lis))
+         (changed nil))
+    (unless (= lis-len m)
+      (let ((prev-node prev))
+        (dotimes (i m)
+          (let ((node (aref targets i)))
+            (unless (aref in-lis i)
+              (let ((target-idx (if prev-node
+                                    (1+ (ebox-node-index prev-node))
+                                  0)))
+                (when (etaf--place-node-before parent node target-idx)
+                  (setq changed t))))
+            (setq prev-node node)))))
+    changed))
+
+(defun etaf--place-rows (seg rows prev &optional suffix)
+  "Place live list SEG's ROWS contiguously after PREV with minimal LIS moves.
+SUFFIX is the retained trailing row list of SEG, used to anchor the tail."
   (let ((phys (etaf--seg-phys seg))
         (runtime (etaf--seg-runtime seg)))
-    (if (eq (etaf--seg-kind phys) 'root)
+    (if (memq (etaf--seg-kind phys) '(root overlay))
         (etaf--root-dirty runtime)
-      (let ((parent (etaf--host-kids-parent phys))
-            (index (if prev (1+ (ebox-node-index prev)) 0))
-            changed)
-        (dolist (row rows)
-          (dolist (node (etaf--seg-nodes row))
-            (let ((at (ebox-node-parent node)))
-              (cond
-               ((and (eq at parent) (= (ebox-node-index node) index)))
-               ((eq at parent)
-                (etaf--node-move node (if (< (ebox-node-index node) index)
-                                          (1- index) index))
-                (setq changed t))
-               (t
-                (when at (etaf--node-remove node))
-                (etaf--node-insert parent node index)
-                (setq changed t))))
-            (setq index (1+ (ebox-node-index node)))))
+      (let* ((parent (etaf--host-kids-parent phys))
+             (acc nil)
+             (targets (progn
+                        (dolist (row rows)
+                          (setq acc (etaf--seg-collect row acc)))
+                        (vconcat (nreverse acc))))
+             (changed nil))
+        (when (> (length targets) 0)
+          (let ((anchor-after (etaf--place-rows-tail-anchor seg suffix phys parent)))
+            (setq changed (etaf--place-rows-range parent targets prev anchor-after))))
         (when (etaf--pres-pin-companion-inside phys parent)
           (setq changed t))
         (when changed
@@ -1097,31 +1148,25 @@ stays proportional to the change."
 (defun etaf--comp-setup (inst)
   "Run INST's setup in its own detached Scope."
   (let* ((spec (etaf--instance-spec inst))
-         (runtime (etaf--instance-runtime inst))
-         (ctx (etaf--instance-ctx inst))
-         (etaf--render-phase-p nil)
-         (scope (etaf-effect-scope :detached t
-                                   :name (etaf--component-spec-name spec))))
-    (setf (etaf--instance-scope inst) scope)
-    (when-let* ((seg (etaf--instance-seg inst)))
-      (puthash scope seg etaf--scope-segments))
-    (let* ((etaf--component-phase 'setup)
-           (etaf--current-ictx ctx)
-           (etaf--current-component-instance inst)
-           (etaf--current-runtime runtime)
-           (etaf--current-context (etaf--ictx-context ctx))
-           (state (etaf-untracked
-                    (etaf-scope-run
-                     scope
-                     (lambda ()
-                       (funcall (etaf--component-spec-setup spec)
-                                (etaf--instance-cells inst) nil))))))
-      (when (functionp state)
-        (signal 'etaf-runtime-error
-                (list (format "Component %S :setup returned a function"
-                              (etaf--component-spec-name spec)))))
-      (setf (etaf--instance-state inst) state
-            (etaf--instance-setup-p inst) t))))
+         (ctx (etaf--instance-ctx inst)))
+    (etaf--with-ctx ctx 'lifecycle
+      (let ((scope (etaf-effect-scope :detached t
+                                      :name (etaf--component-spec-name spec))))
+        (setf (etaf--instance-scope inst) scope)
+        (when-let* ((seg (etaf--instance-seg inst)))
+          (puthash scope seg etaf--scope-segments))
+        (let ((state (etaf-untracked
+                       (etaf-scope-run
+                        scope
+                        (lambda ()
+                          (funcall (etaf--component-spec-setup spec)
+                                   (etaf--instance-cells inst) nil))))))
+          (when (functionp state)
+            (signal 'etaf-runtime-error
+                    (list (format "Component %S :setup returned a function"
+                                  (etaf--component-spec-name spec)))))
+          (setf (etaf--instance-state inst) state
+                (etaf--instance-setup-p inst) t))))))
 
 (defun etaf--comp-attrs (inst)
   "Return INST's fallthrough Host attrs, evaluated in the caller's context."
@@ -1248,7 +1293,7 @@ stays proportional to the change."
       (let ((runtime (etaf--instance-runtime inst)))
         (when-let* ((scope (etaf--instance-scope inst)))
           (let ((stop (lambda ()
-                        (let ((errors (let ((etaf--render-phase-p nil))
+                        (let ((errors (etaf--with-render-phase nil
                                         (etaf-scope-stop scope))))
                           (when runtime
                             (setf (etaf-runtime-errors runtime)
@@ -1305,83 +1350,6 @@ stays proportional to the change."
      (dolist (kid (etaf--seg-kids seg)) (etaf--dispose kid detach))))
   (setf (etaf--seg-effect seg) nil
         (etaf--seg-live seg) nil))
-
-;;;; Component accessors
-
-(defun etaf--require-setup (operation)
-  "Signal unless a mounted Component's setup is running for OPERATION."
-  (unless (and (eq etaf--component-phase 'setup)
-               (etaf--instance-p etaf--current-component-instance)
-               etaf--current-runtime)
-    (etaf--component-definition-error "%s requires Component setup" operation))
-  etaf--current-component-instance)
-
-;;;###autoload
-(defun etaf-prop (name)
-  "Return the current Component's read-only reactive input NAME.
-Call during setup, then read the result with `etaf-value' inside computed
-getters, watchers or View expressions.  NAME is a declared prop symbol or
-keyword; defaults are included.  A plain prop variable is a snapshot taken
-when setup ran, while this source follows later inputs."
-  (let* ((inst (etaf--require-setup "etaf-prop"))
-         (key (and (symbolp name) (etaf--component-prop-key name)))
-         (names (etaf--component-spec-props (etaf--instance-spec inst)))
-         (index (cl-position key (mapcar #'etaf--component-prop-key names))))
-    (unless index
-      (etaf--component-definition-error
-       "Component %S has no declared prop %S"
-       (etaf--component-spec-name (etaf--instance-spec inst)) name))
-    (or (cdr (assq key (etaf--instance-prop-sources inst)))
-        (let* ((cell (aref (etaf--instance-cells inst) (1+ index)))
-               (source (etaf-computed (lambda () (etaf-value cell))
-                                      :name name)))
-          (push (cons key source) (etaf--instance-prop-sources inst))
-          source))))
-
-;;;###autoload
-(defun etaf-local-ref (name)
-  "Return an instance-local Host reference named NAME during Component setup.
-NAME is a non-nil symbol or string.  Equal names in one instance return the
-same opaque reference; different instances never share it.  Pass it to a
-Host's `:ref' and to Host query, focus or event APIs."
-  (let ((inst (etaf--require-setup "etaf-local-ref")))
-    (unless (and name (or (symbolp name) (stringp name)))
-      (etaf--component-definition-error
-       "Local reference name must be a non-nil symbol or string: %S" name))
-    (or (cdr (assoc name (etaf--instance-local-refs inst)))
-        (let ((ref (make-symbol (format "etaf-local-%s" name))))
-          (push (cons (if (stringp name) (copy-sequence name) name) ref)
-                (etaf--instance-local-refs inst))
-          ref))))
-
-(defun etaf--push-hook (callback slot operation)
-  "Add CALLBACK to the setup instance's lifecycle SLOT for OPERATION."
-  (unless (functionp callback)
-    (signal 'wrong-type-argument (list 'functionp callback)))
-  (unless (and (eq etaf--component-phase 'setup)
-               (etaf--instance-p etaf--current-component-instance))
-    (error "%s requires Component setup" operation))
-  (let ((inst etaf--current-component-instance))
-    (pcase slot
-      ('mounted (push callback (etaf--instance-mounted-hooks inst)))
-      ('updated (push callback (etaf--instance-updated-hooks inst)))
-      ('unmounted (push callback (etaf--instance-unmounted-hooks inst)))))
-  callback)
-
-;;;###autoload
-(defun etaf-on-mounted (callback)
-  "Run CALLBACK after the current Component first appears on screen."
-  (etaf--push-hook callback 'mounted "etaf-on-mounted"))
-
-;;;###autoload
-(defun etaf-on-updated (callback)
-  "Run CALLBACK after a commit in which the current Component re-rendered."
-  (etaf--push-hook callback 'updated "etaf-on-updated"))
-
-;;;###autoload
-(defun etaf-on-unmounted (callback)
-  "Run CALLBACK after the current Component leaves the screen."
-  (etaf--push-hook callback 'unmounted "etaf-on-unmounted"))
 
 (provide 'etaf-reconcile)
 ;;; etaf-reconcile.el ends here

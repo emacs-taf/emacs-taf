@@ -24,7 +24,7 @@
 (defun ekp-bench--read (name)
   (with-temp-buffer
     (insert-file-contents
-     (expand-file-name name (expand-file-name "tests/fixtures" (ekp-root-dir))))
+     (expand-file-name name (expand-file-name "tests/fixtures" (ekp--root-dir))))
     (buffer-string)))
 
 (defun ekp-bench-run (label thunk &optional n)
@@ -44,12 +44,12 @@
   (let* ((word (make-string length ?a))
          (positions (number-sequence 2 (- length 2) 8))
          (split-time
-          (car (benchmark-run 3 (ekp-split-to-boxes word))))
+          (car (benchmark-run 3 (ekp--split-to-boxes word))))
          (insert-time
-          (cl-letf (((symbol-function 'ekp-hyphen-positions)
+          (cl-letf (((symbol-function 'ekp-hyphen--valid-positions)
                      (lambda (_h _word) positions)))
             (car (benchmark-run 3
-                   (ekp-hyphen-inserted nil word))))))
+                   (ekp-hyphen--inserted nil word))))))
     (message "builders n=%-5d split=%8.1f ms inserted=%8.1f ms breaks=%d"
              length (* split-time 1000) (* insert-time 1000)
              (length positions))))
@@ -84,7 +84,7 @@
         (clrhash (ekp-para-dp-cache (ekp--get-para s))))
       (garbage-collect)
       (let ((t0 (float-time)))
-        (dolist (s paras) (ekp-dp-cache s 400))
+        (dolist (s paras) (ekp--dp-cache s 400))
         (push (- (float-time) t0) times)))
     (message "%-42s %8.1f ms  (min of 3)" "DP-only zh w=400 (paras cached)"
              (* 1000 (apply #'min times)))))

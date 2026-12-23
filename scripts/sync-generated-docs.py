@@ -43,6 +43,7 @@ WORKFLOW_NAME_RE = re.compile(r"^name:\s*(.+?)\s*$", re.M)
 # Display order for transitive load-path snippets (providers before consumers).
 CORE_LOAD_ORDER = (
     "ecss",
+    "etaf-text-metrics",
     "ekp",
     "ebox",
     "etaf",

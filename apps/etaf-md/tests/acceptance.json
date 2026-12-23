@@ -11,6 +11,7 @@
     "../etaf-shell",
     "../etaf-doc",
     "../ebox",
+    "../etaf-text-metrics",
     "../ecss"
   ],
   "support": []

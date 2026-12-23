@@ -6,6 +6,11 @@
         "docs"
       ]
     },
+    "etaf-text-metrics": {
+      "resources": [
+        "docs"
+      ]
+    },
     "ebox": {
       "resources": [
         "docs",
@@ -210,6 +215,7 @@
     "etaf-db",
     "ekp",
     "ebox",
+    "etaf-text-metrics",
     "ecss",
     "etaf-gamekit",
     "etaf-highlight",

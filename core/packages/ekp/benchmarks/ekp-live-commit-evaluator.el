@@ -32,7 +32,9 @@
 (defconst ekp-live-commit-evaluator--default-gc-threshold
   gc-cons-threshold)
 (defconst ekp-live-commit-evaluator--source-files
-  '("lisp/ekp-utils.el" "lisp/ekp-hyphen.el" "lisp/ekp-layout.el"
+  '("lisp/ekp-hyphen.el" "lisp/ekp-params.el" "lisp/ekp-utils.el"
+    "lisp/ekp-policy.el" "lisp/ekp-para.el" "lisp/ekp-dp.el"
+    "lisp/ekp-layout.el" "lisp/ekp-project.el" "lisp/ekp-live.el"
     "lisp/ekp-buffer.el" "ekp.el")
   "Production source files loaded explicitly for every measured root.")
 (defconst ekp-live-commit-evaluator--corpus
@@ -173,7 +175,7 @@
   "Call FUNCTION with live-commit layer instrumentation installed."
   (let ((publish (symbol-function 'ekp-buffer--publish-live-prefix))
         (plan (symbol-function 'ekp-layout-plan))
-        (append-plan (symbol-function 'ekp-layout-plan-append))
+        (append-plan (symbol-function 'ekp--layout-plan-append))
         (para (symbol-function 'ekp--get-para))
         (dp (symbol-function 'ekp--dp-cache-para))
         (append-dp (symbol-function 'ekp--dp-cache-append))
@@ -196,7 +198,7 @@
           (ekp-live-commit-evaluator--timed-wrapper
            'ekp-live-commit-evaluator--plan-ms
            'ekp-live-commit-evaluator--plan-calls plan))
-         ((symbol-function 'ekp-layout-plan-append)
+         ((symbol-function 'ekp--layout-plan-append)
           (ekp-live-commit-evaluator--append-wrapper append-plan))
          ((symbol-function 'ekp--get-para)
           (ekp-live-commit-evaluator--timed-wrapper

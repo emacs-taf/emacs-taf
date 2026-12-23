@@ -15,19 +15,35 @@ Public 合同是 [`../ebox.el`](../ebox.el) 的 Commentary。`lisp/` 下的文�
 | 模块 | 职责 |
 | --- | --- |
 | `ebox-size.el` | 纯验证与解析 `(unit number)` 长度和尺寸函数。 |
-| `ebox-style.el` | Ebox style schema、alias、validator、shorthand expansion、ECSS scope 创建与样式编译。 |
-| `ebox-measure.el` | 像素测量、文本单元分段、display-space 构造、属性比较与 display twin。 |
-| `ebox-node.el` | Retained node record、child sequence、author 属性解析、author DSL、selector adapter 与 computed-style record。 |
-| `ebox-layout.el` | Text、box、row、column 与 positioned layout；line composition；damage range；root-line edit planning。 |
-| `ebox-flex.el` | `ebox-layout.el` 使用的 flex 与 grid 算法。 |
-| `ebox-buffer.el` | Mount、dirty queue、batching、flush 编排、viewport 测量、buffer diff 写入与几何查询。 |
-| `ebox-interaction.el` | Keymap、help/pointer/hover decoration、focus、activation、drag tracking、input session、scrolling 与 selector query。 |
-| `ebox-viewport.el` | Window-size event 桥接和稳定后的 viewport refit 调度。 |
-| `ebox-image.el` | 图片准备、converter 协议、不可变 raster cache 与图片内容访问。 |
+| `ebox-style-schema.el` | 样式属性定义、别名、简写拆分/展开与规范化表。 |
+| `ebox-style.el` | 值校验器、ECSS 包注册、共享 scope 与样式编译。 |
+| `ebox-measure.el` | `ebox--layout-ctx` 上下文、基于 `etaf-text-metrics` 的像素测量、字形宽度缓存、display space/twin 与行首 strut。 |
+| `ebox-emoji.el` | 超高回退字形检测缩放、回退字体族固定与非阻塞异步 macOS emoji 辅助程序编译。 |
 | `ebox-kitty.el` | Kitty 终端图形协议探测、Unicode placeholder 栅格与终端实时视频帧流。 |
-| `ebox-file.el` | `.ebox` source 读取、companion 加载、preview mode 与包 byte compilation helper。 |
+| `ebox-image.el` | 图片准备、converter 协议、不可变 raster cache 与亮度合成。 |
+| `ebox-node.el` | Retained node record、分块子序列、O(1) ECSS 结构/兄弟适配器、dirty 失效、批处理与公开 DOM 变更。 |
+| `ebox-node-style.el` | Hash-consed computed-style 级联、face interning、author DSL 构建（`ebox-build`）与样式检查。 |
+| `ebox-inline.el` | `ebox-geo`/`ebox-para` 记录、行内片段构建、基于 `etaf-text-metrics` 的禁则折行与像素级文本切分。 |
+| `ebox-damage.el` | 浮层宿主登记、锚定定位、行缓存失效与 root-line edit 规划。 |
+| `ebox-layout.el` | 固有尺寸、布局缓存、block/flow/column/row/image 布局与容器分发钩子。 |
+| `ebox-relayout.el` | 局部重排、堆叠容器增量插删与静止浮层内部 damage 保留。 |
+| `ebox-flex.el` | Flex 容器布局与供 Grid 复用的流子节点排序、分布和对齐辅助。 |
+| `ebox-grid.el` | CSS Grid 轨道展开、自动放置、轨道尺寸解析与 Grid 容器布局。 |
+| `ebox-paint-backdrop.el` | 片段拼接、终端/图形边框规则、圆角/亚行 SVG 形状与 `:backdrop-filter` 变暗滤镜。 |
+| `ebox-paint.el` | 行组合、图片背景合成、按 z-index 排序的浮层拼接与行首 strut。 |
+| `ebox-writer.el` | `ebox-mount` 记录、稀疏行锚点、位置跟踪与片段级增量 buffer 差分写入。 |
+| `ebox-buffer.el` | Mount 生命周期、显示本地变量所有权、画布/fringe 背景同步、`ebox--layout-ctx` flush 编排、viewport 测量与 refit。 |
+| `ebox-query.el` | 几何、盒模型度量、行区间、边界、绘制快照、预排序浮层遮挡缓存、命中测试与 ECSS 选择器查询。 |
+| `ebox-viewport.el` | 基于 `etaf-text-metrics-watch-display` 的窗口尺寸、文本缩放、主题与字体变更桥接（随存活 mount 启停）。 |
+| `ebox-scroll.el` | 交互派生选择器状态、节点存活判定、容器滚动、滚轮分发与双指横向滑动手势。 |
+| `ebox-focus.el` | 焦点组、原生 `:focus-scope`（`local` 与 `modal`）、Tab 顺序、方向焦点与 `ebox-call-with-input`。 |
+| `ebox-drag.el` | 主键按下/拖动跟踪、边缘区域意图上报与终端 `xterm-mouse-mode` 鼠标解码。 |
+| `ebox-pointer.el` | 交互文本属性装饰、keymap/help 构造、纯视觉 `:hover-content`、悬停守卫、激活与像素指针 API。 |
+| `ebox-input.el` | 原生隐藏编辑 buffer 文本输入会话、preedit 特殊事件、光标/选区同步与卸载时阴影 buffer 清理。 |
+| `ebox-mode.el` | `ebox-buffer-mode`、按 `:keyboard-owner` 隔离指针/完整 keymap、宽图光标抑制与原始按键直通会话。 |
+| `ebox-file.el` | `.ebox` 源码读取、companion 加载、preview mode 与包字节编译辅助。 |
 
-底层纯模块不知道 mount。node 依赖 size、style 与 measurement。layout 依赖 retained node，并通过 private function 调用 flex/grid。buffer flushing 依赖 node 与 layout。interaction 位于 mounted buffer 之上。viewport delivery 对尺寸变化 refit，对度量变化刷新，均不重建挂载。图片在 layout 之外准备，随后成为节点内容。
+所有实现模块构成严格无环依赖 DAG：底层纯原语（`ebox-size`、`ebox-style-schema`、`ebox-measure`）向上依次为节点与布局（`ebox-node`、`ebox-inline`、`ebox-layout`、`ebox-flex`、`ebox-grid`、`ebox-paint`）、挂载写入与查询（`ebox-writer`、`ebox-buffer`、`ebox-query`、`ebox-viewport`），最上层为交互与模式（`ebox-scroll`、`ebox-focus`、`ebox-drag`、`ebox-pointer`、`ebox-input`、`ebox-mode`、`ebox-file`）。上层能力通过向底层钩子槽注册回调接入，不引入循环 `require`。
 
 ## 核心 record
 
@@ -78,11 +94,11 @@ Dirty bits 包括：
 
 `ebox--flush-mount` 是 retained engine 的中心 pass：
 
-1. 绑定 mount viewport 与 current mount。
+1. 绑定 `ebox--layout-ctx`，统一携带 viewport、mount、测量 buffer、度量快照、行首 strut 与 damage 状态。
 2. 在 dirty paths 上运行 style pass。
 3. 用当前 viewport 对 root 运行 layout。
 4. 放置 anchored absolute boxes 直到稳定。
-5. 剪除被更大范围覆盖的 damage records。
+5. 剪除被更大范围覆盖的 damage records，并使预排序浮层遮挡缓存失效。
 6. 将 damage 转成有序 root-line edits。
 7. 第一次 flush 重写整个 buffer；之后只重写 edit ranges。
 8. 保存并发送 update report。
@@ -145,15 +161,15 @@ mount 尚无任何行时跳过位置跟踪，因此首次写入空 buffer 的内
 
 mount 记录一个 viewport。`ebox-viewport.el` 监听 frame/window-size notification，等待安静间隔，然后对已显示 mount 调用 `ebox-refit`。临时 minibuffer、completion 或 echo-area 高度变化不会强制更小 viewport，除非 frame 自身改变。
 
-Buffer 文本缩放是另一种 viewport intent。它改变每个已测量字形所用的度量，却不产生 window-size notification；桥接层从 `text-scale-mode-hook` 记录被缩放的 mounted buffer，等缩放稳定后清空一次共享字形缓存并整棵重新布局。flush 期间测量把 `ebox--measure-buffer` 绑定到挂载缓冲区，字形宽度、原始尺寸与行高因而都读该缓冲区自己的 face。Emacs 会就地修改 remapping alist，缓存键因此使用不可变快照；computed style 复用上下文字形缓存，不再自行跨缓冲区缓存字符宽度。两类事件共享尾部任务，中断时保留未开始的工作。刷新后 `ebox-display-change-functions` 发布有效度量，外部图像提供者读取 `ebox-display-metrics` 重新切分固定像素内容。
+Buffer 文本缩放是另一种 viewport intent。`ebox-viewport.el` 在存在存活 mount 时订阅 `etaf-text-metrics-watch-display`，最后一个 mount 卸载时自动退订并清空挂起任务。flush 期间通过 `ebox--layout-ctx` 传递挂载 buffer，经 `etaf-text-metrics` 按该 buffer 的 face 计算字形宽度、原始尺寸与行高。Emacs 会就地修改 remapping alist，缓存键因此使用不可变快照；computed style 复用上下文字形缓存，不再自行跨 buffer 缓存字符宽度。窗口尺寸、文本缩放、主题与字体变更共享同一防抖结算任务，中断时保留未开始的工作。刷新后 `ebox-display-change-functions` 发布有效度量，外部图像提供者读取 `ebox-display-metrics` 重新切分固定像素内容。
 
 scroll offset 存在 node 上。scroll mutation 改变可见 content lines，而非 layout constraints，因此 clean scrollable node 可直接为自身 visible height 入队 line damage。
 
 input session 在一个隐藏的编辑 buffer 中编辑某个 text node 的值。挂载 buffer 本身从不被直接编辑：buffer-local pre-command hook 把每个按键转到它在编辑 buffer 中的绑定，因此原生命令、undo、kill ring 与输入法都作用于这个值。每条命令之后，值通过普通 layout mutation 成为节点文本；节点处于编辑状态时，其 piece 为每个字符带上值偏移（`ebox-offset`），用于在两个 buffer 之间映射 point、点击、按行移动与 region。输入法 preedit 文本以带下划线的形式显示在 caret 处；平台 preedit 事件绕过命令循环，所以存在 session 时由 session 经 `special-event-map` 接管。节点盒子内的主键按下由 session 自行跟踪并消费释放事件，因此点击、拖动与多击不会到达画布的按下命令。flush 与 refit 不会等待 session。
 
-focus 资格综合节点存活状态、可见性、disabled 标志，并检查有没被浮层遮挡。滚出滚动容器视野的焦点项仍有资格获得焦点，即使其布局原本对应的行被无关的固定区域绘出；将它滚入视野后才决定真实位置。真正被浮层盖住的焦点项仍拒绝聚焦，模态遮罩借此拦住底层输入。
+focus 资格综合节点存活状态、可见性、disabled 标志，并基于 mount 每次 flush 预计算排序的浮层遮挡区间检查是否被盖住。滚出滚动容器视野的焦点项仍有资格获得焦点，即使其布局原本对应的行被无关的固定区域绘出；将它滚入视野后才决定真实位置。真正被浮层盖住的焦点项仍拒绝聚焦，模态遮罩借此拦住底层输入。
 
-键盘焦点是 mount 状态，不是文本光标位置。Tab 顺序、方向移动与首尾跳转都在活树上按需推导：最内层可见的 `:focus-scope modal` 节点限定搜索范围；焦点项按 `:tab-index` 升序、再按树序排列（并排区域逐块走完，不按屏幕行交错）；每个 `:focus-group` 贡献一个入口（优先取 per-mount 弱表里记住的成员，其次是标记为 selected 或 current 的成员，否则取首成员）；方向移动把行换算为像素后比较 border box。mount 还保留上次聚焦的盒区域作为锚点，移除节点后导航仍从附近接续。聚焦前先通过 `ebox-node-scroll-into-view` 显示节点，光标不会落进被裁剪的内容里。
+键盘焦点是 mount 状态，不是文本光标位置。Tab 顺序、方向移动与首尾跳转都在活树上按需推导：打开的 `:focus-scope modal` 节点把导航锁定在模态层内；可见的 `:focus-scope local` 子树在焦点落入其中后将 Tab、方向键与首尾跳转循环限制在该子树内，同时仍允许显式 `ebox-focus` 跳到外部。焦点项按 `:tab-index` 升序、再按树序排列（并排区域逐块走完，不按屏幕行交错）；每个 `:focus-group` 贡献一个入口（优先取 per-mount 弱表里记住的成员，其次是标记为 selected 或 current 的成员，否则取首成员）；方向移动把行换算为像素后比较 border box。mount 还保留上次聚焦的盒区域作为锚点，移除节点后导航仍从附近接续。聚焦前先通过 `ebox-node-scroll-into-view` 显示节点，光标不会落进被裁剪的内容里。
 
 ## 不变式
 

@@ -1,16 +1,13 @@
-;;; ebox-node.el --- Retained Ebox nodes and computed styles -*- lexical-binding: t; -*-
+;;; ebox-node.el --- Retained Ebox nodes, sequences, and DOM mutations -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 
-;; One mutable retained tree is the only rendering state.  Each node owns its
-;; author facts (tag, compiled declarations, selector facts, interaction
-;; properties), a shared computed style and its last layout.  Mutations mark
-;; dirty bits and enqueue the owning mount; `ebox-flush' (see ebox-buffer)
-;; brings the tree and buffer up to date.  Computed styles are hash-consed by
-;; parent style, declarations and selector facts, so unchanged subtrees reuse
-;; one object and identical rows share every derived face.
+;; Retained Ebox node tree, chunked child sequences, author DSL construction,
+;; O(1) ECSS subject adapter, dirty-bit invalidation, batching, and public
+;; DOM mutation operations.  Computed style cascade and length resolution live
+;; in `ebox-node-style.el'.
 
 ;;; Code:
 
@@ -18,6 +15,7 @@
 (require 'subr-x)
 (require 'ecss)
 (require 'ebox-size)
+(require 'ebox-style-schema)
 (require 'ebox-style)
 (require 'ebox-measure)
 
@@ -36,7 +34,7 @@
     :ecss-scope-roots :defaults :data :image :source)
   "Node facts that are neither style nor interaction properties.")
 
-;;;; Node
+;;;; Structs and chunked sequences
 
 (defvar cl--optimize-safety)
 
@@ -46,13 +44,6 @@ Compiled accessors skip the record type check: callers only pass records
 of the type, and public entry points validate their arguments."
   (let ((cl--optimize-safety 0))
     (macroexpand-1 `(cl-defstruct ,@args))))
-
-;;;; Chunked sequences
-
-;; Children and stacked layout items are stored in runs of at most
-;; `ebox--run-max' elements.  Each element records its run and position, so
-;; insertion, deletion and index lookup cost O(run size + run count), about
-;; O(sqrt N), instead of shifting every later element of a flat vector.
 
 (ebox--defstruct (ebox-run (:constructor ebox-run--make) (:copier nil))
   "Chunk of a sequence.
@@ -125,8 +116,8 @@ INDEX equal to the length selects the last run; an empty SEQ returns nil."
 (defun ebox--seq-find-run (seq run)
   "Return RUN's position in SEQ's runs, or nil."
   (when (> (ebox-seq-nr seq) 0)
-    (let ((r (ebox--seq-run-index seq (ebox-run-start run))) (runs (ebox-seq-runs seq)))
-      ;; A run emptied by a deletion shares its start with its successor.
+    (let ((r (ebox--seq-run-index seq (ebox-run-start run)))
+          (runs (ebox-seq-runs seq)))
       (while (and (> r 0) (not (eq (aref runs r) run))) (setq r (1- r)))
       (unless (eq (aref runs r) run)
         (setq r (cl-position run runs)))
@@ -159,6 +150,24 @@ INDEX equal to the length selects the last run; an empty SEQ returns nil."
         (setf (ebox-run-start run) (+ (ebox-run-start run) delta)))
       (setq r (1+ r)))))
 
+(defun ebox--seq-split-run (seq r run ref)
+  "Split full RUN at position R of SEQ into two halves; return the new half."
+  (let* ((vec (ebox-run-vec run))
+         (n (ebox-run-n run))
+         (half (/ n 2))
+         (next (ebox-run--make :vec (make-vector ebox--run-max nil) :n (- n half)
+                               :start (+ (ebox-run-start run) half)
+                               :dy (ebox-run-dy run)))
+         (nvec (ebox-run-vec next)))
+    (dotimes (i (- n half))
+      (let ((moved (aref vec (+ half i))))
+        (aset nvec i moved)
+        (aset vec (+ half i) nil)
+        (funcall ref moved next i run)))
+    (setf (ebox-run-n run) half)
+    (ebox--seq-open-run seq (1+ r) next)
+    next))
+
 (defun ebox--seq-insert (seq index element ref)
   "Insert ELEMENT at INDEX of SEQ and return its run.
 REF is called with every element whose run or position changes, its new
@@ -175,20 +184,12 @@ run and position and its previous run, which is nil for ELEMENT."
             (let ((grown (make-vector (min ebox--run-max (* 2 n)) nil)))
               (dotimes (i n) (aset grown i (aref vec i)))
               (setf (ebox-run-vec run) grown vec grown))
-          (let* ((half (/ n 2))
-                 (next (ebox-run--make :vec (make-vector ebox--run-max nil) :n (- n half)
-                                       :start (+ (ebox-run-start run) half)
-                                       :dy (ebox-run-dy run)))
-                 (nvec (ebox-run-vec next)))
-            (dotimes (i (- n half))
-              (let ((moved (aref vec (+ half i))))
-                (aset nvec i moved)
-                (aset vec (+ half i) nil)
-                (funcall ref moved next i run)))
-            (setf (ebox-run-n run) half)
-            (ebox--seq-open-run seq (1+ r) next)
-            (when (> pos half)
-              (setq run next pos (- pos half) vec nvec r (1+ r)))
+          (let ((next (ebox--seq-split-run seq r run ref)))
+            (when (> pos (ebox-run-n run))
+              (setq pos (- pos (ebox-run-n run))
+                    run next
+                    vec (ebox-run-vec next)
+                    r (1+ r)))
             (setq n (ebox-run-n run)))))
       (let ((i n))
         (while (> i pos)
@@ -202,6 +203,23 @@ run and position and its previous run, which is nil for ELEMENT."
       (ebox--seq-shift-starts seq (1+ r) 1)
       (setf (ebox-seq-n seq) (1+ (ebox-seq-n seq)))
       run)))
+
+(defun ebox--seq-merge-next (seq r run ref)
+  "Merge sparse RUN at R with its successor in SEQ when combined size fits."
+  (let* ((n (ebox-run-n run))
+         (next (and (< (1+ r) (ebox-seq-nr seq))
+                    (aref (ebox-seq-runs seq) (1+ r)))))
+    (when (and next (<= (+ n (ebox-run-n next)) (/ ebox--run-max 2)))
+      (let* ((vec (ebox-run-vec run))
+             (m (ebox-run-n next))
+             (merged (make-vector ebox--run-max nil)))
+        (dotimes (j n) (aset merged j (aref vec j)))
+        (dotimes (j m)
+          (let ((moved (aref (ebox-run-vec next) j)))
+            (aset merged (+ n j) moved)
+            (funcall ref moved run (+ n j) next)))
+        (setf (ebox-run-vec run) merged (ebox-run-n run) (+ n m))
+        (ebox--seq-close-run seq (1+ r))))))
 
 (defun ebox--seq-delete (seq run pos ref)
   "Delete the element at POS of RUN in SEQ.
@@ -223,28 +241,19 @@ run or position changes."
     (cond
      ((zerop n) (ebox--seq-close-run seq r))
      ((< n (/ ebox--run-max 4))
-      ;; Merge a sparse run into its successor's free space, bounding the
-      ;; run count by the element count.
-      (let ((next (and (< (1+ r) (ebox-seq-nr seq)) (aref (ebox-seq-runs seq) (1+ r)))))
-        (when (and next (<= (+ n (ebox-run-n next)) (/ ebox--run-max 2)))
-          (let* ((m (ebox-run-n next)) (total (+ n m))
-                 (merged (make-vector ebox--run-max nil)))
-            (dotimes (j n) (aset merged j (aref vec j)))
-            (dotimes (j m)
-              (let ((moved (aref (ebox-run-vec next) j)))
-                (aset merged (+ n j) moved)
-                (funcall ref moved run (+ n j) next)))
-            (setf (ebox-run-vec run) merged (ebox-run-n run) total)
-            (ebox--seq-close-run seq (1+ r)))))))))
+      (ebox--seq-merge-next seq r run ref)))))
+
+;;;; Node and computed style records
 
 (ebox--defstruct (ebox-node (:constructor ebox-node--make) (:copier nil))
   "One retained Ebox node.
 KIDS is a sequence of children; KRUN and KPOS locate the node in its
 parent's KIDS.  IRUN and IPOS locate it among stacked layout items.
 LINES caches composed margin-box lines: a vector, t when lines were
-composed without caching, or nil when none are composed."
+composed without caching, or nil when none are composed.  HOVER-TEXT holds
+a transient visual override for `:hover-content' without mutating TEXT."
   tag parent kids krun (kpos 0) irun (ipos 0)
-  text image props decls defaults
+  text hover-text image props decls defaults
   id classes attributes states key
   inter ecss scopes roots env
   cs (dirty 15)
@@ -253,6 +262,14 @@ composed without caching, or nil when none are composed."
   dkids ops overlays host placed (scroll 0) (pinned t)
   mount inter-cache hover)
 
+(ebox--defstruct (ebox-cs (:constructor ebox-cs--make) (:copier nil))
+  "Hash-consed computed style of one node."
+  vals ikey hidden bg face padface fontface deco
+  width min-width max-width height min-height max-height
+  pt pr pb pl mt mr mb ml bl br btop bbot btc bbc blc brc
+  box-sizing position outer overflow wrap align gap cross
+  z abs vcbh vunits lkey shaped)
+
 ;; Dirty bits.
 (defconst ebox--d-style 1)
 (defconst ebox--d-layout 2)
@@ -260,6 +277,55 @@ composed without caching, or nil when none are composed."
 (defconst ebox--d-desc 8)
 (defconst ebox--d-queued 16
   "Set while a node is listed in its parent's dirty children.")
+
+(defvar ebox--viewport-nodes (make-hash-table :test 'eq :weakness 'key)
+  "Nodes whose geometry reads viewport units, mapped to the units they use.")
+
+(defvar ebox--vacated (make-hash-table :test 'eq :weakness 'key)
+  "Host border-box line spans, (Y . H), that departed overlays covered.")
+
+(defvar ebox--editing nil
+  "Alist of text nodes under input sessions to their preedit span or nil.")
+
+(defvar ebox--input-text-function nil
+  "Function handling (NODE STRING) for a text node under an input session.")
+
+(defvar ebox--queue nil
+  "Mounts with pending changes.")
+
+(defvar ebox--batch-depth 0
+  "Nesting depth of active update batches.")
+
+(defvar ebox--flushing nil
+  "Non-nil while a flush is writing a buffer.")
+
+(defvar ebox--enqueue-mount-fn nil
+  "Callback `(MOUNT)' registered by `ebox-buffer' to queue MOUNT.")
+
+(defvar ebox--flush-fn nil
+  "Zero-argument callback registered by `ebox-buffer' for `ebox-flush'.")
+
+(defvar ebox--mark-explicit-inherit-fn nil
+  "Callback `(MOUNT)' marking explicit CSS `inherit' usage on MOUNT.")
+
+;;;; Tree accessors
+
+(defsubst ebox--hidden-p (node)
+  "Return non-nil when NODE does not paint."
+  (ebox-cs-hidden (ebox-node-cs node)))
+
+(defsubst ebox--abs-p (node)
+  "Return non-nil when NODE is absolutely positioned below a parent."
+  (and (ebox-cs-abs (ebox-node-cs node)) (ebox-node-parent node) t))
+
+(defsubst ebox--node-display-text (node)
+  "Return the displayed string of text NODE, honoring transient hover text."
+  (or (ebox-node-hover-text node) (ebox-node-text node)))
+
+(defsubst ebox--node-item-y (node)
+  "Return NODE's top line in its container's content box."
+  (let ((run (ebox-node-irun node)))
+    (if run (+ (ebox-node-y node) (ebox-run-dy run)) (ebox-node-y node))))
 
 (defun ebox-node-children (node)
   "Return NODE's children as a fresh list."
@@ -278,7 +344,9 @@ composed without caching, or nil when none are composed."
 (defun ebox-node-index (node)
   "Return NODE's position among its parent's children, 0 for a root."
   (let ((run (ebox-node-krun node)))
-    (if (and run (ebox-node-parent node)) (+ (ebox-run-start run) (ebox-node-kpos node)) 0)))
+    (if (and run (ebox-node-parent node))
+        (+ (ebox-run-start run) (ebox-node-kpos node))
+      0)))
 
 (defun ebox--kid-ref (node run pos _old)
   "Record that child NODE sits at POS of RUN."
@@ -286,11 +354,13 @@ composed without caching, or nil when none are composed."
 
 (defun ebox--prev-kid (node)
   "Return NODE's previous sibling, or nil."
-  (let ((pos (ebox-node-kpos node)))
-    (if (> pos 0)
-        (aref (ebox-run-vec (ebox-node-krun node)) (1- pos))
-      (let ((index (ebox-node-index node)))
-        (and (> index 0) (ebox-node-child (ebox-node-parent node) (1- index)))))))
+  (when-let* ((parent (ebox-node-parent node))
+              (run (ebox-node-krun node)))
+    (let ((pos (ebox-node-kpos node)))
+      (if (> pos 0)
+          (aref (ebox-run-vec run) (1- pos))
+        (let ((index (ebox-run-start run)))
+          (and (> index 0) (ebox-node-child parent (1- index))))))))
 
 (defmacro ebox--do-kids (spec &rest body)
   "Bind (VAR NODE) to each child of NODE in order and run BODY."
@@ -404,8 +474,8 @@ composed without caching, or nil when none are composed."
     (unless (memq (plist-get inter :focus-group) '(nil vertical horizontal grid))
       (signal 'ebox-error (list "Ebox :focus-group requires vertical, horizontal, grid or nil"
                                 (plist-get inter :focus-group))))
-    (unless (memq (plist-get inter :focus-scope) '(nil modal))
-      (signal 'ebox-error (list "Ebox :focus-scope requires modal or nil"
+    (unless (memq (plist-get inter :focus-scope) '(nil local modal))
+      (signal 'ebox-error (list "Ebox :focus-scope requires local, modal or nil"
                                 (plist-get inter :focus-scope))))
     (dolist (key '(:swipe :scroll :hover))
       (unless (or (null (plist-get inter key)) (functionp (plist-get inter key)))
@@ -446,7 +516,7 @@ composed without caching, or nil when none are composed."
       (setf (ebox-node-roots node) (plist-get meta :ecss-scope-roots)))
     node))
 
-;;;; Construction
+;;;; Construction and author DSL
 
 (defun ebox-node-create (tag &optional props children)
   "Create a detached node of TAG with author PROPS and CHILDREN.
@@ -497,58 +567,15 @@ can be rendered with `ebox-render' as a snapshot."
 (defun ebox--detach (child)
   "Remove CHILD from its parent's children."
   (when-let* ((parent (ebox-node-parent child)))
-    (ebox--seq-delete (ebox-node-kids parent) (ebox-node-krun child) (ebox-node-kpos child)
-                      #'ebox--kid-ref)
+    (ebox--seq-delete (ebox-node-kids parent) (ebox-node-krun child)
+                      (ebox-node-kpos child) #'ebox--kid-ref)
     (setf (ebox-node-parent child) nil (ebox-node-krun child) nil)))
 
 (defun ebox--set-kids (parent children)
   "Make the list CHILDREN, already parented to PARENT, its children."
   (setf (ebox-node-kids parent) (and children (ebox--seq-build children #'ebox--kid-ref))))
 
-;;;; Author DSL
-
-(defun ebox--dsl-unquote (value)
-  "Unquote one static DSL property VALUE."
-  (if (and (eq (car-safe value) 'quote) (consp (cdr value)) (null (cddr value)))
-      (cadr value)
-    value))
-
-(defun ebox--dsl-split (items)
-  "Split DSL ITEMS into (PROPS . CHILDREN)."
-  (let (props children)
-    (while items
-      (let ((item (pop items)))
-        (if (or (keywordp item) (ebox-style--custom-property-p item))
-            (progn
-              (unless items (signal 'ebox-error (list "Missing value for" item)))
-              (push item props)
-              (push (ebox--dsl-unquote (pop items)) props))
-          (push item children))))
-    (cons (nreverse props) (nreverse children))))
-
-(defun ebox-build (form)
-  "Build a detached node tree from author FORM.
-FORM is a string or (TAG PROPERTY VALUE ... CHILD ...) with TAG among text,
-box, row, column, flex and grid."
-  (cond
-   ((stringp form) (ebox-text-create form))
-   ((ebox-node-p form) form)
-   ((and (consp form) (symbolp (car form)))
-    (let* ((tag (car form))
-           (split (ebox--dsl-split (cdr form))))
-      (pcase tag
-        ('text
-         (unless (and (= (length (cdr split)) 1) (stringp (cadr split)))
-           (signal 'ebox-error (list "Ebox text requires exactly one string payload")))
-         (when (or (plist-member (car split) :ecss) (plist-member (car split) :ecss-file))
-           (signal 'ebox-error (list "Ebox :ecss requires a Box form")))
-         (ebox-text-create (cadr split) (car split)))
-        ((or 'box 'row 'column 'flex 'grid)
-         (ebox-node-create tag (car split) (mapcar #'ebox-build (cdr split))))
-        (_ (signal 'ebox-error (list "Unknown Ebox author tag" tag))))))
-   (t (signal 'ebox-error (list "Invalid Ebox form" form)))))
-
-;;;; Selector adapter
+;;;; Selector adapter (O(1) structural and sibling callbacks)
 
 (defvar ebox--derived-states-function nil
   "Function of NODE returning interaction-derived selector states.")
@@ -569,6 +596,11 @@ also serves ids that are not valid `#' selector identifiers."
     (when (ebox-node-id node) (push (cons "id" (ebox-node-id node)) attributes))
     attributes))
 
+(defun ebox--ecss-child-index (node)
+  "Return NODE's 0-based index among its parent's children, or nil if root."
+  (when (ebox-node-parent node)
+    (ebox-node-index node)))
+
 (defconst ebox--ecss-adapter
   (ecss-subject-adapter-create
    :type (lambda (node) (symbol-name (ebox-node-tag node)))
@@ -577,736 +609,286 @@ also serves ids that are not valid `#' selector identifiers."
    :attributes #'ebox--node-selector-attributes
    :states #'ebox--node-all-states
    :parent #'ebox-node-parent
-   :children #'ebox-node-children)
-  "ECSS adapter exposing retained nodes.")
+   :children #'ebox-node-children
+   :child-index #'ebox--ecss-child-index
+   :child-count #'ebox-node-child-count
+   :prev-sibling #'ebox--prev-kid)
+  "ECSS adapter exposing retained nodes with O(1) structural lookups.")
 
 (defun ebox-selector-match-node-p (node selector)
   "Return non-nil when NODE matches structured or string SELECTOR."
   (ecss-selector-match-p selector node ebox--ecss-adapter))
 
-;;;; Computed style
+;;;; Invalidation, batching, and public DOM mutations
 
-(ebox--defstruct (ebox-cs (:constructor ebox-cs--make) (:copier nil))
-  "Hash-consed computed style of one node."
-  vals ikey hidden bg face padface fontface deco
-  width min-width max-width height min-height max-height
-  pt pr pb pl mt mr mb ml bl br btop bbot btc bbc blc brc
-  box-sizing position outer overflow wrap align gap cross
-  z abs vcbh vunits lkey shaped)
+(defun ebox--enqueue (node)
+  "Queue the mount owning NODE for the next flush."
+  (let ((mount (ebox-node-mount (ebox-node-root node))))
+    (when (and mount ebox--enqueue-mount-fn)
+      (funcall ebox--enqueue-mount-fn mount))))
 
-(defun ebox--viewport-units (value &optional units)
-  "Return UNITS plus the viewport units, vw and vh, that VALUE refers to."
-  (cond ((and (memq value '(vw vh)) (not (memq value units))) (cons value units))
-        ((consp value) (ebox--viewport-units (cdr value)
-                                             (ebox--viewport-units (car value) units)))
-        ((vectorp value)
-         (let ((i 0) (n (length value)))
-           (while (< i n)
-             (setq units (ebox--viewport-units (aref value i) units)
-                   i (1+ i)))
-           units))
-        (t units)))
+(defun ebox--settle ()
+  "Flush queued mounts unless a batch or flush is active."
+  (when (and ebox--queue (zerop ebox--batch-depth) (not ebox--flushing)
+             ebox--flush-fn)
+    (funcall ebox--flush-fn)))
 
-(defun ebox--cbh-relative-p (value)
-  "Return non-nil when block-size VALUE depends on the containing height."
-  (cond ((memq value '(% stretch)) t)
-        ((consp value) (or (ebox--cbh-relative-p (car value))
-                           (ebox--cbh-relative-p (cdr value))))))
+(defmacro ebox--mutation (&rest body)
+  "Run BODY, then flush queued mounts outside batches; return BODY's value."
+  (declare (indent 0) (debug t))
+  `(prog1 (progn ,@body) (ebox--settle)))
 
-(defsubst ebox--cv (cs id)
-  "Return computed value ID from CS."
-  (plist-get (ebox-cs-vals cs) id))
+(defun ebox--mark (node bits)
+  "Set dirty BITS on NODE, record the dirty path and queue its mount."
+  (setf (ebox-node-dirty node) (logior (ebox-node-dirty node) bits))
+  (ebox--mark-path node)
+  (ebox--enqueue node))
 
-(defvar ebox--cs-cache (make-hash-table :test 'eq :weakness 'key)
-  "Computed-style tables keyed by what children inherit from their parent.
-Keys are inheritance keys, or parent styles themselves once an explicit
-`inherit' value makes a child read non-inherited parent values.")
+(defun ebox--mark-path (node)
+  "Record the dirty path from NODE's parent up to the root.
+Every ancestor forgets its intrinsic size and lists the child below it among
+its dirty children."
+  (setf (ebox-node-intr node) nil)
+  (let ((child node) (parent (ebox-node-parent node)) (stop nil))
+    (while (and parent (not stop))
+      (unless (/= 0 (logand (ebox-node-dirty child) ebox--d-queued))
+        (setf (ebox-node-dirty child) (logior (ebox-node-dirty child) ebox--d-queued))
+        (push child (ebox-node-dkids parent)))
+      (setf (ebox-node-intr parent) nil)
+      (if (/= 0 (logand (ebox-node-dirty parent) ebox--d-desc))
+          (setq stop t)
+        (setf (ebox-node-dirty parent) (logior (ebox-node-dirty parent) ebox--d-desc))
+        (setq child parent parent (ebox-node-parent parent))))))
 
-(defconst ebox--inherited-ids
-  (cl-loop for property in ebox-style--property-definitions
-           when (plist-get property :inherits)
-           collect (plist-get property :id))
-  "Computed value ids that ECSS copies from a parent style.")
+(defun ebox--mark-structure (parent op)
+  "Record structural OP on PARENT and queue its mount."
+  (push op (ebox-node-ops parent))
+  (setf (ebox-node-intr parent) nil)
+  (ebox--mark parent ebox--d-desc))
 
-(defvar ebox--ikey-table (make-hash-table :test 'equal :weakness 'value)
-  "Shared inheritance keys, so equal inherited inputs compare with `eq'.")
+(defun ebox--mark-metrics-stale (node)
+  "Mark NODE and every descendant stale in style, layout and paint."
+  (setf (ebox-node-intr node) nil
+        (ebox-node-dirty node) (logior (ebox-node-dirty node) 15))
+  (ebox--do-kids (kid node)
+    (ebox--mark-metrics-stale kid)))
 
-(defun ebox--inheritance-key (vals bg deco hidden)
-  "Return the shared key of everything a child inherits from VALS.
-BG, DECO and HIDDEN are the derived paint state children inherit too."
-  (let ((key (cons (list bg deco hidden (plist-get vals 'ebox--css-weight))
-                   (mapcar (lambda (id) (plist-get vals id))
-                           ebox--inherited-ids))))
-    (or (gethash key ebox--ikey-table)
-        (puthash key key ebox--ikey-table))))
+(defmacro ebox-with-batch (&rest body)
+  "Run BODY as one update batch; flush queued mounts when it ends."
+  (declare (indent 0) (debug t))
+  `(ebox-call-with-batch (lambda () ,@body)))
 
-(defvar ebox--root-cs-table (make-hash-table :test 'equal)
-  "Computed styles of nodes without a parent style.")
+(defun ebox-call-with-batch (function)
+  "Call FUNCTION as one update batch and return its value.
+Mutations inside the batch are flushed once after the outermost batch
+returns or exits nonlocally."
+  (let ((ebox--batch-depth (1+ ebox--batch-depth)) result)
+    (unwind-protect
+        (setq result (funcall function))
+      (when (and (= ebox--batch-depth 1) ebox--flush-fn)
+        (let ((ebox--batch-depth 0))
+          (funcall ebox--flush-fn))))
+    result))
 
-(defvar ebox--subject-local-cache (make-hash-table :test 'eq :weakness 'key)
-  "Stylesheet identity to non-nil when every selector is subject-local.")
-
-(defun ebox--stylesheet-local-p (sheet)
-  "Return non-nil when every rule selector of SHEET is subject-local."
-  (let ((cached (gethash sheet ebox--subject-local-cache 'none)))
-    (if (not (eq cached 'none)) cached
-      (puthash sheet
-               (cl-every (lambda (rule)
-                           (ecss-selector-subject-local-p (ecss-rule-selector rule) t))
-                         (ecss-stylesheet-rules sheet))
-               ebox--subject-local-cache))))
-
-(defun ebox--node-env (node)
-  "Return NODE's active scope environment: a list of (SCOPE ROOT ALL)."
-  (let ((env (let ((parent (ebox-node-parent node)))
-               (and parent (ebox-node-env parent)))))
-    (dolist (scope (ebox-node-roots node))
-      (push (list scope node nil) env))
-    (when (ebox-node-ecss node)
-      (push (list (ebox-node-ecss node) node t) env))
-    (when (ebox-node-defaults node)
-      (push (list (ebox-node-defaults node) node 'self) env))
-    env))
-
-(defun ebox--env-equal (a b)
-  "Return non-nil when scope environments A and B hold the same entries."
-  (while (and a b (let ((x (car a)) (y (car b)))
-                    (and (eq (car x) (car y)) (eq (nth 1 x) (nth 1 y))
-                         (eq (nth 2 x) (nth 2 y)))))
-    (setq a (cdr a) b (cdr b)))
-  (and (null a) (null b)))
-
-(defun ebox--applicable-scopes (node env)
-  "Return the (SCOPE ROOT) entries of ENV applying to NODE."
-  (let (result (members (ebox-node-scopes node)))
-    (dolist (entry env)
-      (let ((scope (car entry)) (mode (nth 2 entry)))
-        (when (pcase mode
-                ('self (eq (nth 1 entry) node))
-                ('t t)
-                (_ (memq (ebox-style-scope-identity scope) members)))
-          (push entry result))))
-    (nreverse result)))
-
-(defun ebox--style-key (node scopes)
-  "Return the style cache key of NODE with applicable SCOPES, or nil."
-  (if (null scopes)
-      (list (ebox-node-tag node) (ebox-node-decls node))
-    (when (cl-every (lambda (entry)
-                      (ebox--stylesheet-local-p
-                       (ebox-style-scope-stylesheet (car entry))))
-                    scopes)
-      (list (ebox-node-tag node) (ebox-node-decls node)
-            (mapcar (lambda (entry)
-                      (cons (ebox-style-scope-stylesheet (car entry))
-                            (eq (nth 1 entry) node)))
-                    scopes)
-            (ebox-node-id node) (ebox-node-classes node)
-            (ebox-node-attributes node) (ebox--node-all-states node)))))
-
-(defconst ebox--edge-pairs
-  '((ebox/padding-top    . ebox/padding-block-start)
-    (ebox/padding-right  . ebox/padding-inline-end)
-    (ebox/padding-bottom . ebox/padding-block-end)
-    (ebox/padding-left   . ebox/padding-inline-start)
-    (ebox/margin-top     . ebox/margin-block-start)
-    (ebox/margin-right   . ebox/margin-inline-end)
-    (ebox/margin-bottom  . ebox/margin-block-end)
-    (ebox/margin-left    . ebox/margin-inline-start))
-  "Physical/logical edge pairs arbitrated by ECSS cascade precedence.")
-
-(defun ebox--compute-values (node parent-cs scopes)
-  "Run the ECSS cascade for NODE with PARENT-CS and SCOPES.
-Resolves physical vs logical edge conflicts using ECSS cascade precedence."
-  (let* ((computed
-          (ecss-compute-style
-           ebox-style-schemas node
-           :declarations (ebox-node-decls node)
-           :parent-style (and parent-cs (ebox-cs-vals parent-cs))
-           :adapter ebox--ecss-adapter
-           :scopes (mapcar (lambda (entry)
-                             (ecss-scope-create (nth 1 entry)
-                                                (ebox-style-scope-stylesheet (car entry))
-                                                :subjects t))
-                           scopes)))
-         (vals (ecss-computed-style-values computed)))
-    (dolist (pair ebox--edge-pairs)
-      (let* ((phys (car pair))
-             (log (cdr pair))
-             (winner (ecss-computed-style-precedence-winner computed (list phys log))))
-        (when (eq winner log)
-          (setq vals (plist-put vals phys (plist-get vals log))))))
-    vals))
-
-(defconst ebox--hover-properties
-  '(:color :background-color :font-weight :font-style :text-decoration-line
-    :text-decoration-style :text-decoration-color
-    :opacity :box-shadow :transform :background-gradient :border-color)
-  "Paint properties accepted by :hover-style.
-They override the node's computed paint in the native hover face, which restates
-that paint first; a declaration left out keeps the node's own value.")
-
-(defun ebox--hover-declarations (value)
-  "Return :hover-style VALUE as canonical Ebox paint declarations.
-VALUE is an even plist of `ebox--hover-properties'; an odd plist or an
-unsupported property signals `ebox-error'."
-  (unless (and (proper-list-p value) (zerop (% (length value) 2)))
-    (signal 'ebox-error (list "Ebox :hover-style must be an even plist" value)))
-  (cl-loop for (key _value) on value by #'cddr
-           unless (memq key ebox--hover-properties)
-           do (signal 'ebox-error (list "Ebox :hover-style does not support" key)))
-  (ebox-style-compile-declarations value))
-
-(defun ebox--hover-values (node vals)
-  "Return VALS with NODE's :hover-style declarations overriding its paint."
-  (cl-loop for (id value) on (ebox--hover-declarations
-                              (plist-get (ebox-node-inter node) :hover-style))
-           by #'cddr
-           do (setq vals (plist-put vals id value)))
-  vals)
-
-(defun ebox--node-uses-explicit-inherit-p (node scopes)
-  "Return non-nil when NODE's declarations or SCOPES use explicit `inherit'."
-  (or (ebox-style--decls-explicit-inherit-p (ebox-node-decls node))
-      (cl-some (lambda (entry)
-                 (ebox-style--stylesheet-explicit-inherit-p
-                  (ebox-style-scope-stylesheet (car entry))))
-               scopes)))
-
-(defun ebox--node-style (node parent-cs)
-  "Return the shared computed style of NODE under PARENT-CS.
-A node painting transient pointer hover bypasses the shared style cache and
-merges its :hover-style declarations into the computed paint."
-  (let* ((env (let ((env (ebox--node-env node)) (old (ebox-node-env node)))
-                (if (ebox--env-equal env old) old env)))
-         (_ (setf (ebox-node-env node) env))
-         (scopes (and env (ebox--applicable-scopes node env)))
-         (hover (ebox-node-hover node))
-         (key (ebox--style-key node scopes))
-         (uses-inherit (ebox--node-uses-explicit-inherit-p node scopes))
-         (pkey (and parent-cs
-                    (if uses-inherit parent-cs
-                      (ebox-cs-ikey parent-cs))))
-         (table (if pkey
-                    (or (gethash pkey ebox--cs-cache)
-                        (puthash pkey (make-hash-table :test 'equal)
-                                 ebox--cs-cache))
-                  ebox--root-cs-table)))
-    (when (and uses-inherit ebox--current-mount)
-      (setf (ebox-mount-explicit-inherit ebox--current-mount) t))
-    (or (and (not hover) key (gethash key table))
-        (let* ((vals (ebox--compute-values node parent-cs scopes))
-               (vals (if hover (ebox--hover-values node vals) vals))
-               (cs (ebox--make-cs vals parent-cs)))
-          (when (and key (not hover))
-            (when (> (hash-table-count table) 2048) (clrhash table))
-            (puthash key cs table))
-          cs))))
-
-(defun ebox--inspect-rule-matches-p (node root selector decls origin)
-  "Return non-nil when SELECTOR with DECLS at ORIGIN matches NODE under ROOT."
-  (let ((sheet (ecss-stylesheet-create)))
-    (ecss-stylesheet-declare-layers sheet nil origin)
-    (ecss-stylesheet-add-rule sheet ebox-style-schemas selector decls :origin origin)
-    (let ((probe (ecss-compute-style
-                  ebox-style-schemas node
-                  :adapter ebox--ecss-adapter
-                  :scopes (list (ecss-scope-create root sheet :subjects t)))))
-      (or (ecss-computed-style-specified-properties probe)
-          (ecss-computed-style-custom-properties probe)))))
-
-(defun ebox--inspect-declarations-list (compiled-decls prov-plist inline-p origin norm-sel)
-  "Return declaration inspection plists for COMPILED-DECLS against PROV-PLIST."
-  (let (out)
-    (cl-loop for (id val) on compiled-decls by #'cddr do
-             (let* ((key (ebox-style--public-property-name id))
-                    (prov (plist-get prov-plist id))
-                    (winner
-                     (and prov
-                          (eq (plist-get prov :source) 'declaration)
-                          (if inline-p
-                              (plist-get prov :inline)
-                            (and (not (plist-get prov :inline))
-                                 (eq (plist-get prov :origin) origin)
-                                 (equal (plist-get prov :selector) norm-sel))))))
-               (push (list :property key
-                           :value (copy-tree val)
-                           :winner (and winner t))
-                     out)))
-    (nreverse out)))
-
-(defun ebox-node-inspect-style (node)
-  "Return on-demand style cascade and provenance details for styled NODE, or nil.
-Computes ECSS provenance only for NODE without mutating caches or buffers.
-Return nil when NODE has not been styled yet.  Otherwise return a detached
-plist containing `:values', `:specified', `:custom-properties', `:provenance',
-`:matched-rules', `:states' and `:diagnostics'."
+(defun ebox--check-node (node)
+  "Signal unless NODE is an Ebox node."
   (unless (ebox-node-p node)
-    (signal 'wrong-type-argument (list 'ebox-node-p node)))
-  (when (ebox-node-cs node)
-    (let* ((parent (ebox-node-parent node))
-           (parent-cs (and parent (ebox-node-cs parent)))
-           (env (ebox--node-env node))
-           (scopes (and env (ebox--applicable-scopes node env)))
-           (ecss-scopes
-            (mapcar (lambda (entry)
-                      (ecss-scope-create (nth 1 entry)
-                                         (ebox-style-scope-stylesheet (car entry))
-                                         :subjects t))
-                    scopes))
-           (style (ecss-compute-style
-                   ebox-style-schemas node
-                   :declarations (ebox-node-decls node)
-                   :parent-style (and parent-cs (ebox-cs-vals parent-cs))
-                   :adapter ebox--ecss-adapter
-                   :provenance t
-                   :scopes ecss-scopes))
-           (raw-prov (ecss-computed-style-provenance style))
-           (spec-ids (ecss-computed-style-specified-properties style))
-           (pub-prov nil)
-           (matched nil))
-      (cl-loop for (id fact) on raw-prov by #'cddr do
-               (unless (eq (plist-get fact :source) 'initial)
-                 (push (cons (ebox-style--public-property-name id)
-                             (copy-tree fact))
-                       pub-prov)))
-      (when-let* ((decls (ebox-node-decls node)))
-        (push (list :origin 'inline
-                    :inline t
-                    :selector nil
-                    :specificity nil
-                    :layer nil
-                    :scope-root nil
-                    :declarations (ebox--inspect-declarations-list
-                                   decls raw-prov t 'author :inline))
-              matched))
-      (dolist (entry scopes)
-        (let* ((scope (car entry))
-               (root (nth 1 entry))
-               (origin (or (ebox-style-scope-origin scope) 'author))
-               (raw-rules (ebox-style-scope-rules scope)))
-          (dolist (rule raw-rules)
-            (let* ((sel-str (car rule))
-                   (parsed (ecss-selector-parse sel-str))
-                   (norm (ecss-selector-normalize parsed))
-                   (compiled (ebox-style-compile-declarations (cdr rule) t)))
-              (when (and compiled
-                         (ebox--inspect-rule-matches-p node root parsed compiled origin))
-                (push (list :origin origin
-                            :inline nil
-                            :selector (copy-sequence sel-str)
-                            :specificity (ecss-selector-specificity parsed)
-                            :layer nil
-                            :scope-root root
-                            :declarations (ebox--inspect-declarations-list
-                                           compiled raw-prov nil origin norm))
-                      matched))))))
-      (list :values (ebox-style--public-computed-values style)
-            :specified (mapcar #'ebox-style--public-property-name spec-ids)
-            :custom-properties (ecss-computed-style-custom-properties style)
-            :provenance (nreverse pub-prov)
-            :matched-rules (nreverse matched)
-            :states (copy-sequence (ebox--node-all-states node))
-            :diagnostics (ecss-computed-style-diagnostics style)))))
+    (signal 'wrong-type-argument (list 'ebox-node-p node))))
 
-;;;; Faces and lengths
+(defun ebox--overlay-vacated (node)
+  "Repaint the lines overlay NODE covered when its host next lays out."
+  (let ((host (ebox-node-host node)))
+    (when (and host (ebox-node-layout host) (> (ebox-node-h node) 0))
+      (push (cons (ebox-node-y node) (ebox-node-h node))
+            (gethash host ebox--vacated))
+      (ebox--mark host ebox--d-desc))))
 
-(defvar ebox-viewport-width nil
-  "Viewport width in pixels for rendering outside a mount, or nil.")
+(defun ebox--forget-subtree (node)
+  "Clear mounted style and layout facts of detached NODE for reinsertion.
+Overlays in NODE's subtree hosted outside it vacate their host's lines."
+  (ebox-node-walk
+   node
+   (lambda (n)
+     (let ((host (ebox-node-host n)))
+       (when (and host (not (ebox-node-ancestor-p node host)))
+         (when (ebox-node-placed n) (ebox--overlay-vacated n))
+         (setf (ebox-node-overlays host)
+               (delq n (ebox-node-overlays host)))))
+     (remhash n ebox--viewport-nodes)
+     (setf (ebox-node-cs n) nil
+           (ebox-node-hover-text n) nil
+           (ebox-node-layout n) nil (ebox-node-avail n) nil
+           (ebox-node-dkids n) nil (ebox-node-ops n) nil
+           (ebox-node-placed n) nil (ebox-node-host n) nil
+           (ebox-node-overlays n) nil
+           (ebox-node-dirty n) 15))))
 
-(defvar ebox-viewport-height nil
-  "Viewport height in lines for rendering outside a mount, or nil.")
+(defun ebox-node-insert (parent child &optional index)
+  "Insert detached CHILD into PARENT at INDEX (default last) and return CHILD.
+CHILD may be a string, which becomes a text node."
+  (ebox--mutation
+    (ebox--check-node parent)
+    (when (stringp child) (setq child (ebox-text-create child)))
+    (ebox--check-node child)
+    (ebox--attach parent child (or index (ebox-node-child-count parent)))
+    (setf (ebox-node-dirty child) 15)
+    (ebox--mark-structure parent (list 'insert child))
+    (ebox--mark child ebox--d-style)
+    child))
 
-(defun ebox--default-viewport-width ()
-  "Return the fallback viewport width in pixels."
-  (or ebox-viewport-width
-      (if noninteractive 80
-        (window-body-width nil t))))
+(defun ebox-node-remove (node)
+  "Detach NODE from its parent and return it."
+  (ebox--mutation
+    (ebox--check-node node)
+    (let ((parent (ebox-node-parent node)))
+      (when parent
+        (let ((laid (and (ebox-node-layout node) (ebox-node-layout parent)
+                         (ebox-node-cs node)))
+              (abs (and (ebox-node-cs node) (ebox--abs-p node))))
+          (setf (ebox-node-dkids parent) (delq node (ebox-node-dkids parent)))
+          (ebox--detach node)
+          (ebox--forget-subtree node)
+          (if (and laid (not abs))
+              (ebox--mark-structure parent (list 'remove node (ebox--node-item-y node)
+                                                 (ebox-node-h node)))
+            (setf (ebox-node-intr parent) nil)
+            (ebox--mark parent (if abs ebox--d-desc ebox--d-layout)))))
+      node)))
 
-(defun ebox--default-viewport-height ()
-  "Return the fallback viewport height in lines, or nil when indefinite.
-Batch sessions have no display, so viewport-height units stay indefinite
-unless `ebox-viewport-height' supplies one."
-  (or ebox-viewport-height
-      (unless noninteractive (window-body-height))))
+(defun ebox-node-move (node index)
+  "Move NODE to INDEX among its siblings."
+  (ebox--mutation
+    (ebox--check-node node)
+    (let ((parent (ebox-node-parent node)))
+      (unless parent (signal 'ebox-error (list "Cannot move a root node")))
+      (unless (= index (ebox-node-index node))
+        (let ((laid (and (ebox-node-layout node) (ebox-node-layout parent)
+                         (ebox-node-cs node) (not (ebox--abs-p node)))))
+          (when laid
+            (ebox--mark-structure parent (list 'remove node (ebox--node-item-y node)
+                                               (ebox-node-h node))))
+          (ebox--detach node)
+          (ebox--attach parent node index)
+          (if laid
+              (ebox--mark-structure parent (list 'insert node))
+            (setf (ebox-node-intr parent) nil)
+            (ebox--mark parent ebox--d-layout))))
+      node)))
 
-(defvar ebox--vw nil "Viewport width in pixels during layout.")
-(defvar ebox--vh nil "Viewport height in lines during layout.")
+(defun ebox-node-replace-children (parent children)
+  "Replace PARENT's children with CHILDREN, reusing nodes already present."
+  (ebox--mutation
+    (ebox--check-node parent)
+    (when (eq (ebox-node-tag parent) 'text)
+      (signal 'ebox-error (list "Ebox text nodes cannot contain children")))
+    (let* ((children (mapcar (lambda (c) (if (stringp c) (ebox-text-create c) c)) children))
+           (keep (make-hash-table :test 'eq)))
+      (dolist (child children)
+        (ebox--check-node child)
+        (when (or (gethash child keep)
+                  (and (ebox-node-parent child) (not (eq (ebox-node-parent child) parent))))
+          (signal 'ebox-error (list "Ebox node already has a parent")))
+        (puthash child t keep))
+      (dolist (old (ebox-node-children parent))
+        (unless (gethash old keep)
+          (setf (ebox-node-parent old) nil)
+          (ebox--forget-subtree old)))
+      (setf (ebox-node-dkids parent)
+            (cl-remove-if-not (lambda (kid) (gethash kid keep)) (ebox-node-dkids parent)))
+      (let (fresh)
+        (dolist (child children)
+          (unless (ebox-node-parent child) (push child fresh))
+          (setf (ebox-node-parent child) parent))
+        (ebox--set-kids parent children)
+        (dolist (child fresh)
+          (setf (ebox-node-dirty child) 15)
+          (ebox--mark child ebox--d-style)))
+      (setf (ebox-node-intr parent) nil)
+      (ebox--mark parent (logior ebox--d-layout ebox--d-style))
+      parent)))
 
-(defun ebox--css-weight (weight parent)
-  "Resolve CSS WEIGHT against PARENT numeric weight."
-  (pcase weight
-    ((or 'nil 'normal) 400)
-    ('bold 700)
-    ('bolder (cond ((<= parent 300) 400) ((<= parent 500) 700) (t 900)))
-    ('lighter (cond ((<= parent 500) 100) ((<= parent 700) 400) (t 700)))
-    ((pred numberp) weight)
-    (_ 400)))
+(defun ebox-node-set-text (node string)
+  "Set text NODE's content to STRING."
+  (ebox--mutation
+    (ebox--check-node node)
+    (unless (stringp string) (signal 'wrong-type-argument (list 'stringp string)))
+    (unless (eq (ebox-node-tag node) 'text)
+      (signal 'ebox-error (list "Not a text node" node)))
+    (unless (or (and ebox--editing (assq node ebox--editing)
+                     ebox--input-text-function
+                     (funcall ebox--input-text-function node string))
+                (equal-including-properties string (ebox-node-text node)))
+      (setf (ebox-node-text node) string)
+      (ebox--mark node ebox--d-layout))
+    node))
 
-(defun ebox--emacs-weight (css)
-  "Map numeric CSS weight to an Emacs face weight."
-  (cond ((<= css 100) 'ultra-light) ((<= css 200) 'extra-light)
-        ((<= css 300) 'light) ((<= css 500) 'normal) ((<= css 600) 'semi-bold)
-        ((<= css 700) 'bold) ((<= css 800) 'extra-bold) (t 'ultra-bold)))
+(defsubst ebox--style-property-p (key)
+  "Return non-nil when author property KEY is a style declaration."
+  (not (or (memq key ebox--meta-properties)
+           (memq key ebox-interaction-properties))))
 
-(defconst ebox--face-intern-limit 4096
-  "Maximum interned face specs retained before clearing.")
+(defun ebox--style-change-p (old new)
+  "Return non-nil when plists OLD and NEW differ only in style properties."
+  (let ((ok t) (rest new))
+    (while (and ok rest)
+      (unless (or (ebox--style-property-p (car rest))
+                  (let ((cell (plist-member old (car rest))))
+                    (and cell (equal (cadr rest) (cadr cell)))))
+        (setq ok nil))
+      (setq rest (cddr rest)))
+    (setq rest old)
+    (while (and ok rest)
+      (unless (or (ebox--style-property-p (car rest)) (plist-member new (car rest)))
+        (setq ok nil))
+      (setq rest (cddr rest)))
+    ok))
 
-(defvar ebox--face-intern (make-hash-table :test 'equal)
-  "Interned face values shared by computed styles.")
+(defun ebox-node-set-props (node props)
+  "Replace NODE's author properties with PROPS."
+  (ebox--mutation
+    (ebox--check-node node)
+    (unless (equal props (ebox-node-props node))
+      (let ((old-scroll (ebox-node-scroll node))
+            (style-only (ebox--style-change-p (ebox-node-props node) props)))
+        (ebox--node-set-props node props)
+        (setf (ebox-node-scroll node) old-scroll)
+        (ebox--mark node (if style-only ebox--d-style
+                           (logior ebox--d-style ebox--d-layout)))))
+    node))
 
-(defun ebox--intern-face (face)
-  "Return a shared object `equal' to FACE."
-  (if (null face) nil
-    (or (gethash face ebox--face-intern)
-        (progn
-          (when (>= (hash-table-count ebox--face-intern) ebox--face-intern-limit)
-            (clrhash ebox--face-intern))
-          (puthash face face ebox--face-intern)))))
+(defun ebox-node-put (node key value)
+  "Set NODE's author property KEY to VALUE."
+  (ebox--check-node node)
+  (let ((props (copy-sequence (ebox-node-props node))))
+    (if (plist-member props key)
+        (setq props (plist-put props key value))
+      (setq props (append props (list key value))))
+    (ebox-node-set-props node props)))
 
-(defun ebox--font-group (vals parent)
-  "Return (FACE-PLIST . CSS-WEIGHT) for font VALS under PARENT style.
-`ebox/font-size' is a ratio of the body size, so `ebox--font-height' turns
-it into the 1/10 pt height Emacs paints with."
-  (let* ((family (plist-get vals 'ebox/font-family))
-         (size (plist-get vals 'ebox/font-size))
-         (weight (plist-get vals 'ebox/font-weight))
-         (slant (plist-get vals 'ebox/font-style))
-         (pweight (if parent (or (ebox--cv parent 'ebox--css-weight) 400) 400))
-         (css (ebox--css-weight weight pweight))
-         face)
-    (when family
-      (setq face (plist-put face :family (if (symbolp family) (symbol-name family) family))))
-    (when size (setq face (plist-put face :height (ebox--font-height size))))
-    (unless (memq weight '(nil normal))
-      (setq face (plist-put face :weight (ebox--emacs-weight css))))
-    (unless (memq slant '(nil normal))
-      (setq face (plist-put face :slant slant)))
-    (cons face css)))
+(defun ebox-node-set-states (node states)
+  "Set NODE's author selector STATES, a list of symbols or strings."
+  (ebox--mutation
+    (ebox--check-node node)
+    (let ((tokens (mapcar #'ebox--token states)))
+      (unless (equal tokens (ebox-node-states node))
+        (setf (ebox-node-states node) tokens)
+        (ebox--mark node ebox--d-style)))
+    node))
 
-(defun ebox--deco-group (vals color)
-  "Return the decoration face plist of VALS with current COLOR."
-  (let ((line (plist-get vals 'ebox/text-decoration-line)))
-    (unless (memq line '(nil none))
-      (let* ((lines (if (listp line) line (list line)))
-             (dcolor (plist-get vals 'ebox/text-decoration-color))
-             (dcolor (if (memq dcolor '(nil currentColor)) color dcolor))
-             (style (plist-get vals 'ebox/text-decoration-style))
-             (spec (if (or dcolor (not (memq style '(nil solid))))
-                       (append (and dcolor (list :color dcolor))
-                               (and (eq style 'wavy) (list :style 'wave)))
-                     t))
-             face)
-        (when (memq 'underline lines) (setq face (plist-put face :underline spec)))
-        (when (memq 'overline lines)
-          (setq face (plist-put face :overline (if (eq spec t) t (or dcolor t)))))
-        (when (memq 'line-through lines)
-          (setq face (plist-put face :strike-through (if (eq spec t) t (or dcolor t)))))
-        face))))
+(defun ebox-node-restyle (node)
+  "Recompute NODE's style after derived selector state changed."
+  (ebox--mutation
+    (ebox--check-node node)
+    (ebox--mark node ebox--d-style)
+    node))
 
-(defun ebox--face-from-groups (groups)
-  "Combine non-nil face GROUPS into one face value."
-  (let ((groups (delq nil groups)))
-    (ebox--intern-face (if (cdr groups) groups (car groups)))))
-
-(defconst ebox--layout-ids
-  (cons 'ebox--css-weight
-        (delq nil (mapcar (lambda (def)
-                            (and (not (eq (plist-get def :signature) 'paint))
-                                 (not (plist-get def :shorthand))
-                                 (plist-get def :id)))
-                          ebox-style--property-definitions)))
-  "Computed value ids that can change geometry.")
-
-(defconst ebox--layout-key-len (length ebox--layout-ids)
-  "Number of slots in a layout key vector.")
-
-(defconst ebox--layout-id-index
-  (let ((table (make-hash-table :test 'eq :size ebox--layout-key-len))
-        (i 0))
-    (dolist (id ebox--layout-ids table)
-      (puthash id i table)
-      (setq i (1+ i))))
-  "Map from layout-relevant computed value id to its layout-key slot index.")
-
-(defconst ebox--weight-key-positions
-  (let ((i 0) positions)
-    (dolist (id ebox--layout-ids (nreverse positions))
-      (when (memq id '(ebox--css-weight ebox/font-weight)) (push i positions))
-      (setq i (1+ i))))
-  "Positions of the font weight values in a layout key.")
-
-(defvar ebox--weight-change-cache (make-hash-table :test 'eq :weakness 'key)
-  "Map of computed style to ((STYLE EPOCH . SAME) ...) weight comparisons.")
-
-(defun ebox--weight-only-change-p (old new)
-  "Return non-nil when computed styles OLD and NEW keep their geometry.
-Their layout keys may differ only in font weight, and the two fonts must
-measure text alike."
-  (let* ((known (gethash old ebox--weight-change-cache))
-         (entry (assq new known)))
-    (if (and entry (eq (cadr entry) ebox--width-epoch))
-        (cddr entry)
-      (let ((a (cdr (ebox-cs-lkey old)))
-            (b (cdr (ebox-cs-lkey new)))
-            (i 0) (same t))
-        (while (and same (< i ebox--layout-key-len))
-          (unless (or (equal (aref a i) (aref b i))
-                      (memq i ebox--weight-key-positions))
-            (setq same nil))
-          (setq i (1+ i)))
-        (setq same (and same (ebox--same-widths-p (ebox-cs-fontface old)
-                                                  (ebox-cs-fontface new))))
-        (puthash old (cons (cons new (cons ebox--width-epoch same))
-                           (if entry (delq entry known) known))
-                 ebox--weight-change-cache)
-        same))))
-
-(defvar ebox--lkey-table (make-hash-table :test 'equal :weakness 'value)
-  "Shared layout keys, so equal geometry inputs compare with `eq'.")
-
-(defun ebox--layout-key (vals)
-  "Return the shared layout key `(HASH . VECTOR)' of VALS' geometry values.
-Prefixing the full-vector hash lets standard C `equal' hashing inspect
-every slot without hitting `sxhash-equal''s sequence length cutoff."
-  (let ((vec (make-vector ebox--layout-key-len nil))
-        (tail vals))
-    (while tail
-      (when-let* ((idx (gethash (car tail) ebox--layout-id-index)))
-        (aset vec idx (cadr tail)))
-      (setq tail (cddr tail)))
-    (let ((h 0) (i 0))
-      (while (< i ebox--layout-key-len)
-        (setq h (logand most-positive-fixnum
-                        (+ (* h 1000003) (sxhash-equal (aref vec i)))))
-        (setq i (1+ i)))
-      (let ((key (cons h vec)))
-        (or (gethash key ebox--lkey-table)
-            (puthash key key ebox--lkey-table))))))
-
-(defconst ebox--hot-ids
-  '(ebox/flex-direction ebox/flex-wrap ebox/align-items ebox/align-self
-    ebox/flex-basis ebox/flex-grow ebox/flex-shrink ebox/order
-    ebox/justify-content ebox/align-content ebox/column-gap ebox/row-gap)
-  "Computed value ids that layout reads per node, stored first in `vals'.")
-
-(defun ebox--hot-first (vals)
-  "Return VALS with `ebox--hot-ids' first, so layout lookups stay short."
-  (let (head)
-    (dolist (id ebox--hot-ids)
-      (let ((cell (plist-member vals id)))
-        (when cell (setq head (cons (cadr cell) (cons id head))))))
-    (let ((rest nil) (tail vals))
-      (while tail
-        (unless (memq (car tail) ebox--hot-ids)
-          (setq rest (cons (cadr tail) (cons (car tail) rest))))
-        (setq tail (cddr tail)))
-      (nconc (nreverse head) (nreverse rest)))))
-
-(defun ebox--text-size-emphasis (vals parent)
-  "Return VALS, made bold when a text display raises the font size.
-A terminal has one face size, so a larger size cannot render.  The node that
-raises the size takes bold weight instead, and children inherit it through
-the normal font-weight cascade.  Graphical frames return VALS unchanged."
-  (let ((size (plist-get vals 'ebox/font-size))
-        (base (and parent (or (ebox--cv parent 'ebox/font-size) 1)))
-        (weight (plist-get vals 'ebox/font-weight)))
-    (if (and (ebox--text-display-p)
-             (numberp size) (numberp base) (> size (* base 1.15))
-             (memq weight '(nil normal)))
-        (plist-put (copy-sequence vals) 'ebox/font-weight 'bold)
-      vals)))
-
-(defun ebox--make-cs (vals parent)
-  "Build a computed style from ECSS VALS under PARENT."
-  (let* ((vals (ebox--text-size-emphasis vals parent))
-         (font (ebox--font-group vals parent))
-         (vals (ebox--hot-first (plist-put vals 'ebox--css-weight (cdr font))))
-         (color (plist-get vals 'ebox/color))
-         (color (if (eq color 'currentColor) nil color))
-         (own-bg (plist-get vals 'ebox/background-color))
-         (bg (or own-bg (and parent (ebox-cs-bg parent))))
-         (deco (or (ebox--deco-group vals color) (and parent (ebox-cs-deco parent))))
-         (hidden (or (eq (plist-get vals 'ebox/visibility) 'hidden)
-                     (and parent (ebox-cs-hidden parent))))
-         (fontface (ebox--intern-face (car font)))
-         (lkey (ebox--layout-key vals))
-         (cs (ebox-cs--make
-              :vals vals :hidden hidden :bg bg :deco deco
-              :ikey (ebox--inheritance-key vals bg deco hidden)
-              :fontface fontface
-              :face (ebox--face-from-groups
-                     (list (car font) deco (and color (list :foreground color))
-                           (and bg (list :background bg))))
-              :padface (and bg (ebox--intern-face (list :background bg)))
-              :width (plist-get vals 'ebox/width)
-              :min-width (plist-get vals 'ebox/min-width)
-              :max-width (plist-get vals 'ebox/max-width)
-              :height (plist-get vals 'ebox/height)
-              :min-height (plist-get vals 'ebox/min-height)
-              :max-height (plist-get vals 'ebox/max-height)
-              :box-sizing (plist-get vals 'ebox/box-sizing)
-              :position (plist-get vals 'ebox/position)
-              :outer (plist-get vals 'ebox/outer)
-              :overflow (plist-get vals 'ebox/overflow)
-              :wrap (plist-get vals 'ebox/wrap-mode)
-              :align (plist-get vals 'ebox/text-align)
-              :gap (plist-get vals 'ebox/item-gap)
-              :cross (plist-get vals 'ebox/cross-align)
-              :z (or (plist-get vals 'ebox/z-index) 0)
-              :abs (eq (plist-get vals 'ebox/position) 'absolute)
-              :lkey lkey
-              :vunits (ebox--viewport-units lkey)
-              :vcbh (cl-some #'ebox--cbh-relative-p
-                             (list (plist-get vals 'ebox/height)
-                                   (plist-get vals 'ebox/min-height)
-                                   (plist-get vals 'ebox/max-height))))))
-    (cl-flet ((edge (physical _logical)
-                ;; Physical key already holds the true ECSS cascade winner
-                ;; resolved in `ebox--compute-values'.
-                (plist-get vals physical))
-              (border-px (side)
-                (let ((style (plist-get vals (intern (format "ebox/border-%s-style" side))))
-                      (width (plist-get vals (intern (format "ebox/border-%s-width" side)))))
-                  (if (or (memq style '(nil none hidden)) (null width))
-                      0
-                    (max 0 (or (ebox--px width cs nil) 1)))))
-              (border (side px)
-                (and (> px 0)
-                     (or (plist-get vals (intern (format "ebox/border-%s-color" side)))
-                         color 'default))))
-      (setf (ebox-cs-pt cs) (edge 'ebox/padding-top 'ebox/padding-block-start)
-            (ebox-cs-pr cs) (edge 'ebox/padding-right 'ebox/padding-inline-end)
-            (ebox-cs-pb cs) (edge 'ebox/padding-bottom 'ebox/padding-block-end)
-            (ebox-cs-pl cs) (edge 'ebox/padding-left 'ebox/padding-inline-start)
-            (ebox-cs-mt cs) (edge 'ebox/margin-top 'ebox/margin-block-start)
-            (ebox-cs-mr cs) (edge 'ebox/margin-right 'ebox/margin-inline-end)
-            (ebox-cs-mb cs) (edge 'ebox/margin-bottom 'ebox/margin-block-end)
-            (ebox-cs-ml cs) (edge 'ebox/margin-left 'ebox/margin-inline-start)
-            (ebox-cs-bl cs) (border-px "left")
-            (ebox-cs-br cs) (border-px "right"))
-      ;; Side borders paint as pixel-wide spaces; top and bottom borders are
-      ;; the line's overline or underline, so they are at most 1px.
-      (dolist (side '("top" "bottom"))
-        (when (> (border-px side) 1)
-          (signal 'ebox-error
-                  (list "Ebox top and bottom borders support only 1px width" side
-                        (plist-get vals (intern (format "ebox/border-%s-width" side)))))))
-      (setf (ebox-cs-btc cs) (border "top" (border-px "top"))
-            (ebox-cs-bbc cs) (border "bottom" (border-px "bottom"))
-            (ebox-cs-blc cs) (border "left" (ebox-cs-bl cs))
-            (ebox-cs-brc cs) (border "right" (ebox-cs-br cs))
-            (ebox-cs-btop cs) (and (ebox-cs-btc cs) t)
-            (ebox-cs-bbot cs) (and (ebox-cs-bbc cs) t))
-      (when (or (ebox-cs-padface cs)
-                (ebox-cs-btop cs) (ebox-cs-bbot cs)
-                (ebox-cs-blc cs) (ebox-cs-brc cs))
-        (let ((rad (plist-get vals 'ebox/border-radius))
-              (pt (ebox-cs-pt cs))
-              (pb (ebox-cs-pb cs)))
-          (setf (ebox-cs-shaped cs)
-                (and (or (and rad (not (equal rad '(px 0))) (not (eql rad 0)))
-                         (not (or (null pt) (integerp pt)
-                                  (and (eq (car-safe pt) 'px) (eql (cadr pt) 0))
-                                  (and (eq (car-safe pt) 'lh) (integerp (cadr pt)))))
-                         (not (or (null pb) (integerp pb)
-                                  (and (eq (car-safe pb) 'px) (eql (cadr pb) 0))
-                                  (and (eq (car-safe pb) 'lh) (integerp (cadr pb))))))
-                     t)))))
-    cs))
-
-(defun ebox--ch (cs)
-  "Return the pixel width of one ch in CS's measuring context.
-Computed styles are shared between buffers; only the contextual glyph cache
-may retain this value."
-  (ebox--char-width ?0 (ebox-cs-fontface cs)))
-
-(defun ebox--line-px ()
-  "Return the effective pixel height of one layout line."
-  (plist-get (or ebox--active-metrics
-                 (ebox--display-metrics ebox--measure-buffer)) :line-height))
-
-(defun ebox--px (value cs base)
-  "Resolve inline-axis VALUE in pixels for CS against percent BASE.
-Return nil for keywords and unresolvable percentages."
-  (cond
-   ((null value) nil)
-   ((symbolp value) nil)
-   ((numberp value) (floor value))
-   ((and (eq (car value) 'px) (numberp (cadr value))) (floor (cadr value)))
-   ((and (eq (car value) 'ch) (null (cddr value)) (ebox-size--finite-number-p (cadr value)))
-    (floor (+ (* (cadr value) (ebox--ch cs)) 1e-9)))
-   ((and (eq (car value) '%) (null (cddr value)) (ebox-size--finite-number-p (cadr value))
-         (or (null base) (and (integerp base) (>= base 0))))
-    (and base (floor (+ (/ (* (cadr value) base) 100.0) 1e-9))))
-   (t
-    (let ((px (ebox-size-resolve
-               value (list :percent-base base :viewport-width ebox--vw
-                           :viewport-height (and ebox--vh (* ebox--vh (ebox--line-px)))
-                           :ch (ebox--ch cs) :lh (ebox--line-px)))))
-      (and px (floor (+ px 1e-9)))))))
-
-(defun ebox--lines (value _cs base)
-  "Resolve block-axis VALUE to lines against percent BASE lines."
-  (cond
-   ((null value) nil)
-   ((symbolp value) nil)
-   ((numberp value) (floor value))
-   ((and (eq (car value) 'lh) (numberp (cadr value))) (floor (+ (cadr value) 1e-9)))
-   (t
-    (let ((lines (ebox-size-resolve
-                  value (list :percent-base base :viewport-height ebox--vh
-                              :viewport-width ebox--vw :lh 1 :ch 1))))
-      (and lines (floor (+ lines 1e-9)))))))
-
-(defconst ebox--tty-line-px 16
-  "Nominal pixel height of one text cell for `(px N)' block padding on TTY.")
-
-(defun ebox--pad-line-px ()
-  "Return the effective pixel height of one line for block-padding resolution.
-On graphical frames this is `ebox--line-px'; on non-graphical/TTY frames where
-cell height is 1, returns `ebox--tty-line-px' so `(px 8)' maps to one line
-rather than eight."
-  (let ((lh (ebox--line-px)))
-    (if (and (integerp lh) (> lh 1)) lh ebox--tty-line-px)))
-
-(defun ebox--pad-px (value)
-  "Resolve block padding VALUE to exact pixels against the active line height.
-`(px N)' is the underlying pixel primitive; `(lh F)', `(vh N)', `(% N)' and
-size expressions all resolve into pixels through the same path."
-  (let ((lh (ebox--pad-line-px)))
-    (cond
-     ((null value) nil)
-     ((symbolp value) nil)
-     ((numberp value) (* value lh))
-     ((and (eq (car value) 'px) (null (cddr value)) (numberp (cadr value)))
-      (cadr value))
-     ((and (eq (car value) 'lh) (null (cddr value)) (numberp (cadr value)))
-      (* (cadr value) lh))
-     (t
-      (ebox-size-resolve
-       value (list :viewport-height (and ebox--vh (* ebox--vh lh))
-                   :viewport-width ebox--vw
-                   :lh lh :ch 1))))))
-
-(defun ebox--pad-lines (value)
-  "Return the whole lines block padding VALUE takes, rounding fractions up."
-  (let ((px (ebox--pad-px value))
-        (lh (ebox--pad-line-px)))
-    (when (numberp px)
-      (if (<= px 1e-9)
-          0
-        (max 0 (ceiling (/ (- (float px) 1e-9) lh)))))))
-
-(defun ebox--pad-inset (value lines)
-  "Return the pixels of LINES padding lines that VALUE leaves unpainted."
-  (let ((px (ebox--pad-px value))
-        (lh (ebox--line-px)))
-    (if (and (numberp px) (> lines 0) (integerp lh) (> lh 1))
-        (let ((want (max 0 (round px)))
-              (total (* lines lh)))
-          (if (< want total) (- total want) 0))
-      0)))
+(defun ebox-node-set-image (node image)
+  "Set image NODE's prepared IMAGE."
+  (ebox--mutation
+    (ebox--check-node node)
+    (setf (ebox-node-image node) image)
+    (ebox--mark node ebox--d-layout)
+    node))
 
 (provide 'ebox-node)
 

@@ -428,6 +428,360 @@
       (should (eq (etaf-test-face-attribute (etaf-test-face-at "n=3 d=6") :weight)
                   'bold)))))
 
+(etaf-define-component etaf-view-test-nested-view
+    (&key items mode flag factor)
+  "Exercise nested :if, :for, when, unless, cond, let/let* and slot in :view."
+  :view
+  (column
+    (box :class "static-header" (text "HDR"))
+    (let* ((scale (etaf-value factor))
+           (tag (if (> scale 1) "hi" "lo")))
+      (column
+        (text (format "tag=%s" tag))
+        (cond
+         ((eq (etaf-value mode) 'list)
+          (box :for (item (etaf-value items)) :key (car item)
+            (box :class "row-chrome" (text "*"))
+            (text :if (cdr item)
+                  (expr (format "%s:%d" (car item) (* scale 10))))
+            (text :else t
+                  (expr (format "%s:off" (car item))))))
+         ((eq (etaf-value mode) 'single)
+          (when (etaf-value flag)
+            (text "single-on")
+            (slot :name 'extra (text "default-extra")))
+          (unless (etaf-value flag)
+            (text "single-off")))
+         (t
+          (text "fallback-mode")))))
+    (slot (text "default-body"))))
+
+(etaf-define-component etaf-view-test-nested-render
+    (&key items mode flag factor)
+  "Exercise nested :if, :for, when, unless, cond, let/let* in :render."
+  :render
+  (let ((scale (etaf-value factor)))
+    (etaf-view
+     (column
+       (box :class "static-header" (text "HDR"))
+       (let ((tag (if (> scale 1) "hi" "lo")))
+         (text (format "tag=%s" tag))
+         (when (eq (etaf-value mode) 'list)
+           (box :for (item (etaf-value items)) :key (car item)
+             (box :class "row-chrome" (text "*"))
+             (text :if (cdr item)
+                   (expr (format "%s:%d" (car item) (* scale 10))))
+             (text :else t
+                   (expr (format "%s:off" (car item))))))
+         (unless (eq (etaf-value mode) 'list)
+           (cond
+            ((etaf-value flag) (text "render-flag-on"))
+            (t (text "render-flag-off")))))))))
+
+(etaf-define-component etaf-view-test-frame-probe (&key source log)
+  "Verify frame context, runtime and non-render phase in setup/computed/watch."
+  :bindings
+  ((derived (etaf-computed
+             (lambda ()
+               (list (etaf-value source)
+                     (etaf-inject 'frame-probe-key 'missing)
+                     (and (etaf-current-runtime) t)
+                     (etaf-render-phase-p))))))
+  :setup
+  (progn
+    (etaf-watch source
+                (lambda (val _old)
+                  (push (list 'watch val
+                              (etaf-inject 'frame-probe-key 'missing)
+                              (and (etaf-current-runtime) t)
+                              (etaf-render-phase-p))
+                        (car log)))
+                :immediate t)
+    nil)
+  :view
+  (text (expr (format "d=%S" (etaf-value derived)))))
+
+(etaf-define-component etaf-view-test-frame-host (&key source log)
+  "Provide context around `etaf-view-test-frame-probe'."
+  :setup (etaf-provide 'frame-probe-key 'ok)
+  :view (etaf-view-test-frame-probe :source source :log log))
+
+(defun etaf-view-test--lcg-next (state)
+  "Advance deterministic LCG STATE."
+  (mod (+ (* 1103515245 state) 12345) 2147483648))
+
+(defun etaf-view-test--lcg-shuffle (items seed)
+  "Return `(SHUFFLED . NEXT-SEED)' for a fresh copy of ITEMS using SEED."
+  (let* ((vec (vconcat items))
+         (n (length vec))
+         (st seed))
+    (cl-loop for i from (1- n) downto 1
+             do (setq st (etaf-view-test--lcg-next st))
+             (let* ((j (mod (ash st -16) (1+ i)))
+                    (tmp (aref vec i)))
+               (aset vec i (aref vec j))
+               (aset vec j tmp)))
+    (cons (append vec nil) st)))
+
+(defun etaf-view-test--permutations (items)
+  "Return all permutations of ITEMS in deterministic order."
+  (if (null items)
+      (list nil)
+    (cl-mapcan
+     (lambda (x)
+       (mapcar (lambda (rest) (cons x rest))
+               (etaf-view-test--permutations (remq x items))))
+     items)))
+
+(defun etaf-view-test--collect-comp-ids (nodes)
+  "Collect `(KEY . ID)' alist of component nodes in inspect tree NODES."
+  (let (out)
+    (cl-labels ((walk (node)
+                  (when (eq (plist-get node :kind) 'component)
+                    (push (cons (plist-get node :key) (plist-get node :id)) out))
+                  (dolist (child (plist-get node :children))
+                    (walk child))))
+      (dolist (n nodes) (walk n)))
+    (nreverse out)))
+
+(ert-deftest etaf-view-keyed-list-lis-differential-and-identity-stability ()
+  "Keyed LIS reconciliation matches fresh mounts across all reorder patterns."
+  (let* ((names (etaf-ref '("a" "b" "c" "d" "e")))
+         (make-inc-view
+          (lambda (ref)
+            (etaf-view
+             (column
+               (text "HEADER")
+               (etaf-view-test-counter-row
+                :for (name (etaf-value ref)) :key name
+                :name name)
+               (text "FOOTER")))))
+         (make-fresh-view
+          (lambda (items clicks-map)
+            (etaf-node
+             'column nil
+             (append
+              (list (etaf-node 'text nil '("HEADER")))
+              (mapcar (lambda (name)
+                        (etaf-node 'row nil
+                                   (list (etaf-node
+                                          'text nil
+                                          (list (format "%s=%d"
+                                                        name
+                                                        (or (cdr (assoc name clicks-map))
+                                                            0)))))))
+                      items)
+              (list (etaf-node 'text nil '("FOOTER")))))))
+         (ref-buf (generate-new-buffer " *etaf-lis-ref*")))
+    (unwind-protect
+        (etaf-test-with-mount (runtime (funcall make-inc-view names))
+          (let ((inc-buf (current-buffer))
+                (clicks '(("b" . 2) ("d" . 1))))
+            (etaf-dispatch-event runtime 'row-b 'press)
+            (etaf-dispatch-event runtime 'row-b 'press)
+            (etaf-dispatch-event runtime 'row-d 'press)
+            (cl-labels
+                ((verify (next-list &optional pure-reorder-p)
+                   (let* ((rev-before (etaf-runtime-revision runtime))
+                          (before-ids (etaf-view-test--collect-comp-ids
+                                       (etaf-runtime-inspect-tree runtime)))
+                          (before-nodes
+                           (mapcar (lambda (k)
+                                     (cons k (etaf-runtime-host-node
+                                              runtime (intern (format "row-%s" k)))))
+                                   (etaf-value names))))
+                     (etaf-set-value names next-list)
+                     (let ((summary (etaf-runtime-commit-summary runtime))
+                           (after-ids (etaf-view-test--collect-comp-ids
+                                       (etaf-runtime-inspect-tree runtime))))
+                       (when (and pure-reorder-p
+                                  (> (plist-get summary :rev) rev-before))
+                         (should (= 0 (plist-get summary :new-instances)))
+                         (should (= 0 (plist-get summary :retired-instances))))
+                       (dolist (k next-list)
+                         (when-let* ((old-id (cdr (assoc k before-ids))))
+                           (should (eql old-id (cdr (assoc k after-ids)))))
+                         (when-let* ((old-node (cdr (assoc k before-nodes))))
+                           (should (eq old-node
+                                       (etaf-runtime-host-node
+                                        runtime (intern (format "row-%s" k))))))))
+                     (etaf-mount ref-buf (funcall make-fresh-view next-list clicks)
+                                 '(:viewport-width 800 :viewport-height 40))
+                     (should (equal (etaf-test-text inc-buf)
+                                    (etaf-test-text ref-buf)))
+                     (etaf-unmount (etaf-runtime-for-buffer ref-buf)))))
+              ;; Head->tail, tail->head, full reverse, prefix+mid+suffix,
+              ;; interleaved inserts/deletes/moves.
+              (verify '("b" "c" "d" "e" "a") t)
+              (verify '("a" "b" "c" "d" "e") t)
+              (verify '("e" "d" "c" "b" "a") t)
+              (verify '("e" "b" "d" "c" "a") t)
+              (verify '("x1" "b" "x2" "d" "x3" "a" "x4"))
+              (verify '("p1" "p2" "b" "d" "a" "s1" "s2"))
+              (verify '("p1" "p2" "a" "d" "b" "s1" "s2") t)
+              (verify '("p1" "p2" "d" "m1" "a" "m2" "b" "s1" "s2"))
+              (verify '("p1" "p2" "s1" "s2"))
+              ;; Removing b and d unmounts them; re-inserting starts fresh at 0.
+              (setq clicks nil)
+              ;; Exhaustive all 24 permutations of 4 items (chained transitions).
+              (verify '("a" "b" "c" "d"))
+              (dolist (perm (etaf-view-test--permutations '("a" "b" "c" "d")))
+                (verify perm t))
+              ;; Deterministic fixed-seed random permutations + inserts/deletes.
+              (let ((pool (cl-loop for i from 0 below 14
+                                   collect (format "k%02d" i)))
+                    (seed 424242))
+                (verify pool)
+                (dotimes (_ 25)
+                  (let* ((shuf (etaf-view-test--lcg-shuffle pool seed))
+                         (perm (car shuf)))
+                    (setq seed (cdr shuf))
+                    (let* ((st (etaf-view-test--lcg-next seed))
+                           (take-n (+ 4 (mod (ash st -16) 11))))
+                      (setq seed st)
+                      (verify (cl-subseq perm 0 take-n)))))))))
+      (when-let* ((rt (etaf-runtime-for-buffer ref-buf)))
+        (etaf-unmount rt))
+      (when (buffer-live-p ref-buf)
+        (kill-buffer ref-buf)))))
+
+(ert-deftest etaf-view-keyed-list-lis-multi-node-rows-and-rollback ()
+  "Multi-node keyed rows reorder cleanly with prefix/suffix and roll back."
+  (let* ((items (etaf-ref '((a . t) (b . t) (c . nil) (d . t))))
+         (broken (etaf-ref nil))
+         (ref-buf (generate-new-buffer " *etaf-lis-multi-ref*"))
+         (make-fresh
+          (lambda (xs)
+            (etaf-node
+             'column nil
+             (append
+              (list (etaf-node 'text nil '("TOP")))
+              (cl-mapcan
+               (lambda (it)
+                 (if (cdr it)
+                     (list (etaf-node 'text nil (list (format "%s-1" (car it))))
+                           (etaf-node 'text nil (list (format "%s-2" (car it)))))
+                   nil))
+               xs)
+              (list (etaf-node 'text nil '("BOT"))))))))
+    (unwind-protect
+        (etaf-test-with-mount
+            (runtime
+             (etaf-view
+              (column
+                (text "TOP")
+                (fragment :for (it (etaf-value items)) :key (car it)
+                  (when (cdr it)
+                    (text :ref (intern (format "m1-%s" (car it)))
+                          (expr (format "%s-1" (car it))))
+                    (text :ref (intern (format "m2-%s" (car it)))
+                          (expr (format "%s-2" (car it))))))
+                (text "BOT")
+                (expr (when (etaf-value broken) (error "boom"))))))
+          (let ((inc-buf (current-buffer))
+                (node-a1 (etaf-runtime-host-node runtime 'm1-a))
+                (node-d2 (etaf-runtime-host-node runtime 'm2-d)))
+            (should node-a1)
+            (should node-d2)
+            (dolist (seq '(((b . t) (c . nil) (d . t) (a . t))
+                           ((d . t) (a . t) (b . t) (c . nil))
+                           ((a . t) (x . t) (c . t) (d . t) (b . t))
+                           ((a . t) (d . t) (b . t) (c . nil) (x . t))
+                           ((x . t) (d . t) (a . t))))
+              (etaf-set-value items seq)
+              (etaf-mount ref-buf (funcall make-fresh seq)
+                          '(:viewport-width 800 :viewport-height 40))
+              (should (equal (etaf-test-text inc-buf)
+                             (etaf-test-text ref-buf)))
+              (etaf-unmount (etaf-runtime-for-buffer ref-buf)))
+            ;; Stationary/reused nodes kept exact Ebox node identity.
+            (should (eq node-a1 (etaf-runtime-host-node runtime 'm1-a)))
+            (should (eq node-d2 (etaf-runtime-host-node runtime 'm2-d)))
+            ;; Transactional rollback restores prior multi-node order exactly.
+            (let ((before (etaf-test-text inc-buf)))
+              (should-error
+               (etaf-batch
+                 (etaf-set-value items '((a . t) (x . t) (d . t)))
+                 (etaf-set-value broken t)))
+              (should (equal (etaf-test-text inc-buf) before)))))
+      (when-let* ((rt (etaf-runtime-for-buffer ref-buf)))
+        (etaf-unmount rt))
+      (when (buffer-live-p ref-buf)
+        (kill-buffer ref-buf)))))
+
+(ert-deftest etaf-view-unified-compiler-nested-controls-in-view-and-render ()
+  "Unified blueprint compiler lowers nested :if/:for/when/unless/cond/let/slot."
+  (let ((items (etaf-ref '(("a" . t) ("b" . nil) ("c" . t))))
+        (mode (etaf-ref 'list))
+        (flag (etaf-ref t))
+        (factor (etaf-ref 1)))
+    ;; :view frontend
+    (etaf-test-with-mount
+        (_runtime
+         (etaf-view
+          (etaf-view-test-nested-view
+           :items items :mode mode :flag flag :factor factor
+           (text "custom-body")
+           (slot :name 'extra (text "custom-extra")))))
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=lo" "*" "a:10" "*" "b:off" "*" "c:10" "custom-body")))
+      (etaf-batch
+        (etaf-set-value factor 3)
+        (etaf-set-value items '(("c" . t) ("a" . nil) ("d" . t))))
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "*" "c:30" "*" "a:off" "*" "d:30" "custom-body")))
+      (etaf-set-value mode 'single)
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "single-on" "custom-extra" "custom-body")))
+      (etaf-set-value flag nil)
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "single-off" "custom-body")))
+      (etaf-set-value mode 'other)
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "fallback-mode" "custom-body"))))
+    ;; :render frontend
+    (etaf-batch
+      (etaf-set-value items '(("a" . t) ("b" . nil)))
+      (etaf-set-value mode 'list)
+      (etaf-set-value flag t)
+      (etaf-set-value factor 2))
+    (etaf-test-with-mount
+        (_runtime
+         (etaf-view
+          (etaf-view-test-nested-render
+           :items items :mode mode :flag flag :factor factor)))
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "*" "a:20" "*" "b:off")))
+      (etaf-set-value items '(("b" . t) ("a" . t)))
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "*" "b:20" "*" "a:20")))
+      (etaf-set-value mode 'other)
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "render-flag-on")))
+      (etaf-set-value flag nil)
+      (should (equal (etaf-test-lines)
+                     '("HDR" "tag=hi" "render-flag-off"))))))
+
+(ert-deftest etaf-view-frame-environment-isolation-in-watchers-and-computed ()
+  "Single-frame context preserves lifecycle phase and rejects render writes."
+  (let* ((source (etaf-ref 1))
+         (log (list nil)))
+    (should-error (etaf-provide 'k 1))
+    (etaf-test-with-mount
+        (_runtime (etaf-view (etaf-view-test-frame-host :source source :log log)))
+      (should (equal (etaf-test-lines) '("d=(1 ok t nil)")))
+      (should (equal (car log) '((watch 1 ok t nil))))
+      ;; External buffer write still restores component context & lifecycle phase.
+      (with-temp-buffer
+        (etaf-set-value source 2))
+      (should (equal (etaf-test-lines) '("d=(2 ok t nil)")))
+      (should (equal (caar log) '(watch 2 ok t nil))))
+    ;; Writing a reactive ref inside render still signals side-effect error.
+    (let ((bad (etaf-ref 0)))
+      (should-error
+       (etaf-render (etaf-view (text (expr (progn (etaf-set-value bad 1) "x")))))
+       :type 'etaf-render-side-effect-error))))
+
 (provide 'etaf-view-tests)
 
 ;;; etaf-view-tests.el ends here

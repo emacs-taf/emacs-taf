@@ -3,7 +3,7 @@
 [English](README.md) · [在线文档](https://etaf.top/zh-cn/) · [Monorepo 主仓](https://github.com/emacs-taf/emacs-taf) · [官方包源](https://etaf.top/packages/) · [赞助支持](https://etaf.top/zh-cn/sponsor/)
 
 <!-- BEGIN:GENERATED:core-overview-zh -->
-> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 18 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
+> **只读核心聚合投影仓。** 本仓库由 **[Emacs TAF Monorepo](https://github.com/emacs-taf/emacs-taf)** 的 [`core/`](https://github.com/emacs-taf/emacs-taf/tree/main/core) 目录自动同步生成，汇集全部 19 个已发布的核心框架包、通用扩展、官方安装器与中英双语参考手册。
 >
 > 提交代码与 Pull Request 请统一前往 **[emacs-taf/emacs-taf](https://github.com/emacs-taf/emacs-taf/pulls)**。
 <!-- END:GENERATED:core-overview-zh -->
@@ -38,6 +38,7 @@
 | 包名 | 职责 |
 | --- | --- |
 | [`ecss`](packages/ecss) | CSS 级联样式引擎：选择器、优先级、自定义属性与计算样式 |
+| [`etaf-text-metrics`](packages/etaf-text-metrics) | 共享 Ring 0 文本度量底座：像素宽度测量、CJK/禁则判定、字素簇切分、窗口可用宽度与显示失效监听 |
 | [`ekp`](packages/ekp) | Knuth–Plass 段落断行引擎，支持可选预编译 C 动态模块 |
 | [`ebox`](packages/ebox) | Box / Flex / Grid 布局、渲染与增量 buffer 发布引擎 |
 | [`etaf`](packages/etaf) | 声明式组件、响应式状态、宿主与应用生命周期 |

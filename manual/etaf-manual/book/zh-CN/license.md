@@ -9,6 +9,7 @@
 | 包 | 许可 | 条款所在 |
 | --- | --- | --- |
 | `ecss` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
+| `etaf-text-metrics` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 | `ekp` | `GPL-3.0-or-later` | 入口的版权声明与 `COPYING` |
 | `ebox` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 | `etaf` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |

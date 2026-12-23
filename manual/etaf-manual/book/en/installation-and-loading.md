@@ -9,6 +9,7 @@ This chapter lists what the packages need from Emacs and from the system, how to
 | Package | Emacs | Optional programs and libraries |
 | --- | --- | --- |
 | `ecss` | 28.1 | — |
+| `etaf-text-metrics` | 29.1 | — |
 | `ekp` | 29.1 | For the C module: dynamic module support in Emacs, `make`, and a C11 compiler with POSIX threads (or prebuilt via `M-x etaf-install-native`) |
 | `ebox` | 29.1 | For images in terminal frames: `chafa` or `ffmpeg`. For color emoji on macOS: `swiftc` |
 | `etaf` | 29.1 | — |
@@ -68,21 +69,22 @@ Clone the unified framework repository `https://github.com/emacs-taf/etaf` (whic
 | To require | Add the package directories of |
 | --- | --- |
 | `ecss` | `ecss` |
-| `ekp` | `ekp` |
-| `ebox` | `ecss`, `ebox` |
-| `etaf` | `ecss`, `ebox`, `etaf` |
-| `etaf-anim` | `ecss`, `ebox`, `etaf`, `etaf-anim` |
-| `etaf-data` | `ecss`, `ebox`, `etaf`, `etaf-data` |
-| `etaf-db` | `ecss`, `ebox`, `etaf`, `etaf-data`, `etaf-db` |
-| `etaf-ui` | `ecss`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui` |
-| `etaf-shell` | `ecss`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-shell` |
-| `etaf-media` | `ecss`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-media` |
-| `etaf-doc` | `ecss`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-doc` |
-| `etaf-gpu` | `ecss`, `ebox`, `etaf`, `etaf-gpu` |
-| `etaf-posframe` | `ecss`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-shell`, `etaf-posframe` (and Posframe) |
+| `etaf-text-metrics` | `etaf-text-metrics` |
+| `ekp` | `etaf-text-metrics`, `ekp` |
+| `ebox` | `ecss`, `etaf-text-metrics`, `ebox` |
+| `etaf` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf` |
+| `etaf-anim` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-anim` |
+| `etaf-data` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-data` |
+| `etaf-db` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-data`, `etaf-db` |
+| `etaf-ui` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui` |
+| `etaf-shell` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-shell` |
+| `etaf-media` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-media` |
+| `etaf-doc` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-doc` |
+| `etaf-gpu` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-gpu` |
+| `etaf-posframe` | `ecss`, `etaf-text-metrics`, `ebox`, `etaf`, `etaf-anim`, `etaf-data`, `etaf-ui`, `etaf-shell`, `etaf-posframe` (and Posframe) |
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui"))
+(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf-ui)
 ```

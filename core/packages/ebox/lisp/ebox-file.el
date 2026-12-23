@@ -11,7 +11,7 @@
 (require 'elisp-mode)
 (require 'subr-x)
 (require 'ebox-node)
-(declare-function ebox-render-to-buffer "ebox-buffer" (buffer-or-name input &rest options))
+(require 'ebox-buffer)
 (defvar read-eval)
 
 (defconst ebox-file--header "Ebox DSL  |  C-c C-c  Render preview")

@@ -1,6 +1,6 @@
 # 文本
 
-文本节点是唯一携带字符的 Ebox 节点；所有盒子最终都是为排布它们而存在。本章描述文本节点如何创建、接受哪些属性，`:wrap-mode` 的各种断行模式如何填满可用宽度，CJK 文本、字符簇与 emoji 如何保持完整，文本装饰如何绘制，以及测量结果如何缓存。属性本身由[样式属性参考](style-properties.md)定义；[盒与常规流](boxes-and-normal-flow.md)描述这些节点参与的段落，[渲染模型](rendering-model.md)描述它们解出的像素与行高。
+文本节点是唯一携带字符的 Ebox 节点；所有盒子最终都是为排布它们而存在。本章描述文本节点如何创建、接受哪些属性，`:wrap-mode` 的各种断行模式如何填满可用宽度，CJK 文本、字符簇与 emoji 如何保持完整，文本装饰如何绘制，以及测量结果如何缓存。属性本身由[样式属性参考](style-properties.md)定义；[文本度量](text-metrics.md)记录测量、CJK/避头尾分类与字符簇切分背后共享的 `etaf-text-metrics` 原语；[盒与常规流](boxes-and-normal-flow.md)描述这些节点参与的段落，[渲染模型](rendering-model.md)描述它们解出的像素与行高。
 
 #### Function: ebox-text-create (string &optional props)
 

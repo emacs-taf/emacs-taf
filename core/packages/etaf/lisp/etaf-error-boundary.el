@@ -86,7 +86,7 @@ boundary."
   (when-let* ((cb-ref (etaf--boundary-error-cb-ref boundary))
               (on-error (etaf-untracked (etaf-value cb-ref))))
     (when (functionp on-error)
-      (let ((etaf--render-phase-p nil))
+      (etaf--with-render-phase nil
         (funcall on-error info)))))
 
 (defun etaf--boundary-reset (boundary)
@@ -174,7 +174,8 @@ subtrees, invokes `:on-error', and mounts the fallback immediately."
 
 (defun etaf--boundary-setup (err-ref attempt-ref fallback-ref error-cb-ref name-ref)
   "Register a mounted `etaf--boundary' record for the current Component setup."
-  (let* ((inst etaf--current-component-instance)
+  (let* ((inst (and etaf--current-frame
+                    (etaf--frame-instance etaf--current-frame)))
          (seg (and inst (etaf--instance-seg inst)))
          (boundary (etaf--boundary-make
                     :seg seg

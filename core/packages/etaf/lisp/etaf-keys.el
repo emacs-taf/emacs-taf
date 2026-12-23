@@ -29,7 +29,6 @@
 (require 'etaf-error-boundary)
 (require 'etaf-events)
 
-(defvar etaf--current-runtime)
 (defvar etaf--current-event)
 (defvar etaf--runtimes)
 
@@ -493,7 +492,7 @@ Stops at the nearest `:focus-scope' (`local' or `modal') boundary."
 
 (defun etaf--keys-interactive-runtime (&optional runtime)
   "Return mounted RUNTIME or signal `user-error' when invoked interactively."
-  (let ((rt (or runtime etaf--current-runtime
+  (let ((rt (or runtime (etaf-current-runtime)
                 (etaf-runtime-for-buffer (current-buffer)))))
     (if (and (etaf-runtime-p rt) (etaf-runtime-mounted-p rt))
         rt
@@ -856,7 +855,7 @@ an application or pane keymap naturally overrides `etaf-base-map'.")
   (unless (etaf-runtime-mounted-p runtime)
     (user-error "The ETAF Runtime is no longer mounted"))
   (when (symbolp command) (setq this-command command))
-  (let ((etaf--current-runtime runtime)
+  (let ((etaf--current-frame (etaf--frame-set-runtime runtime))
         (etaf--current-event (list :runtime runtime :host-ref ref
                                    :kind 'key :payload nil)))
     (etaf-runtime-event-begin runtime)

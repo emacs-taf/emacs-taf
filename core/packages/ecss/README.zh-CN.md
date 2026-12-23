@@ -35,8 +35,12 @@
 
 ## 核心边界
 
-- `ecss-selector.el`：selector AST/parser/matcher/specificity 与通用 subject adapter。
-- `ecss-cascade.el`：不可变 package schema、surface schema set、stylesheet、完整 winner 顺序、继承、变量解析和 provenance。
+- `ecss-selector-parse.el`：selector AST 解析、校验缓存、归一化与局部性分类。
+- `ecss-selector.el`：通用 subject 模型、subject adapter（含可选 O(1) 结构与兄弟回调）、matcher 与 specificity。
+- `ecss-schema.el`：不可变 package schema、稠密槽位索引 schema set、声明值标签与声明展开合并。
+- `ecss-stylesheet.el`：stylesheet、分桶规则索引与冻结预编译的挂载作用域。
+- `ecss-computed.el`：层叠排序、向量化 computed style 存储与公共查询接口。
+- `ecss-cascade.el`：候选收集、继承、变量解析与 provenance 计算。
 - `ecss-file.el`：读取并校验静态 `.ecss` 规则列表，不求值声明值。
 - `ecss.el`：公开 package facade；加载时没有行为副作用。
 - package schema 与组合后的 schema set 不可变；stylesheet 只由显式 authoring API 修改；`ecss-compute-style` 不修改输入对象或当前 Buffer。

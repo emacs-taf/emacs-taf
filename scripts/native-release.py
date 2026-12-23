@@ -134,7 +134,7 @@ NATIVE_PACKAGES = {
         "version": "1.6",
         "description": "Multi-threaded C Knuth-Plass paragraph line-breaking engine for high-throughput layout.",
         "min_package_version": "1.0.5",
-        "used_by": ("ekp", "ebox", "etaf"),
+        "used_by": ("ekp",),
         "version_summary": "Portable multi-threaded C engine across macOS, Linux and Windows.",
         "released": "2026-11-25T13:42:04Z",
         "platforms": ("darwin-arm64", "darwin-x86_64", "linux-x86_64", "linux-arm64", "windows-x86_64"),

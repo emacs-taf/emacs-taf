@@ -10,8 +10,9 @@
 | 包 | 版本 | 配套版本 |
 | --- | --- | --- |
 | `ecss` | 0.1.5 | Emacs 28.1 |
-| `ekp` | 1.0.11 | Emacs 29.1 |
-| `ebox` | 3.1.20 | Emacs 29.1、`ecss 0.1.5` |
+| `etaf-text-metrics` | 0.1.0 | Emacs 29.1 |
+| `ekp` | 1.0.11 | Emacs 29.1、`etaf-text-metrics 0.1.0` |
+| `ebox` | 3.1.20 | Emacs 29.1、`ecss 0.1.5`、`etaf-text-metrics 0.1.0` |
 | `etaf` | 0.3.27 | Emacs 29.1、`ebox 3.1.20`、`ecss 0.1.5` |
 | `etaf-anim` | 0.1.0 | Emacs 29.1、`etaf 0.3.27` |
 | `etaf-data` | 0.1.0 | Emacs 29.1、`etaf 0.3.27` |

@@ -1,30 +1,39 @@
-;;; etaf-compiler.el --- Automatic View blueprint lowering -*- lexical-binding: t; -*-
+;;; etaf-compiler.el --- Unified ETAF View blueprint compiler -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 
-;; `etaf-view' lowers supported structured topology into an embedded blueprint
-;; as part of ordinary macro expansion.  Runtime instantiation constructs only
-;; nodes on paths containing dynamic property holes.  Unsupported structural
-;; forms use the existing View expansion unchanged.  There is no standalone
-;; App artifact or user-managed precompilation workflow.
+;; Single unified blueprint compiler for `etaf-view' and Component `:view'
+;; definitions.  Every structural construct -- including `:if'/`:else-if'/`:else',
+;; `:for', `when', `unless', `cond', `let', `let*', and `slot' -- lowers through
+;; the same blueprint compiler so static subtrees inside branches, loops,
+;; bindings, and slots share cached View values while dynamic holes and child
+;; lists assemble in linear time.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'etaf-view)
 
-(defconst etaf-compiler-blueprint-abi "etaf-view-blueprint/2")
+(defconst etaf-compiler-blueprint-abi "etaf-view-blueprint/3")
 
 (defvar etaf-compiler--static-cache (make-hash-table :test #'equal))
 (defvar etaf-compiler--site-token-cache (make-hash-table :test #'equal))
 (defvar etaf-compiler--registry-epoch 0)
 
+(defvar etaf-compiler--programs nil
+  "Reversed list of hole program forms accumulated during one compilation.")
+
+(defvar etaf-compiler--hole-count 0
+  "Number of holes accumulated during one compilation.")
+
 (defun etaf-compiler-note-registry-change ()
   "Invalidate the static Component-call cache after a registry change."
   (cl-incf etaf-compiler--registry-epoch)
   (clrhash etaf-compiler--static-cache))
+
+(setq etaf--on-registry-change #'etaf-compiler-note-registry-change)
 
 (defun etaf-compiler--site-token (blueprint block)
   "Return the stable opaque token for compiled BLOCK in BLUEPRINT."
@@ -40,6 +49,140 @@
       (puthash key token etaf-compiler--site-token-cache)
       token)))
 
+(defun etaf-compiler--add-hole (program-form)
+  "Register PROGRAM-FORM as the next dynamic hole and return its index."
+  (let ((index etaf-compiler--hole-count))
+    (setq etaf-compiler--hole-count (1+ index))
+    (push program-form etaf-compiler--programs)
+    index))
+
+;;;; Grammar parsing and validation
+
+(defun etaf-compiler--parse-expr-form (items)
+  "Return the sole ordinary Elisp form from interpolation ITEMS."
+  (unless (= (length items) 1)
+    (etaf--syntax-error "Expr accepts exactly one form: (expr FORM)"))
+  (car items))
+
+(defun etaf-compiler--unwrap-property-expr (form)
+  "Unwrap optional `(expr FORM)' syntax in attribute value position."
+  (if (and (consp form) (eq (car form) 'expr))
+      (etaf-compiler--parse-expr-form (cdr form))
+    form))
+
+(defun etaf-compiler--parse-attributes-and-children (items)
+  "Split structural ITEMS into `(PROPS . CHILDREN)'.
+All keyword attributes must precede the first non-keyword child."
+  (let (props children seen children-started)
+    (while items
+      (let ((item (pop items)))
+        (if (keywordp item)
+            (progn
+              (when children-started
+                (etaf--syntax-error
+                 "Attributes must precede children; found %S after a child"
+                 item))
+              (unless items
+                (etaf--syntax-error "Missing value for View property %S" item))
+              (when (memq item seen)
+                (etaf--syntax-error "Duplicate View property %S" item))
+              (push item seen)
+              (push item props)
+              (push (pop items) props))
+          (setq children-started t)
+          (push item children))))
+    (cons (nreverse props) (nreverse children))))
+
+(defun etaf-compiler--constant-slot-name (form)
+  "Return the static slot symbol represented by FORM, or signal an error."
+  (unless (and (consp form)
+               (eq (car form) 'quote)
+               (null (cddr form)))
+    (etaf--syntax-error "Slot names must be quoted stable symbols: %S" form))
+  (let ((name (cadr form)))
+    (unless (and (symbolp name) (not (keywordp name))
+                 (not (memq name '(nil t))))
+      (etaf--syntax-error
+       "Slot names must be stable non-keyword symbols: %S" form))
+    name))
+
+(defun etaf-compiler--ordinary-expression-head-p (head)
+  "Return non-nil when HEAD denotes ordinary Elisp computation."
+  (or (memq head etaf--ordinary-elisp-heads)
+      (special-form-p head)
+      (and (symbolp head) (fboundp head))))
+
+(defun etaf-compiler--validate-let-bindings (head bindings)
+  "Validate lexical BINDINGS for declarative `let' or `let*' HEAD."
+  (unless (proper-list-p bindings)
+    (etaf--syntax-error "%S bindings must be a proper list: %S" head bindings))
+  (dolist (binding bindings)
+    (unless (or (and (symbolp binding) (not (keywordp binding))
+                     (not (memq binding '(nil t))))
+                (and (proper-list-p binding)
+                     (<= 1 (length binding) 2)
+                     (symbolp (car binding))
+                     (not (keywordp (car binding)))
+                     (not (memq (car binding) '(nil t)))))
+      (etaf--syntax-error "Invalid %S binding: %S" head binding))))
+
+(defun etaf-compiler--view-form-parts (form)
+  "Return parsed `(TAG PROPS CHILDREN)' for directive-capable FORM."
+  (unless (and (consp form) (symbolp (car form))
+               (not (memq (car form) '(expr slot)))
+               (not (memq (car form) etaf--declarative-control-heads)))
+    (etaf--syntax-error "Directive requires a View node: %S" form))
+  (let ((parts (etaf-compiler--parse-attributes-and-children (cdr form))))
+    (list (car form) (car parts) (cdr parts))))
+
+(defun etaf-compiler--view-directive-properties (props)
+  "Return directive entries present in raw PROPS."
+  (let (out)
+    (while props
+      (let ((key (pop props))
+            (value (pop props)))
+        (when (memq key etaf--directive-properties)
+          (push key out)
+          (push value out))))
+    (nreverse out)))
+
+(defun etaf-compiler--validate-directive-set (directives)
+  "Validate one node's raw DIRECTIVES and return them."
+  (let ((branch-count
+         (cl-count-if (lambda (key) (plist-member directives key))
+                      '(:if :else-if :else))))
+    (when (> branch-count 1)
+      (etaf--syntax-error "A View node accepts one branch directive"))
+    (when (and (> branch-count 0) (plist-member directives :for))
+      (etaf--syntax-error "Branch directives cannot share a node with :for"))
+    (when (and (plist-member directives :else)
+               (not (eq (plist-get directives :else) t)))
+      (etaf--syntax-error ":else requires literal t")))
+  directives)
+
+(defun etaf-compiler--view-without-directives (form)
+  "Return raw View FORM without compiler directive properties."
+  (pcase-let ((`(,tag ,props ,children) (etaf-compiler--view-form-parts form)))
+    (let (kept)
+      (while props
+        (let ((key (pop props))
+              (value (pop props)))
+          (unless (memq key etaf--directive-properties)
+            (push key kept)
+            (push value kept))))
+      (cons tag (nconc (nreverse kept) children)))))
+
+(defun etaf-compiler--form-directives (form)
+  "Return validated compiler directives from raw View FORM, or nil."
+  (when (and (consp form) (symbolp (car form))
+             (not (memq (car form) '(expr slot)))
+             (not (memq (car form) etaf--declarative-control-heads)))
+    (let ((props (car (etaf-compiler--parse-attributes-and-children (cdr form)))))
+      (etaf-compiler--validate-directive-set
+       (etaf-compiler--view-directive-properties props)))))
+
+;;;; Blueprint lowering
+
 (defun etaf-compiler--literal (form)
   "Return `(t . VALUE)' when FORM is a portable literal, otherwise nil."
   (cond
@@ -50,154 +193,302 @@
     (cons t (cadr form)))
    (t nil)))
 
-(defun etaf-compiler--compile-property (form programs)
-  "Compile property FORM, returning `(DESCRIPTOR . PROGRAMS)'."
-  (let ((unwrapped (etaf--unwrap-property-expr form)))
+(defun etaf-compiler--compile-property (form)
+  "Compile property FORM into a static or hole descriptor."
+  (let ((unwrapped (etaf-compiler--unwrap-property-expr form)))
     (if-let* ((literal (etaf-compiler--literal unwrapped)))
-        (cons (list :kind 'static :value (cdr literal)) programs)
-      (let ((index (length programs)))
-        (cons (list :kind 'hole :index index)
-              (append programs (list `(lambda () ,unwrapped))))))))
+        (list :kind 'static :value (cdr literal))
+      (list :kind 'hole
+            :index (etaf-compiler--add-hole `(lambda () ,unwrapped))))))
 
-(defun etaf-compiler--form-directives (form)
-  "Return validated compiler directives from raw View FORM, or nil."
-  (when (and (consp form) (symbolp (car form))
-             (not (memq (car form) '(expr slot)))
-             (not (memq (car form) etaf--declarative-control-heads)))
-    (let ((props
-           (car (etaf--parse-attributes-and-children (cdr form)))))
-      (etaf--validate-directive-set
-       (etaf--view-directive-properties props)))))
+(defun etaf-compiler--program-block (kind lambda-form path)
+  "Emit a structural block of KIND at PATH backed by LAMBDA-FORM."
+  (list :kind kind :path path
+        :hole (etaf-compiler--add-hole lambda-form)
+        :static-p nil))
 
-(defun etaf-compiler--compile-program-block (kind code path programs)
-  "Compile structural KIND from executable CODE at PATH using PROGRAMS."
-  (let ((index (length programs)))
-    (list (list :kind kind :path path :hole index :static-p nil)
-          (append programs (list `(lambda () ,code))))))
+(defun etaf-compiler--compile-branch-chain (first rest path slot-mode)
+  "Compile `:if' FIRST and adjacent `:else-if'/`:else' arms from REST.
+Return `(BLOCK . REMAINING)'."
+  (let ((arms nil)
+        (remaining rest)
+        (saw-else nil)
+        done)
+    (cl-labels
+        ((add-arm (form kind condition)
+           (let ((parts (etaf-compiler--view-form-parts form)))
+             (etaf-compiler--validate-directive-set
+              (etaf-compiler--view-directive-properties (nth 1 parts)))
+             (push (list kind condition
+                         (etaf-compiler-expand-view
+                          (etaf-compiler--view-without-directives form)
+                          slot-mode))
+                   arms))))
+      (let ((directives (etaf-compiler--view-directive-properties
+                         (nth 1 (etaf-compiler--view-form-parts first)))))
+        (add-arm first :if (plist-get directives :if)))
+      (while (and remaining (not done))
+        (let* ((candidate (car remaining))
+               (directives (etaf-compiler--form-directives candidate)))
+          (cond
+           ((and directives (plist-member directives :else-if))
+            (when saw-else
+              (etaf--syntax-error ":else-if cannot follow :else"))
+            (add-arm candidate :else-if (plist-get directives :else-if))
+            (setq remaining (cdr remaining)))
+           ((and directives (plist-member directives :else))
+            (when saw-else
+              (etaf--syntax-error "A branch chain accepts one :else"))
+            (setq saw-else t)
+            (add-arm candidate :else (plist-get directives :else))
+            (setq remaining (cdr remaining)))
+           (t (setq done t))))))
+    (let* ((ordered (nreverse arms))
+           (tok (make-symbol "token"))
+           (arm-var (make-symbol "arm"))
+           (index -1)
+           (snapshot-clauses
+            (mapcar (lambda (arm)
+                      (cl-incf index)
+                      (if (eq (car arm) :else)
+                          `(t ,index)
+                        `(,(nth 1 arm) ,index)))
+                    ordered))
+           (item-clauses
+            (let ((i -1))
+              (mapcar (lambda (arm) `(,(cl-incf i) ,(nth 2 arm))) ordered))))
+      (cons
+       (etaf-compiler--program-block
+        'branch
+        `(lambda (,tok)
+           (etaf--expr-create
+            :kind 'branch
+            :token ,tok
+            :range-snapshot (lambda () (cond ,@snapshot-clauses))
+            :range-item (lambda (,arm-var) (pcase ,arm-var ,@item-clauses))
+            :thunk nil))
+        path)
+       remaining))))
 
-(defun etaf-compiler--compile-children
-    (children path programs slot-mode)
-  "Compile sibling CHILDREN below PATH, extending PROGRAMS.
-SLOT-MODE selects ordinary projection or slot compilation."
+(defun etaf-compiler--compile-for (form path slot-mode)
+  "Compile one keyed `:for' View FORM at PATH under SLOT-MODE."
+  (pcase-let* ((`(,_tag ,props ,_children) (etaf-compiler--view-form-parts form))
+               (directives (etaf-compiler--validate-directive-set
+                            (etaf-compiler--view-directive-properties props)))
+               (for-form (plist-get directives :for)))
+    (when (cl-some (lambda (key) (plist-member directives key))
+                   '(:if :else-if :else))
+      (etaf--syntax-error "Branch directives cannot share a node with :for"))
+    (unless (and (proper-list-p for-form) (= (length for-form) 2)
+                 (symbolp (car for-form))
+                 (not (keywordp (car for-form)))
+                 (not (memq (car for-form) '(nil t))))
+      (etaf--syntax-error ":for must be (ITEM ITEMS): %S" for-form))
+    (when (memq (car for-form) etaf--compiling-component-props)
+      (etaf--syntax-error ":for item %S conflicts with a Component prop"
+                          (car for-form)))
+    (unless (plist-member props :key)
+      (etaf--syntax-error ":for requires an explicit :key"))
+    (let* ((item (car for-form))
+           (items-form (cadr for-form))
+           (key-form (plist-get props :key))
+           (cell (make-symbol "item-cell"))
+           (tok (make-symbol "token"))
+           (items-sym (make-symbol "items"))
+           (body-code (etaf-compiler-expand-view
+                       (etaf-compiler--view-without-directives form)
+                       slot-mode)))
+      (etaf-compiler--program-block
+       'keyed-list
+       `(lambda (,tok)
+          (etaf--expr-create
+           :kind 'keyed-list
+           :token ,tok
+           :range-snapshot
+           (lambda ()
+             (let ((,items-sym ,items-form))
+               (unless (proper-list-p ,items-sym)
+                 (etaf--component-error
+                  ":for collection must be a proper list: %S" ,items-sym))
+               ,items-sym))
+           :range-key (lambda (,item) (etaf--validate-key ,key-form))
+           :range-item
+           (lambda (,cell)
+             (cl-symbol-macrolet ((,item (etaf-value ,cell)))
+               ,body-code))))
+       path))))
+
+(defun etaf-compiler--compile-when (head items path slot-mode)
+  "Compile declarative `(when COND BODY...)' or `(unless ...)' at PATH."
+  (unless (>= (length items) 2)
+    (etaf--syntax-error "%S requires a condition and at least one View body" head))
+  (let* ((condition (car items))
+         (test (if (eq head 'unless) `(not ,condition) condition))
+         (body-code (etaf-compiler--expand-body (cdr items) slot-mode))
+         (tok (make-symbol "token"))
+         (arm-var (make-symbol "arm")))
+    (etaf-compiler--program-block
+     'branch
+     `(lambda (,tok)
+        (etaf--expr-create
+         :kind 'branch
+         :token ,tok
+         :range-snapshot (lambda () (when ,test 0))
+         :range-item (lambda (,arm-var) (when (eql ,arm-var 0) ,body-code))
+         :thunk nil))
+     path)))
+
+(defun etaf-compiler--compile-cond (clauses path slot-mode)
+  "Compile declarative `(cond (TEST BODY...) ...)' at PATH."
+  (unless (proper-list-p clauses)
+    (etaf--syntax-error "cond requires a list of (TEST BODY...) clauses"))
+  (let ((compiled-arms nil)
+        (snapshot-clauses nil)
+        (index 0))
+    (dolist (clause clauses)
+      (unless (and (proper-list-p clause) (>= (length clause) 2))
+        (etaf--syntax-error "cond clause must be (TEST BODY...): %S" clause))
+      (push `(,(car clause) ,index) snapshot-clauses)
+      (push `(,index ,(etaf-compiler--expand-body (cdr clause) slot-mode))
+            compiled-arms)
+      (cl-incf index))
+    (let ((tok (make-symbol "token"))
+          (arm-var (make-symbol "arm")))
+      (etaf-compiler--program-block
+       'branch
+       `(lambda (,tok)
+          (etaf--expr-create
+           :kind 'branch
+           :token ,tok
+           :range-snapshot (lambda () (cond ,@(nreverse snapshot-clauses)))
+           :range-item (lambda (,arm-var) (pcase ,arm-var ,@(nreverse compiled-arms)))
+           :thunk nil))
+       path))))
+
+(defun etaf-compiler--compile-let (head items path slot-mode)
+  "Compile declarative `(let (BINDINGS...) BODY...)' or `let*' at PATH."
+  (unless (>= (length items) 2)
+    (etaf--syntax-error "%S requires bindings and at least one View body" head))
+  (let ((bindings (car items))
+        (body (cdr items)))
+    (etaf-compiler--validate-let-bindings head bindings)
+    (let ((body-code (etaf-compiler--expand-body body slot-mode)))
+      (etaf-compiler--program-block
+       'expr `(lambda () (,head ,bindings ,body-code)) path))))
+
+(defun etaf-compiler--compile-slot (items path slot-mode)
+  "Compile a `slot' form with ITEMS at PATH under SLOT-MODE."
+  (let* ((parts (etaf-compiler--parse-attributes-and-children items))
+         (props (car parts))
+         (children (cdr parts))
+         (name-supplied-p (plist-member props :name))
+         (name (if name-supplied-p
+                   (etaf-compiler--constant-slot-name (plist-get props :name))
+                 'default)))
+    (unless (or (null props)
+                (and (= (length props) 2) (eq (car props) :name)))
+      (etaf--syntax-error "Slot accepts only the optional :name attribute"))
+    (when (and (eq slot-mode :input) (not name-supplied-p))
+      (etaf--syntax-error
+       "A named slot input requires :name; ordinary children fill default"))
+    (let* ((compiled (etaf-compiler--compile-children children path slot-mode))
+           (all-static (cl-every (lambda (b) (plist-get b :static-p)) compiled)))
+      (list :kind 'slot :name name :slot-mode slot-mode :path path
+            :children compiled :static-p all-static))))
+
+(defun etaf-compiler--compile-node (form path slot-mode)
+  "Compile Host or Component node FORM at PATH under SLOT-MODE."
+  (let* ((parts (etaf-compiler--parse-attributes-and-children (cdr form)))
+         (props (car parts))
+         (raw-children (cdr parts))
+         (children
+          (if (and (eq (car form) 'text)
+                   (= (length raw-children) 1)
+                   (let ((only (car raw-children)))
+                     (and (not (null only))
+                          (not (stringp only))
+                          (not (and (consp only)
+                                    (or (memq (car only) '(expr slot))
+                                        (memq (car only)
+                                              etaf--declarative-control-heads)))))))
+              (list `(expr ,(car raw-children)))
+            raw-children))
+         (host-view-p (eq (gethash (car form) etaf--view-registry)
+                          etaf--host-marker))
+         (child-slot-mode (if host-view-p slot-mode :input))
+         (compiled-props nil)
+         (all-static t))
+    (while props
+      (let* ((key (pop props))
+             (value (pop props))
+             (descriptor (etaf-compiler--compile-property value)))
+        (unless (eq (plist-get descriptor :kind) 'static)
+          (setq all-static nil))
+        (push key compiled-props)
+        (push descriptor compiled-props)))
+    (let ((compiled-children
+           (etaf-compiler--compile-children children path child-slot-mode)))
+      (dolist (block compiled-children)
+        (unless (plist-get block :static-p) (setq all-static nil)))
+      (list :kind 'node :name (car form) :path path
+            :props (nreverse compiled-props)
+            :children compiled-children
+            :static-p all-static))))
+
+(defun etaf-compiler--compile-children (children path slot-mode)
+  "Compile sibling CHILDREN below PATH under SLOT-MODE, returning blocks."
   (let ((child-index 0)
         blocks)
     (while children
       (let* ((form (car children))
              (directives (etaf-compiler--form-directives form))
-             compiled
-             consumed)
+             (child-path (append path (list child-index))))
         (cond
          ((and directives (plist-member directives :if))
-          (pcase-let ((`(,code . ,remaining)
-                       (etaf--compile-branch-children
-                        form (cdr children) slot-mode)))
-            (setq compiled
-                  (etaf-compiler--compile-program-block
-                   'branch code (append path (list child-index)) programs)
-                  consumed (- (length children) (length remaining))
-                  children remaining)))
+          (pcase-let ((`(,block . ,remaining)
+                       (etaf-compiler--compile-branch-chain
+                        form (cdr children) child-path slot-mode)))
+            (push block blocks)
+            (cl-incf child-index (- (length children) (length remaining)))
+            (setq children remaining)))
          ((and directives (plist-member directives :for))
-          (setq compiled
-                (etaf-compiler--compile-program-block
-                 'keyed-list
-                 (etaf--compile-for-child form slot-mode)
-                 (append path (list child-index)) programs)
-                consumed 1
-                children (cdr children)))
+          (push (etaf-compiler--compile-for form child-path slot-mode) blocks)
+          (cl-incf child-index)
+          (setq children (cdr children)))
          ((and directives
                (or (plist-member directives :else-if)
                    (plist-member directives :else)))
           (etaf--syntax-error "Orphan branch arm: %S" form))
          (t
-          (setq compiled
-                (etaf-compiler--compile-block
-                 form (append path (list child-index)) programs slot-mode)
-                consumed 1
-                children (cdr children))))
-        (setq programs (cadr compiled)
-              blocks (append blocks (list (car compiled))))
-        (cl-incf child-index consumed)))
-    (list blocks programs)))
+          (push (etaf-compiler--compile-block form child-path slot-mode) blocks)
+          (cl-incf child-index)
+          (setq children (cdr children))))))
+    (nreverse blocks)))
 
-(defun etaf-compiler--compile-block (form path programs slot-mode)
-  "Compile View FORM at PATH using PROGRAMS and SLOT-MODE.
-Return `(BLOCK PROGRAMS)' or nil."
+(defun etaf-compiler--compile-block (form path slot-mode)
+  "Compile View FORM at PATH under SLOT-MODE into one blueprint block."
   (cond
    ((or (null form) (stringp form))
-    (list (list :kind 'literal :value form :path path :static-p t) programs))
+    (list :kind 'literal :value form :path path :static-p t))
    ((not (and (consp form) (symbolp (car form))))
     (etaf--syntax-error "View form must start with a tag symbol: %S" form))
    ((eq (car form) 'expr)
-    (let ((index (length programs)))
-      (list (list :kind 'expr :path path :hole index :static-p nil)
-            (append programs
-                    (list `(lambda () ,(etaf--parse-expr-form (cdr form))))))))
+    (etaf-compiler--program-block
+     'expr `(lambda () ,(etaf-compiler--parse-expr-form (cdr form))) path))
    ((eq (car form) 'slot)
-    (etaf-compiler--compile-program-block
-     'slot (etaf--compile-slot-form (cdr form) slot-mode) path programs))
+    (etaf-compiler--compile-slot (cdr form) path slot-mode))
    ((memq (car form) '(when unless))
-    (etaf-compiler--compile-program-block
-     'branch (etaf--compile-when-form (car form) (cdr form) slot-mode)
-     path programs))
+    (etaf-compiler--compile-when (car form) (cdr form) path slot-mode))
    ((eq (car form) 'cond)
-    (etaf-compiler--compile-program-block
-     'branch (etaf--compile-cond-form (cdr form) slot-mode)
-     path programs))
+    (etaf-compiler--compile-cond (cdr form) path slot-mode))
    ((memq (car form) '(let let*))
-    (unless (>= (length (cdr form)) 2)
-      (etaf--syntax-error "%S requires bindings and at least one View body" (car form)))
-    (let ((bindings (cadr form))
-          (body (cddr form)))
-      (etaf--validate-let-bindings (car form) bindings)
-      (let ((index (length programs))
-            (compiled-body (etaf--compile-body-view body slot-mode)))
-        (list (list :kind 'expr :path path :hole index :static-p nil)
-              (append programs
-                      (list `(lambda () (,(car form) ,bindings ,compiled-body))))))))
+    (etaf-compiler--compile-let (car form) (cdr form) path slot-mode))
    ((and (null (gethash (car form) etaf--view-registry))
-         (etaf--ordinary-expression-head-p (car form)))
+         (etaf-compiler--ordinary-expression-head-p (car form)))
     (etaf--syntax-error
      "Elisp expression %S must be inside (expr FORM)" (car form)))
    (t
-    (let* ((parts (etaf--parse-attributes-and-children (cdr form)))
-           (props (car parts))
-           (raw-children (cdr parts))
-           (children
-            (if (and (eq (car form) 'text)
-                     (= (length raw-children) 1)
-                     (let ((only (car raw-children)))
-                       (and (not (null only))
-                            (not (stringp only))
-                            (not (and (consp only)
-                                      (or (memq (car only) '(expr slot))
-                                          (memq (car only) etaf--declarative-control-heads)))))))
-                (list `(expr ,(car raw-children)))
-              raw-children))
-           (host-view-p
-            (eq (gethash (car form) etaf--view-registry) etaf--host-marker))
-           (child-slot-mode (if host-view-p slot-mode :input))
-           (compiled-props nil)
-           (all-static t)
-           (tail props))
-      (while tail
-        (let* ((key (pop tail))
-               (value (pop tail))
-               (compiled (etaf-compiler--compile-property value programs))
-               (descriptor (car compiled)))
-          (setq programs (cdr compiled))
-          (unless (eq (plist-get descriptor :kind) 'static)
-            (setq all-static nil))
-          (setq compiled-props
-                (append compiled-props (list key descriptor)))))
-      (pcase-let* ((`(,compiled-children ,next-programs)
-                    (etaf-compiler--compile-children
-                     children path programs child-slot-mode)))
-        (dolist (block compiled-children)
-          (unless (plist-get block :static-p) (setq all-static nil)))
-        (list (list :kind 'node :name (car form) :path path
-                    :props compiled-props :children compiled-children
-                    :static-p all-static)
-              next-programs))))))
+    (etaf-compiler--compile-node form path slot-mode))))
 
 (defun etaf-compiler--block-counts (block)
   "Return `(STATIC . DYNAMIC)' node counts below BLOCK."
@@ -212,25 +503,60 @@ Return `(BLOCK PROGRAMS)' or nil."
           (cl-incf dynamic child-dynamic)))
       (cons static dynamic))))
 
+(defun etaf-compiler--fingerprint (datum)
+  "Return a stable SHA-256 fingerprint string for macro input DATUM."
+  (let ((print-circle t)
+        (print-length nil)
+        (print-level nil))
+    (secure-hash 'sha256 (prin1-to-string datum))))
+
+(defun etaf-compiler--make-blueprint (id root programs)
+  "Construct `(BLUEPRINT . PROGRAMS)' for ID, ROOT block, and PROGRAMS list."
+  (let ((counts (etaf-compiler--block-counts root)))
+    (cons (list :kind 'etaf/view-blueprint
+                :abi etaf-compiler-blueprint-abi
+                :id id
+                :root root
+                :static-nodes (car counts)
+                :dynamic-nodes (cdr counts)
+                :hole-count (length programs))
+          programs)))
+
 (defun etaf-compiler--compile (form &optional slot-mode)
-  "Compile FORM under optional SLOT-MODE into a View blueprint.
-Return `(BLUEPRINT PROGRAM-CODE...)', or nil."
-  (pcase-let* ((`(,roots ,programs)
-                (etaf-compiler--compile-children
-                 (list form) nil nil (or slot-mode :projection)))
-               (root (car roots)))
-    (unless (and root (null (cdr roots)))
-      (etaf--syntax-error "A View blueprint requires exactly one root"))
-    (let* ((programs programs)
-           (id (secure-hash 'sha256 (prin1-to-string form)))
-           (counts (etaf-compiler--block-counts root)))
-      (cons (list :kind 'etaf/view-blueprint
-                  :abi etaf-compiler-blueprint-abi
-                  :id id :root root
-                  :static-nodes (car counts)
-                  :dynamic-nodes (cdr counts)
-                  :hole-count (length programs))
-            programs))))
+  "Compile FORM under optional SLOT-MODE into `(BLUEPRINT PROGRAM-CODE...)'."
+  (let ((etaf-compiler--programs nil)
+        (etaf-compiler--hole-count 0)
+        (mode (or slot-mode :projection)))
+    (let* ((roots (etaf-compiler--compile-children (list form) nil mode))
+           (root (car roots)))
+      (unless (and root (null (cdr roots)))
+        (etaf--syntax-error "A View blueprint requires exactly one root"))
+      (etaf-compiler--make-blueprint
+       (etaf-compiler--fingerprint (list :view mode form))
+       root
+       (nreverse etaf-compiler--programs)))))
+
+(defun etaf-compiler--expand-body (forms slot-mode)
+  "Expand non-empty View body FORMS under SLOT-MODE via blueprint lowering."
+  (let ((etaf-compiler--programs nil)
+        (etaf-compiler--hole-count 0)
+        (mode (or slot-mode :projection)))
+    (let* ((blocks (etaf-compiler--compile-children forms '(0) mode))
+           (root
+            (if (= (length blocks) 1)
+                (car blocks)
+              (list :kind 'node :name 'fragment :path '(0) :props nil
+                    :children blocks
+                    :static-p (cl-every (lambda (b) (plist-get b :static-p))
+                                        blocks))))
+           (compiled (etaf-compiler--make-blueprint
+                      (etaf-compiler--fingerprint (list :body mode forms))
+                      root
+                      (nreverse etaf-compiler--programs))))
+      `(etaf-compiler-instantiate
+        ',(car compiled) (vector ,@(cdr compiled))))))
+
+;;;; Blueprint validation
 
 (defun etaf-compiler--closed-plist-p (value allowed)
   "Return non-nil when VALUE is a duplicate-free plist using ALLOWED keys."
@@ -238,8 +564,7 @@ Return `(BLUEPRINT PROGRAM-CODE...)', or nil."
        (zerop (% (length value) 2))
        (let ((tail value)
              seen
-             valid)
-         (setq valid t)
+             (valid t))
          (while (and valid tail)
            (let ((key (pop tail)))
              (pop tail)
@@ -267,8 +592,7 @@ Return `(BLUEPRINT PROGRAM-CODE...)', or nil."
        (zerop (% (length props) 2))
        (let ((tail props)
              seen
-             valid)
-         (setq valid t)
+             (valid t))
          (while (and valid tail)
            (let ((key (pop tail))
                  (descriptor (pop tail)))
@@ -293,12 +617,21 @@ Return `(BLUEPRINT PROGRAM-CODE...)', or nil."
                (or (null (plist-get block :value))
                    (stringp (plist-get block :value)))
                (plist-get block :static-p)))
-         ((or 'expr 'branch 'keyed-list 'slot)
+         ((or 'expr 'branch 'keyed-list)
           (and (etaf-compiler--closed-plist-p
                 block '(:kind :path :hole :static-p))
                (natnump (plist-get block :hole))
                (< (plist-get block :hole) hole-count)
                (not (plist-get block :static-p))))
+         ('slot
+          (and (etaf-compiler--closed-plist-p
+                block '(:kind :name :slot-mode :path :children :static-p))
+               (symbolp (plist-get block :name))
+               (memq (plist-get block :slot-mode) '(:projection :input))
+               (proper-list-p (plist-get block :children))
+               (cl-every (lambda (child)
+                           (etaf-compiler--valid-block-p child hole-count))
+                         (plist-get block :children))))
          ('node
           (and (etaf-compiler--closed-plist-p
                 block '(:kind :name :path :props :children :static-p))
@@ -326,8 +659,67 @@ Return `(BLUEPRINT PROGRAM-CODE...)', or nil."
        (etaf-compiler--valid-block-p
         (plist-get blueprint :root) program-count)))
 
+;;;; Blueprint materialization
+
+(defun etaf-compiler--materialize-props (raw-props programs)
+  "Materialize RAW-PROPS descriptors using PROGRAMS in linear time."
+  (let (props)
+    (while raw-props
+      (let ((key (pop raw-props))
+            (descriptor (pop raw-props)))
+        (push key props)
+        (push (if (eq (plist-get descriptor :kind) 'static)
+                  (plist-get descriptor :value)
+                (etaf--expr-create
+                 :thunk (aref programs (plist-get descriptor :index))))
+              props)))
+    (nreverse props)))
+
+(defun etaf-compiler--materialize-block (blueprint block programs)
+  "Construct the runtime View value for BLOCK in BLUEPRINT using PROGRAMS."
+  (pcase (plist-get block :kind)
+    ('literal
+     (let ((literal (plist-get block :value)))
+       (if (and (stringp literal) (= (length (plist-get block :path)) 1))
+           (etaf--text-view-from-string literal)
+         literal)))
+    ('expr
+     (etaf--expr-create
+      :token (etaf-compiler--site-token blueprint block)
+      :thunk (aref programs (plist-get block :hole))))
+    ((or 'branch 'keyed-list)
+     (let ((program (funcall (aref programs (plist-get block :hole))
+                             (etaf-compiler--site-token blueprint block))))
+       (unless (and (etaf--expr-p program)
+                    (eq (etaf--expr-kind program) (plist-get block :kind)))
+         (error "Invalid ETAF structural program for %S"
+                (plist-get block :kind)))
+       program))
+    ('slot
+     (let ((children (mapcar (lambda (child)
+                               (etaf-compiler--materialize
+                                blueprint child programs))
+                             (plist-get block :children))))
+       (if (eq (plist-get block :slot-mode) :projection)
+           (etaf--slot-projection-create
+            :name (plist-get block :name)
+            :token (etaf-compiler--site-token blueprint block)
+            :fallback children)
+         (etaf--slot-input-create
+          :name (plist-get block :name)
+          :children children))))
+    ('node
+     (etaf--view-call
+      (plist-get block :name)
+      (etaf-compiler--materialize-props (plist-get block :props) programs)
+      (mapcar (lambda (child)
+                (etaf-compiler--materialize blueprint child programs))
+              (plist-get block :children))
+      (etaf-compiler--site-token blueprint block)))
+    (_ (error "Unknown ETAF compiled block: %S" block))))
+
 (defun etaf-compiler--materialize (blueprint block programs)
-  "Materialize BLOCK from BLUEPRINT using PROGRAMS."
+  "Materialize BLOCK from BLUEPRINT using PROGRAMS, caching static blocks."
   (let* ((static-p (plist-get block :static-p))
          (cache-key (and static-p
                          (list (plist-get blueprint :id)
@@ -338,65 +730,7 @@ Return `(BLUEPRINT PROGRAM-CODE...)', or nil."
                       (gethash cache-key etaf-compiler--static-cache missing))))
     (if (and cache-key (not (eq cached missing)))
         cached
-      (let ((value
-             (pcase (plist-get block :kind)
-               ;; The compiler's literal block is also used for a root string.
-               ;; Keep the same canonicalization as the non-compiled View path:
-               ;; a bare string is a Text View, while nil remains an empty
-               ;; structural value.
-               ('literal
-                (let ((literal (plist-get block :value)))
-                  (if (and (stringp literal)
-                           (= (length (plist-get block :path)) 1))
-                      (etaf--text-view-from-string literal)
-                    literal)))
-               ('expr
-                (etaf--expr-create
-                 :token (etaf-compiler--site-token blueprint block)
-                 :thunk (aref programs (plist-get block :hole))))
-               ((or 'branch 'keyed-list)
-                (let ((program
-                       (funcall (aref programs (plist-get block :hole)))))
-                  (unless (and (etaf--expr-p program)
-                               (eq (etaf--expr-kind program)
-                                   (plist-get block :kind)))
-                    (error "Invalid ETAF structural program for %S"
-                           (plist-get block :kind)))
-                  program))
-               ('slot
-                (let ((slot
-                       (funcall (aref programs (plist-get block :hole)))))
-                  (unless (or (etaf--slot-projection-p slot)
-                              (etaf--slot-input-p slot))
-                    (error "Invalid ETAF slot program"))
-                  slot))
-               ('node
-                (let ((props nil))
-                  (cl-loop for (key descriptor) on (plist-get block :props)
-                           by #'cddr
-                           do (setq props
-                                   (append
-                                    props
-                                    (list
-                                     key
-                                     (if (eq (plist-get descriptor :kind)
-                                             'static)
-                                         (plist-get descriptor :value)
-                                       (etaf--expr-create
-                                        :thunk
-                                        (aref programs
-                                              (plist-get descriptor
-                                                         :index))))))))
-                  (etaf--view-call
-                   (plist-get block :name) props
-                   (mapcar (lambda (child)
-                             (etaf-compiler--materialize
-                              blueprint child programs))
-                           (plist-get block :children))
-                   (list 'etaf-compiled-site
-                         (plist-get blueprint :id)
-                         (plist-get block :path)))))
-               (_ (error "Unknown ETAF compiled block: %S" block)))))
+      (let ((value (etaf-compiler--materialize-block blueprint block programs)))
         (when cache-key
           (puthash cache-key value etaf-compiler--static-cache))
         value))))
@@ -419,6 +753,24 @@ SLOT-MODE distinguishes Component projections from call-site slot inputs."
          (blueprint (car compiled)))
     `(etaf-compiler-instantiate
       ',blueprint (vector ,@(cdr compiled)))))
+
+;;;###autoload
+(defmacro etaf-view (form &optional _environment)
+  "Construct a normalized ETAF View from structural FORM.
+
+FORM uses one grammar for Hosts and Component calls:
+
+  (NAME :PROPERTY VALUE ... CHILD ...)
+
+Properties must come first and children must come last.  Property values are
+ordinary Elisp expressions.  In structural child positions, `(expr FORM)'
+returns nil, strings, typed Views, or proper sequences of those values.
+Inside a `text' Host, an expression must return one string.
+
+The optional ENVIRONMENT is ignored; Emacs 31 passes the macro environment
+when it eagerly expands top-level forms, and the macro must accept it."
+  (declare (indent 1) (debug (form)))
+  (etaf-compiler-expand-view form :projection))
 
 (provide 'etaf-compiler)
 ;;; etaf-compiler.el ends here

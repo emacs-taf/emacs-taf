@@ -177,14 +177,7 @@ Call after installing converters or changing their configuration."
 (defun ebox-image--metrics (frame)
   "Return (CELL-WIDTH LINE-HEIGHT ASCENT-PERCENT) for the measuring context.
 Use the buffer's effective default face on graphical FRAME, or return nil."
-  (when (display-graphic-p frame)
-    (let* ((ebox--measure-frame (or frame (selected-frame)))
-           (metrics (or (and (eq ebox--measure-frame (selected-frame))
-                             ebox--active-metrics)
-                        (ebox--display-metrics ebox--measure-buffer))))
-      (list (plist-get metrics :char-width)
-            (plist-get metrics :line-height)
-            (plist-get metrics :ascent)))))
+  (ebox--frame-metrics frame))
 
 (defun ebox-image--bytes (source)
   "Read SOURCE bytes during preparation, never during rendering."
@@ -422,9 +415,10 @@ Preparation turns local image files into self-contained data descriptors."
   "Filter DISPLAY by AMOUNT with FOREGROUND over BACKGROUND without I/O.
 Keep native slice/raise modifiers and share each derived display value."
   (let* ((image (ebox-image--display-image display))
-         (frame (or ebox--measure-frame
-                    (and ebox--measure-buffer
-                         (when-let* ((window (get-buffer-window ebox--measure-buffer t)))
+         (mbuf (ebox--ctx-measure-buffer))
+         (frame (or (ebox--ctx-measure-frame)
+                    (and mbuf
+                         (when-let* ((window (get-buffer-window mbuf t)))
                            (window-frame window)))
                     (selected-frame))))
     (if (or (= amount 1) (not image)) display
@@ -521,9 +515,37 @@ Keep native slice/raise modifiers and share each derived display value."
                                    (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" color))))
                           '(:foreground :background))))))))
 
+(defun ebox-image--run-converters (converters owned columns rows)
+  "Try CONVERTERS on OWNED for COLUMNS by ROWS; return `(TEXT . NAME)' or nil."
+  (catch 'converted
+    (dolist (entry converters)
+      (let ((result (condition-case _err
+                        (funcall (cdr entry) owned columns rows)
+                      (error nil))))
+        (when (ebox-image--valid-grid-p result columns rows)
+          (let ((text (substring-no-properties result)))
+            (dotimes (i (length result))
+              (unless (= (aref result i) ?\n)
+                (let ((face (get-text-property i 'face result)))
+                  (put-text-property
+                   i (1+ i) 'face
+                   (list :foreground (copy-sequence (plist-get face :foreground))
+                         :background (copy-sequence (plist-get face :background)))
+                   text))))
+            (throw 'converted (cons text (car entry)))))))
+    nil))
+
+(defun ebox-image--safe-graphics (owned identity columns rows metrics frame inset)
+  "Prepare native graphics for OWNED, returning nil on unreadable or bad data."
+  (when (or (not (stringp owned)) (file-readable-p owned))
+    (condition-case _err
+        (ebox-image--graphics owned identity columns rows metrics frame inset)
+      (file-error nil)
+      (error nil))))
+
 (cl-defun ebox-image-prepare (source columns rows &key (adapter 'auto)
-                                   (frame (selected-frame)) inset
-                                   (converters ebox-image-converters))
+                                     (frame (selected-frame)) inset
+                                     (converters ebox-image-converters))
   "Prepare SOURCE for an integer COLUMNS by ROWS character area.
 Return an opaque reusable value; inspect it with `ebox-image-info'.  SOURCE
 is a local file or an Emacs image descriptor containing :file or :data.
@@ -558,42 +580,29 @@ Repeat after source or frame/font changes; identical preparations are cached."
                                 (not metrics)
                                 (ebox-image-kitty-available-p frame)))
                (kitty-term (and kitty-caps (frame-terminal frame)))
-               (key (list identity columns rows adapter metrics inset
-                          ebox-image--background
+               (bg (or (ebox--ctx-image-background) ebox-image--background))
+               (key (list identity columns rows adapter metrics inset bg
                           (and metrics image-types) kitty-term kitty-caps
                           (copy-tree converters)))
                (cached (ebox-image--cache-take key)))
     (or cached
         (let ((text (and metrics
-                         (ignore-errors
-                           (ebox-image--graphics owned identity columns rows metrics frame inset))))
-              (selected 'graphics) converter)
+                         (ebox-image--safe-graphics
+                          owned identity columns rows metrics frame inset)))
+              (selected 'graphics)
+              converter)
           (when (and (not text) kitty-caps)
-            (setq text (ignore-errors
-                         (ebox-kitty--prepare owned columns rows frame)))
-            (when text
-              (setq selected 'kitty)))
+            (setq text (condition-case _err
+                           (ebox-kitty--prepare owned columns rows frame)
+                         (error nil)))
+            (when text (setq selected 'kitty)))
           (unless text
             (setq selected 'text)
             (unless (memq adapter '(placeholder kitty))
-              (catch 'converted
-                (dolist (entry converters)
-                  (let ((result (ignore-errors
-                                  (funcall (cdr entry) owned columns rows))))
-                    (when (ignore-errors (ebox-image--valid-grid-p result columns rows))
-                      ;; Rebuild just the allowed properties: converters cannot
-                      ;; inject display, keymap or ownership into publication.
-                      (setq text (substring-no-properties result)
-                            converter (car entry))
-                      (dotimes (i (length result))
-                        (unless (= (aref result i) ?\n)
-                          (let ((face (get-text-property i 'face result)))
-                            (put-text-property
-                             i (1+ i) 'face
-                             (list :foreground (copy-sequence (plist-get face :foreground))
-                                   :background (copy-sequence (plist-get face :background)))
-                             text))))
-                      (throw 'converted t)))))))
+              (when-let* ((converted (ebox-image--run-converters
+                                      converters owned columns rows)))
+                (setq text (car converted)
+                      converter (cdr converted)))))
           (unless text
             (setq selected 'placeholder
                   text (ebox-image--grid columns rows ?. (lambda (_x _y) nil))))

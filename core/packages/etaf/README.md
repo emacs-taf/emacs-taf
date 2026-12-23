@@ -137,7 +137,7 @@ There is no separate `etaf-data` install: Data is a core ETAF capability. There 
 For checkout-based development, clone [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf) and add `ecss`, `ebox` and `etaf` from `packages/` to `load-path`. ETAF declares ECSS directly to preserve deferred cascade values when resolving Theme tokens. ETAF uses Ebox as its retained node, layout, focus, input and buffer engine; applications stay on ETAF public APIs.
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf"))
+(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf)
 ```

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-LOAD_PATH = -L . -L lisp -L tests -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui -L ../ebox -L ../ecss
+LOAD_PATH = -L . -L lisp -L tests -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui -L ../ebox -L ../etaf-text-metrics -L ../ecss
 SOURCES = lisp/etaf-doc-markdown-parse.el lisp/etaf-doc-highlight.el lisp/etaf-doc-markdown.el
 SOURCES += lisp/etaf-doc-theme.el lisp/etaf-doc-cache.el lisp/etaf-doc-qrcode.el lisp/etaf-doc-typeset.el
 SOURCES += lisp/etaf-doc-assets.el lisp/etaf-doc-protocol.el lisp/etaf-doc-widgets.el
@@ -49,7 +49,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui
+API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf-text-metrics -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui
 
 check: structure-check compile acceptance api-check
 

@@ -4,8 +4,8 @@
     ".",
     "tests",
     "../ebox",
-    "../ecss",
-    "../ekp"
+    "../etaf-text-metrics",
+    "../ecss"
   ],
   "support": []
 }

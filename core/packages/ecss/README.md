@@ -36,8 +36,12 @@ This repository is a new lowercase `ecss` project. It neither modifies nor depen
 
 ## Core boundary
 
-- `ecss-selector.el` owns the selector AST, parser, matcher, specificity, and generic subject adapter.
-- `ecss-cascade.el` owns immutable package schemas, surface schema sets, stylesheets, complete winner ordering, inheritance, variable resolution, and provenance.
+- `ecss-selector-parse.el` owns the selector AST parser, validator cache, normalization, and locality classification.
+- `ecss-selector.el` owns the generic subject model, subject adapter (including optional O(1) structural/sibling callbacks), selector matcher, and specificity.
+- `ecss-schema.el` owns immutable package schemas, dense slot-indexed schema sets, declaration value tags, and declaration expansion/merging.
+- `ecss-stylesheet.el` owns stylesheets, bucketed rule indexing, and frozen precompiled mounted scopes.
+- `ecss-computed.el` owns cascade ranking, vectorized computed-style storage, and public computed-style queries.
+- `ecss-cascade.el` owns candidate collection, inheritance, variable resolution, and provenance computation.
 - `ecss-file.el` reads and validates static `.ecss` rule lists without evaluating declaration values.
 - `ecss.el` is the public package facade and has no behavioral load side effects.
 - Package schemas and composed schema sets are immutable. Stylesheets change only through explicit authoring APIs. `ecss-compute-style` mutates neither its inputs nor the current buffer.

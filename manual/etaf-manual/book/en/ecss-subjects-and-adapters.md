@@ -1,6 +1,6 @@
 # Subjects and Adapters
 
-A selector matches a *subject*: a node with a type, an ID, classes, attributes, states and a position in a tree. [Selectors](selectors.md) defines the language that reads those facts; this chapter defines the objects that carry them. There are two ways to supply a subject. A simple caller builds subjects with `ecss-subject-create` and links them with `ecss-subject-set-children`; a host that already has its own node type adapts it with `ecss-subject-adapter-create`, so the tree stays the host's and ECSS reads it through seven callbacks. Every selector query and the [stylesheet interface](ecss-stylesheets-and-scopes.md) accept either form: a built-in subject on its own, or a host node together with its adapter.
+A selector matches a *subject*: a node with a type, an ID, classes, attributes, states and a position in a tree. [Selectors](selectors.md) defines the language that reads those facts; this chapter defines the objects that carry them. There are two ways to supply a subject. A simple caller builds subjects with `ecss-subject-create` and links them with `ecss-subject-set-children`; a host that already has its own node type adapts it with `ecss-subject-adapter-create`, so the tree stays the host's and ECSS reads it through seven required callbacks and up to three optional fast-lookup callbacks. Every selector query and the [stylesheet interface](ecss-stylesheets-and-scopes.md) accept either form: a built-in subject on its own, or a host node together with its adapter.
 
 ## Model
 
@@ -10,7 +10,7 @@ A subject carries seven facts, and the matcher reads no others. Type and ID iden
 
 A built-in subject is a mutable record. `ecss-subject-create` fills it from keyword arguments and detaches the caller's data, and the accessors read the fields back. The parent and children fields are the exception to "set once": the tree links change while a program works, and `ecss-subject-set-children` is the interface that changes them. A subject's identity is the object itself, so tree relationships and scope membership compare subjects by identity, not by their fields.
 
-An adapter describes how to read a host's own nodes. It holds seven callbacks and no data of its own:
+An adapter describes how to read a host's own nodes. It holds seven required callbacks, three optional O(1) structural and sibling callbacks, and no data of its own:
 
 | Callback | Returns |
 | --- | --- |
@@ -21,6 +21,9 @@ An adapter describes how to read a host's own nodes. It holds seven callbacks an
 | `states` | A list of state tokens. |
 | `parent` | The node's parent, or nil for a root. |
 | `children` | The node's ordered children. |
+| `child-index` | Optional. The node's zero-based index among its parent's children, or nil to fall back to `children`. |
+| `child-count` | Optional. The node's child count as a non-negative integer, or nil to fall back to `children`. |
+| `prev-sibling` | Optional. The node's immediately preceding sibling, or nil when first or unparented. |
 
 The engine traverses a host tree only through the parent and children callbacks, so the host keeps its representation: it never copies a node, never wraps it in a subject, and never has to change its own type. The price is that every fact read during matching is a callback call, and the callbacks must keep returning the same objects for the same positions while a match or query runs.
 
@@ -173,19 +176,19 @@ Replace SUBJECT's CHILDREN and maintain their parent links.
 
 ## Adapting host-owned trees
 
-A host with its own node type does not build subjects at all. It writes seven callbacks, one per fact, and passes the adapter beside its node wherever a subject is expected. The node type stays private to the host, and the selector engine asks the adapter for every fact it needs, including the parent and child links it uses to traverse.
+A host with its own node type does not build subjects at all. It writes seven required callbacks, one per fact, optionally adds fast structural and sibling callbacks (`child-index`, `child-count`, `prev-sibling`), and passes the adapter beside its node wherever a subject is expected. The node type stays private to the host, and the selector engine asks the adapter for every fact it needs, including the parent and child links it uses to traverse.
 
-#### Function: ecss-subject-adapter-create (&key type id classes attributes states parent children)
+#### Function: ecss-subject-adapter-create (&key type id classes attributes states parent children child-index child-count prev-sibling)
 
 Create a subject adapter from the supplied callbacks.
 
-**Arguments.** TYPE, ID, CLASSES, ATTRIBUTES, STATES, PARENT and CHILDREN each accept one caller-owned subject and return the named field. Every callback is required.
+**Arguments.** TYPE, ID, CLASSES, ATTRIBUTES, STATES, PARENT and CHILDREN each accept one caller-owned subject and return the named field; all seven are required. CHILD-INDEX, CHILD-COUNT and PREV-SIBLING are optional callbacks (or nil) for O(1) structural and sibling lookups: CHILD-INDEX accepts a subject and returns its zero-based index within its parent (or nil to fall back), CHILD-COUNT accepts a parent subject and returns its non-negative integer child count (or nil to fall back), and PREV-SIBLING accepts a subject and returns its immediately preceding sibling or nil.
 
-**Semantics.** The seven callbacks are stored as given; creating the adapter calls none of them, and it copies no node. Each callback receives the host's own object — the same object the host passed as the subject — and its result is used directly, so the callback for a list-valued field must return a list and the parent and children callbacks must return the host's own parent and child objects for identity-based traversal to work. The callbacks may be called any number of times while a match, query or computation runs, and they are called again for each use; the adapter holds no cache and ECSS caches nothing per adapter. A host should not mutate the tree in a way that changes what the callbacks return while such an operation is in progress.
+**Semantics.** All ten callback slots are stored as given; creating the adapter calls none of them, and it copies no node. Each callback receives the host's own object — the same object the host passed as the subject — and its result is used directly, so the callback for a list-valued field must return a list and the parent, children and prev-sibling callbacks must return the host's own objects for identity-based traversal to work. When supplied, CHILD-INDEX and CHILD-COUNT accelerate `:empty`, `:first-child`, `:last-child` and `:nth-child` matching without scanning `children` (falling back to `children` whenever a callback returns nil or a non-integer), and PREV-SIBLING accelerates `+` and `~` combinators without scanning from the parent's first child. The callbacks may be called any number of times while a match, query or computation runs, and they are called again for each use; the adapter holds no cache and ECSS caches nothing per adapter. A host should not mutate the tree in a way that changes what the callbacks return while such an operation is in progress.
 
 **Returns.** A new adapter.
 
-**Errors.** `error→ ecss-invalid-subject-adapter` with the list of seven callback values when any of them is not a function; since omitted keywords are nil and nil is not a function, an adapter can never be created with a missing callback. An error signaled inside a callback propagates to the caller of the match or query unchanged.
+**Errors.** `error→ ecss-invalid-subject-adapter` with the list of ten callback values (the seven required followed by the three optional) when any required callback is omitted or not a function, or when any optional callback is non-nil and not a function. An error signaled inside a callback propagates to the caller of the match or query unchanged.
 
 **Example.**
 
@@ -233,5 +236,5 @@ No rejected call leaves partial state behind: a failed constructor returns no su
 | `ecss-subject-set-children` is given a non-subject SUBJECT | `error→ wrong-type-argument`, data naming the subject predicate and the value |
 | An accessor is called on a non-subject | `error→ wrong-type-argument`, data naming the subject type and the value |
 | A field value has the wrong shape for the selector that reads it | the match simply fails, or a type error from the code that reads the field; creation does not validate field shapes |
-| An adapter callback is omitted or is not a function | `error→ ecss-invalid-subject-adapter`, data the list of seven callback values |
+| A required adapter callback is omitted or not a function, or an optional callback is non-nil and not a function | `error→ ecss-invalid-subject-adapter`, data the list of ten callback values |
 | An error is signaled inside an adapter callback | that error propagates unchanged from the match, query or computation |

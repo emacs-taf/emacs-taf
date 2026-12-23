@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 EGFX_DIR ?= $(firstword $(wildcard ../../../../emacs-gfx/packages/egfx ../egfx))
-LOAD_PATH = -L . -L lisp -L tests $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf-ui -L ../etaf-anim -L ../etaf-data -L ../etaf -L ../ebox -L ../ecss
+LOAD_PATH = -L . -L lisp -L tests $(if $(EGFX_DIR),-L $(EGFX_DIR)) -L ../etaf-ui -L ../etaf-anim -L ../etaf-data -L ../etaf -L ../ebox -L ../etaf-text-metrics -L ../ecss
 SOURCES = lisp/etaf-media-source.el lisp/etaf-media-probe.el lisp/etaf-media-audio.el lisp/etaf-media-mpv.el lisp/etaf-media-session.el lisp/etaf-media-animation.el lisp/etaf-media-video.el lisp/etaf-media-pip.el lisp/etaf-media-fullscreen.el lisp/etaf-media-viewer.el lisp/etaf-media-card.el etaf-media.el
 
 .PHONY: all compile load check clean structure-check setup-hooks acceptance api-check test
@@ -41,7 +41,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui $(if $(EGFX_DIR),-L $(EGFX_DIR))
+API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf-text-metrics -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui $(if $(EGFX_DIR),-L $(EGFX_DIR))
 
 check: structure-check compile acceptance api-check
 

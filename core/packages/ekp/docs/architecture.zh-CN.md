@@ -10,18 +10,18 @@
  字符串
    │
    ▼
- ① 分词          ekp-split-to-boxes           (lisp/ekp-utils.el)
+ ① 分词          ekp--split-to-boxes          (lisp/ekp-utils.el + etaf-text-metrics)
    │             拉丁词 / CJK 单字 / 空格串 → 盒子(box);
-   │             CJK 标点按避头尾规则附着
+   │             零宽附着规则由 etaf-text-metrics 提供
    ▼
- ② 断词          ekp--split-with-hyphen       (lisp/ekp-layout.el + lisp/ekp-hyphen.el)
+ ② 断词          ekp--split-with-hyphen       (lisp/ekp-para.el + lisp/ekp-hyphen.el)
    │             拉丁词盒子 → 音节盒子(Liang 模式)
    ▼
- ③ 测量与索引    ekp--make-para               (lisp/ekp-layout.el)
-   │             像素宽度、glue 类型、前缀和数组
+ ③ 测量与索引    ekp--make-para               (lisp/ekp-para.el + lisp/ekp-policy.el)
+   │             像素宽度、glue 类型、禁则、前缀和数组
    │             → 缓存为 `ekp-para` 结构
    ▼
- ④ 断行(DP)    ekp--dp-run-1d / C 模块      (lisp/ekp-layout.el / native/)
+ ④ 断行(DP)    ekp--dp-run-1d / C 模块      (lisp/ekp-dp.el / native/)
    │             Knuth-Plass 动态规划 → 断点序列
    ▼
  ⑤ 渲染          ekp--line-glues-from-data, ekp--pixel-justify (lisp/ekp-layout.el)
@@ -414,7 +414,7 @@ make info              # 打印所选 profile 与最终编译参数
 
 `portable` 是发布与 CI 默认配置，不含 `-march=native` 和 LTO。未知 profile 会直接报错退出。在 Emacs 内运行 `M-x ekp-c-module-build` 会提示选择上述 profile 名称，并以直接 argv 和 `default-directory` 启动 make，不经 shell 解释路径里的空白或元字符。
 
-## API（由 lisp/ekp-layout.el 调用）
+## API（由 lisp/ekp-dp.el 调用）
 
 ```elisp
 (ekp-c-init)             ; 初始化全局状态
@@ -422,7 +422,7 @@ make info              # 打印所选 profile 与最终编译参数
 (ekp-c-thread-count)     ; 工作线程数（首次 batch 时惰性创建）
 (ekp-c-cleanup)
 
-;; 每次调用前由 lisp/ekp-layout.el 自动同步：
+;; 每次调用前由 lisp/ekp-dp.el 自动同步：
 (ekp-c-set-penalties LINE HYPHEN FITNESS LAST-RATIO
                      &optional CONSEC-HYPHEN LAST-SHORT EXTRA-STRETCH
                      EMERGENCY-STRETCH)
@@ -444,7 +444,7 @@ make info              # 打印所选 profile 与最终编译参数
 
 DP 采用与 Elisp 引擎相同的两遍策略：先跑严格 Knuth-Plass 遍，仅在段尾不可达时进入最终遍，给普通欠宽候选加上有限 background emergency stretch，仍走同一套 badness/fitness/demerits 评分。此外，当超宽候选会让某个断点的最后一条活动路径消失且没有非超宽候选存活时，TeX 风格的 artificial demerits 会以 tight fitness 和零增量代价保留最佳暂存路径。这是内容无关的可达性保护，不是 hard atom 评分规则，因此超长不可断 token 不会返回空结果，普通欠宽选择仍服从全局 K-P 决策。badness 与 Elisp 侧一致，上限饱和在 10000。
 
-失败行为：提取参数前先校验完整 schema。畸形的直接 API 参数会 signal `ekp-c-invalid-input`；内存分配失败或 DP 无结果则返回 nil。`lisp/ekp-layout.el` 只在返回 nil 时回退 Elisp。模块抛出的 signal 会直接向上传播，因为这表示已启用后端的契约遭到破坏，调度层不会隐藏错误或静默换用另一套排版结果。
+失败行为：提取参数前先校验完整 schema。畸形的直接 API 参数会 signal `ekp-c-invalid-input`；内存分配失败或 DP 无结果则返回 nil。`lisp/ekp-dp.el` 只在返回 nil 时回退 Elisp。模块抛出的 signal 会直接向上传播，因为这表示已启用后端的契约遭到破坏，调度层不会隐藏错误或静默换用另一套排版结果。
 
 所有公开像素与位置整数必须落在有符号 32 位范围内。DP 内部求和与求差采用 64 位中间值，行宽与悬挂余量叠加时不会溢出。参数校验对每个整数只调用一次 `extract_integer`，仅在非整数时清除临时非局部退出，不绕回 Lisp 谓词与比较函数。
 

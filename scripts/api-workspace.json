@@ -7,6 +7,10 @@
     "entry": "ecss",
     "url": "https://github.com/emacs-taf/etaf.git"
   },
+  "etaf-text-metrics": {
+    "entry": "etaf-text-metrics",
+    "url": "https://github.com/emacs-taf/etaf.git"
+  },
   "ekp": {
     "entry": "ekp",
     "url": "https://github.com/emacs-taf/etaf.git"

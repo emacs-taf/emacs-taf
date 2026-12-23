@@ -137,7 +137,7 @@ ETAF 提供一个独立、按需加载、与具体应用无关的性能记录器
 源码开发时克隆 [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf)，把 `packages/` 下的 `ecss`、`ebox` 与 `etaf` 加入 `load-path`。ETAF 直接声明 ECSS 依赖，以便主题解析保留延迟层叠值。ETAF 使用 Ebox 作为保留节点、布局、焦点、输入和 buffer 引擎；应用只使用 ETAF 公共 API。
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf"))
+(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf)
 ```

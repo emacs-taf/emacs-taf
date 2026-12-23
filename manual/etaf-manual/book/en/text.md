@@ -1,6 +1,6 @@
 # Text
 
-A text node is the only Ebox node that carries characters; every box ultimately exists to arrange them. This chapter describes how text nodes are created and what properties they accept, how the line-breaking modes of `:wrap-mode` fill the available width, how CJK text, grapheme clusters and emoji stay whole, how text decoration paints, and how measurement results are cached. The properties themselves are defined in [Style Properties](style-properties.md); [Boxes and Normal Flow](boxes-and-normal-flow.md) describes the paragraphs these nodes take part in, and [Rendering Model](rendering-model.md) the pixels and line heights they resolve to.
+A text node is the only Ebox node that carries characters; every box ultimately exists to arrange them. This chapter describes how text nodes are created and what properties they accept, how the line-breaking modes of `:wrap-mode` fill the available width, how CJK text, grapheme clusters and emoji stay whole, how text decoration paints, and how measurement results are cached. The properties themselves are defined in [Style Properties](style-properties.md); [Text Metrics](text-metrics.md) documents the shared `etaf-text-metrics` primitives behind measurement, CJK/kinsoku classification and grapheme clustering; [Boxes and Normal Flow](boxes-and-normal-flow.md) describes the paragraphs these nodes take part in, and [Rendering Model](rendering-model.md) the pixels and line heights they resolve to.
 
 #### Function: ebox-text-create (string &optional props)
 

@@ -9,6 +9,7 @@
   ],
   "packages": [
     "ecss",
+    "etaf-text-metrics",
     "ekp",
     "ebox",
     "etaf",
@@ -31,6 +32,7 @@
     "styles",
     "tokens",
     "ecss",
+    "etaf-text-metrics",
     "ekp",
     "ebox",
     "etaf",
@@ -102,6 +104,7 @@
         "grid-layout",
         "positioning-layers-and-overlays",
         "text",
+        "text-metrics",
         "images",
         "viewport",
         "scrolling",

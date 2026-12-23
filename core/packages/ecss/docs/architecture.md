@@ -31,7 +31,7 @@ Stylesheets remain explicitly owned mutable authoring objects. UA, user, and aut
 
 ## Subjects and adapters
 
-Simple callers use `ecss-subject` directly. Existing tree models use `ecss-subject-adapter-create` to provide type, id, classes, attributes, states, parent, and children callbacks without copying business nodes into ECSS nodes. Selector queries and stylesheets share one parser, matcher, and specificity implementation, so query matching cannot drift from rule matching.
+Simple callers use `ecss-subject` directly. Existing tree models use `ecss-subject-adapter-create` to provide type, id, classes, attributes, states, parent, and children callbacks—plus optional `child-index`, `child-count`, and `prev-sibling` callbacks for O(1) structural and sibling matching—without copying business nodes into ECSS nodes. Selector queries and stylesheets share one parser, matcher, and specificity implementation, so query matching cannot drift from rule matching.
 
 Mounted scopes snapshot their stylesheet and an optional identity set of eligible
 rule targets. Membership filters candidate collection, while selector relationships

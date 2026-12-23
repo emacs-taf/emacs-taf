@@ -521,61 +521,6 @@
     "apps/zettel/lisp/zettel-views.el": {
       "max_def_loc": 131
     },
-    "core/packages/ebox/lisp/ebox-buffer.el": {
-      "file_loc": 1853,
-      "max_def_loc": 111,
-      "max_depth": 18,
-      "swallowers": 1
-    },
-    "core/packages/ebox/lisp/ebox-flex.el": {
-      "max_depth": 17
-    },
-    "core/packages/ebox/lisp/ebox-image.el": {
-      "max_depth": 17,
-      "swallowers": 2
-    },
-    "core/packages/ebox/lisp/ebox-interaction.el": {
-      "file_loc": 2964,
-      "max_def_loc": 166,
-      "max_depth": 25,
-      "swallowers": 6
-    },
-    "core/packages/ebox/lisp/ebox-kitty.el": {
-      "max_depth": 17,
-      "swallowers": 2
-    },
-    "core/packages/ebox/lisp/ebox-layout.el": {
-      "file_loc": 3294,
-      "max_def_loc": 110,
-      "max_depth": 21
-    },
-    "core/packages/ebox/lisp/ebox-measure.el": {
-      "file_loc": 940,
-      "max_depth": 18
-    },
-    "core/packages/ebox/lisp/ebox-node.el": {
-      "file_loc": 1149
-    },
-    "core/packages/ebox/lisp/ebox-size.el": {
-      "swallowers": 1
-    },
-    "core/packages/ebox/lisp/ebox-style.el": {
-      "file_loc": 1387
-    },
-    "core/packages/ecss/lisp/ecss-cascade.el": {
-      "file_loc": 1256
-    },
-    "core/packages/ecss/lisp/ecss-selector.el": {
-      "file_loc": 840
-    },
-    "core/packages/ekp/lisp/ekp-buffer.el": {
-      "file_loc": 2155
-    },
-    "core/packages/ekp/lisp/ekp-layout.el": {
-      "file_loc": 3324,
-      "max_def_loc": 220,
-      "max_depth": 24
-    },
     "core/packages/etaf-anim/lisp/etaf-animation.el": {
       "file_loc": 954
     },
@@ -687,7 +632,6 @@
       "swallowers": 1
     },
     "core/packages/etaf-install/lisp/etaf-install-catalog.el": {
-      "file_loc": 893,
       "max_depth": 18,
       "swallowers": 4
     },
@@ -838,11 +782,8 @@
       "max_def_loc": 121,
       "max_depth": 17
     },
-    "core/packages/etaf/lisp/etaf-compiler.el": {
-      "max_depth": 17
-    },
     "core/packages/etaf/lisp/etaf-component.el": {
-      "max_def_loc": 208,
+      "max_def_loc": 205,
       "max_depth": 21
     },
     "core/packages/etaf/lisp/etaf-controlled-behavior.el": {
@@ -852,11 +793,10 @@
       "max_depth": 19
     },
     "core/packages/etaf/lisp/etaf-host-bridge.el": {
-      "file_loc": 814,
       "max_depth": 17
     },
     "core/packages/etaf/lisp/etaf-keys.el": {
-      "file_loc": 1572,
+      "file_loc": 1571,
       "max_depth": 23,
       "swallowers": 4
     },
@@ -874,19 +814,15 @@
       "swallowers": 1
     },
     "core/packages/etaf/lisp/etaf-reconcile.el": {
-      "file_loc": 1252
+      "file_loc": 1231
     },
     "core/packages/etaf/lisp/etaf-runtime.el": {
-      "file_loc": 980,
-      "max_def_loc": 103,
-      "swallowers": 5
+      "file_loc": 978,
+      "max_def_loc": 102,
+      "swallowers": 2
     },
     "core/packages/etaf/lisp/etaf-txn.el": {
       "swallowers": 2
-    },
-    "core/packages/etaf/lisp/etaf-view.el": {
-      "file_loc": 1050,
-      "max_depth": 18
     },
     "games/etaf-balatro/lisp/etaf-balatro-engine.el": {
       "max_def_loc": 165
@@ -947,7 +883,6 @@
     "apps/etaf-translate": 1,
     "apps/etaf-youtube": 1,
     "apps/zettel": 1,
-    "core/packages/ebox": 3,
     "core/packages/etaf": 7,
     "core/packages/etaf-ext": 3,
     "core/packages/etaf-install": 1,

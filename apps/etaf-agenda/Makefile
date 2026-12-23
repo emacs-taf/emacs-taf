@@ -5,7 +5,7 @@ EMACS ?= emacs
 # override PROVIDER_ROOT to pin another checkout.
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
 LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/etaf-ui
-LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf-db
+LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/etaf-db
 SOURCES = lisp/etaf-agenda-i18n.el lisp/etaf-agenda-theme.el lisp/etaf-agenda-layout.el lisp/etaf-agenda-date.el
 SOURCES += lisp/etaf-agenda-parse.el lisp/etaf-agenda-store.el lisp/etaf-agenda-query.el
 SOURCES += lisp/etaf-agenda-model.el lisp/etaf-agenda-keys.el lisp/etaf-agenda-views-atoms.el

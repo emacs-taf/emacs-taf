@@ -1,6 +1,6 @@
 # 生态与分层
 
-ETAF 由十三个已文档化的核心包组成，分层的原则是每一类事实只有一个所有者。本章说明什么是文本应用、每个包提供什么、包之间怎样依赖、每个包的公共接口到哪里为止、哪个包拥有哪些事实，以及一次状态变化走到 buffer 的路径。后面各章再分别详述这些主题。
+ETAF 由十四个已文档化的核心包组成，分层的原则是每一类事实只有一个所有者。本章说明什么是文本应用、每个包提供什么、包之间怎样依赖、每个包的公共接口到哪里为止、哪个包拥有哪些事实，以及一次状态变化走到 buffer 的路径。后面各章再分别详述这些主题。
 
 ## 文本应用
 
@@ -16,11 +16,12 @@ ETAF 由十三个已文档化的核心包组成，分层的原则是每一类事
 
 ## 各个包
 
-<!-- index: 包的职责; ecss; ekp; ebox; etaf; etaf-anim; etaf-data; etaf-db; etaf-ui; etaf-shell; etaf-media; etaf-doc; etaf-gpu; etaf-posframe -->
+<!-- index: 包的职责; ecss; etaf-text-metrics; ekp; ebox; etaf; etaf-anim; etaf-data; etaf-db; etaf-ui; etaf-shell; etaf-media; etaf-doc; etaf-gpu; etaf-posframe -->
 
 | 包 | 拥有 | 交给其他包 |
 | --- | --- | --- |
 | `ecss` | 选择器与优先级、样式表、来源与 important、层叠层、CSS 全局值、自定义属性与 `var()`、继承、计算样式，以及每个计算值的来源追溯 | 文本属性、布局、响应式更新和 buffer |
+| `etaf-text-metrics` | 带 buffer 上下文的像素宽/高测量、规范显示局部变量、CJK 与避头尾字符分类、Unicode 字符簇切分、可用窗口宽度与防抖显示监听 | 盒布局（`ebox`）、段落断行（`ekp`）与响应式状态（`etaf`） |
 | `ebox` | 由 text、box、row、column、flex、grid、image 节点组成的保留树；经 ECSS 得到的计算样式；文字测量；盒、flex 与 grid 布局；滚动与视口；行合成与直接的 buffer 更新；焦点、指针目标、keymap、拖拽与文字输入会话 | 组件、应用状态和响应式 |
 | `etaf` | 核心微内核：View 与 Component 语法、响应式状态与绑定、Runtime 的生命周期、Context、Theme、Portal、错误边界、Behavior、分作用域的键盘层、Runtime 内省、已提交 Host 查询与扩展端口 | 布局、命中测试、焦点顺序与 buffer 写入（`ebox`）；动画（`etaf-anim`）、数据控制器（`etaf-data`）、工作区外壳（`etaf-shell`）与 GPU 渲染（`etaf-gpu`） |
 | `etaf-anim` | 共享动画时钟、缓动曲线、弹簧物理、色彩空间插值（`rgb` 与 `oklab`）、时间驱动的过渡 ref 与帧流 | 组件渲染与 UI 样式 |
@@ -45,13 +46,12 @@ ECSS 和 Ebox 可以脱离上层的包单独使用。需要布局和 buffer 渲�
 依赖只朝一个方向。下图中箭头从一个包指向依赖它的包：
 
 ```text
-ecss ──▶ ebox ──▶ etaf ──┬──▶ etaf-anim ──┬──▶ etaf-ui ──┬──▶ etaf-shell ──▶ etaf-posframe
-                         │                │              ├──▶ etaf-doc
-                         │                │              └──▶ etaf-media
-                         ├──▶ etaf-data ──┼──▶ etaf-db
-                         │                └──▶ (etaf-ui, etaf-doc)
-                         └──▶ etaf-gpu
-ekp
+ecss ───────────────▶ ebox ──▶ etaf ──┬──▶ etaf-anim ──┬──▶ etaf-ui ──┬──▶ etaf-shell ──▶ etaf-posframe
+                       ▲              │                │              ├──▶ etaf-doc
+etaf-text-metrics ─────┼──▶ ekp       │                │              └──▶ etaf-media
+                       │              ├──▶ etaf-data ──┼──▶ etaf-db
+                       │              │                └──▶ (etaf-ui, etaf-doc)
+                       │              └──▶ etaf-gpu
 ```
 
 没有哪个包依赖它上层的包，应用位于 `etaf-ui`、`etaf-shell`、`etaf-doc`、`etaf-media`、`etaf-db`、`etaf-gpu` 与 `etaf-posframe` 之上。ETAF 还直接依赖 ECSS：解析 Theme token 时，有些值要等到层叠阶段才由 ECSS 计算，直接依赖才能把这些值原样保留下来。
@@ -89,6 +89,7 @@ Commentary 没有列出的符号都是内部的，名字里没有双连字符也
 | 事实 | 所有者 |
 | --- | --- |
 | 样式属性胜出的声明与计算值，包括继承来的值和变量 | `ecss` |
+| 带 buffer 上下文的文本像素测量、规范显示局部变量、CJK/避头尾与字符簇谓词、可用窗口宽度与防抖显示监听 | `etaf-text-metrics` |
 | 节点树、几何、行合成、哪段 buffer 文字属于哪个节点、焦点顺序、指针事件的目标、拖拽、滚动和文字输入会话 | `ebox` |
 | 组件实例及其 Scope、响应式单元、Context、Theme、Portal、作用域键表、Runtime 生命周期与扩展端口 | `etaf` |
 | 动画时钟、弹簧、缓动与插值响应式 ref | `etaf-anim` |

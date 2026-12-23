@@ -133,12 +133,25 @@
     (should (ecss-selector-match-p ":dir(rtl)" english))))
 
 (ert-deftest ecss-selector-test-scope-alias-is-local-root ()
-  "The standard :scope spelling addresses the mounted Ebox root."
-  (let* ((root (ecss-subject-create))
-         (child (ecss-subject-create :parent root)))
-    (let ((ecss--scope-root root))
-      (should (ecss-selector-match-p ":scope" root))
-      (should-not (ecss-selector-match-p ":scope" child)))
+  "The standard :scope spelling addresses the mounted root."
+  (let* ((schemas (ecss-schema-set-compose
+                   (ecss-schema-package-create
+                    'scope-test
+                    '((:id scope-test/flag :initial "no" :validator stringp
+                           :impacts (paint))))))
+         (root (ecss-subject-create))
+         (child (ecss-subject-create :parent root))
+         (sheet (ecss-stylesheet-create)))
+    (ecss-stylesheet-add-rule sheet schemas ":scope" '(scope-test/flag "yes"))
+    (let ((scopes (list (ecss-scope-create root sheet))))
+      (should (equal "yes"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas root :scopes scopes)
+                      'scope-test/flag)))
+      (should (equal "no"
+                     (ecss-computed-style-value
+                      (ecss-compute-style schemas child :scopes scopes)
+                      'scope-test/flag))))
     (should-not (ecss-selector-match-p ":scope" root))))
 
 (ert-deftest ecss-selector-test-has-supports-relative-combinators ()
@@ -160,11 +173,20 @@
 (ert-deftest ecss-selector-test-selector-lists-use-matching-branches ()
   (pcase-let ((`(,_root ,button ,_cancel ,_label)
                (ecss-selector-test--tree)))
-    (let ((selector (ecss-selector-parse "#other, .primary")))
+    (let* ((schemas (ecss-schema-set-compose
+                     (ecss-schema-package-create
+                      'sel-test
+                      '((:id sel-test/color :initial "none" :validator stringp
+                             :impacts (paint))))))
+           (selector (ecss-selector-parse "#other, .primary"))
+           (sheet (ecss-stylesheet-create)))
       (should (ecss-selector-match-p selector button))
-      (should (equal (ecss--selector-matched-specificity
-                      selector button ecss-default-subject-adapter)
-                     '(0 1 0))))))
+      (ecss-stylesheet-add-rule sheet schemas selector '(sel-test/color "blue"))
+      (let* ((style (ecss-compute-style schemas button
+                                        :stylesheet sheet :provenance t))
+             (fact (plist-get (ecss-computed-style-provenance style)
+                              'sel-test/color)))
+        (should (equal (plist-get fact :specificity) '(0 1 0)))))))
 
 (ert-deftest ecss-selector-test-structured-tokens-use-value-equality ()
   (let ((subject (ecss-subject-create

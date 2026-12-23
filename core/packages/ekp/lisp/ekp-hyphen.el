@@ -23,20 +23,13 @@
 ;;; Commentary:
 
 ;; Implementation of Frank Liang's hyphenation algorithm.
-;; See: Liang, F.M.  "Word Hy-phen-a-tion by Com-put-er" (1983)
-;;
-;; Usage:
-;;   (ekp-hyphen-load-languages "/path/to/dictionaries")
-;;   (setq h (ekp-hyphen-create "en_US"))
-;;   (ekp-hyphen-inserted h "hyphenation")  ; => "hy-phen-ation"
-;;   (ekp-hyphen-boxes h "hyphenation")     ; => ("hy" "phen" "ation")
+;; See: Liang, F.M.  "Word Hy-phen-a-tion by Com-put-er" (1983).
 
 ;;; Code:
 
 (require 'cl-lib)
 
 ;;; Data Structure
-;; Single struct holds everything: patterns, cache, and margin constraints.
 
 (cl-defstruct (ekp-hyphen (:constructor ekp-hyphen--create))
   "Hyphenator object.
@@ -77,7 +70,7 @@ LEFT/RIGHT: minimum chars before first / after last break."
   "Return the normalized registry key for LANG."
   (downcase (replace-regexp-in-string "-" "_" lang)))
 
-(defun ekp-hyphen-load-languages (dir)
+(defun ekp-hyphen--load-languages (dir)
   "Scan DIR for .dic files, populate language registry."
   (dolist (file (directory-files dir t "\\.dic\\'"))
     (let* ((name (file-name-nondirectory file))
@@ -110,7 +103,6 @@ Values array has length = letters + 1 (position after last letter).
 E.g., \"a1bc2\" -> letters=\"abc\", values=(0 1 0 2)."
   (let ((pos 0) (len (length pat)) letters values)
     (while (< pos len)
-      ;; Read optional digit (priority before next letter or at end)
       (let ((digit 0))
         (when (and (< pos len)
                    (>= (aref pat pos) ?0)
@@ -118,14 +110,12 @@ E.g., \"a1bc2\" -> letters=\"abc\", values=(0 1 0 2)."
           (setq digit (- (aref pat pos) ?0))
           (cl-incf pos))
         (push digit values)
-        ;; Read letter if present
         (when (and (< pos len)
                    (or (< (aref pat pos) ?0) (> (aref pat pos) ?9)))
           (push (aref pat pos) letters)
           (cl-incf pos))))
     (setq letters (apply #'string (nreverse letters))
           values (vconcat (nreverse values)))
-    ;; Trim leading/trailing zeros
     (let ((start 0) (end (length values)))
       (while (and (< start end) (= (aref values start) 0)) (cl-incf start))
       (while (and (> end start) (= (aref values (1- end)) 0)) (cl-decf end))
@@ -144,7 +134,7 @@ LANGUAGE identifies the dictionary in that condition."
         (maxlen 0) (left 2) (right 2) (alternative-count 0))
     (with-temp-buffer
       (insert-file-contents path)
-      (forward-line 1)  ; skip encoding line
+      (forward-line 1)
       (while (not (eobp))
         (let* ((line (string-trim (buffer-substring-no-properties
                                    (point) (line-end-position))))
@@ -163,7 +153,6 @@ LANGUAGE identifies the dictionary in that condition."
             (cl-incf alternative-count))
            (skip nil)
            (t
-            ;; Handle ^^XX hex escapes
             (setq line (replace-regexp-in-string
                         "\\^\\^\\([0-9a-fA-F]\\{2\\}\\)"
                         (lambda (m) (string (string-to-number
@@ -190,7 +179,6 @@ LANGUAGE identifies the dictionary in that condition."
          (maxlen (ekp-hyphen-maxlen h))
          (patterns (ekp-hyphen-patterns h))
          (prio (make-vector (1+ len) 0)))
-    ;; Apply matching patterns
     (dotimes (i (1- len))
       (cl-loop for j from (1+ i) to (min (+ i maxlen) len)
                for pat = (gethash (substring padded i j) patterns)
@@ -201,7 +189,6 @@ LANGUAGE identifies the dictionary in that condition."
                      (when (< pos (length prio))
                        (aset prio pos (max (aref prio pos)
                                            (aref vals k)))))))))
-    ;; Collect odd positions (subtract 1 for padding offset)
     (let (result)
       (dotimes (i (length prio))
         (when (cl-oddp (aref prio i))
@@ -217,7 +204,7 @@ LANGUAGE identifies the dictionary in that condition."
         (puthash key (ekp-hyphen--compute h word) cache)
       cached)))
 
-;;; Public API
+;;; Public and Internal Entry Points
 
 (defun ekp-hyphen-create (&optional lang file left right)
   "Create hyphenator for LANG or dictionary FILE.
@@ -246,16 +233,16 @@ by default the dictionary's own LEFTHYPHENMIN/RIGHTHYPHENMIN apply
                               :right (or right (ekp-hyphen-right h)))
         h))))
 
-(defun ekp-hyphen-positions (h word)
+(defun ekp-hyphen--valid-positions (h word)
   "Return valid break positions in WORD for H, respecting margins."
   (let ((left (ekp-hyphen-left h))
         (right (- (length word) (ekp-hyphen-right h))))
     (cl-remove-if-not (lambda (p) (and (>= p left) (<= p right)))
                       (ekp-hyphen--positions h word))))
 
-(defun ekp-hyphen-inserted (h word &optional hyphen)
+(defun ekp-hyphen--inserted (h word &optional hyphen)
   "Return WORD with HYPHEN inserted at H's break points."
-  (let ((positions (ekp-hyphen-positions h word)))
+  (let ((positions (ekp-hyphen--valid-positions h word)))
     (if (null positions)
         word
       (let ((hyphen (or hyphen "-")) (start 0) parts)
@@ -266,9 +253,9 @@ by default the dictionary's own LEFTHYPHENMIN/RIGHTHYPHENMIN apply
         (push (substring word start) parts)
         (apply #'concat (nreverse parts))))))
 
-(defun ekp-hyphen-boxes (h word)
+(defun ekp-hyphen--boxes (h word)
   "Split WORD into syllables at H's break points."
-  (split-string (ekp-hyphen-inserted h word " ") " "))
+  (split-string (ekp-hyphen--inserted h word " ") " "))
 
 (provide 'ekp-hyphen)
 

@@ -29,13 +29,13 @@
   "Workspace checkout that owns this file.")
 
 (defconst etaf-ecosystem--order
-  '(ecss ekp ebox etaf etaf-media etaf-ui etaf-doc
-    etaf-gamekit etaf-posframe etaf-ext etaf-db
-    etaf-install etaf-manual etaf-desktop)
+  '(ecss etaf-text-metrics ekp ebox etaf etaf-anim etaf-data etaf-db
+    etaf-ui etaf-shell etaf-posframe etaf-media etaf-doc etaf-gpu
+    etaf-gamekit etaf-ext etaf-install etaf-manual etaf-desktop)
   "Workspace packages in dependency order; unlisted packages load last.")
 
 (defconst etaf-ecosystem--containers
-  '("core/packages" "libs" "apps" "games" "packages")
+  '("core/packages" "incubating" "manual" "apps" "games" "packages")
   "Monorepo package container directories searched as a fallback.")
 
 (defun etaf-ecosystem--package-paths ()

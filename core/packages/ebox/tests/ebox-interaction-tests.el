@@ -382,7 +382,7 @@ line lies under an unrelated overlay; focus reveals it."
   (let ((global show-paren-mode))
     (unwind-protect
         (progn
-          (show-paren-mode 1)
+          (unless global (show-paren-mode 1))
           (ebox-test-with-mounted (buffer _root '(column (text "a (b")))
             (with-current-buffer buffer
               (should ebox-buffer-mode)
@@ -390,7 +390,7 @@ line lies under an unrelated overlay; focus reveals it."
               (ebox-buffer-mode -1)
               (should show-paren-mode)
               (should-not (local-variable-p 'show-paren-mode)))))
-      (show-paren-mode (if global 1 -1)))))
+      (unless global (show-paren-mode -1)))))
 
 (ert-deftest ebox-buffer-mode-shows-no-region-on-the-canvas ()
   (let ((buffer (get-buffer-create " *ebox-no-region*"))
@@ -1026,5 +1026,135 @@ so the resting paint stays intact."
         (when (buffer-live-p buf)
           (ebox-unmount-buffer buf)
           (kill-buffer buf))))))
+
+(ert-deftest ebox-local-focus-scope-cycles-within-subtree-and-coexists-with-modal ()
+  "`:focus-scope local' cycles focus inside its subtree; `'modal' takes precedence."
+  (ebox-test-with-mounted
+      (buffer root
+       '(column
+         (box :id "outer-a" :tab-index 0 "OuterA")
+         (column :id "pane" :focus-scope local
+                 (box :id "pane-1" :tab-index 0 "Pane1")
+                 (box :id "pane-2" :tab-index 0 "Pane2"))
+         (box :id "outer-b" :tab-index 0 "OuterB")
+         (column :id "dialog" :position absolute :top (lh 0) :left (ch 0)
+                 :focus-scope modal :visibility hidden
+                 (box :id "dlg-1" :tab-index 0 "Dlg1")
+                 (column :id "dlg-local" :focus-scope local
+                         (box :id "dl-1" :tab-index 0 "DL1")
+                         (box :id "dl-2" :tab-index 0 "DL2"))
+                 (box :id "dlg-2" :tab-index 0 "Dlg2"))))
+    (cl-flet ((node (id) (car (ebox-selector-query root (concat "#" id)))))
+      ;; Outside the local scope, navigation stays at the mount root.
+      (should (eq (ebox-focus-scope buffer) root))
+      (should (eq (ebox-focus (node "outer-a") buffer) (node "outer-a")))
+      (should (eq (ebox-focus-scope buffer) root))
+      ;; Entering the local scope confines Tab, S-Tab, and edge movement.
+      (should (eq (ebox-focus (node "pane-1") buffer) (node "pane-1")))
+      (should (eq (ebox-focus-scope buffer) (node "pane")))
+      (should (equal (ebox-focus-stops buffer)
+                     (list (node "pane-1") (node "pane-2"))))
+      (should (eq (ebox-focus-next 1 t buffer) (node "pane-2")))
+      (should (eq (ebox-focus-next 1 t buffer) (node "pane-1")))
+      (should (eq (ebox-focus-previous 1 t buffer) (node "pane-2")))
+      (should (eq (ebox-focus-edge nil buffer) (node "pane-1")))
+      (should (eq (ebox-focus-edge t buffer) (node "pane-2")))
+      ;; Explicit focus can still move outside a local scope.
+      (should (eq (ebox-focus (node "outer-b") buffer) (node "outer-b")))
+      (should (eq (ebox-focus-scope buffer) root))
+      ;; An open modal scope overrides an outer local scope.
+      (ebox-focus (node "pane-1") buffer)
+      (ebox-node-put (node "dialog") :visibility 'visible)
+      (should (eq (ebox-focus-scope buffer) (node "dialog")))
+      (should (eq (ebox-focus-next 1 t buffer) (node "dlg-1")))
+      ;; A local scope nested inside an open modal cycles within the modal.
+      (ebox-focus (node "dl-1") buffer)
+      (should (eq (ebox-focus-scope buffer) (node "dlg-local")))
+      (should (eq (ebox-focus-next 1 t buffer) (node "dl-2")))
+      (should (eq (ebox-focus-next 1 t buffer) (node "dl-1")))
+      (should (eq (ebox-focus-first buffer) (node "dlg-1")))
+      (should (eq (ebox-focus-scope buffer) (node "dialog"))))))
+
+(ert-deftest ebox-presorted-overlay-occlusion-parity-and-invalidation ()
+  "Pre-sorted overlay occlusion blocks fully covered nodes and refreshes on flush."
+  (ebox-test-with-mounted
+      (buffer root
+       '(column :width (ch 30)
+         (row :height (lh 1)
+              (box :id "left-btn" :width (ch 8) :tab-index 0 "LeftBtn!")
+              (box :id "mid-btn" :width (ch 10) :tab-index 0 "MiddleBtn!")
+              (box :id "right-btn" :width (ch 10) :tab-index 0
+                   "RightBtn!!"
+                   (box :id "own-badge" :position absolute
+                        :top (lh 0) :left (ch 0) :width (ch 10) :height (lh 1)
+                        "OwnBadge!!")))
+         (box :id "ov-full" :position absolute :top (lh 0) :left (ch 0)
+              :width (ch 8) :height (lh 1) :z-index 2 "CoverAll")
+         (box :id "ov-mid-r" :position absolute :top (lh 0) :left (ch 13)
+              :width (ch 5) :height (lh 1) :z-index 1 :visibility hidden "Right")
+         (box :id "ov-mid-l" :position absolute :top (lh 0) :left (ch 8)
+              :width (ch 5) :height (lh 1) :z-index 1 "Left!")
+         (box :id "ov-under" :position absolute :top (lh 0) :left (ch 0)
+              :width (ch 8) :height (lh 1) :z-index 1 :tab-index 0 "UnderOv!")))
+    (cl-flet ((node (id) (car (ebox-selector-query root (concat "#" id)))))
+      ;; Fully covered flow node and lower-z overlay are both occluded.
+      (should-not (ebox-node-bounds (node "left-btn")))
+      (should-error (ebox-focus (node "left-btn") buffer) :type 'user-error)
+      (should-not (ebox-node-bounds (node "ov-under")))
+      (should-error (ebox-focus (node "ov-under") buffer) :type 'user-error)
+      ;; Partially covered node stays focusable at an uncovered cell.
+      (let ((bounds (ebox-node-bounds (node "mid-btn"))))
+        (should bounds)
+        (should (ebox-focus (node "mid-btn") buffer)))
+      ;; Node's own child overlay does not occlude its owner.
+      (should (ebox-node-bounds (node "right-btn")))
+      (should (ebox-focus (node "right-btn") buffer))
+      ;; Showing second half overlay covers the remaining span of mid-btn.
+      (ebox-node-put (node "ov-mid-r") :visibility 'visible)
+      (should-not (ebox-node-bounds (node "mid-btn")))
+      (should-error (ebox-focus (node "mid-btn") buffer) :type 'user-error)
+      ;; Hiding ov-full invalidates the occlusion cache so ov-under becomes visible,
+      ;; while left-btn remains occluded by ov-under until ov-under also hides.
+      (ebox-node-put (node "ov-full") :visibility 'hidden)
+      (should (ebox-node-bounds (node "ov-under")))
+      (should (ebox-focus (node "ov-under") buffer))
+      (should-not (ebox-node-bounds (node "left-btn")))
+      (ebox-node-put (node "ov-under") :visibility 'hidden)
+      (should (ebox-node-bounds (node "left-btn")))
+      (should (ebox-focus (node "left-btn") buffer)))))
+
+(ert-deftest ebox-hover-content-preserves-retained-dom-text ()
+  "`:hover-content' displays transiently without mutating the node's DOM text."
+  (ebox-test-with-mounted
+      (buffer root '(box :id "row" :tab-index 0 :hover-content "Play" "Song"))
+    (let* ((row (car (ebox-selector-query root "#row")))
+           (txt (car (ebox-node-children row))))
+      (ebox-focus row buffer)
+      (should (string-match-p "Play" (with-current-buffer buffer
+                                       (buffer-substring-no-properties
+                                        (point-min) (point-max)))))
+      (should (equal (ebox-node-text txt) "Song"))
+      (should (string-match-p "Song" (substring-no-properties
+                                      (ebox-render (ebox-node-copy root)))))
+      (ebox-focus nil buffer)
+      (should (string-match-p "Song" (with-current-buffer buffer
+                                       (buffer-substring-no-properties
+                                        (point-min) (point-max))))))))
+
+(ert-deftest ebox-host-keyboard-owner-omits-buffer-mode-map ()
+  "Host-owned mounts never install `ebox-buffer-mode-map' into active maps."
+  (let ((buf (generate-new-buffer " *ebox-host-active-maps*")))
+    (unwind-protect
+        (progn
+          (ebox-mount buf '(box "HostOwned") :keyboard-owner 'host)
+          (with-current-buffer buf
+            (should-not (memq ebox-buffer-mode-map (current-active-maps)))
+            (should (eq (key-binding [wheel-down]) #'ebox-wheel-scroll-down)))
+          (ebox-mount buf '(box "EboxOwned") :keyboard-owner 'ebox)
+          (with-current-buffer buf
+            (should (memq ebox-buffer-mode-map (current-active-maps)))))
+      (when (buffer-live-p buf)
+        (ebox-unmount-buffer buf)
+        (kill-buffer buf)))))
 
 ;;; ebox-interaction-tests.el ends here

@@ -6,9 +6,8 @@ LOAD_PATH = -L . -L lisp -L tests \
 	-L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-shell \
 	-L $(PROVIDER_ROOT)/etaf-ui \
 	-L $(PROVIDER_ROOT)/etaf-db \
-	-L $(PROVIDER_ROOT)/ebox \
+	-L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics \
 	-L $(PROVIDER_ROOT)/ecss \
-	-L $(PROVIDER_ROOT)/ekp
 SOURCES = lisp/etaf-term-theme.el lisp/etaf-term-backend.el lisp/etaf-term-keys.el
 SOURCES += lisp/etaf-term-store.el lisp/etaf-term-bridge.el lisp/etaf-term-surface.el
 SOURCES += lisp/etaf-term-views.el lisp/etaf-term-app.el lisp/etaf-term-translate.el etaf-term.el

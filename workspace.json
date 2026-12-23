@@ -23,6 +23,13 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
+    "etaf-text-metrics": {
+      "path": "core/packages/etaf-text-metrics",
+      "role": "framework",
+      "projection": "etaf",
+      "url": "https://github.com/emacs-taf/etaf.git",
+      "branch": "main"
+    },
     "ekp": {
       "path": "core/packages/ekp",
       "role": "framework",

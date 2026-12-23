@@ -24,7 +24,8 @@ class ProjectReposTests(unittest.TestCase):
         self.assertIn("etaf-agenda", ids)
         self.assertIn("zettel", ids)
         self.assertNotIn("ecss", ids)
-        self.assertNotIn("etaf-manual", ids)
+        self.assertIn("etaf-manual", ids)
+        self.assertNotIn("etaf-devtools", ids)
         self.assertNotIn("etaf-web", ids)
         ws = json.loads((ROOT / "workspace.json").read_text(encoding="utf-8"))
         standalone = {

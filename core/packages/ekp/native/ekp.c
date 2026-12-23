@@ -300,6 +300,145 @@ static emacs_value Fekp_c_thread_count(emacs_env *env, ptrdiff_t nargs,
 }
 
 /*
+ * Extracted C arrays for one paragraph (owned by caller until freed).
+ */
+typedef struct {
+    int32_t *ideal_prefix;
+    int32_t *min_prefix;
+    int32_t *max_prefix;
+    int32_t *glue_ideals;
+    int32_t *glue_shrinks;
+    int32_t *glue_stretches;
+    int32_t *hyph_pos;
+    int32_t *lead_spaces;
+    int32_t *trail_spaces;
+    int32_t *forb_pos;
+    int32_t *tail_pro;
+    size_t n;
+    ptrdiff_t hyph_count;
+    ptrdiff_t forb_count;
+    int32_t hyph_width;
+    int32_t line_width;
+    int32_t hyphen_protrude;
+    int32_t first_line_width;
+} ekp_extracted_para_t;
+
+static void free_extracted_paragraph(ekp_extracted_para_t *p)
+{
+    free(p->ideal_prefix);
+    free(p->min_prefix);
+    free(p->max_prefix);
+    free(p->glue_ideals);
+    free(p->glue_shrinks);
+    free(p->glue_stretches);
+    free(p->hyph_pos);
+    free(p->lead_spaces);
+    free(p->trail_spaces);
+    free(p->forb_pos);
+    free(p->tail_pro);
+    memset(p, 0, sizeof(*p));
+}
+
+/*
+ * Helper to extract paragraph data from Elisp vectors.
+ */
+static bool extract_paragraph_data(emacs_env *env, emacs_value *args,
+                                   ekp_extracted_para_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    ptrdiff_t prefix_len = env->vec_size(env, args[0]);
+    if (prefix_len <= 1)
+        return false;
+
+    out->n = (size_t)(prefix_len - 1);
+    out->ideal_prefix = malloc(prefix_len * sizeof(int32_t));
+    out->min_prefix = malloc(prefix_len * sizeof(int32_t));
+    out->max_prefix = malloc(prefix_len * sizeof(int32_t));
+    out->glue_ideals = malloc(out->n * sizeof(int32_t));
+    out->glue_shrinks = malloc(out->n * sizeof(int32_t));
+    out->glue_stretches = malloc(out->n * sizeof(int32_t));
+    out->lead_spaces = malloc(prefix_len * sizeof(int32_t));
+    out->trail_spaces = malloc(prefix_len * sizeof(int32_t));
+    out->tail_pro = malloc(prefix_len * sizeof(int32_t));
+
+    if (!out->ideal_prefix || !out->min_prefix || !out->max_prefix ||
+        !out->glue_ideals || !out->glue_shrinks || !out->glue_stretches ||
+        !out->lead_spaces || !out->trail_spaces || !out->tail_pro) {
+        free_extracted_paragraph(out);
+        return false;
+    }
+
+    for (ptrdiff_t i = 0; i < prefix_len; i++) {
+        out->ideal_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[0], i)));
+        out->min_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[1], i)));
+        out->max_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[2], i)));
+        out->lead_spaces[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[9], i)));
+        out->trail_spaces[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[10], i)));
+        out->tail_pro[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[12], i)));
+    }
+
+    for (size_t i = 0; i < out->n; i++) {
+        out->glue_ideals[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[3], i)));
+        out->glue_shrinks[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[4], i)));
+        out->glue_stretches[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[5], i)));
+    }
+
+    out->hyph_count = env->vec_size(env, args[6]);
+    if (out->hyph_count > 0) {
+        out->hyph_pos = malloc(out->hyph_count * sizeof(int32_t));
+        if (out->hyph_pos) {
+            for (ptrdiff_t i = 0; i < out->hyph_count; i++)
+                out->hyph_pos[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[6], i)));
+        }
+    }
+
+    out->forb_count = env->vec_size(env, args[11]);
+    if (out->forb_count > 0) {
+        out->forb_pos = malloc(out->forb_count * sizeof(int32_t));
+        if (out->forb_pos) {
+            for (ptrdiff_t i = 0; i < out->forb_count; i++)
+                out->forb_pos[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[11], i)));
+        }
+    }
+
+    out->hyph_width = clamp32(env->extract_integer(env, args[7]));
+    out->line_width = clamp32(env->extract_integer(env, args[8]));
+    out->hyphen_protrude = clamp32(env->extract_integer(env, args[13]));
+    out->first_line_width = clamp32(env->extract_integer(env, args[14]));
+
+    /* One consolidated gate: any partial allocation or pending Lisp signal
+     * fails the whole call so the Elisp engine remains the exact fallback. */
+    if ((out->hyph_count > 0 && !out->hyph_pos) ||
+        (out->forb_count > 0 && !out->forb_pos) ||
+        env->non_local_exit_check(env) != emacs_funcall_exit_return) {
+        free_extracted_paragraph(out);
+        return false;
+    }
+
+    return true;
+}
+
+static emacs_value build_break_result(emacs_env *env, emacs_value cons_sym,
+                                      ekp_result_t *r)
+{
+    if (!r)
+        return env->intern(env, "nil");
+
+    emacs_value breaks_list = env->intern(env, "nil");
+    for (size_t i = r->break_count; i > 0; i--) {
+        emacs_value brk = env->make_integer(env, r->breaks[i - 1]);
+        emacs_value args2[2] = {brk, breaks_list};
+        breaks_list = env->funcall(env, cons_sym, 2, args2);
+    }
+
+    emacs_value cost = env->make_float(env, r->total_cost);
+    emacs_value args2[2] = {breaks_list, cost};
+    emacs_value pair = env->funcall(env, cons_sym, 2, args2);
+    ekp_result_destroy(r);
+    return pair;
+}
+
+/*
  * ekp-c-break-with-arrays: Pure DP with Elisp-provided prefix arrays
  *
  * Args: (ideal-prefix min-prefix max-prefix glue-ideals glue-shrinks
@@ -307,14 +446,7 @@ static emacs_value Fekp_c_thread_count(emacs_env *env, ptrdiff_t nargs,
  *        lead-spaces trail-spaces forbidden-positions tail-protrudes
  *        hyphen-protrude first-line-width)
  *
- * Array sizes must be consistent:
- *   - ideal/min/max-prefix, lead/trail-spaces, tail-protrudes: n+1
- *   - glue-ideals/shrinks/stretches: n elements
- *
  * Returns: (breaks . total-cost) where breaks is a list of box indices.
- *
- * This is the preferred API: Elisp computes all font-dependent values,
- * C module only does pure O(n²) DP computation.
  */
 static emacs_value Fekp_c_break_with_arrays(emacs_env *env, ptrdiff_t nargs,
                                              emacs_value *args, void *data)
@@ -328,256 +460,30 @@ static emacs_value Fekp_c_break_with_arrays(emacs_env *env, ptrdiff_t nargs,
     if (validation_error)
         return signal_invalid_input(env, validation_error);
 
-    /* Get prefix array sizes (n+1 elements) */
-    ptrdiff_t prefix_len = env->vec_size(env, args[0]);
-
-    size_t n = prefix_len - 1;  /* number of boxes */
-
-    /* Allocate arrays */
-    int32_t *ideal_prefix = malloc(prefix_len * sizeof(int32_t));
-    int32_t *min_prefix = malloc(prefix_len * sizeof(int32_t));
-    int32_t *max_prefix = malloc(prefix_len * sizeof(int32_t));
-    int32_t *glue_ideals = malloc(n * sizeof(int32_t));
-    int32_t *glue_shrinks = malloc(n * sizeof(int32_t));
-    int32_t *glue_stretches = malloc(n * sizeof(int32_t));
-    int32_t *lead_spaces = malloc(prefix_len * sizeof(int32_t));
-    int32_t *trail_spaces = malloc(prefix_len * sizeof(int32_t));
-
-    if (!ideal_prefix || !min_prefix || !max_prefix ||
-        !glue_ideals || !glue_shrinks || !glue_stretches ||
-        !lead_spaces || !trail_spaces) {
-        free(ideal_prefix); free(min_prefix); free(max_prefix);
-        free(glue_ideals); free(glue_shrinks); free(glue_stretches);
-        free(lead_spaces); free(trail_spaces);
+    ekp_extracted_para_t para;
+    if (!extract_paragraph_data(env, args, &para))
         return env->intern(env, "nil");
-    }
 
-    /* Extract prefix arrays */
-    for (ptrdiff_t i = 0; i < prefix_len; i++) {
-        ideal_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[0], i)));
-        min_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[1], i)));
-        max_prefix[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[2], i)));
-        lead_spaces[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[9], i)));
-        trail_spaces[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[10], i)));
-    }
-
-    /* Extract glue arrays */
-    for (size_t i = 0; i < n; i++) {
-        glue_ideals[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[3], i)));
-        glue_shrinks[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[4], i)));
-        glue_stretches[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[5], i)));
-    }
-
-    /* Get hyphen positions vector */
-    ptrdiff_t hyph_count = env->vec_size(env, args[6]);
-    int32_t *hyph_pos = NULL;
-    if (hyph_count > 0) {
-        hyph_pos = malloc(hyph_count * sizeof(int32_t));
-        if (hyph_pos) {
-            for (ptrdiff_t i = 0; i < hyph_count; i++) {
-                hyph_pos[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[6], i)));
-            }
-        }
-    }
-
-    int32_t hyph_width = clamp32(env->extract_integer(env, args[7]));
-    int32_t line_width = clamp32(env->extract_integer(env, args[8]));
-
-    /* Right-edge protrusion: per-gap array (n+1) and hyphen scalar */
-    int32_t *tail_pro = malloc(prefix_len * sizeof(int32_t));
-    if (tail_pro) {
-        for (ptrdiff_t i = 0; i < prefix_len; i++) {
-            tail_pro[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[12], i)));
-        }
-    }
-    int32_t hyphen_protrude = clamp32(env->extract_integer(env, args[13]));
-    int32_t first_line_width = clamp32(env->extract_integer(env, args[14]));
-
-    /* Forbidden break positions (sorted gap indices, may be empty) */
-    ptrdiff_t forb_count = env->vec_size(env, args[11]);
-    int32_t *forb_pos = NULL;
-    if (forb_count > 0) {
-        forb_pos = malloc(forb_count * sizeof(int32_t));
-        if (forb_pos) {
-            for (ptrdiff_t i = 0; i < forb_count; i++) {
-                forb_pos[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[11], i)));
-            }
-        }
-    }
-
-    /* One consolidated gate: any partial allocation above (silent
-     * "no kinsoku / no hyphenation" degradation) or a pending Lisp
-     * signal from a bad element type must fail the whole call — the
-     * Elisp engine is the correct fallback, not a subtly different
-     * layout. */
-    if ((hyph_count > 0 && !hyph_pos) ||
-        (forb_count > 0 && !forb_pos) ||
-        !tail_pro ||
-        env->non_local_exit_check(env) != emacs_funcall_exit_return) {
-        free(ideal_prefix); free(min_prefix); free(max_prefix);
-        free(glue_ideals); free(glue_shrinks); free(glue_stretches);
-        free(lead_spaces); free(trail_spaces);
-        free(hyph_pos); free(forb_pos); free(tail_pro);
-        return env->intern(env, "nil");
-    }
-
-    /* Call the pure DP function */
     ekp_result_t *result = ekp_break_with_prefixes(
-        ideal_prefix, min_prefix, max_prefix,
-        glue_ideals, glue_shrinks, glue_stretches,
-        n,
-        hyph_pos, hyph_count > 0 ? (size_t)hyph_count : 0,
-        hyph_width, line_width,
-        lead_spaces, trail_spaces,
-        forb_pos, (forb_pos && forb_count > 0) ? (size_t)forb_count : 0,
-        tail_pro, hyphen_protrude, first_line_width);
+        para.ideal_prefix, para.min_prefix, para.max_prefix,
+        para.glue_ideals, para.glue_shrinks, para.glue_stretches,
+        para.n,
+        para.hyph_pos, para.hyph_count > 0 ? (size_t)para.hyph_count : 0,
+        para.hyph_width, para.line_width,
+        para.lead_spaces, para.trail_spaces,
+        para.forb_pos, (para.forb_pos && para.forb_count > 0) ? (size_t)para.forb_count : 0,
+        para.tail_pro, para.hyphen_protrude, para.first_line_width);
 
-    free(ideal_prefix); free(min_prefix); free(max_prefix);
-    free(glue_ideals); free(glue_shrinks); free(glue_stretches);
-    free(lead_spaces); free(trail_spaces);
-    free(hyph_pos);
-    free(forb_pos);
-    free(tail_pro);
-
-    if (!result)
-        return env->intern(env, "nil");
-
-    /* Build result: ((breaks...) . cost) */
-    emacs_value breaks_list = env->intern(env, "nil");
-    emacs_value cons_sym = env->intern(env, "cons");
-
-    for (size_t i = result->break_count; i > 0; i--) {
-        emacs_value brk = env->make_integer(env, result->breaks[i - 1]);
-        emacs_value args2[2] = {brk, breaks_list};
-        breaks_list = env->funcall(env, cons_sym, 2, args2);
-    }
-
-    emacs_value cost = env->make_float(env, result->total_cost);
-    emacs_value args2[2] = {breaks_list, cost};
-    emacs_value final = env->funcall(env, cons_sym, 2, args2);
-
-    ekp_result_destroy(result);
-
-    return final;
-}
-
-/*
- * Helper to extract paragraph data from Elisp vectors
- */
-static bool extract_paragraph_data(
-    emacs_env *env, emacs_value *args,
-    int32_t **ideal_prefix, int32_t **min_prefix, int32_t **max_prefix,
-    int32_t **glue_ideals, int32_t **glue_shrinks, int32_t **glue_stretches,
-    int32_t **hyph_pos, size_t *n, ptrdiff_t *hyph_count,
-    int32_t *hyph_width, int32_t *line_width,
-    int32_t **lead_spaces, int32_t **trail_spaces,
-    int32_t **forb_pos, ptrdiff_t *forb_count,
-    int32_t **tail_pro, int32_t *hyphen_protrude,
-    int32_t *first_line_width)
-{
-    ptrdiff_t prefix_len = env->vec_size(env, args[0]);
-    if (prefix_len <= 1)
-        return false;
-
-    *n = prefix_len - 1;
-
-    *ideal_prefix = malloc(prefix_len * sizeof(int32_t));
-    *min_prefix = malloc(prefix_len * sizeof(int32_t));
-    *max_prefix = malloc(prefix_len * sizeof(int32_t));
-    *glue_ideals = malloc(*n * sizeof(int32_t));
-    *glue_shrinks = malloc(*n * sizeof(int32_t));
-    *glue_stretches = malloc(*n * sizeof(int32_t));
-    *lead_spaces = malloc(prefix_len * sizeof(int32_t));
-    *trail_spaces = malloc(prefix_len * sizeof(int32_t));
-
-    if (!*ideal_prefix || !*min_prefix || !*max_prefix ||
-        !*glue_ideals || !*glue_shrinks || !*glue_stretches ||
-        !*lead_spaces || !*trail_spaces) {
-        free(*ideal_prefix); free(*min_prefix); free(*max_prefix);
-        free(*glue_ideals); free(*glue_shrinks); free(*glue_stretches);
-        free(*lead_spaces); free(*trail_spaces);
-        return false;
-    }
-
-    for (ptrdiff_t i = 0; i < prefix_len; i++) {
-        (*ideal_prefix)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[0], i)));
-        (*min_prefix)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[1], i)));
-        (*max_prefix)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[2], i)));
-        (*lead_spaces)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[9], i)));
-        (*trail_spaces)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[10], i)));
-    }
-
-    for (size_t i = 0; i < *n; i++) {
-        (*glue_ideals)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[3], i)));
-        (*glue_shrinks)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[4], i)));
-        (*glue_stretches)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[5], i)));
-    }
-
-    *hyph_count = env->vec_size(env, args[6]);
-    *hyph_pos = NULL;
-    if (*hyph_count > 0) {
-        *hyph_pos = malloc(*hyph_count * sizeof(int32_t));
-        if (*hyph_pos) {
-            for (ptrdiff_t i = 0; i < *hyph_count; i++) {
-                (*hyph_pos)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[6], i)));
-            }
-        }
-    }
-
-    *hyph_width = clamp32(env->extract_integer(env, args[7]));
-    *line_width = clamp32(env->extract_integer(env, args[8]));
-
-    *forb_count = env->vec_size(env, args[11]);
-    *forb_pos = NULL;
-    if (*forb_count > 0) {
-        *forb_pos = malloc(*forb_count * sizeof(int32_t));
-        if (*forb_pos) {
-            for (ptrdiff_t i = 0; i < *forb_count; i++) {
-                (*forb_pos)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[11], i)));
-            }
-        }
-    }
-
-    *tail_pro = malloc(prefix_len * sizeof(int32_t));
-    if (*tail_pro) {
-        for (ptrdiff_t i = 0; i < prefix_len; i++) {
-            (*tail_pro)[i] = clamp32(env->extract_integer(env, env->vec_get(env, args[12], i)));
-        }
-    }
-    *hyphen_protrude = clamp32(env->extract_integer(env, args[13]));
-    *first_line_width = clamp32(env->extract_integer(env, args[14]));
-
-    if ((*hyph_count > 0 && !*hyph_pos) ||
-        (*forb_count > 0 && !*forb_pos) ||
-        !*tail_pro ||
-        env->non_local_exit_check(env) != emacs_funcall_exit_return) {
-        free(*ideal_prefix); free(*min_prefix); free(*max_prefix);
-        free(*glue_ideals); free(*glue_shrinks); free(*glue_stretches);
-        free(*lead_spaces); free(*trail_spaces);
-        free(*hyph_pos); free(*forb_pos); free(*tail_pro);
-        *ideal_prefix = *min_prefix = *max_prefix = NULL;
-        *glue_ideals = *glue_shrinks = *glue_stretches = NULL;
-        *lead_spaces = *trail_spaces = NULL;
-        *hyph_pos = *forb_pos = *tail_pro = NULL;
-        return false;
-    }
-
-    return true;
+    free_extracted_paragraph(&para);
+    return build_break_result(env, env->intern(env, "cons"), result);
 }
 
 /*
  * ekp-c-break-batch: Process multiple paragraphs in parallel
  *
- * Args: vector of (ideal-prefix min-prefix max-prefix glue-ideals glue-shrinks
- *                  glue-stretches hyphen-positions hyphen-width line-width
- *                  lead-spaces trail-spaces forbidden-positions tail-protrudes
- *                  hyphen-protrude first-line-width)
- *
- * Each element is a vector of 15 elements (same as
+ * Args: vector of 15-element paragraph vectors (same layout as
  * ekp-c-break-with-arrays args).
  * Returns vector of (breaks . total-cost) for each paragraph.
- *
- * This is the high-performance API for processing multi-paragraph text.
  */
 static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
                                        emacs_value *args, void *data)
@@ -612,135 +518,69 @@ static emacs_value Fekp_c_break_batch(emacs_env *env, ptrdiff_t nargs,
             return signal_invalid_input(env, validation_error);
     }
 
-    /* Allocate batch inputs and temporary storage */
     ekp_batch_input_t *inputs = calloc(para_count, sizeof(ekp_batch_input_t));
-    int32_t **all_ideal = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_min = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_max = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_glue_i = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_glue_sh = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_glue_st = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_hyph = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_lead = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_trail = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_forb = calloc(para_count, sizeof(int32_t *));
-    int32_t **all_pro = calloc(para_count, sizeof(int32_t *));
-
-    if (!inputs || !all_ideal || !all_min || !all_max ||
-        !all_glue_i || !all_glue_sh || !all_glue_st || !all_hyph ||
-        !all_lead || !all_trail || !all_forb || !all_pro) {
-        free(inputs); free(all_ideal); free(all_min); free(all_max);
-        free(all_glue_i); free(all_glue_sh); free(all_glue_st); free(all_hyph);
-        free(all_lead); free(all_trail); free(all_forb); free(all_pro);
+    ekp_extracted_para_t *extracted = calloc(para_count, sizeof(ekp_extracted_para_t));
+    if (!inputs || !extracted) {
+        free(inputs);
+        free(extracted);
         return env->intern(env, "nil");
     }
 
-    /* Extract all paragraph data */
     for (ptrdiff_t p = 0; p < para_count; p++) {
         emacs_value para_vec = env->vec_get(env, args[0], p);
-
-        /* Extract 15 arguments from this paragraph's vector */
         emacs_value para_args[15];
-        for (int i = 0; i < 15; i++) {
+        for (int i = 0; i < 15; i++)
             para_args[i] = env->vec_get(env, para_vec, i);
-        }
 
-        size_t n;
-        ptrdiff_t hyph_count, forb_count;
-        int32_t hyph_width, line_width, hyphen_protrude, first_line_width;
-
-        if (!extract_paragraph_data(env, para_args,
-                                     &all_ideal[p], &all_min[p], &all_max[p],
-                                     &all_glue_i[p], &all_glue_sh[p], &all_glue_st[p],
-                                     &all_hyph[p], &n, &hyph_count,
-                                     &hyph_width, &line_width,
-                                     &all_lead[p], &all_trail[p],
-                                     &all_forb[p], &forb_count,
-                                     &all_pro[p], &hyphen_protrude,
-                                     &first_line_width)) {
-            /* Cleanup on failure */
-            for (ptrdiff_t j = 0; j < p; j++) {
-                free(all_ideal[j]); free(all_min[j]); free(all_max[j]);
-                free(all_glue_i[j]); free(all_glue_sh[j]); free(all_glue_st[j]);
-                free(all_hyph[j]); free(all_lead[j]); free(all_trail[j]);
-                free(all_forb[j]); free(all_pro[j]);
-            }
-            free(inputs); free(all_ideal); free(all_min); free(all_max);
-            free(all_glue_i); free(all_glue_sh); free(all_glue_st); free(all_hyph);
-            free(all_lead); free(all_trail); free(all_forb); free(all_pro);
+        if (!extract_paragraph_data(env, para_args, &extracted[p])) {
+            for (ptrdiff_t j = 0; j < p; j++)
+                free_extracted_paragraph(&extracted[j]);
+            free(inputs);
+            free(extracted);
             return env->intern(env, "nil");
         }
 
-        inputs[p].ideal_prefix = all_ideal[p];
-        inputs[p].min_prefix = all_min[p];
-        inputs[p].max_prefix = all_max[p];
-        inputs[p].glue_ideals = all_glue_i[p];
-        inputs[p].glue_shrinks = all_glue_sh[p];
-        inputs[p].glue_stretches = all_glue_st[p];
-        inputs[p].n = n;
-        inputs[p].hyphen_positions = all_hyph[p];
-        inputs[p].hyphen_count = hyph_count > 0 ? (size_t)hyph_count : 0;
-        inputs[p].hyphen_width = hyph_width;
-        inputs[p].line_width = line_width;
-        inputs[p].lead_spaces = all_lead[p];
-        inputs[p].trail_spaces = all_trail[p];
-        inputs[p].forbidden_positions = all_forb[p];
+        inputs[p].ideal_prefix = extracted[p].ideal_prefix;
+        inputs[p].min_prefix = extracted[p].min_prefix;
+        inputs[p].max_prefix = extracted[p].max_prefix;
+        inputs[p].glue_ideals = extracted[p].glue_ideals;
+        inputs[p].glue_shrinks = extracted[p].glue_shrinks;
+        inputs[p].glue_stretches = extracted[p].glue_stretches;
+        inputs[p].n = extracted[p].n;
+        inputs[p].hyphen_positions = extracted[p].hyph_pos;
+        inputs[p].hyphen_count = extracted[p].hyph_count > 0 ? (size_t)extracted[p].hyph_count : 0;
+        inputs[p].hyphen_width = extracted[p].hyph_width;
+        inputs[p].line_width = extracted[p].line_width;
+        inputs[p].lead_spaces = extracted[p].lead_spaces;
+        inputs[p].trail_spaces = extracted[p].trail_spaces;
+        inputs[p].forbidden_positions = extracted[p].forb_pos;
         inputs[p].forbidden_count =
-            (all_forb[p] && forb_count > 0) ? (size_t)forb_count : 0;
-        inputs[p].tail_protrudes = all_pro[p];
-        inputs[p].hyphen_protrude = hyphen_protrude;
-        inputs[p].first_line_width = first_line_width;
+            (extracted[p].forb_pos && extracted[p].forb_count > 0)
+            ? (size_t)extracted[p].forb_count : 0;
+        inputs[p].tail_protrudes = extracted[p].tail_pro;
+        inputs[p].hyphen_protrude = extracted[p].hyphen_protrude;
+        inputs[p].first_line_width = extracted[p].first_line_width;
     }
 
-    /* Process all paragraphs in parallel */
-    ekp_result_t **results = ekp_break_batch(inputs, para_count);
+    ekp_result_t **results = ekp_break_batch(inputs, (size_t)para_count);
 
-    /* Cleanup input arrays */
-    for (ptrdiff_t p = 0; p < para_count; p++) {
-        free(all_ideal[p]); free(all_min[p]); free(all_max[p]);
-        free(all_glue_i[p]); free(all_glue_sh[p]); free(all_glue_st[p]);
-        free(all_hyph[p]); free(all_lead[p]); free(all_trail[p]);
-        free(all_forb[p]); free(all_pro[p]);
-    }
-    free(inputs); free(all_ideal); free(all_min); free(all_max);
-    free(all_glue_i); free(all_glue_sh); free(all_glue_st); free(all_hyph);
-    free(all_lead); free(all_trail); free(all_forb); free(all_pro);
+    for (ptrdiff_t p = 0; p < para_count; p++)
+        free_extracted_paragraph(&extracted[p]);
+    free(inputs);
+    free(extracted);
 
     if (!results)
         return env->intern(env, "nil");
 
-    /* Build result vector */
-    emacs_value result_vec = env->funcall(env, env->intern(env, "make-vector"),
-                                           2, (emacs_value[]){
-                                               env->make_integer(env, para_count),
-                                               env->intern(env, "nil")
-                                           });
+    emacs_value result_vec = env->funcall(
+        env, env->intern(env, "make-vector"), 2,
+        (emacs_value[]){env->make_integer(env, para_count),
+                        env->intern(env, "nil")});
     emacs_value cons_sym = env->intern(env, "cons");
 
-    for (ptrdiff_t p = 0; p < para_count; p++) {
-        ekp_result_t *r = results[p];
-        emacs_value entry;
-
-        if (r) {
-            /* Build (breaks . cost) */
-            emacs_value breaks_list = env->intern(env, "nil");
-            for (size_t i = r->break_count; i > 0; i--) {
-                emacs_value brk = env->make_integer(env, r->breaks[i - 1]);
-                emacs_value args2[2] = {brk, breaks_list};
-                breaks_list = env->funcall(env, cons_sym, 2, args2);
-            }
-
-            emacs_value cost = env->make_float(env, r->total_cost);
-            emacs_value args2[2] = {breaks_list, cost};
-            entry = env->funcall(env, cons_sym, 2, args2);
-
-            ekp_result_destroy(r);
-        } else {
-            entry = env->intern(env, "nil");
-        }
-
-        env->vec_set(env, result_vec, p, entry);
-    }
+    for (ptrdiff_t p = 0; p < para_count; p++)
+        env->vec_set(env, result_vec, p,
+                     build_break_result(env, cons_sym, results[p]));
 
     free(results);
     return result_vec;

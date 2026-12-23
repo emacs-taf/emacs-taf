@@ -16,7 +16,6 @@
 (require 'etaf-runtime)
 (require 'etaf-error-boundary)
 
-(defvar etaf--current-runtime)
 (defvar etaf--observer-context)
 
 (declare-function etaf-runtime-require-mounted "etaf-runtime" (&optional runtime))
@@ -154,7 +153,7 @@ otherwise call the local callback with no arguments."
                (signal 'etaf-event-error
                        (list (format "No %S handler for Host reference %S"
                                      event-kind host-ref))))
-             (let ((etaf--current-runtime runtime)
+             (let ((etaf--current-frame (etaf--frame-set-runtime runtime))
                    (etaf--current-event
                     (list :runtime runtime :host-ref host-ref
                           :kind event-kind :payload payload)))
@@ -180,29 +179,29 @@ otherwise call the local callback with no arguments."
                                (if payload-p
                                    (funcall callback payload)
                                  (funcall callback)))))
-                     ;; UI shells can install a capture callback on an
-                     ;; ancestor Host.  This keeps activation and focus
-                     ;; policy out of every leaf component while preserving
-                     ;; the target callback's return value.
-                     (when (and (eq event-kind 'press)
-                                (not etaf--event-bubbling))
-                       (let ((etaf--event-bubbling t))
-                         (dolist (ancestor
-                                  (etaf-runtime-host-ancestor-refs
-                                   runtime host-ref))
-                           (when-let* ((capture
-                                       (etaf--event-handler
-                                        runtime ancestor 'press-capture)))
-                             (let ((etaf--current-event
-                                    (list :runtime runtime
-                                          :host-ref ancestor
-                                          :target-host-ref host-ref
-                                          :kind 'press-capture
-                                          :payload payload)))
-                               (if payload-p
-                                   (funcall capture payload)
-                                 (funcall capture)))))))
-                     result))
+                       ;; UI shells can install a capture callback on an
+                       ;; ancestor Host.  This keeps activation and focus
+                       ;; policy out of every leaf component while preserving
+                       ;; the target callback's return value.
+                       (when (and (eq event-kind 'press)
+                                  (not etaf--event-bubbling))
+                         (let ((etaf--event-bubbling t))
+                           (dolist (ancestor
+                                    (etaf-runtime-host-ancestor-refs
+                                     runtime host-ref))
+                             (when-let* ((capture
+                                          (etaf--event-handler
+                                           runtime ancestor 'press-capture)))
+                               (let ((etaf--current-event
+                                      (list :runtime runtime
+                                            :host-ref ancestor
+                                            :target-host-ref host-ref
+                                            :kind 'press-capture
+                                            :payload payload)))
+                                 (if payload-p
+                                     (funcall capture payload)
+                                   (funcall capture)))))))
+                       result))
                  (etaf-runtime-event-end runtime))))))
          (run (lambda () (etaf-call-with-batch dispatch))))
     (if (or etaf--observer-context (etaf-runtime-observer runtime))

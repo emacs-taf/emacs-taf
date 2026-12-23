@@ -49,36 +49,15 @@
     (if (not (eq theme 'unset))
         theme
       (setf (etaf--ictx-theme ctx)
-            (let ((etaf--current-context (etaf--ictx-context ctx)))
+            (let ((etaf--current-frame
+                   (etaf--frame-create :context (etaf--ictx-context ctx))))
               (etaf--theme-source))))))
 
 (defmacro etaf--with-ctx (ctx phase &rest body)
   "Evaluate BODY with CTX's Component environment bound for PHASE."
   (declare (indent 2))
-  (let ((c (make-symbol "ctx"))
-        (ph (make-symbol "phase"))
-        (inst (make-symbol "inst"))
-        (spec (make-symbol "spec")))
-    `(let* ((,c ,ctx)
-            (,ph ,phase)
-            (,inst (etaf--ictx-owner ,c))
-            (,spec (and ,inst (etaf--instance-spec ,inst)))
-            (etaf--current-ictx ,c)
-            (etaf--current-runtime (etaf--ictx-runtime ,c))
-            (etaf--current-context (etaf--ictx-context ,c))
-            (etaf--current-component-instance ,inst)
-            (etaf--current-component-props (and ,inst (etaf--instance-cells ,inst)))
-            (etaf--current-component-slots-ref
-             (and ,inst (etaf--instance-slots-ref ,inst)))
-            (etaf--current-component-state (and ,inst (etaf--instance-state ,inst)))
-            (etaf--current-component-setup-defined-p
-             (and ,spec (etaf--component-spec-setup ,spec) t))
-            (etaf--current-component-setup-complete-p
-             (and ,inst (etaf--instance-setup-p ,inst)))
-            (etaf--render-parent-style-owners (and ,inst (etaf--instance-pctx ,inst)))
-            (etaf--component-phase (and ,inst (if (eq ,ph 'lifecycle) 'setup 'render)))
-            (etaf--render-phase-p (not (eq ,ph 'lifecycle))))
-       ,@body)))
+  `(let ((etaf--current-frame (etaf--ctx-frame ,ctx ,phase)))
+     ,@body))
 
 (defun etaf--ctx-call (ctx function &optional phase)
   "Call FUNCTION with CTX's Component environment and return its value.
@@ -96,7 +75,8 @@ A watcher, effect or computed getter created during Component setup or a
 Runtime operation keeps that operation's Context, Runtime and lifecycle
 phase on every later reactive run.  The wrapper forwards any arguments,
 because watcher callbacks receive the new and old values."
-  (let ((ctx etaf--current-ictx))
+  (let ((ctx (and etaf--current-frame
+                  (etaf--frame-ictx etaf--current-frame))))
     (if (null ctx)
         function
       (lambda (&rest arguments)
@@ -576,7 +556,7 @@ HOST and REF are non-nil for a mounted Host, which receives a keymap."
          ((eq key :focus-group)
           (when value (push key result) (push value result)))
          ((eq key :focus-scope)
-          (when (eq value 'modal) (push key result) (push value result)))
+          (when value (push key result) (push value result)))
          ((etaf--aria-property-p key)
           (push (cons (etaf--attribute-name key) value) attributes))
          ((or (etaf--semantic-property-p key) (eq key :styles)) nil)

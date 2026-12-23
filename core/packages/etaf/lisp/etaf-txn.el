@@ -80,7 +80,7 @@
 
 (etaf--defstruct (etaf--ictx (:constructor etaf--ictx-make) (:copier nil))
   "Evaluation context of one Component instance: owner, Context and theme."
-  runtime owner root-p inner context (theme 'unset))
+  runtime owner root-p inner context (theme 'unset) render-frame lifecycle-frame)
 
 (etaf--defstruct (etaf--seg (:constructor etaf--seg-make) (:copier nil))
   "One retained View segment.
@@ -120,13 +120,55 @@ structural wrappers managed idempotently across all active owners."
 
 ;;;; Dynamic state
 
-(defvar etaf--current-runtime nil
-  "Runtime owning the current setup, lifecycle, or event operation.")
+(defun etaf--ctx-frame (ctx phase)
+  "Return the cached `etaf--frame' for CTX and PHASE (`render' or `lifecycle')."
+  (let* ((lifecycle-p (eq phase 'lifecycle))
+         (cached (if lifecycle-p
+                     (etaf--ictx-lifecycle-frame ctx)
+                   (etaf--ictx-render-frame ctx)))
+         (inst (etaf--ictx-owner ctx)))
+    (if (and cached
+             (or (null inst)
+                 (eq (etaf--frame-setup-complete-p cached)
+                     (etaf--instance-setup-p inst))))
+        cached
+      (let* ((spec (and inst (etaf--instance-spec inst)))
+             (frame
+              (etaf--frame-create
+               :ictx ctx
+               :runtime (etaf--ictx-runtime ctx)
+               :context (etaf--ictx-context ctx)
+               :instance inst
+               :props (and inst (etaf--instance-cells inst))
+               :slots-ref (and inst (etaf--instance-slots-ref inst))
+               :state (and inst (etaf--instance-state inst))
+               :setup-defined-p (and spec (etaf--component-spec-setup spec) t)
+               :setup-complete-p (and inst (etaf--instance-setup-p inst))
+               :parent-style-owners (and inst (etaf--instance-pctx inst))
+               :component-phase (and inst (if lifecycle-p 'setup 'render))
+               :render-phase-p (not lifecycle-p))))
+        (if lifecycle-p
+            (setf (etaf--ictx-lifecycle-frame ctx) frame)
+          (setf (etaf--ictx-render-frame ctx) frame))
+        frame))))
 
-(defvar etaf--current-ictx nil
-  "Evaluation context of the Component operation currently running.
-`etaf--ctx-call' and Component setup bind it so effects created there can
-capture the environment they must run in later.")
+(defun etaf--frame-set-runtime (runtime)
+  "Return an `etaf--frame' with RUNTIME bound and render phase disabled."
+  (let ((cur etaf--current-frame))
+    (if (and cur
+             (eq (etaf--frame-runtime cur) runtime)
+             (not (etaf--frame-render-phase-p cur)))
+        cur
+      (let ((copy (if cur (etaf--frame-copy cur) (etaf--frame-create))))
+        (setf (etaf--frame-runtime copy) runtime
+              (etaf--frame-render-phase-p copy) nil)
+        copy))))
+
+(defmacro etaf--with-runtime-frame (runtime &rest body)
+  "Evaluate BODY with RUNTIME active in `etaf--current-frame' outside render."
+  (declare (indent 1))
+  `(let ((etaf--current-frame (etaf--frame-set-runtime ,runtime)))
+     ,@body))
 
 (defvar etaf--dirty-runtimes nil
   "Runtimes with work for the next drain commit.")
@@ -249,14 +291,13 @@ refits and application commits.")
     (dolist (fn (copy-sequence (symbol-value hook)))
       (when (functionp fn)
         (condition-case nil
-            (let ((etaf--current-runtime runtime)
-                  (etaf--render-phase-p nil))
+            (etaf--with-runtime-frame runtime
               (apply fn runtime args))
           (error nil))))))
 
 (defun etaf-current-runtime ()
   "Return the dynamically active Runtime, or nil outside a Runtime."
-  etaf--current-runtime)
+  (and etaf--current-frame (etaf--frame-runtime etaf--current-frame)))
 
 (defun etaf-runtime-revision (runtime)
   "Return RUNTIME's committed revision number."
@@ -389,6 +430,52 @@ STAMP names the slot holding an object's creating transaction, or nil."
           (etaf--txn-undo etaf--txn)))
   (ebox-node-move node index))
 
+(defun etaf--lis-mark (targets parent start-idx end-idx)
+  "Compute O(M log M) strict LIS over TARGETS in PARENT's [START-IDX, END-IDX).
+Return `(IN-LIS . LIS-LEN)' where IN-LIS is a boolean vector of length M."
+  (let* ((m (length targets))
+         (tails (make-vector m 0))
+         (tail-ti (make-vector m 0))
+         (pred (make-vector m -1))
+         (in-lis (make-vector m nil))
+         (lis-len 0))
+    (dotimes (i m)
+      (let ((node (aref targets i)))
+        (when (eq (ebox-node-parent node) parent)
+          (let ((pos (ebox-node-index node)))
+            (when (and (>= pos start-idx) (< pos end-idx))
+              (let ((lo 0) (hi lis-len))
+                (while (< lo hi)
+                  (let ((mid (ash (+ lo hi) -1)))
+                    (if (< (aref tails mid) pos)
+                        (setq lo (1+ mid))
+                      (setq hi mid))))
+                (aset tails lo pos)
+                (aset tail-ti lo i)
+                (when (> lo 0)
+                  (aset pred i (aref tail-ti (1- lo))))
+                (when (= lo lis-len)
+                  (setq lis-len (1+ lis-len)))))))))
+    (when (> lis-len 0)
+      (let ((cur (aref tail-ti (1- lis-len))))
+        (while (>= cur 0)
+          (aset in-lis cur t)
+          (setq cur (aref pred cur)))))
+    (cons in-lis lis-len)))
+
+(defun etaf--place-node-before (parent node target-idx)
+  "Place NODE into PARENT immediately before TARGET-IDX; return non-nil if moved."
+  (let ((at (ebox-node-parent node)))
+    (if (eq at parent)
+        (let* ((cur (ebox-node-index node))
+               (dest (if (< cur target-idx) (1- target-idx) target-idx)))
+          (unless (= cur dest)
+            (etaf--node-move node dest)
+            t))
+      (when at (etaf--node-remove node))
+      (etaf--node-insert parent node target-idx)
+      t)))
+
 (defun etaf--txn-fresh-p (effect)
   "Return non-nil when EFFECT was created by the current transaction."
   (and etaf--txn (eq (etaf-effect-data effect) etaf--txn)))
@@ -420,52 +507,53 @@ STAMP names the slot holding an object's creating transaction, or nil."
 
 (defun etaf--txn-rollback (txn)
   "Restore everything TXN changed and release what it created."
-  (let ((etaf--txn nil) (etaf--render-phase-p nil))
-    (dolist (entry (etaf--txn-undo txn))
-      (cond
-       ((functionp entry) (funcall entry))
-       ((symbolp (car entry))
-        (pcase (car entry)
-          ('node-text (ebox-node-set-text (nth 1 entry) (nth 2 entry)))
-          ('node-props (ebox-node-set-props (nth 1 entry) (nth 2 entry)))
-          ('node-remove (ebox-node-remove (nth 1 entry)))
-          ('node-insert (ebox-node-insert (nth 1 entry) (nth 2 entry) (nth 3 entry)))
-          ('node-move (ebox-node-move (nth 1 entry) (nth 2 entry)))
-          ('remhash (remhash (nth 1 entry) (nth 2 entry)))
-          ('puthash (puthash (nth 1 entry) (nth 2 entry) (nth 3 entry)))))
-       (t (aset (car entry) (cadr entry) (cddr entry)))))
-    (dolist (effect (etaf--txn-created txn))
-      (etaf-reactive-effect-stop effect t))
-    (dolist (state (etaf--txn-installs txn))
-      (when-let* ((cleanup (cddr state)))
-        (ignore-errors (etaf-untracked (funcall cleanup)))))
-    (dolist (inst (etaf--txn-instances txn))
-      (when-let* ((scope (etaf--instance-scope inst)))
-        (etaf-scope-stop scope)))
-    (dolist (effect (etaf--txn-stopped txn))
-      (unless (etaf-effect-active effect)
-        (setf (etaf-effect-active effect) t)
-        (etaf--park effect)))
-    ;; Post effects observed committed output; only earlier phases re-run.
-    (dolist (effect (car (etaf--txn-ran txn)))
-      (when (< (etaf-effect-phase effect) 2)
-        (etaf--park effect)))
-    (let (cells)
-      (dolist (entry (etaf--txn-cells txn))
-        (etaf--ref-install (car entry) (cdr entry))
-        (push (car entry) cells))
-      (dolist (cell cells) (etaf--notify cell 2)))
-    ;; Work queued by the restored cells waits with the parked effects.
-    (dotimes (phase 2)
-      (dolist (effect (aref etaf--queues phase))
-        (etaf--park effect))
-      (aset etaf--queues phase nil))
-    (dolist (runtime etaf--dirty-runtimes)
-      (setf (etaf-runtime-dirty runtime) nil))
-    (let ((dirty (etaf--txn-dirty txn)))
-      (setq etaf--dirty-runtimes (car dirty))
-      (cl-loop for runtime in (car dirty) for flag in (cdr dirty)
-               do (setf (etaf-runtime-dirty runtime) flag)))))
+  (let ((etaf--txn nil))
+    (etaf--with-render-phase nil
+      (dolist (entry (etaf--txn-undo txn))
+        (cond
+         ((functionp entry) (funcall entry))
+         ((symbolp (car entry))
+          (pcase (car entry)
+            ('node-text (ebox-node-set-text (nth 1 entry) (nth 2 entry)))
+            ('node-props (ebox-node-set-props (nth 1 entry) (nth 2 entry)))
+            ('node-remove (ebox-node-remove (nth 1 entry)))
+            ('node-insert (ebox-node-insert (nth 1 entry) (nth 2 entry) (nth 3 entry)))
+            ('node-move (ebox-node-move (nth 1 entry) (nth 2 entry)))
+            ('remhash (remhash (nth 1 entry) (nth 2 entry)))
+            ('puthash (puthash (nth 1 entry) (nth 2 entry) (nth 3 entry)))))
+         (t (aset (car entry) (cadr entry) (cddr entry)))))
+      (dolist (effect (etaf--txn-created txn))
+        (etaf-reactive-effect-stop effect t))
+      (dolist (state (etaf--txn-installs txn))
+        (when-let* ((cleanup (cddr state)))
+          (ignore-errors (etaf-untracked (funcall cleanup)))))
+      (dolist (inst (etaf--txn-instances txn))
+        (when-let* ((scope (etaf--instance-scope inst)))
+          (etaf-scope-stop scope)))
+      (dolist (effect (etaf--txn-stopped txn))
+        (unless (etaf-effect-active effect)
+          (setf (etaf-effect-active effect) t)
+          (etaf--park effect)))
+      ;; Post effects observed committed output; only earlier phases re-run.
+      (dolist (effect (car (etaf--txn-ran txn)))
+        (when (< (etaf-effect-phase effect) 2)
+          (etaf--park effect)))
+      (let (cells)
+        (dolist (entry (etaf--txn-cells txn))
+          (etaf--ref-install (car entry) (cdr entry))
+          (push (car entry) cells))
+        (dolist (cell cells) (etaf--notify cell 2)))
+      ;; Work queued by the restored cells waits with the parked effects.
+      (dotimes (phase 2)
+        (dolist (effect (aref etaf--queues phase))
+          (etaf--park effect))
+        (aset etaf--queues phase nil))
+      (dolist (runtime etaf--dirty-runtimes)
+        (setf (etaf-runtime-dirty runtime) nil))
+      (let ((dirty (etaf--txn-dirty txn)))
+        (setq etaf--dirty-runtimes (car dirty))
+        (cl-loop for runtime in (car dirty) for flag in (cdr dirty)
+                 do (setf (etaf-runtime-dirty runtime) flag))))))
 
 (defun etaf--requeue-parked ()
   "Queue the parked effects to run again."
@@ -476,6 +564,87 @@ STAMP names the slot holding an object's creating transaction, or nil."
         (let ((old (etaf-effect-state effect)))
           (setf (etaf-effect-state effect) 2)
           (when (= old 0) (etaf--enqueue effect)))))))
+
+;;;; Component setup accessors
+
+(defun etaf--require-setup (operation)
+  "Signal unless a mounted Component's setup is running for OPERATION."
+  (let ((frame etaf--current-frame))
+    (unless (and frame
+                 (eq (etaf--frame-component-phase frame) 'setup)
+                 (etaf--instance-p (etaf--frame-instance frame))
+                 (etaf--frame-runtime frame))
+      (etaf--component-definition-error "%s requires Component setup" operation))
+    (etaf--frame-instance frame)))
+
+;;;###autoload
+(defun etaf-prop (name)
+  "Return the current Component's read-only reactive input NAME.
+Call during setup, then read the result with `etaf-value' inside computed
+getters, watchers or View expressions.  NAME is a declared prop symbol or
+keyword; defaults are included.  A plain prop variable is a snapshot taken
+when setup ran, while this source follows later inputs."
+  (let* ((inst (etaf--require-setup "etaf-prop"))
+         (key (and (symbolp name) (etaf--component-prop-key name)))
+         (names (etaf--component-spec-props (etaf--instance-spec inst)))
+         (index (cl-position key (mapcar #'etaf--component-prop-key names))))
+    (unless index
+      (etaf--component-definition-error
+       "Component %S has no declared prop %S"
+       (etaf--component-spec-name (etaf--instance-spec inst)) name))
+    (or (cdr (assq key (etaf--instance-prop-sources inst)))
+        (let* ((cell (aref (etaf--instance-cells inst) (1+ index)))
+               (source (etaf-computed (lambda () (etaf-value cell))
+                                      :name name)))
+          (push (cons key source) (etaf--instance-prop-sources inst))
+          source))))
+
+;;;###autoload
+(defun etaf-local-ref (name)
+  "Return an instance-local Host reference named NAME during Component setup.
+NAME is a non-nil symbol or string.  Equal names in one instance return the
+same opaque reference; different instances never share it.  Pass it to a
+Host's `:ref' and to Host query, focus or event APIs."
+  (let ((inst (etaf--require-setup "etaf-local-ref")))
+    (unless (and name (or (symbolp name) (stringp name)))
+      (etaf--component-definition-error
+       "Local reference name must be a non-nil symbol or string: %S" name))
+    (or (cdr (assoc name (etaf--instance-local-refs inst)))
+        (let ((ref (make-symbol (format "etaf-local-%s" name))))
+          (push (cons (if (stringp name) (copy-sequence name) name) ref)
+                (etaf--instance-local-refs inst))
+          ref))))
+
+(defun etaf--push-hook (callback slot operation)
+  "Add CALLBACK to the setup instance's lifecycle SLOT for OPERATION."
+  (unless (functionp callback)
+    (signal 'wrong-type-argument (list 'functionp callback)))
+  (let ((frame etaf--current-frame))
+    (unless (and frame
+                 (eq (etaf--frame-component-phase frame) 'setup)
+                 (etaf--instance-p (etaf--frame-instance frame)))
+      (error "%s requires Component setup" operation))
+    (let ((inst (etaf--frame-instance frame)))
+      (pcase slot
+        ('mounted (push callback (etaf--instance-mounted-hooks inst)))
+        ('updated (push callback (etaf--instance-updated-hooks inst)))
+        ('unmounted (push callback (etaf--instance-unmounted-hooks inst))))))
+  callback)
+
+;;;###autoload
+(defun etaf-on-mounted (callback)
+  "Run CALLBACK after the current Component first appears on screen."
+  (etaf--push-hook callback 'mounted "etaf-on-mounted"))
+
+;;;###autoload
+(defun etaf-on-updated (callback)
+  "Run CALLBACK after a commit in which the current Component re-rendered."
+  (etaf--push-hook callback 'updated "etaf-on-updated"))
+
+;;;###autoload
+(defun etaf-on-unmounted (callback)
+  "Run CALLBACK after the current Component leaves the screen."
+  (etaf--push-hook callback 'unmounted "etaf-on-unmounted"))
 
 (provide 'etaf-txn)
 ;;; etaf-txn.el ends here

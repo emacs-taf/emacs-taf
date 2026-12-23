@@ -6,7 +6,7 @@ This part explains how the documented packages are implemented and how to extend
 
 <!-- index: entry file; module; load path; internal feature -->
 
-Every package has one entry file in its repository root, named after the package: `ecss.el`, `ekp.el`, `ebox.el`, `etaf.el`, `etaf-anim.el`, `etaf-data.el`, `etaf-db.el`, `etaf-ui.el`, `etaf-shell.el`, `etaf-media.el`, `etaf-doc.el`, `etaf-gpu.el` and `etaf-posframe.el`. The entry adds the package's `lisp/` directory to `load-path`, loads the implementation modules in a fixed order, and owns the authoritative Commentary. A program adds the repository root to `load-path` and requires the entry; it never requires a file under `lisp/`. [Ecosystem and Layers](ecosystem-and-layers.md#public-interfaces) states the rule and its consequence: a feature and a symbol that the entry Commentary does not list are internal, even without a double hyphen.
+Every package has one entry file in its repository root, named after the package: `ecss.el`, `etaf-text-metrics.el`, `ekp.el`, `ebox.el`, `etaf.el`, `etaf-anim.el`, `etaf-data.el`, `etaf-db.el`, `etaf-ui.el`, `etaf-shell.el`, `etaf-media.el`, `etaf-doc.el`, `etaf-gpu.el` and `etaf-posframe.el`. The entry adds the package's `lisp/` directory to `load-path`, loads the implementation modules in a fixed order, and owns the authoritative Commentary. A program adds the repository root to `load-path` and requires the entry; it never requires a file under `lisp/`. [Ecosystem and Layers](ecosystem-and-layers.md#public-interfaces) states the rule and its consequence: a feature and a symbol that the entry Commentary does not list are internal, even without a double hyphen.
 
 The modules below `lisp/` are private implementation files. This chapter describes what they are responsible for, not what they contain: their symbols, data structures and internal functions are outside the manual, and the tables give no way to call them. A module name can change in any release, so nothing outside the package should depend on the division.
 
@@ -14,36 +14,68 @@ The tables read as follows. *Module* is the file path in the repository. *Respon
 
 ## The ECSS modules
 
-<!-- index: ecss-selector.el; ecss-cascade.el; ecss-file.el -->
+<!-- index: ecss-selector-parse.el; ecss-selector.el; ecss-schema.el; ecss-stylesheet.el; ecss-computed.el; ecss-cascade.el; ecss-file.el -->
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
-| `lisp/ecss-selector.el` | Selector parsing, matching and specificity | — |
-| `lisp/ecss-cascade.el` | Style schemas, cascade and computed values | `lisp/ecss-selector.el` |
-| `lisp/ecss-file.el` | Reading `.ecss` rule files into the structures the cascade consumes | `lisp/ecss-cascade.el` |
+| `lisp/ecss-selector-parse.el` | CSS selector parser and validator | — |
+| `lisp/ecss-selector.el` | Generic selector matcher, specificity, built-in subjects and host adapters | `lisp/ecss-selector-parse.el` |
+| `lisp/ecss-schema.el` | Immutable property schema packages, composed schema sets and declaration expansion/merging | `lisp/ecss-selector-parse.el` |
+| `lisp/ecss-stylesheet.el` | Mutable stylesheets, origin layers, mounted scopes and rule indexing | `lisp/ecss-selector.el`, `lisp/ecss-schema.el` |
+| `lisp/ecss-computed.el` | Computed style storage, cascade winner ranking, provenance and public queries | `lisp/ecss-selector.el`, `lisp/ecss-schema.el` |
+| `lisp/ecss-cascade.el` | Pure CSS cascade computation, custom properties, `var()` and value resolution | `lisp/ecss-selector.el`, `lisp/ecss-schema.el`, `lisp/ecss-stylesheet.el`, `lisp/ecss-computed.el` |
+| `lisp/ecss-file.el` | Reading and validating inert `.ecss` rule files | `lisp/ecss-cascade.el` |
 
-The selector module is the bottom of the package: it knows nothing about styles or rules. The cascade module uses it to match rules and owns the schema, the origins and the computation of values. The file module is a reader on top: it turns source text into rules and hands them to the cascade. This is the smallest module set of all packages and the one every other package builds on.
+The selector parser is the bottom of the package and knows nothing about styles or rules. Selector matching and property schemas sit directly above it; stylesheets and computed-style storage sit above both; the cascade ties them together to compute styles; and the file reader turns static rule text into validated rules on top.
+
+## The `etaf-text-metrics` modules
+
+<!-- index: etaf-text-metrics-measure.el; etaf-text-metrics-unicode.el; etaf-text-metrics-watch.el -->
+
+| Module | Responsibility | Depends on |
+| --- | --- | --- |
+| `lisp/etaf-text-metrics-measure.el` | Buffer-context pixel width/size measurement, canonical display locals and usable window width | — |
+| `lisp/etaf-text-metrics-unicode.el` | CJK ranges, fullwidth punctuation, kinsoku rules, grapheme clustering and zero-width attaching predicates | — |
+| `lisp/etaf-text-metrics-watch.el` | Keyed debounced display-change watcher registry for window size, text scale, theme and font changes | — |
+
+The three modules of `etaf-text-metrics` are independent of one another and carry no external package dependencies, providing the shared text-measurement and display-watching foundation below `ekp` and `ebox`.
 
 ## The Ebox modules
 
-<!-- index: ebox-size.el; ebox-measure.el; ebox-style.el; ebox-node.el; ebox-image.el; ebox-layout.el; ebox-flex.el; ebox-buffer.el; ebox-interaction.el; ebox-viewport.el; ebox-file.el -->
+<!-- index: ebox-size.el; ebox-style-schema.el; ebox-style.el; ebox-measure.el; ebox-emoji.el; ebox-kitty.el; ebox-image.el; ebox-node.el; ebox-node-style.el; ebox-inline.el; ebox-damage.el; ebox-layout.el; ebox-relayout.el; ebox-flex.el; ebox-grid.el; ebox-paint-backdrop.el; ebox-paint.el; ebox-writer.el; ebox-buffer.el; ebox-query.el; ebox-viewport.el; ebox-scroll.el; ebox-focus.el; ebox-drag.el; ebox-pointer.el; ebox-input.el; ebox-mode.el; ebox-file.el -->
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
-| `lisp/ebox-size.el` | Validation and resolution of `(unit number)` lengths and size functions | — |
-| `lisp/ebox-measure.el` | Pixel measurement, text-unit segmentation, display spaces and display twins | — |
-| `lisp/ebox-style.el` | Style schema, aliases, validators, shorthand expansion and ECSS scopes | `lisp/ebox-size.el`, ECSS |
-| `lisp/ebox-node.el` | Retained node records, author properties, the selector adapter and computed styles | `lisp/ebox-measure.el`, `lisp/ebox-size.el`, `lisp/ebox-style.el`, ECSS |
-| `lisp/ebox-image.el` | Image preparation, the converter protocol and the raster cache | `lisp/ebox-measure.el`, `lisp/ebox-kitty.el` |
+| `lisp/ebox-size.el` | Pure validation and resolution of `(unit number)` lengths and size functions | — |
+| `lisp/ebox-style-schema.el` | Style property definitions, aliases, shorthand expanders and normalizer tables | `lisp/ebox-size.el` |
+| `lisp/ebox-style.el` | Value validators, ECSS schema registration, shared scopes and style compilation | `lisp/ebox-size.el`, `lisp/ebox-style-schema.el`, ECSS |
+| `lisp/ebox-measure.el` | Pass context, pixel measurement backed by `etaf-text-metrics`, glyph width caches, display spaces/twins and row struts | `etaf-text-metrics` |
+| `lisp/ebox-emoji.el` | Tall fallback glyph scaling, fallback family pinning and non-blocking macOS emoji helper compilation | `etaf-text-metrics`, `lisp/ebox-measure.el` |
 | `lisp/ebox-kitty.el` | Kitty terminal graphics protocol probing, Unicode placeholder grids and live TTY frame streaming | — |
-| `lisp/ebox-layout.el` | Text, box, row, column and positioned layout, line composition and edit planning | `lisp/ebox-node.el`, `lisp/ebox-image.el` |
-| `lisp/ebox-flex.el` | The flex and grid algorithms | `lisp/ebox-node.el`, `lisp/ebox-size.el`, `lisp/ebox-layout.el` |
-| `lisp/ebox-buffer.el` | Mounts, the dirty queue, flush orchestration, buffer writes and geometry queries | `lisp/ebox-node.el`, `lisp/ebox-layout.el`, `lisp/ebox-flex.el` |
-| `lisp/ebox-interaction.el` | Keymaps, focus, activation, drag, input sessions and scrolling | `lisp/ebox-node.el`, `lisp/ebox-layout.el`, `lisp/ebox-buffer.el` |
-| `lisp/ebox-viewport.el` | The window-size bridge and settled refit scheduling | `lisp/ebox-buffer.el` |
-| `lisp/ebox-file.el` | `.ebox` source reading, companion loading and preview | `lisp/ebox-node.el` |
+| `lisp/ebox-image.el` | Image preparation, converter protocol, immutable raster cache and brightness compositing | `lisp/ebox-measure.el`, `lisp/ebox-kitty.el` |
+| `lisp/ebox-node.el` | Retained node records, chunked child sequences, O(1) ECSS structural/sibling adapter, dirty invalidation, batching and tree mutations | `lisp/ebox-size.el`, `lisp/ebox-style-schema.el`, `lisp/ebox-style.el`, `lisp/ebox-measure.el`, ECSS |
+| `lisp/ebox-node-style.el` | Hash-consed computed-style cascade, face interning, author builder (`ebox-build`) and style inspection | `lisp/ebox-node.el`, ECSS |
+| `lisp/ebox-inline.el` | Inline piece construction, kinsoku line breaking via `etaf-text-metrics` and pixel-exact text slicing | `etaf-text-metrics`, `lisp/ebox-measure.el`, `lisp/ebox-emoji.el`, `lisp/ebox-node.el`, `lisp/ebox-node-style.el` |
+| `lisp/ebox-damage.el` | Overlay host registration, anchoring/placement, line cache invalidation and root-line edit planning | `lisp/ebox-node.el`, `lisp/ebox-node-style.el`, `lisp/ebox-inline.el` |
+| `lisp/ebox-layout.el` | Intrinsic sizing, layout caching, block/flow/column/row/image layout and container dispatch hooks | `lisp/ebox-image.el`, `lisp/ebox-node.el`, `lisp/ebox-node-style.el`, `lisp/ebox-inline.el`, `lisp/ebox-damage.el` |
+| `lisp/ebox-relayout.el` | Partial relayout, incremental stacked insert/remove operations and stationary overlay damage preservation | `lisp/ebox-layout.el` |
+| `lisp/ebox-flex.el` | Flex container layout and shared flow-child ordering, distribution and alignment helpers | `lisp/ebox-size.el`, `lisp/ebox-layout.el` |
+| `lisp/ebox-grid.el` | CSS Grid track expansion, auto-placement, track sizing and grid container layout | `lisp/ebox-flex.el` |
+| `lisp/ebox-paint-backdrop.el` | Part splicing, terminal/graphical border rules, rounded/sub-line SVG shapes and `:backdrop-filter` dimming | `lisp/ebox-image.el`, `lisp/ebox-node.el`, `lisp/ebox-node-style.el`, `lisp/ebox-inline.el` |
+| `lisp/ebox-paint.el` | Line composition, image background compositing, z-ordered overlay splicing and leading row struts | `lisp/ebox-layout.el`, `lisp/ebox-paint-backdrop.el` |
+| `lisp/ebox-writer.el` | Mount records, sparse line anchors, position tracking and part-level incremental buffer diff writing | `lisp/ebox-paint.el` |
+| `lisp/ebox-buffer.el` | Mount lifecycle, display-local ownership, canvas/fringe background sync, flush orchestration, viewport sizing and refit | `etaf-text-metrics`, `lisp/ebox-relayout.el`, `lisp/ebox-grid.el`, `lisp/ebox-writer.el` |
+| `lisp/ebox-query.el` | Geometry, box metrics, row spans, bounds, paint snapshots, overlay occlusion cache, hit testing and ECSS selector queries | `lisp/ebox-buffer.el`, ECSS |
+| `lisp/ebox-viewport.el` | `etaf-text-metrics-watch-display` bridge for window-size, text-scale, theme and font refits tied to live mounts | `etaf-text-metrics`, `lisp/ebox-buffer.el` |
+| `lisp/ebox-scroll.el` | Derived interaction selector states, node liveness, container scrolling, wheel dispatch and two-finger swipes | `lisp/ebox-query.el` |
+| `lisp/ebox-focus.el` | Focus groups, native `:focus-scope` (`local` and `modal`), tab order, directional focus and `ebox-call-with-input` | `lisp/ebox-scroll.el` |
+| `lisp/ebox-drag.el` | Primary-button press/drag tracking, edge-band intent reporting and TTY mouse decoding | `lisp/ebox-focus.el` |
+| `lisp/ebox-pointer.el` | Interactive text-property decoration, keymap/help builders, `:hover-content`, hover guards, activation and pixel-pointer queries | `lisp/ebox-paint-backdrop.el`, `lisp/ebox-drag.el` |
+| `lisp/ebox-input.el` | Native shadow-buffer text input sessions, preedit special events, caret/region sync and cleanup on unmount | `lisp/ebox-drag.el` |
+| `lisp/ebox-mode.el` | Mounted buffer mode, pointer-only vs full keymap installation for `:keyboard-owner`, wide-graphic cursor suppression and raw key passthrough | `lisp/ebox-pointer.el`, `lisp/ebox-input.el` |
+| `lisp/ebox-file.el` | `.ebox` source reading, companion loading, preview mode and `ebox-byte-compile` | `lisp/ebox-node.el`, `lisp/ebox-buffer.el` |
 
-The two pure modules at the top of the table — sizes and measurement — do not know about nodes, mounts or buffers. Nodes depend on them and on styles; layout depends on nodes and images; the mount layer depends on nodes and layout. Interaction is layered above mounted buffers, and the viewport bridge above the mount layer only requests a refit. One deliberate soft cycle deserves a note: the layout module calls the flex and grid algorithms through forward declarations and the entry loads the layout module before the flex module, so the large layout core does not have to load the flex and grid details it dispatches to.
+Ebox modules form a strict acyclic dependency DAG from pure primitives (`lisp/ebox-size.el`, `lisp/ebox-style-schema.el`, `lisp/ebox-measure.el`) through retained nodes, inline formatting, layout and painting (`lisp/ebox-node.el`, `lisp/ebox-inline.el`, `lisp/ebox-layout.el`, `lisp/ebox-flex.el`, `lisp/ebox-grid.el`, `lisp/ebox-paint.el`), mounted buffer writing and queries (`lisp/ebox-writer.el`, `lisp/ebox-buffer.el`, `lisp/ebox-query.el`, `lisp/ebox-viewport.el`), up to interaction, buffer mode and file tooling (`lisp/ebox-scroll.el`, `lisp/ebox-focus.el`, `lisp/ebox-drag.el`, `lisp/ebox-pointer.el`, `lisp/ebox-input.el`, `lisp/ebox-mode.el`, `lisp/ebox-file.el`). Upper layers register callbacks into lower-layer hook slots rather than creating mutual requires.
 
 ## The ETAF modules
 
@@ -127,16 +159,22 @@ Native video and audio playback, media probing, floating Picture-in-Picture, two
 
 ## The EKP modules
 
-<!-- index: ekp-layout.el; ekp-buffer.el; ekp-hyphen.el; ekp-utils.el -->
+<!-- index: ekp-params.el; ekp-hyphen.el; ekp-utils.el; ekp-policy.el; ekp-para.el; ekp-dp.el; ekp-layout.el; ekp-project.el; ekp-live.el; ekp-buffer.el -->
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
-| `lisp/ekp-utils.el` | Font handling, measurement helpers and the native module build and load | — |
+| `lisp/ekp-params.el` | Parameters, caches and shared display-metric helpers | `etaf-text-metrics` |
 | `lisp/ekp-hyphen.el` | Liang hyphenation patterns and dictionaries | — |
-| `lisp/ekp-layout.el` | The box, glue and penalty model, the break search, layout and rendering | `lisp/ekp-utils.el`, `lisp/ekp-hyphen.el` |
-| `lisp/ekp-buffer.el` | Interactive region and buffer justification and the auto mode | `lisp/ekp-layout.el` |
+| `lisp/ekp-utils.el` | Font handling, measurement helpers and native module build and load | `etaf-text-metrics`, `lisp/ekp-hyphen.el`, `lisp/ekp-params.el` |
+| `lisp/ekp-policy.el` | Break policies, token classifiers and kinsoku rules | `etaf-text-metrics`, `lisp/ekp-params.el` |
+| `lisp/ekp-para.el` | Paragraph preprocessing, tokenization, caching and prefix-sum line metrics | `etaf-text-metrics`, `lisp/ekp-hyphen.el`, `lisp/ekp-params.el`, `lisp/ekp-utils.el`, `lisp/ekp-policy.el` |
+| `lisp/ekp-dp.el` | Knuth–Plass dynamic programming and C dynamic module bridge | `lisp/ekp-params.el`, `lisp/ekp-utils.el`, `lisp/ekp-para.el` |
+| `lisp/ekp-layout.el` | Semantic layout plans and string justification | `lisp/ekp-params.el`, `lisp/ekp-policy.el`, `lisp/ekp-para.el`, `lisp/ekp-dp.el` |
+| `lisp/ekp-project.el` | Buffer policy, window geometry and text-property projection | `etaf-text-metrics`, `lisp/ekp-params.el`, `lisp/ekp-policy.el`, `lisp/ekp-para.el`, `lisp/ekp-layout.el` |
+| `lisp/ekp-live.el` | Incremental live-edit transactions and projection | `lisp/ekp-params.el`, `lisp/ekp-utils.el`, `lisp/ekp-policy.el`, `lisp/ekp-dp.el`, `lisp/ekp-layout.el`, `lisp/ekp-project.el` |
+| `lisp/ekp-buffer.el` | Non-mutating interactive region/buffer commands and automatic justification mode | `etaf-text-metrics`, `lisp/ekp-params.el`, `lisp/ekp-para.el`, `lisp/ekp-layout.el`, `lisp/ekp-project.el`, `lisp/ekp-live.el` |
 
-EKP is independent of the other packages: its two bottom modules are pure and its layout module is the only user of them. The buffer module is the interactive handle: region and buffer commands, the minor mode, protected regions and diagnostics all live there. [Implementation](ekp-implementation.md) describes the pipeline these modules implement.
+EKP depends only on `etaf-text-metrics` and is independent of ECSS, Ebox and ETAF: its lower modules own parameters, hyphenation, fonts, break policies, paragraph preprocessing and the Knuth–Plass dynamic program; `lisp/ekp-layout.el` produces semantic plans and justified strings; and `lisp/ekp-project.el`, `lisp/ekp-live.el` and `lisp/ekp-buffer.el` layer non-mutating buffer projection, live-edit islands and interactive commands above it. [Implementation](ekp-implementation.md) describes the pipeline these modules implement.
 
 ## The catalog and storage packages
 

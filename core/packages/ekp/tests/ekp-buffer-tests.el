@@ -758,5 +758,26 @@ keeps the buffer justified, and leaves it unmodified."
       (ekp-unjustify-buffer)
       (should (equal-including-properties (buffer-string) text)))))
 
+(ert-deftest ekp-buffer-test-auto-justify-display-watcher-lifecycle ()
+  "Auto-justify registers display watcher, reflows on scale/theme, and cleans up."
+  (let ((ekp-buffer-measure 30)
+        (ekp-auto-justify-resize-delay 0.02)
+        (text "第一段自动重排验证内容足够长可以断行\n\n第二段 auto mode display watcher"))
+    (ekp-buffer-test--with-text text
+      (unwind-protect
+          (progn
+            (ekp-auto-justify-mode 1)
+            (should ekp-auto-justify-mode)
+            (should (get-text-property (point-min) 'ekp-justified))
+            (run-hooks 'text-scale-mode-hook)
+            (sleep-for 0.05)
+            (should (get-text-property (point-min) 'ekp-justified))
+            (should (equal (substring-no-properties (buffer-string)) text))
+            (ekp-auto-justify-mode -1)
+            (should-not ekp-auto-justify-mode)
+            (should (equal-including-properties (buffer-string) text)))
+        (when ekp-auto-justify-mode
+          (ekp-auto-justify-mode -1))))))
+
 (provide 'ekp-buffer-tests)
 ;;; ekp-buffer-tests.el ends here

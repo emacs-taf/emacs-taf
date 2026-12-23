@@ -428,7 +428,7 @@ When non-nil, the fresh plist holds `:cell-width', `:cell-height' and
              (set-buffer-multibyte nil)
              (insert-file-contents-literally file nil 0 8)
              (ebox-kitty--png-bytes-p (buffer-string)))
-         (error nil))))
+         (file-error nil))))
 
 (defun ebox-kitty--svg-source-p (source bytes)
   "Return non-nil when SOURCE or BYTES appears to be an SVG document."
@@ -522,7 +522,8 @@ Return unibyte stdout bytes on exit 0, or nil."
                  (insert-file-contents-literally tmp)
                  (let ((out (buffer-string)))
                    (and (ebox-kitty--png-bytes-p out) out))))
-           (ignore-errors (delete-file tmp))))))))
+           (when (file-exists-p tmp)
+             (delete-file tmp))))))))
 
 (defun ebox-kitty--write-temp-payload (bytes)
   "Write unibyte BYTES to a Kitty-deletable temp file and return its path.
@@ -734,6 +735,36 @@ with `ebox-image-kitty-stream-destroy'."
     (error "Expected a stream from ebox-image-kitty-stream-create"))
   (copy-sequence (ebox-kitty--stream-grid stream)))
 
+(defun ebox-kitty--read-frame-file (path)
+  "Read raw frame bytes from PATH without coding conversion, or return nil."
+  (when (file-readable-p path)
+    (condition-case nil
+        (with-temp-buffer
+          (set-buffer-multibyte nil)
+          (let ((coding-system-for-read 'no-conversion)
+                (file-name-handler-alist nil))
+            (insert-file-contents-literally path))
+          (buffer-string))
+      (file-error nil))))
+
+(defun ebox-kitty--present-remote-file (stream path code width height delete-first)
+  "Transmit remote file PATH into Kitty STREAM if it holds enough bytes."
+  (let ((raw (ebox-kitty--read-frame-file path))
+        (need (pcase code
+                (24 (* width height 3))
+                (32 (* width height 4))
+                (_ 1))))
+    (when (and raw (>= (length raw) need))
+      (cl-incf (ebox-kitty--stream-seq stream))
+      (ebox-kitty--transmit-virtual
+       (ebox-kitty--stream-terminal stream)
+       (ebox-kitty--stream-tmux stream) nil
+       (ebox-kitty--stream-image-id stream)
+       (ebox-kitty--stream-columns stream)
+       (ebox-kitty--stream-rows stream)
+       code width height 'bytes raw delete-first)
+      t)))
+
 (defun ebox-image-kitty-stream-present (stream bytes width height &optional format)
   "Present one frame of BYTES (WIDTH by HEIGHT) into Kitty STREAM in place.
 FORMAT is `rgb24' (default), `rgba32', `png', or file-backed `rgb24-file',
@@ -789,24 +820,8 @@ the file is absent, or its terminal is no longer live."
                  delete-first)
                 t)))
            (file-p
-            (let ((path (expand-file-name bytes)))
-              (when (file-exists-p path)
-                (let ((raw (with-temp-buffer
-                             (set-buffer-multibyte nil)
-                             (let ((coding-system-for-read 'no-conversion)
-                                   (file-name-handler-alist nil))
-                               (ignore-errors (insert-file-contents-literally path)))
-                             (buffer-string)))
-                      (need (pcase code
-                              (24 (* width height 3))
-                              (32 (* width height 4))
-                              (_ 1))))
-                  (when (>= (length raw) need)
-                    (cl-incf (ebox-kitty--stream-seq stream))
-                    (ebox-kitty--transmit-virtual
-                     terminal tmux nil id cols rows code width height 'bytes raw
-                     delete-first)
-                    t)))))
+            (ebox-kitty--present-remote-file
+             stream (expand-file-name bytes) code width height delete-first))
            (local-fs
             (cl-incf (ebox-kitty--stream-seq stream))
             (let ((tmp (ebox-kitty--write-temp-payload bytes)))

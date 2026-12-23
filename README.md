@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 44 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (18 core framework, extension and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `manual/` (1 standalone reference-manual package), `apps/` (18 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 45 packages in the ecosystem. Packages are organized into five layers: `core/packages/` (19 core framework, extension and installer packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `manual/` (1 standalone reference-manual package), `apps/` (18 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -55,8 +55,9 @@ Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` a
 | Package | Responsibility | Monorepo dependencies |
 | --- | --- | --- |
 | [ecss](core/packages/ecss) | Selector and cascade semantics | None |
-| [ekp](core/packages/ekp) | Knuth–Plass paragraph layout | None |
-| [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss; optional ekp |
+| [etaf-text-metrics](core/packages/etaf-text-metrics) | Shared text pixel measurement, CJK/kinsoku rules, grapheme clustering and display invalidation | None |
+| [ekp](core/packages/ekp) | Knuth–Plass paragraph layout | etaf-text-metrics |
+| [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss, etaf-text-metrics |
 | [etaf](core/packages/etaf) | Components, state and application runtime | ebox, ecss |
 | [etaf-anim](core/packages/etaf-anim) | Reactive animation transitions, springs, timelines, frame loops and OKLab color mixing | etaf |
 | [etaf-data](core/packages/etaf-data) | Reactive data controllers, async adapters, path-isolated stores, process helpers and list caches | etaf |
@@ -154,7 +155,7 @@ These companion repositories build on the ETAF framework through published packa
 <!-- BEGIN:GENERATED:root-layout-en -->
 ```text
 emacs-taf/
-├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<18 core/ext/installer pkgs>
+├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<19 core/ext/installer pkgs>
 ├── incubating/               # 1 monorepo-only incubating package(s) (excluded from core projection)
 ├── manual/                   # 1 standalone reference manual & site package (→ emacs-taf/etaf-manual)
 ├── apps/                     # 21 end-user applications (published apps project individually → emacs-taf/<app>)

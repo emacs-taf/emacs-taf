@@ -13,7 +13,7 @@
 (defun ekp-demo--file-content (file)
   (with-temp-buffer
     (insert-file-contents
-     (expand-file-name file (expand-file-name "tests/fixtures" (ekp-root-dir))))
+     (expand-file-name file (expand-file-name "tests/fixtures" (ekp--root-dir))))
     (buffer-substring (point-min) (point-max))))
 
 (defun ekp-demo-propertize (string properties &optional start end)

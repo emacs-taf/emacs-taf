@@ -9,6 +9,7 @@
 | 包 | Emacs | 可选的程序与库 |
 | --- | --- | --- |
 | `ecss` | 28.1 | — |
+| `etaf-text-metrics` | 29.1 | — |
 | `ekp` | 29.1 | C 模块需要：Emacs 支持动态模块、`make`、支持 POSIX 线程的 C11 编译器（或经 `M-x etaf-install-native` 获取预编译模块） |
 | `ebox` | 29.1 | 终端帧里显示图片需要 `chafa` 或 `ffmpeg`；macOS 上的彩色 emoji 需要 `swiftc` |
 | `etaf` | 29.1 | — |
@@ -68,21 +69,22 @@ Ebox 用帧实际使用的字体测量文字，所以普通文字不需要特定
 | 要 require 的包 | 要加入的包目录 |
 | --- | --- |
 | `ecss` | `ecss` |
-| `ekp` | `ekp` |
-| `ebox` | `ecss`、`ebox` |
-| `etaf` | `ecss`、`ebox`、`etaf` |
-| `etaf-anim` | `ecss`、`ebox`、`etaf`、`etaf-anim` |
-| `etaf-data` | `ecss`、`ebox`、`etaf`、`etaf-data` |
-| `etaf-db` | `ecss`、`ebox`、`etaf`、`etaf-data`、`etaf-db` |
-| `etaf-ui` | `ecss`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui` |
-| `etaf-shell` | `ecss`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-shell` |
-| `etaf-media` | `ecss`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-media` |
-| `etaf-doc` | `ecss`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-doc` |
-| `etaf-gpu` | `ecss`、`ebox`、`etaf`、`etaf-gpu` |
-| `etaf-posframe` | `ecss`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-shell`、`etaf-posframe`（及 Posframe） |
+| `etaf-text-metrics` | `etaf-text-metrics` |
+| `ekp` | `etaf-text-metrics`、`ekp` |
+| `ebox` | `ecss`、`etaf-text-metrics`、`ebox` |
+| `etaf` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf` |
+| `etaf-anim` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-anim` |
+| `etaf-data` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-data` |
+| `etaf-db` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-data`、`etaf-db` |
+| `etaf-ui` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui` |
+| `etaf-shell` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-shell` |
+| `etaf-media` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-media` |
+| `etaf-doc` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-doc` |
+| `etaf-gpu` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-gpu` |
+| `etaf-posframe` | `ecss`、`etaf-text-metrics`、`ebox`、`etaf`、`etaf-anim`、`etaf-data`、`etaf-ui`、`etaf-shell`、`etaf-posframe`（及 Posframe） |
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui"))
+(dolist (pkg '("ecss" "etaf-text-metrics" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf-ui)
 ```

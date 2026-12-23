@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-LOAD_PATH = -L . -L lisp -L examples -L scripts -L benchmarks -L ../ebox -L ../ecss
+LOAD_PATH = -L . -L lisp -L examples -L scripts -L benchmarks -L ../ebox -L ../etaf-text-metrics -L ../ecss
 SOURCES = lisp/etaf-view.el lisp/etaf-compiler.el lisp/etaf-component.el lisp/etaf-reactive.el lisp/etaf-observer.el lisp/etaf-context.el lisp/etaf-txn.el lisp/etaf-host-bridge.el lisp/etaf-reconcile.el lisp/etaf-presentation.el lisp/etaf-runtime.el lisp/etaf-error-boundary.el lisp/etaf-portal.el lisp/etaf-behavior.el lisp/etaf-controlled-behavior.el lisp/etaf-events.el lisp/etaf-keys.el lisp/etaf-viewport.el lisp/etaf-performance.el lisp/etaf-measure.el lisp/etaf-inspect.el etaf.el scripts/emacs-gui-verifier.el
 SOURCES += benchmarks/performance-scenarios.el
 EXAMPLES = examples/etaf-counter-example.el examples/etaf-retained-resize.el
@@ -70,7 +70,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ekp -L ../ebox
+API_PROVIDER_PATH = -L ../ecss -L ../etaf-text-metrics -L ../ebox
 
 .PHONY: test
 test: acceptance

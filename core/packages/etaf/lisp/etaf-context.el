@@ -21,9 +21,6 @@
   owner-id
   (values (make-hash-table :test #'eq)))
 
-(defvar etaf--current-context nil
-  "Context table of the Component currently being evaluated.")
-
 (defvar etaf--theme-defaults-cache
   (make-hash-table :test #'eq :weakness 'key)
   "Context-keyed cache of validated Theme default plists.
@@ -56,11 +53,12 @@ unchanged.")
 (defun etaf-provide (key value)
   "Provide VALUE under stable Context KEY to the current subtree."
   (etaf--assert-not-rendering 'provide-context)
-  (unless (etaf-context-p etaf--current-context)
-    (error "ETAF provide requires Component setup or render context"))
-  (puthash (etaf--context-key key) value
-           (etaf-context-values etaf--current-context))
-  value)
+  (let ((context (and etaf--current-frame
+                      (etaf--frame-context etaf--current-frame))))
+    (unless (etaf-context-p context)
+      (error "ETAF provide requires Component setup or render context"))
+    (puthash (etaf--context-key key) value (etaf-context-values context))
+    value))
 
 ;;;###autoload
 (cl-defun etaf-inject (key &optional default (required-p nil required-p-supplied-p))
@@ -70,7 +68,8 @@ DEFAULT is returned when KEY is absent.  When REQUIRED-P is non-nil, absence
 signals an error.  The optional third argument is explicit so a provided nil
 can be distinguished from a missing dependency."
   (let ((key (etaf--context-key key))
-        (context etaf--current-context)
+        (context (and etaf--current-frame
+                      (etaf--frame-context etaf--current-frame)))
         found
         value)
     (while (and context (not found))
@@ -133,7 +132,8 @@ values reject candidate publication."
          (value (if (or (etaf-ref-p theme) (etaf-computed-p theme))
                     (etaf-value theme)
                   theme))
-         (context etaf--current-context)
+         (context (and etaf--current-frame
+                       (etaf--frame-context etaf--current-frame)))
          (cached (gethash context etaf--theme-defaults-cache)))
     (if (and cached
              (eq (plist-get cached :source) theme)

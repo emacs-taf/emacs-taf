@@ -284,11 +284,12 @@
 ;;;###autoload (autoload 'ecss-stylesheet-rules "ecss" nil nil)
 ;; Return defensive rule copies from STYLESHEET.
 ;;
-;; Function: ecss-subject-adapter-create (&key type id classes attributes states parent children)
+;; Function: ecss-subject-adapter-create (&key type id classes attributes states parent children child-index child-count prev-sibling)
 ;;;###autoload (autoload 'ecss-subject-adapter-create "ecss" nil nil)
 ;; Create a subject adapter from the supplied callbacks.
 ;; TYPE, ID, CLASSES, ATTRIBUTES, STATES, PARENT, and CHILDREN each accept one
-;; caller-owned subject and return the named field.
+;; caller-owned subject and return the named field.  Optional CHILD-INDEX,
+;; CHILD-COUNT, and PREV-SIBLING supply O(1) structural and sibling lookups.
 ;;
 ;; Function: ecss-subject-attributes (x)
 ;;;###autoload (autoload 'ecss-subject-attributes "ecss" nil nil)
@@ -367,7 +368,11 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
+(require 'ecss-selector-parse)
 (require 'ecss-selector)
+(require 'ecss-schema)
+(require 'ecss-stylesheet)
+(require 'ecss-computed)
 (require 'ecss-cascade)
 (require 'ecss-file)
 

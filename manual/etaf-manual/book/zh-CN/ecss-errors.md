@@ -54,9 +54,9 @@ ECSS 操作被拒绝时的基条件。
 
 主体适配器建不出来。
 
-**语义。** `ecss-subject-adapter-create` 要求 type、id、classes、attributes、states、parent 与 children 七个回调都是函数。数据是收到的七个回调值组成的列表，因此调用方能看出哪个位置缺失或不对。省略的关键字是 nil，而 nil 不是函数，所以残缺的适配器永远不会被创建。
+**语义。** `ecss-subject-adapter-create` 要求 type、id、classes、attributes、states、parent 与 children 七个必填回调都是函数，且任一非 nil 的可选回调（child-index、child-count 或 prev-sibling）也必须是函数。数据是收到的全部十个回调值（七个必填在前、三个可选在后）组成的列表，因此调用方能看出哪个位置缺失或不对。省略的必填关键字是 nil，而 nil 不是函数，所以残缺的适配器永远不会被创建。
 
-**恢复。** 补全七个回调再建一次。调用成功之前不存在适配器，宿主树也没有被动过。
+**恢复。** 补全七个必填回调并确保所有非 nil 的可选回调都是函数，再建一次。调用成功之前不存在适配器，宿主树也没有被动过。
 
 **参见。** `ecss-subject-adapter-create`、`ecss-compute-style`。
 
@@ -99,7 +99,7 @@ ECSS 操作被拒绝时的基条件。
 | 触发点 | 条件 | 抛出者 |
 | --- | --- | --- |
 | 语法拒绝的选择器文本或 AST | `ecss-invalid-selector` | `ecss-selector-parse`、`ecss-selector-normalize`、`ecss-selector-match-p`、`ecss-selector-subject-local-p`、规则中的选择器 |
-| 适配器不足七个函数 | `ecss-invalid-subject-adapter` | `ecss-subject-adapter-create` |
+| 适配器缺少必填回调或回调不是函数 | `ecss-invalid-subject-adapter` | `ecss-subject-adapter-create` |
 | 包身份、定义、冲突或重复有问题 | `ecss-invalid-property-schema` | `ecss-schema-package-create`、`ecss-schema-set-compose` |
 | 未知属性、畸变列表、规范重复、坏 wide 值或变量名 | `ecss-invalid-declaration` | `ecss-expand-declarations`、`ecss-merge-declarations`、`ecss-wide-value`、`ecss-var`、内联声明 |
 | 坏来源、坏层列表、规则列表里的非规则、同时给两个来源 | `ecss-invalid-rule` | `ecss-stylesheet-add-rule`、`ecss-stylesheet-declare-layers`、`ecss-compute-style` |

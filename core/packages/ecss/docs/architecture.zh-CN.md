@@ -31,7 +31,7 @@ Stylesheet 仍是每个调用者显式拥有的可变 authoring 对象。同一 
 
 ## Subject 与 adapter
 
-简单场景直接使用 `ecss-subject`。已有树模型通过 `ecss-subject-adapter-create` 提供 type、id、classes、attributes、states、parent 与 children callback，不需要把业务节点复制成 ECSS node。selector query 与 stylesheet 都调用同一个 parser、matcher 和 specificity 实现，因此不会出现“查询能匹配但样式规则不能匹配”的两套语义。
+简单场景直接使用 `ecss-subject`。已有树模型通过 `ecss-subject-adapter-create` 提供 type、id、classes、attributes、states、parent 与 children callback，并可按需附加 `child-index`、`child-count` 与 `prev-sibling` 回调以支持 O(1) 结构与兄弟匹配，不需要把业务节点复制成 ECSS node。selector query 与 stylesheet 都调用同一个 parser、matcher 和 specificity 实现，因此不会出现“查询能匹配但样式规则不能匹配”的两套语义。
 
 挂载作用域保存 stylesheet 与可选规则目标身份集合的快照。目标集合限定候选
 声明收集，选择器关系仍来自挂载根以内的宿主 adapter 树。这让样式所有权独立
