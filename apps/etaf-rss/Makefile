@@ -4,7 +4,7 @@ EMACS ?= emacs
 # Providers are siblings in the workspace and in a standalone clone;
 # override PROVIDER_ROOT to pin another checkout.
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
-LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-shell
+LOAD_PATH = -L . -L lisp -L tests -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-ui
 LOAD_PATH += -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss
 SOURCES = lisp/etaf-rss-theme.el lisp/etaf-rss-parse.el lisp/etaf-rss-store.el
 SOURCES += lisp/etaf-rss-service.el lisp/etaf-rss-miniflux.el

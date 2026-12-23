@@ -6,9 +6,7 @@
     "../../core/packages/ebox",
     "../../core/packages/ecss",
     "../../core/packages/etaf",
-    "../../core/packages/etaf-ui",
-    "../../core/packages/etaf-shell",
-    "../../core/packages/etaf-posframe"
+    "../../core/packages/etaf-ui"
   ],
   "support": []
 }

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.4.17
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-shell "0.1.0") (etaf-doc "0.1.5"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-doc "0.1.5"))
 ;; Keywords: hypermedia, docs, org
 ;; URL: https://github.com/emacs-taf/etaf-org
 
@@ -368,7 +368,6 @@
   "Modern Org rendering, extension widgets and live preview in ETAF."
   :group 'text)
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -391,7 +390,7 @@
 
 (require 'etaf-media)
 (require 'etaf-ui)
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-doc)
 (require 'etaf-org-entities)
 (require 'etaf-org-theme)
@@ -459,7 +458,7 @@ The shape matches `etaf-install-doctor': `:required' and `:optional' lists of
                       "Optional: install PlantUML to draw plantuml source blocks.")))))
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-org
     :title "Org 阅读"
     :icon "O"

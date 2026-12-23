@@ -55,13 +55,13 @@
         (etaf-web--hex-color val)
       fallback)))
 
-(etaf-ui-define-app-theme etaf-web
+(etaf-define-app-theme etaf-web
   :default 'auto
   :group 'etaf-web
   :title "网页阅读")
 
 (defun etaf-web--dual-to-web-palette (p)
-  "Convert `etaf-ui-dual-theme-palette' P into `etaf-web' role plist."
+  "Convert `etaf-dual-theme-palette' P into `etaf-web' role plist."
   (list :bg (plist-get p :surface-0)
         :fg (plist-get p :ink-1)
         :panel (plist-get p :surface-0)
@@ -94,10 +94,10 @@
     (pcase mode
       ((and (or 'light 'dark) (guard custom-fam-p))
        (etaf-web--dual-to-web-palette
-        (etaf-ui-dual-theme-palette :app 'etaf-web :appearance mode)))
+        (etaf-dual-theme-palette :app 'etaf-web :appearance mode)))
       ('light
        (etaf-web--dual-to-web-palette
-        (etaf-ui-dual-theme-palette :family 'document :appearance 'light)))
+        (etaf-dual-theme-palette :family 'document :appearance 'light)))
       ('sepia
        '(:bg "#f5ecd9" :fg "#3b3024" :panel "#f5ecd9" :track "#e9dcc2"
          :border "#d8c9ab" :muted "#7a6a53" :dim "#9a8a72"
@@ -108,10 +108,10 @@
          :info "#b3541e" :info-bg "#efddc4" :info-border "#d49c74"))
       ('dark
        (etaf-web--dual-to-web-palette
-        (etaf-ui-dual-theme-palette :family 'document :appearance 'dark)))
+        (etaf-dual-theme-palette :family 'document :appearance 'dark)))
       ((guard custom-fam-p)
        (etaf-web--dual-to-web-palette
-        (etaf-ui-dual-theme-palette :app 'etaf-web)))
+        (etaf-dual-theme-palette :app 'etaf-web)))
       (_
        (let* ((bg (etaf-web--face-color 'default :background
                                         (if dark-p "#232b30" "#ffffff")))
@@ -147,7 +147,7 @@
                :info accent :info-bg bg :info-border accent))))))
 
 (defun etaf-web--theme-tokens (mode)
-  "Return `etaf-ui-theme-tokens' plist for browser MODE.
+  "Return `etaf-theme-tokens' plist for browser MODE.
 Explicitly derives input, search, hover, selection, soft-border, divider and
 sidebar surface tokens from the active palette so controls stay legible and
 harmonious in both light and dark themes."
@@ -195,7 +195,7 @@ harmonious in both light and dark themes."
            :web-border-soft border-soft
            :web-dot-purple dot-purple
            :web-dot-teal dot-teal)
-     (etaf-ui-theme-tokens pal))))
+     (etaf-theme-tokens pal))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Shared ordinary flat input & embedded Markdown block renderer
@@ -307,17 +307,17 @@ inside one crisp 1px outlined box matching the active frame canvas."
                    ((or 'light 'sepia) nil)
                    (_ (eq (etaf-appearance) 'dark))))
          (panel (if dark-p
-                    (etaf-ui-color-mix bg "#000000" 0.14)
-                  (etaf-ui-color-mix bg fg 0.04)))
+                    (etaf-color-mix bg "#000000" 0.14)
+                  (etaf-color-mix bg fg 0.04)))
          (panel2 (if dark-p
-                     (etaf-ui-color-mix bg fg 0.07)
-                   (etaf-ui-color-mix bg fg 0.07)))
+                     (etaf-color-mix bg fg 0.07)
+                   (etaf-color-mix bg fg 0.07)))
          (quote-bg (if dark-p
-                       (etaf-ui-color-mix bg "#000000" 0.08)
-                     (etaf-ui-color-mix bg fg 0.02)))
+                       (etaf-color-mix bg "#000000" 0.08)
+                     (etaf-color-mix bg fg 0.02)))
          (accent (plist-get pal :accent))
          (accent-soft (if dark-p
-                          (etaf-ui-color-mix bg accent 0.18)
+                          (etaf-color-mix bg accent 0.18)
                         (plist-get pal :accent-soft)))
          (border (plist-get pal :border))
          (ok (plist-get pal :success))
@@ -328,7 +328,7 @@ inside one crisp 1px outlined box matching the active frame canvas."
           (cons :ink fg)
           (cons :muted (plist-get pal :muted))
           (cons :faint (plist-get pal :dim))
-          (cons :heading (if dark-p (etaf-ui-color-mix fg "#ffffff" 0.18) fg))
+          (cons :heading (if dark-p (etaf-color-mix fg "#ffffff" 0.18) fg))
           (cons :accent accent)
           (cons :accent-soft accent-soft)
           (cons :panel panel)
@@ -336,18 +336,18 @@ inside one crisp 1px outlined box matching the active frame canvas."
           (cons :code-bg panel)
           (cons :border border)
           (cons :quote-bg quote-bg)
-          (cons :quote-bar (etaf-ui-color-mix border accent 0.45))
+          (cons :quote-bar (etaf-color-mix border accent 0.45))
           (cons :table-header panel)
           (cons :table-stripe quote-bg)
           (cons :heading-rule border)
           (cons :ok ok)
-          (cons :ok-soft (etaf-ui-color-mix bg ok 0.14))
+          (cons :ok-soft (etaf-color-mix bg ok 0.14))
           (cons :warn warn)
-          (cons :warn-soft (etaf-ui-color-mix bg warn 0.14))
+          (cons :warn-soft (etaf-color-mix bg warn 0.14))
           (cons :danger danger)
-          (cons :danger-soft (etaf-ui-color-mix bg danger 0.14))
+          (cons :danger-soft (etaf-color-mix bg danger 0.14))
           (cons :important important)
-          (cons :important-soft (etaf-ui-color-mix bg important 0.14)))))
+          (cons :important-soft (etaf-color-mix bg important 0.14)))))
 
 (defun etaf-web--inline-plain-text (inlines)
   "Extract plain text from parsed `etaf-doc-markdown-parse' INLINES."

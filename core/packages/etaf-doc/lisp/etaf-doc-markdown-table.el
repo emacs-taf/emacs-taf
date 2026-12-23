@@ -88,8 +88,8 @@
                    (etaf-doc-markdown--env-color env :panel)))
          (ink (etaf-doc-markdown--env-color env :ink))
          (tint (etaf-doc-markdown--env-color env :table-header)))
-    (if (< (etaf-ui-color-contrast tint page) 1.12)
-        (etaf-ui-color-mix page ink 0.08)
+    (if (< (etaf-color-contrast tint page) 1.12)
+        (etaf-color-mix page ink 0.08)
       tint)))
 
 (defun etaf-doc-markdown--table-distribute (extra weights)
@@ -180,7 +180,7 @@
          (label-w (max 8 (min 18 (/ card-w 3))))
          (val-w (max 8 (- card-w label-w 4)))
          (soft-line (list '(px 1) 'solid
-                          (etaf-ui-color-mix
+                          (etaf-color-mix
                            (or (plist-get env :background)
                                (etaf-doc-markdown--env-color env :panel))
                            (etaf-doc-markdown--env-color env :ink) 0.12))))
@@ -290,7 +290,7 @@
          (max-w (let ((tw (plist-get env :table-max-width)))
                   (if (and (integerp tw) (> tw 0)) tw measure)))
          (line (list '(px 1) 'solid
-                     (etaf-ui-color-mix
+                     (etaf-color-mix
                       (or (plist-get env :background)
                           (etaf-doc-markdown--env-color env :panel))
                       (etaf-doc-markdown--env-color env :ink) 0.2)))

@@ -14,8 +14,8 @@
 (require 'etaf)
 (require 'etaf-ui)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
 (declare-function egfx-canvas-size "egfx" (canvas))
 (declare-function egfx-draw "egfx" (canvas items))
 
@@ -127,7 +127,7 @@
    (posframe-panel (etaf-ref nil)))
   :setup
   (progn
-    (etaf-theme-provide (etaf-ui-host-theme-ref))
+    (etaf-theme-provide (etaf-host-theme-ref))
     (etaf-on-unmounted
      (lambda ()
        (when-let* ((panel (etaf-value posframe-panel)))
@@ -163,7 +163,7 @@
          :variant (if pf 'secondary 'primary)
          :on-press
          (lambda ()
-           (if (not (require 'etaf-posframe nil t))
+           (if (not (and (require 'etaf nil t) (require 'posframe nil t)))
                (message "etaf-posframe 未加载，无法演示子 frame 挖洞")
              (if pf
                  (progn

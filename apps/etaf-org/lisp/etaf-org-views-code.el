@@ -22,8 +22,8 @@
 (require 'etaf-org-env)
 (require 'etaf-org-views-inline)
 
-(declare-function etaf-ui-color-legible "etaf-ui" (color background &optional ratio))
-(declare-function etaf-ui-color-contrast "etaf-ui" (first second))
+(declare-function etaf-color-legible "etaf-ui" (color background &optional ratio))
+(declare-function etaf-color-contrast "etaf-ui" (first second))
 
 (defconst etaf-org--code-token-colors
   '((light . ((keyword . "#cf222e") (builtin . "#0550ae") (string . "#0a3069")
@@ -52,7 +52,7 @@
          (palette (alist-get (if dark 'dark 'light) etaf-org--code-token-colors))
          (surface (etaf-org--color env :panel)))
     (or (alist-get role palette)
-        (etaf-ui-color-legible
+        (etaf-color-legible
          (or (plist-get props :color) (etaf-org--color env :ink))
          surface))))
 
@@ -303,9 +303,9 @@ source card without repeating outer borders."
                 (let* ((p (copy-sequence (plist-get seg :props)))
                        (base-col (or (plist-get p :color) ink))
                        (seg-surf (or (plist-get p :background-color) row-surface))
-                       (col (etaf-ui-color-legible
+                       (col (etaf-color-legible
                              (if is-dim
-                                 (etaf-ui-color-mix base-col seg-surf 0.55)
+                                 (etaf-color-mix base-col seg-surf 0.55)
                                base-col)
                              seg-surf)))
                   (setq p (plist-put p :color col))
@@ -321,12 +321,12 @@ source card without repeating outer borders."
          (is-dim (and (plist-get ctx :has-focus) (not (eq mark 'focus))))
          (code-surface (plist-get ctx :code-surface))
          (row-bg (pcase mark
-                   ('add (etaf-ui-color-mix (etaf-org--color env :ok) code-surface 0.80))
-                   ('remove (etaf-ui-color-mix (etaf-org--color env :danger) code-surface 0.80))
-                   ('warning (etaf-ui-color-mix (etaf-org--color env :warn) code-surface 0.80))
-                   ('error (etaf-ui-color-mix (etaf-org--color env :danger) code-surface 0.80))
+                   ('add (etaf-color-mix (etaf-org--color env :ok) code-surface 0.80))
+                   ('remove (etaf-color-mix (etaf-org--color env :danger) code-surface 0.80))
+                   ('warning (etaf-color-mix (etaf-org--color env :warn) code-surface 0.80))
+                   ('error (etaf-color-mix (etaf-org--color env :danger) code-surface 0.80))
                    (_ (when is-hi
-                        (etaf-ui-color-mix (etaf-org--color env :accent) code-surface 0.82)))))
+                        (etaf-color-mix (etaf-org--color env :accent) code-surface 0.82)))))
          (row-surface (or row-bg code-surface))
          (gutter-mark (pcase mark ('add "+ ") ('remove "- ") ('warning "! ") ('error "× ") (_ nil)))
          (processed (etaf-org--code-process-segments
@@ -350,14 +350,14 @@ source card without repeating outer borders."
                                      (list (etaf-node
                                             'text
                                             (list :font-family (etaf-org--mono)
-                                                  :color (etaf-ui-color-legible
+                                                  :color (etaf-color-legible
                                                           (etaf-org--color env :muted)
                                                           row-surface))
                                             (list (format (format "%%%dd" (plist-get ctx :num-width))
                                                           (+ first-line (1- idx))))))))
                         (when any-marker
                           (let ((mcol (if gutter-mark
-                                          (etaf-ui-color-legible
+                                          (etaf-color-legible
                                            (pcase mark
                                              ('add (etaf-org--color env :ok))
                                              ('remove (etaf-org--color env :danger))

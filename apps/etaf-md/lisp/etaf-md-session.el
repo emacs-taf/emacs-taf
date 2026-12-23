@@ -14,7 +14,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-md-theme)
 (require 'etaf-md-node)
 

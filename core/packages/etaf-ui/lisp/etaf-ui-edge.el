@@ -119,7 +119,7 @@ caller's default slot is the pane under the rule."
                      ;; index tab is: the accent paints the cell and the page
                      ;; ink sits on it.  Only unselected tabs take pointer hover.
                      :color (if selected
-                                (etaf-ui-color-legible
+                                (etaf-color-legible
                                  (plist-get colours :ui-panel-bg)
                                  (or accent (plist-get colours :ui-accent)))
                               (plist-get colours :ui-muted-fg))

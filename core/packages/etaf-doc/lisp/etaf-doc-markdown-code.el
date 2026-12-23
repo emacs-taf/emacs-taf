@@ -268,8 +268,8 @@ default.  ENV's `:render-code-block' is consulted first."
          (ink (etaf-doc-markdown--env-color env :ink))
          (colour (or (etaf-doc-highlight-color props dark)
                      (or (plist-get props :color) ink))))
-    (etaf-ui-color-legible
-     (if dim (etaf-ui-color-mix colour surface 0.55) colour)
+    (etaf-color-legible
+     (if dim (etaf-color-mix colour surface 0.55) colour)
      surface)))
 
 (defun etaf-doc-markdown--code-row (line-runs kind number number-width fill dim
@@ -323,14 +323,14 @@ default.  ENV's `:render-code-block' is consulted first."
                  'box (list :padding-right '(ch 1))
                  (list (etaf-node 'text
                                   (list :font-family mono
-                                        :color (etaf-ui-color-legible muted surface))
+                                        :color (etaf-color-legible muted surface))
                                   (list (format (format "%%%dd " number-width)
                                                 number)))))))
         (when (memq kind '(add remove))
           (list (etaf-node
                  'text
                  (list :font-family mono
-                       :color (etaf-ui-color-legible
+                       :color (etaf-color-legible
                                (etaf-doc-markdown--env-color-or
                                 env (if (eq kind 'add) :ok :danger) :accent)
                                surface))
@@ -343,15 +343,15 @@ default.  ENV's `:render-code-block' is consulted first."
   "Return background fill color for code row INDEX with state KIND, or nil."
   (cond
    ((eq kind 'highlight)
-    (etaf-ui-color-mix accent code-bg 0.82))
+    (etaf-color-mix accent code-bg 0.82))
    ((eq kind 'add)
-    (etaf-ui-color-mix (etaf-doc-markdown--env-color-or env :ok :accent) code-bg 0.80))
+    (etaf-color-mix (etaf-doc-markdown--env-color-or env :ok :accent) code-bg 0.80))
    ((memq kind '(remove error))
-    (etaf-ui-color-mix (etaf-doc-markdown--env-color-or env :danger :accent) code-bg 0.80))
+    (etaf-color-mix (etaf-doc-markdown--env-color-or env :danger :accent) code-bg 0.80))
    ((eq kind 'warning)
-    (etaf-ui-color-mix (etaf-doc-markdown--env-color-or env :warn :accent) code-bg 0.80))
+    (etaf-color-mix (etaf-doc-markdown--env-color-or env :warn :accent) code-bg 0.80))
    ((etaf-doc-markdown--code-line-marked-p (1+ index) line-ranges)
-    (etaf-ui-color-mix accent code-bg 0.82))))
+    (etaf-color-mix accent code-bg 0.82))))
 
 (defun etaf-doc-markdown--code-header-view (label title clean line-count env
                                                  mono border ink muted accent hover)
@@ -472,8 +472,8 @@ default.  ENV's `:render-code-block' is consulted first."
                    (ckey (list role raw surface dim)))
               (or (gethash ckey colour-cache)
                   (puthash ckey
-                           (etaf-ui-color-legible
-                            (if dim (etaf-ui-color-mix raw surface 0.55) raw)
+                           (etaf-color-legible
+                            (if dim (etaf-color-mix raw surface 0.55) raw)
                             surface)
                            colour-cache)))))
          (rows

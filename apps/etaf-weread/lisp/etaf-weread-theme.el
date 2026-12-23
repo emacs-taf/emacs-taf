@@ -20,11 +20,11 @@
           :selected (plist-get p :surface-2)
           :meter acc
           :cover (plist-get p :surface-3)
-          :quote (etaf-ui-color-legible
-                  (etaf-ui-color-mix acc ink (if dark-p 0.30 0.20))
+          :quote (etaf-color-legible
+                  (etaf-color-mix acc ink (if dark-p 0.30 0.20))
                   bg 4.5))))
 
-(etaf-ui-define-app-theme etaf-weread
+(etaf-define-app-theme etaf-weread
   :default 'bookshop
   :group 'etaf-weread
   :title "微信读书"
@@ -43,12 +43,12 @@
          (m (if (eq m 'auto) (etaf-appearance) m)))
     (cond
      ((eq m 'sepia)
-      (etaf-ui-dual-theme-palette
+      (etaf-dual-theme-palette
        :family 'paper :appearance 'light :derive #'etaf-weread--derive))
      ((memq m '(dark light))
-      (etaf-ui-dual-theme-palette :app 'etaf-weread :appearance m))
+      (etaf-dual-theme-palette :app 'etaf-weread :appearance m))
      (t
-      (etaf-ui-dual-theme-palette :app 'etaf-weread)))))
+      (etaf-dual-theme-palette :app 'etaf-weread)))))
 
 (defun etaf-weread-color (key &optional mode)
   "Return palette color named KEY, signaling `etaf-weread-error' if unknown."
@@ -57,7 +57,7 @@
 
 (defun etaf-weread-theme-defaults (&optional mode)
   "Return the ETAF UI token plist for MODE."
-  (etaf-ui-host-theme-tokens :palette (etaf-weread--palette mode)))
+  (etaf-host-theme-tokens :palette (etaf-weread--palette mode)))
 
 (provide 'etaf-weread-theme)
 ;;; etaf-weread-theme.el ends here

@@ -3,7 +3,7 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Version: 0.2.7
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: games
 
 ;;; Commentary:
@@ -216,7 +216,6 @@
 ;;;
 ;;; Code:
 (require 'etaf)
-(require 'etaf-shell)
 (defconst etaf-gamekit--directory
   (or (catch 'found
         (dolist (file (list (bound-and-true-p byte-compile-current-file)
@@ -253,7 +252,6 @@
 (define-error 'etaf-gamekit-error "ETAF game error")
 ;; Installed archives compile each module separately, so `lisp' must already be
 ;; on `load-path' while the byte compiler runs, not only when this entry loads.
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found

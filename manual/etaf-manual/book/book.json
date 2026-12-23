@@ -13,10 +13,8 @@
     "ebox",
     "etaf",
     "etaf-ui",
-    "etaf-shell",
     "etaf-media",
-    "etaf-doc",
-    "etaf-posframe"
+    "etaf-doc"
   ],
   "references": [
     "etaf-manual"
@@ -31,10 +29,8 @@
     "ebox",
     "etaf",
     "etaf-ui",
-    "etaf-shell",
     "etaf-media",
-    "etaf-doc",
-    "etaf-posframe"
+    "etaf-doc"
   ],
   "parts": [
     {

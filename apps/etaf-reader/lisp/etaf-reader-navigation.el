@@ -6,7 +6,7 @@
 
 ;;; Code:
 (require 'etaf-reader-model)
-(require 'etaf-shell)
+(require 'etaf)
 
 (defun etaf-reader--preference-values (session)
   "Return SESSION's serializable reading preferences."

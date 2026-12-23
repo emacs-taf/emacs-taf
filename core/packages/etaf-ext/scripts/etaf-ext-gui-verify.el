@@ -16,7 +16,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-posframe)
 (require 'etaf-ext)
 (require 'etaf-translate)
 (require 'etaf-devtools)
@@ -199,7 +198,7 @@ var b = w.kCGWindowBounds;
   (etaf-view (etaf-ext-gui--article :clicks clicks-ref :theme theme-ref)))
 
 (defun etaf-ext-gui--make-article-theme ()
-  "Build clean `etaf-ui-theme-tokens' for the demo article from active frame."
+  "Build clean `etaf-theme-tokens' for the demo article from active frame."
   (let* ((dark (eq (etaf-appearance) 'dark))
          (bg (if dark "#14181E" "#FFFFFF"))
          (fg (if dark "#E2E8F0" "#1E293B"))
@@ -207,7 +206,7 @@ var b = w.kCGWindowBounds;
          (border (if dark "#334155" "#CBD5E1"))
          (muted (if dark "#94A3B8" "#475569"))
          (accent (if dark "#60A5FA" "#2563EB")))
-    (etaf-ui-theme-tokens
+    (etaf-theme-tokens
      (list :bg bg :fg fg :panel panel :border border :muted muted
            :accent accent :accent-fg "#FFFFFF"))))
 

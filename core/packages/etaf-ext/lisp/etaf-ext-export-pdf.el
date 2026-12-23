@@ -14,7 +14,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-ext-core)
 (require 'etaf-ext-runtime)
 (require 'etaf-ext-export-color)

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.0
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27"))
 ;; Keywords: multimedia, convenience
 ;; URL: https://github.com/emacs-taf/etaf-screensaver
 
@@ -191,13 +191,13 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-screensaver-app)
 (require 'etaf-screensaver-builtins)
 (require 'etaf-screensaver-egfx)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-screensaver
     :title "屏保"
     :icon "S"

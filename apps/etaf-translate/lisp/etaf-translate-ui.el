@@ -30,10 +30,10 @@
 (require 'etaf-translate-render)
 (require 'etaf-translate-session)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
-(declare-function etaf-posframe-refresh "etaf-posframe" (&optional panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
+(declare-function etaf-posframe-live-p "etaf" (panel))
+(declare-function etaf-posframe-refresh "etaf" (&optional panel))
 
 ;;;; Customization and shared UI state
 
@@ -70,7 +70,7 @@
   "Return non-nil when `etaf-posframe' can display floating child frames."
   (and etaf-translate-use-posframe
        (plist-get (etaf-display-capabilities) :graphic)
-       (require 'etaf-posframe nil t)
+       (and (require 'etaf nil t) (require 'posframe nil t))
        (fboundp 'etaf-posframe-show)))
 
 (defun etaf-translate--panel-for-runtime-p (runtime)

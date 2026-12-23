@@ -12,7 +12,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf-ui)
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-gamekit)
 (require 'etaf-tanks-maps)
 (require 'etaf-tanks-model)

@@ -52,9 +52,9 @@
             ('blue  (if dark "#3B82F6" "#93C5FD"))
             ('pink  (if dark "#EC4899" "#F9A8D4"))
             (_      (if dark "#EAB308" "#FDE047"))))
-         (hl-bg (etaf-ui-color-mix bg-base tint-hex (if dark 0.30 0.45)))
-         (hl-fg (etaf-ui-color-legible fg-base hl-bg 5.0))
-         (ul-color (etaf-ui-color-legible tint-hex hl-bg 3.2)))
+         (hl-bg (etaf-color-mix bg-base tint-hex (if dark 0.30 0.45)))
+         (hl-fg (etaf-color-legible fg-base hl-bg 5.0))
+         (ul-color (etaf-color-legible tint-hex hl-bg 3.2)))
     (list :background hl-bg
           :foreground hl-fg
           :underline (list :color ul-color :style 'line))))
@@ -69,7 +69,7 @@
                 ('blue  (if dark "#60A5FA" "#1D4ED8"))
                 ('pink  (if dark "#F472B6" "#BE185D"))
                 (_      (if dark "#FACC15" "#B45309")))))
-    (etaf-ui-color-legible raw panel 4.5)))
+    (etaf-color-legible raw panel 4.5)))
 
 (defun etaf-ext-highlight--collect-texts (tree)
   "Collect `(HOST-ID . TEXT)' alist for all text Hosts in TREE."
@@ -162,7 +162,7 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
          (muted (plist-get theme :ext-muted))
          (first-color (plist-get (car note-entries) :color))
          (accent (etaf-ext-highlight--accent-hex first-color theme))
-         (card-bg (etaf-ui-color-mix panel accent 0.08)))
+         (card-bg (etaf-color-mix panel accent 0.08)))
     (etaf-node
      'column
      (list :width 'stretch

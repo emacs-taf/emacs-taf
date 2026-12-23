@@ -3,7 +3,7 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Version: 0.2.18
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-gamekit "0.2.7") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-gamekit "0.2.7") (etaf-ui "0.3.22"))
 ;;; Commentary:
 ;; This game follows the rules of the 1985 arcade tank battle: defend the
 ;; eagle base at the bottom of the field, destroy every enemy tank of the
@@ -116,7 +116,7 @@
 ;;; Code:
 (require 'etaf-gamekit)
 (require 'etaf-ui)
-(require 'etaf-shell)
+(require 'etaf)
 (defgroup etaf-tanks nil "Tank battle in Emacs." :group 'games)
 (defcustom etaf-tanks-difficulty 'normal
   "Initial difficulty of new tank battles."
@@ -180,7 +180,6 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
 ;; `load-path' while the byte compiler runs, not only when this entry loads.
 ;; `byte-compile-current-file` names the file being compiled; `load-file-name`
 ;; can still name the script that started the installation.
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -212,7 +211,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
   (require 'etaf-tanks-views)
   (require 'etaf-tanks-app))
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-tanks
     :title "坦克大战"
     :icon "T"

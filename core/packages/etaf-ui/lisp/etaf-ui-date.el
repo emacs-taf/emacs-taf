@@ -11,10 +11,10 @@
 
 (require 'calendar)
 (require 'cl-lib)
+(require 'etaf)
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-button)
 (require 'etaf-ui-input)
-(require 'etaf-ui-field)
 
 (etaf-define-component etaf-date-picker
     (&key (value etaf-ui--unsupplied) (label "Date") (placeholder "YYYY-MM-DD")

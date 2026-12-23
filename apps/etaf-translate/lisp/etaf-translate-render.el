@@ -39,16 +39,16 @@
          (accent (or (plist-get th :ext-accent-fill)
                      (plist-get th :ext-accent)))
          ;; Secondary editorial ink: distinct from 100% original text yet crisp.
-         (ink (etaf-ui-color-legible
-               (etaf-ui-color-mix fg bg (if dark 0.30 0.28)) bg 4.5))
+         (ink (etaf-color-legible
+               (etaf-color-mix fg bg (if dark 0.30 0.28)) bg 4.5))
          ;; Calm muted ink for `muted' style, headings and quote translations.
-         (muted (etaf-ui-color-legible
-                 (etaf-ui-color-mix fg bg (if dark 0.44 0.42)) bg 3.6))
+         (muted (etaf-color-legible
+                 (etaf-color-mix fg bg (if dark 0.44 0.42)) bg 3.6))
          ;; Whisper-thin low-saturation left hairline (never loud neon).
-         (bar (etaf-ui-color-mix accent bg (if dark 0.62 0.58)))
-         (quote-bar (etaf-ui-color-mix fg bg (if dark 0.66 0.68)))
-         (tint (etaf-ui-color-mix bg fg (if dark 0.038 0.028)))
-         (quote-bg (etaf-ui-color-mix bg fg (if dark 0.035 0.025)))
+         (bar (etaf-color-mix accent bg (if dark 0.62 0.58)))
+         (quote-bar (etaf-color-mix fg bg (if dark 0.66 0.68)))
+         (tint (etaf-color-mix bg fg (if dark 0.038 0.028)))
+         (quote-bg (etaf-color-mix bg fg (if dark 0.035 0.025)))
          (danger (plist-get th :ext-danger)))
     (list :bg bg :fg fg :ink ink :muted muted :bar bar :quote-bar quote-bar
           :tint tint :quote-bg quote-bg :danger danger)))

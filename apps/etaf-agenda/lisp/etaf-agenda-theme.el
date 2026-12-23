@@ -5,9 +5,9 @@
 ;;; Commentary:
 ;;
 ;; Thin adapter connecting `etaf-agenda' to `etaf-ui's unified Light/Dark
-;; dual-theme engine (`etaf-ui-define-app-theme', `etaf-ui-dual-theme-palette',
-;; `etaf-ui-theme-family', `etaf-ui-theme-appearance', and user-defined
-;; `etaf-ui-custom-themes').
+;; dual-theme engine (`etaf-define-app-theme', `etaf-dual-theme-palette',
+;; `etaf-theme-family', `etaf-theme-appearance', and user-defined
+;; `etaf-custom-themes').
 
 ;;; Code:
 
@@ -17,14 +17,14 @@
 
 (define-error 'etaf-agenda-error "ETAF Agenda error")
 
-(etaf-ui-define-app-theme etaf-agenda
+(etaf-define-app-theme etaf-agenda
   :default 'inherit
   :group 'etaf-agenda
   :title "Agenda")
 
 (defun etaf-agenda-resolved-theme-pair ()
   "Return `(FAMILY . APPEARANCE)' resolved for `etaf-agenda'."
-  (etaf-ui-app-theme-spec 'etaf-agenda))
+  (etaf-app-theme-spec 'etaf-agenda))
 
 (defun etaf-agenda-effective-theme ()
   "Return `(FAMILY . EFFECTIVE-MODE)' currently active in `etaf-agenda'."
@@ -32,8 +32,8 @@
     (cons (plist-get p :family) (plist-get p :effective-mode))))
 
 (defun etaf-agenda-palette ()
-  "Return the active semantic palette plist from `etaf-ui-dual-theme-palette'."
-  (etaf-ui-dual-theme-palette :app 'etaf-agenda))
+  "Return the active semantic palette plist from `etaf-dual-theme-palette'."
+  (etaf-dual-theme-palette :app 'etaf-agenda))
 
 (defun etaf-agenda-color (role)
   "Return the colour string for semantic ROLE (keyword or symbol)."
@@ -50,7 +50,7 @@
 (defun etaf-agenda-theme-defaults ()
   "Return the complete `etaf-ui' theme token plist for the active palette."
   (let ((p (etaf-agenda-palette)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-button-padding '((lh 0) (ch 2))
                       :ui-input-padding '((lh 0) (ch 1))
@@ -72,7 +72,7 @@
 
 (defun etaf-agenda-theme ()
   "Return a reactive computed holding `etaf-ui' theme tokens."
-  (etaf-ui-dual-theme-ref
+  (etaf-dual-theme-ref
    :app 'etaf-agenda
    :name 'etaf-agenda-theme-tokens
    :transform (lambda (_p _t) (etaf-agenda-theme-defaults))))

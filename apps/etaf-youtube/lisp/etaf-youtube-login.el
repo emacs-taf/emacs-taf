@@ -17,7 +17,6 @@
 
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-youtube-service)
 (require 'etaf-youtube-model)
 

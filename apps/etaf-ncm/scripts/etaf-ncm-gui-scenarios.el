@@ -25,7 +25,6 @@
 
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'emacs-gui-verifier)
 (require 'etaf-ncm)
 

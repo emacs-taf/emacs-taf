@@ -16,7 +16,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'zettel-theme)
 (require 'zettel-parse)

@@ -14,7 +14,6 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-devtools-core)
 (require 'etaf-devtools-overlay)
 (require 'etaf-devtools-target)
@@ -22,10 +21,10 @@
 (require 'etaf-devtools-picker)
 (require 'etaf-devtools-view)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
-(declare-function etaf-posframe-panel-frame "etaf-posframe" (panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
+(declare-function etaf-posframe-live-p "etaf" (panel))
+(declare-function etaf-posframe-panel-frame "etaf" (panel))
 
 (defvar etaf-devtools--active-session nil
   "Active interactive `etaf-devtools-session', or nil.")
@@ -264,7 +263,7 @@ With positive ARG enable, non-positive disable, nil toggle."
 ;;;###autoload
 (defun etaf-devtools-doctor ()
   "Report runtime prerequisites and optional capabilities for `etaf-devtools'."
-  (let ((has-posframe (and (ignore-errors (require 'etaf-posframe nil t))
+  (let ((has-posframe (and (ignore-errors (and (require 'etaf nil t) (require 'posframe nil t)))
                            (fboundp 'etaf-posframe-show))))
     (list :required
           (list (list :name "ETAF Runtime introspection"

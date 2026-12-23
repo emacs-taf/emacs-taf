@@ -17,7 +17,6 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'zettel)
 

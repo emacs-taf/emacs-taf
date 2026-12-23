@@ -410,9 +410,9 @@
   (let* ((player (etaf-video-player--current t))
          (cur (if (memq etaf-video-player-theme '(dark light))
                   etaf-video-player-theme
-                (cdr (etaf-ui-app-theme-spec 'etaf-video-player))))
+                (cdr (etaf-app-theme-spec 'etaf-video-player))))
          (next (if (eq cur 'dark) 'light 'dark)))
-    (etaf-ui-set-app-theme 'etaf-video-player next)
+    (etaf-set-app-theme 'etaf-video-player next)
     (etaf-set-value (etaf-video-player--player-theme-ref player)
                     (etaf-video-player-theme-defaults next))
     (etaf-video-player--fit-fringe player)

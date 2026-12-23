@@ -5,11 +5,9 @@
     "lisp",
     "tests",
     "../etaf",
-    "../etaf-shell",
     "../etaf-ui",
     "../ebox",
     "../ecss",
-    "../etaf-posframe",
     "../etaf-ext",
     "../etaf-translate"
   ],

@@ -23,14 +23,13 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-ext-core)
 (require 'etaf-ext-store)
 (require 'etaf-ext-runtime)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
+(declare-function etaf-posframe-live-p "etaf" (panel))
 
 (defconst etaf-ext--dispatch-layer-key 'etaf-ext--dispatch
   "Key-layer owner symbol used for `etaf-ext-key-prefix' on mounted Runtimes.")
@@ -639,7 +638,7 @@ ROWS is a list of `(KEY-STR ICON TONE LABEL META ON-PRESS)'."
   (if (and (not noninteractive)
            etaf-ext-use-posframe
            (display-graphic-p)
-           (require 'etaf-posframe nil t)
+           (and (require 'etaf nil t) (require 'posframe nil t))
            (fboundp 'etaf-posframe-show))
       (let* ((theme (etaf-ext-theme))
              (surface (plist-get theme :ext-surface))

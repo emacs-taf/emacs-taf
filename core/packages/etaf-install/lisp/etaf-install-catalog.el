@@ -65,14 +65,10 @@ When nil, uses the pinned HTTPS mirrors declared in each package's
     (etaf-tanks "Tank battle" game etaf-tanks-open)
     (etaf-translate "Immersive page translation extension" extension nil melpa)
     (etaf-install "Install ETAF" framework etaf-install)
-    (etaf "ETAF core microkernel" framework nil)
-    (etaf-shell "Application shell, pane navigation, palette and help" framework nil)
+    (etaf "ETAF core runtime, application shell and floating panel host" framework nil)
     (etaf-ui "ETAF components and gallery" framework etaf-ui-gallery-open)
     (etaf-doc "Shared document parsing, typesetting and widgets" framework nil)
     (etaf-ext "Universal extension engine and manager" framework etaf-ext-manage melpa)
-    ;; The window manager itself comes from MELPA, which the installer only
-    ;; registers when a target asks for it.
-    (etaf-posframe "Floating panel host" framework nil melpa)
     (etaf-media "Native video playback (libmpv/ffmpeg)" framework nil)
     (etaf-gamekit "Game runtime for Godot battles" framework nil)
     (ebox "Box model renderer" framework nil)

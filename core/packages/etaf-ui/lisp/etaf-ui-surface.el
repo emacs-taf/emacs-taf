@@ -301,7 +301,7 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
     (if (and bg ac)
         (let* ((lum (or (etaf-ui--color-luminance bg) 0.0))
                (strength (if (>= lum 0.5) 0.58 0.52)))
-          (etaf-ui-color-mix bg ac strength))
+          (etaf-color-mix bg ac strength))
       fallback)))
 
 (defun etaf-ui--window-visible-top-line (buffer)

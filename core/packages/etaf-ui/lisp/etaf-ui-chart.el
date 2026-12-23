@@ -14,7 +14,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui-primitives)
-(require 'etaf-ui-egfx)
 
 (defconst etaf-ui--chart-spark-blocks "▁▂▃▄▅▆▇█"
   "Eight-level Unicode sparkline blocks used by `etaf-chart' text fallback.")
@@ -67,19 +66,27 @@
         (a (max 0 (min 255 (round (* alpha 255.0))))))
     (format "%s%02x" h a)))
 
+(defun etaf-ui--chart-theme-color (key fallback)
+  "Resolve Theme token KEY to a `#RRGGBB' string, or FALLBACK."
+  (let* ((raw (etaf-ui--reactive-value (etaf-inject 'theme)))
+         (palette (and (proper-list-p raw) (zerop (% (length raw) 2)) raw))
+         (val (or (and palette (plist-member palette key) (plist-get palette key))
+                  (plist-get etaf-ui--style-palette key))))
+    (or (etaf-color-hex val) fallback)))
+
 (defun etaf-ui--chart-resolve-colors (background palette)
   "Resolve theme-derived chart colors plist from BACKGROUND and PALETTE."
-  (let* ((bg (or (etaf-ui--color-hex (etaf-ui--reactive-value background))
-                 (etaf-ui--egfx-theme-color :ui-panel-bg "#0f172a")))
-         (fg (etaf-ui--egfx-theme-color :ui-fg "#e2e8f0"))
-         (muted (etaf-ui--egfx-theme-color :ui-muted-fg "#94a3b8"))
+  (let* ((bg (or (etaf-color-hex (etaf-ui--reactive-value background))
+                 (etaf-ui--chart-theme-color :ui-panel-bg "#0f172a")))
+         (fg (etaf-ui--chart-theme-color :ui-fg "#e2e8f0"))
+         (muted (etaf-ui--chart-theme-color :ui-muted-fg "#94a3b8"))
          (grid (etaf-ui--chart-hex-alpha
-                (etaf-ui--egfx-theme-color :ui-border "#475569") 0.35))
-         (accent (etaf-ui--egfx-theme-color :ui-accent "#38bdf8"))
-         (ok (etaf-ui--egfx-theme-color :ui-success-fg "#22c55e"))
-         (danger (etaf-ui--egfx-theme-color :ui-danger-fg "#ef4444"))
-         (warn (etaf-ui--egfx-theme-color :ui-warning-fg "#f59e0b"))
-         (info (etaf-ui--egfx-theme-color :ui-info-fg "#a855f7"))
+                (etaf-ui--chart-theme-color :ui-border "#475569") 0.35))
+         (accent (etaf-ui--chart-theme-color :ui-accent "#38bdf8"))
+         (ok (etaf-ui--chart-theme-color :ui-success-fg "#22c55e"))
+         (danger (etaf-ui--chart-theme-color :ui-danger-fg "#ef4444"))
+         (warn (etaf-ui--chart-theme-color :ui-warning-fg "#f59e0b"))
+         (info (etaf-ui--chart-theme-color :ui-info-fg "#a855f7"))
          (colors (or palette (list accent ok warn info danger))))
     (list :bg bg :fg fg :muted muted :grid grid
           :accent accent :ok ok :danger danger :series colors)))

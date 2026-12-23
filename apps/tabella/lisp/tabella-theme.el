@@ -6,7 +6,7 @@
 ;;
 ;; Connects Tabella's calm structural chrome and 7 semantic database option
 ;; tones to `etaf-ui's unified Light/Dark dual-theme architecture
-;; (`etaf-ui-define-app-theme', `etaf-ui-dual-theme-palette').
+;; (`etaf-define-app-theme', `etaf-dual-theme-palette').
 
 ;;; Code:
 
@@ -24,15 +24,15 @@
          (ink (plist-get p :ink-1)))
     (list :sidebar-bg (or (plist-get p :sidebar) s1)
           :canvas-bg s0
-          :header-bg (if dark-p s1 (etaf-ui-color-mix s0 ink 0.03))
-          :lane-bg (if dark-p s1 (etaf-ui-color-mix s0 ink 0.03))
+          :header-bg (if dark-p s1 (etaf-color-mix s0 ink 0.03))
+          :lane-bg (if dark-p s1 (etaf-color-mix s0 ink 0.03))
           :card-bg (if dark-p s2 s0)
-          :row-hover (etaf-ui-color-mix s0 ink (if dark-p 0.06 0.03))
+          :row-hover (etaf-color-mix s0 ink (if dark-p 0.06 0.03))
           :line (plist-get p :border)
           :line-soft (plist-get p :border-subtle)
           :line-strong (plist-get p :border-strong))))
 
-(etaf-ui-define-app-theme tabella
+(etaf-define-app-theme tabella
   :default 'inherit
   :group 'tabella
   :title "Tabella"
@@ -40,7 +40,7 @@
 
 (defun tabella-palette (&optional mode)
   "Return the resolved semantic palette for `tabella' and optional MODE."
-  (etaf-ui-dual-theme-palette
+  (etaf-dual-theme-palette
    :app 'tabella
    :appearance (and (memq mode '(dark light auto)) mode)))
 
@@ -113,7 +113,7 @@
 (defun tabella-theme-defaults (&optional mode)
   "Return the complete `etaf-ui' theme token plist for MODE."
   (let ((p (tabella-palette mode)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-button-padding '((lh 0) (ch 2))
                       :ui-button-radius '(px 0)
@@ -136,7 +136,7 @@
 
 (defun tabella-theme (&optional mode-ref)
   "Return a reactive computed holding `etaf-ui' theme tokens for MODE-REF."
-  (etaf-ui-dual-theme-ref
+  (etaf-dual-theme-ref
    :app 'tabella
    :name 'tabella-theme-tokens
    :appearance-ref mode-ref

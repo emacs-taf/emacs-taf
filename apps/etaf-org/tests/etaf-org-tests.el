@@ -1721,7 +1721,7 @@
           (when (stringp v)
             (should (string-match-p "\\`#[0-9a-fA-F]\\{6\\}\\'" v)))))))
   ;; Dark theme sunken must be strictly darker than page.
-  (let* ((dark-pal (etaf-ui-dual-theme-palette :app 'etaf-org :appearance 'dark))
+  (let* ((dark-pal (etaf-dual-theme-palette :app 'etaf-org :appearance 'dark))
          (lum-page (etaf-org-tests--luminance (plist-get dark-pal :bg)))
          (lum-sunken (etaf-org-tests--luminance (plist-get dark-pal :sunken))))
     (should (< lum-sunken lum-page)))

@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-agenda-i18n)
 (require 'etaf-agenda-theme)
@@ -255,13 +254,13 @@
       (etaf-agenda-set-language model code))))
 
 (defun etaf-agenda--pick-theme (model)
-  "Prompt via unified `etaf-ui-select-theme' to switch app or global theme."
-  (etaf-ui-select-theme 'etaf-agenda)
+  "Prompt via unified `etaf-select-theme' to switch app or global theme."
+  (etaf-select-theme 'etaf-agenda)
   (when-let* ((tref (plist-get model :theme)))
     (etaf-set-value tref (etaf-agenda-resolved-theme-pair)))
   (let* ((pal (etaf-agenda-palette))
          (fid (plist-get pal :family))
-         (fmeta (cdr (assq fid (etaf-ui-theme-families))))
+         (fmeta (cdr (assq fid (etaf-theme-families))))
          (flbl (etaf-agenda-tr (or (plist-get fmeta :label) (symbol-name fid))))
          (mlbl (etaf-agenda-tr
                 (if (eq (plist-get pal :effective-mode) 'dark) "Dark" "Light"))))

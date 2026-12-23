@@ -14,7 +14,6 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-weread)
 
 ;;; ---------------------------------------------------------------------------

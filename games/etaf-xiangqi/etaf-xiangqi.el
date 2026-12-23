@@ -3,7 +3,7 @@
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Version: 0.1.15
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-gamekit "0.2.7") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-gamekit "0.2.7") (etaf-ui "0.3.22"))
 ;;; Commentary:
 ;; Chu He presents OpenSpiel's xiangqi rules on a native ETAF board with both
 ;; palettes and a computer opponent. Graphical displays use vector
@@ -86,7 +86,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
         :optional nil))
 
 (require 'etaf-ui)
-(require 'etaf-shell)
+(require 'etaf)
 (defgroup etaf-xiangqi nil "Chu He xiangqi." :group 'games)
 (defcustom etaf-xiangqi-opponent 'computer-black
   "Who plays which side in new Xiangqi instances."
@@ -106,7 +106,6 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
        buffer-file-name)))
 ;; Installed archives compile each module separately, so `lisp' must be on
 ;; `load-path' while the byte compiler runs, not only when this entry loads.
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -132,7 +131,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
   (require 'etaf-xiangqi-views)
   (require 'etaf-xiangqi-app))
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-xiangqi
     :title "中国象棋"
     :icon "X"

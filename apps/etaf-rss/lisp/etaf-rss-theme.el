@@ -20,12 +20,12 @@
           :unread ink
           :read (plist-get p :ink-2)
           :feed info
-          :quote (etaf-ui-color-legible
-                  (etaf-ui-color-mix info ink (if dark-p 0.28 0.18))
+          :quote (etaf-color-legible
+                  (etaf-color-mix info ink (if dark-p 0.28 0.18))
                   bg 4.5)
           :time (plist-get p :ink-3))))
 
-(etaf-ui-define-app-theme etaf-rss
+(etaf-define-app-theme etaf-rss
   :default 'amber
   :group 'etaf-rss
   :title "RSS 阅读"
@@ -37,7 +37,7 @@
 
 (defun etaf-rss--initial-mode ()
   "Return initial `light' or `dark' surface mode for `etaf-rss'."
-  (if (plist-get (etaf-ui-dual-theme-palette :app 'etaf-rss) :dark-p)
+  (if (plist-get (etaf-dual-theme-palette :app 'etaf-rss) :dark-p)
       'dark
     'light))
 
@@ -50,7 +50,7 @@
          (req (or mode
                   (and (memq cell '(dark light)) cell)
                   (and (memq etaf-rss-theme '(dark light)) etaf-rss-theme))))
-    (etaf-ui-dual-theme-palette
+    (etaf-dual-theme-palette
      :app 'etaf-rss
      :appearance (and (memq req '(dark light auto)) req))))
 
@@ -61,7 +61,7 @@
 
 (defun etaf-rss-theme-defaults (&optional mode)
   "Return the ETAF UI token plist for MODE."
-  (etaf-ui-host-theme-tokens :palette (etaf-rss--palette mode)))
+  (etaf-host-theme-tokens :palette (etaf-rss--palette mode)))
 
 (provide 'etaf-rss-theme)
 ;;; etaf-rss-theme.el ends here

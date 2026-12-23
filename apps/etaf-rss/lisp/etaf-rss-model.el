@@ -23,7 +23,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-rss-theme)
 (require 'etaf-rss-parse)
 (require 'etaf-rss-service)
@@ -1122,7 +1121,7 @@ choice is remembered by the service, and it seeds the next session, so the
 reader keeps it after a restart."
   (unless (memq mode '(dark light))
     (signal 'etaf-rss-error (list (format "未知外观：%S" mode))))
-  (etaf-ui-set-app-theme 'etaf-rss mode)
+  (etaf-set-app-theme 'etaf-rss mode)
   (etaf-set-value etaf-rss--theme-mode mode)
   (etaf-rss--write app :theme-mode mode)
   (etaf-rss--write app :theme (etaf-rss-theme-defaults mode))

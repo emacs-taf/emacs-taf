@@ -101,7 +101,7 @@ The bar owns no frame: it reads as the bottom edge of the window."
         (list (etaf-node
                'box
                (list :background-color accent
-                     :color (etaf-ui-color-legible surface accent)
+                     :color (etaf-color-legible surface accent)
                      :padding-inline '(ch 1))
                (list (etaf-node 'text
                                 (list :font-family mono :font-weight 'bold)

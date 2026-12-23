@@ -5,8 +5,8 @@
 (require 'etaf)
 (require 'etaf-ui)
 
-(unless (assq 'telegram etaf-ui-custom-themes)
-  (etaf-ui-register-theme
+(unless (assq 'telegram etaf-custom-themes)
+  (etaf-register-theme
    'telegram
    :label "Telegram Sky (Day / Night)"
    :light-label "Sky Day"
@@ -36,7 +36,7 @@
             :info "#5eacef" :info-soft "#1c3146"
             :violet "#b896f7" :violet-soft "#2b233d")))
 
-(etaf-ui-define-app-theme etaf-telega
+(etaf-define-app-theme etaf-telega
   :default 'telegram
   :group 'etaf-telega
   :title "Telegram")
@@ -73,12 +73,12 @@
      (t 'light))))
 
 (defun etaf-telega--host-palette ()
-  "Return base semantic palette from `etaf-ui-dual-theme-palette'."
+  "Return base semantic palette from `etaf-dual-theme-palette'."
   (etaf-value etaf-telega--canvas-version)
   (let ((name (etaf-telega--theme-name)))
     (if (eq name 'native)
-        (etaf-ui-dual-theme-palette :family 'native)
-      (etaf-ui-dual-theme-palette
+        (etaf-dual-theme-palette :family 'native)
+      (etaf-dual-theme-palette
        :app 'etaf-telega
        :appearance (if (eq name 'light) 'light 'dark)))))
 
@@ -125,7 +125,7 @@
          (ink (plist-get p :ink-1))
          (muted (plist-get p :ink-2))
          (bdr (plist-get p :border)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-panel-bg panel
                       :ui-panel-fg ink

@@ -17,7 +17,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'etaf-agenda)
-(require 'etaf-shell)
+(require 'etaf)
 
 (defconst etaf-agenda-tests--viewport
   (list :viewport-width 1184 :viewport-height 672)
@@ -904,12 +904,12 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
               (pcase-let ((`(,r ,g ,b) (etaf-agenda-tests--hex-rgb info-fg)))
                 (should-not (and (> r 0.40) (> g 0.30) (> (- (min r g) b) 0.16))))
               ;; All 10 built-in Light/Dark dual-theme families + 3-seed custom theme pass WCAG AA
-              (let ((orig-fam etaf-ui-theme-family)
-                    (orig-app etaf-ui-theme-appearance)
-                    (orig-cus (copy-tree etaf-ui-custom-themes)))
+              (let ((orig-fam etaf-theme-family)
+                    (orig-app etaf-theme-appearance)
+                    (orig-cus (copy-tree etaf-custom-themes)))
                 (unwind-protect
                     (progn
-                      (etaf-ui-register-theme
+                      (etaf-register-theme
                        'user-zen
                        :label "User Zen"
                        :light '(:bg "#FAF9F5" :fg "#252620" :accent "#B84D00")
@@ -918,7 +918,7 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
                                      everforest nord tokyo-night gruvbox solarized
                                      user-zen))
                         (dolist (mode '(light dark))
-                          (etaf-ui-dual-theme-set :family fam :appearance mode)
+                          (etaf-dual-theme-set :family fam :appearance mode)
                           (let* ((remap (car (last (alist-get 'default face-remapping-alist))))
                                  (bg (plist-get remap :background))
                                  (ink (plist-get remap :foreground))
@@ -931,9 +931,9 @@ When MAX-X is non-nil, skip matches at or beyond pixel MAX-X."
                             (when (eq mode 'dark)
                               (pcase-let ((`(,r ,g ,b) (etaf-agenda-tests--hex-rgb bg)))
                                 (should (>= (* 255.0 (/ (+ r g b) 3.0)) 26.0))))))))
-                  (customize-set-variable 'etaf-ui-custom-themes orig-cus)
-                  (etaf-ui-dual-theme-set :family orig-fam :appearance orig-app)
-                  (etaf-ui-set-app-theme 'etaf-agenda 'inherit))))))
+                  (customize-set-variable 'etaf-custom-themes orig-cus)
+                  (etaf-dual-theme-set :family orig-fam :appearance orig-app)
+                  (etaf-set-app-theme 'etaf-agenda 'inherit))))))
       (set-face-attribute 'default frame :background orig-bg :foreground orig-fg)
       (set-face-attribute 'shadow frame :foreground orig-shadow)
       (set-face-attribute 'font-lock-type-face frame :foreground orig-type)

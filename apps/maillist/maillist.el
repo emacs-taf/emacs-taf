@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.4.10
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-shell "0.1.0") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: mail
 ;; URL: https://github.com/emacs-taf/maillist
 
@@ -443,7 +443,7 @@
 (require 'maillist-translate)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'maillist
     :title "邮件列表"
     :icon "@"

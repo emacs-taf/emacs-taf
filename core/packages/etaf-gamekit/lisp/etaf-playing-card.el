@@ -35,7 +35,7 @@
          (luma (if rgb (+ (* 0.2126 (nth 0 rgb)) (* 0.7152 (nth 1 rgb)) (* 0.0722 (nth 2 rgb))) 0.5))
          (target (if (< luma 0.35) "#FFFFFF" "#000000")))
     (if (stringp background)
-        (etaf-ui-color-mix background target (if (< luma 0.35) 0.14 0.08))
+        (etaf-color-mix background target (if (< luma 0.35) 0.14 0.08))
       "#EAE4D5")))
 
 (etaf-define-component etaf-playing-card

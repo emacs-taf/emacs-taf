@@ -89,7 +89,6 @@ LEGACY_AUTOLOAD_INTERACTIVE_FILES = frozenset({
     "apps/etaf-pomodoro/etaf-pomodoro.el",
     "apps/etaf-rss/etaf-rss.el",
     "apps/etaf-telega/etaf-telega.el",
-    "core/packages/etaf-posframe/etaf-posframe.el",
     "games/etaf-tanks/etaf-tanks.el",
     "games/etaf-xiangqi/etaf-xiangqi.el",
 })

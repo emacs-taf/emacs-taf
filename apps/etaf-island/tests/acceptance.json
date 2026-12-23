@@ -6,10 +6,8 @@
     "tests",
     "../etaf",
     "../etaf-ui",
-    "../etaf-shell",
     "../ebox",
-    "../ecss",
-    "../etaf-posframe"
+    "../ecss"
   ],
   "support": []
 }

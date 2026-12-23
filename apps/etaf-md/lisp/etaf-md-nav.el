@@ -14,7 +14,6 @@
 (require 'etaf)
 (require 'etaf-media)
 (require 'etaf-doc)
-(require 'etaf-shell)
 (require 'etaf-md-session)
 (require 'etaf-md-cache)
 (require 'etaf-md-parse)

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.0
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: games, cards
 ;; URL: https://github.com/emacs-taf/etaf-balatro
 
@@ -149,7 +149,6 @@
 
 ;;; Code:
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -170,7 +169,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-balatro-theme)
 (require 'etaf-balatro-engine)
 (require 'etaf-balatro-model)
@@ -183,7 +182,7 @@
 (require 'etaf-balatro-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-balatro
     :title "小丑牌 · Balatro"
     :icon "J"

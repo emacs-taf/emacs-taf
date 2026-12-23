@@ -16,7 +16,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-bili-theme)
@@ -379,7 +378,7 @@
                             :modes etaf-bili--theme-modes))
     (etaf-watch etaf-bili--theme-mode-ref
                 (lambda (mode _old)
-                  (etaf-ui-set-app-theme 'etaf-bili mode)
+                  (etaf-set-app-theme 'etaf-bili mode)
                   (etaf-set-value (etaf-bili--session-theme-ref session)
                                   (etaf-bili-theme-defaults mode))
                   (etaf-bili--pip-apply-theme session))
@@ -629,10 +628,10 @@ SESSION defaults to the current buffer's session, opening `*Bili*' if needed."
   "Switch the client palette without changing the frame or user theme."
   (interactive)
   (let* ((session (etaf-bili--current))
-         (cur (cdr (etaf-ui-app-theme-spec 'etaf-bili)))
+         (cur (cdr (etaf-app-theme-spec 'etaf-bili)))
          (next (if (eq cur 'light) 'dark 'light)))
     (etaf-set-value etaf-bili--theme-mode-ref next)
-    (etaf-ui-set-app-theme 'etaf-bili next)
+    (etaf-set-app-theme 'etaf-bili next)
     (etaf-set-value (etaf-bili--session-theme-ref session)
                     (etaf-bili-theme-defaults next))))
 

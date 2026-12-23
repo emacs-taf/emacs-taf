@@ -1736,7 +1736,7 @@ surfaces maintain at least 4.5:1 contrast."
                                              face)))
                               (t nil))))
                     (should (stringp fg))
-                    (should (>= (etaf-ui-color-contrast fg bg) 4.5))))))
+                    (should (>= (etaf-color-contrast fg bg) 4.5))))))
           (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
           (when (get-buffer buf) (kill-buffer buf)))))))
 

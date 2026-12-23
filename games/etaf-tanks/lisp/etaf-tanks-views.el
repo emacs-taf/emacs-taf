@@ -12,7 +12,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf-ui)
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-gamekit)
 (require 'etaf-tanks-theme)
 (require 'etaf-tanks-maps)
@@ -376,7 +376,7 @@ GRAPHIC shows native frames from a private directory the instance owns."
              (appearance
               (etaf-computed
                (lambda ()
-                 (if (plist-get (etaf-ui-dual-theme-palette
+                 (if (plist-get (etaf-dual-theme-palette
                                  :app 'etaf-tanks
                                  :appearance (etaf-value appearance-override))
                                 :dark-p)

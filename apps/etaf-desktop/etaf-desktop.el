@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.1.16
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: ui, desktop, tools
 ;; URL: https://github.com/emacs-taf/etaf-desktop
 
@@ -568,7 +568,6 @@
 ;;
 ;;; Code:
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -605,7 +604,7 @@
       default-directory)
   "Directory of this package entry, resolved when it is loaded.")
 
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-desktop-theme)
 (require 'etaf-desktop-shell)
 (require 'etaf-desktop-state)
@@ -629,7 +628,7 @@
     (etaf-desktop-demo-open buffer-or-name)))
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-desktop
     :title "ETAF 桌面"
     :icon "D"

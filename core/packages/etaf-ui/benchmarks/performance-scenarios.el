@@ -665,8 +665,8 @@ ACTION is `step', `page' or `jump'."
       (insert initial)
       (visual-line-mode 1)
       (when shared
-        (etaf-ui-editor-mode 1)
-        (etaf-ui-editor-configure :placeholder "Write here"))
+        (etaf-editor-mode 1)
+        (etaf-editor-configure :placeholder "Write here"))
       (goto-char (point-max)))
     (list :buffer buffer
           :invoke (lambda (_sample)

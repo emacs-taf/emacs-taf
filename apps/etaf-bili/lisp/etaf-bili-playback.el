@@ -14,7 +14,6 @@
 (require 'subr-x)
 (require 'browse-url)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-bili-theme)

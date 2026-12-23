@@ -10,9 +10,9 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'etaf)
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-surface)
-(require 'etaf-ui-svg)
 
 (defconst etaf-ui--qr-face '(:foreground "#000000" :background "#FFFFFF")
   "Anonymous face keeping a painted sign-in code scannable.
@@ -183,7 +183,7 @@ line spacing."
         (let* ((body (format "<rect width='%d' height='%d' fill='#FFFFFF'/><path fill='#000000' shape-rendering='crispEdges' d='%s'/>"
                              width-px height-px
                              (mapconcat #'identity (nreverse segs) "")))
-               (img (etaf-ui-svg-image body width-px height-px
+               (img (etaf-svg-image body width-px height-px
                                        (list 0 0 width-px height-px))))
           (list :image img :columns img-cols :rows img-rows))))))
 

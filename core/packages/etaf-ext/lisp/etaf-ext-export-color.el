@@ -164,7 +164,7 @@
                    (nrgb (color-hsl-to-rgb h (* s 0.2) nl)))
               (etaf-ext-export--rgb01-to-hex (nth 0 nrgb) (nth 1 nrgb)
                                              (nth 2 nrgb)))
-          (etaf-ui-color-legible c "#ffffff" 3.2)))))))
+          (etaf-color-legible c "#ffffff" 3.2)))))))
 
 (defun etaf-ext-export--remap-fg-light (hex bg-light canvas-hex &optional rule-p)
   "Remap foreground HEX from dark CANVAS-HEX to stay legible over BG-LIGHT.
@@ -190,13 +190,13 @@ least 4.5:1 WCAG AA contrast over BG-LIGHT."
                  (nrgb (color-hsl-to-rgb h (* s 0.18) nl))
                  (cand (etaf-ext-export--rgb01-to-hex
                         (nth 0 nrgb) (nth 1 nrgb) (nth 2 nrgb))))
-            (etaf-ui-color-legible cand bg 4.5)))
+            (etaf-color-legible cand bg 4.5)))
          (t
           (let* ((nl (min l 0.44))
                  (nrgb (color-hsl-to-rgb h (min 0.85 (max s 0.45)) nl))
                  (cand (etaf-ext-export--rgb01-to-hex
                         (nth 0 nrgb) (nth 1 nrgb) (nth 2 nrgb))))
-            (etaf-ui-color-legible cand bg 4.5)))))))))
+            (etaf-color-legible cand bg 4.5)))))))))
 
 (defconst etaf-ext-export--svg-named-colors
   '(("white" . "#ffffff")

@@ -4,7 +4,6 @@
     ".",
     "../etaf-gamekit",
     "../etaf-ui",
-    "../etaf-shell",
     "../etaf",
     "../ebox",
     "../ecss"

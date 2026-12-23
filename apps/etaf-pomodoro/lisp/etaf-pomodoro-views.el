@@ -71,13 +71,13 @@
          (radius 22)
          (circumference (* 2 float-pi radius))
          (filled (* circumference (max 0.0 (min 1.0 fraction)))))
-    (etaf-ui-svg-image
+    (etaf-svg-image
      (concat
-      (etaf-ui-svg-circle center center radius
+      (etaf-svg-circle center center radius
                           :fill "none"
                           :stroke (plist-get palette :ui-disabled-bg)
                           :stroke-width 4)
-      (etaf-ui-svg-circle center center radius
+      (etaf-svg-circle center center radius
                           :fill "none"
                           :stroke (plist-get palette :ui-accent)
                           :stroke-width 4

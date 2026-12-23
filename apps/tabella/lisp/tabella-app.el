@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'tabella-theme)
 (require 'tabella-frontmatter)

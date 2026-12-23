@@ -29,7 +29,7 @@ GROUP is non-nil for lattice strokes that share the line style."
          (x0 (/ width 2.0)) (y0 (/ height 2.0)) (items nil))
     (cl-flet ((stroke (x1 y1 x2 y2)
                 (push (list (min x1 x2) (min y1 y2) (max x1 x2) (max y1 y2) t
-                            (etaf-ui-svg-line x1 y1 x2 y2))
+                            (etaf-svg-line x1 y1 x2 y2))
                       items)))
       (dotimes (r 10)
         (stroke x0 (+ y0 (* r height)) (+ x0 (* 8 width)) (+ y0 (* r height))))
@@ -58,12 +58,12 @@ GROUP is non-nil for lattice strokes that share the line style."
       (let ((x (* (car entry) width)) (y (+ (* 5 height) (* height 0.15)))
             (size (* height 0.39)))
         (push (list (- x (* 2 size)) (- y size) (+ x (* 2 size)) (+ y (* 0.5 size)) nil
-                    (etaf-ui-svg-text x y (cdr entry)
+                    (etaf-svg-text x y (cdr entry)
                                       :font-family "Songti SC,STSong,serif"
                                       :font-size size :text-anchor "middle" :fill river))
               items)))
-    (cons (concat (etaf-ui-svg-rect 0 0 (* 9 width) (* 10 height) :fill paper)
-                  (etaf-ui-svg-rect 5 5 (- (* 9 width) 10) (- (* 10 height) 10)
+    (cons (concat (etaf-svg-rect 0 0 (* 9 width) (* 10 height) :fill paper)
+                  (etaf-svg-rect 5 5 (- (* 9 width) 10) (- (* 10 height) 10)
                                     :rx 9 :fill "none" :stroke edge :stroke-width 1.2))
           (nreverse items))))
 
@@ -82,7 +82,7 @@ saves decoding the complete board for every intersection."
           (push (nth 5 item) text))))
     (concat (car parts)
             (and lattice
-                 (etaf-ui-svg-group (apply #'concat (nreverse lattice))
+                 (etaf-svg-group (apply #'concat (nreverse lattice))
                                     :fill "none" :stroke (plist-get palette :xq-line)
                                     :stroke-width .85))
             (apply #'concat (nreverse text)))))
@@ -108,12 +108,12 @@ discarding the artwork that is still being shown."
   (let ((radius (* (min (plist-get metrics :width) (plist-get metrics :height)) 0.385))
         (ink (plist-get palette (if (eq (etaf-xiangqi--side piece) 'red) :xq-red :xq-black))))
     (concat
-     (etaf-ui-svg-circle x (+ y 1.7) (+ radius 0.8)
+     (etaf-svg-circle x (+ y 1.7) (+ radius 0.8)
                          :fill (plist-get palette :xq-shadow) :opacity .20)
-     (etaf-ui-svg-circle x y radius :fill (plist-get palette :xq-piece)
+     (etaf-svg-circle x y radius :fill (plist-get palette :xq-piece)
                          :stroke (plist-get palette :xq-edge) :stroke-width 1.1)
-     (etaf-ui-svg-circle x y (- radius 3.1) :fill "none" :stroke ink :stroke-width .85 :opacity .72)
-     (etaf-ui-svg-text x (+ y (* radius 0.41)) (etaf-xiangqi--glyph piece)
+     (etaf-svg-circle x y (- radius 3.1) :fill "none" :stroke ink :stroke-width .85 :opacity .72)
+     (etaf-svg-text x (+ y (* radius 0.41)) (etaf-xiangqi--glyph piece)
                        :font-family "Songti SC,STSong,Noto Serif CJK SC,serif"
                        :font-weight 600 :font-size (* radius 1.24) :text-anchor "middle" :fill ink))))
 
@@ -139,21 +139,21 @@ this cell's SVG viewport; it never changes tile geometry or activation."
                                                  (* row height) width height)))
           (when (and marker (not selected))
             (setq body (concat body
-                               (etaf-ui-svg-rect
+                               (etaf-svg-rect
                                 (+ (* column width) 3) (+ (* row height) 3) (- width 6) (- height 6)
                                 :rx 5 :fill "none" :stroke (plist-get palette :ui-warning-fg)
                                 :stroke-width (if (eq marker 'to) 2 1.4)
                                 :stroke-dasharray (when (eq marker 'from) "3 3")))))
           (when checked
             (setq body (concat body
-                               (etaf-ui-svg-rect
+                               (etaf-svg-rect
                                 (+ (* column width) 3) (+ (* row height) 3)
                                 (- width 6) (- height 6)
                                 :rx 5 :fill "none" :stroke (plist-get palette :ui-danger-fg)
                                 :stroke-width 2))))
           (when (or focused selected)
             (setq body (concat body
-                               (etaf-ui-svg-circle x y (+ radius 3)
+                               (etaf-svg-circle x y (+ radius 3)
                                                    :fill "none" :stroke accent
                                                    :stroke-width (if selected 2.3 1.2)
                                                    :stroke-dasharray (unless selected "3 3")))))
@@ -162,18 +162,18 @@ this cell's SVG viewport; it never changes tile geometry or activation."
           (when target
             (setq body (concat body
                                (if piece
-                                   (etaf-ui-svg-circle x y (+ radius 1)
+                                   (etaf-svg-circle x y (+ radius 1)
                                                        :fill "none" :stroke accent
                                                        :stroke-width 2.4)
                                  (concat
-                                  (etaf-ui-svg-circle x y 4 :fill accent)
-                                  (etaf-ui-svg-circle x y 7.5 :fill "none"
+                                  (etaf-svg-circle x y 4 :fill accent)
+                                  (etaf-svg-circle x y 7.5 :fill "none"
                                                       :stroke accent :stroke-width .8
                                                       :opacity .65))))))
           (when sprite
             (setq body (concat body (etaf-xiangqi--stone-art
                                     palette metrics (nth 1 sprite) (nth 2 sprite) (car sprite)))))
-          (let ((image (etaf-ui-svg-image
+          (let ((image (etaf-svg-image
                         body width height
                         (list (* column width) (* row height) width height))))
             (etaf-xiangqi--cache-put cache key image))))))

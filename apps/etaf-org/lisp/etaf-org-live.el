@@ -22,7 +22,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-doc)
-(require 'etaf-shell)
 (require 'etaf-org-parse)
 (require 'etaf-org-model)
 

@@ -47,8 +47,6 @@ CORE_LOAD_ORDER = (
     "ebox",
     "etaf",
     "etaf-ui",
-    "etaf-shell",
-    "etaf-posframe",
     "etaf-media",
     "etaf-doc",
     "etaf-ext",

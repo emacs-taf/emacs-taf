@@ -13,7 +13,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-web-cache)
 (require 'etaf-web-adapter)
 (require 'etaf-web-views)

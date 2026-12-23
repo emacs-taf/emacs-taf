@@ -24,14 +24,14 @@
          (dark-p (plist-get p :dark-p)))
     (list :code-bg (if dark-p "#2b2e33" s3)
           :quote-bar (plist-get p :border-strong)
-          :quote-bg (etaf-ui-color-mix bg ink 0.03)
+          :quote-bg (etaf-color-mix bg ink 0.03)
           :table-header s1
-          :table-stripe (etaf-ui-color-mix bg ink 0.02)
+          :table-stripe (etaf-color-mix bg ink 0.02)
           :heading ink
           :heading-rule (plist-get p :border)
           :sidebar-current (if dark-p "#14243a" (plist-get p :select)))))
 
-(etaf-ui-define-app-theme etaf-manual
+(etaf-define-app-theme etaf-manual
   :default 'document
   :group 'etaf-manual
   :title "ETAF 手册"
@@ -43,24 +43,24 @@
     (if (eq theme 'auto) (etaf-appearance) theme)))
 
 (defun etaf-manual-reader-palette (theme)
-  "Return THEME's palette alist, backed by `etaf-ui-dual-theme-palette'."
+  "Return THEME's palette alist, backed by `etaf-dual-theme-palette'."
   (let* ((req (or theme 'auto))
          (p (cond
              ((eq req 'auto)
-              (etaf-ui-dual-theme-palette
+              (etaf-dual-theme-palette
                :app 'etaf-manual :appearance (etaf-appearance)))
              ((memq req '(dark light))
-              (etaf-ui-dual-theme-palette
+              (etaf-dual-theme-palette
                :app 'etaf-manual :appearance req))
              ((eq req 'sepia)
-              (etaf-ui-dual-theme-palette
+              (etaf-dual-theme-palette
                :family 'paper :appearance 'light
                :derive #'etaf-manual-reader--derive))
              ((eq req 'inherit)
-              (etaf-ui-dual-theme-palette
+              (etaf-dual-theme-palette
                :family 'inherit :derive #'etaf-manual-reader--derive))
-             ((assq req (etaf-ui-theme-families))
-              (etaf-ui-dual-theme-palette
+             ((assq req (etaf-theme-families))
+              (etaf-dual-theme-palette
                :family req :derive #'etaf-manual-reader--derive))
              (t
               (signal 'etaf-manual-error
@@ -71,7 +71,7 @@
   "Return the ETAF UI token plist for THEME."
   (let* ((pal (etaf-manual-reader-palette theme))
          (g (lambda (k) (cdr (assq k pal)))))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette pal
      :overrides (list :ink (funcall g :ink)
                       :paper (funcall g :bg)

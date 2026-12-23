@@ -13,7 +13,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-media)
-(require 'etaf-shell)
 (require 'etaf-org-node)
 (require 'etaf-org-parse)
 (require 'etaf-org-state)

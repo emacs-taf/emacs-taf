@@ -15,7 +15,6 @@
 
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-shell)
 
 (define-error 'etaf-pomodoro-error "Invalid Pomodoro operation")
 

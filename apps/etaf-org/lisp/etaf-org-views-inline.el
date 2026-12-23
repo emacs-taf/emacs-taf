@@ -21,8 +21,8 @@
 (require 'etaf-org-model)
 (require 'etaf-org-env)
 
-(declare-function etaf-ui-color-legible "etaf-ui" (color background &optional ratio))
-(declare-function etaf-ui-color-contrast "etaf-ui" (first second))
+(declare-function etaf-color-legible "etaf-ui" (color background &optional ratio))
+(declare-function etaf-color-contrast "etaf-ui" (first second))
 (declare-function etaf-org--mix-color "etaf-org-theme" (first second ratio))
 
 (defconst etaf-org--measure-gutter 2

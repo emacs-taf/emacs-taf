@@ -15,19 +15,18 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-island-theme)
 (require 'etaf-island-sensors)
 (require 'etaf-island-model)
 (require 'etaf-island-views)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
-(declare-function etaf-posframe-refresh "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-reshape "etaf-posframe" (panel &rest options))
-(declare-function etaf-posframe-unfocus "etaf-posframe" (panel))
-(declare-function etaf-posframe-panel-frame "etaf-posframe" (panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
+(declare-function etaf-posframe-live-p "etaf" (panel))
+(declare-function etaf-posframe-refresh "etaf" (&optional panel))
+(declare-function etaf-posframe-reshape "etaf" (panel &rest options))
+(declare-function etaf-posframe-unfocus "etaf" (panel))
+(declare-function etaf-posframe-panel-frame "etaf" (panel))
 
 (defconst etaf-island--buffer-name "*ETAF Island*"
   "Buffer name used by `etaf-island-open'.")
@@ -477,7 +476,7 @@ FOCUS-ACTION may be `focus', `unfocus', or nil (preserve focus discipline)."
   "Show ETAF Island in a headerless draggable top-center `etaf-posframe' capsule.
 Signals `etaf-island-error' when `etaf-posframe' is unavailable."
   (interactive)
-  (unless (require 'etaf-posframe nil t)
+  (unless (and (require 'etaf nil t) (require 'posframe nil t))
     (signal 'etaf-island-error
             (list "etaf-posframe is required for floating island panels")))
   (let ((sess (etaf-island--ensure-session session)))
@@ -492,7 +491,7 @@ If hidden or compact, expands and focuses the floating island for full
 keyboard operation.  If already expanded, collapses back to the compact
 capsule and returns focus to the editor."
   (interactive)
-  (unless (require 'etaf-posframe nil t)
+  (unless (and (require 'etaf nil t) (require 'posframe nil t))
     (signal 'etaf-island-error
             (list "etaf-posframe is required for floating island panels")))
   (let* ((sess (etaf-island--ensure-session session))
@@ -560,7 +559,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
                (not (and etaf-island--panel
                          (fboundp 'etaf-posframe-live-p)
                          (etaf-posframe-live-p etaf-island--panel)))
-               (require 'etaf-posframe nil t))
+               (and (require 'etaf nil t) (require 'posframe nil t)))
       (ignore-errors (etaf-island-show sess)))))
 
 (defun etaf-island--on-protocol-activity (event _id _entry)
@@ -570,7 +569,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
              (not (and etaf-island--panel
                        (fboundp 'etaf-posframe-live-p)
                        (etaf-posframe-live-p etaf-island--panel)))
-             (require 'etaf-posframe nil t))
+             (and (require 'etaf nil t) (require 'posframe nil t)))
     (ignore-errors (etaf-island-show))))
 
 (defvar etaf-island-mode)
@@ -583,7 +582,7 @@ Supports either ACTIONS list or single ACTION-LABEL/ON-ACTION convenience pair."
              (or (not etaf-island-auto-hide-idle)
                  (etaf-activity-list)
                  (etaf-notify-list))
-             (require 'etaf-posframe nil t))
+             (and (require 'etaf nil t) (require 'posframe nil t)))
     (ignore-errors (etaf-island-show))))
 
 ;;;###autoload
@@ -604,7 +603,7 @@ floating top-center capsule on graphical displays unless idle-hidden."
                    (or (not etaf-island-auto-hide-idle)
                        (etaf-activity-list)
                        (etaf-notify-list))
-                   (require 'etaf-posframe nil t))
+                   (and (require 'etaf nil t) (require 'posframe nil t)))
           (if after-init-time
               (ignore-errors (etaf-island-show))
             (add-hook 'window-setup-hook #'etaf-island--startup-show))))

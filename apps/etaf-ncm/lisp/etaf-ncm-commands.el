@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-ui)
 (require 'etaf-ncm-theme)
 (require 'etaf-ncm-service)
@@ -491,7 +490,7 @@ The mode cell is the player's one appearance state: `T' writes the same cell
 switches, the player and the panel around it repaint together."
   (let* ((model (etaf-ncm--current-model))
          (mode (if (eq (etaf-ncm--effective-mode) 'dark) 'light 'dark)))
-    (etaf-ui-set-app-theme 'etaf-ncm mode)
+    (etaf-set-app-theme 'etaf-ncm mode)
     (etaf-set-value etaf-ncm--theme-mode mode)
     (etaf-ncm--write model :theme (etaf-ncm-theme-defaults mode))
     (etaf-ncm--write model :message

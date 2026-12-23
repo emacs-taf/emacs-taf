@@ -15,7 +15,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-youtube-service)

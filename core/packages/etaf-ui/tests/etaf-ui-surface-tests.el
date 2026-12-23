@@ -709,5 +709,212 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
           (etaf-unmount runtime))))))
 
+(defun etaf-ui-surface-test--settle (seconds)
+  "Let child-frame modal panels finish deferred fits for SECONDS."
+  (sit-for seconds)
+  (sit-for seconds))
+
+(defun etaf-ui-surface-test--top-frame ()
+  "Return the top-level graphical host frame."
+  (let ((frame (selected-frame)))
+    (while (frame-parent frame)
+      (setq frame (frame-parent frame)))
+    frame))
+
+(ert-deftest etaf-ui-posframe-hosts-dialog-and-key-help-in-child-frames ()
+  "Centered dialogs and key help open in real child frames over dimmed backdrops."
+  (skip-unless (display-graphic-p))
+  (let* ((etaf-ui-modal-use-child-frame t)
+         (origin (selected-frame))
+         (parent-buf (generate-new-buffer " *etaf-posframe-modal-parent*"))
+         (open (etaf-ref nil))
+         (step (etaf-ref 1)))
+    (unwind-protect
+        (progn
+          (switch-to-buffer parent-buf)
+          (let ((parent-win (selected-window)))
+            (etaf-mount
+             parent-buf
+             (etaf-view
+              (column :width '(ch 80) :height '(lh 24)
+                (box :color "#FFFFFF" "Underlay")
+                (etaf-button :ref 'opener :label "Open"
+                             :on-press (lambda () (setf (etaf-value open) t)))
+                (etaf-dialog :open open :title "Posframe Dialog" :width '(ch 44)
+                             :on-close (lambda () (setf (etaf-value open) nil))
+                  (etaf-label :text (format "Modal step %d" (etaf-value step)))))))
+            (let ((rt (etaf-runtime-for-buffer parent-buf)))
+              (etaf-focus rt 'opener)
+              (etaf-activate rt)
+              (etaf-ui-surface-test--settle 0.15)
+              ;; Dialog opens in a focused child frame; parent keeps only dimmed underlay.
+              (should (etaf-value open))
+              (should-not (eq (selected-frame) origin))
+              (should (eq (frame-parent (selected-frame)) origin))
+              (with-current-buffer parent-buf
+                (should (string-match-p "Underlay" (buffer-string)))
+                (should-not (string-match-p "Posframe Dialog" (buffer-string))))
+              (with-current-buffer (window-buffer (frame-root-window (selected-frame)))
+                (should (string-match-p "Posframe Dialog" (buffer-string)))
+                (should (string-match-p "Modal step 1" (buffer-string))))
+              ;; Reactive update repaints inside the child frame in place.
+              (setf (etaf-value step) 2)
+              (etaf-ui-surface-test--settle 0.1)
+              (let ((modal-frame (selected-frame)))
+                (with-current-buffer (window-buffer (frame-root-window modal-frame))
+                  (should (string-match-p "Modal step 2" (buffer-string))))
+                ;; Switching the owning window to another buffer hides the modal
+                ;; child frame; activation hooks keep it hidden until switching back.
+                (with-selected-frame origin
+                  (set-window-buffer parent-win (get-buffer-create "*scratch*")))
+                (etaf-ui-surface-test--settle 0.05)
+                (should-not (frame-visible-p modal-frame))
+                (let ((etaf-posframe-hide-inactive t)
+                      (last-command-event
+                       (list 'mouse-1 (list (frame-root-window modal-frame) 1 '(0 . 0) 0))))
+                  (cl-letf (((symbol-function 'frame-focus-state) (lambda (&rest _) t)))
+                    (run-hooks 'post-command-hook)))
+                (should-not (frame-visible-p modal-frame))
+                (with-selected-frame origin
+                  (set-window-buffer parent-win parent-buf))
+                (etaf-ui-surface-test--settle 0.05)
+                (should (frame-visible-p modal-frame))
+                (select-frame-set-input-focus modal-frame))
+              ;; Escape inside the modal child frame dismisses and returns focus.
+              (with-current-buffer (window-buffer (frame-root-window (selected-frame)))
+                (let ((cmd (key-binding (kbd "<escape>"))))
+                  (should (commandp cmd))
+                  (call-interactively cmd)))
+              (etaf-ui-surface-test--settle 0.1)
+              (should-not (etaf-value open))
+              (should (eq (selected-frame) origin))
+              (should (eq (selected-window) parent-win))
+              (should (eq 'opener (etaf-focused-host-ref rt)))
+              ;; Closing a modal child frame externally via `etaf-posframe-hide'
+              ;; also dismisses the parent dialog state so backdrop never sticks.
+              (etaf-focus rt 'opener)
+              (etaf-activate rt)
+              (etaf-ui-surface-test--settle 0.15)
+              (should (etaf-value open))
+              (with-current-buffer (window-buffer (frame-root-window (selected-frame)))
+                (etaf-posframe-hide))
+              (etaf-ui-surface-test--settle 0.1)
+              (should-not (etaf-value open))
+              ;; `?` key help also opens in a real child frame where `q` does not kill it,
+              ;; and repeated `?` presses never stack nested help frames.
+              (etaf-help rt)
+              (etaf-ui-surface-test--settle 0.15)
+              (let ((help-frame (selected-frame))
+                    (frames-before (length (frame-list))))
+                (should-not (eq help-frame origin))
+                (should (eq (frame-parent help-frame) origin))
+                (with-current-buffer (window-buffer (frame-root-window help-frame))
+                  (should (string-match-p "快捷键" (buffer-string)))
+                  ;; Both remapped `?` and direct `(etaf-help)` stay single-frame.
+                  (let* ((raw (key-binding (kbd "?")))
+                         (cmd (or (command-remapping raw) raw)))
+                    (should (commandp cmd))
+                    (call-interactively cmd)
+                    (call-interactively cmd))
+                  (etaf-help)
+                  (etaf-ui-surface-test--settle 0.1)
+                  (should (eq (selected-frame) help-frame))
+                  (should (= (length (frame-list)) frames-before))
+                  (let ((cmd (key-binding (kbd "<escape>"))))
+                    (should (commandp cmd))
+                    (call-interactively cmd)))
+                (etaf-ui-surface-test--settle 0.1)
+                (should (eq (selected-frame) origin))))))
+      (when-let* ((rt (etaf-runtime-for-buffer parent-buf)))
+        (ignore-errors (etaf-unmount rt)))
+      (when (buffer-live-p parent-buf)
+        (kill-buffer parent-buf)))))
+
+
+(ert-deftest etaf-ui-posframe-rapid-dialog-toggles-recycle-child-frame ()
+  "Rapid centered `etaf-dialog' open/close storms recycle graphical child frames cleanly."
+  (skip-unless (display-graphic-p))
+  (let ((origin (etaf-ui-surface-test--top-frame)))
+    (unwind-protect
+        (progn
+          ;; 25 rapid centered `etaf-dialog' open/close cycles also reuse the
+          ;; parked graphical child frame and restore focus cleanly every time.
+          (let* ((etaf-ui-modal-use-child-frame t)
+                 (parent-buf (generate-new-buffer " *etaf-posframe-rapid-modal*"))
+                 (open (etaf-ref nil))
+                 (frames-before (length (frame-list))))
+            (unwind-protect
+                (progn
+                  (with-selected-frame origin
+                    (switch-to-buffer parent-buf)
+                    (etaf-mount
+                     parent-buf
+                     (etaf-view
+                      (column :width '(ch 80) :height '(lh 24)
+                        (box "Base")
+                        (etaf-dialog :open open :title "Rapid Modal" :width '(ch 44)
+                                     :on-close (lambda () (setf (etaf-value open) nil))
+                          (etaf-label :text "Press g repeatedly"))))))
+                  (dotimes (_ 25)
+                    (setf (etaf-value open) t)
+                    (should (etaf-value open))
+                    (let ((mf (selected-frame)))
+                      (should-not (eq mf origin))
+                      (should (eq (frame-parent mf) origin))
+                      (should (frame-visible-p mf)))
+                    (setf (etaf-value open) nil)
+                    (should-not (etaf-value open))
+                    (should (eq (selected-frame) origin))
+                    (should-not (etaf-posframe-panels)))
+                  (should (<= (length (frame-list)) frames-before)))
+              (when-let* ((rt (etaf-runtime-for-buffer parent-buf)))
+                (ignore-errors (etaf-unmount rt)))
+              (when (buffer-live-p parent-buf)
+                (kill-buffer parent-buf)))))
+      (mapc #'etaf-posframe-hide (etaf-posframe-panels))
+      (ignore-errors (select-frame-set-input-focus origin)))))
+
+(ert-deftest etaf-ui-posframe-nested-modal-teardown-restores-active-frame ()
+  "Closing an outer modal while a nested help modal is open unwinds both to the active parent frame."
+  (skip-unless (display-graphic-p))
+  (let* ((etaf-ui-modal-use-child-frame t)
+         (origin (etaf-ui-surface-test--top-frame))
+         (parent-buf (generate-new-buffer " *etaf-posframe-nested-modal*"))
+         (open (etaf-ref nil)))
+    (unwind-protect
+        (progn
+          (with-selected-frame origin
+            (switch-to-buffer parent-buf)
+            (etaf-mount
+             parent-buf
+             (etaf-view
+              (column :width '(ch 80) :height '(lh 24)
+                (box "Host")
+                (etaf-dialog :open open :title "Outer Dialog" :width '(ch 44)
+                             :on-close (lambda () (setf (etaf-value open) nil))
+                  (etaf-label :text "Outer body"))))))
+          (setf (etaf-value open) t)
+          (etaf-ui-surface-test--settle 0.1)
+          (let ((outer-frame (selected-frame)))
+            (should-not (eq outer-frame origin))
+            (with-current-buffer (window-buffer (frame-root-window outer-frame))
+              (etaf-help))
+            (etaf-ui-surface-test--settle 0.1)
+            (should (>= (length (etaf-posframe-panels)) 2))
+            ;; Dismissing the outer modal tears down the nested help modal too
+            ;; and restores focus to ORIGIN rather than a parked child frame.
+            (setf (etaf-value open) nil)
+            (etaf-ui-surface-test--settle 0.1)
+            (should-not (etaf-posframe-panels))
+            (should (eq (selected-frame) origin))
+            (should (frame-visible-p origin))))
+      (mapc #'etaf-posframe-hide (etaf-posframe-panels))
+      (when-let* ((rt (etaf-runtime-for-buffer parent-buf)))
+        (ignore-errors (etaf-unmount rt)))
+      (when (buffer-live-p parent-buf)
+        (kill-buffer parent-buf))
+      (ignore-errors (select-frame-set-input-focus origin)))))
+
+
 (provide 'etaf-ui-surface-tests)
 ;;; etaf-ui-surface-tests.el ends here

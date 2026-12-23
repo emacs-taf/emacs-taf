@@ -344,7 +344,7 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
   "Show SESSION with palette THEME; return SESSION."
   (unless (or (memq theme '(auto native inherit))
               (assq theme etaf-md-themes)
-              (assq theme (etaf-ui-theme-families)))
+              (assq theme (etaf-theme-families)))
     (signal 'etaf-md-error
             (list (format "Unknown markdown preview theme: %S" theme))))
   (let ((face-p (memq theme '(auto native))))

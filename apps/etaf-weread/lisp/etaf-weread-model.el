@@ -193,7 +193,7 @@ other Lisp callers."
                        (etaf-weread-make-client))))
          (settings (etaf-weread--settings-read)))
     (when (memq (plist-get settings :theme) '(dark light sepia))
-      (etaf-ui-set-app-theme 'etaf-weread (plist-get settings :theme))
+      (etaf-set-app-theme 'etaf-weread (plist-get settings :theme))
       (etaf-set-value etaf-weread--theme-mode etaf-weread-theme))
     (list :client client
           :buffer nil
@@ -473,7 +473,7 @@ dark palette opposite the appearance it resolves to.  The choice is stored in
          (cur (let ((m (etaf-value etaf-weread--theme-mode)))
                 (if (eq m 'auto) (etaf-appearance) m)))
          (mode (or (cadr (memq cur order)) 'dark)))
-    (etaf-ui-set-app-theme 'etaf-weread mode)
+    (etaf-set-app-theme 'etaf-weread mode)
     (etaf-set-value etaf-weread--theme-mode mode)
     (etaf-weread--write app :theme (etaf-weread-theme-defaults mode))
     (etaf-weread--settings-write app)

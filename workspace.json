@@ -37,13 +37,6 @@
       "url": "https://github.com/emacs-taf/etaf.git",
       "branch": "main"
     },
-    "etaf-shell": {
-      "path": "core/packages/etaf-shell",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
-    },
     "etaf-agenda": {
       "path": "apps/etaf-agenda",
       "role": "application",
@@ -155,13 +148,6 @@
       "branch": "main",
       "repo": "emacs-taf/etaf-pomodoro",
       "url": "https://github.com/emacs-taf/etaf-pomodoro.git"
-    },
-    "etaf-posframe": {
-      "path": "core/packages/etaf-posframe",
-      "role": "framework",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
     },
     "etaf-reader": {
       "path": "apps/etaf-reader",

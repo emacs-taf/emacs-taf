@@ -24,8 +24,8 @@
 (require 'etaf-org-env)
 (require 'etaf-org-views-inline)
 
-(declare-function etaf-ui-color-legible "etaf-ui" (color background &optional ratio))
-(declare-function etaf-ui-color-contrast "etaf-ui" (first second))
+(declare-function etaf-color-legible "etaf-ui" (color background &optional ratio))
+(declare-function etaf-color-contrast "etaf-ui" (first second))
 
 (defun etaf-org--media-card (media env)
   "Return an `etaf-media-card' View for Org MEDIA in ENV."
@@ -164,8 +164,8 @@
          (ink (etaf-org--color env :ink))
          (tint (etaf-org--color env :table-header)))
     (if (and page ink tint
-             (< (or (etaf-ui-color-contrast tint page) 2.0) 1.12))
-        (etaf-ui-color-mix page ink 0.08)
+             (< (or (etaf-color-contrast tint page) 2.0) 1.12))
+        (etaf-color-mix page ink 0.08)
       tint)))
 
 (defun etaf-org--table-cell-has-image-p (inlines)

@@ -9,8 +9,8 @@
   "Bilibili client built with ETAF and Ebox."
   :group 'applications)
 
-(unless (assq 'bili etaf-ui-custom-themes)
-  (etaf-ui-register-theme
+(unless (assq 'bili etaf-custom-themes)
+  (etaf-register-theme
    'bili
    :label "Bilibili Rose (Day / Night)"
    :light-label "Rose Day"
@@ -44,7 +44,7 @@
   "Derive Bilibili domain tokens (`:gold') from palette P."
   (list :gold (plist-get p :warn)))
 
-(etaf-ui-define-app-theme etaf-bili
+(etaf-define-app-theme etaf-bili
   :default 'bili
   :group 'etaf-bili
   :title "哔哩哔哩"
@@ -56,7 +56,7 @@
 
 (defun etaf-bili--initial-mode ()
   "Return initial `light' or `dark' surface mode for `etaf-bili'."
-  (if (plist-get (etaf-ui-dual-theme-palette :app 'etaf-bili) :dark-p)
+  (if (plist-get (etaf-dual-theme-palette :app 'etaf-bili) :dark-p)
       'dark
     'light))
 
@@ -69,7 +69,7 @@
          (req (or mode
                   (and (memq cell '(dark light)) cell)
                   (and (memq etaf-bili-theme '(dark light)) etaf-bili-theme))))
-    (etaf-ui-dual-theme-palette
+    (etaf-dual-theme-palette
      :app 'etaf-bili
      :appearance (and (memq req '(dark light auto)) req))))
 
@@ -84,7 +84,7 @@
          (p2 (plist-get p :panel2))
          (p3 (plist-get p :panel3))
          (ink (plist-get p :ink)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ink ink
                       :paper (plist-get p :bg)

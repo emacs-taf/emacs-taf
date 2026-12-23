@@ -25,15 +25,14 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-ext-core)
 (require 'etaf-ext-store)
 (require 'etaf-ext-runtime)
 (require 'etaf-ext-keys)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
+(declare-function etaf-posframe-live-p "etaf" (panel))
 
 (defconst etaf-ext--manage-buffer-name "*ETAF 扩展管理*"
   "Buffer name for the full-buffer extension manager.")
@@ -292,9 +291,9 @@ When ACTIVE-P is non-nil, renders in resting selected state with no hover."
           (pcase variant
             ('primary  (list accent-fill accent-fg nil t nil))
             ('accent   (list accent-soft accent nil nil
-                             (unless active-p (etaf-ui-color-mix accent-soft fg 0.08))))
+                             (unless active-p (etaf-color-mix accent-soft fg 0.08))))
             ('surface  (list surface fg bdr-soft nil hover))
-            ('surface2 (list surface2 fg nil nil (etaf-ui-color-mix surface2 fg 0.07)))
+            ('surface2 (list surface2 fg nil nil (etaf-color-mix surface2 fg 0.07)))
             ('canvas   (list canvas muted bdr-soft nil hover))
             (_         (list nil muted nil nil hover)))))
     (pcase-let ((`(,bg ,ink ,border-col ,bold-p ,hbg) style))

@@ -30,7 +30,7 @@
 
 (defconst etaf-ecosystem--order
   '(ecss ekp ebox etaf
-    etaf-ui etaf-shell etaf-posframe etaf-media etaf-doc
+    etaf-ui etaf-media etaf-doc
     etaf-gamekit etaf-ext etaf-install etaf-manual etaf-desktop)
   "Workspace packages in dependency order; unlisted packages load last.")
 

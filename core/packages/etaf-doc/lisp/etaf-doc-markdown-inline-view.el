@@ -63,7 +63,7 @@
   "Return non-nil when ENV paints a dark page."
   (let ((background (plist-get env :background)))
     (if (and background (stringp background))
-        (<= (etaf-ui-color-contrast background "#000000") 1.5)
+        (<= (etaf-color-contrast background "#000000") 1.5)
       (eq (etaf-appearance) 'dark))))
 
 (defun etaf-doc-markdown--code-color (env)

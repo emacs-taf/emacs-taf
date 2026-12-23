@@ -18,9 +18,9 @@
 
 ;;; Code:
 (require 'cl-lib)
+(require 'etaf)
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-cell-line)
-(require 'etaf-ui-field)
 
 (defconst etaf-ui--sheet-overscan 8
   "Rows built beyond each edge of a sheet's viewport.")

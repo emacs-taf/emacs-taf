@@ -129,7 +129,7 @@
            (lambda (base)
              (let ((peak (etaf-ui--state-hover-shift base)))
                (if (and (stringp base) (stringp peak))
-                   (etaf-ui-color-mix base peak alpha)
+                   (etaf-color-mix base peak alpha)
                  base))))))))
 
 (etaf-define-component etaf-skeleton (&key (width 'stretch) (height '(lh 1)) animated)

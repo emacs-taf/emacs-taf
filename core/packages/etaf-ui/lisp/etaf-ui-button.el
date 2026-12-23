@@ -57,10 +57,11 @@ away from its own lightness.  DISABLED or SELECTED controls do not hover; a
 surface in another color spelling falls back to the variant token."
   (cond
    ((or disabled selected) nil)
-   ((and (stringp surface) (etaf-ui--color-channels surface))
+   ((and (stringp surface)
+         (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" surface))
     (if (eq (or variant 'primary) 'primary)
-        (etaf-ui--state-hover-deepen surface)
-      (etaf-ui--state-hover-shift surface)))
+        (etaf-state-hover-deepen surface)
+      (etaf-state-hover-shift surface)))
    (t fallback)))
 
 (etaf-define-component etaf-button

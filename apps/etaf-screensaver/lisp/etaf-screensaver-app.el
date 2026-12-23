@@ -11,7 +11,6 @@
 ;;; Code:
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-screensaver-engine)
 (require 'etaf-screensaver-egfx)
 

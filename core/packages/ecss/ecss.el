@@ -347,7 +347,6 @@
 
 ;;; Code:
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found

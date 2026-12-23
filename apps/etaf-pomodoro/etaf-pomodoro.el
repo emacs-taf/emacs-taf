@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.7
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: tools, timer, hypermedia
 ;; URL: https://github.com/emacs-taf/etaf-pomodoro
 
@@ -110,14 +110,13 @@
 ;;
 ;; Variable: etaf-pomodoro-theme
 ;; Unified per-application theme configuration (`inherit' by default, following
-;; `etaf-ui-theme-family' and `etaf-ui-theme-appearance').
+;; `etaf-theme-family' and `etaf-theme-appearance').
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 
 (defgroup etaf-pomodoro nil
   "Focus timer built with ETAF."
@@ -130,7 +129,6 @@ A positive whole number of minutes, 25 by default."
   :type 'integer
   :group 'etaf-pomodoro)
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -157,7 +155,7 @@ A positive whole number of minutes, 25 by default."
 (require 'etaf-pomodoro-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-pomodoro
     :title "≡ 番茄钟"
     :icon "P"

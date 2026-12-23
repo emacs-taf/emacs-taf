@@ -15,7 +15,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-doc)
-(require 'etaf-shell)
 (require 'etaf-md-session)
 (require 'etaf-md-model)
 (require 'etaf-md-views)

@@ -18,12 +18,11 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-ext-core)
 (require 'etaf-ext-store)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
 
 (defcustom etaf-ext-notify-function nil
   "Optional sink called with `(TITLE &rest ARGS)' by `etaf-ext-notify'.
@@ -500,9 +499,9 @@ Requires `storage' permission."
   (etaf-ext--kv-keys (etaf-ext-context-id ctx)))
 
 (defun etaf-ext-theme (&optional frame)
-  "Build an `etaf-ui-theme-tokens' plist derived from Emacs FRAME's palette.
+  "Build an `etaf-theme-tokens' plist derived from Emacs FRAME's palette.
 Includes calm three-tier `:ext-*' surface roles plus standard `:ui-*' tokens."
-  (let* ((p (etaf-ui-host-theme-palette :mode 'auto :frame frame))
+  (let* ((p (etaf-host-theme-palette :mode 'auto :frame frame))
          (dark (plist-get p :dark-p))
          (raw-bg (plist-get p :surface-0))
          (fg (plist-get p :ink-1))
@@ -514,11 +513,11 @@ Includes calm three-tier `:ext-*' surface roles plus standard `:ui-*' tokens."
          (border-soft (plist-get p :border-subtle))
          (accent (plist-get p :accent))
          ;; Deep composed fill for primary CTA in dark mode instead of electric pastel.
-         (accent-fill (if dark (etaf-ui-color-mix accent canvas 0.54) accent))
-         (accent-fg (if (>= (etaf-ui-color-contrast "#F8FAFC" accent-fill) 4.5)
+         (accent-fill (if dark (etaf-color-mix accent canvas 0.54) accent))
+         (accent-fg (if (>= (etaf-color-contrast "#F8FAFC" accent-fill) 4.5)
                         "#F8FAFC"
                       "#0F172A"))
-         (kbd-bg (if dark (etaf-ui-color-mix surface canvas 0.45) surface2))
+         (kbd-bg (if dark (etaf-color-mix surface canvas 0.45) surface2))
          (ext-tokens
           (list :ext-mode (plist-get p :mode)
                 :ext-bg raw-bg
@@ -551,7 +550,7 @@ Includes calm three-tier `:ext-*' surface roles plus standard `:ui-*' tokens."
                 :ext-danger-border (plist-get p :danger-border)
                 :ext-kbd-bg kbd-bg
                 :ext-kbd-border border-soft)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette (append (list :surface-0 canvas :surface-1 surface
                             :track surface2 :accent-fg accent-fg)
                       p)
@@ -566,7 +565,7 @@ Includes calm three-tier `:ext-*' surface roles plus standard `:ui-*' tokens."
   "Return non-nil when `etaf-posframe' can render child-frame popups."
   (and etaf-ext-use-posframe
        (display-graphic-p)
-       (require 'etaf-posframe nil t)
+       (and (require 'etaf nil t) (require 'posframe nil t))
        (fboundp 'etaf-posframe-show)))
 
 (defun etaf-ext-hide-popup (ctx)

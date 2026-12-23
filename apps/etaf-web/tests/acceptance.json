@@ -7,11 +7,9 @@
     "../etaf",
     "../etaf-media",
     "../etaf-ui",
-    "../etaf-shell",
     "../etaf-doc",
     "../ebox",
     "../ecss",
-    "../etaf-posframe",
     "../etaf-ext",
     "../etaf-translate"
   ],

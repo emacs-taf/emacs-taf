@@ -127,7 +127,7 @@ matching `etaf-install-doctor')."
 (declare-function etaf-db-table "etaf" (id columns &optional primary-key))
 (declare-function etaf-db-database "etaf" (file table))
 (declare-function etaf-db-initialize "etaf" (database))
-(declare-function etaf-posframe-theme "etaf-posframe" (frame))
+(declare-function etaf-posframe-theme "etaf" (frame))
 
 (let* ((archive (getenv "ETAF_INSTALL_ARCHIVE"))
        (profile (getenv "ETAF_INSTALL_PROFILE"))
@@ -330,7 +330,7 @@ matching `etaf-install-doctor')."
   (when (eq target 'etaf-manual)
     (unless (plist-get (etaf-manual-book "en") :chapters)
       (error "Installed reference manual has no book data")))
-  (when (eq target 'etaf-posframe)
+  (when (eq target 'etaf)
     ;; A panel cannot open without a display, but its palette must resolve from
     ;; the frame it would be placed on: that is what the package is for.
     (let ((theme (etaf-posframe-theme (selected-frame))))

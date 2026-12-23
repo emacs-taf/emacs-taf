@@ -5,7 +5,7 @@
 (require 'etaf)
 (require 'etaf-ui)
 
-(etaf-ui-define-app-theme etaf-tanks
+(etaf-define-app-theme etaf-tanks
   :default 'nord
   :group 'etaf-tanks
   :title "坦克大战")
@@ -13,8 +13,8 @@
 (defun etaf-tanks--theme-tokens (mode)
   "Return reactive `etaf-ui' theme tokens for `etaf-tanks' under MODE."
   (let* ((eff (if (eq mode 'dark) 'dark 'light))
-         (p (etaf-ui-dual-theme-palette :app 'etaf-tanks :appearance eff)))
-    (etaf-ui-host-theme-tokens
+         (p (etaf-dual-theme-palette :app 'etaf-tanks :appearance eff)))
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-disabled-bg (plist-get p :surface-2)
                       :ui-button-secondary-fg (plist-get p :ink-1)

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.0
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-shell "0.1.0") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: convenience, calendar
 ;; URL: https://github.com/emacs-taf/etaf-agenda
 
@@ -14,7 +14,7 @@
 ;; a grouped task list, staged project progress, a 21-day square-tile habit
 ;; matrix and a monthly review dashboard.  All records live in one local
 ;; SQLite database, and `etaf-ui's generalized paired Light/Dark dual-theme
-;; system (18 built-in Light/Dark families, user `etaf-ui-custom-themes' and
+;; system (18 built-in Light/Dark families, user `etaf-custom-themes' and
 ;; `native' Emacs-face mode) repaints in place cleanly across themes or via `V'.
 ;;
 ;; Navigation integrates with ETAF's native pane and keyboard contract: M-1..M-6
@@ -125,8 +125,8 @@
 ;;
 ;; Variable: etaf-agenda-theme
 ;; Unified per-application theme configuration (`inherit' by default, following
-;; `etaf-ui-theme-family' and `etaf-ui-theme-appearance' across 18 built-in
-;; Light/Dark dual-theme families, user `etaf-ui-custom-themes' and `native',
+;; `etaf-theme-family' and `etaf-theme-appearance' across 18 built-in
+;; Light/Dark dual-theme families, user `etaf-custom-themes' and `native',
 ;; or pinning a specific family / `(:family FAMILY :appearance APPEARANCE)').
 ;;
 ;; Variable: etaf-agenda-database-file
@@ -192,7 +192,7 @@
 (require 'etaf-agenda-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-agenda
     :title "Agenda"
     :icon "A"

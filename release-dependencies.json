@@ -18,11 +18,6 @@
         "examples"
       ]
     },
-    "etaf-shell": {
-      "resources": [
-        "docs"
-      ]
-    },
     "etaf-media": {
       "resources": [
         "docs",
@@ -39,15 +34,6 @@
       "resources": [
         "docs",
         "native/manifest.json"
-      ]
-    },
-    "etaf-posframe": {
-      "resources": [
-        "docs",
-        "examples"
-      ],
-      "external": [
-        "posframe"
       ]
     },
     "etaf-ext": {
@@ -165,10 +151,8 @@
   "targets": [
     "etaf-ui",
     "etaf-doc",
-    "etaf-posframe",
     "etaf-ext",
     "etaf",
-    "etaf-shell",
     "etaf-media",
     "etaf-manual",
     "ekp",

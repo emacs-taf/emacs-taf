@@ -22,10 +22,10 @@
       "deps_zh": "ecss"
     },
     "etaf": {
-      "en": "Declarative components, reactive state, animations, data controllers, SQLite persistence, GPU renderer and application runtime",
-      "zh": "声明式组件、响应式状态、动画、数据控制器、SQLite 持久化、GPU 渲染后端与应用运行时",
-      "core_en": "Declarative components, reactive state, hosts and application lifecycle",
-      "core_zh": "声明式组件、响应式状态、宿主与应用生命周期"
+      "en": "Declarative components, reactive state, color/theme engine, in-place text inputs, SVG/canvas/grid primitives, application shell, floating child-frame panels, animations, data controllers, SQLite persistence, GPU renderer and runtime",
+      "zh": "声明式组件、响应式状态、色彩与双主题引擎、原位文本输入、SVG/画布/网格原语、应用外壳、浮动子框面板、动画、数据控制器、SQLite 持久化、GPU 渲染后端与运行时",
+      "core_en": "Declarative components, reactive state, host primitives, application shell and floating panels",
+      "core_zh": "声明式组件、响应式状态、宿主原语、应用外壳与浮动子 frame 面板"
     },
     "etaf-ui": {
       "en": "Reusable UI components and theme tokens",
@@ -39,12 +39,6 @@
       "core_en": "Game definitions, independent instances and Godot / OpenSpiel bridges",
       "core_zh": "游戏定义、多实例与 Godot / OpenSpiel 桥接"
     },
-    "etaf-posframe": {
-      "en": "Floating child-frame panels for any ETAF View",
-      "zh": "任意 ETAF View 的浮动子框面板",
-      "core_en": "Floating child-frame panels for any ETAF View",
-      "core_zh": "任意 ETAF View 的浮动子 frame 面板宿主"
-    },
     "etaf-ext": {
       "en": "Universal extension engine, lifecycle manager, host hooks, built-in highlighter and vector SVG/PDF export",
       "zh": "通用扩展引擎、生命周期管理、宿主钩子、内置划线高亮与矢量 SVG/PDF 导出",
@@ -57,19 +51,13 @@
       "core_en": "Official `package.el` installer, capability doctor, native module manager and package manager",
       "core_zh": "官方 `package.el` 安装器、环境体检、预编译原生模块与包管理"
     },
-    "etaf-shell": {
-      "en": "Application lifecycle shell, pane navigation, command palette, quick-jump, help overlay and live activities",
-      "zh": "应用外壳生命周期、区域导航、命令面板、快速跳转、快捷键帮助与实时活动总线",
-      "core_en": "Application shell, pane navigation, palette, quick-jump, help and live activities",
-      "core_zh": "应用外壳、区域导航、命令面板、快速跳转、帮助与实时活动总线"
-    },
     "etaf-manual": {
       "en": "Bilingual ETAF Reference Manual for the core packages, checked against public interfaces and published at <https://etaf.top>",
       "zh": "核心包中英双语《ETAF 参考手册》，对照公共接口校验并发布于 <https://etaf.top>",
       "core_en": "Bilingual ETAF Reference Manual (`M-x etaf-manual-open`) and `https://etaf.top` site source",
       "core_zh": "中英双语 ETAF 参考手册（`M-x etaf-manual-open`）与 `https://etaf.top` 官网源码",
-      "deps_en": "etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media, etaf-posframe",
-      "deps_zh": "etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media、etaf-posframe"
+      "deps_en": "etaf, etaf-ui, etaf-doc; gate also reads ecss, ekp, ebox, etaf-media",
+      "deps_zh": "etaf、etaf-ui、etaf-doc；门禁同时校验 ecss、ekp、ebox、etaf-media"
     },
     "etaf-devtools": {
       "en": "Live DOM/box-tree inspector, hover picker and diagnostic overlay for ETAF buffers (incubating)",
@@ -197,8 +185,6 @@
     "ebox",
     "etaf",
     "etaf-ui",
-    "etaf-shell",
-    "etaf-posframe",
     "etaf-media",
     "etaf-doc",
     "etaf-ext",

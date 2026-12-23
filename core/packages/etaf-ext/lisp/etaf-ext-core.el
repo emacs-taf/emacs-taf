@@ -13,7 +13,6 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 
 ;;;; Error conditions
 

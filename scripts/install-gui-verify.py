@@ -62,7 +62,6 @@ DEFAULT_EMACS_APP = Path("/Applications/Emacs.app")
 SUITES: dict[str, list[str]] = {
     "daily": [
         "etaf-ui",
-        "etaf-posframe",
         "etaf-ext",
         "etaf-translate",
         "etaf-manual",
@@ -82,7 +81,6 @@ SUITES: dict[str, list[str]] = {
     ],
     "core": [
         "etaf-ui",
-        "etaf-posframe",
         "etaf-ext",
         "etaf-translate",
         "etaf-manual",

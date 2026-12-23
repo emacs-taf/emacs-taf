@@ -15,7 +15,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-youtube-theme)
@@ -406,7 +405,7 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                           (intern text)))
                    (if (memq etaf-youtube-theme '(dark light))
                        etaf-youtube-theme
-                     (cdr (etaf-ui-app-theme-spec 'etaf-youtube)))))
+                     (cdr (etaf-app-theme-spec 'etaf-youtube)))))
          (handle (make-symbol (symbol-name (or etaf-youtube-player-handle
                                                'etaf-youtube-player))))
          (pip-handle (make-symbol "etaf-youtube-pip-video"))

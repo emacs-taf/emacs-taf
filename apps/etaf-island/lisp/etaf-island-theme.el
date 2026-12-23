@@ -6,26 +6,26 @@
 
 (define-error 'etaf-island-error "Invalid ETAF Island operation")
 
-(etaf-ui-define-app-theme etaf-island
+(etaf-define-app-theme etaf-island
   :default 'inherit
   :group 'etaf-island
   :title "灵动岛")
 
 (defvar etaf-island--theme-epoch
-  (etaf-ui-dual-theme-ref :app 'etaf-island :name 'island-theme-epoch)
+  (etaf-dual-theme-ref :app 'etaf-island :name 'island-theme-epoch)
   "Reactive dual-theme ref invalidated on theme or appearance switches.")
 
 (defun etaf-island--tokens (mode)
   "Return the ETAF Theme token plist for MODE (`auto', `dark' or `light')."
-  (let* ((p (etaf-ui-dual-theme-palette
+  (let* ((p (etaf-dual-theme-palette
              :app 'etaf-island
              :appearance (and (memq mode '(dark light)) mode)))
          (dark-p (plist-get p :dark-p))
          (canvas (plist-get p :surface-0))
          (surface (plist-get p :surface-1))
          (accent (plist-get p :accent))
-         (afill (if dark-p (etaf-ui-color-mix accent canvas 0.54) accent)))
-    (etaf-ui-host-theme-tokens
+         (afill (if dark-p (etaf-color-mix accent canvas 0.54) accent)))
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-mode (plist-get p :mode)
                       :island-bg canvas
@@ -41,12 +41,12 @@
                       :island-accent accent
                       :island-accent-fill afill
                       :island-accent-fg
-                      (if (>= (etaf-ui-color-contrast "#F8FAFC" afill) 4.5)
+                      (if (>= (etaf-color-contrast "#F8FAFC" afill) 4.5)
                           "#F8FAFC"
                         "#0F172A")
                       :island-accent-soft (plist-get p :accent-soft)
                       :island-spectrum
-                      (etaf-ui-color-legible (plist-get p :info) surface 3.8)
+                      (etaf-color-legible (plist-get p :info) surface 3.8)
                       :island-focus (plist-get p :ok)
                       :island-focus-soft (plist-get p :ok-soft)
                       :island-warn (plist-get p :warn)

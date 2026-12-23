@@ -538,7 +538,7 @@ TOTAL-PAGES and PAGE-NUMBERS control the optional centered page footer."
     (let* ((clip-h (max 1.0 (- y1 y0)))
            (footer-elem
             (when (and page-numbers (> total-pages 1))
-              (let ((muted (etaf-ui-color-mix canvas-fg canvas-bg 0.55)))
+              (let ((muted (etaf-color-mix canvas-fg canvas-bg 0.55)))
                 (format "<text x=\"%.2f\" y=\"%.2f\" text-anchor=\"middle\" fill=\"%s\" font-family=\"%s\" font-size=\"9\">%d / %d</text>"
                         (/ page-w 2.0) (- page-h 14.0) muted
                         (etaf-ext-export--xml-escape font-family)

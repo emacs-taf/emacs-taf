@@ -7,7 +7,7 @@
 ;; Shared error conditions, user customization options, cyclic-safe value
 ;; formatting, source-definition navigation and theme-derived palette helpers
 ;; for `etaf-devtools'.  Every colour is derived dynamically from the active
-;; Emacs frame via `etaf-ui-color-mix' and `etaf-ui-color-legible'.
+;; Emacs frame via `etaf-color-mix' and `etaf-color-legible'.
 
 ;;; Code:
 
@@ -98,9 +98,9 @@ window) and `posframe' (floating child frame via `etaf-posframe')."
   (let* ((base (or (etaf-devtools--valid-color raw)
                    (if dark-p "#4dd0e1" "#005e8b")))
          (calmed (if (and dark-p (> (etaf-devtools--luminance base) 0.72))
-                     (etaf-ui-color-mix bg base 0.72)
+                     (etaf-color-mix bg base 0.72)
                    base)))
-    (etaf-ui-color-legible calmed bg 3.5)))
+    (etaf-color-legible calmed bg 3.5)))
 
 (defun etaf-devtools--palette-key (&optional frame)
   "Return cache key for FRAME's current theme colours."
@@ -130,45 +130,45 @@ window) and `posframe' (floating child frame via `etaf-posframe')."
          (ink (etaf-devtools--face-color 'default :foreground fr
                                          (if dark-p "#ffffff" "#1a1a1a")))
          (muted (or (let ((s (etaf-devtools--face-color 'shadow :foreground fr)))
-                      (and s (>= (etaf-ui-color-contrast s bg) 3.0) s))
-                    (etaf-ui-color-mix bg ink (if dark-p 0.62 0.58))))
-         (dim (etaf-ui-color-mix bg ink (if dark-p 0.38 0.40)))
+                      (and s (>= (etaf-color-contrast s bg) 3.0) s))
+                    (etaf-color-mix bg ink (if dark-p 0.62 0.58))))
+         (dim (etaf-color-mix bg ink (if dark-p 0.38 0.40)))
          (raw-accent (or (etaf-devtools--face-color 'link :foreground fr)
                          (etaf-devtools--face-color 'font-lock-function-name-face :foreground fr)
                          (etaf-devtools--face-color 'font-lock-keyword-face :foreground fr)
                          (if dark-p "#4dd0e1" "#005e8b")))
          (accent (etaf-devtools--calm-accent bg raw-accent dark-p))
-         (accent-fg (if (>= (etaf-ui-color-contrast "#ffffff" accent) 4.2)
+         (accent-fg (if (>= (etaf-color-contrast "#ffffff" accent) 4.2)
                         "#ffffff"
                       "#101418"))
-         (kw (etaf-ui-color-legible
+         (kw (etaf-color-legible
               (or (etaf-devtools--face-color 'font-lock-keyword-face :foreground fr)
                   (if dark-p "#fff59d" "#721045"))
               bg 3.2))
-         (ok (etaf-ui-color-legible
+         (ok (etaf-color-legible
               (or (etaf-devtools--face-color 'font-lock-string-face :foreground fr)
                   (etaf-devtools--face-color 'success :foreground fr)
                   (if dark-p "#9ccc65" "#006800"))
               bg 3.2))
-         (warn (etaf-ui-color-legible
+         (warn (etaf-color-legible
                 (or (etaf-devtools--face-color 'warning :foreground fr)
                     (if dark-p "#ff9800" "#884900"))
                 bg 3.2))
-         (danger (etaf-ui-color-legible
+         (danger (etaf-color-legible
                   (or (etaf-devtools--face-color 'error :foreground fr)
                       (if dark-p "#f36c60" "#a60000"))
                   bg 3.2))
-         (surface (etaf-ui-color-mix bg ink (if dark-p 0.04 0.032)))
-         (surface2 (etaf-ui-color-mix bg ink (if dark-p 0.085 0.065)))
-         (line (etaf-ui-color-mix bg ink (if dark-p 0.14 0.14)))
-         (line-soft (etaf-ui-color-mix bg ink (if dark-p 0.09 0.085)))
+         (surface (etaf-color-mix bg ink (if dark-p 0.04 0.032)))
+         (surface2 (etaf-color-mix bg ink (if dark-p 0.085 0.065)))
+         (line (etaf-color-mix bg ink (if dark-p 0.14 0.14)))
+         (line-soft (etaf-color-mix bg ink (if dark-p 0.09 0.085)))
          (select (or (let ((hl (etaf-devtools--face-color 'hl-line :background fr)))
                        (and hl
-                            (> (etaf-ui-color-contrast hl bg) 1.08)
-                            (< (etaf-ui-color-contrast hl bg) 2.2)
+                            (> (etaf-color-contrast hl bg) 1.08)
+                            (< (etaf-color-contrast hl bg) 2.2)
                             hl))
-                     (etaf-ui-color-mix bg accent (if dark-p 0.16 0.12))))
-         (hover (etaf-ui-color-mix bg ink (if dark-p 0.065 0.05)))
+                     (etaf-color-mix bg accent (if dark-p 0.16 0.12))))
+         (hover (etaf-color-mix bg ink (if dark-p 0.065 0.05)))
          (soft (if dark-p 0.17 0.11)))
     (list :dark dark-p
           :bg bg
@@ -184,20 +184,20 @@ window) and `posframe' (floating child frame via `etaf-posframe')."
           :kw kw
           :accent accent
           :accent-fg accent-fg
-          :accent-soft (etaf-ui-color-mix bg accent soft)
+          :accent-soft (etaf-color-mix bg accent soft)
           :ok ok
-          :ok-soft (etaf-ui-color-mix bg ok soft)
+          :ok-soft (etaf-color-mix bg ok soft)
           :warn warn
-          :warn-soft (etaf-ui-color-mix bg warn soft)
+          :warn-soft (etaf-color-mix bg warn soft)
           :danger danger
-          :danger-soft (etaf-ui-color-mix bg danger soft)
-          :box-margin (etaf-ui-color-mix bg warn (if dark-p 0.14 0.12))
-          :box-border (etaf-ui-color-mix bg accent (if dark-p 0.18 0.15))
-          :box-padding (etaf-ui-color-mix bg ok (if dark-p 0.16 0.12))
-          :box-content (etaf-ui-color-mix bg accent (if dark-p 0.28 0.22))
-          :highlight-fill (etaf-ui-color-mix bg accent (if dark-p 0.17 0.12))
-          :flash-inc (etaf-ui-color-mix bg accent (if dark-p 0.26 0.18))
-          :flash-full (etaf-ui-color-mix bg warn (if dark-p 0.30 0.22)))))
+          :danger-soft (etaf-color-mix bg danger soft)
+          :box-margin (etaf-color-mix bg warn (if dark-p 0.14 0.12))
+          :box-border (etaf-color-mix bg accent (if dark-p 0.18 0.15))
+          :box-padding (etaf-color-mix bg ok (if dark-p 0.16 0.12))
+          :box-content (etaf-color-mix bg accent (if dark-p 0.28 0.22))
+          :highlight-fill (etaf-color-mix bg accent (if dark-p 0.17 0.12))
+          :flash-inc (etaf-color-mix bg accent (if dark-p 0.26 0.18))
+          :flash-full (etaf-color-mix bg warn (if dark-p 0.30 0.22)))))
 
 (defun etaf-devtools--palette (&optional frame)
   "Return cached theme-derived palette for FRAME."
@@ -210,12 +210,12 @@ window) and `posframe' (floating child frame via `etaf-posframe')."
         pal))))
 
 (defun etaf-devtools--theme-tokens (&optional frame)
-  "Build `etaf-ui-theme-tokens' plist for `etaf-theme-provide'."
+  "Build `etaf-theme-tokens' plist for `etaf-theme-provide'."
   (let ((p (etaf-devtools--palette frame)))
     (append
      (list :ui-search-bg (plist-get p :surface)
            :ui-search-fg (plist-get p :ink))
-     (etaf-ui-theme-tokens
+     (etaf-theme-tokens
       (list :bg (plist-get p :bg)
             :fg (plist-get p :ink)
             :panel (plist-get p :surface)

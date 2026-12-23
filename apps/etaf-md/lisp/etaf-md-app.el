@@ -14,7 +14,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-doc)
 (require 'etaf-md-theme)
 (require 'etaf-md-session)

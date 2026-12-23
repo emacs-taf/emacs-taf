@@ -10,8 +10,8 @@
   "Native YouTube client built with ETAF and Ebox."
   :group 'applications)
 
-(unless (assq 'youtube etaf-ui-custom-themes)
-  (etaf-ui-register-theme
+(unless (assq 'youtube etaf-custom-themes)
+  (etaf-register-theme
    'youtube
    :label "YouTube Cinema (Studio / Theater)"
    :light-label "Studio"
@@ -47,14 +47,14 @@
          (bg (plist-get p :surface-0))
          (ink (plist-get p :ink-1))
          (dark-p (plist-get p :dark-p)))
-    (list :accent-strong (etaf-ui-color-mix acc (if dark-p "#000000" ink) 0.16)
+    (list :accent-strong (etaf-color-mix acc (if dark-p "#000000" ink) 0.16)
           :link (plist-get p :info)
           :avatar-bg (if dark-p (plist-get p :surface-3) (plist-get p :ink-3))
-          :badge (if dark-p (etaf-ui-color-mix bg "#000000" 0.25) ink)
+          :badge (if dark-p (etaf-color-mix bg "#000000" 0.25) ink)
           :badge-ink (if dark-p "#F4F6FA" "#FFFFFF")
           :scrim "#050608")))
 
-(etaf-ui-define-app-theme etaf-youtube
+(etaf-define-app-theme etaf-youtube
   :default '(:family youtube :appearance dark)
   :group 'etaf-youtube
   :title "YouTube"
@@ -67,7 +67,7 @@
 (defun etaf-youtube-colors (mode)
   "Return MODE's resolved dual-theme palette as a detached plist."
   (copy-sequence
-   (etaf-ui-dual-theme-palette
+   (etaf-dual-theme-palette
     :app 'etaf-youtube
     :appearance (and (memq mode '(dark light auto)) mode))))
 
@@ -82,7 +82,7 @@
          (p2 (plist-get p :panel2))
          (ink (plist-get p :ink))
          (hover (plist-get p :hover)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette (plist-put (copy-sequence p) :surface-1 p2)
      :overrides (list :ink ink
                       :paper (plist-get p :bg)

@@ -218,8 +218,8 @@ ref directly; it owns no state or subscription of its own."
                  (plist-get etaf-ui--style-palette :ui-panel-bg)))
          (fg (or (plist-get theme :ui-panel-fg)
                  (plist-get etaf-ui--style-palette :ui-panel-fg)))
-         (fill (etaf-ui-color-mix bg fg 0.06))
-         (edge (etaf-ui-color-mix bg fg 0.18)))
+         (fill (etaf-color-mix bg fg 0.06))
+         (edge (etaf-color-mix bg fg 0.18)))
     (etaf-view
      (row :class "etaf-kbd" :item-gap '(ch 1) :width 'max-content
        (expr (mapcar (lambda (key)
@@ -308,14 +308,14 @@ region holds the keyboard."
          (regionp (eq level 'region))
          (outlinep (eq variant 'outline))
          (fill (cond (outlinep nil)
-                     (disabled (etaf-ui-color-mix bg fg 0.04))
+                     (disabled (etaf-color-mix bg fg 0.04))
                      ((and regionp active) accent)
-                     (regionp (etaf-ui-color-mix bg fg 0.12))
-                     (t (etaf-ui-color-mix bg fg 0.08))))
-         (edge (cond (disabled (etaf-ui-color-mix bg fg 0.10))
+                     (regionp (etaf-color-mix bg fg 0.12))
+                     (t (etaf-color-mix bg fg 0.08))))
+         (edge (cond (disabled (etaf-color-mix bg fg 0.10))
                      ((and regionp active) accent)
-                     (t (etaf-ui-color-mix bg fg 0.22))))
-         (ink (cond (disabled (etaf-ui-color-mix fg bg 0.45))
+                     (t (etaf-color-mix bg fg 0.22))))
+         (ink (cond (disabled (etaf-color-mix fg bg 0.45))
                     ((and regionp active) (if outlinep accent bg))
                     (regionp fg)
                     (t muted))))
@@ -346,7 +346,7 @@ region holds the keyboard."
        (expr (when label
                (etaf-view
                 (text :color (if disabled
-                                 (etaf-ui-color-mix fg bg 0.45)
+                                 (etaf-color-mix fg bg 0.45)
                                muted)
                       (expr label)))))))))
 

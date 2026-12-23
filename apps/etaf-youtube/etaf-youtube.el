@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.7
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-shell "0.1.0") (etaf-media "0.1.6") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-media "0.1.6") (etaf-ui "0.3.22"))
 ;; Keywords: multimedia, hypermedia, ui
 ;; URL: https://github.com/emacs-taf/etaf-youtube
 
@@ -384,7 +384,7 @@
 (require 'etaf-youtube-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-youtube
     :title "YouTube"
     :icon "YT"

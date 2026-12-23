@@ -510,14 +510,10 @@ Compile the live View and retain the identical source for runnable examples."
                   (indent-tabs-mode nil))
               (pp-to-string form)))))
 
-(defun etaf-ui-gallery--read-documentation ()
-  "Read Component records from the installed public entry before mounting.
-The Gallery consumes Commentary, not the component registry or a second API
-inventory.  Each Parameters paragraph lists keyword groups and their prose."
+(defun etaf-ui-gallery--parse-commentary-file (file)
+  "Parse Component records from public entry FILE's Commentary section."
   (with-temp-buffer
-    (insert-file-contents
-     (or (locate-library "etaf-ui.el")
-         (user-error "Gallery needs the installed etaf-ui.el source documentation")))
+    (insert-file-contents file)
     (goto-char (point-min))
     (search-forward ";;; Commentary:")
     (let ((begin (point)))
@@ -543,16 +539,32 @@ inventory.  Each Parameters paragraph lists keyword groups and their prose."
                     (unless parameters (error "Malformed parameter documentation for %s" name))
                     (setcdr (car parameters) (concat (cdar parameters) " " (string-trim line)))))
               (push (string-join (split-string paragraph "\n" t) " ") prose)))
-          (let ((documented (mapconcat #'car parameters ", ")))
-            (dolist (keyword keywords)
-              (unless (string-match-p (concat ":" (regexp-quote (symbol-name keyword)) "\\_>") documented)
-                (error "Missing parameter documentation for %s :%s" name keyword))))
+          (when parameters
+            (let ((documented (mapconcat #'car parameters ", ")))
+              (dolist (keyword keywords)
+                (unless (string-match-p (concat ":" (regexp-quote (symbol-name keyword)) "\\_>") documented)
+                  (error "Missing parameter documentation for %s :%s" name keyword)))))
           (push (cons name (list :signature signature :parameters (nreverse parameters)
                                  :prose (nreverse prose))) documents)))
-      (dolist (entry etaf-ui-gallery--samples)
-        (unless (assq (plist-get entry :name) documents)
-          (error "Missing public Component documentation for %s" (plist-get entry :name))))
       documents)))
+
+(defun etaf-ui-gallery--read-documentation ()
+  "Read Component records from the installed public entries before mounting.
+The Gallery consumes Commentary from `etaf-ui.el' and `etaf.el', not the
+component registry or a second API inventory."
+  (let ((ui-file (or (locate-library "etaf-ui.el")
+                     (user-error "Gallery needs the installed etaf-ui.el source documentation")))
+        (etaf-file (locate-library "etaf.el"))
+        documents)
+    (setq documents (etaf-ui-gallery--parse-commentary-file ui-file))
+    (when etaf-file
+      (dolist (doc (etaf-ui-gallery--parse-commentary-file etaf-file))
+        (unless (assq (car doc) documents)
+          (push doc documents))))
+    (dolist (entry etaf-ui-gallery--samples)
+      (unless (assq (plist-get entry :name) documents)
+        (error "Missing public Component documentation for %s" (plist-get entry :name))))
+    documents))
 
 (defun etaf-ui-gallery--create-states ()
   "Create the mount's specimen states outside rendering."
@@ -629,10 +641,10 @@ inventory.  Each Parameters paragraph lists keyword groups and their prose."
 (etaf-define-component etaf-ui-gallery--preview (&key group)
   :bindings ((count (etaf-ref 0)) (checked (etaf-ref t)) (query (etaf-ref ""))
              (tab (etaf-ref 'overview)) (open (etaf-ref nil)) (drawer (etaf-ref nil))
-             (image (etaf-ui-svg-image
-                     (concat (etaf-ui-svg-rect 0 0 160 90 :fill "#E9E5FC")
-                             (etaf-ui-svg-circle 120 24 12 :fill "#B7A5FF")
-                             (etaf-ui-svg-path "M0 90 L45 25 L90 75 L120 45 L160 90Z" :fill "#6553CA"))
+             (image (etaf-svg-image
+                     (concat (etaf-svg-rect 0 0 160 90 :fill "#E9E5FC")
+                             (etaf-svg-circle 120 24 12 :fill "#B7A5FF")
+                             (etaf-svg-path "M0 90 L45 25 L90 75 L120 45 L160 90Z" :fill "#6553CA"))
                      160 90 '(0 0 160 90))))
   :render
   (pcase group

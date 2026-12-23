@@ -8,7 +8,7 @@
 (defvar etaf-desktop--themes nil "Registered desktop themes alist of NAME to plist.")
 (defconst etaf-desktop--surface-modes '((light . "亮") (system . "随") (dark . "暗")) "Host switch modes.")
 
-(etaf-ui-define-app-theme etaf-desktop
+(etaf-define-app-theme etaf-desktop
   :default 'inherit
   :group 'etaf-desktop
   :title "ETAF 桌面")
@@ -44,10 +44,10 @@
   "Return non-nil when NAME names a desktop or `etaf-ui' dual-theme."
   (or (memq name '(system light dark))
       (and (assq name etaf-desktop--themes) t)
-      (and (assq name (etaf-ui-theme-families)) t)))
+      (and (assq name (etaf-theme-families)) t)))
 
 (defun etaf-desktop--tokens-from-dual (p)
-  "Project `etaf-ui-dual-theme-palette' P into desktop shell tokens."
+  "Project `etaf-dual-theme-palette' P into desktop shell tokens."
   (let* ((mode (if (plist-get p :dark-p) 'dark 'light))
          (bg (plist-get p :surface-0))
          (fg (plist-get p :ink-1))
@@ -72,17 +72,17 @@
      ((and (symbolp name)
            (not (memq name '(system light dark)))
            (not (assq name etaf-desktop--themes))
-           (assq name (etaf-ui-theme-families)))
-      (let* ((p (etaf-ui-dual-theme-palette :family name))
+           (assq name (etaf-theme-families)))
+      (let* ((p (etaf-dual-theme-palette :family name))
              (m (if (plist-get p :dark-p) 'dark 'light))
-             (fmeta (cdr (assq name (etaf-ui-theme-families)))))
+             (fmeta (cdr (assq name (etaf-theme-families)))))
         (list :name name
               :label (or (plist-get fmeta :label) (symbol-name name))
               :mode m
               :tokens (etaf-desktop--tokens-from-dual p))))
      ((and pinned-app-p (memq name '(system light dark nil)))
       (let* ((ap (and (memq name '(light dark)) name))
-             (p (etaf-ui-dual-theme-palette :app 'etaf-desktop :appearance ap))
+             (p (etaf-dual-theme-palette :app 'etaf-desktop :appearance ap))
              (m (if (plist-get p :dark-p) 'dark 'light))
              (fam (plist-get p :family)))
         (list :name fam
@@ -112,19 +112,19 @@
          (tokens (plist-get entry :tokens)) (dark (eq (plist-get entry :mode) 'dark))
          (accent (plist-get settings :accent-color)))
     (when (etaf-desktop--theme-color-p accent)
-      (let ((soft (etaf-ui-color-mix accent (plist-get tokens :ui-shell-bg) (if dark 0.7 0.8))))
+      (let ((soft (etaf-color-mix accent (plist-get tokens :ui-shell-bg) (if dark 0.7 0.8))))
         (cl-loop for (k v) on (list :ui-accent accent :ui-accent-soft-bg soft :ui-button-primary-bg accent
                                     :ui-button-secondary-fg accent :ui-button-secondary-bg soft)
                  by #'cddr do (setq tokens (plist-put tokens k v)))))
     (plist-put tokens :ui-mode (plist-get entry :mode))))
 
 (defun etaf-desktop--shell-tokens (mode bg fg acc afg shl cnv ttl pnl bdr soft)
-  "Derive a desktop theme token plist via `etaf-ui-host-theme-palette'."
-  (let* ((p (etaf-ui-host-theme-palette :mode mode :curated t :bg bg :fg fg :surface-1 pnl
+  "Derive a desktop theme token plist via `etaf-host-theme-palette'."
+  (let* ((p (etaf-host-theme-palette :mode mode :curated t :bg bg :fg fg :surface-1 pnl
                                         :surface-2 ttl :border bdr :accent acc :accent-fg afg :accent-soft soft))
-         (muted (plist-get p :ink-2)) (div (etaf-ui-color-mix cnv fg (if (eq mode 'dark) 0.08 0.12))))
+         (muted (plist-get p :ink-2)) (div (etaf-color-mix cnv fg (if (eq mode 'dark) 0.08 0.12))))
     (list :ui-shell-bg shl :ui-shell-fg fg :ui-shell-muted-fg muted
-          :ui-shell-item-fg (etaf-ui-color-mix fg shl 0.25) :ui-shell-item-minimized-fg (plist-get p :ink-3)
+          :ui-shell-item-fg (etaf-color-mix fg shl 0.25) :ui-shell-item-minimized-fg (plist-get p :ink-3)
           :ui-accent acc :ui-accent-fg afg :ui-accent-soft-bg soft :ui-canvas-bg cnv :ui-canvas-fg fg
           :ui-canvas-border div :ui-window-bg bg :ui-window-fg fg :ui-window-border bdr
           :ui-window-title-bg ttl :ui-window-title-fg muted :ui-window-title-active-fg fg

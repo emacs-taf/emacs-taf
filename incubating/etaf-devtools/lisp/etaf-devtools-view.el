@@ -590,7 +590,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
          (winner (plist-get decl :winner))
          (is-hex (etaf-devtools--hex-color-p val))
          (contrast (when (and is-hex (eq prop :color) (etaf-devtools--hex-color-p bg-ref))
-                     (etaf-ui-color-contrast val bg-ref))))
+                     (etaf-color-contrast val bg-ref))))
     (etaf-view
      (row :padding '((lh 0) (ch 1)) :item-gap '(ch 1)
           (expr (when is-hex

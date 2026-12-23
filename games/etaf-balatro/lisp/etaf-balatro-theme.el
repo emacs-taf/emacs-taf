@@ -5,13 +5,13 @@
 (require 'etaf)
 (require 'etaf-ui)
 
-(etaf-ui-define-app-theme etaf-balatro
+(etaf-define-app-theme etaf-balatro
   :default 'rose-pine
   :group 'etaf-balatro
   :title "小丑牌 · Balatro")
 
 (defvar etaf-balatro--theme-epoch
-  (etaf-ui-dual-theme-ref :app 'etaf-balatro :name 'balatro-theme-epoch)
+  (etaf-dual-theme-ref :app 'etaf-balatro :name 'balatro-theme-epoch)
   "Reactive dual-theme ref invalidated on theme switches.")
 
 (defun etaf-balatro--appearance-label (appearance)
@@ -20,7 +20,7 @@
 
 (defun etaf-balatro--tokens (appearance)
   "Return the ETAF theme token plist for APPEARANCE (`auto', `dark' or `light')."
-  (let* ((p (etaf-ui-dual-theme-palette
+  (let* ((p (etaf-dual-theme-palette
              :app 'etaf-balatro
              :appearance (and (memq appearance '(dark light)) appearance)))
          (dark-p (plist-get p :dark-p))
@@ -29,8 +29,8 @@
          (acc (plist-get p :accent))
          (afg (plist-get p :accent-fg))
          (leg (lambda (d l &optional r)
-                (etaf-ui-color-legible
-                 (etaf-ui-color-legible (if dark-p d l) s1 (or r 4.5))
+                (etaf-color-legible
+                 (etaf-color-legible (if dark-p d l) s1 (or r 4.5))
                  s2 (or r 4.5))))
          (trios (cl-loop for (fk bk rk d l) in
                          '((:balatro-gold :balatro-gold-bg :balatro-gold-border "#F5B841" "#B45309")
@@ -41,13 +41,13 @@
                            (:balatro-cyan :balatro-cyan-bg :balatro-cyan-border "#38BDF8" "#0E7490")
                            (:balatro-boss-fg :balatro-boss-bg :balatro-boss-border "#F87171" "#B91C1C"))
                          for seed = (if dark-p d l)
-                         for soft = (etaf-ui-color-mix s1 seed (if dark-p 0.19 0.11))
-                         for bdr = (etaf-ui-color-mix s1 seed (if dark-p 0.44 0.40))
-                         for fg = (etaf-ui-color-legible
-                                   (etaf-ui-color-legible seed s1 4.5) soft 4.5)
+                         for soft = (etaf-color-mix s1 seed (if dark-p 0.19 0.11))
+                         for bdr = (etaf-color-mix s1 seed (if dark-p 0.44 0.40))
+                         for fg = (etaf-color-legible
+                                   (etaf-color-legible seed s1 4.5) soft 4.5)
                          append (list fk fg bk soft rk bdr)))
          (chips (plist-get trios :balatro-chips-fg)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides
      (append trios
@@ -56,7 +56,7 @@
                    :ui-button-padding '((lh 0) (ch 2))
                    :ui-button-primary-bg acc
                    :ui-button-primary-fg afg
-                   :ui-button-primary-hover-bg (etaf-ui-color-mix acc "#000000" 0.15)
+                   :ui-button-primary-hover-bg (etaf-color-mix acc "#000000" 0.15)
                    :ui-button-secondary-bg s2
                    :ui-button-secondary-fg (plist-get p :ink-1)
                    :ui-button-secondary-hover-bg (plist-get p :hover)
@@ -78,8 +78,8 @@
                    :balatro-dim (plist-get p :ink-3)
                    :balatro-hover (plist-get p :hover)
                    :balatro-bonus chips
-                   :balatro-coach-bg (etaf-ui-color-mix s1 chips (if dark-p 0.10 0.06))
-                   :balatro-coach-border (etaf-ui-color-mix s1 chips (if dark-p 0.28 0.22))
+                   :balatro-coach-bg (etaf-color-mix s1 chips (if dark-p 0.10 0.06))
+                   :balatro-coach-border (etaf-color-mix s1 chips (if dark-p 0.28 0.22))
                    :balatro-glass (funcall leg "#F472B6" "#BE185D")
                    :balatro-steel (funcall leg "#CBD5E1" "#334155")
                    :balatro-foil (funcall leg "#38BDF8" "#0369A1")

@@ -8,8 +8,6 @@
     "../ecss",
     "../etaf",
     "../etaf-ui",
-    "../etaf-shell",
-    "../etaf-posframe",
     "../../../apps/etaf-translate"
   ],
   "support": []

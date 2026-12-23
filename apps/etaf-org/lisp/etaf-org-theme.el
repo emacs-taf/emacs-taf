@@ -32,7 +32,7 @@
   '((light . "亮") (auto . "随") (dark . "暗") (sepia . "纸"))
   "Host switch modes.")
 
-(etaf-ui-define-app-theme etaf-org
+(etaf-define-app-theme etaf-org
   :default 'auto
   :group 'etaf-org
   :title "Org 文档")

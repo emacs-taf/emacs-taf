@@ -17,7 +17,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-agenda-i18n)
 (require 'etaf-agenda-theme)
 (require 'etaf-agenda-date)
@@ -652,16 +651,16 @@ DELETE-INSTANCES and DELETE-ENTRIES are new IDs to remove when undoing."
   "Switch dual-theme FAMILY and/or APPEARANCE and repaint MODEL in place."
   (etaf-batch
     (when (or family appearance)
-      (etaf-ui-set-app-theme 'etaf-agenda 'inherit))
+      (etaf-set-app-theme 'etaf-agenda 'inherit))
     (when family
-      (etaf-ui-dual-theme-set :family family))
+      (etaf-dual-theme-set :family family))
     (when appearance
-      (etaf-ui-dual-theme-set :appearance appearance))
+      (etaf-dual-theme-set :appearance appearance))
     (when-let* ((tref (plist-get model :theme)))
       (etaf-set-value tref (etaf-agenda-resolved-theme-pair)))
     (let* ((pal (etaf-agenda-palette))
            (fid (plist-get pal :family))
-           (fmeta (cdr (assq fid (etaf-ui-theme-families))))
+           (fmeta (cdr (assq fid (etaf-theme-families))))
            (flbl (etaf-agenda-tr (or (plist-get fmeta :label) (symbol-name fid))))
            (mlbl (etaf-agenda-tr
                   (if (eq (plist-get pal :effective-mode) 'dark) "Dark" "Light"))))

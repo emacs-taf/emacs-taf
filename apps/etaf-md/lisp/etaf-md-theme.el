@@ -14,7 +14,7 @@
 
 (define-error 'etaf-md-error "Markdown preview error")
 
-(etaf-ui-define-app-theme etaf-md
+(etaf-define-app-theme etaf-md
   :default 'auto
   :group 'etaf-md
   :title "Markdown 文档")

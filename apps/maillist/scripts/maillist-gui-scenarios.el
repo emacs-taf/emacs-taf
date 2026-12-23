@@ -27,7 +27,6 @@
 (require 'cl-lib)
 (require 'url-util)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'maillist)
 (require 'emacs-gui-verifier)
 

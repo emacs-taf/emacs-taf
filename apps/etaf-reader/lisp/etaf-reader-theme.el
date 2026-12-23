@@ -39,9 +39,9 @@
          (vio (plist-get p :violet))
          (vio-soft (plist-get p :violet-soft))
          (dark-p (plist-get p :dark-p))
-         (orange (etaf-ui-color-legible
-                  (etaf-ui-color-mix warn danger 0.36) bg 4.5))
-         (orange-soft (etaf-ui-color-mix bg orange (if dark-p 0.22 0.13))))
+         (orange (etaf-color-legible
+                  (etaf-color-mix warn danger 0.36) bg 4.5))
+         (orange-soft (etaf-color-mix bg orange (if dark-p 0.22 0.13))))
     (list :subtle s2
           :raised s1
           :pressed (plist-get p :border-subtle)
@@ -54,7 +54,7 @@
           :plank-face (if dark-p s2 s3)
           :plank-top (if dark-p s3 s1)
           :plank-edge (if dark-p (plist-get p :sidebar)
-                        (etaf-ui-color-mix s3 ink 0.14))
+                        (etaf-color-mix s3 ink 0.14))
           :gold warn
           :red danger
           :red-soft danger-soft
@@ -69,7 +69,7 @@
           :purple vio
           :purple-soft vio-soft)))
 
-(etaf-ui-define-app-theme etaf-reader
+(etaf-define-app-theme etaf-reader
   :default 'bookshop
   :group 'etaf-reader
   :title "电子书阅读器"
@@ -77,15 +77,15 @@
 
 (defun etaf-reader-initial-mode ()
   "Return initial surface mode (`light', `dark' or `sepia') for `etaf-reader'."
-  (let ((ap (cdr (etaf-ui-app-theme-spec 'etaf-reader))))
+  (let ((ap (cdr (etaf-app-theme-spec 'etaf-reader))))
     (cond ((eq etaf-reader-theme 'sepia) 'sepia)
           ((memq ap '(light dark sepia)) ap)
-          ((plist-get (etaf-ui-dual-theme-palette :app 'etaf-reader) :dark-p)
+          ((plist-get (etaf-dual-theme-palette :app 'etaf-reader) :dark-p)
            'dark)
           (t 'light))))
 
 (defconst etaf-reader--sepia-palette
-  (let ((p (etaf-ui-host-theme-palette
+  (let ((p (etaf-host-theme-palette
             :mode 'light :curated t :aliases t
             :bg "#f6efdf" :fg "#3b3225" :surface-1 "#fbf6ea"
             :surface-2 "#f0e7d3" :surface-3 "#e8dcc3" :track "#f0e7d3"
@@ -108,14 +108,14 @@
   (let ((req (or mode etaf-reader-theme)))
     (cond
      ((eq req 'sepia)
-      (if (memq (car (etaf-ui-app-theme-spec 'etaf-reader)) '(bookshop))
+      (if (memq (car (etaf-app-theme-spec 'etaf-reader)) '(bookshop))
           etaf-reader--sepia-palette
-        (etaf-ui-dual-theme-palette
+        (etaf-dual-theme-palette
          :family 'paper :appearance 'light :derive #'etaf-reader--derive)))
      ((memq req '(dark light auto))
-      (etaf-ui-dual-theme-palette :app 'etaf-reader :appearance req))
+      (etaf-dual-theme-palette :app 'etaf-reader :appearance req))
      (t
-      (etaf-ui-dual-theme-palette :app 'etaf-reader)))))
+      (etaf-dual-theme-palette :app 'etaf-reader)))))
 
 (defun etaf-reader-color (key &optional mode)
   "Return palette color named KEY, signaling `etaf-reader-error' if unknown."
@@ -136,7 +136,7 @@
 (defun etaf-reader-theme-defaults (&optional mode)
   "Return the ETAF UI token plist for MODE."
   (let ((p (etaf-reader--palette mode)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-disabled-bg (plist-get p :panel2)
                       :ui-search-bg (plist-get p :subtle)

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.3.0
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: news, hypermedia, ui
 ;; URL: https://github.com/emacs-taf/etaf-rss
 
@@ -489,7 +489,7 @@
     (when lisp-dir
       (add-to-list 'load-path lisp-dir))))
 
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-rss-theme)
 (require 'etaf-rss-parse)
 (require 'etaf-rss-store)
@@ -499,7 +499,7 @@
 (require 'etaf-rss-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-rss
     :title "RSS 阅读"
     :icon "R"

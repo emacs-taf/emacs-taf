@@ -452,10 +452,10 @@
 
 (ert-deftest etaf-ui-accordion-compact-borders-visible-hover-and-empty-body ()
   "Accordion headers stay compact, keep border paint on hover and skip empty bodies."
-  (dolist (spec `((light . ,(etaf-ui-theme-tokens
+  (dolist (spec `((light . ,(etaf-theme-tokens
                              '(:bg "#ffffff" :fg "#1f2328" :panel "#f6f8fa"
                                :track "#e6ebf1" :border "#d1d9e0" :muted "#59636e")))
-                  (dark . ,(etaf-ui-theme-tokens
+                  (dark . ,(etaf-theme-tokens
                             '(:bg "#191a1c" :fg "#e6edf3" :panel "#212328"
                               :track "#282b31" :border "#303338" :muted "#9198a1")))))
     (let* ((tokens (cdr spec))

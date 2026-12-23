@@ -26,13 +26,13 @@
 
 (defun etaf-doc-theme-mix-color (base overlay weight)
   "Return BASE mixed toward OVERLAY by WEIGHT (0 to 1) as `#rrggbb'."
-  (etaf-ui-color-mix (etaf-doc-theme-hex-color base)
+  (etaf-color-mix (etaf-doc-theme-hex-color base)
                      (etaf-doc-theme-hex-color overlay)
                      weight))
 
 (defun etaf-doc-theme-contrast-ratio (first second)
   "Return the WCAG contrast ratio between FIRST and SECOND, or nil."
-  (let ((r (etaf-ui-color-contrast (etaf-doc-theme-hex-color first)
+  (let ((r (etaf-color-contrast (etaf-doc-theme-hex-color first)
                                    (etaf-doc-theme-hex-color second))))
     (and (> r 0) r)))
 
@@ -47,11 +47,11 @@
                   (cons :heading heading)
                   (cons :heading-rule bdr)
                   (cons :rule bdr)
-                  (cons :quote-bar (etaf-ui-color-mix bg ink 0.22))
-                  (cons :quote-bg (etaf-ui-color-mix bg ink 0.045))
-                  (cons :table-header (etaf-ui-color-mix bg ink 0.08))
-                  (cons :table-border (etaf-ui-color-mix bg ink 0.22))
-                  (cons :table-stripe (etaf-ui-color-mix bg ink 0.022))
+                  (cons :quote-bar (etaf-color-mix bg ink 0.22))
+                  (cons :quote-bg (etaf-color-mix bg ink 0.045))
+                  (cons :table-header (etaf-color-mix bg ink 0.08))
+                  (cons :table-border (etaf-color-mix bg ink 0.22))
+                  (cons :table-stripe (etaf-color-mix bg ink 0.022))
                   (cons :info acc)
                   (cons :info-soft asoft)
                   (cons :tag-bg (plist-get p :surface-2))
@@ -62,25 +62,25 @@
                   (cons :done (plist-get p :ok))
                   (cons :done-soft (plist-get p :ok-soft))
                   (cons :hold (plist-get p :ink-2))
-                  (cons :hold-soft (etaf-ui-color-mix bg ink 0.07))
+                  (cons :hold-soft (etaf-color-mix bg ink 0.07))
                   (cons :urgent (plist-get p :danger))
                   (cons :urgent-soft (plist-get p :danger-soft))
-                  (cons :date (or date (etaf-ui-color-mix acc ink 0.22))))
+                  (cons :date (or date (etaf-color-mix acc ink 0.22))))
             (cl-loop for (k v) on p by #'cddr collect (cons k v)))))
 
 (defconst etaf-doc-theme-palettes
   (list
    (cons 'dark
          (etaf-doc-theme--alist
-          (etaf-ui-dual-theme-palette :family 'document :appearance 'dark)
+          (etaf-dual-theme-palette :family 'document :appearance 'dark)
           "#e6edf3" "#79b8ff"))
    (cons 'light
          (etaf-doc-theme--alist
-          (etaf-ui-dual-theme-palette :family 'document :appearance 'light)
+          (etaf-dual-theme-palette :family 'document :appearance 'light)
           "#1f2328" "#2b6cb0"))
    (cons 'sepia
          (etaf-doc-theme--alist
-          (etaf-ui-host-theme-palette
+          (etaf-host-theme-palette
            :curated t :aliases t :mode 'light
            :bg "#f5ecd9" :fg "#3b3024" :ink-2 "#7a6a53" :ink-3 "#9a8a72"
            :accent "#1d5f8a" :accent-soft "#dce9f0" :border "#d8c9ab"
@@ -94,10 +94,10 @@
   (and (symbolp theme)
        (or (memq theme '(auto inherit dark light sepia native))
            (assq theme etaf-doc-theme-palettes)
-           (assq theme (etaf-ui-theme-families)))))
+           (assq theme (etaf-theme-families)))))
 
 (defun etaf-doc-theme--from-dual (palette)
-  "Project `etaf-ui-dual-theme-palette' PALETTE into a document alist."
+  "Project `etaf-dual-theme-palette' PALETTE into a document alist."
   (etaf-doc-theme--alist palette (plist-get palette :ink-1)))
 
 (defun etaf-doc-theme-palette-from-faces (&optional frame)
@@ -105,20 +105,20 @@
   (etaf-appearance)
   (let* ((raw-bg (ignore-errors (face-attribute 'default :background frame t)))
          (has-bg (and (stringp raw-bg) (not (string-prefix-p "unspecified" raw-bg))))
-         (p (apply #'etaf-ui-host-theme-palette
+         (p (apply #'etaf-host-theme-palette
                    :mode 'auto :frame frame :calm-dark nil :aliases t
                    (unless has-bg (list :bg "#ffffff"))))
          (raw-h (let ((v (ignore-errors (face-attribute 'outline-1 :foreground frame t))))
                   (and (stringp v) (not (string-prefix-p "unspecified" v)) v))))
     (etaf-doc-theme--alist
-     p (if (and raw-h (>= (etaf-ui-color-contrast raw-h (plist-get p :ink-1)) 1.35))
+     p (if (and raw-h (>= (etaf-color-contrast raw-h (plist-get p :ink-1)) 1.35))
            (etaf-doc-theme-hex-color raw-h)
          (etaf-doc-theme-mix-color (plist-get p :accent) (plist-get p :surface-0) 0.35)))))
 
 (defun etaf-doc-theme-resolve (theme &optional app frame error-symbol)
   "Return semantic document palette alist for THEME, APP and FRAME.
 Signals ERROR-SYMBOL (default `user-error') on unknown theme symbols."
-  (let* ((app-var (and app (etaf-ui-app-theme-variable app)))
+  (let* ((app-var (and app (etaf-app-theme-variable app)))
          (app-val (and app-var (boundp app-var) (symbol-value app-var)))
          (pinned-family-p
           (and app-val
@@ -128,11 +128,11 @@ Signals ERROR-SYMBOL (default `user-error') on unknown theme symbols."
      ((memq theme '(auto nil))
       (if (and pinned-family-p (not (eq app-val 'inherit)))
           (etaf-doc-theme--from-dual
-           (etaf-ui-dual-theme-palette :app app :frame frame))
+           (etaf-dual-theme-palette :app app :frame frame))
         (etaf-doc-theme-palette-from-faces frame)))
      ((eq theme 'inherit)
       (etaf-doc-theme--from-dual
-       (etaf-ui-dual-theme-palette :app app :frame frame)))
+       (etaf-dual-theme-palette :app app :frame frame)))
      ((eq theme 'native)
       (etaf-doc-theme-palette-from-faces frame))
      ((assq theme etaf-doc-theme-palettes)
@@ -140,11 +140,11 @@ Signals ERROR-SYMBOL (default `user-error') on unknown theme symbols."
                (not (memq app-val '(inherit document)))
                (memq theme '(dark light)))
           (etaf-doc-theme--from-dual
-           (etaf-ui-dual-theme-palette :app app :appearance theme :frame frame))
+           (etaf-dual-theme-palette :app app :appearance theme :frame frame))
         (cdr (assq theme etaf-doc-theme-palettes))))
-     ((assq theme (etaf-ui-theme-families))
+     ((assq theme (etaf-theme-families))
       (etaf-doc-theme--from-dual
-       (etaf-ui-dual-theme-palette :family theme :frame frame)))
+       (etaf-dual-theme-palette :family theme :frame frame)))
      (t
       (signal (or error-symbol 'user-error)
               (list (format "Unknown document theme: %S" theme)))))))
@@ -152,7 +152,7 @@ Signals ERROR-SYMBOL (default `user-error') on unknown theme symbols."
 (defun etaf-doc-theme-tokens (theme-or-palette &optional error-symbol)
   "Return the ETAF UI theme token plist for THEME-OR-PALETTE.
 Signals ERROR-SYMBOL (default `user-error') for unknown theme symbols."
-  (etaf-ui-host-theme-tokens
+  (etaf-host-theme-tokens
    :palette (etaf-doc-theme-resolve theme-or-palette nil nil error-symbol)))
 
 (defun etaf-doc-theme-cell-metrics ()

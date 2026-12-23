@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.3.23
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-shell "0.1.0") (etaf-doc "0.1.5"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-media "0.1.6") (etaf-ui "0.3.22") (etaf-doc "0.1.5"))
 ;; Keywords: hypermedia, docs
 ;; URL: https://github.com/emacs-taf/etaf-md
 
@@ -422,7 +422,6 @@
   "Markdown preview appearance and reading behavior."
   :group 'text)
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -445,7 +444,7 @@
 
 (require 'etaf-media)
 (require 'etaf-ui)
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-doc)
 (require 'etaf-md-theme)
 (require 'etaf-md-node)
@@ -493,7 +492,7 @@ tells which block keeps its source text without it."
 
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-md
     :title "Markdown 预览"
     :icon "MD"

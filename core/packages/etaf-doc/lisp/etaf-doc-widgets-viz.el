@@ -152,8 +152,8 @@
          (bg (or (etaf-doc-ctx-color ctx :bg) "#ffffff"))
          (shades (if shaded
                      (vector faint
-                             (etaf-ui-color-mix bg accent-color 0.40)
-                             (etaf-ui-color-mix bg accent-color 0.72)
+                             (etaf-color-mix bg accent-color 0.40)
+                             (etaf-color-mix bg accent-color 0.72)
                              accent-color)
                    (vector faint accent-color accent-color accent-color)))
          (glyphs (if shaded ["▫" "▪" "▪" "■"] ["░" "▒" "▓" "█"]))

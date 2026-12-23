@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.1.43
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-shell "0.1.0") (etaf-doc "0.1.5"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22") (etaf-doc "0.1.5"))
 ;; URL: https://github.com/emacs-taf/etaf-manual
 
 ;;; Commentary:
@@ -258,7 +258,6 @@
 
 ;;; Code:
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -330,7 +329,7 @@
 (require 'etaf-manual-reader)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-manual
     :title "ETAF 手册"
     :icon "?"

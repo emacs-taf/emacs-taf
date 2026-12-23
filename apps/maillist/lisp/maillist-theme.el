@@ -8,7 +8,7 @@
 (defgroup maillist nil "Mail archive client built with ETAF." :group 'applications)
 (define-error 'maillist-error "Mail client error")
 
-(etaf-ui-define-app-theme maillist
+(etaf-define-app-theme maillist
   :default 'native
   :group 'maillist
   :title "邮件列表")
@@ -18,7 +18,7 @@
 
 (defun maillist-palette ()
   "Return the cached palette resolved from `maillist-theme' and `etaf-ui'."
-  (let* ((p (etaf-ui-dual-theme-palette :app 'maillist))
+  (let* ((p (etaf-dual-theme-palette :app 'maillist))
          (native-p (eq (plist-get p :family) 'native))
          (shadow (when native-p
                    (let ((v (and (facep 'shadow)
@@ -33,11 +33,11 @@
              (ink (plist-get p :ink-1))
              (accent (plist-get p :accent))
              (out (append (list :muted (or shadow (plist-get p :ink-2))
-                                :dim (etaf-ui-color-mix
+                                :dim (etaf-color-mix
                                       bg (plist-get p :ink-2) 0.55)
                                 :surface-soft (plist-get p :surface-2)
-                                :quote-bg (etaf-ui-color-mix bg ink 0.035)
-                                :subject (etaf-ui-color-mix bg accent 0.62))
+                                :quote-bg (etaf-color-mix bg ink 0.035)
+                                :subject (etaf-color-mix bg accent 0.62))
                           p)))
         (setq maillist--palette-cache (cons key out))
         out))))
@@ -54,7 +54,7 @@
          (ink (plist-get p :ink))
          (line (plist-get p :line))
          (s2 (plist-get p :surface-soft)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-panel-bg bg
                       :ui-panel-fg ink

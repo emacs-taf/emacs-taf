@@ -5,8 +5,8 @@
 ;;; Commentary:
 ;;
 ;; Connects `zettel' surface tokens (`:desk', `:sidebar', `:card', `:card-focus')
-;; to `etaf-ui's unified Light/Dark dual-theme engine (`etaf-ui-define-app-theme',
-;; `etaf-ui-dual-theme-palette').
+;; to `etaf-ui's unified Light/Dark dual-theme engine (`etaf-define-app-theme',
+;; `etaf-dual-theme-palette').
 
 ;;; Code:
 
@@ -26,22 +26,22 @@
          (accent (plist-get host :accent))
          (ok (plist-get host :ok))
          (desk (if dark-p
-                   (etaf-ui-color-mix sunken s0 0.24)
-                 (etaf-ui-color-mix sunken s2 0.55)))
+                   (etaf-color-mix sunken s0 0.24)
+                 (etaf-color-mix sunken s2 0.55)))
          (sidebar (if dark-p
-                      (etaf-ui-color-mix sunken s0 0.58)
-                    (etaf-ui-color-mix sunken s1 0.35)))
+                      (etaf-color-mix sunken s0 0.58)
+                    (etaf-color-mix sunken s1 0.35)))
          (topbar (if dark-p s0 s1))
          (card (if dark-p s1 s0))
-         (card-focus (if dark-p (etaf-ui-color-mix s1 s2 0.55) s0))
-         (card-sub (if dark-p (etaf-ui-color-mix sunken s0 0.52) s1))
-         (chip-bg (if dark-p (etaf-ui-color-mix sunken s0 0.42) s1))
+         (card-focus (if dark-p (etaf-color-mix s1 s2 0.55) s0))
+         (card-sub (if dark-p (etaf-color-mix sunken s0 0.52) s1))
+         (chip-bg (if dark-p (etaf-color-mix sunken s0 0.42) s1))
          (card-border (if dark-p
                           (plist-get host :border-subtle)
                         (plist-get host :border)))
          (accent-border (if dark-p
                             (plist-get host :accent-border)
-                          (etaf-ui-color-mix accent s0 0.25))))
+                          (etaf-color-mix accent s0 0.25))))
     (list :desk desk
           :sidebar sidebar
           :topbar topbar
@@ -52,12 +52,12 @@
           :pill s2
           :card-border card-border
           :accent-border accent-border
-          :heat0 (etaf-ui-color-mix card ink1 (if dark-p 0.14 0.12))
-          :heat1 (etaf-ui-color-mix card ok (if dark-p 0.36 0.30))
-          :heat2 (etaf-ui-color-mix card ok (if dark-p 0.68 0.60))
+          :heat0 (etaf-color-mix card ink1 (if dark-p 0.14 0.12))
+          :heat1 (etaf-color-mix card ok (if dark-p 0.36 0.30))
+          :heat2 (etaf-color-mix card ok (if dark-p 0.68 0.60))
           :heat3 ok)))
 
-(etaf-ui-define-app-theme zettel
+(etaf-define-app-theme zettel
   :default 'everforest
   :group 'zettel
   :title "Zettel"
@@ -70,7 +70,7 @@
 (defun zettel-palette (&optional mode frame)
   "Return resolved semantic palette for MODE (`auto', `dark', `light') on FRAME."
   (let ((norm (zettel--normalize-mode mode)))
-    (etaf-ui-dual-theme-palette
+    (etaf-dual-theme-palette
      :app 'zettel
      :appearance (and (memq norm '(dark light)) norm)
      :frame (or frame (selected-frame)))))
@@ -113,7 +113,7 @@
   "Return complete `etaf-ui' theme token plist for MODE."
   (let* ((norm (zettel--normalize-mode mode))
          (p (zettel-palette norm)))
-    (etaf-ui-host-theme-tokens
+    (etaf-host-theme-tokens
      :palette p
      :overrides
      (list :ui-bg (plist-get p :desk)
@@ -143,7 +143,7 @@
 
 (defun zettel-theme (&optional mode-ref)
   "Return a reactive `etaf-computed' holding `etaf-ui' theme tokens for MODE-REF."
-  (etaf-ui-dual-theme-ref
+  (etaf-dual-theme-ref
    :app 'zettel
    :appearance-ref mode-ref
    :name 'zettel-theme-tokens

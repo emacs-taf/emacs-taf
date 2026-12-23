@@ -606,8 +606,6 @@ CANONICAL_RINGS = {
     'ebox': 0,
     'etaf': 1,
     'etaf-ui': 2,
-    'etaf-posframe': 3,
-    'etaf-shell': 3,
     'etaf-media': 3,
     'etaf-doc': 3,
     'etaf-ext': 3,
@@ -678,8 +676,6 @@ def check_rings(graph, check_mod, root):
         ('ekp', 'etaf-install'),
         ('etaf-doc', 'etaf-install'),
         ('etaf-media', 'etaf-install'),
-        ('etaf-ui', 'etaf-shell'),
-        ('etaf-ui', 'etaf-posframe'),
     })
 
     for name, unit in sorted(graph.units.items()):

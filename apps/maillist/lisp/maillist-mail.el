@@ -24,7 +24,6 @@
 (require 'smtpmail)
 (require 'auth-source)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'maillist-model)
 
 (defvar maillist--session)

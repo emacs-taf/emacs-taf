@@ -33,7 +33,7 @@ git clone https://github.com/emacs-taf/etaf-agenda.git
 ```
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui" "etaf-shell"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (add-to-list 'load-path "/path/to/etaf-agenda")
 (require 'etaf-agenda)

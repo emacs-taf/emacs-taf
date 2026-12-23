@@ -13,7 +13,6 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-(require 'etaf-shell)
 (require 'etaf-balatro-theme)
 (require 'etaf-balatro-engine)
 (require 'etaf-balatro-model)

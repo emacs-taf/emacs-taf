@@ -174,8 +174,8 @@ lines and white backgrounds so diagrams remain legible in dark themes."
                  "\\1transparent" out t))
       ;; Retint pure black strokes/fills to page ink when page is dark.
       (when (and (stringp page-bg)
-                 (> (or (etaf-ui-color-contrast page-bg "#ffffff") 0)
-                    (or (etaf-ui-color-contrast page-bg "#000000") 0)))
+                 (> (or (etaf-color-contrast page-bg "#ffffff") 0)
+                    (or (etaf-color-contrast page-bg "#000000") 0)))
         (setq out (replace-regexp-in-string
                    "\\(\\(?:stroke\\|fill\\)=[\"']\\)\\(?:black\\|#000000\\|#000\\)\\([\"']\\)"
                    (concat "\\1" ink "\\2") out t))
@@ -382,8 +382,8 @@ success, or `(ON-ERROR MESSAGE FATAL-P)' on failure."
          (warn (plist-get palette :warn))
          (important (plist-get palette :important))
          (danger (plist-get palette :danger))
-         (line (and muted ink (etaf-ui-color-mix muted ink 0.35)))
-         (stroke (and border muted (etaf-ui-color-mix border muted 0.35)))
+         (line (and muted ink (etaf-color-mix muted ink 0.35)))
+         (stroke (and border muted (etaf-color-mix border muted 0.35)))
          (table (make-hash-table :test #'equal)))
     (dolist (pair
              `(("--pele-bg" . ,page)
@@ -404,9 +404,9 @@ success, or `(ON-ERROR MESSAGE FATAL-P)' on failure."
                ("--pele-series-3" . ,warn)
                ("--pele-series-4" . ,important)
                ("--pele-series-5" . ,danger)
-               ("--pele-series-6" . ,(and accent ok (etaf-ui-color-mix accent ok 0.5)))
-               ("--pele-series-7" . ,(and warn danger (etaf-ui-color-mix warn danger 0.5)))
-               ("--pele-series-8" . ,(and important danger (etaf-ui-color-mix important danger 0.5)))))
+               ("--pele-series-6" . ,(and accent ok (etaf-color-mix accent ok 0.5)))
+               ("--pele-series-7" . ,(and warn danger (etaf-color-mix warn danger 0.5)))
+               ("--pele-series-8" . ,(and important danger (etaf-color-mix important danger 0.5)))))
       (when (cdr pair)
         (puthash (car pair) (cdr pair) table)))
     table))

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;; Code:
 (require 'etaf-ui)
-(require 'etaf-shell)
+(require 'etaf)
 (require 'etaf-xiangqi-theme)
 (require 'etaf-xiangqi-model)
 (require 'etaf-xiangqi-presentation)
@@ -74,7 +74,7 @@
              (appearance
               (etaf-computed
                (lambda ()
-                 (if (plist-get (etaf-ui-dual-theme-palette
+                 (if (plist-get (etaf-dual-theme-palette
                                  :app 'etaf-xiangqi
                                  :appearance (etaf-value appearance-override))
                                 :dark-p)

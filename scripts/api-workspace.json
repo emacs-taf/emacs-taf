@@ -15,10 +15,6 @@
     "entry": "etaf",
     "url": "https://github.com/emacs-taf/etaf.git"
   },
-  "etaf-shell": {
-    "entry": "etaf-shell",
-    "url": "https://github.com/emacs-taf/etaf.git"
-  },
   "etaf-desktop": {
     "entry": "etaf-desktop",
     "url": "https://github.com/emacs-taf/etaf-desktop.git"
@@ -41,10 +37,6 @@
   },
   "etaf-media": {
     "entry": "etaf-media",
-    "url": "https://github.com/emacs-taf/etaf.git"
-  },
-  "etaf-posframe": {
-    "entry": "etaf-posframe",
     "url": "https://github.com/emacs-taf/etaf.git"
   },
   "etaf-translate": {

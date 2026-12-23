@@ -17,7 +17,7 @@
           :xq-red "#AD3830" :xq-black "#30424A"
           :xq-accent (plist-get p :accent))))
 
-(etaf-ui-define-app-theme etaf-xiangqi
+(etaf-define-app-theme etaf-xiangqi
   :default 'paper
   :group 'etaf-xiangqi
   :title "中国象棋"
@@ -26,8 +26,8 @@
 (defun etaf-xiangqi--theme-tokens (mode)
   "Return reactive `etaf-ui' theme tokens for `etaf-xiangqi' under MODE."
   (let* ((eff (if (eq mode 'dark) 'dark 'light))
-         (p (etaf-ui-dual-theme-palette :app 'etaf-xiangqi :appearance eff)))
-    (etaf-ui-host-theme-tokens
+         (p (etaf-dual-theme-palette :app 'etaf-xiangqi :appearance eff)))
+    (etaf-host-theme-tokens
      :palette p
      :overrides (list :ui-disabled-bg (plist-get p :surface-2)
                       :ui-button-secondary-fg (plist-get p :ink-1)

@@ -198,7 +198,7 @@
   :bindings
   ((state (etaf-gamekit-canvas-demo--new-state 608.0 352.0)))
   :setup
-  (etaf-theme-provide (etaf-ui-host-theme-ref))
+  (etaf-theme-provide (etaf-host-theme-ref))
   :view
   (column :width 'stretch :padding '((lh 1) (ch 2)) :item-gap '(lh 1)
           :background-color (etaf-theme-token :ui-bg)

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.2.16
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-shell "0.1.0") (etaf-ui "0.3.22"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-ui "0.3.22"))
 ;; Keywords: hypermedia, ui
 ;; URL: https://github.com/emacs-taf/etaf-weread
 
@@ -425,7 +425,7 @@ The shape matches `etaf-install-doctor': :required and :optional lists of
 (require 'etaf-weread-app)
 
 ;;;###autoload
-(with-eval-after-load 'etaf-shell
+(with-eval-after-load 'etaf
   (etaf-app-register 'etaf-weread
     :title "微信读书"
     :icon "W"

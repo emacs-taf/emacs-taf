@@ -46,10 +46,10 @@
 (declare-function etaf-telega-backend-fake-create "etaf-telega" (&rest args))
 (declare-function etaf-telega-next-chat "etaf-telega" ())
 (declare-function etaf-telega-close "etaf-telega" ())
-(declare-function etaf-posframe-bind-app "etaf-posframe" (id &rest args))
-(declare-function etaf-posframe-app "etaf-posframe" (id))
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest args))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
+(declare-function etaf-posframe-bind-app "etaf" (id &rest args))
+(declare-function etaf-posframe-app "etaf" (id))
+(declare-function etaf-posframe-show "etaf" (view &rest args))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
 (declare-function etaf-ext-mode "etaf-ext" (&optional arg))
 (declare-function etaf-ext-list "etaf-ext" ())
 (declare-function etaf-ext-highlight-entries "etaf-ext" (&optional runtime))
@@ -77,7 +77,6 @@
 (defconst etaf-verify--expected-autoloads
   '((etaf-install       etaf-install etaf-install-manage etaf-install-doctor etaf-install-update etaf-install-native)
     (etaf-ui            etaf-ui-gallery-open)
-    (etaf-posframe      etaf-posframe-show etaf-posframe-hide etaf-posframe-app)
     (etaf-ext           etaf-ext-mode etaf-ext-manage etaf-ext-dispatch
                         etaf-ext-highlight-add etaf-ext-highlight-list
                         etaf-ext-export etaf-ext-export-svg etaf-ext-export-pdf)
@@ -985,40 +984,6 @@ Returns a JSON object describing status, checks, provenance and diagnostics."
                 5.0)
                (push "tanks mounted with Godot runtime" notes))))
 
-          ('etaf-posframe
-           (setq require-runtime nil)
-           (require 'etaf-posframe)
-           (let ((pf-lib (locate-library "posframe")))
-             (unless (and pf-lib
-                          (file-in-directory-p (file-truename pf-lib) etaf-verify--elpa-dir))
-               (error "posframe dependency escaped clean profile: %s" pf-lib)))
-           (let ((panel
-                  (if (and (package-installed-p 'etaf-pomodoro)
-                           (require 'etaf-pomodoro nil t)
-                           (fboundp 'etaf-app-get)
-                           (funcall 'etaf-app-get 'etaf-pomodoro))
-                      (progn
-                        (funcall 'etaf-posframe-bind-app 'etaf-pomodoro)
-                        (funcall 'etaf-posframe-app 'etaf-pomodoro))
-                    (require 'etaf)
-                    (funcall 'etaf-posframe-show
-                             (eval '(etaf-view (box :padding (1 2)
-                                                    (text "ETAF Posframe Clean Install Smoke")))
-                                   t)
-                             :title "ETAF Posframe Smoke"
-                             :width 48 :height 10))))
-             (push panel etaf-verify--active-panels)
-             (setq etaf-verify--active-cleanup
-                   (lambda ()
-                     (dolist (p etaf-verify--active-panels)
-                       (ignore-errors (funcall 'etaf-posframe-hide p)))
-                     (setq etaf-verify--active-panels nil)))
-             (sit-for 0.4)
-             (redisplay t)
-             (setq has-child-frame (and (cl-some #'frame-parent (frame-list)) t))
-             (unless has-child-frame
-               (error "etaf-posframe did not create a child frame"))
-             (push "posframe MELPA dep loaded + floating child-frame visible" notes)))
 
           ('etaf-ext
            (require 'etaf-ext)

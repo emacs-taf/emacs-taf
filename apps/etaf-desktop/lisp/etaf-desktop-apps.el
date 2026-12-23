@@ -10,7 +10,6 @@
 ;;; Code:
 (require 'cl-lib)
 (require 'etaf)
-(require 'etaf-shell)
 (require 'etaf-desktop-state)
 (require 'etaf-desktop-windows)
 

@@ -99,8 +99,8 @@ not cached yet appears on the repaint that follows its completion."
   "Return (PALETTE . INK) drawn for ENV's page."
   (let* ((background (or (plist-get env :background)
                          (etaf-md--env-color env :bg)))
-         (dark (> (etaf-ui-color-contrast background "#ffffff")
-                  (etaf-ui-color-contrast background "#000000"))))
+         (dark (> (etaf-color-contrast background "#ffffff")
+                  (etaf-color-contrast background "#000000"))))
     (cons (if dark 'dark 'light)
           (etaf-md--hex-color (etaf-md--env-color env :ink)))))
 

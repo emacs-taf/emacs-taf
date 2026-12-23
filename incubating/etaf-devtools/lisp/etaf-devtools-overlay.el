@@ -17,9 +17,9 @@
 (require 'etaf-ui)
 (require 'etaf-devtools-core)
 
-(declare-function etaf-posframe-show "etaf-posframe" (view &rest options))
-(declare-function etaf-posframe-hide "etaf-posframe" (&optional panel))
-(declare-function etaf-posframe-panel-frame "etaf-posframe" (panel))
+(declare-function etaf-posframe-show "etaf" (view &rest options))
+(declare-function etaf-posframe-hide "etaf" (&optional panel))
+(declare-function etaf-posframe-panel-frame "etaf" (panel))
 (declare-function etaf-devtools--register-own-buffer "etaf-devtools-target" (buffer))
 (defvar etaf-devtools--creating-own-surface)
 
@@ -42,7 +42,7 @@
   "Return non-nil when `etaf-posframe' can show a floating badge."
   (and etaf-devtools-use-posframe
        (display-graphic-p)
-       (ignore-errors (require 'etaf-posframe nil t))
+       (ignore-errors (and (require 'etaf nil t) (require 'posframe nil t)))
        (fboundp 'etaf-posframe-show)))
 
 (defun etaf-devtools--overlay-clear-selection ()

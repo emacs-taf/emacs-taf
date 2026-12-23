@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Adaptive dark/light semantic tokens (via `etaf-ui-host-theme-palette'),
+;; Adaptive dark/light semantic tokens (via `etaf-host-theme-palette'),
 ;; ANSI 16/256/TrueColor mapping, and a pure ETAF View row builder that turns
 ;; libghostty-vt cell runs directly into native ETAF `text' nodes (colors,
 ;; weights, decorations, cursor cells, and clickable URL links) without raw
@@ -22,7 +22,7 @@
   :group 'applications
   :prefix "etaf-term-")
 
-(etaf-ui-define-app-theme etaf-term
+(etaf-define-app-theme etaf-term
   :default 'tokyo-night
   :group 'etaf-term
   :title "终端")
@@ -119,7 +119,7 @@
 
 (defun etaf-term--palette (&optional appearance)
   "Return semantic theme plist for APPEARANCE (`auto', `dark', or `light')."
-  (let* ((base (etaf-ui-dual-theme-palette
+  (let* ((base (etaf-dual-theme-palette
                 :app 'etaf-term
                 :appearance (and (memq appearance '(dark light)) appearance)))
          (mode (if (plist-get base :dark-p) 'dark 'light))
@@ -148,10 +148,10 @@
 
 (defun etaf-term--theme-tokens (&optional appearance)
   "Return catalog `etaf-ui' Theme token plist for APPEARANCE."
-  (let ((base (etaf-ui-dual-theme-palette
+  (let ((base (etaf-dual-theme-palette
                :app 'etaf-term
                :appearance (and (memq appearance '(dark light)) appearance))))
-    (etaf-ui-host-theme-tokens :palette base)))
+    (etaf-host-theme-tokens :palette base)))
 
 (defun etaf-term--resolve-color (code ansi)
   "Resolve encoded color CODE via ANSI 16-color vector, or nil for default."

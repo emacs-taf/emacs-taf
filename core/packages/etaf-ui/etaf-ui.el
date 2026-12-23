@@ -29,154 +29,6 @@
 ;; inside them.  Dialogs, drawers and popovers are modal key scopes closed by
 ;; Escape.  `?' opens read-only key help listing the keys in scope.
 ;;
-;; Function: etaf-ui-color-mix (from to amount)
-;;;###autoload (autoload 'etaf-ui-color-mix "etaf-ui" nil nil)
-;; Return FROM mixed AMOUNT of the way toward TO, both #RRGGBB strings.
-;; AMOUNT is a fraction between 0 and 1.  A colour written in any other
-;; spelling is returned unchanged, so a Theme that names a colour stays
-;; usable.  Applications use it to derive hover, selection and surface steps
-;; from the frame's own colours instead of carrying a second palette.
-;;
-;; Function: etaf-ui-color-contrast (from to)
-;;;###autoload (autoload 'etaf-ui-color-contrast "etaf-ui" nil nil)
-;; Return the WCAG contrast ratio between FROM and TO, from 1 to 21.  Both
-;; are #RRGGBB strings; a colour in any other spelling answers 0, which reads
-;; as a colour nobody measured.  Applications use it to check a derived
-;; hover, selected or code colour against the surface it is painted on.
-;;
-;; Function: etaf-ui-color-legible (color background &optional ratio)
-;;;###autoload (autoload 'etaf-ui-color-legible "etaf-ui" nil nil)
-;; Return COLOR made readable on BACKGROUND, keeping its hue.  COLOR is mixed
-;; toward black on a light surface and toward white on a dark one until it
-;; reaches RATIO (default 4.5, the WCAG AA ratio for body text).  A colour
-;; that already passes, and one written in another spelling, comes back
-;; unchanged.  A page that renders with colours from elsewhere, such as the
-;; frame's syntax faces, passes them through this so they stay readable on its
-;; own surface.
-;;
-;; Function: etaf-ui-theme-tokens (palette)
-;;;###autoload (autoload 'etaf-ui-theme-tokens "etaf-ui" nil nil)
-;; Return the catalog's color Theme tokens for application PALETTE, a plist
-;; of #RRGGBB roles: `:bg' and `:fg' are required; `:panel', `:track',
-;; `:border', `:muted', `:dim', `:accent', `:accent-fg', `:accent-soft' and
-;; the status roles `:success', `:warning', `:danger', `:info' and `:important'
-;; (each with `-bg' and `-border' variants) are derived when omitted.  Append
-;; the result to the application's own Theme keys and provide it with
-;; `etaf-theme-provide'; a key placed before the result overrides it, since
-;; the first value of a key wins.  An unknown role, a non-string value or a
-;; missing `:bg' or `:fg' signals `wrong-type-argument'.
-;;
-;; Function: etaf-ui-host-theme-palette (&rest options)
-;;;###autoload (autoload 'etaf-ui-host-theme-palette "etaf-ui" nil nil)
-;; Return a semantic color palette plist derived from the active Emacs frame
-;; faces or explicit curated seeds.  OPTIONS accepts `:mode' (`auto',
-;; `appearance', `dark' or `light'), `:frame', `:curated', `:calm-dark',
-;; `:aliases', `:extras' and explicit color seeds (`:bg', `:fg', `:accent', `:surface-1',
-;; `:surface-2', `:surface-3', `:sunken', `:ink-2', `:ink-3', `:border',
-;; `:border-subtle', `:border-strong', `:select', `:hover', `:track', `:ok',
-;; `:warn', `:danger', `:info', `:important' and their `-soft'/`-border'
-;; variants).  Calms neon dark-mode accents in OKLCH space, enforces WCAG AA
-;; legibility, and caches results with shared `enable-theme-functions'
-;; invalidation.
-;;
-;; Function: etaf-ui-host-theme-tokens (&rest options)
-;;;###autoload (autoload 'etaf-ui-host-theme-tokens "etaf-ui" nil nil)
-;; Return a complete catalog Theme token plist built from
-;; `etaf-ui-host-theme-palette' and projected through `etaf-ui-theme-tokens'.
-;; Accepts all palette OPTIONS plus `:palette' (reuse a precomputed palette)
-;; and `:overrides' (a Theme plist prepended so application keys win).
-;;
-;; Function: etaf-ui-host-theme-css-vars (&rest options)
-;;;###autoload (autoload 'etaf-ui-host-theme-css-vars "etaf-ui" nil nil)
-;; Return an ECSS `--etaf-*' custom-property declaration plist derived from
-;; `etaf-ui-host-theme-palette' (or a precomputed `:palette'), suitable for
-;; `ecss-compute-style' `:declarations' or root Component `:styles' rules.
-;;
-;; Function: etaf-ui-host-theme-ref (&rest options)
-;;;###autoload (autoload 'etaf-ui-host-theme-ref "etaf-ui" nil nil)
-;; Return a reactive `etaf-computed' holding host-adaptive Theme tokens from
-;; `etaf-ui-host-theme-tokens'.  Accepts `:mode-ref' (reactive mode source),
-;; `:transform' (function of `(palette tokens)' returning the final Theme
-;; plist) and `:name', updating automatically on Emacs theme switches.
-;;
-;; Variable: etaf-ui-theme-family
-;; Default paired Light/Dark dual-theme family symbol across ETAF applications
-;; (`paper' Warm Paper / Espresso by default; 18 built-in families: `paper',
-;; `linear', `github', `catppuccin', `rose-pine', `everforest', `nord',
-;; `tokyo-night', `gruvbox', `solarized', `document', `bookshop', `amber',
-;; `bili', `ncm', `youtube', `cinema', `telegram', plus `native' for raw Emacs
-;; faces and user-registered symbols in `etaf-ui-custom-themes').
-;;
-;; Variable: etaf-ui-theme-appearance
-;; Light/dark appearance policy (`auto' by default, matching the active host
-;; surface or Emacs frame light/dark background; `light' or `dark' pins it).
-;;
-;; Variable: etaf-ui-custom-themes
-;; Declarative alist of user-defined (or overridden) paired Light/Dark theme
-;; families `(SYMBOL :label STR :light (:bg ... :fg ... :accent ...) :dark (...))'.
-;; Only `:bg', `:fg' and `:accent' are required per mode; all 35+ semantic
-;; surface, ink, border, status, jewel and heatmap roles are derived with WCAG
-;; AA contrast guarantees.
-;;
-;; Function: etaf-ui-theme-families ()
-;;;###autoload (autoload 'etaf-ui-theme-families "etaf-ui" nil nil)
-;; Return the ordered alist of available dual-theme families (18 built-in
-;; Light/Dark pairs, user `etaf-ui-custom-themes', and `native') with display
-;; metadata `(:label :light-label :dark-label :custom-p)'.
-;;
-;; Function: etaf-ui-register-theme (family &rest spec)
-;;;###autoload (autoload 'etaf-ui-register-theme "etaf-ui" nil nil)
-;; Register or update a paired Light/Dark theme FAMILY with plist SPEC
-;; (`:label', `:light', `:dark'), validate color seeds, and repaint live views.
-;;
-;; Function: etaf-ui-dual-theme-set (&rest args)
-;;;###autoload (autoload 'etaf-ui-dual-theme-set "etaf-ui" nil nil)
-;; Update `:family' (`etaf-ui-theme-family') and/or `:appearance'
-;; (`etaf-ui-theme-appearance') in one reactive batch and return `(FAMILY . APPEARANCE)'.
-;;
-;; Function: etaf-ui-register-app-theme (app &rest props)
-;;;###autoload (autoload 'etaf-ui-register-app-theme "etaf-ui" nil nil)
-;; Provision or update unified per-application `<app>-theme' configuration for
-;; APP (`:default', `:group', `:title', `:derive', `:variable'), hooked
-;; automatically to `etaf-app-register-functions'.  Returns `<app>-theme'.
-;;
-;; Macro: etaf-ui-define-app-theme (app &rest props)
-;;;###autoload (autoload 'etaf-ui-define-app-theme "etaf-ui" nil nil 'macro)
-;; Declare compile-time `(defvar <app>-theme)' and register APP's unified
-;; per-application theme option and `:derive' hook via `etaf-ui-register-app-theme'.
-;;
-;; Function: etaf-ui-app-theme-variable (app)
-;;;###autoload (autoload 'etaf-ui-app-theme-variable "etaf-ui" nil nil)
-;; Return the Custom theme variable symbol for APP, provisioning it if needed.
-;;
-;; Function: etaf-ui-app-theme-spec (app &optional override)
-;;;###autoload (autoload 'etaf-ui-app-theme-spec "etaf-ui" nil nil)
-;; Resolve `(FAMILY . APPEARANCE)' for APP from its `<app>-theme' user option,
-;; optional runtime OVERRIDE, and global `etaf-ui-theme-family' / appearance.
-;;
-;; Function: etaf-ui-set-app-theme (app value)
-;;;###autoload (autoload 'etaf-ui-set-app-theme "etaf-ui" nil nil)
-;; Update APP's `<app>-theme' option to VALUE (`inherit', family symbol,
-;; `auto'/`light'/`dark'/`sepia', or `(:family ... :appearance ...)') reactively.
-;;
-;; Function: etaf-ui-select-theme (&optional app)
-;;;###autoload (autoload 'etaf-ui-select-theme "etaf-ui" nil t)
-;; Interactively switch global `etaf-ui-theme-family' / appearance or the
-;; current application's `<app>-theme' (detected automatically via `etaf-app-id').
-;;
-;; Function: etaf-ui-dual-theme-palette (&rest options)
-;;;###autoload (autoload 'etaf-ui-dual-theme-palette "etaf-ui" nil nil)
-;; Return the complete 35+ role semantic palette plist for `:app' or explicit
-;; `:family' / `:appearance', merging two-tier `:derive' domain tokens with
-;; explicit seed precedence and reactive host/frame appearance tracking.
-;;
-;; Function: etaf-ui-dual-theme-ref (&rest options)
-;;;###autoload (autoload 'etaf-ui-dual-theme-ref "etaf-ui" nil nil)
-;; Return a reactive `etaf-computed' holding catalog Theme tokens from
-;; `etaf-ui-dual-theme-palette', accepting `:app', `:derive', `:family-ref',
-;; `:appearance-ref', `:family', `:appearance', `:frame', `:overrides',
-;; `:transform' and `:name'.
-;;
 ;; Component: etaf-key-hint-bar (&key items show-core)
 ;; Parameters:
 ;; :items — Optional list of `(KEY . LABEL)' pairs or `(:key K :label L)' plists rendered as compact keyboard hints; default nil.
@@ -254,93 +106,6 @@
 ;; Failed publication retains the old binding target, and unmount releases
 ;; the control's handlers and subscriptions without owning the caller's ref.
 ;; Use inside (etaf-view (etaf-checkbox ...)); keyword arguments are component props.
-;;
-;; Component: etaf-tile-grid (&key rows columns cell-width cell-height cell-background cell-color cell-text cell-label cell-image cell-ref on-cell-press on-cell-focus)
-;; Parameters:
-;; :rows, :columns — Required positive integers. Grid dimensions in cells.
-;; :cell-width, :cell-height — Positive integers; defaults 2 character columns and 1 text line per cell.
-;; :cell-background, :cell-color — Optional pure functions (row column) returning color/Theme token/nil; default nil (inherit).
-;; :cell-text — Optional pure function (row column) returning one line fitting :cell-width; default nil (space).
-;; :cell-label — Optional pure function (row column) returning an accessible string; default nil ("Cell r,c").
-;; :cell-image — Optional pure function (row column) returning local image path/descriptor/nil; default nil (use text).
-;; :cell-ref — Optional pure function (row column) returning distinct supported Host references; default nil (instance-local identities).
-;; :on-cell-press, :on-cell-focus — Optional functions (row column), both zero-based; default nil. Activation or focus notification, not data accessors.
-;;
-;; Render ROWS by COLUMNS fixed cells with stable coordinate identities.
-;; Dimensions, CELL-WIDTH (character columns, default 2) and CELL-HEIGHT
-;; (text lines, default 1) are positive integers.
-;; Cell dimensions remain fixed when the containing viewport changes.
-;; Optional callbacks take zero-based ROW and COLUMN. CELL-BACKGROUND returns
-;; a color or nil; CELL-COLOR supplies the foreground color (nil inherits).
-;; Both color callbacks may return deferred Theme tokens.
-;; CELL-TEXT returns one line fitting CELL-WIDTH (default space).
-;; CELL-IMAGE returns a local file path, an Emacs image descriptor (including
-;; generated SVG) or nil. An image fills the fixed cell via ETAF's image Host;
-;; nil uses CELL-TEXT instead. Supply aspect-correct sources and CELL-LABEL
-;; for media; source decoding failures use the image Host's placeholder.
-;; CELL-LABEL returns a string for accessibility and help (default "Cell r,c").
-;; Read caller refs inside those callbacks to retain property/text boundaries.
-;; ON-CELL-PRESS handles keyboard and mouse activation. Without it cells are
-;; read-only. ON-CELL-FOCUS reports ROW/COLUMN when focus enters a cell, so
-;; callers can paint a media focus indicator without another focus model.
-;; CELL-REF returns a distinct supported Host reference per cell;
-;; omitted references are instance-local. Caller owns data and lifecycle;
-;; the grid does not run timers or maintain a second selection/board state.
-;; Invalid dimensions, callbacks or text signal etaf-component-call-error.
-;; Use (etaf-view (etaf-tile-grid :rows 8 :columns 12 ...)).
-;;
-;; Component: etaf-svg-stage (&key rows columns cell-width cell-height tile-width tile-height cell-svg sprites cell-text cell-background cell-color cell-label cell-ref on-cell-press on-cell-focus graphic)
-;; Parameters:
-;; :rows, :columns — Required positive integers. Grid dimensions in cells.
-;; :cell-width, :cell-height — Positive integers; defaults 2 character columns and 1 text line per cell.
-;; :tile-width, :tile-height — Optional positive integer pixel dimensions per tile; nil derives from cell size (8px/ch, 16px/lh).
-;; :cell-svg — Required pure function (row column tile-width tile-height) returning SVG inner markup in stage coordinates.
-;; :sprites — Optional sprite list, reactive source or zero-argument function returning plists (:x :y :width :height :markup) in stage pixel coordinates.
-;; :cell-text, :cell-background, :cell-color, :cell-label, :cell-ref, :on-cell-press, :on-cell-focus — Optional tile-grid coordinate callbacks; text and color callbacks serve text terminals.
-;; :graphic — Optional auto (default), t or nil. Selects SVG tile rendering or text fallback.
-;;
-;; Render a fixed tiled SVG stage with dirty-tile sprite compositing over
-;; `etaf-tile-grid'.  Each cell clips the shared stage coordinate space with
-;; its own viewBox `(col*tw row*th tw th)'; only tiles whose rectangle overlaps
-;; a sprite's bounding box rebuild their image descriptor when the sprite moves,
-;; while untouched tiles reuse cached descriptors.  On text displays (or when
-;; `:graphic' is nil), the stage falls back cleanly to `:cell-text' and cell
-;; colors without changing layout or grid navigation.
-;; Invalid dimensions, callbacks or sprite records signal `etaf-component-call-error'.
-;; Use (etaf-view (etaf-svg-stage :rows 4 :columns 4 :cell-svg ... :sprites ...)).
-;;
-;; Component: etaf-text-grid (&key rows columns row-text row-ref label height ref on-scroll)
-;; Parameters:
-;; :rows, :columns — Required positive integers. Text line count and character-column capacity per line.
-;; :row-text — Required pure function (zero-based-row) returning a single-line string fitting :columns; short strings are padded.
-;; :row-ref — Optional pure function (zero-based-row) returning distinct Text Host references; default nil (no row references).
-;; :label — String; default "Text grid". Accessible name of this read-only surface.
-;; :height — Optional positive integer; default nil (every row shows). Lines shown in a scrolling viewport.
-;; :ref — Optional Host reference of the surface; default instance-local. Target of etaf-scroll-to, etaf-scroll-by and etaf-scroll-offset.
-;; :on-scroll — Optional function (first-visible-row); default nil. Called after the viewport moves.
-;;
-;; Display ROWS fixed text lines, each COLUMNS character columns wide.
-;; Dimensions are positive integers. ROW-TEXT is a required callback receiving
-;; the zero-based row; return a single-line string whose display width fits
-;; COLUMNS. Short rows are padded with spaces. Read refs inside the callback to
-;; update individual rows; each row keeps a stable identity. ROW-REF optionally
-;; returns distinct Text Host references for retained content updates. Those
-;; updates must also fit and pad to COLUMNS; keep the callback's state in sync.
-;; LABEL names the read-only surface (default "Text grid"). The component has
-;; no focus targets, input handling, timers or terminal escape interpretation.
-;; Use monospaced text; wide characters occupy their Emacs display width.
-;; With HEIGHT the surface shows HEIGHT lines that scroll, and it builds only
-;; the rows near that viewport while spacers stand for the rest: mounting,
-;; scrolling and repainting the viewport cost the same for any number of rows,
-;; and ROW-TEXT runs only for built rows. The wheel, the scroll keys and
-;; etaf-scroll-to/etaf-scroll-by on REF move the viewport; etaf-scroll-offset
-;; and ON-SCROLL report the first visible row. Shrinking ROWS below the
-;; viewport clamps it to the last rows. To scroll columns, keep the first
-;; column in a ref that ROW-TEXT reads. Without HEIGHT every row is built.
-;; Invalid dimensions, callbacks or row content signal etaf-component-call-error.
-;; Use (etaf-view (etaf-text-grid :rows 24 :columns 80 :row-text read-row)), or
-;; (etaf-text-grid :rows 1000000 :columns 80 :height 30 :ref 'log
-;;                 :row-text read-row) for a long scrolling surface.
 ;;
 ;; Function: etaf-cell-line (cells &key (stripe 'px) border-color rule rule-color leading-edge)
 ;;;###autoload (autoload 'etaf-cell-line "etaf-ui" nil nil)
@@ -569,118 +334,6 @@
 ;; validation or transformation uses the explicit VALUE/ON-CHANGE interface.
 ;; Use inside (etaf-view (etaf-number-input ...)); keyword arguments are component props.
 ;;
-;; Function: etaf-ui-editor-mode (&optional arg)
-;;;###autoload (autoload 'etaf-ui-editor-mode "etaf-ui" nil t)
-;; Enable or disable native editing behavior in a caller-owned UI buffer.
-;; The mode preserves text, the major-mode keymap, undo, selection and CAPF.
-;; It owns an empty hint and edit observation, not window layout or transport.
-;; No minibuffer is opened. Disabling removes its overlay/hooks, never text.
-;; Framework/native-pane integrations configure it through the functions below.
-;; This behavior is not yet a layout-mounted Input/Textarea Component.
-;;
-;; Function: etaf-ui-editor-configure (&key (placeholder nil placeholder-p) (placeholder-face nil face-p) (on-change nil callback-p))
-;;;###autoload (autoload 'etaf-ui-editor-configure "etaf-ui" nil nil)
-;; Configure the current editor's hint string, face and edit observer.
-;; Enable etaf-ui-editor-mode first. Omitted fields retain existing values;
-;; explicit nil ON-CHANGE detaches it. The observer receives the buffer after
-;; text changes and must not edit it. Errors propagate without erasing text.
-;; Configuration and point movement produce no edit notifications.
-;;
-;; Function: etaf-ui-editor-value (&optional buffer)
-;;;###autoload (autoload 'etaf-ui-editor-value "etaf-ui" nil nil)
-;; Return a detached, property-free, widened text value without changing edit
-;; state. BUFFER defaults to current and must have the editor behavior enabled.
-;;
-;; Function: etaf-ui-editor-replace (buffer text &optional expected-tick)
-;;;###autoload (autoload 'etaf-ui-editor-replace "etaf-ui" nil nil)
-;; Replace native editor text, preserving markers where possible and making
-;; one undoable replacement. Return t if accepted; nil on a stale optional
-;; buffer-chars-modified-tick. Equal text changes nothing and emits no callback.
-;; Applications, not this behavior, decide when a reply permits replacement.
-;; Explicit updates may change read-only text. Invalid/stale handles and
-;; reentrant replacement signal user-error; observer errors leave accepted
-;; text intact. Native hooks still run, and this mode observes the final value.
-;;
-;; Function: etaf-text-input-begin (runtime ref)
-;;;###autoload (autoload 'etaf-text-input-begin "etaf-ui" nil nil)
-;; Begin native editing of mounted text input REF in RUNTIME and return it, or
-;; nil when REF is unknown, disabled, read-only or already editing. Activation
-;; calls this from the field's own callback; call it directly to focus a
-;; composer or open a grid cell. Beginning another field first leaves the
-;; previous one, keeping its text. Other publications continue while editing.
-;;
-;; Function: etaf-text-input-end (&optional how)
-;;;###autoload (autoload 'etaf-text-input-end "etaf-ui" nil nil)
-;; Finish the active text input and return its user text, or nil when none is
-;; active. HOW nil submits: the text stays the value and :on-submit receives
-;; it. HOW `blur' leaves the field keeping its text, without callbacks. Any
-;; other HOW cancels: the value captured at activation is restored through
-;; the change callback and :on-cancel receives the abandoned text. The session
-;; is released even when a callback signals; the signal then propagates.
-;;
-;; Function: etaf-text-input-active-p (&optional runtime)
-;;;###autoload (autoload 'etaf-text-input-active-p "etaf-ui" nil nil)
-;; Return the text input currently editing in RUNTIME, or nil. RUNTIME defaults
-;; to the active field's Runtime, so the query works from any buffer.
-;;
-;; Component: etaf-text-input (&key value bind on-change label placeholder rows width variant disabled read-only submit-on-return on-submit on-cancel on-focus on-blur completion-functions keys hide-label ref)
-;; Parameters:
-;; :value — String/nil or ref/computed; default nil (empty), unless :bind supplies it.
-;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
-;; :on-change — Optional function (text); default nil. Receives the whole string after each edit.
-;; :label, :placeholder — Strings; defaults "Text" and "". Caption/name and empty-value hint.
-;; :rows — Positive integer; default 1. Minimum text lines, not a fixed height.
-;; :width — Host length; default stretch. For example (ch 24), not a bare column count.
-;; :variant — outlined/plain; default outlined. Framed field or text-only content.
-;; :disabled, :read-only, :hide-label — Optional flags; default nil. Disable activation, keep focus without editing, or omit the caption.
-;; :submit-on-return — Optional flag; omitted means t for one row, nil otherwise; explicit nil inserts newlines.
-;; :on-submit, :on-cancel — Optional functions (text); default nil. Submitted or abandoned session text; cancel restores the activation value.
-;; :on-focus — Optional function (); default nil. Runs once when editing starts.
-;; :on-blur — Optional function (text); default nil. Runs when editing leaves via blur (Escape, TAB, click outside or buffer switch), not on unmount.
-;; :completion-functions — Optional list of CAPF functions (); default nil. Used by native completion.
-;; :keys — Optional list of (KEY COMMAND [LABEL]); default nil. Field-local keys must not bind framework-reserved events.
-;; :ref — Optional Host reference; nil uses an instance-local field reference.
-;;
-;; Edit text directly in the application's layout. VALUE/ON-CHANGE or a
-;; writable BIND supplies the controlled string; ROWS (default 1) sets the
-;; minimum visible lines, so one Component covers single-line inputs and text
-;; areas. LABEL defaults to "Text" and HIDE-LABEL omits its muted caption.
-;; PLACEHOLDER (default "") shows while the value is empty and never becomes
-;; its content. VARIANT `outlined' (default) frames the text in a panel with a
-;; hairline border that takes the accent colour while focused, without moving
-;; any cell; `plain' draws only the text, for composers inside a styled footer.
-;; Optional Theme tokens `:ui-input-padding' (default `((lh 0) (ch 1))'),
-;; `:ui-input-radius' (default `(px 0)'), `:ui-input-bg' (falls back to the
-;; Theme's `:ui-panel-bg') and `:ui-input-border' (idle one-pixel border color,
-;; falls back to `:ui-panel-border') style outlined fields. Focus keeps using
-;; `:ui-accent'; plain fields ignore these tokens. Editing shows a bar caret
-;; and no other focus decoration.
-;; Activation starts a native editing session on the field's value inside the
-;; application layout: every keystroke reflows only the field, which grows
-;; with wrapped or added lines while padding and frame stay intact. Native
-;; commands, input-method preedit, undo, kill/yank, word and line motion, and
-;; mouse caret placement and selection all act on the value alone, with no
-;; minibuffer, frame or extra window. Printing keys reach the field even when
-;; the application binds them. Return submits when :submit-on-return is
-;; non-nil (default for one row) and otherwise inserts a newline;
-;; Shift+Return and C-j insert an unindented newline; `etaf-key-edit-submit'
-;; (default C-c C-c) and Ctrl+Return submit; `etaf-key-edit-cancel' (default
-;; C-c C-k) cancels and restores the activation value;
-;; Escape leaves the session keeping its text and Host focus; TAB/backtab leave and move application focus; M-TAB
-;; completes. A press or click outside the field leaves it, keeping the text.
-;; ON-SUBMIT and ON-CANCEL receive the session text; ON-FOCUS runs without
-;; arguments once a session begins, by pointer, keyboard or
-;; `etaf-text-input-begin'. READ-ONLY stays focusable
-;; without a session; DISABLED also removes activation. COMPLETION-FUNCTIONS
-;; configures CAPF during the session and KEYS adds field-local bindings as
-;; `(KEY COMMAND [LABEL])', running in the application buffer; KEYS may not
-;; bind framework-reserved keys (Escape, Tab, `?', the arrows, `M-g', `C-g')
-;; and such a value signals `etaf-component-call-error' during validation,
-;; with direction behavior left to `:on-direction'. Other application changes
-;; publish while editing. Invalid props signal contextual `etaf-view-error'.
-;; Use inside (etaf-view (etaf-text-input ...)); companion functions above drive
-;; it programmatically.
-;;
 ;; Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
 ;; Parameters:
 ;; :value — String/nil or ref/computed; default nil (empty), unless :bind supplies it.
@@ -877,21 +530,6 @@
 ;; Panel supplies a header slot; Card instead supplies a description prop.
 ;; Use inside (etaf-view (etaf-panel ...)); keyword arguments are component props.
 
-
-;; Component: etaf-drop-zone (&key side lines cols rows label ratio accent ref)
-;; Parameters:
-;; :side — nil, `top', `bottom', `left', `right' or `center'; default nil (paint :lines plainly).
-;; :lines — Required list of strings holding the pane's text lines.
-;; :cols, :rows — Required positive integer cell width and row count of the pane.
-;; :label — Optional string naming the dragged thing; default nil.
-;; :ratio — Number between 0 and 1 giving the preview's share of the pane; default 0.5.
-;; :accent — Optional colour string overriding the preview ink; default the warning ink.
-;; :ref — Optional Host reference; default nil.
-;;
-;; Render LINES as a pane with a drop preview on SIDE.  With SIDE nil the
-;; lines are painted unchanged.  The preview occupies RATIO of the pane,
-;; names LABEL on its dashed rule and keeps the pane's own text inside it,
-;; so nothing moves again when the pointer lets go.
 
 ;; Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref)
 ;; Parameters:
@@ -1824,83 +1462,6 @@
 ;; gives an estimate, not a font-availability guarantee. SVG reports its line
 ;; box. FRAME defaults to selected-frame; an unknown SET signals user-error.
 ;;
-;; Function: etaf-ui-svg-rect (x y width height &rest attributes)
-;;;###autoload (autoload 'etaf-ui-svg-rect "etaf-ui" nil nil)
-;; Return SVG markup for a rectangle at X/Y with positive WIDTH and HEIGHT.
-;; ATTRIBUTES accept :rx, :ry, :transform and the shared paint family
-;; :fill, :stroke, :stroke-width, :stroke-linecap, :stroke-linejoin,
-;; :stroke-dasharray and :opacity.
-;;
-;; Function: etaf-ui-svg-circle (cx cy radius &rest attributes)
-;;;###autoload (autoload 'etaf-ui-svg-circle "etaf-ui" nil nil)
-;; Return SVG markup for a circle centred at CX/CY with positive RADIUS.
-;; ATTRIBUTES accept :transform and the shared paint family :fill, :stroke,
-;; :stroke-width, :stroke-linecap, :stroke-linejoin, :stroke-dasharray and
-;; :opacity.
-;;
-;; Function: etaf-ui-svg-line (x1 y1 x2 y2 &rest attributes)
-;;;###autoload (autoload 'etaf-ui-svg-line "etaf-ui" nil nil)
-;; Return SVG markup for a line from X1/Y1 to X2/Y2. ATTRIBUTES accept
-;; :stroke, :stroke-width, :stroke-linecap, :stroke-linejoin,
-;; :stroke-dasharray and :opacity.
-;;
-;; Function: etaf-ui-svg-path (d &rest attributes)
-;;;###autoload (autoload 'etaf-ui-svg-path "etaf-ui" nil nil)
-;; Return SVG markup for path data D, a nonempty string. ATTRIBUTES accept
-;; :fill :stroke :stroke-width :stroke-linecap :stroke-linejoin
-;; :stroke-dasharray :opacity.
-;;
-;; Function: etaf-ui-svg-text (x y text &rest attributes)
-;;;###autoload (autoload 'etaf-ui-svg-text "etaf-ui" nil nil)
-;; Return SVG markup for single-line TEXT anchored at X/Y; its content is XML
-;; escaped. ATTRIBUTES accept :font-family :font-size :font-weight
-;; :text-anchor :dominant-baseline :fill :stroke :stroke-width :opacity.
-;;
-;; Function: etaf-ui-svg-group (children &rest attributes)
-;;;###autoload (autoload 'etaf-ui-svg-group "etaf-ui" nil nil)
-;; Return SVG markup for group CHILDREN sharing ATTRIBUTES.
-;;
-;; Function: etaf-ui-svg-image (body width height viewbox &optional preserve-aspect-ratio)
-;;;###autoload (autoload 'etaf-ui-svg-image "etaf-ui" nil nil)
-;; Return an (image :type svg :data STRING) descriptor showing scene BODY in a
-;; WIDTH by HEIGHT pixel box over viewbox (X Y WIDTH HEIGHT). Callers compose
-;; BODY from the element helpers above and pass the result to an image source
-;; or image Host, such as `etaf-tile-grid' :cell-image. PRESERVE-ASPECT-RATIO
-;; is nil (SVG default centring) or `none' (scale the complete scene to the
-;; box). Keep a text fallback for terminal frames; Ebox draws one image per
-;; displayed row, so slice per cell only where each cell owns its own target
-;; and slice once per block row for passive artwork. Cache a composed scene
-;; with its state key and clear the cache at a fixed bound.
-;; All element helpers validate geometry and attribute keys, escape text and
-;; attribute values, format numbers identically, and omit nil values;
-;; invalid input signals `etaf-ui-svg-error'.
-;;
-;; Error: etaf-ui-svg-error
-;; Invalid input to the etaf-ui-svg scene helpers
-;; Catch this condition with condition-case; invalid scenes produce no markup.
-;; Component: etaf-canvas (&key columns rows background corner-radius opacity transparent z-index pan zoom key-mode draw on-frame fps on-ready on-click on-hover on-drag on-wheel on-key fallback-text backend id ref class)
-;; Parameters:
-;; :columns, :rows — Optional positive integers; nil uses 60 x 18 character cells.
-;; :background — Optional color string or reactive source; nil uses Theme `:ui-panel-bg'.
-;; :corner-radius — Optional logical pixel corner radius; nil uses 0.
-;; :opacity — Optional float in 0.0..1.0; nil uses 1.0.
-;; :transparent — Optional flag enabling per-pixel alpha compositing; default nil.
-;; :z-index — Optional integer stacking order; nil uses 0.
-;; :pan, :zoom — Optional flags enabling built-in drag-to-pan and wheel/pinch zoom; default nil.
-;; :key-mode — Optional keyboard routing (`emacs' default, or `raw' for games).
-;; :draw — Optional `egfx-draw' item list, reactive source, or `(w h)' builder function; default nil.
-;; :on-frame — Optional 60 FPS frame callback `(canvas elapsed dt)' or reactive source; default nil.
-;; :fps — Optional positive frame-rate cap for `:on-frame'; nil uses 60.
-;; :on-ready — Optional callback `(canvas)' invoked once the `egfx-canvas' mounts; default nil.
-;; :on-click, :on-hover, :on-drag, :on-wheel, :on-key — Optional 1-arg `(event)' callbacks; default nil.
-;; :fallback-text — Optional string or reactive source displayed when GPU presentation is unavailable; default nil.
-;; :backend — Optional `egfx' backend symbol (`auto', `gpu', `mock', etc.); nil uses `auto'.
-;; :id, :ref, :class — Optional Host identity, reference and extra classes; default nil.
-;;
-;; Embed a pure-Elisp hardware-accelerated `egfx-canvas' inside an ETAF layout
-;; with partial-scroll clipping, modal occlusion snapshots, floating-panel
-;; hole-punching, and graceful text fallback.
-;;
 ;; Component: etaf-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
 ;; Parameters:
 ;; :type — Optional chart kind (`line', `area', `bar', or `candlestick'); nil uses `line'.
@@ -1922,7 +1483,6 @@
 ;;
 ;;; Code:
 
-;;;###autoload
 (eval-and-compile
   (let ((lisp-dir
          (catch 'found
@@ -1963,19 +1523,14 @@ Native-compiled entries live in `eln-cache', so their location says
 nothing about where the package directory is.")
 
 (require 'etaf)
-(require 'etaf-ui-host-theme)
-(require 'etaf-ui-dual-theme)
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-button)
 (require 'etaf-ui-containers)
-(require 'etaf-ui-drop)
 (require 'etaf-ui-edge)
 (require 'etaf-ui-workspace-bars)
 (require 'etaf-ui-icon)
-(require 'etaf-ui-svg)
 (require 'etaf-ui-input)
 (require 'etaf-ui-field)
-(require 'etaf-ui-editor)
 (require 'etaf-ui-selection)
 (require 'etaf-ui-status)
 (require 'etaf-ui-data-display)
@@ -1985,16 +1540,12 @@ nothing about where the package directory is.")
 (require 'etaf-ui-reactions)
 (require 'etaf-ui-table)
 (require 'etaf-ui-data)
-(require 'etaf-ui-tile-grid)
-(require 'etaf-ui-svg-stage)
-(require 'etaf-ui-text-grid)
 (require 'etaf-ui-cell-line)
 (require 'etaf-ui-sheet)
 (require 'etaf-ui-date)
 (require 'etaf-ui-tree)
 (require 'etaf-ui-qr)
 (require 'etaf-ui-window)
-(require 'etaf-ui-egfx)
 (require 'etaf-ui-chart)
 
 ;; Lazy-loading wrappers instead of nested `autoload' forms: package.el already

@@ -9,7 +9,7 @@
 (require 'etaf-island)
 (require 'emacs-gui-verifier)
 
-(declare-function etaf-posframe-live-p "etaf-posframe" (panel))
+(declare-function etaf-posframe-live-p "etaf" (panel))
 
 (defun etaf-island-gui--size (width rows)
   "Resize the verification frame to WIDTH pixels and ROWS text lines."
@@ -179,7 +179,7 @@
                            (etaf-gui-verifier-context-select-buffer context demo)
                            (setq panel (etaf-island-show session))))
               :settled-p (lambda (_context)
-                           (and (featurep 'etaf-posframe)
+                           (and (and (featurep 'etaf) (featurep 'posframe))
                                 panel
                                 (etaf-posframe-live-p panel)))
               :assertions
