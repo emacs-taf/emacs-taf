@@ -602,7 +602,14 @@ a directory of videos, a `.m3u'/`.m3u8' playlist, an HTTP(S) URL, or a plist."
                       :speed speed :audio audio :volume volume :mode mode
                       :columns init-cols :rows init-rows
                       :index index :loop loop :shuffle shuffle
-                      :left-open (car drawers) :right-open (cdr drawers))))
+                      :left-open (car drawers) :right-open (cdr drawers)
+                      :pip-view-fn (lambda (p _w)
+                                     (etaf-view (etaf-video-player--pip-view :player p)))
+                      :pip-title-fn (lambda (p)
+                                      (etaf-video-player--title (etaf-video-player--spec p)))
+                      :pip-theme-fn #'etaf-video-player--pip-theme-colors
+                      :on-pip-close #'etaf-video-player--pip-on-close
+                      :on-pip-return #'etaf-video-player--pip-on-return)))
         (setf (etaf-video-player--player-explicit-grid player) (and explicit t))
         (etaf-video-player--player-adopt-subtitle player active-spec)
         (let ((buffer

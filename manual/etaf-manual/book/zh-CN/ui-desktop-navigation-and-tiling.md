@@ -4,9 +4,9 @@
 
 ## 面板缩放器
 
-<!-- index: etaf-pane-resizer; pane width; divider -->
+<!-- index: etaf-ui-pane-resizer; pane width; divider -->
 
-#### Component: etaf-pane-resizer (&key size side min max on-change on-end line background ref)
+#### Component: etaf-ui-pane-resizer (&key size side min max on-change on-end line background ref)
 
 渲染可缩放相邻固定宽面板的垂直分隔条。
 

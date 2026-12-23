@@ -306,6 +306,14 @@ frame 会收到渲染内容的高度，最多到 `:height` 预算，所以短的
 
 **参见。** `etaf-posframe-cycle`、`etaf-posframe-hide`。
 
+#### Property: :on-escape
+
+浮动面板选项（`etaf-posframe-show`）的可选回调，在面板内按下 Escape 时触发；省略时默认隐藏面板。
+
+#### Property: :on-stop
+
+浮动应用注册项（`etaf-posframe-register-app`）的可选清理回调，在已注册浮动应用停止或关闭时触发。
+
 #### Variable: etaf-posframe-hide-inactive
 
 Emacs 不是前台应用时隐藏面板，在 macOS 与 Linux 上默认 `t`，在 Windows 上默认 `nil`。
@@ -412,6 +420,10 @@ Emacs 不是前台应用时隐藏面板，在 macOS 与 Linux 上默认 `t`，�
 (let ((theme (etaf-posframe-theme nil 'dark)))
   (plist-get theme :ui-panel-bg))
 ```
+
+#### Token: :ui-mode
+
+主题 token plist 携带的已解析明暗极性（`dark` 或 `light`），供感知外观的组件与浮动面板外框读取。
 
 #### Variable: etaf-posframe-dark-surface
 

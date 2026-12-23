@@ -74,44 +74,33 @@ COMMAND is a command symbol/function or nil to unbind that key."
   "Return a fresh backend for `etaf-telega-open'.
 Tests bind this to a fake backend factory so no network is touched.")
 
-(defvar etaf-telega--last-typing-at 0.0
-  "Timestamp of the last outgoing typing action sent to the backend.")
+(cl-defstruct (etaf-telega-session
+               (:constructor etaf-telega-session--make))
+  "Per-instance session state for one mounted `etaf-telega' host."
+  model
+  backend
+  buffer
+  (last-typing-at 0.0)
+  history-end
+  older-pending
+  (history-retries 0)
+  jump-pending
+  jump-target
+  (input-history (make-hash-table :test #'equal))
+  input-index
+  input-stash
+  submitted-text
+  pending-chat-id
+  pending-chat-timer)
 
-(defvar etaf-telega--model nil
-  "Model shared by the conversation list and the chat buffer.")
+(defvar-local etaf-telega--local-session nil
+  "Per-buffer `etaf-telega-session' struct, `closed' after unmount, or nil.")
 
-(defvar etaf-telega--backend nil
-  "Backend feeding `etaf-telega--model'.")
+(defvar etaf-telega--sessions (make-hash-table :test #'eq)
+  "Registry mapping live host buffers to their `etaf-telega-session'.")
 
-(defvar etaf-telega--buffer nil
-  "The mounted client buffer.")
-
-(defvar etaf-telega--history-end nil
-  "Non-nil when the open chat has no older history.")
-
-(defvar etaf-telega--older-pending nil
-  "Non-nil while an older history page is in flight.")
-
-(defvar etaf-telega--history-retries 0
-  "Empty answers accepted so far for the open chat's history.")
-
-(defvar etaf-telega--jump-pending nil
-  "Non-nil until the opened chat's first page moves point to the composer.")
-
-(defvar etaf-telega--jump-target nil
-  "Message id a jump is loading around, or nil.")
-
-(defvar etaf-telega--input-history (make-hash-table :test #'equal)
-  "Sent texts per conversation id, newest first, for M-p and M-n.")
-
-(defvar etaf-telega--input-index nil
-  "Position while browsing the open conversation's input history.")
-
-(defvar etaf-telega--input-stash nil
-  "Composer text kept while browsing the input history.")
-
-(defvar etaf-telega--submitted-text nil
-  "Composer text last handed to the backend.")
+(defvar etaf-telega--bound-session nil
+  "Dynamic session override active during callbacks and session-scoped code.")
 
 (defconst etaf-telega--input-history-limit 50
   "Sent texts remembered per conversation for M-p and M-n.")
@@ -122,6 +111,9 @@ Tests bind this to a fake backend factory so no network is touched.")
 (defconst etaf-telega--history-retry-delay 0.8
   "Seconds before an empty history answer is asked again.")
 
+(defconst etaf-telega--pending-chat-timeout 5.0
+  "Seconds to wait asynchronously for an ensured chat to appear in chat list.")
+
 (defconst etaf-telega--status-limit 160
   "Longest status or error text kept in the header.")
 
@@ -131,9 +123,113 @@ Tests bind this to a fake backend factory so no network is touched.")
 
 ;;;; Core runtime helpers
 
-(defun etaf-telega--model ()
-  "Return the live model or signal a user error."
-  (or etaf-telega--model (user-error "Telegram 客户端没有打开")))
+(defmacro etaf-telega--with-session (session &rest body)
+  "Run BODY with `etaf-telega--bound-session' dynamically bound to SESSION."
+  (declare (indent 1) (debug t))
+  `(let ((etaf-telega--bound-session ,session))
+     ,@body))
+
+(defun etaf-telega--prune-sessions ()
+  "Drop dead buffers from `etaf-telega--sessions'."
+  (let (dead)
+    (maphash (lambda (buf _sess)
+               (unless (buffer-live-p buf)
+                 (push buf dead)))
+             etaf-telega--sessions)
+    (dolist (buf dead)
+      (remhash buf etaf-telega--sessions))))
+
+(defun etaf-telega--session-live-p (session)
+  "Return non-nil when SESSION is still registered for a live host buffer."
+  (when (etaf-telega-session-p session)
+    (let ((buf (etaf-telega-session-buffer session)))
+      (and (buffer-live-p buf)
+           (eq (gethash buf etaf-telega--sessions) session)))))
+
+(defun etaf-telega--register-session (buffer session)
+  "Bind live host BUFFER to SESSION in both buffer-local state and registry."
+  (etaf-telega--prune-sessions)
+  (setf (etaf-telega-session-buffer session) buffer)
+  (puthash buffer session etaf-telega--sessions)
+  (with-current-buffer buffer
+    (setq-local etaf-telega--local-session session))
+  session)
+
+(defun etaf-telega--cancel-pending-chat (session)
+  "Cancel any pending asynchronous chat-open wait on SESSION."
+  (when (etaf-telega-session-p session)
+    (when-let* ((timer (etaf-telega-session-pending-chat-timer session)))
+      (cancel-timer timer)
+      (setf (etaf-telega-session-pending-chat-timer session) nil))
+    (setf (etaf-telega-session-pending-chat-id session) nil)))
+
+(defun etaf-telega--unregister-session (session)
+  "Remove SESSION from the host registry and mark its buffer as closed."
+  (when (etaf-telega-session-p session)
+    (etaf-telega--cancel-pending-chat session)
+    (let ((buf (etaf-telega-session-buffer session)))
+      (setf (etaf-telega-session-buffer session) nil)
+      (when buf
+        (when (eq (gethash buf etaf-telega--sessions) session)
+          (remhash buf etaf-telega--sessions))
+        (when (buffer-live-p buf)
+          (with-current-buffer buf
+            (when (eq etaf-telega--local-session session)
+              (setq-local etaf-telega--local-session 'closed))))))))
+
+(defun etaf-telega--fallback-session ()
+  "Return a live fallback session when invoked from a non-client buffer."
+  (etaf-telega--prune-sessions)
+  (or (when-let* ((app-buf (etaf-app-buffer etaf-telega-buffer-name)))
+        (gethash app-buf etaf-telega--sessions))
+      (let (visible any)
+        (maphash (lambda (buf sess)
+                   (when (buffer-live-p buf)
+                     (unless any (setq any sess))
+                     (when (and (not visible) (get-buffer-window buf t))
+                       (setq visible sess))))
+                 etaf-telega--sessions)
+        (or visible any))))
+
+(defun etaf-telega--find-session (&optional buffer)
+  "Return the active `etaf-telega-session' for BUFFER or the current context.
+When BUFFER is non-nil, only that buffer's session is consulted."
+  (if buffer
+      (and (buffer-live-p buffer)
+           (or (gethash buffer etaf-telega--sessions)
+               (let ((local (buffer-local-value 'etaf-telega--local-session buffer)))
+                 (and (etaf-telega-session-p local) local))))
+    (or (and (etaf-telega-session-p etaf-telega--bound-session)
+             etaf-telega--bound-session)
+        (cond
+         ((etaf-telega-session-p etaf-telega--local-session)
+          etaf-telega--local-session)
+         ((eq etaf-telega--local-session 'closed) nil)
+         ((gethash (current-buffer) etaf-telega--sessions))
+         ((when-let* ((rt (etaf-current-runtime))
+                      (rbuf (etaf-runtime-buffer rt)))
+            (and (buffer-live-p rbuf)
+                 (gethash rbuf etaf-telega--sessions))))
+         (t (etaf-telega--fallback-session))))))
+
+(defun etaf-telega--require-session (&optional buffer)
+  "Return the active `etaf-telega-session' or signal a user error."
+  (or (etaf-telega--find-session buffer)
+      (user-error "Telegram 客户端没有打开")))
+
+(defun etaf-telega--model (&optional session)
+  "Return the live model of SESSION (or current session), or signal."
+  (or (etaf-telega-session-model (or session (etaf-telega--require-session)))
+      (user-error "Telegram 客户端没有打开")))
+
+(defun etaf-telega--backend (&optional session)
+  "Return the live backend of SESSION (or current session)."
+  (etaf-telega-session-backend (or session (etaf-telega--require-session))))
+
+(defun etaf-telega--buffer (&optional session)
+  "Return the mounted host buffer of SESSION (or current session), or nil."
+  (when-let* ((sess (or session (etaf-telega--find-session))))
+    (etaf-telega-session-buffer sess)))
 
 (defun etaf-telega--runtime (buffer)
   "Return BUFFER's mounted Runtime, or nil."
@@ -150,19 +246,21 @@ Tests bind this to a fake backend factory so no network is touched.")
         text
       (concat (substring text 0 etaf-telega--status-limit) "…"))))
 
-(defun etaf-telega--report-callback-failure (error)
+(defun etaf-telega--report-callback-failure (error &optional session)
   "Report ERROR from a backend callback without letting it escape."
-  (when (and etaf-telega--model (plist-get etaf-telega--model :status))
+  (when-let* ((sess (or session (etaf-telega--find-session)))
+              (model (etaf-telega-session-model sess))
+              ((plist-get model :status)))
     (condition-case status-err
         (etaf-telega-model-set-status
-         etaf-telega--model
+         model
          (format "回调错误：%s" (etaf-telega--clip-text (error-message-string error))))
       (error (message "etaf-telega: callback status failed: %s"
                       (error-message-string status-err))))))
 
 (defun etaf-telega--row-at (kind &optional buffer)
   "Return the id of the KIND row under point in BUFFER, or nil."
-  (let ((buffer (or buffer (current-buffer))))
+  (let ((buffer (or buffer (etaf-telega--buffer) (current-buffer))))
     (when-let* ((runtime (etaf-telega--runtime buffer)))
       (with-current-buffer buffer
         (etaf-telega--ref-id
@@ -185,9 +283,11 @@ Tests bind this to a fake backend factory so no network is touched.")
 
 (defun etaf-telega--history-scroll (function &rest arguments)
   "Apply FUNCTION to the history Host and ARGUMENTS when the chat is shown."
-  (when-let* ((runtime (etaf-telega--runtime etaf-telega--buffer))
-              ((and etaf-telega--model
-                    (eq (etaf-telega-model-screen etaf-telega--model) 'chat)
+  (when-let* ((session (etaf-telega--find-session))
+              (model (etaf-telega-session-model session))
+              (runtime (etaf-telega--runtime (etaf-telega-session-buffer session)))
+              ((and model
+                    (eq (etaf-telega-model-screen model) 'chat)
                     (etaf-runtime-mounted-p runtime)
                     (etaf-host-ref-position runtime 'telega-history))))
     (condition-case nil
@@ -212,36 +312,42 @@ Tests bind this to a fake backend factory so no network is touched.")
     (etaf-focus (etaf-telega--runtime buffer) ref)
     t))
 
-(defun etaf-telega--enter-pane (screen)
+(defun etaf-telega--enter-pane (screen &optional session)
   "Move point to SCREEN's entry: the list's conversation or the composer."
-  (when (buffer-live-p etaf-telega--buffer)
-    (with-current-buffer etaf-telega--buffer
-      (let ((cursor (and etaf-telega--model
-                         (etaf-telega-model-cursor etaf-telega--model))))
+  (when-let* ((sess (or session (etaf-telega--find-session)))
+              (buf (etaf-telega-session-buffer sess))
+              ((buffer-live-p buf)))
+    (with-current-buffer buf
+      (let* ((model (etaf-telega-session-model sess))
+             (cursor (and model (etaf-telega-model-cursor model))))
         (or (if (eq screen 'chat)
-                (etaf-telega--focus-ref etaf-telega--buffer 'telega-composer)
+                (etaf-telega--focus-ref buf 'telega-composer)
               (and cursor
-                   (etaf-telega--focus-ref etaf-telega--buffer
-                                           (etaf-telega--ref 'chat cursor))))
-            (etaf-telega--goto-ref etaf-telega--buffer
+                   (etaf-telega--focus-ref buf (etaf-telega--ref 'chat cursor))))
+            (etaf-telega--goto-ref buf
                                    (cdr (assq screen etaf-telega--screen-panes))))))))
 
 (defun etaf-telega--show-screen (screen)
   "Show SCREEN, `root' or `chat', with point in its pane once painted."
-  (let ((entered (eq (etaf-telega--pane-at-point) screen)))
-    (etaf-telega-model-set-screen (etaf-telega--model) screen)
+  (let* ((session (etaf-telega--require-session))
+         (entered (eq (etaf-telega--pane-at-point) screen)))
+    (etaf-telega-model-set-screen (etaf-telega-session-model session) screen)
     (unless entered
-      (etaf-next-tick (lambda () (etaf-telega--enter-pane screen))))))
+      (etaf-next-tick
+       (lambda ()
+         (when (etaf-telega--session-live-p session)
+           (etaf-telega--enter-pane screen session)))))))
 
 (defun etaf-telega--end-editing ()
   "Leave the active text input, keeping its text."
-  (when (etaf-text-input-active-p (etaf-telega--runtime etaf-telega--buffer))
+  (when (etaf-text-input-active-p (etaf-telega--runtime (etaf-telega--buffer)))
     (etaf-text-input-end 'blur)))
 
-(defun etaf-telega--reset-input-history ()
+(defun etaf-telega--reset-input-history (&optional session)
   "Stop browsing the open conversation's input history."
-  (setq etaf-telega--input-index nil
-        etaf-telega--input-stash nil))
+  (when-let* ((sess (or session (etaf-telega--find-session))))
+    (setf (etaf-telega-session-input-index sess) nil
+          (etaf-telega-session-input-stash sess) nil)))
 
 (defun etaf-telega--message-by-id-anywhere (model id)
   "Return message ID from MODEL's active view or loaded history."
@@ -276,7 +382,7 @@ Tests bind this to a fake backend factory so no network is touched.")
 
 (defun etaf-telega--read-chat-id (prompt)
   "Prompt for a target chat id using PROMPT."
-  (let* ((candidates (etaf-telega-backend-chat-candidates etaf-telega--backend))
+  (let* ((candidates (etaf-telega-backend-chat-candidates (etaf-telega--backend)))
          (names (mapcar (lambda (c)
                           (format "%s [%s]"
                                   (etaf-telega--plain-text (or (plist-get c :title) "?"))
@@ -313,24 +419,37 @@ Tests bind this to a fake backend factory so no network is touched.")
 
 (defun etaf-telega--refresh-pinned (model chat-id)
   "Fetch pinned messages of CHAT-ID and store them in MODEL."
-  (when (and model chat-id)
+  (when-let* ((session (and model chat-id (etaf-telega--find-session)))
+              (backend (etaf-telega-session-backend session)))
     (etaf-telega-backend-pinned-messages
-     etaf-telega--backend chat-id
+     backend chat-id
      (lambda (msgs)
-       (when (and (eq model etaf-telega--model)
+       (when (and (etaf-telega--session-live-p session)
+                  (eq model (etaf-telega-session-model session))
                   (equal (plist-get (etaf-telega-model-chat model) :id) chat-id))
          (etaf-telega-model-set-pinned-messages model msgs))))))
 
-(defun etaf-telega--await-chat (id)
-  "Wait briefly for the backend to list conversation ID."
-  (let ((deadline (+ (float-time) 2)))
-    (while (and (not (etaf-telega-model-chat-by-id (etaf-telega--model) id))
-                (< (float-time) deadline))
-      (sit-for 0.05))))
+(defun etaf-telega--await-chat-async (session id)
+  "Arm non-blocking readiness wait on SESSION for conversation ID.
+When the backend delivers a chat list containing ID, the `:chats' callback
+opens it automatically; otherwise the wait times out cleanly."
+  (etaf-telega--cancel-pending-chat session)
+  (let ((model (etaf-telega-session-model session)))
+    (setf (etaf-telega-session-pending-chat-id session) id)
+    (etaf-telega-model-set-status model "正在打开会话…")
+    (setf (etaf-telega-session-pending-chat-timer session)
+          (run-at-time
+           etaf-telega--pending-chat-timeout nil
+           (lambda ()
+             (when (and (etaf-telega--session-live-p session)
+                        (equal (etaf-telega-session-pending-chat-id session) id))
+               (setf (etaf-telega-session-pending-chat-id session) nil
+                     (etaf-telega-session-pending-chat-timer session) nil)
+               (etaf-telega-model-set-status model "未能打开会话（超时）")))))))
 
 (defun etaf-telega--show-help ()
   "Show read-only help after the current menu has closed and restored focus."
-  (when-let* ((runtime (etaf-telega--runtime etaf-telega--buffer)))
+  (when-let* ((runtime (etaf-telega--runtime (etaf-telega--buffer))))
     (etaf-next-tick
      (lambda ()
        (when (etaf-runtime-mounted-p runtime)
@@ -341,25 +460,31 @@ Tests bind this to a fake backend factory so no network is touched.")
 (defun etaf-telega-load-more ()
   "Load one page of history older than the oldest loaded message."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (oldest (car (etaf-telega-model-messages model))))
     (when (and oldest (etaf-telega-model-chat model)
-               (not etaf-telega--older-pending)
-               (not etaf-telega--history-end))
-      (setq etaf-telega--older-pending t)
-      (etaf-telega-backend-history etaf-telega--backend
+               (not (etaf-telega-session-older-pending session))
+               (not (etaf-telega-session-history-end session)))
+      (setf (etaf-telega-session-older-pending session) t)
+      (etaf-telega-backend-history (etaf-telega-session-backend session)
                                    :before (plist-get oldest :id)))))
 
-(defun etaf-telega--fill-older ()
+(defun etaf-telega--fill-older (&optional session)
   "Load older history while the history's top line is shown."
-  (when (and etaf-telega--model (not etaf-telega--jump-pending)
-             (eql 0 (etaf-telega--history-scroll #'etaf-scroll-offset)))
-    (with-current-buffer etaf-telega--buffer
-      (etaf-telega-load-more))))
+  (when-let* ((sess (or session (etaf-telega--find-session)))
+              ((etaf-telega--session-live-p sess))
+              ((not (etaf-telega-session-jump-pending sess))))
+    (etaf-telega--with-session sess
+      (when (eql 0 (etaf-telega--history-scroll #'etaf-scroll-offset))
+        (with-current-buffer (etaf-telega-session-buffer sess)
+          (etaf-telega-load-more))))))
 
 (defun etaf-telega--schedule-fill ()
   "Check, once the current update is painted, whether older history should load."
-  (etaf-next-tick #'etaf-telega--fill-older))
+  (let ((session (etaf-telega--find-session)))
+    (when session
+      (etaf-next-tick (lambda () (etaf-telega--fill-older session))))))
 
 (defun etaf-telega--history-scrolled (offset)
   "Load older history when the reader scrolls the history to OFFSET 0."
@@ -368,20 +493,24 @@ Tests bind this to a fake backend factory so no network is touched.")
 
 (defun etaf-telega--retry (function &rest arguments)
   "Call FUNCTION with ARGUMENTS after the history retry delay."
-  (let ((model etaf-telega--model)
-        (chat (and etaf-telega--model (etaf-telega-model-chat etaf-telega--model))))
+  (when-let* ((session (etaf-telega--find-session))
+              (model (etaf-telega-session-model session))
+              (chat (etaf-telega-model-chat model)))
     (run-at-time etaf-telega--history-retry-delay nil
                  (lambda ()
-                   (when (and model (eq model etaf-telega--model)
+                   (when (and (etaf-telega--session-live-p session)
                               (equal (plist-get chat :id)
                                      (plist-get (etaf-telega-model-chat model) :id)))
-                     (apply function arguments))))))
+                     (etaf-telega--with-session session
+                       (apply function arguments)))))))
 
 (defun etaf-telega--keeping-view (function)
   "Call FUNCTION, which adds rows above the history, keeping the reader's row."
-  (let* ((oldest (car (etaf-telega-model-messages etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (oldest (car (etaf-telega-model-messages model)))
          (anchor (and oldest (etaf-telega--ref 'message (plist-get oldest :id))))
-         (runtime (etaf-telega--runtime etaf-telega--buffer))
+         (runtime (etaf-telega--runtime (etaf-telega-session-buffer session)))
          (top (eql 0 (etaf-telega--history-scroll #'etaf-scroll-offset))))
     (prog1 (funcall function)
       (when (and anchor top runtime)
@@ -397,27 +526,33 @@ Tests bind this to a fake backend factory so no network is touched.")
 
 (defun etaf-telega--follow-point-pane ()
   "Make the screen follow point into the other pane of a split layout."
-  (when-let* (((etaf-telega-model-chat etaf-telega--model))
+  (when-let* ((session (etaf-telega--find-session (current-buffer)))
+              (model (etaf-telega-session-model session))
+              ((etaf-telega-model-chat model))
               (screen (etaf-telega--pane-at-point)))
-    (unless (eq screen (etaf-telega-model-screen etaf-telega--model))
-      (etaf-telega--show-screen screen))))
+    (unless (eq screen (etaf-telega-model-screen model))
+      (etaf-telega--with-session session
+        (etaf-telega--show-screen screen)))))
 
 (defun etaf-telega--track-point ()
   "Select the conversation or message under point in an application pane."
-  (when (and etaf-telega--model (etaf-telega--pane-at-point))
-    (etaf-telega--follow-point-pane)
-    (pcase (etaf-telega-model-screen etaf-telega--model)
-      ('root
-       (when-let* ((id (etaf-telega--row-at 'chat)))
-         (unless (equal id (etaf-telega-model-cursor etaf-telega--model))
-           (etaf-telega-model-set-cursor etaf-telega--model id))))
-      ('chat
-       (let ((id (etaf-telega--row-at 'message))
-             (runtime (etaf-telega--runtime (current-buffer))))
-         (when (and (or id (etaf-host-ref-at
-                            runtime nil (lambda (ref) (eq ref 'telega-composer))))
-                    (not (equal id (etaf-telega-model-selected-id etaf-telega--model))))
-           (etaf-telega-model-set-selected etaf-telega--model id)))))))
+  (when-let* ((session (etaf-telega--find-session (current-buffer)))
+              (model (etaf-telega-session-model session))
+              ((etaf-telega--pane-at-point)))
+    (etaf-telega--with-session session
+      (etaf-telega--follow-point-pane)
+      (pcase (etaf-telega-model-screen model)
+        ('root
+         (when-let* ((id (etaf-telega--row-at 'chat (current-buffer))))
+           (unless (equal id (etaf-telega-model-cursor model))
+             (etaf-telega-model-set-cursor model id))))
+        ('chat
+         (let ((id (etaf-telega--row-at 'message (current-buffer)))
+               (runtime (etaf-telega--runtime (current-buffer))))
+           (when (and (or id (etaf-host-ref-at
+                              runtime nil (lambda (ref) (eq ref 'telega-composer))))
+                      (not (equal id (etaf-telega-model-selected-id model))))
+             (etaf-telega-model-set-selected model id))))))))
 
 (defun etaf-telega--step (ids current delta)
   "Return the id DELTA steps from CURRENT in IDS, clamped to its ends."
@@ -519,17 +654,18 @@ Tests bind this to a fake backend factory so no network is touched.")
   "Select the open chat's message ID, loading its page when not loaded."
   (interactive (list (or (etaf-telega--row-at 'message)
                          (user-error "先把光标移到一条消息上"))))
-  (let ((model (etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session)))
     (unless (etaf-telega-model-chat model)
       (user-error "先打开一个对话"))
     (etaf-telega--show-screen 'chat)
     (if (etaf-telega-model-message-by-id model id)
         (progn
           (etaf-telega-model-set-selected model id)
-          (etaf-telega--focus-ref etaf-telega--buffer
+          (etaf-telega--focus-ref (etaf-telega-session-buffer session)
                                   (etaf-telega--ref 'message id)))
-      (setq etaf-telega--jump-target id)
-      (etaf-telega-backend-around etaf-telega--backend id))))
+      (setf (etaf-telega-session-jump-target session) id)
+      (etaf-telega-backend-around (etaf-telega-session-backend session) id))))
 
 (defun etaf-telega-jump-quote ()
   "Jump to the message quoted by the message under point (C-c g q)."
@@ -551,14 +687,15 @@ Tests bind this to a fake backend factory so no network is touched.")
 (defun etaf-telega-jump-date (date)
   "Jump to the message nearest before DATE, a timestamp (C-c g d)."
   (interactive (list (etaf-telega--read-date)))
-  (let ((model (etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session)))
     (unless (etaf-telega-model-chat model)
       (user-error "先打开一个对话"))
     (when-let* ((cur (or (etaf-telega--row-at 'message)
                          (etaf-telega-model-selected-id model))))
       (etaf-telega-model-push-jump model cur))
-    (setq etaf-telega--jump-target t)
-    (etaf-telega-backend-date-message etaf-telega--backend date)))
+    (setf (etaf-telega-session-jump-target session) t)
+    (etaf-telega-backend-date-message (etaf-telega-session-backend session) date)))
 
 (defun etaf-telega--select-next-message (candidates)
   "Select the first CANDIDATE newer than the selected message."
@@ -624,14 +761,16 @@ Tests bind this to a fake backend factory so no network is touched.")
 (defun etaf-telega-jump-newest ()
   "Show the newest messages and select the newest one."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (buffer (etaf-telega-session-buffer session))
          (newest (car (last (etaf-telega-model-messages model)))))
-    (when (etaf-text-input-active-p (etaf-telega--runtime etaf-telega--buffer))
+    (when (etaf-text-input-active-p (etaf-telega--runtime buffer))
       (etaf-text-input-end t))
     (etaf-telega--show-newest)
     (when newest
       (etaf-telega-model-set-selected model (plist-get newest :id))
-      (etaf-telega--focus-ref etaf-telega--buffer
+      (etaf-telega--focus-ref buffer
                               (etaf-telega--ref 'message (plist-get newest :id))))))
 
 (defun etaf-telega-select-filter (key)
@@ -681,14 +820,16 @@ Tests bind this to a fake backend factory so no network is touched.")
                                      (mapcar (lambda (entry) (symbol-name (cdr entry)))
                                              keys))
                                     nil t)))))
-  (let ((model (etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (backend (etaf-telega-session-backend session)))
     (if (eq (etaf-telega-model-screen model) 'chat)
         (let ((id (or (etaf-telega--row-at 'message)
                       (user-error "先把光标移到一条消息上"))))
-          (etaf-telega-backend-native etaf-telega--backend command
+          (etaf-telega-backend-native backend command
                                       (plist-get (etaf-telega-model-chat model) :id)
                                       id))
-      (etaf-telega-backend-native etaf-telega--backend command
+      (etaf-telega-backend-native backend command
                                   (or (etaf-telega--row-at 'chat)
                                       (etaf-telega-model-cursor model)
                                       (user-error "先把光标移到一个对话上"))))))
@@ -704,12 +845,14 @@ Tests bind this to a fake backend factory so no network is touched.")
 (defun etaf-telega-reload-chat ()
   "Reload the open chat's newest history page."
   (interactive)
-  (let ((chat (etaf-telega-model-chat (etaf-telega--model))))
+  (let* ((session (etaf-telega--require-session))
+         (chat (etaf-telega-model-chat (etaf-telega-session-model session))))
     (unless chat (user-error "先选择一个对话"))
-    (setq etaf-telega--history-end nil
-          etaf-telega--older-pending nil
-          etaf-telega--history-retries 0)
-    (etaf-telega-backend-select etaf-telega--backend (plist-get chat :id))))
+    (setf (etaf-telega-session-history-end session) nil
+          (etaf-telega-session-older-pending session) nil
+          (etaf-telega-session-history-retries session) 0)
+    (etaf-telega-backend-select (etaf-telega-session-backend session)
+                                (plist-get chat :id))))
 
 (provide 'etaf-telega-runtime)
 ;;; etaf-telega-runtime.el ends here

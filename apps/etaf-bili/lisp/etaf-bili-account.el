@@ -65,9 +65,12 @@ Works in source checkouts, ELPA archive installs and native-compiled loads."
   "Return the shared `etaf-cli-service' for `bili.mjs'."
   (or etaf-bili--backend-service
       (setq etaf-bili--backend-service
-            (etaf-cli-service-create
-             :name "etaf-bili-backend"
-             :program #'etaf-bili--backend-command))))
+            (etaf-scope-run
+             (etaf-effect-scope :detached t :name 'etaf-bili-backend)
+             (lambda ()
+               (etaf-cli-service-create
+                :name "etaf-bili-backend"
+                :program #'etaf-bili--backend-command))))))
 
 (defun etaf-bili--backend (args callback &optional session)
   "Run ARGS through the account backend and deliver CALLBACK a parsed plist.

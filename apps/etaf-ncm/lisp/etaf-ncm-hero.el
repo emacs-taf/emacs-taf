@@ -44,7 +44,16 @@ A resize produces one file per window size, so the directory would otherwise
 grow with every drag of the frame edge.")
 
 (defvar etaf-ncm-hero--accents (make-hash-table :test #'equal)
-  "Sampled accent colours keyed by (FILE . MTIME).")
+  "Sampled accent colours keyed by `(EXPANDED-FILE . IDENTITY)'.")
+
+(defvar etaf-ncm-hero--accent-pending (make-hash-table :test #'equal)
+  "In-flight async accent jobs keyed by `(EXPANDED-FILE . IDENTITY)'.")
+
+(defvar etaf-ncm-hero--files (make-hash-table :test #'equal)
+  "In-memory cache of rendered backdrop file paths keyed by cache key.")
+
+(defvar etaf-ncm-hero--pending (make-hash-table :test #'equal)
+  "In-flight async backdrop blur jobs keyed by cache key.")
 
 (defun etaf-ncm-hero--directory ()
   "Return the directory holding generated page backdrops."
@@ -61,28 +70,75 @@ A cached picture is only reused while the cover file behind it is unchanged."
   "Version of the picture this module draws.
 Part of every cache key, so changing the recipe never serves an old backdrop.")
 
-(defun etaf-ncm-hero-accent (file)
-  "Return FILE's average colour as a hex string, or nil.
-The spectrum and the current lyric line take their colour from the artwork, so
-the page reads as one picture instead of a red accent pasted on a blue cover."
+(defun etaf-ncm-hero--finish-accent (key hex)
+  "Record sampled HEX (or nil) for KEY and notify queued callbacks."
+  (when hex
+    (puthash key hex etaf-ncm-hero--accents))
+  (let ((callbacks (nreverse (gethash key etaf-ncm-hero--accent-pending))))
+    (remhash key etaf-ncm-hero--accent-pending)
+    (dolist (cb callbacks)
+      (when cb (funcall cb hex)))))
+
+(defun etaf-ncm-hero--accent-sentinel (key buf)
+  "Return a process sentinel finishing accent extraction for KEY from BUF."
+  (lambda (proc _event)
+    (when (memq (process-status proc) '(exit signal))
+      (let ((hex (and (eq (process-status proc) 'exit)
+                      (zerop (process-exit-status proc))
+                      (buffer-live-p buf)
+                      (with-current-buffer buf
+                        (when (>= (buffer-size) 3)
+                          (let ((px (buffer-substring-no-properties 1 4)))
+                            (format "#%02x%02x%02x"
+                                    (aref px 0) (aref px 1) (aref px 2))))))))
+        (when (buffer-live-p buf) (kill-buffer buf))
+        (etaf-ncm-hero--finish-accent key hex)))))
+
+(defun etaf-ncm-hero--spawn-accent (key expanded)
+  "Spawn an asynchronous ffmpeg process sampling EXPANDED for KEY."
+  (let ((buf (generate-new-buffer " *etaf-ncm-hero-accent*")))
+    (with-current-buffer buf (set-buffer-multibyte nil))
+    (condition-case nil
+        (make-process
+         :name "etaf-ncm-hero-accent"
+         :buffer buf
+         :coding 'no-conversion
+         :connection-type 'pipe
+         :noquery t
+         :command (list etaf-ncm-hero-program
+                        "-v" "error" "-i" expanded
+                        "-vf" "scale=1:1"
+                        "-f" "rawvideo"
+                        "-pix_fmt" "rgb24" "-")
+         :sentinel (etaf-ncm-hero--accent-sentinel key buf))
+      (file-error
+       (when (buffer-live-p buf) (kill-buffer buf))
+       (etaf-ncm-hero--finish-accent key nil)))))
+
+(defun etaf-ncm-hero-accent (file &optional callback)
+  "Return FILE's cached average colour as a hex string, or sample asynchronously.
+On a cache hit, invokes CALLBACK (when non-nil) immediately and returns the hex
+string.  On a cache miss, launches a non-blocking `make-process' ffmpeg job,
+populates the memory cache on exit, invokes CALLBACK with the hex string (or
+nil on failure), and returns nil immediately without blocking the UI thread."
   (when (and (stringp file) (file-readable-p file)
              (executable-find etaf-ncm-hero-program))
-    (let ((key (cons (expand-file-name file) (etaf-ncm-hero--identity file))))
-      (or (gethash key etaf-ncm-hero--accents)
-          (let ((pixel (ignore-errors
-                         (with-temp-buffer
-                           (set-buffer-multibyte nil)
-                           (when (eq 0 (call-process etaf-ncm-hero-program nil t nil
-                                                     "-v" "error" "-i" file
-                                                     "-vf" "scale=1:1"
-                                                     "-f" "rawvideo"
-                                                     "-pix_fmt" "rgb24" "-"))
-                             (buffer-string))))))
-            (when (and (stringp pixel) (>= (length pixel) 3))
-              (let ((hex (format "#%02x%02x%02x"
-                                 (aref pixel 0) (aref pixel 1) (aref pixel 2))))
-                (puthash key hex etaf-ncm-hero--accents)
-                hex)))))))
+    (let* ((expanded (expand-file-name file))
+           (key (cons expanded (etaf-ncm-hero--identity expanded)))
+           (cached (gethash key etaf-ncm-hero--accents)))
+      (if cached
+          (progn
+            (when callback (funcall callback cached))
+            cached)
+        (let ((existing (gethash key etaf-ncm-hero--accent-pending 'none)))
+          (if (not (eq existing 'none))
+              (when callback
+                (puthash key (cons callback existing)
+                         etaf-ncm-hero--accent-pending))
+            (puthash key (when callback (list callback))
+                     etaf-ncm-hero--accent-pending)
+            (etaf-ncm-hero--spawn-accent key expanded)))
+        nil))))
 
 (defun etaf-ncm-hero--key (file width height panel direction area scale)
   "Return the cache key of a backdrop built from FILE at WIDTH by HEIGHT.
@@ -97,14 +153,17 @@ a move of the artwork reuses the other picture."
 
 (defun etaf-ncm-hero--prune (directory)
   "Delete backdrops in DIRECTORY older than `etaf-ncm-hero--keep-days'."
-  (let ((cutoff (time-subtract (current-time)
-                               (days-to-time etaf-ncm-hero--keep-days))))
-    (ignore-errors
+  (when (file-directory-p directory)
+    (let ((cutoff (time-subtract (current-time)
+                                 (days-to-time etaf-ncm-hero--keep-days))))
       (dolist (file (directory-files directory t "\\.jpg\\'"))
-        (when (time-less-p (file-attribute-modification-time
-                            (file-attributes file))
-                           cutoff)
-          (delete-file file))))))
+        (let ((attrs (file-attributes file)))
+          (when (and attrs
+                     (time-less-p (file-attribute-modification-time attrs)
+                                  cutoff))
+            (condition-case nil
+                (delete-file file)
+              (file-error nil))))))))
 
 (defun etaf-ncm-hero--luma (hex)
   "Return HEX's perceived lightness in 0..1, or nil when it is not a colour.
@@ -203,55 +262,101 @@ text begins."
               (mapconcat #'identity
                          (etaf-ncm-hero--strips width height start panel direction)
                          ",")))))
-(defun etaf-ncm-hero--build (cover file width height panel direction area accent)
-  "Render COVER into FILE at WIDTH by HEIGHT in PANEL, fading on DIRECTION.
-The render is synchronous on purpose: an asynchronous ffmpeg whose failure
-nobody reads leaves the page with no picture and no explanation, which is what
-made the backdrop appear only sometimes.  One frame of a cover takes a fraction
-of a second, and the call only happens when the page size changes."
-  (ignore-errors (make-directory (file-name-directory file) t))
-  (let ((status (ignore-errors
-                  (call-process etaf-ncm-hero-program nil nil nil
-                                "-v" "error" "-y" "-i" cover
-                                "-vf" (etaf-ncm-hero--filter
-                                        width height panel direction area accent)
-                                "-frames:v" "1" "-q:v" "2" file))))
-    (and (eq status 0) (file-readable-p file) file)))
+(defun etaf-ncm-hero--finish-build (key result)
+  "Cache RESULT (rendered file path or nil) for KEY and notify callbacks."
+  (when (and result (file-readable-p result))
+    (puthash key result etaf-ncm-hero--files))
+  (let ((callbacks (nreverse (gethash key etaf-ncm-hero--pending))))
+    (remhash key etaf-ncm-hero--pending)
+    (dolist (cb callbacks)
+      (when cb (funcall cb result)))))
+
+(defun etaf-ncm-hero--delete-temp (tmp)
+  "Best-effort delete of temporary render output TMP."
+  (when (file-exists-p tmp)
+    (condition-case nil (delete-file tmp) (file-error nil))))
+
+(defun etaf-ncm-hero--blur-sentinel (key tmp file)
+  "Return a process sentinel promoting TMP to FILE for cache KEY."
+  (lambda (proc _event)
+    (when (memq (process-status proc) '(exit signal))
+      (let ((rendered nil))
+        (if (and (eq (process-status proc) 'exit)
+                 (zerop (process-exit-status proc))
+                 (file-readable-p tmp))
+            (condition-case nil
+                (progn (rename-file tmp file t) (setq rendered file))
+              (file-error (etaf-ncm-hero--delete-temp tmp)))
+          (etaf-ncm-hero--delete-temp tmp))
+        (etaf-ncm-hero--finish-build key rendered)))))
+
+(defun etaf-ncm-hero--build-async (key cover file width height panel direction area accent)
+  "Render COVER into FILE asynchronously via `make-process' without blocking UI."
+  (let ((dir (file-name-directory file))
+        (tmp (format "%s.tmp.%d.jpg" file (emacs-pid))))
+    (condition-case nil
+        (progn
+          (make-directory dir t)
+          (make-process
+           :name "etaf-ncm-hero-blur"
+           :buffer nil
+           :connection-type 'pipe
+           :noquery t
+           :command (list etaf-ncm-hero-program
+                          "-v" "error" "-y" "-i" cover
+                          "-vf" (etaf-ncm-hero--filter
+                                 width height panel direction area accent)
+                          "-frames:v" "1" "-q:v" "2" tmp)
+           :sentinel (etaf-ncm-hero--blur-sentinel key tmp file)))
+      (file-error
+       (etaf-ncm-hero--delete-temp tmp)
+       (etaf-ncm-hero--finish-build key nil)))))
 
 (defun etaf-ncm-hero-file (cover width height panel direction &optional area scale callback)
   "Return a page backdrop from COVER at WIDTH by HEIGHT pixels in PANEL.
-The picture is one frame: COVER scaled to cover the page and blurred, with a
-sharp copy of the whole cover over AREA — an (X Y WIDTH HEIGHT) region, or nil
-for the centre — fading into PANEL on the DIRECTION edge (`right' or `down')
-where the text begins.  The picture is drawn at SCALE times the pixels the
-cells cover (two on a Retina frame) and Ebox shrinks it back on display, which
-keeps the sharp copy crisp.
-A backdrop already on disk returns its file; otherwise it is built now and the
-file returns when it landed.  CALLBACK is accepted for callers that want the
-asynchronous shape but the build is synchronous, so it is called with the file
-before returning.  Nil when COVER is unreadable, PANEL is not a hex colour,
-ffmpeg is unavailable, or the render failed."
+A backdrop already in memory or on disk returns immediately (and invokes
+CALLBACK when given).  Otherwise, schedules an asynchronous `make-process'
+ffmpeg render in the background, returns COVER immediately as an unblurred
+placeholder so the UI thread never blocks, and invokes CALLBACK with the
+blurred backdrop file once rendering finishes.  Returns nil when COVER is
+unreadable, PANEL is not a hex colour, or ffmpeg is unavailable."
   (when (and (stringp cover) (file-readable-p cover)
              (stringp panel) (string-match-p "\\`#[[:xdigit:]]\\{6\\}\\'" panel)
              (executable-find etaf-ncm-hero-program)
              (> width 16) (> height 16))
-    (let* ((accent (or (etaf-ncm-hero-accent cover) panel))
-           (scale (max 1 (min 3 (or scale 1))))
-           (area (and area (mapcar (lambda (value) (* (max 0 value) scale)) area)))
+    (let* ((scale (max 1 (min 3 (or scale 1))))
+           (scaled-area (and area (mapcar (lambda (v) (* (max 0 v) scale)) area)))
            (directory (etaf-ncm-hero--directory))
-           (file (expand-file-name
-                  (concat (etaf-ncm-hero--key cover width height panel direction
-                                              (and area (mapcar (lambda (v) (/ v scale)) area))
-                                              scale)
-                          ".jpg")
-                  directory)))
-      (unless (file-readable-p file)
-        (etaf-ncm-hero--prune directory)
-        (etaf-ncm-hero--build cover file (* width scale) (* height scale)
-                              panel direction area accent))
-      (if (file-readable-p file)
-          (progn (when callback (funcall callback file)) file)
-        nil))))
+           (key (etaf-ncm-hero--key cover width height panel direction
+                                    (and scaled-area
+                                         (mapcar (lambda (v) (/ v scale)) scaled-area))
+                                    scale))
+           (cached (gethash key etaf-ncm-hero--files))
+           (file (expand-file-name (concat key ".jpg") directory)))
+      (cond
+       ((and cached (file-readable-p cached))
+        (when callback (funcall callback cached))
+        cached)
+       ((file-readable-p file)
+        (puthash key file etaf-ncm-hero--files)
+        (when callback (funcall callback file))
+        file)
+       (t
+        (let ((existing (gethash key etaf-ncm-hero--pending 'none)))
+          (if (not (eq existing 'none))
+              (when callback
+                (puthash key (cons callback existing) etaf-ncm-hero--pending))
+            (puthash key (when callback (list callback)) etaf-ncm-hero--pending)
+            (etaf-ncm-hero--prune directory)
+            (let ((bw (* width scale))
+                  (bh (* height scale)))
+              (etaf-ncm-hero-accent
+               cover
+               (lambda (sampled)
+                 (etaf-ncm-hero--build-async
+                  key cover file bw bh panel direction scaled-area
+                  (or sampled panel)))))))
+        cover)))))
 
 (provide 'etaf-ncm-hero)
 ;;; etaf-ncm-hero.el ends here

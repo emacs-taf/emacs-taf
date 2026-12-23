@@ -18,7 +18,9 @@
 (require 'etaf-md-session)
 (require 'etaf-md-cache)
 (require 'etaf-md-parse)
-(require 'etaf-md-views)
+(require 'etaf-md-typeset)
+(require 'etaf-md-qrcode)
+(require 'etaf-md-assets)
 
 (defconst etaf-md--block-ref-prefix "etaf-md-block-"
   "Prefix of the symbol naming a block's box for point-to-block lookup.")
@@ -119,15 +121,29 @@ them so O(Δ) reconciliation never repaints untouched siblings."
 
 (defun etaf-md--attach-block-assets (block env &optional session)
   "Attach cached diagram, QR, image and workspace assets onto BLOCK."
-  (dolist (entry etaf-md--asset-attach-fns)
-    (setq block (funcall (cdr entry) block env session)))
-  (when (fboundp 'etaf-md-cache-warm-block)
-    (etaf-md-cache-warm-block block)
-    (let* ((urls (etaf-md-cache--extract-block-urls block))
-           (paths (and urls (delq nil (mapcar #'etaf-md-cache-image-path urls)))))
-      (when paths
-        (setq block (plist-put (copy-sequence block) :cached-images paths)))))
+  (when session
+    (setq block (etaf-md-assets-attach block session)))
+  (setq block (etaf-md-qrcode-attach block))
+  (when env
+    (setq block (etaf-md-typeset-attach block env)))
+  (etaf-md-cache-warm-block block)
+  (let* ((urls (etaf-md-cache--extract-block-urls block))
+         (paths (and urls (delq nil (mapcar #'etaf-md-cache-image-path urls)))))
+    (when paths
+      (setq block (plist-put (copy-sequence block) :cached-images paths))))
   block)
+
+(defun etaf-md--block-view (session slot ref cell block trailing widths)
+  "Return the keyed outer box + Component call for BLOCK under stable SLOT."
+  (ignore block widths)
+  (etaf-node 'box
+             (append (list :key slot :ref ref :width 'stretch)
+                     (when (and (integerp trailing) (> trailing 0))
+                       (list :margin-bottom (list 'lh trailing))))
+             (list (etaf-node 'etaf-md-block
+                              (list :key slot :session session
+                                    :slot slot :cell cell)
+                              nil))))
 
 (defun etaf-md--block-digest (block text)
   "Return a content digest string for BLOCK in TEXT."
@@ -203,8 +219,7 @@ shifted unchanged blocks stay zero-repaint and adjust `:source-span' in O(1)."
   "Carry forward previous rendered picture on REUSE during live edits of BLK."
   (if (and reuse
            (bound-and-true-p etaf-md-typeset)
-           etaf-md--typeset-available-fn
-           (funcall etaf-md--typeset-available-fn)
+           (etaf-md-typeset-available-p)
            (not (plist-get blk :picture)))
       (let* ((old-blk (plist-get reuse :block))
              (old-pic (plist-get old-blk :picture))
@@ -334,12 +349,11 @@ shifted unchanged blocks stay zero-repaint and adjust `:source-span' in O(1)."
                             session slot ref cell prev-block new-tr widths)))
           (setcar prev-cell updated))))))
 
-(defun etaf-md--publish-entries (session document text splice-info)
-  "Return `(ENTRIES LEADING VIEWS-CHANGED)' for DOCUMENT of SESSION."
+(defun etaf-md--publish-entries (session document text splice-info &optional env)
+  "Return `(ENTRIES LEADING VIEWS-CHANGED)' for DOCUMENT of SESSION in ENV."
   (let* ((blocks (plist-get document :children))
          (old-entries (plist-get session :entries))
          (widths (etaf-md--page-widths session (etaf-md--read session :width)))
-         (env (when etaf-md--env-fn (funcall etaf-md--env-fn session)))
          (front (etaf-md--front-matter-end text))
          (first-begin (if blocks
                           (or (plist-get (car blocks) :begin) (length text))

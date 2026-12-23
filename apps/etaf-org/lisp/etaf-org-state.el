@@ -5,9 +5,8 @@
 ;;; Commentary:
 ;;
 ;; Low-level shared state primitives, `etaf-org-env' record, palette/UI leaf
-;; helpers, document tree walkers, and late-bound dispatch hooks that allow
-;; `etaf-org' cache, typeset, assets, model, env, views, and app modules to
-;; form a strictly acyclic DAG.
+;; helpers, document tree walkers, and semantic color/action helpers shared
+;; across `etaf-org' modules in a strictly acyclic DAG.
 
 ;;; Code:
 
@@ -61,43 +60,6 @@ Clamped between 18 and 52 columns."
   "Tallest image, in text lines."
   :type 'integer
   :group 'etaf-org)
-
-;;; ---------------------------------------------------------------------------
-;;; Late-bound dispatch hooks (populated by upper DAG layers)
-;;; ---------------------------------------------------------------------------
-
-(defvar etaf-org--refresh-fn nil
-  "Hook bound by `etaf-org-model' to `etaf-org-refresh'.")
-
-(defvar etaf-org--refresh-block-assets-fn nil
-  "Hook bound by `etaf-org-model' to `etaf-org--refresh-block-assets'.")
-
-(defvar etaf-org--env-fn nil
-  "Hook bound by `etaf-org-model' to `etaf-org--env'.")
-
-(defvar etaf-org--propagate-target-fn nil
-  "Hook bound by `etaf-org-model' to `etaf-org--propagate-target'.")
-
-(defvar etaf-org--activate-media-fn nil
-  "Hook bound by `etaf-org-model-links' to `etaf-org--activate-media'.")
-
-(defvar etaf-org--open-file-fn nil
-  "Hook bound by `etaf-org-app' to `etaf-org-open'.")
-
-(defvar etaf-org--block-view-fn nil
-  "Hook bound by `etaf-org-views' to `etaf-org--block-view'.")
-
-(defvar etaf-org--code-block-view-fn nil
-  "Hook bound by `etaf-org-views-code' to `etaf-org--code-block-view'.")
-
-(defvar etaf-org--code-runs-fn nil
-  "Hook bound by `etaf-org-views-code' to `etaf-org--code-runs'.")
-
-(defvar etaf-org--code-lines-fn nil
-  "Hook bound by `etaf-org-views-code' to `etaf-org--code-lines'.")
-
-(defvar etaf-org--act-fn nil
-  "Hook bound by `etaf-org-views-inline' to `etaf-org--act'.")
 
 ;;; ---------------------------------------------------------------------------
 ;;; Session refs, predicates and file helpers
@@ -472,6 +434,55 @@ and derived attributes come exclusively from parse/derive."
             default))
       default)))
 
+(defun etaf-org--act (env key &rest args)
+  "Call ENV's action KEY with ARGS, when present."
+  (when-let* ((actions (plist-get env :actions))
+              (fn (plist-get actions key)))
+    (apply fn args)))
+
+(defun etaf-org-surface (env word)
+  "Convert semantic surface WORD to a palette color in ENV, or nil for `none'."
+  (let ((sym (if (symbolp word) word (intern (downcase (format "%s" word))))))
+    (pcase sym
+      ('none nil)
+      ('page (etaf-org--env-color env :bg))
+      ('raised (etaf-org--env-color env :panel))
+      ('sunken (or (etaf-org--env-color env :sunken)
+                   (etaf-org--env-color env :panel2)))
+      ('quote (etaf-org--env-color env :quote-bg))
+      ('table-header (etaf-org--env-color env :table-header))
+      ('table-stripe (etaf-org--env-color env :table-stripe))
+      (_ nil))))
+
+(defun etaf-org-accent (env word &optional soft)
+  "Convert accent WORD to its foreground (or SOFT fill) color in ENV."
+  (let ((sym (if (symbolp word) word (intern (downcase (format "%s" word))))))
+    (if soft
+        (pcase sym
+          ('primary (etaf-org--env-color env :accent-soft))
+          ('info (etaf-org--env-color env :info-soft))
+          ('success (etaf-org--env-color env :ok-soft))
+          ('warning (etaf-org--env-color env :warn-soft))
+          ('danger (etaf-org--env-color env :danger-soft))
+          ('important (etaf-org--env-color env :important-soft))
+          (_ (etaf-org--env-color env :panel)))
+      (pcase sym
+        ('primary (etaf-org--env-color env :accent))
+        ('info (etaf-org--env-color env :info))
+        ('success (etaf-org--env-color env :ok))
+        ('warning (etaf-org--env-color env :warn))
+        ('danger (etaf-org--env-color env :danger))
+        ('important (etaf-org--env-color env :important))
+        (_ (etaf-org--env-color env :ink))))))
+
+(defun etaf-org--propagate-target (session target-id key value)
+  "Propagate reactive state KEY = VALUE to the block slot named TARGET-ID."
+  (when-let* ((ht (plist-get session :id-slots))
+              (slot (and (hash-table-p ht) (gethash target-id ht)))
+              (state-ref (plist-get slot :state)))
+    (let ((old (copy-sequence (or (etaf-value state-ref) nil))))
+      (etaf-set-value state-ref (plist-put old key value)))))
+
 (defun etaf-org-set-block-state (env key value)
   "Store VALUE under KEY in ENV's per-block reactive state and return VALUE.
 When ENV's node declares `:target', propagates `:selected' updates to that
@@ -485,10 +496,9 @@ target block."
     (when-let* ((node (etaf-org-env-node env))
                 ((etaf-org-node-p node))
                 (target (etaf-org-attr env :target))
-                (session (etaf-org-env-session env))
-                ((functionp etaf-org--propagate-target-fn)))
+                (session (etaf-org-env-session env)))
       (when (eq key :selected)
-        (funcall etaf-org--propagate-target-fn session target :selected value)))
+        (etaf-org--propagate-target session target :selected value)))
     value))
 
 (defun etaf-org-available-width (env)

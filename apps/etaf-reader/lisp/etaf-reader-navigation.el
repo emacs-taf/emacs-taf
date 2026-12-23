@@ -67,6 +67,65 @@ changing anything. Return the saved preference plist."
         (setq options (plist-put options :columns (if (> columns 0) columns 'auto))))
       (etaf-reader--apply-preferences session options))))
 
+(cl-defun etaf-reader-create (&key parser theme)
+  "Create a headless reader session and return it.
+PARSER defaults to the `ebook-parse' backend; THEME defaults to
+`etaf-reader-theme'."
+  (let ((session (etaf-reader--make-session parser theme)))
+    (etaf-reader--restore-preferences session)
+    (when theme (etaf-reader--write session :theme theme))
+    session))
+
+(defun etaf-reader-show-shelf (session)
+  "Return SESSION to its shelf."
+  (etaf-reader-save-now session)
+  (etaf-batch
+    (etaf-reader--write session :books (etaf-reader-store-books))
+    (etaf-reader--write session :view 'shelf)
+    (etaf-reader--write session :pane nil)
+    (etaf-reader-clear-selection session)
+    (etaf-reader-message session nil))
+  (etaf-reader-refresh-states session)
+  (etaf-reader--sync-shelf-cursor session))
+
+(defun etaf-reader--apply-library-scan (session report)
+  "Refresh SESSION's shelf from scan REPORT and display its summary."
+  (etaf-reader--write session :books (etaf-reader-store-books))
+  (etaf-reader-refresh-states session)
+  (etaf-reader--sync-shelf-cursor session)
+  (etaf-reader-message session
+                       (format "书库：共 %d 本，新增 %d，更新 %d，失败 %d"
+                               (plist-get report :total)
+                               (plist-get report :new)
+                               (plist-get report :changed)
+                               (plist-get report :failed)))
+  report)
+
+(defun etaf-reader-refresh-library (session)
+  "Rescan the library and refresh SESSION's shelf rows.
+Interactive mounted sessions scan asynchronously via `etaf-cli-service' without
+blocking the UI; headless/batch callers scan synchronously and return the
+report plist."
+  (let* ((parser (or (plist-get session :parser) etaf-reader-default-parser))
+         (async-p (and (not noninteractive)
+                       (buffer-live-p (plist-get session :buffer))
+                       (plist-get parser :scan-async))))
+    (if async-p
+        (let ((store-file (plist-get session :store-file))
+              (cache-dir (plist-get session :cache-directory)))
+          (etaf-reader-message session "正在扫描书库…")
+          (etaf-reader-library-scan-async
+           :parser parser
+           :on-success (lambda (report)
+                         (let ((etaf-reader-store-file store-file)
+                               (etaf-reader-cache-directory cache-dir))
+                           (etaf-reader--apply-library-scan session report)))
+           :on-error (lambda (msg)
+                       (etaf-reader-message session msg)))
+          nil)
+      (etaf-reader--apply-library-scan
+       session (etaf-reader-library-scan :parser parser)))))
+
 (defun etaf-reader-filter-library (session query &optional filter sort)
   "Filter SESSION's library by QUERY and optional FILTER and SORT.
 FILTER is all, reading, unread or finished. SORT is recent, title or author.

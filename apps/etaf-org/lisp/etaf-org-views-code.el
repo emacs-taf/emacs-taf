@@ -19,7 +19,6 @@
 (require 'etaf-org-state)
 (require 'etaf-org-assets)
 (require 'etaf-org-model)
-(require 'etaf-org-env)
 (require 'etaf-org-views-inline)
 
 (declare-function etaf-color-legible "etaf-ui" (color background &optional ratio))
@@ -465,14 +464,6 @@ can embed frameless syntax-highlighted code without double borders."
                           (unless (equal exports "code")
                             (when-let* ((res (plist-get block :results)))
                               (etaf-org--render-results-view res env frame)))))))))))
-
-;;; ---------------------------------------------------------------------------
-;;; Drawers, Quotes, Verse, Special/Dynamic blocks, Directives
-;;; ---------------------------------------------------------------------------
-
-(setq etaf-org--code-block-view-fn #'etaf-org--code-block-view
-      etaf-org--code-runs-fn #'etaf-org--code-runs
-      etaf-org--code-lines-fn #'etaf-org--code-lines)
 
 (provide 'etaf-org-views-code)
 ;;; etaf-org-views-code.el ends here

@@ -4,9 +4,9 @@
 
 ## 日期选择器
 
-<!-- index: etaf-date-picker; ISO date; draft value; submit validation -->
+<!-- index: etaf-ui-date-picker; ISO date; draft value; submit validation -->
 
-#### Component: etaf-date-picker (&key value label placeholder on-change disabled bind)
+#### Component: etaf-ui-date-picker (&key value label placeholder on-change disabled bind)
 
 在目录的原生文本字段上渲染语义日期输入。
 
@@ -29,9 +29,9 @@
 
 ## 命令面板
 
-<!-- index: etaf-command-palette; modal list; command registry -->
+<!-- index: etaf-ui-command-palette; modal list; command registry -->
 
-#### Component: etaf-command-palette (&key open title items on-select on-close)
+#### Component: etaf-ui-command-palette (&key open title items on-select on-close)
 
 组合模态对话框与列表，用于调用方拥有的命令选择。
 
@@ -333,9 +333,13 @@ Markdown 文档操作被拒绝时的条件。
 
 根据语义调色板 PALETTE 生成 KIND（`mermaid` 或 `math`）对应的 JSON 选项字符串。OPTIONS 接受 `:font-size`、`:pixels`、`:cell-height`、`:scale`、`:font-family` 与 `:mono-family`。
 
-#### Function: etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error)
+#### Function: etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error live-p)
 
-把 KEY 对应的 KIND（`mermaid` 或 `math`）源码 SOURCE 排队交给共享后台 QuickJS 工作线程，写出 `CACHE-DIR/KEY.svg`；成功调用 `(ON-DONE PATH)`，失败调用 `(ON-ERROR MESSAGE FATAL-P)`。
+把 KEY 对应的 KIND（`mermaid` 或 `math`）源码 SOURCE 排队交给共享后台 QuickJS 工作线程，写出 `CACHE-DIR/KEY.svg`；成功调用 `(ON-DONE PATH)`，失败调用 `(ON-ERROR MESSAGE FATAL-P)`。可选谓词 LIVE-P 用于在交付前取消已过期任务。
+
+#### Function: etaf-doc-typeset-cancel (target)
+
+取消与 TARGET（整数请求 id、字符串缓存键、谓词函数或 `all`）匹配的排队或执行中原生排版任务。
 
 #### Function: etaf-doc-typeset-image-pixels (path)
 
@@ -460,6 +464,14 @@ Markdown 文档操作被拒绝时的条件。
 按文件名排序加载 DIRECTORY 下的所有 `.el` 扩展文件，诊断信息中使用 LABEL 标识来源。
 
 ### 编辑类组件
+
+#### Variable: etaf-doc-widget-components
+
+将符号化文档部件名（`tabs`、`edge-tabs`、`accordion`、`steps`、`timeline`、`card`、`edge-panel`、`underline-field`、`log`、`status-bar`、`window-chrome`、`braille-chart`、`divider`、`stat`、`icon`）映射到自定义渲染函数 `(PROPS CHILDREN CTX)` 或 ETAF 组件符号的 alist。渲染上下文里的 `:components` 会覆盖该全局表。
+
+#### Function: etaf-doc-register-widget-component (name renderer)
+
+在 `etaf-doc-widget-components` 中为符号化文档部件 NAME 注册 RENDERER（`(PROPS CHILDREN CTX)` 函数、ETAF 组件符号，或传 nil 注销）。
 
 #### Function: etaf-doc-widget-leaf-button (palette label on-press &rest opts)
 

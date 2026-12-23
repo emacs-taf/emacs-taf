@@ -14,9 +14,9 @@
 
 ## 选择器组件
 
-<!-- index: etaf-select; chips; dropdown anchor; auto presentation -->
+<!-- index: etaf-ui-select; chips; dropdown anchor; auto presentation -->
 
-#### Component: etaf-select (&key value options label placeholder on-change disabled bind presentation hide-label width ref)
+#### Component: etaf-ui-select (&key value options label placeholder on-change disabled bind presentation hide-label width ref)
 
 不离开展示层就从 OPTIONS 选择一个受控值。
 
@@ -40,9 +40,9 @@
 
 ## 菜单组件
 
-<!-- index: etaf-menu; native completion; action menu -->
+<!-- index: etaf-ui-menu; native completion; action menu -->
 
-#### Component: etaf-menu (&key label items on-select disabled)
+#### Component: etaf-ui-menu (&key label items on-select disabled)
 
 渲染一个打开原生补全的按钮，用于执行动作。
 
@@ -66,9 +66,9 @@
 
 ## 下拉菜单
 
-<!-- index: etaf-dropdown-menu; icon trigger; anchored menu; menu item icon -->
+<!-- index: etaf-ui-dropdown-menu; icon trigger; anchored menu; menu item icon -->
 
-#### Component: etaf-dropdown-menu (&key label items on-select disabled width icon placement)
+#### Component: etaf-ui-dropdown-menu (&key label items on-select disabled width icon placement)
 
 渲染一个按钮与锚定的菜单项 Popover。
 
@@ -93,9 +93,9 @@
 
 ## 上下文菜单
 
-<!-- index: etaf-context-menu; compact trigger -->
+<!-- index: etaf-ui-context-menu; compact trigger -->
 
-#### Component: etaf-context-menu (&key label items on-select disabled width)
+#### Component: etaf-ui-context-menu (&key label items on-select disabled width)
 
 按 DropdownMenu 契约组合一个键盘与鼠标都可用的上下文动作触发件。
 

@@ -262,13 +262,8 @@ native widget navigation there."
     (cond
      ((etaf-value (plist-get model :palette-open))
       (when (memq dir '(up down))
-        (let* ((snap (etaf-value (plist-get model :snapshot)))
-               (q (or (etaf-value (plist-get model :palette-query)) ""))
-               (n (min 12 (length (tabella-query-search-workspace
-                                   (plist-get snap :pages)
-                                   (plist-get snap :bases)
-                                   (plist-get snap :records)
-                                   q))))
+        (let* ((q (or (etaf-value (plist-get model :palette-query)) ""))
+               (n (length (tabella-model-search-workspace model q 12)))
                (cur (or (etaf-value (plist-get model :palette-idx)) 0))
                (nxt (if (eq dir 'down) (min (max 0 (1- n)) (1+ cur)) (max 0 (1- cur)))))
           (etaf-set-value (plist-get model :palette-idx) nxt)
@@ -661,15 +656,8 @@ native widget navigation there."
    (lambda ()
      (cond
       ((etaf-value (plist-get model :palette-open))
-       (let* ((snap (etaf-value (plist-get model :snapshot)))
-              (q (or (etaf-value (plist-get model :palette-query)) ""))
-              (items (seq-take
-                      (tabella-query-search-workspace
-                       (plist-get snap :pages)
-                       (plist-get snap :bases)
-                       (plist-get snap :records)
-                       q)
-                      12))
+       (let* ((q (or (etaf-value (plist-get model :palette-query)) ""))
+              (items (tabella-model-search-workspace model q 12))
               (idx (max 0 (min (max 0 (1- (length items)))
                                (or (etaf-value (plist-get model :palette-idx)) 0)))))
          (when-let* ((item (nth idx items)))
@@ -953,8 +941,7 @@ to `etaf-app-open' for tests and scripts pinning viewport dimensions."
   (let* ((snap (etaf-value (plist-get session :snapshot)))
          (base (tabella-model--find-base snap base-id))
          (prop (and base (tabella-schema-find-property base key)))
-         (recs (seq-remove (lambda (r) (plist-get r :archived))
-                           (tabella-model--base-records snap base-id))))
+         (recs (tabella-store-records-for-base (plist-get session :store) base-id)))
     (and prop (tabella-query-calculate recs prop calc-type))))
 
 (provide 'tabella-app)

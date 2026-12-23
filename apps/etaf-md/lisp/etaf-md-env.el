@@ -23,6 +23,8 @@
 (require 'etaf-md-theme)
 (require 'etaf-md-session)
 (require 'etaf-md-nav)
+(require 'etaf-md-assets)
+(require 'etaf-md-model)
 
 (cl-defstruct (etaf-md-env (:constructor etaf-md-env-create)
                            (:copier nil))
@@ -82,10 +84,10 @@ when ENV carries an explicit narrowed width or BLOCK actually requires width."
          (need-w (or explicit-w
                      (and block (etaf-md--block-needs-width-p block))))
          (base (cond
-                ((and session need-w etaf-md--env-fn)
-                 (copy-sequence (funcall etaf-md--env-fn session)))
-                ((and session etaf-md--base-env-fn)
-                 (copy-sequence (funcall etaf-md--base-env-fn session)))
+                ((and session need-w)
+                 (copy-sequence (etaf-md--env session)))
+                (session
+                 (copy-sequence (etaf-md--base-env session)))
                 (t
                  (list :theme (etaf-md-env-theme env)
                        :palette (etaf-md-env-palette env))))))
@@ -105,10 +107,9 @@ when ENV carries an explicit narrowed width or BLOCK actually requires width."
              (occurrences (make-hash-table :test #'equal)))
         (setq base (plist-put base :video-card
                               (lambda (url)
-                                (when etaf-md--video-card-fn
-                                  (funcall etaf-md--video-card-fn
-                                           session url
-                                           (list scope (cl-incf (gethash url occurrences 0)))))))))
+                                (etaf-md--video-card
+                                 session url
+                                 (list scope (cl-incf (gethash url occurrences 0))))))))
       (setq base (plist-put base :block-state
                             (lambda (key &optional default)
                               (etaf-md-block-state env key default))))
@@ -494,14 +495,14 @@ set, applying any deferred container inset only when a descendant asks."
                                                       (or lang "text") start-line))))
                        (etaf-doc-markdown-view-block blk (etaf-md--markdown-env env))))
      :open-file-fn (lambda (abs-path &optional line)
-                     (when etaf-md--jump-file-fn
-                       (funcall etaf-md--jump-file-fn session abs-path line)))
+                     (etaf-md-assets-jump-file session abs-path line))
      :open-symbol-fn (lambda (name)
-                       (when etaf-md--open-symbol-fn
-                         (funcall etaf-md--open-symbol-fn session name)))
+                       (etaf-md-assets-open-symbol session name))
      :run-command-fn (lambda (cmd &optional cwd)
-                       (when etaf-md--run-command-fn
-                         (funcall etaf-md--run-command-fn session env cmd cwd))))))
+                       (etaf-md-assets-run-command
+                        session
+                        (lambda (k v) (etaf-md-set-block-state env k v))
+                        cmd cwd)))))
 
 (provide 'etaf-md-env)
 ;;; etaf-md-env.el ends here

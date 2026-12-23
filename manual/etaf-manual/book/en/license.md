@@ -15,8 +15,6 @@ The framework packages are free software: you can redistribute and modify them u
 | `etaf-media` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 | `etaf-ui` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 | `etaf-doc` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
-| `etaf-db` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
-| `etaf-posframe` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 | `etaf-manual` | `GPL-3.0-or-later` | the entry's SPDX header and `LICENSE` |
 
 ## Third-party resources

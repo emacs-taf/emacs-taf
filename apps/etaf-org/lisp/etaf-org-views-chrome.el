@@ -21,7 +21,6 @@
 (require 'etaf-org-cache)
 (require 'etaf-org-assets)
 (require 'etaf-org-model)
-(require 'etaf-org-env)
 (require 'etaf-org-views-inline)
 
 (defun etaf-org--keyword-kind (todo todo-keywords)

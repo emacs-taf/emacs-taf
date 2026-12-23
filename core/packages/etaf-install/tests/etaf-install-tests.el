@@ -288,5 +288,79 @@
                 (should (assoc "demo-mod" (plist-get report :installed)))))))
       (delete-directory tmp t))))
 
+(ert-deftest etaf-install-test-native-interactive-downloads-asynchronously ()
+  "Verify interactive `etaf-install-native' uses async `make-process' without blocking."
+  (let* ((tmp (make-temp-file "etaf-install-native-async-" t))
+         (pkg-dir (expand-file-name "demo-async-0.1.0" tmp))
+         (cache-root (expand-file-name "native-cache" tmp))
+         (fake-bin (expand-file-name "bin" tmp))
+         (fake-curl (expand-file-name "curl" fake-bin))
+         (payload-file (expand-file-name "payload.bin" tmp))
+         (mod-bytes "async-verified-native-module-payload-9876543210")
+         (mod-sha (secure-hash 'sha256 mod-bytes))
+         (platform (pcase system-type
+                     ('darwin (if (string-match-p "arm64\\|aarch64" system-configuration)
+                                  "darwin-arm64" "darwin-x86_64"))
+                     ('windows-nt "windows-x86_64")
+                     (_ (if (string-match-p "arm64\\|aarch64" system-configuration)
+                            "linux-arm64" "linux-x86_64"))))
+         (ext (pcase system-type
+                ('darwin "dylib")
+                ('windows-nt "dll")
+                (_ "so")))
+         (mod-file (format "demo-async-v1-%s.%s" platform ext))
+         (loaded-path nil))
+    (unwind-protect
+        (progn
+          (make-directory (expand-file-name "native" pkg-dir) t)
+          (make-directory fake-bin t)
+          (let ((coding-system-for-write 'no-conversion))
+            (with-temp-file payload-file (insert mod-bytes)))
+          ;; Fake curl script writes payload to -o <dest> asynchronously.
+          (with-temp-file fake-curl
+            (insert "#!/bin/sh\n"
+                    "out=\"\"\n"
+                    "while [ $# -gt 0 ]; do\n"
+                    "  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; else shift; fi\n"
+                    "done\n"
+                    (format "cp %s \"$out\"\n" (shell-quote-argument payload-file))))
+          (set-file-modes fake-curl #o755)
+          (with-temp-file (expand-file-name "native/manifest.json" pkg-dir)
+            (insert
+             (json-encode
+              `((schema . 1)
+                (package . "demo-async")
+                (modules . [((name . "demo-async-mod")
+                             (version . "1")
+                             (platforms . ((,(intern platform)
+                                            . ((file . ,mod-file)
+                                               (size . ,(string-bytes mod-bytes))
+                                               (sha256 . ,mod-sha)
+                                               (urls . ["https://127.0.0.1/demo-async"]))))))])))))
+          (let* ((desc (package-desc-create :name 'demo-async :version '(0 1 0) :dir pkg-dir))
+                 (package-alist (list (list 'demo-async desc)))
+                 (package--initialized t)
+                 (exec-path (cons fake-bin exec-path))
+                 (etaf-install-native-directory cache-root)
+                 (etaf-install-native-url nil)
+                 (module-file-suffix (concat "." ext))
+                 (expected-dest (expand-file-name
+                                 (format "demo-async/1/demo-async-mod.%s" ext)
+                                 cache-root)))
+            (cl-letf (((symbol-function 'module-load)
+                       (lambda (file) (setq loaded-path file) t)))
+              ;; Simulate interactive GUI mode (`noninteractive' nil): returns in-progress immediately.
+              (let ((res (let ((noninteractive nil))
+                           (etaf-install-native 'demo-async))))
+                (should (eq (plist-get res :status) 'in-progress))
+                (should (= 1 (plist-get res :pending))))
+              (let ((deadline (+ (float-time) 3.0)))
+                (while (and (< (float-time) deadline) (null loaded-path))
+                  (accept-process-output nil 0.02)))
+              (should (equal loaded-path expected-dest))
+              (should (file-exists-p expected-dest))
+              (should (file-exists-p (concat expected-dest ".sha256"))))))
+      (delete-directory tmp t))))
+
 (provide 'etaf-install-tests)
 ;;; etaf-install-tests.el ends here

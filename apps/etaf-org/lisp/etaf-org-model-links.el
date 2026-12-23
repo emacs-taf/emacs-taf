@@ -267,8 +267,8 @@ Clears any active inline video before launching the floating viewer."
          (t
           (or (etaf-org--jump-target session search)
               (etaf-org--open-target session (concat "*" search)))))
-      (if (functionp etaf-org--open-file-fn)
-          (let ((buf (funcall etaf-org--open-file-fn path)))
+      (if-let* ((open-fn (plist-get session :open-file)))
+          (let ((buf (funcall open-fn path)))
             (when (and search (buffer-live-p buf))
               (with-current-buffer buf
                 (when-let* ((s (etaf-app-state buf)))
@@ -334,8 +334,8 @@ Clears any active inline video before launching the floating viewer."
                (_ (message "Unknown Org id: %s" target)))))
           ((or 'roam 'denote)
            (if-let* ((found (etaf-org--find-roam-or-denote session kind target)))
-               (if (functionp etaf-org--open-file-fn)
-                   (funcall etaf-org--open-file-fn found)
+               (if-let* ((open-fn (plist-get session :open-file)))
+                   (funcall open-fn found)
                  (find-file-other-window found))
              (if-let* ((local-id (and (eq kind 'roam)
                                       (etaf-org--section-by-title session (substring target 5)))))
@@ -605,12 +605,6 @@ Clears any active inline video before launching the floating viewer."
                                        "文档内锚点")
                                :target name))))
      (t (etaf-org--peek-link-target session target)))))
-
-;;; ---------------------------------------------------------------------------
-;;; Rendering environment
-;;; ---------------------------------------------------------------------------
-
-(setq etaf-org--activate-media-fn #'etaf-org--activate-media)
 
 (provide 'etaf-org-model-links)
 ;;; etaf-org-model-links.el ends here

@@ -14,9 +14,9 @@ Gestures are reported, never applied. The title bar forwards Ebox's gesture plis
 
 ## The resizable panel
 
-<!-- index: etaf-resizable-panel; resize handles; header slot; full bleed -->
+<!-- index: etaf-ui-resizable-panel; resize handles; header slot; full bleed -->
 
-#### Component: etaf-resizable-panel (&key x y width height position z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use on-resize on-move header-style drag-lock-modifier full-bleed font-size font-family ref id class role use overflow)
+#### Component: etaf-ui-resizable-panel (&key x y width height position z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use on-resize on-move header-style drag-lock-modifier full-bleed font-size font-family ref id class role use overflow)
 
 Render a controlled positioned panel with optional edge and corner resize handles.
 
@@ -42,9 +42,9 @@ Render a controlled positioned panel with optional edge and corner resize handle
 
 ## Window controls and chrome
 
-<!-- index: etaf-window-controls; traffic lights; etaf-window-chrome; title bar -->
+<!-- index: etaf-ui-window-controls; traffic lights; etaf-ui-window-chrome; title bar -->
 
-#### Component: etaf-window-controls (&key mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close group class)
+#### Component: etaf-ui-window-controls (&key mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close group class)
 
 Render reusable macOS-style traffic-light controls.
 
@@ -58,7 +58,7 @@ Render reusable macOS-style traffic-light controls.
 
 **Example.** `(etaf-ui-window-controls :mode mode :active active :on-close #'close-window)`
 
-#### Component: etaf-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
+#### Component: etaf-ui-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
 
 Render a controlled title bar with minimize, zoom and close action buttons.
 
@@ -79,9 +79,9 @@ Render a controlled title bar with minimize, zoom and close action buttons.
 
 ## The window
 
-<!-- index: etaf-window; window shell; viewport region; keyboard move -->
+<!-- index: etaf-ui-window; window shell; viewport region; keyboard move -->
 
-#### Component: etaf-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
+#### Component: etaf-ui-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
 
 Compose a controlled window shell from `etaf-ui-resizable-panel` and `etaf-ui-window-chrome`.
 
@@ -136,7 +136,7 @@ The title color of the active window.
 
 **Semantics.** The title surface reads the active or inactive key from a retained Host property, so a focus change repaints the title's tone without re-rendering the bar.
 
-#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref)
+#### Component: etaf-ui-edge-panel (&key title status variant focus accent background width margin-top ref)
 
 Render a panel whose TITLE sits on the panel's top rule.
 
@@ -148,7 +148,7 @@ Render a panel whose TITLE sits on the panel's top rule.
 
 **See also.** `etaf-ui-edge-tabs`, `etaf-ui-underline-field`, `etaf-ui-window`.
 
-#### Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
+#### Component: etaf-ui-edge-tabs (&key items active on-change accent width margin-top ref)
 
 Render ITEMS as tabs set into the panel's top rule.
 
@@ -160,7 +160,7 @@ Render ITEMS as tabs set into the panel's top rule.
 
 **See also.** `etaf-ui-edge-panel`, `etaf-ui-tabs`.
 
-#### Component: etaf-underline-field (&key label value placeholder focus width ref)
+#### Component: etaf-ui-underline-field (&key label value placeholder focus width ref)
 
 Render a read-only field drawn as a line under its value.
 
@@ -172,7 +172,7 @@ Render a read-only field drawn as a line under its value.
 
 **See also.** `etaf-ui-edge-panel`, [Text input](text-input.md).
 
-#### Component: etaf-log (&key rows level-width time-width width ref)
+#### Component: etaf-ui-log (&key rows level-width time-width width ref)
 
 Render ROWS as a log, one entry per row.
 
@@ -184,7 +184,7 @@ Render ROWS as a log, one entry per row.
 
 **See also.** `etaf-ui-status-bar`, `etaf-ui-edge-panel`.
 
-#### Component: etaf-status-bar (&key mode keys note width ref)
+#### Component: etaf-ui-status-bar (&key mode keys note width ref)
 
 Render a one-row status bar with MODE, KEYS and NOTE.
 

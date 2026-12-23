@@ -343,8 +343,8 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                 key kind tmpdir ink page-bg done res))))
       (etaf-org-typeset--track-session-job session job))))
 
-(defun etaf-org-typeset--notify (session)
-  "Coalesce repaint of SESSION after pictures arrive."
+(defun etaf-org-typeset--notify (session &optional on-refresh)
+  "Coalesce repaint of SESSION via ON-REFRESH after pictures arrive."
   (when (and (buffer-live-p (plist-get session :buffer))
              (not (plist-get session :typeset-pending)))
     (plist-put session :typeset-pending t)
@@ -354,12 +354,13 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                           (plist-put session :typeset-pending nil)
                           (plist-put session :typeset-timer nil)
                           (when (and (buffer-live-p (plist-get session :buffer))
-                                     (functionp etaf-org--refresh-block-assets-fn))
-                            (funcall etaf-org--refresh-block-assets-fn session))))))
+                                     (functionp on-refresh))
+                            (funcall on-refresh session))))))
       (plist-put session :typeset-timer timer))))
 
-(defun etaf-org-typeset--dispatch-entry (session env page entry)
-  "Dispatch async rendering for one `(KIND SOURCE KEY)' ENTRY in SESSION."
+(defun etaf-org-typeset--dispatch-entry (session env page entry &optional on-refresh)
+  "Dispatch async rendering for `(KIND SOURCE KEY)' ENTRY in SESSION.
+Calls ON-REFRESH with SESSION when the rendered picture is ready."
   (let ((kind (nth 0 entry))
         (source (nth 1 entry))
         (key (nth 2 entry)))
@@ -375,7 +376,7 @@ View, or nil to fall back to the built-in code/diagram renderer.")
                key kind source opts-json etaf-org-typeset--cache-directory
                (lambda (_path)
                  (remhash key etaf-org-typeset--running)
-                 (etaf-org-typeset--notify session))
+                 (etaf-org-typeset--notify session on-refresh))
                (lambda (msg fatal)
                  (remhash key etaf-org-typeset--running)
                  (when fatal
@@ -387,15 +388,15 @@ View, or nil to fall back to the built-in code/diagram renderer.")
        ((memq kind '(dot plantuml))
         (etaf-org-typeset--start-external-diagram
          session key kind source env
-         (lambda () (etaf-org-typeset--notify session))))))))
+         (lambda () (etaf-org-typeset--notify session on-refresh))))))))
 
-(defun etaf-org-typeset-request (session)
-  "Queue async rendering for uncached formulas and diagrams in SESSION."
+(defun etaf-org-typeset-request (session env &optional on-refresh)
+  "Queue async rendering for uncached formulas and diagrams in SESSION using ENV.
+Invokes ON-REFRESH with SESSION when rendered SVGs arrive."
   (when (and etaf-org-typeset
              (buffer-live-p (plist-get session :buffer))
-             (functionp etaf-org--env-fn))
-    (let ((env (funcall etaf-org--env-fn session))
-          (wanted nil))
+             env)
+    (let ((wanted nil))
       (etaf-org--walk-document-blocks
        (etaf-org--read session :document)
        (lambda (block)
@@ -416,7 +417,8 @@ View, or nil to fall back to the built-in code/diagram renderer.")
            (lambda ()
              (when (buffer-live-p (plist-get session :buffer))
                (dolist (entry entries)
-                 (etaf-org-typeset--dispatch-entry session env page entry))))))))))
+                 (etaf-org-typeset--dispatch-entry
+                  session env page entry on-refresh))))))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Rendering a cached figure
@@ -444,8 +446,7 @@ and expands wide diagrams into the viewport breakout width when available."
                                  :columns (car grid)
                                  :rows (cdr grid)
                                  :adapter 'auto)
-                           nil))
-         (session (plist-get env :session)))
+                           nil)))
     (if (eq kind 'math)
         (let ((row (if eq-number
                        (etaf-node 'flex
@@ -468,8 +469,7 @@ and expands wide diagrams into the viewport breakout width when available."
                   (etaf-node 'box
                              (list :on-press
                                    (lambda ()
-                                     (when (and session (functionp etaf-org--activate-media-fn))
-                                       (funcall etaf-org--activate-media-fn session 'image path)))
+                                     (etaf-org--act env :activate-media 'image path))
                                    :role 'button :tab-index 0 :pointer 'hand
                                    :help-echo (format "%s（RET 预览/打开）"
                                                       (file-name-nondirectory path)))

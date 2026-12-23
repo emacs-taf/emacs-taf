@@ -14,9 +14,9 @@ A disabled item stays visible and cannot be activated or reached by focus. A con
 
 ## The select component
 
-<!-- index: etaf-select; chips; dropdown anchor; auto presentation -->
+<!-- index: etaf-ui-select; chips; dropdown anchor; auto presentation -->
 
-#### Component: etaf-select (&key value options label placeholder on-change disabled bind presentation hide-label width ref)
+#### Component: etaf-ui-select (&key value options label placeholder on-change disabled bind presentation hide-label width ref)
 
 Choose a controlled value from OPTIONS without leaving the UI.
 
@@ -40,9 +40,9 @@ Choose a controlled value from OPTIONS without leaving the UI.
 
 ## The menu component
 
-<!-- index: etaf-menu; native completion; action menu -->
+<!-- index: etaf-ui-menu; native completion; action menu -->
 
-#### Component: etaf-menu (&key label items on-select disabled)
+#### Component: etaf-ui-menu (&key label items on-select disabled)
 
 Render a Button opening native completion for an action.
 
@@ -66,9 +66,9 @@ Render a Button opening native completion for an action.
 
 ## The dropdown menu
 
-<!-- index: etaf-dropdown-menu; icon trigger; anchored menu; menu item icon -->
+<!-- index: etaf-ui-dropdown-menu; icon trigger; anchored menu; menu item icon -->
 
-#### Component: etaf-dropdown-menu (&key label items on-select disabled width icon placement)
+#### Component: etaf-ui-dropdown-menu (&key label items on-select disabled width icon placement)
 
 Render a Button and an anchored Popover of menu items.
 
@@ -93,9 +93,9 @@ Render a Button and an anchored Popover of menu items.
 
 ## The context menu
 
-<!-- index: etaf-context-menu; compact trigger -->
+<!-- index: etaf-ui-context-menu; compact trigger -->
 
-#### Component: etaf-context-menu (&key label items on-select disabled width)
+#### Component: etaf-ui-context-menu (&key label items on-select disabled width)
 
 Compose a keyboard and mouse accessible context action trigger from the DropdownMenu contract.
 

@@ -126,9 +126,6 @@ background audio running so the user can browse while listening."
                              (cons current (seq-take (etaf-youtube--read app :history)
                                                      30))))
       (etaf-youtube--write app :route (list :view view :args args))
-      (unless (or (etaf-youtube--read app :audio-only)
-                  (etaf-youtube--read app :pip-active))
-        (etaf-youtube--stop-player-timer app))
       (etaf-youtube--write app :feed nil)
       (etaf-youtube--write app :feed-more nil)
       (etaf-youtube--write app :selected nil)
@@ -172,10 +169,6 @@ background audio running so the user can browse while listening."
           (etaf-youtube--write app :quality-menu nil))
         (etaf-youtube--write app :history (cdr history))
         (etaf-youtube--write app :route previous)
-        (unless (or (eq (plist-get previous :view) 'watch)
-                    (etaf-youtube--read app :audio-only)
-                    (etaf-youtube--read app :pip-active))
-          (etaf-youtube--stop-player-timer app))
         (etaf-youtube--write app :feed nil)
         (etaf-youtube--write app :selected nil)
         (if (eq (plist-get previous :view) 'watch)
@@ -323,7 +316,29 @@ background audio running so the user can browse while listening."
        app (if (> delta 0) "已经是队列最后一个视频" "已经是队列第一个视频")
        'info)))))
 
-(setq etaf-youtube--step-queue-fn #'etaf-youtube--step-queue)
+(defun etaf-youtube--on-watch-ended (app)
+  "Handle natural video EOF delivered by `etaf-media-watch' for APP."
+  (etaf-youtube--write app :playing nil)
+  (etaf-youtube--record-resume app t 0)
+  (when (etaf-youtube--read app :auto-next)
+    (etaf-youtube--step-queue app 1 t)))
+
+(defun etaf-youtube--configure-watch (app)
+  "Bind APP's live buffer and playback callbacks onto its `etaf-media-watch'."
+  (when-let* ((watch (plist-get app :watch)))
+    (etaf-media-watch-configure
+     watch
+     :buffer (plist-get app :buffer)
+     :on-save-progress
+     (lambda (_w pos _dur)
+       (etaf-youtube--record-resume app nil pos))
+     :on-ended (lambda (_w) (etaf-youtube--on-watch-ended app))
+     :on-tick
+     (lambda (_w state)
+       (etaf-youtube--sync-player
+        app state
+        (lambda () (etaf-youtube--step-queue app 1))
+        (lambda () (etaf-youtube--on-watch-ended app)))))))
 
 (defun etaf-youtube--reset-watch-state (app id saved start-pos seed-thumb)
   "Reset APP's Watch refs and live HUD slots for loading video ID."
@@ -342,7 +357,6 @@ background audio running so the user can browse while listening."
                      (if (and saved (> saved 5))
                          (format "⠋ 解析中 · 续播 %s" (etaf-youtube--clock saved))
                        "⠋ 解析视频流…"))
-  (etaf-youtube--set app :ended-seen nil)
   (etaf-youtube--set app :use-alt-proto nil)
   (etaf-batch
     (unless (and (etaf-pip-active-p etaf-youtube--pip-id)
@@ -444,7 +458,7 @@ background audio running so the user can browse while listening."
     (when seed-thumb
       (etaf-youtube-images-request (plist-get app :images) seed-thumb))
     (etaf-youtube--reset-watch-state app id saved start-pos seed-thumb)
-    (etaf-youtube--start-player-timer app)
+    (etaf-youtube--configure-watch app)
     (when-let* ((q (etaf-youtube--read app :queue))
                 (qi (cl-position id q :key (lambda (x) (plist-get x :id)) :test #'equal)))
       (etaf-youtube--write app :queue-index qi))
@@ -693,7 +707,7 @@ background audio running so the user can browse while listening."
           (when (etaf-youtube--read model :audio-only)
             (etaf-youtube--toggle-audio-only model))
           (etaf-youtube--write model :route (list :view 'watch :args (list :id id)))
-          (etaf-youtube--start-player-timer model))
+          (etaf-youtube--configure-watch model))
       (etaf-youtube--note model "当前还没有正在观看的视频" 'info))))
 
 (defun etaf-youtube--escape (model)

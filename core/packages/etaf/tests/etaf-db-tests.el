@@ -162,20 +162,77 @@
       (should (eq (plist-get outcome :certainty) 'external-unknown))
       (should (= (plist-get loaded :total) 3)))))
 
-(ert-deftest etaf-db-close-after-commit-reports-unknown ()
-  "A close signal after commit is also external uncertainty."
+(ert-deftest etaf-db-rollback-fault-reports-unknown ()
+  "A rollback failure after a body error reports external uncertainty."
   (etaf-db-test--with-database (database)
     (let* ((source (etaf-db-source database))
            (mutate (plist-get source :mutate))
-           (original-close (symbol-function 'sqlite-close))
+           (original-rollback (symbol-function 'sqlite-rollback))
            (outcome
-            (cl-letf (((symbol-function 'sqlite-close)
+            (cl-letf (((symbol-function 'sqlite-rollback)
                        (lambda (connection)
-                         (funcall original-close connection)
-                         (error "post-commit close fault"))))
+                         (funcall original-rollback connection)
+                         (error "rollback fault"))))
               (funcall mutate 'insert
-                       '(:id 3 :name "Committed" :score 30)))))
-      (should (eq (plist-get outcome :certainty) 'external-unknown)))))
+                       '(:id 1 :name "Duplicate" :score 99)))))
+      (should (eq (plist-get outcome :certainty) 'external-unknown))
+      ;; Pool evicts the uncertain handle and cleanly reopens on next read.
+      (should-not (etaf-db-open-p database))
+      (let ((loaded (funcall (plist-get source :load) nil 1 20)))
+        (should (= (plist-get loaded :total) 2))
+        (should (etaf-db-open-p database))))))
+
+(ert-deftest etaf-db-v1-source-uses-pooled-wal-connection ()
+  "v1 `etaf-db-source' reuses a persistent pooled WAL handle without reopening."
+  (etaf-db-close-all)
+  (etaf-db-test--with-dir (dir)
+    (let* ((file (expand-file-name "v1-pooled.sqlite" dir))
+           (database (etaf-db-test--database file))
+           (source (etaf-db-source database))
+           (load (plist-get source :load))
+           (mutate (plist-get source :mutate))
+           (batch (plist-get source :mutate-batch))
+           (opens 0)
+           (closes 0)
+           (orig-open (symbol-function 'sqlite-open))
+           (orig-close (symbol-function 'sqlite-close)))
+      (etaf-db-initialize database)
+      (funcall mutate 'insert '(:id 1 :name "Ada" :score 10))
+      (funcall mutate 'insert '(:id 2 :name "Grace" :score 20))
+      (should (etaf-db-open-p database))
+      (should (= 1 (etaf-db-pool-size)))
+      ;; Verify WAL journal mode is active on the v1 pooled handle.
+      (let ((v2 (etaf-db-open file)))
+        (should (= 1 (etaf-db-pool-size)))
+        (should (equal "wal"
+                       (downcase (caar (etaf-db-query-raw v2 "PRAGMA journal_mode"))))))
+      ;; Repeated reads, mutations, and batches must reuse the pooled connection.
+      (cl-letf (((symbol-function 'sqlite-open)
+                 (lambda (&rest args)
+                   (cl-incf opens)
+                   (apply orig-open args)))
+                ((symbol-function 'sqlite-close)
+                 (lambda (&rest args)
+                   (cl-incf closes)
+                   (apply orig-close args))))
+        (should (= 2 (plist-get (funcall load nil 1 20) :total)))
+        (should (eq 'committed
+                    (plist-get (funcall mutate 'insert
+                                        '(:id 3 :name "Linus" :score 30))
+                               :certainty)))
+        (funcall batch '((upsert (:id 4 :name "Ken" :score 40))
+                         (update (:id 3 :name "Linus T." :score 35))))
+        (should (= 4 (plist-get (funcall load nil 1 20) :total))))
+      (should (= 0 opens))
+      (should (= 0 closes))
+      ;; Closing releases the handle cleanly; next read auto-reopens.
+      (should (etaf-db-close database))
+      (should-not (etaf-db-open-p database))
+      (should (= 0 (etaf-db-pool-size)))
+      (should (= 4 (plist-get (funcall load nil 1 20) :total)))
+      (should (etaf-db-open-p database))
+      (should (= 1 (etaf-db-close-all)))
+      (should (= 0 (etaf-db-pool-size))))))
 
 (ert-deftest etaf-db-source-upsert-inserts-and-updates ()
   "Upsert should make the store match a record whether or not it exists."
@@ -325,6 +382,7 @@
                                               nil 1 10)
                                      :items))))
             (should (equal "compiler" (plist-get row :tags)))))
+      (etaf-db-close file)
       (delete-directory directory t))))
 
 (ert-deftest etaf-db-initialize-rejects-non-nullable-addition ()
@@ -350,6 +408,7 @@
                     (etaf-db-column :extra "extra" :type 'text))
               :id)))
            :type 'etaf-db-schema-error))
+      (etaf-db-close file)
       (delete-directory directory t))))
 
 ;;;; ==========================================================================

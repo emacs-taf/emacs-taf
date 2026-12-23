@@ -19,7 +19,6 @@
 (require 'etaf-org-parse)
 (require 'etaf-org-state)
 (require 'etaf-org-model)
-(require 'etaf-org-env)
 
 (declare-function etaf-color-legible "etaf-ui" (color background &optional ratio))
 (declare-function etaf-color-contrast "etaf-ui" (first second))
@@ -99,12 +98,6 @@ When ENV has `:line-grid' non-nil, keeps `1.0' body metrics."
 (defun etaf-org--heading-gap (_env _level)
   "Return one body line above a heading."
   (list 'lh 1.0))
-
-(defun etaf-org--act (env key &rest args)
-  "Call ENV's action KEY with ARGS, when present."
-  (when-let* ((actions (plist-get env :actions))
-              (fn (plist-get actions key)))
-    (apply fn args)))
 
 (defun etaf-org--make-node-env (node block env &optional state-ref section)
   "Build an `etaf-org-env' struct for NODE/BLOCK inside legacy ENV."
@@ -636,19 +629,17 @@ When ENV has `:line-grid' non-nil, keeps `1.0' body metrics."
                            nil)))))
 
 (defun etaf-org--render-block (block env)
-  "Render BLOCK in ENV via `etaf-org--block-view-fn'."
-  (when (functionp etaf-org--block-view-fn)
-    (funcall etaf-org--block-view-fn block env)))
+  "Render BLOCK in ENV via ENV's `:render-block' callback."
+  (when-let* ((fn (plist-get env :render-block)))
+    (funcall fn block env)))
 
 (defun etaf-org--render-blocks (blocks env)
-  "Return rendered Views for BLOCKS in ENV via `etaf-org--block-view-fn'."
+  "Return rendered Views for BLOCKS in ENV via ENV's `:render-block' callback."
   (let (views)
     (dolist (block blocks)
       (when-let* ((view (etaf-org--render-block block env)))
         (push view views)))
     (nreverse views)))
-
-(setq etaf-org--act-fn #'etaf-org--act)
 
 (provide 'etaf-org-views-inline)
 ;;; etaf-org-views-inline.el ends here

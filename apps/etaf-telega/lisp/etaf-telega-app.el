@@ -221,15 +221,20 @@ When APPEND-EXTRA is non-nil, override entries not already present are added."
 
 (defun etaf-telega--list-menu-select (key)
   "Run the list menu item KEY."
-  (pcase key
-    ('saved (etaf-telega-open-saved-messages))
-    ('sort (call-interactively #'etaf-telega-sort))
-    ('folders (call-interactively #'etaf-telega-select-folder))
-    ('create (call-interactively #'telega-chat-create))
-    ('join (call-interactively #'telega-chat-join-by-link))
-    ('help (etaf-telega--show-help))
-    ('theme (run-at-time 0 nil #'etaf-telega-toggle-theme))
-    ('close (run-at-time 0 nil #'etaf-telega-close))))
+  (let ((session (etaf-telega--find-session)))
+    (pcase key
+      ('saved (etaf-telega-open-saved-messages))
+      ('sort (call-interactively #'etaf-telega-sort))
+      ('folders (call-interactively #'etaf-telega-select-folder))
+      ('create (call-interactively #'telega-chat-create))
+      ('join (call-interactively #'telega-chat-join-by-link))
+      ('help (etaf-telega--show-help))
+      ('theme (run-at-time 0 nil #'etaf-telega-toggle-theme))
+      ('close (run-at-time 0 nil
+                           (lambda ()
+                             (if session
+                                 (etaf-telega--close-session-buffer session)
+                               (etaf-telega-close))))))))
 
 (defun etaf-telega--chat-menu-select (key)
   "Run the chat menu item KEY."
@@ -328,9 +333,11 @@ When APPEND-EXTRA is non-nil, override entries not already present are added."
 
 (defun etaf-telega-info ()
   "Return visible client facts without network I/O."
-  (let* ((model etaf-telega--model)
+  (let* ((session (etaf-telega--find-session))
+         (model (and session (etaf-telega-session-model session)))
+         (buffer (and session (etaf-telega-session-buffer session)))
          (chat (and model (etaf-telega-model-chat model))))
-    (list :buffer (and (buffer-live-p etaf-telega--buffer) etaf-telega--buffer)
+    (list :buffer (and (buffer-live-p buffer) buffer)
           :screen (and model (etaf-telega-model-screen model))
           :status (and model (etaf-telega-model-status model))
           :chats (length (and model (etaf-telega-model-chats model)))
@@ -349,7 +356,7 @@ When APPEND-EXTRA is non-nil, override entries not already present are added."
           :chat-filter (and model (etaf-telega-model-chat-filter model))
           :compose (plist-get (and model (etaf-telega-model-compose model)) :kind)
           :draft (and model (etaf-telega-model-draft model))
-          :history-end etaf-telega--history-end
+          :history-end (and session (etaf-telega-session-history-end session))
           :viewer (plist-get (and model (etaf-telega-model-viewer model)) :id)
           :search (and model (etaf-telega-model-searching model)
                        (etaf-telega-model-search model))
@@ -357,7 +364,7 @@ When APPEND-EXTRA is non-nil, override entries not already present are added."
           :details (and model (etaf-telega-model-details model))
           :details-tab (and model (etaf-telega-model-details-tab model))
           :editing (and (etaf-text-input-active-p
-                         (etaf-telega--runtime etaf-telega--buffer))
+                         (etaf-telega--runtime buffer))
                         t))))
 
 (defun etaf-telega-toggle-theme ()
@@ -374,61 +381,83 @@ When APPEND-EXTRA is non-nil, override entries not already present are added."
                       (1+ (etaf-value etaf-telega--canvas-version)))))
   (message "etaf-telega 主题：%s" (etaf-telega--theme-name)))
 
+(defun etaf-telega--session-from (obj)
+  "Extract an `etaf-telega-session' struct from OBJ (struct, plist or model)."
+  (cond
+   ((etaf-telega-session-p obj) obj)
+   ((and (listp obj) (etaf-telega-session-p (plist-get obj :session)))
+    (plist-get obj :session))
+   ((and (listp obj) (plist-get obj :model))
+    (or (plist-get (plist-get obj :model) :session)
+        (let ((sess (etaf-telega-session--make
+                     :model (plist-get obj :model)
+                     :backend (or (plist-get obj :backend)
+                                  (plist-get (plist-get obj :model) :backend))
+                     :buffer (plist-get obj :buffer))))
+          (plist-put (plist-get obj :model) :session sess)
+          sess)))
+   (t nil)))
+
 ;;;###autoload
 (defun etaf-telega-create ()
   "Create a client session without mounting it."
   (let* ((model (etaf-telega-model))
-         (backend (funcall etaf-telega-backend-create-function)))
+         (backend (funcall etaf-telega-backend-create-function))
+         (session (etaf-telega-session--make :model model :backend backend)))
     (plist-put model :backend backend)
-    (list :model model :backend backend)))
+    (plist-put model :session session)
+    session))
 
 ;;;###autoload
 (defun etaf-telega-view (&optional session)
   "Return SESSION's View for mounting in a host of your own."
-  (let ((session (or session (etaf-telega-create))))
-    (etaf-view (etaf-telega-app :model (plist-get session :model)
+  (let* ((sess (or (etaf-telega--session-from session) (etaf-telega-create)))
+         (model (etaf-telega-session-model sess)))
+    (etaf-view (etaf-telega-app :model model
                                 :actions (etaf-telega--view-actions)))))
 
 (defun etaf-telega-session (&optional buffer)
   "Return the active session plist for BUFFER or the open Telegram client."
-  (let* ((buf (or buffer etaf-telega--buffer (current-buffer)))
-         (model (or (and (buffer-live-p buf) (etaf-app-state buf))
-                    etaf-telega--model)))
-    (when model
-      (list :model model
-            :backend (plist-get model :backend)
+  (when-let* ((session (etaf-telega--find-session buffer)))
+    (let ((buf (or (etaf-telega-session-buffer session) buffer)))
+      (list :model (etaf-telega-session-model session)
+            :backend (etaf-telega-session-backend session)
             :buffer (and (buffer-live-p buf) buf)))))
 
 (defun etaf-telega-close-session (session)
   "Release SESSION and stop its backend without killing unrelated buffers."
-  (let* ((model (plist-get session :model))
-         (backend (or (plist-get session :backend)
-                      (and model (plist-get model :backend)))))
-    (if (and model (eq model etaf-telega--model))
-        (etaf-telega--dispose)
-      (when backend
-        (etaf-telega-backend-stop backend)))))
+  (if-let* ((sess (etaf-telega--session-from session)))
+      (etaf-telega--dispose sess)
+    (when-let* ((backend (and (listp session)
+                              (or (plist-get session :backend)
+                                  (plist-get (plist-get session :model) :backend)))))
+      (etaf-telega-backend-stop backend))))
 
 (defun etaf-telega--adopt (model)
   "Adopt the buffer that mounted MODEL's View and start the client there."
   (when-let* ((runtime (etaf-current-runtime))
-              (buffer (and runtime (etaf-runtime-buffer runtime))))
-    (when (buffer-live-p buffer)
-      (setq etaf-telega--model model
-            etaf-telega--backend (plist-get model :backend)
-            etaf-telega--buffer buffer)
+              (buffer (and runtime (etaf-runtime-buffer runtime)))
+              ((buffer-live-p buffer)))
+    (let ((session (or (plist-get model :session)
+                       (let ((s (etaf-telega-session--make
+                                 :model model
+                                 :backend (plist-get model :backend))))
+                         (plist-put model :session s)
+                         s))))
+      (etaf-telega--register-session buffer session)
       (with-current-buffer buffer
         (add-hook 'post-command-hook #'etaf-telega--track-point nil t))
       (unless (plist-get model :started)
         (plist-put model :started t)
-        (etaf-telega--show-screen 'root)
-        (etaf-telega-backend-start etaf-telega--backend
-                                   (etaf-telega--callbacks model))))))
+        (etaf-telega--with-session session
+          (etaf-telega--show-screen 'root)
+          (etaf-telega-backend-start (etaf-telega-session-backend session)
+                                     (etaf-telega--callbacks session)))))))
 
 (defun etaf-telega--release (model)
   "Stop MODEL's backend and forget the buffer that showed it."
-  (when (eq model etaf-telega--model)
-    (etaf-telega--dispose)))
+  (when-let* ((session (and (listp model) (plist-get model :session))))
+    (etaf-telega--dispose session)))
 
 ;;;###autoload
 (defun etaf-telega-open ()
@@ -436,11 +465,10 @@ When APPEND-EXTRA is non-nil, override entries not already present are added."
   (interactive)
   (if-let* ((buffer (etaf-app-buffer etaf-telega-buffer-name)))
       (pop-to-buffer-same-window buffer)
-    (etaf-telega-close)
     (let* ((session (etaf-telega-create))
            (buffer (etaf-app-open etaf-telega-buffer-name
                                   (etaf-telega-view session)
-                                  :state (plist-get session :model)
+                                  :state (etaf-telega-session-model session)
                                   :mode-line t
                                   :meta (list :app 'etaf-telega
                                               :kind 'application
@@ -448,35 +476,55 @@ When APPEND-EXTRA is non-nil, override entries not already present are added."
                                   :background (lambda () (etaf-telega--canvas :bg))
                                   :foreground (lambda () (etaf-telega--canvas :ink))
                                   :cursor nil
-                                  :on-close #'etaf-telega--dispose)))
-      (setq etaf-telega--buffer buffer)
+                                  :on-close (lambda ()
+                                              (etaf-telega--dispose session)))))
+      (unless (etaf-telega-session-buffer session)
+        (etaf-telega--register-session buffer session))
       (pop-to-buffer-same-window buffer)
       buffer)))
 
-(defun etaf-telega--dispose ()
-  "Stop the backend and release the client session."
-  (let ((backend etaf-telega--backend)
-        (buffer etaf-telega--buffer))
-    (setq etaf-telega--model nil
-          etaf-telega--backend nil
-          etaf-telega--buffer nil)
-    (when backend (etaf-telega-backend-stop backend))
-    (when (buffer-live-p buffer)
-      (with-current-buffer buffer
-        (remove-hook 'post-command-hook #'etaf-telega--track-point t)
-        (when-let* ((runtime (etaf-telega--runtime buffer)))
-          (when (etaf-text-input-active-p runtime)
-            (etaf-text-input-end t)))))))
+(defun etaf-telega--dispose (&optional session)
+  "Stop SESSION's backend and release its host binding."
+  (when-let* ((sess (or (etaf-telega--session-from session)
+                        (and (null session) (etaf-telega--find-session)))))
+    (let ((backend (etaf-telega-session-backend sess))
+          (buffer (etaf-telega-session-buffer sess)))
+      (etaf-telega--unregister-session sess)
+      (when backend
+        (setf (etaf-telega-session-backend sess) nil)
+        (etaf-telega-backend-stop backend))
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer
+          (remove-hook 'post-command-hook #'etaf-telega--track-point t)
+          (when-let* ((runtime (etaf-telega--runtime buffer)))
+            (when (etaf-text-input-active-p runtime)
+              (etaf-text-input-end t))))))))
+
+(defun etaf-telega--close-session-buffer (session)
+  "Close SESSION's host buffer cleanly without affecting sibling sessions."
+  (when-let* ((sess (etaf-telega--session-from session)))
+    (let ((buf (etaf-telega-session-buffer sess)))
+      (cond
+       ((and (buffer-live-p buf) (etaf-app-state buf))
+        (etaf-app-close buf))
+       ((buffer-live-p buf)
+        (when-let* ((rt (etaf-telega--runtime buf)))
+          (etaf-unmount rt))
+        (etaf-telega--dispose sess)
+        (when (buffer-live-p buf) (kill-buffer buf)))
+       (t (etaf-telega--dispose sess))))))
 
 ;;;###autoload
 (defun etaf-telega-close ()
-  "Close the client buffer."
+  "Close the current or standalone client buffer without affecting sibling hosts."
   (interactive)
-  (if-let* ((buffer (etaf-app-buffer etaf-telega-buffer-name)))
-      (etaf-app-close buffer)
-    (let ((live etaf-telega--buffer))
-      (etaf-telega--dispose)
-      (when (buffer-live-p live) (kill-buffer live)))))
+  (cond
+   ((etaf-telega-session-p etaf-telega--local-session)
+    (etaf-telega--close-session-buffer etaf-telega--local-session))
+   ((etaf-app-buffer etaf-telega-buffer-name)
+    (etaf-app-close (etaf-app-buffer etaf-telega-buffer-name)))
+   ((when-let* ((sess (etaf-telega--find-session)))
+      (etaf-telega--close-session-buffer sess)))))
 
 (provide 'etaf-telega-app)
 ;;; etaf-telega-app.el ends here

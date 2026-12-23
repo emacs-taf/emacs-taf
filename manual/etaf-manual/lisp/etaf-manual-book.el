@@ -16,6 +16,7 @@
 (require 'cl-lib)
 (require 'json)
 (require 'subr-x)
+(require 'etaf-manual-generate)
 
 (define-error 'etaf-manual-error "ETAF manual error")
 
@@ -97,7 +98,7 @@ underscores are kept, spaces become hyphens and everything else is dropped."
 TEXT is the Markdown source itself, so generated appendices and written
 chapters share one parser."
   (let ((seen (make-hash-table :test #'equal))
-        (line-number 0) fence title nodes definitions examples figures links code
+        (line-number 0) fence title title-anchor nodes definitions examples figures links code
         index fence-kind fence-start fence-caption fence-lines section-anchor group body-lines)
     (dolist (line (split-string text "\n"))
       (cl-incf line-number)
@@ -161,7 +162,8 @@ chapters share one parser."
                 (if title
                     (signal 'etaf-manual-error
                             (list "Chapter has several titles" label line-number))
-                  (setq title heading))
+                  (setq title heading
+                        title-anchor anchor))
               (push (list :level level :title heading :anchor anchor :line line-number)
                     nodes))
             (setq section-anchor anchor)))
@@ -181,7 +183,7 @@ chapters share one parser."
       (signal 'etaf-manual-error (list "Unclosed code fence" label)))
     (unless title
       (signal 'etaf-manual-error (list "Chapter needs a level-1 title" label)))
-    (list :title title :nodes (nreverse nodes)
+    (list :title title :title-anchor title-anchor :nodes (nreverse nodes)
           :definitions (nreverse definitions) :examples (nreverse examples)
           :figures (nreverse figures)
           :links (nreverse links) :code (nreverse code) :index (nreverse index))))
@@ -274,11 +276,8 @@ or command share a single check."
                    etaf-manual--cache)
           book)))))
 
-(declare-function etaf-manual-generate "etaf-manual-generate" (name language title chapters))
-
 (defun etaf-manual--generate (name language title chapters)
   "Return the Markdown of generated NAME in LANGUAGE with TITLE."
-  (require 'etaf-manual-generate)
   (etaf-manual-generate name language title chapters))
 
 (defun etaf-manual--resolve-generated (chapter language sources)

@@ -30,18 +30,20 @@
 (defun etaf-telega-refresh ()
   "Refresh the conversation list and request additional chats from backend."
   (interactive)
-  (let ((model (etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session)))
     (etaf-telega-model-set-status model "正在刷新会话列表…")
-    (etaf-telega-backend-load-chats etaf-telega--backend 50)
+    (etaf-telega-backend-load-chats (etaf-telega-session-backend session) 50)
     (etaf-telega-model-set-status model "就绪")))
 
 (defun etaf-telega-load-more-chats (&optional limit)
   "Load LIMIT more conversations from the backend (M-> on the list)."
   (interactive "P")
-  (let ((model (etaf-telega--model))
-        (count (if (numberp limit) limit 50)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (count (if (numberp limit) limit 50)))
     (etaf-telega-model-set-status model "正在加载更多会话…")
-    (etaf-telega-backend-load-chats etaf-telega--backend count)
+    (etaf-telega-backend-load-chats (etaf-telega-session-backend session) count)
     (etaf-telega-model-set-status model "就绪")))
 
 (defun etaf-telega-sort (key &optional invert)
@@ -78,8 +80,10 @@ With prefix INVERT, reverse the sort order."
 (defun etaf-telega-open-saved-messages ()
   "Open Saved Messages (C-c g s)."
   (interactive)
-  (let* ((model (etaf-telega--model))
-         (id (or (etaf-telega-backend-saved-chat-id etaf-telega--backend)
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (id (or (etaf-telega-backend-saved-chat-id
+                  (etaf-telega-session-backend session))
                  (plist-get (cl-find-if (lambda (c) (plist-get c :is-saved))
                                         (etaf-telega-model-chats model))
                             :id))))
@@ -113,31 +117,32 @@ With prefix INVERT, reverse the sort order."
   "Toggle pinned state on CHAT-ID or the chat under point (P / ^)."
   (interactive)
   (etaf-telega-backend-chat-action
-   etaf-telega--backend (etaf-telega--target-chat-id chat-id) 'toggle-pin))
+   (etaf-telega--backend) (etaf-telega--target-chat-id chat-id) 'toggle-pin))
 
 (defun etaf-telega-chat-toggle-muted (&optional chat-id)
   "Toggle muted notification state on CHAT-ID or the chat under point (M)."
   (interactive)
   (etaf-telega-backend-chat-action
-   etaf-telega--backend (etaf-telega--target-chat-id chat-id) 'toggle-muted))
+   (etaf-telega--backend) (etaf-telega--target-chat-id chat-id) 'toggle-muted))
 
 (defun etaf-telega-chat-toggle-archive (&optional chat-id)
   "Toggle archived state on CHAT-ID or the chat under point (A)."
   (interactive)
   (etaf-telega-backend-chat-action
-   etaf-telega--backend (etaf-telega--target-chat-id chat-id) 'toggle-archive))
+   (etaf-telega--backend) (etaf-telega--target-chat-id chat-id) 'toggle-archive))
 
 (defun etaf-telega-chat-toggle-read (&optional chat-id)
   "Toggle read/unread mark on CHAT-ID or the chat under point (M-r)."
   (interactive)
   (etaf-telega-backend-chat-action
-   etaf-telega--backend (etaf-telega--target-chat-id chat-id) 'toggle-read))
+   (etaf-telega--backend) (etaf-telega--target-chat-id chat-id) 'toggle-read))
 
 (defun etaf-telega-chat-actions ()
   "Open Layer 3 inline action strip for the chat or message row under point."
   (interactive)
-  (let* ((model (etaf-telega--model))
-         (runtime (etaf-telega--runtime etaf-telega--buffer))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (runtime (etaf-telega--runtime (etaf-telega-session-buffer session)))
          (ref (if (eq (etaf-telega-model-screen model) 'chat)
                   (when-let* ((id (or (etaf-telega--row-at 'message)
                                       (etaf-telega-model-selected-id model))))
@@ -171,13 +176,14 @@ With prefix INVERT, reverse the sort order."
 (defun etaf-telega-copy-link (&optional message-id)
   "Copy shareable link of MESSAGE-ID or the message under point (l)."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (id (or message-id (plist-get (etaf-telega--message-at-point) :id))))
     (etaf-telega-backend-message-link
-     etaf-telega--backend (plist-get chat :id) id
+     (etaf-telega-session-backend session) (plist-get chat :id) id
      (lambda (link)
-       (when (eq model etaf-telega--model)
+       (when (etaf-telega--session-live-p session)
          (if (and (stringp link) (not (string-empty-p link)))
              (progn
                (kill-new link)
@@ -189,11 +195,13 @@ With prefix INVERT, reverse the sort order."
   "Forward marked messages or the message under point to TO-CHAT-ID (f).
 With prefix SEND-COPY, forward without sender attribution."
   (interactive (list (etaf-telega--read-chat-id "转发到会话：") current-prefix-arg))
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (ids (etaf-telega--target-message-ids model))
          (target (or to-chat-id (etaf-telega--read-chat-id "转发到会话："))))
-    (etaf-telega-backend-forward etaf-telega--backend (plist-get chat :id)
+    (etaf-telega-backend-forward (etaf-telega-session-backend session)
+                                 (plist-get chat :id)
                                  ids target send-copy)
     (etaf-telega-model-set-marks model nil)
     (etaf-telega-model-set-status model (format "已转发 %d 条消息" (length ids)))))
@@ -202,14 +210,16 @@ With prefix SEND-COPY, forward without sender attribution."
   "Delete marked messages or the message under point (d / DEL).
 REVOKE non-nil removes for everyone.  NO-CONFIRM skips confirmation."
   (interactive (list current-prefix-arg nil))
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (ids (etaf-telega--target-message-ids model))
          (prompt (format "删除 %d 条消息%s？" (length ids)
                          (if revoke "（双方同时删除）" ""))))
     (when (or no-confirm (not (called-interactively-p 'interactive))
               (yes-or-no-p prompt))
-      (etaf-telega-backend-delete etaf-telega--backend (plist-get chat :id)
+      (etaf-telega-backend-delete (etaf-telega-session-backend session)
+                                  (plist-get chat :id)
                                   ids (if (null revoke) t revoke))
       (etaf-telega-model-set-marks model nil)
       (etaf-telega-model-set-status model (format "已删除 %d 条消息" (length ids))))))
@@ -217,7 +227,8 @@ REVOKE non-nil removes for everyone.  NO-CONFIRM skips confirmation."
 (defun etaf-telega-pin-message (&optional message-id silent)
   "Toggle pin state on MESSAGE-ID or the message under point (^)."
   (interactive (list nil current-prefix-arg))
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (msg (if message-id
                   (or (etaf-telega--message-by-id-anywhere model message-id)
@@ -225,14 +236,16 @@ REVOKE non-nil removes for everyone.  NO-CONFIRM skips confirmation."
                 (etaf-telega--message-at-point)))
          (id (plist-get msg :id))
          (unpin-p (and (plist-get msg :pinned) t)))
-    (etaf-telega-backend-pin etaf-telega--backend (plist-get chat :id) id unpin-p silent)
+    (etaf-telega-backend-pin (etaf-telega-session-backend session)
+                             (plist-get chat :id) id unpin-p silent)
     (etaf-telega-model-set-status model (if unpin-p "已取消置顶" "已置顶消息"))
     (etaf-telega--refresh-pinned model (plist-get chat :id))))
 
 (defun etaf-telega-save-media (&optional message-id dest)
   "Save media file of MESSAGE-ID or message under point to DEST (s)."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (msg (if message-id
                   (or (etaf-telega--message-by-id-anywhere model message-id)
                       (user-error "没有这条消息：%s" message-id))
@@ -241,9 +254,10 @@ REVOKE non-nil removes for everyone.  NO-CONFIRM skips confirmation."
          (file-info (plist-get msg :file)))
     (etaf-telega-model-set-status model "正在准备媒体文件…")
     (etaf-telega-backend-media
-     etaf-telega--backend id
+     (etaf-telega-session-backend session) id
      (lambda (_progress source)
-       (when (and (eq model etaf-telega--model) (stringp source) (file-exists-p source))
+       (when (and (etaf-telega--session-live-p session)
+                  (stringp source) (file-exists-p source))
          (let* ((default-name (or (plist-get file-info :name)
                                   (file-name-nondirectory source)))
                 (target (or dest
@@ -261,7 +275,9 @@ REVOKE non-nil removes for everyone.  NO-CONFIRM skips confirmation."
   "Toggle inline translation for MESSAGE-ID or the message under point (M-t).
 LANGUAGE defaults to `etaf-telega-translate-language'."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (buffer (etaf-telega-session-buffer session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (msg (if message-id
                   (or (etaf-telega--message-by-id-anywhere model message-id)
@@ -273,18 +289,19 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
     (if (and existing (null language))
         (progn
           (etaf-telega-model-toggle-translation model id)
-          (etaf-telega--focus-ref etaf-telega--buffer (etaf-telega--ref 'message id)))
+          (etaf-telega--focus-ref buffer (etaf-telega--ref 'message id)))
       (etaf-telega-model-set-status model "正在翻译消息…")
       (etaf-telega-backend-translate
-       etaf-telega--backend (plist-get chat :id) id lang
+       (etaf-telega-session-backend session) (plist-get chat :id) id lang
        (lambda (translated)
-         (when (eq model etaf-telega--model)
+         (when (etaf-telega--session-live-p session)
            (etaf-batch
              (etaf-telega-model-set-status model "就绪")
              (if (and (stringp translated) (not (string-empty-p translated)))
                  (etaf-telega-model-set-translation model id translated t)
                (etaf-telega-model-set-status model "无法翻译该消息")))
-           (etaf-telega--focus-ref etaf-telega--buffer (etaf-telega--ref 'message id))))))))
+           (etaf-telega--focus-ref (etaf-telega-session-buffer session)
+                                   (etaf-telega--ref 'message id))))))))
 
 ;;;; Marks, spoilers, jump history & pinned cycling
 
@@ -333,7 +350,8 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
 (defun etaf-telega-jump-pinned ()
   "Jump to the open conversation's pinned message (C-c g p)."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (etaf-telega-model-chat model)))
     (unless chat (user-error "先打开一个对话"))
     (let ((cur (or (etaf-telega--row-at 'message)
@@ -341,32 +359,33 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
           (chat-id (plist-get chat :id)))
       (etaf-telega-model-set-status model "正在查找置顶消息…")
       (etaf-telega-backend-pinned-messages
-       etaf-telega--backend chat-id
+       (etaf-telega-session-backend session) chat-id
        (lambda (msgs)
-         (when (eq model etaf-telega--model)
-           (condition-case error
-               (let* ((prev (etaf-telega-model-pinned-messages model))
-                      (prev-ids (mapcar (lambda (m) (plist-get m :id)) prev))
-                      (new-ids (mapcar (lambda (m) (plist-get m :id)) msgs)))
-                 (cond
-                  ((null msgs)
-                   (etaf-batch
-                     (etaf-telega-model-set-pinned-messages model nil)
-                     (etaf-telega-model-set-status model "就绪"))
-                   (message "这个对话没有置顶消息"))
-                  ((equal prev-ids new-ids)
-                   (etaf-telega-model-set-status model "就绪")
-                   (etaf-telega-cycle-pinned))
-                  (t
-                   (etaf-batch
-                     (etaf-telega-model-set-pinned-messages model msgs)
-                     (etaf-telega-model-set-pinned-index
-                      model (if (> (length msgs) 1) 1 0))
-                     (etaf-telega-model-set-status model "就绪"))
-                   (when cur (etaf-telega-model-push-jump model cur))
-                   (etaf-telega-show-message (plist-get (car msgs) :id)))))
-             ((error quit)
-              (etaf-telega--report-callback-failure error)))))))))
+         (when (etaf-telega--session-live-p session)
+           (etaf-telega--with-session session
+             (condition-case error
+                 (let* ((prev (etaf-telega-model-pinned-messages model))
+                        (prev-ids (mapcar (lambda (m) (plist-get m :id)) prev))
+                        (new-ids (mapcar (lambda (m) (plist-get m :id)) msgs)))
+                   (cond
+                    ((null msgs)
+                     (etaf-batch
+                       (etaf-telega-model-set-pinned-messages model nil)
+                       (etaf-telega-model-set-status model "就绪"))
+                     (message "这个对话没有置顶消息"))
+                    ((equal prev-ids new-ids)
+                     (etaf-telega-model-set-status model "就绪")
+                     (etaf-telega-cycle-pinned))
+                    (t
+                     (etaf-batch
+                       (etaf-telega-model-set-pinned-messages model msgs)
+                       (etaf-telega-model-set-pinned-index
+                        model (if (> (length msgs) 1) 1 0))
+                       (etaf-telega-model-set-status model "就绪"))
+                     (when cur (etaf-telega-model-push-jump model cur))
+                     (etaf-telega-show-message (plist-get (car msgs) :id)))))
+               ((error quit)
+                (etaf-telega--report-callback-failure error session))))))))))
 
 ;;;; Polls, markup, threads, topics, scheduled, links & details
 
@@ -381,15 +400,18 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
           (choice (completing-read "投票选项：" labels nil t)))
      (list (plist-get msg :id)
            (list (cl-position choice labels :test #'equal)))))
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话"))))
-    (etaf-telega-backend-vote-poll etaf-telega--backend (plist-get chat :id)
+    (etaf-telega-backend-vote-poll (etaf-telega-session-backend session)
+                                   (plist-get chat :id)
                                    message-id option-ids)))
 
 (defun etaf-telega-stop-poll (&optional message-id)
   "Close the open poll on MESSAGE-ID or the message under point."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (msg (if message-id
                   (or (etaf-telega--message-by-id-anywhere model message-id)
@@ -397,32 +419,36 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
                 (etaf-telega--message-at-point))))
     (unless (plist-get msg :poll)
       (user-error "这条消息不是投票"))
-    (etaf-telega-backend-stop-poll etaf-telega--backend (plist-get chat :id)
+    (etaf-telega-backend-stop-poll (etaf-telega-session-backend session)
+                                   (plist-get chat :id)
                                    (plist-get msg :id))))
 
 (defun etaf-telega-open-link (url)
   "Open URL; Telegram `t.me/' and `tg://' links navigate inside `etaf-telega'."
   (interactive (list (read-string "打开链接：")))
-  (let ((model (etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session)))
     (if (and (stringp url)
              (string-match-p "\\`\\(https?://\\)?\\(t\\.me/\\|telegram\\.me/\\|tg://\\)" url))
         (etaf-telega-backend-open-link
-         etaf-telega--backend url
+         (etaf-telega-session-backend session) url
          (lambda (res)
-           (when (eq model etaf-telega--model)
-             (let ((cid (plist-get res :chat-id))
-                   (mid (plist-get res :message-id))
-                   (status (plist-get res :status)))
-               (when cid
-                 (etaf-telega-open-chat cid)
-                 (when mid (etaf-telega-show-message mid)))
-               (when status
-                 (etaf-telega-model-set-status model status))))))
+           (when (etaf-telega--session-live-p session)
+             (etaf-telega--with-session session
+               (let ((cid (plist-get res :chat-id))
+                     (mid (plist-get res :message-id))
+                     (status (plist-get res :status)))
+                 (when cid
+                   (etaf-telega-open-chat cid)
+                   (when mid (etaf-telega-show-message mid)))
+                 (when status
+                   (etaf-telega-model-set-status model status)))))))
       (browse-url url))))
 
 (defun etaf-telega-press-markup (message-id button)
   "Activate inline or reply keyboard BUTTON on MESSAGE-ID."
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (kind (plist-get button :kind))
          (data (plist-get button :data)))
@@ -431,9 +457,9 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
       ('callback
        (etaf-telega-model-set-status model "正在响应按钮…")
        (etaf-telega-backend-callback-query
-        etaf-telega--backend (plist-get chat :id) message-id data
+        (etaf-telega-session-backend session) (plist-get chat :id) message-id data
         (lambda (answer)
-          (when (eq model etaf-telega--model)
+          (when (etaf-telega--session-live-p session)
             (let ((text (if (and (stringp answer) (not (string-empty-p answer)))
                             answer "已完成")))
               (etaf-telega-model-set-status model text)
@@ -445,7 +471,8 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
 (defun etaf-telega-open-thread (&optional message-id)
   "Open the comment thread of MESSAGE-ID or the message under point (C)."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (msg (if message-id
                   (or (etaf-telega--message-by-id-anywhere model message-id)
@@ -454,9 +481,9 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
          (id (plist-get msg :id)))
     (etaf-telega-model-set-status model "正在加载评论串…")
     (etaf-telega-backend-thread
-     etaf-telega--backend (plist-get chat :id) id
+     (etaf-telega-session-backend session) (plist-get chat :id) id
      (lambda (replies)
-       (when (eq model etaf-telega--model)
+       (when (etaf-telega--session-live-p session)
          (etaf-batch
            (etaf-telega-model-set-scheduled model nil)
            (etaf-telega-model-set-thread
@@ -480,7 +507,8 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
                                    topics)))
             (choice (completing-read "选择话题：" (mapcar #'car entries) nil t)))
        (list (cdr (assoc choice entries))))))
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (topic (and topic-id
                      (cl-find topic-id (etaf-telega-model-topics model)
@@ -493,10 +521,10 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
         (progn
           (etaf-telega-model-set-status model (format "正在加载话题 %s…" (plist-get topic :title)))
           (etaf-telega-backend-topic-history
-           etaf-telega--backend (plist-get chat :id) topic-id
+           (etaf-telega-session-backend session) (plist-get chat :id) topic-id
            :limit 30
            :callback (lambda (msgs)
-                       (when (eq model etaf-telega--model)
+                       (when (etaf-telega--session-live-p session)
                          (etaf-batch
                            (etaf-telega-model-reset-messages model (reverse msgs))
                            (etaf-telega-model-set-status model "就绪"))))))
@@ -505,15 +533,16 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
 (defun etaf-telega-toggle-scheduled ()
   "Toggle scheduled messages view for the open conversation (C-c S)."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话"))))
     (if (etaf-telega-model-scheduled model)
         (etaf-telega-model-set-scheduled model nil)
       (etaf-telega-model-set-status model "正在加载定时消息…")
       (etaf-telega-backend-scheduled
-       etaf-telega--backend (plist-get chat :id)
+       (etaf-telega-session-backend session) (plist-get chat :id)
        (lambda (msgs)
-         (when (eq model etaf-telega--model)
+         (when (etaf-telega--session-live-p session)
            (etaf-batch
              (etaf-telega-model-set-thread model nil)
              (etaf-telega-model-set-scheduled
@@ -528,7 +557,8 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
           (choice (completing-read "按类型筛选消息：" labels nil t))
           (idx (cl-position choice labels :test #'equal)))
      (list (car (nth idx etaf-telega--chat-filter-choices)))))
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (or (etaf-telega-model-chat model) (user-error "先打开一个对话")))
          (query (or (etaf-telega-model-chat-search model) "")))
     (ignore chat)
@@ -540,24 +570,26 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
         (when (string-empty-p (string-trim query))
           (etaf-telega-model-set-chat-search-results model nil))
       (etaf-telega-backend-search-messages-filtered
-       etaf-telega--backend query filter
+       (etaf-telega-session-backend session) query filter
        (lambda (msgs)
-         (when (and (eq model etaf-telega--model)
+         (when (and (etaf-telega--session-live-p session)
                     (eq (etaf-telega-model-chat-filter model) filter))
            (etaf-telega-model-set-chat-search-results model msgs)))))))
 
 (defun etaf-telega-open-details ()
   "Ensure the chat details pane is open and focus it (`r' when closed)."
   (interactive)
-  (let ((model (etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session)))
     (unless (etaf-telega-model-chat model)
       (user-error "先打开一个对话"))
     (unless (etaf-telega-model-details model)
       (etaf-telega-model-set-details model t))
     (etaf-next-tick
      (lambda ()
-       (when (buffer-live-p etaf-telega--buffer)
-         (etaf-telega--focus-ref etaf-telega--buffer 'telega-details-pane))))))
+       (when (etaf-telega--session-live-p session)
+         (etaf-telega--focus-ref (etaf-telega-session-buffer session)
+                                 'telega-details-pane))))))
 
 (defun etaf-telega-select-details-tab (tab)
   "Select details pane TAB (`overview', `media', `files', `links', `members')."
@@ -567,7 +599,9 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
           (choice (completing-read "对话信息标签：" labels nil t))
           (idx (cl-position choice labels :test #'equal)))
      (list (car (nth idx etaf-telega--details-tabs)))))
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (backend (etaf-telega-session-backend session))
          (chat (etaf-telega-model-chat model))
          (chat-id (and chat (plist-get chat :id))))
     (etaf-telega-model-set-details-tab model tab)
@@ -578,17 +612,17 @@ LANGUAGE defaults to `etaf-telega-translate-language'."
                   (not (plist-get chat :can-post)))
              (etaf-telega-model-set-details-members model nil)
            (etaf-telega-backend-search-members
-            etaf-telega--backend chat-id ""
+            backend chat-id ""
             (lambda (members)
-              (when (and (eq model etaf-telega--model)
+              (when (and (etaf-telega--session-live-p session)
                          (equal (plist-get (etaf-telega-model-chat model) :id) chat-id))
                 (etaf-telega-model-set-details-members model members))))))
         ((or 'media 'files 'links)
          (let ((filter (pcase tab ('media 'photo) ('files 'file) ('links 'link))))
            (etaf-telega-backend-search-messages-filtered
-            etaf-telega--backend "" filter
+            backend "" filter
             (lambda (msgs)
-              (when (and (eq model etaf-telega--model)
+              (when (and (etaf-telega--session-live-p session)
                          (equal (plist-get (etaf-telega-model-chat model) :id) chat-id))
                 (etaf-telega-model-set-details-items model msgs))))))))))
 

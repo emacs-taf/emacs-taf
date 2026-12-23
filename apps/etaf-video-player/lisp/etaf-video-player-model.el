@@ -125,9 +125,9 @@ with the left Media drawer expanded."
   stop-after-ref rotate-ref mirror-ref deint-ref
   brightness-ref contrast-ref saturation-ref
   subtitle-vec shuffle-order history-at mpv-meta-at saved-drawers show-remaining
-  ab-seek-at flash pip-size pip-corner pip-clock-text pip-subtitle-text
+  ab-seek-at flash pip-return-pos
   hud-text clock-text duration-text volume-text subtitle-text context-text
-  hud-timer sample sample-fps ended-seen explicit-grid scrubbing last-error)
+  sample sample-fps explicit-grid scrubbing last-error)
 
 (defun etaf-video-player--buffer-player ()
   "Return the player of the current buffer's application, or nil."
@@ -747,7 +747,8 @@ Optional BACKEND names the active backend (`gpu', `kitty' or `image')."
 
 (cl-defun etaf-video-player--player-create
     (queue &key initial-spec welcome speed audio volume columns rows index loop shuffle mode
-           left-open right-open)
+           left-open right-open pip-view-fn pip-title-fn pip-theme-fn
+           on-pip-close on-pip-return)
   "Create a player for QUEUE, or the Welcome screen when WELCOME is non-nil."
   (let* ((idx (or index 0))
          (spec (unless welcome (or initial-spec (nth idx queue))))
@@ -762,6 +763,7 @@ Optional BACKEND names the active backend (`gpu', `kitty' or `image')."
                         'ffmpeg))
          (handle (make-symbol "etaf-video-player"))
          (pip-handle (make-symbol "etaf-video-player-pip"))
+         (player-box (list nil))
          (watch (etaf-media-watch-create
                  :handle handle
                  :pip-handle pip-handle
@@ -770,13 +772,32 @@ Optional BACKEND names the active backend (`gpu', `kitty' or `image')."
                  :speed (or speed 1)
                  :volume (or volume 100)
                  :audio (and audio t)
-                 :interval nil
+                 :interval etaf-video-player--hud-interval
+                 :save-interval etaf-video-player--history-interval
                  :time-ref etaf-video-player--time-ref
                  :duration-ref etaf-video-player--duration-ref
                  :cinema-time-ref etaf-video-player--cinema-time-ref
                  :pip-time-ref etaf-video-player--pip-time-ref
                  :subtitle-ref etaf-video-player--subtitle-ref
-                 :pip-subtitle-ref etaf-video-player--pip-subtitle-ref))
+                 :pip-subtitle-ref etaf-video-player--pip-subtitle-ref
+                 :status-ref nil
+                 :subtitle-fn
+                 (lambda (pos)
+                   (if-let* ((p (car player-box))
+                             ((not (etaf-video-player--player-welcome p))))
+                       (let ((line (etaf-video-player--subtitle-display-text p pos)))
+                         (setf (etaf-video-player--player-subtitle-text p) line)
+                         line)
+                     ""))
+                 :pip-view-fn (when pip-view-fn
+                                (lambda (w) (funcall pip-view-fn (car player-box) w)))
+                 :pip-title-fn (when pip-title-fn
+                                 (lambda () (funcall pip-title-fn (car player-box))))
+                 :pip-theme-fn pip-theme-fn
+                 :on-pip-close (when on-pip-close
+                                 (lambda (_w) (funcall on-pip-close (car player-box))))
+                 :on-pip-return (when on-pip-return
+                                  (lambda (_w) (funcall on-pip-return (car player-box))))))
          (player
           (etaf-video-player--player--make
            :handle handle :pip-handle pip-handle :watch watch :welcome (and welcome t)
@@ -789,8 +810,6 @@ Optional BACKEND names the active backend (`gpu', `kitty' or `image')."
            :aspect-ref (etaf-ref 'auto :test #'equal)
            :pip-active-ref (etaf-media-watch-ref watch :pip-active)
            :fullscreen-ref (etaf-media-watch-ref watch :fullscreen)
-           :pip-size 'medium :pip-corner 'bottom-right
-           :pip-clock-text "00:00" :pip-subtitle-text ""
            :speed-ref (etaf-media-watch-ref watch :speed)
            :audio-ref (etaf-media-watch-ref watch :audio)
            :volume-ref (etaf-media-watch-ref watch :volume)
@@ -819,6 +838,7 @@ Optional BACKEND names the active backend (`gpu', `kitty' or `image')."
            :duration-text (etaf-video-player--clock (and spec (plist-get spec :duration)))
            :volume-text (format "%d%%" (round (or volume 100)))
            :context-text (if spec (etaf-video-player--source-label spec) "就绪"))))
+    (setcar player-box player)
     (when (and shuffle queue)
       (etaf-video-player--rebuild-shuffle player t))
     player))

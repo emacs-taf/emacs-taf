@@ -23,7 +23,68 @@
 (require 'etaf-ui)
 (require 'etaf-reader-theme)
 (require 'etaf-reader-model)
+(require 'etaf-reader-navigation)
 (require 'etaf-reader-views)
+
+(defconst etaf-reader--wheel-keys
+  '(("<wheel-down>" etaf-reader-wheel-down-command "向下阅读")
+    ("<wheel-up>" etaf-reader-wheel-up-command "向上阅读")
+    ("<mouse-5>" etaf-reader-wheel-down-command "向下阅读")
+    ("<mouse-4>" etaf-reader-wheel-up-command "向上阅读"))
+  "Wheel bindings attached to the main reading and shelf columns.
+Keeping wheel keys off the root lets scrollable sidebars and the detail
+panel retain Ebox's native smooth scrolling.")
+
+(defun etaf-reader--view-actions ()
+  "Return the action callback plist injected into reader sessions."
+  (list :direction #'etaf-reader--direction
+        :export-book #'etaf-reader--export-book-interactive
+        :wheel-keys etaf-reader--wheel-keys))
+
+(defun etaf-reader--display-window (session)
+  "Replace the visible line texts and status through retained Hosts.
+Return non-nil when the retained update committed; nil when the caller must
+publish ordinarily instead."
+  (let* ((buffer (plist-get session :buffer))
+         (runtime (and (buffer-live-p buffer) (etaf-runtime-for-buffer buffer)))
+         (lines (etaf-reader--read session :lines))
+         (metrics (etaf-reader--read session :metrics))
+         (top (etaf-reader--read session :line))
+         (rows (max 1 (or (plist-get metrics :rows) 20)))
+         (spread (max 1 (or (plist-get metrics :spread) 1)))
+         (window (nthcdr top lines))
+         (theme (etaf-reader--read session :theme)))
+    (when (and runtime (etaf-runtime-mounted-p runtime)
+               (eq (etaf-reader--read session :view) 'reader)
+               (null (etaf-reader--read session :pane))
+               (null (etaf-reader--read session :toolbar))
+               (not (cl-some (lambda (line) (eq (plist-get line :kind) 'img))
+                             (seq-take window (* rows spread))))
+               (cl-loop for column below spread
+                        always (etaf-runtime-host-props-for
+                                runtime (intern (format "reader-column-%d" column)))))
+      (let* ((percent (etaf-reader-percent session))
+             (percent-str (etaf-reader-percent-text session))
+             (updates (list (cons 'reader-page
+                                  (concat (etaf-reader--page-label session) " · "
+                                          percent-str)))))
+        (when (etaf-runtime-host-props-for runtime 'reader-sidebar-pct)
+          (push (cons 'reader-sidebar-pct percent-str) updates))
+        (when (etaf-runtime-host-props-for runtime 'reader-sidebar-bar)
+          (push (cons 'reader-sidebar-bar
+                      (etaf-reader--sidebar-bar-text theme percent 22))
+                updates))
+        (dotimes (column spread)
+          (push (cons (intern (format "reader-column-%d" column))
+                      (mapconcat
+                       #'identity
+                       (cl-loop repeat rows
+                                collect (etaf-reader--line-content
+                                         session (pop window) theme))
+                       "\n"))
+                updates))
+        (etaf-runtime-update-host-contents runtime updates)
+        t))))
 
 (defconst etaf-reader--buffer-name "*ETAF Reader*"
   "Buffer that shows the reader.")
@@ -127,6 +188,8 @@ Wraps cleanly across line ends and skips blank paragraph-gap lines."
                       :name 'etaf-reader-theme-tokens)))
   :setup
   (progn
+    (plist-put reader :actions (etaf-reader--view-actions))
+    (plist-put reader :display-window-fn #'etaf-reader--display-window)
     (etaf-theme-provide tokens)
     ;; One appearance state: a panel's title-bar switch writes the session's
     ;; mode cell, and both the paper and the panel chrome follow it.

@@ -1,6 +1,6 @@
 # GPU 画布与图表
 
-纯 Elisp 硬件加速画布与矢量图表将 ETAF 布局桥接到独立的 `egfx` 图形引擎（`(require 'egfx)`）。不同于静态文本或光栅图像单元格，`egfx` 画布直接在图形 Emacs frame 上挂载硬件加速合成层，在滚动与分屏时自动追踪布局几何，为悬浮的 `etaf-posframe` 面板实时挖空遮挡洞，并在缺少硬件加速时平滑降级到终端图形或文本回退。`etaf-canvas` 与 `etaf-ui-chart` 均位于 `etaf-ui` 中并在运行时软探测 `egfx`，因此即使未安装可选原生模块，应用依然可以正常运行。[原生视频](native-video.md) 介绍挂载在 `egfx` 之上的 `etaf-media` 硬件 `gpu` 视频后端，[浮动面板](posframe-panels.md) 介绍与实时 GPU 画布联动挖空遮挡洞的子 frame 面板。
+纯 Elisp 硬件加速画布与矢量图表将 ETAF 布局桥接到独立的 `egfx` 图形引擎（`(require 'egfx)`）。不同于静态文本或光栅图像单元格，`egfx` 画布直接在图形 Emacs frame 上挂载硬件加速合成层，在滚动与分屏时自动追踪布局几何，为悬浮子框面板（`etaf-posframe-*`）实时挖空遮挡洞，并在缺少硬件加速时平滑降级到终端图形或文本回退。`etaf-canvas` 位于 `etaf`，`etaf-ui-chart` 位于 `etaf-ui`，两者都在运行时软探测 `egfx`，因此即使未安装可选原生模块，应用依然可以正常运行。[原生视频](native-video.md) 介绍挂载在 `egfx` 之上的 `etaf-media` 硬件 `gpu` 视频后端，[浮动面板](posframe-panels.md) 介绍与实时 GPU 画布联动挖空遮挡洞的子 frame 面板。
 
 ## GPU 画布组件
 
@@ -8,7 +8,7 @@
 
 `etaf-canvas` 在 ETAF 布局中预留固定的 `COLUMNS` × `ROWS` 字符格区域，并挂载锚定到该区域的纯 Elisp `egfx-canvas`。上层应用只需写纯 Emacs Lisp：通过 `:draw` 声明式绘制矢量、圆角图片与原生平台字体文字，通过 `:on-frame` 驱动 60 FPS 动画（传入 nil 时自动归零 CPU），或在 `:on-ready` 中用 `egfx-add`、`egfx-connect`、`egfx-animate` 构建保留式交互场景。传给 `:draw`、`:on-frame` 或 `:background` 的响应式数据源会原地推送增量更新，不会重建周围的 ETAF View。
 
-当 `etaf-posframe` 浮动面板与已挂载的 GPU 画布相交时，`etaf-posframe` 会触发 `egfx-refresh`，由原生层在子 frame 位置精准挖空硬件遮挡洞，同时保持周围 GPU 区域持续渲染。Buffer 内模态遮罩与局部滚动会自动截帧铺底或裁剪，组件卸载时则会干净关闭底层画布并停掉动画定时器。
+当浮动子框面板（`etaf-posframe-*`）与已挂载的 GPU 画布相交时，面板会触发 `egfx-refresh`，由原生层在子 frame 位置精准挖空硬件遮挡洞，同时保持周围 GPU 区域持续渲染。Buffer 内模态遮罩与局部滚动会自动截帧铺底或裁剪，组件卸载时则会干净关闭底层画布并停掉动画定时器。
 
 #### Component: etaf-canvas (&key columns rows background corner-radius opacity transparent z-index pan zoom key-mode draw on-frame fps on-ready on-click on-hover on-drag on-wheel on-key fallback-text backend id ref class)
 
@@ -42,13 +42,13 @@
 
 ## GPU 加速矢量图表
 
-<!-- index: etaf-chart; 矢量图表; K 线图; 面积图; 悬停十字线; sparkline 回退 -->
+<!-- index: etaf-ui-chart; 矢量图表; K 线图; 面积图; 悬停十字线; sparkline 回退 -->
 
 `etaf-ui-chart` 直接构建在 `etaf-canvas` 之上，使用 `egfx` 硬件加速 2D 矢量引擎（`:box`、`:line`、`:polyline`、`:polygon`、`:circle`、线性/径向渐变与原生平台中英文字体）绘制自适应主题的数据图表。除非通过 `:palette` 显式覆盖，配色均从当前 ETAF 主题 token 派生，切换深浅主题时图表自动同步。
 
 组件内置四种图表类型：`line`（折线图）、`area`（带渐变填充多边形与清晰描边的面积图）、`bar`（分组圆角柱状图）与 `candlestick`（按涨跌着色的 OHLC K 线与上下影线）。开启 `:interactive` 时，鼠标悬停会实时显示 GPU 十字准星、高亮最近数据点并绘制数值提示浮层，整个过程不重绘 Emacs buffer。当 `egfx` 未加载或运行于纯文本终端时，`etaf-ui-chart` 自动降级为简洁的多序列 Unicode sparkline 摘要。
 
-#### Component: etaf-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
+#### Component: etaf-ui-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
 
 渲染自适应主题的 GPU 加速矢量图表（`line`、`area`、`bar` 或 `candlestick`），支持悬停十字准星、点击选择回调与 sparkline 文本回退。
 
@@ -77,7 +77,7 @@
 
 <!-- index: etaf-gpu-available-p; etaf-gpu-info; etaf-gpu-host-pixel-bounds; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
 
-任何 ETAF 应用只需加载 `etaf-gpu`（加载时通过 `etaf-register-renderer` 注册 `gpu` 与 `gpu-mock` 渲染驱动）并向 `etaf-app-open` 或 `etaf-mount` 传入 `:renderer 'gpu`（或 `:renderer 'auto`），即可将整棵视图树直接渲染到 `egfx` 硬件合成表面。Ebox 负责 CSS 级联、flex/grid 布局、滚动、焦点与输入会话，跳过文本缓冲区写入（`buffer-size` 保持为 0），按当前 Emacs 中英文字体栈经平台原生文字引擎（macOS CoreText、Linux 运行期 `dlopen` Pango/Cairo、Windows DirectWrite/Direct2D）测量宽度，在模态弹窗与浮层切换时复用同一块活跃 GPU 表面并仅同步场景增量 delta 至 `egfx`。
+任何 ETAF 应用只需向 `etaf-app-open` 或 `etaf-mount` 传入 `:renderer 'gpu`（或 `:renderer 'auto`），即可借助 `etaf` 通过 `etaf-register-renderer` 注册的 `gpu` 与 `gpu-mock` 渲染驱动，将整棵视图树直接渲染到 `egfx` 硬件合成表面。Ebox 负责 CSS 级联、flex/grid 布局、滚动、焦点与输入会话，跳过文本缓冲区写入（`buffer-size` 保持为 0），按当前 Emacs 中英文字体栈经平台原生文字引擎（macOS CoreText、Linux 运行期 `dlopen` Pango/Cairo、Windows DirectWrite/Direct2D）测量宽度，在模态弹窗与浮层切换时复用同一块活跃 GPU 表面并仅同步场景增量 delta 至 `egfx`。
 
 #### Function: etaf-gpu-available-p (&optional buffer-or-name)
 
@@ -134,6 +134,14 @@
 #### Property: :on-wheel
 
 `etaf-canvas` 的滚轮回调，接收含 `:x`、`:y`、`:dx` 与 `:dy` 的事件 plist。
+
+#### Property: :on-key
+
+`etaf-canvas` 在 `:key-mode` 为 `raw` 时的按键回调，接收事件 plist。
+
+#### Property: :on-ready
+
+`etaf-canvas` 的生命周期回调，在画布创建完成后以已挂载的 `egfx-canvas` 句柄调用一次。
 
 ## 错误与恢复
 

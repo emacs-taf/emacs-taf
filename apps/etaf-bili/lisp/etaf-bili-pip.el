@@ -190,12 +190,6 @@
         (etaf-set-value (etaf-bili--session-watch-theater-ref session) t))
     (etaf-update-value (etaf-bili--session-watch-theater-ref session) #'not)))
 
-(defun etaf-bili--watch-stop-timer (session)
-  "Cancel SESSION's 250ms watch HUD timer."
-  (when-let* ((tm (etaf-bili--session-watch-timer session)))
-    (cancel-timer tm)
-    (setf (etaf-bili--session-watch-timer session) nil)))
-
 ;;; Native libass Danmaku Synchronization
 
 (defun etaf-bili--watch-dm-options (session)
@@ -290,11 +284,15 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
 
 (defun etaf-bili--pip-cycle-size (_session)
   "Cycle PiP window size among Small, Medium and Large."
-  (etaf-pip-cycle-size etaf-bili--pip-id))
+  (etaf-pip-cycle-size etaf-bili--pip-id)
+  (when-let* ((sz (plist-get (etaf-pip-bounds etaf-bili--pip-id) :size)))
+    (etaf-bili-store-pref-put "pip-size" (symbol-name sz))))
 
 (defun etaf-bili--pip-cycle-corner (_session)
   "Snap PiP clockwise to the next parent-frame corner."
-  (etaf-pip-cycle-corner etaf-bili--pip-id))
+  (etaf-pip-cycle-corner etaf-bili--pip-id)
+  (when-let* ((cr (plist-get (etaf-pip-bounds etaf-bili--pip-id) :corner)))
+    (etaf-bili-store-pref-put "pip-corner" (symbol-name cr))))
 
 (defun etaf-bili--pip-toggle-cc (session)
   "Toggle CC subtitle strip inside PiP."
@@ -308,50 +306,39 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
      session (etaf-bili--session-pip-handle session) next nil t)))
 
 (defun etaf-bili--pip-seek (session seconds)
-  "Seek active PiP video to SECONDS and update PiP HUD."
-  (when-let* ((h (etaf-bili--session-pip-handle session)))
-    (let* ((dur (etaf-bili--session-watch-duration session))
-           (target (max 0.0 (if (> dur 0) (min (float seconds) dur) (float seconds)))))
-      (setf (etaf-bili--session-watch-position session) target)
-      (etaf-bili--video-call h #'etaf-video-seek target)
-      (etaf-bili--save-progress session))))
+  "Seek active PiP video to SECONDS via `etaf-media-watch-seek'."
+  (let ((target (etaf-media-watch-seek (etaf-bili--session-watch session) seconds)))
+    (setf (etaf-bili--session-watch-position session) target)
+    (etaf-bili--save-progress session)))
 
 (defun etaf-bili--pip-on-close (session)
-  "Save latest PiP progress and clear SESSION's PiP refs when host closes."
+  "Capture PiP position/preferences and clear PiP refs when watch closes PiP."
+  (when-let* ((bounds (etaf-pip-bounds etaf-bili--pip-id)))
+    (when-let* ((sz (plist-get bounds :size)))
+      (etaf-bili-store-pref-put "pip-size" (symbol-name sz)))
+    (when-let* ((cr (plist-get bounds :corner)))
+      (etaf-bili-store-pref-put "pip-corner" (symbol-name cr))))
   (when-let* ((h (etaf-bili--session-pip-handle session))
               (st (etaf-bili--video-state h))
               (pos (plist-get st :position)))
     (when (and (numberp pos) (> pos 0.0))
-      (setf (etaf-bili--session-watch-position session) (float pos))
+      (setf (etaf-bili--session-pip-return-pos session) (float pos)
+            (etaf-bili--session-watch-position session) (float pos))
       (etaf-bili--save-progress session t)))
-  (setf (etaf-bili--session-pip-handle session) nil
-        (etaf-bili--session-pip-backup-index session) 0
+  (setf (etaf-bili--session-pip-backup-index session) 0
         (etaf-bili--session-pip-refresh-tried session) nil
         (etaf-bili--session-pip-dm-loaded-ass session) nil)
   (etaf-batch
     (etaf-set-value (etaf-bili--session-pip-src-ref session) nil)
-    (etaf-set-value (etaf-bili--session-pip-buffering-ref session) nil)
-    (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
-    (etaf-set-value (etaf-bili--session-pip-active-ref session) nil)))
+    (etaf-set-value (etaf-bili--session-watch-buffering-ref session) nil)
+    (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)))
 
-(defun etaf-bili--pip-close (session &optional restore-focus)
-  "Close SESSION's Picture-in-Picture floating frame cleanly."
-  (if (etaf-pip-active-p etaf-bili--pip-id)
-      (etaf-pip-close etaf-bili--pip-id restore-focus)
-    (when (or (etaf-bili--session-pip-handle session)
-              (etaf-value (etaf-bili--session-pip-active-ref session)))
-      (etaf-bili--pip-on-close session))))
-
-(defun etaf-bili--pip-return (session)
-  "Close PiP and seamlessly resume playback in `*Bili*' Watch View."
-  (let* ((fr (etaf-pip-frame etaf-bili--pip-id))
-         (parent (and fr (frame-live-p fr) (frame-parent fr)))
-         (pos (or (when-let* ((h (etaf-bili--session-pip-handle session))
-                              (st (etaf-bili--video-state h)))
-                    (plist-get st :position))
-                  (etaf-bili--session-watch-position session)
-                  0.0)))
-    (etaf-bili--pip-close session t)
+(defun etaf-bili--pip-on-return (session)
+  "Resume playback in `*Bili*' Watch View after `etaf-media-watch' closes PiP."
+  (let ((pos (or (etaf-bili--session-pip-return-pos session)
+                 (etaf-bili--session-watch-position session)
+                 0.0)))
+    (setf (etaf-bili--session-pip-return-pos session) nil)
     (when-let* ((src (etaf-value (etaf-bili--session-watch-source-ref session))))
       (setf (etaf-bili--session-watch-position session) (float pos)
             (etaf-bili--session-watch-dm-loaded-ass session) nil)
@@ -361,11 +348,17 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
         (etaf-set-value (etaf-bili--session-watch-audio-only-ref session) nil)
         (etaf-set-value (etaf-bili--session-watch-playing-ref session) t)
         (etaf-set-value (etaf-bili--session-view-mode-ref session) 'watch))
-      (when (and parent (frame-live-p parent))
-        (select-frame-set-input-focus parent))
       (when-let* ((buf (etaf-bili--session-buffer session))
                   ((buffer-live-p buf)))
         (switch-to-buffer buf)))))
+
+(defun etaf-bili--pip-close (session &optional _restore-focus)
+  "Close SESSION's Picture-in-Picture via `etaf-media-watch-toggle-pip'."
+  (etaf-media-watch-toggle-pip (etaf-bili--session-watch session) 'close))
+
+(defun etaf-bili--pip-return (session)
+  "Return from PiP to `*Bili*' Watch View via `etaf-media-watch-toggle-pip'."
+  (etaf-media-watch-toggle-pip (etaf-bili--session-watch session) 'return))
 
 (defun etaf-bili--url-expired-p (url &optional margin)
   "Return non-nil when Bilibili CDN URL's `deadline=' timestamp is expired."
@@ -383,7 +376,7 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
           (target-pos (float (max 0.0 (or pos 0.0)))))
       (etaf-batch
         (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
-        (etaf-set-value (etaf-bili--session-pip-buffering-ref session) t))
+        (etaf-set-value (etaf-bili--session-watch-buffering-ref session) t))
       (etaf-bili-client-call
        (etaf-bili--session-client session)
        (append (list :op :play :bvid bvid)
@@ -399,13 +392,13 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
                  (etaf-batch
                    (etaf-set-value (etaf-bili--session-watch-source-ref session) fresh)
                    (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
-                   (etaf-set-value (etaf-bili--session-pip-buffering-ref session) nil)
-                   (etaf-set-value (etaf-bili--session-pip-playing-ref session) t)
+                   (etaf-set-value (etaf-bili--session-watch-buffering-ref session) nil)
+                   (etaf-set-value (etaf-bili--session-watch-playing-ref session) t)
                    (etaf-set-value (etaf-bili--session-pip-src-ref session) pip-fresh))
                  (etaf-pip-refresh-chrome etaf-bili--pip-id))
              (etaf-batch
-               (etaf-set-value (etaf-bili--session-pip-buffering-ref session) nil)
-               (etaf-set-value (etaf-bili--session-pip-playing-ref session) nil)
+               (etaf-set-value (etaf-bili--session-watch-buffering-ref session) nil)
+               (etaf-set-value (etaf-bili--session-watch-playing-ref session) nil)
                (etaf-set-value (etaf-bili--session-pip-error-ref session)
                                (or (plist-get reply :error) "无法刷新视频流"))))))))))
 
@@ -428,8 +421,8 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
           (setq updated (plist-put updated :audio-url (nth bidx audio-backups))))
         (etaf-batch
           (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
-          (etaf-set-value (etaf-bili--session-pip-buffering-ref session) t)
-          (etaf-set-value (etaf-bili--session-pip-playing-ref session) t)
+          (etaf-set-value (etaf-bili--session-watch-buffering-ref session) t)
+          (etaf-set-value (etaf-bili--session-watch-playing-ref session) t)
           (etaf-set-value (etaf-bili--session-pip-src-ref session) updated))))
      ((and cur (plist-get cur :bvid)
            (not (etaf-bili--session-pip-refresh-tried session)))
@@ -437,8 +430,8 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
       (etaf-bili--pip-refresh-stream session pos))
      (t
       (etaf-batch
-        (etaf-set-value (etaf-bili--session-pip-buffering-ref session) nil)
-        (etaf-set-value (etaf-bili--session-pip-playing-ref session) nil)
+        (etaf-set-value (etaf-bili--session-watch-buffering-ref session) nil)
+        (etaf-set-value (etaf-bili--session-watch-playing-ref session) nil)
         (etaf-set-value (etaf-bili--session-pip-error-ref session)
                         (or err "播放连接失败")))))))
 
@@ -460,131 +453,58 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
             (when-let* ((cur (etaf-value (etaf-bili--session-pip-src-ref session))))
               (etaf-batch
                 (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
-                (etaf-set-value (etaf-bili--session-pip-playing-ref session) t)
+                (etaf-set-value (etaf-bili--session-watch-playing-ref session) t)
                 (etaf-set-value (etaf-bili--session-pip-src-ref session)
                                 (plist-put (copy-sequence cur) :start (float pos)))))))
-      (etaf-bili--video-call ph #'etaf-video-toggle-playback)
-      (let* ((after (etaf-bili--video-state ph))
-             (now-playing (and after (plist-get after :playing) t)))
-        (etaf-set-value (etaf-bili--session-pip-playing-ref session) now-playing)
-        (etaf-set-value (etaf-bili--session-watch-playing-ref session) now-playing)))))
-
-(defun etaf-bili--pip-publish-hud (session pos dur)
-  "Push Retained Host updates to SESSION's active PiP buffer."
-  (when-let* ((pbuf (etaf-pip-buffer etaf-bili--pip-id))
-              ((buffer-live-p pbuf))
-              (prt (etaf-runtime-for-buffer pbuf))
-              ((etaf-runtime-mounted-p prt)))
-    (let* ((bounds (etaf-pip-bounds etaf-bili--pip-id))
-           (cols (or (plist-get bounds :cols) 58))
-           (full-time (>= cols 52))
-           (show-time (>= cols 30))
-           (t-str (etaf-bili--clock pos))
-           (d-str (etaf-bili--clock dur))
-           (disp-time (cond (full-time (format "%s / %s" t-str d-str))
-                            (show-time t-str) (t "")))
-           (prev-t (etaf-bili--session-pip-time-text session))
-           (prev-d (etaf-bili--session-pip-duration-text session))
-           (prev-disp (cond (full-time (format "%s / %s" prev-t prev-d))
-                            (show-time prev-t) (t "")))
-           (cues (etaf-bili--session-watch-subtitle-cues session))
-           (sub-line (let ((cue (etaf-bili-subtitle-at cues pos)))
-                       (if cue (concat "CC  " cue) "")))
-           (prev-sub (etaf-bili--session-pip-subtitle-text session))
-           (pct (if (> dur 0) (max 0.0 (min 100.0 (* 100.0 (/ pos dur)))) 0.0))
-           (updates nil))
-      (setf (etaf-bili--session-pip-time-text session) t-str
-            (etaf-bili--session-pip-duration-text session) d-str
-            (etaf-bili--session-pip-subtitle-text session) sub-line)
-      (when (and (not (etaf-value (etaf-bili--session-pip-buffering-ref session)))
-                 (not (equal disp-time prev-disp))
-                 (etaf-runtime-host-props-for prt etaf-bili--pip-time-ref))
-        (push (cons etaf-bili--pip-time-ref disp-time) updates))
-      (when (and (not (equal sub-line prev-sub))
-                 (etaf-runtime-host-props-for prt etaf-bili--pip-subtitle-ref))
-        (push (cons etaf-bili--pip-subtitle-ref sub-line) updates))
-      (etaf-bili--runtime-update-hosts prt updates)
-      (let ((cur-pct (etaf-value (etaf-bili--session-pip-progress-ref session))))
-        (when (or (not (numberp cur-pct))
-                  (>= (abs (- pct cur-pct)) 0.2)
-                  (and (= pct 0.0) (/= cur-pct 0.0))
-                  (and (= pct 100.0) (/= cur-pct 100.0)))
-          (etaf-set-value (etaf-bili--session-pip-progress-ref session) pct))))))
+      (etaf-media-watch-play-pause (etaf-bili--session-watch session)))))
 
 (defun etaf-bili--pip-keys (session on-toggle on-prev on-next)
-  "Build PiP key binding list for SESSION."
-  (let ((on-seek-by (lambda (delta)
-                      (etaf-bili--pip-seek
-                       session (+ (etaf-bili--session-watch-position session) delta)))))
-    (etaf-media-watch-keys
-     (etaf-bili--session-watch session)
-     :on-prev on-prev :on-next on-next
-     :on-cc (lambda () (etaf-bili--pip-toggle-cc session))
-     :on-close (lambda () (etaf-bili--pip-close session t))
-     :extra (list
-             (list "SPC" on-toggle "播停")
-             (list "j" (lambda () (funcall on-seek-by -10)) "快退 10 秒")
-             (list "l" (lambda () (funcall on-seek-by 10)) "快进 10 秒")
-             (list "[" (lambda () (etaf-bili--watch-volume-delta session -10)) "降低音量")
-             (list "]" (lambda () (etaf-bili--watch-volume-delta session 10)) "提高音量")
-             (list "m" (lambda () (etaf-bili--watch-toggle-audio session)) "静音")
-             (list "+" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
-             (list "=" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
-             (list "-" (lambda () (etaf-bili--watch-step-speed session -1)) "减速")
-             (list "." (lambda () (etaf-bili--watch-cycle-speed session)) "切换倍速")
-             (list "d" (lambda () (etaf-bili--pip-toggle-danmaku session)) "开关弹幕")
-             (list "s" (lambda () (etaf-bili--pip-cycle-size session)) "切换窗口大小")
-             (list "p" (lambda () (etaf-bili--pip-cycle-corner session)) "换角停靠")
-             (list "r" (lambda () (etaf-bili--pip-return session)) "回主界面")
-             (list "b" (lambda () (etaf-bili--pip-return session)) "回主界面")
-             (list "v" (lambda () (etaf-bili--pip-close session t)) "关闭画中画")))))
+  "Build PiP key binding list via `etaf-media-watch-keys'."
+  (etaf-media-watch-keys
+   (etaf-bili--session-watch session)
+   :on-prev on-prev :on-next on-next
+   :on-cc (lambda () (etaf-bili--pip-toggle-cc session))
+   :on-close (lambda () (etaf-bili--pip-close session t))
+   :extra (list
+           (list "SPC" on-toggle "播停")
+           (list "k" on-toggle "播停")
+           (list "[" (lambda () (etaf-bili--watch-volume-delta session -10)) "降低音量")
+           (list "]" (lambda () (etaf-bili--watch-volume-delta session 10)) "提高音量")
+           (list "m" (lambda () (etaf-bili--watch-toggle-audio session)) "静音")
+           (list "+" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
+           (list "=" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
+           (list "-" (lambda () (etaf-bili--watch-step-speed session -1)) "减速")
+           (list "." (lambda () (etaf-bili--watch-cycle-speed session)) "切换倍速")
+           (list "d" (lambda () (etaf-bili--pip-toggle-danmaku session)) "开关弹幕")
+           (list "s" (lambda () (etaf-bili--pip-cycle-size session)) "切换窗口大小")
+           (list "p" (lambda () (etaf-bili--pip-cycle-corner session)) "换角停靠")
+           (list "r" (lambda () (etaf-bili--pip-return session)) "回主界面")
+           (list "b" (lambda () (etaf-bili--pip-return session)) "回主界面")
+           (list "v" (lambda () (etaf-bili--pip-close session t)) "关闭画中画"))))
 
-(etaf-define-component etaf-bili--pip-stage
-    (&key session pip-src handle cols vrows canvas play-err on-toggle)
-  "Adaptive PiP video stage preserving stable `etaf-video' mount path."
-  :render
-  (let* ((vpad-top (max 0 (/ (- vrows (cdr canvas)) 2)))
-         (vpad-bot (max 0 (- vrows (cdr canvas) vpad-top))))
+(defun etaf-bili--pip-overlay (cols play-err pip-src on-toggle)
+  "Return PiP stage overlay node when PLAY-ERR or missing PIP-SRC applies."
+  (cond
+   (play-err
     (etaf-view
-     (column :width 'stretch :height (list 'lh vrows) :item-gap '(lh 0)
-             :tab-index -1 :background-color "#050607" :overflow 'hidden
-             :border-top (etaf-bili--border (etaf-bili-color :line))
-             :on-press on-toggle
-       (box :if (and (not play-err) pip-src (> vpad-top 0))
-            :width 'stretch :height (list 'lh vpad-top)
-            :background-color "#050607")
-       (flex :width 'stretch
-             :height (list 'lh (if (and (not play-err) pip-src) (cdr canvas) vrows))
-             :align-items 'center :justify-content 'center
-             :background-color (if play-err (etaf-bili-color :panel2) "#050607")
-             :overflow 'hidden
-         (column :if play-err
-                 :width (list 'ch (max 16 (- cols 6)))
-                 :padding '((lh 1) (ch 2)) :item-gap '(lh 1) :cross-align 'center
-                 :background-color (etaf-bili-color :danger-bg)
-                 :border (etaf-bili--border (etaf-bili-color :danger))
-           (text :color (etaf-bili-color :danger) :font-weight 'bold
-             (expr (etaf-bili--truncate (format "播放异常：%s" play-err)
-                                        (max 10 (- cols 10)))))
-           (etaf-ui-button :label "重试续播" :variant 'primary :on-press on-toggle))
-         (box :if (and (not play-err) (null pip-src))
-              :padding '((lh 0) (ch 1)) :color (etaf-bili-color :muted)
-           (text "··· 正在获取视频流…"))
-         (etaf-video :if (and (not play-err) pip-src)
-                     :src pip-src :columns (car canvas) :rows (cdr canvas)
-                     :handle handle
-                     :audio (etaf-bili--session-watch-audio-ref session)
-                     :volume (etaf-bili--session-watch-volume-ref session)
-                     :speed (etaf-bili--session-watch-speed-ref session)
-                     :autoplay t))
-       (box :if (and (not play-err) pip-src (> vpad-bot 0))
-            :width 'stretch :height (list 'lh vpad-bot)
-            :background-color "#050607")))))
+     (column :width (list 'ch (max 16 (- cols 6)))
+             :padding '((lh 1) (ch 2)) :item-gap '(lh 1) :cross-align 'center
+             :background-color (etaf-bili-color :danger-bg)
+             :border (etaf-bili--border (etaf-bili-color :danger))
+       (text :color (etaf-bili-color :danger) :font-weight 'bold
+         (expr (etaf-bili--truncate (format "播放异常：%s" play-err)
+                                    (max 10 (- cols 10)))))
+       (etaf-ui-button :label "重试续播" :variant 'primary :on-press on-toggle))))
+   ((null pip-src)
+    (etaf-view
+     (box :padding '((lh 0) (ch 1)) :color (etaf-bili-color :muted)
+       (text "··· 正在获取视频流…"))))))
 
 (etaf-define-component etaf-bili--pip-view (&key session src-ref handle on-step)
-  "Reactive floating Picture-in-Picture player adapting to any window geometry."
+  "Reactive floating Picture-in-Picture player backed by `etaf-media-watch-*'."
   :render
   (let* ((_mode (etaf-value etaf-bili--theme-mode-ref))
+         (watch (etaf-bili--session-watch session))
          (pip-src (etaf-value src-ref))
          (bounds (or (etaf-pip-bounds etaf-bili--pip-id)
                      '(:width-px 464 :height-px 288 :cols 58 :rows 18 :cell-w 8 :cell-h 16)))
@@ -593,27 +513,19 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
          (rows (plist-get bounds :rows))
          (cw (plist-get bounds :cell-w))
          (lh (plist-get bounds :cell-h))
-         (hpad-cols (if (< cols 52) 1 2))
          (cc-on (and (etaf-value (etaf-bili--session-pip-cc-ref session)) t))
          (dm-on (and (etaf-value (etaf-bili--session-pip-dm-ref session)) t))
          (show-cc (and cc-on (>= rows 9)))
          (vrows (max 2 (- rows (if show-cc 1 0) (if (>= rows 8) 3 2))))
-         (playing (etaf-value (etaf-bili--session-pip-playing-ref session)))
-         (buffering (etaf-value (etaf-bili--session-pip-buffering-ref session)))
+         (buffering (etaf-value (etaf-bili--session-watch-buffering-ref session)))
          (play-err (etaf-value (etaf-bili--session-pip-error-ref session)))
-         (audio-on (etaf-value (etaf-bili--session-watch-audio-ref session)))
-         (vol (etaf-value (etaf-bili--session-watch-volume-ref session)))
-         (spd (etaf-value (etaf-bili--session-watch-speed-ref session)))
-         (canvas (etaf-bili--pip-canvas-fit
-                  (or pip-src '(:width 16 :height 9)) cols vrows cw lh))
-         (time-txt (cond
-                    (buffering (if (< cols 44) "···" "··· 缓冲中"))
-                    ((>= cols 52)
-                     (format "%s / %s"
-                             (etaf-bili--session-pip-time-text session)
-                             (etaf-bili--session-pip-duration-text session)))
-                    ((>= cols 30) (etaf-bili--session-pip-time-text session))
-                    (t "")))
+         (t-str (etaf-bili--session-watch-time-text session))
+         (d-str (etaf-bili--session-watch-duration-text session))
+         (time-txt (cond (buffering (if (< cols 44) "···" "··· 缓冲中"))
+                         ((>= cols 52) (format "%s / %s" t-str d-str))
+                         ((>= cols 30) t-str)
+                         (t "")))
+         (sub-line (etaf-bili--session-watch-subtitle-text session))
          (on-toggle (lambda () (etaf-bili--pip-toggle-play session)))
          (on-prev (lambda () (when on-step (funcall on-step -1))))
          (on-next (lambda () (when on-step (funcall on-step 1)))))
@@ -623,22 +535,18 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
              :background-color "#050607" :color (etaf-bili-color :ink)
              :keys (etaf-bili--pip-keys session on-toggle on-prev on-next)
              :on-dismiss (lambda () (etaf-bili--pip-close session t))
-       (etaf-bili--pip-stage
-        :session session :pip-src pip-src :handle handle
-        :cols cols :vrows vrows :canvas canvas
-        :play-err play-err :on-toggle on-toggle)
-       (box :if show-cc :width 'stretch :height '(lh 1)
-            :padding (list '(lh 0) (list 'ch hpad-cols)) :text-align 'center
-            :overflow 'hidden :wrap-mode 'none
-            :background-color "#080A0F" :color "#F4F6FA"
-         (text :ref etaf-bili--pip-subtitle-ref
-               :id (symbol-name etaf-bili--pip-subtitle-ref)
-           (expr (etaf-bili--session-pip-subtitle-text session))))
+       (etaf-media-watch-stage
+        :watch watch :src pip-src :handle handle
+        :aspect (or pip-src '(:width 16 :height 9))
+        :stage-cols cols :stage-rows vrows :cw cw :lh lh
+        :scrim-bg "#050607" :autoplay t :on-toggle on-toggle
+        :overlay (etaf-bili--pip-overlay cols play-err pip-src on-toggle)
+        :show-subtitle show-cc
+        :subtitle-ref etaf-bili--pip-subtitle-ref
+        :subtitle-text (if (string-empty-p sub-line) "" (concat "CC  " sub-line)))
        (etaf-bili--cinema-deck
-        :px-w px-w :cols cols :rows rows :cw cw
-        :playing playing :buffering buffering :audio-on audio-on :vol vol :spd spd
+        :watch watch :px-w px-w :cols cols :rows rows :cw cw
         :cc-on cc-on :dm-on dm-on
-        :progress-ref (etaf-bili--session-pip-progress-ref session)
         :progress-fill-ref etaf-bili--pip-progress-fill-ref
         :progress-id 'bili-pip-progress
         :time-ref etaf-bili--pip-time-ref :time-text time-txt

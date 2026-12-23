@@ -5,8 +5,9 @@
 ;;; Commentary:
 
 ;; Persistent storage layer for `etaf-translate':
-;; 1. SQLite-backed L2 translation cache using Emacs 29+ native SQLite
-;;    (gracefully degrading to nil when SQLite support is unavailable).
+;; 1. Pooled `etaf-db' v2 SQLite L2 translation cache with declarative schema,
+;;    LRU and TTL indexes, and transactional pruning (returning nil when native
+;;    SQLite support is unavailable).
 ;; 2. Plain Elisp data-file persistence for user-remembered site rules and
 ;;    glossary terms.
 
@@ -14,46 +15,108 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'etaf)
 (require 'etaf-translate-core)
 
-(declare-function sqlite-available-p "sqlite.c" ())
-(declare-function sqlite-open "sqlite.c" (&optional file))
-(declare-function sqlite-close "sqlite.c" (db))
-(declare-function sqlite-execute "sqlite.c" (db query &optional values))
-(declare-function sqlite-select "sqlite.c" (db query &optional values return-type))
+;;;; Declarative pooled `etaf-db' v2 L2 cache backend
 
-;;;; Native SQLite L2 cache backend
+(defconst etaf-translate--cache-schema
+  (etaf-db-define-schema 'etaf-translate-cache
+    :version 1
+    :tables
+    '((:name translations
+       :columns ((:cache_key text :primary t)
+                 (:value text)
+                 (:created_at integer)
+                 (:last_used_at integer)
+                 (:hits integer :default 0))
+       :primary-key (:cache_key)
+       :indexes ((idx_translations_lru :last_used_at)
+                 (idx_translations_created :created_at)))))
+  "Declarative `etaf-db' v2 schema for the L2 translation cache.")
 
-(defun etaf-translate--sqlite-available-p ()
-  "Return non-nil when this Emacs build provides native SQLite."
-  (and (fboundp 'sqlite-available-p)
-       (sqlite-available-p)))
+(defun etaf-translate--l2-open (file)
+  "Open a pooled `etaf-db' v2 handle for FILE, or return nil if unavailable."
+  (when (and file (stringp file) (etaf-db-available-p))
+    (condition-case err
+        (etaf-db-open (expand-file-name file) etaf-translate--cache-schema)
+      ((etaf-db-error file-error)
+       (display-warning
+        'etaf-translate
+        (format "L2 translation cache open failed for %s: %s"
+                file (error-message-string err))
+        :warning)
+       nil))))
 
-(defun etaf-translate--sqlite-init-db (file)
-  "Open and initialize SQLite database FILE, returning the live handle or nil."
-  (when (and file (stringp file) (etaf-translate--sqlite-available-p))
-    (condition-case nil
-        (let ((dir (file-name-directory (expand-file-name file))))
-          (when (and dir (not (file-directory-p dir)))
-            (make-directory dir t))
-          (let ((db (sqlite-open (expand-file-name file))))
-            (sqlite-execute db "PRAGMA journal_mode=WAL")
-            (sqlite-execute db "PRAGMA synchronous=NORMAL")
-            (sqlite-execute db "PRAGMA busy_timeout=2000")
-            (sqlite-execute
-             db
-             (concat "CREATE TABLE IF NOT EXISTS translations ("
-                     "cache_key TEXT PRIMARY KEY, "
-                     "value TEXT NOT NULL, "
-                     "created_at INTEGER NOT NULL, "
-                     "last_used_at INTEGER NOT NULL, "
-                     "hits INTEGER NOT NULL DEFAULT 0)"))
-            (sqlite-execute
-             db
-             (concat "CREATE INDEX IF NOT EXISTS idx_translations_lru "
-                     "ON translations(last_used_at)"))
-            db))
-      (error nil))))
+(defun etaf-translate--l2-prune (db ttl limit)
+  "Delete TTL-expired and excess LRU rows from DB; return deleted count."
+  (let ((deleted 0)
+        (now (truncate (float-time))))
+    (etaf-db-with-transaction db
+      (when (and (numberp ttl) (> ttl 0))
+        (let ((cutoff (- now (truncate (* ttl 86400)))))
+          (cl-incf deleted
+                   (or (etaf-db-delete db 'translations
+                                       :where (list '< :created_at cutoff))
+                       0))))
+      (let ((total (etaf-db-count db 'translations)))
+        (when (> total limit)
+          (let* ((excess (- total limit))
+                 (victims (etaf-db-select db 'translations
+                                          :columns '(:cache_key)
+                                          :order-by '((:last_used_at . asc))
+                                          :limit excess))
+                 (keys (mapcar (lambda (row) (plist-get row :cache_key))
+                               victims)))
+            (when keys
+              (cl-incf deleted
+                       (or (etaf-db-delete db 'translations
+                                           :where (list 'in :cache_key keys))
+                           0)))))))
+    deleted))
+
+(defun etaf-translate--l2-get (db key ttl)
+  "Fetch cached translation for KEY from DB honoring TTL days."
+  (when-let* ((row (etaf-db-select-one
+                    db 'translations
+                    :columns '(:value :created_at :hits)
+                    :where (list '= :cache_key key))))
+    (let ((val (plist-get row :value))
+          (created (plist-get row :created_at))
+          (hits (or (plist-get row :hits) 0))
+          (now (truncate (float-time))))
+      (if (and (numberp ttl) (> ttl 0)
+               (numberp created)
+               (> (- now created) (truncate (* ttl 86400))))
+          (progn
+            (etaf-db-delete db 'translations :where (list '= :cache_key key))
+            nil)
+        (etaf-db-update db 'translations
+                        (list :cache_key key
+                              :last_used_at now
+                              :hits (1+ hits)))
+        val))))
+
+(defun etaf-translate--l2-put (db key value)
+  "Upsert KEY -> VALUE into DB while preserving existing hit counts."
+  (let ((now (truncate (float-time))))
+    (etaf-db-upsert db 'translations
+                    (list :cache_key key
+                          :value value
+                          :created_at now
+                          :last_used_at now))))
+
+(defun etaf-translate--l2-stats (db path)
+  "Return L2 SQLite statistics plist for DB at PATH."
+  (let* ((row (car (etaf-db-query-raw
+                    db
+                    "SELECT COUNT(*), COALESCE(SUM(hits), 0) FROM translations")))
+         (attrs (and (file-exists-p path) (file-attributes path))))
+    (list :backend 'sqlite
+          :file (expand-file-name path)
+          :entries (or (nth 0 row) 0)
+          :hits (or (nth 1 row) 0)
+          :size-bytes (if attrs (file-attribute-size attrs) 0))))
 
 (defun etaf-translate-sqlite-persistence (&optional file ttl-days max-entries)
   "Create an L2 SQLite persistence plist for `etaf-translate-cache-create'.
@@ -66,127 +129,52 @@ unavailable or FILE is nil."
          (limit (if (and (integerp max-entries) (> max-entries 0))
                     max-entries
                   (max 100 etaf-translate-cache-max-disk-entries)))
-         (db nil)
+         (db (and path (etaf-translate--l2-open path)))
          (writes-since-prune 0))
-    (when (and path (etaf-translate--sqlite-available-p))
-      (letrec
-          ((ensure-db
-            (lambda ()
-              (or db (setq db (etaf-translate--sqlite-init-db path)))))
-           (now-sec (lambda () (truncate (float-time))))
-           (prune-fn
-            (lambda ()
-              (if-let* ((conn (funcall ensure-db)))
-                  (let ((deleted 0)
-                        (now (funcall now-sec)))
-                    (condition-case nil
-                        (progn
-                          (when (and (numberp ttl) (> ttl 0))
-                            (let ((cutoff (- now (truncate (* ttl 86400)))))
-                              (setq deleted
-                                    (+ deleted
-                                       (or (sqlite-execute
-                                            conn
-                                            "DELETE FROM translations WHERE created_at < ?"
-                                            (list cutoff))
-                                           0)))))
-                          (let* ((row (car (sqlite-select
-                                            conn "SELECT COUNT(*) FROM translations")))
-                                 (total (or (car row) 0)))
-                            (when (> total limit)
-                              (let ((excess (- total limit)))
-                                (setq deleted
-                                      (+ deleted
-                                         (or (sqlite-execute
-                                              conn
-                                              (concat "DELETE FROM translations WHERE cache_key IN "
-                                                      "(SELECT cache_key FROM translations "
-                                                      "ORDER BY last_used_at ASC LIMIT ?)")
-                                              (list excess))
-                                             0)))))))
-                      (error nil))
-                    deleted)
-                0))))
-        (when (funcall ensure-db)
-          (list
-           :get
-           (lambda (key)
-             (when-let* ((conn (funcall ensure-db)))
-               (condition-case nil
-                   (let ((row (car (sqlite-select
-                                    conn
-                                    "SELECT value, created_at FROM translations WHERE cache_key = ?"
-                                    (list key)))))
-                     (when row
-                       (let* ((val (nth 0 row))
-                              (created (nth 1 row))
-                              (now (funcall now-sec)))
-                         (if (and (numberp ttl) (> ttl 0)
-                                  (numberp created)
-                                  (> (- now created) (truncate (* ttl 86400))))
-                             (progn
-                               (sqlite-execute
-                                conn
-                                "DELETE FROM translations WHERE cache_key = ?"
-                                (list key))
-                               nil)
-                           (sqlite-execute
-                            conn
-                            "UPDATE translations SET last_used_at = ?, hits = hits + 1 WHERE cache_key = ?"
-                            (list now key))
-                           val))))
-                 (error nil))))
-           :put
-           (lambda (key value)
-             (when-let* ((conn (funcall ensure-db)))
-               (condition-case nil
-                   (let ((now (funcall now-sec)))
-                     (sqlite-execute
-                      conn
-                      (concat "INSERT INTO translations "
-                              "(cache_key, value, created_at, last_used_at, hits) "
-                              "VALUES (?, ?, ?, ?, 0) "
-                              "ON CONFLICT(cache_key) DO UPDATE SET "
-                              "value = excluded.value, "
-                              "created_at = excluded.created_at, "
-                              "last_used_at = excluded.last_used_at")
-                      (list key value now now))
-                     (cl-incf writes-since-prune)
-                     (when (>= writes-since-prune 100)
-                       (setq writes-since-prune 0)
-                       (funcall prune-fn)))
-                 (error nil))))
-           :remove
-           (lambda (key)
-             (when-let* ((conn (funcall ensure-db)))
-               (ignore-errors
-                 (sqlite-execute conn "DELETE FROM translations WHERE cache_key = ?"
-                                 (list key)))))
-           :clear
-           (lambda ()
-             (when-let* ((conn (funcall ensure-db)))
-               (ignore-errors
-                 (sqlite-execute conn "DELETE FROM translations"))))
-           :prune prune-fn
-           :stats
-           (lambda ()
-             (let* ((conn (funcall ensure-db))
-                    (row (and conn
-                              (ignore-errors
-                                (car (sqlite-select
-                                      conn
-                                      "SELECT COUNT(*), COALESCE(SUM(hits), 0) FROM translations")))))
-                    (attrs (and (file-exists-p path) (file-attributes path))))
-               (list :backend 'sqlite
-                     :file (expand-file-name path)
-                     :entries (or (nth 0 row) 0)
-                     :hits (or (nth 1 row) 0)
-                     :size-bytes (if attrs (file-attribute-size attrs) 0))))
-           :close
-           (lambda ()
-             (when db
-               (ignore-errors (sqlite-close db))
-               (setq db nil)))))))))
+    (when db
+      (let* ((ensure-db
+              (lambda ()
+                (or db (setq db (etaf-translate--l2-open path)))))
+             (prune-fn
+              (lambda ()
+                (if-let* ((conn (funcall ensure-db)))
+                    (etaf-translate--l2-prune conn ttl limit)
+                  0))))
+        (list
+         :get
+         (lambda (key)
+           (when-let* ((conn (funcall ensure-db)))
+             (etaf-translate--l2-get conn key ttl)))
+         :put
+         (lambda (key value)
+           (when-let* ((conn (funcall ensure-db)))
+             (etaf-translate--l2-put conn key value)
+             (cl-incf writes-since-prune)
+             (when (>= writes-since-prune 100)
+               (setq writes-since-prune 0)
+               (funcall prune-fn))))
+         :remove
+         (lambda (key)
+           (when-let* ((conn (funcall ensure-db)))
+             (etaf-db-delete conn 'translations
+                             :where (list '= :cache_key key))))
+         :clear
+         (lambda ()
+           (when-let* ((conn (funcall ensure-db)))
+             (etaf-db-delete conn 'translations)))
+         :prune prune-fn
+         :stats
+         (lambda ()
+           (if-let* ((conn (funcall ensure-db)))
+               (etaf-translate--l2-stats conn path)
+             (list :backend 'sqlite
+                   :file (expand-file-name path)
+                   :entries 0 :hits 0 :size-bytes 0)))
+         :close
+         (lambda ()
+           (when db
+             (etaf-db-close db)
+             (setq db nil))))))))
 
 ;;;; Plain Elisp data-file persistence for user site rules and glossary
 
@@ -195,14 +183,20 @@ unavailable or FILE is nil."
 Return a plist `(:prefs PLIST :site-rules ALIST :glossary ALIST)' or nil."
   (let ((path (or file etaf-translate-state-file)))
     (when (and (stringp path) (file-readable-p path))
-      (condition-case nil
+      (condition-case err
           (with-temp-buffer
             (insert-file-contents path)
             (goto-char (point-min))
             (let ((data (read (current-buffer))))
               (when (and (listp data) (plist-member data :version))
                 data)))
-        (error nil)))))
+        ((file-error invalid-read-syntax end-of-file)
+         (display-warning
+          'etaf-translate
+          (format "Failed to read state file %s: %s"
+                  path (error-message-string err))
+          :warning)
+         nil)))))
 
 (defun etaf-translate-store-save-state (state &optional file)
   "Persist user STATE plist to FILE (default `etaf-translate-state-file').

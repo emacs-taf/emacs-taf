@@ -365,9 +365,7 @@ Preserves the user's original Emacs mode-line via `:mode-line t'."
             (etaf-app-open etaf-youtube-buffer-name (etaf-youtube-view model)
                            :state model
                            :mode-line t
-                           :on-close (lambda ()
-                                       (etaf-youtube--pip-close model nil)
-                                       (etaf-youtube-destroy model))
+                           :on-close (lambda () (etaf-youtube-destroy model))
                            :background (lambda ()
                                          (etaf-youtube-color :bg (etaf-value mode)))
                            :foreground (lambda ()

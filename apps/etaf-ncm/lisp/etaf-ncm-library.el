@@ -564,7 +564,7 @@ still-unsettled command published when that request was sent."
     ;; A song change moves the list's play marker; the status stays the source
     ;; of truth, so publish the new id even when no list reply arrives.
     (etaf-ncm--sync-playing app)
-    (when etaf-ncm--sync-activity-fn (funcall etaf-ncm--sync-activity-fn app))
+    (etaf-ncm--sync-activity app)
     ;; Queue metadata often arrives before status, and its position can lag
     ;; playback.  Select the art again from playback truth without waiting for
     ;; another queue round trip (including the first status of a session).

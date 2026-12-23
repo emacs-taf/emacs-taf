@@ -62,7 +62,7 @@ The error conditions are part of the public API: a program that calls the framew
 
 | Condition | Parent | Signaled when |
 | --- | --- | --- |
-| [`etaf-ui-svg-error`](ui-icons.md#error-etaf-ui-svg-error) | `error` | The SVG scene helpers received invalid input. |
+| [`etaf-svg-error`](ui-icons.md#error-etaf-svg-error) | `error` | The SVG scene helpers received invalid input. |
 
 ## ETAF Doc
 

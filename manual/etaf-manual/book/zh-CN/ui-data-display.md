@@ -14,9 +14,9 @@
 
 ## 表格组件
 
-<!-- index: etaf-table; presentational table -->
+<!-- index: etaf-ui-table; presentational table -->
 
-#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
+#### Component: etaf-ui-table (&key columns rows row-key row-ref on-row-press row-selected-p)
 
 把普通 ROWS 渲染为表现式表格。
 
@@ -42,9 +42,9 @@
 
 ## 数据网格
 
-<!-- index: etaf-data-grid; controller states; status labels -->
+<!-- index: etaf-ui-data-grid; controller states; status labels -->
 
-#### Component: etaf-data-grid (&key controller columns row-key on-row-press row-ref row-selected-p loading-label error-label empty-label)
+#### Component: etaf-ui-data-grid (&key controller columns row-key on-row-press row-ref row-selected-p loading-label error-label empty-label)
 
 通过公共 Component DSL 渲染 DATA CONTROLLER 状态。
 
@@ -69,9 +69,9 @@
 
 ## 头像组件
 
-<!-- index: etaf-avatar; initials; round photo; background color -->
+<!-- index: etaf-ui-avatar; initials; round photo; background color -->
 
-#### Component: etaf-avatar (&key name initials src size variant lines background shape)
+#### Component: etaf-ui-avatar (&key name initials src size variant lines background shape)
 
 渲染带语义颜色与可访问名的紧凑头像。
 
@@ -91,9 +91,9 @@
 
 ## 时间线组件
 
-<!-- index: etaf-timeline; event stream; status badge -->
+<!-- index: etaf-ui-timeline; event stream; status badge -->
 
-#### Component: etaf-timeline (&key items list-style start)
+#### Component: etaf-ui-timeline (&key items list-style start)
 
 渲染按时间排列的 item plist：标题行依次绘制前导标记、标题与可选状态 badge，标题下方绘制正文，正文下方绘制可选时间。
 
@@ -116,9 +116,9 @@
 
 ## 日历组件
 
-<!-- index: etaf-calendar; month grid; selected day -->
+<!-- index: etaf-ui-calendar; month grid; selected day -->
 
-#### Component: etaf-calendar (&key month value on-change label)
+#### Component: etaf-ui-calendar (&key month value on-change label)
 
 渲染受控的月网格；MONTH 是 `(YEAR MONTH)`，ON-CHANGE 收到 `(YEAR MONTH DAY)`。
 
@@ -163,7 +163,7 @@
 
 **语义。** 行上方的状态标签与正文的错误标签都用它绘制，而信息性状态保持 muted；读取它的组件自带内置回退值。
 
-#### Component: etaf-braille-chart (&key values width height min max label ref)
+#### Component: etaf-ui-braille-chart (&key values width height min max label ref)
 
 把 VALUES 画成盲文折线图，宽 WIDTH 格、高 HEIGHT 格。
 

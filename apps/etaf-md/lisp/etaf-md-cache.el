@@ -104,8 +104,9 @@ the image cache."
       (walk-block block))
     (delete-dups (nreverse urls))))
 
-(defun etaf-md-cache--notify-session (session)
-  "Coalesce repaint of SESSION after cached remote images become ready."
+(defun etaf-md-cache--notify-session (session &optional on-ready)
+  "Coalesce repaint of SESSION after cached remote images become ready.
+Invokes ON-READY with SESSION when the buffer is still live."
   (when (and (buffer-live-p (plist-get session :buffer))
              (not (plist-get session :image-refresh-pending)))
     (plist-put session :image-refresh-pending t)
@@ -113,8 +114,8 @@ the image cache."
                  (lambda ()
                    (plist-put session :image-refresh-pending nil)
                    (when (and (buffer-live-p (plist-get session :buffer))
-                              etaf-md--refresh-assets-fn)
-                     (funcall etaf-md--refresh-assets-fn session))))))
+                              (functionp on-ready))
+                     (funcall on-ready session))))))
 
 (defun etaf-md-cache-warm-block (block)
   "Populate in-memory image cache from disk for any remote image URLs in BLOCK.
@@ -125,9 +126,10 @@ Called outside `:render' during publishing; performs no network I/O."
      etaf-md-cache--image-directory))
   block)
 
-(defun etaf-md-cache-request-images (session)
+(defun etaf-md-cache-request-images (session &optional on-ready)
   "Queue asynchronous downloads for uncached remote images in mounted SESSION.
-Does nothing when `etaf-md-remote-images' is nil or SESSION has no live buffer."
+Calls ON-READY with SESSION after downloaded images settle.  Does nothing when
+`etaf-md-remote-images' is nil or SESSION has no live buffer."
   (when (and etaf-md-remote-images
              (buffer-live-p (plist-get session :buffer)))
     (let ((urls nil))
@@ -137,7 +139,7 @@ Does nothing when `etaf-md-remote-images' is nil or SESSION has no live buffer."
       (when urls
         (etaf-doc-cache-request-urls
          (nreverse urls)
-         (lambda () (etaf-md-cache--notify-session session))
+         (lambda () (etaf-md-cache--notify-session session on-ready))
          (list :directory etaf-md-cache--image-directory
                :max-bytes etaf-md-cache-max-bytes
                :max-files etaf-md-cache--max-files

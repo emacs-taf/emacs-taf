@@ -25,8 +25,6 @@
 (require 'etaf-manual-reader-theme)
 
 (declare-function etaf-manual-book "etaf-manual" (&optional language))
-(declare-function etaf-manual-reader-scroll-to-definition
-                  "etaf-manual-reader-views" (session name))
 
 (defconst etaf-manual-reader--history-limit 64
   "Maximum remembered positions per direction.")
@@ -750,42 +748,6 @@ neighbouring chapter through a negative index."
                                  (etaf-manual-reader--read session :chapter)
                                  index)
       (etaf-manual-reader-message session (format "找不到锚点 #%s" anchor)))))
-
-(defun etaf-manual-reader--follow-symbol (session name)
-  "Move SESSION to the definition entry of symbol NAME, or report it."
-  (let ((definition (gethash name (etaf-manual-reader--definition-table session))))
-    (if (not definition)
-        (etaf-manual-reader-message session (format "手册里没有 %s 的定义" name))
-      (etaf-manual-reader-goto
-       session (plist-get definition :chapter)
-       (etaf-manual-reader--node-for-line session (plist-get definition :line)
-                                          (plist-get definition :chapter)))
-      (etaf-manual-reader-scroll-to-definition session (plist-get definition :name))
-      (etaf-manual-reader-message
-       session (format "已跳转：%s 的定义" (plist-get definition :name))))))
-
-(defun etaf-manual-reader-follow (session url)
-  "Open URL from SESSION's document.
-In-document anchors, links to another chapter and symbol links stay inside
-the reader; anything else goes to the browser."
-  (cond
-   ((string-prefix-p "manual-symbol:" url)
-    (etaf-manual-reader--follow-symbol session (substring url (length "manual-symbol:"))))
-   ((string-prefix-p "#" url)
-    (etaf-manual-reader--goto-anchor session (substring url 1)))
-   ((string-match "\\`\\([^#]+\\)\\(?:#\\(.*\\)\\)?\\'" url)
-    (let* ((file (match-string 1 url))
-           (anchor (match-string 2 url))
-           (id (intern (file-name-base file))))
-      (cond
-       ((etaf-manual-reader--chapter session id)
-        (etaf-manual-reader-goto session id)
-        (when (and anchor (not (string-empty-p anchor)))
-          (etaf-manual-reader--goto-anchor session anchor)))
-       ((string-match-p "\\`[a-zA-Z][a-zA-Z0-9+.-]*://" url)
-        (browse-url url))
-       (t (etaf-manual-reader-message session (format "找不到章节 %s" file))))))
-   (t (browse-url url))))
 
 (defun etaf-manual-reader-next (session)
   "Move SESSION to the next section, rolling into the next chapter."

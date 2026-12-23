@@ -12,8 +12,8 @@
 (require 'package)
 (require 'subr-x)
 (require 'etaf-install-catalog)
+(require 'etaf-install-native-fetch)
 
-(defvar url-http-response-status)
 (declare-function ekp-c-module-load "ekp" ())
 
 ;;; Prebuilt native dynamic modules
@@ -277,103 +277,14 @@ Returns nil, `installed', `available', or `unavailable'."
            ((memq 'available statuses) 'available)
            (t 'unavailable)))))))
 
-(defun etaf-install--file-sha256 (file)
-  "Return the lowercase hex SHA-256 digest of FILE's raw bytes."
-  (with-temp-buffer
-    (set-buffer-multibyte nil)
-    (insert-file-contents-literally file)
-    (downcase (secure-hash 'sha256 (current-buffer)))))
-
-(defun etaf-install--native-download-url (url destination)
-  "Download binary URL to DESTINATION via HTTPS or loopback HTTP."
-  (unless (or (string-prefix-p "https://" url)
-              (string-prefix-p "http://127.0.0.1:" url)
-              (string-prefix-p "http://localhost:" url))
-    (error "Refusing non-HTTPS native binary URL: %s" url))
-  (let* ((curl (executable-find "curl"))
-         (curl-ok
-          (and curl
-               (zerop (call-process
-                       curl nil nil nil
-                       "-fsSL" "--compressed"
-                       "--noproxy" "127.0.0.1,localhost"
-                       "--retry" "2"
-                       "--connect-timeout" "20"
-                       "--max-time" "300"
-                       "-o" destination url))
-               (file-exists-p destination))))
-    (unless curl-ok
-      (when (file-exists-p destination)
-        (ignore-errors (delete-file destination)))
-      (let ((buffer (url-retrieve-synchronously url t t 120)))
-        (unless buffer
-          (error "No response from %s" url))
-        (unwind-protect
-            (with-current-buffer buffer
-              (let ((status (and (boundp 'url-http-response-status)
-                                 url-http-response-status)))
-                (unless (and (integerp status) (= status 200))
-                  (error "HTTP %s from %s" (or status "error") url)))
-              (set-buffer-multibyte nil)
-              (goto-char (point-min))
-              (unless (re-search-forward "\r?\n\r?\n" nil t)
-                (error "Malformed HTTP response from %s" url))
-              (let ((coding-system-for-write 'no-conversion))
-                (write-region (point) (point-max) destination nil 'silent)))
-          (when (buffer-live-p buffer)
-            (kill-buffer buffer)))))))
-
-(defun etaf-install--native-cleanup-retired (dest)
-  "Best-effort removal of stale retired `<DEST>.old.*' files."
-  (when (and (stringp dest) (not (string-empty-p dest)))
-    (let* ((dir (file-name-directory dest))
-           (base (file-name-nondirectory dest)))
-      (when (and dir (file-directory-p dir) (not (string-empty-p base)))
-        (let ((prefix (concat base ".old.")))
-          (dolist (name (ignore-errors (directory-files dir nil nil t)))
-            (when (string-prefix-p prefix name)
-              (ignore-errors (delete-file (expand-file-name name dir))))))))))
-
-(defun etaf-install--native-replace-file (src dest)
-  "Atomically move staged binary SRC into DEST, handling locked Windows DLLs.
-On Windows, an actively loaded `.dll' cannot be overwritten in place, but NTFS
-permits renaming it aside before moving the replacement into place."
-  (etaf-install--native-cleanup-retired dest)
-  (condition-case err
-      (rename-file src dest t)
-    (file-error
-     (if (not (file-exists-p dest))
-         (signal (car err) (cdr err))
-       (ignore-errors (set-file-modes dest #o755))
-       (let ((retired (format "%s.old.%d-%d"
-                              dest (emacs-pid)
-                              (round (* 1000.0 (float-time))))))
-         (condition-case nil
-             (progn
-               (rename-file dest retired t)
-               (condition-case swap-err
-                   (progn
-                     (rename-file src dest t)
-                     (ignore-errors (delete-file retired)))
-                 (error
-                  (ignore-errors (rename-file retired dest t))
-                  (signal (car swap-err) (cdr swap-err)))))
-           (error
-            (signal (car err) (cdr err))))))))
-  dest)
-
-(defun etaf-install--native-fetch-verified (package version entry destination &optional reuse-cache)
-  "Fetch, verify size and SHA-256 for ENTRY, and atomically install to DESTINATION.
-When REUSE-CACHE is non-nil, try any verified sibling cached copy matching the
-expected SHA-256 before hitting remote mirrors."
+(defun etaf-install--native-resolve-sources (package version entry destination reuse-cache)
+  "Validate manifest ENTRY and resolve ordered fetch sources for DESTINATION."
   (let* ((file (gethash "file" entry))
          (expected-sha (gethash "sha256" entry))
          (expected-size (gethash "size" entry))
          (urls (gethash "urls" entry))
          (override (or etaf-install-native-url
-                       (etaf-install--native-local-archive-dir)))
-         (partial (concat destination ".partial"))
-         (errors nil))
+                       (etaf-install--native-local-archive-dir))))
     (unless (and (stringp file)
                  (string-match-p "\\`[a-z0-9][a-z0-9._-]*\\.\\(dylib\\|so\\|dll\\)\\'" file))
       (error "Invalid artifact file name in native manifest: %S" file))
@@ -389,15 +300,12 @@ expected SHA-256 before hitting remote mirrors."
                   package (file-name-nondirectory destination) expected-sha)))
            (remote-sources
             (cond
-             ((and override
-                   (file-name-absolute-p override)
-                   (file-directory-p override))
+             ((and override (file-name-absolute-p override) (file-directory-p override))
               (list (cons 'local
                           (let ((nested (expand-file-name
                                          (format "%s/%s/%s" package version file)
                                          override)))
-                            (if (file-exists-p nested)
-                                nested
+                            (if (file-exists-p nested) nested
                               (expand-file-name file override))))))
              ((and override
                    (or (string-prefix-p "https://" override)
@@ -409,46 +317,57 @@ expected SHA-256 before hitting remote mirrors."
                                   package version file))))
              (override
               (user-error "ETAF native URL must use HTTPS or an existing local directory"))
-             (t
-              (mapcar (lambda (u) (cons 'url u)) urls))))
+             (t (mapcar (lambda (u) (cons 'url u)) urls))))
            (sources (if cached-peer
                         (cons (cons 'local cached-peer) remote-sources)
                       remote-sources)))
       (unless sources
         (error "No download mirrors declared for %s" file))
-      (let ((ok nil))
-        (dolist (source sources)
-          (unless ok
-            (unwind-protect
-                (condition-case err
-                    (progn
-                      (when (file-exists-p partial) (delete-file partial))
-                      (if (eq (car source) 'local)
-                          (progn
-                            (unless (file-readable-p (cdr source))
-                              (error "Missing local artifact %s" (cdr source)))
-                            (copy-file (cdr source) partial t))
-                        (etaf-install--native-download-url (cdr source) partial))
-                      (let ((actual-size (file-attribute-size (file-attributes partial))))
-                        (unless (eql actual-size expected-size)
-                          (error "Size mismatch for %s: expected %d bytes, got %s"
-                                 file expected-size actual-size)))
-                      (let ((actual-sha (etaf-install--file-sha256 partial)))
-                        (unless (equal actual-sha expected-sha)
-                          (error "SHA-256 mismatch for %s: expected %s, got %s"
-                                 file expected-sha actual-sha)))
-                      (set-file-modes partial #o755)
-                      (etaf-install--native-replace-file partial destination)
-                      (with-temp-file (concat destination ".sha256")
-                        (insert expected-sha "\n"))
-                      (setq ok t))
-                  (error
-                   (push (format "%s: %s" (cdr source) (error-message-string err)) errors)))
-              (when (file-exists-p partial)
-                (ignore-errors (delete-file partial))))))
-        (unless ok
-          (user-error "Failed to download verified native module %s: %s"
-                      file (mapconcat #'identity (nreverse errors) "; ")))))))
+      (list :file file :sha expected-sha :size expected-size :sources sources))))
+
+(defun etaf-install--native-fetch-verified (package version entry destination &optional reuse-cache)
+  "Fetch, verify size and SHA-256 for ENTRY, and atomically install to DESTINATION.
+When REUSE-CACHE is non-nil, try any verified sibling cached copy matching the
+expected SHA-256 before hitting remote mirrors."
+  (let* ((spec (etaf-install--native-resolve-sources
+                package version entry destination reuse-cache))
+         (partial (concat destination ".partial"))
+         (errors nil)
+         (ok nil))
+    (dolist (source (plist-get spec :sources))
+      (unless ok
+        (unwind-protect
+            (condition-case err
+                (progn
+                  (etaf-install--native-delete-file partial)
+                  (if (eq (car source) 'local)
+                      (progn
+                        (unless (file-readable-p (cdr source))
+                          (error "Missing local artifact %s" (cdr source)))
+                        (copy-file (cdr source) partial t))
+                    (etaf-install--native-download-url (cdr source) partial))
+                  (etaf-install--native-verify-partial partial destination spec)
+                  (setq ok t))
+              (error
+               (push (format "%s: %s" (cdr source) (error-message-string err)) errors)))
+          (etaf-install--native-delete-file partial))))
+    (unless ok
+      (user-error "Failed to download verified native module %s: %s"
+                  (plist-get spec :file)
+                  (mapconcat #'identity (nreverse errors) "; ")))))
+
+(defun etaf-install--native-fetch-verified-async
+    (package version entry destination reuse-cache on-done)
+  "Asynchronously fetch, verify and install ENTRY to DESTINATION.
+Calls ON-DONE with nil on success or an error string on failure."
+  (condition-case err
+      (let ((spec (etaf-install--native-resolve-sources
+                   package version entry destination reuse-cache)))
+        (etaf-install--native-try-sources-async
+         (plist-get spec :sources) (concat destination ".partial")
+         destination spec nil on-done))
+    (error
+     (funcall on-done (error-message-string err)))))
 
 (defvar etaf-install--native-loaded-modules nil
   "Native dynamic module names loaded by `etaf-install-native' in this session.")
@@ -531,59 +450,81 @@ Return non-nil when Emacs must be restarted because an older copy is loaded."
       (or (cdr (assoc choice choices))
           (user-error "No package selected")))))
 
+(defun etaf-install--native-plan (native-pkgs platform force)
+  "Plan downloads, skipped cache hits, and activations for NATIVE-PKGS."
+  (let (tasks skipped activates)
+    (dolist (package native-pkgs)
+      (let* ((doc (or (etaf-install--native-read-manifest package)
+                      (user-error "%s is not installed or declares no native module manifest"
+                                  package)))
+             (modules (gethash "modules" doc)))
+        (dolist (mod modules)
+          (let* ((name (gethash "name" mod))
+                 (version (gethash "version" mod))
+                 (platforms (gethash "platforms" mod))
+                 (entry (and (hash-table-p platforms) (gethash platform platforms)))
+                 (dest (etaf-install--native-module-cache-path package version name platform)))
+            (unless (hash-table-p entry)
+              (let (available)
+                (when (hash-table-p platforms)
+                  (maphash (lambda (k _v) (push k available)) platforms))
+                (user-error
+                 "No prebuilt native module for %s on %s yet%s.%s"
+                 package platform
+                 (if available
+                     (format " (published: %s)"
+                             (mapconcat #'identity (sort available #'string<) ", "))
+                   "")
+                 (cond
+                  ((eq package 'ekp) " Run M-x ekp-c-module-build to compile locally.")
+                  ((etaf-install--native-manifest-path package)
+                   " The package continues working with its fallback backend.")
+                  (t "")))))
+            (dolist (lib (gethash "libraries" entry))
+              (unless (hash-table-p lib)
+                (error "Invalid companion library record for %s" name))
+              (let* ((lib-name (gethash "name" lib))
+                     (lib-sha (gethash "sha256" lib))
+                     (lib-dest (etaf-install--native-library-cache-path
+                                package version lib-name)))
+                (if (and (not force) (etaf-install--native-cached-p lib-dest lib-sha))
+                    (push (cons lib-name lib-dest) skipped)
+                  (push (list :kind 'lib :package package :version version
+                              :name lib-name :entry lib :dest lib-dest)
+                        tasks))))
+            (let* ((expected-sha (gethash "sha256" entry))
+                   (cached (and (not force) (etaf-install--native-cached-p dest expected-sha))))
+              (if cached
+                  (push (cons name dest) skipped)
+                (push (list :kind 'mod :package package :version version
+                            :name name :entry entry :dest dest)
+                      tasks))
+              (push (list package name dest (not cached)) activates))))))
+    (list :tasks (nreverse tasks)
+          :skipped (nreverse skipped)
+          :activates (nreverse activates))))
+
 (defun etaf-install--native-install-one (package platform force)
   "Download, verify and activate native modules for a single PACKAGE on PLATFORM.
 Return a plist with :installed, :skipped and :restart."
-  (let* ((doc (or (etaf-install--native-read-manifest package)
-                  (user-error "%s is not installed or declares no native module manifest" package)))
-         (modules (gethash "modules" doc))
-         installed skipped restart)
-    (dolist (mod modules)
-      (let* ((name (gethash "name" mod))
-             (version (gethash "version" mod))
-             (platforms (gethash "platforms" mod))
-             (entry (and (hash-table-p platforms) (gethash platform platforms)))
-             (dest (etaf-install--native-module-cache-path package version name platform)))
-        (unless (hash-table-p entry)
-          (let (available)
-            (when (hash-table-p platforms)
-              (maphash (lambda (k _v) (push k available)) platforms))
-            (user-error
-             "No prebuilt native module for %s on %s yet%s.%s"
-             package platform
-             (if available
-                 (format " (published: %s)" (mapconcat #'identity (sort available #'string<) ", "))
-               "")
-             (cond
-              ((eq package 'ekp) " Run M-x ekp-c-module-build to compile locally.")
-              ((etaf-install--native-manifest-path package)
-               " The package continues working with its fallback backend.")
-              (t "")))))
-        (dolist (lib (gethash "libraries" entry))
-          (unless (hash-table-p lib)
-            (error "Invalid companion library record for %s" name))
-          (let* ((lib-name (gethash "name" lib))
-                 (lib-sha (gethash "sha256" lib))
-                 (lib-dest (etaf-install--native-library-cache-path
-                            package version lib-name))
-                 (lib-cached (and (not force)
-                                  (etaf-install--native-cached-p lib-dest lib-sha))))
-            (if lib-cached
-                (push (cons lib-name lib-dest) skipped)
-              (message "ETAF: installing %s (%s)…" lib-name platform)
-              (etaf-install--native-fetch-verified package version lib lib-dest (not force))
-              (push (cons lib-name lib-dest) installed))))
-        (let* ((expected-sha (gethash "sha256" entry))
-               (cached (and (not force) (etaf-install--native-cached-p dest expected-sha))))
-          (if cached
-              (push (cons name dest) skipped)
-            (message "ETAF: downloading %s (%s)…" name platform)
-            (etaf-install--native-fetch-verified package version entry dest (not force))
-            (push (cons name dest) installed))
-          (when (etaf-install--native-activate package name dest (not cached))
-            (setq restart t)))))
+  (let* ((plan (etaf-install--native-plan (list package) platform force))
+         (installed nil)
+         (restart nil))
+    (dolist (task (plist-get plan :tasks))
+      (let ((name (plist-get task :name))
+            (dest (plist-get task :dest)))
+        (message "ETAF: %s %s (%s)…"
+                 (if (eq (plist-get task :kind) 'lib) "installing" "downloading")
+                 name platform)
+        (etaf-install--native-fetch-verified
+         (plist-get task :package) (plist-get task :version)
+         (plist-get task :entry) dest (not force))
+        (push (cons name dest) installed)))
+    (dolist (act (plist-get plan :activates))
+      (when (apply #'etaf-install--native-activate act)
+        (setq restart t)))
     (list :installed (nreverse installed)
-          :skipped (nreverse skipped)
+          :skipped (plist-get plan :skipped)
           :restart (and restart t))))
 
 (defun etaf-install--native-ensure-best-effort (package)
@@ -612,16 +553,69 @@ installation or updates.  Return a plist (:installed :skipped :failed :restart).
           :failed (nreverse failed)
           :restart (and restart t))))
 
-(defun etaf-install-native (&optional package force)
-  "Download and verify prebuilt native dynamic module(s) for PACKAGE.
-Covers PACKAGE and any installed ETAF dependencies declaring
-`native/manifest.json'.  Installs into `etaf-install-native-directory'
-\(`~/.cache/emacs-taf/native/' by default), outside `package-user-dir', so
-upgrades preserve compatible binaries and no compiler is needed.  With prefix
-argument FORCE, re-download even when a verified copy is already cached.
-Return a report plist."
-  (interactive
-   (list (etaf-install--read-native-target) current-prefix-arg))
+(defun etaf-install--native-finish-async
+    (package native-pkgs platform installed skipped activates on-complete)
+  "Activate downloaded modules, report completion and notify ON-COMPLETE."
+  (let ((restart nil))
+    (dolist (act activates)
+      (when (apply #'etaf-install--native-activate act)
+        (setq restart t)))
+    (let* ((report (list :package package
+                         :packages native-pkgs
+                         :platform platform
+                         :installed (nreverse installed)
+                         :skipped skipped
+                         :restart (and restart t)))
+           (msg (format "ETAF: native module for %s is ready (%s)%s."
+                        package platform
+                        (if restart "; restart Emacs to activate the new version" ""))))
+      (message "%s" msg)
+      (when on-complete (funcall on-complete msg report))
+      report)))
+
+(defun etaf-install--native-run-async (package native-pkgs platform force &optional on-complete)
+  "Download, verify and activate NATIVE-PKGS asynchronously without blocking UI."
+  (let* ((plan (etaf-install--native-plan native-pkgs platform force))
+         (tasks (plist-get plan :tasks))
+         (skipped (plist-get plan :skipped))
+         (activates (plist-get plan :activates))
+         (total (length tasks))
+         (installed nil))
+    (if (null tasks)
+        (etaf-install--native-finish-async
+         package native-pkgs platform installed skipped activates on-complete)
+      (cl-labels
+          ((step (remaining idx)
+             (if (null remaining)
+                 (etaf-install--native-finish-async
+                  package native-pkgs platform installed skipped activates on-complete)
+               (let* ((task (car remaining))
+                      (name (plist-get task :name))
+                      (dest (plist-get task :dest)))
+                 (message "ETAF: downloading %s (%s) [%d/%d]…" name platform idx total)
+                 (etaf-install--native-fetch-verified-async
+                  (plist-get task :package)
+                  (plist-get task :version)
+                  (plist-get task :entry)
+                  dest
+                  (not force)
+                  (lambda (err-msg)
+                    (if err-msg
+                        (let ((msg (format "ETAF: native download failed for %s: %s"
+                                           package err-msg)))
+                          (message "%s" msg)
+                          (when on-complete (funcall on-complete msg nil)))
+                      (push (cons name dest) installed)
+                      (step (cdr remaining) (1+ idx)))))))))
+        (step tasks 1))
+      (list :status 'in-progress
+            :package package
+            :packages native-pkgs
+            :platform platform
+            :pending total))))
+
+(defun etaf-install--native-run (&optional package force on-complete)
+  "Run native module install synchronously in batch mode or async in GUI."
   (unless package--initialized (package-initialize))
   (unless (and (boundp 'module-file-suffix) module-file-suffix (fboundp 'module-load))
     (user-error "This Emacs was built without dynamic module support (`module-load')"))
@@ -629,26 +623,43 @@ Return a report plist."
          (native-pkgs (etaf-install--native-packages-for-target package))
          (platform (or (etaf-install--native-platform)
                        (user-error "Unsupported platform for prebuilt native modules (%s / %s)"
-                                   system-type system-configuration)))
-         installed skipped restart)
+                                   system-type system-configuration))))
     (unless native-pkgs
       (user-error "%s is not installed or declares no native module manifest" package))
-    (dolist (native-pkg native-pkgs)
-      (let ((one (etaf-install--native-install-one native-pkg platform force)))
-        (setq installed (append installed (plist-get one :installed))
-              skipped (append skipped (plist-get one :skipped)))
-        (when (plist-get one :restart)
-          (setq restart t))))
-    (let ((report (list :package package
-                        :packages native-pkgs
-                        :platform platform
-                        :installed installed
-                        :skipped skipped
-                        :restart (and restart t))))
-      (message "ETAF: native module for %s is ready (%s)%s."
-               package platform
-               (if restart "; restart Emacs to activate the new version" ""))
-      report)))
+    (if noninteractive
+        (let (installed skipped restart)
+          (dolist (native-pkg native-pkgs)
+            (let ((one (etaf-install--native-install-one native-pkg platform force)))
+              (setq installed (append installed (plist-get one :installed))
+                    skipped (append skipped (plist-get one :skipped)))
+              (when (plist-get one :restart)
+                (setq restart t))))
+          (let* ((report (list :package package
+                               :packages native-pkgs
+                               :platform platform
+                               :installed installed
+                               :skipped skipped
+                               :restart (and restart t)))
+                 (msg (format "ETAF: native module for %s is ready (%s)%s."
+                              package platform
+                              (if restart "; restart Emacs to activate the new version" ""))))
+            (message "%s" msg)
+            (when on-complete (funcall on-complete msg report))
+            report))
+      (etaf-install--native-run-async package native-pkgs platform force on-complete))))
+
+(defun etaf-install-native (&optional package force)
+  "Download and verify prebuilt native dynamic module(s) for PACKAGE.
+Covers PACKAGE and any installed ETAF dependencies declaring
+`native/manifest.json'.  Installs into `etaf-install-native-directory'
+\(`~/.cache/emacs-taf/native/' by default), outside `package-user-dir', so
+upgrades preserve compatible binaries and no compiler is needed.  With prefix
+argument FORCE, re-download even when a verified copy is already cached.
+Downloads asynchronously without freezing interactive GUI Emacs, and runs
+synchronously in `noninteractive' batch mode.  Return a report plist."
+  (interactive
+   (list (etaf-install--read-native-target) current-prefix-arg))
+  (etaf-install--native-run package force))
 
 (provide 'etaf-install-native)
 ;;; etaf-install-native.el ends here

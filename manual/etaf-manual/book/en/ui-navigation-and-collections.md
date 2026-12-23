@@ -12,9 +12,9 @@ State stays caller-owned. Tabs take an active key, the accordion an open key lis
 
 ## Tabs, breadcrumb and steps
 
-<!-- index: etaf-tabs; etaf-breadcrumb; etaf-steps -->
+<!-- index: etaf-ui-tabs; etaf-ui-breadcrumb; etaf-ui-steps -->
 
-#### Component: etaf-tabs (&key items active on-change variant framed)
+#### Component: etaf-ui-tabs (&key items active on-change variant framed)
 
 Render controlled tabs from unique scalar keys and labels.
 
@@ -35,7 +35,7 @@ Render controlled tabs from unique scalar keys and labels.
 
 **See also.** `etaf-ui-steps`, `etaf-ui-accordion`.
 
-#### Component: etaf-breadcrumb (&key items on-select)
+#### Component: etaf-ui-breadcrumb (&key items on-select)
 
 Render a navigation trail of strings; ON-SELECT receives a zero-based index.
 
@@ -49,7 +49,7 @@ Render a navigation trail of strings; ON-SELECT receives a zero-based index.
 
 **Example.** `(etaf-ui-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)` 
 
-#### Component: etaf-steps (&key items current on-change orientation start list-style)
+#### Component: etaf-ui-steps (&key items current on-change orientation start list-style)
 
 Render ordered steps as a horizontal interactive stepper strip or a static vertical numbered/bulleted list.
 
@@ -80,9 +80,9 @@ Render ordered steps as a horizontal interactive stepper strip or a static verti
 
 ## Disclosure and collections
 
-<!-- index: etaf-accordion; etaf-tree; etaf-list -->
+<!-- index: etaf-ui-accordion; etaf-ui-tree; etaf-ui-list -->
 
-#### Component: etaf-accordion (&key items open on-toggle multiple)
+#### Component: etaf-ui-accordion (&key items open on-toggle multiple)
 
 Render controlled disclosure sections. Items contain `:key`, `:label` and string or zero-argument function `:content`. OPEN is a list of expanded keys.
 
@@ -101,7 +101,7 @@ Render controlled disclosure sections. Items contain `:key`, `:label` and string
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
-#### Component: etaf-tree (&key items expanded on-toggle on-select lines)
+#### Component: etaf-ui-tree (&key items expanded on-toggle on-select lines)
 
 Render nested items with caller-owned expanded keys and selection callbacks.
 
@@ -123,7 +123,7 @@ Render nested items with caller-owned expanded keys and selection callbacks.
 
 **See also.** `etaf-ui-list`.
 
-#### Component: etaf-list (&key items on-select checkbox selected)
+#### Component: etaf-ui-list (&key items on-select checkbox selected)
 
 Render a selectable list. ITEMS contain `:key`, `:title` and optional `:description`; selection is reported to ON-SELECT.
 
@@ -143,7 +143,7 @@ Render a selectable list. ITEMS contain `:key`, `:title` and optional `:descript
                     (:key b :title "Beta")))
 ```
 
-#### Component: etaf-virtual-list (&key items item-key render-item item-height estimate-height overscan height width selected-key on-select on-activate on-scroll scroll-anchor empty-view empty-label keys region focus-group ref class label)
+#### Component: etaf-ui-virtual-list (&key items item-key render-item item-height estimate-height overscan height width selected-key on-select on-activate on-scroll scroll-anchor empty-view empty-label keys region focus-group ref class label)
 
 Render a windowed virtual scrolling list whose mounted Host count stays proportional to the visible viewport instead of the total item count.
 
@@ -171,9 +171,9 @@ Render a windowed virtual scrolling list whose mounted Host count stays proporti
 
 ## Pagination
 
-<!-- index: etaf-pagination; controller pager; page summary -->
+<!-- index: etaf-ui-pagination; controller pager; page summary -->
 
-#### Component: etaf-pagination (&key controller previous-ref next-ref previous-label next-label class color bgcolor border padding aria-label)
+#### Component: etaf-ui-pagination (&key controller previous-ref next-ref previous-label next-label class color bgcolor border padding aria-label)
 
 Render a controlled pager whose callbacks follow its committed CONTROLLER.
 
@@ -195,11 +195,11 @@ Render a controlled pager whose callbacks follow its committed CONTROLLER.
 
 ## Keyboard hint bar and cue tokens
 
-<!-- index: etaf-key-hint-bar; keyboard hint bar; cue tokens -->
+<!-- index: etaf-ui-key-hint-bar; keyboard hint bar; cue tokens -->
 
 The catalog provides a compact bottom keyboard hint bar along with cue and region border Theme tokens used by quick-jump badges and focus cues.
 
-#### Component: etaf-key-hint-bar (&key items show-core)
+#### Component: etaf-ui-key-hint-bar (&key items show-core)
 
 Render a compact single-line bottom keyboard hint bar.
 

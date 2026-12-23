@@ -75,9 +75,9 @@ Return the text input currently editing in RUNTIME, or nil. RUNTIME defaults to 
 
 ## The search field
 
-<!-- index: etaf-search-field; search pill; clear button; live query -->
+<!-- index: etaf-ui-search-field; search pill; clear button; live query -->
 
-#### Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
+#### Component: etaf-ui-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
 
 Render a rounded pill search field editing a controlled query through `etaf-text-input`, so ON-CHANGE sees every keystroke.
 
@@ -99,9 +99,9 @@ Render a rounded pill search field editing a controlled query through `etaf-text
 
 ## The number input
 
-<!-- index: etaf-number-input; stepper; draft value; bounded integer -->
+<!-- index: etaf-ui-number-input; stepper; draft value; bounded integer -->
 
-#### Component: etaf-number-input (&key value label on-change disabled min max bind hide-label ref)
+#### Component: etaf-ui-number-input (&key value label on-change disabled min max bind hide-label ref)
 
 Render a controlled stepper NumberInput: a muted LABEL, a − stepper, the value pill and a + stepper.
 

@@ -133,10 +133,13 @@
   "Return the instance store for DESKTOP, creating it when needed."
   (let ((desktop (etaf-desktop--controller desktop)))
     (or (gethash desktop etaf-desktop--app-stores)
-        (puthash desktop
-                 (etaf-desktop--app-store-create
-                  :instances (make-hash-table :test #'equal) :next-id 1)
-                 etaf-desktop--app-stores))))
+        (progn
+          (setf (etaf-desktop--controller-window-event-listener desktop)
+                #'etaf-desktop--application-window-event)
+          (puthash desktop
+                   (etaf-desktop--app-store-create
+                    :instances (make-hash-table :test #'equal) :next-id 1)
+                   etaf-desktop--app-stores)))))
 
 (defun etaf-desktop--instance-has-visible-window-p (desktop instance)
   "Return non-nil when INSTANCE owns a visible, non-minimized window."
@@ -552,10 +555,6 @@ When FORCE is nil, signal if any desktop still has a live instance of ID."
       (setf (etaf-desktop--instance-status instance) (if callback-error 'error 'closed)
             (etaf-desktop--instance-error instance) callback-error))
     (etaf-desktop--instance-plist instance)))
-
-;; Register application registry hooks on `etaf-desktop-state'.
-(setq etaf-desktop--window-event-fn #'etaf-desktop--application-window-event
-      etaf-desktop--close-instances-fn #'etaf-desktop--close-all-instances)
 
 (provide 'etaf-desktop-apps)
 ;;; etaf-desktop-apps.el ends here

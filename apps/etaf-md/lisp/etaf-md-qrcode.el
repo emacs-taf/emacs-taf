@@ -13,11 +13,8 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'etaf-doc)
-(require 'etaf-md-node)
 (require 'etaf-md-session)
 (require 'etaf-md-cache)
-(require 'etaf-md-media)
-(require 'etaf-md-env)
 
 (defconst etaf-md-qrcode--cache-directory
   (expand-file-name "qrcode/" etaf-md-cache--root-directory)
@@ -46,21 +43,8 @@
       (plist-put (copy-sequence block) :qr file)
     block))
 
-(defun etaf-md-qrcode-cached-p (env)
-  "Return non-nil when ENV's block has its drawing on disk."
-  (when-let* ((node (etaf-md-env-node env))
-              (path (plist-get (etaf-md-node-block node) :qr)))
-    (file-exists-p path)))
-
-(defun etaf-md-qrcode-view (env)
-  "Return ENV's QR code as a picture, or nil while it is not drawn yet."
-  (let* ((node (etaf-md-env-node env))
-         (path (plist-get (etaf-md-node-block node) :qr)))
-    (when (and path (file-exists-p path))
-      (etaf-md--media-picture path (etaf-md--component-view-env env) 24 24))))
-
-(defun etaf-md-qrcode-request (session)
-  "Start the asynchronous QR drawings SESSION's page needs and does not show."
+(defun etaf-md-qrcode-request (session &optional on-ready)
+  "Start asynchronous QR drawings SESSION's page needs, calling ON-READY on finish."
   (when (etaf-doc-qrcode-available-p)
     (let ((texts nil))
       (dolist (entry (plist-get (etaf-md--read session :document) :children))
@@ -70,16 +54,9 @@
         (etaf-doc-qrcode-request-texts
          (nreverse texts)
          (lambda ()
-           (cond
-            (etaf-md--typeset-changed-fn
-             (funcall etaf-md--typeset-changed-fn session))
-            (etaf-md--refresh-assets-fn
-             (funcall etaf-md--refresh-assets-fn session))))
+           (when (functionp on-ready)
+             (funcall on-ready session)))
          etaf-md-qrcode--cache-directory)))))
-
-(etaf-md--register-asset-attacher
- 'qrcode (lambda (block _env _session) (etaf-md-qrcode-attach block)))
-(etaf-md--register-asset-requester 'qrcode 'etaf-md-qrcode-request)
 
 (provide 'etaf-md-qrcode)
 ;;; etaf-md-qrcode.el ends here

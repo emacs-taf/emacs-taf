@@ -14,9 +14,9 @@ Choice controls read input through the same contract. An explicit `:value` or `:
 
 ## The button
 
-<!-- index: etaf-button; button variant; failed publication; ghost -->
+<!-- index: etaf-ui-button; button variant; failed publication; ghost -->
 
-#### Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
+#### Component: etaf-ui-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
 
 Render a standard pressable Button with a committed callback.
 
@@ -48,9 +48,9 @@ Render a standard pressable Button with a committed callback.
 
 ## Checkbox and switch
 
-<!-- index: etaf-checkbox; etaf-switch; checkbox mark; switch state -->
+<!-- index: etaf-ui-checkbox; etaf-ui-switch; checkbox mark; switch state -->
 
-#### Component: etaf-checkbox (&key checked label on-change disabled bind)
+#### Component: etaf-ui-checkbox (&key checked label on-change disabled bind)
 
 Render a controlled Checkbox whose next value is sent to ON-CHANGE.
 
@@ -70,7 +70,7 @@ Render a controlled Checkbox whose next value is sent to ON-CHANGE.
 
 **See also.** `etaf-ui-switch`, `:ui-checkbox-enabled-fg`.
 
-#### Component: etaf-switch (&key checked label on-change disabled bind)
+#### Component: etaf-ui-switch (&key checked label on-change disabled bind)
 
 Render a controlled binary switch with Checkbox's ownership contract.
 
@@ -86,9 +86,9 @@ Render a controlled binary switch with Checkbox's ownership contract.
 
 ## Radio and segmented
 
-<!-- index: etaf-radio; etaf-segmented; option alist; tab list -->
+<!-- index: etaf-ui-radio; etaf-ui-segmented; option alist; tab list -->
 
-#### Component: etaf-radio (&key value options label on-change disabled bind)
+#### Component: etaf-ui-radio (&key value options label on-change disabled bind)
 
 Render a controlled single-choice group from an options alist.
 
@@ -109,7 +109,7 @@ Render a controlled single-choice group from an options alist.
 
 **See also.** `etaf-ui-segmented`, `:ui-button-secondary-bg`.
 
-#### Component: etaf-segmented (&key value options on-change disabled bind)
+#### Component: etaf-ui-segmented (&key value options on-change disabled bind)
 
 Render a compact mutually-exclusive selector from an options alist.
 
@@ -132,9 +132,9 @@ Render a compact mutually-exclusive selector from an options alist.
 
 Use `etaf-ui-number-input` for in-place integer entry with unit steppers and an optional empty value, `etaf-ui-slider` for a required step-aligned integer with keyboard increments and a native number prompt, and `etaf-ui-range` for pointer scrubbing with intermediate versus committed numeric values. They share caller-owned values but not the same editing or callback contract.
 
-<!-- index: etaf-slider; integer slider; native prompt; step alignment -->
+<!-- index: etaf-ui-slider; integer slider; native prompt; step alignment -->
 
-#### Component: etaf-slider (&key value min max step label on-change disabled bind)
+#### Component: etaf-ui-slider (&key value min max step label on-change disabled bind)
 
 Render a controlled numeric slider.
 
@@ -154,9 +154,9 @@ Render a controlled numeric slider.
 
 ## Range
 
-<!-- index: etaf-range; retained fill; drag preview; commit callback; reactive bounds -->
+<!-- index: etaf-ui-range; retained fill; drag preview; commit callback; reactive bounds -->
 
-#### Component: etaf-range (&key value min max step key-step on-change on-commit disabled color track-color bar-height label ref fill-ref)
+#### Component: etaf-ui-range (&key value min max step key-step on-change on-commit disabled color track-color bar-height label ref fill-ref)
 
 Render a controlled interactive Range (progress, seek, volume) within MIN..MAX.
 
@@ -297,7 +297,7 @@ The unfilled track of a range bar.
 
 A header line and a mode line hold text, not Components.  `etaf-ui-toggle-strip` is the same choice control as text, so a title bar or a status row can offer a small mutually exclusive switch without a second layout.
 
-#### Function: etaf-toggle-strip (&key options value on-change theme label surface)
+#### Function: etaf-ui-toggle-strip (&key options value on-change theme label surface)
 
 Return a two-way or three-way choice as one row of boxes for a text row.
 
@@ -312,7 +312,7 @@ Return a two-way or three-way choice as one row of boxes for a text row.
 **Example.**
 
 ```elisp
-(let ((theme (etaf-ui-theme-tokens '(:bg "#FAFAFA" :fg "#383A42"))))
+(let ((theme (etaf-theme-tokens '(:bg "#FAFAFA" :fg "#383A42"))))
   (setq-local header-line-format
               (etaf-ui-toggle-strip :options '((light . "亮") (auto . "随") (dark . "暗"))
                                  :value 'auto :theme theme

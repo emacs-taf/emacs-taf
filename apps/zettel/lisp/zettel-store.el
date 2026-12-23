@@ -401,22 +401,58 @@ and nil consults `zettel-seed-demo-on-empty'."
                 :order-by '((:pinned . desc) (:updated . desc)))))
     (mapcar #'zettel--hydrate-row rows)))
 
+(defun zettel--store-like-search (db query cap)
+  "Fallback parameterized SQLite LIKE search on `cards' for QUERY on DB."
+  (let* ((tokens (split-string (string-trim (or query "")) "[ \t]+" t))
+         (clauses
+          (mapcar (lambda (tok)
+                    (let ((pat (concat "%" tok "%")))
+                      (list 'or
+                            (list 'like :title pat)
+                            (list 'like :source pat)
+                            (list 'like :tags pat)
+                            (list 'like :body pat))))
+                  tokens)))
+    (when clauses
+      (etaf-db-select
+       db 'cards
+       :columns '(:id :relpath :mtime :size :title :source :tags
+                  :links :excerpt :pinned :archived :created :updated)
+       :where (cons 'and clauses)
+       :order-by '((:pinned . desc) (:updated . desc))
+       :limit cap))))
+
 (defun zettel-store-search (store query &optional limit)
   "Run indexed FTS5 full-text search over cards in STORE for QUERY."
   (let ((trimmed (string-trim (or query ""))))
     (when (not (string-empty-p trimmed))
       (let* ((db (zettel--ensure-db store))
              (cap (or limit 50))
-             (hits (condition-case _err
-                       (etaf-db-fts-search
-                        db 'cards trimmed
-                        :literal t
-                        :columns '(:id :relpath :mtime :size :title :source
-                                   :tags :links :excerpt :pinned :archived
-                                   :created :updated)
-                        :limit cap)
-                     (etaf-db-error nil))))
-        (mapcar #'zettel--hydrate-row hits)))))
+             (fts-hits (condition-case _err
+                           (etaf-db-fts-search
+                            db 'cards trimmed
+                            :literal t
+                            :columns '(:id :relpath :mtime :size :title :source
+                                       :tags :links :excerpt :pinned :archived
+                                       :created :updated)
+                            :limit cap)
+                         (etaf-db-error nil)))
+             (needs-like (or (null fts-hits)
+                             (string-match-p "[^[:ascii:]]" trimmed)))
+             (rows
+              (if (not needs-like)
+                  fts-hits
+                (let ((seen (make-hash-table :test #'equal))
+                      (merged nil))
+                  (dolist (row fts-hits)
+                    (puthash (plist-get row :id) t seen)
+                    (push row merged))
+                  (dolist (row (zettel--store-like-search db trimmed cap))
+                    (unless (gethash (plist-get row :id) seen)
+                      (puthash (plist-get row :id) t seen)
+                      (push row merged)))
+                  (nreverse merged)))))
+        (mapcar #'zettel--hydrate-row rows)))))
 
 (defun zettel-store-backlinks (store card-id &optional card-title)
   "Return hydrated cards linking to CARD-ID or CARD-TITLE via `card_links'."

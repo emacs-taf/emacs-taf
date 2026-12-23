@@ -26,12 +26,6 @@
 (require 'etaf-reader-store)
 (require 'etaf-reader-library)
 
-(declare-function etaf-reader--line-content "etaf-reader-views" (session line theme))
-(declare-function etaf-reader--line-image "etaf-reader-views" (session line))
-(declare-function etaf-reader--sidebar-bar-text "etaf-reader-views" (theme percent &optional columns))
-(declare-function etaf-reader--restore-preferences "etaf-reader-navigation" (session))
-(declare-function etaf-reader--sync-shelf-cursor "etaf-reader-navigation" (session))
-
 (defcustom etaf-reader-font-size nil
   "Optional text size override (CSS pixels) for the reading column."
   :type '(choice (const :tag "Theme default" nil) integer)
@@ -95,16 +89,16 @@ an ordinary publication (a chapter, a styled window or a reflow)."
 ;;; Session
 ;;; ---------------------------------------------------------------------------
 
-(cl-defun etaf-reader-create (&key parser theme)
-  "Create a headless reader session and return it.
-PARSER defaults to the `ebook-parse' backend; THEME defaults to
-`etaf-reader-theme'."
+(defun etaf-reader--make-session (&optional parser theme)
+  "Build an unconfigured reader session plist for PARSER and THEME."
   (let ((session (list
                   :parser (or parser etaf-reader-default-parser)
                   :store-file etaf-reader-store-file
                   :cache-directory etaf-reader-cache-directory
                   :history nil
                   :buffer nil
+                  :actions nil
+                  :display-window-fn nil
                   :view (etaf-ref 'shelf :name 'etaf-reader-view)
                   :message (etaf-ref nil :name 'etaf-reader-message)
                   :books (etaf-ref nil :name 'etaf-reader-books)
@@ -154,8 +148,6 @@ PARSER defaults to the `ebook-parse' backend; THEME defaults to
     ;; render would replace every line Behavior on each page turn.
     (plist-put session :drag-handler
                (lambda (gesture) (etaf-reader--drag session gesture)))
-    (etaf-reader--restore-preferences session)
-    (when theme (etaf-reader--write session :theme theme))
     session))
 
 (defun etaf-reader-state (session)
@@ -581,6 +573,33 @@ stored annotations of that chapter index."
   "Clamp LINE to SESSION's current chapter."
   (max 0 (min (max 0 (1- (length (etaf-reader--read session :lines)))) line)))
 
+(defun etaf-reader--line-image (session line)
+  "Return LINE's picture as (:src :columns :rows), or nil when unavailable.
+Uses the cached image dimension loader in `etaf-reader-library' so Views stay
+pure and never invoke `create-image' synchronously during render."
+  (let* ((src (plist-get line :src))
+         (book (etaf-reader--read session :book))
+         (id (plist-get book :id))
+         (path (and src id
+                    (expand-file-name src (etaf-reader--cache-book-directory id)))))
+    (when (and path (file-readable-p path))
+      (let* ((metrics (etaf-reader--read session :metrics))
+             (columns (min 40 (max 16 (or (plist-get metrics :columns) 40))))
+             (max-rows (max 4 (min 24 (- (or (plist-get metrics :rows) 20) 2))))
+             (pixels (etaf-reader--image-pixel-size path))
+             (dm (and (fboundp 'etaf-display-metrics)
+                      (plist-get (etaf-display-capabilities) :graphic)
+                      (etaf-display-metrics)))
+             (char-width (max 1 (or (plist-get dm :char-width)
+                                    (frame-char-width))))
+             (char-height (max 1 (or (plist-get dm :line-height)
+                                     (frame-char-height))))
+             (rows (if pixels
+                       (max 1 (min max-rows (round (/ (* columns char-width (cdr pixels))
+                                                      (* (car pixels) char-height)))))
+                     (min max-rows 8))))
+        (list :src path :columns columns :rows rows)))))
+
 (defun etaf-reader--line-visual-rows (session line max-rows)
   "Return how many screen rows LINE occupies in SESSION, bounded by MAX-ROWS."
   (if (eq (plist-get line :kind) 'img)
@@ -638,63 +657,17 @@ holds ROWS lines and COUNT equals `(* rows spread)'."
          (top (or start (etaf-reader--read session :line))))
     (plist-get (etaf-reader--pack-columns session lines top rows spread) :count)))
 
-(defun etaf-reader--display-window (session)
-  "Replace the visible line texts and status through retained Hosts.
-Return non-nil when the retained update committed; nil when the caller must
-publish ordinarily instead."
-  (let* ((buffer (plist-get session :buffer))
-         (runtime (and (buffer-live-p buffer) (etaf-runtime-for-buffer buffer)))
-         (lines (etaf-reader--read session :lines))
-         (metrics (etaf-reader--read session :metrics))
-         (top (etaf-reader--read session :line))
-         (rows (max 1 (or (plist-get metrics :rows) 20)))
-         (spread (max 1 (or (plist-get metrics :spread) 1)))
-         (window (nthcdr top lines))
-         (theme (etaf-reader--read session :theme)))
-    (when (and runtime (etaf-runtime-mounted-p runtime)
-               (eq (etaf-reader--read session :view) 'reader)
-               (null (etaf-reader--read session :pane))
-               (null (etaf-reader--read session :toolbar))
-               ;; Columns holding a picture render line by line instead of
-               ;; one retained text slot, on the new page or the shown one.
-               (not (cl-some (lambda (line) (eq (plist-get line :kind) 'img))
-                             (seq-take window (* rows spread))))
-               (cl-loop for column below spread
-                        always (etaf-runtime-host-props-for
-                                runtime (intern (format "reader-column-%d" column)))))
-      (let* ((percent (etaf-reader-percent session))
-             (percent-str (etaf-reader-percent-text session))
-             (updates (list (cons 'reader-page
-                                  (concat (etaf-reader--page-label session) " · "
-                                          percent-str)))))
-        (when (etaf-runtime-host-props-for runtime 'reader-sidebar-pct)
-          (push (cons 'reader-sidebar-pct percent-str) updates))
-        (when (etaf-runtime-host-props-for runtime 'reader-sidebar-bar)
-          (push (cons 'reader-sidebar-bar
-                      (etaf-reader--sidebar-bar-text theme percent 22))
-                updates))
-        (dotimes (column spread)
-          (push (cons (intern (format "reader-column-%d" column))
-                      (mapconcat
-                       #'identity
-                       (cl-loop repeat rows
-                                collect (etaf-reader--line-content
-                                         session (pop window) theme))
-                       "\n"))
-                updates))
-        (etaf-runtime-update-host-contents runtime updates)
-        t))))
-
 (defun etaf-reader-goto-line (session line)
   "Move SESSION's top line to LINE.
 Mounted pages use fixed retained text slots, including titles and annotations.
 An open dialog or toolbar instead receives an ordinary publication."
   (let* ((line (etaf-reader--clamp-line session line))
-         (previous (etaf-reader--read session :line)))
+         (previous (etaf-reader--read session :line))
+         (display-fn (plist-get session :display-window-fn)))
     (unless (equal previous line)
       (etaf-reader--write session :line line)
       (condition-case error-data
-          (unless (etaf-reader--display-window session)
+          (unless (and display-fn (funcall display-fn session))
             (etaf-reader-repaint session))
         (error
          (etaf-reader--write session :line previous)
@@ -1067,10 +1040,9 @@ Return a plist `(:query :matches :index)' and jump to the first match."
 ;;; Books
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-reader-open-book (session book &optional parser)
-  "Open BOOK in SESSION, importing it first when needed."
-  (let* ((book (etaf-reader-library-ensure book (or parser (plist-get session :parser))))
-         (book (plist-put (copy-sequence book) :title (etaf-reader--book-title book)))
+(defun etaf-reader--finish-open-book (session book)
+  "Display an already-imported BOOK in SESSION and return it."
+  (let* ((book (plist-put (copy-sequence book) :title (etaf-reader--book-title book)))
          (chapters (etaf-reader-chapter-summaries (plist-get book :id)))
          (state (and etaf-reader-remember-positions
                      (etaf-reader-store-state (plist-get book :id)))))
@@ -1103,17 +1075,42 @@ Return a plist `(:query :matches :index)' and jump to the first match."
     (etaf-reader-schedule-save session)
     book))
 
-(defun etaf-reader-show-shelf (session)
-  "Return SESSION to its shelf."
-  (etaf-reader-save-now session)
-  (etaf-batch
-    (etaf-reader--write session :books (etaf-reader-store-books))
-    (etaf-reader--write session :view 'shelf)
-    (etaf-reader--write session :pane nil)
-    (etaf-reader-clear-selection session)
-    (etaf-reader-message session nil))
-  (etaf-reader-refresh-states session)
-  (etaf-reader--sync-shelf-cursor session))
+(defun etaf-reader--open-book-and-then (session book &optional on-opened parser)
+  "Open BOOK in SESSION, importing asynchronously in interactive GUI sessions.
+Calls ON-OPENED (when non-nil) with the opened book once ready."
+  (let* ((eff-parser (or parser (plist-get session :parser) etaf-reader-default-parser))
+         (cached (etaf-reader-store-chapters (plist-get book :id)))
+         (async-p (and (not cached)
+                       (not noninteractive)
+                       (buffer-live-p (plist-get session :buffer))
+                       (plist-get eff-parser :extract-async))))
+    (if async-p
+        (let ((store-file (plist-get session :store-file))
+              (cache-dir (plist-get session :cache-directory)))
+          (etaf-reader-message session
+                               (format "正在导入《%s》…" (etaf-reader--book-title book)))
+          (etaf-reader-library-import-async
+           book
+           (lambda (imported)
+             (let ((etaf-reader-store-file store-file)
+                   (etaf-reader-cache-directory cache-dir))
+               (etaf-reader-guard
+                session
+                (lambda ()
+                  (let ((opened (etaf-reader--finish-open-book session imported)))
+                    (when on-opened (funcall on-opened opened)))))))
+           (lambda (msg)
+             (etaf-reader-message session msg))
+           eff-parser)
+          nil)
+      (let* ((imported (etaf-reader-library-ensure book eff-parser))
+             (opened (etaf-reader--finish-open-book session imported)))
+        (when on-opened (funcall on-opened opened))
+        opened))))
+
+(defun etaf-reader-open-book (session book &optional parser)
+  "Open BOOK in SESSION, importing it first when needed."
+  (etaf-reader--open-book-and-then session book nil parser))
 
 (defun etaf-reader-refresh-states (session)
   "Cache every book's reading state in SESSION, keyed by book id."
@@ -1127,20 +1124,6 @@ Return a plist `(:query :matches :index)' and jump to the first match."
   "Return BOOK-ID's cached reading state row, or nil."
   (let ((table (etaf-reader--read session :states)))
     (and (hash-table-p table) (gethash book-id table))))
-
-(defun etaf-reader-refresh-library (session)
-  "Rescan the library and refresh SESSION's shelf rows."
-  (let ((report (etaf-reader-library-scan :parser (plist-get session :parser))))
-    (etaf-reader--write session :books (etaf-reader-store-books))
-    (etaf-reader-refresh-states session)
-    (etaf-reader--sync-shelf-cursor session)
-    (etaf-reader-message session
-                         (format "书库：共 %d 本，新增 %d，更新 %d，失败 %d"
-                                 (plist-get report :total)
-                                 (plist-get report :new)
-                                 (plist-get report :changed)
-                                 (plist-get report :failed)))
-    report))
 
 (defun etaf-reader-books (session)
   "Return SESSION's shelf rows filtered by the current filter.

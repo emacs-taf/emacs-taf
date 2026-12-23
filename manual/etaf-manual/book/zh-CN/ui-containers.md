@@ -16,9 +16,9 @@
 
 ## 面板组件
 
-<!-- index: etaf-panel; header slot; titled region -->
+<!-- index: etaf-ui-panel; header slot; titled region -->
 
-#### Component: etaf-panel (&key title variant)
+#### Component: etaf-ui-panel (&key title variant)
 
 渲染一个带标题、具名 header 与 default slot 的面板。
 
@@ -42,9 +42,9 @@
 
 ## 卡片组件
 
-<!-- index: etaf-card; description line; variant class -->
+<!-- index: etaf-ui-card; description line; variant class -->
 
-#### Component: etaf-card (&key title description icon variant width text-align on-press)
+#### Component: etaf-ui-card (&key title description icon variant width text-align on-press)
 
 渲染一个可复用的带标题表面，带 default 内容 slot。
 
@@ -75,9 +75,9 @@
 
 ## 分隔线组件
 
-<!-- index: etaf-divider; horizontal rule; vertical rule; separator label -->
+<!-- index: etaf-ui-divider; horizontal rule; vertical rule; separator label -->
 
-#### Component: etaf-divider (&key orientation label)
+#### Component: etaf-ui-divider (&key orientation label)
 
 渲染水平或垂直分隔线，可带居中标签。
 

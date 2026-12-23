@@ -245,7 +245,7 @@ a renderer bug."
     (etaf-manual-reader-test--with-reader session
       (let ((text (etaf-manual-reader-test--text)))
         (should (string-match-p "按钮与选择控件" text))
-        (should (string-match-p "etaf-button" text))
+        (should (string-match-p "etaf-ui-button" text))
         (should (string-match-p "Component" text))))))
 
 (ert-deftest etaf-manual-reader-key-help-lists-reader-keys ()

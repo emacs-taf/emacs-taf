@@ -16,7 +16,6 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 'etaf-manual-book)
 
 ;;;; Strings
 
@@ -329,15 +328,15 @@ first character's Pinyin, and terms led by a symbol form the first group."
   (let ((terms (make-hash-table :test #'equal)))
     (dolist (chapter chapters)
       (let* ((id (plist-get chapter :id))
+             (title-anchor (plist-get chapter :title-anchor))
              (titles (make-hash-table :test #'equal)))
-        (puthash (etaf-manual--slug (plist-get chapter :title))
-                 (plist-get chapter :title) titles)
+        (when title-anchor
+          (puthash title-anchor (plist-get chapter :title) titles))
         (dolist (node (plist-get chapter :nodes))
           (puthash (plist-get node :anchor) (plist-get node :title) titles))
         (dolist (record (plist-get chapter :index))
           (let* ((term (plist-get record :term))
-                 (anchor (or (plist-get record :anchor)
-                             (etaf-manual--slug (plist-get chapter :title))))
+                 (anchor (or (plist-get record :anchor) title-anchor))
                  (target (format "%s.md#%s" id anchor))
                  (label (or (gethash anchor titles) (plist-get chapter :title)))
                  (entry (format "[%s](%s)" label target))
@@ -367,7 +366,7 @@ first character's Pinyin, and terms led by a symbol form the first group."
                groups)))))
 
 (defconst etaf-manual-generate--symbol-packages
-  '("ecss" "ekp" "ebox" "etaf-ui" "etaf-db" "etaf")
+  '("ecss" "ekp" "ebox" "etaf-ui" "etaf-media" "etaf-doc" "etaf")
   "Package prefixes that group the symbol index, longer prefixes first.")
 
 (defun etaf-manual-generate--symbol-group (name kind language)
@@ -397,7 +396,7 @@ style and token kinds; each group is alphabetical."
           (push (list name kind definition
                       (etaf-manual-generate--symbol-group name kind language))
                 rows))))
-    (let* ((order (append '("ecss" "ekp" "ebox" "etaf" "etaf-ui" "etaf-db")
+    (let* ((order (append '("ecss" "ekp" "ebox" "etaf" "etaf-ui" "etaf-media" "etaf-doc")
                           (mapcar (lambda (key)
                                     (etaf-manual-generate--string key language))
                                   '(symbol-component symbol-property

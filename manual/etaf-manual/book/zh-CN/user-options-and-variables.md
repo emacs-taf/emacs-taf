@@ -109,9 +109,9 @@
 | [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | `etaf-ui-dialog` 与 `etaf-ui-drawer` 背后模态遮罩的默认亮度系数（`0.0`..`1.0`，默认 `0.86`）。 |
 | [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | `etaf-ui-dialog` 未指定 `:placement` 时的默认位置（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。 |
 | [`etaf-ui-modal-backdrop-animated`](ui-overlays.md#variable-etaf-ui-modal-backdrop-animated) | 模态打开时背景遮罩是否分帧渐暗动画（默认 nil，单次生效）。 |
-| [`etaf-ui-theme-family`](ui-overview.md#variable-etaf-ui-theme-family) | 全局默认的亮/暗成对双主题家族（默认 `paper`，内置 18 套家族、`native` 与自定义家族）。 |
-| [`etaf-ui-theme-appearance`](ui-overview.md#variable-etaf-ui-theme-appearance) | 全局亮/暗明暗策略（`auto`、`light` 或 `dark`；默认 `auto`）。 |
-| [`etaf-ui-custom-themes`](ui-overview.md#variable-etaf-ui-custom-themes) | 声明式用户自定义或覆盖的亮/暗双主题家族 alist。 |
+| [`etaf-theme-family`](ui-overview.md#variable-etaf-theme-family) | 全局默认的亮/暗成对双主题家族（默认 `paper`，内置 18 套家族、`native` 与自定义家族）。 |
+| [`etaf-theme-appearance`](ui-overview.md#variable-etaf-theme-appearance) | 全局亮/暗明暗策略（`auto`、`light` 或 `dark`；默认 `auto`）。 |
+| [`etaf-custom-themes`](ui-overview.md#variable-etaf-custom-themes) | 声明式用户自定义或覆盖的亮/暗双主题家族 alist。 |
 | [`etaf-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-media-use-posframe) | 图形显示且注册了 `child-frame` Portal 宿主时，`etaf-media-viewer` 与 `etaf-media-open` 是否在居中子 frame 传送门中展示；默认 t。 |
 | [`etaf-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-media-viewer-theme) | `etaf-media-viewer` 与 `etaf-media-open` 的配色模式（`auto` 随当前主题，或 `dark` / `light`）；默认 `auto`。 |
 | [`etaf-media-open-video-function`](ui-media-and-reactions.md#variable-etaf-media-open-video-function) | 可选函数 `(SOURCE)`，用于在外部 ETAF 视频播放器中打开视频；默认 nil。 |
@@ -140,6 +140,7 @@
 | [`etaf-doc-markdown-code-renderers`](ui-composite-components.md#variable-etaf-doc-markdown-code-renderers) | 按围栏语言登记的渲染器表。 |
 | [`etaf-doc-highlight-languages`](ui-composite-components.md#variable-etaf-doc-highlight-languages) | 用 Emacs 模式着色围栏代码的语言表。 |
 | [`etaf-doc-markdown-gfm-features`](ui-composite-components.md#variable-etaf-doc-markdown-gfm-features) | GitHub Flavored Markdown 启用的特性 plist。 |
+| [`etaf-doc-widget-components`](ui-composite-components.md#variable-etaf-doc-widget-components) | 将符号化文档部件名映射到自定义渲染器或 ETAF 组件符号的 alist。 |
 
 ## 参数参考
 

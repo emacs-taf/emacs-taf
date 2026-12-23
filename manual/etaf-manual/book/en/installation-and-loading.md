@@ -11,18 +11,12 @@ This chapter lists what the packages need from Emacs and from the system, how to
 | `ecss` | 28.1 | — |
 | `ekp` | 29.1 | For the C module: dynamic module support in Emacs, `make`, and a C11 compiler with POSIX threads (or prebuilt via `M-x etaf-install-native`) |
 | `ebox` | 29.1 | For images in terminal frames: `chafa` or `ffmpeg`. For color emoji on macOS: `swiftc` |
-| `etaf` | 29.1 | — |
-| `etaf-anim` | 29.1 | — |
-| `etaf-data` | 29.1 | — |
-| `etaf-db` | 29.1, built with SQLite support | — |
-| `etaf-ui` | 29.1 | For the font icon sets: their icon fonts; optionally `egfx` for GPU canvases and charts |
-| `etaf-shell` | 29.1 | — |
+| `etaf` | 29.1 | For SQLite persistence: Emacs built with SQLite support (`sqlite-available-p`). For GPU surfaces: standalone `egfx`. For floating child-frame panels: Posframe 0.9.0 and a graphical frame |
+| `etaf-ui` | 29.1 | For the font icon sets: their icon fonts; optionally `egfx` for GPU charts |
 | `etaf-media` | 29.1 | For video: `ffmpeg`, `ffprobe`, `ffplay`, and optionally `libmpv` with its prebuilt dynamic module |
 | `etaf-doc` | 29.1 | For diagram and math SVGs: the prebuilt QuickJS dynamic module (`native/etaf-doc-typeset-native`, or Node.js) |
-| `etaf-gpu` | 29.1 | Standalone `egfx` graphics engine for hardware GPU surfaces |
-| `etaf-posframe` | 29.1, with Posframe 0.9.0 | Graphical frame for child-frame floating panels |
 
-A package also needs the Emacs version of every package it requires, so every package above ECSS needs Emacs 29.1. EKP uses `string-pixel-width` and `object-intervals`, which Emacs 29.1 introduced. etaf-db needs an Emacs in which `sqlite-available-p` returns non-nil.
+A package also needs the Emacs version of every package it requires, so every package above ECSS needs Emacs 29.1. EKP uses `string-pixel-width` and `object-intervals`, which Emacs 29.1 introduced. ETAF's SQLite persistence backend needs an Emacs in which `sqlite-available-p` returns non-nil.
 
 Batch Emacs loads every package, mounts Views and computes layout; the packages' own tests run that way.
 
@@ -70,7 +64,7 @@ Clone the unified framework repository `https://github.com/emacs-taf/etaf` (whic
 | `ecss` | `ecss` |
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf-ui)
 ```
@@ -189,7 +183,7 @@ When the renderer is unavailable, Ebox scales a tall cluster down instead, as de
 | `ffmpeg` | Starting playback of a video signals `user-error` with the message `ffmpeg is not available: PROGRAM`, before any process starts | Install ffmpeg, or set `etaf-video-ffmpeg-program` to its name or absolute file name |
 | `ffprobe` | `etaf-video-source-info` returns its documented default metadata | Install ffprobe, or set `etaf-video-ffprobe-program` |
 | `ffplay` | Videos play without sound; no error is signaled | Install ffplay, or set `etaf-video-ffplay-program` |
-| SQLite support in Emacs | Each etaf-db operation that connects to a database signals `etaf-db-unavailable`; declaring tables and databases still works | Use an Emacs built with SQLite support |
+| SQLite support in Emacs | Each `etaf-db-*` operation that connects to a database signals `etaf-db-unavailable`; declaring tables and databases still works | Use an Emacs built with SQLite support |
 | An icon font | `etaf-ui-icon` takes icons of that set from the fallback sets | Install the font |
 
 EKP is optional as a whole: no other package uses it, so only programs that require EKP themselves need it.

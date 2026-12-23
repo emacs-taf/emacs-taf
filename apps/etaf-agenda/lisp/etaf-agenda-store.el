@@ -61,7 +61,10 @@
                  (idx_entries_scheduled :scheduled)
                  (idx_entries_deadline :deadline)
                  (idx_entries_kind_deleted :kind :deleted)
-                 (idx_entries_project :project)))
+                 (idx_entries_project :project))
+       :fts (:name entries_fts
+             :columns (:title :body :tags)
+             :tokenize "unicode61"))
       (:name instances
        :columns ((:id text :primary t)
                  (:entry text)
@@ -238,15 +241,19 @@
                  :where '(or (is-null :deleted) (= :deleted 0))))
 
 (defun etaf-agenda--store-entries-by-status (store status &optional include-deleted)
-  "Return entries in STORE matching STATUS via `idx_entries_status_deleted'."
-  (etaf-db-select
-   (etaf-agenda--store-db store) 'entries
-   :where (if include-deleted
-              (list '= :status status)
-            (list 'and
-                  (list '= :status status)
-                  '(or (is-null :deleted) (= :deleted 0))))
-   :order-by '((:scheduled . asc) (:id . asc))))
+  "Return entries in STORE matching STATUS via `idx_entries_status_deleted'.
+STATUS may be a single status string or a list of status strings."
+  (let ((status-clause (if (listp status)
+                           (list 'in :status status)
+                         (list '= :status status))))
+    (etaf-db-select
+     (etaf-agenda--store-db store) 'entries
+     :where (if include-deleted
+                status-clause
+              (list 'and
+                    status-clause
+                    '(or (is-null :deleted) (= :deleted 0))))
+     :order-by '((:scheduled . asc) (:id . asc)))))
 
 (defun etaf-agenda--store-entries-in-range (store from-ymd to-ymd)
   "Return active entries scheduled or due between FROM-YMD and TO-YMD."
@@ -258,6 +265,80 @@
                       (list 'between :scheduled from-ymd to-ymd)
                       (list 'between :deadline from-ymd to-ymd)))
    :order-by '((:scheduled . asc) (:deadline . asc) (:id . asc))))
+
+(defun etaf-agenda--store-entries-by-ids (store ids)
+  "Return entries in STORE whose `:id' is in IDS."
+  (when ids
+    (etaf-db-select (etaf-agenda--store-db store) 'entries
+                    :where (list 'in :id ids)
+                    :order-by '((:id . asc)))))
+
+(defun etaf-agenda--search-text-terms (query)
+  "Extract searchable plain-text and `#tag' terms from QUERY."
+  (let ((terms nil))
+    (dolist (tok (split-string (string-trim (or query "")) "[ \t]+" t))
+      (let ((low (downcase tok)))
+        (cond
+         ((and (> (length low) 1) (string-prefix-p "@" low)) nil)
+         ((and (> (length low) 1) (string-prefix-p "+" low)) nil)
+         ((string-match-p "\\`[!p][123]\\'" low) nil)
+         ((and (> (length tok) 1) (string-prefix-p "#" tok))
+          (push (substring tok 1) terms))
+         (t (push tok terms)))))
+    (nreverse terms)))
+
+(defun etaf-agenda--store-like-search (db terms limit)
+  "Run parameterized SQLite LIKE fallback on `entries' for TERMS on DB."
+  (let ((clauses
+         (mapcar (lambda (term)
+                   (let ((pat (concat "%" term "%")))
+                     (list 'or
+                           (list 'like :title pat)
+                           (list 'like :body pat)
+                           (list 'like :tags pat))))
+                 terms)))
+    (etaf-db-select
+     db 'entries
+     :where (list 'and
+                  '(or (is-null :deleted) (= :deleted 0))
+                  (cons 'and clauses))
+     :order-by '((:scheduled . asc) (:id . asc))
+     :limit limit)))
+
+(defun etaf-agenda--store-search (store query &optional limit)
+  "Search active entries in STORE via FTS5 `entries_fts' for QUERY.
+Return `:skip' when QUERY has only structured filters (`@'/`+'/`P1'), or a
+list of matching entry rows."
+  (let ((terms (etaf-agenda--search-text-terms query)))
+    (if (null terms)
+        :skip
+      (let* ((db (etaf-agenda--store-db store))
+             (cap (or limit 200))
+             (fts-query (string-join terms " "))
+             (fts-hits
+              (condition-case _err
+                  (etaf-db-fts-search
+                   db 'entries fts-query
+                   :where '(or (is-null :deleted) (= :deleted 0))
+                   :literal t
+                   :limit cap)
+                (etaf-db-error nil)))
+             (needs-substring
+              (or (null fts-hits)
+                  (cl-some (lambda (t1) (string-match-p "[^[:ascii:]]" t1))
+                           terms))))
+        (if (not needs-substring)
+            fts-hits
+          (let ((seen (make-hash-table :test #'equal))
+                (merged nil))
+            (dolist (row fts-hits)
+              (puthash (plist-get row :id) t seen)
+              (push row merged))
+            (dolist (row (etaf-agenda--store-like-search db terms cap))
+              (unless (gethash (plist-get row :id) seen)
+                (puthash (plist-get row :id) t seen)
+                (push row merged)))
+            (nreverse merged)))))))
 
 (defun etaf-agenda--ymd-bucket (ymd)
   "Return the YYYYMM bucket of YMD, an integer YYYYMMDD."
@@ -271,7 +352,7 @@
     (+ (* (/ total 12) 100) (1+ (mod total 12)))))
 
 (defun etaf-agenda--store-load (store month-ymd &optional full-year today-ymd)
-  "Return the working set around MONTH-YMD as a plist.
+  "Return the indexed window bounds, instances, and containers around MONTH-YMD.
 Fetches adjacent YYYYMM buckets in one indexed IN query."
   (let* ((db (etaf-agenda--store-db store))
          (bucket (etaf-agenda--ymd-bucket month-ymd))
@@ -289,13 +370,16 @@ Fetches adjacent YYYYMM buckets in one indexed IN query."
                           (when full-year
                             (cl-loop for m from 1 to 12
                                      collect (+ (* year 100) m)))))))
+         (from-ymd (+ (* (apply #'min buckets) 100) 1))
+         (to-ymd (+ (* (apply #'max buckets) 100) 31))
          (instances (etaf-db-select db 'instances
                                     :where (list 'in :bucket buckets)
                                     :order-by '((:day . asc) (:id . asc))))
-         (entries (etaf-db-select db 'entries :order-by '((:id . asc))))
          (containers (etaf-db-select db 'containers
+                                     :where '(or (is-null :deleted) (= :deleted 0))
                                      :order-by '((:sort . asc) (:id . asc)))))
-    (list :entries entries
+    (list :from-ymd from-ymd
+          :to-ymd to-ymd
           :instances instances
           :containers containers)))
 

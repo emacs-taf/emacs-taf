@@ -427,7 +427,7 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
      nil)))
 
 (etaf-define-component etaf-video-player--view-cinema-deck
-    (&key px-w cols rows cw playing-ref audio-ref volume-ref speed-ref
+    (&key watch px-w cols rows cw playing-ref audio-ref volume-ref speed-ref
           subtitle-on-ref progress-ref progress-fill-ref progress-id
           time-ref time-text on-seek on-toggle on-prev on-next
           on-toggle-audio on-vol-delta on-cycle-speed on-toggle-sub
@@ -436,11 +436,11 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
   :render
   (etaf-node
    'etaf-media-watch-hud
-   (list :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
+   (list :watch watch :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
          :palette (etaf-video-player--watch-palette)
-         :playing playing-ref :buffering nil
-         :audio-on audio-ref :volume volume-ref
-         :speed speed-ref :cc-on subtitle-on-ref
+         :playing (or playing-ref :auto) :buffering nil
+         :audio-on (or audio-ref :auto) :volume (or volume-ref :auto)
+         :speed (or speed-ref :auto) :cc-on subtitle-on-ref
          :progress-ref progress-ref :progress-fill-ref progress-fill-ref
          :progress-id progress-id :time-ref time-ref :time-text time-text
          :on-seek on-seek :on-toggle on-toggle

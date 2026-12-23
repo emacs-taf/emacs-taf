@@ -18,13 +18,9 @@
 (require 'etaf-doc)
 (require 'etaf-md-theme)
 (require 'etaf-md-session)
+(require 'etaf-md-model)
 (require 'etaf-md-env)
 (require 'etaf-md-media)
-
-(defconst etaf-md--alert-labels
-  '((note . "笔记") (tip . "提示") (important . "重要")
-    (warning . "警告") (caution . "小心"))
-  "Chinese labels of the GitHub alert kinds, for ENV's `:alert-labels'.")
 
 (defconst etaf-md--meta-labels
   '(("author" . "作者") ("date" . "日期") ("version" . "版本")
@@ -263,11 +259,9 @@ Stamps front-matter title and label values with `:source-span' provenance."
   (let* ((block (etaf-value cell))
          (need-w (etaf-md--block-needs-width-p block))
          (raw-env (if need-w
-                      (and etaf-md--env-fn (funcall etaf-md--env-fn session))
-                    (and etaf-md--base-env-fn (funcall etaf-md--base-env-fn session))))
-         (env (if etaf-md--card-env-fn
-                  (funcall etaf-md--card-env-fn session raw-env slot)
-                raw-env))
+                      (etaf-md--env session)
+                    (etaf-md--base-env session)))
+         (env (etaf-md--card-env session raw-env slot))
          (rendered
           (cond
            ((null block) nil)
@@ -290,18 +284,6 @@ Stamps front-matter title and label values with `:source-span' provenance."
            (t (etaf-md--wrap-heading
                block (etaf-doc-markdown-view-block block env))))))
     (etaf-md--wrap-block-width block rendered session env)))
-
-(defun etaf-md--block-view (session slot ref cell block trailing widths)
-  "Return the keyed outer box + Component call for BLOCK under stable SLOT."
-  (ignore block widths)
-  (etaf-node 'box
-             (append (list :key slot :ref ref :width 'stretch)
-                     (when (and (integerp trailing) (> trailing 0))
-                       (list :margin-bottom (list 'lh trailing))))
-             (list (etaf-node 'etaf-md-block
-                              (list :key slot :session session
-                                    :slot slot :cell cell)
-                              nil))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Document layout & overlays
@@ -329,7 +311,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
                               (cl-some #'etaf-md--block-needs-width-p
                                        (plist-get fn :children)))
                             footnotes))
-              (if etaf-md--env-fn (funcall etaf-md--env-fn session) env)
+              (etaf-md--env session)
             env))
          (cached (plist-get session :footnotes-cache)))
     (if (and cached (equal (car cached) footnotes) (eq (cadr cached) fn-env))
@@ -343,10 +325,9 @@ Stamps front-matter title and label values with `:source-span' provenance."
                                       (etaf-md--divider "脚注")
                                       (etaf-md--spacer))
                                 (etaf-doc-markdown-view-blocks
-                                 footnotes (if etaf-md--card-env-fn
-                                               (funcall etaf-md--card-env-fn
-                                                        session fn-env 'footnotes)
-                                             fn-env)))))))
+                                 footnotes
+                                 (etaf-md--card-env
+                                  session fn-env 'footnotes)))))))
         (plist-put session :footnotes-cache (cons footnotes (cons fn-env node)))
         node))))
 

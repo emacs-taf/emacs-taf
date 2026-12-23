@@ -19,11 +19,13 @@
 (require 'etaf-md-session)
 (require 'etaf-md-cache)
 (require 'etaf-md-theme)
+(require 'etaf-md-media)
+(require 'etaf-md-typeset)
+(require 'etaf-md-qrcode)
 (require 'etaf-md-assets)
 (require 'etaf-md-parse)
 (require 'etaf-md-splice)
 (require 'etaf-md-nav)
-(require 'etaf-md-views)
 
 (defcustom etaf-md-width-min 40
   "Narrowest reading measure, in character cells.
@@ -159,16 +161,6 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
     (etaf-md--install session contents title)
     session))
 
-(defun etaf-md--video-card (session url occurrence)
-  "Return `(KEY . HANDLE)' for URL's OCCURRENCE in SESSION."
-  (let* ((table (plist-get session :video-handles))
-         (key (list url occurrence))
-         (handle (or (and (hash-table-p table) (gethash key table))
-                     (let ((new (make-symbol "etaf-md-video")))
-                       (when (hash-table-p table) (puthash key new table))
-                       new))))
-    (cons key handle)))
-
 (defun etaf-md-state (session)
   "Return SESSION's state as a detached plist snapshot."
   (let ((document (etaf-md--read session :document)))
@@ -203,13 +195,19 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
     (when (timerp timer) (cancel-timer timer))
     (plist-put session :asset-timer nil)))
 
+(defun etaf-md--request-background-assets (session)
+  "Request missing workspace assets, QR codes, and typeset diagrams for SESSION."
+  (etaf-md-assets-request session #'etaf-md--refresh-block-assets)
+  (etaf-md-qrcode-request
+   session (lambda (s) (etaf-md--typeset-changed s #'etaf-md--refresh-block-assets)))
+  (etaf-md-typeset-request
+   session (etaf-md--env session) #'etaf-md--refresh-block-assets))
+
 (defun etaf-md--run-async-assets (session)
   "Request missing diagrams, QR codes, workspace assets and remote images."
-  (dolist (entry etaf-md--asset-request-fns)
-    (funcall (cdr entry) session))
-  (when (and (buffer-live-p (plist-get session :buffer))
-             (fboundp 'etaf-md-cache-request-images))
-    (etaf-md-cache-request-images session)))
+  (etaf-md--request-background-assets session)
+  (when (buffer-live-p (plist-get session :buffer))
+    (etaf-md-cache-request-images session #'etaf-md--refresh-block-assets)))
 
 (defun etaf-md--schedule-async-assets (session &optional live-p)
   "Schedule external asset generation for SESSION."
@@ -222,17 +220,16 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
                     (plist-put session :asset-timer nil)
                     (when (buffer-live-p (plist-get session :buffer))
                       (etaf-md--run-async-assets session)))))
-    (dolist (entry etaf-md--asset-request-fns)
-      (funcall (cdr entry) session))
-    (when (and (buffer-live-p (plist-get session :buffer))
-               (fboundp 'etaf-md-cache-request-images))
+    (etaf-md--request-background-assets session)
+    (when (buffer-live-p (plist-get session :buffer))
       (plist-put session :asset-timer
                  (run-with-timer
                   0.05 nil
                   (lambda ()
                     (plist-put session :asset-timer nil)
                     (when (buffer-live-p (plist-get session :buffer))
-                      (etaf-md-cache-request-images session))))))))
+                      (etaf-md-cache-request-images
+                       session #'etaf-md--refresh-block-assets))))))))
 
 (defun etaf-md--install (session contents &optional title dirty-span live-p)
   "Parse CONTENTS and publish it as SESSION's document; return the document."
@@ -241,7 +238,8 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
       (pcase-let* ((`(,parsed . ,splice-info)
                     (etaf-md--parse-changed session contents dirty-span live-p))
                    (pub (etaf-md--publish-entries
-                         session parsed contents splice-info))
+                         session parsed contents splice-info
+                         (etaf-md--env session)))
                    (entries (nth 0 pub))
                    (leading (nth 1 pub))
                    (views-changed (nth 2 pub))
@@ -466,7 +464,8 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
         :open-symbol (lambda (name) (etaf-md-assets-open-symbol session name))
         :on-toggle-task (when etaf-md-interactive-checkbox
                           (lambda (block item idx)
-                            (etaf-md-assets-toggle-task session block item idx)))
+                            (etaf-md-assets-toggle-task
+                             session block item idx #'etaf-md--publish)))
         :open-lightbox (lambda (path &optional caption kind loop-p start-position)
                          (etaf-md--open-lightbox
                           session path caption kind loop-p start-position))
@@ -486,12 +485,8 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
         :footnote-ref #'etaf-md--footnote-ref
         :footnote-back (lambda (label) (etaf-md--jump-footnote-back session label))
         :on-copy (lambda (_kind _text lines) (message "已复制 %d 行代码" lines))
-        :render-code-block (lambda (block env)
-                             (when etaf-md--render-code-block-fn
-                               (funcall etaf-md--render-code-block-fn block env)))
-        :render-math (lambda (block env)
-                       (when etaf-md--render-math-fn
-                         (funcall etaf-md--render-math-fn block env)))))
+        :render-code-block #'etaf-md--render-code-block
+        :render-math #'etaf-md--render-math))
 
 (defun etaf-md--base-env (session)
   "Return SESSION's cached width-free rendering environment."
@@ -553,14 +548,6 @@ and HEADING-UNDERLINE toggle link hover fills and heading underlines."
                              (etaf-set-value ref alist))))
                        value)))
     copy))
-
-(setq etaf-md--refresh-assets-fn 'etaf-md--refresh-block-assets
-      etaf-md--publish-fn 'etaf-md--publish
-      etaf-md--session-text-fn 'etaf-md--session-text
-      etaf-md--base-env-fn 'etaf-md--base-env
-      etaf-md--env-fn 'etaf-md--env
-      etaf-md--card-env-fn 'etaf-md--card-env
-      etaf-md--video-card-fn 'etaf-md--video-card)
 
 (provide 'etaf-md-model)
 ;;; etaf-md-model.el ends here

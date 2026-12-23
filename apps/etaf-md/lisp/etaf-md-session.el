@@ -6,8 +6,7 @@
 ;;
 ;; Low-level foundation shared across `etaf-md' modules: reactive session
 ;; ref accessors, per-block state lookup, pure block/width predicates,
-;; preview buffer identification, and late-bound hook slots that break
-;; reverse dependencies between lower and upper layers.
+;; preview buffer identification, and video handle allocation.
 
 ;;; Code:
 
@@ -20,76 +19,20 @@
 (defconst etaf-md--measure-gutter 2
   "Horizontal padding columns on each side of the reading measure.")
 
-;;; ---------------------------------------------------------------------------
-;;; Late-bound hook slots wired by upper modules
-;;; ---------------------------------------------------------------------------
+(defconst etaf-md--alert-labels
+  '((note . "笔记") (tip . "提示") (important . "重要")
+    (warning . "警告") (caution . "小心"))
+  "Chinese labels of the GitHub alert kinds, for ENV's `:alert-labels'.")
 
-(defvar etaf-md--refresh-assets-fn nil
-  "Symbol/function `(SESSION)' refreshing attached block assets in place.")
-
-(defvar etaf-md--typeset-changed-fn nil
-  "Symbol/function `(SESSION)' coalescing repaint after typeset/QR arrives.")
-
-(defvar etaf-md--publish-fn nil
-  "Symbol/function `(SESSION CONTENTS &optional DIRTY-SPAN LIVE-P)' to publish.")
-
-(defvar etaf-md--session-text-fn nil
-  "Symbol/function `(SESSION)' returning current markdown source text.")
-
-(defvar etaf-md--base-env-fn nil
-  "Symbol/function `(SESSION)' returning cached width-free rendering env.")
-
-(defvar etaf-md--env-fn nil
-  "Symbol/function `(SESSION)' returning width-aware rendering env.")
-
-(defvar etaf-md--card-env-fn nil
-  "Symbol/function `(SESSION ENV SCOPE)' building per-slot card env.")
-
-(defvar etaf-md--video-card-fn nil
-  "Symbol/function `(SESSION URL OCCURRENCE)' resolving a video card.")
-
-(defvar etaf-md--open-doc-fn nil
-  "Symbol/function `(SOURCE)' opening another markdown preview document.")
-
-(defvar etaf-md--jump-file-fn nil
-  "Symbol/function `(SESSION ABS-PATH &optional LINE)' jumping to a file.")
-
-(defvar etaf-md--open-symbol-fn nil
-  "Symbol/function `(SESSION NAME)' inspecting an Emacs symbol.")
-
-(defvar etaf-md--run-command-fn nil
-  "Symbol/function `(SESSION ENV CMD &optional CWD)' running a live command.")
-
-(defvar etaf-md--typeset-available-fn nil
-  "Zero-arg symbol/function reporting whether typeset engine is available.")
-
-(defvar etaf-md--render-code-block-fn nil
-  "Symbol/function `(BLOCK ENV)' rendering a typeset diagram code block.")
-
-(defvar etaf-md--render-math-fn nil
-  "Symbol/function `(BLOCK ENV)' rendering a typeset display formula.")
-
-(defvar etaf-md--asset-attach-fns nil
-  "Ordered alist `((KEY . FN) ...)' of `(BLOCK ENV SESSION)' block attachers.")
-
-(defvar etaf-md--asset-request-fns nil
-  "Ordered alist `((KEY . FN) ...)' of `(SESSION)' async asset requesters.")
-
-(defun etaf-md--register-asset-attacher (key fn)
-  "Register block asset attacher FN under KEY."
-  (let ((cell (assq key etaf-md--asset-attach-fns)))
-    (if cell
-        (setcdr cell fn)
-      (setq etaf-md--asset-attach-fns
-            (append etaf-md--asset-attach-fns (list (cons key fn)))))))
-
-(defun etaf-md--register-asset-requester (key fn)
-  "Register async asset requester FN under KEY."
-  (let ((cell (assq key etaf-md--asset-request-fns)))
-    (if cell
-        (setcdr cell fn)
-      (setq etaf-md--asset-request-fns
-            (append etaf-md--asset-request-fns (list (cons key fn)))))))
+(defun etaf-md--video-card (session url occurrence)
+  "Return `(KEY . HANDLE)' for URL's OCCURRENCE in SESSION."
+  (let* ((table (plist-get session :video-handles))
+         (key (list url occurrence))
+         (handle (or (and (hash-table-p table) (gethash key table))
+                     (let ((new (make-symbol "etaf-md-video")))
+                       (when (hash-table-p table) (puthash key new table))
+                       new))))
+    (cons key handle)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Session ref accessors & preview buffer helpers

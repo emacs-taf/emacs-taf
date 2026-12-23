@@ -16,9 +16,9 @@ Both surfaces read the same three tokens — `:ui-panel-fg`, `:ui-panel-bg` and 
 
 ## The panel component
 
-<!-- index: etaf-panel; header slot; titled region -->
+<!-- index: etaf-ui-panel; header slot; titled region -->
 
-#### Component: etaf-panel (&key title variant)
+#### Component: etaf-ui-panel (&key title variant)
 
 Render a titled Panel with named header and default slots.
 
@@ -42,9 +42,9 @@ Render a titled Panel with named header and default slots.
 
 ## The card component
 
-<!-- index: etaf-card; description line; variant class -->
+<!-- index: etaf-ui-card; description line; variant class -->
 
-#### Component: etaf-card (&key title description icon variant width text-align on-press)
+#### Component: etaf-ui-card (&key title description icon variant width text-align on-press)
 
 Render a reusable titled surface with default content slots.
 
@@ -75,9 +75,9 @@ Render a reusable titled surface with default content slots.
 
 ## The divider component
 
-<!-- index: etaf-divider; horizontal rule; vertical rule; separator label -->
+<!-- index: etaf-ui-divider; horizontal rule; vertical rule; separator label -->
 
-#### Component: etaf-divider (&key orientation label)
+#### Component: etaf-ui-divider (&key orientation label)
 
 Render a horizontal or vertical separator, optionally with a centered label.
 

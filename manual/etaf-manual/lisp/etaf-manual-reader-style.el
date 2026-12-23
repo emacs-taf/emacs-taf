@@ -31,11 +31,7 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
-
-(declare-function etaf-manual-reader--sidebar-columns
-                  "etaf-manual-reader-model" (session))
-(declare-function etaf-manual-reader--outline-columns
-                  "etaf-manual-reader-model" (session))
+(require 'etaf-manual-reader-model)
 
 (defconst etaf-manual-reader--measure-max 96
   "Widest reading measure of the article column, in character cells.")

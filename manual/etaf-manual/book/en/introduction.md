@@ -26,25 +26,21 @@ The installer rejects conflicting source load paths and already loaded source de
 
 ## Scope
 
-The manual covers fourteen packages:
+The core ETAF ecosystem consists of ten packages, and this manual documents the seven framework packages in full:
 
 | Package | Provides | Depends on |
 | --- | --- | --- |
 | `ecss` | A CSS cascade engine: selectors, specificity, cascade, inheritance, variables and computed styles | — |
-| `etaf` | The core application microkernel: Views, Hosts, Components, reactive state, Context, Themes, Runtimes, Portals, error boundaries, events, Behaviors, scoped keys and extension ports | `ebox`, `ecss` |
-| `etaf-anim` | Shared animation clock, easing curves, spring physics, color interpolation and frame-driven reactive refs | `etaf` |
-| `etaf-data` | Path-level reactive stores, asynchronous operations, subprocess runners, Data Sources, Data Controllers, commit reconciliation and stale-while-revalidate list caches | `etaf` |
-| `etaf-db` | Database backends for ETAF Data; currently SQLite | `etaf`, `etaf-data` |
-| `etaf-ui` | The official component catalog and its theme tokens | `etaf`, `etaf-anim`, `etaf-data` |
-| `etaf-shell` | Application buffer shell (`etaf-app-open`), workspace panes, command palette, quick-jump hints, caret copy mode, searchable keyboard help and live activities/notifications | `ebox`, `etaf`, `etaf-ui` |
-| `etaf-media` | Native video and audio playback, source probing, libmpv and ffmpeg sessions, hardware GPU overlays, Picture-in-Picture, two-tier fullscreen, media viewer and inline media cards | `etaf`, `etaf-anim`, `ebox`, `etaf-ui` |
-| `etaf-doc` | Shared document infrastructure: Markdown parsing, highlighting and rendering, bounded asset caches, async QR, Mermaid and MathJax typesetting, workspace assets, node protocol and editorial widgets | `etaf`, `etaf-data`, `etaf-ui` |
-| `etaf-gpu` | Exclusive GPU paint-target renderer bridging ETAF and Ebox layouts to `egfx` (`gpu` and `gpu-mock` drivers) | `etaf`, `ebox` |
-| `etaf-posframe` | Floating panels: any ETAF View in a child frame, with placement, a title bar, a theme toggle, Portal hosts and an application registry | `etaf`, `etaf-ui`, `etaf-shell`, Posframe |
+| `ekp` | Knuth–Plass optimal line breaking for mixed CJK and Latin paragraphs, with kinsoku rules, hyphenation and optional C acceleration | — |
+| `ebox` | Retained layout and buffer-painting engine: node tree, computed styles through ECSS, block/flex/grid layout, incremental buffer writes, focus, pointer targets, dragging and text input sessions | `ecss` |
+| `etaf` | The core application framework: Views, Hosts, Components, reactive state, Context, dual-theme system and color/SVG primitives, Runtimes, Portals, error boundaries, events, Behaviors, scoped keys, animation clock/springs, path-level stores, async data controllers, SQLite database backends, application buffer shell (`etaf-app-open`), workspace panes, command palette, quick-jump hints, keyboard help, GPU paint-target renderer, floating child-frame panels and headless host primitives (`etaf-text-input`, `etaf-editor-mode`, `etaf-canvas`, grids) | `ebox`, `ecss` |
+| `etaf-ui` | The official zero-privilege, replaceable UI component catalog (`etaf-ui-*`) and its theme tokens | `etaf` |
+| `etaf-media` | Native video and audio playback, source probing, libmpv and ffmpeg sessions, hardware GPU overlays, Picture-in-Picture, two-tier fullscreen, media viewer and inline media cards | `etaf`, `ebox` |
+| `etaf-doc` | Shared document infrastructure: Markdown parsing, highlighting and rendering, bounded asset caches, async QR, Mermaid and MathJax typesetting, workspace assets, node protocol and editorial widgets | `etaf` |
 
-Applications reach Ebox and ECSS only through ETAF, and no other package uses EKP. The manual still describes the public interfaces of these three packages completely, because each can be used on its own: Ebox without ETAF, ECSS with another host, and EKP for ordinary Emacs text each have a part of their own.
+Applications reach Ebox and ECSS only through ETAF, and no other package uses EKP. The manual still describes the public interfaces of these three packages completely, because each can be used on its own: Ebox without ETAF, ECSS with another host, and EKP for ordinary Emacs text each have a part of their own. `etaf-ui` holds no privileged runtime hooks and can be replaced with any alternative component library; `etaf-doc` and `etaf-media` depend directly on `etaf` without requiring `etaf-ui`.
 
-The manual does not cover applications built with ETAF, games, the universal extension engine (etaf-ext and its extensions), the etaf-desktop desktop application or the game kit.
+The remaining three core packages — the universal extension engine with built-in highlighting and HTML/SVG/PDF export (etaf-ext), the game kit (etaf-gamekit), and the package installer (etaf-install) — together with applications built with ETAF, games, and the etaf-desktop desktop application are outside this manual's chapter coverage.
 
 The manual documents behavior that is implemented. Where the workspace architecture or the keyboard navigation contract sets a target that the code does not meet yet, the manual says so in one sentence and describes only the current behavior.
 

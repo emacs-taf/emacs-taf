@@ -79,6 +79,8 @@
 
 (defun etaf-agenda-set-view (model view)
   "Switch MODEL to VIEW in a single batched reactive flush."
+  (when (memq view '(list project))
+    (etaf-agenda--ensure-all-done model))
   (when (and (eq view 'calendar)
              (eq (etaf-value (plist-get model :calendar-mode)) 'year)
              (not (eql (plist-get (etaf-agenda--read model) :year-loaded)
@@ -202,10 +204,13 @@
 
 (defun etaf-agenda-set-day (model ymd)
   "Display YMD in MODEL and reload its working window."
-  (let ((full-year (etaf-agenda--year-mode-p model)))
+  (let ((full-year (etaf-agenda--year-mode-p model))
+        (inc-done (or (memq (etaf-value (plist-get model :view)) '(list project))
+                      (plist-get (etaf-agenda--read model) :all-done-loaded))))
     (etaf-batch
      (etaf-agenda--publish model
-                           (etaf-agenda--load (plist-get model :store) ymd full-year)
+                           (etaf-agenda--load (plist-get model :store) ymd
+                                              full-year inc-done)
                            ymd)
      (etaf-set-value (plist-get model :selected) nil)
      (etaf-set-value (plist-get model :editing) nil)

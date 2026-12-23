@@ -14,9 +14,9 @@
 
 ## editor mode
 
-<!-- index: etaf-ui-editor-mode; minor mode; cleanup -->
+<!-- index: etaf-editor-mode; minor mode; cleanup -->
 
-#### Function: etaf-ui-editor-mode (&optional arg)
+#### Function: etaf-editor-mode (&optional arg)
 
 在调用方拥有的 UI buffer 中启用或禁用原生编辑行为。
 
@@ -31,44 +31,44 @@
 ```elisp
 (with-current-buffer (get-buffer-create "*Embedded editor*")
   (text-mode)
-  (etaf-ui-editor-mode 1)
-  (etaf-ui-editor-configure :placeholder "Write here"))
+  (etaf-editor-mode 1)
+  (etaf-editor-configure :placeholder "Write here"))
 ```
 
-**参见。** `etaf-ui-editor-configure`、`etaf-ui-editor-value`。
+**参见。** `etaf-editor-configure`、`etaf-editor-value`。
 
 ## 配置这份行为
 
-<!-- index: etaf-ui-editor-configure; placeholder; change observer -->
+<!-- index: etaf-editor-configure; placeholder; change observer -->
 
-#### Function: etaf-ui-editor-configure (&key (placeholder nil placeholder-p) (placeholder-face nil face-p) (on-change nil callback-p))
+#### Function: etaf-editor-configure (&key (placeholder nil placeholder-p) (placeholder-face nil face-p) (on-change nil callback-p))
 
 配置当前编辑器的提示字符串、face 与编辑观察者。
 
 **参数。** PLACEHOLDER 是去掉文本属性后复制的字符串；PLACEHOLDER-FACE 是 face 名或 plist（默认 `shadow`）；ON-CHANGE 是 nil 或接收已编辑 buffer 的函数。传入的关键字替换对应设置，省略的保留当前值；显式 nil 的 ON-CHANGE 解除观察者。PLACEHOLDER 不接受显式 nil，因为提示始终是字符串。
 
-**语义。** 先启用 `etaf-ui-editor-mode`。配置从不改变文本，也从不调用 ON-CHANGE。观察者收到的是 buffer 而不是复制的值，且不得编辑该 buffer：用 `etaf-ui-editor-value` 读文本。观察者错误在编辑之后传播，不擦除草稿。
+**语义。** 先启用 `etaf-editor-mode`。配置从不改变文本，也从不调用 ON-CHANGE。观察者收到的是 buffer 而不是复制的值，且不得编辑该 buffer：用 `etaf-editor-value` 读文本。观察者错误在编辑之后传播，不擦除草稿。
 
 **返回。** 未指定。
 
-**错误。** 当前 buffer 已死或 mode 未启用时报 `error→ user-error`，消息为 `"Expected a live buffer with etaf-ui-editor-mode enabled"`；占位不是字符串、face 既不是 nil、face 也不是 proper list、或观察者既不是 nil 也不是函数时报 `"Invalid editor placeholder, face or change observer"`。
+**错误。** 当前 buffer 已死或 mode 未启用时报 `error→ user-error`，消息为 `"Expected a live buffer with etaf-editor-mode enabled"`；占位不是字符串、face 既不是 nil、face 也不是 proper list、或观察者既不是 nil 也不是函数时报 `"Invalid editor placeholder, face or change observer"`。
 
 **示例。**
 
 ```elisp
-(etaf-ui-editor-configure :placeholder "Write here"
+(etaf-editor-configure :placeholder "Write here"
                           :on-change (lambda (editor)
                                        (message "%d characters"
-                                                (length (etaf-ui-editor-value editor)))))
+                                                (length (etaf-editor-value editor)))))
 ```
 
-**参见。** `etaf-ui-editor-value`、`etaf-ui-editor-replace`。
+**参见。** `etaf-editor-value`、`etaf-editor-replace`。
 
 ## 读取与替换值
 
-<!-- index: etaf-ui-editor-value; etaf-ui-editor-replace; modification tick -->
+<!-- index: etaf-editor-value; etaf-editor-replace; modification tick -->
 
-#### Function: etaf-ui-editor-value (&optional buffer)
+#### Function: etaf-editor-value (&optional buffer)
 
 返回 detached、去属性、已 widen 的文本值，不改变编辑状态。
 
@@ -78,13 +78,13 @@
 
 **返回。** 编辑器文本的一个新字符串。
 
-**错误。** BUFFER 已死或未启用该 mode 时报 `error→ user-error`，消息为 `"Expected a live buffer with etaf-ui-editor-mode enabled"`。
+**错误。** BUFFER 已死或未启用该 mode 时报 `error→ user-error`，消息为 `"Expected a live buffer with etaf-editor-mode enabled"`。
 
-**示例。** `(etaf-ui-editor-value editor)`
+**示例。** `(etaf-editor-value editor)`
 
-**参见。** `etaf-ui-editor-replace`。
+**参见。** `etaf-editor-replace`。
 
-#### Function: etaf-ui-editor-replace (buffer text &optional expected-tick)
+#### Function: etaf-editor-replace (buffer text &optional expected-tick)
 
 替换原生编辑器文本，尽量保留 marker，并构成一次可撤销的替换。
 
@@ -94,17 +94,17 @@
 
 **返回。** 接受时返回 t，tick 过期时返回 nil。
 
-**错误。** TEXT 不是字符串或 EXPECTED-TICK 不是整数时报 `error→ user-error`，消息为 `"Expected string text and an optional integer modification tick"`；BUFFER 已死或未启用该 mode 时报 `"Expected a live buffer with etaf-ui-editor-mode enabled"`；从 ON-CHANGE 内重入调用时报 `"Cannot replace editor text from its change observer"`。非法输入与过期 buffer 在任何改变之前报出。
+**错误。** TEXT 不是字符串或 EXPECTED-TICK 不是整数时报 `error→ user-error`，消息为 `"Expected string text and an optional integer modification tick"`；BUFFER 已死或未启用该 mode 时报 `"Expected a live buffer with etaf-editor-mode enabled"`；从 ON-CHANGE 内重入调用时报 `"Cannot replace editor text from its change observer"`。非法输入与过期 buffer 在任何改变之前报出。
 
 **示例。**
 
 ```elisp
 (let ((tick (buffer-chars-modified-tick)))
-  (send-message (etaf-ui-editor-value buffer))
-  (etaf-ui-editor-replace buffer "" tick))
+  (send-message (etaf-editor-value buffer))
+  (etaf-editor-replace buffer "" tick))
 ```
 
-**参见。** `etaf-ui-editor-value`、`etaf-ui-editor-configure`。
+**参见。** `etaf-editor-value`、`etaf-editor-configure`。
 
 ## 语义细节
 

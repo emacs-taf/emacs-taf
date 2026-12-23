@@ -15,8 +15,6 @@
 | `etaf-media` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 | `etaf-ui` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 | `etaf-doc` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
-| `etaf-db` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
-| `etaf-posframe` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 | `etaf-manual` | `GPL-3.0-or-later` | 入口的 SPDX 头与 `LICENSE` |
 
 ## 第三方资源

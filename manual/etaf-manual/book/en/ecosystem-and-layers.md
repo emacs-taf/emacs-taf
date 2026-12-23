@@ -1,6 +1,6 @@
 # Ecosystem and Layers
 
-ETAF consists of fourteen documented core packages, layered so that each kind of fact has exactly one owner. This chapter describes what a text application is, what each package provides, how the packages depend on each other, where the public interface of each package ends, which package owns which facts, and the path that a change of state takes to the buffer. Later chapters describe each of these subjects in detail.
+The ETAF core ecosystem consists of ten macro packages — seven documented in this manual (`ecss`, `ekp`, `ebox`, `etaf`, `etaf-ui`, `etaf-media`, `etaf-doc`) plus etaf-ext, etaf-gamekit and etaf-install — layered so that each kind of fact has exactly one owner. This chapter describes what a text application is, what each package provides, how the packages depend on each other, where the public interface of each package ends, which package owns which facts, and the path that a change of state takes to the buffer. Later chapters describe each of these subjects in detail.
 
 ## Text applications
 
@@ -16,22 +16,16 @@ The same buffer works in graphical and in terminal frames. A terminal frame draw
 
 ## The packages
 
-<!-- index: package responsibilities; ecss; ebox; ekp; ebox; etaf; etaf-anim; etaf-data; etaf-db; etaf-ui; etaf-shell; etaf-media; etaf-doc; etaf-gpu; etaf-posframe -->
+<!-- index: package responsibilities; ecss; ebox; ekp; etaf; etaf-ui; etaf-media; etaf-doc -->
 
 | Package | Owns | Leaves to other packages |
 | --- | --- | --- |
 | `ecss` | Selectors and specificity, stylesheets, origins and importance, cascade layers, CSS-wide values, custom properties and `var()`, inheritance, computed styles and the provenance of each computed value | Text properties, layout, reactive updates and buffers |
 | `ebox` | The retained tree of text, box, row, column, flex, grid and image nodes; computed styles through ECSS; text measurement; box, flex and grid layout; scrolling and the viewport; line composition and direct buffer updates; focus, pointer targets, keymaps, dragging and text input sessions | Components, application state and reactivity |
-| `etaf` | The core microkernel: View and Component syntax, reactive state and bindings, the lifetime of Runtimes, Context, Themes, Portals, error boundaries, Behaviors, the scoped keyboard layer, Runtime introspection, queries about committed Hosts and extension ports | Layout, hit testing, focus order and buffer writes (`ebox`); animation (`etaf-anim`), data controllers (`etaf-data`), workspace shell (`etaf-shell`) and GPU rendering (`etaf-gpu`) |
-| `etaf-anim` | Shared frame clock, easing curves, spring physics, color interpolation (`rgb` and `oklab`), time-driven transition refs and frame streams | Component rendering and UI styling |
-| `etaf-data` | Path-level fine-grained reactive stores (`etaf-store-*`), async operations (`etaf-async`), subprocess runners (`etaf-process-run`), Data Sources, Data Controllers, commit reconciliation and stale-while-revalidate list caches | Persistent database engines (`etaf-db`) and UI presentation (`etaf-ui`) |
-| `etaf-db` | Database backends for the Data Source contract of `etaf-data`; currently SQLite (`etaf-db-*`) | Data Controllers, which belong to `etaf-data` |
-| `etaf-ui` | The official component catalog: reusable components with their keyboard behavior, dual-theme system, GPU canvas/chart wrappers and the theme tokens they read | Layout, focus and hit testing: its components are ordinary ETAF components |
-| `etaf-shell` | Application buffer shell (`etaf-app-open`, registry, single close), named workspace panes, command palette (`etaf-palette`), scoped quick-jump hints, caret text selection, in-buffer searchable keyboard help (`etaf-help`, `etaf-key-help`) and cross-application live activities/notifications | Core keymap compilation (`etaf`) and general catalog controls (`etaf-ui`) |
-| `etaf-media` | Native video and audio playback (`etaf-video`, `etaf-animated-image`), source metadata probing, `libmpv` / `ffmpeg` sessions, hardware GPU overlays, floating Picture-in-Picture, two-tier fullscreen, floating media viewer (`etaf-media-viewer`, `etaf-media-open`) and inline media cards (`etaf-media-card`) | General UI controls, which live in `etaf-ui`; non-media applications stay free of native video modules |
+| `etaf` | The core application framework: View and Component syntax, reactive state and bindings, Runtime lifecycle, Context, dual Themes and color/SVG primitives, Portals, error boundaries, Behaviors, scoped keymaps, animation clock/springs/easings, path-level stores (`etaf-store-*`), async operations and Data Controllers, SQLite persistence (`etaf-db-*`), application shell (`etaf-app-open`), workspace panes, command palette, quick-jump hints, keyboard help, live activities, GPU paint-target backend (`gpu`/`gpu-mock`), floating child-frame panels (`etaf-posframe-*`) and headless host primitives (`etaf-text-input`, `etaf-editor-mode`, `etaf-canvas`, grids) | Layout, hit testing, focus order and buffer writes (`ebox`); styled UI controls (`etaf-ui`); multimedia playback (`etaf-media`); document rendering (`etaf-doc`) |
+| `etaf-ui` | The official zero-privilege, replaceable UI component catalog (`etaf-ui-*`): styled controls, navigation, overlays, tables, charts and theme tokens | Core runtime, layout, focus and hit testing: its components are ordinary ETAF components using only `etaf`'s public API |
+| `etaf-media` | Native video and audio playback (`etaf-video`, `etaf-animated-image`), source metadata probing, `libmpv` / `ffmpeg` sessions, hardware GPU overlays, floating Picture-in-Picture, two-tier fullscreen, floating media viewer (`etaf-media-viewer`, `etaf-media-open`) and inline media cards (`etaf-media-card`) | General UI controls (`etaf-ui`); non-media applications stay free of native video modules |
 | `etaf-doc` | Shared document infrastructure: Markdown parsing, syntax highlighting, block Views, bounded LRU asset caches, async QR/Mermaid/MathJax typesetting, workspace living-doc assets, node protocol and editorial widgets | Application session orchestration and custom document extensions |
-| `etaf-gpu` | Exclusive GPU paint-target renderer registering `gpu` and `gpu-mock` drivers via `etaf-register-renderer`, bridging Ebox layout and pointer events to `egfx` | Layout and CSS cascade (`ebox`), and declarative canvas/chart components (`etaf-ui`) |
-| `etaf-posframe` | Floating panels: a child frame per panel, its placement, title bar, theme toggle, border, `child-frame` / `pip-frame` Portal hosts and its application registry | Panel content, which is an ordinary ETAF View; frame creation, which Posframe owns |
 | `ekp` | Knuth–Plass optimal line breaking for paragraphs of mixed CJK and Latin text, with kinsoku rules, hyphenation and pixel-accurate justification, in Emacs Lisp and optionally in a C module | — |
 
 ECSS and Ebox can be used without the packages above them. Ebox suits a package that needs layout and buffer rendering but no components or reactive state. ECSS computes styles for any program that registers its own property vocabulary, whether the result drives text, a widget or a diagnostic. EKP lays out ordinary Emacs text; none of the other packages uses it.
@@ -45,15 +39,15 @@ Each package declares its requirements in the `Package-Requires` header of its e
 The dependencies point in one direction. In the following figure, an arrow points from a package to the packages that require it:
 
 ```text
-ecss ───────────────▶ ebox ──▶ etaf ──┬──▶ etaf-anim ──┬──▶ etaf-ui ──┬──▶ etaf-shell ──▶ etaf-posframe
-                       ▲              │                │              ├──▶ etaf-doc
-ebox ─────┼──▶ ekp       │                │              └──▶ etaf-media
-                       │              ├──▶ etaf-data ──┼──▶ etaf-db
-                       │              │                └──▶ (etaf-ui, etaf-doc)
-                       │              └──▶ etaf-gpu
+ecss ──▶ ebox ──▶ etaf ──┬──▶ etaf-ui ──▶ etaf-ext
+                         ├──▶ etaf-doc
+                         ├──▶ etaf-media (also requires ebox)
+                         └──▶ etaf-gamekit
+ekp (standalone)
+etaf-install (standalone)
 ```
 
-No package requires a package above it, and applications sit above `etaf-ui`, `etaf-shell`, `etaf-doc`, `etaf-media`, `etaf-db`, `etaf-gpu` and `etaf-posframe`. ETAF also requires ECSS directly, so that resolving Theme tokens can keep values whose computation ECSS defers to the cascade.
+No package requires a package above it, and applications sit above `etaf`, `etaf-ui`, `etaf-doc` and `etaf-media` (plus optional ecosystem packages etaf-ext and etaf-gamekit). ETAF also requires ECSS directly, so that resolving Theme tokens can keep values whose computation ECSS defers to the cascade. Because `etaf-doc`, `etaf-media` and etaf-gamekit depend directly on `etaf` rather than `etaf-ui`, `etaf-ui` remains a zero-privilege replaceable catalog.
 
 Applications use ETAF and the component catalog and do not call Ebox. When an application needs a capability that only Ebox has, such as a measurement or control of the viewport, ETAF publishes an interface for it, and the application uses that interface.
 
@@ -89,16 +83,10 @@ Each kind of fact has one owner. Other packages ask the owner through its public
 | --- | --- |
 | The winning declaration and the computed value of a style property, including inherited values and variables | `ecss` |
 | The node tree, geometry, line composition, which buffer text belongs to which node, focus order, the target of a pointer event, dragging, scrolling and text input sessions | `ebox` |
-| Component instances and their Scopes, reactive cells, Context, Themes, Portals, scoped keymaps, Runtime lifecycle and extension ports | `etaf` |
-| Animation clock, springs, easings and interpolated reactive refs | `etaf-anim` |
-| Path-level stores, async loaders, subprocess runners, Data Sources, Data Controllers, commit reconciliation and list caches | `etaf-data` |
-| Database storage | `etaf-db` |
-| The meaning of each control, such as what activating a button or a checkbox does | `etaf-ui` |
-| Application buffers, workspace panes, command palette, quick-jump hints, keyboard help and cross-application activities | `etaf-shell` |
+| Component instances and their Scopes, reactive cells, Context, dual Themes, Portals, scoped keymaps, Runtime lifecycle, animation clock and springs, path-level stores, async loaders, Data Sources and Data Controllers, SQLite persistence, application shell, workspace panes, command palette, quick-jump hints, keyboard help, live activities, GPU paint targets, floating child-frame panels and headless host primitives | `etaf` |
+| Styled UI controls (`etaf-ui-*`) and their component theme tokens | `etaf-ui` |
 | Native video and audio playback sessions, hardware GPU overlays, media metadata probing, Picture-in-Picture, fullscreen, media viewer and inline media cards | `etaf-media` |
 | Shared Markdown and document parsing, rendering, asset caches and diagram/math typesetting | `etaf-doc` |
-| Exclusive GPU compositor paint targets and GPU pixel-bounds queries | `etaf-gpu` |
-| Floating child-frame panels, placement, chrome and panel application registry | `etaf-posframe` |
 | Business state | the application |
 
 These consequences follow, and they explain much of the behavior described in later chapters:

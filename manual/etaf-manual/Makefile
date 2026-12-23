@@ -3,15 +3,15 @@
 EMACS ?= emacs
 PYTHON ?= python3
 PROVIDER_ROOT := $(if $(wildcard ../../core/packages/etaf),../../core/packages,..)
-LOAD_PATH = -L . -L lisp -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-gpu -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-db -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/ekp
-# etaf-posframe is checked against the window manager it wraps; that is an
-# installed ELPA package, not a workspace checkout.
+LOAD_PATH = -L . -L lisp -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-ext -L $(PROVIDER_ROOT)/etaf-gamekit -L $(PROVIDER_ROOT)/etaf-install -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/ekp
+# Posframe panel chapters test `etaf-posframe-*' against Posframe, an
+# installed ELPA package rather than a workspace checkout.
 POSFRAME_DIR ?= $(lastword $(sort $(wildcard $(HOME)/.emacs.d/elpa/posframe-*)))
-SOURCES = lisp/etaf-manual-book.el lisp/etaf-manual-generate.el
-SOURCES += lisp/etaf-manual-reader-theme.el lisp/etaf-manual-reader-style.el
-SOURCES += lisp/etaf-manual-reader-model.el lisp/etaf-manual-reader-article.el
-SOURCES += lisp/etaf-manual-reader-views.el lisp/etaf-manual-reader.el
-SOURCES += etaf-manual.el scripts/check-book.el site/scripts/export-site.el
+SOURCES = lisp/etaf-manual-generate.el lisp/etaf-manual-book.el
+SOURCES += lisp/etaf-manual-reader-theme.el lisp/etaf-manual-reader-model.el
+SOURCES += lisp/etaf-manual-reader-nav.el lisp/etaf-manual-reader-style.el
+SOURCES += lisp/etaf-manual-reader-article.el lisp/etaf-manual-reader-views.el
+SOURCES += lisp/etaf-manual-reader.el etaf-manual.el scripts/check-book.el site/scripts/export-site.el
 
 .PHONY: all compile book-check coverage tool-check check clean
 
@@ -78,7 +78,7 @@ api-check:
 	  echo "  make -C manual/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . -L lisp $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../scripts/check-api.el
-API_PROVIDER_PATH = -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/ekp -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-gpu -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-db
+API_PROVIDER_PATH = -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/ekp -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-media -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-ext -L $(PROVIDER_ROOT)/etaf-gamekit -L $(PROVIDER_ROOT)/etaf-install
 
 .PHONY: test
 test: acceptance

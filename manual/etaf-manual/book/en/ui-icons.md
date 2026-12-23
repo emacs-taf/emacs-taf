@@ -118,6 +118,10 @@ Render one icon that switches between OFF and ON through retained Host text.
 
 **See also.** `etaf-ui-icon`, [Reactivity](reactivity.md).
 
+#### Property: :on-color
+
+Color override for the `on` state of `etaf-ui-toggle-icon`, defaulting to `:color` when omitted.
+
 ## The registry interface
 
 <!-- index: default set; icon set spec; icon names -->
@@ -231,9 +235,9 @@ Return unclamped SET metrics relative to FRAME's standard line.
 
 <!-- index: SVG scene; SVG element; image descriptor; scene caching -->
 
-The SVG scene helpers compose a scene as markup and hand it to an image source or image Host through `etaf-ui-svg-image`. Each element helper validates its geometry and attributes, XML-escapes text and string attribute values, formats numbers identically, and omits an attribute whose value is nil. Every failure signals `etaf-ui-svg-error` before any markup is produced, so an invalid scene never paints partially. Keep a text fallback for terminal frames, and cache a composed scene by its state key rather than rebuilding the document on every redraw.
+The SVG scene helpers compose a scene as markup and hand it to an image source or image Host through `etaf-svg-image`. Each element helper validates its geometry and attributes, XML-escapes text and string attribute values, formats numbers identically, and omits an attribute whose value is nil. Every failure signals `etaf-svg-error` before any markup is produced, so an invalid scene never paints partially. Keep a text fallback for terminal frames, and cache a composed scene by its state key rather than rebuilding the document on every redraw.
 
-#### Function: etaf-ui-svg-rect (x y width height &rest attributes)
+#### Function: etaf-svg-rect (x y width height &rest attributes)
 
 Return SVG markup for a rectangle at X/Y with positive WIDTH and HEIGHT.
 
@@ -242,53 +246,53 @@ Return SVG markup for a rectangle at X/Y with positive WIDTH and HEIGHT.
 **Example.**
 
 ```elisp
-(etaf-ui-svg-rect 0 0 16 10 :rx 2 :fill "#F0E2C6")
+(etaf-svg-rect 0 0 16 10 :rx 2 :fill "#F0E2C6")
      ⇒ "<rect x='0' y='0' width='16' height='10' rx='2' fill='#F0E2C6'/>"
 ```
 
-**See also.** `etaf-ui-svg-image`, `etaf-ui-svg-error`.
+**See also.** `etaf-svg-image`, `etaf-svg-error`.
 
-#### Function: etaf-ui-svg-circle (cx cy radius &rest attributes)
+#### Function: etaf-svg-circle (cx cy radius &rest attributes)
 
 Return SVG markup for a circle centred at CX/CY with positive RADIUS.
 
 **Arguments.** ATTRIBUTES accept `:transform` and the shared paint family `:fill`, `:stroke`, `:stroke-width`, `:stroke-linecap`, `:stroke-linejoin`, `:stroke-dasharray` and `:opacity`.
 
-**See also.** `etaf-ui-svg-image`.
+**See also.** `etaf-svg-image`.
 
-#### Function: etaf-ui-svg-line (x1 y1 x2 y2 &rest attributes)
+#### Function: etaf-svg-line (x1 y1 x2 y2 &rest attributes)
 
 Return SVG markup for a line from X1/Y1 to X2/Y2.
 
 **Arguments.** ATTRIBUTES accept `:stroke`, `:stroke-width`, `:stroke-linecap`, `:stroke-linejoin`, `:stroke-dasharray` and `:opacity`.
 
-**See also.** `etaf-ui-svg-image`.
+**See also.** `etaf-svg-image`.
 
-#### Function: etaf-ui-svg-path (d &rest attributes)
+#### Function: etaf-svg-path (d &rest attributes)
 
 Return SVG markup for path data D, a nonempty string.
 
 **Arguments.** ATTRIBUTES accept `:fill`, `:stroke`, `:stroke-width`, `:stroke-linecap`, `:stroke-linejoin`, `:stroke-dasharray` and `:opacity`.
 
-**See also.** `etaf-ui-svg-image`.
+**See also.** `etaf-svg-image`.
 
-#### Function: etaf-ui-svg-text (x y text &rest attributes)
+#### Function: etaf-svg-text (x y text &rest attributes)
 
 Return SVG markup for single-line TEXT anchored at X/Y; its content is XML escaped.
 
 **Arguments.** ATTRIBUTES accept `:font-family`, `:font-size`, `:font-weight`, `:text-anchor`, `:dominant-baseline`, `:fill`, `:stroke`, `:stroke-width` and `:opacity`.
 
-**See also.** `etaf-ui-svg-image`.
+**See also.** `etaf-svg-image`.
 
-#### Function: etaf-ui-svg-group (children &rest attributes)
+#### Function: etaf-svg-group (children &rest attributes)
 
 Return SVG markup for group CHILDREN sharing ATTRIBUTES.
 
 **Arguments.** CHILDREN is the concatenated markup of nested elements. ATTRIBUTES accept `:transform`, `:fill`, `:stroke`, `:stroke-width`, `:stroke-linecap`, `:stroke-linejoin`, `:stroke-dasharray` and `:opacity`.
 
-**See also.** `etaf-ui-svg-image`.
+**See also.** `etaf-svg-image`.
 
-#### Function: etaf-ui-svg-image (body width height viewbox &optional preserve-aspect-ratio)
+#### Function: etaf-svg-image (body width height viewbox &optional preserve-aspect-ratio)
 
 Return an `(image :type svg :data STRING)` descriptor showing scene BODY in a WIDTH by HEIGHT pixel box over VIEWBOX.
 
@@ -298,22 +302,22 @@ Return an `(image :type svg :data STRING)` descriptor showing scene BODY in a WI
 
 **Returns.** An image descriptor.
 
-**Errors.** `error→ etaf-ui-svg-error` when BODY is not a string, the viewbox is not four numbers with positive size, a width or height is not positive, or the aspect-ratio argument is neither nil nor `none`.
+**Errors.** `error→ etaf-svg-error` when BODY is not a string, the viewbox is not four numbers with positive size, a width or height is not positive, or the aspect-ratio argument is neither nil nor `none`.
 
 **Example.**
 
 ```elisp
-(etaf-ui-svg-image
- (concat (etaf-ui-svg-rect 0 0 16 10 :fill "#F0E2C6" :stroke "#A98956")
-         (etaf-ui-svg-circle 8 5 3.6 :fill "#FFF8E7")
-         (etaf-ui-svg-text 8 6.4 "车" :fill "#AD3830" :font-size 8
+(etaf-svg-image
+ (concat (etaf-svg-rect 0 0 16 10 :fill "#F0E2C6" :stroke "#A98956")
+         (etaf-svg-circle 8 5 3.6 :fill "#FFF8E7")
+         (etaf-svg-text 8 6.4 "车" :fill "#AD3830" :font-size 8
                            :text-anchor "middle"))
  48 30 '(0 0 16 10))
 ```
 
-**See also.** `etaf-ui-svg-error`, [Images](images.md).
+**See also.** `etaf-svg-error`, [Images](images.md).
 
-#### Error: etaf-ui-svg-error
+#### Error: etaf-svg-error
 
 Invalid input to the SVG scene helpers.
 
@@ -325,7 +329,7 @@ Invalid input to the SVG scene helpers.
 
 - Invalid props of the icon components signal `error→ etaf-component-call-error` through `etaf-check-prop`, naming the component, the property, the received value and the expectation: a non-positive SIZE, LINES other than 1 or 2, MIN-WIDTH below one cell, ON-PRESS that is neither a function nor nil, and a VALUE that is neither boolean nor a reactive source.
 - A bad icon name or an unregistered set signals `error→ user-error`, because the registry cannot resolve the request; the message names the name or the set.
-- Scene construction signals `error→ etaf-ui-svg-error` and returns no markup, so a caller can catch one condition around a whole scene composition.
+- Scene construction signals `error→ etaf-svg-error` and returns no markup, so a caller can catch one condition around a whole scene composition.
 - Registry failures are atomic: a rejected registration leaves the previous specification and the rendered values untouched. A successful change takes effect at the next render and never re-renders mounted components implicitly.
 - A missing font or glyph is not an error: resolution falls through the candidate chain and finally shows the name as plain text.
 

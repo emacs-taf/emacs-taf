@@ -1,6 +1,6 @@
 # 媒体与互动
 
-三个组件覆盖媒体与轻量互动：文档与信息流共用的行内媒体卡片、查看图片/动图/视频/音频的模态查看器，以及带可选 emoji 选择器的反应 chip 行。媒体查看器（`etaf-media-viewer`、`etaf-media-open`）与行内媒体卡片（`etaf-media-card`）位于构建在 `etaf-ui` 之上的 `etaf-media` 包中，而 `etaf-ui-reactions` 位于 `etaf-ui`。三者均受控（打开标志、媒体来源或反应条目归调用方所有），也都组合前面章节已定义的表面。[原生视频](native-video.md)定义媒体探测、动图与视频播放会话，[浮层](ui-overlays.md)定义模态表面与关闭规则，[UI 组件库总论](ui-overview.md)定义共同契约。
+三个组件覆盖媒体与轻量互动：文档与信息流共用的行内媒体卡片、查看图片/动图/视频/音频的模态查看器，以及带可选 emoji 选择器的反应 chip 行。媒体查看器（`etaf-media-viewer`、`etaf-media-open`）与行内媒体卡片（`etaf-media-card`）位于直接构建在 `etaf` 之上的 `etaf-media` 包中（内置无样式控制原语并支持 `:controls` 自定义覆盖），而 `etaf-ui-reactions` 位于 `etaf-ui`。三者均受控（打开标志、媒体来源或反应条目归调用方所有），也都组合前面章节已定义的表面。[原生视频](native-video.md)定义媒体探测、动图与视频播放会话，[浮层](ui-overlays.md)定义模态表面与关闭规则，[UI 组件库总论](ui-overview.md)定义共同契约。
 
 ## 媒体查看器
 
@@ -8,7 +8,7 @@
 
 #### Variable: etaf-media-use-posframe
 
-非 nil（默认 `t`）且处于图形显示、同时已通过 `etaf-portal-register-host` 注册 `child-frame` Portal 宿主（例如加载 `etaf-posframe` 时自动安装）时，`etaf-media-viewer` 与 `etaf-media-open` 会在居中的子 frame 传送门中展示放大媒体。终端与无界面会话始终自动退回 buffer 内覆盖层或独立 buffer。
+非 nil（默认 `t`）且处于图形显示、同时已通过 `etaf-portal-register-host` 注册 `child-frame` Portal 宿主（例如由 `etaf` 浮动面板子系统自动安装）时，`etaf-media-viewer` 与 `etaf-media-open` 会在居中的子 frame 传送门中展示放大媒体。终端与无界面会话始终自动退回 buffer 内覆盖层或独立 buffer。
 
 #### Variable: etaf-media-viewer-theme
 
@@ -22,13 +22,13 @@
 
 **参见。** `etaf-media-viewer`、`etaf-media-open`。
 
-#### Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended on-open-player autoplay loop audio volume start-position)
+#### Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended on-open-player autoplay loop audio volume start-position controls)
 
 在应用之上的受控悬浮查看器里显示图片、动图、视频或音频文件。
 
-**参数。** OPEN 是值、ref 或 computed。KIND 是 `image`（默认）、`animation`、`video` 或 `audio`。SRC 对 `image` 是 image Host 来源（文件或图像描述符，含图标辅助构建的 SVG 描述符）；对 `animation` 是本地 GIF/WebP 文件；对 `video` 是 `etaf-video` 来源（本地文件或 HTTP(S) URL）；对 `audio` 是经 ffplay 播放的音频文件。SOURCE-SIZE 是媒体的像素 `(WIDTH . HEIGHT)`；缺省时自动读取图片或探测本地视频一次（不对远程 HTTP(S) 视频做同步探测）。TITLE、SUBTITLE 与 CAPTION 是可选字符串：顶栏显示前两者，底部显示说明。DURATION（秒）提供音频总时长；START-POSITION（可选非负秒数）在打开时从对应时间点无缝续播视频或音频。AUTOPLAY 默认 t；LOOP 控制 `animation`（默认 t）与 `video`（默认 nil）的循环播放；AUDIO 默认 `:default`，VOLUME 默认 nil（0..100）。ON-CLOSE 必需；ON-PREVIOUS、ON-NEXT、ON-ENDED 与 ON-OPEN-PLAYER `(src pos)` 为可选回调。
+**参数。** OPEN 是值、ref 或 computed。KIND 是 `image`（默认）、`animation`、`video` 或 `audio`。SRC 对 `image` 是 image Host 来源（文件或图像描述符，含图标辅助构建的 SVG 描述符）；对 `animation` 是本地 GIF/WebP 文件；对 `video` 是 `etaf-video` 来源（本地文件或 HTTP(S) URL）；对 `audio` 是经 ffplay 播放的音频文件。SOURCE-SIZE 是媒体的像素 `(WIDTH . HEIGHT)`；缺省时自动读取图片或探测本地视频一次（不对远程 HTTP(S) 视频做同步探测）。TITLE、SUBTITLE 与 CAPTION 是可选字符串：顶栏显示前两者，底部显示说明。DURATION（秒）提供音频总时长；START-POSITION（可选非负秒数）在打开时从对应时间点无缝续播视频或音频。AUTOPLAY 默认 t；LOOP 控制 `animation`（默认 t）与 `video`（默认 nil）的循环播放；AUDIO 默认 `:default`，VOLUME 默认 nil（0..100）。CONTROLS 为可选自定义控件渲染钩子 plist（`:icon`、`:toggle-icon`、`:scrubber`），用于覆盖 `etaf-media` 内置的无样式控件。ON-CLOSE 必需；ON-PREVIOUS、ON-NEXT、ON-ENDED 与 ON-OPEN-PLAYER `(src pos)` 为可选回调。
 
-**语义。** 图形界面下开启 `etaf-media-use-posframe` 且已通过 `etaf-portal-register-host` 注册 `child-frame` Portal 宿主（例如由 `etaf-posframe` 安装）时，查看器以居中子 frame 浮于应用之上，配色遵循 `etaf-media-viewer-theme`（默认 `auto` 随宿主主题并派生清晰 1px 边框），不打断原文档滚动位置；否则退回同配色的 buffer 内全视口覆盖层。按 `t` 或顶栏按钮可在本次会话内随时切换浅底与暗房背景。图片支持缩放（`+`/`=` 放大、`-` 缩小、`0` 适配、`1` 100% 原尺寸）与顶栏缩放按钮；动图提供播放/暂停（`SPC`）、逐帧步进（`,` / `.`）、倍速（`s`）、单行帧进度条与帧序号；视频与音频在 AUTOPLAY 时自动播并附可拖拽进度条、前后十秒（`j`/`l`）、倍速（`.`）、音量（`[`/`]`）、静音（`m`）与可选的专业播放器转交按钮（`ON-OPEN-PLAYER`）。提供 ON-PREVIOUS 或 ON-NEXT 时显示左右切换箭头，支持 `p`/`n` 与双指滑动浏览画廊。只有按 Escape、`q` 或点击右上角关闭按钮才会请求 ON-CLOSE，点击预览画面、面板区域或子 frame 外部都不会将其关闭。
+**语义。** 图形界面下开启 `etaf-media-use-posframe` 且已通过 `etaf-portal-register-host` 注册 `child-frame` Portal 宿主（例如由 `etaf` 浮动面板子系统安装）时，查看器以居中子 frame 浮于应用之上，配色遵循 `etaf-media-viewer-theme`（默认 `auto` 随宿主主题并派生清晰 1px 边框），不打断原文档滚动位置；否则退回同配色的 buffer 内全视口覆盖层。按 `t` 或顶栏按钮可在本次会话内随时切换浅底与暗房背景。图片支持缩放（`+`/`=` 放大、`-` 缩小、`0` 适配、`1` 100% 原尺寸）与顶栏缩放按钮；动图提供播放/暂停（`SPC`）、逐帧步进（`,` / `.`）、倍速（`s`）、单行帧进度条与帧序号；视频与音频在 AUTOPLAY 时自动播并附可拖拽进度条、前后十秒（`j`/`l`）、倍速（`.`）、音量（`[`/`]`）、静音（`m`）与可选的专业播放器转交按钮（`ON-OPEN-PLAYER`）。提供 ON-PREVIOUS 或 ON-NEXT 时显示左右切换箭头，支持 `p`/`n` 与双指滑动浏览画廊。只有按 Escape、`q` 或点击右上角关闭按钮才会请求 ON-CLOSE，点击预览画面、面板区域或子 frame 外部都不会将其关闭。
 
 **返回。** 一个 View。
 
@@ -80,7 +80,7 @@
 
 **参数。** PATH 是本地媒体文件或目录路径；可选 GALLERY 为显式路径或媒体描述符列表，用于覆盖同目录自动发现。
 
-**语义。** 打开单个文件时自动收录同目录下所有支持的图片、GIF、视频与音频组成画廊（`←` / `→` 切换）；打开目录时按文件名顺序从第一项开始浏览。图形显示下开启 `etaf-media-use-posframe` 且通过 `etaf-portal-register-host` 注册了 `child-frame` 宿主（例如加载 `etaf-posframe`）时以居中子 frame 弹出，否则打开独立 `*ETAF Media*` buffer；设置了 `etaf-media-open-video-function` 时，视频顶栏自动带一键转交图标按钮。
+**语义。** 打开单个文件时自动收录同目录下所有支持的图片、GIF、视频与音频组成画廊（`←` / `→` 切换）；打开目录时按文件名顺序从第一项开始浏览。图形显示下开启 `etaf-media-use-posframe` 且通过 `etaf-portal-register-host` 注册了 `child-frame` 宿主（例如由 `etaf` 浮动面板子系统自动安装）时以居中子 frame 弹出，否则打开独立 `*ETAF Media*` buffer；设置了 `etaf-media-open-video-function` 时，视频顶栏自动带一键转交图标按钮。
 
 **返回。** 悬浮传送门句柄，或 `*ETAF Media*` buffer。
 
@@ -98,13 +98,13 @@
 
 `etaf-media-card` 渲染行内音频卡片的默认 Ebox `:padding` 规格（默认 `'((px 8) (ch 2))`）。音频卡内部有效列宽会自动按其水平 padding 派生。
 
-#### Component: etaf-media-card (&key src kind alt caption poster max-columns max-rows width height source-size duration exists playable autoplay loop muted playing handle compact bordered frame-padding on-press on-toggle-play on-open-viewer on-open-viewer-at on-open-external)
+#### Component: etaf-media-card (&key src kind alt caption poster max-columns max-rows width height source-size duration exists playable autoplay loop muted playing handle compact bordered frame-padding on-press on-toggle-play on-open-viewer on-open-viewer-at on-open-external controls)
 
 以现代播放器与 hover 显隐控制条的形式，渲染静图、GIF/WebP 动图、本地或远程视频、页内音频条或缺失占位卡。
 
-**参数。** SRC 是本地路径、`file://` URI、HTTP(S) URL 或图像描述符。KIND 是 `auto`（默认，经 `etaf-media-probe` 懒分类）、`image`、`animation`、`video` 或 `audio`。ALT 与 CAPTION 提供说明文字；POSTER 提供视频封面路径（图形界面下省略时自动经 `ffmpeg` 提取缓存首帧 JPEG）。MAX-COLUMNS（默认 88）与 MAX-ROWS（默认 34）限定画布上限；WIDTH 与 HEIGHT 传入声明像素边界；SOURCE-SIZE 与 DURATION 传入已探测元数据。EXISTS 与 PLAYABLE 覆盖探测结果（默认 `:auto`）。AUTOPLAY、LOOP 与 MUTED 配置播放；PLAYING 可选受控播放状态，HANDLE 绑定播放句柄。COMPACT 省略小图冗余说明；BORDERED（默认 `t`）在图形帧绘 1px 细边；FRAME-PADDING 为 nil 或非负整数像素值，用于覆盖 `etaf-media-card-frame-padding`。ON-OPEN-VIEWER 与 ON-OPEN-VIEWER-AT `(seconds)` 打开悬浮大窗并透传当前播放进度；ON-TOGGLE-PLAY 切换受控页内播放；ON-OPEN-EXTERNAL 用于无解码器时的外部打开。
+**参数。** SRC 是本地路径、`file://` URI、HTTP(S) URL 或图像描述符。KIND 是 `auto`（默认，经 `etaf-media-probe` 懒分类）、`image`、`animation`、`video` 或 `audio`。ALT 与 CAPTION 提供说明文字；POSTER 提供视频封面路径（图形界面下省略时自动经 `ffmpeg` 提取缓存首帧 JPEG）。MAX-COLUMNS（默认 88）与 MAX-ROWS（默认 34）限定画布上限；WIDTH 与 HEIGHT 传入声明像素边界；SOURCE-SIZE 与 DURATION 传入已探测元数据。EXISTS 与 PLAYABLE 覆盖探测结果（默认 `:auto`）。AUTOPLAY、LOOP 与 MUTED 配置播放；PLAYING 可选受控播放状态，HANDLE 绑定播放句柄。COMPACT 省略小图冗余说明；BORDERED（默认 `t`）在图形帧绘 1px 细边；FRAME-PADDING 为 nil 或非负整数像素值，用于覆盖 `etaf-media-card-frame-padding`。ON-OPEN-VIEWER 与 ON-OPEN-VIEWER-AT `(seconds)` 打开悬浮大窗并透传当前播放进度；ON-TOGGLE-PLAY 切换受控页内播放；ON-OPEN-EXTERNAL 用于无解码器时的外部打开。CONTROLS 为可选自定义控件渲染钩子 plist（`:icon`、`:toggle-icon`、`:scrubber`），用于覆盖 `etaf-media` 内置的无样式控件。
 
-**语义。** 鼠标移入或键盘聚焦卡片时，在固定 1 行控制坞中浮现简洁 SVG 图标按钮，高度恒定零抖动且不遮挡硬件 GPU 视频层。静图与动图点击画面或按 `RET` 弹出悬浮大窗浏览（动图按 `SPC` 或点暂停图标切换页内播停）；视频封面叠加居中半透明播放徽标与时长胶囊，点击画面或按 `SPC` 就地页内播停并呈现完整播放控制条（移出鼠标后收敛为底部细进度线），点放大图标或按 `RET`/`f` 弹出悬浮大窗并接力当前时间点续播；音频以现代胶囊条提供实时 `libmpv` 或 `ffplay` 播停、进度拖拽与静音。`etaf-media-card` 位于构建在 `etaf-ui` 之上的 `etaf-media` 包中，可直接驱动 `etaf-video`、`etaf-animated-image` 与 `etaf-media-probe`，同时让 `etaf-ui` 保持零媒体引擎依赖。
+**语义。** 鼠标移入或键盘聚焦卡片时，在固定 1 行控制坞中浮现简洁 SVG 图标按钮，高度恒定零抖动且不遮挡硬件 GPU 视频层。静图与动图点击画面或按 `RET` 弹出悬浮大窗浏览（动图按 `SPC` 或点暂停图标切换页内播停）；视频封面叠加居中半透明播放徽标与时长胶囊，点击画面或按 `SPC` 就地页内播停并呈现完整播放控制条（移出鼠标后收敛为底部细进度线），点放大图标或按 `RET`/`f` 弹出悬浮大窗并接力当前时间点续播；音频以现代胶囊条提供实时 `libmpv` 或 `ffplay` 播停、进度拖拽与静音。`etaf-media-card` 位于直接构建在 `etaf` 之上的 `etaf-media` 包中，不依赖 `etaf-ui`，可直接驱动 `etaf-video`、`etaf-animated-image` 与 `etaf-media-probe`，同时让 `etaf-ui` 保持零媒体引擎依赖。
 
 **返回。** 一个 View。
 
@@ -154,9 +154,9 @@
 
 ## 互动条
 
-<!-- index: etaf-reactions; reaction chip; emoji picker; chosen state -->
+<!-- index: etaf-ui-reactions; reaction chip; emoji picker; chosen state -->
 
-#### Component: etaf-reactions (&key items on-toggle choices add-label)
+#### Component: etaf-ui-reactions (&key items on-toggle choices add-label)
 
 渲染一行受控的反应 chip，例如聊天消息下方的表情回应。
 

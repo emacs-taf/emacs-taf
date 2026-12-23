@@ -28,6 +28,14 @@
 
 **参见。** `etaf-svg-stage`、`etaf-text-grid`、[图片](images.md)。
 
+#### Property: :on-cell-press
+
+`etaf-tile-grid` 与 `etaf-svg-stage` 的格子激活回调，在键盘或指针激活时以 `(ROW COLUMN)` 调用。
+
+#### Property: :on-cell-focus
+
+`etaf-tile-grid` 与 `etaf-svg-stage` 的格子聚焦回调，在键盘焦点进入格子时以 `(ROW COLUMN)` 调用。
+
 ## SVG 精灵舞台
 
 <!-- index: etaf-svg-stage; 脏瓦片; 精灵合成; viewBox -->
@@ -48,11 +56,11 @@
 
 ```elisp
 (etaf-svg-stage :rows 4 :columns 4 :tile-width 32 :tile-height 32
-                :cell-svg (lambda (r c w h) (etaf-ui-svg-rect (* c w) (* r h) w h :fill "#223344"))
+                :cell-svg (lambda (r c w h) (etaf-svg-rect (* c w) (* r h) w h :fill "#223344"))
                 :sprites sprites-ref)
 ```
 
-**参见。** `etaf-tile-grid`、`etaf-ui-svg-image`。
+**参见。** `etaf-tile-grid`、`etaf-svg-image`。
 
 ## 文本网格
 
@@ -90,9 +98,9 @@
 
 ## 单元格表格
 
-<!-- index: etaf-sheet; etaf-cell-line; 电子表格; 单元格网格; 列宽; 行高; 选区; 单元格编辑 -->
+<!-- index: etaf-ui-sheet; etaf-ui-cell-line; 电子表格; 单元格网格; 列宽; 行高; 选区; 单元格编辑 -->
 
-#### Function: etaf-cell-line (cells &key (stripe 'px) border-color rule rule-color leading-edge)
+#### Function: etaf-ui-cell-line (cells &key (stripe 'px) border-color rule rule-color leading-edge)
 
 返回一行单元格的带样式文本。
 
@@ -112,7 +120,7 @@
                 :border-color "#687386" :rule t :rule-color "#687386")
 ```
 
-#### Function: etaf-cell-line-width (cells)
+#### Function: etaf-ui-cell-line-width (cells)
 
 返回一行 CELLS 的字符宽度，含分隔线。
 
@@ -124,7 +132,7 @@
 
 **错误。** 与 `etaf-ui-cell-line` 相同的单元格校验。
 
-#### Component: etaf-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
+#### Component: etaf-ui-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
 
 把调用方拥有的单元格网格显示为可滚动的表格。
 
@@ -147,7 +155,7 @@
             :on-resize-column (lambda (col width) (setf (aref widths col) width)))
 ```
 
-#### Function: etaf-sheet-begin-edit (runtime ref editing cell)
+#### Function: etaf-ui-sheet-begin-edit (runtime ref editing cell)
 
 在已挂载 RUNTIME 的表格 REF 中开始编辑 CELL。
 
@@ -159,7 +167,7 @@
 
 **参见。** `etaf-ui-sheet-reveal`、`etaf-ui-sheet-scroll`。
 
-#### Function: etaf-sheet-reveal (runtime &optional ref)
+#### Function: etaf-ui-sheet-reveal (runtime &optional ref)
 
 滚动已挂载 RUNTIME 的表格 REF，使光标单元格可见。
 
@@ -169,7 +177,7 @@
 
 **返回。** 分发结果。
 
-#### Function: etaf-sheet-cell-at (runtime ref x y)
+#### Function: etaf-ui-sheet-cell-at (runtime ref x y)
 
 返回已挂载 RUNTIME 的表格 REF 中像素 X、Y 处的单元格 `(ROW . COL)`。
 
@@ -179,7 +187,7 @@
 
 **返回。** 行列组成的 cons，或 nil。
 
-#### Function: etaf-sheet-scroll (runtime &optional ref lines)
+#### Function: etaf-ui-sheet-scroll (runtime &optional ref lines)
 
 把已挂载 RUNTIME 的表格 REF 滚动 LINES 行，负数向上。
 

@@ -671,7 +671,10 @@ bounds proportional line estimation when POS sits on unspanned chrome."
 
 (defun etaf-md-view (&optional session)
   "Return the preview View for SESSION."
-  (etaf-view (etaf-md-app :session (or session (etaf-md-create :text "")))))
+  (let ((s (or session (etaf-md-create :text ""))))
+    (unless (plist-get s :open-doc)
+      (plist-put s :open-doc #'etaf-md-open))
+    (etaf-view (etaf-md-app :session s))))
 
 (defun etaf-md--buffer-name-for-session (session)
   "Return the preview buffer name for SESSION."
@@ -777,6 +780,8 @@ bounds proportional line estimation when POS sits on unspanned chrome."
 (defun etaf-md--display (session name)
   "Open SESSION as the application buffer NAME and return that buffer."
   (plist-put session :standalone t)
+  (unless (plist-get session :open-doc)
+    (plist-put session :open-doc #'etaf-md-open))
   (let ((buffer
          (etaf-app-open
           name
@@ -828,8 +833,6 @@ bounds proportional line estimation when POS sits on unspanned chrome."
                               (etaf-md--heading-positions session))))))
     (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
     buffer))
-
-(setq etaf-md--open-doc-fn 'etaf-md-open)
 
 (provide 'etaf-md-app)
 ;;; etaf-md-app.el ends here

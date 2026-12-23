@@ -210,6 +210,10 @@ Run CLI SERVICE asynchronously with ARGS.
 
 **See also.** `etaf-cli-service-cancel`, `etaf-cli-service-call-sync`.
 
+#### Property: :on-success
+
+Success callback of `etaf-cli-service-call`, invoked once with the decoded stdout value when the subprocess exits with status 0 and the request was not superseded, cancelled, or disposed.
+
 #### Function: etaf-cli-service-cancel (service &optional key)
 
 Cancel the in-flight request matching KEY (or integer call identifier) on SERVICE, or every in-flight request when KEY is nil.

@@ -57,8 +57,6 @@
 (declare-function telega--getSavedAnimations "telega-tdlib" ())
 (declare-function telega-server--call "telega-server" (sexp &optional callback))
 
-(defvar telega--full-info)
-
 (cl-defmethod etaf-telega-backend-load-chats ((backend etaf-telega-backend-telega)
                                               &optional _limit)
   "Request additional chats from TDLib through Telega."
@@ -453,9 +451,10 @@
            (etaf-telega-backend-telega--guard
             backend "机器人命令"
             (lambda ()
-              (when (and (boundp 'telega--full-info)
-                         (hash-table-p (cdr (assq 'user telega--full-info))))
-                (puthash uid fetched (cdr (assq 'user telega--full-info))))
+              (when-let* ((full-info (etaf-telega-backend--telega-var 'telega--full-info))
+                          (tbl (cdr (assq 'user full-info)))
+                          ((hash-table-p tbl)))
+                (puthash uid fetched tbl))
               (funcall callback
                        (etaf-telega-backend--extract-bot-commands fetched))))))))
      (t (funcall callback nil)))))

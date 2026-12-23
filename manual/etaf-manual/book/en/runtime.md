@@ -689,7 +689,7 @@ Remove extension key layer KEY (or all extension key layers when KEY is nil) fro
 
 <!-- index: runtime extension slot; renderer registry; header-line arbitration; host bridge -->
 
-Higher-layer packages (`etaf-anim`, `etaf-data`, `etaf-shell`, `etaf-gpu`, `etaf-media`) extend mounted Runtimes without accessing internal Runtime slots or Ebox internals through four core port families: keyed per-Runtime extension storage, the pluggable renderer registry, priority-arbitrated `header-line-format` claims, and read-only Host/Ebox bridge queries.
+Higher-layer subsystems (animation, data controllers, workspace shell, GPU rendering) and peer packages such as `etaf-media` extend mounted Runtimes without accessing internal Runtime slots or Ebox internals through four core port families: keyed per-Runtime extension storage, the pluggable renderer registry, priority-arbitrated `header-line-format` claims, and read-only Host/Ebox bridge queries.
 
 #### Function: etaf-runtime-ext-get (runtime key)
 
@@ -729,7 +729,7 @@ Register or unregister renderer DRIVER plist under symbol NAME.
 
 **Arguments.** NAME is a non-nil, non-keyword symbol (not `t`), such as `gpu` or `gpu-mock`. DRIVER is a plist of callbacks, or nil to unregister NAME. Supported keys are `:available-p` (`(BUFFER)` predicate), `:auto-p` (non-nil when eligible for `:renderer 'auto`), `:init` (`(RUNTIME BUFFER)` returning an Ebox `:paint-target` plist or nil), `:commit` (`(RUNTIME)`), `:flush` (`(RUNTIME)`) and `:unmount` (`(RUNTIME BUFFER)`).
 
-**Semantics.** Allows external paint-target packages such as `etaf-gpu` to plug into `etaf-mount`'s `:renderer` option without coupling into `etaf`.
+**Semantics.** Allows GPU and custom paint-target backends to plug into `etaf-mount`'s `:renderer` option without coupling into the core Runtime loop.
 
 **Returns.** DRIVER.
 
@@ -933,19 +933,19 @@ Return a lightweight summary plist of mounted RUNTIME's latest commit.
 
 Abnormal hook of functions `(VALUE)` returning a preview string for custom runtime types, or nil.
 
-**Semantics.** Consulted by `etaf-runtime-inspect-component` and `etaf-runtime-inspect-host` when formatting values in inspection snapshots. Higher layers such as `etaf-data` register preview formatters for their own types (such as resources and data controllers) without coupling into `etaf`.
+**Semantics.** Consulted by `etaf-runtime-inspect-component` and `etaf-runtime-inspect-host` when formatting values in inspection snapshots. Higher layers such as data controllers and async resources register preview formatters for their own types without coupling into the Runtime inspector.
 
 #### Hook: etaf-inspect-binding-format-functions
 
 Abnormal hook of functions `(NAME VALUE)` returning an inspection binding plist for custom binding types, or nil.
 
-**Semantics.** Consulted by `etaf-runtime-inspect-component` before falling back to generic value formatting, allowing higher layers such as `etaf-data` to expose structured status and metadata for domain bindings.
+**Semantics.** Consulted by `etaf-runtime-inspect-component` before falling back to generic value formatting, allowing higher layers such as reactive stores and data controllers to expose structured status and metadata for domain bindings.
 
 #### Variable: etaf-inspect-help-data-function
 
 Optional function `(RUNTIME)` supplying a keyboard help snapshot for `etaf-runtime-inspect-focus`.
 
-**Semantics.** Installed by `etaf-shell` when loaded so `etaf-runtime-inspect-focus` populates `:help` without making `etaf` depend on `etaf-shell`; nil leaves `:help` nil.
+**Semantics.** Installed by ETAF's workspace shell layer when loaded so `etaf-runtime-inspect-focus` populates `:help` without coupling the Runtime inspector to the help subsystem; nil leaves `:help` nil.
 
 ## Errors and recovery
 

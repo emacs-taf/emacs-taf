@@ -21,9 +21,8 @@
 (require 'etaf-ncm-layout)
 
 (declare-function image-size "image.c" (spec &optional pixels frame))
-
-(defvar etaf-ncm--sync-activity-fn nil
-  "Late-bound symbol/function `(APP)' publishing Live Activity state.")
+(declare-function etaf-ncm-meter-live-p "etaf-ncm-meter" ())
+(declare-function etaf-ncm-meter-levels "etaf-ncm-meter" (columns))
 
 (defconst etaf-ncm-sections
   '((推荐
@@ -167,6 +166,55 @@ that left the backend before the user's last command."
   (or (plist-get app :clock) 0))
 
 
+(defun etaf-ncm--sync-activity (app)
+  "Publish APP's current playback state to the ETAF Live Activity protocol."
+  (let* ((status (etaf-ncm--read app :status))
+         (state (etaf-ncm--flag-value app :state))
+         (title (string-trim (or (plist-get status :title) "")))
+         (artist (string-trim (or (plist-get status :artist) "")))
+         (elapsed (max 0 (floor (or (etaf-ncm--clock app) 0))))
+         (duration (max 0 (floor (or (plist-get status :duration) 0))))
+         (liked (and (etaf-ncm--flag-value app :liked) t)))
+    (if (or (null status)
+            (string-empty-p title)
+            (memq state '(nil idle stopped)))
+        (when (etaf-activity-get 'etaf-ncm)
+          (etaf-activity-remove 'etaf-ncm))
+      (let* ((playing-p (eq state 'playing))
+             (lyric-lines (plist-get (etaf-ncm--read app :lyric) :lines))
+             (lyric-line (when lyric-lines
+                           (let ((raw (cdr (nth (etaf-ncm--lyric-index lyric-lines elapsed)
+                                                lyric-lines))))
+                             (and (stringp raw) (string-trim raw)))))
+             (sub-parts (delq nil
+                              (list (unless (string-empty-p artist) artist)
+                                    (unless (or (null lyric-line) (string-empty-p lyric-line))
+                                      lyric-line))))
+             (subtitle (mapconcat #'identity sub-parts " · "))
+             (meter-fn (when (and playing-p (fboundp 'etaf-ncm-meter-levels))
+                         (lambda (bars)
+                           (when (and (fboundp 'etaf-ncm-meter-live-p)
+                                      (etaf-ncm-meter-live-p))
+                             (append (etaf-ncm-meter-levels bars) nil)))))
+             (actions-fn (plist-get app :activity-actions))
+             (open-fn (plist-get app :activity-open)))
+        (etaf-activity-publish
+         'etaf-ncm
+         (list
+          :app 'etaf-ncm
+          :kind 'media
+          :priority 85
+          :state (if playing-p 'active 'paused)
+          :icon (if playing-p "♪" "⏸")
+          :title title
+          :subtitle (unless (string-empty-p subtitle) subtitle)
+          :compact title
+          :progress (when (> duration 0)
+                      (list :value elapsed :max duration :unit 'seconds))
+          :meter meter-fn
+          :open open-fn
+          :actions (when actions-fn (funcall actions-fn playing-p liked))))))))
+
 (defun etaf-ncm--set-clock (app seconds)
   "Store SECONDS and publish the retained position source, not the whole status."
   (let ((prev-sec (floor (or (plist-get app :clock) 0)))
@@ -175,8 +223,7 @@ that left the backend before the user's last command."
     (etaf-ncm--write app :position-ref seconds)
     (when (and (/= prev-sec next-sec)
                (etaf-ncm--read app :status))
-      (when etaf-ncm--sync-activity-fn
-        (funcall etaf-ncm--sync-activity-fn app)))))
+      (etaf-ncm--sync-activity app))))
 
 (defconst etaf-ncm--reply-volatile-keys '(:elapsed :as-of :state :liked :shuffle :repeat :volume)
   "Status fields that move with every backend reply, not with the track.

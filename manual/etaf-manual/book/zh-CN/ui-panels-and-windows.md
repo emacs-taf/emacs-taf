@@ -14,9 +14,9 @@
 
 ## 可调整面板
 
-<!-- index: etaf-resizable-panel; resize handles; header slot; full bleed -->
+<!-- index: etaf-ui-resizable-panel; resize handles; header slot; full bleed -->
 
-#### Component: etaf-resizable-panel (&key x y width height position z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use on-resize on-move header-style drag-lock-modifier full-bleed font-size font-family ref id class role use overflow)
+#### Component: etaf-ui-resizable-panel (&key x y width height position z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use on-resize on-move header-style drag-lock-modifier full-bleed font-size font-family ref id class role use overflow)
 
 渲染受控的定位面板，可带边缘与角落的缩放手柄。
 
@@ -42,9 +42,9 @@
 
 ## 窗口控件与标题栏
 
-<!-- index: etaf-window-controls; traffic lights; etaf-window-chrome; title bar -->
+<!-- index: etaf-ui-window-controls; traffic lights; etaf-ui-window-chrome; title bar -->
 
-#### Component: etaf-window-controls (&key mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close group class)
+#### Component: etaf-ui-window-controls (&key mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close group class)
 
 渲染可复用的 macOS 风格交通灯控件。
 
@@ -58,7 +58,7 @@
 
 **示例。** `(etaf-ui-window-controls :mode mode :active active :on-close #'close-window)`
 
-#### Component: etaf-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
+#### Component: etaf-ui-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
 
 渲染受控标题栏，带最小化、Zoom 与关闭动作按钮。
 
@@ -79,9 +79,9 @@
 
 ## 窗口
 
-<!-- index: etaf-window; window shell; viewport region; keyboard move -->
+<!-- index: etaf-ui-window; window shell; viewport region; keyboard move -->
 
-#### Component: etaf-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
+#### Component: etaf-ui-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
 
 从 `etaf-ui-resizable-panel` 与 `etaf-ui-window-chrome` 组合受控窗口壳。
 
@@ -136,7 +136,7 @@
 
 **语义。** 标题表面在保留 Host 属性里读取活动或非活动键，因此焦点变化只重绘标题色而不重渲染标题栏。
 
-#### Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref)
+#### Component: etaf-ui-edge-panel (&key title status variant focus accent background width margin-top ref)
 
 画一块面板，TITLE 落在面板的上边线上。
 
@@ -148,7 +148,7 @@
 
 **参见。** `etaf-ui-edge-tabs`、`etaf-ui-underline-field`、`etaf-ui-window`。
 
-#### Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
+#### Component: etaf-ui-edge-tabs (&key items active on-change accent width margin-top ref)
 
 把 ITEMS 画成嵌在面板上边线里的标签。
 
@@ -160,7 +160,7 @@
 
 **参见。** `etaf-ui-edge-panel`、`etaf-ui-tabs`。
 
-#### Component: etaf-underline-field (&key label value placeholder focus width ref)
+#### Component: etaf-ui-underline-field (&key label value placeholder focus width ref)
 
 画一个只读字段，形式是值下面的一条线。
 
@@ -172,7 +172,7 @@
 
 **参见。** `etaf-ui-edge-panel`、[文本输入](text-input.md)。
 
-#### Component: etaf-log (&key rows level-width time-width width ref)
+#### Component: etaf-ui-log (&key rows level-width time-width width ref)
 
 把 ROWS 画成日志，一行一条。
 
@@ -184,7 +184,7 @@
 
 **参见。** `etaf-ui-status-bar`、`etaf-ui-edge-panel`。
 
-#### Component: etaf-status-bar (&key mode keys note width ref)
+#### Component: etaf-ui-status-bar (&key mode keys note width ref)
 
 画一行状态栏，承载 MODE、KEYS 与 NOTE。
 

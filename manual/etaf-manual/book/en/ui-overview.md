@@ -50,9 +50,9 @@ A component always supplies a built-in fallback for every token it reads, so a c
 
 ### Application palettes
 
-An application usually owns a handful of colors (a surface, its text, a raised panel, a border, a muted text color and an accent) and wants every catalog component to follow them. `etaf-ui-theme-tokens` maps such a palette onto the catalog's color tokens, so the application provides one Theme instead of listing each `:ui-*` key.
+An application usually owns a handful of colors (a surface, its text, a raised panel, a border, a muted text color and an accent) and wants every catalog component to follow them. `etaf-theme-tokens` maps such a palette onto the catalog's color tokens, so the application provides one Theme instead of listing each `:ui-*` key.
 
-#### Function: etaf-ui-theme-tokens (palette)
+#### Function: etaf-theme-tokens (palette)
 
 Return the catalog Theme tokens for application PALETTE.
 
@@ -67,7 +67,7 @@ Return the catalog Theme tokens for application PALETTE.
 ```elisp
 (etaf-theme-provide
  (append '(:ui-shell-bg "#0B1220")
-         (etaf-ui-theme-tokens '(:bg "#101925" :fg "#E5EDF7" :panel "#182332"
+         (etaf-theme-tokens '(:bg "#101925" :fg "#E5EDF7" :panel "#182332"
                                  :border "#2B3A4E" :accent "#356BB2"))))
 ```
 
@@ -75,7 +75,7 @@ Return the catalog Theme tokens for application PALETTE.
 
 Applications that follow the active Emacs theme — or maintain curated light and dark palettes with shared contrast and surface derivation — use the host-theme engine instead of duplicating face sampling, color math and theme-switch hooks.
 
-#### Function: etaf-ui-host-theme-palette (&rest options)
+#### Function: etaf-host-theme-palette (&rest options)
 
 Return a semantic color palette plist derived from the active Emacs frame faces or explicit seeds.
 
@@ -87,31 +87,31 @@ Return a semantic color palette plist derived from the active Emacs frame faces 
 
 **Errors.** `wrong-type-argument` when OPTIONS is not a plist, contains an unknown option keyword, passes an invalid `:mode`, or supplies an unparseable color seed.
 
-#### Function: etaf-ui-host-theme-tokens (&rest options)
+#### Function: etaf-host-theme-tokens (&rest options)
 
-Return a complete catalog Theme token plist built from `etaf-ui-host-theme-palette`.
+Return a complete catalog Theme token plist built from `etaf-host-theme-palette`.
 
-**Arguments.** Accepts all OPTIONS of `etaf-ui-host-theme-palette`, plus `:palette` to reuse an already derived palette plist and `:overrides` for a Theme plist prepended ahead of the derived catalog tokens.
+**Arguments.** Accepts all OPTIONS of `etaf-host-theme-palette`, plus `:palette` to reuse an already derived palette plist and `:overrides` for a Theme plist prepended ahead of the derived catalog tokens.
 
-**Semantics.** Projects the semantic palette onto `etaf-ui-theme-tokens` so all official catalog components follow the active Emacs theme or curated seeds cohesively. Keys in `:overrides` win because the first value of a key takes precedence in an ETAF Theme.
+**Semantics.** Projects the semantic palette onto `etaf-theme-tokens` so all official catalog components follow the active Emacs theme or curated seeds cohesively. Keys in `:overrides` win because the first value of a key takes precedence in an ETAF Theme.
 
 **Returns.** A Theme plist suitable for `etaf-theme-provide`.
 
-#### Function: etaf-ui-host-theme-css-vars (&rest options)
+#### Function: etaf-host-theme-css-vars (&rest options)
 
 Return an ECSS `--etaf-*` custom-property declaration plist for a host-adaptive or seeded palette.
 
-**Arguments.** Accepts `:palette` or any keyword option supported by `etaf-ui-host-theme-palette`.
+**Arguments.** Accepts `:palette` or any keyword option supported by `etaf-host-theme-palette`.
 
 **Semantics.** Maps the semantic palette keys onto `--etaf-surface-0`, `--etaf-surface-1`, `--etaf-surface-2`, `--etaf-surface-3`, `--etaf-sunken`, `--etaf-ink-1`, `--etaf-ink-2`, `--etaf-ink-3`, `--etaf-border`, `--etaf-border-subtle`, `--etaf-border-strong`, `--etaf-accent`, `--etaf-accent-fg`, `--etaf-accent-soft`, `--etaf-ok`, `--etaf-ok-soft`, `--etaf-warn`, `--etaf-warn-soft`, `--etaf-danger`, `--etaf-danger-soft`, `--etaf-info`, `--etaf-info-soft`, `--etaf-important`, `--etaf-important-soft`, `--etaf-select`, `--etaf-hover` and `--etaf-track`.
 
 **Returns.** A flat declaration plist keyed by `--etaf-*` symbols for `ecss-compute-style` or root ECSS rules.
 
-#### Function: etaf-ui-host-theme-ref (&rest options)
+#### Function: etaf-host-theme-ref (&rest options)
 
 Return a reactive `etaf-computed` holding host-adaptive Theme tokens.
 
-**Arguments.** Accepts all OPTIONS of `etaf-ui-host-theme-tokens`, plus `:mode-ref` (optional ref or computed supplying `:mode`), `:transform` (optional function `(palette tokens)` returning the final Theme plist) and `:name` (optional debug symbol).
+**Arguments.** Accepts all OPTIONS of `etaf-host-theme-tokens`, plus `:mode-ref` (optional ref or computed supplying `:mode`), `:transform` (optional function `(palette tokens)` returning the final Theme plist) and `:name` (optional debug symbol).
 
 **Semantics.** Subscribes to Emacs theme switches and `:mode-ref`, recomputing the Theme plist only when the resolved tokens change (`:test #'equal`).
 
@@ -121,99 +121,99 @@ Return a reactive `etaf-computed` holding host-adaptive Theme tokens.
 
 ```elisp
 (etaf-define-component demo-host-themed ()
-  :setup (etaf-theme-provide (etaf-ui-host-theme-ref :name 'demo-theme))
+  :setup (etaf-theme-provide (etaf-host-theme-ref :name 'demo-theme))
   :view (etaf-ui-panel (etaf-ui-label :text "Follows Emacs theme")))
 ```
 
 ### Unified paired dual-theme system
 
-<!-- index: dual theme; etaf-ui-theme-family; etaf-ui-define-app-theme -->
+<!-- index: dual theme; etaf-theme-family; etaf-define-app-theme -->
 
-Built atop `etaf-ui-host-theme-palette`, the unified dual-theme engine provides 18 curated paired Light/Dark theme families, declarative 3-seed user customization, automatic per-application `<app>-theme` provisioning through `etaf-app-register`, and live reactive repainting across mounted applications.
+Built atop `etaf-host-theme-palette`, the unified dual-theme engine provides 18 curated paired Light/Dark theme families, declarative 3-seed user customization, automatic per-application `<app>-theme` provisioning through `etaf-app-register`, and live reactive repainting across mounted applications.
 
-#### Variable: etaf-ui-theme-family
+#### Variable: etaf-theme-family
 
-Default paired Light/Dark dual-theme family symbol across ETAF applications (`paper` Warm Paper / Espresso by default; 18 built-in families: `paper`, `linear`, `github`, `catppuccin`, `rose-pine`, `everforest`, `nord`, `tokyo-night`, `gruvbox`, `solarized`, `document`, `bookshop`, `amber`, `bili`, `ncm`, `youtube`, `cinema`, `telegram`, plus `native` for raw Emacs faces and user-registered symbols in `etaf-ui-custom-themes`).
+Default paired Light/Dark dual-theme family symbol across ETAF applications (`paper` Warm Paper / Espresso by default; 18 built-in families: `paper`, `linear`, `github`, `catppuccin`, `rose-pine`, `everforest`, `nord`, `tokyo-night`, `gruvbox`, `solarized`, `document`, `bookshop`, `amber`, `bili`, `ncm`, `youtube`, `cinema`, `telegram`, plus `native` for raw Emacs faces and user-registered symbols in `etaf-custom-themes`).
 
-**See also.** `etaf-ui-theme-appearance`, `etaf-ui-custom-themes`, `etaf-ui-dual-theme-set`.
+**See also.** `etaf-theme-appearance`, `etaf-custom-themes`, `etaf-dual-theme-set`.
 
-#### Variable: etaf-ui-theme-appearance
+#### Variable: etaf-theme-appearance
 
 Light/dark appearance policy (`auto` by default, matching the active host surface or Emacs frame light/dark background; `light` or `dark` pins it).
 
-**See also.** `etaf-ui-theme-family`, `etaf-ui-dual-theme-set`.
+**See also.** `etaf-theme-family`, `etaf-dual-theme-set`.
 
-#### Variable: etaf-ui-custom-themes
+#### Variable: etaf-custom-themes
 
 Declarative alist of user-defined (or overridden) paired Light/Dark theme families `(SYMBOL :label STR :light (:bg ... :fg ... :accent ...) :dark (...))`.
 
 **Semantics.** Only `:bg`, `:fg` and `:accent` are required per mode; all 35+ semantic surface, ink, border, status, jewel and heatmap roles are derived with WCAG AA contrast guarantees.
 
-**See also.** `etaf-ui-register-theme`, `etaf-ui-theme-families`.
+**See also.** `etaf-register-theme`, `etaf-theme-families`.
 
-#### Function: etaf-ui-theme-families ()
+#### Function: etaf-theme-families ()
 
-Return the ordered alist of available dual-theme families (18 built-in Light/Dark pairs, user `etaf-ui-custom-themes`, and `native`) with display metadata `(:label :light-label :dark-label :custom-p)`.
+Return the ordered alist of available dual-theme families (18 built-in Light/Dark pairs, user `etaf-custom-themes`, and `native`) with display metadata `(:label :light-label :dark-label :custom-p)`.
 
 **Returns.** Ordered alist keyed by family symbol.
 
-#### Function: etaf-ui-register-theme (family &rest spec)
+#### Function: etaf-register-theme (family &rest spec)
 
 Register or update a paired Light/Dark theme FAMILY with plist SPEC (`:label`, `:light`, `:dark`), validate color seeds, and repaint live views.
 
 **Returns.** FAMILY symbol.
 
-#### Function: etaf-ui-dual-theme-set (&rest args)
+#### Function: etaf-dual-theme-set (&rest args)
 
-Update `:family` (`etaf-ui-theme-family`) and/or `:appearance` (`etaf-ui-theme-appearance`) in one reactive batch and return `(FAMILY . APPEARANCE)`.
+Update `:family` (`etaf-theme-family`) and/or `:appearance` (`etaf-theme-appearance`) in one reactive batch and return `(FAMILY . APPEARANCE)`.
 
 **Returns.** Cons cell `(FAMILY . APPEARANCE)`.
 
-#### Function: etaf-ui-register-app-theme (app &rest props)
+#### Function: etaf-register-app-theme (app &rest props)
 
 Provision or update unified per-application `<app>-theme` configuration for APP (`:default`, `:group`, `:title`, `:derive`, `:variable`), hooked automatically to `etaf-app-register-functions`.
 
 **Returns.** The provisioned `<app>-theme` variable symbol.
 
-#### Macro: etaf-ui-define-app-theme (app &rest props)
+#### Macro: etaf-define-app-theme (app &rest props)
 
-Declare compile-time `(defvar <app>-theme)` and register APP's unified per-application theme option and `:derive` hook via `etaf-ui-register-app-theme`.
+Declare compile-time `(defvar <app>-theme)` and register APP's unified per-application theme option and `:derive` hook via `etaf-register-app-theme`.
 
 **Returns.** `<app>-theme`.
 
-#### Function: etaf-ui-app-theme-variable (app)
+#### Function: etaf-app-theme-variable (app)
 
 Return the Custom theme variable symbol for APP, provisioning it if needed.
 
 **Returns.** Variable symbol.
 
-#### Function: etaf-ui-app-theme-spec (app &optional override)
+#### Function: etaf-app-theme-spec (app &optional override)
 
-Resolve `(FAMILY . APPEARANCE)` for APP from its `<app>-theme` user option, optional runtime OVERRIDE, and global `etaf-ui-theme-family` / `etaf-ui-theme-appearance`.
+Resolve `(FAMILY . APPEARANCE)` for APP from its `<app>-theme` user option, optional runtime OVERRIDE, and global `etaf-theme-family` / `etaf-theme-appearance`.
 
 **Returns.** Cons cell `(FAMILY . APPEARANCE)`.
 
-#### Function: etaf-ui-set-app-theme (app value)
+#### Function: etaf-set-app-theme (app value)
 
 Update APP's `<app>-theme` option to VALUE (`inherit`, family symbol, `auto`/`light`/`dark`/`sepia`, or `(:family ... :appearance ...)`) reactively.
 
 **Returns.** VALUE.
 
-#### Function: etaf-ui-select-theme (&optional app)
+#### Function: etaf-select-theme (&optional app)
 
-Interactively switch global `etaf-ui-theme-family` / appearance or the current application's `<app>-theme` (detected automatically via `etaf-app-id`).
+Interactively switch global `etaf-theme-family` / appearance or the current application's `<app>-theme` (detected automatically via `etaf-app-id`).
 
 **Returns.** Selected theme specification.
 
-#### Function: etaf-ui-dual-theme-palette (&rest options)
+#### Function: etaf-dual-theme-palette (&rest options)
 
 Return the complete 35+ role semantic palette plist for `:app` or explicit `:family` / `:appearance`, merging two-tier `:derive` domain tokens with explicit seed precedence and reactive host/frame appearance tracking.
 
 **Returns.** Semantic palette plist.
 
-#### Function: etaf-ui-dual-theme-ref (&rest options)
+#### Function: etaf-dual-theme-ref (&rest options)
 
-Return a reactive `etaf-computed` holding catalog Theme tokens from `etaf-ui-dual-theme-palette`, accepting `:app`, `:derive`, `:family-ref`, `:appearance-ref`, `:family`, `:appearance`, `:frame`, `:overrides`, `:transform` and `:name`.
+Return a reactive `etaf-computed` holding catalog Theme tokens from `etaf-dual-theme-palette`, accepting `:app`, `:derive`, `:family-ref`, `:appearance-ref`, `:family`, `:appearance`, `:frame`, `:overrides`, `:transform` and `:name`.
 
 **Returns.** An `etaf-computed` suitable for `etaf-theme-provide`.
 
@@ -221,7 +221,7 @@ Return a reactive `etaf-computed` holding catalog Theme tokens from `etaf-ui-dua
 
 An application that derives a hover fill, a selection tint or a surface step from its own palette needs one arithmetic on `#RRGGBB` values, not a second palette.
 
-#### Function: etaf-ui-color-mix (from to amount)
+#### Function: etaf-color-mix (from to amount)
 
 Return FROM mixed AMOUNT of the way toward TO.
 
@@ -235,7 +235,7 @@ Return FROM mixed AMOUNT of the way toward TO.
 
 ```elisp
 ;; A hover fill: the surface with 10% of the text color mixed in.
-(etaf-ui-color-mix "#FAFAFA" "#383A42" 0.10)  ; => "#E9E9E9"
+(etaf-color-mix "#FAFAFA" "#383A42" 0.10)  ; => "#E9E9E9"
 ```
 
 A catalog component derives its own state steps this way rather than asking the caller for a hover color, so a dark Theme and a light Theme both get a fill that keeps the label readable. The catalog's own fallbacks are the reference: 8% for a hover fill, 12% for a resting selected chip, and 4% for a disabled one.

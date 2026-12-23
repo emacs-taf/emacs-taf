@@ -26,8 +26,8 @@
 (declare-function org-table-recalculate "org-table" (&optional all noalign))
 (defvar org-confirm-babel-evaluate)
 
-(defun etaf-org-assets--store-async (session key value)
-  "Store async asset VALUE under KEY in SESSION and trigger repaint."
+(defun etaf-org-assets--store-async (session key value &optional on-refresh)
+  "Store async asset VALUE under KEY in SESSION and trigger ON-REFRESH."
   (let ((table (or (plist-get session :assets)
                    (let ((ht (make-hash-table :test #'equal)))
                      (plist-put session :assets ht)
@@ -35,9 +35,10 @@
         (pending (plist-get session :assets-running)))
     (when (hash-table-p pending) (remhash key pending))
     (puthash key value table)
-    (when (and (buffer-live-p (plist-get session :buffer))
-               (functionp etaf-org--refresh-block-assets-fn))
-      (funcall etaf-org--refresh-block-assets-fn session))))
+    (let ((cb (or on-refresh (plist-get session :on-refresh-assets))))
+      (when (and (buffer-live-p (plist-get session :buffer))
+                 (functionp cb))
+        (funcall cb session)))))
 
 (defun etaf-org-assets--request-workspace-query (session key attrs)
   "Scan workspace `.org' files incrementally in non-blocking timer chunks."
@@ -453,7 +454,8 @@ Widens safely inside `save-restriction' and respects `buffer-read-only'."
           (save-restriction
             (widen)
             (when-let* ((res (funcall apply-fn)))
-              (when (functionp etaf-org--refresh-fn) (funcall etaf-org--refresh-fn session))
+              (when-let* ((fn (plist-get session :on-refresh)))
+                (funcall fn session))
               res)))))
      ((and file (file-writable-p file))
       (let ((res nil))
@@ -463,7 +465,8 @@ Widens safely inside `save-restriction' and respects `buffer-read-only'."
             (setq res r)
             (write-region (point-min) (point-max) file nil 'silent)))
         (when res
-          (when (functionp etaf-org--refresh-fn) (funcall etaf-org--refresh-fn session))
+          (when-let* ((fn (plist-get session :on-refresh)))
+            (funcall fn session))
           res)))
      ((and (null target-file) (stringp (plist-get session :text)))
       (let ((res nil) (updated nil))
@@ -473,7 +476,8 @@ Widens safely inside `save-restriction' and respects `buffer-read-only'."
             (setq res r updated (buffer-string))))
         (when updated
           (plist-put session :text updated)
-          (when (functionp etaf-org--refresh-fn) (funcall etaf-org--refresh-fn session))
+          (when-let* ((fn (plist-get session :on-refresh)))
+            (funcall fn session))
           res))))))
 
 (defun etaf-org-assets-toggle-checkbox (session source-line)
@@ -548,7 +552,8 @@ Honors `etaf-org-allow-babel' (`nil', `ask' or `t')."
                     (save-buffer))))
               (unless (plist-get session :source-buffer)
                 (plist-put session :source-buffer buf))
-              (when (functionp etaf-org--refresh-fn) (funcall etaf-org--refresh-fn session))
+              (when-let* ((fn (plist-get session :on-refresh)))
+                (funcall fn session))
               (message "已执行第 %d 行代码块并刷新结果" source-line))))))))
 
 (defun etaf-org-assets-recalc-table (session source-line)
@@ -584,7 +589,8 @@ Honors `etaf-org-allow-babel' (`nil', `ask' or `t')."
                     (save-buffer))))
               (unless (plist-get session :source-buffer)
                 (plist-put session :source-buffer buf))
-              (when (functionp etaf-org--refresh-fn) (funcall etaf-org--refresh-fn session))
+              (when-let* ((fn (plist-get session :on-refresh)))
+                (funcall fn session))
               (message "已重算第 %d 行表格公式" source-line))))))))
 
 (provide 'etaf-org-assets)

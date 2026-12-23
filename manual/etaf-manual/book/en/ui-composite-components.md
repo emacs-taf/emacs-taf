@@ -4,9 +4,9 @@ Three catalog components exist to compose existing contracts rather than introdu
 
 ## The date picker
 
-<!-- index: etaf-date-picker; ISO date; draft value; submit validation -->
+<!-- index: etaf-ui-date-picker; ISO date; draft value; submit validation -->
 
-#### Component: etaf-date-picker (&key value label placeholder on-change disabled bind)
+#### Component: etaf-ui-date-picker (&key value label placeholder on-change disabled bind)
 
 Render a semantic date input on the catalog's native text field.
 
@@ -29,9 +29,9 @@ Render a semantic date input on the catalog's native text field.
 
 ## The command palette
 
-<!-- index: etaf-command-palette; modal list; command registry -->
+<!-- index: etaf-ui-command-palette; modal list; command registry -->
 
-#### Component: etaf-command-palette (&key open title items on-select on-close)
+#### Component: etaf-ui-command-palette (&key open title items on-select on-close)
 
 Compose a modal Dialog and List for caller-owned command selection.
 
@@ -333,9 +333,13 @@ Return engine metadata plist from the loaded QuickJS native module (`native/etaf
 
 Return the JSON options payload string for KIND (`mermaid` or `math`) derived from semantic color PALETTE. OPTIONS accepts `:font-size`, `:pixels`, `:cell-height`, `:scale`, `:font-family` and `:mono-family`.
 
-#### Function: etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error)
+#### Function: etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error live-p)
 
-Queue SOURCE of KIND (`mermaid` or `math`) under KEY on the shared background QuickJS worker, writing `CACHE-DIR/KEY.svg` and invoking `(ON-DONE PATH)` on success or `(ON-ERROR MESSAGE FATAL-P)` on failure.
+Queue SOURCE of KIND (`mermaid` or `math`) under KEY on the shared background QuickJS worker, writing `CACHE-DIR/KEY.svg` and invoking `(ON-DONE PATH)` on success or `(ON-ERROR MESSAGE FATAL-P)` on failure. Optional LIVE-P predicate cancels stale jobs before delivery.
+
+#### Function: etaf-doc-typeset-cancel (target)
+
+Cancel queued or in-flight native typeset jobs matching TARGET (an integer request id, string cache key, predicate function, or `all`).
 
 #### Function: etaf-doc-typeset-image-pixels (path)
 
@@ -460,6 +464,14 @@ Restore a shipped definition for TYPE or remove a user-defined TYPE from REGISTR
 Load every `.el` extension file in DIRECTORY in sorted filename order, using LABEL in diagnostic messages.
 
 ### Editorial widgets
+
+#### Variable: etaf-doc-widget-components
+
+Alist mapping symbolic widget component names (`tabs`, `edge-tabs`, `accordion`, `steps`, `timeline`, `card`, `edge-panel`, `underline-field`, `log`, `status-bar`, `window-chrome`, `braille-chart`, `divider`, `stat`, `icon`) to custom renderer functions `(PROPS CHILDREN CTX)` or ETAF component symbols. Per-context `:components` alists override this global table.
+
+#### Function: etaf-doc-register-widget-component (name renderer)
+
+Register RENDERER (a function `(PROPS CHILDREN CTX)`, an ETAF component symbol, or nil to unregister) for symbolic document widget component NAME in `etaf-doc-widget-components`.
 
 #### Function: etaf-doc-widget-leaf-button (palette label on-press &rest opts)
 

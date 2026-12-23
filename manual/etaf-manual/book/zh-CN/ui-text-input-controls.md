@@ -75,9 +75,9 @@
 
 ## 搜索框
 
-<!-- index: etaf-search-field; search pill; clear button; live query -->
+<!-- index: etaf-ui-search-field; search pill; clear button; live query -->
 
-#### Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
+#### Component: etaf-ui-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
 
 渲染圆角药丸搜索框，经 `etaf-text-input` 编辑受控查询，因此 ON-CHANGE 能看到每一次击键。
 
@@ -99,9 +99,9 @@
 
 ## 数字输入
 
-<!-- index: etaf-number-input; stepper; draft value; bounded integer -->
+<!-- index: etaf-ui-number-input; stepper; draft value; bounded integer -->
 
-#### Component: etaf-number-input (&key value label on-change disabled min max bind hide-label ref)
+#### Component: etaf-ui-number-input (&key value label on-change disabled min max bind hide-label ref)
 
 渲染受控步进 NumberInput：muted LABEL、− 步进器、值药丸与 + 步进器。
 

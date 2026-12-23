@@ -18,11 +18,6 @@
 (declare-function telega-msg-sender "telega-msg" (tl-obj))
 (declare-function telega-sticker-emoji "telega-sticker" (sticker &optional no-props))
 
-(defvar telega--actions)
-(defvar telega--full-info)
-(defvar telega--me-id)
-(defvar telega-tdlib--folder-name-alist)
-
 (defconst etaf-telega-backend-telega--custom-reaction-prefix "custom:"
   "Prefix of the reaction key naming a custom emoji by its TDLib id.")
 
@@ -279,49 +274,50 @@
 
 (defun etaf-telega-backend--chat-action-label (chat-id)
   "Return the active typing/chat action string for CHAT-ID, or nil."
-  (when (and (boundp 'telega--actions) (hash-table-p telega--actions))
-    (let (labels)
-      (maphash
-       (lambda (key entries)
-         (when (equal (car-safe key) chat-id)
-           (dolist (entry entries)
-             (when-let* ((act (cdr entry))
-                         (txt (etaf-telega-backend--action-text act)))
-               (let* ((sender-id (car entry))
-                      (uid (and (equal (plist-get sender-id :@type) "messageSenderUser")
-                                (plist-get sender-id :user_id)))
-                      (u (etaf-telega-backend--user-get uid 'locally))
-                      (raw-name (etaf-telega-backend--sender-title u))
-                      (name (and (stringp raw-name) (substring-no-properties raw-name))))
-                 (push (if (and name (not (string-empty-p name)))
-                           (format "%s %s" name txt)
-                         txt)
-                       labels))))))
-       telega--actions)
-      (car (nreverse labels)))))
+  (let ((actions (etaf-telega-backend--telega-var 'telega--actions)))
+    (when (hash-table-p actions)
+      (let (labels)
+        (maphash
+         (lambda (key entries)
+           (when (equal (car-safe key) chat-id)
+             (dolist (entry entries)
+               (when-let* ((act (cdr entry))
+                           (txt (etaf-telega-backend--action-text act)))
+                 (let* ((sender-id (car entry))
+                        (uid (and (equal (plist-get sender-id :@type) "messageSenderUser")
+                                  (plist-get sender-id :user_id)))
+                        (u (etaf-telega-backend--user-get uid 'locally))
+                        (raw-name (etaf-telega-backend--sender-title u))
+                        (name (and (stringp raw-name) (substring-no-properties raw-name))))
+                   (push (if (and name (not (string-empty-p name)))
+                             (format "%s %s" name txt)
+                           txt)
+                         labels))))))
+         actions)
+        (car (nreverse labels))))))
 
 (defun etaf-telega-backend--folders-list ()
   "Return user's Telegram chat folders from Telega as (:id :title) plists."
-  (when (boundp 'telega-tdlib--folder-name-alist)
-    (cl-loop for (name . info) in telega-tdlib--folder-name-alist
+  (when-let* ((folder-alist (etaf-telega-backend--telega-var 'telega-tdlib--folder-name-alist)))
+    (cl-loop for (name . info) in folder-alist
              when (and (stringp name) (not (string-empty-p name)))
              collect (list :id (or (plist-get info :id) name)
                            :title name))))
 
 (defun etaf-telega-backend--cached-full-info (chat)
   "Return Telega's cached full-info plist for CHAT without network I/O."
-  (when (and chat (boundp 'telega--full-info))
+  (when-let* ((full-info (and chat (etaf-telega-backend--telega-var 'telega--full-info))))
     (let* ((type-obj (plist-get chat :type))
            (ctype (plist-get type-obj :@type)))
       (pcase ctype
         ("chatTypePrivate"
-         (let ((tbl (cdr (assq 'user telega--full-info))))
+         (let ((tbl (cdr (assq 'user full-info))))
            (and (hash-table-p tbl) (gethash (plist-get type-obj :user_id) tbl))))
         ("chatTypeSupergroup"
-         (let ((tbl (cdr (assq 'supergroup telega--full-info))))
+         (let ((tbl (cdr (assq 'supergroup full-info))))
            (and (hash-table-p tbl) (gethash (plist-get type-obj :supergroup_id) tbl))))
         ("chatTypeBasicGroup"
-         (let ((tbl (cdr (assq 'basicGroup telega--full-info))))
+         (let ((tbl (cdr (assq 'basicGroup full-info))))
            (and (hash-table-p tbl) (gethash (plist-get type-obj :basic_group_id) tbl))))))))
 
 (defun etaf-telega-backend--extract-bot-commands (full)
@@ -350,8 +346,9 @@
          (bio (or (and full (plist-get full :description))
                   (etaf-telega-backend--plist-path full :bio :text)))
          (desc (etaf-telega-backend--formatted-text bio))
-         (is-saved (and (boundp 'telega--me-id)
-                        (equal (plist-get chat :id) telega--me-id))))
+         (me-id (etaf-telega-backend--telega-var 'telega--me-id))
+         (is-saved (and me-id
+                        (equal (plist-get chat :id) me-id))))
     (list :description desc
           :verified (eq t (plist-get info :is_verified))
           :is-bot (equal (etaf-telega-backend--plist-path info :type :@type) "userTypeBot")

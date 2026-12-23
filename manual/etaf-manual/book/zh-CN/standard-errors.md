@@ -62,7 +62,7 @@
 
 | 条件 | 父条件 | 触发时机 |
 | --- | --- | --- |
-| [`etaf-ui-svg-error`](ui-icons.md#error-etaf-ui-svg-error) | `error` | SVG 场景辅助收到的输入非法。 |
+| [`etaf-svg-error`](ui-icons.md#error-etaf-svg-error) | `error` | SVG 场景辅助收到的输入非法。 |
 
 ## ETAF Doc
 

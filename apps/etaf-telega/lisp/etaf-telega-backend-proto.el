@@ -27,6 +27,10 @@
 
 ;;;; Safe TDLib / plist helpers
 
+(defun etaf-telega-backend--telega-var (symbol)
+  "Return the value of upstream Telega dynamic variable SYMBOL if bound, else nil."
+  (and (boundp symbol) (symbol-value symbol)))
+
 (defun etaf-telega-backend--plist-path (obj &rest keys)
   "Walk nested plist OBJ along KEYS, returning nil if any step is non-list."
   (let ((cur obj))

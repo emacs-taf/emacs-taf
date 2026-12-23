@@ -27,22 +27,9 @@
 (require 'etaf-reader-model)
 (require 'etaf-reader-navigation)
 
-(declare-function image-size "image.c" (spec &optional pixels frame))
-(declare-function etaf-reader--direction "etaf-reader-app" (direction))
-(declare-function etaf-reader--export-book-interactive "etaf-reader-app" (session book))
-(declare-function etaf-reader-wheel-down-command "etaf-reader-app" ())
-(declare-function etaf-reader-wheel-up-command "etaf-reader-app" ())
-(declare-function etaf-reader-refresh-library "etaf-reader-model" (session))
-(declare-function etaf-reader-open-book "etaf-reader-model" (session book &optional parser))
-
-(defconst etaf-reader--wheel-keys
-  '(("<wheel-down>" etaf-reader-wheel-down-command "向下阅读")
-    ("<wheel-up>" etaf-reader-wheel-up-command "向上阅读")
-    ("<mouse-5>" etaf-reader-wheel-down-command "向下阅读")
-    ("<mouse-4>" etaf-reader-wheel-up-command "向上阅读"))
-  "Wheel bindings attached to the main reading and shelf columns.
-Keeping wheel keys off the root lets scrollable sidebars and the detail
-panel retain Ebox's native smooth scrolling.")
+(defun etaf-reader--action (session key)
+  "Return the action callback KEY injected into SESSION by the application."
+  (plist-get (plist-get session :actions) key))
 
 (defconst etaf-reader--valid-color-keys
   '(:red :orange :yellow :green :blue :purple)
@@ -230,35 +217,6 @@ Host per slot also keeps blank and final-page slots addressable."
       (when (plist-get line :key)
         (put-text-property 0 (length text) 'reader-line (plist-get line :key) text))
       text)))
-
-(defun etaf-reader--line-image (session line)
-  "Return LINE's picture as (:src :columns :rows), or nil when unavailable.
-Import extracts each chapter's images beside its chapters, so a block's :src
-is a path inside the book's cache directory."
-  (let* ((src (plist-get line :src))
-         (book (etaf-reader--read session :book))
-         (id (plist-get book :id))
-         (path (and src id
-                    (expand-file-name src (etaf-reader--cache-book-directory id)))))
-    (when (and path (file-readable-p path))
-      (let* ((metrics (etaf-reader--read session :metrics))
-             (columns (min 40 (max 16 (or (plist-get metrics :columns) 40))))
-             (max-rows (max 4 (min 24 (- (or (plist-get metrics :rows) 20) 2))))
-             (pixels (and (fboundp 'image-size)
-                          (ignore-errors (image-size (create-image path) t))))
-             ;; The cover's cell is the canvas's: the `ch' and `lh' sizes
-             ;; below resolve against it, so the art keeps its aspect there.
-             (char-width (max 1 (or (plist-get (ignore-errors (etaf-display-metrics))
-                                               :char-width)
-                                    (frame-char-width))))
-             (char-height (max 1 (or (plist-get (ignore-errors (etaf-display-metrics))
-                                                :line-height)
-                                     (frame-char-height))))
-             (rows (if pixels
-                       (max 1 (min max-rows (round (/ (* columns char-width (cdr pixels))
-                                                      (* (car pixels) char-height)))))
-                     (min max-rows 8))))
-        (list :src path :columns columns :rows rows)))))
 
 (defun etaf-reader--view-line (session line theme)
   "Return one fixed, retained line slot for LINE.
@@ -603,7 +561,7 @@ the retained fast-path page-turn updater."
     (etaf-view
      ;; Arrows reach the page wherever point rests, not only inside the body.
      (flex :flex-direction 'row :width 'stretch :height 'stretch
-           :on-direction #'etaf-reader--direction
+           :on-direction (etaf-reader--action session :direction)
            :background-color (etaf-reader-color :bg theme)
            :color (etaf-reader-color :ink theme) :gap '((lh 0) (ch 0))
        (expr (when sidebar-shown
@@ -612,7 +570,7 @@ the retained fast-path page-turn updater."
              :height 'stretch :gap '((lh 0) (ch 0))
              :region '(:id reader-main :label "正文" :key ?t :direct t
                        :neighbors (:left reader-sidebar))
-             :keys etaf-reader--wheel-keys
+             :keys (etaf-reader--action session :wheel-keys)
          ;; Running head (row 1 aligns baseline-to-baseline with sidebar title)
          (flex :width 'stretch :height '(lh 3) :flex-shrink 0
                :padding '((lh 1) (ch 2) (lh 0) (ch 2))
@@ -1060,14 +1018,19 @@ placeholder, not a render-time disk check."
                                  (list "从头开始"
                                        (lambda ()
                                          (etaf-reader-guard
-                                          session (lambda ()
-                                                    (etaf-reader-open-book session book)
-                                                    (etaf-reader-goto-percent session 0)))))
+                                          session
+                                          (lambda ()
+                                            (etaf-reader--open-book-and-then
+                                             session book
+                                             (lambda (_opened)
+                                               (etaf-reader-goto-percent session 0)))))))
                                  (list "导出笔记"
                                        (lambda ()
                                          (etaf-reader-guard
-                                          session (lambda ()
-                                                    (etaf-reader--export-book-interactive session book))))))
+                                          session
+                                          (lambda ()
+                                            (when-let* ((fn (etaf-reader--action session :export-book)))
+                                              (funcall fn session book)))))))
                   :variant 'ghost :pointer 'hand
                   :width (list 'ch etaf-reader--cover-columns)
                   :height (list 'lh slot-rows) :padding '((lh 0) (ch 0))
@@ -1243,14 +1206,19 @@ placeholder, not a render-time disk check."
                                  (list "从头开始"
                                        (lambda ()
                                          (etaf-reader-guard
-                                          session (lambda ()
-                                                    (etaf-reader-open-book session book)
-                                                    (etaf-reader-goto-percent session 0)))))
+                                          session
+                                          (lambda ()
+                                            (etaf-reader--open-book-and-then
+                                             session book
+                                             (lambda (_opened)
+                                               (etaf-reader-goto-percent session 0)))))))
                                  (list "导出笔记"
                                        (lambda ()
                                          (etaf-reader-guard
-                                          session (lambda ()
-                                                    (etaf-reader--export-book-interactive session book))))))
+                                          session
+                                          (lambda ()
+                                            (when-let* ((fn (etaf-reader--action session :export-book)))
+                                              (funcall fn session book)))))))
                   :variant 'ghost :width 'stretch :height '(lh 1)
                   :padding '((lh 0) (ch 0)) :label (format "《%s》" title)
                   :aria-label (format "《%s》，%s" title author)
@@ -1473,10 +1441,14 @@ placeholder, not a render-time disk check."
              (text :font-weight 'bold (expr (if (> percent 0) "继续阅读" "开始阅读")))))
          (etaf-ui-button :ref 'shelf-detail-restart
                       :label "从头开始" :variant 'secondary :width 'stretch
-                      :on-press (lambda () (etaf-reader-guard
-                                            session (lambda ()
-                                                      (etaf-reader-open-book session book)
-                                                      (etaf-reader-goto-percent session 0))))
+                      :on-press (lambda ()
+                                  (etaf-reader-guard
+                                   session
+                                   (lambda ()
+                                     (etaf-reader--open-book-and-then
+                                      session book
+                                      (lambda (_opened)
+                                        (etaf-reader-goto-percent session 0))))))
            (flex :width 'stretch :justify-content 'center :align-items 'center :gap '((lh 0) (ch 1))
              (text "从头开始")))
          (etaf-ui-button :ref 'shelf-detail-export
@@ -1488,7 +1460,8 @@ placeholder, not a render-time disk check."
                                   (etaf-reader-guard
                                    session
                                    (lambda ()
-                                     (etaf-reader--export-book-interactive session book))))
+                                     (when-let* ((fn (etaf-reader--action session :export-book)))
+                                       (funcall fn session book)))))
            (flex :width 'stretch :justify-content 'center :align-items 'center :gap '((lh 0) (ch 1))
              (text (expr (if notes
                              (format "导出笔记（%d 条）" (length notes))
@@ -1588,7 +1561,7 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
                    (car items))))
     (etaf-view
      (flex :flex-direction 'row :width 'stretch :height 'stretch
-           :on-direction #'etaf-reader--direction
+           :on-direction (etaf-reader--action session :direction)
            :background-color (etaf-reader-color :bg theme)
            :color (etaf-reader-color :ink theme)
            :gap '((lh 0) (ch 0))
@@ -1598,7 +1571,7 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
              :region '(:id shelf-main :label "书架" :key ?t :direct t
                        :number-mode select-actions
                        :neighbors (:left shelf-sidebar :right shelf-detail))
-             :keys etaf-reader--wheel-keys
+             :keys (etaf-reader--action session :wheel-keys)
          (expr (etaf-reader--view-shelf-toolbar session theme page width))
          (expr (etaf-reader--view-shelf-chips session theme width))
          (flex :flex-direction 'column :flex-grow 1 :flex-basis '(lh 0) :min-height '(lh 0)

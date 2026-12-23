@@ -416,6 +416,18 @@ The callback an input session runs when a click lands outside the edited box.
 
 **See also.** `ebox-input-begin`, `etaf-input-begin`, `etaf-runtime-set-input-finisher`.
 
+#### Property: :on-focus
+
+Focus callback of interactive fields (`etaf-text-input`, `etaf-ui-search-field`) and panels, invoked when editing or focus enters the control.
+
+#### Property: :on-blur
+
+Blur callback of interactive fields (`etaf-text-input`) and floating panels (`etaf-posframe-show`), invoked when editing ends or focus leaves the control or panel.
+
+#### Property: :on-submit
+
+Submission callback of interactive text fields (`etaf-text-input`, `etaf-ui-search-field`), invoked with the committed text string when the user confirms input with Return.
+
 #### Function: etaf-call-with-input (reader)
 
 Run zero-argument native input READER from the current Host event callback.

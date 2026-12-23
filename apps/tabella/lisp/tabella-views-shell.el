@@ -495,15 +495,8 @@
   "Render Spotlight-style `C-k' Global Command Palette with arrow selection."
   (when (etaf-value (plist-get model :palette-open))
     (let* ((mode (etaf-value (plist-get model :theme-mode)))
-           (snap (etaf-value (plist-get model :snapshot)))
            (q (or (etaf-value (plist-get model :palette-query)) ""))
-           (items (seq-take
-                   (tabella-query-search-workspace
-                    (plist-get snap :pages)
-                    (plist-get snap :bases)
-                    (plist-get snap :records)
-                    q)
-                   12))
+           (items (tabella-model-search-workspace model q 12))
            (raw-idx (or (etaf-value (plist-get model :palette-idx)) 0))
            (sel-idx (if items (max 0 (min (1- (length items)) raw-idx)) 0))
            (on-pick (plist-get actions :on-palette-pick))

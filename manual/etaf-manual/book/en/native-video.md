@@ -728,11 +728,11 @@ Compute `(COLUMNS . ROWS)` tightly fitting ASPECT-OR-SIZE inside STAGE-COLS by S
 
 **Returns.** A `(COLUMNS . ROWS)` cons of positive integers.
 
-#### Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height)
+#### Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height controls)
 
 Render a 4-tier responsive retained-HUD transport deck for fullscreen and Picture-in-Picture video views.
 
-**Arguments.** WATCH optionally supplies default playback refs, clocks and callbacks; individual state and callback props override WATCH when provided. PX-W, COLS, ROWS and CW control responsive layout tiers (hiding secondary controls smoothly on narrow PiP windows); GAP-MID inserts a breathing row on taller stages; PALETTE supplies semantic colors (`:panel`, `:chip`, `:line`, `:hover`, `:ink`, `:muted`, `:accent`, `:accent-soft`, `:accent-text`) with ETAF Theme fallbacks. EXTRA-RIGHT appends extra action chips; REF-PREFIX namespaces stable host refs; POSITION, LEFT, TOP, WIDTH and HEIGHT position the deck.
+**Arguments.** WATCH optionally supplies default playback refs, clocks and callbacks; individual state and callback props override WATCH when provided. PX-W, COLS, ROWS and CW control responsive layout tiers (hiding secondary controls smoothly on narrow PiP windows); GAP-MID inserts a breathing row on taller stages; PALETTE supplies semantic colors (`:panel`, `:chip`, `:line`, `:hover`, `:ink`, `:muted`, `:accent`, `:accent-soft`, `:accent-text`) with ETAF Theme fallbacks. EXTRA-RIGHT appends extra action chips; REF-PREFIX namespaces stable host refs; POSITION, LEFT, TOP, WIDTH and HEIGHT position the deck; CONTROLS optionally overrides `etaf-media`'s self-contained headless control renderers (`:icon`, `:toggle-icon`, `:scrubber`).
 
 **Returns.** A View.
 

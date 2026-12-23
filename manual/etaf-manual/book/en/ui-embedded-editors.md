@@ -14,9 +14,9 @@ Replacement is written for asynchronous results. The application captures both t
 
 ## The editor mode
 
-<!-- index: etaf-ui-editor-mode; minor mode; cleanup -->
+<!-- index: etaf-editor-mode; minor mode; cleanup -->
 
-#### Function: etaf-ui-editor-mode (&optional arg)
+#### Function: etaf-editor-mode (&optional arg)
 
 Enable or disable native editing behavior in a caller-owned UI buffer.
 
@@ -31,44 +31,44 @@ Enable or disable native editing behavior in a caller-owned UI buffer.
 ```elisp
 (with-current-buffer (get-buffer-create "*Embedded editor*")
   (text-mode)
-  (etaf-ui-editor-mode 1)
-  (etaf-ui-editor-configure :placeholder "Write here"))
+  (etaf-editor-mode 1)
+  (etaf-editor-configure :placeholder "Write here"))
 ```
 
-**See also.** `etaf-ui-editor-configure`, `etaf-ui-editor-value`.
+**See also.** `etaf-editor-configure`, `etaf-editor-value`.
 
 ## Configuring the behavior
 
-<!-- index: etaf-ui-editor-configure; placeholder; change observer -->
+<!-- index: etaf-editor-configure; placeholder; change observer -->
 
-#### Function: etaf-ui-editor-configure (&key (placeholder nil placeholder-p) (placeholder-face nil face-p) (on-change nil callback-p))
+#### Function: etaf-editor-configure (&key (placeholder nil placeholder-p) (placeholder-face nil face-p) (on-change nil callback-p))
 
 Configure the current editor's hint string, face and edit observer.
 
 **Arguments.** PLACEHOLDER is a string copied without text properties; PLACEHOLDER-FACE is a face name or plist (default `shadow`); ON-CHANGE is nil or a function receiving the edited buffer. A supplied keyword replaces the corresponding setting, while an omitted one keeps its current value; an explicit nil ON-CHANGE detaches the observer. PLACEHOLDER does not accept an explicit nil, because the hint is always a string.
 
-**Semantics.** Enable `etaf-ui-editor-mode` first. Configuration never changes the text and never calls ON-CHANGE. The observer receives the buffer rather than a copied value, and it must not edit that buffer: read text with `etaf-ui-editor-value`. An observer error propagates after the edit and does not erase the draft.
+**Semantics.** Enable `etaf-editor-mode` first. Configuration never changes the text and never calls ON-CHANGE. The observer receives the buffer rather than a copied value, and it must not edit that buffer: read text with `etaf-editor-value`. An observer error propagates after the edit and does not erase the draft.
 
 **Returns.** Unspecified.
 
-**Errors.** `error→ user-error` with `"Expected a live buffer with etaf-ui-editor-mode enabled"` when the current buffer is dead or the mode is off, and `"Invalid editor placeholder, face or change observer"` when the placeholder is not a string, the face is neither nil, a face nor a proper list, or the observer is neither nil nor a function.
+**Errors.** `error→ user-error` with `"Expected a live buffer with etaf-editor-mode enabled"` when the current buffer is dead or the mode is off, and `"Invalid editor placeholder, face or change observer"` when the placeholder is not a string, the face is neither nil, a face nor a proper list, or the observer is neither nil nor a function.
 
 **Example.**
 
 ```elisp
-(etaf-ui-editor-configure :placeholder "Write here"
+(etaf-editor-configure :placeholder "Write here"
                           :on-change (lambda (editor)
                                        (message "%d characters"
-                                                (length (etaf-ui-editor-value editor)))))
+                                                (length (etaf-editor-value editor)))))
 ```
 
-**See also.** `etaf-ui-editor-value`, `etaf-ui-editor-replace`.
+**See also.** `etaf-editor-value`, `etaf-editor-replace`.
 
 ## Reading and replacing the value
 
-<!-- index: etaf-ui-editor-value; etaf-ui-editor-replace; modification tick -->
+<!-- index: etaf-editor-value; etaf-editor-replace; modification tick -->
 
-#### Function: etaf-ui-editor-value (&optional buffer)
+#### Function: etaf-editor-value (&optional buffer)
 
 Return a detached, property-free, widened text value without changing edit state.
 
@@ -78,13 +78,13 @@ Return a detached, property-free, widened text value without changing edit state
 
 **Returns.** The editor's text as a new string.
 
-**Errors.** `error→ user-error` with `"Expected a live buffer with etaf-ui-editor-mode enabled"` when BUFFER is dead or does not have the mode.
+**Errors.** `error→ user-error` with `"Expected a live buffer with etaf-editor-mode enabled"` when BUFFER is dead or does not have the mode.
 
-**Example.** `(etaf-ui-editor-value editor)`
+**Example.** `(etaf-editor-value editor)`
 
-**See also.** `etaf-ui-editor-replace`.
+**See also.** `etaf-editor-replace`.
 
-#### Function: etaf-ui-editor-replace (buffer text &optional expected-tick)
+#### Function: etaf-editor-replace (buffer text &optional expected-tick)
 
 Replace native editor text, preserving markers where possible and making one undoable replacement.
 
@@ -94,17 +94,17 @@ Replace native editor text, preserving markers where possible and making one und
 
 **Returns.** t when accepted, nil when the tick is stale.
 
-**Errors.** `error→ user-error` with `"Expected string text and an optional integer modification tick"` when TEXT is not a string or EXPECTED-TICK is not an integer, with `"Expected a live buffer with etaf-ui-editor-mode enabled"` for a dead BUFFER or a buffer without the mode, and with `"Cannot replace editor text from its change observer"` when called reentrantly from ON-CHANGE. Invalid inputs and stale buffers signal before any change.
+**Errors.** `error→ user-error` with `"Expected string text and an optional integer modification tick"` when TEXT is not a string or EXPECTED-TICK is not an integer, with `"Expected a live buffer with etaf-editor-mode enabled"` for a dead BUFFER or a buffer without the mode, and with `"Cannot replace editor text from its change observer"` when called reentrantly from ON-CHANGE. Invalid inputs and stale buffers signal before any change.
 
 **Example.**
 
 ```elisp
 (let ((tick (buffer-chars-modified-tick)))
-  (send-message (etaf-ui-editor-value buffer))
-  (etaf-ui-editor-replace buffer "" tick))
+  (send-message (etaf-editor-value buffer))
+  (etaf-editor-replace buffer "" tick))
 ```
 
-**See also.** `etaf-ui-editor-value`, `etaf-ui-editor-configure`.
+**See also.** `etaf-editor-value`, `etaf-editor-configure`.
 
 ## Semantics in detail
 

@@ -19,16 +19,11 @@
 (require 'etaf-ui)
 (require 'etaf-manual-reader-style)
 (require 'etaf-manual-reader-model)
+(require 'etaf-manual-reader-nav)
 (require 'etaf-manual-reader-article)
-
-(defconst etaf-manual-reader--article-ref 'etaf-manual-article-column
-  "Host reference of the scrolling article column.")
 
 (defconst etaf-manual-reader--overview-ref 'etaf-manual-overview-column
   "Host reference of the narrow-screen overview column.")
-
-(defconst etaf-manual-reader--nav-current-ref 'etaf-manual-nav-current
-  "Host reference of the navigation row of the reading position.")
 
 ;;;; Environment and scrolling
 
@@ -73,45 +68,6 @@ that change nothing it shows."
                        (etaf-manual-reader-message
                         session (format "脚注 %s" label))))
                etaf-manual-reader--callbacks)))
-
-(defun etaf-manual-reader--runtime (session)
-  "Return SESSION's mounted runtime, or nil."
-  (when-let* ((buffer (plist-get session :buffer)))
-    (and (buffer-live-p buffer)
-         (etaf-runtime-for-buffer buffer))))
-
-(defun etaf-manual-reader--scroll-to-node (session)
-  "Scroll SESSION's article so its current section starts at the top.
-The navigation column follows by the least distance that shows the row of
-the reading position."
-  (when-let* ((runtime (etaf-manual-reader--runtime session)))
-    (ignore-errors
-      (etaf-scroll-into-view runtime etaf-manual-reader--nav-current-ref))
-    (let ((node (etaf-manual-reader--read session :node)))
-      (if node
-          (let* ((anchor (plist-get (etaf-manual-reader--node-at session node)
-                                    :anchor))
-                 (ref (and anchor
-                           (intern (format "etaf-manual-node-%s" anchor)))))
-            (when ref
-              (ignore-errors (etaf-scroll-into-view runtime ref 'start))))
-        (ignore-errors (etaf-scroll-to runtime etaf-manual-reader--article-ref 0))))))
-
-(defun etaf-manual-reader--after-navigation (session)
-  "Scroll SESSION after the pending render settles and remember its place."
-  (run-at-time 0 nil #'etaf-manual-reader--scroll-to-node session)
-  (etaf-manual-reader--schedule-remember session))
-
-(defun etaf-manual-reader--scroll-to-definition (session name)
-  "Scroll SESSION's article to the definition card of NAME."
-  (when-let* ((runtime (etaf-manual-reader--runtime session)))
-    (let ((ref (intern (format "etaf-manual-definition-%s" name))))
-      (ignore-errors (etaf-scroll-into-view runtime ref 'start)))))
-
-(defun etaf-manual-reader-scroll-to-definition (session name)
-  "Scroll SESSION's article to the definition card of NAME, after rendering."
-  (etaf-manual-reader-reveal-definition session name)
-  (run-at-time 0 nil #'etaf-manual-reader--scroll-to-definition session name))
 
 ;;;; Header
 
@@ -479,60 +435,6 @@ carries the accent color, a tinted surface and an accent bar."
                                         :level (plist-get node :level)
                                         :index index
                                         :current (eql index current))))))))
-
-;;;; Chapter cards
-
-(defun etaf-manual-reader--chapter-card (session env id direction)
-  "Return the previous/next chapter card for ID in ENV.
-DIRECTION is `previous' or `next'; the card opens the neighbour chapter."
-  (let* ((title (etaf-manual-reader--chapter-title session id))
-         (label (if (eq direction 'previous) "上一章" "下一章"))
-         (align (if (eq direction 'previous) 'right 'left)))
-        (etaf-node 'row
-               (list :ref (if (eq direction 'previous)
-                              'etaf-manual-chapter-previous
-                            'etaf-manual-chapter-next)
-                     :flex-grow 1 :flex-basis '(px 0) :min-width '(px 0)
-                     :box-sizing 'border-box
-                     :background-color (etaf-manual-reader--color env :panel)
-                     :border (etaf-manual-reader--border env)
-                     :padding etaf-manual-reader--card-pad
-                     :item-gap '(ch 2)
-                     :cross-align 'center
-                     :role 'button :tab-index 0 :pointer 'hand
-                     :hover-style (etaf-manual-reader--hover env)
-                     :help-echo title
-                     :on-press (lambda ()
-                                 (etaf-manual-reader-goto session id)
-                                 (etaf-manual-reader--after-navigation session)))
-               (append
-                (when (eq direction 'previous)
-                  (list (etaf-manual-reader--icon env 'chevron-left :faint)))
-                (list (etaf-node 'box
-                                 (list :flex-grow 1 :flex-basis '(px 0)
-                                       :min-width '(px 0)
-                                       :text-align align)
-                                 (list (etaf-manual-reader--label env (concat label " "))
-                                       (etaf-node 'text
-                                                  (list :color (etaf-manual-reader--color
-                                                                env :heading))
-                                                  (list title)))))
-                (when (eq direction 'next)
-                  (list (etaf-manual-reader--icon env 'chevron-right :faint)))))))
-
-(defun etaf-manual-reader--chapter-cards (session env)
-  "Return the previous/next chapter cards of SESSION in ENV, or nil."
-  (let* ((index (etaf-manual-reader--chapter-index session))
-         (previous (etaf-manual-reader--chapter-at session (1- index)))
-         (next (etaf-manual-reader--chapter-at session (1+ index))))
-    (when (or previous next)
-      (etaf-node 'row
-                 (list :width 'stretch :item-gap '(ch 2) :cross-align 'stretch)
-                 (append
-                  (when previous
-                    (list (etaf-manual-reader--chapter-card session env previous 'previous)))
-                  (when next
-                    (list (etaf-manual-reader--chapter-card session env next 'next))))))))
 
 ;;;; Article column
 

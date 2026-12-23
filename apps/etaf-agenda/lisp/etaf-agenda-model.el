@@ -76,20 +76,97 @@ databases switch views instantaneously while remaining 100% reachable via
   "Return MODEL's published snapshot."
   (etaf-value (plist-get model :snapshot)))
 
-(defun etaf-agenda--load (store day &optional full-year)
-  "Read STORE's window around DAY and index live and deleted records.
-When FULL-YEAR is non-nil, load all 12 month buckets of DAY's year."
+(defun etaf-agenda--load (store day &optional full-year include-done)
+  "Read STORE's indexed window around DAY without unbounded entry table scans.
+When FULL-YEAR is non-nil, load all 12 month buckets of DAY's year.
+When INCLUDE-DONE is non-nil, also load historical completed entries."
   (let* ((raw (etaf-agenda--store-load store day full-year (etaf-agenda--today)))
-         (all-entries (plist-get raw :entries)))
+         (from-ymd (plist-get raw :from-ymd))
+         (to-ymd (plist-get raw :to-ymd))
+         (instances (plist-get raw :instances))
+         (live-ht (make-hash-table :test #'equal))
+         (del-ht (make-hash-table :test #'equal))
+         (add-live (lambda (rows)
+                     (dolist (row rows)
+                       (puthash (plist-get row :id) row live-ht)))))
+    (funcall add-live (etaf-agenda--store-entries-in-range store from-ymd to-ymd))
+    (funcall add-live (etaf-agenda--store-entries-by-status
+                       store '("open" "doing" "waiting" "deferred")))
+    (funcall add-live (etaf-agenda--store-entries-by-status store "dropped"))
+    (when include-done
+      (funcall add-live (etaf-agenda--store-entries-by-status store "done")))
+    (dolist (row (plist-get (etaf-agenda--store-page store 'entries '(:deleted 1))
+                            :items))
+      (puthash (plist-get row :id) row del-ht))
+    (let ((missing-ids nil))
+      (dolist (inst instances)
+        (let ((eid (plist-get inst :entry)))
+          (when (and eid (not (gethash eid live-ht)) (not (gethash eid del-ht)))
+            (cl-pushnew eid missing-ids :test #'equal))))
+      (when missing-ids
+        (dolist (row (etaf-agenda--store-entries-by-ids store missing-ids))
+          (if (etaf-agenda--deleted-p row)
+              (puthash (plist-get row :id) row del-ht)
+            (puthash (plist-get row :id) row live-ht)))))
     (list :day day
           :year-loaded (and full-year (/ day 10000))
-          :entries (etaf-agenda--index
-                    (seq-remove #'etaf-agenda--deleted-p all-entries) :id)
-          :deleted-entries (etaf-agenda--index
-                            (seq-filter #'etaf-agenda--deleted-p all-entries) :id)
-          :instances (etaf-agenda--index (plist-get raw :instances) :id)
-          :containers (seq-remove #'etaf-agenda--deleted-p
-                                  (plist-get raw :containers)))))
+          :all-done-loaded (and include-done t)
+          :entries live-ht
+          :deleted-entries del-ht
+          :instances (etaf-agenda--index instances :id)
+          :containers (plist-get raw :containers))))
+
+(defun etaf-agenda--ensure-all-done (model)
+  "Ensure historical completed entries are merged into MODEL's snapshot."
+  (let ((snap (etaf-agenda--read model)))
+    (unless (plist-get snap :all-done-loaded)
+      (let* ((done-rows (etaf-agenda--store-entries-by-status
+                         (plist-get model :store) "done"))
+             (entries (copy-hash-table (plist-get snap :entries))))
+        (dolist (row done-rows)
+          (puthash (plist-get row :id) row entries))
+        (etaf-set-value
+         (plist-get model :snapshot)
+         (list :day (plist-get snap :day)
+               :year-loaded (plist-get snap :year-loaded)
+               :all-done-loaded t
+               :entries entries
+               :deleted-entries (plist-get snap :deleted-entries)
+               :instances (plist-get snap :instances)
+               :containers (plist-get snap :containers)))))))
+
+(defun etaf-agenda--query-hits-container-p (snapshot terms)
+  "Return non-nil when any term in TERMS matches a container name in SNAPSHOT."
+  (let ((names (cons (downcase (concat "inbox 收件箱 " (etaf-agenda-tr "Inbox")))
+                     (mapcar (lambda (c) (downcase (or (plist-get c :name) "")))
+                             (plist-get snapshot :containers)))))
+    (cl-some (lambda (term)
+               (let ((needle (downcase term)))
+                 (cl-some (lambda (nm) (string-match-p (regexp-quote needle) nm))
+                          names)))
+             terms)))
+
+(defun etaf-agenda--search-snapshot (store snapshot query)
+  "Return a search-scoped snapshot using SQLite FTS5 when QUERY has text terms."
+  (let ((trimmed (string-trim (or query ""))))
+    (if (string-empty-p trimmed)
+        snapshot
+      (let ((hits (etaf-agenda--store-search store trimmed 200)))
+        (if (eq hits :skip)
+            snapshot
+          (let ((ht (if (etaf-agenda--query-hits-container-p
+                         snapshot (etaf-agenda--search-text-terms trimmed))
+                        (copy-hash-table (plist-get snapshot :entries))
+                      (make-hash-table :test #'equal))))
+            (dolist (row hits)
+              (puthash (plist-get row :id) row ht))
+            (list :day (plist-get snapshot :day)
+                  :year-loaded (plist-get snapshot :year-loaded)
+                  :all-done-loaded (plist-get snapshot :all-done-loaded)
+                  :entries ht
+                  :deleted-entries (plist-get snapshot :deleted-entries)
+                  :instances (plist-get snapshot :instances)
+                  :containers (plist-get snapshot :containers))))))))
 
 (defun etaf-agenda--year-mode-p (model)
   "Return non-nil when MODEL is displaying Calendar Year View."
@@ -172,8 +249,11 @@ When FULL-YEAR is non-nil, load all 12 month buckets of DAY's year."
 (defun etaf-agenda--reload (model &optional day)
   "Re-read MODEL's window around DAY (defaulting to its current day)."
   (let* ((day (or day (etaf-value (plist-get model :day))))
+         (inc-done (or (memq (etaf-value (plist-get model :view)) '(list project))
+                       (plist-get (etaf-agenda--read model) :all-done-loaded)))
          (snapshot (etaf-agenda--load (plist-get model :store) day
-                                      (etaf-agenda--year-mode-p model))))
+                                      (etaf-agenda--year-mode-p model)
+                                      inc-done)))
     (etaf-agenda--publish model snapshot day)))
 
 (defun etaf-agenda--patch-live-entries (old-ht put-entries del-entries purge-entries)
@@ -236,6 +316,7 @@ always observe a clean immutable snapshot without a full SQLite table scan."
                        (plist-get old :containers)))
          (next (list :day (plist-get old :day)
                      :year-loaded (plist-get old :year-loaded)
+                     :all-done-loaded (plist-get old :all-done-loaded)
                      :entries entries
                      :deleted-entries deleted-entries
                      :instances instances
@@ -434,8 +515,8 @@ at least 2-3 preview rows in lower groups so multi-group pages mount fast."
           :year-months year-months
           :year-summary year-summary)))
 
-(defun etaf-agenda--plan-compute-core (snapshot args)
-  "Compute memoizable core plan plist for SNAPSHOT and scalar ARGS."
+(defun etaf-agenda--plan-compute-core (store snapshot args)
+  "Compute memoizable core plan plist for STORE, SNAPSHOT, and scalar ARGS."
   (let* ((lang (plist-get args :lang))
          (view (plist-get args :view))
          (cal-mode (plist-get args :cal-mode))
@@ -455,14 +536,16 @@ at least 2-3 preview rows in lower groups so multi-group pages mount fast."
          (habit-anchor (plist-get args :habit-anchor))
          (habit-day (plist-get args :habit-day))
          (expanded-groups (plist-get args :expanded-groups))
-         (inspector-entry (etaf-agenda--inspector-entry snapshot inspector-id today))
+         (view-snap (etaf-agenda--search-snapshot store snapshot query))
+         (inspector-entry (or (etaf-agenda--inspector-entry snapshot inspector-id today)
+                              (etaf-agenda--inspector-entry view-snap inspector-id today)))
          (layout (etaf-agenda-layout-metrics width height sb-cols rl-cols
                                              (not (null inspector-entry)) view))
          (sidebar (etaf-agenda-sidebar-rows snapshot))
          (project-id (or project-ref
                          (plist-get (car (plist-get sidebar :projects)) :id)))
          (vdata (etaf-agenda--plan-view-data
-                 snapshot view cal-mode grouping show-completed
+                 view-snap view cal-mode grouping show-completed
                  day area project-id query habit-anchor))
          (day-rows (plist-get vdata :day-rows))
          (day-sections (plist-get vdata :day-sections))
@@ -555,6 +638,7 @@ so list containers do not re-run on row selection moves."
                    (equal (nth 1 cache-entry) scalar-key))
               (nth 2 cache-entry)
             (let ((computed (etaf-agenda--plan-compute-core
+                             (plist-get model :store)
                              snapshot
                              (list :lang lang :view view :cal-mode cal-mode
                                    :grouping grouping :show-completed show-completed

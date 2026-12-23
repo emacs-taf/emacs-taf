@@ -325,14 +325,62 @@ Auto-dismisses after 4.5s unless STICKY is non-nil (for warnings/errors)."
      ((equal text "nil") nil)
      (t default))))
 
-(defun etaf-youtube--make-watch (handle pip-handle store)
-  "Create the shared `etaf-media-watch' controller for YouTube playback."
+(defun etaf-youtube--make-watch (app-box handle pip-handle store)
+  "Create the active 4Hz `etaf-media-watch' controller for YouTube playback."
   (etaf-media-watch-create
    :handle handle :pip-handle pip-handle :pip-id etaf-youtube--pip-id
    :speeds etaf-youtube--speeds
    :speed (etaf-youtube--setting-number store "speed" 1)
    :volume (etaf-youtube--setting-number store "volume" 100)
-   :audio t :interval nil))
+   :audio t
+   :interval 0.25
+   :save-interval etaf-youtube--resume-interval
+   :time-ref etaf-youtube--hud-time-ref
+   :duration-ref etaf-youtube--hud-duration-ref
+   :cinema-time-ref etaf-youtube--hud-cinema-time-ref
+   :pip-time-ref etaf-youtube--pip-time-ref
+   :subtitle-ref etaf-youtube--hud-subtitle-ref
+   :pip-subtitle-ref etaf-youtube--pip-subtitle-ref
+   :status-ref etaf-youtube--hud-status-ref
+   :subtitle-fn
+   (lambda (pos)
+     (if-let* ((app (car app-box)))
+         (let ((txt (or (etaf-youtube--caption-text-at app pos) "")))
+           (etaf-youtube--set app :live-subtitle-text txt)
+           txt)
+       ""))
+   :status-fn
+   (lambda (_w _pos _dur _buf)
+     (if-let* ((app (car app-box)))
+         (or (plist-get app :live-status-text) "")
+       ""))
+   :pip-view-fn
+   (lambda (w)
+     (when-let* ((app (car app-box))
+                 (fn (plist-get app :pip-view-fn)))
+       (funcall fn app w)))
+   :pip-title-fn
+   (lambda ()
+     (if-let* ((app (car app-box)))
+         (or (plist-get (etaf-youtube--read app :video) :title)
+             (plist-get (etaf-youtube--read app :media) :title)
+             "YouTube 画中画")
+       "YouTube 画中画"))
+   :pip-theme-fn
+   (lambda ()
+     (when-let* ((app (car app-box))
+                 (fn (plist-get app :pip-theme-fn)))
+       (funcall fn app)))
+   :on-pip-close
+   (lambda (_w)
+     (when-let* ((app (car app-box))
+                 (fn (plist-get app :on-pip-close)))
+       (funcall fn app)))
+   :on-pip-return
+   (lambda (_w)
+     (when-let* ((app (car app-box))
+                 (fn (plist-get app :on-pip-return)))
+       (funcall fn app)))))
 
 (defun etaf-youtube--initial-watch-slots (watch store handle pip-handle)
   "Return initial Watch/playback slots for a new session plist."
@@ -379,12 +427,13 @@ Auto-dismisses after 4.5s unless STICKY is non-nil (for warnings/errors)."
    :live-position 0.0 :live-duration 0.0
    :live-time-text "00:00" :live-duration-text "00:00"
    :live-subtitle-text "" :live-status-text "" :live-spinner-text ""
-   :spinner-index 0 :loading-reason nil :live-engine nil :ended-seen nil
+   :spinner-index 0 :loading-reason nil :live-engine nil
    :bg-audio-proc nil :bg-audio-start-wall nil :bg-audio-base-pos 0.0
    :pip-active (etaf-media-watch-ref watch :pip-active)
    :pip-cc (etaf-ref nil :name 'etaf-youtube-pip-cc)
-   :pip-handle pip-handle :pip-size 'medium :pip-corner 'bottom-right
-   :player-handle handle :player-timer nil :toast-timer nil :buffer nil))
+   :pip-handle pip-handle :pip-return-pos nil
+   :pip-view-fn nil :pip-theme-fn nil :on-pip-close nil :on-pip-return nil
+   :player-handle handle :toast-timer nil :buffer nil))
 
 (defun etaf-youtube-check (app)
   "Request APP's account state and remember the reply."
@@ -409,7 +458,8 @@ cache and STORE to the SQLite store.  The account check starts immediately;
          (handle (make-symbol (symbol-name (or etaf-youtube-player-handle
                                                'etaf-youtube-player))))
          (pip-handle (make-symbol "etaf-youtube-pip-video"))
-         (watch (etaf-youtube--make-watch handle pip-handle store))
+         (app-box (list nil))
+         (watch (etaf-youtube--make-watch app-box handle pip-handle store))
          (app (append
                (list
                 :watch watch :service service :images images :store store
@@ -440,6 +490,7 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                 :palette (etaf-ref (etaf-youtube-theme-defaults mode)
                                    :name 'etaf-youtube-palette))
                (etaf-youtube--initial-watch-slots watch store handle pip-handle))))
+    (setcar app-box app)
     (when-let* ((quality (etaf-youtube--read app :quality)))
       (unless (memq quality etaf-youtube--quality-levels)
         (etaf-youtube--write app :quality 720)))
@@ -676,17 +727,14 @@ never rejects direct routes or muxed streams."
   (or (plist-get (etaf-youtube--read app :media) :subtitles)
       (plist-get (etaf-youtube--read app :video) :captions)))
 
-(defun etaf-youtube-caption-text (app)
-  "Return APP's subtitle text at current position via O(log N) search, or nil.
+(defun etaf-youtube--caption-text-at (app pos)
+  "Return APP's subtitle text at POS via O(log N) search, or nil.
 Cues are half-open intervals: active from `start' inclusive to `end' exclusive."
-  (when (etaf-youtube--read app :captions-on)
+  (when (and (etaf-youtube--read app :captions-on) (numberp pos))
     (let* ((captions (etaf-youtube--read app :captions))
            (vec (or (plist-get app :caption-vec)
-                    (and captions (vconcat (plist-get captions :cues)))))
-           (pos (or (and (numberp (plist-get app :live-position))
-                         (plist-get app :live-position))
-                    (etaf-youtube--read app :position))))
-      (when (and (vectorp vec) (> (length vec) 0) (numberp pos))
+                    (and captions (vconcat (plist-get captions :cues))))))
+      (when (and (vectorp vec) (> (length vec) 0))
         (let ((lo 0) (hi (1- (length vec))) (best -1))
           (while (<= lo hi)
             (let* ((mid (/ (+ lo hi) 2))
@@ -700,6 +748,14 @@ Cues are half-open intervals: active from `start' inclusive to `end' exclusive."
                    (text (plist-get cue :text)))
               (when (and (< pos end) (stringp text) (not (string-empty-p text)))
                 text))))))))
+
+(defun etaf-youtube-caption-text (app)
+  "Return APP's subtitle text at current position via O(log N) search, or nil.
+Cues are half-open intervals: active from `start' inclusive to `end' exclusive."
+  (let ((pos (or (and (numberp (plist-get app :live-position))
+                      (plist-get app :live-position))
+                 (etaf-youtube--read app :position))))
+    (etaf-youtube--caption-text-at app pos)))
 
 (provide 'etaf-youtube-state)
 ;;; etaf-youtube-state.el ends here

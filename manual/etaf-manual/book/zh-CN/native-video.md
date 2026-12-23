@@ -728,11 +728,11 @@
 
 **返回。** 正整数对 `(COLUMNS . ROWS)`。
 
-#### Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height)
+#### Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height controls)
 
 渲染面向全屏与画中画视频视图的 4 档响应式 Retained-HUD 播控栏。
 
-**参数。** WATCH 可选提供默认播放状态 ref、时钟与回调；显式传入的状态与回调 prop 优先覆盖 WATCH。PX-W、COLS、ROWS 与 CW 控制响应式分档（在窄画中画窗口自动隐藏次要控件）；GAP-MID 在较高舞台中插入一行留白；PALETTE 提供语义色板（`:panel`、`:chip`、`:line`、`:hover`、`:ink`、`:muted`、`:accent`、`:accent-soft`、`:accent-text`）并自动回退到 ETAF Theme。EXTRA-RIGHT 追加右侧扩展芯片；REF-PREFIX 为稳定 host ref 加前缀；POSITION、LEFT、TOP、WIDTH 与 HEIGHT 放置播控栏。
+**参数。** WATCH 可选提供默认播放状态 ref、时钟与回调；显式传入的状态与回调 prop 优先覆盖 WATCH。PX-W、COLS、ROWS 与 CW 控制响应式分档（在窄画中画窗口自动隐藏次要控件）；GAP-MID 在较高舞台中插入一行留白；PALETTE 提供语义色板（`:panel`、`:chip`、`:line`、`:hover`、`:ink`、`:muted`、`:accent`、`:accent-soft`、`:accent-text`）并自动回退到 ETAF Theme。EXTRA-RIGHT 追加右侧扩展芯片；REF-PREFIX 为稳定 host ref 加前缀；POSITION、LEFT、TOP、WIDTH 与 HEIGHT 放置播控栏；CONTROLS 可选提供自定义控件渲染钩子 plist（`:icon`、`:toggle-icon`、`:scrubber`）以覆盖 `etaf-media` 内置的无样式控件。
 
 **返回。** 一个 View。
 

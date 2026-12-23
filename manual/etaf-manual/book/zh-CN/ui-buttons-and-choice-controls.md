@@ -14,9 +14,9 @@
 
 ## 按钮
 
-<!-- index: etaf-button; button variant; failed publication; ghost -->
+<!-- index: etaf-ui-button; button variant; failed publication; ghost -->
 
-#### Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
+#### Component: etaf-ui-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
 
 渲染带提交回调的标准可按压按钮。
 
@@ -48,9 +48,9 @@
 
 ## checkbox 与 switch
 
-<!-- index: etaf-checkbox; etaf-switch; checkbox mark; switch state -->
+<!-- index: etaf-ui-checkbox; etaf-ui-switch; checkbox mark; switch state -->
 
-#### Component: etaf-checkbox (&key checked label on-change disabled bind)
+#### Component: etaf-ui-checkbox (&key checked label on-change disabled bind)
 
 渲染受控 checkbox，下一个值发送给 ON-CHANGE。
 
@@ -70,7 +70,7 @@
 
 **参见。** `etaf-ui-switch`、`:ui-checkbox-enabled-fg`。
 
-#### Component: etaf-switch (&key checked label on-change disabled bind)
+#### Component: etaf-ui-switch (&key checked label on-change disabled bind)
 
 渲染受控的二元开关，所有权契约与 checkbox 相同。
 
@@ -86,9 +86,9 @@
 
 ## radio 与 segmented
 
-<!-- index: etaf-radio; etaf-segmented; option alist; tab list -->
+<!-- index: etaf-ui-radio; etaf-ui-segmented; option alist; tab list -->
 
-#### Component: etaf-radio (&key value options label on-change disabled bind)
+#### Component: etaf-ui-radio (&key value options label on-change disabled bind)
 
 从选项 alist 渲染受控的单选组。
 
@@ -109,7 +109,7 @@
 
 **参见。** `etaf-ui-segmented`、`:ui-button-secondary-bg`。
 
-#### Component: etaf-segmented (&key value options on-change disabled bind)
+#### Component: etaf-ui-segmented (&key value options on-change disabled bind)
 
 从选项 alist 渲染紧凑的互斥选择器。
 
@@ -132,9 +132,9 @@
 
 需要原位输入整数、单位步进器和可空值时使用 `etaf-ui-number-input`；需要必填、按步长对齐的整数、键盘增减及原生数字提示时使用 `etaf-ui-slider`；需要指针连续拖动，并区分中间数值和提交数值时使用 `etaf-ui-range`。它们都由调用方持有值，但编辑方式与回调契约并不相同。
 
-<!-- index: etaf-slider; integer slider; native prompt; step alignment -->
+<!-- index: etaf-ui-slider; integer slider; native prompt; step alignment -->
 
-#### Component: etaf-slider (&key value min max step label on-change disabled bind)
+#### Component: etaf-ui-slider (&key value min max step label on-change disabled bind)
 
 渲染受控的数值 slider。
 
@@ -154,9 +154,9 @@
 
 ## range
 
-<!-- index: etaf-range; retained fill; drag preview; commit callback; reactive bounds -->
+<!-- index: etaf-ui-range; retained fill; drag preview; commit callback; reactive bounds -->
 
-#### Component: etaf-range (&key value min max step key-step on-change on-commit disabled color track-color bar-height label ref fill-ref)
+#### Component: etaf-ui-range (&key value min max step key-step on-change on-commit disabled color track-color bar-height label ref fill-ref)
 
 在 MIN..MAX 内渲染受控的交互式 range（进度、拖动定位、音量）。
 
@@ -297,7 +297,7 @@ range 条未填充的轨道。
 
 标题栏与模式行放的是文字，不是 Component。`etaf-ui-toggle-strip` 是同一个选择控件的文字形式，标题栏或状态行因此能直接放一个小型互斥开关，不必再排一次布局。
 
-#### Function: etaf-toggle-strip (&key options value on-change theme label surface)
+#### Function: etaf-ui-toggle-strip (&key options value on-change theme label surface)
 
 把两三项互斥选择渲染成一行方框，供文本行使用。
 
@@ -312,7 +312,7 @@ range 条未填充的轨道。
 **示例。**
 
 ```elisp
-(let ((theme (etaf-ui-theme-tokens '(:bg "#FAFAFA" :fg "#383A42"))))
+(let ((theme (etaf-theme-tokens '(:bg "#FAFAFA" :fg "#383A42"))))
   (setq-local header-line-format
               (etaf-ui-toggle-strip :options '((light . "亮") (auto . "随") (dark . "暗"))
                                  :value 'auto :theme theme

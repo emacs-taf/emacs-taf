@@ -166,14 +166,6 @@
       (when changed
         (etaf-org--flush session)))))
 
-(defun etaf-org--propagate-target (session target-id key value)
-  "Propagate reactive state KEY = VALUE to the block slot named TARGET-ID."
-  (when-let* ((ht (plist-get session :id-slots))
-              (slot (and (hash-table-p ht) (gethash target-id ht)))
-              (state-ref (plist-get slot :state)))
-    (let ((old (copy-sequence (or (etaf-value state-ref) nil))))
-      (etaf-set-value state-ref (plist-put old key value)))))
-
 (defun etaf-org-update-block (session id view)
   "Replace the rendered ETAF View of SESSION's named block ID with VIEW.
 Passing nil for VIEW restores the block's normal rendering.  Signals
@@ -213,10 +205,11 @@ Passing nil for VIEW restores the block's normal rendering.  Signals
 (defun etaf-org--request-async-assets (session)
   "Kick off async background asset jobs for a mounted SESSION."
   (when (buffer-live-p (plist-get session :buffer))
-    (etaf-org-typeset-request session)
-    (etaf-org-qrcode-request session)
+    (etaf-org-typeset-request
+     session (etaf-org--env session) #'etaf-org--refresh-block-assets)
+    (etaf-org-qrcode-request session #'etaf-org--refresh-block-assets)
     (etaf-org-assets-request session)
-    (etaf-org-cache-request-images session)))
+    (etaf-org-cache-request-images session #'etaf-org--refresh-block-assets)))
 
 (defun etaf-org--install (session contents &optional title live-p)
   "Parse CONTENTS and publish it as SESSION's document; return the document."
@@ -285,6 +278,8 @@ file:line jumps from code widgets; LINK-HOVER and HEADING-UNDERLINE default t."
                         :on-link on-link
                         :on-media on-media
                         :on-action on-action
+                        :on-refresh #'etaf-org-refresh
+                        :on-refresh-assets #'etaf-org--refresh-block-assets
                         :line-grid line-grid
                         :code-link code-link
                         :link-hover (and link-hover t)
@@ -364,7 +359,8 @@ file:line jumps from code widgets; LINK-HOVER and HEADING-UNDERLINE default t."
   (plist-put session :env-cache nil)
   (etaf-org--refresh-block-assets session)
   (when (buffer-live-p (plist-get session :buffer))
-    (etaf-org-typeset-request session))
+    (etaf-org-typeset-request
+     session (etaf-org--env session) #'etaf-org--refresh-block-assets))
   session)
 
 (defun etaf-org--republish (session)
@@ -539,6 +535,9 @@ Return the new theme mode symbol."
                                  (etaf-org--locate-id session id))
                        :open (lambda (target) (etaf-org--open-target session target))
                        :open-file (lambda (path) (etaf-org--open-file path))
+                       :activate-media (lambda (kind path &optional caption loop-p)
+                                         (etaf-org--activate-media
+                                          session kind path caption loop-p))
                        :open-code-link (lambda (path &optional line)
                                          (let ((cb (plist-get session :code-link)))
                                            (unless (and (functionp cb) (funcall cb path line))
@@ -573,11 +572,6 @@ Return the new theme mode symbol."
       (let ((env (etaf-org--build-env session)))
         (plist-put session :env-cache (cons inputs env))
         env))))
-
-(setq etaf-org--refresh-fn #'etaf-org-refresh
-      etaf-org--refresh-block-assets-fn #'etaf-org--refresh-block-assets
-      etaf-org--propagate-target-fn #'etaf-org--propagate-target
-      etaf-org--env-fn #'etaf-org--env)
 
 (provide 'etaf-org-model)
 ;;; etaf-org-model.el ends here

@@ -118,6 +118,10 @@
 
 **参见。** `etaf-ui-icon`、[响应式系统](reactivity.md)。
 
+#### Property: :on-color
+
+`etaf-ui-toggle-icon` 处于 `on` 状态时的颜色覆盖值，省略时默认取 `:color`。
+
 ## 注册表接口
 
 <!-- index: default set; icon set spec; icon names -->
@@ -231,9 +235,9 @@
 
 <!-- index: SVG scene; SVG element; image descriptor; scene caching -->
 
-SVG 场景辅助把场景组合成标记字符串，经 `etaf-ui-svg-image` 交给图像来源或图像 Host。每个元素辅助都校验几何与属性，对文本与字符串属性值做 XML 转义，以同一种方式格式化数字，并在属性值为 nil 时省略该属性。任何失败都在产出任何标记之前报 `etaf-ui-svg-error`，因此非法场景不会画出半成品。终端 frame 请保留文本回退；按状态键缓存组合好的场景，不要在每次重绘时重建文档。
+SVG 场景辅助把场景组合成标记字符串，经 `etaf-svg-image` 交给图像来源或图像 Host。每个元素辅助都校验几何与属性，对文本与字符串属性值做 XML 转义，以同一种方式格式化数字，并在属性值为 nil 时省略该属性。任何失败都在产出任何标记之前报 `etaf-svg-error`，因此非法场景不会画出半成品。终端 frame 请保留文本回退；按状态键缓存组合好的场景，不要在每次重绘时重建文档。
 
-#### Function: etaf-ui-svg-rect (x y width height &rest attributes)
+#### Function: etaf-svg-rect (x y width height &rest attributes)
 
 返回位于 X/Y、宽高为正的矩形 SVG 标记。
 
@@ -242,53 +246,53 @@ SVG 场景辅助把场景组合成标记字符串，经 `etaf-ui-svg-image` 交�
 **示例。**
 
 ```elisp
-(etaf-ui-svg-rect 0 0 16 10 :rx 2 :fill "#F0E2C6")
+(etaf-svg-rect 0 0 16 10 :rx 2 :fill "#F0E2C6")
      ⇒ "<rect x='0' y='0' width='16' height='10' rx='2' fill='#F0E2C6'/>"
 ```
 
-**参见。** `etaf-ui-svg-image`、`etaf-ui-svg-error`。
+**参见。** `etaf-svg-image`、`etaf-svg-error`。
 
-#### Function: etaf-ui-svg-circle (cx cy radius &rest attributes)
+#### Function: etaf-svg-circle (cx cy radius &rest attributes)
 
 返回圆心在 CX/CY、半径为正的圆 SVG 标记。
 
 **参数。** ATTRIBUTES 接受 `:transform`，以及公共绘制族 `:fill`、`:stroke`、`:stroke-width`、`:stroke-linecap`、`:stroke-linejoin`、`:stroke-dasharray` 与 `:opacity`。
 
-**参见。** `etaf-ui-svg-image`。
+**参见。** `etaf-svg-image`。
 
-#### Function: etaf-ui-svg-line (x1 y1 x2 y2 &rest attributes)
+#### Function: etaf-svg-line (x1 y1 x2 y2 &rest attributes)
 
 返回从 X1/Y1 到 X2/Y2 的直线 SVG 标记。
 
 **参数。** ATTRIBUTES 接受 `:stroke`、`:stroke-width`、`:stroke-linecap`、`:stroke-linejoin`、`:stroke-dasharray` 与 `:opacity`。
 
-**参见。** `etaf-ui-svg-image`。
+**参见。** `etaf-svg-image`。
 
-#### Function: etaf-ui-svg-path (d &rest attributes)
+#### Function: etaf-svg-path (d &rest attributes)
 
 返回路径数据 D 的 SVG 标记；D 是非空字符串。
 
 **参数。** ATTRIBUTES 接受 `:fill`、`:stroke`、`:stroke-width`、`:stroke-linecap`、`:stroke-linejoin`、`:stroke-dasharray` 与 `:opacity`。
 
-**参见。** `etaf-ui-svg-image`。
+**参见。** `etaf-svg-image`。
 
-#### Function: etaf-ui-svg-text (x y text &rest attributes)
+#### Function: etaf-svg-text (x y text &rest attributes)
 
 返回锚定在 X/Y 的单行 TEXT 的 SVG 标记；其内容经过 XML 转义。
 
 **参数。** ATTRIBUTES 接受 `:font-family`、`:font-size`、`:font-weight`、`:text-anchor`、`:dominant-baseline`、`:fill`、`:stroke`、`:stroke-width` 与 `:opacity`。
 
-**参见。** `etaf-ui-svg-image`。
+**参见。** `etaf-svg-image`。
 
-#### Function: etaf-ui-svg-group (children &rest attributes)
+#### Function: etaf-svg-group (children &rest attributes)
 
 返回共享 ATTRIBUTES 的组 CHILDREN 的 SVG 标记。
 
 **参数。** CHILDREN 是嵌套元素的标记串接。ATTRIBUTES 接受 `:transform`、`:fill`、`:stroke`、`:stroke-width`、`:stroke-linecap`、`:stroke-linejoin`、`:stroke-dasharray` 与 `:opacity`。
 
-**参见。** `etaf-ui-svg-image`。
+**参见。** `etaf-svg-image`。
 
-#### Function: etaf-ui-svg-image (body width height viewbox &optional preserve-aspect-ratio)
+#### Function: etaf-svg-image (body width height viewbox &optional preserve-aspect-ratio)
 
 返回一个 `(image :type svg :data STRING)` 描述符，把场景 BODY 画进 WIDTH 乘 HEIGHT 的像素盒，并映射到 VIEWBOX。
 
@@ -298,22 +302,22 @@ SVG 场景辅助把场景组合成标记字符串，经 `etaf-ui-svg-image` 交�
 
 **返回。** 一个图像描述符。
 
-**错误。** BODY 不是字符串、viewbox 不是尺寸为正的四个数字、宽或高非正、或宽高比参数既不是 nil 也不是 `none` 时报 `error→ etaf-ui-svg-error`。
+**错误。** BODY 不是字符串、viewbox 不是尺寸为正的四个数字、宽或高非正、或宽高比参数既不是 nil 也不是 `none` 时报 `error→ etaf-svg-error`。
 
 **示例。**
 
 ```elisp
-(etaf-ui-svg-image
- (concat (etaf-ui-svg-rect 0 0 16 10 :fill "#F0E2C6" :stroke "#A98956")
-         (etaf-ui-svg-circle 8 5 3.6 :fill "#FFF8E7")
-         (etaf-ui-svg-text 8 6.4 "车" :fill "#AD3830" :font-size 8
+(etaf-svg-image
+ (concat (etaf-svg-rect 0 0 16 10 :fill "#F0E2C6" :stroke "#A98956")
+         (etaf-svg-circle 8 5 3.6 :fill "#FFF8E7")
+         (etaf-svg-text 8 6.4 "车" :fill "#AD3830" :font-size 8
                            :text-anchor "middle"))
  48 30 '(0 0 16 10))
 ```
 
-**参见。** `etaf-ui-svg-error`、[图片](images.md)。
+**参见。** `etaf-svg-error`、[图片](images.md)。
 
-#### Error: etaf-ui-svg-error
+#### Error: etaf-svg-error
 
 SVG 场景辅助收到的非法输入。
 
@@ -325,7 +329,7 @@ SVG 场景辅助收到的非法输入。
 
 - 图标组件的无效 prop 经 `etaf-check-prop` 报 `error→ etaf-component-call-error`，消息点名组件、属性、收到的值与期望：SIZE 非正、LINES 不是 1 或 2、MIN-WIDTH 小于一个字符列、ON-PRESS 既不是函数也不是 nil、VALUE 既不是布尔值也不是响应式源。
 - 图标名无效或集未注册时报 `error→ user-error`，因为注册表无法解析请求；消息点名名字或集。
-- 场景构造报 `error→ etaf-ui-svg-error` 且不返回标记，因此调用方可以在整个场景组合外面捕获一个条件。
+- 场景构造报 `error→ etaf-svg-error` 且不返回标记，因此调用方可以在整个场景组合外面捕获一个条件。
 - 注册表失败是原子的：被拒绝的注册不改变此前的规格与已渲染值。成功变更在下次渲染生效，永不隐式重渲染已挂载组件。
 - 字体或字形缺失不是错误：解析沿候选链回退，最后把名字当纯文本显示。
 

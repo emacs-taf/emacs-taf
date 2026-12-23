@@ -179,8 +179,10 @@
   "Return the preview View for SESSION (defaulting to a fresh empty session).
 Not an interactive command; pass a session from `etaf-org-create' to embed an
 Org document in any ETAF layout via `etaf-mount'."
-  (etaf-view (etaf-org-app
-              :session (or session (etaf-org-create :text "")))))
+  (let ((s (or session (etaf-org-create :text ""))))
+    (unless (plist-get s :open-file)
+      (plist-put s :open-file #'etaf-org-open))
+    (etaf-view (etaf-org-app :session s))))
 
 (defun etaf-org--sync-preview-to-source-line (session line)
   "Position SESSION's preview buffer near 1-based source LINE."
@@ -200,6 +202,8 @@ Org document in any ETAF layout via `etaf-mount'."
 (defun etaf-org--display (session name &optional source-buffer)
   "Mount SESSION into application buffer NAME (linked to SOURCE-BUFFER)."
   (plist-put session :standalone t)
+  (unless (plist-get session :open-file)
+    (plist-put session :open-file #'etaf-org-open))
   (let* ((cleanup (lambda ()
                     (etaf-org--outline-close session)
                     (etaf-org--cleanup-source-kill-hook session)
@@ -438,8 +442,6 @@ closed."
               (etaf-org--close-preview-split source-buf)
               nil)
           (etaf-org--open-preview-split source-buf))))))
-
-(setq etaf-org--open-file-fn #'etaf-org-open)
 
 (provide 'etaf-org-app)
 ;;; etaf-org-app.el ends here

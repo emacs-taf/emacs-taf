@@ -4,7 +4,7 @@
 
 EMACS ?= emacs
 LOADPATH = -L . -L lisp -L tests
-SRC = lisp/etaf-install-cli.el lisp/etaf-install-catalog.el lisp/etaf-install-native.el lisp/etaf-install-doctor.el lisp/etaf-install-manage.el etaf-install.el
+SRC = lisp/etaf-install-cli.el lisp/etaf-install-catalog.el lisp/etaf-install-native-fetch.el lisp/etaf-install-native.el lisp/etaf-install-doctor.el lisp/etaf-install-manage.el etaf-install.el
 TESTS = $(wildcard tests/*-tests.el)
 
 .PHONY: compile compile-all check clean diff-check structure-check setup-hooks acceptance api-check test

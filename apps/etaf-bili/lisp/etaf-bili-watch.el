@@ -80,7 +80,8 @@
      nil)))
 
 (etaf-define-component etaf-bili--cinema-deck
-    (&key px-w cols rows cw gap-mid playing buffering audio-on vol spd cc-on dm-on
+    (&key watch px-w cols rows cw gap-mid (playing :auto) (buffering :auto)
+          (audio-on :auto) (vol :auto) (spd :auto) cc-on dm-on
           quality-label progress-ref progress-fill-ref progress-id
           time-ref time-text on-seek on-toggle on-prev on-next
           on-toggle-audio on-vol-delta on-cycle-speed on-open-quality
@@ -108,7 +109,7 @@
                         nil))))))
     (etaf-node
      'etaf-media-watch-hud
-     (list :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
+     (list :watch watch :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
            :palette (etaf-bili--watch-palette)
            :playing playing :buffering buffering
            :audio-on audio-on :volume vol :speed spd :cc-on cc-on
@@ -553,13 +554,11 @@
                    :id (symbol-name etaf-bili--watch-subtitle-ref)
                (expr (etaf-bili--session-watch-subtitle-text session))))
            (etaf-bili--cinema-deck
-            :if fullscreen
+            :if fullscreen :watch (etaf-bili--session-watch session)
             :px-w (plist-get g :width-px) :cols (plist-get g :total-cols)
             :rows (plist-get g :total-rows) :cw (plist-get g :cw) :gap-mid t
-            :playing playing :buffering buffering :audio-on audio-on :vol vol :spd spd
             :cc-on (not (null sub-idx)) :dm-on danmaku-on
             :quality-label (plist-get g :q-badge)
-            :progress-ref (etaf-bili--session-watch-progress-ref session)
             :progress-fill-ref etaf-bili--watch-progress-fill-ref
             :progress-id 'bili-watch-progress
             :time-ref etaf-bili--watch-cinema-time-ref

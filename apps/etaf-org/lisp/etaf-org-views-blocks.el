@@ -21,7 +21,6 @@
 (require 'etaf-org-typeset)
 (require 'etaf-org-assets)
 (require 'etaf-org-model)
-(require 'etaf-org-env)
 (require 'etaf-org-views-inline)
 
 (declare-function etaf-color-legible "etaf-ui" (color background &optional ratio))

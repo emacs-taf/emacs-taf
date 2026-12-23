@@ -1512,6 +1512,10 @@ When AFTER-NEEDLE is non-nil, search for NEEDLE after AFTER-NEEDLE."
         (etaf-agenda-tests--keys buffer "?")
         (etaf-runtime-flush rt)
         (should (etaf-agenda-tests--has-p buffer "快捷键"))
+        (should (etaf-agenda-tests--has-p buffer "M-5"))
+        (unless (etaf-agenda-tests--has-p buffer "M-6")
+          (etaf-agenda-tests--keys buffer (kbd "<down>"))
+          (etaf-runtime-flush rt))
         (should (etaf-agenda-tests--has-p buffer "M-6"))
         ;; Closing help restores the live agenda cleanly.
         (should (etaf-help-close rt))
@@ -1779,6 +1783,71 @@ When AFTER-NEEDLE is non-nil, search for NEEDLE after AFTER-NEEDLE."
                 (etaf-agenda-tests--keys buffer (kbd "<escape>")))
             (when (buffer-live-p buffer)
               (with-current-buffer buffer (etaf-agenda-close)))))
+      (ignore-errors (delete-file file)))))
+
+(ert-deftest etaf-agenda-tests-indexed-range-status-and-fts5-search ()
+  "Opening uses indexed queries without full entry scans, and search uses FTS5."
+  (let ((etaf-agenda-language "zh-CN")
+        (file (make-temp-file "etaf-agenda-fts" nil ".sqlite3")))
+    (unwind-protect
+        (progn
+          ;; Seed current-day entry via agenda capture, plus a historical
+          ;; completed entry from 2024-06-15 outside Today's 3-month window.
+          (let ((buf (etaf-agenda-open file etaf-agenda-tests--viewport)))
+            (unwind-protect
+                (with-current-buffer buf
+                  (etaf-agenda-capture "Active sprint review #sprint"))
+              (when (buffer-live-p buf)
+                (with-current-buffer buf (etaf-agenda-close)))))
+          (let ((db (etaf-db-open file 'etaf-agenda)))
+            (unwind-protect
+                (etaf-db-insert
+                 db 'entries
+                 '(:id "hist-2024-01"
+                   :kind "task"
+                   :status "done"
+                   :title "Historical milestone archive"
+                   :body "Completed long before the active month window."
+                   :scheduled 20240615
+                   :deleted 0
+                   :tags "legacy"))
+              (etaf-db-close db)))
+          ;; Reopen while auditing every `etaf-db-select' and `etaf-db-fts-search'.
+          (let ((unbounded-entry-scans 0)
+                (indexed-entry-queries 0)
+                (fts-calls 0)
+                (orig-select (symbol-function 'etaf-db-select))
+                (orig-fts (symbol-function 'etaf-db-fts-search)))
+            (cl-letf (((symbol-function 'etaf-db-select)
+                       (lambda (db table &rest args)
+                         (when (eq table 'entries)
+                           (if (plist-get args :where)
+                               (cl-incf indexed-entry-queries)
+                             (cl-incf unbounded-entry-scans)))
+                         (apply orig-select db table args)))
+                      ((symbol-function 'etaf-db-fts-search)
+                       (lambda (db table query &rest args)
+                         (when (eq table 'entries)
+                           (cl-incf fts-calls))
+                         (apply orig-fts db table query args))))
+              (let ((buf (etaf-agenda-open file etaf-agenda-tests--viewport)))
+                (unwind-protect
+                    (with-current-buffer buf
+                      (should (= 0 unbounded-entry-scans))
+                      (should (>= indexed-entry-queries 3))
+                      (should (etaf-agenda-tests--has-p buf "Active sprint review"))
+                      ;; Search hits FTS5 `entries_fts' and surfaces the 2024 completed row.
+                      (etaf-agenda-search "milestone")
+                      (should (>= fts-calls 1))
+                      (let ((plain (etaf-agenda-tests--plain buf)))
+                        (should (string-match-p "跨日期搜索" plain))
+                        (should (string-match-p "共匹配1条" plain)))
+                      ;; List view loads completed history via indexed status query.
+                      (etaf-agenda-view-list)
+                      (should (= 0 unbounded-entry-scans))
+                      (should (etaf-agenda-tests--has-p buf "Historical milestone archive")))
+                  (when (buffer-live-p buf)
+                    (with-current-buffer buf (etaf-agenda-close))))))))
       (ignore-errors (delete-file file)))))
 
 (provide 'etaf-agenda-tests)

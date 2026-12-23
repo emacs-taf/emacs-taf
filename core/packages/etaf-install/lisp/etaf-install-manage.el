@@ -1267,8 +1267,8 @@ When HEADLINE is non-nil, display it above the key hints in the echo area."
   (let ((package (etaf-install--manage-current-target)))
     (unless (package-installed-p package)
       (user-error "Install %s first (press `i')" package))
-    (etaf-install-native package force)
-    (etaf-install--manage-reprint (current-message))))
+    (etaf-install--native-run
+     package force (lambda (msg _report) (etaf-install--manage-reprint msg)))))
 
 (defun etaf-install--manage-doctor ()
   "Show the doctor report for the target at point."

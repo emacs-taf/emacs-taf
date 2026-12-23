@@ -12,9 +12,9 @@ Because each key resolves through a deferred token, providing a Theme restyles e
 
 ## The label component
 
-<!-- index: etaf-label; label variant; text payload -->
+<!-- index: etaf-ui-label; label variant; text payload -->
 
-#### Component: etaf-label (&key text variant)
+#### Component: etaf-ui-label (&key text variant)
 
 Render TEXT in a semantic Label with ordinary Box layout.
 
@@ -36,7 +36,7 @@ Render TEXT in a semantic Label with ordinary Box layout.
 
 <!-- index: badge; tag; keycap; removable tag -->
 
-#### Component: etaf-badge (&key text variant)
+#### Component: etaf-ui-badge (&key text variant)
 
 Render compact semantic status text using neutral, success, warning, danger or info styling.
 
@@ -50,7 +50,7 @@ Render compact semantic status text using neutral, success, warning, danger or i
 
 **See also.** `etaf-ui-tag`, `etaf-ui-label`.
 
-#### Component: etaf-tag (&key text variant closable on-close)
+#### Component: etaf-ui-tag (&key text variant closable on-close)
 
 Render a compact semantic tag; an optional close action remains caller-owned.
 
@@ -64,7 +64,7 @@ Render a compact semantic tag; an optional close action remains caller-owned.
 
 **Example.** `(etaf-ui-tag :text "filter: open" :variant 'info :closable t :on-close #'clear-filter)`
 
-#### Component: etaf-kbd (&key keys)
+#### Component: etaf-ui-kbd (&key keys)
 
 Render a keyboard shortcut as accessible keycaps from a nonempty string list.
 
@@ -78,7 +78,7 @@ Render a keyboard shortcut as accessible keycaps from a nonempty string list.
 
 **Example.** `(etaf-ui-kbd :keys '("C-c" "C-k"))`
 
-#### Component: etaf-keycap (&key text level label active disabled on-press aria-label help-echo variant)
+#### Component: etaf-ui-keycap (&key text level label active disabled on-press aria-label help-echo variant)
 
 Render one key as a keycap; action keys and region keys are two sizes.
 
@@ -92,7 +92,7 @@ Render one key as a keycap; action keys and region keys are two sizes.
 
 **Example.** `(etaf-ui-keycap :text "x" :label "Complete" :on-press #'agenda-toggle)`, `(etaf-ui-keycap :text "B" :level 'region :active t)`
 
-#### Component: etaf-check-mark (&key state color glyph aria-label)
+#### Component: etaf-ui-check-mark (&key state color glyph aria-label)
 
 Draw one task's check state as a box.
 
@@ -108,9 +108,9 @@ Draw one task's check state as a box.
 
 ## Progress
 
-<!-- index: etaf-progress; determinate progress; track token; reactive value -->
+<!-- index: etaf-ui-progress; determinate progress; track token; reactive value -->
 
-#### Component: etaf-progress (&key value max label variant animated)
+#### Component: etaf-ui-progress (&key value max label variant animated)
 
 Render a determinate progress bar. VALUE and MAX are numeric (or reactive) with 0 <= VALUE <= MAX and MAX > 0. LABEL is optional.
 
@@ -132,9 +132,9 @@ Render a determinate progress bar. VALUE and MAX are numeric (or reactive) with 
 
 ## Alerts and empty states
 
-<!-- index: etaf-alert; dismissible alert; etaf-empty; empty state action -->
+<!-- index: etaf-ui-alert; dismissible alert; etaf-ui-empty; empty state action -->
 
-#### Component: etaf-alert (&key title message variant dismissible on-dismiss)
+#### Component: etaf-ui-alert (&key title message variant dismissible on-dismiss)
 
 Render an alert with semantic styling. A dismissible alert invokes ON-DISMISS; the caller decides whether its state remains visible.
 
@@ -153,7 +153,7 @@ Render an alert with semantic styling. A dismissible alert invokes ON-DISMISS; t
             :variant 'warning :dismissible t :on-dismiss #'hide-alert)
 ```
 
-#### Component: etaf-empty (&key title description action-label on-action)
+#### Component: etaf-ui-empty (&key title description action-label on-action)
 
 Render an empty state with optional action callback.
 
@@ -184,9 +184,9 @@ Render an empty state with optional action callback.
 
 ## Metrics
 
-<!-- index: etaf-statistic; metric card -->
+<!-- index: etaf-ui-statistic; metric card -->
 
-#### Component: etaf-statistic (&key label value trend animated)
+#### Component: etaf-ui-statistic (&key label value trend animated)
 
 Render a compact metric card from caller-owned display values.
 
@@ -204,9 +204,9 @@ Render a compact metric card from caller-owned display values.
 
 ## Placeholders
 
-<!-- index: etaf-skeleton; loading placeholder; placeholder size -->
+<!-- index: etaf-ui-skeleton; loading placeholder; placeholder size -->
 
-#### Component: etaf-skeleton (&key width height animated)
+#### Component: etaf-ui-skeleton (&key width height animated)
 
 Render a neutral loading placeholder without owning loading state.
 
@@ -224,7 +224,7 @@ Render a neutral loading placeholder without owning loading state.
 
 **See also.** `etaf-ui-progress`, `etaf-ui-spinner`, `:ui-progress-track`.
 
-#### Component: etaf-spinner (&key style label variant interval)
+#### Component: etaf-ui-spinner (&key style label variant interval)
 
 Render a fixed-width shared-clock loading indicator with an optional caption.
 

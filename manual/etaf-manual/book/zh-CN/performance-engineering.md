@@ -163,6 +163,18 @@ X 是已完成的 operation 记录时返回非 nil。
 
 **参见。** `etaf-performance-records`、`etaf-performance-operation-id`。
 
+#### Function: etaf-performance-operation-buffer-name (x)
+
+读取 `etaf-performance-operation' 结构 X 的 "buffer-name" 槽。
+
+**语义。** 值是该 operation 运行时记录的缓冲区名称字符串，未关联缓冲区时为 nil。记录器保存防御性副本，修改返回字符串不会影响已留存的记录。
+
+**返回。** 缓冲区名称字符串，或 nil。
+
+**错误。** error→ `wrong-type-argument` `(etaf-performance-operation X)`：其它值时。
+
+**参见。** `etaf-performance-operation-runtime-id`、`etaf-performance-records`。
+
 #### Function: etaf-performance-operation-kind (x)
 
 读取 `etaf-performance-operation' 结构 X 的 "kind" 槽。

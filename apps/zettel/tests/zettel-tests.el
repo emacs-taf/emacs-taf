@@ -433,5 +433,61 @@
               (should (plist-get card :pinned)))
           (zettel-destroy s2))))))
 
+(ert-deftest zettel-tests-indexed-search-tags-backlinks-and-lazy-bodies ()
+  "Startup avoids eager `.md' body preloading; search, tags, and backlinks hit SQLite indexes."
+  (zettel-test--with-temp-dir dir
+    ;; 1. Seed once so disk files and SQLite index are populated.
+    (let ((seed-s (zettel-create :directory dir :seed t)))
+      (zettel-destroy seed-s))
+    ;; 2. Reopen cold: ZERO `.md' files should be read on startup!
+    (let ((md-reads 0)
+          (tag-queries 0)
+          (link-queries 0)
+          (fts-queries 0)
+          (orig-insert (symbol-function 'insert-file-contents))
+          (orig-select (symbol-function 'etaf-db-select))
+          (orig-fts (symbol-function 'etaf-db-fts-search)))
+      (cl-letf (((symbol-function 'insert-file-contents)
+                 (lambda (filename &rest args)
+                   (when (and (stringp filename) (string-suffix-p ".md" filename))
+                     (cl-incf md-reads))
+                   (apply orig-insert filename args)))
+                ((symbol-function 'etaf-db-select)
+                 (lambda (db table &rest args)
+                   (when (eq table 'card_tags) (cl-incf tag-queries))
+                   (when (eq table 'card_links) (cl-incf link-queries))
+                   (apply orig-select db table args)))
+                ((symbol-function 'etaf-db-fts-search)
+                 (lambda (db table query &rest args)
+                   (when (eq table 'cards) (cl-incf fts-queries))
+                   (apply orig-fts db table query args))))
+        (let ((zettel-buffer-name "*Zettel-Idx*"))
+          (unwind-protect
+              (let* ((buf (zettel-open dir '(:viewport-width 1152 :viewport-height 34)))
+                     (rt (etaf-runtime-for-buffer buf)))
+                (with-current-buffer buf
+                  ;; Cold Wall startup + render reads 0 `.md' files!
+                  (should (= 0 md-reads))
+                  ;; Tag filter hits `card_tags' index.
+                  (etaf-dispatch-event rt (intern "zettel-nav-tag-#architecture") 'press)
+                  (etaf-runtime-flush rt)
+                  (should (>= tag-queries 1))
+                  (should (= 2 (length (plist-get (zettel-state (etaf-app-state)) :visible-ids))))
+                  ;; Reset filter and run search -> hits FTS5 `cards_fts'.
+                  (etaf-dispatch-event rt 'zettel-nav-all 'press)
+                  (etaf-set-value (plist-get (etaf-app-state) :search) "viewport")
+                  (etaf-runtime-flush rt)
+                  (should (>= fts-queries 1))
+                  (should (>= (length (plist-get (zettel-state (etaf-app-state)) :visible-ids)) 1))
+                  (etaf-set-value (plist-get (etaf-app-state) :search) "")
+                  (etaf-runtime-flush rt)
+                  ;; Opening a card in Note Sheet hits `card_links' index and lazy-loads only needed bodies.
+                  (zettel-activate)
+                  (should (>= link-queries 1))
+                  (should (> md-reads 0))
+                  (should (< md-reads 10))))
+            (when (get-buffer "*Zettel-Idx*")
+              (zettel-close))))))))
+
 (provide 'zettel-tests)
 ;;; zettel-tests.el ends here

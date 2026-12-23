@@ -88,10 +88,6 @@ One of `side-peek', `center-peek', or `full-page'."
   (seq-find (lambda (r) (equal (plist-get r :id) id))
             (plist-get snap :records)))
 
-(defun tabella-model--base-records (snap base-id)
-  (seq-filter (lambda (r) (equal (plist-get r :base-id) base-id))
-              (plist-get snap :records)))
-
 (defun tabella-model--active-view (base &optional view-id)
   (let* ((views (alist-get 'views base))
          (vid (or view-id (alist-get 'active_view_id base))))
@@ -368,20 +364,74 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
 ;;; Computed Base Projection (Table Rows / Board Columns / Calculations)
 ;;; ---------------------------------------------------------------------------
 
+(defun tabella-model-search-workspace (model query &optional limit)
+  "Search bases, pages, and records in MODEL using SQLite FTS5 for QUERY."
+  (let* ((snap (etaf-value (plist-get model :snapshot)))
+         (trimmed (string-trim (or query "")))
+         (cap (or limit 30))
+         (bases (plist-get snap :bases)))
+    (if (string-empty-p trimmed)
+        (seq-take (tabella-query-search-workspace
+                   (plist-get snap :pages) bases (plist-get snap :records) "")
+                  cap)
+      (let* ((hits (tabella-store-search (plist-get model :store) trimmed cap))
+             (fts-pages (plist-get hits :pages))
+             (fts-recs (plist-get hits :records))
+             (q (downcase trimmed))
+             (items nil))
+        (dolist (b bases)
+          (unless (eq (alist-get 'archived b) t)
+            (let ((title (or (alist-get 'title b) ""))
+                  (desc (or (alist-get 'description b) "")))
+              (when (string-match-p (regexp-quote q) (downcase (concat title " " desc)))
+                (push (list :kind 'base :id (alist-get 'id b)
+                            :label (format "▤ %s" title) :detail "Base · 数据表")
+                      items)))))
+        (dolist (pg fts-pages)
+          (unless (plist-get pg :archived)
+            (push (list :kind 'page :id (plist-get pg :id)
+                        :base-id (plist-get pg :base-id)
+                        :label (format "◫ %s" (or (plist-get pg :title) ""))
+                        :detail (or (plist-get pg :relpath) "Page"))
+                  items)))
+        (dolist (rec fts-recs)
+          (unless (or (plist-get rec :archived) (plist-get rec :page-id))
+            (push (list :kind 'record :id (plist-get rec :id)
+                        :base-id (plist-get rec :base-id)
+                        :label (format "· %s" (or (plist-get rec :title) ""))
+                        :detail (format "Row · %s" (plist-get rec :base-id)))
+                  items)))
+        (let ((res (nreverse items)))
+          (if (or res (not (string-match-p "[^[:ascii:]]" trimmed)))
+              (seq-take res cap)
+            (seq-take (tabella-query-search-workspace
+                       (plist-get snap :pages) bases (plist-get snap :records) trimmed)
+                      cap)))))))
+
 (defun tabella-model-base-projection (model &optional base-id view-id)
   "Compute filtered, sorted, grouped, and calculated projection for current Base."
-  (let* ((snap (etaf-value (plist-get model :snapshot)))
+  (let* ((store (plist-get model :store))
+         (snap (etaf-value (plist-get model :snapshot)))
          (target (etaf-value (plist-get model :target)))
          (bid (or base-id (and (eq (plist-get target :kind) 'base)
                                (plist-get target :id))))
          (base (and bid (tabella-model--find-base snap bid)))
          (view (and base (tabella-model--active-view
                           base (or view-id (plist-get target :view-id)))))
-         (search (or (etaf-value (plist-get model :search)) "")))
+         (search (string-trim (or (etaf-value (plist-get model :search)) ""))))
     (when (and base view)
-      (let* ((raw-recs (tabella-model--base-records snap bid))
+      (let* ((raw-recs (tabella-store-records-for-base store bid))
+             (fts-recs (when (not (string-empty-p search))
+                         (seq-filter
+                          (lambda (r)
+                            (and (equal (plist-get r :base-id) bid)
+                                 (not (plist-get r :archived))))
+                          (plist-get (tabella-store-search store search 200)
+                                     :records))))
+             (candidates (if fts-recs fts-recs raw-recs))
              (filtered (tabella-query-filter-records
-                        raw-recs base (alist-get 'filters view) search))
+                        candidates base (alist-get 'filters view)
+                        (unless fts-recs search)))
              (sorted (tabella-query-sort-records
                       filtered base (alist-get 'sorts view)))
              (vtype (or (alist-get 'type view) "table"))
@@ -406,7 +456,7 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
               :view-type vtype
               :fields vis-fields
               :records sorted
-              :total-count (length (seq-remove (lambda (r) (plist-get r :archived)) raw-recs))
+              :total-count (length raw-recs)
               :calculations calcs
               :groups groups)))))
 
@@ -657,7 +707,7 @@ When NO-HISTORY is non-nil, do not push the previous target onto history."
         (setf (alist-get 'properties cp) new-props)
         (tabella-store-save-base store cp)
         (let ((target-prop (tabella-schema-find-property cp key)))
-          (dolist (rec (tabella-model--base-records snap base-id))
+          (dolist (rec (tabella-store-records-for-base store base-id t))
             (let* ((old-val (alist-get (intern key) (plist-get rec :values)))
                    (new-val (tabella-schema-convert-value
                              old-type new-type old-val target-prop)))

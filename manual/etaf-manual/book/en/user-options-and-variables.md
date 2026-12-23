@@ -109,9 +109,9 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | Default brightness factor (`0.0`..`1.0`, default `0.86`) applied to modal backdrop scrims behind `etaf-ui-dialog` and `etaf-ui-drawer`. |
 | [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | Default placement (`center`, `right`, `left`, `top`, or `bottom`; default `center`) used by `etaf-ui-dialog` when `:placement` is omitted. |
 | [`etaf-ui-modal-backdrop-animated`](ui-overlays.md#variable-etaf-ui-modal-backdrop-animated) | Whether modal backdrop dimming animates over timer ticks on open (default nil, single-pass dim). |
-| [`etaf-ui-theme-family`](ui-overview.md#variable-etaf-ui-theme-family) | Default paired Light/Dark dual-theme family across ETAF applications (`paper` by default; 18 built-in families, `native`, or custom). |
-| [`etaf-ui-theme-appearance`](ui-overview.md#variable-etaf-ui-theme-appearance) | Light/dark appearance policy across ETAF applications (`auto`, `light`, or `dark`; default `auto`). |
-| [`etaf-ui-custom-themes`](ui-overview.md#variable-etaf-ui-custom-themes) | Declarative alist of user-defined or overridden paired Light/Dark theme families. |
+| [`etaf-theme-family`](ui-overview.md#variable-etaf-theme-family) | Default paired Light/Dark dual-theme family across ETAF applications (`paper` by default; 18 built-in families, `native`, or custom). |
+| [`etaf-theme-appearance`](ui-overview.md#variable-etaf-theme-appearance) | Light/dark appearance policy across ETAF applications (`auto`, `light`, or `dark`; default `auto`). |
+| [`etaf-custom-themes`](ui-overview.md#variable-etaf-custom-themes) | Declarative alist of user-defined or overridden paired Light/Dark theme families. |
 | [`etaf-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-media-use-posframe) | Whether `etaf-media-viewer` and `etaf-media-open` present media in a centered child-frame portal on graphical displays when a `child-frame` Portal host is registered; default t. |
 | [`etaf-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-media-viewer-theme) | Color mode for `etaf-media-viewer` and `etaf-media-open` (`auto` follows the active theme, `dark` or `light`); default `auto`. |
 | [`etaf-media-open-video-function`](ui-media-and-reactions.md#variable-etaf-media-open-video-function) | Optional function `(SOURCE)` opening a video in an external ETAF player; default nil. |
@@ -140,6 +140,7 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-doc-markdown-code-renderers`](ui-composite-components.md#variable-etaf-doc-markdown-code-renderers) | Renderers registered per fenced language. |
 | [`etaf-doc-highlight-languages`](ui-composite-components.md#variable-etaf-doc-highlight-languages) | Languages whose fenced code is colored with an Emacs mode. |
 | [`etaf-doc-markdown-gfm-features`](ui-composite-components.md#variable-etaf-doc-markdown-gfm-features) | The feature plist GitHub Flavored Markdown enables. |
+| [`etaf-doc-widget-components`](ui-composite-components.md#variable-etaf-doc-widget-components) | Alist mapping symbolic document widget component names to custom renderers or ETAF component symbols. |
 
 ## Parameter Reference
 

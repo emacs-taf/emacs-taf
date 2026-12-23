@@ -106,12 +106,12 @@
   t)
 
 (defun etaf-video-player-seek (seconds)
-  "Move the current player to SECONDS."
+  "Move the current player to SECONDS via `etaf-media-watch-seek'."
   (interactive "nSeconds: ")
   (unless (numberp seconds)
     (user-error "Seek target must be a number in seconds: %S" seconds))
   (let ((player (etaf-video-player--current)))
-    (etaf-video-seek (etaf-video-player--active-handle player) seconds)
+    (etaf-media-watch-seek (etaf-video-player--player-watch player) seconds)
     (etaf-video-player--player-render player))
   t)
 
@@ -368,15 +368,17 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
     (user-error "Audio volume must be between 0 and 100: %S" volume))
   (let ((player (etaf-video-player--current)))
     (setf (etaf-video-player--player-scrubbing player) nil)
-    (etaf-set-value (etaf-video-player--player-volume-ref player) volume)
+    (etaf-media-watch-set-volume (etaf-video-player--player-watch player) volume)
     (etaf-video-player--player-render player))
   t)
 
 (defun etaf-video-player-set-audio (audio)
   "Turn the current player's audio on (non-nil) or off (nil)."
   (interactive "P")
-  (let ((player (etaf-video-player--current)))
-    (etaf-set-value (etaf-video-player--player-audio-ref player) (and audio t))
+  (let* ((player (etaf-video-player--current))
+         (want (and audio t)))
+    (unless (eq want (and (etaf-video-player--audio player) t))
+      (etaf-media-watch-toggle-mute (etaf-video-player--player-watch player)))
     (etaf-video-player--player-render player))
   t)
 
@@ -669,8 +671,10 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
   (etaf-video-player--step-volume (- etaf-video-player--volume-step)))
 
 (defun etaf-video-player--toggle-audio-command ()
-  "Toggle the current player's audio output."
-  (etaf-video-player-set-audio (not (etaf-video-player--audio (etaf-video-player--current)))))
+  "Toggle the current player's audio output via `etaf-media-watch-toggle-mute'."
+  (let ((player (etaf-video-player--current)))
+    (etaf-media-watch-toggle-mute (etaf-video-player--player-watch player))
+    (etaf-video-player--player-render player)))
 
 (provide 'etaf-video-player-commands)
 ;;; etaf-video-player-commands.el ends here

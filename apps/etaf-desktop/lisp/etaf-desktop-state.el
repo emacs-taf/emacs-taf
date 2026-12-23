@@ -5,7 +5,7 @@
 ;;; Commentary:
 ;; Foundation state layer for `etaf-desktop': window/state/controller structs,
 ;; retained reactive field cells, canvas measurement, settings validation,
-;; publication batching, and extension hooks registered by layout/app layers.
+;; and core state publication.
 
 ;;; Code:
 (require 'cl-lib)
@@ -13,26 +13,6 @@
 (require 'etaf-desktop-theme)
 
 (define-error 'etaf-desktop-error "Invalid ETAF Desktop operation")
-
-;; Extension hooks installed by higher layers (`etaf-desktop-layout' and
-;; `etaf-desktop-apps') to keep the module dependency graph strictly acyclic.
-(defvar etaf-desktop--layout-refresh-fn nil
-  "Optional callback (DESKTOP &optional WORKSPACE) refreshing layout policy.")
-
-(defvar etaf-desktop--layout-tiled-p-fn nil
-  "Optional predicate (DESKTOP WINDOW) returning non-nil when WINDOW is tiled.")
-
-(defvar etaf-desktop--layout-mode-fn nil
-  "Optional query (DESKTOP &optional WORKSPACE) returning layout mode symbol.")
-
-(defvar etaf-desktop--layout-set-mode-fn nil
-  "Optional callback (DESKTOP MODE &optional WORKSPACE) applying layout mode.")
-
-(defvar etaf-desktop--window-event-fn nil
-  "Optional callback (DESKTOP ID EVENT) notifying the application registry.")
-
-(defvar etaf-desktop--close-instances-fn nil
-  "Optional callback (DESKTOP &optional REASON) closing all app instances.")
 
 (cl-defstruct (etaf-desktop--window
                (:constructor etaf-desktop--window-create))
@@ -153,7 +133,8 @@ Host references.")
   name token fit canvas-width canvas-height canvas-size-ref state-ref fit-timer
   buffer runtime
   launcher-ref switcher-ref settings-ref settings-open-ref layout-label-ref
-  theme-mode-ref close-request-ref owns-runtime-p owns-buffer-p divider-drag-origin)
+  theme-mode-ref close-request-ref owns-runtime-p owns-buffer-p divider-drag-origin
+  window-event-listener)
 
 (defun etaf-desktop--fail (format-string &rest arguments)
   "Signal `etaf-desktop-error' with FORMAT-STRING and ARGUMENTS."
@@ -291,48 +272,6 @@ A sequence may not start with a printing key, which is a single-key command."
                                            (equal key (substring other 0 (length key)))))
                                     keys)))))
     (_ nil)))
-
-(defun etaf-desktop-set-setting (desktop key value)
-  "Set DESKTOP setting KEY to VALUE and return its detached settings.
-
-Layout mode and tile spacing changes apply to the active workspace
-immediately; other settings project through the next retained shell
-publication.  Title and content font sizes are nil to inherit the Emacs font,
-or numbers from 8 through 32 in CSS reference pixels (not points)."
-  (let ((desktop (etaf-desktop--controller desktop)))
-    (unless (and (keywordp key) (etaf-desktop--valid-setting-p key value))
-      (etaf-desktop--fail "Invalid Desktop setting %S=%S" key value))
-    (let ((settings (etaf-desktop--settings desktop)))
-      (setq settings (plist-put settings key (copy-tree value)))
-      (etaf-set-value (etaf-desktop--controller-settings-ref desktop) settings)
-      (when (eq key :theme)
-        (etaf-set-value (etaf-desktop--controller-theme-mode-ref desktop) value))
-      (when (and (eq key :layout-mode) etaf-desktop--layout-set-mode-fn)
-        (funcall etaf-desktop--layout-set-mode-fn
-                 desktop value (etaf-desktop-active-workspace desktop)))
-      (when (and (memq key '(:tile-outer-gap :tile-inner-gap))
-                 etaf-desktop--layout-refresh-fn)
-        (funcall etaf-desktop--layout-refresh-fn desktop))
-      (etaf-desktop-settings desktop))))
-
-(defun etaf-desktop-reset-settings (desktop)
-  "Restore DESKTOP's default settings and return them."
-  (let ((desktop (etaf-desktop--controller desktop)))
-    (etaf-set-value (etaf-desktop--controller-settings-ref desktop)
-                    (etaf-desktop--default-settings))
-    (when etaf-desktop--layout-set-mode-fn
-      (funcall etaf-desktop--layout-set-mode-fn
-               desktop 'floating (etaf-desktop-active-workspace desktop)))
-    (etaf-desktop-settings desktop)))
-
-(defun etaf-desktop--set-keybinding (desktop key value)
-  "Set one keybinding KEY in DESKTOP settings to VALUE."
-  (unless (and (keywordp key) (stringp value) (not (string-empty-p value)))
-    (etaf-desktop--fail "Invalid Desktop keybinding %S=%S" key value))
-  (let ((bindings (copy-tree
-                   (plist-get (etaf-desktop--settings desktop) :keybindings))))
-    (setq bindings (plist-put bindings key value))
-    (etaf-desktop-set-setting desktop :keybindings bindings)))
 
 ;; ---------------------------------------------------------------------------
 ;; Display Metrics & Canvas Measurement
@@ -576,7 +515,7 @@ or numbers from 8 through 32 in CSS reference pixels (not points)."
             (etaf-desktop--raise state window)
             (etaf-desktop--window-id window)))))
 
-(defun etaf-desktop--publish (desktop state)
+(defun etaf-desktop--publish-core (desktop state)
   "Publish a detached structural STATE while retaining live scalar sources."
   (let ((previous (etaf-desktop--state desktop)))
     (etaf-call-with-batch
@@ -598,39 +537,13 @@ or numbers from 8 through 32 in CSS reference pixels (not points)."
            (etaf-desktop--retain-window-shown state window old)
            (etaf-desktop--prepare-window-writers state window)))
        (etaf-desktop--retain-state-active-window state previous)
-       (etaf-set-value (etaf-desktop--controller-state-ref desktop) state)
-       (when etaf-desktop--layout-refresh-fn
-         (funcall etaf-desktop--layout-refresh-fn desktop)))))
+       (etaf-set-value (etaf-desktop--controller-state-ref desktop) state))))
   state)
-
-(defun etaf-desktop--update (desktop function &optional force-publication)
-  "Copy DESKTOP state, call FUNCTION with it, and publish the copy.
-FORCE-PUBLICATION also commits a layout policy change when geometry is equal."
-  (let* ((desktop (etaf-desktop--controller desktop))
-         (current (etaf-desktop--state desktop))
-         (state (etaf-desktop--copy-state current))
-         (result (funcall function state)))
-    (when (or force-publication
-              (not (equal (etaf-desktop--state-signature current)
-                          (etaf-desktop--state-signature state))))
-      (etaf-desktop--publish desktop state))
-    result))
 
 (defun etaf-desktop--active-workspace-window-p (state window)
   "Return whether WINDOW belongs to STATE's active workspace."
   (equal (etaf-desktop--state-active-workspace state)
          (etaf-desktop--window-workspace window)))
-
-(defun etaf-desktop--tiled-window-p (desktop window)
-  "Return whether DESKTOP's layout policy owns WINDOW's rectangle."
-  (and etaf-desktop--layout-tiled-p-fn
-       (funcall etaf-desktop--layout-tiled-p-fn desktop window)))
-
-(defun etaf-desktop--floating-window-p (desktop state window)
-  "Return whether WINDOW permits direct scalar geometry writes in STATE."
-  (and (etaf-desktop--active-workspace-window-p state window)
-       (not (etaf-desktop--tiled-window-p desktop window))
-       (not (etaf-desktop--window-maximized window))))
 
 (defun etaf-desktop--retained-focus-p (_state window)
   "Return whether focusing WINDOW only raises it through retained cells."
@@ -685,14 +598,6 @@ FORCE-PUBLICATION also commits a layout policy change when geometry is equal."
         :movable (etaf-desktop--window-movable window)
         :resizable (etaf-desktop--window-resizable window)))
 
-(defun etaf-desktop--write-mode (desktop state window function)
-  "Apply FUNCTION's mode and geometry writes to retained WINDOW in one batch."
-  (etaf-call-with-batch function)
-  (when etaf-desktop--layout-refresh-fn
-    (funcall etaf-desktop--layout-refresh-fn
-             desktop (etaf-desktop--state-active-workspace state)))
-  (etaf-desktop--window-plist window))
-
 (defun etaf-desktop--write-geometry (window x y width height)
   "Write WINDOW's known geometry and raise it without rebuilding desktop state."
   (let ((input (etaf-desktop--window-geometry-input window)))
@@ -704,9 +609,9 @@ FORCE-PUBLICATION also commits a layout policy change when geometry is equal."
   (etaf-desktop--window-plist window))
 
 (defun etaf-desktop--notify-window-event (desktop id event)
-  "Notify the application registry that window ID experienced EVENT."
-  (when etaf-desktop--window-event-fn
-    (funcall etaf-desktop--window-event-fn desktop id event)))
+  "Notify DESKTOP's registered window-event listener that ID experienced EVENT."
+  (when-let* ((listener (etaf-desktop--controller-window-event-listener desktop)))
+    (funcall listener desktop id event)))
 
 (defun etaf-desktop--geometry (window)
   "Return WINDOW's current geometry as `(X Y WIDTH HEIGHT)'."
@@ -754,24 +659,6 @@ FORCE-PUBLICATION also commits a layout policy change when geometry is equal."
              (list :width 'stretch :height 'stretch
                    :padding '((lh 0) (ch 2) (lh 1) (ch 2)))
              (list (etaf-node 'text nil (list text)))))
-
-(defun etaf-desktop--layout-label (desktop workspace)
-  "Return the workspace bar label for DESKTOP's WORKSPACE layout mode."
-  (pcase (and etaf-desktop--layout-mode-fn
-              (funcall etaf-desktop--layout-mode-fn desktop workspace))
-    ('tiling "Tiled")
-    ('master-stack "Master")
-    ('monocle "Monocle")
-    (_ "Floating")))
-
-(defun etaf-desktop--sync-layout-label (desktop &optional workspace)
-  "Write the active workspace's layout label into DESKTOP's retained cell."
-  (let* ((desktop (etaf-desktop--controller desktop))
-         (active (etaf-desktop--state-active-workspace
-                  (etaf-desktop--state desktop))))
-    (when (or (null workspace) (equal workspace active))
-      (etaf-set-value (etaf-desktop--controller-layout-label-ref desktop)
-                      (etaf-desktop--layout-label desktop active)))))
 
 ;; ---------------------------------------------------------------------------
 ;; Controller Creation & Public Read/Overlay State APIs

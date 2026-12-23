@@ -50,20 +50,21 @@
 (declare-function telega-file--downloaded-p "telega-core" (file))
 (declare-function telega-file--downloading-progress "telega-core" (file))
 
-(defvar telega-chat-completing-sort-criteria)
-(defvar telega--info)
-(defvar telega--chats)
-
 (cl-defmethod etaf-telega-backend-chat-candidates ((_backend etaf-telega-backend-telega))
   "Return Telega's known chats and contacts in its completion order."
-  (let* ((chats (telega-sort-chats
-                 telega-chat-completing-sort-criteria
-                 (telega-filter-chats (hash-table-values telega--chats) 'is-known)))
-         (users (cl-remove-if-not
-                 (lambda (user)
-                   (and (plist-get user :is_contact)
-                        (not (memq (telega-user-chat user) chats))))
-                 (hash-table-values (alist-get 'user telega--info)))))
+  (let* ((chats-tbl (etaf-telega-backend--telega-var 'telega--chats))
+         (info (etaf-telega-backend--telega-var 'telega--info))
+         (user-tbl (and info (alist-get 'user info)))
+         (chats (when (hash-table-p chats-tbl)
+                  (telega-sort-chats
+                   (etaf-telega-backend--telega-var 'telega-chat-completing-sort-criteria)
+                   (telega-filter-chats (hash-table-values chats-tbl) 'is-known))))
+         (users (when (hash-table-p user-tbl)
+                  (cl-remove-if-not
+                   (lambda (user)
+                     (and (plist-get user :is_contact)
+                          (not (memq (telega-user-chat user) chats))))
+                   (hash-table-values user-tbl)))))
     (append (mapcar (lambda (chat)
                       (list :id (plist-get chat :id)
                             :title (telega-chat-title chat)))

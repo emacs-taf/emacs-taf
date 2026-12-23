@@ -416,6 +416,18 @@ Ebox 入口是没有 Runtime 层的同一批会话：它们直接寻址已挂载
 
 **参见。** `ebox-input-begin`、`etaf-input-begin`、`etaf-runtime-set-input-finisher`。
 
+#### Property: :on-focus
+
+交互输入框（`etaf-text-input`、`etaf-ui-search-field`）与面板的聚焦回调，在进入编辑或获得焦点时调用。
+
+#### Property: :on-blur
+
+交互输入框（`etaf-text-input`）与浮动面板（`etaf-posframe-show`）的失焦回调，在结束编辑或失去焦点时调用。
+
+#### Property: :on-submit
+
+交互文本输入框（`etaf-text-input`、`etaf-ui-search-field`）的提交回调，用户按 Return 确认输入时以提交的文本字符串调用。
+
 #### Function: etaf-call-with-input (reader)
 
 从当前 Host 事件回调运行零参原生输入 READER。

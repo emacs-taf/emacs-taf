@@ -60,18 +60,17 @@
   watch-chapters-ref watch-comments-ref watch-related-ref
   watch-liked-ref watch-coined-ref watch-faved-ref watch-toviewed-ref
   (watch-position 0.0) (watch-duration 0.0)
-  (watch-backup-index 0) watch-ended-seen
+  (watch-backup-index 0)
   watch-progress-ref (watch-time-text "00:00") (watch-duration-text "00:00")
   (watch-subtitle-text "") (watch-status-text "")
   ;; Background audio-only process & PiP state
   audio-bg-process (audio-bg-base 0.0) (audio-bg-stamp 0.0)
-  pip-active-ref pip-handle
-  pip-src-ref pip-buffering-ref pip-error-ref (pip-backup-index 0) pip-refresh-tried
-  pip-size-ref pip-corner-ref pip-playing-ref pip-cc-ref pip-dm-ref
-  pip-progress-ref (pip-time-text "00:00") (pip-duration-text "00:00")
-  (pip-subtitle-text "") pip-dm-loaded-ass
-  ;; Retained Host timers & debounce
-  watch-timer resize-timer toast-timer heartbeat-at
+  pip-active-ref pip-handle pip-return-pos
+  pip-src-ref pip-error-ref (pip-backup-index 0) pip-refresh-tried
+  pip-cc-ref pip-dm-ref pip-dm-loaded-ass
+  pip-view-fn pip-theme-fn on-pip-close on-pip-return
+  ;; Retained Host debounce & heartbeat
+  resize-timer toast-timer heartbeat-at
   ;; Cover cache & active transfer tracking: (job . (entry . temp-file))
   (covers (make-hash-table :test #'equal)) cover-queue (cover-active 0)
   cover-jobs)
@@ -83,6 +82,107 @@
                     ((stringp raw) (intern raw))
                     (t nil))))
     (if (memq sym allowed) sym default)))
+
+(defun etaf-bili--make-watch
+    (session-box watch-handle pip-handle speed volume audio pip-size pip-corner)
+  "Create the active 4Hz `etaf-media-watch' controller for a Bilibili session."
+  (etaf-media-watch-create
+   :handle watch-handle
+   :pip-handle pip-handle
+   :pip-id 'etaf-bili
+   :speeds etaf-bili--speeds
+   :speed speed
+   :volume (max 0 (min 100 (round volume)))
+   :audio (and audio t)
+   :interval 0.25
+   :save-interval 5.0
+   :pip-size pip-size
+   :pip-corner pip-corner
+   :time-ref 'bili-watch-time
+   :duration-ref 'bili-watch-duration
+   :cinema-time-ref 'bili-watch-cinema-time
+   :pip-time-ref 'bili-pip-time
+   :subtitle-ref 'bili-watch-subtitle
+   :pip-subtitle-ref 'bili-pip-subtitle
+   :status-ref 'bili-watch-status-line
+   :subtitle-fn
+   (lambda (pos)
+     (if-let* ((s (car session-box)))
+         (let ((cue (or (etaf-bili-subtitle-at
+                         (etaf-bili--session-watch-subtitle-cues s) pos)
+                        "")))
+           (setf (etaf-bili--session-watch-subtitle-text s) cue)
+           cue)
+       ""))
+   :status-fn
+   (lambda (_w _pos _dur buf)
+     (if buf
+         "··· 缓冲中"
+       (if-let* ((s (car session-box)))
+           (or (etaf-bili--session-watch-status-text s) "")
+         "")))
+   :pip-view-fn
+   (lambda (w)
+     (when-let* ((s (car session-box))
+                 (fn (etaf-bili--session-pip-view-fn s)))
+       (funcall fn s w)))
+   :pip-title-fn
+   (lambda ()
+     (if-let* ((s (car session-box))
+               (src (etaf-value (etaf-bili--session-watch-source-ref s))))
+         (or (plist-get src :title) "画中画")
+       "画中画"))
+   :pip-theme-fn
+   (lambda ()
+     (when-let* ((s (car session-box))
+                 (fn (etaf-bili--session-pip-theme-fn s)))
+       (funcall fn s)))
+   :on-pip-close
+   (lambda (_w)
+     (when-let* ((s (car session-box))
+                 (fn (etaf-bili--session-on-pip-close s)))
+       (funcall fn s)))
+   :on-pip-return
+   (lambda (_w)
+     (when-let* ((s (car session-box))
+                 (fn (etaf-bili--session-on-pip-return s)))
+       (funcall fn s)))))
+
+(defun etaf-bili--revive-watch (session)
+  "Recreate SESSION's `etaf-media-watch' when remounting after disposal."
+  (let ((old (etaf-bili--session-watch session)))
+    (when (or (null old) (plist-get (etaf-media-watch-state old) :disposed))
+      (let* ((st (and old (etaf-media-watch-state old)))
+             (box (list session))
+             (pref-size (etaf-bili--pref-sym "pip-size" 'medium '(small medium large)))
+             (pref-corner (etaf-bili--pref-sym "pip-corner" 'bottom-right
+                                               '(bottom-right bottom-left top-left top-right)))
+             (watch (etaf-bili--make-watch
+                     box
+                     (etaf-bili--session-watch-handle session)
+                     (etaf-bili--session-pip-handle session)
+                     (or (plist-get st :speed) 1)
+                     (or (plist-get st :volume) 100)
+                     (if st (plist-get st :audio) t)
+                     pref-size pref-corner)))
+        (setf (etaf-bili--session-watch session) watch
+              (etaf-bili--session-watch-fullscreen-ref session)
+              (etaf-media-watch-ref watch :fullscreen)
+              (etaf-bili--session-watch-playing-ref session)
+              (etaf-media-watch-ref watch :playing)
+              (etaf-bili--session-watch-buffering-ref session)
+              (etaf-media-watch-ref watch :buffering)
+              (etaf-bili--session-watch-audio-ref session)
+              (etaf-media-watch-ref watch :audio)
+              (etaf-bili--session-watch-volume-ref session)
+              (etaf-media-watch-ref watch :volume)
+              (etaf-bili--session-watch-speed-ref session)
+              (etaf-media-watch-ref watch :speed)
+              (etaf-bili--session-watch-progress-ref session)
+              (etaf-media-watch-ref watch :progress)
+              (etaf-bili--session-pip-active-ref session)
+              (etaf-media-watch-ref watch :pip-active))
+        watch))))
 
 (cl-defun etaf-bili-session-create (&key client)
   "Create a headless session with CLIENT, or `etaf-bili-client-factory'.
@@ -103,84 +203,80 @@ Nil factory selects the default curl client.  Creation sends no requests."
                                                '(bottom-right bottom-left top-left top-right)))
          (pref-auto-next (etaf-bili-store-pref-get "auto-next" t))
          (watch-handle (make-symbol "etaf-bili-watch-video"))
-         (watch (etaf-media-watch-create
-                 :handle watch-handle
-                 :pip-id 'etaf-bili
-                 :speeds etaf-bili--speeds
-                 :speed pref-speed
-                 :volume (max 0 (min 100 (round pref-vol)))
-                 :audio (and pref-audio t)
-                 :interval nil)))
-    (etaf-bili--session--make
-     :client (or client (if etaf-bili-client-factory
-                            (funcall etaf-bili-client-factory)
-                          (etaf-bili-make-client)))
-     :mode 'popular :selected 0 :status "就绪" :request 0
-     :mode-ref (etaf-ref 'popular) :status-ref (etaf-ref "就绪")
-     :items-ref (etaf-ref nil) :selected-ref (etaf-ref 0)
-     :loading-ref (etaf-ref nil)
-     :theme-ref (etaf-ref (etaf-bili-theme-defaults))
-     :layout-ref (etaf-ref nil :test #'equal) :query-ref (etaf-ref "")
-     :error-ref (etaf-ref nil) :play-loading-ref (etaf-ref nil)
-     :details-ref (etaf-ref nil) :visible-row-ref (etaf-ref 0)
-     :toast-ref (etaf-ref nil)
-     :ui-store (etaf-store-create '(:toast nil) :name 'etaf-bili-ui)
-     :view-mode-ref (etaf-ref 'gallery)
-     :ranking-rid-ref (etaf-ref 0)
-     :search-order-ref (etaf-ref "totalrank")
-     :fav-folders-ref (etaf-ref nil)
-     :fav-folder-id-ref (etaf-ref nil)
-     :loading-more-ref (etaf-ref nil)
-     :account-ref (etaf-ref nil) :account-menu-ref (etaf-ref nil)
-     :login-ref (etaf-ref nil)
-     :watch watch
-     :watch-handle watch-handle
-     :watch-source-ref (etaf-ref nil)
-     :watch-tab-ref (etaf-ref 'parts)
-     :watch-theater-ref (etaf-ref nil)
-     :watch-fullscreen-ref (etaf-media-watch-ref watch :fullscreen)
-     :watch-drawer-ref (etaf-ref nil)
-     :watch-quality-menu-ref (etaf-ref nil)
-     :watch-quality-cursor-ref (etaf-ref 0)
-     :watch-audio-only-ref (etaf-ref nil)
-     :watch-playing-ref (etaf-media-watch-ref watch :playing)
-     :watch-buffering-ref (etaf-media-watch-ref watch :buffering)
-     :watch-play-error-ref (etaf-ref nil)
-     :watch-audio-ref (etaf-media-watch-ref watch :audio)
-     :watch-volume-ref (etaf-media-watch-ref watch :volume)
-     :watch-speed-ref (etaf-media-watch-ref watch :speed)
-     :watch-auto-next-ref (etaf-ref (and pref-auto-next t))
-     :watch-subtitles-list-ref (etaf-ref nil)
-     :watch-subtitle-index-ref (etaf-ref nil)
-     :watch-subtitle-cues-ref (etaf-ref nil)
-     :watch-subtitle-filter-ref (etaf-ref "")
-     :watch-danmaku-enabled-ref (etaf-ref (and pref-danmaku t))
-     :watch-danmaku-list-ref (etaf-ref nil)
-     :watch-dm-area-ref (etaf-ref pref-dm-area)
-     :watch-dm-opacity-ref (etaf-ref (max 10 (min 100 (round pref-dm-opacity))))
-     :watch-dm-size-ref (etaf-ref pref-dm-size)
-     :watch-dm-density-ref (etaf-ref pref-dm-density)
-     :watch-dm-scroll-ref (etaf-ref (and pref-dm-scroll t))
-     :watch-dm-top-ref (etaf-ref (and pref-dm-top t))
-     :watch-dm-bottom-ref (etaf-ref (and pref-dm-bottom t))
-     :watch-chapters-ref (etaf-ref nil)
-     :watch-comments-ref (etaf-ref nil)
-     :watch-related-ref (etaf-ref nil)
-     :watch-liked-ref (etaf-ref nil)
-     :watch-coined-ref (etaf-ref nil)
-     :watch-faved-ref (etaf-ref nil)
-     :watch-toviewed-ref (etaf-ref nil)
-     :watch-progress-ref (etaf-media-watch-ref watch :progress)
-     :pip-active-ref (etaf-media-watch-ref watch :pip-active)
-     :pip-src-ref (etaf-ref nil)
-     :pip-buffering-ref (etaf-ref nil)
-     :pip-error-ref (etaf-ref nil)
-     :pip-size-ref (etaf-ref pref-pip-size)
-     :pip-corner-ref (etaf-ref pref-pip-corner)
-     :pip-playing-ref (etaf-ref nil)
-     :pip-cc-ref (etaf-ref nil)
-     :pip-dm-ref (etaf-ref nil)
-     :pip-progress-ref (etaf-ref 0.0))))
+         (pip-handle (make-symbol "etaf-bili-pip-video"))
+         (session-box (list nil))
+         (watch (etaf-bili--make-watch
+                 session-box watch-handle pip-handle
+                 pref-speed pref-vol pref-audio pref-pip-size pref-pip-corner))
+         (session
+          (etaf-bili--session--make
+           :client (or client (if etaf-bili-client-factory
+                                  (funcall etaf-bili-client-factory)
+                                (etaf-bili-make-client)))
+           :mode 'popular :selected 0 :status "就绪" :request 0
+           :mode-ref (etaf-ref 'popular) :status-ref (etaf-ref "就绪")
+           :items-ref (etaf-ref nil) :selected-ref (etaf-ref 0)
+           :loading-ref (etaf-ref nil)
+           :theme-ref (etaf-ref (etaf-bili-theme-defaults))
+           :layout-ref (etaf-ref nil :test #'equal) :query-ref (etaf-ref "")
+           :error-ref (etaf-ref nil) :play-loading-ref (etaf-ref nil)
+           :details-ref (etaf-ref nil) :visible-row-ref (etaf-ref 0)
+           :toast-ref (etaf-ref nil)
+           :ui-store (etaf-store-create '(:toast nil) :name 'etaf-bili-ui)
+           :view-mode-ref (etaf-ref 'gallery)
+           :ranking-rid-ref (etaf-ref 0)
+           :search-order-ref (etaf-ref "totalrank")
+           :fav-folders-ref (etaf-ref nil)
+           :fav-folder-id-ref (etaf-ref nil)
+           :loading-more-ref (etaf-ref nil)
+           :account-ref (etaf-ref nil) :account-menu-ref (etaf-ref nil)
+           :login-ref (etaf-ref nil)
+           :watch watch
+           :watch-handle watch-handle
+           :pip-handle pip-handle
+           :watch-source-ref (etaf-ref nil)
+           :watch-tab-ref (etaf-ref 'parts)
+           :watch-theater-ref (etaf-ref nil)
+           :watch-fullscreen-ref (etaf-media-watch-ref watch :fullscreen)
+           :watch-drawer-ref (etaf-ref nil)
+           :watch-quality-menu-ref (etaf-ref nil)
+           :watch-quality-cursor-ref (etaf-ref 0)
+           :watch-audio-only-ref (etaf-ref nil)
+           :watch-playing-ref (etaf-media-watch-ref watch :playing)
+           :watch-buffering-ref (etaf-media-watch-ref watch :buffering)
+           :watch-play-error-ref (etaf-ref nil)
+           :watch-audio-ref (etaf-media-watch-ref watch :audio)
+           :watch-volume-ref (etaf-media-watch-ref watch :volume)
+           :watch-speed-ref (etaf-media-watch-ref watch :speed)
+           :watch-auto-next-ref (etaf-ref (and pref-auto-next t))
+           :watch-subtitles-list-ref (etaf-ref nil)
+           :watch-subtitle-index-ref (etaf-ref nil)
+           :watch-subtitle-cues-ref (etaf-ref nil)
+           :watch-subtitle-filter-ref (etaf-ref "")
+           :watch-danmaku-enabled-ref (etaf-ref (and pref-danmaku t))
+           :watch-danmaku-list-ref (etaf-ref nil)
+           :watch-dm-area-ref (etaf-ref pref-dm-area)
+           :watch-dm-opacity-ref (etaf-ref (max 10 (min 100 (round pref-dm-opacity))))
+           :watch-dm-size-ref (etaf-ref pref-dm-size)
+           :watch-dm-density-ref (etaf-ref pref-dm-density)
+           :watch-dm-scroll-ref (etaf-ref (and pref-dm-scroll t))
+           :watch-dm-top-ref (etaf-ref (and pref-dm-top t))
+           :watch-dm-bottom-ref (etaf-ref (and pref-dm-bottom t))
+           :watch-chapters-ref (etaf-ref nil)
+           :watch-comments-ref (etaf-ref nil)
+           :watch-related-ref (etaf-ref nil)
+           :watch-liked-ref (etaf-ref nil)
+           :watch-coined-ref (etaf-ref nil)
+           :watch-faved-ref (etaf-ref nil)
+           :watch-toviewed-ref (etaf-ref nil)
+           :watch-progress-ref (etaf-media-watch-ref watch :progress)
+           :pip-active-ref (etaf-media-watch-ref watch :pip-active)
+           :pip-src-ref (etaf-ref nil)
+           :pip-error-ref (etaf-ref nil)
+           :pip-cc-ref (etaf-ref nil)
+           :pip-dm-ref (etaf-ref nil))))
+    (setcar session-box session)
+    session))
 
 (defun etaf-bili--status (session text)
   "Set SESSION's displayed status to TEXT."

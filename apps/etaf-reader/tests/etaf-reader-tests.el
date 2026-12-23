@@ -919,5 +919,45 @@ mode cell, so the paper repaints instead of only the frame chrome."
           (ignore-errors (etaf-unmount rt)))
         (kill-buffer buf)))))
 
+(ert-deftest etaf-reader-tests-async-import-does-not-block-ui ()
+  "Interactive mounted book import runs asynchronously without freezing Emacs."
+  (etaf-reader-tests--with-environment
+    (let* ((folder (make-temp-file "etaf-reader-async" t))
+           (base-parser (etaf-reader-tests--parser folder))
+           (async-parser
+            (append base-parser
+                    (list :extract-async
+                          (lambda (source out on-success _on-error)
+                            (run-at-time
+                             0.02 nil
+                             (lambda ()
+                               (funcall on-success
+                                        (funcall (plist-get base-parser :extract)
+                                                 source out))))))))
+           (session (etaf-reader-create :parser async-parser))
+           (buffer nil))
+      (unwind-protect
+          (progn
+            (etaf-reader-refresh-library session)
+            (setq buffer (etaf-reader-open session))
+            (let ((book (car (etaf-reader-books session))))
+              (should book)
+              ;; Simulate interactive GUI session: returns immediately, opens asynchronously.
+              (let ((noninteractive nil))
+                (should (null (etaf-reader-open-book session book))))
+              (should (eq 'shelf (plist-get (etaf-reader-state session) :view)))
+              (should (string-match-p "正在导入"
+                                      (or (plist-get (etaf-reader-state session) :message) "")))
+              (let ((deadline (+ (float-time) 2.0)))
+                (while (and (< (float-time) deadline)
+                            (not (eq 'reader (plist-get (etaf-reader-state session) :view))))
+                  (accept-process-output nil 0.02)))
+              (let ((state (etaf-reader-state session)))
+                (should (eq 'reader (plist-get state :view)))
+                (should (= 3 (plist-get state :chapters))))))
+        (when (and buffer (buffer-live-p buffer))
+          (etaf-reader-close))
+        (delete-directory folder t)))))
+
 (provide 'etaf-reader-tests)
 ;;; etaf-reader-tests.el ends here

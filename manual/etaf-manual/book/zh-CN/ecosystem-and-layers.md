@@ -1,6 +1,6 @@
 # 生态与分层
 
-ETAF 由十四个已文档化的核心包组成，分层的原则是每一类事实只有一个所有者。本章说明什么是文本应用、每个包提供什么、包之间怎样依赖、每个包的公共接口到哪里为止、哪个包拥有哪些事实，以及一次状态变化走到 buffer 的路径。后面各章再分别详述这些主题。
+ETAF 核心生态由十个宏观核心包组成，本书文档化其中七个框架包（`ecss`、`ekp`、`ebox`、`etaf`、`etaf-ui`、`etaf-media`、`etaf-doc`），另含 etaf-ext、etaf-gamekit 与 etaf-install，分层原则是每一类事实只有一个所有者。本章说明什么是文本应用、每个包提供什么、包之间怎样依赖、每个包的公共接口到哪里为止、哪个包拥有哪些事实，以及一次状态变化走到 buffer 的路径。后面各章再分别详述这些主题。
 
 ## 文本应用
 
@@ -16,22 +16,16 @@ ETAF 由十四个已文档化的核心包组成，分层的原则是每一类事
 
 ## 各个包
 
-<!-- index: 包的职责; ecss; ebox; ekp; ebox; etaf; etaf-anim; etaf-data; etaf-db; etaf-ui; etaf-shell; etaf-media; etaf-doc; etaf-gpu; etaf-posframe -->
+<!-- index: 包的职责; ecss; ebox; ekp; etaf; etaf-ui; etaf-media; etaf-doc -->
 
 | 包 | 拥有 | 交给其他包 |
 | --- | --- | --- |
 | `ecss` | 选择器与优先级、样式表、来源与 important、层叠层、CSS 全局值、自定义属性与 `var()`、继承、计算样式，以及每个计算值的来源追溯 | 文本属性、布局、响应式更新和 buffer |
 | `ebox` | 由 text、box、row、column、flex、grid、image 节点组成的保留树；经 ECSS 得到的计算样式；文字测量；盒、flex 与 grid 布局；滚动与视口；行合成与直接的 buffer 更新；焦点、指针目标、keymap、拖拽与文字输入会话 | 组件、应用状态和响应式 |
-| `etaf` | 核心微内核：View 与 Component 语法、响应式状态与绑定、Runtime 的生命周期、Context、Theme、Portal、错误边界、Behavior、分作用域的键盘层、Runtime 内省、已提交 Host 查询与扩展端口 | 布局、命中测试、焦点顺序与 buffer 写入（`ebox`）；动画（`etaf-anim`）、数据控制器（`etaf-data`）、工作区外壳（`etaf-shell`）与 GPU 渲染（`etaf-gpu`） |
-| `etaf-anim` | 共享动画时钟、缓动曲线、弹簧物理、色彩空间插值（`rgb` 与 `oklab`）、时间驱动的过渡 ref 与帧流 | 组件渲染与 UI 样式 |
-| `etaf-data` | 路径级细粒度响应式仓库（`etaf-store-*`）、异步操作（`etaf-async`）、子进程运行器（`etaf-process-run`）、Data Source、Data Controller、提交和解与 stale-while-revalidate 列表缓存 | 持久化数据库引擎（`etaf-db`）与 UI 呈现（`etaf-ui`） |
-| `etaf-db` | `etaf-data` Data Source 契约的数据库后端；目前是 SQLite（`etaf-db-*`） | Data Controller，它属于 `etaf-data` |
-| `etaf-ui` | 官方组件目录：带键盘行为的可复用组件、双主题系统、GPU 画布与图表封装，以及组件读取的主题 token | 布局、焦点和命中测试：它的组件都是普通的 ETAF 组件 |
-| `etaf-shell` | 应用 buffer 外壳（`etaf-app-open`、注册表、单次关闭）、命名工作区窗格、命令面板（`etaf-palette`）、作用域快捷跳转、键盘选字模式、缓冲区内可搜索键位帮助（`etaf-help`、`etaf-key-help`）与跨应用实时活动及通知 | 核心键表编译（`etaf`）与通用目录控件（`etaf-ui`） |
+| `etaf` | 应用核心框架：View 与 Component 语法、响应式状态与绑定、Runtime 生命周期、Context、双主题与色彩/SVG 原语、Portal、错误边界、Behavior、作用域键表、动画时钟与弹簧物理、路径级仓库（`etaf-store-*`）、异步操作与 Data Controller、SQLite 持久化（`etaf-db-*`）、应用外壳（`etaf-app-open`）、工作区窗格、命令面板、快捷跳转、键盘帮助、实时活动、GPU 绘制目标后端（`gpu`/`gpu-mock`）、浮动子框面板（`etaf-posframe-*`）与无样式宿主原语（`etaf-text-input`、`etaf-editor-mode`、`etaf-canvas` 与网格原语） | 布局、命中测试、焦点顺序与 buffer 写入（`ebox`）；样式化 UI 控件（`etaf-ui`）；多媒体播放（`etaf-media`）；文档基础设施（`etaf-doc`） |
+| `etaf-ui` | 官方零特权、可替换 UI 组件目录（`etaf-ui-*`）：带键盘行为的样式化控件、导航、浮层、表格、图表与主题 token | 核心运行时、布局、焦点与命中测试：它的组件只使用 `etaf` 公共 API，是普通的 ETAF 组件 |
 | `etaf-media` | 原生音视频播放（`etaf-video`、`etaf-animated-image`）、源元数据探测、`libmpv` / `ffmpeg` 播放会话、硬件 GPU 视频层、悬浮画中画、两档全屏、悬浮媒体查看器（`etaf-media-viewer`、`etaf-media-open`）与行内媒体卡片（`etaf-media-card`） | 通用 UI 控件（位于 `etaf-ui`）；非媒体应用无需引入原生视频模块 |
 | `etaf-doc` | 共享文档基础设施：Markdown 解析、代码高亮、块级 View、有界 LRU 资产缓存、异步二维码与原生 QuickJS Mermaid/MathJax 排版、工作区活文档资产、节点协议与编辑类组件 | 应用会话编排与文档专属扩展节点 |
-| `etaf-gpu` | 独占 GPU 绘制目标渲染器，经 `etaf-register-renderer` 注册 `gpu` 与 `gpu-mock` 驱动，把 Ebox 布局与指针事件桥接到 `egfx` | 布局与 CSS 级联（`ebox`），以及声明式画布与图表组件（`etaf-ui`） |
-| `etaf-posframe` | 浮动面板：每块面板一个子 frame，以及它的落位、标题栏、主题开关、边框、`child-frame` / `pip-frame` Portal 宿主与应用注册表 | 面板内容，就是普通的 ETAF View；frame 的创建归 Posframe |
 | `ekp` | 中日韩文字与拉丁文字混排段落的 Knuth–Plass 最优断行，含避头尾规则、断词和像素级两端对齐；用 Emacs Lisp 实现，可选用 C 模块 | — |
 
 ECSS 和 Ebox 可以脱离上层的包单独使用。需要布局和 buffer 渲染、但用不着组件和响应式状态的包，适合直接用 Ebox。任何程序只要注册自己的属性词表，就能用 ECSS 计算样式，结果拿去驱动文字、控件还是诊断信息都可以。EKP 给普通的 Emacs 文本排版，其他包都不使用它。
@@ -45,15 +39,15 @@ ECSS 和 Ebox 可以脱离上层的包单独使用。需要布局和 buffer 渲�
 依赖只朝一个方向。下图中箭头从一个包指向依赖它的包：
 
 ```text
-ecss ───────────────▶ ebox ──▶ etaf ──┬──▶ etaf-anim ──┬──▶ etaf-ui ──┬──▶ etaf-shell ──▶ etaf-posframe
-                       ▲              │                │              ├──▶ etaf-doc
-ebox ─────┼──▶ ekp       │                │              └──▶ etaf-media
-                       │              ├──▶ etaf-data ──┼──▶ etaf-db
-                       │              │                └──▶ (etaf-ui, etaf-doc)
-                       │              └──▶ etaf-gpu
+ecss ──▶ ebox ──▶ etaf ──┬──▶ etaf-ui ──▶ etaf-ext
+                         ├──▶ etaf-doc
+                         ├──▶ etaf-media (同时依赖 ebox)
+                         └──▶ etaf-gamekit
+ekp (独立)
+etaf-install (独立)
 ```
 
-没有哪个包依赖它上层的包，应用位于 `etaf-ui`、`etaf-shell`、`etaf-doc`、`etaf-media`、`etaf-db`、`etaf-gpu` 与 `etaf-posframe` 之上。ETAF 还直接依赖 ECSS：解析 Theme token 时，有些值要等到层叠阶段才由 ECSS 计算，直接依赖才能把这些值原样保留下来。
+没有哪个包依赖它上层的包，应用位于 `etaf`、`etaf-ui`、`etaf-doc` 与 `etaf-media`（外加可选生态包 etaf-ext 与 etaf-gamekit）之上。ETAF 还直接依赖 ECSS：解析 Theme token 时，有些值要等到层叠阶段才由 ECSS 计算，直接依赖才能把这些值原样保留下来。由于 `etaf-doc`、`etaf-media` 与 etaf-gamekit 直接依赖 `etaf` 而不依赖 `etaf-ui`，`etaf-ui` 保持零特权、可自由替换的组件库定位。
 
 应用使用 ETAF 和组件目录，不调用 Ebox。应用需要只有 Ebox 才有的能力时，比如测量或控制视口，由 ETAF 为它发布接口，应用再使用这个接口。
 
@@ -89,16 +83,10 @@ Commentary 没有列出的符号都是内部的，名字里没有双连字符也
 | --- | --- |
 | 样式属性胜出的声明与计算值，包括继承来的值和变量 | `ecss` |
 | 节点树、几何、行合成、哪段 buffer 文字属于哪个节点、焦点顺序、指针事件的目标、拖拽、滚动和文字输入会话 | `ebox` |
-| 组件实例及其 Scope、响应式单元、Context、Theme、Portal、作用域键表、Runtime 生命周期与扩展端口 | `etaf` |
-| 动画时钟、弹簧、缓动与插值响应式 ref | `etaf-anim` |
-| 路径级状态仓库、异步加载器、子进程运行器、Data Source、Data Controller、提交和解与列表缓存 | `etaf-data` |
-| 数据库存储 | `etaf-db` |
-| 每种控件的含义，比如激活按钮或复选框会发生什么 | `etaf-ui` |
-| 应用缓冲区、工作区窗格、命令面板、快捷跳转、键盘帮助与跨应用活动 | `etaf-shell` |
+| 组件实例及其 Scope、响应式单元、Context、双主题、Portal、作用域键表、Runtime 生命周期、动画时钟与弹簧、路径级状态仓库、异步加载器、Data Source 与 Data Controller、SQLite 持久化、应用外壳、工作区窗格、命令面板、快捷跳转、键盘帮助、实时活动、GPU 绘制目标、浮动子框面板与无样式宿主原语 | `etaf` |
+| 样式化 UI 控件（`etaf-ui-*`）及其组件主题 token | `etaf-ui` |
 | 原生音视频播放会话、硬件 GPU 层、媒体元数据探测、画中画、全屏、媒体查看器与行内媒体卡片 | `etaf-media` |
 | 共享 Markdown 与文档解析、渲染、资产缓存和图表/公式排版 | `etaf-doc` |
-| 独占 GPU 合成绘制目标与 GPU 像素边界查询 | `etaf-gpu` |
-| 浮动子框面板、落位、外观框架与面板应用注册表 | `etaf-posframe` |
 | 业务状态 | 应用 |
 
 由此可以推出下面几点，后面各章描述的许多行为都源于它们：

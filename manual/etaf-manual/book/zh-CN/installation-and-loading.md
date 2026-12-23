@@ -11,18 +11,12 @@
 | `ecss` | 28.1 | — |
 | `ekp` | 29.1 | C 模块需要：Emacs 支持动态模块、`make`、支持 POSIX 线程的 C11 编译器（或经 `M-x etaf-install-native` 获取预编译模块） |
 | `ebox` | 29.1 | 终端帧里显示图片需要 `chafa` 或 `ffmpeg`；macOS 上的彩色 emoji 需要 `swiftc` |
-| `etaf` | 29.1 | — |
-| `etaf-anim` | 29.1 | — |
-| `etaf-data` | 29.1 | — |
-| `etaf-db` | 29.1，且编译时带 SQLite 支持 | — |
-| `etaf-ui` | 29.1 | 字体图标集需要对应的图标字体；GPU 画布与图表可选 `egfx` |
-| `etaf-shell` | 29.1 | — |
+| `etaf` | 29.1 | SQLite 持久化需要编译时带 SQLite 支持的 Emacs（`sqlite-available-p`）；硬件 GPU 渲染表面需要独立 `egfx`；浮动子框面板需要 Posframe 0.9.0 与图形帧 |
+| `etaf-ui` | 29.1 | 字体图标集需要对应的图标字体；GPU 图表可选 `egfx` |
 | `etaf-media` | 29.1 | 视频播放需要 `ffmpeg`、`ffprobe` 与 `ffplay`，可选 `libmpv` 及预编译动态模块 |
 | `etaf-doc` | 29.1 | 流程图与公式矢量渲染可选预编译 QuickJS 动态模块（`native/etaf-doc-typeset-native`，或 Node.js） |
-| `etaf-gpu` | 29.1 | 硬件 GPU 渲染表面需要独立的 `egfx` 图形引擎 |
-| `etaf-posframe` | 29.1，需 Posframe 0.9.0 | 浮动子框面板需要图形帧 |
 
-一个包还要满足它所依赖的每个包对 Emacs 版本的要求，所以 ECSS 之上的包都需要 Emacs 29.1。EKP 用到 `string-pixel-width` 和 `object-intervals`，这两个函数是 Emacs 29.1 引入的。etaf-db 需要 `sqlite-available-p` 返回非 nil 的 Emacs。
+一个包还要满足它所依赖的每个包对 Emacs 版本的要求，所以 ECSS 之上的包都需要 Emacs 29.1。EKP 用到 `string-pixel-width` 和 `object-intervals`，这两个函数是 Emacs 29.1 引入的。ETAF 的 SQLite 持久化后端需要 `sqlite-available-p` 返回非 nil 的 Emacs。
 
 批处理模式的 Emacs 能加载所有包、挂载 View、计算布局，各包自己的测试就是这样运行的。
 
@@ -70,7 +64,7 @@ Ebox 用帧实际使用的字体测量文字，所以普通文字不需要特定
 | `ecss` | `ecss` |
 
 ```elisp
-(dolist (pkg '("ecss" "ebox" "ebox" "etaf" "etaf-anim" "etaf-data" "etaf-ui"))
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui"))
   (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
 (require 'etaf-ui)
 ```
@@ -189,7 +183,7 @@ EKP 可以用 C 动态模块计算断行：最优化计算在 C 里进行，多�
 | `ffmpeg` | 开始播放视频时，在启动任何进程之前发出 `user-error`，消息为 `ffmpeg is not available: PROGRAM` | 安装 ffmpeg，或把 `etaf-video-ffmpeg-program` 设为它的名字或绝对路径 |
 | `ffprobe` | `etaf-video-source-info` 返回文档所述的默认元数据 | 安装 ffprobe，或设置 `etaf-video-ffprobe-program` |
 | `ffplay` | 视频播放时没有声音，不报错 | 安装 ffplay，或设置 `etaf-video-ffplay-program` |
-| Emacs 的 SQLite 支持 | etaf-db 每个要连接数据库的操作都发出 `etaf-db-unavailable`；声明表和数据库仍然可用 | 换用编译时带 SQLite 支持的 Emacs |
+| Emacs 的 SQLite 支持 | 每个要连接数据库的 `etaf-db-*` 操作都发出 `etaf-db-unavailable`；声明表和数据库仍然可用 | 换用编译时带 SQLite 支持的 Emacs |
 | 某个图标字体 | `etaf-ui-icon` 从后备图标集里取该图标集的图标 | 安装这个字体 |
 
 EKP 整个包都是可选的：其他包都不使用它，只有自己 require EKP 的程序才需要它。

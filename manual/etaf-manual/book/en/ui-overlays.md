@@ -14,9 +14,9 @@ Focus follows the same rules for every overlay. Opening focuses the first eligib
 
 ## The popover component
 
-<!-- index: etaf-popover; anchored panel; controlled open -->
+<!-- index: etaf-ui-popover; anchored panel; controlled open -->
 
-#### Component: etaf-popover (&key open anchor placement width title on-close)
+#### Component: etaf-ui-popover (&key open anchor placement width title on-close)
 
 Show controlled OPEN content on Ebox's root layer, anchored to a unique semantic ID.
 
@@ -40,15 +40,15 @@ Show controlled OPEN content on Ebox's root layer, anchored to a unique semantic
 
 ## The dialog component
 
-<!-- index: etaf-dialog; modal panel; backdrop; fixed height -->
+<!-- index: etaf-ui-dialog; modal panel; backdrop; fixed height -->
 
-#### Component: etaf-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
+#### Component: etaf-ui-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
 
 Show a controlled modal panel using the same floating surface as Popover.
 
 **Arguments.** OPEN is a value, ref or computed. TITLE defaults to `"Dialog"`. PLACEMENT is optional `center`, `right`, `left`, `top`, or `bottom` (default nil, inheriting `etaf-ui-modal-placement`). WIDTH defaults to `(ch 48)`. HEIGHT is nil or `(lh N)` with positive N, bounding the panel to text rows within the visible window. COMPACT removes the body's vertical air so short forms stay dense. CLOSE-LABEL defaults to `"Close"`; nil omits the default footer button so the footer slot orders every action. BACKDROP defaults to t. BACKDROP-BRIGHTNESS is an optional `0..1` brightness factor (default nil, inheriting `etaf-ui-modal-backdrop-brightness`). ON-CLOSE is required. KEYS and KEYMAP declare the panel Host's scoped `:keys` or static native Emacs `:keymap`, and ON-DIRECTION declares `:on-direction`. ANIMATED defaults to `'inherit` (`etaf-ui-modal-backdrop-animated`, default nil), dimming the backdrop smoothly over the shared animation clock when non-nil.
 
-**Semantics.** By default, the dialog renders in-buffer and centers itself both horizontally and vertically within the visible viewport without creating an OS child window, and it never moves the application's geometry or global focus policy. When `etaf-ui-modal-use-child-frame` is explicitly enabled and a `child-frame` Portal host is registered via `etaf-portal-register-host` (for example automatically by `etaf-posframe`), centered dialogs project their card into a floating child frame on graphical displays over the uniformly dimmed parent canvas; batch and non-graphical displays always render in-buffer. The header shows TITLE and a pointer-only `x` that requests ON-CLOSE, and Escape does the same, so a modal always has a keyboard exit. With BACKDROP (the default) the backdrop dims the root canvas uniformly — including box border decorations, named faces and the surrounding buffer canvas — while keeping the covered application, text and images included, visible; covered controls and their focus targets stay blocked. A pointer press on the backdrop requests ON-CLOSE without clicking through to the background; a press inside the panel does not dismiss it. Nested modal backdrops dismiss their own topmost surface, not the covered parent. With BACKDROP nil no backdrop is painted at all and the caller owns any outside-click policy. A fixed HEIGHT needs the body rows plus five for the header, body air and footer; a too-short window clips the dialog body instead of overflowing the frame. Dialogs own no form data.
+**Semantics.** By default, the dialog renders in-buffer and centers itself both horizontally and vertically within the visible viewport without creating an OS child window, and it never moves the application's geometry or global focus policy. When `etaf-ui-modal-use-child-frame` is explicitly enabled and a `child-frame` Portal host is registered via `etaf-portal-register-host` (for example by `etaf`'s floating-panel subsystem when Posframe is available), centered dialogs project their card into a floating child frame on graphical displays over the uniformly dimmed parent canvas; batch and non-graphical displays always render in-buffer. The header shows TITLE and a pointer-only `x` that requests ON-CLOSE, and Escape does the same, so a modal always has a keyboard exit. With BACKDROP (the default) the backdrop dims the root canvas uniformly — including box border decorations, named faces and the surrounding buffer canvas — while keeping the covered application, text and images included, visible; covered controls and their focus targets stay blocked. A pointer press on the backdrop requests ON-CLOSE without clicking through to the background; a press inside the panel does not dismiss it. Nested modal backdrops dismiss their own topmost surface, not the covered parent. With BACKDROP nil no backdrop is painted at all and the caller owns any outside-click policy. A fixed HEIGHT needs the body rows plus five for the header, body air and footer; a too-short window clips the dialog body instead of overflowing the frame. Dialogs own no form data.
 
 **Returns.** A View.
 
@@ -70,7 +70,7 @@ Show a controlled modal panel using the same floating surface as Popover.
 
 Boolean flag controlling whether centered `etaf-ui-dialog` modals project through the registered `child-frame` Portal host (`etaf-portal-host`) on graphical displays, default nil.
 
-**Semantics.** The default nil renders all modal dialogs inside the parent application buffer using single-pass viewport centering and incremental text updates for fast, uniform cross-platform behavior. Set this variable to non-nil when a `child-frame` Portal host is registered via `etaf-portal-register-host` (such as by `etaf-posframe`) to opt into floating child-frame modals on graphical displays. Batch and terminal displays always use in-buffer rendering regardless of this flag.
+**Semantics.** The default nil renders all modal dialogs inside the parent application buffer using single-pass viewport centering and incremental text updates for fast, uniform cross-platform behavior. Set this variable to non-nil when a `child-frame` Portal host is registered via `etaf-portal-register-host` (such as by `etaf`'s floating-panel subsystem) to opt into floating child-frame modals on graphical displays. Batch and terminal displays always use in-buffer rendering regardless of this flag.
 
 **See also.** `etaf-portal-register-host`, `etaf-portal-host`, `etaf-ui-dialog`.
 
@@ -118,9 +118,9 @@ Present an effective keyboard snapshot in a searchable, read-only modal.
 
 ## Tooltips and toasts
 
-<!-- index: etaf-tooltip; etaf-toast; transient notice -->
+<!-- index: etaf-ui-tooltip; etaf-ui-toast; transient notice -->
 
-#### Component: etaf-tooltip (&key open anchor text placement on-close)
+#### Component: etaf-ui-tooltip (&key open anchor text placement on-close)
 
 Show controlled short text near an anchor using Popover placement. The caller controls visibility; no second hover event system is introduced.
 
@@ -134,7 +134,7 @@ Show controlled short text near an anchor using Popover placement. The caller co
 
 **Example.** `(etaf-ui-tooltip :open hint :anchor 'copy-button :text "Copy" :on-close #'hide-hint)`
 
-#### Component: etaf-toast (&key open anchor message title variant on-close)
+#### Component: etaf-ui-toast (&key open anchor message title variant on-close)
 
 Show a controlled dismissible anchored notification. The caller owns its lifecycle and message state.
 
@@ -155,9 +155,9 @@ Show a controlled dismissible anchored notification. The caller owns its lifecyc
 
 ## The drawer component
 
-<!-- index: etaf-drawer; side panel; modal side surface -->
+<!-- index: etaf-ui-drawer; side panel; modal side surface -->
 
-#### Component: etaf-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
+#### Component: etaf-ui-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
 
 Show a controlled 5-way modal or non-modal surface (`right`, `left`, `top`, `bottom`, or `center`) with default and footer slots.
 
@@ -179,9 +179,9 @@ Show a controlled 5-way modal or non-modal surface (`right`, `left`, `top`, `bot
 
 ## Confirmations and outside clicks
 
-<!-- index: etaf-confirm-dialog; etaf-ui-dismiss-outside-press; outside policy -->
+<!-- index: etaf-ui-confirm-dialog; etaf-ui-dismiss-outside-press; outside policy -->
 
-#### Function: etaf-confirm-dialog (prompt)
+#### Function: etaf-ui-confirm-dialog (prompt)
 
 Ask a nonempty string PROMPT with the native yes/no minibuffer from a Host callback. Return non-nil on confirmation and nil on no; change application state only after confirmation.
 

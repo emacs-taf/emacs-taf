@@ -108,6 +108,7 @@ VIEW_IMPURE_CALLS = frozenset({
 })
 SINGLE_PREFIX_ENFORCED_PKGS = frozenset({
     "ecss", "ebox", "ekp", "etaf-ui", "etaf-ext", "etaf-doc", "etaf-install",
+    "etaf-telega",
 })
 PREFIX_DEF_FORMS = frozenset({
     "defun", "cl-defun", "defmacro", "cl-defmacro", "defsubst",

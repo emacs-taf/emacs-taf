@@ -28,7 +28,6 @@
 (require 'zettel-parse)
 (require 'zettel-layout)
 (require 'zettel-model)
-(require 'zettel-keys)
 (require 'zettel-views-cards)
 
 (defun zettel-views--filter-label (scope)
@@ -712,6 +711,13 @@
            (when need-tags
              (zettel-views--tags-modal
               model (zettel-model-tag-tree model) mode actions)))))))))
+
+(defconst zettel-help-notes
+  (list
+   "Card Wall & Panes: pure 3-column flat grid (`PINNED' above `OTHERS') alongside a collapsible left `#tag' sidebar (`\\' toggles sidebar, `Tab' / `S-Tab' switches between Sidebar and Card Wall, `1..4' switches scopes, `t' opens tag filter, `/' searches)."
+   "5-Way Note Sheet (`zettel-sheet-placement', cycled live with `P'): opens docked to `right' (default), `bottom', `top', `left' or `center' with gentle customizable backdrop dimming (`zettel-backdrop-brightness' / `etaf-ui-modal-backdrop-brightness')."
+   "Natural Actions & Native Keymaps: `n' writes on borderless paper (`C-c C-c' saves), `e' edits inline, `w' copies `[[Note Title]]', `.' opens the mnemonic action menu, `M-f' shows spatial jump labels, and `zettel-wall-map' / `zettel-sheet-map' work natively with `C-h k' and `keymap-set'.")
+  "Usage notes displayed in ETAF's native `?' help modal.")
 
 (defvar zettel--buffer-model)
 

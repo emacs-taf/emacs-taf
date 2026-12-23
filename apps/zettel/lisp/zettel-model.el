@@ -43,30 +43,33 @@ Set to `1.0' to disable background dimming completely."
                  number)
   :group 'zettel)
 
-(defun zettel-model--preload-bodies (store cards cache)
-  "Populate body hash-table CACHE from STORE for CARDS missing an entry."
-  (let ((root (plist-get store :root)))
-    (dolist (c cards)
-      (let* ((id (plist-get c :id))
-             (mtime (plist-get c :mtime))
-             (hit (gethash id cache)))
-        (unless (and hit (eql (car hit) mtime))
-          (let* ((abs (expand-file-name (plist-get c :relpath) root))
-                 (raw (if (file-readable-p abs) (zettel--read-file-text abs) ""))
-                 (parsed (zettel-parse-markdown raw)))
-            (puthash id (cons mtime parsed) cache)))))))
+(defun zettel-model--ensure-body-entry (model id)
+  "Return cached `(MTIME . PARSED)' for card ID in MODEL, loading on demand."
+  (when id
+    (let* ((cache (plist-get model :body-cache))
+           (card (zettel-model-find model id))
+           (mtime (and card (plist-get card :mtime)))
+           (hit (and cache (gethash id cache))))
+      (if (and hit (or (null mtime) (eql (car hit) mtime)))
+          hit
+        (when-let* ((store (plist-get model :store))
+                    (full (zettel-store-read-card store id)))
+          (let ((entry (cons (or (plist-get full :mtime) mtime)
+                             (list :body (or (plist-get full :body) "")
+                                   :meta (plist-get full :raw-meta)))))
+            (when cache
+              (when (> (hash-table-count cache) 512)
+                (clrhash cache))
+              (puthash id entry cache))
+            entry))))))
 
 (defun zettel-model-body (model id)
-  "Return cached Markdown body string of card ID in MODEL (pure memory read)."
-  (let* ((cache (plist-get model :body-cache))
-         (entry (and id cache (gethash id cache))))
-    (or (plist-get (cdr entry) :body) "")))
+  "Return Markdown body string of card ID in MODEL, loading on demand."
+  (or (plist-get (cdr (zettel-model--ensure-body-entry model id)) :body) ""))
 
 (defun zettel-model--raw-meta (model id)
-  "Return cached YAML frontmatter alist of card ID in MODEL."
-  (let* ((cache (plist-get model :body-cache))
-         (entry (and id cache (gethash id cache))))
-    (plist-get (cdr entry) :meta)))
+  "Return YAML frontmatter alist of card ID in MODEL, loading on demand."
+  (plist-get (cdr (zettel-model--ensure-body-entry model id)) :meta))
 
 (defun zettel-model--build-graph-index (cards)
   "Build O(N) lookup, inbound backlink map and `#tag' summary for CARDS."
@@ -166,6 +169,39 @@ Set to `1.0' to disable background dimming completely."
   "Return memoized hash-table mapping target `:id' to referencing cards."
   (plist-get (zettel-model--graph model) :inbound))
 
+(defun zettel-model--rewrap-excerpt (excerpt max-lines inner-cols)
+  "Re-wrap SQLite EXCERPT `(KIND . LINE)' pairs to MAX-LINES x INNER-COLS."
+  (let ((merged nil)
+        (out nil)
+        (overflow nil))
+    (dolist (pair excerpt)
+      (let ((k (car pair))
+            (txt (cdr pair))
+            (prev (car merged)))
+        (if (and prev (eq (car prev) k) (memq k '(text quote))
+                 (not (string-prefix-p "· " txt)))
+            (setcdr prev (concat (cdr prev) " " (string-trim-left txt)))
+          (push (cons k txt) merged))))
+    (catch 'done
+      (dolist (seg (nreverse merged))
+        (let* ((k (car seg))
+               (txt (cdr seg))
+               (lines
+                (pcase k
+                  ('code (list (truncate-string-to-width
+                                txt (max 8 (- inner-cols 2)) 0 nil "…")))
+                  ('quote (zettel-wrap-line txt inner-cols "" " "))
+                  (_ (if (string-prefix-p "· " txt)
+                         (zettel-wrap-line (substring txt 2) inner-cols "· " "  ")
+                       (zettel-wrap-line txt inner-cols))))))
+          (dolist (ln lines)
+            (if (>= (length out) max-lines)
+                (progn (setq overflow t) (throw 'done nil))
+              (push (cons k ln) out))))))
+    (when (and overflow out)
+      (setcdr (car out) (zettel--append-ellipsis (cdar out) inner-cols)))
+    (nreverse out)))
+
 (defun zettel-model-card-excerpts (model card max-body-lines card-cols)
   "Return cached wrapped excerpt lines for CARD at MAX-BODY-LINES and CARD-COLS."
   (let* ((cid (plist-get card :id))
@@ -175,54 +211,55 @@ Set to `1.0' to disable background dimming completely."
                     max-body-lines inner-cols)))
     (if (and cache (gethash key cache))
         (gethash key cache)
-      (let* ((body-text (zettel-model-body model cid))
+      (let* ((bcache (plist-get model :body-cache))
+             (bentry (and bcache (gethash cid bcache)))
+             (body-text (and bentry
+                             (eql (car bentry) (plist-get card :mtime))
+                             (plist-get (cdr bentry) :body)))
              (res (if (and (stringp body-text) (not (string-empty-p body-text)))
                       (zettel-derive-excerpt body-text max-body-lines inner-cols)
-                    (seq-take (plist-get card :excerpt) max-body-lines))))
+                    (zettel-model--rewrap-excerpt
+                     (plist-get card :excerpt) max-body-lines inner-cols))))
         (when cache
           (when (> (hash-table-count cache) 2048)
             (clrhash cache))
           (puthash key res cache))
         res))))
 
-(defun zettel-model--card-matches-tokens-p (model card tokens)
-  "Return non-nil when CARD matches all lowercase search TOKENS."
-  (let ((haystack
-         (downcase
-          (concat (or (plist-get card :display-title) "") "\n"
-                  (or (plist-get card :source) "") "\n"
-                  (string-join (plist-get card :tags) " ") "\n"
-                  (zettel-model-body model (plist-get card :id))))))
-    (cl-every (lambda (tok) (string-match-p (regexp-quote tok) haystack))
-              tokens)))
+(defun zettel-model--card-in-scope-p (card scope)
+  "Return non-nil when CARD belongs to active filter SCOPE."
+  (if (eq scope 'trash)
+      (plist-get card :archived)
+    (and (not (plist-get card :archived))
+         (pcase scope
+           ((or 'nil 'all) t)
+           ('pinned (plist-get card :pinned))
+           ('untagged (null (plist-get card :tags)))
+           ((pred stringp)
+            (let ((prefix (concat scope "/")))
+              (seq-some (lambda (tg)
+                          (or (equal tg scope)
+                              (string-prefix-p prefix tg)))
+                        (plist-get card :tags))))
+           (_ t)))))
 
 (defun zettel-model-visible-cards (model)
-  "Return filtered list of cards currently visible on the Card Wall of MODEL."
+  "Return filtered list of cards currently visible on the Card Wall of MODEL.
+Uses SQLite FTS5 (`zettel-store-search') for text queries and the indexed
+`card_tags' table (`zettel-store-cards-by-tag') for `#tag' scopes."
   (let* ((cards (etaf-value (plist-get model :cards)))
+         (store (plist-get model :store))
          (scope (etaf-value (plist-get model :filter)))
          (query (string-trim (or (etaf-value (plist-get model :search)) "")))
-         (tokens (if (string-empty-p query)
-                     nil
-                   (split-string (downcase query) "[ \t]+" t))))
-    (seq-filter
-     (lambda (c)
-       (and (if (eq scope 'trash)
-                (plist-get c :archived)
-              (and (not (plist-get c :archived))
-                   (pcase scope
-                     ((or 'nil 'all) t)
-                     ('pinned (plist-get c :pinned))
-                     ('untagged (null (plist-get c :tags)))
-                     ((pred stringp)
-                      (let ((prefix (concat scope "/")))
-                        (seq-some (lambda (tg)
-                                    (or (equal tg scope)
-                                        (string-prefix-p prefix tg)))
-                                  (plist-get c :tags))))
-                     (_ t))))
-            (or (null tokens)
-                (zettel-model--card-matches-tokens-p model c tokens))))
-     cards)))
+         (candidates
+          (cond
+           ((not (string-empty-p query))
+            (zettel-store-search store query 500))
+           ((stringp scope)
+            (zettel-store-cards-by-tag store scope))
+           (t cards))))
+    (seq-filter (lambda (c) (zettel-model--card-in-scope-p c scope))
+                candidates)))
 
 (defun zettel-model--partition-rows (items ncols)
   "Group ITEMS into horizontal rows of up to NCOLS items each."
@@ -282,8 +319,14 @@ Returns plist `(:vis LIST :two-zone-p BOOL :pinned LIST :others LIST
                               (or (zettel-model-find model target)
                                   (list :id nil :display-title target :missing t)))
                             (plist-get card :links))))
-             (inbound (zettel-model--inbound-map model cards))
-             (backlink-cards (reverse (gethash id inbound)))
+             (title-key (let ((t1 (string-trim (or (plist-get card :title) ""))))
+                          (if (string-empty-p t1)
+                              (plist-get card :display-title)
+                            t1)))
+             (backlink-cards
+              (seq-remove (lambda (c) (plist-get c :archived))
+                          (zettel-store-backlinks
+                           (plist-get model :store) id title-key)))
              (backlinks
               (mapcar (lambda (src)
                         (let ((snip (zettel-backlink-snippet
@@ -331,7 +374,6 @@ Returns plist `(:vis LIST :two-zone-p BOOL :pinned LIST :others LIST
          (store (zettel-store-open dir seed-mode))
          (body-cache (make-hash-table :test 'equal))
          (cards (zettel-store-list store))
-         (_ (zettel-model--preload-bodies store cards body-cache))
          (cards-ref (etaf-ref cards))
          (graph-ref (etaf-computed
                      (lambda ()
@@ -427,7 +469,6 @@ Returns plist `(:vis LIST :two-zone-p BOOL :pinned LIST :others LIST
   "Incrementally sync disk `.md' changes into MODEL and refresh reactive refs."
   (let* ((store (plist-get model :store))
          (cards (zettel-store-sync store)))
-    (zettel-model--preload-bodies store cards (plist-get model :body-cache))
     (etaf-batch
      (etaf-set-value (plist-get model :cards) cards)
      (zettel-model-ensure-selection model))

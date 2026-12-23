@@ -73,7 +73,7 @@
 
 (defun etaf-video-player--toggle-playback-for (player)
   "Toggle playback for PLAYER via its `etaf-media-watch' controller."
-  (etaf-video-toggle-playback (etaf-video-player--active-handle player))
+  (etaf-media-watch-play-pause (etaf-video-player--player-watch player))
   (etaf-video-player--player-render player)
   t)
 
@@ -133,11 +133,11 @@
                                  (etaf-video-player--in-buffer
                                   player (lambda () (etaf-video-player--step-track-for player 1))))))))))))
 
-(defun etaf-video-player--player-render (player)
-  "Publish PLAYER's transport, status, mpv telemetry and A-B loop check."
-  (unless (etaf-video-player--player-welcome player)
-    (let* ((state (etaf-video-player--state player))
-           (runtime (etaf-runtime-for-buffer (etaf-video-player--player-buffer player)))
+(defun etaf-video-player--on-watch-tick (player state)
+  "Run player-specific telemetry, A-B loop, and status sync on watch tick."
+  (when (and state (not (etaf-video-player--player-welcome player)))
+    (let* ((buf (etaf-video-player--player-buffer player))
+           (runtime (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf)))
            (playing (and (plist-get state :playing) t))
            (position (or (plist-get state :position) 0))
            (duration (plist-get (etaf-video-player--spec player) :duration))
@@ -145,65 +145,51 @@
       (etaf-video-player--sync-mpv-telemetry player state)
       (etaf-video-player--sampled-fps player state)
       (etaf-video-player--sync-activity player state)
-      (when playing
-        (etaf-video-player--player-record-position player state)
-        (when (and (not (etaf-video-player--mpv-p player))
-                   (car ab) (cdr ab) (>= position (cdr ab))
-                   (> (- (float-time) (or (etaf-video-player--player-ab-seek-at player) 0)) 0.35))
-          (setf (etaf-video-player--player-ab-seek-at player) (float-time))
-          (etaf-video-player--safe-video
-           #'etaf-video-seek (etaf-video-player--active-handle player) (car ab))))
-      (unless (eq playing (etaf-value (etaf-video-player--player-playing-ref player)))
-        (etaf-set-value (etaf-video-player--player-playing-ref player) playing))
+      (when (and playing
+                 (not (etaf-video-player--mpv-p player))
+                 (car ab) (cdr ab) (>= position (cdr ab))
+                 (> (- (float-time) (or (etaf-video-player--player-ab-seek-at player) 0)) 0.35))
+        (setf (etaf-video-player--player-ab-seek-at player) (float-time))
+        (etaf-media-watch-seek (etaf-video-player--player-watch player) (car ab)))
       (when runtime
-        (etaf-video-player--publish-status player runtime state duration))
-      (etaf-video-player--handle-ended-state player state ab))))
+        (etaf-video-player--publish-status player runtime state duration)))))
 
-(defun etaf-video-player--handle-ended-state (player state ab)
-  "Handle natural EOF transition for PLAYER given STATE and A-B range AB."
-  (if (plist-get state :ended)
-      (unless (etaf-video-player--player-ended-seen player)
-        (setf (etaf-video-player--player-ended-seen player) t)
-        (when (and (not (plist-get state :error))
-                   (buffer-live-p (etaf-video-player--player-buffer player)))
-          (cond
-           ((etaf-value (etaf-video-player--player-stop-after-ref player))
-            (etaf-set-value (etaf-video-player--player-stop-after-ref player) nil)
-            (etaf-video-player--flash player "本集已播完并自动暂停"))
-           ((and (not (etaf-video-player--mpv-p player)) (car ab) (cdr ab))
-            (let ((handle (etaf-video-player--active-handle player)))
-              (setf (etaf-video-player--player-ended-seen player) nil)
-              (etaf-video-player--safe-video #'etaf-video-seek handle (car ab))
-              (etaf-video-player--safe-video #'etaf-video-play handle)))
-           (t (etaf-video-player--player-advance player)))))
-    (setf (etaf-video-player--player-ended-seen player) nil)))
+(defun etaf-video-player--on-watch-ended (player)
+  "Handle natural EOF delivered by `etaf-media-watch' for PLAYER."
+  (when (and (not (etaf-video-player--player-welcome player))
+             (buffer-live-p (etaf-video-player--player-buffer player)))
+    (let ((ab (etaf-value (etaf-video-player--player-ab-ref player))))
+      (cond
+       ((etaf-value (etaf-video-player--player-stop-after-ref player))
+        (etaf-set-value (etaf-video-player--player-stop-after-ref player) nil)
+        (etaf-video-player--flash player "本集已播完并自动暂停"))
+       ((and (not (etaf-video-player--mpv-p player)) (car ab) (cdr ab))
+        (let ((handle (etaf-video-player--active-handle player)))
+          (etaf-video-player--safe-video #'etaf-video-seek handle (car ab))
+          (etaf-video-player--safe-video #'etaf-video-play handle)))
+       (t (etaf-video-player--player-advance player))))))
 
-(defun etaf-video-player--stop-timer (player)
-  "Cancel PLAYER's 4Hz watch timer when active."
-  (when-let* ((timer (etaf-video-player--player-hud-timer player)))
-    (cancel-timer timer)
-    (setf (etaf-video-player--player-hud-timer player) nil)))
+(defun etaf-video-player--player-render (player)
+  "Trigger an immediate `etaf-media-watch-tick' sync for PLAYER."
+  (unless (etaf-video-player--player-welcome player)
+    (etaf-media-watch-tick (etaf-video-player--player-watch player))))
 
 (defun etaf-video-player--start-timer (player)
-  "Attach PLAYER's buffer to its `etaf-media-watch' and start 4Hz polling."
-  (etaf-media-watch-configure
-   (etaf-video-player--player-watch player)
-   :buffer (etaf-video-player--player-buffer player)
-   :on-fullscreen-change (lambda (_m) (etaf-video-player--sync-layout player)))
-  (etaf-video-player--stop-timer player)
-  (setf (etaf-video-player--player-hud-timer player)
-        (run-at-time 0.0 etaf-video-player--hud-interval
-                     #'etaf-video-player--player-tick player)))
-
-(defun etaf-video-player--player-tick (player)
-  "Refresh PLAYER's status line while its buffer is alive."
-  (if (not (buffer-live-p (etaf-video-player--player-buffer player)))
-      (etaf-video-player--stop-timer player)
-    (condition-case problem
-        (etaf-video-player--player-render player)
-      ((error quit)
-       (etaf-video-player--stop-timer player)
-       (message "etaf-video-player: %s" (error-message-string problem))))))
+  "Attach PLAYER's buffer and hooks to its active 4Hz `etaf-media-watch'."
+  (let ((watch (etaf-video-player--player-watch player)))
+    (etaf-media-watch-configure
+     watch
+     :buffer (etaf-video-player--player-buffer player)
+     :on-fullscreen-change (lambda (_m) (etaf-video-player--sync-layout player))
+     :on-save-progress
+     (lambda (_w pos dur)
+       (when-let* ((file (etaf-video-player--player-source-file player)))
+         (when (and (numberp pos) (> pos 0))
+           (setf (etaf-video-player--player-history-at player) (float-time))
+           (etaf-video-player-history-record file pos (and (> dur 0) dur)))))
+     :on-ended (lambda (_w) (etaf-video-player--on-watch-ended player))
+     :on-tick (lambda (_w state) (etaf-video-player--on-watch-tick player state)))
+    (etaf-media-watch-tick watch)))
 
 (defun etaf-video-player--player-select (player index &optional play)
   "Show queue item INDEX in PLAYER, starting from the beginning."
@@ -215,8 +201,7 @@
     (let* ((spec (etaf-video-player--ensure-probed player index))
            (same-spec (equal old-spec spec))
            (handle (etaf-video-player--active-handle player)))
-      (setf (etaf-video-player--player-ended-seen player) nil
-            (etaf-video-player--player-last-error player) nil
+      (setf (etaf-video-player--player-last-error player) nil
             (etaf-video-player--player-scrubbing player) nil
             (etaf-video-player--player-ab-seek-at player) nil
             (etaf-video-player--player-mpv-meta-at player) nil)
@@ -250,7 +235,6 @@
          (shuffle (etaf-video-player--shuffle player)))
     (if (eq loop 'one)
         (let ((handle (etaf-video-player--active-handle player)))
-          (setf (etaf-video-player--player-ended-seen player) nil)
           (etaf-video-player--safe-video #'etaf-video-seek handle 0)
           (etaf-video-player--safe-video #'etaf-video-play handle)
           (etaf-video-player--player-render player))
@@ -262,25 +246,18 @@
           (etaf-video-player--player-select player next t))))))
 
 (defun etaf-video-player--player-seek-relative (player delta)
-  "Move PLAYER DELTA seconds from its current position and repaint."
-  (let* ((state (etaf-video-player--state player))
-         (position (or (plist-get state :position) 0))
-         (duration (or (plist-get state :duration)
-                       (plist-get (etaf-video-player--spec player) :duration)))
-         (target (max 0 (if (numberp duration)
-                            (min duration (+ position delta))
-                          (+ position delta)))))
-    (etaf-video-seek (etaf-video-player--active-handle player) target)
-    (etaf-video-player--player-render player)))
+  "Move PLAYER DELTA seconds via `etaf-media-watch-seek' and repaint."
+  (etaf-media-watch-seek (etaf-video-player--player-watch player) delta t)
+  (etaf-video-player--player-render player))
 
 (defun etaf-video-player--player-seek-percent (player percent)
-  "Seek PLAYER to PERCENT of its duration and repaint."
+  "Seek PLAYER to PERCENT of its duration via `etaf-media-watch-seek'."
   (setf (etaf-video-player--player-scrubbing player) nil)
   (let ((duration (or (plist-get (etaf-video-player--state player) :duration)
                       (plist-get (etaf-video-player--spec player) :duration))))
     (when (and (numberp duration) (> duration 0))
-      (etaf-video-seek (etaf-video-player--active-handle player)
-                       (* duration (/ (float percent) 100.0)))
+      (etaf-media-watch-seek (etaf-video-player--player-watch player)
+                             (* duration (/ (float percent) 100.0)))
       (etaf-video-player--player-render player))))
 
 (defun etaf-video-player--preview-seek (player percent)
@@ -451,44 +428,37 @@
           :border-inactive (if (eq mode 'light) "#CBD3E0" "#2D364A"))))
 
 (defun etaf-video-player--pip-on-close (player)
-  "Save final PiP progress and clear PLAYER's active PiP state."
+  "Capture final PiP position for return/history when watch closes PiP."
   (when-let* ((st (etaf-video-player--safe-video
                    #'etaf-video-state (etaf-video-player--player-pip-handle player))))
-    (etaf-video-player--player-record-position player st t))
-  (etaf-set-value (etaf-video-player--player-pip-active-ref player) nil))
+    (setf (etaf-video-player--player-pip-return-pos player) (plist-get st :position))
+    (etaf-video-player--player-record-position player st t)))
 
-(defun etaf-video-player--pip-close (player &optional restore-focus)
-  "Close `etaf-video-player' Picture-in-Picture window cleanly."
-  (if (etaf-pip-active-p etaf-video-player--pip-id)
-      (etaf-pip-close etaf-video-player--pip-id restore-focus)
-    (when (etaf-value (etaf-video-player--player-pip-active-ref player))
-      (etaf-video-player--pip-on-close player))))
-
-(defun etaf-video-player--pip-return (player)
-  "Close PiP and seamlessly resume playback in `*Video Player*'."
-  (let* ((fr (etaf-pip-frame etaf-video-player--pip-id))
-         (parent (and fr (frame-live-p fr) (frame-parent fr)))
-         (st (etaf-video-player--safe-video
-              #'etaf-video-state (etaf-video-player--player-pip-handle player)))
-         (pos (and st (plist-get st :position)))
-         (spec (etaf-video-player--spec player))
-         (buf (etaf-video-player--player-buffer player)))
-    (etaf-video-player--pip-close player t)
+(defun etaf-video-player--pip-on-return (player)
+  "Resume PLAYER inside `*Video Player*' after `etaf-media-watch' closes PiP."
+  (let ((pos (etaf-video-player--player-pip-return-pos player))
+        (spec (etaf-video-player--spec player))
+        (buf (etaf-video-player--player-buffer player)))
+    (setf (etaf-video-player--player-pip-return-pos player) nil)
     (when (and spec (numberp pos) (> pos 0.0))
       (etaf-set-value (etaf-video-player--player-spec-ref player)
                       (plist-put (copy-sequence spec) :start (float pos))))
-    (etaf-set-value (etaf-video-player--player-pip-active-ref player) nil)
-    (when (and parent (frame-live-p parent))
-      (select-frame-set-input-focus parent))
     (when (and buf (buffer-live-p buf))
       (switch-to-buffer buf))))
+
+(defun etaf-video-player--pip-close (player &optional _restore-focus)
+  "Close `etaf-video-player' Picture-in-Picture via `etaf-media-watch-toggle-pip'."
+  (etaf-media-watch-toggle-pip (etaf-video-player--player-watch player) 'close))
+
+(defun etaf-video-player--pip-return (player)
+  "Return from PiP to `*Video Player*' via `etaf-media-watch-toggle-pip'."
+  (etaf-media-watch-toggle-pip (etaf-video-player--player-watch player) 'return))
 
 (defun etaf-video-player--player-close (player)
   "Release what PLAYER holds outside its View via `etaf-media-watch-dispose'."
   (unless (etaf-video-player--player-welcome player)
     (when-let* ((st (etaf-video-player--safe-video #'etaf-video-player--state player)))
       (etaf-video-player--player-record-position player st t)))
-  (etaf-video-player--stop-timer player)
   (when-let* ((watch (etaf-video-player--player-watch player)))
     (etaf-media-watch-configure watch :buffer (etaf-video-player--player-buffer player))
     (etaf-media-watch-dispose watch))

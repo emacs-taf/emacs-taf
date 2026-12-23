@@ -26,25 +26,21 @@
 
 ## 范围
 
-本书涵盖十四个包：
+ETAF 核心生态由十个包组成，本书完整涵盖其中七个框架核心包：
 
 | 包 | 提供 | 依赖 |
 | --- | --- | --- |
 | `ecss` | CSS 层叠引擎：选择器、优先级、层叠、继承、变量与计算样式 | — |
-| `etaf` | 应用框架微内核：View、Host、Component、响应式状态、Context、Theme、Runtime、Portal、错误边界、事件、Behavior、作用域键层与扩展端口 | `ebox`、`ecss` |
-| `etaf-anim` | 共享动画时钟、缓动曲线、弹簧物理、色彩空间插值与时间驱动的响应式 ref | `etaf` |
-| `etaf-data` | 路径级响应式仓库、异步操作、子进程运行器、Data Source、Data Controller、提交和解与 stale-while-revalidate 列表缓存 | `etaf` |
-| `etaf-db` | ETAF Data 的数据库后端，目前实现 SQLite | `etaf`、`etaf-data` |
-| `etaf-ui` | 官方组件库及其主题 token | `etaf`、`etaf-anim`、`etaf-data` |
-| `etaf-shell` | 应用 buffer 外壳（`etaf-app-open`）、工作区窗格、命令面板、快捷跳转、键盘选字模式、可搜索键位帮助与跨应用实时活动及通知 | `ebox`、`etaf`、`etaf-ui` |
-| `etaf-media` | 原生音视频播放、源探测、libmpv 与 ffmpeg 播放会话、硬件 GPU 层、画中画、两档全屏、媒体查看器与行内媒体卡片 | `etaf`、`etaf-anim`、`ebox`、`etaf-ui` |
-| `etaf-doc` | 共享文档基础设施：Markdown 解析、代码高亮与渲染、有界资产缓存、异步二维码与原生 QuickJS Mermaid/MathJax 排版、工作区资产、节点协议与书刊组件 | `etaf`、`etaf-data`、`etaf-ui` |
-| `etaf-gpu` | 独占 GPU 绘制目标渲染器，把 ETAF 与 Ebox 布局桥接到 `egfx`（提供 `gpu` 与 `gpu-mock` 驱动） | `etaf`、`ebox` |
-| `etaf-posframe` | 浮动面板：把任意 ETAF View 放进子 frame，带落位、标题栏、主题开关、Portal 宿主与应用注册表 | `etaf`、`etaf-ui`、`etaf-shell`、Posframe |
+| `ekp` | 中日韩与拉丁混排段落的 Knuth–Plass 最优断行，支持避头尾规则、断字与可选 C 模块加速 | — |
+| `ebox` | 保留树布局与 buffer 绘制引擎：节点树、经 ECSS 计算的样式、盒/flex/grid 布局、增量 buffer 写入、焦点、指针目标、拖拽与文字输入会话 | `ecss` |
+| `etaf` | 应用核心框架：View、Host、Component、响应式状态、Context、双主题系统与色彩/SVG 原语、Runtime、Portal、错误边界、事件、Behavior、作用域键层、动画时钟与弹簧物理、路径级仓库、异步数据控制器、SQLite 数据库后端、应用 buffer 外壳（`etaf-app-open`）、工作区窗格、命令面板、快捷跳转、键盘帮助、GPU 绘制目标渲染器、浮动子框面板及无样式宿主原语（`etaf-text-input`、`etaf-editor-mode`、`etaf-canvas` 与网格原语） | `ebox`、`ecss` |
+| `etaf-ui` | 官方零特权、可替换 UI 组件目录（`etaf-ui-*`）及其主题 token | `etaf` |
+| `etaf-media` | 原生音视频播放、源探测、libmpv 与 ffmpeg 播放会话、硬件 GPU 层、画中画、两档全屏、媒体查看器与行内媒体卡片 | `etaf`、`ebox` |
+| `etaf-doc` | 共享文档基础设施：Markdown 解析、代码高亮与渲染、有界资产缓存、异步二维码与原生 QuickJS Mermaid/MathJax 排版、工作区资产、节点协议与书刊组件 | `etaf` |
 
-应用只经由 ETAF 使用 Ebox 和 ECSS，其他包都不使用 EKP。本书仍然完整描述这三个包的公共接口，因为它们都能单独使用。不经 ETAF 使用 Ebox、把 ECSS 接到别的宿主、用 EKP 给普通 Emacs 文本排版，各有一个部分专门讲。
+应用只经由 ETAF 使用 Ebox 和 ECSS，其他包都不使用 EKP。本书仍然完整描述这三个包的公共接口，因为它们都能单独使用。不经 ETAF 使用 Ebox、把 ECSS 接到别的宿主、用 EKP 给普通 Emacs 文本排版，各有一个部分专门讲。`etaf-ui` 不持有任何框架特权钩子，可被任意第三方组件库替换；`etaf-doc` 与 `etaf-media` 直接依赖 `etaf`，无需引入 `etaf-ui`。
 
-本书不涵盖用 ETAF 构建的应用、游戏、通用扩展引擎（etaf-ext 及其扩展）、etaf-desktop 桌面应用和游戏套件。
+其余三个核心包（内置高亮与 HTML/SVG/PDF 导出的通用扩展引擎 etaf-ext、游戏套件 etaf-gamekit 与包安装器 etaf-install），连同用 ETAF 构建的应用、游戏与 etaf-desktop 桌面应用，不在本书章节范围内。
 
 本书只写已经实现的行为。工作区架构文档或键盘导航契约中设定了、代码还没做到的目标，本书用一句话说明，只描述当前行为。
 

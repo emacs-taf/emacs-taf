@@ -459,7 +459,7 @@ Set or clear a fallback Escape dismiss HANDLER on mounted RUNTIME.
 
 **Arguments.** RUNTIME is a mounted Runtime. HANDLER is a zero-argument function or nil.
 
-**Semantics.** Runs on Escape when no Host in the active scope chain supplies `:on-dismiss` (and outside an inner modal/local boundary). Used by floating panel hosts such as `etaf-posframe` so Escape stays inside ETAF's single keyboard slot instead of adding extra emulation maps.
+**Semantics.** Runs on Escape when no Host in the active scope chain supplies `:on-dismiss` (and outside an inner modal/local boundary). Used by floating panel hosts (`etaf-posframe-*`) so Escape stays inside ETAF's single keyboard slot instead of adding extra emulation maps.
 
 **Returns.** HANDLER.
 
@@ -611,7 +611,7 @@ Sequence conflicts are structural rather than runtime: registering a sequence th
 
 <!-- index: key layer extension; base map hook; scope introspection; fallback binding -->
 
-Shell and workspace packages such as `etaf-shell` attach workspace panes, command palettes, quick-jump hints, in-buffer help and close handlers onto ETAF's single-slot key layer through these hooks, variables and query helpers without calling internal functions.
+Shell and workspace subsystems attach workspace panes, command palettes, quick-jump hints, in-buffer help and close handlers onto ETAF's single-slot key layer through these hooks, variables and query helpers without calling internal functions.
 
 #### Hook: etaf-keys-base-binding-functions
 
@@ -623,7 +623,7 @@ Abnormal hook run with `(MAP MODAL-P)` when `etaf-base-map` is rebuilt.
 
 Optional function `(RUNTIME)` returning pane scope information for RUNTIME, or nil.
 
-**Semantics.** Returns a plist with `:panes` (visible panes in the active scope), `:all-panes` (all panes in RUNTIME) and `:active-pane` (current pane plist carrying `:id`, `:label`, `:ref` and optional `:keymap`). Installed by `etaf-shell` when loaded.
+**Semantics.** Returns a plist with `:panes` (visible panes in the active scope), `:all-panes` (all panes in RUNTIME) and `:active-pane` (current pane plist carrying `:id`, `:label`, `:ref` and optional `:keymap`). Installed by ETAF's workspace pane layer when loaded.
 
 #### Hook: etaf-keys-pane-focus-hook
 

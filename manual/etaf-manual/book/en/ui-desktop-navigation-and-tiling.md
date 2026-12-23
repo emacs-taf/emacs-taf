@@ -4,9 +4,9 @@
 
 ## Pane resizer
 
-<!-- index: etaf-pane-resizer; pane width; divider -->
+<!-- index: etaf-ui-pane-resizer; pane width; divider -->
 
-#### Component: etaf-pane-resizer (&key size side min max on-change on-end line background ref)
+#### Component: etaf-ui-pane-resizer (&key size side min max on-change on-end line background ref)
 
 Render a vertical divider that resizes an adjacent fixed-width pane.
 

@@ -304,38 +304,10 @@
               ((etaf-host-ref-position runtime ref)))
     (etaf-runtime-update-host-content runtime ref text)))
 
-(defun etaf-video-player--publish-pip-status
-    (player kind clock-text duration-text caption-row subtitle-text)
-  "Push Retained-Host updates to PLAYER's active PiP buffer when live."
-  (when-let* ((pbuf (etaf-pip-buffer etaf-video-player--pip-id))
-              ((buffer-live-p pbuf))
-              (prt (etaf-runtime-for-buffer pbuf))
-              ((etaf-runtime-mounted-p prt)))
-    (let* ((bounds (etaf-pip-bounds etaf-video-player--pip-id))
-           (pcols (or (plist-get bounds :cols) 58))
-           (p-time (cond ((eq kind 'buffering) (if (< pcols 44) "···" "··· 缓冲中"))
-                         ((>= pcols 52) (format "%s / %s" clock-text duration-text))
-                         ((>= pcols 30) clock-text)
-                         (t "")))
-           (p-sub (if (and caption-row (stringp subtitle-text)
-                           (not (string-empty-p subtitle-text)))
-                      (concat "CC  " subtitle-text)
-                    ""))
-           (p-updates nil))
-      (unless (equal p-time (etaf-video-player--player-pip-clock-text player))
-        (setf (etaf-video-player--player-pip-clock-text player) p-time)
-        (when (etaf-runtime-host-props-for prt etaf-video-player--pip-time-ref)
-          (push (cons etaf-video-player--pip-time-ref p-time) p-updates)))
-      (unless (equal p-sub (etaf-video-player--player-pip-subtitle-text player))
-        (setf (etaf-video-player--player-pip-subtitle-text player) p-sub)
-        (when (etaf-runtime-host-props-for prt etaf-video-player--pip-subtitle-ref)
-          (push (cons etaf-video-player--pip-subtitle-ref p-sub) p-updates)))
-      (when p-updates
-        (etaf-runtime-update-host-contents prt p-updates)))))
-
-(defun etaf-video-player--collect-main-updates
-    (player state duration position total caption-row subtitle-text)
-  "Compute and cache changed main-buffer Retained-Host leaf entries for PLAYER."
+(defun etaf-video-player--collect-extra-updates (player state position total)
+  "Compute changed player-specific Retained-Host leaf entries for PLAYER.
+Core time, cinema-time, subtitle, progress, and PiP HUD leaves are pushed by
+`etaf-media-watch'."
   (let* ((scrubbing-seek (etaf-video-player--scrubbing-p player 'seek))
          (scrubbing-vol (etaf-video-player--scrubbing-p player 'volume))
          (hud (etaf-video-player--hud state))
@@ -344,49 +316,40 @@
          (volume-text (format "%d%%" (round (etaf-video-player--volume player))))
          (context-text (etaf-video-player--context-line player position))
          (updates nil))
+    (unless scrubbing-seek
+      (setf (etaf-video-player--player-clock-text player) clock-text))
     (unless (equal hud (etaf-video-player--player-hud-text player))
       (setf (etaf-video-player--player-hud-text player) hud)
       (push (cons etaf-video-player--hud-ref hud) updates))
-    (unless (or scrubbing-seek (equal clock-text (etaf-video-player--player-clock-text player)))
-      (setf (etaf-video-player--player-clock-text player) clock-text)
-      (push (cons etaf-video-player--time-ref clock-text) updates))
-    (unless (equal duration-text (etaf-video-player--player-duration-text player))
+    (when (and (or (etaf-video-player--player-show-remaining player)
+                   (not (and (numberp total) (> total 0))))
+               (not (equal duration-text (etaf-video-player--player-duration-text player))))
       (setf (etaf-video-player--player-duration-text player) duration-text)
       (push (cons etaf-video-player--duration-ref duration-text) updates))
+    (unless (or (etaf-video-player--player-show-remaining player)
+                (not (and (numberp total) (> total 0))))
+      (setf (etaf-video-player--player-duration-text player) duration-text))
     (unless (or scrubbing-vol (equal volume-text (etaf-video-player--player-volume-text player)))
       (setf (etaf-video-player--player-volume-text player) volume-text)
       (push (cons etaf-video-player--volume-ref volume-text) updates))
-    (when (and caption-row
-               (not (equal subtitle-text (etaf-video-player--player-subtitle-text player))))
-      (setf (etaf-video-player--player-subtitle-text player) subtitle-text)
-      (push (cons etaf-video-player--subtitle-ref
-                  (if (string-empty-p subtitle-text) " " subtitle-text))
-            updates))
     (unless (equal context-text (etaf-video-player--player-context-text player))
       (setf (etaf-video-player--player-context-text player) context-text)
       (push (cons etaf-video-player--context-ref
                   (if (string-empty-p context-text) " " context-text))
             updates))
-    (list :updates updates :clock clock-text :duration duration-text
-          :scrub-seek scrubbing-seek :total (or total duration))))
+    updates))
 
 (defun etaf-video-player--publish-status (player runtime state duration)
-  "Publish changed status Hosts of PLAYER through the retained boundary."
+  "Publish player-specific status Hosts beyond `etaf-media-watch' HUD sync."
   (let* ((err (plist-get state :error))
          (position (or (plist-get state :position) 0))
          (total (or (plist-get state :duration) duration))
          (kind (etaf-video-player--status-kind state))
-         (caption-row (etaf-video-player--caption-row-p player))
-         (subtitle-text (when caption-row
-                          (etaf-video-player--subtitle-display-text player position)))
          (ch (etaf-video-player-media-chapter-at
               (etaf-video-player--active-chapters player) position))
          (ch-idx (and ch (plist-get ch :index)))
-         (diff (etaf-video-player--collect-main-updates
-                player state duration position total caption-row subtitle-text))
-         (updates (plist-get diff :updates))
-         (clock-text (plist-get diff :clock))
-         (duration-text (plist-get diff :duration)))
+         (updates (etaf-video-player--collect-extra-updates
+                   player state position total)))
     (unless (eq kind (etaf-value (etaf-video-player--player-status-kind-ref player)))
       (etaf-set-value (etaf-video-player--player-status-kind-ref player) kind))
     (unless (eql ch-idx (etaf-value (etaf-video-player--player-active-chapter-ref player)))
@@ -395,30 +358,11 @@
       (setf (etaf-video-player--player-last-error player) err)
       (message "etaf-video-player: %s" err))
     (when (and updates runtime (etaf-runtime-mounted-p runtime))
-      (let* ((vp (etaf-runtime-viewport runtime))
-             (cw (max 1 (car (etaf-video-player--cell runtime))))
-             (cols (max 24 (/ (or (car-safe vp) 960) cw)))
-             (c-time (cond ((eq kind 'buffering) (if (< cols 44) "···" "··· 缓冲中"))
-                           ((>= cols 52) (format "%s / %s" clock-text duration-text))
-                           ((>= cols 30) clock-text)
-                           (t "")))
-             (all-updates (if (etaf-host-ref-position runtime etaf-video-player--cinema-time-ref)
-                              (cons (cons etaf-video-player--cinema-time-ref c-time) updates)
-                            updates))
-             (present (cl-remove-if-not
-                       (lambda (entry) (etaf-host-ref-position runtime (car entry)))
-                       (nreverse all-updates))))
+      (let ((present (cl-remove-if-not
+                      (lambda (entry) (etaf-host-ref-position runtime (car entry)))
+                      (nreverse updates))))
         (when present
-          (etaf-runtime-update-host-contents runtime present))))
-    (etaf-video-player--publish-pip-status
-     player kind clock-text duration-text caption-row subtitle-text)
-    (unless (plist-get diff :scrub-seek)
-      (let ((pct (if (and (numberp total) (> total 0))
-                     (/ (round (* 10.0 (max 0.0 (min 100.0 (* 100.0 (/ (float position) total))))))
-                        10.0)
-                   0.0)))
-        (unless (eql pct (etaf-value (etaf-video-player--player-progress-ref player)))
-          (etaf-set-value (etaf-video-player--player-progress-ref player) pct))))))
+          (etaf-runtime-update-host-contents runtime present))))))
 
 (provide 'etaf-video-player-layout)
 ;;; etaf-video-player-layout.el ends here

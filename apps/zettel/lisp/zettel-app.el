@@ -22,7 +22,6 @@
 (require 'zettel-store)
 (require 'zettel-layout)
 (require 'zettel-model)
-(require 'zettel-keys)
 (require 'zettel-views-cards)
 (require 'zettel-views)
 
@@ -603,9 +602,11 @@
        (zettel--end-input)
        (zettel--jump-to-source src)))))
 
+(defvar zettel--before-view-hook nil)
+
 (defun zettel-view (model)
   "Return mountable ETAF root View for `zettel' session MODEL."
-  (zettel-ensure-keymaps)
+  (run-hooks 'zettel--before-view-hook)
   (zettel-views-root model (zettel--build-actions model)))
 
 ;;; ---------------------------------------------------------------------------

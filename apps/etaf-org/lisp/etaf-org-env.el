@@ -22,6 +22,8 @@
 (require 'etaf-org-state)
 (require 'etaf-org-assets)
 (require 'etaf-org-model)
+(require 'etaf-org-views-inline)
+(require 'etaf-org-views-code)
 
 (defun etaf-org--paint (node env)
   "Paint NODE in ENV using its registered definition, or degrade cleanly."
@@ -45,12 +47,12 @@
               (or (etaf-org-node-source node) "")
               (format "%s 渲染失败：%s" type (error-message-string err)))))))
        ((etaf-org-node-block node)
-        (when (functionp etaf-org--block-view-fn)
-          (funcall etaf-org--block-view-fn
-                   (etaf-org-node-block node)
-                   (or (etaf-org-env-legacy-env env)
-                       (and (etaf-org-env-session env)
-                            (etaf-org--env (etaf-org-env-session env)))))))
+        (let* ((leg (or (etaf-org-env-legacy-env env)
+                        (and (etaf-org-env-session env)
+                             (etaf-org--env (etaf-org-env-session env)))))
+               (fn (plist-get leg :render-block)))
+          (when (functionp fn)
+            (funcall fn (etaf-org-node-block node) leg))))
        (t
         (etaf-org--failure-view
          env
@@ -60,12 +62,12 @@
                  (or (etaf-org-node-line node) 1) type))))))
    ;; Plain parsed block plist inside a container body.
    ((and (listp node) (keywordp (car node)))
-    (when (functionp etaf-org--block-view-fn)
-      (funcall etaf-org--block-view-fn
-               node
-               (or (etaf-org-env-legacy-env env)
-                   (and (etaf-org-env-session env)
-                        (etaf-org--env (etaf-org-env-session env)))))))
+    (let* ((leg (or (etaf-org-env-legacy-env env)
+                    (and (etaf-org-env-session env)
+                         (etaf-org--env (etaf-org-env-session env)))))
+           (fn (plist-get leg :render-block)))
+      (when (functionp fn)
+        (funcall fn node leg))))
    (t nil)))
 
 ;;; ---------------------------------------------------------------------------
@@ -115,41 +117,6 @@
   "Paint all children of ENV's node as one View."
   (etaf-org-render env (etaf-org-children env)))
 
-(defun etaf-org-surface (env word)
-  "Convert semantic surface WORD to a palette color in ENV, or nil for `none'."
-  (let ((sym (if (symbolp word) word (intern (downcase (format "%s" word))))))
-    (pcase sym
-      ('none nil)
-      ('page (etaf-org--env-color env :bg))
-      ('raised (etaf-org--env-color env :panel))
-      ('sunken (or (etaf-org--env-color env :sunken)
-                   (etaf-org--env-color env :panel2)))
-      ('quote (etaf-org--env-color env :quote-bg))
-      ('table-header (etaf-org--env-color env :table-header))
-      ('table-stripe (etaf-org--env-color env :table-stripe))
-      (_ nil))))
-
-(defun etaf-org-accent (env word &optional soft)
-  "Convert accent WORD to its foreground (or SOFT fill) color in ENV."
-  (let ((sym (if (symbolp word) word (intern (downcase (format "%s" word))))))
-    (if soft
-        (pcase sym
-          ('primary (etaf-org--env-color env :accent-soft))
-          ('info (etaf-org--env-color env :info-soft))
-          ('success (etaf-org--env-color env :ok-soft))
-          ('warning (etaf-org--env-color env :warn-soft))
-          ('danger (etaf-org--env-color env :danger-soft))
-          ('important (etaf-org--env-color env :important-soft))
-          (_ (etaf-org--env-color env :panel)))
-      (pcase sym
-        ('primary (etaf-org--env-color env :accent))
-        ('info (etaf-org--env-color env :info))
-        ('success (etaf-org--env-color env :ok))
-        ('warning (etaf-org--env-color env :warn))
-        ('danger (etaf-org--env-color env :danger))
-        ('important (etaf-org--env-color env :important))
-        (_ (etaf-org--env-color env :ink))))))
-
 (defun etaf-org-default-view (env)
   "Paint ENV's node with its previous (shipped) view function."
   (let* ((node (etaf-org-env-node env))
@@ -170,9 +137,8 @@
 (defun etaf-org--doc-ctx-open-file (env abs-path &optional line)
   "Open ABS-PATH at optional LINE via ENV's legacy code-link hook or Emacs."
   (let ((leg (etaf-org-env-legacy-env env)))
-    (if (and leg (plist-get (plist-get leg :actions) :open-code-link)
-             (functionp etaf-org--act-fn))
-        (funcall etaf-org--act-fn leg :open-code-link abs-path (or line 1))
+    (if (and leg (plist-get (plist-get leg :actions) :open-code-link))
+        (etaf-org--act leg :open-code-link abs-path (or line 1))
       (find-file-other-window abs-path)
       (when (and (integerp line) (> line 0))
         (goto-char (point-min))
@@ -223,19 +189,16 @@ Optional plist EXTRA overrides or extends keyword arguments."
                                         :text (or text ""))))
                          (when (and (integerp start-line) (> start-line 0))
                            (setq blk (plist-put blk :switches (format "-n %d" start-line))))
-                         (when (functionp etaf-org--code-block-view-fn)
-                           (funcall etaf-org--code-block-view-fn
-                                    blk (etaf-org-env-legacy-env env) nil
-                                    (list :frame nil :header nil :env env)))))
+                         (etaf-org--code-block-view
+                          blk (etaf-org-env-legacy-env env) nil
+                          (list :frame nil :header nil :env env))))
        :code-runs-fn (lambda (_ctx lines lang)
                        (when (and lines (stringp lang) (not (string-empty-p lang))
-                                  (not (equal (downcase lang) "text"))
-                                  (functionp etaf-org--code-runs-fn)
-                                  (functionp etaf-org--code-lines-fn))
+                                  (not (equal (downcase lang) "text")))
                          (let* ((leg (etaf-org-env-legacy-env env))
                                 (joined (string-join lines "\n"))
-                                (runs (and leg (funcall etaf-org--code-runs-fn lang joined leg))))
-                           (when runs (vconcat (funcall etaf-org--code-lines-fn joined runs))))))
+                                (runs (and leg (etaf-org--code-runs lang joined leg))))
+                           (when runs (vconcat (etaf-org--code-lines joined runs))))))
        :open-file-fn (lambda (abs-path &optional line)
                        (etaf-org--doc-ctx-open-file env abs-path line))
        :open-symbol-fn (lambda (name)

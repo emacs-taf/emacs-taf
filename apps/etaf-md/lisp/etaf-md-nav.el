@@ -210,8 +210,8 @@
             (cond
              ((and (string-match-p etaf-md--markdown-file-regexp path)
                    (file-readable-p path))
-              (let ((buffer (when etaf-md--open-doc-fn
-                              (funcall etaf-md--open-doc-fn path))))
+              (let ((buffer (when-let* ((open-doc (plist-get session :open-doc)))
+                              (funcall open-doc path))))
                 (when (and fragment (buffer-live-p buffer))
                   (run-at-time 0 nil #'etaf-md--locate-pending buffer fragment))))
              ((file-exists-p path)

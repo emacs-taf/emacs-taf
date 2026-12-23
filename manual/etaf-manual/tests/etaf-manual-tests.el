@@ -197,12 +197,12 @@
                      (etaf-manual-tests--generated language 'symbol-index))))
       (let ((packages (seq-filter (lambda (heading)
                                     (member heading '("ecss" "ekp" "ebox" "etaf"
-                                                      "etaf-ui" "etaf-db")))
+                                                      "etaf-ui" "etaf-media" "etaf-doc")))
                                   (mapcar #'car sections))))
         (should (equal (seq-take (mapcar #'car sections) (length packages)) packages))
         (should (equal packages
                        (seq-filter (lambda (package) (member package packages))
-                                   '("ecss" "ekp" "ebox" "etaf" "etaf-ui" "etaf-db")))))
+                                   '("ecss" "ekp" "ebox" "etaf" "etaf-ui" "etaf-media" "etaf-doc")))))
       (dolist (package '("ebox" "etaf-ui" "etaf"))
         (with-temp-buffer
           (insert (cdr (assoc package sections)))
@@ -211,6 +211,6 @@
             (let ((name (match-string 1)))
               (should (string-prefix-p (concat package "-") name))
               (when (equal package "etaf")
-                (should-not (string-match-p "\\`etaf-\\(?:ui\\|db\\)-" name))))))))))
+                (should-not (string-match-p "\\`etaf-\\(?:ui\\|media\\|doc\\)-" name))))))))))
 
 ;;; etaf-manual-tests.el ends here

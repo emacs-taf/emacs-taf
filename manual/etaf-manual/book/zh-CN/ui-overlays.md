@@ -14,9 +14,9 @@
 
 ## popover 组件
 
-<!-- index: etaf-popover; anchored panel; controlled open -->
+<!-- index: etaf-ui-popover; anchored panel; controlled open -->
 
-#### Component: etaf-popover (&key open anchor placement width title on-close)
+#### Component: etaf-ui-popover (&key open anchor placement width title on-close)
 
 在 Ebox 的 root 层显示受控的 OPEN 内容，锚定到唯一的语义 ID。
 
@@ -40,15 +40,15 @@
 
 ## dialog 组件
 
-<!-- index: etaf-dialog; modal panel; backdrop; fixed height -->
+<!-- index: etaf-ui-dialog; modal panel; backdrop; fixed height -->
 
-#### Component: etaf-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
+#### Component: etaf-ui-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
 
 用与 Popover 相同的浮动表面显示受控模态面板。
 
 **参数。** OPEN 是值、ref 或 computed。TITLE 默认 `"Dialog"`。PLACEMENT 为可选 `center`、`right`、`left`、`top` 或 `bottom`（默认 nil，继承 `etaf-ui-modal-placement`）。WIDTH 默认 `(ch 48)`。HEIGHT 为 nil 或 `(lh N)`（N 为正），把面板限制在可见窗口内的若干文本行。COMPACT 去掉正文的纵向留白，让短表单保持紧凑。CLOSE-LABEL 默认 `"Close"`；nil 时省略默认 footer 按钮，让 footer slot 决定全部动作。BACKDROP 默认 t。BACKDROP-BRIGHTNESS 为可选 `0..1` 亮度系数（默认 nil，继承 `etaf-ui-modal-backdrop-brightness`）。ON-CLOSE 必需。KEYS 与 KEYMAP 声明面板 Host 的作用域 `:keys` 或静态原生 Emacs `:keymap`，ON-DIRECTION 声明 `:on-direction`。ANIMATED 默认 `'inherit`（遵循 `etaf-ui-modal-backdrop-animated`，默认 nil），为非 nil 时经共享动画时钟平滑渐暗模态遮罩。
 
-**语义。** 对话框默认在父应用 buffer 内直接按可见视口垂直与水平居中渲染，不创建操作系统子窗口，且永不移动应用的几何或全局焦点策略。当显式启用 `etaf-ui-modal-use-child-frame` 且已通过 `etaf-portal-register-host` 注册 `child-frame` Portal 宿主（例如加载 `etaf-posframe` 时自动注册）时，居中对话框会在图形显示下把卡片投射到真正的浮动子 frame 中，同时在父画布保留统一压暗的渐暗遮罩；批处理或非图形终端始终使用 buffer 内渲染。header 显示 TITLE 与一个仅指针可用的 `x`，它请求 ON-CLOSE，Escape 同样如此，所以模态总有一条键盘出口。带 BACKDROP（默认）时，遮罩统一调暗 root 画布（含盒边框装饰、命名 face 与窗口余白画布背景），同时让被盖住的应用（包括文字与图片）保持可见；被覆盖的控件及其焦点目标仍被挡住。点击遮罩请求 ON-CLOSE，不会穿透并点击背景；点击面板内部不会关闭。嵌套模态遮罩只关闭自己所属的最上层界面，不关闭被覆盖的父界面。BACKDROP 为 nil 时完全不绘制遮罩，外部按压策略归调用方。固定 HEIGHT 需要正文行数再加五（header、正文留白与 footer）；窗口太矮时裁剪对话框正文，而不溢出 frame。对话框不拥有表单数据。
+**语义。** 对话框默认在父应用 buffer 内直接按可见视口垂直与水平居中渲染，不创建操作系统子窗口，且永不移动应用的几何或全局焦点策略。当显式启用 `etaf-ui-modal-use-child-frame` 且已通过 `etaf-portal-register-host` 注册 `child-frame` Portal 宿主（例如 Posframe 可用时由 `etaf` 浮动面板子系统自动注册）时，居中对话框会在图形显示下把卡片投射到真正的浮动子 frame 中，同时在父画布保留统一压暗的渐暗遮罩；批处理或非图形终端始终使用 buffer 内渲染。header 显示 TITLE 与一个仅指针可用的 `x`，它请求 ON-CLOSE，Escape 同样如此，所以模态总有一条键盘出口。带 BACKDROP（默认）时，遮罩统一调暗 root 画布（含盒边框装饰、命名 face 与窗口余白画布背景），同时让被盖住的应用（包括文字与图片）保持可见；被覆盖的控件及其焦点目标仍被挡住。点击遮罩请求 ON-CLOSE，不会穿透并点击背景；点击面板内部不会关闭。嵌套模态遮罩只关闭自己所属的最上层界面，不关闭被覆盖的父界面。BACKDROP 为 nil 时完全不绘制遮罩，外部按压策略归调用方。固定 HEIGHT 需要正文行数再加五（header、正文留白与 footer）；窗口太矮时裁剪对话框正文，而不溢出 frame。对话框不拥有表单数据。
 
 **返回。** 一个 View。
 
@@ -70,7 +70,7 @@
 
 控制居中的 `etaf-ui-dialog` 在图形显示下是否经已注册的 `child-frame` Portal 宿主（`etaf-portal-host`）投射到子 frame 的布尔开关，默认 nil。
 
-**语义。** 默认值 nil 让所有模态对话框直接在父应用 buffer 内以纯文本增量更新渲染并按可见视口居中，跨平台响应快且无子窗口抖动。将其设为非 nil 且已通过 `etaf-portal-register-host` 注册 `child-frame` 宿主（例如加载 `etaf-posframe` 时自动安装）后，图形显示下的居中模态框会投射到浮动子 frame；批处理与终端显示无论此开关取值如何都使用 buffer 内渲染。
+**语义。** 默认值 nil 让所有模态对话框直接在父应用 buffer 内以纯文本增量更新渲染并按可见视口居中，跨平台响应快且无子窗口抖动。将其设为非 nil 且已通过 `etaf-portal-register-host` 注册 `child-frame` 宿主（例如由 `etaf` 浮动面板子系统自动安装）后，图形显示下的居中模态框会投射到浮动子 frame；批处理与终端显示无论此开关取值如何都使用 buffer 内渲染。
 
 **参见。** `etaf-portal-register-host`、`etaf-portal-host`、`etaf-ui-dialog`。
 
@@ -118,9 +118,9 @@
 
 ## 工具提示与通知
 
-<!-- index: etaf-tooltip; etaf-toast; transient notice -->
+<!-- index: etaf-ui-tooltip; etaf-ui-toast; transient notice -->
 
-#### Component: etaf-tooltip (&key open anchor text placement on-close)
+#### Component: etaf-ui-tooltip (&key open anchor text placement on-close)
 
 用 Popover 的放置方式在锚点附近显示受控的短文本。可见性由调用方控制；不引入第二套 hover 事件系统。
 
@@ -134,7 +134,7 @@
 
 **示例。** `(etaf-ui-tooltip :open hint :anchor 'copy-button :text "Copy" :on-close #'hide-hint)`
 
-#### Component: etaf-toast (&key open anchor message title variant on-close)
+#### Component: etaf-ui-toast (&key open anchor message title variant on-close)
 
 显示受控的可关闭锚定通知。生命周期与消息状态归调用方所有。
 
@@ -155,9 +155,9 @@
 
 ## 抽屉组件
 
-<!-- index: etaf-drawer; side panel; modal side surface -->
+<!-- index: etaf-ui-drawer; side panel; modal side surface -->
 
-#### Component: etaf-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
+#### Component: etaf-ui-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
 
 显示受控的五向（`right`、`left`、`top`、`bottom` 或 `center`）模态或非模态抽屉表面，带 default 与 footer slot。
 
@@ -179,9 +179,9 @@
 
 ## 确认与外部按压
 
-<!-- index: etaf-confirm-dialog; etaf-ui-dismiss-outside-press; outside policy -->
+<!-- index: etaf-ui-confirm-dialog; etaf-ui-dismiss-outside-press; outside policy -->
 
-#### Function: etaf-confirm-dialog (prompt)
+#### Function: etaf-ui-confirm-dialog (prompt)
 
 从 Host 回调里用原生 yes/no minibuffer 询问非空字符串 PROMPT。确认时返回非 nil，否则返回 nil；只在确认之后改变应用状态。
 

@@ -318,9 +318,7 @@
                     etaf-cursor-follows-input-modality t)
         (add-hook 'kill-buffer-hook
                   (lambda ()
-                    (when etaf-desktop--close-instances-fn
-                      (funcall etaf-desktop--close-instances-fn
-                               desktop 'desktop-close)))
+                    (etaf-desktop--close-all-instances desktop 'desktop-close))
                   nil t))
       (setf (etaf-desktop--controller-buffer desktop) buffer
             (etaf-desktop--controller-runtime desktop) runtime
@@ -349,8 +347,7 @@
     (when-let* ((timer (etaf-desktop--controller-fit-timer desktop)))
       (cancel-timer timer)
       (setf (etaf-desktop--controller-fit-timer desktop) nil))
-    (when etaf-desktop--close-instances-fn
-      (funcall etaf-desktop--close-instances-fn desktop 'desktop-close))
+    (etaf-desktop--close-all-instances desktop 'desktop-close)
     (when owns-runtime
       (when runtime (etaf-unmount runtime))
       (when (and owns-buffer (buffer-live-p buffer))

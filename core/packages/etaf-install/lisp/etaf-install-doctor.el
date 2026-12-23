@@ -76,8 +76,10 @@
   "Install prebuilt native module(s) for the package in `*ETAF Installation*'."
   (let ((package (or etaf-install--doctor-package
                      (user-error "No ETAF package in this buffer"))))
-    (etaf-install-native package)
-    (etaf-install--render-doctor-buffer package (etaf-install-doctor package))))
+    (etaf-install--native-run
+     package nil
+     (lambda (_msg _report)
+       (etaf-install--render-doctor-buffer package (etaf-install-doctor package))))))
 
 (defvar etaf-install--doctor-mode-map
   (let ((map (make-sparse-keymap)))

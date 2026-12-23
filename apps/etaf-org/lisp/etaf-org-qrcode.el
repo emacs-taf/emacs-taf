@@ -52,8 +52,8 @@
           copy))
     block))
 
-(defun etaf-org-qrcode--notify-session (session)
-  "Coalesce repaint of SESSION after QR PNGs become ready."
+(defun etaf-org-qrcode--notify-session (session &optional on-refresh)
+  "Coalesce repaint of SESSION via ON-REFRESH after QR PNGs become ready."
   (when (and (buffer-live-p (plist-get session :buffer))
              (not (plist-get session :qr-refresh-pending)))
     (plist-put session :qr-refresh-pending t)
@@ -63,12 +63,13 @@
                           (plist-put session :qr-refresh-pending nil)
                           (plist-put session :qr-refresh-timer nil)
                           (when (and (buffer-live-p (plist-get session :buffer))
-                                     (functionp etaf-org--refresh-block-assets-fn))
-                            (funcall etaf-org--refresh-block-assets-fn session))))))
+                                     (functionp on-refresh))
+                            (funcall on-refresh session))))))
       (plist-put session :qr-refresh-timer timer))))
 
-(defun etaf-org-qrcode-request (session)
-  "Start asynchronous QR renderings needed by mounted SESSION."
+(defun etaf-org-qrcode-request (session &optional on-refresh)
+  "Start asynchronous QR renderings needed by mounted SESSION.
+Invokes ON-REFRESH with SESSION when QR images arrive."
   (when (and (etaf-doc-qrcode-available-p)
              (buffer-live-p (plist-get session :buffer)))
     (let ((texts nil))
@@ -80,7 +81,7 @@
       (when texts
         (etaf-doc-qrcode-request-texts
          (nreverse texts)
-         (lambda () (etaf-org-qrcode--notify-session session))
+         (lambda () (etaf-org-qrcode--notify-session session on-refresh))
          etaf-org-qrcode--cache-directory)))))
 
 (provide 'etaf-org-qrcode)

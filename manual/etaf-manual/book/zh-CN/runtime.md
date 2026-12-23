@@ -689,7 +689,7 @@ Host 查询看到的是至少带一个非空语义属性（例如 `:ref`、`:rol
 
 <!-- index: Runtime 扩展槽; 渲染器注册表; header-line 仲裁; Host 桥接 -->
 
-上层包（`etaf-anim`、`etaf-data`、`etaf-shell`、`etaf-gpu`、`etaf-media`）不访问内部 Runtime 字段或 Ebox 私有实现，而是通过四组核心端口扩展已挂载 Runtime：按键存取的 Runtime 扩展槽、可插拔渲染器注册表、按优先级仲裁的 `header-line-format` 占领栈，以及只读 Host/Ebox 桥接查询。
+动画、数据控制器、工作区外壳、GPU 渲染器等高层子系统以及 `etaf-media` 等平级包不访问内部 Runtime 字段或 Ebox 私有实现，而是通过四组核心端口扩展已挂载 Runtime：按键存取的 Runtime 扩展槽、可插拔渲染器注册表、按优先级仲裁的 `header-line-format` 占领栈，以及只读 Host/Ebox 桥接查询。
 
 #### Function: etaf-runtime-ext-get (runtime key)
 
@@ -729,7 +729,7 @@ Host 查询看到的是至少带一个非空语义属性（例如 `:ref`、`:rol
 
 **参数。** NAME 是非 nil、非关键字且不为 `t` 的符号（如 `gpu` 或 `gpu-mock`）；DRIVER 为回调 plist，传 nil 则注销 NAME。支持的关键字包括 `:available-p`（`(BUFFER)` 谓词）、`:auto-p`（非 nil 时参与 `:renderer 'auto` 自动选择）、`:init`（`(RUNTIME BUFFER)` 返回 Ebox `:paint-target` plist 或 nil）、`:commit`（`(RUNTIME)`）、`:flush`（`(RUNTIME)`）与 `:unmount`（`(RUNTIME BUFFER)`）。
 
-**语义。** 让 `etaf-gpu` 等外部绘制目标包接入 `etaf-mount` 的 `:renderer` 选项，而不反向耦合进 `etaf`。
+**语义。** 让 GPU 或自定义绘制目标后端接入 `etaf-mount` 的 `:renderer` 选项，而不反向耦合进核心 Runtime 循环。
 
 **返回。** DRIVER。
 
@@ -933,19 +933,19 @@ Host 查询看到的是至少带一个非空语义属性（例如 `:ref`、`:rol
 
 由 `(VALUE)` 函数组成的 abnormal hook，为自定义运行时类型返回预览字符串或 nil。
 
-**语义。** `etaf-runtime-inspect-component` 与 `etaf-runtime-inspect-host` 生成检视快照时调用，供 `etaf-data` 等上层包为自定义类型（如资源与数据控制器）提供预览格式，无需反向耦合进 `etaf`。
+**语义。** `etaf-runtime-inspect-component` 与 `etaf-runtime-inspect-host` 生成检视快照时调用，供异步资源与数据控制器等高层子系统为自定义类型提供预览格式，无需反向耦合进 Runtime 内省器。
 
 #### Hook: etaf-inspect-binding-format-functions
 
 由 `(NAME VALUE)` 函数组成的 abnormal hook，为自定义绑定类型返回检视绑定 plist 或 nil。
 
-**语义。** `etaf-runtime-inspect-component` 在退回通用格式化前调用，供 `etaf-data` 等上层包为领域绑定提供结构化状态与元数据。
+**语义。** `etaf-runtime-inspect-component` 在退回通用格式化前调用，供响应式仓库与数据控制器等高层子系统为领域绑定提供结构化状态与元数据。
 
 #### Variable: etaf-inspect-help-data-function
 
 可选函数 `(RUNTIME)`，为 `etaf-runtime-inspect-focus` 提供键盘帮助快照。
 
-**语义。** 加载 `etaf-shell` 时自动安装，使 `etaf-runtime-inspect-focus` 能填充 `:help` 字段而无需让 `etaf` 依赖 `etaf-shell`；为 nil 时 `:help` 保持 nil。
+**语义。** 由 ETAF 工作区外壳层自动安装，使 `etaf-runtime-inspect-focus` 能填充 `:help` 字段而无需把 Runtime 内省器耦合到帮助子系统；为 nil 时 `:help` 保持 nil。
 
 ## 错误与恢复
 

@@ -52,6 +52,19 @@
           (etaf-doc-node-link-card-view (etaf-md--doc-ctx env)
                                         (list :card-tab-index 0))))
 
+(defun etaf-md-qrcode-cached-p (env)
+  "Return non-nil when ENV's block has its drawing on disk."
+  (when-let* ((node (etaf-md-env-node env))
+              (path (plist-get (etaf-md-node-block node) :qr)))
+    (file-exists-p path)))
+
+(defun etaf-md-qrcode-view (env)
+  "Return ENV's QR code as a picture, or nil while it is not drawn yet."
+  (let* ((node (etaf-md-env-node env))
+         (path (plist-get (etaf-md-node-block node) :qr)))
+    (when (and path (file-exists-p path))
+      (etaf-md--media-picture path (etaf-md--component-view-env env) 24 24))))
+
 (etaf-md--define-shipped 'qrcode
   :name "qrcode"
   :summary "把一段文本画成可扫描的二维码"

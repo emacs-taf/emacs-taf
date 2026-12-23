@@ -8,11 +8,12 @@
 
 ;;; Commentary:
 
-;; The ETAF Reference Manual documents the nine core ETAF packages (ecss,
-;; ekp, ebox, etaf, etaf-media, etaf-ui, etaf-doc, etaf-db and
-;; etaf-posframe) in English and Simplified Chinese.  The chapters live below
-;; book/ as Markdown; this package reads them as data so Emacs tools and the
-;; site build share one source.
+;; The ETAF Reference Manual documents the core ETAF packages (`ecss',
+;; `ekp', `ebox', `etaf', `etaf-ui', `etaf-media' and `etaf-doc', within the
+;; ten-package core ecosystem alongside `etaf-ext', `etaf-gamekit' and
+;; `etaf-install') in English and Simplified Chinese.  The chapters live
+;; below book/ as Markdown; this package reads them as data so Emacs tools
+;; and the site build share one source.
 ;;
 ;; Public API
 ;;

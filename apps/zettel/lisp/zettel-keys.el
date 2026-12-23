@@ -16,35 +16,7 @@
 
 (require 'cl-lib)
 (require 'etaf)
-
-(declare-function zettel-prev-col "zettel-app" ())
-(declare-function zettel-next-col "zettel-app" ())
-(declare-function zettel-next-row "zettel-app" ())
-(declare-function zettel-prev-row "zettel-app" ())
-(declare-function zettel-activate "zettel-app" ())
-(declare-function zettel-back "zettel-app" ())
-(declare-function zettel-new "zettel-app" ())
-(declare-function zettel-capture "zettel-app" (text &optional source))
-(declare-function zettel-edit "zettel-app" ())
-(declare-function zettel-copy-wiki-link "zettel-app" ())
-(declare-function zettel-edit-source "zettel-app" ())
-(declare-function zettel-filter "zettel-app" ())
-(declare-function zettel-sync "zettel-app" (&optional directory))
-(declare-function zettel-actions "zettel-app" ())
-(declare-function zettel-filter-all "zettel-app" ())
-(declare-function zettel-filter-pinned "zettel-app" ())
-(declare-function zettel-filter-untagged "zettel-app" ())
-(declare-function zettel-filter-trash "zettel-app" ())
-(declare-function zettel-toggle-sidebar "zettel-app" ())
-(declare-function zettel-cycle-placement "zettel-app" ())
-(declare-function zettel-toggle-pin "zettel-app" ())
-(declare-function zettel-insert-link "zettel-app" ())
-(declare-function zettel-archive "zettel-app" ())
-(declare-function zettel-restore "zettel-app" ())
-(declare-function zettel-undo "zettel-app" ())
-(declare-function zettel-cycle-theme "zettel-app" ())
-(declare-function zettel-search "zettel-app" ())
-(declare-function zettel-quit "zettel-app" ())
+(require 'zettel-app)
 
 (defvar zettel-wall-map (make-sparse-keymap)
   "Static native Emacs keymap active on the `zettel' Card Wall workspace.
@@ -141,14 +113,8 @@ nil to clear default single-key bindings (for Evil or Meow)."
          (zettel-rebuild-keymaps))
   :group 'zettel)
 
-(defconst zettel-help-notes
-  (list
-   "Card Wall & Panes: pure 3-column flat grid (`PINNED' above `OTHERS') alongside a collapsible left `#tag' sidebar (`\\' toggles sidebar, `Tab' / `S-Tab' switches between Sidebar and Card Wall, `1..4' switches scopes, `t' opens tag filter, `/' searches)."
-   "5-Way Note Sheet (`zettel-sheet-placement', cycled live with `P'): opens docked to `right' (default), `bottom', `top', `left' or `center' with gentle customizable backdrop dimming (`zettel-backdrop-brightness' / `etaf-ui-modal-backdrop-brightness')."
-   "Natural Actions & Native Keymaps: `n' writes on borderless paper (`C-c C-c' saves), `e' edits inline, `w' copies `[[Note Title]]', `.' opens the mnemonic action menu, `M-f' shows spatial jump labels, and `zettel-wall-map' / `zettel-sheet-map' work natively with `C-h k' and `keymap-set'.")
-  "Usage notes displayed in ETAF's native `?' help modal.")
-
 (zettel-rebuild-keymaps)
+(add-hook 'zettel--before-view-hook #'zettel-ensure-keymaps)
 
 (provide 'zettel-keys)
 ;;; zettel-keys.el ends here

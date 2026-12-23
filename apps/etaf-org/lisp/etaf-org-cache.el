@@ -135,8 +135,8 @@ classified `:remote-url'), accepts any non-video HTTP(S) URL."
       (when urls
         (etaf-doc-cache-warm-urls (nreverse urls) etaf-org-cache--image-directory)))))
 
-(defun etaf-org-cache--notify-session (session)
-  "Coalesce repaint of SESSION after cached remote images become ready."
+(defun etaf-org-cache--notify-session (session &optional on-refresh)
+  "Coalesce repaint of SESSION via ON-REFRESH after cached images arrive."
   (when (and (buffer-live-p (plist-get session :buffer))
              (not (plist-get session :image-refresh-pending)))
     (plist-put session :image-refresh-pending t)
@@ -146,12 +146,13 @@ classified `:remote-url'), accepts any non-video HTTP(S) URL."
                           (plist-put session :image-refresh-pending nil)
                           (plist-put session :image-refresh-timer nil)
                           (when (and (buffer-live-p (plist-get session :buffer))
-                                     (functionp etaf-org--refresh-block-assets-fn))
-                            (funcall etaf-org--refresh-block-assets-fn session))))))
+                                     (functionp on-refresh))
+                            (funcall on-refresh session))))))
       (plist-put session :image-refresh-timer timer))))
 
-(defun etaf-org-cache-request-images (session)
+(defun etaf-org-cache-request-images (session &optional on-refresh)
   "Queue asynchronous downloads for uncached remote images in mounted SESSION.
+Invokes ON-REFRESH with SESSION when downloaded images are ready.
 Does nothing when `etaf-org-remote-images' is nil or SESSION has no live buffer."
   (when (and etaf-org-remote-images
              (buffer-live-p (plist-get session :buffer)))
@@ -164,7 +165,7 @@ Does nothing when `etaf-org-remote-images' is nil or SESSION has no live buffer.
       (when urls
         (etaf-doc-cache-request-urls
          (nreverse urls)
-         (lambda () (etaf-org-cache--notify-session session))
+         (lambda () (etaf-org-cache--notify-session session on-refresh))
          (list :directory etaf-org-cache--image-directory
                :max-bytes etaf-org-cache-max-bytes
                :max-files etaf-org-cache--max-files

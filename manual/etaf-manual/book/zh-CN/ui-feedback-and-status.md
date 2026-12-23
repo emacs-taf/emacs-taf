@@ -12,9 +12,9 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 ## label 组件
 
-<!-- index: etaf-label; label variant; text payload -->
+<!-- index: etaf-ui-label; label variant; text payload -->
 
-#### Component: etaf-label (&key text variant)
+#### Component: etaf-ui-label (&key text variant)
 
 用普通 Box 布局渲染语义 label 里的 TEXT。
 
@@ -36,7 +36,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 <!-- index: badge; tag; keycap; removable tag -->
 
-#### Component: etaf-badge (&key text variant)
+#### Component: etaf-ui-badge (&key text variant)
 
 用 neutral、success、warning、danger 或 info 样式渲染紧凑的语义状态文字。
 
@@ -50,7 +50,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **参见。** `etaf-ui-tag`、`etaf-ui-label`。
 
-#### Component: etaf-tag (&key text variant closable on-close)
+#### Component: etaf-ui-tag (&key text variant closable on-close)
 
 渲染紧凑的语义 tag；可选的关闭动作仍归调用方所有。
 
@@ -64,7 +64,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **示例。** `(etaf-ui-tag :text "filter: open" :variant 'info :closable t :on-close #'clear-filter)`
 
-#### Component: etaf-kbd (&key keys)
+#### Component: etaf-ui-kbd (&key keys)
 
 把键盘快捷键渲染为可访问的 keycap 组，接受非空字符串列表。
 
@@ -78,7 +78,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **示例。** `(etaf-ui-kbd :keys '("C-c" "C-k"))`
 
-#### Component: etaf-keycap (&key text level label active disabled on-press aria-label help-echo variant)
+#### Component: etaf-ui-keycap (&key text level label active disabled on-press aria-label help-echo variant)
 
 把一枚键渲染成键帽；动作键与区域键是两种尺寸。
 
@@ -92,7 +92,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **示例。** `(etaf-ui-keycap :text "x" :label "完成" :on-press #'agenda-toggle)`、`(etaf-ui-keycap :text "B" :level 'region :active t)`
 
-#### Component: etaf-check-mark (&key state color glyph aria-label)
+#### Component: etaf-ui-check-mark (&key state color glyph aria-label)
 
 把一条任务的勾选状态画成方框。
 
@@ -108,9 +108,9 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 ## 进度
 
-<!-- index: etaf-progress; determinate progress; track token; reactive value -->
+<!-- index: etaf-ui-progress; determinate progress; track token; reactive value -->
 
-#### Component: etaf-progress (&key value max label variant animated)
+#### Component: etaf-ui-progress (&key value max label variant animated)
 
 渲染确定型进度条。VALUE 与 MAX 是数字（或响应式），满足 0 <= VALUE <= MAX 且 MAX > 0。LABEL 可选。
 
@@ -132,9 +132,9 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 ## 提醒与空状态
 
-<!-- index: etaf-alert; dismissible alert; etaf-empty; empty state action -->
+<!-- index: etaf-ui-alert; dismissible alert; etaf-ui-empty; empty state action -->
 
-#### Component: etaf-alert (&key title message variant dismissible on-dismiss)
+#### Component: etaf-ui-alert (&key title message variant dismissible on-dismiss)
 
 渲染语义样式的 alert。可关闭的 alert 调用 ON-DISMISS；调用方决定它的状态是否继续可见。
 
@@ -153,7 +153,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
             :variant 'warning :dismissible t :on-dismiss #'hide-alert)
 ```
 
-#### Component: etaf-empty (&key title description action-label on-action)
+#### Component: etaf-ui-empty (&key title description action-label on-action)
 
 渲染带可选动作回调的空状态。
 
@@ -184,9 +184,9 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 ## 度量
 
-<!-- index: etaf-statistic; metric card -->
+<!-- index: etaf-ui-statistic; metric card -->
 
-#### Component: etaf-statistic (&key label value trend animated)
+#### Component: etaf-ui-statistic (&key label value trend animated)
 
 用调用方拥有的展示值渲染紧凑的度量卡片。
 
@@ -204,9 +204,9 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 ## 占位
 
-<!-- index: etaf-skeleton; loading placeholder; placeholder size -->
+<!-- index: etaf-ui-skeleton; loading placeholder; placeholder size -->
 
-#### Component: etaf-skeleton (&key width height animated)
+#### Component: etaf-ui-skeleton (&key width height animated)
 
 渲染中性加载占位，不拥有加载状态。
 
@@ -224,7 +224,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **参见。** `etaf-ui-progress`、`etaf-ui-spinner`、`:ui-progress-track`。
 
-#### Component: etaf-spinner (&key style label variant interval)
+#### Component: etaf-ui-spinner (&key style label variant interval)
 
 渲染固定宽度的共享时钟加载指示器，并附带可选说明文字。
 

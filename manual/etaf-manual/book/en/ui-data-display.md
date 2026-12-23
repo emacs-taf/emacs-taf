@@ -14,9 +14,9 @@ Columns with fixed positive character widths take a fast path: each header and r
 
 ## The table component
 
-<!-- index: etaf-table; presentational table -->
+<!-- index: etaf-ui-table; presentational table -->
 
-#### Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
+#### Component: etaf-ui-table (&key columns rows row-key row-ref on-row-press row-selected-p)
 
 Render ordinary ROWS as a presentational Table.
 
@@ -42,9 +42,9 @@ Render ordinary ROWS as a presentational Table.
 
 ## The data grid
 
-<!-- index: etaf-data-grid; controller states; status labels -->
+<!-- index: etaf-ui-data-grid; controller states; status labels -->
 
-#### Component: etaf-data-grid (&key controller columns row-key on-row-press row-ref row-selected-p loading-label error-label empty-label)
+#### Component: etaf-ui-data-grid (&key controller columns row-key on-row-press row-ref row-selected-p loading-label error-label empty-label)
 
 Render DATA CONTROLLER state through the public Component DSL.
 
@@ -69,9 +69,9 @@ Render DATA CONTROLLER state through the public Component DSL.
 
 ## The avatar component
 
-<!-- index: etaf-avatar; initials; round photo; background color -->
+<!-- index: etaf-ui-avatar; initials; round photo; background color -->
 
-#### Component: etaf-avatar (&key name initials src size variant lines background shape)
+#### Component: etaf-ui-avatar (&key name initials src size variant lines background shape)
 
 Render a compact avatar with semantic color and accessible name.
 
@@ -91,9 +91,9 @@ Render a compact avatar with semantic color and accessible name.
 
 ## The timeline component
 
-<!-- index: etaf-timeline; event stream; status badge -->
+<!-- index: etaf-ui-timeline; event stream; status badge -->
 
-#### Component: etaf-timeline (&key items list-style start)
+#### Component: etaf-ui-timeline (&key items list-style start)
 
 Render chronological item plists with marker, title and optional status badge on the title row, content below the title, and optional time below the content.
 
@@ -116,9 +116,9 @@ Render chronological item plists with marker, title and optional status badge on
 
 ## The calendar component
 
-<!-- index: etaf-calendar; month grid; selected day -->
+<!-- index: etaf-ui-calendar; month grid; selected day -->
 
-#### Component: etaf-calendar (&key month value on-change label)
+#### Component: etaf-ui-calendar (&key month value on-change label)
 
 Render a controlled month grid; MONTH is `(YEAR MONTH)` and ON-CHANGE gets `(YEAR MONTH DAY)`.
 
@@ -163,7 +163,7 @@ The text color of a data grid failure or cancellation.
 
 **Semantics.** The status label above the rows and the error body label paint with it, while informational statuses stay muted; a component that reads it supplies a built-in fallback.
 
-#### Component: etaf-braille-chart (&key values width height min max label ref)
+#### Component: etaf-ui-braille-chart (&key values width height min max label ref)
 
 Render VALUES as a braille chart WIDTH cells by HEIGHT cells.
 

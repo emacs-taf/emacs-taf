@@ -11,7 +11,7 @@
   },
   "files": {
     "apps/etaf-bili/lisp/etaf-bili-watch.el": {
-      "max_def_loc": 148
+      "max_def_loc": 146
     },
     "apps/etaf-island/lisp/etaf-island-app.el": {
       "max_depth": 19,
@@ -41,9 +41,6 @@
     "apps/etaf-ncm/lisp/etaf-ncm-cache.el": {
       "swallowers": 2
     },
-    "apps/etaf-ncm/lisp/etaf-ncm-hero.el": {
-      "swallowers": 2
-    },
     "apps/etaf-ncm/lisp/etaf-ncm-meter.el": {
       "swallowers": 1
     },
@@ -59,22 +56,17 @@
     "apps/etaf-reader/lisp/etaf-reader-app.el": {
       "swallowers": 1
     },
-    "apps/etaf-reader/lisp/etaf-reader-library.el": {
-      "swallowers": 3
-    },
     "apps/etaf-reader/lisp/etaf-reader-model.el": {
-      "file_loc": 1377,
+      "file_loc": 1363,
       "swallowers": 4
     },
     "apps/etaf-reader/lisp/etaf-reader-store.el": {
       "swallowers": 1
     },
     "apps/etaf-reader/lisp/etaf-reader-views.el": {
-      "file_loc": 1628,
+      "file_loc": 1605,
       "max_def_loc": 143,
-      "max_depth": 19,
-      "swallowers": 3,
-      "view_impure": 1
+      "max_depth": 19
     },
     "apps/etaf-rss/lisp/etaf-rss-miniflux.el": {
       "max_depth": 18,
@@ -163,11 +155,6 @@
       "max_def_loc": 136,
       "swallowers": 5
     },
-    "apps/etaf-translate/lisp/etaf-translate-store.el": {
-      "max_def_loc": 132,
-      "max_depth": 19,
-      "swallowers": 9
-    },
     "apps/etaf-translate/lisp/etaf-translate-ui.el": {
       "max_def_loc": 247,
       "max_depth": 20,
@@ -221,7 +208,7 @@
       "swallowers": 4
     },
     "apps/tabella/lisp/tabella-app.el": {
-      "file_loc": 882,
+      "file_loc": 869,
       "max_def_loc": 278,
       "max_depth": 18,
       "swallowers": 19
@@ -240,7 +227,7 @@
       "swallowers": 1
     },
     "apps/tabella/lisp/tabella-views-shell.el": {
-      "file_loc": 1154,
+      "file_loc": 1147,
       "max_def_loc": 294,
       "max_depth": 26
     },
@@ -336,7 +323,7 @@
       "max_depth": 17
     },
     "core/packages/etaf-install/lisp/etaf-install-native.el": {
-      "swallowers": 8
+      "swallowers": 1
     },
     "core/packages/etaf-media/lisp/etaf-media-anim-decode.el": {
       "swallowers": 1
@@ -558,12 +545,10 @@
       "max_def_loc": 139
     },
     "manual/etaf-manual/lisp/etaf-manual-reader-model.el": {
-      "file_loc": 830,
       "swallowers": 2
     },
     "manual/etaf-manual/lisp/etaf-manual-reader-views.el": {
-      "swallowers": 5,
-      "view_impure": 2
+      "swallowers": 1
     },
     "manual/etaf-manual/lisp/etaf-manual-reader.el": {
       "swallowers": 2
@@ -571,12 +556,9 @@
   },
   "pkg_cycles": {
     "apps/etaf-pomodoro": 2,
-    "apps/etaf-reader": 4,
     "apps/etaf-translate": 2,
-    "apps/zettel": 3,
     "core/packages/etaf-install": 2,
-    "incubating/etaf-devtools": 4,
-    "manual/etaf-manual": 6
+    "incubating/etaf-devtools": 4
   },
   "schema": 2
 }

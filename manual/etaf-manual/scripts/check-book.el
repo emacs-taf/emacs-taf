@@ -154,14 +154,18 @@ header, and the :host, :property, :style and :token vocabularies."
                              (etaf-manual-check--matches
                               "\\(:on-[a-z]+\\(?:-[a-z]+\\)*\\)\\_>"
                               (mapconcat (lambda (pkg) (gethash pkg texts ""))
-                                         '("etaf" "etaf-anim" "etaf-gpu" "etaf-shell" "etaf-media")
+                                         '("etaf" "etaf-media")
                                          "\n")
                               1)
                              (list (intern ":aria-*"))))
           :style (etaf-manual-check--matches
                   "(:name \\(:[a-z0-9-]+\\) :id ebox/" (gethash "ebox" texts "") 1)
-          :token (etaf-manual-check--matches "\\(:ui-[a-z0-9]+\\(?:-[a-z0-9]+\\)*\\)\\_>"
-                                             (gethash "etaf-ui" texts "") 1))))
+          :token (etaf-manual-check--matches
+                  "\\(:ui-[a-z0-9]+\\(?:-[a-z0-9]+\\)*\\)\\_>"
+                  (mapconcat (lambda (pkg) (gethash pkg texts ""))
+                             '("etaf" "etaf-ui")
+                             "\n")
+                  1))))
 
 ;;;; Book checks
 

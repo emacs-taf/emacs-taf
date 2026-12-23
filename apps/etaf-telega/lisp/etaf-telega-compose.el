@@ -23,56 +23,64 @@
 
 (defun etaf-telega--remember-input (chat-id text)
   "Remember TEXT as CHAT-ID's latest sent text, newest first."
-  (when (and chat-id (stringp text) (not (string-empty-p text)))
-    (let ((texts (cons text (remove text (gethash chat-id etaf-telega--input-history)))))
+  (when-let* ((session (and chat-id (stringp text) (not (string-empty-p text))
+                            (etaf-telega--find-session)))
+              (table (etaf-telega-session-input-history session)))
+    (let ((texts (cons text (remove text (gethash chat-id table)))))
       (puthash chat-id
                (if (> (length texts) etaf-telega--input-history-limit)
                    (cl-subseq texts 0 etaf-telega--input-history-limit)
                  texts)
-               etaf-telega--input-history))))
+               table))))
 
 (defun etaf-telega--save-draft (chat-id text)
   "Store TEXT as CHAT-ID's draft through the backend."
-  (when chat-id
-    (etaf-telega-backend-save-draft etaf-telega--backend chat-id text)))
+  (when-let* ((session (and chat-id (etaf-telega--find-session)))
+              (backend (etaf-telega-session-backend session)))
+    (etaf-telega-backend-save-draft backend chat-id text)))
 
 (defun etaf-telega--save-current-draft ()
   "Store the open conversation's current draft through the backend."
-  (when etaf-telega--model
-    (etaf-telega--save-draft (plist-get (etaf-telega-model-chat etaf-telega--model) :id)
-                             (etaf-telega-model-draft etaf-telega--model))))
+  (when-let* ((session (etaf-telega--find-session))
+              (model (etaf-telega-session-model session)))
+    (etaf-telega--save-draft (plist-get (etaf-telega-model-chat model) :id)
+                             (etaf-telega-model-draft model))))
 
 (defun etaf-telega--set-composer (text)
   "Show TEXT in the composer, keeping it editable."
-  (let ((runtime (etaf-telega--runtime etaf-telega--buffer)))
+  (let* ((session (etaf-telega--require-session))
+         (buffer (etaf-telega-session-buffer session))
+         (runtime (etaf-telega--runtime buffer)))
     (when (etaf-text-input-active-p runtime)
       (etaf-text-input-end 'blur))
-    (etaf-telega-model-set-draft (etaf-telega--model) text)
-    (etaf-telega--goto-ref etaf-telega--buffer 'telega-composer)
+    (etaf-telega-model-set-draft (etaf-telega-session-model session) text)
+    (etaf-telega--goto-ref buffer 'telega-composer)
     (etaf-text-input-begin runtime 'telega-composer)))
 
 (defun etaf-telega--history-step (delta)
   "Replace the composer text with the sent text DELTA positions away."
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (etaf-telega-model-chat model))
-         (texts (and chat (gethash (plist-get chat :id) etaf-telega--input-history))))
+         (texts (and chat (gethash (plist-get chat :id)
+                                   (etaf-telega-session-input-history session)))))
     (unless texts (user-error "没有输入历史"))
     (cond
-     ((null etaf-telega--input-index)
+     ((null (etaf-telega-session-input-index session))
       (when (> delta 0)
-        (setq etaf-telega--input-stash (etaf-telega-model-draft model)
-              etaf-telega--input-index 0)
+        (setf (etaf-telega-session-input-stash session) (etaf-telega-model-draft model)
+              (etaf-telega-session-input-index session) 0)
         (etaf-telega--set-composer (car texts))))
      (t
-      (let ((index (+ etaf-telega--input-index delta)))
+      (let ((index (+ (etaf-telega-session-input-index session) delta)))
         (cond
          ((< index 0)
-          (setq etaf-telega--input-index nil)
-          (etaf-telega--set-composer (or etaf-telega--input-stash "")))
+          (setf (etaf-telega-session-input-index session) nil)
+          (etaf-telega--set-composer (or (etaf-telega-session-input-stash session) "")))
          ((>= index (length texts))
           (etaf-telega--set-composer (nth (1- (length texts)) texts)))
          (t
-          (setq etaf-telega--input-index index)
+          (setf (etaf-telega-session-input-index session) index)
           (etaf-telega--set-composer (nth index texts)))))))))
 
 (defun etaf-telega-history-previous ()
@@ -88,11 +96,12 @@
 (defun etaf-telega-clear-draft ()
   "Discard the composer's text and leave the input (C-c C-d)."
   (interactive)
-  (let ((model (etaf-telega--model))
-        (runtime (etaf-telega--runtime etaf-telega--buffer)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (runtime (etaf-telega--runtime (etaf-telega-session-buffer session))))
     (when (etaf-text-input-active-p runtime)
       (etaf-text-input-end 'blur))
-    (etaf-telega--reset-input-history)
+    (etaf-telega--reset-input-history session)
     (etaf-telega-model-set-draft model "")
     (etaf-telega--save-current-draft)))
 
@@ -188,7 +197,7 @@
     (etaf-telega-model-set-status model (format "正在上传 %s…"
                                                 (file-name-nondirectory path)))
     (etaf-telega-backend-send-file
-     etaf-telega--backend (plist-get chat :id) kind path
+     (etaf-telega--backend) (plist-get chat :id) kind path
      (and caption (not (string-empty-p (string-trim caption))) caption)
      (etaf-telega-model-send-options model))
     (etaf-telega--reset-send-options model)
@@ -257,7 +266,7 @@ Optional PATH skips clipboard extraction and sends that image file directly."
     (when (< (length options) 2)
       (user-error "投票至少需要 2 个选项"))
     (etaf-telega-backend-send-poll
-     etaf-telega--backend (plist-get chat :id) question options
+     (etaf-telega--backend) (plist-get chat :id) question options
      (list :anonymous anonymous :multiple multiple))))
 
 (defun etaf-telega-attach-as (kind &optional path)
@@ -286,7 +295,7 @@ KIND is `photo', `video', `voice', `document', `clipboard' or `poll'."
          (upload (etaf-telega-model-upload model)))
     (if (null upload)
         (user-error "没有正在上传的文件")
-      (etaf-telega-backend-cancel-upload etaf-telega--backend
+      (etaf-telega-backend-cancel-upload (etaf-telega--backend)
                                          (plist-get upload :path))
       (etaf-telega-model-set-upload model nil)
       (etaf-telega-model-set-status model "已取消上传"))))
@@ -320,8 +329,9 @@ KIND is `photo', `video', `voice', `document', `clipboard' or `poll'."
 
 (defun etaf-telega--popover-close ()
   "Close the composer popover."
-  (when etaf-telega--model
-    (etaf-telega-model-set-popover etaf-telega--model nil)))
+  (when-let* ((session (etaf-telega--find-session))
+              (model (etaf-telega-session-model session)))
+    (etaf-telega-model-set-popover model nil)))
 
 (defun etaf-telega--popover-open (kind title items)
   "Show the composer popover of KIND with TITLE over ITEMS."
@@ -332,22 +342,24 @@ KIND is `photo', `video', `voice', `document', `clipboard' or `poll'."
 
 (defun etaf-telega--popover-mention (query)
   "Offer the open conversation's members matching QUERY."
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
          (chat (etaf-telega-model-chat model)))
     (etaf-telega-backend-search-members
-     etaf-telega--backend (plist-get chat :id) query
+     (etaf-telega-session-backend session) (plist-get chat :id) query
      (lambda (members)
-       (when (and (eq model etaf-telega--model)
+       (when (and (etaf-telega--session-live-p session)
                   (string-match-p "@\\([[:alnum:]_]*\\)\\'"
                                   (etaf-telega-model-draft model)))
-         (etaf-telega--popover-open
-          'mention "选择成员"
-          (mapcar (lambda (member)
-                    (let ((handle (or (plist-get member :username)
-                                      (plist-get member :name))))
-                      (list :label (format "@%s" handle)
-                            :insert (format "@%s " handle))))
-                  members)))))))
+         (etaf-telega--with-session session
+           (etaf-telega--popover-open
+            'mention "选择成员"
+            (mapcar (lambda (member)
+                      (let ((handle (or (plist-get member :username)
+                                        (plist-get member :name))))
+                        (list :label (format "@%s" handle)
+                              :insert (format "@%s " handle))))
+                    members))))))))
 
 (defun etaf-telega--popover-hashtag (query)
   "Offer hashtags from the loaded history matching QUERY."
@@ -406,15 +418,15 @@ KIND is `photo', `video', `voice', `document', `clipboard' or `poll'."
 
 (defun etaf-telega--compose-changed (text)
   "Track composer TEXT, emit throttled typing action and update popover."
-  (when etaf-telega--model
-    (let* ((model etaf-telega--model)
-           (chat (etaf-telega-model-chat model)))
+  (when-let* ((session (etaf-telega--find-session))
+              (model (etaf-telega-session-model session)))
+    (let ((chat (etaf-telega-model-chat model)))
       (etaf-telega-model-set-draft model text)
       (when (and etaf-telega-send-chat-action chat
                  (not (string-empty-p (string-trim text)))
-                 (> (- (float-time) etaf-telega--last-typing-at) 4.0))
-        (setq etaf-telega--last-typing-at (float-time))
-        (etaf-telega-backend-chat-action etaf-telega--backend
+                 (> (- (float-time) (etaf-telega-session-last-typing-at session)) 4.0))
+        (setf (etaf-telega-session-last-typing-at session) (float-time))
+        (etaf-telega-backend-chat-action (etaf-telega-session-backend session)
                                          (plist-get chat :id) 'typing))
       (cond
        ((and chat (string-match "\\`/\\([[:alnum:]_]*\\)\\'" text)
@@ -431,14 +443,16 @@ KIND is `photo', `video', `voice', `document', `clipboard' or `poll'."
 (defun etaf-telega-compose ()
   "Start typing in the composer."
   (interactive)
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (buffer (etaf-telega-session-buffer session))
          (chat (etaf-telega-model-chat model)))
     (unless chat (user-error "先选择一个对话"))
     (unless (etaf-telega--can-post-p chat)
       (user-error "%s" (etaf-telega--no-post-text chat)))
-    (etaf-telega--reset-input-history)
-    (let ((runtime (etaf-telega--runtime etaf-telega--buffer)))
-      (etaf-telega--goto-ref etaf-telega--buffer 'telega-composer)
+    (etaf-telega--reset-input-history session)
+    (let ((runtime (etaf-telega--runtime buffer)))
+      (etaf-telega--goto-ref buffer 'telega-composer)
       (etaf-text-input-begin runtime 'telega-composer))))
 
 (defun etaf-telega-open-emoji ()
@@ -455,35 +469,38 @@ KIND is `photo', `video', `voice', `document', `clipboard' or `poll'."
 QUERY is an emoji or keyword; an empty one asks for trending stickers."
   (interactive (list (read-string "贴纸（表情或关键词，可留空）：")))
   (etaf-telega-compose)
-  (let ((model (etaf-telega--model)))
+  (let ((session (etaf-telega--require-session)))
     (etaf-telega-backend-search-stickers
-     etaf-telega--backend query
+     (etaf-telega-session-backend session) query
      (lambda (stickers)
-       (when (eq model etaf-telega--model)
-         (etaf-telega--popover-open
-          'sticker "贴纸"
-          (mapcar (lambda (sticker)
-                    (list :label (or (plist-get sticker :emoji) "贴纸")
-                          :sticker sticker))
-                  stickers)))))))
+       (when (etaf-telega--session-live-p session)
+         (etaf-telega--with-session session
+           (etaf-telega--popover-open
+            'sticker "贴纸"
+            (mapcar (lambda (sticker)
+                      (list :label (or (plist-get sticker :emoji) "贴纸")
+                            :sticker sticker))
+                    stickers))))))))
 
 (defun etaf-telega-open-animations ()
   "Show the saved animations/GIFs picker over the composer (C-c C-f)."
   (interactive)
   (etaf-telega-compose)
-  (let ((model (etaf-telega--model)))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session)))
     (etaf-telega-backend-saved-animations
-     etaf-telega--backend
+     (etaf-telega-session-backend session)
      (lambda (anims)
-       (when (eq model etaf-telega--model)
-         (if anims
-             (etaf-telega--popover-open
-              'animation "动图 (GIF)"
-              (mapcar (lambda (a)
-                        (list :label (or (plist-get a :label) "GIF")
-                              :animation a))
-                      anims))
-           (etaf-telega-model-set-status model "没有已保存的动图")))))))
+       (when (etaf-telega--session-live-p session)
+         (etaf-telega--with-session session
+           (if anims
+               (etaf-telega--popover-open
+                'animation "动图 (GIF)"
+                (mapcar (lambda (a)
+                          (list :label (or (plist-get a :label) "GIF")
+                                :animation a))
+                        anims))
+             (etaf-telega-model-set-status model "没有已保存的动图"))))))))
 
 (defun etaf-telega--popover-step (delta)
   "Move the popover selection DELTA items, wrapping at the ends."
@@ -520,14 +537,14 @@ QUERY is an emoji or keyword; an empty one asks for trending stickers."
            (etaf-telega--popover-close)
            (etaf-telega--end-editing)
            (etaf-telega-backend-send-sticker
-            etaf-telega--backend
+            (etaf-telega--backend)
             (plist-get (etaf-telega-model-chat model) :id)
             (plist-get item :sticker)))
           ('animation
            (etaf-telega--popover-close)
            (etaf-telega--end-editing)
            (etaf-telega-backend-send-animation
-            etaf-telega--backend
+            (etaf-telega--backend)
             (plist-get (etaf-telega-model-chat model) :id)
             (plist-get item :animation)))
           (_
@@ -563,8 +580,9 @@ QUERY is an emoji or keyword; an empty one asks for trending stickers."
 (defun etaf-telega-reply ()
   "Compose a reply to the message under point."
   (interactive)
-  (let ((message (etaf-telega--message-at-point)))
-    (etaf-telega-model-set-compose etaf-telega--model
+  (let ((message (etaf-telega--message-at-point))
+        (model (etaf-telega--model)))
+    (etaf-telega-model-set-compose model
                                    (list :kind 'reply :target message))
     (etaf-telega-compose)))
 
@@ -572,7 +590,7 @@ QUERY is an emoji or keyword; an empty one asks for trending stickers."
   "Edit the outgoing message under point in the composer."
   (interactive)
   (let ((message (etaf-telega--message-at-point))
-        (model etaf-telega--model))
+        (model (etaf-telega--model)))
     (unless (plist-get message :outgoing)
       (user-error "只能编辑自己发送的消息"))
     (etaf-batch
@@ -585,21 +603,25 @@ QUERY is an emoji or keyword; an empty one asks for trending stickers."
   "Cancel the active reply or edit.
 An edit restores the draft that was present before editing began."
   (interactive)
-  (when (etaf-text-input-active-p (etaf-telega--runtime etaf-telega--buffer))
-    (etaf-text-input-end t))
-  (let* ((model (etaf-telega--model))
-         (compose (etaf-telega-model-compose model)))
-    (etaf-telega--popover-close)
-    (when compose
-      (etaf-batch
-        (when (eq (plist-get compose :kind) 'edit)
-          (etaf-telega-model-set-draft model (or (plist-get compose :draft) "")))
-        (etaf-telega-model-set-compose model nil))
-      (etaf-telega--save-current-draft))))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session)))
+    (when (etaf-text-input-active-p
+           (etaf-telega--runtime (etaf-telega-session-buffer session)))
+      (etaf-text-input-end t))
+    (let ((compose (etaf-telega-model-compose model)))
+      (etaf-telega--popover-close)
+      (when compose
+        (etaf-batch
+          (when (eq (plist-get compose :kind) 'edit)
+            (etaf-telega-model-set-draft model (or (plist-get compose :draft) "")))
+          (etaf-telega-model-set-compose model nil))
+        (etaf-telega--save-current-draft)))))
 
 (defun etaf-telega-send (text)
   "Send TEXT to the open chat, honouring the compose state."
-  (let* ((model (etaf-telega--model))
+  (let* ((session (etaf-telega--require-session))
+         (model (etaf-telega-session-model session))
+         (backend (etaf-telega-session-backend session))
          (chat (etaf-telega-model-chat model))
          (compose (etaf-telega-model-compose model)))
     (unless chat (user-error "先选择一个对话"))
@@ -607,8 +629,8 @@ An edit restores the draft that was present before editing began."
       (user-error "%s" (etaf-telega--no-post-text chat)))
     (etaf-telega--popover-close)
     (unless (string-empty-p (string-trim text))
-      (etaf-telega--reset-input-history)
-      (setq etaf-telega--submitted-text text)
+      (etaf-telega--reset-input-history session)
+      (setf (etaf-telega-session-submitted-text session) text)
       (let* ((base-options (etaf-telega-model-send-options model))
              (topic (etaf-telega-model-topic model))
              (thread (etaf-telega-model-thread model))
@@ -617,26 +639,27 @@ An edit restores the draft that was present before editing began."
                               (when thread
                                 (list :thread-id (plist-get (plist-get thread :root) :id))))))
         (pcase (plist-get compose :kind)
-          ('reply (etaf-telega-backend-send etaf-telega--backend text
+          ('reply (etaf-telega-backend-send backend text
                                             (plist-get compose :target) options))
-          ('edit (etaf-telega-backend-edit etaf-telega--backend
+          ('edit (etaf-telega-backend-edit backend
                                            (plist-get compose :target) text))
-          (_ (etaf-telega-backend-send etaf-telega--backend text nil options)))
+          (_ (etaf-telega-backend-send backend text nil options)))
         (etaf-telega--reset-send-options model)))))
 
 (defun etaf-telega--keep-draft (text)
   "Keep TEXT as the draft after leaving the composer."
-  (when etaf-telega--model
+  (when-let* ((session (etaf-telega--find-session))
+              (model (etaf-telega-session-model session)))
     (etaf-telega--popover-close)
-    (etaf-telega--reset-input-history)
-    (let ((compose (etaf-telega-model-compose etaf-telega--model)))
+    (etaf-telega--reset-input-history session)
+    (let ((compose (etaf-telega-model-compose model)))
       (etaf-batch
         (etaf-telega-model-set-draft
-         etaf-telega--model
+         model
          (if (eq (plist-get compose :kind) 'edit)
              (or (plist-get compose :draft) "")
            text))
-        (etaf-telega-model-set-compose etaf-telega--model nil))
+        (etaf-telega-model-set-compose model nil))
       (etaf-telega--save-current-draft))))
 
 (defconst etaf-telega--composer-keys

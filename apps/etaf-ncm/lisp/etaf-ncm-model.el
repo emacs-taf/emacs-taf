@@ -23,12 +23,28 @@
 (require 'etaf-ncm-library)
 
 (declare-function etaf-ncm-open "etaf-ncm" (&optional model))
-(declare-function etaf-ncm-meter-live-p "etaf-ncm-meter" ())
-(declare-function etaf-ncm-meter-levels "etaf-ncm-meter" (columns))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Construction and reactive access
 ;;; ---------------------------------------------------------------------------
+
+(defun etaf-ncm--attach-activity (app)
+  "Install per-session Live Activity action and open callbacks on APP."
+  (plist-put app :activity-actions
+             (lambda (playing-p liked)
+               (list (list :id 'prev :label "⏮"
+                           :fn (lambda () (etaf-ncm-previous-track app)))
+                     (list :id 'toggle :label (if playing-p "⏸" "▶")
+                           :fn (lambda () (etaf-ncm-toggle-playback app)))
+                     (list :id 'next :label "⏭"
+                           :fn (lambda () (etaf-ncm-next-track app)))
+                     (list :id 'like :label (if liked "♥" "♡")
+                           :fn (lambda () (etaf-ncm-like app liked))))))
+  (plist-put app :activity-open
+             (lambda ()
+               (when (fboundp 'etaf-ncm-open)
+                 (etaf-ncm-open app))))
+  app)
 
 (cl-defun etaf-ncm-create (&key client cache-file)
   "Create a player session that talks to CLIENT.
@@ -177,67 +193,8 @@ client persists in its state directory; function clients default to memory."
           :loading (etaf-ref nil :name 'etaf-ncm-loading)
           :error (etaf-ref nil :name 'etaf-ncm-error)
           :message (etaf-ref nil :name 'etaf-ncm-message))))
-      (etaf-ncm--restore-cache app)
+      (etaf-ncm--restore-cache (etaf-ncm--attach-activity app))
       app)))
-
-
-(defun etaf-ncm--sync-activity (app)
-  "Publish APP's current playback state to the ETAF Live Activity protocol."
-  (let* ((status (etaf-ncm--read app :status))
-         (state (etaf-ncm--flag-value app :state))
-         (title (string-trim (or (plist-get status :title) "")))
-         (artist (string-trim (or (plist-get status :artist) "")))
-         (elapsed (max 0 (floor (or (etaf-ncm--clock app) 0))))
-         (duration (max 0 (floor (or (plist-get status :duration) 0))))
-         (liked (and (etaf-ncm--flag-value app :liked) t)))
-    (if (or (null status)
-            (string-empty-p title)
-            (memq state '(nil idle stopped)))
-        (when (etaf-activity-get 'etaf-ncm)
-          (etaf-activity-remove 'etaf-ncm))
-      (let* ((playing-p (eq state 'playing))
-             (lyric-lines (plist-get (etaf-ncm--read app :lyric) :lines))
-             (lyric-line (when lyric-lines
-                           (let ((raw (cdr (nth (etaf-ncm--lyric-index lyric-lines elapsed)
-                                                lyric-lines))))
-                             (and (stringp raw) (string-trim raw)))))
-             (sub-parts (delq nil
-                              (list (unless (string-empty-p artist) artist)
-                                    (unless (or (null lyric-line) (string-empty-p lyric-line))
-                                      lyric-line))))
-             (subtitle (mapconcat #'identity sub-parts " · "))
-             (meter-fn (when (and playing-p (fboundp 'etaf-ncm-meter-levels))
-                         (lambda (bars)
-                           (when (and (fboundp 'etaf-ncm-meter-live-p)
-                                      (etaf-ncm-meter-live-p))
-                             (append (etaf-ncm-meter-levels bars) nil))))))
-        (etaf-activity-publish
-         'etaf-ncm
-         (list
-          :app 'etaf-ncm
-          :kind 'media
-          :priority 85
-          :state (if playing-p 'active 'paused)
-          :icon (if playing-p "♪" "⏸")
-          :title title
-          :subtitle (unless (string-empty-p subtitle) subtitle)
-          :compact title
-          :progress (when (> duration 0)
-                      (list :value elapsed :max duration :unit 'seconds))
-          :meter meter-fn
-          :open (lambda ()
-                  (when (fboundp 'etaf-ncm-open)
-                    (etaf-ncm-open app)))
-          :actions
-          (list (list :id 'prev :label "⏮"
-                      :fn (lambda () (etaf-ncm-previous-track app)))
-                (list :id 'toggle :label (if playing-p "⏸" "▶")
-                      :fn (lambda () (etaf-ncm-toggle-playback app)))
-                (list :id 'next :label "⏭"
-                      :fn (lambda () (etaf-ncm-next-track app)))
-                (list :id 'like :label (if liked "♥" "♡")
-                      :fn (lambda () (etaf-ncm-like app liked))))))))))
-
 
 ;;; ---------------------------------------------------------------------------
 ;;; Playback
@@ -874,9 +831,6 @@ present), `:loading', `:error' and `:message'."
           :loading (etaf-ncm--read app :loading)
           :error (etaf-ncm--read app :error)
           :message (etaf-ncm--read app :message))))
-
-
-(setq etaf-ncm--sync-activity-fn 'etaf-ncm--sync-activity)
 
 (provide 'etaf-ncm-model)
 ;;; etaf-ncm-model.el ends here

@@ -19,6 +19,7 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'etaf-manual-reader-model)
+(require 'etaf-manual-reader-nav)
 (require 'etaf-manual-reader-style)
 (require 'etaf-manual-reader-views)
 

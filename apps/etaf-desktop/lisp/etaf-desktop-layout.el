@@ -6,7 +6,7 @@
 ;; Public layout policy operations (`floating', `tiling', `master-stack',
 ;; `monocle') for `etaf-desktop'.  Synchronizes membership with open windows,
 ;; applies tree allocations through retained window and divider cells, and
-;; registers layout hooks with `etaf-desktop-state'.
+;; coordinates settings and publication with layout refresh.
 
 ;;; Code:
 (require 'cl-lib)
@@ -121,6 +121,44 @@
     (etaf-desktop--assert-workspace state workspace)
     (etaf-desktop--layout-workspace-mode
      (etaf-desktop--layout-ensure-workspace desktop workspace))))
+
+(defun etaf-desktop--layout-label (desktop workspace)
+  "Return the workspace bar label for DESKTOP's WORKSPACE layout mode."
+  (pcase (etaf-desktop-layout-mode desktop workspace)
+    ('tiling "Tiled")
+    ('master-stack "Master")
+    ('monocle "Monocle")
+    (_ "Floating")))
+
+(defun etaf-desktop--sync-layout-label (desktop &optional workspace)
+  "Write the active workspace's layout label into DESKTOP's retained cell."
+  (let* ((desktop (etaf-desktop--controller desktop))
+         (active (etaf-desktop--state-active-workspace
+                  (etaf-desktop--state desktop))))
+    (when (or (null workspace) (equal workspace active))
+      (etaf-set-value (etaf-desktop--controller-layout-label-ref desktop)
+                      (etaf-desktop--layout-label desktop active)))))
+
+(defun etaf-desktop--publish (desktop state)
+  "Publish a detached structural STATE and refresh DESKTOP's layout policy."
+  (etaf-call-with-batch
+   (lambda ()
+     (etaf-desktop--publish-core desktop state)
+     (etaf-desktop-layout-refresh desktop)))
+  state)
+
+(defun etaf-desktop--update (desktop function &optional force-publication)
+  "Copy DESKTOP state, call FUNCTION with it, and publish the copy.
+FORCE-PUBLICATION also commits a layout policy change when geometry is equal."
+  (let* ((desktop (etaf-desktop--controller desktop))
+         (current (etaf-desktop--state desktop))
+         (state (etaf-desktop--copy-state current))
+         (result (funcall function state)))
+    (when (or force-publication
+              (not (equal (etaf-desktop--state-signature current)
+                          (etaf-desktop--state-signature state))))
+      (etaf-desktop--publish desktop state))
+    result))
 
 (defun etaf-desktop-layout-tree (desktop &optional workspace)
   "Return a detached layout tree for DESKTOP's WORKSPACE."
@@ -484,11 +522,45 @@
                   (etaf-desktop--layout-workspace-tree policy)))
          t)))
 
-;; Register layout policy hooks on `etaf-desktop-state'.
-(setq etaf-desktop--layout-refresh-fn #'etaf-desktop-layout-refresh
-      etaf-desktop--layout-tiled-p-fn #'etaf-desktop--layout-window-tiled-p
-      etaf-desktop--layout-mode-fn #'etaf-desktop-layout-mode
-      etaf-desktop--layout-set-mode-fn #'etaf-desktop-set-layout-mode)
+(defun etaf-desktop-set-setting (desktop key value)
+  "Set DESKTOP setting KEY to VALUE and return its detached settings.
+
+Layout mode and tile spacing changes apply to the active workspace
+immediately; other settings project through the next retained shell
+publication.  Title and content font sizes are nil to inherit the Emacs font,
+or numbers from 8 through 32 in CSS reference pixels (not points)."
+  (let ((desktop (etaf-desktop--controller desktop)))
+    (unless (and (keywordp key) (etaf-desktop--valid-setting-p key value))
+      (etaf-desktop--fail "Invalid Desktop setting %S=%S" key value))
+    (let ((settings (etaf-desktop--settings desktop)))
+      (setq settings (plist-put settings key (copy-tree value)))
+      (etaf-set-value (etaf-desktop--controller-settings-ref desktop) settings)
+      (when (eq key :theme)
+        (etaf-set-value (etaf-desktop--controller-theme-mode-ref desktop) value))
+      (when (eq key :layout-mode)
+        (etaf-desktop-set-layout-mode
+         desktop value (etaf-desktop-active-workspace desktop)))
+      (when (memq key '(:tile-outer-gap :tile-inner-gap))
+        (etaf-desktop-layout-refresh desktop))
+      (etaf-desktop-settings desktop))))
+
+(defun etaf-desktop-reset-settings (desktop)
+  "Restore DESKTOP's default settings and return them."
+  (let ((desktop (etaf-desktop--controller desktop)))
+    (etaf-set-value (etaf-desktop--controller-settings-ref desktop)
+                    (etaf-desktop--default-settings))
+    (etaf-desktop-set-layout-mode
+     desktop 'floating (etaf-desktop-active-workspace desktop))
+    (etaf-desktop-settings desktop)))
+
+(defun etaf-desktop--set-keybinding (desktop key value)
+  "Set one keybinding KEY in DESKTOP settings to VALUE."
+  (unless (and (keywordp key) (stringp value) (not (string-empty-p value)))
+    (etaf-desktop--fail "Invalid Desktop keybinding %S=%S" key value))
+  (let ((bindings (copy-tree
+                   (plist-get (etaf-desktop--settings desktop) :keybindings))))
+    (setq bindings (plist-put bindings key value))
+    (etaf-desktop-set-setting desktop :keybindings bindings)))
 
 (provide 'etaf-desktop-layout)
 ;;; etaf-desktop-layout.el ends here

@@ -103,7 +103,7 @@ Return the buffer of the open application NAME, or nil.
 
 Return the application ID symbol of the open application in BUFFER-OR-NAME (default the current buffer), or nil when unbound.
 
-**Semantics.** Returns the `:app` symbol passed to `etaf-app-open` (or stored in Runtime `:meta`) so shared commands such as `etaf-ui-select-theme` can identify the active application without buffer-local conventions.
+**Semantics.** Returns the `:app` symbol passed to `etaf-app-open` (or stored in Runtime `:meta`) so shared commands such as `etaf-select-theme` can identify the active application without buffer-local conventions.
 
 **Returns.** Application ID symbol or nil.
 
@@ -307,7 +307,7 @@ Hook run with `(ENTRY)` when `etaf-notify` records a notification.
 
 <!-- index: etaf-pip-open; etaf-pip-close; etaf-pip-bounds; picture-in-picture; child frame -->
 
-Video and monitoring applications often detach a compact always-on-top player while the user returns to another buffer. The `etaf-pip-*` interface in `etaf-media` hosts any View inside a floating child frame with a native-draggable adaptive header bar, a 4-pixel drag-resize border, focus-reactive border color, four-corner docking, S/M/L presets, and unpinned viewport synchronization so manual dragging adapts both layout and embedded GPU video layers smoothly. On graphical displays it delegates child-frame pooling, hairline borders and macOS-safe focus restoration to the `pip-frame` Portal host registered via `etaf-portal-register-host` (installed automatically when `etaf-posframe` loads), falling back to standalone child frames when no host is registered.
+Video and monitoring applications often detach a compact always-on-top player while the user returns to another buffer. The `etaf-pip-*` interface in `etaf-media` hosts any View inside a floating child frame with a native-draggable adaptive header bar, a 4-pixel drag-resize border, focus-reactive border color, four-corner docking, S/M/L presets, and unpinned viewport synchronization so manual dragging adapts both layout and embedded GPU video layers smoothly. On graphical displays it delegates child-frame pooling, hairline borders and macOS-safe focus restoration to the `pip-frame` Portal host registered via `etaf-portal-register-host` (installed by `etaf`'s floating-panel subsystem when Posframe is available), falling back to standalone child frames when no host is registered.
 
 #### Function: etaf-pip-open (id view &key title parent (size 'medium) (corner 'bottom-right) theme on-return on-close on-resize on-size-change on-corner-change)
 
@@ -315,7 +315,7 @@ Open a floating adaptive Picture-in-Picture window for symbol ID showing VIEW.
 
 **Arguments.** ID is a non-nil symbol identifying the PiP host; VIEW is the mounted View. TITLE is a string, ref, computed or zero-argument function for the header bar. PARENT names the enclosing top-level frame (default selected frame). SIZE is `small`, `medium` (default) or `large`; CORNER is `bottom-right` (default), `bottom-left`, `top-left` or `top-right`. THEME is a color plist or zero-argument function supplying `:bg`, `:panel`, `:chip`, `:hover`, `:ink`, `:muted`, `:accent`, `:accent-soft` and `:border-inactive`. ON-RETURN, ON-CLOSE, ON-RESIZE, ON-SIZE-CHANGE and ON-CORNER-CHANGE are optional callbacks.
 
-**Semantics.** Opening an ID that is already active closes the previous host first. On graphical frames `etaf-pip-open` queries `(etaf-portal-host 'pip-frame)` (registered via `etaf-portal-register-host`, such as by `etaf-posframe`'s shared child-frame pool) to acquire a recycled undecorated child frame, falling back to a standalone child frame when no `pip-frame` host is registered. The View mounts without pinning viewport dimensions so Ebox and `etaf-pip-bounds` follow every edge/corner drag and synchronize native GPU video surfaces. In non-graphical sessions the View still mounts into its buffer with live bounds so tests exercise the full lifecycle.
+**Semantics.** Opening an ID that is already active closes the previous host first. On graphical frames `etaf-pip-open` queries `(etaf-portal-host 'pip-frame)` (registered via `etaf-portal-register-host`, such as by `etaf`'s shared child-frame pool) to acquire a recycled undecorated child frame, falling back to a standalone child frame when no `pip-frame` host is registered. The View mounts without pinning viewport dimensions so Ebox and `etaf-pip-bounds` follow every edge/corner drag and synchronize native GPU video surfaces. In non-graphical sessions the View still mounts into its buffer with live bounds so tests exercise the full lifecycle.
 
 **Returns.** The mounted PiP buffer.
 

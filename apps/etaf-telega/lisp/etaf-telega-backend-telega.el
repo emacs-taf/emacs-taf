@@ -29,12 +29,6 @@
 (declare-function telega-file--can-download-p "telega-core" (file))
 (declare-function telega-file--uploading-progress "telega-core" (file))
 
-(defvar telega--chats)
-(defvar telega--cached-messages)
-(defvar telega-ready-hook)
-(defvar telega-chat-update-hook)
-(defvar telega-chat-post-message-hook)
-
 (cl-defstruct (etaf-telega-backend-telega
                (:constructor etaf-telega-backend-telega-create))
   callbacks chat-id pending
@@ -139,10 +133,10 @@ A missing file starts downloading once; ON-READY runs when it is local."
 
 (defun etaf-telega-backend-telega--raw (backend chat-id id)
   "Return the raw TDLib message ID of CHAT-ID known to BACKEND or Telega."
-  (let ((key (cons chat-id id)))
-    (or (and (boundp 'telega--cached-messages)
-             (hash-table-p telega--cached-messages)
-             (gethash key telega--cached-messages))
+  (let ((key (cons chat-id id))
+        (cached (etaf-telega-backend--telega-var 'telega--cached-messages)))
+    (or (and (hash-table-p cached)
+             (gethash key cached))
         (gethash key (etaf-telega-backend-telega-raws backend)))))
 
 (defun etaf-telega-backend-telega--quoted (backend message)
@@ -341,12 +335,14 @@ READY runs once a missing thumbnail file becomes local."
 
 (defun etaf-telega-backend-telega--chats ()
   "Return the main list then the archive as projections, in server order."
-  (let (result)
-    (maphash (lambda (_id chat)
-               (when-let* ((position (etaf-telega-backend-telega--position chat)))
-                 (push (etaf-telega-backend-telega--project-chat chat position)
-                       result)))
-             telega--chats)
+  (let ((chats-tbl (etaf-telega-backend--telega-var 'telega--chats))
+        result)
+    (when (hash-table-p chats-tbl)
+      (maphash (lambda (_id chat)
+                 (when-let* ((position (etaf-telega-backend-telega--position chat)))
+                   (push (etaf-telega-backend-telega--project-chat chat position)
+                         result)))
+               chats-tbl))
     (sort result (lambda (a b)
                    (if (eq (plist-get a :archived) (plist-get b :archived))
                        (> (plist-get a :order) (plist-get b :order))

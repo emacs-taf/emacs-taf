@@ -24,7 +24,6 @@
 ;; Opaque tokens let Data reconcile a committed external mutation without
 ;; coupling itself to SQLite connection or transaction objects.
 (defvar etaf-db--reconciliation-sequence 0)
-(defvar etaf-db--mutation-active nil)
 (defvar etaf-db--mutation-phase nil)
 
 (defun etaf-db--reconciliation-token ()
@@ -107,76 +106,53 @@ rejected."
   (etaf-db--database-create :file (expand-file-name file) :table table))
 
 (defun etaf-db--call (database function)
-  "Call FUNCTION with a short-lived connection for DATABASE.
+  "Call FUNCTION with DATABASE's pooled WAL connection from `etaf-db-conn'.
 
-Keep a cleanup failure after a successful mutation conservative: the write may
-already have committed even though closing the connection signalled.  When the
-body already failed, preserve that primary condition so transaction certainty
-is determined by the transaction phase rather than by cleanup noise."
-  (etaf-db--require-available)
-  (let* ((file (etaf-db--database-file database))
-         (directory (file-name-directory file))
-         connection)
-    (when directory
-      (make-directory directory t))
-    (setq connection (sqlite-open file))
-    (let (result body-condition close-condition)
-      (unwind-protect
-          (condition-case err
-              (setq result (funcall function connection))
-            ((error quit)
-             (setq body-condition err)))
-        (when (sqlitep connection)
-          (condition-case err
-              (sqlite-close connection)
-            ((error quit)
-             (setq close-condition err)))))
-      (when (and close-condition
-                 etaf-db--mutation-active
-                 (memq etaf-db--mutation-phase '(committed committing))
-                 (not (and body-condition
-                           (eq (car body-condition)
-                               'etaf-db-commit-unknown))))
-        (setq body-condition
-              (list 'etaf-db-commit-unknown
-                    (list :failure-phase 'close :error close-condition))))
-      (when (and close-condition (not body-condition))
-        (setq body-condition close-condition))
-      (if body-condition
-          (signal (car body-condition) (cdr body-condition))
-        result))))
+Connections are opened on demand with WAL and busy-timeout pragmas and stay
+pooled across queries and mutations until released via `etaf-db-close' or
+`etaf-db-close-all'."
+  (etaf-db--with-conn database function))
 
-(defun etaf-db--transaction (connection function)
-  "Run FUNCTION in a transaction on CONNECTION and return its value."
-  (sqlite-transaction connection)
-  (let ((value
-         (condition-case body-err
-             (funcall function connection)
-           ((error quit)
-            (setq etaf-db--mutation-phase 'rolling-back)
-            (let ((rollback-err
-                   (condition-case rollback-condition
-                       (progn (sqlite-rollback connection) nil)
-                     ((error quit) rollback-condition))))
-              (if rollback-err
-                  (progn
-                    (setq etaf-db--mutation-phase 'unknown)
-                    (signal 'etaf-db-commit-unknown
-                            (list :failure-phase 'rollback
-                                  :error body-err
-                                  :rollback-error rollback-err)))
-                (setq etaf-db--mutation-phase 'rolled-back)
-                (signal (car body-err) (cdr body-err))))))))
-    (condition-case commit-err
-        (progn
-          (setq etaf-db--mutation-phase 'committing)
-          (sqlite-commit connection)
-          (setq etaf-db--mutation-phase 'committed)
-          value)
-      ((error quit)
-       (setq etaf-db--mutation-phase 'unknown)
-       (signal 'etaf-db-commit-unknown
-               (list :failure-phase 'commit :error commit-err))))))
+(defun etaf-db--transaction (database connection function)
+  "Run FUNCTION in a transaction on pooled CONNECTION for DATABASE."
+  (let ((entry (gethash (etaf-db--resolve-key database) etaf-db--pool)))
+    (sqlite-transaction connection)
+    (when entry
+      (cl-incf (etaf-db--pool-entry-tx-depth entry)))
+    (unwind-protect
+        (let ((value
+               (condition-case body-err
+                   (funcall function connection)
+                 ((error quit)
+                  (setq etaf-db--mutation-phase 'rolling-back)
+                  (let ((rollback-err
+                         (condition-case rollback-condition
+                             (progn (sqlite-rollback connection) nil)
+                           ((error quit) rollback-condition))))
+                    (if rollback-err
+                        (progn
+                          (setq etaf-db--mutation-phase 'unknown)
+                          (etaf-db-close database)
+                          (signal 'etaf-db-commit-unknown
+                                  (list :failure-phase 'rollback
+                                        :error body-err
+                                        :rollback-error rollback-err)))
+                      (setq etaf-db--mutation-phase 'rolled-back)
+                      (signal (car body-err) (cdr body-err))))))))
+          (condition-case commit-err
+              (progn
+                (setq etaf-db--mutation-phase 'committing)
+                (sqlite-commit connection)
+                (setq etaf-db--mutation-phase 'committed)
+                value)
+            ((error quit)
+             (setq etaf-db--mutation-phase 'unknown)
+             (etaf-db-close database)
+             (signal 'etaf-db-commit-unknown
+                     (list :failure-phase 'commit :error commit-err)))))
+      (when entry
+        (setf (etaf-db--pool-entry-tx-depth entry)
+              (max 0 (1- (etaf-db--pool-entry-tx-depth entry))))))))
 
 (defun etaf-db--column-ddl (column)
   "Return DDL for v1 COLUMN."
@@ -488,13 +464,12 @@ table behind."
   "Apply one Data mutation OPERATION with PAYLOAD to DATABASE."
   (let ((table (etaf-db--database-table database)))
     (etaf-db--require-primary table)
-    (let ((etaf-db--mutation-active t)
-          (etaf-db--mutation-phase 'body))
+    (let ((etaf-db--mutation-phase 'body))
       (etaf-db--call
        database
        (lambda (connection)
          (etaf-db--transaction
-          connection
+          database connection
           (lambda (tx-conn)
             (etaf-db--apply-mutation tx-conn table operation payload))))))))
 
@@ -502,13 +477,12 @@ table behind."
   "Apply OPERATIONS to DATABASE in one transaction and return their results."
   (let ((table (etaf-db--database-table database)))
     (etaf-db--require-primary table)
-    (let ((etaf-db--mutation-active t)
-          (etaf-db--mutation-phase 'body))
+    (let ((etaf-db--mutation-phase 'body))
       (etaf-db--call
        database
        (lambda (connection)
          (etaf-db--transaction
-          connection
+          database connection
           (lambda (tx-conn)
             (mapcar (lambda (op)
                       (etaf-db--apply-mutation tx-conn table

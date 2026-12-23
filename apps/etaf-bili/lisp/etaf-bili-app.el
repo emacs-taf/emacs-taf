@@ -369,6 +369,8 @@
    (close-sign-in (lambda () (etaf-bili--login-cancel session))))
   :setup
   (progn
+    (etaf-bili--revive-watch session)
+    (etaf-bili--bind-watch session)
     (unless (eq (etaf-value etaf-bili--theme-mode-ref) etaf-bili-theme)
       (etaf-set-value etaf-bili--theme-mode-ref etaf-bili-theme))
     (etaf-theme-provide theme)
@@ -429,6 +431,7 @@
       (with-current-buffer buffer
         (setq-local etaf-bili--session session)
         (add-hook 'kill-buffer-hook (lambda () (etaf-bili--unmounted session)) nil t))
+      (etaf-bili--bind-watch session)
       (etaf-bili--sync-viewport session)
       (when (etaf-bili--session-loading session)
         (setf (etaf-bili--session-loading session) nil)
@@ -449,10 +452,10 @@
   (cl-incf (etaf-bili--session-play-request session))
   (cl-incf (etaf-bili--session-watch-aux-request session))
   (etaf-bili--login-stop session)
-  (etaf-bili--watch-stop-timer session)
   (etaf-bili--bg-audio-stop session)
-  (etaf-bili--watch-exit-fullscreen session)
-  (etaf-bili--pip-close session)
+  (when-let* ((watch (etaf-bili--session-watch session)))
+    (etaf-media-watch-configure watch :buffer (etaf-bili--session-buffer session))
+    (etaf-media-watch-dispose watch))
   (etaf-bili--watch-dm-cleanup session)
   (when-let* ((tm (etaf-bili--session-resize-timer session)))
     (cancel-timer tm)
@@ -508,8 +511,6 @@ already open, switch to it without interrupting playback unless FRESH."
                :on-fit (lambda (_win) (etaf-bili--sync-viewport session))
                :on-close (lambda () (etaf-bili--unmounted session)))))
         buffer))))
-
-(setq etaf-bili--focus-app-fn #'etaf-bili-open)
 
 ;;;###autoload
 (defun etaf-bili-login (&optional session)

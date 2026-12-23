@@ -11,19 +11,36 @@
 (require 'cl-lib)
 (require 'etaf)
 (require 'etaf-desktop-state)
+(require 'etaf-desktop-layout)
 
 ;; ---------------------------------------------------------------------------
 ;; Window Lifecycle & Geometry Mutations
 ;; ---------------------------------------------------------------------------
+
+(defun etaf-desktop--tiled-window-p (desktop window)
+  "Return whether DESKTOP's layout policy owns WINDOW's rectangle."
+  (etaf-desktop--layout-window-tiled-p desktop window))
+
+(defun etaf-desktop--floating-window-p (desktop state window)
+  "Return whether WINDOW permits direct scalar geometry writes in STATE."
+  (and (etaf-desktop--active-workspace-window-p state window)
+       (not (etaf-desktop--tiled-window-p desktop window))
+       (not (etaf-desktop--window-maximized window))))
+
+(defun etaf-desktop--write-mode (desktop state window function)
+  "Apply FUNCTION's mode and geometry writes to retained WINDOW in one batch."
+  (etaf-call-with-batch function)
+  (etaf-desktop-layout-refresh
+   desktop (etaf-desktop--state-active-workspace state))
+  (etaf-desktop--window-plist window))
 
 (defun etaf-desktop--focus-tiled-window (desktop state window)
   "Focus tiled WINDOW and let the layout policy reassert its rectangle."
   (if (etaf-desktop--retained-focus-p state window)
       (etaf-call-with-batch (etaf-desktop--window-focus-writer window))
     (etaf-desktop-focus-window desktop (etaf-desktop--window-id window)))
-  (when etaf-desktop--layout-refresh-fn
-    (funcall etaf-desktop--layout-refresh-fn
-             desktop (etaf-desktop--window-workspace window)))
+  (etaf-desktop-layout-refresh
+   desktop (etaf-desktop--window-workspace window))
   (etaf-desktop--window-plist window))
 
 (cl-defun etaf-desktop-open-window
@@ -125,8 +142,8 @@ WORKSPACE defaults to the active workspace."
                         (prog1 (funcall (etaf-desktop--window-focus-writer window))
                           (when switching
                             (etaf-desktop--sync-layout-label desktop)))))
-                (when (and switching etaf-desktop--layout-refresh-fn)
-                  (funcall etaf-desktop--layout-refresh-fn desktop)))
+                (when switching
+                  (etaf-desktop-layout-refresh desktop)))
             (etaf-desktop--update
              desktop
              (lambda (state)
@@ -398,8 +415,7 @@ X, Y, WIDTH and HEIGHT are logical desktop units."
                (and replacement (etaf-desktop--window-id replacement)))
          (etaf-set-value (etaf-desktop--controller-layout-label-ref desktop)
                          (etaf-desktop--layout-label desktop workspace)))))
-    (when etaf-desktop--layout-refresh-fn
-      (funcall etaf-desktop--layout-refresh-fn desktop workspace))
+    (etaf-desktop-layout-refresh desktop workspace)
     (if-let* ((active (etaf-desktop-active-window desktop)))
         (etaf-desktop--notify-window-event desktop active 'focused)
       (etaf-desktop--notify-window-event desktop nil 'focus-cleared))
@@ -526,9 +542,8 @@ Return the applied `(WIDTH . HEIGHT)', or nil when it already holds that size."
                 ((not (etaf-desktop--tiled-window-p desktop window))
                  (etaf-desktop--fit-floating-window
                   desktop window width height)))))
-           (when etaf-desktop--layout-refresh-fn
-             (dolist (workspace (etaf-desktop--state-workspaces state))
-               (funcall etaf-desktop--layout-refresh-fn desktop workspace))))))
+           (dolist (workspace (etaf-desktop--state-workspaces state))
+             (etaf-desktop-layout-refresh desktop workspace)))))
       size)))
 
 (defun etaf-desktop-fit-canvas (desktop &optional window)

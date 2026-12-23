@@ -271,5 +271,43 @@
       (should (plist-get facts :exists))
       (should (plist-get facts :sqlite)))))
 
+(ert-deftest tabella-test-indexed-base-records-and-fts5-palette-search ()
+  "Base projections hit `idx_records_base_sort' and `C-k' search hits FTS5 indexes."
+  (tabella-test--with-workspace dir t
+    (let ((scoped-rec-queries 0)
+          (fts-pages 0)
+          (fts-records 0)
+          (orig-select (symbol-function 'etaf-db-select))
+          (orig-fts (symbol-function 'etaf-db-fts-search)))
+      (cl-letf (((symbol-function 'etaf-db-select)
+                 (lambda (db table &rest args)
+                   (when (and (eq table 'records) (plist-get args :where))
+                     (cl-incf scoped-rec-queries))
+                   (apply orig-select db table args)))
+                ((symbol-function 'etaf-db-fts-search)
+                 (lambda (db table query &rest args)
+                   (when (eq table 'pages) (cl-incf fts-pages))
+                   (when (eq table 'records) (cl-incf fts-records))
+                   (apply orig-fts db table query args))))
+        (let ((sess (tabella-create :workspace dir :seed t)))
+          (unwind-protect
+              (progn
+                (let ((proj (tabella-query-base sess "base_projects" "view_table")))
+                  (should (>= scoped-rec-queries 1))
+                  (should (>= (length (plist-get proj :records)) 8))))
+            (tabella-destroy sess)))
+        (let ((buf (tabella-open dir '(:viewport-width 1120 :viewport-height 40))))
+          (unwind-protect
+              (with-current-buffer buf
+                (execute-kbd-macro (kbd "C-k"))
+                (execute-kbd-macro "Tabella")
+                (should (>= fts-pages 1))
+                (should (>= fts-records 1))
+                (should (string-match-p "Tabella MVP" (buffer-string)))
+                (execute-kbd-macro (kbd "<escape>"))
+                (execute-kbd-macro (kbd "<escape>")))
+            (when (buffer-live-p buf)
+              (tabella-close))))))))
+
 (provide 'tabella-tests)
 ;;; tabella-tests.el ends here

@@ -210,6 +210,10 @@ JOB 既未结算也未被取消时返回非 nil。
 
 **参见。** `etaf-cli-service-cancel`、`etaf-cli-service-call-sync`。
 
+#### Property: :on-success
+
+`etaf-cli-service-call` 的成功回调，在子进程以状态码 0 退出且请求未被覆写、取消或释放时以解码后的标准输出值调用一次。
+
 #### Function: etaf-cli-service-cancel (service &optional key)
 
 取消 SERVICE 上匹配 KEY（或整数调用标识符）的在途请求；KEY 为 nil 时取消全部在途请求。

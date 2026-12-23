@@ -1724,5 +1724,94 @@ its commands act on the mounted session, and unmounting stops the backend."
       (should-not (string-search "译文：" (etaf-telega-test--text)))
       (should (= 102 (etaf-telega-test--info :selected))))))
 
+(ert-deftest etaf-telega-tests-multi-host-sessions-coexist-and-isolate-close ()
+  "Opening and closing a second host leaves the first host's session intact."
+  (let* ((backend-1 (etaf-telega-test--backend))
+         (backend-2 (etaf-telega-backend-fake-create
+                     :chats (list (list :id 10 :title "PanelChat" :unread 1
+                                        :preview "面板消息" :kind 'private :time "11:00"))
+                     :histories (etaf-telega-test--histories
+                                 (list 10
+                                       (list :id 101 :sender "PanelUser"
+                                             :time "11:00" :text "来自面板")))))
+         (buf-1 nil)
+         (buf-2 (generate-new-buffer " *etaf-telega panel host*"))
+         (sess-2 nil))
+    (unwind-protect
+        (progn
+          ;; Open primary buffer host and navigate to chat 1.
+          (let ((etaf-telega-backend-create-function (lambda () backend-1)))
+            (setq buf-1 (etaf-telega-open)))
+          (with-current-buffer buf-1
+            (etaf-telega-open-chat 1)
+            (should (eq buf-1 (etaf-telega-test--info :buffer)))
+            (should (= 1 (etaf-telega-test--info :chat)))
+            (should (= 3 (etaf-telega-test--info :chats))))
+          ;; Mount an independent second host (panel/desktop) in buf-2.
+          (let ((etaf-telega-backend-create-function (lambda () backend-2)))
+            (setq sess-2 (etaf-telega-create)))
+          (save-window-excursion
+            (switch-to-buffer buf-2)
+            (etaf-mount buf-2 (etaf-telega-view sess-2))
+            (should (eq buf-2 (etaf-telega-test--info :buffer)))
+            (should (= 1 (etaf-telega-test--info :chats)))
+            (etaf-telega-open-chat 10)
+            (should (= 10 (etaf-telega-test--info :chat)))
+            (should (string-search "来自面板" (etaf-telega-test--text))))
+          ;; First host must be completely unaffected while second host is live.
+          (let ((s1 (etaf-telega-session buf-1))
+                (s2 (etaf-telega-session buf-2)))
+            (should s1)
+            (should s2)
+            (should-not (eq (plist-get s1 :model) (plist-get s2 :model)))
+            (should (eq (plist-get s1 :buffer) buf-1))
+            (should (eq (plist-get s2 :buffer) buf-2)))
+          (with-current-buffer buf-1
+            (should (eq buf-1 (etaf-telega-test--info :buffer)))
+            (should (= 1 (etaf-telega-test--info :chat)))
+            (should (= 3 (etaf-telega-test--info :chats)))
+            (should (string-search "你好" (etaf-telega-test--text))))
+          ;; Unmount and close second host; first host stays live and responsive.
+          (when-let* ((rt-2 (etaf-runtime-for-buffer buf-2)))
+            (etaf-unmount rt-2))
+          (etaf-telega-close-session sess-2)
+          (should-not (etaf-telega-session buf-2))
+          (with-current-buffer buf-2
+            (should-not (etaf-telega-test--info :buffer)))
+          ;; First host's buffer, model and live backend delivery remain intact.
+          (should (etaf-telega-session buf-1))
+          (with-current-buffer buf-1
+            (should (eq buf-1 (etaf-telega-test--info :buffer)))
+            (should (= 1 (etaf-telega-test--info :chat)))
+            (etaf-telega-backend-fake-deliver
+             backend-1 (list :id 999 :sender "Alice" :time "10:15" :text "主窗口仍在线"))
+            (should (string-search "主窗口仍在线" (etaf-telega-test--text)))))
+      (when-let* ((rt-2 (and (buffer-live-p buf-2) (etaf-runtime-for-buffer buf-2))))
+        (etaf-unmount rt-2))
+      (when (buffer-live-p buf-2) (kill-buffer buf-2))
+      (when (buffer-live-p buf-1)
+        (with-current-buffer buf-1 (etaf-telega-close))))))
+
+(ert-deftest etaf-telega-tests-chat-with-awaits-chat-asynchronously ()
+  "Requesting an unlisted chat via `etaf-telega-chat-with' does not block and opens on arrival."
+  (let* ((backend (etaf-telega-test--backend))
+         (start (float-time)))
+    (etaf-telega-test--with-client buffer backend
+      ;; Request a chat id not yet present in the model's chat list.
+      (etaf-telega-chat-with 42)
+      ;; Must return immediately (well under the old 2s sit-for busy loop).
+      (should (< (- (float-time) start) 0.5))
+      (should (equal (etaf-telega-test--info :status) "正在打开会话…"))
+      (should (eq (etaf-telega-test--info :screen) 'root))
+      ;; Once the backend publishes a chat list containing chat 42, it opens automatically.
+      (setf (etaf-telega-backend-fake-chats backend)
+            (list (list :id 1 :title "Alice" :unread 0 :preview "在的"
+                        :kind 'private :time "10:01")
+                  (list :id 42 :title "新联系人" :unread 0 :preview "嗨"
+                        :kind 'private :time "10:05")))
+      (etaf-telega-refresh)
+      (should (eq (etaf-telega-test--info :screen) 'chat))
+      (should (= 42 (etaf-telega-test--info :chat))))))
+
 (provide 'etaf-telega-tests)
 ;;; etaf-telega-tests.el ends here

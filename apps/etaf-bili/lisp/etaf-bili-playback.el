@@ -30,16 +30,7 @@
   :type 'string
   :group 'etaf-bili)
 
-(defvar etaf-bili--focus-app-fn nil
-  "Zero-argument callback focusing the `*Bili*' buffer from Live Activity.")
-
-;;; Retained Host HUD Polling & Live Activity
-
-(defun etaf-bili--watch-start-timer (session)
-  "Start SESSION's 200ms Retained Host HUD timer."
-  (etaf-bili--watch-stop-timer session)
-  (setf (etaf-bili--session-watch-timer session)
-        (run-at-time 0.2 0.2 #'etaf-bili--watch-tick session)))
+;;; Watch Workbench Bridge & Live Activity
 
 (defun etaf-bili--sync-activity (session pos dur)
   "Publish SESSION's active video or audio playback to ETAF Live Activity."
@@ -66,6 +57,7 @@
                      (equal (plist-get existing-prog :value) sec)
                      (equal (plist-get existing-prog :max) max-sec))
           (let* ((author (string-trim (or (plist-get src :author) "")))
+                 (buf (etaf-bili--session-buffer session))
                  (sub-parts (delq nil
                                   (list (unless (string-empty-p author) author)
                                         (cond (audio-only "后台音频")
@@ -83,102 +75,20 @@
               :compact title
               :progress (list :value sec :max max-sec :unit 'seconds)
               :open (lambda ()
-                      (when (functionp etaf-bili--focus-app-fn)
-                        (funcall etaf-bili--focus-app-fn)))
+                      (when (and buf (buffer-live-p buf))
+                        (pop-to-buffer buf)))
               :actions
               (list (list :id 'toggle :label (if (eq state 'active) "⏸" "▶")
                           :fn (lambda () (etaf-bili--watch-toggle session)))
                     (list :id 'stop :label "停止"
                           :fn (lambda () (etaf-bili--stop-all-playback session))))))))))))
 
-(defun etaf-bili--watch-publish-hud (session runtime in-watch pos dur buffering _err)
-  "Push Retained Host leaf updates for clock, subtitle, status and progress."
-  (let* ((time-txt (etaf-bili--clock pos))
-         (dur-txt (etaf-bili--clock dur))
-         (cues (etaf-bili--session-watch-subtitle-cues session))
-         (sub-line (let ((cue (etaf-bili-subtitle-at cues pos)))
-                     (if cue (concat "CC  " cue) "")))
-         (status-txt (if buffering "··· 缓冲中" ""))
-         (pct (if (> dur 0) (max 0.0 (min 100.0 (* 100.0 (/ pos dur)))) 0.0))
-         (prev-time (etaf-bili--session-watch-time-text session))
-         (prev-dur (etaf-bili--session-watch-duration-text session))
-         (prev-sub (etaf-bili--session-watch-subtitle-text session))
-         (prev-status (etaf-bili--session-watch-status-text session)))
-    (setf (etaf-bili--session-watch-time-text session) time-txt
-          (etaf-bili--session-watch-duration-text session) dur-txt
-          (etaf-bili--session-watch-subtitle-text session) sub-line
-          (etaf-bili--session-watch-status-text session) status-txt)
-    (etaf-bili--sync-activity session pos dur)
-    (when (and in-watch runtime (etaf-runtime-mounted-p runtime))
-      (let* ((updates nil)
-             (layout (etaf-value (etaf-bili--session-layout-ref session)))
-             (cw (max 1 (or (plist-get layout :cell-width) 8)))
-             (cols (max 24 (floor (or (plist-get layout :width) 960) cw)))
-             (cinema-time (cond ((>= cols 52) (format "%s / %s" time-txt dur-txt))
-                                ((>= cols 30) time-txt) (t "")))
-             (prev-cinema (cond ((>= cols 52) (format "%s / %s" prev-time prev-dur))
-                                ((>= cols 30) prev-time) (t ""))))
-        (dolist (entry (list (list etaf-bili--watch-time-ref time-txt prev-time)
-                             (list etaf-bili--watch-duration-ref dur-txt prev-dur)
-                             (list etaf-bili--watch-subtitle-ref sub-line prev-sub)
-                             (list etaf-bili--watch-status-ref status-txt prev-status)))
-          (when (and (not (equal (nth 1 entry) (nth 2 entry)))
-                     (etaf-runtime-host-props-for runtime (car entry)))
-            (push (cons (car entry) (nth 1 entry)) updates)))
-        (when (and (not buffering)
-                   (not (equal cinema-time prev-cinema))
-                   (etaf-runtime-host-props-for runtime etaf-bili--watch-cinema-time-ref))
-          (push (cons etaf-bili--watch-cinema-time-ref cinema-time) updates))
-        (etaf-bili--runtime-update-hosts runtime updates))
-      (let ((cur-pct (etaf-value (etaf-bili--session-watch-progress-ref session))))
-        (when (or (not (numberp cur-pct))
-                  (>= (abs (- pct cur-pct)) 0.15)
-                  (and (= pct 0.0) (/= cur-pct 0.0))
-                  (and (= pct 100.0) (/= cur-pct 100.0)))
-          (etaf-set-value (etaf-bili--session-watch-progress-ref session) pct))))))
-
 (defun etaf-bili--watch-handle-ended (session)
   "Handle natural video completion by advancing to the next part or video."
   (when (etaf-value (etaf-bili--session-watch-auto-next-ref session))
     (etaf-bili--watch-step-episode session 1 t)))
 
-(defun etaf-bili--watch-tick-pip (session runtime in-watch src)
-  "Poll active PiP playback state and update HUD for SESSION."
-  (when-let* ((ph (etaf-bili--session-pip-handle session))
-              (state (etaf-bili--video-state ph)))
-    (let* ((pos (float (or (plist-get state :position) 0.0)))
-           (dur (float (or (plist-get state :duration)
-                           (and src (plist-get src :duration)) 0.0)))
-           (playing (and (plist-get state :playing) t))
-           (presented (or (plist-get state :presented) 0))
-           (buffering (or (and (plist-get state :buffering) t)
-                          (and playing (= presented 0))))
-           (err (plist-get state :error))
-           (ended (and (plist-get state :ended) t)))
-      (setf (etaf-bili--session-watch-position session) pos
-            (etaf-bili--session-watch-duration session) dur)
-      (unless (eq playing (etaf-value (etaf-bili--session-pip-playing-ref session)))
-        (etaf-set-value (etaf-bili--session-pip-playing-ref session) playing))
-      (unless (eq playing (etaf-value (etaf-bili--session-watch-playing-ref session)))
-        (etaf-set-value (etaf-bili--session-watch-playing-ref session) playing))
-      (unless (eq buffering (etaf-value (etaf-bili--session-pip-buffering-ref session)))
-        (etaf-set-value (etaf-bili--session-pip-buffering-ref session) buffering))
-      (when (and err (null (etaf-value (etaf-bili--session-pip-error-ref session))))
-        (etaf-bili--pip-failover-or-refresh session err))
-      (etaf-bili--watch-dm-sync-handle
-       session ph (etaf-value (etaf-bili--session-pip-dm-ref session)) nil t)
-      (etaf-bili--pip-publish-hud session pos dur)
-      (etaf-bili--watch-publish-hud session runtime in-watch pos dur buffering err)
-      (when (and playing (> pos 5.0) (zerop (mod (floor pos) 5)))
-        (etaf-bili--save-progress session t))
-      (if (and ended (not err))
-          (unless (etaf-bili--session-watch-ended-seen session)
-            (setf (etaf-bili--session-watch-ended-seen session) t)
-            (etaf-bili--save-progress session t)
-            (etaf-bili--watch-handle-ended session))
-        (setf (etaf-bili--session-watch-ended-seen session) nil)))))
-
-(defun etaf-bili--watch-tick-audio (session runtime in-watch)
+(defun etaf-bili--watch-tick-audio (session)
   "Advance estimated audio-only playback HUD for SESSION."
   (when-let* ((proc (etaf-bili--session-audio-bg-process session))
               ((process-live-p proc)))
@@ -186,144 +96,144 @@
            (dur (or (etaf-bili--session-watch-duration session) 0.0))
            (pos (+ (etaf-bili--session-audio-bg-base session)
                    (* (- (float-time) (etaf-bili--session-audio-bg-stamp session)) spd)))
-           (clamped (if (> dur 0) (min pos dur) pos)))
-      (setf (etaf-bili--session-watch-position session) clamped)
-      (etaf-bili--watch-publish-hud session runtime in-watch clamped dur nil nil))))
+           (clamped (if (> dur 0) (min pos dur) pos))
+           (t-str (etaf-bili--clock clamped))
+           (d-str (etaf-bili--clock dur))
+           (sub (or (etaf-bili-subtitle-at
+                     (etaf-bili--session-watch-subtitle-cues session) clamped)
+                    ""))
+           (buf (etaf-bili--session-buffer session))
+           (rt (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf)))
+           (in-watch (eq (etaf-value (etaf-bili--session-view-mode-ref session)) 'watch)))
+      (setf (etaf-bili--session-watch-position session) clamped
+            (etaf-bili--session-watch-time-text session) t-str
+            (etaf-bili--session-watch-duration-text session) d-str
+            (etaf-bili--session-watch-subtitle-text session) sub)
+      (etaf-bili--sync-activity session clamped dur)
+      (when (and in-watch rt (etaf-runtime-mounted-p rt))
+        (let ((updates nil))
+          (dolist (pair (list (cons etaf-bili--watch-time-ref t-str)
+                              (cons etaf-bili--watch-duration-ref d-str)
+                              (cons etaf-bili--watch-subtitle-ref sub)))
+            (when (etaf-runtime-host-props-for rt (car pair))
+              (push pair updates)))
+          (etaf-bili--runtime-update-hosts rt updates))
+        (when (> dur 0)
+          (etaf-set-value (etaf-bili--session-watch-progress-ref session)
+                          (max 0.0 (min 100.0 (* 100.0 (/ clamped dur))))))))))
 
-(defun etaf-bili--watch-tick-main (session runtime handle src)
-  "Poll Watch View video HANDLE and update HUD, danmaku, and auto-failover."
-  (when-let* ((state (etaf-bili--video-state handle)))
-    (let* ((pos (float (or (plist-get state :position) 0.0)))
-           (dur (float (or (plist-get state :duration)
-                           (plist-get src :duration) 0.0)))
-           (playing (and (plist-get state :playing) t))
-           (buffering (and (plist-get state :buffering) t))
-           (err (plist-get state :error))
-           (ended (and (plist-get state :ended) t)))
-      (setf (etaf-bili--session-watch-position session) pos
-            (etaf-bili--session-watch-duration session) dur)
-      (unless (eq playing (etaf-value (etaf-bili--session-watch-playing-ref session)))
-        (etaf-set-value (etaf-bili--session-watch-playing-ref session) playing))
-      (unless (eq buffering (etaf-value (etaf-bili--session-watch-buffering-ref session)))
-        (etaf-set-value (etaf-bili--session-watch-buffering-ref session) buffering))
-      (when (and (etaf-value (etaf-bili--session-watch-danmaku-list-ref session))
-                 (not (and (consp (etaf-bili--session-watch-dm-loaded-ass session))
-                           (eq (car (etaf-bili--session-watch-dm-loaded-ass session))
-                               handle))))
-        (etaf-bili--watch-dm-sync-handle
-         session handle
-         (etaf-value (etaf-bili--session-watch-danmaku-enabled-ref session))
-         nil nil))
-      (when (and err (null (etaf-bili--session-watch-play-error-ref session)))
-        (let ((backups (plist-get src :backup-urls))
-              (bidx (etaf-bili--session-watch-backup-index session)))
-          (if (< bidx (length backups))
-              (etaf-bili--watch-failover-cdn session t)
-            (etaf-set-value (etaf-bili--session-watch-play-error-ref session) err))))
-      (etaf-bili--watch-publish-hud session runtime t pos dur buffering err)
-      (when (and playing (> pos 5.0) (zerop (mod (floor pos) 5)))
-        (etaf-bili--save-progress session t))
-      (if (and ended (not err))
-          (unless (etaf-bili--session-watch-ended-seen session)
-            (setf (etaf-bili--session-watch-ended-seen session) t)
-            (etaf-bili--save-progress session t)
-            (etaf-bili--watch-handle-ended session))
-        (setf (etaf-bili--session-watch-ended-seen session) nil)))))
-
-(defun etaf-bili--watch-tick (session)
-  "Update Watch/PiP clock, progress, subtitle, and native libass danmaku."
-  (if (etaf-bili--session-disposed session)
-      (etaf-bili--watch-stop-timer session)
-    (let* ((buffer (etaf-bili--session-buffer session))
-           (runtime (and buffer (buffer-live-p buffer) (etaf-runtime-for-buffer buffer)))
-           (in-watch (eq (etaf-value (etaf-bili--session-view-mode-ref session)) 'watch))
-           (audio-only (etaf-value (etaf-bili--session-watch-audio-only-ref session)))
-           (pip-live (and (etaf-pip-active-p etaf-bili--pip-id)
-                          (etaf-bili--session-pip-handle session)))
-           (handle (etaf-bili--session-watch-handle session))
-           (src (etaf-value (etaf-bili--session-watch-source-ref session))))
+(defun etaf-bili--on-watch-tick (session state)
+  "Handle `etaf-media-watch' 4Hz `:on-tick' for SESSION with video STATE."
+  (unless (etaf-bili--session-disposed session)
+    (let* ((src (etaf-value (etaf-bili--session-watch-source-ref session)))
+           (pip-on (and (etaf-value (etaf-bili--session-pip-active-ref session)) t)))
       (cond
-       ((and (etaf-value (etaf-bili--session-pip-active-ref session)) (not pip-live))
+       ((and pip-on (not (etaf-pip-active-p etaf-bili--pip-id)))
         (etaf-bili--pip-close session))
-       (pip-live (etaf-bili--watch-tick-pip session runtime in-watch src))
-       (audio-only (etaf-bili--watch-tick-audio session runtime in-watch))
-       ((and in-watch src) (etaf-bili--watch-tick-main session runtime handle src))))))
+       ((etaf-value (etaf-bili--session-watch-audio-only-ref session))
+        (etaf-bili--watch-tick-audio session))
+       (state
+        (let* ((pos (float (or (plist-get state :position)
+                               (etaf-bili--session-watch-position session) 0.0)))
+               (sdur (plist-get state :duration))
+               (dur (float (if (and (numberp sdur) (> sdur 0))
+                               sdur
+                             (or (and src (plist-get src :duration))
+                                 (etaf-bili--session-watch-duration session) 0.0))))
+               (err (plist-get state :error)))
+          (setf (etaf-bili--session-watch-position session) pos
+                (etaf-bili--session-watch-duration session) dur
+                (etaf-bili--session-watch-time-text session) (etaf-bili--clock pos)
+                (etaf-bili--session-watch-duration-text session) (etaf-bili--clock dur))
+          (if pip-on
+              (progn
+                (when (and err (null (etaf-value (etaf-bili--session-pip-error-ref session))))
+                  (etaf-bili--pip-failover-or-refresh session err))
+                (etaf-bili--watch-dm-sync-handle
+                 session (etaf-bili--session-pip-handle session)
+                 (etaf-value (etaf-bili--session-pip-dm-ref session)) nil t))
+            (let ((h (etaf-bili--session-watch-handle session)))
+              (when (and (etaf-value (etaf-bili--session-watch-danmaku-list-ref session))
+                         (not (and (consp (etaf-bili--session-watch-dm-loaded-ass session))
+                                   (eq (car (etaf-bili--session-watch-dm-loaded-ass session)) h))))
+                (etaf-bili--watch-dm-sync-handle
+                 session h
+                 (etaf-value (etaf-bili--session-watch-danmaku-enabled-ref session)) nil nil))
+              (when (and err (null (etaf-value (etaf-bili--session-watch-play-error-ref session))))
+                (let ((backups (and src (plist-get src :backup-urls)))
+                      (bidx (etaf-bili--session-watch-backup-index session)))
+                  (if (< bidx (length backups))
+                      (etaf-bili--watch-failover-cdn session t)
+                    (etaf-set-value (etaf-bili--session-watch-play-error-ref session) err))))))
+          (etaf-bili--sync-activity session pos dur)))))))
+
+(defun etaf-bili--bind-watch (session)
+  "Configure SESSION's `etaf-media-watch' with live buffer, hooks, and PiP."
+  (setf (etaf-bili--session-pip-view-fn session)
+        (lambda (s _w)
+          (etaf-view
+           (etaf-bili--pip-view
+            :session s
+            :src-ref (etaf-bili--session-pip-src-ref s)
+            :handle (etaf-bili--session-pip-handle s)
+            :on-step (lambda (delta) (etaf-bili--watch-step-episode s delta)))))
+        (etaf-bili--session-pip-theme-fn session)
+        (lambda (_s) (etaf-bili--pip-theme-colors))
+        (etaf-bili--session-on-pip-close session) #'etaf-bili--pip-on-close
+        (etaf-bili--session-on-pip-return session) #'etaf-bili--pip-on-return)
+  (etaf-media-watch-configure
+   (etaf-bili--watch-configure session)
+   :on-save-progress
+   (lambda (_w pos dur)
+     (when (> pos 0.0)
+       (setf (etaf-bili--session-watch-position session) pos))
+     (when (> dur 0.0)
+       (setf (etaf-bili--session-watch-duration session) dur))
+     (etaf-bili--save-progress session t))
+   :on-ended (lambda (_w) (etaf-bili--watch-handle-ended session))
+   :on-tick (lambda (_w state) (etaf-bili--on-watch-tick session state))))
 
 ;;; PiP Activation & Playback Lifecycle
 
 (defun etaf-bili--watch-toggle-pip (session)
-  "Toggle a draggable floating adaptive Picture-in-Picture player."
-  (if (etaf-pip-active-p etaf-bili--pip-id)
-      (progn
-        (etaf-bili--pip-close session t)
-        (etaf-bili--toast session "已关闭画中画" 'info))
-    (if (not (plist-get (etaf-display-capabilities) :child-frame))
-        (etaf-bili--toast
-         session "终端模式不支持悬浮画中画，请用 A 键切换纯音频后台模式" 'info)
-      (when-let* ((src (etaf-value (etaf-bili--session-watch-source-ref session))))
-        (let* ((pos (etaf-bili--session-watch-position session))
-               (dur (etaf-bili--session-watch-duration session))
-               (expired (and (plist-get src :bvid)
-                             (etaf-bili--url-expired-p (plist-get src :url))))
-               (pip-src (unless expired (plist-put (copy-sequence src) :start pos)))
-               (pip-handle (make-symbol "etaf-bili-pip-video")))
-          (etaf-bili--watch-exit-fullscreen session)
-          (etaf-bili--bg-audio-stop session)
-          (setf (etaf-bili--session-pip-handle session) pip-handle
-                (etaf-bili--session-pip-backup-index session) 0
-                (etaf-bili--session-pip-refresh-tried session) nil
-                (etaf-bili--session-pip-dm-loaded-ass session) nil
-                (etaf-bili--session-pip-time-text session) (etaf-bili--clock pos)
-                (etaf-bili--session-pip-duration-text session) (etaf-bili--clock dur)
-                (etaf-bili--session-pip-subtitle-text session)
-                (etaf-bili--session-watch-subtitle-text session))
-          (etaf-batch
-            (etaf-set-value (etaf-bili--session-pip-src-ref session) pip-src)
-            (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
-            (etaf-set-value (etaf-bili--session-pip-buffering-ref session) t)
-            (etaf-set-value (etaf-bili--session-pip-playing-ref session) t)
-            (etaf-set-value (etaf-bili--session-pip-cc-ref session)
-                            (not (null (etaf-value
-                                        (etaf-bili--session-watch-subtitle-index-ref session)))))
-            (etaf-set-value (etaf-bili--session-pip-dm-ref session) nil)
-            (etaf-set-value (etaf-bili--session-pip-progress-ref session)
-                            (if (> dur 0) (max 0.0 (min 100.0 (* 100.0 (/ pos dur)))) 0.0))
-            (etaf-set-value (etaf-bili--session-pip-active-ref session) t))
-          (when-let* ((mbuf (etaf-bili--session-buffer session))
-                      ((buffer-live-p mbuf))
-                      (mrt (etaf-runtime-for-buffer mbuf)))
-            (etaf-bili--runtime-flush mrt))
-          (etaf-pip-open
-           etaf-bili--pip-id
-           (etaf-view
-            (etaf-bili--pip-view
-             :session session
-             :src-ref (etaf-bili--session-pip-src-ref session)
-             :handle pip-handle
-             :on-step (lambda (delta) (etaf-bili--watch-step-episode session delta))))
-           :title (lambda ()
-                    (let ((s (etaf-value (etaf-bili--session-watch-source-ref session))))
-                      (or (and s (plist-get s :title)) "画中画")))
-           :size (or (etaf-value (etaf-bili--session-pip-size-ref session)) 'medium)
-           :corner (or (etaf-value (etaf-bili--session-pip-corner-ref session)) 'bottom-right)
-           :theme #'etaf-bili--pip-theme-colors
-           :on-return (lambda () (etaf-bili--pip-return session))
-           :on-close (lambda () (etaf-bili--pip-on-close session))
-           :on-size-change (lambda (next)
-                             (etaf-set-value (etaf-bili--session-pip-size-ref session) next)
-                             (etaf-bili-store-pref-put "pip-size" (symbol-name next)))
-           :on-corner-change (lambda (next)
-                               (etaf-set-value (etaf-bili--session-pip-corner-ref session) next)
-                               (etaf-bili-store-pref-put "pip-corner" (symbol-name next))))
-          (when expired (etaf-bili--pip-refresh-stream session pos))
-          (etaf-bili--watch-start-timer session)
+  "Toggle floating Picture-in-Picture via `etaf-media-watch-toggle-pip'."
+  (let ((watch (etaf-bili--session-watch session)))
+    (if (etaf-pip-active-p etaf-bili--pip-id)
+        (progn
+          (etaf-media-watch-toggle-pip watch 'close)
+          (etaf-bili--toast session "已关闭画中画" 'info))
+      (if (not (plist-get (etaf-display-capabilities) :child-frame))
           (etaf-bili--toast
-           session "画中画已开启（拖标题栏移动 · 拖边框自由缩放 · ↩ 主）" 'info))))))
+           session "终端模式不支持悬浮画中画，请用 A 键切换纯音频后台模式" 'info)
+        (when-let* ((src (etaf-value (etaf-bili--session-watch-source-ref session))))
+          (let* ((pos (etaf-bili--session-watch-position session))
+                 (expired (and (plist-get src :bvid)
+                               (etaf-bili--url-expired-p (plist-get src :url))))
+                 (pip-src (unless expired (plist-put (copy-sequence src) :start pos))))
+            (etaf-bili--bind-watch session)
+            (etaf-bili--bg-audio-stop session)
+            (setf (etaf-bili--session-pip-backup-index session) 0
+                  (etaf-bili--session-pip-refresh-tried session) nil
+                  (etaf-bili--session-pip-dm-loaded-ass session) nil)
+            (etaf-batch
+              (etaf-set-value (etaf-bili--session-pip-src-ref session) pip-src)
+              (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
+              (etaf-set-value (etaf-bili--session-watch-buffering-ref session) t)
+              (etaf-set-value (etaf-bili--session-watch-playing-ref session) t)
+              (etaf-set-value (etaf-bili--session-pip-cc-ref session)
+                              (not (null (etaf-value
+                                          (etaf-bili--session-watch-subtitle-index-ref session)))))
+              (etaf-set-value (etaf-bili--session-pip-dm-ref session) nil))
+            (etaf-media-watch-toggle-pip watch 'open)
+            (when expired (etaf-bili--pip-refresh-stream session pos))
+            (etaf-bili--toast
+             session "画中画已开启（拖标题栏移动 · 拖边框自由缩放 · ↩ 主）" 'info)))))))
 
 (defun etaf-bili--start-playback (session source &optional explicit-start)
   "Open Watch View (or switch in-place inside active PiP) for SOURCE."
   (unless (etaf-bili--session-disposed session)
     (etaf-bili--bg-audio-stop session)
+    (etaf-bili--bind-watch session)
     (let* ((in-pip (etaf-pip-active-p etaf-bili--pip-id))
            (bvid (plist-get source :bvid))
            (cid (plist-get source :cid))
@@ -341,7 +251,6 @@
             (etaf-bili--session-watch-position session) start
             (etaf-bili--session-watch-duration session) dur
             (etaf-bili--session-watch-backup-index session) 0
-            (etaf-bili--session-watch-ended-seen session) nil
             (etaf-bili--session-watch-time-text session) (etaf-bili--clock start)
             (etaf-bili--session-watch-duration-text session) (etaf-bili--clock dur)
             (etaf-bili--session-watch-subtitle-text session) ""
@@ -350,10 +259,7 @@
       (when in-pip
         (setf (etaf-bili--session-pip-backup-index session) 0
               (etaf-bili--session-pip-refresh-tried session) nil
-              (etaf-bili--session-pip-dm-loaded-ass session) nil
-              (etaf-bili--session-pip-time-text session) (etaf-bili--clock start)
-              (etaf-bili--session-pip-duration-text session) (etaf-bili--clock dur)
-              (etaf-bili--session-pip-subtitle-text session) ""))
+              (etaf-bili--session-pip-dm-loaded-ass session) nil))
       (etaf-batch
         (etaf-set-value (etaf-bili--session-watch-source-ref session) prepared)
         (etaf-set-value (etaf-bili--session-watch-audio-only-ref session) nil)
@@ -368,13 +274,11 @@
         (if in-pip
             (progn
               (etaf-set-value (etaf-bili--session-pip-error-ref session) nil)
-              (etaf-set-value (etaf-bili--session-pip-buffering-ref session) t)
-              (etaf-set-value (etaf-bili--session-pip-playing-ref session) t)
-              (etaf-set-value (etaf-bili--session-pip-progress-ref session) pct)
+              (etaf-set-value (etaf-bili--session-watch-buffering-ref session) t)
               (etaf-set-value (etaf-bili--session-pip-src-ref session) prepared))
           (etaf-set-value (etaf-bili--session-view-mode-ref session) 'watch)))
       (when in-pip (etaf-pip-refresh-chrome etaf-bili--pip-id))
-      (etaf-bili--watch-start-timer session)
+      (etaf-media-watch-tick (etaf-bili--session-watch session))
       (etaf-bili--sync-activity session start dur)
       (etaf-bili--load-watch-companions
        session prepared
@@ -445,7 +349,6 @@ If Audio-only mode or floating PiP is active, keep playback running!"
   (cl-incf (etaf-bili--session-play-request session))
   (etaf-bili--watch-exit-fullscreen session)
   (etaf-bili--save-progress session t)
-  (etaf-bili--watch-stop-timer session)
   (etaf-bili--bg-audio-stop session)
   (etaf-bili--pip-close session)
   (etaf-bili--watch-dm-cleanup session)
@@ -478,34 +381,24 @@ If Audio-only mode or floating PiP is active, keep playback running!"
   (cond
    ((etaf-value (etaf-bili--session-watch-audio-only-ref session))
     (etaf-bili--bg-audio-toggle session))
-   ((etaf-bili--session-pip-handle session)
+   ((etaf-value (etaf-bili--session-pip-active-ref session))
     (etaf-bili--pip-toggle-play session))
    (t
-    (etaf-bili--video-call (etaf-bili--session-watch-handle session)
-                           #'etaf-video-toggle-playback)
-    (etaf-bili--watch-tick session))))
+    (etaf-media-watch-play-pause (etaf-bili--session-watch session))
+    (etaf-media-watch-tick (etaf-bili--session-watch session)))))
 
 (defun etaf-bili--watch-seek (session seconds)
   "Seek active Watch or PiP playback to SECONDS."
   (let* ((dur (etaf-bili--session-watch-duration session))
          (target (max 0.0 (if (> dur 0) (min (float seconds) dur) (float seconds)))))
     (setf (etaf-bili--session-watch-position session) target)
-    (cond
-     ((etaf-value (etaf-bili--session-watch-audio-only-ref session))
-      (when (etaf-bili--session-audio-bg-process session)
-        (etaf-bili--bg-audio-start session target)))
-     ((etaf-bili--session-pip-handle session)
-      (etaf-bili--video-call (etaf-bili--session-pip-handle session)
-                             #'etaf-video-seek target))
-     (t
-      (etaf-bili--video-call (etaf-bili--session-watch-handle session)
-                             #'etaf-video-seek target)))
-    (etaf-bili--save-progress session)
-    (let ((buf (etaf-bili--session-buffer session)))
-      (etaf-bili--watch-publish-hud
-       session (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf))
-       (eq (etaf-value (etaf-bili--session-view-mode-ref session)) 'watch)
-       target dur nil nil))))
+    (if (etaf-value (etaf-bili--session-watch-audio-only-ref session))
+        (progn
+          (when (etaf-bili--session-audio-bg-process session)
+            (etaf-bili--bg-audio-start session target))
+          (etaf-bili--watch-tick-audio session))
+      (etaf-media-watch-seek (etaf-bili--session-watch session) target))
+    (etaf-bili--save-progress session)))
 
 (defun etaf-bili--watch-seek-by (session delta)
   "Seek active Watch playback by DELTA seconds."

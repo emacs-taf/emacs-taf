@@ -119,7 +119,7 @@
      nil)))
 
 (etaf-define-component etaf-youtube--cinema-deck
-    (&key px-w cols rows cw gap-mid mode playing loading-p muted vol spd cc-on
+    (&key watch px-w cols rows cw gap-mid mode playing loading-p muted vol spd cc-on
           quality-label progress-ref progress-fill-ref progress-id
           time-ref time-text on-seek on-toggle on-prev on-next
           on-toggle-mute on-vol-delta on-cycle-speed on-open-quality on-toggle-cc)
@@ -127,7 +127,7 @@
   :render
   (etaf-node
    'etaf-media-watch-hud
-   (list :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
+   (list :watch watch :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
          :palette (etaf-youtube--watch-palette mode) :ref-prefix "yt-cinema"
          :playing playing :buffering loading-p :audio-on (not muted)
          :volume vol :volume-step 5 :speed spd :cc-on cc-on

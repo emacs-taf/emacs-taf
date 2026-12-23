@@ -28,6 +28,14 @@ Render ROWS by COLUMNS fixed cells with stable coordinate identities.
 
 **See also.** `etaf-svg-stage`, `etaf-text-grid`, [Images](images.md).
 
+#### Property: :on-cell-press
+
+Cell activation callback of `etaf-tile-grid` and `etaf-svg-stage`, invoked with `(ROW COLUMN)` on keyboard or pointer activation.
+
+#### Property: :on-cell-focus
+
+Cell focus callback of `etaf-tile-grid` and `etaf-svg-stage`, invoked with `(ROW COLUMN)` when keyboard focus enters a cell.
+
 ## The SVG stage
 
 <!-- index: etaf-svg-stage; dirty tile; sprite compositing; viewBox -->
@@ -48,11 +56,11 @@ Render a fixed tiled SVG stage with dirty-tile sprite compositing over `etaf-til
 
 ```elisp
 (etaf-svg-stage :rows 4 :columns 4 :tile-width 32 :tile-height 32
-                :cell-svg (lambda (r c w h) (etaf-ui-svg-rect (* c w) (* r h) w h :fill "#223344"))
+                :cell-svg (lambda (r c w h) (etaf-svg-rect (* c w) (* r h) w h :fill "#223344"))
                 :sprites sprites-ref)
 ```
 
-**See also.** `etaf-tile-grid`, `etaf-ui-svg-image`.
+**See also.** `etaf-tile-grid`, `etaf-svg-image`.
 
 ## The text grid
 
@@ -90,9 +98,9 @@ A long log that scrolls through a 30-line viewport and reports the first visible
 
 ## The cell sheet
 
-<!-- index: etaf-sheet; etaf-cell-line; spreadsheet; cell grid; column widths; row height; selection; cell editing -->
+<!-- index: etaf-ui-sheet; etaf-ui-cell-line; spreadsheet; cell grid; column widths; row height; selection; cell editing -->
 
-#### Function: etaf-cell-line (cells &key (stripe 'px) border-color rule rule-color leading-edge)
+#### Function: etaf-ui-cell-line (cells &key (stripe 'px) border-color rule rule-color leading-edge)
 
 Return the styled text of one grid line holding CELLS.
 
@@ -112,7 +120,7 @@ Return the styled text of one grid line holding CELLS.
                 :border-color "#687386" :rule t :rule-color "#687386")
 ```
 
-#### Function: etaf-cell-line-width (cells)
+#### Function: etaf-ui-cell-line-width (cells)
 
 Return how many characters wide a line of CELLS is, separators included.
 
@@ -124,7 +132,7 @@ Return how many characters wide a line of CELLS is, separators included.
 
 **Errors.** The same cell validation as `etaf-ui-cell-line`.
 
-#### Component: etaf-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
+#### Component: etaf-ui-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
 
 Show a caller-owned grid of cells as a scrolling sheet.
 
@@ -147,7 +155,7 @@ Show a caller-owned grid of cells as a scrolling sheet.
             :on-resize-column (lambda (col width) (setf (aref widths col) width)))
 ```
 
-#### Function: etaf-sheet-begin-edit (runtime ref editing cell)
+#### Function: etaf-ui-sheet-begin-edit (runtime ref editing cell)
 
 Begin editing CELL in the sheet REF of mounted RUNTIME.
 
@@ -159,7 +167,7 @@ Begin editing CELL in the sheet REF of mounted RUNTIME.
 
 **See also.** `etaf-ui-sheet-reveal`, `etaf-ui-sheet-scroll`.
 
-#### Function: etaf-sheet-reveal (runtime &optional ref)
+#### Function: etaf-ui-sheet-reveal (runtime &optional ref)
 
 Scroll the sheet REF of mounted RUNTIME so its cursor cell is visible.
 
@@ -169,7 +177,7 @@ Scroll the sheet REF of mounted RUNTIME so its cursor cell is visible.
 
 **Returns.** The dispatch result.
 
-#### Function: etaf-sheet-cell-at (runtime ref x y)
+#### Function: etaf-ui-sheet-cell-at (runtime ref x y)
 
 Return the cell `(ROW . COL)` of the sheet REF in mounted RUNTIME at X and Y.
 
@@ -179,7 +187,7 @@ Return the cell `(ROW . COL)` of the sheet REF in mounted RUNTIME at X and Y.
 
 **Returns.** A cons of the row and column, or nil.
 
-#### Function: etaf-sheet-scroll (runtime &optional ref lines)
+#### Function: etaf-ui-sheet-scroll (runtime &optional ref lines)
 
 Scroll the sheet REF of mounted RUNTIME by LINES, negative upwards.
 

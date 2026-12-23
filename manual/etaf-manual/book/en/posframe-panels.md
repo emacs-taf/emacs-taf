@@ -306,6 +306,14 @@ Keymap that is always active while a focusable panel has focus.
 
 **See also.** `etaf-posframe-cycle`, `etaf-posframe-hide`.
 
+#### Property: :on-escape
+
+Optional callback on floating panel options (`etaf-posframe-show`) invoked when Escape is pressed inside the panel; when omitted, Escape hides the panel.
+
+#### Property: :on-stop
+
+Optional teardown callback on floating application registrations (`etaf-posframe-register-app`) invoked when a registered floating application stops or closes.
+
 #### Variable: etaf-posframe-hide-inactive
 
 Hide the panels while Emacs is not the active application, `t` by default on macOS and Linux, and `nil` on Windows.
@@ -412,6 +420,10 @@ Return an ETAF UI Theme plist derived from FRAME's default face.
 (let ((theme (etaf-posframe-theme nil 'dark)))
   (plist-get theme :ui-panel-bg))
 ```
+
+#### Token: :ui-mode
+
+Resolved theme polarity (`dark` or `light`) carried by Theme token plists for appearance-aware components and floating panel chrome.
 
 #### Variable: etaf-posframe-dark-surface
 

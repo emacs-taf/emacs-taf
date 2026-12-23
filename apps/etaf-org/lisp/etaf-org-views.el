@@ -21,11 +21,17 @@
 (require 'etaf-org-typeset)
 (require 'etaf-org-assets)
 (require 'etaf-org-model)
-(require 'etaf-org-env)
 (require 'etaf-org-views-inline)
 (require 'etaf-org-views-blocks)
 (require 'etaf-org-views-code)
 (require 'etaf-org-views-chrome)
+(require 'etaf-org-env)
+
+(defun etaf-org--view-env (env)
+  "Return ENV with `:render-block' bound to `etaf-org--block-view'."
+  (if (plist-get env :render-block)
+      env
+    (plist-put (copy-sequence env) :render-block #'etaf-org--block-view)))
 
 (defun etaf-org--block-to-node (block type &optional derived)
   "Wrap parsed BLOCK into an `etaf-org-node' of TYPE with optional DERIVED."
@@ -201,7 +207,8 @@
 
 (defun etaf-org--block-view (block env)
   "Return the View of BLOCK in ENV, or nil when nothing renders."
-  (let ((hidden (plist-get env :hidden)))
+  (let* ((env (etaf-org--view-env env))
+         (hidden (plist-get env :hidden)))
     (pcase (plist-get block :type)
       ('paragraph
        (if-let* ((media (plist-get block :media)))
@@ -481,7 +488,7 @@ interacting with one block repaints only that block."
     (&key section fold session body children)
   "Render one headline SECTION with its own fold cell and filter check."
   :render
-  (let* ((env (etaf-org--env session))
+  (let* ((env (etaf-org--view-env (etaf-org--env session)))
          (filter (plist-get env :filter))
          (measure (max 24 (or (plist-get env :width) 92))))
     (when (or (null filter)
@@ -592,7 +599,8 @@ interacting with one block repaints only that block."
 
 (defun etaf-org--view-document (document env)
   "Return the mounted reading View of DOCUMENT in ENV."
-  (let* ((width (max 24 (or (plist-get env :width) 92)))
+  (let* ((env (etaf-org--view-env env))
+         (width (max 24 (or (plist-get env :width) 92)))
          (outer-max (etaf-org--outer-max-width env))
          (gutter etaf-org--measure-gutter)
          (background (plist-get env :background))
@@ -659,8 +667,6 @@ interacting with one block repaints only that block."
                                    (_ 'release)))))
                        (when background (list :background-color background)))
                (list main-column overlay-layer))))
-
-(setq etaf-org--block-view-fn #'etaf-org--block-view)
 
 (provide 'etaf-org-views)
 ;;; etaf-org-views.el ends here

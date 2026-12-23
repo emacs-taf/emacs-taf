@@ -264,10 +264,10 @@
 (require 'zettel-store)
 (require 'zettel-layout)
 (require 'zettel-model)
-(require 'zettel-keys)
 (require 'zettel-views-cards)
 (require 'zettel-views)
 (require 'zettel-app)
+(require 'zettel-keys)
 
 ;;;###autoload
 (with-eval-after-load 'etaf

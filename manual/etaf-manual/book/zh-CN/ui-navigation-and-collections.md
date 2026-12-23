@@ -12,9 +12,9 @@
 
 ## tabs、breadcrumb 与 steps
 
-<!-- index: etaf-tabs; etaf-breadcrumb; etaf-steps -->
+<!-- index: etaf-ui-tabs; etaf-ui-breadcrumb; etaf-ui-steps -->
 
-#### Component: etaf-tabs (&key items active on-change variant framed)
+#### Component: etaf-ui-tabs (&key items active on-change variant framed)
 
 从唯一标量键与标签渲染受控 tabs。
 
@@ -35,7 +35,7 @@
 
 **参见。** `etaf-ui-steps`、`etaf-ui-accordion`。
 
-#### Component: etaf-breadcrumb (&key items on-select)
+#### Component: etaf-ui-breadcrumb (&key items on-select)
 
 从字符串 ITEMS 渲染导航路径；ON-SELECT 接收从零开始的索引。
 
@@ -49,7 +49,7 @@
 
 **示例。** `(etaf-ui-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)`
 
-#### Component: etaf-steps (&key items current on-change orientation start list-style)
+#### Component: etaf-ui-steps (&key items current on-change orientation start list-style)
 
 把有序步骤渲染为水平交互式步骤条，或静态垂直编号/项目符号列表。
 
@@ -80,9 +80,9 @@
 
 ## 披露与集合
 
-<!-- index: etaf-accordion; etaf-tree; etaf-list -->
+<!-- index: etaf-ui-accordion; etaf-ui-tree; etaf-ui-list -->
 
-#### Component: etaf-accordion (&key items open on-toggle multiple)
+#### Component: etaf-ui-accordion (&key items open on-toggle multiple)
 
 渲染受控的披露分节。item 含 `:key`、`:label` 与字符串或零参函数 `:content`。OPEN 是展开键的列表。
 
@@ -101,7 +101,7 @@
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
-#### Component: etaf-tree (&key items expanded on-toggle on-select lines)
+#### Component: etaf-ui-tree (&key items expanded on-toggle on-select lines)
 
 渲染嵌套 item，展开键与选择回调归调用方所有。
 
@@ -123,7 +123,7 @@
 
 **参见。** `etaf-ui-list`。
 
-#### Component: etaf-list (&key items on-select checkbox selected)
+#### Component: etaf-ui-list (&key items on-select checkbox selected)
 
 渲染可选择列表。ITEMS 含 `:key`、`:title` 与可选 `:description`；选择报告给 ON-SELECT。
 
@@ -143,7 +143,7 @@
                     (:key b :title "Beta")))
 ```
 
-#### Component: etaf-virtual-list (&key items item-key render-item item-height estimate-height overscan height width selected-key on-select on-activate on-scroll scroll-anchor empty-view empty-label keys region focus-group ref class label)
+#### Component: etaf-ui-virtual-list (&key items item-key render-item item-height estimate-height overscan height width selected-key on-select on-activate on-scroll scroll-anchor empty-view empty-label keys region focus-group ref class label)
 
 渲染窗口化虚拟滚动列表，让已挂载的 Host 数量始终与可见视口成正比，而非随数据总量线性增长。
 
@@ -171,9 +171,9 @@
 
 ## 分页
 
-<!-- index: etaf-pagination; controller pager; page summary -->
+<!-- index: etaf-ui-pagination; controller pager; page summary -->
 
-#### Component: etaf-pagination (&key controller previous-ref next-ref previous-label next-label class color bgcolor border padding aria-label)
+#### Component: etaf-ui-pagination (&key controller previous-ref next-ref previous-label next-label class color bgcolor border padding aria-label)
 
 渲染受控分页条，其回调跟随已提交的 CONTROLLER。
 
@@ -195,11 +195,11 @@
 
 ## 键位提示栏与提示 token
 
-<!-- index: etaf-key-hint-bar; 键位提示栏; 提示 token -->
+<!-- index: etaf-ui-key-hint-bar; 键位提示栏; 提示 token -->
 
 目录提供紧凑的底部按键提示栏，以及供快捷跳转角标与焦点提示读取的主题 token。
 
-#### Component: etaf-key-hint-bar (&key items show-core)
+#### Component: etaf-ui-key-hint-bar (&key items show-core)
 
 渲染紧凑的单行底部按键提示栏。
 

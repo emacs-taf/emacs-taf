@@ -421,7 +421,31 @@ Return SURFACE's ordered alist of `(MODE . LABEL)`, or nil when it declared none
 
 **Semantics.** The host renders its switch in that order; nil means the content has no switch, and the host draws none.
 
-#### Function: etaf-ui-color-contrast (from to)
+#### Function: etaf-color-hex (color)
+
+Return COLOR as `#RRGGBB`, or nil when Emacs cannot resolve it.
+
+**Parameters.** COLOR is a `#RRGGBB` string or a colour name Emacs can resolve.
+
+**Returns.** A `#RRGGBB` string, or nil.
+
+**Semantics.** A `#RRGGBB` string is normalized directly without passing through terminal colour quantization; named colours resolve through Emacs's colour table.
+
+**See also.** `etaf-color-luminance`, `etaf-color-contrast`.
+
+#### Function: etaf-color-luminance (color)
+
+Return the WCAG relative luminance of COLOR in `0.0..1.0`, or nil when unresolved.
+
+**Parameters.** COLOR is a `#RRGGBB` string or a colour name Emacs can resolve.
+
+**Returns.** A float between 0.0 and 1.0, or nil.
+
+**Semantics.** Linearizes sRGB channels per WCAG 2.x so contrast ratios and light/dark surface detection stay accurate across gamma-encoded colours.
+
+**See also.** `etaf-color-hex`, `etaf-color-contrast`.
+
+#### Function: etaf-color-contrast (from to)
 
 Return the WCAG contrast ratio between FROM and TO, from 1 to 21.
 
@@ -431,9 +455,9 @@ Return the WCAG contrast ratio between FROM and TO, from 1 to 21.
 
 **Semantics.** A colour Emacs cannot resolve has no measurable contrast and answers 0, which reads as a colour nobody checked rather than as no contrast at all. Use it to check a theme or palette instead of judging lightness by eye.
 
-**See also.** `etaf-ui-color-legible`, `etaf-theme-token`.
+**See also.** `etaf-color-legible`, `etaf-theme-token`.
 
-#### Function: etaf-ui-color-legible (color background &optional ratio)
+#### Function: etaf-color-legible (color background &optional ratio)
 
 Return COLOR made readable on BACKGROUND, keeping its hue.
 
@@ -443,7 +467,37 @@ Return COLOR made readable on BACKGROUND, keeping its hue.
 
 **Semantics.** A syntax colour written for one page disappears on another: the pale pink a dark theme gives strings vanishes on a white page. COLOR is mixed toward black on a light surface and toward white on a dark one, in steps, until it reaches RATIO; a colour that already passes comes back unchanged. A colour in any spelling other than `#RRGGBB` also comes back unchanged, because it cannot be mixed here. The answer is cached per (COLOR BACKGROUND RATIO), because a page re-renders its code blocks on every repaint.
 
-**See also.** `etaf-ui-color-contrast`, `etaf-theme-resolve-palette`.
+**See also.** `etaf-color-contrast`, `etaf-theme-resolve-palette`.
+
+#### Function: etaf-state-hover-shift (color)
+
+Return COLOR shifted subtly for a tonal or ghost control's hover fill.
+
+**Parameters.** COLOR is a resolved `#RRGGBB` colour or theme colour string.
+
+**Returns.** A shifted `#RRGGBB` colour string, or COLOR unchanged when unresolved.
+
+**See also.** `etaf-state-hover-deepen`, `etaf-color-hex`.
+
+#### Function: etaf-state-hover-deepen (color)
+
+Return COLOR shifted more strongly for a filled control's hover fill.
+
+**Parameters.** COLOR is a resolved `#RRGGBB` colour or theme colour string.
+
+**Returns.** A shifted `#RRGGBB` colour string, or COLOR unchanged when unresolved.
+
+**See also.** `etaf-state-hover-shift`, `etaf-color-hex`.
+
+#### Function: etaf-style-border (value &optional width)
+
+Return a canonical border declaration from semantic ETAF Theme VALUE with optional pixel WIDTH (default 1).
+
+**Parameters.** VALUE is a colour string or border token value; WIDTH is an optional positive pixel width defaulting to 1.
+
+**Returns.** A canonical Ebox `:border` style value.
+
+**See also.** `etaf-theme-token`.
 
 ## Rule files
 

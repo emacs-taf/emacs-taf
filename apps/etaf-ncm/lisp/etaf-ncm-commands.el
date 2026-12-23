@@ -339,15 +339,29 @@ lands, so a resize never waits for ffmpeg."
                       (list (* (plist-get geometry :art-left) char-width)
                             (* (plist-get geometry :art-top) line-height)
                             width height))))
+         (expected-key (plist-get app :now-art-key))
          (hero (and cover (> (or columns 0) 0) (> (or rows 0) 0)
                     (etaf-ncm-hero-file
                      cover
                      (* (plist-get geometry :hero-columns) char-width)
                      (* (plist-get geometry :hero-rows) line-height)
-                     panel direction area scale))))
-    ;; Keep the existing backdrop when a render fails so the page does not flash black.
+                     panel direction area scale
+                     (lambda (rendered)
+                       (when (and rendered
+                                  (equal expected-key (plist-get app :now-art-key)))
+                         (etaf-ncm--write app :hero rendered)))))))
+    ;; Show cached backdrop or unblurred cover immediately while async blur runs.
     (when hero (etaf-ncm--write app :hero hero))
-    (etaf-ncm--write app :hero-accent (and cover (etaf-ncm-hero-accent cover)))))
+    (if (not cover)
+        (etaf-ncm--write app :hero-accent nil)
+      (let ((accent
+             (etaf-ncm-hero-accent
+              cover
+              (lambda (hex)
+                (when (equal cover (etaf-ncm--read app :cover-file))
+                  (etaf-ncm--write app :hero-accent hex))))))
+        (when accent
+          (etaf-ncm--write app :hero-accent accent))))))
 
 (defun etaf-ncm--ensure-now-art (app)
   "Build APP's page backdrop for the page's current cell geometry.

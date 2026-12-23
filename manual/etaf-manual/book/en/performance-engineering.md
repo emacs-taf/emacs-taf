@@ -163,6 +163,18 @@ Access slot "runtime-id" of `etaf-performance-operation' struct X.
 
 **See also.** `etaf-performance-records`, `etaf-performance-operation-id`.
 
+#### Function: etaf-performance-operation-buffer-name (x)
+
+Access slot "buffer-name" of `etaf-performance-operation' struct X.
+
+**Semantics.** The value is the buffer name string recorded when the operation ran, or nil when the operation was not tied to a buffer. The recorder keeps a defensive copy so mutating the returned string does not alter retained records.
+
+**Returns.** A buffer name string, or nil.
+
+**Errors.** error→ `wrong-type-argument` `(etaf-performance-operation X)` for another value.
+
+**See also.** `etaf-performance-operation-runtime-id`, `etaf-performance-records`.
+
 #### Function: etaf-performance-operation-kind (x)
 
 Access slot "kind" of `etaf-performance-operation' struct X.

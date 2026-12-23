@@ -1,6 +1,6 @@
 # GPU Canvases and Charts
 
-Pure-Elisp hardware-accelerated canvases and vector charts bridge ETAF layouts to the standalone `egfx` graphics engine (`(require 'egfx)`). Unlike static text or raster image cells, an `egfx` canvas attaches a native hardware-accelerated compositing layer onto a graphical Emacs frame, tracks its layout geometry across scrolling and window splits, punches real-time holes for floating `etaf-posframe` panels, and degrades cleanly to terminal graphics or text fallbacks when GPU acceleration is unavailable. Both `etaf-canvas` and `etaf-ui-chart` live in `etaf-ui` and discover `egfx` softly at runtime, so applications stay runnable even without the optional native module. [Native Video](native-video.md) covers `etaf-media`'s hardware `gpu` video backend hosted on `egfx`, and [Floating Panels](posframe-panels.md) describes the child-frame panels that coordinate occlusion holes with live GPU canvases.
+Pure-Elisp hardware-accelerated canvases and vector charts bridge ETAF layouts to the standalone `egfx` graphics engine (`(require 'egfx)`). Unlike static text or raster image cells, an `egfx` canvas attaches a native hardware-accelerated compositing layer onto a graphical Emacs frame, tracks its layout geometry across scrolling and window splits, punches real-time holes for floating child-frame panels (`etaf-posframe-*`), and degrades cleanly to terminal graphics or text fallbacks when GPU acceleration is unavailable. `etaf-canvas` lives in `etaf` and `etaf-ui-chart` lives in `etaf-ui`; both discover `egfx` softly at runtime, so applications stay runnable even without the optional native module. [Native Video](native-video.md) covers `etaf-media`'s hardware `gpu` video backend hosted on `egfx`, and [Floating Panels](posframe-panels.md) describes the child-frame panels that coordinate occlusion holes with live GPU canvases.
 
 ## The GPU canvas component
 
@@ -8,7 +8,7 @@ Pure-Elisp hardware-accelerated canvases and vector charts bridge ETAF layouts t
 
 `etaf-canvas` reserves a fixed `COLUMNS` by `ROWS` cell region in an ETAF layout and mounts a live pure-Elisp `egfx-canvas` anchored to that region. Applications draw with declarative pure-Elisp vector, image, and native platform text commands (`:draw`), animate at 60 FPS with `:on-frame` (dropping automatically to 0% idle CPU when nil), or build retained interactive scenes with `egfx-add` / `egfx-connect` / `egfx-animate` inside `:on-ready`. Reactive sources passed to `:draw`, `:on-frame`, or `:background` push incremental updates without rebuilding the surrounding ETAF View.
 
-When an `etaf-posframe` floating panel intersects a mounted GPU canvas, `etaf-posframe` triggers `egfx-refresh` so the native layer punches exact hardware occlusion holes around the child frame while keeping the surrounding GPU canvas animating. In-buffer modals and scroll clipping automatically snapshot or crop the canvas, and unmounting the Component closes the canvas cleanly.
+When a floating child-frame panel (`etaf-posframe-*`) intersects a mounted GPU canvas, the panel triggers `egfx-refresh` so the native layer punches exact hardware occlusion holes around the child frame while keeping the surrounding GPU canvas animating. In-buffer modals and scroll clipping automatically snapshot or crop the canvas, and unmounting the Component closes the canvas cleanly.
 
 #### Component: etaf-canvas (&key columns rows background corner-radius opacity transparent z-index pan zoom key-mode draw on-frame fps on-ready on-click on-hover on-drag on-wheel on-key fallback-text backend id ref class)
 
@@ -42,13 +42,13 @@ Embed a pure-Elisp hardware-accelerated `egfx-canvas` inside an ETAF layout with
 
 ## GPU-accelerated vector charts
 
-<!-- index: etaf-chart; vector chart; candlestick; area chart; hover crosshair; sparkline fallback -->
+<!-- index: etaf-ui-chart; vector chart; candlestick; area chart; hover crosshair; sparkline fallback -->
 
 `etaf-ui-chart` builds theme-adaptive data visualizations directly on top of `etaf-canvas` using `egfx`'s hardware-accelerated 2D vector engine (`:box`, `:line`, `:polyline`, `:polygon`, `:circle`, linear/radial gradients, and native UTF-8/CJK text labels). Colors are resolved from the active ETAF Theme tokens unless overridden by `:palette`, so switching between light and dark themes updates charts automatically.
 
 Four chart types are supported out of the box: `line`, `area` (filled gradient polygon with crisp stroke), `bar` (grouped rounded bars), and `candlestick` (OHLC bodies with wicks colored by positive/negative movement). When `:interactive` is enabled, hovering over the chart displays a GPU crosshair, highlights the nearest data point, and renders a value tooltip without re-rendering the Emacs buffer. When `egfx` is not loaded or running in a plain text terminal, `etaf-ui-chart` degrades automatically to a clean multi-series Unicode block sparkline summary.
 
-#### Component: etaf-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
+#### Component: etaf-ui-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
 
 Render a theme-adaptive GPU-accelerated vector chart (`line`, `area`, `bar`, or `candlestick`) with optional hover crosshair, click selection callback, and sparkline fallback.
 
@@ -77,7 +77,7 @@ Render a theme-adaptive GPU-accelerated vector chart (`line`, `area`, `bar`, or 
 
 <!-- index: etaf-gpu-available-p; etaf-gpu-info; etaf-gpu-host-pixel-bounds; ebox-paint-node-info; ebox-node-at-pixel; paint-target -->
 
-Any ETAF application can render its entire view tree directly onto an `egfx` hardware compositor surface by loading `etaf-gpu` (which registers the `gpu` and `gpu-mock` drivers through `etaf-register-renderer`) and passing `:renderer 'gpu` (or `:renderer 'auto`) to `etaf-app-open` or `etaf-mount`. Ebox owns CSS cascade, flex/grid layout, scrolling, focus, and input editing, while skipping text buffer painting (`buffer-size` stays 0), measuring text with Emacs's active Latin and CJK font stack via the platform text engine (CoreText on macOS, runtime `dlopen` Pango/Cairo on Linux, DirectWrite/Direct2D on Windows), preserving the live GPU surface across modal and overlay root swaps, and pushing minimal scene deltas to `egfx`.
+Any ETAF application can render its entire view tree directly onto an `egfx` hardware compositor surface by passing `:renderer 'gpu` (or `:renderer 'auto`) to `etaf-app-open` or `etaf-mount`; `etaf` registers the `gpu` and `gpu-mock` drivers through `etaf-register-renderer`. Ebox owns CSS cascade, flex/grid layout, scrolling, focus, and input editing, while skipping text buffer painting (`buffer-size` stays 0), measuring text with Emacs's active Latin and CJK font stack via the platform text engine (CoreText on macOS, runtime `dlopen` Pango/Cairo on Linux, DirectWrite/Direct2D on Windows), preserving the live GPU surface across modal and overlay root swaps, and pushing minimal scene deltas to `egfx`.
 
 #### Function: etaf-gpu-available-p (&optional buffer-or-name)
 
@@ -134,6 +134,14 @@ Pointer click handler on `etaf-canvas` receiving an event plist with `:x`, `:y`,
 #### Property: :on-wheel
 
 Pointer wheel handler on `etaf-canvas` receiving an event plist with `:x`, `:y`, `:dx`, and `:dy`.
+
+#### Property: :on-key
+
+Keyboard event handler on `etaf-canvas` receiving an event plist when `:key-mode` is `raw`.
+
+#### Property: :on-ready
+
+Lifecycle callback on `etaf-canvas` invoked once with the mounted `egfx-canvas` handle after creation.
 
 ## Errors and recovery
 

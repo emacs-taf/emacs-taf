@@ -13,10 +13,10 @@
 (require 'subr-x)
 (require 'etaf-ui)
 (require 'etaf-doc)
+(require 'etaf-md-theme)
 (require 'etaf-md-session)
 (require 'etaf-md-cache)
-(require 'etaf-md-model)
-(require 'etaf-md-views)
+(require 'etaf-md-media)
 
 (defgroup etaf-md-typeset nil
   "Diagrams and display formulas drawn asynchronously."
@@ -255,11 +255,10 @@ not cached yet appears on the repaint that follows its completion."
         (push (list kind source key) acc))))
   acc)
 
-(defun etaf-md-typeset-request (session)
-  "Start the renders SESSION's page needs and does not show yet."
-  (when etaf-md-typeset
-    (let* ((env (etaf-md--env session))
-           (blocks (mapcar (lambda (entry) (plist-get entry :block))
+(defun etaf-md-typeset-request (session env &optional on-repaint)
+  "Start the renders SESSION's page needs using ENV, calling ON-REPAINT on finish."
+  (when (and etaf-md-typeset env)
+    (let* ((blocks (mapcar (lambda (entry) (plist-get entry :block))
                            (plist-get (etaf-md--read session :document) :children)))
            (wanted (etaf-md--typeset-collect-blocks blocks env nil)))
       (when wanted
@@ -282,7 +281,7 @@ not cached yet appears on the repaint that follows its completion."
                         key kind source opts-json etaf-md-typeset--cache-directory
                         (lambda (_path)
                           (remhash key etaf-md-typeset--running)
-                          (etaf-md--typeset-changed session))
+                          (etaf-md--typeset-changed session on-repaint))
                         (lambda (msg fatal)
                           (remhash key etaf-md-typeset--running)
                           (when fatal
@@ -296,20 +295,15 @@ not cached yet appears on the repaint that follows its completion."
             (setq etaf-md-typeset--native-hinted t)
             (message "etaf-md: Mermaid/math kept as source; run M-x etaf-install-native to enable fast zero-browser SVG rendering.")))))))
 
-(defun etaf-md--typeset-changed (session)
-  "Repaint SESSION once, however many pictures arrive together."
+(defun etaf-md--typeset-changed (session &optional on-repaint)
+  "Repaint SESSION once via ON-REPAINT, however many pictures arrive together."
   (unless (plist-get session :typeset-pending)
     (plist-put session :typeset-pending t)
     (run-at-time 0.05 nil
                  (lambda ()
                    (plist-put session :typeset-pending nil)
-                   (etaf-md--typeset-repaint session)))))
-
-(defun etaf-md--typeset-repaint (session)
-  "Attach newly rendered pictures on SESSION's blocks and repaint them in place."
-  (if (fboundp 'etaf-md--refresh-block-assets)
-      (etaf-md--refresh-block-assets session)
-    (etaf-md--republish session)))
+                   (when (functionp on-repaint)
+                     (funcall on-repaint session))))))
 
 (defun etaf-md--render-code-block (block env)
   "Return BLOCK drawn as its picture, or nil to keep its source."
@@ -322,15 +316,6 @@ not cached yet appears on the repaint that follows its completion."
   (when-let* ((path (and (plist-get block :display)
                          (plist-get block :picture))))
     (etaf-md--typeset-figure 'math path env)))
-
-(setq etaf-md--typeset-available-fn 'etaf-md-typeset-available-p
-      etaf-md--typeset-changed-fn 'etaf-md--typeset-changed
-      etaf-md--render-code-block-fn 'etaf-md--render-code-block
-      etaf-md--render-math-fn 'etaf-md--render-math)
-(etaf-md--register-asset-attacher
- 'typeset (lambda (block env _session)
-            (if env (etaf-md-typeset-attach block env) block)))
-(etaf-md--register-asset-requester 'typeset 'etaf-md-typeset-request)
 
 (provide 'etaf-md-typeset)
 ;;; etaf-md-typeset.el ends here

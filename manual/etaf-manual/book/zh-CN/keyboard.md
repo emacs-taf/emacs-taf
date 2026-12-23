@@ -459,7 +459,7 @@ ETAF 工作区 buffer 继承的最低优先级基础键表，不向应用或面�
 
 **参数。** RUNTIME 为已挂载 Runtime；HANDLER 为零参函数或 nil。
 
-**语义。** 当活动作用域链上没有 Host 声明 `:on-dismiss`（且不在内层局部/模态边界内）时由 Escape 触发。供 `etaf-posframe` 等浮层宿主把 Escape 收口进 ETAF 单槽位键表，避免叠装额外 emulation map。
+**语义。** 当活动作用域链上没有 Host 声明 `:on-dismiss`（且不在内层局部/模态边界内）时由 Escape 触发。供浮动面板宿主（`etaf-posframe-*`）把 Escape 收口进 ETAF 单槽位键表，避免叠装额外 emulation map。
 
 **返回。** HANDLER。
 
@@ -611,7 +611,7 @@ Ebox 让库作者创建原生 keymap，其交互形态与 ETAF 把 Host 回调�
 
 <!-- index: 键层扩展; 基础键表钩子; 作用域内省; 回退绑定 -->
 
-`etaf-shell` 等外壳与工作区包通过以下钩子、变量与查询辅助函数，把工作区窗格、命令面板、快捷跳转、缓冲区内帮助与关闭处理挂到 ETAF 单槽位键层上，无需调用内部函数。
+工作区外壳等高层子系统通过以下钩子、变量与查询辅助函数，把工作区窗格、命令面板、快捷跳转、缓冲区内帮助与关闭处理挂到 ETAF 单槽位键层上，无需调用内部函数。
 
 #### Hook: etaf-keys-base-binding-functions
 
@@ -623,7 +623,7 @@ Ebox 让库作者创建原生 keymap，其交互形态与 ETAF 把 Host 回调�
 
 可选函数 `(RUNTIME)`，返回 RUNTIME 的窗格作用域信息 plist，或 nil。
 
-**语义。** 返回含 `:panes`（当前作用域内可见窗格）、`:all-panes`（RUNTIME 全部窗格）与 `:active-pane`（当前活动窗格 plist，含 `:id`、`:label`、`:ref` 与可选 `:keymap`）的 plist。加载 `etaf-shell` 时自动安装。
+**语义。** 返回含 `:panes`（当前作用域内可见窗格）、`:all-panes`（RUNTIME 全部窗格）与 `:active-pane`（当前活动窗格 plist，含 `:id`、`:label`、`:ref` 与可选 `:keymap`）的 plist。由 ETAF 工作区窗格层自动安装。
 
 #### Hook: etaf-keys-pane-focus-hook
 

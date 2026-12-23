@@ -21,9 +21,6 @@
 (require 'etaf-youtube-store)
 (require 'etaf-youtube-state)
 
-(defvar etaf-youtube--step-queue-fn nil
-  "Callback `(APP DELTA &optional FROM-END)' advancing playback queue.")
-
 ;;; ---------------------------------------------------------------------------
 ;;; Background audio-only playback & teardown
 ;;; ---------------------------------------------------------------------------
@@ -99,7 +96,6 @@
   (when-let* ((watch (plist-get app :watch)))
     (etaf-media-watch-configure watch :buffer (plist-get app :buffer))
     (etaf-media-watch-dispose watch))
-  (etaf-youtube--stop-player-timer app)
   (etaf-youtube--bg-audio-stop app)
   (when-let* ((timer (plist-get app :toast-timer)))
     (cancel-timer timer)
@@ -142,7 +138,7 @@
       (etaf-youtube--set app :live-duration (float dur))
       (etaf-youtube--set app :live-duration-text (etaf-youtube--clock dur))))
   (etaf-youtube--merge-chapters app)
-  (etaf-youtube--start-player-timer app))
+  (etaf-media-watch-tick (plist-get app :watch)))
 
 (defun etaf-youtube--resolve-media (app id &optional quality start-pos force)
   "Resolve video ID's media at QUALITY (or APP's choice) for APP."
@@ -162,7 +158,6 @@
           (etaf-youtube--apply-resolved-media app media start-pos))
       (etaf-youtube--set app :loading-reason 'resolving)
       (etaf-youtube--write app :media-status (list :state 'loading))
-      (etaf-youtube--start-player-timer app)
       (etaf-youtube--request
        app :source (list "source" id "--quality" (number-to-string quality))
        (lambda (result)
@@ -199,7 +194,7 @@
         (etaf-youtube--write app :has-frame nil)
         (etaf-youtube--write app :buffering t)
         (etaf-youtube--write app :media updated))
-      (etaf-youtube--start-player-timer app)
+      (etaf-media-watch-tick (plist-get app :watch))
       (etaf-youtube--note app
                           (format "已切换至 %s %s（从 %s 续播）"
                                   (or (plist-get stream :label) (format "%dp" height))
@@ -227,7 +222,7 @@
             (etaf-youtube--write app :has-frame nil)
             (etaf-youtube--write app :buffering t)
             (etaf-youtube--write app :media updated))
-          (etaf-youtube--start-player-timer app)
+          (etaf-media-watch-tick (plist-get app :watch))
           (etaf-youtube--note app "已切换至备用传输协议线路" 'info))
       (when-let* ((id (or (plist-get (etaf-youtube--read app :video) :id)
                           (plist-get (plist-get (etaf-youtube--read app :route) :args) :id))))
@@ -239,21 +234,8 @@
         (etaf-youtube--resolve-media app id nil pos t)))))
 
 ;;; ---------------------------------------------------------------------------
-;;; Retained Host 200ms HUD & Live Activity
+;;; Retained Host HUD Extras (Spinner, Status, Audio-Only) & Live Activity
 ;;; ---------------------------------------------------------------------------
-
-(defun etaf-youtube--start-player-timer (app)
-  "Start APP's 200ms zero-rerender Watch HUD poll timer."
-  (unless (plist-get app :player-timer)
-    (etaf-youtube--set app :player-timer
-                       (run-at-time 0.20 0.20
-                                    (lambda () (etaf-youtube--sync-player app))))))
-
-(defun etaf-youtube--stop-player-timer (app)
-  "Stop APP's HUD poll timer."
-  (when-let* ((timer (plist-get app :player-timer)))
-    (cancel-timer timer)
-    (etaf-youtube--set app :player-timer nil)))
 
 (defun etaf-youtube--next-spinner-glyph (app)
   "Advance and return the next Braille spinner glyph for APP."
@@ -287,63 +269,13 @@
       (cons (format "%s 正在缓冲…" glyph)
             (format "%s 缓冲中…" glyph))))))
 
-(defun etaf-youtube--publish-hud-watch (runtime loading-p entries time-str dur-str prev-time prev-dur)
-  "Push Retained Host HUD leaf updates into the main Watch RUNTIME."
-  (when runtime
-    (let* ((updates nil)
-           (vp (etaf-youtube--runtime-viewport runtime))
-           (met (etaf-youtube--runtime-metrics runtime))
-           (cw (max 1 (or (plist-get met :char-width) 8)))
-           (cols (max 24 (floor (or (car-safe vp) 960) cw)))
-           (c-time (cond (loading-p (if (< cols 44) "···" "··· 缓冲中"))
-                         ((>= cols 52) (format "%s / %s" time-str dur-str))
-                         ((>= cols 30) time-str)
-                         (t "")))
-           (c-prev (cond (loading-p "")
-                         ((>= cols 52) (format "%s / %s" prev-time prev-dur))
-                         ((>= cols 30) prev-time)
-                         (t ""))))
-      (dolist (entry entries)
-        (when (and (not (equal (nth 1 entry) (nth 2 entry)))
-                   (etaf-runtime-host-props-for runtime (car entry)))
-          (push (cons (car entry) (nth 1 entry)) updates)))
-      (when (and (not (equal c-time c-prev))
-                 (etaf-runtime-host-props-for runtime etaf-youtube--hud-cinema-time-ref))
-        (push (cons etaf-youtube--hud-cinema-time-ref c-time) updates))
-      (etaf-youtube--runtime-update-hosts runtime updates))))
-
-(defun etaf-youtube--publish-hud-pip (loading-p time-str dur-str prev-time prev-dur sub-str prev-sub)
-  "Push Retained Host HUD leaf updates into the active YouTube PiP buffer."
-  (when-let* ((pbuf (etaf-pip-buffer etaf-youtube--pip-id))
-              ((buffer-live-p pbuf))
-              (prt (etaf-runtime-for-buffer pbuf))
-              ((etaf-runtime-mounted-p prt)))
-    (let* ((bounds (etaf-pip-bounds etaf-youtube--pip-id))
-           (pcols (or (plist-get bounds :cols) 58))
-           (p-full (>= pcols 52))
-           (p-show (>= pcols 30))
-           (p-time (cond (loading-p (if (< pcols 44) "···" "··· 缓冲中"))
-                         (p-full (format "%s / %s" time-str dur-str))
-                         (p-show time-str) (t "")))
-           (p-prev (cond (loading-p "")
-                         (p-full (format "%s / %s" prev-time prev-dur))
-                         (p-show prev-time) (t "")))
-           (p-sub (if (string-empty-p sub-str) "" (concat "CC  " sub-str)))
-           (p-prev-sub (if (string-empty-p prev-sub) "" (concat "CC  " prev-sub)))
-           (p-updates nil))
-      (when (and (not (equal p-time p-prev))
-                 (etaf-runtime-host-props-for prt etaf-youtube--pip-time-ref))
-        (push (cons etaf-youtube--pip-time-ref p-time) p-updates))
-      (when (and (not (equal p-sub p-prev-sub))
-                 (etaf-runtime-host-props-for prt etaf-youtube--pip-subtitle-ref))
-        (push (cons etaf-youtube--pip-subtitle-ref p-sub) p-updates))
-      (etaf-youtube--runtime-update-hosts prt p-updates))))
-
-(defun etaf-youtube--publish-hud (app pos dur buffering status-override)
-  "Push changed Watch HUD leaf nodes through Retained Host updates (0 reflow)."
+(defun etaf-youtube--publish-hud (app pos dur buffering status-override &optional push-all)
+  "Publish YouTube-specific spinner/status Hosts (and full HUD when PUSH-ALL).
+When video playback is mounted, core clock, subtitle, progress, and PiP HUD
+leaves are published by `etaf-media-watch'; PUSH-ALL handles audio-only and
+pre-mount resolving ticks."
   (let* ((time-str (etaf-youtube--clock pos))
          (dur-str (etaf-youtube--clock dur))
-         (sub-str (or (etaf-youtube-caption-text app) ""))
          (audio-only (etaf-youtube--read app :audio-only))
          (has-frame (etaf-youtube--read app :has-frame))
          (src (etaf-youtube-media-src app))
@@ -365,41 +297,41 @@
                                        (if (plist-get m :codec_label)
                                            (format " %s" (plist-get m :codec_label)) ""))
                              ""))))
-         (pct (if (> dur 0) (min 100.0 (max 0.0 (* 100.0 (/ (float pos) dur)))) 0.0))
          (prev-time (plist-get app :live-time-text))
          (prev-dur (plist-get app :live-duration-text))
-         (prev-sub (plist-get app :live-subtitle-text))
          (prev-status (plist-get app :live-status-text))
          (prev-spinner (plist-get app :live-spinner-text))
          (buf (plist-get app :buffer))
          (runtime (and buf (buffer-live-p buf) (etaf-runtime-for-buffer buf)))
-         (in-watch (eq (plist-get (etaf-youtube--read app :route) :view) 'watch)))
+         (in-watch (eq (plist-get (etaf-youtube--read app :route) :view) 'watch))
+         (updates nil))
     (etaf-youtube--set app :live-time-text time-str)
     (etaf-youtube--set app :live-duration-text dur-str)
-    (etaf-youtube--set app :live-subtitle-text sub-str)
     (etaf-youtube--set app :live-status-text status-str)
     (etaf-youtube--set app :live-spinner-text spinner-str)
-    (when in-watch
-      (etaf-youtube--publish-hud-watch
-       runtime loading-p
-       (list (list etaf-youtube--hud-time-ref time-str prev-time)
-             (list etaf-youtube--hud-duration-ref dur-str prev-dur)
-             (list etaf-youtube--hud-subtitle-ref sub-str prev-sub)
-             (list etaf-youtube--hud-status-ref status-str prev-status)
-             (list etaf-youtube--hud-spinner-ref spinner-str prev-spinner))
-       time-str dur-str prev-time prev-dur))
-    (etaf-youtube--publish-hud-pip
-     loading-p time-str dur-str prev-time prev-dur sub-str prev-sub)
-    (when (and (or in-watch (etaf-pip-active-p etaf-youtube--pip-id))
-               (not (etaf-youtube--read app :scrub)))
-      (let ((cur-pct (etaf-youtube--read app :progress-ref)))
-        (when (or (not (numberp cur-pct))
-                  (>= (abs (- pct cur-pct)) 0.25)
-                  (and (= pct 0.0) (/= cur-pct 0.0))
-                  (and (= pct 100.0) (/= cur-pct 100.0)))
+    (when (and in-watch runtime (etaf-runtime-mounted-p runtime))
+      (dolist (entry
+               (append
+                (list (list etaf-youtube--hud-status-ref status-str prev-status)
+                      (list etaf-youtube--hud-spinner-ref spinner-str prev-spinner))
+                (when push-all
+                  (let ((sub-str (or (etaf-youtube--caption-text-at app pos) ""))
+                        (prev-sub (plist-get app :live-subtitle-text)))
+                    (etaf-youtube--set app :live-subtitle-text sub-str)
+                    (list (list etaf-youtube--hud-time-ref time-str prev-time)
+                          (list etaf-youtube--hud-duration-ref dur-str prev-dur)
+                          (list etaf-youtube--hud-subtitle-ref sub-str prev-sub))))))
+        (when (and (not (equal (nth 1 entry) (nth 2 entry)))
+                   (etaf-runtime-host-props-for runtime (car entry)))
+          (push (cons (car entry) (nth 1 entry)) updates)))
+      (etaf-youtube--runtime-update-hosts runtime updates))
+    (when (and push-all in-watch (not (etaf-youtube--read app :scrub)))
+      (let ((pct (if (> dur 0) (min 100.0 (max 0.0 (* 100.0 (/ (float pos) dur)))) 0.0))
+            (cur-pct (etaf-youtube--read app :progress-ref)))
+        (when (or (not (numberp cur-pct)) (>= (abs (- pct cur-pct)) 0.25))
           (etaf-youtube--write app :progress-ref pct))))))
 
-(defun etaf-youtube--sync-activity (app pos dur)
+(defun etaf-youtube--sync-activity (app pos dur &optional on-next)
   "Publish APP's playback state to `etaf-activity-publish' when available."
   (when (fboundp 'etaf-activity-publish)
     (let* ((video (etaf-youtube--read app :video))
@@ -434,35 +366,29 @@
                :owner-runtime rt
                :open (lambda () (when (buffer-live-p buf) (pop-to-buffer buf)))
                :actions
-               (list (list :id 'toggle :label (if playing "⏸" "▶")
-                           :fn (lambda () (etaf-youtube-toggle-playback app)))
-                     (list :id 'next :label "下一条"
-                           :fn (lambda ()
-                                 (when (functionp etaf-youtube--step-queue-fn)
-                                   (funcall etaf-youtube--step-queue-fn app 1)))))))))))
+               (delq nil
+                     (list (list :id 'toggle :label (if playing "⏸" "▶")
+                                 :fn (lambda () (etaf-youtube-toggle-playback app)))
+                           (when (functionp on-next)
+                             (list :id 'next :label "下一条" :fn on-next))))))))))
 
-(defun etaf-youtube--sync-player-audio (app)
+(defun etaf-youtube--sync-player-audio (app &optional on-next on-ended)
   "Advance audio-only background HUD and handle natural end for APP."
   (let* ((pos (etaf-youtube--bg-audio-position app))
          (dur (float (or (plist-get app :live-duration)
                          (etaf-youtube--read app :duration) 0)))
          (proc (plist-get app :bg-audio-proc)))
     (etaf-youtube--set app :live-position pos)
-    (etaf-youtube--publish-hud app pos dur nil "♫ 纯音频后台")
-    (etaf-youtube--sync-activity app pos dur)
+    (etaf-youtube--publish-hud app pos dur nil "♫ 纯音频后台" t)
+    (etaf-youtube--sync-activity app pos dur on-next)
     (if (and proc (not (process-live-p proc)) (etaf-youtube--read app :playing))
-        (progn
-          (etaf-youtube--write app :playing nil)
-          (etaf-youtube--record-resume app t 0)
-          (when (and (etaf-youtube--read app :auto-next)
-                     (functionp etaf-youtube--step-queue-fn))
-            (funcall etaf-youtube--step-queue-fn app 1 t)))
+        (when (functionp on-ended)
+          (funcall on-ended))
       (etaf-youtube--record-resume app nil pos))))
 
-(defun etaf-youtube--sync-player-video (app state)
-  "Update APP telemetry, pending seek, and end handling from video STATE."
-  (let* ((playing (and (plist-get state :playing) t))
-         (presented (or (plist-get state :presented) 0))
+(defun etaf-youtube--sync-player-video (app state &optional on-next)
+  "Update YouTube-specific telemetry and pending seek from video STATE."
+  (let* ((presented (or (plist-get state :presented) 0))
          (ended (and (plist-get state :ended) t))
          (err (plist-get state :error))
          (raw-buf (and (plist-get state :buffering) t))
@@ -483,8 +409,6 @@
       (etaf-youtube--write app :has-frame t))
     (when (and buf-p (etaf-youtube--read app :has-frame))
       (etaf-youtube--set app :loading-reason 'buffering))
-    (unless (eq playing (and (etaf-youtube--read app :playing) t))
-      (etaf-youtube--write app :playing playing))
     (unless (eq buf-p (and (etaf-youtube--read app :buffering) t))
       (etaf-youtube--write app :buffering buf-p))
     (when (and err (not (equal err (etaf-youtube--read app :play-error))))
@@ -495,30 +419,19 @@
          err)))
     (when-let* ((seek (etaf-youtube--read app :pending-seek)))
       (etaf-youtube--write app :pending-seek nil)
-      (etaf-youtube--video-call (etaf-youtube--active-handle app) #'etaf-video-seek seek)
+      (etaf-media-watch-seek (plist-get app :watch) seek)
       (etaf-youtube--set app :live-position (float seek))
       (setq pos (float seek)))
-    (etaf-youtube--publish-hud app pos dur buf-p nil)
-    (etaf-youtube--sync-activity app pos dur)
-    (if ended
-        (unless (plist-get app :ended-seen)
-          (etaf-youtube--set app :ended-seen t)
-          (etaf-youtube--write app :playing nil)
-          (etaf-youtube--record-resume app t 0)
-          (when (and (not err) (etaf-youtube--read app :auto-next)
-                     (functionp etaf-youtube--step-queue-fn))
-            (funcall etaf-youtube--step-queue-fn app 1 t)))
-      (etaf-youtube--set app :ended-seen nil)
-      (etaf-youtube--record-resume app nil pos))))
+    (etaf-youtube--publish-hud app pos dur buf-p nil nil)
+    (etaf-youtube--sync-activity app pos dur on-next)))
 
-(defun etaf-youtube--sync-player (app)
-  "Read mounted player (or background audio) telemetry at 200ms without rerender."
+(defun etaf-youtube--sync-player (app &optional state on-next on-ended)
+  "Handle `etaf-media-watch' 4Hz `:on-tick' for APP with video STATE."
   (cond
    ((etaf-youtube--read app :audio-only)
-    (etaf-youtube--sync-player-audio app))
-   ((when-let* ((state (etaf-youtube--player-state app)))
-      (etaf-youtube--sync-player-video app state)
-      t))
+    (etaf-youtube--sync-player-audio app on-next on-ended))
+   (state
+    (etaf-youtube--sync-player-video app state on-next))
    ((and (or (eq (plist-get (etaf-youtube--read app :route) :view) 'watch)
              (etaf-youtube--read app :pip-active))
          (not (etaf-youtube--read app :play-error))
@@ -527,7 +440,7 @@
                           (etaf-youtube--read app :position) 0)))
           (dur (float (or (plist-get app :live-duration)
                           (etaf-youtube--read app :duration) 0))))
-      (etaf-youtube--publish-hud app pos dur t nil)))))
+      (etaf-youtube--publish-hud app pos dur t nil t)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Playback controls
@@ -550,11 +463,7 @@
     (when-let* ((video (etaf-youtube--read app :video)))
       (etaf-youtube--resolve-media app (plist-get video :id))))
    ((etaf-youtube--player-state app)
-    (etaf-youtube--video-call (etaf-youtube--active-handle app)
-                              #'etaf-video-toggle-playback)
-    (let ((playing (and (plist-get (etaf-youtube--player-state app) :playing) t)))
-      (etaf-youtube--write app :playing playing)
-      (unless playing (etaf-youtube--record-resume app t))))
+    (etaf-media-watch-play-pause (plist-get app :watch)))
    (t (etaf-youtube--note app "播放器正在准备中…" 'info)))
   app)
 
@@ -570,18 +479,18 @@
      ((etaf-youtube--read app :audio-only)
       (etaf-youtube--set app :bg-audio-base-pos (float target))
       (when (etaf-youtube--read app :playing)
-        (etaf-youtube--bg-audio-start app target)))
+        (etaf-youtube--bg-audio-start app target))
+      (etaf-youtube--publish-hud app (float target) duration nil nil t))
      ((etaf-youtube--player-state app)
-      (etaf-youtube--video-call (etaf-youtube--active-handle app)
-                                #'etaf-video-seek target)
+      (etaf-media-watch-seek (plist-get app :watch) target)
       (when (and (etaf-youtube--read app :playing)
                  (plist-get (etaf-youtube--player-state app) :buffering))
         (etaf-youtube--set app :loading-reason 'buffering)
         (etaf-youtube--write app :buffering t)))
      (t
-      (etaf-youtube--write app :pending-seek target)))
-    (etaf-youtube--publish-hud app (float target) duration
-                               (etaf-youtube--read app :buffering) nil))
+      (etaf-youtube--write app :pending-seek target)
+      (etaf-youtube--publish-hud app (float target) duration
+                                 (etaf-youtube--read app :buffering) nil t))))
   app)
 
 (defun etaf-youtube-seek-by (app delta)
@@ -669,7 +578,6 @@
         (progn
           (etaf-youtube--write app :audio-only t)
           (etaf-youtube--bg-audio-start app pos)
-          (etaf-youtube--start-player-timer app)
           (etaf-youtube--note app "已进入纯音频后台模式（按 b 返回列表仍可继续听）" 'info))
       (let ((resume-pos (etaf-youtube--bg-audio-position app)))
         (etaf-youtube--bg-audio-stop app)
@@ -682,7 +590,7 @@
           (etaf-youtube--write app :has-frame nil)
           (etaf-youtube--write app :buffering t)
           (etaf-youtube--write app :audio-only nil))
-        (etaf-youtube--start-player-timer app)
+        (etaf-media-watch-tick (plist-get app :watch))
         (etaf-youtube--note app "已恢复视频画面" 'info)))))
 
 (defun etaf-youtube--toggle-auto-next (app)
@@ -706,10 +614,7 @@
           (etaf-youtube--write app :captions-on nil)
           (etaf-youtube--write app :captions nil)
           (etaf-youtube--write app :caption-language nil))
-        (etaf-youtube--publish-hud app
-                                   (or (plist-get app :live-position) 0)
-                                   (or (plist-get app :live-duration) 0)
-                                   nil nil))
+        (etaf-media-watch-tick (plist-get app :watch)))
     (let* ((language (plist-get track :language))
            (url (etaf-youtube--nonempty-string (plist-get track :url)))
            (video (etaf-youtube--read app :video))
@@ -731,10 +636,7 @@
                           (vec (vconcat cues)))
                      (etaf-youtube--set app :caption-vec vec)
                      (etaf-youtube--write app :captions val)
-                     (etaf-youtube--publish-hud app
-                                                (or (plist-get app :live-position) 0)
-                                                (or (plist-get app :live-duration) 0)
-                                                nil nil))
+                     (etaf-media-watch-tick (plist-get app :watch)))
                  (etaf-youtube--set app :caption-vec nil)
                  (etaf-batch
                    (etaf-youtube--write app :captions-on nil)

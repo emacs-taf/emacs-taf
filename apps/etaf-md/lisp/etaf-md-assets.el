@@ -16,8 +16,8 @@
 (require 'etaf)
 (require 'etaf-doc)
 (require 'etaf-md-session)
+(require 'etaf-md-parse)
 (require 'etaf-md-nav)
-(require 'etaf-md-env)
 
 (defvar pulse-flag)
 (defvar pulse-delay)
@@ -229,16 +229,16 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
       (walk blocks))
     (delete-dups (nreverse found))))
 
-(defun etaf-md-assets--store-and-refresh (session key value)
-  "Store VALUE under KEY in SESSION's `:assets' cache and refresh blocks."
+(defun etaf-md-assets--store-and-refresh (session key value &optional on-refresh)
+  "Store VALUE under KEY in SESSION's `:assets' cache and invoke ON-REFRESH."
   (when session
     (puthash key value (etaf-md-assets--cache session))
     (when (and (buffer-live-p (plist-get session :buffer))
-               etaf-md--refresh-assets-fn)
-      (funcall etaf-md--refresh-assets-fn session))))
+               (functionp on-refresh))
+      (funcall on-refresh session))))
 
-(defun etaf-md-assets-request (session)
-  "Kick off missing async workspace assets for SESSION."
+(defun etaf-md-assets-request (session &optional on-refresh)
+  "Kick off missing async workspace assets for SESSION, calling ON-REFRESH."
   (when (and session (buffer-live-p (plist-get session :buffer)))
     (let* ((doc (etaf-md--read session :document))
            (blocks (mapcar (lambda (e) (or (plist-get e :block) e))
@@ -256,10 +256,12 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
           (unless (or (gethash key cache) (gethash key pending))
             (puthash key t pending)
             (if (not etaf-md-allow-local-read)
-                (etaf-md-assets--store-and-refresh session key (list :error "本地读取已禁用"))
+                (etaf-md-assets--store-and-refresh
+                 session key (list :error "本地读取已禁用") on-refresh)
               (let ((dir (etaf-md-assets--session-dir session))
                     (done (lambda (res)
-                            (etaf-md-assets--store-and-refresh session key res))))
+                            (etaf-md-assets--store-and-refresh
+                             session key res on-refresh))))
                 (pcase name
                   ("git-log"
                    (etaf-doc-assets-git-log-async
@@ -289,8 +291,9 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
            nil)
        (yes-or-no-p (format "允许在预览文档中执行 %s？" description))))))
 
-(defun etaf-md-assets-run-command (session env cmd &optional cwd)
-  "Run shell CMD for ENV's `run' container in SESSION after trust check."
+(defun etaf-md-assets-run-command (session set-state-fn cmd &optional cwd)
+  "Run shell CMD for a `run' container in SESSION after trust check.
+SET-STATE-FN accepts `(KEY VALUE)' to store `:run-result' block state."
   (let* ((trimmed (string-trim (or cmd "")))
          (dir (if (and cwd (not (string-blank-p cwd)))
                   (etaf-md-assets--safe-path session cwd)
@@ -302,11 +305,10 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
       (message "工作目录超出允许范围：%s" cwd))
      ((etaf-md-assets--confirm-action (format "命令 `%s`" trimmed))
       (let ((start (float-time)))
-        (etaf-md-set-block-state
-         env :run-result
-         (list :status 'running :lines (list (list :time (format-time-string "%H:%M:%S")
-                                                   :level "INFO"
-                                                   :message (format "$ %s" trimmed)))))
+        (funcall set-state-fn :run-result
+                 (list :status 'running :lines (list (list :time (format-time-string "%H:%M:%S")
+                                                           :level "INFO"
+                                                           :message (format "$ %s" trimmed)))))
         (etaf-process-run
          (list shell-file-name shell-command-switch trimmed)
          :name "etaf-md-run"
@@ -329,12 +331,11 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
                                      :level (if ok "OUT" "ERR")
                                      :message l))
                              (seq-take (split-string raw "\n") 80)))))
-             (etaf-md-set-block-state
-              env :run-result
-              (list :status (if ok 'ok 'error)
-                    :exit exit-code
-                    :duration elapsed
-                    :lines out-lines))))))))))
+             (funcall set-state-fn :run-result
+                      (list :status (if ok 'ok 'error)
+                            :exit exit-code
+                            :duration elapsed
+                            :lines out-lines))))))))))
 
 (defun etaf-md-assets--toggle-checkbox-in-string (text begin line-offset)
   "Toggle Markdown task checkbox on line at BEGIN + LINE-OFFSET in TEXT."
@@ -350,8 +351,10 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
             (replace-match (concat "\\1" next "\\3") t nil)
             (buffer-string)))))))
 
-(defun etaf-md-assets-toggle-task (session block item _item-index)
-  "Toggle GFM task ITEM inside BLOCK for SESSION and update source/preview."
+(defun etaf-md-assets-toggle-task (session block item _item-index &optional on-publish)
+  "Toggle GFM task ITEM inside BLOCK for SESSION and update source/preview.
+When source changes outside a live buffer, invokes ON-PUBLISH with
+`(SESSION UPDATED)'."
   (when (and session etaf-md-interactive-checkbox)
     (let* ((begin (plist-get block :begin))
            (line-offset (or (plist-get item :line-offset) 0))
@@ -369,20 +372,19 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
                 (let ((next (if (equal (match-string 2) " ") "x" " ")))
                   (replace-match (concat "\\1" next "\\3") t nil)))))))
        ((and file (file-writable-p file))
-        (let* ((old (when etaf-md--session-text-fn
-                      (funcall etaf-md--session-text-fn session)))
+        (let* ((old (if (file-readable-p file) (etaf-md--read-source file) ""))
                (updated (etaf-md-assets--toggle-checkbox-in-string old begin line-offset)))
           (when updated
             (with-temp-file file (insert updated))
-            (when etaf-md--publish-fn
-              (funcall etaf-md--publish-fn session updated)))))
+            (when (functionp on-publish)
+              (funcall on-publish session updated)))))
        ((plist-get session :text)
         (let* ((old (plist-get session :text))
                (updated (etaf-md-assets--toggle-checkbox-in-string old begin line-offset)))
           (when updated
             (plist-put session :text updated)
-            (when etaf-md--publish-fn
-              (funcall etaf-md--publish-fn session updated)))))))))
+            (when (functionp on-publish)
+              (funcall on-publish session updated)))))))))
 
 (defun etaf-md-assets-open-wiki-link (session target anchor _label)
   "Resolve and open wiki-link `[[TARGET#ANCHOR]]' for SESSION."
@@ -431,14 +433,6 @@ Applies uniformly to images, animated GIF/WebP and playable videos."
           (recenter)
           (etaf-md--pulse-line (point))))
     (message "无法打开文件：%s" abs-path)))
-
-(setq etaf-md--jump-file-fn 'etaf-md-assets-jump-file
-      etaf-md--open-symbol-fn 'etaf-md-assets-open-symbol
-      etaf-md--run-command-fn 'etaf-md-assets-run-command)
-(etaf-md--register-asset-attacher
- 'assets (lambda (block _env session)
-           (if session (etaf-md-assets-attach block session) block)))
-(etaf-md--register-asset-requester 'assets 'etaf-md-assets-request)
 
 (provide 'etaf-md-assets)
 ;;; etaf-md-assets.el ends here

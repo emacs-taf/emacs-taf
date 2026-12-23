@@ -421,7 +421,31 @@ token 在包含它的声明被降级时解析：内联 Host 属性在 Host 提�
 
 **语义。** 宿主按这个顺序渲染自己的切换控件；值为 nil 表示内容没有切换，宿主也不画切换。
 
-#### Function: etaf-ui-color-contrast (from to)
+#### Function: etaf-color-hex (color)
+
+把 COLOR 解析为 `#RRGGBB`，无法解析时返回 nil。
+
+**参数。** COLOR 为 `#RRGGBB` 字符串或 Emacs 可识别的颜色名称。
+
+**返回。** `#RRGGBB` 字符串，或 nil。
+
+**语义。** `#RRGGBB` 字符串直接归一化而不经过终端色表量化；命名颜色经 Emacs 颜色表解析。
+
+**参见。** `etaf-color-luminance`、`etaf-color-contrast`。
+
+#### Function: etaf-color-luminance (color)
+
+返回 COLOR 的 WCAG 相对亮度（`0.0..1.0`），无法解析时返回 nil。
+
+**参数。** COLOR 为 `#RRGGBB` 字符串或 Emacs 可识别的颜色名称。
+
+**返回。** 0.0 到 1.0 之间的浮点数，或 nil。
+
+**语义。** 按 WCAG 2.x 对 sRGB 通道做线性化，使对比度与明暗表面判定在经过伽马编码的颜色上保持准确。
+
+**参见。** `etaf-color-hex`、`etaf-color-contrast`。
+
+#### Function: etaf-color-contrast (from to)
 
 返回 FROM 与 TO 之间的 WCAG 对比度，从 1 到 21。
 
@@ -431,9 +455,9 @@ token 在包含它的声明被降级时解析：内联 Host 属性在 Host 提�
 
 **语义。** 有一边 Emacs 解析不出来时对比度无法测量，返回 0——它读作「没人验证过的颜色」，而不是「恰好没有对比」。检查主题或配色是否达标时用它，不要凭深浅肉眼判断。
 
-**参见。** `etaf-ui-color-legible`、`etaf-theme-token`。
+**参见。** `etaf-color-legible`、`etaf-theme-token`。
 
-#### Function: etaf-ui-color-legible (color background &optional ratio)
+#### Function: etaf-color-legible (color background &optional ratio)
 
 返回在 BACKGROUND 上仍然好读的 COLOR，并保住它的色相。
 
@@ -443,7 +467,37 @@ token 在包含它的声明被降级时解析：内联 Host 属性在 Host 提�
 
 **语义。** 为一种页面写的语法色换到另一种页面上会消失：暗色主题给字符串的浅粉在白页上什么都看不见。COLOR 在浅表面上朝黑混、在深表面上朝白混，一小步一小步直到达到 RATIO；本来就达标的颜色原样返回。不是 `#RRGGBB` 写法的颜色也原样返回，因为它无法在这里混合。结果按 （COLOR BACKGROUND RATIO） 缓存，因为页面每次重绘都会重画代码块。
 
-**参见。** `etaf-ui-color-contrast`、`etaf-theme-resolve-palette`。
+**参见。** `etaf-color-contrast`、`etaf-theme-resolve-palette`。
+
+#### Function: etaf-state-hover-shift (color)
+
+返回面向浅底或幽灵控件悬停填充轻度偏移后的 COLOR。
+
+**参数。** COLOR 为 `#RRGGBB` 或主题颜色字符串。
+
+**返回。** 偏移后的 `#RRGGBB` 字符串，无法解析时原样返回 COLOR。
+
+**参见。** `etaf-state-hover-deepen`、`etaf-color-hex`。
+
+#### Function: etaf-state-hover-deepen (color)
+
+返回面向实心填充控件悬停态加深偏移后的 COLOR。
+
+**参数。** COLOR 为 `#RRGGBB` 或主题颜色字符串。
+
+**返回。** 偏移后的 `#RRGGBB` 字符串，无法解析时原样返回 COLOR。
+
+**参见。** `etaf-state-hover-shift`、`etaf-color-hex`。
+
+#### Function: etaf-style-border (value &optional width)
+
+由语义 ETAF Theme 值 VALUE 与可选像素宽度 WIDTH（默认 1）生成规范边框声明。
+
+**参数。** VALUE 为颜色字符串或边框 token 值；WIDTH 为可选正像素宽度，默认 1。
+
+**返回。** 规范的 Ebox `:border` 样式值。
+
+**参见。** `etaf-theme-token`。
 
 ## 规则文件
 

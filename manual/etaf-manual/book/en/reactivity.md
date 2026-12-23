@@ -629,7 +629,7 @@ Register the zero-argument FUNCTION to run when the active Scope stops, and retu
 
 <!-- index: render phase; tracking; lazy ref; active scope -->
 
-Higher-layer packages such as `etaf-data` and `etaf-anim` enforce the render-phase guard, allocate per-key cells lazily during rendering, and inspect the active Scope through these five extension ports.
+Higher-layer subsystems such as reactive stores, data controllers and animations enforce the render-phase guard, allocate per-key cells lazily during rendering, and inspect the active Scope through these five extension ports.
 
 #### Function: etaf-render-phase-p ()
 
