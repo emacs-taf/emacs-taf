@@ -30,6 +30,12 @@
 (declare-function etaf-org--env "etaf-org-model" (session))
 (declare-function etaf-org--block-view "etaf-org-views" (block env))
 (declare-function etaf-org--propagate-target "etaf-org-model" (session target-id key value))
+(declare-function etaf-org--code-block-view "etaf-org-views" (block env &optional label opts))
+(declare-function etaf-org--code-runs "etaf-org-views" (language text env))
+(declare-function etaf-org--code-lines "etaf-org-views" (text runs))
+(declare-function etaf-org--act "etaf-org-views" (env key &rest args))
+(declare-function etaf-org-assets-run-command "etaf-org-assets" (env cmd &optional cwd))
+(defvar etaf-org-allow-actions)
 
 (cl-defstruct (etaf-org-env (:constructor etaf-org-env-create)
                             (:copier nil))
@@ -445,6 +451,79 @@ target block."
              (and (etaf-org-env-legacy-env env)
                   (plist-get (etaf-org-env-legacy-env env) :width))
              88)))
+
+(defun etaf-org--doc-ctx-open-file (env abs-path &optional line)
+  "Open ABS-PATH at optional LINE via ENV's legacy code-link hook or Emacs."
+  (let ((leg (etaf-org-env-legacy-env env)))
+    (if (and leg (plist-get (plist-get leg :actions) :open-code-link))
+        (etaf-org--act leg :open-code-link abs-path (or line 1))
+      (find-file-other-window abs-path)
+      (when (and (integerp line) (> line 0))
+        (goto-char (point-min))
+        (forward-line (1- line))))))
+
+(defun etaf-org--doc-ctx (env &optional extra)
+  "Build an `etaf-doc-ctx' adapter wrapping `etaf-org-env' ENV.
+Optional plist EXTRA overrides or extends keyword arguments."
+  (let* ((slot (etaf-org-env-slot env))
+         (scope (etaf-org-env-state-scope env))
+         (base-id (or (and (listp slot) (plist-get slot :key))
+                      (sxhash (etaf-org-env-node env))))
+         (ident (if scope (format "%s-%x" base-id (sxhash scope)) base-id)))
+    (apply
+     #'etaf-doc-ctx-make
+     (append
+      extra
+      (list
+       :palette (etaf-org-env-palette env)
+       :hover-p (etaf-org--hover-p env)
+       :node (etaf-org-env-node env)
+       :type (etaf-org-type env)
+       :identity ident
+       :attr-fn (lambda (key &optional child) (etaf-org-attr env key child))
+       :children-fn (lambda (&optional child) (etaf-org-children env child))
+       :content-fn (lambda (_ctx) (etaf-org-content env))
+       :render-fn (lambda (_ctx nodes) (etaf-org-render env nodes))
+       :child-view-fn (lambda (_ctx child) (etaf-org--paint child env))
+       :paint-node-fn (lambda (_ctx node) (etaf-org--paint node env))
+       :narrow-fn (lambda (_ctx adjust-or-width)
+                    (let ((w (if (functionp adjust-or-width)
+                                 (funcall adjust-or-width (etaf-org-available-width env))
+                               adjust-or-width)))
+                      (etaf-org--doc-ctx (etaf-org--env-with-width env w) extra)))
+       :for-node-fn (lambda (_ctx child &optional width)
+                      (etaf-org--doc-ctx (etaf-org--env-for-node env child width) extra))
+       :available-width-fn (lambda (_ctx) (etaf-org-available-width env))
+       :state-get-fn (lambda (key &optional default)
+                       (etaf-org-block-state env key default))
+       :state-set-fn (lambda (key value) (etaf-org-set-block-state env key value))
+       :follow-link-fn (lambda (target) (etaf-org-follow-link env target))
+       :hairline-fn (lambda (_ctx) (etaf-org--hairline env))
+       :surface-fn (lambda (_ctx word) (etaf-org-surface env word))
+       :accent-fn (lambda (_ctx word &optional soft) (etaf-org-accent env word soft))
+       :code-view-fn (lambda (_ctx text lang &optional start-line)
+                       (let ((blk (list :type 'src-block
+                                        :lang (or lang "text")
+                                        :text (or text ""))))
+                         (when (and (integerp start-line) (> start-line 0))
+                           (setq blk (plist-put blk :switches (format "-n %d" start-line))))
+                         (etaf-org--code-block-view
+                          blk (etaf-org-env-legacy-env env) nil
+                          (list :frame nil :header nil :env env))))
+       :code-runs-fn (lambda (_ctx lines lang)
+                       (when (and lines (stringp lang) (not (string-empty-p lang))
+                                  (not (equal (downcase lang) "text")))
+                         (let* ((leg (etaf-org-env-legacy-env env))
+                                (joined (string-join lines "\n"))
+                                (runs (and leg (etaf-org--code-runs lang joined leg))))
+                           (when runs (vconcat (etaf-org--code-lines joined runs))))))
+       :open-file-fn (lambda (abs-path &optional line)
+                       (etaf-org--doc-ctx-open-file env abs-path line))
+       :open-symbol-fn (lambda (name)
+                         (when-let* ((sym (intern-soft name)))
+                           (describe-symbol sym)))
+       :run-command-fn (lambda (cmd cwd)
+                         (etaf-org-assets-run-command env cmd cwd)))))))
 
 (provide 'etaf-org-env)
 ;;; etaf-org-env.el ends here

@@ -11,8 +11,9 @@
 ;;   bases/<slug>/rows.jsonl   (unmaterialized light rows, one JSON per line)
 ;;   bases/<slug>/items/*.md   (materialized record pages)
 ;;
-;; `.tabella/index.sqlite3' is a rebuildable `etaf-db' SQLite index with 6
-;; tables (`meta', `files', `pages', `bases', `records', `links').  Deleting
+;; `.tabella/index.sqlite3' is a rebuildable `etaf-db' v2 SQLite index with 6
+;; tables (`meta', `files', `pages' + FTS5, `bases', `records' + FTS5, `links')
+;; behind a persistent WAL connection pool with secondary indexes.  Deleting
 ;; the SQLite file and reopening rebuilds it 100% losslessly from disk text.
 
 ;;; Code:
@@ -22,7 +23,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-db)
 (require 'tabella-theme)
 (require 'tabella-frontmatter)
@@ -44,6 +44,13 @@
                        :null-object nil
                        :false-object :false)))
 
+(defun tabella--json-decode-safe (text)
+  "Parse JSON TEXT or return nil on JSON parse error."
+  (when (and (stringp text) (not (string-empty-p (string-trim text))))
+    (condition-case _err
+        (tabella--json-decode text)
+      (json-error nil))))
+
 (defun tabella--json-prepare (val &optional list-as-array)
   "Prepare Elisp VAL for `json-serialize' with explicit null and false tokens.
 When LIST-AS-ARRAY is non-nil, encode nil as an empty JSON vector."
@@ -54,7 +61,6 @@ When LIST-AS-ARRAY is non-nil, encode nil as an empty JSON vector."
    ((vectorp val)
     (vconcat (mapcar (lambda (x) (tabella--json-prepare x)) val)))
    ((and (consp val) (consp (car val)) (symbolp (caar val)))
-    ;; Alist representing a JSON object
     (let ((array-keys '(favorites properties options views field_settings
                         rules sorts hidden_group_ids tags)))
       (mapcar (lambda (pair)
@@ -110,7 +116,7 @@ When LIST-AS-ARRAY is non-nil, encode nil as an empty JSON vector."
             (write-region content nil tmp nil 'silent))
           (rename-file tmp path t))
       (when (file-exists-p tmp)
-        (ignore-errors (delete-file tmp))))))
+        (condition-case _err (delete-file tmp) (file-error nil))))))
 
 (defun tabella--file-stat (abs-path)
   "Return plist (:mtime INT :size INT) for ABS-PATH, or nil if missing."
@@ -123,136 +129,107 @@ When LIST-AS-ARRAY is non-nil, encode nil as an empty JSON vector."
   (secure-hash 'sha256 (encode-coding-string (or text "") 'utf-8-unix)))
 
 ;;; ---------------------------------------------------------------------------
-;;; SQLite schema (6 etaf-db tables with explicit primary keys)
+;;; Multi-table etaf-db v2 schema (6 tables + secondary indexes + FTS5)
 ;;; ---------------------------------------------------------------------------
 
-(defun tabella--meta-table ()
-  (etaf-db-table
-   'meta
-   (list (etaf-db-column :key "key" :type 'text :primary t)
-         (etaf-db-column :value "value" :type 'text :nullable t))
-   :key))
+(defconst tabella--store-schema
+  (etaf-db-define-schema 'tabella
+    :version tabella-store-schema-version
+    :tables
+    '((:name meta
+       :columns ((:key text :primary t)
+                 (:value text :nullable t))
+       :primary-key (:key))
+      (:name files
+       :columns ((:relpath text :primary t)
+                 (:kind text)
+                 (:entity_id text :nullable t)
+                 (:mtime integer)
+                 (:size integer)
+                 (:sha256 text))
+       :primary-key (:relpath)
+       :indexes ((idx_files_kind_entity :kind :entity_id)))
+      (:name pages
+       :columns ((:id text :primary t)
+                 (:title text)
+                 (:parent_id text :nullable t)
+                 (:base_id text :nullable t)
+                 (:relpath text)
+                 (:icon text :nullable t)
+                 (:pinned integer :nullable t)
+                 (:archived integer :nullable t)
+                 (:sort_order integer :nullable t)
+                 (:props_json text :nullable t)
+                 (:excerpt text :nullable t)
+                 (:search_text text :nullable t)
+                 (:created_at text :nullable t)
+                 (:updated_at text :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_pages_parent :parent_id)
+                 (idx_pages_base :base_id)
+                 (idx_pages_sort (:sort_order . asc))
+                 (idx_pages_relpath :relpath))
+       :fts (:name pages_fts
+             :columns (:title :excerpt :search_text)
+             :tokenize "unicode61"))
+      (:name bases
+       :columns ((:id text :primary t)
+                 (:slug text)
+                 (:title text)
+                 (:description text :nullable t)
+                 (:parent_id text :nullable t)
+                 (:icon text :nullable t)
+                 (:pinned integer :nullable t)
+                 (:archived integer :nullable t)
+                 (:sort_order integer :nullable t)
+                 (:relpath text)
+                 (:schema_json text)
+                 (:views_json text)
+                 (:active_view_id text :nullable t)
+                 (:open_pages_in text :nullable t)
+                 (:created_at text :nullable t)
+                 (:updated_at text :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_bases_slug :slug)
+                 (idx_bases_sort (:sort_order . asc))))
+      (:name records
+       :columns ((:id text :primary t)
+                 (:base_id text)
+                 (:title text)
+                 (:page_id text :nullable t)
+                 (:relpath text)
+                 (:sort_order integer :nullable t)
+                 (:values_json text)
+                 (:search_text text :nullable t)
+                 (:archived integer :nullable t)
+                 (:created_at text :nullable t)
+                 (:updated_at text :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_records_base_sort :base_id (:sort_order . asc))
+                 (idx_records_relpath :relpath)
+                 (idx_records_page :page_id))
+       :fts (:name records_fts
+             :columns (:title :search_text)
+             :tokenize "unicode61"))
+      (:name links
+       :columns ((:id text :primary t)
+                 (:source_id text)
+                 (:target_ref text)
+                 (:target_id text :nullable t)
+                 (:kind text))
+       :primary-key (:id)
+       :indexes ((idx_links_source :source_id)
+                 (idx_links_target :target_ref)))))
+  "Declarative 6-table `etaf-db' v2 schema for Tabella.")
 
-(defun tabella--files-table ()
-  (etaf-db-table
-   'files
-   (list (etaf-db-column :relpath "relpath" :type 'text :primary t)
-         (etaf-db-column :kind "kind" :type 'text)
-         (etaf-db-column :entity_id "entity_id" :type 'text :nullable t)
-         (etaf-db-column :mtime "mtime" :type 'integer)
-         (etaf-db-column :size "size" :type 'integer)
-         (etaf-db-column :sha256 "sha256" :type 'text))
-   :relpath))
-
-(defun tabella--pages-table ()
-  (etaf-db-table
-   'pages
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :title "title" :type 'text)
-         (etaf-db-column :parent_id "parent_id" :type 'text :nullable t)
-         (etaf-db-column :base_id "base_id" :type 'text :nullable t)
-         (etaf-db-column :relpath "relpath" :type 'text)
-         (etaf-db-column :icon "icon" :type 'text :nullable t)
-         (etaf-db-column :pinned "pinned" :type 'integer :nullable t)
-         (etaf-db-column :archived "archived" :type 'integer :nullable t)
-         (etaf-db-column :sort_order "sort_order" :type 'integer :nullable t)
-         (etaf-db-column :props_json "props_json" :type 'text :nullable t)
-         (etaf-db-column :excerpt "excerpt" :type 'text :nullable t)
-         (etaf-db-column :search_text "search_text" :type 'text :nullable t)
-         (etaf-db-column :created_at "created_at" :type 'text :nullable t)
-         (etaf-db-column :updated_at "updated_at" :type 'text :nullable t))
-   :id))
-
-(defun tabella--bases-table ()
-  (etaf-db-table
-   'bases
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :slug "slug" :type 'text)
-         (etaf-db-column :title "title" :type 'text)
-         (etaf-db-column :description "description" :type 'text :nullable t)
-         (etaf-db-column :parent_id "parent_id" :type 'text :nullable t)
-         (etaf-db-column :icon "icon" :type 'text :nullable t)
-         (etaf-db-column :pinned "pinned" :type 'integer :nullable t)
-         (etaf-db-column :archived "archived" :type 'integer :nullable t)
-         (etaf-db-column :sort_order "sort_order" :type 'integer :nullable t)
-         (etaf-db-column :relpath "relpath" :type 'text)
-         (etaf-db-column :schema_json "schema_json" :type 'text)
-         (etaf-db-column :views_json "views_json" :type 'text)
-         (etaf-db-column :active_view_id "active_view_id" :type 'text :nullable t)
-         (etaf-db-column :open_pages_in "open_pages_in" :type 'text :nullable t)
-         (etaf-db-column :created_at "created_at" :type 'text :nullable t)
-         (etaf-db-column :updated_at "updated_at" :type 'text :nullable t))
-   :id))
-
-(defun tabella--records-table ()
-  (etaf-db-table
-   'records
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :base_id "base_id" :type 'text)
-         (etaf-db-column :title "title" :type 'text)
-         (etaf-db-column :page_id "page_id" :type 'text :nullable t)
-         (etaf-db-column :relpath "relpath" :type 'text)
-         (etaf-db-column :sort_order "sort_order" :type 'integer :nullable t)
-         (etaf-db-column :values_json "values_json" :type 'text)
-         (etaf-db-column :search_text "search_text" :type 'text :nullable t)
-         (etaf-db-column :archived "archived" :type 'integer :nullable t)
-         (etaf-db-column :created_at "created_at" :type 'text :nullable t)
-         (etaf-db-column :updated_at "updated_at" :type 'text :nullable t))
-   :id))
-
-(defun tabella--links-table ()
-  (etaf-db-table
-   'links
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :source_id "source_id" :type 'text)
-         (etaf-db-column :target_ref "target_ref" :type 'text)
-         (etaf-db-column :target_id "target_id" :type 'text :nullable t)
-         (etaf-db-column :kind "kind" :type 'text))
-   :id))
-
-(defconst tabella--tables
-  '((meta . tabella--meta-table)
-    (files . tabella--files-table)
-    (pages . tabella--pages-table)
-    (bases . tabella--bases-table)
-    (records . tabella--records-table)
-    (links . tabella--links-table))
-  "SQLite table descriptors for Tabella index.")
-
-(defun tabella--store-source-of (store table)
-  (or (cdr (assq table (plist-get store :sources)))
-      (signal 'tabella-error (list (format "Unknown table %S" table)))))
-
-(defun tabella--store-rows (store table &optional query)
-  "Load all rows from TABLE matching equality QUERY."
-  (plist-get (etaf-data-source-load-page
-              (tabella--store-source-of store table) query 1 50000)
-             :items))
-
-(defun tabella--store-apply (store table operations)
-  "Atomically apply non-empty OPERATIONS list to TABLE via `:mutate-batch'."
-  (when operations
-    (let* ((source (tabella--store-source-of store table))
-           (batch (plist-get (etaf-data-source-capabilities source) :mutate-batch)))
-      (unless batch
-        (signal 'tabella-error (list (format "No atomic batch on %S" table))))
-      (funcall batch operations))))
+(defun tabella--store-db (store)
+  "Return the pooled `etaf-db' v2 handle for STORE."
+  (or (plist-get store :db)
+      (signal 'tabella-error '("Tabella store has no active database handle"))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Store Lifecycle & Bootstrap
 ;;; ---------------------------------------------------------------------------
-
-(defun tabella--store-open-sqlite (root)
-  "Initialize `.tabella/index.sqlite3' under ROOT and return sources alist."
-  (let* ((meta-dir (expand-file-name ".tabella" root))
-         (db-file (expand-file-name "index.sqlite3" meta-dir)))
-    (make-directory meta-dir t)
-    (cons db-file
-          (mapcar (lambda (entry)
-                    (let ((db (etaf-db-database db-file (funcall (cdr entry)))))
-                      (etaf-db-initialize db)
-                      (cons (car entry) (etaf-db-source db))))
-                  tabella--tables))))
 
 (defun tabella--directory-empty-workspace-p (root)
   "Return non-nil when ROOT has no workspace.json, pages, bases, or .md files."
@@ -260,6 +237,117 @@ When LIST-AS-ARRAY is non-nil, encode nil as an empty JSON vector."
        (not (file-directory-p (expand-file-name "pages" root)))
        (not (file-directory-p (expand-file-name "bases" root)))
        (null (directory-files root nil "\\.md\\'" t))))
+
+(defun tabella--bootstrap-starter-pages (root now)
+  "Write starter Markdown pages under ROOT with timestamp NOW."
+  (tabella--write-atomic
+   (expand-file-name "pages/home.md" root)
+   (concat
+    "---\ntitle: Home\ntabella.id: pg_home\ntabella.order: 10\n"
+    "tabella.icon: \"⌂\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n---\n\n" now now)
+    "> [!NOTE]\n"
+    "> 欢迎使用 **Tabella**：所有页面与数据表以纯文本存在本机目录，随时可纳入 Git 版本控制。\n\n"
+    "## 快速上手\n\n"
+    "- 按 `w` 聚焦左侧导航树，`t` 回到主画布，`\\` 收起侧栏。\n"
+    "- 按 `C-k` 打开全局命令面板秒搜页面、数据表与记录。\n"
+    "- 点击下方链接跳转到 [[pg_mvp|Tabella MVP 架构设计]] 或打开左侧 `Projects` 数据表。\n"))
+  (tabella--write-atomic
+   (expand-file-name "pages/engineering.md" root)
+   (concat
+    "---\ntitle: Engineering\ntabella.id: pg_eng\ntabella.order: 20\n"
+    "tabella.icon: \"◫\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n---\n\n" now now)
+    "工程设计文档目录，收录核心架构决策与同步协议。\n\n"
+    "- [[pg_mvp|Tabella MVP 架构设计]]\n"
+    "- [[pg_sync|双轨存储同步协议]]\n"
+    "- [[pg_keys|键盘导航与无障碍]]\n"))
+  (tabella--write-atomic
+   (expand-file-name "pages/guides/sync-protocol.md" root)
+   (concat
+    "---\ntitle: 双轨存储同步协议\ntabella.id: pg_sync\ntabella.parent: pg_eng\n"
+    "tabella.order: 110\ntabella.icon: \"◫\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n---\n\n" now now)
+    "磁盘纯文本（Markdown + `base.json` + `rows.jsonl`）是唯一权威真源；`.tabella/index.sqlite3` 为本地 `etaf-db` 派生索引，删除后可 100% 无损重建。\n"))
+  (tabella--write-atomic
+   (expand-file-name "pages/guides/keyboard.md" root)
+   (concat
+    "---\ntitle: 键盘导航与无障碍\ntabella.id: pg_keys\ntabella.parent: pg_eng\n"
+    "tabella.order: 120\ntabella.icon: \"◫\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n---\n\n" now now)
+    "遵循 ETAF 统一键盘契约：`w` / `t` / `r` 大区直达、`1~9` 视口编号、`C-k` 全局命令面板、`?` 现场帮助。\n")))
+
+(defun tabella--bootstrap-starter-items (root now)
+  "Write starter materialized items and `rows.jsonl' under ROOT with NOW."
+  (tabella--write-atomic
+   (expand-file-name "bases/projects/items/rec_mvp-tabella-mvp.md" root)
+   (concat
+    "---\ntitle: Tabella MVP 架构设计\ntabella.id: pg_mvp\ntabella.parent: pg_eng\n"
+    "tabella.base: base_projects\ntabella.order: 100\ntabella.pinned: true\n"
+    "tabella.icon: \"◫\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n" now now)
+    "status: In Progress\npriority: P0\ntags: [emacs, etaf]\ndue: 2026-12-20\n"
+    "done: false\nhours: 12.5\n---\n\n"
+    "> [!NOTE]\n"
+    "> **唯一真源原则**：磁盘 Markdown 与 `base.json` 为权威，SQLite 索引可随时无损重建。按 `e` 切入原生 Emacs buffer 写长文，按 `v` 开启左右分屏实时联动。\n\n"
+    "## 里程碑检查单\n\n"
+    "- [x] 完成 Notion 官方界面、AppFlowy 与 AFFiNE 源码拆解\n"
+    "- [x] 锁死 `tabella.*` Frontmatter 与 6 张 `etaf-db` SQLite 索引表\n"
+    "- [ ] 实机验收宽/中/窄/矮四档视口与 `emacs -nw` 终端降级\n\n"
+    "```elisp\n(defun tabella-materialize-record (session record-id)\n"
+    "  \"Atomic rows.jsonl -> items/<id>-<slug>.md promotion.\"\n"
+    "  (tabella--store-promote-atomic (plist-get session :store) record-id))\n```\n\n"
+    "相关文档：[[pg_sync|双轨存储同步协议]]\n"))
+  (tabella--write-atomic
+   (expand-file-name "bases/projects/items/rec_sync-dual-track.md" root)
+   (concat
+    "---\ntitle: 双轨存储同步与崩溃自愈\ntabella.id: rec_sync\ntabella.base: base_projects\n"
+    "tabella.order: 200\ntabella.icon: \"◫\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n" now now)
+    "status: In Progress\npriority: P0\ntags: [sqlite, git]\ndue: 2026-12-22\n"
+    "done: false\nhours: 8\n---\n\n"
+    "通过 `(mtime, size, sha256)` 增量检测磁盘变更，物化过程先写临时文件再 `rename-file`。\n"))
+  (tabella--write-atomic
+   (expand-file-name "bases/projects/items/rec_table-view.md" root)
+   (concat
+    "---\ntitle: 极简 Table 视图与 Calculate 统计行\ntabella.id: rec_table\ntabella.base: base_projects\n"
+    "tabella.order: 400\ntabella.icon: \"◫\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n" now now)
+    "status: Todo\npriority: P0\ntags: [ui]\ndue: 2026-12-26\ndone: false\nhours: 6.25\n---\n\n"
+    "无行号栏、极细水平分隔线、柔底药丸标签与三族表底汇总计算。\n"))
+  (tabella--write-atomic
+   (expand-file-name "bases/projects/items/rec_research.md" root)
+   (concat
+    "---\ntitle: 完成 Notion 与 AppFlowy 源码拆解\ntabella.id: rec_research\ntabella.base: base_projects\n"
+    "tabella.order: 600\ntabella.icon: \"◫\"\n"
+    (format "tabella.created: %s\ntabella.updated: %s\n" now now)
+    "status: Done\npriority: P0\ntags: [research]\ndue: 2026-12-08\ndone: true\nhours: 3.5\n---\n\n"
+    "提炼出三态字段可见性、Calculate 三族统计与 Board 隐藏组折叠条。\n"))
+  (let ((light-rows
+         (list
+          `((id . "rec_a11y") (title . "补齐键盘无障碍与 1~9 直达") (order . 300)
+            (archived . :false) (created . ,now) (updated . ,now)
+            (values . ((status . "Todo") (priority . "P1") (tags . ("a11y"))
+                       (due . "2026-12-25") (done . :false) (hours . 4.5))))
+          `((id . "rec_long") (title . "长标题截断测试：跨目录纯 Markdown 零侵入兼容验证") (order . 500)
+            (archived . :false) (created . ,now) (updated . ,now)
+            (values . ((status . "Todo") (priority . "P2") (tags . nil)
+                       (due . nil) (done . :false) (hours . 3))))
+          `((id . "rec_brand") (title . "确认独立产品命名 Tabella") (order . 700)
+            (archived . :false) (created . ,now) (updated . ,now)
+            (values . ((status . "Done") (priority . "P1") (tags . nil)
+                       (due . "2026-12-08") (done . t) (hours . 1.5))))
+          `((id . "rec_fm") (title . "核查 etaf-doc Frontmatter 解析器") (order . 800)
+            (archived . :false) (created . ,now) (updated . ,now)
+            (values . ((status . "Done") (priority . "P1") (tags . ("etaf"))
+                       (due . "2026-12-08") (done . t) (hours . 3.5))))
+          `((id . "rec_review_demo") (title . "复审窄屏看板折行与暗色对比度") (order . 900)
+            (archived . :false) (created . :null) (updated . ,now)
+            (values . ((status . "Review") (priority . "P1") (tags . ("ui"))
+                       (due . "2026-12-18") (done . :false) (hours . 2)))))))
+    (tabella--write-atomic
+     (expand-file-name "bases/projects/rows.jsonl" root)
+     (concat (mapconcat (lambda (r) (tabella--json-encode r nil)) light-rows "\n") "\n"))))
 
 (defun tabella-store-bootstrap-demo (root)
   "Seed ROOT with a starter Tabella workspace matching the approved mockups."
@@ -275,192 +363,17 @@ When LIST-AS-ARRAY is non-nil, encode nil as an empty JSON vector."
     (make-directory (expand-file-name "pages/guides" root) t)
     (make-directory (expand-file-name "bases/projects/items" root) t)
     (make-directory (expand-file-name "assets" root) t)
-    ;; .gitignore suggestion
     (let ((gi (expand-file-name ".gitignore" root)))
       (unless (file-exists-p gi)
         (tabella--write-atomic gi ".tabella/index.sqlite3*\n")))
     (tabella--write-atomic
      (expand-file-name ".tabella/workspace.json" root)
      (tabella--json-encode ws-json t))
-    ;; Starter Pages
-    (tabella--write-atomic
-     (expand-file-name "pages/home.md" root)
-     (concat
-      "---\n"
-      "title: Home\n"
-      "tabella.id: pg_home\n"
-      "tabella.order: 10\n"
-      "tabella.icon: \"⌂\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "---\n\n"
-      "> [!NOTE]\n"
-      "> 欢迎使用 **Tabella**：所有页面与数据表以纯文本存在本机目录，随时可纳入 Git 版本控制。\n\n"
-      "## 快速上手\n\n"
-      "- 按 `w` 聚焦左侧导航树，`t` 回到主画布，`\\` 收起侧栏。\n"
-      "- 按 `C-k` 打开全局命令面板秒搜页面、数据表与记录。\n"
-      "- 点击下方链接跳转到 [[pg_mvp|Tabella MVP 架构设计]] 或打开左侧 `Projects` 数据表。\n"))
-    (tabella--write-atomic
-     (expand-file-name "pages/engineering.md" root)
-     (concat
-      "---\n"
-      "title: Engineering\n"
-      "tabella.id: pg_eng\n"
-      "tabella.order: 20\n"
-      "tabella.icon: \"◫\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "---\n\n"
-      "工程设计文档目录，收录核心架构决策与同步协议。\n\n"
-      "- [[pg_mvp|Tabella MVP 架构设计]]\n"
-      "- [[pg_sync|双轨存储同步协议]]\n"
-      "- [[pg_keys|键盘导航与无障碍]]\n"))
-    (tabella--write-atomic
-     (expand-file-name "pages/guides/sync-protocol.md" root)
-     (concat
-      "---\n"
-      "title: 双轨存储同步协议\n"
-      "tabella.id: pg_sync\n"
-      "tabella.parent: pg_eng\n"
-      "tabella.order: 110\n"
-      "tabella.icon: \"◫\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "---\n\n"
-      "磁盘纯文本（Markdown + `base.json` + `rows.jsonl`）是唯一权威真源；`.tabella/index.sqlite3` 为本地 `etaf-db` 派生索引，删除后可 100% 无损重建。\n"))
-    (tabella--write-atomic
-     (expand-file-name "pages/guides/keyboard.md" root)
-     (concat
-      "---\n"
-      "title: 键盘导航与无障碍\n"
-      "tabella.id: pg_keys\n"
-      "tabella.parent: pg_eng\n"
-      "tabella.order: 120\n"
-      "tabella.icon: \"◫\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "---\n\n"
-      "遵循 ETAF 统一键盘契约：`w` / `t` / `r` 大区直达、`1~9` 视口编号、`C-k` 全局命令面板、`?` 现场帮助。\n"))
-    ;; Starter Base: Projects
+    (tabella--bootstrap-starter-pages root now)
     (tabella--write-atomic
      (expand-file-name "bases/projects/base.json" root)
      (tabella--json-encode base t))
-    ;; Materialized Base Records (items/*.md)
-    (tabella--write-atomic
-     (expand-file-name "bases/projects/items/rec_mvp-tabella-mvp.md" root)
-     (concat
-      "---\n"
-      "title: Tabella MVP 架构设计\n"
-      "tabella.id: pg_mvp\n"
-      "tabella.parent: pg_eng\n"
-      "tabella.base: base_projects\n"
-      "tabella.order: 100\n"
-      "tabella.pinned: true\n"
-      "tabella.icon: \"◫\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "status: In Progress\n"
-      "priority: P0\n"
-      "tags: [emacs, etaf]\n"
-      "due: 2026-12-20\n"
-      "done: false\n"
-      "hours: 12.5\n"
-      "---\n\n"
-      "> [!NOTE]\n"
-      "> **唯一真源原则**：磁盘 Markdown 与 `base.json` 为权威，SQLite 索引可随时无损重建。按 `e` 切入原生 Emacs buffer 写长文，按 `v` 开启左右分屏实时联动。\n\n"
-      "## 里程碑检查单\n\n"
-      "- [x] 完成 Notion 官方界面、AppFlowy 与 AFFiNE 源码拆解\n"
-      "- [x] 锁死 `tabella.*` Frontmatter 与 6 张 `etaf-db` SQLite 索引表\n"
-      "- [ ] 实机验收宽/中/窄/矮四档视口与 `emacs -nw` 终端降级\n\n"
-      "```elisp\n"
-      "(defun tabella-materialize-record (session record-id)\n"
-      "  \"Atomic rows.jsonl -> items/<id>-<slug>.md promotion.\"\n"
-      "  (tabella--store-promote-atomic (plist-get session :store) record-id))\n"
-      "```\n\n"
-      "相关文档：[[pg_sync|双轨存储同步协议]]\n"))
-    (tabella--write-atomic
-     (expand-file-name "bases/projects/items/rec_sync-dual-track.md" root)
-     (concat
-      "---\n"
-      "title: 双轨存储同步与崩溃自愈\n"
-      "tabella.id: rec_sync\n"
-      "tabella.base: base_projects\n"
-      "tabella.order: 200\n"
-      "tabella.icon: \"◫\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "status: In Progress\n"
-      "priority: P0\n"
-      "tags: [sqlite, git]\n"
-      "due: 2026-12-22\n"
-      "done: false\n"
-      "hours: 8\n"
-      "---\n\n"
-      "通过 `(mtime, size, sha256)` 增量检测磁盘变更，物化过程先写临时文件再 `rename-file`。\n"))
-    (tabella--write-atomic
-     (expand-file-name "bases/projects/items/rec_table-view.md" root)
-     (concat
-      "---\n"
-      "title: 极简 Table 视图与 Calculate 统计行\n"
-      "tabella.id: rec_table\n"
-      "tabella.base: base_projects\n"
-      "tabella.order: 400\n"
-      "tabella.icon: \"◫\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "status: Todo\n"
-      "priority: P0\n"
-      "tags: [ui]\n"
-      "due: 2026-12-26\n"
-      "done: false\n"
-      "hours: 6.25\n"
-      "---\n\n"
-      "无行号栏、极细水平分隔线、柔底药丸标签与三族表底汇总计算。\n"))
-    (tabella--write-atomic
-     (expand-file-name "bases/projects/items/rec_research.md" root)
-     (concat
-      "---\n"
-      "title: 完成 Notion 与 AppFlowy 源码拆解\n"
-      "tabella.id: rec_research\n"
-      "tabella.base: base_projects\n"
-      "tabella.order: 600\n"
-      "tabella.icon: \"◫\"\n"
-      (format "tabella.created: %s\n" now)
-      (format "tabella.updated: %s\n" now)
-      "status: Done\n"
-      "priority: P0\n"
-      "tags: [research]\n"
-      "due: 2026-12-08\n"
-      "done: true\n"
-      "hours: 3.5\n"
-      "---\n\n"
-      "提炼出三态字段可见性、Calculate 三族统计与 Board 隐藏组折叠条。\n"))
-    ;; Light unmaterialized Base rows (rows.jsonl)
-    (let ((light-rows
-           (list
-            `((id . "rec_a11y") (title . "补齐键盘无障碍与 1~9 直达") (order . 300)
-              (archived . :false) (created . ,now) (updated . ,now)
-              (values . ((status . "Todo") (priority . "P1") (tags . ("a11y"))
-                         (due . "2026-12-25") (done . :false) (hours . 4.5))))
-            `((id . "rec_long") (title . "长标题截断测试：跨目录纯 Markdown 零侵入兼容验证") (order . 500)
-              (archived . :false) (created . ,now) (updated . ,now)
-              (values . ((status . "Todo") (priority . "P2") (tags . nil)
-                         (due . nil) (done . :false) (hours . 3))))
-            `((id . "rec_brand") (title . "确认独立产品命名 Tabella") (order . 700)
-              (archived . :false) (created . ,now) (updated . ,now)
-              (values . ((status . "Done") (priority . "P1") (tags . nil)
-                         (due . "2026-12-08") (done . t) (hours . 1.5))))
-            `((id . "rec_fm") (title . "核查 etaf-doc Frontmatter 解析器") (order . 800)
-              (archived . :false) (created . ,now) (updated . ,now)
-              (values . ((status . "Done") (priority . "P1") (tags . ("etaf"))
-                         (due . "2026-12-08") (done . t) (hours . 3.5))))
-            `((id . "rec_review_demo") (title . "复审窄屏看板折行与暗色对比度") (order . 900)
-              (archived . :false) (created . :null) (updated . ,now)
-              (values . ((status . "Review") (priority . "P1") (tags . ("ui"))
-                         (due . "2026-12-18") (done . :false) (hours . 2)))))))
-      (tabella--write-atomic
-       (expand-file-name "bases/projects/rows.jsonl" root)
-       (concat (mapconcat (lambda (r) (tabella--json-encode r nil)) light-rows "\n") "\n")))))
+    (tabella--bootstrap-starter-items root now)))
 
 (defun tabella-store-open (directory &optional seed-demo)
   "Open Tabella workspace at DIRECTORY, syncing disk truth into SQLite index.
@@ -469,22 +382,24 @@ When SEED-DEMO is non-nil and DIRECTORY is empty, populate starter data."
          (_ (make-directory root t))
          (_ (when (and seed-demo (tabella--directory-empty-workspace-p root))
               (tabella-store-bootstrap-demo root)))
-         (opened (tabella--store-open-sqlite root))
+         (db-file (expand-file-name ".tabella/index.sqlite3" root))
+         (db (etaf-db-open db-file tabella--store-schema))
          (store (list :root root
-                      :db-file (car opened)
-                      :sources (cdr opened)
+                      :db-file db-file
+                      :db db
                       :body-cache (make-hash-table :test #'equal))))
-    (tabella--store-apply
-     store 'meta
-     (list (list 'upsert (list :key "schema_version"
-                               :value (number-to-string tabella-store-schema-version)))))
+    (etaf-db-upsert db 'meta
+                    (list :key "schema_version"
+                          :value (number-to-string tabella-store-schema-version)))
     (tabella-store-sync store)
     store))
 
 (defun tabella-store-close (store)
-  "Release resources held by STORE."
-  (when-let* ((cache (plist-get store :body-cache)))
+  "Release body cache and close pooled `etaf-db' connection held by STORE."
+  (when-let* ((cache (and store (plist-get store :body-cache))))
     (clrhash cache))
+  (when-let* ((db (and store (plist-get store :db))))
+    (etaf-db-close db))
   nil)
 
 ;;; ---------------------------------------------------------------------------
@@ -513,20 +428,18 @@ When SEED-DEMO is non-nil and DIRECTORY is empty, populate starter data."
         (pages-dir (expand-file-name "pages" root)))
     (when (file-exists-p (expand-file-name ws-rel root))
       (push (cons ws-rel "workspace") found))
-    ;; Bases
     (when (file-directory-p bases-dir)
       (dolist (bdir (directory-files bases-dir t "\\`[^.]"))
         (when (file-directory-p bdir)
-          (let* ((bj (expand-file-name "base.json" bdir))
-                 (rj (expand-file-name "rows.jsonl" bdir))
-                 (idir (expand-file-name "items" bdir)))
+          (let ((bj (expand-file-name "base.json" bdir))
+                (rj (expand-file-name "rows.jsonl" bdir))
+                (idir (expand-file-name "items" bdir)))
             (when (file-exists-p bj)
               (push (cons (file-relative-name bj root) "base") found))
             (when (file-exists-p rj)
               (push (cons (file-relative-name rj root) "rows") found))
             (dolist (rel (tabella--collect-md-files idir root))
               (push (cons rel "item") found))))))
-    ;; Pages (either inside pages/ or plain .md files at root for zero-friction folders)
     (dolist (rel (tabella--collect-md-files pages-dir root))
       (push (cons rel "page") found))
     (dolist (entry (directory-files root t "\\.md\\'" t))
@@ -564,37 +477,23 @@ When SEED-DEMO is non-nil and DIRECTORY is empty, populate starter data."
          (updated (let ((v (cdr (assoc "tabella.updated" entries))))
                     (and (stringp v) v)))
          (user-props nil))
-    ;; Infer base-id from bases/<slug>/items/... when omitted
     (when (and (equal kind "item") (null base-id)
                (string-match "\\`bases/\\([^/]+\\)/items/" relpath))
       (setq base-id (concat "base_" (match-string 1 relpath))))
-    ;; Collect non-system user properties
     (dolist (pair entries)
-      (let ((k (car pair))
-            (v (cdr pair)))
-        (unless (or (equal k "title") (string-prefix-p "tabella." k))
-          (push (cons (intern k) v) user-props))))
+      (unless (or (equal (car pair) "title") (string-prefix-p "tabella." (car pair)))
+        (push (cons (intern (car pair)) (cdr pair)) user-props)))
     (setq user-props (nreverse user-props))
     (let* ((excerpt (tabella-fm-extract-excerpt body 160))
            (links (tabella-fm-extract-links body))
            (prop-str (mapconcat (lambda (p) (format "%s" (or (cdr p) ""))) user-props " "))
            (search-text (string-trim (concat title " " prop-str " " excerpt))))
-      (list :id id
-            :title title
-            :parent_id parent
-            :base_id base-id
-            :relpath relpath
-            :icon (or icon "◫")
-            :pinned pinned
-            :archived archived
-            :sort_order order
-            :props user-props
+      (list :id id :title title :parent_id parent :base_id base-id
+            :relpath relpath :icon (or icon "◫") :pinned pinned
+            :archived archived :sort_order order :props user-props
             :props_json (tabella--json-encode user-props nil)
-            :excerpt excerpt
-            :search_text search-text
-            :created_at created
-            :updated_at updated
-            :links links))))
+            :excerpt excerpt :search_text search-text
+            :created_at created :updated_at updated :links links))))
 
 (defun tabella--parse-rows-jsonl (content)
   "Parse NDJSON CONTENT of `rows.jsonl' into a list of alists."
@@ -602,277 +501,276 @@ When SEED-DEMO is non-nil and DIRECTORY is empty, populate starter data."
     (dolist (line (split-string (or content "") "\n" t))
       (let ((trimmed (string-trim line)))
         (unless (string-empty-p trimmed)
-          (when-let* ((obj (ignore-errors (tabella--json-decode trimmed))))
+          (when-let* ((obj (tabella--json-decode-safe trimmed)))
             (push obj res)))))
     (nreverse res)))
 
-(defun tabella-store-sync (store &optional force)
-  "Incrementally sync disk files under STORE into SQLite index.
-When FORCE is non-nil, re-parse all files regardless of mtime/size."
-  (let* ((root (plist-get store :root))
-         (discovered (tabella--discover-files root))
-         (existing-files (make-hash-table :test #'equal))
-         (seen-paths (make-hash-table :test #'equal))
-         (file-ops nil)
-         (page-ops nil)
-         (base-ops nil)
-         (rec-ops nil)
-         (link-ops nil)
-         (base-by-slug (make-hash-table :test #'equal))
-         (item-ids-by-base (make-hash-table :test #'equal))
-         (changed-any nil))
-    (dolist (row (tabella--store-rows store 'files))
-      (puthash (plist-get row :relpath) row existing-files))
-    ;; Pass 1: workspace.json and base.json first so base slugs resolve cleanly
-    (dolist (pair discovered)
-      (let* ((rel (car pair))
-             (kind (cdr pair))
-             (abs (expand-file-name rel root))
-             (stat (tabella--file-stat abs)))
-        (puthash rel kind seen-paths)
-        (when (and stat (member kind '("workspace" "base")))
-          (let* ((prev (gethash rel existing-files))
-                 (unchanged (and (not force) prev
-                                 (eql (plist-get prev :mtime) (plist-get stat :mtime))
-                                 (eql (plist-get prev :size) (plist-get stat :size)))))
-            (when (equal kind "base")
-              (when (string-match "\\`bases/\\([^/]+\\)/base\\.json\\'" rel)
-                (let ((slug (match-string 1 rel)))
-                  (if unchanged
-                      (puthash slug (or (plist-get prev :entity_id) (concat "base_" slug)) base-by-slug)
-                    (when-let* ((txt (tabella--read-file-string abs))
-                                (obj (ignore-errors (tabella--json-decode txt))))
-                      (setq changed-any t)
-                      (let* ((bid (or (alist-get 'id obj) (concat "base_" slug)))
-                             (sha (tabella--sha256 txt)))
-                        (puthash slug bid base-by-slug)
-                        (push (list 'upsert
-                                    (list :id bid
-                                          :slug (or (alist-get 'slug obj) slug)
-                                          :title (or (alist-get 'title obj) slug)
-                                          :description (alist-get 'description obj)
-                                          :parent_id (alist-get 'parent_id obj)
-                                          :icon (or (alist-get 'icon obj) "▤")
-                                          :pinned (if (eq (alist-get 'pinned obj) t) 1 0)
-                                          :archived (if (eq (alist-get 'archived obj) t) 1 0)
-                                          :sort_order (or (alist-get 'order obj) 200)
-                                          :relpath rel
-                                          :schema_json (tabella--json-encode
-                                                        (list (cons 'properties (alist-get 'properties obj))
-                                                              (cons 'source (or (alist-get 'source obj) "local"))
-                                                              (cons 'item_format (or (alist-get 'item_format obj) "markdown")))
-                                                        nil)
-                                          :views_json (tabella--json-encode (alist-get 'views obj) nil)
-                                          :active_view_id (alist-get 'active_view_id obj)
-                                          :open_pages_in (or (alist-get 'open_pages_in obj) "side_peek")
-                                          :created_at (alist-get 'created obj)
-                                          :updated_at (alist-get 'updated obj)))
-                              base-ops)
-                        (push (list 'upsert
-                                    (list :relpath rel :kind kind :entity_id bid
-                                          :mtime (plist-get stat :mtime)
-                                          :size (plist-get stat :size)
-                                          :sha256 sha))
-                              file-ops)))))))
-            (when (and (equal kind "workspace") (not unchanged))
-              (when-let* ((txt (tabella--read-file-string abs)))
-                (setq changed-any t)
-                (tabella--store-apply
-                 store 'meta
-                 (list (list 'upsert (list :key "workspace_json" :value txt))))
-                (push (list 'upsert
-                            (list :relpath rel :kind kind :entity_id "workspace"
-                                  :mtime (plist-get stat :mtime)
-                                  :size (plist-get stat :size)
-                                  :sha256 (tabella--sha256 txt)))
-                      file-ops)))))))
-    ;; Pass 2: pages and materialized items (*.md)
-    (dolist (pair discovered)
-      (let* ((rel (car pair))
-             (kind (cdr pair))
-             (abs (expand-file-name rel root))
-             (stat (tabella--file-stat abs)))
-        (when (and stat (member kind '("page" "item")))
-          (let* ((prev (gethash rel existing-files))
-                 (unchanged (and (not force) prev
-                                 (eql (plist-get prev :mtime) (plist-get stat :mtime))
-                                 (eql (plist-get prev :size) (plist-get stat :size)))))
-            (when (and (equal kind "item")
-                       (string-match "\\`bases/\\([^/]+\\)/items/" rel)
-                       unchanged (plist-get prev :entity_id))
-              (let ((bid (or (gethash (match-string 1 rel) base-by-slug)
-                             (concat "base_" (match-string 1 rel)))))
-                (puthash bid (cons (plist-get prev :entity_id) (gethash bid item-ids-by-base)) item-ids-by-base)))
-            (unless unchanged
-              (when-let* ((txt (tabella--read-file-string abs)))
-                (setq changed-any t)
-                (remhash rel (plist-get store :body-cache))
-                (let* ((sha (tabella--sha256 txt))
-                       (ent (tabella--parse-md-entity rel kind txt))
-                       (eid (plist-get ent :id))
-                       (bid (or (plist-get ent :base_id)
-                                (when (and (equal kind "item")
-                                           (string-match "\\`bases/\\([^/]+\\)/items/" rel))
-                                  (gethash (match-string 1 rel) base-by-slug)))))
-                  (push (list 'upsert
-                              (list :id eid
-                                    :title (plist-get ent :title)
-                                    :parent_id (plist-get ent :parent_id)
-                                    :base_id bid
-                                    :relpath rel
-                                    :icon (plist-get ent :icon)
-                                    :pinned (plist-get ent :pinned)
-                                    :archived (plist-get ent :archived)
-                                    :sort_order (plist-get ent :sort_order)
-                                    :props_json (plist-get ent :props_json)
-                                    :excerpt (plist-get ent :excerpt)
-                                    :search_text (plist-get ent :search_text)
-                                    :created_at (plist-get ent :created_at)
-                                    :updated_at (plist-get ent :updated_at)))
-                        page-ops)
-                  (when bid
-                    (puthash bid (cons eid (gethash bid item-ids-by-base)) item-ids-by-base)
-                    (push (list 'upsert
-                                (list :id eid
-                                      :base_id bid
-                                      :title (plist-get ent :title)
-                                      :page_id eid
-                                      :relpath rel
-                                      :sort_order (plist-get ent :sort_order)
-                                      :values_json (plist-get ent :props_json)
-                                      :search_text (plist-get ent :search_text)
-                                      :archived (plist-get ent :archived)
-                                      :created_at (plist-get ent :created_at)
-                                      :updated_at (plist-get ent :updated_at)))
-                          rec-ops))
-                  (let ((lidx 0))
-                    (dolist (lnk (plist-get ent :links))
-                      (setq lidx (1+ lidx))
-                      (push (list 'upsert
-                                  (list :id (format "%s:%d" eid lidx)
-                                        :source_id eid
-                                        :target_ref (car lnk)
-                                        :target_id nil
-                                        :kind "wikilink"))
-                            link-ops)))
-                  (push (list 'upsert
-                              (list :relpath rel :kind kind :entity_id eid
-                                    :mtime (plist-get stat :mtime)
-                                    :size (plist-get stat :size)
-                                    :sha256 sha))
-                        file-ops))))))))
-    ;; Pass 3: rows.jsonl (light records, deduplicating against materialized items/*.md)
-    (dolist (pair discovered)
-      (let* ((rel (car pair))
-             (kind (cdr pair))
-             (abs (expand-file-name rel root))
-             (stat (tabella--file-stat abs)))
-        (when (and stat (equal kind "rows")
-                   (string-match "\\`bases/\\([^/]+\\)/rows\\.jsonl\\'" rel))
-          (let* ((slug (match-string 1 rel))
-                 (bid (or (gethash slug base-by-slug) (concat "base_" slug)))
-                 (prev (gethash rel existing-files))
-                 (unchanged (and (not force) prev
-                                 (eql (plist-get prev :mtime) (plist-get stat :mtime))
-                                 (eql (plist-get prev :size) (plist-get stat :size)))))
-            (unless unchanged
-              (when-let* ((txt (tabella--read-file-string abs)))
-                (setq changed-any t)
-                (let* ((rows (tabella--parse-rows-jsonl txt))
-                       (mat-ids (gethash bid item-ids-by-base))
-                       (seen-light (make-hash-table :test #'equal))
-                       (dedup-rows nil)
-                       (had-dup nil))
-                  ;; Delete stale light rows from this rows.jsonl before upserting current ones
-                  ;; Never delete an ID that was just materialized in Pass 2 (`mat-ids').
-                  (dolist (old-rec (tabella--store-rows store 'records (list :relpath rel)))
-                    (let ((old-id (plist-get old-rec :id)))
-                      (unless (or (member old-id mat-ids)
-                                  (cl-some (lambda (r) (equal (alist-get 'id r) old-id)) rows))
-                        (push (list 'delete (list :id old-id)) rec-ops))))
-                  (dolist (obj rows)
-                    (let* ((rid (or (alist-get 'id obj) (tabella-new-id "rec")))
-                           (title (or (alist-get 'title obj) "Untitled"))
-                           (vals (alist-get 'values obj))
-                           (order (or (alist-get 'order obj) 500))
-                           (archived (if (eq (alist-get 'archived obj) t) 1 0))
-                           (search-str (string-trim
-                                        (concat title " "
-                                                (mapconcat (lambda (p) (format "%s" (or (cdr p) "")))
-                                                           vals " ")))))
-                      (if (member rid mat-ids)
-                          ;; Crash self-healing: materialized items/*.md is authoritative
-                          (setq had-dup t)
-                        (unless (gethash rid seen-light)
-                          (puthash rid t seen-light)
-                          (push obj dedup-rows)
-                          (push (list 'upsert
-                                      (list :id rid
-                                            :base_id bid
-                                            :title title
-                                            :page_id nil
-                                            :relpath rel
-                                            :sort_order order
-                                            :values_json (tabella--json-encode vals nil)
-                                            :search_text search-str
-                                            :archived archived
-                                            :created_at (alist-get 'created obj)
-                                            :updated_at (alist-get 'updated obj)))
-                                rec-ops)))))
-                  (when had-dup
-                    (let ((cleaned (concat (mapconcat (lambda (r) (tabella--json-encode r nil))
-                                                      (nreverse dedup-rows) "\n")
-                                           (if dedup-rows "\n" ""))))
-                      (tabella--write-atomic abs cleaned)
-                      (setq stat (or (tabella--file-stat abs) stat))
-                      (setq txt cleaned)))
-                  (push (list 'upsert
-                              (list :relpath rel :kind kind :entity_id bid
-                                    :mtime (plist-get stat :mtime)
-                                    :size (plist-get stat :size)
-                                    :sha256 (tabella--sha256 txt)))
-                        file-ops))))))))
-    ;; Pass 4: Prune rows for files removed from disk
+(defun tabella--stat-unchanged-p (prev stat force)
+  "Return non-nil when PREV file row matches STAT and FORCE is nil."
+  (and (not force) prev
+       (eql (plist-get prev :mtime) (plist-get stat :mtime))
+       (eql (plist-get prev :size) (plist-get stat :size))))
+
+(defun tabella--sync-base-or-ws (db root rel kind stat prev force base-by-slug)
+  "Sync workspace.json or base.json file REL on DB; return non-nil if changed."
+  (let ((unchanged (tabella--stat-unchanged-p prev stat force))
+        (abs (expand-file-name rel root))
+        (changed nil))
+    (when (and (equal kind "base")
+               (string-match "\\`bases/\\([^/]+\\)/base\\.json\\'" rel))
+      (let ((slug (match-string 1 rel)))
+        (if unchanged
+            (puthash slug (or (plist-get prev :entity_id) (concat "base_" slug))
+                     base-by-slug)
+          (when-let* ((txt (tabella--read-file-string abs))
+                      (obj (tabella--json-decode-safe txt)))
+            (let ((bid (or (alist-get 'id obj) (concat "base_" slug))))
+              (setq changed t)
+              (puthash slug bid base-by-slug)
+              (etaf-db-upsert
+               db 'bases
+               (list :id bid
+                     :slug (or (alist-get 'slug obj) slug)
+                     :title (or (alist-get 'title obj) slug)
+                     :description (alist-get 'description obj)
+                     :parent_id (alist-get 'parent_id obj)
+                     :icon (or (alist-get 'icon obj) "▤")
+                     :pinned (if (eq (alist-get 'pinned obj) t) 1 0)
+                     :archived (if (eq (alist-get 'archived obj) t) 1 0)
+                     :sort_order (or (alist-get 'order obj) 200)
+                     :relpath rel
+                     :schema_json (tabella--json-encode
+                                   (list (cons 'properties (alist-get 'properties obj))
+                                         (cons 'source (or (alist-get 'source obj) "local"))
+                                         (cons 'item_format (or (alist-get 'item_format obj) "markdown")))
+                                   nil)
+                     :views_json (tabella--json-encode (alist-get 'views obj) nil)
+                     :active_view_id (alist-get 'active_view_id obj)
+                     :open_pages_in (or (alist-get 'open_pages_in obj) "side_peek")
+                     :created_at (alist-get 'created obj)
+                     :updated_at (alist-get 'updated obj)))
+              (etaf-db-upsert
+               db 'files
+               (list :relpath rel :kind kind :entity_id bid
+                     :mtime (plist-get stat :mtime)
+                     :size (plist-get stat :size)
+                     :sha256 (tabella--sha256 txt))))))))
+    (when (and (equal kind "workspace") (not unchanged))
+      (when-let* ((txt (tabella--read-file-string abs)))
+        (setq changed t)
+        (etaf-db-upsert db 'meta (list :key "workspace_json" :value txt))
+        (etaf-db-upsert db 'files
+                        (list :relpath rel :kind kind :entity_id "workspace"
+                              :mtime (plist-get stat :mtime)
+                              :size (plist-get stat :size)
+                              :sha256 (tabella--sha256 txt)))))
+    changed))
+
+(defun tabella--sync-md-file
+    (store db root rel kind stat prev force base-by-slug item-ids-by-base)
+  "Sync Markdown page or materialized item REL on DB; return non-nil if changed."
+  (let ((unchanged (tabella--stat-unchanged-p prev stat force)))
+    (when (and (equal kind "item")
+               (string-match "\\`bases/\\([^/]+\\)/items/" rel)
+               unchanged (plist-get prev :entity_id))
+      (let ((bid (or (gethash (match-string 1 rel) base-by-slug)
+                     (concat "base_" (match-string 1 rel)))))
+        (puthash bid (cons (plist-get prev :entity_id)
+                           (gethash bid item-ids-by-base))
+                 item-ids-by-base)))
+    (when (not unchanged)
+      (when-let* ((txt (tabella--read-file-string (expand-file-name rel root))))
+        (remhash rel (plist-get store :body-cache))
+        (let* ((ent (tabella--parse-md-entity rel kind txt))
+               (eid (plist-get ent :id))
+               (bid (or (plist-get ent :base_id)
+                        (when (and (equal kind "item")
+                                   (string-match "\\`bases/\\([^/]+\\)/items/" rel))
+                          (gethash (match-string 1 rel) base-by-slug)))))
+          (etaf-db-upsert
+           db 'pages
+           (list :id eid :title (plist-get ent :title)
+                 :parent_id (plist-get ent :parent_id) :base_id bid
+                 :relpath rel :icon (plist-get ent :icon)
+                 :pinned (plist-get ent :pinned)
+                 :archived (plist-get ent :archived)
+                 :sort_order (plist-get ent :sort_order)
+                 :props_json (plist-get ent :props_json)
+                 :excerpt (plist-get ent :excerpt)
+                 :search_text (plist-get ent :search_text)
+                 :created_at (plist-get ent :created_at)
+                 :updated_at (plist-get ent :updated_at)))
+          (when bid
+            (puthash bid (cons eid (gethash bid item-ids-by-base)) item-ids-by-base)
+            (etaf-db-upsert
+             db 'records
+             (list :id eid :base_id bid :title (plist-get ent :title)
+                   :page_id eid :relpath rel
+                   :sort_order (plist-get ent :sort_order)
+                   :values_json (plist-get ent :props_json)
+                   :search_text (plist-get ent :search_text)
+                   :archived (plist-get ent :archived)
+                   :created_at (plist-get ent :created_at)
+                   :updated_at (plist-get ent :updated_at))))
+          (etaf-db-delete db 'links :where (list '= :source_id eid))
+          (let ((lidx 0))
+            (dolist (lnk (plist-get ent :links))
+              (setq lidx (1+ lidx))
+              (etaf-db-upsert
+               db 'links
+               (list :id (format "%s:%d" eid lidx) :source_id eid
+                     :target_ref (car lnk) :target_id nil :kind "wikilink"))))
+          (etaf-db-upsert
+           db 'files
+           (list :relpath rel :kind kind :entity_id eid
+                 :mtime (plist-get stat :mtime)
+                 :size (plist-get stat :size)
+                 :sha256 (tabella--sha256 txt)))
+          t)))))
+
+(defun tabella--sync-rows-file
+    (db root rel stat prev force base-by-slug item-ids-by-base)
+  "Sync NDJSON `rows.jsonl' file REL on DB; return non-nil if changed."
+  (when (string-match "\\`bases/\\([^/]+\\)/rows\\.jsonl\\'" rel)
+    (let* ((slug (match-string 1 rel))
+           (bid (or (gethash slug base-by-slug) (concat "base_" slug)))
+           (abs (expand-file-name rel root)))
+      (unless (tabella--stat-unchanged-p prev stat force)
+        (when-let* ((txt (tabella--read-file-string abs)))
+          (let* ((rows (tabella--parse-rows-jsonl txt))
+                 (mat-ids (gethash bid item-ids-by-base))
+                 (seen-light (make-hash-table :test #'equal))
+                 (dedup-rows nil)
+                 (had-dup nil))
+            (dolist (old-rec (etaf-db-select db 'records
+                                             :columns '(:id)
+                                             :where (list '= :relpath rel)))
+              (let ((old-id (plist-get old-rec :id)))
+                (unless (or (member old-id mat-ids)
+                            (cl-some (lambda (r) (equal (alist-get 'id r) old-id)) rows))
+                  (etaf-db-delete db 'records :where (list '= :id old-id)))))
+            (dolist (obj rows)
+              (let* ((rid (or (alist-get 'id obj) (tabella-new-id "rec")))
+                     (title (or (alist-get 'title obj) "Untitled"))
+                     (vals (alist-get 'values obj))
+                     (order (or (alist-get 'order obj) 500))
+                     (archived (if (eq (alist-get 'archived obj) t) 1 0))
+                     (search-str (string-trim
+                                  (concat title " "
+                                          (mapconcat (lambda (p) (format "%s" (or (cdr p) "")))
+                                                     vals " ")))))
+                (if (member rid mat-ids)
+                    (setq had-dup t)
+                  (unless (gethash rid seen-light)
+                    (puthash rid t seen-light)
+                    (push obj dedup-rows)
+                    (etaf-db-upsert
+                     db 'records
+                     (list :id rid :base_id bid :title title :page_id nil
+                           :relpath rel :sort_order order
+                           :values_json (tabella--json-encode vals nil)
+                           :search_text search-str :archived archived
+                           :created_at (alist-get 'created obj)
+                           :updated_at (alist-get 'updated obj)))))))
+            (when had-dup
+              (let ((cleaned (concat (mapconcat (lambda (r) (tabella--json-encode r nil))
+                                                (nreverse dedup-rows) "\n")
+                                     (if dedup-rows "\n" ""))))
+                (tabella--write-atomic abs cleaned)
+                (setq stat (or (tabella--file-stat abs) stat)
+                      txt cleaned)))
+            (etaf-db-upsert
+             db 'files
+             (list :relpath rel :kind "rows" :entity_id bid
+                   :mtime (plist-get stat :mtime)
+                   :size (plist-get stat :size)
+                   :sha256 (tabella--sha256 txt)))
+            t))))))
+
+(defun tabella--prune-removed-files (db existing-files seen-paths)
+  "Delete rows in DB for files in EXISTING-FILES absent from SEEN-PATHS."
+  (let ((changed nil))
     (maphash
      (lambda (rel prev)
        (unless (gethash rel seen-paths)
-         (setq changed-any t)
-         (push (list 'delete (list :relpath rel)) file-ops)
+         (setq changed t)
+         (etaf-db-delete db 'files :where (list '= :relpath rel))
          (let ((kind (plist-get prev :kind))
                (eid (plist-get prev :entity_id)))
            (cond
             ((member kind '("page" "item"))
              (when eid
-               (push (list 'delete (list :id eid)) page-ops)
+               (etaf-db-delete db 'pages :where (list '= :id eid))
+               (etaf-db-delete db 'links :where (list '= :source_id eid))
                (when (equal kind "item")
-                 (push (list 'delete (list :id eid)) rec-ops))))
+                 (etaf-db-delete db 'records :where (list '= :id eid)))))
             ((equal kind "base")
              (when eid
-               (push (list 'delete (list :id eid)) base-ops)))
+               (etaf-db-delete db 'bases :where (list '= :id eid))))
             ((equal kind "rows")
-             (dolist (old-rec (tabella--store-rows store 'records (list :relpath rel)))
-               (push (list 'delete (list :id (plist-get old-rec :id))) rec-ops)))))))
+             (etaf-db-delete db 'records :where (list '= :relpath rel)))))))
      existing-files)
-    ;; Apply batches atomically
-    (tabella--store-apply store 'bases (nreverse base-ops))
-    (tabella--store-apply store 'pages (nreverse page-ops))
-    (tabella--store-apply store 'records (nreverse rec-ops))
-    (tabella--store-apply store 'links (nreverse link-ops))
-    (tabella--store-apply store 'files (nreverse file-ops))
-    (when changed-any
-      (tabella--store-apply
-       store 'meta
-       (list (list 'upsert (list :key "last_sync_at" :value (tabella-now-iso))))))
+    changed))
+
+(defun tabella-store-sync (store &optional force)
+  "Incrementally sync disk files under STORE into SQLite in one transaction.
+When FORCE is non-nil, re-parse all files regardless of mtime/size."
+  (let* ((db (tabella--store-db store))
+         (root (plist-get store :root))
+         (discovered (tabella--discover-files root))
+         (existing-files (make-hash-table :test #'equal))
+         (seen-paths (make-hash-table :test #'equal))
+         (base-by-slug (make-hash-table :test #'equal))
+         (item-ids-by-base (make-hash-table :test #'equal))
+         (changed-any nil))
+    (dolist (row (etaf-db-select db 'files))
+      (puthash (plist-get row :relpath) row existing-files))
+    (etaf-db-with-transaction db
+      (dolist (pair discovered)
+        (let* ((rel (car pair))
+               (kind (cdr pair))
+               (stat (tabella--file-stat (expand-file-name rel root))))
+          (puthash rel kind seen-paths)
+          (when (and stat (member kind '("workspace" "base")))
+            (when (tabella--sync-base-or-ws
+                   db root rel kind stat (gethash rel existing-files)
+                   force base-by-slug)
+              (setq changed-any t)))))
+      (dolist (pair discovered)
+        (let* ((rel (car pair))
+               (kind (cdr pair))
+               (stat (tabella--file-stat (expand-file-name rel root))))
+          (when (and stat (member kind '("page" "item")))
+            (when (tabella--sync-md-file
+                   store db root rel kind stat (gethash rel existing-files)
+                   force base-by-slug item-ids-by-base)
+              (setq changed-any t)))))
+      (dolist (pair discovered)
+        (let* ((rel (car pair))
+               (kind (cdr pair))
+               (stat (tabella--file-stat (expand-file-name rel root))))
+          (when (and stat (equal kind "rows"))
+            (when (tabella--sync-rows-file
+                   db root rel stat (gethash rel existing-files)
+                   force base-by-slug item-ids-by-base)
+              (setq changed-any t)))))
+      (when (tabella--prune-removed-files db existing-files seen-paths)
+        (setq changed-any t))
+      (when changed-any
+        (etaf-db-upsert db 'meta
+                        (list :key "last_sync_at" :value (tabella-now-iso)))))
     changed-any))
 
 ;;; ---------------------------------------------------------------------------
-;;; Snapshot Reads (Memory Projection)
+;;; Indexed Snapshot & Search Reads
 ;;; ---------------------------------------------------------------------------
 
 (defun tabella-store-workspace-meta (store)
   "Return parsed `workspace.json' alist for STORE."
-  (let* ((row (car (tabella--store-rows store 'meta (list :key "workspace_json"))))
-         (parsed (and row (ignore-errors (tabella--json-decode (plist-get row :value))))))
+  (let* ((row (etaf-db-select-one (tabella--store-db store) 'meta
+                                  :columns '(:value)
+                                  :where '(= :key "workspace_json")))
+         (parsed (and row (tabella--json-decode-safe (plist-get row :value)))))
     (or parsed
         `((schema_version . 1)
           (id . "ws_default")
@@ -882,81 +780,109 @@ When FORCE is non-nil, re-parse all files regardless of mtime/size."
           (default_page_dir . "pages")
           (favorites . nil)))))
 
+(defun tabella--hydrate-page (r)
+  "Convert SQLite page row R into memory projection plist."
+  (list :id (plist-get r :id)
+        :title (plist-get r :title)
+        :parent-id (plist-get r :parent_id)
+        :base-id (plist-get r :base_id)
+        :relpath (plist-get r :relpath)
+        :icon (or (plist-get r :icon) "◫")
+        :pinned (eql (plist-get r :pinned) 1)
+        :archived (eql (plist-get r :archived) 1)
+        :sort-order (or (plist-get r :sort_order) 500)
+        :props (tabella--json-decode-safe (plist-get r :props_json))
+        :excerpt (or (plist-get r :excerpt) "")
+        :search-text (or (plist-get r :search_text) "")
+        :created-at (plist-get r :created_at)
+        :updated-at (plist-get r :updated_at)))
+
+(defun tabella--hydrate-base (r)
+  "Convert SQLite base row R into memory projection alist."
+  (let ((schema (tabella--json-decode-safe (plist-get r :schema_json)))
+        (views (tabella--json-decode-safe (plist-get r :views_json))))
+    `((id . ,(plist-get r :id))
+      (slug . ,(plist-get r :slug))
+      (title . ,(plist-get r :title))
+      (description . ,(plist-get r :description))
+      (parent_id . ,(plist-get r :parent_id))
+      (icon . ,(or (plist-get r :icon) "▤"))
+      (pinned . ,(if (eql (plist-get r :pinned) 1) t :false))
+      (archived . ,(if (eql (plist-get r :archived) 1) t :false))
+      (order . ,(or (plist-get r :sort_order) 200))
+      (relpath . ,(plist-get r :relpath))
+      (source . ,(or (alist-get 'source schema) "local"))
+      (item_format . ,(or (alist-get 'item_format schema) "markdown"))
+      (properties . ,(alist-get 'properties schema))
+      (views . ,views)
+      (active_view_id . ,(plist-get r :active_view_id))
+      (open_pages_in . ,(or (plist-get r :open_pages_in) "side_peek"))
+      (created . ,(plist-get r :created_at))
+      (updated . ,(plist-get r :updated_at)))))
+
+(defun tabella--hydrate-record (r)
+  "Convert SQLite record row R into memory projection plist."
+  (list :id (plist-get r :id)
+        :base-id (plist-get r :base_id)
+        :title (plist-get r :title)
+        :page-id (plist-get r :page_id)
+        :relpath (plist-get r :relpath)
+        :sort-order (or (plist-get r :sort_order) 500)
+        :values (tabella--json-decode-safe (plist-get r :values_json))
+        :search-text (or (plist-get r :search_text) "")
+        :archived (eql (plist-get r :archived) 1)
+        :created-at (plist-get r :created_at)
+        :updated-at (plist-get r :updated_at)))
+
 (defun tabella-store-snapshot (store)
   "Load complete lightweight workspace snapshot from STORE's SQLite index."
-  (let* ((ws (tabella-store-workspace-meta store))
-         (raw-pages (tabella--store-rows store 'pages))
-         (raw-bases (tabella--store-rows store 'bases))
-         (raw-recs (tabella--store-rows store 'records))
-         (raw-links (tabella--store-rows store 'links))
-         (pages
-          (sort
-           (mapcar (lambda (r)
-                     (list :id (plist-get r :id)
-                           :title (plist-get r :title)
-                           :parent-id (plist-get r :parent_id)
-                           :base-id (plist-get r :base_id)
-                           :relpath (plist-get r :relpath)
-                           :icon (or (plist-get r :icon) "◫")
-                           :pinned (eql (plist-get r :pinned) 1)
-                           :archived (eql (plist-get r :archived) 1)
-                           :sort-order (or (plist-get r :sort_order) 500)
-                           :props (ignore-errors (tabella--json-decode (plist-get r :props_json)))
-                           :excerpt (or (plist-get r :excerpt) "")
-                           :search-text (or (plist-get r :search_text) "")
-                           :created-at (plist-get r :created_at)
-                           :updated-at (plist-get r :updated_at)))
-                   raw-pages)
-           (lambda (a b) (< (plist-get a :sort-order) (plist-get b :sort-order)))))
-         (bases
-          (sort
-           (mapcar (lambda (r)
-                     (let ((schema (ignore-errors (tabella--json-decode (plist-get r :schema_json))))
-                           (views (ignore-errors (tabella--json-decode (plist-get r :views_json)))))
-                       `((id . ,(plist-get r :id))
-                         (slug . ,(plist-get r :slug))
-                         (title . ,(plist-get r :title))
-                         (description . ,(plist-get r :description))
-                         (parent_id . ,(plist-get r :parent_id))
-                         (icon . ,(or (plist-get r :icon) "▤"))
-                         (pinned . ,(if (eql (plist-get r :pinned) 1) t :false))
-                         (archived . ,(if (eql (plist-get r :archived) 1) t :false))
-                         (order . ,(or (plist-get r :sort_order) 200))
-                         (relpath . ,(plist-get r :relpath))
-                         (source . ,(or (alist-get 'source schema) "local"))
-                         (item_format . ,(or (alist-get 'item_format schema) "markdown"))
-                         (properties . ,(alist-get 'properties schema))
-                         (views . ,views)
-                         (active_view_id . ,(plist-get r :active_view_id))
-                         (open_pages_in . ,(or (plist-get r :open_pages_in) "side_peek"))
-                         (created . ,(plist-get r :created_at))
-                         (updated . ,(plist-get r :updated_at)))))
-                   raw-bases)
-           (lambda (a b) (< (or (alist-get 'order a) 200) (or (alist-get 'order b) 200)))))
-         (records
-          (sort
-           (mapcar (lambda (r)
-                     (list :id (plist-get r :id)
-                           :base-id (plist-get r :base_id)
-                           :title (plist-get r :title)
-                           :page-id (plist-get r :page_id)
-                           :relpath (plist-get r :relpath)
-                           :sort-order (or (plist-get r :sort_order) 500)
-                           :values (ignore-errors (tabella--json-decode (plist-get r :values_json)))
-                           :search-text (or (plist-get r :search_text) "")
-                           :archived (eql (plist-get r :archived) 1)
-                           :created-at (plist-get r :created_at)
-                           :updated-at (plist-get r :updated_at)))
-                   raw-recs)
-           (lambda (a b) (< (plist-get a :sort-order) (plist-get b :sort-order)))))
-         (links
-          (mapcar (lambda (r)
-                    (list :src-id (plist-get r :source_id)
-                          :dst-target (plist-get r :target_ref)
-                          :dst-page-id (plist-get r :target_id)
-                          :kind (plist-get r :kind)))
-                  raw-links)))
+  (let* ((db (tabella--store-db store))
+         (ws (tabella-store-workspace-meta store))
+         (pages (mapcar #'tabella--hydrate-page
+                        (etaf-db-select db 'pages
+                                        :order-by '((:sort_order . asc)))))
+         (bases (mapcar #'tabella--hydrate-base
+                        (etaf-db-select db 'bases
+                                        :order-by '((:sort_order . asc)))))
+         (records (mapcar #'tabella--hydrate-record
+                          (etaf-db-select db 'records
+                                          :order-by '((:sort_order . asc)))))
+         (links (mapcar (lambda (r)
+                          (list :src-id (plist-get r :source_id)
+                                :dst-target (plist-get r :target_ref)
+                                :dst-page-id (plist-get r :target_id)
+                                :kind (plist-get r :kind)))
+                        (etaf-db-select db 'links))))
     (list :workspace ws :pages pages :bases bases :records records :links links)))
+
+(defun tabella-store-records-for-base (store base-id &optional include-archived)
+  "Return hydrated records belonging to BASE-ID via `idx_records_base_sort'."
+  (let ((where (if include-archived
+                   (list '= :base_id base-id)
+                 (list 'and
+                       (list '= :base_id base-id)
+                       '(or (is-null :archived) (= :archived 0))))))
+    (mapcar #'tabella--hydrate-record
+            (etaf-db-select (tabella--store-db store) 'records
+                            :where where
+                            :order-by '((:sort_order . asc))))))
+
+(defun tabella-store-search (store query &optional limit)
+  "Search pages and records in STORE via FTS5 for QUERY."
+  (let ((trimmed (string-trim (or query "")))
+        (cap (or limit 30))
+        (db (tabella--store-db store)))
+    (when (not (string-empty-p trimmed))
+      (list :pages (mapcar #'tabella--hydrate-page
+                           (condition-case _err
+                               (etaf-db-fts-search db 'pages trimmed
+                                                   :literal t :limit cap)
+                             (etaf-db-error nil)))
+            :records (mapcar #'tabella--hydrate-record
+                             (condition-case _err
+                                 (etaf-db-fts-search db 'records trimmed
+                                                     :literal t :limit cap)
+                               (etaf-db-error nil)))))))
 
 (defun tabella-store-read-page-body (store relpath)
   "Read Markdown body (without frontmatter) for RELPATH in STORE, with caching."
@@ -1053,7 +979,6 @@ Reads the latest disk content before patching to prevent clobbering edits."
          (now (tabella-now-iso))
          (template (tabella-schema-default-projects-base))
          (base (copy-alist template)))
-    ;; Ensure unique slug directory
     (when (file-exists-p (expand-file-name (format "bases/%s/base.json" slug)
                                            (plist-get store :root)))
       (setq slug (format "%s-%s" slug (substring id -4))))
@@ -1072,13 +997,16 @@ Reads the latest disk content before patching to prevent clobbering edits."
 
 (defun tabella--base-slug (store base-id)
   "Return slug string for BASE-ID in STORE."
-  (let ((row (car (tabella--store-rows store 'bases (list :id base-id)))))
+  (let ((row (etaf-db-select-one (tabella--store-db store) 'bases
+                                 :columns '(:slug)
+                                 :where (list '= :id base-id))))
     (or (and row (plist-get row :slug))
         (signal 'tabella-error (list (format "Unknown base %s" base-id))))))
 
 (defun tabella--read-base-rows-jsonl (store slug)
   "Read list of row alists from `bases/SLUG/rows.jsonl'."
-  (let ((abs (expand-file-name (format "bases/%s/rows.jsonl" slug) (plist-get store :root))))
+  (let ((abs (expand-file-name (format "bases/%s/rows.jsonl" slug)
+                               (plist-get store :root))))
     (tabella--parse-rows-jsonl (or (tabella--read-file-string abs) ""))))
 
 (defun tabella--write-base-rows-jsonl (store slug rows)
@@ -1087,7 +1015,8 @@ Reads the latest disk content before patching to prevent clobbering edits."
                        (lambda (a b)
                          (string< (or (alist-get 'id a) "")
                                   (or (alist-get 'id b) "")))))
-         (abs (expand-file-name (format "bases/%s/rows.jsonl" slug) (plist-get store :root)))
+         (abs (expand-file-name (format "bases/%s/rows.jsonl" slug)
+                                (plist-get store :root)))
          (text (if sorted
                    (concat (mapconcat (lambda (r) (tabella--json-encode r nil)) sorted "\n") "\n")
                  "")))
@@ -1115,14 +1044,14 @@ Reads the latest disk content before patching to prevent clobbering edits."
 
 (cl-defun tabella-store-update-record (store record-id &key title values sort-order archived)
   "Update RECORD-ID in STORE (`rows.jsonl' or materialized `items/*.md')."
-  (let ((rec (car (tabella--store-rows store 'records (list :id record-id)))))
+  (let ((rec (etaf-db-select-one (tabella--store-db store) 'records
+                                 :where (list '= :id record-id))))
     (unless rec
       (signal 'tabella-error (list (format "Record not found: %s" record-id))))
     (let ((page-id (plist-get rec :page_id))
           (rel (plist-get rec :relpath))
           (bid (plist-get rec :base_id)))
       (if page-id
-          ;; Materialized Markdown file
           (let ((updates nil))
             (when title (push (cons "title" title) updates))
             (when sort-order (push (cons "tabella.order" sort-order) updates))
@@ -1133,7 +1062,6 @@ Reads the latest disk content before patching to prevent clobbering edits."
                           (cdr pair))
                     updates))
             (tabella-store-update-page-meta store rel (nreverse updates)))
-        ;; Light row in rows.jsonl
         (let* ((slug (tabella--base-slug store bid))
                (rows (tabella--read-base-rows-jsonl store slug))
                (now (tabella-now-iso))
@@ -1162,7 +1090,8 @@ Reads the latest disk content before patching to prevent clobbering edits."
 (defun tabella-store-materialize-record (store record-id &optional initial-body)
   "Atomically promote light RECORD-ID to `items/<id>-<slug>.md' in STORE.
 Optional INITIAL-BODY seeds the Markdown body.  Return the relative path."
-  (let ((rec (car (tabella--store-rows store 'records (list :id record-id)))))
+  (let ((rec (etaf-db-select-one (tabella--store-db store) 'records
+                                 :where (list '= :id record-id))))
     (unless rec
       (signal 'tabella-error (list (format "Record not found: %s" record-id))))
     (if (plist-get rec :page_id)
@@ -1170,7 +1099,7 @@ Optional INITIAL-BODY seeds the Markdown body.  Return the relative path."
       (let* ((bid (plist-get rec :base_id))
              (slug (tabella--base-slug store bid))
              (title (or (plist-get rec :title) "Untitled"))
-             (vals (ignore-errors (tabella--json-decode (plist-get rec :values_json))))
+             (vals (tabella--json-decode-safe (plist-get rec :values_json)))
              (now (tabella-now-iso))
              (fname (format "%s-%s.md"
                             (substring record-id 0 (min 12 (length record-id)))
@@ -1188,11 +1117,8 @@ Optional INITIAL-BODY seeds the Markdown body.  Return the relative path."
              (md-text (tabella-fm-patch (or initial-body "") updates))
              (rows (seq-remove (lambda (r) (equal (alist-get 'id r) record-id))
                                (tabella--read-base-rows-jsonl store slug))))
-        ;; Step 1: Atomically write items/<id>-<slug>.md
         (tabella--write-atomic abs md-text)
-        ;; Step 2: Atomically remove from rows.jsonl
         (tabella--write-base-rows-jsonl store slug rows)
-        ;; Step 3: Reconcile SQLite index
         (tabella-store-sync store)
         rel))))
 

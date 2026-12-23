@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-PROVIDERS = -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui -L ../etaf-shell -L ../etaf-posframe -L ../etaf-ext -L ../ebox -L ../etaf-text-metrics -L ../ecss
+PROVIDERS = -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-db -L ../etaf-ui -L ../etaf-shell -L ../etaf-posframe -L ../etaf-ext -L ../ebox -L ../etaf-text-metrics -L ../ecss
 LOAD_PATH = -L . -L lisp -L tests $(PROVIDERS)
 SOURCES = \
 	lisp/etaf-export-snapshot.el \
@@ -49,7 +49,7 @@ api-check:
 	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
 	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf-text-metrics -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-ui -L ../etaf-shell -L ../etaf-posframe -L ../etaf-ext
+API_PROVIDER_PATH = -L ../ecss -L ../ebox -L ../etaf-text-metrics -L ../etaf -L ../etaf-anim -L ../etaf-data -L ../etaf-db -L ../etaf-ui -L ../etaf-shell -L ../etaf-posframe -L ../etaf-ext
 
 check: structure-check compile acceptance api-check
 

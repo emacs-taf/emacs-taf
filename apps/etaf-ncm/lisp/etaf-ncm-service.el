@@ -32,10 +32,9 @@
 (define-error 'etaf-ncm-error "NetEase Cloud Music player error")
 
 (defcustom etaf-ncm-backend-directory
-  (expand-file-name "backends/netease"
-                    (file-name-directory (or (locate-library "etaf-ncm")
-                                             load-file-name
-                                             buffer-file-name)))
+  (expand-file-name
+   "backends/netease"
+   (etaf-cli-service-package-root 'etaf-ncm "backends/netease" load-file-name))
   "Directory holding this package's NetEase backend.
 `etaf-ncm-make-client' uses it to locate `scripts/netease-api.mjs',
 `scripts/netease-cli.mjs' and `scripts/netease-music.sh'.  The backend ships
@@ -74,18 +73,36 @@ tests bind this to a fake client.")
 
 (cl-defstruct (etaf-ncm--client (:constructor etaf-ncm--client-create))
   "Backend client that runs the bundled backend as child processes."
-  backend-directory state-directory node-program timeout (pending nil))
+  backend-directory state-directory node-program timeout service)
+
+(defun etaf-ncm--decode-strict (output)
+  "Decode JSON OUTPUT preserving `:false', signaling on empty or invalid text."
+  (let ((trimmed (string-trim (or output ""))))
+    (when (string-empty-p trimmed)
+      (error "Empty backend output"))
+    (json-parse-string trimmed
+                       :object-type 'plist
+                       :array-type 'list
+                       :null-object nil
+                       :false-object :false)))
 
 (cl-defun etaf-ncm-make-client (&key backend-directory state-directory node-program timeout)
   "Create a client that runs the bundled backend as child processes.
 BACKEND-DIRECTORY, STATE-DIRECTORY, NODE-PROGRAM and TIMEOUT default to
 `etaf-ncm-backend-directory', `etaf-ncm-state-directory',
 `etaf-ncm-node-program' and `etaf-ncm-request-timeout'."
-  (etaf-ncm--client-create
-   :backend-directory (or backend-directory etaf-ncm-backend-directory)
-   :state-directory (or state-directory etaf-ncm-state-directory)
-   :node-program (or node-program etaf-ncm-node-program)
-   :timeout (or timeout etaf-ncm-request-timeout)))
+  (let* ((eff-timeout (or timeout etaf-ncm-request-timeout))
+         (client (etaf-ncm--client-create
+                  :backend-directory (or backend-directory etaf-ncm-backend-directory)
+                  :state-directory (or state-directory etaf-ncm-state-directory)
+                  :node-program (or node-program etaf-ncm-node-program)
+                  :timeout eff-timeout)))
+    (setf (etaf-ncm--client-service client)
+          (etaf-cli-service-create
+           :name "etaf-ncm"
+           :timeout-seconds eff-timeout
+           :decode-fn #'etaf-ncm--decode-strict))
+    client))
 
 (defun etaf-ncm-client-call (client request callback)
   "Send REQUEST through CLIENT and deliver the reply to CALLBACK.
@@ -134,14 +151,9 @@ long after the call returns."
   "Abandon every in-flight request of CLIENT.
 Cancelled requests never run their callbacks.  Return the number of cancelled
 requests, or 0 when CLIENT is not a subprocess client."
-  (let ((count 0))
-    (when (etaf-ncm--client-p client)
-      (dolist (job (etaf-ncm--client-pending client))
-        (when (etaf-process-live-p job)
-          (cl-incf count)
-          (etaf-process-cancel job)))
-      (setf (etaf-ncm--client-pending client) nil))
-    count))
+  (if (etaf-ncm--client-p client)
+      (etaf-cli-service-cancel-all (etaf-ncm--client-service client))
+    0))
 
 (defun etaf-ncm--stop-keepalive (client)
   "Stop CLIENT's background URL keepalive process if `keepalive.pid' exists."
@@ -193,12 +205,12 @@ socket exists, or `:fallback' when the CLI quit path should handle it."
               (delete-process proc))))))))
 
 (defun etaf-ncm--stop-synchronously (client)
-  "Quit CLIENT's backend player without running the event loop.
+  "Quit CLIENT's backend player during `etaf-ncm-quit' or `kill-emacs'.
 On POSIX, stops any keepalive process and sends IPC `quit' directly over
 `mpv.sock' without spawning Node.  On Windows, or when the direct socket
-path needs fallback, runs `netease-cli.mjs quit' through `call-process'
-so the Windows named-pipe `mpv' process and keepalive exit cleanly
-without spawning a new player.  Function clients receive `(:op :stop)'."
+path needs fallback, runs `netease-cli.mjs quit' synchronously so the
+Windows named-pipe `mpv' process and keepalive exit cleanly without
+spawning a new player.  Function clients receive `(:op :stop)'."
   (condition-case nil
       (if (etaf-ncm--client-p client)
           (progn
@@ -206,9 +218,13 @@ without spawning a new player.  Function clients receive `(:op :stop)'."
               (etaf-ncm--stop-keepalive client))
             (when (or (eq system-type 'windows-nt)
                       (eq (etaf-ncm--mpv-socket-quit client) :fallback))
-              (let ((command (etaf-ncm--client-command client (list :op :quit)))
-                    (process-environment (etaf-ncm--environment client)))
-                (apply #'call-process (car command) nil nil nil (cdr command)))))
+              (let* ((command (etaf-ncm--client-command client (list :op :quit)))
+                     (process-environment (etaf-ncm--environment client))
+                     (sync-svc (etaf-cli-service-create
+                                :name "etaf-ncm-quit"
+                                :timeout-seconds 4.0
+                                :decode-fn #'identity)))
+                (etaf-cli-service-call-sync sync-svc :args command :timeout 4.0))))
         (etaf-ncm-client-call client (list :op :stop) #'ignore))
     ((etaf-ncm-error file-error process-error) nil)))
 
@@ -606,47 +622,45 @@ Only the requests that still live in the POSIX shell entry are left here."
 (cl-defun etaf-ncm--spawn (client program arguments callback &optional request-timeout)
   "Run PROGRAM with ARGUMENTS for CLIENT; deliver its decoded JSON to CALLBACK.
 REQUEST-TIMEOUT, when given, replaces CLIENT's own request timeout.  The
-transport is `etaf-process-run'; only the backend protocol stays here."
+transport is `etaf-cli-service'; only the backend protocol stays here."
   (let* ((command (cons program arguments))
          (timeout (or request-timeout (etaf-ncm--client-timeout client)))
-         job)
-    (let ((deliver (lambda (result)
-                     (setf (etaf-ncm--client-pending client)
-                           (delq job (etaf-ncm--client-pending client)))
-                     (funcall callback (etaf-ncm--reply result command timeout)))))
-      (let ((process-environment (etaf-ncm--environment client)))
-        (setq job (etaf-process-run command
-                                    :name "etaf-ncm"
-                                    :output 'json
-                                    :timeout timeout
-                                    :callback deliver))))
-    (push job (etaf-ncm--client-pending client))
+         (process-environment (etaf-ncm--environment client)))
+    (etaf-cli-service-call
+     (etaf-ncm--client-service client)
+     :args command
+     :timeout timeout
+     :on-success
+     (lambda (data)
+       (funcall callback
+                (if (eq (plist-get data :ok) :false)
+                    (etaf-ncm--failure data "")
+                  (list :ok data))))
+     :on-error
+     (lambda (err)
+       (funcall callback (etaf-ncm--cli-error err command timeout))))
     nil))
 
-(defun etaf-ncm--reply (result command timeout)
-  "Return the backend reply for etaf-process RESULT of COMMAND and TIMEOUT."
-  (pcase (plist-get result :status)
-    ('timeout
-     (list :error (format "Backend request timed out after %ss" timeout)
-           :hint (mapconcat #'identity command " ")))
-    ('failed
-     (list :error (or (plist-get result :message) "Backend command failed to start")))
-    ((or 'exit 'signal)
-     (let ((data (plist-get result :output))
-           (errors (or (plist-get result :stderr) ""))
-           (status (plist-get result :exit)))
-       (if (and (eq (plist-get result :status) 'exit) (zerop status))
-           (cond ((null data)
-                  (list :error "Backend returned no data" :hint (string-trim errors)))
-                 ((eq (plist-get data :ok) :false)
-                  (etaf-ncm--failure data errors))
-                 (t (list :ok data)))
-         (if data
-             (etaf-ncm--failure data errors)
-           (or (etaf-ncm--stderr-failure errors)
-               (list :error (format "Backend command failed (exit %s)" status)
-                     :hint (string-trim errors)))))))
-    (_ (list :error (or (plist-get result :message) "Backend request failed")))))
+(defun etaf-ncm--cli-error (err command timeout)
+  "Return the backend reply for `etaf-cli-service' ERR of COMMAND and TIMEOUT."
+  (let ((data (plist-get err :data))
+        (errors (or (plist-get err :stderr) "")))
+    (pcase (plist-get err :status)
+      ('timeout
+       (list :error (format "Backend request timed out after %ss" timeout)
+             :hint (mapconcat #'identity command " ")))
+      ('failed
+       (list :error (or (plist-get err :message) "Backend command failed to start")))
+      ('decode-error
+       (list :error "Backend returned no data" :hint (string-trim errors)))
+      ((or 'exit 'signal)
+       (if data
+           (etaf-ncm--failure data errors)
+         (or (etaf-ncm--stderr-failure errors)
+             (list :error (format "Backend command failed (exit %s)"
+                                  (plist-get err :exit))
+                   :hint (string-trim errors)))))
+      (_ (list :error (or (plist-get err :message) "Backend request failed"))))))
 
 (defun etaf-ncm--failure (data errors)
   "Return an (:error ...) result built from backend DATA and ERRORS."

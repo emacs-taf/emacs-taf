@@ -29,26 +29,7 @@
 (defun etaf-bili--package-root ()
   "Return the root directory of the `etaf-bili' package.
 Works in source checkouts, ELPA archive installs and native-compiled loads."
-  (let* ((desc (and (boundp 'package-alist)
-                    (cadr (assq 'etaf-bili package-alist))))
-         (pkg-dir (and desc (fboundp 'package-desc-dir) (package-desc-dir desc)))
-         (lib (locate-library "etaf-bili"))
-         (from-lib (and lib (not (string-suffix-p ".eln" lib))
-                        (file-name-directory lib)))
-         (from-load (and load-file-name (not (string-suffix-p ".eln" load-file-name))
-                         (let ((dir (file-name-directory load-file-name)))
-                           (if (string-suffix-p "/lisp/" dir)
-                               (expand-file-name ".." dir)
-                             dir))))
-         (from-buf (and buffer-file-name
-                        (let ((dir (file-name-directory buffer-file-name)))
-                          (if (string-suffix-p "/lisp/" dir)
-                              (expand-file-name ".." dir)
-                            dir)))))
-    (or (cl-find-if (lambda (dir)
-                      (and dir (file-directory-p (expand-file-name "backends/bili" dir))))
-                    (list from-lib from-load from-buf pkg-dir))
-        from-lib from-load from-buf pkg-dir default-directory)))
+  (etaf-cli-service-package-root 'etaf-bili "backends/bili" load-file-name))
 
 (defcustom etaf-bili-backend-directory
   (expand-file-name "backends/bili" (etaf-bili--package-root))
@@ -81,23 +62,16 @@ Works in source checkouts, ELPA archive installs and native-compiled loads."
       (list etaf-bili-node-program
             (expand-file-name "bili.mjs" etaf-bili-backend-directory))))
 
-(defun etaf-bili--backend-reply (result)
-  "Return the parsed backend reply for etaf-process RESULT."
-  (if (eq (plist-get result :status) 'failed)
-      (list :ok nil :error "internal"
-            :message (or (plist-get result :message)
-                         "Bilibili 后端没有返回结果"))
-    (let* ((text (string-trim (or (plist-get result :output) "")))
-           (failure (string-trim (or (plist-get result :stderr) "")))
-           (reply (condition-case nil
-                      (json-parse-string text :object-type 'plist :array-type 'list
-                                         :null-object nil :false-object nil)
-                    (error nil))))
-      (or reply
-          (list :ok nil :error "internal"
-                :message (if (string-empty-p failure)
-                             "Bilibili 后端没有返回结果"
-                           failure))))))
+(defvar etaf-bili--backend-service nil
+  "Shared `etaf-cli-service' driving the bundled Bilibili account backend.")
+
+(defun etaf-bili--ensure-backend-service ()
+  "Return the shared `etaf-cli-service' for `bili.mjs'."
+  (or etaf-bili--backend-service
+      (setq etaf-bili--backend-service
+            (etaf-cli-service-create
+             :name "etaf-bili-backend"
+             :program #'etaf-bili--backend-command))))
 
 (defun etaf-bili--backend (args callback &optional session)
   "Run ARGS through the account backend and deliver CALLBACK a parsed plist.
@@ -113,13 +87,24 @@ and curl always share the same cookie jar."
           (append (list (format "ETAF_BILI_STATE_DIRECTORY=%s" state-dir)
                         (format "ETAF_BILI_COOKIE_FILE=%s" cookie-file))
                   process-environment)))
-    (etaf-process-run
-     (append (etaf-bili--backend-command) args)
-     :name "etaf-bili-backend"
-     :output 'string
-     :coding '(utf-8 . utf-8)
-     :callback (lambda (result)
-                 (funcall callback (etaf-bili--backend-reply result)))))
+    (etaf-cli-service-call
+     (etaf-bili--ensure-backend-service)
+     :args args
+     :key (and (equal (car args) "login-poll") :login-poll)
+     :on-success callback
+     :on-error
+     (lambda (err)
+       (let ((data (plist-get err :data))
+             (failure (string-trim (or (plist-get err :stderr) ""))))
+         (funcall callback
+                  (or data
+                      (list :ok nil :error "internal"
+                            :message (cond
+                                      ((not (string-empty-p failure)) failure)
+                                      ((and (stringp (plist-get err :message))
+                                            (not (string-empty-p (plist-get err :message))))
+                                       (plist-get err :message))
+                                      (t "Bilibili 后端没有返回结果")))))))))
   nil)
 
 ;;; Session state

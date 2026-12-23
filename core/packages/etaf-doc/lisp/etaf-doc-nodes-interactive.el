@@ -1,0 +1,477 @@
+;;; etaf-doc-nodes-interactive.el --- Shared interactive & site container views -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: GPL-3.0-or-later
+
+;;; Commentary:
+;;
+;; Shared interactive and site-showcase container views used by both `etaf-md'
+;; and `etaf-org': `tabs', `code-tabs', `tab-panel', `accordion', `swiper',
+;; `code-tree', `home-box', `link-card' and `qrcode'.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+(require 'etaf)
+(require 'etaf-ui)
+(require 'etaf-doc-ctx)
+
+;;; ---------------------------------------------------------------------------
+;;; Tabs, Code-Tabs & Tab-Panel
+;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-node-tabs-view (ctx tabs &optional opts)
+  "Render `tabs', `code-tabs' or `tab-panel' View for TABS in CTX.
+OPTS accepts `:state-key' (default `:active'), `:label-fn', `:body-fn',
+`:flush-body', `:edge-p', `:margin-top', `:empty-text'."
+  (let* ((count (length tabs))
+         (state-key (or (plist-get opts :state-key) :active))
+         (edge-p (plist-get opts :edge-p))
+         (flush-body (plist-get opts :flush-body))
+         (label-fn (plist-get opts :label-fn))
+         (body-fn (plist-get opts :body-fn)))
+    (if (and (zerop count) (plist-get opts :empty-text))
+        (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                   (list (plist-get opts :empty-text)))
+      (let* ((initial (or (cl-position-if
+                           (lambda (tb) (etaf-doc-ctx-attr ctx :selected tb))
+                           tabs)
+                          0))
+             (raw-active (etaf-doc-ctx-state ctx state-key initial))
+             (active (if (and (integerp raw-active) (>= raw-active 0) (< raw-active count))
+                         raw-active
+                       (min initial (max 0 (1- count)))))
+             (selected (nth active tabs))
+             (items (cl-loop for tb in tabs for i from 0
+                             collect (list :key i
+                                           :label (if (functionp label-fn)
+                                                      (funcall label-fn tb i count)
+                                                    (or (etaf-doc-ctx-attr ctx :title tb)
+                                                        (format "标签 %d" (1+ i)))))))
+             (pad-h (if flush-body 0 2))
+             (declared-width (when edge-p (etaf-doc-ctx-attr ctx :width)))
+             (inner-ctx (etaf-doc-ctx-narrow-by
+                         ctx (if edge-p 4 (etaf-doc-ctx-chrome-inset pad-h))
+                         declared-width))
+             (body (when selected
+                     (if (functionp body-fn)
+                         (funcall body-fn inner-ctx selected)
+                       (etaf-doc-ctx-child-view inner-ctx selected)))))
+        (if edge-p
+            (let* ((accent (etaf-doc-ctx-attr ctx :accent))
+                   (accent-col (unless (or (null accent) (eq accent 'neutral))
+                                 (etaf-doc-ctx-accent ctx accent)))
+                   (mtop (plist-get opts :margin-top)))
+              (etaf-node
+               'etaf-edge-tabs
+               (append
+                (list :items items :active active :accent accent-col
+                      :width (or declared-width 'stretch)
+                      :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key)))
+                (when mtop (list :margin-top mtop)))
+               (when body
+                 (list (etaf-node 'box
+                                  (append (list :key (format "tab-panel-page-%d" active)
+                                                :width 'stretch)
+                                          (when (plist-get opts :edge-body-pad)
+                                            (list :padding (plist-get opts :edge-body-pad))))
+                                  (list body))))))
+          (etaf-node
+           'column
+           (list :width 'stretch :item-gap '(lh 0)
+                 :border (etaf-doc-ctx-hairline ctx)
+                 :background-color (when flush-body (etaf-doc-ctx-surface ctx 'raised)))
+           (list
+            (etaf-node 'etaf-tabs
+                       (list :items items :active active :framed nil
+                             :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key)))
+                       nil)
+            (etaf-node 'box
+                       (list :key (format "tab-page-%d" active)
+                             :width 'stretch
+                             :padding (list (list 'lh (if flush-body 0 1)) (list 'ch pad-h))
+                             :border-top (etaf-doc-ctx-hairline ctx))
+                       (when body (list body))))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Accordion & Swiper
+;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-node-accordion-view (ctx raw-items &optional opts)
+  "Render `etaf-accordion' View for RAW-ITEMS in CTX.
+OPTS accepts `:ref-prefix', `:has-body-fn', `:body-fn', `:inset'."
+  (let* ((items (seq-sort-by
+                 (lambda (c) (or (etaf-doc-ctx-attr ctx :index c) most-positive-fixnum))
+                 #'< raw-items))
+         (count (length items)))
+    (if (zerop count)
+        (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx)) '("（空折叠组）"))
+      (let* ((all (number-sequence 0 (1- count)))
+             (expand (etaf-doc-ctx-attr ctx :expand))
+             (multiple (or expand (not (etaf-doc-ctx-attr ctx :accordion))))
+             (raw-default (if expand all
+                            (seq-filter (lambda (i) (etaf-doc-ctx-attr ctx :open (nth i items)))
+                                        all)))
+             (default-open (if (and (not multiple) (cdr raw-default))
+                               (list (car raw-default))
+                             raw-default))
+             (stored (etaf-doc-ctx-state ctx :open default-open))
+             (valid-open (seq-filter (lambda (k) (and (integerp k) (>= k 0) (< k count)))
+                                     (if (listp stored) stored nil)))
+             (open (if (and (not multiple) (cdr valid-open))
+                       (list (car valid-open))
+                     valid-open))
+             (prefix (or (plist-get opts :ref-prefix) "etaf-doc-accordion"))
+             (ident (or (etaf-doc-ctx-identity ctx) (sxhash items)))
+             (inner-ctx (etaf-doc-ctx-narrow-by ctx (or (plist-get opts :inset) 6)))
+             (has-body-fn (plist-get opts :has-body-fn))
+             (body-fn (plist-get opts :body-fn)))
+        (etaf-node
+         'etaf-accordion
+         (list :items
+               (cl-loop for item in items for idx from 0
+                        collect
+                        (let* ((it item)
+                               (has-body (if (functionp has-body-fn)
+                                             (funcall has-body-fn it)
+                                           (and (etaf-doc-ctx-children ctx it) t))))
+                          (list :key idx
+                                :ref (intern (format "%s-%s-%d" prefix ident idx))
+                                :label (or (etaf-doc-ctx-attr ctx :title it)
+                                           (format "项目 %d" (1+ idx)))
+                                :content (if has-body
+                                             (lambda ()
+                                               (if (functionp body-fn)
+                                                   (funcall body-fn inner-ctx it)
+                                                 (etaf-doc-ctx-child-view inner-ctx it)))
+                                           ""))))
+               :open open
+               :multiple multiple
+               :on-toggle (lambda (next) (etaf-doc-ctx-set-state ctx :open next)))
+         nil)))))
+
+(defun etaf-doc-node-swiper-view (ctx slides &optional opts)
+  "Render `swiper' carousel View for SLIDES in CTX.
+OPTS accepts `:state-key' (default `:active'), `:slide-body-fn', `:empty-text'."
+  (let ((count (length slides))
+        (state-key (or (plist-get opts :state-key) :active)))
+    (if (and (zerop count) (plist-get opts :empty-text))
+        (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                   (list (plist-get opts :empty-text)))
+      (let* ((initial (or (cl-position-if
+                           (lambda (s) (etaf-doc-ctx-attr ctx :selected s))
+                           slides)
+                          0))
+             (raw (or (etaf-doc-ctx-state ctx state-key initial) 0))
+             (active (min (max 0 raw) (max 0 (1- count))))
+             (slide (nth active slides))
+             (inner-ctx (etaf-doc-ctx-narrow-by ctx (etaf-doc-ctx-chrome-inset 2)))
+             (body-fn (plist-get opts :slide-body-fn))
+             (body (when slide
+                     (if (functionp body-fn)
+                         (funcall body-fn inner-ctx slide)
+                       (etaf-doc-ctx-child-view inner-ctx slide)))))
+        (etaf-node
+         'column (list :width 'stretch :item-gap '(lh 0)
+                       :border (etaf-doc-ctx-hairline ctx))
+         (list
+          (etaf-node 'etaf-tabs
+                     (list :items
+                           (cl-loop for s in slides for i from 0
+                                    collect (list :key i
+                                                  :label (or (etaf-doc-ctx-attr ctx :title s)
+                                                             (format "%d/%d" (1+ i) count))))
+                           :active active
+                           :framed nil
+                           :on-change (lambda (key) (etaf-doc-ctx-set-state ctx state-key key)))
+                     nil)
+          (etaf-node 'box
+                     (list :key (format "swiper-slide-%d" active)
+                           :width 'stretch
+                           :background-color (etaf-doc-ctx-surface ctx 'sunken)
+                           :border-top (etaf-doc-ctx-hairline ctx)
+                           :padding '((lh 1) (ch 2)))
+                     (when body (list body)))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Code Tree
+;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-nodes--code-tree-rows (files)
+  "Group FILES entries into `(dir . DIR)' and `(file . (IDX . NAME))' rows."
+  (let ((rows nil) (last 'none))
+    (cl-loop for f in files for idx from 0 do
+             (let* ((path (or (plist-get f :path) ""))
+                    (dir (file-name-directory path))
+                    (name (file-name-nondirectory path)))
+               (when (and dir (not (equal dir last)))
+                 (push (cons 'dir dir) rows)
+                 (setq last dir))
+               (push (cons 'file (cons idx name)) rows)))
+    (nreverse rows)))
+
+(defun etaf-doc-nodes--code-tree-nav-rows (ctx rows active state-key)
+  "Build left-pane file/directory navigation Views for ROWS."
+  (let ((accent (etaf-doc-ctx-accent ctx 'primary))
+        (accent-soft (or (etaf-doc-ctx-color ctx :accent-soft)
+                         (etaf-doc-ctx-surface ctx 'sunken)))
+        (muted (etaf-doc-ctx-muted ctx))
+        (faint (etaf-doc-ctx-faint ctx)))
+    (mapcar
+     (lambda (row)
+       (if (eq (car row) 'dir)
+           (etaf-node 'box (list :width 'stretch :height '(lh 1) :padding-inline '(ch 1))
+                      (list (etaf-node 'text (list :color faint) (list (cdr row)))))
+         (let* ((idx (cadr row))
+                (name (cddr row))
+                (chosen (= idx active))
+                (hover (unless chosen (etaf-doc-ctx-hover-fill ctx 'soft))))
+           (etaf-node
+            'box (list :width 'stretch :height '(lh 1) :padding-inline '(ch 2))
+            (list
+             (etaf-node 'text
+                        (append
+                         (list :background-color (when chosen accent-soft)
+                               :color (if chosen accent muted)
+                               :font-weight (when chosen 'bold)
+                               :role 'button :tab-index 0
+                               :pointer (unless chosen 'hand)
+                               :on-press (lambda () (etaf-doc-ctx-set-state ctx state-key idx)))
+                         (when hover (list :hover-style (list :background-color hover))))
+                        (list name)))))))
+     rows)))
+
+(defun etaf-doc-nodes--code-tree-scroll-box (code-view scroll-h scroll-ref)
+  "Wrap CODE-VIEW in a scrollable box of SCROLL-H lines when SCROLL-H is set."
+  (if scroll-h
+      (etaf-node
+       'box
+       (list :width 'stretch
+             :height (list 'lh scroll-h)
+             :min-height (list 'lh scroll-h)
+             :max-height (list 'lh scroll-h)
+             :overflow 'scroll
+             :wrap-mode 'word
+             :tab-index 0
+             :ref scroll-ref
+             :padding-inline '(ch 1)
+             :on-scroll (lambda (_offset) nil)
+             :on-direction
+             (lambda (direction)
+               (pcase direction
+                 ((or 'up 'down)
+                  (let ((rt (etaf-runtime-for-buffer (current-buffer)))
+                        (delta (if (eq direction 'up) -1 1)))
+                    (when rt
+                      (if (eq (etaf-focused-host-ref rt) scroll-ref)
+                          (etaf-scroll-to rt scroll-ref
+                                          (+ (etaf-scroll-offset rt scroll-ref) delta))
+                        (etaf-scroll-viewport rt delta))))
+                  'handled)
+                 (_ 'release)))
+             :aria-label "代码，滚动查看")
+       (when code-view (list code-view)))
+    (etaf-node 'box (list :width 'stretch :padding '((lh 0) (ch 0)))
+               (when code-view (list code-view)))))
+
+(defun etaf-doc-nodes--code-tree-layout (ctx nav-views code-pane nav-w total-h
+                                             responsive wide)
+  "Compose the navigation list and code pane for `code-tree'."
+  (let ((line (etaf-doc-ctx-hairline ctx))
+        (raised (etaf-doc-ctx-surface ctx 'raised))
+        (hprops (when total-h
+                  (list :height (list 'lh total-h)
+                        :min-height (list 'lh total-h)
+                        :max-height (list 'lh total-h)))))
+    (cond
+     ((not responsive)
+      (etaf-node
+       'row (list :width 'stretch :item-gap '(ch 1))
+       (list
+        (etaf-node 'box
+                   (append (list :width (list 'ch nav-w) :flex-shrink 0 :border line
+                                 :background-color raised :padding '((lh 1) (ch 1)))
+                           hprops)
+                   (list (etaf-node 'column
+                                    (list :width 'stretch :cross-align 'stretch :item-gap '(lh 0))
+                                    nav-views)))
+        code-pane)))
+     (wide
+      (etaf-node
+       'flex (list :width 'stretch :align-items 'stretch :translate 'no :border line)
+       (list
+        (etaf-node 'box
+                   (append (list :width (list 'ch nav-w) :flex-shrink 0 :border-right line
+                                 :background-color raised :padding '((lh 1) (ch 1)))
+                           hprops)
+                   (list (etaf-node 'column (list :width 'stretch :item-gap '(lh 0)) nav-views)))
+        code-pane)))
+     (t
+      (etaf-node
+       'column (list :width 'stretch :item-gap '(lh 0) :translate 'no :border line)
+       (list
+        (etaf-node 'box (list :width 'stretch :border-bottom line
+                              :background-color raised :padding '((lh 0) (ch 1)))
+                   (list (etaf-node 'column (list :width 'stretch :item-gap '(lh 0)) nav-views)))
+        code-pane))))))
+
+(defun etaf-doc-node-code-tree-view (ctx files &optional opts)
+  "Render split file-list + code-pane `code-tree' View for FILES in CTX.
+Each element of FILES is `(:path STR :lang STR :code-view-fn (fn PANE-W))'."
+  (let* ((count (length files))
+         (state-key (or (plist-get opts :state-key) :active)))
+    (if (zerop count)
+        (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx)) '("（空代码树）"))
+      (let* ((active (min (max 0 (or (etaf-doc-ctx-state ctx state-key 0) 0))
+                          (max 0 (1- count))))
+             (selected (nth active files))
+             (rows (etaf-doc-nodes--code-tree-rows files))
+             (avail (etaf-doc-ctx-available-width ctx))
+             (responsive (plist-get opts :responsive-narrow))
+             (wide (or (not responsive) (>= avail 76)))
+             (nav-min (if responsive 16 14))
+             (nav-w (min (max nav-min (floor (* avail 0.34)))
+                         (max nav-min
+                              (+ 6 (apply #'max 10
+                                          (mapcar (lambda (r)
+                                                    (if (eq (car r) 'dir)
+                                                        (string-width (cdr r))
+                                                      (+ 2 (string-width (cddr r)))))
+                                                  rows))))))
+             (pane-w (if wide (max 24 (- avail nav-w 3)) avail))
+             (req-h (or (etaf-doc-ctx-attr ctx :height) (plist-get opts :default-height)))
+             (scroll-h (when (and (integerp req-h) (> req-h 0)) (max 4 req-h)))
+             (total-h (when scroll-h (+ scroll-h 2)))
+             (scroll-ref (when scroll-h
+                           (or (plist-get opts :scroll-ref)
+                               (intern (format "etaf-doc-code-tree-scroll-%s"
+                                               (or (etaf-doc-ctx-identity ctx)
+                                                   (sxhash files)))))))
+             (code-view (when-let* ((fn (plist-get selected :code-view-fn)))
+                          (funcall fn pane-w)))
+             (nav-views (etaf-doc-nodes--code-tree-nav-rows ctx rows active state-key))
+             (line (etaf-doc-ctx-hairline ctx))
+             (code-bg (or (etaf-doc-ctx-color ctx :code-bg)
+                          (etaf-doc-ctx-surface ctx 'raised)))
+             (header-left (if (plist-get opts :header-shows-path)
+                              (or (plist-get selected :path) "")
+                            (or (plist-get selected :lang) "")))
+             (header-right (when (plist-get opts :header-shows-path)
+                             (plist-get selected :lang)))
+             (code-pane
+              (etaf-node
+               'column
+               (append
+                (list :width 'stretch :item-gap '(lh 0) :background-color code-bg)
+                (when (not responsive) (list :border line))
+                (when total-h (list :height (list 'lh total-h)
+                                    :min-height (list 'lh total-h)
+                                    :max-height (list 'lh total-h)))
+                (when (and responsive wide)
+                  '(:flex-basis (ch 0) :flex-grow 1 :min-width (ch 0))))
+               (list
+                (etaf-node 'flex
+                           (list :width 'stretch :height '(lh 1) :align-items 'center
+                                 :border-bottom line :padding-inline '(ch 2))
+                           (delq nil
+                                 (list (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx))
+                                                  (list header-left))
+                                       (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil)
+                                       (when header-right
+                                         (etaf-node 'text (list :color (etaf-doc-ctx-faint ctx))
+                                                    (list header-right))))))
+                (etaf-doc-nodes--code-tree-scroll-box code-view scroll-h scroll-ref)))))
+        (etaf-doc-nodes--code-tree-layout
+         ctx nav-views code-pane nav-w total-h responsive wide)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Site Showcase: home-box, link-card, qrcode
+;;; ---------------------------------------------------------------------------
+
+(defun etaf-doc-node-home-box-view (ctx &optional opts)
+  "Render `home-box' hero View in CTX with optional OPTS (`:cta-text')."
+  (let* ((title (etaf-doc-ctx-attr ctx :title))
+         (desc (etaf-doc-ctx-attr ctx :description))
+         (href (etaf-doc-ctx-attr ctx :href))
+         (accent (or (etaf-doc-ctx-attr ctx :accent) 'primary))
+         (surface (or (etaf-doc-ctx-surface ctx (or (etaf-doc-ctx-attr ctx :background) 'raised))
+                      (etaf-doc-ctx-surface ctx 'raised)))
+         (cta (or (plist-get opts :cta-text) (and href (format "→ %s" href))))
+         (inner-ctx (etaf-doc-ctx-narrow-by ctx (etaf-doc-ctx-chrome-inset 3)))
+         (body (etaf-doc-ctx-content inner-ctx)))
+    (etaf-node
+     'box (list :width 'stretch :background-color surface
+                :border (etaf-doc-ctx-hairline ctx)
+                :padding '((lh 1) (ch 3)))
+     (list
+      (etaf-node
+       'column (list :width 'stretch :item-gap '(lh 0))
+       (delq nil
+             (list
+              (when title
+                (etaf-node 'text (list :color (etaf-doc-ctx-accent ctx accent)
+                                       :font-weight 'bold)
+                           (list title)))
+              (when desc
+                (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx)) (list desc)))
+              (when href
+                (etaf-doc-ctx-leaf-button
+                 ctx cta (lambda () (etaf-doc-ctx-follow-link ctx href))
+                 :role 'link :color (etaf-doc-ctx-accent ctx accent)
+                 :bold t :help href))
+              (when (and body (or title desc href))
+                (etaf-node 'text (list :color (etaf-doc-ctx-faint ctx)) (list " ")))
+              body)))))))
+
+(defun etaf-doc-node-link-card-view (ctx &optional opts)
+  "Render clickable `link-card' View in CTX with optional OPTS."
+  (let* ((href (etaf-doc-ctx-attr ctx :href))
+         (title (etaf-doc-ctx-attr ctx :title))
+         (desc (etaf-doc-ctx-attr ctx :description))
+         (cta (or (plist-get opts :cta-text) (format "→ %s" href)))
+         (card-tab (if (plist-member opts :card-tab-index)
+                       (plist-get opts :card-tab-index)
+                     0)))
+    (etaf-node
+     'column
+     (append
+      (list :width 'stretch :item-gap '(lh 0)
+            :background-color (etaf-doc-ctx-surface ctx 'raised)
+            :border (etaf-doc-ctx-hairline ctx)
+            :padding '((lh 1) (ch 2))
+            :tab-index card-tab
+            :pointer 'hand
+            :on-press (lambda () (etaf-doc-ctx-follow-link ctx href)))
+      (when (eql card-tab 0) (list :role 'link)))
+     (delq nil
+           (list
+            (etaf-node 'text (list :font-weight 'bold) (list title))
+            (etaf-node 'text nil (list " "))
+            (when desc
+              (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx)) (list desc)))
+            (etaf-doc-ctx-leaf-button
+             ctx cta (lambda () (etaf-doc-ctx-follow-link ctx href))
+             :role 'link :bold nil :help href))))))
+
+(defun etaf-doc-node-qrcode-view (ctx &optional opts)
+  "Render centered `qrcode' View in CTX with OPTS.
+OPTS accepts `:image-view', `:available-p', `:loading-text', `:missing-text'."
+  (let ((title (etaf-doc-ctx-attr ctx :title))
+        (img-view (plist-get opts :image-view))
+        (avail-p (plist-get opts :available-p)))
+    (etaf-node
+     'column (list :width 'stretch :cross-align 'center :item-gap '(lh 0))
+     (delq nil
+           (list
+            (when title
+              (etaf-node 'text (list :color (etaf-doc-ctx-muted ctx)) (list title)))
+            (or img-view
+                (etaf-node 'text (list :color (etaf-doc-ctx-faint ctx))
+                           (list (if avail-p
+                                     (or (plist-get opts :loading-text) "（二维码生成中）")
+                                   (or (plist-get opts :missing-text)
+                                       "（需要 qrencode 才能画出二维码）"))))))))))
+
+(provide 'etaf-doc-nodes-interactive)
+;;; etaf-doc-nodes-interactive.el ends here

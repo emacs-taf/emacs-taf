@@ -2,6 +2,12 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 LOAD_PATH = -L . -L lisp -L ../etaf -L ../etaf-data -L ../ebox -L ../etaf-text-metrics -L ../ecss
+SOURCES = \
+	lisp/etaf-db-conn.el \
+	lisp/etaf-db-schema.el \
+	lisp/etaf-db-query.el \
+	lisp/etaf-db-store.el \
+	etaf-db.el
 
 .PHONY: all compile check checkdoc load clean
 
@@ -9,9 +15,10 @@ all: check
 
 compile:
 	rm -f *.elc lisp/*.elc tests/*.elc
-	$(EMACS) -Q --batch $(LOAD_PATH) --eval '(setq load-prefer-newer t)' \
+	$(EMACS) -Q --batch $(LOAD_PATH) \
+		--eval '(setq load-prefer-newer t byte-compile-error-on-warn t)' \
 		--eval '(load-file "etaf-db.el")' \
-		--eval '(progn (byte-compile-file "lisp/etaf-db-store.el") (byte-compile-file "etaf-db.el"))'
+		--eval '(dolist (file (quote ($(foreach file,$(SOURCES),"$(file)")))) (unless (byte-compile-file file) (kill-emacs 1)))'
 
 load: compile
 	$(EMACS) -Q --batch $(LOAD_PATH) --eval '(require (quote etaf-db))' \

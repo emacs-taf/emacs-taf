@@ -13,6 +13,7 @@
     "../../core/packages/etaf-shell",
     "../../core/packages/etaf-posframe",
     "../../core/packages/etaf-doc",
+    "../../core/packages/etaf-db",
     "../../core/packages/etaf-ext"
   ],
   "support": []

@@ -5,26 +5,34 @@
 ;;; Commentary:
 
 ;; Namespaced key-value storage and persisted enable/per-app policy state for
-;; `etaf-ext'.  Uses Emacs 29+ native SQLite in WAL mode when available and
-;; degrades cleanly to in-memory hash tables otherwise.
+;; `etaf-ext'.  Uses `etaf-db' v2 (pooled WAL SQLite with composite primary
+;; keys) when SQLite is available and degrades cleanly to in-memory hash tables
+;; otherwise.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'etaf-db)
 (require 'etaf-ext-core)
 
-(declare-function sqlite-available-p "sqlite.c" ())
-(declare-function sqlite-open "sqlite.c" (&optional file))
-(declare-function sqlite-close "sqlite.c" (db))
-(declare-function sqlite-execute "sqlite.c" (db query &optional values))
-(declare-function sqlite-select "sqlite.c" (db query &optional values return-type))
+(defconst etaf-ext--store-schema
+  (etaf-db-define-schema 'etaf-ext
+    :version 1
+    :tables
+    '((:name ext_kv
+       :columns ((:ext-id text :sql-name "ext_id")
+                 (:k text :sql-name "k")
+                 (:v text :sql-name "v")
+                 (:updated-at integer :sql-name "updated_at"))
+       :primary-key (:ext-id :k))))
+  "Multi-tenant KV schema persisted by `etaf-ext'.")
 
 (defvar etaf-ext--store-db nil
-  "Open SQLite database handle for `etaf-ext', or nil.")
+  "Open `etaf-db' v2 handle for `etaf-ext', or nil.")
 
 (defvar etaf-ext--store-db-file nil
-  "Path of the currently open `etaf-ext--store-db'.")
+  "Canonical path of the currently open `etaf-ext--store-db'.")
 
 (defvar etaf-ext--store-mem (make-hash-table :test #'equal)
   "In-memory fallback store keyed by (EXT-ID . KEY).")
@@ -41,54 +49,29 @@
 (defvar etaf-ext--store-loaded nil
   "Non-nil once persisted enable/policy state has been loaded for current file.")
 
-(defun etaf-ext--sqlite-available-p ()
-  "Return non-nil when this Emacs build provides native SQLite."
-  (and (fboundp 'sqlite-available-p)
-       (sqlite-available-p)))
-
 (defun etaf-ext--store-close ()
-  "Close the open SQLite handle if any and reset loaded flag."
+  "Close the open `etaf-db' handle if any and reset loaded flag."
   (when etaf-ext--store-db
-    (condition-case nil
-        (sqlite-close etaf-ext--store-db)
-      (sqlite-error nil))
+    (etaf-db-close etaf-ext--store-db)
     (setq etaf-ext--store-db nil
           etaf-ext--store-db-file nil))
   (setq etaf-ext--store-loaded nil))
 
 (defun etaf-ext--store-ensure-db ()
-  "Return an open SQLite handle for `etaf-ext-storage-file', or nil."
+  "Return an open `etaf-db' v2 handle for `etaf-ext-storage-file', or nil."
   (let ((path (and (stringp etaf-ext-storage-file)
                    (expand-file-name etaf-ext-storage-file))))
     (when (and etaf-ext--store-db (not (equal path etaf-ext--store-db-file)))
       (etaf-ext--store-close))
     (cond
      (etaf-ext--store-db etaf-ext--store-db)
-     ((and path (etaf-ext--sqlite-available-p))
-      (let ((db nil))
-        (condition-case nil
-            (let ((dir (file-name-directory path)))
-              (when (and dir (not (file-directory-p dir)))
-                (make-directory dir t))
-              (setq db (sqlite-open path))
-              (sqlite-execute db "PRAGMA journal_mode=WAL")
-              (sqlite-execute db "PRAGMA synchronous=NORMAL")
-              (sqlite-execute db "PRAGMA busy_timeout=2000")
-              (sqlite-execute
-               db
-               (concat "CREATE TABLE IF NOT EXISTS ext_kv ("
-                       "ext_id TEXT NOT NULL, "
-                       "k TEXT NOT NULL, "
-                       "v TEXT NOT NULL, "
-                       "updated_at INTEGER NOT NULL, "
-                       "PRIMARY KEY (ext_id, k))"))
-              (setq etaf-ext--store-db db
-                    etaf-ext--store-db-file path)
-              db)
-          ((sqlite-error file-error)
-           (when db
-             (condition-case nil (sqlite-close db) (sqlite-error nil)))
-           nil))))
+     ((and path (etaf-db-available-p))
+      (condition-case _err
+          (let ((db (etaf-db-open path etaf-ext--store-schema)))
+            (setq etaf-ext--store-db db
+                  etaf-ext--store-db-file path)
+            db)
+        ((etaf-db-error file-error) nil)))
      (t nil))))
 
 (defun etaf-ext--store-encode (value)
@@ -101,7 +84,7 @@
 (defun etaf-ext--store-decode (raw)
   "Deserialize RAW string back into a Lisp value, or nil on parse failure."
   (when (stringp raw)
-    (condition-case nil
+    (condition-case _err
         (car (read-from-string raw))
       ((invalid-read-syntax end-of-file) nil))))
 
@@ -113,7 +96,8 @@
    ((and (symbolp key) key)
     (symbol-name key))
    (t
-    (signal 'etaf-ext-error (list "Storage key must be a non-empty string or symbol" key)))))
+    (signal 'etaf-ext-error
+            (list "Storage key must be a non-empty string or symbol" key)))))
 
 (defun etaf-ext--kv-get (ext-id key &optional default)
   "Read KEY under namespace EXT-ID, returning DEFAULT when absent."
@@ -121,13 +105,14 @@
          (ks (etaf-ext--store-key-string key))
          (db (etaf-ext--store-ensure-db)))
     (if db
-        (let ((rows (condition-case nil
-                        (sqlite-select
-                         db "SELECT v FROM ext_kv WHERE ext_id = ? AND k = ?"
-                         (list ns ks))
-                      ((sqlite-error file-error) nil))))
-          (if rows
-              (etaf-ext--store-decode (caar rows))
+        (let ((row (condition-case _err
+                       (etaf-db-select-one
+                        db 'ext_kv
+                        :columns '(:v)
+                        :where (list 'and (list '= :ext-id ns) (list '= :k ks)))
+                     ((etaf-db-error file-error) nil))))
+          (if row
+              (etaf-ext--store-decode (plist-get row :v))
             default))
       (let ((val (gethash (cons ns ks) etaf-ext--store-mem 'etaf-ext--missing)))
         (if (eq val 'etaf-ext--missing) default (copy-tree val))))))
@@ -138,13 +123,12 @@
          (ks (etaf-ext--store-key-string key))
          (db (etaf-ext--store-ensure-db)))
     (if db
-        (sqlite-execute
-         db
-         (concat "INSERT INTO ext_kv (ext_id, k, v, updated_at) "
-                 "VALUES (?, ?, ?, ?) "
-                 "ON CONFLICT(ext_id, k) DO UPDATE SET "
-                 "v = excluded.v, updated_at = excluded.updated_at")
-         (list ns ks (etaf-ext--store-encode value) (truncate (float-time))))
+        (etaf-db-upsert
+         db 'ext_kv
+         (list :ext-id ns
+               :k ks
+               :v (etaf-ext--store-encode value)
+               :updated-at (truncate (float-time))))
       (puthash (cons ns ks) (copy-tree value) etaf-ext--store-mem))
     value))
 
@@ -154,11 +138,12 @@
          (ks (etaf-ext--store-key-string key))
          (db (etaf-ext--store-ensure-db)))
     (if db
-        (let ((changes (sqlite-execute
-                        db "DELETE FROM ext_kv WHERE ext_id = ? AND k = ?"
-                        (list ns ks))))
+        (let ((changes (etaf-db-delete
+                        db 'ext_kv
+                        :where (list 'and (list '= :ext-id ns) (list '= :k ks)))))
           (and (integerp changes) (> changes 0)))
-      (let ((had (not (eq (gethash (cons ns ks) etaf-ext--store-mem 'etaf-ext--missing)
+      (let ((had (not (eq (gethash (cons ns ks) etaf-ext--store-mem
+                                   'etaf-ext--missing)
                           'etaf-ext--missing))))
         (remhash (cons ns ks) etaf-ext--store-mem)
         had))))
@@ -168,12 +153,14 @@
   (let* ((ns (symbol-name ext-id))
          (db (etaf-ext--store-ensure-db)))
     (if db
-        (mapcar #'car
-                (condition-case nil
-                    (sqlite-select
-                     db "SELECT k FROM ext_kv WHERE ext_id = ? ORDER BY k ASC"
-                     (list ns))
-                  ((sqlite-error file-error) nil)))
+        (mapcar (lambda (row) (plist-get row :k))
+                (condition-case _err
+                    (etaf-db-select
+                     db 'ext_kv
+                     :columns '(:k)
+                     :where (list '= :ext-id ns)
+                     :order-by '((:k . asc)))
+                  ((etaf-db-error file-error) nil)))
       (let (keys)
         (maphash (lambda (pair _v)
                    (when (equal (car pair) ns)
@@ -220,12 +207,17 @@
     (maphash (lambda (id _v) (push id disabled)) etaf-ext--disabled-set)
     (maphash (lambda (k v) (push (cons k v) policies)) etaf-ext--app-policies)
     (maphash (lambda (k v) (push (cons k v) keybinds)) etaf-ext--key-overrides)
-    (condition-case nil
-        (progn
-          (etaf-ext--kv-set 'etaf-ext--system "disabled" disabled)
-          (etaf-ext--kv-set 'etaf-ext--system "app-policies" policies)
-          (etaf-ext--kv-set 'etaf-ext--system "keybindings" keybinds))
-      ((sqlite-error file-error) nil))))
+    (let ((db (etaf-ext--store-ensure-db)))
+      (condition-case _err
+          (if db
+              (etaf-db-with-transaction db
+                (etaf-ext--kv-set 'etaf-ext--system "disabled" disabled)
+                (etaf-ext--kv-set 'etaf-ext--system "app-policies" policies)
+                (etaf-ext--kv-set 'etaf-ext--system "keybindings" keybinds))
+            (etaf-ext--kv-set 'etaf-ext--system "disabled" disabled)
+            (etaf-ext--kv-set 'etaf-ext--system "app-policies" policies)
+            (etaf-ext--kv-set 'etaf-ext--system "keybindings" keybinds))
+        ((etaf-db-error file-error) nil)))))
 
 (defun etaf-ext--policy-key-override (id cmd-id)
   "Return persisted key override (string, `:unbound' or nil) for ID and CMD-ID."

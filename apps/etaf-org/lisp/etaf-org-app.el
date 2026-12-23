@@ -210,230 +210,66 @@ active Emacs theme background stays intact."
   (when (eq (etaf-org--read session :theme-source) 'palette)
     (etaf-org--palette-value (etaf-org--session-palette session) :panel)))
 
+(defun etaf-org--outline-config (session)
+  "Build `etaf-doc-outline' config plist for SESSION."
+  (let ((toc-keys
+         (list (list :close (lambda () (interactive) (etaf-org--outline-close session))
+                     "关闭目录侧窗")
+               (list "c" #'etaf-org-toggle-toc "开关目录侧窗")
+               (list "n" #'etaf-org-next-heading "下一个标题")
+               (list "p" #'etaf-org-previous-heading "上一个标题")
+               (list :theme #'etaf-org-cycle-theme "切换主题"))))
+    (list :state session
+          :open-app-fn #'etaf-app-open
+          :side etaf-org-toc-side
+          :width (etaf-org--clamp-toc-width etaf-org-toc-width)
+          :buffer-name (etaf-org--outline-buffer-name session)
+          :keys toc-keys
+          :region '(:id org-outline :label "文档目录" :key "w"
+                    :direct t :number-mode activate)
+          :tokens-fn (lambda ()
+                       (etaf-org-theme-tokens (etaf-org--session-palette session)))
+          :palette-fn (lambda () (plist-get (etaf-org--env session) :palette))
+          :hover-p-fn (lambda ()
+                        (let ((env (etaf-org--env session)))
+                          (if (plist-member env :link-hover)
+                              (plist-get env :link-hover)
+                            t)))
+          :background-fn (lambda () (etaf-org--outline-background session))
+          :entries-fn (lambda () (etaf-org--outline-entries session))
+          :active-key-fn (lambda (entries)
+                           (or (etaf-org--read session :active-section)
+                               (nth 2 (car entries))))
+          :ref-fn #'etaf-org--toc-row-ref
+          :on-select (lambda (target-id _entry)
+                       (let ((etaf-org--locating-from-outline t))
+                         (etaf-org--reveal target-id session)
+                         (etaf-org--flush session)
+                         (etaf-org--locate-id session target-id)))
+          :on-before-open (lambda () (etaf-org--sync-active-section session t))
+          :get-preview-buffer (lambda () (plist-get session :buffer))
+          :get-toc-buffer (lambda () (plist-get session :toc-buffer))
+          :set-toc-buffer (lambda (b) (plist-put session :toc-buffer b))
+          :get-toc-open (lambda () (etaf-org--read session :toc-open))
+          :set-toc-open (lambda (v)
+                          (when (etaf-org--ref session :toc-open)
+                            (etaf-org--write session :toc-open (and v t)))))))
+
 (defun etaf-org--outline-close (session)
   "Close and clean up SESSION's independent TOC side window."
   (when session
-    (let* ((preview-buf (plist-get session :buffer))
-           (preview-win (and (buffer-live-p preview-buf)
-                             (get-buffer-window preview-buf t)))
-           (buf (plist-get session :toc-buffer))
-           (win (and (buffer-live-p buf) (get-buffer-window buf t)))
-           (was-selected (and (window-live-p win) (eq win (selected-window)))))
-      (when (etaf-org--ref session :toc-open)
-        (etaf-org--write session :toc-open nil))
-      (plist-put session :toc-buffer nil)
-      (when (buffer-live-p buf)
-        (when (and (window-live-p win) (not (one-window-p t)))
-          (ignore-errors (delete-window win)))
-        (when-let* ((rt (etaf-runtime-for-buffer buf)))
-          (ignore-errors (etaf-unmount rt)))
-        (ignore-errors (kill-buffer buf)))
-      (when (and was-selected (window-live-p preview-win))
-        (select-window preview-win)))))
-
-(etaf-define-component etaf-org--outline-app (&key session)
-  "Independent side-window TOC panel synced reactively with SESSION."
-  :setup
-  (etaf-theme-provide
-   (etaf-computed
-    (lambda ()
-      (etaf-org-theme-tokens (etaf-org--session-palette session)))))
-  :render
-  (let* ((env (etaf-org--env session))
-         (outline (etaf-org--outline-entries session))
-         (active-id (or (etaf-org--read session :active-section)
-                        (nth 2 (car outline))))
-         (ink (etaf-org--env-color env :ink))
-         (muted (etaf-org--env-color env :muted))
-         (faint (or (etaf-org--env-color env :faint) muted))
-         (border (etaf-org--env-color env :border))
-         (accent (etaf-org--env-color env :accent))
-         (accent-soft (etaf-org--env-color env :accent-soft))
-         (hover (when (if (plist-member env :link-hover) (plist-get env :link-hover) t)
-                  (etaf-org--env-color env :panel2)))
-         (min-lv (if outline (apply #'min (mapcar #'car outline)) 1))
-         (count (length outline))
-         (bg (etaf-org--outline-background session))
-         (rest-border (or bg (etaf-org--env-color env :bg))))
-    (etaf-node
-     'column
-     (append
-      (list :width '(vw 100)
-            :color ink
-            :item-gap '(lh 0)
-            :aria-label "文档目录"
-            :region '(:id org-outline :label "文档目录" :key "w"
-                      :direct t :number-mode activate)
-            :on-direction
-            (lambda (direction)
-              (pcase direction
-                ('down
-                 (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
-                   (etaf-scroll-viewport rt 1))
-                 'handled)
-                ('up
-                 (when-let* ((rt (etaf-runtime-for-buffer (current-buffer))))
-                   (etaf-scroll-viewport rt -1))
-                 'handled)
-                (_ 'release))))
-      (when bg (list :background-color bg)))
-     (append
-      (list
-       (etaf-node
-        'flex
-        (list :width 'stretch :align-items 'center
-              :padding '((lh 0) (ch 2))
-              :border-bottom (list '(px 1) 'solid border))
-        (delq nil
-              (list
-               (etaf-node 'text (list :font-weight 'bold :color ink) (list "目录"))
-               (when (> count 0)
-                 (etaf-node 'text (list :color faint) (list (format " · %d" count))))
-               (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1 :min-width '(ch 1)) nil)
-               (etaf-node 'text
-                          (append
-                           (list :color muted :role 'button :tab-index 0 :pointer 'hand
-                                 :help-echo "关闭目录侧窗（c 或 q）"
-                                 :on-press (lambda () (etaf-org--outline-close session)))
-                           (when hover (list :hover-style (list :background-color hover))))
-                          (list "×")))))
-       (etaf-node 'box (list :width 'stretch :height '(lh 1)) nil))
-      (if (null outline)
-          (list (etaf-node 'box (list :width 'stretch :padding '((lh 0) (ch 2)))
-                           (list (etaf-node 'text (list :color muted)
-                                            (list "（文档暂无标题）")))))
-        (cl-loop for entry in outline
-                 for lv = (nth 0 entry)
-                 for text = (nth 1 entry)
-                 for id = (nth 2 entry)
-                 for is-active = (equal id active-id)
-                 for indent = (* 2 (min 3 (max 0 (- lv min-lv))))
-                 collect
-                 (let ((target-id id))
-                   (etaf-node
-                    'box
-                    (append
-                     (list :key target-id
-                           :ref (etaf-org--toc-row-ref target-id)
-                           :width 'stretch
-                           :box-sizing 'border-box
-                           :padding (list '(lh 0) '(ch 1) '(lh 0) (list 'ch (+ 2 indent)))
-                           :border-left (list '(px 2) 'solid
-                                              (if is-active accent rest-border))
-                           :wrap-mode 'word
-                           :color (cond (is-active accent)
-                                        ((= lv min-lv) ink)
-                                        (t muted))
-                           :font-weight (when (or is-active (= lv min-lv)) 'bold)
-                           :role 'link :tab-index 0
-                           :pointer (unless is-active 'hand)
-                           :aria-selected (when is-active t)
-                           :help-echo (format "跳转到 %s" text)
-                           :on-press (lambda ()
-                                       (let ((etaf-org--locating-from-outline t))
-                                         (etaf-org--reveal target-id session)
-                                         (etaf-org--flush session)
-                                         (etaf-org--locate-id session target-id))))
-                     (when is-active (list :background-color accent-soft))
-                     (when (and hover (not is-active))
-                       (list :hover-style (list :background-color hover))))
-                    (list (etaf-node 'text nil (list text)))))))))))
-
-(defun etaf-org--outline-clamp-point (win new-start)
-  "Keep WIN's `window-point' inside its scrolled viewport from NEW-START.
-Prevents wheel or pixel-scroll drivers from leaving an off-screen point that
-would snap the outline back on the next hover or reactive repaint."
-  (when (and (window-live-p win)
-             (eq (window-buffer win) (current-buffer)))
-    (let ((pt (window-point win))
-          (end (window-end win nil)))
-      (when (or (< pt new-start) (and end (> end new-start) (> pt end)))
-        (set-window-point win new-start)))))
+    (etaf-doc-outline-close (etaf-org--outline-config session))))
 
 (defun etaf-org--outline-open (session)
   "Open SESSION's independent TOC side window on `etaf-org-toc-side'."
-  (let* ((preview-buf (plist-get session :buffer))
-         (preview-win (or (and (buffer-live-p preview-buf)
-                               (get-buffer-window preview-buf t))
-                          (selected-window)))
-         (side (if (eq etaf-org-toc-side 'right) 'right 'left))
-         (width (etaf-org--clamp-toc-width etaf-org-toc-width))
-         (alist `((side . ,side) (slot . 0) (window-width . ,width)
-                  (preserve-size . (t . nil))))
-         (existing (plist-get session :toc-buffer))
-         (toc-keys (list (list :close (lambda () (interactive) (etaf-org--outline-close session)) "关闭目录侧窗")
-                         (list "c" #'etaf-org-toggle-toc "开关目录侧窗")
-                         (list "n" #'etaf-org-next-heading "下一个标题")
-                         (list "p" #'etaf-org-previous-heading "上一个标题")
-                         (list :theme #'etaf-org-cycle-theme "切换主题"))))
-    (etaf-org--sync-active-section session t)
-    (etaf-org--write session :toc-open t)
-    (let ((active-id (or (etaf-org--read session :active-section)
-                         (nth 2 (car (etaf-org-outline session)))))
-          (buf (if (buffer-live-p existing)
-                   (progn
-                     (display-buffer-in-side-window existing alist)
-                     existing)
-                 (let ((b (etaf-app-open
-                           (generate-new-buffer-name
-                            (etaf-org--outline-buffer-name session))
-                           (etaf-view (etaf-org--outline-app :session session
-                                                             :keys toc-keys))
-                           :state session
-                           :mode-line t
-                           :display (lambda (obuf)
-                                      (display-buffer-in-side-window obuf alist))
-                           :background (lambda () (etaf-org--outline-background session))
-                           :on-close (lambda ()
-                                       (when (etaf-org--ref session :toc-open)
-                                         (etaf-org--write session :toc-open nil))
-                                       (plist-put session :toc-buffer nil)))))
-                   (with-current-buffer b
-                     (setq-local cursor-in-non-selected-windows nil)
-                     (setq-local left-fringe-width 0)
-                     (setq-local right-fringe-width 0)
-                     (add-hook 'window-scroll-functions
-                               #'etaf-org--outline-clamp-point nil t)
-                     (add-hook 'kill-buffer-hook
-                               (lambda ()
-                                 (when (eq (plist-get session :toc-buffer) b)
-                                   (when (etaf-org--ref session :toc-open)
-                                     (etaf-org--write session :toc-open nil))
-                                   (plist-put session :toc-buffer nil)))
-                               nil t))
-                   (plist-put session :toc-buffer b)
-                   b))))
-      (when-let* ((owin (get-buffer-window buf t)))
-        (set-window-fringes owin 0 0))
-      (when (window-live-p preview-win)
-        (select-window preview-win))
-      (when active-id
-        (etaf-org--sync-outline-viewport session active-id nil))
-      buf)))
+  (etaf-doc-outline-open (etaf-org--outline-config session)))
 
 (defun etaf-org-toggle-toc (&optional arg)
-  "Toggle the independent `*ETAF Org Outline*' side window (`c').
-Opens on `etaf-org-toc-side' (default `left') with width `etaf-org-toc-width'.
-With prefix ARG, open when positive and close otherwise.  Return the new
-boolean state."
+  "Toggle the independent `*ETAF Org Outline*' side window (`c')."
   (declare (completion etaf-org--preview-command-p))
   (interactive "P")
-  (let* ((session (etaf-org--current-session))
-         (effective (or arg current-prefix-arg))
-         (open-p (and (etaf-org--read session :toc-open)
-                      (buffer-live-p (plist-get session :toc-buffer))
-                      (get-buffer-window (plist-get session :toc-buffer) t)))
-         (next (if effective
-                   (> (prefix-numeric-value effective) 0)
-                 (not open-p))))
-    (if next
-        (progn
-          (etaf-org--outline-open session)
-          (message "目录侧窗：已打开")
-          t)
-      (etaf-org--outline-close session)
-      (message "目录侧窗：已关闭")
-      nil)))
+  (let ((session (etaf-org--current-session)))
+    (etaf-doc-outline-toggle (etaf-org--outline-config session) arg)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Preview navigation and display commands (buffer-scoped interactive)
@@ -658,27 +494,17 @@ When QUERY is nil, prompt in the minibuffer; pass an empty string to clear."
       (remove-hook 'kill-buffer-hook #'etaf-org--preview-source-killed t))))
 
 (defun etaf-org-close ()
-  "Unmount preview and restore windows cleanly.
-When opened in a split created by `etaf-org-preview' or `etaf-org-toggle-split',
-removes only that split window so unrelated panes stay intact.  When opened in
-a single window via `etaf-org-open', restores the originating buffer in place
-without deleting the window."
+  "Unmount preview and restore windows cleanly."
   (declare (completion etaf-org--preview-command-p))
   (interactive)
   (let* ((session (etaf-org--current-session))
          (preview-buf (current-buffer))
          (window (or (get-buffer-window preview-buf t) (selected-window)))
-         (split-p (and (window-live-p window)
-                       (window-parameter window 'etaf-org-preview-split)))
          (source-buf (plist-get session :source-buffer))
          (source-win (and (buffer-live-p source-buf)
                           (get-buffer-window source-buf t)))
-         (source-split-p (and (window-live-p source-win)
-                              (window-parameter source-win 'etaf-org-source-split)))
          (origin-buf (or (let ((ob (plist-get session :origin-buffer)))
-                           (and (buffer-live-p ob)
-                                (not (eq ob preview-buf))
-                                ob))
+                           (and (buffer-live-p ob) (not (eq ob preview-buf)) ob))
                          (and (buffer-live-p source-buf)
                               (not (eq source-buf preview-buf))
                               source-buf))))
@@ -686,22 +512,11 @@ without deleting the window."
     (etaf-org--cleanup-source-kill-hook session)
     (etaf-org--set-follow-scroll session nil)
     (etaf-app-close)
-    (cond
-     ((and (or split-p source-split-p)
-           (window-live-p window)
-           (not (one-window-p t)))
-      (when (window-live-p source-win)
-        (set-window-parameter source-win 'etaf-org-source-split nil))
-      (ignore-errors (delete-window window)))
-     ((and (window-live-p window) (buffer-live-p origin-buf))
-      (set-window-buffer window origin-buf)))))
+    (etaf-doc-live-close-window
+     window 'etaf-org-preview-split 'etaf-org-source-split source-win origin-buf)))
 
 (defun etaf-org-toggle-split ()
-  "Toggle single-window full reading view and side-by-side editing (`v').
-From a single-window preview, splits the source buffer on the left synced to
-the current line with follow-scroll enabled.  When the source is already shown
-beside the preview, collapses back to a full-width reading window.  Returns
-non-nil when side-by-side split is active."
+  "Toggle single-window full reading view and side-by-side editing (`v')."
   (declare (completion etaf-org--preview-command-p))
   (interactive)
   (let* ((session (etaf-org--current-session))
@@ -709,44 +524,29 @@ non-nil when side-by-side split is active."
          (source-buf (etaf-org--source-buffer-for session)))
     (unless (buffer-live-p source-buf)
       (user-error "此会话没有关联的 Org 源码文件或 buffer"))
-    (let ((src-win (get-buffer-window source-buf)))
-      (if (and (window-live-p src-win) (not (eq src-win preview-win)))
-          ;; Currently split: collapse back to single-window full preview.
-          (let ((was-split (or (window-parameter src-win 'etaf-org-source-split)
-                               (window-parameter preview-win 'etaf-org-preview-split))))
-            (etaf-org--cleanup-source-kill-hook session)
-            (etaf-org--set-follow-scroll session nil)
-            (set-window-parameter preview-win 'etaf-org-preview-split nil)
-            (set-window-parameter src-win 'etaf-org-source-split nil)
-            (when (and was-split (not (one-window-p t)))
-              (ignore-errors (delete-window src-win)))
-            (when (window-live-p preview-win)
-              (select-window preview-win)
-              (etaf-org--fit-width session preview-win)
-              (etaf-org--flush session))
-            (message "已切回单窗阅读")
-            nil)
-        ;; Currently single-window: open source buffer on the left beside preview.
-        (let* ((line (etaf-org--source-line-at-point session))
-               (left-win (condition-case nil
-                             (split-window preview-win nil 'left)
-                           (error (split-window-below)))))
-          (set-window-parameter left-win 'etaf-org-source-split t)
-          (set-window-buffer left-win source-buf)
-          (etaf-org--live-register session source-buf)
-          (with-current-buffer source-buf
-            (add-hook 'kill-buffer-hook #'etaf-org--preview-source-killed nil t))
-          (with-selected-window left-win
-            (goto-char (point-min))
-            (forward-line (max 0 (1- line)))
-            (recenter))
-          (etaf-org--set-follow-scroll session t)
-          (when (window-live-p preview-win)
-            (select-window preview-win)
-            (etaf-org--fit-width session preview-win)
-            (etaf-org--flush session))
-          (message "已开启双栏对照（再按 v 收起源码，按 e 跳去编辑）")
-          t)))))
+    (prog1
+        (etaf-doc-live-toggle-split
+         (list :preview-win preview-win
+               :source-buf source-buf
+               :preview-param 'etaf-org-preview-split
+               :source-param 'etaf-org-source-split
+               :on-collapse (lambda ()
+                              (etaf-org--cleanup-source-kill-hook session)
+                              (etaf-org--set-follow-scroll session nil))
+               :on-expand (lambda (left-win)
+                            (let ((line (etaf-org--source-line-at-point session)))
+                              (etaf-org--live-register session source-buf)
+                              (with-current-buffer source-buf
+                                (add-hook 'kill-buffer-hook
+                                          #'etaf-org--preview-source-killed nil t))
+                              (with-selected-window left-win
+                                (goto-char (point-min))
+                                (forward-line (max 0 (1- line)))
+                                (recenter))
+                              (etaf-org--set-follow-scroll session t)))))
+      (when (window-live-p preview-win)
+        (etaf-org--fit-width session preview-win)
+        (etaf-org--flush session)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Window fitting
@@ -1078,55 +878,34 @@ existing preview buffer visiting the same canonical file and returns it."
 
 (defun etaf-org--open-preview-split (source-buf)
   "Open a right-side live preview split beside SOURCE-BUF and return its buffer."
-  (let* ((file (and (buffer-file-name source-buf)
-                    (etaf-org--canonical-file (buffer-file-name source-buf))))
-         (source-win (or (get-buffer-window source-buf) (selected-window)))
-         (existing-preview (etaf-org--find-preview-buffer-for-source source-buf))
-         (existing-win (and existing-preview (get-buffer-window existing-preview)))
-         (preview-buf nil))
-    (select-window source-win)
-    (unless (eq (window-buffer source-win) source-buf)
-      (switch-to-buffer source-buf))
-    (if (and (window-live-p existing-win) (not (eq existing-win source-win)))
-        (setq preview-buf existing-preview)
-      (let ((right-win (condition-case nil
-                           (split-window-right)
-                         (error (split-window-below)))))
-        (set-window-parameter right-win 'etaf-org-preview-split t)
-        (select-window right-win)
-        (setq preview-buf (etaf-org-open (or file source-buf)))))
-    (when (window-live-p source-win)
-      (select-window source-win))
-    (with-current-buffer source-buf
-      (add-hook 'kill-buffer-hook #'etaf-org--preview-source-killed nil t))
-    (when-let* ((session (and (buffer-live-p preview-buf)
-                              (etaf-app-state preview-buf))))
-      (unless (eq (plist-get session :source-buffer) source-buf)
-        (etaf-org--live-register session source-buf))
-      (when-let* ((pwin (get-buffer-window preview-buf t)))
-        (etaf-org--fit-width session pwin)
-        (etaf-org--flush session))
-      (etaf-org--set-follow-scroll session t)
-      (etaf-org--sync-preview-scroll session t source-win))
-    preview-buf))
+  (let ((file (and (buffer-file-name source-buf)
+                   (etaf-org--canonical-file (buffer-file-name source-buf)))))
+    (etaf-doc-live-open-split
+     source-buf
+     (list :preview-param 'etaf-org-preview-split
+           :existing-preview (etaf-org--find-preview-buffer-for-source source-buf)
+           :open-preview-fn (lambda () (etaf-org-open (or file source-buf)))
+           :after-open-fn
+           (lambda (preview-buf source-win)
+             (with-current-buffer source-buf
+               (add-hook 'kill-buffer-hook #'etaf-org--preview-source-killed nil t))
+             (when-let* ((session (and (buffer-live-p preview-buf)
+                                       (etaf-app-state preview-buf))))
+               (unless (eq (plist-get session :source-buffer) source-buf)
+                 (etaf-org--live-register session source-buf))
+               (when-let* ((pwin (get-buffer-window preview-buf t)))
+                 (etaf-org--fit-width session pwin)
+                 (etaf-org--flush session))
+               (etaf-org--set-follow-scroll session t)
+               (etaf-org--sync-preview-scroll session t source-win)))))))
 
 (defun etaf-org--close-preview-split (source-buf)
   "Close the live preview split attached to SOURCE-BUF, keeping SOURCE-BUF."
   (when-let* ((preview-buf (etaf-org--find-preview-buffer-for-source source-buf))
               ((buffer-live-p preview-buf)))
-    (let ((src-win (get-buffer-window source-buf))
-          (prev-win (get-buffer-window preview-buf)))
-      (when (and (window-live-p src-win)
-                 (window-parameter src-win 'etaf-org-source-split)
-                 (window-live-p prev-win)
-                 (not (eq prev-win src-win)))
-        ;; Promote preview-win as the split to delete so source-win survives.
-        (set-window-parameter src-win 'etaf-org-source-split nil)
-        (set-window-parameter prev-win 'etaf-org-preview-split t))
-      (with-current-buffer preview-buf
-        (etaf-org-close))
-      (when (window-live-p src-win)
-        (select-window src-win)))))
+    (etaf-doc-live-close-split
+     source-buf preview-buf 'etaf-org-preview-split 'etaf-org-source-split
+     #'etaf-org-close)))
 
 (defun etaf-org--preview-source-killed ()
   "Tear down the live preview split when its source buffer is killed."

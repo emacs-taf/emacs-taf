@@ -105,14 +105,9 @@
   (etaf-appearance)
   (let* ((raw-bg (ignore-errors (face-attribute 'default :background frame t)))
          (has-bg (and (stringp raw-bg) (not (string-prefix-p "unspecified" raw-bg))))
-         (p (if has-bg
-                (etaf-ui-host-theme-palette :mode 'auto :frame frame :calm-dark nil :aliases t)
-              (etaf-ui-host-theme-palette :curated t :aliases t :mode 'light
-                                          :bg "#ffffff" :fg "#1f2328"
-                                          :ink-2 "#59636e" :ink-3 "#818b98"
-                                          :accent "#0969da" :accent-soft "#ddf4ff"
-                                          :border "#d1d9e0" :surface-1 "#f6f8fa"
-                                          :sunken "#eaeef2" :surface-2 "#e6ebf1")))
+         (p (apply #'etaf-ui-host-theme-palette
+                   :mode 'auto :frame frame :calm-dark nil :aliases t
+                   (unless has-bg (list :bg "#ffffff"))))
          (raw-h (let ((v (ignore-errors (face-attribute 'outline-1 :foreground frame t))))
                   (and (stringp v) (not (string-prefix-p "unspecified" v)) v))))
     (etaf-doc-theme--alist

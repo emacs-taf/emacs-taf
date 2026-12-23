@@ -1,6 +1,6 @@
 # SQLite Backend
 
-ETAF DB stores Data Source records in SQLite. Its constructors describe the storage explicitly — columns with semantic identities and physical SQL names, one table, one database file — and `etaf-db-source` adapts that description to the Data Source contract, so a Data Controller can read and write it without writing SQL. Every operation opens a short-lived connection, and mutations run in transactions that report commit certainty. This chapter defines the descriptors, initialization and upgrade, the source, and the error conditions. [Data Sources](data-sources.md) defines the contract the source implements; [Data Controllers](data-controllers.md) and [Reconciliation](reconciliation.md) define the consumers and the certainty envelope. [Installation, Loading and Building](installation-and-loading.md) covers the build-time requirements of Emacs itself.
+ETAF DB provides the SQLite persistence layer for ETAF applications and frameworks. It offers both a persistent WAL connection pool with declarative multi-table schemas, composite primary keys, secondary indexes, ordered `PRAGMA user_version` migrations, FTS5 full-text search, nested savepoint transactions, and a structured parameterized query engine, and a single-table descriptor layer (`etaf-db-source`) adapting SQLite to the `etaf-data-source` contract with short connections and commit-certainty outcomes. This chapter defines pooled handles, multi-table schemas, transactions and queries, single-table descriptors, initialization, Data Source adapters, and error conditions. [Data Sources](data-sources.md) defines the contract the sources implement; [Data Controllers](data-controllers.md) and [Reconciliation](reconciliation.md) define the consumers and the certainty envelope. [Installation, Loading and Building](installation-and-loading.md) covers the build-time requirements of Emacs itself.
 
 ## The storage model
 
@@ -99,6 +99,240 @@ Every single `:mutate` call returns a commit-certainty outcome envelope: `commit
 **Example.** `(etaf-db-source (etaf-db-database "/tmp/notes.sqlite" table))` is the source a controller reads and writes; `(etaf-data-source-load-page source '(:done 0) 1 20)` reads one filtered page.
 
 **See also.** `etaf-db-database`, `etaf-data-controller`, `etaf-db-commit-unknown`.
+
+## Pooled connections
+
+<!-- index: etaf-db-open; etaf-db-close; WAL connection pool; database handle -->
+
+Applications that own multiple tables, run nested transactions, or query SQLite directly open a pooled handle through `etaf-db-open`. File-backed handles are shared by canonical expanded path and configured with `PRAGMA busy_timeout = 5000`, `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, and `PRAGMA foreign_keys = ON`. `:memory:` opens an isolated in-memory handle per call tracked in the pool so `etaf-db-close-all` releases every handle cleanly. Closed or externally replaced file handles reopen automatically on next use.
+
+#### Function: etaf-db-available-p ()
+
+Return non-nil when this Emacs build provides native SQLite support.
+
+**Returns.** `t` when `sqlite-available-p` succeeds, nil otherwise.
+
+**See also.** `etaf-db-open`, `etaf-db-unavailable`.
+
+#### Function: etaf-db-open (file &optional schema)
+
+Open or reuse a pooled WAL SQLite connection for FILE and return a database handle.
+
+**Arguments.** FILE is a file path string or `:memory:`. Optional SCHEMA is a registered schema name or schema specification from `etaf-db-define-schema`.
+
+**Semantics.** Creates parent directories for file-backed databases when needed, opens or reuses the pooled connection, configures WAL and foreign-key pragmas, and initializes or migrates SCHEMA inside a transaction when supplied.
+
+**Returns.** A database handle.
+
+**Errors.** `error→ etaf-db-unavailable` when Emacs lacks SQLite support; `error→ etaf-db-schema-error` when FILE or SCHEMA is invalid or the stored `PRAGMA user_version` is newer than the declared schema version.
+
+**See also.** `etaf-db-define-schema`, `etaf-db-close`, `etaf-db-table-source`.
+
+#### Function: etaf-db-handle-p (object)
+
+Return non-nil when OBJECT is a pooled database handle returned by `etaf-db-open`.
+
+**Returns.** `t` when OBJECT is a database handle, nil otherwise.
+
+#### Function: etaf-db-handle-file (db)
+
+Return the canonical expanded file path string or `:memory:` for database handle DB.
+
+**Returns.** A path string or `:memory:`.
+
+#### Function: etaf-db-open-p (db-or-path)
+
+Return non-nil when DB-OR-PATH currently holds an open pooled SQLite connection.
+
+**Arguments.** DB-OR-PATH is a database handle, a single-table database descriptor, or a file path string.
+
+**Returns.** `t` when an open connection exists in the pool, nil otherwise.
+
+#### Function: etaf-db-pool-size ()
+
+Return the number of open SQLite connections currently held in the pool.
+
+**Returns.** A non-negative integer.
+
+#### Function: etaf-db-close (db-or-path)
+
+Close any pooled SQLite connection associated with DB-OR-PATH.
+
+**Arguments.** DB-OR-PATH is a database handle, a single-table database descriptor, or a file path string.
+
+**Returns.** Non-nil when a connection was closed, nil when none was open.
+
+**See also.** `etaf-db-open`, `etaf-db-close-all`.
+
+#### Function: etaf-db-close-all ()
+
+Close every pooled SQLite connection (both file-backed and `:memory:`) and clear the pool.
+
+**Returns.** The integer count of connections closed.
+
+**See also.** `etaf-db-close`, `etaf-db-pool-size`.
+
+## Declarative multi-table schemas and migrations
+
+<!-- index: etaf-db-define-schema; etaf-db-schema-version; etaf-db-table-source; FTS5; user_version migration -->
+
+Multi-table schemas declare tables, composite primary keys, foreign-key references, secondary indexes, external-content FTS5 virtual tables with automatic sync triggers, and ordered `PRAGMA user_version` migrations in one place.
+
+#### Function: etaf-db-define-schema (name &key (version 1) tables migrations)
+
+Define and register a multi-table SQLite schema named NAME.
+
+**Arguments.** NAME is a symbol identifying the schema. VERSION is a positive integer stored in `PRAGMA user_version` (default `1`). TABLES is a list of table specs declaring columns, single or composite `:primary-key`, `:indexes`, and optional `:fts` full-text search columns. MIGRATIONS is an ordered alist of `(TARGET-VERSION . FN-OR-SQL-LIST)` entries executed inside a transaction when upgrading existing databases.
+
+**Semantics.** Validates all identifiers, primary keys, indexes, and FTS5 column references eagerly. Brand-new databases initialize directly at VERSION; existing databases at an older version execute matching migrations in ascending order before recording VERSION; databases newer than VERSION signal `etaf-db-schema-error`.
+
+**Returns.** The registered schema specification.
+
+**Errors.** `error→ etaf-db-schema-error` for invalid schema, table, column, index, or FTS5 definitions.
+
+**See also.** `etaf-db-open`, `etaf-db-schema-version`, `etaf-db-fts-search`.
+
+#### Function: etaf-db-schema-version (db)
+
+Return the integer `PRAGMA user_version` currently stored in DB.
+
+**Returns.** A non-negative integer.
+
+**See also.** `etaf-db-define-schema`, `etaf-db-open`.
+
+#### Function: etaf-db-table-columns (db table)
+
+Return the list of existing physical column names of TABLE in DB, or nil when TABLE does not exist.
+
+**Returns.** A list of column name strings, or nil.
+
+**See also.** `etaf-db-define-schema`, `etaf-db-select`.
+
+#### Function: etaf-db-table-source (db table)
+
+Return an `etaf-data-source` over TABLE in pooled handle DB.
+
+**Arguments.** DB is a database handle from `etaf-db-open` with a declared schema; TABLE is a table name symbol or string in that schema.
+
+**Semantics.** Adapts the declared table to the Data Source contract (`:load`, `:mutate`, `:mutate-batch`, and `:item-key`) over DB's pooled connection without closing DB on each call.
+
+**Returns.** A Data source ready for `etaf-data-controller`.
+
+**See also.** `etaf-db-open`, `etaf-db-source`, `etaf-data-controller`.
+
+## Transactions, structured queries and FTS5 search
+
+<!-- index: etaf-db-with-transaction; etaf-db-select; etaf-db-upsert; etaf-db-fts-search; structured where AST -->
+
+All query and write helpers validate table and column identifiers against the declared schema and bind runtime values strictly through parameterized `?` placeholders.
+
+#### Macro: etaf-db-with-transaction (db &rest body)
+
+Execute BODY inside a SQLite transaction on DB with nested `SAVEPOINT` support.
+
+**Semantics.** Starts an `IMMEDIATE` transaction at nesting depth 0 and allocates named `SAVEPOINT`s for nested calls. Normal exit commits the outermost transaction or releases the inner savepoint; any error, quit, or non-local exit rolls back (and releases nested savepoints) before propagating.
+
+**Returns.** The value of the last form in BODY.
+
+**See also.** `etaf-db-open`, `etaf-db-insert`, `etaf-db-upsert`.
+
+#### Function: etaf-db-select (db table &key where columns order-by limit offset group-by distinct)
+
+Select rows from TABLE on DB as a list of semantic plists.
+
+**Arguments.** WHERE is an optional structured predicate AST supporting `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`, `between`, `like`, `is-null`, `not-null`, `and`, `or`, and `not`. COLUMNS selects a subset of declared columns; ORDER-BY specifies `(COLUMN . asc|desc)` ordering clauses; LIMIT and OFFSET bound pagination; GROUP-BY groups rows by declared columns; DISTINCT removes duplicate rows when non-nil.
+
+**Returns.** A list of row plists keyed by semantic column IDs.
+
+**Errors.** `error→ etaf-db-error` for malformed ASTs or undeclared tables and columns.
+
+**See also.** `etaf-db-select-one`, `etaf-db-count`, `etaf-db-fts-search`.
+
+#### Function: etaf-db-select-one (db table &key where columns order-by)
+
+Select the first row from TABLE on DB matching WHERE as a plist, or nil when no row matches.
+
+**Returns.** A semantic row plist, or nil.
+
+**See also.** `etaf-db-select`, `etaf-db-count`.
+
+#### Function: etaf-db-count (db table &key where)
+
+Return the integer count of rows in TABLE on DB matching optional WHERE AST.
+
+**Returns.** A non-negative integer.
+
+**See also.** `etaf-db-select`, `etaf-db-delete`.
+
+#### Function: etaf-db-insert (db table row)
+
+Insert ROW (a plist, alist, or hash table) into TABLE on DB.
+
+**Returns.** The integer count of affected rows.
+
+**See also.** `etaf-db-upsert`, `etaf-db-update`, `etaf-db-with-transaction`.
+
+#### Function: etaf-db-upsert (db table row &key conflict-columns)
+
+Insert ROW into TABLE on DB, or update the existing row on primary-key conflict (single or composite) or explicit CONFLICT-COLUMNS.
+
+**Returns.** The integer count of affected rows.
+
+**See also.** `etaf-db-insert`, `etaf-db-update`.
+
+#### Function: etaf-db-update (db table row &key where)
+
+Update declared columns from ROW in TABLE on DB matching WHERE (or matching ROW's primary key when WHERE is nil).
+
+**Returns.** The integer count of affected rows.
+
+**See also.** `etaf-db-upsert`, `etaf-db-delete`.
+
+#### Function: etaf-db-delete (db table &key where)
+
+Delete rows from TABLE on DB matching optional WHERE AST.
+
+**Returns.** The integer count of affected rows.
+
+**See also.** `etaf-db-update`, `etaf-db-count`.
+
+#### Function: etaf-db-fts-search (db table query &key where columns limit offset literal snippet-column)
+
+Run an FTS5 full-text search on TABLE's declared `:fts` index for QUERY, ranked by `bm25`.
+
+**Arguments.** QUERY is the search text; pass `:literal t` to quote user tokens safely as FTS5 literals. WHERE, COLUMNS, LIMIT and OFFSET refine and paginate matches. Optional SNIPPET-COLUMN populates `:_snippet` with highlighted match snippets.
+
+**Returns.** A list of row plists carrying `:_rank` and optional `:_snippet`.
+
+**See also.** `etaf-db-fts-rebuild`, `etaf-db-define-schema`, `etaf-db-select`.
+
+#### Function: etaf-db-fts-rebuild (db table)
+
+Rebuild TABLE's declared FTS5 virtual table index from current table rows.
+
+**Returns.** Non-nil on completion.
+
+**See also.** `etaf-db-fts-search`, `etaf-db-define-schema`.
+
+#### Function: etaf-db-exec (db sql &optional params)
+
+Execute parameterized SQL statement SQL with optional PARAMS list on DB's pooled connection.
+
+**Semantics.** Escape hatch for DDL, complex statements, or migrations that exceed the structured helpers while staying inside the pooled handle contract.
+
+**Returns.** The integer count of affected rows.
+
+**See also.** `etaf-db-query-raw`, `etaf-db-with-transaction`.
+
+#### Function: etaf-db-query-raw (db sql &optional params)
+
+Execute parameterized SQL query SQL with optional PARAMS list on DB's pooled connection and return raw rows as a list of lists.
+
+**Semantics.** Escape hatch for custom joins, aggregates, or PRAGMA inspections without exposing raw `sqlite-*` handles.
+
+**Returns.** A list of row lists.
+
+**See also.** `etaf-db-exec`, `etaf-db-select`.
 
 ## Errors and recovery
 

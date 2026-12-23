@@ -6,10 +6,10 @@
 
 ;;; Commentary:
 
-;; SQLite backend implementation for `etaf-db'.  It adapts Emacs' built-in
-;; SQLite API to the `etaf-data-source' capability contract owned by `etaf-data'.
-;; Backend operations own SQL, schema validation and short-lived connections;
-;; reactive state and Data Controller lifecycle remain in `etaf-data'.
+;; SQLite Data Source backend for `etaf-db'.  Preserves the v1 single-table
+;; `etaf-data-source' contract (`etaf-db-column', `etaf-db-table',
+;; `etaf-db-database', `etaf-db-initialize', `etaf-db-source') and bridges v2
+;; pooled multi-table handles to `etaf-data-source' via `etaf-db-table-source'.
 
 ;;; Code:
 
@@ -17,15 +17,9 @@
 (require 'subr-x)
 (require 'sqlite)
 (require 'etaf-data)
-
-(define-error 'etaf-db-error "Invalid ETAF DB operation")
-(define-error 'etaf-db-schema-error "Invalid ETAF DB schema"
-  'etaf-db-error)
-(define-error 'etaf-db-unavailable "SQLite is unavailable"
-  'etaf-db-error)
-(define-error 'etaf-db-commit-unknown
-  "SQLite commit outcome is unknown"
-  'etaf-db-error)
+(require 'etaf-db-conn)
+(require 'etaf-db-schema)
+(require 'etaf-db-query)
 
 ;; Opaque tokens let Data reconcile a committed external mutation without
 ;; coupling itself to SQLite connection or transaction objects.
@@ -37,48 +31,9 @@
   "Return a fresh opaque token for one SQLite mutation outcome."
   (list :etaf-db (cl-incf etaf-db--reconciliation-sequence)))
 
-(cl-defstruct (etaf-db--column
-               (:constructor etaf-db--column-create))
-  id sql-name type nullable primary)
-
 (cl-defstruct (etaf-db--table
                (:constructor etaf-db--table-create))
   id columns primary-key index)
-
-(cl-defstruct (etaf-db--database
-               (:constructor etaf-db--database-create))
-  file table)
-
-(defconst etaf-db--types
-  '(integer real text blob any)
-  "Supported SQLite declaration types.")
-
-(defun etaf-db--identifier-p (value)
-  "Return non-nil when VALUE is a safe unquoted SQL identifier."
-  (and (stringp value)
-       (string-match-p "\\`[A-Za-z_][A-Za-z0-9_]*\\'" value)))
-
-(defun etaf-db--identifier (value kind)
-  "Return quoted SQL identifier VALUE for KIND or signal an error."
-  (unless (etaf-db--identifier-p value)
-    (signal 'etaf-db-schema-error
-            (list (format "Unsafe SQLite %s identifier: %S" kind value))))
-  (format "\"%s\"" value))
-
-(defun etaf-db--physical-name (value kind)
-  "Return the SQL name for semantic VALUE of KIND."
-  (etaf-db--identifier
-   (cond
-    ((stringp value) value)
-    ((symbolp value) (symbol-name value))
-    (t (signal 'etaf-db-schema-error
-              (list (format "SQLite %s must be a symbol or string: %S"
-                            kind value)))))
-   kind))
-
-(defun etaf-db--scalar-id-p (value)
-  "Return non-nil when VALUE can identify a schema field."
-  (and value (or (symbolp value) (stringp value) (integerp value))))
 
 ;;;###autoload
 (cl-defun etaf-db-column
@@ -140,7 +95,7 @@ rejected."
       (setf (etaf-db--column-primary primary) t
             (etaf-db--column-nullable primary) nil))
     (etaf-db--table-create :id id :columns columns
-                                :primary-key primary-key :index index)))
+                           :primary-key primary-key :index index)))
 
 ;;;###autoload
 (defun etaf-db-database (file table)
@@ -150,11 +105,6 @@ rejected."
   (unless (etaf-db--table-p table)
     (signal 'etaf-db-schema-error (list "SQLite database needs a table")))
   (etaf-db--database-create :file (expand-file-name file) :table table))
-
-(defun etaf-db--require-available ()
-  "Signal when the running Emacs has no SQLite support."
-  (unless (sqlite-available-p)
-    (signal 'etaf-db-unavailable nil)))
 
 (defun etaf-db--call (database function)
   "Call FUNCTION with a short-lived connection for DATABASE.
@@ -171,9 +121,6 @@ is determined by the transaction phase rather than by cleanup noise."
       (make-directory directory t))
     (setq connection (sqlite-open file))
     (let (result body-condition close-condition)
-      ;; Keep the connection cleanup on all non-local exits, including a
-      ;; caller's `throw'.  Error and quit conditions are captured so cleanup
-      ;; failures can be classified without masking the primary condition.
       (unwind-protect
           (condition-case err
               (setq result (funcall function connection))
@@ -183,8 +130,7 @@ is determined by the transaction phase rather than by cleanup noise."
           (condition-case err
               (sqlite-close connection)
             ((error quit)
-             (setq close-condition err))))
-        )
+             (setq close-condition err)))))
       (when (and close-condition
                  etaf-db--mutation-active
                  (memq etaf-db--mutation-phase '(committed committing))
@@ -232,21 +178,12 @@ is determined by the transaction phase rather than by cleanup noise."
        (signal 'etaf-db-commit-unknown
                (list :failure-phase 'commit :error commit-err))))))
 
-(defun etaf-db--sql-type (type)
-  "Return SQLite DDL type for TYPE."
-  (pcase type
-    ('integer "INTEGER")
-    ('real "REAL")
-    ('text "TEXT")
-    ('blob "BLOB")
-    (_ "BLOB")))
-
 (defun etaf-db--column-ddl (column)
-  "Return DDL for COLUMN."
+  "Return DDL for v1 COLUMN."
   (concat (etaf-db--identifier
            (etaf-db--column-sql-name column) "column")
           " " (etaf-db--sql-type
-                (etaf-db--column-type column))
+               (etaf-db--column-type column))
           (when (etaf-db--column-primary column) " PRIMARY KEY")
           (unless (or (etaf-db--column-nullable column)
                       (etaf-db--column-primary column))
@@ -263,14 +200,7 @@ is determined by the transaction phase rather than by cleanup noise."
     names))
 
 (defun etaf-db--reconcile-columns (connection table)
-  "Add TABLE's missing nullable columns to CONNECTION.
-
-A database created by an earlier release may lack a column the descriptor has
-since gained.  A missing nullable column is added in place, so every existing
-row reads back with SQL NULL.  A missing primary or declared non-nullable
-column cannot be added safely; it signals `etaf-db-schema-error' so the
-application migrates deliberately instead of running against a half-matching
-table."
+  "Add TABLE's missing nullable columns to CONNECTION or signal schema error."
   (let ((existing (etaf-db--existing-columns connection table))
         (table-name (etaf-db--physical-name
                      (etaf-db--table-id table) "table")))
@@ -293,10 +223,11 @@ table."
                      (etaf-db--sql-type
                       (etaf-db--column-type column)))))
            (t
-            (signal 'etaf-db-schema-error
-                    (list (format "Existing table %s lacks non-nullable column %s; declare it :nullable t to migrate in place"
-                                  table-name
-                                  (etaf-db--column-sql-name column)))))))))))
+            (signal
+             'etaf-db-schema-error
+             (list (format "Existing table %s lacks non-nullable column %s"
+                           table-name
+                           (etaf-db--column-sql-name column)))))))))))
 
 ;;;###autoload
 (defun etaf-db-initialize (database)
@@ -329,6 +260,11 @@ table behind."
    ((listp record) (alist-get key record))
    (t nil)))
 
+(defun etaf-db--payload-has-key-p (payload key)
+  "Return non-nil when PAYLOAD explicitly contains KEY."
+  (or (plist-member payload key)
+      (and (listp payload) (assoc key payload))))
+
 (defun etaf-db--query-pairs (table query)
   "Return allowlisted (COLUMN . VALUE) pairs from QUERY using TABLE."
   (cond
@@ -351,8 +287,8 @@ table behind."
         (signal 'etaf-db-error (list "Unknown SQLite query column")))
       (push (format "%s = ?"
                     (etaf-db--identifier
-                     (etaf-db--column-sql-name (car pair)) "column")
-                    ) parts)
+                     (etaf-db--column-sql-name (car pair)) "column"))
+            parts)
       (push (cdr pair) values))
     (cons (if parts (concat " WHERE " (string-join (nreverse parts) " AND ")) "")
           (nreverse values))))
@@ -394,17 +330,16 @@ table behind."
                      connection
                      (format "SELECT COUNT(*) FROM %s%s" table-name
                              (car where))
-                     values)))
-         (let ((rows (sqlite-select
-                      connection
-                      (format "SELECT %s FROM %s%s%s LIMIT ? OFFSET ?"
-                              (string-join names ", ") table-name (car where)
-                              (or order ""))
-                      (append values (list page-size offset)))))
-           (list :items (mapcar (lambda (row)
-                                  (etaf-db--row-plist table row)) rows)
-                 :total (caar total)
-                 :page page :page-size page-size)))))))
+                     values))
+             (rows (sqlite-select
+                    connection
+                    (format "SELECT %s FROM %s%s%s LIMIT ? OFFSET ?"
+                            (string-join names ", ") table-name (car where)
+                            (or order ""))
+                    (append values (list page-size offset)))))
+         (list :items (mapcar (lambda (row) (etaf-db--row-plist table row)) rows)
+               :total (caar total)
+               :page page :page-size page-size))))))
 
 (defun etaf-db--payload-columns (table payload)
   "Return (COLUMN . VALUE) pairs from writable PAYLOAD fields using TABLE."
@@ -412,17 +347,17 @@ table behind."
     (dolist (column (etaf-db--table-columns table) (nreverse result))
       (let ((key (etaf-db--column-id column)))
         (when (and (not (etaf-db--column-primary column))
-                   (or (plist-member payload key)
-                       (and (listp payload) (assoc key payload))))
+                   (etaf-db--payload-has-key-p payload key))
           (push (cons column (etaf-db--record-value payload key)) result))))))
 
-(defun etaf-db--mutation-result (connection operation value &optional id)
-  "Return a normalized mutation result for OPERATION and VALUE from CONNECTION.
+(defun etaf-db--present-columns (table payload)
+  "Return columns of TABLE present in PAYLOAD."
+  (cl-remove-if-not
+   (lambda (col) (etaf-db--payload-has-key-p payload (etaf-db--column-id col)))
+   (etaf-db--table-columns table)))
 
-ID is the primary-key value of an upsert, whose INSERT ... ON CONFLICT may
-have updated an existing row instead of inserting one.  The result keeps
-source-specific details behind the Data contract while exposing the inserted
-identity and affected row count to application code."
+(defun etaf-db--mutation-result (connection operation value &optional id)
+  "Return a normalized mutation result for OPERATION and VALUE from CONNECTION."
   (list :operation operation
         :id (or id
                 (when (eq operation 'insert)
@@ -436,158 +371,118 @@ identity and affected row count to application code."
     (signal 'etaf-db-schema-error
             (list "Mutations require a primary key"))))
 
-(defun etaf-db--apply-mutation
-    (transaction-connection table operation payload)
-  "Apply one OPERATION with PAYLOAD to TABLE and return its mutation result.
+(defun etaf-db--apply-insert (conn table-name table payload)
+  "Execute v1 INSERT on CONN for TABLE-NAME/TABLE with PAYLOAD."
+  (let* ((columns (etaf-db--present-columns table payload))
+         (names (mapcar (lambda (c)
+                          (etaf-db--identifier (etaf-db--column-sql-name c) "column"))
+                        columns))
+         (marks (make-list (length columns) "?")))
+    (unless columns
+      (signal 'etaf-db-error (list "Insert payload is empty")))
+    (sqlite-execute
+     conn
+     (format "INSERT INTO %s (%s) VALUES (%s)"
+             table-name (string-join names ", ") (string-join marks ", "))
+     (mapcar (lambda (c) (etaf-db--record-value payload (etaf-db--column-id c)))
+             columns))))
 
-TRANSACTION-CONNECTION is open and already inside the caller's transaction;
-TABLE must declare a primary key."
-  (let ((table-name (etaf-db--physical-name
-                     (etaf-db--table-id table) "table"))
-        (primary (etaf-db--table-primary-key table)))
-    (let ((value
-           (pcase operation
-            ('insert
-             (let* ((columns
-                     (cl-remove-if
-                      (lambda (column)
-                        (null
-                         (or (plist-member payload
-                                            (etaf-db--column-id column))
-                             (and (listp payload)
-                                  (assoc (etaf-db--column-id column)
-                                         payload)))))
-                      (etaf-db--table-columns table)))
-                    (names
-                     (mapcar
-                      (lambda (column)
-                        (etaf-db--identifier
-                         (etaf-db--column-sql-name column) "column"))
-                      columns))
-                    (marks (make-list (length columns) "?")))
-               (unless columns
-                 (signal 'etaf-db-error
-                         (list "Insert payload is empty")))
-               (sqlite-execute
-                transaction-connection
-                (format "INSERT INTO %s (%s) VALUES (%s)"
-                        table-name (string-join names ", ")
-                        (string-join marks ", "))
-                (mapcar
-                 (lambda (column)
-                   (etaf-db--record-value
-                    payload (etaf-db--column-id column)))
-                 columns))))
+(defun etaf-db--apply-update (conn table-name table primary payload)
+  "Execute v1 UPDATE/REPLACE on CONN for TABLE-NAME/TABLE/PRIMARY with PAYLOAD."
+  (let* ((id (etaf-db--record-value payload primary))
+         (columns (etaf-db--payload-columns table payload))
+         (pk-col (etaf-db--identifier
+                  (etaf-db--column-sql-name
+                   (gethash primary (etaf-db--table-index table)))
+                  "column")))
+    (unless id
+      (signal 'etaf-db-error (list "Update payload lacks primary key")))
+    (unless columns
+      (signal 'etaf-db-error (list "Update payload has no fields")))
+    (prog1
+        (sqlite-execute
+         conn
+         (format "UPDATE %s SET %s WHERE %s = ?"
+                 table-name
+                 (mapconcat
+                  (lambda (pair)
+                    (format "%s = ?"
+                            (etaf-db--identifier
+                             (etaf-db--column-sql-name (car pair)) "column")))
+                  columns ", ")
+                 pk-col)
+         (append (mapcar #'cdr columns) (list id)))
+      (when (zerop (caar (sqlite-select conn "SELECT changes()")))
+        (signal 'etaf-db-error
+                (list (format "No SQLite row for primary key %S" id)))))))
+
+(defun etaf-db--apply-upsert (conn table-name table primary payload)
+  "Execute v1 UPSERT on CONN for TABLE-NAME/TABLE/PRIMARY with PAYLOAD."
+  (let* ((columns (etaf-db--present-columns table payload))
+         (names (mapcar (lambda (c)
+                          (etaf-db--identifier (etaf-db--column-sql-name c) "column"))
+                        columns))
+         (marks (make-list (length columns) "?"))
+         (id (etaf-db--record-value payload primary))
+         (updates (cl-remove-if #'etaf-db--column-primary columns))
+         (pk-col (etaf-db--identifier
+                  (etaf-db--column-sql-name
+                   (gethash primary (etaf-db--table-index table)))
+                  "column")))
+    (unless id
+      (signal 'etaf-db-error (list "Upsert payload lacks primary key")))
+    (unless columns
+      (signal 'etaf-db-error (list "Upsert payload is empty")))
+    (sqlite-execute
+     conn
+     (format "INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (%s) %s"
+             table-name (string-join names ", ") (string-join marks ", ")
+             pk-col
+             (if updates
+                 (concat
+                  "DO UPDATE SET "
+                  (mapconcat
+                   (lambda (col)
+                     (let ((n (etaf-db--identifier
+                               (etaf-db--column-sql-name col) "column")))
+                       (format "%s = excluded.%s" n n)))
+                   updates ", "))
+               "DO NOTHING"))
+     (mapcar (lambda (c) (etaf-db--record-value payload (etaf-db--column-id c)))
+             columns))))
+
+(defun etaf-db--apply-delete (conn table-name table primary payload)
+  "Execute v1 DELETE on CONN for TABLE-NAME/TABLE/PRIMARY with PAYLOAD."
+  (let ((id (if (and (listp payload) (etaf-db--payload-has-key-p payload primary))
+                (etaf-db--record-value payload primary)
+              payload))
+        (pk-col (etaf-db--identifier
+                 (etaf-db--column-sql-name
+                  (gethash primary (etaf-db--table-index table)))
+                 "column")))
+    (unless id
+      (signal 'etaf-db-error (list "Delete payload lacks primary key")))
+    (sqlite-execute conn (format "DELETE FROM %s WHERE %s = ?" table-name pk-col)
+                    (list id))))
+
+(defun etaf-db--apply-mutation (conn table operation payload)
+  "Apply one OPERATION with PAYLOAD to TABLE on CONN and return its result."
+  (let* ((table-name (etaf-db--physical-name (etaf-db--table-id table) "table"))
+         (primary (etaf-db--table-primary-key table))
+         (value
+          (pcase operation
+            ('insert (etaf-db--apply-insert conn table-name table payload))
             ((or 'replace 'update)
-             (let* ((id (etaf-db--record-value payload primary))
-                    (columns (etaf-db--payload-columns table payload)))
-               (unless id
-                 (signal 'etaf-db-error
-                         (list "Update payload lacks primary key")))
-               (unless columns
-                 (signal 'etaf-db-error
-                         (list "Update payload has no fields")))
-               (sqlite-execute
-                transaction-connection
-                (format "UPDATE %s SET %s WHERE %s = ?"
-                        table-name
-                        (mapconcat
-                         (lambda (pair)
-                           (format "%s = ?"
-                                   (etaf-db--identifier
-                                    (etaf-db--column-sql-name (car pair))
-                                    "column")))
-                         columns ", ")
-                        (etaf-db--identifier
-                         (etaf-db--column-sql-name
-                          (gethash primary (etaf-db--table-index table)))
-                         "column"))
-                (append (mapcar #'cdr columns) (list id)))
-               ;; The memory source signals for a missing identity, so a
-               ;; no-op UPDATE must not read as a successful replace here.
-               (when (zerop (caar (sqlite-select transaction-connection
-                                                 "SELECT changes()")))
-                 (signal 'etaf-db-error
-                         (list (format "No SQLite row for primary key %S" id))))))
-            ('upsert
-             (let* ((columns
-                     (cl-remove-if
-                      (lambda (column)
-                        (null
-                         (or (plist-member payload
-                                            (etaf-db--column-id column))
-                             (and (listp payload)
-                                  (assoc (etaf-db--column-id column)
-                                         payload)))))
-                      (etaf-db--table-columns table)))
-                    (names
-                     (mapcar
-                      (lambda (column)
-                        (etaf-db--identifier
-                         (etaf-db--column-sql-name column) "column"))
-                      columns))
-                    (marks (make-list (length columns) "?"))
-                    (id (etaf-db--record-value payload primary))
-                    (updates (cl-remove-if
-                              (lambda (column)
-                                (etaf-db--column-primary column))
-                              columns)))
-               (unless id
-                 (signal 'etaf-db-error
-                         (list "Upsert payload lacks primary key")))
-               (unless columns
-                 (signal 'etaf-db-error
-                         (list "Upsert payload is empty")))
-               (sqlite-execute
-                transaction-connection
-                (format "INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (%s) %s"
-                        table-name (string-join names ", ")
-                        (string-join marks ", ")
-                        (etaf-db--identifier
-                         (etaf-db--column-sql-name
-                          (gethash primary (etaf-db--table-index table)))
-                         "column")
-                        (if updates
-                            (concat
-                             "DO UPDATE SET "
-                             (mapconcat
-                              (lambda (column)
-                                (let ((name (etaf-db--identifier
-                                             (etaf-db--column-sql-name column)
-                                             "column")))
-                                  (format "%s = excluded.%s" name name)))
-                              updates ", "))
-                          "DO NOTHING"))
-                (mapcar
-                 (lambda (column)
-                   (etaf-db--record-value
-                    payload (etaf-db--column-id column)))
-                 columns))))
-            ('delete
-             (let ((id (if (and (listp payload)
-                                (or (plist-member payload primary)
-                                    (assoc primary payload)))
-                           (etaf-db--record-value payload primary)
-                         payload)))
-               (unless id
-                 (signal 'etaf-db-error
-                         (list "Delete payload lacks primary key")))
-               (sqlite-execute
-                transaction-connection
-                (format "DELETE FROM %s WHERE %s = ?" table-name
-                        (etaf-db--identifier
-                         (etaf-db--column-sql-name
-                          (gethash primary (etaf-db--table-index table)))
-                         "column"))
-                (list id))))
-            (_
-             (signal 'etaf-db-error
-                     (list (format "Unsupported SQLite mutation: %S"
-                                   operation)))))))
-      (etaf-db--mutation-result
-       transaction-connection operation value
-       (when (eq operation 'upsert)
-         (etaf-db--record-value payload primary))))))
+             (etaf-db--apply-update conn table-name table primary payload))
+            ('upsert (etaf-db--apply-upsert conn table-name table primary payload))
+            ('delete (etaf-db--apply-delete conn table-name table primary payload))
+            (_ (signal 'etaf-db-error
+                       (list (format "Unsupported SQLite mutation: %S"
+                                     operation)))))))
+    (etaf-db--mutation-result
+     conn operation value
+     (when (eq operation 'upsert)
+       (etaf-db--record-value payload primary)))))
 
 (defun etaf-db--mutate (database operation payload)
   "Apply one Data mutation OPERATION with PAYLOAD to DATABASE."
@@ -600,16 +495,11 @@ TABLE must declare a primary key."
        (lambda (connection)
          (etaf-db--transaction
           connection
-          (lambda (transaction-connection)
-            (etaf-db--apply-mutation
-             transaction-connection table operation payload))))))))
+          (lambda (tx-conn)
+            (etaf-db--apply-mutation tx-conn table operation payload))))))))
 
 (defun etaf-db--mutate-batch (database operations)
-  "Apply OPERATIONS to DATABASE in one transaction and return their results.
-
-OPERATIONS is a list of (OPERATION PAYLOAD) pairs.  Every statement commits
-together: a signaled operation rolls the whole batch back and is re-signaled,
-while an unknown commit outcome signals `etaf-db-commit-unknown'."
+  "Apply OPERATIONS to DATABASE in one transaction and return their results."
   (let ((table (etaf-db--database-table database)))
     (etaf-db--require-primary table)
     (let ((etaf-db--mutation-active t)
@@ -619,21 +509,14 @@ while an unknown commit outcome signals `etaf-db-commit-unknown'."
        (lambda (connection)
          (etaf-db--transaction
           connection
-          (lambda (transaction-connection)
-            (mapcar (lambda (operation)
-                      (etaf-db--apply-mutation
-                       transaction-connection table
-                       (car operation) (cadr operation)))
+          (lambda (tx-conn)
+            (mapcar (lambda (op)
+                      (etaf-db--apply-mutation tx-conn table
+                                               (car op) (cadr op)))
                     operations))))))))
 
-
 (defun etaf-db--mutate-outcome (database operation payload)
-  "Return a commit-certified outcome for DATABASE mutation OPERATION and PAYLOAD.
-
-Successful transactions return `:certainty committed' with `:result' and a
-reconciliation token.  A body failure returns `:certainty rolled-back' when
-rollback succeeds; commit, rollback, or close uncertainty is returned as
-`:certainty external-unknown' with the original condition in `:error'."
+  "Return a commit-certified outcome for DATABASE mutation OPERATION and PAYLOAD."
   (let ((token (etaf-db--reconciliation-token)))
     (condition-case err
         (let ((result (etaf-db--mutate database operation payload)))
@@ -651,24 +534,9 @@ rollback succeeds; commit, rollback, or close uncertainty is returned as
 
 ;;;###autoload
 (defun etaf-db-source (database)
-  "Return an `etaf-data-source' backed by DATABASE.
-
-The source accepts equality plist/alist queries and supports `insert',
-`replace', `update', `upsert', and `delete' mutations.  `upsert' inserts a row
-or updates the existing row with the same primary key, which is the natural
-way to make a store match a record; `replace' and `update' fail when the
-identity is missing.  The source also exposes its primary key as the Data
-Controller `:item-key' capability, so selection identity needs no extra
-callback.  Single mutations (`:mutate') return commit-certainty outcome
-envelopes (`committed', `rolled-back', or `external-unknown') carrying the
-mutation result (operation, affected row count, and identity when applicable),
-original error condition on failure, and an opaque reconciliation token.  The
-source also exposes an atomic `:mutate-batch' capability: it receives a list
-of (OPERATION PAYLOAD) pairs, applies every one of them in a single
-transaction and returns their results in order.  A signaled operation rolls
-the whole batch back and commit uncertainty signals
-`etaf-db-commit-unknown'.  Every operation uses a short connection;
-controllers remain the owner of reactive state and lifecycle."
+  "Return an `etaf-data-source' backed by v1 single-table DATABASE.
+Supports equality queries and `insert', `replace', `update', `upsert', and
+`delete' mutations with commit-certainty outcomes and atomic `:mutate-batch'."
   (unless (etaf-db--database-p database)
     (signal 'wrong-type-argument
             (list 'etaf-db--database-p database)))
@@ -687,6 +555,89 @@ controllers remain the owner of reactive state and lifecycle."
      :mutate-batch (lambda (operations)
                      (etaf-db--mutate-batch database operations)))))
 
-(provide 'etaf-db-store)
+;;;; v2 pooled handle Data Source adapter
 
+(defun etaf-db--equality-where (query)
+  "Convert equality plist or alist QUERY into a structured `:where' AST."
+  (cond
+   ((null query) nil)
+   ((and (proper-list-p query) (keywordp (car query)))
+    (cons 'and (cl-loop for (k v) on query by #'cddr collect (list '= k v))))
+   ((listp query)
+    (cons 'and (cl-loop for (k . v) in query collect (list '= k v))))
+   (t (signal 'etaf-db-error (list "Query must be a plist or alist")))))
+
+(defun etaf-db--v2-apply-op (db table pk-key operation payload)
+  "Apply one Data mutation OPERATION on v2 handle DB for TABLE and PK-KEY."
+  (let ((changes
+         (pcase operation
+           ('insert (etaf-db-insert db table payload))
+           ('upsert (etaf-db-upsert db table payload))
+           ((or 'update 'replace)
+            (let ((n (etaf-db-update db table payload)))
+              (when (zerop n)
+                (signal 'etaf-db-error
+                        (list (format "No SQLite row for key %S"
+                                      (etaf-db--record-value payload pk-key)))))
+              n))
+           ('delete
+            (let ((id (if (and (listp payload)
+                               (etaf-db--payload-has-key-p payload pk-key))
+                          (etaf-db--record-value payload pk-key)
+                        payload)))
+              (unless id
+                (signal 'etaf-db-error (list "Delete payload lacks primary key")))
+              (etaf-db-delete db table :where (list '= pk-key id))))
+           (_ (signal 'etaf-db-error
+                      (list (format "Unsupported mutation: %S" operation)))))))
+    (list :operation operation
+          :id (and pk-key (if (listp payload)
+                              (etaf-db--record-value payload pk-key)
+                            payload))
+          :changes (or changes 0))))
+
+;;;###autoload
+(defun etaf-db-table-source (db table)
+  "Return an `etaf-data-source' over TABLE in v2 pooled handle DB."
+  (unless (etaf-db--handle-p db)
+    (signal 'wrong-type-argument (list 'etaf-db-handle-p db)))
+  (let* ((tspec (etaf-db--lookup-table db table))
+         (pk-cols (and tspec (etaf-db--table-spec-primary-key tspec)))
+         (pk-key (and (= (length pk-cols) 1)
+                      (etaf-db--column-id (car pk-cols)))))
+    (etaf-data-source
+     :name 'etaf-db
+     :provider 'sqlite
+     :item-key (and pk-key
+                    (lambda (record) (etaf-db--record-value record pk-key)))
+     :load (lambda (query page page-size)
+             (let* ((page (max 1 (or page 1)))
+                    (page-size (max 1 (or page-size 20)))
+                    (where (etaf-db--equality-where query))
+                    (total (etaf-db-count db table :where where))
+                    (items (etaf-db-select
+                            db table :where where
+                            :order-by (when pk-key (list (cons pk-key 'asc)))
+                            :limit page-size
+                            :offset (* (1- page) page-size))))
+               (list :items items :total total :page page :page-size page-size)))
+     :mutate (lambda (operation payload)
+               (let ((token (etaf-db--reconciliation-token)))
+                 (condition-case err
+                     (let ((res (etaf-db-with-transaction db
+                                  (etaf-db--v2-apply-op
+                                   db table pk-key operation payload))))
+                       (list :certainty 'committed :operation operation
+                             :result res :reconciliation-token token))
+                   ((error quit)
+                    (list :certainty 'rolled-back :operation operation
+                          :error err :reconciliation-token token)))))
+     :mutate-batch (lambda (operations)
+                     (etaf-db-with-transaction db
+                       (mapcar (lambda (op)
+                                 (etaf-db--v2-apply-op
+                                  db table pk-key (car op) (cadr op)))
+                               operations))))))
+
+(provide 'etaf-db-store)
 ;;; etaf-db-store.el ends here

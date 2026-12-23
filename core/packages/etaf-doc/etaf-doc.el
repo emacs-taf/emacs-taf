@@ -377,8 +377,280 @@
 ;; Function: etaf-doc-widget-diff-ops (old-lines new-lines)
 ;; Compute memoized, size-capped normalized LCS diff ops between OLD-LINES and NEW-LINES.
 ;;
+;; Function: etaf-doc-frontmatter-split (text)
+;; Split YAML frontmatter from TEXT; return plist (:frontmatter :body :bounds
+;; :raw-header) or nil when TEXT has no valid YAML frontmatter block.
+;;
+;; Function: etaf-doc-frontmatter-parse (text)
+;; Parse YAML frontmatter from TEXT into an ordered alist ((KEY . VAL) ...).
+;; Maps true to t, false to :false, null/~/empty to nil, numbers to numbers,
+;; inline and block sequences to lists, and strings to unquoted strings.
+;;
+;; Function: etaf-doc-frontmatter-patch (text updates)
+;; Return TEXT with YAML frontmatter updated by alist UPDATES while preserving
+;; existing key order, comments and formatting of untouched lines.  A value of
+;; :delete removes the key.
+;;
+;; Function: etaf-doc-frontmatter-serialize (alist)
+;; Format ordered ALIST as a complete YAML frontmatter block string.
+;;
+;; Function: etaf-doc-span-propertize (text span)
+;; Return copy of TEXT stamped with `etaf-doc-source-span' from SPAN (BEG . END).
+;;
+;; Function: etaf-doc-span-at (buffer pos &optional prefer-before)
+;; Return 0-based source character offset for POS in BUFFER in O(1), or nil.
+;;
+;; Function: etaf-doc-span-shift-tree (nodes delta)
+;; Return AST list NODES with all :begin, :end and :source-span shifted by DELTA.
+;;
 ;; Function: etaf-doc-widget-diff-pair-rows (ops)
 ;; Group normalized diff OPS into paired (LEFT . RIGHT) rows for split view.
+;;
+;; Function: etaf-doc-ctx-make (&rest args)
+;; Construct an `etaf-doc-ctx' adapter struct from keyword ARGS.
+;;
+;; Function: etaf-doc-ctx-paint-node (ctx node)
+;; Paint a single child NODE inside narrowed `etaf-doc-ctx' CTX.
+;;
+;; Function: etaf-doc-ctx-length-columns (length available)
+;; Resolve horizontal LENGTH spec to whole character cells against AVAILABLE.
+;;
+;; Function: etaf-doc-ctx-vertical-length (length)
+;; Normalize LENGTH to vertical spacing accepted by Ebox.
+;;
+;; Function: etaf-doc-ctx-border-width (length &optional default-px)
+;; Convert parsed LENGTH spec into a bounded (px N) border width.
+;;
+;; Function: etaf-doc-ctx-padding-spec (pad)
+;; Normalize PAD into a 2-axis ((lh V) (ch H)) padding spec.
+;;
+;; Function: etaf-doc-ctx-chrome-inset (pad-h &optional border-cols)
+;; Return horizontal cells consumed by 2 * PAD-H + BORDER-COLS (default 2).
+;;
+;; Function: etaf-doc-table-parse-int-list (text)
+;; Parse positive integers from space/comma-separated TEXT.
+;;
+;; Function: etaf-doc-table-parse-cell-coords (text)
+;; Parse ROW:COL pairs from TEXT as (ROW . COL) conses.
+;;
+;; Function: etaf-doc-table-sort-rows (rows col-idx dir &optional key-fn)
+;; Sort body ROWS by 0-based COL-IDX in DIR (asc or desc).
+;;
+;; Function: etaf-doc-table-tsv (rows &optional cell-text-fn)
+;; Format table ROWS as tab-separated text for clipboard copy.
+;;
+;; Function: etaf-doc-table-column-widths (raw-widths avail &optional opts)
+;; Clamp or expand RAW-WIDTHS for AVAIL columns according to OPTS.
+;;
+;; Function: etaf-doc-table-view (spec)
+;; Render a unified sortable and highlighted table View from plist SPEC.
+;;
+;; Function: etaf-doc-outline-clamp-width (width &optional min-w max-w default-w)
+;; Clamp TOC side-window WIDTH to [MIN-W..MAX-W], defaulting to DEFAULT-W.
+;;
+;; Function: etaf-doc-outline-row-ref (key &optional prefix)
+;; Return deterministic host :ref symbol for outline item KEY.
+;;
+;; Function: etaf-doc-outline-sync-viewport (toc-buffer active-ref &optional keep-viewport still-active-fn)
+;; Keep ACTIVE-REF visible inside TOC-BUFFER's window.
+;;
+;; Function: etaf-doc-outline-close (config)
+;; Close and clean up the independent TOC side window described by CONFIG.
+;;
+;; Function: etaf-doc-outline-open (config)
+;; Open or focus the independent TOC side window described by CONFIG.
+;;
+;; Function: etaf-doc-outline-toggle (config &optional arg)
+;; Toggle the independent TOC side window described by CONFIG.
+;;
+;; Function: etaf-doc-live-canonical-file (file)
+;; Return canonical truename of FILE for watch-table keys, or nil.
+;;
+;; Function: etaf-doc-live-create-hub (&rest opts)
+;; Create a live-preview file-watching and frame-scheduling hub.
+;;
+;; Function: etaf-doc-live-lookup (hub file)
+;; Return the registered session in HUB for FILE, or nil.
+;;
+;; Function: etaf-doc-live-hub-tables (hub)
+;; Return plist of internal watch/session/timer hash tables of HUB.
+;;
+;; Function: etaf-doc-live-dispatch-event (hub file token event)
+;; Dispatch a filenotify EVENT for canonical FILE in HUB guarded by TOKEN.
+;;
+;; Function: etaf-doc-live-watch-file (hub file)
+;; Arm or re-arm FILE's filenotify watch in HUB with a unique identity token.
+;;
+;; Function: etaf-doc-live-register-file (hub file session)
+;; Register SESSION for canonical FILE in HUB, arming file watch and hooks.
+;;
+;; Function: etaf-doc-live-unregister-file (hub file &optional session)
+;; Stop watching FILE in HUB; when SESSION is given, only if still owner.
+;;
+;; Function: etaf-doc-live-schedule (hub file &optional immediate delay)
+;; Schedule coalesced 16ms/60ms repaint for FILE in HUB.
+;;
+;; Function: etaf-doc-live-same-line-p (buffer marker pos)
+;; Return non-nil when MARKER and POS sit on the same line of BUFFER in O(1).
+;;
+;; Function: etaf-doc-live-schedule-scroll (session timer-key pending-key sync-fn &optional win new-start)
+;; Coalesce cross-window follow-scroll onto a 0s timer stored on SESSION.
+;;
+;; Function: etaf-doc-live-cancel-scroll (session timer-key pending-key &optional marker-key)
+;; Cancel pending follow-scroll timer and optional marker on SESSION.
+;;
+;; Function: etaf-doc-live-close-window (window preview-param source-param source-win origin-buf)
+;; Cleanly remove split WINDOW or restore ORIGIN-BUF without touching other panes.
+;;
+;; Function: etaf-doc-live-open-split (source-buf opts)
+;; Open a non-destructive right-side live preview split beside SOURCE-BUF.
+;;
+;; Function: etaf-doc-live-close-split (source-buf preview-buf preview-param source-param close-fn)
+;; Close PREVIEW-BUF's split while keeping SOURCE-BUF's window alive.
+;;
+;; Function: etaf-doc-live-toggle-split (opts)
+;; Toggle between single-window full preview and side-by-side source split.
+;;
+;; Function: etaf-doc-node-box-view (ctx &optional opts)
+;; Render a framed box container View in CTX.
+;;
+;; Function: etaf-doc-node-card-view (ctx &optional opts)
+;; Render a card container View in CTX.
+;;
+;; Function: etaf-doc-nodes-parse-column-tracks (columns)
+;; Return track width specs parsed from track string COLUMNS, or nil.
+;;
+;; Function: etaf-doc-nodes-column-widths (available tracks gap divider padding)
+;; Return per-column integer cell widths for TRACKS inside AVAILABLE cells.
+;;
+;; Function: etaf-doc-node-columns-view (ctx &optional opts)
+;; Render responsive multi-column layout View in CTX.
+;;
+;; Function: etaf-doc-node-callout-view (ctx &optional opts)
+;; Render a semantic callout (note..danger) View in CTX.
+;;
+;; Function: etaf-doc-node-details-view (ctx &optional opts)
+;; Render a single collapsible details View in CTX.
+;;
+;; Function: etaf-doc-node-align-view (ctx align &optional opts)
+;; Render block alignment View for ALIGN in CTX.
+;;
+;; Function: etaf-doc-node-window-view (ctx &optional opts)
+;; Render a framed window chrome View in CTX.
+;;
+;; Function: etaf-doc-node-panel-view (ctx &optional opts)
+;; Render an edge-panel View in CTX.
+;;
+;; Function: etaf-doc-node-form-view (ctx rows &optional opts)
+;; Render underlined form ROWS in CTX.
+;;
+;; Function: etaf-doc-node-log-view (ctx rows &optional opts)
+;; Render structured log ROWS in CTX.
+;;
+;; Function: etaf-doc-node-statusbar-view (ctx keys &optional opts)
+;; Render status-bar View for KEYS in CTX.
+;;
+;; Function: etaf-doc-node-sparkline (text)
+;; Convert comma/space-separated numbers in TEXT to an eighth-block sparkline.
+;;
+;; Function: etaf-doc-node-steps-view (ctx items &optional opts)
+;; Render vertical steps View for ITEMS in CTX.
+;;
+;; Function: etaf-doc-node-timeline-view (ctx events &optional opts)
+;; Render vertical or horizontal timeline View for EVENTS in CTX.
+;;
+;; Function: etaf-doc-node-stat-card-view (ctx stat &optional opts)
+;; Render one 4-quadrant metric card for STAT in CTX.
+;;
+;; Function: etaf-doc-node-stats-view (ctx stat-nodes &optional opts)
+;; Render responsive multi-column stats grid for STAT-NODES in CTX.
+;;
+;; Function: etaf-doc-node-field-card-view (ctx)
+;; Render API parameter card View in CTX.
+;;
+;; Function: etaf-doc-node-field-list-view (ctx pairs)
+;; Render booktabs key-value field list PAIRS in CTX.
+;;
+;; Function: etaf-doc-node-file-tree-entry-info (text &optional strong-p)
+;; Parse (NAME COMMENT DIFF FOCUS) from file-tree entry TEXT.
+;;
+;; Function: etaf-doc-node-file-tree-view (ctx nodes &optional opts)
+;; Render framed file-tree View for forest NODES in CTX.
+;;
+;; Function: etaf-doc-node-chat-view (ctx items &optional opts)
+;; Render chat conversation View for ITEMS in CTX.
+;;
+;; Function: etaf-doc-node-tabs-view (ctx tabs &optional opts)
+;; Render tabs, code-tabs or tab-panel View for TABS in CTX.
+;;
+;; Function: etaf-doc-node-accordion-view (ctx raw-items &optional opts)
+;; Render accordion View for RAW-ITEMS in CTX.
+;;
+;; Function: etaf-doc-node-swiper-view (ctx slides &optional opts)
+;; Render swiper carousel View for SLIDES in CTX.
+;;
+;; Function: etaf-doc-node-code-tree-view (ctx files &optional opts)
+;; Render split file-list + code-pane code-tree View for FILES in CTX.
+;;
+;; Function: etaf-doc-node-home-box-view (ctx &optional opts)
+;; Render home-box hero View in CTX.
+;;
+;; Function: etaf-doc-node-link-card-view (ctx &optional opts)
+;; Render clickable link-card View in CTX.
+;;
+;; Function: etaf-doc-node-qrcode-view (ctx &optional opts)
+;; Render centered qrcode View in CTX.
+;;
+;; Function: etaf-doc-widget-chart-parse-values (text)
+;; Parse numeric tokens from space/comma-separated TEXT.
+;;
+;; Function: etaf-doc-widget-chart-parse-series (values-str &optional labels-str)
+;; Parse ((LABEL . NUMBER) ...) series from VALUES-STR and optional LABELS-STR.
+;;
+;; Function: etaf-doc-widget-chart-view (ctx kind series &optional opts)
+;; Render chart of KIND (line, bar, stacked, heatmap) for SERIES in CTX.
+;;
+;; Function: etaf-doc-widget-progress-parse-row (line &optional allow-bare-number)
+;; Parse LINE as (LABEL VALUE MAX PERCENT DISPLAY) for progress, or nil.
+;;
+;; Function: etaf-doc-widget-progress-view (ctx rows &optional opts)
+;; Render progress bar group for ROWS in CTX.
+;;
+;; Function: etaf-doc-widget-keymap-view (ctx pairs &optional opts)
+;; Render borderless editorial keymap table for PAIRS in CTX.
+;;
+;; Function: etaf-doc-widget-breadcrumb-view (ctx items &optional opts)
+;; Render inline breadcrumb trail for ITEMS in CTX.
+;;
+;; Function: etaf-doc-widget-diff-view (ctx spec)
+;; Render paired/unified LCS diff widget View in CTX from SPEC.
+;;
+;; Function: etaf-doc-widget-pros-cons-view (ctx spec)
+;; Render borderless equal-height pros-cons comparison View from SPEC.
+;;
+;; Function: etaf-doc-widget-demo-view (ctx spec)
+;; Render demo live preview canvas + collapsible source footer from SPEC.
+;;
+;; Function: etaf-doc-widget-include-view (ctx data)
+;; Render include source snippet card for asset DATA in CTX.
+;;
+;; Function: etaf-doc-widget-code-ref-view (ctx data)
+;; Render code-ref symbol/line source card for asset DATA in CTX.
+;;
+;; Function: etaf-doc-widget-symbol-view (ctx data)
+;; Render live Emacs symbol API card for asset DATA in CTX.
+;;
+;; Function: etaf-doc-widget-project-tree-view (ctx data)
+;; Render live workspace project-tree card for asset DATA in CTX.
+;;
+;; Function: etaf-doc-widget-git-log-view (ctx data)
+;; Render borderless editorial git-log commit list for asset DATA in CTX.
+;;
+;; Function: etaf-doc-widget-git-diff-view (ctx data &optional default-title)
+;; Render colorized git-diff card for asset DATA in CTX.
+;;
+;; Function: etaf-doc-widget-run-view (ctx spec)
+;; Render explicit-gate Runbook run card in CTX from SPEC.
 
 ;;; Code:
 
@@ -404,8 +676,16 @@
 (require 'etaf)
 (require 'etaf-data)
 (require 'etaf-ui)
+(require 'etaf-doc-frontmatter)
+(require 'etaf-doc-span)
+(require 'etaf-doc-markdown-syntax)
+(require 'etaf-doc-markdown-inline)
 (require 'etaf-doc-markdown-parse)
+(require 'etaf-doc-highlight-lex)
 (require 'etaf-doc-highlight)
+(require 'etaf-doc-markdown-inline-view)
+(require 'etaf-doc-markdown-code)
+(require 'etaf-doc-markdown-table)
 (require 'etaf-doc-markdown)
 (require 'etaf-doc-theme)
 (require 'etaf-doc-cache)
@@ -414,6 +694,15 @@
 (require 'etaf-doc-assets)
 (require 'etaf-doc-protocol)
 (require 'etaf-doc-widgets)
+(require 'etaf-doc-ctx)
+(require 'etaf-doc-table)
+(require 'etaf-doc-outline)
+(require 'etaf-doc-live)
+(require 'etaf-doc-nodes-layout)
+(require 'etaf-doc-nodes-collections)
+(require 'etaf-doc-nodes-interactive)
+(require 'etaf-doc-widgets-viz)
+(require 'etaf-doc-widgets-live)
 
 (provide 'etaf-doc)
 ;;; etaf-doc.el ends here

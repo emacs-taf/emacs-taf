@@ -18,6 +18,7 @@
 (require 'url-expand)
 (require 'url-parse)
 (require 'url-vars)
+(require 'etaf-doc)
 (require 'etaf-web-lang)
 
 (define-error 'etaf-web-error "ETAF Web error")
@@ -407,26 +408,15 @@ strings stay untouched."
         (push item pairs)))
     (nreverse pairs)))
 
-(defun etaf-web--yaml-scalar (value)
-  "Format VALUE as a single-line YAML scalar for front matter."
-  (let ((clean (string-trim (etaf-web--collapse-ws value))))
-    (if (string-match-p "\\`[\"'[{>|*&!%@`]\\|: \\| #" clean)
-        (format "\"%s\""
-                (replace-regexp-in-string
-                 "\"" "\\\\\""
-                 (replace-regexp-in-string "\\\\" "\\\\\\\\" clean)))
-      clean)))
-
 (defun etaf-web--format-front-matter (meta)
   "Render metadata alist META as a YAML front matter block, or nil."
   (when meta
-    (concat "---\n"
-            (mapconcat (lambda (pair)
-                         (format "%s: %s"
-                                 (car pair)
-                                 (etaf-web--yaml-scalar (cdr pair))))
-                       meta "\n")
-            "\n---")))
+    (let ((cleaned (mapcar (lambda (pair)
+                             (cons (car pair)
+                                   (string-trim
+                                    (etaf-web--collapse-ws (cdr pair)))))
+                           meta)))
+      (string-trim-right (etaf-doc-frontmatter-serialize cleaned) "\n"))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Callout & footnote recognition
@@ -4202,9 +4192,8 @@ container rather than an inline text span."
 (defun etaf-web--prose-text (markdown)
   "Return MARKDOWN's readable prose, without syntax, targets or front matter."
   (let* ((text (or markdown ""))
-         (body (if (string-match "\\`---\n\\(?:.\\|\n\\)*?\n---\n" text)
-                   (substring text (match-end 0))
-                 text))
+         (split (etaf-doc-frontmatter-split text))
+         (body (if split (plist-get split :body) text))
          (plain (replace-regexp-in-string "\\]([^)]*)" "]" body))
          (plain (replace-regexp-in-string "<[^>]*>" " " plain))
          (plain (replace-regexp-in-string "\\(?:https?\\|browser\\):[^[:space:]]+" " " plain)))

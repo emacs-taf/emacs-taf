@@ -49,7 +49,6 @@
 (declare-function etaf-org--mix-color "etaf-org-theme" (first second ratio))
 (declare-function etaf-org-assets-recalc-table "etaf-org-assets" (session source-line))
 (declare-function etaf-org-assets--track-timer "etaf-org-assets" (session timer))
-(declare-function etaf-org-nodes--border-width "etaf-org-nodes" (length &optional default-px))
 
 (defconst etaf-org--measure-gutter 2
   "Character cells kept blank on each side of the reading measure.")
@@ -801,37 +800,24 @@ When ENV has `:line-grid' non-nil, keeps `1.0' body metrics."
 
 (defun etaf-org--table-tsv (rows)
   "Serialize parsed table ROWS as tab-separated values."
-  (mapconcat
-   (lambda (row)
-     (mapconcat (lambda (cell)
-                  (etaf-org-inline-plain-text (plist-get cell :inlines)))
-                (plist-get row :cells) "\t"))
-   rows "\n"))
+  (etaf-doc-table-tsv
+   (mapcar (lambda (row)
+             (mapcar (lambda (cell)
+                       (list :text (etaf-org-inline-plain-text
+                                    (plist-get cell :inlines))))
+                     (plist-get row :cells)))
+           rows)))
 
 (defun etaf-org--sort-table-rows (body-rows col dir)
   "Return BODY-ROWS sorted by 0-based COL in DIR (`asc' or `desc')."
-  (let* ((cell-key (lambda (row)
-                     (let* ((c (nth col (plist-get row :cells)))
-                            (txt (string-trim
-                                  (etaf-org-inline-plain-text (plist-get c :inlines)))))
-                       (if (string-match-p "\\`-?[0-9]+\\(?:\\.[0-9]+\\)?%?\\'" txt)
-                           (cons 'num (string-to-number txt))
-                         (cons 'str (downcase txt))))))
-         (sorted
-          (sort (copy-sequence body-rows)
-                (lambda (a b)
-                  (let ((ka (funcall cell-key a))
-                        (kb (funcall cell-key b)))
-                    (if (and (eq (car ka) 'num) (eq (car kb) 'num))
-                        (< (cdr ka) (cdr kb))
-                      (string< (format "%s" (cdr ka))
-                               (format "%s" (cdr kb)))))))))
-    (if (eq dir 'desc) (nreverse sorted) sorted)))
+  (etaf-doc-table-sort-rows
+   body-rows col dir
+   (lambda (row c)
+     (let ((cell (nth c (plist-get row :cells))))
+       (etaf-org-inline-plain-text (plist-get cell :inlines))))))
 
 (defun etaf-org--table-header-fill (env)
-  "Return the header tint for a table in ENV, deepened to stay visible.
-Mirrors `etaf-doc-markdown--header-fill': when `:table-header' sits too close
-to the page surface, rebuild it as one clean step toward `:ink'."
+  "Return the header tint for a table in ENV, deepened to stay visible."
   (let* ((page (or (plist-get env :background)
                    (etaf-org--color env :bg)))
          (ink (etaf-org--color env :ink))
@@ -841,30 +827,52 @@ to the page surface, rebuild it as one clean step toward `:ink'."
         (etaf-ui-color-mix page ink 0.08)
       tint)))
 
+(defun etaf-org--table-cell-has-image-p (inlines)
+  "Return non-nil when table cell INLINES hold a readable local image."
+  (cl-some (lambda (n)
+             (when-let* ((m (plist-get n :media)))
+               (and (eq (plist-get m :kind) 'image)
+                    (plist-get m :exists))))
+           inlines))
+
+(defun etaf-org--table-formula-footer (block env node-env)
+  "Return optional `#+TBLFM:' formula footer View for table BLOCK."
+  (when-let* ((tblfm (plist-get block :tblfm)))
+    (let ((session (plist-get env :session))
+          (lno (plist-get block :line-start)))
+      (etaf-node
+       'flex
+       (list :width 'stretch :margin-top '(lh 1)
+             :align-items 'center :column-gap '(ch 2))
+       (delq nil
+             (list
+              (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1
+                                    :wrap-mode 'word)
+                         (list (etaf-node 'text
+                                          (list :color (etaf-org--color env :faint)
+                                                :font-family (etaf-org--mono)
+                                                :translate 'no)
+                                          (list (format "公式：%s" tblfm)))))
+              (when (and etaf-org-allow-babel session lno)
+                (etaf-org--leaf-button
+                 node-env " ↻ 重算 "
+                 (lambda () (etaf-org-assets-recalc-table session lno))
+                 :color (etaf-org--color env :accent)
+                 :help "通过 Org 表公式重算此表格"))))))))
+
 (defun etaf-org--table-view (block env &optional opts)
-  "Return the 3-line booktabs table View of BLOCK in ENV with style OPTS.
-Aligns with `etaf-md--table-view': full-width 3-line booktabs with zero
-vertical borders, unified title + `复制表格' bar, clickable `▲'/`▼'/`⇅' sort
-headers when `:sortable t', and whole-table centering/right alignment when
-`:align' is `center' or `right'."
+  "Return the 3-line booktabs table View of BLOCK in ENV via `etaf-doc-table-view'."
   (let* ((all-rows (plist-get block :rows))
          (columns (max 1 (or (plist-get block :columns) 1)))
          (header-count (or (plist-get block :header-count) 0))
-         (align-override (plist-get opts :align))
-         (table-align (pcase align-override
+         (table-align (pcase (plist-get opts :align)
                         ('center 'center)
                         ((or 'right 'end) 'right)
                         ((or 'left 'start) 'left)
                         (_ nil)))
-         (aligns (or (plist-get block :aligns) nil))
-         (widths-cookie (or (plist-get block :widths) nil))
+         (aligns (plist-get block :aligns))
          (node-env (or (plist-get opts :env) (etaf-org--make-node-env nil block env)))
          (sortable (plist-get opts :sortable))
-         (copy-btn (plist-get opts :copy))
-         (zebra (plist-get opts :zebra))
-         (hi-rows (etaf-org--parse-int-list (plist-get opts :highlight-rows)))
-         (hi-cols (etaf-org--parse-int-list (plist-get opts :highlight-columns)))
-         (hi-cells (etaf-org--parse-cell-coords (plist-get opts :highlight-cells)))
          (hi-accent (or (plist-get opts :highlight) 'warning))
          (hi-fg (etaf-org-accent node-env hi-accent))
          (hi-bg (etaf-org-accent node-env hi-accent t))
@@ -874,240 +882,77 @@ headers when `:sortable t', and whole-table centering/right alignment when
          (stripe-bg (or (and (plist-get opts :stripe-background)
                              (etaf-org-surface node-env (plist-get opts :stripe-background)))
                         (etaf-org--color env :table-stripe)))
-         (sort-col (and sortable (etaf-org-block-state node-env :sort-col nil)))
-         (sort-dir (and sortable (etaf-org-block-state node-env :sort-dir nil)))
-         (head-rows (cl-subseq all-rows 0 (min header-count (length all-rows))))
-         (body-rows (nthcdr (min header-count (length all-rows)) all-rows))
-         (sorted-body (if (and sortable (integerp sort-col) sort-dir)
-                          (etaf-org--sort-table-rows body-rows sort-col sort-dir)
-                        body-rows))
-         (rows (append head-rows sorted-body))
-         (measure (max 16 (or (plist-get env :width) 88)))
-         (vp (plist-get env :viewport-width))
-         (can-breakout (and (not (plist-get env :narrowed))
-                            (integerp vp)
-                            (> vp (+ measure 8))))
-         (rules (plist-get block :rules))
-         (img-min (if (>= columns 3) 12 18))
-         (raw-widths
-          (cl-loop for column from 0 below columns
-                   collect
-                   (let ((cookie (nth column widths-cookie)))
-                     (if (and (integerp cookie) (> cookie 0))
-                         (+ 3 cookie)
-                       (+ 4
-                          (cl-loop for row in rows
-                                   for r-idx from 0
-                                   for is-h = (< r-idx header-count)
-                                   for cell = (nth column (plist-get row :cells))
-                                   for inlines = (plist-get cell :inlines)
-                                   for has-img = (cl-some
-                                                  (lambda (n)
-                                                    (when-let* ((m (plist-get n :media)))
-                                                      (and (eq (plist-get m :kind) 'image)
-                                                           (plist-get m :exists))))
-                                                  inlines)
-                                   for w0 = (+ (string-width (etaf-org-inline-plain-text inlines))
-                                               (if (and is-h sortable) 4 0))
-                                   maximize (if has-img (max img-min w0) w0)
-                                   into w
-                                   finally return (max 3 w)))))))
-         (sum-w (apply #'+ raw-widths))
-         (avail (if (and can-breakout (> sum-w measure))
-                    (min 148 (max measure (- vp (* 2 etaf-org--measure-gutter))))
-                  measure))
-         (cell-pad-ch (if (> sum-w avail) 1 2))
-         (clamped-widths
-          (cond
-           ((<= sum-w avail)
-            (if (and (null table-align) (> columns 1) (< sum-w measure))
-                ;; Full-width booktabs measure when no explicit table alignment:
-                ;; distribute leftover columns proportionally up to measure.
-                (let* ((target-w (min avail measure))
-                       (extra (- target-w sum-w))
-                       (expanded
-                        (mapcar (lambda (w)
-                                  (+ w (floor (* extra (/ (float w) (max 1 sum-w))))))
-                                raw-widths))
-                       (rem (- target-w (apply #'+ expanded))))
-                  (when (> rem 0)
-                    (setf (car (last expanded)) (+ (car (last expanded)) rem)))
-                  expanded)
-              raw-widths))
-           ((<= columns 1) (list (max 4 avail)))
-           (t
-            ;; Water-filling shrink: trim the widest columns first so short
-            ;; code/status/number columns never break mid-word unnecessarily.
-            (let ((widths (copy-sequence raw-widths))
-                  (excess (- sum-w avail)))
-              (while (> excess 0)
-                (let ((max-w (apply #'max widths)))
-                  (if (<= max-w 4)
-                      (setq excess 0)
-                    (let ((changed nil))
-                      (dotimes (i (length widths))
-                        (when (and (> excess 0) (= (nth i widths) max-w))
-                          (setf (nth i widths) (1- max-w))
-                          (cl-decf excess)
-                          (setq changed t)))
-                      (unless changed (setq excess 0))))))
-              widths))))
-         (tracks (mapcar (lambda (w) (list 'ch w)) clamped-widths))
-         (table-width (list 'ch (apply #'+ clamped-widths)))
-         (cross-align (pcase table-align
-                        ('center 'center)
-                        ('right 'end)
-                        (_ (if (> (apply #'+ clamped-widths) measure) 'center 'start))))
          (border-col (or (etaf-org--color env :border) (etaf-org--muted env)))
-         (line (etaf-org--hairline env))
-         (hdr-rule (list '(px 1) 'solid (or (etaf-org--color env :table-border) border-col)))
          (title (or (plist-get opts :title) (plist-get block :caption)))
-         (numbering (plist-get opts :numbering))
-         (num-prefix (when (and (eq numbering 'decimal) (plist-get block :derived-number))
+         (num-prefix (when (and (eq (plist-get opts :numbering) 'decimal)
+                                (plist-get block :derived-number))
                        (format "表 %s：" (plist-get block :derived-number))))
-         (header-bar
-          (when (or title num-prefix copy-btn)
-            (etaf-node 'flex
-                       (list :width 'stretch
-                             :align-items 'center :column-gap '(ch 2)
-                             :padding-bottom '(lh 1))
-                       (delq nil
-                             (list
-                              (if (or title num-prefix)
-                                  (etaf-node 'box
-                                             (list :flex-basis '(ch 0) :flex-grow 1
-                                                   :min-width '(ch 12) :wrap-mode 'word)
-                                             (list (etaf-node
-                                                    'text (list :font-weight 'bold)
-                                                    (list (concat (or num-prefix "")
-                                                                  (or title ""))))))
-                                (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1) nil))
-                              (when copy-btn
-                                (etaf-node
-                                 'box (list :flex-shrink 0)
-                                 (list (etaf-org--leaf-button
-                                        node-env "复制表格"
-                                        (lambda ()
-                                          (etaf-org--copy-to-kill-ring
-                                           (etaf-org--table-tsv rows)
-                                           (format "表格（%d 行）" (length rows))))
-                                        :bold nil
-                                        :help "把整张表复制成制表符分隔的文本")))))))))
-         (row-views nil)
-         (row-idx 0))
-    (dolist (row rows)
-      (let* ((is-header (< row-idx header-count))
-             (is-header-bottom (and (> header-count 0) (= row-idx (1- header-count))))
-             (is-midrule (and (not is-header) (memq (1+ row-idx) rules)))
-             (body-num (if is-header 0 (1+ (- row-idx header-count))))
-             (row-hi (and (not is-header) (memq body-num hi-rows)))
-             (row-bg (cond (is-header hdr-bg)
-                           (row-hi hi-bg)
-                           ((and zebra (cl-evenp body-num)) stripe-bg)
-                           (t nil)))
-             (cells-list (plist-get row :cells))
-             (cell-views nil)
-             (col-idx 0))
-        (dotimes (_ columns)
-          (let* ((cell (nth col-idx cells-list))
-                 (col-num (1+ col-idx))
-                 (cell-hi (and (not is-header)
-                               (or (memq col-num hi-cols)
-                                   (member (cons body-num col-num) hi-cells))))
-                 (cbg (or (when cell-hi hi-bg) row-bg))
-                 (align (or (nth col-idx aligns) table-align 'left))
-                 (col-capture col-idx)
-                 (content
-                  (cond
-                   ((and is-header sortable)
-                    (let* ((active-col (eql sort-col col-capture))
-                           (indicator (cond ((and active-col (eq sort-dir 'asc)) " ▲")
-                                            ((and active-col (eq sort-dir 'desc)) " ▼")
-                                            (t " ⇅")))
-                           (txt (concat (if cell
-                                            (etaf-org-inline-plain-text (plist-get cell :inlines))
-                                          "")
-                                        indicator)))
-                      (list (etaf-org--leaf-button
-                             node-env txt
-                             (lambda ()
-                               (let* ((cur-col (etaf-org-block-state node-env :sort-col nil))
-                                      (cur-dir (etaf-org-block-state node-env :sort-dir nil))
-                                      (next-dir (if (eql cur-col col-capture)
-                                                    (pcase cur-dir ('asc 'desc) ('desc nil) (_ 'asc))
-                                                  'asc)))
-                                 (etaf-org-set-block-state node-env :sort-col (and next-dir col-capture))
-                                 (etaf-org-set-block-state node-env :sort-dir next-dir)))
-                             :selected active-col
-                             :keep-pointer t
-                             :color (if active-col
-                                        (etaf-org--color env :accent)
-                                      (etaf-org--color env :ink))
-                             :bold t
-                             :help "点击按此列排序"))))
-                   (cell
-                    (let* ((cell-inner-w (max 4 (- (nth col-idx clamped-widths)
-                                                   (* 2 cell-pad-ch))))
-                           (cell-env (let ((copy (copy-sequence env)))
-                                       (setq copy (plist-put copy :table-cell t))
-                                       (setq copy (plist-put copy :table-cell-width cell-inner-w))
-                                       (setq copy (plist-put copy :table-cell-align align))
-                                       copy)))
-                      (etaf-org--inline-nodes
-                       (plist-get cell :inlines) cell-env
-                       (append (when (or is-header cell-hi row-hi) '(:font-weight bold))
-                               (when (or cell-hi row-hi) (list :color hi-fg))))))
-                   (t (list (etaf-node 'text nil (list "")))))))
-            (push (etaf-node 'box
-                             (append
-                              (list :width (nth col-idx tracks)
-                                    :padding (list '(lh 0) (list 'ch cell-pad-ch))
-                                    :overflow 'hidden
-                                    :wrap-mode 'word
-                                    :text-align align
-                                    :border-top (when (= row-idx 0) line)
-                                    :border-bottom (if (or is-header-bottom is-midrule) hdr-rule line))
-                              (when cbg (list :background-color cbg)))
-                             content)
-                  cell-views))
-          (cl-incf col-idx))
-        (push (etaf-node 'flex (list :width table-width) (nreverse cell-views))
-              row-views))
-      (cl-incf row-idx))
-    (etaf-node 'column
-               (list :width 'stretch :cross-align cross-align :item-gap '(lh 0))
-               (list
-                (etaf-node 'column
-                           (list :width table-width :item-gap '(lh 0))
-                           (delq nil
-                                 (list
-                                  header-bar
-                                  (etaf-node 'column
-                                             (list :width table-width :item-gap '(lh 0))
-                                             (nreverse row-views))
-                                  (when-let* ((tblfm (plist-get block :tblfm)))
-                                    (let ((session (plist-get env :session))
-                                          (lno (plist-get block :line-start)))
-                                      (etaf-node
-                                       'flex
-                                       (list :width 'stretch :margin-top '(lh 1)
-                                             :align-items 'center :column-gap '(ch 2))
-                                       (delq nil
-                                             (list
-                                              (etaf-node 'box (list :flex-basis '(ch 0) :flex-grow 1
-                                                                    :wrap-mode 'word)
-                                                         (list (etaf-node 'text
-                                                                          (list :color (etaf-org--color env :faint)
-                                                                                :font-family (etaf-org--mono)
-                                                                                :translate 'no)
-                                                                          (list (format "公式：%s" tblfm)))))
-                                              (when (and etaf-org-allow-babel session lno)
-                                                (etaf-org--leaf-button
-                                                 node-env " ↻ 重算 "
-                                                 (lambda ()
-                                                   (etaf-org-assets-recalc-table session lno))
-                                                 :color (etaf-org--color env :accent)
-                                                 :help "通过 Org 表公式重算此表格"))))))))))))))
+         (full-title (when (or title num-prefix)
+                       (concat (or num-prefix "") (or title ""))))
+         (data-rows
+          (mapcar
+           (lambda (row)
+             (let ((cells-list (plist-get row :cells)))
+               (cl-loop for col-idx below columns
+                        collect
+                        (let* ((cell (nth col-idx cells-list))
+                               (inlines (and cell (plist-get cell :inlines)))
+                               (align (or (nth col-idx aligns) table-align 'left)))
+                          (list :text (if inlines (etaf-org-inline-plain-text inlines) "")
+                                :align align
+                                :has-image (and inlines
+                                                (etaf-org--table-cell-has-image-p inlines))
+                                :content-fn
+                                (when inlines
+                                  (lambda (inner-w eff-align highlighted is-header)
+                                    (let ((cell-env (copy-sequence env)))
+                                      (setq cell-env (plist-put cell-env :table-cell t))
+                                      (setq cell-env (plist-put cell-env :table-cell-width inner-w))
+                                      (setq cell-env (plist-put cell-env :table-cell-align eff-align))
+                                      (etaf-org--inline-nodes
+                                       inlines cell-env
+                                       (append (when (or is-header highlighted)
+                                                 '(:font-weight bold))
+                                               (when highlighted
+                                                 (list :color hi-fg))))))))))))
+           all-rows)))
+    (etaf-doc-table-view
+     (list :palette (plist-get env :palette)
+           :hover-p (etaf-org--hover-p node-env)
+           :hairline (etaf-org--hairline env)
+           :header-rule (list '(px 1) 'solid
+                              (or (etaf-org--color env :table-border) border-col))
+           :style 'booktabs
+           :columns columns
+           :rows data-rows
+           :header-count header-count
+           :rules (plist-get block :rules)
+           :widths-cookie (plist-get block :widths)
+           :width (or (plist-get env :width) 88)
+           :viewport-width (plist-get env :viewport-width)
+           :measure-gutter etaf-org--measure-gutter
+           :narrowed (plist-get env :narrowed)
+           :sortable sortable
+           :sort-col (and sortable (etaf-org-block-state node-env :sort-col nil))
+           :sort-dir (and sortable (etaf-org-block-state node-env :sort-dir nil))
+           :on-sort (lambda (col dir)
+                      (etaf-org-set-block-state node-env :sort-col col)
+                      (etaf-org-set-block-state node-env :sort-dir dir))
+           :title full-title
+           :copy (plist-get opts :copy)
+           :on-copy (lambda (tsv row-count)
+                      (etaf-org--copy-to-kill-ring
+                       tsv (format "表格（%d 行）" row-count)))
+           :zebra (plist-get opts :zebra)
+           :highlight-rows (etaf-doc-table-parse-int-list (plist-get opts :highlight-rows))
+           :highlight-columns (etaf-doc-table-parse-int-list (plist-get opts :highlight-columns))
+           :highlight-cells (etaf-doc-table-parse-cell-coords (plist-get opts :highlight-cells))
+           :highlight-fg hi-fg
+           :highlight-bg hi-bg
+           :table-align table-align
+           :header-bg hdr-bg
+           :stripe-bg stripe-bg
+           :footer-view (etaf-org--table-formula-footer block env node-env)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Lists (with surgical checkbox toggling)
@@ -1706,7 +1551,7 @@ can embed frameless syntax-highlighted code without double borders."
          (bg (or (and (plist-get opts :background)
                       (etaf-org-surface node-env (plist-get opts :background)))
                  (etaf-org--color env :quote-bg)))
-         (blw (etaf-org-nodes--border-width (plist-get opts :border-left-width) 3))
+         (blw (etaf-doc-ctx-border-width (plist-get opts :border-left-width) 3))
          (mtop (plist-get opts :margin-top))
          (mbot (plist-get opts :margin-bottom))
          (fstyle (plist-get opts :font-style))

@@ -1,117 +1,77 @@
 # ETAF DB Architecture
 
-This document is the maintainer contract for the implemented database layer.  It
-explains ownership, dependency direction, data flow and invariants.  User
-recipes live in the [ETAF Reference Manual](https://etaf.top/sqlite-backend/);
-the authoritative public API list is the Commentary of
-[`../etaf-db.el`](../etaf-db.el).
+This document is the maintainer contract for `etaf-db`.  It explains ownership,
+module boundaries, connection pooling, schema lifecycle, transactions, queries,
+and the `etaf-data-source` contract.  The authoritative public API list is the
+Commentary of [`../etaf-db.el`](../etaf-db.el).
 
-## 1. Responsibility and boundary
+## 1. Responsibility and module DAG
 
-`etaf-db` adapts a database to the ETAF Data Source contract.  SQLite is the
-only implemented backend.  The package owns:
-
-- table and column descriptors, including semantic IDs and physical SQL names;
-- schema creation and in-place column reconciliation;
-- short-lived connections, queries, pagination and mutations;
-- transaction results, including the ambiguity of an unknown commit.
-
-It does not own Data Controllers, reactive state, list caches or application
-storage policy.  Those stay in `etaf-data`, `etaf` and the application.  There is no
-second controller, no ORM and no backend dispatch protocol: a non-database
-integration implements the same `etaf-data-source` contract on its own.
+`etaf-db` owns SQLite persistence for ETAF packages and applications so no
+consumer touches raw `sqlite-*` primitives directly.  It is split into four
+strictly acyclic implementation modules:
 
 ```text
-sqlite (Emacs built-in)
-        ↓
-   etaf-db source  →  etaf-data-source contract  →  etaf-data controller
-                                                        ↓
-                                                   application
+etaf-db-conn.el    -> errors, SQL identifier validation, WAL connection pool
+       ↓
+etaf-db-schema.el  -> multi-table schemas, composite PKs, indexes, FTS5, user_version migrations
+       ↓
+etaf-db-query.el   -> nested SAVEPOINT transactions, :where AST compiler, CRUD, FTS5 search, raw escape hatch
+       ↓
+etaf-db-store.el   -> v1 single-table etaf-data-source contract + v2 etaf-db-table-source adapter
 ```
 
-`etaf-db` depends only on Emacs with SQLite support and on `etaf-data` (over
-`etaf`) for the public Data Source contract.  `etaf` and `etaf-data` do not
-depend on `etaf-db`; an application that does not use SQLite never loads it.
+`etaf-db` depends only on Emacs' built-in `sqlite` module and on `etaf-data`
+(over `etaf`) for the Data Source contract.  Reactive UI state, Data
+Controllers, and application caches stay outside `etaf-db`.
 
-## 2. Descriptor model
+## 2. Persistent WAL connection pool (`etaf-db-conn.el`)
 
-A database is described by three plain records:
+- File-backed connections opened via `etaf-db-open` are pooled by canonical
+  expanded file path; `:memory:` opens an isolated handle per call tracked in
+  the pool so `etaf-db-close-all` releases every handle with zero leaks.
+- Every newly opened connection applies safe pragmas:
+  `PRAGMA busy_timeout = 5000`, `PRAGMA journal_mode = WAL`,
+  `PRAGMA synchronous = NORMAL`, and `PRAGMA foreign_keys = ON`.
+- Closed or externally deleted/replaced file handles auto-reopen transparently
+  on next use.  `etaf-db-close`, `etaf-db-close-all`, `etaf-db-open-p`, and
+  `etaf-db-pool-size` govern handle lifecycle and leak checks.
 
-| Record | Facts |
-| --- | --- |
-| Column | semantic ID, physical SQL name, type, nullability, primary flag |
-| Table | semantic ID, columns, primary key ID, column index |
-| Database | file name, table |
+## 3. Multi-table schemas, migrations & FTS5 (`etaf-db-schema.el`)
 
-Semantic IDs are what ETAF payloads and rows use; physical names are what SQL
-receives.  Both are validated once when the descriptor is built, so no runtime
-query can inject an identifier.  The primary key is a semantic column ID and is
-required for `replace`, `update` and `delete`.
+`etaf-db-define-schema` declares a named versioned schema with:
 
-Rows returned to callers are plists keyed by the semantic IDs, not by SQL column
-names.  A payload is filtered to the declared columns of its table; a value for
-an undeclared column is not written.
+- multiple tables with single or composite `:primary-key`, optional defaults,
+  uniqueness, and `:references` foreign keys;
+- secondary `:indexes` with per-column `asc`/`desc` ordering and optional
+  `:unique`;
+- external-content `:fts` FTS5 virtual tables (`content='table'`,
+  `content_rowid='rowid'`) with automatic `AFTER INSERT`, `AFTER DELETE`, and
+  `AFTER UPDATE` sync triggers plus `etaf-db-fts-rebuild`;
+- ordered `:migrations` keyed by target `PRAGMA user_version`, running inside
+  a single schema transaction when upgrading existing databases.  Brand-new
+  databases initialize directly at the declared version; databases newer than
+  the declared version signal `etaf-db-schema-error`.
 
-## 3. Schema lifecycle
+## 4. Transactions & structured query engine (`etaf-db-query.el`)
 
-`etaf-db-initialize` creates the table when it is absent and returns the
-database.  When the table exists, column reconciliation checks physical column
-presence by name (it does not inspect or reject changed column types) in
-descriptor order: missing nullable columns are added in place via
-`ALTER TABLE ... ADD COLUMN`, while a missing primary column or a missing
-declared non-nullable column signals `etaf-db-schema-error`.  Each additive
-`ALTER TABLE` runs as its column is visited outside a surrounding transaction,
-so a later non-nullable mismatch does not roll back earlier added nullable
-columns.
+- `etaf-db-with-transaction` starts an `IMMEDIATE` transaction at depth 0 and
+  uses named `SAVEPOINT`s for nested calls, committing/releasing on normal exit
+  and rolling back (plus releasing savepoints) on error, quit, or non-local
+  exit.
+- `etaf-db-select`, `etaf-db-select-one`, `etaf-db-count`, `etaf-db-insert`,
+  `etaf-db-upsert`, `etaf-db-update`, `etaf-db-delete`, and `etaf-db-fts-search`
+  compile structured `:where` ASTs (`=`, `!=`, `<`, `<=`, `>`, `>=`, `in`,
+  `between`, `like`, `is-null`, `not-null`, `and`, `or`, `not`) to 100%
+  parameterized `?` SQL with validated schema identifiers.
+- `etaf-db-exec` and `etaf-db-query-raw` provide parameterized escape hatches
+  for complex joins, aggregates, or PRAGMAs without exposing raw `sqlite-*`.
 
-## 4. Connections and transactions
+## 5. Data Source contract (`etaf-db-store.el`)
 
-Every read and every mutation opens a short-lived connection and closes it in an
-`unwind-protect`, including on `throw` and quit.  No connection, statement or
-cursor is retained between calls, so a source can be used from any buffer and a
-crashed caller cannot pin a handle.
-
-One mutation runs in one transaction.  A batch runs all its operations in one
-transaction and returns one result per operation; a signaled operation rolls the
-whole batch back.  When the transaction body fails, the rollback is attempted
-and the original condition is re-signaled.  When the outcome cannot be known
-(commit or rollback fails), the call signals `etaf-db-commit-unknown` with
-the failure phase instead of claiming success or failure.  A cleanup failure
-after a committed mutation also reports the unknown outcome; a cleanup failure
-after a failed body keeps the body's condition.
-
-## 5. Source capabilities
-
-The source accepts equality queries over declared columns and returns rows in a
-stable order for pagination.  It exposes:
-
-- `:item-key` as the primary key, so a Data Controller can reconcile items;
-- `insert`, `replace`, `update`, `upsert` and `delete` mutations returning commit-certainty outcomes with reconciliation tokens;
-- `:mutate-batch` for an atomic list of operations.
-
-`upsert` inserts a row or updates the row with the same primary key.  `replace`
-and `update` fail with a `rolled-back` outcome when the identity is missing
-(and roll back and signal inside `:mutate-batch`), and `delete` requires an
-identity.  Mutation results report the operation, the affected row count and
-the identity when applicable.
-
-## 6. Invariants
-
-- SQL identifiers come only from validated descriptors.
-- Payloads write only declared columns; rows read only declared columns.
-- Every call uses a fresh short-lived connection.
-- Every mutation has one transaction; a batch is all-or-nothing.
-- A commit whose outcome is unknown is reported as such, never as success.
-- The package returns data and errors; it never mounts a View or holds reactive
-  state.  Data Controllers and list caches remain in ETAF and the application.
-
-## 7. Failure semantics
-
-`etaf-db-error` is the base condition.  `etaf-db-schema-error` reports a
-schema mismatch, `etaf-db-unavailable` reports an Emacs without SQLite, and
-`etaf-db-commit-unknown` reports a transaction whose outcome could not be
-determined.  `:load`, `:mutate-batch` and `etaf-db-initialize` signal on
-failure instead of returning partial data, while single `:mutate` calls catch
-errors and return a commit-certainty outcome envelope (`rolled-back` or
-`external-unknown`) carrying `:error`; the caller decides whether to retry,
-reload or surface the error.
+- Single-table v1 descriptors (`etaf-db-column`, `etaf-db-table`,
+  `etaf-db-database`, `etaf-db-initialize`, `etaf-db-source`) retain their
+  short-lived connection and commit-certainty (`committed`, `rolled-back`,
+  `external-unknown`) contract for full backward compatibility.
+- `etaf-db-table-source` exposes any table of a v2 pooled handle as an
+  `etaf-data-source`.

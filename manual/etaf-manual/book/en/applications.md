@@ -379,6 +379,36 @@ Repaint Picture-in-Picture window ID's surface, border and header bar.
 
 **Returns.** `t` when ID is active, nil otherwise.
 
+#### Property: :on-return
+
+Return-to-host callback of `etaf-pip-open`.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Invoked when the user activates the PiP header bar's return action to restore the content back into its main application window.
+
+**See also.** `etaf-pip-open`, `etaf-pip-close`.
+
+#### Property: :on-size-change
+
+Size-preset change callback of `etaf-pip-open`.
+
+**Arguments.** Nil or a one-argument function `(SIZE)`; optional.
+
+**Semantics.** Invoked after `etaf-pip-cycle-size` updates the PiP window preset (`small`, `medium` or `large`), receiving the new size symbol.
+
+**See also.** `etaf-pip-open`, `etaf-pip-cycle-size`, `:on-corner-change`.
+
+#### Property: :on-corner-change
+
+Corner-docking change callback of `etaf-pip-open`.
+
+**Arguments.** Nil or a one-argument function `(CORNER)`; optional.
+
+**Semantics.** Invoked after `etaf-pip-cycle-corner` docks the PiP window to the next parent-frame corner (`bottom-right`, `bottom-left`, `top-left` or `top-right`), receiving the new corner symbol.
+
+**See also.** `etaf-pip-open`, `etaf-pip-cycle-corner`, `:on-size-change`.
+
 #### Hook: etaf-overlay-sync-functions
 
 Hook run with no arguments after fullscreen or floating viewport geometry transitions.

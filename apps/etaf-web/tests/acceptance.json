@@ -15,6 +15,7 @@
     "../etaf-text-metrics",
     "../ecss",
     "../etaf-posframe",
+    "../etaf-db",
     "../etaf-ext",
     "../etaf-translate"
   ],

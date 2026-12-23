@@ -68,7 +68,7 @@ Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` a
 | [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, etaf-anim, ebox, etaf-ui |
 | [etaf-doc](core/packages/etaf-doc) | Shared document engine: Markdown parsing/highlighting/rendering, LRU image & QR caches, QuickJS Mermaid/MathJax worker, workspace assets, node protocol and editorial widgets | etaf, etaf-data, etaf-ui |
 | [etaf-gpu](core/packages/etaf-gpu) | GPU vector renderer backend and shared inline `egfx` host geometry helpers | etaf, ebox |
-| [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager and host hooks for ETAF apps | etaf, etaf-ui, etaf-shell, etaf-posframe |
+| [etaf-ext](core/packages/etaf-ext) | Universal extension engine, lifecycle manager and host hooks for ETAF apps | etaf, etaf-ui, etaf-shell, etaf-posframe, etaf-db |
 | [etaf-gamekit](core/packages/etaf-gamekit) | Game definitions, independent instances, actions and backend adapters | etaf, etaf-ui, etaf-shell |
 | [etaf-install](core/packages/etaf-install) | Official `package.el` installer, capability doctor, native module downloader and package manager | None |
 
@@ -102,9 +102,9 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-weread](https://github.com/emacs-taf/etaf-weread) | WeChat Reading client: shelf, notebook, highlights, store search and statistics | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
 | [etaf-md](https://github.com/emacs-taf/etaf-md) | Native Markdown renderer and live previewer: centered measure, full-grid tables, 35+ `:::` containers, zero-browser QuickJS Mermaid/MathJax SVGs and lockstep split preview | etaf, etaf-data, etaf-media, etaf-ui, etaf-shell, etaf-doc |
 | [etaf-org](https://github.com/emacs-taf/etaf-org) | Org reading view and living documents: native Org syntax, extensible node engine, live widgets, Mermaid/KaTeX diagrams, outline side window and O(Δ) live split preview | etaf, etaf-data, etaf-media, etaf-ui, etaf-shell, etaf-doc |
-| [zettel](https://github.com/emacs-taf/zettel) | Spatial card-note wall and linked-note workspace: two-zone card grid, `#multi/level` tag rail, 5-way borderless paper sheet, `[[wiki-links]]` and SQLite backlink index | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db, etaf-doc |
+| [zettel](https://github.com/emacs-taf/zettel) | Spatial card-note wall and linked-note workspace: two-zone card grid, `#multi/level` tag rail, 5-way borderless paper sheet, `[[wiki-links]]` and SQLite backlink index | etaf, etaf-shell, etaf-ui, etaf-db, etaf-doc |
 | [etaf-rss](https://github.com/emacs-taf/etaf-rss) | RSS reader: subscriptions, folders, unread/starred scopes, reading pane, search and OPML (local JSON or Miniflux) | etaf, etaf-ui, etaf-shell |
-| [maillist](https://github.com/emacs-taf/maillist) | Mailing-list client: public-inbox thread list, unread/star marks, fixed-header reader and smtpmail replies | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
+| [maillist](https://github.com/emacs-taf/maillist) | Mailing-list client: public-inbox thread list, unread/star marks, fixed-header reader and smtpmail replies | etaf, etaf-shell, etaf-ui, etaf-db |
 | [etaf-reader](https://github.com/emacs-taf/etaf-reader) | Local ebook reader: EPUB/TXT/Markdown/HTML/FB2/PDF import, paged reading, annotations and progress | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
 | [etaf-pomodoro](https://github.com/emacs-taf/etaf-pomodoro) | Focus timer as an application or floating panel: reactive countdown, three styles and host-following palette | etaf, etaf-ui, etaf-shell |
 | [etaf-telega](https://github.com/emacs-taf/etaf-telega) | Telegram client on Telega's TDLib backend: chats, live message stream, composer and message actions | etaf, etaf-media, etaf-ui, etaf-shell |
@@ -117,7 +117,7 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-translate](https://github.com/emacs-taf/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-data, etaf-ui, etaf-posframe, etaf-ext |
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-anim, etaf-ui, etaf-shell |
 | [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db |
-| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf, etaf-data, etaf-shell, etaf-ui, etaf-db, etaf-doc |
+| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf, etaf-shell, etaf-ui, etaf-db, etaf-doc |
 
 > **Archive status:** `etaf-island`, `etaf-reader`, `etaf-rss`, `etaf-screensaver`, `etaf-term`, `etaf-web` and `tabella` live in this monorepo and are not published to the ELPA archive yet (`M-x etaf-install` does not list them).
 

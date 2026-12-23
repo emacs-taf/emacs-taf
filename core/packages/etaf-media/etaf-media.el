@@ -443,6 +443,94 @@
 ;; transport bar and pop out to the floating viewer on expand/RET/f via
 ;; ON-OPEN-VIEWER-AT (carrying the live playback timestamp) or ON-OPEN-VIEWER.
 ;;
+;; Function: etaf-media-watch-p (object)
+;;;###autoload (autoload 'etaf-media-watch-p "etaf-media" nil nil)
+;; Return non-nil when OBJECT is a watch controller created by
+;; `etaf-media-watch-create'.
+;;
+;; Function: etaf-media-watch-create (&key handle pip-handle pip-id buffer (speeds etaf-media-watch--default-speeds) (speed 1) (volume etaf-video-audio-volume) (audio t) (interval etaf-media-watch--default-interval) (save-interval etaf-media-watch--default-save-interval) on-save-progress on-ended on-close on-tick on-fullscreen-change on-pip-open on-pip-close on-pip-return subtitle-fn status-fn pip-view-fn pip-title-fn pip-theme-fn (pip-size 'medium) (pip-corner 'bottom-right) (time-ref 'etaf-watch-time) (duration-ref 'etaf-watch-duration) (cinema-time-ref 'etaf-watch-cinema-time) (pip-time-ref 'etaf-watch-pip-time) (subtitle-ref 'etaf-watch-subtitle) (pip-subtitle-ref 'etaf-watch-pip-subtitle) (status-ref 'etaf-watch-status))
+;;;###autoload (autoload 'etaf-media-watch-create "etaf-media" nil nil)
+;; Create a reusable 4Hz retained-HUD video watch controller owning playback
+;; refs, zero-reflow Retained-Host HUD polling, fullscreen/PiP orchestration,
+;; and pluggable `:on-save-progress', `:on-ended', `:on-close', and `:on-tick'
+;; hooks.  Automatically disposes when created inside an active effect scope.
+;;
+;; Function: etaf-media-watch-configure (watch &key (buffer :keep) (handle :keep) (pip-handle :keep) (on-fullscreen-change :keep) (on-save-progress :keep) (on-ended :keep) (on-close :keep) (on-tick :keep))
+;;;###autoload (autoload 'etaf-media-watch-configure "etaf-media" nil nil)
+;; Update mutable runtime bindings (host buffer, video handles, or callbacks)
+;; on WATCH without recreating its reactive refs, returning WATCH.
+;;
+;; Function: etaf-media-watch-ref (watch key)
+;;;###autoload (autoload 'etaf-media-watch-ref "etaf-media" nil nil)
+;; Return the reactive ETAF ref for KEY on WATCH (`:playing', `:position',
+;; `:duration', `:progress', `:speed', `:volume', `:audio', `:muted',
+;; `:buffering', `:ended', `:error', `:fullscreen', or `:pip-active').
+;;
+;; Function: etaf-media-watch-state (watch)
+;;;###autoload (autoload 'etaf-media-watch-state "etaf-media" nil nil)
+;; Return a detached plist snapshot of WATCH's current playback state.
+;;
+;; Function: etaf-media-watch-tick (watch)
+;;;###autoload (autoload 'etaf-media-watch-tick "etaf-media" nil nil)
+;; Run one 4Hz telemetry poll, Retained-Host HUD push, and hook dispatch.
+;;
+;; Function: etaf-media-watch-play-pause (watch)
+;;;###autoload (autoload 'etaf-media-watch-play-pause "etaf-media" nil nil)
+;; Toggle playback on WATCH and return the updated playing boolean.
+;;
+;; Function: etaf-media-watch-seek (watch seconds &optional relative)
+;;;###autoload (autoload 'etaf-media-watch-seek "etaf-media" nil nil)
+;; Seek WATCH to SECONDS (or by delta SECONDS when RELATIVE is non-nil),
+;; clamped to known duration, and return target seconds.
+;;
+;; Function: etaf-media-watch-set-speed (watch speed)
+;;;###autoload (autoload 'etaf-media-watch-set-speed "etaf-media" nil nil)
+;; Set WATCH playback rate to numeric SPEED or `cycle', `up', `down', `reset'.
+;;
+;; Function: etaf-media-watch-set-volume (watch volume &optional relative)
+;;;###autoload (autoload 'etaf-media-watch-set-volume "etaf-media" nil nil)
+;; Set WATCH volume (0..100, or relative delta when RELATIVE is non-nil).
+;;
+;; Function: etaf-media-watch-toggle-mute (watch)
+;;;###autoload (autoload 'etaf-media-watch-toggle-mute "etaf-media" nil nil)
+;; Toggle WATCH audio mute state and return non-nil when muted.
+;;
+;; Function: etaf-media-watch-toggle-fullscreen (watch &optional mode)
+;;;###autoload (autoload 'etaf-media-watch-toggle-fullscreen "etaf-media" nil nil)
+;; Toggle fullscreen MODE (`window', `frame', or `exit') for WATCH.
+;;
+;; Function: etaf-media-watch-toggle-pip (watch &optional action)
+;;;###autoload (autoload 'etaf-media-watch-toggle-pip "etaf-media" nil nil)
+;; Toggle floating Picture-in-Picture on WATCH (or perform `open', `close',
+;; or `return').
+;;
+;; Function: etaf-media-watch-dispose (watch)
+;;;###autoload (autoload 'etaf-media-watch-dispose "etaf-media" nil nil)
+;; Dispose WATCH idempotently, cancelling its 4Hz timer, saving progress,
+;; exiting fullscreen/PiP, and invoking `:on-close'.
+;;
+;; Function: etaf-media-watch-keys (watch &key extra (seek-step 10) (volume-step 10) on-prev on-next on-cc on-close)
+;;;###autoload (autoload 'etaf-media-watch-keys "etaf-media" nil nil)
+;; Return canonical ETAF `:keys' bindings for WATCH transport controls merged
+;; with optional EXTRA overrides.
+;;
+;; Function: etaf-media-watch-fit-canvas (aspect-or-size stage-cols stage-rows cell-w cell-h)
+;;;###autoload (autoload 'etaf-media-watch-fit-canvas "etaf-media" nil nil)
+;; Compute `(COLUMNS . ROWS)' tightly fitting ASPECT-OR-SIZE inside
+;; STAGE-COLS by STAGE-ROWS for CELL-W by CELL-H pixel cells.
+;;
+;; Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height)
+;; Render a 4-tier responsive retained-HUD transport deck for Fullscreen and
+;; Picture-in-Picture video views.
+;;
+;; Component: etaf-media-watch-topbar (&key title badge meta cols fs-mode palette on-drawer on-toggle-frame on-toggle-pip on-exit frame-key pip-key exit-help ref-prefix position left top width height)
+;; Render an ultra-slim 1-row pure fullscreen cinema top bar with aligned
+;; controls.
+;;
+;; Component: etaf-media-watch-stage (&key watch src handle aspect stage-cols stage-rows cw lh mode autoplay loop audio volume speed display-fps device-pixel-ratio scrim-bg subtitle-ref subtitle-text show-subtitle on-toggle overlay ref)
+;; Render a centered dark cinema video stage with optional Retained-Host
+;; subtitle strip.
+;;
 ;;; Code:
 
 (eval-and-compile
@@ -469,16 +557,26 @@
 (require 'ebox)
 (require 'etaf-ui)
 (require 'etaf-media-source)
+(require 'etaf-media-mpv-gpu)
 (require 'etaf-media-probe)
+(require 'etaf-media-artwork)
 (require 'etaf-media-audio)
 (require 'etaf-media-mpv)
 (require 'etaf-media-session)
+(require 'etaf-media-anim-decode)
+(require 'etaf-media-anim-backends)
 (require 'etaf-media-animation)
+(require 'etaf-media-video-render)
 (require 'etaf-media-video)
 (require 'etaf-media-pip)
 (require 'etaf-media-fullscreen)
+(require 'etaf-media-viewer-theme)
 (require 'etaf-media-viewer)
+(require 'etaf-media-browser)
+(require 'etaf-media-card-parts)
 (require 'etaf-media-card)
+(require 'etaf-media-workbench)
+(require 'etaf-media-workbench-views)
 
 (provide 'etaf-media)
 ;;; etaf-media.el ends here

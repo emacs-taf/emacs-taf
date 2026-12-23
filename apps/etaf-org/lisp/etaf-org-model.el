@@ -83,8 +83,8 @@ Clamped between 18 and 52 columns."
 
 (defun etaf-org--clamp-toc-width (width)
   "Clamp TOC WIDTH to valid side-window columns."
-  (let ((base (if (integerp width) width etaf-org-toc-width)))
-    (max etaf-org--toc-width-min (min etaf-org--toc-width-max base))))
+  (etaf-doc-outline-clamp-width
+   width etaf-org--toc-width-min etaf-org--toc-width-max etaf-org-toc-width))
 
 (defcustom etaf-org-image-max-height 24
   "Tallest image, in text lines."
@@ -1145,61 +1145,15 @@ Return the new theme mode symbol."
 (defun etaf-org--toc-row-ref (id)
   "Return the static host ref symbol for Org TOC row ID."
   (when (and (stringp id) (not (string-empty-p id)))
-    (intern (concat "etaf-org-toc-row-" id))))
-
-(defun etaf-org--apply-outline-viewport (session id keep-viewport saved-line)
-  "Position SESSION's outline window for section ID.
-When KEEP-VIEWPORT is non-nil (user clicked inside the outline itself), keep
-`window-start' pinned to 1-based line SAVED-LINE and only update `window-point'
-onto the clicked row so the sidebar never jumps.  Otherwise (preview-driven
-navigation), keep `window-start' untouched when ID is already visible and only
-recenter when ID lies outside the outline viewport."
-  (when-let* ((obuf (plist-get session :toc-buffer))
-              ((buffer-live-p obuf))
-              (ort (etaf-runtime-for-buffer obuf))
-              ((etaf-runtime-mounted-p ort))
-              (owin (get-buffer-window obuf t))
-              ((window-live-p owin))
-              (ref (etaf-org--toc-row-ref id))
-              (pos (etaf-host-ref-position ort ref)))
-    (with-current-buffer obuf
-      (cond
-       (keep-viewport
-        (set-window-point owin pos)
-        (when (and (integerp saved-line) (> saved-line 0))
-          (let ((start-pos (save-excursion
-                             (goto-char (point-min))
-                             (forward-line (1- saved-line))
-                             (point))))
-            (set-window-start owin start-pos t))))
-       ((pos-visible-in-window-p pos owin)
-        (set-window-point owin pos))
-       (t
-        (set-window-point owin pos)
-        (with-selected-window owin
-          (goto-char pos)
-          (recenter)))))))
+    (etaf-doc-outline-row-ref id "etaf-org-toc-row")))
 
 (defun etaf-org--sync-outline-viewport (session id &optional keep-viewport)
-  "Sync SESSION's open outline buffer to section ID.
-Uses ID's static host ref so it is never stale inside an `etaf-batch', and
-re-applies viewport pinning on `etaf-next-tick' after reactive paint settles."
-  (when-let* ((obuf (plist-get session :toc-buffer))
-              ((buffer-live-p obuf))
-              (ort (etaf-runtime-for-buffer obuf))
-              ((etaf-runtime-mounted-p ort)))
-    (let* ((owin (get-buffer-window obuf t))
-           (saved-line (and (window-live-p owin)
-                            (with-current-buffer obuf
-                              (line-number-at-pos (window-start owin))))))
-      (etaf-org--apply-outline-viewport session id keep-viewport saved-line)
-      (etaf-runtime-flush ort)
-      (etaf-org--apply-outline-viewport session id keep-viewport saved-line)
-      (etaf-next-tick
-       (lambda ()
-         (when (equal id (etaf-org--read session :active-section))
-           (etaf-org--apply-outline-viewport
-            session id keep-viewport saved-line)))))))
+  "Sync SESSION's open outline buffer to section ID."
+  (etaf-doc-outline-sync-viewport
+   (plist-get session :toc-buffer)
+   (etaf-org--toc-row-ref id)
+   keep-viewport
+   (lambda () (equal id (etaf-org--read session :active-section)))))
 
 (defun etaf-org--locate-id (session id)
   "Move point to SESSION's section ID (pushing mark) and bring it into view."

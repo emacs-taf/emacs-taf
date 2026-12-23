@@ -14,6 +14,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'etaf-doc)
 
 (defvar tabella--id-counter 0
   "Monotonic counter preventing duplicate IDs within the same second.")
@@ -41,142 +42,88 @@
       (substring trimmed 0 (min 40 (length trimmed))))))
 
 ;;; ---------------------------------------------------------------------------
-;;; YAML Frontmatter Parsing
+;;; YAML Frontmatter Parsing & Patching (via `etaf-doc')
 ;;; ---------------------------------------------------------------------------
-
-(defun tabella-fm--unquote (raw)
-  "Remove outer matching quotes from RAW YAML scalar string."
-  (let ((s (string-trim (or raw ""))))
-    (cond
-     ((and (>= (length s) 2)
-           (eq (aref s 0) ?\")
-           (eq (aref s (1- (length s))) ?\"))
-      (let ((inner (substring s 1 -1)))
-        (setq inner (replace-regexp-in-string "\\\\\"" "\"" inner))
-        (setq inner (replace-regexp-in-string "\\\\\\\\" "\\\\" inner))
-        inner))
-     ((and (>= (length s) 2)
-           (eq (aref s 0) ?')
-           (eq (aref s (1- (length s))) ?'))
-      (replace-regexp-in-string "''" "'" (substring s 1 -1)))
-     (t s))))
-
-(defun tabella-fm-parse-value (raw)
-  "Parse RAW YAML value string into Elisp scalar, boolean (:false), or list."
-  (let ((s (string-trim (or raw ""))))
-    (cond
-     ((or (string-empty-p s) (member s '("null" "~" "NULL"))) nil)
-     ((equal s "true") t)
-     ((equal s "false") :false)
-     ((and (>= (length s) 2) (eq (aref s 0) ?\[) (eq (aref s (1- (length s))) ?\]))
-      (let ((inner (string-trim (substring s 1 -1))))
-        (if (string-empty-p inner)
-            nil
-          (mapcar (lambda (part) (tabella-fm--unquote part))
-                  (split-string inner "," t "[ \t]+")))))
-     ((string-match-p "\\`-?[0-9]+\\(\\.[0-9]+\\)?\\'" s)
-      (string-to-number s))
-     (t (tabella-fm--unquote s)))))
-
-(defun tabella-fm-format-scalar (val)
-  "Format scalar Elisp VAL for flat YAML frontmatter."
-  (cond
-   ((null val) "null")
-   ((eq val t) "true")
-   ((eq val :false) "false")
-   ((numberp val) (number-to-string val))
-   ((listp val)
-    (concat "["
-            (mapconcat (lambda (item)
-                         (tabella-fm-format-scalar
-                          (if (stringp item) item (format "%s" item))))
-                       val
-                       ", ")
-            "]"))
-   (t
-    (let ((s (if (stringp val) val (format "%s" val))))
-      (if (or (string-empty-p s)
-              (string-match-p "\\`[ \t]\\|[ \t]\\'\\|: \\|#\\|\\`[\"'\\[\\{\\*&!|>%@`]\\|\\`\\(true\\|false\\|null\\|~\\)\\'" s))
-          (concat "\""
-                  (replace-regexp-in-string
-                   "\"" "\\\\\""
-                   (replace-regexp-in-string "\\\\" "\\\\\\\\" s))
-                  "\"")
-        s)))))
 
 (defun tabella-fm-split (text)
   "Split Markdown TEXT into frontmatter and body.
 Return plist (:has-fm BOOL :lines LIST :entries ALIST :body STRING).
 Each entry in :entries is (KEY-STRING . PARSED-VALUE) in document order."
   (let* ((norm (replace-regexp-in-string "\r\n" "\n" (or text "")))
-         (lines (split-string norm "\n"))
-         (close (and (equal (string-trim (or (car lines) "")) "---")
-                     (cl-position-if
-                      (lambda (line)
-                        (member (string-trim line) '("---" "...")))
-                      (cdr lines)))))
-    (if close
-        (let* ((fm-lines (cl-subseq (cdr lines) 0 close))
-               (body-lines (nthcdr (+ close 2) lines))
-               (body (mapconcat #'identity body-lines "\n"))
-               (entries nil))
-          (dolist (line fm-lines)
-            (when (string-match "\\`\\([A-Za-z0-9_.-]+\\):[ \t]*\\(.*\\)\\'" line)
-              (let ((key (downcase (match-string 1 line)))
-                    (raw (match-string 2 line)))
-                (push (cons key (tabella-fm-parse-value raw)) entries))))
+         (split (etaf-doc-frontmatter-split norm)))
+    (if split
+        (let* ((raw-fm (plist-get split :frontmatter))
+               (fm-lines (if (string-empty-p raw-fm)
+                             nil
+                           (split-string raw-fm "\n")))
+               (entries (mapcar (lambda (pair)
+                                  (cons (downcase (car pair)) (cdr pair)))
+                                (etaf-doc-frontmatter-parse norm))))
           (list :has-fm t
                 :lines fm-lines
-                :entries (nreverse entries)
-                :body (replace-regexp-in-string "\\`\n+" "" body)))
+                :entries entries
+                :body (replace-regexp-in-string "\\`\n+" ""
+                                                (plist-get split :body))))
       (list :has-fm nil
             :lines nil
             :entries nil
             :body norm))))
 
+(defun tabella-fm--build-patch-alist (existing updates remove-keys)
+  "Translate Tabella UPDATES and REMOVE-KEYS against EXISTING entries.
+Return an alist for `etaf-doc-frontmatter-patch', mapping nil values and
+REMOVE-KEYS to `:delete' while matching existing keys case-insensitively."
+  (let ((case-map (make-hash-table :test #'equal))
+        (remove-set (make-hash-table :test #'equal))
+        (final-vals (make-hash-table :test #'equal))
+        (ordered-keys nil)
+        (patch nil))
+    (dolist (pair existing)
+      (let* ((k (car pair))
+             (lk (downcase k))
+             (cur (gethash lk case-map)))
+        (unless (member k cur)
+          (puthash lk (append cur (list k)) case-map))))
+    (dolist (k remove-keys)
+      (let ((lk (downcase k)))
+        (puthash lk t remove-set)
+        (dolist (orig-k (or (gethash lk case-map) (list lk)))
+          (push (cons orig-k :delete) patch))))
+    (dolist (pair updates)
+      (let ((lk (downcase (car pair))))
+        (unless (gethash lk remove-set)
+          (unless (gethash lk final-vals)
+            (push lk ordered-keys))
+          (puthash lk (cons t (cdr pair)) final-vals))))
+    (dolist (lk (nreverse ordered-keys))
+      (let ((val (cdr (gethash lk final-vals)))
+            (orig-keys (gethash lk case-map)))
+        (if (null val)
+            (dolist (orig-k (or orig-keys (list lk)))
+              (push (cons orig-k :delete) patch))
+          (dolist (dup (cdr orig-keys))
+            (push (cons dup :delete) patch))
+          (push (cons (or (car orig-keys) lk) val) patch))))
+    (nreverse patch)))
+
 (defun tabella-fm-patch (text updates &optional remove-keys)
-  "Patch Markdown TEXT's YAML frontmatter with UPDATES alist, dropping REMOVE-KEYS.
+  "Patch Markdown TEXT's YAML frontmatter with UPDATES, dropping REMOVE-KEYS.
 UPDATES is an alist of (KEY-STRING . VALUE).  Preserves all unknown existing
 YAML lines verbatim in their original order."
-  (let* ((parsed (tabella-fm-split text))
-         (orig-lines (plist-get parsed :lines))
-         (body (plist-get parsed :body))
-         (update-map (make-hash-table :test #'equal))
-         (remove-set (make-hash-table :test #'equal))
-         (seen (make-hash-table :test #'equal))
-         (out-lines nil))
-    (dolist (pair updates)
-      (puthash (downcase (car pair)) (cdr pair) update-map))
-    (dolist (k remove-keys)
-      (puthash (downcase k) t remove-set))
-    (dolist (line orig-lines)
-      (if (string-match "\\`\\([A-Za-z0-9_.-]+\\):[ \t]*\\(.*\\)\\'" line)
-          (let ((key (downcase (match-string 1 line))))
-            (cond
-             ((gethash key remove-set) nil)
-             ((not (eq (gethash key update-map :missing) :missing))
-              (puthash key t seen)
-              (let ((val (gethash key update-map)))
-                (unless (null val)
-                  (push (format "%s: %s" key (tabella-fm-format-scalar val)) out-lines))))
-             (t (push line out-lines))))
-        (push line out-lines)))
-    ;; Append newly introduced keys in deterministic order of UPDATES
-    (dolist (pair updates)
-      (let ((key (downcase (car pair)))
-            (val (cdr pair)))
-        (when (and (not (gethash key seen))
-                   (not (gethash key remove-set))
-                   (not (null val)))
-          (puthash key t seen)
-          (push (format "%s: %s" key (tabella-fm-format-scalar val)) out-lines))))
-    (setq out-lines (nreverse out-lines))
-    (if out-lines
-        (concat "---\n"
-                (mapconcat #'identity out-lines "\n")
-                "\n---\n\n"
-                (string-trim-left body "\n+"))
-      body)))
+  (let* ((norm (replace-regexp-in-string "\r\n" "\n" (or text "")))
+         (orig-split (etaf-doc-frontmatter-split norm))
+         (existing (when orig-split (etaf-doc-frontmatter-parse norm)))
+         (patch (tabella-fm--build-patch-alist existing updates remove-keys))
+         (patched (etaf-doc-frontmatter-patch norm patch))
+         (res-split (etaf-doc-frontmatter-split patched)))
+    (cond
+     (res-split
+      (concat (plist-get res-split :raw-header)
+              "\n"
+              (string-trim-left (plist-get res-split :body) "\n+")))
+     (orig-split
+      (string-trim-left patched "\n+"))
+     (t patched))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Markdown Metadata & Block Helpers

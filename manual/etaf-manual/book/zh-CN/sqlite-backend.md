@@ -1,6 +1,6 @@
 # SQLite 后端
 
-ETAF DB 把 Data Source 记录存进 SQLite。它的构造函数显式描述存储（带语义身份与物理 SQL 名的列、一张表、一个数据库文件），`etaf-db-source` 把这份描述接到 Data Source 契约上，让 Data Controller 不写 SQL 就能读写。每次操作打开一条短连接，变更在事务里运行并报告提交确定度。本章定义描述符、初始化与升级、source 与错误条件。[Data Source](data-sources.md)定义 source 实现的契约；[Data Controller](data-controllers.md)与[和解](reconciliation.md)定义消费者与确定度信封。[安装、加载与构建](installation-and-loading.md)讲 Emacs 自身的构建依赖。
+ETAF DB 为 ETAF 应用与框架提供 SQLite 持久化层。它既提供持久 WAL 连接池、声明式多表 schema（支持复合主键、二级索引、有序 `PRAGMA user_version` 迁移与 FTS5 全文检索）、嵌套 savepoint 事务与结构化参数查询引擎，也保留单表描述符与 `etaf-db-source` 契约，以短连接和提交确定度信封把 SQLite 接到 `etaf-data-source`。本章定义连接池句柄、多表 schema、事务与查询、单表描述符、初始化、Data Source 适配器与错误条件。[Data Source](data-sources.md)定义 source 实现的契约；[Data Controller](data-controllers.md)与[和解](reconciliation.md)定义消费者与确定度信封。[安装、加载与构建](installation-and-loading.md)讲 Emacs 自身的构建依赖。
 
 ## 存储模型
 
@@ -99,6 +99,240 @@ ETAF DB 把 Data Source 记录存进 SQLite。它的构造函数显式描述存�
 **示例。** `(etaf-db-source (etaf-db-database "/tmp/notes.sqlite" table))` 是 controller 读写的 source；`(etaf-data-source-load-page source '(:done 0) 1 20)` 读取一页过滤结果。
 
 **参见。** `etaf-db-database`、`etaf-data-controller`、`etaf-db-commit-unknown`。
+
+## 连接池与句柄
+
+<!-- index: etaf-db-open; etaf-db-close; WAL 连接池; 数据库句柄 -->
+
+需要多表存储、嵌套事务或直接查询 SQLite 的应用通过 `etaf-db-open` 获取池化句柄。文件型连接按规范展开路径复用，并在打开时配置 `PRAGMA busy_timeout = 5000`、`PRAGMA journal_mode = WAL`、`PRAGMA synchronous = NORMAL` 与 `PRAGMA foreign_keys = ON`。`:memory:` 每次调用打开独立内存连接并登记在连接池中，由 `etaf-db-close-all` 统一释放。已关闭或外部替换的文件连接在下次使用时自动重连。
+
+#### Function: etaf-db-available-p ()
+
+当前 Emacs 构建具备原生 SQLite 支持时返回非 nil。
+
+**返回。** `sqlite-available-p` 成立时返回 `t`，否则返回 nil。
+
+**参见。** `etaf-db-open`、`etaf-db-unavailable`。
+
+#### Function: etaf-db-open (file &optional schema)
+
+为 FILE 打开或复用 WAL 池化 SQLite 连接并返回数据库句柄。
+
+**参数。** FILE 是文件路径字符串或 `:memory:`。可选 SCHEMA 是经 `etaf-db-define-schema` 注册的 schema 名称或规格对象。
+
+**语义。** 需要时自动创建父目录，打开或复用池化连接并设置 WAL 与外键 PRAGMA；传入 SCHEMA 时在事务中完成建表或版本迁移。
+
+**返回。** 数据库句柄。
+
+**错误。** Emacs 缺少 SQLite 支持时抛出 `error→ etaf-db-unavailable`；FILE 或 SCHEMA 非法、或库内 `PRAGMA user_version` 高于声明版本时抛出 `error→ etaf-db-schema-error`。
+
+**参见。** `etaf-db-define-schema`、`etaf-db-close`、`etaf-db-table-source`。
+
+#### Function: etaf-db-handle-p (object)
+
+当 OBJECT 是 `etaf-db-open` 返回的池化数据库句柄时返回非 nil。
+
+**返回。** 是数据库句柄时返回 `t`，否则返回 nil。
+
+#### Function: etaf-db-handle-file (db)
+
+返回数据库句柄 DB 的规范展开文件路径字符串或 `:memory:`。
+
+**返回。** 路径字符串或 `:memory:`。
+
+#### Function: etaf-db-open-p (db-or-path)
+
+当 DB-OR-PATH 当前持有打开的池化 SQLite 连接时返回非 nil。
+
+**参数。** DB-OR-PATH 可以是数据库句柄、单表数据库描述符或文件路径字符串。
+
+**返回。** 连接池中存在打开连接时返回 `t`，否则返回 nil。
+
+#### Function: etaf-db-pool-size ()
+
+返回当前连接池中保持打开的 SQLite 连接数。
+
+**返回。** 非负整数。
+
+#### Function: etaf-db-close (db-or-path)
+
+关闭与 DB-OR-PATH 关联的池化 SQLite 连接。
+
+**参数。** DB-OR-PATH 可以是数据库句柄、单表数据库描述符或文件路径字符串。
+
+**返回。** 实际关闭了连接时返回非 nil，否则返回 nil。
+
+**参见。** `etaf-db-open`、`etaf-db-close-all`。
+
+#### Function: etaf-db-close-all ()
+
+关闭连接池中所有 SQLite 连接（含文件型与 `:memory:`）并清空连接池。
+
+**返回。** 关闭的连接数量（整数）。
+
+**参见。** `etaf-db-close`、`etaf-db-pool-size`。
+
+## 声明式多表 Schema 与迁移
+
+<!-- index: etaf-db-define-schema; etaf-db-schema-version; etaf-db-table-source; FTS5; user_version 迁移 -->
+
+多表 schema 在同一处声明多张表、单列或复合主键、外键引用、二级索引、带自动同步触发器的外部内容 FTS5 虚表，以及按 `PRAGMA user_version` 顺序执行的迁移步骤。
+
+#### Function: etaf-db-define-schema (name &key (version 1) tables migrations)
+
+定义并注册名为 NAME 的多表 SQLite schema。
+
+**参数。** NAME 为标识 schema 的符号。VERSION 为写入 `PRAGMA user_version` 的正整数版本号（默认 `1`）。TABLES 为表规格列表，声明各列、单列或复合 `:primary-key`、`:indexes` 及可选 `:fts` 全文索引列。MIGRATIONS 为按目标版本排序的 `(TARGET-VERSION . FN-OR-SQL-LIST)` alist，升级既有数据库时在单个事务中顺序执行。
+
+**语义。** 注册时立即校验所有标识符、主键、索引与 FTS5 列引用。新建数据库直接初始化到 VERSION；旧版数据库按升序运行迁移后更新 VERSION；高于 VERSION 的数据库抛出 `etaf-db-schema-error`。
+
+**返回。** 已注册的 schema 规格。
+
+**错误。** schema、表、列、索引或 FTS5 声明非法时抛出 `error→ etaf-db-schema-error`。
+
+**参见。** `etaf-db-open`、`etaf-db-schema-version`、`etaf-db-fts-search`。
+
+#### Function: etaf-db-schema-version (db)
+
+返回 DB 中当前存储的整数 `PRAGMA user_version`。
+
+**返回。** 非负整数。
+
+**参见。** `etaf-db-define-schema`、`etaf-db-open`。
+
+#### Function: etaf-db-table-columns (db table)
+
+返回 DB 中 TABLE 现有的物理列名字符串列表；表不存在时返回 nil。
+
+**返回。** 列名字符串列表或 nil。
+
+**参见。** `etaf-db-define-schema`、`etaf-db-select`。
+
+#### Function: etaf-db-table-source (db table)
+
+返回基于池化句柄 DB 中 TABLE 的 `etaf-data-source`。
+
+**参数。** DB 是带声明 schema 的 `etaf-db-open` 句柄；TABLE 是该 schema 中的表名符号或字符串。
+
+**语义。** 将已声明的表适配为 Data Source 契约（`:load`、`:mutate`、`:mutate-batch` 与 `:item-key`），直接复用 DB 的池化连接而不逐次关闭。
+
+**返回。** 可供 `etaf-data-controller` 使用的 Data source。
+
+**参见。** `etaf-db-open`、`etaf-db-source`、`etaf-data-controller`。
+
+## 事务、结构化查询与 FTS5 全文检索
+
+<!-- index: etaf-db-with-transaction; etaf-db-select; etaf-db-upsert; etaf-db-fts-search; 结构化 where AST -->
+
+所有查询与写入辅助均按已声明 schema 校验表名与列名，并严格通过 `?` 参数占位符绑定运行时值。
+
+#### Macro: etaf-db-with-transaction (db &rest body)
+
+在 DB 上带嵌套 `SAVEPOINT` 支持的 SQLite 事务内执行 BODY。
+
+**语义。** 嵌套深度为 0 时开启 `IMMEDIATE` 事务，内层嵌套分配命名 `SAVEPOINT`。正常退出时提交最外层事务或释放内层 savepoint；发生错误、中断或非局部退出时回滚（并释放嵌套 savepoint）后再向上传播。
+
+**返回。** BODY 最后一个表单的求值结果。
+
+**参见。** `etaf-db-open`、`etaf-db-insert`、`etaf-db-upsert`。
+
+#### Function: etaf-db-select (db table &key where columns order-by limit offset group-by distinct)
+
+从 DB 的 TABLE 查询行并返回语义 plist 列表。
+
+**参数。** WHERE 为可选结构化谓词 AST，支持 `=`、`!=`、`<`、`<=`、`>`、`>=`、`in`、`between`、`like`、`is-null`、`not-null`、`and`、`or` 与 `not`。COLUMNS 指定返回列子集；ORDER-BY 传入 `(COLUMN . asc|desc)` 排序子句；LIMIT 与 OFFSET 控制分页；GROUP-BY 按声明列分组；DISTINCT 非 nil 时去重。
+
+**返回。** 以语义列 ID 为键的行 plist 列表。
+
+**错误。** AST 形态非法或引用未声明的表与列时抛出 `error→ etaf-db-error`。
+
+**参见。** `etaf-db-select-one`、`etaf-db-count`、`etaf-db-fts-search`。
+
+#### Function: etaf-db-select-one (db table &key where columns order-by)
+
+从 DB 的 TABLE 查询匹配 WHERE 的首行语义 plist，无匹配时返回 nil。
+
+**返回。** 语义行 plist 或 nil。
+
+**参见。** `etaf-db-select`、`etaf-db-count`。
+
+#### Function: etaf-db-count (db table &key where)
+
+返回 DB 的 TABLE 中匹配可选 WHERE AST 的行数整数。
+
+**返回。** 非负整数。
+
+**参见。** `etaf-db-select`、`etaf-db-delete`。
+
+#### Function: etaf-db-insert (db table row)
+
+向 DB 的 TABLE 插入 ROW（支持 plist、alist 或哈希表）。
+
+**返回。** 受影响行数（整数）。
+
+**参见。** `etaf-db-upsert`、`etaf-db-update`、`etaf-db-with-transaction`。
+
+#### Function: etaf-db-upsert (db table row &key conflict-columns)
+
+向 DB 的 TABLE 插入 ROW；发生单列或复合主键冲突（或显式 CONFLICT-COLUMNS 冲突）时更新既有行。
+
+**返回。** 受影响行数（整数）。
+
+**参见。** `etaf-db-insert`、`etaf-db-update`。
+
+#### Function: etaf-db-update (db table row &key where)
+
+按 WHERE（WHERE 为 nil 时按 ROW 的主键）更新 DB 的 TABLE 中 ROW 包含的已声明列。
+
+**返回。** 受影响行数（整数）。
+
+**参见。** `etaf-db-upsert`、`etaf-db-delete`。
+
+#### Function: etaf-db-delete (db table &key where)
+
+从 DB 的 TABLE 删除匹配可选 WHERE AST 的行。
+
+**返回。** 受影响行数（整数）。
+
+**参见。** `etaf-db-update`、`etaf-db-count`。
+
+#### Function: etaf-db-fts-search (db table query &key where columns limit offset literal snippet-column)
+
+在 TABLE 声明的 `:fts` 索引上对 QUERY 执行按 `bm25` 排序的 FTS5 全文检索。
+
+**参数。** QUERY 为检索词；传 `:literal t` 可将用户输入安全转义为 FTS5 字面词元。WHERE、COLUMNS、LIMIT 与 OFFSET 控制二次过滤与分页。可选 SNIPPET-COLUMN 在结果中生成带高亮摘录的 `:_snippet` 字段。
+
+**返回。** 包含 `:_rank` 及可选 `:_snippet` 的行 plist 列表。
+
+**参见。** `etaf-db-fts-rebuild`、`etaf-db-define-schema`、`etaf-db-select`。
+
+#### Function: etaf-db-fts-rebuild (db table)
+
+从当前表数据重建 TABLE 声明的 FTS5 虚表索引。
+
+**返回。** 完成后返回非 nil。
+
+**参见。** `etaf-db-fts-search`、`etaf-db-define-schema`。
+
+#### Function: etaf-db-exec (db sql &optional params)
+
+在 DB 的池化连接上执行带可选 PARAMS 参数列表的 SQL 语句。
+
+**语义。** 面向复杂语句、DDL 或自定义迁移的参数化逃生舱，仍遵守池化句柄契约。
+
+**返回。** 受影响行数（整数）。
+
+**参见。** `etaf-db-query-raw`、`etaf-db-with-transaction`。
+
+#### Function: etaf-db-query-raw (db sql &optional params)
+
+在 DB 的池化连接上执行带可选 PARAMS 参数列表的 SQL 查询，返回原始行列表（列表的列表）。
+
+**语义。** 面向多表连接、聚合或 PRAGMA 检查的参数化查询逃生舱，不直接暴露底层 `sqlite-*` 句柄。
+
+**返回。** 行列表组成的列表。
+
+**参见。** `etaf-db-exec`、`etaf-db-select`。
 
 ## 错误与恢复
 

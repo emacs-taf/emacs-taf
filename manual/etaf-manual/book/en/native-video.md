@@ -594,6 +594,274 @@ Completion callback for a non-looping animated image or media viewer item.
 
 **See also.** `etaf-animated-image`, `etaf-media-viewer`.
 
+## Reusable video watch workbench
+
+<!-- index: etaf-media-watch-create; etaf-media-watch-hud; etaf-media-watch-topbar; etaf-media-watch-stage; watch controller -->
+
+Full-featured video player applications share a common watch workbench: reactive playback refs, a 4 Hz zero-reflow Retained-Host HUD poller, transport actions, fullscreen and Picture-in-Picture orchestration, periodic progress persistence, canonical keyboard bindings, and responsive cinema views (`etaf-media-watch-hud`, `etaf-media-watch-topbar`, `etaf-media-watch-stage`). The `etaf-media-watch-*` family packages these pieces in `etaf-media`.
+
+#### Function: etaf-media-watch-p (object)
+
+Return non-nil when OBJECT is a watch controller created by `etaf-media-watch-create`.
+
+**Returns.** `t` when OBJECT is a watch controller, nil otherwise.
+
+#### Function: etaf-media-watch-create (&key handle pip-handle pip-id buffer (speeds etaf-media-watch--default-speeds) (speed 1) (volume etaf-video-audio-volume) (audio t) (interval etaf-media-watch--default-interval) (save-interval etaf-media-watch--default-save-interval) on-save-progress on-ended on-close on-tick on-fullscreen-change on-pip-open on-pip-close on-pip-return subtitle-fn status-fn pip-view-fn pip-title-fn pip-theme-fn (pip-size 'medium) (pip-corner 'bottom-right) (time-ref 'etaf-watch-time) (duration-ref 'etaf-watch-duration) (cinema-time-ref 'etaf-watch-cinema-time) (pip-time-ref 'etaf-watch-pip-time) (subtitle-ref 'etaf-watch-subtitle) (pip-subtitle-ref 'etaf-watch-pip-subtitle) (status-ref 'etaf-watch-status))
+
+Create a reusable 4 Hz retained-HUD video watch controller.
+
+**Arguments.** HANDLE and PIP-HANDLE name the mounted `etaf-video` handles for the main stage and PiP window; PIP-ID is the symbol passed to `etaf-pip-open`; BUFFER is the host application buffer. SPEEDS sets the playback rate ladder (default `'(0.5 0.75 1 1.25 1.5 2)`), SPEED, VOLUME and AUDIO initialize playback state, INTERVAL sets HUD polling period in seconds (default 0.25), and SAVE-INTERVAL sets periodic progress saving in seconds (default 5.0). ON-SAVE-PROGRESS, ON-ENDED, ON-CLOSE, ON-TICK, ON-FULLSCREEN-CHANGE, ON-PIP-OPEN, ON-PIP-CLOSE and ON-PIP-RETURN hook lifecycle and telemetry events. SUBTITLE-FN and STATUS-FN format text pushed through Retained-Host updates to TIME-REF, DURATION-REF, CINEMA-TIME-REF, PIP-TIME-REF, SUBTITLE-REF, PIP-SUBTITLE-REF and STATUS-REF. PIP-VIEW-FN, PIP-TITLE-FN, PIP-THEME-FN, PIP-SIZE and PIP-CORNER configure floating PiP presentation.
+
+**Semantics.** Starts a repeating telemetry timer that pushes HUD text through `etaf-runtime-update-host-content` without triggering full View renders, updating reactive refs only when discrete playback states change. When created inside an active ETAF effect scope, automatically registers `etaf-media-watch-dispose` with `etaf-on-scope-dispose`.
+
+**Returns.** A watch controller.
+
+**See also.** `etaf-media-watch-configure`, `etaf-media-watch-ref`, `etaf-media-watch-dispose`.
+
+#### Function: etaf-media-watch-configure (watch &key (buffer :keep) (handle :keep) (pip-handle :keep) (on-fullscreen-change :keep) (on-save-progress :keep) (on-ended :keep) (on-close :keep) (on-tick :keep))
+
+Update mutable runtime bindings on WATCH without recreating its reactive refs.
+
+**Semantics.** Any omitted keyword (default `:keep`) preserves its existing binding. Allows a long-lived controller to rebind host buffers, handles or callbacks across view transitions.
+
+**Returns.** WATCH.
+
+#### Function: etaf-media-watch-ref (watch key)
+
+Return the reactive ETAF ref for KEY on WATCH.
+
+**Arguments.** KEY is one of `:playing`, `:position`, `:duration`, `:progress`, `:speed`, `:volume`, `:audio`, `:muted`, `:buffering`, `:ended`, `:error`, `:fullscreen` or `:pip-active`.
+
+**Returns.** An ETAF ref readable with `etaf-value`.
+
+#### Function: etaf-media-watch-state (watch)
+
+Return a detached plist snapshot of WATCH's current playback state.
+
+**Returns.** A plist carrying current playback, volume, speed, buffering, fullscreen and PiP state.
+
+#### Function: etaf-media-watch-tick (watch)
+
+Run one 4 Hz telemetry poll, Retained-Host HUD push, and hook dispatch on WATCH.
+
+**Semantics.** Reads the active video handle's `etaf-video-state`, updates changed refs, pushes formatted clock, subtitle and status strings in place, invokes `:on-save-progress` when due, fires `:on-ended` once on natural EOF, and runs `:on-tick`. No-op after disposal.
+
+**Returns.** WATCH.
+
+#### Function: etaf-media-watch-play-pause (watch)
+
+Toggle playback on WATCH and return the updated playing boolean.
+
+**Semantics.** Drives `etaf-video-toggle-playback` on the active handle, updates `:playing`, and flushes `:on-save-progress` when pausing.
+
+**Returns.** Non-nil when playing, nil when paused.
+
+#### Function: etaf-media-watch-seek (watch seconds &optional relative)
+
+Seek WATCH to SECONDS, or by delta SECONDS when RELATIVE is non-nil.
+
+**Semantics.** Clamps the target to `[0, duration]` when duration is known, calls `etaf-video-seek` on the active handle, and refreshes progress and HUD clocks immediately.
+
+**Returns.** Target position in floating-point seconds.
+
+#### Function: etaf-media-watch-set-speed (watch speed)
+
+Set WATCH playback rate to numeric SPEED or symbolic action `cycle`, `up`, `down` or `reset`.
+
+**Semantics.** Resolves symbolic actions against WATCH's speed ladder, updates `:speed` and calls `etaf-video-set-speed`.
+
+**Returns.** The new playback rate.
+
+#### Function: etaf-media-watch-set-volume (watch volume &optional relative)
+
+Set WATCH audio volume in `0..100`, or adjust by delta VOLUME when RELATIVE is non-nil.
+
+**Semantics.** Clamps the result to `0..100`, unmutes automatically when raising volume above 0, updates `:volume` and calls `etaf-video-set-volume`.
+
+**Returns.** The clamped integer volume.
+
+#### Function: etaf-media-watch-toggle-mute (watch)
+
+Toggle WATCH audio mute state.
+
+**Semantics.** Flips `:muted` and `:audio` refs and drives `etaf-video-set-audio`.
+
+**Returns.** Non-nil when muted, nil when unmuted.
+
+#### Function: etaf-media-watch-toggle-fullscreen (watch &optional mode)
+
+Toggle fullscreen MODE (`window`, `frame` or `exit`) for WATCH.
+
+**Semantics.** Delegates to `etaf-fullscreen-toggle` or `etaf-fullscreen-exit` on WATCH's host buffer, updates `:fullscreen` and invokes `:on-fullscreen-change`.
+
+**Returns.** The resulting fullscreen mode (`window`, `frame` or nil).
+
+#### Function: etaf-media-watch-toggle-pip (watch &optional action)
+
+Toggle floating Picture-in-Picture on WATCH, or perform explicit ACTION (`open`, `close` or `return`).
+
+**Semantics.** Exits fullscreen before opening PiP via `etaf-pip-open` using `:pip-id` and `:pip-view-fn`, updates `:pip-active`, saves progress on close, and dispatches `:on-pip-open`, `:on-pip-close` and `:on-pip-return`.
+
+**Returns.** `t` when PiP opens, nil when closed or returned.
+
+#### Function: etaf-media-watch-dispose (watch)
+
+Dispose WATCH idempotently.
+
+**Semantics.** Cancels the polling timer, saves progress once, exits active fullscreen and PiP windows, and invokes `:on-close`. Safe to call repeatedly or from `etaf-on-scope-dispose`.
+
+**Returns.** nil.
+
+#### Function: etaf-media-watch-keys (watch &key extra (seek-step 10) (volume-step 10) on-prev on-next on-cc on-close)
+
+Return canonical ETAF `:keys` bindings driving WATCH transport controls merged with optional EXTRA overrides.
+
+**Arguments.** SEEK-STEP (default 10 seconds) configures `j`/`l` seek deltas; VOLUME-STEP (default 10) configures `[`/`]` volume steps; ON-PREV, ON-NEXT, ON-CC and ON-CLOSE bind `P`/`<`, `N`/`>`, `c` and `q`; EXTRA is a list of `(KEY FN DESC)` specs replacing defaults for matching keys.
+
+**Returns.** A `:keys` binding list.
+
+#### Function: etaf-media-watch-fit-canvas (aspect-or-size stage-cols stage-rows cell-w cell-h)
+
+Compute `(COLUMNS . ROWS)` tightly fitting ASPECT-OR-SIZE inside STAGE-COLS by STAGE-ROWS for CELL-W by CELL-H pixel cells.
+
+**Arguments.** ASPECT-OR-SIZE is a positive aspect ratio number, a `(WIDTH . HEIGHT)` cons, or a plist with `:width` and `:height` (defaulting to 16:9).
+
+**Returns.** A `(COLUMNS . ROWS)` cons of positive integers.
+
+#### Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height)
+
+Render a 4-tier responsive retained-HUD transport deck for fullscreen and Picture-in-Picture video views.
+
+**Arguments.** WATCH optionally supplies default playback refs, clocks and callbacks; individual state and callback props override WATCH when provided. PX-W, COLS, ROWS and CW control responsive layout tiers (hiding secondary controls smoothly on narrow PiP windows); GAP-MID inserts a breathing row on taller stages; PALETTE supplies semantic colors (`:panel`, `:chip`, `:line`, `:hover`, `:ink`, `:muted`, `:accent`, `:accent-soft`, `:accent-text`) with ETAF Theme fallbacks. EXTRA-RIGHT appends extra action chips; REF-PREFIX namespaces stable host refs; POSITION, LEFT, TOP, WIDTH and HEIGHT position the deck.
+
+**Returns.** A View.
+
+#### Component: etaf-media-watch-topbar (&key title badge meta cols fs-mode palette on-drawer on-toggle-frame on-toggle-pip on-exit frame-key pip-key exit-help ref-prefix position left top width height)
+
+Render an ultra-slim 1-row pure fullscreen cinema top bar with aligned controls.
+
+**Arguments.** TITLE, BADGE and META display title, quality or status badge, and metadata clipped cleanly by COLS. FS-MODE reflects active fullscreen tier (`window` or `frame`). PALETTE supplies semantic colors. ON-DRAWER, ON-TOGGLE-FRAME, ON-TOGGLE-PIP and ON-EXIT bind header actions; FRAME-KEY, PIP-KEY and EXIT-HELP customize tooltips and labels; REF-PREFIX namespaces refs; POSITION, LEFT, TOP, WIDTH and HEIGHT place the bar.
+
+**Returns.** A View.
+
+#### Component: etaf-media-watch-stage (&key watch src handle aspect stage-cols stage-rows cw lh mode autoplay loop audio volume speed display-fps device-pixel-ratio scrim-bg subtitle-ref subtitle-text show-subtitle on-toggle overlay ref)
+
+Render a centered dark cinema video stage with an optional Retained-Host subtitle strip.
+
+**Arguments.** WATCH optionally supplies handle, audio, volume, speed, toggle action and subtitle ref defaults. SRC is the `etaf-video` source; ASPECT, STAGE-COLS, STAGE-ROWS, CW and LH compute canvas cells via `etaf-media-watch-fit-canvas`; MODE, AUTOPLAY, LOOP, AUDIO, VOLUME, SPEED, DISPLAY-FPS and DEVICE-PIXEL-RATIO forward to `etaf-video`. SCRIM-BG sets the cinema backdrop color; SHOW-SUBTITLE adds a 1-row subtitle strip addressed by SUBTITLE-REF with initial SUBTITLE-TEXT; OVERLAY replaces the video node with custom overlay Views; ON-TOGGLE handles stage press; REF attaches a host ref.
+
+**Returns.** A View.
+
+#### Property: :on-save-progress
+
+Progress persistence callback of `etaf-media-watch-create` and `etaf-media-watch-configure`.
+
+**Arguments.** Nil or a function of three arguments `(WATCH POSITION DURATION)`; optional.
+
+**Semantics.** Invoked periodically while playing (at `:save-interval`), on pause, on natural end-of-file, on PiP close, and on disposal so applications persist playback checkpoints without polling separately.
+
+**See also.** `etaf-media-watch-create`, `etaf-media-watch-dispose`.
+
+#### Property: :on-tick
+
+Telemetry tick callback of `etaf-media-watch-create` and `etaf-media-watch-configure`.
+
+**Arguments.** Nil or a function of two arguments `(WATCH STATE)`; optional.
+
+**Semantics.** Invoked after each 4 Hz telemetry poll in `etaf-media-watch-tick` with the watch controller and the latest detached `etaf-video-state` plist (or nil when no video is mounted).
+
+**See also.** `etaf-media-watch-tick`, `etaf-media-watch-create`.
+
+#### Property: :on-fullscreen-change
+
+Fullscreen transition callback of `etaf-media-watch-create` and `etaf-media-watch-configure`.
+
+**Arguments.** Nil or a function of one argument `(MODE)`; optional.
+
+**Semantics.** Invoked whenever `etaf-media-watch-toggle-fullscreen` enters, switches or exits fullscreen, receiving `window`, `frame` or nil.
+
+**See also.** `etaf-media-watch-toggle-fullscreen`, `etaf-fullscreen-toggle`.
+
+#### Property: :on-pip-open
+
+PiP open callback of `etaf-media-watch-create`.
+
+**Arguments.** Nil or a function of one argument `(WATCH)`; optional.
+
+**Semantics.** Invoked after `etaf-media-watch-toggle-pip` opens the floating Picture-in-Picture window.
+
+**See also.** `etaf-media-watch-toggle-pip`, `:on-pip-close`, `:on-pip-return`.
+
+#### Property: :on-pip-close
+
+PiP close callback of `etaf-media-watch-create`.
+
+**Arguments.** Nil or a function of one argument `(WATCH)`; optional.
+
+**Semantics.** Invoked when the watch controller's floating Picture-in-Picture window closes (either directly or during disposal) after saving progress.
+
+**See also.** `etaf-media-watch-toggle-pip`, `:on-pip-open`, `:on-pip-return`.
+
+#### Property: :on-pip-return
+
+PiP return-to-stage callback of `etaf-media-watch-create`.
+
+**Arguments.** Nil or a function of one argument `(WATCH)`; optional.
+
+**Semantics.** Invoked after the user returns from floating Picture-in-Picture back to the main player window via `etaf-media-watch-toggle-pip`.
+
+**See also.** `etaf-media-watch-toggle-pip`, `:on-pip-open`, `:on-pip-close`.
+
+#### Property: :on-seek
+
+Scrub-commit callback of `etaf-media-watch-hud`.
+
+**Arguments.** Nil or a function of one argument `(PERCENT)`; optional.
+
+**Semantics.** Invoked when the user clicks or commits a drag on the HUD progress bar, receiving the target percentage in `0..100`. When omitted and `:watch` is given, defaults to seeking `:watch` proportionally to live duration.
+
+**See also.** `etaf-media-watch-hud`, `etaf-media-watch-seek`.
+
+#### Property: :on-toggle
+
+Toggle callback of `etaf-media-watch-hud`, `etaf-media-watch-stage` and `etaf-reactions`.
+
+**Arguments.** Nil or a function; optional on watch views (zero arguments), required on `etaf-reactions` (one argument, the reaction key).
+
+**Semantics.** Toggles play/pause when clicking the HUD play button or video stage (defaulting to `etaf-media-watch-play-pause` when `:watch` is supplied), or reports a toggled reaction chip key in `etaf-reactions`.
+
+**See also.** `etaf-media-watch-hud`, `etaf-media-watch-stage`, `etaf-reactions`.
+
+#### Property: :on-toggle-audio
+
+Audio mute toggle callback of `etaf-media-watch-hud`.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Invoked when the user activates the HUD mute chip. Defaults to `etaf-media-watch-toggle-mute` when `:watch` is supplied.
+
+**See also.** `etaf-media-watch-hud`, `etaf-media-watch-toggle-mute`, `:on-vol-delta`.
+
+#### Property: :on-vol-delta
+
+Relative volume adjustment callback of `etaf-media-watch-hud`.
+
+**Arguments.** Nil or a function of one argument `(DELTA)`; optional.
+
+**Semantics.** Invoked when the user activates the HUD volume minus or plus buttons, receiving `-VOLUME-STEP` or `+VOLUME-STEP`. Defaults to relative `etaf-media-watch-set-volume` when `:watch` is supplied.
+
+**See also.** `etaf-media-watch-hud`, `etaf-media-watch-set-volume`, `:on-toggle-audio`.
+
+#### Property: :on-cycle-speed
+
+Playback rate cycling callback of `etaf-media-watch-hud`.
+
+**Arguments.** Nil or a zero-argument function; optional.
+
+**Semantics.** Invoked when the user activates the HUD playback speed pill. Defaults to cycling WATCH's speed ladder via `etaf-media-watch-set-speed` when `:watch` is supplied.
+
+**See also.** `etaf-media-watch-hud`, `etaf-media-watch-set-speed`.
+
 ## Errors and recovery
 
 <!-- index: video failures; optional dependency degradation -->

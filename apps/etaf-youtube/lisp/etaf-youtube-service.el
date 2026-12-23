@@ -23,26 +23,7 @@
 (defun etaf-youtube--package-root ()
   "Return the root directory of the `etaf-youtube' package.
 Works in source checkouts, ELPA archive installs and native-compiled loads."
-  (let* ((desc (and (boundp 'package-alist)
-                    (cadr (assq 'etaf-youtube package-alist))))
-         (pkg-dir (and desc (fboundp 'package-desc-dir) (package-desc-dir desc)))
-         (lib (locate-library "etaf-youtube"))
-         (from-lib (and lib (not (string-suffix-p ".eln" lib))
-                        (file-name-directory lib)))
-         (from-load (and load-file-name (not (string-suffix-p ".eln" load-file-name))
-                         (let ((d (file-name-directory load-file-name)))
-                           (if (string-suffix-p "/lisp/" d)
-                               (expand-file-name ".." d)
-                             d))))
-         (from-buf (and buffer-file-name
-                        (let ((d (file-name-directory buffer-file-name)))
-                          (if (string-suffix-p "/lisp/" d)
-                              (expand-file-name ".." d)
-                            d)))))
-    (or (cl-find-if (lambda (d)
-                      (and d (file-directory-p (expand-file-name "backends/youtube" d))))
-                    (list from-lib from-load from-buf pkg-dir))
-        from-lib from-load from-buf pkg-dir default-directory)))
+  (etaf-cli-service-package-root 'etaf-youtube "backends/youtube" load-file-name))
 
 (defcustom etaf-youtube-node-program "node"
   "Node.js executable that runs the bundled backend."
@@ -160,7 +141,7 @@ or `(:kind playlist :id ID)', or nil when INPUT is an ordinary search query."
 (cl-defstruct (etaf-youtube-service
                (:constructor etaf-youtube--service--make))
   "Transport that runs protocol 1 backend commands."
-  runner timeout calls counter)
+  runner cli-service timeout calls counter)
 
 (defun etaf-youtube--decode-json (text)
   "Return TEXT as a protocol payload plist, or signal an error."
@@ -218,33 +199,46 @@ RESULT is the raw runner plist `:exit', `:stdout' and `:stderr'."
                                             (string-trim stderr))
                                         (plist-get payload :hint))))))))
 
-(defun etaf-youtube--run-process (argv callback)
-  "Start ARGV and call CALLBACK with its `:exit', `:stdout' and `:stderr'.
-Return a cancel function that stops the process."
-  (let ((job (etaf-process-run
-              argv :name "etaf-youtube"
-              :coding '(utf-8 . utf-8)
-              :callback
-              (lambda (result)
-                (funcall callback
-                         (if (eq (plist-get result :status) 'failed)
-                             (list :exit 127 :stdout ""
-                                   :error (plist-get result :message))
-                           (list :exit (plist-get result :exit)
-                                 :stdout (or (plist-get result :output) "")
-                                 :stderr (plist-get result :stderr))))))))
-    (lambda () (etaf-process-cancel job))))
+(defun etaf-youtube--cli-error (err)
+  "Map an `etaf-cli-service' error plist ERR to a YouTube service failure."
+  (let ((status (plist-get err :status))
+        (stderr (string-trim (or (plist-get err :stderr) "")))
+        (data (plist-get err :data)))
+    (pcase status
+      ('timeout
+       (etaf-youtube--failure nil "YouTube request timed out"
+                              "Retry when the connection recovers"))
+      ('failed
+       (etaf-youtube--failure nil
+                              (format "Transport failed: %s"
+                                      (or (plist-get err :message) ""))
+                              nil))
+      ('decode-error
+       (etaf-youtube--failure nil stderr "The backend did not return JSON"))
+      (_
+       (if data
+           (etaf-youtube--failure data
+                                  (or (plist-get data :message) stderr)
+                                  (plist-get data :hint))
+         (etaf-youtube--failure nil stderr "The backend did not return JSON"))))))
 
 (cl-defun etaf-youtube-service-create (&key runner timeout)
   "Create a backend transport.
-RUNNER defaults to the process runner; it receives ARGV and a CALLBACK and
-returns a cancel function.  TIMEOUT defaults to
+RUNNER defaults to `etaf-cli-service'; a custom RUNNER receives ARGV and
+CALLBACK and returns a cancel function.  TIMEOUT defaults to
 `etaf-youtube-request-timeout'."
-  (etaf-youtube--service--make
-   :runner (or runner #'etaf-youtube--run-process)
-   :timeout (or timeout etaf-youtube-request-timeout)
-   :calls (make-hash-table :test #'eql)
-   :counter 0))
+  (let ((eff-timeout (or timeout etaf-youtube-request-timeout)))
+    (etaf-youtube--service--make
+     :runner runner
+     :cli-service (unless runner
+                    (etaf-cli-service-create
+                     :name "etaf-youtube"
+                     :program #'etaf-youtube--command
+                     :args-fn (lambda (args) (append args (list "--json")))
+                     :timeout-seconds eff-timeout))
+     :timeout eff-timeout
+     :calls (make-hash-table :test #'eql)
+     :counter 0)))
 
 (defun etaf-youtube-service-call (service args callback &optional key)
   "Run backend ARGS through SERVICE and deliver the result to CALLBACK.
@@ -255,53 +249,74 @@ failure.  KEY identifies the request: a new call with the same non-nil key
 cancels the previous one, so only the newest reply reaches CALLBACK.
 
 Return the opaque call id."
-  (let ((id (cl-incf (etaf-youtube-service-counter service))))
-    (when key
-      (etaf-youtube-service-cancel service key))
-    (let* ((call (etaf-youtube--call--make :key key :callback callback))
-           (runner (etaf-youtube-service-runner service))
-           (argv (append (etaf-youtube--command) args (list "--json"))))
-      (puthash id call (etaf-youtube-service-calls service))
-      (setf (etaf-youtube--call-cancel call)
-            (condition-case error
-                (funcall runner argv
-                         (lambda (result)
-                           (etaf-youtube--settle service id result)))
-              (error
-               (etaf-youtube--settle
-                service id
-                (list :exit 1 :stdout ""
-                      :error (error-message-string error))))))
-      (when-let* ((cancel (etaf-youtube--call-cancel call)))
-        (setf (etaf-youtube--call-timer call)
-              (run-at-time (etaf-youtube-service-timeout service) nil
-                           (lambda ()
-                             (when (gethash id (etaf-youtube-service-calls service))
-                               (ignore-errors (funcall cancel))
-                               (remhash id (etaf-youtube-service-calls service))
-                               (funcall callback
-                                        (etaf-youtube--failure
-                                         nil "YouTube request timed out"
-                                         "Retry when the connection recovers")))))))
-      id)))
+  (if-let* ((cli (etaf-youtube-service-cli-service service)))
+      (etaf-cli-service-call
+       cli
+       :args args
+       :key key
+       :timeout (etaf-youtube-service-timeout service)
+       :on-success
+       (lambda (payload)
+         (if (plist-get payload :ok)
+             (funcall callback (list :status 'ok :value payload))
+           (funcall callback
+                    (etaf-youtube--failure payload
+                                           (plist-get payload :message)
+                                           (plist-get payload :hint)))))
+       :on-error
+       (lambda (err)
+         (funcall callback (etaf-youtube--cli-error err))))
+    (let ((id (cl-incf (etaf-youtube-service-counter service))))
+      (when key
+        (etaf-youtube-service-cancel service key))
+      (let* ((call (etaf-youtube--call--make :key key :callback callback))
+             (runner (etaf-youtube-service-runner service))
+             (argv (append (etaf-youtube--command) args (list "--json"))))
+        (puthash id call (etaf-youtube-service-calls service))
+        (setf (etaf-youtube--call-cancel call)
+              (condition-case error
+                  (funcall runner argv
+                           (lambda (result)
+                             (etaf-youtube--settle service id result)))
+                (error
+                 (etaf-youtube--settle
+                  service id
+                  (list :exit 1 :stdout ""
+                        :error (error-message-string error))))))
+        (when-let* ((cancel (etaf-youtube--call-cancel call)))
+          (setf (etaf-youtube--call-timer call)
+                (run-at-time (etaf-youtube-service-timeout service) nil
+                             (lambda ()
+                               (when (gethash id (etaf-youtube-service-calls service))
+                                 (ignore-errors (funcall cancel))
+                                 (remhash id (etaf-youtube-service-calls service))
+                                 (funcall callback
+                                          (etaf-youtube--failure
+                                           nil "YouTube request timed out"
+                                           "Retry when the connection recovers")))))))
+        id))))
 
 (defun etaf-youtube-service-cancel (service &optional key)
   "Cancel SERVICE's in-flight request for KEY, or every request when KEY is nil."
-  (let ((ids (etaf-youtube-service-calls service)))
-    (maphash
-     (lambda (id call)
-       (when (or (null key) (equal key (etaf-youtube--call-key call)))
-         (when-let* ((timer (etaf-youtube--call-timer call)))
-           (cancel-timer timer))
-         (when-let* ((cancel (etaf-youtube--call-cancel call)))
-           (ignore-errors (funcall cancel)))
-         (remhash id ids)))
-     (copy-hash-table ids))))
+  (if-let* ((cli (etaf-youtube-service-cli-service service)))
+      (etaf-cli-service-cancel cli key)
+    (let ((ids (etaf-youtube-service-calls service)))
+      (maphash
+       (lambda (id call)
+         (when (or (null key) (equal key (etaf-youtube--call-key call)))
+           (when-let* ((timer (etaf-youtube--call-timer call)))
+             (cancel-timer timer))
+           (when-let* ((cancel (etaf-youtube--call-cancel call)))
+             (ignore-errors (funcall cancel)))
+           (remhash id ids)))
+       (copy-hash-table ids)))))
 
 (defun etaf-youtube-service-close (service)
   "Cancel every request of SERVICE and release its state."
-  (etaf-youtube-service-cancel service)
-  (clrhash (etaf-youtube-service-calls service)))
+  (if-let* ((cli (etaf-youtube-service-cli-service service)))
+      (etaf-cli-service-dispose cli)
+    (etaf-youtube-service-cancel service)
+    (clrhash (etaf-youtube-service-calls service))))
 
 (provide 'etaf-youtube-service)
 ;;; etaf-youtube-service.el ends here

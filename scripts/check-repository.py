@@ -16,6 +16,7 @@ from urllib.parse import unquote
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _vcs
+import elisp_sexp
 import workspace_layout
 
 POLICY_VERSION = 17
@@ -763,137 +764,50 @@ DECLARE_FUNCTION_RE = re.compile(r'\(declare-function\s+([^\s()]+)')
 FBOUNDP_RE = re.compile(r"\(fboundp\s+(?:'|\(quote\s+)([^\s()]+)\)?\)")
 
 
-def _skip_elisp_ws_and_comments(text, pos):
-    n = len(text)
-    while pos < n:
-        ch = text[pos]
-        if ch in ' \t\r\n\f':
-            pos += 1
-        elif ch == ';':
-            nl = text.find('\n', pos)
-            pos = n if nl == -1 else nl + 1
-        else:
-            break
-    return pos
-
-
-def _read_elisp_datum(text, pos):
-    """Read one Elisp token or list span from TEXT at POS; return (kind, val, next_pos)."""
-    n = len(text)
-    pos = _skip_elisp_ws_and_comments(text, pos)
-    if pos >= n:
-        return None, None, n
-    ch = text[pos]
-    if ch == ')':
-        return ')', ')', pos + 1
-    if ch == '"':
-        i = pos + 1
-        while i < n:
-            if text[i] == '\\':
-                i += 2
-            elif text[i] == '"':
-                return 'string', text[pos + 1:i], i + 1
-            else:
-                i += 1
-        return 'string', text[pos + 1:], n
-    if ch == '(':
-        depth = 1
-        i = pos + 1
-        while i < n and depth > 0:
-            c = text[i]
-            if c == ';':
-                nl = text.find('\n', i)
-                i = n if nl == -1 else nl + 1
-            elif c == '"':
-                i += 1
-                while i < n:
-                    if text[i] == '\\':
-                        i += 2
-                    elif text[i] == '"':
-                        i += 1
-                        break
-                    else:
-                        i += 1
-            elif c == '?':
-                i += 3 if (i + 1 < n and text[i + 1] == '\\') else 2
-            elif c == '(':
-                depth += 1
-                i += 1
-            elif c == ')':
-                depth -= 1
-                i += 1
-            else:
-                i += 1
-        return 'list', text[pos:i], i
-    if ch == '?':
-        end = pos + (3 if (pos + 1 < n and text[pos + 1] == '\\') else 2)
-        return 'atom', text[pos:end], min(end, n)
-    i = pos
-    while i < n and text[i] not in ' \t\r\n\f()";':
-        if text[i] == '\\' and i + 1 < n:
-            i += 2
-        else:
-            i += 1
-    return 'atom', text[pos:i], i
-
-
 def _iter_cl_defstruct_slots(text):
     """Yield (lineno, struct_name, conc_name, slot_name) for every `(cl-defstruct ...)' in TEXT."""
-    pos = 0
-    n = len(text)
-    while pos < n:
-        kind, val, nxt = _read_elisp_datum(text, pos)
-        if kind is None:
-            break
-        if kind == 'list' and re.match(r'\(cl-defstruct(?:\s|$)', val):
-            form_start = text.find('(', pos)
-            lineno = text.count('\n', 0, form_start) + 1
-            inner = val[1:-1] if val.endswith(')') else val[1:]
-            p = 0
-            _, head_op, p = _read_elisp_datum(inner, p)
-            if head_op == 'cl-defstruct':
-                hkind, hval, p = _read_elisp_datum(inner, p)
-                sname = None
-                conc_name = None
-                if hkind == 'atom' and hval:
-                    sname = hval
-                    conc_name = f'{sname}-'
-                elif hkind == 'list' and hval.startswith('('):
-                    hinner = hval[1:-1]
-                    skind, sval, hp = _read_elisp_datum(hinner, 0)
-                    if skind == 'atom' and sval:
-                        sname = sval
-                        conc_name = f'{sname}-'
-                        while hp < len(hinner):
-                            ok, ov, hp = _read_elisp_datum(hinner, hp)
-                            if ok is None or ok == ')':
-                                break
-                            if ok == 'list' and ov.startswith('('):
-                                oinner = ov[1:-1] if ov.endswith(')') else ov[1:]
-                                k1, v1, op2 = _read_elisp_datum(oinner, 0)
-                                if k1 == 'atom' and v1 == ':conc-name':
-                                    k2, v2, _ = _read_elisp_datum(oinner, op2)
-                                    if k2 is None or k2 == ')' or (k2 == 'atom' and v2 == 'nil'):
-                                        conc_name = ''
-                                    elif k2 in ('atom', 'string'):
-                                        conc_name = v2
-                if sname:
-                    first = True
-                    while p < len(inner):
-                        skind, sval, p = _read_elisp_datum(inner, p)
-                        if skind is None or skind == ')':
-                            break
-                        if first and skind == 'string':
-                            first = False
-                            continue
-                        first = False
-                        if skind == 'atom' and sval and not sval.startswith(':'):
-                            yield lineno, sname, conc_name, sval
-                        elif skind == 'list' and sval.startswith('('):
-                            akind, aval, _ = _read_elisp_datum(sval[1:-1], 0)
-                            if akind == 'atom' and aval and not aval.startswith(':'):
-                                yield lineno, sname, conc_name, aval
-        pos = nxt
+    if 'cl-defstruct' not in text:
+        return
+    forms = elisp_sexp.parse(elisp_sexp.tokenize(text))
+    for form in forms:
+        if not isinstance(form, elisp_sexp.SexpList) or form.kind != 'list' or not form.items:
+            continue
+        if elisp_sexp.atom_name(form.items[0]) != 'cl-defstruct' or len(form.items) < 2:
+            continue
+        lineno = form.line
+        header = form.items[1]
+        sname = None
+        conc_name = None
+        if isinstance(header, elisp_sexp.Atom) and header.kind == 'atom' and header.value:
+            sname = header.value
+            conc_name = f'{sname}-'
+        elif isinstance(header, elisp_sexp.SexpList) and header.kind == 'list' and header.items:
+            first_hdr = header.items[0]
+            if isinstance(first_hdr, elisp_sexp.Atom) and first_hdr.kind == 'atom' and first_hdr.value:
+                sname = first_hdr.value
+                conc_name = f'{sname}-'
+                for opt in header.items[1:]:
+                    if (isinstance(opt, elisp_sexp.SexpList) and opt.kind == 'list'
+                            and opt.items and elisp_sexp.atom_name(opt.items[0]) == ':conc-name'):
+                        if len(opt.items) < 2 or elisp_sexp.atom_name(opt.items[1]) == 'nil':
+                            conc_name = ''
+                        elif isinstance(opt.items[1], elisp_sexp.Atom):
+                            val = opt.items[1].value
+                            conc_name = val[1:-1] if opt.items[1].kind == 'str' and len(val) >= 2 else val
+        if not sname:
+            continue
+        first_slot = True
+        for slot in form.items[2:]:
+            if first_slot and isinstance(slot, elisp_sexp.Atom) and slot.kind == 'str':
+                first_slot = False
+                continue
+            first_slot = False
+            if isinstance(slot, elisp_sexp.Atom) and slot.kind == 'atom' and slot.value and not slot.value.startswith(':'):
+                yield lineno, sname, conc_name, slot.value
+            elif isinstance(slot, elisp_sexp.SexpList) and slot.kind == 'list' and slot.items:
+                head = slot.items[0]
+                if isinstance(head, elisp_sexp.Atom) and head.kind == 'atom' and head.value and not head.value.startswith(':'):
+                    yield lineno, sname, conc_name, head.value
 
 
 def _iter_cond_let_underscore_bindings(text):
@@ -905,44 +819,31 @@ def _iter_cond_let_underscore_bindings(text):
     """
     if not COND_LET_RE.search(text):
         return
+    forms = elisp_sexp.parse(elisp_sexp.tokenize(text))
 
-    def walk(src, base_offset):
-        pos = 0
-        n = len(src)
-        while pos < n:
-            kind, val, nxt = _read_elisp_datum(src, pos)
-            if kind is None or kind == ')':
-                break
-            if kind == 'list' and val.startswith('('):
-                lstart = src.find('(', pos)
-                inner = val[1:-1] if val.endswith(')') else val[1:]
-                k0, op, p = _read_elisp_datum(inner, 0)
-                if k0 == 'atom' and op in COND_LET_FORMS:
-                    bk, bv, _ = _read_elisp_datum(inner, p)
-                    if bk == 'list' and bv.startswith('('):
-                        binner = bv[1:-1] if bv.endswith(')') else bv[1:]
-                        fk, fv, fp = _read_elisp_datum(binner, 0)
-                        if op in ('when-let', 'if-let') and fk == 'atom':
-                            nk, _, _ = _read_elisp_datum(binner, fp)
-                            if fv and fv.startswith('_') and nk is not None and nk != ')':
-                                yield text.count('\n', 0, base_offset + lstart) + 1, op, fv
-                        else:
-                            bp = 0
-                            while bp < len(binner):
-                                ek, ev, bp = _read_elisp_datum(binner, bp)
-                                if ek is None or ek == ')':
-                                    break
-                                if ek == 'list' and ev.startswith('('):
-                                    einner = ev[1:-1] if ev.endswith(')') else ev[1:]
-                                    vk, vv, vp = _read_elisp_datum(einner, 0)
-                                    if vk == 'atom' and vv and vv.startswith('_'):
-                                        nk, _, _ = _read_elisp_datum(einner, vp)
-                                        if nk is not None and nk != ')':
-                                            yield text.count('\n', 0, base_offset + lstart) + 1, op, vv
-                yield from walk(inner, base_offset + lstart + 1)
-            pos = nxt
+    def walk(node):
+        if not isinstance(node, elisp_sexp.SexpList) or not node.items:
+            return
+        if node.kind == 'list':
+            op = elisp_sexp.atom_name(node.items[0])
+            if op in COND_LET_FORMS and len(node.items) >= 2:
+                spec = node.items[1]
+                if isinstance(spec, elisp_sexp.SexpList) and spec.kind == 'list' and spec.items:
+                    first = spec.items[0]
+                    if op in ('when-let', 'if-let') and isinstance(first, elisp_sexp.Atom) and first.kind == 'atom':
+                        if first.value.startswith('_') and len(spec.items) >= 2:
+                            yield node.line, op, first.value
+                    else:
+                        for entry in spec.items:
+                            if isinstance(entry, elisp_sexp.SexpList) and entry.kind == 'list' and len(entry.items) >= 2:
+                                var = entry.items[0]
+                                if isinstance(var, elisp_sexp.Atom) and var.kind == 'atom' and var.value.startswith('_'):
+                                    yield node.line, op, var.value
+        for child in node.items:
+            yield from walk(child)
 
-    yield from walk(text, 0)
+    for form in forms:
+        yield from walk(form)
 
 
 def _elisp_portability_errors(rel_path, text):

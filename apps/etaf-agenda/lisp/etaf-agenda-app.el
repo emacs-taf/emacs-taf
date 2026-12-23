@@ -1410,25 +1410,22 @@ history.  MOUNT-OPTIONS overrides automatic window fitting when provided."
                      (plist-get (plist-get (etaf-agenda--current) :store) :file))
                    etaf-agenda-database-file))
          (dir (file-name-directory file))
-         (sqlite-ok (and (fboundp 'sqlite-available-p) (sqlite-available-p))))
+         (db-ok (etaf-db-available-p)))
     (list :required
-          (list (list "sqlite" sqlite-ok
-                      (if sqlite-ok
+          (list (list "sqlite" db-ok
+                      (if db-ok
                           "Built-in Emacs SQLite support active."
                         "Rebuild Emacs 29+ with --with-sqlite3.")))
           :optional nil
           :file file
           :directory (and dir (file-exists-p dir))
           :writable (file-writable-p (or (and (file-exists-p file) file) dir))
-          :entries (and sqlite-ok
+          :entries (and db-ok
                         (file-exists-p file)
                         (condition-case nil
                             (let ((store (etaf-agenda--store-open file)))
                               (unwind-protect
-                                  (length (seq-remove
-                                           #'etaf-agenda--deleted-p
-                                           (plist-get (etaf-agenda--store-page store 'entries)
-                                                      :items)))
+                                  (etaf-agenda--store-count-active-entries store)
                                 (etaf-agenda--store-close store)))
                           (error nil))))))
 

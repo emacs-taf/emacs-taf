@@ -64,17 +64,20 @@
         (concat acc "…")))))
 
 (defun etaf-youtube--watch-canvas-fit (media stage-cols stage-rows cw lh)
-  "Compute `(COLUMNS . ROWS)' fitting MEDIA's native aspect tightly in STAGE."
-  (let* ((w (float (max 1 (or (and media (plist-get media :width)) 16))))
-         (h (float (max 1 (or (and media (plist-get media :height)) 9))))
-         (aspect (/ w h))
-         (avail-px (float (max 1 (* stage-cols cw))))
-         (avail-py (float (max 1 (* stage-rows lh))))
-         (fit-py (min avail-py (/ avail-px aspect)))
-         (rows (max 1 (min stage-rows (floor fit-py lh))))
-         (fit-px (min avail-px (* rows lh aspect)))
-         (cols (max 4 (min stage-cols (round (/ fit-px cw))))))
-    (cons cols rows)))
+  "Compute `(COLUMNS . ROWS)' fitting MEDIA's native aspect in STAGE."
+  (etaf-media-watch-fit-canvas media stage-cols stage-rows cw lh))
+
+(defun etaf-youtube--watch-palette (mode)
+  "Return semantic color plist for `etaf-media-watch-*' HUD Components."
+  (list :panel (etaf-youtube-color :panel2 mode)
+        :chip (etaf-youtube-color :panel3 mode)
+        :line (etaf-youtube-color :line mode)
+        :hover (etaf-youtube-color :hover mode)
+        :ink (etaf-youtube-color :ink mode)
+        :muted (etaf-youtube-color :muted mode)
+        :accent (etaf-youtube-color :accent mode)
+        :accent-soft (etaf-youtube-color :accent-soft mode)
+        :accent-text (etaf-youtube-color :accent mode)))
 
 (defun etaf-youtube--confirm-action (prompt callback)
   "Ask user PROMPT via `y-or-n-p' (skipped in batch), then run CALLBACK."
@@ -697,174 +700,59 @@
 
 (etaf-define-component etaf-youtube--cinema-topbar
     (&key model cols mode fs-mode on-drawer on-toggle-frame on-toggle-pip on-exit)
-  "Ultra-slim 1-row Pure Fullscreen top bar mirroring PiP's aligned chrome."
+  "Ultra-slim 1-row Pure Fullscreen top bar backed by `etaf-media-watch-topbar'."
   :render
-  (let* ((hpad-cols (if (< cols 52) 1 2))
-         (video (etaf-value (plist-get model :video)))
+  (let* ((video (etaf-value (plist-get model :video)))
          (media (etaf-value (plist-get model :media)))
          (title (or (plist-get video :title) (plist-get media :title) "正在加载视频…"))
          (queue (etaf-value (plist-get model :queue)))
          (qidx (etaf-value (plist-get model :queue-index)))
-         (qbadge (when (and (> (length queue) 1) (integerp qidx) (>= cols 56))
+         (qbadge (when (and (> (length queue) 1) (integerp qidx))
                    (format "%d / %d" (1+ qidx) (length queue))))
          (author (or (plist-get video :author) ""))
          (q-label (or (plist-get media :quality_label)
                       (when-let* ((h (plist-get media :height))) (format "%dp" h))))
-         (meta (when (and (>= cols 108)
-                          (or (not (string-empty-p author)) q-label))
-                 (string-join
-                  (delq nil (list (unless (string-empty-p author) author)
-                                  q-label))
-                  " · ")))
-         (frame-p (eq fs-mode 'frame)))
-    (etaf-view
-     (flex :ref 'yt-cinema-topbar :width 'stretch :height '(lh 1)
-           :align-items 'center :gap '((lh 0) (ch 1))
-           :padding (list '(lh 0) (list 'ch hpad-cols))
-           :background-color (etaf-youtube-color :panel2 mode)
-           :border-bottom (etaf-youtube--watch-border (etaf-youtube-color :line mode))
-       (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-            :height '(lh 1) :overflow 'hidden :wrap-mode 'none
-         (flex :width 'stretch :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
-           (box :flex-shrink 1 :min-width '(ch 8) :height '(lh 1)
-                :overflow 'hidden :wrap-mode 'none
-             (text :color (etaf-youtube-color :ink mode) :font-weight 'bold
-               (expr title)))
-           (box :if qbadge :flex-shrink 0 :height '(lh 1) :padding '((lh 0) (ch 1))
-                :background-color (etaf-youtube-color :accent-soft mode)
-                :color (etaf-youtube-color :accent mode)
-             (text :font-weight 'bold (expr qbadge)))
-           (box :if meta :flex-shrink 0 :height '(lh 1) :overflow 'hidden :wrap-mode 'none
-                :color (etaf-youtube-color :dim mode)
-             (text (expr meta)))))
-       (etaf-youtube--watch-chip :if (>= cols 68) :ref 'yt-cinema-drawer :mode mode
-                                 :label "侧栏 i" :soft t
-                                 :accent-color (etaf-youtube-color :ink mode)
-                                 :help "打开工作台抽屉 (i)" :on-press on-drawer)
-       (box :if (>= cols 80) :ref 'yt-cinema-frame-fs :id "yt-cinema-frame-fs"
-            :height '(lh 1) :padding '((lh 0) (ch 1)) :flex-shrink 0
-            :role 'button :tab-index 0 :pointer 'hand
-            :background-color (etaf-youtube-color (if frame-p :accent-soft :panel3) mode)
-            :color (etaf-youtube-color (if frame-p :accent :ink) mode)
-            :font-weight (if frame-p 'bold 'normal)
-            :hover-style (unless frame-p
-                           (list :color (etaf-youtube-color :ink mode)
-                                 :background-color (etaf-youtube-color :hover mode)))
-            :help-echo "切换系统真全屏，退出自动还原分屏 (F)"
-            :on-press on-toggle-frame
-         (text "真全屏 F"))
-       (etaf-youtube--watch-chip :if (>= cols 54) :ref 'yt-cinema-pip :mode mode
-                                 :label "PiP" :soft t
-                                 :accent-color (etaf-youtube-color :ink mode)
-                                 :help "切换到悬浮画中画 (v)" :on-press on-toggle-pip)
-       (box :ref 'yt-cinema-exit :id "yt-cinema-exit"
-            :height '(lh 1) :padding '((lh 0) (ch 1)) :flex-shrink 0
-            :role 'button :tab-index 0 :pointer 'hand
-            :background-color (etaf-youtube-color :accent-soft mode)
-            :color (etaf-youtube-color :accent mode)
-            :font-weight 'bold
-            :hover-style (list :background-color (etaf-youtube-color :accent mode)
-                               :color "#FFFFFF")
-            :help-echo "退出全屏返回观影页 (f / Esc)"
-            :on-press on-exit
-         (text (expr (if (< cols 48) "↩" "↩ 退出"))))))))
+         (meta (when (or (not (string-empty-p author)) q-label)
+                 (string-join (delq nil (list (unless (string-empty-p author) author)
+                                              q-label))
+                              " · "))))
+    (etaf-node
+     'etaf-media-watch-topbar
+     (list :title title :badge qbadge :meta meta :cols cols
+           :fs-mode fs-mode :palette (etaf-youtube--watch-palette mode)
+           :frame-key "F" :pip-key "v" :ref-prefix "yt-cinema"
+           :on-drawer on-drawer :on-toggle-frame on-toggle-frame
+           :on-toggle-pip on-toggle-pip :on-exit on-exit)
+     nil)))
 
 (etaf-define-component etaf-youtube--cinema-deck
     (&key px-w cols rows cw gap-mid mode playing loading-p muted vol spd cc-on
           quality-label progress-ref progress-fill-ref progress-id
           time-ref time-text on-seek on-toggle on-prev on-next
           on-toggle-mute on-vol-delta on-cycle-speed on-open-quality on-toggle-cc)
-  "Shared 4-tier optically-aligned transport deck for both Fullscreen and PiP."
+  "Shared 4-tier transport deck backed by `etaf-media-watch-hud'."
   :render
-  (let* ((mini (< cols 44))
-         (cinema (>= cols 88))
-         (hpad-cols (if (< cols 52) 1 2))
-         (ctrl-pad-cols (max 0 (1- hpad-cols)))
-         (right-pad-cols (if mini ctrl-pad-cols hpad-cols))
-         (has-mid (and gap-mid (>= rows 14)))
-         (has-bot (>= rows 8))
-         (trans-rows (+ 2 (if has-mid 1 0) (if has-bot 1 0))))
-    (etaf-view
-     (column :ref 'yt-cinema-deck :width 'stretch :height (list 'lh trans-rows)
-             :item-gap '(lh 0)
-             :background-color (etaf-youtube-color :panel2 mode)
-             :border-top (etaf-youtube--watch-border (etaf-youtube-color :line mode))
-       ;; Row 1: Full-width Interactive Hairline Seek Bar
-       (box :width 'stretch :height '(lh 1)
-            :padding (list '(lh 0) (list 'ch hpad-cols))
-         (box :width (list 'px (max 60 (- px-w (* 2 hpad-cols cw)))) :height '(lh 1)
-           (etaf-range :min 0 :max 100 :bar-height 22
-                       :value progress-ref
-                       :fill-ref progress-fill-ref
-                       :ref (or progress-id 'yt-cinema-progress)
-                       :color (etaf-youtube-color :accent mode)
-                       :track-color (etaf-youtube-color :panel3 mode)
-                       :label "拖动或点击进度条跳转"
-                       :on-commit on-seek)))
-       ;; Optional middle breathing row in Fullscreen (matches normal Watch spacing)
-       (box :if has-mid :width 'stretch :height '(lh 1))
-       ;; Controls Row
-       (flex :width 'stretch :height '(lh 1) :align-items 'center
-             :padding-left (list 'ch ctrl-pad-cols)
-             :padding-right (list 'ch right-pad-cols)
-             :gap (if mini '((lh 0) (ch 0)) '((lh 0) (ch 1)))
-         (flex :height '(lh 1) :align-items 'center :flex-shrink 0 :gap '((lh 0) (ch 0))
-           (etaf-youtube--watch-chip :ref 'yt-cinema-prev :mode mode :icon 'previous
-                                     :help "上一条视频 (P / <)" :on-press on-prev)
-           (box :ref 'yt-cinema-play :id "yt-cinema-play"
-                :width '(ch 3) :height '(lh 1)
-                :flex-shrink 0 :role 'button :tab-index 0 :pointer 'hand
-                :background-color (etaf-youtube-color :accent mode) :color "#FFFFFF"
-                :font-weight 'bold :help-echo "播放 / 暂停 (SPC / k)"
-                :on-press on-toggle
-             (etaf-ui-icon :name (if playing 'pause 'play) :set 'svg :size 0.85
-                           :min-width 3 :color "#FFFFFF"))
-           (etaf-youtube--watch-chip :ref 'yt-cinema-next :mode mode :icon 'next
-                                     :help "下一条视频 (N / >)" :on-press on-next))
-         (flex :if (and cinema on-vol-delta) :height '(lh 1) :align-items 'center
-               :flex-shrink 0 :background-color (etaf-youtube-color :panel3 mode)
-           (etaf-youtube--watch-chip :mode mode :label "−" :help "降低音量 ([ / ↓)"
-                                     :on-press (lambda () (funcall on-vol-delta -5)))
-           (etaf-youtube--watch-chip :ref 'yt-cinema-mute :mode mode
-                                     :label (if muted "× 静音" (format "♪ %3d%%" vol))
-                                     :active muted
-                                     :accent-color (unless muted (etaf-youtube-color :ink mode))
-                                     :help "静音 (m) · 音量 [ / ]"
-                                     :on-press on-toggle-mute)
-           (etaf-youtube--watch-chip :mode mode :label "+" :help "提高音量 (] / ↑)"
-                                     :on-press (lambda () (funcall on-vol-delta 5))))
-         (etaf-youtube--watch-chip :if (and (not mini) (not (and cinema on-vol-delta)))
-                                   :ref 'yt-cinema-mute :mode mode
-                                   :label (if muted "× 静音" (format "♪ %d%%" vol))
-                                   :active muted
-                                   :accent-color (unless muted (etaf-youtube-color :ink mode))
-                                   :help "静音 (m) · 音量 [ / ]"
-                                   :on-press on-toggle-mute)
-         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-              :height '(lh 1) :text-align 'center :overflow 'hidden :wrap-mode 'none
-              :color (etaf-youtube-color (if loading-p :accent :muted) mode)
-           (text :ref time-ref :id (symbol-name time-ref)
-             (expr time-text)))
-         (etaf-youtube--watch-chip :if mini :ref 'yt-cinema-mute :mode mode
-                                   :label (if muted "×" "♪")
-                                   :active muted
-                                   :accent-color (unless muted (etaf-youtube-color :ink mode))
-                                   :help "静音 (m) · 音量 [ / ]"
-                                   :on-press on-toggle-mute)
-         (etaf-youtube--watch-chip :if (and cinema quality-label on-open-quality)
-                                   :ref 'yt-cinema-quality :mode mode
-                                   :label quality-label
-                                   :accent-color (etaf-youtube-color :accent mode)
-                                   :help "切换画质与线路 (Q)"
-                                   :on-press on-open-quality)
-         (etaf-youtube--watch-chip :if (not mini) :ref 'yt-cinema-speed :mode mode
-                                   :label (format "%gx" spd) :active (/= spd 1)
-                                   :help "切换倍速 (+ / -)" :on-press on-cycle-speed)
-         (etaf-youtube--watch-chip :if (not mini) :ref 'yt-cinema-cc :mode mode
-                                   :label "CC" :active cc-on
-                                   :help "开关字幕 (c)" :on-press on-toggle-cc))
-       ;; Bottom Row: Exact 1-row bottom breathing cushion
-       (box :if has-bot :width 'stretch :height '(lh 1))))))
+  (etaf-node
+   'etaf-media-watch-hud
+   (list :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
+         :palette (etaf-youtube--watch-palette mode) :ref-prefix "yt-cinema"
+         :playing playing :buffering loading-p :audio-on (not muted)
+         :volume vol :volume-step 5 :speed spd :cc-on cc-on
+         :progress-ref progress-ref :progress-fill-ref progress-fill-ref
+         :progress-id progress-id :time-ref time-ref :time-text time-text
+         :on-seek on-seek :on-toggle on-toggle
+         :on-prev on-prev :on-next on-next
+         :on-toggle-audio on-toggle-mute :on-vol-delta on-vol-delta
+         :on-cycle-speed on-cycle-speed :on-toggle-cc on-toggle-cc
+         :extra-right
+         (when (and (>= cols 88) quality-label on-open-quality)
+           (list (etaf-node
+                  'etaf-youtube--watch-chip
+                  (list :ref 'yt-cinema-quality :mode mode :label quality-label
+                        :accent-color (etaf-youtube-color :accent mode)
+                        :help "切换画质与线路 (Q)" :on-press on-open-quality)
+                  nil))))
+   nil))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Top-Level Watch View
@@ -1407,17 +1295,8 @@
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-youtube--pip-canvas-fit (media cols rows cw lh)
-  "Fit MEDIA aspect inside COLS by ROWS without clamping over ROWS."
-  (let* ((w (float (max 1 (or (and media (plist-get media :width)) 16))))
-         (h (float (max 1 (or (and media (plist-get media :height)) 9))))
-         (aspect (/ w h))
-         (avail-px (float (max cw (* cols cw))))
-         (avail-py (float (max lh (* rows lh))))
-         (fit-py (min avail-py (/ avail-px aspect)))
-         (crows (max 1 (min rows (floor fit-py lh))))
-         (fit-px (min avail-px (* crows lh aspect)))
-         (ccols (max 4 (min cols (round (/ fit-px cw))))))
-    (cons ccols crows)))
+  "Fit MEDIA aspect inside COLS by ROWS via `etaf-media-watch-fit-canvas'."
+  (etaf-media-watch-fit-canvas media cols rows cw lh))
 
 (etaf-define-component etaf-youtube--pip-view (&key model)
   "Adaptive floating Picture-in-Picture player for YouTube."
@@ -1471,32 +1350,31 @@
              :item-gap '(lh 0) :overflow 'hidden
              :background-color (etaf-youtube-color :scrim mode)
              :color (etaf-youtube-color :ink mode)
-             :keys (list (list "SPC" on-toggle "播停")
-                         (list "k" on-toggle "播停")
-                         (list "P" on-prev "上一条视频")
-                         (list "<" on-prev "上一条视频")
-                         (list "N" on-next "下一条视频")
-                         (list ">" on-next "下一条视频")
-                         (list "j" (lambda () (etaf-youtube-seek-by model -10)) "快退 10 秒")
-                         (list "l" (lambda () (etaf-youtube-seek-by model 10)) "快进 10 秒")
-                         (list "[" (lambda () (etaf-youtube-set-volume model (- vol 10))) "降低音量")
-                         (list "]" (lambda () (etaf-youtube-set-volume model (+ vol 10))) "提高音量")
-                         (list "m" (lambda () (etaf-youtube-toggle-mute model)) "静音")
-                         (list "+" (lambda () (etaf-youtube--step-speed model 1)) "加速")
-                         (list "=" (lambda () (etaf-youtube--step-speed model 1)) "加速")
-                         (list "-" (lambda () (etaf-youtube--step-speed model -1)) "减速")
-                         (list "." (lambda () (etaf-youtube--cycle-speed model)) "切换倍速")
-                         (list "c" (lambda ()
-                                     (etaf-youtube--cycle-captions model)
-                                     (etaf-youtube--write model :pip-cc
-                                                          (and (etaf-youtube--read model :captions-on) t)))
-                               "开关字幕")
-                         (list "s" (lambda () (etaf-pip-cycle-size etaf-youtube--pip-id)) "切换窗口大小")
-                         (list "p" (lambda () (etaf-pip-cycle-corner etaf-youtube--pip-id)) "换角停靠")
-                         (list "r" (lambda () (etaf-youtube--pip-return model)) "回主界面")
-                         (list "b" (lambda () (etaf-youtube--pip-return model)) "回主界面")
-                         (list "q" (lambda () (etaf-youtube--pip-close model t)) "关闭画中画")
-                         (list "v" (lambda () (etaf-youtube--pip-close model t)) "关闭画中画"))
+             :keys (etaf-media-watch-keys
+                    (plist-get model :watch)
+                    :on-prev on-prev :on-next on-next
+                    :on-cc (lambda ()
+                             (etaf-youtube--cycle-captions model)
+                             (etaf-youtube--write model :pip-cc
+                                                  (and (etaf-youtube--read model :captions-on) t)))
+                    :on-close (lambda () (etaf-youtube--pip-close model t))
+                    :extra (list
+                            (list "SPC" on-toggle "播停")
+                            (list "k" on-toggle "播停")
+                            (list "j" (lambda () (etaf-youtube-seek-by model -10)) "快退 10 秒")
+                            (list "l" (lambda () (etaf-youtube-seek-by model 10)) "快进 10 秒")
+                            (list "[" (lambda () (etaf-youtube-set-volume model (- vol 10))) "降低音量")
+                            (list "]" (lambda () (etaf-youtube-set-volume model (+ vol 10))) "提高音量")
+                            (list "m" (lambda () (etaf-youtube-toggle-mute model)) "静音")
+                            (list "+" (lambda () (etaf-youtube--step-speed model 1)) "加速")
+                            (list "=" (lambda () (etaf-youtube--step-speed model 1)) "加速")
+                            (list "-" (lambda () (etaf-youtube--step-speed model -1)) "减速")
+                            (list "." (lambda () (etaf-youtube--cycle-speed model)) "切换倍速")
+                            (list "s" (lambda () (etaf-pip-cycle-size etaf-youtube--pip-id)) "切换窗口大小")
+                            (list "p" (lambda () (etaf-pip-cycle-corner etaf-youtube--pip-id)) "换角停靠")
+                            (list "r" (lambda () (etaf-youtube--pip-return model)) "回主界面")
+                            (list "b" (lambda () (etaf-youtube--pip-return model)) "回主界面")
+                            (list "v" (lambda () (etaf-youtube--pip-close model t)) "关闭画中画")))
              :on-dismiss (lambda () (etaf-youtube--pip-close model t))
        ;; Adaptive Video Stage
        (column :width 'stretch :height (list 'lh vrows) :item-gap '(lh 0)

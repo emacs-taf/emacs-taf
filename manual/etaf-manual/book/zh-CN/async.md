@@ -158,6 +158,98 @@ JOB 既未结算也未被取消时返回非 nil。
 
 **语义。** 作业从 `etaf-process-run` 返回起一直是活的，直到它的回调被调用或它被取消。用它避免在一个请求未完成时再启动第二个。
 
+## 可复用的 JSON CLI 服务
+
+<!-- index: etaf-cli-service-create; etaf-cli-service-call; JSON CLI 服务; 覆写取消 -->
+
+反复调用同一个命令行工具的应用（如搜索、列表刷新或写操作）有几项共同的生命周期需求：即使处于原生编译环境也能定位随包附带的辅助脚本根目录、按逻辑键自动取消被新请求覆盖的旧请求、解码 UTF-8 JSON 标准输出并完整采集标准错误、施加逐调用超时，以及在所属 ETAF effect scope 销毁时自动回收在途子进程。`etaf-cli-service-*` 接口把这套生命周期封装成可复用句柄。
+
+#### Function: etaf-cli-service-package-root (feature marker-file &optional load-file)
+
+解析包含 MARKER-FILE 的 FEATURE 包根目录。
+
+**参数。** FEATURE 是 feature 符号或名称；MARKER-FILE 是在每个候选根目录中检查的相对文件或目录路径；可选 LOAD-FILE 覆盖 `load-file-name`。
+
+**语义。** 依次从 LOAD-FILE（跳过 `.eln` 原生编译产物路径）、`locate-library`、`package-alist` 与 `buffer-file-name` 收集候选目录，文件位于 `lisp/` 下时同时检查其父目录。返回首个包含 MARKER-FILE 的目录，均未命中时回退到首个候选目录或 `default-directory`。
+
+**返回。** 带末尾路径分隔符的目录字符串。
+
+**参见。** `etaf-cli-service-create`。
+
+#### Function: etaf-cli-service-create (&key name program args-fn cwd env timeout-seconds decode-fn)
+
+创建一个可复用的异步 JSON CLI 服务句柄。
+
+**参数。** NAME 标记子进程名（默认 `"etaf-cli"`）。PROGRAM 是可执行文件名、命令前缀字符串列表、返回前两者的零参函数，或在 ARGS-FN / `:args` 提供完整参数列表时为 nil。ARGS-FN 把 `:args` 转换为字符串列表。CWD 与 ENV 指定默认工作目录和前置 `"NAME=VALUE"` 环境变量列表（支持直接传值或零参函数）。TIMEOUT-SECONDS 为 nil 或默认超时秒数（正数）。DECODE-FN 解码标准输出文本，nil 时按 UTF-8 JSON 解码（对象转 plist、数组转列表、null 与 false 转 nil）。
+
+**语义。** 在活动 ETAF effect scope（`etaf-current-effect-scope`）内创建时，自动向 `etaf-on-scope-dispose` 注册 `etaf-cli-service-dispose`，scope 释放时自动停止所有在途进程与定时器。
+
+**返回。** CLI 服务句柄。
+
+**错误。** TIMEOUT-SECONDS 非法、或 ARGS-FN / DECODE-FN 不是函数时抛出 `error→ wrong-type-argument`。
+
+**参见。** `etaf-cli-service-call`、`etaf-cli-service-call-sync`、`etaf-cli-service-dispose`。
+
+#### Function: etaf-cli-service-p (x)
+
+当 X 是由 `etaf-cli-service-create` 创建的 CLI 服务句柄时返回非 nil。
+
+**返回。** X 是 CLI 服务句柄时返回 `t`，否则返回 nil。
+
+#### Function: etaf-cli-service-call (service &key args key input timeout on-success on-error)
+
+以 ARGS 异步调用 CLI 服务 SERVICE。
+
+**参数。** SERVICE 是 `etaf-cli-service-create` 返回的句柄。ARGS 直接（或经 `:args-fn`）拼装为命令参数列表。可选 KEY 在启动前取消同 SERVICE 上持有相同 `equal` 键的在途请求。可选 INPUT 向标准输入写入 UTF-8 文本后关闭输入流。可选 TIMEOUT 覆盖 SERVICE 的默认超时。ON-SUCCESS 接收解码后的标准输出值；ON-ERROR 接收结构化失败 plist（`:ok nil :status ... :exit ... :message ... :stdout ... :stderr ... :command ...`）。
+
+**语义。** 分离采集标准输出与标准错误，仅在退出码为 0 时解码标准输出，并在处于渲染或响应式追踪阶段时延迟投递回调。被覆写、取消或随句柄释放的请求静默结束，不调用回调。
+
+**返回。** 整数调用标识符。
+
+**错误。** SERVICE 不是 CLI 服务句柄、TIMEOUT 非法、或拼装出的命令不是非空字符串列表时抛出 `error→ wrong-type-argument`。
+
+**参见。** `etaf-cli-service-cancel`、`etaf-cli-service-call-sync`。
+
+#### Function: etaf-cli-service-cancel (service &optional key)
+
+取消 SERVICE 上匹配 KEY（或整数调用标识符）的在途请求；KEY 为 nil 时取消全部在途请求。
+
+**语义。** 删除底层子进程、取消超时与延迟回调定时器、清理流缓冲区，并阻止回调触发。
+
+**返回。** 被取消的请求数量（整数）。
+
+**参见。** `etaf-cli-service-cancel-all`、`etaf-cli-service-dispose`。
+
+#### Function: etaf-cli-service-cancel-all (service)
+
+取消 SERVICE 上的全部在途请求。
+
+**返回。** 被取消的请求数量（整数）。
+
+**参见。** `etaf-cli-service-cancel`、`etaf-cli-service-dispose`。
+
+#### Function: etaf-cli-service-dispose (service)
+
+释放 SERVICE，干净地取消所有在途进程与定时器。
+
+**语义。** 幂等，可重复调用或在 `etaf-on-scope-dispose` 中调用。将 SERVICE 标为已释放以抑制任何延迟投递的完成回调。
+
+**返回。** nil。
+
+**参见。** `etaf-cli-service-create`、`etaf-cli-service-cancel-all`。
+
+#### Function: etaf-cli-service-call-sync (service &key args input timeout)
+
+以 ARGS 及可选 INPUT、TIMEOUT 同步调用 CLI 服务 SERVICE。
+
+**参数。** SERVICE、ARGS、INPUT 与 TIMEOUT 含义同 `etaf-cli-service-call`。
+
+**语义。** 不经 shell 同步执行命令，分离采集标准输出与标准错误，并用 SERVICE 的解码器（默认 UTF-8 JSON）解析标准输出。
+
+**返回。** 成功时返回 `(:ok t :value DECODED :exit 0 :stderr TEXT)`；非零退出、超时、启动失败或解码失败时返回带 `:ok nil` 的结构化错误 plist。
+
+**参见。** `etaf-cli-service-create`、`etaf-cli-service-call`。
+
 ## 错误与恢复
 
 <!-- index: etaf-async-error; etaf-async-timeout; etaf-async-cancelled -->

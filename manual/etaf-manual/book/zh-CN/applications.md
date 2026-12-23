@@ -379,6 +379,36 @@ View 只绘制它画出的单元格。窗口其余部分（例如短 View 下面
 
 **返回。** ID 存活时返回 `t`，否则返回 nil。
 
+#### Property: :on-return
+
+`etaf-pip-open` 的返回主窗口回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 当用户点击画中画顶栏的返回按钮将画面交回主应用窗口时触发。
+
+**参见。** `etaf-pip-open`、`etaf-pip-close`。
+
+#### Property: :on-size-change
+
+`etaf-pip-open` 的尺寸预设变更回调。
+
+**参数。** nil 或单参函数 `(SIZE)`；可选。
+
+**语义。** `etaf-pip-cycle-size` 切换画中画尺寸预设（`small`、`medium` 或 `large`）后触发，传入新的尺寸符号。
+
+**参见。** `etaf-pip-open`、`etaf-pip-cycle-size`、`:on-corner-change`。
+
+#### Property: :on-corner-change
+
+`etaf-pip-open` 的停靠角落变更回调。
+
+**参数。** nil 或单参函数 `(CORNER)`；可选。
+
+**语义。** `etaf-pip-cycle-corner` 将画中画顺时针停靠到父 frame 下一个角落（`bottom-right`、`bottom-left`、`top-left` 或 `top-right`）后触发，传入新的角落符号。
+
+**参见。** `etaf-pip-open`、`etaf-pip-cycle-corner`、`:on-size-change`。
+
 #### Hook: etaf-overlay-sync-functions
 
 全屏或悬浮视口几何变化完成后零参运行的钩子。

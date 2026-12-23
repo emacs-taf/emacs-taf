@@ -17,6 +17,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'url-util)
+(require 'etaf-doc)
 
 (defun zettel--strip-code (text)
   "Return TEXT with fenced code blocks and inline code spans blanked out."
@@ -27,78 +28,25 @@
          (no-inline (replace-regexp-in-string "`[^`\n]+`" " " no-fence)))
     no-inline))
 
-(defun zettel--unquote-yaml (raw)
-  "Parse scalar YAML string RAW into boolean, integer, or unquoted string."
-  (let ((s (string-trim (or raw ""))))
-    (cond
-     ((or (equal s "true") (equal s "yes")) t)
-     ((or (equal s "false") (equal s "no") (equal s "null") (equal s "~")
-          (string-empty-p s))
-      nil)
-     ((string-match "\\`\"\\(\\(?:[^\"\\]\\|\\\\.\\)*\\)\"\\'" s)
-      (replace-regexp-in-string
-       "\\\\\\([\"\\nrt]\\)"
-       (lambda (m)
-         (pcase (match-string 1 m)
-           ("n" "\n")
-           ("r" "\r")
-           ("t" "\t")
-           (other other)))
-       (match-string 1 s) t t))
-     ((string-match "\\`'\\(.*\\)'\\'" s)
-      (replace-regexp-in-string "''" "'" (match-string 1 s) t t))
-     ((string-match "\\`-?[0-9]+\\'" s)
-      (string-to-number s))
-     (t s))))
-
-(defun zettel--quote-yaml (val)
-  "Format scalar VAL for flat YAML frontmatter."
-  (cond
-   ((eq val t) "true")
-   ((null val) "false")
-   ((integerp val) (number-to-string val))
-   (t
-    (let ((s (format "%s" val)))
-      (concat "\""
-              (replace-regexp-in-string
-               "\n" "\\\\n"
-               (replace-regexp-in-string
-                "\"" "\\\\\""
-                (replace-regexp-in-string "\\\\" "\\\\\\\\" s t t)
-                t t)
-               t t)
-              "\"")))))
-
 (defun zettel-parse-markdown (content)
   "Split Markdown CONTENT into `(:meta ALIST :body STRING :has-frontmatter BOOL)'."
-  (let ((text (replace-regexp-in-string "\r\n" "\n" (or content ""))))
-    (if (not (string-prefix-p "---\n" text))
+  (let* ((text (replace-regexp-in-string "\r\n" "\n" (or content "")))
+         (split (etaf-doc-frontmatter-split text)))
+    (if (not split)
         (list :meta nil :body text :has-frontmatter nil)
-      (let ((end (string-match "\n---[ \t]*\\(?:\n\\|\\'\\)" text 3)))
-        (if (not end)
-            (list :meta nil :body text :has-frontmatter nil)
-          (let* ((yaml-block (substring text 4 end))
-                 (body-start (match-end 0))
-                 (body (substring text body-start))
-                 (meta nil))
-            (dolist (line (split-string yaml-block "\n" t))
-              (when (string-match "\\`\\([A-Za-z0-9_.-]+\\):[ \t]*\\(.*\\)\\'" line)
-                (let ((k (match-string 1 line))
-                      (v (zettel--unquote-yaml (match-string 2 line))))
-                  (push (cons k v) meta))))
-            (list :meta (nreverse meta)
-                  :body (replace-regexp-in-string "\\`\n+" "" body)
-                  :has-frontmatter t)))))))
+      (list :meta (etaf-doc-frontmatter-parse text)
+            :body (replace-regexp-in-string "\\`\n+" "" (plist-get split :body))
+            :has-frontmatter t))))
 
 (defun zettel-format-markdown (card &optional extra-meta)
   "Serialize CARD plist (and optional EXTRA-META alist) to Markdown with YAML."
   (let* ((known '("id" "title" "source" "pinned" "archived" "created" "updated"))
-         (lines (list "---"))
+         (entries nil)
          (push-kv
           (lambda (k v &optional keep-false)
             (when (or keep-false
                       (and v (not (and (stringp v) (string-empty-p v)))))
-              (push (format "%s: %s" k (zettel--quote-yaml v)) lines)))))
+              (push (cons k v) entries)))))
     (funcall push-kv "id" (plist-get card :id))
     (funcall push-kv "title" (or (plist-get card :title) ""))
     (funcall push-kv "source" (plist-get card :source))
@@ -108,12 +56,11 @@
     (funcall push-kv "updated" (plist-get card :updated))
     (dolist (pair extra-meta)
       (unless (member (car pair) known)
-        (push (format "%s: %s" (car pair) (zettel--quote-yaml (cdr pair)))
-              lines)))
-    (push "---" lines)
-    (let ((body (string-trim-right (or (plist-get card :body) ""))))
-      (concat (string-join (nreverse lines) "\n")
-              "\n\n"
+        (push pair entries)))
+    (let ((front (etaf-doc-frontmatter-serialize (nreverse entries)))
+          (body (string-trim-right (or (plist-get card :body) ""))))
+      (concat (if (string-empty-p front) "---\n---\n" front)
+              "\n"
               body
               "\n"))))
 

@@ -880,13 +880,13 @@ to `etaf-app-open' for tests and scripts pinning viewport dimensions."
   (interactive)
   (let* ((dir (expand-file-name (or directory tabella-default-workspace)))
          (db (expand-file-name ".tabella/index.sqlite3" dir))
-         (sqlite-ok (and (fboundp 'sqlite-available-p) (sqlite-available-p)))
+         (db-ok (etaf-db-available-p))
          (typeset-ok (and (fboundp 'etaf-doc-typeset-available-p)
                           (etaf-doc-typeset-available-p))))
     (list :workspace dir
           :exists (file-directory-p dir)
           :index-exists (file-exists-p db)
-          :sqlite sqlite-ok
+          :sqlite db-ok
           :typeset-native typeset-ok)))
 
 ;;; ---------------------------------------------------------------------------

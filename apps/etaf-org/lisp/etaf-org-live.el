@@ -20,8 +20,8 @@
 
 (require 'cl-lib)
 (require 'subr-x)
-(require 'filenotify)
 (require 'etaf)
+(require 'etaf-doc)
 (require 'etaf-shell)
 (require 'etaf-org-parse)
 (require 'etaf-org-model)
@@ -35,14 +35,35 @@
 (defconst etaf-org--follow-delay 0.25
   "Seconds to wait before an external file change repaints its preview.")
 
-(defvar etaf-org--follow-sessions (make-hash-table :test #'equal)
+(defun etaf-org--hub-repaint (_file session)
+  "Repaint callback invoked by `etaf-org--live-hub' when a file changed."
+  (when-let* ((buffer (plist-get session :buffer))
+              ((buffer-live-p buffer)))
+    (let ((section (etaf-org--reading-section session)))
+      (condition-case err
+          (progn
+            (etaf-org-refresh session)
+            (etaf-org--flush session)
+            (when section
+              (etaf-org--locate-id session section)))
+        (etaf-org-error
+         (message "Preview kept its last render: %s"
+                  (error-message-string err)))))))
+
+(defvar etaf-org--live-hub
+  (etaf-doc-live-create-hub
+   :frame-delay etaf-org--follow-delay
+   :max-wait 0.35
+   :retry-delay 0.15
+   :max-attempts 3
+   :on-repaint #'etaf-org--hub-repaint
+   :on-visit (lambda (_file session buf)
+               (etaf-org--live-register session buf)))
+  "Shared `etaf-doc-live-hub' managing disk watches for `etaf-org'.")
+
+(defvar etaf-org--follow-sessions
+  (plist-get (etaf-doc-live-hub-tables etaf-org--live-hub) :sessions)
   "Displayed preview sessions keyed by canonical source file path.")
-
-(defvar etaf-org--follow-watches (make-hash-table :test #'equal)
-  "File-notify watch descriptors keyed by canonical source file path.")
-
-(defvar etaf-org--follow-timers (make-hash-table :test #'equal)
-  "Pending file-change repaint timers keyed by canonical source file path.")
 
 (defvar-local etaf-org--live-state nil
   "Buffer-local live-editing link plist `(:session SESSION ...)'.")
@@ -363,13 +384,10 @@ When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
 (defun etaf-org--schedule-follow-scroll (session &optional win new-start)
   "Coalesce follow-scroll sync for SESSION onto an idle/0s timer."
   (when (and session (plist-get session :follow-scroll))
-    (when-let* ((old (plist-get session :follow-scroll-timer)))
-      (when (timerp old) (cancel-timer old)))
-    (plist-put session :follow-scroll-timer
-               (run-at-time 0 nil
-                            (lambda ()
-                              (plist-put session :follow-scroll-timer nil)
-                              (etaf-org--sync-preview-scroll session nil win new-start))))))
+    (etaf-doc-live-schedule-scroll
+     session :follow-scroll-timer :follow-scroll-pending
+     (lambda (w ns) (etaf-org--sync-preview-scroll session nil w ns))
+     win new-start)))
 
 (defun etaf-org--follow-scroll-hook (&optional win new-start)
   "Post-command / window-scroll hook syncing source scroll to preview."
@@ -381,9 +399,8 @@ When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
   "Enable or disable proportional follow-scroll on SESSION's source buffer."
   (plist-put session :follow-scroll (and enable t))
   (plist-put session :follow-scroll-last-line nil)
-  (when-let* ((old (plist-get session :follow-scroll-timer)))
-    (when (timerp old) (cancel-timer old))
-    (plist-put session :follow-scroll-timer nil))
+  (etaf-doc-live-cancel-scroll
+   session :follow-scroll-timer :follow-scroll-pending)
   (when-let* ((src (plist-get session :source-buffer))
               ((buffer-live-p src)))
     (with-current-buffer src
@@ -397,100 +414,25 @@ When FORCE is non-nil, syncs even before `:follow-scroll' is consulted."
   (and enable t))
 
 ;;; ---------------------------------------------------------------------------
-;;; Following the source file on disk (`filenotify' + `after-save-hook')
+;;; Following the source file on disk (delegated to `etaf-doc-live')
 ;;; ---------------------------------------------------------------------------
 
 (defun etaf-org--canonical-file (file)
   "Return canonical truename of FILE for watch table keys."
-  (when file
-    (or (ignore-errors (file-truename file)) (expand-file-name file))))
-
-(defun etaf-org--follow-saved ()
-  "Repaint the preview of the file being saved, when one is open."
-  (when buffer-file-name
-    (etaf-org--follow-schedule (etaf-org--canonical-file buffer-file-name))))
-
-(defun etaf-org--follow-visit ()
-  "Attach live editing when the user opens a file already shown in a preview."
-  (when-let* ((file (and buffer-file-name
-                         (etaf-org--canonical-file buffer-file-name)))
-              (session (gethash file etaf-org--follow-sessions)))
-    (etaf-org--live-register session (current-buffer))))
-
-(defun etaf-org--follow-watch (file)
-  "Arm or re-arm FILE's change watch and return its descriptor.
-Re-arms automatically after atomic save (`renamed' / `deleted') events."
-  (when-let* ((old (gethash file etaf-org--follow-watches)))
-    (ignore-errors (file-notify-rm-watch old))
-    (remhash file etaf-org--follow-watches))
-  (when-let* ((watch
-               (condition-case nil
-                   (file-notify-add-watch
-                    file '(change)
-                    (lambda (event)
-                      (let ((action (nth 1 event)))
-                        (when (memq action '(renamed deleted))
-                          (run-at-time 0.1 nil
-                                       (lambda ()
-                                         (when (and (gethash file etaf-org--follow-sessions)
-                                                    (file-exists-p file))
-                                           (etaf-org--follow-watch file))))))
-                      (etaf-org--follow-schedule file)))
-                 (file-error nil))))
-    (puthash file watch etaf-org--follow-watches)
-    watch))
+  (etaf-doc-live-canonical-file file))
 
 (defun etaf-org--follow-register (session)
   "Make displayed SESSION follow external changes to its source file."
-  (when-let* ((file (etaf-org--canonical-file (plist-get session :file))))
-    (puthash file session etaf-org--follow-sessions)
-    (etaf-org--follow-watch file)
-    (add-hook 'after-save-hook #'etaf-org--follow-saved t)
-    (add-hook 'find-file-hook #'etaf-org--follow-visit)))
+  (when-let* ((file (plist-get session :file)))
+    (etaf-doc-live-register-file etaf-org--live-hub file session)))
 
 (defun etaf-org--follow-unregister (file &optional session)
-  "Stop following FILE: drop its watch, pending repaint and session.
-When SESSION is supplied, only unregisters when SESSION still owns FILE."
-  (when-let* ((key (etaf-org--canonical-file file)))
-    (when (or (null session)
-              (eq (gethash key etaf-org--follow-sessions) session))
-      (when-let* ((watch (gethash key etaf-org--follow-watches)))
-        (ignore-errors (file-notify-rm-watch watch))
-        (remhash key etaf-org--follow-watches))
-      (when-let* ((timer (gethash key etaf-org--follow-timers)))
-        (cancel-timer timer)
-        (remhash key etaf-org--follow-timers))
-      (remhash key etaf-org--follow-sessions)
-      (when (zerop (hash-table-count etaf-org--follow-sessions))
-        (remove-hook 'after-save-hook #'etaf-org--follow-saved)
-        (remove-hook 'find-file-hook #'etaf-org--follow-visit)))))
+  "Stop following FILE: drop its watch, pending repaint and session."
+  (etaf-doc-live-unregister-file etaf-org--live-hub file session))
 
 (defun etaf-org--follow-schedule (file)
   "Repaint FILE's preview once the source changes settle."
-  (when (gethash file etaf-org--follow-sessions)
-    (when-let* ((pending (gethash file etaf-org--follow-timers)))
-      (cancel-timer pending))
-    (puthash file
-             (run-with-timer etaf-org--follow-delay nil
-                             #'etaf-org--follow-repaint file)
-             etaf-org--follow-timers)))
-
-(defun etaf-org--follow-repaint (file)
-  "Repaint FILE's preview and keep the reader in the same section."
-  (remhash file etaf-org--follow-timers)
-  (when-let* ((session (gethash file etaf-org--follow-sessions))
-              (buffer (plist-get session :buffer))
-              ((buffer-live-p buffer)))
-    (let ((section (etaf-org--reading-section session)))
-      (condition-case err
-          (progn
-            (etaf-org-refresh session)
-            (etaf-org--flush session)
-            (when section
-              (etaf-org--locate-id session section)))
-        (etaf-org-error
-         (message "Preview kept its last render: %s"
-                  (error-message-string err)))))))
+  (etaf-doc-live-schedule etaf-org--live-hub file nil etaf-org--follow-delay))
 
 (provide 'etaf-org-live)
 ;;; etaf-org-live.el ends here

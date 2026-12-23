@@ -19,7 +19,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from elisp_sexp import SexpList, atom_name, parse, quoted_symbol, tokenize
+from elisp_sexp import Atom, SexpList, atom_name, parse, quoted_symbol, tokenize
 
 PRIMITIVES = frozenset({"box", "flex", "row", "column", "text", "image"})
 FORM_ROLES = frozenset(
@@ -224,11 +224,73 @@ def discover_files(root: pathlib.Path, paths: list[str], active_only: bool = Fal
     return files
 
 
+def audit_keys_file(path: pathlib.Path) -> tuple[int, list[tuple[pathlib.Path, int, str]]]:
+    """Audit `:keys` declarations in PATH for duplicate chords inside one list."""
+    text = path.read_text(encoding="utf-8")
+    forms = parse(tokenize(text))
+    total_bindings = 0
+    findings: list[tuple[pathlib.Path, int, str]] = []
+
+    def inspect_keys_expr(expr) -> None:
+        nonlocal total_bindings
+        if not isinstance(expr, SexpList) or not expr.items:
+            return
+        head = atom_name(expr.items[0])
+        entries: list = []
+        if head in ("'", "`") and len(expr.items) == 2 and isinstance(expr.items[1], SexpList):
+            entries = expr.items[1].items
+        elif head == "list":
+            entries = expr.items[1:]
+        else:
+            return
+        seen: dict[str, int] = {}
+        for item in entries:
+            if not isinstance(item, SexpList) or not item.items:
+                continue
+            chord_node = None
+            ihead = atom_name(item.items[0])
+            if ihead in ("list", "list*", "cons") and len(item.items) >= 2:
+                chord_node = item.items[1]
+            elif ihead in ("'", "`") and len(item.items) == 2 and isinstance(item.items[1], SexpList) and item.items[1].items:
+                chord_node = item.items[1].items[0]
+            else:
+                chord_node = item.items[0]
+            if isinstance(chord_node, Atom) and chord_node.kind == "str":
+                chord = chord_node.value
+                total_bindings += 1
+                if chord in seen:
+                    findings.append(
+                        (
+                            path,
+                            item.line,
+                            f"duplicate key chord {chord} in :keys block (first bound at line {seen[chord]})",
+                        )
+                    )
+                else:
+                    seen[chord] = item.line
+
+    def walk(node) -> None:
+        if not isinstance(node, SexpList) or not node.items:
+            return
+        i = 0
+        while i < len(node.items):
+            if atom_name(node.items[i]) == ":keys" and i + 1 < len(node.items):
+                inspect_keys_expr(node.items[i + 1])
+                i += 2
+            else:
+                walk(node.items[i])
+                i += 1
+
+    for form in forms:
+        walk(form)
+    return total_bindings, findings
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check ETAF form-control :tab-index reachability.")
     parser.add_argument("--workspace", default=".", help="Workspace root directory.")
     parser.add_argument("--active-only", action="store_true", help="Skip incubating packages.")
-    parser.add_argument("--audit-keys", action="store_true", help="Accepted for CLI compatibility.")
+    parser.add_argument("--audit-keys", action="store_true", help="Audit :keys blocks for duplicate chords and print summary.")
     parser.add_argument("paths", nargs="*", help="Optional files or directories.")
     args = parser.parse_args(argv)
     root = pathlib.Path(args.workspace).resolve()
@@ -236,6 +298,12 @@ def main(argv: list[str] | None = None) -> int:
     violations: list[tuple[pathlib.Path, int, str]] = []
     for f in files:
         violations.extend(check_file(f))
+    key_bindings = 0
+    if args.audit_keys:
+        for f in files:
+            count, key_findings = audit_keys_file(f)
+            key_bindings += count
+            violations.extend(key_findings)
     if violations:
         for path, line_no, msg in violations:
             rel = path.relative_to(root) if path.is_relative_to(root) else path
@@ -245,7 +313,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"check-keyboard-a11y: OK ({len(files)} file(s) scanned, 0 violations)")
+    if args.audit_keys:
+        print(f"check-keyboard-a11y: OK ({len(files)} file(s) scanned, {key_bindings} :keys binding(s) audited, 0 violations)")
+    else:
+        print(f"check-keyboard-a11y: OK ({len(files)} file(s) scanned, 0 violations)")
     return 0
 
 

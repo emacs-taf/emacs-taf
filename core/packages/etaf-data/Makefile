@@ -5,9 +5,11 @@ PROVIDERS = -L ../etaf -L ../ebox -L ../etaf-text-metrics -L ../ecss
 LOAD_PATH = -L . -L lisp -L examples -L tests $(PROVIDERS)
 SOURCES = \
 	lisp/etaf-async.el \
+	lisp/etaf-data-source.el \
 	lisp/etaf-data-controller.el \
 	lisp/etaf-store.el \
 	lisp/etaf-process.el \
+	lisp/etaf-cli-service.el \
 	lisp/etaf-list-cache.el \
 	etaf-data.el
 EXAMPLES = examples/etaf-data-example.el

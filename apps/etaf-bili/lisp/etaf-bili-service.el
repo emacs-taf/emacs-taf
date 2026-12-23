@@ -409,10 +409,34 @@ Supports list, result, item, items, medias, list.vlist and bare list shapes."
   "Create the default curl-backed client.
 STATE-DIRECTORY and TIMEOUT default to `etaf-bili-state-directory' and
 `etaf-bili-request-timeout'."
-  (list :state-directory (or state-directory etaf-bili-state-directory)
-        :timeout (or timeout etaf-bili-request-timeout)
-        :warmed nil
-        :wbi nil))
+  (let ((eff-timeout (or timeout etaf-bili-request-timeout)))
+    (list :state-directory (or state-directory etaf-bili-state-directory)
+          :timeout eff-timeout
+          :cli-service (etaf-cli-service-create
+                        :name "etaf-bili-curl"
+                        :timeout-seconds (+ eff-timeout 5)
+                        :decode-fn #'identity)
+          :warmed nil
+          :wbi nil)))
+
+(defun etaf-bili--cli-service (client)
+  "Return CLIENT's `etaf-cli-service', creating one lazily if missing."
+  (or (plist-get client :cli-service)
+      (let* ((to (or (plist-get client :timeout) etaf-bili-request-timeout))
+             (svc (etaf-cli-service-create
+                   :name "etaf-bili-curl"
+                   :timeout-seconds (+ to 5)
+                   :decode-fn #'identity)))
+        (plist-put client :cli-service svc)
+        svc)))
+
+(defun etaf-bili--cancel-job (handle)
+  "Cancel a curl job HANDLE returned by `etaf-bili--run'."
+  (cond
+   ((and (consp handle) (etaf-cli-service-p (car handle)))
+    (etaf-cli-service-cancel (car handle) (cdr handle)))
+   ((etaf-process-live-p handle)
+    (etaf-process-cancel handle))))
 
 (defun etaf-bili--client-reset (client)
   "Reset CLIENT's cached WBI and warm flags after account state changes."
@@ -436,26 +460,27 @@ COOKIE-MODE is `:read' (default, passes `-b'), `:read-write' (passes `-b' and
               (_ nil))
             arguments)))
 
-(defun etaf-bili--run (client arguments callback &optional cookie-mode coding)
+(defun etaf-bili--run (client arguments callback &optional cookie-mode _coding)
   "Run bounded curl ARGUMENTS for CLIENT, then deliver stdout to CALLBACK.
-Return the `etaf-process-run' job so an owner can cancel it."
-  (etaf-process-run
-   (etaf-bili--curl-command client arguments cookie-mode)
-   :name "etaf-bili-curl"
-   :coding (or coding '(utf-8 . utf-8))
-   :callback
-   (lambda (result)
-     (if (eq (plist-get result :status) 'failed)
-         (funcall callback (list :error (or (plist-get result :message)
-                                            "curl 没有启动")))
-       (let ((body (or (plist-get result :output) ""))
-             (failure (string-trim (or (plist-get result :stderr) "")))
-             (code (or (plist-get result :exit) 0)))
-         (funcall callback
-                  (if (and (eq (plist-get result :status) 'exit) (zerop code))
-                      (list :ok body)
-                    (list :error "网络请求未完成，请重试"
-                          :hint (format "curl %s: %s" code failure)))))))))
+Return a cancellable job handle for `etaf-bili--cancel-job'."
+  (let* ((svc (etaf-bili--cli-service client))
+         (id (etaf-cli-service-call
+              svc
+              :args (etaf-bili--curl-command client arguments cookie-mode)
+              :on-success (lambda (body)
+                            (funcall callback (list :ok (or body ""))))
+              :on-error
+              (lambda (err)
+                (if (eq (plist-get err :status) 'failed)
+                    (funcall callback
+                             (list :error (or (plist-get err :message)
+                                              "curl 没有启动")))
+                  (let ((failure (string-trim (or (plist-get err :stderr) "")))
+                        (code (or (plist-get err :exit) 0)))
+                    (funcall callback
+                             (list :error "网络请求未完成，请重试"
+                                   :hint (format "curl %s: %s" code failure)))))))))
+    (cons svc id)))
 
 (defun etaf-bili--json (body)
   "Parse BODY as a JSON object alist, signaling on malformed data."
@@ -463,6 +488,21 @@ Return the `etaf-process-run' job so an owner can cancel it."
       (json-parse-string body :object-type 'alist :array-type 'list)
     (error (signal 'etaf-bili-error
                    (list "Bilibili returned a non-JSON response")))))
+
+(defun etaf-bili--deliver-api (reply callback)
+  "Parse JSON REPLY from a Bilibili API call and forward to CALLBACK."
+  (if (plist-get reply :error)
+      (funcall callback reply)
+    (condition-case problem
+        (let* ((payload (etaf-bili--json (plist-get reply :ok)))
+               (code (etaf-bili--get payload 'code)))
+          (if (eq code 0)
+              (funcall callback (list :ok (etaf-bili--get payload 'data)))
+            (funcall callback
+                     (list :error (format "Bilibili error %s: %s" code
+                                          (or (etaf-bili--get payload 'message) ""))))))
+      (etaf-bili-error
+       (funcall callback (list :error (error-message-string problem)))))))
 
 (defun etaf-bili--api-call (client path params callback &optional signed)
   "GET api PATH with PARAMS and call CALLBACK with the parsed payload."
@@ -475,24 +515,9 @@ Return the `etaf-process-run' job so an owner can cancel it."
                                        (etaf-bili--urlencode (cdr pair))))
                              params "&")))
          (url (concat etaf-bili--api-root path
-                      (if (string-empty-p query) "" "?")
-                      query)))
-    (etaf-bili--run
-     client (list url)
-     (lambda (reply)
-       (if (plist-get reply :error)
-           (funcall callback reply)
-         (condition-case problem
-             (let* ((payload (etaf-bili--json (plist-get reply :ok)))
-                    (code (etaf-bili--get payload 'code)))
-               (if (eq code 0)
-                   (funcall callback (list :ok (etaf-bili--get payload 'data)))
-                 (funcall callback
-                          (list :error (format "Bilibili error %s: %s"
-                                               code
-                                               (or (etaf-bili--get payload 'message) ""))))))
-           (etaf-bili-error
-            (funcall callback (list :error (error-message-string problem))))))))))
+                      (if (string-empty-p query) "" "?") query)))
+    (etaf-bili--run client (list url)
+                    (lambda (reply) (etaf-bili--deliver-api reply callback)))))
 
 (defun etaf-bili--api-post (client path params callback)
   "POST form PARAMS with CSRF token to api PATH and deliver result to CALLBACK."
@@ -506,22 +531,8 @@ Return the `etaf-process-run' job so an owner can cancel it."
                                               (format "%s=%s" (car pair) (cdr pair))))
                                       all-params)
                            (list (concat etaf-bili--api-root path)))))
-        (etaf-bili--run
-         client args
-         (lambda (reply)
-           (if (plist-get reply :error)
-               (funcall callback reply)
-             (condition-case problem
-                 (let* ((payload (etaf-bili--json (plist-get reply :ok)))
-                        (code (etaf-bili--get payload 'code)))
-                   (if (eq code 0)
-                       (funcall callback (list :ok (etaf-bili--get payload 'data)))
-                     (funcall callback
-                              (list :error (format "Bilibili error %s: %s"
-                                                   code
-                                                   (or (etaf-bili--get payload 'message) ""))))))
-               (etaf-bili-error
-                (funcall callback (list :error (error-message-string problem))))))))))))
+        (etaf-bili--run client args
+                        (lambda (reply) (etaf-bili--deliver-api reply callback)))))))
 
 (defun etaf-bili--warm (client then)
   "Make sure CLIENT has `buvid3' cookie and WBI keys, then call THEN.
@@ -1350,19 +1361,12 @@ CALLBACK receives `(:ok DATA)' or `(:error MESSAGE :hint HINT)'."
                           (funcall callback
                                    (list :ok
                                          (append
-                                          (list :kind 'url
-                                                :url (plist-get chosen :url)
-                                                :bvid bvid
-                                                :aid (plist-get data :aid)
-                                                :cid cid
+                                          (list :kind 'url :url (plist-get chosen :url)
+                                                :bvid bvid :aid (plist-get data :aid) :cid cid
                                                 :title (plist-get data :title)
                                                 :part-title (and page-entry (plist-get page-entry :part))
                                                 :part-index (or (and page-entry (plist-get page-entry :page)) 1)
-                                                :duration dur
-                                                :width width
-                                                :height height
-                                                :fps fps
-                                                :audio t
+                                                :duration dur :width width :height height :fps fps :audio t
                                                 :quality-id (plist-get chosen :id)
                                                 :quality-label (plist-get chosen :label)
                                                 :codec-label (plist-get chosen :codec-label)
@@ -1370,28 +1374,19 @@ CALLBACK receives `(:ok DATA)' or `(:error MESSAGE :hint HINT)'."
                                                 :headers (list (cons "Referer" etaf-bili--referer)
                                                                (cons "User-Agent" etaf-bili--user-agent))
                                                 :description (plist-get data :description)
-                                                :author (plist-get data :author)
-                                                :mid (plist-get data :mid)
-                                                :views (plist-get data :views)
-                                                :danmaku (plist-get data :danmaku)
-                                                :likes (plist-get data :likes)
-                                                :coins (plist-get data :coins)
-                                                :favorites (plist-get data :favorites)
-                                                :date (plist-get data :date)
-                                                :tname (plist-get data :tname)
-                                                :cover (plist-get data :cover)
-                                                :pages pages
-                                                :season (plist-get data :season))
+                                                :author (plist-get data :author) :mid (plist-get data :mid)
+                                                :views (plist-get data :views) :danmaku (plist-get data :danmaku)
+                                                :likes (plist-get data :likes) :coins (plist-get data :coins)
+                                                :favorites (plist-get data :favorites) :date (plist-get data :date)
+                                                :tname (plist-get data :tname) :cover (plist-get data :cover)
+                                                :pages pages :season (plist-get data :season))
                                           (when audio-primary
                                             (append
                                              (list :audio-url audio-primary
                                                    :audio-backup-urls (cdr audio-urls))
-                                             (when-let* ((aid (plist-get audio-info :id)))
-                                               (list :audio-id aid))
-                                             (when-let* ((albl (plist-get audio-info :label)))
-                                               (list :audio-label albl))))
-                                          (when streams
-                                            (list :streams streams))))))
+                                             (when-let* ((aid (plist-get audio-info :id))) (list :audio-id aid))
+                                             (when-let* ((albl (plist-get audio-info :label))) (list :audio-label albl))))
+                                          (when streams (list :streams streams))))))
                       (funcall callback
                                (or (and (plist-get reply :error) reply)
                                    (list :error "No stream URL in the reply")))))

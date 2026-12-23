@@ -386,5 +386,53 @@
         (when (get-buffer "*Zettel-Keys*")
           (zettel-close))))))
 
+(ert-deftest zettel-tests-frontmatter-roundtrip-booleans-lists-and-extra-keys ()
+  "Frontmatter preserves unknown keys, `:false', lists, and quoted titles across edits."
+  (zettel-test--with-temp-dir dir
+    (let* ((id "20261223-100000-fm1")
+           (file (expand-file-name (concat id ".md") dir))
+           (orig (concat
+                  "---\n"
+                  "id: 20261223-100000-fm1\n"
+                  "title: \"YAML: Edge Cases #1\"\n"
+                  "pinned: false\n"
+                  "draft: false\n"
+                  "aliases:\n"
+                  "  - alpha\n"
+                  "  - beta\n"
+                  "extra_tags: [one, two]\n"
+                  "custom_num: 42\n"
+                  "created: 2026-12-23 10:00\n"
+                  "updated: 2026-12-23 10:00\n"
+                  "---\n\n"
+                  "Initial body with #yaml/test.\n")))
+      (with-temp-file file (insert orig))
+      (let ((s (zettel-create :directory dir :seed nil)))
+        (unwind-protect
+            (let ((card (car (plist-get (zettel-state s) :cards))))
+              (should (equal (plist-get card :title) "YAML: Edge Cases #1"))
+              (should-not (plist-get card :pinned))
+              (zettel-model-toggle-pin s id)
+              (zettel-model-update-body
+               s id "# YAML: Edge Cases #1\n\nUpdated body #yaml/test"))
+          (zettel-destroy s)))
+      (let ((disk (with-temp-buffer
+                    (insert-file-contents file)
+                    (buffer-string))))
+        (should (string-match-p "^title: \"YAML: Edge Cases #1\"$" disk))
+        (should (string-match-p "^pinned: true$" disk))
+        (should (string-match-p "^draft: false$" disk))
+        (should (string-match-p "^aliases: \\[alpha, beta\\]$" disk))
+        (should (string-match-p "^extra_tags: \\[one, two\\]$" disk))
+        (should (string-match-p "^custom_num: 42$" disk)))
+      ;; Rebuild SQLite from scratch and confirm values reload cleanly.
+      (delete-directory (expand-file-name ".zettel" dir) t)
+      (let ((s2 (zettel-create :directory dir :seed nil)))
+        (unwind-protect
+            (let ((card (car (plist-get (zettel-state s2) :cards))))
+              (should (equal (plist-get card :title) "YAML: Edge Cases #1"))
+              (should (plist-get card :pinned)))
+          (zettel-destroy s2))))))
+
 (provide 'zettel-tests)
 ;;; zettel-tests.el ends here

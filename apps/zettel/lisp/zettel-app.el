@@ -735,10 +735,10 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
   (let* ((root (file-name-as-directory
                 (expand-file-name (or directory zettel-default-directory))))
          (db-file (expand-file-name ".zettel/index.sqlite3" root))
-         (sqlite-ok (and (fboundp 'sqlite-available-p) (sqlite-available-p) t)))
+         (db-ok (etaf-db-available-p)))
     (list :required
-          (list (list "sqlite" sqlite-ok
-                      (if sqlite-ok
+          (list (list "sqlite" db-ok
+                      (if db-ok
                           "Built-in Emacs SQLite support active."
                         "Rebuild Emacs 29+ with --with-sqlite3.")))
           :optional nil
@@ -748,7 +748,7 @@ Works from any Emacs buffer as well as inside `*Zettel*'."
                      (if (file-exists-p root)
                          root
                        (file-name-directory (directory-file-name root))))
-          :sqlite sqlite-ok
+          :sqlite db-ok
           :db-file db-file
           :cards (length (or (zettel--disk-card-files root) nil)))))
 

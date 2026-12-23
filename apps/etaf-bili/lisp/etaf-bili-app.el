@@ -688,7 +688,8 @@
                      (etaf-bili--pump-covers session)))))
                (job (if (consp handle) (car handle) handle))
                (tmp (and (consp handle) (cdr handle))))
-          (when (etaf-process-live-p job)
+          (when (or (and (consp job) (etaf-cli-service-p (car job)))
+                    (etaf-process-live-p job))
             (setq record (list job entry tmp))
             (push record (etaf-bili--session-cover-jobs session))))))))
 
@@ -696,7 +697,7 @@
   "Cancel in-flight cover transfers, reset `cover-active' and clean temp files."
   (dolist (rec (etaf-bili--session-cover-jobs session))
     (pcase-let ((`(,job ,entry ,tmp) rec))
-      (ignore-errors (etaf-process-cancel job))
+      (ignore-errors (etaf-bili--cancel-job job))
       (when (and (consp entry) (eq (car entry) 'loading))
         (setcar entry nil))
       (when (and (stringp tmp) (file-exists-p tmp))
@@ -979,17 +980,8 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
     (etaf-pip-refresh-chrome etaf-bili--pip-id)))
 
 (defun etaf-bili--pip-canvas-fit (source cols rows cw lh)
-  "Fit SOURCE aspect inside COLS by ROWS without clamping over ROWS."
-  (let* ((w (float (max 1 (or (plist-get source :width) 16))))
-         (h (float (max 1 (or (plist-get source :height) 9))))
-         (aspect (/ w h))
-         (avail-px (float (max cw (* cols cw))))
-         (avail-py (float (max lh (* rows lh))))
-         (fit-py (min avail-py (/ avail-px aspect)))
-         (crows (max 1 (min rows (floor fit-py lh))))
-         (fit-px (min avail-px (* crows lh aspect)))
-         (ccols (max 4 (min cols (round (/ fit-px cw))))))
-    (cons ccols crows)))
+  "Fit SOURCE aspect inside COLS by ROWS via `etaf-media-watch-fit-canvas'."
+  (etaf-media-watch-fit-canvas source cols rows cw lh))
 
 (defun etaf-bili--pip-cycle-size (_session)
   "Cycle PiP window size among Small, Medium and Large."
@@ -1222,28 +1214,28 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
      (column :width (list 'px px-w) :height (list 'lh rows)
              :item-gap '(lh 0) :overflow 'hidden
              :background-color "#050607" :color (etaf-bili-color :ink)
-             :keys (list (list "SPC" on-toggle "播停")
-                         (list "P" on-prev "上一集 / 上一视频")
-                         (list "<" on-prev "上一集 / 上一视频")
-                         (list "N" on-next "下一集 / 下一视频")
-                         (list ">" on-next "下一集 / 下一视频")
-                         (list "j" (lambda () (funcall on-seek-by -10)) "快退 10 秒")
-                         (list "l" (lambda () (funcall on-seek-by 10)) "快进 10 秒")
-                         (list "[" (lambda () (etaf-bili--watch-volume-delta session -10)) "降低音量")
-                         (list "]" (lambda () (etaf-bili--watch-volume-delta session 10)) "提高音量")
-                         (list "m" (lambda () (etaf-bili--watch-toggle-audio session)) "静音")
-                         (list "+" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
-                         (list "=" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
-                         (list "-" (lambda () (etaf-bili--watch-step-speed session -1)) "减速")
-                         (list "." (lambda () (etaf-bili--watch-cycle-speed session)) "切换倍速")
-                         (list "c" (lambda () (etaf-bili--pip-toggle-cc session)) "开关字幕")
-                         (list "d" (lambda () (etaf-bili--pip-toggle-danmaku session)) "开关弹幕")
-                         (list "s" (lambda () (etaf-bili--pip-cycle-size session)) "切换窗口大小")
-                         (list "p" (lambda () (etaf-bili--pip-cycle-corner session)) "换角停靠")
-                         (list "r" (lambda () (etaf-bili--pip-return session)) "回主界面")
-                         (list "b" (lambda () (etaf-bili--pip-return session)) "回主界面")
-                         (list "q" (lambda () (etaf-bili--pip-close session t)) "关闭画中画")
-                         (list "v" (lambda () (etaf-bili--pip-close session t)) "关闭画中画"))
+             :keys (etaf-media-watch-keys
+                    (etaf-bili--session-watch session)
+                    :on-prev on-prev :on-next on-next
+                    :on-cc (lambda () (etaf-bili--pip-toggle-cc session))
+                    :on-close (lambda () (etaf-bili--pip-close session t))
+                    :extra (list
+                            (list "SPC" on-toggle "播停")
+                            (list "j" (lambda () (funcall on-seek-by -10)) "快退 10 秒")
+                            (list "l" (lambda () (funcall on-seek-by 10)) "快进 10 秒")
+                            (list "[" (lambda () (etaf-bili--watch-volume-delta session -10)) "降低音量")
+                            (list "]" (lambda () (etaf-bili--watch-volume-delta session 10)) "提高音量")
+                            (list "m" (lambda () (etaf-bili--watch-toggle-audio session)) "静音")
+                            (list "+" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
+                            (list "=" (lambda () (etaf-bili--watch-step-speed session 1)) "加速")
+                            (list "-" (lambda () (etaf-bili--watch-step-speed session -1)) "减速")
+                            (list "." (lambda () (etaf-bili--watch-cycle-speed session)) "切换倍速")
+                            (list "d" (lambda () (etaf-bili--pip-toggle-danmaku session)) "开关弹幕")
+                            (list "s" (lambda () (etaf-bili--pip-cycle-size session)) "切换窗口大小")
+                            (list "p" (lambda () (etaf-bili--pip-cycle-corner session)) "换角停靠")
+                            (list "r" (lambda () (etaf-bili--pip-return session)) "回主界面")
+                            (list "b" (lambda () (etaf-bili--pip-return session)) "回主界面")
+                            (list "v" (lambda () (etaf-bili--pip-close session t)) "关闭画中画")))
              :on-dismiss (lambda () (etaf-bili--pip-close session t))
        ;; Adaptive Video Stage (fits aspect ratio cleanly to live window height/width)
        (column :width 'stretch :height (list 'lh vrows) :item-gap '(lh 0)
@@ -1825,50 +1817,43 @@ If Audio-only mode or floating PiP is active, keep playback running!"
   "Seek active Watch playback by DELTA seconds."
   (etaf-bili--watch-seek session (+ (etaf-bili--session-watch-position session) delta)))
 
+(defun etaf-bili--watch-sync-bg-audio (session)
+  "Restart background audio process when SESSION is in audio-only mode."
+  (when (and (etaf-value (etaf-bili--session-watch-audio-only-ref session))
+             (etaf-bili--session-audio-bg-process session))
+    (etaf-bili--bg-audio-start session (etaf-bili--session-watch-position session))))
+
 (defun etaf-bili--watch-toggle-audio (session)
-  "Mute or unmute Watch audio and persist preference."
-  (let ((next (not (etaf-value (etaf-bili--session-watch-audio-ref session)))))
-    (etaf-set-value (etaf-bili--session-watch-audio-ref session) next)
-    (etaf-bili-store-pref-put "audio" next)
-    (when (etaf-value (etaf-bili--session-watch-audio-only-ref session))
-      (when (etaf-bili--session-audio-bg-process session)
-        (etaf-bili--bg-audio-start session (etaf-bili--session-watch-position session))))))
+  "Mute or unmute Watch audio via `etaf-media-watch-toggle-mute'."
+  (let ((muted (etaf-media-watch-toggle-mute (etaf-bili--session-watch session))))
+    (etaf-bili-store-pref-put "audio" (not muted))
+    (etaf-bili--watch-sync-bg-audio session)))
 
 (defun etaf-bili--watch-volume-delta (session delta)
-  "Adjust Watch volume by DELTA (clamped 0..100) and persist preference."
-  (let ((next (max 0 (min 100 (+ (etaf-value (etaf-bili--session-watch-volume-ref session)) delta)))))
-    (etaf-set-value (etaf-bili--session-watch-volume-ref session) next)
-    (when (and (> next 0) (not (etaf-value (etaf-bili--session-watch-audio-ref session))))
-      (etaf-set-value (etaf-bili--session-watch-audio-ref session) t)
+  "Adjust Watch volume by DELTA (0..100) via `etaf-media-watch-set-volume'."
+  (let* ((watch (etaf-bili--session-watch session))
+         (was-audio (etaf-value (etaf-bili--session-watch-audio-ref session)))
+         (next (etaf-media-watch-set-volume watch delta t)))
+    (when (and (> next 0) (not was-audio))
       (etaf-bili-store-pref-put "audio" t))
     (etaf-bili-store-pref-put "volume" next)
-    (when (and (etaf-value (etaf-bili--session-watch-audio-only-ref session))
-               (etaf-bili--session-audio-bg-process session))
-      (etaf-bili--bg-audio-start session (etaf-bili--session-watch-position session)))
+    (etaf-bili--watch-sync-bg-audio session)
     (etaf-bili--toast session (format "音量：%d%%" next) 'info)))
 
 (defun etaf-bili--watch-set-speed (session speed)
-  "Set Watch playback speed to SPEED and persist preference."
-  (etaf-set-value (etaf-bili--session-watch-speed-ref session) speed)
-  (etaf-bili-store-pref-put "speed" speed)
-  (when (and (etaf-value (etaf-bili--session-watch-audio-only-ref session))
-             (etaf-bili--session-audio-bg-process session))
-    (etaf-bili--bg-audio-start session (etaf-bili--session-watch-position session)))
-  (etaf-bili--toast session (format "倍速：%gx" speed) 'info))
+  "Set Watch playback speed via `etaf-media-watch-set-speed'."
+  (let ((next (etaf-media-watch-set-speed (etaf-bili--session-watch session) speed)))
+    (etaf-bili-store-pref-put "speed" next)
+    (etaf-bili--watch-sync-bg-audio session)
+    (etaf-bili--toast session (format "倍速：%gx" next) 'info)))
 
 (defun etaf-bili--watch-cycle-speed (session)
   "Cycle Watch playback speed through `etaf-bili--speeds'."
-  (let* ((cur (etaf-value (etaf-bili--session-watch-speed-ref session)))
-         (next (or (cadr (member cur etaf-bili--speeds)) (car etaf-bili--speeds))))
-    (etaf-bili--watch-set-speed session next)))
+  (etaf-bili--watch-set-speed session 'cycle))
 
 (defun etaf-bili--watch-step-speed (session delta)
   "Step Watch playback speed up (+1) or down (-1)."
-  (let* ((cur (etaf-value (etaf-bili--session-watch-speed-ref session)))
-         (idx (or (cl-position cur etaf-bili--speeds) 2))
-         (next (nth (max 0 (min (1- (length etaf-bili--speeds)) (+ idx delta)))
-                    etaf-bili--speeds)))
-    (etaf-bili--watch-set-speed session next)))
+  (etaf-bili--watch-set-speed session (if (>= delta 0) 'up 'down)))
 
 (defun etaf-bili--watch-toggle-quality-menu (session)
   "Toggle the quality picker dialog in Watch View."
@@ -2019,34 +2004,24 @@ If Audio-only mode or floating PiP is active, keep playback running!"
     (etaf-bili--watch-dm-sync-handle
      session ph (etaf-value (etaf-bili--session-pip-dm-ref session)) t t)))
 
+(defun etaf-bili--watch-configure (session)
+  "Bind SESSION's live buffer and fullscreen sync callback on its watch."
+  (etaf-media-watch-configure
+   (etaf-bili--session-watch session)
+   :buffer (etaf-bili--session-buffer session)
+   :on-fullscreen-change
+   (lambda (_m)
+     (unless (etaf-bili--session-disposed session)
+       (etaf-bili--sync-viewport session nil t)))))
+
 (defun etaf-bili--watch-exit-fullscreen (session)
-  "Exit Pure Fullscreen for SESSION, restoring mode-line, splits and frame."
-  (let ((buf (etaf-bili--session-buffer session)))
-    (if (and buf (buffer-live-p buf))
-        (progn
-          (etaf-fullscreen-exit buf)
-          (unless (null (etaf-value (etaf-bili--session-watch-fullscreen-ref session)))
-            (etaf-batch
-              (etaf-set-value (etaf-bili--session-watch-fullscreen-ref session) nil)
-              (etaf-bili--sync-viewport session nil t))))
-      (etaf-set-value (etaf-bili--session-watch-fullscreen-ref session) nil)))
-  nil)
+  "Exit Pure Fullscreen for SESSION via `etaf-media-watch-toggle-fullscreen'."
+  (etaf-media-watch-toggle-fullscreen (etaf-bili--watch-configure session) 'exit))
 
 (defun etaf-bili--watch-toggle-fullscreen (session &optional mode)
   "Toggle SESSION's Pure Fullscreen MODE (`window' or `frame')."
-  (let* ((target (or mode 'window))
-         (buf (etaf-bili--session-buffer session)))
-    (if (and buf (buffer-live-p buf))
-        (etaf-fullscreen-toggle
-         target buf :hide-mode-line t
-         :on-change (lambda (m)
-                      (unless (etaf-bili--session-disposed session)
-                        (etaf-set-value (etaf-bili--session-watch-fullscreen-ref session) m)
-                        (etaf-bili--sync-viewport session nil t))))
-      (let* ((cur (etaf-value (etaf-bili--session-watch-fullscreen-ref session)))
-             (res (if (eq cur target) nil target)))
-        (etaf-set-value (etaf-bili--session-watch-fullscreen-ref session) res)
-        res))))
+  (etaf-media-watch-toggle-fullscreen
+   (etaf-bili--watch-configure session) (or mode 'window)))
 
 (defun etaf-bili--watch-toggle-theater (session)
   "Toggle wide theater mode (hides/shows right side panel)."

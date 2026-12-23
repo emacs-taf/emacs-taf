@@ -4,18 +4,17 @@
 
 ;;; Commentary:
 ;;
-;; One SQLite file, five tables, one ETAF Data Source per table.  Reads go
-;; through `etaf-data-source-load-page' and writes go through atomic
-;; `:mutate-batch'.  To preserve cross-month habits, weekly counts and calendar
-;; overflow days without dropping records on the 1st of a month, loading a
-;; month fetches the adjacent previous and next YYYYMM buckets as well.
+;; Multi-table `etaf-db' v2 persistence for `etaf-agenda'.  One WAL SQLite
+;; file holds five tables (`entries', `instances', `logs', `containers',
+;; `meta') behind a persistent pooled connection with secondary indexes on
+;; dates, status, buckets, entries, and log timestamps.  Loading a month
+;; window fetches adjacent YYYYMM instance buckets in one indexed IN query.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-db)
 
 (defcustom etaf-agenda-database-file
@@ -25,115 +24,108 @@
   :group 'etaf-agenda)
 
 ;;; ---------------------------------------------------------------------------
-;;; Schema
+;;; Multi-table declarative schema with secondary indexes
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-agenda--entries-table ()
-  "Return the `entries' table metadata."
-  (etaf-db-table
-   'entries
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :kind "kind" :type 'text)
-         (etaf-db-column :status "status" :type 'text)
-         (etaf-db-column :title "title" :type 'text :nullable t)
-         (etaf-db-column :body "body" :type 'text :nullable t)
-         (etaf-db-column :priority "priority" :type 'integer :nullable t)
-         (etaf-db-column :scheduled "scheduled" :type 'integer :nullable t)
-         (etaf-db-column :at "at" :type 'integer :nullable t)
-         (etaf-db-column :end_at "end_at" :type 'integer :nullable t)
-         (etaf-db-column :deadline "deadline" :type 'integer :nullable t)
-         (etaf-db-column :estimate "estimate" :type 'integer :nullable t)
-         (etaf-db-column :recurrence "recurrence" :type 'text :nullable t)
-         (etaf-db-column :area "area" :type 'text :nullable t)
-         (etaf-db-column :project "project" :type 'text :nullable t)
-         (etaf-db-column :stage "stage" :type 'text :nullable t)
-         (etaf-db-column :milestone "milestone" :type 'integer :nullable t)
-         (etaf-db-column :deleted "deleted" :type 'integer :nullable t)
-         (etaf-db-column :habit_target "habit_target" :type 'integer :nullable t)
-         (etaf-db-column :habit_period "habit_period" :type 'text :nullable t)
-         (etaf-db-column :habit_measure "habit_measure" :type 'text :nullable t)
-         (etaf-db-column :ref "ref" :type 'text :nullable t)
-         (etaf-db-column :container "container" :type 'text :nullable t)
-         (etaf-db-column :tags "tags" :type 'text :nullable t)
-         (etaf-db-column :created "created" :type 'integer :nullable t)
-         (etaf-db-column :updated "updated" :type 'integer :nullable t))
-   :id))
+(defconst etaf-agenda--store-schema
+  (etaf-db-define-schema 'etaf-agenda
+    :version 1
+    :tables
+    '((:name entries
+       :columns ((:id text :primary t)
+                 (:kind text)
+                 (:status text)
+                 (:title text :nullable t)
+                 (:body text :nullable t)
+                 (:priority integer :nullable t)
+                 (:scheduled integer :nullable t)
+                 (:at integer :nullable t)
+                 (:end_at integer :nullable t)
+                 (:deadline integer :nullable t)
+                 (:estimate integer :nullable t)
+                 (:recurrence text :nullable t)
+                 (:area text :nullable t)
+                 (:project text :nullable t)
+                 (:stage text :nullable t)
+                 (:milestone integer :nullable t)
+                 (:deleted integer :nullable t)
+                 (:habit_target integer :nullable t)
+                 (:habit_period text :nullable t)
+                 (:habit_measure text :nullable t)
+                 (:ref text :nullable t)
+                 (:container text :nullable t)
+                 (:tags text :nullable t)
+                 (:created integer :nullable t)
+                 (:updated integer :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_entries_status_deleted :status :deleted)
+                 (idx_entries_scheduled :scheduled)
+                 (idx_entries_deadline :deadline)
+                 (idx_entries_kind_deleted :kind :deleted)
+                 (idx_entries_project :project)))
+      (:name instances
+       :columns ((:id text :primary t)
+                 (:entry text)
+                 (:day integer)
+                 (:bucket integer)
+                 (:state text)
+                 (:value integer :nullable t)
+                 (:at integer :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_instances_bucket :bucket)
+                 (idx_instances_entry_day :entry :day)
+                 (idx_instances_day :day)))
+      (:name logs
+       :columns ((:id text :primary t)
+                 (:entry text)
+                 (:day integer :nullable t)
+                 (:at integer :nullable t)
+                 (:event text)
+                 (:note text :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_logs_entry_at :entry (:at . desc))))
+      (:name containers
+       :columns ((:id text :primary t)
+                 (:name text)
+                 (:kind text :nullable t)
+                 (:parent text :nullable t)
+                 (:goal text :nullable t)
+                 (:start integer :nullable t)
+                 (:due integer :nullable t)
+                 (:status text :nullable t)
+                 (:deleted integer :nullable t)
+                 (:sort integer :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_containers_deleted_sort :deleted :sort)))
+      (:name meta
+       :columns ((:key text :primary t)
+                 (:value text :nullable t))
+       :primary-key (:key))))
+  "Declarative multi-table `etaf-db' v2 schema for `etaf-agenda'.")
 
-(defun etaf-agenda--instances-table ()
-  "Return the `instances' table metadata."
-  (etaf-db-table
-   'instances
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :entry "entry" :type 'text)
-         (etaf-db-column :day "day" :type 'integer)
-         (etaf-db-column :bucket "bucket" :type 'integer)
-         (etaf-db-column :state "state" :type 'text)
-         (etaf-db-column :value "value" :type 'integer :nullable t)
-         (etaf-db-column :at "at" :type 'integer :nullable t))
-   :id))
-
-(defun etaf-agenda--logs-table ()
-  "Return the `logs' table metadata."
-  (etaf-db-table
-   'logs
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :entry "entry" :type 'text)
-         (etaf-db-column :day "day" :type 'integer :nullable t)
-         (etaf-db-column :at "at" :type 'integer :nullable t)
-         (etaf-db-column :event "event" :type 'text)
-         (etaf-db-column :note "note" :type 'text :nullable t))
-   :id))
-
-(defun etaf-agenda--containers-table ()
-  "Return the `containers' table metadata."
-  (etaf-db-table
-   'containers
-   (list (etaf-db-column :id "id" :type 'text :primary t)
-         (etaf-db-column :name "name" :type 'text)
-         (etaf-db-column :kind "kind" :type 'text :nullable t)
-         (etaf-db-column :parent "parent" :type 'text :nullable t)
-         (etaf-db-column :goal "goal" :type 'text :nullable t)
-         (etaf-db-column :start "start" :type 'integer :nullable t)
-         (etaf-db-column :due "due" :type 'integer :nullable t)
-         (etaf-db-column :status "status" :type 'text :nullable t)
-         (etaf-db-column :deleted "deleted" :type 'integer :nullable t)
-         (etaf-db-column :sort "sort" :type 'integer :nullable t))
-   :id))
-
-(defun etaf-agenda--meta-table ()
-  "Return the `meta' table metadata: schema version and workspace settings."
-  (etaf-db-table
-   'meta
-   (list (etaf-db-column :key "key" :type 'text :primary t)
-         (etaf-db-column :value "value" :type 'text :nullable t))
-   :key))
-
-(defconst etaf-agenda--tables
-  '((entries . etaf-agenda--entries-table)
-    (instances . etaf-agenda--instances-table)
-    (logs . etaf-agenda--logs-table)
-    (containers . etaf-agenda--containers-table)
-    (meta . etaf-agenda--meta-table))
-  "Table symbol and its descriptor function.")
+(defun etaf-agenda--store-db (store)
+  "Return the pooled `etaf-db' v2 handle owned by STORE."
+  (or (plist-get store :db)
+      (error "Agenda store has no active database handle")))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Schema version and migration
 ;;; ---------------------------------------------------------------------------
 
 (defconst etaf-agenda-schema-version 2
-  "Schema version this build writes.")
+  "Logical agenda data schema version stored in `meta'.")
 
 (defun etaf-agenda--store-meta-get (store key)
   "Return string value for KEY in STORE's `meta' table, or nil."
-  (let* ((page (etaf-agenda--store-page store 'meta (list :key key)))
-         (row (car (plist-get page :items))))
-    (plist-get row :value)))
+  (plist-get (etaf-db-select-one (etaf-agenda--store-db store) 'meta
+                                 :columns '(:value)
+                                 :where (list '= :key key))
+             :value))
 
 (defun etaf-agenda--store-meta-set (store key value)
   "Persist KEY -> VALUE (string) in STORE's `meta' table."
-  (etaf-agenda--store-apply
-   store 'meta
-   (list (list 'upsert (list :key key :value value)))))
+  (etaf-db-upsert (etaf-agenda--store-db store) 'meta
+                  (list :key key :value value)))
 
 (defun etaf-agenda--store-schema (store)
   "Return STORE's recorded schema version as an integer, or nil."
@@ -147,36 +139,37 @@
 (defun etaf-agenda--store-containers-by-id (store)
   "Return STORE's containers indexed by id."
   (let ((table (make-hash-table :test #'equal)))
-    (dolist (row (plist-get (etaf-agenda--store-page store 'containers) :items) table)
+    (dolist (row (etaf-db-select (etaf-agenda--store-db store) 'containers) table)
       (puthash (plist-get row :id) row table))))
 
 (defun etaf-agenda--migrate-1-to-2 (store)
   "Move STORE's single `container' column into area, project and stage."
-  (let ((containers (etaf-agenda--store-containers-by-id store))
-        (updates nil))
-    (dolist (entry (plist-get (etaf-agenda--store-page store 'entries) :items))
-      (let ((container (plist-get entry :container)))
-        (when container
-          (let* ((row (gethash container containers))
+  (let* ((db (etaf-agenda--store-db store))
+         (containers (etaf-agenda--store-containers-by-id store))
+         (rows (etaf-db-select db 'entries :where '(not-null :container))))
+    (when rows
+      (etaf-db-with-transaction db
+        (dolist (entry rows)
+          (let* ((container (plist-get entry :container))
+                 (row (gethash container containers))
                  (kind (plist-get row :kind))
                  (parent (plist-get row :parent))
                  (project-parent (gethash parent containers))
-                 (entry (plist-put (copy-sequence entry) :container nil))
-                 (entry (plist-put entry :stage (and (equal kind "stage") container)))
-                 (entry (plist-put entry :project
-                                   (pcase kind
-                                     ("project" container)
-                                     ("stage" parent)
-                                     (_ (plist-get entry :project)))))
-                 (entry (plist-put entry :area
-                                   (pcase kind
-                                     ("area" container)
-                                     ("project" parent)
-                                     ("stage" (plist-get project-parent :parent))
-                                     (_ (plist-get entry :area))))))
-            (push (list 'replace entry) updates)))))
-    (when updates
-      (etaf-agenda--store-apply store 'entries (nreverse updates)))))
+                 (updated (plist-put (copy-sequence entry) :container nil))
+                 (updated (plist-put updated :stage
+                                     (and (equal kind "stage") container)))
+                 (updated (plist-put updated :project
+                                     (pcase kind
+                                       ("project" container)
+                                       ("stage" parent)
+                                       (_ (plist-get entry :project)))))
+                 (updated (plist-put updated :area
+                                     (pcase kind
+                                       ("area" container)
+                                       ("project" parent)
+                                       ("stage" (plist-get project-parent :parent))
+                                       (_ (plist-get entry :area))))))
+            (etaf-db-update db 'entries updated)))))))
 
 (defconst etaf-agenda--migrations
   '((1 . etaf-agenda--migrate-1-to-2))
@@ -184,64 +177,88 @@
 
 (defun etaf-agenda--store-migrate (store)
   "Bring STORE to `etaf-agenda-schema-version'."
-  (condition-case error
+  (condition-case err
       (let ((version (or (etaf-agenda--store-schema store) 1)))
         (cond
          ((> version etaf-agenda-schema-version) 'read-only)
          ((= version etaf-agenda-schema-version) 'ok)
          (t
-          (while (< version etaf-agenda-schema-version)
-            (let ((step (cdr (assq version etaf-agenda--migrations))))
-              (unless step
-                (error "No migration from schema %d" version))
-              (funcall step store)
-              (setq version (1+ version))
-              (etaf-agenda--store-set-schema store version)))
+          (etaf-db-with-transaction (etaf-agenda--store-db store)
+            (while (< version etaf-agenda-schema-version)
+              (let ((step (cdr (assq version etaf-agenda--migrations))))
+                (unless step
+                  (error "No migration from schema %d" version))
+                (funcall step store)
+                (setq version (1+ version))
+                (etaf-agenda--store-set-schema store version))))
           'ok)))
-    (error error)))
+    (error err)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Lifecycle
 ;;; ---------------------------------------------------------------------------
 
-(defun etaf-agenda--store-source (file table)
-  "Return a Data Source over FILE for TABLE, creating the table if needed."
-  (let ((database (etaf-db-database file (funcall table))))
-    (etaf-db-initialize database)
-    (etaf-db-source database)))
-
 (defun etaf-agenda--store-open (&optional file)
-  "Open the store at FILE and return it."
-  (let* ((file (or file etaf-agenda-database-file))
-         (dir (file-name-directory file)))
-    (when dir (make-directory dir t))
-    (let* ((store (list :file file
-                        :sources (mapcar (lambda (entry)
-                                           (cons (car entry)
-                                                 (etaf-agenda--store-source
-                                                  file (cdr entry))))
-                                         etaf-agenda--tables)))
-           (status (etaf-agenda--store-migrate store)))
-      (plist-put store :schema status))))
+  "Open the pooled `etaf-db' v2 agenda store at FILE and return it."
+  (let* ((file (expand-file-name (or file etaf-agenda-database-file)))
+         (db (etaf-db-open file etaf-agenda--store-schema))
+         (store (list :file file :db db))
+         (status (etaf-agenda--store-migrate store)))
+    (plist-put store :schema status)))
 
 (defun etaf-agenda--store-close (store)
-  "Release STORE.  Sources hold no connection between calls."
-  (ignore store)
+  "Close STORE's pooled database connection."
+  (when-let* ((db (and store (plist-get store :db))))
+    (etaf-db-close db))
   nil)
 
-(defun etaf-agenda--store-source-of (store table)
-  "Return STORE's source for TABLE."
-  (or (cdr (assq table (plist-get store :sources)))
-      (error "No source for table %S" table)))
+;;; ---------------------------------------------------------------------------
+;;; Indexed Reads
+;;; ---------------------------------------------------------------------------
 
-;;; ---------------------------------------------------------------------------
-;;; Reads
-;;; ---------------------------------------------------------------------------
+(defun etaf-agenda--query-to-where (query)
+  "Convert equality plist/alist QUERY into a structured `:where' AST."
+  (cond
+   ((null query) nil)
+   ((and (proper-list-p query) (keywordp (car query)))
+    (cons 'and (cl-loop for (k v) on query by #'cddr collect (list '= k v))))
+   ((listp query)
+    (cons 'and (cl-loop for (k . v) in query collect (list '= k v))))
+   (t (error "Invalid agenda query: %S" query))))
 
 (defun etaf-agenda--store-page (store table &optional query)
-  "Return every row of TABLE matching QUERY."
-  (etaf-data-source-load-page (etaf-agenda--store-source-of store table)
-                              query 1 20000))
+  "Return rows of TABLE matching optional equality QUERY as a page plist."
+  (let* ((db (etaf-agenda--store-db store))
+         (items (etaf-db-select db table
+                                :where (etaf-agenda--query-to-where query))))
+    (list :items items :total (length items) :page 1 :page-size 20000)))
+
+(defun etaf-agenda--store-count-active-entries (store)
+  "Return count of non-deleted entries in STORE using indexed `COUNT(*)'."
+  (etaf-db-count (etaf-agenda--store-db store) 'entries
+                 :where '(or (is-null :deleted) (= :deleted 0))))
+
+(defun etaf-agenda--store-entries-by-status (store status &optional include-deleted)
+  "Return entries in STORE matching STATUS via `idx_entries_status_deleted'."
+  (etaf-db-select
+   (etaf-agenda--store-db store) 'entries
+   :where (if include-deleted
+              (list '= :status status)
+            (list 'and
+                  (list '= :status status)
+                  '(or (is-null :deleted) (= :deleted 0))))
+   :order-by '((:scheduled . asc) (:id . asc))))
+
+(defun etaf-agenda--store-entries-in-range (store from-ymd to-ymd)
+  "Return active entries scheduled or due between FROM-YMD and TO-YMD."
+  (etaf-db-select
+   (etaf-agenda--store-db store) 'entries
+   :where (list 'and
+                '(or (is-null :deleted) (= :deleted 0))
+                (list 'or
+                      (list 'between :scheduled from-ymd to-ymd)
+                      (list 'between :deadline from-ymd to-ymd)))
+   :order-by '((:scheduled . asc) (:deadline . asc) (:id . asc))))
 
 (defun etaf-agenda--ymd-bucket (ymd)
   "Return the YYYYMM bucket of YMD, an integer YYYYMMDD."
@@ -256,11 +273,9 @@
 
 (defun etaf-agenda--store-load (store month-ymd &optional full-year today-ymd)
   "Return the working set around MONTH-YMD as a plist.
-Loads instances for the previous, current and next month buckets around
-MONTH-YMD, plus the current and previous buckets around TODAY-YMD (so the
-21-day habit strip always stays complete regardless of the navigated date).
-When FULL-YEAR is non-nil, loads all 12 month buckets of MONTH-YMD's year."
-  (let* ((bucket (etaf-agenda--ymd-bucket month-ymd))
+Fetches adjacent YYYYMM buckets in one indexed IN query."
+  (let* ((db (etaf-agenda--store-db store))
+         (bucket (etaf-agenda--ymd-bucket month-ymd))
          (year (/ month-ymd 10000))
          (t-bucket (when today-ymd (etaf-agenda--ymd-bucket today-ymd)))
          (buckets (delete-dups
@@ -275,45 +290,60 @@ When FULL-YEAR is non-nil, loads all 12 month buckets of MONTH-YMD's year."
                           (when full-year
                             (cl-loop for m from 1 to 12
                                      collect (+ (* year 100) m)))))))
-         (instances (apply #'append
-                           (mapcar (lambda (b)
-                                     (plist-get (etaf-agenda--store-page
-                                                 store 'instances (list :bucket b))
-                                                :items))
-                                   buckets)))
-         (entries (etaf-agenda--store-page store 'entries nil))
-         (containers (etaf-agenda--store-page store 'containers nil)))
-    (list :entries (plist-get entries :items)
+         (instances (etaf-db-select db 'instances
+                                    :where (list 'in :bucket buckets)
+                                    :order-by '((:day . asc) (:id . asc))))
+         (entries (etaf-db-select db 'entries :order-by '((:id . asc))))
+         (containers (etaf-db-select db 'containers
+                                     :order-by '((:sort . asc) (:id . asc)))))
+    (list :entries entries
           :instances instances
-          :containers (plist-get containers :items))))
+          :containers containers)))
 
 (defun etaf-agenda--store-instances-for-entry (store entry-id)
   "Return all instance rows belonging to ENTRY-ID in STORE."
-  (plist-get (etaf-agenda--store-page store 'instances (list :entry entry-id))
-             :items))
+  (etaf-db-select (etaf-agenda--store-db store) 'instances
+                  :where (list '= :entry entry-id)
+                  :order-by '((:day . asc))))
 
-(defun etaf-agenda--store-logs-for-entry (store entry-id)
+(defun etaf-agenda--store-logs-for-entry (store entry-id &optional limit)
   "Return recent log rows for ENTRY-ID in STORE, newest first."
-  (let ((items (plist-get (etaf-agenda--store-page
-                           store 'logs (list :entry entry-id))
-                          :items)))
-    (sort (copy-sequence items)
-          (lambda (a b)
-            (> (or (plist-get a :at) 0)
-               (or (plist-get b :at) 0))))))
+  (etaf-db-select (etaf-agenda--store-db store) 'logs
+                  :where (list '= :entry entry-id)
+                  :order-by '((:at . desc))
+                  :limit limit))
 
 ;;; ---------------------------------------------------------------------------
-;;; Writes
+;;; Transactional Writes
 ;;; ---------------------------------------------------------------------------
+
+(defun etaf-agenda--apply-one (db table op payload)
+  "Apply single mutation OP with PAYLOAD to TABLE on DB."
+  (let ((pk (if (eq table 'meta) :key :id)))
+    (pcase op
+      ('insert (etaf-db-insert db table payload))
+      ('upsert (etaf-db-upsert db table payload))
+      ((or 'update 'replace)
+       (let ((changes (etaf-db-update db table payload)))
+         (when (zerop changes)
+           (signal 'etaf-db-error
+                   (list (format "Missing %S row for key %S"
+                                 table (plist-get payload pk)))))
+         changes))
+      ('delete
+       (let ((key (if (listp payload) (plist-get payload pk) payload)))
+         (etaf-db-delete db table :where (list '= pk key))))
+      (_ (signal 'etaf-db-error
+                 (list (format "Unsupported agenda mutation: %S" op)))))))
 
 (defun etaf-agenda--store-apply (store table operations)
-  "Apply OPERATIONS, a list of (OPERATION PAYLOAD), to TABLE atomically."
+  "Apply OPERATIONS, a list of `(OPERATION PAYLOAD)', to TABLE atomically."
   (when operations
-    (let* ((source (etaf-agenda--store-source-of store table))
-           (batch (plist-get (etaf-data-source-capabilities source) :mutate-batch)))
-      (unless batch
-        (error "The %S source has no atomic batch capability" table))
-      (funcall batch operations))))
+    (let ((db (etaf-agenda--store-db store)))
+      (etaf-db-with-transaction db
+        (mapcar (lambda (entry)
+                  (etaf-agenda--apply-one db table (car entry) (cadr entry)))
+                operations)))))
 
 (provide 'etaf-agenda-store)
 ;;; etaf-agenda-store.el ends here

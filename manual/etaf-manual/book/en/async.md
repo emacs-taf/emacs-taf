@@ -158,6 +158,98 @@ Return non-nil while JOB has neither settled nor been cancelled.
 
 **Semantics.** A job is live from the moment `etaf-process-run` returns until its callback has been called or it is cancelled. Use it to skip starting a second request while one is pending.
 
+## Reusable JSON CLI services
+
+<!-- index: etaf-cli-service-create; etaf-cli-service-call; JSON CLI service; superseding cancellation -->
+
+Applications that invoke one command-line tool repeatedly (for searches, list refreshes, or mutations) share common lifecycle needs: resolving bundled helper paths even under native compilation, superseding stale requests that share a logical key, decoding UTF-8 JSON stdout while capturing stderr, enforcing per-call timeouts, and cancelling in-flight subprocesses automatically when the owning ETAF effect scope disposes. The `etaf-cli-service-*` interface packages that lifecycle into a reusable handle.
+
+#### Function: etaf-cli-service-package-root (feature marker-file &optional load-file)
+
+Resolve the root directory of FEATURE containing MARKER-FILE.
+
+**Arguments.** FEATURE is a feature symbol or name; MARKER-FILE is a relative file or directory path checked inside each candidate root; optional LOAD-FILE overrides `load-file-name`.
+
+**Semantics.** Searches candidate directories derived from LOAD-FILE (ignoring `.eln` native-compiled paths), `locate-library`, `package-alist` and `buffer-file-name`, checking both a candidate directory and its parent when the file lives under `lisp/`. Returns the first candidate containing MARKER-FILE, falling back to the first candidate or `default-directory`.
+
+**Returns.** A directory name ending with a directory separator.
+
+**See also.** `etaf-cli-service-create`.
+
+#### Function: etaf-cli-service-create (&key name program args-fn cwd env timeout-seconds decode-fn)
+
+Create a reusable asynchronous JSON-CLI service handle.
+
+**Arguments.** NAME labels subprocesses (default `"etaf-cli"`). PROGRAM is a string, a list of command-prefix strings, a zero-argument function returning either, or nil when ARGS-FN or `:args` supplies the full argv. ARGS-FN transforms `:args` into a list of strings. CWD and ENV supply the working directory and prepended `"NAME=VALUE"` environment strings (directly or via zero-argument functions). TIMEOUT-SECONDS is nil or a positive default timeout in seconds. DECODE-FN decodes stdout text; nil uses UTF-8 JSON decoding (objects as plists, arrays as lists, null and false as nil).
+
+**Semantics.** When called inside an active ETAF effect scope (`etaf-current-effect-scope`), registers `etaf-cli-service-dispose` with `etaf-on-scope-dispose` automatically so every in-flight process and timer stops when the scope tears down.
+
+**Returns.** A CLI service handle.
+
+**Errors.** `error→ wrong-type-argument` when TIMEOUT-SECONDS is invalid or ARGS-FN or DECODE-FN is not a function.
+
+**See also.** `etaf-cli-service-call`, `etaf-cli-service-call-sync`, `etaf-cli-service-dispose`.
+
+#### Function: etaf-cli-service-p (x)
+
+Return non-nil when X is a CLI service handle created by `etaf-cli-service-create`.
+
+**Returns.** `t` when X is a CLI service handle, nil otherwise.
+
+#### Function: etaf-cli-service-call (service &key args key input timeout on-success on-error)
+
+Run CLI SERVICE asynchronously with ARGS.
+
+**Arguments.** SERVICE is a handle from `etaf-cli-service-create`. ARGS is passed directly (or through `:args-fn`) to build the command vector. Optional KEY cancels any prior in-flight request carrying the same `equal` key before starting. Optional INPUT writes UTF-8 text to stdin and closes stdin. Optional TIMEOUT overrides SERVICE's default timeout. ON-SUCCESS receives the decoded stdout value; ON-ERROR receives a structured failure plist (`:ok nil :status ... :exit ... :message ... :stdout ... :stderr ... :command ...`).
+
+**Semantics.** Captures stdout and stderr separately, decodes stdout only on exit status 0, and defers callback delivery out of active render or reactive tracking phases. Superseded, cancelled, or disposed requests settle silently without invoking callbacks.
+
+**Returns.** An integer call identifier.
+
+**Errors.** `error→ wrong-type-argument` when SERVICE is not a CLI service handle, TIMEOUT is invalid, or the resolved command is not a non-empty list of strings.
+
+**See also.** `etaf-cli-service-cancel`, `etaf-cli-service-call-sync`.
+
+#### Function: etaf-cli-service-cancel (service &optional key)
+
+Cancel the in-flight request matching KEY (or integer call identifier) on SERVICE, or every in-flight request when KEY is nil.
+
+**Semantics.** Deletes the underlying subprocess, cancels its timeout and deferred callbacks, cleans up stream buffers, and prevents callbacks from running.
+
+**Returns.** The integer count of cancelled requests.
+
+**See also.** `etaf-cli-service-cancel-all`, `etaf-cli-service-dispose`.
+
+#### Function: etaf-cli-service-cancel-all (service)
+
+Cancel every in-flight request on SERVICE.
+
+**Returns.** The integer count of cancelled requests.
+
+**See also.** `etaf-cli-service-cancel`, `etaf-cli-service-dispose`.
+
+#### Function: etaf-cli-service-dispose (service)
+
+Dispose SERVICE, cancelling all in-flight processes and timers cleanly.
+
+**Semantics.** Idempotent and safe to invoke repeatedly or from `etaf-on-scope-dispose`. Marks SERVICE disposed so any deferred completion is suppressed.
+
+**Returns.** nil.
+
+**See also.** `etaf-cli-service-create`, `etaf-cli-service-cancel-all`.
+
+#### Function: etaf-cli-service-call-sync (service &key args input timeout)
+
+Run CLI SERVICE synchronously with ARGS and optional INPUT and TIMEOUT.
+
+**Arguments.** SERVICE, ARGS, INPUT and TIMEOUT follow `etaf-cli-service-call`.
+
+**Semantics.** Executes the command synchronously without a shell, captures stdout and stderr separately, and decodes stdout with SERVICE's decoder (UTF-8 JSON by default).
+
+**Returns.** `(:ok t :value DECODED :exit 0 :stderr TEXT)` on success, or a structured error plist with `:ok nil` on non-zero exit, timeout, launch failure, or decode error.
+
+**See also.** `etaf-cli-service-create`, `etaf-cli-service-call`.
+
 ## Errors and recovery
 
 <!-- index: etaf-async-error; etaf-async-timeout; etaf-async-cancelled -->

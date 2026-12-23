@@ -73,6 +73,49 @@
 ;;;###autoload (autoload 'etaf-process-live-p "etaf-data" nil nil)
 ;; Return non-nil while JOB has neither settled nor been cancelled.
 ;;
+;; Function: etaf-cli-service-package-root (feature marker-file &optional load-file)
+;;;###autoload (autoload 'etaf-cli-service-package-root "etaf-data" nil nil)
+;; Resolve the root directory of FEATURE containing MARKER-FILE, handling
+;; native-compiled `.eln' files, LOAD-FILE, `locate-library', `package-alist',
+;; and `buffer-file-name'.
+;;
+;; Function: etaf-cli-service-create (&key name program args-fn cwd env timeout-seconds decode-fn)
+;;;###autoload (autoload 'etaf-cli-service-create "etaf-data" nil nil)
+;; Create a reusable asynchronous JSON-CLI service handle with per-key
+;; superseding cancellation, built-in timeouts, UTF-8 JSON decoding (or custom
+;; DECODE-FN), stderr capture, and automatic `etaf-on-scope-dispose' binding when
+;; called inside an active ETAF effect scope.
+;;
+;; Function: etaf-cli-service-p (x)
+;;;###autoload (autoload 'etaf-cli-service-p "etaf-data" nil nil)
+;; Return non-nil when X is an `etaf-cli-service' handle.
+;;
+;; Function: etaf-cli-service-call (service &key args key input timeout on-success on-error)
+;;;###autoload (autoload 'etaf-cli-service-call "etaf-data" nil nil)
+;; Run CLI SERVICE asynchronously with ARGS.  A non-nil KEY cancels any prior
+;; in-flight invocation for that KEY before starting.  INPUT writes UTF-8 text
+;; to stdin; TIMEOUT overrides SERVICE's default timeout; ON-SUCCESS receives
+;; decoded stdout and ON-ERROR receives a structured failure plist.
+;;
+;; Function: etaf-cli-service-cancel (service &optional key)
+;;;###autoload (autoload 'etaf-cli-service-cancel "etaf-data" nil nil)
+;; Cancel in-flight request matching KEY (or call id) on SERVICE, or every
+;; request when KEY is nil.  Return the number of cancelled requests.
+;;
+;; Function: etaf-cli-service-cancel-all (service)
+;;;###autoload (autoload 'etaf-cli-service-cancel-all "etaf-data" nil nil)
+;; Cancel every in-flight request on SERVICE and return the cancelled count.
+;;
+;; Function: etaf-cli-service-dispose (service)
+;;;###autoload (autoload 'etaf-cli-service-dispose "etaf-data" nil nil)
+;; Dispose SERVICE, cancelling all in-flight processes and timers cleanly.
+;; Safe to call repeatedly and from `etaf-on-scope-dispose'.
+;;
+;; Function: etaf-cli-service-call-sync (service &key args input timeout)
+;;;###autoload (autoload 'etaf-cli-service-call-sync "etaf-data" nil nil)
+;; Run CLI SERVICE synchronously with ARGS and optional INPUT and TIMEOUT.
+;; Return `(:ok t :value DECODED :exit 0 :stderr TEXT)' or an error plist.
+;;
 ;; Function: etaf-data-cancel (controller)
 ;;;###autoload (autoload 'etaf-data-cancel "etaf-data" nil nil)
 ;; Cancel CONTROLLER's pending request without stopping it; return CONTROLLER.
@@ -511,9 +554,11 @@
 
 (require 'etaf)
 (require 'etaf-async)
+(require 'etaf-data-source)
 (require 'etaf-data-controller)
 (require 'etaf-store)
 (require 'etaf-process)
+(require 'etaf-cli-service)
 (require 'etaf-list-cache)
 
 (provide 'etaf-data)

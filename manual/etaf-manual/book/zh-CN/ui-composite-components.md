@@ -273,7 +273,7 @@ Markdown 文档操作被拒绝时的条件。
 
 <!-- index: etaf-doc; 文档缓存; 二维码; QuickJS 排版; 活文档资产; 文档协议; 编辑组件 -->
 
-`etaf-doc` 包集中提供各文档应用共用的非语法层基础设施（包含 `etaf-doc-markdown-*` 以及六个可复用子系统）：有界 LRU 远程图片缓存、异步二维码生成、原生 QuickJS Mermaid 与 MathJax 排版、工作区沙箱活文档资产、带 schema 校验的自定义节点协议，以及编辑类 UI 组件。
+`etaf-doc` 包集中提供各文档应用共用的文档基础设施（包含 `etaf-doc-markdown-*`，以及 YAML Frontmatter、源码跨度溯源、有界 LRU 远程图片缓存、异步二维码生成、原生 QuickJS Mermaid 与 MathJax 排版、共享阅读主题、工作区沙箱活文档资产、带 schema 校验的自定义节点协议、渲染上下文适配器、可排序高亮表格、独立目录大纲侧窗、实时预览文件监听与分屏同步，以及共享容器与编辑类组件）。
 
 ### 文档缓存
 
@@ -496,6 +496,378 @@ Markdown 文档操作被拒绝时的条件。
 #### Function: etaf-doc-widget-diff-pair-rows (ops)
 
 将归一化差异操作 OPS 分组为双栏视图的 `(LEFT . RIGHT)` 配对行。
+
+### YAML Frontmatter
+
+#### Function: etaf-doc-frontmatter-split (text)
+
+从 TEXT 中分离 YAML frontmatter，返回 plist `(:frontmatter :body :bounds :raw-header)`；TEXT 不含合法 YAML frontmatter 块时返回 nil。
+
+#### Function: etaf-doc-frontmatter-parse (text)
+
+将 TEXT 中的 YAML frontmatter 解析为保序 alist `((KEY . VAL) ...)`。将 `true` 映射为 `t`、`false` 映射为 `:false`、`null`/`~`/空值映射为 nil、整数与浮点数映射为数值（ISO 日期保持字符串）、行内与块级序列映射为列表、标量映射为去引号字符串。
+
+#### Function: etaf-doc-frontmatter-patch (text updates)
+
+按 alist UPDATES 更新 TEXT 中的 YAML frontmatter，保留既有键顺序、注释及未改动行的格式；将键映射为 `:delete` 可删除该键。
+
+#### Function: etaf-doc-frontmatter-serialize (alist)
+
+将保序 ALIST 格式化为带 `---` 分隔线的完整 YAML frontmatter 块字符串。
+
+### 源码跨度溯源
+
+#### Function: etaf-doc-span-propertize (text span)
+
+返回为 TEXT 副本打上 SPAN `(BEG . END)` 源码跨度文本属性后的字符串，并在空白边界切分使各个词在自动折行后仍保留精确源偏移。
+
+#### Function: etaf-doc-span-at (buffer pos &optional prefer-before)
+
+以 O(1) 返回 BUFFER 中 POS 对应的从 0 起算源码字符偏移，无源码跨度时返回 nil。PREFER-BEFORE 非 nil 时在边界优先检查 POS 前一字符。
+
+#### Function: etaf-doc-span-shift-tree (nodes delta)
+
+返回将 AST 列表 NODES 中全部 `:begin`、`:end` 与 `:source-span` 偏移量平移整数 DELTA 后的列表。
+
+### 渲染上下文
+
+#### Function: etaf-doc-ctx-make (&rest args)
+
+从关键字参数 ARGS 构造轻量级文档渲染上下文适配器，将文档应用桥接到共享 `etaf-doc` 容器与组件渲染器，而不让 `etaf-doc` 耦合具体应用结构。
+
+#### Function: etaf-doc-ctx-paint-node (ctx node)
+
+在收窄后的文档渲染上下文 CTX 中绘制单个子节点 NODE。
+
+#### Function: etaf-doc-ctx-length-columns (length available)
+
+相对 AVAILABLE 列宽把水平 LENGTH 规格解析为整数字符格数。
+
+#### Function: etaf-doc-ctx-vertical-length (length)
+
+将 LENGTH 归一化为 Ebox 接受的垂直间距规格。
+
+#### Function: etaf-doc-ctx-border-width (length &optional default-px)
+
+将已解析的 LENGTH 规格转换为有界 `(px N)` 边框宽度，缺省取 DEFAULT-PX。
+
+#### Function: etaf-doc-ctx-padding-spec (pad)
+
+将 PAD 归一化为双轴 `((lh V) (ch H))` 内边距规格。
+
+#### Function: etaf-doc-ctx-chrome-inset (pad-h &optional border-cols)
+
+返回 `2 * PAD-H + BORDER-COLS` 占用的水平字符格数（BORDER-COLS 默认为 2）。
+
+### 可排序与高亮表格
+
+#### Function: etaf-doc-table-parse-int-list (text)
+
+从空格或逗号分隔的 TEXT 中解析正整数列表。
+
+#### Function: etaf-doc-table-parse-cell-coords (text)
+
+将 TEXT 中的 `ROW:COL` 对解析为 `(ROW . COL)` cons 列表。
+
+#### Function: etaf-doc-table-sort-rows (rows col-idx dir &optional key-fn)
+
+按从 0 起算的第 COL-IDX 列和方向 DIR（`asc` 或 `desc`）对正文行 ROWS 排序，可选 KEY-FN 提取排序键。
+
+#### Function: etaf-doc-table-tsv (rows &optional cell-text-fn)
+
+将表格 ROWS 格式化为制表符分隔文本以便复制到剪贴板，可选 CELL-TEXT-FN 提取单元格文本。
+
+#### Function: etaf-doc-table-column-widths (raw-widths avail &optional opts)
+
+按 OPTS 在 AVAIL 列宽内收敛或扩展 RAW-WIDTHS（支持注水均衡、按比例压缩与宽表突破）。
+
+#### Function: etaf-doc-table-view (spec)
+
+根据 plist SPEC 渲染统一的可排序、可复制且支持行/列/单元格高亮的表格 View。
+
+### 独立目录大纲侧窗
+
+#### Function: etaf-doc-outline-clamp-width (width &optional min-w max-w default-w)
+
+将目录大纲侧窗宽度 WIDTH 钳制在 `[MIN-W..MAX-W]` 区间内，缺省取 DEFAULT-W。
+
+#### Function: etaf-doc-outline-row-ref (key &optional prefix)
+
+使用可选 PREFIX 为大纲条目 KEY 生成确定性的宿主 `:ref` 符号。
+
+#### Function: etaf-doc-outline-sync-viewport (toc-buffer active-ref &optional keep-viewport still-active-fn)
+
+在 TOC-BUFFER 的窗口内保持 ACTIVE-REF 可见，遵守 KEEP-VIEWPORT 与可选存活谓词 STILL-ACTIVE-FN。
+
+#### Function: etaf-doc-outline-close (config)
+
+关闭并清理 CONFIG 描述的独立目录大纲侧窗。
+
+#### Function: etaf-doc-outline-open (config)
+
+打开或聚焦 CONFIG 描述的独立目录大纲侧窗。
+
+#### Function: etaf-doc-outline-toggle (config &optional arg)
+
+切换 CONFIG 描述的独立目录大纲侧窗，可选前缀参数 ARG 强制打开或关闭。
+
+### 实时预览监听、跟随滚动与分屏同步
+
+#### Function: etaf-doc-live-canonical-file (file)
+
+返回 FILE 用于监听表键的规范真实路径，路径非法时返回 nil。
+
+#### Function: etaf-doc-live-create-hub (&rest opts)
+
+按关键字参数 OPTS 创建实时预览文件监听与帧调度中心。
+
+#### Function: etaf-doc-live-lookup (hub file)
+
+返回 HUB 中为 FILE 注册的实时预览会话，未注册时返回 nil。
+
+#### Function: etaf-doc-live-hub-tables (hub)
+
+返回暴露 HUB 内部监听、会话与定时器哈希表的 plist，用于诊断与测试。
+
+#### Function: etaf-doc-live-dispatch-event (hub file token event)
+
+在唯一描述符身份令牌 TOKEN 护卫下，为 HUB 中的规范文件 FILE 分发 `filenotify` 事件 EVENT。
+
+#### Function: etaf-doc-live-watch-file (hub file)
+
+在 HUB 中以唯一身份令牌挂载或重挂 FILE 的 `filenotify` 监听（安全处理原子保存重挂）。
+
+#### Function: etaf-doc-live-register-file (hub file session)
+
+在 HUB 中为规范文件 FILE 注册 SESSION，同时挂载文件监听与保存钩子。
+
+#### Function: etaf-doc-live-unregister-file (hub file &optional session)
+
+停止 HUB 中对 FILE 的监听；提供 SESSION 时仅在其仍为当前所有者时注销。
+
+#### Function: etaf-doc-live-schedule (hub file &optional immediate delay)
+
+为 HUB 中的 FILE 调度合并的 16 ms / 60 ms 帧让渡重绘（指定 IMMEDIATE 或 DELAY 时按对应延迟执行）。
+
+#### Function: etaf-doc-live-same-line-p (buffer marker pos)
+
+以 O(1) 判断 MARKER 与 POS 是否位于 BUFFER 的同一行。
+
+#### Function: etaf-doc-live-schedule-scroll (session timer-key pending-key sync-fn &optional win new-start)
+
+将跨窗口跟随滚动合并到存放在 SESSION 的 TIMER-KEY 与 PENDING-KEY 下的 0 秒定时器上，并以 WIN 与 NEW-START 调用 SYNC-FN。
+
+#### Function: etaf-doc-live-cancel-scroll (session timer-key pending-key &optional marker-key)
+
+取消存放在 SESSION 的 TIMER-KEY、PENDING-KEY 及可选 MARKER-KEY 下的待决跟随滚动定时器与标记。
+
+#### Function: etaf-doc-live-close-window (window preview-param source-param source-win origin-buf)
+
+在不干扰无关窗格的前提下干净关闭分屏 WINDOW 或恢复 ORIGIN-BUF，并清理 PREVIEW-PARAM 与 SOURCE-PARAM 窗口参数。
+
+#### Function: etaf-doc-live-open-split (source-buf opts)
+
+按 plist OPTS 在 SOURCE-BUF 右侧打开非破坏性实时预览分屏。
+
+#### Function: etaf-doc-live-close-split (source-buf preview-buf preview-param source-param close-fn)
+
+在保留 SOURCE-BUF 窗口的前提下经 CLOSE-FN 关闭 PREVIEW-BUF 分屏，并清理窗口参数 PREVIEW-PARAM 与 SOURCE-PARAM。
+
+#### Function: etaf-doc-live-toggle-split (opts)
+
+按 plist OPTS 在单窗全览与源码并排实时预览分屏之间切换。
+
+### 共享布局、集合与交互容器视图
+
+#### Function: etaf-doc-node-box-view (ctx &optional opts)
+
+在渲染上下文 CTX 中按可选 OPTS 渲染带边框的 box 容器 View。
+
+#### Function: etaf-doc-node-card-view (ctx &optional opts)
+
+在渲染上下文 CTX 中按可选 OPTS 渲染 card 容器 View。
+
+#### Function: etaf-doc-nodes-parse-column-tracks (columns)
+
+解析列轨道字符串 COLUMNS 并返回轨道宽度规格列表，非法时返回 nil。
+
+#### Function: etaf-doc-nodes-column-widths (available tracks gap divider padding)
+
+在 AVAILABLE 列宽内计入 GAP、DIVIDER 与 PADDING，计算 TRACKS 各列的整数字符格宽列表。
+
+#### Function: etaf-doc-node-columns-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染响应式多列布局 View。
+
+#### Function: etaf-doc-node-callout-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染语义提示块（`note` 至 `danger`）View。
+
+#### Function: etaf-doc-node-details-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染单个可折叠 details View。
+
+#### Function: etaf-doc-node-align-view (ctx align &optional opts)
+
+在 CTX 中按 ALIGN 与可选 OPTS 渲染块级对齐容器 View。
+
+#### Function: etaf-doc-node-window-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染带标题栏外观的 window 容器 View。
+
+#### Function: etaf-doc-node-panel-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染边栏面板 edge-panel View。
+
+#### Function: etaf-doc-node-form-view (ctx rows &optional opts)
+
+在 CTX 中按可选 OPTS 渲染下划线表单 ROWS 的 View。
+
+#### Function: etaf-doc-node-log-view (ctx rows &optional opts)
+
+在 CTX 中按可选 OPTS 渲染结构化日志 ROWS 的 View。
+
+#### Function: etaf-doc-node-statusbar-view (ctx keys &optional opts)
+
+在 CTX 中按可选 OPTS 为 KEYS 渲染状态栏 View。
+
+#### Function: etaf-doc-node-sparkline (text)
+
+将逗号或空格分隔的数字串 TEXT 转换为 Unicode 八分块迷你趋势图字符串。
+
+#### Function: etaf-doc-node-steps-view (ctx items &optional opts)
+
+在 CTX 中按可选 OPTS 为 ITEMS 渲染纵向步骤条 View。
+
+#### Function: etaf-doc-node-timeline-view (ctx events &optional opts)
+
+在 CTX 中按可选 OPTS 为 EVENTS 渲染纵向或横向时间轴 View。
+
+#### Function: etaf-doc-node-stat-card-view (ctx stat &optional opts)
+
+在 CTX 中按可选 OPTS 为 STAT 渲染单个四象限指标卡 View。
+
+#### Function: etaf-doc-node-stats-view (ctx stat-nodes &optional opts)
+
+在 CTX 中按可选 OPTS 为 STAT-NODES 渲染响应式多列指标网格 View。
+
+#### Function: etaf-doc-node-field-card-view (ctx)
+
+在 CTX 中渲染 API 参数卡片 View。
+
+#### Function: etaf-doc-node-field-list-view (ctx pairs)
+
+在 CTX 中为键值对 PAIRS 渲染三线表风格字段列表 View。
+
+#### Function: etaf-doc-node-file-tree-entry-info (text &optional strong-p)
+
+从文件树条目 TEXT 解析 `(NAME COMMENT DIFF FOCUS)` 元信息，可选 STRONG-P 指定强调标志。
+
+#### Function: etaf-doc-node-file-tree-view (ctx nodes &optional opts)
+
+在 CTX 中按可选 OPTS 为森林结构 NODES 渲染带框文件树 View。
+
+#### Function: etaf-doc-node-chat-view (ctx items &optional opts)
+
+在 CTX 中按可选 OPTS 为 ITEMS 渲染聊天对话流 View。
+
+#### Function: etaf-doc-node-tabs-view (ctx tabs &optional opts)
+
+在 CTX 中按可选 OPTS 为 TABS 渲染 `tabs`、`code-tabs` 或 `tab-panel` View。
+
+#### Function: etaf-doc-node-accordion-view (ctx raw-items &optional opts)
+
+在 CTX 中按可选 OPTS 为 RAW-ITEMS 渲染手风琴折叠组 View。
+
+#### Function: etaf-doc-node-swiper-view (ctx slides &optional opts)
+
+在 CTX 中按可选 OPTS 为 SLIDES 渲染轮播卡片 View。
+
+#### Function: etaf-doc-node-code-tree-view (ctx files &optional opts)
+
+在 CTX 中按可选 OPTS 为 FILES 渲染左侧文件树加右侧代码窗的 `code-tree` View。
+
+#### Function: etaf-doc-node-home-box-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染 `home-box` 首页展板 View。
+
+#### Function: etaf-doc-node-link-card-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染可点击的 `link-card` 链接卡 View。
+
+#### Function: etaf-doc-node-qrcode-view (ctx &optional opts)
+
+在 CTX 中按可选 OPTS 渲染居中二维码 View。
+
+### 可视化、对比与活文档组件
+
+#### Function: etaf-doc-widget-chart-parse-values (text)
+
+从空格或逗号分隔的 TEXT 中解析数值词元列表。
+
+#### Function: etaf-doc-widget-chart-parse-series (values-str &optional labels-str)
+
+从 VALUES-STR 与可选 LABELS-STR 解析 `((LABEL . NUMBER) ...)` 序列 alist。
+
+#### Function: etaf-doc-widget-chart-view (ctx kind series &optional opts)
+
+在 CTX 中按可选 OPTS 为 SERIES 渲染类型为 KIND（`line`、`bar`、`stacked` 或 `heatmap`）的图表 View。
+
+#### Function: etaf-doc-widget-progress-parse-row (line &optional allow-bare-number)
+
+将 LINE 解析为进度条数据 `(LABEL VALUE MAX PERCENT DISPLAY)`，格式非法时返回 nil；ALLOW-BARE-NUMBER 非 nil 时允许无标签裸数值行。
+
+#### Function: etaf-doc-widget-progress-view (ctx rows &optional opts)
+
+在 CTX 中按可选 OPTS 为 ROWS 渲染进度条组 View。
+
+#### Function: etaf-doc-widget-keymap-view (ctx pairs &optional opts)
+
+在 CTX 中按可选 OPTS 为 PAIRS 渲染无边框编辑风格快捷键表 View。
+
+#### Function: etaf-doc-widget-breadcrumb-view (ctx items &optional opts)
+
+在 CTX 中按可选 OPTS 为 ITEMS 渲染行内面包屑导航 View。
+
+#### Function: etaf-doc-widget-diff-view (ctx spec)
+
+在 CTX 中根据 SPEC 渲染双栏或单栏 LCS 差异对比组件 View。
+
+#### Function: etaf-doc-widget-pros-cons-view (ctx spec)
+
+在 CTX 中根据 SPEC 渲染无边框等高优缺点对比 View。
+
+#### Function: etaf-doc-widget-demo-view (ctx spec)
+
+在 CTX 中根据 SPEC 渲染带可折叠源码页脚的实时预览演示画布 View。
+
+#### Function: etaf-doc-widget-include-view (ctx data)
+
+在 CTX 中为工作区资产 DATA 渲染 `include` 源码片段卡片 View。
+
+#### Function: etaf-doc-widget-code-ref-view (ctx data)
+
+在 CTX 中为工作区资产 DATA 渲染 `code-ref` 符号或行切片源码卡片 View。
+
+#### Function: etaf-doc-widget-symbol-view (ctx data)
+
+在 CTX 中为内省数据 DATA 渲染实时 Emacs 符号 API 卡片 View。
+
+#### Function: etaf-doc-widget-project-tree-view (ctx data)
+
+在 CTX 中为目录树数据 DATA 渲染实时工作区 `project-tree` 卡片 View。
+
+#### Function: etaf-doc-widget-git-log-view (ctx data)
+
+在 CTX 中为版本库数据 DATA 渲染无边框编辑风格 `git-log` 提交列表 View。
+
+#### Function: etaf-doc-widget-git-diff-view (ctx data &optional default-title)
+
+在 CTX 中为版本库数据 DATA 及可选 DEFAULT-TITLE 渲染彩色 `git-diff` 卡片 View。
+
+#### Function: etaf-doc-widget-run-view (ctx spec)
+
+在 CTX 中根据 SPEC 渲染带显式确认门禁的 Runbook `run` 卡片 View。
 
 ## 错误与恢复
 

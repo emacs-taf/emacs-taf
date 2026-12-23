@@ -594,6 +594,274 @@
 
 **参见。** `etaf-animated-image`、`etaf-media-viewer`。
 
+## 可复用的视频观看工作台
+
+<!-- index: etaf-media-watch-create; etaf-media-watch-hud; etaf-media-watch-topbar; etaf-media-watch-stage; 观看控制器 -->
+
+完整的视频播放应用共用一套观看工作台：响应式播放状态 ref、4 Hz 零重排 Retained-Host HUD 轮询器、播控动作、全屏与画中画编排、周期进度保存、标准播控键位，以及响应式影院视图组件（`etaf-media-watch-hud`、`etaf-media-watch-topbar`、`etaf-media-watch-stage`）。`etaf-media-watch-*` 族在 `etaf-media` 中提供这些可复用能力。
+
+#### Function: etaf-media-watch-p (object)
+
+当 OBJECT 是由 `etaf-media-watch-create` 创建的观看控制器时返回非 nil。
+
+**返回。** 是观看控制器时返回 `t`，否则返回 nil。
+
+#### Function: etaf-media-watch-create (&key handle pip-handle pip-id buffer (speeds etaf-media-watch--default-speeds) (speed 1) (volume etaf-video-audio-volume) (audio t) (interval etaf-media-watch--default-interval) (save-interval etaf-media-watch--default-save-interval) on-save-progress on-ended on-close on-tick on-fullscreen-change on-pip-open on-pip-close on-pip-return subtitle-fn status-fn pip-view-fn pip-title-fn pip-theme-fn (pip-size 'medium) (pip-corner 'bottom-right) (time-ref 'etaf-watch-time) (duration-ref 'etaf-watch-duration) (cinema-time-ref 'etaf-watch-cinema-time) (pip-time-ref 'etaf-watch-pip-time) (subtitle-ref 'etaf-watch-subtitle) (pip-subtitle-ref 'etaf-watch-pip-subtitle) (status-ref 'etaf-watch-status))
+
+创建一个可复用的 4 Hz Retained-Host 视频观看控制器。
+
+**参数。** HANDLE 与 PIP-HANDLE 指定主舞台与画中画窗口挂载的 `etaf-video` 句柄；PIP-ID 是传给 `etaf-pip-open` 的符号；BUFFER 是宿主应用缓冲区。SPEEDS 指定倍速阶梯（默认 `'(0.5 0.75 1 1.25 1.5 2)`），SPEED、VOLUME 与 AUDIO 初始化播放状态，INTERVAL 设定 HUD 轮询周期（默认 0.25 秒），SAVE-INTERVAL 设定播放中周期保存进度的间隔（默认 5.0 秒）。ON-SAVE-PROGRESS、ON-ENDED、ON-CLOSE、ON-TICK、ON-FULLSCREEN-CHANGE、ON-PIP-OPEN、ON-PIP-CLOSE 与 ON-PIP-RETURN 挂接生命周期与遥测事件。SUBTITLE-FN 与 STATUS-FN 生成文本，通过 Retained-Host 就地推送到 TIME-REF、DURATION-REF、CINEMA-TIME-REF、PIP-TIME-REF、SUBTITLE-REF、PIP-SUBTITLE-REF 与 STATUS-REF。PIP-VIEW-FN、PIP-TITLE-FN、PIP-THEME-FN、PIP-SIZE 与 PIP-CORNER 配置悬浮画中画窗口。
+
+**语义。** 启动周期遥测定时器，通过 `etaf-runtime-update-host-content` 就地刷新 HUD 文本而不触发整页 View 重渲染，仅在离散播放状态变化时更新响应式 ref。在活动 ETAF effect scope 内创建时，自动向 `etaf-on-scope-dispose` 注册 `etaf-media-watch-dispose`。
+
+**返回。** 观看控制器对象。
+
+**参见。** `etaf-media-watch-configure`、`etaf-media-watch-ref`、`etaf-media-watch-dispose`。
+
+#### Function: etaf-media-watch-configure (watch &key (buffer :keep) (handle :keep) (pip-handle :keep) (on-fullscreen-change :keep) (on-save-progress :keep) (on-ended :keep) (on-close :keep) (on-tick :keep))
+
+在不重建响应式 ref 的前提下更新 WATCH 的可变运行时绑定。
+
+**语义。** 省略的参数（默认 `:keep`）保持原值，使长驻控制器在视图切换期间可以原地重绑宿主缓冲区、视频句柄或回调。
+
+**返回。** WATCH。
+
+#### Function: etaf-media-watch-ref (watch key)
+
+返回 WATCH 上 KEY 对应的响应式 ETAF ref。
+
+**参数。** KEY 可取 `:playing`、`:position`、`:duration`、`:progress`、`:speed`、`:volume`、`:audio`、`:muted`、`:buffering`、`:ended`、`:error`、`:fullscreen` 或 `:pip-active`。
+
+**返回。** 可经 `etaf-value` 读取的 ETAF ref。
+
+#### Function: etaf-media-watch-state (watch)
+
+返回 WATCH 当前播放状态的 detached plist 快照。
+
+**返回。** 包含当前播放、音量、倍速、缓冲、全屏与画中画状态的 plist。
+
+#### Function: etaf-media-watch-tick (watch)
+
+在 WATCH 上执行一次 4 Hz 遥测轮询、Retained-Host HUD 推送与钩子分发。
+
+**语义。** 读取活动视频句柄的 `etaf-video-state`，更新发生变化的 ref，就地推送时钟、字幕与状态文本，按周期触发 `:on-save-progress`，在自然播完时触发一次 `:on-ended`，并调用 `:on-tick`。释放后调用为空操作。
+
+**返回。** WATCH。
+
+#### Function: etaf-media-watch-play-pause (watch)
+
+切换 WATCH 的播放与暂停状态并返回更新后的播放布尔值。
+
+**语义。** 在活动句柄上调用 `etaf-video-toggle-playback`，同步 `:playing`，并在暂停时立即触发 `:on-save-progress`。
+
+**返回。** 播放中返回非 nil，暂停返回 nil。
+
+#### Function: etaf-media-watch-seek (watch seconds &optional relative)
+
+将 WATCH 跳转到 SECONDS；RELATIVE 非 nil 时按相对增量 SECONDS 跳转。
+
+**语义。** 已知总时长时把目标位置钳制在 `[0, duration]` 内，对活动句柄调用 `etaf-video-seek`，并立即刷新进度条与 HUD 时钟。
+
+**返回。** 目标播放位置（浮点秒数）。
+
+#### Function: etaf-media-watch-set-speed (watch speed)
+
+将 WATCH 的播放速率设为数值 SPEED，或执行符号动作 `cycle`、`up`、`down`、`reset`。
+
+**语义。** 按 WATCH 的倍速阶梯解析符号动作，同步 `:speed` 并调用 `etaf-video-set-speed`。
+
+**返回。** 新的播放速率。
+
+#### Function: etaf-media-watch-set-volume (watch volume &optional relative)
+
+将 WATCH 音量设为 `0..100`；RELATIVE 非 nil 时按增量 VOLUME 调整。
+
+**语义。** 将结果钳制到 `0..100`，音量升至大于 0 时自动解除静音，同步 `:volume` 并调用 `etaf-video-set-volume`。
+
+**返回。** 钳制后的整数音量。
+
+#### Function: etaf-media-watch-toggle-mute (watch)
+
+切换 WATCH 的静音状态。
+
+**语义。** 翻转 `:muted` 与 `:audio` ref，并调用 `etaf-video-set-audio`。
+
+**返回。** 静音时返回非 nil，否则返回 nil。
+
+#### Function: etaf-media-watch-toggle-fullscreen (watch &optional mode)
+
+切换 WATCH 的全屏模式 MODE（`window`、`frame` 或 `exit`）。
+
+**语义。** 在 WATCH 的宿主缓冲区上委托 `etaf-fullscreen-toggle` 或 `etaf-fullscreen-exit`，同步 `:fullscreen` 并触发 `:on-fullscreen-change`。
+
+**返回。** 切换后的全屏模式（`window`、`frame` 或 nil）。
+
+#### Function: etaf-media-watch-toggle-pip (watch &optional action)
+
+切换 WATCH 的悬浮画中画，或执行显式 ACTION（`open`、`close` 或 `return`）。
+
+**语义。** 打开画中画前先退出全屏，再用 `:pip-id` 与 `:pip-view-fn` 调用 `etaf-pip-open`，同步 `:pip-active`，关闭时保存进度并分发 `:on-pip-open`、`:on-pip-close` 与 `:on-pip-return`。
+
+**返回。** 打开画中画返回 `t`，关闭或返回主窗返回 nil。
+
+#### Function: etaf-media-watch-dispose (watch)
+
+幂等释放 WATCH。
+
+**语义。** 停止轮询定时器、保存一次进度、退出活动的全屏与画中画窗口并调用 `:on-close`。可安全重复调用或注册到 `etaf-on-scope-dispose`。
+
+**返回。** nil。
+
+#### Function: etaf-media-watch-keys (watch &key extra (seek-step 10) (volume-step 10) on-prev on-next on-cc on-close)
+
+返回驱动 WATCH 播控的标准 ETAF `:keys` 绑定列表，并与可选 EXTRA 覆盖项合并。
+
+**参数。** SEEK-STEP（默认 10 秒）设定 `j`/`l` 快退快进步长；VOLUME-STEP（默认 10）设定 `[`/`]` 音量步长；ON-PREV、ON-NEXT、ON-CC 与 ON-CLOSE 分别绑定 `P`/`<`、`N`/`>`、`c` 与 `q`；EXTRA 为 `(KEY FN DESC)` 列表，覆盖同键默认绑定。
+
+**返回。** `:keys` 键位绑定列表。
+
+#### Function: etaf-media-watch-fit-canvas (aspect-or-size stage-cols stage-rows cell-w cell-h)
+
+按单元像素尺寸 CELL-W × CELL-H，计算在 STAGE-COLS × STAGE-ROWS 舞台内紧贴容纳 ASPECT-OR-SIZE 的 `(COLUMNS . ROWS)`。
+
+**参数。** ASPECT-OR-SIZE 可为正宽高比数值、`(WIDTH . HEIGHT)` cons 或含 `:width`/`:height` 的 plist（缺省按 16:9 计算）。
+
+**返回。** 正整数对 `(COLUMNS . ROWS)`。
+
+#### Component: etaf-media-watch-hud (&key watch px-w cols rows cw gap-mid palette playing buffering audio-on volume speed cc-on volume-step progress-ref progress-fill-ref progress-id time-ref time-text on-seek on-toggle on-prev on-next on-toggle-audio on-vol-delta on-cycle-speed on-toggle-cc extra-right ref-prefix position left top width height)
+
+渲染面向全屏与画中画视频视图的 4 档响应式 Retained-HUD 播控栏。
+
+**参数。** WATCH 可选提供默认播放状态 ref、时钟与回调；显式传入的状态与回调 prop 优先覆盖 WATCH。PX-W、COLS、ROWS 与 CW 控制响应式分档（在窄画中画窗口自动隐藏次要控件）；GAP-MID 在较高舞台中插入一行留白；PALETTE 提供语义色板（`:panel`、`:chip`、`:line`、`:hover`、`:ink`、`:muted`、`:accent`、`:accent-soft`、`:accent-text`）并自动回退到 ETAF Theme。EXTRA-RIGHT 追加右侧扩展芯片；REF-PREFIX 为稳定 host ref 加前缀；POSITION、LEFT、TOP、WIDTH 与 HEIGHT 放置播控栏。
+
+**返回。** 一个 View。
+
+#### Component: etaf-media-watch-topbar (&key title badge meta cols fs-mode palette on-drawer on-toggle-frame on-toggle-pip on-exit frame-key pip-key exit-help ref-prefix position left top width height)
+
+渲染对齐控件的超薄 1 行纯影院全屏顶栏。
+
+**参数。** TITLE、BADGE 与 META 按 COLS 宽度展示标题、画质或状态徽标与元信息。FS-MODE 表示当前全屏档位（`window` 或 `frame`）。PALETTE 提供语义色板。ON-DRAWER、ON-TOGGLE-FRAME、ON-TOGGLE-PIP 与 ON-EXIT 绑定顶栏按钮；FRAME-KEY、PIP-KEY 与 EXIT-HELP 自定义提示与键标；REF-PREFIX 为 ref 加前缀；POSITION、LEFT、TOP、WIDTH 与 HEIGHT 放置顶栏。
+
+**返回。** 一个 View。
+
+#### Component: etaf-media-watch-stage (&key watch src handle aspect stage-cols stage-rows cw lh mode autoplay loop audio volume speed display-fps device-pixel-ratio scrim-bg subtitle-ref subtitle-text show-subtitle on-toggle overlay ref)
+
+渲染居中暗色影院视频舞台及可选的 Retained-Host 字幕条。
+
+**参数。** WATCH 可选提供句柄、音频、音量、倍速、播停切换与字幕 ref 默认值。SRC 是 `etaf-video` 源；ASPECT、STAGE-COLS、STAGE-ROWS、CW 与 LH 经 `etaf-media-watch-fit-canvas` 计算画布格数；MODE、AUTOPLAY、LOOP、AUDIO、VOLUME、SPEED、DISPLAY-FPS 与 DEVICE-PIXEL-RATIO 透传给 `etaf-video`。SCRIM-BG 设定影院幕布背景色；SHOW-SUBTITLE 附加由 SUBTITLE-REF 寻址、初始文本为 SUBTITLE-TEXT 的 1 行字幕条；OVERLAY 用自定义浮层 View 替代视频节点；ON-TOGGLE 响应点击舞台；REF 附加宿主 ref。
+
+**返回。** 一个 View。
+
+#### Property: :on-save-progress
+
+`etaf-media-watch-create` 与 `etaf-media-watch-configure` 的播放进度持久化回调。
+
+**参数。** nil 或三参函数 `(WATCH POSITION DURATION)`；可选。
+
+**语义。** 播放期间按 `:save-interval` 周期调用，并在暂停、自然播完、画中画关闭与控制器释放时触发，供应用保存观看断点而无需单独轮询。
+
+**参见。** `etaf-media-watch-create`、`etaf-media-watch-dispose`。
+
+#### Property: :on-tick
+
+`etaf-media-watch-create` 与 `etaf-media-watch-configure` 的遥测节拍回调。
+
+**参数。** nil 或双参函数 `(WATCH STATE)`；可选。
+
+**语义。** 每次 `etaf-media-watch-tick` 完成 4 Hz 遥测轮询后触发，传入观看控制器与最新的 detached `etaf-video-state` plist（无挂载视频时为 nil）。
+
+**参见。** `etaf-media-watch-tick`、`etaf-media-watch-create`。
+
+#### Property: :on-fullscreen-change
+
+`etaf-media-watch-create` 与 `etaf-media-watch-configure` 的全屏状态变更回调。
+
+**参数。** nil 或单参函数 `(MODE)`；可选。
+
+**语义。** 每当 `etaf-media-watch-toggle-fullscreen` 进入、切换或退出全屏时触发，传入 `window`、`frame` 或 nil。
+
+**参见。** `etaf-media-watch-toggle-fullscreen`、`etaf-fullscreen-toggle`。
+
+#### Property: :on-pip-open
+
+`etaf-media-watch-create` 的画中画打开回调。
+
+**参数。** nil 或单参函数 `(WATCH)`；可选。
+
+**语义。** `etaf-media-watch-toggle-pip` 打开悬浮画中画窗口后触发。
+
+**参见。** `etaf-media-watch-toggle-pip`、`:on-pip-close`、`:on-pip-return`。
+
+#### Property: :on-pip-close
+
+`etaf-media-watch-create` 的画中画关闭回调。
+
+**参数。** nil 或单参函数 `(WATCH)`；可选。
+
+**语义。** 观看控制器的悬浮画中画窗口关闭（含释放期间关闭）并保存进度后触发。
+
+**参见。** `etaf-media-watch-toggle-pip`、`:on-pip-open`、`:on-pip-return`。
+
+#### Property: :on-pip-return
+
+`etaf-media-watch-create` 的画中画返回主舞台回调。
+
+**参数。** nil 或单参函数 `(WATCH)`；可选。
+
+**语义。** 用户经 `etaf-media-watch-toggle-pip` 从悬浮画中画切回主播放窗口后触发。
+
+**参见。** `etaf-media-watch-toggle-pip`、`:on-pip-open`、`:on-pip-close`。
+
+#### Property: :on-seek
+
+`etaf-media-watch-hud` 的进度条拖拽提交回调。
+
+**参数。** nil 或单参函数 `(PERCENT)`；可选。
+
+**语义。** 用户点击或拖拽提交 HUD 进度条时触发，传入 `0..100` 的目标百分比；省略且传入 `:watch` 时默认按实时时长比例调用 `etaf-media-watch-seek`。
+
+**参见。** `etaf-media-watch-hud`、`etaf-media-watch-seek`。
+
+#### Property: :on-toggle
+
+`etaf-media-watch-hud`、`etaf-media-watch-stage` 与 `etaf-reactions` 的切换回调。
+
+**参数。** nil 或函数；观看视图上可选（零参），`etaf-reactions` 上必需（单参，接收反应键）。
+
+**语义。** 点击 HUD 播放按钮或视频舞台时切换播放与暂停（传入 `:watch` 时默认调用 `etaf-media-watch-play-pause`），或在 `etaf-reactions` 中报告被切换的反应 chip 键。
+
+**参见。** `etaf-media-watch-hud`、`etaf-media-watch-stage`、`etaf-reactions`。
+
+#### Property: :on-toggle-audio
+
+`etaf-media-watch-hud` 的音频静音切换回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 用户激活 HUD 静音按钮时触发；传入 `:watch` 时默认调用 `etaf-media-watch-toggle-mute`。
+
+**参见。** `etaf-media-watch-hud`、`etaf-media-watch-toggle-mute`、`:on-vol-delta`。
+
+#### Property: :on-vol-delta
+
+`etaf-media-watch-hud` 的相对音量调整回调。
+
+**参数。** nil 或单参函数 `(DELTA)`；可选。
+
+**语义。** 用户点击 HUD 音量减号或加号按钮时触发，传入 `-VOLUME-STEP` 或 `+VOLUME-STEP`；传入 `:watch` 时默认按增量调用 `etaf-media-watch-set-volume`。
+
+**参见。** `etaf-media-watch-hud`、`etaf-media-watch-set-volume`、`:on-toggle-audio`。
+
+#### Property: :on-cycle-speed
+
+`etaf-media-watch-hud` 的倍速循环切换回调。
+
+**参数。** nil 或零参函数；可选。
+
+**语义。** 用户点击 HUD 倍速胶囊时触发；传入 `:watch` 时默认通过 `etaf-media-watch-set-speed` 按阶梯循环倍速。
+
+**参见。** `etaf-media-watch-hud`、`etaf-media-watch-set-speed`。
+
 ## 错误与恢复
 
 <!-- index: 视频失败; 可选依赖降级 -->

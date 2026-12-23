@@ -118,10 +118,12 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
 | `etaf-anim/lisp/etaf-animation.el` | 共享动画时钟、缓动曲线、弹簧物理、色彩插值与时间驱动 ref | ETAF |
-| `etaf-data/lisp/etaf-store.el` | 路径级细粒度响应式 store | ETAF |
 | `etaf-data/lisp/etaf-async.el` | 供 Data Controller 使用的异步操作生命周期 | ETAF |
+| `etaf-data/lisp/etaf-data-source.el` | 基于能力的 Data Source（`etaf-data-source`、`etaf-data-memory-source`）与同步页面准备 | ETAF、`etaf-data/lisp/etaf-async.el` |
+| `etaf-data/lisp/etaf-data-controller.el` | 响应式 Data Controller、分页、选择与提交和解 | ETAF、`etaf-data/lisp/etaf-async.el`、`etaf-data/lisp/etaf-data-source.el` |
+| `etaf-data/lisp/etaf-store.el` | 路径级细粒度响应式 store | ETAF |
 | `etaf-data/lisp/etaf-process.el` | 为命令行后端运行到结束的子进程 | ETAF |
-| `etaf-data/lisp/etaf-data-controller.el` | 响应式 Data Controller、Data Source 与提交和解 | ETAF、`etaf-data/lisp/etaf-async.el` |
+| `etaf-data/lisp/etaf-cli-service.el` | 可复用的异步 JSON CLI 服务句柄，含包根目录查找、按键覆写取消与 scope 释放 | ETAF |
 | `etaf-data/lisp/etaf-list-cache.el` | stale-while-revalidate 列表缓存 | — |
 | `etaf-shell/lisp/etaf-app.el` | 应用缓冲区：画布、主题 face、适配、声明式注册表与单次关闭 | Ebox、ETAF |
 | `etaf-shell/lisp/etaf-activity.el` | 跨应用实时活动与通知协议 | ETAF |
@@ -136,21 +138,31 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 
 <!-- index: etaf-media; etaf-posframe; etaf-media-video.el; etaf-posframe-pool.el -->
 
-原生音视频播放、媒体探测、悬浮画中画、两档全屏与媒体 UI 组件（`etaf-media-viewer`、`etaf-media-open`、`etaf-media-card`）集中在构建于 `etaf` 与 `etaf-ui` 之上的 `etaf-media` 中，将多媒体子进程与平台 C/Objective-C 动态模块隔离在 `etaf` 与 `etaf-ui` 之外；浮动面板、共享子 frame 复用池与统一的 `child-frame` / `pip-frame` Portal 宿主位于 `etaf-posframe`。
+原生音视频播放、媒体探测、悬浮画中画、两档全屏、可复用视频观看工作台（`etaf-media-watch-*`）与媒体 UI 组件（`etaf-media-viewer`、`etaf-media-open`、`etaf-media-card`）集中在构建于 `etaf` 与 `etaf-ui` 之上的 `etaf-media` 中，将多媒体子进程与平台 C/Objective-C 动态模块隔离在 `etaf` 与 `etaf-ui` 之外；浮动面板、共享子 frame 复用池与统一的 `child-frame` / `pip-frame` Portal 宿主位于 `etaf-posframe`。
 
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
-| `etaf-media/lisp/etaf-media-source.el` | 视频源归一化、探测与帧过滤 | — |
-| `etaf-media/lisp/etaf-media-probe.el` | 统一媒体探测（`image`/`animation`/`video`/`audio`）、文件头尺寸读取、缓存封面提取与等比网格适配 | `etaf-media-source.el` |
+| `etaf-media/lisp/etaf-media-source.el` | 视频源归一化、`ffprobe` 元数据探测与帧过滤 | — |
+| `etaf-media/lisp/etaf-media-mpv-gpu.el` | 原生 `libmpv` 动态模块加载器与 `egfx` 硬件 GPU 视频表面桥接 | `etaf-media-source.el` |
+| `etaf-media/lisp/etaf-media-probe.el` | 统一媒体探测（`image`/`animation`/`video`/`audio`）、纯 Elisp 文件头尺寸读取与等比网格适配 | ETAF、`etaf-media-source.el` |
+| `etaf-media/lisp/etaf-media-artwork.el` | 异步音频标签与封面提取及本地视频首帧 JPEG 封面缓存 | ETAF、`etaf-media-source.el`、`etaf-media-probe.el` |
 | `etaf-media/lisp/etaf-media-audio.el` | 视频播放音频侧车与独立纯音频控制器（`libmpv` 及 `ffplay` 回退） | `etaf-media-source.el` |
-| `etaf-media/lisp/etaf-media-mpv.el` | 可选的跨平台 `libmpv` 播放后端与原生模块加载器 | `etaf-media-source.el` |
-| `etaf-media/lisp/etaf-media-session.el` | 播放会话：帧生产者、侧车与定时器 | `etaf-media-source.el`、`etaf-media-audio.el`、`etaf-media-mpv.el` |
-| `etaf-media/lisp/etaf-media-animation.el` | `etaf-animated-image` 动图组件（GIF/WebP 播放、视口/遮挡门控与句柄控制） | `etaf-media-probe.el`、`etaf-media-mpv.el`、ETAF、Ebox |
-| `etaf-media/lisp/etaf-media-video.el` | `etaf-video` 组件、句柄表与 `etaf-overlay-sync-functions` 注册 | `etaf-media-source.el`、`etaf-media-probe.el`、`etaf-media-session.el`、`etaf-media-animation.el`、`etaf-media-audio.el`、`etaf-media-mpv.el`、ETAF、Ebox |
-| `etaf-media/lisp/etaf-media-pip.el` | 悬浮画中画宿主（`etaf-pip-*`），将图形子 frame 委托给 `pip-frame` Portal 宿主 | ETAF、Ebox |
-| `etaf-media/lisp/etaf-media-fullscreen.el` | 窗口级与系统帧级两档响应式全屏生命周期（`etaf-fullscreen-*`） | ETAF、Ebox |
-| `etaf-media/lisp/etaf-media-viewer.el` | 悬浮媒体查看器（`etaf-media-viewer`）与媒体浏览器（`etaf-media-open`），将子 frame 委托给 `child-frame` Portal 宿主 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-audio.el`、`etaf-media-animation.el`、`etaf-media-video.el` |
-| `etaf-media/lisp/etaf-media-card.el` | 统一行内媒体卡片（`etaf-media-card`），覆盖静图、GIF/WebP、行内视频与音频 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-audio.el`、`etaf-media-animation.el`、`etaf-media-video.el`、`etaf-media-viewer.el` |
+| `etaf-media/lisp/etaf-media-mpv.el` | 可选跨平台 `libmpv` 播放后端与会话控制器 | `etaf-media-source.el`、`etaf-media-mpv-gpu.el` |
+| `etaf-media/lisp/etaf-media-session.el` | 无头 `ffmpeg`/`ffplay` 播放会话：帧生产者、音频侧车与显示定时器 | `etaf-media-source.el`、`etaf-media-audio.el` |
+| `etaf-media/lisp/etaf-media-anim-decode.el` | 动图状态、行切片、图像缓存回收与就地帧呈现 | ETAF、`etaf-anim`、`etaf-media-probe.el`、`etaf-media-mpv.el` |
+| `etaf-media/lisp/etaf-media-anim-backends.el` | 供 `etaf-animated-image` 使用的 GPU、有界 LRU 磁盘 PNG 缓存与 `libmpv` TIFF 环解码后端 | ETAF、`etaf-media-mpv.el`、`etaf-media-anim-decode.el` |
+| `etaf-media/lisp/etaf-media-animation.el` | `etaf-animated-image` 动图组件（GIF/WebP 播放、视口/遮挡门控与句柄控制） | ETAF、`etaf-anim`、`etaf-media-probe.el`、`etaf-media-mpv.el`、`etaf-media-anim-decode.el`、`etaf-media-anim-backends.el` |
+| `etaf-media/lisp/etaf-media-video-render.el` | 视频实例状态、尺寸换算、ASCII/半块/图像/Kitty 帧渲染与图像缓存回收 | Ebox、ETAF、`etaf-media-source.el`、`etaf-media-mpv.el`、`etaf-media-session.el` |
+| `etaf-media/lisp/etaf-media-video.el` | `etaf-video` 组件、句柄表与 `etaf-overlay-sync-functions` 注册 | Ebox、ETAF、`etaf-media-source.el`、`etaf-media-probe.el`、`etaf-media-audio.el`、`etaf-media-mpv.el`、`etaf-media-session.el`、`etaf-media-animation.el`、`etaf-media-video-render.el` |
+| `etaf-media/lisp/etaf-media-pip.el` | 悬浮画中画宿主（`etaf-pip-*`），将图形子 frame 委托给 `pip-frame` Portal 宿主 | Ebox、ETAF |
+| `etaf-media/lisp/etaf-media-fullscreen.el` | 窗口级与系统帧级两档响应式全屏生命周期（`etaf-fullscreen-*`） | Ebox、ETAF |
+| `etaf-media/lisp/etaf-media-viewer-theme.el` | 查看器调色板解析、Theme token 辅助、缩放几何与正在播放音频舞台卡片 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-artwork.el`、`etaf-media-video.el` |
+| `etaf-media/lisp/etaf-media-viewer.el` | 打开态媒体查看器面板，管理快捷键、缩放、播放轮询与播控栏 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-artwork.el`、`etaf-media-audio.el`、`etaf-media-animation.el`、`etaf-media-video.el`、`etaf-media-viewer-theme.el` |
+| `etaf-media/lisp/etaf-media-browser.el` | 子 frame 传送门投影、`etaf-media-viewer` 组件与独立媒体浏览器（`etaf-media-open`） | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-artwork.el`、`etaf-media-viewer-theme.el`、`etaf-media-viewer.el` |
+| `etaf-media/lisp/etaf-media-card-parts.el` | `etaf-media-card` 的边框内边距度量、SVG 视频封面合成、控制坞按钮与音频/占位子组件 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-artwork.el`、`etaf-media-viewer-theme.el` |
+| `etaf-media/lisp/etaf-media-card.el` | 统一行内媒体卡片（`etaf-media-card`），覆盖静图、GIF/WebP、行内视频与音频 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-artwork.el`、`etaf-media-audio.el`、`etaf-media-animation.el`、`etaf-media-video.el`、`etaf-media-viewer-theme.el`、`etaf-media-viewer.el`、`etaf-media-browser.el`、`etaf-media-card-parts.el` |
+| `etaf-media/lisp/etaf-media-workbench.el` | 可复用 4 Hz Retained-HUD 视频观看控制器（`etaf-media-watch-*`）、播控动作、全屏/画中画编排与标准键位 | ETAF、`etaf-media-video.el`、`etaf-media-pip.el`、`etaf-media-fullscreen.el`、`etaf-media-viewer-theme.el` |
+| `etaf-media/lisp/etaf-media-workbench-views.el` | 响应式观看播控栏（`etaf-media-watch-hud`）、全屏影院顶栏（`etaf-media-watch-topbar`）与视频舞台（`etaf-media-watch-stage`） | ETAF、ETAF UI、`etaf-media-video.el`、`etaf-media-viewer-theme.el`、`etaf-media-workbench.el` |
 | `etaf-posframe/lisp/etaf-posframe-pool.el` | 共享图形子 frame 复用池（经 `etaf-portal-register-host` 注册 `pip-frame` Portal 宿主）、主题派生与选项 | ETAF、ETAF UI、Posframe |
 | `etaf-posframe/lisp/etaf-posframe-panel.el` | 面板渲染、边框、悬停/焦点追踪与生命周期 | `etaf-posframe-pool.el` |
 | `etaf-posframe/lisp/etaf-posframe-layout.el` | 实时缩放、锚点与偏移落位、堆叠与拖拽 | `etaf-posframe-pool.el`、`etaf-posframe-panel.el` |
@@ -180,7 +192,7 @@ EKP 只依赖 `etaf-text-metrics`，独立于 ECSS、Ebox 与 ETAF：底层模�
 
 <!-- index: etaf-ui; etaf-db; 组件族 -->
 
-组件目录按组件族划分。多数族构建在 primitives 模块上，primitives 拥有标签、徽章、分隔线、键帽等原子控件与共享辅助；按钮、容器、状态、数据展示、图标、输入、选择、浮层、表格与导航各族架在它上面，日期、树、二维码、图表与 reactions 模块再组合这些族。存储包只有一个模块，把 SQLite 适配到 `etaf-data`。
+组件目录按组件族划分。多数族构建在 primitives 模块上，primitives 拥有标签、徽章、分隔线、键帽等原子控件与共享辅助；按钮、容器、状态、数据展示、图标、输入、选择、浮层、表格与导航各族架在它上面，日期、树、二维码、图表与 reactions 模块再组合这些族。共享文档包（`etaf-doc`）在 `etaf`、`etaf-data` 与 `etaf-ui` 之上清晰分层，提供 frontmatter、源码跨度溯源、Markdown 解析与渲染、代码高亮、缓存、QuickJS 排版、活文档资产、共享容器视图与编辑类组件。存储包（`etaf-db`）按严格无环的四模块结构封装 SQLite 持久化，分别负责 WAL 连接池、多表 schema 与迁移、嵌套事务与结构化/FTS5 查询，以及 `etaf-data` 数据源适配器。
 
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
@@ -218,17 +230,37 @@ EKP 只依赖 `etaf-text-metrics`，独立于 ECSS、Ebox 与 ETAF：底层模�
 | `lisp/etaf-ui-sheet.el` | 带选区与原地编辑的可滚动单元格表（`etaf-sheet`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-cell-line.el`、`lisp/etaf-ui-field.el` |
 | `lisp/etaf-ui-egfx.el` | GPU 画布桥接（`etaf-canvas`），运行时软探测 `egfx` | ETAF、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-surface.el` |
 | `lisp/etaf-ui-chart.el` | 自适应主题的 GPU 矢量图表（`etaf-chart`）及 sparkline 回退 | ETAF、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-egfx.el` |
-| `etaf-doc/lisp/etaf-doc-markdown-parse.el` | 纯 Elisp Markdown 解析器、方言与块/行内扩展 | — |
-| `etaf-doc/lisp/etaf-doc-highlight.el` | 带缓存的 Emacs major-mode font-lock 代码着色 | — |
-| `etaf-doc/lisp/etaf-doc-theme.el` | 精选阅读调色板（`dark`、`light`、`sepia`）与书刊样式 | ETAF、ETAF UI |
-| `etaf-doc/lisp/etaf-doc-markdown.el` | Markdown 块与行内 View 渲染及 TeX 公式纯文本回退 | `etaf-doc-markdown-parse.el`、`etaf-doc-highlight.el`、ETAF、ETAF UI |
-| `etaf-doc/lisp/etaf-doc-cache.el` | 有界 LRU 磁盘缓存清理与异步远程 HTTP(S) 图片缓存 | — |
-| `etaf-doc/lisp/etaf-doc-qrcode.el` | 异步 `qrencode` 二维码 PNG 生成与缓存 | `etaf-doc-cache.el` |
-| `etaf-doc/lisp/etaf-doc-typeset.el` | 共享 QuickJS + Pele + MathJax 原生后台线程（`native/etaf-doc-typeset-native`）与像素网格换算 | `etaf-doc-cache.el` |
-| `etaf-doc/lisp/etaf-doc-assets.el` | 工作区沙箱文件切片、符号内省、目录树与异步 VCS 日志/差异 | — |
+| `etaf-doc/lisp/etaf-doc-frontmatter.el` | 保序 YAML frontmatter 分离器、类型化解析器、补丁器与序列化器 | — |
+| `etaf-doc/lisp/etaf-doc-span.el` | 源码字符跨度溯源标记、O(1) 查找与 AST 偏移量平移 | — |
+| `etaf-doc/lisp/etaf-doc-markdown-syntax.el` | Markdown 方言、特性表、块识别器、表情/上下标表与纯文本 TeX 公式格式化 | — |
+| `etaf-doc/lisp/etaf-doc-markdown-inline.el` | 行内 Markdown 解析器与扩展识别器（记录 `:source-span` 溯源） | `etaf-doc-markdown-syntax.el` |
+| `etaf-doc/lisp/etaf-doc-markdown-parse.el` | 纯 Elisp Markdown 块级解析器与文档装配 | `etaf-doc-frontmatter.el`、`etaf-doc-markdown-syntax.el`、`etaf-doc-markdown-inline.el` |
+| `etaf-doc/lisp/etaf-doc-highlight-lex.el` | 零依赖轻量词法高亮回退与 Shell 命令行增强器 | — |
+| `etaf-doc/lisp/etaf-doc-highlight.el` | 带缓存的 Emacs major-mode font-lock 代码着色与词法回退 | `etaf-doc-highlight-lex.el` |
+| `etaf-doc/lisp/etaf-doc-markdown-inline-view.el` | 行内 Markdown View 渲染、调色板辅助、HTML 媒体解析与跨度标记 | ETAF、ETAF UI、`etaf-doc-markdown-parse.el`、`etaf-doc-span.el` |
+| `etaf-doc/lisp/etaf-doc-markdown-code.el` | 围栏与缩进代码块渲染、行标注与可折叠代码块 | ETAF、ETAF UI、`etaf-doc-highlight.el`、`etaf-doc-span.el`、`etaf-doc-markdown-inline-view.el` |
+| `etaf-doc/lisp/etaf-doc-markdown-table.el` | GFM 管道表格布局、窄屏堆叠卡片与原始 HTML 块渲染 | ETAF、ETAF UI、`etaf-doc-span.el`、`etaf-doc-markdown-inline-view.el` |
+| `etaf-doc/lisp/etaf-doc-markdown.el` | 块级 Markdown View 渲染门面 | ETAF、ETAF UI、`etaf-doc-markdown-parse.el`、`etaf-doc-highlight.el`、`etaf-doc-span.el`、`etaf-doc-markdown-inline-view.el`、`etaf-doc-markdown-code.el`、`etaf-doc-markdown-table.el` |
+| `etaf-doc/lisp/etaf-doc-theme.el` | 精选阅读调色板（`dark`、`light`、`sepia`）、宿主 face 推导与书刊显示辅助 | ETAF、ETAF UI |
+| `etaf-doc/lisp/etaf-doc-cache.el` | 有界 LRU 磁盘缓存清理与异步远程 HTTP(S) 图片缓存 | ETAF、`etaf-data` |
+| `etaf-doc/lisp/etaf-doc-qrcode.el` | 异步 `qrencode` 二维码 PNG 生成与缓存 | ETAF、`etaf-data`、`etaf-doc-cache.el` |
+| `etaf-doc/lisp/etaf-doc-typeset.el` | 共享 QuickJS + Pele + MathJax 原生后台线程（`native/etaf-doc-typeset-native`）与像素网格换算 | ETAF、ETAF UI、`etaf-doc-cache.el` |
+| `etaf-doc/lisp/etaf-doc-assets.el` | 工作区沙箱文件切片、符号内省、目录树与异步 VCS 日志/差异 | ETAF、`etaf-data` |
 | `etaf-doc/lisp/etaf-doc-protocol.el` | 文档属性类型转换与校验、节点注册表与扩展目录加载器 | — |
-| `etaf-doc/lisp/etaf-doc-widgets.el` | 共享编辑类组件（按钮、胶囊、状态徽章、提示条、进度条、折线图、源码卡） | ETAF |
-| `etaf-db/lisp/etaf-db-store.el` | SQLite Data 源 | `etaf-data`、Emacs 的 `sqlite` 支持 |
+| `etaf-doc/lisp/etaf-doc-widgets.el` | 共享编辑类基础组件（按钮、胶囊、状态徽章、提示条、进度条、折线图、源码卡、LCS 差异） | ETAF |
+| `etaf-doc/lisp/etaf-doc-ctx.el` | 文档渲染上下文适配器（`etaf-doc-ctx-make`）与 Ebox 间距/尺寸辅助 | ETAF、ETAF UI、`etaf-doc-span.el`、`etaf-doc-widgets.el` |
+| `etaf-doc/lisp/etaf-doc-table.el` | 统一的可排序、可复制与高亮表格渲染器（`etaf-doc-table-view`） | ETAF、ETAF UI、`etaf-doc-widgets.el` |
+| `etaf-doc/lisp/etaf-doc-outline.el` | 共享独立目录大纲侧窗组件与生命周期控制器 | ETAF、ETAF UI |
+| `etaf-doc/lisp/etaf-doc-live.el` | 实时预览 `filenotify` 中心、帧合并重绘调度器、跟随滚动与非破坏性分屏控制器 | — |
+| `etaf-doc/lisp/etaf-doc-nodes-layout.el` | 共享布局与外观容器视图（box、card、columns、callout、details、align、window、panel、form、log、statusbar） | ETAF、ETAF UI、`etaf-doc-ctx.el` |
+| `etaf-doc/lisp/etaf-doc-nodes-collections.el` | 共享集合与指标容器视图（sparkline、steps、timeline、stats、field 卡片/列表、file-tree、chat） | ETAF、ETAF UI、`etaf-doc-ctx.el` |
+| `etaf-doc/lisp/etaf-doc-nodes-interactive.el` | 共享交互与展板容器视图（tabs、accordion、swiper、code-tree、home-box、link-card、qrcode） | ETAF、ETAF UI、`etaf-doc-ctx.el` |
+| `etaf-doc/lisp/etaf-doc-widgets-viz.el` | 共享可视化与结构组件（图表、进度组、快捷键表、面包屑） | ETAF、ETAF UI、`etaf-doc-ctx.el`、`etaf-doc-widgets.el` |
+| `etaf-doc/lisp/etaf-doc-widgets-live.el` | 共享对比与活文档组件（diff、pros-cons、demo、include、code-ref、symbol、project-tree、git-log、git-diff、run） | ETAF、ETAF UI、`etaf-doc-ctx.el`、`etaf-doc-widgets.el` |
+| `etaf-db/lisp/etaf-db-conn.el` | 错误条件、SQL 标识符校验与持久 WAL SQLite 连接池 | Emacs 的 `sqlite` 支持 |
+| `etaf-db/lisp/etaf-db-schema.el` | 多表 schema、复合主键、二级索引、FTS5 同步触发器与 `PRAGMA user_version` 迁移 | `etaf-db-conn.el`、Emacs 的 `sqlite` 支持 |
+| `etaf-db/lisp/etaf-db-query.el` | 嵌套 `SAVEPOINT` 事务、结构化 `:where` AST 编译器、CRUD、FTS5 检索与参数化原生 SQL | `etaf-db-conn.el`、`etaf-db-schema.el`、Emacs 的 `sqlite` 支持 |
+| `etaf-db/lisp/etaf-db-store.el` | 单表 SQLite Data Source 描述符（`etaf-db-source`）与池化表数据源适配器（`etaf-db-table-source`） | `etaf-data`、`etaf-db-conn.el`、`etaf-db-schema.el`、`etaf-db-query.el`、Emacs 的 `sqlite` 支持 |
 
 目录里需要引擎度量事实的三处辅助——给 surface 或 field 定尺寸用的视口大小、field 必须转发的输入命令、selection 辅助比较用的像素宽——都从 Ebox 公共的视口与度量接口读该事实，而不是复制度量。其余所有目录依赖都指向 ETAF。
 

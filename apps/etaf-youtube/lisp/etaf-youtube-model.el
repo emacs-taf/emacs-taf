@@ -230,6 +230,15 @@ Auto-dismisses after 4.5s unless STICKY is non-nil (for warnings/errors)."
      ((equal text "nil") nil)
      (t default))))
 
+(defun etaf-youtube--make-watch (handle pip-handle store)
+  "Create the shared `etaf-media-watch' controller for YouTube playback."
+  (etaf-media-watch-create
+   :handle handle :pip-handle pip-handle :pip-id etaf-youtube--pip-id
+   :speeds etaf-youtube--speeds
+   :speed (etaf-youtube--setting-number store "speed" 1)
+   :volume (etaf-youtube--setting-number store "volume" 100)
+   :audio t :interval nil))
+
 (cl-defun etaf-youtube-create (&key service images store)
   "Create the application model and return it.
 SERVICE defaults to a real backend transport, IMAGES to the default thumbnail
@@ -245,7 +254,10 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                        etaf-youtube-theme
                      (cdr (etaf-ui-app-theme-spec 'etaf-youtube)))))
          (handle (make-symbol (symbol-name (or etaf-youtube-player-handle 'etaf-youtube-player))))
+         (pip-handle (make-symbol "etaf-youtube-pip-video"))
+         (watch (etaf-youtube--make-watch handle pip-handle store))
          (app (list
+               :watch watch
                :service service
                :images images
                :store store
@@ -273,16 +285,14 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                :filter (etaf-ref "all" :name 'etaf-youtube-filter)
                :sidebar (etaf-ref t :name 'etaf-youtube-sidebar)
                :theater (etaf-ref nil :name 'etaf-youtube-theater)
-               :fullscreen (etaf-ref nil :name 'etaf-youtube-fullscreen)
+               :fullscreen (etaf-media-watch-ref watch :fullscreen)
                :theme-mode (etaf-ref mode :name 'etaf-youtube-theme-mode)
                :palette (etaf-ref (etaf-youtube-theme-defaults mode)
                                   :name 'etaf-youtube-palette)
-               :volume (etaf-ref (etaf-youtube--setting-number store "volume" 100)
-                                 :name 'etaf-youtube-volume)
-               :speed (etaf-ref (etaf-youtube--setting-number store "speed" 1)
-                                :name 'etaf-youtube-speed)
-               :muted (etaf-ref nil :name 'etaf-youtube-muted)
-               :audio-on (etaf-ref t :name 'etaf-youtube-audio-on)
+               :volume (etaf-media-watch-ref watch :volume)
+               :speed (etaf-media-watch-ref watch :speed)
+               :muted (etaf-media-watch-ref watch :muted)
+               :audio-on (etaf-media-watch-ref watch :audio)
                :quality (etaf-ref (etaf-youtube--setting-number store "quality" 720)
                                   :name 'etaf-youtube-quality)
                :captions-on (etaf-ref nil :name 'etaf-youtube-captions-on)
@@ -298,7 +308,7 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                :audio-only (etaf-ref nil :name 'etaf-youtube-audio-only)
                :auto-next (etaf-ref (etaf-youtube--setting-bool store "auto-next" t)
                                     :name 'etaf-youtube-auto-next)
-               :buffering (etaf-ref nil :name 'etaf-youtube-buffering)
+               :buffering (etaf-media-watch-ref watch :buffering)
                :has-frame (etaf-ref nil :name 'etaf-youtube-has-frame)
                :poster-url (etaf-ref nil :name 'etaf-youtube-poster-url)
                :play-error (etaf-ref nil :name 'etaf-youtube-play-error)
@@ -307,11 +317,11 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                :comment-draft (etaf-ref "" :name 'etaf-youtube-comment-draft)
                :comments-sort (etaf-ref nil :name 'etaf-youtube-comments-sort)
                :position (etaf-ref 0 :name 'etaf-youtube-position)
-               :progress-ref (etaf-ref 0.0 :name 'etaf-youtube-progress)
+               :progress-ref (etaf-media-watch-ref watch :progress)
                :resume (etaf-ref nil :name 'etaf-youtube-resume)
                :resume-recorded nil
                :scrub (etaf-ref nil :name 'etaf-youtube-scrub)
-               :playing (etaf-ref nil :name 'etaf-youtube-playing)
+               :playing (etaf-media-watch-ref watch :playing)
                :duration (etaf-ref 0 :name 'etaf-youtube-duration)
                :message (etaf-ref nil :name 'etaf-youtube-message)
                :pending-seek (etaf-ref nil :name 'etaf-youtube-pending-seek)
@@ -331,9 +341,9 @@ cache and STORE to the SQLite store.  The account check starts immediately;
                :bg-audio-proc nil
                :bg-audio-start-wall nil
                :bg-audio-base-pos 0.0
-               :pip-active (etaf-ref nil :name 'etaf-youtube-pip-active)
+               :pip-active (etaf-media-watch-ref watch :pip-active)
                :pip-cc (etaf-ref nil :name 'etaf-youtube-pip-cc)
-               :pip-handle (make-symbol "etaf-youtube-pip-video")
+               :pip-handle pip-handle
                :pip-size 'medium
                :pip-corner 'bottom-right
                :player-handle handle
@@ -414,10 +424,9 @@ cache and STORE to the SQLite store.  The account check starts immediately;
 (defun etaf-youtube-destroy (app)
   "Release APP's transport, downloads, timers, audio and store."
   (ignore-errors (etaf-youtube--record-resume app t))
-  (ignore-errors (etaf-youtube-exit-fullscreen app))
-  (when (etaf-pip-active-p etaf-youtube--pip-id)
-    (ignore-errors (etaf-pip-close etaf-youtube--pip-id nil)))
-  (etaf-youtube--write app :pip-active nil)
+  (when-let* ((watch (plist-get app :watch)))
+    (etaf-media-watch-configure watch :buffer (plist-get app :buffer))
+    (ignore-errors (etaf-media-watch-dispose watch)))
   (etaf-youtube--stop-player-timer app)
   (etaf-youtube--bg-audio-stop app)
   (when-let* ((timer (plist-get app :toast-timer)))
@@ -1513,53 +1522,34 @@ never rejects direct routes or muxed streams."
 (defun etaf-youtube-set-volume (app volume)
   "Set APP's volume to VOLUME between 0 and 100."
   (interactive)
-  (let ((volume (max 0 (min 100 (round volume)))))
-    (etaf-youtube--write app :volume volume)
-    (when (and (> volume 0) (etaf-youtube--read app :muted))
-      (etaf-youtube--write app :muted nil)
-      (etaf-youtube--write app :audio-on t))
-    (if (etaf-youtube--read app :audio-only)
-        (when (etaf-youtube--read app :playing)
-          (etaf-youtube--bg-audio-start app (etaf-youtube--bg-audio-position app)))
-      (ignore-errors
-        (when (etaf-youtube--player-state app)
-          (etaf-video-set-volume (etaf-youtube--active-handle app) volume))))
+  (let ((clamped (etaf-media-watch-set-volume (plist-get app :watch) volume)))
+    (when (and (etaf-youtube--read app :audio-only)
+               (etaf-youtube--read app :playing))
+      (etaf-youtube--bg-audio-start app (etaf-youtube--bg-audio-position app)))
     (ignore-errors
-      (etaf-youtube-store-set-setting (plist-get app :store) "volume" volume)))
+      (etaf-youtube-store-set-setting (plist-get app :store) "volume" clamped)))
   app)
 
 (defun etaf-youtube-set-speed (app speed)
   "Set APP's playback rate to SPEED, a positive number."
   (interactive)
-  (unless (and (numberp speed) (> speed 0))
-    (user-error "Playback speed must be a positive number: %S" speed))
-  (etaf-youtube--write app :speed speed)
-  (if (etaf-youtube--read app :audio-only)
-      (when (etaf-youtube--read app :playing)
-        (etaf-youtube--bg-audio-start app (etaf-youtube--bg-audio-position app)))
+  (let ((next (etaf-media-watch-set-speed (plist-get app :watch) speed)))
+    (when (and (etaf-youtube--read app :audio-only)
+               (etaf-youtube--read app :playing))
+      (etaf-youtube--bg-audio-start app (etaf-youtube--bg-audio-position app)))
     (ignore-errors
-      (when (etaf-youtube--player-state app)
-        (etaf-video-set-speed (etaf-youtube--active-handle app) speed))))
-  (ignore-errors
-    (etaf-youtube-store-set-setting (plist-get app :store) "speed" speed))
+      (etaf-youtube-store-set-setting (plist-get app :store) "speed" next)))
   app)
 
 (defun etaf-youtube--cycle-speed (app)
   "Cycle APP's playback speed through `etaf-youtube--speeds'."
-  (let* ((cur (or (etaf-youtube--read app :speed) 1))
-         (next (or (cadr (member cur etaf-youtube--speeds))
-                   (car etaf-youtube--speeds))))
-    (etaf-youtube-set-speed app next)
-    (etaf-youtube--note app (format "播放倍速：%gx" next) 'info)))
+  (etaf-youtube-set-speed app 'cycle)
+  (etaf-youtube--note app (format "播放倍速：%gx" (etaf-youtube--read app :speed)) 'info))
 
 (defun etaf-youtube--step-speed (app delta)
   "Step APP's playback speed up (+1) or down (-1)."
-  (let* ((cur (or (etaf-youtube--read app :speed) 1))
-         (idx (or (cl-position cur etaf-youtube--speeds) 2))
-         (next (nth (max 0 (min (1- (length etaf-youtube--speeds)) (+ idx delta)))
-                    etaf-youtube--speeds)))
-    (etaf-youtube-set-speed app next)
-    (etaf-youtube--note app (format "播放倍速：%gx" next) 'info)))
+  (etaf-youtube-set-speed app (if (>= delta 0) 'up 'down))
+  (etaf-youtube--note app (format "播放倍速：%gx" (etaf-youtube--read app :speed)) 'info))
 
 (defun etaf-youtube-set-quality (app quality)
   "Switch APP's video to QUALITY, a supported height.
@@ -1588,17 +1578,12 @@ re-resolve from the backend."
   app)
 
 (defun etaf-youtube-toggle-mute (app)
-  "Toggle APP's audio."
+  "Toggle APP's audio via `etaf-media-watch-toggle-mute'."
   (interactive)
-  (let ((muted (not (etaf-youtube--read app :muted))))
-    (etaf-youtube--write app :muted muted)
-    (etaf-youtube--write app :audio-on (not muted))
-    (if (etaf-youtube--read app :audio-only)
-        (when (etaf-youtube--read app :playing)
-          (etaf-youtube--bg-audio-start app (etaf-youtube--bg-audio-position app)))
-      (ignore-errors
-        (when (etaf-youtube--player-state app)
-          (etaf-video-set-audio (etaf-youtube--active-handle app) (not muted))))))
+  (etaf-media-watch-toggle-mute (plist-get app :watch))
+  (when (and (etaf-youtube--read app :audio-only)
+             (etaf-youtube--read app :playing))
+    (etaf-youtube--bg-audio-start app (etaf-youtube--bg-audio-position app)))
   app)
 
 (defun etaf-youtube--toggle-audio-only (app)
@@ -2019,28 +2004,18 @@ YES submits the write instead of its offline preview."
   app)
 
 (defun etaf-youtube-exit-fullscreen (app)
-  "Exit Pure Fullscreen for APP, restoring mode-line, splits and frame."
-  (let ((buf (plist-get app :buffer)))
-    (if (and buf (buffer-live-p buf))
-        (progn
-          (etaf-fullscreen-exit buf)
-          (unless (null (etaf-youtube--read app :fullscreen))
-            (etaf-youtube--write app :fullscreen nil)))
-      (etaf-youtube--write app :fullscreen nil)))
+  "Exit Pure Fullscreen for APP via `etaf-media-watch-toggle-fullscreen'."
+  (let ((watch (plist-get app :watch)))
+    (etaf-media-watch-configure watch :buffer (plist-get app :buffer))
+    (etaf-media-watch-toggle-fullscreen watch 'exit))
   app)
 
 (defun etaf-youtube-toggle-fullscreen (app &optional mode)
   "Toggle APP's Pure Fullscreen MODE (`window' or `frame')."
-  (let* ((target (or mode 'window))
-         (buf (plist-get app :buffer)))
-    (if (and buf (buffer-live-p buf))
-        (etaf-fullscreen-toggle
-         target buf :hide-mode-line t
-         :on-change (lambda (m) (etaf-youtube--write app :fullscreen m)))
-      (let* ((cur (etaf-youtube--read app :fullscreen))
-             (next (if (eq cur target) nil target)))
-        (etaf-youtube--write app :fullscreen next)))
-    app))
+  (let ((watch (plist-get app :watch)))
+    (etaf-media-watch-configure watch :buffer (plist-get app :buffer))
+    (etaf-media-watch-toggle-fullscreen watch (or mode 'window)))
+  app)
 
 (defun etaf-youtube-toggle-theater (app)
   "Switch APP's watch page between two columns and one."

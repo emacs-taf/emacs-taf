@@ -196,6 +196,74 @@
         (tabella-close))
       (should-not (buffer-live-p buf)))))
 
+(ert-deftest tabella-test-frontmatter-preserves-comments-order-and-booleans ()
+  "Frontmatter patching preserves comments, key order, `:false'/t/nil, and lists."
+  (tabella-test--with-workspace dir t
+    (let ((sess (tabella-create :workspace dir :seed t))
+          (rel nil)
+          (rid nil))
+      (unwind-protect
+          (progn
+            (setq rid (tabella-create-record
+                       sess "base_projects" "YAML 保真测试"
+                       '((status . "Todo") (hours . 5) (done . :false)
+                         (tags . ("alpha" "beta")))))
+            (setq rel (tabella-materialize-record sess rid "# 正文\n\n内容。"))
+            (let* ((abs (expand-file-name rel dir))
+                   (raw (with-temp-buffer
+                          (insert-file-contents abs)
+                          (buffer-string)))
+                   (annotated
+                    (replace-regexp-in-string
+                     "\\`---\n"
+                     "---\n# keep-this-comment\ncustom_owner: Bob\nPriority: P1\n"
+                     raw t t)))
+              (with-temp-file abs (insert annotated))
+              (tabella-sync dir)
+              ;; Patch boolean t -> :false, case-insensitive priority, and nil deletion.
+              (tabella-update-record sess rid "done" t)
+              (let ((after-t (with-temp-buffer
+                               (insert-file-contents abs)
+                               (buffer-string))))
+                (should (string-match-p "^# keep-this-comment$" after-t))
+                (should (string-match-p "^custom_owner: Bob$" after-t))
+                (should (string-match-p "^done: true$" after-t)))
+              (tabella-update-record sess rid "done" :false)
+              (tabella-update-record sess rid "priority" "P0")
+              (tabella-update-record sess rid "hours" nil)
+              (let ((case-fold-search nil)
+                    (disk (with-temp-buffer
+                            (insert-file-contents abs)
+                            (buffer-string))))
+                (should (string-match-p "^# keep-this-comment$" disk))
+                (should (string-match-p "^custom_owner: Bob$" disk))
+                (should (string-match-p "^Priority: P0$" disk))
+                (should-not (string-match-p "^priority:" disk))
+                (should (string-match-p "^done: false$" disk))
+                (should-not (string-match-p "^hours:" disk))
+                (should (< (string-match "^# keep-this-comment$" disk)
+                           (string-match "^custom_owner: Bob$" disk)))
+                (should (< (string-match "^custom_owner: Bob$" disk)
+                           (string-match "^Priority: P0$" disk)))
+                (should (< (string-match "^Priority: P0$" disk)
+                           (string-match "^title:" disk))))))
+        (tabella-destroy sess))
+      ;; Rebuild SQLite index from disk and verify parsed values round-trip.
+      (delete-file (expand-file-name ".tabella/index.sqlite3" dir))
+      (let ((sess2 (tabella-create :workspace dir :seed nil)))
+        (unwind-protect
+            (let* ((proj (tabella-query-base sess2 "base_projects" "view_table"))
+                   (rec (seq-find (lambda (r) (equal (plist-get r :id) rid))
+                                  (plist-get proj :records)))
+                   (vals (plist-get rec :values)))
+              (should rec)
+              (should (eq (alist-get 'done vals) :false))
+              (should (equal (alist-get 'priority vals) "P0"))
+              (should-not (alist-get 'hours vals))
+              (should (equal (alist-get 'custom_owner vals) "Bob"))
+              (should (equal (alist-get 'tags vals) '("alpha" "beta"))))
+          (tabella-destroy sess2))))))
+
 (ert-deftest tabella-test-doctor-facts ()
   "`tabella-doctor' reports workspace and SQLite capability facts."
   (tabella-test--with-workspace dir t

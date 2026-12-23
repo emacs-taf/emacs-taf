@@ -2,7 +2,7 @@
 .NOTPARALLEL:
 EMACS ?= emacs
 PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
-PROVIDERS = -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/etaf-posframe -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-ext -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss
+PROVIDERS = -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-anim -L $(PROVIDER_ROOT)/etaf-data -L $(PROVIDER_ROOT)/etaf-db -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-shell -L $(PROVIDER_ROOT)/etaf-posframe -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-ext -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf-text-metrics -L $(PROVIDER_ROOT)/ecss
 LOAD_PATH = -L . -L lisp -L tests $(PROVIDERS)
 SOURCES = \
 	lisp/etaf-translate-core.el \

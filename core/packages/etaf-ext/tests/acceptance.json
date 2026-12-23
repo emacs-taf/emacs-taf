@@ -9,6 +9,7 @@
     "../etaf",
     "../etaf-anim",
     "../etaf-data",
+    "../etaf-db",
     "../etaf-ui",
     "../etaf-shell",
     "../etaf-posframe"

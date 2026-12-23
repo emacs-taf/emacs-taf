@@ -68,7 +68,7 @@
 | [etaf-media](core/packages/etaf-media) | 原生视频播放引擎（libmpv / GPU 硬件层、ffmpeg、Kitty / 图像 / ASCII）与 `etaf-video` 组件 | etaf、etaf-anim、ebox、etaf-ui |
 | [etaf-doc](core/packages/etaf-doc) | 共享文档基础设施：Markdown 解析/高亮/渲染、LRU 图片与二维码缓存、QuickJS Mermaid/MathJax 排版引擎、工作区资产、节点协议与书刊组件 | etaf、etaf-data、etaf-ui |
 | [etaf-gpu](core/packages/etaf-gpu) | GPU 矢量渲染器后端与共享内联 `egfx` 宿主几何辅助 | etaf、ebox |
-| [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 | etaf、etaf-ui、etaf-shell、etaf-posframe |
+| [etaf-ext](core/packages/etaf-ext) | 通用扩展引擎、生命周期管理与宿主钩子 | etaf、etaf-ui、etaf-shell、etaf-posframe、etaf-db |
 | [etaf-gamekit](core/packages/etaf-gamekit) | 游戏定义、独立实例、动作与后端适配器 | etaf、etaf-ui、etaf-shell |
 | [etaf-install](core/packages/etaf-install) | 官方 `package.el` 安装入口、能力诊断、预编译原生模块下载与包管理界面 | 无 |
 
@@ -102,9 +102,9 @@
 | [etaf-weread](https://github.com/emacs-taf/etaf-weread) | 微信读书客户端：书架、笔记本、划线、书店搜索与统计 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
 | [etaf-md](https://github.com/emacs-taf/etaf-md) | 原生 Markdown 全语法渲染器：居中版心、完整网格表格、35+ `:::` 拓展容器、内置 QuickJS 零浏览器 Mermaid/MathJax 矢量图、双栏实时对照预览 | etaf、etaf-data、etaf-media、etaf-ui、etaf-shell、etaf-doc |
 | [etaf-org](https://github.com/emacs-taf/etaf-org) | Org 阅读视图与活文档引擎：完整 Org 语法、可扩展节点与样式规则、活文档组件、Mermaid/KaTeX 渲染、独立大纲侧窗与 O(Δ) 双栏实时预览 | etaf、etaf-data、etaf-media、etaf-ui、etaf-shell、etaf-doc |
-| [zettel](https://github.com/emacs-taf/zettel) | 空间卡片笔记墙与双链工作台：双区卡片网格、多级 `#标签` 侧栏、五向无框纸面抽屉、`[[双向链接]]` 与 SQLite 反向链接索引 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db、etaf-doc |
+| [zettel](https://github.com/emacs-taf/zettel) | 空间卡片笔记墙与双链工作台：双区卡片网格、多级 `#标签` 侧栏、五向无框纸面抽屉、`[[双向链接]]` 与 SQLite 反向链接索引 | etaf、etaf-shell、etaf-ui、etaf-db、etaf-doc |
 | [etaf-rss](https://github.com/emacs-taf/etaf-rss) | RSS 阅读器：订阅、分组、未读与收藏、阅读栏、搜索与 OPML（本地 JSON 或 Miniflux） | etaf、etaf-ui、etaf-shell |
-| [maillist](https://github.com/emacs-taf/maillist) | 邮件列表客户端：public-inbox 主题列表、未读与星标、固定顶栏阅读、本地状态与 smtpmail 回复 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
+| [maillist](https://github.com/emacs-taf/maillist) | 邮件列表客户端：public-inbox 主题列表、未读与星标、固定顶栏阅读、本地状态与 smtpmail 回复 | etaf、etaf-shell、etaf-ui、etaf-db |
 | [etaf-reader](https://github.com/emacs-taf/etaf-reader) | 本地电子书阅读器：EPUB/TXT/Markdown/HTML/FB2/PDF 导入、翻页阅读、标注与进度 | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
 | [etaf-pomodoro](https://github.com/emacs-taf/etaf-pomodoro) | 专注计时器（独立应用与浮动面板）：响应式倒计时、三种样式与跟随宿主调色板 | etaf、etaf-ui、etaf-shell |
 | [etaf-telega](https://github.com/emacs-taf/etaf-telega) | 基于 Telega TDLib 的 Telegram 客户端：会话、实时消息、就地编辑与消息操作 | etaf、etaf-media、etaf-ui、etaf-shell |
@@ -117,7 +117,7 @@
 | [etaf-translate](https://github.com/emacs-taf/etaf-translate) | 面向 ETAF 视图的沉浸式双语对照翻译 | etaf、etaf-data、etaf-ui、etaf-posframe、etaf-ext |
 | [etaf-island](apps/etaf-island) | 纯协议灵动岛系统外壳，消费跨应用实时活动与通知流（孵化中） | etaf、etaf-anim、etaf-ui、etaf-shell |
 | [etaf-term](apps/etaf-term) | 基于 libghostty-vt 的极简原生体验终端模拟器，无缝接入 ETAF 生态（孵化中） | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db |
-| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf、etaf-data、etaf-shell、etaf-ui、etaf-db、etaf-doc |
+| [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf、etaf-shell、etaf-ui、etaf-db、etaf-doc |
 
 > **归档状态**：`etaf-island`、`etaf-reader`、`etaf-rss`、`etaf-screensaver`、`etaf-term`、`etaf-web`、`tabella` 位于本 Monorepo 中，尚未进入官方 ELPA 归档（`M-x etaf-install` 暂不列出）。
 

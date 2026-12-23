@@ -36,94 +36,48 @@
 
 (defun etaf-bili--watch-canvas-fit (source stage-cols stage-rows cw lh)
   "Compute `(COLUMNS . ROWS)' fitting SOURCE's native aspect tightly in STAGE."
-  (let* ((w (float (max 1 (or (plist-get source :width) 16))))
-         (h (float (max 1 (or (plist-get source :height) 9))))
-         (aspect (/ w h))
-         (avail-px (float (max 1 (* stage-cols cw))))
-         (avail-py (float (max 1 (* stage-rows lh))))
-         (fit-py (min avail-py (/ avail-px aspect)))
-         (rows (max 1 (min stage-rows (floor fit-py lh))))
-         ;; Derive columns from snapped pixel height so the canvas box hugs the
-         ;; rendered frame symmetrically inside centered flex stages.
-         (fit-px (min avail-px (* rows lh aspect)))
-         (cols (max 4 (min stage-cols (round (/ fit-px cw))))))
-    (cons cols rows)))
+  (etaf-media-watch-fit-canvas source stage-cols stage-rows cw lh))
+
+(defun etaf-bili--watch-palette ()
+  "Return semantic color plist for shared `etaf-media-watch-*' Components."
+  (list :panel (etaf-bili-color :panel2)
+        :chip (etaf-bili-color :panel3)
+        :line (etaf-bili-color :line)
+        :hover (etaf-bili-color :hover)
+        :ink (etaf-bili-color :ink)
+        :muted (etaf-bili-color :muted)
+        :accent (etaf-bili-color :accent)
+        :accent-soft (etaf-bili-color :accent-soft)
+        :accent-text (etaf-bili-color :accent)))
 
 (etaf-define-component etaf-bili--cinema-topbar
     (&key source cols fs-mode on-drawer on-toggle-frame on-toggle-pip on-exit)
-  "Ultra-slim 1-row Pure Fullscreen top bar mirroring PiP's aligned chrome."
+  "Ultra-slim 1-row Pure Fullscreen top bar backed by `etaf-media-watch-topbar'."
   :render
-  (let* ((hpad-cols (if (< cols 52) 1 2))
-         (title (or (plist-get source :title) "正在加载视频…"))
+  (let* ((title (or (plist-get source :title) "正在加载视频…"))
          (pages (plist-get source :pages))
          (part-idx (or (plist-get source :part-index) 1))
-         (part-badge (when (and (> (length pages) 1) (>= cols 56))
+         (part-badge (when (> (length pages) 1)
                        (format "P%d / %d" part-idx (length pages))))
          (author (or (plist-get source :author) ""))
          (q-label (plist-get source :quality-label))
-         (meta (when (and (>= cols 108)
-                          (or (not (string-empty-p author)) q-label))
+         (meta (when (or (not (string-empty-p author)) q-label)
                  (string-join
                   (delq nil (list (unless (string-empty-p author)
                                     (format "UP %s" author))
                                   q-label))
-                  " · ")))
-         (frame-p (eq fs-mode 'frame)))
-    (etaf-view
-     (flex :ref 'bili-cinema-topbar :width 'stretch :height '(lh 1)
-           :align-items 'center :gap '((lh 0) (ch 1))
-           :padding (list '(lh 0) (list 'ch hpad-cols))
-           :background-color (etaf-bili-color :panel2)
-           :border-bottom (etaf-bili--border (etaf-bili-color :line))
-       ;; Left cluster: Title + Part Badge + Quiet Meta (flush with Seek Bar left edge)
-       (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-            :height '(lh 1) :overflow 'hidden :wrap-mode 'none
-         (flex :width 'stretch :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
-           (box :flex-shrink 1 :min-width '(ch 8) :height '(lh 1)
-                :overflow 'hidden :wrap-mode 'none
-             (text :color (etaf-bili-color :ink) :font-weight 'bold
-               (expr title)))
-           (box :if part-badge :flex-shrink 0 :height '(lh 1) :padding '((lh 0) (ch 1))
-                :background-color (etaf-bili-color :accent-soft)
-                :color (etaf-bili-color :accent)
-             (text :font-weight 'bold (expr part-badge)))
-           (box :if meta :flex-shrink 0 :height '(lh 1) :overflow 'hidden :wrap-mode 'none
-                :color (etaf-bili-color :dim)
-             (text (expr meta)))))
-       ;; Right cluster: Mode Actions (rightmost pill flush with Seek Bar right edge)
-       (etaf-bili--watch-chip :if (>= cols 68) :ref 'bili-cinema-drawer
-                              :label "侧栏 i" :soft t
-                              :accent-color (etaf-bili-color :ink)
-                              :help "打开选集 / 字幕 / 评论抽屉 (i)"
-                              :on-press on-drawer)
-       (box :if (>= cols 80) :ref 'bili-cinema-frame-fs :id "bili-cinema-frame-fs"
-            :height '(lh 1) :padding '((lh 0) (ch 1)) :flex-shrink 0
-            :role 'button :tab-index 0 :pointer 'hand
-            :background-color (etaf-bili-color (if frame-p :accent-soft :panel3))
-            :color (etaf-bili-color (if frame-p :accent :ink))
-            :font-weight (if frame-p 'bold 'normal)
-            :hover-style (unless frame-p
-                           (list :color (etaf-bili-color :ink)
-                                 :background-color (etaf-bili-color :hover)))
-            :help-echo "切换系统真全屏，退出自动还原分屏 (F)"
-            :on-press on-toggle-frame
-         (text "真全屏 F"))
-       (etaf-bili--watch-chip :if (>= cols 54) :ref 'bili-cinema-pip
-                              :label "PiP" :soft t
-                              :accent-color (etaf-bili-color :ink)
-                              :help "切换到悬浮画中画 (v)"
-                              :on-press on-toggle-pip)
-       (box :ref 'bili-cinema-exit :id "bili-cinema-exit"
-            :height '(lh 1) :padding '((lh 0) (ch 1)) :flex-shrink 0
-            :role 'button :tab-index 0 :pointer 'hand
-            :background-color (etaf-bili-color :accent-soft)
-            :color (etaf-bili-color :accent)
-            :font-weight 'bold
-            :hover-style (list :background-color (etaf-bili-color :accent)
-                               :color "#FFFFFF")
-            :help-echo "退出全屏返回观影页 (f / Esc)"
-            :on-press on-exit
-         (text (expr (if (< cols 48) "↩" "↩ 退出"))))))))
+                  " · "))))
+    (etaf-node
+     'etaf-media-watch-topbar
+     (list :title title :badge part-badge :meta meta
+           :cols cols :fs-mode fs-mode
+           :palette (etaf-bili--watch-palette)
+           :on-drawer on-drawer :on-toggle-frame on-toggle-frame
+           :on-toggle-pip on-toggle-pip :on-exit on-exit
+           :frame-key "F" :pip-key "v"
+           :exit-help "退出全屏返回观影页 (f / Esc)"
+           :ref-prefix "bili-cinema")
+     nil)))
 
 (etaf-define-component etaf-bili--cinema-deck
     (&key px-w cols rows cw gap-mid playing buffering audio-on vol spd cc-on dm-on
@@ -131,110 +85,41 @@
           time-ref time-text on-seek on-toggle on-prev on-next
           on-toggle-audio on-vol-delta on-cycle-speed on-open-quality
           on-toggle-cc on-toggle-dm)
-  "Shared 4-tier optically-aligned transport deck for both Fullscreen and PiP."
+  "Shared 4-tier transport deck backed by `etaf-media-watch-hud'."
   :render
-  (let* ((mini (< cols 44))
-         (wide (>= cols 56))
-         (cinema (>= cols 88))
-         (hpad-cols (if (< cols 52) 1 2))
-         (ctrl-pad-cols (max 0 (1- hpad-cols)))
-         (right-pad-cols (if mini ctrl-pad-cols hpad-cols))
-         (has-mid (and gap-mid (>= rows 14)))
-         (has-bot (>= rows 8))
-         (trans-rows (+ 2 (if has-mid 1 0) (if has-bot 1 0))))
-    (etaf-view
-     (column :ref 'bili-cinema-deck :width 'stretch :height (list 'lh trans-rows)
-             :item-gap '(lh 0)
-             :background-color (etaf-bili-color :panel2)
-             :border-top (etaf-bili--border (etaf-bili-color :line))
-       ;; Row 1: Full-width Interactive Hairline Seek Bar
-       (box :width 'stretch :height '(lh 1)
-            :padding (list '(lh 0) (list 'ch hpad-cols))
-         (box :width (list 'px (max 60 (- px-w (* 2 hpad-cols cw)))) :height '(lh 1)
-           (etaf-range :min 0 :max 100 :bar-height 22
-                       :value progress-ref
-                       :fill-ref progress-fill-ref
-                       :ref (or progress-id 'bili-cinema-progress)
-                       :color (etaf-bili-color :accent)
-                       :track-color (etaf-bili-color :panel3)
-                       :label "拖动或点击进度条跳转"
-                       :on-commit on-seek)))
-       ;; Optional middle breathing row in Fullscreen (matches normal Watch spacing)
-       (box :if has-mid :width 'stretch :height '(lh 1))
-       ;; Controls Row (left & right flush with Seek Bar)
-       (flex :width 'stretch :height '(lh 1) :align-items 'center
-             :padding-left (list 'ch ctrl-pad-cols)
-             :padding-right (list 'ch right-pad-cols)
-             :gap (if mini '((lh 0) (ch 0)) '((lh 0) (ch 1)))
-         (flex :height '(lh 1) :align-items 'center :flex-shrink 0 :gap '((lh 0) (ch 0))
-           (etaf-bili--watch-chip :ref 'bili-cinema-prev :id "bili-cinema-prev"
-                                  :icon 'previous :help "上一集 / 上一视频 (P / <)"
-                                  :on-press on-prev)
-           (box :ref 'bili-cinema-play :id "bili-cinema-play"
-                :width '(ch 3) :height '(lh 1)
-                :flex-shrink 0 :role 'button :tab-index 0 :pointer 'hand
-                :background-color (etaf-bili-color :accent) :color "#FFFFFF"
-                :font-weight 'bold :help-echo "播放 / 暂停 (SPC)"
-                :on-press on-toggle
-             (etaf-ui-icon :name (if playing 'pause 'play) :set 'svg :size 0.85
-                           :min-width 3 :color "#FFFFFF"))
-           (etaf-bili--watch-chip :ref 'bili-cinema-next :id "bili-cinema-next"
-                                  :icon 'next :help "下一集 / 下一视频 (N / >)"
-                                  :on-press on-next))
-         ;; Volume: stepper on Cinema (>= 88), compact label on Standard/Wide (44..87)
-         (flex :if (and cinema on-vol-delta) :height '(lh 1) :align-items 'center
-               :flex-shrink 0 :background-color (etaf-bili-color :panel3)
-           (etaf-bili--watch-chip :label "−" :help "降低音量 ([ / ↓)"
-                                  :on-press (lambda () (funcall on-vol-delta -10)))
-           (etaf-bili--watch-chip :ref 'bili-cinema-mute :id "bili-cinema-mute"
-                                  :label (if audio-on (format "♪ %3d%%" vol) "× 静音")
-                                  :active (not audio-on)
-                                  :accent-color (when audio-on (etaf-bili-color :ink))
-                                  :help "静音 (m) · 音量 [ / ]"
-                                  :on-press on-toggle-audio)
-           (etaf-bili--watch-chip :label "+" :help "提高音量 (] / ↑)"
-                                  :on-press (lambda () (funcall on-vol-delta 10))))
-         (etaf-bili--watch-chip :if (and (not mini) (not (and cinema on-vol-delta)))
-                                :ref 'bili-cinema-mute :id "bili-cinema-mute"
-                                :label (if audio-on (format "♪ %d%%" vol) "× 静音")
-                                :active (not audio-on)
-                                :accent-color (when audio-on (etaf-bili-color :ink))
-                                :help "静音 (m) · 音量 [ / ]"
-                                :on-press on-toggle-audio)
-         ;; Centered Retained Host Live Time Readout
-         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-              :height '(lh 1) :text-align 'center :overflow 'hidden :wrap-mode 'none
-              :color (etaf-bili-color (if buffering :accent :muted))
-           (text :ref time-ref :id (symbol-name time-ref)
-             (expr time-text)))
-         ;; Right Cluster
-         (etaf-bili--watch-chip :if mini :ref 'bili-cinema-mute :id "bili-cinema-mute"
-                                :label (if audio-on "♪" "×")
-                                :active (not audio-on)
-                                :accent-color (when audio-on (etaf-bili-color :ink))
-                                :help "静音 (m) · 音量 [ / ]"
-                                :on-press on-toggle-audio)
-         (etaf-bili--watch-chip :if (and cinema quality-label on-open-quality)
-                                :ref 'bili-cinema-quality :id "bili-cinema-quality"
-                                :label quality-label
-                                :accent-color (etaf-bili-color :accent)
-                                :help "切换画质与线路 (Q)"
-                                :on-press on-open-quality)
-         (etaf-bili--watch-chip :if (not mini) :ref 'bili-cinema-speed :id "bili-cinema-speed"
-                                :label (format "%gx" spd)
-                                :active (/= spd 1)
-                                :help "切换倍速 (+ / - / .)"
-                                :on-press on-cycle-speed)
-         (etaf-bili--watch-chip :if (not mini) :ref 'bili-cinema-cc :id "bili-cinema-cc"
-                                :label "CC" :active cc-on
-                                :help "开关字幕条 (c)"
-                                :on-press on-toggle-cc)
-         (etaf-bili--watch-chip :if wide :ref 'bili-cinema-dm :id "bili-cinema-dm"
-                                :label "弹" :active dm-on
-                                :help "开关原生画面弹幕 (d)"
-                                :on-press on-toggle-dm))
-       ;; Bottom Row: Exact 1-row bottom breathing cushion
-       (box :if has-bot :width 'stretch :height '(lh 1))))))
+  (let ((extra
+         (delq
+          nil
+          (list
+           (when (and (>= cols 88) quality-label on-open-quality)
+             (etaf-node 'etaf-bili--watch-chip
+                        (list :ref 'bili-cinema-quality :id "bili-cinema-quality"
+                              :label quality-label
+                              :accent-color (etaf-bili-color :accent)
+                              :help "切换画质与线路 (Q)"
+                              :on-press on-open-quality)
+                        nil))
+           (when (and (>= cols 56) on-toggle-dm)
+             (etaf-node 'etaf-bili--watch-chip
+                        (list :ref 'bili-cinema-dm :id "bili-cinema-dm"
+                              :label "弹" :active dm-on
+                              :help "开关原生画面弹幕 (d)"
+                              :on-press on-toggle-dm)
+                        nil))))))
+    (etaf-node
+     'etaf-media-watch-hud
+     (list :px-w px-w :cols cols :rows rows :cw cw :gap-mid gap-mid
+           :palette (etaf-bili--watch-palette)
+           :playing playing :buffering buffering
+           :audio-on audio-on :volume vol :speed spd :cc-on cc-on
+           :progress-ref progress-ref :progress-fill-ref progress-fill-ref
+           :progress-id progress-id :time-ref time-ref :time-text time-text
+           :on-seek on-seek :on-toggle on-toggle
+           :on-prev on-prev :on-next on-next
+           :on-toggle-audio on-toggle-audio :on-vol-delta on-vol-delta
+           :on-cycle-speed on-cycle-speed :on-toggle-cc on-toggle-cc
+           :extra-right extra :ref-prefix "bili-cinema")
+     nil)))
 
 (etaf-define-component etaf-bili--watch-chip
     (&key label icon active accent-color soft help on-press ref id)

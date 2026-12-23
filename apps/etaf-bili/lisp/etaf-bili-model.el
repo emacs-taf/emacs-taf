@@ -14,6 +14,7 @@
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-data)
+(require 'etaf-media)
 (require 'etaf-bili-theme)
 (require 'etaf-bili-service)
 (require 'etaf-bili-store)
@@ -44,7 +45,7 @@
   ;; Stream cache: (bvid . cid) -> (:source PLIST :at TIME)
   play-bvid play-source (play-cache (make-hash-table :test #'equal))
   ;; Watch View state
-  watch-handle watch-source-ref watch-tab-ref watch-theater-ref
+  watch watch-handle watch-source-ref watch-tab-ref watch-theater-ref
   watch-fullscreen-ref
   watch-drawer-ref watch-quality-menu-ref watch-quality-cursor-ref
   watch-audio-only-ref
@@ -87,21 +88,30 @@
 (cl-defun etaf-bili-session-create (&key client)
   "Create a headless session with CLIENT, or `etaf-bili-client-factory'.
 Nil factory selects the default curl client.  Creation sends no requests."
-  (let ((pref-audio (etaf-bili-store-pref-get "audio" t))
-        (pref-vol (or (etaf-bili-store-pref-get "volume" 100) 100))
-        (pref-speed (or (etaf-bili-store-pref-get "speed" 1) 1))
-        (pref-danmaku (etaf-bili-store-pref-get "danmaku" t))
-        (pref-dm-area (etaf-bili--pref-sym "dm-area" 'half '(quarter half full)))
-        (pref-dm-opacity (or (etaf-bili-store-pref-get "dm-opacity" 80) 80))
-        (pref-dm-size (etaf-bili--pref-sym "dm-size" 'medium '(small medium large)))
-        (pref-dm-density (etaf-bili--pref-sym "dm-density" 'medium '(low medium high)))
-        (pref-dm-scroll (etaf-bili-store-pref-get "dm-scroll" t))
-        (pref-dm-top (etaf-bili-store-pref-get "dm-top" t))
-        (pref-dm-bottom (etaf-bili-store-pref-get "dm-bottom" nil))
-        (pref-pip-size (etaf-bili--pref-sym "pip-size" 'medium '(small medium large)))
-        (pref-pip-corner (etaf-bili--pref-sym "pip-corner" 'bottom-right
-                                              '(bottom-right bottom-left top-left top-right)))
-        (pref-auto-next (etaf-bili-store-pref-get "auto-next" t)))
+  (let* ((pref-audio (etaf-bili-store-pref-get "audio" t))
+         (pref-vol (or (etaf-bili-store-pref-get "volume" 100) 100))
+         (pref-speed (or (etaf-bili-store-pref-get "speed" 1) 1))
+         (pref-danmaku (etaf-bili-store-pref-get "danmaku" t))
+         (pref-dm-area (etaf-bili--pref-sym "dm-area" 'half '(quarter half full)))
+         (pref-dm-opacity (or (etaf-bili-store-pref-get "dm-opacity" 80) 80))
+         (pref-dm-size (etaf-bili--pref-sym "dm-size" 'medium '(small medium large)))
+         (pref-dm-density (etaf-bili--pref-sym "dm-density" 'medium '(low medium high)))
+         (pref-dm-scroll (etaf-bili-store-pref-get "dm-scroll" t))
+         (pref-dm-top (etaf-bili-store-pref-get "dm-top" t))
+         (pref-dm-bottom (etaf-bili-store-pref-get "dm-bottom" nil))
+         (pref-pip-size (etaf-bili--pref-sym "pip-size" 'medium '(small medium large)))
+         (pref-pip-corner (etaf-bili--pref-sym "pip-corner" 'bottom-right
+                                               '(bottom-right bottom-left top-left top-right)))
+         (pref-auto-next (etaf-bili-store-pref-get "auto-next" t))
+         (watch-handle (make-symbol "etaf-bili-watch-video"))
+         (watch (etaf-media-watch-create
+                 :handle watch-handle
+                 :pip-id 'etaf-bili
+                 :speeds etaf-bili--speeds
+                 :speed pref-speed
+                 :volume (max 0 (min 100 (round pref-vol)))
+                 :audio (and pref-audio t)
+                 :interval nil)))
     (etaf-bili--session--make
      :client (or client (if etaf-bili-client-factory
                             (funcall etaf-bili-client-factory)
@@ -124,21 +134,22 @@ Nil factory selects the default curl client.  Creation sends no requests."
      :loading-more-ref (etaf-ref nil)
      :account-ref (etaf-ref nil) :account-menu-ref (etaf-ref nil)
      :login-ref (etaf-ref nil)
-     :watch-handle (make-symbol "etaf-bili-watch-video")
+     :watch watch
+     :watch-handle watch-handle
      :watch-source-ref (etaf-ref nil)
      :watch-tab-ref (etaf-ref 'parts)
      :watch-theater-ref (etaf-ref nil)
-     :watch-fullscreen-ref (etaf-ref nil)
+     :watch-fullscreen-ref (etaf-media-watch-ref watch :fullscreen)
      :watch-drawer-ref (etaf-ref nil)
      :watch-quality-menu-ref (etaf-ref nil)
      :watch-quality-cursor-ref (etaf-ref 0)
      :watch-audio-only-ref (etaf-ref nil)
-     :watch-playing-ref (etaf-ref nil)
-     :watch-buffering-ref (etaf-ref nil)
+     :watch-playing-ref (etaf-media-watch-ref watch :playing)
+     :watch-buffering-ref (etaf-media-watch-ref watch :buffering)
      :watch-play-error-ref (etaf-ref nil)
-     :watch-audio-ref (etaf-ref (and pref-audio t))
-     :watch-volume-ref (etaf-ref (max 0 (min 100 (round pref-vol))))
-     :watch-speed-ref (etaf-ref pref-speed)
+     :watch-audio-ref (etaf-media-watch-ref watch :audio)
+     :watch-volume-ref (etaf-media-watch-ref watch :volume)
+     :watch-speed-ref (etaf-media-watch-ref watch :speed)
      :watch-auto-next-ref (etaf-ref (and pref-auto-next t))
      :watch-subtitles-list-ref (etaf-ref nil)
      :watch-subtitle-index-ref (etaf-ref nil)
@@ -160,8 +171,8 @@ Nil factory selects the default curl client.  Creation sends no requests."
      :watch-coined-ref (etaf-ref nil)
      :watch-faved-ref (etaf-ref nil)
      :watch-toviewed-ref (etaf-ref nil)
-     :watch-progress-ref (etaf-ref 0.0)
-     :pip-active-ref (etaf-ref nil)
+     :watch-progress-ref (etaf-media-watch-ref watch :progress)
+     :pip-active-ref (etaf-media-watch-ref watch :pip-active)
      :pip-src-ref (etaf-ref nil)
      :pip-buffering-ref (etaf-ref nil)
      :pip-error-ref (etaf-ref nil)

@@ -1,8 +1,9 @@
 ;;; etaf-db-tests.el --- Public API acceptance -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Test supported package inputs, outputs, errors and lifecycle.
-;; Internal implementation details are outside this contract.
+;; Test supported package inputs, outputs, errors and lifecycle for both v1
+;; single-table Data Sources and v2 pooled multi-table schemas, migrations,
+;; transactions, structured queries, and FTS5 search.
 
 ;;; Code:
 (require 'cl-lib)
@@ -36,8 +37,23 @@
              (funcall mutate 'insert '(:id 1 :name "Ada" :score 10))
              (funcall mutate 'insert '(:id 2 :name "Grace" :score 20)))
            ,@body)
+       (etaf-db-close ,database)
        (when (file-exists-p directory)
          (delete-directory directory t)))))
+
+(cl-defmacro etaf-db-test--with-dir ((dir-var) &rest body)
+  "Create temp directory DIR-VAR and guarantee 0 leaked pooled handles."
+  (declare (indent 1))
+  `(let ((,dir-var (make-temp-file "etaf-db-v2-" t)))
+     (unwind-protect
+         (progn ,@body)
+       (etaf-db-close-all)
+       (when (file-exists-p ,dir-var)
+         (delete-directory ,dir-var t)))))
+
+;;;; ==========================================================================
+;;;; v1 Single-table Data Source compatibility tests (all 15 preserved)
+;;;; ==========================================================================
 
 (ert-deftest etaf-db-schema-rejects-unsafe-identifiers ()
   "Identifiers are validated before they can reach SQL text."
@@ -76,7 +92,7 @@
               (should (= 1 (plist-get result :changes))))
             (should (= (etaf-value (etaf-data-total controller)) 3))
             (etaf-data-mutate controller 'update
-                               '(:id 3 :name "Alan Turing" :score 31))
+                              '(:id 3 :name "Alan Turing" :score 31))
             (should (string= (plist-get
                               (car (cl-remove-if-not
                                     (lambda (row)
@@ -164,8 +180,7 @@
       (should (eq (plist-get outcome :certainty) 'external-unknown)))))
 
 (ert-deftest etaf-db-source-upsert-inserts-and-updates ()
-  "Upsert should make the store match a record whether or not it exists.
-It returns the primary identity on both paths and does not duplicate a row."
+  "Upsert should make the store match a record whether or not it exists."
   (etaf-db-test--with-database (database)
     (let ((controller (etaf-data-controller (etaf-db-source database)
                                             :page-size 20 :auto-load nil)))
@@ -191,8 +206,7 @@ It returns the primary identity on both paths and does not duplicate a row."
         (etaf-data-stop controller)))))
 
 (ert-deftest etaf-db-mutating-a-missing-row-signals ()
-  "Update and replace report a missing identity like the memory source.
-A zero-change UPDATE must not read as a successful write."
+  "Update and replace report a missing identity like the memory source."
   (etaf-db-test--with-database (database)
     (let* ((source (etaf-db-source database))
            (mutate (plist-get source :mutate))
@@ -214,8 +228,7 @@ A zero-change UPDATE must not read as a successful write."
         (etaf-data-stop controller)))))
 
 (ert-deftest etaf-db-source-exposes-primary-key-identity ()
-  "The source should supply the Data Controller item identity.
-A controller created without an explicit :item-key uses the primary key."
+  "The source should supply the Data Controller item identity."
   (etaf-db-test--with-database (database)
     (let* ((source (etaf-db-source database))
            (item-key (plist-get source :item-key))
@@ -340,6 +353,373 @@ A controller created without an explicit :item-key uses the primary key."
               :id)))
            :type 'etaf-db-schema-error))
       (delete-directory directory t))))
+
+;;;; ==========================================================================
+;;;; v2 Persistent Connection Pool, Pragmas, Multi-table Schemas,
+;;;; Migrations, Nested Transactions, Structured Query Engine & FTS5
+;;;; ==========================================================================
+
+(ert-deftest etaf-db-v2-pool-pragmas-and-lifecycle ()
+  "Connection pool configures WAL/pragmas, reuses file handles, isolates :memory:, and leaks 0 handles."
+  (etaf-db-close-all)
+  (should (= (etaf-db-pool-size) 0))
+  (should (etaf-db-available-p))
+  (etaf-db-test--with-dir (dir)
+    (let* ((file (expand-file-name "pool.sqlite3" dir))
+           (schema (etaf-db-define-schema 'etaf-db-test-pool
+                     :version 1
+                     :tables '((:name kv
+                                :columns ((k text :primary t)
+                                          (v text :nullable t))
+                                :primary-key (k)))))
+           (db1 (etaf-db-open file schema))
+           (db2 (etaf-db-open file 'etaf-db-test-pool))
+           (mem1 (etaf-db-open :memory: schema))
+           (mem2 (etaf-db-open :memory: schema)))
+      (should (etaf-db-handle-p db1))
+      (should (equal (etaf-db-handle-file db1) (expand-file-name file)))
+      (should (eq (etaf-db-handle-file mem1) :memory:))
+      ;; db1 and db2 share 1 file-backed pool slot; mem1 and mem2 each get 1 slot => 3 total.
+      (should (= (etaf-db-pool-size) 3))
+      (should (etaf-db-open-p db1))
+      (should (etaf-db-open-p file))
+      ;; Verify safe PRAGMAs on file-backed connection.
+      (should (equal "wal" (downcase (caar (etaf-db-query-raw db1 "PRAGMA journal_mode")))))
+      (should (= 5000 (caar (etaf-db-query-raw db1 "PRAGMA busy_timeout"))))
+      (should (= 1 (caar (etaf-db-query-raw db1 "PRAGMA synchronous"))))
+      (should (= 1 (caar (etaf-db-query-raw db1 "PRAGMA foreign_keys"))))
+      ;; Memory handles are isolated from each other.
+      (etaf-db-insert mem1 'kv '(:k "a" :v "one"))
+      (should (= 1 (etaf-db-count mem1 'kv)))
+      (should (= 0 (etaf-db-count mem2 'kv)))
+      ;; File handle writes persist across close and auto-reopen.
+      (etaf-db-insert db1 'kv '(:k "hello" :v "world"))
+      (should (etaf-db-close file))
+      (should-not (etaf-db-open-p db1))
+      (should (= (etaf-db-pool-size) 2))
+      ;; Subsequent read auto-reopens cleanly.
+      (should (equal "world"
+                     (plist-get (etaf-db-select-one db2 'kv :where '(= :k "hello")) :v)))
+      (should (etaf-db-open-p db2))
+      (should (= (etaf-db-pool-size) 3))
+      ;; Close all releases every handle with 0 leaks.
+      (should (= 3 (etaf-db-close-all)))
+      (should (= 0 (etaf-db-pool-size)))
+      (should-not (etaf-db-open-p db1))
+      (should-not (etaf-db-open-p mem1)))))
+
+(ert-deftest etaf-db-v2-multi-table-composite-pk-indexes-and-fk ()
+  "Multi-table schemas support composite PKs, secondary indexes, and foreign keys."
+  (etaf-db-test--with-dir (dir)
+    (let* ((file (expand-file-name "multi.sqlite3" dir))
+           (schema (etaf-db-define-schema 'etaf-db-test-multi
+                     :version 1
+                     :tables
+                     '((:name notes
+                        :columns ((id text :primary t)
+                                  (title text)
+                                  (updated text :nullable t))
+                        :primary-key (id)
+                        :indexes ((idx_notes_updated (updated . desc))))
+                       (:name note_tags
+                        :columns ((note_id text :references (notes id))
+                                  (tag text))
+                        :primary-key (note_id tag)
+                        :indexes ((idx_note_tags_tag tag))))))
+           (db (etaf-db-open file schema)))
+      (should (= 1 (etaf-db-schema-version db)))
+      ;; Verify indexes exist in sqlite_master.
+      (let ((idxs (mapcar #'car
+                          (etaf-db-query-raw
+                           db "SELECT name FROM sqlite_master WHERE type = 'index'"))))
+        (should (member "idx_notes_updated" idxs))
+        (should (member "idx_note_tags_tag" idxs)))
+      ;; Foreign key prevents orphan tag insert.
+      (should-error (etaf-db-insert db 'note_tags '(:note_id "missing" :tag "elisp"))
+                    :type 'etaf-db-error)
+      ;; Valid insert + composite PK upsert (DO NOTHING for all-PK junction table).
+      (etaf-db-insert db 'notes '(:id "n1" :title "Alpha" :updated "2026-12-20"))
+      (etaf-db-upsert db 'note_tags '(:note_id "n1" :tag "elisp"))
+      (etaf-db-upsert db 'note_tags '(:note_id "n1" :tag "elisp"))
+      (etaf-db-upsert db 'note_tags '(:note_id "n1" :tag "sqlite"))
+      (should (= 2 (etaf-db-count db 'note_tags :where '(= :note_id "n1"))))
+      ;; Verify composite PK upsert with updatable payload column.
+      (let* ((schema2 (etaf-db-define-schema 'etaf-db-test-comp-upd
+                        :version 1
+                        :tables '((:name kv
+                                   :columns ((ns text) (k text) (v text))
+                                   :primary-key (ns k)))))
+             (mdb (etaf-db-open :memory: schema2)))
+        (etaf-db-upsert mdb 'kv '(:ns "ext1" :k "theme" :v "light"))
+        (etaf-db-upsert mdb 'kv '(:ns "ext1" :k "theme" :v "dark"))
+        (etaf-db-upsert mdb 'kv '(:ns "ext2" :k "theme" :v "solar"))
+        (should (= 2 (etaf-db-count mdb 'kv)))
+        (should (equal "dark"
+                       (plist-get (etaf-db-select-one
+                                   mdb 'kv :where '(and (= :ns "ext1") (= :k "theme")))
+                                  :v)))
+        (etaf-db-close mdb))
+      (etaf-db-close db)
+      (should (= 0 (etaf-db-pool-size))))))
+
+(ert-deftest etaf-db-v2-user-version-migrations-and-rollback ()
+  "Ordered user_version migrations run inside a transaction and roll back on error."
+  (etaf-db-test--with-dir (dir)
+    (let* ((file (expand-file-name "migrate.sqlite3" dir))
+           (s1 (etaf-db-define-schema 'etaf-db-test-mig-v1
+                 :version 1
+                 :tables '((:name items
+                            :columns ((id integer :primary t)
+                                      (name text))
+                            :primary-key (id)))))
+           (db1 (etaf-db-open file s1)))
+      (etaf-db-insert db1 'items '(:id 1 :name "Ada"))
+      (etaf-db-insert db1 'items '(:id 2 :name "Grace"))
+      (should (= 1 (etaf-db-schema-version db1)))
+      (etaf-db-close db1)
+      ;; Failing migration must roll back user_version and DDL cleanly.
+      (let ((bad-s2 (etaf-db-define-schema 'etaf-db-test-mig-bad
+                      :version 2
+                      :tables '((:name items
+                                 :columns ((id integer :primary t)
+                                           (name text)
+                                           (rank integer :default 0))
+                                 :primary-key (id)))
+                      :migrations
+                      (list (cons 2 (lambda (db)
+                                      (etaf-db-exec db "ALTER TABLE items ADD COLUMN rank INTEGER DEFAULT 0")
+                                      (error "simulated migration crash")))))))
+        (should-error (etaf-db-open file bad-s2))
+        (should (= 0 (etaf-db-pool-size)))
+        ;; Verify rollback left DB untouched at version 1.
+        (let ((check (etaf-db-open file s1)))
+          (should (= 1 (etaf-db-schema-version check)))
+          (should-not (member "rank" (etaf-db-table-columns check 'items)))
+          (etaf-db-close check)))
+      ;; Successful multi-step v1 -> v2 -> v3 migration runs in ascending order.
+      (let* ((steps nil)
+             (s3 (etaf-db-define-schema 'etaf-db-test-mig-v3
+                   :version 3
+                   :tables '((:name items
+                              :columns ((id integer :primary t)
+                                        (name text)
+                                        (rank integer :default 0)
+                                        (tag text :nullable t))
+                              :primary-key (id)
+                              :indexes ((idx_items_rank rank))))
+                   :migrations
+                   (list (cons 3 (lambda (db)
+                                   (push 3 steps)
+                                   (etaf-db-exec db "ALTER TABLE items ADD COLUMN tag TEXT")
+                                   (etaf-db-update db 'items '(:tag "pioneer")
+                                                   :where '(>= :rank 10))))
+                         (cons 2 (lambda (db)
+                                   (push 2 steps)
+                                   (etaf-db-exec db "ALTER TABLE items ADD COLUMN rank INTEGER DEFAULT 0")
+                                   (etaf-db-exec db "UPDATE items SET rank = id * 10"))))))
+             (db3 (etaf-db-open file s3)))
+        (should (equal (nreverse steps) '(2 3)))
+        (should (= 3 (etaf-db-schema-version db3)))
+        (let ((rows (etaf-db-select db3 'items :order-by '((:id . asc)))))
+          (should (equal (mapcar (lambda (r) (plist-get r :rank)) rows) '(10 20)))
+          (should (equal (mapcar (lambda (r) (plist-get r :tag)) rows)
+                         '("pioneer" "pioneer"))))
+        (etaf-db-close db3)
+        ;; Reopening with older schema version signals etaf-db-schema-error.
+        (should-error (etaf-db-open file s1) :type 'etaf-db-schema-error)
+        (should (= 0 (etaf-db-pool-size)))))))
+
+(ert-deftest etaf-db-v2-nested-savepoint-transactions ()
+  "Nested transactions commit/release cleanly and roll back inner savepoints without losing outer work."
+  (etaf-db-test--with-dir (_dir)
+    (let* ((schema (etaf-db-define-schema 'etaf-db-test-tx
+                     :version 1
+                     :tables '((:name log
+                                :columns ((id integer :primary t)
+                                          (msg text))
+                                :primary-key (id)))))
+           (db (etaf-db-open :memory: schema)))
+      ;; Outer transaction succeeds while an inner savepoint rolls back.
+      (etaf-db-with-transaction db
+        (etaf-db-insert db 'log '(:id 1 :msg "outer-before"))
+        (should-error
+         (etaf-db-with-transaction db
+           (etaf-db-insert db 'log '(:id 2 :msg "inner-doomed"))
+           (error "inner failure")))
+        (etaf-db-with-transaction db
+          (etaf-db-insert db 'log '(:id 3 :msg "inner-ok")))
+        (etaf-db-insert db 'log '(:id 4 :msg "outer-after")))
+      (should (equal '(1 3 4)
+                     (mapcar (lambda (r) (plist-get r :id))
+                             (etaf-db-select db 'log :order-by '((:id . asc))))))
+      ;; Outer transaction error rolls back everything including committed inner savepoint.
+      (should-error
+       (etaf-db-with-transaction db
+         (etaf-db-with-transaction db
+           (etaf-db-insert db 'log '(:id 5 :msg "inner-committed")))
+         (error "outer abort")))
+      (should (= 3 (etaf-db-count db 'log)))
+      (etaf-db-close db)
+      (should (= 0 (etaf-db-pool-size))))))
+
+(ert-deftest etaf-db-v2-structured-where-clauses-and-projection ()
+  "All :where AST operators, ORDER BY, LIMIT, OFFSET, GROUP BY, DISTINCT, and safety checks work."
+  (etaf-db-test--with-dir (_dir)
+    (let* ((schema (etaf-db-define-schema 'etaf-db-test-query
+                     :version 1
+                     :tables '((:name tasks
+                                :columns ((id integer :primary t)
+                                          (title text)
+                                          (status text)
+                                          (priority integer)
+                                          (due text :nullable t))
+                                :primary-key (id)))))
+           (db (etaf-db-open :memory: schema)))
+      (etaf-db-with-transaction db
+        (dolist (r '((:id 1 :title "Alpha fix" :status "open" :priority 1 :due "2026-12-01")
+                     (:id 2 :title "Beta plan" :status "open" :priority 2 :due "2026-12-05")
+                     (:id 3 :title "Gamma doc" :status "done" :priority 3 :due "2026-12-10")
+                     (:id 4 :title "Delta 100% test" :status "open" :priority 2 :due nil)
+                     (:id 5 :title "Epsilon review" :status "dropped" :priority 1 :due "2026-12-20")))
+          (etaf-db-insert db 'tasks r)))
+      ;; =, !=, <, <=, >, >=
+      (should (= 3 (etaf-db-count db 'tasks :where '(= :status "open"))))
+      (should (= 2 (etaf-db-count db 'tasks :where '(!= :status "open"))))
+      (should (= 2 (etaf-db-count db 'tasks :where '(< :priority 2))))
+      (should (= 4 (etaf-db-count db 'tasks :where '(<= :priority 2))))
+      (should (= 1 (etaf-db-count db 'tasks :where '(> :priority 2))))
+      (should (= 3 (etaf-db-count db 'tasks :where '(>= :priority 2))))
+      ;; in (non-empty and empty list)
+      (should (= 2 (etaf-db-count db 'tasks :where '(in :status ("done" "dropped")))))
+      (should (= 0 (etaf-db-count db 'tasks :where '(in :status ()))))
+      ;; between
+      (should (= 2 (etaf-db-count db 'tasks :where '(between :due "2026-12-01" "2026-12-06"))))
+      ;; like (plain and escaped)
+      (should (= 1 (etaf-db-count db 'tasks :where '(like :title "%Gamma%"))))
+      (should (= 1 (etaf-db-count db 'tasks :where '(like :title "%100\\%%" "\\"))))
+      ;; is-null, not-null, (= col nil)
+      (should (= 1 (etaf-db-count db 'tasks :where '(is-null :due))))
+      (should (= 1 (etaf-db-count db 'tasks :where '(= :due nil))))
+      (should (= 4 (etaf-db-count db 'tasks :where '(not-null :due))))
+      ;; and, or, not
+      (should (= 1 (etaf-db-count db 'tasks
+                                  :where '(and (= :status "open")
+                                               (not (is-null :due))
+                                               (or (= :priority 1) (= :priority 3))))))
+      ;; :columns, :order-by, :limit, :offset
+      (let ((page (etaf-db-select db 'tasks
+                                  :columns '(:id :priority)
+                                  :where '(= :status "open")
+                                  :order-by '((:priority . desc) (:id . asc))
+                                  :limit 2 :offset 1)))
+        (should (equal page '((:id 4 :priority 2) (:id 1 :priority 1)))))
+      ;; :offset without :limit
+      (should (= 2 (length (etaf-db-select db 'tasks :order-by '((:id . asc)) :offset 3))))
+      ;; :group-by and :distinct
+      (should (= 3 (length (etaf-db-select db 'tasks :columns '(:status) :group-by '(:status)))))
+      (should (= 3 (length (etaf-db-select db 'tasks :columns '(:status) :distinct t))))
+      ;; Update and delete
+      (should (= 1 (etaf-db-update db 'tasks '(:id 4 :status "done"))))
+      (should (= 2 (etaf-db-count db 'tasks :where '(= :status "done"))))
+      (should (= 1 (etaf-db-delete db 'tasks :where '(= :id 5))))
+      (should (= 4 (etaf-db-count db 'tasks)))
+      ;; Injection and invalid identifier rejection
+      (should-error (etaf-db-select db 'tasks :where "1=1; DROP TABLE tasks")
+                    :type 'etaf-db-error)
+      (should-error (etaf-db-select db 'tasks :where '(= :nonexistent "x"))
+                    :type 'etaf-db-schema-error)
+      (should-error (etaf-db-select db 'tasks :where '(bogus-op :id 1))
+                    :type 'etaf-db-error)
+      (etaf-db-close db)
+      (should (= 0 (etaf-db-pool-size))))))
+
+(ert-deftest etaf-db-v2-fts5-search-triggers-and-rebuild ()
+  "FTS5 auto-syncs on insert/upsert/delete, supports bm25, snippets, :where, :literal, and rebuild."
+  (etaf-db-test--with-dir (dir)
+    (let* ((file (expand-file-name "fts.sqlite3" dir))
+           (schema (etaf-db-define-schema 'etaf-db-test-fts
+                     :version 1
+                     :tables
+                     '((:name articles
+                        :columns ((id text :primary t)
+                                  (category text)
+                                  (title text)
+                                  (body text))
+                        :primary-key (id)
+                        :fts (:name articles_fts
+                              :columns (title body)
+                              :tokenize "unicode61")))))
+           (db (etaf-db-open file schema)))
+      (etaf-db-with-transaction db
+        (etaf-db-insert db 'articles
+                        '(:id "a1" :category "emacs"
+                          :title "SQLite WAL Mode"
+                          :body "Write-ahead logging lets readers proceed without blocking."))
+        (etaf-db-insert db 'articles
+                        '(:id "a2" :category "lisp"
+                          :title "Macro Hygiene"
+                          :body "Avoid variable capture with gensym and widget-threshold checks."))
+        (etaf-db-insert db 'articles
+                        '(:id "a3" :category "emacs"
+                          :title "FTS5 Search"
+                          :body "Full-text search with unicode61 tokenizer and bm25 ranking.")))
+      ;; Search with snippet and bm25 rank
+      (let ((hits (etaf-db-fts-search db 'articles "tokenizer" :snippet-column :body)))
+        (should (= 1 (length hits)))
+        (should (equal "a3" (plist-get (car hits) :id)))
+        (should (numberp (plist-get (car hits) :_rank)))
+        (should (string-match-p "\\[tokenizer\\]" (plist-get (car hits) :_snippet))))
+      ;; Search scoped with :where filter
+      (let ((hits (etaf-db-fts-search db 'articles "readers OR macro"
+                                      :where '(= :category "emacs"))))
+        (should (= 1 (length hits)))
+        (should (equal "a1" (plist-get (car hits) :id))))
+      ;; Literal mode safely handles hyphenated identifiers without FTS5 NOT syntax error
+      (let ((hits (etaf-db-fts-search db 'articles "widget-threshold" :literal t)))
+        (should (= 1 (length hits)))
+        (should (equal "a2" (plist-get (car hits) :id))))
+      ;; Upsert updates FTS5 automatically via AFTER UPDATE trigger
+      (etaf-db-upsert db 'articles
+                      '(:id "a1" :category "emacs"
+                        :title "Updated Title"
+                        :body "Completely fresh content about bytecode compilation."))
+      (should-not (etaf-db-fts-search db 'articles "logging"))
+      (should (= 1 (length (etaf-db-fts-search db 'articles "bytecode"))))
+      ;; Delete removes from FTS5 automatically via AFTER DELETE trigger
+      (etaf-db-delete db 'articles :where '(= :id "a1"))
+      (should-not (etaf-db-fts-search db 'articles "bytecode"))
+      ;; Explicit rebuild succeeds and preserves index
+      (should (etaf-db-fts-rebuild db 'articles))
+      (should (= 1 (length (etaf-db-fts-search db 'articles "ranking"))))
+      (etaf-db-close db)
+      (should (= 0 (etaf-db-pool-size))))))
+
+(ert-deftest etaf-db-v2-table-source-data-controller-bridge ()
+  "v2 pooled tables bridge cleanly onto `etaf-data-controller' via `etaf-db-table-source'."
+  (etaf-db-test--with-dir (_dir)
+    (let* ((schema (etaf-db-define-schema 'etaf-db-test-bridge
+                     :version 1
+                     :tables '((:name widgets
+                                :columns ((id text :primary t)
+                                          (label text))
+                                :primary-key (id)))))
+           (db (etaf-db-open :memory: schema))
+           (ctrl (etaf-data-controller (etaf-db-table-source db 'widgets)
+                                       :page-size 10 :auto-load t)))
+      (unwind-protect
+          (progn
+            (etaf-data-mutate-many ctrl '((upsert (:id "w1" :label "First"))
+                                          (upsert (:id "w2" :label "Second"))))
+            (should (= 2 (etaf-value (etaf-data-total ctrl))))
+            (etaf-data-mutate ctrl 'update '(:id "w1" :label "Renamed"))
+            (should (equal "Renamed"
+                           (plist-get (etaf-db-select-one db 'widgets :where '(= :id "w1"))
+                                      :label)))
+            (etaf-data-mutate ctrl 'delete "w2")
+            (should (= 1 (etaf-value (etaf-data-total ctrl)))))
+        (etaf-data-stop ctrl)
+        (etaf-db-close db))
+      (should (= 0 (etaf-db-pool-size))))))
 
 (provide 'etaf-db-tests)
 ;;; etaf-db-tests.el ends here

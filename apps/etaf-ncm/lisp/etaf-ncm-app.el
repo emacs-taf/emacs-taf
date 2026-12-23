@@ -629,19 +629,18 @@ The queue is one focus group whose directions move the selection through its
   "Put point on SESSION's selection bar and scroll its canvas to it.
 The list is one focus stop, so the cursor follows the selection bar; the
 scrolling canvas follows the bar so arrow keys never select an off-screen row."
-  (when-let* ((buffer (plist-get session :buffer))
-              ((buffer-live-p buffer))
-              (runtime (etaf-runtime-for-buffer buffer))
-              ((etaf-runtime-mounted-p runtime))
-              (bounds (etaf-host-ref-bounds runtime 'ncm-list-selection)))
+  (when-let* ((buffer (plist-get session :buffer)) ((buffer-live-p buffer))
+              (runtime (etaf-runtime-for-buffer buffer)) ((etaf-runtime-mounted-p runtime))
+              (row-ref (intern (format "ncm-row-%d" (or (etaf-ncm--read session :selection) 0))))
+              (bounds (or (etaf-host-ref-bounds runtime 'ncm-list-selection)
+                          (etaf-host-ref-bounds runtime row-ref)
+                          (etaf-host-ref-bounds runtime 'ncm-list))))
     (when (eq (etaf-focused-host-ref runtime) 'ncm-list)
       (with-current-buffer buffer
         (goto-char (car bounds))
         (dolist (window (get-buffer-window-list buffer nil t))
           (set-window-point window (car bounds)))))
-    (ignore-errors
-      (etaf-scroll-into-view runtime (intern (format "ncm-row-%d"
-                                                     (etaf-ncm--read session :selection)))))))
+    (ignore-errors (etaf-scroll-into-view runtime row-ref))))
 
 (defun etaf-ncm--settle-focus (session)
   "Keep keyboard focus inside a visible region of SESSION.

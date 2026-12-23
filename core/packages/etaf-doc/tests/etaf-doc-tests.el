@@ -369,5 +369,127 @@
       (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
       (when (buffer-live-p buf) (kill-buffer buf)))))
 
+(ert-deftest etaf-doc-tests-frontmatter-split-and-parse ()
+  "Frontmatter splits bounds and parses typed values in exact key order."
+  (let* ((doc (concat "---\n"
+                      "# leading comment\n"
+                      "title: \"Hello: World\"\n"
+                      "published: true\n"
+                      "draft: false\n"
+                      "empty_val: null\n"
+                      "tilde_val: ~\n"
+                      "blank_val:\n"
+                      "count: 42\n"
+                      "ratio: -3.5\n"
+                      "date: 2026-12-23\n"
+                      "inline_tags: [elisp, \"a, b\", true, false]\n"
+                      "block_tags:\n"
+                      "  - alpha # inline comment\n"
+                      "  - 'it''s quoted'\n"
+                      "  - 7\n"
+                      "---\n"
+                      "# Body\n"))
+         (split (etaf-doc-frontmatter-split doc))
+         (parsed (etaf-doc-frontmatter-parse doc)))
+    (should split)
+    (should (equal (plist-get split :body) "# Body\n"))
+    (should (equal (plist-get split :bounds) (cons 0 (- (length doc) 7))))
+    (should (equal (mapcar #'car parsed)
+                   '("title" "published" "draft" "empty_val" "tilde_val"
+                     "blank_val" "count" "ratio" "date" "inline_tags" "block_tags")))
+    (should (equal (cdr (assoc "title" parsed)) "Hello: World"))
+    (should (eq (cdr (assoc "published" parsed)) t))
+    (should (eq (cdr (assoc "draft" parsed)) :false))
+    (should (eq (cdr (assoc "empty_val" parsed)) nil))
+    (should (eq (cdr (assoc "tilde_val" parsed)) nil))
+    (should (eq (cdr (assoc "blank_val" parsed)) nil))
+    (should (equal (cdr (assoc "count" parsed)) 42))
+    (should (equal (cdr (assoc "ratio" parsed)) -3.5))
+    (should (equal (cdr (assoc "date" parsed)) "2026-12-23"))
+    (should (equal (cdr (assoc "inline_tags" parsed)) '("elisp" "a, b" t :false)))
+    (should (equal (cdr (assoc "block_tags" parsed)) '("alpha" "it's quoted" 7)))
+    (should-not (etaf-doc-frontmatter-split "plain text\n---\n"))))
+
+(ert-deftest etaf-doc-tests-frontmatter-patch-and-serialize ()
+  "Frontmatter patch preserves key order, comments, formatting and round-trips."
+  (let* ((doc (concat "---\n"
+                      "# keep me\n"
+                      "title: Original\n"
+                      "draft: true # stay commented if untouched\n"
+                      "tags:\n"
+                      "  - old1\n"
+                      "  - old2\n"
+                      "author: 'Ada'\n"
+                      "---\n"
+                      "Body text.\n"))
+         (patched (etaf-doc-frontmatter-patch
+                   doc '(("title" . "Updated: 1")
+                         ("tags" . :delete)
+                         ("reviewed" . :false)
+                         ("score" . 99)))))
+    (should (string-match-p "# keep me" patched))
+    (should (string-match-p "draft: true # stay commented if untouched" patched))
+    (should (string-match-p "author: 'Ada'" patched))
+    (should-not (string-match-p "old1" patched))
+    (let ((parsed (etaf-doc-frontmatter-parse patched)))
+      (should (equal (mapcar #'car parsed)
+                     '("title" "draft" "author" "reviewed" "score")))
+      (should (equal (cdr (assoc "title" parsed)) "Updated: 1"))
+      (should (eq (cdr (assoc "draft" parsed)) t))
+      (should (equal (cdr (assoc "author" parsed)) "Ada"))
+      (should (eq (cdr (assoc "reviewed" parsed)) :false))
+      (should (equal (cdr (assoc "score" parsed)) 99))))
+  ;; Serialize round-trip and patching a document without frontmatter.
+  (let* ((ser (etaf-doc-frontmatter-serialize
+               '(("title" . "A: B") ("ok" . t) ("no" . :false) ("tags" . ("x" "y")))))
+         (reparsed (etaf-doc-frontmatter-parse (concat ser "body"))))
+    (should (equal reparsed
+                   '(("title" . "A: B") ("ok" . t) ("no" . :false) ("tags" . ("x" "y"))))))
+  (let ((added (etaf-doc-frontmatter-patch "Just body\n" '(("title" . "New")))))
+    (should (equal (etaf-doc-frontmatter-parse added) '(("title" . "New"))))
+    (should (equal (plist-get (etaf-doc-frontmatter-split added) :body) "Just body\n"))))
+
+(ert-deftest etaf-doc-tests-span-provenance-and-wrapping ()
+  "Markdown rendering stamps exact `etaf-doc-source-span' surviving Ebox wrap."
+  (let* ((src "Hello **world** `code` test test.\n\n```elisp\n(foo 1)\n(foo 2)\n```\n")
+         (doc (etaf-doc-markdown-parse src))
+         (env (list :palette etaf-doc-test--palette :width 20 :highlight-code nil))
+         (views (etaf-doc-markdown-view-blocks (plist-get doc :children) env))
+         (buf (generate-new-buffer " *etaf-doc-span*")))
+    (unwind-protect
+        (progn
+          (etaf-mount buf (etaf-node 'column (list :width '(ch 18)) views))
+          (with-current-buffer buf
+            (goto-char (point-min))
+            (should (search-forward "world" nil t))
+            (let ((off (etaf-doc-span-at buf (match-beginning 0))))
+              (should (integerp off))
+              (should (equal (substring src off (+ off 5)) "world")))
+            ;; Distinguish first vs second duplicate "test"
+            (should (search-forward "test" nil t))
+            (let ((first-off (etaf-doc-span-at buf (match-beginning 0))))
+              (should (search-forward "test" nil t))
+              (let ((second-off (etaf-doc-span-at buf (match-beginning 0)))
+                    (after-off (etaf-doc-span-at buf (match-end 0) t)))
+                (should (< first-off second-off))
+                (should (equal (substring src first-off (+ first-off 4)) "test"))
+                (should (equal (substring src second-off (+ second-off 4)) "test"))
+                (should (= after-off (+ second-off 4)))))
+            ;; Code block line 2 points to "(foo 2)" not "(foo 1)"
+            (should (search-forward "(foo 2)" nil t))
+            (let ((code-off (etaf-doc-span-at buf (match-beginning 0))))
+              (should (integerp code-off))
+              (should (equal (substring src code-off (+ code-off 7)) "(foo 2)"))))
+          ;; Tree shift advances all spans by delta
+          (let* ((shifted (etaf-doc-span-shift-tree (plist-get doc :children) 100))
+                 (orig-blk (car (plist-get doc :children)))
+                 (shift-blk (car shifted)))
+            (should (= (plist-get shift-blk :begin) (+ 100 (plist-get orig-blk :begin))))
+            (should (= (car (plist-get (car (plist-get shift-blk :children)) :source-span))
+                       (+ 100 (car (plist-get (car (plist-get orig-blk :children))
+                                              :source-span)))))))
+      (when-let* ((rt (etaf-runtime-for-buffer buf))) (etaf-unmount rt))
+      (when (buffer-live-p buf) (kill-buffer buf)))))
+
 (provide 'etaf-doc-tests)
 ;;; etaf-doc-tests.el ends here

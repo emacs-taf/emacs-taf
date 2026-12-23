@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; Author: ETAF contributors
 ;; Version: 0.4.10
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-data "0.1.0") (etaf-shell "0.1.0") (etaf-ui "0.3.22") (etaf-db "0.1.6"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.27") (etaf-shell "0.1.0") (etaf-ui "0.3.22") (etaf-db "0.1.6"))
 ;; Keywords: mail
 ;; URL: https://github.com/emacs-taf/maillist
 
@@ -262,7 +262,7 @@
 ;; or retiring unreadable files to a `.rebuild-*' backup.
 ;;
 ;; Function: maillist-store-close (store)
-;; Release STORE's Data Controllers.
+;; Release STORE's pooled database connection.
 ;;
 ;; Function: maillist-store-adopt-threads (store list)
 ;; Tag stored rows that carry no list name with LIST.

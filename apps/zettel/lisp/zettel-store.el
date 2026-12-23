@@ -5,10 +5,12 @@
 ;;; Commentary:
 ;;
 ;; Disk `.md' card files are the single source of truth; `.zettel/index.sqlite3'
-;; (`etaf-db') caches parsed card metadata, tags, wiki-links and excerpts for
-;; O(Δ) startup via `(mtime, size)' comparison and atomic `:mutate-batch'
-;; transactions.  If the SQLite file is removed or incompatible, it is backed up
-;; to `.rebuild-<timestamp>' and rebuilt losslessly from disk `.md' files.
+;; (`etaf-db' v2) maintains a multi-table rebuildable index (`cards' +
+;; `cards_fts' FTS5 + `card_tags' + `card_links') behind a persistent WAL
+;; connection pool for O(Δ) startup, indexed `#tag' and backlink lookups, and
+;; full-text search.  If the SQLite file is removed or incompatible, it is
+;; backed up to `.rebuild-<timestamp>' and rebuilt losslessly from disk `.md'
+;; files.
 
 ;;; Code:
 
@@ -16,7 +18,6 @@
 (require 'seq)
 (require 'subr-x)
 (require 'etaf)
-(require 'etaf-data)
 (require 'etaf-db)
 (require 'zettel-theme)
 (require 'zettel-parse)
@@ -31,21 +32,46 @@
   :type 'boolean
   :group 'zettel)
 
-(defconst zettel--table-columns
-  (list (etaf-db-column :id "id" :type 'text :primary t)
-        (etaf-db-column :relpath "relpath" :type 'text)
-        (etaf-db-column :mtime "mtime" :type 'integer :nullable t)
-        (etaf-db-column :size "size" :type 'integer :nullable t)
-        (etaf-db-column :title "title" :type 'text :nullable t)
-        (etaf-db-column :source "source" :type 'text :nullable t)
-        (etaf-db-column :tags "tags" :type 'text :nullable t)
-        (etaf-db-column :links "links" :type 'text :nullable t)
-        (etaf-db-column :excerpt "excerpt" :type 'text :nullable t)
-        (etaf-db-column :pinned "pinned" :type 'integer :nullable t)
-        (etaf-db-column :archived "archived" :type 'integer :nullable t)
-        (etaf-db-column :created "created" :type 'text :nullable t)
-        (etaf-db-column :updated "updated" :type 'text :nullable t))
-  "Typed `etaf-db' columns of the rebuildable card index.")
+(defconst zettel--store-schema
+  (etaf-db-define-schema 'zettel
+    :version 1
+    :tables
+    '((:name cards
+       :columns ((:id text :primary t)
+                 (:relpath text)
+                 (:mtime integer :nullable t)
+                 (:size integer :nullable t)
+                 (:title text :nullable t)
+                 (:source text :nullable t)
+                 (:tags text :nullable t)
+                 (:links text :nullable t)
+                 (:excerpt text :nullable t)
+                 (:body text :nullable t)
+                 (:pinned integer :nullable t)
+                 (:archived integer :nullable t)
+                 (:created text :nullable t)
+                 (:updated text :nullable t))
+       :primary-key (:id)
+       :indexes ((idx_cards_pinned_updated (:pinned . desc) (:updated . desc))
+                 (idx_cards_archived :archived)
+                 (idx_cards_relpath :relpath)
+                 (idx_cards_title :title))
+       :fts (:name cards_fts
+             :columns (:title :tags :excerpt :body)
+             :tokenize "unicode61"))
+      (:name card_tags
+       :columns ((:card_id text)
+                 (:tag text))
+       :primary-key (:card_id :tag)
+       :indexes ((idx_card_tags_tag :tag)))
+      (:name card_links
+       :columns ((:source_id text)
+                 (:target text)
+                 (:target_lower text))
+       :primary-key (:source_id :target)
+       :indexes ((idx_card_links_target :target_lower)
+                 (idx_card_links_source :source_id)))))
+  "Declarative multi-table `etaf-db' v2 schema for `zettel'.")
 
 (defun zettel--now-string (&optional time)
   "Format TIME (default now) as `YYYY-MM-DD HH:MM'."
@@ -57,14 +83,9 @@
           (format-time-string "%Y%m%d-%H%M%S")
           (random 4096)))
 
-(defun zettel--database (db-file)
-  "Construct the `etaf-db' database descriptor for DB-FILE."
-  (etaf-db-database
-   db-file
-   (etaf-db-table 'cards zettel--table-columns :id)))
-
 (defun zettel--backup-incompatible-db (db-file)
   "Rename incompatible DB-FILE (plus `-wal' / `-shm') to `.rebuild-<timestamp>'."
+  (etaf-db-close db-file)
   (let* ((stamp (format-time-string "%Y%m%d-%H%M%S"))
          (backup (format "%s.rebuild-%s" db-file stamp)))
     (dolist (suffix '("" "-wal" "-shm"))
@@ -74,18 +95,17 @@
           (rename-file src dst t))))
     backup))
 
-(defun zettel--open-source (db-file)
-  "Initialize DB-FILE (rebuilding on error) and return `(SOURCE . BACKUP)'."
+(defun zettel--open-db (db-file)
+  "Open `etaf-db' v2 handle for DB-FILE (rebuilding on error) -> `(DB . BACKUP)'."
   (make-directory (file-name-directory db-file) t)
   (let ((backup nil)
-        (db (zettel--database db-file)))
+        (db nil))
     (condition-case nil
-        (etaf-db-initialize db)
+        (setq db (etaf-db-open db-file zettel--store-schema))
       (etaf-db-schema-error
-       (setq backup (zettel--backup-incompatible-db db-file))
-       (setq db (zettel--database db-file))
-       (etaf-db-initialize db)))
-    (cons (etaf-db-source db) backup)))
+       (setq backup (zettel--backup-incompatible-db db-file)
+             db (etaf-db-open db-file zettel--store-schema))))
+    (cons db backup)))
 
 (defun zettel--disk-card-files (root)
   "Return sorted list of relative `.md' card filenames directly inside ROOT."
@@ -132,6 +152,7 @@
           :tags (string-join tags " ")
           :links (string-join links "\n")
           :excerpt excerpt-str
+          :body (or body "")
           :pinned (if pinned 1 0)
           :archived (if archived 1 0)
           :created (format "%s" created)
@@ -159,44 +180,50 @@
      (eq (alist-get "archived" meta nil nil #'equal) t)
      created updated)))
 
+(defun zettel--upsert-card-and-relations (db row)
+  "Upsert card ROW and synchronize its `card_tags' and `card_links' on DB."
+  (let* ((id (plist-get row :id))
+         (tags-str (or (plist-get row :tags) ""))
+         (links-str (or (plist-get row :links) ""))
+         (tags (if (string-empty-p tags-str) nil (split-string tags-str " " t)))
+         (links (if (string-empty-p links-str) nil (split-string links-str "\n" t))))
+    (etaf-db-upsert db 'cards row)
+    (etaf-db-delete db 'card_tags :where (list '= :card_id id))
+    (dolist (tag tags)
+      (etaf-db-upsert db 'card_tags (list :card_id id :tag tag)))
+    (etaf-db-delete db 'card_links :where (list '= :source_id id))
+    (dolist (target links)
+      (etaf-db-upsert db 'card_links
+                      (list :source_id id
+                            :target target
+                            :target_lower (downcase (string-trim target)))))))
+
+(defun zettel--delete-card-and-relations (db id)
+  "Delete card ID and its tag/link rows from DB."
+  (etaf-db-delete db 'card_tags :where (list '= :card_id id))
+  (etaf-db-delete db 'card_links :where (list '= :source_id id))
+  (etaf-db-delete db 'cards :where (list '= :id id)))
+
 (defun zettel--ensure-db (store)
   "Ensure STORE's SQLite index file exists; rebuild from disk `.md' if missing."
   (let ((db-file (plist-get store :db-file)))
     (unless (and db-file
                  (file-exists-p db-file)
                  (> (or (file-attribute-size (file-attributes db-file)) 0) 0))
+      (when-let* ((old (plist-get store :db)))
+        (etaf-db-close old))
       (let ((root (plist-get store :root)))
         (make-directory root t)
-        (let* ((opened (zettel--open-source db-file))
-               (source (car opened))
-               (batch (plist-get (etaf-data-source-capabilities source)
-                                 :mutate-batch))
-               (ops nil))
-          (plist-put store :source source)
-          (dolist (rel (zettel--disk-card-files root))
-            (let* ((abs (expand-file-name rel root))
-                   (attrs (file-attributes abs)))
-              (push (list 'upsert (zettel--parse-disk-file root rel attrs)) ops)))
-          (when (and ops batch)
-            (funcall batch (nreverse ops))))))))
-
-(defun zettel--source-rows (store &optional query)
-  "Load all SQLite index rows from STORE matching optional equality QUERY."
-  (zettel--ensure-db store)
-  (plist-get (etaf-data-source-load-page
-              (plist-get store :source) query 1 50000)
-             :items))
-
-(defun zettel--source-apply (store operations)
-  "Atomically apply non-empty OPERATIONS list to STORE's SQLite source."
-  (when operations
-    (zettel--ensure-db store)
-    (let* ((source (plist-get store :source))
-           (batch (plist-get (etaf-data-source-capabilities source)
-                             :mutate-batch)))
-      (unless batch
-        (signal 'zettel-error '("SQLite source missing :mutate-batch")))
-      (funcall batch operations))))
+        (let* ((opened (zettel--open-db db-file))
+               (db (car opened)))
+          (plist-put store :db db)
+          (etaf-db-with-transaction db
+            (dolist (rel (zettel--disk-card-files root))
+              (let* ((abs (expand-file-name rel root))
+                     (attrs (file-attributes abs)))
+                (zettel--upsert-card-and-relations
+                 db (zettel--parse-disk-file root rel attrs)))))))))
+  (plist-get store :db))
 
 (defun zettel--seed-cards ()
   "Return starter interconnected card plists in crisp English."
@@ -205,7 +232,7 @@
          :title "Local Host Update Boundaries"
          :pinned t
          :created "2026-12-20 11:42" :updated "2026-12-20 11:42"
-         :body "High-frequency state (carets, timers, progress) updates retained Host nodes in place, paired with [[Virtual List Viewport Contract]] to isolate dirty owners.\n\n```elisp\n(etaf-data-mutate-many ctrl ops)\n;; Single-transaction commit ~0.05ms\n```\n\nFor the post-edit remount boundary, see [[Input Session Remount Rule]].\n\n#elisp/etaf #architecture")
+         :body "High-frequency state (carets, timers, progress) updates retained Host nodes in place, paired with [[Virtual List Viewport Contract]] to isolate dirty owners.\n\n```elisp\n(etaf-db-with-transaction db (etaf-db-upsert db 'cards row))\n;; Single-transaction commit ~0.05ms\n```\n\nFor the post-edit remount boundary, see [[Input Session Remount Rule]].\n\n#elisp/etaf #architecture")
    (list :id "20261218-091000-m01"
          :title "ETAF Layout & Performance Notes"
          :pinned t
@@ -288,8 +315,8 @@ and nil consults `zettel-seed-demo-on-empty'."
                 (expand-file-name (or directory zettel-default-directory))))
          (_ (make-directory root t))
          (db-file (expand-file-name ".zettel/index.sqlite3" root))
-         (opened (zettel--open-source db-file))
-         (source (car opened))
+         (opened (zettel--open-db db-file))
+         (db (car opened))
          (backup (cdr opened))
          (do-seed (pcase seed-mode
                     (:seed t)
@@ -298,7 +325,7 @@ and nil consults `zettel-seed-demo-on-empty'."
                     (_ (and seed-mode t))))
          (store (list :root root
                       :db-file db-file
-                      :source source
+                      :db db
                       :rebuild-backup backup)))
     (when (and do-seed (null (zettel--disk-card-files root)))
       (dolist (card (zettel--seed-cards))
@@ -309,17 +336,22 @@ and nil consults `zettel-seed-demo-on-empty'."
     (zettel-store-sync store)
     store))
 
-(defun zettel-store-close (_store)
-  "Release resources held by STORE (short SQLite connections close per call)."
+(defun zettel-store-close (store)
+  "Close the pooled `etaf-db' connection held by STORE."
+  (when-let* ((db (and store (plist-get store :db))))
+    (etaf-db-close db))
   nil)
 
 (defun zettel-store-sync (store)
   "Incrementally sync disk `.md' files of STORE into SQLite and return cards."
-  (let* ((root (plist-get store :root))
-         (existing-rows (zettel--source-rows store))
+  (let* ((db (zettel--ensure-db store))
+         (root (plist-get store :root))
+         (existing-rows (etaf-db-select db 'cards
+                                        :columns '(:id :relpath :mtime :size)))
          (by-rel (make-hash-table :test 'equal))
          (seen-ids (make-hash-table :test 'equal))
-         (ops nil))
+         (to-upsert nil)
+         (to-delete nil))
     (dolist (row existing-rows)
       (when-let* ((rel (plist-get row :relpath)))
         (puthash rel row by-rel)))
@@ -336,15 +368,19 @@ and nil consults `zettel-seed-demo-on-empty'."
           (let ((parsed-row (zettel--parse-disk-file root rel attrs)))
             (when (and cached (not (equal (plist-get cached :id)
                                           (plist-get parsed-row :id))))
-              (push (list 'delete (list :id (plist-get cached :id))) ops))
+              (push (plist-get cached :id) to-delete))
             (puthash (plist-get parsed-row :id) t seen-ids)
-            (push (list 'upsert parsed-row) ops)))))
+            (push parsed-row to-upsert)))))
     (dolist (row existing-rows)
       (let ((id (plist-get row :id)))
         (unless (gethash id seen-ids)
-          (push (list 'delete (list :id id)) ops))))
-    (when ops
-      (zettel--source-apply store (nreverse ops)))
+          (push id to-delete))))
+    (when (or to-upsert to-delete)
+      (etaf-db-with-transaction db
+        (dolist (id (nreverse to-delete))
+          (zettel--delete-card-and-relations db id))
+        (dolist (row (nreverse to-upsert))
+          (zettel--upsert-card-and-relations db row))))
     (zettel-store-list store)))
 
 (defun zettel-card-less-p (a b)
@@ -358,24 +394,103 @@ and nil consults `zettel-seed-demo-on-empty'."
 
 (defun zettel-store-list (store)
   "Return all hydrated cards from STORE sorted pinned first, then `:updated'."
-  (let* ((rows (zettel--source-rows store))
-         (cards (mapcar #'zettel--hydrate-row rows)))
-    (sort cards #'zettel-card-less-p)))
+  (let* ((db (zettel--ensure-db store))
+         (rows (etaf-db-select
+                db 'cards
+                :columns '(:id :relpath :mtime :size :title :source :tags
+                           :links :excerpt :pinned :archived :created :updated)
+                :order-by '((:pinned . desc) (:updated . desc)))))
+    (mapcar #'zettel--hydrate-row rows)))
+
+(defun zettel-store-search (store query &optional limit)
+  "Run indexed FTS5 full-text search over cards in STORE for QUERY."
+  (let ((trimmed (string-trim (or query ""))))
+    (when (not (string-empty-p trimmed))
+      (let* ((db (zettel--ensure-db store))
+             (cap (or limit 50))
+             (hits (condition-case _err
+                       (etaf-db-fts-search
+                        db 'cards trimmed
+                        :literal t
+                        :columns '(:id :relpath :mtime :size :title :source
+                                   :tags :links :excerpt :pinned :archived
+                                   :created :updated)
+                        :limit cap)
+                     (etaf-db-error nil))))
+        (mapcar #'zettel--hydrate-row hits)))))
+
+(defun zettel-store-backlinks (store card-id &optional card-title)
+  "Return hydrated cards linking to CARD-ID or CARD-TITLE via `card_links'."
+  (let* ((db (zettel--ensure-db store))
+         (targets (delq nil
+                        (delete-dups
+                         (list (and (stringp card-id) (not (string-empty-p card-id))
+                                    (downcase card-id))
+                               (and (stringp card-title)
+                                    (not (string-empty-p (string-trim card-title)))
+                                    (downcase (string-trim card-title)))))))
+         (src-ids
+          (when targets
+            (delq nil
+                  (delete-dups
+                   (mapcar
+                    (lambda (r) (plist-get r :source_id))
+                    (etaf-db-select
+                     db 'card_links
+                     :columns '(:source_id)
+                     :where (list 'and
+                                  (list 'in :target_lower targets)
+                                  (list '!= :source_id card-id)))))))))
+    (when src-ids
+      (mapcar #'zettel--hydrate-row
+              (etaf-db-select
+               db 'cards
+               :columns '(:id :relpath :mtime :size :title :source :tags
+                          :links :excerpt :pinned :archived :created :updated)
+               :where (list 'in :id src-ids)
+               :order-by '((:pinned . desc) (:updated . desc)))))))
+
+(defun zettel-store-cards-by-tag (store tag)
+  "Return hydrated cards carrying TAG (or hierarchical prefix TAG/...) in STORE."
+  (let* ((db (zettel--ensure-db store))
+         (prefix (concat tag "/%"))
+         (ids (delete-dups
+               (mapcar (lambda (r) (plist-get r :card_id))
+                       (etaf-db-select
+                        db 'card_tags
+                        :columns '(:card_id)
+                        :where (list 'or
+                                     (list '= :tag tag)
+                                     (list 'like :tag prefix)))))))
+    (when ids
+      (mapcar #'zettel--hydrate-row
+              (etaf-db-select
+               db 'cards
+               :columns '(:id :relpath :mtime :size :title :source :tags
+                          :links :excerpt :pinned :archived :created :updated)
+               :where (list 'in :id ids)
+               :order-by '((:pinned . desc) (:updated . desc)))))))
 
 (defun zettel-store-read-card (store id)
   "Read single disk Markdown card ID from STORE without scanning all rows."
-  (when-let* ((row (car (zettel--source-rows store (list :id id))))
-              (hit (zettel--hydrate-row row)))
-    (let* ((abs (expand-file-name (plist-get hit :relpath)
-                                  (plist-get store :root)))
-           (raw (if (file-readable-p abs) (zettel--read-file-text abs) ""))
-           (parsed (zettel-parse-markdown raw)))
-      (append (list :body (plist-get parsed :body)
-                    :raw-meta (plist-get parsed :meta))
-              hit))))
+  (let ((db (zettel--ensure-db store)))
+    (when-let* ((row (etaf-db-select-one
+                      db 'cards
+                      :columns '(:id :relpath :mtime :size :title :source
+                                 :tags :links :excerpt :pinned :archived
+                                 :created :updated)
+                      :where (list '= :id id)))
+                (hit (zettel--hydrate-row row)))
+      (let* ((abs (expand-file-name (plist-get hit :relpath)
+                                    (plist-get store :root)))
+             (raw (if (file-readable-p abs) (zettel--read-file-text abs) ""))
+             (parsed (zettel-parse-markdown raw)))
+        (append (list :body (plist-get parsed :body)
+                      :raw-meta (plist-get parsed :meta))
+                hit)))))
 
 (defun zettel-store-write-card (store card &optional extra-meta)
-  "Write CARD plist to disk in STORE and upsert its SQLite row in O(1)."
+  "Write CARD plist to disk in STORE and upsert its SQLite rows in O(1)."
   (let* ((root (plist-get store :root))
          (id (or (plist-get card :id) (zettel--generate-id)))
          (now (zettel--now-string))
@@ -392,7 +507,8 @@ and nil consults `zettel-seed-demo-on-empty'."
                             card))
          (md (zettel-format-markdown full-card extra-meta)))
     (zettel--write-file-text abs md)
-    (let* ((attrs (file-attributes abs))
+    (let* ((db (zettel--ensure-db store))
+           (attrs (file-attributes abs))
            (mtime (if attrs
                       (truncate (float-time (file-attribute-modification-time attrs)))
                     (truncate (float-time))))
@@ -405,19 +521,24 @@ and nil consults `zettel-seed-demo-on-empty'."
                  (plist-get full-card :pinned)
                  (plist-get full-card :archived)
                  created updated)))
-      (zettel--source-apply store (list (list 'upsert row)))
+      (etaf-db-with-transaction db
+        (zettel--upsert-card-and-relations db row))
       (zettel--hydrate-row row))))
 
 (defun zettel-store-delete-hard (store id &optional known-relpath)
-  "Permanently delete card ID's `.md' file and SQLite row from STORE in O(1)."
-  (let* ((rel (or known-relpath
-                  (when-let* ((row (car (zettel--source-rows store (list :id id)))))
-                    (plist-get row :relpath))))
+  "Permanently delete card ID's `.md' file and SQLite rows from STORE in O(1)."
+  (let* ((db (zettel--ensure-db store))
+         (rel (or known-relpath
+                  (plist-get (etaf-db-select-one db 'cards
+                                                 :columns '(:relpath)
+                                                 :where (list '= :id id))
+                             :relpath)))
          (abs (and rel (expand-file-name rel (plist-get store :root)))))
     (when rel
       (when (and abs (file-exists-p abs))
         (delete-file abs))
-      (zettel--source-apply store (list (list 'delete (list :id id))))
+      (etaf-db-with-transaction db
+        (zettel--delete-card-and-relations db id))
       t)))
 
 (provide 'zettel-store)

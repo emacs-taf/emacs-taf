@@ -12,6 +12,7 @@
     "../etaf-ui",
     "../etaf-shell",
     "../etaf-posframe",
+    "../etaf-db",
     "../etaf-ext",
     "../../../apps/etaf-translate"
   ],

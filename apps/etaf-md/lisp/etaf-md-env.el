@@ -30,6 +30,10 @@
 (declare-function etaf-md--page-widths "etaf-md-views" (session width))
 (declare-function etaf-md--block-needs-width-p "etaf-md-views" (block))
 (declare-function etaf-md--wrap-heading "etaf-md-views" (block view))
+(declare-function etaf-md--child-view "etaf-md-nodes" (env child))
+(declare-function etaf-md-assets-jump-file "etaf-md-assets" (session abs-path &optional line))
+(declare-function etaf-md-assets-open-symbol "etaf-md-assets" (session name))
+(declare-function etaf-md-assets-run-command "etaf-md-assets" (session env cmd &optional cwd))
 
 (cl-defstruct (etaf-md-env (:constructor etaf-md-env-create)
                            (:copier nil))
@@ -382,6 +386,87 @@ set, applying any deferred container inset only when a descendant asks."
                   92))
         (adjust (etaf-md-env-width-adjust env)))
     (if adjust (max 1 (funcall adjust base)) base)))
+
+(defun etaf-md--stamp-node-attr (env key text &optional child)
+  "Stamp TEXT with `:source-span' for attribute KEY from ENV's block `:attr-spans'."
+  (let* ((target (or child (etaf-md-env-node env)))
+         (blk (and (etaf-md-node-p target) (etaf-md-node-block target)))
+         (spans (and (listp blk) (plist-get blk :attr-spans)))
+         (span (and spans (cdr (assq key spans)))))
+    (if span (etaf-doc-span-propertize text span) text)))
+
+(defun etaf-md--env-for-node (env node &optional width)
+  "Return a copy of ENV focused on NODE, optionally narrowed to WIDTH."
+  (let ((base (if width (etaf-md--env-with-width env width) env)))
+    (etaf-md-env-create
+     :session (etaf-md-env-session base)
+     :node node
+     :width (etaf-md-env-width base)
+     :width-adjust (etaf-md-env-width-adjust base)
+     :state (etaf-md-env-state base)
+     :palette (etaf-md-env-palette base)
+     :theme (etaf-md-env-theme base)
+     :block (if (etaf-md-node-p node) (etaf-md-node-block node)
+              (etaf-md-env-block base))
+     :slot (etaf-md-env-slot base)
+     :root-begin (etaf-md-env-root-begin base))))
+
+(defun etaf-md--doc-ctx (env)
+  "Build an `etaf-doc-ctx' adapter wrapping `etaf-md-env' ENV."
+  (let ((session (etaf-md-env-session env)))
+    (etaf-doc-ctx-make
+     :palette (etaf-md-env-palette env)
+     :hover-p (etaf-md--hover-p env)
+     :node (etaf-md-env-node env)
+     :type (etaf-md-type env)
+     :identity (etaf-md--block-identity env)
+     :attr-fn (lambda (key &optional child) (etaf-md-attr env key child))
+     :children-fn (lambda (&optional child) (etaf-md-children env child))
+     :content-fn (lambda (_ctx) (etaf-md-content env))
+     :render-fn (lambda (_ctx nodes) (etaf-md-render env nodes))
+     :child-view-fn (lambda (_ctx child) (etaf-md--child-view env child))
+     :paint-node-fn (lambda (_ctx node) (etaf-md--paint node env))
+     :narrow-fn (lambda (_ctx adjust-or-width)
+                  (etaf-md--doc-ctx
+                   (if (functionp adjust-or-width)
+                       (etaf-md--env-narrow-lazy env adjust-or-width)
+                     (etaf-md--env-with-width env adjust-or-width))))
+     :for-node-fn (lambda (_ctx child &optional width)
+                    (etaf-md--doc-ctx (etaf-md--env-for-node env child width)))
+     :available-width-fn (lambda (_ctx) (etaf-md-available-width env))
+     :state-get-fn (lambda (key &optional default)
+                     (etaf-md-block-state env key default))
+     :state-set-fn (lambda (key value) (etaf-md-set-block-state env key value))
+     :follow-link-fn (lambda (target) (etaf-md-follow-link env target))
+     :hairline-fn (lambda (_ctx) (etaf-md--hairline env))
+     :surface-fn (lambda (_ctx word) (etaf-md-surface env word))
+     :accent-fn (lambda (_ctx word &optional soft)
+                  (if soft
+                      (let ((pal (etaf-md-env-palette env)))
+                        (etaf-md--palette-value
+                         pal (pcase word
+                               ('primary :accent-soft) ('info :accent-soft)
+                               ('success :ok-soft) ('warning :warn-soft)
+                               ('danger :danger-soft) ('important :important-soft)
+                               (_ :quote-bg))))
+                    (etaf-md-accent env word)))
+     :stamp-attr-fn (lambda (_ctx key text &optional child)
+                      (etaf-md--stamp-node-attr env key text child))
+     :code-view-fn (lambda (_ctx text lang &optional start-line)
+                     (let ((blk (list :type 'code-block
+                                      :lang (or lang "text")
+                                      :header nil :frame nil
+                                      :text (or text ""))))
+                       (when (and (integerp start-line) (> start-line 0))
+                         (setq blk (plist-put blk :info
+                                              (format "%s :line-numbers=%d"
+                                                      (or lang "text") start-line))))
+                       (etaf-doc-markdown-view-block blk (etaf-md--markdown-env env))))
+     :open-file-fn (lambda (abs-path &optional line)
+                     (etaf-md-assets-jump-file session abs-path line))
+     :open-symbol-fn (lambda (name) (etaf-md-assets-open-symbol session name))
+     :run-command-fn (lambda (cmd &optional cwd)
+                       (etaf-md-assets-run-command session env cmd cwd)))))
 
 (provide 'etaf-md-env)
 ;;; etaf-md-env.el ends here

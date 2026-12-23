@@ -95,3 +95,15 @@ perf-check:
 	python3 scripts/performance.py run --emacs "$(EMACS)" $(PERF_ARGS)
 perf-compare:
 	python3 scripts/performance.py compare "$(BASELINE)" "$(RESULT)"
+
+CORE_AUDIT_PKGS ?= core/packages/ecss core/packages/etaf-text-metrics core/packages/ekp core/packages/ebox core/packages/etaf
+TEST_AUDIT_ROUNDS ?= 3
+.PHONY: declare-audit test-audit core-audit
+declare-audit:
+	$(EMACS) -Q --batch -l scripts/declare-audit.el $(CORE_AUDIT_PKGS)
+test-audit:
+	@set -e; for pkg in $(CORE_AUDIT_PKGS); do \
+		python3 scripts/test-audit.py leaks --pkg "$$pkg" --emacs "$(EMACS)"; \
+		python3 scripts/test-audit.py isolation --pkg "$$pkg" --rounds "$(TEST_AUDIT_ROUNDS)" --emacs "$(EMACS)"; \
+	done
+core-audit: declare-audit test-audit

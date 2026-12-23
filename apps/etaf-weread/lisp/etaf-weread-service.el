@@ -30,10 +30,9 @@
 (require 'etaf-weread-theme)
 
 (defcustom etaf-weread-backend-directory
-  (expand-file-name "backends/weread"
-                    (file-name-directory (or (locate-library "etaf-weread")
-                                             load-file-name
-                                             buffer-file-name)))
+  (expand-file-name
+   "backends/weread"
+   (etaf-cli-service-package-root 'etaf-weread "backends/weread" load-file-name))
   "Directory holding this package's WeChat Reading backend.
 The backend ships with the package and is installed from the same archive, so it
 needs no separate download or environment setup."
@@ -75,18 +74,34 @@ client; tests bind this to a fake client.")
 
 (cl-defstruct (etaf-weread--client (:constructor etaf-weread--client-create))
   "Backend client that runs the bundled backend as child processes.
-PENDING lists the `etaf-process-run' jobs still in flight."
-  backend-directory node-program timeout (pending nil))
+SERVICE is the underlying `etaf-cli-service' managing subprocesses."
+  backend-directory node-program timeout service)
+
+(defun etaf-weread--decode-json (text)
+  "Decode JSON TEXT preserving `:false' booleans, signaling when empty/invalid."
+  (let ((trimmed (string-trim (or text ""))))
+    (when (string-empty-p trimmed)
+      (error "Empty backend output"))
+    (json-parse-string trimmed
+                       :object-type 'plist
+                       :array-type 'list
+                       :null-object nil
+                       :false-object :false)))
 
 (cl-defun etaf-weread-make-client (&key backend-directory node-program timeout)
   "Create a client that runs the bundled backend as child processes.
 BACKEND-DIRECTORY, NODE-PROGRAM and TIMEOUT default to
 `etaf-weread-backend-directory', `etaf-weread-node-program' and
 `etaf-weread-request-timeout'."
-  (etaf-weread--client-create
-   :backend-directory (or backend-directory etaf-weread-backend-directory)
-   :node-program (or node-program etaf-weread-node-program)
-   :timeout (or timeout etaf-weread-request-timeout)))
+  (let ((eff-timeout (or timeout etaf-weread-request-timeout)))
+    (etaf-weread--client-create
+     :backend-directory (or backend-directory etaf-weread-backend-directory)
+     :node-program (or node-program etaf-weread-node-program)
+     :timeout eff-timeout
+     :service (etaf-cli-service-create
+               :name "etaf-weread"
+               :timeout-seconds eff-timeout
+               :decode-fn #'etaf-weread--decode-json))))
 
 (defun etaf-weread-client-call (client request callback)
   "Send REQUEST through CLIENT and deliver the reply to CALLBACK.
@@ -123,13 +138,9 @@ long after the call returns."
   "Abandon every in-flight request of CLIENT.
 Cancelled requests never run their callbacks.  Return the number of cancelled
 requests, or 0 when CLIENT is not a subprocess client."
-  (let ((count 0))
-    (when (etaf-weread--client-p client)
-      (dolist (job (etaf-weread--client-pending client))
-        (when (etaf-process-cancel job)
-          (cl-incf count)))
-      (setf (etaf-weread--client-pending client) nil))
-    count))
+  (if (etaf-weread--client-p client)
+      (etaf-cli-service-cancel-all (etaf-weread--client-service client))
+    0))
 
 (defun etaf-weread--client-request (client request callback)
   "Run REQUEST through the backend process of CLIENT, then call CALLBACK."
@@ -140,7 +151,8 @@ requests, or 0 when CLIENT is not a subprocess client."
                           nil))))
     (when command
       (etaf-weread--spawn client (car command) (cdr command) callback
-                           :timeout (plist-get request :timeout)))))
+                           :timeout (plist-get request :timeout)
+                           :key (plist-get request :key)))))
 
 (defun etaf-weread--client-command (client request)
   "Return the command line for REQUEST as (PROGRAM . ARGUMENTS).
@@ -198,41 +210,43 @@ with `--yes' because the reader asks before calling this function."
              etaf-weread-export-directory)
     (list "--out" (expand-file-name etaf-weread-export-directory))))
 
-(cl-defun etaf-weread--spawn (client program arguments callback &key timeout)
+(cl-defun etaf-weread--spawn (client program arguments callback &key timeout key)
   "Run PROGRAM with ARGUMENTS for CLIENT; deliver its decoded JSON to CALLBACK.
-TIMEOUT overrides the client's deadline for this call, in seconds."
-  (let* ((timeout (or timeout (etaf-weread--client-timeout client)))
-         (command (cons program arguments))
-         (job nil))
-    (setq job (etaf-process-run
-               command :name "etaf-weread" :output 'json :timeout timeout
-               :callback
-               (lambda (result)
-                 (setf (etaf-weread--client-pending client)
-                       (delq job (etaf-weread--client-pending client)))
-                 (funcall callback
-                          (etaf-weread--result result command timeout)))))
-    (push job (etaf-weread--client-pending client))
+TIMEOUT overrides the client's deadline for this call, in seconds.
+KEY optionally supersedes a prior in-flight request with the same key."
+  (let* ((eff-timeout (or timeout (etaf-weread--client-timeout client)))
+         (command (cons program arguments)))
+    (etaf-cli-service-call
+     (etaf-weread--client-service client)
+     :args command
+     :key key
+     :timeout eff-timeout
+     :on-success
+     (lambda (data)
+       (funcall callback
+                (if (eq (plist-get data :ok) :false)
+                    (etaf-weread--failure data "")
+                  (list :ok data))))
+     :on-error
+     (lambda (err)
+       (funcall callback
+                (etaf-weread--cli-error err command eff-timeout))))
     nil))
 
-(defun etaf-weread--result (result command timeout)
-  "Return the client reply for the `etaf-process-run' RESULT of COMMAND.
-TIMEOUT is the deadline the command ran with, named in a timeout failure."
-  (let ((data (plist-get result :output))
-        (errors (or (plist-get result :stderr) "")))
-    (pcase (plist-get result :status)
+(defun etaf-weread--cli-error (err command timeout)
+  "Return the client error reply for `etaf-cli-service' ERR of COMMAND."
+  (let ((data (plist-get err :data))
+        (errors (or (plist-get err :stderr) "")))
+    (pcase (plist-get err :status)
       ('timeout (list :error (format "Backend request timed out after %ss" timeout)
                       :hint (mapconcat #'identity command " ")))
-      ('failed (list :error (plist-get result :message)))
-      ((and 'exit (guard (eql (plist-get result :exit) 0)))
-       (cond ((null data) (list :error "Backend returned no data"
-                                :hint (string-trim errors)))
-             ((eq (plist-get data :ok) :false) (etaf-weread--failure data errors))
-             (t (list :ok data))))
+      ('failed (list :error (plist-get err :message)))
+      ('decode-error (list :error "Backend returned no data"
+                           :hint (string-trim errors)))
       (_ (if data
              (etaf-weread--failure data errors)
            (list :error (format "Backend command failed (exit %s)"
-                                (plist-get result :exit))
+                                (plist-get err :exit))
                  :hint (string-trim errors)))))))
 
 (defun etaf-weread--failure (data errors)
