@@ -10,7 +10,7 @@ Every interactive component in the catalog is a *controlled* control: the applic
 
 On components that declare `:bind`, it is an alternative to the value/callback pair: the caller passes one existing writable ref. A bound control reads its current value from that ref and writes candidate updates back to it; a later write to the same ref updates every mounted control and every other reader. Because the ref is the caller's, `:bind` and the explicit pair are mutually exclusive: supplying a value or a callback together with a non-nil bind is a rejected call, including an explicit nil. Unmounting releases the control's own handlers and subscriptions without disposing or clearing the caller's ref, and a rejected publication leaves the previous binding target in place. [Reactivity](reactivity.md) defines the write rules in general.
 
-Only genuinely local presentation state belongs to a component. A dropdown menu owns its open flag and its anchor because they exist only for that retained instance, while `etaf-popover` keeps `:open` controlled so the application decides when a surface is visible. Values, selections, expansion sets, window geometry and media playback are always caller-owned; the catalog's callbacks *request* a change, and its names follow that meaning — `:on-close` asks to close, it does not close by itself.
+Only genuinely local presentation state belongs to a component. A dropdown menu owns its open flag and its anchor because they exist only for that retained instance, while `etaf-ui-popover` keeps `:open` controlled so the application decides when a surface is visible. Values, selections, expansion sets, window geometry and media playback are always caller-owned; the catalog's callbacks *request* a change, and its names follow that meaning — `:on-close` asks to close, it does not close by itself.
 
 Each prop states whether it accepts a plain value, ref or computed source. Do not infer reactive-source support merely from a similar name: for example, Calendar's `:value` is an integer day, while Range's `:value` accepts a reactive source. Passing `(etaf-value ref)` in a reactive View instead supplies the current plain value and subscribes that View. A supported ref/computed prop retains its source identity; the component may consume it at a render boundary or a retained Host binding as documented in its entry and [Component](components.md).
 
@@ -122,7 +122,7 @@ Return a reactive `etaf-computed` holding host-adaptive Theme tokens.
 ```elisp
 (etaf-define-component demo-host-themed ()
   :setup (etaf-theme-provide (etaf-ui-host-theme-ref :name 'demo-theme))
-  :view (etaf-panel (etaf-label :text "Follows Emacs theme")))
+  :view (etaf-ui-panel (etaf-ui-label :text "Follows Emacs theme")))
 ```
 
 ### Unified paired dual-theme system

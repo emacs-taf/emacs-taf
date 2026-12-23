@@ -148,12 +148,12 @@
       (etaf-node
        'row (list :item-gap '(ch 1))
        (list
-        (etaf-node 'etaf-button
+        (etaf-node 'etaf-ui-button
                    (list :label "重试" :variant 'primary
                          :ref (intern (format "etaf-desktop-retry-%s" id))
                          :on-press reset)
                    nil)
-        (etaf-node 'etaf-button
+        (etaf-node 'etaf-ui-button
                    (list :label "关闭窗口" :variant 'ghost
                          :ref (intern (format "etaf-desktop-error-close-%s" id))
                          :on-press (lambda ()
@@ -185,7 +185,7 @@
                         (and resize-bottom-left (cons 'bottom-left resize-bottom-left))
                         (and resize-bottom-right (cons 'bottom-right resize-bottom-right)))))))
     (etaf-node
-     'etaf-window
+     'etaf-ui-window
      (list :key id :id (format "%s" id) :ref (etaf-desktop--window-ref id)
            :chrome-ref (intern (format "etaf-desktop-chrome-%s" id))
            :controls-active active :title title :aria-label title
@@ -281,22 +281,22 @@
                                (etaf-desktop--state desktop) id)
                           (etaf-desktop-close-window desktop id)))))
         (etaf-node
-         'etaf-dialog
+         'etaf-ui-dialog
          (list :open t :title "Close window?" :width '(ch 60) :height '(lh 8)
                :close-label nil :on-close cancel)
-         (list (etaf-node 'etaf-label
+         (list (etaf-node 'etaf-ui-label
                           (list :text (format "“%s” will close. Unsaved work in it is lost."
                                               title)
                                 :wrap-mode 'word)
                           nil))
          (list (cons 'footer
                      (list
-                      (etaf-node 'etaf-button
+                      (etaf-node 'etaf-ui-button
                                  (list :label "Cancel" :variant 'secondary
                                        :ref (etaf-desktop--ref desktop "etaf-desktop-close-cancel")
                                        :on-press cancel)
                                  nil)
-                      (etaf-node 'etaf-button
+                      (etaf-node 'etaf-ui-button
                                  (list :label "Close window" :variant 'primary
                                        :ref (etaf-desktop--ref desktop "etaf-desktop-close-confirm")
                                        :on-press confirm)
@@ -527,7 +527,7 @@
   "Return the (KIND KEY LABEL . PROPS) field specs of settings SECTION."
   (pcase section
     ('appearance
-     `((etaf-select :theme "Theme" :options
+     `((etaf-ui-select :theme "Theme" :options
                     ((system . "System")
                      ,@(mapcar (lambda (theme)
                                  (cons (plist-get theme :name)
@@ -535,21 +535,21 @@
                                (etaf-desktop-themes))))
        (etaf-text-input :accent-color "Accent color" :placeholder "Theme accent")
        (etaf-text-input :font-family "Font family" :placeholder "Emacs default")
-       (etaf-button :title-font-size "Title font size")
-       (etaf-button :content-font-size "Content font size")))
+       (etaf-ui-button :title-font-size "Title font size")
+       (etaf-ui-button :content-font-size "Content font size")))
     ('layout
-     '((etaf-select :layout-mode "Window layout" :options
+     '((etaf-ui-select :layout-mode "Window layout" :options
                     ((floating . "Floating") (tiling . "Tiling")
                      (master-stack . "Master and stack") (monocle . "Monocle")))
-       (etaf-number-input :tile-outer-gap "Outer gap" :min 0 :max 4)
-       (etaf-number-input :tile-inner-gap "Inner gap" :min 1 :max 4)))
+       (etaf-ui-number-input :tile-outer-gap "Outer gap" :min 0 :max 4)
+       (etaf-ui-number-input :tile-inner-gap "Inner gap" :min 1 :max 4)))
     ('behavior
-     '((etaf-select :drag-lock-modifier "Drag lock modifier" :options
+     '((etaf-ui-select :drag-lock-modifier "Drag lock modifier" :options
                     ((shift . "Shift") (control . "Control")
                      (meta . "Meta") (super . "Super") (hyper . "Hyper")))
-       (etaf-switch :resize-enabled "Allow window resizing")
-       (etaf-switch :confirm-close "Confirm before closing")
-       (etaf-select :taskbar-grouping "Taskbar grouping" :options
+       (etaf-ui-switch :resize-enabled "Allow window resizing")
+       (etaf-ui-switch :confirm-close "Confirm before closing")
+       (etaf-ui-select :taskbar-grouping "Taskbar grouping" :options
                     ((window . "Every window") (application . "By application")))))
     ('shortcuts
      (mapcar (lambda (entry) (list 'etaf-text-input (car entry) (cdr entry)))
@@ -568,12 +568,12 @@
                                     (stringp next) (string-empty-p next))
                                nil next))))))
     (list
-     (etaf-node 'etaf-label (list :key (format "%s-label" key) :text label
+     (etaf-node 'etaf-ui-label (list :key (format "%s-label" key) :text label
                                   :variant 'muted :wrap-mode 'none)
                 nil)
      (if (memq key '(:title-font-size :content-font-size))
          (etaf-node
-          'etaf-button
+          'etaf-ui-button
           (list :key key :variant 'ghost :disabled (null value)
                 :label (if value
                            (format "%s px · Use Emacs default" value)
@@ -586,7 +586,7 @@
         (append
          (list :key key)
          (pcase kind
-           ('etaf-switch (list :checked (and value t) :label (if value "On" "Off")))
+           ('etaf-ui-switch (list :checked (and value t) :label (if value "On" "Off")))
            ('etaf-text-input (list :value (or value "") :label label :hide-label t))
            (_ (list :value value :label label :hide-label t)))
          (list :on-change on-change)
@@ -644,13 +644,13 @@
   :render
   (when (etaf-desktop-settings-open-p desktop)
     (etaf-view
-     (etaf-dialog
+     (etaf-ui-dialog
       :open t :title "Desktop Settings" :width '(ch 76)
       :height (let ((active (etaf-value section)))
                 (etaf-desktop--settings-height
                  active (etaf-desktop--settings-fields active)))
       :close-label "Done" :on-close close-settings
-      (etaf-tabs
+      (etaf-ui-tabs
        :items (mapcar (lambda (entry)
                         (list :key (car entry)
                               :label (cdr entry)
@@ -660,14 +660,14 @@
        :active (etaf-value section)
        :on-change (lambda (key) (funcall (alist-get key tab-actions))))
       (expr (etaf-desktop--settings-grid desktop (etaf-value section)))
-      (etaf-label
+      (etaf-ui-label
        :text (pcase (etaf-value section)
                ('layout "Gaps use character widths across and text rows down.")
                ('shortcuts "Keys apply while the desktop is active.")
                (_ "Changes are saved with your desktop session."))
        :variant 'muted)
       (slot :name 'footer
-       (etaf-button :label "Reset settings" :variant 'ghost
+       (etaf-ui-button :label "Reset settings" :variant 'ghost
                     :aria-label "Reset settings" :on-press reset-settings))))))
 
 (defun etaf-desktop--settings-node (desktop)

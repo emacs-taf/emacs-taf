@@ -10,14 +10,14 @@
 (require 'etaf-ui-button)
 
 ;;;###autoload
-(defun etaf-confirm-dialog (prompt)
+(defun etaf-ui-confirm-dialog (prompt)
   "Ask PROMPT from a Host callback; return non-nil only for native confirmation.
 Use in an event callback before changing application data.  Emacs owns the
 yes/no minibuffer; Ebox restores the entry's focus and validates its lifetime.
 No returns nil; user quit and target invalidation abort the callback."
   (etaf-check-prop :prompt prompt
                    (and (stringp prompt) (not (string-empty-p prompt)))
-                   "a nonempty string" 'etaf-confirm-dialog)
+                   "a nonempty string" 'etaf-ui-confirm-dialog)
   (etaf-call-with-input
    (lambda ()
      (let ((use-dialog-box nil))
@@ -46,21 +46,21 @@ No returns nil; user quit and target invalidation abort the callback."
         (push caption labels)))
     items))
 
-(etaf-define-component etaf-menu (&key (label "Actions") items on-select disabled)
+(etaf-define-component etaf-ui-menu (&key (label "Actions") items on-select disabled)
   "Choose an action from ITEMS and pass its key to ON-SELECT.
 Each item has a unique scalar :key, nonempty string :label and optional
 :disabled.  Disabled items cannot be selected; an empty menu is disabled."
   :render
   (let ((choices
-         (cl-loop for item in (etaf-ui--check-menu-items items 'etaf-menu)
+         (cl-loop for item in (etaf-ui--check-menu-items items 'etaf-ui-menu)
                   unless (plist-get item :disabled)
                   collect (cons (plist-get item :label) (plist-get item :key)))))
-    (etaf-check-prop :label label (stringp label) "a string" 'etaf-menu)
+    (etaf-check-prop :label label (stringp label) "a string" 'etaf-ui-menu)
     (etaf-check-prop :on-select on-select
                      (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-menu)
+                     "a function or nil" 'etaf-ui-menu)
     (etaf-node
-     'etaf-button
+     'etaf-ui-button
      (list :label (etaf-ui--disclosure-label label 'chevron-down)
            :aria-label label :variant 'ghost
            :disabled (or disabled (null choices) (null on-select))
@@ -102,15 +102,15 @@ and would then break the parent into one item per line."
     (when ref (list :ref ref)))
    (append
     (unless hide-label
-      (list (etaf-node 'etaf-label
+      (list (etaf-node 'etaf-ui-label
                        (list :text label :variant 'muted :class "etaf-field-label")
                        nil)))
     controls)))
 
 (defconst etaf-ui--select-chip-limit 4
-  "Largest option count that `etaf-select' presents as inline chips.")
+  "Largest option count that `etaf-ui-select' presents as inline chips.")
 
-(etaf-define-component etaf-select
+(etaf-define-component etaf-ui-select
     (&key (value etaf-ui--unsupplied) options (label "Select") (placeholder "—")
           (on-change etaf-ui--unsupplied) disabled bind (presentation 'auto)
           hide-label (width '(ch 28)) ref)
@@ -128,15 +128,15 @@ forms.  Selection never opens the minibuffer."
   :validate
   (etaf-check-prop :presentation presentation
                    (memq presentation '(auto chips dropdown))
-                   "auto, chips or dropdown" 'etaf-select)
+                   "auto, chips or dropdown" 'etaf-ui-select)
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-select :value bind value on-change))
+  (let* ((input (etaf-ui--controlled-input 'etaf-ui-select :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
          (callback (cdr input))
          choices
          values labels)
     (etaf-check-prop :options options (proper-list-p options)
-                     "an alist of unique values and labels" 'etaf-select)
+                     "an alist of unique values and labels" 'etaf-ui-select)
     (setq choices (copy-tree options))
     (dolist (option choices)
       (etaf-check-prop :options options
@@ -149,15 +149,15 @@ forms.  Selection never opens the minibuffer."
                             (not (member (car option) values))
                             (not (member (cdr option) labels)))
                        "an alist of unique scalar values and unique nonempty string labels"
-                       'etaf-select)
+                       'etaf-ui-select)
       (push (car option) values)
       (push (cdr option) labels))
     (etaf-check-prop :value current
                      (or (null current) (assoc current choices))
-                     "nil or a value in :options" 'etaf-select)
-    (etaf-check-prop :label label (stringp label) "a string" 'etaf-select)
+                     "nil or a value in :options" 'etaf-ui-select)
+    (etaf-check-prop :label label (stringp label) "a string" 'etaf-ui-select)
     (etaf-check-prop :placeholder placeholder (stringp placeholder)
-                     "a string" 'etaf-select)
+                     "a string" 'etaf-ui-select)
     (let* ((caption (cdr (assoc current choices)))
            (inactive (or disabled (null choices)))
            (chips (or (eq presentation 'chips)
@@ -173,7 +173,7 @@ forms.  Selection never opens the minibuffer."
             (lambda (option)
               (let ((selected (equal (car option) current)))
                 (etaf-node
-                 'etaf-button
+                 'etaf-ui-button
                  (list :key (cdr option) :label (cdr option)
                        :aria-label (cdr option)
                        :class (etaf-ui--class-value
@@ -186,7 +186,7 @@ forms.  Selection never opens the minibuffer."
             choices)
          (list
           (etaf-node
-           'etaf-button
+           'etaf-ui-button
            (list :id anchor :ref ref
                  :label (etaf-ui--disclosure-label (or caption placeholder) 'chevron-down)
                  :aria-label label :variant 'secondary
@@ -197,7 +197,7 @@ forms.  Selection never opens the minibuffer."
                                (setf (etaf-value open) (not (etaf-value open))))))
            nil)
           (etaf-node
-           'etaf-popover
+           'etaf-ui-popover
            (list :open (and (not inactive) (etaf-value open))
                  :anchor anchor :width width
                  :on-close (lambda () (setf (etaf-value open) nil)))
@@ -205,7 +205,7 @@ forms.  Selection never opens the minibuffer."
             (lambda (option)
               (let ((selected (equal (car option) current)))
                 (etaf-node
-                 'etaf-button
+                 'etaf-ui-button
                  (list :key (cdr option)
                        :label (cdr option)
                        :aria-label (cdr option)
@@ -217,7 +217,7 @@ forms.  Selection never opens the minibuffer."
             choices))))
        (and chips ref)))))
 
-(etaf-define-component etaf-number-input
+(etaf-define-component etaf-ui-number-input
     (&key (value etaf-ui--unsupplied) label
           (on-change etaf-ui--unsupplied) disabled min max bind hide-label ref)
   "Render a stepper NumberInput using VALUE/ON-CHANGE or writable ref BIND.
@@ -238,7 +238,7 @@ property."
     (etaf-check-prop :max max (or (null min) (null max) (<= min max))
                      "nil or a bound greater than or equal to :min"))
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-number-input :value bind value on-change))
+  (let* ((input (etaf-ui--controlled-input 'etaf-ui-number-input :value bind value on-change))
          (label (or label "Value"))
          (callback (cdr input))
          (current-value (etaf-ui--reactive-value (car input)))
@@ -259,12 +259,12 @@ property."
                  (lambda ()
                    (funcall accept (+ (or current-value 0) delta))))))
     (etaf-check-prop :value current-value (or (null current-value) (integerp current-value))
-                     "an integer or nil" 'etaf-number-input)
+                     "an integer or nil" 'etaf-ui-number-input)
     (etaf-ui--input-field
      label hide-label
      (list
       (etaf-node
-       'etaf-button
+       'etaf-ui-button
        (list :label "−" :aria-label (format "Decrease %s" label)
              :class "etaf-number-input-step" :variant 'ghost
              :disabled (or disabled
@@ -294,7 +294,7 @@ property."
                      (t (funcall accept nil)))))
        nil)
       (etaf-node
-       'etaf-button
+       'etaf-ui-button
        (list :label "+" :aria-label (format "Increase %s" label)
              :class "etaf-number-input-step" :variant 'ghost
              :disabled (or disabled

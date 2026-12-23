@@ -197,44 +197,44 @@
   "Slide-over video metadata Drawer for the selected gallery card."
   :render
   (etaf-view
-   (etaf-drawer :open details :title "视频详情" :width '(ch 52)
+   (etaf-ui-drawer :open details :title "视频详情" :width '(ch 52)
                 :on-close (lambda () (etaf-set-value details nil))
      (column :width 'stretch :item-gap '(lh 1)
        (text :font-weight 'bold :color (etaf-bili-color :ink)
          (expr (or (plist-get row :title) "未选择视频")))
        (text :color (etaf-bili-color :accent) :font-weight 'bold
          (expr (format "UP %s" (or (plist-get row :author) ""))))
-       (etaf-label :text (format "%s 播放  ·  %s  ·  %s"
+       (etaf-ui-label :text (format "%s 播放  ·  %s  ·  %s"
                                  (etaf-bili--count (plist-get row :views))
                                  (or (plist-get row :date) "")
                                  (or (plist-get row :bvid) ""))
                    :variant 'muted)
        (flex :gap '((lh 0) (ch 2))
-         (etaf-badge :text (etaf-bili--clock (plist-get row :duration)))
-         (etaf-badge :if (let ((tn (plist-get row :tname)))
+         (etaf-ui-badge :text (etaf-bili--clock (plist-get row :duration)))
+         (etaf-ui-badge :if (let ((tn (plist-get row :tname)))
                            (and (stringp tn) (not (string-empty-p tn))))
                      :text (plist-get row :tname))
-         (etaf-badge :if (> (or (plist-get row :videos) 1) 1)
+         (etaf-ui-badge :if (> (or (plist-get row :videos) 1) 1)
                      :text (format "%dP" (plist-get row :videos))))
-       (etaf-divider)
+       (etaf-ui-divider)
        (box :if (let ((d (or (plist-get row :description) (plist-get row :desc))))
                   (and (stringp d) (not (string-empty-p (string-trim d)))))
             :width 'stretch :color (etaf-bili-color :muted)
          (text (expr (etaf-bili--truncate
                       (or (plist-get row :description) (plist-get row :desc) "") 260))))
        (flex :gap '((lh 0) (ch 2))
-         (etaf-button :label "播放视频" :variant 'primary
+         (etaf-ui-button :label "播放视频" :variant 'primary
                       :on-press (lambda ()
                                   (etaf-set-value details nil)
                                   (etaf-bili--play-selected-into-watch session)))
-         (etaf-button :if (and (plist-get row :mid) (> (plist-get row :mid) 0))
+         (etaf-ui-button :if (and (plist-get row :mid) (> (plist-get row :mid) 0))
                       :label "UP 主空间" :variant 'secondary
                       :on-press (lambda ()
                                   (etaf-set-value details nil)
                                   (etaf-bili-load-space session
                                                         (plist-get row :mid)
                                                         (plist-get row :author))))
-         (etaf-button :label "浏览器打开" :variant 'ghost
+         (etaf-ui-button :label "浏览器打开" :variant 'ghost
                       :on-press (lambda ()
                                   (etaf-set-value details nil)
                                   (etaf-bili--open-browser session))))))))
@@ -243,33 +243,33 @@
   "Signed-in account quick actions dialog."
   :render
   (etaf-view
-   (etaf-dialog :open account-menu :title (format "账号 · %s" (or account ""))
+   (etaf-ui-dialog :open account-menu :title (format "账号 · %s" (or account ""))
                 :width '(ch 42) :close-label "关闭"
                 :on-close (lambda () (etaf-set-value account-menu nil))
      (column :width 'stretch :item-gap '(lh 1)
-       (etaf-label :text (format "UID：%s%s"
+       (etaf-ui-label :text (format "UID：%s%s"
                                  (or (etaf-bili--session-account-mid session) "—")
                                  (if (etaf-bili--session-account-vip session)
                                      " · 大会员" ""))
                    :variant 'muted)
        (flex :gap '((lh 0) (ch 1))
-         (etaf-button :label "个性推荐" :variant 'secondary
+         (etaf-ui-button :label "个性推荐" :variant 'secondary
                       :on-press (lambda ()
                                   (etaf-set-value account-menu nil)
                                   (etaf-bili-load-rcmd session)))
-         (etaf-button :label "稍后再看" :variant 'secondary
+         (etaf-ui-button :label "稍后再看" :variant 'secondary
                       :on-press (lambda ()
                                   (etaf-set-value account-menu nil)
                                   (etaf-bili-load-toview session)))
-         (etaf-button :label "历史" :variant 'secondary
+         (etaf-ui-button :label "历史" :variant 'secondary
                       :on-press (lambda ()
                                   (etaf-set-value account-menu nil)
                                   (etaf-bili-load-history session))))
-       (etaf-divider)
+       (etaf-ui-divider)
        (flex :justify-content 'space-between
-         (etaf-button :label "重新扫码切换账号" :variant 'ghost
+         (etaf-ui-button :label "重新扫码切换账号" :variant 'ghost
                       :on-press (lambda () (etaf-bili-login session)))
-         (etaf-button :label "退出登录" :variant 'ghost
+         (etaf-ui-button :label "退出登录" :variant 'ghost
                       :on-press (lambda () (etaf-bili-logout session))))))))
 
 (etaf-define-component etaf-bili--shell-gallery-screen

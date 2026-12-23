@@ -106,6 +106,15 @@ VIEW_IMPURE_CALLS = frozenset({
     "insert-file-contents", "insert-file-contents-literally", "write-region",
     "run-at-time", "run-with-timer", "sqlite-open", "create-image",
 })
+SINGLE_PREFIX_ENFORCED_PKGS = frozenset({
+    "ecss", "ebox", "ekp", "etaf-ui", "etaf-ext", "etaf-doc", "etaf-install",
+})
+PREFIX_DEF_FORMS = frozenset({
+    "defun", "cl-defun", "defmacro", "cl-defmacro", "defsubst",
+    "defvar", "defconst", "defcustom", "defvar-local",
+    "define-minor-mode", "define-derived-mode",
+    "etaf-define-component", "etaf-ui--define-component",
+})
 PERSONAL_LEAK_RE = re.compile(r"(?:~/\.pi/|PI_CODING_AGENT_DIR|\bpi-skill\b|vhkd\.top)")
 BACKEND_LEAK_RE = re.compile(r"(?:~/\.pi/|PI_CODING_AGENT_DIR|\bpi-skill\b|vhkd\.top|127\.0\.0\.1:7890)")
 BACKEND_SCAN_EXTS = frozenset({".mjs", ".js", ".py", ".sh"})
@@ -654,6 +663,25 @@ def check_runtime_ast(
         line_no = text[:m.start()].count("\n") + 1
         add(line_no, "no-autoload-load-path-pollution",
             "never tag `(eval-and-compile ... load-path ...)` with `;;;###autoload`; keep it load-time only")
+
+    # Rule 24 (G-13): single-package single-prefix namespace ownership.
+    parts = pathlib.PurePosixPath(rel).parts
+    pkg_name = None
+    if len(parts) >= 4 and parts[0] == "core" and parts[1] == "packages":
+        pkg_name = parts[2]
+    elif len(parts) >= 3 and parts[0] in ("apps", "games", "incubating", "manual"):
+        pkg_name = parts[1]
+    if pkg_name in SINGLE_PREFIX_ENFORCED_PKGS:
+        prefix = pkg_name + "-"
+        for form in forms:
+            if (isinstance(form, SexpList) and len(form.items) >= 2
+                    and atom_name(form.items[0]) in PREFIX_DEF_FORMS):
+                if atom_name(form.items[0]) == "defvar" and len(form.items) == 2:
+                    continue
+                sym = atom_name(form.items[1])
+                if sym and not (sym == pkg_name or sym.startswith(prefix)):
+                    add(form.line, "single-package-prefix",
+                        f"symbol `{sym}` in package `{pkg_name}` must use `{prefix}` prefix (G-13)")
 
     for form in forms:
         walk(form, in_view=False)

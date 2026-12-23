@@ -94,7 +94,7 @@
            (etaf-node 'text (list :color muted-tok) (list stats))
            (if op-p
                (etaf-view
-                (etaf-button
+                (etaf-ui-button
                  :label "在浏览器回复 (o)"
                  :variant 'ghost
                  :color accent-tok
@@ -115,14 +115,14 @@
      (delq nil
            (list
             (etaf-view
-             (etaf-button
+             (etaf-ui-button
               :label "← 返回话题列表" :variant 'ghost :color accent-tok
               :ref 'discourse-back-list :padding '((lh 0) (ch 0))
               :on-press (lambda () (funcall navigate (concat origin "/")))))
             (when cat-name (etaf-node 'text (list :color dim-tok) (list "/")))
             (when cat-name
               (etaf-view
-               (etaf-button
+               (etaf-ui-button
                 :label cat-name :variant 'ghost :color muted-tok
                 :padding '((lh 0) (ch 0))
                 :on-press (lambda () (when cat-url (funcall navigate cat-url)))))))))
@@ -141,7 +141,7 @@
    (list
     (if (> remaining 0)
         (etaf-view
-         (etaf-button
+         (etaf-ui-button
           :label (if loading-more "加载楼层中…" (format "加载后续 %d 楼 →" remaining))
           :variant 'secondary :disabled (and loading-more t)
           :ref 'discourse-load-more-posts :padding '((lh 0) (ch 1))
@@ -149,7 +149,7 @@
       (etaf-node 'text (list :color dim-tok)
                  (list (format "已显示全部 %d 楼" (length posts)))))
     (etaf-view
-     (etaf-button
+     (etaf-ui-button
       :label "在浏览器回复 (o)" :variant 'ghost :color accent-tok
       :padding '((lh 0) (ch 0))
       :on-press (lambda () (funcall open-external url)))))))

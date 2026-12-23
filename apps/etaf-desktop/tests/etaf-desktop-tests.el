@@ -448,7 +448,7 @@ can always be grabbed again."
           (etaf-desktop-open-window
            desktop 'notes :x 2 :y 2
            :view (etaf-view
-                  (etaf-button :label "Open notes"
+                  (etaf-ui-button :label "Open notes"
                                :on-press (lambda () nil))))
           (etaf-desktop-open-window
            desktop 'files :x 30 :y 2
@@ -1507,7 +1507,7 @@ inner level's control answer for the outer bar."
         (progn
           (etaf-desktop-open-window
            desktop 'one :title "One"
-           :view (etaf-view (etaf-button :ref 'probe :label "Probe"
+           :view (etaf-view (etaf-ui-button :ref 'probe :label "Probe"
                                          :on-press (lambda () (cl-incf pressed))))
            :width 60 :height 6 :min-width 10 :min-height 2)
           (let* ((buffer (etaf-desktop-mount desktop))

@@ -147,10 +147,10 @@ ROWS hold up to three call sites as (:line N :text CALL)."
   "Return the usage section for COUNT calls at ROWS."
   (etaf-view
    (column :item-gap '(lh 0) :width 'stretch
-           (etaf-divider)
+           (etaf-ui-divider)
            (flex :column-gap '(ch 2) :align-items 'center
-                 (etaf-label :text "本文件用法" :variant 'strong)
-                 (etaf-label :text (format "%d 处" count) :variant 'muted))
+                 (etaf-ui-label :text "本文件用法" :variant 'strong)
+                 (etaf-ui-label :text (format "%d 处" count) :variant 'muted))
            (expr (mapcar #'etaf-symbol-card--usage-row rows)))))
 
 (defun etaf-symbol-card--usage-row (row)
@@ -158,9 +158,9 @@ ROWS hold up to three call sites as (:line N :text CALL)."
   (etaf-view
    (flex :column-gap '(ch 2) :align-items 'flex-start
          (box :width '(ch 5) :flex-shrink 0
-              (etaf-label :text (number-to-string (plist-get row :line))
+              (etaf-ui-label :text (number-to-string (plist-get row :line))
                           :variant 'muted))
-         (etaf-label :text (plist-get row :text) :wrap-mode 'word))))
+         (etaf-ui-label :text (plist-get row :text) :wrap-mode 'word))))
 
 (defun etaf-symbol-card--view (data)
   "Return the card View for DATA."
@@ -173,27 +173,27 @@ ROWS hold up to three call sites as (:line N :text CALL)."
         (location (plist-get data :location))
         (keys (plist-get data :keys)))
     (etaf-view
-     (etaf-card
+     (etaf-ui-card
       (column :item-gap '(lh 0) :width 'stretch
               (flex :justify-content 'space-between :align-items 'center
                     (flex :column-gap '(ch 1) :align-items 'center
-                          (etaf-badge :text kind :variant variant)
-                          (etaf-label :text name :variant 'strong))
+                          (etaf-ui-badge :text kind :variant variant)
+                          (etaf-ui-label :text name :variant 'strong))
                     (expr (when keys
-                            (etaf-view (etaf-kbd :keys keys)))))
+                            (etaf-view (etaf-ui-kbd :keys keys)))))
               (expr (when summary
                       (etaf-view
-                       (etaf-label :text summary :wrap-mode 'word))))
+                       (etaf-ui-label :text summary :wrap-mode 'word))))
               (expr (when (> count 0)
                       (etaf-symbol-card--usages-view count usages)))
-              (etaf-divider)
+              (etaf-ui-divider)
               (flex :justify-content 'space-between :align-items 'center
-                    (etaf-label :text (or location "—") :variant 'muted)
+                    (etaf-ui-label :text (or location "—") :variant 'muted)
                     (flex :column-gap '(ch 1) :align-items 'center
-                          (etaf-kbd :keys '("M-."))
-                          (etaf-label :text "跳转" :variant 'muted)
-                          (etaf-kbd :keys '("M-?"))
-                          (etaf-label :text "引用" :variant 'muted))))))))
+                          (etaf-ui-kbd :keys '("M-."))
+                          (etaf-ui-label :text "跳转" :variant 'muted)
+                          (etaf-ui-kbd :keys '("M-?"))
+                          (etaf-ui-label :text "引用" :variant 'muted))))))))
 
 ;;;###autoload
 (defun etaf-symbol-card-show ()

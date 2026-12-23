@@ -107,58 +107,58 @@ sources; the callbacks own every change."
   :view
   (column :ref 'tanks-editor :width '(ch 30) :item-gap '(lh 1)
     (column
-      (etaf-label :text (if (etaf-value dirty) "地图编辑 · 未保存" "地图编辑") :variant 'strong)
-      (etaf-label :text (let ((size (etaf-tanks--draft-size (etaf-value draft))))
+      (etaf-ui-label :text (if (etaf-value dirty) "地图编辑 · 未保存" "地图编辑") :variant 'strong)
+      (etaf-ui-label :text (let ((size (etaf-tanks--draft-size (etaf-value draft))))
                           (format "%d × %d 块" (car size) (cadr size)))
                   :variant 'muted))
     (etaf-text-input :label "名称" :value (plist-get (etaf-value draft) :name) :ref 'tanks-map-name
                      :on-change on-name)
     (column
-      (etaf-number-input :label "宽度" :ref 'tanks-map-width :min 12 :max 52
+      (etaf-ui-number-input :label "宽度" :ref 'tanks-map-width :min 12 :max 52
                          :value (car (etaf-tanks--draft-size (etaf-value draft)))
                          :on-change (lambda (value) (funcall on-resize value nil)))
-      (etaf-number-input :label "高度" :ref 'tanks-map-height :min 12 :max 40
+      (etaf-ui-number-input :label "高度" :ref 'tanks-map-height :min 12 :max 40
                          :value (cadr (etaf-tanks--draft-size (etaf-value draft)))
                          :on-change (lambda (value) (funcall on-resize nil value))))
     (column
-      (etaf-label :text (format "敌车编队 · 共 %d 辆（1–60）" (apply #'+ (plist-get (etaf-value draft) :counts)))
+      (etaf-ui-label :text (format "敌车编队 · 共 %d 辆（1–60）" (apply #'+ (plist-get (etaf-value draft) :counts)))
                   :variant 'muted)
-      (etaf-number-input :for (index '(0 1 2 3)) :key index :min 0 :max 60
+      (etaf-ui-number-input :for (index '(0 1 2 3)) :key index :min 0 :max 60
                          :ref (intern (format "tanks-map-kind-%d" index))
                          :label (aref etaf-tanks--kind-names index)
                          :value (nth index (plist-get (etaf-value draft) :counts))
                          :on-change (lambda (value) (funcall on-change index value))))
     (column
       (flex :width 'stretch :justify-content 'space-between
-        (etaf-label :text (format "画笔：%s" (etaf-tanks--brush-label (etaf-value brush))) :variant 'strong)
-        (etaf-label :text (concat (if (memq (etaf-value brush) etaf-tanks--marks) "2×2"
+        (etaf-ui-label :text (format "画笔：%s" (etaf-tanks--brush-label (etaf-value brush))) :variant 'strong)
+        (etaf-ui-label :text (concat (if (memq (etaf-value brush) etaf-tanks--marks) "2×2"
                                     (format "%d×%d" (etaf-value brush-size) (etaf-value brush-size)))
                                   (if (etaf-value pen) " · 连续" ""))
                     :variant 'muted))
-      (etaf-label :text "方向键移动并绘制")
-      (etaf-label :text "Shift+方向键 只移动")
-      (etaf-label :text "1–9 换画笔，F 画一格")
+      (etaf-ui-label :text "方向键移动并绘制")
+      (etaf-ui-label :text "Shift+方向键 只移动")
+      (etaf-ui-label :text "1–9 换画笔，F 画一格")
       (grid :grid-template-columns '((fr 1) (fr 1) (fr 1)) :gap '((lh 0) (ch 1)) :width 'stretch
-        (etaf-button :for (entry etaf-tanks--brushes) :key (car entry)
+        (etaf-ui-button :for (entry etaf-tanks--brushes) :key (car entry)
                      :ref (intern (format "tanks-brush-%s" (nth 2 entry)))
                      :label (format "%s %s" (nth 2 entry) (cadr entry))
                      :variant (if (eq (car entry) (etaf-value brush)) 'secondary 'ghost)
                      :on-press (lambda () (funcall on-brush (car entry)))))
       (grid :grid-template-columns '((fr 1) (fr 1)) :gap '((lh 0) (ch 1)) :width 'stretch
-        (etaf-button :label "绘制 · f" :ref 'tanks-map-paint :on-press on-paint)
-        (etaf-button :label "撤销 · u" :ref 'tanks-map-undo :variant 'secondary
+        (etaf-ui-button :label "绘制 · f" :ref 'tanks-map-paint :on-press on-paint)
+        (etaf-ui-button :label "撤销 · u" :ref 'tanks-map-undo :variant 'secondary
                      :disabled (not (etaf-value history)) :on-press on-undo)
-        (etaf-button :label "笔刷大小 · b" :ref 'tanks-brush-size :variant 'ghost :on-press on-size)
-        (etaf-button :label (if (etaf-value pen) "绘制：开 · d" "绘制：关 · d") :ref 'tanks-pen
+        (etaf-ui-button :label "笔刷大小 · b" :ref 'tanks-brush-size :variant 'ghost :on-press on-size)
+        (etaf-ui-button :label (if (etaf-value pen) "绘制：开 · d" "绘制：关 · d") :ref 'tanks-pen
                      :variant (if (etaf-value pen) 'secondary 'ghost) :on-press on-pen)))
-    (etaf-alert :if (etaf-value map-error) :title "暂不可玩" :message (or (etaf-value map-error) "") :variant 'warning)
+    (etaf-ui-alert :if (etaf-value map-error) :title "暂不可玩" :message (or (etaf-value map-error) "") :variant 'warning)
     (grid :grid-template-columns '((fr 1) (fr 1)) :gap '((lh 0) (ch 1)) :width 'stretch
-      (etaf-button :label "试玩 · p" :ref 'tanks-map-test :disabled (and (etaf-value map-error) t) :on-press on-test)
-      (etaf-button :label "保存 · C-s" :ref 'tanks-map-save :variant 'secondary :on-press on-save)
-      (etaf-button :label "另存为" :ref 'tanks-map-save-as :variant 'ghost :on-press on-save-as)
-      (etaf-button :label "新建" :ref 'tanks-map-new :variant 'ghost :on-press on-new)
-      (etaf-button :label "打开" :ref 'tanks-map-open :variant 'ghost :on-press on-open)
-      (etaf-button :label "返回 · m" :ref 'tanks-map-close :variant 'ghost :on-press on-close))))
+      (etaf-ui-button :label "试玩 · p" :ref 'tanks-map-test :disabled (and (etaf-value map-error) t) :on-press on-test)
+      (etaf-ui-button :label "保存 · C-s" :ref 'tanks-map-save :variant 'secondary :on-press on-save)
+      (etaf-ui-button :label "另存为" :ref 'tanks-map-save-as :variant 'ghost :on-press on-save-as)
+      (etaf-ui-button :label "新建" :ref 'tanks-map-new :variant 'ghost :on-press on-new)
+      (etaf-ui-button :label "打开" :ref 'tanks-map-open :variant 'ghost :on-press on-open)
+      (etaf-ui-button :label "返回 · m" :ref 'tanks-map-close :variant 'ghost :on-press on-close))))
 
 (provide 'etaf-tanks-editor)
 ;;; etaf-tanks-editor.el ends here

@@ -31,14 +31,14 @@ Render ordinary ROWS as a presentational Table.
 **Example.**
 
 ```elisp
-(etaf-table :columns '((:key :name :label "Name" :width 10)
+(etaf-ui-table :columns '((:key :name :label "Name" :width 10)
                        (:key :size :label "Size" :width 6))
             :rows '(((:name . "main.el") (:size . "12K")))
             :row-key (lambda (row) (cdr (assq :name row)))
             :on-row-press #'open-file)
 ```
 
-**See also.** `etaf-data-grid`, `etaf-list`.
+**See also.** `etaf-ui-data-grid`, `etaf-ui-list`.
 
 ## The data grid
 
@@ -48,24 +48,24 @@ Render ordinary ROWS as a presentational Table.
 
 Render DATA CONTROLLER state through the public Component DSL.
 
-**Arguments.** CONTROLLER is a [Data Controller](data-controllers.md). COLUMNS, ROW-KEY, ROW-REF, ON-ROW-PRESS and ROW-SELECTED-P follow `etaf-table`, with ROW-SELECTED-P optionally combined with the controller's own selection. LOADING-LABEL, ERROR-LABEL and EMPTY-LABEL override the status texts.
+**Arguments.** CONTROLLER is a [Data Controller](data-controllers.md). COLUMNS, ROW-KEY, ROW-REF, ON-ROW-PRESS and ROW-SELECTED-P follow `etaf-ui-table`, with ROW-SELECTED-P optionally combined with the controller's own selection. LOADING-LABEL, ERROR-LABEL and EMPTY-LABEL override the status texts.
 
 **Semantics.** The grid shows the controller's idle, loading, refreshing, cancelled, error and empty states. A status label appears above the rows: refreshing uses LOADING-LABEL (`"Refreshing..."`), cancellation uses ERROR-LABEL (`"Loading cancelled."`), and a bare loading uses the same LOADING-LABEL. The body shows the rows once items exist, or a state label — `"Not loaded."` for idle, `"No data."` or EMPTY-LABEL for an empty success, and the error text for a failure. Error and cancelled text paints with `:ui-data-grid-error-fg`. Accepted rows stay interactive during pending or failed operations; the grid keeps each row's keyed identity and custom cell state, and the footer slot composes below the body.
 
 **Returns.** A View.
 
-**Errors.** The column, row-key and selection contracts of `etaf-table`; the controller's own errors propagate from its load path.
+**Errors.** The column, row-key and selection contracts of `etaf-ui-table`; the controller's own errors propagate from its load path.
 
 **Example.**
 
 ```elisp
-(etaf-data-grid :controller controller
+(etaf-ui-data-grid :controller controller
                 :columns '((:key :name :label "Name"))
                 :row-key (lambda (row) (plist-get row :id))
                 :empty-label "No records")
 ```
 
-**See also.** `etaf-table`, `:ui-data-grid-error-fg`.
+**See also.** `etaf-ui-table`, `:ui-data-grid-error-fg`.
 
 ## The avatar component
 
@@ -86,7 +86,7 @@ Render a compact avatar with semantic color and accessible name.
 **Example.**
 
 ```elisp
-(etaf-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2 :variant 'success)
+(etaf-ui-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2 :variant 'success)
 ```
 
 ## The timeline component
@@ -108,7 +108,7 @@ Render chronological item plists with marker, title and optional status badge on
 **Example.**
 
 ```elisp
-(etaf-timeline :list-style 'bullet
+(etaf-ui-timeline :list-style 'bullet
                :items '((:title "Release" :status (:text "v1.2" :variant success)
                          :content "Shipped" :time "10:30")
                         (:title "Commit" :content "Fixed the parser")))
@@ -133,7 +133,7 @@ Render a controlled month grid; MONTH is `(YEAR MONTH)` and ON-CHANGE gets `(YEA
 **Example.**
 
 ```elisp
-(etaf-calendar :month '(2026 1) :value 15
+(etaf-ui-calendar :month '(2026 1) :value 15
                :on-change (lambda (date) (setq selected date)))
 ```
 
@@ -173,7 +173,7 @@ Render VALUES as a braille chart WIDTH cells by HEIGHT cells.
 
 **Semantics.** Each cell carries a two by four dot grid, so the chart resolves four times as many vertical steps as it has rows. Dots the series does not pass through stay empty, which is what makes the line thin. It draws no axes; MIN and MAX define the scale, so a reading shows shape rather than exact values.
 
-**See also.** `etaf-table`, `etaf-timeline`.
+**See also.** `etaf-ui-table`, `etaf-ui-timeline`.
 
 ## Errors and recovery
 
@@ -187,11 +187,11 @@ Render VALUES as a braille chart WIDTH cells by HEIGHT cells.
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-table :columns '((:key :name :label "Name" :width 10)
+   (etaf-ui-table :columns '((:key :name :label "Name" :width 10)
                           (:key :size :label "Size" :width 6))
                :rows '(((:name . "main.el") (:size . "12K"))
                        ((:name . "util.el") (:size . "4K")))
                :row-key (lambda (row) (cdr (assq :name row)))
                :on-row-press #'ignore)
-   (etaf-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2)))
+   (etaf-ui-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2)))
 ```

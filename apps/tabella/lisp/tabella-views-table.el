@@ -440,7 +440,7 @@ The Title column is marked `:flex t' so the framed table seals flush at 100%."
                  :background-color (tabella-color :canvas-bg mode))
            (list
             (etaf-view
-             (etaf-empty :title "暂无符合条件的记录"
+             (etaf-ui-empty :title "暂无符合条件的记录"
                          :description "点击下方按钮原地新建，或清除当前筛选条件"
                          :action-label "+ 新建记录"
                          :on-action (lambda () (when on-start-draft (funcall on-start-draft nil)))))))

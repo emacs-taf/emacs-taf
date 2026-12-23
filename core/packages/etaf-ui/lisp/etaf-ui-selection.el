@@ -26,24 +26,24 @@ selected control stays crisp inside a modal above a dimmed shell."
          (theme (etaf-ui--style-tokens fg (or bg :ui-disabled-bg))))
     (list (plist-get theme fg) (and bg (plist-get theme bg)) nil)))
 
-(etaf-define-component etaf-radio
+(etaf-define-component etaf-ui-radio
     (&key (value etaf-ui--unsupplied) options (label "Choice")
           (on-change etaf-ui--unsupplied) disabled bind)
   "Render a controlled single-choice RADIO group.
 OPTIONS is an alist of unique scalar values and labels.  VALUE/ON-CHANGE or
 the writable BIND ref owns the selected value; the Component owns no state."
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-radio :value bind value on-change))
+  (let* ((input (etaf-ui--controlled-input 'etaf-ui-radio :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
          (callback (cdr input)))
-    (etaf-ui--selection-options options 'etaf-radio)
-    (etaf-check-prop :label label (stringp label) "a string" 'etaf-radio)
+    (etaf-ui--selection-options options 'etaf-ui-radio)
+    (etaf-check-prop :label label (stringp label) "a string" 'etaf-ui-radio)
     (etaf-check-prop :value current
                      (or (null current) (assoc current options))
-                     "nil or a value in :options" 'etaf-radio)
+                     "nil or a value in :options" 'etaf-ui-radio)
     (etaf-view
      (column :class "etaf-radio-group" :role 'radiogroup :width 'stretch
-       (etaf-label :text label :variant 'strong)
+       (etaf-ui-label :text label :variant 'strong)
        (row :item-gap '(ch 1) :focus-group 'horizontal
          (expr
           (mapcar
@@ -53,7 +53,7 @@ the writable BIND ref owns the selected value; the Component owns no state."
                     (selected (equal key current))
                     (colors (etaf-ui--selection-colors selected disabled)))
                (etaf-view
-                (etaf-button
+                (etaf-ui-button
                  :label (concat (if selected "(o) " "( ) ") caption)
                  :aria-label caption :aria-checked selected
                  :variant 'ghost :disabled disabled
@@ -140,27 +140,27 @@ visual treatment and ARIA role (`checkbox' vs `switch')."
                  (let ((value (etaf-ui--text-value label)))
                    (if (string-empty-p value) "" (concat " " value)))))))))))
 
-(etaf-define-component etaf-checkbox
+(etaf-define-component etaf-ui-checkbox
     (&key (checked etaf-ui--unsupplied) label
           (on-change etaf-ui--unsupplied) disabled bind)
   "Render a controlled Checkbox using CHECKED/ON-CHANGE or writable ref BIND.
 Non-nil BIND cannot be combined with explicit CHECKED or ON-CHANGE, even nil."
   :render
   (etaf-ui--toggle-control
-   'etaf-checkbox 'checkbox checked label on-change disabled bind)
+   'etaf-ui-checkbox 'checkbox checked label on-change disabled bind)
   :styles
   (("&" :width max-content)
    ("&.disabled" :padding ((lh 0) (ch 0)))
    ("&.enabled" :padding ((lh 0) (ch 0)))
    (".etaf-checkbox-mark" :font-weight bold :width (ch 3))))
 
-(etaf-define-component etaf-switch
+(etaf-define-component etaf-ui-switch
     (&key (checked etaf-ui--unsupplied) (label "Switch")
           (on-change etaf-ui--unsupplied) disabled bind)
   "Render a controlled binary SWITCH using CHECKED/ON-CHANGE or BIND."
   :render
   (etaf-ui--toggle-control
-   'etaf-switch 'switch checked label on-change disabled bind)
+   'etaf-ui-switch 'switch checked label on-change disabled bind)
   :styles
   (("&:focus"
     :background-color (etaf-theme-token
@@ -168,7 +168,7 @@ Non-nil BIND cannot be combined with explicit CHECKED or ON-CHANGE, even nil."
                        (etaf-theme-token :ui-bg "#FFFDF8"
                                          etaf-ui--state-hover-shift)))))
 
-(etaf-define-component etaf-slider
+(etaf-define-component etaf-ui-slider
     (&key (value etaf-ui--unsupplied) (min 0) (max 100) (step 1)
           (label "Value") (on-change etaf-ui--unsupplied) disabled bind)
   "Render a controlled numeric SLIDER using the native number prompt.
@@ -178,27 +178,27 @@ Left and Right change the focused slider by STEP, stopping at MIN and the
 largest STEP-aligned value not greater than MAX.  MAX need not be aligned."
   :validate
   (progn
-    (etaf-check-prop :min min (integerp min) "an integer" 'etaf-slider)
+    (etaf-check-prop :min min (integerp min) "an integer" 'etaf-ui-slider)
     (etaf-check-prop :max max (and (integerp max) (<= min max))
-                     "an integer greater than or equal to :min" 'etaf-slider)
+                     "an integer greater than or equal to :min" 'etaf-ui-slider)
     (etaf-check-prop :step step (and (integerp step) (> step 0))
-                     "a positive integer" 'etaf-slider)
-    (etaf-check-prop :label label (stringp label) "a string" 'etaf-slider))
+                     "a positive integer" 'etaf-ui-slider)
+    (etaf-check-prop :label label (stringp label) "a string" 'etaf-ui-slider))
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-slider :value bind value on-change))
+  (let* ((input (etaf-ui--controlled-input 'etaf-ui-slider :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
          (callback (cdr input))
          (last-value (- max (% (- max min) step))))
     (etaf-check-prop :value current
                      (and (integerp current) (<= min current max)
                           (zerop (% (- current min) step)))
-                     "an integer aligned to :step within :min..:max" 'etaf-slider)
+                     "an integer aligned to :step within :min..:max" 'etaf-ui-slider)
     (etaf-view
      (column :class "etaf-slider" :width 'stretch
        (row :item-gap '(ch 1)
-         (etaf-label :text label :variant 'strong)
-         (etaf-label :text (format "%d" current) :variant 'muted))
-       (etaf-button :label (format "◀  %d  ▶" current) :variant 'secondary
+         (etaf-ui-label :text label :variant 'strong)
+         (etaf-ui-label :text (format "%d" current) :variant 'muted))
+       (etaf-ui-button :label (format "◀  %d  ▶" current) :variant 'secondary
                     :disabled disabled :aria-label label
                     :on-direction
                     (and (not disabled) callback
@@ -263,12 +263,12 @@ nil."
     ;; A source may be pending (nil) until backend metadata arrives; the
     ;; Fill already paints an empty span for that state.
     (etaf-check-prop :min low (or (null low) (numberp low))
-                     "a number or pending nil" 'etaf-range)
+                     "a number or pending nil" 'etaf-ui-range)
     (etaf-check-prop :max high (or (null high) (numberp high))
-                     "a number or pending nil" 'etaf-range)
+                     "a number or pending nil" 'etaf-ui-range)
     (when (and (numberp low) (numberp high))
       (etaf-check-prop :max high (>= high low)
-                       "greater than or equal to :min" 'etaf-range))
+                       "greater than or equal to :min" 'etaf-ui-range))
     (cons low high)))
 
 (defun etaf-ui--range-value-at-ratio (ratio min max step)
@@ -281,7 +281,7 @@ nil."
                               (round snapped)
                             snapped)))))))
 
-(etaf-define-component etaf-range
+(etaf-define-component etaf-ui-range
     (&key value (min 0) (max 100) step key-step on-change on-commit disabled
           color track-color (bar-height 40)
           label ref fill-ref)
@@ -311,29 +311,29 @@ through ON-CHANGE and ON-COMMIT; Home and End report MIN and MAX.  KEY-STEP
 defaults to STEP, else a twentieth of the span."
   :validate
   (progn
-    (etaf-check-prop :min min (etaf-ui--range-bound-p min) "a number or reactive source" 'etaf-range)
+    (etaf-check-prop :min min (etaf-ui--range-bound-p min) "a number or reactive source" 'etaf-ui-range)
     (etaf-check-prop :max max (etaf-ui--range-bound-p max)
-                     "a number or reactive source" 'etaf-range)
+                     "a number or reactive source" 'etaf-ui-range)
     ;; Reactive bounds belong to the retained Fill getter.  Reading them in
     ;; input validation subscribes the Component input even though its props
     ;; retain the same source identities, re-running the Component's input on
     ;; every bound change.
     (when (and (numberp min) (numberp max))
       (etaf-check-prop :max max (>= max min)
-                       "greater than or equal to :min" 'etaf-range))
+                       "greater than or equal to :min" 'etaf-ui-range))
     (etaf-check-prop :step step (or (null step) (and (numberp step) (> step 0)))
-                     "a positive number or nil" 'etaf-range)
+                     "a positive number or nil" 'etaf-ui-range)
     (etaf-check-prop :key-step key-step
                      (or (null key-step) (and (numberp key-step) (> key-step 0)))
-                     "a positive number or nil" 'etaf-range)
+                     "a positive number or nil" 'etaf-ui-range)
     (etaf-check-prop :bar-height bar-height (and (integerp bar-height) (> bar-height 0)
                                                   (<= bar-height 100))
-                     "an integer percentage from 1 through 100" 'etaf-range)
+                     "an integer percentage from 1 through 100" 'etaf-ui-range)
     (etaf-check-prop :on-change on-change (or (null on-change) (functionp on-change))
-                     "a function or nil" 'etaf-range)
+                     "a function or nil" 'etaf-ui-range)
     (etaf-check-prop :on-commit on-commit (or (null on-commit) (functionp on-commit))
-                     "a function or nil" 'etaf-range)
-    (etaf-check-prop :disabled disabled (booleanp disabled) "a boolean" 'etaf-range))
+                     "a function or nil" 'etaf-ui-range)
+    (etaf-check-prop :disabled disabled (booleanp disabled) "a boolean" 'etaf-ui-range))
   :bindings ((drag (etaf-ref nil))
              (fill-target (or fill-ref (gensym "etaf-range-fill-")))
              ;; The track is measured for hit-testing, so it always has a ref.
@@ -454,7 +454,7 @@ defaults to STEP, else a twentieth of the span."
             :ref fill-target :id (symbol-name fill-target)
          (text (expr rule)))))))
 
-(cl-defun etaf-toggle-strip (&key options value on-change theme label surface)
+(cl-defun etaf-ui-toggle-strip (&key options value on-change theme label surface)
   "Return OPTIONS as a one-row toggle, a propertized string.
 OPTIONS is a nonempty alist of at least two unique scalar values and nonempty
 labels.  VALUE is the selected value; ON-CHANGE, when non-nil, is called with
@@ -470,16 +470,16 @@ of columns wide, which keeps the outline and the labels aligned whatever the
 caption lengths are.  LABEL, when non-nil, is painted before the strip in the
 muted colour.  SURFACE is the row's own background behind an unselected
 segment; nil keeps the Theme's panel surface."
-  (etaf-ui--selection-options options 'etaf-toggle-strip)
+  (etaf-ui--selection-options options 'etaf-ui-toggle-strip)
   (etaf-check-prop :theme theme
                    (and (listp theme) (plist-get theme :ui-panel-border))
-                   "a token plist with :ui-panel-border" 'etaf-toggle-strip)
+                   "a token plist with :ui-panel-border" 'etaf-ui-toggle-strip)
   (etaf-check-prop :value value
                    (or (null value) (assoc value options))
-                   "nil or a value in :options" 'etaf-toggle-strip)
+                   "nil or a value in :options" 'etaf-ui-toggle-strip)
   (when on-change
     (etaf-check-prop :on-change on-change (functionp on-change)
-                     "a function" 'etaf-toggle-strip))
+                     "a function" 'etaf-ui-toggle-strip))
   (let* ((cells (max 3 (apply #'max
                               (mapcar (lambda (option)
                                         (+ 2 (string-width (cdr option))))

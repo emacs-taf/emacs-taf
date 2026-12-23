@@ -27,10 +27,10 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 **示例。**
 
 ```elisp
-(etaf-label :text "Disk almost full" :variant 'danger)
+(etaf-ui-label :text "Disk almost full" :variant 'danger)
 ```
 
-**参见。** `etaf-badge`、`:ui-fg`。
+**参见。** `etaf-ui-badge`、`:ui-fg`。
 
 ## 状态标记
 
@@ -40,21 +40,21 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 用 neutral、success、warning、danger 或 info 样式渲染紧凑的语义状态文字。
 
-**参数。** TEXT 是要显示的值，与 `etaf-label` 相同。VARIANT 默认为 `neutral`。
+**参数。** TEXT 是要显示的值，与 `etaf-ui-label` 相同。VARIANT 默认为 `neutral`。
 
 **语义。** badge 是 `max-content` 宽、左右各一列内边距、文字加粗的盒子，用 variant 的前景与背景绘制；它的 role 是 `status`，辅助工具因此把它读作状态标记而不是控件。它从不拉伸填满容器。
 
 **返回。** 一个 View。
 
-**示例。** `(etaf-badge :text "stale" :variant 'warning)`
+**示例。** `(etaf-ui-badge :text "stale" :variant 'warning)`
 
-**参见。** `etaf-tag`、`etaf-label`。
+**参见。** `etaf-ui-tag`、`etaf-ui-label`。
 
 #### Component: etaf-tag (&key text variant closable on-close)
 
 渲染紧凑的语义 tag；可选的关闭动作仍归调用方所有。
 
-**参数。** TEXT 与 VARIANT 和 `etaf-badge` 相同。CLOSABLE 非 nil 时增加关闭控件。CLOSABLE 非 nil 时 ON-CLOSE 必需，且不收参数。
+**参数。** TEXT 与 VARIANT 和 `etaf-ui-badge` 相同。CLOSABLE 非 nil 时增加关闭控件。CLOSABLE 非 nil 时 ON-CLOSE 必需，且不收参数。
 
 **语义。** 可关闭的 tag 显示一个 ghost `×` 按钮，可访问名是 `"Remove TEXT"`。按下它调用 ON-CLOSE；tag 不自己移除自己，由调用方决定它是否保留。关闭控件与 tag 共用 variant 的颜色，所以带标签的 tag 读作一个整体标记。
 
@@ -62,7 +62,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **错误。** CLOSABLE 非 nil 而 ON-CLOSE 不是函数时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-tag :text "filter: open" :variant 'info :closable t :on-close #'clear-filter)`
+**示例。** `(etaf-ui-tag :text "filter: open" :variant 'info :closable t :on-close #'clear-filter)`
 
 #### Component: etaf-kbd (&key keys)
 
@@ -76,7 +76,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **错误。** KEYS 为 nil、为空、或含有非非空字符串的值时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-kbd :keys '("C-c" "C-k"))`
+**示例。** `(etaf-ui-kbd :keys '("C-c" "C-k"))`
 
 #### Component: etaf-keycap (&key text level label active disabled on-press aria-label help-echo variant)
 
@@ -90,7 +90,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **错误。** TEXT 非非空字符串、LEVEL 不是两个关键字之一、LABEL 不是字符串、ON-PRESS 不是函数时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-keycap :text "x" :label "完成" :on-press #'agenda-toggle)`、`(etaf-keycap :text "B" :level 'region :active t)`
+**示例。** `(etaf-ui-keycap :text "x" :label "完成" :on-press #'agenda-toggle)`、`(etaf-ui-keycap :text "B" :level 'region :active t)`
 
 #### Component: etaf-check-mark (&key state color glyph aria-label)
 
@@ -104,7 +104,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **错误。** STATE 不在四个关键字里、GLYPH 不是非空字符串时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-check-mark :state 'done)`、`(etaf-check-mark :state 'empty :glyph "未办" :color "#e06c75")`
+**示例。** `(etaf-ui-check-mark :state 'done)`、`(etaf-ui-check-mark :state 'empty :glyph "未办" :color "#e06c75")`
 
 ## 进度
 
@@ -125,10 +125,10 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 **示例。**
 
 ```elisp
-(etaf-progress :value 25 :max 200 :label "Upload")
+(etaf-ui-progress :value 25 :max 200 :label "Upload")
 ```
 
-**参见。** `:ui-progress-track`、`etaf-skeleton`。
+**参见。** `:ui-progress-track`、`etaf-ui-skeleton`。
 
 ## 提醒与空状态
 
@@ -149,7 +149,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 **示例。**
 
 ```elisp
-(etaf-alert :title "Heads up" :message "Three targets are stale"
+(etaf-ui-alert :title "Heads up" :message "Three targets are stale"
             :variant 'warning :dismissible t :on-dismiss #'hide-alert)
 ```
 
@@ -168,7 +168,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 **示例。**
 
 ```elisp
-(etaf-empty :title "No results" :description "Try another query"
+(etaf-ui-empty :title "No results" :description "Try another query"
             :action-label "Clear" :on-action #'clear-query)
 ```
 
@@ -176,10 +176,10 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 (etaf-view
  (column :width '(ch 44) :item-gap '(lh 1)
    (row :item-gap '(ch 1)
-     (etaf-badge :text "已完成" :variant 'success)
-     (etaf-badge :text "注意" :variant 'warning))
-   (etaf-alert :title "提示" :message "这是一条信息告警" :variant 'info)
-   (etaf-progress :value 60 :max 100 :label "进度")))
+     (etaf-ui-badge :text "已完成" :variant 'success)
+     (etaf-ui-badge :text "注意" :variant 'warning))
+   (etaf-ui-alert :title "提示" :message "这是一条信息告警" :variant 'info)
+   (etaf-ui-progress :value 60 :max 100 :label "进度")))
 ```
 
 ## 度量
@@ -190,7 +190,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 用调用方拥有的展示值渲染紧凑的度量卡片。
 
-**参数。** LABEL 是 muted 说明，VALUE 是强调的数字，TREND 是可选的成功色变化行。每个都接受值、ref 或 computed，与 `etaf-label` 一样。ANIMATED 非 nil（默认 nil）时，在挂载后经共享动画时钟平滑滚动数值。
+**参数。** LABEL 是 muted 说明，VALUE 是强调的数字，TREND 是可选的成功色变化行。每个都接受值、ref 或 computed，与 `etaf-ui-label` 一样。ANIMATED 非 nil（默认 nil）时，在挂载后经共享动画时钟平滑滚动数值。
 
 **语义。** 结果是三行 column——muted label、heading value、success trend——自身没有表面，因为组件有意把容器间距与表面留给调用方。TREND 为 nil 时渲染一个空行。
 
@@ -199,7 +199,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 **示例。**
 
 ```elisp
-(etaf-statistic :label "Requests" :value "1,204" :trend "+12%")
+(etaf-ui-statistic :label "Requests" :value "1,204" :trend "+12%")
 ```
 
 ## 占位
@@ -219,10 +219,10 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 **示例。**
 
 ```elisp
-(etaf-skeleton :width '(ch 24) :height '(lh 2))
+(etaf-ui-skeleton :width '(ch 24) :height '(lh 2))
 ```
 
-**参见。** `etaf-progress`、`etaf-spinner`、`:ui-progress-track`。
+**参见。** `etaf-ui-progress`、`etaf-ui-spinner`、`:ui-progress-track`。
 
 #### Component: etaf-spinner (&key style label variant interval)
 
@@ -236,9 +236,9 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 **错误。** STYLE 不在四个符号内、LABEL 既不是字符串也不是 nil、或 INTERVAL 非正时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-spinner :style 'braille :label "同步中")`
+**示例。** `(etaf-ui-spinner :style 'braille :label "同步中")`
 
-**参见。** `etaf-animation-frames`、`etaf-skeleton`。
+**参见。** `etaf-animation-frames`、`etaf-ui-skeleton`。
 
 ## 轨道 token
 
@@ -248,7 +248,7 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 
 进度条轨道与占位块的背景。
 
-**语义。** `etaf-progress` 用它绘制未填充的轨道，`etaf-skeleton` 用它填满整个盒子，所以加载条与它的占位读作同一种材质。进度条的填充改用 variant 的前景。读取该 token 的组件自带内置回退值，所以没有提供 Theme 时两者也能绘制。
+**语义。** `etaf-ui-progress` 用它绘制未填充的轨道，`etaf-ui-skeleton` 用它填满整个盒子，所以加载条与它的占位读作同一种材质。进度条的填充改用 variant 的前景。读取该 token 的组件自带内置回退值，所以没有提供 Theme 时两者也能绘制。
 
 ## 错误与恢复
 
@@ -262,10 +262,10 @@ variant 命名的是语义角色而不是颜色。状态 variant `success`、`wa
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-alert :title "Heads up" :message "Three targets are stale"
+   (etaf-ui-alert :title "Heads up" :message "Three targets are stale"
                :variant 'warning)
-   (etaf-progress :value 2 :max 5 :label "Sync")
+   (etaf-ui-progress :value 2 :max 5 :label "Sync")
    (row :item-gap '(ch 1)
-     (etaf-badge :text "stale" :variant 'warning)
-     (etaf-tag :text "build"))))
+     (etaf-ui-badge :text "stale" :variant 'warning)
+     (etaf-ui-tag :text "build"))))
 ```

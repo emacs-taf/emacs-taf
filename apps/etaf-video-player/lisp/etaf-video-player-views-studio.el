@@ -133,10 +133,10 @@
      (flex :flex-direction 'column :width 'stretch :padding '((lh 1) (ch 1))
        (etaf-video-player--view-speed-grid
         :speed-ref speed-ref :on-set-speed on-set-speed)
-       (etaf-divider)
+       (etaf-ui-divider)
        (etaf-video-player--view-ab-panel
         :ab-ref ab-ref :on-set-a on-set-a :on-set-b on-set-b :on-clear on-clear-ab)
-       (etaf-divider)
+       (etaf-ui-divider)
        (flex :flex-direction 'column :width 'stretch :flex-shrink 0
          (flex :height '(lh 1) :flex-shrink 0 :justify-content 'space-between :align-items 'center
            (box :height '(lh 1) :font-weight 'bold :color (etaf-video-player-color :muted)
@@ -156,7 +156,7 @@
                                     :help "保存当前画面 PNG (S)" :on-press on-screenshot)
            (etaf-video-player--pill :label "复制时间 y" :tone 'surface
                                     :help "复制当前时间戳到剪贴板 (y)" :on-press on-copy-time)))
-       (etaf-divider)
+       (etaf-ui-divider)
        (etaf-video-player--view-section :icon 'info :title "媒体速览" :rows rows-list)))))
 
 (defun etaf-video-player--track-label (tr)
@@ -222,7 +222,7 @@
          :on-press (lambda () (funcall on-select-secondary-sub (plist-get tr :id)))))
       (box :if (< (length stracks) 2) :height '(lh 1) :color (etaf-video-player-color :dim)
         (text "有 2 条以上字幕时可开启双语")))
-    (etaf-divider)
+    (etaf-ui-divider)
     (flex :height '(lh 1) :flex-shrink 0 :align-items 'center :justify-content 'space-between
       (box :height '(lh 1) :color (etaf-video-player-color :dim) (text "字幕偏移"))
       (flex :height '(lh 1) :gap '((lh 0) (ch 1)) :align-items 'center
@@ -291,7 +291,7 @@
                                       :on-press (lambda () (funcall on-shift-audio-delay 0.1)))
              (etaf-video-player--pill :label "0" :tone 'ghost :active (= adelay 0.0)
                                       :help "重置音频延迟" :on-press on-reset-audio-delay))))
-       (etaf-divider)
+       (etaf-ui-divider)
        (flex :flex-direction 'column :width 'stretch :flex-shrink 0
          (flex :height '(lh 1) :flex-shrink 0 :justify-content 'space-between :align-items 'center
            (box :height '(lh 1) :font-weight 'bold :color (etaf-video-player-color :muted)
@@ -314,7 +314,7 @@
          (box :if (and (null stracks) (null sub-file) (null ext-subs))
               :height '(lh 1) :color (etaf-video-player-color :dim)
            (text "未检测到内嵌或外挂字幕")))
-       (etaf-divider :if mpv-p)
+       (etaf-ui-divider :if mpv-p)
        (etaf-video-player--view-tracks-sub-tuning
         :mpv-p mpv-p :stracks stracks :sec-sid sec-sid
         :sub-off sub-off :sub-scale sub-scale
@@ -381,7 +381,7 @@
             :tone (if (equal aspect (car opt)) 'solid 'surface)
             :help (format "画面比例：%s" (cdr opt))
             :on-press (lambda () (funcall on-set-aspect (car opt))))))
-       (etaf-divider)
+       (etaf-ui-divider)
        (flex :flex-direction 'column :width 'stretch :flex-shrink 0
          (flex :height '(lh 1) :flex-shrink 0 :justify-content 'space-between
            (box :height '(lh 1) :font-weight 'bold :color (etaf-video-player-color :muted)
@@ -402,11 +402,11 @@
            (etaf-video-player--pill :label "去隔行" :selected deint
                                     :tone (if deint 'accent 'surface)
                                     :help "开关反交错去隔行" :on-press on-toggle-deint)))
-       (etaf-divider)
+       (etaf-ui-divider)
        (etaf-video-player--view-eq-section
         :mpv-p mpv-p :bright bright :cont cont :sat sat
         :on-adjust-eq on-adjust-eq :on-reset-video on-reset-video)
-       (etaf-divider)
+       (etaf-ui-divider)
        (flex :flex-direction 'column :width 'stretch :flex-shrink 0
          (flex :height '(lh 1) :flex-shrink 0 :justify-content 'space-between
            (box :height '(lh 1) :font-weight 'bold :color (etaf-video-player-color :muted)
@@ -483,11 +483,11 @@
          (text (expr title)))
        (box :height '(lh 1) :flex-shrink 0 :overflow 'hidden
             :color (etaf-video-player-color :dim) (text (expr source)))
-       (etaf-divider)
+       (etaf-ui-divider)
        (etaf-video-player--view-section :icon 'video :title "视频流" :rows video-rows)
-       (etaf-divider)
+       (etaf-ui-divider)
        (etaf-video-player--view-section :icon 'music :title "音频流" :rows audio-rows)
-       (etaf-divider)
+       (etaf-ui-divider)
        (etaf-video-player--view-section :icon 'image :title "文件与画布" :rows file-rows)))))
 
 (etaf-define-component etaf-video-player--view-right-drawer

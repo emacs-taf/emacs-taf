@@ -481,7 +481,7 @@
 ;;
 
 ;; Desktop Theme tokens.  The desktop Components (`etaf-taskbar',
-;; `etaf-workspace-bar', `etaf-window', `etaf-splitter', `etaf-launcher',
+;; `etaf-workspace-bar', `etaf-ui-window', `etaf-splitter', `etaf-launcher',
 ;; `etaf-switcher' and their pickers) read these semantic tokens through
 ;; `etaf-theme-token' inside retained Host properties, so a Theme provided
 ;; with `etaf-theme-provide' (scalar, ref or computed) restyles the whole

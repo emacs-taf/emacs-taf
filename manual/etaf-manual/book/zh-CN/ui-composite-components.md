@@ -1,6 +1,6 @@
 # 组合组件
 
-目录里有三个组件存在的意义是组合既有契约而不是引入新契约。`etaf-date-picker` 是目录的原生文本字段加一条日期契约，`etaf-command-palette` 是裹着可选择列表的模态对话框，`etaf-ui-qr-login` 是裹着画好的代码与状态行的模态对话框。三者都受控且无状态：值、命令表或登录周期归调用方所有，组件只负责渲染与报告。[文本输入控件](ui-text-input-controls.md)定义它们所基于的字段，[浮层](ui-overlays.md)定义对话框，[导航与集合](ui-navigation-and-collections.md)定义列表，[UI 组件库总论](ui-overview.md)定义共同契约。`etaf-ui-qr-paint` 把模块行变成登录面板显示的文字代码。
+目录里有三个组件存在的意义是组合既有契约而不是引入新契约。`etaf-ui-date-picker` 是目录的原生文本字段加一条日期契约，`etaf-ui-command-palette` 是裹着可选择列表的模态对话框，`etaf-ui-qr-login` 是裹着画好的代码与状态行的模态对话框。三者都受控且无状态：值、命令表或登录周期归调用方所有，组件只负责渲染与报告。[文本输入控件](ui-text-input-controls.md)定义它们所基于的字段，[浮层](ui-overlays.md)定义对话框，[导航与集合](ui-navigation-and-collections.md)定义列表，[UI 组件库总论](ui-overview.md)定义共同契约。`etaf-ui-qr-paint` 把模块行变成登录面板显示的文字代码。
 
 ## 日期选择器
 
@@ -21,11 +21,11 @@
 **示例。**
 
 ```elisp
-(etaf-date-picker :value "2026-01-15" :label "Due"
+(etaf-ui-date-picker :value "2026-01-15" :label "Due"
                   :on-change (lambda (date) (setq due date)))
 ```
 
-**参见。** `etaf-text-input`、`etaf-calendar`。
+**参见。** `etaf-text-input`、`etaf-ui-calendar`。
 
 ## 命令面板
 
@@ -35,7 +35,7 @@
 
 组合模态对话框与列表，用于调用方拥有的命令选择。
 
-**参数。** OPEN 是值、ref 或 computed。TITLE 默认 `"Command palette"`。ITEMS 遵循 `etaf-list`：带唯一 `:key`、非空字符串 `:title` 与可选 `:description` 的 item plist——命令的名字是它的 title，而不是菜单标签。ON-SELECT 接收选中的键，ON-CLOSE 必需。
+**参数。** OPEN 是值、ref 或 computed。TITLE 默认 `"Command palette"`。ITEMS 遵循 `etaf-ui-list`：带唯一 `:key`、非空字符串 `:title` 与可选 `:description` 的 item plist——命令的名字是它的 title，而不是菜单标签。ON-SELECT 接收选中的键，ON-CLOSE 必需。
 
 **语义。** 打开时，面板是宽 `(ch 56)` 的居中模态对话框，正文是一个可选择列表，默认 footer 提供关闭按钮；Escape 与 header 的 `x` 与任何对话框一样请求 ON-CLOSE。面板不拥有命令表、过滤或执行：由应用提供条目、决定键的含义并关闭对话框。
 
@@ -46,13 +46,13 @@
 **示例。**
 
 ```elisp
-(etaf-command-palette :open palette :on-close (lambda () (setf palette nil))
+(etaf-ui-command-palette :open palette :on-close (lambda () (setf palette nil))
                       :items '((:key save :title "Save file")
                                (:key open :title "Open file"))
                       :on-select #'run-command)
 ```
 
-**参见。** `etaf-list`、`etaf-dialog`。
+**参见。** `etaf-ui-list`、`etaf-ui-dialog`。
 
 ## 扫码登录面板
 
@@ -86,7 +86,7 @@
 
 **参数。** OPEN 是 nil、t、ref 或 computed；nil（默认）保持面板关闭，可见性归调用方所有。CODE 是可选的画好的代码字符串或 ref，通常来自 `etaf-ui-qr-paint`；nil 不显示代码。STATUS 是可选的字符串或 ref，用于传输状态或站点自己的错误。HINT 是可选字符串，说明确认步骤。ON-CLOSE 是必需的无参函数，面板隐藏时也会被调用。
 
-**语义。** 面板组合 `etaf-dialog`，所以下面的页面保留内容、只调暗一次并保持可读，面板在应用根画布中居中。把它挂成应用外壳的最后一个子节点，不要挂进单独的 buffer。在支持 SVG 的图形显示下，来自 `etaf-ui-qr-paint` 的半块字符码会自动转为按当前视口适配尺寸的清晰正方形矢量 SVG 图像，避免东亚歧义宽度块字符变形、行间字体缝隙与高二维码被裁切；纯文本终端或无 SVG 构建保留半块字符文本渲染。面板由代码决定大小：调用方画出服务返回的模块行，代码越宽或越高，面板就越高。状态行在代码上方，所以代码很高、占满可用高度时传输状态仍然可见。代码比窗口允许的高度更高时，面板保持窗口高度并滚动，所以每个控件仍然可达。Escape、标题栏关闭控件与底部取消按钮都会请求 ON-CLOSE；面板打开时被覆盖的控件保持不可操作。组件的标题、关闭标签与默认提示是固定的中文字符串（`扫码登录`、`取消` 与 `请用手机客户端扫码，并在手机上确认登录。`）；只有 HINT 可以替换。调用方拥有请求周期（取得并轮询代码、确认后重新加载）与账号状态；组件不发请求，也不要凭据。
+**语义。** 面板组合 `etaf-ui-dialog`，所以下面的页面保留内容、只调暗一次并保持可读，面板在应用根画布中居中。把它挂成应用外壳的最后一个子节点，不要挂进单独的 buffer。在支持 SVG 的图形显示下，来自 `etaf-ui-qr-paint` 的半块字符码会自动转为按当前视口适配尺寸的清晰正方形矢量 SVG 图像，避免东亚歧义宽度块字符变形、行间字体缝隙与高二维码被裁切；纯文本终端或无 SVG 构建保留半块字符文本渲染。面板由代码决定大小：调用方画出服务返回的模块行，代码越宽或越高，面板就越高。状态行在代码上方，所以代码很高、占满可用高度时传输状态仍然可见。代码比窗口允许的高度更高时，面板保持窗口高度并滚动，所以每个控件仍然可达。Escape、标题栏关闭控件与底部取消按钮都会请求 ON-CLOSE；面板打开时被覆盖的控件保持不可操作。组件的标题、关闭标签与默认提示是固定的中文字符串（`扫码登录`、`取消` 与 `请用手机客户端扫码，并在手机上确认登录。`）；只有 HINT 可以替换。调用方拥有请求周期（取得并轮询代码、确认后重新加载）与账号状态；组件不发请求，也不要凭据。
 
 **返回。** 打开时是一个 View；关闭时什么都不渲染。
 
@@ -101,7 +101,7 @@
                   :on-close (lambda () (setf open nil)))
 ```
 
-**参见。** `etaf-ui-qr-paint`、`etaf-dialog`、`etaf-ref`。
+**参见。** `etaf-ui-qr-paint`、`etaf-ui-dialog`、`etaf-ref`。
 
 ## Markdown 正文渲染
 
@@ -881,7 +881,7 @@ Markdown 文档操作被拒绝时的条件。
 ```elisp :run
 (etaf-view
  (column :width '(ch 60) :height '(lh 18) :item-gap '(lh 1)
-   (etaf-date-picker :value "2026-01-15" :label "Due")
-   (etaf-command-palette :open t :on-close #'ignore :on-select #'ignore
+   (etaf-ui-date-picker :value "2026-01-15" :label "Due")
+   (etaf-ui-command-palette :open t :on-close #'ignore :on-select #'ignore
                          :items '((:key save :title "Save file")))))
 ```

@@ -976,7 +976,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                            (when (>= (length series) 2)
                              (etaf-view
                               (box :padding '((lh 0) (ch 0) (lh 1) (ch 0))
-                                   (etaf-braille-chart
+                                   (etaf-ui-braille-chart
                                     :label (format "Flush 改写行数 (峰 %d · 现 %d 行)"
                                                    (apply #'max series)
                                                    (car (last series)))
@@ -1232,7 +1232,7 @@ Each row is a plist `(:kind :id :depth :has-children :expanded :node)'."
                                (text :color (plist-get pal :ink) :font-weight 'bold "事件与诊断日志"))
                           (expr
                            (if logs
-                               (etaf-view (etaf-log :rows (cl-subseq logs 0 (min 30 (length logs)))))
+                               (etaf-view (etaf-ui-log :rows (cl-subseq logs 0 (min 30 (length logs)))))
                              (etaf-view (text :color (plist-get pal :dim) "  (暂无事件)"))))))))))
 
 ;;;; Main responsive shell component

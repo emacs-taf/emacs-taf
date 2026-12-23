@@ -125,7 +125,7 @@
         (box :height '(lh 1) :color (maillist-color :muted)
           (text "▾")))
       (box :flex-shrink 0
-        (etaf-segmented :value scope
+        (etaf-ui-segmented :value scope
                         :options '((all . "全部")
                                    (unread . "未读")
                                    (starred . "已收藏"))
@@ -137,7 +137,7 @@
                              :on-submit on-search-submit
                              :on-clear on-search-clear))
       (box :flex-shrink 0 :height '(lh 1) :overflow 'hidden
-        (etaf-label :text summary :variant 'muted)))
+        (etaf-ui-label :text summary :variant 'muted)))
     (column :if narrow :width 'stretch :item-gap '(lh 0)
             :padding (list (list 'lh 1) (list 'ch 0) (list 'lh 0) (list 'ch 0))
       (flex :width 'stretch :height '(lh 1) :align-items 'center
@@ -155,7 +155,7 @@
             (text "▾")))
         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0))
         (box :flex-shrink 0
-          (etaf-segmented :value scope
+          (etaf-ui-segmented :value scope
                           :options '((all . "全部")
                                      (unread . "未读")
                                      (starred . "已收藏"))
@@ -170,7 +170,7 @@
                                :on-clear on-search-clear)))
       (flex :width 'stretch :height '(lh 1) :align-items 'center
             :padding (list (list 'lh 0) (list 'ch 2))
-        (etaf-label :text summary :variant 'muted)))))
+        (etaf-ui-label :text summary :variant 'muted)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Thread list
@@ -244,14 +244,14 @@
 
 (etaf-define-component maillist-thread-list
     (&key groups selected scope searching compact-author on-press)
-  "Render GROUPS of thread rows, each labelled by its date via `etaf-virtual-list'."
+  "Render GROUPS of thread rows, each labelled by its date via `etaf-ui-virtual-list'."
   :render
   (let ((flat (maillist--flatten-thread-groups groups))
         (empty-view
          (etaf-view
           (column :width 'stretch :height 'stretch
                   :padding (list (list 'lh 3) (list 'ch 2))
-            (etaf-empty
+            (etaf-ui-empty
              :title (cond (searching "没有匹配的线程")
                           ((eq scope 'starred) "还没有收藏的线程")
                           ((eq scope 'unread) "没有未读线程")
@@ -261,7 +261,7 @@
                                 ((eq scope 'unread) "当前列表已全部读完，切换到顶栏「全部」或按 g 同步。")
                                 (t "按 g 从邮件列表档案同步。")))))))
     (etaf-view
-     (etaf-virtual-list
+     (etaf-ui-virtual-list
       :ref 'maillist-thread-list
       :items flat
       :item-key (lambda (entry) (plist-get entry :key))
@@ -316,7 +316,7 @@
           :role 'button :tab-index 0 :pointer 'hand
           :hover-style (maillist--hover)
           :on-press on-toggle-quotes
-      (etaf-label :text (plist-get line :text) :variant 'muted))
+      (etaf-ui-label :text (plist-get line :text) :variant 'muted))
     (box :if (equal (plist-get line :kind) "quote")
          :width 'stretch
          :background-color (maillist-color :quote-bg)
@@ -325,7 +325,7 @@
                                 (maillist-color :dim)
                               (maillist-color :line)))
          :padding-left '(ch 1)
-      (etaf-label :text (plist-get line :text)
+      (etaf-ui-label :text (plist-get line :text)
                   :variant 'muted
                   :width 'stretch :wrap-mode 'word))
     (flex :if (not (member (plist-get line :kind) '("blank" "quote" "quote-fold")))
@@ -335,7 +335,7 @@
             ("patch-add" (maillist-color :ok-soft))
             ("patch-del" (maillist-color :danger-soft))
             (_ nil))
-      (etaf-label :text (plist-get line :text)
+      (etaf-ui-label :text (plist-get line :text)
                   :variant (cond ((equal (plist-get line :kind) "patch-add") 'success)
                                  ((equal (plist-get line :kind) "patch-del") 'danger)
                                  ((member (plist-get line :kind) '("patch-meta" "signature")) 'muted)
@@ -347,7 +347,7 @@
   :view
   (column :width 'stretch :item-gap '(lh 0)
           :padding-top '(lh 0.5) :padding-left '(ch 2)
-    (etaf-label :text "链接" :variant 'muted)
+    (etaf-ui-label :text "链接" :variant 'muted)
     (flex :for (link links)
           :key link
           :width 'stretch :height '(lh 1) :align-items 'center
@@ -399,7 +399,7 @@ remain readable on ordinary viewports."
         (text (expr (or (plist-get message :author) ""))))
       (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0))
       (box :flex-shrink 0
-        (etaf-label :text (maillist-long-label (plist-get message :date))
+        (etaf-ui-label :text (maillist-long-label (plist-get message :date))
                     :variant 'muted)))
     (flex :if (plist-get message :reply-to)
           :width 'stretch :height '(lh 1) :align-items 'center
@@ -435,16 +435,16 @@ remain readable on ordinary viewports."
         :padding (list (list 'lh 1) (list 'ch 2))
     (column :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
       (flex :if narrow :height '(lh 1) :align-items 'center
-        (etaf-button :label "← 列表" :variant 'ghost :on-press on-back))
+        (etaf-ui-button :label "← 列表" :variant 'ghost :on-press on-back))
       (flex :width 'stretch :align-items 'center :gap '((lh 0) (ch 1))
         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-          (etaf-label :text (plist-get thread :subject)
+          (etaf-ui-label :text (plist-get thread :subject)
                       :variant 'heading :width 'stretch :wrap-mode 'word)))
       (box :height '(lh 1))
       (flex :width 'stretch :height '(lh 1) :align-items 'center
             :gap (list (list 'lh 0) (list 'ch 1))
         (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :overflow 'hidden
-          (etaf-label :text (plist-get thread :meta)
+          (etaf-ui-label :text (plist-get thread :meta)
                       :variant (if (plist-get thread :error) 'danger 'muted)))
         (box :if (plist-get thread :starred)
              :flex-shrink 0 :height '(lh 1)
@@ -461,14 +461,14 @@ remain readable on ordinary viewports."
       (flex :if (and (plist-get thread :loading)
                      (null (plist-get thread :messages)))
             :height '(lh 2) :align-items 'center
-        (etaf-skeleton :width '(ch 24) :height '(lh 1)))
+        (etaf-ui-skeleton :width '(ch 24) :height '(lh 1)))
       (flex :if (> (or (plist-get thread :hidden) 0) 0)
             :width 'stretch :height '(lh 1) :align-items 'center
             :role 'button :tab-index 0 :pointer 'hand
             :ref 'maillist-earlier
             :hover-style (maillist--hover)
             :on-press on-earlier
-        (etaf-label :text (format "↑ 更早的 %d 封邮件（按 e 展开）"
+        (etaf-ui-label :text (format "↑ 更早的 %d 封邮件（按 e 展开）"
                                   (plist-get thread :hidden))
                     :variant 'muted))
       (maillist-message :for (message (plist-get thread :messages))
@@ -503,7 +503,7 @@ remain readable on ordinary viewports."
                             :searching searching
                             :compact-author compact-author
                             :on-press on-select))
-    (etaf-pane-resizer :if (and show-list show-reader)
+    (etaf-ui-pane-resizer :if (and show-list show-reader)
                        :ref 'maillist-splitter
                        :size width-ref
                        :min 240 :max max-list-width
@@ -520,7 +520,7 @@ remain readable on ordinary viewports."
               :region '(:id reader :label "邮件正文" :key "r" :direct t
                             :enter maillist-reader :neighbors (:up search :left threads))
               :padding (list (list 'lh 3) (list 'ch 2))
-        (etaf-empty :title "没有打开的线程"
+        (etaf-ui-empty :title "没有打开的线程"
                     :description "在左侧列表里选择一个线程，或按 1~9 / j / k 直达。"))
       (maillist-reader :if thread :thread thread
                        :focused-message focused-message
@@ -548,7 +548,7 @@ above the footer so notices never cover the header or thread subject."
                               (maillist-color :danger)
                             (maillist-color :accent)))
        :padding (list (list 'lh 0) (list 'ch 2))
-    (etaf-label :text (plist-get toast :text)
+    (etaf-ui-label :text (plist-get toast :text)
                 :width 'stretch :wrap-mode 'word)))
 
 (etaf-define-component maillist-hint (&key caps label)
@@ -558,7 +558,7 @@ above the footer so notices never cover the header or thread subject."
         :gap (list (list 'lh 0) (list 'ch 0.5))
     (box :height '(lh 1) :color (maillist-color :subject)
       (text (expr caps)))
-    (etaf-label :text label :variant 'muted)))
+    (etaf-ui-label :text label :variant 'muted)))
 
 (etaf-define-component maillist-hints (&key columns)
   "Render key hints budgeted to COLUMNS so the bar never clips past the canvas."
@@ -588,7 +588,7 @@ above the footer so notices never cover the header or thread subject."
   "Render the key hints of the client."
   :view
   (column :width 'stretch :item-gap '(lh 0)
-    (etaf-divider)
+    (etaf-ui-divider)
     (flex :width 'stretch :height '(lh 1) :align-items 'center
           :padding (list (list 'lh 0) (list 'ch 2))
       (maillist-hints :columns columns))))

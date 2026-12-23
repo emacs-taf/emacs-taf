@@ -29,14 +29,14 @@
 ;; inside them.  Dialogs, drawers and popovers are modal key scopes closed by
 ;; Escape.  `?' opens read-only key help listing the keys in scope.
 ;;
-;; Component: etaf-key-hint-bar (&key items show-core)
+;; Component: etaf-ui-key-hint-bar (&key items show-core)
 ;; Parameters:
 ;; :items — Optional list of `(KEY . LABEL)' pairs or `(:key K :label L)' plists rendered as compact keyboard hints; default nil.
 ;; :show-core — Optional boolean (default t); append compact core shortcuts (`M-f', `C-c v', `?').
 ;;
 ;; Render a compact single-line bottom keyboard hint bar.
 ;;
-;; Component: etaf-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
+;; Component: etaf-ui-button (&key label on-press disabled id ref class color bgcolor border padding font-size font-weight tab-index aria-label aria-selected help-echo hover-content hover-group pointer use variant)
 ;; Parameters:
 ;; :label — Display value/ref/computed; default nil (empty). Supply a useful name.
 ;; :on-press — Optional function (); default nil. Called on activation.
@@ -85,7 +85,7 @@
 ;; content (for example, a title and description). LABEL or ARIA-LABEL still
 ;; names the single focus/activation target; nested controls are inappropriate.
 ;;
-;; Component: etaf-checkbox (&key checked label on-change disabled bind)
+;; Component: etaf-ui-checkbox (&key checked label on-change disabled bind)
 ;; Parameters:
 ;; :checked — Boolean/ref/computed; default nil (unchecked), unless :bind supplies it.
 ;; :label — Optional display value/ref/computed; default nil (empty caption).
@@ -107,8 +107,8 @@
 ;; the control's handlers and subscriptions without owning the caller's ref.
 ;; Use inside (etaf-view (etaf-checkbox ...)); keyword arguments are component props.
 ;;
-;; Function: etaf-cell-line (cells &key (stripe 'px) border-color rule rule-color leading-edge)
-;;;###autoload (autoload 'etaf-cell-line "etaf-ui" nil nil)
+;; Function: etaf-ui-cell-line (cells &key (stripe 'px) border-color rule rule-color leading-edge)
+;;;###autoload (autoload 'etaf-ui-cell-line "etaf-ui" nil nil)
 ;; Return the styled text of one grid line holding CELLS.
 ;;
 ;; Parameters:
@@ -129,21 +129,21 @@
 ;; decides which cells are visible and what each one says, and calls this once
 ;; per line, so a row of cells costs one text Host rather than two per cell.
 ;; Cell widths, texts, alignment and multi-line content are validated; invalid
-;; cells signal an error, and `etaf-cell-line-width' reports the line's
+;; cells signal an error, and `etaf-ui-cell-line-width' reports the line's
 ;; character width for callers that size a surface.
 ;; Use (etaf-cell-line (list (list :width 8 :text "Item 1")
 ;;                            (list :width 5 :text "38" :align 'right))
 ;;                      :border-color "#687386" :rule t :rule-color "#687386").
 ;;
-;; Function: etaf-cell-line-width (cells)
-;;;###autoload (autoload 'etaf-cell-line-width "etaf-ui" nil nil)
+;; Function: etaf-ui-cell-line-width (cells)
+;;;###autoload (autoload 'etaf-ui-cell-line-width "etaf-ui" nil nil)
 ;; Return how many characters wide a line of CELLS is, separators included.
 ;;
-;; CELLS is the same cell list `etaf-cell-line' paints. The count includes each
+;; CELLS is the same cell list `etaf-ui-cell-line' paints. The count includes each
 ;; cell's padding and one separator per cell, so a surface can size its Host
 ;; before painting.
 ;;
-;; Component: etaf-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
+;; Component: etaf-ui-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
 ;; Parameters:
 ;; :rows, :columns — Required positive integers. Sheet size.
 ;; :widths — Required vector of content widths in characters, or a reactive source holding one.
@@ -174,7 +174,7 @@
 ;; scroller sits and which cell a pointer landed on. It owns no cells: text,
 ;; widths, heights and every change come from the caller, so formulas,
 ;; formatting, undo and persistence stay in the caller's model. One text Host
-;; per visible row is built with `etaf-cell-line', so mounting, scrolling and
+;; per visible row is built with `etaf-ui-cell-line', so mounting, scrolling and
 ;; repainting cost the viewport rather than the sheet; only the edited cell
 ;; becomes a Host of its own, an `etaf-text-input' that the sheet focuses.
 ;; Arrow keys move the cursor, Shift with an arrow extends the selection, F2
@@ -190,8 +190,8 @@
 ;;                            :height 20 :cursor cursor :cell-text read-cell
 ;;                            :on-commit write-cell :ref 'orders)).
 ;;
-;; Function: etaf-sheet-begin-edit (runtime ref editing cell)
-;;;###autoload (autoload 'etaf-sheet-begin-edit "etaf-ui" nil nil)
+;; Function: etaf-ui-sheet-begin-edit (runtime ref editing cell)
+;;;###autoload (autoload 'etaf-ui-sheet-begin-edit "etaf-ui" nil nil)
 ;; Begin editing CELL in the sheet REF of mounted RUNTIME.
 ;;
 ;; EDITING is the writable ref the sheet took as `:editing', and REF the stable
@@ -202,8 +202,8 @@
 ;; editing row is published before the field takes focus.
 ;; Use it for Excel's type-to-edit, which replaces a cell with what was typed.
 ;;
-;; Function: etaf-sheet-cell-at (runtime ref x y)
-;;;###autoload (autoload 'etaf-sheet-cell-at "etaf-ui" nil nil)
+;; Function: etaf-ui-sheet-cell-at (runtime ref x y)
+;;;###autoload (autoload 'etaf-ui-sheet-cell-at "etaf-ui" nil nil)
 ;; Return the cell (ROW . COL) of the sheet REF in mounted RUNTIME at X and Y.
 ;;
 ;; X and Y are window pixels, as a pointer gesture reports them. The result is
@@ -211,26 +211,26 @@
 ;; a press on a cell from one on the chrome around it, for a context menu or a
 ;; drop target. The sheet's own presses use the same mapping.
 ;;
-;; Function: etaf-sheet-scroll (runtime &optional ref lines)
-;;;###autoload (autoload 'etaf-sheet-scroll "etaf-ui" nil nil)
+;; Function: etaf-ui-sheet-scroll (runtime &optional ref lines)
+;;;###autoload (autoload 'etaf-ui-sheet-scroll "etaf-ui" nil nil)
 ;; Scroll the sheet REF of mounted RUNTIME by LINES, negative upwards.
 ;;
-;; REF defaults to `etaf-sheet', and LINES defaults to one page: the sheet's
+;; REF defaults to `etaf-ui-sheet', and LINES defaults to one page: the sheet's
 ;; visible body height. Scrolling moves the viewport only, so an application
 ;; that pages a sheet also moves the `:cursor' ref and reveals it. Use it for
 ;; page keys, a scrollbar-free "jump to row" or a benchmark harness; the sheet's
 ;; own pointer wheel and arrow keys need no help.
 ;;
-;; Function: etaf-sheet-reveal (runtime &optional ref)
-;;;###autoload (autoload 'etaf-sheet-reveal "etaf-ui" nil nil)
+;; Function: etaf-ui-sheet-reveal (runtime &optional ref)
+;;;###autoload (autoload 'etaf-ui-sheet-reveal "etaf-ui" nil nil)
 ;; Scroll the sheet REF of mounted RUNTIME so its cursor cell is visible.
 ;;
-;; REF defaults to `etaf-sheet'. The sheet's own keys and pointer drags reveal
+;; REF defaults to `etaf-ui-sheet'. The sheet's own keys and pointer drags reveal
 ;; the cursor already; call this after moving `:cursor' from application code,
 ;; for example a "go to cell" command or a restored session.
 ;;
 
-;; Component: etaf-log (&key rows level-width time-width width ref)
+;; Component: etaf-ui-log (&key rows level-width time-width width ref)
 ;; Parameters:
 ;; :rows — List of plists with :time, :level and :message.
 ;; :level-width — Level column width; default 5.
@@ -241,7 +241,7 @@
 ;; Render a log without a frame: the level is coloured by severity, the
 ;; message fills the rest, and the pane around it supplies the edge.
 
-;; Component: etaf-status-bar (&key mode keys note width ref)
+;; Component: etaf-ui-status-bar (&key mode keys note width ref)
 ;; Parameters:
 ;; :mode — Optional string naming the current mode; painted as a filled chip.
 ;; :keys — List of (KEY . LABEL) pairs.
@@ -251,7 +251,7 @@
 ;;
 ;; Render one status row: mode chip, key hints, note at the right.
 
-;; Component: etaf-braille-chart (&key values width height min max label ref)
+;; Component: etaf-ui-braille-chart (&key values width height min max label ref)
 ;; Parameters:
 ;; :values — List of at least two numbers.
 ;; :width — Cell count; default 40.
@@ -263,7 +263,7 @@
 ;; Render VALUES as a braille dot chart: dots the series does not pass
 ;; through stay empty, so the line is thin and its shape copies as text.
 
-;; Component: etaf-data-grid (&key controller columns row-key on-row-press row-ref row-selected-p loading-label error-label empty-label)
+;; Component: etaf-ui-data-grid (&key controller columns row-key on-row-press row-ref row-selected-p loading-label error-label empty-label)
 ;; Parameters:
 ;; :controller — Required caller-owned ETAF Data Controller; create it before rendering and stop it at its owner's disposal.
 ;; :columns — Table column plist list; default nil (no columns). Unique non-nil symbol/integer/string :key, optional :label, :width and pure :cell (row) returning View content.
@@ -290,7 +290,7 @@
 ;; Row fields remain business data and are never interpreted as loading status.
 ;; Use inside (etaf-view (etaf-data-grid ...)); keyword arguments are component props.
 ;;
-;; Component: etaf-label (&key text variant)
+;; Component: etaf-ui-label (&key text variant)
 ;; Parameters:
 ;; :text — Optional value/ref/computed; default nil (empty); strings keep text properties.
 ;; :variant — Optional default/muted/danger/success/strong/heading; nil uses default.
@@ -306,7 +306,7 @@
 ;; for wrapping prose. Reactive text and viewport changes use Ebox reflow.
 ;; Use inside (etaf-view (etaf-label ...)); keyword arguments are component props.
 ;;
-;; Component: etaf-number-input (&key value label on-change disabled min max bind hide-label ref)
+;; Component: etaf-ui-number-input (&key value label on-change disabled min max bind hide-label ref)
 ;; Parameters:
 ;; :value — Integer/nil or ref/computed; default nil (empty), unless :bind supplies it.
 ;; :label — Optional string/nil; nil uses "Value" as caption and accessible name.
@@ -334,7 +334,7 @@
 ;; validation or transformation uses the explicit VALUE/ON-CHANGE interface.
 ;; Use inside (etaf-view (etaf-number-input ...)); keyword arguments are component props.
 ;;
-;; Component: etaf-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
+;; Component: etaf-ui-search-field (&key value bind on-change placeholder width icon on-focus on-submit on-cancel on-clear keys ref)
 ;; Parameters:
 ;; :value — String/nil or ref/computed; default nil (empty), unless :bind supplies it.
 ;; :bind — Optional writable ref; default nil. Non-nil excludes explicit :value and :on-change, even nil.
@@ -359,7 +359,7 @@
 ;; from the :ui-search-* theme tokens.
 ;; Use (etaf-view (etaf-search-field :bind query :icon t)).
 ;;
-;; Component: etaf-menu (&key label items on-select disabled)
+;; Component: etaf-ui-menu (&key label items on-select disabled)
 ;; Parameters:
 ;; :label — String; default "Actions". Trigger caption and prompt name.
 ;; :items — List of plists; default nil (disabled). Unique non-nil scalar :key and unique nonempty string :label; optional :disabled flag.
@@ -378,8 +378,8 @@
 ;; menu; no application value or extra open-state ref is owned by the control.
 ;; Invalid props signal contextual `etaf-view-error'. Use in `etaf-view'.
 ;;
-;; Function: etaf-confirm-dialog (prompt)
-;;;###autoload (autoload 'etaf-confirm-dialog "etaf-ui" nil nil)
+;; Function: etaf-ui-confirm-dialog (prompt)
+;;;###autoload (autoload 'etaf-ui-confirm-dialog "etaf-ui" nil nil)
 ;; Ask a nonempty string PROMPT with the native yes/no minibuffer from a Host
 ;; callback. Return non-nil on confirmation and nil on no; change application
 ;; state only after confirmation. C-g or invalidated entry ownership aborts the
@@ -387,7 +387,7 @@
 ;; Outside a Host event, signal `etaf-event-error'. Invalid PROMPT signals
 ;; `etaf-view-error'. Compose in a Menu's ON-SELECT or a Button's ON-PRESS.
 ;;
-;; Component: etaf-select (&key value options label placeholder on-change disabled bind presentation hide-label width ref)
+;; Component: etaf-ui-select (&key value options label placeholder on-change disabled bind presentation hide-label width ref)
 ;; Parameters:
 ;; :value — Scalar/ref/computed; default nil. Nil means no selection unless it is an option key.
 ;; :options — Alist (value . label); default nil (disabled empty list). Unique symbol/number/string keys and unique nonempty string labels.
@@ -415,7 +415,7 @@
 ;; ON-CHANGE receives the accepted option value. :bind follows TextInput.
 ;; Invalid props signal contextual `etaf-view-error'. Use (etaf-view (etaf-select ...)).
 
-;; Component: etaf-radio (&key value options label on-change disabled bind)
+;; Component: etaf-ui-radio (&key value options label on-change disabled bind)
 ;; Parameters:
 ;; :value — Scalar/ref/computed; default nil. Nil or a key in :options.
 ;; :options — Required nonempty alist (value . label); unique scalar keys and unique nonempty string labels.
@@ -427,7 +427,7 @@
 ;; Render a controlled single-choice group from an options alist. VALUE/ON-CHANGE
 ;; or the writable BIND ref owns the selection.
 ;;
-;; Component: etaf-switch (&key checked label on-change disabled bind)
+;; Component: etaf-ui-switch (&key checked label on-change disabled bind)
 ;; Parameters:
 ;; :checked — Boolean/ref/computed; default nil, unless :bind supplies it.
 ;; :label — String; default "Switch". Caption and accessible name.
@@ -437,7 +437,7 @@
 ;;
 ;; Render a controlled binary switch with Checkbox's ownership contract.
 ;;
-;; Component: etaf-segmented (&key value options on-change disabled bind)
+;; Component: etaf-ui-segmented (&key value options on-change disabled bind)
 ;; Parameters:
 ;; :value — Scalar/ref/computed; default nil. Nil or a key in :options.
 ;; :options — Required nonempty alist (value . label); unique scalar keys and unique nonempty string labels.
@@ -447,7 +447,7 @@
 ;;
 ;; Render a compact mutually-exclusive selector from an options alist.
 ;;
-;; Function: etaf-toggle-strip (&key options value on-change theme label surface)
+;; Function: etaf-ui-toggle-strip (&key options value on-change theme label surface)
 ;; Parameters:
 ;; :options — Required nonempty alist (value . label); at least two unique scalar keys and unique nonempty string labels.
 ;; :value — Scalar; default nil. Nil or a key in :options.
@@ -462,7 +462,7 @@
 ;; and each segment carries its own box and a click handler calling :on-change.
 ;; A selected segment takes no pointer-hover face, so states do not stack.
 ;;
-;; Component: etaf-slider (&key value min max step label on-change disabled bind)
+;; Component: etaf-ui-slider (&key value min max step label on-change disabled bind)
 ;; Parameters:
 ;; :value — Required integer/ref/computed unless :bind supplies it; no valid empty default. Align (value - min) to :step within bounds.
 ;; :min, :max — Integer bounds; defaults 0 and 100; min <= max. Max need not align to :step.
@@ -479,7 +479,7 @@
 ;; clamped to MIN and the largest aligned value <= MAX. For 0..5 with STEP 2,
 ;; the reachable values are 0, 2 and 4; Right at 4 reports 4, never 5.
 ;;
-;; Component: etaf-range (&key value min max step key-step on-change on-commit disabled color track-color bar-height label ref fill-ref)
+;; Component: etaf-ui-range (&key value min max step key-step on-change on-commit disabled color track-color bar-height label ref fill-ref)
 ;; Parameters:
 ;; :value — Number/ref/computed in :min..:max; default nil paints an empty span.
 ;; :min, :max — Numbers/ref/computed; defaults 0 and 100; resolved min <= max. Pending nil bounds paint an empty span.
@@ -504,7 +504,7 @@
 ;; (default STEP, else a twentieth of the span) through ON-CHANGE and
 ;; ON-COMMIT; Home and End report MIN and MAX.
 
-;; Component: etaf-pagination (&key controller previous-ref next-ref previous-label next-label class color bgcolor border padding aria-label)
+;; Component: etaf-ui-pagination (&key controller previous-ref next-ref previous-label next-label class color bgcolor border padding aria-label)
 ;; Parameters:
 ;; :controller — Optional caller-owned ETAF Data Controller; nil shows an empty disabled one-page pager.
 ;; :previous-ref, :next-ref — Optional Button Host references; default nil.
@@ -521,7 +521,7 @@
 ;; together with the visible control after a successful render.
 ;; Use inside (etaf-view (etaf-pagination ...)); keyword arguments are component props.
 ;;
-;; Component: etaf-panel (&key title variant)
+;; Component: etaf-ui-panel (&key title variant)
 ;; Parameters:
 ;; :title — Optional display value/ref/computed; default nil (no title row).
 ;; :variant — Optional style symbol; nil uses default; flat omits background and border. Other names add a class only.
@@ -531,7 +531,7 @@
 ;; Use inside (etaf-view (etaf-panel ...)); keyword arguments are component props.
 
 
-;; Component: etaf-edge-panel (&key title status variant focus accent background width margin-top ref)
+;; Component: etaf-ui-edge-panel (&key title status variant focus accent background width margin-top ref)
 ;; Parameters:
 ;; :title — Optional string; default nil. Painted in the first row, on the rule.
 ;; :status — Optional string; default nil. Painted at the right end of that rule.
@@ -546,7 +546,7 @@
 ;; Render a panel whose title sits on its top rule, so the frame spends no row
 ;; on a header. The default slot is the body under the title row.
 
-;; Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
+;; Component: etaf-ui-edge-tabs (&key items active on-change accent width margin-top ref)
 ;; Parameters:
 ;; :items — List of plists with unique :key and string :label.
 ;; :active — Required key present in :items.
@@ -559,7 +559,7 @@
 ;; Render tabs set into the panel's top rule, with the body in the default
 ;; slot. The chosen tab takes the accent fill and legible ink.
 
-;; Component: etaf-underline-field (&key label value placeholder focus width ref)
+;; Component: etaf-ui-underline-field (&key label value placeholder focus width ref)
 ;; Parameters:
 ;; :label — Optional string naming the field; default nil.
 ;; :value — Optional string; default "".
@@ -571,7 +571,7 @@
 ;; Render a read-only field as a line under its value: the rule costs no row,
 ;; so a form reads as rows of labelled text instead of boxes.
 
-;; Component: etaf-resizable-panel (&key x y width height position z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use on-resize on-move header-style drag-lock-modifier full-bleed font-size font-family ref id class role use overflow)
+;; Component: etaf-ui-resizable-panel (&key x y width height position z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use on-resize on-move header-style drag-lock-modifier full-bleed font-size font-family ref id class role use overflow)
 ;; Parameters:
 ;; :x, :y — Host lengths/ref/computed; defaults (px 0), (lh 0). Left and top positions; px means pixels, lh standard text rows.
 ;; :width, :height — Optional Host lengths/ref/computed; default nil (Host auto sizing). Prefer explicit dimensions on a positioned canvas.
@@ -619,7 +619,7 @@
 ;; Positioned content must fit its containing canvas's shared line height;
 ;; Ebox rejects a font whose resolved line height exceeds that canvas.
 
-;; Component: etaf-window-controls (&key mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close group class)
+;; Component: etaf-ui-window-controls (&key mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close group class)
 ;; Parameters:
 ;; :mode — normal/minimized/maximized or ref/computed; default normal. Selects the Zoom action, not geometry.
 ;; :show-minimize, :show-maximize, :show-close — Optional flags; default t for each. Include the corresponding light.
@@ -638,7 +638,7 @@
 ;; SVG lights fit the frame line. Without SVG, inherited one-cell ASCII `o'
 ;; marks show `x', `-' and `+' on hover, preserving the same action targets.
 ;;
-;; Component: etaf-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
+;; Component: etaf-ui-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
 ;; Parameters:
 ;; :title — Optional display value/ref/computed; default nil (empty title).
 ;; :mode — normal/minimized/maximized or ref/computed; default normal. Presentation and Zoom action only.
@@ -663,7 +663,7 @@
 ;; Within a positioned window, the font must fit its canvas's shared line height;
 ;; Ebox rejects a larger resolved font before publishing the candidate.
 
-;; Component: etaf-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
+;; Component: etaf-ui-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
 ;; Parameters:
 ;; :title — Optional display value/ref/computed; default nil (empty title).
 ;; :mode — normal/minimized/maximized or ref/computed; default normal. Minimized collapses the body, but never computes new geometry.
@@ -692,8 +692,8 @@
 ;; :use — Optional panel-root Behavior composition; default nil. Use :move-use for title movement.
 ;; :overflow — Optional Host overflow mode; nil uses hidden.
 ;;
-;; Compose a controlled Window shell from `etaf-resizable-panel' and
-;; `etaf-window-chrome'.  MODE, geometry, visibility and callbacks remain
+;; Compose a controlled Window shell from `etaf-ui-resizable-panel' and
+;; `etaf-ui-window-chrome'.  MODE, geometry, visibility and callbacks remain
 ;; caller-owned.  Slots are `header', `actions', `default' and `footer'.  The
 ;; default slot is wrapped in one viewport region, so a Component rendered in
 ;; the body reads the space it was given as `(PIXELS . ROWS)` with
@@ -725,7 +725,7 @@
 ;; committed pixels and input remain available. Custom text may still select
 ;; fallback glyph fonts with different metrics even at an equal CSS font size.
 ;;
-;; Component: etaf-pane-resizer (&key size side min max on-change on-end line background ref)
+;; Component: etaf-ui-pane-resizer (&key size side min max on-change on-end line background ref)
 ;; Parameters:
 ;; :size — Required numeric width in pixels or ref/computed for interactive resizing; caller owns the width.
 ;; :side — right/left; default right. Which side of the sized pane holds the divider.
@@ -748,7 +748,7 @@
 ;; rendered divider so callers can focus or address it.
 ;; Use (etaf-view (etaf-pane-resizer :size width :on-change #'set-width)).
 ;;
-;; Component: etaf-table (&key columns rows row-key row-ref on-row-press row-selected-p)
+;; Component: etaf-ui-table (&key columns rows row-key row-ref on-row-press row-selected-p)
 ;; Parameters:
 ;; :columns — Column plist list; default nil (no columns). Unique non-nil symbol/integer/string :key, optional :label, :width and pure :cell (row) returning View content. Width defaults to max-content; integers count columns and (fr N) shares remaining space.
 ;; :rows — List of caller-owned rows; default nil (empty). Fields use column keys when :cell is absent.
@@ -774,7 +774,7 @@
 ;; Use inside (etaf-view (etaf-table ...)); keyword arguments are component props.
 ;;
 
-;; Component: etaf-popover (&key open anchor placement width title on-close)
+;; Component: etaf-ui-popover (&key open anchor placement width title on-close)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller owns visibility.
 ;; :anchor — Required nonempty string or symbol identifying one Host's semantic :id, not its :ref.
@@ -800,7 +800,7 @@
 ;; The application root must reserve a canvas height for floating content.
 ;; Ebox owns clipping, flipping, occlusion and layout. No child frame is created.
 ;;
-;; Component: etaf-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
+;; Component: etaf-ui-dialog (&key open title placement width height compact close-label on-close backdrop backdrop-brightness keys keymap on-direction animated)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller owns visibility and form state.
 ;; :title — String/nil; default "Dialog". Header caption; nil omits the header bar.
@@ -845,7 +845,7 @@
 ;; direction handler; they never bind the backdrop or background controls.
 ;; Dialogs own no form data.
 ;;
-;; Component: etaf-reactions (&key items on-toggle choices add-label)
+;; Component: etaf-ui-reactions (&key items on-toggle choices add-label)
 ;; Parameters:
 ;; :items — List/ref/computed; default nil. Plists with unique non-nil scalar :key, nonempty :label, optional natural :count and boolean :chosen.
 ;; :on-toggle — Required function (key). Caller updates counts/choice state; no automatic mutation.
@@ -866,7 +866,7 @@
 ;; enough for its container.  Invalid props signal `etaf-view-error'.
 ;; Use (etaf-view (etaf-reactions :items items :on-toggle #'toggle)).
 ;;
-;; Component: etaf-dropdown-menu (&key label items on-select disabled width icon placement)
+;; Component: etaf-ui-dropdown-menu (&key label items on-select disabled width icon placement)
 ;; Parameters:
 ;; :label — String; default "Actions". Trigger caption/help/accessibility name.
 ;; :items — List of plists; default nil (disabled). Unique non-nil scalar :key and unique nonempty :label; optional :disabled and icon name :icon.
@@ -888,7 +888,7 @@
 ;; Keyboard shortcuts and focus return follow Popover. Use native etaf-menu
 ;; when completion matching, rather than an in-buffer menu, suits the task.
 ;;
-;; Component: etaf-badge (&key text variant)
+;; Component: etaf-ui-badge (&key text variant)
 ;; Parameters:
 ;; :text — Optional display value/ref/computed; default nil (empty).
 ;; :variant — neutral/success/warning/danger/info; default neutral. Semantic status paint.
@@ -896,14 +896,14 @@
 ;; Render compact semantic status text using neutral, success, warning, danger
 ;; or info styling. The value is caller-owned and may be reactive.
 ;;
-;; Component: etaf-divider (&key orientation label)
+;; Component: etaf-ui-divider (&key orientation label)
 ;; Parameters:
 ;; :orientation — horizontal/vertical; default horizontal.
 ;; :label — Optional display value/ref/computed; default nil. Centered label for a horizontal divider; ignored for vertical.
 ;;
 ;; Render a horizontal or vertical separator, optionally with a centered label.
 ;;
-;; Component: etaf-progress (&key value max label variant animated)
+;; Component: etaf-ui-progress (&key value max label variant animated)
 ;; Parameters:
 ;; :value — Required number/ref/computed; 0 <= value <= max. Display only, no change callback.
 ;; :max — Positive number/ref/computed; default 100. Total work units.
@@ -914,7 +914,7 @@
 ;; Render a determinate progress bar. VALUE and MAX are numeric (or reactive)
 ;; with 0 <= VALUE <= MAX and MAX > 0. LABEL is optional.
 ;;
-;; Component: etaf-alert (&key title message variant dismissible on-dismiss)
+;; Component: etaf-ui-alert (&key title message variant dismissible on-dismiss)
 ;; Parameters:
 ;; :title — Optional string; default nil (empty heading).
 ;; :message — Optional display value/ref/computed; default nil (empty body).
@@ -925,14 +925,14 @@
 ;; Render an alert with semantic styling. A dismissible alert invokes ON-DISMISS;
 ;; the caller decides whether its state remains visible.
 ;;
-;; Component: etaf-statistic (&key label value trend animated)
+;; Component: etaf-ui-statistic (&key label value trend animated)
 ;; Parameters:
 ;; :label, :value, :trend — Optional display values/refs/computeds; default nil. Muted caption, emphasized metric and success-colored trend respectively; no arithmetic is performed.
 ;; :animated — Optional flag; default nil. Smoothly roll numeric values on the shared animation clock when mounted.
 ;;
 ;; Render a compact metric card from caller-owned display values.
 ;;
-;; Component: etaf-empty (&key title description action-label on-action)
+;; Component: etaf-ui-empty (&key title description action-label on-action)
 ;; Parameters:
 ;; :title — Display value/ref/computed; default "Nothing here". Heading.
 ;; :description — Optional display value/ref/computed; default nil (empty).
@@ -941,7 +941,7 @@
 ;;
 ;; Render an empty state with optional action callback.
 ;;
-;; Component: etaf-skeleton (&key width height animated)
+;; Component: etaf-ui-skeleton (&key width height animated)
 ;; Parameters:
 ;; :width — Host length; default stretch. Horizontal extent, e.g. (ch 24).
 ;; :height — Host length; default (lh 1). Vertical extent in standard rows when using lh.
@@ -949,7 +949,7 @@
 ;;
 ;; Render a neutral loading placeholder without owning loading state.
 ;;
-;; Component: etaf-spinner (&key style label variant interval)
+;; Component: etaf-ui-spinner (&key style label variant interval)
 ;; Parameters:
 ;; :style — braille (default), dots, line or meter. Fixed-width glyph sequence.
 ;; :label — Optional string; default nil. Muted caption shown beside the glyph.
@@ -960,7 +960,7 @@
 ;; Fixed glyph width keeps adjacent labels stationary on every frame.  Invalid
 ;; style, label or interval signals `etaf-component-call-error'.
 
-;; Component: etaf-card (&key title description icon variant width text-align on-press)
+;; Component: etaf-ui-card (&key title description icon variant width text-align on-press)
 ;; Parameters:
 ;; :title, :description — Optional display values/refs/computeds; default nil (omit row). Heading and muted summary.
 ;; :icon — Optional icon name; default nil. Draws the set's glyph before the title on the title's row.
@@ -971,7 +971,7 @@
 ;; Render a reusable titled surface with default content slots.
 ;; Card supplies a summary description; use Panel for a named header slot.
 ;;
-;; Component: etaf-avatar (&key name initials src size variant lines background shape)
+;; Component: etaf-ui-avatar (&key name initials src size variant lines background shape)
 ;; Parameters:
 ;; :name — Optional display value/ref/computed; default nil. Accessible name and source for derived initials.
 ;; :initials — Optional display value/ref/computed; nil/empty derives the first two name characters, or "?".
@@ -994,7 +994,7 @@
 ;; an initials box with the initials on its (upper) middle line. Round images
 ;; are cached by source and cell size; pass `equal'-stable sources.
 ;;
-;; Component: etaf-timeline (&key items list-style start)
+;; Component: etaf-ui-timeline (&key items list-style start)
 ;; Parameters:
 ;; :items — Required nonempty list of plists with :title, :content (string or zero-argument View function), and optional :time and :status (symbol or plist with :text and :variant). Omitting :status renders no badge. Caller supplies chronological order.
 ;; :list-style — `bullet', `decimal' or `none'; default `bullet'. Picks the leading marker on each title row.
@@ -1003,7 +1003,7 @@
 ;; Render chronological item plists with marker, title and optional status badge
 ;; on the title row, content below the title, and optional time below the content.
 ;;
-;; Component: etaf-tag (&key text variant closable on-close)
+;; Component: etaf-ui-tag (&key text variant closable on-close)
 ;; Parameters:
 ;; :text — Optional display value/ref/computed; default nil (empty).
 ;; :variant — neutral/success/warning/danger/info; default neutral.
@@ -1014,7 +1014,7 @@
 ;; A closable tag requires ON-CLOSE. It reports dismissal without removing
 ;; itself; the caller decides whether to retain it.
 ;;
-;; Component: etaf-kbd (&key keys)
+;; Component: etaf-ui-kbd (&key keys)
 ;; Parameters:
 ;; :keys — Required nonempty list of nonempty strings, e.g. ("C-x" "C-s"). Display only; does not install bindings.
 ;;
@@ -1022,7 +1022,7 @@
 ;; Compact rounded caps keep the normal line height; their subtle fill and
 ;; edge derive from the inherited panel background and foreground Theme tokens.
 ;;
-;; Component: etaf-keycap (&key text level label active disabled on-press aria-label help-echo variant)
+;; Component: etaf-ui-keycap (&key text level label active disabled on-press aria-label help-echo variant)
 ;; Parameters:
 ;; :text — Required nonempty string drawn in the cap.
 ;; :level — action or region; default action.
@@ -1039,7 +1039,7 @@
 ;; shrinking, so a cap at the right end of a row is never squeezed.  Colour
 ;; comes from Theme tokens; ACTIVE and DISABLED change paint and ink only.
 ;;
-;; Component: etaf-check-mark (&key state color glyph aria-label)
+;; Component: etaf-ui-check-mark (&key state color glyph aria-label)
 ;; Parameters:
 ;; :state — empty (default), done, dropped or skipped.
 ;; :color — Optional ink override; default nil (inherits the surrounding foreground).
@@ -1050,7 +1050,7 @@
 ;; dash is a path, so all four states share one metric and a column of marks
 ;; never shifts.  Without SVG the mark falls back to two cells of text.
 ;;
-;; Component: etaf-steps (&key items current on-change orientation start list-style)
+;; Component: etaf-ui-steps (&key items current on-change orientation start list-style)
 ;; Parameters:
 ;; :items — Required nonempty list of plists with unique scalar :key, unique nonempty string :label, and optional :content (string or zero-argument View function for vertical steps).
 ;; :current — Key/ref/computed present in :items; required when :orientation is `horizontal', ignored when `vertical'. Marks the current step.
@@ -1064,7 +1064,7 @@
 ;; required and controlled by the caller, and ON-CHANGE receives a selected key.
 ;; In `vertical' orientation, CURRENT and ON-CHANGE are ignored.
 ;;
-;; Component: etaf-list (&key items on-select checkbox selected)
+;; Component: etaf-ui-list (&key items on-select checkbox selected)
 ;; Parameters:
 ;; :items — List of plists; default nil (empty). Unique non-nil :key, nonempty string :title, optional string :description, string :meta and boolean :checked.
 ;; :on-select — Optional function (key); default nil. Receives the key, not the whole item; caller owns selection/navigation.
@@ -1079,7 +1079,7 @@
 ;; nonempty strings; an empty list is allowed. The list owns no state: the
 ;; caller supplies both CHECKED and SELECTED and updates them itself.
 ;;
-;; Component: etaf-virtual-list (&key items item-key render-item item-height estimate-height overscan height width selected-key on-select on-activate on-scroll scroll-anchor empty-view empty-label keys region focus-group ref class label)
+;; Component: etaf-ui-virtual-list (&key items item-key render-item item-height estimate-height overscan height width selected-key on-select on-activate on-scroll scroll-anchor empty-view empty-label keys region focus-group ref class label)
 ;; Parameters:
 ;; :items — List, vector, or reactive source of items to virtualize.
 ;; :item-key — Optional function (item) returning unique scalar key; defaults to :key, :id, or index.
@@ -1109,7 +1109,7 @@
 ;; O(1) arithmetic or dynamic post-commit height measurement with scroll-anchor
 ;; compensation handles arbitrary collections smoothly.
 ;;
-;; Component: etaf-date-picker (&key value label placeholder on-change disabled bind)
+;; Component: etaf-ui-date-picker (&key value label placeholder on-change disabled bind)
 ;; Parameters:
 ;; :value — ISO YYYY-MM-DD string/nil or ref/computed; default nil (empty).
 ;; :label, :placeholder — Strings; defaults "Date" and "YYYY-MM-DD". Caption and empty-value hint.
@@ -1122,7 +1122,7 @@
 ;; last accepted value and submitting rejects an invalid date with a readable
 ;; error instead of writing it.
 ;;
-;; Component: etaf-tree (&key items expanded on-toggle on-select lines)
+;; Component: etaf-ui-tree (&key items expanded on-toggle on-select lines)
 ;; Parameters:
 ;; :items — Required nonempty list of nested plists with unique :key, nonempty string :label and optional :children lists.
 ;; :expanded — List/ref/computed; default nil (all branches closed). Contains expanded keys.
@@ -1133,7 +1133,7 @@
 ;; Render nested items with caller-owned expanded keys and selection callbacks.
 ;; Right opens and Left closes the focused branch through ON-TOGGLE.
 ;;
-;; Component: etaf-calendar (&key month value on-change label)
+;; Component: etaf-ui-calendar (&key month value on-change label)
 ;; Parameters:
 ;; :month — Two-integer list (year month-number); default (2026 1), not the current month. Month number is 1..12; pass the desired month explicitly.
 ;; :value — Optional integer day-of-month; default nil (no selection). Only a matching displayed day is highlighted; this is not a full date or ref prop.
@@ -1143,7 +1143,7 @@
 ;; Render a controlled month grid; MONTH is `(YEAR MONTH)' and ON-CHANGE gets
 ;; `(YEAR MONTH DAY)'.
 ;;
-;; Component: etaf-command-palette (&key open title items on-select on-close)
+;; Component: etaf-ui-command-palette (&key open title items on-select on-close)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed).
 ;; :title — String; default "Command palette". Dialog title.
@@ -1182,7 +1182,7 @@
 ;; button request ON-CLOSE.  The component sends no request and asks for no
 ;; credentials; mount it as the application shell's last child.
 ;;
-;; Component: etaf-tabs (&key items active on-change variant framed)
+;; Component: etaf-ui-tabs (&key items active on-change variant framed)
 ;; Parameters:
 ;; :items — Required nonempty plist list; unique scalar :key and nonempty unique :label; optional scalar :count and symbol :ref.
 ;; :active — Required key/ref/computed present in :items. Selected tab.
@@ -1197,7 +1197,7 @@
 ;; name.  ON-CHANGE receives the selected key; content can be composed with
 ;; ordinary conditional Views.
 ;;
-;; Component: etaf-accordion (&key items open on-toggle multiple)
+;; Component: etaf-ui-accordion (&key items open on-toggle multiple)
 ;; Parameters:
 ;; :items — Plist list; default nil (empty). Unique non-nil :key and unique nonempty :label; :content is a string or pure function () returning a View. An optional symbol :ref gives that row a stable Host ref, so a repaint around the accordion updates the row in place.
 ;; :open — List of item keys/ref/computed; default nil (all closed). At most one key when :multiple is nil.
@@ -1208,14 +1208,14 @@
 ;; string or zero-argument function :content. OPEN is a list of expanded keys.
 ;; A directional icon shows expansion; the accessible name remains :label.
 ;;
-;; Component: etaf-breadcrumb (&key items on-select)
+;; Component: etaf-ui-breadcrumb (&key items on-select)
 ;; Parameters:
 ;; :items — Required nonempty list of strings, ordered from root to current location.
 ;; :on-select — Optional function (zero-based-index); default nil (read-only labels). No navigation state is stored.
 ;;
 ;; Render a navigation trail of strings; ON-SELECT receives a zero-based index.
 ;;
-;; Component: etaf-tooltip (&key open anchor text placement on-close)
+;; Component: etaf-ui-tooltip (&key open anchor text placement on-close)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). No automatic hover trigger.
 ;; :anchor — Semantic Host :id required when open; nonempty string or symbol.
@@ -1226,7 +1226,7 @@
 ;; Show controlled short text near an anchor using Popover placement. The caller
 ;; controls visibility; no second hover event system is introduced.
 ;;
-;; Component: etaf-toast (&key open anchor message title variant on-close)
+;; Component: etaf-ui-toast (&key open anchor message title variant on-close)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller controls timing; no timer is created.
 ;; :anchor — Semantic Host :id required when open; nonempty string or symbol. Placement is top-end.
@@ -1238,7 +1238,7 @@
 ;; Show a controlled dismissible anchored notification. The caller owns its
 ;; lifecycle and message state.
 
-;; Component: etaf-context-menu (&key label items on-select disabled width)
+;; Component: etaf-ui-context-menu (&key label items on-select disabled width)
 ;; Parameters:
 ;; :label — String; default "More". Explicit action trigger; does not install a global right-click handler.
 ;; :items — List of Menu item plists; default nil (disabled). Unique non-nil scalar :key, unique nonempty :label, optional :disabled/:icon.
@@ -1249,7 +1249,7 @@
 ;; Compose a keyboard and mouse accessible context action trigger from the
 ;; DropdownMenu contract.
 ;;
-;; Component: etaf-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
+;; Component: etaf-ui-drawer (&key open title placement width height compact close-label modal backdrop-brightness keys keymap on-direction animated on-close)
 ;; Parameters:
 ;; :open — Value/ref/computed; default nil (closed). Caller owns visibility.
 ;; :title — String/nil; default "Drawer". Optional panel heading.
@@ -1272,20 +1272,20 @@
 ;;
 ;; Variable: etaf-ui-modal-backdrop-brightness
 ;; Default brightness factor (0.0 to 1.0, default 0.86) applied to the modal
-;; backdrop scrim behind `etaf-dialog' and `etaf-drawer'.  Values below 1.0
+;; backdrop scrim behind `etaf-ui-dialog' and `etaf-ui-drawer'.  Values below 1.0
 ;; gently dim the painted background while keeping underlying cards and text
 ;; legible; 1.0 preserves full brightness while still blocking click-through.
 ;;
 ;; Variable: etaf-ui-modal-placement
 ;; Default placement symbol (`center', `right', `left', `top' or `bottom';
-;; default `center') used by `etaf-dialog' when `:placement' is omitted.
+;; default `center') used by `etaf-ui-dialog' when `:placement' is omitted.
 ;;
 ;; Variable: etaf-ui-modal-backdrop-animated
 ;; When non-nil, fade modal backdrop brightness in over multiple timer ticks;
 ;; default nil applies `etaf-ui-modal-backdrop-brightness' in one pass on open.
 ;;
 ;; Variable: etaf-ui-modal-use-child-frame
-;; When non-nil (default nil), project centered `etaf-dialog' modals through
+;; When non-nil (default nil), project centered `etaf-ui-dialog' modals through
 ;; the registered `child-frame' Portal host (`etaf-portal-host') on graphical
 ;; displays; nil keeps all modals rendered inside the parent buffer with
 ;; single-pass centering and uniform backdrop dimming.
@@ -1462,7 +1462,7 @@
 ;; gives an estimate, not a font-availability guarantee. SVG reports its line
 ;; box. FRAME defaults to selected-frame; an unknown SET signals user-error.
 ;;
-;; Component: etaf-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
+;; Component: etaf-ui-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
 ;; Parameters:
 ;; :type — Optional chart kind (`line', `area', `bar', or `candlestick'); nil uses `line'.
 ;; :series — Data list, reactive source, series plist list, or OHLC tuples for `candlestick'; default nil.

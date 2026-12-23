@@ -158,7 +158,7 @@
     (etaf-node
      'flex (list :flex-direction 'column :align-items 'center :width 'stretch)
      (delq nil
-           (list (etaf-node 'etaf-avatar
+           (list (etaf-node 'etaf-ui-avatar
                             (list :name title :initials (etaf-telega--initial title)
                                   :src (plist-get chat :photo) :size '(ch 10) :lines 5
                                   :background (etaf-telega-sender-color title))
@@ -267,7 +267,7 @@
                    :padding-inline '(ch 1)
                    :border-bottom (list '(px 1) 'solid (etaf-telega-color :border)))
        (list (etaf-view
-              (etaf-tabs :items (mapcar (lambda (e) (list :key (car e) :label (cdr e)))
+              (etaf-ui-tabs :items (mapcar (lambda (e) (list :key (car e) :label (cdr e)))
                                         etaf-telega--details-tabs)
                          :active tab
                          :on-change (etaf-telega--cb actions :select-details-tab)))))
@@ -278,7 +278,7 @@
 ;;;; Footer & media viewer
 
 (etaf-define-component etaf-telega-footer (&key model)
-  "Render a single-line status + reactive `etaf-key-hint-bar' footer."
+  "Render a single-line status + reactive `etaf-ui-key-hint-bar' footer."
   :render
   (let* ((status (or (etaf-value (plist-get model :status)) ""))
          (screen (etaf-value (plist-get model :screen)))
@@ -314,7 +314,7 @@
                                                (list (etaf-telega--one-line lead 24))))))
                  (etaf-node 'box (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                                        :overflow 'hidden)
-                            (list (etaf-view (etaf-key-hint-bar
+                            (list (etaf-view (etaf-ui-key-hint-bar
                                               :items items
                                               :show-core t)))))))))
 

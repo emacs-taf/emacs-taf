@@ -51,7 +51,7 @@
                                     (etaf-telega--cb actions :list-menu-select)
                                     'bottom-start))
            (etaf-view
-            (etaf-search-field :ref 'telega-search :value (plist-get model :search)
+            (etaf-ui-search-field :ref 'telega-search :value (plist-get model :search)
                                :placeholder placeholder :icon t
                                :on-change (etaf-telega--cb actions :search-changed)
                                :on-focus (etaf-telega--cb actions :search-focused)
@@ -189,7 +189,7 @@
        'flex (list :flex-direction 'row :align-items 'flex-start :width 'stretch
                    :padding-inline '(ch 1) :column-gap '(ch 1))
        (list
-        (etaf-node 'etaf-avatar
+        (etaf-node 'etaf-ui-avatar
                    (list :name title :initials (etaf-telega--initial title)
                          :src (plist-get chat :photo) :size '(ch 6) :lines 4
                          :background (etaf-telega-sender-color title))
@@ -217,7 +217,7 @@
                                               (etaf-telega-color :surface-2))
                            :on-press (lambda ()
                                        (etaf-telega--dispatch actions :open-chat id)))
-               (list (etaf-node 'etaf-avatar
+               (list (etaf-node 'etaf-ui-avatar
                                 (list :name title :initials (etaf-telega--initial title)
                                       :src (plist-get chat :photo) :size '(ch 6) :lines 4
                                       :background (etaf-telega-sender-color title))
@@ -244,7 +244,7 @@
                                 (list :background-color (etaf-telega-color :surface-2)))
                  :role 'button :tab-index 0 :aria-selected (and current t)
                  :on-press (lambda () (etaf-telega--dispatch actions :open-chat id)))
-     (list (etaf-node 'etaf-avatar
+     (list (etaf-node 'etaf-ui-avatar
                       (list :name title :initials (etaf-telega--initial title)
                             :src (plist-get chat :photo) :size '(ch 4) :lines 2
                             :background (etaf-telega-sender-color title))
@@ -353,7 +353,7 @@
                    :padding-inline '(ch 1)
                    :border-bottom (list '(px 1) 'solid (etaf-telega-color :border)))
        (list (etaf-view
-              (etaf-tabs :items (mapcar (lambda (entry)
+              (etaf-ui-tabs :items (mapcar (lambda (entry)
                                           (list :key (car entry) :label (cdr entry)))
                                         etaf-telega--search-kinds)
                          :active kind
@@ -395,7 +395,7 @@
                  :on-direction (etaf-telega--cb actions :list-direction))
      (list
       (etaf-view
-       (etaf-virtual-list
+       (etaf-ui-virtual-list
         :ref 'telega-list
         :items chats
         :item-key (lambda (chat) (plist-get chat :id))
@@ -445,7 +445,7 @@
                         :padding-inline '(ch 1)
                         :border-bottom (list '(px 1) 'solid (etaf-telega-color :border)))
             (list (etaf-view
-                   (etaf-tabs :items (etaf-telega--filter-items
+                   (etaf-ui-tabs :items (etaf-telega--filter-items
                                       (etaf-value (plist-get model :chats))
                                       folders)
                               :active (etaf-value (plist-get model :filter))

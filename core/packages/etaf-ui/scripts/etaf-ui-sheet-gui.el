@@ -4,7 +4,7 @@
 
 ;;; Commentary:
 
-;; Verify `etaf-sheet-cell-at' on a mounted sheet: the same x/y to cell
+;; Verify `etaf-ui-sheet-cell-at' on a mounted sheet: the same x/y to cell
 ;; mapping a pointer press uses.  Run it in a graphical Emacs with
 ;; `emacs -l scripts/etaf-ui-sheet-gui.el -f etaf-ui-sheet-gui-check';
 ;; it prints the result and exits nonzero when a position maps wrong.
@@ -29,7 +29,7 @@
     (etaf-mount
      buffer
      (etaf-view
-      (etaf-sheet :rows etaf-ui-sheet-gui--rows
+      (etaf-ui-sheet :rows etaf-ui-sheet-gui--rows
                   :columns (length etaf-ui-sheet-gui--widths)
                   :widths etaf-ui-sheet-gui--widths
                   :heights heights :height 24
@@ -72,7 +72,7 @@ exit with a nonzero status when a position maps wrong."
                    (when pos
                      (cl-incf checked)
                      (let* ((xy (posn-x-y (posn-at-point pos)))
-                            (found (etaf-sheet-cell-at runtime 'sheet-gui
+                            (found (etaf-ui-sheet-cell-at runtime 'sheet-gui
                                                        (1+ (car xy))
                                                        (+ (cdr xy) (/ line-height 2)))))
                        (unless (equal found (cons row col))
@@ -83,7 +83,7 @@ exit with a nonzero status when a position maps wrong."
             (dolist (row '(0 1 2 3 4 5 6 8 10))
               (dolist (col '(0 1 2 3 4 5 6))
                 (check row col)))
-            (etaf-sheet-scroll runtime 'sheet-gui 10)
+            (etaf-ui-sheet-scroll runtime 'sheet-gui 10)
             (redisplay t)
             (dolist (row '(10 11 12 14 16))
               (dolist (col '(0 2 4))

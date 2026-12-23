@@ -824,13 +824,13 @@
 
 #### Property: :on-toggle
 
-`etaf-media-watch-hud`、`etaf-media-watch-stage` 与 `etaf-reactions` 的切换回调。
+`etaf-media-watch-hud`、`etaf-media-watch-stage` 与 `etaf-ui-reactions` 的切换回调。
 
-**参数。** nil 或函数；观看视图上可选（零参），`etaf-reactions` 上必需（单参，接收反应键）。
+**参数。** nil 或函数；观看视图上可选（零参），`etaf-ui-reactions` 上必需（单参，接收反应键）。
 
-**语义。** 点击 HUD 播放按钮或视频舞台时切换播放与暂停（传入 `:watch` 时默认调用 `etaf-media-watch-play-pause`），或在 `etaf-reactions` 中报告被切换的反应 chip 键。
+**语义。** 点击 HUD 播放按钮或视频舞台时切换播放与暂停（传入 `:watch` 时默认调用 `etaf-media-watch-play-pause`），或在 `etaf-ui-reactions` 中报告被切换的反应 chip 键。
 
-**参见。** `etaf-media-watch-hud`、`etaf-media-watch-stage`、`etaf-reactions`。
+**参见。** `etaf-media-watch-hud`、`etaf-media-watch-stage`、`etaf-ui-reactions`。
 
 #### Property: :on-toggle-audio
 

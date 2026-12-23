@@ -29,7 +29,7 @@ dialogs and drawers may override this via `:backdrop-brightness'."
   :group 'etaf)
 
 (defcustom etaf-ui-modal-placement 'center
-  "Default placement of `etaf-dialog' when `:placement' is omitted.
+  "Default placement of `etaf-ui-dialog' when `:placement' is omitted.
 May be `center', `right', `left', `top' or `bottom'."
   :type '(choice (const :tag "Center" center)
                  (const :tag "Right edge" right)
@@ -140,11 +140,11 @@ removes the body's vertical air; SPACIOUS separates body items by one row."
                :border-bottom (etaf-ui--style-border
                                (plist-get theme :ui-panel-border)))
          (append
-          (list (etaf-node 'etaf-label
+          (list (etaf-node 'etaf-ui-label
                            (list :text title :variant 'strong
                                  :color (plist-get theme :ui-panel-fg)) nil))
           (when close
-            (list (etaf-node 'etaf-button
+            (list (etaf-node 'etaf-ui-button
                              (list :label "x" :variant 'ghost
                                    :aria-label "Dismiss" :help-echo "Dismiss"
                                    :tab-index -1
@@ -673,7 +673,7 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
               (etaf-node 'fragment nil (list content))
             content))))))
 
-(etaf-define-component etaf-popover
+(etaf-define-component etaf-ui-popover
     (&key open anchor (placement 'bottom-start) (width '(ch 32)) title on-close)
   "Show controlled OPEN content anchored to a semantic ID."
   :validate
@@ -724,7 +724,7 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
     (&key open placement modal (backdrop t) width side height compact title
           close-label backdrop-brightness keys keymap on-direction animated
           on-close)
-  "Render a controlled modal surface shared by `etaf-dialog' and `etaf-drawer'."
+  "Render a controlled modal surface shared by dialog and drawer."
   (when (etaf-ui--reactive-value open)
     (etaf-node
      'etaf-ui--open-surface
@@ -745,13 +745,13 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
      (list (cons 'footer
                  (append (etaf-current-slot 'footer)
                          (when close-label
-                           (list (etaf-node 'etaf-button
+                           (list (etaf-node 'etaf-ui-button
                                             (list :label close-label
                                                   :variant 'secondary
                                                   :on-press on-close)
                                             nil)))))))))
 
-(etaf-define-component etaf-dialog
+(etaf-define-component etaf-ui-dialog
     (&key open (title "Dialog") placement (width '(ch 48)) height compact
           (close-label "Close") on-close (backdrop t) backdrop-brightness
           keys keymap on-direction (animated 'inherit))
@@ -761,7 +761,7 @@ PLACEMENT defaults to `etaf-ui-modal-placement' (`center', `right', `left',
 `etaf-ui-modal-backdrop-brightness' (`0.0' to `1.0')."
   :validate
   (etaf-ui--validate-modal-surface
-   'etaf-dialog
+   'etaf-ui-dialog
    (or (etaf-ui--reactive-value placement) etaf-ui-modal-placement)
    t backdrop-brightness height compact close-label title on-close)
   :render
@@ -773,7 +773,7 @@ PLACEMENT defaults to `etaf-ui-modal-placement' (`center', `right', `left',
    :keys keys :keymap keymap :on-direction on-direction
    :animated animated :on-close on-close))
 
-(etaf-define-component etaf-tooltip
+(etaf-define-component etaf-ui-tooltip
     (&key open anchor text (placement 'top-start) on-close)
   "Show short controlled TEXT near ANCHOR.
 Tooltip visibility is controlled by OPEN; applications may toggle it from a
@@ -781,18 +781,18 @@ button or another host event. It does not invent a second hover event system."
   :validate
   (progn
     (etaf-check-prop :text text (stringp (etaf-ui--reactive-value text))
-                     "a string or reactive string" 'etaf-tooltip)
+                     "a string or reactive string" 'etaf-ui-tooltip)
     (etaf-check-prop :on-close on-close (functionp on-close)
-                     "a function" 'etaf-tooltip))
+                     "a function" 'etaf-ui-tooltip))
   :render
   (when (etaf-ui--reactive-value open)
-    (etaf-node 'etaf-popover
+    (etaf-node 'etaf-ui-popover
                (list :open t :anchor anchor :placement placement :width '(ch 32)
                      :on-close on-close)
-               (list (etaf-node 'etaf-label
+               (list (etaf-node 'etaf-ui-label
                                 (list :text text :variant 'default) nil)))))
 
-(etaf-define-component etaf-toast
+(etaf-define-component etaf-ui-toast
     (&key open anchor message (title "Notification") (variant 'info) on-close)
   "Show controlled MESSAGE as a dismissible anchored notification.
 The caller owns OPEN and chooses when the toast is removed; VARIANT controls
@@ -800,20 +800,20 @@ the message's semantic color. Anchored placement follows Popover."
   :validate
   (progn
     (etaf-check-prop :message message (stringp (etaf-ui--reactive-value message))
-                     "a string or reactive string" 'etaf-toast)
-    (etaf-check-prop :title title (stringp title) "a string" 'etaf-toast)
+                     "a string or reactive string" 'etaf-ui-toast)
+    (etaf-check-prop :title title (stringp title) "a string" 'etaf-ui-toast)
     (etaf-check-prop :on-close on-close (functionp on-close)
-                     "a function" 'etaf-toast))
+                     "a function" 'etaf-ui-toast))
   :render
   (when (etaf-ui--reactive-value open)
-    (etaf-node 'etaf-popover
+    (etaf-node 'etaf-ui-popover
                (list :open t :anchor anchor :placement 'top-end :width '(ch 42)
                      :title title :on-close on-close)
                (list (etaf-node 'column nil
-                                (list (etaf-node 'etaf-badge
+                                (list (etaf-node 'etaf-ui-badge
                                                  (list :text (capitalize (symbol-name variant))
                                                        :variant variant) nil)
-                                      (etaf-node 'etaf-label
+                                      (etaf-node 'etaf-ui-label
                                                  (list :text message) nil)))))))
 
 (defun etaf-ui--menu-entry (item iconic close on-select &optional menu-id)
@@ -825,7 +825,7 @@ MENU-ID namespaces each item's `:ref'."
          (item-ref (intern (format "%s-item-%s" (or menu-id "etaf-menu") key)))
          (press (lambda () (funcall close) (funcall on-select key))))
     (if (not iconic)
-        (etaf-node 'etaf-button
+        (etaf-node 'etaf-ui-button
                    (list :key key :ref item-ref
                          :label (plist-get item :label)
                          :variant 'ghost :disabled disabled :on-press press)
@@ -855,21 +855,21 @@ MENU-ID namespaces each item's `:ref'."
                (etaf-node 'box (list :width '(ch 2)) (list "")))
              (etaf-node 'text nil (list (plist-get item :label))))))))
 
-(etaf-define-component etaf-dropdown-menu
+(etaf-define-component etaf-ui-dropdown-menu
     (&key (label "Actions") items on-select disabled (width '(ch 28)) icon
           (placement 'bottom-start))
   "Open an anchored menu of ITEMS and pass the selected key to ON-SELECT.
 ICON makes the trigger that icon, with LABEL as its help and accessible name.
 Items may carry an :icon shown before the label.  PLACEMENT follows
-`etaf-popover'."
+`etaf-ui-popover'."
   :bindings ((open (etaf-ref nil))
              (anchor (symbol-name (gensym "etaf-menu-"))))
   :render
   (progn
-    (etaf-ui--check-menu-items items 'etaf-dropdown-menu)
-    (etaf-check-prop :label label (stringp label) "a string" 'etaf-dropdown-menu)
+    (etaf-ui--check-menu-items items 'etaf-ui-dropdown-menu)
+    (etaf-check-prop :label label (stringp label) "a string" 'etaf-ui-dropdown-menu)
     (etaf-check-prop :on-select on-select (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-dropdown-menu)
+                     "a function or nil" 'etaf-ui-dropdown-menu)
     (let* ((enabled (and (not disabled) on-select
                          (cl-some (lambda (item) (not (plist-get item :disabled))) items)))
            (toggle (lambda () (setf (etaf-value open) (not (etaf-value open)))))
@@ -879,31 +879,31 @@ Items may carry an :icon shown before the label.  PLACEMENT follows
        (if icon
            (etaf-ui-icon icon :id anchor :help-echo label
                          :on-press (and enabled toggle))
-         (etaf-node 'etaf-button
+         (etaf-node 'etaf-ui-button
                     (list :id anchor :label (etaf-ui--disclosure-label label 'chevron-down)
                           :aria-label label
                           :disabled (not enabled) :variant 'secondary
                           :on-press toggle)
                     nil))
        (etaf-node
-        'etaf-popover
+        'etaf-ui-popover
         (list :open (and enabled (etaf-value open)) :anchor anchor :width width
               :placement placement :on-close close)
         (mapcar (lambda (item) (etaf-ui--menu-entry item iconic close on-select anchor))
                 items)))))))
 
-(etaf-define-component etaf-context-menu
+(etaf-define-component etaf-ui-context-menu
     (&key (label "More") items on-select disabled (width '(ch 30)))
   "Render a compact context action surface from ITEMS.
 The trigger is an ordinary Ebox Button so keyboard, mouse and focus behavior
 remain shared with DropdownMenu; applications may place it beside any target."
   :render
-  (etaf-node 'etaf-dropdown-menu
+  (etaf-node 'etaf-ui-dropdown-menu
              (list :label label :items items :on-select on-select
                    :disabled disabled :width width)
              nil))
 
-(etaf-define-component etaf-drawer
+(etaf-define-component etaf-ui-drawer
     (&key open (title "Drawer") (placement 'right) width height compact
           close-label (modal t) backdrop-brightness keys keymap on-direction
           (animated 'inherit) on-close)
@@ -911,7 +911,7 @@ remain shared with DropdownMenu; applications may place it beside any target."
 PLACEMENT is `right', `left', `top', `bottom' or `center'."
   :validate
   (etaf-ui--validate-modal-surface
-   'etaf-drawer (etaf-ui--reactive-value placement) modal
+   'etaf-ui-drawer (etaf-ui--reactive-value placement) modal
    backdrop-brightness height compact close-label title on-close)
   :render
   (let* ((pl (etaf-ui--reactive-value placement))

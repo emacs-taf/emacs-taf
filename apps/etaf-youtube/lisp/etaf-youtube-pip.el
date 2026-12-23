@@ -141,7 +141,7 @@
            (text :color (etaf-youtube-color :danger mode) :font-weight 'bold
              (expr (etaf-youtube--watch-truncate
                     (format "播放异常：%s" err-text) (max 10 (- cols 10)))))
-           (etaf-button :label "刷新重试" :variant 'primary
+           (etaf-ui-button :label "刷新重试" :variant 'primary
                         :on-press (lambda () (etaf-youtube--failover-stream model))))
          (box :if (and (not err-text) (null media-src))
               :padding '((lh 0) (ch 1)) :color (etaf-youtube-color :muted mode)

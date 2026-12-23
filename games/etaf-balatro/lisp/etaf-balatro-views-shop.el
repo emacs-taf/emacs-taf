@@ -113,7 +113,7 @@
        (flex :width 'stretch :justify-content 'space-between :align-items 'center
          (text :color (plist-get tokens :balatro-fg) :font-weight 'bold
                (expr (format "完整牌库速览 (%d 张)" (length deck))))
-         (etaf-button :ref 'balatro-shop-deck-mini :label "[v] 矩阵" :variant 'ghost
+         (etaf-ui-button :ref 'balatro-shop-deck-mini :label "[v] 矩阵" :variant 'ghost
                       :on-press (lambda () (etaf-balatro-toggle-modal session 'deck))))
        (column :width 'stretch :item-gap '(lh 0)
          (expr (etaf-balatro--shop-deck-suit-rows deck tokens)))
@@ -286,16 +286,16 @@
              :padding-top (if short-p '(lh 0) '(lh 1))
              :border-top (list '(px 1) 'solid (plist-get tokens :balatro-border-soft))
          (row :item-gap '(ch 1) :flex-shrink 0
-           (etaf-button :ref 'balatro-reroll-btn :label "刷新货架 · r ($5)"
+           (etaf-ui-button :ref 'balatro-reroll-btn :label "刷新货架 · r ($5)"
                         :variant 'secondary :border btn-bdr :disabled (< money 5)
                         :on-press (lambda () (etaf-balatro-reroll-shop session)))
-           (etaf-button :ref 'balatro-shop-hands-btn :label "牌型表 · h"
+           (etaf-ui-button :ref 'balatro-shop-hands-btn :label "牌型表 · h"
                         :variant 'secondary :border btn-bdr
                         :on-press (lambda () (etaf-balatro-toggle-modal session 'hands)))
-           (etaf-button :ref 'balatro-shop-deck-btn :label "牌库矩阵 · v"
+           (etaf-ui-button :ref 'balatro-shop-deck-btn :label "牌库矩阵 · v"
                         :variant 'secondary :border btn-bdr
                         :on-press (lambda () (etaf-balatro-toggle-modal session 'deck))))
-         (etaf-button :ref 'balatro-next-blind-btn :label "进入下一关 · RET →"
+         (etaf-ui-button :ref 'balatro-next-blind-btn :label "进入下一关 · RET →"
                       :variant 'primary
                       :bgcolor (plist-get tokens :balatro-green-bg)
                       :color (plist-get tokens :balatro-green)
@@ -394,11 +394,11 @@
                                (etaf-balatro--format-int (or (plist-get records :best-hand-score) 0))
                                (or (plist-get records :best-ante) 1)))))
          (row :item-gap '(ch 2)
-           (etaf-button :ref 'balatro-end-restart :label "再来一局 · N" :variant 'primary
+           (etaf-ui-button :ref 'balatro-end-restart :label "再来一局 · N" :variant 'primary
                         :on-press (lambda () (etaf-balatro-restart session)))
-           (etaf-button :ref 'balatro-end-replay :label "同种子重开" :variant 'secondary
+           (etaf-ui-button :ref 'balatro-end-replay :label "同种子重开" :variant 'secondary
                         :on-press (lambda () (etaf-balatro-restart session seed)))
-           (etaf-button :ref 'balatro-end-guide :label "重看新手指引 · g" :variant 'ghost
+           (etaf-ui-button :ref 'balatro-end-guide :label "重看新手指引 · g" :variant 'ghost
                         :on-press (lambda () (etaf-balatro-open-guide session 0)))))))))
 
 (provide 'etaf-balatro-views-shop)

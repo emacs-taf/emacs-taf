@@ -15,9 +15,9 @@
     (with-temp-buffer
       (let ((problem (should-error
                       (etaf-mount (current-buffer)
-                                  (etaf-node 'etaf-number-input props nil))
+                                  (etaf-node 'etaf-ui-number-input props nil))
                       :type 'etaf-component-call-error)))
-        (should (string-match-p "etaf-number-input.*property.*received.*expected"
+        (should (string-match-p "etaf-ui-number-input.*property.*received.*expected"
                                 (cadr problem))))))
   (let ((value (etaf-ref 2)) (maximum (etaf-ref 5)))
     (with-temp-buffer
@@ -26,7 +26,7 @@
             (etaf-mount
              (current-buffer)
              (etaf-view
-              (etaf-number-input :ref 'number :bind value :label "Count"
+              (etaf-ui-number-input :ref 'number :bind value :label "Count"
                                  :min 1.5 :max (etaf-value maximum))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
               (should-error (setf (etaf-value maximum) 1)
@@ -64,7 +64,7 @@
           (etaf-mount buffer
                       (etaf-view
                        (column :width '(ch 60) :height '(lh 12)
-                         (etaf-select :ref 'state :value value :label "状态"
+                         (etaf-ui-select :ref 'state :value value :label "状态"
                                       :options (etaf-value options)
                                       :presentation (etaf-value presentation)
                                       :on-change (lambda (next)
@@ -110,7 +110,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-menu :ref 'menu :label "操作" :disabled (not (etaf-value enabled))
+            (etaf-ui-menu :ref 'menu :label "操作" :disabled (not (etaf-value enabled))
                        :items (list '(:key edit :label "编辑")
                                     (list :key 'delete :label "删除" :disabled (not (etaf-value done))))
                        :on-select (lambda (key) (push key selected)))))
@@ -145,9 +145,9 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-menu :ref 'menu :items '((:key delete :label "删除"))
+            (etaf-ui-menu :ref 'menu :items '((:key delete :label "删除"))
                        :on-select (lambda (_)
-                                    (when (etaf-confirm-dialog "删除任务？")
+                                    (when (etaf-ui-confirm-dialog "删除任务？")
                                       (cl-incf deleted))))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
             (dolist (answer '(nil t))
@@ -167,13 +167,13 @@
 (ert-deftest etaf-ui-native-inputs-report-invalid-props-in-context ()
   "Invalid values, options and bindings identify the Component and property."
   (dolist (case '((etaf-text-input :value 42) (etaf-text-input :label 42)
-                  (etaf-select :options ((a . "Same") (b . "Same")))
-                  (etaf-select :options ((a . "One") (a . "Two")))
-                  (etaf-select :options ((a . ""))) (etaf-select :options 42)
-                  (etaf-select :value missing) (etaf-select :bind 42)
-                  (etaf-menu :items ((:key a :label "Same") (:key b :label "Same")))
-                  (etaf-menu :items ((:key a :label "One") (:key a :label "Two")))
-                  (etaf-menu :items ((:key a :label ""))) (etaf-menu :items 42)))
+                  (etaf-ui-select :options ((a . "Same") (b . "Same")))
+                  (etaf-ui-select :options ((a . "One") (a . "Two")))
+                  (etaf-ui-select :options ((a . ""))) (etaf-ui-select :options 42)
+                  (etaf-ui-select :value missing) (etaf-ui-select :bind 42)
+                  (etaf-ui-menu :items ((:key a :label "Same") (:key b :label "Same")))
+                  (etaf-ui-menu :items ((:key a :label "One") (:key a :label "Two")))
+                  (etaf-ui-menu :items ((:key a :label ""))) (etaf-ui-menu :items 42)))
     (let ((buffer (generate-new-buffer " *invalid-input*")))
       (unwind-protect
           (let ((error (should-error (etaf-mount buffer (etaf-node (car case) (cdr case) nil))

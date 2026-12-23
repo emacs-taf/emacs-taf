@@ -33,15 +33,15 @@
                       :font-size 1.5 :font-family "Monospace")
               (list
                (etaf-node
-                'etaf-window
+                'etaf-ui-window
                 (list :title "WindowTitle" :width '(ch 70) :height '(lh 18)
                       :title-font-size (nth 0 sizes) :content-font-size (nth 1 sizes))
                 (list (etaf-view
                        (column
-                        (etaf-label :text "BodyLabel")
+                        (etaf-ui-label :text "BodyLabel")
                         (text :font-size 1.0 "BodyRef")
-                        (etaf-label :text "BodyHeading" :variant 'heading)
-                        (etaf-button :label "BodyButton")
+                        (etaf-ui-label :text "BodyHeading" :variant 'heading)
+                        (etaf-ui-button :label "BodyButton")
                         (etaf-text-input :value "BodyInput" :hide-label t))))
                 (list (cons 'footer (list (etaf-view (text "BodyFooter")))))))))
             (let* ((unit (etaf-ui-test-font-property buffer "BodyRef" :height))
@@ -71,9 +71,9 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-resizable-panel :width '(ch 60) :height '(lh 10)
+            (etaf-ui-resizable-panel :width '(ch 60) :height '(lh 10)
                                   :font-family "Monospace"
-              (etaf-label :text "Inherited"))))
+              (etaf-ui-label :text "Inherited"))))
           (should-not (etaf-ui-test-font-property buffer "Inherited" :height))
           (should (equal "Monospace"
                          (etaf-ui-test-font-property buffer "Inherited" :family))))
@@ -92,9 +92,9 @@
            buffer
            (etaf-view
             (column :width '(ch 60)
-              (etaf-checkbox :bind checked :label "Checkbox")
-              (etaf-switch :bind enabled :label "Switch")
-              (etaf-radio :bind choice :label "Radio"
+              (etaf-ui-checkbox :bind checked :label "Checkbox")
+              (etaf-ui-switch :bind enabled :label "Switch")
+              (etaf-ui-radio :bind choice :label "Radio"
                           :options '((one . "One") (two . "Two"))))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
             (cl-labels
@@ -143,7 +143,7 @@
             (box :font-size 1.5
               (column
                (text "UnitRef")
-               (etaf-window-controls
+               (etaf-ui-window-controls
                 :mode mode
                 :on-close (lambda () (push 'close actions))
                 :on-minimize (lambda () (push 'minimize actions))

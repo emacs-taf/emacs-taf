@@ -345,23 +345,23 @@ INITIALIZE records the inherited reference row and tail position."
                      (column :width '(vw 100) :height '(vh 100)
                              :background-color (etaf-theme-token :ui-bg "#FFFDF8")
                              :color (etaf-theme-token :ui-fg "#21252B")
-                       (etaf-label :ref 'font-reference :text "Standard row")
-                       (etaf-checkbox :bind checked :label "Checkbox")
-                       (etaf-switch :bind enabled :label "Switch")
-                       (etaf-radio :bind radio :label "Radio"
+                       (etaf-ui-label :ref 'font-reference :text "Standard row")
+                       (etaf-ui-checkbox :bind checked :label "Checkbox")
+                       (etaf-ui-switch :bind enabled :label "Switch")
+                       (etaf-ui-radio :bind radio :label "Radio"
                                    :options '((one . "One") (two . "Two")))
-                       (etaf-select :bind choice :label "Select" :presentation 'dropdown
+                       (etaf-ui-select :bind choice :label "Select" :presentation 'dropdown
                                     :options '((one . "First choice") (two . "Second choice")))
-                       (etaf-tabs :active tab :items '((:key one :label "First tab")
+                       (etaf-ui-tabs :active tab :items '((:key one :label "First tab")
                                                        (:key two :label "Second tab"))
                                   :on-change (lambda (next) (etaf-set-value tab next)))
-                       (etaf-button :label "Open dialog"
+                       (etaf-ui-button :label "Open dialog"
                                     :on-press (lambda () (etaf-set-value dialog t)))
-                       (etaf-label :ref 'font-tail :text "Unchanged neighboring row")
-                       (etaf-dialog :open dialog :title "Standard title"
+                       (etaf-ui-label :ref 'font-tail :text "Unchanged neighboring row")
+                       (etaf-ui-dialog :open dialog :title "Standard title"
                                     :width '(ch 40) :height '(lh 6) :backdrop nil
                                     :on-close (lambda () (etaf-set-value dialog nil))
-                         (etaf-label :text "Standard body")))))
+                         (etaf-ui-label :text "Standard body")))))
                    (etaf-ui-gui-font-row-check "mount" t)))
            (cons "font-checkbox-keyboard"
                  (lambda () (etaf-ui-gui-activate "Checkbox")

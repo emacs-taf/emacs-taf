@@ -151,7 +151,7 @@
        (expr
         (if (null groups)
             (list (etaf-view
-                   (etaf-empty
+                   (etaf-ui-empty
                     :title (etaf-agenda-tr "No matching items")
                     :description (etaf-agenda-tr
                                   "Press a to add a task, or adjust search and area filters."))))
@@ -188,7 +188,7 @@
             :placeholder (etaf-agenda-tr "Add task (use +Project to create one)...")
             :on-submit on-draft-submit :on-cancel on-draft-cancel)
            (box :height '(lh 1))))))
-     (etaf-empty :title (etaf-agenda-tr "No projects yet")
+     (etaf-ui-empty :title (etaf-agenda-tr "No projects yet")
                  :description (etaf-agenda-tr
                                "Create your first project via `Projects +' or P, or capture `Task +Project'.")
                  :action-label (etaf-agenda-tr "+ Create Project")
@@ -391,7 +391,7 @@
          (expr
           (when (and (null stages) (null loose))
             (etaf-view
-             (etaf-empty :title (etaf-agenda-tr "No items in this project yet")
+             (etaf-ui-empty :title (etaf-agenda-tr "No items in this project yet")
                          :description (etaf-agenda-tr
                                        "Press a to add a task, or A to add a stage."))))))))))
 
@@ -470,7 +470,7 @@
        (expr
         (if (null rows)
             (list (etaf-view
-                   (etaf-empty
+                   (etaf-ui-empty
                     :title (etaf-agenda-tr "Trash is empty")
                     :description (etaf-agenda-tr
                                   "Dropped (z) or soft-deleted (d) items appear here for recovery."))))

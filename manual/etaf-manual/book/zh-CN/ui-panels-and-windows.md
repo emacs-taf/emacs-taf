@@ -31,14 +31,14 @@
 **示例。**
 
 ```elisp
-(etaf-resizable-panel :x px :y py :width pw :height ph
+(etaf-ui-resizable-panel :x px :y py :width pw :height ph
                       :min-width '(px 160) :min-height '(lh 4)
                       :on-move #'move-window :on-resize #'resize-window
                       (slot :name 'header (text "Inspector"))
                       (text "Body"))
 ```
 
-**参见。** `etaf-window`、[拖拽与手势](dragging-and-gestures.md)。
+**参见。** `etaf-ui-window`、[拖拽与手势](dragging-and-gestures.md)。
 
 ## 窗口控件与标题栏
 
@@ -56,24 +56,24 @@
 
 **错误。** MODE 不是三个值之一也不是响应式源、ACTIVE 不能解析为布尔量、GROUP 不是标量键、或某个回调既不是函数也不是 nil 时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-window-controls :mode mode :active active :on-close #'close-window)`
+**示例。** `(etaf-ui-window-controls :mode mode :active active :on-close #'close-window)`
 
 #### Component: etaf-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
 
 渲染受控标题栏，带最小化、Zoom 与关闭动作按钮。
 
-**参数。** TITLE 是居中标题。MODE、SHOW-*、各动作回调、ACTIVE、DRAG-LOCK-MODIFIER（默认 `shift`）与 GROUP 与 `etaf-window-controls` 相同。ON-MOVE 接收标题栏的手势。TITLE-FONT-SIZE 与 FONT-FAMILY 默认 nil 表示继承；显式尺寸是正文大小的倍数，取 0.3 到 4。`actions` 与 default slot 在内建灯右侧追加自定义控件。
+**参数。** TITLE 是居中标题。MODE、SHOW-*、各动作回调、ACTIVE、DRAG-LOCK-MODIFIER（默认 `shift`）与 GROUP 与 `etaf-ui-window-controls` 相同。ON-MOVE 接收标题栏的手势。TITLE-FONT-SIZE 与 FONT-FAMILY 默认 nil 表示继承；显式尺寸是正文大小的倍数，取 0.3 到 4。`actions` 与 default slot 在内建灯右侧追加自定义控件。
 
 **语义。** 标题栏是一行保留行：前导间隔、交通灯、等宽固定列的标题表面（无需定位子节点即保持居中）、固定宽的 actions 列。响应式 MODE 改变标题栏的模式类与 Zoom 目标而不重渲染标题栏，标题的色调随 ACTIVE 作为保留绘制更新。整条标题栏把拖拽手势交给 ON-MOVE，因此按压并拖动它会经调用方的处理器移动窗口。
 
 **返回。** 一个 View。
 
-**错误。** 与 `etaf-window-controls` 相同，另有非法的 `:drag-lock-modifier`、非正的 `:title-font-size` 或非字符串的 `:font-family`。
+**错误。** 与 `etaf-ui-window-controls` 相同，另有非法的 `:drag-lock-modifier`、非正的 `:title-font-size` 或非字符串的 `:font-family`。
 
 **示例。**
 
 ```elisp
-(etaf-window-chrome :title "Editor" :mode mode :active active
+(etaf-ui-window-chrome :title "Editor" :mode mode :active active
                     :on-move #'move-window :on-close #'close-window)
 ```
 
@@ -83,9 +83,9 @@
 
 #### Component: etaf-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
 
-从 `etaf-resizable-panel` 与 `etaf-window-chrome` 组合受控窗口壳。
+从 `etaf-ui-resizable-panel` 与 `etaf-ui-window-chrome` 组合受控窗口壳。
 
-**参数。** TITLE、MODE 与每个几何或约束 prop 与 `etaf-resizable-panel` 及标题栏相同。ON-MOVE 与 ON-RESIZE 接收上述手势，MOVE-USE、RESIZE-USE 与 USE 安装 Behavior。ON-FOCUS 在正文激活、嵌套控件按压经祖先 capture 钩子、以及键盘焦点进入窗口时运行。TITLE-FONT-SIZE 与 CONTENT-FONT-SIZE 各自独立覆盖自己的区域，FONT-FAMILY 为两者选择一个字体族。CONTROLS-GROUP 与 CONTROLS-ACTIVE 配置交通灯。slot 有 `header`、`actions`、`default` 与 `footer`。
+**参数。** TITLE、MODE 与每个几何或约束 prop 与 `etaf-ui-resizable-panel` 及标题栏相同。ON-MOVE 与 ON-RESIZE 接收上述手势，MOVE-USE、RESIZE-USE 与 USE 安装 Behavior。ON-FOCUS 在正文激活、嵌套控件按压经祖先 capture 钩子、以及键盘焦点进入窗口时运行。TITLE-FONT-SIZE 与 CONTENT-FONT-SIZE 各自独立覆盖自己的区域，FONT-FAMILY 为两者选择一个字体族。CONTROLS-GROUP 与 CONTROLS-ACTIVE 配置交通灯。slot 有 `header`、`actions`、`default` 与 `footer`。
 
 **语义。** 窗口壳组合面板与标题栏：标题栏占据第一行，正文是包在一个 viewport region 里的 default slot，其中的组件经 `etaf-viewport` 读到 `(PIXELS . ROWS)`，actions 与 footer slot 环绕其组合。焦点在窗口内任意位置时，`M-方向键` 经标题栏的处理器移动窗口，`M-S-方向键` 经右、下或右下手柄缩放；手柄是命中条而不是 Tab 停靠点。`minimized` 把可见窗口折叠到标题栏；最大化永不改变几何或全局焦点策略。所有定位内容必须落在所在画布的共享行高之内；Ebox 在发布前拒绝更大的解析字体。
 
@@ -96,13 +96,13 @@
 **示例。**
 
 ```elisp
-(etaf-window :title "Editor" :mode mode :x wx :y wy :width ww :height wh
+(etaf-ui-window :title "Editor" :mode mode :x wx :y wy :width ww :height wh
              :on-move #'move-window :on-resize #'resize-window
              :on-close #'close-window
              (text "Document"))
 ```
 
-**参见。** `etaf-resizable-panel`、`etaf-window-chrome`。
+**参见。** `etaf-ui-resizable-panel`、`etaf-ui-window-chrome`。
 
 ## 窗口 token
 
@@ -146,7 +146,7 @@
 
 **语义。** 标题占的是边线本身的那一格，所以面板既报了名字又没多占一行；状态也挤在同一行右端，信息密度比带独立标题栏的面板高。default slot 作为正文放在标题行下方。
 
-**参见。** `etaf-edge-tabs`、`etaf-underline-field`、`etaf-window`。
+**参见。** `etaf-ui-edge-tabs`、`etaf-ui-underline-field`、`etaf-ui-window`。
 
 #### Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
 
@@ -158,7 +158,7 @@
 
 **语义。** 边线横穿整个标签行，标签因此坐在面板边缘而不是上方的一条横条里，default slot 作为正文放在下方。选中的标签使用强调色填充、高可读字色与加粗字重，其余保持次要；边线不为标签断开，所以整块看起来仍是一个框。
 
-**参见。** `etaf-edge-panel`、`etaf-tabs`。
+**参见。** `etaf-ui-edge-panel`、`etaf-ui-tabs`。
 
 #### Component: etaf-underline-field (&key label value placeholder focus width ref)
 
@@ -170,7 +170,7 @@
 
 **语义。** 它把表单画成一行行带标签的文字而不是一堆方框，线不额外占一行。字段只读：编辑它要开一个输入会话，由[文本输入](text-input.md)一章定义。
 
-**参见。** `etaf-edge-panel`、[文本输入](text-input.md)。
+**参见。** `etaf-ui-edge-panel`、[文本输入](text-input.md)。
 
 #### Component: etaf-log (&key rows level-width time-width width ref)
 
@@ -180,9 +180,9 @@
 
 **返回。** 一个 ETAF Component。
 
-**语义。** 时间与级别用次要墨色且着色，级别列有 LEVEL-WIDTH 格、时间列有 TIME-WIDTH 格，消息填满剩余宽度。它不加框，因为面板本身已经画了框架；把它放进 `etaf-edge-panel` 或抽屉里才是完整的外观。
+**语义。** 时间与级别用次要墨色且着色，级别列有 LEVEL-WIDTH 格、时间列有 TIME-WIDTH 格，消息填满剩余宽度。它不加框，因为面板本身已经画了框架；把它放进 `etaf-ui-edge-panel` 或抽屉里才是完整的外观。
 
-**参见。** `etaf-status-bar`、`etaf-edge-panel`。
+**参见。** `etaf-ui-status-bar`、`etaf-ui-edge-panel`。
 
 #### Component: etaf-status-bar (&key mode keys note width ref)
 
@@ -194,7 +194,7 @@
 
 **语义。** 状态栏自己不画框架，读起来是窗口的下边缘。KEYS 的顺序就是显示顺序，调用方决定哪些键值得占用这一行。
 
-**参见。** `etaf-log`、`etaf-window`。
+**参见。** `etaf-ui-log`、`etaf-ui-window`。
 
 ## 错误与恢复
 
@@ -208,7 +208,7 @@
 ```elisp :run
 (etaf-view
  (column :width '(ch 70) :height '(lh 22)
-   (etaf-window :title "Editor" :x '(px 0) :y '(lh 0)
+   (etaf-ui-window :title "Editor" :x '(px 0) :y '(lh 0)
                 :width '(ch 40) :height '(lh 10)
                 :on-move #'ignore :on-resize (lambda (edge gesture) (ignore edge gesture))
                 (text "Document"))))

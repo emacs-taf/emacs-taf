@@ -1,6 +1,6 @@
 # GPU 画布与图表
 
-纯 Elisp 硬件加速画布与矢量图表将 ETAF 布局桥接到独立的 `egfx` 图形引擎（`(require 'egfx)`）。不同于静态文本或光栅图像单元格，`egfx` 画布直接在图形 Emacs frame 上挂载硬件加速合成层，在滚动与分屏时自动追踪布局几何，为悬浮的 `etaf-posframe` 面板实时挖空遮挡洞，并在缺少硬件加速时平滑降级到终端图形或文本回退。`etaf-canvas` 与 `etaf-chart` 均位于 `etaf-ui` 中并在运行时软探测 `egfx`，因此即使未安装可选原生模块，应用依然可以正常运行。[原生视频](native-video.md) 介绍挂载在 `egfx` 之上的 `etaf-media` 硬件 `gpu` 视频后端，[浮动面板](posframe-panels.md) 介绍与实时 GPU 画布联动挖空遮挡洞的子 frame 面板。
+纯 Elisp 硬件加速画布与矢量图表将 ETAF 布局桥接到独立的 `egfx` 图形引擎（`(require 'egfx)`）。不同于静态文本或光栅图像单元格，`egfx` 画布直接在图形 Emacs frame 上挂载硬件加速合成层，在滚动与分屏时自动追踪布局几何，为悬浮的 `etaf-posframe` 面板实时挖空遮挡洞，并在缺少硬件加速时平滑降级到终端图形或文本回退。`etaf-canvas` 与 `etaf-ui-chart` 均位于 `etaf-ui` 中并在运行时软探测 `egfx`，因此即使未安装可选原生模块，应用依然可以正常运行。[原生视频](native-video.md) 介绍挂载在 `egfx` 之上的 `etaf-media` 硬件 `gpu` 视频后端，[浮动面板](posframe-panels.md) 介绍与实时 GPU 画布联动挖空遮挡洞的子 frame 面板。
 
 ## GPU 画布组件
 
@@ -38,15 +38,15 @@
  :fallback-text "[GPU 画布]")
 ```
 
-**参见。** `etaf-chart`、`etaf-video`、`etaf-display-metrics`。
+**参见。** `etaf-ui-chart`、`etaf-video`、`etaf-display-metrics`。
 
 ## GPU 加速矢量图表
 
 <!-- index: etaf-chart; 矢量图表; K 线图; 面积图; 悬停十字线; sparkline 回退 -->
 
-`etaf-chart` 直接构建在 `etaf-canvas` 之上，使用 `egfx` 硬件加速 2D 矢量引擎（`:box`、`:line`、`:polyline`、`:polygon`、`:circle`、线性/径向渐变与原生平台中英文字体）绘制自适应主题的数据图表。除非通过 `:palette` 显式覆盖，配色均从当前 ETAF 主题 token 派生，切换深浅主题时图表自动同步。
+`etaf-ui-chart` 直接构建在 `etaf-canvas` 之上，使用 `egfx` 硬件加速 2D 矢量引擎（`:box`、`:line`、`:polyline`、`:polygon`、`:circle`、线性/径向渐变与原生平台中英文字体）绘制自适应主题的数据图表。除非通过 `:palette` 显式覆盖，配色均从当前 ETAF 主题 token 派生，切换深浅主题时图表自动同步。
 
-组件内置四种图表类型：`line`（折线图）、`area`（带渐变填充多边形与清晰描边的面积图）、`bar`（分组圆角柱状图）与 `candlestick`（按涨跌着色的 OHLC K 线与上下影线）。开启 `:interactive` 时，鼠标悬停会实时显示 GPU 十字准星、高亮最近数据点并绘制数值提示浮层，整个过程不重绘 Emacs buffer。当 `egfx` 未加载或运行于纯文本终端时，`etaf-chart` 自动降级为简洁的多序列 Unicode sparkline 摘要。
+组件内置四种图表类型：`line`（折线图）、`area`（带渐变填充多边形与清晰描边的面积图）、`bar`（分组圆角柱状图）与 `candlestick`（按涨跌着色的 OHLC K 线与上下影线）。开启 `:interactive` 时，鼠标悬停会实时显示 GPU 十字准星、高亮最近数据点并绘制数值提示浮层，整个过程不重绘 Emacs buffer。当 `egfx` 未加载或运行于纯文本终端时，`etaf-ui-chart` 自动降级为简洁的多序列 Unicode sparkline 摘要。
 
 #### Component: etaf-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
 
@@ -54,7 +54,7 @@
 
 **参数。** TYPE 选择图表类型：`line`（默认）、`area`、`bar` 或 `candlestick`。SERIES 为数值列表、序列 plist 列表（`:name`、`:values`、可选 `:color`）、`candlestick` 的 OHLC plist/四元组列表（`:open`/`:high`/`:low`/`:close`），或返回这些形式的响应式源。LABELS 为可选 X 轴类目字符串列表或响应式源。COLUMNS 与 ROWS 以字符格设置图表尺寸（默认 60 与 16）。TITLE 为可选标题字符串或响应式源。SHOW-GRID 控制水平参考网格线（默认开启，传 `none` 关闭）；SHOW-AXES 控制坐标轴刻度标签（默认开启，传 `none` 关闭）；INTERACTIVE 控制鼠标悬停准星与提示框（默认开启，传 `none` 关闭）；ON-SELECT 为可选点击回调，点击柱/数据点时收到 `(:index :label :datum)`。BACKGROUND 覆盖图表背景色（默认取主题 `:ui-panel-bg`）；PALETTE 指定 `#RRGGBB` 序列色板（默认从主题派生）；CORNER-RADIUS 以逻辑像素设置圆角（默认 6）。ID、REF 与 CLASS 附加标准 Host 标识与类名。
 
-**语义。** 图形帧上 `egfx` 可用时，`etaf-chart` 挂载 `etaf-canvas`，将解析后的 SERIES、LABELS 与悬停指针坐标翻译为抗锯齿 GPU 矢量指令与原生平台文字标签。鼠标移动追踪悬停列的同时完整保留 Emacs 原生滚动与键盘导航。GPU 不可用时，回退文本渲染标题、极值范围与每条序列的紧凑 Unicode sparkline，确保终端 Emacs 与批处理测试同样可读。
+**语义。** 图形帧上 `egfx` 可用时，`etaf-ui-chart` 挂载 `etaf-canvas`，将解析后的 SERIES、LABELS 与悬停指针坐标翻译为抗锯齿 GPU 矢量指令与原生平台文字标签。鼠标移动追踪悬停列的同时完整保留 Emacs 原生滚动与键盘导航。GPU 不可用时，回退文本渲染标题、极值范围与每条序列的紧凑 Unicode sparkline，确保终端 Emacs 与批处理测试同样可读。
 
 **返回值。** 一个 View。
 
@@ -63,7 +63,7 @@
 **示例。**
 
 ```elisp
-(etaf-chart :type 'area
+(etaf-ui-chart :type 'area
             :title "延迟 (ms)"
             :labels '("周一" "周二" "周三" "周四" "周五")
             :series '((:name "p50" :values (12 15 11 14 10))
@@ -137,8 +137,8 @@
 
 ## 错误与恢复
 
-- `error→ etaf-component-call-error` 在挂载前校验 `etaf-canvas` 与 `etaf-chart` 的全部属性，明确指出非法属性与期望契约。
-- 缺少 `egfx` 或缺少平台 GPU 加速绝不会阻断 ETAF 视图挂载：`etaf-canvas` 显示 `:fallback-text`，`etaf-chart` 显示 Unicode sparkline 摘要，同时保持字符格盒高度严格不变。
+- `error→ etaf-component-call-error` 在挂载前校验 `etaf-canvas` 与 `etaf-ui-chart` 的全部属性，明确指出非法属性与期望契约。
+- 缺少 `egfx` 或缺少平台 GPU 加速绝不会阻断 ETAF 视图挂载：`etaf-canvas` 显示 `:fallback-text`，`etaf-ui-chart` 显示 Unicode sparkline 摘要，同时保持字符格盒高度严格不变。
 - 卸载视图或关闭所在 buffer 会立即关闭底层 `egfx-canvas`、停止活动动画与帧回调，不留下任何孤儿原生层。
 
 **参见。** [UI 概览](ui-overview.md#错误与恢复)、[原生视频](native-video.md#错误与恢复)。
@@ -146,7 +146,7 @@
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-chart :type 'line
+   (etaf-ui-chart :type 'line
                :title "Throughput"
                :series '(12 24 19 35 42 38)
                :columns 40 :rows 8)))

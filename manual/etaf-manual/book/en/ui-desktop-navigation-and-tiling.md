@@ -1,6 +1,6 @@
 # Desktop Navigation and Tiling
 
-`etaf-ui` provides `etaf-pane-resizer` for resizing adjacent fixed-width panes alongside shared shell, picker and divider theme tokens. Application-specific desktop shells (taskbar, workspace bar, launcher, switcher and tiling splitter) live in the etaf-desktop application package rather than the general catalog. [UI Overview](ui-overview.md) defines the controlled contract, [Panels and Windows](ui-panels-and-windows.md) defines window chrome, and [Component Styles and Themes](component-styles-and-themes.md) defines how deferred tokens resolve through a Theme.
+`etaf-ui` provides `etaf-ui-pane-resizer` for resizing adjacent fixed-width panes alongside shared shell, picker and divider theme tokens. Application-specific desktop shells (taskbar, workspace bar, launcher, switcher and tiling splitter) live in the etaf-desktop application package rather than the general catalog. [UI Overview](ui-overview.md) defines the controlled contract, [Panels and Windows](ui-panels-and-windows.md) defines window chrome, and [Component Styles and Themes](component-styles-and-themes.md) defines how deferred tokens resolve through a Theme.
 
 ## Pane resizer
 
@@ -21,7 +21,7 @@ Render a vertical divider that resizes an adjacent fixed-width pane.
 **Example.**
 
 ```elisp
-(etaf-pane-resizer :size width :side 'right :min 120 :max 400
+(etaf-ui-pane-resizer :size width :side 'right :min 120 :max 400
                    :on-change #'preview-pane :on-end #'commit-pane)
 ```
 
@@ -77,7 +77,7 @@ The divider color of a pane resizer or split boundary.
 
 - `error→ etaf-component-call-error` reports every rejected prop through `etaf-check-prop`, naming the component, property, received value and expectation: an unknown side, a bad pixel bound and non-function callbacks.
 - Drag gestures are requests: a resizer callback that ignores a gesture leaves the caller's width untouched.
-- `etaf-pane-resizer` owns no state at all, so a rejected input leaves every mounted pane exactly as it was.
+- `etaf-ui-pane-resizer` owns no state at all, so a rejected input leaves every mounted pane exactly as it was.
 
 **See also.** [UI Overview](ui-overview.md#errors-and-recovery), [Panels and Windows](ui-panels-and-windows.md).
 
@@ -85,6 +85,6 @@ The divider color of a pane resizer or split boundary.
 (etaf-view
  (row :width '(ch 48) :height '(lh 6)
    (box :width '(px 180) (text "Sidebar"))
-   (etaf-pane-resizer :size 180 :side 'right :min 120 :max 320 :on-change #'ignore)
+   (etaf-ui-pane-resizer :size 180 :side 'right :min 120 :max 320 :on-change #'ignore)
    (box :width '(ch 20) (text "Content"))))
 ```

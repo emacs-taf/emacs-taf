@@ -51,7 +51,7 @@
        (list (etaf-view (etaf-telega-chat-list
                          :key 'list :model model :width (list 'px list-px)
                          :columns list-cols :has-chat open :actions actions))
-             (etaf-view (etaf-pane-resizer
+             (etaf-view (etaf-ui-pane-resizer
                          :key 'resizer :size list-px
                          :min (* etaf-telega--list-pane-min-columns cw)
                          :max (/ (* columns cw) 2)

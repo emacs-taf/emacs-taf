@@ -29,11 +29,11 @@
 **示例。**
 
 ```elisp
-(etaf-tabs :active tab :on-change #'select-tab
+(etaf-ui-tabs :active tab :on-change #'select-tab
            :items '((:key all :label "All" :count 12) (:key open :label "Open")))
 ```
 
-**参见。** `etaf-steps`、`etaf-accordion`。
+**参见。** `etaf-ui-steps`、`etaf-ui-accordion`。
 
 #### Component: etaf-breadcrumb (&key items on-select)
 
@@ -47,7 +47,7 @@
 
 **错误。** ITEMS 为空或不是字符串 proper list、或 ON-SELECT 既不是函数也不是 nil 时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)`
+**示例。** `(etaf-ui-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)`
 
 #### Component: etaf-steps (&key items current on-change orientation start list-style)
 
@@ -64,15 +64,15 @@
 **示例。**
 
 ```elisp
-(etaf-steps :current 'account :on-change #'goto-step
+(etaf-ui-steps :current 'account :on-change #'goto-step
             :items '((:key account :label "Account") (:key billing :label "Billing")))
 ```
 
 ```elisp :figure 面包屑与 tabs
 (etaf-view
  (column :width '(ch 44) :item-gap '(lh 1)
-   (etaf-breadcrumb :items '("手册" "样式" "选择器"))
-   (etaf-tabs :items '((:key overview :label "概览")
+   (etaf-ui-breadcrumb :items '("手册" "样式" "选择器"))
+   (etaf-ui-tabs :items '((:key overview :label "概览")
                        (:key details :label "细节"))
               :active 'overview
               :on-change #'ignore)))
@@ -97,7 +97,7 @@
 **示例。**
 
 ```elisp
-(etaf-accordion :open open :on-toggle (lambda (next) (setq open next)) :multiple nil
+(etaf-ui-accordion :open open :on-toggle (lambda (next) (setq open next)) :multiple nil
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
@@ -116,12 +116,12 @@
 **示例。**
 
 ```elisp
-(etaf-tree :expanded expanded :on-toggle #'toggle-node :on-select #'open-file
+(etaf-ui-tree :expanded expanded :on-toggle #'toggle-node :on-select #'open-file
            :items '((:key src :label "src"
                           :children ((:key main :label "main.el")))))
 ```
 
-**参见。** `etaf-list`。
+**参见。** `etaf-ui-list`。
 
 #### Component: etaf-list (&key items on-select checkbox selected)
 
@@ -138,7 +138,7 @@
 **示例。**
 
 ```elisp
-(etaf-list :on-select #'open-item
+(etaf-ui-list :on-select #'open-item
            :items '((:key a :title "Alpha" :description "first")
                     (:key b :title "Beta")))
 ```
@@ -158,7 +158,7 @@
 **示例。**
 
 ```elisp
-(etaf-virtual-list
+(etaf-ui-virtual-list
  :items rows
  :item-key (lambda (row) (plist-get row :id))
  :item-height 1
@@ -167,7 +167,7 @@
                 (etaf-view (text (expr (plist-get row :title))))))
 ```
 
-**参见。** `etaf-list`、`etaf-text-grid`。
+**参见。** `etaf-ui-list`、`etaf-text-grid`。
 
 ## 分页
 
@@ -188,7 +188,7 @@
 **示例。**
 
 ```elisp
-(etaf-pagination :controller controller :previous-ref 'prev :next-ref 'next)
+(etaf-ui-pagination :controller controller :previous-ref 'prev :next-ref 'next)
 ```
 
 **参见。** `etaf-data-next-page`、`:ui-pagination-muted-fg`。
@@ -291,9 +291,9 @@
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-tabs :active 'all :on-change #'ignore
+   (etaf-ui-tabs :active 'all :on-change #'ignore
               :items '((:key all :label "All" :count 12) (:key open :label "Open")))
-   (etaf-list :on-select #'ignore
+   (etaf-ui-list :on-select #'ignore
               :items '((:key a :title "Alpha" :description "first")
                        (:key b :title "Beta")))))
 ```

@@ -1,6 +1,6 @@
 # 选择器与菜单
 
-目录用两种形态回答「从这些值里选一个」：一种是在布局里就地显示当前选择的*选择器*，另一种是打开临时动作表面的*菜单*。`etaf-select` 是选择器：短列表用 chips，较长列表用锚定下拉。`etaf-menu`、`etaf-dropdown-menu` 与 `etaf-context-menu` 是菜单：一个用原生补全，另两个打开 buffer 内的浮动表面。四者都是受控的——值、选项与反应都归调用方所有——也都经回调报告选中的键。[UI 组件库总论](ui-overview.md)定义受控契约，[按钮与选择控件](ui-buttons-and-choice-controls.md)定义它们组合的按钮与选中色调，[浮层](ui-overlays.md)定义它们打开的浮动表面，[文本输入](text-input.md)定义补全菜单所穿过的原生输入边界。
+目录用两种形态回答「从这些值里选一个」：一种是在布局里就地显示当前选择的*选择器*，另一种是打开临时动作表面的*菜单*。`etaf-ui-select` 是选择器：短列表用 chips，较长列表用锚定下拉。`etaf-ui-menu`、`etaf-ui-dropdown-menu` 与 `etaf-ui-context-menu` 是菜单：一个用原生补全，另两个打开 buffer 内的浮动表面。四者都是受控的——值、选项与反应都归调用方所有——也都经回调报告选中的键。[UI 组件库总论](ui-overview.md)定义受控契约，[按钮与选择控件](ui-buttons-and-choice-controls.md)定义它们组合的按钮与选中色调，[浮层](ui-overlays.md)定义它们打开的浮动表面，[文本输入](text-input.md)定义补全菜单所穿过的原生输入边界。
 
 ## 选项契约
 
@@ -20,7 +20,7 @@
 
 不离开展示层就从 OPTIONS 选择一个受控值。
 
-**参数。** VALUE 是当前值、ref 或 computed。OPTIONS 是上面描述的 alist。LABEL 默认 `"Select"`，PLACEHOLDER 默认 `"—"`。ON-CHANGE 接收被接受的值；BIND 是替代 VALUE 与 ON-CHANGE 的可写 ref，契约同 `etaf-checkbox`。PRESENTATION 是 `chips`、`dropdown` 或 `auto`（默认）。HIDE-LABEL 为网格表单省略说明。WIDTH 是下拉浮层的宽度，默认 `(ch 28)`。REF 命名下拉锚点；显示 chips 时命名整个字段。
+**参数。** VALUE 是当前值、ref 或 computed。OPTIONS 是上面描述的 alist。LABEL 默认 `"Select"`，PLACEHOLDER 默认 `"—"`。ON-CHANGE 接收被接受的值；BIND 是替代 VALUE 与 ON-CHANGE 的可写 ref，契约同 `etaf-ui-checkbox`。PRESENTATION 是 `chips`、`dropdown` 或 `auto`（默认）。HIDE-LABEL 为网格表单省略说明。WIDTH 是下拉浮层的宽度，默认 `(ch 28)`。REF 命名下拉锚点；显示 chips 时命名整个字段。
 
 **语义。** chips 形态下每个选项是一个行内药丸，当前项用选中色调填充；`dropdown` 形态下一个锚点药丸显示当前标签和展开箭头 并打开选项 ghost 按钮组成的浮层；`auto` 在四项以内用 chips，超过则用下拉。Chips 与下拉选项在选中时保持内边距和字体不变，只改变 Theme 绘制颜色，不叠加悬停高亮。选择下拉项会关闭浮层并调用 ON-CHANGE 一次；Escape 关闭而不选择。下拉的打开状态与锚点属于保留实例，所以调用方不需要保存打开标志。选择永不打开 minibuffer。
 
@@ -31,12 +31,12 @@
 **示例。**
 
 ```elisp
-(etaf-select :value 'medium :label "Size"
+(etaf-ui-select :value 'medium :label "Size"
              :options '((small . "Small") (medium . "Medium") (large . "Large"))
              :on-change #'set-size)
 ```
 
-**参见。** `etaf-menu`、`etaf-dropdown-menu`。
+**参见。** `etaf-ui-menu`、`etaf-ui-dropdown-menu`。
 
 ## 菜单组件
 
@@ -57,12 +57,12 @@
 **示例。**
 
 ```elisp
-(etaf-menu :label "Actions"
+(etaf-ui-menu :label "Actions"
            :items '((:key save :label "Save") (:key quit :label "Quit"))
            :on-select #'run-action)
 ```
 
-**参见。** `etaf-dropdown-menu`、`etaf-select`。
+**参见。** `etaf-ui-dropdown-menu`、`etaf-ui-select`。
 
 ## 下拉菜单
 
@@ -72,24 +72,24 @@
 
 渲染一个按钮与锚定的菜单项 Popover。
 
-**参数。** LABEL 默认 `"Actions"`。WIDTH 默认 `(ch 28)`。ITEMS 遵循 `etaf-menu`，每项可带显示在标签之前的 `:icon`。ICON 非 nil 时触发件就是该图标，LABEL 作为它的帮助文本与可访问名。PLACEMENT 默认 `bottom-start`，遵循[浮层](ui-overlays.md)。
+**参数。** LABEL 默认 `"Actions"`。WIDTH 默认 `(ch 28)`。ITEMS 遵循 `etaf-ui-menu`，每项可带显示在标签之前的 `:icon`。ICON 非 nil 时触发件就是该图标，LABEL 作为它的帮助文本与可访问名。PLACEMENT 默认 `bottom-start`，遵循[浮层](ui-overlays.md)。
 
 **语义。** 按压触发件打开浮层；选择可用项会关闭它并以该键调用 ON-SELECT 一次。带图标的项是全宽行，其指针与键盘行为来自与按钮相同的 Host 属性，并带 hover 色调；不带图标的项是 ghost 按钮。打开状态与唯一锚点属于保留的 Component，多个下拉因此可以并存而不共享标志，应用数据仍归调用方所有。键盘导航、焦点返回与关闭遵循 Popover 契约。
 
 **返回。** 一个 View。
 
-**错误。** 与 `etaf-menu` 相同的 item 与回调契约错误，或 LABEL 不是字符串时报 `error→ etaf-component-call-error`。
+**错误。** 与 `etaf-ui-menu` 相同的 item 与回调契约错误，或 LABEL 不是字符串时报 `error→ etaf-component-call-error`。
 
 **示例。**
 
 ```elisp
-(etaf-dropdown-menu :label "Actions" :icon 'more-vertical
+(etaf-ui-dropdown-menu :label "Actions" :icon 'more-vertical
                     :items '((:key share :label "Share" :icon 'send)
                              (:key delete :label "Delete" :icon 'close))
                     :on-select #'run-action)
 ```
 
-**参见。** `etaf-popover`、`etaf-context-menu`。
+**参见。** `etaf-ui-popover`、`etaf-ui-context-menu`。
 
 ## 上下文菜单
 
@@ -99,23 +99,23 @@
 
 按 DropdownMenu 契约组合一个键盘与鼠标都可用的上下文动作触发件。
 
-**参数。** LABEL 默认 `"More"`；WIDTH 默认 `(ch 30)`；ITEMS、ON-SELECT 与 DISABLED 与 `etaf-dropdown-menu` 相同。
+**参数。** LABEL 默认 `"More"`；WIDTH 默认 `(ch 30)`；ITEMS、ON-SELECT 与 DISABLED 与 `etaf-ui-dropdown-menu` 相同。
 
 **语义。** 组件是一层薄特化：触发件是普通 Ebox 按钮，键盘、鼠标与焦点行为与下拉触发件相同，菜单是同一个锚定浮层。应用把它放在动作所属的目标旁边——一行、一张卡片或一个面板——动作仍归调用方所有。
 
 **返回。** 一个 View。
 
-**错误。** 与 `etaf-dropdown-menu` 相同。
+**错误。** 与 `etaf-ui-dropdown-menu` 相同。
 
 **示例。**
 
 ```elisp
-(etaf-context-menu :items '((:key rename :label "Rename")
+(etaf-ui-context-menu :items '((:key rename :label "Rename")
                             (:key delete :label "Delete"))
                    :on-select #'run-action)
 ```
 
-**参见。** `etaf-dropdown-menu`。
+**参见。** `etaf-ui-dropdown-menu`。
 
 ## 错误与恢复
 
@@ -129,10 +129,10 @@
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-select :value 'medium :label "Size"
+   (etaf-ui-select :value 'medium :label "Size"
                 :options '((small . "Small") (medium . "Medium") (large . "Large"))
                 :on-change #'ignore)
-   (etaf-dropdown-menu :label "Actions"
+   (etaf-ui-dropdown-menu :label "Actions"
                        :items '((:key save :label "Save") (:key quit :label "Quit"))
                        :on-select #'ignore)))
 ```

@@ -1303,7 +1303,7 @@ its commands act on the mounted session, and unmounting stops the backend."
          (etaf-telega-keys
           (list (cons "Z" (lambda () (interactive) (setq custom-ran t))))))
     (etaf-telega-test--with-client buffer (etaf-telega-test--backend)
-      ;; `:' opens `etaf-palette' and the footer renders `etaf-key-hint-bar'.
+      ;; `:' opens `etaf-palette' and the footer renders `etaf-ui-key-hint-bar'.
       (should (eq (key-binding (kbd ":") t) #'etaf-palette))
       (should (string-search "Help" (etaf-telega-test--text)))
       ;; `etaf-telega-keys' override fires.

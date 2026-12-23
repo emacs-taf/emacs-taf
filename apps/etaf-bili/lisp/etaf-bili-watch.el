@@ -233,9 +233,9 @@
        (text :color (etaf-bili-color :danger) :font-weight 'bold
          (expr (format "播放异常：%s" play-err)))
        (flex :gap '((lh 0) (ch 2))
-         (etaf-button :label "重试" :variant 'primary :on-press on-retry-play)
-         (etaf-button :label "切换备用线路" :variant 'secondary :on-press on-failover-cdn)
-         (etaf-button :label "用 mpv 打开" :variant 'ghost :on-press on-open-mpv)))
+         (etaf-ui-button :label "重试" :variant 'primary :on-press on-retry-play)
+         (etaf-ui-button :label "切换备用线路" :variant 'secondary :on-press on-failover-cdn)
+         (etaf-ui-button :label "用 mpv 打开" :variant 'ghost :on-press on-open-mpv)))
      (column :if (and (not play-err) audio-only)
              :width (list 'ch (min 54 (max 16 (- left-cols 4))))
              :padding '((lh 1) (ch 2)) :item-gap '(lh 1) :cross-align 'center
@@ -257,9 +257,9 @@
        (text :color (etaf-bili-color :muted)
          "可切去其他 Buffer 写代码 · 拖标题栏移动 · 点 ⊞ 换角")
        (flex :gap '((lh 0) (ch 2))
-         (etaf-button :label "↩ 收回主界面继续" :variant 'primary
+         (etaf-ui-button :label "↩ 收回主界面继续" :variant 'primary
                       :on-press (or on-pip-return on-toggle-pip))
-         (etaf-button :label "× 关闭画中画" :variant 'secondary
+         (etaf-ui-button :label "× 关闭画中画" :variant 'secondary
                       :on-press on-toggle-pip)))
      (etaf-video :if (and (not play-err) (not audio-only) (not pip-active)
                           (plist-get source :url))
@@ -296,7 +296,7 @@
                :font-weight 'bold
            (expr (etaf-bili--session-watch-time-text session))))
        (box :width (list 'ch range-w) :height '(lh 1)
-         (etaf-range :min 0 :max 100 :bar-height 22
+         (etaf-ui-range :min 0 :max 100 :bar-height 22
                      :value (etaf-bili--session-watch-progress-ref session)
                      :fill-ref etaf-bili--watch-progress-fill-ref
                      :ref 'bili-watch-progress
@@ -392,7 +392,7 @@
                   (st (nth cur streams)))
              (when st (funcall on-select-quality st))))))
     (etaf-view
-     (etaf-dialog
+     (etaf-ui-dialog
       :open open :title "选择画质与线路" :width '(ch 50)
       :close-label nil :on-close close-fn
       :on-direction
@@ -414,9 +414,9 @@
        :session session :source source :on-select-quality on-select-quality)
       (slot :name 'footer
         (flex :width 'stretch :justify-content 'space-between :gap '((lh 0) (ch 1))
-          (etaf-button :label "切换备用 CDN" :variant 'secondary :on-press on-failover-cdn)
-          (etaf-button :label "浏览器 (O)" :variant 'ghost :on-press on-open-browser)
-          (etaf-button :label "关闭" :variant 'ghost :on-press close-fn)))))))
+          (etaf-ui-button :label "切换备用 CDN" :variant 'secondary :on-press on-failover-cdn)
+          (etaf-ui-button :label "浏览器 (O)" :variant 'ghost :on-press on-open-browser)
+          (etaf-ui-button :label "关闭" :variant 'ghost :on-press close-fn)))))))
 
 (defun etaf-bili--watch-geometry (session source layout fs-mode theater sub-idx buffering)
   "Compute Watch View metrics plist for SESSION, SOURCE, LAYOUT and modes."
@@ -603,7 +603,7 @@
             :on-play-related on-play-related
             :on-toggle-auto-next on-toggle-auto-next
             :on-toggle-danmaku on-toggle-danmaku :on-dm-setting on-dm-setting)))
-       (etaf-drawer :open drawer-open :title "视频信息与互动" :width '(ch 44)
+       (etaf-ui-drawer :open drawer-open :title "视频信息与互动" :width '(ch 44)
                     :on-close (lambda () (etaf-set-value drawer-open nil))
          (etaf-bili--watch-side-content
           :session session :source source

@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Acceptance tests and 5,000-row performance verification for `etaf-virtual-list':
+;; Acceptance tests and 5,000-row performance verification for `etaf-ui-virtual-list':
 ;; O(viewport) rendered Host budget, fixed-height fast path, dynamic height
 ;; measurement with `:scroll-anchor', keyboard navigation, empty state, and
 ;; 500 vs 5,000 constant-order mount/scroll benchmark.
@@ -36,7 +36,7 @@
           (etaf-mount
            buf
            (etaf-view
-            (etaf-virtual-list
+            (etaf-ui-virtual-list
              :ref 'vl-fixed
              :items items
              :item-key (lambda (it) (plist-get it :key))
@@ -81,7 +81,7 @@
           (etaf-mount
            buf
            (etaf-view
-            (etaf-virtual-list
+            (etaf-ui-virtual-list
              :ref 'vl-dyn
              :items items
              :item-key (lambda (it) (plist-get it :key))
@@ -120,7 +120,7 @@
           (etaf-mount
            buf
            (etaf-view
-            (etaf-virtual-list
+            (etaf-ui-virtual-list
              :ref 'vl-nav
              :items items
              :item-key (lambda (it) (plist-get it :key))
@@ -181,7 +181,7 @@
                       (_ (etaf-mount
                           buf
                           (etaf-view
-                           (etaf-virtual-list
+                           (etaf-ui-virtual-list
                             :ref 'vl-bench
                             :items items
                             :item-key (lambda (it) (plist-get it :key))

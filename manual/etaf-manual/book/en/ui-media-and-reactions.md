@@ -1,6 +1,6 @@
 # Media and Reactions
 
-Three components cover media and lightweight interaction: an inline media card for documents and feeds, a modal viewer for images, animated GIF/WebP, videos or audio files, and a row of reaction chips with an optional emoji picker. The media viewer (`etaf-media-viewer`, `etaf-media-open`) and inline media card (`etaf-media-card`) live in `etaf-media` (layered above `etaf-ui`), while `etaf-reactions` lives in `etaf-ui`. All three are controlled — the caller owns open flags, sources or reaction items — and compose surfaces the earlier chapters already define. [Native Video](native-video.md) defines the media probing, animation and video sessions the card and viewer drive, [Overlays](ui-overlays.md) the modal surface and dismissal rules, and [UI Overview](ui-overview.md) the shared contract.
+Three components cover media and lightweight interaction: an inline media card for documents and feeds, a modal viewer for images, animated GIF/WebP, videos or audio files, and a row of reaction chips with an optional emoji picker. The media viewer (`etaf-media-viewer`, `etaf-media-open`) and inline media card (`etaf-media-card`) live in `etaf-media` (layered above `etaf-ui`), while `etaf-ui-reactions` lives in `etaf-ui`. All three are controlled — the caller owns open flags, sources or reaction items — and compose surfaces the earlier chapters already define. [Native Video](native-video.md) defines the media probing, animation and video sessions the card and viewer drive, [Overlays](ui-overlays.md) the modal surface and dismissal rules, and [UI Overview](ui-overview.md) the shared contract.
 
 ## The media viewer
 
@@ -42,7 +42,7 @@ Show one image, animation, video or audio file in a controlled floating viewer o
                    :on-close (lambda () (setf viewer nil)))
 ```
 
-**See also.** `etaf-media-open`, `etaf-media-card`, `etaf-video`, `etaf-animated-image`, `etaf-popover`.
+**See also.** `etaf-media-open`, `etaf-media-card`, `etaf-video`, `etaf-animated-image`, `etaf-ui-popover`.
 
 #### Property: :on-previous
 
@@ -171,13 +171,13 @@ Render one row of controlled reaction chips, for example under a chat message.
 **Example.**
 
 ```elisp
-(etaf-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
+(etaf-ui-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
                          (:key laugh :label "😂"))
                 :choices '((heart . "❤") (laugh . "😂") (party . "🎉"))
                 :on-toggle #'toggle-reaction)
 ```
 
-**See also.** `etaf-popover`, `etaf-ui-icon`.
+**See also.** `etaf-ui-popover`, `etaf-ui-icon`.
 
 ## Errors and recovery
 
@@ -191,7 +191,7 @@ Render one row of controlled reaction chips, for example under a chat message.
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
+   (etaf-ui-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
                             (:key laugh :label "😂"))
                    :on-toggle #'ignore)))
 ```

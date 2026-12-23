@@ -139,7 +139,7 @@ ref directly; it owns no state or subscription of its own."
           :color (plist-get theme color-key)
           :font-weight (when (memq variant '(strong heading)) 'bold))))
 
-(etaf-define-component etaf-label (&key text variant)
+(etaf-define-component etaf-ui-label (&key text variant)
   "Render TEXT in a semantic Label with ordinary Box layout."
   :view
   (box
@@ -152,7 +152,7 @@ ref directly; it owns no state or subscription of its own."
    (plist-get (etaf-ui--label-presentation variant) :font-weight)
    (text (expr (etaf-ui--text-value text)))))
 
-(etaf-define-component etaf-badge (&key text (variant 'neutral))
+(etaf-define-component etaf-ui-badge (&key text (variant 'neutral))
   "Render compact TEXT status with semantic VARIANT styling."
   :render
   (let ((theme (etaf-ui--feedback-theme variant)))
@@ -162,31 +162,31 @@ ref directly; it owns no state or subscription of its own."
           :color (nth 0 theme) :background-color (nth 1 theme)
        (text (expr (etaf-ui--text-value text)))))))
 
-(etaf-define-component etaf-tag
+(etaf-define-component etaf-ui-tag
     (&key text (variant 'neutral) closable on-close)
   "Render a compact TAG with optional caller-owned close action."
   :validate
   (etaf-check-prop :on-close on-close (or (not closable) (functionp on-close))
-                   "a function when closable" 'etaf-tag)
+                   "a function when closable" 'etaf-ui-tag)
   :render
   (let ((theme (etaf-ui--feedback-theme variant)))
     (etaf-view
      (row :class "etaf-tag" :item-gap '(ch 1) :width 'max-content
           :padding-inline '(ch 1) :background-color (nth 1 theme)
-       (etaf-label :text text :color (nth 0 theme))
+       (etaf-ui-label :text text :color (nth 0 theme))
        (expr (when closable
                (etaf-view
-                (etaf-button :label "×"
+                (etaf-ui-button :label "×"
                              :aria-label (format "Remove %s" (etaf-ui--text-value text))
                              :variant 'ghost :color (nth 0 theme) :bgcolor (nth 1 theme)
                              :border (nth 1 theme)
                              :on-press on-close))))))))
 
-(etaf-define-component etaf-divider (&key (orientation 'horizontal) label)
+(etaf-define-component etaf-ui-divider (&key (orientation 'horizontal) label)
   "Render a horizontal or vertical separator with optional horizontal LABEL."
   :validate
   (etaf-check-prop :orientation orientation (memq orientation '(horizontal vertical))
-                   "horizontal or vertical" 'etaf-divider)
+                   "horizontal or vertical" 'etaf-ui-divider)
   :render
   (if (eq orientation 'vertical)
       (etaf-view
@@ -198,12 +198,12 @@ ref directly; it owns no state or subscription of its own."
        (box :flex-grow 1 :flex-basis '(px 0) :min-width '(px 0)
             :height '(lh 1) :border-bottom
             (etaf-ui--style-border (etaf-theme-token :ui-border "#687386")))
-       (expr (when label (etaf-view (etaf-label :text label :variant 'muted))))
+       (expr (when label (etaf-view (etaf-ui-label :text label :variant 'muted))))
        (box :flex-grow 1 :flex-basis '(px 0) :min-width '(px 0)
             :height '(lh 1) :border-bottom
             (etaf-ui--style-border (etaf-theme-token :ui-border "#687386")))))))
 
-(etaf-define-component etaf-kbd (&key keys)
+(etaf-define-component etaf-ui-kbd (&key keys)
   "Render keyboard KEYS as a compact accessible keycap group."
   :validate
   (etaf-check-prop :keys keys
@@ -211,7 +211,7 @@ ref directly; it owns no state or subscription of its own."
                         (cl-every (lambda (key) (and (stringp key)
                                                      (not (string-empty-p key))))
                                   keys))
-                   "a nonempty list of strings" 'etaf-kbd)
+                   "a nonempty list of strings" 'etaf-ui-kbd)
   :render
   (let* ((theme (etaf-ui--reactive-value (etaf-inject 'theme)))
          (bg (or (plist-get theme :ui-panel-bg)
@@ -230,9 +230,9 @@ ref directly; it owns no state or subscription of its own."
                           (text (expr key)))))
                      keys))))))
 
-(defconst etaf-check-mark-states
+(defconst etaf-ui-check-mark-states
   '((empty . "待") (done . "完") (dropped . "弃") (skipped . "跳"))
-  "States of `etaf-check-mark' and the glyph each draws without SVG.")
+  "States of `etaf-ui-check-mark' and the glyph each draws without SVG.")
 
 (defun etaf-ui--check-mark-icon (state)
   "Return the registered icon name drawing check-mark STATE."
@@ -252,29 +252,29 @@ ref directly; it owns no state or subscription of its own."
       (add-text-properties 0 (length slot) (list 'display image) slot))
     slot))
 
-(etaf-define-component etaf-check-mark (&key state color glyph aria-label)
+(etaf-define-component etaf-ui-check-mark (&key state color glyph aria-label)
   "Render the drawn mark of a task STATE in one standard row."
   :validate
   (progn
-    (etaf-check-prop :state state (assq state etaf-check-mark-states)
-                     "empty, done, dropped or skipped" 'etaf-check-mark)
+    (etaf-check-prop :state state (assq state etaf-ui-check-mark-states)
+                     "empty, done, dropped or skipped" 'etaf-ui-check-mark)
     (etaf-check-prop :glyph glyph
                      (or (null glyph) (and (stringp glyph)
                                            (not (string-empty-p glyph))))
-                     "a nonempty string or nil" 'etaf-check-mark))
+                     "a nonempty string or nil" 'etaf-ui-check-mark))
   :render
   (let ((slot (etaf-ui--check-mark-slot
-               state (or glyph (alist-get state etaf-check-mark-states)))))
+               state (or glyph (alist-get state etaf-ui-check-mark-states)))))
     (etaf-view
      (box :class (etaf-ui--class-value "etaf-check-mark" state nil)
-          :role 'img :aria-label (or aria-label (alist-get state etaf-check-mark-states))
+          :role 'img :aria-label (or aria-label (alist-get state etaf-ui-check-mark-states))
           :color color :width 'max-content
        (text (expr slot))))))
 
-(defconst etaf-keycap-levels '(action region)
+(defconst etaf-ui-keycap-levels '(action region)
   "Keycap sizes: an action key is one row high, a region key is a square.")
 
-(etaf-define-component etaf-keycap
+(etaf-define-component etaf-ui-keycap
     (&key text (level 'action) label active disabled on-press aria-label help-echo
           (variant 'outline))
   "Render keycap TEXT at action or region LEVEL with an optional caption LABEL.
@@ -288,15 +288,15 @@ region holds the keyboard."
   :validate
   (progn
     (etaf-check-prop :text text (and (stringp text) (not (string-empty-p text)))
-                     "a nonempty string" 'etaf-keycap)
+                     "a nonempty string" 'etaf-ui-keycap)
     (etaf-check-prop :variant variant (memq variant '(filled outline))
-                     "filled or outline" 'etaf-keycap)
-    (etaf-check-prop :level level (memq level etaf-keycap-levels)
-                     "action or region" 'etaf-keycap)
+                     "filled or outline" 'etaf-ui-keycap)
+    (etaf-check-prop :level level (memq level etaf-ui-keycap-levels)
+                     "action or region" 'etaf-ui-keycap)
     (etaf-check-prop :label label (or (null label) (stringp label))
-                     "a string or nil" 'etaf-keycap)
+                     "a string or nil" 'etaf-ui-keycap)
     (etaf-check-prop :on-press on-press (or (null on-press) (functionp on-press))
-                     "a function or nil" 'etaf-keycap))
+                     "a function or nil" 'etaf-ui-keycap))
   :render
   (let* ((theme (etaf-ui--feedback-theme 'neutral))
          (fg (nth 0 theme))

@@ -188,14 +188,14 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 | `lisp/etaf-ui-host-theme.el` | 宿主自适应语义调色板、Theme token、ECSS 变量与响应式主题 ref | `lisp/etaf-ui-style.el`、ETAF |
 | `lisp/etaf-ui-dual-theme.el` | 亮/暗成对双主题家族与按应用主题解析引擎 | `lisp/etaf-ui-style.el`、`lisp/etaf-ui-host-theme.el`、ETAF |
 | `lisp/etaf-ui-svg.el` | 图标与精灵舞台使用的 SVG 解析辅助 | — |
-| `lisp/etaf-ui-primitives.el` | 原子目录辅助与 `etaf-label`、`etaf-badge`、`etaf-tag`、`etaf-divider`、`etaf-kbd`、`etaf-check-mark`、`etaf-keycap` | `lisp/etaf-ui-style.el` |
-| `lisp/etaf-ui-button.el` | `etaf-button` 与 `etaf-segmented` 操作控件 | `lisp/etaf-ui-primitives.el` |
-| `lisp/etaf-ui-containers.el` | 带标题表面容器（`etaf-panel`、`etaf-card`） | `lisp/etaf-ui-primitives.el` |
-| `lisp/etaf-ui-status.el` | 状态、进度与加载反馈（`etaf-progress`、`etaf-alert`、`etaf-empty`、`etaf-skeleton`、`etaf-spinner`） | `etaf-anim`、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el` |
-| `lisp/etaf-ui-data-display.el` | 统计指标、头像与时间轴展示（`etaf-statistic`、`etaf-avatar`、`etaf-timeline`） | `etaf-anim`、`lisp/etaf-ui-primitives.el` |
+| `lisp/etaf-ui-primitives.el` | 原子目录辅助与 `etaf-ui-label`、`etaf-ui-badge`、`etaf-ui-tag`、`etaf-ui-divider`、`etaf-ui-kbd`、`etaf-ui-check-mark`、`etaf-ui-keycap` | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-button.el` | `etaf-ui-button` 与 `etaf-ui-segmented` 操作控件 | `lisp/etaf-ui-primitives.el` |
+| `lisp/etaf-ui-containers.el` | 带标题表面容器（`etaf-ui-panel`、`etaf-ui-card`） | `lisp/etaf-ui-primitives.el` |
+| `lisp/etaf-ui-status.el` | 状态、进度与加载反馈（`etaf-ui-progress`、`etaf-ui-alert`、`etaf-ui-empty`、`etaf-ui-skeleton`、`etaf-ui-spinner`） | `etaf-anim`、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el` |
+| `lisp/etaf-ui-data-display.el` | 统计指标、头像与时间轴展示（`etaf-ui-statistic`、`etaf-ui-avatar`、`etaf-ui-timeline`） | `etaf-anim`、`lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-drop.el` | 拖拽落点预览目标（`etaf-drop-zone`） | `lisp/etaf-ui-style.el` |
-| `lisp/etaf-ui-edge.el` | 边框承载标签的面板、标签页与下划线输入域（`etaf-edge-panel`、`etaf-edge-tabs`、`etaf-underline-field`） | `lisp/etaf-ui-style.el` |
-| `lisp/etaf-ui-workspace-bars.el` | 单行工作区栏部件：日志列表与状态栏（`etaf-log`、`etaf-status-bar`） | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-edge.el` | 边框承载标签的面板、标签页与下划线输入域（`etaf-ui-edge-panel`、`etaf-ui-edge-tabs`、`etaf-ui-underline-field`） | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-workspace-bars.el` | 单行工作区栏部件：日志列表与状态栏（`etaf-ui-log`、`etaf-ui-status-bar`） | `lisp/etaf-ui-style.el` |
 | `lisp/etaf-ui-icon.el` | `etaf-ui-icon` 与图标集 | `lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-selection.el` | 复选框、单选、开关、滑块与范围控件 | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el` |
 | `lisp/etaf-ui-input.el` | 菜单、下拉选择与数字输入 | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el` |
@@ -203,21 +203,21 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 | `lisp/etaf-ui-editor.el` | 内嵌原生编辑器的辅助 | — |
 | `lisp/etaf-ui-surface.el` | popover、dialog、tooltip、toast、dropdown menu、context menu 与 drawer | `etaf-anim`、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el`、`lisp/etaf-ui-input.el`、`lisp/etaf-ui-icon.el` |
 | `lisp/etaf-ui-navigation.el` | tabs、accordion、breadcrumb、steps 与键位提示栏 | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el` |
-| `lisp/etaf-ui-virtual-list.el` | 窗口化虚拟滚动列表（`etaf-virtual-list`） | `lisp/etaf-ui-primitives.el`、ETAF |
+| `lisp/etaf-ui-virtual-list.el` | 窗口化虚拟滚动列表（`etaf-ui-virtual-list`） | `lisp/etaf-ui-primitives.el`、ETAF |
 | `lisp/etaf-ui-table.el` | table 与 list | `lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-data.el` | data grid 与 pagination | `etaf-data`、`lisp/etaf-ui-table.el` |
-| `lisp/etaf-ui-date.el` | 日期选择器与日历（`etaf-date-picker`、`etaf-calendar`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el`、`lisp/etaf-ui-input.el`、`lisp/etaf-ui-field.el` |
-| `lisp/etaf-ui-tree.el` | 树与命令面板（`etaf-tree`、`etaf-command-palette`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el`、`lisp/etaf-ui-surface.el`、`lisp/etaf-ui-table.el` |
+| `lisp/etaf-ui-date.el` | 日期选择器与日历（`etaf-ui-date-picker`、`etaf-ui-calendar`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el`、`lisp/etaf-ui-input.el`、`lisp/etaf-ui-field.el` |
+| `lisp/etaf-ui-tree.el` | 树与命令面板（`etaf-ui-tree`、`etaf-ui-command-palette`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el`、`lisp/etaf-ui-surface.el`、`lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-qr.el` | 二维码绘制与扫码登录浮层（`etaf-ui-qr-login`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-surface.el`、`lisp/etaf-ui-svg.el` |
 | `lisp/etaf-ui-reactions.el` | reactions | `lisp/etaf-ui-surface.el`、`lisp/etaf-ui-icon.el` |
 | `lisp/etaf-ui-window.el` | window chrome、window controls、resizable panel 与 pane resizer | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-button.el` |
 | `lisp/etaf-ui-tile-grid.el` | tile grid | `lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-svg-stage.el` | 瓦片网格之上的脏格 SVG 精灵舞台（`etaf-svg-stage`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-svg.el`、`lisp/etaf-ui-tile-grid.el` |
 | `lisp/etaf-ui-text-grid.el` | text grid | `lisp/etaf-ui-primitives.el` |
-| `lisp/etaf-ui-cell-line.el` | 带 Ebox 风格边框的单 Host 单元行绘制器（`etaf-cell-line`） | — |
-| `lisp/etaf-ui-sheet.el` | 带选区与原地编辑的可滚动单元格表（`etaf-sheet`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-cell-line.el`、`lisp/etaf-ui-field.el` |
+| `lisp/etaf-ui-cell-line.el` | 带 Ebox 风格边框的单 Host 单元行绘制器（`etaf-ui-cell-line`） | — |
+| `lisp/etaf-ui-sheet.el` | 带选区与原地编辑的可滚动单元格表（`etaf-ui-sheet`） | `lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-cell-line.el`、`lisp/etaf-ui-field.el` |
 | `lisp/etaf-ui-egfx.el` | GPU 画布桥接（`etaf-canvas`），运行时软探测 `egfx` | ETAF、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-surface.el` |
-| `lisp/etaf-ui-chart.el` | 自适应主题的 GPU 矢量图表（`etaf-chart`）及 sparkline 回退 | ETAF、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-egfx.el` |
+| `lisp/etaf-ui-chart.el` | 自适应主题的 GPU 矢量图表（`etaf-ui-chart`）及 sparkline 回退 | ETAF、`lisp/etaf-ui-primitives.el`、`lisp/etaf-ui-egfx.el` |
 | `etaf-doc/lisp/etaf-doc-frontmatter.el` | 保序 YAML frontmatter 分离器、类型化解析器、补丁器与序列化器 | — |
 | `etaf-doc/lisp/etaf-doc-span.el` | 源码字符跨度溯源标记、O(1) 查找与 AST 偏移量平移 | — |
 | `etaf-doc/lisp/etaf-doc-markdown-syntax.el` | Markdown 方言、特性表、块识别器、表情/上下标表与纯文本 TeX 公式格式化 | — |

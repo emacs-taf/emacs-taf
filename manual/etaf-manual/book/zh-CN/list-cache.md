@@ -301,7 +301,7 @@ cache 把 key 映射到由 `:rows`、`:total`、`:at` 与可选 `:version` 组�
           (text :for (item (etaf-value (etaf-data-items controller)))
                 :key (plist-get item :id)
                 (expr (plist-get item :name)))
-          (etaf-pagination :controller controller)))
+          (etaf-ui-pagination :controller controller)))
 (etaf-view (demo-paged-rows))
 ```
 

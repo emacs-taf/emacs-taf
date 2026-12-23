@@ -33,12 +33,12 @@ Render a titled Panel with named header and default slots.
 **Example.**
 
 ```elisp
-(etaf-panel :title "Environment"
+(etaf-ui-panel :title "Environment"
             :variant 'flat
             "All targets succeeded")
 ```
 
-**See also.** `etaf-card`, `:ui-panel-fg`.
+**See also.** `etaf-ui-card`, `:ui-panel-fg`.
 
 ## The card component
 
@@ -50,7 +50,7 @@ Render a reusable titled surface with default content slots.
 
 **Arguments.** TITLE is an optional strong heading; DESCRIPTION is an optional muted supporting line; VARIANT is a symbol appended to the surface's class names. The default slot holds the card's content.
 
-**Semantics.** The content order is TITLE, DESCRIPTION and the default slot. The surface uses the same padding, gap and panel tokens as `etaf-panel`, spans the available width, and propagates TEXT-ALIGN to both header and body content. When VARIANT is a semantic accent (`primary`, `info`, `success`, `warning`, `danger` or `important`), the title and a 3px left accent border take the corresponding Theme token; `default`, `neutral` and custom names keep the plain panel border and strong title while still appending the variant class. When ON-PRESS is supplied, the card surface also shows a hand pointer.
+**Semantics.** The content order is TITLE, DESCRIPTION and the default slot. The surface uses the same padding, gap and panel tokens as `etaf-ui-panel`, spans the available width, and propagates TEXT-ALIGN to both header and body content. When VARIANT is a semantic accent (`primary`, `info`, `success`, `warning`, `danger` or `important`), the title and a 3px left accent border take the corresponding Theme token; `default`, `neutral` and custom names keep the plain panel border and strong title while still appending the variant class. When ON-PRESS is supplied, the card surface also shows a hand pointer.
 
 **Returns.** A View.
 
@@ -59,18 +59,18 @@ Render a reusable titled surface with default content slots.
 **Example.**
 
 ```elisp
-(etaf-card :title "Build" :description "last run 2m ago"
+(etaf-ui-card :title "Build" :description "last run 2m ago"
            "All targets succeeded")
 ```
 
-**See also.** `etaf-panel`, `:ui-panel-bg`.
+**See also.** `etaf-ui-panel`, `:ui-panel-bg`.
 
 ```elisp :figure A panel and a card surface
 (etaf-view
  (column :width '(ch 44) :item-gap '(lh 1)
-   (etaf-panel :title "面板"
+   (etaf-ui-panel :title "面板"
      (text "面板正文"))
-   (etaf-card :title "卡片" :description "卡片描述")))
+   (etaf-ui-card :title "卡片" :description "卡片描述")))
 ```
 
 ## The divider component
@@ -92,7 +92,7 @@ Render a horizontal or vertical separator, optionally with a centered label.
 **Example.**
 
 ```elisp
-(etaf-divider :label "or")
+(etaf-ui-divider :label "or")
 ```
 
 **See also.** `:ui-border`, [Boxes and Normal Flow](boxes-and-normal-flow.md).
@@ -136,9 +136,9 @@ The border of a catalog surface.
 
 ```elisp :run
 (etaf-view
- (etaf-panel :title "Environment"
-   (etaf-card :title "Build" :description "last run 2m ago"
+ (etaf-ui-panel :title "Environment"
+   (etaf-ui-card :title "Build" :description "last run 2m ago"
               "All targets succeeded")
-   (etaf-divider :label "or")
-   (etaf-card :variant 'compact "Run a manual check")))
+   (etaf-ui-divider :label "or")
+   (etaf-ui-card :variant 'compact "Run a manual check")))
 ```

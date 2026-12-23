@@ -11,7 +11,7 @@
 ;;   - Invariant 3px `:border-left' focus stripe (`:accent' when focused,
 ;;     matching card background when resting so geometry never shifts).
 ;;   - Seamless borderless paper composer & detail reader (`:variant 'plain' —
-;;     zero blue `<textarea>' box-inside-a-box) rendered inside `etaf-drawer'
+;;     zero blue `<textarea>' box-inside-a-box) rendered inside `etaf-ui-drawer'
 ;;     at any of the five user-configurable placements (`right', `left', `top',
 ;;     `bottom', `center').
 

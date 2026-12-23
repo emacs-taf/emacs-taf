@@ -566,7 +566,7 @@ shift.  RELOAD forces re-attaching after danmaku display settings change."
            (text :color (etaf-bili-color :danger) :font-weight 'bold
              (expr (etaf-bili--truncate (format "播放异常：%s" play-err)
                                         (max 10 (- cols 10)))))
-           (etaf-button :label "重试续播" :variant 'primary :on-press on-toggle))
+           (etaf-ui-button :label "重试续播" :variant 'primary :on-press on-toggle))
          (box :if (and (not play-err) (null pip-src))
               :padding '((lh 0) (ch 1)) :color (etaf-bili-color :muted)
            (text "··· 正在获取视频流…"))

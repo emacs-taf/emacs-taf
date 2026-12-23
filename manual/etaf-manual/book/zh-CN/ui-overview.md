@@ -10,7 +10,7 @@
 
 对于声明了 `:bind` 的组件，它是值/回调对的另一种写法：调用方传入一个已存在的可写 ref。绑定控件从这个 ref 读当前值，把候选更新写回它；之后对同一 ref 的写入会更新所有已挂载的控件和所有其他读者。因为 ref 属于调用方，`:bind` 与显式值/回调对互斥：非 nil 的 bind 再传值或回调（包括显式 nil）会被拒绝。卸载只释放控件自己的处理器与订阅，不销毁也不清空调用方的 ref；发布被拒绝时保留此前的绑定目标。[响应式系统](reactivity.md)定义写入规则的一般形式。
 
-只有真正局部的呈现状态属于组件。下拉菜单拥有自己的打开标志和锚点，因为它们只对那个保留实例有意义；而 `etaf-popover` 的 `:open` 仍是受控的，由应用决定浮层何时可见。值、选择、展开集合、窗口几何和媒体播放始终归调用方所有；目录的回调只是*请求*变更，命名也遵循这个含义——`:on-close` 请求关闭，自己不关闭。
+只有真正局部的呈现状态属于组件。下拉菜单拥有自己的打开标志和锚点，因为它们只对那个保留实例有意义；而 `etaf-ui-popover` 的 `:open` 仍是受控的，由应用决定浮层何时可见。值、选择、展开集合、窗口几何和媒体播放始终归调用方所有；目录的回调只是*请求*变更，命名也遵循这个含义——`:on-close` 请求关闭，自己不关闭。
 
 每个 prop 分别声明是否接受普通值、ref 或 computed，不要从相似名称推断响应式源支持：例如 Calendar 的 `:value` 是整数日号，而 Range 的 `:value` 接受响应式源。在响应式 View 中传 `(etaf-value ref)` 则提供当前普通值并订阅该 View。支持 ref/computed 的 prop 保留源身份；组件在渲染边界或保留 Host 绑定中消费它，具体见对应条目和 [Component](components.md)。
 
@@ -122,7 +122,7 @@ prop 就是普通 Component prop，[Component](components.md) 的调用规则原
 ```elisp
 (etaf-define-component demo-host-themed ()
   :setup (etaf-theme-provide (etaf-ui-host-theme-ref :name 'demo-theme))
-  :view (etaf-panel (etaf-label :text "Follows Emacs theme")))
+  :view (etaf-ui-panel (etaf-ui-label :text "Follows Emacs theme")))
 ```
 
 ### 统一双主题系统

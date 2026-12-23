@@ -12,7 +12,7 @@
 ;;   - Pure 3-Column Flat Card Wall (`wall' pane): `PINNED' and `OTHERS' card
 ;;     grids starting immediately at Row 1 with zero top input box and zero
 ;;     width or column compression when opening or creating notes.
-;;   - Universal 5-Way Note Sheet (`etaf-drawer' at `zettel-sheet-placement':
+;;   - Universal 5-Way Note Sheet (`etaf-ui-drawer' at `zettel-sheet-placement':
 ;;     `right', `left', `top', `bottom' or `center') with gentle customizable
 ;;     backdrop dimming (`zettel-backdrop-brightness' / `etaf-ui-modal-backdrop-brightness')
 ;;     powering both card reading/editing and borderless paper New Note writing.
@@ -438,7 +438,7 @@
             (list :key 'empty-wall :width 'stretch :padding '((lh 2) (ch 2)))
             (list
              (etaf-view
-              (etaf-empty
+              (etaf-ui-empty
                :title (if trash-p "Trash is empty" "No matching notes")
                :description (if trash-p
                                 "Moved-to-trash notes appear here before permanent removal."
@@ -462,7 +462,7 @@
              other-rows "others" model layout inbound scope mode actions)))))))))
 
 (defun zettel-views--sheet (model layout mode actions)
-  "Render 5-way `etaf-drawer' Note Sheet for MODEL using LAYOUT and ACTIONS."
+  "Render 5-way `etaf-ui-drawer' Note Sheet for MODEL using LAYOUT and ACTIONS."
   (let* ((cur-view (etaf-value (plist-get model :view)))
          (placement (plist-get layout :placement))
          (sheet-cols (plist-get layout :sheet-cols))
@@ -477,7 +477,7 @@
                    (zettel-model-card-context model detail-id))))
     (when (or new-p (plist-get ctx :card))
       (etaf-node
-       'etaf-drawer
+       'etaf-ui-drawer
        (list :open t
              :title nil
              :placement placement
@@ -529,7 +529,7 @@
                 (etaf-node 'box (list :flex-shrink 0 :color (zettel-color :ink-3 mode))
                            (list (etaf-node 'text nil (list (format "%d" count)))))))))))
     (etaf-node
-     'etaf-dialog
+     'etaf-ui-dialog
      (list :open t
            :title "Filter Notes"
            :placement (plist-get (zettel-compute-layout

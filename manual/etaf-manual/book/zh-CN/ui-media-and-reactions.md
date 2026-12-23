@@ -1,6 +1,6 @@
 # 媒体与互动
 
-三个组件覆盖媒体与轻量互动：文档与信息流共用的行内媒体卡片、查看图片/动图/视频/音频的模态查看器，以及带可选 emoji 选择器的反应 chip 行。媒体查看器（`etaf-media-viewer`、`etaf-media-open`）与行内媒体卡片（`etaf-media-card`）位于构建在 `etaf-ui` 之上的 `etaf-media` 包中，而 `etaf-reactions` 位于 `etaf-ui`。三者均受控（打开标志、媒体来源或反应条目归调用方所有），也都组合前面章节已定义的表面。[原生视频](native-video.md)定义媒体探测、动图与视频播放会话，[浮层](ui-overlays.md)定义模态表面与关闭规则，[UI 组件库总论](ui-overview.md)定义共同契约。
+三个组件覆盖媒体与轻量互动：文档与信息流共用的行内媒体卡片、查看图片/动图/视频/音频的模态查看器，以及带可选 emoji 选择器的反应 chip 行。媒体查看器（`etaf-media-viewer`、`etaf-media-open`）与行内媒体卡片（`etaf-media-card`）位于构建在 `etaf-ui` 之上的 `etaf-media` 包中，而 `etaf-ui-reactions` 位于 `etaf-ui`。三者均受控（打开标志、媒体来源或反应条目归调用方所有），也都组合前面章节已定义的表面。[原生视频](native-video.md)定义媒体探测、动图与视频播放会话，[浮层](ui-overlays.md)定义模态表面与关闭规则，[UI 组件库总论](ui-overview.md)定义共同契约。
 
 ## 媒体查看器
 
@@ -42,7 +42,7 @@
                    :on-close (lambda () (setf viewer nil)))
 ```
 
-**参见。** `etaf-media-open`、`etaf-media-card`、`etaf-video`、`etaf-animated-image`、`etaf-popover`。
+**参见。** `etaf-media-open`、`etaf-media-card`、`etaf-video`、`etaf-animated-image`、`etaf-ui-popover`。
 
 #### Property: :on-previous
 
@@ -171,13 +171,13 @@
 **示例。**
 
 ```elisp
-(etaf-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
+(etaf-ui-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
                          (:key laugh :label "😂"))
                 :choices '((heart . "❤") (laugh . "😂") (party . "🎉"))
                 :on-toggle #'toggle-reaction)
 ```
 
-**参见。** `etaf-popover`、`etaf-ui-icon`。
+**参见。** `etaf-ui-popover`、`etaf-ui-icon`。
 
 ## 错误与恢复
 
@@ -191,7 +191,7 @@
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
+   (etaf-ui-reactions :items '((:key heart :label "❤" :count 3 :chosen t)
                             (:key laugh :label "😂"))
                    :on-toggle #'ignore)))
 ```

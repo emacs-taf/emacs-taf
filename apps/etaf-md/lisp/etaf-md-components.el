@@ -192,13 +192,13 @@
       (etaf-node
        'row (list :item-gap '(ch 1) :width 'max-content)
        (delq nil
-             (list (etaf-node 'etaf-badge (list :text "npm" :variant 'info) nil)
-                   (etaf-node 'etaf-badge (list :text name :variant 'neutral) nil)
+             (list (etaf-node 'etaf-ui-badge (list :text "npm" :variant 'info) nil)
+                   (etaf-node 'etaf-ui-badge (list :text name :variant 'neutral) nil)
                    (when version
-                     (etaf-node 'etaf-badge (list :text (format "v%s" version)
+                     (etaf-node 'etaf-ui-badge (list :text (format "v%s" version)
                                                   :variant 'success) nil))
                    (when downloads
-                     (etaf-node 'etaf-badge (list :text (format "↓ %s" downloads)
+                     (etaf-node 'etaf-ui-badge (list :text (format "↓ %s" downloads)
                                                   :variant 'neutral) nil))))))))
 
 (defconst etaf-md--npm-to-managers
@@ -275,7 +275,7 @@
                      :border (etaf-md--hairline env)
                      :background-color (etaf-md-surface env 'raised))
        (list
-        (etaf-node 'etaf-tabs
+        (etaf-node 'etaf-ui-tabs
                    (list :items (seq-map-indexed
                                  (lambda (name idx)
                                    (list :key idx :label (cdr (assoc name etaf-md--npm-to-managers))))

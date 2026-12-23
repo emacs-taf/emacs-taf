@@ -413,7 +413,7 @@ Skips COMMENT and excluded sections, and attaches derived section numbers."
                    :help "清除筛选条件"))))))
 
 (defun etaf-org--peek-card-view (env &optional peek-override)
-  "Return the floating `etaf-dialog' peek view (`K') when `:peek' is active."
+  "Return the floating `etaf-ui-dialog' peek view (`K') when `:peek' is active."
   (when-let* ((peek (or peek-override (plist-get env :peek))))
     (let* ((title (or (plist-get peek :title) "速览"))
            (kind (plist-get peek :kind))
@@ -422,7 +422,7 @@ Skips COMMENT and excluded sections, and attaches derived section numbers."
            (session (plist-get env :session))
            (close-fn (lambda () (when session (etaf-org--write session :peek nil)))))
       (etaf-node
-       'etaf-dialog
+       'etaf-ui-dialog
        (list :open t
              :title (if kind (format "%s · %s" kind title) title)
              :width '(ch 60)
@@ -442,7 +442,7 @@ Skips COMMENT and excluded sections, and attaches derived section numbers."
               (when target
                 (etaf-node 'flex (list :width 'stretch :padding-top '(lh 1))
                            (list
-                            (etaf-node 'etaf-button
+                            (etaf-node 'etaf-ui-button
                                        (list :label "打开目标 →"
                                              :variant 'primary
                                              :on-press
@@ -629,7 +629,7 @@ and attaches deterministic `:ref' anchors for `etaf-org--jump-footnote'."
       (let ((session (plist-get env :session)))
         (etaf-node 'column
                    (list :width 'stretch :item-gap '(lh 1) :padding-top '(lh 2))
-                   (cons (etaf-node 'etaf-divider
+                   (cons (etaf-node 'etaf-ui-divider
                                     (list :orientation 'horizontal :label "脚注")
                                     nil)
                          (mapcar (lambda (fn) (etaf-org--footnote-item-view fn env session))

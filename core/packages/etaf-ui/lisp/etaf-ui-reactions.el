@@ -29,7 +29,7 @@ emoji sits centred in an even grid whatever its own glyph width.")
 (defun etaf-ui--reaction-items (items)
   "Validate reaction ITEMS and return them."
   (etaf-check-prop :items items (proper-list-p items)
-                   "a list of reaction plists" 'etaf-reactions)
+                   "a list of reaction plists" 'etaf-ui-reactions)
   (let (keys)
     (dolist (item items)
       (etaf-check-prop :items items
@@ -41,7 +41,7 @@ emoji sits centred in an even grid whatever its own glyph width.")
                             (let ((count (plist-get item :count)))
                               (or (null count) (natnump count))))
                        "plists with unique non-nil scalar :key, nonempty string :label and natural :count"
-                       'etaf-reactions)
+                       'etaf-ui-reactions)
       (push (plist-get item :key) keys)))
   items)
 
@@ -59,7 +59,7 @@ emoji sits centred in an even grid whatever its own glyph width.")
                            (length (cl-remove-duplicates
                                     (mapcar #'car choices) :test #'equal))))
                    "an alist of unique non-nil scalar keys and nonempty string labels"
-                   'etaf-reactions)
+                   'etaf-ui-reactions)
   choices)
 
 (defun etaf-ui--reaction-chip (key label count chosen on-toggle)
@@ -67,7 +67,7 @@ emoji sits centred in an even grid whatever its own glyph width.")
   (let* ((theme (etaf-ui--style-tokens :ui-accent :ui-accent-soft-bg
                                        :ui-fg :ui-picker-item-bg))
          (text (if count (format "%s %d" label count) label)))
-    (etaf-node 'etaf-button
+    (etaf-node 'etaf-ui-button
                (list :key key :label text
                      :aria-label (format "%s%s" text (if chosen " (chosen)" ""))
                      :class (if chosen "etaf-reaction chosen" "etaf-reaction")
@@ -80,7 +80,7 @@ emoji sits centred in an even grid whatever its own glyph width.")
                      :on-press (lambda () (funcall on-toggle key)))
                nil)))
 
-(etaf-define-component etaf-reactions
+(etaf-define-component etaf-ui-reactions
     (&key items on-toggle choices (add-label "Add reaction"))
   "Render controlled reaction chips with an optional picker.
 ITEMS, a value or ref, are plists with unique scalar :key, nonempty string
@@ -94,10 +94,10 @@ choice closes it and calls ON-TOGGLE with that key."
   (let ((items (etaf-ui--reaction-items (etaf-ui--reactive-value items)))
         (choices (etaf-ui--reaction-choices choices)))
     (etaf-check-prop :on-toggle on-toggle (functionp on-toggle)
-                     "a function" 'etaf-reactions)
+                     "a function" 'etaf-ui-reactions)
     (etaf-check-prop :add-label add-label
                      (and (stringp add-label) (not (equal add-label "")))
-                     "a nonempty string" 'etaf-reactions)
+                     "a nonempty string" 'etaf-ui-reactions)
     (etaf-node
      'row (list :class "etaf-reactions" :item-gap '(ch 1))
      (append
@@ -109,7 +109,7 @@ choice closes it and calls ON-TOGGLE with that key."
       (when choices
         (let ((theme (etaf-ui--style-tokens :ui-fg :ui-picker-item-bg)))
           (list
-           (etaf-node 'etaf-button
+           (etaf-node 'etaf-ui-button
                       (list :id anchor :label (concat etaf-ui--reaction-add-glyph " +")
                             :aria-label add-label
                             :class "etaf-reaction add" :variant 'ghost
@@ -121,7 +121,7 @@ choice closes it and calls ON-TOGGLE with that key."
                                               (not (etaf-value open)))))
                       nil)
            (etaf-node
-            'etaf-popover
+            'etaf-ui-popover
             (list :open (etaf-value open) :anchor anchor
                   :width 'max-content
                   :on-close (lambda () (setf (etaf-value open) nil)))

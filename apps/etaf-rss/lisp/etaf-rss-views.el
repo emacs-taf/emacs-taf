@@ -307,7 +307,7 @@ layout; the subtitle carries the counts of the current scope."
       (box :height '(lh 1) :overflow 'hidden :color (etaf-rss-color :muted)
         (text (expr (or subtitle "")))))
     (box :if sources :width '(ch 10)
-      (etaf-menu :label "订阅" :items sources :on-select on-locate))
+      (etaf-ui-menu :label "订阅" :items sources :on-select on-locate))
     (etaf-rss--view-action :icon 'search :help "搜索文章（/）"
                            :on-press on-search)
     (etaf-rss--view-action :icon (if loading 'clock 'refresh)
@@ -378,7 +378,7 @@ the list never scrolls the article."
         :keys (when on-scroll
                 (list (list "<wheel-up>" (lambda () (funcall on-scroll -1)) "上一篇文章")
                       (list "<wheel-down>" (lambda () (funcall on-scroll 1)) "下一篇文章")))
-    (etaf-virtual-list
+    (etaf-ui-virtual-list
      :items entries
      :item-key (lambda (entry) (plist-get entry :index))
      :item-height 1
@@ -468,7 +468,7 @@ wheel turn over the article."
                 (list (list "<wheel-up>" (lambda () (funcall on-scroll -1)) "阅读上一页")
                       (list "<wheel-down>" (lambda () (funcall on-scroll 1)) "阅读下一页")))
     (box :if loading :width 'stretch :height '(lh 8)
-      (etaf-skeleton :width 'stretch :height '(lh 8)))
+      (etaf-ui-skeleton :width 'stretch :height '(lh 8)))
     (box :if (and (not loading) error) :width 'stretch :height '(lh 2)
          :color (etaf-rss-color :danger)
       (text (expr (or error "这篇加载失败"))))
@@ -509,7 +509,7 @@ with the reader's binding hint."
         :background-color (etaf-rss-color :panel)
         :border-top (etaf-rss--border 'top (etaf-rss-color :line))
     (box :width '(ch 16)
-      (etaf-tabs :items (list (list :key 'list :label "文章")
+      (etaf-ui-tabs :items (list (list :key 'list :label "文章")
                               (list :key 'reader :label "阅读"))
                  :active pane
                  :on-change (lambda (key) (funcall on-pane key))))
@@ -524,7 +524,7 @@ with the reader's binding hint."
     (&key message error summary hint refreshing done total compact on-scroll)
   "Render status bar with MESSAGE, SUMMARY, progress and live key hint bar.
 A failure is painted in the danger color; HINT is an optional alist of
-`(KEY . LABEL)' pairs for `etaf-key-hint-bar'."
+`(KEY . LABEL)' pairs for `etaf-ui-key-hint-bar'."
   :view
   (flex :width 'stretch :height '(lh 1) :gap '((lh 0) (ch 2))
         :align-items 'center :padding '((lh 0) (ch 2)) :flex-shrink 0
@@ -539,7 +539,7 @@ A failure is painted in the danger color; HINT is an optional alist of
       (text (expr (format "刷新 %d/%d" (or done 0) (or total 0)))))
     (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
          :height '(lh 1) :overflow 'hidden
-      (etaf-key-hint-bar
+      (etaf-ui-key-hint-bar
        :items (if (consp hint) hint
                 (if compact '(("g" . "刷新"))
                   '(("g" . "刷新") ("s" . "收藏") ("m" . "已读") ("o" . "原文"))))

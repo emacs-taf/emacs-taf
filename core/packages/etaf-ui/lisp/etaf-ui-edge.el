@@ -26,7 +26,7 @@
   (etaf-ui--style-tokens :ui-panel-fg :ui-panel-bg :ui-panel-border
                          :ui-accent :ui-accent-soft-bg :ui-muted-fg))
 
-(etaf-define-component etaf-edge-panel
+(etaf-define-component etaf-ui-edge-panel
     (&key title status (variant 'default) focus accent background
           (width 'stretch) margin-top ref)
   "Render a panel whose TITLE sits on the panel's top rule.
@@ -38,9 +38,9 @@ in the accent colour.  The caller's default slot is the body, under the title."
   :validate
   (progn
     (etaf-check-prop :variant variant (memq variant '(default flat))
-                     "`default' or `flat'" 'etaf-edge-panel)
+                     "`default' or `flat'" 'etaf-ui-edge-panel)
     (etaf-check-prop :accent accent (or (null accent) (stringp accent))
-                     "a colour string or nil" 'etaf-edge-panel))
+                     "a colour string or nil" 'etaf-ui-edge-panel))
   :render
   (let* ((colours (etaf-ui--edge-colors))
          (line (cond (focus (plist-get colours :ui-accent))
@@ -71,7 +71,7 @@ in the accent colour.  The caller's default slot is the body, under the title."
        (box :width 'stretch :padding '((lh 1) (ch 0))
          (expr (etaf-current-slot 'default)))))))
 
-(etaf-define-component etaf-edge-tabs
+(etaf-define-component etaf-ui-edge-tabs
     (&key items active on-change accent (width 'stretch) margin-top ref)
   "Render ITEMS as tabs set into the panel's top rule.
 The frame's rule runs across the tab row, so the labels sit on the edge of
@@ -82,14 +82,14 @@ caller's default slot is the pane under the rule."
   :validate
   (progn
     (etaf-check-prop :items items (proper-list-p items)
-                     "a list of tabs" 'etaf-edge-tabs)
+                     "a list of tabs" 'etaf-ui-edge-tabs)
     (etaf-check-prop :on-change on-change (functionp on-change)
-                     "a function" 'etaf-edge-tabs)
+                     "a function" 'etaf-ui-edge-tabs)
     (etaf-check-prop :active active
                      (cl-some (lambda (item)
                                 (equal active (plist-get item :key)))
                               items)
-                     "a key present in :items" 'etaf-edge-tabs))
+                     "a key present in :items" 'etaf-ui-edge-tabs))
   :render
   (let* ((colours (etaf-ui--edge-colors))
          (hover-bg (etaf-theme-token :ui-panel-bg "#F6F7F9"
@@ -138,7 +138,7 @@ caller's default slot is the pane under the rule."
        (box :width 'stretch :padding '((lh 1) (ch 0))
          (expr (etaf-current-slot 'default)))))))
 
-(etaf-define-component etaf-underline-field
+(etaf-define-component etaf-ui-underline-field
     (&key label value placeholder focus (width 'stretch) ref)
   "Render a read-only field drawn as a line under its value.
 LABEL names the field above it in muted ink; VALUE is what the rule carries,

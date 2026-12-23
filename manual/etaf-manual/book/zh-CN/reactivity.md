@@ -350,9 +350,9 @@ X 是 `etaf-computed` 创建的计算值时返回非 nil。
   :view
   (column :width '(ch 44) :item-gap '(lh 1)
           (row :item-gap '(ch 2)
-               (etaf-number-input :label "n" :value 2 :min 0 :max 9
+               (etaf-ui-number-input :label "n" :value 2 :min 0 :max 9
                                   :on-change (lambda (v) (etaf-set-value n v)))
-               (etaf-number-input :label "倍数" :value 3 :min 1 :max 4
+               (etaf-ui-number-input :label "倍数" :value 3 :min 1 :max 4
                                   :on-change (lambda (v) (etaf-set-value factor v))))
           (text (expr (format "结算次数：%d" (etaf-value runs))))
           (text :color (etaf-theme-token :ui-muted-fg "#526174") (expr (format "最近一次：%s"

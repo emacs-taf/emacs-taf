@@ -329,7 +329,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
                                 (round page-w) (round page-h)
                                 (or (plist-get st :margin) 28)
                                 (1+ sr) (max (1+ sr) er))))
-       (etaf-view (etaf-divider :orientation 'horizontal)))
+       (etaf-view (etaf-ui-divider :orientation 'horizontal)))
       (mapcar (lambda (line-str)
                 (etaf-node 'text (list :color fg) (list line-str)))
               preview-lines)))))
@@ -397,20 +397,20 @@ Each line is truncated to MAX-COLS for text-terminal preview."
 (defun etaf-ext-export--preview-wide-actions (session rsvg-ok short-p)
   "Build action button cluster for the wide inspector sidebar."
   (let ((pdf-btn (etaf-view
-                  (etaf-button
+                  (etaf-ui-button
                    :label (if short-p "导出 PDF" "导出 PDF (e)")
                    :variant 'primary :disabled (not rsvg-ok)
                    :pointer (when rsvg-ok 'hand)
                    :on-press (lambda ()
                                (etaf-ext-export--preview-export session 'pdf)))))
         (svg-btn (etaf-view
-                  (etaf-button
+                  (etaf-ui-button
                    :label (if short-p "导出 SVG" "导出 SVG (s)")
                    :variant 'secondary :pointer 'hand
                    :on-press (lambda ()
                                (etaf-ext-export--preview-export session 'svg)))))
         (ref-btn (etaf-view
-                  (etaf-button
+                  (etaf-ui-button
                    :label (if short-p "重采" "重新采集页面 (g)")
                    :variant 'ghost :pointer 'hand
                    :on-press (lambda ()
@@ -457,7 +457,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
                  (etaf-node 'text (list :color fg :font-weight 'bold)
                             '("导出设置"))
                  (etaf-view
-                  (etaf-badge
+                  (etaf-ui-badge
                    :text (if rsvg-ok (format "共 %d 页" total) "缺 rsvg-convert")
                    :variant (if rsvg-ok 'info 'danger)))))
                (unless short-p
@@ -468,10 +468,10 @@ Each line is truncated to MAX-COLS for text-terminal preview."
                                 (or (plist-get st :images) 0)
                                 (round (or (plist-get layout :page-w) 595.28))
                                 (round (or (plist-get layout :page-h) 841.89)))))))))
-       (etaf-view (etaf-divider :orientation 'horizontal))
+       (etaf-view (etaf-ui-divider :orientation 'horizontal))
        (funcall row "分页模式 (m)" "分页"
                 (etaf-view
-                 (etaf-segmented
+                 (etaf-ui-segmented
                   :value page-mode
                   :options '((a4 . "A4") (letter . "Letter") (single . "单页"))
                   :on-change (lambda (v)
@@ -479,7 +479,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
                                 session :page-mode v)))))
        (funcall row "导出配色 (t)" "配色"
                 (etaf-view
-                 (etaf-segmented
+                 (etaf-ui-segmented
                   :value (plist-get st :theme)
                   :options '((current . "跟随主题") (light . "亮色打印"))
                   :on-change (lambda (v)
@@ -487,7 +487,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
                                 session :theme v)))))
        (funcall row "页边距 (b)" "边距"
                 (etaf-view
-                 (etaf-segmented
+                 (etaf-ui-segmented
                   :value (plist-get st :margin)
                   :options '((16 . "紧凑") (28 . "标准") (40 . "宽松"))
                   :on-change (lambda (v)
@@ -495,7 +495,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
                                 session :margin v)))))
        (funcall row (if single-p "页脚页码（单页无页码）" "页脚页码 (#)") "页码"
                 (etaf-view
-                 (etaf-segmented
+                 (etaf-ui-segmented
                   :value (plist-get st :page-numbers)
                   :disabled single-p
                   :options '((t . "显示") (nil . "隐藏"))
@@ -510,7 +510,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
                  'text (list :color danger)
                  (list (format "缺 rsvg-convert，PDF 需安装：%s"
                                (etaf-ext-export--rsvg-install-hint)))))))
-       (etaf-view (etaf-divider :orientation 'horizontal))
+       (etaf-view (etaf-ui-divider :orientation 'horizontal))
        (etaf-ext-export--preview-wide-actions session rsvg-ok short-p))))))
 
 (defun etaf-ext-export--preview-narrow-controls (session st theme)
@@ -533,7 +533,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
          'flex '(:align-items center :gap ((lh 0) (ch 1)))
          (list (etaf-node 'text (list :color muted) '("分页"))
                (etaf-view
-                (etaf-segmented
+                (etaf-ui-segmented
                  :value (plist-get st :page-mode)
                  :options '((a4 . "A4") (letter . "Letter") (single . "单页"))
                  :on-change (lambda (v)
@@ -543,7 +543,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
          'flex '(:align-items center :gap ((lh 0) (ch 1)))
          (list (etaf-node 'text (list :color muted) '("配色"))
                (etaf-view
-                (etaf-segmented
+                (etaf-ui-segmented
                  :value (plist-get st :theme)
                  :options '((current . "跟随主题") (light . "亮色打印"))
                  :on-change (lambda (v)
@@ -557,7 +557,7 @@ Each line is truncated to MAX-COLS for text-terminal preview."
          'flex '(:align-items center :gap ((lh 0) (ch 1)))
          (list (etaf-node 'text (list :color muted) '("边距"))
                (etaf-view
-                (etaf-segmented
+                (etaf-ui-segmented
                  :value (plist-get st :margin)
                  :options '((16 . "紧凑") (28 . "标准") (40 . "宽松"))
                  :on-change (lambda (v)
@@ -567,12 +567,12 @@ Each line is truncated to MAX-COLS for text-terminal preview."
          'flex '(:align-items center :gap ((lh 0) (ch 1)))
          (list
           (etaf-view
-           (etaf-button
+           (etaf-ui-button
             :label "导出 SVG" :variant 'secondary :pointer 'hand
             :on-press (lambda ()
                         (etaf-ext-export--preview-export session 'svg))))
           (etaf-view
-           (etaf-button
+           (etaf-ui-button
             :label "导出 PDF" :variant 'primary :disabled (not rsvg-ok)
             :pointer (when rsvg-ok 'hand)
             :on-press (lambda ()
@@ -609,20 +609,20 @@ Each line is truncated to MAX-COLS for text-terminal preview."
        'flex '(:flex-shrink 0 :align-items center :gap ((lh 0) (ch 1)))
        (list
         (etaf-view
-         (etaf-button :label "‹ 上页" :variant 'ghost
+         (etaf-ui-button :label "‹ 上页" :variant 'ghost
                       :disabled (not can-prev) :pointer (when can-prev 'hand)
                       :on-press do-prev))
         (etaf-node 'text (list :color fg :font-weight 'bold)
                    (list (format "%d / %d" idx total)))
         (etaf-view
-         (etaf-button :label "下页 ›" :variant 'ghost
+         (etaf-ui-button :label "下页 ›" :variant 'ghost
                       :disabled (not can-next) :pointer (when can-next 'hand)
                       :on-press do-next))
         (etaf-view
-         (etaf-button :label (if (eq zoom 'fit-page) "整页 z" "适宽 z")
+         (etaf-ui-button :label (if (eq zoom 'fit-page) "整页 z" "适宽 z")
                       :variant 'secondary :pointer 'hand :on-press do-zoom))
         (etaf-view
-         (etaf-button :label "[×]" :variant 'ghost :pointer 'hand
+         (etaf-ui-button :label "[×]" :variant 'ghost :pointer 'hand
                       :color muted :padding '((lh 0) (ch 0))
                       :on-press do-close))))))))
 

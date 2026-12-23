@@ -188,14 +188,14 @@ The component catalog is divided by component family. Most families load the pri
 | `lisp/etaf-ui-host-theme.el` | Host-adaptive semantic palette, Theme tokens, ECSS variables and reactive theme ref | `lisp/etaf-ui-style.el`, ETAF |
 | `lisp/etaf-ui-dual-theme.el` | Paired Light/Dark dual-theme families and per-application theme resolution | `lisp/etaf-ui-style.el`, `lisp/etaf-ui-host-theme.el`, ETAF |
 | `lisp/etaf-ui-svg.el` | SVG parsing helpers used by the icon and stage families | — |
-| `lisp/etaf-ui-primitives.el` | Atomic catalog helpers and `etaf-label`, `etaf-badge`, `etaf-tag`, `etaf-divider`, `etaf-kbd`, `etaf-check-mark`, `etaf-keycap` | `lisp/etaf-ui-style.el` |
-| `lisp/etaf-ui-button.el` | `etaf-button` and `etaf-segmented` action controls | `lisp/etaf-ui-primitives.el` |
-| `lisp/etaf-ui-containers.el` | Titled surface containers (`etaf-panel`, `etaf-card`) | `lisp/etaf-ui-primitives.el` |
-| `lisp/etaf-ui-status.el` | Status, progress and loading feedback (`etaf-progress`, `etaf-alert`, `etaf-empty`, `etaf-skeleton`, `etaf-spinner`) | `etaf-anim`, `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el` |
-| `lisp/etaf-ui-data-display.el` | Metric, avatar and timeline presentation (`etaf-statistic`, `etaf-avatar`, `etaf-timeline`) | `etaf-anim`, `lisp/etaf-ui-primitives.el` |
+| `lisp/etaf-ui-primitives.el` | Atomic catalog helpers and `etaf-ui-label`, `etaf-ui-badge`, `etaf-ui-tag`, `etaf-ui-divider`, `etaf-ui-kbd`, `etaf-ui-check-mark`, `etaf-ui-keycap` | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-button.el` | `etaf-ui-button` and `etaf-ui-segmented` action controls | `lisp/etaf-ui-primitives.el` |
+| `lisp/etaf-ui-containers.el` | Titled surface containers (`etaf-ui-panel`, `etaf-ui-card`) | `lisp/etaf-ui-primitives.el` |
+| `lisp/etaf-ui-status.el` | Status, progress and loading feedback (`etaf-ui-progress`, `etaf-ui-alert`, `etaf-ui-empty`, `etaf-ui-skeleton`, `etaf-ui-spinner`) | `etaf-anim`, `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el` |
+| `lisp/etaf-ui-data-display.el` | Metric, avatar and timeline presentation (`etaf-ui-statistic`, `etaf-ui-avatar`, `etaf-ui-timeline`) | `etaf-anim`, `lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-drop.el` | Drag-and-drop landing preview target (`etaf-drop-zone`) | `lisp/etaf-ui-style.el` |
-| `lisp/etaf-ui-edge.el` | Rule-labeled edge panel, tabs and underline field (`etaf-edge-panel`, `etaf-edge-tabs`, `etaf-underline-field`) | `lisp/etaf-ui-style.el` |
-| `lisp/etaf-ui-workspace-bars.el` | Single-row workspace bars: log list and status bar (`etaf-log`, `etaf-status-bar`) | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-edge.el` | Rule-labeled edge panel, tabs and underline field (`etaf-ui-edge-panel`, `etaf-ui-edge-tabs`, `etaf-ui-underline-field`) | `lisp/etaf-ui-style.el` |
+| `lisp/etaf-ui-workspace-bars.el` | Single-row workspace bars: log list and status bar (`etaf-ui-log`, `etaf-ui-status-bar`) | `lisp/etaf-ui-style.el` |
 | `lisp/etaf-ui-icon.el` | `etaf-ui-icon` and the icon set | `lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-selection.el` | Checkbox, radio, switch, slider and range controls | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el` |
 | `lisp/etaf-ui-input.el` | Menu, select and number input | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el` |
@@ -203,21 +203,21 @@ The component catalog is divided by component family. Most families load the pri
 | `lisp/etaf-ui-editor.el` | Embedded native editor helpers | — |
 | `lisp/etaf-ui-surface.el` | Popover, dialog, tooltip, toast, dropdown menu, context menu and drawer | `etaf-anim`, `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el`, `lisp/etaf-ui-input.el`, `lisp/etaf-ui-icon.el` |
 | `lisp/etaf-ui-navigation.el` | Tabs, accordion, breadcrumb, steps and key hint bar | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el` |
-| `lisp/etaf-ui-virtual-list.el` | Windowed virtual scrolling list (`etaf-virtual-list`) | `lisp/etaf-ui-primitives.el`, ETAF |
+| `lisp/etaf-ui-virtual-list.el` | Windowed virtual scrolling list (`etaf-ui-virtual-list`) | `lisp/etaf-ui-primitives.el`, ETAF |
 | `lisp/etaf-ui-table.el` | Table and list | `lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-data.el` | Data grid and pagination | `etaf-data`, `lisp/etaf-ui-table.el` |
-| `lisp/etaf-ui-date.el` | Date picker and calendar (`etaf-date-picker`, `etaf-calendar`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el`, `lisp/etaf-ui-input.el`, `lisp/etaf-ui-field.el` |
-| `lisp/etaf-ui-tree.el` | Tree and command palette (`etaf-tree`, `etaf-command-palette`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el`, `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-table.el` |
+| `lisp/etaf-ui-date.el` | Date picker and calendar (`etaf-ui-date-picker`, `etaf-ui-calendar`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el`, `lisp/etaf-ui-input.el`, `lisp/etaf-ui-field.el` |
+| `lisp/etaf-ui-tree.el` | Tree and command palette (`etaf-ui-tree`, `etaf-ui-command-palette`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el`, `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-qr.el` | QR code painting and sign-in overlay (`etaf-ui-qr-login`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-svg.el` |
 | `lisp/etaf-ui-reactions.el` | Reactions | `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-icon.el` |
 | `lisp/etaf-ui-window.el` | Window chrome, window controls, resizable panel and pane resizer | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-button.el` |
 | `lisp/etaf-ui-tile-grid.el` | Tile grid | `lisp/etaf-ui-primitives.el` |
 | `lisp/etaf-ui-svg-stage.el` | Dirty-tile SVG sprite stage over tile grids (`etaf-svg-stage`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-svg.el`, `lisp/etaf-ui-tile-grid.el` |
 | `lisp/etaf-ui-text-grid.el` | Text grid | `lisp/etaf-ui-primitives.el` |
-| `lisp/etaf-ui-cell-line.el` | Single-Host cell line painter with Ebox-style borders (`etaf-cell-line`) | — |
-| `lisp/etaf-ui-sheet.el` | Scrollable cell grid with selection and in-place editing (`etaf-sheet`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-cell-line.el`, `lisp/etaf-ui-field.el` |
+| `lisp/etaf-ui-cell-line.el` | Single-Host cell line painter with Ebox-style borders (`etaf-ui-cell-line`) | — |
+| `lisp/etaf-ui-sheet.el` | Scrollable cell grid with selection and in-place editing (`etaf-ui-sheet`) | `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-cell-line.el`, `lisp/etaf-ui-field.el` |
 | `lisp/etaf-ui-egfx.el` | GPU canvas bridge (`etaf-canvas`) with soft `egfx` loading | ETAF, `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-surface.el` |
-| `lisp/etaf-ui-chart.el` | Theme-adaptive GPU vector chart (`etaf-chart`) with sparkline fallback | ETAF, `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-egfx.el` |
+| `lisp/etaf-ui-chart.el` | Theme-adaptive GPU vector chart (`etaf-ui-chart`) with sparkline fallback | ETAF, `lisp/etaf-ui-primitives.el`, `lisp/etaf-ui-egfx.el` |
 | `etaf-doc/lisp/etaf-doc-frontmatter.el` | Order-preserving YAML frontmatter splitter, typed parser, patcher and serializer | — |
 | `etaf-doc/lisp/etaf-doc-span.el` | Source character-span provenance stamping, O(1) lookup and AST offset shifting | — |
 | `etaf-doc/lisp/etaf-doc-markdown-syntax.el` | Markdown dialects, feature tables, block recognizers, emoji/script tables and plain-text TeX math formatting | — |

@@ -46,11 +46,11 @@ The top and bottom borders are not characters. They decorate every character of 
   :view
   (column :width '(ch 44) :item-gap '(lh 1)
           (row :item-gap '(ch 2)
-               (etaf-number-input :label "内边距" :value 2 :min 0 :max 6
+               (etaf-ui-number-input :label "内边距" :value 2 :min 0 :max 6
                                   :on-change (lambda (v) (etaf-set-value pad v)))
-               (etaf-number-input :label "边框" :value 1 :min 0 :max 4
+               (etaf-ui-number-input :label "边框" :value 1 :min 0 :max 4
                                   :on-change (lambda (v) (etaf-set-value edge v)))
-               (etaf-number-input :label "外边距" :value 1 :min 0 :max 4
+               (etaf-ui-number-input :label "外边距" :value 1 :min 0 :max 4
                                   :on-change (lambda (v) (etaf-set-value gap v))))
           (box :width '(ch 44)
                :padding (list (list 'lh (etaf-value gap)) (list 'ch (etaf-value gap)))

@@ -18,10 +18,10 @@
   :view
   (column :width 'stretch :height '(vh 90) :padding '((lh 2) (ch 4))
           :item-gap '(lh 1) :background-color "#F1F5F9" :color "#0F172A"
-    (etaf-label :text "工作空间" :variant 'heading)
+    (etaf-ui-label :text "工作空间" :variant 'heading)
     (text "菜单、浮层和模态框使用相同的组件、状态与宿主布局。")
     (row :item-gap '(ch 2)
-      (etaf-dropdown-menu
+      (etaf-ui-dropdown-menu
        :label "操作"
        :items '((:key rename :label "编辑偏好")
                 (:key duplicate :label "复制工作空间")
@@ -30,24 +30,24 @@
                     (pcase key
                       ('rename (setf (etaf-value dialog) t))
                       ('duplicate (setf (etaf-value status) "已复制工作空间")))))
-      (etaf-button :label "偏好设置" :on-press (lambda () (setf (etaf-value dialog) t)))
-      (etaf-button :id "surfaces-help" :label "帮助" :variant 'ghost
+      (etaf-ui-button :label "偏好设置" :on-press (lambda () (setf (etaf-value dialog) t)))
+      (etaf-ui-button :id "surfaces-help" :label "帮助" :variant 'ghost
                    :on-press (lambda () (setf (etaf-value help) (not (etaf-value help))))))
-    (etaf-panel :title "概览" :width '(ch 68)
-      (etaf-label :text name :variant 'strong)
+    (etaf-ui-panel :title "概览" :width '(ch 68)
+      (etaf-ui-label :text name :variant 'strong)
       (text (expr (if (etaf-value notifications) "通知已开启" "通知已关闭")))
-      (etaf-label :text status :variant 'muted))
-    (etaf-popover :open help :anchor "surfaces-help" :title "快捷操作" :width '(ch 40)
+      (etaf-ui-label :text status :variant 'muted))
+    (etaf-ui-popover :open help :anchor "surfaces-help" :title "快捷操作" :width '(ch 40)
                   :on-close (lambda () (setf (etaf-value help) nil))
       (text "Tab / 方向键选择，Enter 确认。")
       (text "Escape 关闭浮层并返回入口。")
-      (etaf-button :label "知道了" :on-press (lambda () (setf (etaf-value help) nil))))
-    (etaf-dialog :open dialog :title "偏好设置" :width '(ch 48) :close-label "关闭"
+      (etaf-ui-button :label "知道了" :on-press (lambda () (setf (etaf-value help) nil))))
+    (etaf-ui-dialog :open dialog :title "偏好设置" :width '(ch 48) :close-label "关闭"
                  :on-close (lambda () (setf (etaf-value dialog) nil))
       (etaf-text-input :bind name :label "名称")
-      (etaf-checkbox :bind notifications :label "接收通知")
+      (etaf-ui-checkbox :bind notifications :label "接收通知")
       (slot :name 'footer
-        (etaf-button :label "完成"
+        (etaf-ui-button :label "完成"
                      :on-press (lambda ()
                                  (setf (etaf-value dialog) nil
                                        (etaf-value status) "偏好已更新")))))))

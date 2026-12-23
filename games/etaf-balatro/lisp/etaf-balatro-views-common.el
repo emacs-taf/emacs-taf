@@ -215,19 +215,19 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
               :background-color (plist-get tokens :balatro-card)
               :border (list '(px 1) 'solid (plist-get tokens :balatro-border))
            (expr (etaf-balatro--header-speed-nodes session speed tokens)))
-         (etaf-button :ref 'balatro-guide-btn
+         (etaf-ui-button :ref 'balatro-guide-btn
                       :label (cond (compact "指引") (medium-p "指引 · g") (t "新手指引 · g"))
                       :variant 'secondary :border btn-bdr
                       :on-press (lambda () (etaf-balatro-open-guide session 0)))
-         (etaf-button :ref 'balatro-theme-btn
+         (etaf-ui-button :ref 'balatro-theme-btn
                       :label (cond (compact "主题") (medium-p "主题 · t")
                                    (t (etaf-balatro--appearance-label appearance)))
                       :variant 'secondary :border btn-bdr
                       :on-press (lambda () (etaf-balatro-toggle-appearance session)))
-         (etaf-button :if (not tight) :ref 'balatro-help-btn
+         (etaf-ui-button :if (not tight) :ref 'balatro-help-btn
                       :label "? 帮助" :variant 'ghost
                       :on-press #'etaf-help)
-         (etaf-button :ref 'balatro-restart-btn
+         (etaf-ui-button :ref 'balatro-restart-btn
                       :label (if tight "新局" "新开局")
                       :variant 'secondary
                       :bgcolor (plist-get tokens :balatro-card-alt)
@@ -413,13 +413,13 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
              (text :if (not narrow-p) :color (plist-get tokens :balatro-dim)
                    (expr hint-text)))
            (row :if (and (> (length jokers) 0) (not animating)) :item-gap '(ch 1)
-             (etaf-button :if (> (length jokers) 1)
+             (etaf-ui-button :if (> (length jokers) 1)
                           :ref 'balatro-joker-left :label "← 移" :variant 'ghost
                           :on-press (lambda () (etaf-balatro-move-joker session -1)))
-             (etaf-button :if (> (length jokers) 1)
+             (etaf-ui-button :if (> (length jokers) 1)
                           :ref 'balatro-joker-right :label "移 →" :variant 'ghost
                           :on-press (lambda () (etaf-balatro-move-joker session 1)))
-             (etaf-button :if shop-mode
+             (etaf-ui-button :if shop-mode
                           :ref 'balatro-joker-sell :label "出售 · x" :variant 'ghost
                           :color (plist-get tokens :balatro-mult-fg)
                           :on-press (lambda () (etaf-balatro-sell-joker session)))))
@@ -477,7 +477,7 @@ Returns a list of plists (:key :label :status :enh) where status is `draw',
                    "★ 实战提示:"))
            (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :wrap-mode 'word
              (text :color (plist-get tokens :balatro-fg) (expr hint))))
-         (etaf-button :ref 'balatro-coach-hide-btn
+         (etaf-ui-button :ref 'balatro-coach-hide-btn
                       :label "[G] 收起" :variant 'ghost
                       :on-press (lambda () (etaf-balatro-toggle-coach session))))))))
 

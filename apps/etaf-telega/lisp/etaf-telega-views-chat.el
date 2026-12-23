@@ -133,7 +133,7 @@
          (list (etaf-telega--bar-button 'chevron-left "关闭搜索 (ESC)"
                                         (etaf-telega--cb actions :chat-search-exit))
                (etaf-view
-                (etaf-search-field :ref 'telega-chat-search
+                (etaf-ui-search-field :ref 'telega-chat-search
                                    :value (plist-get model :chat-search)
                                    :placeholder "搜索消息" :icon t
                                    :on-change (etaf-telega--cb actions :chat-search-changed)
@@ -315,7 +315,7 @@
               message
               (when reactions
                 (etaf-view
-                 (etaf-reactions
+                 (etaf-ui-reactions
                   :items reactions
                   :choices etaf-telega-reaction-choices
                   :add-label "添加表情"
@@ -333,7 +333,7 @@
   "Return the four-cell gutter of MESSAGE: the avatar when HEAD, else blank."
   (let ((sender (or (plist-get message :sender) "?")))
     (if head
-        (etaf-node 'etaf-avatar
+        (etaf-node 'etaf-ui-avatar
                    (list :name sender :initials (etaf-telega--initial sender)
                          :src (plist-get message :avatar)
                          :size '(ch 4) :lines 2
@@ -515,7 +515,7 @@
   (etaf-node 'box
              (list :flex-shrink 0 :padding-inline '(ch 0.5)
                    :color (etaf-telega-color :muted))
-             (list (etaf-node 'etaf-dropdown-menu
+             (list (etaf-node 'etaf-ui-dropdown-menu
                               (list :icon 'paperclip
                                     :label "发送图片或文件"
                                     :width '(ch 26)

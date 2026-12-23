@@ -568,12 +568,12 @@ interacting with one block repaints only that block."
                                          :flex-wrap 'wrap)
                                    (append
                                     (mapcar (lambda (keyword)
-                                              (etaf-node 'etaf-tag
+                                              (etaf-node 'etaf-ui-tag
                                                          (list :text keyword :variant 'neutral)
                                                          nil))
                                             keywords)
                                     (mapcar (lambda (tag)
-                                              (etaf-node 'etaf-tag
+                                              (etaf-node 'etaf-ui-tag
                                                          (list :text (concat "#" tag) :variant 'neutral)
                                                          nil))
                                             filetags))))

@@ -11,7 +11,7 @@
 (require 'etaf-ui)
 
 (defmacro etaf-ui-range-test--with-range (clause &rest body)
-  "Mount an `etaf-range' with CLAUSE's props and bind its runtime.
+  "Mount an `etaf-ui-range' with CLAUSE's props and bind its runtime.
 CLAUSE is (RUNTIME PROP VALUE ...); RUNTIME receives (BUFFER . RUNTIME)."
   (declare (indent 1) (debug (form body)))
   (let ((runtime (car clause))
@@ -23,7 +23,7 @@ CLAUSE is (RUNTIME PROP VALUE ...); RUNTIME receives (BUFFER . RUNTIME)."
              (set-window-buffer (selected-window) buffer)
              (etaf-mount buffer (lambda () (etaf-view (flex :flex-direction 'column :align-items 'stretch
                                                    :width '(vw 100) :height '(vh 100)
-                                                   (etaf-range ,@props))))
+                                                   (etaf-ui-range ,@props))))
                          '(:viewport-width 240 :viewport-height 8))
              (etaf-runtime-flush (etaf-runtime-for-buffer buffer))
              (let ((,runtime (cons buffer (etaf-runtime-for-buffer buffer))))

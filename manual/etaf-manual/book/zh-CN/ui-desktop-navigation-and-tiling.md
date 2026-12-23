@@ -1,6 +1,6 @@
 # 桌面导航与平铺
 
-`etaf-ui` 提供用于缩放相邻固定宽面板的 `etaf-pane-resizer`，以及共享的 shell、选择器与分隔线主题 token。桌面外壳专用控件（任务栏、工作区栏、启动器、切换器与平铺分隔条）归属 etaf-desktop 应用包，不放在通用组件目录中。[UI 组件库总论](ui-overview.md)定义受控契约，[面板与窗口](ui-panels-and-windows.md)定义窗口装饰，[组件样式与主题](component-styles-and-themes.md)定义延迟 token 如何经 Theme 解析。
+`etaf-ui` 提供用于缩放相邻固定宽面板的 `etaf-ui-pane-resizer`，以及共享的 shell、选择器与分隔线主题 token。桌面外壳专用控件（任务栏、工作区栏、启动器、切换器与平铺分隔条）归属 etaf-desktop 应用包，不放在通用组件目录中。[UI 组件库总论](ui-overview.md)定义受控契约，[面板与窗口](ui-panels-and-windows.md)定义窗口装饰，[组件样式与主题](component-styles-and-themes.md)定义延迟 token 如何经 Theme 解析。
 
 ## 面板缩放器
 
@@ -21,7 +21,7 @@
 **示例。**
 
 ```elisp
-(etaf-pane-resizer :size width :side 'right :min 120 :max 400
+(etaf-ui-pane-resizer :size width :side 'right :min 120 :max 400
                    :on-change #'preview-pane :on-end #'commit-pane)
 ```
 
@@ -77,7 +77,7 @@
 
 - `error→ etaf-component-call-error` 经 `etaf-check-prop` 报告每一条被拒绝的 prop，消息点名组件、属性、收到的值与期望：未知边、非法像素边界与非函数回调。
 - 拖拽手势是请求：忽略手势的缩放器回调让调用方的宽度保持不动。
-- `etaf-pane-resizer` 完全不拥有状态，因此被拒绝的输入让每个已挂载的面板保持原样。
+- `etaf-ui-pane-resizer` 完全不拥有状态，因此被拒绝的输入让每个已挂载的面板保持原样。
 
 **参见。** [UI 组件库总论](ui-overview.md#错误与恢复)、[面板与窗口](ui-panels-and-windows.md)。
 
@@ -85,6 +85,6 @@
 (etaf-view
  (row :width '(ch 48) :height '(lh 6)
    (box :width '(px 180) (text "Sidebar"))
-   (etaf-pane-resizer :size 180 :side 'right :min 120 :max 320 :on-change #'ignore)
+   (etaf-ui-pane-resizer :size 180 :side 'right :min 120 :max 320 :on-change #'ignore)
    (box :width '(ch 20) (text "Content"))))
 ```

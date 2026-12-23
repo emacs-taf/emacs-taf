@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Demonstrates pure-Elisp `etaf-canvas', all four `etaf-chart' types (line,
+;; Demonstrates pure-Elisp `etaf-canvas', all four `etaf-ui-chart' types (line,
 ;; area, bar, candlestick) with Retina CoreText Chinese labels & hover
 ;; crosshairs, a 60 FPS pure-Elisp comet-trail / 32-band spectrum switcher
 ;; (ZERO GLSL, ZERO C), and optional `etaf-posframe' real-time hole-punching.
@@ -119,7 +119,7 @@
     (egfx-draw cv (nreverse cmds))))
 
 (etaf-define-component etaf-ui-gpu-demo-view ()
-  "Interactive ETAF UI showcase for `etaf-canvas', `etaf-chart' and posframes."
+  "Interactive ETAF UI showcase for `etaf-canvas', `etaf-ui-chart' and posframes."
   :bindings
   ((chart-type (etaf-ref 'candlestick))
    (anim-mode (etaf-ref 'comets))
@@ -147,18 +147,18 @@
     (column :width 'stretch :padding '((lh 1) (ch 2)) :item-gap '(lh 1)
             :background-color (etaf-theme-token :ui-bg)
             :color (etaf-theme-token :ui-fg)
-      (etaf-label :text "ETAF UI 纯 Elisp GPU 画布实测台（etaf-chart + etaf-canvas + Posframe 挖洞）"
+      (etaf-ui-label :text "ETAF UI 纯 Elisp GPU 画布实测台（etaf-chart + etaf-canvas + Posframe 挖洞）"
                   :variant 'heading)
       (row :item-gap '(ch 2)
-        (etaf-segmented
+        (etaf-ui-segmented
          :value chart-type
          :options '((candlestick . "K 线") (area . "面积图") (line . "折线图") (bar . "柱状图"))
          :on-change (lambda (v) (etaf-set-value chart-type v)))
-        (etaf-segmented
+        (etaf-ui-segmented
          :value anim-mode
          :options '((comets . "60 FPS 光轨") (spectrum . "32 段频谱"))
          :on-change (lambda (v) (etaf-set-value anim-mode v)))
-        (etaf-button
+        (etaf-ui-button
          :label (if pf "关闭 Posframe 浮窗" "弹出 Posframe 浮窗（测挖洞）")
          :variant (if pf 'secondary 'primary)
          :on-press
@@ -173,10 +173,10 @@
                       (etaf-posframe-show
                        (etaf-view
                         (column :padding '((lh 1) (ch 2)) :item-gap '(lh 1)
-                          (etaf-label :text "Posframe 实时挖洞测试" :variant 'heading)
+                          (etaf-ui-label :text "Posframe 实时挖洞测试" :variant 'heading)
                           (text "本浮窗直接压在 60 FPS GPU 画布上方。")
                           (text "拖拽标题栏观察四周 GPU 动画与洞口实时同步。")
-                          (etaf-button :label "关闭浮窗"
+                          (etaf-ui-button :label "关闭浮窗"
                                        :on-press
                                        (lambda ()
                                          (when-let* ((p (etaf-value posframe-panel)))
@@ -192,9 +192,9 @@
                  (etaf-set-value posframe-panel panel)))))))
       (row :item-gap '(ch 2)
         (column :item-gap '(lh 0)
-          (etaf-label :text (format "GPU 矢量图表（%s · 悬停十字线 · 点击回传 Elisp）" ct)
+          (etaf-ui-label :text (format "GPU 矢量图表（%s · 悬停十字线 · 点击回传 Elisp）" ct)
                       :variant 'muted)
-          (etaf-chart
+          (etaf-ui-chart
            :type ct
            :title (pcase ct
                     ('candlestick "GPU 矢量 K 线图（CoreText 中文渲染）")
@@ -211,9 +211,9 @@
                                  (or (plist-get info :label) "-")
                                  (plist-get info :datum))))
            :columns 54 :rows 16)
-          (etaf-label :text (etaf-value selected-point) :variant 'muted))
+          (etaf-ui-label :text (etaf-value selected-point) :variant 'muted))
         (column :item-gap '(lh 0)
-          (etaf-label :text (if (eq am 'comets)
+          (etaf-ui-label :text (if (eq am 'comets)
                                 "纯 Elisp 60 FPS 光轨动画"
                               "纯 Elisp 60 FPS 32 段音频频谱")
                       :variant 'muted)

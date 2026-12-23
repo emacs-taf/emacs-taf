@@ -19,7 +19,7 @@
        (etaf-data-selected-ref
         controller (etaf-data-item-identity controller row)))))
 
-(etaf-define-component etaf-data-grid
+(etaf-define-component etaf-ui-data-grid
     (&key controller columns row-key on-row-press row-ref row-selected-p
           loading-label error-label empty-label)
   "Compose Table rows with DATA CONTROLLER state and controlled selection.
@@ -35,7 +35,7 @@ use Table's unique keys and optional `:cell' row-to-View functions."
   (column
    :class "etaf-data-grid etaf-table"
    :color (plist-get (etaf-ui--style-tokens :ui-fg) :ui-fg)
-   (etaf-label
+   (etaf-ui-label
     :if (let ((status (etaf-value (etaf-data-status controller))))
           (or (eq status 'refreshing)
               (and (etaf-value (etaf-data-items controller))
@@ -49,7 +49,7 @@ use Table's unique keys and optional `:cell' row-to-View functions."
    (etaf-ui--table-header :columns columns)
    (column
     :class "etaf-table-body" :focus-group 'vertical
-    (etaf-label
+    (etaf-ui-label
      :if (null (etaf-value (etaf-data-items controller)))
      :class (when (memq (etaf-value (etaf-data-status controller)) '(error cancelled))
               "etaf-data-grid-error")
@@ -72,7 +72,7 @@ use Table's unique keys and optional `:cell' row-to-View functions."
                        (etaf-ui--data-grid-row-selected-p controller row row-selected-p))))
    (slot :name 'footer)))
 
-(etaf-define-component etaf-pagination
+(etaf-define-component etaf-ui-pagination
     (&key controller previous-ref next-ref previous-label next-label
           class color bgcolor border padding aria-label)
   "Render a controlled pager whose callbacks follow its committed CONTROLLER.
@@ -121,7 +121,7 @@ together with the visible control after a successful render."
                :flex-grow 0 :flex-shrink 0 :flex-basis 'auto)
          (list
           (etaf-node
-           'etaf-button
+           'etaf-ui-button
            (list :label (or previous-label "‹ Previous") :ref previous-ref
                  :aria-label "Previous page"
                  :disabled previous-disabled :padding '((lh 0) (ch 2))
@@ -152,7 +152,7 @@ together with the visible control after a successful render."
                :flex-grow 0 :flex-shrink 0 :flex-basis 'auto)
          (list
           (etaf-node
-           'etaf-button
+           'etaf-ui-button
            (list :label (or next-label "Next ›") :ref next-ref
                  :aria-label "Next page"
                  :disabled next-disabled :padding '((lh 0) (ch 2))
@@ -249,7 +249,7 @@ thin line rather than a filled block."
             rows))
     (nreverse rows)))
 
-(etaf-define-component etaf-braille-chart
+(etaf-define-component etaf-ui-braille-chart
     (&key values (width 40) (height 6) min max label ref)
   "Render VALUES as a braille chart WIDTH cells by HEIGHT cells.
 Each cell carries a two by four dot grid, so the chart resolves four times as
@@ -261,11 +261,11 @@ them the series' own range is used.  LABEL names the chart above it."
     (etaf-check-prop :values values
                      (and (listp values) (> (length values) 1)
                           (cl-every #'numberp values))
-                     "a list of at least two numbers" 'etaf-braille-chart)
+                     "a list of at least two numbers" 'etaf-ui-braille-chart)
     (etaf-check-prop :width width (and (integerp width) (> width 0))
-                     "a positive cell count" 'etaf-braille-chart)
+                     "a positive cell count" 'etaf-ui-braille-chart)
     (etaf-check-prop :height height (and (integerp height) (> height 0))
-                     "a positive row count" 'etaf-braille-chart))
+                     "a positive row count" 'etaf-ui-braille-chart))
   :render
   (let* ((colours (etaf-ui--style-tokens :ui-accent :ui-muted-fg))
          (mono (or (face-attribute 'fixed-pitch :family nil t) "monospace")))

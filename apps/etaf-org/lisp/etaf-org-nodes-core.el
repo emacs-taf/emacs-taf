@@ -476,7 +476,7 @@
              (etaf-org--doc-ctx env) rows (list :title (etaf-org-attr env :title))))))
 
 (defun etaf-org-nodes--parse-status-keys (keys-str)
-  "Parse KEYS-STR into `(KEY . LABEL)' pairs for `etaf-status-bar'."
+  "Parse KEYS-STR into `(KEY . LABEL)' pairs for `etaf-ui-status-bar'."
   (when (and (stringp keys-str) (not (string-empty-p (string-trim keys-str))))
     (cl-loop for raw in (split-string keys-str "[·,|;]+" t "[ \t]+")
              for item = (string-trim raw)

@@ -284,7 +284,7 @@ inside one crisp 1px outlined box matching the active frame canvas."
             'box (list :key 'clear :flex-shrink 0)
             (list
              (etaf-view
-              (etaf-button
+              (etaf-ui-button
                :label "×"
                :variant 'ghost
                :color muted-tok
@@ -634,7 +634,7 @@ cleanly inside split panes and cards with exact parent-column symmetry."
          (footnote-views
           (when footnotes
             (append
-             (list (etaf-node 'etaf-divider (list :orientation 'horizontal :label "脚注") nil))
+             (list (etaf-node 'etaf-ui-divider (list :orientation 'horizontal :label "脚注") nil))
              (etaf-doc-markdown-view-blocks footnotes env t)))))
     (etaf-node
      'column (list :width 'stretch :item-gap '(lh 1) :color (cdr (assq :ink pal)))

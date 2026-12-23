@@ -11,7 +11,7 @@
 ;; styled segments (annotation fill, underline, wavy, selection, caret) and
 ;; paints them with the session's palette.
 ;;
-;; The selection toolbar is an `etaf-popover' anchored cleanly below the last
+;; The selection toolbar is an `etaf-ui-popover' anchored cleanly below the last
 ;; selected line (or above the first line near the bottom of a column).  On a
 ;; new selection, choosing a color or style applies the annotation immediately
 ;; and keeps the toolbar open in edit mode so the user can adjust
@@ -314,7 +314,7 @@ the retained fast-path page-turn updater."
                                           &optional selected aria-label)
   "Return one compact button of the annotation toolbar."
   (etaf-view
-   (etaf-button :label label :variant 'ghost :pointer 'hand
+   (etaf-ui-button :label label :variant 'ghost :pointer 'hand
                 :padding '((lh 0) (ch 0))
                 :color color :aria-label (or aria-label label)
                 :aria-selected (and selected t)
@@ -405,7 +405,7 @@ the retained fast-path page-turn updater."
                  (placement (if below-p 'bottom-start 'top-start))
                  (pop-width (min 38 (max 30 (- (or (etaf-reader--read session :window-columns) 80) 4)))))
             (etaf-view
-             (etaf-popover
+             (etaf-ui-popover
                  :open t
                  :anchor (format "reader-line-%d" anchor-slot)
                  :placement placement
@@ -484,7 +484,7 @@ the retained fast-path page-turn updater."
          (ch-ref (if current 'reader-toc-current
                    (intern (format "reader-toc-%d" offset)))))
     (etaf-view
-     (etaf-button :key offset
+     (etaf-ui-button :key offset
                   :ref ch-ref
                   :variant 'ghost :width 'stretch :height '(lh 1)
                   :padding '((lh 0) (ch 0))
@@ -569,7 +569,7 @@ the retained fast-path page-turn updater."
               :padding '((lh 0) (ch 1))
            (text :ref 'reader-sidebar-bar :id "reader-sidebar-bar"
                  (expr (etaf-reader--sidebar-bar-text theme percent 22))))
-         (etaf-button :label "全部目录" :variant 'secondary :width 'stretch
+         (etaf-ui-button :label "全部目录" :variant 'secondary :width 'stretch
                       :on-press (lambda () (etaf-reader-show-pane session 'toc))
            (box :width 'stretch :text-align 'center (text "全部目录"))))))))
 
@@ -618,7 +618,7 @@ the retained fast-path page-turn updater."
                :padding '((lh 1) (ch 2) (lh 0) (ch 2))
                :align-items 'flex-start :gap '((lh 0) (ch 1))
                :border-bottom (etaf-reader--line theme :line)
-           (etaf-button :label "书库" :variant 'ghost
+           (etaf-ui-button :label "书库" :variant 'ghost
                         :on-press (lambda () (etaf-reader-show-shelf session)))
            (flex :flex-direction 'column :flex-grow 1 :flex-basis '(ch 0)
                  :min-width '(ch 0) :justify-content 'center :gap '((lh 0) (ch 0))
@@ -634,16 +634,16 @@ the retained fast-path page-turn updater."
                        (expr (format "%s第 %d/%d 章"
                                      (if (string-empty-p chapter-title) "" " · ")
                                      chapter-index chapter-count))))))
-           (etaf-button :if (and (not (eq layout 'narrow)) (>= available 76))
+           (etaf-ui-button :if (and (not (eq layout 'narrow)) (>= available 76))
                         :label "侧栏" :variant 'ghost
                         :aria-selected (and sidebar-shown t)
                         :on-press (lambda () (etaf-reader--toggle-sidebar session)))
-           (etaf-button :label "目录" :variant 'ghost
+           (etaf-ui-button :label "目录" :variant 'ghost
                         :on-press (lambda () (etaf-reader-show-pane session 'toc)))
-           (etaf-button :if (and (not (eq layout 'narrow)) (>= available 76))
+           (etaf-ui-button :if (and (not (eq layout 'narrow)) (>= available 76))
                         :label "笔记" :variant 'ghost
                         :on-press (lambda () (etaf-reader-show-pane session 'notes)))
-           (etaf-button :if (and (eq layout 'wide) (>= available 96))
+           (etaf-ui-button :if (and (eq layout 'wide) (>= available 96))
                         :label "搜索" :variant 'ghost
                         :on-press
                         (lambda ()
@@ -653,7 +653,7 @@ the retained fast-path page-turn updater."
                               (etaf-reader--remember-position session)
                               (etaf-reader-search-book session (string-trim query))
                               (etaf-reader-show-pane session 'search)))))
-           (etaf-menu :label "更多"
+           (etaf-ui-menu :label "更多"
                       :items '((:key settings :label "阅读设置")
                                (:key notes :label "笔记与划线")
                                (:key bookmarks :label "书签列表")
@@ -780,7 +780,7 @@ placeholder, not a render-time disk check."
   "Return one sidebar row: KEY, LABEL, COUNT, optional ICON or BADGE-COLORS."
   (let ((item-ref (intern (format "shelf-side-%s" key))))
     (etaf-view
-     (etaf-button :key key :ref item-ref
+     (etaf-ui-button :key key :ref item-ref
                   :variant 'ghost :width 'stretch :height '(lh 1)
                   :padding '((lh 0) (ch 1))
                   :label label :aria-selected (and selected t)
@@ -922,14 +922,14 @@ placeholder, not a render-time disk check."
              :gap '((lh 0) (ch 0))
          (box :height '(lh 1) :width 'stretch
               :border-bottom (etaf-reader--line theme :line))
-         (etaf-button :label "扫描书库" :variant 'ghost :width 'stretch :height '(lh 1)
+         (etaf-ui-button :label "扫描书库" :variant 'ghost :width 'stretch :height '(lh 1)
                       :padding '((lh 0) (ch 1))
                       :on-press (lambda () (etaf-reader-refresh-library session))
            (flex :width 'stretch :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
              (expr (etaf-ui-icon 'refresh :min-width 1
                                  :color (etaf-reader-color :muted theme)))
              (text :color (etaf-reader-color :muted theme) "扫描书库")))
-         (etaf-button :label "阅读设置" :variant 'ghost :width 'stretch :height '(lh 1)
+         (etaf-ui-button :label "阅读设置" :variant 'ghost :width 'stretch :height '(lh 1)
                       :padding '((lh 0) (ch 1))
                       :on-press (lambda () (etaf-reader-show-pane session 'settings))
            (flex :width 'stretch :height '(lh 1) :align-items 'center :gap '((lh 0) (ch 1))
@@ -970,7 +970,7 @@ placeholder, not a render-time disk check."
      (flex :height '(lh 1) :width 'stretch :flex-shrink 0 :align-items 'center
            :padding (if (< width 92) '((lh 0) (ch 1)) '((lh 0) (ch 2)))
            :gap '((lh 0) (ch 1))
-       (etaf-menu
+       (etaf-ui-menu
         :label (format "状态 · %s" state-label)
         :items (list (list :key 'all :label "全部状态")
                      (list :key 'reading :label "在读")
@@ -980,13 +980,13 @@ placeholder, not a render-time disk check."
                      (etaf-reader-filter-library
                       session query (if (eq key 'all) 'all key)
                       (etaf-reader--read session :shelf-sort))))
-       (etaf-menu
+       (etaf-ui-menu
         :label (format "格式 · %s" (or format "全部"))
         :items format-items
         :on-select (lambda (key)
                      (etaf-reader-set-facet session 'format
                                             (unless (equal key "all") key))))
-       (etaf-menu
+       (etaf-ui-menu
         :label (format "作者 · %s" (etaf-reader--clip (or author "全部") 12))
         :items author-items
         :on-select (lambda (key)
@@ -995,7 +995,7 @@ placeholder, not a render-time disk check."
        (box :flex-grow 1)
        (expr (if has-filter
                  (etaf-view
-                  (etaf-button :label "清除筛选" :variant 'ghost
+                  (etaf-ui-button :label "清除筛选" :variant 'ghost
                                :on-press (lambda ()
                                            (etaf-reader-set-facet session 'format nil)
                                            (etaf-reader-set-facet session 'author nil)
@@ -1019,26 +1019,26 @@ placeholder, not a render-time disk check."
          (text :color (etaf-reader-color :dim theme)
                (expr (format "%d 本" (plist-get page :total)))))
        (box :flex-grow 1)
-       (etaf-search-field :if (>= width 136)
+       (etaf-ui-search-field :if (>= width 136)
                           :value (etaf-reader--read session :shelf-query)
                           :placeholder "搜索书名、作者" :icon t :width '(ch 24)
                           :on-change (lambda (value)
                                        (etaf-reader-filter-library
                                         session value
                                         (etaf-reader--read session :filter))))
-       (etaf-segmented :options '((grid . "网格") (list . "列表"))
+       (etaf-ui-segmented :options '((grid . "网格") (list . "列表"))
                        :bind (etaf-reader--ref session :shelf-view))
-       (etaf-menu :label "排序"
+       (etaf-ui-menu :label "排序"
                   :items '((:key recent :label "最近阅读") (:key title :label "书名")
                            (:key author :label "作者"))
                   :on-select (lambda (key)
                                (etaf-reader-filter-library
                                 session (etaf-reader--read session :shelf-query)
                                 (etaf-reader--read session :filter) key)))
-       (etaf-button :if (>= width 130) :label "详情" :variant 'ghost
+       (etaf-ui-button :if (>= width 130) :label "详情" :variant 'ghost
                     :aria-selected (and (etaf-reader--read session :detail) t)
                     :on-press (lambda () (etaf-reader--toggle-detail session)))
-       (etaf-button :label (if narrow "扫描" "扫描书库") :variant 'primary
+       (etaf-ui-button :label (if narrow "扫描" "扫描书库") :variant 'primary
                     :on-press (lambda () (etaf-reader-refresh-library session)))))))
 
 (defun etaf-reader--view-shelf-cover (session theme book cover-rows)
@@ -1051,7 +1051,7 @@ placeholder, not a render-time disk check."
          (slot-rows (1+ cover-rows))
          (book-ref (intern (format "shelf-book-%s" (plist-get book :id)))))
     (etaf-view
-     (etaf-button :key (plist-get book :id) :ref book-ref
+     (etaf-ui-button :key (plist-get book :id) :ref book-ref
                   :item-actions (list
                                  (list "打开阅读"
                                        (lambda ()
@@ -1234,7 +1234,7 @@ placeholder, not a render-time disk check."
          (opened (plist-get state :last_read))
          (book-ref (intern (format "shelf-book-%s" id))))
     (etaf-view
-     (etaf-button :key id :ref book-ref
+     (etaf-ui-button :key id :ref book-ref
                   :item-actions (list
                                  (list "打开阅读"
                                        (lambda ()
@@ -1339,14 +1339,14 @@ placeholder, not a render-time disk check."
            :padding (if narrow '((lh 0) (ch 1)) '((lh 0) (ch 2)))
            :gap '((lh 0) (ch 1))
            :border-top (etaf-reader--line theme :line)
-       (etaf-button :label "上一页" :variant 'ghost
+       (etaf-ui-button :label "上一页" :variant 'ghost
                     :disabled (= (plist-get page :index) 0)
                     :on-press (lambda () (etaf-reader-page-library session -1)))
        (box :flex-shrink 0
          (text :color (etaf-reader-color :muted theme)
                (expr (format "第 %d / %d 页" (1+ (plist-get page :index))
                              (plist-get page :pages)))))
-       (etaf-button :label "下一页" :variant 'ghost
+       (etaf-ui-button :label "下一页" :variant 'ghost
                     :disabled (= (1+ (plist-get page :index)) (plist-get page :pages))
                     :on-press (lambda () (etaf-reader-page-library session 1)))
        (box :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :height '(lh 1)
@@ -1464,14 +1464,14 @@ placeholder, not a render-time disk check."
              :gap '((lh 0) (ch 0))
          (box :width 'stretch :height '(lh 1)
               :border-bottom (etaf-reader--line theme :line))
-         (etaf-button :ref 'shelf-detail-open
+         (etaf-ui-button :ref 'shelf-detail-open
                       :label (if (> percent 0) "继续阅读" "开始阅读") :variant 'primary
                       :width 'stretch
                       :on-press (lambda () (etaf-reader-guard
                                             session (lambda () (etaf-reader-open-book session book))))
            (flex :width 'stretch :justify-content 'center :align-items 'center :gap '((lh 0) (ch 1))
              (text :font-weight 'bold (expr (if (> percent 0) "继续阅读" "开始阅读")))))
-         (etaf-button :ref 'shelf-detail-restart
+         (etaf-ui-button :ref 'shelf-detail-restart
                       :label "从头开始" :variant 'secondary :width 'stretch
                       :on-press (lambda () (etaf-reader-guard
                                             session (lambda ()
@@ -1479,7 +1479,7 @@ placeholder, not a render-time disk check."
                                                       (etaf-reader-goto-percent session 0))))
            (flex :width 'stretch :justify-content 'center :align-items 'center :gap '((lh 0) (ch 1))
              (text "从头开始")))
-         (etaf-button :ref 'shelf-detail-export
+         (etaf-ui-button :ref 'shelf-detail-export
                       :label (if notes
                                  (format "导出笔记（%d 条）" (length notes))
                                "导出笔记")
@@ -1607,7 +1607,7 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
                               ((< width 92) '((lh 0) (ch 1)))
                               (t '((lh 0) (ch 2))))
                :gap '((lh 1) (ch 0))
-           (etaf-empty :if (null items)
+           (etaf-ui-empty :if (null items)
                        :title (if (and (string-empty-p (etaf-reader--read session :shelf-query))
                                        (null (etaf-reader--read session :facet-format))
                                        (null (etaf-reader--read session :facet-author))
@@ -1649,19 +1649,19 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
                           (append base (list (cons col-val (format "%d 列" col-val))))))))
     (etaf-view
      (column :width 'stretch :item-gap '(lh 1)
-       (etaf-select :label "外观" :presentation 'chips
+       (etaf-ui-select :label "外观" :presentation 'chips
                     :value (etaf-reader--read session :theme)
                     :options '((dark . "夜间") (light . "明亮") (sepia . "纸色"))
                     :on-change (lambda (value) (etaf-reader-configure session :theme value)))
-       (etaf-select :label "阅读" :presentation 'chips
+       (etaf-ui-select :label "阅读" :presentation 'chips
                     :value (etaf-reader--read session :mode)
                     :options '((page . "翻页") (scroll . "滚动"))
                     :on-change (lambda (value) (etaf-reader-configure session :mode value)))
-       (etaf-select :label "段落" :presentation 'chips
+       (etaf-ui-select :label "段落" :presentation 'chips
                     :value (etaf-reader--read session :density)
                     :options '((comfortable . "舒适") (compact . "紧凑"))
                     :on-change (lambda (value) (etaf-reader-configure session :density value)))
-       (etaf-select :label "栏宽" :presentation 'chips
+       (etaf-ui-select :label "栏宽" :presentation 'chips
                     :value col-val
                     :options col-options
                     :on-change (lambda (value) (etaf-reader-configure session :columns value)))
@@ -1680,7 +1680,7 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
       (pcase pane
         ('settings
          (etaf-view
-          (etaf-dialog :open t :title "阅读设置" :width (list 'ch width)
+          (etaf-ui-dialog :open t :title "阅读设置" :width (list 'ch width)
                        :close-label "关闭" :compact t :on-close close
             (expr (etaf-reader--view-settings session)))))
         (_
@@ -1700,19 +1700,19 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
                 (bookmarks (and (eq pane 'bookmarks)
                                 (etaf-reader--read session :bookmarks))))
            (etaf-view
-            (etaf-dialog :open t :width (list 'ch width)
+            (etaf-ui-dialog :open t :width (list 'ch width)
                          :close-label "关闭" :compact t :on-close close
                          :title (pcase pane ('toc "目录") ('notes "笔记与划线")
                                        ('bookmarks "书签") (_ "搜索结果"))
               (column :width 'stretch :item-gap '(lh 1)
-                (etaf-empty :if (null items) :title "这里还没有内容"
+                (etaf-ui-empty :if (null items) :title "这里还没有内容"
                             :description "阅读时可以添加书签、划线，或搜索全书。")
-                (etaf-list :if (not (null visible))
+                (etaf-ui-list :if (not (null visible))
                            :items visible
                            :selected selected
                            :on-select (lambda (key)
                                         (etaf-reader--choose-pane-item session key)))
-                (etaf-button :if (and (eq pane 'notes) items)
+                (etaf-ui-button :if (and (eq pane 'notes) items)
                              :label "导出 Markdown" :variant 'ghost
                              :on-press
                              (lambda ()
@@ -1720,7 +1720,7 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
                                             (lambda ()
                                               (read-file-name "导出笔记到：" nil nil nil "阅读笔记.md")))))
                                  (etaf-reader-export-notes session file))))
-                (etaf-menu :if bookmarks :label "删除书签"
+                (etaf-ui-menu :if bookmarks :label "删除书签"
                            :items (cl-loop for row in bookmarks
                                            for index from 1
                                            collect (list :key (plist-get row :id)
@@ -1737,10 +1737,10 @@ shelf cursor; pressing a cover selects it, pressing it again opens the book."
                                                   (plist-get (etaf-reader--read session :book) :id)))))
                 (flex :if (> (length items) 0)
                       :width 'stretch :gap '((lh 0) (ch 1)) :align-items 'center
-                  (etaf-button :label "上一页" :variant 'ghost :disabled (= page 0)
+                  (etaf-ui-button :label "上一页" :variant 'ghost :disabled (= page 0)
                                :on-press (lambda () (etaf-reader--step-pane session -1)))
                   (text (expr (format "%d / %d · %d 项" (1+ page) pages (length items))))
-                  (etaf-button :label "下一页" :variant 'ghost :disabled (= (1+ page) pages)
+                  (etaf-ui-button :label "下一页" :variant 'ghost :disabled (= (1+ page) pages)
                                :on-press (lambda () (etaf-reader--step-pane session 1)))))))))))))
 
 ;;; ---------------------------------------------------------------------------

@@ -260,7 +260,7 @@ Without ROW-REF the Host receives ETAF's usual instance-local reference."
   :styles
   (("&.etaf-table-row" :padding ((lh 0) (ch 1)))))
 
-(etaf-define-component etaf-table
+(etaf-define-component etaf-ui-table
     (&key columns rows row-key row-ref on-row-press row-selected-p)
   "Render ordinary ROWS as a presentational Table.
 
@@ -289,12 +289,12 @@ callbacks even with equal contents; its stable key preserves cell state."
       :row-ref row-ref :on-row-press on-row-press
       :row-selected-p row-selected-p))))
 
-(etaf-define-component etaf-list (&key items on-select checkbox selected)
+(etaf-define-component etaf-ui-list (&key items on-select checkbox selected)
   "Render a list of item plists with :title and optional :description."
   :validate
   (progn
     (etaf-check-prop :items items (proper-list-p items)
-                     "a list of item plists" 'etaf-list)
+                     "a list of item plists" 'etaf-ui-list)
     (let (keys)
       (dolist (item items)
         (etaf-check-prop :items item
@@ -310,15 +310,15 @@ callbacks even with equal contents; its stable key preserves cell state."
                               (or (null (plist-get item :checked))
                                   (booleanp (plist-get item :checked))))
                          "items with unique :key, string :title and optional string :description, string :meta, boolean :checked"
-                         'etaf-list)
+                         'etaf-ui-list)
         (push (plist-get item :key) keys))
       (etaf-check-prop :selected selected
                        (or (null selected) (member selected keys))
-                       "nil or the :key of one item" 'etaf-list))
+                       "nil or the :key of one item" 'etaf-ui-list))
     (etaf-check-prop :on-select on-select (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-list)
+                     "a function or nil" 'etaf-ui-list)
     (etaf-check-prop :checkbox checkbox (or (null checkbox) (booleanp checkbox))
-                     "a boolean or nil" 'etaf-list))
+                     "a boolean or nil" 'etaf-ui-list))
   :render
   (let* ((theme (etaf-ui--style-tokens
                  :ui-muted-fg :ui-accent

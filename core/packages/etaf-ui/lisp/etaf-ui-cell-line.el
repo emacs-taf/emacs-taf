@@ -17,10 +17,10 @@
 ;;; Code:
 (require 'cl-lib)
 
-(defconst etaf-cell-line-padding 1
+(defconst etaf-ui-cell-line-padding 1
   "Spaces each cell keeps beside its content.")
 
-(defun etaf-cell-line-validate (cells)
+(defun etaf-ui-cell-line-validate (cells)
   "Signal an error unless CELLS is a paintable list of cells."
   (unless (proper-list-p cells)
     (error "ETAF cell line: CELLS must be a proper list, got %S" cells))
@@ -46,11 +46,11 @@
         (cl-incf index))))
   cells)
 
-(defun etaf-cell-line-width (cells)
+(defun etaf-ui-cell-line-width (cells)
   "Return how many characters wide a line of CELLS is, separators included."
-  (etaf-cell-line-validate cells)
+  (etaf-ui-cell-line-validate cells)
   (+ (cl-loop for cell in cells
-              sum (+ (* 2 etaf-cell-line-padding) (plist-get cell :width)))
+              sum (+ (* 2 etaf-ui-cell-line-padding) (plist-get cell :width)))
      (length cells)))
 
 (defun etaf-ui--cell-line-fit (text width align)
@@ -75,14 +75,14 @@ anything else draws the one-pixel space a graphical frame paints."
     (propertize " " 'display (list 'space :width '(1))
                 'face (list :background colour))))
 
-(cl-defun etaf-cell-line (cells &key (stripe 'px) border-color rule rule-color
+(cl-defun etaf-ui-cell-line (cells &key (stripe 'px) border-color rule rule-color
                                 leading-edge)
   "Return the styled text of one grid line holding CELLS.
 CELLS is a list of plists: `:width' is the content width in characters,
 `:text' its content, `:align' `left' (default), `right' or `center',
 `:face' a face or face plist merged over the cell's text, and `:edge' the
 colour of the separator drawn after that cell (default BORDER-COLOR).
-Each cell is padded by `etaf-cell-line-padding' spaces on both sides.
+Each cell is padded by `etaf-ui-cell-line-padding' spaces on both sides.
 
 The separator after a cell is the stripe an Ebox box paints for a side
 border: a one-pixel space with a background, so a selected cell's fill
@@ -94,7 +94,7 @@ the near edge of the first visible column.
 With RULE, the whole line carries a bottom rule in RULE-COLOR: the
 underline an Ebox box paints on its last line, continuous across every
 separator."
-  (etaf-cell-line-validate cells)
+  (etaf-ui-cell-line-validate cells)
   (let (parts)
     (when leading-edge
       (push (etaf-ui--cell-line-stripe leading-edge stripe) parts))
@@ -103,7 +103,7 @@ separator."
              (text (etaf-ui--cell-line-fit (plist-get cell :text) width
                                            (plist-get cell :align)))
              (face (plist-get cell :face))
-             (pad (make-string etaf-cell-line-padding ?\s))
+             (pad (make-string etaf-ui-cell-line-padding ?\s))
              (body (concat pad text pad)))
         (push (if face (propertize body 'face face) body) parts)
         (push (etaf-ui--cell-line-stripe (or (plist-get cell :edge) border-color)

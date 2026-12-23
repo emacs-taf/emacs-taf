@@ -149,7 +149,7 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
                                     (list (format "✎ %s" col-lbl)))))
         (etaf-node 'text (list :color fg) (list note))))
       (etaf-view
-       (etaf-button
+       (etaf-ui-button
         :label "[删除]" :variant 'ghost :pointer 'hand
         :color muted :padding '((lh 0) (ch 0))
         :on-press (lambda ()
@@ -310,13 +310,13 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
                   (or (plist-get entry :anchor) "") 44 nil nil "…"))
          (note (plist-get entry :note))
          (loc-btn (etaf-view
-                   (etaf-button
+                   (etaf-ui-button
                     :label "定位" :variant 'ghost :pointer 'hand
                     :padding '((lh 0) (ch 0))
                     :on-press (lambda ()
                                 (etaf-ext-highlight--scroll-to-host ctx hid)))))
          (del-btn (etaf-view
-                   (etaf-button
+                   (etaf-ui-button
                     :label "删除" :variant 'ghost :pointer 'hand
                     :padding '((lh 0) (ch 0)) :color muted
                     :on-press (lambda ()
@@ -351,7 +351,7 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
          (body
           (if (null entries)
               (etaf-view
-               (etaf-empty
+               (etaf-ui-empty
                 :title "暂无高亮"
                 :description "运行 M-x etaf-ext-highlight-add，或通过扩展分发器 / 命令面板高亮当前选区或段落。"))
             (etaf-node
@@ -370,10 +370,10 @@ Return `(HOST-ID BEG END)' or nil when no matching text Host exists."
         (etaf-node 'text (list :font-weight 'bold :color fg)
                    (list (format "本页高亮与批注 (%d)" (length entries))))
         (etaf-view
-         (etaf-button :label "[×]" :variant 'ghost :pointer 'hand
+         (etaf-ui-button :label "[×]" :variant 'ghost :pointer 'hand
                       :padding '((lh 0) (ch 0)) :color muted
                       :on-press (lambda () (etaf-ext-hide-popup ctx))))))
-      (etaf-view (etaf-divider :orientation 'horizontal))
+      (etaf-view (etaf-ui-divider :orientation 'horizontal))
       body))))
 
 (defun etaf-ext-highlight--cmd-list (ctx)

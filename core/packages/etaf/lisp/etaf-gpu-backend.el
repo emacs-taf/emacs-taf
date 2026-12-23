@@ -466,7 +466,7 @@ changes their Emacs Latin/CJK font or rescale settings."
           (string-to-number (match-string 2 svg-data)))))
 
 (defun etaf--gpu-svg-hairline-rect (svg-data)
-  "Match single-rect SVG bar (e.g. `etaf-range') and return `(Y H)', or nil."
+  "Match single-rect SVG bar (e.g. `etaf-ui-range') and return `(Y H)', or nil."
   (when (and (stringp svg-data)
              (string-match
               "\\`<svg[^>]*><rect\\s-+y=['\"]\\([0-9.]+\\)['\"]\\s-+width=['\"][0-9.]+['\"]\\s-+height=['\"]\\([0-9.]+\\)['\"][^>]*/></svg>\\'"

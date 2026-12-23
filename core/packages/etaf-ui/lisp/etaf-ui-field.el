@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Styled pill search field (`etaf-search-field') composed strictly from ETAF's
+;; Styled pill search field (`etaf-ui-search-field') composed strictly from ETAF's
 ;; headless `etaf-text-input' primitive and `etaf-ui-icon'.
 
 ;;; Code:
@@ -13,7 +13,7 @@
 (require 'etaf-ui-primitives)
 (require 'etaf-ui-icon)
 
-(etaf-define-component etaf-search-field
+(etaf-define-component etaf-ui-search-field
     (&key (value etaf-ui--unsupplied) bind (on-change etaf-ui--unsupplied)
           (placeholder "Search") (width 'stretch) icon on-focus on-submit
           on-cancel on-clear keys ref)
@@ -32,11 +32,11 @@ names the input for `etaf-text-input-begin'."
   :validate
   (progn
     (etaf-check-prop :placeholder placeholder (stringp placeholder) "a string"
-                     'etaf-search-field)
+                     'etaf-ui-search-field)
     (etaf-check-prop :on-clear on-clear (or (null on-clear) (functionp on-clear))
-                     "a function or nil" 'etaf-search-field))
+                     "a function or nil" 'etaf-ui-search-field))
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-search-field :value
+  (let* ((input (etaf-ui--controlled-input 'etaf-ui-search-field :value
                                            bind value on-change))
          (text (or (etaf-ui--reactive-value (car input)) ""))
          (change (cdr input))

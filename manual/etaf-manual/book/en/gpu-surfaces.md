@@ -1,6 +1,6 @@
 # GPU Canvases and Charts
 
-Pure-Elisp hardware-accelerated canvases and vector charts bridge ETAF layouts to the standalone `egfx` graphics engine (`(require 'egfx)`). Unlike static text or raster image cells, an `egfx` canvas attaches a native hardware-accelerated compositing layer onto a graphical Emacs frame, tracks its layout geometry across scrolling and window splits, punches real-time holes for floating `etaf-posframe` panels, and degrades cleanly to terminal graphics or text fallbacks when GPU acceleration is unavailable. Both `etaf-canvas` and `etaf-chart` live in `etaf-ui` and discover `egfx` softly at runtime, so applications stay runnable even without the optional native module. [Native Video](native-video.md) covers `etaf-media`'s hardware `gpu` video backend hosted on `egfx`, and [Floating Panels](posframe-panels.md) describes the child-frame panels that coordinate occlusion holes with live GPU canvases.
+Pure-Elisp hardware-accelerated canvases and vector charts bridge ETAF layouts to the standalone `egfx` graphics engine (`(require 'egfx)`). Unlike static text or raster image cells, an `egfx` canvas attaches a native hardware-accelerated compositing layer onto a graphical Emacs frame, tracks its layout geometry across scrolling and window splits, punches real-time holes for floating `etaf-posframe` panels, and degrades cleanly to terminal graphics or text fallbacks when GPU acceleration is unavailable. Both `etaf-canvas` and `etaf-ui-chart` live in `etaf-ui` and discover `egfx` softly at runtime, so applications stay runnable even without the optional native module. [Native Video](native-video.md) covers `etaf-media`'s hardware `gpu` video backend hosted on `egfx`, and [Floating Panels](posframe-panels.md) describes the child-frame panels that coordinate occlusion holes with live GPU canvases.
 
 ## The GPU canvas component
 
@@ -38,15 +38,15 @@ Embed a pure-Elisp hardware-accelerated `egfx-canvas` inside an ETAF layout with
  :fallback-text "[GPU canvas]")
 ```
 
-**See also.** `etaf-chart`, `etaf-video`, `etaf-display-metrics`.
+**See also.** `etaf-ui-chart`, `etaf-video`, `etaf-display-metrics`.
 
 ## GPU-accelerated vector charts
 
 <!-- index: etaf-chart; vector chart; candlestick; area chart; hover crosshair; sparkline fallback -->
 
-`etaf-chart` builds theme-adaptive data visualizations directly on top of `etaf-canvas` using `egfx`'s hardware-accelerated 2D vector engine (`:box`, `:line`, `:polyline`, `:polygon`, `:circle`, linear/radial gradients, and native UTF-8/CJK text labels). Colors are resolved from the active ETAF Theme tokens unless overridden by `:palette`, so switching between light and dark themes updates charts automatically.
+`etaf-ui-chart` builds theme-adaptive data visualizations directly on top of `etaf-canvas` using `egfx`'s hardware-accelerated 2D vector engine (`:box`, `:line`, `:polyline`, `:polygon`, `:circle`, linear/radial gradients, and native UTF-8/CJK text labels). Colors are resolved from the active ETAF Theme tokens unless overridden by `:palette`, so switching between light and dark themes updates charts automatically.
 
-Four chart types are supported out of the box: `line`, `area` (filled gradient polygon with crisp stroke), `bar` (grouped rounded bars), and `candlestick` (OHLC bodies with wicks colored by positive/negative movement). When `:interactive` is enabled, hovering over the chart displays a GPU crosshair, highlights the nearest data point, and renders a value tooltip without re-rendering the Emacs buffer. When `egfx` is not loaded or running in a plain text terminal, `etaf-chart` degrades automatically to a clean multi-series Unicode block sparkline summary.
+Four chart types are supported out of the box: `line`, `area` (filled gradient polygon with crisp stroke), `bar` (grouped rounded bars), and `candlestick` (OHLC bodies with wicks colored by positive/negative movement). When `:interactive` is enabled, hovering over the chart displays a GPU crosshair, highlights the nearest data point, and renders a value tooltip without re-rendering the Emacs buffer. When `egfx` is not loaded or running in a plain text terminal, `etaf-ui-chart` degrades automatically to a clean multi-series Unicode block sparkline summary.
 
 #### Component: etaf-chart (&key type series labels columns rows title show-grid show-axes interactive on-select background palette corner-radius id ref class)
 
@@ -54,7 +54,7 @@ Render a theme-adaptive GPU-accelerated vector chart (`line`, `area`, `bar`, or 
 
 **Arguments.** TYPE selects the chart kind: `line` (default), `area`, `bar`, or `candlestick`. SERIES is a numeric list, a list of series plists (`:name`, `:values`, optional `:color`), a list of OHLC plists/tuples for `candlestick` (`:open`, `:high`, `:low`, `:close` or 4-element numeric lists/vectors), or a reactive ref/computed yielding any of those forms. LABELS is an optional list (or reactive source) of X-axis category label strings. COLUMNS and ROWS size the chart canvas in character cells (default 60 and 16). TITLE is an optional heading string or reactive source. SHOW-GRID controls horizontal reference gridlines (enabled by default; pass `none` to hide); SHOW-AXES controls Y/X tick labels (enabled by default; pass `none` to hide); INTERACTIVE enables pointer hover crosshairs and tooltips (enabled by default; pass `none` to disable); ON-SELECT is an optional callback receiving `(:index :label :datum)` when a chart column is clicked. BACKGROUND overrides the chart canvas background (defaulting to Theme `:ui-panel-bg`); PALETTE supplies a list of `#RRGGBB` series color strings (defaulting to Theme-derived accent and status colors); CORNER-RADIUS rounds the chart canvas in logical pixels (default 6). ID, REF, and CLASS attach standard Host identity and classes.
 
-**Semantics.** When `egfx` is available on a graphical frame, `etaf-chart` mounts an `etaf-canvas` and translates the resolved SERIES, LABELS, and hover pointer coordinates into crisp antialiased GPU vector draw commands with native platform text labels. Pointer motion tracks the hovered column while keeping Emacs scrolling and keyboard navigation intact. When GPU presentation is unavailable, the fallback text displays the title, value bounds, and a compact Unicode sparkline for every series so dashboards remain legible in terminal Emacs and headless tests.
+**Semantics.** When `egfx` is available on a graphical frame, `etaf-ui-chart` mounts an `etaf-canvas` and translates the resolved SERIES, LABELS, and hover pointer coordinates into crisp antialiased GPU vector draw commands with native platform text labels. Pointer motion tracks the hovered column while keeping Emacs scrolling and keyboard navigation intact. When GPU presentation is unavailable, the fallback text displays the title, value bounds, and a compact Unicode sparkline for every series so dashboards remain legible in terminal Emacs and headless tests.
 
 **Returns.** A View.
 
@@ -63,7 +63,7 @@ Render a theme-adaptive GPU-accelerated vector chart (`line`, `area`, `bar`, or 
 **Example.**
 
 ```elisp
-(etaf-chart :type 'area
+(etaf-ui-chart :type 'area
             :title "Latency (ms)"
             :labels '("Mon" "Tue" "Wed" "Thu" "Fri")
             :series '((:name "p50" :values (12 15 11 14 10))
@@ -137,8 +137,8 @@ Pointer wheel handler on `etaf-canvas` receiving an event plist with `:x`, `:y`,
 
 ## Errors and recovery
 
-- `error→ etaf-component-call-error` validates every prop of `etaf-canvas` and `etaf-chart` before mounting, naming the rejected property and expected contract.
-- Missing `egfx` or missing platform GPU acceleration never prevents an ETAF view from mounting: `etaf-canvas` renders `:fallback-text` and `etaf-chart` renders a Unicode sparkline summary while preserving the exact cell box height.
+- `error→ etaf-component-call-error` validates every prop of `etaf-canvas` and `etaf-ui-chart` before mounting, naming the rejected property and expected contract.
+- Missing `egfx` or missing platform GPU acceleration never prevents an ETAF view from mounting: `etaf-canvas` renders `:fallback-text` and `etaf-ui-chart` renders a Unicode sparkline summary while preserving the exact cell box height.
 - Unmounting a view or killing its buffer immediately closes the underlying `egfx-canvas`, cancels any active animations or frame callbacks, and leaves no orphan OS layers behind.
 
 **See also.** [UI Overview](ui-overview.md#errors-and-recovery), [Native Video](native-video.md#errors-and-recovery).
@@ -146,7 +146,7 @@ Pointer wheel handler on `etaf-canvas` receiving an event plist with `:x`, `:y`,
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-chart :type 'line
+   (etaf-ui-chart :type 'line
                :title "Throughput"
                :series '(12 24 19 35 42 38)
                :columns 40 :rows 8)))

@@ -30,19 +30,19 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 25)
-                (etaf-alert :title "Notice" :message "Ready" :variant 'info)
-                (etaf-tabs :items '((:key one :label "One" :count 17)
+                (etaf-ui-alert :title "Notice" :message "Ready" :variant 'info)
+                (etaf-ui-tabs :items '((:key one :label "One" :count 17)
                                     (:key two :label "Two"))
                            :active active
                            :on-change (lambda (key) (setf selected key (etaf-value active) key)))
-                (etaf-accordion
+                (etaf-ui-accordion
                  :items '((:key details :label "Details" :content "More"))
                  :open open :multiple nil
                  :on-toggle (lambda (keys) (setf (etaf-value open) keys)))
-                (etaf-badge :text "Ready" :variant 'success)
-                (etaf-breadcrumb :items '("Home" "Collection" "Item")
+                (etaf-ui-badge :text "Ready" :variant 'success)
+                (etaf-ui-breadcrumb :items '("Home" "Collection" "Item")
                                  :on-select (lambda (index) (setq selected index)))
-                (etaf-progress :value 3 :max 4 :label "Progress"))))
+                (etaf-ui-progress :value 3 :max 4 :label "Progress"))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
               (should (string-match-p "Notice" (buffer-string)))
               (should (etaf-runtime-mounted-p runtime))
@@ -72,7 +72,7 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 40)
-                (etaf-tabs :items '((:key one :label "One" :ref one-tab)
+                (etaf-ui-tabs :items '((:key one :label "One" :ref one-tab)
                                     (:key two :label "Two" :ref two-tab))
                            :active active
                            :on-change (lambda (key)
@@ -96,7 +96,7 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 60)
-                (etaf-tabs :items '((:key one :label "One" :count 3)
+                (etaf-ui-tabs :items '((:key one :label "One" :count 3)
                                     (:key two :label "Two")
                                     (:key three :label "Three"))
                            :active active
@@ -133,15 +133,15 @@
 
 (ert-deftest etaf-ui-selection-keeps-label-positions-sizes-and-typeface ()
   "Choice controls change selection paint, never label geometry."
-  (dolist (component '(etaf-tabs etaf-segmented etaf-steps etaf-select))
+  (dolist (component '(etaf-ui-tabs etaf-ui-segmented etaf-ui-steps etaf-ui-select))
     (with-temp-buffer
       (let* ((value (etaf-ref 'one))
              (change (lambda (next) (etaf-set-value value next)))
              (items '((:key one :label "One") (:key two :label "Two")
                       (:key three :label "Three")))
              (props (pcase component
-                      ('etaf-tabs (list :items items :active value :on-change change))
-                      ('etaf-steps (list :items items :current value :on-change change))
+                      ('etaf-ui-tabs (list :items items :active value :on-change change))
+                      ('etaf-ui-steps (list :items items :current value :on-change change))
                       (_ (list :options '((one . "One") (two . "Two") (three . "Three"))
                                :bind value))))
              (runtime (progn
@@ -166,15 +166,15 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 30)
-                (etaf-menu :label "Operations" :items '((:key copy :label "Copy"))
+                (etaf-ui-menu :label "Operations" :items '((:key copy :label "Copy"))
                            :on-select #'ignore)
-                (etaf-select :label "Choice" :placeholder "Choose" :options '((a . "Alpha"))
+                (etaf-ui-select :label "Choice" :placeholder "Choose" :options '((a . "Alpha"))
                              :presentation 'dropdown :on-change #'ignore)
-                (etaf-dropdown-menu :label "Actions" :items '((:key copy :label "Copy"))
+                (etaf-ui-dropdown-menu :label "Actions" :items '((:key copy :label "Copy"))
                                     :on-select #'ignore)
-                (etaf-accordion :items '((:key details :label "Details" :content "Body"))
+                (etaf-ui-accordion :items '((:key details :label "Details" :content "Body"))
                                 :open open :on-toggle (lambda (keys) (etaf-set-value open keys)))
-                (etaf-tree :items '((:key branch :label "Branch"
+                (etaf-ui-tree :items '((:key branch :label "Branch"
                                     :children ((:key leaf :label "Leaf"))))
                            :expanded expanded
                            :on-toggle (lambda (keys) (etaf-set-value expanded keys))))))
@@ -204,7 +204,7 @@
             (etaf-mount
              (current-buffer)
              (etaf-view
-              (etaf-calendar :month '(2026 10) :value (etaf-value day)
+              (etaf-ui-calendar :month '(2026 10) :value (etaf-value day)
                              :on-change (lambda (date) (etaf-set-value day (nth 2 date))))))
             (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
                    (weekdays
@@ -250,14 +250,14 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 25)
-                (etaf-radio :bind choice :label "Density"
+                (etaf-ui-radio :bind choice :label "Density"
                             :options '((compact . "Compact") (cozy . "Cozy")))
-                (etaf-segmented :bind kind
+                (etaf-ui-segmented :bind kind
                                 :options '((brand . "Brand") (product . "Product")))
-                (etaf-switch :bind enabled :label "Live updates")
-                (etaf-slider :bind zoom :label "Zoom" :min 40 :max 120 :step 10)
+                (etaf-ui-switch :bind enabled :label "Live updates")
+                (etaf-ui-slider :bind zoom :label "Zoom" :min 40 :max 120 :step 10)
                 (etaf-text-input :bind name :label "Name")
-                (etaf-date-picker :bind launch-date :label "Launch date"))))
+                (etaf-ui-date-picker :bind launch-date :label "Launch date"))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
               (should (etaf-runtime-mounted-p runtime))
               (should (string-match-p "Density" (buffer-string)))
@@ -283,7 +283,7 @@
                 (etaf-mount
                  (current-buffer)
                  (etaf-view
-                  (etaf-slider :bind value :min low :max high :step step
+                  (etaf-ui-slider :bind value :min low :max high :step step
                                :label "Aligned value")))
                 (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
                        (target (car (cl-find-if
@@ -315,16 +315,16 @@
               ;; One control per row: a batch canvas is narrow at one cell per
               ;; column, so a caption only survives in its own row.
               (column :width '(ch 30)
-                (etaf-keycap :text "x" :label "Done" :aria-label "Done"
+                (etaf-ui-keycap :text "x" :label "Done" :aria-label "Done"
                              :on-press (lambda () (setq pressed 'action)))
-                (etaf-keycap :text "B" :level 'region :label "Tasks" :active t)
-                (etaf-keycap :text "m" :label "Move" :disabled t)
-                (etaf-keycap :text "Esc" :label "Close")
-                (etaf-check-mark :state 'empty)
-                (etaf-check-mark :state 'done)
-                (etaf-check-mark :state 'dropped)
-                (etaf-check-mark :state 'skipped)
-                (etaf-check-mark :state 'done :glyph "OK"))))
+                (etaf-ui-keycap :text "B" :level 'region :label "Tasks" :active t)
+                (etaf-ui-keycap :text "m" :label "Move" :disabled t)
+                (etaf-ui-keycap :text "Esc" :label "Close")
+                (etaf-ui-check-mark :state 'empty)
+                (etaf-ui-check-mark :state 'done)
+                (etaf-ui-check-mark :state 'dropped)
+                (etaf-ui-check-mark :state 'skipped)
+                (etaf-ui-check-mark :state 'done :glyph "OK"))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer)))
                   (text (buffer-substring-no-properties (point-min) (point-max))))
               (should (etaf-runtime-mounted-p runtime))
@@ -340,9 +340,9 @@
               (should (string-match-p "跳" text))
               ;; An explicit glyph replaces the default spelling.
               (should (string-match-p "OK" text))
-              (should-error (etaf-render (etaf-view (etaf-keycap :text ""))))
-              (should-error (etaf-render (etaf-view (etaf-keycap :text "x" :level 'huge))))
-              (should-error (etaf-render (etaf-view (etaf-check-mark :state 'maybe))))
+              (should-error (etaf-render (etaf-view (etaf-ui-keycap :text ""))))
+              (should-error (etaf-render (etaf-view (etaf-ui-keycap :text "x" :level 'huge))))
+              (should-error (etaf-render (etaf-view (etaf-ui-check-mark :state 'maybe))))
               (etaf-ui-modern-test-activate runtime "Done")
               (should (eq pressed 'action))))
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
@@ -358,20 +358,20 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 25)
-                (etaf-tag :text "Ready" :variant 'success :closable t
+                (etaf-ui-tag :text "Ready" :variant 'success :closable t
                           :on-close (lambda () (setq closed t)))
-                (etaf-kbd :keys '("Ctrl" "K"))
+                (etaf-ui-kbd :keys '("Ctrl" "K"))
                 (row :item-gap '(ch 1)
-                  (etaf-avatar :name "Mina")
-                  (etaf-avatar :name "")
-                  (etaf-avatar :name "Ada" :initials "AL" :size '(ch 4)
+                  (etaf-ui-avatar :name "Mina")
+                  (etaf-ui-avatar :name "")
+                  (etaf-ui-avatar :name "Ada" :initials "AL" :size '(ch 4)
                                :lines 2 :background "#2563eb")
-                  (etaf-avatar :name "Zed" :src "/nonexistent/photo.png"))
-                (etaf-steps
+                  (etaf-ui-avatar :name "Zed" :src "/nonexistent/photo.png"))
+                (etaf-ui-steps
                  :current current
                  :items '((:key one :label "Plan") (:key two :label "Build"))
                  :on-change (lambda (key) (setf (etaf-value current) key)))
-                (etaf-list
+                (etaf-ui-list
                  :items '((:key one :title "Overview" :description "Start here")
                           (:key two :title "Details" :description "Keep composing"))
                  :on-select (lambda (key) (setf selected key))))))
@@ -383,7 +383,7 @@
               (should (string-match-p (regexp-quote "?") (buffer-string)))
               ;; Text frames fall back to initials even with a photo source.
               (should (string-match-p "ZE" (buffer-string)))
-              (should-error (etaf-render (etaf-view (etaf-avatar :name "x" :shape 'star))))
+              (should-error (etaf-render (etaf-view (etaf-ui-avatar :name "x" :shape 'star))))
               (let ((start (string-match "AL" (buffer-string))))
                 (should start)
                 (should (member '(:background "#2563eb")
@@ -408,7 +408,7 @@
       (etaf-mount
        (current-buffer)
        (etaf-view
-        (etaf-list
+        (etaf-ui-list
          :checkbox t
          :selected 'b
          :items '((:key a :title "Alpha" :meta "09:00" :checked nil)
@@ -431,12 +431,12 @@
 
 (ert-deftest etaf-ui-composition-components-reject-invalid-props ()
   "Invalid shortcut keys, duplicate list identities and absent steps are rejected."
-  (dolist (view '((etaf-kbd :keys ("Ctrl" 2))
-                  (etaf-list :items ((:key same :title "First")
+  (dolist (view '((etaf-ui-kbd :keys ("Ctrl" 2))
+                  (etaf-ui-list :items ((:key same :title "First")
                                      (:key same :title "Second")))
-                  (etaf-tabs :items ((:key one :label "One" :count (1 2)))
+                  (etaf-ui-tabs :items ((:key one :label "One" :count (1 2)))
                              :active one :on-change ignore)
-                  (etaf-steps :items ((:key one :label "Plan")) :current missing)))
+                  (etaf-ui-steps :items ((:key one :label "Plan")) :current missing)))
     (with-temp-buffer
       (should-error (etaf-mount (current-buffer) (etaf-node (car view) (cdr view) nil))
                     :type 'etaf-view-error))))
@@ -447,7 +447,7 @@
   :render
   (etaf-view
    (column :width '(ch 50)
-     (etaf-accordion :items items :open open :multiple multiple
+     (etaf-ui-accordion :items items :open open :multiple multiple
                      :on-toggle (lambda (keys) (etaf-set-value open keys))))))
 
 (ert-deftest etaf-ui-accordion-compact-borders-visible-hover-and-empty-body ()
@@ -519,7 +519,7 @@
              (let ((caption (etaf-value label)))
                (etaf-view
                 (column
-                 (etaf-button :ref 'button-commit :label caption
+                 (etaf-ui-button :ref 'button-commit :label caption
                   :on-press (lambda () (push caption events)))
                  (text (expr (if (equal (etaf-value label) "Rejected")
                                  (error "Rejected sibling")
@@ -550,7 +550,7 @@
                     (etaf-render
                      (etaf-view
                       (box :hover-style '(:background-color "#123456")
-                           (etaf-button :label "Custom" :pointer 'arrow :help-echo "Help"
+                           (etaf-ui-button :label "Custom" :pointer 'arrow :help-echo "Help"
                                         :hover-style hover))))))
            (position (string-match "Custom" output)))
       (should position)
@@ -600,7 +600,7 @@
   :setup (etaf-theme-provide theme)
   :render
   (etaf-view
-   (etaf-button :ref 'button :variant variant :label "Action" :on-press #'ignore)))
+   (etaf-ui-button :ref 'button :variant variant :label "Action" :on-press #'ignore)))
 
 (defun etaf-ui-affordance-test--hover-floor (surface contrast)
   "Return the contrast SURFACE lets a derived hover fill keep.
@@ -666,7 +666,7 @@ across palettes."
          (props '(:width (ch 10) :padding ((lh 1) (ch 1))
                   :border ((px 1) solid "#123456") :color "#234567"
                   :font-weight bold :wrap-mode word))
-         (actual (ebox-render (etaf-render (etaf-node 'etaf-label (append (list :text text) props) nil))))
+         (actual (ebox-render (etaf-render (etaf-node 'etaf-ui-label (append (list :text text) props) nil))))
          (expected (ebox-render (ebox-build (append (list 'box) props (list text))))))
     (should (equal (substring-no-properties actual) (substring-no-properties expected)))
     (dolist (word '("alpha" "beta" "gamma"))
@@ -686,7 +686,7 @@ across palettes."
            buffer
            (etaf-view
             (column :width 'stretch
-                    (etaf-label :text value :width 'stretch :ref 'paragraph
+                    (etaf-ui-label :text value :width 'stretch :ref 'paragraph
                                 :wrap-mode 'word :color "#234567")
                     (text "After"))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
@@ -741,7 +741,7 @@ across palettes."
              (current-buffer)
              (etaf-view
               (column :width '(ch 60) :height '(lh 12)
-                (etaf-reactions :items items :on-toggle toggle
+                (etaf-ui-reactions :items items :on-toggle toggle
                                 :choices '(("❤" . "❤") ("🎉" . "🎉"))))))
             (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
                    (row (lambda ()
@@ -768,7 +768,7 @@ across palettes."
                                                 (point-min) (point-max))))
               (should-error
                (etaf-mount (generate-new-buffer " *reactions-invalid*")
-                           (etaf-view (etaf-reactions :items '((:label "x"))
+                           (etaf-view (etaf-ui-reactions :items '((:label "x"))
                                                       :on-toggle #'ignore)))
                :type 'etaf-view-error)
               ;; ETAF View keys are scalars, so a compound key is rejected
@@ -776,7 +776,7 @@ across palettes."
               (should-error
                (etaf-mount (generate-new-buffer " *reactions-compound*")
                            (etaf-view
-                            (etaf-reactions
+                            (etaf-ui-reactions
                              :items (list (list :key (cons 'custom "61835609")
                                                 :label "✦" :count 1))
                              :on-toggle #'ignore)))
@@ -784,7 +784,7 @@ across palettes."
               (should-error
                (etaf-mount (generate-new-buffer " *reactions-compound-choice*")
                            (etaf-view
-                            (etaf-reactions
+                            (etaf-ui-reactions
                              :items '((:key "👍" :label "👍"))
                              :choices (list (cons (cons 'custom "1") "✦"))
                              :on-toggle #'ignore)))
@@ -801,7 +801,7 @@ across palettes."
            buf
            (etaf-view
             (column :width '(ch 80)
-              (etaf-key-hint-bar :items '(("n" . "New") (:key "[g]" :label "Refresh"))))))
+              (etaf-ui-key-hint-bar :items '(("n" . "New") (:key "[g]" :label "Refresh"))))))
           (with-current-buffer buf
             (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
               (should (string-match-p "\\[n\\]" txt))
@@ -814,7 +814,7 @@ across palettes."
            buf
            (etaf-view
             (column :width '(ch 80)
-              (etaf-key-hint-bar :items '(("q" . "Quit")) :show-core nil))))
+              (etaf-ui-key-hint-bar :items '(("q" . "Quit")) :show-core nil))))
           (with-current-buffer buf
             (let ((txt (buffer-substring-no-properties (point-min) (point-max))))
               (should (string-match-p "\\[q\\]" txt))

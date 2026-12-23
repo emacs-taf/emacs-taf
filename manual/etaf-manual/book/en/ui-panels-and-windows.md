@@ -31,14 +31,14 @@ Render a controlled positioned panel with optional edge and corner resize handle
 **Example.**
 
 ```elisp
-(etaf-resizable-panel :x px :y py :width pw :height ph
+(etaf-ui-resizable-panel :x px :y py :width pw :height ph
                       :min-width '(px 160) :min-height '(lh 4)
                       :on-move #'move-window :on-resize #'resize-window
                       (slot :name 'header (text "Inspector"))
                       (text "Body"))
 ```
 
-**See also.** `etaf-window`, [Dragging and Gestures](dragging-and-gestures.md).
+**See also.** `etaf-ui-window`, [Dragging and Gestures](dragging-and-gestures.md).
 
 ## Window controls and chrome
 
@@ -56,24 +56,24 @@ Render reusable macOS-style traffic-light controls.
 
 **Errors.** `error→ etaf-component-call-error` when MODE is not one of the three values or a reactive source, ACTIVE does not resolve to a boolean, GROUP is not a scalar key, or a callback is neither a function nor nil.
 
-**Example.** `(etaf-window-controls :mode mode :active active :on-close #'close-window)`
+**Example.** `(etaf-ui-window-controls :mode mode :active active :on-close #'close-window)`
 
 #### Component: etaf-window-chrome (&key title mode show-minimize show-maximize show-close active on-minimize on-maximize on-restore on-close on-move drag-lock-modifier title-font-size font-family group ref class use)
 
 Render a controlled title bar with minimize, zoom and close action buttons.
 
-**Arguments.** TITLE is the centered title. MODE, SHOW-*, the action callbacks, ACTIVE, DRAG-LOCK-MODIFIER (default `shift`) and GROUP match `etaf-window-controls`. ON-MOVE receives the title bar's gestures. TITLE-FONT-SIZE and FONT-FAMILY default to nil to inherit; an explicit size is a multiple of the body size, from 0.3 through 4. The `actions` and default slots append custom controls after the built-in lights on the right.
+**Arguments.** TITLE is the centered title. MODE, SHOW-*, the action callbacks, ACTIVE, DRAG-LOCK-MODIFIER (default `shift`) and GROUP match `etaf-ui-window-controls`. ON-MOVE receives the title bar's gestures. TITLE-FONT-SIZE and FONT-FAMILY default to nil to inherit; an explicit size is a multiple of the body size, from 0.3 through 4. The `actions` and default slots append custom controls after the built-in lights on the right.
 
 **Semantics.** The bar is one retained row: a leading spacer, the traffic lights, an equal-fixed-column title surface that stays centered without a positioned child, and a fixed-width actions column. A reactive MODE changes the chrome's mode class and the Zoom target without re-rendering the bar, and the title's tone follows ACTIVE as a retained paint update. The whole bar hands its drag gestures to ON-MOVE, so pressing and dragging it moves the window through the caller's handler.
 
 **Returns.** A View.
 
-**Errors.** Those of `etaf-window-controls`, plus a bad `:drag-lock-modifier`, a non-positive `:title-font-size` or a non-string `:font-family`.
+**Errors.** Those of `etaf-ui-window-controls`, plus a bad `:drag-lock-modifier`, a non-positive `:title-font-size` or a non-string `:font-family`.
 
 **Example.**
 
 ```elisp
-(etaf-window-chrome :title "Editor" :mode mode :active active
+(etaf-ui-window-chrome :title "Editor" :mode mode :active active
                     :on-move #'move-window :on-close #'close-window)
 ```
 
@@ -83,9 +83,9 @@ Render a controlled title bar with minimize, zoom and close action buttons.
 
 #### Component: etaf-window (&key title mode x y width height z-index visible min-width max-width min-height max-height resizable resize-edges resize-refs resize-use move-use full-bleed on-move on-resize on-focus drag-lock-modifier title-font-size content-font-size font-family controls-group controls-active on-minimize on-maximize on-restore on-close show-minimize show-maximize show-close ref id chrome-ref class use overflow)
 
-Compose a controlled window shell from `etaf-resizable-panel` and `etaf-window-chrome`.
+Compose a controlled window shell from `etaf-ui-resizable-panel` and `etaf-ui-window-chrome`.
 
-**Arguments.** TITLE, MODE and every geometry or constraint prop are as for `etaf-resizable-panel` and the chrome. ON-MOVE and ON-RESIZE receive the gestures described above, and MOVE-USE, RESIZE-USE and USE install Behaviors. ON-FOCUS runs for body activation, for a nested control press through the ancestor capture hook, and when keyboard focus enters the window. TITLE-FONT-SIZE and CONTENT-FONT-SIZE override their own region independently, and FONT-FAMILY selects one family for both. CONTROLS-GROUP and CONTROLS-ACTIVE configure the traffic lights. Slots are `header`, `actions`, `default` and `footer`.
+**Arguments.** TITLE, MODE and every geometry or constraint prop are as for `etaf-ui-resizable-panel` and the chrome. ON-MOVE and ON-RESIZE receive the gestures described above, and MOVE-USE, RESIZE-USE and USE install Behaviors. ON-FOCUS runs for body activation, for a nested control press through the ancestor capture hook, and when keyboard focus enters the window. TITLE-FONT-SIZE and CONTENT-FONT-SIZE override their own region independently, and FONT-FAMILY selects one family for both. CONTROLS-GROUP and CONTROLS-ACTIVE configure the traffic lights. Slots are `header`, `actions`, `default` and `footer`.
 
 **Semantics.** The shell composes the panel and the chrome: the title bar occupies the first row, the body is the default slot wrapped in one viewport region so a component inside reads `(PIXELS . ROWS)` from `etaf-viewport`, and the actions and footer slots compose around it. With focus anywhere in the window, `M-arrows` move it through the title bar's handlers and `M-S-arrows` resize it through the right, bottom or bottom-right handle; the handles are hit strips, not Tab stops. `minimized` collapses the visible window to its title bar, and maximizing never changes geometry or global focus policy. All positioned content must fit the containing canvas's shared line height; Ebox rejects a larger resolved font before publishing.
 
@@ -96,13 +96,13 @@ Compose a controlled window shell from `etaf-resizable-panel` and `etaf-window-c
 **Example.**
 
 ```elisp
-(etaf-window :title "Editor" :mode mode :x wx :y wy :width ww :height wh
+(etaf-ui-window :title "Editor" :mode mode :x wx :y wy :width ww :height wh
              :on-move #'move-window :on-resize #'resize-window
              :on-close #'close-window
              (text "Document"))
 ```
 
-**See also.** `etaf-resizable-panel`, `etaf-window-chrome`.
+**See also.** `etaf-ui-resizable-panel`, `etaf-ui-window-chrome`.
 
 ## Window tokens
 
@@ -146,7 +146,7 @@ Render a panel whose TITLE sits on the panel's top rule.
 
 **Semantics.** The title occupies the cell the rule would take, so the panel names itself without spending a row; the status shares that same row's right end, which is denser than a panel with its own title bar. The default slot is the body under the title row.
 
-**See also.** `etaf-edge-tabs`, `etaf-underline-field`, `etaf-window`.
+**See also.** `etaf-ui-edge-tabs`, `etaf-ui-underline-field`, `etaf-ui-window`.
 
 #### Component: etaf-edge-tabs (&key items active on-change accent width margin-top ref)
 
@@ -158,7 +158,7 @@ Render ITEMS as tabs set into the panel's top rule.
 
 **Semantics.** The rule runs across the whole tab row, so the labels sit on the pane's edge instead of on a strip above it, with the body in the default slot. The chosen tab takes the accent fill, legible ink and a bold weight while the others stay muted; the rule never breaks for a tab, so the whole still reads as one frame.
 
-**See also.** `etaf-edge-panel`, `etaf-tabs`.
+**See also.** `etaf-ui-edge-panel`, `etaf-ui-tabs`.
 
 #### Component: etaf-underline-field (&key label value placeholder focus width ref)
 
@@ -170,7 +170,7 @@ Render a read-only field drawn as a line under its value.
 
 **Semantics.** It draws a form as rows of labelled text rather than as boxes, and the rule costs no row of its own. The field is read-only: editing it means opening an input session, which [Text input](text-input.md) defines.
 
-**See also.** `etaf-edge-panel`, [Text input](text-input.md).
+**See also.** `etaf-ui-edge-panel`, [Text input](text-input.md).
 
 #### Component: etaf-log (&key rows level-width time-width width ref)
 
@@ -180,9 +180,9 @@ Render ROWS as a log, one entry per row.
 
 **Returns.** An ETAF Component.
 
-**Semantics.** The time and the level are muted and coloured, the level column has LEVEL-WIDTH cells and the time column TIME-WIDTH, and the message fills the rest. It draws no frame, because a pane already draws one; putting it inside `etaf-edge-panel` or a drawer is what completes the surface.
+**Semantics.** The time and the level are muted and coloured, the level column has LEVEL-WIDTH cells and the time column TIME-WIDTH, and the message fills the rest. It draws no frame, because a pane already draws one; putting it inside `etaf-ui-edge-panel` or a drawer is what completes the surface.
 
-**See also.** `etaf-status-bar`, `etaf-edge-panel`.
+**See also.** `etaf-ui-status-bar`, `etaf-ui-edge-panel`.
 
 #### Component: etaf-status-bar (&key mode keys note width ref)
 
@@ -194,7 +194,7 @@ Render a one-row status bar with MODE, KEYS and NOTE.
 
 **Semantics.** The bar owns no frame: it reads as the bottom edge of the window. KEYS keeps the order it is given, so the caller decides which keys earn a place on that row.
 
-**See also.** `etaf-log`, `etaf-window`.
+**See also.** `etaf-ui-log`, `etaf-ui-window`.
 
 ## Errors and recovery
 
@@ -208,7 +208,7 @@ Render a one-row status bar with MODE, KEYS and NOTE.
 ```elisp :run
 (etaf-view
  (column :width '(ch 70) :height '(lh 22)
-   (etaf-window :title "Editor" :x '(px 0) :y '(lh 0)
+   (etaf-ui-window :title "Editor" :x '(px 0) :y '(lh 0)
                 :width '(ch 40) :height '(lh 10)
                 :on-move #'ignore :on-resize (lambda (edge gesture) (ignore edge gesture))
                 (text "Document"))))

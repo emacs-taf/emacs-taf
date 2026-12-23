@@ -172,7 +172,7 @@ COMPACT keeps only the chapter and section."
                                     :min-width '(px 0))
                               nil)
                    (when (not wide)
-                     (etaf-node 'etaf-button
+                     (etaf-node 'etaf-ui-button
                                 (list :label (if (etaf-manual-reader--read session :toc)
                                                  "返回正文"
                                                "目录")
@@ -182,7 +182,7 @@ COMPACT keeps only the chapter and section."
                                                    (etaf-manual-reader--ref session :toc)
                                                    (not (etaf-manual-reader--read session :toc)))))
                                 nil))
-                   (etaf-node 'etaf-segmented
+                   (etaf-node 'etaf-ui-segmented
                               (list :value language
                                     :options (etaf-manual-reader--language-options compact)
                                     :on-change (lambda (code)
@@ -380,7 +380,7 @@ on-this-page column; the divider reports candidate widths in pixels and
 SESSION clamps the column it accepts."
   (let ((sidebar (eq kind 'sidebar))
         (cell (etaf-manual-reader--char-width)))
-    (etaf-node 'etaf-pane-resizer
+    (etaf-node 'etaf-ui-pane-resizer
                (list :ref (if sidebar 'etaf-manual-sidebar-resizer
                             'etaf-manual-outline-resizer)
                      :size (etaf-manual-reader--column-pixels
@@ -610,7 +610,7 @@ latest message on the left, and ETAF's live reactive key-hint bar on the right."
                                    :padding-left '(ch 2))
                              (list
                               (etaf-node
-                               'etaf-key-hint-bar
+                               'etaf-ui-key-hint-bar
                                (list :items (etaf-manual-reader--footer-items env)
                                      :show-core (not compact))
                                nil)))))))))

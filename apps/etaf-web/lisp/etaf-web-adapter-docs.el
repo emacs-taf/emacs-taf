@@ -233,7 +233,7 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
             (list
              (etaf-node 'text (list :color dim-tok) (list "语言"))
              (etaf-view
-              (etaf-button :label llbl :variant 'ghost :color accent-tok
+              (etaf-ui-button :label llbl :variant 'ghost :color accent-tok
                            :padding '((lh 0) (ch 0))
                            :aria-label (format "切换语言 %s" llbl)
                            :help-echo lurl
@@ -270,7 +270,7 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                filtered expanded active-key panel-cols on-toggle on-select)
             (etaf-node 'box (list :width 'stretch :padding '((lh 1) (ch 1)))
                        (list (etaf-view
-                              (etaf-empty :title "无匹配章节"
+                              (etaf-ui-empty :title "无匹配章节"
                                           :description "清空关键字查看全部目录。")))))))
     (etaf-node
      'flex (list :flex-direction 'column :width 'stretch
@@ -367,7 +367,7 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
       (list
        (unless dock-sidebar
          (etaf-view
-          (etaf-button :label "≡ 目录" :variant 'ghost :ref 'docs-drawer-trigger
+          (etaf-ui-button :label "≡ 目录" :variant 'ghost :ref 'docs-drawer-trigger
                        :color accent-tok :padding '((lh 0) (ch 1))
                        :help-echo "打开文档目录 (s)"
                        :on-press (if narrow on-open-drawer on-toggle-sidebar))))
@@ -486,13 +486,13 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
                                       :direct t :number-mode activate
                                       :neighbors (:right docs-body)))
             (list (etaf-web-docs--render-sidebar-panel st sidebar-cols nil))))
-         ;; Full-height draggable divider (`etaf-pane-resizer')
+         ;; Full-height draggable divider (`etaf-ui-pane-resizer')
          (when dock-sidebar
            (etaf-node
             'box (list :key 'docs-resizer-slot :height 'stretch :flex-shrink 0)
             (list
              (etaf-view
-              (etaf-pane-resizer
+              (etaf-ui-pane-resizer
                :ref 'docs-pane-resizer
                :size clamped-px
                :min min-px
@@ -503,7 +503,7 @@ truncates dynamically with ellipsis when a title exceeds PANEL-COLS."
          (etaf-web-docs--render-article-pane st right-cols narrow dock-sidebar theme))))
       ;; Left slide-over drawer (automatically suppressed whenever sidebar docks)
       (etaf-view
-       (etaf-drawer
+       (etaf-ui-drawer
         :open (and (not dock-sidebar) (etaf-value drawer-open))
         :title "文档目录"
         :placement 'left

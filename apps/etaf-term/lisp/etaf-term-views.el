@@ -381,7 +381,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
                         collect (cons num ln)))
               (shown (cl-subseq (nreverse matches) 0 (min 14 (length matches)))))
          (etaf-view
-          (etaf-dialog
+          (etaf-ui-dialog
            :open t
            :title "搜索终端输出"
            :width '(ch 68)
@@ -432,7 +432,7 @@ When VP-OVERRIDE is non-nil (a (COLS . ROWS) cons), use it directly."
       ('history
        (let ((rows (etaf-term--store-search-commands query 16)))
          (etaf-view
-          (etaf-dialog
+          (etaf-ui-dialog
            :open t
            :title "命令历史（SQLite）"
            :width '(ch 72)

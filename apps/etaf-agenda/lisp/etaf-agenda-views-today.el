@@ -267,7 +267,7 @@
                        (when on-toggle-habit (funcall on-toggle-habit hid day)))
        (box :width '(ch 2) :flex-shrink 0 "")
        (box :width '(ch 2) :flex-shrink 0
-         (etaf-check-mark :state (if tdone 'done 'empty)
+         (etaf-ui-check-mark :state (if tdone 'done 'empty)
                           :color (if tdone
                                      (etaf-agenda-color :ok)
                                    (etaf-agenda-color :accent))))

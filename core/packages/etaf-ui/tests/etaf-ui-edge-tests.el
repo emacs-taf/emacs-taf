@@ -35,7 +35,7 @@
           (etaf-mount
            (current-buffer)
            (etaf-view
-            (etaf-edge-panel :title "读取设置" :status "12.3.0"
+            (etaf-ui-edge-panel :title "读取设置" :status "12.3.0"
               (expr (etaf-node 'text nil (list "正文一行")))))
            '(:viewport-width 700 :viewport-height 100))
           (let* ((text (buffer-string))
@@ -59,7 +59,7 @@
             (etaf-mount
              (current-buffer)
              (etaf-view
-              (etaf-edge-tabs
+              (etaf-ui-edge-tabs
                :items '((:key notes :label "notes.md")
                         (:key todo :label "todo.md"))
                :active 'notes
@@ -85,14 +85,14 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 60)
-                (etaf-edge-tabs
+                (etaf-ui-edge-tabs
                  :items '((:key notes :label "notes.md")
                           (:key todo :label "todo.md")
                           (:key log :label "log.md"))
                  :active (etaf-value active)
                  :on-change (lambda (key) (etaf-set-value active key))
                  (expr (etaf-node 'text nil (list "正文"))))
-                (etaf-button :ref 'after :label "After"
+                (etaf-ui-button :ref 'after :label "After"
                              :on-press (lambda () (setq after-pressed t)))))
              '(:viewport-width 700 :viewport-height 100))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
@@ -121,9 +121,9 @@
            (current-buffer)
            (etaf-view
             (column :width '(ch 40)
-              (etaf-underline-field :label "仓库地址" :value ""
+              (etaf-ui-underline-field :label "仓库地址" :value ""
                                     :placeholder "还没有填")
-              (etaf-underline-field :label "渲染器" :value "Ebox")))
+              (etaf-ui-underline-field :label "渲染器" :value "Ebox")))
            '(:viewport-width 700 :viewport-height 100))
           (let ((text (buffer-string)))
             (should (string-match-p "仓库地址" text))

@@ -824,13 +824,13 @@ Scrub-commit callback of `etaf-media-watch-hud`.
 
 #### Property: :on-toggle
 
-Toggle callback of `etaf-media-watch-hud`, `etaf-media-watch-stage` and `etaf-reactions`.
+Toggle callback of `etaf-media-watch-hud`, `etaf-media-watch-stage` and `etaf-ui-reactions`.
 
-**Arguments.** Nil or a function; optional on watch views (zero arguments), required on `etaf-reactions` (one argument, the reaction key).
+**Arguments.** Nil or a function; optional on watch views (zero arguments), required on `etaf-ui-reactions` (one argument, the reaction key).
 
-**Semantics.** Toggles play/pause when clicking the HUD play button or video stage (defaulting to `etaf-media-watch-play-pause` when `:watch` is supplied), or reports a toggled reaction chip key in `etaf-reactions`.
+**Semantics.** Toggles play/pause when clicking the HUD play button or video stage (defaulting to `etaf-media-watch-play-pause` when `:watch` is supplied), or reports a toggled reaction chip key in `etaf-ui-reactions`.
 
-**See also.** `etaf-media-watch-hud`, `etaf-media-watch-stage`, `etaf-reactions`.
+**See also.** `etaf-media-watch-hud`, `etaf-media-watch-stage`, `etaf-ui-reactions`.
 
 #### Property: :on-toggle-audio
 

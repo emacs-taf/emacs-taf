@@ -202,7 +202,7 @@ are the group's `:keys' and DIRECTION moves its selection and scrolls past
 the pool's first and last cell.  BARE drops the heading and its count line, so
 the pool fills a small-size card's content area."
   :render
-  ;; Virtualize the exact queue entries via `etaf-virtual-list' so scroll height
+  ;; Virtualize the exact queue entries via `etaf-ui-virtual-list' so scroll height
   ;; matches the live queue length while mounting only visible rows + overscan.
   (let* ((entries (plist-get (etaf-value projection) :entries))
          (offsets (and entries (number-sequence 0 (1- (length entries))))))
@@ -222,7 +222,7 @@ the pool fills a small-size card's content area."
       (text "队列是空的"))
     ;; One windowed virtual scrolling canvas: the wheel scrolls it natively
     ;; while mounting only the visible queue slice plus overscan.
-    (etaf-virtual-list
+    (etaf-ui-virtual-list
      :ref 'ncm-queue-scroll
      :items offsets
      :item-key #'identity
@@ -451,7 +451,7 @@ it."
                (expr (etaf-ncm--format-seconds (etaf-ncm--active-value elapsed)))))
        (flex :flex-direction 'row :flex-grow 1 :flex-basis '(px 0) :min-width '(ch 0)
              :height '(lh 1)
-         (etaf-range :value elapsed :min 0 :max duration
+         (etaf-ui-range :value elapsed :min 0 :max duration
                      :ref seek-ref :fill-ref meter-ref :key-step 5
                      :aria-label "播放进度，点击或拖动跳转"
                      ;; One-pixel rule: a native-style player reads the meter as a
@@ -491,7 +491,7 @@ Controls sit in separated groups so the right edge reads as three ideas
                          :set 'svg :size 0.9 :color (etaf-ncm-color :muted) :min-width 2)
     (flex :flex-direction 'row :width (if compact '(ch 8) '(ch 12)) :height '(lh 1)
           :flex-shrink 0
-      (etaf-range :value (or volume 0) :min 0 :max 100 :ref 'ncm-volume :key-step 5
+      (etaf-ui-range :value (or volume 0) :min 0 :max 100 :ref 'ncm-volume :key-step 5
                   :fill-ref 'ncm-volume-fill
                   :aria-label "音量，点击或拖动调节"
                   :bar-height 8

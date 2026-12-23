@@ -11,8 +11,8 @@
   :setup (etaf-theme-provide theme)
   :view
   (column :width '(ch 50)
-    (etaf-button :ref 'action :label "Apply" :on-press press)
-    (etaf-button :ref 'override :label "Compact"
+    (etaf-ui-button :ref 'action :label "Apply" :on-press press)
+    (etaf-ui-button :ref 'override :label "Compact"
                  :padding '((lh 0) (ch 1)) :border-radius '(px 2)
                  :border '((px 1) solid "#abcdef") :on-press press)
     (etaf-text-input :ref 'field :bind value :hide-label t :width '(ch 24))

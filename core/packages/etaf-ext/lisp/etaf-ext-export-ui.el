@@ -68,7 +68,7 @@
        'flex '(:align-items center :gap ((lh 0) (ch 1)))
        (list (etaf-node 'text (list :color muted) '("分页"))
              (etaf-view
-              (etaf-segmented
+              (etaf-ui-segmented
                :value (plist-get st :page-mode)
                :options '((a4 . "A4") (letter . "Letter") (single . "单页"))
                :on-change (lambda (v) (funcall set-opt :page-mode v))))))
@@ -76,7 +76,7 @@
        'flex '(:align-items center :gap ((lh 0) (ch 1)))
        (list (etaf-node 'text (list :color muted) '("配色"))
              (etaf-view
-              (etaf-segmented
+              (etaf-ui-segmented
                :value (plist-get st :theme)
                :options '((current . "跟随主题") (light . "亮色打印"))
                :on-change (lambda (v) (funcall set-opt :theme v))))))
@@ -84,7 +84,7 @@
        'flex '(:align-items center :gap ((lh 0) (ch 1)))
        (list (etaf-node 'text (list :color muted) '("边距"))
              (etaf-view
-              (etaf-segmented
+              (etaf-ui-segmented
                :value (plist-get st :margin)
                :options '((16 . "紧凑") (28 . "标准") (40 . "宽松"))
                :on-change (lambda (v) (funcall set-opt :margin v))))))
@@ -92,7 +92,7 @@
        'flex '(:align-items center :gap ((lh 0) (ch 1)))
        (list (etaf-node 'text (list :color muted) '("页码"))
              (etaf-view
-              (etaf-segmented
+              (etaf-ui-segmented
                :value (plist-get st :page-numbers)
                :disabled single-p
                :options '((t . "显示") (nil . "隐藏"))
@@ -177,11 +177,11 @@
              (list
               (etaf-node 'text (list :color fg :font-weight 'bold) '("页面导出"))
               (etaf-view
-               (etaf-badge
+               (etaf-ui-badge
                 :text (if rsvg-ok (format "预计 %d 页" pages) "缺 rsvg-convert")
                 :variant (if rsvg-ok 'info 'danger)))))
             (etaf-view
-             (etaf-button :label "[×]" :variant 'ghost :pointer 'hand
+             (etaf-ui-button :label "[×]" :variant 'ghost :pointer 'hand
                           :color muted :padding '((lh 0) (ch 0))
                           :on-press do-close)))))
          (actions
@@ -190,19 +190,19 @@
                    :align-items center :gap ((lh 0) (ch 1)))
            (list
             (etaf-view
-             (etaf-button :label "预览 (v)" :variant 'ghost :pointer 'hand
+             (etaf-ui-button :label "预览 (v)" :variant 'ghost :pointer 'hand
                           :on-press do-preview))
             (etaf-node
              'flex '(:align-items center :gap ((lh 0) (ch 1)))
              (list
               (etaf-view
-               (etaf-button
+               (etaf-ui-button
                 :label "导出 SVG (s)" :variant 'secondary :pointer 'hand
                 :on-press (lambda ()
                             (etaf-ext-export--popup-run-export
                              ctx state-ref 'svg))))
               (etaf-view
-               (etaf-button
+               (etaf-ui-button
                 :label "导出 PDF (p)" :variant 'primary
                 :disabled (not rsvg-ok) :pointer (when rsvg-ok 'hand)
                 :on-press (lambda ()
@@ -220,7 +220,7 @@
       (list
        header
        (etaf-node 'text (list :color muted) (list (format "目标：%s" title)))
-       (etaf-view (etaf-divider :orientation 'horizontal))
+       (etaf-view (etaf-ui-divider :orientation 'horizontal))
        (etaf-ext-export--popup-options-view st muted set-opt)
        (unless rsvg-ok
          (etaf-node
@@ -230,7 +230,7 @@
                  'text (list :color danger)
                  (list (format "缺 rsvg-convert（%s；SVG 可用）"
                                (etaf-ext-export--rsvg-install-hint)))))))
-       (etaf-view (etaf-divider :orientation 'horizontal))
+       (etaf-view (etaf-ui-divider :orientation 'horizontal))
        actions
        (etaf-node 'box '(:padding-top (lh 1))
                   (list (etaf-node

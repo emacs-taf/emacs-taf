@@ -43,7 +43,7 @@
   (let* ((state (etaf-state))
          (count (car state)))
     (etaf-node
-     'etaf-button
+     'etaf-ui-button
      (list :label (format "%s:%s:%s%s" (plist-get row :id) field
                           (etaf-value count) (if value (concat ":" value) ""))
            :ref (cadr state)
@@ -68,7 +68,7 @@
                (etaf-mount
                 buffer
                 (etaf-view
-                 (etaf-table :columns columns :rows nil
+                 (etaf-ui-table :columns columns :rows nil
                              :row-key #'etaf-ui-cell-test--row-key)))))))
         (should (string-match-p "column" message))
         (should (string-match-p (if (= (length columns) 1) "1" "2")
@@ -84,7 +84,7 @@
      (stringp (ebox-render
       (etaf-render
        (etaf-view
-        (etaf-table :columns columns :rows '((:id 1 :name "Ada"))
+        (etaf-ui-table :columns columns :rows '((:id 1 :name "Ada"))
                     :row-key #'etaf-ui-cell-test--row-key))))))))
 
 (ert-deftest etaf-ui-cell-factory-rejects-ref-and-watch-creation ()
@@ -112,7 +112,7 @@
                 (etaf-mount
                  buffer
                  (etaf-view
-                  (etaf-table :rows '((:id 1)) :columns columns
+                  (etaf-ui-table :rows '((:id 1)) :columns columns
                               :row-key #'etaf-ui-cell-test--row-key)))
                 :type 'etaf-render-side-effect-error)))
           (should (equal (cdr failure) (list operation))))
@@ -131,7 +131,7 @@
       (etaf-mount
        buffer
        (etaf-view
-        (etaf-table :columns (etaf-value columns) :rows (etaf-value rows)
+        (etaf-ui-table :columns (etaf-value columns) :rows (etaf-value rows)
                     :row-key #'etaf-ui-cell-test--row-key)))
       (should (= 4 (length etaf-ui-cell-test--states)))
       (let* ((state (assoc '(1 :a) etaf-ui-cell-test--states))
@@ -163,7 +163,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-data-grid :controller controller :columns (etaf-value columns)
+            (etaf-ui-data-grid :controller controller :columns (etaf-value columns)
                             :row-key #'etaf-ui-cell-test--row-key)))
           (let* ((state (assoc '(1 :a) etaf-ui-cell-test--states))
                  (ref (nth 2 state)))
@@ -204,7 +204,7 @@
       (etaf-mount
        buffer
        (etaf-view
-        (etaf-table :rows (etaf-value rows) :columns (etaf-value columns)
+        (etaf-ui-table :rows (etaf-value rows) :columns (etaf-value columns)
                     :row-key #'etaf-ui-cell-test--row-key)))
       (let* ((runtime (etaf-runtime-for-buffer buffer))
              (name (assoc '(1 :name) etaf-ui-cell-test--states))
@@ -253,7 +253,7 @@
       (etaf-mount
        buffer
        (etaf-view
-        (etaf-table :rows (etaf-value rows) :columns columns
+        (etaf-ui-table :rows (etaf-value rows) :columns columns
                     :row-key #'etaf-ui-cell-test--row-key)))
       (let* ((runtime (etaf-runtime-for-buffer buffer))
              (generation (etaf-runtime-revision runtime))
@@ -285,7 +285,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-data-grid :controller controller :columns columns
+            (etaf-ui-data-grid :controller controller :columns columns
                             :row-key #'etaf-ui-cell-test--row-key
                             :row-ref row-ref :on-row-press (lambda (row) (setq pressed row)))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
@@ -327,8 +327,8 @@
   (let* ((cells (list (list :width 4 :text "ab")
                       (list :width 3 :text "1" :align 'right)
                       (list :width 3 :text "xyzzy" :align 'center)))
-         (line (etaf-cell-line cells :border-color "#111111" :stripe 'glyph)))
-    (should (= (length line) (etaf-cell-line-width cells)))
+         (line (etaf-ui-cell-line cells :border-color "#111111" :stripe 'glyph)))
+    (should (= (length line) (etaf-ui-cell-line-width cells)))
     (should (equal (substring-no-properties line 0 6) " ab   "))
     (should (eq (aref line 6) ?▕))
     (should (equal (substring-no-properties line 7 12) "   1 "))
@@ -339,9 +339,9 @@
 (ert-deftest etaf-ui-cell-line-paints-ebox-stripes-and-the-row-rule ()
   "Separators are one-pixel spaces unless asked for a glyph, and carry the rule."
   (let* ((cells (list (list :width 2 :text "a" :edge "#ff0000")))
-         (px (etaf-cell-line cells :border-color "#00ff00" :rule t :rule-color "#0000ff"
+         (px (etaf-ui-cell-line cells :border-color "#00ff00" :rule t :rule-color "#0000ff"
                              :leading-edge "#ffff00"))
-         (glyph (etaf-cell-line cells :border-color "#00ff00" :stripe 'glyph)))
+         (glyph (etaf-ui-cell-line cells :border-color "#00ff00" :stripe 'glyph)))
     (should (= (length px) 6))
     (should (equal (get-text-property 0 'display px) '(space :width (1))))
     (should (equal (etaf-ui-cell-line-test--face px 0 :background) "#ffff00"))
@@ -363,7 +363,7 @@
                        (list (list :width 2 :text "a\tb"))
                        (list (list :width 2 :text "a" :align 'middle))
                        '((:text "a"))))
-    (should-error (etaf-cell-line cells :border-color "#000000")
+    (should-error (etaf-ui-cell-line cells :border-color "#000000")
                   :type 'error)))
 
 (defun etaf-ui-cell-metrics-test--display-values (text)

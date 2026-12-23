@@ -45,8 +45,8 @@
            :view (etaf-view
                   (box :width 'stretch :height 'stretch
                        :padding '((lh 0) (ch 2) (lh 1) (ch 2))
-                    (column (etaf-label :text "FontBody")
-                            (etaf-button :label "FontButton")
+                    (column (etaf-ui-label :text "FontBody")
+                            (etaf-ui-button :label "FontButton")
                             (etaf-text-input :value "FontInput" :hide-label t)))))
           (let ((buffer (etaf-desktop-mount desktop)))
             (dolist (text '("FontTitle" "FontBody" "FontButton" "FontInput"))

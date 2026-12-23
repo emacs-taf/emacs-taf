@@ -52,16 +52,16 @@
   "Return the action row for SESSION."
   (etaf-view
    (flex :column-gap '(ch 1) :justify-content 'center :align-items 'center
-        (etaf-button
+        (etaf-ui-button
          :label (if (etaf-value (etaf-pomodoro--session-running session))
                     "暂停" "开始")
          :variant 'primary
          :on-press (lambda () (etaf-pomodoro-toggle session)))
-        (etaf-button :label "重置" :variant 'ghost
+        (etaf-ui-button :label "重置" :variant 'ghost
                      :on-press (lambda () (etaf-pomodoro-reset session)))
-        (etaf-button :label "+5" :variant 'ghost
+        (etaf-ui-button :label "+5" :variant 'ghost
                      :on-press (lambda () (etaf-pomodoro-extend session)))
-        (etaf-button :label "风格" :variant 'ghost
+        (etaf-ui-button :label "风格" :variant 'ghost
                      :on-press (lambda () (etaf-pomodoro-next-style session))))))
 
 (defun etaf-pomodoro--ring-image (fraction palette)
@@ -190,12 +190,12 @@ renderer's own map keeps scrolling and closing."
                      (_ (etaf-pomodoro--minimal-body left on))))
              (expr (etaf-pomodoro--progress-line fraction))
              (expr (etaf-pomodoro--buttons session))
-             (etaf-divider)
+             (etaf-ui-divider)
              (flex :width 'stretch :justify-content 'space-between
                    :align-items 'center
-                   (etaf-label :text (format "%d 分钟" (round total-seconds 60))
+                   (etaf-ui-label :text (format "%d 分钟" (round total-seconds 60))
                                :variant 'muted)
-                   (etaf-label :text "p 暂停 · r 重置 · t 风格"
+                   (etaf-ui-label :text "p 暂停 · r 重置 · t 风格"
                                :variant 'muted)))))))
 
 (provide 'etaf-pomodoro-views)

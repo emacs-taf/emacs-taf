@@ -29,11 +29,11 @@ Render controlled tabs from unique scalar keys and labels.
 **Example.**
 
 ```elisp
-(etaf-tabs :active tab :on-change #'select-tab
+(etaf-ui-tabs :active tab :on-change #'select-tab
            :items '((:key all :label "All" :count 12) (:key open :label "Open")))
 ```
 
-**See also.** `etaf-steps`, `etaf-accordion`.
+**See also.** `etaf-ui-steps`, `etaf-ui-accordion`.
 
 #### Component: etaf-breadcrumb (&key items on-select)
 
@@ -47,7 +47,7 @@ Render a navigation trail of strings; ON-SELECT receives a zero-based index.
 
 **Errors.** `error→ etaf-component-call-error` when ITEMS is empty or not a proper list of strings, or ON-SELECT is neither a function nor nil.
 
-**Example.** `(etaf-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)` 
+**Example.** `(etaf-ui-breadcrumb :items '("Home" "Docs" "API") :on-select #'go-to)` 
 
 #### Component: etaf-steps (&key items current on-change orientation start list-style)
 
@@ -64,15 +64,15 @@ Render ordered steps as a horizontal interactive stepper strip or a static verti
 **Example.**
 
 ```elisp
-(etaf-steps :current 'account :on-change #'goto-step
+(etaf-ui-steps :current 'account :on-change #'goto-step
             :items '((:key account :label "Account") (:key billing :label "Billing")))
 ```
 
 ```elisp :figure A breadcrumb trail and a tabs strip
 (etaf-view
  (column :width '(ch 44) :item-gap '(lh 1)
-   (etaf-breadcrumb :items '("手册" "样式" "选择器"))
-   (etaf-tabs :items '((:key overview :label "概览")
+   (etaf-ui-breadcrumb :items '("手册" "样式" "选择器"))
+   (etaf-ui-tabs :items '((:key overview :label "概览")
                        (:key details :label "细节"))
               :active 'overview
               :on-change #'ignore)))
@@ -97,7 +97,7 @@ Render controlled disclosure sections. Items contain `:key`, `:label` and string
 **Example.**
 
 ```elisp
-(etaf-accordion :open open :on-toggle (lambda (next) (setq open next)) :multiple nil
+(etaf-ui-accordion :open open :on-toggle (lambda (next) (setq open next)) :multiple nil
                 :items '((:key a :label "Details" :content "Body")))
 ```
 
@@ -116,12 +116,12 @@ Render nested items with caller-owned expanded keys and selection callbacks.
 **Example.**
 
 ```elisp
-(etaf-tree :expanded expanded :on-toggle #'toggle-node :on-select #'open-file
+(etaf-ui-tree :expanded expanded :on-toggle #'toggle-node :on-select #'open-file
            :items '((:key src :label "src"
                           :children ((:key main :label "main.el")))))
 ```
 
-**See also.** `etaf-list`.
+**See also.** `etaf-ui-list`.
 
 #### Component: etaf-list (&key items on-select checkbox selected)
 
@@ -138,7 +138,7 @@ Render a selectable list. ITEMS contain `:key`, `:title` and optional `:descript
 **Example.**
 
 ```elisp
-(etaf-list :on-select #'open-item
+(etaf-ui-list :on-select #'open-item
            :items '((:key a :title "Alpha" :description "first")
                     (:key b :title "Beta")))
 ```
@@ -158,7 +158,7 @@ Render a windowed virtual scrolling list whose mounted Host count stays proporti
 **Example.**
 
 ```elisp
-(etaf-virtual-list
+(etaf-ui-virtual-list
  :items rows
  :item-key (lambda (row) (plist-get row :id))
  :item-height 1
@@ -167,7 +167,7 @@ Render a windowed virtual scrolling list whose mounted Host count stays proporti
                 (etaf-view (text (expr (plist-get row :title))))))
 ```
 
-**See also.** `etaf-list`, `etaf-text-grid`.
+**See also.** `etaf-ui-list`, `etaf-text-grid`.
 
 ## Pagination
 
@@ -188,7 +188,7 @@ Render a controlled pager whose callbacks follow its committed CONTROLLER.
 **Example.**
 
 ```elisp
-(etaf-pagination :controller controller :previous-ref 'prev :next-ref 'next)
+(etaf-ui-pagination :controller controller :previous-ref 'prev :next-ref 'next)
 ```
 
 **See also.** `etaf-data-next-page`, `:ui-pagination-muted-fg`.
@@ -291,9 +291,9 @@ The color of the pagination summary line.
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-tabs :active 'all :on-change #'ignore
+   (etaf-ui-tabs :active 'all :on-change #'ignore
               :items '((:key all :label "All" :count 12) (:key open :label "Open")))
-   (etaf-list :on-select #'ignore
+   (etaf-ui-list :on-select #'ignore
               :items '((:key a :title "Alpha" :description "first")
                        (:key b :title "Beta")))))
 ```

@@ -445,7 +445,7 @@
              (box :width '(ch 2) :flex-shrink 0 :tab-index -1 :pointer 'hand
                   :help-echo (etaf-agenda-tr (if done "Undo done (x)" "Mark done (x)"))
                   :on-press (lambda () (when on-toggle (funcall on-toggle rid)))
-               (etaf-check-mark :state (if done 'done 'empty)
+               (etaf-ui-check-mark :state (if done 'done 'empty)
                                 :color (cond (done (etaf-agenda-color :ok))
                                              ((eql prio 1) (etaf-agenda-color :danger))
                                              (t (etaf-agenda-color :muted)))))

@@ -473,7 +473,7 @@
          (base (tabella-model--find-base snap bid))
          (data (plist-get peek :data)))
     (etaf-node
-     'etaf-dialog
+     'etaf-ui-dialog
      (list :open t
            :title "◫ 居中详情预览（按 O 切换形态）"
            :width '(ch 78)
@@ -510,7 +510,7 @@
            (on-change (plist-get actions :on-palette-query))
            (on-close (plist-get actions :on-close-overlays)))
       (etaf-node
-       'etaf-dialog
+       'etaf-ui-dialog
        (list :open t
              :title "快速跳转与搜索"
              :width '(ch 66)
@@ -661,7 +661,7 @@
                 (opts (alist-get 'options prop))
                 (is-status (eq kind 'status)))
            (etaf-node
-            'etaf-dialog
+            'etaf-ui-dialog
             (list :open t
                   :title (format "选择%s" (or (alist-get 'name prop) key))
                   :width '(ch 38) :compact t :close-label "取消" :on-close on-close)
@@ -734,7 +734,7 @@
                 (name (or (plist-get pop :name) key))
                 (is-title (equal key "title")))
            (etaf-node
-            'etaf-dialog
+            'etaf-ui-dialog
             (list :open t :title (format "列「%s」操作" name)
                   :width '(ch 42) :compact t :close-label "关闭" :on-close on-close)
             (list
@@ -768,7 +768,7 @@
                 (cur-dir (and (car cur-sorts) (alist-get 'dir (car cur-sorts))))
                 (props (tabella-schema-properties base)))
            (etaf-node
-            'etaf-dialog
+            'etaf-ui-dialog
             (list :open t :title "排序方式"
                   :width '(ch 48) :compact t :close-label "关闭" :on-close on-close)
             (list
@@ -822,7 +822,7 @@
                 (prio-prop (tabella-schema-find-property base "priority"))
                 (done-prop (tabella-schema-find-property base "done")))
             (etaf-node
-             'etaf-dialog
+             'etaf-ui-dialog
              (list :open t :title "快捷筛选"
                    :width '(ch 60) :compact t :close-label "关闭" :on-close on-close)
             (list
@@ -891,7 +891,7 @@
                 (groupable (seq-filter (lambda (p) (member (alist-get 'type p) '("status" "select" "checkbox")))
                                        (tabella-schema-properties base))))
            (etaf-node
-            'etaf-dialog
+            'etaf-ui-dialog
             (list :open t :title "看板分组设置"
                   :width '(ch 42) :compact t :close-label "关闭" :on-close on-close)
             (list
@@ -927,7 +927,7 @@
                            (format "将「%s」转换为类型" key)
                          "选择新属性列类型")))
            (etaf-node
-            'etaf-dialog
+            'etaf-ui-dialog
             (list :open t :title title
                   :width '(ch 50) :compact t :close-label "取消" :on-close on-close)
             (list
@@ -1098,7 +1098,7 @@
            ;; Thin draggable sidebar resizer
            (when show-sb
              (etaf-view
-              (etaf-pane-resizer
+              (etaf-ui-pane-resizer
                :ref 'tabella-sidebar-resizer
                :side 'right
                :size sb-px
@@ -1152,7 +1152,7 @@
                       (cond
                        ((null proj)
                         (etaf-view
-                         (etaf-empty :title "未找到数据表"
+                         (etaf-ui-empty :title "未找到数据表"
                                      :description "点击左侧「数据表 +」新建第一张表")))
                        ((equal (plist-get proj :view-type) "board")
                         (tabella-views-board
@@ -1167,7 +1167,7 @@
                      (list :width 'stretch :padding '((lh 4) (ch 2)))
                      (list
                       (etaf-view
-                       (etaf-empty :title "欢迎来到 Tabella"
+                       (etaf-ui-empty :title "欢迎来到 Tabella"
                                    :description "点击下方按钮新建第一个页面，或从左侧新建数据表"
                                    :action-label "+ 新建页面"
                                    :on-action (plist-get actions :on-new-page))))))))))))
@@ -1181,7 +1181,7 @@
         ;; Responsive Left Sidebar Drawer on Medium / Narrow frames
         (when (and sb-drawer (not show-sb))
           (etaf-node
-           'etaf-dialog
+           'etaf-ui-dialog
            (list :open t
                  :title "导航栏"
                  :width '(ch 34)
@@ -1221,7 +1221,7 @@
                      (list :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
                            :height '(lh 1) :overflow 'hidden)
                      (list (etaf-view
-                            (etaf-key-hint-bar :items hint-items
+                            (etaf-ui-key-hint-bar :items hint-items
                                                :show-core wide-footer))))
           (when wide-footer
             (etaf-node 'box

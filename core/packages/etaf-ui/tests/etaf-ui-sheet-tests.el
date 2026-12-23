@@ -103,7 +103,7 @@
     (cl-loop for (key value) on overrides by #'cddr
              do (setq spec (plist-put spec key value)))
     (with-current-buffer buffer
-      (etaf-mount buffer (etaf-node 'etaf-sheet spec nil)))
+      (etaf-mount buffer (etaf-node 'etaf-ui-sheet spec nil)))
     (list :buffer buffer
           :runtime (etaf-runtime-for-buffer buffer)
           :version version :cursor cursor :region region :editing editing
@@ -128,7 +128,7 @@
           (should-not (string-match-p "c20.0"
                                       (etaf-ui-sheet-test--text buffer)))
           (etaf-set-value (plist-get sheet :cursor) (cons 5000 1))
-          (etaf-sheet-reveal (plist-get sheet :runtime) 'sheet-under-test)
+          (etaf-ui-sheet-reveal (plist-get sheet :runtime) 'sheet-under-test)
           (should (string-match-p "c5000.1"
                                   (etaf-ui-sheet-test--text buffer)))
           (should-not (string-match-p "c0.0"
@@ -142,11 +142,11 @@
     (unwind-protect
         (let ((buffer (plist-get sheet :buffer)))
           (should (string-match-p "c0\\.0" (etaf-ui-sheet-test--text buffer)))
-          (etaf-sheet-scroll (plist-get sheet :runtime) 'sheet-under-test 3)
+          (etaf-ui-sheet-scroll (plist-get sheet :runtime) 'sheet-under-test 3)
           (should (string-match-p "c3\\.0" (etaf-ui-sheet-test--text buffer)))
           (should-not (string-match-p "c0\\.0" (etaf-ui-sheet-test--text buffer)))
           (should (equal (etaf-value (plist-get sheet :cursor)) (cons 0 0)))
-          (etaf-sheet-scroll (plist-get sheet :runtime) 'sheet-under-test -3)
+          (etaf-ui-sheet-scroll (plist-get sheet :runtime) 'sheet-under-test -3)
           (should (string-match-p "c0\\.0" (etaf-ui-sheet-test--text buffer))))
       (etaf-ui-sheet-test--unmount sheet))))
 
@@ -210,7 +210,7 @@
     (unwind-protect
         (let ((buffer (plist-get sheet :buffer))
               (runtime (plist-get sheet :runtime)))
-          (etaf-sheet-begin-edit runtime 'sheet-under-test
+          (etaf-ui-sheet-begin-edit runtime 'sheet-under-test
                                  (plist-get sheet :editing) (cons 1 1))
           (should (equal (etaf-value (plist-get sheet :editing)) (cons 1 1)))
           (should (etaf-text-input-active-p runtime))
@@ -219,7 +219,7 @@
                                       (etaf-ui-sheet-test--text buffer)))
           (etaf-text-input-end 'blur)
           (etaf-set-value (plist-get sheet :editing) nil)
-          (etaf-sheet-begin-edit runtime 'sheet-under-test
+          (etaf-ui-sheet-begin-edit runtime 'sheet-under-test
                                  (plist-get sheet :editing) (cons 1 1))
           (etaf-text-input-end)
           (should (equal (funcall (plist-get sheet :commits))
@@ -252,7 +252,7 @@
                              (list :rows 1 :columns 1 :height 1 :widths (vector 3)
                                    :cell-text #'ignore :cursor (etaf-ref (cons 0 0))
                                    :on-commit #'ignore :header 42)))
-          (should-error (etaf-mount buffer (etaf-node 'etaf-sheet props nil))
+          (should-error (etaf-mount buffer (etaf-node 'etaf-ui-sheet props nil))
                         :type 'etaf-component-call-error))
       (when-let* ((runtime (etaf-runtime-for-buffer buffer)))
         (etaf-unmount runtime))

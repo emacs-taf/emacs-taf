@@ -401,7 +401,7 @@ The button sizes itself from its label, and the wrapper refuses to shrink,
 so a cramped row moves the search field instead of clipping the word."
   :view
   (box :flex-shrink 0 :visibility (if hidden 'hidden 'visible)
-    (etaf-button :label label
+    (etaf-ui-button :label label
                  :variant (if primary 'primary 'ghost)
                  :pointer (if primary 'hand nil)
                  :help-echo help :on-press on-press)))

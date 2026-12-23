@@ -306,7 +306,7 @@
             :on-add-area (plist-get actions :on-add-area)
             :on-add-project (plist-get actions :on-add-project)
             :on-view-trash (plist-get actions :on-view-trash)))
-         (etaf-pane-resizer
+         (etaf-ui-pane-resizer
           :if show-sb :ref 'agenda-sidebar-resizer :side 'right :size sb-px
           :min (* 18 char-px) :max (* 34 char-px)
           :on-change (lambda (px)
@@ -325,7 +325,7 @@
                  :on-direction (plist-get actions :on-direction)
                  :ref 'etaf-agenda-main
            (expr (etaf-agenda-shell--active-page view model actions)))
-         (etaf-pane-resizer
+         (etaf-ui-pane-resizer
           :if (and show-rail show-main)
           :ref 'agenda-rail-resizer :side 'left :size rl-px
           :min (* 24 char-px) :max (* 42 char-px)

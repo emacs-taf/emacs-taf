@@ -656,7 +656,7 @@ Elevated write permissions use a subtle warm dot rather than a neon box."
          'column (list :width 'stretch :background-color surface
                        :border (list '(px 1) 'solid border-soft)
                        :padding '((lh 2) (ch 3)))
-         (list (etaf-view (etaf-empty :title "未选择扩展"
+         (list (etaf-view (etaf-ui-empty :title "未选择扩展"
                                       :description "请在左侧卡片列表中选择一个扩展查看详情。"))))
       (let* ((info (etaf-ext-info id))
              (name (plist-get info :name))
@@ -772,7 +772,7 @@ Elevated write permissions use a subtle warm dot rather than a neon box."
            ;; Circuit breaker alert when suspended
            (when susp
              (etaf-view
-              (etaf-alert
+              (etaf-ui-alert
                :title "熔断保护已触发"
                :message (format "扩展连续报错 %d 次，已自动暂停并清理其页面表现。按 R 或点击「解除熔断」可重新启用。"
                                 etaf-ext-circuit-breaker-threshold)
@@ -1225,7 +1225,7 @@ Elevated write permissions use a subtle warm dot rather than a neon box."
                               id (eq id sel) target-rt left-cols select-fn toggle-fn theme))
                            ids)
                  (list (etaf-view
-                        (etaf-empty :title "暂无匹配扩展"
+                        (etaf-ui-empty :title "暂无匹配扩展"
                                     :description "调整筛选标签或搜索词，或通过 etaf-ext-define 注册新扩展。"))))))
           (etaf-node
            'flex (list :width 'stretch :height (list 'lh body-height)
@@ -1244,7 +1244,7 @@ Elevated write permissions use a subtle warm dot rather than a neon box."
                              id (eq id sel) target-rt left-cols select-fn toggle-fn theme))
                           ids)
                 (list (etaf-view
-                       (etaf-empty :title "暂无匹配扩展"
+                       (etaf-ui-empty :title "暂无匹配扩展"
                                    :description "调整筛选条件或按 / 清除搜索词。"))))
               (when (and (not short-p) (<= (length ids) 3))
                 (list

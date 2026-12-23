@@ -31,12 +31,12 @@ Show controlled OPEN content on Ebox's root layer, anchored to a unique semantic
 **Example.**
 
 ```elisp
-(etaf-popover :open open :anchor 'status-chip :title "Details"
+(etaf-ui-popover :open open :anchor 'status-chip :title "Details"
               :on-close (lambda () (setf open nil))
               (text "All checks passed."))
 ```
 
-**See also.** `etaf-dialog`, `etaf-tooltip`.
+**See also.** `etaf-ui-dialog`, `etaf-ui-tooltip`.
 
 ## The dialog component
 
@@ -57,42 +57,42 @@ Show a controlled modal panel using the same floating surface as Popover.
 **Example.**
 
 ```elisp
-(etaf-dialog :open ask :title "Confirm" :width '(ch 40)
+(etaf-ui-dialog :open ask :title "Confirm" :width '(ch 40)
              :on-close (lambda () (setf ask nil))
              (text "Proceed?")
              (slot :name 'footer
-               (etaf-button :label "Delete" :variant 'primary :on-press #'delete)))
+               (etaf-ui-button :label "Delete" :variant 'primary :on-press #'delete)))
 ```
 
-**See also.** `etaf-popover`, `etaf-confirm-dialog`, `etaf-portal-register-host`, `etaf-portal-host`, `etaf-ui-modal-use-child-frame`.
+**See also.** `etaf-ui-popover`, `etaf-ui-confirm-dialog`, `etaf-portal-register-host`, `etaf-portal-host`, `etaf-ui-modal-use-child-frame`.
 
 #### Variable: etaf-ui-modal-use-child-frame
 
-Boolean flag controlling whether centered `etaf-dialog` modals project through the registered `child-frame` Portal host (`etaf-portal-host`) on graphical displays, default nil.
+Boolean flag controlling whether centered `etaf-ui-dialog` modals project through the registered `child-frame` Portal host (`etaf-portal-host`) on graphical displays, default nil.
 
 **Semantics.** The default nil renders all modal dialogs inside the parent application buffer using single-pass viewport centering and incremental text updates for fast, uniform cross-platform behavior. Set this variable to non-nil when a `child-frame` Portal host is registered via `etaf-portal-register-host` (such as by `etaf-posframe`) to opt into floating child-frame modals on graphical displays. Batch and terminal displays always use in-buffer rendering regardless of this flag.
 
-**See also.** `etaf-portal-register-host`, `etaf-portal-host`, `etaf-dialog`.
+**See also.** `etaf-portal-register-host`, `etaf-portal-host`, `etaf-ui-dialog`.
 
 #### Variable: etaf-ui-modal-backdrop-brightness
 
-Default brightness factor (`0.0` to `1.0`, default `0.86`) applied to the modal backdrop scrim behind `etaf-dialog` and `etaf-drawer`.
+Default brightness factor (`0.0` to `1.0`, default `0.86`) applied to the modal backdrop scrim behind `etaf-ui-dialog` and `etaf-ui-drawer`.
 
 **Semantics.** Values below `1.0` gently dim the painted background while keeping underlying cards and text legible; `1.0` preserves full brightness while still blocking click-through.
 
-**See also.** `etaf-dialog`, `etaf-drawer`, `etaf-ui-modal-backdrop-animated`.
+**See also.** `etaf-ui-dialog`, `etaf-ui-drawer`, `etaf-ui-modal-backdrop-animated`.
 
 #### Variable: etaf-ui-modal-placement
 
-Default placement symbol (`center`, `right`, `left`, `top`, or `bottom`; default `center`) used by `etaf-dialog` when `:placement` is omitted.
+Default placement symbol (`center`, `right`, `left`, `top`, or `bottom`; default `center`) used by `etaf-ui-dialog` when `:placement` is omitted.
 
-**See also.** `etaf-dialog`, `etaf-drawer`.
+**See also.** `etaf-ui-dialog`, `etaf-ui-drawer`.
 
 #### Variable: etaf-ui-modal-backdrop-animated
 
 When non-nil, fade modal backdrop brightness in over multiple timer ticks; default nil applies `etaf-ui-modal-backdrop-brightness` in one pass on open.
 
-**See also.** `etaf-ui-modal-backdrop-brightness`, `etaf-dialog`, `etaf-drawer`.
+**See also.** `etaf-ui-modal-backdrop-brightness`, `etaf-ui-dialog`, `etaf-ui-drawer`.
 
 ## Keyboard help
 
@@ -114,7 +114,7 @@ Present an effective keyboard snapshot in a searchable, read-only modal.
 
 **Example.** `(etaf-key-help :data snapshot :on-close close)`
 
-**See also.** `etaf-help`, `etaf-help-data`, `etaf-dialog`, `etaf-kbd`.
+**See also.** `etaf-help`, `etaf-help-data`, `etaf-ui-dialog`, `etaf-ui-kbd`.
 
 ## Tooltips and toasts
 
@@ -126,19 +126,19 @@ Show controlled short text near an anchor using Popover placement. The caller co
 
 **Arguments.** OPEN is a value, ref or computed. ANCHOR is the semantic ID. TEXT is a string or reactive string. PLACEMENT defaults to `top-start`. ON-CLOSE is required.
 
-**Semantics.** The tooltip is a small anchored popover carrying one label, so its dismissal, focus scope and layer behavior are exactly those of `etaf-popover`. Because visibility is controlled, an application decides when a hint is appropriate — a button's event callback, not an implicit hover timer, is the usual trigger.
+**Semantics.** The tooltip is a small anchored popover carrying one label, so its dismissal, focus scope and layer behavior are exactly those of `etaf-ui-popover`. Because visibility is controlled, an application decides when a hint is appropriate — a button's event callback, not an implicit hover timer, is the usual trigger.
 
 **Returns.** A View.
 
 **Errors.** `error→ etaf-component-call-error` when TEXT does not resolve to a string or ON-CLOSE is not a function.
 
-**Example.** `(etaf-tooltip :open hint :anchor 'copy-button :text "Copy" :on-close #'hide-hint)`
+**Example.** `(etaf-ui-tooltip :open hint :anchor 'copy-button :text "Copy" :on-close #'hide-hint)`
 
 #### Component: etaf-toast (&key open anchor message title variant on-close)
 
 Show a controlled dismissible anchored notification. The caller owns its lifecycle and message state.
 
-**Arguments.** MESSAGE is a string or reactive string. TITLE defaults to `"Notification"`. VARIANT selects the semantic status color and defaults to `info`. ANCHOR and ON-CLOSE follow `etaf-popover`; the width is `(ch 42)` and the placement `top-end`.
+**Arguments.** MESSAGE is a string or reactive string. TITLE defaults to `"Notification"`. VARIANT selects the semantic status color and defaults to `info`. ANCHOR and ON-CLOSE follow `etaf-ui-popover`; the width is `(ch 42)` and the placement `top-end`.
 
 **Semantics.** The body shows a status badge carrying the capitalized variant name above the message, so a success, warning, danger or info notice reads with the same status colors as the rest of the catalog. The toast never expires by itself: the application decides when to clear OPEN and remove it.
 
@@ -149,7 +149,7 @@ Show a controlled dismissible anchored notification. The caller owns its lifecyc
 **Example.**
 
 ```elisp
-(etaf-toast :open notice :anchor 'status-chip :message "Saved" :variant 'success
+(etaf-ui-toast :open notice :anchor 'status-chip :message "Saved" :variant 'success
             :on-close (lambda () (setf notice nil)))
 ```
 
@@ -172,9 +172,9 @@ Show a controlled 5-way modal or non-modal surface (`right`, `left`, `top`, `bot
 **Example.**
 
 ```elisp
-(etaf-drawer :open filters :title "Filters" :placement 'right
+(etaf-ui-drawer :open filters :title "Filters" :placement 'right
              :on-close (lambda () (setf filters nil))
-             (etaf-checkbox :label "Only stale"))
+             (etaf-ui-checkbox :label "Only stale"))
 ```
 
 ## Confirmations and outside clicks
@@ -191,9 +191,9 @@ Ask a nonempty string PROMPT with the native yes/no minibuffer from a Host callb
 
 **Errors.** `error→ etaf-event-error` outside a Host event callback; `error→ etaf-view-error` when PROMPT is not a nonempty string.
 
-**Example.** `(etaf-confirm-dialog "Delete this file?")`
+**Example.** `(etaf-ui-confirm-dialog "Delete this file?")`
 
-**See also.** `etaf-dialog`.
+**See also.** `etaf-ui-dialog`.
 
 #### Function: etaf-ui-dismiss-outside-press ()
 
@@ -209,12 +209,12 @@ Dismiss every mounted floating surface in the current event's Runtime whose pane
 
 ```elisp
 (box :ref 'shell :on-press-capture #'etaf-ui-dismiss-outside-press
-  (etaf-popover :open open :anchor 'status-chip
+  (etaf-ui-popover :open open :anchor 'status-chip
                 :on-close (lambda () (setf open nil))
                 (text "Details")))
 ```
 
-**See also.** `etaf-popover`, `etaf-drawer`.
+**See also.** `etaf-ui-popover`, `etaf-ui-drawer`.
 
 #### Component: etaf-drop-zone (&key side lines cols rows label ratio accent ref)
 
@@ -226,14 +226,14 @@ Render LINES as a pane whose drop preview sits on SIDE.
 
 **Semantics.** With SIDE nil, LINES are painted unchanged. Otherwise the preview takes RATIO of the pane, names LABEL on its dashed rule and keeps the pane's own text inside it, so a reader sees both where the pane will land and what it will cover without shifting when the pointer lets go. The tint is ACCENT mixed into the pane surface, which is how a text frame shows translucency.
 
-**See also.** `etaf-drawer`, [Dragging and gestures](dragging-and-gestures.md).
+**See also.** `etaf-ui-drawer`, [Dragging and gestures](dragging-and-gestures.md).
 
 ## Errors and recovery
 
 - `error→ etaf-component-call-error` reports every rejected prop through `etaf-check-prop`, naming the component, property, received value and expectation: a missing or non-function ON-CLOSE, a bad anchor, a malformed fixed height, a non-boolean flag or a non-string title.
 - Dismissal is a request, never a state change: Escape, the header `x` and an outside press all run ON-CLOSE, and the application decides whether the surface closes. A callback that ignores the request leaves the surface open.
 - A closing dialog or drawer restores focus to the control that opened it, or to the nearest still-valid target along the nesting chain; an unmounted return target is skipped rather than signaling.
-- A rejected or cancelled confirmation changes nothing: `etaf-confirm-dialog` returns nil on no and aborts the callback on C-g, so the caller's state stays as it was.
+- A rejected or cancelled confirmation changes nothing: `etaf-ui-confirm-dialog` returns nil on no and aborts the callback on C-g, so the caller's state stays as it was.
 
 **See also.** [UI Overview](ui-overview.md#errors-and-recovery), [Focus](focus.md).
 
@@ -241,6 +241,6 @@ Render LINES as a pane whose drop preview sits on SIDE.
 (etaf-view
  (column :width '(ch 60) :height '(lh 18)
    (box :id 'status-chip (text "Status: ready"))
-   (etaf-popover :open t :anchor 'status-chip :title "Details" :on-close #'ignore
+   (etaf-ui-popover :open t :anchor 'status-chip :title "Details" :on-close #'ignore
                  (column (text "All checks passed.")))))
 ```

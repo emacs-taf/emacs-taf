@@ -200,7 +200,7 @@
         (border-soft (etaf-web-discourse--border :web-border-soft "#eaeef2" 1))
         (hover-bg (etaf-theme-token :web-hover-bg "#f4f7fa")))
     (if (null cats)
-        (etaf-view (etaf-empty :title "暂无分类数据"
+        (etaf-view (etaf-ui-empty :title "暂无分类数据"
                                :description "该论坛未公开分类目录。"))
       (etaf-node
        'column (list :width 'stretch :item-gap '(lh 0))
@@ -440,7 +440,7 @@ align along one vertical axis."
       (list
        (unless dock-sidebar
          (etaf-view
-          (etaf-button :label "≡ 分类" :variant 'ghost :color accent-tok
+          (etaf-ui-button :label "≡ 分类" :variant 'ghost :color accent-tok
                        :padding '((lh 0) (ch 1))
                        :help-echo "打开论坛导航栏 (s)" :on-press on-toggle-sidebar)))
        (unless dock-sidebar
@@ -492,7 +492,7 @@ align along one vertical axis."
                   for idx from 0
                   collect (etaf-web-discourse--render-topic-row
                            tp idx (eql idx selected-idx) narrow-rows navigate))
-       (list (etaf-view (etaf-empty :title "没有找到话题"
+       (list (etaf-view (etaf-ui-empty :title "没有找到话题"
                                     :description "换个关键词或分类再试试。"))))))))
 
 (defun etaf-web-discourse--render-feed-footer (page-num topics more-url loading-more
@@ -514,7 +514,7 @@ align along one vertical axis."
                                       page-num (length topics))))
              (when more-url
                (etaf-view
-                (etaf-button
+                (etaf-ui-button
                  :label (if loading-more "加载中…" "加载更多 →")
                  :variant 'secondary :disabled (and loading-more t)
                  :ref 'discourse-load-more :padding '((lh 0) (ch 1))
@@ -550,7 +550,7 @@ align along one vertical axis."
               (etaf-node 'text (list :color accent-tok)
                          (list (format "搜索结果：%s（%d 条）" active-search (length topics))))
               (etaf-view
-               (etaf-button :label "清除搜索" :variant 'ghost :padding '((lh 0) (ch 1))
+               (etaf-ui-button :label "清除搜索" :variant 'ghost :padding '((lh 0) (ch 1))
                             :on-press (lambda () (funcall on-search "")))))))))
     (etaf-node
      'box
@@ -637,14 +637,14 @@ align along one vertical axis."
             'box (list :key 'discourse-resizer-slot :height 'stretch :flex-shrink 0)
             (list
              (etaf-view
-              (etaf-pane-resizer
+              (etaf-ui-pane-resizer
                :ref 'discourse-pane-resizer :size clamped-px
                :min min-px :max max-px
                :on-change (lambda (next-px)
                             (etaf-set-value sidebar-width-ref next-px)))))))
          feed-pane)))
       (etaf-view
-       (etaf-drawer
+       (etaf-ui-drawer
         :open (and (not dock-sidebar) (etaf-value drawer-open))
         :title (or (plist-get st :site-title) "论坛分类")
         :placement 'left :width '(ch 32) :modal t

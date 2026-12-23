@@ -49,11 +49,11 @@
        'flex (list :column-gap '(ch 2) :flex-wrap 'wrap)
        (list
         (etaf-view
-         (etaf-button :label "外部/像素浏览器打开 (o)" :variant 'secondary
+         (etaf-ui-button :label "外部/像素浏览器打开 (o)" :variant 'secondary
                       :color accent-tok :padding '((lh 0) (ch 1))
                       :on-press (lambda () (funcall open-external url))))
         (etaf-view
-         (etaf-button :label "切回阅读模式 (m)" :variant 'ghost
+         (etaf-ui-button :label "切回阅读模式 (m)" :variant 'ghost
                       :color muted-tok :padding '((lh 0) (ch 0))
                       :on-press on-reader))))))))
 
@@ -77,20 +77,20 @@
       (list
        (when (> scroll-h (+ vp-h 80))
          (etaf-view
-          (etaf-button :label "向下加载" :variant 'ghost
+          (etaf-ui-button :label "向下加载" :variant 'ghost
                        :color accent-tok :padding '((lh 0) (ch 0))
                        :on-press (lambda ()
                                    (funcall on-act "scroll" :delta-y 700)))))
        (etaf-view
-        (etaf-button :label "同步" :variant 'ghost
+        (etaf-ui-button :label "同步" :variant 'ghost
                      :color accent-tok :padding '((lh 0) (ch 0))
                      :on-press (lambda () (funcall on-act "snapshot"))))
        (etaf-view
-        (etaf-button :label "阅读模式" :variant 'ghost
+        (etaf-ui-button :label "阅读模式" :variant 'ghost
                      :color muted-tok :padding '((lh 0) (ch 0))
                      :on-press on-reader))
        (etaf-view
-        (etaf-button :label "外部打开" :variant 'ghost
+        (etaf-ui-button :label "外部打开" :variant 'ghost
                      :color accent-tok :padding '((lh 0) (ch 0))
                      :on-press (lambda () (funcall open-external url))))))))))
 
@@ -128,7 +128,7 @@
                                       :padding '((lh 0) (ch 2)))
                         (list sidebar-view))))))
     (etaf-view
-     (etaf-pane-resizer
+     (etaf-ui-pane-resizer
       :ref 'live-pane-resizer :size clamped-px :min min-px :max max-px
       :on-change (lambda (next-px) (etaf-set-value sidebar-width-ref next-px))))
     main-pane)))
@@ -169,7 +169,7 @@
             'flex (list :width 'stretch :align-items 'center :column-gap '(ch 1))
             (list
              (etaf-view
-              (etaf-button :label "≡ 侧栏" :variant 'ghost
+              (etaf-ui-button :label "≡ 侧栏" :variant 'ghost
                            :color accent-tok :padding '((lh 0) (ch 1))
                            :help-echo "打开页面侧栏 (s)"
                            :on-press on-toggle-sidebar))
@@ -178,7 +178,7 @@
           canvas-ratio challenge url sidebar-bg muted-tok accent-tok
           warn-fg border warn-bar open-external on-reader)
          (or main-view
-             (etaf-view (etaf-empty :title "页面尚未生成可见内容"
+             (etaf-view (etaf-ui-empty :title "页面尚未生成可见内容"
                                     :description "可按 r 重新同步，或按 o 移交外部浏览器。")))
          (etaf-web-live--sync-footer
           rev controls busy scroll-h vp-h url dim-tok muted-tok accent-tok
@@ -241,13 +241,13 @@
          main-pane)
        (when sidebar-view
          (etaf-view
-          (etaf-drawer :open (and (not dock-sidebar) (etaf-value drawer-open))
+          (etaf-ui-drawer :open (and (not dock-sidebar) (etaf-value drawer-open))
                        :title "页面侧栏" :placement 'left :width '(ch 32) :modal t
                        :on-close (lambda () (etaf-set-value drawer-open nil))
                        (expr sidebar-view))))
        (when modal-view
          (etaf-view
-          (etaf-dialog :open t :title "页面弹窗" :width '(ch 56) :backdrop t
+          (etaf-ui-dialog :open t :title "页面弹窗" :width '(ch 56) :backdrop t
                        :on-close (lambda () (funcall on-act "snapshot"))
                        (expr modal-view)))))))))
 

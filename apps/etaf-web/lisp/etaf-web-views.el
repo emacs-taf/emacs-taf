@@ -84,7 +84,7 @@
          :align-items 'center :column-gap '(ch 1) :flex-shrink 0)
    (list
     (etaf-view
-     (etaf-button
+     (etaf-ui-button
       :label (if narrow "‹" "后退")
       :variant 'ghost :ref 'web-back
       :disabled (not can-back)
@@ -94,7 +94,7 @@
       :padding '((lh 0) (ch 0))
       :on-press (plist-get callbacks :back)))
     (etaf-view
-     (etaf-button
+     (etaf-ui-button
       :label (if narrow "›" "前进")
       :variant 'ghost :ref 'web-forward
       :disabled (not can-forward)
@@ -105,7 +105,7 @@
       :on-press (plist-get callbacks :forward)))
     (if loading-p
         (etaf-view
-         (etaf-button
+         (etaf-ui-button
           :label (if narrow "×" "停止")
           :variant 'ghost :ref 'web-stop
           :pointer 'hand
@@ -114,7 +114,7 @@
           :padding '((lh 0) (ch 0))
           :on-press (plist-get callbacks :stop)))
       (etaf-view
-       (etaf-button
+       (etaf-ui-button
         :label (if narrow "⟳" "刷新")
         :variant 'ghost :ref 'web-reload
         :pointer 'hand
@@ -188,7 +188,7 @@
            (not (string-empty-p mode-label))
            (functionp (plist-get callbacks :set-mode)))
       (etaf-view
-       (etaf-button
+       (etaf-ui-button
         :label (format "%s ▾" mode-label)
         :variant 'ghost
         :ref 'web-mode-button
@@ -293,10 +293,10 @@ Narrow (<72ch): [‹ › ⟳/×] │ [https://host/…tail] [38%]."
         (etaf-node 'text (list :color dim-tok)
                    (list (format "当前阶段：%s（Emacs 保持响应，按 x 停止）"
                                  (or stage "准备中"))))
-        (etaf-view (etaf-skeleton :width (list 'ch title-w) :height '(lh 1)))
-        (etaf-view (etaf-skeleton :width (list 'ch line1-w) :height '(lh 1)))
-        (etaf-view (etaf-skeleton :width (list 'ch line2-w) :height '(lh 1)))
-        (etaf-view (etaf-skeleton :width (list 'ch line3-w) :height '(lh 1)))))))))
+        (etaf-view (etaf-ui-skeleton :width (list 'ch title-w) :height '(lh 1)))
+        (etaf-view (etaf-ui-skeleton :width (list 'ch line1-w) :height '(lh 1)))
+        (etaf-view (etaf-ui-skeleton :width (list 'ch line2-w) :height '(lh 1)))
+        (etaf-view (etaf-ui-skeleton :width (list 'ch line3-w) :height '(lh 1)))))))))
 
 (defun etaf-web--error-card-view (session measure)
   "Render Emacs-plain error block on frame background with left danger accent."
@@ -339,14 +339,14 @@ Narrow (<72ch): [‹ › ⟳/×] │ [https://host/…tail] [38%]."
          (delq nil
                (list
                 (etaf-view
-                 (etaf-button :label "[重试 (r)]" :variant 'ghost
+                 (etaf-ui-button :label "[重试 (r)]" :variant 'ghost
                               :pointer 'hand
                               :color accent-tok
                               :padding '((lh 0) (ch 0))
                               :ref 'web-error-retry
                               :on-press (plist-get callbacks :reload)))
                 (etaf-view
-                 (etaf-button :label "[外部浏览器 (o)]" :variant 'ghost
+                 (etaf-ui-button :label "[外部浏览器 (o)]" :variant 'ghost
                               :pointer 'hand
                               :color fg-tok
                               :padding '((lh 0) (ch 0))
@@ -354,7 +354,7 @@ Narrow (<72ch): [‹ › ⟳/×] │ [https://host/…tail] [38%]."
                               :on-press (plist-get callbacks :open-external)))
                 (when can-back
                   (etaf-view
-                   (etaf-button :label "[返回上页 (B)]" :variant 'ghost
+                   (etaf-ui-button :label "[返回上页 (B)]" :variant 'ghost
                                 :pointer 'hand
                                 :color fg-tok
                                 :padding '((lh 0) (ch 0))
@@ -362,7 +362,7 @@ Narrow (<72ch): [‹ › ⟳/×] │ [https://host/…tail] [38%]."
                                 :on-press (plist-get callbacks :back))))
                 (when has-cache
                   (etaf-view
-                   (etaf-button :label "[查看旧缓存]" :variant 'ghost
+                   (etaf-ui-button :label "[查看旧缓存]" :variant 'ghost
                                 :pointer 'hand
                                 :color muted-tok
                                 :padding '((lh 0) (ch 0))

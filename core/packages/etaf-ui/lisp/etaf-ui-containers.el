@@ -36,7 +36,7 @@
       (if accent
           (etaf-node 'text (list :color accent :font-weight 'bold)
                      (list (etaf-ui--text-value title-text)))
-        (etaf-node 'etaf-label
+        (etaf-node 'etaf-ui-label
                    (append (when class (list :class class))
                            (list :text title-text :variant 'strong))
                    nil)))))
@@ -44,7 +44,7 @@
 (cl-defun etaf-ui--titled-surface
     (&key base-class variant title title-class icon description accent flat
           width cross-align padding on-press header body)
-  "Build a titled surface column shared by `etaf-panel' and `etaf-card'.
+  "Build a titled surface column shared by `etaf-ui-panel' and `etaf-ui-card'.
 BASE-CLASS and VARIANT form the class list.  TITLE, optional ICON, DESCRIPTION,
 HEADER and BODY slots compose the column children.  FLAT omits surface fill and
 border; ACCENT tints the title and draws a 3px left accent border."
@@ -53,7 +53,7 @@ border; ACCENT tints the title and draws a 3px left accent border."
                    (etaf-ui--style-border (plist-get theme :ui-panel-border))))
          (title-node (etaf-ui--titled-surface-title title icon accent title-class))
          (desc-node (when description
-                      (etaf-node 'etaf-label
+                      (etaf-node 'etaf-ui-label
                                  (list :text description :variant 'muted)
                                  nil)))
          (body-nodes (when body
@@ -88,7 +88,7 @@ border; ACCENT tints the title and draws a 3px left accent border."
              header
              body-nodes))))
 
-(etaf-define-component etaf-panel (&key title variant)
+(etaf-define-component etaf-ui-panel (&key title variant)
   "Render a titled Panel with named header and default slots."
   :render
   (etaf-ui--titled-surface
@@ -103,7 +103,7 @@ border; ACCENT tints the title and draws a 3px left accent border."
   (("&" :padding ((lh 1) (ch 2)))
    (".etaf-panel-title" :font-weight bold)))
 
-(etaf-define-component etaf-card
+(etaf-define-component etaf-ui-card
     (&key title description icon (variant 'default) (width 'stretch)
           (text-align 'start) on-press)
   "Render a reusable surface with optional TITLE and DESCRIPTION slots.
@@ -115,7 +115,7 @@ TEXT-ALIGN aligns both header and body content, and ON-PRESS makes the
 whole surface activate with a hand pointer."
   :validate
   (etaf-check-prop :on-press on-press (or (null on-press) (functionp on-press))
-                   "a function or nil" 'etaf-card)
+                   "a function or nil" 'etaf-ui-card)
   :render
   (etaf-ui--titled-surface
    :base-class "etaf-card"

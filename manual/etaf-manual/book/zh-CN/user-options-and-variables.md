@@ -105,9 +105,9 @@
 
 | 变量 | 用途 |
 | --- | --- |
-| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | 图形显示下居中的 `etaf-dialog` 是否经已注册的 `child-frame` Portal 宿主投射到浮动子 frame；默认 nil（buffer 内渲染）。 |
-| [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | `etaf-dialog` 与 `etaf-drawer` 背后模态遮罩的默认亮度系数（`0.0`..`1.0`，默认 `0.86`）。 |
-| [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | `etaf-dialog` 未指定 `:placement` 时的默认位置（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。 |
+| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | 图形显示下居中的 `etaf-ui-dialog` 是否经已注册的 `child-frame` Portal 宿主投射到浮动子 frame；默认 nil（buffer 内渲染）。 |
+| [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | `etaf-ui-dialog` 与 `etaf-ui-drawer` 背后模态遮罩的默认亮度系数（`0.0`..`1.0`，默认 `0.86`）。 |
+| [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | `etaf-ui-dialog` 未指定 `:placement` 时的默认位置（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。 |
 | [`etaf-ui-modal-backdrop-animated`](ui-overlays.md#variable-etaf-ui-modal-backdrop-animated) | 模态打开时背景遮罩是否分帧渐暗动画（默认 nil，单次生效）。 |
 | [`etaf-ui-theme-family`](ui-overview.md#variable-etaf-ui-theme-family) | 全局默认的亮/暗成对双主题家族（默认 `paper`，内置 18 套家族、`native` 与自定义家族）。 |
 | [`etaf-ui-theme-appearance`](ui-overview.md#variable-etaf-ui-theme-appearance) | 全局亮/暗明暗策略（`auto`、`light` 或 `dark`；默认 `auto`）。 |

@@ -38,7 +38,7 @@ optional symbol `:ref' a caller can address the tab control by."
       (push (plist-get item :label) labels))
     items))
 
-(etaf-define-component etaf-tabs
+(etaf-define-component etaf-ui-tabs
     (&key items active on-change (variant 'underline) (framed t))
   "Render controlled navigation TABS.
 ITEMS are plists with unique scalar :key and nonempty string :label; an
@@ -57,7 +57,7 @@ The strip is one Tab stop, entered at the selected tab: Left and Right move
 focus inside it and RET selects the focused tab.  At either end the key is
 consumed instead of wrapping or ringing."
   :render
-    (let* ((items (etaf-ui--navigation-items items 'etaf-tabs))
+    (let* ((items (etaf-ui--navigation-items items 'etaf-ui-tabs))
            (active (etaf-ui--reactive-value active))
            (muted (etaf-theme-token :ui-muted-fg "#687386"))
            (ink (etaf-theme-token :ui-panel-fg "#1F2328"))
@@ -66,11 +66,11 @@ consumed instead of wrapping or ringing."
                                        #'etaf-ui--state-hover-shift))
            (line (etaf-theme-token :ui-panel-border "#D9DDE3")))
     (etaf-check-prop :active active (cl-some (lambda (item) (equal active (plist-get item :key))) items)
-                     "a key present in :items" 'etaf-tabs)
+                     "a key present in :items" 'etaf-ui-tabs)
     (etaf-check-prop :on-change on-change (functionp on-change)
-                     "a function" 'etaf-tabs)
+                     "a function" 'etaf-ui-tabs)
     (etaf-check-prop :framed framed (booleanp framed)
-                     "a boolean" 'etaf-tabs)
+                     "a boolean" 'etaf-ui-tabs)
     (etaf-node 'row
                (list :class (format "etaf-tabs %s" variant) :role 'tablist
                      :focus-group 'horizontal
@@ -133,7 +133,7 @@ consumed instead of wrapping or ringing."
                                          (list (concat " " label " "))))))))
        items))))
 
-(etaf-define-component etaf-accordion
+(etaf-define-component etaf-ui-accordion
     (&key items open on-toggle (multiple t))
   "Render disclosure ITEMS controlled by OPEN keys.
 Each item has :key, :label and :content. Content may be a string or a
@@ -145,12 +145,12 @@ tinted with the panel surface and crisp primary ink, separated from its open
 body and neighbouring rows by consistent hairlines."
   :validate
   (progn
-    (etaf-ui--navigation-items items 'etaf-accordion)
-    (etaf-check-prop :multiple multiple (booleanp multiple) "a boolean" 'etaf-accordion)
+    (etaf-ui--navigation-items items 'etaf-ui-accordion)
+    (etaf-check-prop :multiple multiple (booleanp multiple) "a boolean" 'etaf-ui-accordion)
     (etaf-check-prop :on-toggle on-toggle (functionp on-toggle)
-                     "a function" 'etaf-accordion))
+                     "a function" 'etaf-ui-accordion))
   :render
-  (let* ((items (etaf-ui--navigation-items items 'etaf-accordion))
+  (let* ((items (etaf-ui--navigation-items items 'etaf-ui-accordion))
          (open (etaf-ui--reactive-value open))
          (line (etaf-theme-token :ui-panel-border "#D9DDE3"))
          (fg (etaf-theme-token :ui-panel-fg "#252A2E"))
@@ -165,7 +165,7 @@ body and neighbouring rows by consistent hairlines."
                                      (cl-some (lambda (item) (equal key (plist-get item :key))) items))
                                     open)
                           (or multiple (<= (length open) 1)))
-                     "a list of item keys" 'etaf-accordion)
+                     "a list of item keys" 'etaf-ui-accordion)
     (etaf-node 'column
                (list :class "etaf-accordion" :width 'stretch
                      :item-gap '(lh 0)
@@ -182,12 +182,12 @@ body and neighbouring rows by consistent hairlines."
               (_ (etaf-check-prop :content content
                                   (or (stringp content) (functionp content))
                                   "a string or zero-argument function"
-                                  'etaf-accordion))
+                                  'etaf-ui-accordion))
               (body-view (when expanded
                            (cond
                             ((functionp content) (funcall content))
                             ((not (string-blank-p content))
-                             (etaf-node 'etaf-label (list :text content) nil)))))
+                             (etaf-node 'etaf-ui-label (list :text content) nil)))))
               (has-body (and expanded body-view
                              (not (and (stringp body-view)
                                        (string-blank-p body-view))))))
@@ -197,7 +197,7 @@ body and neighbouring rows by consistent hairlines."
          (delq
           nil
           (list
-           (etaf-node 'etaf-button
+           (etaf-node 'etaf-ui-button
                       (append
                        (list :label (etaf-ui--disclosure-label
                                      (plist-get item :label)
@@ -236,24 +236,24 @@ body and neighbouring rows by consistent hairlines."
                  (list :ref (intern (format "%s-body" ref)))))
               (list body-view))))))))))
 
-(etaf-define-component etaf-breadcrumb (&key items on-select)
+(etaf-define-component etaf-ui-breadcrumb (&key items on-select)
   "Render a breadcrumb trail from string ITEMS.
 ON-SELECT, when supplied, receives the zero-based item index."
   :validate
   (progn
     (etaf-check-prop :items items (and (proper-list-p items) items)
-                     "a nonempty list of strings" 'etaf-breadcrumb)
+                     "a nonempty list of strings" 'etaf-ui-breadcrumb)
     (dolist (item items)
-      (etaf-check-prop :items item (stringp item) "strings" 'etaf-breadcrumb))
+      (etaf-check-prop :items item (stringp item) "strings" 'etaf-ui-breadcrumb))
     (etaf-check-prop :on-select on-select (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-breadcrumb))
+                     "a function or nil" 'etaf-ui-breadcrumb))
   :render
   (etaf-node 'row (list :class "etaf-breadcrumb" :width 'stretch
                         :item-gap '(ch 1) :focus-group 'horizontal)
              (cl-loop for item in items for index from 0 append
                       (let ((selected-index index))
                        (list (if on-select
-                                (etaf-node 'etaf-button
+                                (etaf-node 'etaf-ui-button
                                            (list :label item :variant 'ghost
                                                  :aria-current
                                                  (= index (1- (length items)))
@@ -261,9 +261,9 @@ ON-SELECT, when supplied, receives the zero-based item index."
                                                  (lambda ()
                                                    (funcall on-select selected-index)))
                                            nil)
-                              (etaf-node 'etaf-label (list :text item) nil))
+                              (etaf-node 'etaf-ui-label (list :text item) nil))
                             (unless (= index (1- (length items)))
-                              (etaf-node 'etaf-label
+                              (etaf-node 'etaf-ui-label
                                          (list :text "/" :variant 'muted) nil)))))))
 
 (defun etaf-ui--steps-marker (list-style index)
@@ -293,11 +293,11 @@ follows the order instead of re-reading the numbers."
        (column :class "etaf-steps-body" :width 'stretch :item-gap '(lh 0)
                :border-left (etaf-ui--style-border muted)
                :padding '((lh 0) (ch 2) (lh 1) (ch 2))
-         (etaf-label :text label :variant 'strong)
+         (etaf-ui-label :text label :variant 'strong)
          (expr
           (cond ((functionp content) (funcall content))
                 ((stringp content)
-                 (etaf-view (etaf-label :text content :variant 'default))))))))))
+                 (etaf-view (etaf-ui-label :text content :variant 'default))))))))))
 
 (defun etaf-ui--steps-vertical (items start list-style)
   "Return ITEMS laid out one row each, numbered from START."
@@ -314,7 +314,7 @@ follows the order instead of re-reading the numbers."
   (etaf-check-prop :current current
                    (cl-some (lambda (item) (equal current (plist-get item :key)))
                             items)
-                   "a key present in :items" 'etaf-steps)
+                   "a key present in :items" 'etaf-ui-steps)
   (etaf-view
    (flex :class "etaf-steps" :width 'stretch :column-gap '(ch 1)
          :focus-group 'horizontal
@@ -326,15 +326,15 @@ follows the order instead of re-reading the numbers."
                       (label (format "%d  %s" index caption))
                       (active (equal key current)))
                  (list (etaf-view
-                        (etaf-button :label label :aria-label caption
+                        (etaf-ui-button :label label :aria-label caption
                                      :aria-current active :aria-selected active
                                      :variant 'ghost
                                      :on-press (and on-change
                                                     (lambda () (funcall on-change key)))))
                        (when (< index (length items))
-                         (etaf-view (etaf-label :text "→" :variant 'muted))))))))))
+                         (etaf-view (etaf-ui-label :text "→" :variant 'muted))))))))))
 
-(etaf-define-component etaf-steps
+(etaf-define-component etaf-ui-steps
     (&key items current on-change (orientation 'horizontal)
           (start 1) (list-style 'decimal))
   "Render ordered STEPS horizontally or as a static vertical list.
@@ -346,16 +346,16 @@ zero-argument function returning a View; vertical orientation ignores CURRENT
 and ON-CHANGE."
   :validate
   (progn
-    (etaf-ui--navigation-items items 'etaf-steps)
+    (etaf-ui--navigation-items items 'etaf-ui-steps)
     (etaf-check-prop :on-change on-change (or (null on-change) (functionp on-change))
-                     "a function or nil" 'etaf-steps)
+                     "a function or nil" 'etaf-ui-steps)
     (etaf-check-prop :orientation orientation
                      (memq orientation '(horizontal vertical))
-                     "horizontal or vertical" 'etaf-steps)
+                     "horizontal or vertical" 'etaf-ui-steps)
     (etaf-check-prop :start start (and (integerp start) (>= start 0))
-                     "a non-negative integer" 'etaf-steps)
+                     "a non-negative integer" 'etaf-ui-steps)
     (etaf-check-prop :list-style list-style (memq list-style '(decimal bullet none))
-                     "decimal, bullet or none" 'etaf-steps))
+                     "decimal, bullet or none" 'etaf-ui-steps))
   :render
   (let ((current (etaf-ui--reactive-value current)))
     (if (eq orientation 'vertical)
@@ -363,7 +363,7 @@ and ON-CHANGE."
       (etaf-ui--steps-horizontal items current on-change))))
 
 (defun etaf-ui--hint-bar-item (key label muted)
-  "Build one compact `[KEY] LABEL' pair for `etaf-key-hint-bar'."
+  "Build one compact `[KEY] LABEL' pair for `etaf-ui-key-hint-bar'."
   (let ((cap (if (and (> (length key) 1)
                       (string-prefix-p "[" key)
                       (string-suffix-p "]" key))
@@ -374,7 +374,7 @@ and ON-CHANGE."
      (list (etaf-node 'text (list :color muted) (list cap))
            (etaf-node 'text (list :color muted) (list label))))))
 
-(etaf-define-component etaf-key-hint-bar
+(etaf-define-component etaf-ui-key-hint-bar
     (&key items (show-core t))
   "Render a compact single-line bottom keyboard hint bar."
   :render

@@ -97,7 +97,7 @@ z-index 只在单个宿主的列表内比较。不同宿主的浮层由合成与
 
 #### Function: etaf-portal-register-host (target host-function)
 
-为目标符号 TARGET 注册 Portal 宿主适配器 HOST-FUNCTION（如供居中 `etaf-dialog` 模态框、`etaf-key-help` 与 `etaf-media-viewer` 使用的 `child-frame`，或供 `etaf-pip-open` 使用的 `pip-frame`）；HOST-FUNCTION 为 nil 时注销。对 `child-frame`，适配器接收规格 plist（`:key`、`:parent-buffer`、`:parent-window`、`:panel`、`:title`、`:width-px`、`:height-rows`、`:max-height-rows`、`:help-p`、`:theme`、`:appearance`、`:view`、`:on-close`），返回句柄 plist（`:update`、`:close`、`:frame`、`:runtime-fn`），或返回 nil 回退到 `in-buffer`。对 `pip-frame`，适配器接收 `(:parent :geometry :bg :fg)` 并返回 `(:frame :paint-border :focus :park)`，或返回 nil 回退到独立子 frame。加载 `etaf-posframe` 时若尚未注册，会自动安装 `child-frame` 与 `pip-frame` 两个宿主。
+为目标符号 TARGET 注册 Portal 宿主适配器 HOST-FUNCTION（如供居中 `etaf-ui-dialog` 模态框、`etaf-key-help` 与 `etaf-media-viewer` 使用的 `child-frame`，或供 `etaf-pip-open` 使用的 `pip-frame`）；HOST-FUNCTION 为 nil 时注销。对 `child-frame`，适配器接收规格 plist（`:key`、`:parent-buffer`、`:parent-window`、`:panel`、`:title`、`:width-px`、`:height-rows`、`:max-height-rows`、`:help-p`、`:theme`、`:appearance`、`:view`、`:on-close`），返回句柄 plist（`:update`、`:close`、`:frame`、`:runtime-fn`），或返回 nil 回退到 `in-buffer`。对 `pip-frame`，适配器接收 `(:parent :geometry :bg :fg)` 并返回 `(:frame :paint-border :focus :park)`，或返回 nil 回退到独立子 frame。加载 `etaf-posframe` 时若尚未注册，会自动安装 `child-frame` 与 `pip-frame` 两个宿主。
 
 #### Function: etaf-portal-host (target)
 

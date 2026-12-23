@@ -204,7 +204,7 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                                         :label "测试画面 (d)" :tone 'ghost
                                         :help "播放内建测试信号 (d)"
                                         :on-press on-demo))
-             (etaf-divider)
+             (etaf-ui-divider)
              (flex :flex-direction 'column :flex-shrink 0 :gap '((lh 1) (ch 0))
                (flex :height '(lh 1) :flex-shrink 0 :align-items 'center
                      :justify-content 'space-between
@@ -269,7 +269,7 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                     :background-color (etaf-video-player-color :panel2)
                     :color (etaf-video-player-color :dim)
                  (text "暂无观看记录 · 直接拖放 Finder 中的视频/文件夹到此窗口，或按 o 打开")))
-             (etaf-divider)
+             (etaf-ui-divider)
              (flex :flex-direction 'column :flex-shrink 0
                (box :height '(lh 1) :font-weight 'bold :color (etaf-video-player-color :muted)
                  (text "快捷上手"))
@@ -526,7 +526,7 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
       (text :ref time-ref :id (symbol-name time-ref)
         (expr (etaf-video-player--view-value time))))
     (flex :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0) :height '(lh 1)
-      (etaf-range :min 0 :max 100 :value progress :bar-height 24
+      (etaf-ui-range :min 0 :max 100 :value progress :bar-height 24
                   :fill-ref progress-fill-ref :ref 'etaf-video-player-progress
                   :label "播放进度，点击或拖动跳转"
                   :color (etaf-video-player-color :accent)
@@ -583,7 +583,7 @@ TONE is `accent', `solid', `ok', `warn', `surface' or `ghost'."
                             :on-color (etaf-video-player-color :muted)
                             :help-echo "声音开关 (a / M)" :on-press on-toggle-audio)
        (flex :width slider-w :height '(lh 1) :flex-shrink 0
-         (etaf-range :min 0 :max 100 :value volume :step 1 :bar-height 22
+         (etaf-ui-range :min 0 :max 100 :value volume :step 1 :bar-height 22
                      :ref 'etaf-video-player-volume :fill-ref 'video-volume-fill
                      :label "音量，点击或拖动调节"
                      :color (etaf-video-player-color :accent)

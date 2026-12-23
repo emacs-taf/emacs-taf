@@ -18,9 +18,9 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-window :title "Inspector" :ref 'window :x x :y y
+            (etaf-ui-window :title "Inspector" :ref 'window :x x :y y
                          :width width :height height :z-index z
-                         (etaf-checkbox :ref 'toggle :label "Preserved" :bind checked))))
+                         (etaf-ui-checkbox :ref 'toggle :label "Preserved" :bind checked))))
           (let* ((runtime (etaf-runtime-for-buffer buffer))
                  (original (etaf-runtime-host-props-for runtime 'window)))
             (etaf-dispatch-event runtime 'toggle 'press)
@@ -61,11 +61,11 @@
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-window :title "Inspector" :ref 'window
+            (etaf-ui-window :title "Inspector" :ref 'window
                          :chrome-ref 'window-chrome
                          :x x :y y :width '(px 260) :height '(lh 12)
                          :mode mode
-                         (etaf-label :text "Body"))))
+                         (etaf-ui-label :text "Body"))))
           (let* ((runtime (etaf-runtime-for-buffer buffer-name))
                  (properties (etaf-runtime-host-props-for runtime 'window)))
             (should (equal (plist-get properties :position) 'absolute))
@@ -103,7 +103,7 @@
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-window :title "Inspector" :ref 'window
+            (etaf-ui-window :title "Inspector" :ref 'window
                          :chrome-ref 'window-chrome
                          :resize-refs '((right . window-resize-right))
                          :width '(px 260) :height '(lh 12)
@@ -111,7 +111,7 @@
                          :on-resize (lambda (edge gesture)
                                       (push (list edge gesture) resizes))
                          :on-close (lambda () (push 'close actions))
-                         (etaf-label :text "Body"))))
+                         (etaf-ui-label :text "Body"))))
           (let ((runtime (etaf-runtime-for-buffer buffer-name)))
             (etaf-dispatch-event runtime 'window-chrome 'drag
                                  '(:phase move :delta (3 . 4)) t)
@@ -145,12 +145,12 @@
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-window :title "Inspector" :width '(px 260) :height '(lh 12)
+            (etaf-ui-window :title "Inspector" :width '(px 260) :height '(lh 12)
                          :on-move (lambda (gesture) (push gesture moves))
                          :on-resize (lambda (edge gesture)
                                       (push (cons edge gesture) resizes))
                          :on-focus (lambda () (cl-incf focused))
-                         (etaf-button :label "Body" :ref 'body
+                         (etaf-ui-button :label "Body" :ref 'body
                                       :on-press #'ignore))))
           (with-current-buffer buffer-name
             (etaf-focus (etaf-runtime-for-buffer buffer-name) 'body)
@@ -177,7 +177,7 @@
   (should-error
    (etaf-mount " *etaf-ui-window-invalid-test*"
                (etaf-view
-                (etaf-resizable-panel :resize-edges '(diagonal))))
+                (etaf-ui-resizable-panel :resize-edges '(diagonal))))
    :type 'etaf-component-call-error)
   (when-let* ((buffer (get-buffer " *etaf-ui-window-invalid-test*")))
     (kill-buffer buffer)))
@@ -200,7 +200,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-window :title "Viewport" :width '(px 260) :height height
+            (etaf-ui-window :title "Viewport" :width '(px 260) :height height
                          (etaf-ui-window-test-viewport :seen seen))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
             (should (consp (car seen)))
@@ -223,7 +223,7 @@
             (etaf-mount
              buffer
              (etaf-view
-              (etaf-window :title "Bleed" :width '(px 260) :height '(lh 12)
+              (etaf-ui-window :title "Bleed" :width '(px 260) :height '(lh 12)
                            :full-bleed (car sample)
                            :resize-refs '((bottom-right . bleed-bottom-right))
                            :on-resize (lambda (_edge _gesture) nil)
@@ -243,11 +243,11 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-window :title "Edges" :width width :height height :full-bleed t
+            (etaf-ui-window :title "Edges" :width width :height height :full-bleed t
                          :on-focus #'ignore :on-resize (lambda (_edge _gesture) nil)
                          :resize-refs (mapcar (lambda (edge) (cons edge edge)) edges)
                          (box :padding '((lh 0) (px 8))
-                              (etaf-button :ref 'body-action :label "Action" :pointer 'hand
+                              (etaf-ui-button :ref 'body-action :label "Action" :pointer 'hand
                                            :on-press #'ignore)))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
             (dolist (size '((360 12) (420 16) (260 8)))
@@ -290,7 +290,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-window :title "Paint" :width width :height height
+            (etaf-ui-window :title "Paint" :width width :height height
                          :full-bleed t
                          :on-resize (lambda (_edge _gesture) nil)
                          :resize-refs (mapcar (lambda (edge) (cons edge edge)) edges)
@@ -322,7 +322,7 @@
                         (etaf-view
                          (row :height '(lh 1)
                               (box :width (list 'px (etaf-value size)) "pane")
-                              (etaf-pane-resizer
+                              (etaf-ui-pane-resizer
                                :ref 'pane-resizer
                                :size size :min 120 :max 300
                                :on-change (lambda (w) (etaf-set-value size w))
@@ -362,7 +362,7 @@
   (etaf-view
    (box :width '(px 720) :height '(lh 30) :position 'relative
         :background-color "#EAF0F6"
-     (etaf-window :id "window" :ref 'window :title "Inspector"
+     (etaf-ui-window :id "window" :ref 'window :title "Inspector"
                   :chrome-ref 'title :x '(px 16) :y '(lh 2)
                   :width width :height height
                   :resize-refs '((left . left) (right . right)
@@ -464,7 +464,7 @@ not later motion or release coordinates.  Cancel preserves subsequent input."
                                   (push (list edge (plist-get gesture :phase)
                                               (plist-get gesture :delta)) delivered)))
                (unless (eq modifier :default) (list :drag-lock-modifier modifier))
-               (when (eq component 'etaf-window) (list :title "Lock test")))
+               (when (eq component 'etaf-ui-window) (list :title "Lock test")))
               (list "Body")))))
           (with-current-buffer buffer
             (let ((runtime (etaf-runtime-for-buffer buffer))
@@ -513,24 +513,24 @@ not later motion or release coordinates.  Cancel preserves subsequent input."
 
 (ert-deftest etaf-ui-resize-lock-confirms-every-edge-and-corner ()
   "Window and standalone panel handles share Ebox's terminal-position contract."
-  (etaf-ui-resize-lock-test--run 'etaf-window :default 'confirm)
-  (etaf-ui-resize-lock-test--run 'etaf-window 'super 'confirm)
-  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel 'super 'confirm))
+  (etaf-ui-resize-lock-test--run 'etaf-ui-window :default 'confirm)
+  (etaf-ui-resize-lock-test--run 'etaf-ui-window 'super 'confirm)
+  (etaf-ui-resize-lock-test--run 'etaf-ui-resizable-panel 'super 'confirm))
 
 (ert-deftest etaf-ui-resize-lock-cancels-and-releases-active-targets ()
   "Escape cancels locked resize once without swallowing the next command."
-  (etaf-ui-resize-lock-test--run 'etaf-window 'super 'cancel)
-  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel 'super 'cancel))
+  (etaf-ui-resize-lock-test--run 'etaf-ui-window 'super 'cancel)
+  (etaf-ui-resize-lock-test--run 'etaf-ui-resizable-panel 'super 'cancel))
 
 (ert-deftest etaf-ui-resize-lock-nil-keeps-ordinary-release ()
   "Explicit nil and a standalone panel's default end at the first release."
-  (etaf-ui-resize-lock-test--run 'etaf-window nil 'release)
-  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel nil 'release)
-  (etaf-ui-resize-lock-test--run 'etaf-resizable-panel :default 'release))
+  (etaf-ui-resize-lock-test--run 'etaf-ui-window nil 'release)
+  (etaf-ui-resize-lock-test--run 'etaf-ui-resizable-panel nil 'release)
+  (etaf-ui-resize-lock-test--run 'etaf-ui-resizable-panel :default 'release))
 
 (ert-deftest etaf-ui-resize-lock-rejects-invalid-modifier ()
   "Unsupported modifiers fail at the public Component boundary."
-  (dolist (component '(etaf-window etaf-resizable-panel))
+  (dolist (component '(etaf-ui-window etaf-ui-resizable-panel))
     (should-error
      (etaf-render (etaf-node component '(:drag-lock-modifier invalid) nil))
      :type 'etaf-component-call-error)))

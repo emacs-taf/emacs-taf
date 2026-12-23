@@ -169,7 +169,7 @@
                (expr (format "%s / %s"
                              (etaf-balatro--format-int score)
                              (etaf-balatro--format-int target)))))
-       (etaf-progress :value (min score target) :max target
+       (etaf-ui-progress :value (min score target) :max target
                       :label "达成进度" :variant 'success :animated t)
        (text :color (if est-pass (plist-get tokens :balatro-green)
                       (plist-get tokens :balatro-muted))
@@ -493,11 +493,11 @@
              :padding-top (if short-p '(lh 0) '(lh 1))
              :border-top (list '(px 1) 'solid (plist-get tokens :balatro-border-soft))
          (row :item-gap '(ch 1) :flex-shrink 0
-           (etaf-button :ref 'balatro-play-btn
+           (etaf-ui-button :ref 'balatro-play-btn
                         :label (if narrow-p "出牌" "出牌 · RET") :variant 'primary
                         :disabled (not can-play)
                         :on-press (lambda () (etaf-balatro-play-hand session)))
-           (etaf-button :ref 'balatro-discard-btn
+           (etaf-ui-button :ref 'balatro-discard-btn
                         :label (if narrow-p "弃牌" "弃牌 · d") :variant 'secondary
                         :bgcolor (when can-discard (plist-get tokens :balatro-mult-bg))
                         :color (when can-discard (plist-get tokens :balatro-mult-fg))
@@ -506,15 +506,15 @@
                                   (list '(px 1) 'solid (plist-get tokens :balatro-border-soft)))
                         :disabled (not can-discard)
                         :on-press (lambda () (etaf-balatro-discard session)))
-           (etaf-button :ref 'balatro-sort-btn
+           (etaf-ui-button :ref 'balatro-sort-btn
                         :label (if narrow-p "排序" "切换排序 · s") :variant 'secondary
                         :border btn-border
                         :on-press (lambda () (etaf-balatro-cycle-sort session)))
-           (etaf-button :ref 'balatro-deck-btn
+           (etaf-ui-button :ref 'balatro-deck-btn
                         :label (if narrow-p "牌库" "牌库矩阵 · v") :variant 'secondary
                         :border btn-border
                         :on-press (lambda () (etaf-balatro-toggle-modal session 'deck)))
-           (etaf-button :ref 'balatro-hands-btn
+           (etaf-ui-button :ref 'balatro-hands-btn
                         :label (if narrow-p "牌型" "牌型表 · h") :variant 'secondary
                         :border btn-border
                         :on-press (lambda () (etaf-balatro-toggle-modal session 'hands))))
@@ -523,10 +523,10 @@
                  :color (plist-get tokens :balatro-dim)
                  (expr (format "历史最高单手 %s · 胜场 %d"
                                (etaf-balatro--format-int best-ever) wins)))
-           (etaf-button :if (and (not coach-on) (not short-p))
+           (etaf-ui-button :if (and (not coach-on) (not short-p))
                         :ref 'balatro-coach-show-btn :label "提示 · G" :variant 'ghost
                         :on-press (lambda () (etaf-balatro-toggle-coach session)))
-           (etaf-button :if animating
+           (etaf-ui-button :if animating
                         :ref 'balatro-skip-btn :label "跳过动画 · SPC" :variant 'primary
                         :on-press (lambda () (etaf-balatro-skip-animation session)))))))))
 

@@ -221,10 +221,10 @@ clickable author name."
           :padding '((lh 0) (ch 0)) :item-gap '(lh 0)
           :border (etaf-bili--border (etaf-bili-color :line))
           :background-color (etaf-bili-color :surface) :overflow 'hidden
-    (etaf-skeleton :width (list 'ch columns) :height (list 'lh image-rows))
+    (etaf-ui-skeleton :width (list 'ch columns) :height (list 'lh image-rows))
     (column :width 'stretch :height '(lh 5) :padding '((lh 1) (ch 2)) :item-gap '(lh 1)
-      (etaf-skeleton :width (list 'ch (max 8 (- columns 6))))
-      (etaf-skeleton :width (list 'ch (max 6 (/ columns 2)))))))
+      (etaf-ui-skeleton :width (list 'ch (max 8 (- columns 6))))
+      (etaf-ui-skeleton :width (list 'ch (max 6 (/ columns 2)))))))
 
 (etaf-define-component etaf-bili--header
     (&key query account on-account on-submit on-theme width compact)
@@ -239,18 +239,18 @@ clickable author name."
                         :enter bili-search)
       (row :item-gap '(ch 1) :cross-align 'center :flex-shrink 0
         (etaf-ui-icon :name 'video :set 'svg :min-width 2 :color (etaf-bili-color :accent))
-        (etaf-label :text "B 站" :variant 'strong))
-      (etaf-search-field :ref 'bili-search :bind query :icon t
+        (etaf-ui-label :text "B 站" :variant 'strong))
+      (etaf-ui-search-field :ref 'bili-search :bind query :icon t
                          :placeholder (if compact
                                           "搜索视频或粘贴 BV 号 (/)"
                                         "搜索视频、UP 主，或直接粘贴 BV 号 / 链接直达播放 (/)")
                          :on-submit on-submit)
-      (etaf-button :ref 'bili-account
+      (etaf-ui-button :ref 'bili-account
                    :label acc-label
                    :variant (if account 'ghost 'secondary)
                    :aria-label (if account (format "账号菜单 %s" account) "登录哔哩哔哩")
                    :on-press on-account)
-      (etaf-button :ref 'bili-theme :label (if compact "明暗" "切换主题")
+      (etaf-ui-button :ref 'bili-theme :label (if compact "明暗" "切换主题")
                    :variant 'ghost :on-press on-theme))))
 
 (etaf-define-component etaf-bili--navigation
@@ -321,7 +321,7 @@ clickable author name."
       (etaf-node 'box (list :height '(lh 1) :flex-shrink 0 :help-echo status-full
                             :color (etaf-bili-color :dim))
                  (list (etaf-node 'text nil (list status-shown))))
-      (etaf-node 'etaf-button
+      (etaf-node 'etaf-ui-button
                  (list :ref 'bili-refresh :label "刷新" :variant 'ghost
                        :on-press on-refresh)
                  nil)))))
@@ -395,7 +395,7 @@ clickable author name."
      ((eq cur-mode 'space)
       (flex :width (list 'ch width) :height '(lh 1) :align-items 'center
             :gap '((lh 0) (ch 2))
-        (etaf-button :label "← 返回列表" :variant 'ghost :on-press on-leave-space)
+        (etaf-ui-button :label "← 返回列表" :variant 'ghost :on-press on-leave-space)
         (text :color (etaf-bili-color :accent) :font-weight 'bold
           (format "UP 主空间：%s" (or space-name ""))))))))
 
@@ -430,8 +430,8 @@ clickable author name."
           (text :color fg :font-weight 'bold dot)
           (text :color (etaf-bili-color :ink) msg)
           (when (and act-lbl act-fn)
-            (etaf-button :label act-lbl :variant 'ghost :on-press act-fn))
-          (etaf-button :label "×" :variant 'ghost :on-press on-dismiss))))))
+            (etaf-ui-button :label act-lbl :variant 'ghost :on-press act-fn))
+          (etaf-ui-button :label "×" :variant 'ghost :on-press on-dismiss))))))
 
 (provide 'etaf-bili-views)
 ;;; etaf-bili-views.el ends here

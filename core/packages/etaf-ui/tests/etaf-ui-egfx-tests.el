@@ -3,7 +3,7 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Deterministic batch acceptance tests covering `etaf-canvas' and `etaf-chart'
+;; Deterministic batch acceptance tests covering `etaf-canvas' and `etaf-ui-chart'
 ;; exclusively through the public `etaf-ui' API.
 
 ;;; Code:
@@ -28,7 +28,7 @@
              buf
              (lambda ()
                (etaf-view
-                (etaf-chart :type (nth 0 spec)
+                (etaf-ui-chart :type (nth 0 spec)
                             :series (nth 1 spec)
                             :labels (nth 2 spec)
                             :title (nth 3 spec)
@@ -74,7 +74,7 @@
                        (etaf-mount
                         buf
                         (etaf-node
-                         'etaf-chart
+                         'etaf-ui-chart
                          (append (list :type 'line
                                        :series '(10 25 18 42)
                                        :labels '("Mon" "Tue" "Wed" "Thu")

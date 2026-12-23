@@ -300,8 +300,8 @@
            (etaf-view
             (etaf-splitter :orientation 'horizontal :ratio ratio
                            :on-change (lambda (event) (setq gesture event))
-                           (slot :name 'first (etaf-label :text "Files"))
-                           (slot :name 'second (etaf-label :text "Preview")))))
+                           (slot :name 'first (etaf-ui-label :text "Files"))
+                           (slot :name 'second (etaf-ui-label :text "Preview")))))
           (let* ((runtime (etaf-runtime-for-buffer buffer))
                  (divider (etaf-ui-desktop-test--ref runtime "Resize columns")))
             (should divider)
@@ -347,7 +347,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-window-chrome
+            (etaf-ui-window-chrome
              :title "Demo"
              :on-close (lambda ())
              :on-minimize (lambda ())
@@ -384,12 +384,12 @@
   "Active-state paint changes preserve each traffic light's native input target."
   (dolist (active '(t nil))
     (should (stringp (ebox-render
-             (etaf-render (etaf-view (etaf-window-controls :active active))))))
+             (etaf-render (etaf-view (etaf-ui-window-controls :active active))))))
     (should (string-match-p
              "Pure title"
              (ebox-render
               (etaf-render
-               (etaf-view (etaf-window-chrome :title "Pure title" :active active)))))))
+               (etaf-view (etaf-ui-window-chrome :title "Pure title" :active active)))))))
   (let ((buffer (generate-new-buffer " *window-active-paint*"))
         (active (etaf-ref t)) (mode (etaf-ref 'normal))
         (closed 0) (minimized 0) (maximized 0) (restored 0))
@@ -398,7 +398,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-window-controls :active active :group 'lights :mode mode
+            (etaf-ui-window-controls :active active :group 'lights :mode mode
                                   :on-close (lambda () (cl-incf closed))
                                   :on-minimize (lambda () (cl-incf minimized))
                                   :on-maximize (lambda () (cl-incf maximized))
@@ -461,7 +461,7 @@
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-window-controls
+            (etaf-ui-window-controls
              :group 'probe-controls
              :on-close (lambda ())
              :on-minimize (lambda ())
@@ -539,7 +539,7 @@ each other."
             (column :width '(ch 40) :height '(lh 4)
               (row :width 'stretch :height '(lh 1)
                 (box :width '(ch 12) "left")
-                (etaf-pane-resizer :ref 'tty-resizer :size 12)
+                (etaf-ui-pane-resizer :ref 'tty-resizer :size 12)
                 (box :flex-grow 1 :min-width '(ch 0) "right"))
               (box :width 'stretch :height '(lh 2)
                 (etaf-splitter :orientation 'horizontal :ratio 0.5

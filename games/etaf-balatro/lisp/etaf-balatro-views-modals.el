@@ -257,14 +257,14 @@
              (expr (format "第 %d / %d 页 · 按 g 重看"
                            (1+ guide-step) etaf-balatro--guide-page-count)))
        (row :item-gap '(ch 1) :flex-shrink 0
-         (etaf-button :ref 'balatro-guide-skip :label "跳过" :variant 'ghost
+         (etaf-ui-button :ref 'balatro-guide-skip :label "跳过" :variant 'ghost
                       :tab-index -1
                       :on-press (lambda () (etaf-balatro-toggle-modal session nil)))
-         (etaf-button :if (> guide-step 0)
+         (etaf-ui-button :if (> guide-step 0)
                       :ref 'balatro-guide-prev :label "← 上一步" :variant 'secondary
                       :tab-index -1
                       :on-press (lambda () (etaf-balatro-guide-step session -1)))
-         (etaf-button :ref 'balatro-guide-next
+         (etaf-ui-button :ref 'balatro-guide-next
                       :label (if (= guide-step (1- etaf-balatro--guide-page-count))
                                  "开始开玩 ✓" "下一步 →")
                       :variant 'primary :tab-index 0
@@ -437,7 +437,7 @@
                  ('hands (etaf-balatro--modal-hands-content hand-levels tokens))
                  (_ (etaf-balatro--modal-deck-content deck draw hand tokens)))))
     (etaf-view
-     (etaf-dialog
+     (etaf-ui-dialog
       :open (not (null modal))
       :title title
       :width (etaf-balatro--modal-width modal)

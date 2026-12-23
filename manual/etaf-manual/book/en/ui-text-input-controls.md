@@ -35,7 +35,7 @@ Edit text directly in the application's layout.
                  :on-submit (lambda (text) (setq name text)))
 ```
 
-**See also.** `etaf-text-input-begin`, `etaf-search-field`, [Text Input](text-input.md).
+**See also.** `etaf-text-input-begin`, `etaf-ui-search-field`, [Text Input](text-input.md).
 
 ## Session functions
 
@@ -92,7 +92,7 @@ Render a rounded pill search field editing a controlled query through `etaf-text
 **Example.**
 
 ```elisp
-(etaf-search-field :value "" :icon t :on-clear #'reset-search)
+(etaf-ui-search-field :value "" :icon t :on-clear #'reset-search)
 ```
 
 **See also.** `etaf-text-input`, `:ui-search-bg`.
@@ -116,10 +116,10 @@ Render a controlled stepper NumberInput: a muted LABEL, a − stepper, the value
 **Example.**
 
 ```elisp
-(etaf-number-input :value 3 :min 0 :max 10 :label "Count")
+(etaf-ui-number-input :value 3 :min 0 :max 10 :label "Count")
 ```
 
-**See also.** `etaf-text-input`, `etaf-slider`.
+**See also.** `etaf-text-input`, `etaf-ui-slider`.
 
 ## Outlined field tokens
 
@@ -178,6 +178,6 @@ The text foreground inside a search field.
 (etaf-view
  (column :item-gap '(lh 1)
    (etaf-text-input :value "" :label "Name" :placeholder "Ada Lovelace")
-   (etaf-search-field :value "query" :icon t)
-   (etaf-number-input :value 3 :min 0 :max 10 :label "Count")))
+   (etaf-ui-search-field :value "query" :icon t)
+   (etaf-ui-number-input :value 3 :min 0 :max 10 :label "Count")))
 ```

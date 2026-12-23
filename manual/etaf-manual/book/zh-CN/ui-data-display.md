@@ -31,14 +31,14 @@
 **示例。**
 
 ```elisp
-(etaf-table :columns '((:key :name :label "Name" :width 10)
+(etaf-ui-table :columns '((:key :name :label "Name" :width 10)
                        (:key :size :label "Size" :width 6))
             :rows '(((:name . "main.el") (:size . "12K")))
             :row-key (lambda (row) (cdr (assq :name row)))
             :on-row-press #'open-file)
 ```
 
-**参见。** `etaf-data-grid`、`etaf-list`。
+**参见。** `etaf-ui-data-grid`、`etaf-ui-list`。
 
 ## 数据网格
 
@@ -48,24 +48,24 @@
 
 通过公共 Component DSL 渲染 DATA CONTROLLER 状态。
 
-**参数。** CONTROLLER 是[数据控制器](data-controllers.md)。COLUMNS、ROW-KEY、ROW-REF、ON-ROW-PRESS 与 ROW-SELECTED-P 遵循 `etaf-table`，其中 ROW-SELECTED-P 可以与 controller 自己的选择组合。LOADING-LABEL、ERROR-LABEL 与 EMPTY-LABEL 覆盖状态文本。
+**参数。** CONTROLLER 是[数据控制器](data-controllers.md)。COLUMNS、ROW-KEY、ROW-REF、ON-ROW-PRESS 与 ROW-SELECTED-P 遵循 `etaf-ui-table`，其中 ROW-SELECTED-P 可以与 controller 自己的选择组合。LOADING-LABEL、ERROR-LABEL 与 EMPTY-LABEL 覆盖状态文本。
 
 **语义。** 网格显示 controller 的 idle、loading、refreshing、cancelled、error 与 empty 状态。行上方显示状态标签：refreshing 用 LOADING-LABEL（`"Refreshing..."`），取消用 ERROR-LABEL（`"Loading cancelled."`），单纯的 loading 也用同一个 LOADING-LABEL。正文在条目出现后显示行，否则显示状态标签——idle 为 `"Not loaded."`、空成功为 `"No data."` 或 EMPTY-LABEL、失败为错误文本。错误与取消文本用 `:ui-data-grid-error-fg` 绘制。accepted rows 在待决或失败操作期间保持可交互；网格保留每行的键身份与自定义 cell 状态，footer slot 在正文下方组合。
 
 **返回。** 一个 View。
 
-**错误。** `etaf-table` 的列、row-key 与选择契约；controller 自己的错误从其加载路径传播。
+**错误。** `etaf-ui-table` 的列、row-key 与选择契约；controller 自己的错误从其加载路径传播。
 
 **示例。**
 
 ```elisp
-(etaf-data-grid :controller controller
+(etaf-ui-data-grid :controller controller
                 :columns '((:key :name :label "Name"))
                 :row-key (lambda (row) (plist-get row :id))
                 :empty-label "No records")
 ```
 
-**参见。** `etaf-table`、`:ui-data-grid-error-fg`。
+**参见。** `etaf-ui-table`、`:ui-data-grid-error-fg`。
 
 ## 头像组件
 
@@ -86,7 +86,7 @@
 **示例。**
 
 ```elisp
-(etaf-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2 :variant 'success)
+(etaf-ui-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2 :variant 'success)
 ```
 
 ## 时间线组件
@@ -108,7 +108,7 @@
 **示例。**
 
 ```elisp
-(etaf-timeline :list-style 'bullet
+(etaf-ui-timeline :list-style 'bullet
                :items '((:title "Release" :status (:text "v1.2" :variant success)
                          :content "Shipped" :time "10:30")
                         (:title "Commit" :content "Fixed the parser")))
@@ -133,7 +133,7 @@
 **示例。**
 
 ```elisp
-(etaf-calendar :month '(2026 1) :value 15
+(etaf-ui-calendar :month '(2026 1) :value 15
                :on-change (lambda (date) (setq selected date)))
 ```
 
@@ -173,7 +173,7 @@
 
 **语义。** 每个字符格子内含 2×4 的点阵，所以图表在垂直方向的分辨率是行数的四倍。序列没有经过的点保持空白，正是它让线看起来细。它不画坐标轴，刻度由 MIN 与 MAX 定义，读数是相对形状而不是精确数值。
 
-**参见。** `etaf-table`、`etaf-timeline`。
+**参见。** `etaf-ui-table`、`etaf-ui-timeline`。
 
 ## 错误与恢复
 
@@ -187,11 +187,11 @@
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-table :columns '((:key :name :label "Name" :width 10)
+   (etaf-ui-table :columns '((:key :name :label "Name" :width 10)
                           (:key :size :label "Size" :width 6))
                :rows '(((:name . "main.el") (:size . "12K"))
                        ((:name . "util.el") (:size . "4K")))
                :row-key (lambda (row) (cdr (assq :name row)))
                :on-row-press #'ignore)
-   (etaf-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2)))
+   (etaf-ui-avatar :name "Ada Lovelace" :size '(ch 3) :lines 2)))
 ```

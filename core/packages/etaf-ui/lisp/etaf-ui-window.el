@@ -66,7 +66,7 @@ as neighboring text. Display size and SVG availability select variants."
   "Return the live symbolic MODE value for a controlled window."
   (let ((mode (etaf-ui--reactive-value mode)))
     (etaf-check-prop :mode mode (memq mode '(normal minimized maximized))
-                     "normal, minimized or maximized" 'etaf-window)
+                     "normal, minimized or maximized" 'etaf-ui-window)
     mode))
 
 (defun etaf-ui--window-control-inactive-color ()
@@ -273,11 +273,11 @@ DRAG-LOCK-MODIFIER is forwarded to each handle's native gesture binding."
   '(top right bottom left top-left top-right bottom-right bottom-left)
   "Supported edge and corner names for resize handles.")
 
-(etaf-define-component etaf-window-controls
+(etaf-define-component etaf-ui-window-controls
     (&key (mode 'normal) (show-minimize t) (show-maximize t) (show-close t)
           (active t)
           on-minimize on-maximize on-restore on-close
-          (group 'etaf-window-controls) class)
+          (group 'etaf-ui-window-controls) class)
   "Render reusable macOS-style traffic-light controls.
 GROUP is shared by the three buttons so Ebox updates all hover glyphs in one
 incremental batch.  ACTIVE selects the macOS presentation: an inactive window
@@ -291,20 +291,20 @@ policy; callbacks request caller-owned transitions."
     (etaf-check-prop :mode mode
                      (or (etaf-ref-p mode) (etaf-computed-p mode)
                          (memq mode '(normal minimized maximized)))
-                     "normal, minimized or maximized" 'etaf-window-controls)
+                     "normal, minimized or maximized" 'etaf-ui-window-controls)
     (etaf-check-prop :active active
                      (or (etaf-ref-p active) (etaf-computed-p active)
                          (booleanp (etaf-ui--reactive-value active)))
-                     "a boolean" 'etaf-window-controls)
+                     "a boolean" 'etaf-ui-window-controls)
     (etaf-check-prop :group group
                      (or (symbolp group) (stringp group) (numberp group))
-                     "a scalar hover group key" 'etaf-window-controls)
+                     "a scalar hover group key" 'etaf-ui-window-controls)
     (dolist (entry `((:on-minimize . ,on-minimize)
                      (:on-maximize . ,on-maximize)
                      (:on-restore . ,on-restore)
                      (:on-close . ,on-close)))
       (etaf-ui--window-callback (car entry) (cdr entry)
-                                'etaf-window-controls)))
+                                'etaf-ui-window-controls)))
   :render
   (let* ((zoom (and (or on-maximize on-restore)
                     (lambda ()
@@ -360,7 +360,7 @@ continuous background and bottom rule across the window's outer columns."
         :border-bottom (etaf-ui--style-border
                         (etaf-ui--style-token :ui-window-border))))
 
-(etaf-define-component etaf-window-chrome
+(etaf-define-component etaf-ui-window-chrome
     (&key title (mode 'normal) (show-minimize t) (show-maximize t)
           (show-close t) (active t)
           on-minimize on-maximize on-restore on-close
@@ -379,39 +379,39 @@ is nil to inherit typography, or a size ratio (1 is body text)."
     (etaf-check-prop :mode mode
                      (or (etaf-ref-p mode) (etaf-computed-p mode)
                          (memq mode '(normal minimized maximized)))
-                     "normal, minimized or maximized" 'etaf-window-chrome)
+                     "normal, minimized or maximized" 'etaf-ui-window-chrome)
     (dolist (entry `((:on-minimize . ,on-minimize)
                      (:on-maximize . ,on-maximize)
                      (:on-restore . ,on-restore)
                      (:on-close . ,on-close)
                      (:on-move . ,on-move)))
-      (etaf-ui--window-callback (car entry) (cdr entry) 'etaf-window-chrome))
+      (etaf-ui--window-callback (car entry) (cdr entry) 'etaf-ui-window-chrome))
     (etaf-check-prop :active active
                      (or (etaf-ref-p active) (etaf-computed-p active)
                          (booleanp (etaf-ui--reactive-value active)))
-                     "a boolean" 'etaf-window-chrome)
+                     "a boolean" 'etaf-ui-window-chrome)
     (etaf-check-prop :drag-lock-modifier drag-lock-modifier
                      (or (null drag-lock-modifier)
                          (memq drag-lock-modifier
                                '(shift control meta super hyper)))
-                     "nil or a supported modifier" 'etaf-window-chrome)
+                     "nil or a supported modifier" 'etaf-ui-window-chrome)
     (etaf-check-prop :title-font-size title-font-size
                      (or (null title-font-size)
                          (and (numberp title-font-size) (<= 0.3 title-font-size) (<= title-font-size 4)))
-                     "nil or a size ratio (1 is body text)" 'etaf-window-chrome)
+                     "nil or a size ratio (1 is body text)" 'etaf-ui-window-chrome)
     (etaf-check-prop :font-family font-family
                      (or (null font-family) (stringp font-family))
-                     "a string or nil" 'etaf-window-chrome)
+                     "a string or nil" 'etaf-ui-window-chrome)
     (etaf-check-prop :group group
                      (or (symbolp group) (stringp group) (numberp group))
-                     "a scalar hover group key" 'etaf-window-chrome))
+                     "a scalar hover group key" 'etaf-ui-window-chrome))
   :render
-  (let* ((group (or group ref 'etaf-window-controls))
+  (let* ((group (or group ref 'etaf-ui-window-controls))
          (title-style (etaf-ui--window-title-style))
          (extra-actions (append (etaf-current-slot 'actions)
                                 (etaf-current-slot 'default)))
          (left-actions
-          (etaf-node 'etaf-window-controls
+          (etaf-node 'etaf-ui-window-controls
                      (list :mode mode :active active
                            :show-minimize show-minimize
                            :show-maximize show-maximize :show-close show-close
@@ -451,7 +451,7 @@ is nil to inherit typography, or a size ratio (1 is body text)."
            :use use
            (expr children)))))
 
-(etaf-define-component etaf-resizable-panel
+(etaf-define-component etaf-ui-resizable-panel
     (&key (x '(px 0)) (y '(lh 0)) width height (position 'absolute)
           z-index (visible t) (min-width '(px 80)) max-width
           (min-height '(lh 2)) max-height (resizable t)
@@ -476,15 +476,15 @@ or a size ratio (1 is body text); FONT-FAMILY likewise inherits when nil."
   :validate
   (progn
     (etaf-check-prop :position position (memq position '(absolute relative))
-                     "absolute or relative" 'etaf-resizable-panel)
+                     "absolute or relative" 'etaf-ui-resizable-panel)
     (etaf-check-prop :resizable resizable (booleanp resizable)
-                     "a boolean" 'etaf-resizable-panel)
+                     "a boolean" 'etaf-ui-resizable-panel)
     (etaf-check-prop :resize-edges resize-edges
                      (and (proper-list-p resize-edges)
                           (cl-every (lambda (edge)
                                      (memq edge etaf-ui--window-resize-edges))
                                    resize-edges))
-                     "a list of supported resize edges" 'etaf-resizable-panel)
+                     "a list of supported resize edges" 'etaf-ui-resizable-panel)
     (etaf-check-prop :resize-refs resize-refs
                      (or (null resize-refs)
                          (and (proper-list-p resize-refs)
@@ -495,7 +495,7 @@ or a size ratio (1 is body text); FONT-FAMILY likewise inherits when nil."
                                       (or (symbolp (cdr entry))
                                           (functionp (cdr entry)))))
                                resize-refs)))
-                     "an edge-to-reference alist" 'etaf-resizable-panel)
+                     "an edge-to-reference alist" 'etaf-ui-resizable-panel)
     (etaf-check-prop :resize-use resize-use
                      (or (null resize-use)
                          (and (proper-list-p resize-use)
@@ -504,22 +504,22 @@ or a size ratio (1 is body text); FONT-FAMILY likewise inherits when nil."
                                  (and (consp entry)
                                       (memq (car entry) etaf-ui--window-resize-edges)))
                                resize-use)))
-                     "an edge-to-Behavior alist" 'etaf-resizable-panel)
+                     "an edge-to-Behavior alist" 'etaf-ui-resizable-panel)
     (etaf-check-prop :full-bleed full-bleed (booleanp full-bleed)
-                     "a boolean" 'etaf-resizable-panel)
-    (etaf-ui--window-callback :on-resize on-resize 'etaf-resizable-panel)
-    (etaf-ui--window-callback :on-move on-move 'etaf-resizable-panel)
+                     "a boolean" 'etaf-ui-resizable-panel)
+    (etaf-ui--window-callback :on-resize on-resize 'etaf-ui-resizable-panel)
+    (etaf-ui--window-callback :on-move on-move 'etaf-ui-resizable-panel)
     (etaf-check-prop :drag-lock-modifier drag-lock-modifier
                      (or (null drag-lock-modifier)
                          (memq drag-lock-modifier '(shift control meta super hyper)))
-                     "nil or a supported modifier" 'etaf-resizable-panel)
+                     "nil or a supported modifier" 'etaf-ui-resizable-panel)
     (etaf-check-prop :font-size font-size
                      (or (null font-size)
                          (and (numberp font-size) (<= 0.3 font-size) (<= font-size 4)))
-                     "nil or a size ratio (1 is body text)" 'etaf-resizable-panel)
+                     "nil or a size ratio (1 is body text)" 'etaf-ui-resizable-panel)
     (etaf-check-prop :font-family font-family
                      (or (null font-family) (stringp font-family))
-                     "a string or nil" 'etaf-resizable-panel))
+                     "a string or nil" 'etaf-ui-resizable-panel))
   :render
   (let* ((theme (etaf-ui--style-tokens :ui-window-fg :ui-window-bg :ui-window-border))
          (content (etaf-current-slot 'default))
@@ -581,7 +581,7 @@ moves or resizes it with the pointer's gesture handlers."
        (list (list "M-S-<down>" (funcall step tall 0 1) "Heighten window")
              (list "M-S-<up>" (funcall step tall 0 -1) "Shorten window"))))))
 
-(etaf-define-component etaf-window
+(etaf-define-component etaf-ui-window
     (&key title (mode 'normal) (x '(px 0)) (y '(lh 0))
           (width '(ch 42)) (height '(lh 16)) z-index (visible t)
           (min-width '(px 160)) max-width (min-height '(lh 2)) max-height
@@ -593,7 +593,7 @@ moves or resizes it with the pointer's gesture handlers."
           controls-group (controls-active t)
           (show-minimize t) (show-maximize t) (show-close t)
           ref id chrome-ref class use overflow)
-  "Render a controlled window shell from `etaf-resizable-panel'.
+  "Render a controlled window shell from `etaf-ui-resizable-panel'.
 
 The shell owns only presentation.  The caller owns MODE, X/Y, WIDTH/HEIGHT,
 Z-INDEX and visibility and changes them through refs or ordinary props.  A
@@ -623,35 +623,35 @@ sit in the title row or in the content's own margin."
     (etaf-check-prop :mode mode
                      (or (etaf-ref-p mode) (etaf-computed-p mode)
                          (memq mode '(normal minimized maximized)))
-                     "normal, minimized or maximized" 'etaf-window)
+                     "normal, minimized or maximized" 'etaf-ui-window)
     (dolist (entry `((:on-move . ,on-move) (:on-resize . ,on-resize)
                      (:on-focus . ,on-focus)
                      (:on-minimize . ,on-minimize) (:on-maximize . ,on-maximize)
                      (:on-restore . ,on-restore) (:on-close . ,on-close)))
-      (etaf-ui--window-callback (car entry) (cdr entry) 'etaf-window))
+      (etaf-ui--window-callback (car entry) (cdr entry) 'etaf-ui-window))
     (etaf-check-prop :drag-lock-modifier drag-lock-modifier
                      (or (null drag-lock-modifier)
                          (memq drag-lock-modifier
                                '(shift control meta super hyper)))
-                     "nil or a supported modifier" 'etaf-window)
+                     "nil or a supported modifier" 'etaf-ui-window)
     (etaf-check-prop :controls-active controls-active
                      (or (etaf-ref-p controls-active)
                          (etaf-computed-p controls-active)
                          (booleanp (etaf-ui--reactive-value controls-active)))
-                     "a boolean" 'etaf-window)
+                     "a boolean" 'etaf-ui-window)
     (etaf-check-prop :title-font-size title-font-size
                      (or (null title-font-size)
                          (and (numberp title-font-size) (<= 0.3 title-font-size) (<= title-font-size 4)))
-                     "nil or a size ratio (1 is body text)" 'etaf-window)
+                     "nil or a size ratio (1 is body text)" 'etaf-ui-window)
     (etaf-check-prop :content-font-size content-font-size
                      (or (null content-font-size)
                          (and (numberp content-font-size) (<= 0.3 content-font-size) (<= content-font-size 4)))
-                     "nil or a size ratio (1 is body text)" 'etaf-window)
+                     "nil or a size ratio (1 is body text)" 'etaf-ui-window)
     (etaf-check-prop :full-bleed full-bleed (booleanp full-bleed)
-                     "a boolean" 'etaf-window)
+                     "a boolean" 'etaf-ui-window)
     (etaf-check-prop :font-family font-family
                      (or (null font-family) (stringp font-family))
-                     "a string or nil" 'etaf-window))
+                     "a string or nil" 'etaf-ui-window))
   :bindings
   ;; Mode-dependent output is derived once per instance and read only inside
   ;; Host property expressions, so a reactive MODE publishes through retained
@@ -716,7 +716,7 @@ sit in the title row or in the content's own margin."
                    :on-press-capture on-focus
                    (expr children))))
          (chrome
-          (etaf-node 'etaf-window-chrome
+          (etaf-node 'etaf-ui-window-chrome
                      (append (list :title title :mode live-mode :active controls-active
                                    :show-minimize show-minimize
                                    :show-maximize show-maximize :show-close show-close
@@ -731,7 +731,7 @@ sit in the title row or in the content's own margin."
                              (when move-use (list :use move-use)))
                      header
                      (list (cons 'actions actions)))))
-    (etaf-node 'etaf-resizable-panel
+    (etaf-node 'etaf-ui-resizable-panel
                (list :keys keys :on-focus-enter on-focus
                      :x x :y y :width width :height height :position 'absolute
                      :font-size (and title-font-size content-font-size
@@ -750,7 +750,7 @@ sit in the title row or in the content's own margin."
                (list content)
                (list (cons 'header (list chrome))))))
 
-(etaf-define-component etaf-pane-resizer
+(etaf-define-component etaf-ui-pane-resizer
     (&key size (side 'right) min max on-change on-end (line t) background ref)
   "Render a vertical divider that resizes an adjacent fixed-width pane.
 SIZE is the pane's current width in pixels, a number, ref or computed.
@@ -773,13 +773,13 @@ divider so callers can focus or address it."
   :validate
   (progn
     (etaf-check-prop :side side (memq side '(left right)) "left or right"
-                     'etaf-pane-resizer)
+                     'etaf-ui-pane-resizer)
     (dolist (callback (list on-change on-end))
       (etaf-check-prop :callback callback (or (null callback) (functionp callback))
-                       "a function or nil" 'etaf-pane-resizer))
+                       "a function or nil" 'etaf-ui-pane-resizer))
     (dolist (bound (list min max))
       (etaf-check-prop :bound bound (or (null bound) (numberp bound))
-                       "a pixel count or nil" 'etaf-pane-resizer)))
+                       "a pixel count or nil" 'etaf-ui-pane-resizer)))
   :render
   (let* ((is-focused (etaf-value focused))
          (bg (if is-focused

@@ -76,12 +76,12 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
     (cond
      ((and (equal kind "link") wid)
       (etaf-view
-       (etaf-button :label txt :variant 'ghost :color accent-tok
+       (etaf-ui-button :label txt :variant 'ghost :color accent-tok
                     :padding '((lh 0) (ch 0))
                     :on-press (lambda () (funcall on-act "click" :wid wid)))))
      ((and (equal kind "button") wid)
       (etaf-view
-       (etaf-button :label txt :variant 'secondary
+       (etaf-ui-button :label txt :variant 'secondary
                     :padding '((lh 0) (ch 1))
                     :on-press (lambda () (funcall on-act "click" :wid wid)))))
      (t
@@ -186,7 +186,7 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
                     (funcall on-act "fill" :wid wid :value text :submit t))))))
 
 (defun etaf-web-live--project-select (node on-act)
-  "Project Web IR select NODE into an `etaf-select' view."
+  "Project Web IR select NODE into an `etaf-ui-select' view."
   (let* ((wid (plist-get node :wid))
          (lbl (or (plist-get node :label) "选择"))
          (cur (or (plist-get node :value) ""))
@@ -203,13 +203,13 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
          (eff-val (if (assoc cur opts) cur (caar opts))))
     (when opts
       (etaf-view
-       (etaf-select :label lbl :value eff-val :options opts
+       (etaf-ui-select :label lbl :value eff-val :options opts
                     :disabled (and (plist-get node :disabled) t)
                     :on-change (lambda (chosen)
                                  (funcall on-act "select" :wid wid :value chosen)))))))
 
 (defun etaf-web-live--project-tabs (node on-act)
-  "Project Web IR tabs NODE into an `etaf-tabs' view."
+  "Project Web IR tabs NODE into an `etaf-ui-tabs' view."
   (let* ((raw-items (plist-get node :items))
          (seen-lbl (make-hash-table :test #'equal))
          (items (delq nil
@@ -226,7 +226,7 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
                          (and items (plist-get (car items) :key)))))
     (when (and (>= (length items) 2) active-key)
       (etaf-view
-       (etaf-tabs :framed nil :items items :active active-key
+       (etaf-ui-tabs :framed nil :items items :active active-key
                   :on-change (lambda (chosen-wid)
                                (funcall on-act "click" :wid chosen-wid)))))))
 
@@ -238,11 +238,11 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
         (disabled (and (plist-get node :disabled) t)))
     (if (equal type "switch")
         (etaf-view
-         (etaf-switch :checked checked :label lbl :disabled disabled
+         (etaf-ui-switch :checked checked :label lbl :disabled disabled
                       :on-change (lambda (_next)
                                    (funcall on-act "toggle" :wid wid))))
       (etaf-view
-       (etaf-checkbox :checked checked :label lbl :disabled disabled
+       (etaf-ui-checkbox :checked checked :label lbl :disabled disabled
                       :on-change (lambda (_next)
                                    (funcall on-act "toggle" :wid wid)))))))
 
@@ -279,7 +279,7 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
        (unless (string-empty-p txt)
          (if wid
              (etaf-view
-              (etaf-button :label txt :variant 'ghost :font-weight 'bold
+              (etaf-ui-button :label txt :variant 'ghost :font-weight 'bold
                            :color accent-tok :padding '((lh 0) (ch 0))
                            :on-press (lambda () (funcall on-act "click" :wid wid))))
            (etaf-node 'text (list :font-weight 'bold :color fg-tok) (list txt)))))
@@ -300,7 +300,7 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
        (let ((active (plist-get node :active)))
          (unless (string-empty-p txt)
            (etaf-view
-            (etaf-button :label txt :variant 'ghost
+            (etaf-ui-button :label txt :variant 'ghost
                          :font-weight (if active 'bold 'normal)
                          :color (if active accent-tok fg-tok)
                          :padding '((lh 0) (ch 0))
@@ -311,7 +311,7 @@ DOM), also reconcile existing refs with the live DOM's returned `:value'."
              (disabled (plist-get node :disabled))
              (primary (plist-get node :primary)))
          (etaf-view
-          (etaf-button :label lbl
+          (etaf-ui-button :label lbl
                        :variant (cond (in-topbar 'ghost)
                                       (primary 'primary)
                                       (t 'secondary))

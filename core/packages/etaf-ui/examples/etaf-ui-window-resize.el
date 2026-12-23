@@ -61,7 +61,7 @@ to dispose it. This example alone does not certify a latency budget."
      (etaf-view
       (box :position 'relative :width '(px 720) :height '(lh 30)
            :background-color "#EAF0F6"
-        (etaf-window :id "resize-window" :ref 'resize-window :chrome-ref 'resize-title
+        (etaf-ui-window :id "resize-window" :ref 'resize-window :chrome-ref 'resize-title
                      :title "Native window resize" :x x :y y :width width :height height
                      :z-index 2 :move-use move :resize-use handles
                      :resize-refs '((left . resize-left) (right . resize-right)

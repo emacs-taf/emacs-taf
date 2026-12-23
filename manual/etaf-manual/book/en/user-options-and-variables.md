@@ -105,9 +105,9 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 
 | Variable | Purpose |
 | --- | --- |
-| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | Whether centered `etaf-dialog` modals project through the registered `child-frame` Portal host on graphical displays; default nil (in-buffer rendering). |
-| [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | Default brightness factor (`0.0`..`1.0`, default `0.86`) applied to modal backdrop scrims behind `etaf-dialog` and `etaf-drawer`. |
-| [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | Default placement (`center`, `right`, `left`, `top`, or `bottom`; default `center`) used by `etaf-dialog` when `:placement` is omitted. |
+| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | Whether centered `etaf-ui-dialog` modals project through the registered `child-frame` Portal host on graphical displays; default nil (in-buffer rendering). |
+| [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | Default brightness factor (`0.0`..`1.0`, default `0.86`) applied to modal backdrop scrims behind `etaf-ui-dialog` and `etaf-ui-drawer`. |
+| [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | Default placement (`center`, `right`, `left`, `top`, or `bottom`; default `center`) used by `etaf-ui-dialog` when `:placement` is omitted. |
 | [`etaf-ui-modal-backdrop-animated`](ui-overlays.md#variable-etaf-ui-modal-backdrop-animated) | Whether modal backdrop dimming animates over timer ticks on open (default nil, single-pass dim). |
 | [`etaf-ui-theme-family`](ui-overview.md#variable-etaf-ui-theme-family) | Default paired Light/Dark dual-theme family across ETAF applications (`paper` by default; 18 built-in families, `native`, or custom). |
 | [`etaf-ui-theme-appearance`](ui-overview.md#variable-etaf-ui-theme-appearance) | Light/dark appearance policy across ETAF applications (`auto`, `light`, or `dark`; default `auto`). |

@@ -4,7 +4,7 @@
 
 ;;; Commentary:
 
-;; Declarative vector chart Component (`etaf-chart') supporting `line',
+;; Declarative vector chart Component (`etaf-ui-chart') supporting `line',
 ;; `area', `bar' and `candlestick' series over `etaf-canvas', with hover
 ;; crosshair, click `:on-select' and deterministic Unicode sparkline fallback.
 
@@ -16,7 +16,7 @@
 (require 'etaf-ui-primitives)
 
 (defconst etaf-ui--chart-spark-blocks "▁▂▃▄▅▆▇█"
-  "Eight-level Unicode sparkline blocks used by `etaf-chart' text fallback.")
+  "Eight-level Unicode sparkline blocks used by `etaf-ui-chart' text fallback.")
 
 (defun etaf-ui--chart-normalize-candle (item)
   "Normalize candlestick ITEM (plist, vector, or 4-list) into `(O H L C)'."
@@ -399,7 +399,7 @@
                 (length nums))))))
 
 (defun etaf-ui--chart-click-handler (on-select norm lbls last-w eff-axes)
-  "Build the `:on-click' callback for `etaf-chart' when ON-SELECT is set."
+  "Build the `:on-click' callback for `etaf-ui-chart' when ON-SELECT is set."
   (when (functionp on-select)
     (lambda (ev)
       (let* ((px (float (or (plist-get ev :x) 0.0)))
@@ -417,7 +417,7 @@
                            :label (and lbls (< idx (length lbls)) (nth idx lbls))
                            :datum (nth idx first-d)))))))))
 
-(etaf-define-component etaf-chart
+(etaf-define-component etaf-ui-chart
     (&key type series labels columns rows title (show-grid t) (show-axes t)
           (interactive t) on-select background palette corner-radius id ref class)
   "Render a theme-adaptive GPU vector chart (`line', `area', `bar', `candlestick')."
@@ -435,20 +435,20 @@
   (progn
     (etaf-check-prop :type type
                      (or (null type) (memq type '(line area bar candlestick)))
-                     "nil or one of line, area, bar or candlestick" 'etaf-chart)
+                     "nil or one of line, area, bar or candlestick" 'etaf-ui-chart)
     (etaf-check-prop :columns columns
                      (or (null columns) (and (integerp columns) (> columns 0)))
-                     "nil or a positive integer" 'etaf-chart)
+                     "nil or a positive integer" 'etaf-ui-chart)
     (etaf-check-prop :rows rows
                      (or (null rows) (and (integerp rows) (> rows 0)))
-                     "nil or a positive integer" 'etaf-chart)
+                     "nil or a positive integer" 'etaf-ui-chart)
     (etaf-check-prop :corner-radius corner-radius
                      (or (null corner-radius)
                          (and (numberp corner-radius) (>= corner-radius 0)))
-                     "nil or a non-negative number" 'etaf-chart)
+                     "nil or a non-negative number" 'etaf-ui-chart)
     (etaf-check-prop :on-select on-select
                      (or (null on-select) (functionp on-select))
-                     "nil or a function" 'etaf-chart))
+                     "nil or a function" 'etaf-ui-chart))
   :view
   (let* ((norm (etaf-ui--chart-normalize-series eff-type series))
          (lbls (etaf-ui--reactive-value labels))

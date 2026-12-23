@@ -177,13 +177,13 @@ example reruns in place."
                        :padding '((lh 1) (ch 2)))
                  (list (plist-get outcome :view))))
      ((plist-get outcome :error)
-      (etaf-node 'etaf-alert
+      (etaf-node 'etaf-ui-alert
                  (list :title "示例运行失败"
                        :message (plist-get outcome :error)
                        :variant 'danger)
                  nil))
      (t
-      (etaf-node 'etaf-empty
+      (etaf-node 'etaf-ui-empty
                  (list :title "尚未运行"
                        :description "运行示例，这里会出现真实的 ETAF 界面。"
                        :action-label "▶ 运行"
@@ -248,7 +248,7 @@ reruns it in place and is what `etaf-manual-reader-code-at' copies."
                                   (etaf-node 'box
                                              (list :width 'max-content :flex-shrink 0)
                                              (list
-                                              (etaf-node 'etaf-tabs
+                                              (etaf-node 'etaf-ui-tabs
                                                          (list :items (list (list :key "source" :label "源码"
                                                                                   :ref (intern (format "etaf-manual-example-source-%s" id)))
                                                                             (list :key "preview" :label "预览"
@@ -267,7 +267,7 @@ reruns it in place and is what `etaf-manual-reader-code-at' copies."
                                        :flex-shrink 0)
                                  (list
                                   (when session
-                                    (etaf-node 'etaf-button
+                                    (etaf-node 'etaf-ui-button
                                                (list :ref (intern (format "etaf-manual-example-edit-button-%s" id))
                                                      :label (if editing "完成" "编辑")
                                                      :variant 'ghost
@@ -276,7 +276,7 @@ reruns it in place and is what `etaf-manual-reader-code-at' copies."
                                                                   (etaf-manual-reader--ref session :editing)
                                                                   (unless editing id))))
                                                nil))
-                                  (etaf-node 'etaf-button
+                                  (etaf-node 'etaf-ui-button
                                              (list :ref run-ref
                                                    :label "▶ 运行"
                                                    :variant 'primary
@@ -287,7 +287,7 @@ reruns it in place and is what `etaf-manual-reader-code-at' copies."
                                   ;; The stop control keeps its slot while idle so
                                   ;; starting an example never changes the
                                   ;; toolbar's width or height.
-                                  (etaf-node 'etaf-button
+                                  (etaf-node 'etaf-ui-button
                                              (list :ref stop-ref
                                                    :label "■ 停止"
                                                    :variant 'ghost
@@ -391,7 +391,7 @@ chapter."
                                  :padding '((lh 1) (ch 2)))
                            (list (if-let* ((view (plist-get result :view)))
                                      view
-                                   (etaf-node 'etaf-alert
+                                   (etaf-node 'etaf-ui-alert
                                               (list :title "插图渲染失败"
                                                     :message (plist-get result :error)
                                                     :variant 'danger)
@@ -433,7 +433,7 @@ button beside the language tag."
                             (if language
                                 (etaf-manual-reader--label env language)
                               (etaf-node 'box nil nil))
-                            (etaf-node 'etaf-button
+                            (etaf-node 'etaf-ui-button
                                        (list :label "复制"
                                              :variant 'ghost
                                              :on-press
@@ -539,7 +539,7 @@ DEFINITION-HEADING is the level-4 heading block and BLOCKS its body blocks."
                                   :item-gap '(ch 2)
                                   :cross-align 'center)
                             (list
-                             (etaf-node 'etaf-badge
+                             (etaf-node 'etaf-ui-badge
                                         (list :text kind :variant badge)
                                         nil)
                              (etaf-node 'text

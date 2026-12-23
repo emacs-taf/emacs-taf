@@ -3,8 +3,8 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
-;; Verify `etaf-spinner', `etaf-svg-stage' and opt-in `:animated' support on
-;; `etaf-progress', `etaf-statistic', `etaf-skeleton' and `etaf-dialog'
+;; Verify `etaf-ui-spinner', `etaf-svg-stage' and opt-in `:animated' support on
+;; `etaf-ui-progress', `etaf-ui-statistic', `etaf-ui-skeleton' and `etaf-ui-dialog'
 ;; strictly through public ETAF and ETAF UI interfaces.
 
 ;;; Code:
@@ -32,15 +32,15 @@
     (unwind-protect
         (progn
           (should-error
-           (etaf-mount buffer (etaf-view (etaf-spinner :style 'bogus))
+           (etaf-mount buffer (etaf-view (etaf-ui-spinner :style 'bogus))
                        (list :viewport-width 320 :viewport-height 6))
            :type 'etaf-component-call-error)
           (should-error
-           (etaf-mount buffer (etaf-view (etaf-spinner :interval 0))
+           (etaf-mount buffer (etaf-view (etaf-ui-spinner :interval 0))
                        (list :viewport-width 320 :viewport-height 6))
            :type 'etaf-component-call-error)
           (etaf-mount buffer
-                      (etaf-view (etaf-spinner :style 'line :label "Loading"
+                      (etaf-view (etaf-ui-spinner :style 'line :label "Loading"
                                                :interval 0.03))
                       (list :viewport-width 320 :viewport-height 6))
           (setq runtime (etaf-runtime-for-buffer buffer))
@@ -66,10 +66,10 @@
            buffer
            (etaf-view
             (column :width '(ch 40) :item-gap '(lh 1)
-              (etaf-progress :value (etaf-value progress) :max 100 :label "Score"
+              (etaf-ui-progress :value (etaf-value progress) :max 100 :label "Score"
                              :animated t)
-              (etaf-statistic :label "Chips" :value score :animated t)
-              (etaf-skeleton :width '(ch 20) :height '(lh 1) :animated t)))
+              (etaf-ui-statistic :label "Chips" :value score :animated t)
+              (etaf-ui-skeleton :width '(ch 20) :height '(lh 1) :animated t)))
            (list :viewport-width 480 :viewport-height 16))
           (setq runtime (etaf-runtime-for-buffer buffer))
           (should (string-match-p "0%" (etaf-ui-anim-test--text buffer)))
@@ -99,12 +99,12 @@
            (etaf-view
             (column :width '(ch 60) :height '(lh 20)
               (box :color "#FFFFFF" "Background content")
-              (etaf-dialog :open open :title "Notice" :width '(ch 36)
+              (etaf-ui-dialog :open open :title "Notice" :width '(ch 36)
                            :animated t
                            :on-close (lambda ()
                                        (cl-incf closed)
                                        (setf (etaf-value open) nil))
-                (etaf-label :text "Animated modal body")))))
+                (etaf-ui-label :text "Animated modal body")))))
           (setq runtime (etaf-runtime-for-buffer buffer))
           (setf (etaf-value open) t)
           (etaf-ui-anim-test--wait

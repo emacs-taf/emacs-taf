@@ -245,11 +245,11 @@ Settings are caller-visible configuration, not a second geometry store.  Use
   nil)
 
 (defun etaf-desktop--type-ratio (value)
-  "Convert a Desktop font-size setting to the ratio `etaf-window' takes.
+  "Convert a Desktop font-size setting to the ratio `etaf-ui-window' takes.
 
 A Desktop setting is an Emacs face height in tenths of a point, 8 to 32, which
-is what a user reads and what `face-attribute' reports.  `etaf-window' takes a
-ratio of the body size, where 1 is body text and 0.3 to 4 is the accepted
+is what a user reads and what `face-attribute' reports.  `etaf-ui-window' takes
+a ratio of the body size, where 1 is body text and 0.3 to 4 is the accepted
 range, so the shell never needs to know the frame's metric."
   (and value (/ value 10.0)))
 

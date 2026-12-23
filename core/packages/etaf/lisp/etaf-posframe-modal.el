@@ -291,7 +291,7 @@ flashes or triggers `delete-frame' churn."
 (defun etaf-posframe--open-modal (spec)
   "Project a centered modal dialog SPEC into a real child frame.
 Registered via `etaf-portal-register-host' under `child-frame' when
-`etaf-posframe' loads, so `etaf-dialog', `etaf-key-help' and `etaf-media-viewer'
+`etaf-posframe' loads, so modal dialogs, `etaf-key-help' and `etaf-media-viewer'
 portals render in native child frames above their owning window."
   (let* ((parent-buffer (plist-get spec :parent-buffer))
          (parent-window (plist-get spec :parent-window))

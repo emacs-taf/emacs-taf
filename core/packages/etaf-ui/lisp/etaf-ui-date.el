@@ -16,7 +16,7 @@
 (require 'etaf-ui-button)
 (require 'etaf-ui-input)
 
-(etaf-define-component etaf-date-picker
+(etaf-define-component etaf-ui-date-picker
     (&key (value etaf-ui--unsupplied) (label "Date") (placeholder "YYYY-MM-DD")
           (on-change etaf-ui--unsupplied) disabled bind)
   "Render a semantic DATE-PICKER on the catalog's native text field.
@@ -25,13 +25,13 @@ and in place: typing a partial date keeps the last accepted value, and
 submitting rejects an invalid date with a readable error instead of writing
 it."
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-date-picker :value bind value on-change))
+  (let* ((input (etaf-ui--controlled-input 'etaf-ui-date-picker :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
          (callback (cdr input)))
     (etaf-check-prop :value current
                      (or (null current)
                          (and (stringp current) (etaf-ui--input-date-p current)))
-                     "nil or an ISO YYYY-MM-DD string" 'etaf-date-picker)
+                     "nil or an ISO YYYY-MM-DD string" 'etaf-ui-date-picker)
     (etaf-node
      'etaf-text-input
      (list :value (or current "") :label label :placeholder placeholder
@@ -50,7 +50,7 @@ it."
   "Return one calendar grid cell node for DAY in YEAR/NUMBER (month NAME)."
   (if day
       (etaf-node
-       'etaf-button
+       'etaf-ui-button
        (list :label (format "%2d" day)
              :variant 'ghost :width '(ch 4)
              :box-sizing 'border-box
@@ -63,9 +63,9 @@ it."
                   (lambda ()
                     (funcall on-change (list year number day)))))
        nil)
-    (etaf-node 'etaf-label (list :text "  " :width '(ch 4)) nil)))
+    (etaf-node 'etaf-ui-label (list :text "  " :width '(ch 4)) nil)))
 
-(etaf-define-component etaf-calendar
+(etaf-define-component etaf-ui-calendar
     (&key (month '(2026 1)) value on-change (label "Calendar"))
   "Render a controlled month CALENDAR as (YEAR MONTH) and date VALUE.
 ON-CHANGE receives (YEAR MONTH DAY)."
@@ -74,11 +74,11 @@ ON-CHANGE receives (YEAR MONTH DAY)."
     (etaf-check-prop :month month (and (proper-list-p month) (= (length month) 2)
                                        (integerp (car month)) (integerp (cadr month))
                                        (<= 1 (cadr month) 12))
-                     "a (YEAR MONTH) list" 'etaf-calendar)
+                     "a (YEAR MONTH) list" 'etaf-ui-calendar)
     (etaf-check-prop :value value (or (null value) (integerp value))
-                     "an integer day or nil" 'etaf-calendar)
+                     "an integer day or nil" 'etaf-ui-calendar)
     (etaf-check-prop :on-change on-change (or (null on-change) (functionp on-change))
-                     "a function or nil" 'etaf-calendar))
+                     "a function or nil" 'etaf-ui-calendar))
   :render
   (let* ((year (car month)) (number (cadr month))
          (first (mod (1- (calendar-day-of-week (list number 1 year))) 7))
@@ -89,7 +89,7 @@ ON-CHANGE receives (YEAR MONTH DAY)."
                         collect (cl-subseq cells start (min (+ start 7) (length cells)))))
          (week-views
           (mapcar (lambda (day)
-                    (etaf-node 'etaf-label
+                    (etaf-node 'etaf-ui-label
                                (list :text day :variant 'muted
                                      :width '(ch 4) :text-align 'center) nil))
                   '("Mo" "Tu" "We" "Th" "Fr" "Sa" "Su")))
@@ -108,8 +108,8 @@ ON-CHANGE receives (YEAR MONTH DAY)."
            :focus-group 'grid)
      (append
       (list (etaf-node 'row (list :item-gap '(ch 1))
-                       (list (etaf-node 'etaf-label (list :text label :variant 'strong) nil)
-                             (etaf-node 'etaf-label
+                       (list (etaf-node 'etaf-ui-label (list :text label :variant 'strong) nil)
+                             (etaf-node 'etaf-ui-label
                                         (list :text (format "%s %d" name year)
                                               :variant 'muted) nil)))
             (etaf-node 'row (list :item-gap '(ch 1)) week-views))

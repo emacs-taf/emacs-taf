@@ -332,6 +332,15 @@ class ElispRulesTests(unittest.TestCase):
         errs = RULES.check_runtime_ast("apps/demo/demo.el", bad, is_app_or_game=True)
         self.assertTrue(any("no-autoload-load-path-pollution" in msg for _, _, msg in errs))
 
+    def test_rule_24_enforces_single_package_prefix(self):
+        bad = (
+            ";;; etaf-ui-demo.el --- Demo -*- lexical-binding: t; -*-\n"
+            "(defun etaf-button () t)\n"
+            "(provide 'etaf-ui-demo)\n"
+        )
+        errs = RULES.check_runtime_ast("core/packages/etaf-ui/lisp/etaf-ui-demo.el", bad)
+        self.assertTrue(any("single-package-prefix" in msg for _, _, msg in errs))
+
 
 if __name__ == "__main__":
     unittest.main()

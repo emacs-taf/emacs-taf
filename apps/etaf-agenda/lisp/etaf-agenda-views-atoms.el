@@ -261,7 +261,7 @@ width on narrow viewports."
   "Return the leading icon/checkbox view node for an entry row."
   (cond
    ((eq (car mark) 'box)
-    (etaf-view (etaf-check-mark :state (intern (cdr mark))
+    (etaf-view (etaf-ui-check-mark :state (intern (cdr mark))
                                 :color mark-color)))
    (is-event
     (etaf-view (etaf-ui-icon :name 'clock :set 'svg :size 0.94

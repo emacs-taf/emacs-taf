@@ -27,10 +27,10 @@ Render TEXT in a semantic Label with ordinary Box layout.
 **Example.**
 
 ```elisp
-(etaf-label :text "Disk almost full" :variant 'danger)
+(etaf-ui-label :text "Disk almost full" :variant 'danger)
 ```
 
-**See also.** `etaf-badge`, `:ui-fg`.
+**See also.** `etaf-ui-badge`, `:ui-fg`.
 
 ## Status marks
 
@@ -40,21 +40,21 @@ Render TEXT in a semantic Label with ordinary Box layout.
 
 Render compact semantic status text using neutral, success, warning, danger or info styling.
 
-**Arguments.** TEXT is the value to display, as for `etaf-label`. VARIANT defaults to `neutral`.
+**Arguments.** TEXT is the value to display, as for `etaf-ui-label`. VARIANT defaults to `neutral`.
 
 **Semantics.** The badge is a `max-content` box with one column of horizontal padding and bold text, painted with the variant's foreground and background; its role is `status`, so assistive tooling reads it as a status mark rather than as a control. It never grows to fill its container.
 
 **Returns.** A View.
 
-**Example.** `(etaf-badge :text "stale" :variant 'warning)`
+**Example.** `(etaf-ui-badge :text "stale" :variant 'warning)`
 
-**See also.** `etaf-tag`, `etaf-label`.
+**See also.** `etaf-ui-tag`, `etaf-ui-label`.
 
 #### Component: etaf-tag (&key text variant closable on-close)
 
 Render a compact semantic tag; an optional close action remains caller-owned.
 
-**Arguments.** TEXT and VARIANT are as for `etaf-badge`. CLOSABLE non-nil adds a close control. ON-CLOSE is required when CLOSABLE is non-nil and receives no arguments.
+**Arguments.** TEXT and VARIANT are as for `etaf-ui-badge`. CLOSABLE non-nil adds a close control. ON-CLOSE is required when CLOSABLE is non-nil and receives no arguments.
 
 **Semantics.** A closable tag shows a ghost `×` button whose accessible name is `"Remove TEXT"`. Pressing it calls ON-CLOSE; the tag does not remove itself, so the caller decides whether the tag remains. The close control and the tag share the variant's colors, so a labelled tag reads as one mark.
 
@@ -62,7 +62,7 @@ Render a compact semantic tag; an optional close action remains caller-owned.
 
 **Errors.** `error→ etaf-component-call-error` when CLOSABLE is non-nil and ON-CLOSE is not a function.
 
-**Example.** `(etaf-tag :text "filter: open" :variant 'info :closable t :on-close #'clear-filter)`
+**Example.** `(etaf-ui-tag :text "filter: open" :variant 'info :closable t :on-close #'clear-filter)`
 
 #### Component: etaf-kbd (&key keys)
 
@@ -76,7 +76,7 @@ Render a keyboard shortcut as accessible keycaps from a nonempty string list.
 
 **Errors.** `error→ etaf-component-call-error` when KEYS is nil, empty, or contains a value that is not a nonempty string.
 
-**Example.** `(etaf-kbd :keys '("C-c" "C-k"))`
+**Example.** `(etaf-ui-kbd :keys '("C-c" "C-k"))`
 
 #### Component: etaf-keycap (&key text level label active disabled on-press aria-label help-echo variant)
 
@@ -90,7 +90,7 @@ Render one key as a keycap; action keys and region keys are two sizes.
 
 **Errors.** `error→ etaf-component-call-error` when TEXT is not a nonempty string, LEVEL is neither keyword, LABEL is not a string, or ON-PRESS is not a function.
 
-**Example.** `(etaf-keycap :text "x" :label "Complete" :on-press #'agenda-toggle)`, `(etaf-keycap :text "B" :level 'region :active t)`
+**Example.** `(etaf-ui-keycap :text "x" :label "Complete" :on-press #'agenda-toggle)`, `(etaf-ui-keycap :text "B" :level 'region :active t)`
 
 #### Component: etaf-check-mark (&key state color glyph aria-label)
 
@@ -104,7 +104,7 @@ Draw one task's check state as a box.
 
 **Errors.** `error→ etaf-component-call-error` when STATE is outside the four keywords or GLYPH is not a nonempty string.
 
-**Example.** `(etaf-check-mark :state 'done)`, `(etaf-check-mark :state 'empty :glyph "todo" :color "#e06c75")`
+**Example.** `(etaf-ui-check-mark :state 'done)`, `(etaf-ui-check-mark :state 'empty :glyph "todo" :color "#e06c75")`
 
 ## Progress
 
@@ -125,10 +125,10 @@ Render a determinate progress bar. VALUE and MAX are numeric (or reactive) with 
 **Example.**
 
 ```elisp
-(etaf-progress :value 25 :max 200 :label "Upload")
+(etaf-ui-progress :value 25 :max 200 :label "Upload")
 ```
 
-**See also.** `:ui-progress-track`, `etaf-skeleton`.
+**See also.** `:ui-progress-track`, `etaf-ui-skeleton`.
 
 ## Alerts and empty states
 
@@ -149,7 +149,7 @@ Render an alert with semantic styling. A dismissible alert invokes ON-DISMISS; t
 **Example.**
 
 ```elisp
-(etaf-alert :title "Heads up" :message "Three targets are stale"
+(etaf-ui-alert :title "Heads up" :message "Three targets are stale"
             :variant 'warning :dismissible t :on-dismiss #'hide-alert)
 ```
 
@@ -168,7 +168,7 @@ Render an empty state with optional action callback.
 **Example.**
 
 ```elisp
-(etaf-empty :title "No results" :description "Try another query"
+(etaf-ui-empty :title "No results" :description "Try another query"
             :action-label "Clear" :on-action #'clear-query)
 ```
 
@@ -176,10 +176,10 @@ Render an empty state with optional action callback.
 (etaf-view
  (column :width '(ch 44) :item-gap '(lh 1)
    (row :item-gap '(ch 1)
-     (etaf-badge :text "已完成" :variant 'success)
-     (etaf-badge :text "注意" :variant 'warning))
-   (etaf-alert :title "提示" :message "这是一条信息告警" :variant 'info)
-   (etaf-progress :value 60 :max 100 :label "进度")))
+     (etaf-ui-badge :text "已完成" :variant 'success)
+     (etaf-ui-badge :text "注意" :variant 'warning))
+   (etaf-ui-alert :title "提示" :message "这是一条信息告警" :variant 'info)
+   (etaf-ui-progress :value 60 :max 100 :label "进度")))
 ```
 
 ## Metrics
@@ -190,7 +190,7 @@ Render an empty state with optional action callback.
 
 Render a compact metric card from caller-owned display values.
 
-**Arguments.** LABEL is the muted caption, VALUE the emphasized figure and TREND an optional success-colored change line. Each accepts a value, ref or computed, like `etaf-label`. ANIMATED, when non-nil (default nil), rolls numeric values smoothly on the shared animation clock when mounted.
+**Arguments.** LABEL is the muted caption, VALUE the emphasized figure and TREND an optional success-colored change line. Each accepts a value, ref or computed, like `etaf-ui-label`. ANIMATED, when non-nil (default nil), rolls numeric values smoothly on the shared animation clock when mounted.
 
 **Semantics.** The result is a three-row column — a muted label, a heading value and a success-trend line — with no surface of its own, because the component deliberately leaves its container spacing and surface to the caller. A nil TREND renders an empty line.
 
@@ -199,7 +199,7 @@ Render a compact metric card from caller-owned display values.
 **Example.**
 
 ```elisp
-(etaf-statistic :label "Requests" :value "1,204" :trend "+12%")
+(etaf-ui-statistic :label "Requests" :value "1,204" :trend "+12%")
 ```
 
 ## Placeholders
@@ -219,10 +219,10 @@ Render a neutral loading placeholder without owning loading state.
 **Example.**
 
 ```elisp
-(etaf-skeleton :width '(ch 24) :height '(lh 2))
+(etaf-ui-skeleton :width '(ch 24) :height '(lh 2))
 ```
 
-**See also.** `etaf-progress`, `etaf-spinner`, `:ui-progress-track`.
+**See also.** `etaf-ui-progress`, `etaf-ui-spinner`, `:ui-progress-track`.
 
 #### Component: etaf-spinner (&key style label variant interval)
 
@@ -236,9 +236,9 @@ Render a fixed-width shared-clock loading indicator with an optional caption.
 
 **Errors.** `error→ etaf-component-call-error` when STYLE is not one of the four symbols, LABEL is neither a string nor nil, or INTERVAL is not a positive number.
 
-**Example.** `(etaf-spinner :style 'braille :label "Syncing")`
+**Example.** `(etaf-ui-spinner :style 'braille :label "Syncing")`
 
-**See also.** `etaf-animation-frames`, `etaf-skeleton`.
+**See also.** `etaf-animation-frames`, `etaf-ui-skeleton`.
 
 ## The track token
 
@@ -248,7 +248,7 @@ Render a fixed-width shared-clock loading indicator with an optional caption.
 
 The background of a progress track and of a placeholder block.
 
-**Semantics.** `etaf-progress` paints its unfilled track with this color and `etaf-skeleton` fills its whole box with it, so a loading bar and its placeholder read as the same material. The fill of a progress bar uses the variant foreground instead. A component that reads the token supplies a built-in fallback, so both paint without a provided Theme.
+**Semantics.** `etaf-ui-progress` paints its unfilled track with this color and `etaf-ui-skeleton` fills its whole box with it, so a loading bar and its placeholder read as the same material. The fill of a progress bar uses the variant foreground instead. A component that reads the token supplies a built-in fallback, so both paint without a provided Theme.
 
 ## Errors and recovery
 
@@ -262,10 +262,10 @@ The background of a progress track and of a placeholder block.
 ```elisp :run
 (etaf-view
  (column :item-gap '(lh 1)
-   (etaf-alert :title "Heads up" :message "Three targets are stale"
+   (etaf-ui-alert :title "Heads up" :message "Three targets are stale"
                :variant 'warning)
-   (etaf-progress :value 2 :max 5 :label "Sync")
+   (etaf-ui-progress :value 2 :max 5 :label "Sync")
    (row :item-gap '(ch 1)
-     (etaf-badge :text "stale" :variant 'warning)
-     (etaf-tag :text "build"))))
+     (etaf-ui-badge :text "stale" :variant 'warning)
+     (etaf-ui-tag :text "build"))))
 ```

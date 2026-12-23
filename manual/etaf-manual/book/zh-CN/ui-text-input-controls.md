@@ -35,7 +35,7 @@
                  :on-submit (lambda (text) (setq name text)))
 ```
 
-**参见。** `etaf-text-input-begin`、`etaf-search-field`、[文本输入](text-input.md)。
+**参见。** `etaf-text-input-begin`、`etaf-ui-search-field`、[文本输入](text-input.md)。
 
 ## 会话函数
 
@@ -92,7 +92,7 @@
 **示例。**
 
 ```elisp
-(etaf-search-field :value "" :icon t :on-clear #'reset-search)
+(etaf-ui-search-field :value "" :icon t :on-clear #'reset-search)
 ```
 
 **参见。** `etaf-text-input`、`:ui-search-bg`。
@@ -116,10 +116,10 @@
 **示例。**
 
 ```elisp
-(etaf-number-input :value 3 :min 0 :max 10 :label "Count")
+(etaf-ui-number-input :value 3 :min 0 :max 10 :label "Count")
 ```
 
-**参见。** `etaf-text-input`、`etaf-slider`。
+**参见。** `etaf-text-input`、`etaf-ui-slider`。
 
 ## 描边输入框 token
 
@@ -178,6 +178,6 @@
 (etaf-view
  (column :item-gap '(lh 1)
    (etaf-text-input :value "" :label "Name" :placeholder "Ada Lovelace")
-   (etaf-search-field :value "query" :icon t)
-   (etaf-number-input :value 3 :min 0 :max 10 :label "Count")))
+   (etaf-ui-search-field :value "query" :icon t)
+   (etaf-ui-number-input :value 3 :min 0 :max 10 :label "Count")))
 ```

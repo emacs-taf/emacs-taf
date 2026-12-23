@@ -64,7 +64,7 @@ surface in another color spelling falls back to the variant token."
       (etaf-state-hover-shift surface)))
    (t fallback)))
 
-(etaf-define-component etaf-button
+(etaf-define-component etaf-ui-button
     (&key label on-press disabled id ref class color bgcolor border padding
           font-size font-weight tab-index aria-label aria-selected help-echo
           hover-content pointer hover-group use variant)
@@ -130,18 +130,18 @@ captured values."
                                         (etaf-theme-token :ui-bg "#FFFDF8"
                                                           etaf-ui--state-hover-shift)))))
 
-(etaf-define-component etaf-segmented
+(etaf-define-component etaf-ui-segmented
     (&key (value etaf-ui--unsupplied) options (on-change etaf-ui--unsupplied)
           disabled bind)
   "Render a compact controlled SEGMENTED selector from OPTIONS."
   :render
-  (let* ((input (etaf-ui--controlled-input 'etaf-segmented :value bind value on-change))
+  (let* ((input (etaf-ui--controlled-input 'etaf-ui-segmented :value bind value on-change))
          (current (etaf-ui--reactive-value (car input)))
          (callback (cdr input)))
-    (etaf-ui--selection-options options 'etaf-segmented)
+    (etaf-ui--selection-options options 'etaf-ui-segmented)
     (etaf-check-prop :value current
                      (or (null current) (assoc current options))
-                     "nil or a value in :options" 'etaf-segmented)
+                     "nil or a value in :options" 'etaf-ui-segmented)
     (etaf-view
      (row :class "etaf-segmented" :role 'tablist :item-gap '(ch 2)
           :focus-group 'horizontal
@@ -153,7 +153,7 @@ captured values."
                   (selected (equal key current)))
              (etaf-view
               ;; Selection changes the ghost's paint, not its padding or font.
-              (etaf-button :label caption
+              (etaf-ui-button :label caption
                            :aria-label caption :aria-selected selected
                            :variant 'ghost
                            :disabled disabled

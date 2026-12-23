@@ -6,7 +6,7 @@
 
 ;; A Sheet shows a caller-owned grid of cells: caller-owned column widths and
 ;; row heights, a cursor cell and a rectangular selection, one line of text per
-;; row built by `etaf-cell-line', and an in-place editor that promotes the cell
+;; row built by `etaf-ui-cell-line', and an in-place editor that promotes the cell
 ;; being edited into a real `etaf-text-input' Host.
 ;;
 ;; The Sheet owns the viewport: which rows and columns are built, where the
@@ -82,7 +82,7 @@
 
 (defun etaf-ui--sheet-cell-px (width char-width)
   "Return the pixels column content WIDTH takes, separator included."
-  (+ (* (+ (* 2 etaf-cell-line-padding) width) char-width) 1))
+  (+ (* (+ (* 2 etaf-ui-cell-line-padding) width) char-width) 1))
 
 (defun etaf-ui--sheet-head-px (state char-width)
   "Return the pixels STATE's row number column takes, separator included."
@@ -188,7 +188,7 @@ dark colours, and the caller's COLORS win over either."
             (min (cdr cursor) (cdr region)) (max (cdr cursor) (cdr region))))))
 
 (defun etaf-ui--sheet-cells (state row line)
-  "Return the cells of ROW's LINE as `etaf-cell-line' cell plists."
+  "Return the cells of ROW's LINE as `etaf-ui-cell-line' cell plists."
   (let* ((widths (etaf-ui--sheet-prop-value (plist-get state :widths)))
          (heights (plist-get state :heights))
          (palette (plist-get state :palette))
@@ -257,7 +257,7 @@ PART `before' or `after' stops at the edited cell, which is a Host of its own."
                       ('before (cl-subseq cells 0 index))
                       ('after (cl-subseq cells (1+ index)))
                       (_ cells)))))
-    (etaf-cell-line cells
+    (etaf-ui-cell-line cells
                     :stripe (if (plist-get (etaf-display-capabilities) :graphic)
                                 'px 'glyph)
                     :border-color (plist-get palette :border)
@@ -713,7 +713,7 @@ gesture finds the column under it."
                      (lambda (text) (etaf-ui--sheet-cancel-edit state text))))
     (etaf-ui--sheet-view state)))
 
-(etaf-define-component etaf-sheet
+(etaf-define-component etaf-ui-sheet
     (&key rows columns widths heights version cell-text cell-face cell-align
           header row-head cursor region height editing cell-edit-text colors
           on-commit on-edit-cancel on-resize-column on-resize-row keys
@@ -737,7 +737,7 @@ function of the index, or nil to leave them out.
 EDITING, a writable ref, promotes the cell it names into an `etaf-text-input'
 Host; ON-COMMIT receives (ROW COL TEXT) after a submit and ON-EDIT-CANCEL the
 abandoned text.  A sheet edited programmatically needs a stable REF, because
-`etaf-sheet-begin-edit' addresses the editor through it.  ON-RESIZE-COLUMN
+`etaf-ui-sheet-begin-edit' addresses the editor through it.  ON-RESIZE-COLUMN
 receives (COL WIDTH) from a dragged column header and ON-RESIZE-ROW receives
 (ROW LINES) from a dragged row number.
 
@@ -760,42 +760,42 @@ back through the caller's callbacks."
   :validate
   (progn
     (etaf-check-prop :rows rows (and (integerp rows) (> rows 0))
-                     "a positive integer" 'etaf-sheet)
+                     "a positive integer" 'etaf-ui-sheet)
     (etaf-check-prop :columns columns (and (integerp columns) (> columns 0))
-                     "a positive integer" 'etaf-sheet)
+                     "a positive integer" 'etaf-ui-sheet)
     (etaf-check-prop :widths widths
                      (or (vectorp widths) (etaf-ref-p widths) (etaf-computed-p widths))
-                     "a vector of widths or a reactive source" 'etaf-sheet)
+                     "a vector of widths or a reactive source" 'etaf-ui-sheet)
     (etaf-check-prop :height height (and (integerp height) (> height 0))
-                     "a positive integer" 'etaf-sheet)
+                     "a positive integer" 'etaf-ui-sheet)
     (etaf-check-prop :cell-text cell-text (functionp cell-text)
-                     "a function of row and column" 'etaf-sheet)
+                     "a function of row and column" 'etaf-ui-sheet)
     (etaf-check-prop :cell-align cell-align (or (null cell-align) (functionp cell-align))
-                     "a function or nil" 'etaf-sheet)
+                     "a function or nil" 'etaf-ui-sheet)
     (etaf-check-prop :cell-face cell-face (or (null cell-face) (functionp cell-face))
-                     "a function or nil" 'etaf-sheet)
+                     "a function or nil" 'etaf-ui-sheet)
     (etaf-check-prop :heights heights (or (null heights) (hash-table-p heights))
-                     "a hash table or nil" 'etaf-sheet)
+                     "a hash table or nil" 'etaf-ui-sheet)
     (etaf-check-prop :cursor cursor (etaf-ref-p cursor)
-                     "a writable ref" 'etaf-sheet)
+                     "a writable ref" 'etaf-ui-sheet)
     (etaf-check-prop :region region (or (null region) (etaf-ref-p region))
-                     "a writable ref or nil" 'etaf-sheet)
+                     "a writable ref or nil" 'etaf-ui-sheet)
     (etaf-check-prop :editing editing (or (null editing) (etaf-ref-p editing))
-                     "a writable ref or nil" 'etaf-sheet)
+                     "a writable ref or nil" 'etaf-ui-sheet)
     (etaf-check-prop :on-commit on-commit (functionp on-commit)
-                     "a function of row, column and text" 'etaf-sheet)
+                     "a function of row, column and text" 'etaf-ui-sheet)
     (etaf-check-prop :header header
                      (or (null header) (eq header t) (functionp header))
-                     "t, a function or nil" 'etaf-sheet)
+                     "t, a function or nil" 'etaf-ui-sheet)
     (etaf-check-prop :row-head row-head
                      (or (null row-head) (eq row-head t) (functionp row-head))
-                     "t, a function or nil" 'etaf-sheet)
+                     "t, a function or nil" 'etaf-ui-sheet)
     (etaf-check-prop :keys keys (or (null keys) (listp keys))
-                     "a key list or nil" 'etaf-sheet)
+                     "a key list or nil" 'etaf-ui-sheet)
     (etaf-check-prop :colors colors (or (null colors) (listp colors))
-                     "a colour plist or nil" 'etaf-sheet)
+                     "a colour plist or nil" 'etaf-ui-sheet)
     (etaf-check-prop :label label (or (null label) (stringp label))
-                     "a string or nil" 'etaf-sheet))
+                     "a string or nil" 'etaf-ui-sheet))
   :render
   (etaf-ui--sheet-build
    (list :self self :rows rows :columns columns
@@ -811,14 +811,14 @@ back through the caller's callbacks."
          :resize-row on-resize-row :resize-column on-resize-column
          :on-commit on-commit)))
 
-(defun etaf-sheet-cell-at (runtime ref x y)
+(defun etaf-ui-sheet-cell-at (runtime ref x y)
   "Return the cell `(ROW . COL)' of the sheet REF in RUNTIME at X and Y.
 X and Y are window pixels, as a pointer gesture reports them. The result is
 nil when the position is outside the sheet's body, which is what an
 application needs to tell a press on a cell from one on the chrome."
   (etaf-dispatch-event runtime ref 'cell-at (cons x y) t))
 
-(defun etaf-sheet-begin-edit (runtime ref editing cell)
+(defun etaf-ui-sheet-begin-edit (runtime ref editing cell)
   "Begin editing CELL in the sheet REF of RUNTIME.
 EDITING is the writable ref the sheet took as `:editing'; REF is the sheet's
 stable `:ref'.  Return the field's reference, or nil when the sheet or its
@@ -827,17 +827,17 @@ editor is not mounted."
     (etaf-set-value editing cell)
     (etaf-text-input-begin runtime (intern (format "%s-editor" ref)))))
 
-(defun etaf-sheet-reveal (runtime &optional ref)
+(defun etaf-ui-sheet-reveal (runtime &optional ref)
   "Scroll the sheet REF of RUNTIME so its cursor cell is visible.
-REF defaults to `etaf-sheet'."
-  (etaf-dispatch-event runtime (or ref 'etaf-sheet) 'reveal))
+REF defaults to `etaf-ui-sheet'."
+  (etaf-dispatch-event runtime (or ref 'etaf-ui-sheet) 'reveal))
 
-(defun etaf-sheet-scroll (runtime &optional ref lines)
+(defun etaf-ui-sheet-scroll (runtime &optional ref lines)
   "Scroll the sheet REF of RUNTIME by LINES, negative upwards.
-REF defaults to `etaf-sheet'.  LINES defaults to one page, which is the
+REF defaults to `etaf-ui-sheet'.  LINES defaults to one page, which is the
 sheet's visible body height; scrolling keeps the cursor where it is, so an
 application that pages the viewport also moves `:cursor'."
-  (etaf-dispatch-event runtime (or ref 'etaf-sheet) 'scroll
+  (etaf-dispatch-event runtime (or ref 'etaf-ui-sheet) 'scroll
                        (or lines 'page) t))
 
 (provide 'etaf-ui-sheet)

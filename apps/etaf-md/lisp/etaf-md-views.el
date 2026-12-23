@@ -82,7 +82,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
                      (etaf-node 'flex
                                 (list :width 'stretch :gap '((lh 0) (ch 1)))
                                 (mapcar (lambda (tag)
-                                          (etaf-node 'etaf-tag
+                                          (etaf-node 'etaf-ui-tag
                                                      (list :text tag :variant 'neutral)
                                                      nil))
                                         tags))))
@@ -97,7 +97,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
 
 (defun etaf-md--divider (&optional label)
   "Return a horizontal divider View, optionally labeled."
-  (etaf-node 'etaf-divider (list :orientation 'horizontal :label label) nil))
+  (etaf-node 'etaf-ui-divider (list :orientation 'horizontal :label label) nil))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Block-to-node adapter
@@ -351,7 +351,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
         node))))
 
 (defun etaf-md--link-preview-card (session preview env)
-  "Return the floating `etaf-dialog' peek view for active PREVIEW in SESSION."
+  "Return the floating `etaf-ui-dialog' peek view for active PREVIEW in SESSION."
   (let* ((title (or (plist-get preview :title) "预览"))
          (kind (plist-get preview :kind))
          (body (or (plist-get preview :body) ""))
@@ -359,7 +359,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
          (muted (etaf-md--env-color env :muted))
          (close-fn (lambda () (etaf-md--write session :link-preview nil))))
     (etaf-node
-     'etaf-dialog
+     'etaf-ui-dialog
      (list :open t
            :title (if kind (format "%s · %s" title kind) title)
            :width '(ch 60) :compact t :close-label "关闭"
@@ -373,7 +373,7 @@ Stamps front-matter title and label values with `:source-span' provenance."
             (when (functionp open-fn)
               (etaf-node 'flex (list :width 'stretch :padding-top '(lh 1))
                          (list
-                          (etaf-node 'etaf-button
+                          (etaf-node 'etaf-ui-button
                                      (list :label "打开目标 →" :variant 'primary
                                            :on-press
                                            (lambda ()

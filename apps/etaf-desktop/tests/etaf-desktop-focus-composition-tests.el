@@ -36,7 +36,7 @@
       (box :ref 'focus-notes-panel :position 'absolute
            :left '(ch 1) :top '(lh 1) :width '(ch 28) :height '(lh 3)
            :z-index (etaf-value notes-z) :background-color "#FFFFFB"
-        (etaf-window-controls
+        (etaf-ui-window-controls
          :active (if scalar-controls (etaf-value notes-active) notes-active)
          :group 'focus-notes-lights
          :on-close #'ignore :on-minimize #'ignore :on-maximize #'ignore)
@@ -44,7 +44,7 @@
       (box :ref 'focus-files-panel :position 'absolute
            :left '(ch 20) :top '(lh 2) :width '(ch 28) :height '(lh 3)
            :z-index (etaf-value files-z) :background-color "#FFFFFB"
-        (etaf-window-controls
+        (etaf-ui-window-controls
          :active (if scalar-controls (etaf-value files-active) files-active)
          :group 'focus-files-lights
          :on-close #'ignore :on-minimize #'ignore :on-maximize #'ignore)
@@ -161,7 +161,7 @@ ACTIVE, STATUS, NOTES-Z, FILES-Z and REJECT supply the current fixture state."
       (etaf-view
        (column :width '(ch 80)
          (etaf-workspace-bar :workspaces '(main dev) :active 'main :status "Pure status")
-         (etaf-window-controls :active t :on-close #'ignore)
+         (etaf-ui-window-controls :active t :on-close #'ignore)
          (etaf-taskbar :items '((:key notes :label "Notes")) :active 'notes)))))))
   (let ((buffer (generate-new-buffer " *etaf-ui-focus-composition*"))
         (fresh (generate-new-buffer " *etaf-ui-focus-composition-fresh*"))

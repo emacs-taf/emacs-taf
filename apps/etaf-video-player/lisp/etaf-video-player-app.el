@@ -406,9 +406,9 @@
                (text :color (etaf-video-player-color :muted)
                  "拖拽画中画边框可自由缩放；按 P 回到主窗口")
                (flex :gap '((lh 0) (ch 2))
-                 (etaf-button :label "回到主窗口 (P)" :variant 'primary
+                 (etaf-ui-button :label "回到主窗口 (P)" :variant 'primary
                               :on-press (lambda () (etaf-video-player--pip-return player)))
-                 (etaf-button :label "关闭画中画" :variant 'secondary
+                 (etaf-ui-button :label "关闭画中画" :variant 'secondary
                               :on-press (lambda () (etaf-video-player--pip-close player t))))))
            (etaf-video :if (not pip-active)
                        :position 'absolute :ref 'video-canvas

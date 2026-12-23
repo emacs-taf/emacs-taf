@@ -100,14 +100,14 @@
 
 **语义。** 每个单元格左右各留一个空格，在宽度内对齐，超宽文本被截断。单元格之间用 Ebox 盒子侧边框那样的竖线分隔，行尾用盒子的下划线收尾。因此选区填充能到达竖线、两格之间不会出现半格缝隙，而一行单元格只花一个文本 Host，而不是每格两个 Host。画笔自身没有状态、滚动和交互：由上层决定显示哪些单元格、每格写什么。
 
-**返回。** 带属性的字符串。`etaf-cell-line-width` 返回它的字符宽度。
+**返回。** 带属性的字符串。`etaf-ui-cell-line-width` 返回它的字符宽度。
 
 **错误。** 单元格列表不是正规列表、宽度不是非负整数、文本不是字符串或含换行、回车、制表符，或对齐方式不是 `left`、`right`、`center` 时，在绘制之前报错。
 
 **示例。**
 
 ```elisp
-(etaf-cell-line (list (list :width 8 :text "Item 1")
+(etaf-ui-cell-line (list (list :width 8 :text "Item 1")
                       (list :width 5 :text "38" :align 'right))
                 :border-color "#687386" :rule t :rule-color "#687386")
 ```
@@ -116,13 +116,13 @@
 
 返回一行 CELLS 的字符宽度，含分隔线。
 
-**参数。** CELLS 与 `etaf-cell-line` 绘制的单元格列表相同。
+**参数。** CELLS 与 `etaf-ui-cell-line` 绘制的单元格列表相同。
 
 **语义。** 计数包含每格的左右留白和每格之后的一条分隔线，便于上层在绘制前确定 Host 尺寸。
 
 **返回。** 一个整数。
 
-**错误。** 与 `etaf-cell-line` 相同的单元格校验。
+**错误。** 与 `etaf-ui-cell-line` 相同的单元格校验。
 
 #### Component: etaf-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
 
@@ -130,7 +130,7 @@
 
 **参数。** ROWS 与 COLUMNS 是表格尺寸。WIDTHS 是各列内容宽度的向量（字符数），或保存它的响应式来源。CELL-TEXT 以行、列调用并返回该格单行文本；CELL-FACE 返回叠加在该格文本上的 face；CELL-ALIGN 返回 `left`（默认）、`right` 或 `center`。HEIGHTS 是行到额外行数的 eql 哈希，用于少数超过一行的行；VERSION 是调用方在改变单元格文本后递增的可写 ref。CURSOR 是活动单元格 `(ROW . COL)` 的可写 ref，REGION 是选区另一角的可写 ref，HEIGHT 是可见主体的行数。HEADER 与 ROW-HEAD 绘制列字母和行号：`t` 使用内置命名，函数按索引返回名称，nil 表示不画。EDITING 是正在编辑的单元格的可写 ref；CELL-EDIT-TEXT 提供编辑起始文本（默认 CELL-TEXT），ON-COMMIT 在提交后收到 `(ROW COL TEXT)`，ON-EDIT-CANCEL 收到被放弃的文本。ON-RESIZE-COLUMN 在拖动列头后收到 `(COLUMN WIDTH)`，ON-RESIZE-ROW 在拖动行号后收到 `(ROW LINES)`。COLORS 覆盖绘制用的颜色 plist，KEYS 在表格自带按键之前追加 `(KEY COMMAND LABEL)`，LABEL 命名网格，REF 命名表格 Host。
 
-**语义。** 表格拥有视口：构建哪些行列、滚动位置和指针落在哪一格。它不拥有单元格，所以公式、格式、撤销和持久化都留在调用方的模型里；画出的每格都来自 CELL-TEXT，每次改动都经回调返回。每个可见行用 `etaf-cell-line` 构建一个文本 Host，因此挂载、滚动和重绘的成本跟随视口而非表格规模；只有被编辑的那一格成为独立 Host，即表格聚焦的 `etaf-text-input`。方向键移动光标，Shift 加方向键扩展选区，F2 与 RET 开始编辑，横向滚轮滚动列。提供对应回调时，拖动列头改变列宽，拖动行号改变行高。颜色取目录调色板（`:ui-table-border`、`:ui-table-selected-bg`、`:ui-table-selected-fg`、`:ui-panel-bg`、`:ui-muted-fg`、`:ui-accent`），深色框架使用表格自带的深色配色，COLORS 可覆盖两者。文本终端用框线字符代替一像素竖线。
+**语义。** 表格拥有视口：构建哪些行列、滚动位置和指针落在哪一格。它不拥有单元格，所以公式、格式、撤销和持久化都留在调用方的模型里；画出的每格都来自 CELL-TEXT，每次改动都经回调返回。每个可见行用 `etaf-ui-cell-line` 构建一个文本 Host，因此挂载、滚动和重绘的成本跟随视口而非表格规模；只有被编辑的那一格成为独立 Host，即表格聚焦的 `etaf-text-input`。方向键移动光标，Shift 加方向键扩展选区，F2 与 RET 开始编辑，横向滚轮滚动列。提供对应回调时，拖动列头改变列宽，拖动行号改变行高。颜色取目录调色板（`:ui-table-border`、`:ui-table-selected-bg`、`:ui-table-selected-fg`、`:ui-panel-bg`、`:ui-muted-fg`、`:ui-accent`），深色框架使用表格自带的深色配色，COLORS 可覆盖两者。文本终端用框线字符代替一像素竖线。
 
 **返回。** 一个 View。
 
@@ -139,7 +139,7 @@
 **示例。**
 
 ```elisp
-(etaf-sheet :rows 1000 :columns 6 :widths widths :height 20
+(etaf-ui-sheet :rows 1000 :columns 6 :widths widths :height 20
             :cursor cursor :region region :editing editing
             :cell-text read-cell :cell-align (lambda (row col) 'right)
             :header t :row-head t :ref 'orders
@@ -157,13 +157,13 @@
 
 **返回。** 字段的引用；表格或编辑器未挂载时为 nil。
 
-**参见。** `etaf-sheet-reveal`、`etaf-sheet-scroll`。
+**参见。** `etaf-ui-sheet-reveal`、`etaf-ui-sheet-scroll`。
 
 #### Function: etaf-sheet-reveal (runtime &optional ref)
 
 滚动已挂载 RUNTIME 的表格 REF，使光标单元格可见。
 
-**参数。** REF 默认 `etaf-sheet`。
+**参数。** REF 默认 `etaf-ui-sheet`。
 
 **语义。** 表格自己的按键与指针拖动已经会揭示光标；在应用代码里移动 `:cursor` 之后调用它，例如「跳转到单元格」命令或恢复会话。
 
@@ -183,7 +183,7 @@
 
 把已挂载 RUNTIME 的表格 REF 滚动 LINES 行，负数向上。
 
-**参数。** REF 默认 `etaf-sheet`。LINES 默认一页，即表格可见主体高度。
+**参数。** REF 默认 `etaf-ui-sheet`。LINES 默认一页，即表格可见主体高度。
 
 **语义。** 滚动只移动视口，所以翻页的应用同时移动 `:cursor` ref 并揭示它。用于翻页键或没有滚动条的「跳到某行」；表格的指针滚轮与方向键不需要它。
 

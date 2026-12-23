@@ -34,7 +34,7 @@
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-button :label "Behavior" :ref 'behavior-button
+            (etaf-ui-button :label "Behavior" :ref 'behavior-button
                     :use (list (etaf-ui-test-press-behavior)))))
           (etaf-dispatch-event (etaf-runtime-for-buffer buffer-name)
                                'behavior-button 'press)
@@ -53,7 +53,7 @@
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-number-input :label "Rows" :value value :ref 'rows
+            (etaf-ui-number-input :label "Rows" :value value :ref 'rows
                                :min 1 :max 10
                                :on-change (lambda (next) (setq value next)))))
           (let ((runtime (etaf-runtime-for-buffer buffer-name))
@@ -83,9 +83,9 @@ sizes its row to its own content instead of wrapping."
             'grid
             (list :width 'stretch :grid-template-columns '((ch 18) (fr 1))
                   :column-gap '(ch 2) :align-items 'center)
-            (list (etaf-node 'etaf-label
+            (list (etaf-node 'etaf-ui-label
                              (list :text "Outer gap" :variant 'muted) nil)
-                  (etaf-node 'etaf-number-input
+                  (etaf-node 'etaf-ui-number-input
                              (list :label "Outer gap" :value 1
                                    :min 0 :max 4 :hide-label t)
                              nil)))
@@ -109,11 +109,11 @@ sizes its row to its own content instead of wrapping."
            buffer-name
            (etaf-node 'box (list :width '(ch 15))
              (list (etaf-node 'flex (list :flex-direction 'row)
-                     (list (etaf-node 'etaf-button
+                     (list (etaf-node 'etaf-ui-button
                                       (list :label "Run again" :variant 'primary
                                             :on-press #'ignore)
                                       nil)
-                           (etaf-node 'etaf-button
+                           (etaf-node 'etaf-ui-button
                                       (list :label "Stop" :variant 'ghost
                                             :on-press #'ignore)
                                       nil))))))
@@ -130,9 +130,9 @@ sizes its row to its own content instead of wrapping."
   :render
   (etaf-view
    (column :width '(ch 30)
-     (etaf-button :label "Run again" :variant 'primary :on-press #'ignore)
-     (etaf-button :label "Stop" :variant 'ghost :on-press #'ignore)
-     (etaf-button :label "Chosen" :variant 'secondary :aria-selected t
+     (etaf-ui-button :label "Run again" :variant 'primary :on-press #'ignore)
+     (etaf-ui-button :label "Stop" :variant 'ghost :on-press #'ignore)
+     (etaf-ui-button :label "Chosen" :variant 'secondary :aria-selected t
                   :on-press #'ignore))))
 
 (ert-deftest etaf-ui-button-hover-uses-the-variant-token ()
@@ -161,9 +161,9 @@ sizes its row to its own content instead of wrapping."
   :render
   (etaf-view
    (flex :flex-direction 'row :column-gap '(ch 2)
-     (etaf-button :ref 'custom :label "Chip" :variant 'ghost
+     (etaf-ui-button :ref 'custom :label "Chip" :variant 'ghost
                   :bgcolor "#272727" :on-press #'ignore)
-     (etaf-button :ref 'token :label "Ghost" :variant 'ghost :on-press #'ignore))))
+     (etaf-ui-button :ref 'token :label "Ghost" :variant 'ghost :on-press #'ignore))))
 
 (ert-deftest etaf-ui-button-derives-hover-fill-from-a-custom-surface ()
   "A custom Button surface derives a visibly different hover fill."
@@ -197,9 +197,9 @@ sizes its row to its own content instead of wrapping."
            buffer-name
            (etaf-view
             (flex :flex-direction 'row :column-gap '(ch 2)
-              (etaf-button :ref 'ghost :label "Action"
+              (etaf-ui-button :ref 'ghost :label "Action"
                            :variant 'ghost :on-press #'ignore)
-              (etaf-button :ref 'filled :label "Filled" :variant 'primary
+              (etaf-ui-button :ref 'filled :label "Filled" :variant 'primary
                            :bgcolor "#224466" :on-press #'ignore))))
           (let* ((runtime (etaf-runtime-for-buffer buffer-name))
                  (buffer (get-buffer buffer-name))
@@ -231,7 +231,7 @@ sizes its row to its own content instead of wrapping."
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-button :label "Unavailable" :ref 'themed-disabled
+            (etaf-ui-button :label "Unavailable" :ref 'themed-disabled
                     :disabled t :color "#F4F7FF" :bgcolor "#202C42"
                     :border "#34435A")))
           (let ((position
@@ -260,7 +260,7 @@ sizes its row to its own content instead of wrapping."
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-pagination :controller controller
+            (etaf-ui-pagination :controller controller
                         :previous-ref 'page-previous
                         :next-ref 'page-next)))
           (should (string-match-p "Page 1 / 3" (etaf-ui-test--text buffer-name)))
@@ -310,7 +310,7 @@ sizes its row to its own content instead of wrapping."
              (text "Left")
              (column
                   :width 'stretch :padding '((lh 0) (ch 2)) :border "#CBD5E1"
-              (etaf-pagination :controller controller
+              (etaf-ui-pagination :controller controller
                           :previous-ref 'nested-page-previous
                           :next-ref 'nested-page-next))
              (text "Right"))))
@@ -340,7 +340,7 @@ sizes its row to its own content instead of wrapping."
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-data-grid
+            (etaf-ui-data-grid
              :controller controller
              :columns '((:key :title :label "Title" :width 22))
              :row-key (lambda (row) (plist-get row :id)))))
@@ -364,7 +364,7 @@ sizes its row to its own content instead of wrapping."
           (etaf-mount
            buffer-name
            (etaf-view
-            (etaf-data-grid
+            (etaf-ui-data-grid
              :controller controller
              :columns '((:key :progress :label "Progress" :width 8)
                         (:key :kind :label "Kind" :width 7))
@@ -388,7 +388,7 @@ sizes its row to its own content instead of wrapping."
          (etaf-mount
           buffer-name
           (etaf-view
-           (etaf-data-grid
+           (etaf-ui-data-grid
             :controller controller
             :columns '((:key :id :label "ID"))
             :row-key (lambda (row) (plist-get row :id))
@@ -421,7 +421,7 @@ sizes its row to its own content instead of wrapping."
             (etaf-mount
              buffer-name
              (etaf-view
-              (etaf-data-grid
+              (etaf-ui-data-grid
                :controller controller
                :columns '((:key :id :label "ID"))
                :row-key (lambda (row) (plist-get row :id))
@@ -456,12 +456,12 @@ sizes its row to its own content instead of wrapping."
           (etaf-mount buffer
                       (etaf-view
                        (column
-                         (etaf-data-grid :controller controller
+                         (etaf-ui-data-grid :controller controller
                                          :columns '((:key :name :label "Name"))
                                          :row-key (lambda (row) (plist-get row :id))
                                          :row-ref (lambda (_row) 'row)
                                          :on-row-press (lambda (row) (setq picked (plist-get row :name))))
-                         (etaf-pagination :controller controller :previous-ref 'previous :next-ref 'next))))
+                         (etaf-ui-pagination :controller controller :previous-ref 'previous :next-ref 'next))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
             (etaf-data-load controller)
             (should (string-match-p "Refreshing" (etaf-ui-test--text buffer)))
@@ -517,7 +517,7 @@ sizes its row to its own content instead of wrapping."
          (etaf-mount
           buffer-name
           (etaf-view
-           (etaf-data-grid
+           (etaf-ui-data-grid
             :controller controller
             :columns '((:key :id :label "ID"))))))
       (when-let* ((runtime (etaf-runtime-for-buffer buffer-name)))
@@ -538,7 +538,7 @@ sizes its row to its own content instead of wrapping."
          (etaf-mount
           buffer-name
           (etaf-view
-           (etaf-data-grid
+           (etaf-ui-data-grid
             :controller controller
             :columns '((:key :id :label "ID"))
             :row-key (lambda (_row) nil)))))
@@ -563,7 +563,7 @@ sizes its row to its own content instead of wrapping."
           (etaf-mount
            buffer
            (etaf-view
-            (etaf-pagination :controller controller
+            (etaf-ui-pagination :controller controller
                              :previous-ref 'previous :next-ref 'next)))
           (dolist (width '(280 180 140))
             (etaf-runtime-refit (etaf-runtime-for-buffer buffer) width 30)
@@ -596,12 +596,12 @@ sizes its row to its own content instead of wrapping."
                (current-buffer)
                (etaf-node
                 'column nil
-                (list (etaf-node 'etaf-button
+                (list (etaf-node 'etaf-ui-button
                                  '(:label "Reference" :ref reference
                                    :variant secondary) nil)
-                      (etaf-node 'etaf-button
+                      (etaf-node 'etaf-ui-button
                                  '(:label "Disabled" :ref disabled :disabled t) nil)
-                      (etaf-node 'etaf-pagination
+                      (etaf-node 'etaf-ui-pagination
                                  (append (list :controller controller
                                                :previous-ref 'previous :next-ref 'next)
                                          styles)
@@ -651,13 +651,13 @@ sizes its row to its own content instead of wrapping."
             (let* ((columns (list (list :key :name :label "Name" :width width)))
                    (table (ebox-render (etaf-render
                            (etaf-view
-                            (etaf-table :rows rows :columns columns
+                            (etaf-ui-table :rows rows :columns columns
                                         :row-key (lambda (row) (plist-get row :id))
                                         :row-selected-p (lambda (row) (= (plist-get row :id) 1))
                                         :on-row-press #'ignore)))))
                    (grid (ebox-render (etaf-render
                           (etaf-view
-                           (etaf-data-grid :controller controller :columns columns
+                           (etaf-ui-data-grid :controller controller :columns columns
                                            :row-key (lambda (row) (plist-get row :id))
                                            :on-row-press #'ignore))))))
               (should (string-match-p "Ada" grid))
@@ -682,11 +682,11 @@ sizes its row to its own content instead of wrapping."
            buffer
            (etaf-view
             (column
-              (etaf-data-grid
+              (etaf-ui-data-grid
                :controller controller :columns '((:key :name :width 12))
                :row-key (lambda (row) (plist-get row :id))
                :on-row-press (etaf-value callback))
-              (etaf-data-grid
+              (etaf-ui-data-grid
                :controller controller :columns '((:key :name :width 12))
                :row-key (lambda (row) (plist-get row :id))
                :on-row-press (lambda (row) (setq picked (list 'right (plist-get row :name))))))))

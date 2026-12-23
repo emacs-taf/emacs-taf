@@ -303,7 +303,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
           'flex (list :align-items 'center :gap '((lh 0) (ch 1)))
           (list (etaf-node 'text '(:font-weight bold) '("沉浸式翻译"))
                 (etaf-view
-                 (etaf-badge
+                 (etaf-ui-badge
                   :text (if active
                             (format "已译 %d/%d" tr total)
                           "待开启")
@@ -312,10 +312,10 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
                             (active 'info)
                             (t 'neutral))))))
          (etaf-view
-          (etaf-button :label "[×]" :variant 'ghost :pointer 'hand
+          (etaf-ui-button :label "[×]" :variant 'ghost :pointer 'hand
                        :padding '((lh 0) (ch 0)) :color muted
                        :on-press do-close))))
-       (etaf-view (etaf-divider :orientation 'horizontal))
+       (etaf-view (etaf-ui-divider :orientation 'horizontal))
 
        ;; Row 2: Primary CTA + Refresh (+ Retry when failed) + Progress bar
        (etaf-node
@@ -333,18 +333,18 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
               nil
               (list
                (etaf-view
-                (etaf-button
+                (etaf-ui-button
                  :label (if active "恢复原文 (t)" "翻译当前页 (t)")
                  :variant 'primary :pointer 'hand
                  :on-press do-toggle))
                (etaf-view
-                (etaf-button
+                (etaf-ui-button
                  :label (if active "重译 (R)" "单段 (p)")
                  :variant 'secondary :pointer 'hand
                  :on-press (if active do-refresh do-para)))
                (when (> fail 0)
                  (etaf-view
-                  (etaf-button
+                  (etaf-ui-button
                    :label (format "重试 (%d)" fail)
                    :variant 'secondary :pointer 'hand
                    :on-press (lambda ()
@@ -360,7 +360,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
             'box (list :width (list '% prog-pct) :height '(lh 1)
                        :background-color fill-bg)
             nil)))))
-       (etaf-view (etaf-divider :orientation 'horizontal))
+       (etaf-view (etaf-ui-divider :orientation 'horizontal))
 
        ;; Row 3: Mode segmented
        (etaf-node
@@ -368,7 +368,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
         (list
          (etaf-node 'text (list :color muted) '("模式"))
          (etaf-view
-          (etaf-segmented
+          (etaf-ui-segmented
            :value mode
            :options '((bilingual-stacked . "双语对照")
                       (replace . "原地替换"))
@@ -384,7 +384,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
         (list
          (etaf-node 'text (list :color muted) '("样式"))
          (etaf-view
-          (etaf-segmented
+          (etaf-ui-segmented
            :value style
            :options '((left-bar . "细线")
                       (muted . "极简")
@@ -405,14 +405,14 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
           (list
            (etaf-node 'text (list :color muted) '("语言"))
            (etaf-view
-            (etaf-button :label (format "%s ▾" (etaf-translate--lang-label src))
+            (etaf-ui-button :label (format "%s ▾" (etaf-translate--lang-label src))
                          :variant 'secondary :pointer 'hand
                          :on-press (lambda ()
                                      (etaf-translate--panel-pick-language
                                       target-rt 'source sync-fn))))
            (etaf-node 'text (list :color accent) '("→"))
            (etaf-view
-            (etaf-button :label (format "%s ▾" (etaf-translate--lang-label tgt))
+            (etaf-ui-button :label (format "%s ▾" (etaf-translate--lang-label tgt))
                          :variant 'secondary :pointer 'hand
                          :on-press (lambda ()
                                      (etaf-translate--panel-pick-language
@@ -422,7 +422,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
           (list
            (etaf-node 'text (list :color muted) '("引擎"))
            (etaf-view
-            (etaf-button :label (format "%s ▾" engine-short)
+            (etaf-ui-button :label (format "%s ▾" engine-short)
                          :help-echo engine-full
                          :variant 'secondary :pointer 'hand
                          :on-press (lambda ()
@@ -431,7 +431,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
 
        ;; Row 6: Site memory (only when page has a hostname or app site)
        (when site
-         (etaf-view (etaf-divider :orientation 'horizontal)))
+         (etaf-view (etaf-ui-divider :orientation 'horizontal)))
        (when site
          (etaf-node
           'flex (list :width 'stretch :align-items 'center :gap '((lh 0) (ch 1)))
@@ -440,7 +440,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
            (etaf-node 'text (list :font-weight 'bold :help-echo site)
                       (list site-label))
            (etaf-view
-            (etaf-button
+            (etaf-ui-button
              :label (if (eq site-pref 'auto) "[✓] 自动翻译" "[ ] 自动翻译")
              :variant (if (eq site-pref 'auto) 'primary 'secondary)
              :aria-selected (eq site-pref 'auto)
@@ -451,7 +451,7 @@ Mounted directly inside `etaf-posframe--surface' so it inherits live
                            (etaf-translate-remember-site site 'auto))
                          (funcall sync-fn))))
            (etaf-view
-            (etaf-button
+            (etaf-ui-button
              :label (if (eq site-pref 'never) "[✓] 永不翻译" "永不翻译")
              :variant (if (eq site-pref 'never) 'primary 'ghost)
              :aria-selected (eq site-pref 'never)
@@ -707,9 +707,9 @@ selections, followed by a single compact action bar."
         (etaf-node
          'flex (list :gap '((lh 0) (ch 1)))
          (list
-          (etaf-view (etaf-button :label "复制 (c)" :variant 'secondary
+          (etaf-view (etaf-ui-button :label "复制 (c)" :variant 'secondary
                                   :pointer 'hand :on-press do-copy))
-          (etaf-view (etaf-button :label "换引擎 (e)" :variant 'ghost
+          (etaf-view (etaf-ui-button :label "换引擎 (e)" :variant 'ghost
                                   :pointer 'hand :on-press do-engine))))
         (etaf-node 'text (list :color muted)
                    (list (format "%s · q / ESC 关闭"

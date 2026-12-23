@@ -316,7 +316,7 @@ the sidebar or the compact category picker."
   (etaf-view
    (box :width '(px 720) :height '(lh 30) :position 'relative
         :background-color "#EAF0F6"
-     (etaf-window :id "resize-window" :ref 'resize-window
+     (etaf-ui-window :id "resize-window" :ref 'resize-window
                   :chrome-ref 'resize-title :title "Fixed content"
                   :x '(px 16) :y '(lh 2) :width width :height height
                   :resize-refs '((left . resize-left) (right . resize-right)
@@ -364,7 +364,7 @@ SIZE is the expected (WIDTH-PIXELS HEIGHT-LINES) window rectangle."
          (width (etaf-ref '(px 320) :test #'equal))
          (height (etaf-ref '(lh 12) :test #'equal))
          (step 0) expected revision runtime mounted)
-    ;; `etaf-window' is stateful, so both routes mount it; the direct route
+    ;; `etaf-ui-window' is stateful, so both routes mount it; the direct route
     ;; then commits geometry through ETAF's retained Host geometry update.
     (etaf-mount buffer (etaf-ui-resize-benchmark--view width height))
     (setq mounted (etaf-runtime-for-buffer buffer)
@@ -599,7 +599,7 @@ ACTION is `step', `page' or `jump'."
           (progn
             (etaf-mount buffer
                         (etaf-view
-                         (etaf-sheet :rows rows
+                         (etaf-ui-sheet :rows rows
                                      :columns (length etaf-ui-sheet-benchmark--widths)
                                      :widths etaf-ui-sheet-benchmark--widths
                                      :height height :cursor cursor :ref 'sheet
@@ -618,12 +618,12 @@ ACTION is `step', `page' or `jump'."
      (lambda (index)
        (pcase action
          ('step (setq offset (1+ offset))
-                (etaf-sheet-scroll runtime 'sheet 1))
+                (etaf-ui-sheet-scroll runtime 'sheet 1))
          ('page (setq offset (+ offset height))
-                (etaf-sheet-scroll runtime 'sheet height))
+                (etaf-ui-sheet-scroll runtime 'sheet height))
          ('jump (setq offset (% (* (1+ index) 104729) (- rows height)))
                 (etaf-set-value cursor (cons offset 1))
-                (etaf-sheet-reveal runtime 'sheet))))
+                (etaf-ui-sheet-reveal runtime 'sheet))))
      :outcome (lambda () (append (list :offset offset)
                                  (etaf-ui-benchmark--outcome buffer runtime)))
      :verify

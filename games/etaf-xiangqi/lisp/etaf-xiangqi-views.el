@@ -33,7 +33,7 @@
 
 (etaf-define-component etaf-xiangqi--theme-switch (&key appearance override)
   :view
-  (etaf-button :label (if (eq (etaf-value appearance) 'dark) "浅色" "暗色")
+  (etaf-ui-button :label (if (eq (etaf-value appearance) 'dark) "浅色" "暗色")
     :ref 'xiangqi-theme :variant 'ghost :help-echo "切换亮暗主题 · T"
     :on-press (lambda () (etaf-set-value override
                                         (if (eq (etaf-value appearance) 'dark) 'light 'dark)))))
@@ -47,13 +47,13 @@
                            all))) :test #'equal)))
   :view
   (column :width 'stretch :item-gap '(lh 1)
-    (etaf-label :text (cond ((etaf-value selected) "这枚棋子的可走位置")
+    (etaf-ui-label :text (cond ((etaf-value selected) "这枚棋子的可走位置")
                             ((and (etaf-value table) (etaf-xiangqi--check (etaf-value table)))
                              "被将军：只有解将的招法")
                             (t "本回合的合法走法"))
       :variant 'strong)
     (column :height '(lh 12) :overflow 'scroll :width 'stretch
-      (etaf-button :for (move (etaf-value moves)) :key (plist-get move :id)
+      (etaf-ui-button :for (move (etaf-value moves)) :key (plist-get move :id)
         :ref (intern (format "xiangqi-move-%d" (plist-get move :id)))
         :label (let* ((from (plist-get move :from)) (to (plist-get move :to)))
                  (format "%s · %d 路 → %d 路 %d 行"
@@ -63,7 +63,7 @@
         :on-press (lambda ()
                     (etaf-xiangqi--send session selected "act" (list :action (plist-get move :id)))
                     (when on-chosen (funcall on-chosen)))))
-    (etaf-label :if (null (etaf-value moves))
+    (etaf-ui-label :if (null (etaf-value moves))
       :text (if (and (etaf-value selected) (etaf-value table)
                      (etaf-xiangqi--check (etaf-value table)))
                 "这枚棋子解不了将。" "当前没有可用走法。")
@@ -222,8 +222,8 @@
       :padding (if (etaf-value compact) '((lh 0) (ch 2)) '((lh 1) (ch 2)))
       :item-gap (if (etaf-value compact) '(lh 0) '(lh 1))
       (flex :width 'stretch :justify-content 'space-between :align-items 'center
-        (etaf-label :text "中国象棋" :variant 'strong)
-        (etaf-label :ref 'xiangqi-status
+        (etaf-ui-label :text "中国象棋" :variant 'strong)
+        (etaf-ui-label :ref 'xiangqi-status
           :text (concat (etaf-xiangqi--turn-text (etaf-value table) (etaf-value computer)
                                                  (etaf-gamekit-last-error session) (etaf-value phase))
                         (if (and (etaf-value check) (not (etaf-value blocked)))
@@ -233,36 +233,36 @@
       (flex :width 'stretch :justify-content 'space-between :align-items 'center
         :region '(:id xiangqi-controls :label "对局操作" :key "a" :enter xiangqi-new)
         (row :item-gap '(ch 1)
-          (etaf-button :label "新局" :ref 'xiangqi-new :variant 'secondary
+          (etaf-ui-button :label "新局" :ref 'xiangqi-new :variant 'secondary
             :disabled (not (etaf-value ready))
             :on-press (lambda () (etaf-xiangqi--send session selected "reset"
                                                         (list :seed (random most-positive-fixnum)))))
-          (etaf-button :label "悔棋" :ref 'xiangqi-undo :variant 'ghost
+          (etaf-ui-button :label "悔棋" :ref 'xiangqi-undo :variant 'ghost
             :disabled (or (etaf-value blocked) (not (etaf-value undo-available)))
             :on-press (lambda ()
                         (etaf-xiangqi--send session selected "undo"
                                             (list :count (etaf-xiangqi--step-count (etaf-value computer)
                                                                                       (etaf-gamekit-view session :action_count))))))
-          (etaf-button :label "重做" :ref 'xiangqi-redo :variant 'ghost
+          (etaf-ui-button :label "重做" :ref 'xiangqi-redo :variant 'ghost
             :disabled (or (etaf-value blocked) (not (eq t (etaf-gamekit-view session :can_redo))))
             :on-press (lambda ()
                         (etaf-xiangqi--send session selected "redo"
                                             (list :count (etaf-xiangqi--step-count (etaf-value computer)
                                                                                       (etaf-gamekit-view session :action_count)))))))
         (row :item-gap '(ch 1)
-          (etaf-button :label "保存" :ref 'xiangqi-save :variant 'ghost
+          (etaf-ui-button :label "保存" :ref 'xiangqi-save :variant 'ghost
             :disabled (not (etaf-value ready))
             :on-press (lambda () (etaf-xiangqi--snapshot session selected "save")))
-          (etaf-button :label "读取" :ref 'xiangqi-load :variant 'ghost
+          (etaf-ui-button :label "读取" :ref 'xiangqi-load :variant 'ghost
             :disabled (not (etaf-value ready))
             :on-press (lambda () (etaf-xiangqi--snapshot session selected "load")))
           (etaf-xiangqi--theme-switch :appearance appearance
                                       :override appearance-override)))
-      (etaf-label :if (null (etaf-value table)) :text "正在开局…" :variant 'muted)
+      (etaf-ui-label :if (null (etaf-value table)) :text "正在开局…" :variant 'muted)
       (etaf-xiangqi--board :if (etaf-value table) :session session :table playable
         :selected selected :palette theme :metrics metrics :motion motion :last-move last-move
         :check check :hint hint)
-      (etaf-label :ref 'xiangqi-selection
+      (etaf-ui-label :ref 'xiangqi-selection
         :text (if-let* ((coord (etaf-value selected)))
                   (format "已选 %s · 点击圆点落子"
                           (etaf-xiangqi--name (etaf-xiangqi--cell (etaf-value table) (car coord) (cdr coord))))
@@ -275,67 +275,67 @@
                       (t "选择棋子，再点目标落子")))
         :variant 'muted)
       (flex :width 'stretch :justify-content 'space-between :align-items 'center
-        (etaf-label :text (format "%s  ·  %d 手" (etaf-xiangqi--match-text (etaf-value computer))
+        (etaf-ui-label :text (format "%s  ·  %d 手" (etaf-xiangqi--match-text (etaf-value computer))
                                   (or (plist-get (etaf-value table) :count) 0))
           :variant 'muted)
         (row :item-gap '(ch 1)
-          (etaf-button :label "走法" :ref 'xiangqi-show-moves :variant 'ghost
+          (etaf-ui-button :label "走法" :ref 'xiangqi-show-moves :variant 'ghost
             :disabled (etaf-value blocked)
             :on-press (lambda () (setf (etaf-value moves-open) t)))
-          (etaf-button :label "规则" :ref 'xiangqi-help :variant 'ghost
+          (etaf-ui-button :label "规则" :ref 'xiangqi-help :variant 'ghost
             :on-press #'etaf-help)
-          (etaf-button :label "设置" :ref 'xiangqi-settings :variant 'ghost
+          (etaf-ui-button :label "设置" :ref 'xiangqi-settings :variant 'ghost
             :on-press (lambda () (setf (etaf-value settings) t)))))
-      (etaf-alert :if (and (etaf-value ready)
+      (etaf-ui-alert :if (and (etaf-value ready)
                            (etaf-xiangqi--computer (etaf-value opponent))
                            (not (member "bot" (etaf-gamekit-capabilities session))))
         :title "电脑对手不可用" :message "请更新 etaf-gamekit；当前可同机双人对战。" :variant 'warning)
-      (etaf-alert :if (etaf-gamekit-last-error session) :title "操作未生效"
+      (etaf-ui-alert :if (etaf-gamekit-last-error session) :title "操作未生效"
         :message (etaf-gamekit-last-error session) :variant 'danger)
-      (etaf-dialog :open moves-open :title "可走位置" :width '(ch 36) :compact t
+      (etaf-ui-dialog :open moves-open :title "可走位置" :width '(ch 36) :compact t
         :on-close (lambda () (setf (etaf-value moves-open) nil))
         (etaf-xiangqi--moves :session session :table playable :selected selected
           :on-chosen (lambda () (setf (etaf-value moves-open) nil))))
-      (etaf-dialog :open settings :title "对局设置" :width '(ch 46) :compact t :close-label "关闭"
+      (etaf-ui-dialog :open settings :title "对局设置" :width '(ch 46) :compact t :close-label "关闭"
         :on-close (lambda () (setf (etaf-value settings) nil))
         (column :item-gap '(lh 1)
-          (etaf-label :text "对手" :variant 'strong)
+          (etaf-ui-label :text "对手" :variant 'strong)
           (row :item-gap '(ch 1)
-            (etaf-button :label "同机双人" :ref 'xiangqi-opponent-hot-seat
+            (etaf-ui-button :label "同机双人" :ref 'xiangqi-opponent-hot-seat
               :variant (if (eq (etaf-value opponent) 'hot-seat) 'secondary 'ghost)
               :aria-selected (eq (etaf-value opponent) 'hot-seat)
               :disabled (not (etaf-value ready))
               :on-press (lambda () (setf (etaf-value opponent) 'hot-seat)))
-            (etaf-button :label "电脑执黑" :ref 'xiangqi-opponent-computer-black
+            (etaf-ui-button :label "电脑执黑" :ref 'xiangqi-opponent-computer-black
               :variant (if (eq (etaf-value opponent) 'computer-black) 'secondary 'ghost)
               :aria-selected (eq (etaf-value opponent) 'computer-black)
               :disabled (or (not (etaf-value ready))
                             (not (member "bot" (etaf-gamekit-capabilities session))))
               :on-press (lambda () (setf (etaf-value opponent) 'computer-black)))
-            (etaf-button :label "电脑执红" :ref 'xiangqi-opponent-computer-red
+            (etaf-ui-button :label "电脑执红" :ref 'xiangqi-opponent-computer-red
               :variant (if (eq (etaf-value opponent) 'computer-red) 'secondary 'ghost)
               :aria-selected (eq (etaf-value opponent) 'computer-red)
               :disabled (or (not (etaf-value ready))
                             (not (member "bot" (etaf-gamekit-capabilities session))))
               :on-press (lambda () (setf (etaf-value opponent) 'computer-red))))
-          (etaf-label :text "难度" :variant 'strong)
+          (etaf-ui-label :text "难度" :variant 'strong)
           (row :item-gap '(ch 1)
-            (etaf-button :label "简单" :ref 'xiangqi-level-easy
+            (etaf-ui-button :label "简单" :ref 'xiangqi-level-easy
               :variant (if (eq (etaf-value level) 'easy) 'secondary 'ghost)
               :aria-selected (eq (etaf-value level) 'easy)
               :disabled (null (etaf-value computer))
               :on-press (lambda () (setf (etaf-value level) 'easy)))
-            (etaf-button :label "普通" :ref 'xiangqi-level-normal
+            (etaf-ui-button :label "普通" :ref 'xiangqi-level-normal
               :variant (if (eq (etaf-value level) 'normal) 'secondary 'ghost)
               :aria-selected (eq (etaf-value level) 'normal)
               :disabled (null (etaf-value computer))
               :on-press (lambda () (setf (etaf-value level) 'normal)))
-            (etaf-button :label "困难" :ref 'xiangqi-level-hard
+            (etaf-ui-button :label "困难" :ref 'xiangqi-level-hard
               :variant (if (eq (etaf-value level) 'hard) 'secondary 'ghost)
               :aria-selected (eq (etaf-value level) 'hard)
               :disabled (null (etaf-value computer))
               :on-press (lambda () (setf (etaf-value level) 'hard))))
-          (etaf-label :text "红方先行。换对手后轮到电脑时它会自动走子，难度从下一手开始生效。"
+          (etaf-ui-label :text "红方先行。换对手后轮到电脑时它会自动走子，难度从下一手开始生效。"
             :variant 'muted :wrap-mode 'word))))
     (box :flex-grow 3 :flex-basis '(lh 0) :min-height '(lh 0))))
 

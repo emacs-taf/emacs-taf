@@ -100,14 +100,14 @@ Return the styled text of one grid line holding CELLS.
 
 **Semantics.** Each cell is padded by one space on both sides and aligned inside its width; text wider than its cell is truncated. Cells are separated by the stripe an Ebox box paints for a side border and closed by the underline it paints on its last line. A selected cell's fill therefore reaches the stroke, no half-cell gap can appear between two cells, and a row of cells costs one text Host instead of two Hosts per cell. The painter owns no state, no scrolling and no interaction: a surface decides which cells are visible and what each one says.
 
-**Returns.** A propertized string. `etaf-cell-line-width` returns its character width.
+**Returns.** A propertized string. `etaf-ui-cell-line-width` returns its character width.
 
 **Errors.** A cell list that is not a proper list, a width that is not a non-negative integer, a text that is not a string or contains a newline, carriage return or tab, or an alignment other than `left`, `right` or `center` signals an error before anything is painted.
 
 **Example.**
 
 ```elisp
-(etaf-cell-line (list (list :width 8 :text "Item 1")
+(etaf-ui-cell-line (list (list :width 8 :text "Item 1")
                       (list :width 5 :text "38" :align 'right))
                 :border-color "#687386" :rule t :rule-color "#687386")
 ```
@@ -116,13 +116,13 @@ Return the styled text of one grid line holding CELLS.
 
 Return how many characters wide a line of CELLS is, separators included.
 
-**Arguments.** CELLS is the same cell list `etaf-cell-line` paints.
+**Arguments.** CELLS is the same cell list `etaf-ui-cell-line` paints.
 
 **Semantics.** The count includes each cell's padding and one separator per cell, so a surface can size its Host before painting.
 
 **Returns.** An integer.
 
-**Errors.** The same cell validation as `etaf-cell-line`.
+**Errors.** The same cell validation as `etaf-ui-cell-line`.
 
 #### Component: etaf-sheet (&key rows columns widths heights version cell-text cell-face cell-align header row-head cursor region height editing cell-edit-text colors on-commit on-edit-cancel on-resize-column on-resize-row keys label ref)
 
@@ -130,7 +130,7 @@ Show a caller-owned grid of cells as a scrolling sheet.
 
 **Arguments.** ROWS and COLUMNS are the sheet's size. WIDTHS is a vector of content widths in characters, or a reactive source holding one. CELL-TEXT is called with a row and a column and returns the cell's one-line text; CELL-FACE returns a face merged over the cell's text; CELL-ALIGN returns `left` (the default), `right` or `center`. HEIGHTS is an eql hash mapping rows to extra lines, for the few rows taller than one line, and VERSION is a writable ref the caller bumps after changing cell text. CURSOR is the writable ref of the active cell `(ROW . COL)`, REGION the writable ref of the selection's other corner, and HEIGHT the visible body in lines. HEADER and ROW-HEAD draw column letters and row numbers: `t` for the built-in naming, a function of the index, or nil to leave them out. EDITING is a writable ref naming the cell being edited; CELL-EDIT-TEXT supplies the text an edit starts from (default CELL-TEXT), ON-COMMIT receives `(ROW COL TEXT)` after a submit and ON-EDIT-CANCEL the abandoned text. ON-RESIZE-COLUMN receives `(COLUMN WIDTH)` from a dragged column heading and ON-RESIZE-ROW receives `(ROW LINES)` from a dragged row number. COLORS overrides the painted colour plist, KEYS adds `(KEY COMMAND LABEL)` entries before the sheet's own, LABEL names the grid and REF names the sheet Host.
 
-**Semantics.** The sheet owns the viewport: which rows and columns are built, where the scroller sits and which cell a pointer landed on. It owns no cells, so formulas, formatting, undo and persistence stay in the caller's model; every cell it paints comes from CELL-TEXT and every change returns through a callback. One text Host per visible row is built with `etaf-cell-line`, so mounting, scrolling and repainting cost the viewport rather than the sheet; only the edited cell becomes a Host of its own, an `etaf-text-input` that the sheet focuses. Arrow keys move the cursor, Shift with an arrow extends the selection, F2 and RET begin an edit, and the horizontal wheel scrolls columns. Column headings resize their column and row numbers resize their row when the corresponding callbacks are supplied. Colours come from the catalog palette (`:ui-table-border`, `:ui-table-selected-bg`, `:ui-table-selected-fg`, `:ui-panel-bg`, `:ui-muted-fg`, `:ui-accent`), a dark frame gets the sheet's own dark colours, and COLORS overrides either. A text frame paints box-rule separators instead of one-pixel stripes.
+**Semantics.** The sheet owns the viewport: which rows and columns are built, where the scroller sits and which cell a pointer landed on. It owns no cells, so formulas, formatting, undo and persistence stay in the caller's model; every cell it paints comes from CELL-TEXT and every change returns through a callback. One text Host per visible row is built with `etaf-ui-cell-line`, so mounting, scrolling and repainting cost the viewport rather than the sheet; only the edited cell becomes a Host of its own, an `etaf-text-input` that the sheet focuses. Arrow keys move the cursor, Shift with an arrow extends the selection, F2 and RET begin an edit, and the horizontal wheel scrolls columns. Column headings resize their column and row numbers resize their row when the corresponding callbacks are supplied. Colours come from the catalog palette (`:ui-table-border`, `:ui-table-selected-bg`, `:ui-table-selected-fg`, `:ui-panel-bg`, `:ui-muted-fg`, `:ui-accent`), a dark frame gets the sheet's own dark colours, and COLORS overrides either. A text frame paints box-rule separators instead of one-pixel stripes.
 
 **Returns.** A View.
 
@@ -139,7 +139,7 @@ Show a caller-owned grid of cells as a scrolling sheet.
 **Example.**
 
 ```elisp
-(etaf-sheet :rows 1000 :columns 6 :widths widths :height 20
+(etaf-ui-sheet :rows 1000 :columns 6 :widths widths :height 20
             :cursor cursor :region region :editing editing
             :cell-text read-cell :cell-align (lambda (row col) 'right)
             :header t :row-head t :ref 'orders
@@ -157,13 +157,13 @@ Begin editing CELL in the sheet REF of mounted RUNTIME.
 
 **Returns.** The field's reference, or nil when the sheet or its editor is not mounted.
 
-**See also.** `etaf-sheet-reveal`, `etaf-sheet-scroll`.
+**See also.** `etaf-ui-sheet-reveal`, `etaf-ui-sheet-scroll`.
 
 #### Function: etaf-sheet-reveal (runtime &optional ref)
 
 Scroll the sheet REF of mounted RUNTIME so its cursor cell is visible.
 
-**Arguments.** REF defaults to `etaf-sheet`.
+**Arguments.** REF defaults to `etaf-ui-sheet`.
 
 **Semantics.** The sheet's own keys and pointer drags reveal the cursor already; call this after moving `:cursor` from application code, such as a "go to cell" command or a restored session.
 
@@ -183,7 +183,7 @@ Return the cell `(ROW . COL)` of the sheet REF in mounted RUNTIME at X and Y.
 
 Scroll the sheet REF of mounted RUNTIME by LINES, negative upwards.
 
-**Arguments.** REF defaults to `etaf-sheet`. LINES defaults to one page, the sheet's visible body height.
+**Arguments.** REF defaults to `etaf-ui-sheet`. LINES defaults to one page, the sheet's visible body height.
 
 **Semantics.** Scrolling moves the viewport only, so an application that pages a sheet also moves the `:cursor` ref and reveals it. Use it for page keys or a scrollbar-free "jump to row"; the sheet's pointer wheel and arrow keys need no help.
 

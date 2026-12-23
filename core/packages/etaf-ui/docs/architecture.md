@@ -22,7 +22,7 @@ ecss → ebox → etaf → etaf-ui → applications
 
 ## 2. Composition model
 
-Components are declared with `etaf-define-component` and registered under their exact public names (`etaf-button`, `etaf-panel`, `etaf-data-grid`, ...).  They compose each other:
+Components are declared with `etaf-define-component` and registered under their exact public names (`etaf-ui-button`, `etaf-ui-panel`, `etaf-ui-data-grid`, ...).  They compose each other:
 
 | Layer | Modules / Examples | Owns |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ Components are declared with `etaf-define-component` and registered under their 
 | Composites | `etaf-ui-data.el`, `etaf-ui-sheet.el`, `etaf-ui-date.el`, `etaf-ui-tree.el`, `etaf-ui-navigation.el`, `etaf-ui-virtual-list.el`, `etaf-ui-qr.el` | data grid, sheet, date picker/calendar, tree/command palette, tabs/accordion/steps, virtual list and QR sign-in overlay |
 | Surfaces | `etaf-ui-surface.el`, `etaf-ui-drop.el` | popover, dropdown/context menu, unified modal dialog/drawer surface, tooltip, toast and drop preview |
 | Window chrome | `etaf-ui-window.el` | window shell, window chrome, window controls, resizable panel and pane resizer |
-| Content & GPU | `etaf-ui-icon.el`, `etaf-ui-svg.el`, `etaf-ui-tile-grid.el`, `etaf-ui-svg-stage.el`, `etaf-ui-egfx.el`, `etaf-ui-chart.el` | icon registry, SVG scenes, tile/sprite stages, `egfx` GPU canvas bridge (`etaf-canvas`) and vector charts (`etaf-chart`) |
+| Content & GPU | `etaf-ui-icon.el`, `etaf-ui-svg.el`, `etaf-ui-tile-grid.el`, `etaf-ui-svg-stage.el`, `etaf-ui-egfx.el`, `etaf-ui-chart.el` | icon registry, SVG scenes, tile/sprite stages, `egfx` GPU canvas bridge (`etaf-canvas`) and vector charts (`etaf-ui-chart`) |
 
 State is controlled by the caller through refs and props, or kept in component local refs when it is presentation state.  A composite does not copy a row, selection or controller into a second authoritative store; it reads the ETAF Data Controller, refs or props it was given.
 
@@ -49,13 +49,13 @@ Type size comes from the user's Emacs.  Catalog components never set `:font-size
 
 Each composite is one Tab stop, entered at its selected item.  Arrows and `C-n`/`C-p`/`C-b`/`C-f` move inside it; `RET` activates the focused target. Dialogs, drawers and popovers are modal key scopes: Tab and arrows stay inside, Escape dismisses the innermost layer.  `?` opens read-only help listing the keys in scope.
 
-Centered dialogs (`etaf-dialog`, including `etaf-key-help`) render in-buffer by default (`etaf-ui-modal-use-child-frame` defaults to nil) using Ebox `:placement center` over a uniformly dimmed animated backdrop scrim, giving instant single-Runtime updates and identical cross-platform behavior without OS child-frame churn.  To preserve acyclic layering for users who opt into native child-frame modals, `etaf-ui` resolves the `child-frame` Portal host via `(etaf-portal-host 'child-frame)` (registered through `etaf-portal-register-host` by `etaf-posframe`); setting `etaf-ui-modal-use-child-frame` to non-nil projects centered dialogs into a floating child frame on graphical displays while keeping the dimmed parent backdrop, with batch and terminal displays always falling back to in-buffer rendering.
+Centered dialogs (`etaf-ui-dialog`, including `etaf-key-help`) render in-buffer by default (`etaf-ui-modal-use-child-frame` defaults to nil) using Ebox `:placement center` over a uniformly dimmed animated backdrop scrim, giving instant single-Runtime updates and identical cross-platform behavior without OS child-frame churn.  To preserve acyclic layering for users who opt into native child-frame modals, `etaf-ui` resolves the `child-frame` Portal host via `(etaf-portal-host 'child-frame)` (registered through `etaf-portal-register-host` by `etaf-posframe`); setting `etaf-ui-modal-use-child-frame` to non-nil projects centered dialogs into a floating child frame on graphical displays while keeping the dimmed parent backdrop, with batch and terminal displays always falling back to in-buffer rendering.
 
 Focus, hit testing and the keymap are owned by ETAF and Ebox.  A component requests focus and declares keys; it does not install a competing global map or scan the buffer for its own targets.
 
 ## 5. Data and asynchronous state
 
-`etaf-data-grid` and the pagination components adapt an ETAF Data Controller onto Table and Button.  They show idle, loading, refreshing, cancelled, error and empty states, and keep accepted rows interactive while a refresh or a failure is shown above them.  The Controller owns query, page, items, status, errors and reconciliation; the component only presents that state.
+`etaf-ui-data-grid` and the pagination components adapt an ETAF Data Controller onto Table and Button.  They show idle, loading, refreshing, cancelled, error and empty states, and keep accepted rows interactive while a refresh or a failure is shown above them.  The Controller owns query, page, items, status, errors and reconciliation; the component only presents that state.
 
 A component that starts asynchronous work owns its cancellation and cleanup through ETAF's lifecycle.  Unmounting or removing the component releases what it started; a late reply must not publish into a removed target.
 

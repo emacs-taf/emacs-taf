@@ -285,7 +285,7 @@
                    :font-weight 'bold "YouTube"))))
        (flex :flex-direction 'row :justify-content 'center
              :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
-         (etaf-search-field
+         (etaf-ui-search-field
           :bind query :ref etaf-youtube-search-ref
           :placeholder (if (<= columns 104) "搜索 (/)" "搜索视频、频道或粘贴链接 / ID (/)")
           :icon t :width 'stretch :max-width '(ch 64)
@@ -357,7 +357,7 @@
          (name (or (and signed (plist-get acc :name)) "游客模式（未登录）"))
          (handle (and signed (etaf-youtube--nonempty-string (plist-get acc :handle)))))
     (etaf-view
-     (etaf-dialog :open open :title "YouTube 账号与会话" :width '(ch 54)
+     (etaf-ui-dialog :open open :title "YouTube 账号与会话" :width '(ch 54)
                   :close-label nil
                   :on-close (lambda () (etaf-youtube--write model :account-menu nil))
        (column :width 'stretch :item-gap '(lh 1)
@@ -376,25 +376,25 @@
                            "ffmpeg / ffplay 兼容管线")))))
        (slot :name 'footer
          (flex :width 'stretch :justify-content 'space-between :column-gap '(ch 1)
-           (etaf-button :label "检测" :variant 'secondary
+           (etaf-ui-button :label "检测" :variant 'secondary
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)
                                     (etaf-youtube-check model)))
-           (etaf-button :label (if signed "切换账号" "登录") :variant 'primary
+           (etaf-ui-button :label (if signed "切换账号" "登录") :variant 'primary
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)
                                     (if signed
                                         (etaf-youtube--login-switch model)
                                       (etaf-youtube-login model))))
-           (etaf-button :label "导入 Cookie" :variant 'secondary
+           (etaf-ui-button :label "导入 Cookie" :variant 'secondary
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)
                                     (etaf-youtube--login-import model)))
-           (etaf-button :if signed :label "退出" :variant 'ghost
+           (etaf-ui-button :if signed :label "退出" :variant 'ghost
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)
                                     (etaf-youtube-logout model)))
-           (etaf-button :label "关闭" :variant 'ghost
+           (etaf-ui-button :label "关闭" :variant 'ghost
                         :on-press (lambda ()
                                     (etaf-youtube--write model :account-menu nil)))))))))
 
@@ -427,7 +427,7 @@
        (etaf-youtube-sidebar-items :model model :colors colors
                                    :current current :entries etaf-youtube--primary-nav)
        (box :height '(lh 1) :flex-shrink 0)
-       (etaf-divider :flex-shrink 0)
+       (etaf-ui-divider :flex-shrink 0)
        (box :flex-shrink 0 :padding '((lh 1) (ch 2))
          (text :color (plist-get colors :dim) :font-weight 'bold "我的内容"))
        (etaf-youtube-sidebar-items :model model :colors colors

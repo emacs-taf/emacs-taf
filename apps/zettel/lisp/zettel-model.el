@@ -26,7 +26,7 @@
 
 (defcustom zettel-sheet-placement 'right
   "Where `zettel' opens the note reader, editor and new-note sheet.
-Supports all five generic `etaf-drawer' placements (`right', `left', `top',
+Supports all five generic `etaf-ui-drawer' placements (`right', `left', `top',
 `bottom' and `center') without shrinking or reflowing the Card Wall."
   :type '(choice (const :tag "Right edge drawer" right)
                  (const :tag "Left edge drawer" left)

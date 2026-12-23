@@ -258,7 +258,7 @@
        (expr
         (if (null habits)
             (etaf-view
-             (etaf-empty
+             (etaf-ui-empty
               :title (etaf-agenda-tr "No habits yet")
               :description (etaf-agenda-tr
                             "Press a to add one, e.g. `daily Read', `weekdays Run' or `3x/week Swim'.")))

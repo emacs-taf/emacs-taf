@@ -97,7 +97,7 @@
            :padding '((lh 0) (ch 2)) :gap '((lh 0) (ch 1))
            :background-color (etaf-youtube-color :surface mode)
            :border-bottom (etaf-youtube--watch-border (etaf-youtube-color :line mode))
-       (etaf-avatar :if (not (string-empty-p author)) :name author
+       (etaf-ui-avatar :if (not (string-empty-p author)) :name author
                     :initials author-init :size '(ch 3) :lines 1
                     :background (etaf-youtube-color :accent mode))
        (box :flex-shrink 0 :height '(lh 1) :role 'button :tab-index 0
@@ -184,11 +184,11 @@
          (text :color (etaf-youtube-color :danger mode) :font-weight 'bold
            (expr (format "播放异常：%s" err-text)))
          (flex :gap '((lh 0) (ch 2))
-           (etaf-button :label "刷新重试" :variant 'primary
+           (etaf-ui-button :label "刷新重试" :variant 'primary
                         :on-press (lambda () (etaf-youtube--failover-stream model)))
-           (etaf-button :label "外部 mpv (o)" :variant 'secondary
+           (etaf-ui-button :label "外部 mpv (o)" :variant 'secondary
                         :on-press (lambda () (etaf-youtube--open-external model)))
-           (etaf-button :label "浏览器 (O)" :variant 'ghost
+           (etaf-ui-button :label "浏览器 (O)" :variant 'ghost
                         :on-press (lambda () (etaf-youtube--open-in-browser model)))))
        (column :if (and (not err-text) audio-only)
                :width (list 'ch (min 56 (- left-cols 4)))
@@ -213,9 +213,9 @@
          (text :color (etaf-youtube-color :muted mode)
            "按 b 可继续浏览主页或切去写代码；拖拽画中画边框可自由缩放")
          (flex :gap '((lh 0) (ch 2))
-           (etaf-button :label "回到主画面 (v)" :variant 'primary
+           (etaf-ui-button :label "回到主画面 (v)" :variant 'primary
                         :on-press (lambda () (etaf-youtube--pip-return model)))
-           (etaf-button :label "关闭画中画" :variant 'secondary
+           (etaf-ui-button :label "关闭画中画" :variant 'secondary
                         :on-press (lambda () (etaf-youtube--pip-close model t)))))
        (etaf-video :if (and (not err-text) (not audio-only) (not pip-active) media-src)
                    :src media-src :columns (car canvas-size) :rows (cdr canvas-size)
@@ -261,7 +261,7 @@
                :font-weight 'bold
            (expr (or (plist-get model :live-time-text) "00:00"))))
        (box :width (list 'ch range-w) :height '(lh 1) :overflow 'hidden
-         (etaf-range :min 0 :max 100 :bar-height 22
+         (etaf-ui-range :min 0 :max 100 :bar-height 22
                      :value (plist-get model :progress-ref)
                      :fill-ref etaf-youtube--hud-progress-fill-ref
                      :ref 'yt-watch-progress
@@ -423,7 +423,7 @@
                            (etaf-youtube--quality-fallback-row model q cur-proto mode))
                          (etaf-youtube-quality-choices model)))))
     (etaf-view
-     (etaf-dialog :open open :title "画质与解码线路" :width '(ch 50)
+     (etaf-ui-dialog :open open :title "画质与解码线路" :width '(ch 50)
                   :close-label nil
                   :on-close (lambda () (etaf-youtube--write model :quality-menu nil))
        (expr
@@ -436,11 +436,11 @@
           rows)))
        (slot :name 'footer
          (flex :width 'stretch :justify-content 'space-between :gap '((lh 0) (ch 1))
-           (etaf-button :label "刷新 / 切换备用线路" :variant 'secondary
+           (etaf-ui-button :label "刷新 / 切换备用线路" :variant 'secondary
                         :on-press (lambda () (etaf-youtube--failover-stream model)))
-           (etaf-button :label "外部 mpv (o)" :variant 'ghost
+           (etaf-ui-button :label "外部 mpv (o)" :variant 'ghost
                         :on-press (lambda () (etaf-youtube--open-external model)))
-           (etaf-button :label "关闭" :variant 'ghost
+           (etaf-ui-button :label "关闭" :variant 'ghost
                         :on-press (lambda () (etaf-youtube--write model :quality-menu nil)))))))))
 
 ;;; ---------------------------------------------------------------------------
@@ -623,7 +623,7 @@
             :model model :width (1- (plist-get g :side-cols))
             :height (plist-get g :body-rows)
             :tab-height (plist-get g :top-strip-rows) :mode mode)))
-       (etaf-drawer :open drawer-open :title "视频工作台" :width '(ch 44)
+       (etaf-ui-drawer :open drawer-open :title "视频工作台" :width '(ch 44)
                     :on-close (lambda () (etaf-youtube--write model :watch-drawer nil))
          (etaf-youtube--watch-workbench
           :model model :width 40 :height (max 16 (- (plist-get g :total-rows) 6))

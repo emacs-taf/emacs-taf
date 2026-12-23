@@ -695,7 +695,7 @@ columns they are painted in, so no layout cuts the summary off."
         (narrow nil))
     (unwind-protect
         (progn
-          ;; Headless (wide): when `etaf-key-hint-bar' is shown, the status bar
+          ;; Headless (wide): when `etaf-ui-key-hint-bar' is shown, the status bar
           ;; carries the whole summary without clipping.
           (etaf-mount headless (etaf-weread-view app)
                       (list :viewport-width 1200 :viewport-height 40))

@@ -169,13 +169,13 @@
      (error
       (etaf-view
        (column :width (list 'ch width) :item-gap '(lh 1)
-         (etaf-alert :variant 'danger :title "暂时无法加载" :message error)
-         (etaf-button :label "重试" :ref 'bili-retry
+         (etaf-ui-alert :variant 'danger :title "暂时无法加载" :message error)
+         (etaf-ui-button :label "重试" :ref 'bili-retry
                       :on-press (or on-refresh
                                     (lambda () (etaf-bili-reload session)))))))
      ((and (not loading) (null items))
       (etaf-view
-       (etaf-empty :title "没有找到视频"
+       (etaf-ui-empty :title "没有找到视频"
                    :description "换个关键词或频道，再发现一点有趣的内容。"
                    :action-label "重新搜索"
                    :on-action (or on-search-prompt #'etaf-bili--focus-search))))
@@ -226,23 +226,23 @@
                                   :accent-color (etaf-bili-color :ink)
                                   :on-press on-return-watch)
            (etaf-bili--watch-chip :label "停止" :on-press on-stop-bg-audio)
-           (etaf-button :ref 'bili-details :label "详情" :variant 'ghost
+           (etaf-ui-button :ref 'bili-details :label "详情" :variant 'ghost
                         :disabled (= count 0) :on-press on-details)
-           (etaf-button :label "?" :variant 'ghost :on-press #'etaf-help)))
+           (etaf-ui-button :label "?" :variant 'ghost :on-press #'etaf-help)))
       (etaf-view
        (flex :height '(lh 3) :align-items 'center :gap '((lh 0) (ch 2))
              :width (list 'ch footer-w)
-         (etaf-label :text (cond
+         (etaf-ui-label :text (cond
                             (more (format "%d 个视频 · 正在加载下一页…" count))
                             ((> count 0) (format "%d 个视频 · 1~9 直达播放" count))
                             (t "等待新的发现"))
                      :variant 'muted)
          (box :flex-grow 1 :flex-basis '(ch 0))
-         (etaf-button :if watch-src :label "回到观影页 (w)" :variant 'ghost
+         (etaf-ui-button :if watch-src :label "回到观影页 (w)" :variant 'ghost
                       :on-press on-return-watch)
-         (etaf-button :ref 'bili-details :label "详情" :variant 'ghost
+         (etaf-ui-button :ref 'bili-details :label "详情" :variant 'ghost
                       :disabled (= count 0) :on-press on-details)
-         (etaf-button :label "?" :variant 'ghost :on-press #'etaf-help))))))
+         (etaf-ui-button :label "?" :variant 'ghost :on-press #'etaf-help))))))
 
 ;;; Navigation, Selection & Cover Pipeline
 

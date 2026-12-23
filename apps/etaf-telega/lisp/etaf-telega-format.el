@@ -544,7 +544,7 @@ INVERT reverses the sort order."
   "Return an app bar ICON opening the menu of ITEMS, named LABEL."
   (etaf-node 'box (list :flex-shrink 0 :padding-inline '(ch 1)
                         :color (etaf-telega-color :muted))
-             (list (etaf-node 'etaf-dropdown-menu
+             (list (etaf-node 'etaf-ui-dropdown-menu
                               (list :icon icon :label label :items items
                                     :on-select on-select :width '(ch 28)
                                     :placement placement)

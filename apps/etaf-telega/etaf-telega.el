@@ -38,7 +38,7 @@
 ;; `etaf-key-app-overrides'.  Direct region keys jump immediately between the
 ;; conversation list (`w'), message history (`t'), details pane (`r') and
 ;; composer (`b'); `1'..`9' activates visible chats/details actions or opens
-;; Layer 3 inline actions on messages.  A reactive `etaf-key-hint-bar' footer
+;; Layer 3 inline actions on messages.  A reactive `etaf-ui-key-hint-bar' footer
 ;; stays pinned at the bottom.  `C-c C-e' stays reserved for `etaf-ext'; the
 ;; emoji picker is on `C-c e' (and `M-e' or `:shortcode' inside the composer).
 ;; ? opens read-only searchable help inside this buffer; M-x etaf-palette

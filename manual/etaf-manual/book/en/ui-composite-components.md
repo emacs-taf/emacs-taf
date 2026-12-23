@@ -1,6 +1,6 @@
 # Composite Components
 
-Three catalog components exist to compose existing contracts rather than introduce new ones. `etaf-date-picker` is the catalog's native text field plus a date contract, `etaf-command-palette` is a modal dialog around a selectable list, and `etaf-ui-qr-login` is a modal dialog around a painted code and a status line. All three are controlled and stateless: the caller owns the value, the command registry or the sign-in cycle, and the components only render and report. [Text Input Controls](ui-text-input-controls.md) defines the field they build on, [Overlays](ui-overlays.md) the dialog, [Navigation and Collections](ui-navigation-and-collections.md) the list, and [UI Overview](ui-overview.md) the shared contract. `etaf-ui-qr-paint` turns module rows into the text code the sign-in panel shows.
+Three catalog components exist to compose existing contracts rather than introduce new ones. `etaf-ui-date-picker` is the catalog's native text field plus a date contract, `etaf-ui-command-palette` is a modal dialog around a selectable list, and `etaf-ui-qr-login` is a modal dialog around a painted code and a status line. All three are controlled and stateless: the caller owns the value, the command registry or the sign-in cycle, and the components only render and report. [Text Input Controls](ui-text-input-controls.md) defines the field they build on, [Overlays](ui-overlays.md) the dialog, [Navigation and Collections](ui-navigation-and-collections.md) the list, and [UI Overview](ui-overview.md) the shared contract. `etaf-ui-qr-paint` turns module rows into the text code the sign-in panel shows.
 
 ## The date picker
 
@@ -21,11 +21,11 @@ Render a semantic date input on the catalog's native text field.
 **Example.**
 
 ```elisp
-(etaf-date-picker :value "2026-01-15" :label "Due"
+(etaf-ui-date-picker :value "2026-01-15" :label "Due"
                   :on-change (lambda (date) (setq due date)))
 ```
 
-**See also.** `etaf-text-input`, `etaf-calendar`.
+**See also.** `etaf-text-input`, `etaf-ui-calendar`.
 
 ## The command palette
 
@@ -35,7 +35,7 @@ Render a semantic date input on the catalog's native text field.
 
 Compose a modal Dialog and List for caller-owned command selection.
 
-**Arguments.** OPEN is a value, ref or computed. TITLE defaults to `"Command palette"`. ITEMS follows `etaf-list`: item plists with a unique `:key`, a nonempty string `:title` and an optional `:description` — a command's name is its title, not a menu label. ON-SELECT receives the chosen key and ON-CLOSE is required.
+**Arguments.** OPEN is a value, ref or computed. TITLE defaults to `"Command palette"`. ITEMS follows `etaf-ui-list`: item plists with a unique `:key`, a nonempty string `:title` and an optional `:description` — a command's name is its title, not a menu label. ON-SELECT receives the chosen key and ON-CLOSE is required.
 
 **Semantics.** While open, the palette is a centered modal dialog of `(ch 56)` rows wide whose body is one selectable list and whose default footer offers a close button; Escape and the header `x` request ON-CLOSE like any dialog. The palette owns no command registry, filtering or execution: the application supplies the items, decides what a key means and closes the dialog.
 
@@ -46,13 +46,13 @@ Compose a modal Dialog and List for caller-owned command selection.
 **Example.**
 
 ```elisp
-(etaf-command-palette :open palette :on-close (lambda () (setf palette nil))
+(etaf-ui-command-palette :open palette :on-close (lambda () (setf palette nil))
                       :items '((:key save :title "Save file")
                                (:key open :title "Open file"))
                       :on-select #'run-command)
 ```
 
-**See also.** `etaf-list`, `etaf-dialog`.
+**See also.** `etaf-ui-list`, `etaf-ui-dialog`.
 
 ## The scanned-code sign-in panel
 
@@ -86,7 +86,7 @@ Show a scanned-code sign-in panel over the calling application.
 
 **Arguments.** OPEN is nil, t, a ref or a computed value; nil (the default) keeps the panel closed, and the caller owns visibility.  CODE is an optional painted-code string or ref, normally from `etaf-ui-qr-paint`; nil shows no code.  STATUS is an optional string or ref for the transport state or the site's own error.  HINT is an optional string explaining the confirmation step.  ON-CLOSE is a required zero-argument function, called while the panel is hidden as well.
 
-**Semantics.** The panel composes `etaf-dialog`, so the page underneath keeps its content, dims once and stays readable, and the panel centers in the application's root canvas.  Mount it as the last child of the application shell rather than in a separate buffer.  On graphical displays with SVG support, a half-block code from `etaf-ui-qr-paint` is converted into a crisp square vector SVG image sized to fit the live viewport, avoiding East Asian ambiguous block-glyph widths, horizontal font gaps and tall-code clipping; text terminals and builds without SVG keep half-block text rendering.  The code sizes the panel: the caller paints whatever rows the service returned, so a wider or taller code makes a taller panel.  The status line sits above the code, so a transport message stays visible when a tall code fills the available height.  When the code is taller than the window allows, the panel keeps the window's height and scrolls, so every control stays reachable.  Escape, the header close control and the footer cancel button request ON-CLOSE; covered controls stay blocked while it is open.  The panel's title, close label and default hint are fixed Chinese strings (`扫码登录`, `取消` and `请用手机客户端扫码，并在手机上确认登录。`); only HINT can be replaced.  The caller owns the request cycle (obtaining and polling the code, reloading after confirmation) and the account state; the component sends no request and asks for no credentials.
+**Semantics.** The panel composes `etaf-ui-dialog`, so the page underneath keeps its content, dims once and stays readable, and the panel centers in the application's root canvas.  Mount it as the last child of the application shell rather than in a separate buffer.  On graphical displays with SVG support, a half-block code from `etaf-ui-qr-paint` is converted into a crisp square vector SVG image sized to fit the live viewport, avoiding East Asian ambiguous block-glyph widths, horizontal font gaps and tall-code clipping; text terminals and builds without SVG keep half-block text rendering.  The code sizes the panel: the caller paints whatever rows the service returned, so a wider or taller code makes a taller panel.  The status line sits above the code, so a transport message stays visible when a tall code fills the available height.  When the code is taller than the window allows, the panel keeps the window's height and scrolls, so every control stays reachable.  Escape, the header close control and the footer cancel button request ON-CLOSE; covered controls stay blocked while it is open.  The panel's title, close label and default hint are fixed Chinese strings (`扫码登录`, `取消` and `请用手机客户端扫码，并在手机上确认登录。`); only HINT can be replaced.  The caller owns the request cycle (obtaining and polling the code, reloading after confirmation) and the account state; the component sends no request and asks for no credentials.
 
 **Returns.** A View while open; nothing while closed.
 
@@ -101,7 +101,7 @@ Show a scanned-code sign-in panel over the calling application.
                   :on-close (lambda () (setf open nil)))
 ```
 
-**See also.** `etaf-ui-qr-paint`, `etaf-dialog`, `etaf-ref`.
+**See also.** `etaf-ui-qr-paint`, `etaf-ui-dialog`, `etaf-ref`.
 
 ## Markdown document rendering
 
@@ -881,7 +881,7 @@ Render an explicit-gate Runbook `run` card View in CTX from SPEC.
 ```elisp :run
 (etaf-view
  (column :width '(ch 60) :height '(lh 18) :item-gap '(lh 1)
-   (etaf-date-picker :value "2026-01-15" :label "Due")
-   (etaf-command-palette :open t :on-close #'ignore :on-select #'ignore
+   (etaf-ui-date-picker :value "2026-01-15" :label "Due")
+   (etaf-ui-command-palette :open t :on-close #'ignore :on-select #'ignore
                          :items '((:key save :title "Save file")))))
 ```

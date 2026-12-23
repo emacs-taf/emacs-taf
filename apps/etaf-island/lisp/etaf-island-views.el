@@ -761,7 +761,7 @@ When COMPACT-P is non-nil, uses tighter 1ch horizontal padding."
                      :cross-align 'center :item-gap '(lh 1))
        (list
         (etaf-view
-         (etaf-empty :title "当前无进行中的实时活动"
+         (etaf-ui-empty :title "当前无进行中的实时活动"
                      :description "打开网易云、番茄钟、日程、Telegram 或开始编译后将自动同步到这里。"))
         (etaf-island--btn
          "前往快捷入口 →"
@@ -822,7 +822,7 @@ When COMPACT-P is non-nil, uses tighter 1ch horizontal padding."
          'column (list :width 'stretch :padding '((lh 2) (ch 2)) :cross-align 'center)
          (list
           (etaf-view
-           (etaf-empty :title "暂无未读事件"
+           (etaf-ui-empty :title "暂无未读事件"
                        :description "编译完成、番茄提醒、消息推送与扩展告警会自动汇聚到这里。"))))
       (let* ((shown (etaf-island--visible-notes notes))
              (overflow (max 0 (- (length notes) (length shown))))

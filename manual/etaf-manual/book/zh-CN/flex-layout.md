@@ -30,11 +30,11 @@
   :view
   (column :width '(ch 44) :item-gap '(lh 1)
           (row :item-gap '(ch 2)
-               (etaf-number-input :label "A" :value 1 :min 0 :max 4
+               (etaf-ui-number-input :label "A" :value 1 :min 0 :max 4
                                   :on-change (lambda (v) (etaf-set-value a v)))
-               (etaf-number-input :label "B" :value 2 :min 0 :max 4
+               (etaf-ui-number-input :label "B" :value 2 :min 0 :max 4
                                   :on-change (lambda (v) (etaf-set-value b v)))
-               (etaf-number-input :label "C" :value 1 :min 0 :max 4
+               (etaf-ui-number-input :label "C" :value 1 :min 0 :max 4
                                   :on-change (lambda (v) (etaf-set-value c v))))
           (flex :flex-direction 'row :width '(ch 44) :column-gap '(ch 1)
                 (box :flex-grow (etaf-value a) :padding '((lh 1) (ch 1))

@@ -263,7 +263,7 @@ the inherited Theme's `:ui-shell-*' and `:ui-accent*' tokens."
            :color (plist-get shell :ui-shell-fg))
      (append
       (when on-launch
-        (list (etaf-node 'etaf-button
+        (list (etaf-node 'etaf-ui-button
                          (list :label (concat "⊞ " launcher-label)
                                :aria-label launcher-label :variant 'primary
                                :class "etaf-taskbar-launcher"
@@ -384,13 +384,13 @@ each other.  Colors come from the inherited Theme's `:ui-shell-*' and
          (etaf-desktop-shell--bar-item-node item active on-select nil ref-prefix))
        items)
       (when on-add
-        (list (etaf-node 'etaf-button
+        (list (etaf-node 'etaf-ui-button
                          (list :label "+" :aria-label add-label
                                :flex-shrink 0 :min-width 'max-content
                                :variant 'ghost :on-press on-add)
                          nil)))
       (when on-close
-        (list (etaf-node 'etaf-button
+        (list (etaf-node 'etaf-ui-button
                          (list :label "×" :aria-label "Close workspace bar"
                                :flex-shrink 0 :min-width 'max-content
                                :variant 'ghost :on-press on-close)
@@ -398,7 +398,7 @@ each other.  Colors come from the inherited Theme's `:ui-shell-*' and
       (when (or status layout-label (and settings-label settings-action))
         (list (etaf-node 'etaf-desktop-shell--status (list :status status) nil)))
       (when layout-label
-        (list (etaf-node 'etaf-button
+        (list (etaf-node 'etaf-ui-button
                          (list :label (if (stringp layout-label)
                                           layout-label "Window layout")
                                :aria-label (if (stringp layout-label)
@@ -416,7 +416,7 @@ each other.  Colors come from the inherited Theme's `:ui-shell-*' and
                          (list (etaf-node 'etaf-desktop-shell--layout-label
                                           (list :label layout-label) nil)))))
       (when (and settings-label settings-action)
-        (list (etaf-node 'etaf-button
+        (list (etaf-node 'etaf-ui-button
                          (list :label settings-label
                                :aria-label settings-label
                                :ref (etaf-desktop-shell--ref ref-prefix
@@ -531,7 +531,7 @@ Theme while the launcher is open."
                      "a string" 'etaf-launcher))
   :render
   (when (etaf-desktop-shell--reactive-value open)
-    (etaf-node 'etaf-dialog
+    (etaf-node 'etaf-ui-dialog
                (list :open open :title title :close-label close-label
                      :on-close on-close :width '(ch 56) :backdrop backdrop
                      :height (etaf-desktop-shell--picker-height items))
@@ -567,7 +567,7 @@ follows `etaf-launcher'."
   :render
   (let ((selected (etaf-desktop-shell--reactive-value selected)))
     (when (etaf-desktop-shell--reactive-value open)
-      (etaf-node 'etaf-dialog
+      (etaf-node 'etaf-ui-dialog
                  (list :open open :title title :close-label close-label
                        :on-close on-close :width '(ch 56) :backdrop backdrop
                        :height (etaf-desktop-shell--picker-height items))

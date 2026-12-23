@@ -27,10 +27,10 @@
         (id (plist-get row :id)))
     (etaf-view
      (row :item-gap '(ch 1)
-      (etaf-button :label "Complete"
+      (etaf-ui-button :label "Complete"
                    :ref (intern (format "adaptive-complete-%s" id))
                    :on-press (lambda () (cl-incf (etaf-value count))))
-      (etaf-button :label "Delete"
+      (etaf-ui-button :label "Delete"
                    :ref (intern (format "adaptive-delete-%s" id))
                    :on-press #'ignore)))))
 
@@ -50,7 +50,7 @@
   :render
   (let ((selection selected))
     (etaf-node
-     (if controller 'etaf-data-grid 'etaf-table)
+     (if controller 'etaf-ui-data-grid 'etaf-ui-table)
      (append
       (list :columns columns :row-key (lambda (row) (plist-get row :id))
             :row-ref (lambda (row) (intern (format "adaptive-row-%s" (plist-get row :id))))
@@ -73,7 +73,7 @@
             (should-error
              (etaf-render
               (etaf-view
-               (etaf-table
+               (etaf-ui-table
                 :columns (list (list :key :title :width width))
                 :rows nil :row-key #'identity)))))))
       (should (string-match-p "column 1 (:title)" message))
@@ -146,7 +146,7 @@
               (etaf-mount
                buffer
                (etaf-node
-                (if grid-p 'etaf-data-grid 'etaf-table)
+                (if grid-p 'etaf-ui-data-grid 'etaf-ui-table)
                 (append
                  (list :columns (list (list :key column-key :label "Name"
                                             :width width))

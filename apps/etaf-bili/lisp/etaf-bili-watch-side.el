@@ -185,7 +185,7 @@
                (lambda () (funcall on-select-part ebvid ecid)))))
           (seq-take season 30))))
       (list
-       (etaf-node 'etaf-divider nil nil)
+       (etaf-node 'etaf-ui-divider nil nil)
        (etaf-node 'text (list :color (etaf-bili-color :ink) :font-weight 'bold)
                   (list "视频简介"))
        (etaf-node 'text (list :color (etaf-bili-color :dim))
@@ -231,7 +231,7 @@
                                      :active (equal sub-idx i)
                                      :on-press (lambda () (funcall on-select-sub i)))
                                nil)))))
-       (etaf-node 'etaf-search-field
+       (etaf-node 'etaf-ui-search-field
                   (list :ref 'bili-sub-search
                         :bind (etaf-bili--session-watch-subtitle-filter-ref session)
                         :placeholder "筛选字幕关键词（点击空降）"

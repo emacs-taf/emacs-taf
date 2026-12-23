@@ -187,13 +187,13 @@ var b = w.kCGWindowBounds;
          'flex (list :width 'stretch :gap '((lh 0) (ch 2)) :align-items 'center)
          (list
           (etaf-view
-           (etaf-button :id "btn-upvote" :label "赞同文章" :variant 'primary :pointer 'hand
+           (etaf-ui-button :id "btn-upvote" :label "赞同文章" :variant 'primary :pointer 'hand
                         :on-press (lambda () (etaf-set-value clicks "已赞同文章"))))
           (etaf-view
-           (etaf-button :id "btn-bookmark" :label "加入书签" :variant 'secondary :pointer 'hand
+           (etaf-ui-button :id "btn-bookmark" :label "加入书签" :variant 'secondary :pointer 'hand
                         :on-press (lambda () (etaf-set-value clicks "已加入书签"))))
           (etaf-view
-           (etaf-button :id "btn-export" :label "导出笔记" :variant 'ghost :pointer 'hand
+           (etaf-ui-button :id "btn-export" :label "导出笔记" :variant 'ghost :pointer 'hand
                         :on-press (lambda () (etaf-set-value clicks "已导出笔记"))))))))))
   (etaf-view (etaf-ext-gui--article :clicks clicks-ref :theme theme-ref)))
 

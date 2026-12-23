@@ -62,7 +62,7 @@
 
 (defun etaf-org--rule (_env &optional spacing)
   "Return a hairline divider, separated from its neighbours by SPACING lines."
-  (etaf-node 'etaf-divider
+  (etaf-node 'etaf-ui-divider
              (list :orientation 'horizontal
                    :margin-top (list 'lh (or spacing 1))
                    :margin-bottom (list 'lh (or spacing 1)))

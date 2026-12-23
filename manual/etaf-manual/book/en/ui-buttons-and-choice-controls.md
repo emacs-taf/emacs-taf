@@ -31,19 +31,19 @@ Render a standard pressable Button with a committed callback.
 **Example.**
 
 ```elisp
-(etaf-button :label "Save" :variant 'primary :on-press #'save-buffer)
+(etaf-ui-button :label "Save" :variant 'primary :on-press #'save-buffer)
 ```
 
-**See also.** `etaf-checkbox`, `:ui-button-primary-bg`.
+**See also.** `etaf-ui-checkbox`, `:ui-button-primary-bg`.
 
 ```elisp :figure The primary, secondary, ghost and disabled button variants
 (etaf-view
  (column :item-gap '(lh 1)
    (row :item-gap '(ch 1)
-     (etaf-button :label "主要" :on-press #'ignore)
-     (etaf-button :label "次要" :variant 'secondary :on-press #'ignore)
-     (etaf-button :label "幽灵" :variant 'ghost :on-press #'ignore)
-     (etaf-button :label "禁用" :disabled t))))
+     (etaf-ui-button :label "主要" :on-press #'ignore)
+     (etaf-ui-button :label "次要" :variant 'secondary :on-press #'ignore)
+     (etaf-ui-button :label "幽灵" :variant 'ghost :on-press #'ignore)
+     (etaf-ui-button :label "禁用" :disabled t))))
 ```
 
 ## Checkbox and switch
@@ -65,16 +65,16 @@ Render a controlled Checkbox whose next value is sent to ON-CHANGE.
 **Example.**
 
 ```elisp
-(etaf-checkbox :label "Auto-save" :checked t)
+(etaf-ui-checkbox :label "Auto-save" :checked t)
 ```
 
-**See also.** `etaf-switch`, `:ui-checkbox-enabled-fg`.
+**See also.** `etaf-ui-switch`, `:ui-checkbox-enabled-fg`.
 
 #### Component: etaf-switch (&key checked label on-change disabled bind)
 
 Render a controlled binary switch with Checkbox's ownership contract.
 
-**Arguments.** CHECKED must be a boolean, ref or computed; LABEL defaults to `"Switch"`; BIND follows `etaf-checkbox`.
+**Arguments.** CHECKED must be a boolean, ref or computed; LABEL defaults to `"Switch"`; BIND follows `etaf-ui-checkbox`.
 
 **Semantics.** The switch is a single ghost button whose caption is `"[x] LABEL"` or `"[ ] LABEL"`, painted with the selection tint when on. Its accessible name is LABEL.
 
@@ -82,7 +82,7 @@ Render a controlled binary switch with Checkbox's ownership contract.
 
 **Errors.** `error→ etaf-component-call-error` when CHECKED is not boolean-valued after resolution or LABEL is not a string.
 
-**Example.** `(etaf-switch :checked nil :label "Aeroplane mode")`
+**Example.** `(etaf-ui-switch :checked nil :label "Aeroplane mode")`
 
 ## Radio and segmented
 
@@ -92,7 +92,7 @@ Render a controlled binary switch with Checkbox's ownership contract.
 
 Render a controlled single-choice group from an options alist.
 
-**Arguments.** OPTIONS is a nonempty alist of unique scalar values to unique nonempty string labels. VALUE is nil or one of the option values. LABEL names the group and defaults to `"Choice"`. ON-CHANGE receives the chosen value; BIND follows `etaf-checkbox`.
+**Arguments.** OPTIONS is a nonempty alist of unique scalar values to unique nonempty string labels. VALUE is nil or one of the option values. LABEL names the group and defaults to `"Choice"`. ON-CHANGE receives the chosen value; BIND follows `etaf-ui-checkbox`.
 
 **Semantics.** The group is a labelled column whose options share one horizontal focus group, so the arrows move between choices. Each choice is a ghost button whose caption is prefixed `"(o) "` when selected and `"( ) "` when not, and the selected one paints the selection tint. The group's role is `radiogroup` and each choice carries its label as its accessible name.
 
@@ -103,17 +103,17 @@ Render a controlled single-choice group from an options alist.
 **Example.**
 
 ```elisp
-(etaf-radio :value 'b :label "Mode"
+(etaf-ui-radio :value 'b :label "Mode"
             :options '((a . "Alpha") (b . "Beta")))
 ```
 
-**See also.** `etaf-segmented`, `:ui-button-secondary-bg`.
+**See also.** `etaf-ui-segmented`, `:ui-button-secondary-bg`.
 
 #### Component: etaf-segmented (&key value options on-change disabled bind)
 
 Render a compact mutually-exclusive selector from an options alist.
 
-**Arguments.** OPTIONS, VALUE, ON-CHANGE and BIND follow `etaf-radio`; there is no caption label.
+**Arguments.** OPTIONS, VALUE, ON-CHANGE and BIND follow `etaf-ui-radio`; there is no caption label.
 
 **Semantics.** The segments are ghost buttons in one horizontal focus group with a two-column gap and the `tablist` role. Selection changes only the secondary Theme paint through `:aria-selected`, never the variant, padding or font weight, so moving selection preserves every caption's position and width.
 
@@ -124,13 +124,13 @@ Render a compact mutually-exclusive selector from an options alist.
 **Example.**
 
 ```elisp
-(etaf-segmented :value 'day
+(etaf-ui-segmented :value 'day
                 :options '((day . "Day") (week . "Week") (month . "Month")))
 ```
 
 ## Slider
 
-Use `etaf-number-input` for in-place integer entry with unit steppers and an optional empty value, `etaf-slider` for a required step-aligned integer with keyboard increments and a native number prompt, and `etaf-range` for pointer scrubbing with intermediate versus committed numeric values. They share caller-owned values but not the same editing or callback contract.
+Use `etaf-ui-number-input` for in-place integer entry with unit steppers and an optional empty value, `etaf-ui-slider` for a required step-aligned integer with keyboard increments and a native number prompt, and `etaf-ui-range` for pointer scrubbing with intermediate versus committed numeric values. They share caller-owned values but not the same editing or callback contract.
 
 <!-- index: etaf-slider; integer slider; native prompt; step alignment -->
 
@@ -138,7 +138,7 @@ Use `etaf-number-input` for in-place integer entry with unit steppers and an opt
 
 Render a controlled numeric slider.
 
-**Arguments.** VALUE must be an integer between MIN and MAX aligned to STEP. MIN and MAX are integers with `min <= max` (defaults 0 and 100); STEP is a positive integer (default 1). LABEL defaults to `"Value"`. ON-CHANGE receives the next integer; BIND follows `etaf-checkbox`.
+**Arguments.** VALUE must be an integer between MIN and MAX aligned to STEP. MIN and MAX are integers with `min <= max` (defaults 0 and 100); STEP is a positive integer (default 1). LABEL defaults to `"Value"`. ON-CHANGE receives the next integer; BIND follows `etaf-ui-checkbox`.
 
 **Semantics.** The slider is a labelled column: a strong caption and a muted current value, then a secondary button reading `"◀  N  ▶"`. With the button focused, Left and Right report VALUE moved by one STEP through the direction channel, clamped to MIN and the largest STEP-aligned value not greater than MAX; MAX need not itself align. For MIN 0, MAX 5 and STEP 2 the reachable values are 0, 2 and 4, so Right at 4 reports 4 rather than 5. Home and End are not bound; the native number prompt is reachable by activating the button, which opens `read-number` outside the layout, restores focus afterwards, and writes the result only after it passes the same integer, range and STEP-alignment checks. Cancelling the prompt leaves the value unchanged.
 
@@ -149,7 +149,7 @@ Render a controlled numeric slider.
 **Example.**
 
 ```elisp
-(etaf-slider :value 4 :min 0 :max 5 :step 2 :label "Level")
+(etaf-ui-slider :value 4 :min 0 :max 5 :step 2 :label "Level")
 ```
 
 ## Range
@@ -171,7 +171,7 @@ Render a controlled interactive Range (progress, seek, volume) within MIN..MAX.
 **Example.**
 
 ```elisp
-(etaf-range :value 30 :min 0 :max 100 :on-change #'preview-volume
+(etaf-ui-range :value 30 :min 0 :max 100 :on-change #'preview-volume
             :on-commit #'set-volume :label "Volume")
 ```
 
@@ -181,11 +181,11 @@ Render a controlled interactive Range (progress, seek, volume) within MIN..MAX.
 
 Final-value commit callback for range sliders and editable grids.
 
-**Arguments.** A function (receiving the released numeric value on `etaf-range`, or `(ROW COL TEXT)` on `etaf-sheet`); optional on `etaf-range`, required on `etaf-sheet`.
+**Arguments.** A function (receiving the released numeric value on `etaf-ui-range`, or `(ROW COL TEXT)` on `etaf-ui-sheet`); optional on `etaf-ui-range`, required on `etaf-ui-sheet`.
 
 **Semantics.** Runs once when the user finishes an interaction (releasing a dragged slider, clicking a track position or submitting a sheet cell edit), letting callers separate live drag preview (`:on-change`) from expensive seeks or writes.
 
-**See also.** `etaf-range`, `etaf-sheet`, `:on-change`.
+**See also.** `etaf-ui-range`, `etaf-ui-sheet`, `:on-change`.
 
 ## Choice tokens
 
@@ -286,16 +286,16 @@ The unfilled track of a range bar.
 (etaf-view
  (column :item-gap '(lh 1)
    (row :item-gap '(ch 1)
-     (etaf-button :label "Save" :on-press #'ignore)
-     (etaf-button :label "Cancel" :variant 'ghost :on-press #'ignore))
-   (etaf-segmented :value 'week
+     (etaf-ui-button :label "Save" :on-press #'ignore)
+     (etaf-ui-button :label "Cancel" :variant 'ghost :on-press #'ignore))
+   (etaf-ui-segmented :value 'week
                    :options '((day . "Day") (week . "Week")))
-   (etaf-checkbox :label "Auto-save" :checked t)))
+   (etaf-ui-checkbox :label "Auto-save" :checked t)))
 ```
 
 ## Toggle rows
 
-A header line and a mode line hold text, not Components.  `etaf-toggle-strip` is the same choice control as text, so a title bar or a status row can offer a small mutually exclusive switch without a second layout.
+A header line and a mode line hold text, not Components.  `etaf-ui-toggle-strip` is the same choice control as text, so a title bar or a status row can offer a small mutually exclusive switch without a second layout.
 
 #### Function: etaf-toggle-strip (&key options value on-change theme label surface)
 
@@ -314,7 +314,7 @@ Return a two-way or three-way choice as one row of boxes for a text row.
 ```elisp
 (let ((theme (etaf-ui-theme-tokens '(:bg "#FAFAFA" :fg "#383A42"))))
   (setq-local header-line-format
-              (etaf-toggle-strip :options '((light . "亮") (auto . "随") (dark . "暗"))
+              (etaf-ui-toggle-strip :options '((light . "亮") (auto . "随") (dark . "暗"))
                                  :value 'auto :theme theme
                                  :on-change #'my-choose-mode)))
 ```

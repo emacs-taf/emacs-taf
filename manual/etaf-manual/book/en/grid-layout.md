@@ -35,7 +35,7 @@ An explicit position wins over automatic placement for that axis. When only one 
   :bindings ((span (etaf-ref 2)))
   :view
   (column :width '(ch 44) :item-gap '(lh 1)
-          (etaf-segmented :value 2
+          (etaf-ui-segmented :value 2
                           :options '((1 . "跨 1") (2 . "跨 2") (3 . "跨 3"))
                           :on-change (lambda (key) (etaf-set-value span key)))
           (grid :width '(ch 44)

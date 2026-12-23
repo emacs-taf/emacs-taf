@@ -507,7 +507,7 @@ DATA is (:page PG :record REC :body BODY :doc DOC) preloaded by the model."
                     (divider  "—"   "分割线"         "---")
                     (subpage  "◫"   "新建子页面"     "[[子页面]]"))))
       (etaf-node
-       'etaf-dialog
+       'etaf-ui-dialog
        (list :open t
              :title "插入内容块"
              :width '(ch 54)

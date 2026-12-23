@@ -1,7 +1,7 @@
 ;;; etaf-ui-field-tests.el --- Search field acceptance -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; Exercise `etaf-search-field' strictly through public ETAF UI APIs.
+;; Exercise `etaf-ui-search-field' strictly through public ETAF UI APIs.
 
 ;;; Code:
 (require 'ert)
@@ -26,7 +26,7 @@
           (etaf-mount buffer
                       (lambda ()
                         (etaf-view
-                         (etaf-search-field :bind query :ref 'search
+                         (etaf-ui-search-field :bind query :ref 'search
                                             :placeholder "搜索" :icon t
                                             :on-clear (lambda () (setq cleared t)))))
                       '(:viewport-width 400 :viewport-height 6))

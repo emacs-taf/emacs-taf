@@ -74,7 +74,7 @@ when that allows larger blocks."
                                      :test #'equal)))
   :view
   (column :ref 'tanks-menu :width (list 'ch etaf-tanks--panel-columns) :item-gap '(lh 1)
-    (etaf-tabs :active tab
+    (etaf-ui-tabs :active tab
                :items '((:key "builtin" :label "战役" :ref tanks-tab-builtin)
                         (:key "custom" :label "自定义" :ref tanks-tab-custom))
                :on-change (lambda (value) (setf (etaf-value tab) value)))
@@ -99,32 +99,32 @@ when that allows larger blocks."
                        (etaf-tanks--select ui (format "stage-%02d" (+ 1 c (* 5 r))))
                        (etaf-tanks--start-selected ui)))
     (column :if (equal (etaf-value tab) "custom") :width 'stretch
-      (etaf-label :if (null (plist-get (etaf-value catalog) :custom))
+      (etaf-ui-label :if (null (plist-get (etaf-value catalog) :custom))
                   :text "还没有自定义地图：按 N 新建，或在下方导入。" :variant 'muted :wrap-mode 'word)
-      (etaf-button :for (custom (seq-take (plist-get (etaf-value catalog) :custom) 12)) :key (plist-get custom :key)
+      (etaf-ui-button :for (custom (seq-take (plist-get (etaf-value catalog) :custom) 12)) :key (plist-get custom :key)
                    :label (truncate-string-to-width (plist-get custom :name) (- etaf-tanks--panel-columns 4) nil nil "…")
                    :variant (if (equal (plist-get custom :key) (etaf-value selection)) 'secondary 'ghost)
                    :on-press (lambda () (etaf-tanks--select ui (plist-get custom :key)))))
     (column
-      (etaf-label :ref 'tanks-stage-name :variant 'strong
+      (etaf-ui-label :ref 'tanks-stage-name :variant 'strong
                   :text (let ((value (etaf-value entry)))
                           (if (plist-get value :builtin)
                               (format "第 %d 关 · %s" (plist-get value :number) (plist-get value :name))
                             (or (plist-get value :name) "未选择地图"))))
-      (etaf-label :text (if (etaf-value entry) (etaf-tanks--entry-summary (etaf-value entry)) "") :variant 'muted)
+      (etaf-ui-label :text (if (etaf-value entry) (etaf-tanks--entry-summary (etaf-value entry)) "") :variant 'muted)
       (grid :grid-template-columns '((fr 1) (fr 1)) :gap '((lh 0) (ch 2)) :width 'stretch
-        (etaf-label :for (kind (and (etaf-value entry) (etaf-tanks--entry-roster (etaf-value entry))))
+        (etaf-ui-label :for (kind (and (etaf-value entry) (etaf-tanks--entry-roster (etaf-value entry))))
                     :key (car kind) :text (cdr kind) :variant 'muted)))
-    (etaf-segmented :options etaf-tanks--difficulties :bind difficulty)
-    (etaf-alert :if (etaf-value map-error) :title "地图无法游玩" :message (or (etaf-value map-error) "") :variant 'warning)
+    (etaf-ui-segmented :options etaf-tanks--difficulties :bind difficulty)
+    (etaf-ui-alert :if (etaf-value map-error) :title "地图无法游玩" :message (or (etaf-value map-error) "") :variant 'warning)
     (grid :grid-template-columns '((fr 1) (fr 1)) :gap '((lh 0) (ch 1)) :width 'stretch
-      (etaf-button :label "出击 · g" :ref 'tanks-start :disabled (or (null (etaf-value entry)) (and (etaf-value map-error) t))
+      (etaf-ui-button :label "出击 · g" :ref 'tanks-start :disabled (or (null (etaf-value entry)) (and (etaf-value map-error) t))
                    :on-press (lambda () (etaf-tanks--start-selected ui)))
-      (etaf-button :label "编辑 · e" :ref 'tanks-edit :variant 'secondary :disabled (null (etaf-value entry))
+      (etaf-ui-button :label "编辑 · e" :ref 'tanks-edit :variant 'secondary :disabled (null (etaf-value entry))
                    :on-press (lambda () (etaf-tanks--editor-edit-selected ui)))
-      (etaf-button :label "新建 · n" :ref 'tanks-new-map :variant 'ghost :on-press (lambda () (etaf-tanks--editor-new ui)))
-      (etaf-button :label "导入" :ref 'tanks-import :variant 'ghost :on-press (lambda () (etaf-tanks--editor-load ui))))
-    (etaf-label :variant 'muted
+      (etaf-ui-button :label "新建 · n" :ref 'tanks-new-map :variant 'ghost :on-press (lambda () (etaf-tanks--editor-new ui)))
+      (etaf-ui-button :label "导入" :ref 'tanks-import :variant 'ghost :on-press (lambda () (etaf-tanks--editor-load ui))))
+    (etaf-ui-label :variant 'muted
                 :text (format "最高分 %d · 已通关 %d / 20"
                               (etaf-tanks--progress-best (etaf-value progress) (etaf-value difficulty))
                               (length (etaf-value cleared))))))
@@ -133,16 +133,16 @@ when that allows larger blocks."
   "Summarize a finished stage and offer the next step."
   :view
   (column :ref 'tanks-tally :width 'stretch
-   (etaf-card :title (if (equal (etaf-value phase) "cleared") (format "第 %d 关 · 肃清" (etaf-value stage)) "战斗结束")
-    (etaf-label :for (index '(0 1 2 3)) :key index :variant 'muted
+   (etaf-ui-card :title (if (equal (etaf-value phase) "cleared") (format "第 %d 关 · 肃清" (etaf-value stage)) "战斗结束")
+    (etaf-ui-label :for (index '(0 1 2 3)) :key index :variant 'muted
                 :text (format "%s  %2d 辆  %5d 分" (aref etaf-tanks--kind-names index)
                               (nth index (plist-get (etaf-value tally) :kills))
                               (nth index (plist-get (etaf-value tally) :points))))
-    (etaf-label :text (format "总分 %d" (or (plist-get (etaf-value tally) :score) 0)) :variant 'strong)
-    (etaf-button :if (and (equal (etaf-value phase) "cleared") (etaf-tanks--campaign-p ui))
+    (etaf-ui-label :text (format "总分 %d" (or (plist-get (etaf-value tally) :score) 0)) :variant 'strong)
+    (etaf-ui-button :if (and (equal (etaf-value phase) "cleared") (etaf-tanks--campaign-p ui))
                  :label (format "第 %d 关 · n" (1+ (etaf-value stage))) :ref 'tanks-next
                  :on-press (lambda () (etaf-tanks--advance ui)))
-    (etaf-button :label (if (equal (etaf-value phase) "cleared") "再打一次 · r" "重新挑战 · r") :ref 'tanks-retry
+    (etaf-ui-button :label (if (equal (etaf-value phase) "cleared") "再打一次 · r" "重新挑战 · r") :ref 'tanks-retry
                  :variant (if (and (equal (etaf-value phase) "cleared") (etaf-tanks--campaign-p ui)) 'ghost 'primary)
                  :on-press (lambda () (etaf-tanks--retry ui))))))
 
@@ -164,51 +164,51 @@ COMPACT arranges the essentials in three rows under the board."
         (etaf-view
          (column :ref 'tanks-hud :width 'stretch
            (flex :width 'stretch :justify-content 'space-between
-             (etaf-label :variant 'strong :text (format "第 %d 关 %s · %s" (etaf-value stage) (etaf-value title) difficulty))
-             (etaf-label :text (format "敌 %d+%d · ♥ %d · ★ %d · %d 分" (plist-get summary :remaining) (plist-get summary :field)
+             (etaf-ui-label :variant 'strong :text (format "第 %d 关 %s · %s" (etaf-value stage) (etaf-value title) difficulty))
+             (etaf-ui-label :text (format "敌 %d+%d · ♥ %d · ★ %d · %d 分" (plist-get summary :remaining) (plist-get summary :field)
                                        (plist-get summary :lives) (plist-get summary :star) (plist-get summary :score))))
            (row :item-gap '(ch 1)
-             (etaf-button :if (not ended) :label pause-label :ref 'tanks-pause :on-press (lambda () (etaf-tanks--toggle-pause ui)))
-             (etaf-button :if (and ended (equal (etaf-value phase) "cleared") (etaf-tanks--campaign-p ui))
+             (etaf-ui-button :if (not ended) :label pause-label :ref 'tanks-pause :on-press (lambda () (etaf-tanks--toggle-pause ui)))
+             (etaf-ui-button :if (and ended (equal (etaf-value phase) "cleared") (etaf-tanks--campaign-p ui))
                           :label "下一关 · n" :ref 'tanks-next :on-press (lambda () (etaf-tanks--advance ui)))
-             (etaf-button :label "重开 · r" :ref 'tanks-retry :variant 'ghost :on-press (lambda () (etaf-tanks--retry ui)))
-             (etaf-button :label "返回 · m" :ref 'tanks-leave :variant 'ghost :on-press (lambda () (etaf-tanks--leave-battle ui)))
-             (etaf-label :text (string-join effects " · ") :variant 'muted))
-           (etaf-label :text (if event (concat (plist-get event :title) "：" (plist-get event :detail)) " ") :variant 'muted)))
+             (etaf-ui-button :label "重开 · r" :ref 'tanks-retry :variant 'ghost :on-press (lambda () (etaf-tanks--retry ui)))
+             (etaf-ui-button :label "返回 · m" :ref 'tanks-leave :variant 'ghost :on-press (lambda () (etaf-tanks--leave-battle ui)))
+             (etaf-ui-label :text (string-join effects " · ") :variant 'muted))
+           (etaf-ui-label :text (if event (concat (plist-get event :title) "：" (plist-get event :detail)) " ") :variant 'muted)))
       (etaf-view
        (column :ref 'tanks-hud :width (list 'ch etaf-tanks--panel-columns) :item-gap '(lh 1)
          (column
-           (etaf-label :ref 'tanks-stage-title :variant 'strong :text (format "第 %d 关 · %s" (etaf-value stage) (etaf-value title)))
-           (etaf-label :text (format "%s · 待出 %d · 在场 %d" difficulty (plist-get summary :remaining) (plist-get summary :field))
+           (etaf-ui-label :ref 'tanks-stage-title :variant 'strong :text (format "第 %d 关 · %s" (etaf-value stage) (etaf-value title)))
+           (etaf-ui-label :text (format "%s · 待出 %d · 在场 %d" difficulty (plist-get summary :remaining) (plist-get summary :field))
                        :variant 'muted))
          (column :ref 'tanks-reserve
-           (etaf-label :for (line (seq-map-indexed (lambda (text index) (cons index text)) (etaf-tanks--enemy-icons (plist-get summary :remaining))))
+           (etaf-ui-label :for (line (seq-map-indexed (lambda (text index) (cons index text)) (etaf-tanks--enemy-icons (plist-get summary :remaining))))
                        :key (car line) :text (cdr line)
                        :color (etaf-tanks--color :ui-danger-fg)))
          (grid :grid-template-columns '((fr 1) (fr 1)) :gap '((lh 0) (ch 2)) :width 'stretch
-           (etaf-label :ref 'tanks-lives :text (format "生命 ♥ %d" (plist-get summary :lives)))
-           (etaf-label :ref 'tanks-score :text (format "得分 %d" (plist-get summary :score)))
-           (etaf-label :text (format "火力 %s" (concat (make-string (plist-get summary :star) ?★)
+           (etaf-ui-label :ref 'tanks-lives :text (format "生命 ♥ %d" (plist-get summary :lives)))
+           (etaf-ui-label :ref 'tanks-score :text (format "得分 %d" (plist-get summary :score)))
+           (etaf-ui-label :text (format "火力 %s" (concat (make-string (plist-get summary :star) ?★)
                                                        (make-string (- 3 (plist-get summary :star)) ?☆))))
-           (etaf-label :text (format "击毁 %d / %d" (apply #'+ (plist-get summary :kills)) (plist-get summary :total))))
+           (etaf-ui-label :text (format "击毁 %d / %d" (apply #'+ (plist-get summary :kills)) (plist-get summary :total))))
          (row :item-gap '(ch 1)
-           (etaf-tag :for (effect (or effects (list "无增益"))) :key effect :text effect
+           (etaf-ui-tag :for (effect (or effects (list "无增益"))) :key effect :text effect
                      :variant (if effects 'info 'neutral)))
          (etaf-tanks--tally-card :if ended :ui ui :tally tally :phase phase :stage stage)
          (grid :grid-template-columns '((fr 1) (fr 1)) :gap '((lh 0) (ch 1)) :width 'stretch
-           (etaf-button :label pause-label :ref 'tanks-pause :variant 'secondary :disabled ended
+           (etaf-ui-button :label pause-label :ref 'tanks-pause :variant 'secondary :disabled ended
                         :on-press (lambda () (etaf-tanks--toggle-pause ui)))
-           (etaf-button :label "重开 · r" :ref 'tanks-restart :variant 'ghost :disabled ended
+           (etaf-ui-button :label "重开 · r" :ref 'tanks-restart :variant 'ghost :disabled ended
                         :on-press (lambda () (etaf-tanks--retry ui)))
-           (etaf-button :label "存档 · C-s" :ref 'tanks-save :variant 'ghost :disabled ended
+           (etaf-ui-button :label "存档 · C-s" :ref 'tanks-save :variant 'ghost :disabled ended
                         :on-press (lambda () (etaf-tanks--snapshot ui "save")))
-           (etaf-button :label "读档 · C-o" :ref 'tanks-load :variant 'ghost
+           (etaf-ui-button :label "读档 · C-o" :ref 'tanks-load :variant 'ghost
                         :on-press (lambda () (etaf-tanks--snapshot ui "load")))
-           (etaf-button :label (if (eq (plist-get (etaf-value (etaf-tanks--ui-origin ui)) :kind) 'draft) "回编辑 · m" "菜单 · m")
+           (etaf-ui-button :label (if (eq (plist-get (etaf-value (etaf-tanks--ui-origin ui)) :kind) 'draft) "回编辑 · m" "菜单 · m")
                         :ref 'tanks-leave :variant 'ghost :on-press (lambda () (etaf-tanks--leave-battle ui))))
          (column :ref 'tanks-event
-           (etaf-tag :if event :text (or (plist-get event :title) "") :variant (intern (or (plist-get event :kind) "info")))
-           (etaf-label :text (or (plist-get event :detail) "方向键驾驶，f 开火。") :variant 'muted :wrap-mode 'word)))))))
+           (etaf-ui-tag :if event :text (or (plist-get event :title) "") :variant (intern (or (plist-get event :kind) "info")))
+           (etaf-ui-label :text (or (plist-get event :detail) "方向键驾驶，f 开火。") :variant 'muted :wrap-mode 'word)))))))
 
 ;;; Dialogs
 
@@ -222,34 +222,34 @@ COMPACT arranges the essentials in three rows under the board."
              (appearance (etaf-tanks--ui-appearance ui))
              (appearance-override (etaf-tanks--ui-appearance-override ui)))
   :view
-  (etaf-dialog :open open :title "设置" :width '(ch 56) :compact t :close-label nil
+  (etaf-ui-dialog :open open :title "设置" :width '(ch 56) :compact t :close-label nil
                :on-close (lambda () (setf (etaf-value open) nil))
     (column :ref 'tanks-settings :item-gap '(lh 1)
-      (etaf-slider :label "游戏速度（%）" :min 50 :max 200 :step 10
+      (etaf-ui-slider :label "游戏速度（%）" :min 50 :max 200 :step 10
                    :value (etaf-tanks--percent (plist-get (etaf-value settings) :speed))
                    :on-change (lambda (value) (etaf-tanks--set-setting ui :speed (/ value 100.0))))
-      (etaf-slider :label "我方坦克速度（%）" :min 50 :max 200 :step 10
+      (etaf-ui-slider :label "我方坦克速度（%）" :min 50 :max 200 :step 10
                    :value (etaf-tanks--percent (plist-get (etaf-value settings) :tank-speed))
                    :on-change (lambda (value) (etaf-tanks--set-setting ui :tank-speed (/ value 100.0))))
       (column
-        (etaf-label :text "方向键灵敏度" :variant 'strong)
-        (etaf-segmented :options '((auto . "跟随系统") (sensitive . "灵敏") (standard . "标准") (smooth . "平滑"))
+        (etaf-ui-label :text "方向键灵敏度" :variant 'strong)
+        (etaf-ui-segmented :options '((auto . "跟随系统") (sensitive . "灵敏") (standard . "标准") (smooth . "平滑"))
                         :value (plist-get (etaf-value settings) :sensitivity)
                         :on-change (lambda (value) (etaf-tanks--set-setting ui :sensitivity value)))
-        (etaf-label :text "灵敏：松键即停；平滑：按键间隔大时不顿挫。" :variant 'muted))
+        (etaf-ui-label :text "灵敏：松键即停；平滑：按键间隔大时不顿挫。" :variant 'muted))
       (column
-        (etaf-label :text "驾驶方式" :variant 'strong)
-        (etaf-segmented :options '((hold . "按住行驶") (latch . "点按持续"))
+        (etaf-ui-label :text "驾驶方式" :variant 'strong)
+        (etaf-ui-segmented :options '((hold . "按住行驶") (latch . "点按持续"))
                         :value (plist-get (etaf-value settings) :drive)
                         :on-change (lambda (value) (etaf-tanks--set-setting ui :drive value))))
       (column
-        (etaf-label :text "画面帧率" :variant 'strong)
-        (etaf-segmented :options '((30 . "30 帧") (60 . "60 帧"))
+        (etaf-ui-label :text "画面帧率" :variant 'strong)
+        (etaf-ui-segmented :options '((30 . "30 帧") (60 . "60 帧"))
                         :value (if (>= (plist-get (etaf-value settings) :frame-rate) 45) 60 30)
                         :on-change (lambda (value) (etaf-tanks--set-setting ui :frame-rate value))))
       (column
-        (etaf-label :text "外观" :variant 'strong)
-        (etaf-segmented :options '((light . "浅色") (dark . "深色"))
+        (etaf-ui-label :text "外观" :variant 'strong)
+        (etaf-ui-segmented :options '((light . "浅色") (dark . "深色"))
                         :value (etaf-value appearance)
                         :on-change (lambda (value)
                                      (etaf-batch
@@ -257,17 +257,17 @@ COMPACT arranges the essentials in three rows under the board."
       (expr (when (plist-get (etaf-tanks--ui-metrics ui) :graphic)
               (etaf-view
                (column
-                 (etaf-label :text "画面大小" :variant 'strong)
-                 (etaf-segmented :options '((small . "小") (medium . "中") (large . "大"))
+                 (etaf-ui-label :text "画面大小" :variant 'strong)
+                 (etaf-ui-segmented :options '((small . "小") (medium . "中") (large . "大"))
                                  :value (plist-get (etaf-value settings) :board)
                                  :on-change (lambda (value) (etaf-tanks--set-setting ui :board value)))
-                 (etaf-label :text "窗口放不下时自动缩小。" :variant 'muted)))))
+                 (etaf-ui-label :text "窗口放不下时自动缩小。" :variant 'muted)))))
       (row :item-gap '(ch 1)
-        (etaf-button :label "保存为默认" :ref 'tanks-settings-save :variant 'secondary
+        (etaf-ui-button :label "保存为默认" :ref 'tanks-settings-save :variant 'secondary
                      :on-press (lambda () (etaf-tanks--save-defaults ui)))
-        (etaf-button :label "恢复默认" :ref 'tanks-settings-reset :variant 'ghost
+        (etaf-ui-button :label "恢复默认" :ref 'tanks-settings-reset :variant 'ghost
                      :on-press (lambda () (etaf-tanks--apply-settings ui (etaf-tanks--default-settings))))
-        (etaf-button :label "完成" :ref 'tanks-settings-done
+        (etaf-ui-button :label "完成" :ref 'tanks-settings-done
                      :on-press (lambda () (setf (etaf-value open) nil)))))))
 
 (defconst etaf-tanks--help-notes
@@ -534,10 +534,10 @@ GRAPHIC shows native frames from a private directory the instance owns."
                                        :on-save-as (lambda () (etaf-tanks--editor-save ui t))
                                        :on-test (lambda () (etaf-tanks--editor-test ui))
                                        :on-new (lambda () (when (or (not (etaf-value (etaf-tanks--ui-dirty ui)))
-                                                                    (etaf-confirm-dialog "放弃未保存的修改并新建？"))
+                                                                    (etaf-ui-confirm-dialog "放弃未保存的修改并新建？"))
                                                             (etaf-tanks--editor-new ui)))
                                        :on-open (lambda () (when (or (not (etaf-value (etaf-tanks--ui-dirty ui)))
-                                                                     (etaf-confirm-dialog "放弃未保存的修改并打开？"))
+                                                                     (etaf-ui-confirm-dialog "放弃未保存的修改并打开？"))
                                                              (etaf-tanks--editor-load ui)))
                                        :on-close (lambda () (etaf-tanks--editor-close ui))
                                        :on-brush (lambda (brush) (etaf-tanks--editor-brush ui brush))
@@ -550,7 +550,7 @@ GRAPHIC shows native frames from a private directory the instance owns."
                   ('battle (when (etaf-value hud)
                              (etaf-view (etaf-tanks--battle-panel :ui ui :hud hud :tally tally :events events :phase phase
                                                                   :paused paused :stage stage :title title :compact stacked))))
-                  (_ (etaf-view (etaf-label :text "正在开赴战场…" :variant 'muted))))))
+                  (_ (etaf-view (etaf-ui-label :text "正在开赴战场…" :variant 'muted))))))
     (etaf-view
      (flex :ref app-ref :width 'stretch :height 'stretch :flex-direction 'column
            :on-focus-leave (lambda () (etaf-tanks--pause-for-input session))
@@ -568,23 +568,23 @@ GRAPHIC shows native frames from a private directory the instance owns."
                :padding '((lh 1) (ch 2)) :item-gap '(lh 1)
          (flex :width 'stretch :justify-content 'space-between :align-items 'center
            (row :item-gap '(ch 2)
-             (etaf-label :text "坦克大战" :variant 'strong)
-             (etaf-label :text (pcase current ('menu "选择关卡") ('editor "地图编辑") ('battle "战斗") (_ "")) :variant 'muted))
+             (etaf-ui-label :text "坦克大战" :variant 'strong)
+             (etaf-ui-label :text (pcase current ('menu "选择关卡") ('editor "地图编辑") ('battle "战斗") (_ "")) :variant 'muted))
            (row :item-gap '(ch 1)
-             (etaf-button :label "设置 · s" :ref 'tanks-settings-open :variant 'ghost
+             (etaf-ui-button :label "设置 · s" :ref 'tanks-settings-open :variant 'ghost
                           :on-press (lambda () (etaf-tanks--pause-for-input session)
                                       (setf (etaf-value (etaf-tanks--ui-settings-open ui)) t)))
-             (etaf-button :label (if (eq (etaf-value appearance) 'dark) "浅色 · t" "深色 · t") :ref 'tanks-theme :variant 'ghost
+             (etaf-ui-button :label (if (eq (etaf-value appearance) 'dark) "浅色 · t" "深色 · t") :ref 'tanks-theme :variant 'ghost
                           :on-press (lambda ()
                                       (etaf-batch
                                         (setf (etaf-value appearance-override)
                                               (if (eq (etaf-value appearance) 'dark) 'light 'dark)))))
-             (etaf-button :label "说明 · F1" :ref 'tanks-help :variant 'ghost
+             (etaf-ui-button :label "说明 · F1" :ref 'tanks-help :variant 'ghost
                           :on-press #'etaf-help)))
          (expr (if stacked
                    (etaf-view (column :item-gap '(lh 1) (expr canvas) (expr panel)))
                  (etaf-view (row :item-gap '(ch 3) (expr canvas) (expr panel)))))
-         (etaf-alert :if (etaf-gamekit-last-error session) :title "操作未生效"
+         (etaf-ui-alert :if (etaf-gamekit-last-error session) :title "操作未生效"
                      :message (or (etaf-gamekit-last-error session) "") :variant 'danger))
        (box :flex-grow 3 :flex-basis '(lh 0) :min-height '(lh 0))
        (etaf-tanks--settings-dialog :ui ui)))))

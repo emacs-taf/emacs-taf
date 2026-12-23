@@ -31,19 +31,19 @@
 **示例。**
 
 ```elisp
-(etaf-button :label "Save" :variant 'primary :on-press #'save-buffer)
+(etaf-ui-button :label "Save" :variant 'primary :on-press #'save-buffer)
 ```
 
-**参见。** `etaf-checkbox`、`:ui-button-primary-bg`。
+**参见。** `etaf-ui-checkbox`、`:ui-button-primary-bg`。
 
 ```elisp :figure primary、secondary、ghost 与禁用四种按钮
 (etaf-view
  (column :item-gap '(lh 1)
    (row :item-gap '(ch 1)
-     (etaf-button :label "主要" :on-press #'ignore)
-     (etaf-button :label "次要" :variant 'secondary :on-press #'ignore)
-     (etaf-button :label "幽灵" :variant 'ghost :on-press #'ignore)
-     (etaf-button :label "禁用" :disabled t))))
+     (etaf-ui-button :label "主要" :on-press #'ignore)
+     (etaf-ui-button :label "次要" :variant 'secondary :on-press #'ignore)
+     (etaf-ui-button :label "幽灵" :variant 'ghost :on-press #'ignore)
+     (etaf-ui-button :label "禁用" :disabled t))))
 ```
 
 ## checkbox 与 switch
@@ -65,16 +65,16 @@
 **示例。**
 
 ```elisp
-(etaf-checkbox :label "Auto-save" :checked t)
+(etaf-ui-checkbox :label "Auto-save" :checked t)
 ```
 
-**参见。** `etaf-switch`、`:ui-checkbox-enabled-fg`。
+**参见。** `etaf-ui-switch`、`:ui-checkbox-enabled-fg`。
 
 #### Component: etaf-switch (&key checked label on-change disabled bind)
 
 渲染受控的二元开关，所有权契约与 checkbox 相同。
 
-**参数。** CHECKED 必须是布尔量、ref 或 computed；LABEL 默认为 `"Switch"`；BIND 与 `etaf-checkbox` 相同。
+**参数。** CHECKED 必须是布尔量、ref 或 computed；LABEL 默认为 `"Switch"`；BIND 与 `etaf-ui-checkbox` 相同。
 
 **语义。** 开关是单个 ghost 按钮，标题为 `"[x] LABEL"` 或 `"[ ] LABEL"`，打开时用选择色绘制。它的可访问名是 LABEL。
 
@@ -82,7 +82,7 @@
 
 **错误。** 解析后的 CHECKED 不是布尔量、或 LABEL 不是字符串时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-switch :checked nil :label "Aeroplane mode")`
+**示例。** `(etaf-ui-switch :checked nil :label "Aeroplane mode")`
 
 ## radio 与 segmented
 
@@ -92,7 +92,7 @@
 
 从选项 alist 渲染受控的单选组。
 
-**参数。** OPTIONS 是非空 alist，把唯一的标量值映射到唯一的非空字符串标签。VALUE 是 nil 或其中一个选项值。LABEL 命名分组，默认 `"Choice"`。ON-CHANGE 接收选中的值；BIND 与 `etaf-checkbox` 相同。
+**参数。** OPTIONS 是非空 alist，把唯一的标量值映射到唯一的非空字符串标签。VALUE 是 nil 或其中一个选项值。LABEL 命名分组，默认 `"Choice"`。ON-CHANGE 接收选中的值；BIND 与 `etaf-ui-checkbox` 相同。
 
 **语义。** 分组是带标签的 column，各选项属于同一个水平焦点组，方向键因此在选项间移动。每个选项是 ghost 按钮，选中时标题加前缀 `"(o) "`、未选中用 `"( ) "`，选中的那个绘制选择色。分组的 role 是 `radiogroup`，每个选项以自身标签作为可访问名。
 
@@ -103,17 +103,17 @@
 **示例。**
 
 ```elisp
-(etaf-radio :value 'b :label "Mode"
+(etaf-ui-radio :value 'b :label "Mode"
             :options '((a . "Alpha") (b . "Beta")))
 ```
 
-**参见。** `etaf-segmented`、`:ui-button-secondary-bg`。
+**参见。** `etaf-ui-segmented`、`:ui-button-secondary-bg`。
 
 #### Component: etaf-segmented (&key value options on-change disabled bind)
 
 从选项 alist 渲染紧凑的互斥选择器。
 
-**参数。** OPTIONS、VALUE、ON-CHANGE 与 BIND 与 `etaf-radio` 相同；没有说明标签。
+**参数。** OPTIONS、VALUE、ON-CHANGE 与 BIND 与 `etaf-ui-radio` 相同；没有说明标签。
 
 **语义。** 各分段是同一水平焦点组里的 ghost 按钮，间隔两列，带 `tablist` role。选择只经 `:aria-selected` 改变 secondary Theme 绘制，不改变变体、padding 或字重，因此切换选择时所有标题的位置与宽度保持不变。
 
@@ -124,13 +124,13 @@
 **示例。**
 
 ```elisp
-(etaf-segmented :value 'day
+(etaf-ui-segmented :value 'day
                 :options '((day . "Day") (week . "Week") (month . "Month")))
 ```
 
 ## slider
 
-需要原位输入整数、单位步进器和可空值时使用 `etaf-number-input`；需要必填、按步长对齐的整数、键盘增减及原生数字提示时使用 `etaf-slider`；需要指针连续拖动，并区分中间数值和提交数值时使用 `etaf-range`。它们都由调用方持有值，但编辑方式与回调契约并不相同。
+需要原位输入整数、单位步进器和可空值时使用 `etaf-ui-number-input`；需要必填、按步长对齐的整数、键盘增减及原生数字提示时使用 `etaf-ui-slider`；需要指针连续拖动，并区分中间数值和提交数值时使用 `etaf-ui-range`。它们都由调用方持有值，但编辑方式与回调契约并不相同。
 
 <!-- index: etaf-slider; integer slider; native prompt; step alignment -->
 
@@ -138,7 +138,7 @@
 
 渲染受控的数值 slider。
 
-**参数。** VALUE 必须是介于 MIN 与 MAX 之间、对齐 STEP 的整数。MIN 与 MAX 是满足 `min <= max` 的整数（默认 0 与 100）；STEP 是正整数（默认 1）。LABEL 默认为 `"Value"`。ON-CHANGE 接收下一个整数；BIND 与 `etaf-checkbox` 相同。
+**参数。** VALUE 必须是介于 MIN 与 MAX 之间、对齐 STEP 的整数。MIN 与 MAX 是满足 `min <= max` 的整数（默认 0 与 100）；STEP 是正整数（默认 1）。LABEL 默认为 `"Value"`。ON-CHANGE 接收下一个整数；BIND 与 `etaf-ui-checkbox` 相同。
 
 **语义。** slider 是带标签的 column：strong 说明与 muted 当前值，然后是一个显示 `"◀  N  ▶"` 的 secondary 按钮。按钮聚焦时，Left 与 Right 经方向通道报告移动一个 STEP 后的 VALUE，并限制在 MIN 与不大于 MAX 的最大对齐值之间；MAX 本身不必对齐。例如 MIN 为 0、MAX 为 5、STEP 为 2 时，可达值为 0、2、4，在 4 处按 Right 报告 4 而不是 5。Home 与 End 不绑定；激活按钮会打开布局之外的原生 `read-number`，之后恢复焦点，并且只在结果通过同样的整数、范围与 STEP 对齐检查后才写入。取消提示保持值不变。
 
@@ -149,7 +149,7 @@
 **示例。**
 
 ```elisp
-(etaf-slider :value 4 :min 0 :max 5 :step 2 :label "Level")
+(etaf-ui-slider :value 4 :min 0 :max 5 :step 2 :label "Level")
 ```
 
 ## range
@@ -171,7 +171,7 @@
 **示例。**
 
 ```elisp
-(etaf-range :value 30 :min 0 :max 100 :on-change #'preview-volume
+(etaf-ui-range :value 30 :min 0 :max 100 :on-change #'preview-volume
             :on-commit #'set-volume :label "Volume")
 ```
 
@@ -181,11 +181,11 @@
 
 滑块与可编辑表格的最终值提交回调。
 
-**参数。** 函数（在 `etaf-range` 上接收松手后的数值，在 `etaf-sheet` 上接收 `(ROW COL TEXT)`）；在 `etaf-range` 上可选，在 `etaf-sheet` 上必填。
+**参数。** 函数（在 `etaf-ui-range` 上接收松手后的数值，在 `etaf-ui-sheet` 上接收 `(ROW COL TEXT)`）；在 `etaf-ui-range` 上可选，在 `etaf-ui-sheet` 上必填。
 
 **语义。** 在用户完成一次交互（松开拖拽滑块、点击进度条定位或提交表格单元格编辑）时运行一次，便于调用方把实时拖动预览（`:on-change`）与高成本的定位或写入操作拆开。
 
-**参见。** `etaf-range`、`etaf-sheet`、`:on-change`。
+**参见。** `etaf-ui-range`、`etaf-ui-sheet`、`:on-change`。
 
 ## 选择 token
 
@@ -286,16 +286,16 @@ range 条未填充的轨道。
 (etaf-view
  (column :item-gap '(lh 1)
    (row :item-gap '(ch 1)
-     (etaf-button :label "Save" :on-press #'ignore)
-     (etaf-button :label "Cancel" :variant 'ghost :on-press #'ignore))
-   (etaf-segmented :value 'week
+     (etaf-ui-button :label "Save" :on-press #'ignore)
+     (etaf-ui-button :label "Cancel" :variant 'ghost :on-press #'ignore))
+   (etaf-ui-segmented :value 'week
                    :options '((day . "Day") (week . "Week")))
-   (etaf-checkbox :label "Auto-save" :checked t)))
+   (etaf-ui-checkbox :label "Auto-save" :checked t)))
 ```
 
 ## 文本行里的开关
 
-标题栏与模式行放的是文字，不是 Component。`etaf-toggle-strip` 是同一个选择控件的文字形式，标题栏或状态行因此能直接放一个小型互斥开关，不必再排一次布局。
+标题栏与模式行放的是文字，不是 Component。`etaf-ui-toggle-strip` 是同一个选择控件的文字形式，标题栏或状态行因此能直接放一个小型互斥开关，不必再排一次布局。
 
 #### Function: etaf-toggle-strip (&key options value on-change theme label surface)
 
@@ -314,7 +314,7 @@ range 条未填充的轨道。
 ```elisp
 (let ((theme (etaf-ui-theme-tokens '(:bg "#FAFAFA" :fg "#383A42"))))
   (setq-local header-line-format
-              (etaf-toggle-strip :options '((light . "亮") (auto . "随") (dark . "暗"))
+              (etaf-ui-toggle-strip :options '((light . "亮") (auto . "随") (dark . "暗"))
                                  :value 'auto :theme theme
                                  :on-change #'my-choose-mode)))
 ```

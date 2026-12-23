@@ -31,12 +31,12 @@
 **示例。**
 
 ```elisp
-(etaf-popover :open open :anchor 'status-chip :title "Details"
+(etaf-ui-popover :open open :anchor 'status-chip :title "Details"
               :on-close (lambda () (setf open nil))
               (text "All checks passed."))
 ```
 
-**参见。** `etaf-dialog`、`etaf-tooltip`。
+**参见。** `etaf-ui-dialog`、`etaf-ui-tooltip`。
 
 ## dialog 组件
 
@@ -57,42 +57,42 @@
 **示例。**
 
 ```elisp
-(etaf-dialog :open ask :title "Confirm" :width '(ch 40)
+(etaf-ui-dialog :open ask :title "Confirm" :width '(ch 40)
              :on-close (lambda () (setf ask nil))
              (text "Proceed?")
              (slot :name 'footer
-               (etaf-button :label "Delete" :variant 'primary :on-press #'delete)))
+               (etaf-ui-button :label "Delete" :variant 'primary :on-press #'delete)))
 ```
 
-**参见。** `etaf-popover`、`etaf-confirm-dialog`、`etaf-portal-register-host`、`etaf-portal-host`、`etaf-ui-modal-use-child-frame`。
+**参见。** `etaf-ui-popover`、`etaf-ui-confirm-dialog`、`etaf-portal-register-host`、`etaf-portal-host`、`etaf-ui-modal-use-child-frame`。
 
 #### Variable: etaf-ui-modal-use-child-frame
 
-控制居中的 `etaf-dialog` 在图形显示下是否经已注册的 `child-frame` Portal 宿主（`etaf-portal-host`）投射到子 frame 的布尔开关，默认 nil。
+控制居中的 `etaf-ui-dialog` 在图形显示下是否经已注册的 `child-frame` Portal 宿主（`etaf-portal-host`）投射到子 frame 的布尔开关，默认 nil。
 
 **语义。** 默认值 nil 让所有模态对话框直接在父应用 buffer 内以纯文本增量更新渲染并按可见视口居中，跨平台响应快且无子窗口抖动。将其设为非 nil 且已通过 `etaf-portal-register-host` 注册 `child-frame` 宿主（例如加载 `etaf-posframe` 时自动安装）后，图形显示下的居中模态框会投射到浮动子 frame；批处理与终端显示无论此开关取值如何都使用 buffer 内渲染。
 
-**参见。** `etaf-portal-register-host`、`etaf-portal-host`、`etaf-dialog`。
+**参见。** `etaf-portal-register-host`、`etaf-portal-host`、`etaf-ui-dialog`。
 
 #### Variable: etaf-ui-modal-backdrop-brightness
 
-`etaf-dialog` 与 `etaf-drawer` 背后模态遮罩的默认亮度系数（`0.0` 到 `1.0`，默认 `0.86`）。
+`etaf-ui-dialog` 与 `etaf-ui-drawer` 背后模态遮罩的默认亮度系数（`0.0` 到 `1.0`，默认 `0.86`）。
 
 **语义。** 小于 `1.0` 时柔和压暗背景同时保留底图与文字可读；`1.0` 保持原亮度且继续阻止点击穿透。
 
-**参见。** `etaf-dialog`、`etaf-drawer`、`etaf-ui-modal-backdrop-animated`。
+**参见。** `etaf-ui-dialog`、`etaf-ui-drawer`、`etaf-ui-modal-backdrop-animated`。
 
 #### Variable: etaf-ui-modal-placement
 
-`etaf-dialog` 省略 `:placement` 时的默认位置符号（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。
+`etaf-ui-dialog` 省略 `:placement` 时的默认位置符号（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。
 
-**参见。** `etaf-dialog`、`etaf-drawer`。
+**参见。** `etaf-ui-dialog`、`etaf-ui-drawer`。
 
 #### Variable: etaf-ui-modal-backdrop-animated
 
 非 nil 时分多帧定时器渐暗模态背景遮罩；默认 nil 在打开时单次直接应用 `etaf-ui-modal-backdrop-brightness`。
 
-**参见。** `etaf-ui-modal-backdrop-brightness`、`etaf-dialog`、`etaf-drawer`。
+**参见。** `etaf-ui-modal-backdrop-brightness`、`etaf-ui-dialog`、`etaf-ui-drawer`。
 
 ## 快捷键帮助
 
@@ -114,7 +114,7 @@
 
 **示例。** `(etaf-key-help :data snapshot :on-close close)`
 
-**参见。** `etaf-help`、`etaf-help-data`、`etaf-dialog`、`etaf-kbd`。
+**参见。** `etaf-help`、`etaf-help-data`、`etaf-ui-dialog`、`etaf-ui-kbd`。
 
 ## 工具提示与通知
 
@@ -126,19 +126,19 @@
 
 **参数。** OPEN 是值、ref 或 computed。ANCHOR 是语义 ID。TEXT 是字符串或响应式字符串。PLACEMENT 默认 `top-start`。ON-CLOSE 必需。
 
-**语义。** 工具提示是承载一个 label 的小锚定 popover，因此它的关闭、焦点作用域与图层行为与 `etaf-popover` 完全一致。因为可见性受控，何时显示提示由应用决定——按钮的事件回调是通常的触发点，而不是隐式的 hover 定时器。
+**语义。** 工具提示是承载一个 label 的小锚定 popover，因此它的关闭、焦点作用域与图层行为与 `etaf-ui-popover` 完全一致。因为可见性受控，何时显示提示由应用决定——按钮的事件回调是通常的触发点，而不是隐式的 hover 定时器。
 
 **返回。** 一个 View。
 
 **错误。** TEXT 不能解析为字符串、或 ON-CLOSE 不是函数时报 `error→ etaf-component-call-error`。
 
-**示例。** `(etaf-tooltip :open hint :anchor 'copy-button :text "Copy" :on-close #'hide-hint)`
+**示例。** `(etaf-ui-tooltip :open hint :anchor 'copy-button :text "Copy" :on-close #'hide-hint)`
 
 #### Component: etaf-toast (&key open anchor message title variant on-close)
 
 显示受控的可关闭锚定通知。生命周期与消息状态归调用方所有。
 
-**参数。** MESSAGE 是字符串或响应式字符串。TITLE 默认 `"Notification"`。VARIANT 选择语义状态色，默认 `info`。ANCHOR 与 ON-CLOSE 与 `etaf-popover` 相同；宽度为 `(ch 42)`，放置为 `top-end`。
+**参数。** MESSAGE 是字符串或响应式字符串。TITLE 默认 `"Notification"`。VARIANT 选择语义状态色，默认 `info`。ANCHOR 与 ON-CLOSE 与 `etaf-ui-popover` 相同；宽度为 `(ch 42)`，放置为 `top-end`。
 
 **语义。** 正文在消息之上显示一个承载 variant 名（首字母大写）的状态 badge，因此 success、warning、danger 或 info 通知读起来与目录其余部分共用同一套状态色。通知从不自行过期：应用决定何时清掉 OPEN 并移除它。
 
@@ -149,7 +149,7 @@
 **示例。**
 
 ```elisp
-(etaf-toast :open notice :anchor 'status-chip :message "Saved" :variant 'success
+(etaf-ui-toast :open notice :anchor 'status-chip :message "Saved" :variant 'success
             :on-close (lambda () (setf notice nil)))
 ```
 
@@ -172,9 +172,9 @@
 **示例。**
 
 ```elisp
-(etaf-drawer :open filters :title "Filters" :placement 'right
+(etaf-ui-drawer :open filters :title "Filters" :placement 'right
              :on-close (lambda () (setf filters nil))
-             (etaf-checkbox :label "Only stale"))
+             (etaf-ui-checkbox :label "Only stale"))
 ```
 
 ## 确认与外部按压
@@ -191,9 +191,9 @@
 
 **错误。** Host 事件回调之外报 `error→ etaf-event-error`；PROMPT 不是非空字符串时报 `error→ etaf-view-error`。
 
-**示例。** `(etaf-confirm-dialog "Delete this file?")`
+**示例。** `(etaf-ui-confirm-dialog "Delete this file?")`
 
-**参见。** `etaf-dialog`。
+**参见。** `etaf-ui-dialog`。
 
 #### Function: etaf-ui-dismiss-outside-press ()
 
@@ -209,12 +209,12 @@
 
 ```elisp
 (box :ref 'shell :on-press-capture #'etaf-ui-dismiss-outside-press
-  (etaf-popover :open open :anchor 'status-chip
+  (etaf-ui-popover :open open :anchor 'status-chip
                 :on-close (lambda () (setf open nil))
                 (text "Details")))
 ```
 
-**参见。** `etaf-popover`、`etaf-drawer`。
+**参见。** `etaf-ui-popover`、`etaf-ui-drawer`。
 
 #### Component: etaf-drop-zone (&key side lines cols rows label ratio accent ref)
 
@@ -226,14 +226,14 @@
 
 **语义。** SIDE 为 nil 时原样绘制 LINES；否则预览占面板的 RATIO 比例，在虚线上写出 LABEL 并把面板原有文字留在里面，读者既看得到落点也看得到覆盖范围，松开指针后版面不再位移。着色是把 ACCENT 混进面板表面，文本 frame 的「半透明」就是这么画出来的。
 
-**参见。** `etaf-drawer`、[拖拽与手势](dragging-and-gestures.md)。
+**参见。** `etaf-ui-drawer`、[拖拽与手势](dragging-and-gestures.md)。
 
 ## 错误与恢复
 
 - `error→ etaf-component-call-error` 经 `etaf-check-prop` 报告每一条被拒绝的 prop，消息点名组件、属性、收到的值与期望：缺失或非函数的 ON-CLOSE、非法锚点、形式非法的固定高度、非布尔标志或非字符串标题。
 - 关闭是请求而不是状态变更：Escape、header 的 `x` 与外部按压都会运行 ON-CLOSE，由应用决定表面是否关闭。忽略请求的回调会让表面保持打开。
 - 关闭的 dialog 或 drawer 把焦点还给打开它的控件，或沿嵌套链回退到最近仍有效的目标；已卸载的返回目标被跳过而不是报错。
-- 被拒绝或被取消的确认什么都不改变：`etaf-confirm-dialog` 在回答否时返回 nil、在 C-g 时中止回调，所以调用方状态保持原样。
+- 被拒绝或被取消的确认什么都不改变：`etaf-ui-confirm-dialog` 在回答否时返回 nil、在 C-g 时中止回调，所以调用方状态保持原样。
 
 **参见。** [UI 组件库总论](ui-overview.md#错误与恢复)、[焦点](focus.md)。
 
@@ -241,6 +241,6 @@
 (etaf-view
  (column :width '(ch 60) :height '(lh 18)
    (box :id 'status-chip (text "Status: ready"))
-   (etaf-popover :open t :anchor 'status-chip :title "Details" :on-close #'ignore
+   (etaf-ui-popover :open t :anchor 'status-chip :title "Details" :on-close #'ignore
                  (column (text "All checks passed.")))))
 ```

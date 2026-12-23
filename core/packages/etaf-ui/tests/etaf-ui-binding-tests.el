@@ -19,10 +19,10 @@
            buffer
            (etaf-view
             (column
-             (etaf-checkbox :bind done :ref 'bound :label "Bound"
+             (etaf-ui-checkbox :bind done :ref 'bound :label "Bound"
                             :disabled (etaf-value disabled)
                             :on-press (lambda () (push (etaf-value done) observed)))
-             (etaf-checkbox :checked (etaf-value done) :ref 'explicit :label "Explicit"
+             (etaf-ui-checkbox :checked (etaf-value done) :ref 'explicit :label "Explicit"
                             :on-change (lambda (next) (setf (etaf-value done) next))))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
             (cl-labels ((check (mark)
@@ -60,7 +60,7 @@
         (progn
           (etaf-mount buffer
                       (lambda ()
-                        (etaf-node 'etaf-checkbox
+                        (etaf-node 'etaf-ui-checkbox
                                    (append (list :ref 'control :label "Control")
                                            (etaf-value props)) nil)))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
@@ -92,7 +92,7 @@
     (unwind-protect
         (progn
           (etaf-mount buffer
-                      (etaf-view (etaf-number-input
+                      (etaf-view (etaf-ui-number-input
                                   :bind value :label "Rows" :ref 'rows :min 1 :max 10
                                   :disabled (etaf-value disabled))))
           (let ((runtime (etaf-runtime-for-buffer buffer)))
@@ -129,7 +129,7 @@
     (unwind-protect
         (progn
           (etaf-scope-run scope (lambda () (setq computed (etaf-computed (lambda () t)))))
-          (dolist (control '((etaf-checkbox :checked) (etaf-number-input :value)))
+          (dolist (control '((etaf-ui-checkbox :checked) (etaf-ui-number-input :value)))
             (dolist (invalid (list (list :bind 42)
                                   (list :bind computed)
                                   (list :bind ref (cadr control) nil)
@@ -154,8 +154,8 @@
            buffer
            (etaf-view
             (column
-             (etaf-checkbox :bind cb :ref 'cb :label "Check")
-             (etaf-switch :bind sw :ref 'sw :label "Toggle"))))
+             (etaf-ui-checkbox :bind cb :ref 'cb :label "Check")
+             (etaf-ui-switch :bind sw :ref 'sw :label "Toggle"))))
           (let* ((runtime (etaf-runtime-for-buffer buffer))
                  (cb-props (etaf-runtime-host-props-for runtime 'cb))
                  (sw-props (etaf-runtime-host-props-for runtime 'sw)))

@@ -2302,7 +2302,7 @@ received).  Return (PORT . SERVER-PROCESS)."
               (flex :flex-direction 'column :flex-grow 1 :width 'stretch
                     :region '(:id reader :label "邮件正文")
                 (column :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
-                  (etaf-label :text "[NonGNU ELPA] New package: tvwall" :variant 'heading)
+                  (etaf-ui-label :text "[NonGNU ELPA] New package: tvwall" :variant 'heading)
                   (box :height '(lh 1)))
                 (column :width 'stretch :flex-grow 1 :overflow 'scroll
                         :role 'region :aria-label "邮件正文" :item-gap '(lh 0)
@@ -2313,41 +2313,41 @@ received).  Return (PORT . SERVER-PROCESS)."
                       (column :width 'stretch :item-gap '(lh 0)
                         (box :width 'stretch :background-color "#2c3940"
                              :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text "> First wrapped line of quoted" :variant 'muted)))
+                          (etaf-ui-label :text "> First wrapped line of quoted" :variant 'muted)))
                       (column :width 'stretch :item-gap '(lh 0)
                         (box :width 'stretch :background-color "#2c3940"
                              :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text "> argument in this discussion." :variant 'muted)))
+                          (etaf-ui-label :text "> argument in this discussion." :variant 'muted)))
                       (column :width 'stretch :item-gap '(lh 0)
                         (box :width 'stretch :background-color "#2c3940"
                              :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text ">" :variant 'muted)))
+                          (etaf-ui-label :text ">" :variant 'muted)))
                       (column :width 'stretch :item-gap '(lh 0)
                         (box :width 'stretch :background-color "#2c3940"
                              :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text "> Second quoted sentence." :variant 'muted)))
+                          (etaf-ui-label :text "> Second quoted sentence." :variant 'muted)))
                       ;; Blank spacer
                       (column :width 'stretch :item-gap '(lh 0)
                         (box :height '(lh 1)))
                       ;; 2-line wrapped prose paragraph
                       (column :width 'stretch :item-gap '(lh 0)
                         (flex :width 'stretch
-                          (etaf-label :text "First of all, the submitter themselves has")))
+                          (etaf-ui-label :text "First of all, the submitter themselves has")))
                       (column :width 'stretch :item-gap '(lh 0)
                         (flex :width 'stretch
-                          (etaf-label :text "retracted their proposal cleanly.")))
+                          (etaf-ui-label :text "retracted their proposal cleanly.")))
                       ;; Blank spacer
                       (column :width 'stretch :item-gap '(lh 0)
                         (box :height '(lh 1)))
                       ;; Patch diff line (must be skipped)
                       (column :width 'stretch :item-gap '(lh 0)
                         (flex :width 'stretch :background-color "#1d3b2b"
-                          (etaf-label :text "+ (defun patched-fn () t)")))
+                          (etaf-ui-label :text "+ (defun patched-fn () t)")))
                       ;; Signature block (must be skipped)
                       (column :width 'stretch :item-gap '(lh 0)
-                        (flex :width 'stretch (etaf-label :text "-- ")))
+                        (flex :width 'stretch (etaf-ui-label :text "-- ")))
                       (column :width 'stretch :item-gap '(lh 0)
-                        (flex :width 'stretch (etaf-label :text "Best regards, Maintainer")))))))))
+                        (flex :width 'stretch (etaf-ui-label :text "Best regards, Maintainer")))))))))
            '(:viewport-width 960 :viewport-height 30))
           (let ((rt (etaf-runtime-for-buffer buf)))
             (should (equal (etaf-translate-current-site rt) "maillist"))

@@ -370,7 +370,7 @@
         (list (etaf-youtube--timestamp-chips model (seq-take desc-stamps 6) mode)))
       (etaf-youtube--wb-chapters-nodes model chapters width mode)
       (list
-       (etaf-node 'etaf-divider nil nil)
+       (etaf-node 'etaf-ui-divider nil nil)
        (etaf-node
         'flex (list :width 'stretch :gap '((lh 0) (ch 1)))
         (list
@@ -421,7 +421,7 @@
                                :on-press (lambda () (etaf-youtube--select-caption-track model tr)))
                          nil)))
           (seq-take tracks 5))))
-       (etaf-node 'etaf-search-field
+       (etaf-node 'etaf-ui-search-field
                   (list :ref 'yt-sub-search :bind (plist-get model :caption-filter)
                         :placeholder "筛选字幕文稿（点击空降）")
                   nil))
@@ -464,7 +464,7 @@
                                          :placeholder "写一条公开评论…")
                                    nil)))
        (etaf-node
-        'etaf-button
+        'etaf-ui-button
         (list :label "发布" :variant 'primary
               :on-press
               (lambda ()
@@ -537,7 +537,7 @@
       (when next-cur
         (list
          (etaf-node
-          'etaf-button
+          'etaf-ui-button
           (list :label (if c-more "正在加载更多评论…" "加载更多评论")
                 :variant 'secondary :disabled c-more
                 :on-press (lambda () (etaf-youtube--load-more-comments model)))
@@ -600,7 +600,7 @@
       (when rel-next
         (list
          (etaf-node
-          'etaf-button
+          'etaf-ui-button
           (list :label (if r-more "正在加载更多推荐…" "加载更多推荐")
                 :variant 'secondary :disabled r-more
                 :on-press (lambda () (etaf-youtube--load-more-related model)))

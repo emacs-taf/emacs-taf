@@ -535,7 +535,7 @@ Escape 是框架键，用来关闭最近的可以关闭的东西。这一层从�
 
 **参数。** RUNTIME 默认为活动 Runtime。
 
-**语义。** 候选覆盖当前作用域内全部可达 `:keys`（省略标签时按标准槽位、文档首行、符号名或键名补齐，经 `etaf-key-app-overrides` 解绑的命令也保持可达）、作用域内可见区域跳转、内建的 `etaf-quick-jump` 与 `etaf-caret-toggle`、存在 `:on-dismiss` Host 时的 `Close` 条目、按 `:aria-label` 或绘制文本命名的可聚焦控件，以及局部/模态边界之外的 `etaf-palette-providers`。选按键执行命令，选区域移动焦点，选控件聚焦并派发 press；重名条目自动附加数字后缀。通过 `M-x etaf-palette` 或在 `etaf-help` 中按 `P` 打开（`etaf-ui` 中的 `etaf-command-palette` 则是供应用渲染自定义命令列表的无状态 UI 目录组件）。
+**语义。** 候选覆盖当前作用域内全部可达 `:keys`（省略标签时按标准槽位、文档首行、符号名或键名补齐，经 `etaf-key-app-overrides` 解绑的命令也保持可达）、作用域内可见区域跳转、内建的 `etaf-quick-jump` 与 `etaf-caret-toggle`、存在 `:on-dismiss` Host 时的 `Close` 条目、按 `:aria-label` 或绘制文本命名的可聚焦控件，以及局部/模态边界之外的 `etaf-palette-providers`。选按键执行命令，选区域移动焦点，选控件聚焦并派发 press；重名条目自动附加数字后缀。通过 `M-x etaf-palette` 或在 `etaf-help` 中按 `P` 打开（`etaf-ui` 中的 `etaf-ui-command-palette` 则是供应用渲染自定义命令列表的无状态 UI 目录组件）。
 
 **返回。** 所选命令的结果，或 nil。
 

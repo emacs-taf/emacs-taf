@@ -510,9 +510,9 @@ alters which video an activation opens."
                (expr (or (plist-get st-val :hint)
                          "检查网络代理或登录状态后重试。")))
          (flex :flex-direction 'row :column-gap '(ch 1)
-           (etaf-button :label "重试" :variant 'secondary
+           (etaf-ui-button :label "重试" :variant 'secondary
                         :on-press (lambda () (etaf-youtube-refresh model)))
-           (etaf-button :if needs-login :label "登录" :variant 'primary
+           (etaf-ui-button :if needs-login :label "登录" :variant 'primary
                         :on-press (lambda () (etaf-youtube-login model)))))
        (flex :flex-direction 'column :padding '((lh 2) (ch 2)) :row-gap '(lh 1)
              :if (and (eq state 'ready) (null items))
@@ -525,7 +525,7 @@ alters which video an activation opens."
                   rows)))
        (flex :flex-direction 'row :justify-content 'center :padding '((lh 1) (ch 0))
              :if (and (plist-get payload :next) (not (eq state 'loading)))
-         (etaf-button :label (if (plist-get (etaf-value more) :loading)
+         (etaf-ui-button :label (if (plist-get (etaf-value more) :loading)
                                  "正在加载更多…"
                                "加载更多")
                       :variant 'secondary

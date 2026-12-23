@@ -28,7 +28,7 @@
    (shown (etaf-transition
            (lambda () (etaf-ui--reactive-value (etaf-value value-prop)))
            :duration 0.28 :easing 'ease-out
-           :name 'etaf-statistic)))
+           :name 'etaf-ui-statistic)))
   :render
   (let* ((muted (etaf-theme-token :ui-muted-fg "#687386"))
          (target (etaf-ui--reactive-value value))
@@ -42,18 +42,18 @@
              :background-color (etaf-theme-token :ui-panel-bg "#F6F7F9")
              :border (etaf-ui--style-border
                       (etaf-theme-token :ui-panel-border "#D9DDE3"))
-       (etaf-label :text label :variant 'muted)
+       (etaf-ui-label :text label :variant 'muted)
        (text :font-weight 'bold :color muted (expr display))
        (expr (when trend
-               (etaf-view (etaf-label :text trend :variant 'success))))))))
+               (etaf-view (etaf-ui-label :text trend :variant 'success))))))))
 
-(etaf-define-component etaf-statistic (&key label value trend animated)
+(etaf-define-component etaf-ui-statistic (&key label value trend animated)
   "Render a metric as a small panel: a muted caption, the figure, a trend.
 The panel owns its surface and spacing so a row of metrics lines up; the
 caller decides the width."
   :validate
   (etaf-check-prop :trend trend (or (null trend) (stringp trend))
-                   "a string or nil" 'etaf-statistic)
+                   "a string or nil" 'etaf-ui-statistic)
   :render
   (if animated
       (etaf-view
@@ -66,13 +66,13 @@ caller decides the width."
                :background-color (etaf-theme-token :ui-panel-bg "#F6F7F9")
                :border (etaf-ui--style-border
                         (etaf-theme-token :ui-panel-border "#D9DDE3"))
-         (etaf-label :text label :variant 'muted)
+         (etaf-ui-label :text label :variant 'muted)
          (text :font-weight 'bold :color muted
            ;; A reactive value reads like a Label text; a source object would
            ;; reach the Text Host unresolved.
            (expr (etaf-ui--text-value value)))
          (expr (when trend
-                 (etaf-view (etaf-label :text trend :variant 'success)))))))))
+                 (etaf-view (etaf-ui-label :text trend :variant 'success)))))))))
 
 (defvar etaf-ui--avatar-cache (make-hash-table :test #'equal)
   "Round avatar image descriptors keyed by their source and pixel size.")
@@ -132,7 +132,7 @@ FOREGROUND on a BACKGROUND circle."
                                          width height width height body))
                      etaf-ui--avatar-cache))))))
 
-(etaf-define-component etaf-avatar (&key name initials src (size '(ch 5))
+(etaf-define-component etaf-ui-avatar (&key name initials src (size '(ch 5))
                                         (variant 'info) (lines 3) background
                                         (shape 'circle))
   "Render an AVATAR with caller-provided NAME tooltip text.
@@ -142,7 +142,7 @@ round image; `square' and text frames use an initials box.  LINES sets its
 height; BACKGROUND replaces VARIANT's colors with white initials on it."
   :validate
   (etaf-check-prop :shape shape (memq shape '(circle square))
-                   "circle or square" 'etaf-avatar)
+                   "circle or square" 'etaf-ui-avatar)
   :render
   (let* ((name (etaf-ui--text-value name))
          (initials (etaf-ui--text-value initials))
@@ -222,7 +222,7 @@ entry's dot or index anchored cleanly against the rail on its title row."
           (pcase list-style
             ('decimal
              (etaf-view
-              (etaf-label :text (format "%d." index)
+              (etaf-ui-label :text (format "%d." index)
                           :variant 'muted)))
             ('bullet
              (etaf-ui--dot-view
@@ -237,9 +237,9 @@ entry's dot or index anchored cleanly against the rail on its title row."
        (flex :class "etaf-timeline-body" :width 'stretch
              :gap '((lh 0) (ch 1)) :align-items 'center
          (expr marker)
-         (etaf-label :text title :variant 'strong)
+         (etaf-ui-label :text title :variant 'strong)
          (expr (when status-text
-                 (etaf-view (etaf-badge
+                 (etaf-view (etaf-ui-badge
                              :text status-text
                              :variant (if (memq status-variant
                                                 '(success warning danger info))
@@ -253,15 +253,15 @@ entry's dot or index anchored cleanly against the rail on its title row."
            (list
             (cond ((functionp content) (funcall content))
                   ((stringp content)
-                   (etaf-view (etaf-label :text content :variant 'default))))))))
+                   (etaf-view (etaf-ui-label :text content :variant 'default))))))))
        (expr (when time
                (etaf-node
                 'box (list :width 'stretch
                            :padding-left (if (eq list-style 'none) '(ch 0) '(ch 2)))
                 (list (etaf-view
-                       (etaf-label :text time :variant 'muted))))))))))
+                       (etaf-ui-label :text time :variant 'muted))))))))))
 
-(etaf-define-component etaf-timeline
+(etaf-define-component etaf-ui-timeline
     (&key items (list-style 'bullet) (start 1))
   "Render chronological ITEMS with :title, :content and optional :time, :status.
 Each item renders its marker, title and optional status badge on the title row,
@@ -275,11 +275,11 @@ for a View, so a caller can compose a whole block under the title."
   :validate
   (progn
     (etaf-check-prop :items items (and (proper-list-p items) items)
-                     "a nonempty list of item plists" 'etaf-timeline)
+                     "a nonempty list of item plists" 'etaf-ui-timeline)
     (etaf-check-prop :list-style list-style (memq list-style '(decimal bullet none))
-                     "decimal, bullet or none" 'etaf-timeline)
+                     "decimal, bullet or none" 'etaf-ui-timeline)
     (etaf-check-prop :start start (and (integerp start) (>= start 0))
-                     "a non-negative integer" 'etaf-timeline))
+                     "a non-negative integer" 'etaf-ui-timeline))
   :render
   (etaf-view
    (column :class "etaf-timeline" :width 'stretch :item-gap '(lh 0)

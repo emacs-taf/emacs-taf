@@ -110,7 +110,7 @@
   (let ((session (etaf-tanks--ui-session ui)))
     (when (or (not (etaf-tanks--live-p session))
               (progn (etaf-tanks--pause-for-input session)
-                     (etaf-confirm-dialog "重新开始本关？当前进度会丢失。")))
+                     (etaf-ui-confirm-dialog "重新开始本关？当前进度会丢失。")))
       (etaf-tanks--send session "restart"))))
 
 (defun etaf-tanks--leave-battle (ui)
@@ -118,7 +118,7 @@
   (let ((session (etaf-tanks--ui-session ui)))
     (when (or (not (etaf-tanks--live-p session))
               (progn (etaf-tanks--pause-for-input session)
-                     (etaf-confirm-dialog "放弃这场战斗并返回？")))
+                     (etaf-ui-confirm-dialog "放弃这场战斗并返回？")))
       (if (eq (plist-get (etaf-value (etaf-tanks--ui-origin ui)) :kind) 'draft)
           (etaf-tanks--editor-sync ui)
         (etaf-tanks--menu-sync ui)))))
@@ -304,7 +304,7 @@ MOVE-ONLY steps the cursor without changing the map."
                      (and answer (not (string-empty-p answer)) (expand-file-name answer))))))
     (when file
       (when (and (not (equal file (plist-get draft :file))) (file-exists-p file)
-                 (not (etaf-confirm-dialog (format "覆盖 %s？" (file-name-nondirectory file)))))
+                 (not (etaf-ui-confirm-dialog (format "覆盖 %s？" (file-name-nondirectory file)))))
         (setq file nil))
       (when file
         (etaf-tanks--write-file file (etaf-tanks--draft-text draft))
@@ -326,7 +326,7 @@ MOVE-ONLY steps the cursor without changing the map."
 (defun etaf-tanks--editor-close (ui)
   "Leave UI's editor for the menu, confirming unsaved changes."
   (when (or (not (etaf-value (etaf-tanks--ui-dirty ui)))
-            (etaf-confirm-dialog "地图尚未保存，仍然返回？"))
+            (etaf-ui-confirm-dialog "地图尚未保存，仍然返回？"))
     (when-let* ((file (plist-get (etaf-value (etaf-tanks--ui-draft ui)) :file)))
       (etaf-tanks--refresh-catalog ui (concat "file:" file)))
     (etaf-tanks--menu-sync ui)))

@@ -155,7 +155,7 @@ called with INDEX when the row is clicked."
             :color (etaf-weread-color :dim)
          (text (expr (or (plist-get row :right) ""))))
        (box :height '(lh 1) :justify-self 'end
-         (etaf-badge :if (not (string-empty-p (or (plist-get row :badge) "")))
+         (etaf-ui-badge :if (not (string-empty-p (or (plist-get row :badge) "")))
                      :text (plist-get row :badge)
                      :variant (cond ((plist-get row :finished) 'success)
                                     ((plist-get row :rating) 'warning)
@@ -324,7 +324,7 @@ needs.  MODE `stats' hides the search field, which has no meaning there."
       (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
 
         (text (expr (or subtitle ""))))
-      (etaf-button :label (if loading "…" "刷新") :variant 'ghost
+      (etaf-ui-button :label (if loading "…" "刷新") :variant 'ghost
                    :on-press on-refresh))
     (flex :if (and compact (not (eq mode 'stats))) :width 'stretch :height '(lh 2)
           :gap '((lh 0) (ch 1)) :align-items 'center
@@ -344,7 +344,7 @@ needs.  MODE `stats' hides the search field, which has no meaning there."
         (etaf-text-input :value query :label "搜索"
                          :placeholder (or placeholder "搜索书名或作者")
                          :hide-label t :on-change on-search))
-      (etaf-button :label (if loading "… 加载中" "刷新") :variant 'ghost
+      (etaf-ui-button :label (if loading "… 加载中" "刷新") :variant 'ghost
                    :on-press on-refresh))))
 
 (etaf-define-component etaf-weread--view-tabs (&key pane on-pane layout)
@@ -358,7 +358,7 @@ the full binding summary cannot share a phone-like line with the switch."
         :background-color (etaf-weread-color :panel)
         :border-top (etaf-weread--view-border 'top (etaf-weread-color :line))
     (box :width '(ch 22)
-      (etaf-tabs :items (list (list :key 'list :label "列表")
+      (etaf-ui-tabs :items (list (list :key 'list :label "列表")
                               (list :key 'detail :label "详情")
                               (list :key 'notes :label "笔记"))
                  :active pane
@@ -376,8 +376,8 @@ Composes the shared empty-state and skeleton controls so a placeholder keeps
 the catalog's spacing and typography."
   :view
   (column :width 'stretch :item-gap '(lh 0)
-    (etaf-skeleton :if loading :width 'stretch :height (or height '(lh 6)))
-    (etaf-empty :if (not loading) :title (or text ""))))
+    (etaf-ui-skeleton :if loading :width 'stretch :height (or height '(lh 6)))
+    (etaf-ui-empty :if (not loading) :title (or text ""))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Book detail and highlights
@@ -440,7 +440,7 @@ actions the card offers."
                                           (format "%s 字"
                                                   (plist-get detail :word-count)))))
                          " · "))))))
-      (etaf-progress :value (max 0 (min 100 (or (plist-get detail :progress) 0)))
+      (etaf-ui-progress :value (max 0 (min 100 (or (plist-get detail :progress) 0)))
                      :max 100 :label "已读")
       (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :dim)
 
@@ -458,11 +458,11 @@ actions the card offers."
                      " · "))))
       (flex :width 'stretch :height '(lh 3) :gap '((lh 0) (ch 1))
             :align-items 'center
-        (etaf-button :ref 'weread-detail-open
+        (etaf-ui-button :ref 'weread-detail-open
                      :label "继续阅读" :variant 'primary :pointer 'hand
                      :help-echo "在浏览器里打开这本书"
                      :on-press on-open)
-        (etaf-button :ref 'weread-detail-export
+        (etaf-ui-button :ref 'weread-detail-export
                      :label "导出笔记" :variant 'secondary :pointer 'hand
                      :help-echo "把划线和想法导出成 Markdown"
                      :on-press on-export))
@@ -470,7 +470,7 @@ actions the card offers."
             :align-items 'center
             :border-bottom (etaf-weread--view-border 'bottom (etaf-weread-color :line))
         (box :width '(ch 22)
-          (etaf-tabs :items (list (list :key 'detail
+          (etaf-ui-tabs :items (list (list :key 'detail
                                         :label (format "目录 %d"
                                                        (length (plist-get detail :chapters))))
                                   (list :key 'notes
@@ -533,12 +533,12 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
             :align-items 'center
             :border-bottom (etaf-weread--view-border 'bottom (etaf-weread-color :line))
         (box :width '(ch 12)
-          (etaf-tabs :items (list (list :key 'detail :label "详情")
+          (etaf-ui-tabs :items (list (list :key 'detail :label "详情")
                                   (list :key 'notes :label "笔记"))
                      :active pane
                      :on-change (lambda (key) (funcall on-pane key))))
         (box :flex-grow 1 :flex-basis 'auto :min-width '(ch 0))
-        (etaf-button :ref 'weread-notes-open
+        (etaf-ui-button :ref 'weread-notes-open
                      :label "继续阅读" :variant 'ghost :pointer 'hand
                      :help-echo "在浏览器里打开这本书" :on-press on-open))
       (column :width 'stretch :item-gap '(lh 0)
@@ -595,7 +595,7 @@ ON-PANE drive the tab line; ON-OPEN opens the book in the browser."
                 :flex-grow 1 :flex-basis 'auto :min-width '(ch 0)
                 :padding '((lh 0) (ch 1))
                 :bgcolor (etaf-weread-color :panel2)
-          (etaf-statistic :label (nth 0 card) :value (nth 1 card))))
+          (etaf-ui-statistic :label (nth 0 card) :value (nth 1 card))))
       (box :height '(lh 2))
       (text :font-weight 'bold "读完的书")
       (box :height '(lh 1) :overflow 'hidden :color (etaf-weread-color :muted)
@@ -647,7 +647,7 @@ shortens itself instead of clipping the binding summary."
     (box :if (not compact)
          :flex-grow 1 :flex-basis '(ch 0) :min-width '(ch 0)
          :height '(lh 1) :overflow 'hidden
-      (etaf-key-hint-bar
+      (etaf-ui-key-hint-bar
        :items (if (listp hint) hint
                 '(("g" . "刷新") ("v" . "笔记") ("o" . "浏览器") ("E" . "导出")))
        :show-core t))

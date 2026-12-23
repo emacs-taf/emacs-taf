@@ -4,7 +4,7 @@
 
 ;;; Commentary:
 ;;
-;; Windowed virtual scrolling list (`etaf-virtual-list') that renders only the
+;; Windowed virtual scrolling list (`etaf-ui-virtual-list') that renders only the
 ;; items inside the visible viewport plus an `:overscan' cushion, using top and
 ;; bottom spacers so mount and scroll costs stay O(viewport) for large
 ;; collections (5,000+ rows).
@@ -24,7 +24,7 @@
 
 (cl-defstruct (etaf-ui--vlist-state (:constructor etaf-ui--vlist-state-make)
                                     (:copier nil))
-  "Mutable retained state for one `etaf-virtual-list' instance."
+  "Mutable retained state for one `etaf-ui-virtual-list' instance."
   raw-items
   (vec [])
   (keys-vec [])
@@ -82,7 +82,7 @@
                  ((listp raw-items) (vconcat raw-items))
                  (t (etaf-check-prop :items raw-items nil
                                      "a list, vector, or reactive source"
-                                     'etaf-virtual-list))))
+                                     'etaf-ui-virtual-list))))
            (n (length vec))
            (keys (make-vector n nil))
            (index-map (make-hash-table :test #'equal :size (max 16 n))))
@@ -303,7 +303,7 @@
 (defun etaf-ui--vlist-nav-keys
     (state container-ref selected-key-prop on-select on-activate
            item-height estimate-height measure-rev-ref scroll-ref extra-keys)
-  "Build key bindings for `etaf-virtual-list', prepending EXTRA-KEYS.
+  "Build key bindings for `etaf-ui-virtual-list', prepending EXTRA-KEYS.
 Arrow keys are routed through `:on-direction' per ETAF's key contract."
   (let* ((step (lambda (move)
                  (etaf-ui--vlist-step
@@ -329,7 +329,7 @@ Arrow keys are routed through `:on-direction' per ETAF's key contract."
              (list (list "RET" activate-fn "Activate item"))))))
     (append extra-keys nav-keys)))
 
-(etaf-define-component etaf-virtual-list
+(etaf-define-component etaf-ui-virtual-list
     (&key items item-key render-item item-height estimate-height overscan
           height width selected-key on-select on-activate on-scroll
           scroll-anchor empty-view empty-label keys region focus-group
@@ -370,40 +370,40 @@ ESTIMATE-HEIGHT with optional SCROLL-ANCHOR compensation."
     (etaf-check-prop :items items
                      (or (null items) (listp items) (vectorp items)
                          (etaf-ref-p items) (etaf-computed-p items))
-                     "a list, vector, or reactive source" 'etaf-virtual-list)
+                     "a list, vector, or reactive source" 'etaf-ui-virtual-list)
     (etaf-check-prop :item-key item-key
                      (or (null item-key) (functionp item-key))
-                     "a function or nil" 'etaf-virtual-list)
+                     "a function or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :render-item render-item
                      (functionp render-item)
-                     "a render function" 'etaf-virtual-list)
+                     "a render function" 'etaf-ui-virtual-list)
     (etaf-check-prop :item-height item-height
                      (or (null item-height)
                          (and (integerp item-height) (> item-height 0)))
-                     "a positive integer or nil" 'etaf-virtual-list)
+                     "a positive integer or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :estimate-height estimate-height
                      (or (null estimate-height)
                          (and (integerp estimate-height) (> estimate-height 0)))
-                     "a positive integer or nil" 'etaf-virtual-list)
+                     "a positive integer or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :overscan overscan
                      (or (null overscan)
                          (and (integerp overscan) (>= overscan 0)))
-                     "a non-negative integer or nil" 'etaf-virtual-list)
+                     "a non-negative integer or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :scroll-anchor scroll-anchor
                      (memq scroll-anchor '(nil top bottom))
-                     "`top', `bottom', or nil" 'etaf-virtual-list)
+                     "`top', `bottom', or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :on-select on-select
                      (or (null on-select) (functionp on-select))
-                     "a function or nil" 'etaf-virtual-list)
+                     "a function or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :on-activate on-activate
                      (or (null on-activate) (functionp on-activate))
-                     "a function or nil" 'etaf-virtual-list)
+                     "a function or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :on-scroll on-scroll
                      (or (null on-scroll) (functionp on-scroll))
-                     "a function or nil" 'etaf-virtual-list)
+                     "a function or nil" 'etaf-ui-virtual-list)
     (etaf-check-prop :label label
                      (or (null label) (stringp label))
-                     "a string or nil" 'etaf-virtual-list))
+                     "a string or nil" 'etaf-ui-virtual-list))
   :render
   (let* ((_ hooks)
          (estimate-height (or estimate-height 1))

@@ -5,7 +5,7 @@
 ;;; Commentary:
 
 ;; Scannable QR module painting (`etaf-ui-qr-paint') and a modal sign-in
-;; overlay (`etaf-ui-qr-login') composing `etaf-dialog' and `etaf-ui-svg'.
+;; overlay (`etaf-ui-qr-login') composing `etaf-ui-dialog' and `etaf-ui-svg'.
 
 ;;; Code:
 
@@ -190,7 +190,7 @@ line spacing."
 (etaf-define-component etaf-ui-qr-login
     (&key open code status (hint "请用手机客户端扫码，并在手机上确认登录。") on-close)
   "Show a scanned-code sign-in panel over the calling application.
-The panel composes `etaf-dialog', so the page underneath keeps its content
+The panel composes `etaf-ui-dialog', so the page underneath keeps its content
 and only dims, and the panel centers in the application's root canvas.  On
 graphical displays with SVG support, a half-block code from `etaf-ui-qr-paint'
 renders as a crisp square SVG image sized to fit the live viewport; text
@@ -250,7 +250,7 @@ credentials."
              ;; the person scanning needs while the code itself keeps its
              ;; whole extent.
              (when status
-               (list (etaf-node 'etaf-label
+               (list (etaf-node 'etaf-ui-label
                                 (list :text status :variant 'muted) nil)))
              (when code
                (list (if svg-qr
@@ -268,12 +268,12 @@ credentials."
                                         :background-color "#FFFFFF")
                                   (list (etaf-node 'text nil (list code)))))))
              (when hint
-               (list (etaf-node 'etaf-label
+               (list (etaf-node 'etaf-ui-label
                                 (list :text hint :variant 'muted
                                       :wrap-mode 'word :width 'stretch)
                                 nil))))))
       (etaf-node
-       'etaf-dialog
+       'etaf-ui-dialog
        (list :open t :title "扫码登录" :close-label "取消" :on-close on-close
              :height (list 'lh rows)
              :width (list 'ch (max 44 (+ columns 8))))

@@ -28,18 +28,18 @@
            buffer
            (etaf-view
             (column :width '(ch 120) :height '(lh 50)
-              (etaf-date-picker :bind date :label "Release date")
-              (etaf-tree
+              (etaf-ui-date-picker :bind date :label "Release date")
+              (etaf-ui-tree
                :items '((:key root :label "Release"
                           :children ((:key design :label "Design"))))
                :expanded expanded
                :on-toggle (lambda (keys) (setf (etaf-value expanded) keys))
                :on-select (lambda (key) (setq selected key)))
-              (etaf-calendar :month '(2026 9) :value 16
+              (etaf-ui-calendar :month '(2026 9) :value 16
                              :on-change (lambda (next) (setq selected-date next)))
-              (etaf-button :label "Open palette"
+              (etaf-ui-button :label "Open palette"
                            :on-press (lambda () (setf (etaf-value palette) t)))
-              (etaf-command-palette
+              (etaf-ui-command-palette
                :open palette :title "Commands"
                :items '((:key open :title "Open" :description "Open item"))
                :on-select (lambda (key) (setq selected key))
@@ -101,9 +101,9 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 25)
-                (etaf-button :ref 'entry :label "Sign in"
+                (etaf-ui-button :ref 'entry :label "Sign in"
                              :on-press (lambda () (setf (etaf-value open) t)))
-                (etaf-button :ref 'background :label "Library"
+                (etaf-ui-button :ref 'background :label "Library"
                              :on-press (lambda () (cl-incf background)))
                 (etaf-ui-qr-login :open open :code code :status status
                                   :on-close (lambda () (setf (etaf-value open) nil))))))

@@ -30,7 +30,7 @@
     ("success" (plist-get colours :ui-success-fg))
     (_ (plist-get colours :ui-muted-fg))))
 
-(etaf-define-component etaf-log
+(etaf-define-component etaf-ui-log
     (&key rows (level-width 5) (time-width 8) (width 'stretch) ref)
   "Render ROWS as a log, one entry per row.
 Each row is a plist with :time, :level and :message.  The time and the level
@@ -39,7 +39,7 @@ TIME-WIDTH, and the message fills the rest; nothing is boxed, because a pane
 already draws the frame."
   :validate
   (etaf-check-prop :rows rows (proper-list-p rows)
-                   "a list of entries" 'etaf-log)
+                   "a list of entries" 'etaf-ui-log)
   :render
   (let* ((colours (etaf-ui--pane-colours))
          (mono (or (face-attribute 'fixed-pitch :family nil t) "monospace"))
@@ -72,7 +72,7 @@ already draws the frame."
                                         (list message))))))))
       rows))))
 
-(etaf-define-component etaf-status-bar
+(etaf-define-component etaf-ui-status-bar
     (&key mode (keys nil) (note nil) (width 'stretch) ref)
   "Render a one-row status bar with MODE, KEYS and NOTE.
 MODE is a filled chip naming the current mode; KEYS is a list of (KEY .
@@ -81,9 +81,9 @@ The bar owns no frame: it reads as the bottom edge of the window."
   :validate
   (progn
     (etaf-check-prop :keys keys (proper-list-p keys)
-                     "a list of (key . label) pairs" 'etaf-status-bar)
+                     "a list of (key . label) pairs" 'etaf-ui-status-bar)
     (etaf-check-prop :mode mode (or (null mode) (stringp mode))
-                     "a string or nil" 'etaf-status-bar))
+                     "a string or nil" 'etaf-ui-status-bar))
   :render
   (let* ((colours (etaf-ui--pane-colours))
          (mono (or (face-attribute 'fixed-pitch :family nil t) "monospace"))

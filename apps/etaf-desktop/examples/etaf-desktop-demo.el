@@ -62,9 +62,9 @@ the title label."
                  :flex-shrink 0 :justify-content 'space-between :align-items 'center
                  :column-gap '(ch 2)
              (expr (or header
-                       (when title (etaf-view (etaf-label :text title :variant 'strong)))))
+                       (when title (etaf-view (etaf-ui-label :text title :variant 'strong)))))
              (expr (when status
-                     (etaf-view (etaf-label :text status :variant 'muted :wrap-mode 'none
+                     (etaf-view (etaf-ui-label :text status :variant 'muted :wrap-mode 'none
                                             :flex-shrink 0 :min-width 'max-content))))))))
        (box :class "etaf-desktop-demo-app-body" :width 'stretch
             :height 'stretch :flex-grow 1 :flex-shrink 1 :flex-basis '(lh 0)
@@ -103,14 +103,14 @@ the title label."
       (etaf-text-input :bind title :label "Title" :hide-label t))
     (expr
      (if (etaf-value lines)
-         (mapcar (lambda (line) (etaf-view (etaf-label :text line :wrap-mode 'word)))
+         (mapcar (lambda (line) (etaf-view (etaf-ui-label :text line :wrap-mode 'word)))
                  (etaf-value lines))
-       (etaf-view (etaf-empty :title "Empty note"
+       (etaf-view (etaf-ui-empty :title "Empty note"
                               :description "Add a line to start writing."
                               :action-label "Add line" :on-action add-line))))
     (slot :name 'footer
-      (etaf-button :label "Add line" :variant 'secondary :on-press add-line)
-      (etaf-button :label "Clear" :variant 'ghost
+      (etaf-ui-button :label "Add line" :variant 'secondary :on-press add-line)
+      (etaf-ui-button :label "Clear" :variant 'ghost
                    :on-press (lambda () (setf (etaf-value lines) nil))))))
 
 ;;;; Tasks
@@ -137,7 +137,7 @@ the title label."
                                          (list (list :key key :title (format "Task %d" key)))))))))
   :view
   (etaf-desktop-demo-app :title "Today" :status summary
-    (etaf-progress :value done :max total)
+    (etaf-ui-progress :value done :max total)
     (box :height '(lh 1))
     (expr
      (if (etaf-value tasks)
@@ -145,7 +145,7 @@ the title label."
           (lambda (task)
             (let ((key (plist-get task :key)))
               (etaf-view
-               (etaf-checkbox
+               (etaf-ui-checkbox
                 :key key :label (plist-get task :title)
                 :checked (and (plist-get task :done) t)
                 :on-change (lambda (checked)
@@ -156,11 +156,11 @@ the title label."
                                                item))
                                            (etaf-value tasks))))))))
           (etaf-value tasks))
-       (etaf-view (etaf-empty :title "All clear" :description "Nothing left to do."
+       (etaf-view (etaf-ui-empty :title "All clear" :description "Nothing left to do."
                               :action-label "Add task" :on-action add-task))))
     (slot :name 'footer
-      (etaf-button :label "Add task" :variant 'secondary :on-press add-task)
-      (etaf-button :label "Clear done" :variant 'ghost
+      (etaf-ui-button :label "Add task" :variant 'secondary :on-press add-task)
+      (etaf-ui-button :label "Clear done" :variant 'ghost
                    :on-press (lambda ()
                                (setf (etaf-value tasks)
                                      (cl-remove-if (lambda (task) (plist-get task :done))
@@ -191,9 +191,9 @@ the title label."
   :view
   (etaf-desktop-demo-app
     (column :width 'stretch :item-gap '(lh 0)
-      (etaf-label :text time :variant 'heading :width 'stretch :text-align 'center)
-      (etaf-label :text date :width 'stretch :text-align 'center)
-      (etaf-label :text zone :variant 'muted :width 'stretch :text-align 'center))))
+      (etaf-ui-label :text time :variant 'heading :width 'stretch :text-align 'center)
+      (etaf-ui-label :text date :width 'stretch :text-align 'center)
+      (etaf-ui-label :text zone :variant 'muted :width 'stretch :text-align 'center))))
 
 ;;;; Calculator
 
@@ -255,8 +255,8 @@ STATE holds :display, :accumulator, :operator and :fresh."
             :padding '((lh 0) (ch 1)) :item-gap '(lh 0)
             :background-color (etaf-desktop-demo--tint :ui-accent-soft-bg "#D6E2FA")
             :color (etaf-desktop-demo--tint :ui-fg "#16202C")
-      (etaf-label :text pending :variant 'muted :width 'stretch :text-align 'right)
-      (etaf-label :text display :variant 'heading :width 'stretch :text-align 'right))
+      (etaf-ui-label :text pending :variant 'muted :width 'stretch :text-align 'right)
+      (etaf-ui-label :text display :variant 'heading :width 'stretch :text-align 'right))
     (box :height '(lh 1))
     (grid :grid-template-columns '((ch 6) (ch 6) (ch 6) (ch 6))
           :column-gap '(ch 1) :row-gap '(lh 1)
@@ -264,14 +264,14 @@ STATE holds :display, :accumulator, :operator and :fresh."
        (mapcar
         (lambda (key)
           (etaf-view
-           (etaf-button :key key :label key :padding '((lh 0) (ch 2))
+           (etaf-ui-button :key key :label key :padding '((lh 0) (ch 2))
                         :variant (cond ((equal key "C") 'ghost)
                                        ((member key '("+" "−" "×" "÷")) 'primary)
                                        (t 'secondary))
                         :on-press (lambda () (funcall press key)))))
         etaf-desktop-demo--calc-keys))
       (box :grid-column-span 4 :width 'stretch
-        (etaf-button :label "=" :padding '((lh 0) (ch 13))
+        (etaf-ui-button :label "=" :padding '((lh 0) (ch 13))
                      :on-press (lambda () (funcall press "=")))))))
 
 ;;;; Chat
@@ -290,7 +290,7 @@ STATE holds :display, :accumulator, :operator and :fresh."
     (etaf-view
      (flex :class "etaf-desktop-demo-chat-bubble" :width 'stretch
            :justify-content (if mine 'flex-end 'flex-start)
-       (etaf-label :text text :wrap-mode 'word :max-width '(ch 44)
+       (etaf-ui-label :text text :wrap-mode 'word :max-width '(ch 44)
                    :padding '((lh 0) (ch 1))
                    :color (etaf-desktop-demo--tint :ui-fg "#16202C")
                    :background-color
@@ -335,7 +335,7 @@ STATE holds :display, :accumulator, :operator and :fresh."
       (box :width 'max-content
         (etaf-text-input :bind draft :label "Message"
                          :placeholder "Type a message…" :hide-label t))
-      (etaf-button :label "Send" :on-press send))))
+      (etaf-ui-button :label "Send" :on-press send))))
 
 ;;;; Monitor
 
@@ -360,12 +360,12 @@ STATE holds :display, :accumulator, :operator and :fresh."
   :view
   (etaf-desktop-demo-app :title "Emacs runtime" :status taken
     (grid :grid-template-columns '((fr 1) (fr 1)) :column-gap '(ch 2) :row-gap '(lh 1)
-      (etaf-statistic :label "Buffers" :value buffers :trend "live")
-      (etaf-statistic :label "Garbage collections" :value gcs :trend "since start")
-      (etaf-statistic :label "GC time" :value gc-time :trend "total")
-      (etaf-statistic :label "Uptime" :value uptime :trend "this session"))
+      (etaf-ui-statistic :label "Buffers" :value buffers :trend "live")
+      (etaf-ui-statistic :label "Garbage collections" :value gcs :trend "since start")
+      (etaf-ui-statistic :label "GC time" :value gc-time :trend "total")
+      (etaf-ui-statistic :label "Uptime" :value uptime :trend "this session"))
     (slot :name 'footer
-      (etaf-button :label "Refresh" :variant 'secondary
+      (etaf-ui-button :label "Refresh" :variant 'secondary
                    :on-press (lambda ()
                                (setf (etaf-value sample) (etaf-desktop-demo--monitor-sample)))))))
 

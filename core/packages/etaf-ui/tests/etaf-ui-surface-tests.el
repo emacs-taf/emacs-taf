@@ -33,14 +33,14 @@
                (current-buffer)
                (etaf-view
                 (column :width '(ch 80) :height '(lh 25)
-                  (etaf-button :ref 'open :label "Inspect"
+                  (etaf-ui-button :ref 'open :label "Inspect"
                                :on-press (lambda () (setf (etaf-value open) t)))
-                  (etaf-drawer :open open :placement side :title "Inspector"
+                  (etaf-ui-drawer :open open :placement side :title "Inspector"
                                :backdrop-brightness 0.88
                                :on-close (lambda () (setf (etaf-value open) nil))
-                    (etaf-checkbox :bind checked :label "Reviewed")
+                    (etaf-ui-checkbox :bind checked :label "Reviewed")
                     (slot :name 'footer
-                      (etaf-button :label "Done"
+                      (etaf-ui-button :label "Done"
                                    :on-press (lambda () (setf (etaf-value open) nil))))))))
               (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
                 (etaf-focus runtime 'open)
@@ -79,13 +79,13 @@
              (etaf-view
               (column :ref 'root :width '(ch 60) :height '(lh 20)
                 (box :color "#FFFFFF" "Underlay")
-                (etaf-button :ref 'entry :label "Open"
+                (etaf-ui-button :ref 'entry :label "Open"
                              :on-press (lambda ()
                                          (cl-incf pressed)
                                          (setf (etaf-value open) t)))
-                (etaf-dialog :open open :title "Preferences"
+                (etaf-ui-dialog :open open :title "Preferences"
                              :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-label :text "Content")))))
+                  (etaf-ui-label :text "Content")))))
             (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
                    (before (etaf-ui-surface-test--underlay-face)))
               (should before)
@@ -104,7 +104,7 @@
 
 (ert-deftest etaf-ui-modal-backdrop-click-dismisses-without-click-through ()
   "Dialog and drawer backdrops dismiss by pointer only and restore the opener."
-  (dolist (component '(etaf-dialog etaf-drawer))
+  (dolist (component '(etaf-ui-dialog etaf-ui-drawer))
     (with-temp-buffer
       (let ((open (etaf-ref nil)) (checked (etaf-ref nil)) (closed 0) (pressed 0))
         (unwind-protect
@@ -113,9 +113,9 @@
                (current-buffer)
                (etaf-view
                 (column :width '(ch 80) :height '(lh 30)
-                  (etaf-button :ref 'entry :label "Open"
+                  (etaf-ui-button :ref 'entry :label "Open"
                                :on-press (lambda () (setf (etaf-value open) t)))
-                  (etaf-button :ref 'background :label "Background"
+                  (etaf-ui-button :ref 'background :label "Background"
                                :on-press (lambda () (cl-incf pressed)))
                   (expr
                    (etaf-node component
@@ -123,7 +123,7 @@
                                     :on-close (lambda ()
                                                 (cl-incf closed)
                                                 (setf (etaf-value open) nil)))
-                              (list (etaf-view (etaf-checkbox :ref 'enabled :bind checked
+                              (list (etaf-view (etaf-ui-checkbox :ref 'enabled :bind checked
                                                               :label "Enabled"))))))))
               (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
                 (etaf-focus runtime 'entry)
@@ -160,12 +160,12 @@
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 25)
-                (etaf-dropdown-menu
+                (etaf-ui-dropdown-menu
                  :label "Actions"
                  :items '((:key edit :label "Edit") (:key delete :label "Delete" :disabled t)
                           (:key copy :label "Copy"))
                  :on-select (lambda (key) (push key selected)))
-                (etaf-button :label "Outside" :on-press #'ignore))))
+                (etaf-ui-button :label "Outside" :on-press #'ignore))))
             (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
                    (trigger (etaf-ui-surface-test--control runtime "Actions"))
                    (before-map (key-binding (kbd "<escape>"))))
@@ -200,7 +200,7 @@
   :render
   (etaf-view
    (column :width '(ch 80) :height '(lh 10)
-     (etaf-dropdown-menu
+     (etaf-ui-dropdown-menu
       :label "Actions"
       :items '((:key edit :label "Edit" :icon play))
       :on-select #'ignore))))
@@ -236,15 +236,15 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 25)
-                (etaf-button :ref 'entry :label "Open dialog"
+                (etaf-ui-button :ref 'entry :label "Open dialog"
                              :on-press (lambda () (setf (etaf-value open) t)))
-                (etaf-button :ref 'background :label "Background"
+                (etaf-ui-button :ref 'background :label "Background"
                              :on-press (lambda () (cl-incf background)))
-                (etaf-dialog :open open :title "Preferences"
+                (etaf-ui-dialog :open open :title "Preferences"
                              :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-checkbox :bind value :label "Enabled")
+                  (etaf-ui-checkbox :bind value :label "Enabled")
                   (slot :name 'footer
-                    (etaf-button :label "Save"
+                    (etaf-ui-button :label "Save"
                                  :on-press (lambda () (setf (etaf-value open) nil))))))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
               (etaf-focus runtime 'entry)
@@ -278,13 +278,13 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
               (column :ref 'root :width '(ch 80) :height '(lh 25)
                       :on-press-capture
                       (lambda () (push (etaf-ui-dismiss-outside-press) dismissed))
-                (etaf-button :ref 'entry :label "Open dialog"
+                (etaf-ui-button :ref 'entry :label "Open dialog"
                              :on-press (lambda () (setf (etaf-value open) t)))
-                (etaf-button :ref 'background :label "Background"
+                (etaf-ui-button :ref 'background :label "Background"
                              :on-press (lambda () (cl-incf background)))
-                (etaf-dialog :open open :title "Preferences" :backdrop nil
+                (etaf-ui-dialog :open open :title "Preferences" :backdrop nil
                              :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-checkbox :ref 'enabled :bind value :label "Enabled")))))
+                  (etaf-ui-checkbox :ref 'enabled :bind value :label "Enabled")))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
               (etaf-dispatch-event runtime 'entry 'press)
               (should (etaf-value open))
@@ -313,12 +313,12 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 30)
-                (etaf-label :text "Background")
-                (etaf-dialog :open open :title "Settings"
+                (etaf-ui-label :text "Background")
+                (etaf-ui-dialog :open open :title "Settings"
                              :width '(ch 42) :height '(lh 18) :compact t
                              :backdrop nil
                              :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-label :text "One-row content")))))
+                  (etaf-ui-label :text "One-row content")))))
             (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
                    (panel
                     (cl-find-if
@@ -347,10 +347,10 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (etaf-view
               (column :width '(ch 80) :height '(lh 30)
                       :keys (list (list "o" (lambda () (cl-incf outer))))
-                (etaf-button :ref 'start :label "Start" :on-press #'ignore)
-                (etaf-dialog :open open :title "Outer"
+                (etaf-ui-button :ref 'start :label "Start" :on-press #'ignore)
+                (etaf-ui-dialog :open open :title "Outer"
                              :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-dropdown-menu :label "Nested"
+                  (etaf-ui-dropdown-menu :label "Nested"
                                       :items '((:key one :label "Nested choice"))
                                       :on-select #'ignore)))))
             (let* ((runtime (etaf-runtime-for-buffer (current-buffer)))
@@ -382,12 +382,12 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (current-buffer)
              (etaf-view
               (column :width '(ch 90) :height '(lh 25)
-                (etaf-button :ref 'first :id "first" :label "First"
+                (etaf-ui-button :ref 'first :id "first" :label "First"
                              :on-press (lambda () (setf (etaf-value open) t)))
-                (etaf-popover :open open :anchor "first"
+                (etaf-ui-popover :open open :anchor "first"
                               :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-button :label "Increment" :on-press (lambda () (cl-incf (etaf-value count)))))
-                (etaf-popover :open nil :anchor "absent" :on-close #'ignore
+                  (etaf-ui-button :label "Increment" :on-press (lambda () (cl-incf (etaf-value count)))))
+                (etaf-ui-popover :open nil :anchor "absent" :on-close #'ignore
                   (text "Not open")))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
               (etaf-focus runtime 'first)
@@ -411,11 +411,11 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 30)
-                (etaf-dialog :open outer :title "Outer"
+                (etaf-ui-dialog :open outer :title "Outer"
                              :on-close (lambda () (setf (etaf-value outer) nil))
-                  (etaf-button :ref 'nested-entry :label "Open inner"
+                  (etaf-ui-button :ref 'nested-entry :label "Open inner"
                                :on-press (lambda () (setf (etaf-value inner) t)))
-                  (etaf-dialog :open inner :title "Inner" :width '(ch 32)
+                  (etaf-ui-dialog :open inner :title "Inner" :width '(ch 32)
                                :on-close (lambda () (setf (etaf-value inner) nil))
                     (text "Inner content"))))))
             (let ((runtime (etaf-runtime-for-buffer (current-buffer))))
@@ -448,8 +448,8 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (current-buffer)
              (etaf-view
               (column :width '(ch 80) :height '(lh 20)
-                (etaf-popover :open t :anchor "absent" :on-close #'ignore
-                  (etaf-button :label "Not visible" :on-press #'ignore)))))
+                (etaf-ui-popover :open t :anchor "absent" :on-close #'ignore
+                  (etaf-ui-button :label "Not visible" :on-press #'ignore)))))
             (should-not (string-match-p "Not visible" (buffer-string)))
             (should (eq before (key-binding (kbd "<escape>")))))
         (when-let* ((runtime (etaf-runtime-for-buffer (current-buffer))))
@@ -518,13 +518,13 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
                  (etaf-view
                   (column :width '(ch 80) :height '(lh 24)
                     (box :color "#FFFFFF" "Underlay")
-                    (etaf-button :ref 'opener :label "Open"
+                    (etaf-ui-button :ref 'opener :label "Open"
                                  :on-press (lambda () (setf (etaf-value open) t)))
-                    (etaf-dialog :open open
+                    (etaf-ui-dialog :open open
                                  :title (format "Portal Modal %d" (etaf-value step))
                                  :width '(ch 44)
                                  :on-close (lambda () (setf (etaf-value open) nil))
-                      (etaf-label :text (format "Step %d" (etaf-value step)))))))
+                      (etaf-ui-label :text (format "Step %d" (etaf-value step)))))))
                 (let* ((runtime (etaf-runtime-for-buffer parent-buf))
                        (before (etaf-ui-surface-test--underlay-face)))
                   (etaf-focus runtime 'opener)
@@ -583,13 +583,13 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
             (column :width '(ch 80) :height '(lh 24)
                     :background-color "#FFFFFF"
               (box :color "#111111" "Underlay")
-              (etaf-button :ref 'opener :label "Open"
+              (etaf-ui-button :ref 'opener :label "Open"
                            :on-press (lambda () (setf (etaf-value open) t)))
-              (etaf-dialog :open open :title "Centered In-Buffer" :width '(ch 40)
+              (etaf-ui-dialog :open open :title "Centered In-Buffer" :width '(ch 40)
                            :animated nil
                            :on-close (lambda () (setf (etaf-value open) nil))
-                (etaf-label :text "Body line 1")
-                (etaf-label :text "Body line 2"))))
+                (etaf-ui-label :text "Body line 1")
+                (etaf-ui-label :text "Body line 2"))))
            (list :viewport-width (* 80 (frame-char-width))
                  :viewport-height 24))
           (let ((runtime (etaf-runtime-for-buffer parent-buf)))
@@ -644,9 +644,9 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
                   (etaf-theme-token :ui-missing
                                     (etaf-theme-token :ui-panel-bg "#FFFFFF")
                                     #'downcase)))
-     (etaf-dialog :open open :title "Icon Backdrop Check" :animated nil
+     (etaf-ui-dialog :open open :title "Icon Backdrop Check" :animated nil
                   :on-close (lambda () (setf (etaf-value open) nil))
-       (etaf-label :text "Dimmed cleanly")))))
+       (etaf-ui-label :text "Dimmed cleanly")))))
 
 (defun etaf-ui-surface-test--face-attr (face key)
   "Return the winning attribute KEY from Emacs FACE property value."
@@ -738,11 +738,11 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (etaf-view
               (column :width '(ch 80) :height '(lh 24)
                 (box :color "#FFFFFF" "Underlay")
-                (etaf-button :ref 'opener :label "Open"
+                (etaf-ui-button :ref 'opener :label "Open"
                              :on-press (lambda () (setf (etaf-value open) t)))
-                (etaf-dialog :open open :title "Posframe Dialog" :width '(ch 44)
+                (etaf-ui-dialog :open open :title "Posframe Dialog" :width '(ch 44)
                              :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-label :text (format "Modal step %d" (etaf-value step)))))))
+                  (etaf-ui-label :text (format "Modal step %d" (etaf-value step)))))))
             (let ((rt (etaf-runtime-for-buffer parent-buf)))
               (etaf-focus rt 'opener)
               (etaf-activate rt)
@@ -832,12 +832,12 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
 
 
 (ert-deftest etaf-ui-posframe-rapid-dialog-toggles-recycle-child-frame ()
-  "Rapid centered `etaf-dialog' open/close storms recycle graphical child frames cleanly."
+  "Rapid centered `etaf-ui-dialog' open/close storms recycle graphical child frames cleanly."
   (skip-unless (display-graphic-p))
   (let ((origin (etaf-ui-surface-test--top-frame)))
     (unwind-protect
         (progn
-          ;; 25 rapid centered `etaf-dialog' open/close cycles also reuse the
+          ;; 25 rapid centered `etaf-ui-dialog' open/close cycles also reuse the
           ;; parked graphical child frame and restore focus cleanly every time.
           (let* ((etaf-ui-modal-use-child-frame t)
                  (parent-buf (generate-new-buffer " *etaf-posframe-rapid-modal*"))
@@ -852,9 +852,9 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
                      (etaf-view
                       (column :width '(ch 80) :height '(lh 24)
                         (box "Base")
-                        (etaf-dialog :open open :title "Rapid Modal" :width '(ch 44)
+                        (etaf-ui-dialog :open open :title "Rapid Modal" :width '(ch 44)
                                      :on-close (lambda () (setf (etaf-value open) nil))
-                          (etaf-label :text "Press g repeatedly"))))))
+                          (etaf-ui-label :text "Press g repeatedly"))))))
                   (dotimes (_ 25)
                     (setf (etaf-value open) t)
                     (should (etaf-value open))
@@ -890,9 +890,9 @@ props, so the catalog resolves it before the mouse face reaches Ebox."
              (etaf-view
               (column :width '(ch 80) :height '(lh 24)
                 (box "Host")
-                (etaf-dialog :open open :title "Outer Dialog" :width '(ch 44)
+                (etaf-ui-dialog :open open :title "Outer Dialog" :width '(ch 44)
                              :on-close (lambda () (setf (etaf-value open) nil))
-                  (etaf-label :text "Outer body"))))))
+                  (etaf-ui-label :text "Outer body"))))))
           (setf (etaf-value open) t)
           (etaf-ui-surface-test--settle 0.1)
           (let ((outer-frame (selected-frame)))

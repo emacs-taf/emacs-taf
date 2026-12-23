@@ -20,7 +20,7 @@ Package.el installs ETAF and its dependencies without Git, Python or a system co
 
 ## First Component
 
-Use the exact registered names `etaf-panel`, `etaf-label`, `etaf-button`, and `etaf-checkbox` in every View. Evaluate this complete example in a lexical-binding `.el` file, then switch to `*etaf-preferences*` to use its controls.
+Use the exact registered names `etaf-ui-panel`, `etaf-ui-label`, `etaf-ui-button`, and `etaf-ui-checkbox` in every View. Evaluate this complete example in a lexical-binding `.el` file, then switch to `*etaf-preferences*` to use its controls.
 
 <!-- etaf-example: preferences -->
 ```elisp
@@ -32,13 +32,13 @@ Use the exact registered names `etaf-panel`, `etaf-label`, `etaf-button`, and `e
              (saved (etaf-ref "Unsaved"))
              (rows (etaf-ref 3)))
   :view
-  (etaf-panel :title "Account"
+  (etaf-ui-panel :title "Account"
     (slot :name 'header
-      (etaf-button :label "Save" :ref 'save-button
+      (etaf-ui-button :label "Save" :ref 'save-button
                    :on-press (lambda () (setf (etaf-value saved) "Saved"))))
-    (etaf-label :text (etaf-value saved))
-    (etaf-checkbox :bind done :label "Done" :ref 'done-checkbox)
-    (etaf-number-input :bind rows :label "Rows" :ref 'rows-input :min 1 :max 10)
+    (etaf-ui-label :text (etaf-value saved))
+    (etaf-ui-checkbox :bind done :label "Done" :ref 'done-checkbox)
+    (etaf-ui-number-input :bind rows :label "Rows" :ref 'rows-input :min 1 :max 10)
     (text (expr (if (etaf-value done) "Complete" "Pending")))))
 
 (etaf-mount "*etaf-preferences*" (etaf-view (demo-preferences)))
@@ -48,7 +48,7 @@ Use the exact registered names `etaf-panel`, `etaf-label`, `etaf-button`, and `e
 
 Run `M-x etaf-ui-gallery-open` to browse interactive Gallery specimens across eight component categories. The Gallery includes live previews, Chinese/English search, scoped light/dark Themes and reset. Each usage panel includes the public signature, parameter meanings, required/default values, units, callback arguments and constraints, followed by the same runnable, copyable example as the live specimen. Reference text is read from the installed `etaf-ui.el` Commentary before mounting; no separate API catalog or manual package is needed. It uses local data only. Wide windows show a sidebar and two-column overview; compact windows use a category picker and a scrolling single column. Allow at least 72 character widths and 24 rows; smaller windows deliberately clip the layout. See [Gallery workflows and lifecycle](https://etaf.top/ui-gallery-and-acceptance/).
 
-For in-buffer floating UI, compose `etaf-popover`, `etaf-dropdown-menu` and `etaf-dialog` with ordinary controls and slots. Run `M-x etaf-ui-surfaces-open` for the [menu and preferences example](examples/etaf-ui-surfaces.el). Placement and occlusion come from Ebox; panel navigation uses its shared focus. Run `make gui-check` against the existing graphical Emacs server for the maintained keyboard/mouse interaction workflow. Use `make gui-check GUI_EXAMPLE=fonts` to compare actual physical row heights and an unchanged neighboring row across native control toggles, selection, tabs and dialogs in the current Emacs font configuration. Use `make gui-check GUI_EXAMPLE=gallery` for the integrated Gallery workflow, including drawer handoff, Chinese input, controlled selection and pagination.
+For in-buffer floating UI, compose `etaf-ui-popover`, `etaf-ui-dropdown-menu` and `etaf-ui-dialog` with ordinary controls and slots. Run `M-x etaf-ui-surfaces-open` for the [menu and preferences example](examples/etaf-ui-surfaces.el). Placement and occlusion come from Ebox; panel navigation uses its shared focus. Run `make gui-check` against the existing graphical Emacs server for the maintained keyboard/mouse interaction workflow. Use `make gui-check GUI_EXAMPLE=fonts` to compare actual physical row heights and an unchanged neighboring row across native control toggles, selection, tabs and dialogs in the current Emacs font configuration. Use `make gui-check GUI_EXAMPLE=gallery` for the integrated Gallery workflow, including drawer handoff, Chinese input, controlled selection and pagination.
 
 Run `make perf-check PERF_ARGS='--diagnose'` from the development workspace to measure the existing graphical Emacs. The shared runner uses the registered Gallery callback, keyboard and mouse scenarios, with three sets of ten samples and separate phase, CPU and allocation passes. Budgets remain 50 ms for the checkbox, 100 ms for floating UI and a separate 500 ms hard limit. `PERF_TOOL=/path/to/workspace/scripts/performance.py` selects the same tool for a separate checkout. The workspace's `docs/manual.md` documents baseline comparison, source freshness and evidence boundaries.
 
