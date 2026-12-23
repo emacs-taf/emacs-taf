@@ -307,7 +307,7 @@ Hook run with `(ENTRY)` when `etaf-notify` records a notification.
 
 <!-- index: etaf-pip-open; etaf-pip-close; etaf-pip-bounds; picture-in-picture; child frame -->
 
-Video and monitoring applications often detach a compact always-on-top player while the user returns to another buffer. `etaf-pip-open` hosts any View inside a recycled floating child frame with a native-draggable adaptive header bar, a 4-pixel drag-resize border, focus-reactive border color, four-corner docking, S/M/L presets, and unpinned viewport synchronization so manual dragging adapts both layout and embedded GPU video layers smoothly.
+Video and monitoring applications often detach a compact always-on-top player while the user returns to another buffer. The `etaf-pip-*` interface in `etaf-media` hosts any View inside a floating child frame with a native-draggable adaptive header bar, a 4-pixel drag-resize border, focus-reactive border color, four-corner docking, S/M/L presets, and unpinned viewport synchronization so manual dragging adapts both layout and embedded GPU video layers smoothly. On graphical displays it delegates child-frame pooling, hairline borders and macOS-safe focus restoration to the `pip-frame` Portal host registered via `etaf-portal-register-host` (installed automatically when `etaf-posframe` loads), falling back to standalone child frames when no host is registered.
 
 #### Function: etaf-pip-open (id view &key title parent (size 'medium) (corner 'bottom-right) theme on-return on-close on-resize on-size-change on-corner-change)
 
@@ -315,7 +315,7 @@ Open a floating adaptive Picture-in-Picture window for symbol ID showing VIEW.
 
 **Arguments.** ID is a non-nil symbol identifying the PiP host; VIEW is the mounted View. TITLE is a string, ref, computed or zero-argument function for the header bar. PARENT names the enclosing top-level frame (default selected frame). SIZE is `small`, `medium` (default) or `large`; CORNER is `bottom-right` (default), `bottom-left`, `top-left` or `top-right`. THEME is a color plist or zero-argument function supplying `:bg`, `:panel`, `:chip`, `:hover`, `:ink`, `:muted`, `:accent`, `:accent-soft` and `:border-inactive`. ON-RETURN, ON-CLOSE, ON-RESIZE, ON-SIZE-CHANGE and ON-CORNER-CHANGE are optional callbacks.
 
-**Semantics.** Opening an ID that is already active closes the previous host first. On graphical frames the View mounts inside a recycled undecorated child frame without pinning viewport dimensions so Ebox and `etaf-pip-bounds` follow every edge/corner drag and synchronize native GPU video surfaces. In non-graphical sessions the View still mounts into its buffer with live bounds so tests exercise the full lifecycle.
+**Semantics.** Opening an ID that is already active closes the previous host first. On graphical frames `etaf-pip-open` queries `(etaf-portal-host 'pip-frame)` (registered via `etaf-portal-register-host`, such as by `etaf-posframe`'s shared child-frame pool) to acquire a recycled undecorated child frame, falling back to a standalone child frame when no `pip-frame` host is registered. The View mounts without pinning viewport dimensions so Ebox and `etaf-pip-bounds` follow every edge/corner drag and synchronize native GPU video surfaces. In non-graphical sessions the View still mounts into its buffer with live bounds so tests exercise the full lifecycle.
 
 **Returns.** The mounted PiP buffer.
 
@@ -379,29 +379,17 @@ Repaint Picture-in-Picture window ID's surface, border and header bar.
 
 **Returns.** `t` when ID is active, nil otherwise.
 
-#### Variable: etaf-pip-frame-backend
-
-Optional child-frame host backend plist used by `etaf-pip-open` on graphical displays.
-
-**Semantics.** When non-nil, `:acquire`, `:park`, `:paint-border` and `:focus` callbacks delegate graphical child-frame pooling, hairline borders and macOS-safe focus restoration to a shared floating host. Loading `etaf-posframe` installs its unified child-frame pool here automatically so panels, modals and PiP windows share one pool; when nil, `etaf-pip-open` falls back to standalone child frames.
-
 #### Hook: etaf-overlay-sync-functions
 
 Hook run with no arguments after fullscreen or floating viewport geometry transitions.
 
-**Semantics.** External native overlay backends (such as `etaf-media`'s hardware GPU video layer) register synchronization callbacks here so `etaf-fullscreen-enter` and `etaf-pip-open` stay decoupled from media packages. Individual callback errors are isolated.
-
-#### Variable: etaf-video-driver
-
-Optional video playback driver plist registered by `etaf-media`.
-
-**Semantics.** Holds `:component`, `:source-info`, `:state`, `:toggle`, `:seek`, `:audio-default`, `:volume-default` and `:ffplay-program` callbacks installed when `etaf-media` loads. UI components such as `etaf-media-viewer` in `etaf-ui` consult this driver so non-media applications do not depend on `etaf-media`.
+**Semantics.** External native overlay backends (such as `etaf-media`'s hardware GPU video layer) register synchronization callbacks here so fullscreen and PiP viewport transitions resynchronize overlays without coupling `etaf` to media internals. Individual callback errors are isolated.
 
 ## Two-Tier Fullscreen
 
 <!-- index: etaf-fullscreen-mode; etaf-fullscreen-enter; etaf-fullscreen-exit; etaf-fullscreen-toggle; fullscreen -->
 
-Media players, readers and presentation views need distraction-free fullscreen without losing the user's window splits or mode-line permanently. ETAF separates fullscreen into two tiers: `window` fullscreen hides the buffer's mode-line in place without disturbing Emacs splits or OS spaces, while `frame` fullscreen saves the current window configuration and frame `fullscreen` parameter, expands to a single window, enters graphical OS fullscreen when not already fullscreen, and restores everything cleanly on exit or buffer kill.
+Media players, readers and presentation views need distraction-free fullscreen without losing the user's window splits or mode-line permanently. The `etaf-fullscreen-*` interface in `etaf-media` separates fullscreen into two tiers: `window` fullscreen hides the buffer's mode-line in place without disturbing Emacs splits or OS spaces, while `frame` fullscreen saves the current window configuration and frame `fullscreen` parameter, expands to a single window, enters graphical OS fullscreen when not already fullscreen, and restores everything cleanly on exit or buffer kill.
 
 #### Function: etaf-fullscreen-mode (&optional buffer)
 

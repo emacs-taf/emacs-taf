@@ -17,6 +17,7 @@
 (require 'etaf)
 (require 'etaf-ui)
 (require 'etaf-term)
+(require 'etaf-translate)
 
 (defmacro etaf-term-test--with-temp-db (&rest body)
   "Run BODY using an isolated temporary SQLite database file."
@@ -412,6 +413,107 @@
             (should (string-match-p "进程已退出" (buffer-string)))
             (should (string-match-p "\\[重启\\]" (buffer-string)))))
       (when (buffer-live-p buf2) (etaf-app-close buf2)))))
+
+(ert-deftest etaf-term-tests-translate-logical-paragraphs-and-midword-stitch ()
+  "Decoupled `etaf-term' provider merges wrapped terminal rows into logical paragraphs, stitches mid-word wraps, skips prompts/code/statusbars, and clears stale anchors on scroll."
+  (let* ((buf (generate-new-buffer "*ETAF Term*"))
+         (cols 50)
+         (rows-ref
+          (etaf-ref
+           (list
+            (list :prompt t :text "user@host ~/repo$ vim README.md")
+            (list :text "# ETAF Markdown Preview")
+            (list :text " ")
+            ;; 3-row paragraph with exact 50-col mid-word soft wraps:
+            ;; "Built on [ETA" + "F] and syntax-highligh" + "ted code blocks."
+            (list :text "ETAF renders Markdown documents. Built on [ETAF] a")
+            (list :text "nd syntax-highlighted code blocks with clean layou")
+            (list :text "t and native Emacs scrolling.")
+            (list :text " ")
+            (list :text "```elisp")
+            (list :text "(defun should-not-translate () t)")
+            (list :text "```")
+            (list :text " ")
+            (list :text "NORMAL | README.md | utf-8 | 100%"))))
+         (seen nil)
+         (etaf-translate-state-file nil)
+         (etaf-translate-enable-disk-cache nil)
+         (etaf-translate-commit-debounce 0))
+    (should (memq 'etaf-term (etaf-translate-providers)))
+    (etaf-translate-register-engine
+     'test-term-provider
+     :supports-batch t
+     :translate
+     (lambda (req on-done _on-err)
+       (let ((units (plist-get req :units)))
+         (setq seen (append seen units))
+         (funcall on-done
+                  (mapcar (lambda (s) (concat "终译：" s)) units)))
+       nil))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (lambda ()
+             (let ((rows (etaf-value rows-ref)))
+               (etaf-node
+                'column (list :class "etaf-term-surface focused" :width (list 'ch cols))
+                (cl-loop for r in rows
+                         for i from 0
+                         collect (etaf-node
+                                  'box (if (plist-get r :prompt)
+                                           (list :key i :class "etaf-term-row" :translate 'no)
+                                         (list :key i :class "etaf-term-row"))
+                                  (list (etaf-node 'text nil (list (plist-get r :text)))))))))
+           '(:viewport-width 480 :viewport-height 24))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (etaf-translate-enable rt :engine 'test-term-provider
+                                   :cache (etaf-translate-cache-create))
+            ;; Exactly 2 logical units: heading + 1 stitched 3-row paragraph!
+            (should (= (length seen) 2))
+            (should (member "# ETAF Markdown Preview" seen))
+            (should (member "ETAF renders Markdown documents. Built on [ETAF] and syntax-highlighted code blocks with clean layout and native Emacs scrolling."
+                            seen))
+            ;; Prompt, fenced code, and Vim statusline were NEVER sent.
+            (should-not (cl-some (lambda (u) (string-search "vim README" u)) seen))
+            (should-not (cl-some (lambda (u) (string-search "should-not-translate" u)) seen))
+            (should-not (cl-some (lambda (u) (string-search "NORMAL" u)) seen))
+            ;; Bilingual renders the stitched paragraph ONCE below its anchor line.
+            (let ((txt (replace-regexp-in-string
+                        "[│ \t\n]+" " "
+                        (with-current-buffer buf
+                          (buffer-substring-no-properties (point-min) (point-max))))))
+              (should (string-search "终译：ETAF renders Markdown documents. Built on [ETAF] and syntax-highlighted code blocks with clean layout and native Emacs scrolling." txt)))
+            ;; Replace mode hides prefix wrapped lines and renders complete paragraph once.
+            (etaf-translate-set-mode 'replace rt)
+            (let ((rtxt (with-current-buffer buf
+                          (buffer-substring-no-properties (point-min) (point-max)))))
+              (should (string-search "终译：ETAF renders Markdown documents." rtxt))
+              (should-not (string-search "Built on [ETAF] a\n" rtxt)))
+            ;; Scroll screen in place -> old paragraph translation clears cleanly with ZERO ghosts!
+            (etaf-translate-set-mode 'bilingual-stacked rt)
+            (etaf-set-value
+             rows-ref
+             (list (list :text "## Next Section")
+                   (list :text " ")
+                   (list :text "Fresh paragraph after scrolling to a new section.")
+                   (list :text " ")
+                   (list :text " ")
+                   (list :text " ")))
+            (let ((stxt (replace-regexp-in-string
+                         "[│ \t\n]+" " "
+                         (with-current-buffer buf
+                           (buffer-substring-no-properties (point-min) (point-max))))))
+              (should-not (string-search "ETAF renders Markdown" stxt))
+              (should (string-search "终译：## Next Section" stxt))
+              (should (string-search "终译：Fresh paragraph after scrolling to a new section." stxt)))
+            (etaf-translate-disable rt)))
+      (etaf-translate-unregister-engine 'test-term-provider)
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-translate-disable rt))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
 
 (provide 'etaf-term-tests)
 ;;; etaf-term-tests.el ends here

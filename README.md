@@ -13,7 +13,7 @@
 **Emacs TAF (ETAF)** is a declarative text application framework for Emacs with CSS-style selectors and cascade, box/flex/grid layout, reactive components and incremental buffer rendering.
 
 <!-- BEGIN:GENERATED:root-overview-en -->
-This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into four layers: `core/packages/` (16 core framework, extension, installer and reference-manual packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `apps/` (17 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
+This repository (`https://github.com/emacs-taf/emacs-taf`) is the **official Emacs TAF monorepo** and canonical home for development, pull requests and CI across all 40 packages in the ecosystem. Packages are organized into four layers: `core/packages/` (15 core framework, extension, installer and reference-manual packages, projected together to [emacs-taf/etaf](https://github.com/emacs-taf/etaf)), `incubating/` (1 monorepo-only incubating), `apps/` (18 applications plus 3 incubating) and `games/` (2 games plus 1 incubating), where published standalone packages project individually to `https://github.com/emacs-taf/<package>`.
 <!-- END:GENERATED:root-overview-en -->
 
 ![ETAF applications in Emacs](https://etaf.top/media/site/shots/etaf-ncm.webp)
@@ -58,7 +58,7 @@ Every package below lives under `core/packages/`, `libs/`, `apps/` or `games/` a
 | [ekp](core/packages/ekp) | Knuth–Plass paragraph layout | None |
 | [ebox](core/packages/ebox) | Box layout, rendering and incremental publication | ecss; optional ekp |
 | [etaf](core/packages/etaf) | Components, state and application runtime | ebox, ecss |
-| [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, ebox |
+| [etaf-media](core/packages/etaf-media) | Native video playback engine (libmpv/GPU overlay, ffmpeg, Kitty/image/ASCII) and `etaf-video` Component | etaf, ebox, etaf-ui |
 | [etaf-ui](core/packages/etaf-ui) | Reusable UI components and theme tokens | etaf |
 | [etaf-doc](core/packages/etaf-doc) | Shared document engine: Markdown parsing/highlighting/rendering, LRU image & QR caches, QuickJS Mermaid/MathJax worker, workspace assets, node protocol and editorial widgets | etaf, etaf-ui |
 | [etaf-gamekit](core/packages/etaf-gamekit) | Game definitions, independent instances, actions and backend adapters | etaf, etaf-ui |
@@ -75,7 +75,6 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | Extension | Responsibility | Framework dependencies |
 | --- | --- | --- |
 | [etaf-highlight](core/packages/etaf-highlight) | Text highlighting and anchored notes across ETAF views | etaf, etaf-ui, etaf-ext |
-| [etaf-translate](core/packages/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-ui, etaf-posframe, etaf-ext |
 | [etaf-export](core/packages/etaf-export) | Vector SVG and PDF export for ETAF rendered pages | etaf, etaf-ui, etaf-ext |
 
 ### Incubating (`incubating/`, monorepo-only)
@@ -105,6 +104,7 @@ Built on [etaf-ext](core/packages/etaf-ext) to attach cross-cutting capabilities
 | [etaf-screensaver](https://github.com/emacs-taf/etaf-screensaver) | Idle screensavers: canvas-only animation, input dismissal, grouped playback and recorded animations | etaf |
 | [etaf-web](apps/etaf-web) | Web article reader: compiles HTML to `etaf-md` intermediate language with local caching | etaf, etaf-ui, etaf-doc, etaf-md |
 | [etaf-agenda](https://github.com/emacs-taf/etaf-agenda) | Personal agenda: daily log, year/month/week calendar, tasks, projects, habits and monthly review on SQLite | etaf, etaf-ui, etaf-db |
+| [etaf-translate](https://github.com/emacs-taf/etaf-translate) | Immersive inline and side-by-side translation for ETAF views | etaf, etaf-ui, etaf-posframe, etaf-ext |
 | [etaf-island](apps/etaf-island) | Pure-protocol Dynamic Island system shell consuming live activities and notifications (incubating) | etaf, etaf-ui |
 | [etaf-term](apps/etaf-term) | Native-feel minimalist terminal emulator on libghostty-vt with ETAF ecosystem integration (incubating) | etaf, etaf-ui, etaf-db |
 | [tabella](apps/tabella) | Local-first pages, structured databases, and workspaces | etaf, etaf-ui, etaf-db, etaf-doc |
@@ -145,9 +145,9 @@ These companion repositories build on the ETAF framework through published packa
 <!-- BEGIN:GENERATED:root-layout-en -->
 ```text
 emacs-taf/
-├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<16 core/ext/manual pkgs>
+├── core/                     # Core projection (→ emacs-taf/etaf): README + packages/<15 core/ext/manual pkgs>
 ├── incubating/               # 1 monorepo-only incubating package(s) (excluded from core projection)
-├── apps/                     # 20 end-user applications (published apps project individually → emacs-taf/<app>)
+├── apps/                     # 21 end-user applications (published apps project individually → emacs-taf/<app>)
 ├── games/                    # 3 games (published games project individually → emacs-taf/<game>)
 ├── scripts/                  # Shared build, structure/API/doc checks, refscope, release and media publishing tools
 ├── tests/tools/              # Unit and regression tests for shared monorepo tooling and installer flows

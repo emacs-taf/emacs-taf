@@ -217,7 +217,6 @@
   ],
   "extension_order": [
     "etaf-highlight",
-    "etaf-translate",
     "etaf-export"
   ],
   "app_order": [
@@ -238,6 +237,7 @@
     "etaf-screensaver",
     "etaf-web",
     "etaf-agenda",
+    "etaf-translate",
     "etaf-island",
     "etaf-term"
   ],

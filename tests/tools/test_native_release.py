@@ -16,20 +16,20 @@ SPEC.loader.exec_module(NATIVE)
 
 
 class NativeReleaseTests(unittest.TestCase):
-    def sample_manifest(self, package="etaf-md"):
+    def sample_manifest(self, package="etaf-doc"):
         return {
             "schema": 1,
             "package": package,
             "modules": [
                 {
-                    "name": "etaf-md-typeset-native",
+                    "name": "etaf-doc-typeset-native",
                     "version": "1",
                     "description": "QuickJS Mermaid and MathJax renderer",
                     "platforms": {
                         "darwin-arm64": {
-                            "file": "etaf-md-typeset-native-v1-darwin-arm64.dylib",
+                            "file": "etaf-doc-typeset-native-v1-darwin-arm64.dylib",
                             "urls": [
-                                "https://etaf.top/native/etaf-md/1/etaf-md-typeset-native-v1-darwin-arm64.dylib",
+                                "https://etaf.top/native/etaf-doc/1/etaf-doc-typeset-native-v1-darwin-arm64.dylib",
                             ],
                             "sha256": "a" * 64,
                             "size": 1024,
@@ -48,7 +48,7 @@ class NativeReleaseTests(unittest.TestCase):
             self.assertTrue((workspace_layout.package_path(ROOT, pkg) / "native" / "manifest.json").is_file(), pkg)
 
     def test_validate_manifest_rejects_non_https_bad_sha_and_unsafe_filenames(self):
-        self.assertEqual([], NATIVE.validate_manifest(self.sample_manifest(), expected_package="etaf-md"))
+        self.assertEqual([], NATIVE.validate_manifest(self.sample_manifest(), expected_package="etaf-doc"))
 
         bad_url = self.sample_manifest()
         bad_url["modules"][0]["platforms"]["darwin-arm64"]["urls"] = ["http://example.com/a.dylib"]
@@ -67,7 +67,7 @@ class NativeReleaseTests(unittest.TestCase):
         self.assertTrue(any("filename" in e for e in NATIVE.validate_manifest(bad_ext)))
 
         bad_pkg = self.sample_manifest(package="other")
-        self.assertTrue(any("does not match" in e for e in NATIVE.validate_manifest(bad_pkg, expected_package="etaf-md")))
+        self.assertTrue(any("does not match" in e for e in NATIVE.validate_manifest(bad_pkg, expected_package="etaf-doc")))
 
     def test_assemble_and_stage_verifies_bytes_and_rejects_tampering(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -75,7 +75,7 @@ class NativeReleaseTests(unittest.TestCase):
             inp = base / "input"
             payload = b"native-binary-payload-bytes"
             sha = hashlib.sha256(payload).hexdigest()
-            rel = "etaf-doc/1/etaf-md-typeset-native-v1-darwin-arm64.dylib"
+            rel = "etaf-doc/1/etaf-doc-typeset-native-v1-darwin-arm64.dylib"
             binary = inp / rel
             binary.parent.mkdir(parents=True)
             binary.write_bytes(payload)
@@ -83,10 +83,10 @@ class NativeReleaseTests(unittest.TestCase):
             records.mkdir()
             (records / "etaf-doc-darwin-arm64.json").write_text(json.dumps({
                 "package": "etaf-doc",
-                "module": "etaf-md-typeset-native",
+                "module": "etaf-doc-typeset-native",
                 "version": "1",
                 "platform": "darwin-arm64",
-                "file": "etaf-md-typeset-native-v1-darwin-arm64.dylib",
+                "file": "etaf-doc-typeset-native-v1-darwin-arm64.dylib",
                 "path": rel,
                 "sha256": sha,
                 "size": len(payload),
@@ -273,8 +273,8 @@ class NativeReleaseTests(unittest.TestCase):
                 calls.append((list(cmd), dict(env or {})))
                 if cmd[0] == "make":
                     work = Path(cmd[2])
-                    if (work / "etaf_md_typeset.c").is_file():
-                        (work / "etaf-md-typeset-native.dll").write_bytes(b"dll-bytes")
+                    if (work / "etaf_doc_typeset.c").is_file():
+                        (work / "etaf-doc-typeset-native.dll").write_bytes(b"dll-bytes")
                     else:
                         (work / "ekp.dll").write_bytes(b"dll-bytes")
                 else:

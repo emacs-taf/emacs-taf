@@ -96,25 +96,23 @@
 | [`etaf-media-video-extensions`](native-video.md#variable-etaf-media-video-extensions) | `etaf-media` 识别的标准小写视频扩展名列表。 |
 | [`etaf-media-audio-extensions`](native-video.md#variable-etaf-media-audio-extensions) | `etaf-media` 识别的标准小写音频扩展名列表。 |
 | [`etaf-media-autoplay-animations`](native-video.md#variable-etaf-media-autoplay-animations) | `etaf-animated-image` 挂载且可见时是否默认自动播放。 |
-| [`etaf-video-driver`](applications.md#variable-etaf-video-driver) | 由 `etaf-media` 注册的可选视频播放驱动 plist，供 `etaf-ui` 等解耦消费者读取。 |
 
 ## 浮层
 
 | 变量 | 用途 |
 | --- | --- |
-| [`etaf-pip-frame-backend`](applications.md#variable-etaf-pip-frame-backend) | 供 `etaf-pip-open` 使用的可选子 frame 宿主后端 plist；加载 `etaf-posframe` 时自动安装统一池。 |
-| [`etaf-ui-modal-host-function`](ui-overlays.md#variable-etaf-ui-modal-host-function) | 可选的居中模态子 frame 宿主回调；加载 `etaf-posframe` 时自动安装。 |
-| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | 图形显示下居中的 `etaf-dialog` 是否投射到真实浮动子 frame；默认 nil（buffer 内渲染）。 |
+| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | 图形显示下居中的 `etaf-dialog` 是否经已注册的 `child-frame` Portal 宿主投射到浮动子 frame；默认 nil（buffer 内渲染）。 |
 | [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | `etaf-dialog` 与 `etaf-drawer` 背后模态遮罩的默认亮度系数（`0.0`..`1.0`，默认 `0.86`）。 |
 | [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | `etaf-dialog` 未指定 `:placement` 时的默认位置（`center`、`right`、`left`、`top` 或 `bottom`；默认 `center`）。 |
 | [`etaf-ui-modal-backdrop-animated`](ui-overlays.md#variable-etaf-ui-modal-backdrop-animated) | 模态打开时背景遮罩是否分帧渐暗动画（默认 nil，单次生效）。 |
 | [`etaf-ui-theme-family`](ui-overview.md#variable-etaf-ui-theme-family) | 全局默认的亮/暗成对双主题家族（默认 `paper`，内置 18 套家族、`native` 与自定义家族）。 |
 | [`etaf-ui-theme-appearance`](ui-overview.md#variable-etaf-ui-theme-appearance) | 全局亮/暗明暗策略（`auto`、`light` 或 `dark`；默认 `auto`）。 |
 | [`etaf-ui-custom-themes`](ui-overview.md#variable-etaf-ui-custom-themes) | 声明式用户自定义或覆盖的亮/暗双主题家族 alist。 |
-| [`etaf-ui-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-ui-media-use-posframe) | 图形显示下 `etaf-media-viewer` 与 `etaf-media-open` 是否在居中 `etaf-posframe` 子 frame 中展示；默认 t。 |
-| [`etaf-ui-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-ui-media-viewer-theme) | `etaf-media-viewer` 与 `etaf-media-open` 的配色模式（`auto` 随当前主题，或 `dark` / `light`）；默认 `auto`。 |
-| [`etaf-ui-media-card-frame-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-frame-padding) | `etaf-media-card` 中 1px 细框与视觉媒体画面之间的默认四边对称像素间隙；默认 2。 |
-| [`etaf-ui-media-card-audio-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-audio-padding) | `etaf-media-card` 渲染行内音频卡片的默认 Ebox `:padding` 规格；默认 `'((px 8) (ch 2))`。 |
+| [`etaf-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-media-use-posframe) | 图形显示且注册了 `child-frame` Portal 宿主时，`etaf-media-viewer` 与 `etaf-media-open` 是否在居中子 frame 传送门中展示；默认 t。 |
+| [`etaf-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-media-viewer-theme) | `etaf-media-viewer` 与 `etaf-media-open` 的配色模式（`auto` 随当前主题，或 `dark` / `light`）；默认 `auto`。 |
+| [`etaf-media-open-video-function`](ui-media-and-reactions.md#variable-etaf-media-open-video-function) | 可选函数 `(SOURCE)`，用于在外部 ETAF 视频播放器中打开视频；默认 nil。 |
+| [`etaf-media-card-frame-padding`](ui-media-and-reactions.md#variable-etaf-media-card-frame-padding) | `etaf-media-card` 中 1px 细框与视觉媒体画面之间的默认四边对称像素间隙；默认 2。 |
+| [`etaf-media-card-audio-padding`](ui-media-and-reactions.md#variable-etaf-media-card-audio-padding) | `etaf-media-card` 渲染行内音频卡片的默认 Ebox `:padding` 规格；默认 `'((px 8) (ch 2))`。 |
 
 ## 图标
 

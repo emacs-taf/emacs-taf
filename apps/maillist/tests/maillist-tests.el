@@ -13,7 +13,10 @@
 
 (require 'ert)
 (require 'cl-lib)
+(require 'etaf)
+(require 'etaf-ui)
 (require 'maillist)
+(require 'etaf-translate)
 
 (defconst maillist-tests--fixtures
   (expand-file-name "fixtures/archive"
@@ -2267,6 +2270,127 @@ received).  Return (PORT . SERVER-PROCESS)."
       (maillist-dispose session)
       (delete-process (cdr srv))
       (ignore-errors (delete-file file)))))
+
+(ert-deftest maillist-tests-translate-logical-paragraphs ()
+  "Decoupled `maillist' provider joins 72-col wrapped lines and quotes into logical paragraphs and skips sidebar/diff/signature."
+  (let ((seen nil)
+        (etaf-translate-state-file nil)
+        (etaf-translate-enable-disk-cache nil)
+        (buf (generate-new-buffer "*maillist*")))
+    (should (memq 'maillist (etaf-translate-providers)))
+    (etaf-translate-register-engine
+     'test-ml-provider
+     :supports-batch t
+     :translate
+     (lambda (req on-done _on-error)
+       (let ((units (plist-get req :units)))
+         (setq seen (append seen units))
+         (funcall on-done
+                  (mapcar (lambda (s) (concat "邮译：" s)) units)))
+       nil))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (etaf-view
+            (flex :flex-direction 'row :width 'stretch :height '(lh 30)
+              ;; Left thread sidebar (MUST NOT be translated).
+              (column :width '(ch 30) :flex-shrink 0
+                (box :role 'button :width 'stretch
+                  (text "Sidebar thread item should stay untranslated")))
+              ;; Right maillist reader region.
+              (flex :flex-direction 'column :flex-grow 1 :width 'stretch
+                    :region '(:id reader :label "邮件正文")
+                (column :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
+                  (etaf-label :text "[NonGNU ELPA] New package: tvwall" :variant 'heading)
+                  (box :height '(lh 1)))
+                (column :width 'stretch :flex-grow 1 :overflow 'scroll
+                        :role 'region :aria-label "邮件正文" :item-gap '(lh 0)
+                  (column :width 'stretch :item-gap '(lh 0)
+                    ;; Message body lines container (:padding-left '(ch 3)).
+                    (column :width 'stretch :item-gap '(lh 0) :padding-left '(ch 3)
+                      ;; 3-line wrapped quote block
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (box :width 'stretch :background-color "#2c3940"
+                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
+                          (etaf-label :text "> First wrapped line of quoted" :variant 'muted)))
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (box :width 'stretch :background-color "#2c3940"
+                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
+                          (etaf-label :text "> argument in this discussion." :variant 'muted)))
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (box :width 'stretch :background-color "#2c3940"
+                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
+                          (etaf-label :text ">" :variant 'muted)))
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (box :width 'stretch :background-color "#2c3940"
+                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
+                          (etaf-label :text "> Second quoted sentence." :variant 'muted)))
+                      ;; Blank spacer
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (box :height '(lh 1)))
+                      ;; 2-line wrapped prose paragraph
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (flex :width 'stretch
+                          (etaf-label :text "First of all, the submitter themselves has")))
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (flex :width 'stretch
+                          (etaf-label :text "retracted their proposal cleanly.")))
+                      ;; Blank spacer
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (box :height '(lh 1)))
+                      ;; Patch diff line (must be skipped)
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (flex :width 'stretch :background-color "#1d3b2b"
+                          (etaf-label :text "+ (defun patched-fn () t)")))
+                      ;; Signature block (must be skipped)
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (flex :width 'stretch (etaf-label :text "-- ")))
+                      (column :width 'stretch :item-gap '(lh 0)
+                        (flex :width 'stretch (etaf-label :text "Best regards, Maintainer")))))))))
+           '(:viewport-width 960 :viewport-height 30))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (should (equal (etaf-translate-current-site rt) "maillist"))
+            (etaf-translate-enable rt :engine 'test-ml-provider
+                                   :cache (etaf-translate-cache-create))
+            ;; Exactly 4 logical units: heading + 2 quote paragraphs + 1 prose paragraph!
+            (should (= 4 (length seen)))
+            (should (member "[NonGNU ELPA] New package: tvwall" seen))
+            (should (member "First wrapped line of quoted argument in this discussion." seen))
+            (should (member "Second quoted sentence." seen))
+            (should (member "First of all, the submitter themselves has retracted their proposal cleanly." seen))
+            ;; Sidebar, diff and signature were NEVER sent to the engine.
+            (should-not (cl-some (lambda (u) (string-search "Sidebar" u)) seen))
+            (should-not (cl-some (lambda (u) (string-search "patched-fn" u)) seen))
+            (should-not (cl-some (lambda (u) (string-search "Best regards" u)) seen))
+            ;; Rendered text has full-paragraph translation once, never line-by-line or "| >".
+            (let ((txt (with-current-buffer buf
+                         (buffer-substring-no-properties (point-min) (point-max)))))
+              (should (string-search "邮译：First of all, the submitter themselves has retracted their proposal cleanly." txt))
+              (should (string-search "邮译：First wrapped line of quoted argument in this discussion." txt))
+              (should-not (string-search "邮译：>" txt)))
+            ;; Replace mode hides wrapped prefix line and renders full paragraph once.
+            (etaf-translate-set-mode 'replace rt)
+            (let ((rtxt (with-current-buffer buf
+                          (buffer-substring-no-properties (point-min) (point-max)))))
+              (should (string-search "邮译：First of all, the submitter themselves has retracted their proposal cleanly." rtxt))
+              (should-not (string-search "First of all, the submitter themselves has\n" rtxt)))
+            ;; Switching back to bilingual-stacked restores wrapped original lines cleanly.
+            (etaf-translate-set-mode 'bilingual-stacked rt)
+            (let ((btxt (with-current-buffer buf
+                          (buffer-substring-no-properties (point-min) (point-max)))))
+              (should (string-search "First of all, the submitter themselves has" btxt))
+              (should (string-search "retracted their proposal cleanly." btxt)))
+            (etaf-translate-disable rt)
+            (should-not (string-search "邮译："
+                                       (with-current-buffer buf
+                                         (buffer-substring-no-properties (point-min) (point-max)))))))
+      (etaf-translate-unregister-engine 'test-ml-provider)
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-translate-disable rt))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
 
 (provide 'maillist-tests)
 ;;; maillist-tests.el ends here

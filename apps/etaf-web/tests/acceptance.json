@@ -9,7 +9,11 @@
     "../etaf-ui",
     "../etaf-doc",
     "../ebox",
-    "../ecss"
+    "../ecss",
+    "../ekp",
+    "../etaf-posframe",
+    "../etaf-ext",
+    "../etaf-translate"
   ],
   "support": []
 }

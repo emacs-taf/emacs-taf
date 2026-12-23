@@ -56,23 +56,14 @@ full-buffer backdrop repaints.  Individual components may override this via
   "Initial brightness before easing down to TARGET."
   (min 1.0 (max target (+ target 0.08))))
 
-(defvar etaf-ui-modal-host-function nil
-  "Function projecting a centered modal dialog into a child frame, or nil.
-Called with a spec plist (:key :parent-buffer :parent-window :panel :title
-:width-px :height-rows :max-height-rows :help-p :theme :appearance :view
-:on-close) when `etaf-ui-modal-use-child-frame' is non-nil on a graphical
-display.  Must return a handle plist (:update FN :close FN :frame FRAME
-:runtime-fn FN), or nil to keep rendering inside the parent buffer.
-`etaf-posframe' installs its child-frame modal host here automatically when
-loaded.")
-
 (defvar etaf-ui-modal-use-child-frame nil
   "When non-nil, project centered modal dialogs into a child frame.
 Default nil keeps centered dialogs rendered in-buffer via Ebox for instant
 incremental updates and consistent cross-platform behavior on macOS, Windows
-and Linux.  Set non-nil together with `etaf-ui-modal-host-function' (installed
-automatically by `etaf-posframe') to opt into native child-frame modals on
-graphical displays; batch and terminal displays always render in-buffer.")
+and Linux.  Set non-nil together with a registered `child-frame' Portal host
+(installed via `etaf-portal-register-host', for example by `etaf-posframe')
+to opt into native child-frame modals on graphical displays; batch and
+terminal displays always render in-buffer.")
 
 (defvar-local etaf-ui--help-portal-buffer nil
   "Non-nil in a modal child-frame buffer currently presenting `etaf-key-help'.")
@@ -326,22 +317,8 @@ in-buffer dialog stands out cleanly against its dimmed backdrop."
       0)))
 
 (defun etaf-ui--modal-host-fn ()
-  "Return the active modal child-frame host function, or nil.
-When `etaf-ui-modal-use-child-frame' is non-nil and no host has been registered
-yet, lazily load `etaf-posframe' if available on `load-path'."
-  (or (and (functionp etaf-ui-modal-host-function)
-           etaf-ui-modal-host-function)
-      (and (fboundp 'etaf-portal-host)
-           (etaf-portal-host 'child-frame))
-      (when (and etaf-ui-modal-use-child-frame
-                 (not noninteractive)
-                 (plist-get (etaf-display-capabilities) :child-frame)
-                 (locate-library "etaf-posframe"))
-        (ignore-errors (load "etaf-posframe" t t))
-        (or (and (functionp etaf-ui-modal-host-function)
-                 etaf-ui-modal-host-function)
-            (and (fboundp 'etaf-portal-host)
-                 (etaf-portal-host 'child-frame))))))
+  "Return the registered `child-frame' Portal host function, or nil."
+  (etaf-portal-host 'child-frame))
 
 (defun etaf-ui--portal-eligible-p (modal center anchor side)
   "Return non-nil when a surface may project into a modal child frame."

@@ -96,25 +96,23 @@ Every documented variable, grouped by the chapter that defines it. Each row link
 | [`etaf-media-video-extensions`](native-video.md#variable-etaf-media-video-extensions) | Canonical lowercase video file extensions recognized by `etaf-media`. |
 | [`etaf-media-audio-extensions`](native-video.md#variable-etaf-media-audio-extensions) | Canonical lowercase audio file extensions recognized by `etaf-media`. |
 | [`etaf-media-autoplay-animations`](native-video.md#variable-etaf-media-autoplay-animations) | Whether `etaf-animated-image` instances start playing automatically when visible. |
-| [`etaf-video-driver`](applications.md#variable-etaf-video-driver) | Optional video playback driver plist registered by `etaf-media` for decoupled UI consumers. |
 
 ## Overlays
 
 | Variable | Purpose |
 | --- | --- |
-| [`etaf-pip-frame-backend`](applications.md#variable-etaf-pip-frame-backend) | Optional graphical child-frame host backend plist used by `etaf-pip-open`; `etaf-posframe` installs its unified pool automatically. |
-| [`etaf-ui-modal-host-function`](ui-overlays.md#variable-etaf-ui-modal-host-function) | Optional child-frame modal host callback for centered `etaf-dialog` modals; `etaf-posframe` installs it automatically. |
-| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | Whether centered `etaf-dialog` modals project into a floating child frame on graphical displays; default nil (in-buffer rendering). |
+| [`etaf-ui-modal-use-child-frame`](ui-overlays.md#variable-etaf-ui-modal-use-child-frame) | Whether centered `etaf-dialog` modals project through the registered `child-frame` Portal host on graphical displays; default nil (in-buffer rendering). |
 | [`etaf-ui-modal-backdrop-brightness`](ui-overlays.md#variable-etaf-ui-modal-backdrop-brightness) | Default brightness factor (`0.0`..`1.0`, default `0.86`) applied to modal backdrop scrims behind `etaf-dialog` and `etaf-drawer`. |
 | [`etaf-ui-modal-placement`](ui-overlays.md#variable-etaf-ui-modal-placement) | Default placement (`center`, `right`, `left`, `top`, or `bottom`; default `center`) used by `etaf-dialog` when `:placement` is omitted. |
 | [`etaf-ui-modal-backdrop-animated`](ui-overlays.md#variable-etaf-ui-modal-backdrop-animated) | Whether modal backdrop dimming animates over timer ticks on open (default nil, single-pass dim). |
 | [`etaf-ui-theme-family`](ui-overview.md#variable-etaf-ui-theme-family) | Default paired Light/Dark dual-theme family across ETAF applications (`paper` by default; 18 built-in families, `native`, or custom). |
 | [`etaf-ui-theme-appearance`](ui-overview.md#variable-etaf-ui-theme-appearance) | Light/dark appearance policy across ETAF applications (`auto`, `light`, or `dark`; default `auto`). |
 | [`etaf-ui-custom-themes`](ui-overview.md#variable-etaf-ui-custom-themes) | Declarative alist of user-defined or overridden paired Light/Dark theme families. |
-| [`etaf-ui-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-ui-media-use-posframe) | Whether `etaf-media-viewer` and `etaf-media-open` present media in a centered `etaf-posframe` child frame on graphical displays; default t. |
-| [`etaf-ui-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-ui-media-viewer-theme) | Color mode for `etaf-media-viewer` and `etaf-media-open` (`auto` follows the active theme, `dark` or `light`); default `auto`. |
-| [`etaf-ui-media-card-frame-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-frame-padding) | Default symmetrical pixel gap between a 1px media frame border and visual media in `etaf-media-card`; default 2. |
-| [`etaf-ui-media-card-audio-padding`](ui-media-and-reactions.md#variable-etaf-ui-media-card-audio-padding) | Default Ebox `:padding` spec for inline audio cards rendered by `etaf-media-card`; default `'((px 8) (ch 2))`. |
+| [`etaf-media-use-posframe`](ui-media-and-reactions.md#variable-etaf-media-use-posframe) | Whether `etaf-media-viewer` and `etaf-media-open` present media in a centered child-frame portal on graphical displays when a `child-frame` Portal host is registered; default t. |
+| [`etaf-media-viewer-theme`](ui-media-and-reactions.md#variable-etaf-media-viewer-theme) | Color mode for `etaf-media-viewer` and `etaf-media-open` (`auto` follows the active theme, `dark` or `light`); default `auto`. |
+| [`etaf-media-open-video-function`](ui-media-and-reactions.md#variable-etaf-media-open-video-function) | Optional function `(SOURCE)` opening a video in an external ETAF player; default nil. |
+| [`etaf-media-card-frame-padding`](ui-media-and-reactions.md#variable-etaf-media-card-frame-padding) | Default symmetrical pixel gap between a 1px media frame border and visual media in `etaf-media-card`; default 2. |
+| [`etaf-media-card-audio-padding`](ui-media-and-reactions.md#variable-etaf-media-card-audio-padding) | Default Ebox `:padding` spec for inline audio cards rendered by `etaf-media-card`; default `'((px 8) (ch 2))`. |
 
 ## Icons
 

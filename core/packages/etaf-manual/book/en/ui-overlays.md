@@ -48,7 +48,7 @@ Show a controlled modal panel using the same floating surface as Popover.
 
 **Arguments.** OPEN is a value, ref or computed. TITLE defaults to `"Dialog"`. PLACEMENT is optional `center`, `right`, `left`, `top`, or `bottom` (default nil, inheriting `etaf-ui-modal-placement`). WIDTH defaults to `(ch 48)`. HEIGHT is nil or `(lh N)` with positive N, bounding the panel to text rows within the visible window. COMPACT removes the body's vertical air so short forms stay dense. CLOSE-LABEL defaults to `"Close"`; nil omits the default footer button so the footer slot orders every action. BACKDROP defaults to t. BACKDROP-BRIGHTNESS is an optional `0..1` brightness factor (default nil, inheriting `etaf-ui-modal-backdrop-brightness`). ON-CLOSE is required. KEYS and KEYMAP declare the panel Host's scoped `:keys` or static native Emacs `:keymap`, and ON-DIRECTION declares `:on-direction`. ANIMATED defaults to `'inherit` (`etaf-ui-modal-backdrop-animated`, default nil), dimming the backdrop smoothly over the shared animation clock when non-nil.
 
-**Semantics.** By default, the dialog renders in-buffer and centers itself both horizontally and vertically within the visible viewport without creating an OS child window, and it never moves the application's geometry or global focus policy. When `etaf-ui-modal-use-child-frame` is explicitly enabled and `etaf-ui-modal-host-function` is installed (for example automatically by `etaf-posframe`), centered dialogs project their card into a floating child frame on graphical displays over the uniformly dimmed parent canvas; batch and non-graphical displays always render in-buffer. The header shows TITLE and a pointer-only `x` that requests ON-CLOSE, and Escape does the same, so a modal always has a keyboard exit. With BACKDROP (the default) the backdrop dims the root canvas uniformly — including box border decorations, named faces and the surrounding buffer canvas — while keeping the covered application, text and images included, visible; covered controls and their focus targets stay blocked. A pointer press on the backdrop requests ON-CLOSE without clicking through to the background; a press inside the panel does not dismiss it. Nested modal backdrops dismiss their own topmost surface, not the covered parent. With BACKDROP nil no backdrop is painted at all and the caller owns any outside-click policy. A fixed HEIGHT needs the body rows plus five for the header, body air and footer; a too-short window clips the dialog body instead of overflowing the frame. Dialogs own no form data.
+**Semantics.** By default, the dialog renders in-buffer and centers itself both horizontally and vertically within the visible viewport without creating an OS child window, and it never moves the application's geometry or global focus policy. When `etaf-ui-modal-use-child-frame` is explicitly enabled and a `child-frame` Portal host is registered via `etaf-portal-register-host` (for example automatically by `etaf-posframe`), centered dialogs project their card into a floating child frame on graphical displays over the uniformly dimmed parent canvas; batch and non-graphical displays always render in-buffer. The header shows TITLE and a pointer-only `x` that requests ON-CLOSE, and Escape does the same, so a modal always has a keyboard exit. With BACKDROP (the default) the backdrop dims the root canvas uniformly — including box border decorations, named faces and the surrounding buffer canvas — while keeping the covered application, text and images included, visible; covered controls and their focus targets stay blocked. A pointer press on the backdrop requests ON-CLOSE without clicking through to the background; a press inside the panel does not dismiss it. Nested modal backdrops dismiss their own topmost surface, not the covered parent. With BACKDROP nil no backdrop is painted at all and the caller owns any outside-click policy. A fixed HEIGHT needs the body rows plus five for the header, body air and footer; a too-short window clips the dialog body instead of overflowing the frame. Dialogs own no form data.
 
 **Returns.** A View.
 
@@ -64,23 +64,15 @@ Show a controlled modal panel using the same floating surface as Popover.
                (etaf-button :label "Delete" :variant 'primary :on-press #'delete)))
 ```
 
-**See also.** `etaf-popover`, `etaf-confirm-dialog`, `etaf-ui-modal-host-function`, `etaf-ui-modal-use-child-frame`.
-
-#### Variable: etaf-ui-modal-host-function
-
-Optional callback that projects a centered `etaf-dialog` (including `etaf-key-help`) into a floating child frame on graphical displays, default nil.
-
-**Semantics.** When non-nil and `etaf-ui-modal-use-child-frame` is non-nil on a graphical display, centered modal dialogs keep only their uniformly dimmed animated backdrop scrim in the parent buffer and call this function with a spec plist (`:key`, `:parent-buffer`, `:parent-window`, `:panel`, `:title`, `:width-px`, `:height-rows`, `:max-height-rows`, `:help-p`, `:theme`, `:appearance`, `:view`, `:on-close`). The host returns a handle plist (`:update`, `:close`, `:frame`, `:runtime-fn`) so reactive updates repaint in place and dismissal closes the child frame and restores focus. Loading `etaf-posframe` installs its child-frame modal host here automatically unless another host is already set.
-
-**See also.** `etaf-ui-modal-use-child-frame`, `etaf-dialog`.
+**See also.** `etaf-popover`, `etaf-confirm-dialog`, `etaf-portal-register-host`, `etaf-portal-host`, `etaf-ui-modal-use-child-frame`.
 
 #### Variable: etaf-ui-modal-use-child-frame
 
-Boolean flag controlling whether centered `etaf-dialog` modals project through `etaf-ui-modal-host-function` on graphical displays, default nil.
+Boolean flag controlling whether centered `etaf-dialog` modals project through the registered `child-frame` Portal host (`etaf-portal-host`) on graphical displays, default nil.
 
-**Semantics.** The default nil renders all modal dialogs inside the parent application buffer using single-pass viewport centering and incremental text updates for fast, uniform cross-platform behavior. Set this variable to non-nil when a child-frame modal host such as `etaf-posframe` is loaded to opt into floating child-frame modals on graphical displays. Batch and terminal displays always use in-buffer rendering regardless of this flag.
+**Semantics.** The default nil renders all modal dialogs inside the parent application buffer using single-pass viewport centering and incremental text updates for fast, uniform cross-platform behavior. Set this variable to non-nil when a `child-frame` Portal host is registered via `etaf-portal-register-host` (such as by `etaf-posframe`) to opt into floating child-frame modals on graphical displays. Batch and terminal displays always use in-buffer rendering regardless of this flag.
 
-**See also.** `etaf-ui-modal-host-function`, `etaf-dialog`.
+**See also.** `etaf-portal-register-host`, `etaf-portal-host`, `etaf-dialog`.
 
 #### Variable: etaf-ui-modal-backdrop-brightness
 

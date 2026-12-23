@@ -1369,45 +1369,5 @@ Keys include `:handle', `:engine', `:render-backend', `:mode', `:source',
 
 (add-hook 'etaf-overlay-sync-functions #'etaf-video--sync-all-gpu-instances)
 
-(setq etaf-video-driver
-      (list :component 'etaf-video
-            :source-info #'etaf-video-source-info
-            :state #'etaf-video-state
-            :play #'etaf-video-play
-            :pause #'etaf-video-pause
-            :toggle #'etaf-video-toggle-playback
-            :seek #'etaf-video-seek
-            :set-loop #'etaf-video-set-loop
-            :set-audio #'etaf-video-set-audio
-            :set-speed #'etaf-video-set-speed
-            :set-volume #'etaf-video-set-volume
-            :audio-default (lambda () etaf-video-audio)
-            :volume-default (lambda () etaf-video-audio-volume)
-            :ffplay-program (lambda () etaf-video-ffplay-program)
-            :ffmpeg-available-p #'etaf-media--video-playable-p
-            :probe #'etaf-media-probe
-            :probe-async #'etaf-media--probe-async
-            :kind #'etaf-media-kind
-            :fit-grid #'etaf-media-fit-grid
-            :audio-mpv-available-p #'etaf-media-audio--mpv-available-p
-            :audio-create #'etaf-media-audio--create
-            :audio-destroy #'etaf-media-audio--destroy
-            :audio-load #'etaf-media-audio--load
-            :audio-set-playing #'etaf-media-audio--set-playing
-            :audio-seek #'etaf-media-audio--seek
-            :audio-set-volume #'etaf-media-audio--set-volume
-            :audio-set-mute #'etaf-media-audio--set-mute
-            :audio-set-speed #'etaf-media-audio--set-speed
-            :audio-set-loop #'etaf-media-audio--set-loop
-            :audio-poll #'etaf-media-audio--poll
-            :animation-component 'etaf-animated-image
-            :animation-play #'etaf-animated-image-play
-            :animation-pause #'etaf-animated-image-pause
-            :animation-toggle #'etaf-animated-image-toggle
-            :animation-step #'etaf-animated-image-step
-            :animation-step-back #'etaf-animated-image-step-back
-            :animation-state #'etaf-animated-image-state
-            :animation-autoplay-default (lambda () etaf-media-autoplay-animations)))
-
 (provide 'etaf-media-video)
 ;;; etaf-media-video.el ends here

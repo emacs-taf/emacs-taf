@@ -323,11 +323,11 @@ Markdown 文档操作被拒绝时的条件。
 
 #### Function: etaf-doc-typeset-available-p ()
 
-当内嵌的 QuickJS + Pele + MathJax 原生动态模块已加载且就绪时返回非 nil。
+当内嵌的 QuickJS + Pele + MathJax 原生动态模块（`native/etaf-doc-typeset-native`）已加载且就绪时返回非 nil。
 
 #### Function: etaf-doc-typeset-info ()
 
-返回已加载 QuickJS 原生模块的引擎元数据 plist，不可用时返回 nil。
+返回已加载 QuickJS 原生模块（`native/etaf-doc-typeset-native`）的引擎元数据 plist，不可用时返回 nil。
 
 #### Function: etaf-doc-typeset-options-json (kind palette &optional options)
 

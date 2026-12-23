@@ -8,7 +8,6 @@ const github = 'https://github.com/emacs-taf';
 const media = 'https://etaf.top/media';
 const repoOverrides = {
   'etaf-manual': `${github}/etaf/tree/main/packages/etaf-manual`,
-  'etaf-translate': `${github}/etaf/tree/main/packages/etaf-translate`,
   'etaf-web': `${github}/emacs-taf/tree/main/apps/etaf-web`,
   'etaf-balatro': `${github}/emacs-taf/tree/main/games/etaf-balatro`,
 };

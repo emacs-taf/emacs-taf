@@ -30,23 +30,6 @@
 Native overlay backends (such as hardware video layers in `etaf-media') add
 functions here so viewport hosts stay decoupled from media packages.")
 
-(defun etaf--sync-overlays ()
-  "Invoke every function in `etaf-overlay-sync-functions', isolating errors."
-  (dolist (fn etaf-overlay-sync-functions)
-    (ignore-errors (funcall fn))))
-
-(defvar etaf-video-driver nil
-  "Optional media playback driver plist registered by `etaf-media'.
-Video keys: `:component', `:source-info', `:state', `:play', `:pause',
-`:toggle', `:seek', `:set-loop', `:audio-default', `:volume-default',
-`:ffplay-program' and `:ffmpeg-available-p'.
-Animation and probing keys: `:probe', `:fit-grid', `:kind',
-`:animation-component', `:animation-play', `:animation-pause',
-`:animation-toggle', `:animation-step', `:animation-step-back',
-`:animation-state' and `:animation-autoplay-default'.
-Consumers such as `etaf-ui' read this driver so non-media packages do not
-depend on `etaf-media'.")
-
 (defvar etaf--viewport-region-cells (make-hash-table :test #'eq :weakness 'key)
   "Reactive viewport cell of each region, keyed by its Component instance.")
 

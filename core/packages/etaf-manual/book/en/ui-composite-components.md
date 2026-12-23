@@ -323,11 +323,11 @@ Queue asynchronous `qrencode` subprocesses for uncached QR payloads in TEXTS und
 
 #### Function: etaf-doc-typeset-available-p ()
 
-Return non-nil when the embedded QuickJS + Pele + MathJax native dynamic module is loaded and ready.
+Return non-nil when the embedded QuickJS + Pele + MathJax native dynamic module (`native/etaf-doc-typeset-native`) is loaded and ready.
 
 #### Function: etaf-doc-typeset-info ()
 
-Return engine metadata plist from the loaded QuickJS native module, or nil when unavailable.
+Return engine metadata plist from the loaded QuickJS native module (`native/etaf-doc-typeset-native`), or nil when unavailable.
 
 #### Function: etaf-doc-typeset-options-json (kind palette &optional options)
 

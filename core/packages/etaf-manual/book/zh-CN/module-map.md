@@ -70,10 +70,8 @@ ETAF 的模块集最大。核心是作者模型；Runtime 是把模型接到 Ebo
 | `lisp/etaf-runtime.el` | 根挂载、提交生命周期、Runtime 查找、粘性 Host、观察与视口适配 | `lisp/etaf-txn.el`、`lisp/etaf-host-bridge.el`、`lisp/etaf-reconcile.el`、`lisp/etaf-presentation.el` |
 | `lisp/etaf-gpu.el` | 把 Ebox 布局桥接到 `egfx` 的独占 GPU 绘制后端 | Ebox |
 | `lisp/etaf-error-boundary.el` | 声明式 `etaf-error-boundary` 错误边界隔离、捕获与重置恢复 | `lisp/etaf-runtime.el`、`lisp/etaf-component.el`、`lisp/etaf-reactive.el` |
-| `lisp/etaf-portal.el` | 统一声明式 `etaf-portal`（`in-buffer`、`child-frame`、`header-line`）与宿主注册表 | `lisp/etaf-runtime.el`、`lisp/etaf-presentation.el`、`lisp/etaf-component.el` |
+| `lisp/etaf-portal.el` | 统一声明式 `etaf-portal`（`in-buffer`、`child-frame`、`header-line`）与可插拔宿主注册表（`child-frame`、`pip-frame`） | `lisp/etaf-runtime.el`、`lisp/etaf-presentation.el`、`lisp/etaf-component.el` |
 | `lisp/etaf-app.el` | 应用缓冲区：画布、主题 face、适配、声明式注册表与单次关闭 | `lisp/etaf-runtime.el`、`lisp/etaf-reactive.el`、Ebox |
-| `lisp/etaf-fullscreen.el` | 窗口级与系统帧级两档全屏生命周期 | `lisp/etaf-runtime.el`、`lisp/etaf-viewport.el`、`lisp/etaf-reactive.el` |
-| `lisp/etaf-pip.el` | 悬浮画中画子 frame 宿主与拖拽缩放 | `lisp/etaf-runtime.el`、`lisp/etaf-viewport.el`、`lisp/etaf-reactive.el`、Ebox |
 | `lisp/etaf-activity.el` | 跨应用实时活动与通知协议 | `lisp/etaf-reactive.el`、`lisp/etaf-runtime.el` |
 | `lisp/etaf-events.el` | 进入 Host 回调的 Runtime 事件入口 | `lisp/etaf-runtime.el`、`lisp/etaf-reactive.el`、Ebox |
 | `lisp/etaf-keys.el` | Host 键位表、帮助与提示键 | `lisp/etaf-runtime.el`、`lisp/etaf-error-boundary.el`、`lisp/etaf-events.el`、`lisp/etaf-pane.el`、`lisp/etaf-reactive.el`、Ebox |
@@ -81,7 +79,7 @@ ETAF 的模块集最大。核心是作者模型；Runtime 是把模型接到 Ebo
 | `lisp/etaf-pane.el` | pane 与 region 声明及导航 | `lisp/etaf-runtime.el`、`lisp/etaf-events.el`、Ebox |
 | `lisp/etaf-jump.el` | 作用域内快捷跳转标签与键盘光标选区模式 | `lisp/etaf-txn.el`、`lisp/etaf-context.el`、`lisp/etaf-events.el`、`lisp/etaf-pane.el`、`lisp/etaf-keys.el`、Ebox |
 | `lisp/etaf-help.el` | 缓冲区内模态键位帮助快照与呈现契约 | `lisp/etaf-keys.el` |
-| `lisp/etaf-viewport.el` | 嵌套视口 region、浮层同步钩子与视频驱动扩展点 | `lisp/etaf-runtime.el`、`lisp/etaf-component.el`、`lisp/etaf-events.el` |
+| `lisp/etaf-viewport.el` | 嵌套视口 region 与浮层同步钩子 | `lisp/etaf-runtime.el`、`lisp/etaf-component.el`、`lisp/etaf-events.el` |
 | `lisp/etaf-async.el` | 供 Data Controller 使用的异步操作 | `lisp/etaf-reactive.el` |
 | `lisp/etaf-process.el` | 为命令行后端运行到结束的子进程 | — |
 | `lisp/etaf-inspect.el` | 按需 Runtime 内省与实时绑定调试门面 | `lisp/etaf-view.el`、`lisp/etaf-component.el`、`lisp/etaf-reactive.el`、`lisp/etaf-context.el`、`lisp/etaf-data.el`、`lisp/etaf-runtime.el`、`lisp/etaf-events.el`、`lisp/etaf-keys.el`、`lisp/etaf-pane.el`、`lisp/etaf-help.el`、Ebox |
@@ -96,22 +94,26 @@ Runtime 按职责拆分为五个内聚模块（`lisp/etaf-txn.el`、`lisp/etaf-h
 
 <!-- index: etaf-media; etaf-posframe; etaf-media-video.el; etaf-posframe-pool.el -->
 
-原生视频播放独立在 `etaf-media` 中，将多媒体子进程与平台 C/Objective-C 动态模块隔离在 `etaf` 核心之外；浮动面板与统一的子 frame 复用池位于 `etaf-posframe`。
+原生音视频播放、媒体探测、悬浮画中画、两档全屏与媒体 UI 组件（`etaf-media-viewer`、`etaf-media-open`、`etaf-media-card`）集中在构建于 `etaf` 与 `etaf-ui` 之上的 `etaf-media` 中，将多媒体子进程与平台 C/Objective-C 动态模块隔离在 `etaf` 与 `etaf-ui` 之外；浮动面板、共享子 frame 复用池与统一的 `child-frame` / `pip-frame` Portal 宿主位于 `etaf-posframe`。
 
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
 | `etaf-media/lisp/etaf-media-source.el` | 视频源归一化、探测与帧过滤 | — |
-| `etaf-media/lisp/etaf-media-probe.el` | 统一媒体探测（`image`/`animation`/`video`/`audio`）、文件头尺寸读取与等比网格适配 | `etaf-media-source.el` |
-| `etaf-media/lisp/etaf-media-audio.el` | 播放会话的音频侧车 | `etaf-media-source.el` |
+| `etaf-media/lisp/etaf-media-probe.el` | 统一媒体探测（`image`/`animation`/`video`/`audio`）、文件头尺寸读取、缓存封面提取与等比网格适配 | `etaf-media-source.el` |
+| `etaf-media/lisp/etaf-media-audio.el` | 视频播放音频侧车与独立纯音频控制器（`libmpv` 及 `ffplay` 回退） | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-mpv.el` | 可选的跨平台 `libmpv` 播放后端与原生模块加载器 | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-session.el` | 播放会话：帧生产者、侧车与定时器 | `etaf-media-source.el`、`etaf-media-audio.el`、`etaf-media-mpv.el` |
-| `etaf-media/lisp/etaf-media-animation.el` | `etaf-animated-image` 动图组件（GIF/WebP 播放、视口/遮挡门控与句柄控制） | `etaf-media-probe.el`、ETAF、Ebox |
-| `etaf-media/lisp/etaf-media-video.el` | `etaf-video` 组件、句柄表与 ETAF 驱动/钩子注册 | `etaf-media-source.el`、`etaf-media-probe.el`、`etaf-media-session.el`、`etaf-media-animation.el`、`etaf-media-audio.el`、`etaf-media-mpv.el`、ETAF、Ebox |
-| `etaf-posframe/lisp/etaf-posframe-pool.el` | 共享图形子 frame 复用池（同时服务面板与 `etaf-pip-open`）、主题派生与选项 | ETAF、ETAF UI、Posframe |
+| `etaf-media/lisp/etaf-media-animation.el` | `etaf-animated-image` 动图组件（GIF/WebP 播放、视口/遮挡门控与句柄控制） | `etaf-media-probe.el`、`etaf-media-mpv.el`、ETAF、Ebox |
+| `etaf-media/lisp/etaf-media-video.el` | `etaf-video` 组件、句柄表与 `etaf-overlay-sync-functions` 注册 | `etaf-media-source.el`、`etaf-media-probe.el`、`etaf-media-session.el`、`etaf-media-animation.el`、`etaf-media-audio.el`、`etaf-media-mpv.el`、ETAF、Ebox |
+| `etaf-media/lisp/etaf-media-pip.el` | 悬浮画中画宿主（`etaf-pip-*`），将图形子 frame 委托给 `pip-frame` Portal 宿主 | ETAF、Ebox |
+| `etaf-media/lisp/etaf-media-fullscreen.el` | 窗口级与系统帧级两档响应式全屏生命周期（`etaf-fullscreen-*`） | ETAF、Ebox |
+| `etaf-media/lisp/etaf-media-viewer.el` | 悬浮媒体查看器（`etaf-media-viewer`）与媒体浏览器（`etaf-media-open`），将子 frame 委托给 `child-frame` Portal 宿主 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-audio.el`、`etaf-media-animation.el`、`etaf-media-video.el` |
+| `etaf-media/lisp/etaf-media-card.el` | 统一行内媒体卡片（`etaf-media-card`），覆盖静图、GIF/WebP、行内视频与音频 | ETAF、ETAF UI、`etaf-media-probe.el`、`etaf-media-audio.el`、`etaf-media-animation.el`、`etaf-media-video.el`、`etaf-media-viewer.el` |
+| `etaf-posframe/lisp/etaf-posframe-pool.el` | 共享图形子 frame 复用池（经 `etaf-portal-register-host` 注册 `pip-frame` Portal 宿主）、主题派生与选项 | ETAF、ETAF UI、Posframe |
 | `etaf-posframe/lisp/etaf-posframe-panel.el` | 面板渲染、边框、悬停/焦点追踪与生命周期 | `etaf-posframe-pool.el` |
 | `etaf-posframe/lisp/etaf-posframe-layout.el` | 实时缩放、锚点与偏移落位、堆叠与拖拽 | `etaf-posframe-pool.el`、`etaf-posframe-panel.el` |
 | `etaf-posframe/lisp/etaf-posframe-app.el` | 按键转发、焦点循环与浮动应用注册表 | `etaf-posframe-layout.el` |
-| `etaf-posframe/lisp/etaf-posframe-modal.el` | 注册到 `etaf-ui-modal-host-function` 的居中模态子 frame 宿主 | `etaf-posframe-app.el` |
+| `etaf-posframe/lisp/etaf-posframe-modal.el` | 经 `etaf-portal-register-host` 注册到 `child-frame` 的居中模态子 frame 宿主 | `etaf-posframe-app.el` |
 
 ## EKP 的模块
 
@@ -130,7 +132,7 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 
 <!-- index: etaf-ui; etaf-db; 组件族 -->
 
-组件目录按组件族划分。多数族构建在 basic 模块上，basic 拥有最简控件与共享的样式约定；icon、input、selection、surface、table 与 navigation 各族架在它上面，advanced、media 与 reactions 模块再组合这些族。存储包只有一个模块，注册一个 Data 后端。
+组件目录按组件族划分。多数族构建在 basic 模块上，basic 拥有最简控件与共享的样式约定；icon、input、selection、surface、table 与 navigation 各族架在它上面，advanced 与 reactions 模块再组合这些族。存储包只有一个模块，注册一个 Data 后端。
 
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
@@ -154,8 +156,6 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 | `lisp/etaf-ui-table.el` | table 与 list | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-data.el` | data grid 与 pagination | `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-advanced.el` | date picker、tree、calendar 与 command palette | `lisp/etaf-ui-input.el`、`lisp/etaf-ui-navigation.el`、`lisp/etaf-ui-surface.el`、`lisp/etaf-ui-table.el` |
-| `lisp/etaf-ui-media.el` | 媒体查看器（`image`、`animation`、`video`、`audio`） | `lisp/etaf-ui-icon.el`、`lisp/etaf-ui-selection.el`、`lisp/etaf-ui-surface.el` |
-| `lisp/etaf-ui-media-card.el` | 统一行内媒体卡片（`etaf-media-card`） | `lisp/etaf-ui-style.el`、`lisp/etaf-ui-media.el` |
 | `lisp/etaf-ui-reactions.el` | reactions | `lisp/etaf-ui-icon.el`、`lisp/etaf-ui-surface.el` |
 | `lisp/etaf-ui-window.el` | window chrome、window controls、resizable panel 与 pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | tile grid | `lisp/etaf-ui-basic.el` |
@@ -169,7 +169,7 @@ EKP 独立于其它包：它的两个底模块是纯的，布局模块是它们�
 | `etaf-doc/lisp/etaf-doc-markdown.el` | Markdown 块与行内 View 渲染及 TeX 公式纯文本回退 | `etaf-doc-markdown-parse.el`、`etaf-doc-highlight.el`、ETAF、ETAF UI |
 | `etaf-doc/lisp/etaf-doc-cache.el` | 有界 LRU 磁盘缓存清理与异步远程 HTTP(S) 图片缓存 | — |
 | `etaf-doc/lisp/etaf-doc-qrcode.el` | 异步 `qrencode` 二维码 PNG 生成与缓存 | `etaf-doc-cache.el` |
-| `etaf-doc/lisp/etaf-doc-typeset.el` | 共享 QuickJS + Pele + MathJax 原生后台线程与像素网格换算 | `etaf-doc-cache.el` |
+| `etaf-doc/lisp/etaf-doc-typeset.el` | 共享 QuickJS + Pele + MathJax 原生后台线程（`native/etaf-doc-typeset-native`）与像素网格换算 | `etaf-doc-cache.el` |
 | `etaf-doc/lisp/etaf-doc-assets.el` | 工作区沙箱文件切片、符号内省、目录树与异步 VCS 日志/差异 | — |
 | `etaf-doc/lisp/etaf-doc-protocol.el` | 文档属性类型转换与校验、节点注册表与扩展目录加载器 | — |
 | `etaf-doc/lisp/etaf-doc-widgets.el` | 共享编辑类组件（按钮、胶囊、状态徽章、提示条、进度条、折线图、源码卡） | ETAF |

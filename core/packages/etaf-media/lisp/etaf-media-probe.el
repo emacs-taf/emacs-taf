@@ -29,7 +29,7 @@
 (defvar etaf-video-ffplay-program)
 
 (defconst etaf-media-image-extensions
-  '("png" "jpg" "jpeg" "gif" "webp" "bmp" "svg" "tif" "tiff")
+  '("png" "jpg" "jpeg" "gif" "webp" "bmp" "svg" "tif" "tiff" "avif" "ico")
   "File extensions recognized as static or animated images.")
 
 (defconst etaf-media-video-extensions
@@ -715,6 +715,361 @@ beyond natural size to fill the box; nil (default) caps scale at 1.0."
              (fitted-h (* nh (/ (* cols cw) nw)))
              (rows (max 1 (min max-r (round (/ fitted-h ch))))))
         (cons cols rows)))))
+
+;;;; Shared formatting, audio metadata/cover and video poster extraction
+
+(defun etaf-media--clock (seconds)
+  "Return SECONDS as M:SS, or H:MM:SS from one hour."
+  (let ((total (max 0 (floor (or seconds 0)))))
+    (if (>= total 3600)
+        (format "%d:%02d:%02d" (/ total 3600) (/ (% total 3600) 60) (% total 60))
+      (format "%d:%02d" (/ total 60) (% total 60)))))
+
+(defun etaf-media--human-size (bytes)
+  "Format BYTES as a concise human-readable file size."
+  (when (and (numberp bytes) (>= bytes 0))
+    (cond
+     ((>= bytes (* 1024 1024)) (format "%.1f MB" (/ (float bytes) (* 1024 1024))))
+     ((>= bytes 1024) (format "%d KB" (round (/ (float bytes) 1024))))
+     (t (format "%d B" bytes)))))
+
+(defun etaf-media--supported-file-p (path)
+  "Return non-nil when PATH is a regular readable file with a media extension."
+  (and (stringp path)
+       (file-readable-p path)
+       (not (file-directory-p path))
+       (let ((ext (etaf-media--source-extension path)))
+         (and (not (string-empty-p ext))
+              (or (member ext etaf-media-image-extensions)
+                  (member ext etaf-media-video-extensions)
+                  (member ext etaf-media-audio-extensions))))))
+
+(defvar etaf-media-probe--audio-meta-cache (make-hash-table :test #'equal)
+  "Cached audio metadata and extracted cover paths keyed by file identity.")
+
+(defvar etaf-media-probe--audio-meta-pending (make-hash-table :test #'equal)
+  "In-flight async audio metadata/cover callback lists keyed by file identity.")
+
+(defvar etaf-media-probe--poster-cache (make-hash-table :test #'equal)
+  "Cache mapping (VIDEO-PATH . MTIME) to extracted JPEG poster file path.")
+
+(defvar etaf-media-probe--poster-pending (make-hash-table :test #'equal)
+  "In-flight async poster extraction callbacks keyed by (VIDEO-PATH . MTIME).")
+
+(defun etaf-media-probe--audio-tag (tags &rest keys)
+  "Look up first non-empty string in alist TAGS matching KEYS ignoring case."
+  (when (listp tags)
+    (let ((wanted (mapcar #'downcase keys))
+          (found nil))
+      (dolist (pair tags)
+        (when (and (not found) (consp pair) (stringp (cdr pair)))
+          (let ((k (downcase (if (symbolp (car pair))
+                                 (symbol-name (car pair))
+                               (format "%s" (car pair)))))
+                (v (string-trim (cdr pair))))
+            (when (and (member k wanted) (not (string-empty-p v)))
+              (setq found v)))))
+      found)))
+
+(defun etaf-media-probe--format-khz (rate)
+  "Format sample RATE in Hz as a concise kHz string, or nil."
+  (let ((n (cond ((numberp rate) (float rate))
+                 ((stringp rate) (string-to-number rate))
+                 (t 0.0))))
+    (when (> n 0)
+      (let ((khz (/ n 1000.0)))
+        (if (= khz (floor khz))
+            (format "%d kHz" (floor khz))
+          (format "%.1f kHz" khz))))))
+
+(defun etaf-media-probe--format-kbps (rate)
+  "Format bit RATE in bits/sec as a concise kbps string, or nil."
+  (let ((n (cond ((numberp rate) (float rate))
+                 ((stringp rate) (string-to-number rate))
+                 (t 0.0))))
+    (when (>= n 1000)
+      (format "%d kbps" (round (/ n 1000.0))))))
+
+(defun etaf-media-probe--cover-path (cache-id)
+  "Return cached JPEG cover path for CACHE-ID."
+  (expand-file-name
+   (format "%s.jpg" cache-id)
+   (expand-file-name "etaf-media-covers" temporary-file-directory)))
+
+(defun etaf-media-probe--file-ready-p (path)
+  "Return non-nil when cached extracted image PATH exists and is non-empty."
+  (and (file-readable-p path)
+       (> (or (file-attribute-size (file-attributes path)) 0) 0)))
+
+(defun etaf-media-probe--store-audio-meta (key result)
+  "Cache audio metadata RESULT under KEY."
+  (when (>= (hash-table-count etaf-media-probe--audio-meta-cache) 128)
+    (clrhash etaf-media-probe--audio-meta-cache))
+  (puthash key result etaf-media-probe--audio-meta-cache))
+
+(defun etaf-media-probe--extract-cover-async (file cache-id key base-result cbs)
+  "Extract embedded album artwork from FILE asynchronously and notify CBS."
+  (let* ((out (etaf-media-probe--cover-path cache-id))
+         (dir (file-name-directory out))
+         (ffmpeg (executable-find
+                  (or (and (boundp 'etaf-video-ffmpeg-program)
+                           etaf-video-ffmpeg-program)
+                      "ffmpeg"))))
+    (cond
+     ((etaf-media-probe--file-ready-p out)
+      (let ((full (plist-put (copy-sequence base-result) :cover out)))
+        (etaf-media-probe--store-audio-meta key full)
+        (dolist (cb cbs) (when (functionp cb) (funcall cb)))))
+     ((and ffmpeg
+           (plist-get (etaf-display-capabilities) :pixels)
+           (not noninteractive))
+      (unless (file-directory-p dir)
+        (condition-case nil (make-directory dir t) (file-error nil)))
+      (let ((tmp (concat out ".part.jpg")))
+        (condition-case nil
+            (make-process
+             :name "etaf-media-cover"
+             :command (list ffmpeg "-v" "error" "-y" "-i" file
+                            "-an" "-map" "0:v:0" "-frames:v" "1"
+                            "-q:v" "2" tmp)
+             :buffer nil
+             :connection-type 'pipe
+             :noquery t
+             :sentinel
+             (lambda (proc _ev)
+               (when (memq (process-status proc) '(exit signal))
+                 (when (and (eq (process-status proc) 'exit)
+                            (zerop (process-exit-status proc))
+                            (etaf-media-probe--file-ready-p tmp))
+                   (condition-case nil (rename-file tmp out t) (file-error nil))
+                   (when (etaf-media-probe--file-ready-p out)
+                     (let ((full (plist-put (copy-sequence base-result) :cover out)))
+                       (etaf-media-probe--store-audio-meta key full)
+                       (dolist (cb cbs)
+                         (when (functionp cb) (funcall cb))))))
+                 (when (file-exists-p tmp)
+                   (condition-case nil (delete-file tmp) (file-error nil))))))
+          (error nil)))))))
+
+(defun etaf-media-probe--audio-metadata (src &optional on-ready)
+  "Return metadata plist for local audio SRC without blocking the UI thread.
+Returns cached tags/cover immediately on cache hit.  On a cold file during
+interactive sessions, returns an instant file-stat fallback and probes ID3
+tags plus embedded album cover asynchronously via `ffprobe'/`ffmpeg',
+invoking ON-READY when richer metadata becomes available."
+  (when (and (stringp src)
+             (not (etaf-media--remote-url-p src))
+             (file-readable-p src)
+             (not (file-directory-p src)))
+    (let* ((true (condition-case nil (file-truename src)
+                   (file-error (expand-file-name src))))
+           (attrs (condition-case nil (file-attributes true)
+                    (file-error nil)))
+           (fsize (and attrs (file-attribute-size attrs)))
+           (mtime (and attrs (file-attribute-modification-time attrs)))
+           (graphic-p (and (plist-get (etaf-display-capabilities) :pixels)
+                           (not noninteractive)))
+           (key (list true fsize mtime graphic-p))
+           (missing (make-symbol "miss"))
+           (cached (gethash key etaf-media-probe--audio-meta-cache missing)))
+      (if (not (eq cached missing))
+          cached
+        (let* ((ext (upcase (or (file-name-extension true) "")))
+               (parent (file-name-nondirectory
+                        (directory-file-name (file-name-directory true))))
+               (size-str (and fsize (etaf-media--human-size fsize)))
+               (codec (unless (string-empty-p ext) ext))
+               (fallback (list :title nil :artist nil :album nil
+                               :codec codec :bitrate nil
+                               :sample-rate nil :channels nil
+                               :size size-str
+                               :folder (unless (string-empty-p parent) parent)
+                               :cover nil))
+               (ffprobe (and (not noninteractive)
+                             (executable-find etaf-video-ffprobe-program))))
+          (if (not ffprobe)
+              (progn
+                (etaf-media-probe--store-audio-meta key fallback)
+                fallback)
+            (let ((existing (gethash key etaf-media-probe--audio-meta-pending)))
+              (if existing
+                  (when (functionp on-ready)
+                    (puthash key (cons on-ready existing)
+                             etaf-media-probe--audio-meta-pending))
+                (puthash key (if (functionp on-ready) (list on-ready) (list #'ignore))
+                         etaf-media-probe--audio-meta-pending)
+                (let ((buf (generate-new-buffer " *etaf-media audio-meta*")))
+                  (condition-case nil
+                      (make-process
+                       :name "etaf-media-audio-meta"
+                       :command (list ffprobe "-v" "quiet"
+                                      "-print_format" "json"
+                                      "-show_format" "-show_streams"
+                                      true)
+                       :buffer buf
+                       :connection-type 'pipe
+                       :noquery t
+                       :sentinel
+                       (lambda (proc _ev)
+                         (when (memq (process-status proc) '(exit signal))
+                           (let ((cbs (gethash key etaf-media-probe--audio-meta-pending))
+                                 (title nil) (artist nil) (album nil)
+                                 (res-codec codec) (bitrate nil)
+                                 (sample-rate nil) (channels nil)
+                                 (has-cover nil))
+                             (remhash key etaf-media-probe--audio-meta-pending)
+                             (when (buffer-live-p buf)
+                               (when (and (eq (process-status proc) 'exit)
+                                          (zerop (process-exit-status proc)))
+                                 (let* ((json-str (with-current-buffer buf (buffer-string)))
+                                        (data (condition-case nil
+                                                  (json-parse-string json-str
+                                                                     :object-type 'alist
+                                                                     :array-type 'list)
+                                                (json-parse-error nil))))
+                                   (when (consp data)
+                                     (let* ((fmt (alist-get 'format data))
+                                            (streams (alist-get 'streams data))
+                                            (audio-stream
+                                             (cl-find-if (lambda (s)
+                                                           (equal (alist-get 'codec_type s) "audio"))
+                                                         streams))
+                                            (cover-stream
+                                             (cl-find-if
+                                              (lambda (s)
+                                                (and (equal (alist-get 'codec_type s) "video")
+                                                     (eql (alist-get 'attached_pic
+                                                                     (alist-get 'disposition s))
+                                                          1)))
+                                              streams))
+                                            (tags (append (alist-get 'tags fmt)
+                                                          (alist-get 'tags audio-stream))))
+                                       (setq title (etaf-media-probe--audio-tag tags "title")
+                                             artist (etaf-media-probe--audio-tag
+                                                     tags "artist" "album_artist" "composer")
+                                             album (etaf-media-probe--audio-tag tags "album")
+                                             has-cover (and cover-stream t))
+                                       (when-let* ((cn (alist-get 'codec_name audio-stream))
+                                                   ((stringp cn)) ((not (string-empty-p cn))))
+                                         (setq res-codec (if (string-prefix-p "pcm_" (downcase cn))
+                                                             "PCM"
+                                                           (upcase cn))))
+                                       (setq bitrate
+                                             (etaf-media-probe--format-kbps
+                                              (or (alist-get 'bit_rate audio-stream)
+                                                  (alist-get 'bit_rate fmt)))
+                                             sample-rate
+                                             (etaf-media-probe--format-khz
+                                              (alist-get 'sample_rate audio-stream)))
+                                       (when-let* ((ch (alist-get 'channels audio-stream))
+                                                   ((integerp ch)) ((> ch 0)))
+                                         (setq channels
+                                               (pcase ch
+                                                 (1 "Mono")
+                                                 (2 "Stereo")
+                                                 (_ (format "%dch" ch)))))))))
+                               (kill-buffer buf))
+                             (let* ((cache-id (when (and has-cover graphic-p)
+                                                (secure-hash 'sha1
+                                                             (format "%s:%S:%S" true fsize mtime))))
+                                    (ready-cover (and cache-id
+                                                      (let ((p (etaf-media-probe--cover-path cache-id)))
+                                                        (when (etaf-media-probe--file-ready-p p) p))))
+                                    (result
+                                     (list :title title :artist artist :album album
+                                           :codec res-codec :bitrate bitrate
+                                           :sample-rate sample-rate :channels channels
+                                           :size size-str
+                                           :folder (unless (string-empty-p parent) parent)
+                                           :cover ready-cover)))
+                               (etaf-media-probe--store-audio-meta key result)
+                               (dolist (cb cbs)
+                                 (when (functionp cb) (funcall cb)))
+                               (when (and cache-id (not ready-cover))
+                                 (etaf-media-probe--extract-cover-async
+                                  true cache-id key result cbs)))))))
+                    (error
+                     (remhash key etaf-media-probe--audio-meta-pending)
+                     (when (buffer-live-p buf) (kill-buffer buf)))))))
+            fallback))))))
+
+(defun etaf-media-probe--poster-dir ()
+  "Return canonical cache directory for extracted video poster thumbnails."
+  (expand-file-name "etaf-media-posters"
+                    (file-truename temporary-file-directory)))
+
+(defun etaf-media-probe--video-poster (video-path &optional on-ready)
+  "Return cached first-frame JPEG poster path for local VIDEO-PATH, or nil.
+Never blocks the UI thread: when no cached thumbnail exists on disk yet and
+ON-READY is non-nil on a graphical display, launches one deduplicated async
+`ffmpeg' extraction (downscaled to 640px wide) and invokes ON-READY on exit."
+  (when (and (plist-get (etaf-display-capabilities) :pixels)
+             (stringp video-path)
+             (file-readable-p video-path)
+             (not (file-directory-p video-path)))
+    (when-let* ((attrs (file-attributes video-path))
+                (mtime (file-attribute-modification-time attrs)))
+      (let* ((key (cons (file-truename video-path) mtime))
+             (cached (gethash key etaf-media-probe--poster-cache)))
+        (if (and cached (file-readable-p cached))
+            cached
+          (let* ((dir (etaf-media-probe--poster-dir))
+                 (out (expand-file-name
+                       (format "%s.jpg" (sha1 (format "%s:%S" (car key) mtime)))
+                       dir))
+                 (ffmpeg (and (not noninteractive)
+                              (executable-find
+                               (or (and (boundp 'etaf-video-ffmpeg-program)
+                                        etaf-video-ffmpeg-program)
+                                   "ffmpeg")))))
+            (if (file-readable-p out)
+                (progn
+                  (when (>= (hash-table-count etaf-media-probe--poster-cache) 64)
+                    (clrhash etaf-media-probe--poster-cache))
+                  (puthash key out etaf-media-probe--poster-cache))
+              (when (and (functionp on-ready) ffmpeg)
+                (let ((existing (gethash key etaf-media-probe--poster-pending)))
+                  (if existing
+                      (puthash key (cons on-ready existing)
+                               etaf-media-probe--poster-pending)
+                    (unless (file-directory-p dir)
+                      (condition-case nil (make-directory dir t) (file-error nil)))
+                    (when (file-directory-p dir)
+                      (puthash key (list on-ready)
+                               etaf-media-probe--poster-pending)
+                      (let ((tmp (concat out ".part.jpg")))
+                        (condition-case nil
+                            (make-process
+                             :name "etaf-media-poster"
+                             :command (list ffmpeg "-y" "-hide_banner"
+                                            "-loglevel" "error"
+                                            "-ss" "0.1" "-i" video-path
+                                            "-frames:v" "1"
+                                            "-vf" "scale='min(640,iw)':-2"
+                                            "-q:v" "5" tmp)
+                             :buffer nil
+                             :connection-type 'pipe
+                             :noquery t
+                             :sentinel
+                             (lambda (proc _ev)
+                               (when (memq (process-status proc) '(exit signal))
+                                 (let ((cbs (gethash key etaf-media-probe--poster-pending)))
+                                   (remhash key etaf-media-probe--poster-pending)
+                                   (when (and (eq (process-status proc) 'exit)
+                                              (zerop (process-exit-status proc))
+                                              (file-readable-p tmp))
+                                     (condition-case nil (rename-file tmp out t) (file-error nil))
+                                     (when (file-readable-p out)
+                                       (when (>= (hash-table-count etaf-media-probe--poster-cache) 64)
+                                         (clrhash etaf-media-probe--poster-cache))
+                                       (puthash key out etaf-media-probe--poster-cache)
+                                       (dolist (cb cbs)
+                                         (when (functionp cb) (funcall cb out)))))
+                                   (when (file-exists-p tmp)
+                                     (condition-case nil (delete-file tmp) (file-error nil)))))))
+                          (error
+                           (remhash key etaf-media-probe--poster-pending))))))))
+              nil)))))))
 
 (provide 'etaf-media-probe)
 ;;; etaf-media-probe.el ends here

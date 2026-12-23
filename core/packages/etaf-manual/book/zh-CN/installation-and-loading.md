@@ -14,7 +14,7 @@
 | `etaf` | 29.1 | — |
 | `etaf-media` | 29.1 | 视频播放需要 `ffmpeg`、`ffprobe` 与 `ffplay`，可选 `libmpv` 及预编译动态模块 |
 | `etaf-ui` | 29.1 | 字体图标集需要对应的图标字体 |
-| `etaf-doc` | 29.1 | 流程图与公式矢量渲染可选预编译 QuickJS 动态模块（或 Node.js） |
+| `etaf-doc` | 29.1 | 流程图与公式矢量渲染可选预编译 QuickJS 动态模块（`native/etaf-doc-typeset-native`，或 Node.js） |
 | `etaf-db` | 29.1，且编译时带 SQLite 支持 | — |
 | `etaf-posframe` | 29.1，需 Posframe 0.9.0 | 浮动子框面板需要图形帧 |
 
@@ -67,7 +67,7 @@ Ebox 用帧实际使用的字体测量文字，所以普通文字不需要特定
 | `ekp` | `ekp` |
 | `ebox` | `ecss`、`ebox` |
 | `etaf` | `ecss`、`ebox`、`etaf` |
-| `etaf-media` | `ecss`、`ebox`、`etaf`、`etaf-media` |
+| `etaf-media` | `ecss`、`ebox`、`etaf`、`etaf-ui`、`etaf-media` |
 | `etaf-ui` | `ecss`、`ebox`、`etaf`、`etaf-ui` |
 | `etaf-doc` | `ecss`、`ebox`、`etaf`、`etaf-ui`、`etaf-doc` |
 | `etaf-db` | `ecss`、`ebox`、`etaf`、`etaf-db` |

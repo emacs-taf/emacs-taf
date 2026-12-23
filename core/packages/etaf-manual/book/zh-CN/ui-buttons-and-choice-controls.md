@@ -177,6 +177,16 @@
 
 **参见。** `:ui-range-fill`、`:ui-range-track`、[拖拽与手势](dragging-and-gestures.md)。
 
+#### Property: :on-commit
+
+滑块与可编辑表格的最终值提交回调。
+
+**参数。** 函数（在 `etaf-range` 上接收松手后的数值，在 `etaf-sheet` 上接收 `(ROW COL TEXT)`）；在 `etaf-range` 上可选，在 `etaf-sheet` 上必填。
+
+**语义。** 在用户完成一次交互（松开拖拽滑块、点击进度条定位或提交表格单元格编辑）时运行一次，便于调用方把实时拖动预览（`:on-change`）与高成本的定位或写入操作拆开。
+
+**参见。** `etaf-range`、`etaf-sheet`、`:on-change`。
+
 ## 选择 token
 
 <!-- index: ui-button-primary-fg; ui-button-secondary-fg; ui-checkbox-enabled-fg; ui-range-fill -->

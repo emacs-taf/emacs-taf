@@ -1,6 +1,6 @@
 # Vendored dependencies
 
-Runtime builds and execution of `etaf-md-typeset-native` do not fetch dependencies from the network. The embedded QuickJS + Pele + native CoreText/Pango background-thread SVG architecture is directly inspired by [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el).
+Runtime builds and execution of `etaf-doc-typeset-native` do not fetch dependencies from the network. The embedded QuickJS + Pele + native CoreText/Pango background-thread SVG architecture is directly inspired by [LuciusChen/pele.el](https://github.com/LuciusChen/pele.el).
 
 | Dependency | Version | Source | License | SHA-256 |
 | --- | --- | --- | --- | --- |

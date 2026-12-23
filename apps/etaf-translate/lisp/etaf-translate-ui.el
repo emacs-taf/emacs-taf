@@ -69,7 +69,7 @@
 (defun etaf-translate--ui-posframe-ready-p ()
   "Return non-nil when `etaf-posframe' can display floating child frames."
   (and etaf-translate-use-posframe
-       (display-graphic-p)
+       (plist-get (etaf-display-capabilities) :graphic)
        (require 'etaf-posframe nil t)
        (fboundp 'etaf-posframe-show)))
 

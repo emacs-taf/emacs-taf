@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
 EMACS ?= emacs
-PROVIDERS = -L ../etaf -L ../etaf-ui -L ../etaf-doc -L ../etaf-ext -L ../ebox -L ../ecss -L ../ekp
+PROVIDER_ROOT ?= $(if $(wildcard ../../core/packages/etaf),../../core/packages,$(if $(wildcard ../etaf/etaf.el),..,../..))
+PROVIDERS = -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-posframe -L $(PROVIDER_ROOT)/etaf-doc -L $(PROVIDER_ROOT)/etaf-ext -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/ekp
 LOAD_PATH = -L . -L lisp -L tests $(PROVIDERS)
 SOURCES = \
 	lisp/etaf-translate-core.el \
@@ -33,31 +34,31 @@ load: compile
 		--eval '(princ "etaf-translate load OK\n")'
 
 acceptance:
-	@test -f ../../../scripts/run-acceptance.py || { \
+	@test -f ../../scripts/run-acceptance.py || { \
 	  echo "This is a read-only package projection; run shared checks from the emacs-taf monorepo:"; \
-	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
+	  echo "  make -C apps/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
-	python3 ../../../scripts/run-acceptance.py --root . --emacs "$(EMACS)"
+	python3 ../../scripts/run-acceptance.py --root . --emacs "$(EMACS)"
 
 test: acceptance
 
 structure-check:
-	@test -f ../../../scripts/check-repository.py || { \
+	@test -f ../../scripts/check-repository.py || { \
 	  echo "This is a read-only package projection; run shared checks from the emacs-taf monorepo:"; \
-	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
+	  echo "  make -C apps/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
-	python3 ../../../scripts/check-repository.py --root . --skip-api
+	python3 ../../scripts/check-repository.py --root . --skip-api
 
 setup-hooks:
 	@echo "jj does not run Git hooks; the container's 'make setup-hooks' explains what to check."
 
 api-check:
-	@test -f ../../../scripts/check-api.el || { \
+	@test -f ../../scripts/check-api.el || { \
 	  echo "This is a read-only package projection; run shared checks from the emacs-taf monorepo:"; \
-	  echo "  make -C core/packages/$(notdir $(CURDIR)) check"; \
+	  echo "  make -C apps/$(notdir $(CURDIR)) check"; \
 	  exit 2; }
-	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../../scripts/check-api.el
-API_PROVIDER_PATH = -L ../ecss -L ../ekp -L ../ebox -L ../etaf -L ../etaf-ui -L ../etaf-ext -L ../etaf-db
+	$(EMACS) -Q --batch -L . $(API_PROVIDER_PATH) --eval '(setq load-prefer-newer t)' -l ../../scripts/check-api.el
+API_PROVIDER_PATH = -L $(PROVIDER_ROOT)/ecss -L $(PROVIDER_ROOT)/ekp -L $(PROVIDER_ROOT)/ebox -L $(PROVIDER_ROOT)/etaf -L $(PROVIDER_ROOT)/etaf-ui -L $(PROVIDER_ROOT)/etaf-posframe -L $(PROVIDER_ROOT)/etaf-ext -L $(PROVIDER_ROOT)/etaf-db
 
 check: structure-check compile acceptance api-check
 

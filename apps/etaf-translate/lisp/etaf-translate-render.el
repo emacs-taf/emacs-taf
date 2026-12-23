@@ -97,6 +97,56 @@ Host via `etaf-runtime-trigger-host-press'."
             (etaf-translate--segment-node runtime seg default-ink preserve-color-p))
           (etaf-translate-decode-runs translated unit)))
 
+;;;; Duplicate comparison and public provider render helpers
+
+(defun etaf-translate--normalize-compare (text)
+  "Collapse whitespace and downcase TEXT for duplicate comparison."
+  (downcase (replace-regexp-in-string "[ \t\n\r]+" " " (string-trim (or text "")))))
+
+(defun etaf-translate--same-as-source-p (unit translated)
+  "Return non-nil when decoded TRANSLATED text equals UNIT's source text."
+  (let* ((plain (mapconcat (lambda (seg) (or (plist-get seg :text) ""))
+                           (etaf-translate-decode-runs translated unit)
+                           ""))
+         (a (etaf-translate--normalize-compare (etaf-translate-unit-source-text unit)))
+         (b (etaf-translate--normalize-compare plain)))
+    (and (not (string-empty-p a))
+         (string= a b))))
+
+(defun etaf-translate-render-companion (runtime unit translated &optional style)
+  "Build a styled bilingual companion ETAF View for UNIT's TRANSLATED text.
+STYLE defaults to `etaf-translate-default-style'.  Return nil when TRANSLATED
+is effectively identical to UNIT's source text."
+  (unless (etaf-translate--same-as-source-p unit translated)
+    (let ((palette (etaf-translate--palette runtime))
+          (eff-style (or style etaf-translate-default-style)))
+      (etaf-translate--styled-companion-view
+       runtime unit translated eff-style palette))))
+
+(defun etaf-translate-render-override (runtime unit translated)
+  "Build a theme-styled replace-mode override ETAF View for UNIT's TRANSLATED.
+Attaches UNIT's original source text as `:help-echo' and preserves quote rail
+styling for `quote-paragraph' units.  Return nil when TRANSLATED is effectively
+identical to UNIT's source text."
+  (unless (etaf-translate--same-as-source-p unit translated)
+    (let* ((palette (etaf-translate--palette runtime))
+           (kind (etaf-translate-unit-kind unit))
+           (orig-tip (etaf-translate-unit-source-text unit))
+           (fg (if (eq kind 'quote-paragraph)
+                   (plist-get palette :muted)
+                 (plist-get palette :fg)))
+           (props (append
+                   (list :width 'stretch :wrap-mode 'word :color fg)
+                   (when (eq kind 'quote-paragraph)
+                     (list :background-color (plist-get palette :quote-bg)
+                           :border-left (list '(px 2) 'solid
+                                              (plist-get palette :quote-bar))
+                           :padding-left '(ch 1)))
+                   (when (and (stringp orig-tip) (not (string-empty-p orig-tip)))
+                     (list :help-echo orig-tip)))))
+      (etaf-node 'box props
+                 (list (etaf-node 'text nil (list translated)))))))
+
 ;;;; Companion and override spec builders
 
 (defun etaf-translate--effective-mode (_runtime unit mode)

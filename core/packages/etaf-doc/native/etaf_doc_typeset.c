@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Native QuickJS typesetting module for etaf-md (Mermaid via Pele + TeX math via MathJax).
+/* Native QuickJS typesetting module for etaf-doc (Mermaid via Pele + TeX math via MathJax).
  *
  * The dedicated background-thread QuickJS architecture, Emacs open_channel pipe
  * wakeup, memory/timeout sandbox, and CoreText/Pango/GDI label measurement are
@@ -33,16 +33,16 @@
 #  include <unistd.h>
 #  define EXPORT __attribute__((visibility("default")))
 #endif
-#ifdef ETAF_MD_USE_PANGO_DLOPEN
+#ifdef ETAF_DOC_USE_PANGO_DLOPEN
 #include <dlfcn.h>
 #endif
-#ifdef ETAF_MD_USE_PANGO
+#ifdef ETAF_DOC_USE_PANGO
 #include <pango/pangocairo.h>
 #endif
-#ifdef ETAF_MD_USE_FONTCONFIG
+#ifdef ETAF_DOC_USE_FONTCONFIG
 #include <pango/pangofc-fontmap.h>
 #endif
-#ifdef ETAF_MD_USE_CORETEXT
+#ifdef ETAF_DOC_USE_CORETEXT
 #include <CoreText/CoreText.h>
 #endif
 #include "bundles.h"
@@ -233,7 +233,7 @@ static int interrupted(JSRuntime *runtime, void *opaque) {
     return 0;
 }
 
-#ifdef ETAF_MD_USE_PANGO_DLOPEN
+#ifdef ETAF_DOC_USE_PANGO_DLOPEN
 /* Runtime-loaded Pango/Cairo/Fontconfig ABI subset so one portable Linux .so
  * works across distributions without link-time soname coupling, falling back to
  * Pele's built-in estimator when Pango is absent on headless servers. */
@@ -417,14 +417,14 @@ static bool init_pango_dlopen(text_engine *text) {
 }
 #endif
 
-#ifdef ETAF_MD_USE_PANGO
+#ifdef ETAF_DOC_USE_PANGO
 typedef struct {
     PangoFontMap *fonts;
     PangoContext *context;
     PangoLayout *layout;
 } text_engine;
 
-#ifdef ETAF_MD_USE_FONTCONFIG
+#ifdef ETAF_DOC_USE_FONTCONFIG
 static void configure_fonts(PangoFontMap *fonts) {
     FcChar8 *filename = FcConfigFilename(NULL);
     if (filename) {
@@ -453,7 +453,7 @@ static void configure_fonts(PangoFontMap *fonts) {
 #endif
 #endif
 
-#ifdef ETAF_MD_USE_CORETEXT
+#ifdef ETAF_DOC_USE_CORETEXT
 /* Preserve CSS font-family order for both the primary face and CJK fallbacks. */
 static CTFontRef find_font(const char *family, double size, int32_t style) {
     CFStringRef names = CFStringCreateWithCString(NULL, family, kCFStringEncodingUTF8);
@@ -532,7 +532,7 @@ static CTFontRef find_font(const char *family, double size, int32_t style) {
 }
 #endif
 
-#ifdef ETAF_MD_USE_WIN32_GDI
+#ifdef ETAF_DOC_USE_WIN32_GDI
 typedef struct {
     HDC hdc;
 } text_engine;
@@ -599,7 +599,7 @@ static void win32_find_face(HDC hdc, const char *family, wchar_t out[LF_FACESIZE
 }
 #endif
 
-#if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_PANGO_DLOPEN) || defined(ETAF_MD_USE_CORETEXT) || defined(ETAF_MD_USE_WIN32_GDI)
+#if defined(ETAF_DOC_USE_PANGO) || defined(ETAF_DOC_USE_PANGO_DLOPEN) || defined(ETAF_DOC_USE_CORETEXT) || defined(ETAF_DOC_USE_WIN32_GDI)
 static JSValue measure_text(JSContext *context, JSValueConst this_value,
                             int argc, JSValueConst *args) {
     (void)this_value;
@@ -622,7 +622,7 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
         JS_FreeCString(context, label);
         return JS_EXCEPTION;
     }
-#ifdef ETAF_MD_USE_PANGO_DLOPEN
+#ifdef ETAF_DOC_USE_PANGO_DLOPEN
     text_engine *text = JS_GetContextOpaque(context);
     void *font = text->pango_font_description_new();
     text->pango_font_description_set_family(font, family);
@@ -637,7 +637,7 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
     text->pango_layout_get_extents(text->layout, NULL, &logical);
     text->pango_font_description_free(font);
     double width = (double)logical.width / ETAF_PANGO_SCALE;
-#elif defined(ETAF_MD_USE_PANGO)
+#elif defined(ETAF_DOC_USE_PANGO)
     text_engine *text = JS_GetContextOpaque(context);
     PangoFontDescription *font = pango_font_description_new();
     pango_font_description_set_family(font, family);
@@ -650,7 +650,7 @@ static JSValue measure_text(JSContext *context, JSValueConst this_value,
     pango_layout_get_extents(text->layout, NULL, &logical);
     pango_font_description_free(font);
     double width = (double)logical.width / PANGO_SCALE;
-#elif defined(ETAF_MD_USE_WIN32_GDI)
+#elif defined(ETAF_DOC_USE_WIN32_GDI)
     text_engine *text = JS_GetContextOpaque(context);
     double width = -1.0;
     if (length == 0) {
@@ -755,7 +755,7 @@ static void run_worker(void) {
 
     JSRuntime *runtime = JS_NewRuntime();
     JSContext *context = NULL;
-#if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_PANGO_DLOPEN) || defined(ETAF_MD_USE_WIN32_GDI)
+#if defined(ETAF_DOC_USE_PANGO) || defined(ETAF_DOC_USE_PANGO_DLOPEN) || defined(ETAF_DOC_USE_WIN32_GDI)
     text_engine text = {0};
 #endif
     JSValue render = JS_UNDEFINED;
@@ -773,18 +773,18 @@ static void run_worker(void) {
     if (!context) {
         initialization_error = strdup("Could not create the JavaScript runtime");
     } else {
-#ifdef ETAF_MD_USE_PANGO_DLOPEN
+#ifdef ETAF_DOC_USE_PANGO_DLOPEN
         if (init_pango_dlopen(&text)) {
             JS_SetContextOpaque(context, &text);
             JSValue global = JS_GetGlobalObject(context);
             JS_SetPropertyStr(
-                context, global, "__etafMdMeasureText",
-                JS_NewCFunction(context, measure_text, "__etafMdMeasureText", 4));
+                context, global, "__etafDocMeasureText",
+                JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
             JS_FreeValue(context, global);
         }
-#elif defined(ETAF_MD_USE_PANGO)
+#elif defined(ETAF_DOC_USE_PANGO)
         text.fonts = pango_cairo_font_map_new();
-#ifdef ETAF_MD_USE_FONTCONFIG
+#ifdef ETAF_DOC_USE_FONTCONFIG
         configure_fonts(text.fonts);
 #endif
         text.context = pango_font_map_create_context(text.fonts);
@@ -796,43 +796,43 @@ static void run_worker(void) {
         pango_context_set_round_glyph_positions(text.context, false);
         text.layout = pango_layout_new(text.context);
         JS_SetContextOpaque(context, &text);
-#elif defined(ETAF_MD_USE_WIN32_GDI)
+#elif defined(ETAF_DOC_USE_WIN32_GDI)
         text.hdc = CreateCompatibleDC(NULL);
         if (text.hdc) {
             JS_SetContextOpaque(context, &text);
             JSValue global = JS_GetGlobalObject(context);
             JS_SetPropertyStr(
-                context, global, "__etafMdMeasureText",
-                JS_NewCFunction(context, measure_text, "__etafMdMeasureText", 4));
+                context, global, "__etafDocMeasureText",
+                JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
             JS_FreeValue(context, global);
         }
 #endif
-#if defined(ETAF_MD_USE_PANGO) || defined(ETAF_MD_USE_CORETEXT)
+#if defined(ETAF_DOC_USE_PANGO) || defined(ETAF_DOC_USE_CORETEXT)
         JSValue global = JS_GetGlobalObject(context);
         JS_SetPropertyStr(
-            context, global, "__etafMdMeasureText",
-            JS_NewCFunction(context, measure_text, "__etafMdMeasureText", 4));
+            context, global, "__etafDocMeasureText",
+            JS_NewCFunction(context, measure_text, "__etafDocMeasureText", 4));
         JS_FreeValue(context, global);
 #endif
         JSValue value = JS_Eval(
-            context, (const char *)etaf_md_pele_bundle, etaf_md_pele_bundle_len,
+            context, (const char *)etaf_doc_pele_bundle, etaf_doc_pele_bundle_len,
             "pele.global.js", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(value)) initialization_error = exception_message(context);
         JS_FreeValue(context, value);
 
         if (!initialization_error) {
             value = JS_Eval(
-                context, (const char *)etaf_md_bridge_bundle, etaf_md_bridge_bundle_len,
+                context, (const char *)etaf_doc_bridge_bundle, etaf_doc_bridge_bundle_len,
                 "bridge.js", JS_EVAL_TYPE_GLOBAL);
             if (JS_IsException(value)) initialization_error = exception_message(context);
             JS_FreeValue(context, value);
         }
         if (!initialization_error) {
             JSValue global = JS_GetGlobalObject(context);
-            render = JS_GetPropertyStr(context, global, "__etafMdRender");
+            render = JS_GetPropertyStr(context, global, "__etafDocRender");
             JS_FreeValue(context, global);
             if (!JS_IsFunction(context, render)) {
-                initialization_error = strdup("etaf-md render entry point is missing");
+                initialization_error = strdup("etaf-doc render entry point is missing");
             }
         }
     }
@@ -864,7 +864,7 @@ static void run_worker(void) {
                 engine.timed_out = false;
                 engine.deadline = milliseconds() + 15000;
                 JSValue mj = JS_Eval(
-                    context, (const char *)etaf_md_mathjax_bundle, etaf_md_mathjax_bundle_len,
+                    context, (const char *)etaf_doc_mathjax_bundle, etaf_doc_mathjax_bundle_len,
                     "mathjax-tex-svg.global.js", JS_EVAL_TYPE_GLOBAL);
                 if (JS_IsException(mj)) mathjax_error = exception_message(context);
                 else mathjax_loaded = true;
@@ -922,13 +922,13 @@ static void run_worker(void) {
         JS_FreeValue(context, render);
         JS_FreeContext(context);
     }
-#ifdef ETAF_MD_USE_PANGO_DLOPEN
+#ifdef ETAF_DOC_USE_PANGO_DLOPEN
     close_pango_dlopen(&text);
-#elif defined(ETAF_MD_USE_PANGO)
+#elif defined(ETAF_DOC_USE_PANGO)
     if (text.layout) g_object_unref(text.layout);
     if (text.context) g_object_unref(text.context);
     if (text.fonts) g_object_unref(text.fonts);
-#elif defined(ETAF_MD_USE_WIN32_GDI)
+#elif defined(ETAF_DOC_USE_WIN32_GDI)
     if (text.hdc) DeleteDC(text.hdc);
 #endif
     if (runtime) JS_FreeRuntime(runtime);
@@ -965,7 +965,7 @@ static char *copy_string(emacs_env *env, emacs_value value, size_t limit, size_t
     ptrdiff_t size = 0;
     if (!env->copy_string_contents(env, value, NULL, &size)) return NULL;
     if (size < 1 || (size_t)size > limit + 1) {
-        signal_error(env, "etaf-md typeset input exceeds its size limit");
+        signal_error(env, "etaf-doc typeset input exceeds its size limit");
         return NULL;
     }
     char *text = malloc((size_t)size);
@@ -1009,7 +1009,7 @@ static emacs_value submit(emacs_env *env, ptrdiff_t nargs, emacs_value *args, vo
     intmax_t timeout = env->extract_integer(env, args[4]);
     if (pending_exit(env)) return env->intern(env, "nil");
     if (id < 1 || timeout < 1 || timeout > 60000) {
-        return signal_error(env, "Invalid etaf-md typeset request id or timeout");
+        return signal_error(env, "Invalid etaf-doc typeset request id or timeout");
     }
 
     job *item = calloc(1, sizeof(*item));
@@ -1031,14 +1031,14 @@ static emacs_value submit(emacs_env *env, ptrdiff_t nargs, emacs_value *args, vo
     }
     if (start_worker()) {
         free_job(item);
-        return signal_error(env, "Could not start the etaf-md typeset worker thread");
+        return signal_error(env, "Could not start the etaf-doc typeset worker thread");
     }
 
     etaf_mutex_lock(&engine.mutex);
     if (engine.pending >= MAX_PENDING) {
         etaf_mutex_unlock(&engine.mutex);
         free_job(item);
-        return signal_error(env, "etaf-md typeset request queue is full");
+        return signal_error(env, "etaf-doc typeset request queue is full");
     }
     engine.pending++;
     if (engine.tail) engine.tail->next = item;
@@ -1095,12 +1095,12 @@ static emacs_value set_channel(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
     (void)data;
     int fd = env->open_channel(env, args[0]);
     if (pending_exit(env)) return env->intern(env, "nil");
-    if (fd < 0) return signal_error(env, "Could not open the etaf-md completion channel");
+    if (fd < 0) return signal_error(env, "Could not open the etaf-doc completion channel");
 #ifndef _WIN32
     int flags = fcntl(fd, F_GETFL);
     if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
         etaf_close_fd(fd);
-        return signal_error(env, "Could not configure the etaf-md completion channel");
+        return signal_error(env, "Could not configure the etaf-doc completion channel");
     }
 #endif
     etaf_mutex_lock(&engine.mutex);
@@ -1166,13 +1166,13 @@ static emacs_value engine_info(emacs_env *env, ptrdiff_t nargs, emacs_value *arg
     (void)nargs;
     (void)args;
     (void)data;
-#ifdef ETAF_MD_USE_CORETEXT
+#ifdef ETAF_DOC_USE_CORETEXT
     const char *backend = "coretext";
-#elif defined(ETAF_MD_USE_WIN32_GDI)
+#elif defined(ETAF_DOC_USE_WIN32_GDI)
     const char *backend = "gdi";
-#elif defined(ETAF_MD_USE_PANGO_DLOPEN)
+#elif defined(ETAF_DOC_USE_PANGO_DLOPEN)
     const char *backend = atomic_load(&pango_dlopen_active) ? "pango" : "pango-dlopen";
-#elif defined(ETAF_MD_USE_PANGO)
+#elif defined(ETAF_DOC_USE_PANGO)
     const char *backend = "pango";
 #else
     const char *backend = "estimate";
@@ -1200,24 +1200,24 @@ EXPORT int emacs_module_init(struct emacs_runtime *runtime) {
     if (runtime->size < (ptrdiff_t)sizeof(*runtime)) return 1;
     emacs_env *env = runtime->get_environment(runtime);
     bind_function(
-        env, "etaf-md--native-submit", 5, submit,
+        env, "etaf-doc--native-submit", 5, submit,
         "Submit ID, KIND (\"mermaid\" or \"math\"), SOURCE, OPTIONS-JSON and TIMEOUT-MS.");
     bind_function(
-        env, "etaf-md--native-poll", 0, poll_result,
+        env, "etaf-doc--native-poll", 0, poll_result,
         "Return the next (ID JSON) result, or nil without blocking.");
     bind_function(
-        env, "etaf-md--native-cancel", 1, cancel,
+        env, "etaf-doc--native-cancel", 1, cancel,
         "Cancel a queued or active native typeset request ID.");
     bind_function(
-        env, "etaf-md--native-channel", 1, set_channel,
+        env, "etaf-doc--native-channel", 1, set_channel,
         "Attach Emacs pipe PROCESS for completion wakeups without spawning a child process.");
     bind_function(
-        env, "etaf-md--native-shutdown", 0, shutdown_engine,
+        env, "etaf-doc--native-shutdown", 0, shutdown_engine,
         "Stop the native worker thread and release queued work and JS runtime memory.");
     bind_function(
-        env, "etaf-md--native-info", 0, engine_info,
+        env, "etaf-doc--native-info", 0, engine_info,
         "Return metadata plist describing the loaded native typesetting engine.");
-    emacs_value feature = env->intern(env, "etaf-md-typeset-native");
+    emacs_value feature = env->intern(env, "etaf-doc-typeset-native");
     env->funcall(env, env->intern(env, "provide"), 1, &feature);
     atexit(stop_worker_atexit);
     return pending_exit(env) ? 1 : 0;

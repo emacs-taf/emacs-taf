@@ -42,8 +42,8 @@ CORE_REPO = "emacs-taf/etaf"
 # canonical monorepo).
 CORE_PACKAGES = {
     "ecss", "ekp", "ebox", "etaf", "etaf-media", "etaf-ui", "etaf-doc", "etaf-posframe", "etaf-ext",
-    "etaf-db", "etaf-gamekit", "etaf-install", "etaf-manual", "etaf-devtools",
-    "etaf-translate", "etaf-highlight", "etaf-export",
+    "etaf-db", "etaf-gamekit", "etaf-install", "etaf-manual",
+    "etaf-highlight", "etaf-export",
 }
 LIB_PACKAGES = {
     "egfx",

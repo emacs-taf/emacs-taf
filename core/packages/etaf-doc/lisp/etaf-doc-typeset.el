@@ -4,7 +4,7 @@
 
 ;;; Commentary:
 ;;
-;; Single process-wide QuickJS native typesetting coordinator (`etaf-md-typeset-native')
+;; Single process-wide QuickJS native typesetting coordinator (`etaf-doc-typeset-native')
 ;; shared across ETAF document renderers (`etaf-md', `etaf-org', `etaf-web'),
 ;; plus fast zero-rasterization SVG/PNG/GIF/WebP/JPEG header dimension readers
 ;; and Pele/MathJax theme option builders.
@@ -19,11 +19,11 @@
 (require 'etaf-doc-cache)
 
 (declare-function image-size "image.c" (spec &optional pixels frame))
-(declare-function etaf-md--native-submit "ext:etaf-md-typeset-native" (id kind source options timeout))
-(declare-function etaf-md--native-poll "ext:etaf-md-typeset-native" ())
-(declare-function etaf-md--native-channel "ext:etaf-md-typeset-native" (process))
-(declare-function etaf-md--native-shutdown "ext:etaf-md-typeset-native" ())
-(declare-function etaf-md--native-info "ext:etaf-md-typeset-native" ())
+(declare-function etaf-doc--native-submit "ext:etaf-doc-typeset-native" (id kind source options timeout))
+(declare-function etaf-doc--native-poll "ext:etaf-doc-typeset-native" ())
+(declare-function etaf-doc--native-channel "ext:etaf-doc-typeset-native" (process))
+(declare-function etaf-doc--native-shutdown "ext:etaf-doc-typeset-native" ())
+(declare-function etaf-doc--native-info "ext:etaf-doc-typeset-native" ())
 
 (defconst etaf-doc-typeset--native-version "1"
   "Native dynamic module ABI/content version expected by this Elisp layer.")
@@ -82,7 +82,9 @@
 
 (defun etaf-doc-typeset--native-cache-root ()
   "Return the root cache directory holding prebuilt ETAF native modules."
-  (or (and (boundp 'etaf-install-native-directory)
+  (or (let ((env (getenv "ETAF_NATIVE_DIR")))
+        (and env (not (string-empty-p env)) env))
+      (and (boundp 'etaf-install-native-directory)
            etaf-install-native-directory)
       (expand-file-name
        "emacs-taf/native"
@@ -92,31 +94,19 @@
 
 (defun etaf-doc-typeset--native-module-path ()
   "Return the native typesetting module path if present in checkout or cache.
-Checks `etaf-doc/native', `~/.cache/emacs-taf/native/etaf-doc/1', and legacy
-`etaf-md/1' / `etaf-org/1' cache locations for seamless upgrades."
+Checks `etaf-doc/native/', `etaf-doc/', and
+`<native-cache-root>/etaf-doc/<version>/'."
   (when (and module-file-suffix (stringp module-file-suffix))
     (let* ((root (etaf-doc-typeset--package-root))
-           (md-root (when-let* ((entry (locate-library "etaf-md"))
-                                ((not (string-suffix-p ".eln" entry))))
-                      (file-name-directory entry)))
            (cache-root (etaf-doc-typeset--native-cache-root))
-           (name (concat "etaf-md-typeset-native" module-file-suffix))
+           (name (concat "etaf-doc-typeset-native" module-file-suffix))
            (candidates
             (delq nil
                   (list (and root (expand-file-name name (expand-file-name "native" root)))
                         (and root (expand-file-name name root))
-                        (and md-root (expand-file-name name (expand-file-name "native" md-root)))
                         (expand-file-name
                          name
                          (expand-file-name (concat "etaf-doc/" etaf-doc-typeset--native-version)
-                                           cache-root))
-                        (expand-file-name
-                         name
-                         (expand-file-name (concat "etaf-md/" etaf-doc-typeset--native-version)
-                                           cache-root))
-                        (expand-file-name
-                         name
-                         (expand-file-name (concat "etaf-org/" etaf-doc-typeset--native-version)
                                            cache-root))))))
       (cl-find-if #'file-exists-p candidates))))
 
@@ -249,10 +239,10 @@ lines and white backgrounds so diagrams remain legible in dark themes."
 
 (defun etaf-doc-typeset--drain ()
   "Drain all completed jobs from the embedded QuickJS native worker."
-  (when (featurep 'etaf-md-typeset-native)
+  (when (featurep 'etaf-doc-typeset-native)
     (let ((limit 64)
           entry)
-      (while (and (> limit 0) (setq entry (etaf-md--native-poll)))
+      (while (and (> limit 0) (setq entry (etaf-doc--native-poll)))
         (cl-decf limit)
         (etaf-doc-typeset--handle-result (car entry) (cadr entry)))
       (when (and (zerop (hash-table-count etaf-doc-typeset--requests))
@@ -273,7 +263,7 @@ lines and white backgrounds so diagrams remain legible in dark themes."
       (when req
         (condition-case err
             (progn
-              (etaf-md--native-submit
+              (etaf-doc--native-submit
                id kind-str source options-json etaf-doc-typeset--timeout-ms)
               (cl-incf etaf-doc-typeset--in-flight))
           (error
@@ -284,7 +274,7 @@ lines and white backgrounds so diagrams remain legible in dark themes."
 (defun etaf-doc-typeset--ensure-native ()
   "Ensure the native QuickJS module is loaded and its wakeup pipe is live."
   (when module-file-suffix
-    (unless (featurep 'etaf-md-typeset-native)
+    (unless (featurep 'etaf-doc-typeset-native)
       (when-let* ((path (etaf-doc-typeset--native-module-path))
                   (mtime (file-attribute-modification-time (file-attributes path))))
         (unless (and (consp etaf-doc-typeset--native-failed)
@@ -293,14 +283,14 @@ lines and white backgrounds so diagrams remain legible in dark themes."
           (condition-case err
               (progn
                 (load path nil t t)
-                (when (featurep 'etaf-md-typeset-native)
+                (when (featurep 'etaf-doc-typeset-native)
                   (setq etaf-doc-typeset--native-loaded path
                         etaf-doc-typeset--native-failed nil)))
             (error
              (setq etaf-doc-typeset--native-failed (cons path mtime))
              (message "etaf-doc native typeset module could not be loaded: %s"
                       (error-message-string err)))))))
-    (when (featurep 'etaf-md-typeset-native)
+    (when (featurep 'etaf-doc-typeset-native)
       (unless etaf-doc-typeset--native-loaded
         (setq etaf-doc-typeset--native-loaded (or (etaf-doc-typeset--native-module-path) t)))
       (unless (process-live-p etaf-doc-typeset--channel)
@@ -311,7 +301,7 @@ lines and white backgrounds so diagrams remain legible in dark themes."
                      :coding 'no-conversion
                      :filter (lambda (_p _text) (etaf-doc-typeset--drain)))))
           (setq etaf-doc-typeset--channel proc)
-          (etaf-md--native-channel proc)))
+          (etaf-doc--native-channel proc)))
       t)))
 
 (defun etaf-doc-typeset--shutdown ()
@@ -320,9 +310,9 @@ lines and white backgrounds so diagrams remain legible in dark themes."
   (setq etaf-doc-typeset--waiting nil
         etaf-doc-typeset--in-flight 0)
   (clrhash etaf-doc-typeset--requests)
-  (when (and (featurep 'etaf-md-typeset-native)
-             (fboundp 'etaf-md--native-shutdown))
-    (ignore-errors (etaf-md--native-shutdown)))
+  (when (and (featurep 'etaf-doc-typeset-native)
+             (fboundp 'etaf-doc--native-shutdown))
+    (etaf-doc--native-shutdown))
   (when (process-live-p etaf-doc-typeset--channel)
     (ignore-errors (delete-process etaf-doc-typeset--channel)))
   (setq etaf-doc-typeset--channel nil))
@@ -336,8 +326,8 @@ lines and white backgrounds so diagrams remain legible in dark themes."
 (defun etaf-doc-typeset-info ()
   "Return native QuickJS engine metadata plist when loaded, else nil."
   (when (and (etaf-doc-typeset--ensure-native)
-             (fboundp 'etaf-md--native-info))
-    (ignore-errors (etaf-md--native-info))))
+             (fboundp 'etaf-doc--native-info))
+    (etaf-doc--native-info)))
 
 (defun etaf-doc-typeset-request (key kind source options-json cache-dir on-done &optional on-error)
   "Queue SOURCE of KIND (`mermaid' or `math') for KEY on the QuickJS worker.

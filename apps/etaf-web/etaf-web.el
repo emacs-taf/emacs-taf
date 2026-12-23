@@ -215,6 +215,7 @@
 (require 'etaf-web-app)
 (require 'etaf-web-adapter-discourse)
 (require 'etaf-web-adapter-docs)
+(require 'etaf-web-translate)
 
 ;;;###autoload
 (with-eval-after-load 'etaf

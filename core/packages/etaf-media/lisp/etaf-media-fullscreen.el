@@ -1,10 +1,10 @@
-;;; etaf-fullscreen.el --- Two-tier fullscreen lifecycle for ETAF buffers -*- lexical-binding: t; -*-
+;;; etaf-media-fullscreen.el --- Two-tier fullscreen lifecycle for ETAF buffers -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 ;;
-;; Shared two-tier fullscreen host for ETAF application buffers:
+;; Shared two-tier fullscreen host for ETAF media application buffers:
 ;; - `window' mode (buffer/window pure fullscreen): temporarily hides the
 ;;   buffer's mode-line without disturbing Emacs window splits or OS spaces,
 ;;   allowing Views (such as video players) to expand immediately with zero
@@ -15,17 +15,14 @@
 ;;   previous window layout, frame state and mode-line on exit or buffer kill.
 ;;
 ;; Both tiers expose reactive state through `etaf-fullscreen-mode' and run
-;; multi-phase viewport refits plus native GPU layer sync so transitions stay
-;; crisp across redisplay and OS fullscreen animations.
+;; viewport refits plus native GPU layer sync so transitions stay crisp across
+;; redisplay and OS fullscreen animations.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'etaf-reactive)
-(require 'etaf-runtime)
-(require 'etaf-viewport)
-
-(declare-function etaf-app--fit "etaf-app" (buffer window))
+(require 'ebox)
+(require 'etaf)
 
 (cl-defstruct (etaf-fullscreen--state (:constructor etaf-fullscreen--state--make))
   "Buffer-local fullscreen ownership state."
@@ -42,6 +39,11 @@
 
 (defvar-local etaf-fullscreen--buffer-state nil
   "Buffer-local `etaf-fullscreen--state' record for the current buffer.")
+
+(defun etaf-fullscreen--sync-overlays ()
+  "Invoke every function in `etaf-overlay-sync-functions', isolating errors."
+  (dolist (fn etaf-overlay-sync-functions)
+    (ignore-errors (funcall fn))))
 
 (defun etaf-fullscreen--resolve-buffer (&optional buffer)
   "Return live buffer designated by BUFFER, defaulting to `current-buffer'."
@@ -67,9 +69,15 @@
     (when (timerp tm) (ignore-errors (cancel-timer tm))))
   (setf (etaf-fullscreen--state-timers state) nil))
 
+(defun etaf-fullscreen--notify-fit (buffer win)
+  "Notify application fit hooks for BUFFER and WIN via `ebox' window hook."
+  (when (and (buffer-live-p buffer) (window-live-p win))
+    (ignore-errors
+      (run-hook-with-args 'ebox-display-window-change-functions buffer win))))
+
 (defun etaf-fullscreen--sync-now (buffer &optional force-fit)
   "Refit BUFFER's ETAF Runtime, application fit hook and native GPU layers.
-When FORCE-FIT is nil, skip `etaf-app--fit' if `etaf-refit' reports an
+When FORCE-FIT is nil, skip fit notification if `etaf-refit' reports an
 unchanged viewport, avoiding spurious layout churn on settled timers."
   (when (buffer-live-p buffer)
     (let* ((win (get-buffer-window buffer t))
@@ -79,16 +87,16 @@ unchanged viewport, avoiding spurious layout churn on settled timers."
         (let ((before (etaf-runtime-viewport rt))
               (after (ignore-errors (etaf-refit rt win))))
           (setq changed (not (equal before after)))
-          (when (and (or force-fit changed) (fboundp 'etaf-app--fit))
-            (ignore-errors (etaf-app--fit buffer win)))))
+          (when (or force-fit changed)
+            (etaf-fullscreen--notify-fit buffer win))))
       (when (or force-fit changed)
-        (etaf--sync-overlays)))))
+        (etaf-fullscreen--sync-overlays)))))
 
 (defun etaf-fullscreen--commit (buffer state target prev &optional frame-transition)
   "Atomically commit fullscreen mode TARGET (from PREV) for BUFFER and STATE.
 Refits the viewport, publishes `mode-ref', notifies `:on-change', and runs
-`etaf-app--fit' inside one `etaf-batch' so the buffer renders once at the
-final post-mode-line row count with zero intermediate 1-row bounce."
+application fit hooks inside one `etaf-batch' so the buffer renders once at
+the final post-mode-line row count with zero intermediate 1-row bounce."
   (etaf-fullscreen--cancel-timers state)
   (let* ((win (get-buffer-window buffer t))
          (rt (etaf-runtime-for-buffer buffer))
@@ -99,9 +107,9 @@ final post-mode-line row count with zero intermediate 1-row bounce."
       (etaf-set-value (etaf-fullscreen--state-mode-ref state) target)
       (unless (eq prev target)
         (etaf-fullscreen--notify state target))
-      (when (and mounted (fboundp 'etaf-app--fit))
-        (ignore-errors (etaf-app--fit buffer win)))))
-  (etaf--sync-overlays)
+      (when mounted
+        (etaf-fullscreen--notify-fit buffer win))))
+  (etaf-fullscreen--sync-overlays)
   (unless noninteractive
     ;; Delayed safety passes are no-ops once viewport settles; they only run
     ;; app fit when a custom mode-line or animated OS fullscreen changes size.
@@ -275,5 +283,5 @@ are forwarded to `etaf-fullscreen-enter'."
                              :hide-mode-line hide-mode-line
                              :on-change on-change))))
 
-(provide 'etaf-fullscreen)
-;;; etaf-fullscreen.el ends here
+(provide 'etaf-media-fullscreen)
+;;; etaf-media-fullscreen.el ends here

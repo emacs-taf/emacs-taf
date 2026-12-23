@@ -34,7 +34,7 @@ The manual covers nine packages:
 | `ekp` | Knuth–Plass paragraph line breaking, with CJK support | — |
 | `ebox` | A retained box tree rendered into buffer text: measurement, box, flex and grid layout, style projection, scrolling, incremental buffer updates and input primitives | `ecss` |
 | `etaf` | The application framework: Views, Hosts, Components, reactive state, Context, Runtimes, events, Behaviors and Data | `ebox`, `ecss` |
-| `etaf-media` | Native video playback: the `etaf-video` Component, source probing, libmpv and ffmpeg sessions, hardware GPU overlays and audio sidecars | `etaf`, `ebox` |
+| `etaf-media` | Native video and audio playback, source probing, libmpv and ffmpeg sessions, hardware GPU overlays, Picture-in-Picture, two-tier fullscreen, media viewer and inline media cards | `etaf`, `ebox`, `etaf-ui` |
 | `etaf-ui` | The official component catalog and its theme tokens | `etaf` |
 | `etaf-doc` | Shared document infrastructure: Markdown parsing, highlighting and rendering, bounded asset caches, async QR, Mermaid and MathJax typesetting, workspace assets, node protocol and editorial widgets | `etaf`, `etaf-ui` |
 | `etaf-db` | Database backends for ETAF Data; currently SQLite | `etaf` |
@@ -203,7 +203,7 @@ Every entry is public: it is part of its package's supported interface, and an i
 ## Versions
 
 <!-- BEGIN:GENERATED:manual-versions-en -->
-This edition describes `ecss 0.1.5`, `ekp 1.0.11`, `ebox 3.1.20`, `etaf 0.3.27`, `etaf-media 0.1.6`, `etaf-ui 0.3.22`, `etaf-doc 0.1.5`, `etaf-db 0.1.6` and `etaf-posframe 0.3.7`. The manual is maintained together with the code: a build check fails when a public interface of a package the manual covers has no entry, when a signature differs from the code, when the text names a symbol that is not public, or when a version above differs from the package.
+This edition describes `ecss 0.1.5`, `ekp 1.0.11`, `ebox 3.1.20`, `etaf 0.3.27`, `etaf-ui 0.3.22`, `etaf-media 0.1.6`, `etaf-doc 0.1.5`, `etaf-db 0.1.6` and `etaf-posframe 0.3.7`. The manual is maintained together with the code: a build check fails when a public interface of a package the manual covers has no entry, when a signature differs from the code, when the text names a symbol that is not public, or when a version above differs from the package.
 <!-- END:GENERATED:manual-versions-en -->
 
 ## Reading this manual in Emacs

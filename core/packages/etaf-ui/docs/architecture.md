@@ -31,7 +31,7 @@ Components are declared with `etaf-define-component` and registered under their 
 | Composites | data grid, sheet, calendar, tree, tabs, steps | state presentation over primitives |
 | Surfaces | popover, dropdown menu, dialog, drawer, window | modal scope, placement request, dismissal |
 | Window chrome | window shell, window chrome, window controls, resizable panel | presentation of window frames owned by the application |
-| Content | media, icons, SVG, GPU canvases & charts (`etaf-ui-egfx.el`) | rendering of content that is not a control (soft-requiring `egfx` for `etaf-canvas` and `etaf-chart`) |
+| Content | icons, SVG, tile/text grids, GPU canvases & charts (`etaf-ui-egfx.el`) | rendering of content that is not a control (soft-requiring `egfx` for `etaf-canvas` and `etaf-chart`) |
 
 State is controlled by the caller through refs and props, or kept in component local refs when it is presentation state.  A composite does not copy a row, selection or controller into a second authoritative store; it reads the ETAF Data Controller, refs or props it was given.
 
@@ -45,9 +45,9 @@ Type size comes from the user's Emacs.  Catalog components never set `:font-size
 
 ## 4. Keyboard, focus and help
 
-Each composite is one Tab stop, entered at its selected item.  Arrows and `C-n`/`C-p`/`C-b`/`C-f` move inside it; `RET` activates the focused target. Dialogs, drawers, popovers and the media viewer are modal key scopes: Tab and arrows stay inside, Escape dismisses the innermost layer.  `?` opens read-only help listing the keys in scope.
+Each composite is one Tab stop, entered at its selected item.  Arrows and `C-n`/`C-p`/`C-b`/`C-f` move inside it; `RET` activates the focused target. Dialogs, drawers and popovers are modal key scopes: Tab and arrows stay inside, Escape dismisses the innermost layer.  `?` opens read-only help listing the keys in scope.
 
-Centered dialogs (`etaf-dialog`, including `etaf-key-help`) render in-buffer by default (`etaf-ui-modal-use-child-frame` defaults to nil) using Ebox `:placement center` over a uniformly dimmed animated backdrop scrim, giving instant single-Runtime updates and identical cross-platform behavior without OS child-frame churn.  To preserve acyclic layering for users who opt into native child-frame modals, `etaf-ui` also exposes `etaf-ui-modal-host-function` (registered automatically by `etaf-posframe` when loaded); setting `etaf-ui-modal-use-child-frame` to non-nil projects centered dialogs into a floating child frame on graphical displays while keeping the dimmed parent backdrop, with batch and terminal displays always falling back to in-buffer rendering.
+Centered dialogs (`etaf-dialog`, including `etaf-key-help`) render in-buffer by default (`etaf-ui-modal-use-child-frame` defaults to nil) using Ebox `:placement center` over a uniformly dimmed animated backdrop scrim, giving instant single-Runtime updates and identical cross-platform behavior without OS child-frame churn.  To preserve acyclic layering for users who opt into native child-frame modals, `etaf-ui` resolves the `child-frame` Portal host via `(etaf-portal-host 'child-frame)` (registered through `etaf-portal-register-host` by `etaf-posframe`); setting `etaf-ui-modal-use-child-frame` to non-nil projects centered dialogs into a floating child frame on graphical displays while keeping the dimmed parent backdrop, with batch and terminal displays always falling back to in-buffer rendering.
 
 Focus, hit testing and the keymap are owned by ETAF and Ebox.  A component requests focus and declares keys; it does not install a competing global map or scan the buffer for its own targets.
 

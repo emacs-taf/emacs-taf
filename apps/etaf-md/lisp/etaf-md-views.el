@@ -401,7 +401,6 @@ DECLARED-WIDTH/HEIGHT pass declared pixel bounds; MEDIA-OPTS forwards `:poster',
 (declare-function etaf-md--card-env "etaf-md-model" (session env scope))
 (declare-function etaf-md--read "etaf-md-model" (session key))
 (declare-function etaf-md--write "etaf-md-model" (session key value))
-(declare-function etaf-video-player-open "etaf-video-player" (&optional source))
 
 (defun etaf-md--inlines-text (inlines)
   "Return INLINES as the plain text they spell.
@@ -921,7 +920,7 @@ inside the page gutters when the window narrows, without clipping."
                      (plist-get (etaf-display-capabilities) :pixel-stream)
                      (not noninteractive))
             (list :audio (not (plist-get current :muted))))
-          (when (and (eq kind 'video) (locate-library "etaf-video-player"))
+          (when (and (eq kind 'video) (functionp etaf-media-open-video-function))
             (list :on-open-player
                   (lambda (media-src pos)
                     (etaf-md--write session :lightbox nil)
@@ -932,8 +931,7 @@ inside the page gutters when the window narrows, without clipping."
                         (if (plist-get (etaf-display-capabilities frame) :graphic)
                             (select-frame-set-input-focus frame)
                           (select-frame frame))))
-                    (require 'etaf-video-player nil t)
-                    (when (fboundp 'etaf-video-player-open)
+                    (when (functionp etaf-media-open-video-function)
                       (let ((target
                              (if (and (numberp pos) (> pos 0.25) (stringp media-src))
                                  (list (if (string-match-p "\\`https?://" (downcase media-src))
@@ -942,7 +940,7 @@ inside the page gutters when the window narrows, without clipping."
                                        media-src
                                        :start (float pos))
                                media-src)))
-                        (etaf-video-player-open target))))))
+                        (funcall etaf-media-open-video-function target))))))
           (when (or loop-p (eq kind 'animation)) (list :loop t)))
          nil)))))
 

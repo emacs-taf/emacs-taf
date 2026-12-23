@@ -23,7 +23,6 @@
 (require 'etaf)
 (require 'etaf-media)
 (require 'etaf-ui)
-(declare-function etaf-video-player-open "etaf-video-player" (&optional source))
 (require 'etaf-doc)
 (require 'etaf-org-theme)
 (require 'etaf-org-node)
@@ -2946,7 +2945,7 @@ Skips COMMENT and excluded sections, and attaches derived section numbers."
                        (plist-get (etaf-display-capabilities) :pixel-stream)
                        (not noninteractive))
               (list :audio (not (plist-get current :muted))))
-            (when (and (eq kind 'video) (locate-library "etaf-video-player"))
+            (when (and (eq kind 'video) (functionp etaf-media-open-video-function))
               (list :on-open-player
                     (lambda (media-src pos)
                       (etaf-org--write session :lightbox nil)
@@ -2957,8 +2956,7 @@ Skips COMMENT and excluded sections, and attaches derived section numbers."
                           (if (plist-get (etaf-display-capabilities frame) :graphic)
                               (select-frame-set-input-focus frame)
                             (select-frame frame))))
-                      (require 'etaf-video-player nil t)
-                      (when (fboundp 'etaf-video-player-open)
+                      (when (functionp etaf-media-open-video-function)
                         (let ((target
                                (if (and (numberp pos) (> pos 0.25) (stringp media-src))
                                    (list (if (string-match-p "\\`https?://" (downcase media-src))
@@ -2967,7 +2965,7 @@ Skips COMMENT and excluded sections, and attaches derived section numbers."
                                          media-src
                                          :start (float pos))
                                  media-src)))
-                          (etaf-video-player-open target))))))
+                          (funcall etaf-media-open-video-function target))))))
             (when (or loop-p (eq kind 'animation)) (list :loop t)))
            nil))))))
 

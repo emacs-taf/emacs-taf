@@ -1108,11 +1108,26 @@ share one macOS-safe graphical child-frame pool."
   "Park graphical PiP child FRAME into the shared `etaf-posframe' pool."
   (etaf-posframe--park-frame frame parent-frame))
 
-(setq etaf-pip-frame-backend
-      (list :acquire #'etaf-posframe--pip-acquire-frame
-            :park #'etaf-posframe--pip-park-frame
-            :paint-border #'etaf-posframe--pip-paint-border
-            :focus #'etaf-posframe--restore-input-focus))
+(defun etaf-posframe--open-pip-frame (spec)
+  "Acquire a pooled floating PiP child frame for SPEC via the Portal host API.
+SPEC carries `:parent', `:geometry', `:bg' and `:fg'.  Returns a handle plist
+with `:frame', `:paint-border', `:focus' and `:park' callbacks."
+  (let* ((parent (plist-get spec :parent))
+         (geo (plist-get spec :geometry))
+         (bg (plist-get spec :bg))
+         (fg (plist-get spec :fg))
+         (frame (etaf-posframe--pip-acquire-frame parent geo bg fg)))
+    (when (frame-live-p frame)
+      (list :frame frame
+            :paint-border (lambda (color)
+                            (etaf-posframe--pip-paint-border frame color))
+            :focus #'etaf-posframe--restore-input-focus
+            :park (lambda (parent-frame restore-focus)
+                    (etaf-posframe--pip-park-frame
+                     frame parent-frame restore-focus))))))
+
+(unless (etaf-portal-host 'pip-frame)
+  (etaf-portal-register-host 'pip-frame #'etaf-posframe--open-pip-frame))
 
 
 (provide 'etaf-posframe-pool)

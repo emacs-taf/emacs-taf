@@ -438,6 +438,7 @@
 (require 'maillist-model)
 (require 'maillist-nntp)
 (require 'maillist-service)
+(require 'maillist-translate)
 
 ;;;###autoload
 (with-eval-after-load 'etaf

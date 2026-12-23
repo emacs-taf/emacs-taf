@@ -14,7 +14,7 @@ This chapter lists what the packages need from Emacs and from the system, how to
 | `etaf` | 29.1 | — |
 | `etaf-media` | 29.1 | For video: `ffmpeg`, `ffprobe`, `ffplay`, and optionally `libmpv` with its prebuilt dynamic module |
 | `etaf-ui` | 29.1 | For the font icon sets: their icon fonts |
-| `etaf-doc` | 29.1 | For diagram and math SVGs: the prebuilt QuickJS dynamic module (or Node.js) |
+| `etaf-doc` | 29.1 | For diagram and math SVGs: the prebuilt QuickJS dynamic module (`native/etaf-doc-typeset-native`, or Node.js) |
 | `etaf-db` | 29.1, built with SQLite support | — |
 | `etaf-posframe` | 29.1, with Posframe 0.9.0 | Graphical frame for child-frame floating panels |
 
@@ -67,7 +67,7 @@ Clone the unified framework repository `https://github.com/emacs-taf/etaf` (whic
 | `ekp` | `ekp` |
 | `ebox` | `ecss`, `ebox` |
 | `etaf` | `ecss`, `ebox`, `etaf` |
-| `etaf-media` | `ecss`, `ebox`, `etaf`, `etaf-media` |
+| `etaf-media` | `ecss`, `ebox`, `etaf`, `etaf-ui`, `etaf-media` |
 | `etaf-ui` | `ecss`, `ebox`, `etaf`, `etaf-ui` |
 | `etaf-doc` | `ecss`, `ebox`, `etaf`, `etaf-ui`, `etaf-doc` |
 | `etaf-db` | `ecss`, `ebox`, `etaf`, `etaf-db` |

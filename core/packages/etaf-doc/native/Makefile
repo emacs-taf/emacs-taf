@@ -1,4 +1,4 @@
-# Makefile for etaf-md native QuickJS typesetting module
+# Makefile for etaf-doc native QuickJS typesetting module
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build architecture inspired by LuciusChen/pele.el (https://github.com/LuciusChen/pele.el).
@@ -42,7 +42,7 @@ EMACS_INCLUDE ?= $(EMACS_ROOT)/include
 endif
 EMACS_INCLUDE ?= $(shell $(EMACS) -Q --batch --eval '(princ (file-name-directory (or (locate-file "emacs-module.h" (list (expand-file-name "../include" invocation-directory) (expand-file-name "../../../include" invocation-directory) (expand-file-name "../include" data-directory) "/Applications/Emacs.app/Contents/Resources/include" "/opt/homebrew/include" "/usr/local/include" "/usr/include")) "./emacs-module.h")))' 2>/dev/null)
 
-MODULE := etaf-md-typeset-native$(MODULE_SUFFIX)
+MODULE := etaf-doc-typeset-native$(MODULE_SUFFIX)
 
 ifeq ($(UNAME_S),Windows)
 PANGO_CFLAGS :=
@@ -93,31 +93,31 @@ endif
 endif
 
 CORE := quickjs dtoa libregexp libunicode cutils
-OBJECTS := $(addprefix build/,$(addsuffix .o,$(CORE))) build/bundles.o build/etaf_md_typeset.o
+OBJECTS := $(addprefix build/,$(addsuffix .o,$(CORE))) build/bundles.o build/etaf_doc_typeset.o
 
 ifeq ($(FONT_BACKEND),pango-dlopen)
-CPPFLAGS += -DETAF_MD_USE_PANGO_DLOPEN
+CPPFLAGS += -DETAF_DOC_USE_PANGO_DLOPEN
 LDLIBS += -ldl
 else ifeq ($(FONT_BACKEND),pango)
 ifeq ($(strip $(PANGO_LIBS)),)
 $(error Pango not found: install the pangocairo development package or build with TEXT_BACKEND=pango-dlopen)
 endif
-CPPFLAGS += -DETAF_MD_USE_PANGO $(PANGO_CFLAGS)
+CPPFLAGS += -DETAF_DOC_USE_PANGO $(PANGO_CFLAGS)
 LDLIBS += $(PANGO_LIBS)
 ifeq ($(UNAME_S),Linux)
-CPPFLAGS += -DETAF_MD_USE_FONTCONFIG
+CPPFLAGS += -DETAF_DOC_USE_FONTCONFIG
 endif
 else ifeq ($(FONT_BACKEND),coretext)
 ifneq ($(UNAME_S),Darwin)
 $(error Core Text is only available on macOS)
 endif
-CPPFLAGS += -DETAF_MD_USE_CORETEXT
+CPPFLAGS += -DETAF_DOC_USE_CORETEXT
 LDLIBS += -framework CoreText -framework CoreFoundation
 else ifeq ($(FONT_BACKEND),gdi)
 ifneq ($(UNAME_S),Windows)
 $(error Win32 GDI is only available on Windows)
 endif
-CPPFLAGS += -DETAF_MD_USE_WIN32_GDI
+CPPFLAGS += -DETAF_DOC_USE_WIN32_GDI
 LDLIBS += -lgdi32
 else ifneq ($(FONT_BACKEND),estimate)
 $(error Unknown TEXT_BACKEND: $(TEXT_BACKEND))
@@ -149,7 +149,7 @@ build/%.o: vendor/quickjs/%.c $(wildcard vendor/quickjs/*.h) | build
 build/bundles.o: build/bundles.c build/bundles.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-build/etaf_md_typeset.o: etaf_md_typeset.c build/bundles.h Makefile
+build/etaf_doc_typeset.o: etaf_doc_typeset.c build/bundles.h Makefile
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Wall -Wextra -Werror -c $< -o $@
 
 $(MODULE): $(OBJECTS)
@@ -157,7 +157,7 @@ $(MODULE): $(OBJECTS)
 	@echo "Built $@ (text backend: $(FONT_BACKEND))"
 
 clean:
-	rm -rf build etaf-md-typeset-native.so etaf-md-typeset-native.dylib etaf-md-typeset-native.dll
+	rm -rf build etaf-doc-typeset-native.so etaf-doc-typeset-native.dylib etaf-doc-typeset-native.dll
 
 info:
 	@echo "CC: $(CC)"

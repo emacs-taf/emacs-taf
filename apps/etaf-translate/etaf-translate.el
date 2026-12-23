@@ -5,7 +5,7 @@
 ;; Version: 0.3.4
 ;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (etaf-ui "0.3.20") (etaf-posframe "0.3.7") (etaf-ext "0.1.5"))
 ;; Keywords: convenience, i18n, ui
-;; URL: https://github.com/emacs-taf/etaf
+;; URL: https://github.com/emacs-taf/etaf-translate
 
 ;;; Commentary:
 
@@ -22,8 +22,8 @@
 ;; Supports 3 bilingual editorial styles (`left-bar', `muted', `tinted'),
 ;; in-place replace mode, persistent L2 SQLite caching, remembered site rules
 ;; without needing a global minor mode, SSE streaming engines (`openai', `anthropic', `deepl', `google', `command', `function')
-;; with named profiles and automatic fallback, LaTeX math protection, and
-;; built-in logical-paragraph providers for `maillist' and `etaf-reader'.
+;; with named profiles and automatic fallback, LaTeX math protection, and an
+;; extensible site-resolver and virtualized-page provider protocol.
 ;;
 ;; Public API
 ;;
@@ -306,6 +306,14 @@
 ;;;###autoload (autoload 'etaf-translate-rules "etaf-translate" nil nil)
 ;; Return a detached list of registered rules sorted by `:priority'.
 ;;
+;; Function: etaf-translate-register-site-resolver (fn)
+;;;###autoload (autoload 'etaf-translate-register-site-resolver "etaf-translate" nil nil)
+;; Register FN `(RUNTIME BUFFER) -> SITE-STRING-OR-NIL' for domain/site matching.
+;;
+;; Function: etaf-translate-extract-host-from-url (url)
+;;;###autoload (autoload 'etaf-translate-extract-host-from-url "etaf-translate" nil nil)
+;; Return lowercased hostname parsed from HTTP(S) URL string, or nil.
+;;
 ;; Function: etaf-translate-current-site (&optional runtime)
 ;;;###autoload (autoload 'etaf-translate-current-site "etaf-translate" nil nil)
 ;; Return the site/domain or application identifier for RUNTIME's buffer, or nil.
@@ -329,7 +337,7 @@
 ;; Function: etaf-translate-register-provider (name &rest spec)
 ;;;###autoload (autoload 'etaf-translate-register-provider "etaf-translate" nil nil)
 ;; Register a virtualized content provider adapter NAME with `:match',
-;; `:extract', `:apply' and `:clear' callbacks.
+;; `:extract', `:apply', `:clear' and optional `:clear-ids' callbacks.
 ;;
 ;; Function: etaf-translate-unregister-provider (name)
 ;;;###autoload (autoload 'etaf-translate-unregister-provider "etaf-translate" nil nil)
@@ -339,10 +347,41 @@
 ;;;###autoload (autoload 'etaf-translate-providers "etaf-translate" nil nil)
 ;; Return a list of registered virtualized provider names.
 ;;
+;; Function: etaf-translate-provider-tree (runtime)
+;;;###autoload (autoload 'etaf-translate-provider-tree "etaf-translate" nil nil)
+;; Read RUNTIME's authoritative Host tree via `etaf-ext' when attached.
+;;
+;; Function: etaf-translate-provider-present (runtime updates)
+;;;###autoload (autoload 'etaf-translate-provider-present "etaf-translate" nil nil)
+;; Apply provider presentation UPDATES alist on RUNTIME via `etaf-ext'.
+;;
+;; Function: etaf-translate-provider-clear (runtime)
+;;;###autoload (autoload 'etaf-translate-provider-clear "etaf-translate" nil nil)
+;; Clear all `etaf-translate' presentations on RUNTIME via `etaf-ext'.
+;;
+;; Function: etaf-translate-render-companion (runtime unit translated &optional style)
+;;;###autoload (autoload 'etaf-translate-render-companion "etaf-translate" nil nil)
+;; Build a theme-styled bilingual companion ETAF View for UNIT's TRANSLATED
+;; text in STYLE, or return nil when TRANSLATED matches UNIT's source text.
+;;
+;; Function: etaf-translate-render-override (runtime unit translated)
+;;;###autoload (autoload 'etaf-translate-render-override "etaf-translate" nil nil)
+;; Build a theme-styled replace-mode override ETAF View for UNIT's TRANSLATED
+;; text with hover-original `:help-echo', or nil when unchanged from source.
+;;
 ;; Function: etaf-translate-make-unit (&rest args)
 ;;;###autoload (autoload 'etaf-translate-make-unit "etaf-translate" nil nil)
 ;; Create a translation unit for custom virtualized providers from keyword ARGS
 ;; (`:id', `:text', optional `:markup', `:kind', `:geometry', `:constrained').
+;;
+;; Function: etaf-translate-unit-host-id (unit)
+;;;###autoload (autoload 'etaf-translate-unit-host-id "etaf-translate" nil nil)
+;; Return the target Host ID of translation UNIT.
+;;
+;; Function: etaf-translate-unit-kind (unit)
+;;;###autoload (autoload 'etaf-translate-unit-kind "etaf-translate" nil nil)
+;; Return the semantic kind symbol (`paragraph', `heading', `quote-paragraph',
+;; `cell' or `text') of translation UNIT.
 ;;
 ;; Function: etaf-translate-sqlite-persistence (&optional file ttl-days max-entries)
 ;;;###autoload (autoload 'etaf-translate-sqlite-persistence "etaf-translate" nil nil)

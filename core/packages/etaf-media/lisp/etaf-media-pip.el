@@ -1,33 +1,24 @@
-;;; etaf-pip.el --- Floating Picture-in-Picture child-frame host -*- lexical-binding: t; -*-
+;;; etaf-media-pip.el --- Floating Picture-in-Picture child-frame host -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
 ;;; Commentary:
 ;;
-;; Shared floating Picture-in-Picture (PiP) host for ETAF applications.
+;; Shared floating Picture-in-Picture (PiP) host for ETAF media applications.
 ;; Delegates graphical child-frame pooling, hairline border painting and
-;; macOS-safe focus restoration to `etaf-pip-frame-backend' (registered by
-;; `etaf-posframe'), and provides draggable resize borders, native-draggable
-;; adaptive `header-line-format', 4-corner docking, S/M/L size presets, and
-;; zero-pin live viewport synchronization so manual edge/corner drag-resizing
-;; dynamically adapts both the mounted View and any registered native overlays.
+;; macOS-safe focus restoration to the `pip-frame' Portal host registered via
+;; `etaf-portal-register-host' (installed by `etaf-posframe'), and provides
+;; draggable resize borders, native-draggable adaptive `header-line-format',
+;; 4-corner docking, S/M/L size presets, and zero-pin live viewport
+;; synchronization so manual edge/corner drag-resizing dynamically adapts both
+;; the mounted View and any registered native overlays.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'subr-x)
 (require 'ebox)
-(require 'etaf-reactive)
-(require 'etaf-runtime)
-(require 'etaf-viewport)
-
-(defvar etaf-pip-frame-backend nil
-  "Optional child-frame host backend plist used by `etaf-pip'.
-When non-nil, keys `:acquire' (fn PARENT GEO BG FG -> FRAME), `:park'
-\(fn FRAME PARENT RESTORE-FOCUS -> non-nil), `:paint-border' (fn FRAME COLOR)
-and `:focus' (fn FRAME) delegate graphical child-frame pooling, hairline
-borders and macOS-safe focus restoration to a shared floating host such as
-`etaf-posframe'.")
+(require 'etaf)
 
 (defconst etaf-pip--presets
   '((small  :label "小" :cols 42)
@@ -45,9 +36,12 @@ borders and macOS-safe focus restoration to a shared floating host such as
 (defvar etaf-pip--syncing nil
   "Non-nil while programmatically resizing a PiP child frame.")
 
+(defvar etaf-pip--overlay-sync-timer nil
+  "Coalesced post-redisplay overlay synchronization timer.")
+
 (cl-defstruct (etaf-pip--entry (:constructor etaf-pip--entry--make))
   "Owned state of one active floating Picture-in-Picture host."
-  id frame parent-frame buffer
+  id frame parent-frame buffer host-handle
   bounds-ref size-key corner
   title theme return-fn close-fn resize-fn size-change-fn corner-change-fn
   focus-hook poll-timer sync-timer
@@ -129,10 +123,19 @@ borders and macOS-safe focus restoration to a shared floating host such as
                         16))))
     (cons cw lh)))
 
+(defun etaf-pip--color-rgb (color)
+  "Return `(R G B)' floats in 0.0..1.0 for COLOR, or nil."
+  (when (stringp color)
+    (if (string-match "\\`#\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\([0-9a-fA-F]\\{2\\}\\)\\'" color)
+        (list (/ (float (string-to-number (match-string 1 color) 16)) 255.0)
+              (/ (float (string-to-number (match-string 2 color) 16)) 255.0)
+              (/ (float (string-to-number (match-string 3 color) 16)) 255.0))
+      (ignore-errors (color-name-to-rgb color)))))
+
 (defun etaf-pip--mix-color (base accent strength)
   "Blend hex colors BASE and ACCENT with ACCENT weight STRENGTH (0.0..1.0)."
-  (let ((c1 (and (stringp base) (color-name-to-rgb base)))
-        (c2 (and (stringp accent) (color-name-to-rgb accent)))
+  (let ((c1 (etaf-pip--color-rgb base))
+        (c2 (etaf-pip--color-rgb accent))
         (s (max 0.0 (min 1.0 (float (or strength 0.6))))))
     (if (and c1 c2)
         (apply #'format "#%02X%02X%02X"
@@ -275,12 +278,10 @@ borders and macOS-safe focus restoration to a shared floating host such as
                              'help-echo "按住标题栏拖动窗口；拖拽四边或四角可自由缩放")))
     (concat grip title-part spacer right)))
 
-(defun etaf-pip--ensure-backend ()
-  "Ensure a registered child-frame backend is loaded when available."
-  (unless etaf-pip-frame-backend
-    (when (locate-library "etaf-posframe")
-      (ignore-errors (load "etaf-posframe" t t))))
-  etaf-pip-frame-backend)
+(defun etaf-pip--sync-overlays ()
+  "Invoke every function in `etaf-overlay-sync-functions', isolating errors."
+  (dolist (fn etaf-overlay-sync-functions)
+    (ignore-errors (funcall fn))))
 
 (defun etaf-pip--paint-border (entry)
   "Update ENTRY's 1px child-frame hairline border for focused vs resting state."
@@ -294,19 +295,23 @@ borders and macOS-safe focus restoration to a shared floating host such as
                                          (plist-get colors :accent)
                                          strength)
                   (plist-get colors :border-inactive)))
-           (painter (plist-get etaf-pip-frame-backend :paint-border)))
+           (painter (plist-get (etaf-pip--entry-host-handle entry) :paint-border)))
       (if (functionp painter)
-          (ignore-errors (funcall painter fr col))
+          (ignore-errors (funcall painter col))
         (let ((face (if (facep 'child-frame-border) 'child-frame-border 'internal-border)))
           (unless (equal col (face-attribute face :background fr))
             (set-face-background face col fr)))))))
 
 (defun etaf-pip--schedule-gpu-sync ()
-  "Synchronize registered native overlays now and after Emacs settles redisplay."
+  "Synchronize registered native overlays now and once after redisplay settles."
   (when etaf-overlay-sync-functions
-    (etaf--sync-overlays)
-    (dolist (delay '(0.02 0.09))
-      (run-at-time delay nil #'etaf--sync-overlays))))
+    (etaf-pip--sync-overlays)
+    (unless (or noninteractive (timerp etaf-pip--overlay-sync-timer))
+      (setq etaf-pip--overlay-sync-timer
+            (run-at-time 0 nil
+                         (lambda ()
+                           (setq etaf-pip--overlay-sync-timer nil)
+                           (etaf-pip--sync-overlays)))))))
 
 (defun etaf-pip--sync-bounds (entry &optional force)
   "Measure ENTRY's live window pixels and adapt bounds, refit, header and GPU."
@@ -417,40 +422,47 @@ borders and macOS-safe focus restoration to a shared floating host such as
       (etaf-pip--schedule-gpu-sync))))
 
 (defun etaf-pip--acquire-frame (parent geo bg fg)
-  "Acquire a graphical child frame for PARENT using `etaf-pip-frame-backend'.
-GEO provides pixel size and coordinates; BG and FG set surface colors."
-  (let* ((backend (etaf-pip--ensure-backend))
-         (acquire (plist-get backend :acquire)))
-    (if (functionp acquire)
-        (funcall acquire parent geo bg fg)
-      (make-frame
-       `((parent-frame . ,parent)
-         (minibuffer . nil)
-         (undecorated . t)
-         (tab-bar-lines . 0)
-         (tool-bar-lines . 0)
-         (menu-bar-lines . 0)
-         (left-fringe . 0)
-         (right-fringe . 0)
-         (vertical-scroll-bars . nil)
-         (horizontal-scroll-bars . nil)
-         (border-width . 0)
-         (internal-border-width . 1)
-         (child-frame-border-width . 1)
-         (line-spacing . 0)
-         (drag-with-header-line . t)
-         (drag-internal-border . t)
-         (top-visible . 24)
-         (snap-width . 12)
-         (z-group . above)
-         (no-other-frame . t)
-         (no-accept-focus . nil)
-         (background-color . ,bg)
-         (foreground-color . ,fg)
-         (width . (text-pixels . ,(plist-get geo :frame-px-w)))
-         (height . (text-pixels . ,(plist-get geo :frame-px-h)))
-         (left . ,(plist-get geo :left))
-         (top . ,(plist-get geo :top)))))))
+  "Acquire a graphical child frame for PARENT via the `pip-frame' Portal host.
+GEO provides pixel size and coordinates; BG and FG set surface colors.
+Returns a handle plist containing at least `:frame'."
+  (let ((host-fn (etaf-portal-host 'pip-frame)))
+    (or (when (functionp host-fn)
+          (let ((handle (funcall host-fn
+                                 (list :parent parent
+                                       :geometry geo
+                                       :bg bg
+                                       :fg fg))))
+            (when (and (listp handle) (frame-live-p (plist-get handle :frame)))
+              handle)))
+        (list :frame
+              (make-frame
+               `((parent-frame . ,parent)
+                 (minibuffer . nil)
+                 (undecorated . t)
+                 (tab-bar-lines . 0)
+                 (tool-bar-lines . 0)
+                 (menu-bar-lines . 0)
+                 (left-fringe . 0)
+                 (right-fringe . 0)
+                 (vertical-scroll-bars . nil)
+                 (horizontal-scroll-bars . nil)
+                 (border-width . 0)
+                 (internal-border-width . 1)
+                 (child-frame-border-width . 1)
+                 (line-spacing . 0)
+                 (drag-with-header-line . t)
+                 (drag-internal-border . t)
+                 (top-visible . 24)
+                 (snap-width . 12)
+                 (z-group . above)
+                 (no-other-frame . t)
+                 (no-accept-focus . nil)
+                 (background-color . ,bg)
+                 (foreground-color . ,fg)
+                 (width . (text-pixels . ,(plist-get geo :frame-px-w)))
+                 (height . (text-pixels . ,(plist-get geo :frame-px-h)))
+                 (left . ,(plist-get geo :left))
+                 (top . ,(plist-get geo :top))))))))
 
 ;;;###autoload
 (cl-defun etaf-pip-open
@@ -511,9 +523,11 @@ with the new preset symbol when cycled via `etaf-pip-cycle-size' or
            :size size-key
            :corner corner-key))
     (when graphic
-      (let ((etaf-pip--syncing t))
-        (setq fr (etaf-pip--acquire-frame top-parent geo bg fg))
-        (setf (etaf-pip--entry-frame entry) fr)
+      (let* ((etaf-pip--syncing t)
+             (handle (etaf-pip--acquire-frame top-parent geo bg fg)))
+        (setq fr (plist-get handle :frame))
+        (setf (etaf-pip--entry-host-handle entry) handle
+              (etaf-pip--entry-frame entry) fr)
         (set-window-buffer (frame-root-window fr) buf)
         (set-window-fringes (frame-root-window fr) 0 0)
         (set-window-scroll-bars (frame-root-window fr) 0 nil nil)
@@ -550,7 +564,6 @@ with the new preset symbol when cycled via `etaf-pip-cycle-size' or
     ;; Mount WITHOUT pinning viewport dimensions so Ebox tracks every drag natively.
     (etaf-mount buf view)
     (when graphic
-      (ignore-errors (select-frame-set-input-focus fr))
       (etaf-pip--paint-border entry)
       ;; Re-snap height once with the real rendered header-line pixel height so
       ;; presets have zero extra dead pixels below the 1-row bottom cushion.
@@ -607,28 +620,35 @@ With RESTORE-FOCUS non-nil, return input focus to the parent frame."
       (when-let* ((tm (etaf-pip--entry-sync-timer entry)))
         (cancel-timer tm)
         (setf (etaf-pip--entry-sync-timer entry) nil))
+      (when (and (zerop (hash-table-count etaf-pip--entries))
+                 (timerp etaf-pip--overlay-sync-timer))
+        (cancel-timer etaf-pip--overlay-sync-timer)
+        (setq etaf-pip--overlay-sync-timer nil))
       (when-let* ((hk (etaf-pip--entry-focus-hook entry)))
         (remove-function after-focus-change-function hk)
         (remove-hook 'window-configuration-change-hook hk)
         (setf (etaf-pip--entry-focus-hook entry) nil))
       (when-let* ((cb (etaf-pip--entry-close-fn entry)))
         (ignore-errors (funcall cb)))
-      (let ((fr (etaf-pip--entry-frame entry))
-            (parent (etaf-pip--entry-parent-frame entry))
-            (buf (etaf-pip--entry-buffer entry))
-            (park-fn (plist-get etaf-pip-frame-backend :park))
-            (focus-fn (plist-get etaf-pip-frame-backend :focus))
-            (had-focus nil)
-            (parked nil))
+      (let* ((fr (etaf-pip--entry-frame entry))
+             (parent (etaf-pip--entry-parent-frame entry))
+             (buf (etaf-pip--entry-buffer entry))
+             (handle (etaf-pip--entry-host-handle entry))
+             (park-fn (plist-get handle :park))
+             (focus-fn (plist-get handle :focus))
+             (had-focus nil)
+             (parked nil))
         (when (and fr (frame-live-p fr))
           (setq had-focus (eq (selected-frame) fr))
-          (when (and (or restore-focus had-focus) parent (frame-live-p parent))
+          (when (and (or had-focus
+                         (and restore-focus (not (eq (selected-frame) parent))))
+                     parent (frame-live-p parent))
             (if (functionp focus-fn)
                 (ignore-errors (funcall focus-fn parent))
               (ignore-errors (select-frame-set-input-focus parent))))
           (when (functionp park-fn)
             (setq parked (ignore-errors
-                           (funcall park-fn fr parent (or restore-focus had-focus)))))
+                           (funcall park-fn parent (or restore-focus had-focus)))))
           (unless parked
             (when (frame-visible-p fr)
               (ignore-errors (make-frame-invisible fr t)))))
@@ -752,5 +772,5 @@ that Component to every drag-resize and preset switch automatically."
         (setq-local header-line-format (etaf-pip--header-format entry))))
     t))
 
-(provide 'etaf-pip)
-;;; etaf-pip.el ends here
+(provide 'etaf-media-pip)
+;;; etaf-media-pip.el ends here

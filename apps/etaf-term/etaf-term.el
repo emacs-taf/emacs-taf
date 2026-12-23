@@ -219,6 +219,7 @@
 (require 'etaf-term-surface)
 (require 'etaf-term-views)
 (require 'etaf-term-app)
+(require 'etaf-term-translate)
 
 ;;;###autoload
 (with-eval-after-load 'etaf

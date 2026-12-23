@@ -3409,5 +3409,7 @@ When a complete A-B loop is already active and SECONDS is nil, clear it."
           (etaf-video-player--flash player "画中画已开启（拖标题栏移动 · 拖边框自由缩放）")
           t)))))
 
+(setq etaf-media-open-video-function #'etaf-video-player-open)
+
 (provide 'etaf-video-player-app)
 ;;; etaf-video-player-app.el ends here

@@ -13,8 +13,8 @@ The manual documents the version combination in the table below. Except for EKP 
 | `ekp` | 1.0.11 | Emacs 29.1 |
 | `ebox` | 3.1.20 | Emacs 29.1, `ecss 0.1.5` |
 | `etaf` | 0.3.27 | Emacs 29.1, `ebox 3.1.20`, `ecss 0.1.5` |
-| `etaf-media` | 0.1.6 | Emacs 29.1, `etaf 0.3.27`, `ebox 3.1.20` |
 | `etaf-ui` | 0.3.22 | Emacs 29.1, `etaf 0.3.27` |
+| `etaf-media` | 0.1.6 | Emacs 29.1, `etaf 0.3.27`, `ebox 3.1.20`, `etaf-ui 0.3.22` |
 | `etaf-doc` | 0.1.5 | Emacs 29.1, `etaf 0.3.27`, `etaf-ui 0.3.22` |
 | `etaf-db` | 0.1.6 | Emacs 29.1, `etaf 0.3.27` |
 | `etaf-posframe` | 0.3.7 | Emacs 29.1, `etaf 0.3.27`, `etaf-ui 0.3.22`, Posframe 0.9.0 |

@@ -16,7 +16,9 @@
 (require 'cl-lib)
 (require 'json)
 (require 'ert)
+(require 'etaf)
 (require 'etaf-reader)
+(require 'etaf-translate)
 
 ;;; ---------------------------------------------------------------------------
 ;;; Scripted backend
@@ -851,6 +853,71 @@ mode cell, so the paper repaints instead of only the frame chrome."
         (when (buffer-live-p buffer)
           (with-current-buffer buffer (etaf-reader-close)))
         (delete-directory folder t)))))
+
+(ert-deftest etaf-reader-tests-translate-provider-and-page-switch ()
+  "Decoupled `etaf-reader' provider merges pre-wrapped lines into logical paragraphs and handles page turns."
+  (let* ((page-lines (etaf-ref
+                      '("First wrapped line of a"
+                        "logical English paragraph."
+                        " "
+                        "Second short paragraph.")))
+         (seen nil)
+         (buf (generate-new-buffer " *etaf-reader-tr-test*"))
+         (etaf-translate-commit-debounce 0)
+         (etaf-translate-state-file nil)
+         (etaf-translate-enable-disk-cache nil))
+    (should (memq 'etaf-reader (etaf-translate-providers)))
+    (etaf-translate-register-engine
+     'test-reader-provider
+     :supports-batch t
+     :translate
+     (lambda (req on-done _on-error)
+       (let ((units (plist-get req :units)))
+         (setq seen (append seen units))
+         (funcall on-done
+                  (mapcar (lambda (s) (concat "书译：" s)) units)))
+       nil))
+    (unwind-protect
+        (progn
+          (etaf-mount
+           buf
+           (lambda ()
+             (let ((ls (etaf-value page-lines)))
+               (etaf-view
+                (column :width 'stretch
+                  (box :for (pair (cl-loop for l in ls for i from 0 collect (cons i l)))
+                       :key (car pair)
+                       :id (format "reader-line-%d" (car pair))
+                       :width 'stretch :height '(lh 1) :overflow 'hidden :wrap-mode 'none
+                    (text (expr (cdr pair))))))))
+           '(:viewport-width 640 :viewport-height 24))
+          (let ((runtime (etaf-runtime-for-buffer buf)))
+            (etaf-translate-enable runtime :engine 'test-reader-provider
+                                   :cache (etaf-translate-cache-create))
+            ;; Wrapped lines 0+1 were joined into ONE logical paragraph before translation!
+            (should (member "First wrapped line of a logical English paragraph." seen))
+            (should (member "Second short paragraph." seen))
+            (let ((txt (with-current-buffer buf
+                         (buffer-substring-no-properties (point-min) (point-max)))))
+              (should (string-match-p "书译：First wrapped line of a logical English paragraph\\." txt))
+              (should (string-match-p "书译：Second short paragraph\\." txt)))
+            ;; Simulate turning to next page: new logical paragraph translates cleanly.
+            (setq seen nil)
+            (etaf-set-value page-lines '("Next page opening sentence." " " " "))
+            (should (member "Next page opening sentence." seen))
+            (should (string-match-p "书译：Next page opening sentence\\."
+                                    (with-current-buffer buf
+                                      (buffer-substring-no-properties (point-min) (point-max)))))
+            (etaf-translate-disable runtime)
+            (should-not (string-match-p "书译："
+                                        (with-current-buffer buf
+                                          (buffer-substring-no-properties (point-min) (point-max)))))))
+      (etaf-translate-unregister-engine 'test-reader-provider)
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-translate-disable rt))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
 
 (provide 'etaf-reader-tests)
 ;;; etaf-reader-tests.el ends here

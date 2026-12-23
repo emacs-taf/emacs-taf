@@ -458,31 +458,29 @@ class InstallTests(unittest.TestCase):
 (when (memq 'etaf-ui package-selected-packages) (error "Target selection remained"))
 """)
 
-    def _add_native_etaf_md_fixture(self, binary_bytes, version="0.3.0",
-                                    platform_key="darwin-arm64", suffix=".dylib",
-                                    urls=None):
+    def _add_native_etaf_doc_fixture(self, binary_bytes, version="0.3.0",
+                                     platform_key="darwin-arm64", suffix=".dylib",
+                                     urls=None):
         import hashlib
         sha = hashlib.sha256(binary_bytes).hexdigest()
-        filename = f"etaf-md-typeset-native-v1-{platform_key}{suffix}"
-        src = self.sources / "etaf-md"
+        filename = f"etaf-doc-typeset-native-v1-{platform_key}{suffix}"
+        src = self.sources / "etaf-doc"
         (src / "native").mkdir(parents=True, exist_ok=True)
-        (src / "etaf-md.el").write_text(
-            ';;; -*- lexical-binding: t; -*-\n;;; etaf-md.el --- Native fixture\n'
+        (src / "etaf-doc.el").write_text(
+            ';;; -*- lexical-binding: t; -*-\n;;; etaf-doc.el --- Native fixture\n'
             f';; Version: {version}\n;; Package-Requires: ((emacs "29.1") (etaf "0.2.1") (etaf-ui "0.1.0"))\n'
-            '(defun etaf-md-open () (interactive))\n'
-            '(defun etaf-md-doctor () (list :required nil :optional (list (list "typeset-native" nil "Run M-x etaf-install-native."))))\n'
-            "(provide 'etaf-md)\n")
+            "(provide 'etaf-doc)\n")
         (src / "native/manifest.json").write_text(json.dumps({
             "schema": 1,
-            "package": "etaf-md",
+            "package": "etaf-doc",
             "modules": [{
-                "name": "etaf-md-typeset-native",
+                "name": "etaf-doc-typeset-native",
                 "version": "1",
                 "description": "Fixture native renderer",
                 "platforms": {
                     platform_key: {
                         "file": filename,
-                        "urls": urls or [f"https://etaf.top/native/etaf-md/1/{filename}"],
+                        "urls": urls or [f"https://etaf.top/native/etaf-doc/1/{filename}"],
                         "sha256": sha,
                         "size": len(binary_bytes),
                     }
@@ -495,7 +493,7 @@ class InstallTests(unittest.TestCase):
                    "--directory", str(self.archive)]
         for source in sorted(self.sources.iterdir()):
             command.extend(["--package", f"{source.name}={source}"])
-        command.extend(["--resource", "etaf-md=native/manifest.json"])
+        command.extend(["--resource", "etaf-doc=native/manifest.json"])
         result = subprocess.run(command, capture_output=True, text=True, timeout=20)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         return filename, sha
@@ -507,8 +505,8 @@ class InstallTests(unittest.TestCase):
 
         native_root = self.base / "native-server"
         payload = b"verified-prebuilt-native-module-bytes-v1"
-        filename, sha = self._add_native_etaf_md_fixture(payload)
-        served_file = native_root / "etaf-md" / "1" / filename
+        filename, sha = self._add_native_etaf_doc_fixture(payload)
+        served_file = native_root / "etaf-doc" / "1" / filename
         served_file.parent.mkdir(parents=True)
         served_file.write_bytes(payload)
 
@@ -529,15 +527,15 @@ class InstallTests(unittest.TestCase):
       etaf-install-native-directory {json.dumps(str(cache_dir))}
       etaf-install-native-url {json.dumps(native_url)}
       etaf-install--native-platform-override "darwin-arm64")
-(etaf-install 'etaf-md t)
-(let ((before (etaf-install-status 'etaf-md)))
+(etaf-install 'etaf-doc t)
+(let ((before (etaf-install-status 'etaf-doc)))
   (unless (eq (plist-get before :native) 'available)
     (error "Expected native available before download: %S" before))
   (unless (equal (plist-get before :runtime) "Ready · native: n")
     (error "Wrong runtime label before download: %S" before)))
 (let (loaded-paths)
   (cl-letf (((symbol-function 'module-load) (lambda (path) (push path loaded-paths) t)))
-    (let ((report (etaf-install-native 'etaf-md)))
+    (let ((report (etaf-install-native 'etaf-doc)))
       (unless (equal (plist-get report :platform) "darwin-arm64")
         (error "Wrong platform in report: %S" report))
       (unless (= 1 (length (plist-get report :installed)))
@@ -545,7 +543,7 @@ class InstallTests(unittest.TestCase):
       (unless (= 1 (length loaded-paths))
         (error "Installed native module was not activated")))
     ;; Second call hits the verified cache without re-downloading.
-    (let ((second (etaf-install-native 'etaf-md)))
+    (let ((second (etaf-install-native 'etaf-doc)))
       (unless (null (plist-get second :installed))
         (error "Second install re-downloaded cached binary: %S" second))
       (unless (= 1 (length (plist-get second :skipped)))
@@ -553,30 +551,30 @@ class InstallTests(unittest.TestCase):
       (when (plist-get second :restart)
         (error "Cache hit should not request restart: %S" second)))
     ;; Force re-download of an already-loaded module flags :restart t without reloading.
-    (let ((forced (etaf-install-native 'etaf-md t)))
+    (let ((forced (etaf-install-native 'etaf-doc t)))
       (unless (= 1 (length (plist-get forced :installed)))
         (error "Force re-install did not download binary: %S" forced))
       (unless (plist-get forced :restart)
         (error "Force re-install of loaded module did not set :restart t: %S" forced))
       (unless (= 1 (length loaded-paths))
         (error "Force re-install must not call module-load again in same Emacs: %S" loaded-paths)))))
-(let ((after (etaf-install-status 'etaf-md)))
+(let ((after (etaf-install-status 'etaf-doc)))
   (unless (eq (plist-get after :native) 'installed)
     (error "Expected native installed after download: %S" after))
   (unless (equal (plist-get after :runtime) "Ready · native")
     (error "Wrong runtime label after download: %S" after)))
 """)
-        # Upgrade etaf-md from 0.3.0 -> 0.3.1: cached native binary MUST survive outside elpa/.
-        self._add_native_etaf_md_fixture(payload, version="0.3.1")
+        # Upgrade etaf-doc from 0.3.0 -> 0.3.1: cached native binary MUST survive outside elpa/.
+        self._add_native_etaf_doc_fixture(payload, version="0.3.1")
         self.run_lisp(f"""
 (setq etaf-install-native-directory {json.dumps(str(cache_dir))}
       etaf-install-native-url "/nonexistent-offline-native/"
       etaf-install--native-platform-override "darwin-arm64")
 (package-initialize)
-(etaf-install-update 'etaf-md)
-(unless (package-installed-p 'etaf-md '(0 3 1))
-  (error "etaf-md did not upgrade to 0.3.1"))
-(let ((status (etaf-install-status 'etaf-md)))
+(etaf-install-update 'etaf-doc)
+(unless (package-installed-p 'etaf-doc '(0 3 1))
+  (error "etaf-doc did not upgrade to 0.3.1"))
+(let ((status (etaf-install-status 'etaf-doc)))
   (unless (eq (plist-get status :native) 'installed)
     (error "Cached native binary was lost across package upgrade: %S" status)))
 """)
@@ -584,8 +582,8 @@ class InstallTests(unittest.TestCase):
     def test_install_native_rejects_tampered_binary_and_cleans_partial(self):
         native_dir = self.base / "native-local"
         expected = b"authentic-module-bytes"
-        filename, _sha = self._add_native_etaf_md_fixture(expected)
-        tampered = native_dir / "etaf-md" / "1" / filename
+        filename, _sha = self._add_native_etaf_doc_fixture(expected)
+        tampered = native_dir / "etaf-doc" / "1" / filename
         tampered.parent.mkdir(parents=True)
         tampered.write_bytes(b"corrupted-module-bytes")
         cache_dir = self.base / "native-cache-bad"
@@ -595,10 +593,10 @@ class InstallTests(unittest.TestCase):
       etaf-install-native-directory {json.dumps(str(cache_dir))}
       etaf-install-native-url {json.dumps(str(native_dir))}
       etaf-install--native-platform-override "darwin-arm64")
-(etaf-install 'etaf-md t)
+(etaf-install 'etaf-doc t)
 (let (err-msg)
   (condition-case err
-      (etaf-install-native 'etaf-md)
+      (etaf-install-native 'etaf-doc)
     (user-error (setq err-msg (error-message-string err))))
   (unless (and err-msg (string-match-p "SHA-256 mismatch" err-msg))
     (error "Tampered binary was not rejected with SHA-256 mismatch: %S" err-msg)))
@@ -609,8 +607,8 @@ class InstallTests(unittest.TestCase):
     def test_manage_n_key_installs_native_module_and_refreshes_status(self):
         native_dir = self.base / "native-manage"
         payload = b"manage-key-native-module"
-        filename, _sha = self._add_native_etaf_md_fixture(payload)
-        target = native_dir / "etaf-md" / "1" / filename
+        filename, _sha = self._add_native_etaf_doc_fixture(payload)
+        target = native_dir / "etaf-doc" / "1" / filename
         target.parent.mkdir(parents=True)
         target.write_bytes(payload)
         cache_dir = self.base / "native-cache-manage"
@@ -620,19 +618,19 @@ class InstallTests(unittest.TestCase):
       etaf-install-native-directory {json.dumps(str(cache_dir))}
       etaf-install-native-url {json.dumps(str(native_dir))}
       etaf-install--native-platform-override "darwin-arm64")
-(etaf-install 'etaf-md t)
+(etaf-install 'etaf-doc t)
 (etaf-install-manage)
 (with-current-buffer "*ETAF Packages*"
   (goto-char (point-min))
-  (unless (search-forward "etaf-md" nil t)
-    (error "etaf-md missing from manage buffer"))
+  (unless (search-forward "etaf-doc" nil t)
+    (error "etaf-doc missing from manage buffer"))
   (beginning-of-line)
   (unless (string-match-p "Ready · native: n" (buffer-substring (line-beginning-position) (line-end-position)))
     (error "Expected native prompt in manage row"))
   (cl-letf (((symbol-function 'module-load) (lambda (_path) t)))
     (execute-kbd-macro "n"))
   (goto-char (point-min))
-  (search-forward "etaf-md")
+  (search-forward "etaf-doc")
   (beginning-of-line)
   (unless (string-match-p "Ready · native" (buffer-substring (line-beginning-position) (line-end-position)))
     (error "Manage row did not refresh after installing native module")))
@@ -641,7 +639,7 @@ class InstallTests(unittest.TestCase):
     def test_install_auto_installs_native_modules_including_dependencies(self):
         import hashlib
         # Add etaf native manifest (etaf-video-mpv) AND etaf-video-player depending on etaf,
-        # plus etaf-md native manifest, and stage binaries in sibling native/ beside archive.
+        # plus etaf-doc native manifest, and stage binaries in sibling native/ beside archive.
         mpv_payload = b"prebuilt-etaf-video-mpv-v1"
         mpv_sha = hashlib.sha256(mpv_payload).hexdigest()
         mpv_file = "etaf-video-mpv-v1-darwin-arm64.dylib"
@@ -675,8 +673,8 @@ class InstallTests(unittest.TestCase):
             "(defun etaf-video-player-open () (interactive))\n"
             "(provide 'etaf-video-player)\n")
 
-        md_payload = b"prebuilt-etaf-md-typeset-v1"
-        md_file, _md_sha = self._add_native_etaf_md_fixture(md_payload)
+        doc_payload = b"prebuilt-etaf-doc-typeset-v1"
+        doc_file, _doc_sha = self._add_native_etaf_doc_fixture(doc_payload)
 
         # Rebuild archive including etaf's native/manifest.json as well.
         shutil.rmtree(self.archive)
@@ -684,21 +682,21 @@ class InstallTests(unittest.TestCase):
                    "--directory", str(self.archive)]
         for source in sorted(self.sources.iterdir()):
             command.extend(["--package", f"{source.name}={source}"])
-        command.extend(["--resource", "etaf-md=native/manifest.json",
+        command.extend(["--resource", "etaf-doc=native/manifest.json",
                         "--resource", "etaf=native/manifest.json"])
         result = subprocess.run(command, capture_output=True, text=True, timeout=20)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
         # Stage binaries in sibling directory `native/` beside `self.archive` (auto-discovered!).
         sibling_native = self.archive.parent / "native"
-        (sibling_native / "etaf-md" / "1").mkdir(parents=True, exist_ok=True)
-        (sibling_native / "etaf-md" / "1" / md_file).write_bytes(md_payload)
+        (sibling_native / "etaf-doc" / "1").mkdir(parents=True, exist_ok=True)
+        (sibling_native / "etaf-doc" / "1" / doc_file).write_bytes(doc_payload)
         (sibling_native / "etaf" / "1").mkdir(parents=True, exist_ok=True)
         (sibling_native / "etaf" / "1" / mpv_file).write_bytes(mpv_payload)
         cache_dir = self.base / "native-cache-auto"
 
         # Single `etaf-install` on etaf-video-player auto-fetches transitive dependency etaf's module,
-        # and single `etaf-install` on etaf-md auto-fetches etaf-md's module — zero extra commands!
+        # and single `etaf-install` on etaf-doc auto-fetches etaf-doc's module — zero extra commands!
         self.run_lisp(f"""
 (setq etaf-install-native-directory {json.dumps(str(cache_dir))}
       etaf-install--native-platform-override "darwin-arm64")
@@ -709,50 +707,50 @@ class InstallTests(unittest.TestCase):
       (error "etaf-install did not auto-install transitive etaf native module for etaf-video-player"))
     (unless (cl-some (lambda (p) (string-match-p "etaf-video-mpv" p)) loaded)
       (error "etaf-video-mpv was not activated during etaf-install: %S" loaded))
-    (etaf-install 'etaf-md t)
-    (unless (eq (plist-get (etaf-install-status 'etaf-md) :native) 'installed)
-      (error "etaf-install did not auto-install etaf-md native module"))
-    (unless (cl-some (lambda (p) (string-match-p "etaf-md-typeset-native" p)) loaded)
-      (error "etaf-md-typeset-native was not activated during etaf-install: %S" loaded))))
+    (etaf-install 'etaf-doc t)
+    (unless (eq (plist-get (etaf-install-status 'etaf-doc) :native) 'installed)
+      (error "etaf-install did not auto-install etaf-doc native module"))
+    (unless (cl-some (lambda (p) (string-match-p "etaf-doc-typeset-native" p)) loaded)
+      (error "etaf-doc-typeset-native was not activated during etaf-install: %S" loaded))))
 """)
 
-        # Upgrade etaf-md with a new native binary digest: etaf-install-update auto-downloads it!
-        md_payload_v2 = b"prebuilt-etaf-md-typeset-v2-updated"
-        md_file_v2, _ = self._add_native_etaf_md_fixture(md_payload_v2, version="0.3.1")
-        (sibling_native / "etaf-md" / "1" / md_file_v2).write_bytes(md_payload_v2)
+        # Upgrade etaf-doc with a new native binary digest: etaf-install-update auto-downloads it!
+        doc_payload_v2 = b"prebuilt-etaf-doc-typeset-v2-updated"
+        doc_file_v2, _ = self._add_native_etaf_doc_fixture(doc_payload_v2, version="0.3.1")
+        (sibling_native / "etaf-doc" / "1" / doc_file_v2).write_bytes(doc_payload_v2)
         self.run_lisp(f"""
 (setq etaf-install-native-directory {json.dumps(str(cache_dir))}
       etaf-install--native-platform-override "darwin-arm64")
 (package-initialize)
 (cl-letf (((symbol-function 'module-load) (lambda (_p) t)))
-  (let ((report (etaf-install-update 'etaf-md)))
-    (unless (package-installed-p 'etaf-md '(0 3 1))
-      (error "etaf-md did not upgrade to 0.3.1"))
+  (let ((report (etaf-install-update 'etaf-doc)))
+    (unless (package-installed-p 'etaf-doc '(0 3 1))
+      (error "etaf-doc did not upgrade to 0.3.1"))
     (unless (= 1 (length (plist-get report :native-installed)))
       (error "etaf-install-update did not auto-download updated native binary: %S" report))))
-(unless (eq (plist-get (etaf-install-status 'etaf-md) :native) 'installed)
+(unless (eq (plist-get (etaf-install-status 'etaf-doc) :native) 'installed)
   (error "Updated native binary is not marked installed"))
 """)
 
     def test_install_auto_native_failure_keeps_elisp_working(self):
         native_dir = self.base / "native-broken"
-        filename, _sha = self._add_native_etaf_md_fixture(b"authentic-bytes")
-        tampered = native_dir / "etaf-md" / "1" / filename
+        filename, _sha = self._add_native_etaf_doc_fixture(b"authentic-bytes")
+        tampered = native_dir / "etaf-doc" / "1" / filename
         tampered.parent.mkdir(parents=True)
         tampered.write_bytes(b"corrupted-bytes")
         cache_dir = self.base / "native-cache-resilient"
 
-        # Default etaf-install-auto-native = t: bad native mirror must NOT fail or roll back etaf-md!
+        # Default etaf-install-auto-native = t: bad native mirror must NOT fail or roll back etaf-doc!
         self.run_lisp(f"""
 (setq etaf-install-native-directory {json.dumps(str(cache_dir))}
       etaf-install-native-url {json.dumps(str(native_dir))}
       etaf-install--native-platform-override "darwin-arm64")
-(etaf-install 'etaf-md t)
-(unless (package-installed-p 'etaf-md)
-  (error "Optional native download failure rolled back etaf-md installation"))
-(unless (featurep 'etaf-md)
-  (error "etaf-md failed to load when optional native binary was corrupt"))
-(unless (eq (plist-get (etaf-install-status 'etaf-md) :native) 'available)
+(etaf-install 'etaf-doc t)
+(unless (package-installed-p 'etaf-doc)
+  (error "Optional native download failure rolled back etaf-doc installation"))
+(unless (featurep 'etaf-doc)
+  (error "etaf-doc failed to load when optional native binary was corrupt"))
+(unless (eq (plist-get (etaf-install-status 'etaf-doc) :native) 'available)
   (error "Expected native status to remain available for retry"))
 (when (and (file-directory-p {json.dumps(str(cache_dir))})
            (directory-files-recursively {json.dumps(str(cache_dir))} "\\\\.dylib\\\\|\\\\.partial\\\\'"))

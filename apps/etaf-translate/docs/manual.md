@@ -88,11 +88,12 @@ Inline (`$E = mc^2$`, `\(x + y\)`) and display (`$$\int_0^1 f(x)\,dx$$`, `\[...\
 
 ## Ecosystem integration and custom providers
 
-`etaf-translate` ships with decoupled built-in rules for `etaf-web`, `etaf-md`, `etaf-org`, `etaf-manual`, `etaf-rss`, `etaf-telega`, `maillist` and `etaf-reader` without modifying any application UI:
+`etaf-translate` ships generic low-priority buffer-name and ARIA role exclusion rules for standard ETAF buffers, while application-specific adapters register themselves lazily via `(with-eval-after-load 'etaf-translate ...)`:
 
-- In `etaf-web`, domain-level rules resolve the active URL via public `etaf-web-state`.
-- In `maillist`, a built-in logical-paragraph provider merges 72-column wrapped plain-text prose and quote lines into complete paragraphs, strips repeated `>` prefixes, skips sidebars/diffs/signatures, and renders restrained bilingual pairs.
-- In `etaf-reader`, a built-in virtualized-page provider reconstructs logical paragraphs across fixed 1-line clipped rows (`reader-line-*`) so ebooks are translated whole instead of line-by-line.
+- `etaf-web` registers a domain/URL site resolver via `etaf-translate-register-site-resolver` and `etaf-translate-extract-host-from-url`.
+- `maillist` registers a logical-paragraph provider that merges 72-column wrapped plain-text prose and quote lines into complete paragraphs, strips repeated `>` prefixes, and skips sidebars, diffs and signatures.
+- `etaf-reader` registers a virtualized-page provider that reconstructs logical paragraphs across fixed 1-line clipped rows (`reader-line-*`) so ebooks translate whole instead of line-by-line.
+- `etaf-term` registers a logical-paragraph provider that stitches wrapped terminal rows, skips prompts/code/statuslines, and clears stale anchors on scroll.
 - Applications and reusable components may attach `:translate 'no` to any ETAF Host to exclude its subtree from extraction.
 
 ## Registering a custom async engine or provider
@@ -116,4 +117,4 @@ An engine's `:translate` callback takes `(REQUEST ON-DONE ON-ERROR)` and returns
      nil)))
 ```
 
-Virtualized applications that pre-wrap paragraphs into fixed-height rows can register a custom provider via `etaf-translate-register-provider` with `:match`, `:extract`, `:apply` and `:clear` callbacks.
+Virtualized applications that pre-wrap paragraphs into fixed-height rows can register a custom provider via `etaf-translate-register-provider` with `:match`, `:extract`, `:apply`, `:clear` and optional `:clear-ids` callbacks, using `etaf-translate-provider-tree`, `etaf-translate-provider-present`, `etaf-translate-provider-clear`, `etaf-translate-render-companion`, `etaf-translate-render-override`, `etaf-translate-make-unit`, `etaf-translate-unit-host-id` and `etaf-translate-unit-kind`.

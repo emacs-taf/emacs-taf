@@ -45,7 +45,7 @@ WORKFLOW_BADGE_RE = re.compile(
 RETIRED_CORE_CLONE_RE = re.compile(
     r"git\s+clone\s+https://github\.com/emacs-taf/"
     r"(?:ecss|ekp|ebox|etaf-media|etaf-ui|etaf-doc|etaf-db|etaf-posframe|etaf-ext|etaf-gamekit|"
-    r"etaf-highlight|etaf-translate|etaf-export|etaf-install|etaf-manual)(?:\.git)?\b"
+    r"etaf-highlight|etaf-export|etaf-install|etaf-manual)(?:\.git)?\b"
 )
 RETIRED_MONO_SCRIPTS_RE = re.compile(
     r"(?<!core/)packages/(?:ecss|ekp|ebox|etaf|etaf-media|etaf-ui|etaf-doc|etaf-db|etaf-posframe|etaf-ext|etaf-gamekit)/scripts/"

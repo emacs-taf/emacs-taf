@@ -3,51 +3,51 @@
   "package": "etaf-doc",
   "modules": [
     {
-      "name": "etaf-md-typeset-native",
+      "name": "etaf-doc-typeset-native",
       "version": "1",
       "description": "Embedded QuickJS + Pele + MathJax worker for zero-browser Mermaid diagrams and display math SVGs (CoreText on macOS, runtime dlopen Pango on Linux, GDI on Windows).",
       "platforms": {
         "darwin-arm64": {
-          "file": "etaf-md-typeset-native-v1-darwin-arm64.dylib",
+          "file": "etaf-doc-typeset-native-v1-darwin-arm64.dylib",
           "urls": [
-            "https://etaf.top/native/etaf-md/1/etaf-md-typeset-native-v1-darwin-arm64.dylib",
-            "https://github.com/emacs-taf/etaf-md/releases/download/native-v1/etaf-md-typeset-native-v1-darwin-arm64.dylib"
+            "https://etaf.top/native/etaf-doc/1/etaf-doc-typeset-native-v1-darwin-arm64.dylib",
+            "https://github.com/emacs-taf/etaf-doc/releases/download/native-v1/etaf-doc-typeset-native-v1-darwin-arm64.dylib"
           ],
           "sha256": "c214f7c04ad225d05fadc9b227f92d7da9d48df77e16460d43abe6ee4d12df39",
           "size": 3557936
         },
         "darwin-x86_64": {
-          "file": "etaf-md-typeset-native-v1-darwin-x86_64.dylib",
+          "file": "etaf-doc-typeset-native-v1-darwin-x86_64.dylib",
           "urls": [
-            "https://etaf.top/native/etaf-md/1/etaf-md-typeset-native-v1-darwin-x86_64.dylib",
-            "https://github.com/emacs-taf/etaf-md/releases/download/native-v1/etaf-md-typeset-native-v1-darwin-x86_64.dylib"
+            "https://etaf.top/native/etaf-doc/1/etaf-doc-typeset-native-v1-darwin-x86_64.dylib",
+            "https://github.com/emacs-taf/etaf-doc/releases/download/native-v1/etaf-doc-typeset-native-v1-darwin-x86_64.dylib"
           ],
           "sha256": "62432ca33fbd49b004778ad5aa074f4c5374405a7398d72da15843a8a0d1029a",
           "size": 3607328
         },
         "linux-arm64": {
-          "file": "etaf-md-typeset-native-v1-linux-arm64.so",
+          "file": "etaf-doc-typeset-native-v1-linux-arm64.so",
           "urls": [
-            "https://etaf.top/native/etaf-md/1/etaf-md-typeset-native-v1-linux-arm64.so",
-            "https://github.com/emacs-taf/etaf-md/releases/download/native-v1/etaf-md-typeset-native-v1-linux-arm64.so"
+            "https://etaf.top/native/etaf-doc/1/etaf-doc-typeset-native-v1-linux-arm64.so",
+            "https://github.com/emacs-taf/etaf-doc/releases/download/native-v1/etaf-doc-typeset-native-v1-linux-arm64.so"
           ],
           "sha256": "7acc271b9b981e1ad6f77f9d320e9924c1d18665ec8998393a7fb5fdb12b9d8f",
           "size": 3618360
         },
         "linux-x86_64": {
-          "file": "etaf-md-typeset-native-v1-linux-x86_64.so",
+          "file": "etaf-doc-typeset-native-v1-linux-x86_64.so",
           "urls": [
-            "https://etaf.top/native/etaf-md/1/etaf-md-typeset-native-v1-linux-x86_64.so",
-            "https://github.com/emacs-taf/etaf-md/releases/download/native-v1/etaf-md-typeset-native-v1-linux-x86_64.so"
+            "https://etaf.top/native/etaf-doc/1/etaf-doc-typeset-native-v1-linux-x86_64.so",
+            "https://github.com/emacs-taf/etaf-doc/releases/download/native-v1/etaf-doc-typeset-native-v1-linux-x86_64.so"
           ],
           "sha256": "aae41bdcea10e3628ad3492bd322a5e48920b427668bd4d2344364286500e807",
           "size": 3602592
         },
         "windows-x86_64": {
-          "file": "etaf-md-typeset-native-v1-windows-x86_64.dll",
+          "file": "etaf-doc-typeset-native-v1-windows-x86_64.dll",
           "urls": [
-            "https://etaf.top/native/etaf-doc/1/etaf-md-typeset-native-v1-windows-x86_64.dll",
-            "https://github.com/emacs-taf/etaf-doc/releases/download/native-v1/etaf-md-typeset-native-v1-windows-x86_64.dll"
+            "https://etaf.top/native/etaf-doc/1/etaf-doc-typeset-native-v1-windows-x86_64.dll",
+            "https://github.com/emacs-taf/etaf-doc/releases/download/native-v1/etaf-doc-typeset-native-v1-windows-x86_64.dll"
           ],
           "sha256": "6b7b1f9a934a8f87c6aebe9a997a8ceb5920057a67bf6b47572a420216c082cc",
           "size": 3927656

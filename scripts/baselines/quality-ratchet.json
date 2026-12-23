@@ -116,7 +116,7 @@
       "max_depth": 20
     },
     "apps/etaf-md/lisp/etaf-md-views.el": {
-      "file_loc": 1001,
+      "file_loc": 999,
       "max_def_loc": 113,
       "max_depth": 18,
       "swallowers": 3
@@ -199,7 +199,7 @@
       "swallowers": 2
     },
     "apps/etaf-org/lisp/etaf-org-views.el": {
-      "file_loc": 3014,
+      "file_loc": 3012,
       "max_def_loc": 263,
       "max_depth": 21
     },
@@ -270,7 +270,7 @@
       "swallowers": 28
     },
     "apps/etaf-telega/lisp/etaf-telega-views.el": {
-      "file_loc": 2171,
+      "file_loc": 2172,
       "max_def_loc": 123,
       "max_depth": 21
     },
@@ -294,13 +294,57 @@
     "apps/etaf-term/lisp/etaf-term-store.el": {
       "swallowers": 2
     },
+    "apps/etaf-term/lisp/etaf-term-translate.el": {
+      "max_def_loc": 105
+    },
     "apps/etaf-term/lisp/etaf-term-views.el": {
       "max_def_loc": 134,
       "max_depth": 22,
       "view_impure": 1
     },
+    "apps/etaf-translate/lisp/etaf-translate-cache.el": {
+      "swallowers": 6
+    },
+    "apps/etaf-translate/lisp/etaf-translate-core.el": {
+      "max_depth": 18
+    },
+    "apps/etaf-translate/lisp/etaf-translate-engine.el": {
+      "file_loc": 954,
+      "max_def_loc": 160,
+      "max_depth": 20,
+      "swallowers": 4
+    },
+    "apps/etaf-translate/lisp/etaf-translate-extract.el": {
+      "max_def_loc": 112,
+      "max_depth": 19
+    },
+    "apps/etaf-translate/lisp/etaf-translate-render.el": {
+      "max_depth": 19
+    },
+    "apps/etaf-translate/lisp/etaf-translate-rules.el": {
+      "swallowers": 3
+    },
+    "apps/etaf-translate/lisp/etaf-translate-scheduler.el": {
+      "max_def_loc": 154,
+      "swallowers": 2
+    },
+    "apps/etaf-translate/lisp/etaf-translate-session.el": {
+      "file_loc": 975,
+      "max_def_loc": 136,
+      "swallowers": 5
+    },
+    "apps/etaf-translate/lisp/etaf-translate-store.el": {
+      "max_def_loc": 132,
+      "max_depth": 19,
+      "swallowers": 9
+    },
+    "apps/etaf-translate/lisp/etaf-translate-ui.el": {
+      "max_def_loc": 247,
+      "max_depth": 20,
+      "swallowers": 10
+    },
     "apps/etaf-video-player/lisp/etaf-video-player-app.el": {
-      "file_loc": 3143,
+      "file_loc": 3144,
       "max_def_loc": 404,
       "swallowers": 30
     },
@@ -569,7 +613,7 @@
     },
     "core/packages/etaf-doc/lisp/etaf-doc-typeset.el": {
       "max_depth": 20,
-      "swallowers": 9
+      "swallowers": 7
     },
     "core/packages/etaf-doc/lisp/etaf-doc-widgets.el": {
       "max_def_loc": 118,
@@ -605,12 +649,8 @@
       "swallowers": 7
     },
     "core/packages/etaf-ext/lisp/etaf-ext-runtime.el": {
-      "file_loc": 1126,
-      "max_def_loc": 107,
-      "swallowers": 10
-    },
-    "core/packages/etaf-ext/lisp/etaf-ext-store.el": {
-      "swallowers": 5
+      "file_loc": 1046,
+      "swallowers": 8
     },
     "core/packages/etaf-ext/lisp/etaf-ext-ui.el": {
       "file_loc": 1323,
@@ -667,13 +707,27 @@
       "max_depth": 24,
       "swallowers": 2
     },
+    "core/packages/etaf-media/lisp/etaf-media-card.el": {
+      "file_loc": 1399,
+      "max_def_loc": 833,
+      "max_depth": 21
+    },
+    "core/packages/etaf-media/lisp/etaf-media-fullscreen.el": {
+      "swallowers": 10
+    },
     "core/packages/etaf-media/lisp/etaf-media-mpv.el": {
       "file_loc": 903,
       "swallowers": 2
     },
+    "core/packages/etaf-media/lisp/etaf-media-pip.el": {
+      "max_def_loc": 133,
+      "swallowers": 17
+    },
     "core/packages/etaf-media/lisp/etaf-media-probe.el": {
-      "max_def_loc": 114,
-      "max_depth": 23
+      "file_loc": 984,
+      "max_def_loc": 141,
+      "max_depth": 28,
+      "swallowers": 1
     },
     "core/packages/etaf-media/lisp/etaf-media-session.el": {
       "max_depth": 17
@@ -682,16 +736,21 @@
       "max_def_loc": 122
     },
     "core/packages/etaf-media/lisp/etaf-media-video.el": {
-      "file_loc": 1270,
+      "file_loc": 1231,
       "max_def_loc": 110,
       "max_depth": 17
+    },
+    "core/packages/etaf-media/lisp/etaf-media-viewer.el": {
+      "file_loc": 1721,
+      "max_def_loc": 737,
+      "max_depth": 21
     },
     "core/packages/etaf-posframe/lisp/etaf-posframe-layout.el": {
       "max_depth": 17,
       "swallowers": 5
     },
     "core/packages/etaf-posframe/lisp/etaf-posframe-modal.el": {
-      "max_def_loc": 172,
+      "max_def_loc": 171,
       "max_depth": 20,
       "swallowers": 8
     },
@@ -702,53 +761,8 @@
       "swallowers": 27
     },
     "core/packages/etaf-posframe/lisp/etaf-posframe-pool.el": {
-      "file_loc": 979,
+      "file_loc": 993,
       "max_def_loc": 112,
-      "swallowers": 10
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-cache.el": {
-      "swallowers": 6
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-core.el": {
-      "max_depth": 18
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-engine.el": {
-      "file_loc": 954,
-      "max_def_loc": 160,
-      "max_depth": 20,
-      "swallowers": 4
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-extract.el": {
-      "max_def_loc": 112,
-      "max_depth": 19
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-integrations.el": {
-      "file_loc": 807,
-      "max_def_loc": 105
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-render.el": {
-      "max_depth": 19
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-rules.el": {
-      "swallowers": 3
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-scheduler.el": {
-      "max_def_loc": 154,
-      "swallowers": 2
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-session.el": {
-      "file_loc": 971,
-      "max_def_loc": 136,
-      "swallowers": 5
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-store.el": {
-      "max_def_loc": 132,
-      "max_depth": 19,
-      "swallowers": 9
-    },
-    "core/packages/etaf-translate/lisp/etaf-translate-ui.el": {
-      "max_def_loc": 247,
-      "max_depth": 20,
       "swallowers": 10
     },
     "core/packages/etaf-ui/lisp/etaf-ui-advanced.el": {
@@ -777,17 +791,6 @@
     "core/packages/etaf-ui/lisp/etaf-ui-key-help.el": {
       "max_depth": 17
     },
-    "core/packages/etaf-ui/lisp/etaf-ui-media-card.el": {
-      "file_loc": 1688,
-      "max_def_loc": 930,
-      "max_depth": 22
-    },
-    "core/packages/etaf-ui/lisp/etaf-ui-media.el": {
-      "file_loc": 2101,
-      "max_def_loc": 860,
-      "max_depth": 28,
-      "swallowers": 1
-    },
     "core/packages/etaf-ui/lisp/etaf-ui-navigation.el": {
       "max_depth": 17
     },
@@ -802,10 +805,10 @@
       "swallowers": 1
     },
     "core/packages/etaf-ui/lisp/etaf-ui-surface.el": {
-      "file_loc": 904,
+      "file_loc": 882,
       "max_def_loc": 332,
       "max_depth": 22,
-      "swallowers": 9
+      "swallowers": 8
     },
     "core/packages/etaf-ui/lisp/etaf-ui-table.el": {
       "max_depth": 17
@@ -845,9 +848,6 @@
     "core/packages/etaf/lisp/etaf-events.el": {
       "max_depth": 19
     },
-    "core/packages/etaf/lisp/etaf-fullscreen.el": {
-      "swallowers": 10
-    },
     "core/packages/etaf/lisp/etaf-gpu.el": {
       "file_loc": 1446,
       "max_def_loc": 256,
@@ -872,10 +872,6 @@
       "file_loc": 1515,
       "max_depth": 23,
       "swallowers": 3
-    },
-    "core/packages/etaf/lisp/etaf-pip.el": {
-      "max_def_loc": 132,
-      "swallowers": 17
     },
     "core/packages/etaf/lisp/etaf-portal.el": {
       "max_def_loc": 186,
@@ -907,9 +903,6 @@
     "core/packages/etaf/lisp/etaf-view.el": {
       "file_loc": 1050,
       "max_depth": 18
-    },
-    "core/packages/etaf/lisp/etaf-viewport.el": {
-      "swallowers": 1
     },
     "games/etaf-balatro/lisp/etaf-balatro-engine.el": {
       "max_def_loc": 165
@@ -967,6 +960,7 @@
     "apps/etaf-pomodoro": 1,
     "apps/etaf-reader": 3,
     "apps/etaf-telega": 5,
+    "apps/etaf-translate": 1,
     "apps/etaf-youtube": 1,
     "apps/zettel": 1,
     "core/packages/ebox": 3,
@@ -975,7 +969,6 @@
     "core/packages/etaf-install": 1,
     "core/packages/etaf-manual": 3,
     "core/packages/etaf-posframe": 6,
-    "core/packages/etaf-translate": 1,
     "incubating/etaf-devtools": 2
   },
   "schema": 1

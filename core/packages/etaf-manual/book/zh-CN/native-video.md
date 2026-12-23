@@ -262,6 +262,16 @@
 
 **参见。** `etaf-video-set-volume`、`etaf-video-audio`、`etaf-video-state`。
 
+#### Property: :on-stopped
+
+独立音频播放会话被抢占停止时的回调。
+
+**参数。** 单参函数，参数为音频播放会话；可选。
+
+**语义。** 当 `etaf-media-card` 或 `etaf-media-viewer` 经 `libmpv` 或 `ffplay` 驱动的独立音频会话因另一段音频开始播放而被中止时触发，供被抢占的界面同步重置播放状态指示。
+
+**参见。** `etaf-media-card`、`etaf-media-viewer`、`:on-ended`。
+
 ## 呈现
 
 <!-- index: :on-frame; etaf-video-density-ramp; etaf-video-display-fps; 丢帧; 密度阶梯 -->

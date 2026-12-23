@@ -9,7 +9,7 @@
     "../etaf",
     "../etaf-ui",
     "../etaf-ext",
-    "../etaf-translate"
+    "../../../apps/etaf-translate"
   ],
   "support": []
 }

@@ -307,7 +307,7 @@ View 只绘制它画出的单元格。窗口其余部分（例如短 View 下面
 
 <!-- index: etaf-pip-open; etaf-pip-close; etaf-pip-bounds; 画中画; 子帧 -->
 
-视频与监控类应用常常需要在用户切回其他缓冲区时保留一个置顶小窗。`etaf-pip-open` 把任意 View 宿主在一个可复用的悬浮子帧里，自带原生可拖拽自适应顶栏、4 像素可拖缩放边框、焦点响应边框色、四角停靠、小/中/大预设，以及不锁定视口的实时尺寸同步，让手工拖拉宽高时界面布局与内嵌原生 GPU 视频层同步自适应。
+视频与监控类应用常常需要在用户切回其他缓冲区时保留一个置顶小窗。`etaf-media` 中的 `etaf-pip-*` 接口把任意 View 宿主在悬浮子帧里，自带原生可拖拽自适应顶栏、4 像素可拖缩放边框、焦点响应边框色、四角停靠、小/中/大预设，以及不锁定视口的实时尺寸同步，让手工拖拉宽高时界面布局与内嵌原生 GPU 视频层同步自适应。在图形环境下，它把子帧复用池、发丝边框与 macOS 安全焦点恢复委托给经 `etaf-portal-register-host` 注册的 `pip-frame` Portal 宿主（加载 `etaf-posframe` 时自动安装），未注册宿主时回退为独立子帧。
 
 #### Function: etaf-pip-open (id view &key title parent (size 'medium) (corner 'bottom-right) theme on-return on-close on-resize on-size-change on-corner-change)
 
@@ -315,7 +315,7 @@ View 只绘制它画出的单元格。窗口其余部分（例如短 View 下面
 
 **参数。** ID 为标识画中画宿主的非 nil 符号；VIEW 为待挂载视图。TITLE 为顶栏标题（字符串、ref、computed 或零参函数）。PARENT 为所属顶层 frame（默认当前 frame）。SIZE 为 `small`、`medium`（默认）或 `large`；CORNER 为 `bottom-right`（默认）、`bottom-left`、`top-left` 或 `top-right`。THEME 为颜色 plist 或零参函数，提供 `:bg`、`:panel`、`:chip`、`:hover`、`:ink`、`:muted`、`:accent`、`:accent-soft` 与 `:border-inactive`。ON-RETURN、ON-CLOSE、ON-RESIZE、ON-SIZE-CHANGE 与 ON-CORNER-CHANGE 为可选回调。
 
-**语义。** 若 ID 已处于打开状态则先关闭旧宿主。图形环境下会把 View 挂载到复用的无装饰子帧中且不锁定视口尺寸，让 Ebox 与 `etaf-pip-bounds` 实时跟随任意边角拖拽并同步原生 GPU 视频层；非图形环境下仍会挂载缓冲区并维护实时尺寸以便测试覆盖完整生命周期。
+**语义。** 若 ID 已处于打开状态则先关闭旧宿主。图形环境下 `etaf-pip-open` 查询 `(etaf-portal-host 'pip-frame)`（由 `etaf-portal-register-host` 注册，例如 `etaf-posframe` 的共享子 frame 复用池）获取可复用的无装饰子帧，未注册 `pip-frame` 宿主时退回独立子帧。View 挂载时不锁定视口尺寸，让 Ebox 与 `etaf-pip-bounds` 实时跟随任意边角拖拽并同步原生 GPU 视频层；非图形环境下仍会挂载缓冲区并维护实时尺寸以便测试覆盖完整生命周期。
 
 **返回。** 已挂载的画中画缓冲区。
 
@@ -379,29 +379,17 @@ View 只绘制它画出的单元格。窗口其余部分（例如短 View 下面
 
 **返回。** ID 存活时返回 `t`，否则返回 nil。
 
-#### Variable: etaf-pip-frame-backend
-
-图形环境下供 `etaf-pip-open` 使用的可选子 frame 宿主后端 plist。
-
-**语义。** 非 nil 时，`:acquire`、`:park`、`:paint-border` 与 `:focus` 回调会把图形子 frame 复用池、发丝边框与 macOS 安全焦点恢复委托给共享浮动宿主。加载 `etaf-posframe` 时会自动把其统一子 frame 池注册到此处，使面板、模态框与画中画共用同一套复用池；为 nil 时 `etaf-pip-open` 退回独立子 frame。
-
 #### Hook: etaf-overlay-sync-functions
 
 全屏或悬浮视口几何变化完成后零参运行的钩子。
 
-**语义。** `etaf-media` 的硬件 GPU 视频层等外部原生浮层后端把同步回调注册到这里，让 `etaf-fullscreen-enter` 与 `etaf-pip-open` 与媒体包彻底解耦。单个回调的错误会被隔离。
-
-#### Variable: etaf-video-driver
-
-由 `etaf-media` 注册的可选视频播放驱动 plist。
-
-**语义。** 保存 `etaf-media` 加载时安装的 `:component`、`:source-info`、`:state`、`:toggle`、`:seek`、`:audio-default`、`:volume-default` 与 `:ffplay-program` 回调。`etaf-ui` 中的 `etaf-media-viewer` 等组件通过该驱动接入视频播放，从而避免非媒体应用依赖 `etaf-media`。
+**语义。** `etaf-media` 的硬件 GPU 视频层等外部原生浮层后端把同步回调注册到这里，让全屏与画中画视口切换完成后自动同步浮层，同时保持 `etaf` 与媒体内部实现解耦。单个回调的错误会被隔离。
 
 ## 两档全屏管理
 
 <!-- index: etaf-fullscreen-mode; etaf-fullscreen-enter; etaf-fullscreen-exit; etaf-fullscreen-toggle; 全屏 -->
 
-视频播放器、阅读器与演示类应用常常需要无干扰全屏，但又不能永久破坏用户的 Emacs 分屏布局或 `mode-line`。ETAF 将全屏拆成清晰的两档：`window`（网页全屏）在当前窗口内临时隐藏 `mode-line` 而不惊动分屏与系统桌面空间；`frame`（系统真全屏）暂存当前分屏配置与 frame 的 `fullscreen` 参数，独占整帧并在图形环境下切入系统全屏，退出或关闭缓冲区时原样还原一切。
+视频播放器、阅读器与演示类应用常常需要无干扰全屏，但又不能永久破坏用户的 Emacs 分屏布局或 `mode-line`。`etaf-media` 中的 `etaf-fullscreen-*` 接口将全屏拆成清晰的两档：`window`（网页全屏）在当前窗口内临时隐藏 `mode-line` 而不惊动分屏与系统桌面空间；`frame`（系统真全屏）暂存当前分屏配置与 frame 的 `fullscreen` 参数，独占整帧并在图形环境下切入系统全屏，退出或关闭缓冲区时原样还原一切。
 
 #### Function: etaf-fullscreen-mode (&optional buffer)
 

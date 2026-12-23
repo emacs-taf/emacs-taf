@@ -276,7 +276,6 @@ session ends with its submit or its cancel key."
          (cons "command-palette" (lambda () (etaf-ui-gallery-gui-search "etaf-command-palette") (etaf-ui-gui-activate "打开命令面板") (etaf-ui-gui-activate "新建项目") (etaf-ui-gui-text "已执行：new")))
          (cons "window-move-resize" #'etaf-ui-gallery-gui-window-gestures)
          (cons "tile-select" (lambda () (etaf-ui-gallery-gui-search "etaf-tile-grid") (etaf-ui-gui-activate "Cell 2,4") (etaf-ui-gui-text "选中第 3 行、第 5 列")))
-         (cons "media-open-close" (lambda () (etaf-ui-gallery-gui-search "etaf-media-viewer") (etaf-ui-gui-activate "查看图片") (etaf-ui-gui-text "山与光") (etaf-ui-gui-key "<escape>") (etaf-ui-gui-focused "查看图片")))
          (cons "usage-copy" (lambda () (etaf-ui-gallery-gui-search "etaf-checkbox") (etaf-ui-gui-activate "查看用法：etaf-checkbox") (let ((interprogram-cut-function nil)) (etaf-ui-gui-reveal "复制示例：etaf-checkbox") (etaf-ui-gui-activate "复制示例：etaf-checkbox")) (etaf-ui-gui-expect (string-match-p "require 'etaf-ui" (current-kill 0 t)) "Missing runnable example")))
          (cons "usage-reference"
                (lambda ()

@@ -6,6 +6,7 @@
 
 (require 'ert)
 (require 'etaf)
+(require 'etaf-media)
 
 (etaf-define-component etaf-pip-tests--probe (&key pip-id)
   "Minimal View reading `etaf-pip-bounds' reactively."
@@ -64,6 +65,49 @@
             (should (equal (nreverse sizes) '(medium large)))
             (should (equal (nreverse corners) '(bottom-left)))))
       (etaf-pip-close id))))
+
+(ert-deftest etaf-pip-delegates-child-frame-to-portal-host ()
+  "`etaf-pip-open' acquires, paints and parks frames via the `pip-frame' Portal host."
+  (let* ((id 'etaf-pip-test-portal)
+         (prev-host (etaf-portal-host 'pip-frame))
+         (received-specs nil)
+         (borders nil)
+         (parked 0)
+         (focused 0)
+         (orig-buf (window-buffer (frame-root-window (selected-frame)))))
+    (unwind-protect
+        (save-window-excursion
+          (etaf-portal-register-host
+           'pip-frame
+           (lambda (spec)
+             (push spec received-specs)
+             (list :frame (selected-frame)
+                   :paint-border (lambda (col) (push col borders))
+                   :focus (lambda (_parent) (cl-incf focused))
+                   :park (lambda (_parent _restore) (cl-incf parked) t))))
+          (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) t))
+                    ((symbol-function 'set-frame-size) #'ignore)
+                    ((symbol-function 'set-frame-position) #'ignore)
+                    ((symbol-function 'modify-frame-parameters) #'ignore)
+                    ((symbol-function 'set-window-fringes) #'ignore)
+                    ((symbol-function 'set-window-scroll-bars) #'ignore))
+            (let ((noninteractive nil))
+              (let ((buf (etaf-pip-open
+                          id (etaf-view (etaf-pip-tests--probe :pip-id id))
+                          :title "Portal PiP"
+                          :size 'medium)))
+                (should (buffer-live-p buf))
+                (should (= (length received-specs) 1))
+                (should (plist-get (car received-specs) :geometry))
+                (should (eq (etaf-pip-frame id) (selected-frame)))
+                (should (>= (length borders) 1))
+                (should (etaf-pip-close id t))
+                (should (= parked 1))
+                (should (= focused 1))))))
+      (ignore-errors (etaf-pip-close id))
+      (when (buffer-live-p orig-buf)
+        (ignore-errors (set-window-buffer (frame-root-window (selected-frame)) orig-buf)))
+      (etaf-portal-register-host 'pip-frame prev-host))))
 
 (provide 'etaf-pip-tests)
 ;;; etaf-pip-tests.el ends here

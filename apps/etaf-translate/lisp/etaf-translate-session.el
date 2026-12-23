@@ -39,7 +39,8 @@ Supported keys:
   :match     Function `(runtime buffer)' returning non-nil when matched.
   :extract   Function `(runtime policy)' returning translation units.
   :apply     Function `(runtime unit translated mode style)' painting one unit.
-  :clear     Function `(runtime)' restoring the original presentation."
+  :clear     Function `(runtime)' restoring the original presentation.
+  :clear-ids Optional function `(runtime ids)' clearing stale anchor Host IDs."
   (unless (and (symbolp name) name)
     (signal 'etaf-translate-error (list "Provider name must be a non-nil symbol" name)))
   (unless (and (proper-list-p spec)
@@ -65,6 +66,24 @@ Supported keys:
 (defun etaf-translate-providers ()
   "Return a list of registered virtualized provider names."
   (mapcar #'car (reverse etaf-translate--providers)))
+
+(defun etaf-translate-provider-tree (runtime)
+  "Read Host tree for RUNTIME through `etaf-ext-tree' when attached."
+  (if-let* ((ctx (etaf-ext-context 'etaf-translate runtime)))
+      (etaf-ext-tree ctx)
+    (etaf-runtime-host-tree runtime)))
+
+(defun etaf-translate-provider-present (runtime updates)
+  "Apply provider presentation UPDATES on RUNTIME via `etaf-ext-present'."
+  (if-let* ((ctx (etaf-ext-context 'etaf-translate runtime)))
+      (etaf-ext-present ctx updates)
+    (etaf-runtime-set-host-presentations runtime 'etaf-translate updates)))
+
+(defun etaf-translate-provider-clear (runtime)
+  "Clear `etaf-translate' presentations on RUNTIME via `etaf-ext'."
+  (if-let* ((ctx (etaf-ext-context 'etaf-translate runtime)))
+      (etaf-ext-clear-presentations ctx)
+    (etaf-runtime-clear-presentations runtime 'etaf-translate)))
 
 (defun etaf-translate--find-provider (runtime)
   "Return the matching provider spec plist for RUNTIME, or nil."
@@ -176,20 +195,6 @@ Supported keys:
          (t (list :text "译✓" :variant 'success)))))))
 
 ;;;; Rendering helpers
-
-(defun etaf-translate--normalize-compare (text)
-  "Collapse whitespace and downcase TEXT for duplicate comparison."
-  (downcase (replace-regexp-in-string "[ \t\n\r]+" " " (string-trim (or text "")))))
-
-(defun etaf-translate--same-as-source-p (unit translated)
-  "Return non-nil when decoded TRANSLATED text equals UNIT's source text."
-  (let* ((plain (mapconcat (lambda (seg) (or (plist-get seg :text) ""))
-                           (etaf-translate-decode-runs translated unit)
-                           ""))
-         (a (etaf-translate--normalize-compare (etaf-translate-unit-source-text unit)))
-         (b (etaf-translate--normalize-compare plain)))
-    (and (not (string-empty-p a))
-         (string= a b))))
 
 (defun etaf-translate--presentation-entry (runtime unit translated mode style)
   "Return presentation update entry `(HOST-ID . SPEC)' for UNIT's TRANSLATED.

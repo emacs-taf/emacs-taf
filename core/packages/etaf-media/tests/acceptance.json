@@ -4,6 +4,7 @@
     ".",
     "tests",
     "../../../../emacs-gfx/packages/egfx",
+    "../etaf-ui",
     "../etaf",
     "../ebox",
     "../ecss"

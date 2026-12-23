@@ -276,11 +276,10 @@ flashes or triggers `delete-frame' churn."
       (etaf-posframe-refresh panel))))
 
 (defun etaf-posframe--open-modal (spec)
-  "Project a centered `etaf-ui' modal dialog SPEC into a real child frame.
-Installed automatically into `etaf-ui-modal-host-function' when `etaf-posframe'
-loads, so every `etaf-dialog' and `etaf-key-help' modal renders in a native
-child frame while keeping the uniformly dimmed animated backdrop in the parent
-buffer."
+  "Project a centered modal dialog SPEC into a real child frame.
+Registered via `etaf-portal-register-host' under `child-frame' when
+`etaf-posframe' loads, so `etaf-dialog', `etaf-key-help' and `etaf-media-viewer'
+portals render in native child frames above their owning window."
   (let* ((parent-buffer (plist-get spec :parent-buffer))
          (parent-window (plist-get spec :parent-window))
          (panel-ref (plist-get spec :panel))
@@ -456,11 +455,7 @@ buffer."
               (when (buffer-live-p buffer)
                 (ignore-errors (kill-buffer buffer))))))))))
 
-(unless etaf-ui-modal-host-function
-  (setq etaf-ui-modal-host-function #'etaf-posframe--open-modal))
-
-(when (and (fboundp 'etaf-portal-register-host)
-           (null (etaf-portal-host 'child-frame)))
+(unless (etaf-portal-host 'child-frame)
   (etaf-portal-register-host 'child-frame #'etaf-posframe--open-modal))
 
 (provide 'etaf-posframe-modal)

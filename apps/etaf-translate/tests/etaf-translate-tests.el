@@ -399,30 +399,63 @@
                 (when-let* ((rt (etaf-runtime-for-buffer buf)))
                   (ignore-errors (etaf-unmount rt)))
                 (kill-buffer buf))))
-          ;; 3. Test virtualized provider adapter protocol.
-          (etaf-translate-register-provider
-           'test-virt
-           :match (lambda (_rt buf) (string= (buffer-name buf) "*etaf-translate-virt*"))
-           :extract (lambda (_rt _policy)
-                      (list (etaf-translate-make-unit
-                             :id 1 :text "Virtual block")))
-           :apply (lambda (_rt _unit tr mode _style)
-                    (push (cons mode tr) provider-applied))
-           :clear (lambda (_rt) (setq provider-cleared t)))
-          (let ((buf (get-buffer-create "*etaf-translate-virt*")))
-            (unwind-protect
-                (progn
-                  (etaf-mount buf (etaf-view (column (text "line 1"))))
-                  (let ((rt (etaf-runtime-for-buffer buf)))
-                    (etaf-translate-enable rt :engine 'test-ext
-                                           :cache (etaf-translate-cache-create))
-                    (should (equal provider-applied '((bilingual-stacked . "L2:Virtual block"))))
-                    (etaf-translate-disable rt)
-                    (should provider-cleared)))
-              (when (buffer-live-p buf)
-                (when-let* ((rt (etaf-runtime-for-buffer buf)))
-                  (ignore-errors (etaf-unmount rt)))
-                (kill-buffer buf)))))
+          ;; 3. Test virtualized provider adapter protocol and site-resolver helpers.
+          (should (equal (etaf-translate-extract-host-from-url "https://Docs.Example.ORG:8443/guide")
+                         "docs.example.org"))
+          (should-not (etaf-translate-extract-host-from-url "not-a-url"))
+          (let ((custom-resolver
+                 (lambda (_rt buf)
+                   (when (string= (buffer-name buf) "*etaf-translate-virt*")
+                     "virt.example.org"))))
+            (etaf-translate-register-site-resolver custom-resolver)
+            (etaf-translate-register-provider
+             'test-virt
+             :match (lambda (_rt buf) (string= (buffer-name buf) "*etaf-translate-virt*"))
+             :extract (lambda (rt _policy)
+                        (let* ((tree (etaf-translate-provider-tree rt))
+                               (root (car tree))
+                               (child (car (plist-get root :children))))
+                          (list (etaf-translate-make-unit
+                                 :id (plist-get child :id)
+                                 :kind 'paragraph
+                                 :text "Virtual block"))))
+             :apply (lambda (rt unit tr mode style)
+                      (let ((hid (etaf-translate-unit-host-id unit))
+                            (view (if (eq mode 'replace)
+                                      (etaf-translate-render-override rt unit tr)
+                                    (etaf-translate-render-companion rt unit tr style))))
+                        (push (list mode (etaf-translate-unit-kind unit) tr) provider-applied)
+                        (etaf-translate-provider-present
+                         rt (list (cons hid (when view
+                                              (list :mode (if (eq mode 'replace)
+                                                              'override
+                                                            'companion-after)
+                                                    :view view)))))))
+             :clear (lambda (rt)
+                      (setq provider-cleared t)
+                      (etaf-translate-provider-clear rt)))
+            (let ((buf (get-buffer-create "*etaf-translate-virt*")))
+              (unwind-protect
+                  (progn
+                    (etaf-mount buf (etaf-view (column (box :width 'stretch (text "line 1")))))
+                    (let ((rt (etaf-runtime-for-buffer buf)))
+                      (should (equal (etaf-translate-current-site rt) "virt.example.org"))
+                      (etaf-translate-enable rt :engine 'test-ext
+                                             :cache (etaf-translate-cache-create))
+                      (should (equal provider-applied '((bilingual-stacked paragraph "L2:Virtual block"))))
+                      (should (string-match-p "L2:Virtual block"
+                                              (etaf-translate-test--buffer-text rt)))
+                      (etaf-translate-set-mode 'replace rt)
+                      (should (string-match-p "L2:Virtual block"
+                                              (etaf-translate-test--buffer-text rt)))
+                      (etaf-translate-disable rt)
+                      (should provider-cleared)
+                      (should-not (string-match-p "L2:Virtual block"
+                                                  (etaf-translate-test--buffer-text rt)))))
+                (when (buffer-live-p buf)
+                  (when-let* ((rt (etaf-runtime-for-buffer buf)))
+                    (ignore-errors (etaf-unmount rt)))
+                  (kill-buffer buf))))))
       (etaf-translate-unregister-rule 'test-auto-rule)
       (etaf-translate-unregister-provider 'test-virt))))
 
@@ -1019,166 +1052,6 @@
                       (should (string-match-p "译:First line of a normal buffer" qtxt))))
                 (etaf-translate-popup-close)))))))))
 
-(ert-deftest etaf-translate-etaf-reader-provider-and-page-switch ()
-  "Built-in etaf-reader provider merges pre-wrapped lines into logical paragraphs and handles page turns."
-  (let* ((page-lines (etaf-ref
-                      '("First wrapped line of a"
-                        "logical English paragraph."
-                        " "
-                        "Second short paragraph.")))
-         (seen nil)
-         (etaf-translate-commit-debounce 0)
-         (etaf-translate-state-file nil))
-    (etaf-translate-test--with-engine
-        'test-reader
-        (:supports-batch t
-         :translate
-         (lambda (req on-done _on-error)
-           (let ((units (plist-get req :units)))
-             (setq seen (append seen units))
-             (funcall on-done
-                      (mapcar (lambda (s) (concat "书译：" s)) units)))
-           nil))
-      (etaf-translate-test--with-mount
-          (runtime
-           (lambda ()
-             (let ((ls (etaf-value page-lines)))
-               (etaf-view
-                (column :width 'stretch
-                  (box :for (pair (cl-loop for l in ls for i from 0 collect (cons i l)))
-                       :key (car pair)
-                       :id (format "reader-line-%d" (car pair))
-                       :width 'stretch :height '(lh 1) :overflow 'hidden :wrap-mode 'none
-                    (text (expr (cdr pair))))))))
-           '(:viewport-width 640 :viewport-height 24))
-        (etaf-translate-enable runtime :engine 'test-reader
-                               :cache (etaf-translate-cache-create))
-        ;; Wrapped lines 0+1 were joined into ONE logical paragraph before translation!
-        (should (member "First wrapped line of a logical English paragraph." seen))
-        (should (member "Second short paragraph." seen))
-        (let ((txt (etaf-translate-test--buffer-text runtime)))
-          (should (string-match-p "书译：First wrapped line of a logical English paragraph\\." txt))
-          (should (string-match-p "书译：Second short paragraph\\." txt)))
-        ;; Simulate turning to next page: new logical paragraph translates cleanly.
-        (setq seen nil)
-        (etaf-set-value page-lines '("Next page opening sentence." " " " "))
-        (should (member "Next page opening sentence." seen))
-        (should (string-match-p "书译：Next page opening sentence\\."
-                                (etaf-translate-test--buffer-text runtime)))
-        (etaf-translate-disable runtime)
-        (should-not (string-match-p "书译：" (etaf-translate-test--buffer-text runtime)))))))
-
-(ert-deftest etaf-translate-maillist-logical-paragraphs ()
-  "Built-in maillist provider joins 72-col wrapped lines and quotes into logical paragraphs and skips sidebar/diff/signature."
-  (let ((seen nil)
-        (etaf-translate-state-file nil)
-        (etaf-translate-enable-disk-cache nil)
-        (buf (generate-new-buffer "*maillist*")))
-    (unwind-protect
-        (etaf-translate-test--with-engine
-            'test-ml
-            (:supports-batch t
-             :translate
-             (lambda (req on-done _on-error)
-               (let ((units (plist-get req :units)))
-                 (setq seen (append seen units))
-                 (funcall on-done
-                          (mapcar (lambda (s) (concat "邮译：" s)) units)))
-               nil))
-          (etaf-mount
-           buf
-           (etaf-view
-            (flex :flex-direction 'row :width 'stretch :height '(lh 30)
-              ;; Left thread sidebar (MUST NOT be translated).
-              (column :width '(ch 30) :flex-shrink 0
-                (box :role 'button :width 'stretch
-                  (text "Sidebar thread item should stay untranslated")))
-              ;; Right maillist reader region.
-              (flex :flex-direction 'column :flex-grow 1 :width 'stretch
-                    :region '(:id reader :label "邮件正文")
-                (column :width 'stretch :flex-shrink 0 :item-gap '(lh 0)
-                  (etaf-label :text "[NonGNU ELPA] New package: tvwall" :variant 'heading)
-                  (box :height '(lh 1)))
-                (column :width 'stretch :flex-grow 1 :overflow 'scroll
-                        :role 'region :aria-label "邮件正文" :item-gap '(lh 0)
-                  (column :width 'stretch :item-gap '(lh 0)
-                    ;; Message body lines container (:padding-left '(ch 3)).
-                    (column :width 'stretch :item-gap '(lh 0) :padding-left '(ch 3)
-                      ;; 3-line wrapped quote block
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (box :width 'stretch :background-color "#2c3940"
-                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text "> First wrapped line of quoted" :variant 'muted)))
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (box :width 'stretch :background-color "#2c3940"
-                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text "> argument in this discussion." :variant 'muted)))
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (box :width 'stretch :background-color "#2c3940"
-                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text ">" :variant 'muted)))
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (box :width 'stretch :background-color "#2c3940"
-                             :border-left '((px 2) solid "#546e7a") :padding-left '(ch 1)
-                          (etaf-label :text "> Second quoted sentence." :variant 'muted)))
-                      ;; Blank spacer
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (box :height '(lh 1)))
-                      ;; 2-line wrapped prose paragraph
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (flex :width 'stretch
-                          (etaf-label :text "First of all, the submitter themselves has")))
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (flex :width 'stretch
-                          (etaf-label :text "retracted their proposal cleanly.")))
-                      ;; Blank spacer
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (box :height '(lh 1)))
-                      ;; Patch diff line (must be skipped)
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (flex :width 'stretch :background-color "#1d3b2b"
-                          (etaf-label :text "+ (defun patched-fn () t)")))
-                      ;; Signature block (must be skipped)
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (flex :width 'stretch (etaf-label :text "-- ")))
-                      (column :width 'stretch :item-gap '(lh 0)
-                        (flex :width 'stretch (etaf-label :text "Best regards, Maintainer")))))))))
-           '(:viewport-width 960 :viewport-height 30))
-          (let ((rt (etaf-runtime-for-buffer buf)))
-            (etaf-translate-enable rt :engine 'test-ml
-                                   :cache (etaf-translate-cache-create))
-            ;; Exactly 4 logical units: heading + 2 quote paragraphs + 1 prose paragraph!
-            (should (= 4 (length seen)))
-            (should (member "[NonGNU ELPA] New package: tvwall" seen))
-            (should (member "First wrapped line of quoted argument in this discussion." seen))
-            (should (member "Second quoted sentence." seen))
-            (should (member "First of all, the submitter themselves has retracted their proposal cleanly." seen))
-            ;; Sidebar, diff and signature were NEVER sent to the engine.
-            (should-not (cl-some (lambda (u) (string-search "Sidebar" u)) seen))
-            (should-not (cl-some (lambda (u) (string-search "patched-fn" u)) seen))
-            (should-not (cl-some (lambda (u) (string-search "Best regards" u)) seen))
-            ;; Rendered text has full-paragraph translation once, never line-by-line or "| >".
-            (let ((txt (etaf-translate-test--buffer-text rt)))
-              (should (string-search "邮译：First of all, the submitter themselves has retracted their proposal cleanly." txt))
-              (should (string-search "邮译：First wrapped line of quoted argument in this discussion." txt))
-              (should-not (string-search "邮译：>" txt)))
-            ;; Replace mode hides wrapped prefix line and renders full paragraph once.
-            (etaf-translate-set-mode 'replace rt)
-            (let ((rtxt (etaf-translate-test--buffer-text rt)))
-              (should (string-search "邮译：First of all, the submitter themselves has retracted their proposal cleanly." rtxt))
-              (should-not (string-search "First of all, the submitter themselves has\n" rtxt)))
-            ;; Switching back to bilingual-stacked restores wrapped original lines cleanly.
-            (etaf-translate-set-mode 'bilingual-stacked rt)
-            (let ((btxt (etaf-translate-test--buffer-text rt)))
-              (should (string-search "First of all, the submitter themselves has" btxt))
-              (should (string-search "retracted their proposal cleanly." btxt)))
-            (etaf-translate-disable rt)
-            (should-not (string-search "邮译：" (etaf-translate-test--buffer-text rt)))))
-      (when (buffer-live-p buf)
-        (when-let* ((rt (etaf-runtime-for-buffer buf)))
-          (ignore-errors (etaf-unmount rt)))
-        (kill-buffer buf)))))
-
 (ert-deftest etaf-translate-in-place-host-mutation-clears-ghosts-and-row-bg ()
   "Mutating fixed-row Hosts clears stale companions immediately, ignores late stale responses, slides cache hits, and translates full-row/prose highlights."
   (let* ((buf (generate-new-buffer " *etaf-tr-in-place*"))
@@ -1280,99 +1153,6 @@
                   (should (string-search "now defaults to value" row3-sent))
                   (should (string-search "⟦c" row3-sent))
                   (should-not (string-search "etaf-foo" row3-sent)))))
-            (etaf-translate-disable rt)))
-      (when (buffer-live-p buf)
-        (when-let* ((rt (etaf-runtime-for-buffer buf)))
-          (ignore-errors (etaf-unmount rt)))
-        (kill-buffer buf)))))
-
-(ert-deftest etaf-translate-etaf-term-logical-paragraphs-and-midword-stitch ()
-  "Built-in etaf-term provider merges wrapped terminal rows into logical paragraphs, stitches mid-word wraps, skips prompts/code/statusbars, and clears stale anchors on scroll."
-  (let* ((buf (generate-new-buffer "*ETAF Term*"))
-         (cols 50)
-         (rows-ref
-          (etaf-ref
-           (list
-            (list :prompt t :text "user@host ~/repo$ vim README.md")
-            (list :text "# ETAF Markdown Preview")
-            (list :text " ")
-            ;; 3-row paragraph with exact 50-col mid-word soft wraps:
-            ;; "Built on [ETA" + "F] and syntax-highligh" + "ted code blocks."
-            (list :text "ETAF renders Markdown documents. Built on [ETAF] a")
-            (list :text "nd syntax-highlighted code blocks with clean layou")
-            (list :text "t and native Emacs scrolling.")
-            (list :text " ")
-            (list :text "```elisp")
-            (list :text "(defun should-not-translate () t)")
-            (list :text "```")
-            (list :text " ")
-            (list :text "NORMAL | README.md | utf-8 | 100%"))))
-         (seen nil)
-         (etaf-translate-state-file nil)
-         (etaf-translate-enable-disk-cache nil)
-         (etaf-translate-commit-debounce 0))
-    (unwind-protect
-        (etaf-translate-test--with-engine
-            'test-term
-            (:supports-batch t
-             :translate
-             (lambda (req on-done _on-err)
-               (let ((units (plist-get req :units)))
-                 (setq seen (append seen units))
-                 (funcall on-done
-                          (mapcar (lambda (s) (concat "终译：" s)) units)))
-               nil))
-          (etaf-mount
-           buf
-           (lambda ()
-             (let ((rows (etaf-value rows-ref)))
-               (etaf-node
-                'column (list :class "etaf-term-surface focused" :width (list 'ch cols))
-                (cl-loop for r in rows
-                         for i from 0
-                         collect (etaf-node
-                                  'box (if (plist-get r :prompt)
-                                           (list :key i :class "etaf-term-row" :translate 'no)
-                                         (list :key i :class "etaf-term-row"))
-                                  (list (etaf-node 'text nil (list (plist-get r :text)))))))))
-           '(:viewport-width 480 :viewport-height 24))
-          (let ((rt (etaf-runtime-for-buffer buf)))
-            (etaf-translate-enable rt :engine 'test-term
-                                   :cache (etaf-translate-cache-create))
-            ;; Exactly 2 logical units: heading + 1 stitched 3-row paragraph!
-            (should (= (length seen) 2))
-            (should (member "# ETAF Markdown Preview" seen))
-            (should (member "ETAF renders Markdown documents. Built on [ETAF] and syntax-highlighted code blocks with clean layout and native Emacs scrolling."
-                            seen))
-            ;; Prompt, fenced code, and Vim statusline were NEVER sent.
-            (should-not (cl-some (lambda (u) (string-search "vim README" u)) seen))
-            (should-not (cl-some (lambda (u) (string-search "should-not-translate" u)) seen))
-            (should-not (cl-some (lambda (u) (string-search "NORMAL" u)) seen))
-            ;; Bilingual renders the stitched paragraph ONCE below its anchor line.
-            (let ((txt (replace-regexp-in-string "[ \t\n]+" " "
-                                                 (etaf-translate-test--buffer-text rt))))
-              (should (string-search "终译：ETAF renders Markdown documents. Built on [ETAF] and syntax-highlighted code blocks with clean layout and native Emacs scrolling." txt)))
-            ;; Replace mode hides prefix wrapped lines and renders complete paragraph once.
-            (etaf-translate-set-mode 'replace rt)
-            (let ((rtxt (etaf-translate-test--buffer-text rt)))
-              (should (string-search "终译：ETAF renders Markdown documents." rtxt))
-              (should-not (string-search "Built on [ETAF] a\n" rtxt)))
-            ;; Scroll screen in place -> old paragraph translation clears cleanly with ZERO ghosts!
-            (etaf-translate-set-mode 'bilingual-stacked rt)
-            (etaf-set-value
-             rows-ref
-             (list (list :text "## Next Section")
-                   (list :text " ")
-                   (list :text "Fresh paragraph after scrolling to a new section.")
-                   (list :text " ")
-                   (list :text " ")
-                   (list :text " ")))
-            (let ((stxt (replace-regexp-in-string
-                         "[ \t\n]+" " "
-                         (etaf-translate-test--buffer-text rt))))
-              (should-not (string-search "ETAF renders Markdown" stxt))
-              (should (string-search "终译：## Next Section" stxt))
-              (should (string-search "终译：Fresh paragraph after scrolling to a new section." stxt)))
             (etaf-translate-disable rt)))
       (when (buffer-live-p buf)
         (when-let* ((rt (etaf-runtime-for-buffer buf)))

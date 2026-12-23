@@ -1656,8 +1656,8 @@ The batch runner has no terminal, so these cases skip there and run under
       (etaf-posframe-hide panel))))
 
 (ert-deftest etaf-posframe-registers-modal-host-function ()
-  "Loading `etaf-posframe' installs the child-frame modal host for `etaf-ui'."
-  (should (functionp etaf-ui-modal-host-function)))
+  "Loading `etaf-posframe' registers the `child-frame' Portal host."
+  (should (functionp (etaf-portal-host 'child-frame))))
 
 (ert-deftest etaf-posframe-hosts-dialog-and-key-help-in-child-frames ()
   "Centered dialogs and key help open in real child frames over dimmed backdrops."
@@ -2144,12 +2144,8 @@ leapfrogged a top-right stacked panel down below itself and back."
             etaf-posframe-app-map saved-map))))
 
 (ert-deftest etaf-posframe-registers-pip-frame-backend ()
-  "Loading `etaf-posframe' installs the unified child-frame backend for `etaf-pip'."
-  (should (listp etaf-pip-frame-backend))
-  (should (functionp (plist-get etaf-pip-frame-backend :acquire)))
-  (should (functionp (plist-get etaf-pip-frame-backend :park)))
-  (should (functionp (plist-get etaf-pip-frame-backend :paint-border)))
-  (should (functionp (plist-get etaf-pip-frame-backend :focus))))
+  "Loading `etaf-posframe' registers the `pip-frame' Portal host for `etaf-pip'."
+  (should (functionp (etaf-portal-host 'pip-frame))))
 
 (provide 'etaf-posframe-tests)
 ;;; etaf-posframe-tests.el ends here

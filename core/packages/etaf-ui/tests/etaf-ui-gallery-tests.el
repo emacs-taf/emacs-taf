@@ -43,7 +43,7 @@
                      ("状态与反馈" etaf-badge etaf-tag etaf-progress etaf-alert etaf-statistic etaf-empty etaf-skeleton etaf-reactions)
                      ("菜单与浮层" etaf-menu etaf-dropdown-menu etaf-context-menu etaf-popover etaf-dialog etaf-key-help etaf-tooltip etaf-toast etaf-drawer etaf-command-palette)
                      ("窗口与工作区" etaf-resizable-panel etaf-window-controls etaf-window-chrome etaf-window)
-                     ("媒体与网格" etaf-media-viewer etaf-tile-grid etaf-text-grid)))
+                     ("媒体与网格" etaf-tile-grid etaf-text-grid)))
       (ert-info ((car group))
         (etaf-ui-gallery-test--activate runtime (car group))
         (let ((labels (mapcar (lambda (entry) (plist-get (cdr entry) :aria-label))

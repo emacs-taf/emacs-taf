@@ -346,7 +346,7 @@
 ;;
 ;; Function: etaf-md-typeset-available-p ()
 ;; Return non-nil when this system can draw diagrams and formulas using the
-;; embedded QuickJS native module (`etaf-md-typeset-native').
+;; embedded QuickJS native module (`etaf-doc-typeset-native').
 ;;
 ;; Function: etaf-md-toggle-toc (&optional arg)
 ;; Toggle the independent `*ETAF Outline*' side window for the current

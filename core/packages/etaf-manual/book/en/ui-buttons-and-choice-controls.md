@@ -177,6 +177,16 @@ Render a controlled interactive Range (progress, seek, volume) within MIN..MAX.
 
 **See also.** `:ui-range-fill`, `:ui-range-track`, [Dragging and Gestures](dragging-and-gestures.md).
 
+#### Property: :on-commit
+
+Final-value commit callback for range sliders and editable grids.
+
+**Arguments.** A function (receiving the released numeric value on `etaf-range`, or `(ROW COL TEXT)` on `etaf-sheet`); optional on `etaf-range`, required on `etaf-sheet`.
+
+**Semantics.** Runs once when the user finishes an interaction (releasing a dragged slider, clicking a track position or submitting a sheet cell edit), letting callers separate live drag preview (`:on-change`) from expensive seeks or writes.
+
+**See also.** `etaf-range`, `etaf-sheet`, `:on-change`.
+
 ## Choice tokens
 
 <!-- index: ui-button-primary-fg; ui-button-secondary-fg; ui-checkbox-enabled-fg; ui-range-fill -->

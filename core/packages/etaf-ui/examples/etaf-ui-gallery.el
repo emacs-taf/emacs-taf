@@ -80,7 +80,7 @@
     (feedback "状态与反馈" "Badge · Alert · Progress · Empty")
     (surface "菜单与浮层" "Dialog · Popover · Drawer · Toast")
     (desktop "窗口与工作区" "Window · WindowChrome · ResizablePanel")
-    (media "媒体与网格" "MediaViewer · TileGrid · TextGrid"))
+    (media "媒体与网格" "TileGrid · TextGrid"))
   "Browsing groups, not a second supported-API inventory.")
 
 (defmacro etaf-ui-gallery--sample (name group title description bindings view)
@@ -474,21 +474,6 @@ Compile the live View and retain the identical source for runnable examples."
        :on-maximize (lambda () (setf (etaf-value status) "已请求最大化"))))
    (etaf-ui-gallery--window-sample etaf-window "窗口")
 
-   (etaf-ui-gallery--sample etaf-media-viewer media "媒体查看器" "本地生成的图片保持比例，无网络与自动播放。"
-     ((open (etaf-ref nil))
-      (image (etaf-ui-svg-image
-              (concat (etaf-ui-svg-rect 0 0 640 360 :fill "#E9E5FC")
-                      (etaf-ui-svg-circle 440 100 42 :fill "#B7A5FF")
-                      (etaf-ui-svg-path "M0 330 L180 120 L330 280 L440 190 L640 360 H0Z" :fill "#6553CA"))
-              640 360 '(0 0 640 360))))
-     (column :item-gap '(lh 1)
-       (image :src image :columns 32
-              :rows (max 1 (round (/ (* 18.0 (plist-get (etaf-display-metrics) :char-width))
-                                     (plist-get (etaf-display-metrics) :line-height)))))
-       (etaf-button :label "查看图片" :variant 'secondary :on-press (lambda () (setf (etaf-value open) t)))
-       (etaf-media-viewer :open open :src image :source-size '(640 . 360) :title "山与光"
-                          :caption "在当前 Buffer 中查看，Escape 关闭。" :autoplay nil
-                          :on-close (lambda () (setf (etaf-value open) nil)))))
    (etaf-ui-gallery--sample etaf-tile-grid media "单元网格" "单元尺寸固定，点击格子改变当前选择。"
      ((selected (etaf-ref '(1 . 1))))
      (column :item-gap '(lh 1)

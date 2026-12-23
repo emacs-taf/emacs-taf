@@ -23,7 +23,7 @@ ETAF 由九个核心包组成，分层的原则是每一类事实只有一个所
 | `ecss` | 选择器与优先级、样式表、来源与 important、层叠层、CSS 全局值、自定义属性与 `var()`、继承、计算样式，以及每个计算值的来源追溯 | 文本属性、布局、响应式更新和 buffer |
 | `ebox` | 由 text、box、row、column、flex、grid、image 节点组成的保留树；经 ECSS 得到的计算样式；文字测量；盒、flex 与 grid 布局；滚动与视口；行合成与直接的 buffer 更新；焦点、指针目标、keymap、拖拽与文字输入会话 | 组件、应用状态和响应式 |
 | `etaf` | View 与 Component 语法、响应式状态与绑定、Runtime 的生命周期、Context、Theme、Behavior 与 Data、分作用域的键盘层，以及对已提交 Host 的查询 | 布局、命中测试、焦点顺序和 buffer 写入，这些都委托给 Ebox |
-| `etaf-media` | 原生视频播放：`etaf-video` 组件、源元数据探测、`libmpv` / `ffmpeg` 播放会话、硬件 GPU 视频层与音频侧车 | 通用 UI 控件（位于 `etaf-ui`）；非媒体应用无需引入原生视频模块 |
+| `etaf-media` | 原生音视频播放（`etaf-video`、`etaf-animated-image`）、源元数据探测、`libmpv` / `ffmpeg` 播放会话、硬件 GPU 视频层、悬浮画中画、两档全屏、悬浮媒体查看器（`etaf-media-viewer`、`etaf-media-open`）与行内媒体卡片（`etaf-media-card`） | 通用 UI 控件（位于 `etaf-ui`）；非媒体应用无需引入原生视频模块 |
 | `etaf-ui` | 官方组件目录：带键盘行为的可复用组件，以及它们读取的主题 token | 布局、焦点和命中测试：它的组件都是普通的 ETAF 组件 |
 | `etaf-doc` | 共享文档基础设施：Markdown 解析、代码高亮、块级 View、有界 LRU 资产缓存、异步二维码与原生 QuickJS Mermaid/MathJax 排版、工作区活文档资产、节点协议与编辑类组件 | 应用会话编排与文档专属扩展节点 |
 | `etaf-db` | ETAF Data Source 契约的数据库后端；目前是 SQLite | Data Controller，它属于 ETAF |
@@ -42,8 +42,8 @@ ECSS 和 Ebox 可以脱离上层的包单独使用。需要布局和 buffer 渲�
 
 ```text
 ecss ──▶ ebox ──▶ etaf ──┬──▶ etaf-ui ──┬──▶ etaf-posframe
-                         │              └──▶ etaf-doc
-                         ├──▶ etaf-media
+                         │              ├──▶ etaf-doc
+                         │              └──▶ etaf-media
                          └──▶ etaf-db
 ekp
 ```
@@ -85,7 +85,7 @@ Commentary 没有列出的符号都是内部的，名字里没有双连字符也
 | 样式属性胜出的声明与计算值，包括继承来的值和变量 | `ecss` |
 | 节点树、几何、行合成、哪段 buffer 文字属于哪个节点、焦点顺序、指针事件的目标、拖拽、滚动和文字输入会话 | `ebox` |
 | 应用状态、组件实例及其 Scope、Context、Theme 与 Data | `etaf` |
-| 原生视频播放会话、硬件 GPU 层与媒体元数据探测 | `etaf-media` |
+| 原生音视频播放会话、硬件 GPU 层、媒体元数据探测、画中画、全屏、媒体查看器与行内媒体卡片 | `etaf-media` |
 | 每种控件的含义，比如激活按钮或复选框会发生什么 | `etaf-ui` |
 | 共享 Markdown 与文档解析、渲染、资产缓存和图表/公式排版 | `etaf-doc` |
 | 数据库存储 | `etaf-db` |

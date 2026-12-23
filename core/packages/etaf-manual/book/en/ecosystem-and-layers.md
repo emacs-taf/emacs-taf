@@ -23,7 +23,7 @@ The same buffer works in graphical and in terminal frames. A terminal frame draw
 | `ecss` | Selectors and specificity, stylesheets, origins and importance, cascade layers, CSS-wide values, custom properties and `var()`, inheritance, computed styles and the provenance of each computed value | Text properties, layout, reactive updates and buffers |
 | `ebox` | The retained tree of text, box, row, column, flex, grid and image nodes; computed styles through ECSS; text measurement; box, flex and grid layout; scrolling and the viewport; line composition and direct buffer updates; focus, pointer targets, keymaps, dragging and text input sessions | Components, application state and reactivity |
 | `etaf` | View and Component syntax, reactive state and bindings, the lifetime of Runtimes, Context, Themes, Behaviors and Data, the scoped keyboard layer, and queries about committed Hosts | Layout, hit testing, focus order and buffer writes, which it delegates to Ebox |
-| `etaf-media` | Native video playback: `etaf-video` Component, source metadata probing, `libmpv` / `ffmpeg` playback sessions, hardware GPU overlays and audio sidecars | General UI controls, which live in `etaf-ui`; non-media applications stay free of native video modules |
+| `etaf-media` | Native video and audio playback (`etaf-video`, `etaf-animated-image`), source metadata probing, `libmpv` / `ffmpeg` sessions, hardware GPU overlays, floating Picture-in-Picture, two-tier fullscreen, floating media viewer (`etaf-media-viewer`, `etaf-media-open`) and inline media cards (`etaf-media-card`) | General UI controls, which live in `etaf-ui`; non-media applications stay free of native video modules |
 | `etaf-ui` | The official component catalog: reusable components with their keyboard behavior, and the theme tokens they read | Layout, focus and hit testing: its components are ordinary ETAF components |
 | `etaf-doc` | Shared document infrastructure: Markdown parsing, syntax highlighting, block Views, bounded LRU asset caches, async QR/Mermaid/MathJax typesetting, workspace living-doc assets, node protocol and editorial widgets | Application session orchestration and custom document extensions |
 | `etaf-db` | Database backends for the Data Source contract of ETAF; currently SQLite | Data Controllers, which belong to ETAF |
@@ -42,8 +42,8 @@ The dependencies point in one direction. In the following figure, an arrow point
 
 ```text
 ecss ──▶ ebox ──▶ etaf ──┬──▶ etaf-ui ──┬──▶ etaf-posframe
-                         │              └──▶ etaf-doc
-                         ├──▶ etaf-media
+                         │              ├──▶ etaf-doc
+                         │              └──▶ etaf-media
                          └──▶ etaf-db
 ekp
 ```
@@ -85,7 +85,7 @@ Each kind of fact has one owner. Other packages ask the owner through its public
 | The winning declaration and the computed value of a style property, including inherited values and variables | `ecss` |
 | The node tree, geometry, line composition, which buffer text belongs to which node, focus order, the target of a pointer event, dragging, scrolling and text input sessions | `ebox` |
 | Application state, component instances and their Scopes, Context, Themes and Data | `etaf` |
-| Native video playback sessions, hardware GPU overlays and media metadata probing | `etaf-media` |
+| Native video and audio playback sessions, hardware GPU overlays, media metadata probing, Picture-in-Picture, fullscreen, media viewer and inline media cards | `etaf-media` |
 | The meaning of each control, such as what activating a button or a checkbox does | `etaf-ui` |
 | Shared Markdown and document parsing, rendering, asset caches and diagram/math typesetting | `etaf-doc` |
 | Database storage | `etaf-db` |

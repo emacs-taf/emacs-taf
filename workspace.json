@@ -220,11 +220,11 @@
       "url": "https://github.com/emacs-taf/emacs-taf.git"
     },
     "etaf-translate": {
-      "path": "core/packages/etaf-translate",
-      "role": "extension",
-      "projection": "etaf",
-      "url": "https://github.com/emacs-taf/etaf.git",
-      "branch": "main"
+      "path": "apps/etaf-translate",
+      "role": "application",
+      "branch": "main",
+      "repo": "emacs-taf/etaf-translate",
+      "url": "https://github.com/emacs-taf/etaf-translate.git"
     },
     "etaf-ui": {
       "path": "core/packages/etaf-ui",

@@ -91,13 +91,13 @@ z-index 只在单个宿主的列表内比较。不同宿主的浮层由合成与
 
 ## 统一声明式传送门（`etaf-portal`）
 
-<!-- index: etaf-portal; etaf-portal-register-host; etaf-portal-host; child-frame; header-line -->
+<!-- index: etaf-portal; etaf-portal-register-host; etaf-portal-host; child-frame; pip-frame; header-line -->
 
-`etaf-portal` 把默认 slot 子节点从局部布局祖先中投射到三种目标之一：所属 Runtime 的根浮层（`in-buffer`）、可插拔的子 frame 宿主（`child-frame`，加载 `etaf-posframe` 时自动注册），或 buffer 局部的 `header-line-format`（`header-line`）。
+`etaf-portal` 把默认 slot 子节点从局部布局祖先中投射到三种目标之一：所属 Runtime 的根浮层（`in-buffer`）、可插拔的子 frame 宿主（`child-frame`，加载 `etaf-posframe` 时自动注册），或 buffer 局部的 `header-line-format`（`header-line`）。同一套 Portal 宿主注册表（`etaf-portal-register-host` 与 `etaf-portal-host`）也负责把悬浮画中画窗口（`pip-frame`）接入 `etaf-posframe` 的共享子 frame 复用池。
 
 #### Function: etaf-portal-register-host (target host-function)
 
-为目标符号 TARGET（如 `child-frame`）注册 Portal 宿主适配器 HOST-FUNCTION；HOST-FUNCTION 为 nil 时注销。适配器接收规格 plist（`:key`、`:parent-buffer`、`:parent-window`、`:panel`、`:title`、`:width-px`、`:height-rows`、`:max-height-rows`、`:theme`、`:appearance`、`:view`、`:on-close`），返回句柄 plist（`:update`、`:close`、`:frame`、`:runtime-fn`），或返回 nil 回退到 `in-buffer`。
+为目标符号 TARGET 注册 Portal 宿主适配器 HOST-FUNCTION（如供居中 `etaf-dialog` 模态框、`etaf-key-help` 与 `etaf-media-viewer` 使用的 `child-frame`，或供 `etaf-pip-open` 使用的 `pip-frame`）；HOST-FUNCTION 为 nil 时注销。对 `child-frame`，适配器接收规格 plist（`:key`、`:parent-buffer`、`:parent-window`、`:panel`、`:title`、`:width-px`、`:height-rows`、`:max-height-rows`、`:help-p`、`:theme`、`:appearance`、`:view`、`:on-close`），返回句柄 plist（`:update`、`:close`、`:frame`、`:runtime-fn`），或返回 nil 回退到 `in-buffer`。对 `pip-frame`，适配器接收 `(:parent :geometry :bg :fg)` 并返回 `(:frame :paint-border :focus :park)`，或返回 nil 回退到独立子 frame。加载 `etaf-posframe` 时若尚未注册，会自动安装 `child-frame` 与 `pip-frame` 两个宿主。
 
 #### Function: etaf-portal-host (target)
 

@@ -751,7 +751,7 @@ make -C apps/etaf-org check
 #+pro: 零依赖优雅降级
 未安装外部工具时，图表与公式自动回退为清晰可读的源码。
 #+con: 矢量排版需安装预编译原生模块
-MathJax / Mermaid 矢量绘制由 =etaf-md-typeset-native= 原生模块驱动（通过 =M-x etaf-install-native= 一键拉取）。
+MathJax / Mermaid 矢量绘制由 =etaf-doc-typeset-native= 原生模块驱动（通过 =M-x etaf-install-native= 一键拉取）。
 #+end_pros-cons
 
 - =demo=：顶部纯净预览画布 + 底部轻条按需展开/复制原始 Org 源码：

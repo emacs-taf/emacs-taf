@@ -71,7 +71,7 @@ PLATFORM_SUFFIX = {
 
 NATIVE_PACKAGES = {
     "etaf-doc": {
-        "module": "etaf-md-typeset-native",
+        "module": "etaf-doc-typeset-native",
         "version": "1",
         "description": "Embedded QuickJS + Pele + MathJax worker for zero-browser Mermaid diagrams and display math SVGs (CoreText on macOS, runtime dlopen Pango on Linux, GDI on Windows).",
         "min_package_version": "0.1.0",
@@ -83,11 +83,11 @@ NATIVE_PACKAGES = {
         "libraries": {},
         "smoke": (
             '(progn '
-            '(unless (fboundp (quote etaf-md--native-info)) (error "etaf-md--native-info missing")) '
-            '(let ((info (etaf-md--native-info))) '
+            '(unless (fboundp (quote etaf-doc--native-info)) (error "etaf-doc--native-info missing")) '
+            '(let ((info (etaf-doc--native-info))) '
             '  (unless (equal (plist-get info :engine) "quickjs") '
             '    (error "unexpected engine info: %S" info))) '
-            '(when (fboundp (quote etaf-md--native-shutdown)) (etaf-md--native-shutdown)))'
+            '(when (fboundp (quote etaf-doc--native-shutdown)) (etaf-doc--native-shutdown)))'
         ),
     },
     "etaf-media": {

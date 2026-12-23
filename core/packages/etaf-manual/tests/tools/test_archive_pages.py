@@ -336,15 +336,15 @@ class NativePageTests(unittest.TestCase):
                         },
                     },
                 },
-                "etaf-md-typeset-native": {
-                    "package": "etaf-md",
+                "etaf-doc-typeset-native": {
+                    "package": "etaf-doc",
                     "current_version": "1",
                     "description": "QuickJS Mermaid and MathJax renderer.",
-                    "used_by": ["etaf-md", "etaf-org"],
+                    "used_by": ["etaf-doc", "etaf-md", "etaf-org"],
                     "versions": {
                         "1": {
                             "status": "current",
-                            "min_package_version": "0.3.0",
+                            "min_package_version": "0.1.0",
                             "released": "2026-11-25T13:42:04Z",
                         },
                     },
@@ -378,9 +378,9 @@ class NativePageTests(unittest.TestCase):
                     "sha256": "4" * 64, "size": 121789952, "built_at": "2026-11-26T17:16:50Z",
                 },
                 {
-                    "package": "etaf-md", "module": "etaf-md-typeset-native", "owner_module": "etaf-md-typeset-native",
+                    "package": "etaf-doc", "module": "etaf-doc-typeset-native", "owner_module": "etaf-doc-typeset-native",
                     "role": "module", "version": "1", "platform": "darwin-arm64",
-                    "path": "etaf-md/1/etaf-md-typeset-native-v1-darwin-arm64.dylib",
+                    "path": "etaf-doc/1/etaf-doc-typeset-native-v1-darwin-arm64.dylib",
                     "sha256": "5" * 64, "size": 3557936, "built_at": "2026-11-25T13:42:04Z",
                 },
             ],

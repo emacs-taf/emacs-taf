@@ -6,7 +6,7 @@ LOAD_PATH = -L . -L lisp -L tests $(foreach package,etaf etaf-ui etaf-db ebox ec
 SOURCES = lisp/etaf-reader-theme.el lisp/etaf-reader-store.el
 SOURCES += lisp/etaf-reader-library.el lisp/etaf-reader-model.el
 SOURCES += lisp/etaf-reader-navigation.el lisp/etaf-reader-views.el
-SOURCES += lisp/etaf-reader-app.el etaf-reader.el
+SOURCES += lisp/etaf-reader-app.el lisp/etaf-reader-translate.el etaf-reader.el
 SOURCES += $(wildcard examples/*.el)
 
 

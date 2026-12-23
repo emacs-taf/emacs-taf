@@ -136,7 +136,7 @@
     const pixelScale = Math.max(1, Number(options.scale) || 2);
     const widest = Math.max(100, Number(options.widest) || WIDEST);
     const nativeText =
-      options.measureText !== false && typeof __etafMdMeasureText === "function";
+      options.measureText !== false && typeof __etafDocMeasureText === "function";
     const peleOptions = Object.assign({}, options);
     delete peleOptions.measureText;
     delete peleOptions.theme;
@@ -153,7 +153,7 @@
           const key = JSON.stringify([family, effectiveSize, style, text]);
           let width = textWidths.get(key);
           if (width === undefined) {
-            width = __etafMdMeasureText(text, effectiveSize, style, family.replace(/["']/g, ""));
+            width = __etafDocMeasureText(text, effectiveSize, style, family.replace(/["']/g, ""));
             if (textWidths.size >= 10000) textWidths.clear();
             textWidths.set(key, width);
           }
@@ -261,7 +261,7 @@
     };
   }
 
-  globalThis.__etafMdRender = (kind, source, optionsJson) => {
+  globalThis.__etafDocRender = (kind, source, optionsJson) => {
     try {
       const options = optionsJson ? JSON.parse(optionsJson) : {};
       const result =

@@ -53,7 +53,7 @@
   },
   "etaf-translate": {
     "entry": "etaf-translate",
-    "url": "https://github.com/emacs-taf/etaf.git"
+    "url": "https://github.com/emacs-taf/etaf-translate.git"
   },
   "etaf-ui": {
     "entry": "etaf-ui",

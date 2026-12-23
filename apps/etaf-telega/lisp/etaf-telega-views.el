@@ -23,6 +23,7 @@
 
 (require 'cl-lib)
 (require 'etaf)
+(require 'etaf-media)
 (require 'etaf-ui)
 (require 'etaf-telega-theme)
 (require 'etaf-telega-rich)

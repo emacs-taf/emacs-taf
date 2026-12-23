@@ -15,7 +15,6 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'color)
 (require 'subr-x)
 (require 'etaf)
 (require 'etaf-ui)
@@ -502,146 +501,63 @@ Requires `storage' permission."
   (etaf-ext--check-ctx ctx 'storage)
   (etaf-ext--kv-keys (etaf-ext-context-id ctx)))
 
-(defun etaf-ext--hex-color (color)
-  "Normalize COLOR to an `#RRGGBB' string, or return nil if invalid."
-  (when (and (stringp color)
-             (not (member color '("unspecified-fg" "unspecified-bg" "unspecified")))
-             (ignore-errors (color-name-to-rgb color)))
-    (apply #'color-rgb-to-hex (append (color-name-to-rgb color) '(2)))))
-
-(defun etaf-ext--face-hex (face attr &optional frame)
-  "Read FACE ATTR on FRAME as an `#RRGGBB' string, or nil."
-  (when (facep face)
-    (etaf-ext--hex-color (ignore-errors (face-attribute face attr frame t)))))
-
-(defun etaf-ext--luminance (hex)
-  "Return rough perceived luminance (0..1) of `#RRGGBB' color HEX."
-  (pcase-let ((`(,r ,g ,b) (or (color-name-to-rgb hex) '(0.5 0.5 0.5))))
-    (+ (* 0.2126 r) (* 0.7152 g) (* 0.0722 b))))
-
-(defun etaf-ext--calm-hue (raw surface fg dark &optional min-contrast)
-  "Return a restrained, readable hue derived from RAW over SURFACE.
-In DARK polarity, gently desaturates overly electric hues toward FG so status
-pills, icons and accents stay calm instead of neon."
-  (let* ((base (or raw (if dark "#64B5F6" "#2563EB")))
-         (softened (if dark
-                       (let* ((desat (etaf-ui-color-mix base fg 0.24))
-                              (lum (etaf-ext--luminance desat)))
-                         (if (> lum 0.68)
-                             (etaf-ui-color-mix desat surface 0.22)
-                           desat))
-                     base)))
-    (etaf-ui-color-legible softened surface (or min-contrast 4.0))))
-
 (defun etaf-ext-theme (&optional frame)
   "Build an `etaf-ui-theme-tokens' plist derived from Emacs FRAME's palette.
 Includes calm three-tier `:ext-*' surface roles plus standard `:ui-*' tokens."
-  (let* ((f (or frame (selected-frame)))
-         (raw-bg (or (etaf-ext--face-hex 'default :background f)
-                     (if (eq (etaf-appearance) 'dark) "#263238" "#FFFFFF")))
-         (dark (or (< (etaf-ext--luminance raw-bg) 0.45)
-                   (and (eq (etaf-appearance) 'dark)
-                        (< (etaf-ext--luminance raw-bg) 0.55))))
-         (fg (or (etaf-ext--face-hex 'default :foreground f)
-                 (if dark "#E2E8F0" "#1E293B")))
+  (let* ((p (etaf-ui-host-theme-palette :mode 'auto :frame frame))
+         (dark (plist-get p :dark-p))
+         (raw-bg (plist-get p :surface-0))
+         (fg (plist-get p :ink-1))
          ;; Three-tier calm elevation: canvas < surface (cards) < surface2 (inset strips).
-         (canvas (if dark
-                     raw-bg
-                   (etaf-ui-color-mix raw-bg fg 0.03)))
-         (surface (if dark
-                      (etaf-ui-color-mix raw-bg fg 0.055)
-                    raw-bg))
-         (surface2 (if dark
-                       (etaf-ui-color-mix raw-bg fg 0.095)
-                     (etaf-ui-color-mix raw-bg fg 0.055)))
-         (border (etaf-ui-color-mix surface fg (if dark 0.11 0.13)))
-         (border-soft (etaf-ui-color-mix surface fg (if dark 0.065 0.075)))
-         (hover (etaf-ui-color-mix surface fg (if dark 0.06 0.04)))
-         (muted (etaf-ui-color-legible
-                 (or (let ((sh (etaf-ext--face-hex 'shadow :foreground f)))
-                       (and sh (>= (etaf-ui-color-contrast sh surface) 3.6) sh))
-                     (etaf-ui-color-mix fg surface (if dark 0.34 0.36)))
-                 surface 4.2))
-         (dim (etaf-ui-color-legible
-               (etaf-ui-color-mix fg surface (if dark 0.50 0.50))
-               surface 3.1))
-         (raw-accent (or (etaf-ext--face-hex 'link :foreground f)
-                         (etaf-ext--face-hex 'font-lock-function-name-face :foreground f)
-                         (if dark "#64B5F6" "#2563EB")))
-         (accent (etaf-ext--calm-hue raw-accent surface fg dark 4.2))
+         (canvas (if dark raw-bg (plist-get p :surface-1)))
+         (surface (if dark (plist-get p :surface-1) raw-bg))
+         (surface2 (plist-get p :surface-2))
+         (border (plist-get p :border))
+         (border-soft (plist-get p :border-subtle))
+         (accent (plist-get p :accent))
          ;; Deep composed fill for primary CTA in dark mode instead of electric pastel.
-         (accent-fill (if dark
-                          (etaf-ui-color-mix accent canvas 0.54)
-                        accent))
+         (accent-fill (if dark (etaf-ui-color-mix accent canvas 0.54) accent))
          (accent-fg (if (>= (etaf-ui-color-contrast "#F8FAFC" accent-fill) 4.5)
                         "#F8FAFC"
                       "#0F172A"))
-         (accent-soft (etaf-ui-color-mix accent surface (if dark 0.87 0.89)))
-         (accent-border (etaf-ui-color-mix surface accent (if dark 0.30 0.36)))
-         (selected (if dark
-                       (etaf-ui-color-mix (etaf-ui-color-mix surface fg 0.06) accent 0.07)
-                     (etaf-ui-color-mix accent surface 0.92)))
-         (selected-border (etaf-ui-color-mix surface accent (if dark 0.36 0.52)))
-         (success (etaf-ext--calm-hue
-                   (or (etaf-ext--face-hex 'success :foreground f)
-                       (etaf-ext--face-hex 'font-lock-string-face :foreground f)
-                       (if dark "#81C784" "#15803D"))
-                   surface fg dark 4.0))
-         (success-soft (etaf-ui-color-mix success surface (if dark 0.88 0.90)))
-         (success-border (etaf-ui-color-mix surface success (if dark 0.28 0.34)))
-         (warning (etaf-ext--calm-hue
-                   (or (etaf-ext--face-hex 'warning :foreground f)
-                       (if dark "#FFB74D" "#B45309"))
-                   surface fg dark 4.0))
-         (warning-soft (etaf-ui-color-mix warning surface (if dark 0.88 0.90)))
-         (warning-border (etaf-ui-color-mix surface warning (if dark 0.28 0.34)))
-         (danger (etaf-ext--calm-hue
-                  (or (etaf-ext--face-hex 'error :foreground f)
-                      (if dark "#F36C60" "#DC2626"))
-                  surface fg dark 4.0))
-         (danger-soft (etaf-ui-color-mix danger surface (if dark 0.88 0.90)))
-         (danger-border (etaf-ui-color-mix surface danger (if dark 0.30 0.36)))
-         (kbd-bg (if dark
-                     (etaf-ui-color-mix surface canvas 0.45)
-                   surface2))
-         (kbd-border border-soft))
-    (append
-     (list :ext-mode (if dark 'dark 'light)
-           :ext-bg raw-bg
-           :ext-canvas canvas
-           :ext-fg fg
-           :ext-panel surface
-           :ext-surface surface
-           :ext-surface2 surface2
-           :ext-track surface2
-           :ext-selected selected
-           :ext-selected-border selected-border
-           :ext-hover hover
-           :ext-border border
-           :ext-border-soft border-soft
-           :ext-muted muted
-           :ext-dim dim
-           :ext-accent accent
-           :ext-accent-fill accent-fill
-           :ext-accent-fg accent-fg
-           :ext-accent-soft accent-soft
-           :ext-accent-border accent-border
-           :ext-success success
-           :ext-success-soft success-soft
-           :ext-success-border success-border
-           :ext-warning warning
-           :ext-warning-soft warning-soft
-           :ext-warning-border warning-border
-           :ext-danger danger
-           :ext-danger-soft danger-soft
-           :ext-danger-border danger-border
-           :ext-kbd-bg kbd-bg
-           :ext-kbd-border kbd-border)
-     (etaf-ui-theme-tokens
-      (list :bg canvas :fg fg :panel surface :track surface2 :border border
-            :muted muted :dim dim :accent accent :accent-fg accent-fg
-            :accent-soft accent-soft
-            :success success :warning warning :danger danger :info accent)))))
+         (kbd-bg (if dark (etaf-ui-color-mix surface canvas 0.45) surface2))
+         (ext-tokens
+          (list :ext-mode (plist-get p :mode)
+                :ext-bg raw-bg
+                :ext-canvas canvas
+                :ext-fg fg
+                :ext-panel surface
+                :ext-surface surface
+                :ext-surface2 surface2
+                :ext-track surface2
+                :ext-selected (plist-get p :select)
+                :ext-selected-border (plist-get p :accent-border)
+                :ext-hover (plist-get p :hover)
+                :ext-border border
+                :ext-border-soft border-soft
+                :ext-muted (plist-get p :ink-2)
+                :ext-dim (plist-get p :ink-3)
+                :ext-accent accent
+                :ext-accent-fill accent-fill
+                :ext-accent-fg accent-fg
+                :ext-accent-soft (plist-get p :accent-soft)
+                :ext-accent-border (plist-get p :accent-border)
+                :ext-success (plist-get p :ok)
+                :ext-success-soft (plist-get p :ok-soft)
+                :ext-success-border (plist-get p :ok-border)
+                :ext-warning (plist-get p :warn)
+                :ext-warning-soft (plist-get p :warn-soft)
+                :ext-warning-border (plist-get p :warn-border)
+                :ext-danger (plist-get p :danger)
+                :ext-danger-soft (plist-get p :danger-soft)
+                :ext-danger-border (plist-get p :danger-border)
+                :ext-kbd-bg kbd-bg
+                :ext-kbd-border border-soft)))
+    (etaf-ui-host-theme-tokens
+     :palette (append (list :surface-0 canvas :surface-1 surface
+                            :track surface2 :accent-fg accent-fg)
+                      p)
+     :overrides ext-tokens)))
 
 (etaf-define-component etaf-ext--themed-root (&key theme render)
   "Root wrapper providing THEME tokens for fallback popup and manager buffers."

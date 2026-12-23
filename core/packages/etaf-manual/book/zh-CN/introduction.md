@@ -34,7 +34,7 @@
 | `ekp` | Knuth–Plass 段落断行，支持 CJK | — |
 | `ebox` | 渲染成 buffer 文本的保留盒树：测量、盒/flex/grid 布局、样式投影、滚动、增量 buffer 更新与输入原语 | `ecss` |
 | `etaf` | 应用框架：View、Host、Component、响应式状态、Context、Runtime、事件、Behavior 与 Data | `ebox`、`ecss` |
-| `etaf-media` | 原生视频播放：`etaf-video` 组件、源探测、libmpv 与 ffmpeg 播放会话、硬件 GPU 层与音频侧车 | `etaf`、`ebox` |
+| `etaf-media` | 原生音视频播放、源探测、libmpv 与 ffmpeg 播放会话、硬件 GPU 层、画中画、两档全屏、媒体查看器与行内媒体卡片 | `etaf`、`ebox`、`etaf-ui` |
 | `etaf-ui` | 官方组件库及其主题 token | `etaf` |
 | `etaf-doc` | 共享文档基础设施：Markdown 解析、代码高亮与渲染、有界资产缓存、异步二维码与原生 QuickJS Mermaid/MathJax 排版、工作区资产、节点协议与书刊组件 | `etaf`、`etaf-ui` |
 | `etaf-db` | ETAF Data 的数据库后端，目前实现 SQLite | `etaf` |
@@ -203,7 +203,7 @@
 ## 版本
 
 <!-- BEGIN:GENERATED:manual-versions-zh -->
-本版描述 `ecss 0.1.5`、`ekp 1.0.11`、`ebox 3.1.20`、`etaf 0.3.27`、`etaf-media 0.1.6`、`etaf-ui 0.3.22`、`etaf-doc 0.1.5`、`etaf-db 0.1.6` 和 `etaf-posframe 0.3.7`。本书与代码一同维护：本书已覆盖的包有公共接口缺少条目、签名与代码不符、正文点名了非公共符号，或上面的版本与包不符时，构建检查都会失败。
+本版描述 `ecss 0.1.5`、`ekp 1.0.11`、`ebox 3.1.20`、`etaf 0.3.27`、`etaf-ui 0.3.22`、`etaf-media 0.1.6`、`etaf-doc 0.1.5`、`etaf-db 0.1.6` 和 `etaf-posframe 0.3.7`。本书与代码一同维护：本书已覆盖的包有公共接口缺少条目、签名与代码不符、正文点名了非公共符号，或上面的版本与包不符时，构建检查都会失败。
 <!-- END:GENERATED:manual-versions-zh -->
 
 ## 在 Emacs 中阅读本手册

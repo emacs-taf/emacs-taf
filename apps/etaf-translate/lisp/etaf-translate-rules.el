@@ -54,7 +54,7 @@ For example `((\"ETAF\" . \"ETAF\") (\"Ebox\" . \"Ebox\"))'."
     (add-to-list 'etaf-translate--site-resolvers fn))
   fn)
 
-(defun etaf-translate--extract-host-from-url (url)
+(defun etaf-translate-extract-host-from-url (url)
   "Return lowercased hostname from URL string, or nil."
   (when (and (stringp url)
              (string-match "\\`https?://\\(?:[^/@]+@\\)?\\([^/:?#]+\\)" url))
@@ -62,8 +62,9 @@ For example `((\"ETAF\" . \"ETAF\") (\"Ebox\" . \"Ebox\"))'."
 
 (defun etaf-translate-current-site (&optional runtime)
   "Return site/domain or application ID for RUNTIME's buffer, or nil.
-Checks `etaf-translate-buffer-domain', registered site resolvers (such as
-`etaf-web' URLs), `*Web: <host>*' buffer names, and known ETAF app buffers."
+Checks `etaf-translate-buffer-domain', registered site resolvers,
+Runtime metadata (`:uri' / `:app'), `*Web: <host>*' buffer names, and
+standard ETAF application buffers."
   (let* ((rt (or runtime (etaf-current-runtime) (etaf-runtime-for-buffer (current-buffer))))
          (buf (if rt (etaf-runtime-buffer rt) (current-buffer))))
     (when (buffer-live-p buf)
@@ -77,7 +78,7 @@ Checks `etaf-translate-buffer-domain', registered site resolvers (such as
             (let* ((meta (etaf-runtime-meta rt))
                    (uri (plist-get meta :uri))
                    (app (plist-get meta :app)))
-              (or (etaf-translate--extract-host-from-url uri)
+              (or (etaf-translate-extract-host-from-url uri)
                   (and (symbolp app) app (downcase (symbol-name app))))))
           (let ((name (buffer-name buf)))
             (cond
@@ -89,7 +90,6 @@ Checks `etaf-translate-buffer-domain', registered site resolvers (such as
              ((string-prefix-p "*ETAF RSS" name) "etaf-rss")
              ((string-prefix-p "*ETAF Reader" name) "etaf-reader")
              ((string-prefix-p "*ETAF Telega" name) "etaf-telega")
-             ((string-match-p "\\`\\*[Mm]aillist" name) "maillist")
              (t nil)))))))
 
 (defun etaf-translate--domain-matches-p (pattern site)

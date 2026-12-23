@@ -70,10 +70,8 @@ ETAF has the largest module set. Its core is the authoring model; the Runtime is
 | `lisp/etaf-runtime.el` | Root mounting, commit lifecycle, Runtime lookup, sticky Hosts, observation and viewport refit | `lisp/etaf-txn.el`, `lisp/etaf-host-bridge.el`, `lisp/etaf-reconcile.el`, `lisp/etaf-presentation.el` |
 | `lisp/etaf-gpu.el` | Exclusive GPU paint-target backend bridging Ebox layout to `egfx` | Ebox |
 | `lisp/etaf-error-boundary.el` | Declarative `etaf-error-boundary` isolation, error capture and reset recovery | `lisp/etaf-runtime.el`, `lisp/etaf-component.el`, `lisp/etaf-reactive.el` |
-| `lisp/etaf-portal.el` | Unified declarative `etaf-portal` (`in-buffer`, `child-frame`, `header-line`) and host registry | `lisp/etaf-runtime.el`, `lisp/etaf-presentation.el`, `lisp/etaf-component.el` |
+| `lisp/etaf-portal.el` | Unified declarative `etaf-portal` (`in-buffer`, `child-frame`, `header-line`) and pluggable host registry (`child-frame`, `pip-frame`) | `lisp/etaf-runtime.el`, `lisp/etaf-presentation.el`, `lisp/etaf-component.el` |
 | `lisp/etaf-app.el` | Application buffers: canvas, theme face, fitting, registry and single close | `lisp/etaf-runtime.el`, `lisp/etaf-reactive.el`, Ebox |
-| `lisp/etaf-fullscreen.el` | Two-tier window and OS frame fullscreen lifecycle | `lisp/etaf-runtime.el`, `lisp/etaf-viewport.el`, `lisp/etaf-reactive.el` |
-| `lisp/etaf-pip.el` | Floating Picture-in-Picture child-frame host and drag-resize | `lisp/etaf-runtime.el`, `lisp/etaf-viewport.el`, `lisp/etaf-reactive.el`, Ebox |
 | `lisp/etaf-activity.el` | Cross-application live activities and notifications | `lisp/etaf-reactive.el`, `lisp/etaf-runtime.el` |
 | `lisp/etaf-events.el` | Runtime event entry points into Host callbacks | `lisp/etaf-runtime.el`, `lisp/etaf-reactive.el`, Ebox |
 | `lisp/etaf-keys.el` | Host key tables, help and hint keys | `lisp/etaf-runtime.el`, `lisp/etaf-error-boundary.el`, `lisp/etaf-events.el`, `lisp/etaf-pane.el`, `lisp/etaf-reactive.el`, Ebox |
@@ -81,7 +79,7 @@ ETAF has the largest module set. Its core is the authoring model; the Runtime is
 | `lisp/etaf-pane.el` | Pane and region declarations and navigation | `lisp/etaf-runtime.el`, `lisp/etaf-events.el`, Ebox |
 | `lisp/etaf-jump.el` | Scoped quick-jump hint badges and keyboard caret text selection | `lisp/etaf-txn.el`, `lisp/etaf-context.el`, `lisp/etaf-events.el`, `lisp/etaf-pane.el`, `lisp/etaf-keys.el`, Ebox |
 | `lisp/etaf-help.el` | In-buffer modal keyboard help snapshot and presentation contract | `lisp/etaf-keys.el` |
-| `lisp/etaf-viewport.el` | Nested viewport regions, overlay sync hook and video driver extension point | `lisp/etaf-runtime.el`, `lisp/etaf-component.el`, `lisp/etaf-events.el` |
+| `lisp/etaf-viewport.el` | Nested viewport regions and overlay sync hook | `lisp/etaf-runtime.el`, `lisp/etaf-component.el`, `lisp/etaf-events.el` |
 | `lisp/etaf-async.el` | The asynchronous operation used by Data Controllers | `lisp/etaf-reactive.el` |
 | `lisp/etaf-process.el` | Run-to-completion subprocesses for command-line backends | — |
 | `lisp/etaf-inspect.el` | On-demand Runtime introspection and live binding inspection facade | `lisp/etaf-view.el`, `lisp/etaf-component.el`, `lisp/etaf-reactive.el`, `lisp/etaf-context.el`, `lisp/etaf-data.el`, `lisp/etaf-runtime.el`, `lisp/etaf-events.el`, `lisp/etaf-keys.el`, `lisp/etaf-pane.el`, `lisp/etaf-help.el`, Ebox |
@@ -96,22 +94,26 @@ The Runtime is split into five focused modules (`lisp/etaf-txn.el`, `lisp/etaf-h
 
 <!-- index: etaf-media; etaf-posframe; etaf-media-video.el; etaf-posframe-pool.el -->
 
-Native video playback lives in `etaf-media`, keeping multimedia subprocesses and native C/Objective-C modules out of `etaf`. Floating panels and the shared child-frame reuse pool live in `etaf-posframe`.
+Native video and audio playback, media probing, floating Picture-in-Picture, two-tier fullscreen and the media UI components (`etaf-media-viewer`, `etaf-media-open`, `etaf-media-card`) live in `etaf-media` (layered above `etaf` and `etaf-ui`), keeping `etaf` and `etaf-ui` free of multimedia engines and native C/Objective-C modules. Floating panels, the shared child-frame reuse pool and the `child-frame` / `pip-frame` Portal hosts live in `etaf-posframe`.
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
 | `etaf-media/lisp/etaf-media-source.el` | Video source normalization, probing and frame filtering | — |
-| `etaf-media/lisp/etaf-media-probe.el` | Unified media probing (`image`/`animation`/`video`/`audio`), header dimension inspection and aspect-preserving grid fitting | `etaf-media-source.el` |
-| `etaf-media/lisp/etaf-media-audio.el` | The audio sidecar of a playback session | `etaf-media-source.el` |
+| `etaf-media/lisp/etaf-media-probe.el` | Unified media probing (`image`/`animation`/`video`/`audio`), header dimension inspection, cached poster/cover extraction and aspect-preserving grid fitting | `etaf-media-source.el` |
+| `etaf-media/lisp/etaf-media-audio.el` | Audio sidecar for video playback and standalone pure-audio controller (`libmpv` and `ffplay` fallback) | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-mpv.el` | Optional cross-platform `libmpv` playback backend and native module loader | `etaf-media-source.el` |
 | `etaf-media/lisp/etaf-media-session.el` | The playback session: frame producer, sidecar and timer | `etaf-media-source.el`, `etaf-media-audio.el`, `etaf-media-mpv.el` |
-| `etaf-media/lisp/etaf-media-animation.el` | The `etaf-animated-image` Component for GIF/WebP playback with viewport/occlusion gating and handle controls | `etaf-media-probe.el`, ETAF, Ebox |
-| `etaf-media/lisp/etaf-media-video.el` | The `etaf-video` Component, handle registry and ETAF driver/hook registration | `etaf-media-source.el`, `etaf-media-probe.el`, `etaf-media-session.el`, `etaf-media-animation.el`, `etaf-media-audio.el`, `etaf-media-mpv.el`, ETAF, Ebox |
-| `etaf-posframe/lisp/etaf-posframe-pool.el` | Shared graphical child-frame reuse pool (serving both panels and `etaf-pip-open`), Theme derivation and options | ETAF, ETAF UI, Posframe |
+| `etaf-media/lisp/etaf-media-animation.el` | The `etaf-animated-image` Component for GIF/WebP playback with viewport/occlusion gating and handle controls | `etaf-media-probe.el`, `etaf-media-mpv.el`, ETAF, Ebox |
+| `etaf-media/lisp/etaf-media-video.el` | The `etaf-video` Component, handle registry and `etaf-overlay-sync-functions` registration | `etaf-media-source.el`, `etaf-media-probe.el`, `etaf-media-session.el`, `etaf-media-animation.el`, `etaf-media-audio.el`, `etaf-media-mpv.el`, ETAF, Ebox |
+| `etaf-media/lisp/etaf-media-pip.el` | Floating Picture-in-Picture host (`etaf-pip-*`) delegating graphical child frames to the `pip-frame` Portal host | ETAF, Ebox |
+| `etaf-media/lisp/etaf-media-fullscreen.el` | Two-tier reactive window and OS frame fullscreen lifecycle (`etaf-fullscreen-*`) | ETAF, Ebox |
+| `etaf-media/lisp/etaf-media-viewer.el` | Floating media viewer (`etaf-media-viewer`) and media browser (`etaf-media-open`) delegating child frames to the `child-frame` Portal host | ETAF, ETAF UI, `etaf-media-probe.el`, `etaf-media-audio.el`, `etaf-media-animation.el`, `etaf-media-video.el` |
+| `etaf-media/lisp/etaf-media-card.el` | Unified inline media card (`etaf-media-card`) for images, GIF/WebP, inline video and audio | ETAF, ETAF UI, `etaf-media-probe.el`, `etaf-media-audio.el`, `etaf-media-animation.el`, `etaf-media-video.el`, `etaf-media-viewer.el` |
+| `etaf-posframe/lisp/etaf-posframe-pool.el` | Shared graphical child-frame reuse pool (registering the `pip-frame` Portal host via `etaf-portal-register-host`), Theme derivation and options | ETAF, ETAF UI, Posframe |
 | `etaf-posframe/lisp/etaf-posframe-panel.el` | Panel rendering, borders, hover/focus tracking and lifecycle | `etaf-posframe-pool.el` |
 | `etaf-posframe/lisp/etaf-posframe-layout.el` | Live resize, anchor/offset placement, stacking and dragging | `etaf-posframe-pool.el`, `etaf-posframe-panel.el` |
 | `etaf-posframe/lisp/etaf-posframe-app.el` | Key forwarding, focus cycling and floating application registry | `etaf-posframe-layout.el` |
-| `etaf-posframe/lisp/etaf-posframe-modal.el` | Centered child-frame modal host registered into `etaf-ui-modal-host-function` | `etaf-posframe-app.el` |
+| `etaf-posframe/lisp/etaf-posframe-modal.el` | Centered child-frame modal host registered under `child-frame` via `etaf-portal-register-host` | `etaf-posframe-app.el` |
 
 ## The EKP modules
 
@@ -130,7 +132,7 @@ EKP is independent of the other packages: its two bottom modules are pure and it
 
 <!-- index: etaf-ui; etaf-db; component family -->
 
-The component catalog is divided by component family. Most families load the basic module, which owns the simple controls and the shared style conventions; the icon, input, selection, surface, table and navigation families build on it, and the advanced, media and reactions modules compose those. The storage package is one module that registers a Data backend.
+The component catalog is divided by component family. Most families load the basic module, which owns the simple controls and the shared style conventions; the icon, input, selection, surface, table and navigation families build on it, and the advanced and reactions modules compose those. The storage package is one module that registers a Data backend.
 
 | Module | Responsibility | Depends on |
 | --- | --- | --- |
@@ -154,8 +156,6 @@ The component catalog is divided by component family. Most families load the bas
 | `lisp/etaf-ui-table.el` | Table and list | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-data.el` | Data grid and pagination | `lisp/etaf-ui-table.el` |
 | `lisp/etaf-ui-advanced.el` | Date picker, tree, calendar and command palette | `lisp/etaf-ui-input.el`, `lisp/etaf-ui-navigation.el`, `lisp/etaf-ui-surface.el`, `lisp/etaf-ui-table.el` |
-| `lisp/etaf-ui-media.el` | Media viewer (`image`, `animation`, `video`, `audio`) | `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-selection.el`, `lisp/etaf-ui-surface.el` |
-| `lisp/etaf-ui-media-card.el` | Unified inline media card (`etaf-media-card`) | `lisp/etaf-ui-style.el`, `lisp/etaf-ui-media.el` |
 | `lisp/etaf-ui-reactions.el` | Reactions | `lisp/etaf-ui-icon.el`, `lisp/etaf-ui-surface.el` |
 | `lisp/etaf-ui-window.el` | Window chrome, window controls, resizable panel and pane resizer | `lisp/etaf-ui-basic.el` |
 | `lisp/etaf-ui-tile-grid.el` | Tile grid | `lisp/etaf-ui-basic.el` |
@@ -169,7 +169,7 @@ The component catalog is divided by component family. Most families load the bas
 | `etaf-doc/lisp/etaf-doc-markdown.el` | Markdown block/inline View rendering and TeX math text fallback | `etaf-doc-markdown-parse.el`, `etaf-doc-highlight.el`, ETAF, ETAF UI |
 | `etaf-doc/lisp/etaf-doc-cache.el` | Bounded LRU disk pruning and async remote HTTP(S) image cache | — |
 | `etaf-doc/lisp/etaf-doc-qrcode.el` | Async `qrencode` PNG generator and cache | `etaf-doc-cache.el` |
-| `etaf-doc/lisp/etaf-doc-typeset.el` | Shared QuickJS + Pele + MathJax native worker and pixel-to-grid sizing | `etaf-doc-cache.el` |
+| `etaf-doc/lisp/etaf-doc-typeset.el` | Shared QuickJS + Pele + MathJax native worker (`native/etaf-doc-typeset-native`) and pixel-to-grid sizing | `etaf-doc-cache.el` |
 | `etaf-doc/lisp/etaf-doc-assets.el` | Sandboxed workspace files, symbol introspection, project trees and async VCS logs/diffs | — |
 | `etaf-doc/lisp/etaf-doc-protocol.el` | Document attribute validation, node registration and extension directory loader | — |
 | `etaf-doc/lisp/etaf-doc-widgets.el` | Shared editorial widgets (buttons, pills, badges, notices, bars, charts, source cards) | ETAF |

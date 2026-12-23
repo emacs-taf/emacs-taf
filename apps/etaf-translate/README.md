@@ -12,13 +12,46 @@ Universal immersive page translation for any mounted [ETAF](https://github.com/e
 - **Minimal floating UI**: slim 6-row top-right control panel (`etaf-translate-panel` with live `:theme 'auto` following, automatic sparse persistence to `etaf-translate-state-file`, and auto-dismiss on buffer switch), pure-translation quick popup (`etaf-translate-at-point` translating active region or word at point without repeating original text, auto-sizing up to 60% frame height with scrolling), and a clickable buffer-local Mode-line indicator (`译[54/155]` / `译✓` / `译!N`) that preserves the active theme's mode-line.
 - **Structure- and math-aware extraction**: groups inline runs into paragraphs, preserves clickable links and emphasis via `<N>...</N>`, protects inline code, footnotes and LaTeX math (`$...$`, `$$...$$`, `\(...\)`, `\[...\]` without misclassifying currency) via atomic `⟦cN⟧` placeholders, skips code blocks and UI chrome, and honors `:translate 'no`.
 - **Viewport-first streaming & persistent L2 cache**: tracks live Host visibility across Emacs windows and `:overflow 'scroll` containers, streams SSE replies paragraph-by-paragraph, dynamically re-prioritizes on scroll, retries and cascades through a configurable fallback engine, and persists translations in an Emacs 29+ native SQLite WAL L2 cache alongside remembered site rules and glossaries.
-- **Multi-engine suite & built-in providers**: built-in `openai` (OpenAI / DeepSeek / Ollama SSE), `anthropic` (Claude Messages SSE), `deepl` (Free/Pro batch), `google` (zero-key HTTP), `command` and `function` engines; named profiles; context title and prompt-style presets (`technical`, `academic`, `literary`, `concise`); and built-in logical-paragraph providers for `maillist` and `etaf-reader` plus domain/app rules for `etaf-web`, `etaf-md`, `etaf-org`, `etaf-manual`, `etaf-rss` and `etaf-telega`.
+- **Multi-engine suite & extensible providers**: built-in `openai` (OpenAI / DeepSeek / Ollama SSE), `anthropic` (Claude Messages SSE), `deepl` (Free/Pro batch), `google` (zero-key HTTP), `command` and `function` engines; named profiles; context title and prompt-style presets (`technical`, `academic`, `literary`, `concise`); generic buffer rules for ETAF applications; and public site-resolver and virtualized-page provider registration APIs (`etaf-translate-register-site-resolver`, `etaf-translate-register-provider`) consumed by applications such as `etaf-web`, `etaf-reader`, `maillist` and `etaf-term`.
 
 ## Prerequisites
 
 - Emacs 29.1 or newer (built-in SQLite enables persistent L2 caching automatically; degrades cleanly to L1 memory otherwise)
 - `etaf` (>= 0.3.19), `etaf-ui` (>= 0.3.14), `etaf-posframe` (>= 0.3.5) and `etaf-ext` (>= 0.1.4)
 - `curl` on `exec-path` for the HTTP engines (`openai`, `anthropic`, `deepl`, `google`)
+
+## Installation
+
+<!-- BEGIN:GENERATED:pkg-install-en:etaf-translate -->
+### From the ETAF package archive (recommended)
+
+```elisp
+(require 'package)
+(add-to-list 'package-archives '("etaf" . "https://etaf.top/packages/"))
+(package-initialize)
+(package-refresh-contents)
+(package-install 'etaf-install)
+(etaf-install-ensure '(etaf-translate))
+```
+
+Or run `M-x etaf-install` and select `etaf-translate` interactively.
+
+### From a source checkout
+
+All core framework packages live in [`emacs-taf/etaf`](https://github.com/emacs-taf/etaf):
+
+```sh
+git clone https://github.com/emacs-taf/etaf.git
+git clone https://github.com/emacs-taf/etaf-translate.git
+```
+
+```elisp
+(dolist (pkg '("ecss" "ebox" "etaf" "etaf-ui" "etaf-posframe" "etaf-ext"))
+  (add-to-list 'load-path (expand-file-name pkg "/path/to/etaf/packages")))
+(add-to-list 'load-path "/path/to/etaf-translate")
+(require 'etaf-translate)
+```
+<!-- END:GENERATED:pkg-install-en:etaf-translate -->
 
 ## Minimal Example
 
@@ -49,5 +82,5 @@ Universal immersive page translation for any mounted [ETAF](https://github.com/e
 ## Validation
 
 ```sh
-make -C core/packages/etaf-translate check
+make -C apps/etaf-translate check
 ```

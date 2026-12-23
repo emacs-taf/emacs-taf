@@ -49,7 +49,9 @@
 (defun etaf-ext--store-close ()
   "Close the open SQLite handle if any and reset loaded flag."
   (when etaf-ext--store-db
-    (ignore-errors (sqlite-close etaf-ext--store-db))
+    (condition-case nil
+        (sqlite-close etaf-ext--store-db)
+      (sqlite-error nil))
     (setq etaf-ext--store-db nil
           etaf-ext--store-db-file nil))
   (setq etaf-ext--store-loaded nil))
@@ -63,11 +65,12 @@
     (cond
      (etaf-ext--store-db etaf-ext--store-db)
      ((and path (etaf-ext--sqlite-available-p))
-      (condition-case nil
-          (let ((dir (file-name-directory path)))
-            (when (and dir (not (file-directory-p dir)))
-              (make-directory dir t))
-            (let ((db (sqlite-open path)))
+      (let ((db nil))
+        (condition-case nil
+            (let ((dir (file-name-directory path)))
+              (when (and dir (not (file-directory-p dir)))
+                (make-directory dir t))
+              (setq db (sqlite-open path))
               (sqlite-execute db "PRAGMA journal_mode=WAL")
               (sqlite-execute db "PRAGMA synchronous=NORMAL")
               (sqlite-execute db "PRAGMA busy_timeout=2000")
@@ -81,8 +84,11 @@
                        "PRIMARY KEY (ext_id, k))"))
               (setq etaf-ext--store-db db
                     etaf-ext--store-db-file path)
-              db))
-        (error nil)))
+              db)
+          ((sqlite-error file-error)
+           (when db
+             (condition-case nil (sqlite-close db) (sqlite-error nil)))
+           nil))))
      (t nil))))
 
 (defun etaf-ext--store-encode (value)
@@ -97,7 +103,7 @@
   (when (stringp raw)
     (condition-case nil
         (car (read-from-string raw))
-      (error nil))))
+      ((invalid-read-syntax end-of-file) nil))))
 
 (defun etaf-ext--store-key-string (key)
   "Normalize storage KEY (string or symbol) to a non-empty string."
@@ -119,7 +125,7 @@
                         (sqlite-select
                          db "SELECT v FROM ext_kv WHERE ext_id = ? AND k = ?"
                          (list ns ks))
-                      (error nil))))
+                      ((sqlite-error file-error) nil))))
           (if rows
               (etaf-ext--store-decode (caar rows))
             default))
@@ -167,7 +173,7 @@
                     (sqlite-select
                      db "SELECT k FROM ext_kv WHERE ext_id = ? ORDER BY k ASC"
                      (list ns))
-                  (error nil)))
+                  ((sqlite-error file-error) nil)))
       (let (keys)
         (maphash (lambda (pair _v)
                    (when (equal (car pair) ns)
@@ -214,10 +220,12 @@
     (maphash (lambda (id _v) (push id disabled)) etaf-ext--disabled-set)
     (maphash (lambda (k v) (push (cons k v) policies)) etaf-ext--app-policies)
     (maphash (lambda (k v) (push (cons k v) keybinds)) etaf-ext--key-overrides)
-    (ignore-errors
-      (etaf-ext--kv-set 'etaf-ext--system "disabled" disabled)
-      (etaf-ext--kv-set 'etaf-ext--system "app-policies" policies)
-      (etaf-ext--kv-set 'etaf-ext--system "keybindings" keybinds))))
+    (condition-case nil
+        (progn
+          (etaf-ext--kv-set 'etaf-ext--system "disabled" disabled)
+          (etaf-ext--kv-set 'etaf-ext--system "app-policies" policies)
+          (etaf-ext--kv-set 'etaf-ext--system "keybindings" keybinds))
+      ((sqlite-error file-error) nil))))
 
 (defun etaf-ext--policy-key-override (id cmd-id)
   "Return persisted key override (string, `:unbound' or nil) for ID and CMD-ID."

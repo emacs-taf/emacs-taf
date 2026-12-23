@@ -1,4 +1,4 @@
-;;; etaf-ui-media.el --- Floating media viewer and global media browser -*- lexical-binding: t; -*-
+;;; etaf-media-viewer.el --- Floating media viewer and global media browser -*- lexical-binding: t; -*-
 
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -6,30 +6,34 @@
 ;; Universal floating media viewer (`etaf-media-viewer') and standalone command
 ;; (`etaf-media-open') for images, animated GIF/WebP, videos and audio.
 ;;
-;; On graphical displays with `etaf-posframe' available, the viewer projects
-;; into a centered dark-theater child frame over a softly dimmed parent canvas
-;; so reading buffers keep their scroll position undisturbed.  On text
-;; terminals or without `etaf-posframe', it degrades cleanly to an in-buffer
-;; full-viewport overlay.
+;; On graphical displays when a `child-frame' Portal host is registered via
+;; `etaf-portal-register-host' (for example by `etaf-posframe'), the viewer
+;; projects into a centered child frame so reading buffers keep their scroll
+;; position undisturbed.  On text terminals or without a `child-frame' host, it
+;; degrades cleanly to an in-buffer full-viewport overlay.
 
 ;;; Code:
+
 (require 'cl-lib)
 (require 'subr-x)
-(require 'etaf-ui-surface)
-(require 'etaf-ui-icon)
-(require 'etaf-ui-selection)
+(require 'etaf)
+(require 'etaf-ui)
+(require 'etaf-media-probe)
+(require 'etaf-media-audio)
+(require 'etaf-media-animation)
+(require 'etaf-media-video)
 
 ;; Source dimensions are probed only when native images are available.
 (declare-function image-size "image.c" (spec &optional pixels frame))
 (declare-function dired-get-filename "dired" (&optional localp no-error-if-not-filep))
-(declare-function etaf-video-player-open "etaf-video-player" (&optional source))
 
-(defvar etaf-ui-media-use-posframe t
-  "When non-nil, present `etaf-media-viewer' in a centered `etaf-posframe' window.
-Applies on graphical displays when `etaf-posframe' is installed; text terminals
+(defvar etaf-media-use-posframe t
+  "When non-nil, present `etaf-media-viewer' in a centered child-frame portal.
+Applies on graphical displays when a `child-frame' Portal host is registered
+via `etaf-portal-register-host' (such as by `etaf-posframe'); text terminals
 and headless sessions fall back automatically to an in-buffer overlay.")
 
-(defcustom etaf-ui-media-viewer-theme 'auto
+(defcustom etaf-media-viewer-theme 'auto
   "Color mode for `etaf-media-viewer' and `etaf-media-open'.
 `auto' follows the host application's active ETAF Theme (or Emacs default face
 when opened standalone).  `dark' always uses the dark theater palette; `light'
@@ -40,48 +44,132 @@ toggles between light and darkroom contrast for the current session."
                  (const :tag "Light gallery" light))
   :group 'etaf)
 
-(defvar etaf-ui--media-portal-counter 0
-  "Counter generating unique keys for `etaf-media-viewer' posframe portals.")
+(defvar etaf-media-open-video-function nil
+  "Optional function `(SOURCE)' opening a video in an external ETAF player.
+SOURCE is a local path, URL, or source plist (carrying optional `:start'
+seconds).  Player applications such as `etaf-video-player' register their
+entry point here so `etaf-media-viewer' and document viewers can hand off
+playback without depending upward on an application package.")
 
-(defun etaf-ui--media-video-driver (&optional ensure)
-  "Return the registered `etaf-video-driver' plist, loading `etaf-media' if ENSURE."
-  (when (and ensure (null etaf-video-driver) (locate-library "etaf-media"))
-    (load "etaf-media" t t))
-  etaf-video-driver)
+(defvar etaf-media--portal-counter 0
+  "Counter generating unique keys for `etaf-media-viewer' child-frame portals.")
 
-(defun etaf-ui--media-display-metrics ()
+;;;; Shared pure Theme & geometry helpers (public ETAF/ETAF-UI APIs only)
+
+(defconst etaf-media--style-defaults
+  '(:ui-fg "#252A2E"
+    :ui-bg "#FFFDF8"
+    :ui-border "#687386"
+    :ui-muted-fg "#526174"
+    :ui-panel-bg "#FFFDF8"
+    :ui-panel-fg "#252A2E"
+    :ui-panel-border "#687386"
+    :ui-panel-hover-bg "#EFECE5"
+    :ui-accent "#2F6FE4")
+  "Fallback colors for semantic ETAF UI Theme tokens used by media views.")
+
+(defun etaf-media--reactive-value (value)
+  "Return VALUE, reading it when it is an ETAF ref or computed."
+  (if (or (etaf-ref-p value) (etaf-computed-p value))
+      (etaf-value value)
+    value))
+
+(defun etaf-media--style-token (key)
+  "Return a deferred ETAF Theme token for KEY with a catalog fallback."
+  (etaf-theme-token key (plist-get etaf-media--style-defaults key)))
+
+(defun etaf-media--style-border (value &optional width)
+  "Return a canonical 1px solid Ebox border spec for Theme VALUE."
+  (let ((px (or width 1)))
+    (cond
+     ((etaf-theme-token-p value)
+      (etaf-theme-token (nth 1 value) (nth 2 value)
+                        (lambda (color) (etaf-media--style-border color px))))
+     ((and (stringp value)
+           (string-match-p "\\`#[[:xdigit:]]+\\'" value))
+      (list (list 'px px) 'solid value))
+     (t value))))
+
+(defun etaf-media--color-hex (color)
+  "Return COLOR as `#RRGGBB', or nil when Emacs cannot resolve it."
+  (when (stringp color)
+    (cond
+     ((string-match "\\`#[0-9a-fA-F]\\{6\\}\\'" color) (upcase color))
+     (t (when-let* ((channels (ignore-errors (color-name-to-rgb color))))
+          (when (cl-every #'numberp channels)
+            (apply #'format "#%02X%02X%02X"
+                   (mapcar (lambda (channel)
+                             (let ((scaled (if (> channel 1.0)
+                                               (/ channel 65535.0)
+                                             channel)))
+                               (max 0 (min 255 (round (* scaled 255))))))
+                           channels))))))))
+
+(defun etaf-media--color-luminance (color)
+  "Return the WCAG relative luminance of COLOR, or nil."
+  (when-let* ((hex (etaf-media--color-hex color)))
+    (let ((r (string-to-number (substring hex 1 3) 16))
+          (g (string-to-number (substring hex 3 5) 16))
+          (b (string-to-number (substring hex 5 7) 16))
+          (lin (lambda (v)
+                 (let ((s (/ v 255.0)))
+                   (if (<= s 0.04045)
+                       (/ s 12.92)
+                     (expt (/ (+ s 0.055) 1.055) 2.4))))))
+      (+ (* 0.2126 (funcall lin r))
+         (* 0.7152 (funcall lin g))
+         (* 0.0722 (funcall lin b))))))
+
+(defun etaf-media--current-theme-plist ()
+  "Return the currently injected Theme plist, or nil when absent."
+  (let ((raw (etaf-media--reactive-value (etaf-inject 'theme))))
+    (when (and (proper-list-p raw) (zerop (% (length raw) 2)))
+      raw)))
+
+(defun etaf-media--resolve-theme-token (palette value)
+  "Resolve deferred Theme token VALUE against PALETTE, or return VALUE."
+  (if (etaf-theme-token-p value)
+      (let* ((key (nth 1 value))
+             (default (nth 2 value))
+             (transform (nth 3 value))
+             (raw (if (plist-member palette key) (plist-get palette key) default))
+             (resolved (etaf-media--resolve-theme-token palette raw)))
+        (if transform (funcall transform resolved) resolved))
+    value))
+
+(defun etaf-media--window-visible-top-line (buffer)
+  "Return the 0-based buffer line shown at the top of BUFFER's window."
+  (let ((win (and (buffer-live-p buffer)
+                  (or (and (eq (window-buffer (selected-window)) buffer)
+                           (selected-window))
+                      (get-buffer-window buffer t)))))
+    (if (and (window-live-p win) (> (window-start win) (point-min)))
+        (with-current-buffer buffer
+          (max 0 (1- (line-number-at-pos (window-start win)))))
+      0)))
+
+(defun etaf-media--display-metrics ()
   "Return active runtime display metrics plist, or nil when not mounted."
   (when-let* ((rt (or (etaf-current-runtime)
                       (etaf-runtime-for-buffer (current-buffer))))
               ((etaf-runtime-mounted-p rt)))
     (etaf-display-metrics rt)))
 
-(defun etaf-ui--media-driver-call (fn &rest args)
-  "Invoke driver control FN with ARGS, returning nil on `user-error'."
+(defun etaf-media--safe-call (fn &rest args)
+  "Invoke control FN with ARGS, returning nil on `user-error'."
   (when (functionp fn)
     (condition-case nil
         (apply fn args)
       (user-error nil))))
 
-(defun etaf-ui--media-posframe-host ()
-  "Return the child-frame modal host function for media viewing, or nil.
-Lazily loads `etaf-posframe' if available on `load-path' so it registers
-its child-frame portal host without creating a circular package dependency."
-  (when (and etaf-ui-media-use-posframe
+(defun etaf-media--child-frame-host ()
+  "Return the registered `child-frame' Portal host when eligible, or nil."
+  (when (and etaf-media-use-posframe
              (not noninteractive)
              (plist-get (etaf-display-capabilities) :child-frame))
-    (or (and (functionp etaf-ui-modal-host-function)
-             etaf-ui-modal-host-function)
-        (and (fboundp 'etaf-portal-host)
-             (etaf-portal-host 'child-frame))
-        (when (locate-library "etaf-posframe")
-          (load "etaf-posframe" t t)
-          (or (and (functionp etaf-ui-modal-host-function)
-                   etaf-ui-modal-host-function)
-              (and (fboundp 'etaf-portal-host)
-                   (etaf-portal-host 'child-frame)))))))
+    (etaf-portal-host 'child-frame)))
 
-(defun etaf-ui--media-restore-window-state (buffer win saved-point saved-win-start)
+(defun etaf-media--restore-window-state (buffer win saved-point saved-win-start)
   "Restore SAVED-POINT and SAVED-WIN-START in BUFFER and WIN safely."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
@@ -104,86 +192,54 @@ its child-frame portal host without creating a circular package dependency."
           (when ws (set-window-start target-win ws t))
           (when pt (set-window-point target-win pt)))))))
 
-(defun etaf-ui--media-ffplay-program ()
-  "Return the configured ffplay executable name."
-  (let ((fn (plist-get (etaf-ui--media-video-driver) :ffplay-program)))
-    (or (and (functionp fn) (funcall fn))
-        "ffplay")))
+;;;; Viewer palettes & sizing
 
-(defun etaf-ui--media-audio-mpv-p ()
-  "Return non-nil when pure-audio `libmpv' playback is available."
-  (when-let* ((drv (etaf-ui--media-video-driver t))
-              (fn (plist-get drv :audio-mpv-available-p)))
-    (and (functionp fn) (funcall fn) t)))
-
-(defun etaf-ui--media-audio-playable-p ()
-  "Return non-nil when either `libmpv' pure-audio or `ffplay' is available."
-  (or (etaf-ui--media-audio-mpv-p)
-      (and (executable-find (etaf-ui--media-ffplay-program)) t)))
-
-(defun etaf-ui--media-audio-default ()
-  "Return whether media playback defaults to audio enabled."
-  (let ((fn (plist-get (etaf-ui--media-video-driver) :audio-default)))
-    (if (functionp fn) (and (funcall fn) t) t)))
-
-(defun etaf-ui--media-volume-default ()
-  "Return the default media playback volume (0..100)."
-  (let ((fn (plist-get (etaf-ui--media-video-driver) :volume-default)))
-    (or (and (functionp fn) (funcall fn))
-        100)))
-
-(defconst etaf-ui--media-dark-colors
+(defconst etaf-media--dark-colors
   '(:scrim "#0E1116" :card "#161B22" :fg "#E8ECF1" :muted "#8E99A8" :control "#C9D1DB"
     :track "#2A313B" :border "#2A3242" :hover "#1D2430" :appearance dark)
   "Dark theater palette for `etaf-media-viewer' darkroom mode.")
 
-(defconst etaf-ui--media-light-colors
+(defconst etaf-media--light-colors
   '(:scrim "#F6F7F9" :card "#FFFFFF" :fg "#1C2128" :muted "#57606A" :control "#32383F"
     :track "#E4E8EE" :border "#C8D1DC" :hover "#E7ECF2" :appearance light)
   "Light gallery palette for `etaf-media-viewer' light mode.")
 
-(defconst etaf-ui--media-speeds '(1 1.25 1.5 2 0.5)
+(defconst etaf-media--speeds '(1 1.25 1.5 2 0.5)
   "Playback rates cycled by the speed control.")
 
-(defconst etaf-ui--media-zoom-steps '(0.5 0.75 1.0 1.25 1.5 2.0 3.0)
+(defconst etaf-media--zoom-steps '(0.5 0.75 1.0 1.25 1.5 2.0 3.0)
   "Image zoom levels stepped by `-' and `+'.")
 
-(defconst etaf-ui--media-gutter 6
+(defconst etaf-media--gutter 6
   "Columns reserved on each side of the stage for navigation arrows.")
 
-(defconst etaf-ui--media-browser-extensions
-  '("png" "jpg" "jpeg" "gif" "webp" "svg" "bmp" "tiff" "tif" "avif" "ico"
-    "mp4" "mov" "m4v" "webm" "avi" "mkv" "ogv" "mpg" "mpeg" "wmv" "flv" "3gp"
-    "mp3" "wav" "ogg" "opus" "flac" "m4a" "aac")
-  "File extensions recognized by `etaf-media-open' folder browsing.")
-
-(defun etaf-ui--media-resolve-token-hex (theme key)
+(defun etaf-media--resolve-token-hex (theme key)
   "Resolve semantic token KEY against THEME plist to #RRGGBB, or nil."
   (when (and theme (plist-member theme key))
-    (etaf-ui--color-hex
-     (etaf-ui--resolve-theme-token theme (etaf-ui--style-token key)))))
+    (etaf-media--color-hex
+     (etaf-media--resolve-theme-token theme (etaf-media--style-token key)))))
 
-(defun etaf-ui--media-resolve-palette (&optional host-theme override)
+(defun etaf-media--resolve-palette (&optional host-theme override)
   "Resolve viewer color palette from HOST-THEME and optional OVERRIDE mode.
-OVERRIDE (`dark' or `light') takes precedence over `etaf-ui-media-viewer-theme'.
+OVERRIDE (`dark' or `light') takes precedence over `etaf-media-viewer-theme'.
 In `auto' mode, derives surface, ink, control, track, border and hover colors
 from HOST-THEME (or the active ETAF Theme / Emacs default face)."
-  (let ((mode (or override etaf-ui-media-viewer-theme 'auto)))
+  (let ((mode (or override etaf-media-viewer-theme 'auto)))
     (pcase mode
-      ('dark etaf-ui--media-dark-colors)
-      ('light etaf-ui--media-light-colors)
+      ('dark etaf-media--dark-colors)
+      ('light etaf-media--light-colors)
       (_
-       (let* ((th (or host-theme (etaf-ui--current-theme-plist)))
-              (bg (or (etaf-ui--media-resolve-token-hex th :ui-bg)
-                      (etaf-ui--media-resolve-token-hex th :ui-panel-bg)
-                      (etaf-ui--color-hex (face-background 'default nil t))))
-              (fg (or (etaf-ui--media-resolve-token-hex th :ui-fg)
-                      (etaf-ui--media-resolve-token-hex th :ui-panel-fg)
-                      (etaf-ui--color-hex (face-foreground 'default nil t)))))
+       (let* ((th (or host-theme (etaf-media--current-theme-plist)))
+              (bg (or (etaf-media--resolve-token-hex th :ui-bg)
+                      (etaf-media--resolve-token-hex th :ui-panel-bg)
+                      (etaf-media--color-hex (face-background 'default nil t))))
+              (fg (or (etaf-media--resolve-token-hex th :ui-fg)
+                      (etaf-media--resolve-token-hex th :ui-panel-fg)
+                      (etaf-media--color-hex (face-foreground 'default nil t)))))
          (if (and bg fg)
-             (let* ((lum (or (etaf-ui--color-luminance bg) 0.0))
+             (let* ((lum (or (etaf-media--color-luminance bg) 0.0))
                     (dark-p (< lum 0.5))
-                    (panel-bg (or (etaf-ui--media-resolve-token-hex th :ui-panel-bg) bg))
+                    (panel-bg (or (etaf-media--resolve-token-hex th :ui-panel-bg) bg))
                     (scrim (if dark-p
                                (etaf-ui-color-mix bg "#000000" 0.14)
                              (if (equal panel-bg bg)
@@ -192,22 +248,22 @@ from HOST-THEME (or the active ETAF Theme / Emacs default face)."
                     (card (if dark-p
                               (etaf-ui-color-mix scrim fg 0.055)
                             (etaf-ui-color-mix scrim "#FFFFFF" 0.72)))
-                    (muted (or (etaf-ui--media-resolve-token-hex th :ui-muted-fg)
+                    (muted (or (etaf-media--resolve-token-hex th :ui-muted-fg)
                                (etaf-ui-color-mix fg scrim 0.38)))
                     (control (etaf-ui-color-mix fg scrim 0.14))
                     (track (etaf-ui-color-mix scrim fg (if dark-p 0.12 0.09)))
-                    (border (or (etaf-ui--media-resolve-token-hex th :ui-border)
-                                (etaf-ui--media-resolve-token-hex th :ui-panel-border)
+                    (border (or (etaf-media--resolve-token-hex th :ui-border)
+                                (etaf-media--resolve-token-hex th :ui-panel-border)
                                 (etaf-ui-color-mix scrim fg 0.22)))
                     (hover (etaf-ui-color-mix scrim fg (if dark-p 0.10 0.07))))
                (list :scrim scrim :card card :fg fg :muted muted :control control
                      :track track :border border :hover hover
                      :appearance (if dark-p 'dark 'light)))
            (if (eq (frame-parameter nil 'background-mode) 'light)
-               etaf-ui--media-light-colors
-             etaf-ui--media-dark-colors)))))))
+               etaf-media--light-colors
+             etaf-media--dark-colors)))))))
 
-(defun etaf-ui--media-theme-plist (palette &optional accent)
+(defun etaf-media--theme-plist (palette &optional accent)
   "Build an ETAF UI theme plist from viewer PALETTE and ACCENT."
   (let ((scrim (plist-get palette :scrim))
         (fg (plist-get palette :fg))
@@ -222,250 +278,11 @@ from HOST-THEME (or the active ETAF Theme / Emacs default face)."
           :ui-border border
           :ui-accent (or accent "#3B82F6"))))
 
-(defvar etaf-ui--media-audio-meta-cache (make-hash-table :test #'equal)
-  "Cached audio metadata and extracted cover paths keyed by file identity.")
-
-(defvar etaf-ui--media-audio-meta-pending (make-hash-table :test #'equal)
-  "In-flight async audio metadata/cover callback lists keyed by file identity.")
-
-(defun etaf-ui--media-audio-tag (tags &rest keys)
-  "Look up first non-empty string in alist TAGS matching KEYS ignoring case."
-  (when (listp tags)
-    (let ((wanted (mapcar #'downcase keys))
-          (found nil))
-      (dolist (pair tags)
-        (when (and (not found) (consp pair) (stringp (cdr pair)))
-          (let ((k (downcase (if (symbolp (car pair))
-                                 (symbol-name (car pair))
-                               (format "%s" (car pair)))))
-                (v (string-trim (cdr pair))))
-            (when (and (member k wanted) (not (string-empty-p v)))
-              (setq found v)))))
-      found)))
-
-(defun etaf-ui--media-audio-format-khz (rate)
-  "Format sample RATE in Hz as a concise kHz string, or nil."
-  (let ((n (cond ((numberp rate) (float rate))
-                 ((stringp rate) (string-to-number rate))
-                 (t 0.0))))
-    (when (> n 0)
-      (let ((khz (/ n 1000.0)))
-        (if (= khz (floor khz))
-            (format "%d kHz" (floor khz))
-          (format "%.1f kHz" khz))))))
-
-(defun etaf-ui--media-audio-format-kbps (rate)
-  "Format bit RATE in bits/sec as a concise kbps string, or nil."
-  (let ((n (cond ((numberp rate) (float rate))
-                 ((stringp rate) (string-to-number rate))
-                 (t 0.0))))
-    (when (>= n 1000)
-      (format "%d kbps" (round (/ n 1000.0))))))
-
-(defun etaf-ui--media-audio-cover-path (cache-id)
-  "Return cached JPEG cover path for CACHE-ID."
-  (expand-file-name
-   (format "%s.jpg" cache-id)
-   (expand-file-name "etaf-media-covers" temporary-file-directory)))
-
-(defun etaf-ui--media-audio-cover-ready-p (path)
-  "Return non-nil when extracted cover PATH exists and is non-empty."
-  (and (file-readable-p path)
-       (> (or (file-attribute-size (file-attributes path)) 0) 0)))
-
-(defun etaf-ui--media-audio-store-meta (key result)
-  "Cache audio metadata RESULT under KEY."
-  (when (>= (hash-table-count etaf-ui--media-audio-meta-cache) 128)
-    (clrhash etaf-ui--media-audio-meta-cache))
-  (puthash key result etaf-ui--media-audio-meta-cache))
-
-(defun etaf-ui--media-audio-extract-cover-async (file cache-id key base-result cbs)
-  "Extract embedded album artwork from FILE asynchronously and notify CBS."
-  (let* ((out (etaf-ui--media-audio-cover-path cache-id))
-         (dir (file-name-directory out))
-         (ffmpeg (executable-find "ffmpeg")))
-    (cond
-     ((etaf-ui--media-audio-cover-ready-p out)
-      (let ((full (plist-put (copy-sequence base-result) :cover out)))
-        (etaf-ui--media-audio-store-meta key full)
-        (dolist (cb cbs) (when (functionp cb) (funcall cb)))))
-     ((and ffmpeg
-           (plist-get (etaf-display-capabilities) :pixels)
-           (not noninteractive))
-      (unless (file-directory-p dir)
-        (condition-case nil (make-directory dir t) (file-error nil)))
-      (let ((tmp (concat out ".part.jpg")))
-        (condition-case nil
-            (make-process
-             :name "etaf-media-cover"
-             :command (list ffmpeg "-v" "error" "-y" "-i" file
-                            "-an" "-map" "0:v:0" "-frames:v" "1"
-                            "-q:v" "2" tmp)
-             :buffer nil
-             :connection-type 'pipe
-             :noquery t
-             :sentinel
-             (lambda (proc _ev)
-               (when (memq (process-status proc) '(exit signal))
-                 (when (and (eq (process-status proc) 'exit)
-                            (zerop (process-exit-status proc))
-                            (etaf-ui--media-audio-cover-ready-p tmp))
-                   (condition-case nil (rename-file tmp out t) (file-error nil))
-                   (when (etaf-ui--media-audio-cover-ready-p out)
-                     (let ((full (plist-put (copy-sequence base-result) :cover out)))
-                       (etaf-ui--media-audio-store-meta key full)
-                       (dolist (cb cbs)
-                         (when (functionp cb) (funcall cb))))))
-                 (when (file-exists-p tmp)
-                   (condition-case nil (delete-file tmp) (file-error nil))))))
-          (error nil)))))))
-
-(defun etaf-ui--media-audio-metadata (src &optional on-ready)
-  "Return metadata plist for local audio SRC without blocking the UI thread.
-Returns cached tags/cover immediately on cache hit.  On a cold file during
-interactive sessions, returns an instant file-stat fallback and probes ID3
-tags plus embedded album cover asynchronously via `ffprobe'/`ffmpeg',
-invoking ON-READY when richer metadata becomes available."
-  (when (and (stringp src)
-             (not (string-match-p "\\`https?://" src))
-             (file-readable-p src)
-             (not (file-directory-p src)))
-    (let* ((true (condition-case nil (file-truename src)
-                   (file-error (expand-file-name src))))
-           (attrs (condition-case nil (file-attributes true)
-                    (file-error nil)))
-           (fsize (and attrs (file-attribute-size attrs)))
-           (mtime (and attrs (file-attribute-modification-time attrs)))
-           (graphic-p (and (plist-get (etaf-display-capabilities) :pixels)
-                           (not noninteractive)))
-           (key (list true fsize mtime graphic-p))
-           (missing (make-symbol "miss"))
-           (cached (gethash key etaf-ui--media-audio-meta-cache missing)))
-      (if (not (eq cached missing))
-          cached
-        (let* ((ext (upcase (or (file-name-extension true) "")))
-               (parent (file-name-nondirectory
-                        (directory-file-name (file-name-directory true))))
-               (size-str (and fsize (etaf-ui--media-human-size fsize)))
-               (codec (unless (string-empty-p ext) ext))
-               (fallback (list :title nil :artist nil :album nil
-                               :codec codec :bitrate nil
-                               :sample-rate nil :channels nil
-                               :size size-str
-                               :folder (unless (string-empty-p parent) parent)
-                               :cover nil))
-               (ffprobe (and (not noninteractive) (executable-find "ffprobe"))))
-          (if (not ffprobe)
-              (progn
-                (etaf-ui--media-audio-store-meta key fallback)
-                fallback)
-            (let ((existing (gethash key etaf-ui--media-audio-meta-pending)))
-              (if existing
-                  (when (functionp on-ready)
-                    (puthash key (cons on-ready existing)
-                             etaf-ui--media-audio-meta-pending))
-                (puthash key (if (functionp on-ready) (list on-ready) (list #'ignore))
-                         etaf-ui--media-audio-meta-pending)
-                (let ((buf (generate-new-buffer " *etaf-ui audio-meta*")))
-                  (condition-case nil
-                      (make-process
-                       :name "etaf-media-audio-meta"
-                       :command (list ffprobe "-v" "quiet"
-                                      "-print_format" "json"
-                                      "-show_format" "-show_streams"
-                                      true)
-                       :buffer buf
-                       :connection-type 'pipe
-                       :noquery t
-                       :sentinel
-                       (lambda (proc _ev)
-                         (when (memq (process-status proc) '(exit signal))
-                           (let ((cbs (gethash key etaf-ui--media-audio-meta-pending))
-                                 (title nil) (artist nil) (album nil)
-                                 (res-codec codec) (bitrate nil)
-                                 (sample-rate nil) (channels nil)
-                                 (has-cover nil) (cover nil))
-                             (remhash key etaf-ui--media-audio-meta-pending)
-                             (when (buffer-live-p buf)
-                               (when (and (eq (process-status proc) 'exit)
-                                          (zerop (process-exit-status proc)))
-                                 (let* ((json-str (with-current-buffer buf (buffer-string)))
-                                        (data (condition-case nil
-                                                  (json-parse-string json-str
-                                                                     :object-type 'alist
-                                                                     :array-type 'list)
-                                                (json-parse-error nil))))
-                                   (when (consp data)
-                                     (let* ((fmt (alist-get 'format data))
-                                            (streams (alist-get 'streams data))
-                                            (audio-stream
-                                             (cl-find-if (lambda (s)
-                                                           (equal (alist-get 'codec_type s) "audio"))
-                                                         streams))
-                                            (cover-stream
-                                             (cl-find-if
-                                              (lambda (s)
-                                                (and (equal (alist-get 'codec_type s) "video")
-                                                     (eql (alist-get 'attached_pic
-                                                                     (alist-get 'disposition s))
-                                                          1)))
-                                              streams))
-                                            (tags (append (alist-get 'tags fmt)
-                                                          (alist-get 'tags audio-stream))))
-                                       (setq title (etaf-ui--media-audio-tag tags "title")
-                                             artist (etaf-ui--media-audio-tag
-                                                     tags "artist" "album_artist" "composer")
-                                             album (etaf-ui--media-audio-tag tags "album")
-                                             has-cover (and cover-stream t))
-                                       (when-let* ((cn (alist-get 'codec_name audio-stream))
-                                                   ((stringp cn)) ((not (string-empty-p cn))))
-                                         (setq res-codec (if (string-prefix-p "pcm_" (downcase cn))
-                                                             "PCM"
-                                                           (upcase cn))))
-                                       (setq bitrate
-                                             (etaf-ui--media-audio-format-kbps
-                                              (or (alist-get 'bit_rate audio-stream)
-                                                  (alist-get 'bit_rate fmt)))
-                                             sample-rate
-                                             (etaf-ui--media-audio-format-khz
-                                              (alist-get 'sample_rate audio-stream)))
-                                       (when-let* ((ch (alist-get 'channels audio-stream))
-                                                   ((integerp ch)) ((> ch 0)))
-                                         (setq channels
-                                               (pcase ch
-                                                 (1 "Mono")
-                                                 (2 "Stereo")
-                                                 (_ (format "%dch" ch)))))))))
-                               (kill-buffer buf))
-                             (let* ((cache-id (when (and has-cover graphic-p)
-                                                (secure-hash 'sha1
-                                                             (format "%s:%S:%S" true fsize mtime))))
-                                    (ready-cover (and cache-id
-                                                      (let ((p (etaf-ui--media-audio-cover-path cache-id)))
-                                                        (when (etaf-ui--media-audio-cover-ready-p p) p))))
-                                    (result
-                                     (list :title title :artist artist :album album
-                                           :codec res-codec :bitrate bitrate
-                                           :sample-rate sample-rate :channels channels
-                                           :size size-str
-                                           :folder (unless (string-empty-p parent) parent)
-                                           :cover (or ready-cover cover))))
-                               (etaf-ui--media-audio-store-meta key result)
-                               (dolist (cb cbs)
-                                 (when (functionp cb) (funcall cb)))
-                               (when (and cache-id (not ready-cover))
-                                 (etaf-ui--media-audio-extract-cover-async
-                                  true cache-id key result cbs)))))))
-                    (error
-                     (remhash key etaf-ui--media-audio-meta-pending)
-                     (when (buffer-live-p buf) (kill-buffer buf)))))))
-            fallback))))))
-
-(defun etaf-ui--media-audio-stage
+(defun etaf-media--audio-stage
     (stage-ref src title caption palette accent playing-p stage-px stage-rows cw lh toggle
                &optional on-meta-ready)
   "Render a balanced, padded editorial Now Playing card for audio SRC."
-  (let* ((meta (etaf-ui--media-audio-metadata src on-meta-ready))
+  (let* ((meta (etaf-media-probe--audio-metadata src on-meta-ready))
          (stage-cols (max 24 (floor (/ (float stage-px) (max 1 cw)))))
          (wide-p (and (>= stage-cols 64) (>= stage-rows 12)))
          (dark-p (eq (plist-get palette :appearance) 'dark))
@@ -502,7 +319,7 @@ invoking ON-READY when richer metadata becomes available."
                       (t nil)))
          (cover (and (plist-get (etaf-display-capabilities) :pixels)
                      (plist-get meta :cover)))
-         (descent (or (plist-get (etaf-ui--media-display-metrics) :descent) 3))
+         (descent (or (plist-get (etaf-media--display-metrics) :descent) 3))
          (cover-inset-p (>= descent 3)))
     (cl-flet ((make-art (art-cols art-rows)
                 (if cover
@@ -665,71 +482,27 @@ invoking ON-READY when richer metadata becomes available."
                                  (list (etaf-node 'text (list :color muted)
                                                   (list footer-str)))))))))))))))
 
-(defun etaf-ui--media-clock (seconds)
-  "Return SECONDS as M:SS, or H:MM:SS from one hour."
-  (let ((total (max 0 (floor (or seconds 0)))))
-    (if (>= total 3600)
-        (format "%d:%02d:%02d" (/ total 3600) (/ (% total 3600) 60) (% total 60))
-      (format "%d:%02d" (/ total 60) (% total 60)))))
-
-(defvar etaf-ui--media-active-audio-stop nil
-  "Zero-argument callback stopping whichever inline or viewer audio plays now.")
-
-(defun etaf-ui--media-stop-active-audio (&optional except)
-  "Stop any currently playing audio unless its stopper is `eq' to EXCEPT."
-  (let ((fn etaf-ui--media-active-audio-stop))
-    (when (and (functionp fn) (not (eq fn except)))
-      (setq etaf-ui--media-active-audio-stop nil)
-      (funcall fn))))
-
-(defun etaf-ui--media-audio-start (src position speed volume on-exit)
-  "Start an ffplay process for audio SRC at POSITION, SPEED and VOLUME.
-ON-EXIT receives the process when it stops.  Return the process, or nil
-when ffplay is unavailable or the process cannot start."
-  (when-let* ((program (executable-find (etaf-ui--media-ffplay-program))))
-    (let ((buffer (generate-new-buffer " *etaf-ui audio*")))
-      (condition-case nil
-          (make-process
-           :name "etaf-ui-audio"
-           :command (append (list program "-nodisp" "-autoexit" "-hide_banner"
-                                  "-loglevel" "error"
-                                  "-ss" (format "%.3f" (max 0 position))
-                                  "-volume" (number-to-string (round volume)))
-                            (when (and (numberp speed) (/= speed 1))
-                              (list "-af" (format "atempo=%s" speed)))
-                            (list src))
-           :buffer buffer
-           :coding '(no-conversion . no-conversion)
-           :connection-type 'pipe
-           :noquery t
-           :sentinel (lambda (process _event)
-                       (when (memq (process-status process) '(exit signal))
-                         (when (buffer-live-p (process-buffer process))
-                           (kill-buffer (process-buffer process)))
-                         (funcall on-exit process))))
-        (error (when (buffer-live-p buffer) (kill-buffer buffer)) nil)))))
-
-(defun etaf-ui--media-remote-url-p (src)
+(defun etaf-media--src-http-p (src)
   "Return non-nil when SRC names an HTTP(S) URL (string or plist `:url')."
   (let ((target (cond ((stringp src) src)
                       ((consp src) (plist-get src :url)))))
     (and (stringp target)
          (string-match-p "\\`https?://" (downcase target)))))
 
-(defun etaf-ui--media-with-start (src start-position)
+(defun etaf-media--with-start (src start-position)
   "Attach positive START-POSITION seconds to video source SRC."
   (if (and (numberp start-position) (> start-position 0.25))
       (cond
        ((consp src)
         (plist-put (copy-sequence src) :start (float start-position)))
-       ((etaf-ui--media-remote-url-p src)
+       ((etaf-media--src-http-p src)
         (list :url src :start (float start-position)))
        ((stringp src)
         (list :file src :start (float start-position)))
        (t src))
     src))
 
-(defun etaf-ui--media-natural-size (kind src size)
+(defun etaf-media--natural-size (kind src size)
   "Return the pixel (WIDTH . HEIGHT) of SRC of KIND, preferring SIZE.
 Remote HTTP(S) videos never block `:render' with a synchronous ffprobe."
   (or (and (consp size) (numberp (car size)) (numberp (cdr size))
@@ -737,11 +510,8 @@ Remote HTTP(S) videos never block `:render' with a synchronous ffprobe."
            size)
       (pcase kind
         ((or 'image 'animation)
-         (or (when-let* ((drv (etaf-ui--media-video-driver t))
-                         (probe-fn (plist-get drv :probe))
-                         ((stringp src))
-                         (info (and (functionp probe-fn)
-                                    (funcall probe-fn src :kind kind)))
+         (or (when-let* (((stringp src))
+                         (info (etaf-media-probe src :kind kind))
                          ((numberp (plist-get info :width)))
                          ((numberp (plist-get info :height))))
                (cons (plist-get info :width) (plist-get info :height)))
@@ -753,20 +523,18 @@ Remote HTTP(S) videos never block `:render' with a synchronous ffprobe."
                      (image-size spec t))
                  (file-error nil)))))
         ('video
-         (unless (etaf-ui--media-remote-url-p src)
-           (when-let* ((drv (etaf-ui--media-video-driver t))
-                       (fn (plist-get drv :source-info))
-                       (info (etaf-ui--media-driver-call fn src)))
+         (unless (etaf-media--src-http-p src)
+           (when-let* ((info (etaf-media--safe-call #'etaf-video-source-info src)))
              (when (and (numberp (plist-get info :width))
                         (numberp (plist-get info :height)))
                (cons (plist-get info :width) (plist-get info :height)))))))
       '(16 . 9)))
 
-(defun etaf-ui--media-grid (natural width-px rows upscale &optional zoom)
+(defun etaf-media--viewer-grid (natural width-px rows upscale &optional zoom)
   "Fit NATURAL pixel size into WIDTH-PX by ROWS lines as (COLUMNS . ROWS).
 Keep the aspect ratio; enlarge beyond the natural size when UPSCALE or when
 numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
-  (let* ((cell (etaf-ui--canvas-cell))
+  (let* ((cell (etaf-canvas-cell))
          (cw (max 1 (car cell)))
          (lh (max 1 (cdr cell)))
          (width (float (max 1 (car natural))))
@@ -779,26 +547,28 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
         (cons (max 2 (min (max 2 (floor width-px cw)) (round (/ (* width scale) cw))))
               (max 1 (min rows (round (/ (* height scale) lh)))))))))
 
-(defun etaf-ui--media-step-zoom (current delta natural stage-px stage-rows)
+(defun etaf-media--step-zoom (current delta natural stage-px stage-rows)
   "Step CURRENT zoom (`fit' or float) by DELTA (+1 or -1) for NATURAL size."
-  (let* ((cell (etaf-ui--canvas-cell))
+  (let* ((cell (etaf-canvas-cell))
          (lh (max 1 (cdr cell)))
          (fit-scale (min 1.0
                          (/ (float stage-px) (float (max 1 (car natural))))
                          (/ (float (* stage-rows lh)) (float (max 1 (cdr natural))))))
          (base (if (numberp current) (float current) fit-scale)))
     (if (> delta 0)
-        (or (cl-find-if (lambda (s) (> s (+ base 0.05))) etaf-ui--media-zoom-steps)
-            (car (last etaf-ui--media-zoom-steps)))
+        (or (cl-find-if (lambda (s) (> s (+ base 0.05))) etaf-media--zoom-steps)
+            (car (last etaf-media--zoom-steps)))
       (or (cl-find-if (lambda (s) (< s (- base 0.05)))
-                      (reverse etaf-ui--media-zoom-steps))
-          (car etaf-ui--media-zoom-steps)))))
+                      (reverse etaf-media--zoom-steps))
+          (car etaf-media--zoom-steps)))))
 
-(etaf-define-component etaf-ui--media-control
+;;;; Viewer Components
+
+(etaf-define-component etaf-media--control
     (&key icon label help on-press (width 4) ref palette)
   "Render one fixed-width transport control: an icon or a short LABEL."
   :render
-  (let* ((pal (or palette (etaf-ui--media-resolve-palette)))
+  (let* ((pal (or palette (etaf-media--resolve-palette)))
          (ctrl (plist-get pal :control))
          (fg (plist-get pal :fg))
          (hover (plist-get pal :hover)))
@@ -817,7 +587,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                           nil)
              (etaf-node 'text nil (list label)))))))
 
-(etaf-define-component etaf-ui--media-viewer-open
+(etaf-define-component etaf-media--viewer-open
     (&key kind src source-size title subtitle caption duration on-close
           on-previous on-next on-ended on-open-player autoplay (loop :default)
           audio volume start-position in-portal host-theme)
@@ -850,12 +620,11 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
    (anim-frame (etaf-ref 0 :name "media-anim-frame"))
    (anim-count (etaf-ref 1 :name "media-anim-count"))
    (zoom-ref (etaf-ref 'fit :name "media-zoom"))
-   (zoom-src-box (list src))
    (stage-metrics-box (list '(16 . 9) 800 20))
    (speed (etaf-ref 1 :name "media-speed"))
-   (audio-ref (etaf-ref (if (eq audio :default) (etaf-ui--media-audio-default) (and audio t))
+   (audio-ref (etaf-ref (if (eq audio :default) (and etaf-video-audio t) (and audio t))
                         :name "media-audio"))
-   (volume-ref (etaf-ref (max 0 (min 100 (round (or volume (etaf-ui--media-volume-default)))))
+   (volume-ref (etaf-ref (max 0 (min 100 (round (or volume etaf-video-audio-volume))))
                          :name "media-volume"))
    (ended-seen nil)
    (ended-src nil)
@@ -869,8 +638,8 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
    (clock (etaf-computed
            (lambda ()
              (format "%s / %s"
-                     (etaf-ui--media-clock (etaf-value position))
-                     (etaf-ui--media-clock (funcall duration-value))))))
+                     (etaf-media--clock (etaf-value position))
+                     (etaf-media--clock (funcall duration-value))))))
    (anim-counter (etaf-computed
                   (lambda ()
                     (format "%d / %d"
@@ -906,13 +675,8 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
    (mounted-p nil)
    (active-media-key nil)
    (cursor-restore nil)
-   (cleanup nil)
-   (audio-process nil)
    (audio-player nil)
-   (audio-stop-box (list nil))
    (poll-sync-box (list nil))
-   (audio-base (float (or start-position 0)))
-   (audio-stamp 0)
    (image-p (lambda () (eq (etaf-value kind-input) 'image)))
    (video-p (lambda () (eq (etaf-value kind-input) 'video)))
    (anim-p (lambda () (eq (etaf-value kind-input) 'animation)))
@@ -921,133 +685,80 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
               (when (or (funcall video-p) (funcall anim-p))
                 (condition-case nil (apply function handle args)
                   (user-error nil)))))
-   (audio-position
-    (lambda ()
-      (cond
-       (audio-player (float (or (etaf-value position) audio-base 0.0)))
-       ((and audio-process (etaf-value playing))
-        (let ((total (funcall duration-value))
-              (rate (max 0.1 (float (or (etaf-value speed) 1)))))
-          (min (if (> total 0) total most-positive-fixnum)
-               (+ audio-base (* (- (float-time) audio-stamp) rate)))))
-       (t audio-base))))
    (audio-stop
     (lambda ()
-      (let ((proc audio-process)
-            (plr audio-player))
-        (setq audio-process nil
-              audio-player nil)
-        (when (eq etaf-ui--media-active-audio-stop (car audio-stop-box))
-          (setq etaf-ui--media-active-audio-stop nil))
+      (let ((plr audio-player))
+        (setq audio-player nil)
         (when plr
-          (when-let* ((fn (plist-get (etaf-ui--media-video-driver) :audio-destroy))
-                      ((functionp fn)))
-            (funcall fn plr)))
-        (when (and proc (process-live-p proc))
-          (delete-process proc)))))
+          (etaf-media-audio--destroy plr)))))
    (audio-start
-    (lambda (at &optional keep-player)
-      (etaf-ui--media-stop-active-audio (car audio-stop-box))
-      (let ((drv (etaf-ui--media-video-driver t))
-            (cur-src (etaf-value src-input))
+    (lambda (at &optional reuse-player)
+      (let ((cur-src (etaf-value src-input))
             (cur-speed (etaf-value speed))
             (cur-vol (etaf-value volume-ref))
             (cur-muted (not (etaf-value audio-ref)))
+            (cur-dur (funcall duration-value))
             (on-audio-ended
              (lambda (ended-obj)
-               (when (and mounted-p
-                          (or (eq ended-obj audio-process)
-                              (eq ended-obj audio-player)))
-                 (when (eq ended-obj audio-process)
-                   (setq audio-process nil)
-                   (when (eq etaf-ui--media-active-audio-stop (car audio-stop-box))
-                     (setq etaf-ui--media-active-audio-stop nil)))
+               (when (and mounted-p (eq ended-obj audio-player))
                  (etaf-set-value playing nil)
                  (let ((tot (funcall duration-value)))
                    (when (> tot 0) (etaf-set-value position tot)))
                  (when (functionp (car poll-sync-box))
                    (funcall (car poll-sync-box)))
                  (let ((cb (etaf-value ended-input)))
-                   (when (functionp cb) (funcall cb)))))))
-        (if (etaf-ui--media-audio-mpv-p)
-            (progn
-              (when (and audio-process (process-live-p audio-process))
-                (delete-process audio-process)
-                (setq audio-process nil))
-              (unless keep-player
-                (when audio-player
-                  (when-let* ((dfn (plist-get drv :audio-destroy))
-                              ((functionp dfn)))
-                    (funcall dfn audio-player))
-                  (setq audio-player nil)))
-              (let ((ok nil))
-                (if audio-player
-                    (when-let* ((lfn (plist-get drv :audio-load))
-                                ((functionp lfn)))
-                      (setq ok (funcall lfn audio-player cur-src
-                                        :start at :playing t
-                                        :on-ended on-audio-ended))
-                      (when-let* ((vfn (plist-get drv :audio-set-volume))
-                                  ((functionp vfn)))
-                        (funcall vfn audio-player cur-vol))
-                      (when-let* ((mfn (plist-get drv :audio-set-mute))
-                                  ((functionp mfn)))
-                        (funcall mfn audio-player cur-muted))
-                      (when-let* ((sfn (plist-get drv :audio-set-speed))
-                                  ((functionp sfn)))
-                        (funcall sfn audio-player cur-speed)))
-                  (when-let* ((cfn (plist-get drv :audio-create))
-                              ((functionp cfn)))
-                    (setq audio-player
-                          (funcall cfn cur-src
-                                   :start at :speed cur-speed
-                                   :volume cur-vol :muted cur-muted
-                                   :playing t :on-ended on-audio-ended)
-                          ok (and audio-player t))))
-                (when ok
-                  (setq audio-base at
-                        audio-stamp (float-time)
-                        etaf-ui--media-active-audio-stop (car audio-stop-box))
-                  (etaf-set-value playing t)
-                  (etaf-set-value position at))))
+                   (when (functionp cb) (funcall cb))))))
+            (on-audio-stopped
+             (lambda (stopped-obj)
+               (when (eq stopped-obj audio-player)
+                 (setq audio-player nil)
+                 (when (and mounted-p (buffer-live-p buffer))
+                   (etaf-set-value playing nil)
+                   (when (functionp (car poll-sync-box))
+                     (funcall (car poll-sync-box)))))))
+            (ok nil))
+        (if (and reuse-player audio-player)
+            (setq ok (etaf-media-audio--load
+                      audio-player cur-src
+                      :start at :playing t
+                      :duration cur-dur
+                      :volume cur-vol
+                      :muted cur-muted
+                      :speed cur-speed
+                      :on-ended on-audio-ended))
           (funcall audio-stop)
-          (let ((process (etaf-ui--media-audio-start
-                          cur-src at cur-speed
-                          (if (etaf-value audio-ref) cur-vol 0)
-                          on-audio-ended)))
-            (when (and process (process-live-p process))
-              (setq audio-process process
-                    audio-base at
-                    audio-stamp (float-time)
-                    etaf-ui--media-active-audio-stop (car audio-stop-box))
-              (etaf-set-value playing t)
-              (etaf-set-value position at)))))))
+          (setq audio-player
+                (etaf-media-audio--create
+                 cur-src
+                 :start at :speed cur-speed
+                 :volume cur-vol :muted cur-muted
+                 :duration cur-dur
+                 :playing t
+                 :on-ended on-audio-ended
+                 :on-stopped on-audio-stopped)
+                ok (and audio-player t)))
+        (when ok
+          (etaf-set-value playing t)
+          (etaf-set-value position (float at))))))
    (poll (lambda ()
            (cond
             ((funcall audio-p)
-             (cond
-              (audio-player
-               (when-let* ((pfn (plist-get (etaf-ui--media-video-driver) :audio-poll))
-                           ((functionp pfn))
-                           (st (funcall pfn audio-player)))
+             (when audio-player
+               (when-let* ((st (etaf-media-audio--poll audio-player)))
                  (let ((pos (or (plist-get st :position) 0.0))
                        (dur (or (plist-get st :duration) 0.0))
                        (pl (and (plist-get st :playing) t)))
-                   (setq audio-base pos)
                    (unless (equal pos (etaf-value position))
                      (etaf-set-value position pos))
                    (when (and (> dur 0) (not (equal dur (etaf-value total-time))))
                      (etaf-set-value total-time dur))
                    (unless (eq pl (and (etaf-value playing) t))
-                     (etaf-set-value playing pl)))))
-              ((and audio-process (etaf-value playing))
-               (etaf-set-value position (funcall audio-position)))))
+                     (etaf-set-value playing pl))))))
             ((funcall anim-p)
              (let ((cur-src (etaf-value src-input)))
                (unless (equal cur-src ended-src)
                  (setq ended-src cur-src ended-seen nil)))
-             (when-let* ((state-fn (plist-get (etaf-ui--media-video-driver) :animation-state))
-                         (state (etaf-ui--media-driver-call state-fn handle)))
+             (when-let* ((state (etaf-media--safe-call #'etaf-animated-image-state handle)))
                (etaf-set-value playing (and (plist-get state :playing) t))
                (etaf-set-value anim-frame (or (plist-get state :frame) 0))
                (etaf-set-value anim-count (max 1 (or (plist-get state :frame-count) 1)))
@@ -1061,8 +772,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
              (let ((cur-src (etaf-value src-input)))
                (unless (equal cur-src ended-src)
                  (setq ended-src cur-src ended-seen nil)))
-             (when-let* ((state-fn (plist-get (etaf-ui--media-video-driver) :state))
-                         (state (etaf-ui--media-driver-call state-fn handle)))
+             (when-let* ((state (etaf-media--safe-call #'etaf-video-state handle)))
                (etaf-set-value playing (and (plist-get state :playing) t))
                (etaf-set-value position (or (plist-get state :position) 0))
                (etaf-set-value total-time (or (plist-get state :duration) 0))
@@ -1104,66 +814,52 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
           (let ((was-audio (eq (car-safe active-media-key) 'audio))
                 (was-playing (and (not initial-p)
                                   (eq (car-safe active-media-key) 'audio)
-                                  (or audio-process audio-player (etaf-value playing))))
+                                  (or audio-player (etaf-value playing))))
                 (start-at (float (or (etaf-value start-position-input) 0)))
                 (should-auto (etaf-value autoplay-input)))
             (setq active-media-key next-key
                   ended-src cur-src
                   ended-seen nil)
-            (let ((reuse-mpv (and was-audio (eq cur-kind 'audio) audio-player
+            (let ((reuse-plr (and was-audio (eq cur-kind 'audio) audio-player
                                   (or should-auto was-playing))))
-              (unless reuse-mpv
+              (unless reuse-plr
                 (funcall audio-stop))
-              (setq audio-base start-at
-                    audio-stamp (float-time))
               (etaf-set-value position start-at)
               (etaf-set-value playing nil)
               (unless (eq cur-kind 'video)
                 (etaf-set-value total-time 0))
               (unless initial-p
                 (etaf-set-value zoom-ref 'fit))
-              (when (memq cur-kind '(audio video))
-                (etaf-ui--media-stop-active-audio (car audio-stop-box)))
+              (when (eq cur-kind 'video)
+                (etaf-media-audio--stop-active))
               (when (and (eq cur-kind 'audio)
                          (or should-auto was-playing))
-                (funcall audio-start start-at reuse-mpv))
+                (funcall audio-start start-at reuse-plr))
               (funcall poll)))))))
    (toggle (lambda ()
              (cond
               ((funcall audio-p)
-               (cond
-                (audio-player
-                 (let* ((next (not (etaf-value playing)))
-                        (fn (plist-get (etaf-ui--media-video-driver) :audio-set-playing)))
-                   (when (functionp fn) (funcall fn audio-player next))
-                   (etaf-set-value playing next)))
-                ((and audio-process (etaf-value playing))
-                 (setq audio-base (funcall audio-position))
-                 (funcall audio-stop)
-                 (etaf-set-value position audio-base)
-                 (etaf-set-value playing nil))
-                (t
-                 (let ((start-at (let ((cur (or (etaf-value position) audio-base 0.0))
+               (if audio-player
+                   (let ((next (not (etaf-value playing))))
+                     (etaf-media-audio--set-playing audio-player next)
+                     (etaf-set-value playing next))
+                 (let ((start-at (let ((cur (or (etaf-value position) 0.0))
                                        (tot (funcall duration-value)))
                                    (if (and (> tot 0) (>= cur (- tot 0.25))) 0.0 cur))))
-                   (funcall audio-start start-at)))))
+                   (funcall audio-start start-at))))
               ((funcall anim-p)
-               (when-let* ((fn (plist-get (etaf-ui--media-video-driver t) :animation-toggle)))
-                 (funcall control fn)))
-              (t (when-let* ((fn (plist-get (etaf-ui--media-video-driver t) :toggle)))
-                   (funcall control fn))))
+               (funcall control #'etaf-animated-image-toggle))
+              (t (funcall control #'etaf-video-toggle-playback)))
              (funcall poll)))
    (step-anim (lambda (delta)
                 (when (funcall anim-p)
-                  (let* ((drv (etaf-ui--media-video-driver t))
-                         (fn (plist-get drv (if (< delta 0)
-                                                :animation-step-back
-                                              :animation-step))))
-                    (when fn (funcall control fn)))
+                  (funcall control (if (< delta 0)
+                                       #'etaf-animated-image-step-back
+                                     #'etaf-animated-image-step))
                   (funcall poll))))
    (zoom-step (lambda (delta)
                 (when (funcall image-p)
-                  (let ((next (etaf-ui--media-step-zoom
+                  (let ((next (etaf-media--step-zoom
                                (etaf-value zoom-ref) delta
                                (nth 0 stage-metrics-box)
                                (nth 1 stage-metrics-box)
@@ -1180,21 +876,11 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                                                (min seconds (funcall duration-value))
                                              seconds))))
                         (if (funcall audio-p)
-                            (if audio-player
-                                (progn
-                                  (when-let* ((fn (plist-get (etaf-ui--media-video-driver) :audio-seek))
-                                              ((functionp fn)))
-                                    (funcall fn audio-player target))
-                                  (setq audio-base target)
-                                  (etaf-set-value position target))
-                              (let ((was-playing (etaf-value playing)))
-                                (funcall audio-stop)
-                                (setq audio-base target)
-                                (etaf-set-value position target)
-                                (if was-playing (funcall audio-start target)
-                                  (etaf-set-value playing nil))))
-                          (when-let* ((fn (plist-get (etaf-ui--media-video-driver t) :seek)))
-                            (funcall control fn target))
+                            (progn
+                              (when audio-player
+                                (etaf-media-audio--seek audio-player target))
+                              (etaf-set-value position target))
+                          (funcall control #'etaf-video-seek target)
                           (etaf-set-value position target)))))
    (seek-by (lambda (delta)
               (funcall seek-to-seconds (+ (etaf-value position) delta))))
@@ -1203,45 +889,25 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                 (funcall seek-to-seconds
                          (* (funcall duration-value) (/ percent 100.0))))))
    (cycle-speed (lambda ()
-                  (let ((next (or (cadr (member (etaf-value speed) etaf-ui--media-speeds))
-                                  (car etaf-ui--media-speeds))))
+                  (let ((next (or (cadr (member (etaf-value speed) etaf-media--speeds))
+                                  (car etaf-media--speeds))))
                     (etaf-set-value speed next)
-                    (when (funcall audio-p)
-                      (cond
-                       (audio-player
-                        (when-let* ((fn (plist-get (etaf-ui--media-video-driver) :audio-set-speed))
-                                    ((functionp fn)))
-                          (funcall fn audio-player next)))
-                       ((and audio-process (etaf-value playing))
-                        (funcall audio-start (funcall audio-position))))))))
+                    (when (and (funcall audio-p) audio-player)
+                      (etaf-media-audio--set-speed audio-player next)))))
    (toggle-audio (lambda ()
                    (let ((next (not (etaf-value audio-ref))))
                      (etaf-set-value audio-ref next)
-                     (when (funcall audio-p)
-                       (cond
-                        (audio-player
-                         (when-let* ((fn (plist-get (etaf-ui--media-video-driver) :audio-set-mute))
-                                     ((functionp fn)))
-                           (funcall fn audio-player (not next))))
-                        ((and audio-process (etaf-value playing))
-                         (funcall audio-start (funcall audio-position))))))))
+                     (when (and (funcall audio-p) audio-player)
+                       (etaf-media-audio--set-mute audio-player (not next))))))
    (change-volume (lambda (delta)
                     (let ((next (max 0 (min 100 (+ (etaf-value volume-ref) delta)))))
                       (etaf-set-value volume-ref next)
                       (when (and (> next 0) (not (etaf-value audio-ref)))
                         (etaf-set-value audio-ref t))
-                      (when (funcall audio-p)
-                        (cond
-                         (audio-player
-                          (let ((drv (etaf-ui--media-video-driver)))
-                            (when-let* ((vfn (plist-get drv :audio-set-volume))
-                                        ((functionp vfn)))
-                              (funcall vfn audio-player next))
-                            (when-let* ((mfn (plist-get drv :audio-set-mute))
-                                        ((functionp mfn)))
-                              (funcall mfn audio-player (not (etaf-value audio-ref))))))
-                         ((and audio-process (etaf-value playing))
-                          (funcall audio-start (funcall audio-position))))))))
+                      (when (and (funcall audio-p) audio-player)
+                        (etaf-media-audio--set-volume audio-player next)
+                        (etaf-media-audio--set-mute
+                         audio-player (not (etaf-value audio-ref)))))))
    (navigate (lambda (direction)
                (etaf-set-value zoom-ref 'fit)
                (let ((callback (etaf-value (if (eq direction 'next)
@@ -1307,12 +973,10 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
         (_ 'release)))))
   :setup
   (progn
-    (setcar audio-stop-box audio-stop)
     (setcar poll-sync-box sync-poll-timer)
     (etaf-on-mounted
      (lambda ()
        (setq mounted-p t)
-       (setq cleanup (etaf-ui--surface-return buffer return-focus))
        (when-let* ((runtime (or (etaf-current-runtime)
                                 (etaf-runtime-for-buffer buffer)))
                    ((etaf-runtime-mounted-p runtime)))
@@ -1333,7 +997,6 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
              active-media-key nil)
        (funcall audio-stop)
        (when timer (cancel-timer timer) (setq timer nil))
-       (when cleanup (funcall cleanup))
        (when (and cursor-restore (buffer-live-p buffer))
          (with-current-buffer buffer
            (if (car cursor-restore)
@@ -1347,16 +1010,16 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
              (condition-case nil (etaf-focus runtime target)
                (etaf-event-error nil)))))
        (unless in-portal
-         (etaf-ui--media-restore-window-state buffer saved-win saved-point saved-win-start)
+         (etaf-media--restore-window-state buffer saved-win saved-point saved-win-start)
          (etaf-next-tick
           (lambda ()
-            (etaf-ui--media-restore-window-state
+            (etaf-media--restore-window-state
              buffer saved-win saved-point saved-win-start)))))))
   :render
   (let* ((viewport (or (etaf-viewport) (etaf-runtime-viewport)))
          (lines (max 8 (or (cdr viewport) 24)))
-         (visible-top (if in-portal 0 (etaf-ui--window-visible-top-line buffer)))
-         (cell (etaf-ui--canvas-cell))
+         (visible-top (if in-portal 0 (etaf-media--window-visible-top-line buffer)))
+         (cell (etaf-canvas-cell))
          (cw (max 1 (car cell)))
          (lh (max 1 (cdr cell)))
          (video (eq kind 'video))
@@ -1367,27 +1030,25 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
          (stage-playable (memq kind '(video audio animation)))
          (stage-rows (max 3 (- lines 6)))
          (stage-px (max (* 4 cw)
-                        (- (car viewport) (* 2 etaf-ui--media-gutter cw))))
+                        (- (car viewport) (* 2 etaf-media--gutter cw))))
          (natural (or (gethash (cons kind src) natural-cache)
                       (puthash (cons kind src)
-                               (or (etaf-ui--media-natural-size kind src source-size)
+                               (or (etaf-media--natural-size kind src source-size)
                                    (and (eq kind 'audio) (cons 640 360)))
                                natural-cache)))
          (_ (progn
-              (unless (equal src (car zoom-src-box))
-                (setcar zoom-src-box src))
               (setcar stage-metrics-box natural)
               (setcar (nthcdr 1 stage-metrics-box) stage-px)
               (setcar (nthcdr 2 stage-metrics-box) stage-rows)))
          (cur-zoom (if img-p (etaf-value zoom-ref) 'fit))
          (zoomed-p (and img-p (numberp cur-zoom)))
          (zoom-label (if zoomed-p (format "%d%%" (round (* 100 cur-zoom))) "适配"))
-         (grid (etaf-ui--media-grid natural stage-px stage-rows playable
-                                    (when zoomed-p cur-zoom)))
-         (video-src (if video (etaf-ui--media-with-start src start-position) src))
-         (base-palette (etaf-ui--media-resolve-palette host-theme nil))
+         (grid (etaf-media--viewer-grid natural stage-px stage-rows playable
+                                        (when zoomed-p cur-zoom)))
+         (video-src (if video (etaf-media--with-start src start-position) src))
+         (base-palette (etaf-media--resolve-palette host-theme nil))
          (palette (if-let* ((ov (etaf-value theme-override)))
-                      (etaf-ui--media-resolve-palette host-theme ov)
+                      (etaf-media--resolve-palette host-theme ov)
                     base-palette))
          (_ (progn
               (setcar theme-state-box (plist-get base-palette :appearance))
@@ -1398,14 +1059,14 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
          (ctrl (plist-get palette :control))
          (track (plist-get palette :track))
          (scrim-bg (plist-get palette :scrim))
-         (accent (plist-get (etaf-ui--style-tokens :ui-accent) :ui-accent)))
+         (accent (etaf-media--style-token :ui-accent)))
     (cl-flet ((arrow (icon callback help)
                 (etaf-node 'flex
-                           (list :width (list 'ch etaf-ui--media-gutter)
+                           (list :width (list 'ch etaf-media--gutter)
                                  :height (list 'lh stage-rows)
                                  :justify-content 'center :align-items 'center)
                            (when callback
-                             (list (etaf-node 'etaf-ui--media-control
+                             (list (etaf-node 'etaf-media--control
                                               (list :icon icon :help help
                                                     :palette palette
                                                     :on-press callback)
@@ -1450,26 +1111,26 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                          (append
                           (when img-p
                             (list
-                             (etaf-node 'etaf-ui--media-control
+                             (etaf-node 'etaf-media--control
                                         (list :icon 'zoom-out :width 3
                                               :help "缩小 (-)"
                                               :palette palette
                                               :on-press (lambda () (funcall zoom-step -1)))
                                         nil)
-                             (etaf-node 'etaf-ui--media-control
+                             (etaf-node 'etaf-media--control
                                         (list :label zoom-label :width 6
                                               :help "适配窗口 (0) / 100% (1)"
                                               :palette palette
                                               :on-press (if zoomed-p zoom-reset zoom-actual))
                                         nil)
-                             (etaf-node 'etaf-ui--media-control
+                             (etaf-node 'etaf-media--control
                                         (list :icon 'zoom-in :width 3
                                               :help "放大 (+)"
                                               :palette palette
                                               :on-press (lambda () (funcall zoom-step 1)))
                                         nil)))
                           (list
-                           (etaf-node 'etaf-ui--media-control
+                           (etaf-node 'etaf-media--control
                                       (list :label (if dark-mode-p "浅底" "暗底")
                                             :width 6
                                             :help (if dark-mode-p
@@ -1480,14 +1141,14 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                                       nil))
                           (when (and video (functionp on-open-player))
                             (list
-                             (etaf-node 'etaf-ui--media-control
+                             (etaf-node 'etaf-media--control
                                         (list :icon 'external-link :width 4
                                               :help "在视频播放器打开"
                                               :palette palette
                                               :on-press open-full-player)
                                         nil)))
                           (etaf-current-slot 'default)
-                          (list (etaf-node 'etaf-ui--media-control
+                          (list (etaf-node 'etaf-media--control
                                            (list :icon 'close :help "Close (Esc)"
                                                  :palette palette
                                                  :on-press close)
@@ -1509,7 +1170,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                     (if (eq kind 'audio)
                         (progn
                           (etaf-value audio-meta-rev)
-                          (etaf-ui--media-audio-stage
+                          (etaf-media--audio-stage
                            stage src title caption palette accent
                            (and (etaf-value playing) t)
                            stage-px stage-rows cw lh toggle
@@ -1528,33 +1189,19 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                        (list
                         (cond
                          (video
-                          (let ((comp (plist-get (etaf-ui--media-video-driver t) :component)))
-                            (if comp
-                                (etaf-node comp
-                                           (list :src video-src :columns (car grid) :rows (cdr grid)
-                                                 :handle handle :autoplay autoplay
-                                                 :loop eff-loop
-                                                 :audio audio-ref :volume volume-ref :speed speed)
-                                           nil)
-                              (etaf-node 'flex
-                                         (list :justify-content 'center :align-items 'center
-                                               :width 'stretch :height (list 'lh stage-rows)
-                                               :background-color track)
-                                         (list (etaf-node 'text (list :color muted)
-                                                          (list "视频播放需要 `etaf-media'。")))))))
+                          (etaf-node 'etaf-video
+                                     (list :src video-src :columns (car grid) :rows (cdr grid)
+                                           :handle handle :autoplay autoplay
+                                           :loop eff-loop
+                                           :audio audio-ref :volume volume-ref :speed speed)
+                                     nil))
                          (anim
-                          (let ((comp (plist-get (etaf-ui--media-video-driver t)
-                                                 :animation-component)))
-                            (if comp
-                                (etaf-node comp
-                                           (list :src src :columns (car grid) :rows (cdr grid)
-                                                 :handle handle :autoplay autoplay
-                                                 :loop eff-loop :speed speed
-                                                 :background scrim-bg)
-                                           nil)
-                              (etaf-node 'image (list :src src :columns (car grid)
-                                                      :rows (cdr grid))
-                                         nil))))
+                          (etaf-node 'etaf-animated-image
+                                     (list :src src :columns (car grid) :rows (cdr grid)
+                                           :handle handle :autoplay autoplay
+                                           :loop eff-loop :speed speed
+                                           :background scrim-bg)
+                                     nil))
                          (t
                           (etaf-node 'image (list :src src :columns (car grid)
                                                   :rows (cdr grid))
@@ -1567,7 +1214,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                   (etaf-node
                    'flex
                    (list :ref footer :width 'stretch :height '(lh 1) :align-items 'center
-                         :padding (list '(lh 0) (list 'ch etaf-ui--media-gutter))
+                         :padding (list '(lh 0) (list 'ch etaf-media--gutter))
                          :column-gap '(ch 1))
                    (list
                     (etaf-node 'etaf-ui-toggle-icon
@@ -1577,12 +1224,12 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                                      :help-echo "播放/暂停 (Space)"
                                      :on-press toggle)
                                nil)
-                    (etaf-node 'etaf-ui--media-control
+                    (etaf-node 'etaf-media--control
                                (list :label "−10" :help "后退 10 秒 (j)"
                                      :palette palette
                                      :on-press (lambda () (funcall seek-by -10)))
                                nil)
-                    (etaf-node 'etaf-ui--media-control
+                    (etaf-node 'etaf-media--control
                                (list :label "+10" :help "前进 10 秒 (l)"
                                      :palette palette
                                      :on-press (lambda () (funcall seek-by 10)))
@@ -1600,7 +1247,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                                                       :label "定位"
                                                       :on-commit seek-to)
                                                 nil)))
-                    (etaf-node 'etaf-ui--media-control
+                    (etaf-node 'etaf-media--control
                                (list :label (format "%gx" (etaf-value speed)) :width 6
                                      :help "倍速 (.)"
                                      :palette palette
@@ -1617,7 +1264,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                   (etaf-node
                    'flex
                    (list :ref footer :width 'stretch :height '(lh 1) :align-items 'center
-                         :padding (list '(lh 0) (list 'ch etaf-ui--media-gutter))
+                         :padding (list '(lh 0) (list 'ch etaf-media--gutter))
                          :column-gap '(ch 1))
                    (delq nil
                          (list
@@ -1628,12 +1275,12 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                                            :help-echo "播放/暂停 (Space)"
                                            :on-press toggle)
                                      nil)
-                          (etaf-node 'etaf-ui--media-control
+                          (etaf-node 'etaf-media--control
                                      (list :icon 'step-back :width 3 :help "上一帧 (,)"
                                            :palette palette
                                            :on-press (lambda () (funcall step-anim -1)))
                                      nil)
-                          (etaf-node 'etaf-ui--media-control
+                          (etaf-node 'etaf-media--control
                                      (list :icon 'step-forward :width 3 :help "下一帧 (.)"
                                            :palette palette
                                            :on-press (lambda () (funcall step-anim 1)))
@@ -1651,7 +1298,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                                                             :disabled t
                                                             :label "动图帧进度")
                                                       nil)))
-                          (etaf-node 'etaf-ui--media-control
+                          (etaf-node 'etaf-media--control
                                      (list :label (format "%gx" (etaf-value speed)) :width 6
                                            :help "切换倍速 (s)"
                                            :palette palette
@@ -1681,8 +1328,8 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                   nil)))
             (etaf-node 'fragment nil (list scrim viewer-panel))))))))
 
-(etaf-define-component etaf-ui--media-portal-root (&key state theme-ref appearance-ref)
-  "Root Component mounted inside a floating `etaf-posframe' media viewer."
+(etaf-define-component etaf-media--portal-root (&key state theme-ref appearance-ref)
+  "Root Component mounted inside a floating child-frame media viewer."
   :setup
   (progn
     (etaf-theme-provide theme-ref)
@@ -1692,7 +1339,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
   (let ((spec (etaf-value state)))
     (when spec
       (etaf-node
-       'etaf-ui--media-viewer-open
+       'etaf-media--viewer-open
        (list :kind (plist-get spec :kind)
              :src (plist-get spec :src)
              :source-size (plist-get spec :source-size)
@@ -1714,16 +1361,16 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
              :in-portal t)
        (plist-get spec :slots)))))
 
-(defun etaf-ui--media-portal-view (state theme-ref appearance-ref)
-  "Return a zero-argument View builder for a floating `etaf-posframe' media viewer."
+(defun etaf-media--portal-view (state theme-ref appearance-ref)
+  "Return a zero-argument View builder for a floating child-frame media viewer."
   (lambda ()
-    (etaf-node 'etaf-ui--media-portal-root
+    (etaf-node 'etaf-media--portal-root
                (list :state state
                      :theme-ref theme-ref
                      :appearance-ref appearance-ref)
                nil)))
 
-(defun etaf-ui--media-open-in-host
+(defun etaf-media--open-in-host
     (host-fn key parent-buf win theme-ref appearance-ref view-fn on-close)
   "Open a centered floating media viewer via child-frame portal HOST-FN."
   (let* ((edges (window-inside-pixel-edges win))
@@ -1745,7 +1392,7 @@ numeric ZOOM specifies a scale multiplier (e.g. 1.0 for 100%, 1.5 for 150%)."
                    :view view-fn
                    :on-close on-close))))
 
-(etaf-define-component etaf-ui--media-viewer-portal
+(etaf-define-component etaf-media--viewer-portal
     (&key kind src source-size title subtitle caption duration on-close
           on-previous on-next on-ended on-open-player autoplay (loop :default)
           audio volume start-position)
@@ -1754,7 +1401,7 @@ Leaves the parent buffer untouched (zero full-document `:backdrop-filter'
 re-rasterization and zero cursor or scroll position displacement)."
   :bindings
   ((portal-key (intern (format "etaf-media-viewer-%d"
-                               (cl-incf etaf-ui--media-portal-counter))))
+                               (cl-incf etaf-media--portal-counter))))
    (buffer (if-let* ((rt (etaf-current-runtime)))
                (etaf-runtime-buffer rt)
              (current-buffer)))
@@ -1794,7 +1441,7 @@ re-rasterization and zero cursor or scroll position displacement)."
                       (setq theme-changed t))
                     (setf (etaf-value portal-state) spec)
                     (cond
-                     ;; Modal-host handle already live: update frame palette if theme changed.
+                     ;; Portal-host handle already live: update frame palette if theme changed.
                      ((and portal-handle
                            (let ((rt-fn (plist-get portal-handle :runtime-fn)))
                              (or (not (functionp rt-fn)) (funcall rt-fn))))
@@ -1802,10 +1449,10 @@ re-rasterization and zero cursor or scroll position displacement)."
                         (when-let* ((upd (plist-get portal-handle :update))
                                     ((functionp upd)))
                           (funcall upd nil))))
-                     ;; Fresh open via registered child-frame modal host (0ms parent paint).
+                     ;; Fresh open via registered child-frame portal host.
                      (t
                       (setq portal-handle nil)
-                      (when-let* ((host-fn (etaf-ui--media-posframe-host))
+                      (when-let* ((host-fn (etaf-media--child-frame-host))
                                   (win (or (and (window-live-p saved-win)
                                                 (eq (window-buffer saved-win) buffer)
                                                 saved-win)
@@ -1813,10 +1460,10 @@ re-rasterization and zero cursor or scroll position displacement)."
                         (setq portal-opening t)
                         (unwind-protect
                             (let ((handle
-                                   (etaf-ui--media-open-in-host
+                                   (etaf-media--open-in-host
                                     host-fn portal-key buffer win
                                     portal-theme portal-appearance
-                                    (etaf-ui--media-portal-view
+                                    (etaf-media--portal-view
                                      portal-state portal-theme
                                      portal-appearance)
                                     (plist-get spec :on-close))))
@@ -1846,19 +1493,19 @@ re-rasterization and zero cursor or scroll position displacement)."
              (setq portal-handle nil)
              (when (functionp close-fn)
                (funcall close-fn))))
-         (etaf-ui--media-restore-window-state
+         (etaf-media--restore-window-state
           buffer saved-win saved-point saved-win-start)
          (etaf-next-tick
           (lambda ()
-            (etaf-ui--media-restore-window-state
+            (etaf-media--restore-window-state
              buffer saved-win saved-point saved-win-start)))))))
   :render
-  (let* ((inherited (etaf-ui--current-theme-plist))
-         (accent (or (etaf-ui--resolve-theme-token
-                      inherited (etaf-ui--style-token :ui-accent))
+  (let* ((inherited (etaf-media--current-theme-plist))
+         (accent (or (etaf-media--resolve-theme-token
+                      inherited (etaf-media--style-token :ui-accent))
                      "#3B82F6"))
-         (palette (etaf-ui--media-resolve-palette inherited))
-         (viewer-theme (etaf-ui--media-theme-plist palette accent)))
+         (palette (etaf-media--resolve-palette inherited))
+         (viewer-theme (etaf-media--theme-plist palette accent)))
     (setcar spec-box
             (list :kind kind :src src :source-size source-size
                   :title title :subtitle subtitle :caption caption
@@ -1878,9 +1525,10 @@ re-rasterization and zero cursor or scroll position displacement)."
           on-previous on-next on-ended on-open-player (autoplay t) (loop :default)
           (audio :default) volume start-position)
   "Show SRC of KIND in a controlled floating viewer over the application.
-Uses a centered `etaf-posframe' child frame on graphical displays when
-`etaf-ui-media-use-posframe' is non-nil and `etaf-posframe' is available;
-otherwise renders as a full-viewport in-buffer overlay."
+Uses a centered child frame on graphical displays when `etaf-media-use-posframe'
+is non-nil and a `child-frame' Portal host is registered via
+`etaf-portal-register-host'; otherwise renders as a full-viewport in-buffer
+overlay."
   :validate
   (progn
     (etaf-check-prop :kind kind (memq kind '(image animation video audio))
@@ -1920,11 +1568,11 @@ otherwise renders as a full-viewport in-buffer overlay."
     (etaf-check-prop :caption caption (or (null caption) (stringp caption))
                      "a string or nil"))
   :render
-  (when (etaf-ui--reactive-value open)
-    (let ((use-portal (and (etaf-ui--media-posframe-host) t)))
+  (when (etaf-media--reactive-value open)
+    (let ((use-portal (and (etaf-media--child-frame-host) t)))
       (etaf-node (if use-portal
-                     'etaf-ui--media-viewer-portal
-                   'etaf-ui--media-viewer-open)
+                     'etaf-media--viewer-portal
+                   'etaf-media--viewer-open)
                  (list :kind kind :src src :source-size source-size :title title
                        :subtitle subtitle :caption caption :duration duration
                        :on-close on-close
@@ -1936,15 +1584,7 @@ otherwise renders as a full-viewport in-buffer overlay."
 
 ;;;; Standalone global media browser (`M-x etaf-media-open')
 
-(defun etaf-ui--media-file-supported-p (path)
-  "Return non-nil when PATH is a regular readable file with a media extension."
-  (and (stringp path)
-       (file-readable-p path)
-       (not (file-directory-p path))
-       (let ((ext (file-name-extension path)))
-         (and ext (member (downcase ext) etaf-ui--media-browser-extensions)))))
-
-(defun etaf-ui--media-browser-discover (target &optional gallery)
+(defun etaf-media--browser-discover (target &optional gallery)
   "Return (ITEMS . INDEX) for TARGET file/directory and optional GALLERY."
   (let* ((expanded (expand-file-name target))
          (files
@@ -1953,13 +1593,13 @@ otherwise renders as a full-viewport in-buffer overlay."
             (mapcar (lambda (x) (if (stringp x) (expand-file-name x) x)) gallery))
            ((file-directory-p expanded)
             (cl-remove-if-not
-             #'etaf-ui--media-file-supported-p
+             #'etaf-media--supported-file-p
              (sort (directory-files expanded t "\\`[^.]") #'string<)))
            (t
             (let* ((dir (file-name-directory expanded))
                    (siblings (and dir (file-directory-p dir)
                                   (cl-remove-if-not
-                                   #'etaf-ui--media-file-supported-p
+                                   #'etaf-media--supported-file-p
                                    (sort (directory-files dir t "\\`[^.]") #'string<)))))
               (if (member expanded siblings)
                   siblings
@@ -1969,40 +1609,19 @@ otherwise renders as a full-viewport in-buffer overlay."
                   0)))
     (cons files idx)))
 
-(defun etaf-ui--media-human-size (bytes)
-  "Format BYTES as a concise human-readable file size."
-  (when (and (numberp bytes) (>= bytes 0))
-    (cond
-     ((>= bytes (* 1024 1024)) (format "%.1f MB" (/ (float bytes) (* 1024 1024))))
-     ((>= bytes 1024) (format "%d KB" (round (/ (float bytes) 1024))))
-     (t (format "%d B" bytes)))))
-
-(defun etaf-ui--media-browser-probe-item (item &optional on-ready)
+(defun etaf-media--browser-probe-item (item &optional on-ready)
   "Return viewer spec plist for gallery ITEM (file path or descriptor plist).
 Uses non-blocking async probing for cold local audio/video files when
 available, invoking ON-READY once metadata arrives."
   (if (and (consp item) (keywordp (car item)))
       item
-    (let* ((drv (etaf-ui--media-video-driver t))
-           (async-fn (plist-get drv :probe-async))
-           (probe-fn (plist-get drv :probe))
-           (info (cond
-                  ((functionp async-fn)
-                   (funcall async-fn item nil on-ready))
-                  ((functionp probe-fn)
-                   (funcall probe-fn item))
-                  (t nil)))
-           (ext (downcase (or (file-name-extension item) "")))
-           (kind (or (and info (plist-get info :kind))
-                     (cond
-                      ((member ext '("mp4" "mov" "m4v" "webm" "avi" "mkv" "ogv" "flv")) 'video)
-                      ((member ext '("mp3" "wav" "ogg" "opus" "flac" "m4a" "aac")) 'audio)
-                      (t 'image))))
-           (w (and info (plist-get info :width)))
-           (h (and info (plist-get info :height)))
-           (dur (and info (plist-get info :duration)))
+    (let* ((info (etaf-media--probe-async item nil on-ready))
+           (kind (or (plist-get info :kind) 'image))
+           (w (plist-get info :width))
+           (h (plist-get info :height))
+           (dur (plist-get info :duration))
            (attrs (condition-case nil (file-attributes item) (file-error nil)))
-           (fsize (and attrs (etaf-ui--media-human-size (file-attribute-size attrs))))
+           (fsize (and attrs (etaf-media--human-size (file-attribute-size attrs))))
            (folder (file-name-nondirectory
                     (directory-file-name (file-name-directory item))))
            (meta (if (eq kind 'audio)
@@ -2020,20 +1639,16 @@ available, invoking ON-READY once metadata arrives."
                            (cons w h))
             :duration dur))))
 
-(defun etaf-ui--media-browser-prefetch (raw)
+(defun etaf-media--browser-prefetch (raw)
   "Warm async probe and audio metadata/cover caches for upcoming gallery RAW."
   (when (and (not noninteractive) (stringp raw) (file-readable-p raw))
-    (let* ((ext (downcase (or (file-name-extension raw) "")))
-           (drv (etaf-ui--media-video-driver)))
-      (when-let* ((async-fn (plist-get drv :probe-async))
-                  ((functionp async-fn)))
-        (funcall async-fn raw nil #'ignore))
-      (when (member ext '("mp3" "wav" "ogg" "opus" "flac" "m4a" "aac"))
-        (etaf-ui--media-audio-metadata raw #'ignore)))))
+    (etaf-media--probe-async raw nil #'ignore)
+    (when (member (etaf-media--source-extension raw) etaf-media-audio-extensions)
+      (etaf-media-probe--audio-metadata raw #'ignore))))
 
-(defun etaf-ui--media-open-full-player (src &optional pos)
-  "Hand off video SRC at optional POS to `etaf-video-player' when installed."
-  (when (locate-library "etaf-video-player")
+(defun etaf-media--open-full-player (src &optional pos)
+  "Hand off video SRC at optional POS to `etaf-media-open-video-function'."
+  (when (functionp etaf-media-open-video-function)
     (let ((frame (selected-frame)))
       (while (and (frame-live-p frame) (frame-parent frame))
         (setq frame (frame-parent frame)))
@@ -2041,24 +1656,22 @@ available, invoking ON-READY once metadata arrives."
         (if (plist-get (etaf-display-capabilities frame) :graphic)
             (select-frame-set-input-focus frame)
           (select-frame frame))))
-    (require 'etaf-video-player nil t)
-    (when (fboundp 'etaf-video-player-open)
-      (etaf-video-player-open (etaf-ui--media-with-start src pos)))))
+    (funcall etaf-media-open-video-function (etaf-media--with-start src pos))))
 
-(etaf-define-component etaf-ui--media-browser-app (&key items-ref index-ref on-close)
-  "Standalone gallery shell wrapping `etaf-ui--media-viewer-open'."
+(etaf-define-component etaf-media--browser-app (&key items-ref index-ref on-close)
+  "Standalone gallery shell wrapping `etaf-media--viewer-open'."
   :bindings
   ((buffer (if-let* ((rt (etaf-current-runtime)))
                (etaf-runtime-buffer rt)
              (current-buffer)))
    (mounted-box (list t))
    (probe-rev (etaf-ref 0 :name 'etaf-media-browser-probe-rev))
-   (host-pal (let ((bg (etaf-ui--color-hex (face-background 'default nil t)))
-                   (fg (etaf-ui--color-hex (face-foreground 'default nil t))))
+   (host-pal (let ((bg (etaf-media--color-hex (face-background 'default nil t)))
+                   (fg (etaf-media--color-hex (face-foreground 'default nil t))))
                (when (and bg fg) (list :ui-bg bg :ui-fg fg))))
-   (init-palette (etaf-ui--media-resolve-palette host-pal))
+   (init-palette (etaf-media--resolve-palette host-pal))
    (viewer-theme
-    (etaf-ref (etaf-ui--media-theme-plist init-palette "#3B82F6")))
+    (etaf-ref (etaf-media--theme-plist init-palette "#3B82F6")))
    (viewer-appearance
     (etaf-ref (or (plist-get init-palette :appearance) 'dark))))
   :setup
@@ -2074,17 +1687,17 @@ available, invoking ON-READY once metadata arrives."
          (idx (max 0 (min (max 0 (1- total)) (or (etaf-value index-ref) 0))))
          (raw (nth idx items))
          (item (and raw
-                    (etaf-ui--media-browser-probe-item
+                    (etaf-media--browser-probe-item
                      raw
                      (lambda (_full)
                        (when (and (car mounted-box) (buffer-live-p buffer))
                          (etaf-update-value probe-rev #'1+))))))
-         (can-player (and (locate-library "etaf-video-player") t)))
+         (can-player (functionp etaf-media-open-video-function)))
     (when (> total 1)
-      (etaf-ui--media-browser-prefetch (nth (mod (1+ idx) total) items)))
+      (etaf-media--browser-prefetch (nth (mod (1+ idx) total) items)))
     (when item
       (etaf-node
-       'etaf-ui--media-viewer-open
+       'etaf-media--viewer-open
        (list :kind (or (plist-get item :kind) 'image)
              :src (plist-get item :src)
              :source-size (plist-get item :source-size)
@@ -2107,7 +1720,7 @@ available, invoking ON-READY once metadata arrives."
              :on-open-player (when can-player
                                (lambda (s pos)
                                  (funcall on-close)
-                                 (etaf-ui--media-open-full-player s pos))))
+                                 (etaf-media--open-full-player s pos))))
        nil))))
 
 ;;;###autoload
@@ -2118,18 +1731,19 @@ browsable gallery (`←' / `→').  When PATH is a directory, browse all support
 images, GIFs, videos and audio inside it.  Optional GALLERY overrides sibling
 discovery with an explicit list of file paths or media plist items.
 
-Uses a centered `etaf-posframe' window on graphical displays when installed,
-falling back to a dedicated buffer `*ETAF Media*' otherwise."
+Uses a centered child-frame window on graphical displays when a `child-frame'
+Portal host is registered, falling back to a dedicated buffer `*ETAF Media*'
+otherwise."
   (interactive
    (list
     (let ((default (when (and (derived-mode-p 'dired-mode)
                               (fboundp 'dired-get-filename))
                      (dired-get-filename nil t))))
       (if (and default (or (file-directory-p default)
-                           (etaf-ui--media-file-supported-p default)))
+                           (etaf-media--supported-file-p default)))
           default
         (read-file-name "打开媒体文件或目录: " nil default t)))))
-  (let* ((discovered (etaf-ui--media-browser-discover path gallery))
+  (let* ((discovered (etaf-media--browser-discover path gallery))
          (files (car discovered))
          (start-idx (cdr discovered)))
     (unless files
@@ -2149,7 +1763,7 @@ falling back to a dedicated buffer `*ETAF Media*' otherwise."
                 (when-let* ((cf (plist-get h :close))
                             ((functionp cf)))
                   (funcall cf))
-                (etaf-ui--media-restore-window-state
+                (etaf-media--restore-window-state
                  caller-buf caller-win caller-pt caller-ws))
               (when-let* ((b (car buf-box)))
                 (setcar buf-box nil)
@@ -2160,19 +1774,19 @@ falling back to a dedicated buffer `*ETAF Media*' otherwise."
                   (kill-buffer b)))))
            (view-fn
             (lambda ()
-              (etaf-node 'etaf-ui--media-browser-app
+              (etaf-node 'etaf-media--browser-app
                          (list :items-ref items-ref
                                :index-ref index-ref
                                :on-close close-fn)
                          nil)))
-           (host-fn (etaf-ui--media-posframe-host)))
+           (host-fn (etaf-media--child-frame-host)))
       (if host-fn
-          (let* ((palette (etaf-ui--media-resolve-palette))
-                 (theme-ref (etaf-ref (etaf-ui--media-theme-plist palette "#3B82F6")
+          (let* ((palette (etaf-media--resolve-palette))
+                 (theme-ref (etaf-ref (etaf-media--theme-plist palette "#3B82F6")
                                       :name 'etaf-media-browser-theme))
                  (appearance-ref (etaf-ref (or (plist-get palette :appearance) 'dark)
                                            :name 'etaf-media-browser-appearance))
-                 (handle (etaf-ui--media-open-in-host
+                 (handle (etaf-media--open-in-host
                           host-fn 'etaf-media-browser caller-buf caller-win
                           theme-ref appearance-ref view-fn close-fn)))
             (setcar panel-box handle)
@@ -2183,5 +1797,5 @@ falling back to a dedicated buffer `*ETAF Media*' otherwise."
           (pop-to-buffer-same-window buf)
           buf)))))
 
-(provide 'etaf-ui-media)
-;;; etaf-ui-media.el ends here
+(provide 'etaf-media-viewer)
+;;; etaf-media-viewer.el ends here

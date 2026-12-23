@@ -22,6 +22,7 @@
 (require 'etaf)
 (require 'etaf-md)
 (require 'etaf-web)
+(require 'etaf-translate)
 
 (defconst etaf-web-tests--fixtures-dir
   (expand-file-name
@@ -3259,6 +3260,30 @@ and `.hint-container' callouts compile to `:::note' containers."
     (should-not (string-match-p "\\[客户端和服务端\\]" md))
     (should (string-match-p "^:::note {title=\"场景A：大型企业级应用\"}$" md))
     (should (string-match-p "设计令牌作为单一事实来源" md))))
+
+(ert-deftest etaf-web-tests-translate-site-resolver ()
+  "Loading `etaf-translate' activates `etaf-web's decoupled site/domain resolver."
+  (let ((buf (generate-new-buffer " *etaf-web-tr-site*"))
+        (etaf-translate-state-file nil)
+        (etaf-translate-enable-disk-cache nil))
+    (unwind-protect
+        (progn
+          (etaf-mount buf (etaf-view (column (box :width 'stretch (text "Web prose.")))))
+          (let ((rt (etaf-runtime-for-buffer buf)))
+            (cl-letf (((symbol-function 'etaf-web-state)
+                       (lambda (&optional b)
+                         (when (eq b buf)
+                           (list :url "https://Docs.Example.ORG:8443/guide"
+                                 :phase 'ready)))))
+              (should (equal (etaf-translate-current-site rt) "docs.example.org")))
+            (cl-letf (((symbol-function 'etaf-web-state)
+                       (lambda (&optional _b)
+                         (list :url "file:///tmp/local.html" :phase 'ready))))
+              (should-not (etaf-translate-current-site rt)))))
+      (when (buffer-live-p buf)
+        (when-let* ((rt (etaf-runtime-for-buffer buf)))
+          (ignore-errors (etaf-unmount rt)))
+        (kill-buffer buf)))))
 
 (provide 'etaf-web-tests)
 ;;; etaf-web-tests.el ends here

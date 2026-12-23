@@ -4,7 +4,7 @@
 
 ;; Author: ETAF contributors
 ;; Version: 0.1.6
-;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (ebox "3.1.19"))
+;; Package-Requires: ((emacs "29.1") (etaf "0.3.24") (ebox "3.1.19") (etaf-ui "0.3.22"))
 ;; Keywords: multimedia, ui, tools
 ;; URL: https://github.com/emacs-taf/etaf
 
@@ -272,6 +272,177 @@
 ;; with `:handle', `:backend', `:playing', `:frame', `:frame-count', `:loop',
 ;; `:speed', `:width', `:height' and `:ended'.
 ;;
+;; Function: etaf-pip-open (id view &key title parent (size 'medium) (corner 'bottom-right) theme on-return on-close on-resize on-size-change on-corner-change)
+;;;###autoload (autoload 'etaf-pip-open "etaf-media" nil nil)
+;; Open a floating adaptive Picture-in-Picture window for symbol ID showing
+;; VIEW.  Delegates child-frame creation and focus management to the
+;; `pip-frame' Portal host registered via `etaf-portal-register-host' (installed
+;; by `etaf-posframe').  Returns the PiP buffer.
+;;
+;; Function: etaf-pip-close (id &optional restore-focus)
+;;;###autoload (autoload 'etaf-pip-close "etaf-media" nil nil)
+;; Close the floating Picture-in-Picture window ID and return non-nil if open.
+;; With RESTORE-FOCUS non-nil, return input focus to the parent frame.
+;;
+;; Function: etaf-pip-active-p (id)
+;;;###autoload (autoload 'etaf-pip-active-p "etaf-media" nil nil)
+;; Return non-nil when floating Picture-in-Picture window ID is active.
+;;
+;; Function: etaf-pip-bounds (id)
+;;;###autoload (autoload 'etaf-pip-bounds "etaf-media" nil nil)
+;; Return the reactive live inner bounds plist of Picture-in-Picture window ID
+;; (`:width-px', `:height-px', `:cols', `:rows', `:cell-w', `:cell-h', `:size'
+;; and `:corner').
+;;
+;; Function: etaf-pip-frame (id)
+;;;###autoload (autoload 'etaf-pip-frame "etaf-media" nil nil)
+;; Return the floating child frame of Picture-in-Picture window ID, or nil.
+;;
+;; Function: etaf-pip-buffer (id)
+;;;###autoload (autoload 'etaf-pip-buffer "etaf-media" nil nil)
+;; Return the mounted buffer of Picture-in-Picture window ID, or nil.
+;;
+;; Function: etaf-pip-cycle-size (id)
+;;;###autoload (autoload 'etaf-pip-cycle-size "etaf-media" nil nil)
+;; Cycle Picture-in-Picture window ID among `small', `medium' and `large'.
+;;
+;; Function: etaf-pip-cycle-corner (id)
+;;;###autoload (autoload 'etaf-pip-cycle-corner "etaf-media" nil nil)
+;; Dock Picture-in-Picture window ID clockwise across the parent frame corners
+;; while preserving any manually dragged dimensions.
+;;
+;; Function: etaf-pip-refresh-chrome (id)
+;;;###autoload (autoload 'etaf-pip-refresh-chrome "etaf-media" nil nil)
+;; Repaint Picture-in-Picture window ID's background, border and header bar.
+;;
+;; Function: etaf-fullscreen-mode (&optional buffer)
+;;;###autoload (autoload 'etaf-fullscreen-mode "etaf-media" nil nil)
+;; Return BUFFER's reactive fullscreen mode: nil, `window' or `frame'.
+;; BUFFER defaults to the current buffer.
+;;
+;; Function: etaf-fullscreen-active-p (&optional buffer)
+;;;###autoload (autoload 'etaf-fullscreen-active-p "etaf-media" nil nil)
+;; Return non-nil when BUFFER is currently in `window' or `frame' fullscreen.
+;;
+;; Function: etaf-fullscreen-enter (&optional mode buffer &key (hide-mode-line t) on-change)
+;;;###autoload (autoload 'etaf-fullscreen-enter "etaf-media" nil nil)
+;; Enter fullscreen MODE (`window' or `frame') for BUFFER.
+;; `window' hides the buffer's mode-line in place without changing splits or OS
+;; spaces; `frame' saves window splits and the frame's `fullscreen' parameter,
+;; collapses to one window, enters OS fullscreen on graphical frames, and
+;; restores everything on exit or buffer kill.
+;;
+;; Function: etaf-fullscreen-exit (&optional buffer)
+;;;###autoload (autoload 'etaf-fullscreen-exit "etaf-media" nil nil)
+;; Exit fullscreen for BUFFER, restoring mode-line, splits and frame state.
+;;
+;; Function: etaf-fullscreen-toggle (&optional mode buffer &key (hide-mode-line t) on-change)
+;;;###autoload (autoload 'etaf-fullscreen-toggle "etaf-media" nil nil)
+;; Toggle fullscreen MODE (`window' or `frame') for BUFFER, switching directly
+;; between tiers or exiting when MODE is already active.
+;;
+;; Variable: etaf-media-use-posframe
+;; When non-nil (default t), present `etaf-media-viewer' and `etaf-media-open'
+;; inside a centered child-frame portal on graphical displays when a
+;; `child-frame' Portal host is registered via `etaf-portal-register-host'
+;; (such as by `etaf-posframe').  Text terminals and headless sessions always
+;; fall back to an in-buffer overlay or dedicated buffer.
+;;
+;; Variable: etaf-media-viewer-theme
+;; Color mode for `etaf-media-viewer' and `etaf-media-open' (default auto).
+;; `auto' follows the host application's active ETAF Theme (or Emacs default
+;; face when opened standalone); `dark' always uses the dark theater palette;
+;; `light' always uses the light gallery palette.  Pressing `t' inside an open
+;; viewer toggles light/darkroom contrast for the current session.
+;;
+;; Variable: etaf-media-open-video-function
+;; Optional function `(SOURCE)' opening a video in an external ETAF player.
+;; SOURCE is a local path, URL, or source plist (carrying optional `:start'
+;; seconds).  Video player applications register their entry point here so
+;; `etaf-media-viewer' and document viewers can hand off playback without
+;; depending upward on an application package.
+;;
+;; Component: etaf-media-viewer (&key open kind src source-size title subtitle caption duration on-close on-previous on-next on-ended on-open-player autoplay loop audio volume start-position)
+;; Parameters:
+;; :open — Value/ref/computed; default nil (closed). Caller controls lifetime.
+;; :kind — image/animation/video/audio; default image.
+;; :src — Source required for visible media: image Host file/descriptor, animated GIF/WebP path, etaf-video source, or audio file path. Default nil supplies no media.
+;; :source-size — Optional pair (width . height) of positive integer pixels; nil reads/probes image/animation/video dimensions once (skipping remote network probes).
+;; :title, :subtitle, :caption — Optional strings; default nil. Header name, secondary name and media description.
+;; :duration — Optional nonnegative number of seconds; default nil. Audio total duration.
+;; :on-close — Required function (), even while closed. Caller closes the viewer.
+;; :on-previous, :on-next — Optional functions (); default nil (no corresponding browse action). Caller switches media.
+;; :on-ended — Optional function (); default nil. Invoked once when video, animation or audio finishes naturally.
+;; :on-open-player — Optional function (src pos); default nil. Adds an external-player icon button in the header for videos.
+;; :autoplay — Optional flag; default t. Start video/animation/audio playback on open; does not affect static images.
+;; :loop — Optional flag or :default (t for animation, nil for video); default :default. Repeat playback at end.
+;; :audio — Optional flag or :default (follows etaf-video-audio); default :default. Initial sound state.
+;; :volume — Optional number in 0..100 or nil (follows etaf-video-audio-volume); default nil. Initial sound volume.
+;; :start-position — Optional nonnegative seconds; default nil. Resumes video/audio playback at that offset when opened.
+;;
+;; Show one image, animated image, video or audio file in a controlled floating
+;; viewer over the application.  When `etaf-media-use-posframe' is non-nil on a
+;; graphical display and a `child-frame' Portal host is registered, the viewer
+;; projects into a centered theme-aware child frame (`etaf-media-viewer-theme',
+;; default `auto'; press `t' to toggle darkroom contrast) so parent reading
+;; state stays intact; otherwise it falls back to a full-viewport in-buffer
+;; overlay.  Images support zoom (`+', `-', `0' fit, `1' 100%) and gallery
+;; browsing (`←'/'→' or `p'/'n'); animations provide play/pause (`SPC'), frame
+;; stepping (`,' / `.') and speed (`s'); videos and audio provide a full
+;; scrubbable transport bar, volume and seamless `:start-position' handoff.
+;; Escape, `q' or the close icon requests ON-CLOSE.
+;;
+;; Function: etaf-media-open (path &optional gallery)
+;;;###autoload (autoload 'etaf-media-open "etaf-media" nil t)
+;; Open local media PATH (a file or directory) in the universal floating media
+;; browser.  For a single file, sibling media files in its directory form a
+;; browsable gallery (`←' / `→'); for a directory, all supported images, GIFs,
+;; videos and audio inside it open in sorted order.  Optional GALLERY overrides
+;; sibling discovery with an explicit list of paths or media plists.  Uses a
+;; centered child-frame portal on graphical displays when a `child-frame'
+;; Portal host is registered, or a dedicated `*ETAF Media*' buffer otherwise.
+;;
+;; Variable: etaf-media-card-frame-padding
+;; Default symmetrical pixel gap (default 2) between a 1px media frame border
+;; and visual media inside `etaf-media-card'.  Gaps up to `font-descent - 1'
+;; use zero-raise image `:inset' with zero extra vertical rows; larger values
+;; use Ebox native `(px N)' four-side padding.  Per-instance `:frame-padding'
+;; overrides this default.
+;;
+;; Variable: etaf-media-card-audio-padding
+;; Default Ebox `:padding' spec (default `'((px 8) (ch 2))') for inline audio
+;; cards rendered by `etaf-media-card'.  Inner column width derives from its
+;; horizontal padding automatically.
+;;
+;; Component: etaf-media-card (&key src kind alt caption poster max-columns max-rows width height source-size duration exists playable autoplay loop muted playing handle compact bordered frame-padding on-press on-toggle-play on-open-viewer on-open-viewer-at on-open-external)
+;; Parameters:
+;; :src — Local path, file:// URI, HTTP(S) URL or image descriptor.
+;; :kind — auto (default), image, animation, video or audio.
+;; :alt, :caption — Optional strings; default nil. Accessible label and footer caption.
+;; :poster — Optional local poster image path for video cards; default nil.
+;; :max-columns, :max-rows — Positive integer cell bounds; defaults 88 and 34.
+;; :width, :height — Optional positive pixel bounds; default nil.
+;; :source-size — Optional pixel pair (width . height); nil probes once when local.
+;; :duration — Optional non-negative seconds for video/audio footer; default nil.
+;; :exists, :playable — Optional booleans or :auto (default). Override local/decoder probing.
+;; :autoplay, :loop — Optional booleans or :default. Controls animation/video playback.
+;; :muted — Optional boolean; default nil. Mutes inline video audio when non-nil.
+;; :playing — :uncontrolled (default) or boolean/ref/computed for controlled inline playback.
+;; :handle — Optional symbol passed to etaf-video or etaf-animated-image; default nil.
+;; :compact — Optional flag; default nil. Left-aligns small inline images.
+;; :bordered — Optional flag; default t. Draws 1px hairline border on graphical frames.
+;; :frame-padding — Optional non-negative integer pixel gap between 1px border and visual media; default nil (follows etaf-media-card-frame-padding).
+;; :on-press, :on-toggle-play, :on-open-viewer, :on-open-viewer-at, :on-open-external — Optional callbacks.
+;;
+;; Render a modern inline media player or frame for static images, animated
+;; GIF/WebP, local or remote HTTP(S) videos, inline audio and missing
+;; placeholders.  Hovering or focusing the card reveals icon controls inside a
+;; constant 1-row dock without layout shift or occluding GPU video overlays.
+;; Static images and animations open the floating viewer on click/RET (`SPC'
+;; toggles animations); videos play/pause inline on click/SPC with a live
+;; transport bar and pop out to the floating viewer on expand/RET/f via
+;; ON-OPEN-VIEWER-AT (carrying the live playback timestamp) or ON-OPEN-VIEWER.
+;;
 ;;; Code:
 
 (eval-and-compile
@@ -295,6 +466,7 @@
 
 (require 'etaf)
 (require 'ebox)
+(require 'etaf-ui)
 (require 'etaf-media-source)
 (require 'etaf-media-probe)
 (require 'etaf-media-audio)
@@ -302,6 +474,10 @@
 (require 'etaf-media-session)
 (require 'etaf-media-animation)
 (require 'etaf-media-video)
+(require 'etaf-media-pip)
+(require 'etaf-media-fullscreen)
+(require 'etaf-media-viewer)
+(require 'etaf-media-card)
 
 (provide 'etaf-media)
 ;;; etaf-media.el ends here

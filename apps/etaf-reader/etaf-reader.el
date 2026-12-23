@@ -273,6 +273,7 @@
 (require 'etaf-reader-navigation)
 (require 'etaf-reader-views)
 (require 'etaf-reader-app)
+(require 'etaf-reader-translate)
 
 ;;;###autoload
 (with-eval-after-load 'etaf

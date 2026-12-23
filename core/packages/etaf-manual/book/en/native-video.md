@@ -262,6 +262,16 @@ Turn the audio sidecar of the mounted video identified by HANDLE on or off.
 
 **See also.** `etaf-video-set-volume`, `etaf-video-audio`, `etaf-video-state`.
 
+#### Property: :on-stopped
+
+Preemption callback of a standalone audio playback session.
+
+**Arguments.** A function of one argument, the audio player session; optional.
+
+**Semantics.** Invoked when a standalone audio session (driven by `etaf-media-card` or `etaf-media-viewer` via `libmpv` or `ffplay`) is stopped because another standalone audio source started playback, allowing the preempted UI to reset its playing indicator.
+
+**See also.** `etaf-media-card`, `etaf-media-viewer`, `:on-ended`.
+
 ## Presentation
 
 <!-- index: :on-frame; etaf-video-density-ramp; etaf-video-display-fps; frame dropping; density ramp -->

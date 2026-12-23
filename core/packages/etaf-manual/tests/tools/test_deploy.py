@@ -295,17 +295,17 @@ class DeploymentTests(unittest.TestCase):
 
     def test_native_artifacts_publish_merge_preserve_and_enforce_immutability(self):
         self.deploy(self.payload(page="site one", packages=self.package()), "combined")
-        arm_rel = "etaf-md/1/etaf-md-typeset-native-v1-darwin-arm64.dylib"
-        x64_rel = "etaf-md/1/etaf-md-typeset-native-v1-linux-x86_64.so"
+        arm_rel = "etaf-doc/1/etaf-doc-typeset-native-v1-darwin-arm64.dylib"
+        x64_rel = "etaf-doc/1/etaf-doc-typeset-native-v1-linux-x86_64.so"
         self.deploy(self.native_payload({
-            arm_rel: ("etaf-md", "etaf-md-typeset-native", "1", "darwin-arm64", b"arm64-bytes"),
+            arm_rel: ("etaf-doc", "etaf-doc-typeset-native", "1", "darwin-arm64", b"arm64-bytes"),
         }, index_html="<h1>Native v1</h1>"), "native")
         self.assertEqual((self.base / "current/native" / arm_rel).read_bytes(), b"arm64-bytes")
         self.assertEqual((self.base / "current/native/index.html").read_text(), "<h1>Native v1</h1>")
 
         # Incremental platform upload merges rather than wiping earlier platforms.
         self.deploy(self.native_payload({
-            x64_rel: ("etaf-md", "etaf-md-typeset-native", "1", "linux-x86_64", b"linux-bytes"),
+            x64_rel: ("etaf-doc", "etaf-doc-typeset-native", "1", "linux-x86_64", b"linux-bytes"),
         }), "native")
         self.assertEqual((self.base / "current/native" / arm_rel).read_bytes(), b"arm64-bytes")
         self.assertEqual((self.base / "current/native" / x64_rel).read_bytes(), b"linux-bytes")
@@ -323,7 +323,7 @@ class DeploymentTests(unittest.TestCase):
         # Re-uploading a different byte payload under an existing versioned path is refused.
         previous = (self.base / "current").readlink()
         result = self.deploy(self.native_payload({
-            arm_rel: ("etaf-md", "etaf-md-typeset-native", "1", "darwin-arm64", b"tampered"),
+            arm_rel: ("etaf-doc", "etaf-doc-typeset-native", "1", "darwin-arm64", b"tampered"),
         }), "native", success=False)
         self.assertIn("Immutable native artifact differs", result.stderr)
         self.assertEqual((self.base / "current").readlink(), previous)

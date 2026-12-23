@@ -6,6 +6,7 @@
 
 (require 'ert)
 (require 'etaf)
+(require 'etaf-media)
 
 (ert-deftest etaf-fullscreen-window-frame-and-restore ()
   "Two-tier fullscreen tracks reactive state, hides/restores mode-line and cleans up."
